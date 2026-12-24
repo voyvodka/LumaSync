@@ -61,7 +61,7 @@ step that made it.
 numbers an output is served by are in its `OutputProfile` (`output_profile.rs`) as `OutputLimits`, beside
 what it can show: its rate, its shortest gap, its refresh at rest and its own delay. Today each strip
 still runs by the rules in `pacing.rs` and the limits are read off them. A link that knows when its last
-byte is out says so through `last_byte_at`; none does yet.
+byte is out says so through `last_byte_at`; the serial writer does.
 
 **Whatever the worker reads besides frames wakes it.** A still screen brings no frame, so a changed
 setting used to wait for the next beat, and a stop for up to 50 ms. Every writer of something the loop
@@ -123,16 +123,23 @@ another buffer first. Padding is not rare: an NVIDIA card pads the 13,760 bytes 
 frame costs in bytes is a test, `a_frame_is_copied_once_and_every_kept_pixel_is_where_it_was`, on
 Windows' software device, so it needs neither a card nor a screen.
 
-**The latency scene measures pipeline delay, and says only that.** The scene flips the whole
-screen between black and white every 500 ms; the worker (`lighting_mode/latency.rs`) takes a frame
-on the far side of a flip as the start of a sample and the first send after it — the strip's
-write, or with no strip the hand-off to the Hue sender, whose own 50 ms pace is not in the number —
-as its end, and reports the median of the last fifteen to the
-popup on `preview://latency`. A flip whose send has not come within 500 ms, or that the next flip
-overtakes, counts as dropped rather than slow. The scene runs with smoothing off — the alpha at 1 and the saved presets cleared, since a preset
-wins over an alpha in the worker's live settings — no black-border crop, no scene-adaptive stage and Hue snapping, because each would hold the flip back and the
-number would measure them instead. On macOS the frame's time is when the display showed it
-(`SCStreamFrameInfo.displayTime`, host clock), so the compositor's hand-off is inside the number;
-elsewhere it is when the frame reached the app, a few milliseconds later. The strip's own response
-and the display's are outside it: those need a camera or a photodiode, so the popup calls the number
-"pipeline delay" and claims nothing about light.
+**The latency scene measures pipeline delay, and says only that.** The scene flips the whole screen
+between black and white every 500 ms; the worker (`lighting_mode/latency.rs`) takes a frame on the far
+side of a flip as the start of a sample and the last byte of the first send after it as its end — for
+WLED when the datagrams are sent, with no strip the hand-off to the Hue sender, whose own 50 ms pace is
+not in the number — and reports the median of the last fifteen to the popup on `preview://latency`. A
+serial packet is only queued when `send` returns: its writer starts it when the wire is free, and the
+wire then takes 43 ms for 164 LEDs. The writer therefore says when the last byte is out, expected while
+the packet waits and exact from its start (`WriterSlot::last_byte_at`), and the worker reads that just
+before the strip's next packet. The number of a USB strip once ended at the queueing and left out its
+largest part. A flip whose send has not come within 500 ms, or that the next flip overtakes, counts as
+dropped rather than slow. The scene runs with smoothing off — the alpha at 1 and the saved presets
+cleared, since a preset wins over an alpha in the worker's live settings — no black-border crop, no
+scene-adaptive stage and Hue snapping, because each would hold the flip back and the number would measure
+them instead. On macOS the frame's time is when the display showed it (`SCStreamFrameInfo.displayTime`,
+host clock), and on Windows when the system composed it (`SystemRelativeTime`, the performance counter
+`Instant` reads too), so the compositor's hand-off and the readback are inside the number. A stamp in the
+future, or half a second old, is not this frame's and gives way to when the frame arrived. X11 stamps
+nothing: there it is when the grab began. The strip's own response and the display's are outside it:
+those need a camera or a photodiode, so the popup calls the number "pipeline delay" and claims nothing
+about light.

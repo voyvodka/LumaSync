@@ -417,6 +417,33 @@ fn link_pacing_is_the_wire_time_plus_its_margin() {
     assert!(paced > super::wire::wire_duration(498));
 }
 
+/// The number a user sees as the delay of a strip ends here, so it is told for the packet that
+/// really went and not for the moment it was handed over.
+#[test]
+fn a_packet_is_out_its_wire_time_after_the_writer_starts_it() {
+    use super::wire::{link_pacing, wire_duration};
+    let frame = [0u8; 498];
+    let wire = wire_duration(frame.len());
+    assert!((43.2..43.3).contains(&(wire.as_secs_f64() * 1000.0)));
+    let (sender, _logs) = scripted_sender(PortScript::default(), link_pacing);
+    assert_eq!(sender.last_byte_at("COM8"), None, "nothing was sent");
+
+    let before = Instant::now();
+    sender.send("COM8", &frame).expect("first");
+    sender.wait_idle("COM8");
+    let first = sender.last_byte_at("COM8").expect("the writer knows");
+    assert!((before + wire..=Instant::now() + wire).contains(&first));
+
+    // The wire is taken: this one waits for it, and that is told before it starts.
+    sender.send("COM8", &frame).expect("second");
+    let expected = sender.last_byte_at("COM8").expect("the writer knows");
+    sender.wait_idle("COM8");
+    let second = sender.last_byte_at("COM8").expect("the writer knows");
+    for told in [expected, second] {
+        assert!(told >= first + wire, "{:?} after", told - first);
+    }
+}
+
 /// One wait for a packet and one for the wire is all that wakes the writer; the third is room for a
 /// wake nobody asked for.
 #[test]

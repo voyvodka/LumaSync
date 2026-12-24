@@ -17,7 +17,7 @@ use log::{info, warn};
 
 use super::effects::EffectDraw;
 use super::frame_pipeline::{AmbilightFramePipeline, FrameSettings};
-use super::latency::{frame_level, LatencyMeter, LatencySink};
+use super::latency::{frame_level, LatencyMeter, LatencyResult, LatencySink};
 use super::live::AmbilightLiveSettings;
 use super::pacing::StripPace;
 use super::schedule::OutputSchedule;
@@ -180,6 +180,8 @@ struct WorkerLoop {
     hue_send_count: u32,
     twin: TwinOutput,
     latency_meter: Option<LatencyMeter>,
+    /// The output, by its place in `outputs`, whose link still carries the flip being measured.
+    flip_on: Option<usize>,
     source_watch: SourceWatch,
     /// 0 is never a frame's seq, so the first frame on hand — the warm-up
     /// one, if nothing newer came — is analysed.
@@ -241,6 +243,7 @@ impl WorkerLoop {
             hue_send_count: 0,
             twin,
             latency_meter: measuring.then(LatencyMeter::default),
+            flip_on: None,
             source_watch,
             seen_seq: 0,
             last_frame: None,
@@ -489,17 +492,31 @@ impl WorkerLoop {
         let frame_age_ms = step.frame_age_ms;
         let send_started = self.time.now();
         let mut sent = false;
-        let mut last_byte_at = None;
-        for output in &mut self.outputs {
+        // Of the outputs that took this step, the one done last, if it says when.
+        let mut done_last = None;
+        for (index, output) in self.outputs.iter_mut().enumerate() {
             output.pace.send_ms = 0.0;
             if !output.pace.take_turn(send_started) {
                 continue;
+            }
+            // By now its writer has started the packet with the flip, and says when that began
+            // instead of when it should have.
+            if self.flip_on.take_if(|on| *on == index).is_some() {
+                let out_at = output.last_byte_at().unwrap_or(send_started);
+                let meter = self.latency_meter.as_mut();
+                report_latency(
+                    meter.and_then(|meter| meter.observe_last_byte(out_at)),
+                    self.pacing.latency.as_ref(),
+                );
             }
             let output_started = self.time.now();
             match output.send(&self.pipeline, &self.live_settings, step.brightness) {
                 Ok(()) => {
                     sent = true;
-                    last_byte_at = last_byte_at.max(output.last_byte_at());
+                    if self.latency_meter.is_some() {
+                        let last_byte_at = output.last_byte_at().map(|at| (at, index));
+                        done_last = done_last.max(last_byte_at);
+                    }
                     output.pace.sent += 1;
                     let count = output.pace.sent;
                     if count <= 3 || count.is_multiple_of(200) {
@@ -528,20 +545,26 @@ impl WorkerLoop {
         }
         // One send per step, however many strips took it.
         if sent {
-            self.record_sent(last_byte_at);
+            self.record_sent(done_last.map(|(_, index)| index));
         }
     }
 
-    /// A step's frame went out: to a strip, or to Hue when there is none. `last_byte_at` where a
-    /// link still carries it.
-    fn record_sent(&mut self, last_byte_at: Option<Instant>) {
+    /// A step's frame went out: to a strip, or to Hue when there is none. `carried_by` is the output
+    /// whose link is not done with it.
+    fn record_sent(&mut self, carried_by: Option<usize>) {
         self.telemetry_window.record_send();
         self.unsent_frame = false;
-        report_latency(
-            &mut self.latency_meter,
-            self.pacing.latency.as_ref(),
-            last_byte_at.unwrap_or_else(|| self.time.now()),
-        );
+        let Some(meter) = self.latency_meter.as_mut() else {
+            return;
+        };
+        if carried_by.is_some() {
+            if meter.observe_queued() {
+                self.flip_on = carried_by;
+            }
+        } else {
+            let result = meter.observe_sent(self.time.now());
+            report_latency(result, self.pacing.latency.as_ref());
+        }
     }
 
     fn flush_telemetry(&mut self) {
@@ -555,12 +578,9 @@ fn ms_between(from: Instant, to: Instant) -> f32 {
     to.saturating_duration_since(from).as_secs_f32() * 1000.0
 }
 
-/// An output just went out: the latency scene's sample ends here, if one began.
-fn report_latency(meter: &mut Option<LatencyMeter>, sink: Option<&LatencySink>, now: Instant) {
-    if let (Some(meter), Some(sink)) = (meter.as_mut(), sink) {
-        if let Some(result) = meter.observe_sent(now) {
-            sink(&result);
-        }
+fn report_latency(result: Option<LatencyResult>, sink: Option<&LatencySink>) {
+    if let (Some(result), Some(sink)) = (result, sink) {
+        sink(&result);
     }
 }
 

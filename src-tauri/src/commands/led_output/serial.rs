@@ -62,8 +62,8 @@ pub trait LedPacketSender: Send + Sync {
     /// The speed `port_name` is written at from its next open on. Said before a run's first packet,
     /// and again whenever it may have changed.
     fn set_speed(&self, _port_name: &str, _baud: u32) {}
-    /// When the newest packet given to `port_name`'s writer is off the wire. `None` while nobody
-    /// says.
+    /// When the newest packet given to `port_name`'s writer is off the wire: expected until the
+    /// writer starts it, exact from then on. `None` while nobody says.
     fn last_byte_at(&self, _port_name: &str) -> Option<Instant> {
         None
     }
@@ -103,7 +103,6 @@ const CONFIRM_SLACK: Duration = Duration::from_millis(3 * OUTPUT_TIMEOUT_MS);
 
 /// State shared between a session and its writer thread. `packet` is a
 /// latest-wins slot: a send overwrites whatever the writer has not taken yet.
-#[derive(Default)]
 struct WriterSlot {
     packet: Vec<u8>,
     pending: bool,
@@ -111,12 +110,35 @@ struct WriterSlot {
     written: u64,
     /// Packets up to this sequence number are drained after writing.
     drain_through: u64,
+    /// The next packet does not start before this.
+    wire_free_at: Instant,
+    last_byte_at: Option<Instant>,
     failure: Option<LedOutputError>,
     closing: bool,
     exited: bool,
     /// The writer's waits so far.
     #[cfg(test)]
     waits: usize,
+}
+
+impl WriterSlot {
+    /// `ready_at`: when the port has settled.
+    fn new(ready_at: Instant) -> Self {
+        Self {
+            packet: Vec::new(),
+            pending: false,
+            queued: 0,
+            written: 0,
+            drain_through: 0,
+            wire_free_at: ready_at,
+            last_byte_at: None,
+            failure: None,
+            closing: false,
+            exited: false,
+            #[cfg(test)]
+            waits: 0,
+        }
+    }
 }
 
 struct WriterShared {
@@ -179,10 +201,11 @@ impl WriterSession {
         pacing: WriterPacing,
         settle: Duration,
     ) -> Result<Self, LedOutputError> {
+        let ready_at = Instant::now() + settle;
         let shared = Arc::new(WriterShared {
-            slot: Mutex::default(),
+            slot: Mutex::new(WriterSlot::new(ready_at)),
             changed: Condvar::new(),
-            ready_at: Instant::now() + settle,
+            ready_at,
         });
         let for_thread = Arc::clone(&shared);
         let thread = std::thread::Builder::new()
@@ -214,6 +237,8 @@ impl WriterSession {
         slot.packet.clear();
         slot.packet.extend_from_slice(packet);
         slot.pending = true;
+        slot.last_byte_at =
+            Some(Instant::now().max(slot.wire_free_at) + wire_duration(packet.len()));
         slot.queued += 1;
         let seq = slot.queued;
         if drain {
@@ -271,7 +296,6 @@ impl Drop for WriterSession {
 /// The first write also waits for the settle; a close cuts that wait short.
 fn run_writer(mut port: Box<dyn Write + Send>, shared: &WriterShared, pacing: WriterPacing) {
     let mut packet = Vec::new();
-    let mut next_write_at = shared.ready_at;
     loop {
         let (seq, drain) = {
             let mut slot = shared.lock();
@@ -280,7 +304,10 @@ fn run_writer(mut port: Box<dyn Write + Send>, shared: &WriterShared, pacing: Wr
                     break;
                 }
                 let now = Instant::now();
-                if slot.pending && now >= next_write_at {
+                if slot.pending && now >= slot.wire_free_at {
+                    slot.last_byte_at = Some(now + wire_duration(slot.packet.len()));
+                    // For what is queued while this one is written; what the write took is seen after it.
+                    slot.wire_free_at = now + pacing(slot.packet.len());
                     break;
                 }
                 #[cfg(test)]
@@ -288,9 +315,10 @@ fn run_writer(mut port: Box<dyn Write + Send>, shared: &WriterShared, pacing: Wr
                     slot.waits += 1;
                 }
                 slot = if slot.pending {
+                    let wire_free_in = slot.wire_free_at - now;
                     shared
                         .changed
-                        .wait_timeout(slot, next_write_at - now)
+                        .wait_timeout(slot, wire_free_in)
                         .unwrap_or_else(|poisoned| poisoned.into_inner())
                         .0
                 } else {
@@ -319,13 +347,14 @@ fn run_writer(mut port: Box<dyn Write + Send>, shared: &WriterShared, pacing: Wr
         }
         // A drained packet is already off the wire; anything else is still
         // shifting out for its wire time from when it started.
-        next_write_at = if drain {
+        let wire_free_at = if drain {
             Instant::now()
         } else {
             started + pacing(packet.len())
         };
 
         let mut slot = shared.lock();
+        slot.wire_free_at = wire_free_at;
         slot.written = seq;
         // The failure is published with `written`, under one lock: a waiter woken in between
         // (by another send) would otherwise see its packet written and no failure, and
@@ -546,6 +575,13 @@ impl LedPacketSender for SerialLedPacketSender {
             self.remove_if_current(port_name, &shared);
         }
         result
+    }
+
+    fn last_byte_at(&self, port_name: &str) -> Option<Instant> {
+        let sessions = self.lock_sessions().ok()?;
+        let session = sessions.live.get(port_name)?;
+        let slot = session.shared.lock();
+        slot.last_byte_at
     }
 
     #[cfg(test)]

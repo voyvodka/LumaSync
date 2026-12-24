@@ -3,6 +3,8 @@
 
 #[cfg(any(target_os = "windows", target_os = "linux", test))]
 use std::sync::Arc;
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+use std::time::Instant;
 
 #[cfg(any(target_os = "windows", target_os = "linux", test))]
 use super::CapturedFrame;
@@ -109,9 +111,11 @@ pub(super) struct Reducer {
 
 #[cfg(any(target_os = "windows", target_os = "linux", test))]
 impl Reducer {
+    /// `captured_at` is when the screen looked like `picture`.
     pub(super) fn reduce(
         &mut self,
         picture: &NativePicture,
+        captured_at: Instant,
     ) -> Result<Arc<CapturedFrame>, &'static str> {
         if !picture.is_whole() {
             return Err("AMBILIGHT_CAPTURE_PIXEL_BUFFER_INVALID");
@@ -132,12 +136,15 @@ impl Reducer {
                 subsample_rgb(picture, stride, &mut frame.pixels_rgb);
                 frame.held = false;
                 frame.restamp();
+                frame.captured_at = captured_at;
                 return Ok(Arc::clone(block));
             }
         }
         let mut pixels_rgb = Vec::with_capacity(out_w as usize * out_h as usize);
         subsample_rgb(picture, stride, &mut pixels_rgb);
-        let frame = Arc::new(CapturedFrame::new(out_w, out_h, pixels_rgb));
+        let mut frame = CapturedFrame::new(out_w, out_h, pixels_rgb);
+        frame.captured_at = captured_at;
+        let frame = Arc::new(frame);
         if self.blocks.len() < KEPT_BLOCKS {
             self.blocks.push(Arc::clone(&frame));
         }
@@ -290,7 +297,9 @@ mod tests {
         // Rows a driver appends past the picture are not part of it.
         raw.extend_from_slice(&[99; 64]);
 
-        let frame = reducer.reduce(&packed(&raw, 1280, 720)).expect("frame");
+        let frame = reducer
+            .reduce(&packed(&raw, 1280, 720), Instant::now())
+            .expect("frame");
 
         assert_eq!((frame.width, frame.height), (640, 360));
         assert_eq!(frame.pixels_rgb, vec![[10, 20, 30]; 640 * 360]);
@@ -306,7 +315,7 @@ mod tests {
                 height: 2,
                 pitch,
             };
-            Reducer::default().reduce(&picture).err()
+            Reducer::default().reduce(&picture, Instant::now()).err()
         };
         let code = Some("AMBILIGHT_CAPTURE_PIXEL_BUFFER_INVALID");
         assert_eq!(refused(&[0; 15], 8), code);
@@ -323,7 +332,7 @@ mod tests {
         for (width, height) in [(3440, 1440), (1366, 768), (500, 30)] {
             let buffer = coordinate_buffer(width, height);
             let expected = Reducer::default()
-                .reduce(&packed(&buffer, width, height))
+                .reduce(&packed(&buffer, width, height), Instant::now())
                 .expect("packed");
             let pitch = (width * 4).next_multiple_of(256) + 256;
             let mut padded = Vec::new();
@@ -332,10 +341,13 @@ mod tests {
                 padded.resize(padded.len().next_multiple_of(pitch), 77);
             }
             let frame = Reducer::default()
-                .reduce(&NativePicture {
-                    pitch,
-                    ..packed(&padded, width, height)
-                })
+                .reduce(
+                    &NativePicture {
+                        pitch,
+                        ..packed(&padded, width, height)
+                    },
+                    Instant::now(),
+                )
                 .expect("padded");
             assert!(frame.pixels_rgb == expected.pixels_rgb, "{width}x{height}");
             assert_eq!(
@@ -357,7 +369,9 @@ mod tests {
         let mut blocks = Vec::new();
         for shade in 0..50 {
             let raw = [shade, 1, 2, 255].repeat(width * height);
-            let frame = reducer.reduce(&packed(&raw, width, height)).expect("frame");
+            let frame = reducer
+                .reduce(&packed(&raw, width, height), Instant::now())
+                .expect("frame");
             blocks.push(frame.pixels_rgb.as_ptr());
             session.publish(frame);
             // Every third frame is replaced before it is read.
@@ -374,11 +388,25 @@ mod tests {
     }
 
     #[test]
+    fn a_frame_says_when_its_picture_was_taken_in_a_new_block_and_a_used_one() {
+        let mut reducer = Reducer::default();
+        let start = Instant::now();
+        for n in 0..3 {
+            let taken = start + std::time::Duration::from_millis(n);
+            let frame = reducer.reduce(&packed(&[0; 4], 1, 1), taken);
+            assert_eq!(frame.expect("frame").captured_at, taken);
+        }
+        assert_eq!(reducer.blocks.len(), 1);
+    }
+
+    #[test]
     fn a_frame_somebody_holds_is_never_written_to() {
         let mut reducer = Reducer::default();
         let mut reduce = |shade: u8| {
             let raw = [shade; 4 * 4 * 4];
-            reducer.reduce(&packed(&raw, 4, 4)).expect("frame")
+            reducer
+                .reduce(&packed(&raw, 4, 4), Instant::now())
+                .expect("frame")
         };
         let held: Vec<_> = (0..10).map(&mut reduce).collect();
         for (shade, frame) in held.iter().enumerate() {

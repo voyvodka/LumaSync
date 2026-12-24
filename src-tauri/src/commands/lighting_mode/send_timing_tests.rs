@@ -144,6 +144,9 @@ struct Script {
     picture: Picture,
     arrivals: VecDeque<Duration>,
     last_level: u8,
+    /// When the first strip's wire is free again, and when it is done with the newest packet.
+    wire: (Duration, Duration),
+    latency: Option<LatencyResult>,
     unsent_since: Option<Duration>,
     attempts: usize,
     strip: Vec<Sent>,
@@ -280,8 +283,17 @@ impl LedPacketSender for TestPorts {
             script.attempts += 1;
         } else {
             script.last_level = packet[LED_FRAME_HEADER_BYTES];
+            let starts = script.now.max(script.wire.0);
+            script.wire = (
+                starts + link_pacing(packet.len()),
+                starts + wire_duration(packet.len()),
+            );
         }
         Ok(())
+    }
+
+    fn last_byte_at(&self, _port_name: &str) -> Option<Instant> {
+        Some(self.0.started + self.0.lock().wire.1)
     }
 
     fn disconnect_session(&self, _port_name: &str) {}
@@ -389,6 +401,7 @@ struct Ran {
     pulls: usize,
     /// The worker's looks at a pushed source.
     looks: usize,
+    latency: Option<LatencyResult>,
     telemetry: RuntimeTelemetrySnapshot,
     health: RuntimeHealth,
 }
@@ -465,6 +478,8 @@ fn start(case: Case, ends: Duration, held: bool) -> Running {
             late_up_to: ms(case.late_up_to),
             picture: case.picture,
             last_level: 0,
+            wire: (Duration::ZERO, Duration::ZERO),
+            latency: None,
             arrivals: if case.source == Source::Pushed {
                 case.picture.arrivals()
             } else {
@@ -497,6 +512,7 @@ fn start(case: Case, ends: Duration, held: bool) -> Running {
     }
     let twin = Arc::clone(&time);
     let clock = Arc::clone(&time);
+    let popup = Arc::clone(&time);
     let worker = start_ambilight_worker(
         LedOutputBridge::from_sender(Arc::new(TestPorts(Arc::clone(&time)))),
         strips,
@@ -538,10 +554,11 @@ fn start(case: Case, ends: Duration, held: bool) -> Running {
             time: time.clone(),
             synthetic: case.source == Source::Drawn,
             // The latency scene is what runs with no smoothing.
-            latency: case
-                .smoothing
-                .is_none()
-                .then(|| Arc::new(|_: &LatencyResult| {}) as LatencySink),
+            latency: case.smoothing.is_none().then(|| {
+                Arc::new(move |result: &LatencyResult| {
+                    popup.lock().latency = Some(result.clone());
+                }) as LatencySink
+            }),
             ..WorkerPacing::live(capture_interval_for(&rates))
         },
     )
@@ -579,6 +596,7 @@ fn run(case: Case) -> Ran {
         beside: std::mem::take(&mut script.beside),
         wakes: script.wakes,
         pulls: script.pulls,
+        latency: script.latency.take(),
         looks: running.looks.load(Ordering::SeqCst),
         telemetry,
         health,
@@ -980,6 +998,34 @@ fn a_lost_capture_is_told_for_as_long_as_a_held_frame_stands_in_for_it() {
         ran.health.capture_failure_code.as_deref(),
         Some(reasons::DEVICE_LOST)
     );
+}
+
+/// From a flip of the screen to the last byte that carries it. The cable of a USB strip is most of
+/// it, and once was left out.
+#[test]
+fn the_delay_a_strip_reports_ends_with_its_last_byte() {
+    for (strip, wire, interval) in [
+        (Strip::Usb(164), 43.2, 45.0),
+        (Strip::Usb(60), 16.1, 17.0),
+        (Strip::Wled, 0.0, 16.0),
+    ] {
+        let ran = run(Case {
+            smoothing: None,
+            ..Case::new(strip, Picture::Cuts(33.3), 1.0)
+        });
+        let latency = ran.latency.expect("flips were measured");
+        assert!(
+            latency.samples_ms.len() >= 13 && latency.dropped == 0,
+            "{latency:?}"
+        );
+        for delay in latency.samples_ms.iter().copied().map(f64::from) {
+            // A flip waits for the strip's turn, a wake may be a millisecond late.
+            assert!(
+                (wire..wire + interval + 1.5).contains(&delay),
+                "{strip:?}: a flip took {delay:.1} ms"
+            );
+        }
+    }
 }
 
 /// Off comes while the worker waits: it goes without another send, whatever is due.

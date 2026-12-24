@@ -1,7 +1,7 @@
 //! One X11 grab per call.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use xcap::Monitor;
 
@@ -40,17 +40,22 @@ struct LinuxFrameSource {
 
 impl AmbilightFrameSource for LinuxFrameSource {
     fn capture_frame(&mut self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError> {
+        // Before the grab, which copies the whole screen: that is part of how old the picture is.
+        let captured_at = Instant::now();
         let image = self.monitor.capture_image().map_err(|_| {
             AmbilightCaptureError::InvalidFrame("AMBILIGHT_CAPTURE_FRAME_BUFFER_FAILED")
         })?;
 
         self.reducer
-            .reduce(&NativePicture {
-                bytes: image.as_raw(),
-                width: image.width(),
-                height: image.height(),
-                pitch: image.width() as usize * 4,
-            })
+            .reduce(
+                &NativePicture {
+                    bytes: image.as_raw(),
+                    width: image.width(),
+                    height: image.height(),
+                    pitch: image.width() as usize * 4,
+                },
+                captured_at,
+            )
             .map_err(AmbilightCaptureError::InvalidFrame)
     }
 }

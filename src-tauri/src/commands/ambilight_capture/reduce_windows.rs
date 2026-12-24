@@ -1,7 +1,7 @@
 //! The picture of a frame Windows hands over, reduced.
 
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 use windows::Win32::Graphics::Direct3D11::{
     ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D, D3D11_CPU_ACCESS_READ,
@@ -43,6 +43,8 @@ impl FrameReducer {
     }
 
     fn reduced(&mut self, frame: &Frame) -> Result<Arc<CapturedFrame>, &'static str> {
+        // Before the readback, which waits for the card and belongs to the frame's age.
+        let captured_at = captured_at(frame.timestamp().map_or(0, |stamp| stamp.Duration));
         let reducer = &mut self.reducer;
         self.readback
             .read(
@@ -50,10 +52,48 @@ impl FrameReducer {
                 frame.device_context(),
                 frame.as_raw_texture(),
                 frame.desc(),
-                |picture| reducer.reduce(picture),
+                |picture| reducer.reduce(picture, captured_at),
             )
             .map_err(|_| "AMBILIGHT_CAPTURE_FRAME_BUFFER_FAILED")?
     }
+}
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn QueryPerformanceCounter(count: *mut i64) -> i32;
+    fn QueryPerformanceFrequency(frequency: *mut i64) -> i32;
+}
+
+/// The clock a frame is stamped with, in its unit of 100 ns.
+fn system_relative_now() -> i64 {
+    static FREQUENCY: OnceLock<i64> = OnceLock::new();
+    // SAFETY: both fill the integer they are given, and cannot fail since Windows XP.
+    let count = unsafe {
+        let mut count = 0;
+        QueryPerformanceCounter(&mut count);
+        count
+    };
+    let frequency = *FREQUENCY.get_or_init(|| {
+        let mut frequency = 0;
+        // SAFETY: as above.
+        unsafe { QueryPerformanceFrequency(&mut frequency) };
+        frequency.max(1)
+    });
+    (i128::from(count) * 10_000_000 / i128::from(frequency)) as i64
+}
+
+/// When Windows composed the frame it stamped with `stamp` (`SystemRelativeTime`), on our clock.
+fn captured_at(stamp: i64) -> Instant {
+    let age = age_of(stamp, system_relative_now());
+    let arrived = Instant::now();
+    age.and_then(|age| arrived.checked_sub(age))
+        .unwrap_or(arrived)
+}
+
+/// `None` for a stamp that is not in the past, or too far back to be this frame's.
+fn age_of(stamp: i64, now: i64) -> Option<Duration> {
+    let age = Duration::from_nanos(u64::try_from(now - stamp).ok()?.saturating_mul(100));
+    (age < Duration::from_millis(500)).then_some(age)
 }
 
 /// The way of a texture out of the graphics card: copied to one the processor may read, which is
@@ -276,7 +316,7 @@ mod tests {
                     &self.context,
                     &frame.texture,
                     &frame.desc,
-                    |picture| reducer.reduce(picture),
+                    |picture| reducer.reduce(picture, Instant::now()),
                 )
                 .expect("the card answers")
                 .expect("the picture is whole")
@@ -317,6 +357,26 @@ mod tests {
                 assert_eq!(*pixel, [x as u8, y as u8, 7], "{width}x{height} at {x},{y}");
             }
         }
+    }
+
+    #[test]
+    fn a_frames_stamp_counts_while_it_can_be_this_frames() {
+        let now = 7_000_000_000;
+        let ms = Duration::from_millis;
+        assert_eq!(age_of(now, now), Some(ms(0)));
+        assert_eq!(age_of(now - 330_000, now), Some(ms(33)));
+        assert_eq!(age_of(now + 1, now), None);
+        assert_eq!(age_of(now - 5_000_000, now), None);
+        assert_eq!(age_of(0, now), None);
+    }
+
+    #[test]
+    fn a_stamp_is_a_moment_of_our_own_clock() {
+        // The stamp is cut to 100 ns.
+        let before = Instant::now() - Duration::from_micros(1);
+        let at = captured_at(system_relative_now());
+        assert!((before..=Instant::now()).contains(&at));
+        assert!(captured_at(system_relative_now() - 200_000) < at);
     }
 
     #[test]
