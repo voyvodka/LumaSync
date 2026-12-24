@@ -52,6 +52,7 @@ mod macos_window;
 
 // Lights off while the user is away, and back when they return.
 mod away;
+mod build_identity;
 mod startup_timing;
 
 // Single source for every Tauri event name — see its module doc.
@@ -491,6 +492,10 @@ pub fn run() {
     startup_timing::begin();
     #[cfg(all(target_os = "macos", debug_assertions, not(feature = "e2e")))]
     macos_window::note_front_app_before_launch();
+
+    let context = app_context();
+    // Before the plugins: a second start would already have reached the running app through one.
+    build_identity::claim(&context.config().identifier);
 
     let mut builder = tauri::Builder::default();
 
@@ -1000,7 +1005,7 @@ pub fn run() {
             get_local_outputs,
             disconnect_serial_port,
         ])
-        .build(app_context())
+        .build(context)
         .expect("error while building tauri application");
 
     // .run() with a callback is the only place that sees RunEvent::Exit on
