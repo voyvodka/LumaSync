@@ -190,6 +190,80 @@ describe("RoomMapEditor — a picture and the walls", () => {
   });
 });
 
+const pause = (ms: number) => act(async () => void vi.advanceTimersByTime(ms));
+const undoKey = (root: HTMLElement) => fireEvent.keyDown(root, { key: "z", code: "KeyZ", metaKey: true });
+const lastSave = () => roomMapSaves()[roomMapSaves().length - 1];
+
+describe("RoomMapEditor — a wall dragged", () => {
+  const zone = { id: "z", name: "Sofa", entertainmentAreaId: "", centerX: 0, centerY: 0, centerZ: 0, scaleX: 0.4, scaleY: 0.5, scaleZ: 0.8, channelIndices: [0, 1] };
+  const light = (channelIndex: number, x: number) => ({ channelIndex, x: x * 0.4, y: 0, z: 0, zoneId: "z", zoneRelativePosition: { x, y: 0, z: 0 } });
+  const room = { furniture: [SOFA], zones: [zone], hueChannels: [light(0, -0.95), light(1, 0.95)] };
+  const wall = () => screen.getByTestId("room-wall-right");
+  const press = () => fireEvent.pointerDown(wall(), { button: 0, clientX: 500, clientY: 200, pointerId: 1 });
+  const pull = (clientX: number) => fireEvent.pointerMove(wall(), { clientX, clientY: 200, pointerId: 1 });
+
+  // Out 3 m the zone is no cube until it is made one, and its lights leave it; back, none of that was undone.
+  it.each([
+    ["Esc", () => fireEvent.keyDown(window, { key: "Escape" })],
+    ["the drag itself", () => pull(500)],
+  ])("leaves its Hue zones and their lights as they were when %s takes it back", async (_how, back) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    stored(room);
+    const { root } = await renderEditor();
+    press();
+    pull(900);
+    await pause(GESTURE_COALESCE_MS);
+    expect(lastSave()!.dimensions.widthMeters).toBeGreaterThan(7);
+    expect(lastSave()!.zones).not.toEqual(room.zones);
+
+    back();
+    fireEvent.pointerUp(wall(), { pointerId: 1 });
+    await pause(GESTURE_COALESCE_MS);
+    expect(lastSave()).toMatchObject({ dimensions: { widthMeters: 5 }, ...room });
+    const saves = roomMapSaves().length;
+    undoKey(root);
+    await pause(GESTURE_COALESCE_MS);
+    expect(roomMapSaves()).toHaveLength(saves);
+  });
+
+  it("is one undo step however long it rests on the way", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    stored({ furniture: [SOFA] });
+    const { root } = await renderEditor();
+    press();
+    pull(560);
+    await pause(2 * GESTURE_COALESCE_MS);
+    pull(620);
+    fireEvent.pointerUp(wall(), { pointerId: 1 });
+    await pause(GESTURE_COALESCE_MS);
+    undoKey(root);
+    await pause(GESTURE_COALESCE_MS);
+    expect(lastSave()!.dimensions.widthMeters).toBe(5);
+  });
+
+  it.each([
+    ["an inner wall", "room-wall-3", { clientX: 440, clientY: 200 }, { clientX: 400, clientY: 200 }],
+    ["the shape's grip", "room-shape-grip", { clientX: 100, clientY: 200 }, { clientX: 100, clientY: -200 }],
+  ])("is one undo step for %s too", async (_what, handle, first, then) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const L = [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 2 }, { x: 3, y: 2 }, { x: 3, y: 4 }, { x: 0, y: 4 }];
+    stored({ footprint: L });
+    const { root } = await renderEditor();
+    const grip = () => screen.getByTestId(handle);
+    fireEvent.pointerDown(grip(), { button: 0, clientX: 500, clientY: 200, pointerId: 1 });
+    fireEvent.pointerMove(grip(), { ...first, pointerId: 1 });
+    await pause(2 * GESTURE_COALESCE_MS);
+    const resting = lastSave()!.footprint;
+    fireEvent.pointerMove(grip(), { ...then, pointerId: 1 });
+    fireEvent.pointerUp(grip(), { pointerId: 1 });
+    await pause(GESTURE_COALESCE_MS);
+    expect(lastSave()!.footprint).not.toEqual(resting);
+    undoKey(root);
+    await pause(GESTURE_COALESCE_MS);
+    expect(lastSave()!.footprint).toEqual(L);
+  });
+});
+
 describe("RoomMapEditor — a piece the user adds comes in", () => {
   const landing = () => document.querySelectorAll('[class*="landing"]');
   const pieces = () => document.querySelectorAll("[data-furniture-id]");

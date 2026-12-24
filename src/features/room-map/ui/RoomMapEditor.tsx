@@ -650,7 +650,7 @@ export function RoomMapEditor({
       });
       apply(
         { dimensions: next.dimensions, footprint: next.footprint, ...shiftedContents(start.config, next.shift.x, next.shift.y, next, pxPerMeter) },
-        { gesture },
+        { gesture, continued: true },
       );
     },
     [apply, zoom, setPanOffset],
@@ -984,12 +984,12 @@ export function RoomMapEditor({
               zoom={zoom}
               panMode={spaceHeld}
               shape={roomShape}
-              onMove={(footprint, gesture) => apply(reshaped(wallDragStart.current?.config ?? config, footprint), { gesture })}
+              onMove={(footprint, gesture) => apply(reshaped(wallDragStart.current?.config ?? config, footprint), { gesture, continued: true })}
               onNotch={(footprint) => apply({ footprint })}
               onDragStart={handleWallDragStart}
               onResize={handleWallResize}
               onShapeChange={(shape, gesture) =>
-                apply(reshaped((gesture && wallDragStart.current?.config) || config, buildFootprint(shape, config.dimensions)), gesture ? { gesture } : undefined)
+                apply(reshaped((gesture && wallDragStart.current?.config) || config, buildFootprint(shape, config.dimensions)), gesture ? { gesture, continued: true } : undefined)
               }
               onPress={(at) => {
                 const under = windowAt(config, at.x, at.y);

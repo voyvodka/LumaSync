@@ -15,6 +15,9 @@ import {
 import { pastSlop } from "./dragIntent";
 import styles from "./FootprintWalls.module.css";
 
+// Not the component's: a drag named like one from before the plan was put away joined its undo step.
+let drags = 0;
+
 /** Thick enough to grab at any zoom, in screen pixels. */
 const GRAB_PX = 12;
 
@@ -76,7 +79,6 @@ export function FootprintWalls({
 }: FootprintWallsProps) {
   const { t } = useTranslation();
   const drag = useRef<Drag | null>(null);
-  const drags = useRef(0);
   const grab = GRAB_PX / zoom;
   const ppm = pxPerMeter * zoom;
 
@@ -96,7 +98,7 @@ export function FootprintWalls({
     pressed.current = { x: event.clientX, y: event.clientY };
     event.stopPropagation();
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    drags.current += 1;
+    drags += 1;
     onDragStart();
     return true;
   };
@@ -162,7 +164,7 @@ export function FootprintWalls({
           data-testid={`room-wall-${s.side}`}
           onPointerDown={(event) => {
             if (!capture(event)) return;
-            drag.current = { kind: "outer", side: s.side, startX: event.clientX, startY: event.clientY, id: drags.current };
+            drag.current = { kind: "outer", side: s.side, startX: event.clientX, startY: event.clientY, id: drags };
           }}
           {...handlers}
           onClick={(event) => {
@@ -203,7 +205,7 @@ export function FootprintWalls({
                 axis: wall.axis,
                 start: wall.axis === "x" ? event.clientX : event.clientY,
                 from: corners,
-                id: drags.current,
+                id: drags,
               };
             }}
             {...handlers}
@@ -229,7 +231,7 @@ export function FootprintWalls({
             data-testid="room-shape-grip"
             onPointerDown={(event) => {
               if (!capture(event)) return;
-              drag.current = { kind: "grip", from: shape, at: grip, startX: event.clientX, startY: event.clientY, id: drags.current };
+              drag.current = { kind: "grip", from: shape, at: grip, startX: event.clientX, startY: event.clientY, id: drags };
             }}
             {...handlers}
             onClick={(event) => event.stopPropagation()}

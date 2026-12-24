@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { type RoomCorner, resolveRoomFootprint } from "@/shared/contracts/roomMap";
@@ -73,6 +73,20 @@ describe("FootprintWalls", () => {
     expect(onDragStart).toHaveBeenCalledTimes(1);
     // 100 px left at zoom 2 and 100 px/m is half a metre outward.
     expect(onResize).toHaveBeenCalledWith("left", 0.5, expect.stringMatching(/^room-wall:/));
+  });
+
+  // Back from 3D the plan's first drag was numbered as its last one was, and joined that undo step.
+  it("names a drag apart from any before the walls were put away and drawn again", () => {
+    const drag = () => {
+      const { onResize } = renderWalls(resolveRoomFootprint({ dimensions: dims }));
+      const left = screen.getByTestId("room-wall-left");
+      fireEvent.pointerDown(left, { button: 0, clientX: 300, clientY: 100, pointerId: 1 });
+      fireEvent.pointerMove(left, { clientX: 200, clientY: 100, pointerId: 1 });
+      fireEvent.pointerUp(left, { pointerId: 1 });
+      cleanup();
+      return onResize.mock.calls[0]![2];
+    };
+    expect(drag()).not.toBe(drag());
   });
 
   it("slides a cut by its grip, and the × puts the rectangle back", () => {
