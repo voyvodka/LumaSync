@@ -26,7 +26,9 @@ use super::snapshot::{
     LightingRuntimeSnapshot, OutputTarget, OutputTargets, UsbHeldOutReason,
 };
 use super::strip_set::strips_from;
-use super::transition::{apply_config_blocking, blank_usb_after_off, drives_strips_of};
+use super::transition::{
+    apply_config_blocking, blank_usb_after_off, drives_strips_of, worker_start_failed,
+};
 use super::tuning::{accepting_for_running, StoredTuning};
 use super::{
     stop_lighting_blocking, AmbilightPayload, LightingModeCommandResult, LightingModeConfig,

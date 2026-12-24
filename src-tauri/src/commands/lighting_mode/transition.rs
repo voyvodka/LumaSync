@@ -175,7 +175,10 @@ fn worker_started(kind: LightingModeKind) -> CommandStatus {
     }
 }
 
-fn worker_start_failed(kind: LightingModeKind, details: Option<String>) -> CommandStatus {
+pub(super) fn worker_start_failed(
+    kind: LightingModeKind,
+    details: Option<String>,
+) -> CommandStatus {
     match kind {
         LightingModeKind::Effect => command_status(
             "EFFECT_MODE_START_FAILED",

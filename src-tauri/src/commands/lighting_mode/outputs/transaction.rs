@@ -540,11 +540,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             return ending;
         }
         self.outcome.mode_ended = true;
-        self.outcome.apply_status = Some(outputs_status(
-            "AMBILIGHT_MODE_START_FAILED",
-            "Ambilight runtime could not start.",
-            Some(reason.clone()),
-        ));
+        self.outcome.apply_status = Some(worker_start_failed(ran.kind, Some(reason.clone())));
         Ending::StartFailed
     }
 
