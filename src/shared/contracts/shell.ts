@@ -69,7 +69,7 @@ export interface TrayLabels {
   /**
    * The modes the main window's own mode buttons have disabled right now — no
    * layout for a bound strip, no output, a choice in flight. The tray greys
-   * the same ones, and all three while a transaction runs.
+   * the same ones, and every lit mode while a transaction runs, but never Off.
    */
   lockedModes: LightingModeKind[];
   showLedPreview: string;

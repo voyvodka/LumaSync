@@ -243,14 +243,19 @@ async fn start_readiness(request: StartHueStreamRequest) -> HueStreamReadinessRe
     .await
 }
 
+/// Asked between the steps of a start: the app quits, or a newer request runs
+/// without Hue. Each step can wait seconds on the bridge.
+pub(crate) type GiveUp = Arc<dyn Fn() -> bool + Send + Sync>;
+
 /// Start the Hue entertainment stream for the request's bridge and area: read
-/// readiness, spawn the DTLS or HTTP sender, store the stream. `closing` is
-/// read once readiness has answered and before anything is brought up: a start
-/// the quit overtook must not open a stream the quit's Hue step already passed.
+/// readiness, spawn the DTLS or HTTP sender, store the stream. `give_up` is
+/// read before each of those and never after the stream is stored, which the
+/// stop that follows takes down: a start the quit overtook must not open a
+/// stream the quit's Hue step already passed.
 pub(crate) async fn start_hue_stream_on(
     runtime_state: &HueRuntimeStateStore,
     mut request: StartHueStreamRequest,
-    closing: &(dyn Fn() -> bool + Sync),
+    give_up: &GiveUp,
 ) -> HueRuntimeCommandResult {
     let _wake = super::health::WakeOnDrop;
     // MUST precede the readiness call and the `credentials_valid` evidence —
@@ -270,7 +275,7 @@ pub(crate) async fn start_hue_stream_on(
         &request,
         BringUpKind::Start,
         stops_before,
-        closing,
+        give_up,
         readiness,
         build,
     )
@@ -287,7 +292,7 @@ async fn open_stream<R, B>(
     request: &StartHueStreamRequest,
     kind: BringUpKind,
     stops_before: u64,
-    closing: &(dyn Fn() -> bool + Sync),
+    give_up: &GiveUp,
     readiness: R,
     build: B,
 ) -> HueRuntimeCommandResult
@@ -301,11 +306,14 @@ where
         + Send
         + 'static,
 {
+    if give_up() {
+        return make_result(&acquire_hue_runtime(&runtime_state.runtime));
+    }
     let gate = start_gate_evidence(request, &readiness.await);
 
     let (result, session) = {
         let mut owner = acquire_hue_runtime(&runtime_state.runtime);
-        if closing() || owner.stops != stops_before {
+        if give_up() || owner.stops != stops_before {
             return make_result(&owner);
         }
         let result = start_with_evidence(&mut owner, &gate, kind.trigger(request));
@@ -319,7 +327,7 @@ where
     }; // lock released before async I/O
 
     let runtime = runtime_state.runtime_arc();
-    bring_up_stream(&runtime, session, request, result, kind, build).await
+    bring_up_stream(&runtime, session, request, result, kind, give_up, build).await
 }
 
 /// Which command is bringing a stream up.
@@ -364,6 +372,7 @@ async fn bring_up_stream<B>(
     request: &StartHueStreamRequest,
     result: HueRuntimeCommandResult,
     kind: BringUpKind,
+    give_up: &GiveUp,
     build: B,
 ) -> HueRuntimeCommandResult
 where
@@ -412,6 +421,10 @@ where
             abort_guard.disarm();
             return make_result(&owner);
         }
+        if result.active && give_up() {
+            abort_guard.disarm();
+            return leave_to_the_next_stop(&mut owner, None, kind.trigger(request));
+        }
         match fetched {
             Ok(channels) => channels,
             Err(error) => {
@@ -447,18 +460,39 @@ where
     //         while the area is not yet ours: the bridge is not documented to
     //         do it for a stream. `captured` keeps them "off", so the session's
     //         restore puts them back off. See docs/architecture/hue.md.
-    if result.active {
+    if result.active && !give_up() {
         let switch_on = captured.off_lights_switched_on();
         if !switch_on.lights.is_empty() {
             let probe = Arc::clone(runtime);
+            let give_up = Arc::clone(give_up);
             let _ = tokio::task::spawn_blocking(move || {
                 switch_on_lights(
                     &switch_on,
                     Instant::now() + HUE_LIGHT_SWITCH_ON_BUDGET,
-                    &|| acquire_hue_runtime(&probe).overtaken(session),
+                    &|| give_up() || acquire_hue_runtime(&probe).overtaken(session),
                 )
             })
             .await;
+        }
+    }
+
+    // The build activates the area and can sit out the whole handshake.
+    if result.active {
+        let stopped = {
+            let mut owner = acquire_hue_runtime(runtime);
+            if owner.overtaken(session) {
+                Some(make_result(&owner))
+            } else if give_up() {
+                abort_guard.disarm();
+                return leave_to_the_next_stop(&mut owner, Some(captured), kind.trigger(request));
+            } else {
+                None
+            }
+        };
+        if let Some(result) = stopped {
+            abort_guard.disarm();
+            switch_off_again(runtime, captured).await;
+            return result;
         }
     }
 
@@ -558,6 +592,35 @@ where
     }
 
     final_result
+}
+
+/// A start that gave up, with the stop that made it do so still to come. The
+/// lights it read, some of them switched on by now, are held for that stop: it
+/// alone knows whether they go back or off.
+fn leave_to_the_next_stop(
+    owner: &mut HueRuntimeOwner,
+    captured: Option<HueLightRestore>,
+    trigger: HueRuntimeTriggerSource,
+) -> HueRuntimeCommandResult {
+    info!("[hue] the start stopped short: nothing wants the stream any more");
+    if let Some(captured) = captured {
+        adopt_light_snapshot(owner, captured);
+    }
+    mark_stopped(owner, trigger)
+}
+
+/// A start that a stop overtook before its build took nothing on the bridge but
+/// may have switched lamps on, which that stop could not know of. Only those are
+/// written: the others are the stop's, whose restore may still be running.
+async fn switch_off_again(runtime: &Arc<Mutex<HueRuntimeOwner>>, captured: HueLightRestore) {
+    let lamps = captured.off_lights();
+    let runtime = Arc::clone(runtime);
+    let _ = tokio::task::spawn_blocking(move || {
+        restore_lights(&lamps, Instant::now() + HUE_LIGHT_RESTORE_BUDGET, &|| {
+            a_newer_session_began(&runtime)
+        })
+    })
+    .await;
 }
 
 /// A start whose channel read failed. An unread list is not an empty one: it
@@ -670,17 +733,44 @@ pub(crate) async fn stop_hue_stream_on(
 /// restore as `stop_hue_stream_on`, but the deactivate PUT, the sender wait and
 /// the restore all end `HUE_STOP_DEADLINE_RESERVE` before `deadline`, so the
 /// call returns by it and a slow bridge cannot run into the shutdown watchdog.
-/// Quitting is not choosing Off: the lights always go back as they were.
+/// Quitting is not choosing Off: the lights always go back as they were. One
+/// already going off, or back, is left to finish first: it took the snapshot
+/// with it, and the process ending would cut it short.
 pub fn stop_hue_stream_before_exit(
     runtime_state: &HueRuntimeStateStore,
     deadline: Instant,
 ) -> HueRuntimeCommandResult {
+    let _in_flight = wait_for_stop_in_flight(runtime_state, deadline);
     stop_hue_runtime(
         &runtime_state.runtime,
         HueRuntimeTriggerSource::System,
         Some(deadline),
         HueLightsAfterStop::Restore,
     )
+}
+
+/// `stop_in_flight`, once the stop that holds it is done, or `None` with
+/// `HUE_STOP_DEADLINE_RESERVE` left before `deadline`. Polled: the exit runs on
+/// a plain thread, and the lock has no timed wait there.
+fn wait_for_stop_in_flight(
+    runtime_state: &HueRuntimeStateStore,
+    deadline: Instant,
+) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+    let until = deadline
+        .checked_sub(HUE_STOP_DEADLINE_RESERVE)
+        .unwrap_or(deadline);
+    loop {
+        if let Ok(free) = runtime_state.stop_in_flight.try_lock() {
+            return Some(free);
+        }
+        if Instant::now() >= until {
+            warn!(
+                "[hue-stop] another stop was still writing the lights when the exit had to go on"
+            );
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// Blocking body of every stop. `deadline` bounds the whole call when given —
@@ -871,7 +961,7 @@ fn wait_for_overtaken_reconnect(runtime: &Arc<Mutex<HueRuntimeOwner>>, timeout: 
 pub(crate) async fn restart_hue_stream_on(
     runtime_state: &HueRuntimeStateStore,
     mut request: StartHueStreamRequest,
-    closing: &(dyn Fn() -> bool + Sync),
+    give_up: &GiveUp,
 ) -> HueRuntimeCommandResult {
     let _wake = super::health::WakeOnDrop;
     // Same ordering rule as `start_hue_stream_on` — resolve before any reader.
@@ -880,14 +970,14 @@ pub(crate) async fn restart_hue_stream_on(
 
     let readiness = start_readiness(request.clone());
     let build = production_sender(&request);
-    restart_stream(runtime_state, &request, closing, readiness, build).await
+    restart_stream(runtime_state, &request, give_up, readiness, build).await
 }
 
 /// Body of `restart_hue_stream_on`, its readiness answer and sender handed in.
 async fn restart_stream<R, B>(
     runtime_state: &HueRuntimeStateStore,
     request: &StartHueStreamRequest,
-    closing: &(dyn Fn() -> bool + Sync),
+    give_up: &GiveUp,
     readiness: R,
     build: B,
 ) -> HueRuntimeCommandResult
@@ -901,8 +991,9 @@ where
         + Send
         + 'static,
 {
-    // The quit stops the stream itself, and waits for its sender to exit.
-    if closing() {
+    // The quit, or the newer request, stops the stream itself, and waits for
+    // its sender to exit.
+    if give_up() {
         return make_result(&acquire_hue_runtime(&runtime_state.runtime));
     }
 
@@ -950,7 +1041,7 @@ where
         request,
         BringUpKind::Restart,
         stops_before,
-        closing,
+        give_up,
         readiness,
         build,
     )
@@ -1355,6 +1446,11 @@ mod light_restore_flow {
     const AREA: &str = "area-1";
     const STOP_PUT: &str = "/clip/v2/resource/entertainment_configuration/";
 
+    /// Nothing overtakes this start.
+    fn not_overtaken() -> GiveUp {
+        Arc::new(|| false)
+    }
+
     fn request(hue: &FakeHue, area_id: &str) -> StartHueStreamRequest {
         stream_request(&hue.bridge.authority, area_id)
     }
@@ -1416,6 +1512,7 @@ mod light_restore_flow {
             request,
             result,
             kind,
+            &not_overtaken(),
             fake_sender(true),
         )
         .await
@@ -1642,6 +1739,7 @@ mod light_restore_flow {
             &request(&hue, AREA),
             result,
             BringUpKind::Start,
+            &not_overtaken(),
             build,
         )
         .await;
@@ -1683,6 +1781,7 @@ mod light_restore_flow {
             &request,
             result,
             kind,
+            &not_overtaken(),
             never,
         )
         .await;
@@ -1711,6 +1810,7 @@ mod light_restore_flow {
             panic!("an overtaken start must build no sender")
         };
 
+        let alone = not_overtaken();
         let (late, _) = tokio::join!(
             bring_up_stream(
                 &runtime,
@@ -1718,6 +1818,7 @@ mod light_restore_flow {
                 &request,
                 first,
                 BringUpKind::Start,
+                &alone,
                 never
             ),
             async {
@@ -2058,7 +2159,7 @@ mod light_restore_flow {
             start_hue_stream_on(
                 app.state::<HueRuntimeStateStore>().inner(),
                 request(&hue, AREA),
-                &|| false,
+                &not_overtaken(),
             )
             .await;
             hue.light_puts().len()
@@ -2080,7 +2181,7 @@ mod light_restore_flow {
             restart_hue_stream_on(
                 app.state::<HueRuntimeStateStore>().inner(),
                 request(&hue, AREA),
-                &|| false,
+                &not_overtaken(),
             )
             .await;
             hue.light_puts().len()
@@ -2108,7 +2209,7 @@ mod light_restore_flow {
         let result = restart_stream(
             store.inner(),
             &request(&hue, AREA),
-            &|| false,
+            &not_overtaken(),
             async {
                 stop_hue_stream(None, app.state()).await.unwrap();
                 ready()
@@ -2183,6 +2284,7 @@ mod light_restore_flow {
                 &request(&hue, AREA),
                 first,
                 BringUpKind::Start,
+                &not_overtaken(),
                 sender_deactivating(Duration::from_millis(150), lands, &exited),
             )
             .await;
@@ -2192,7 +2294,7 @@ mod light_restore_flow {
             let restarted = restart_stream(
                 app.state::<HueRuntimeStateStore>().inner(),
                 &request(&hue, AREA),
-                &|| false,
+                &not_overtaken(),
                 async {
                     let stop_puts = hue.bridge.puts_to(STOP_PUT).len();
                     seen.lock()
@@ -2270,7 +2372,7 @@ mod light_restore_flow {
         let restarted = restart_stream(
             app.state::<HueRuntimeStateStore>().inner(),
             &request,
-            &|| false,
+            &not_overtaken(),
             async {
                 let claimed = acquire_hue_runtime(&runtime).reconnect_claim.is_some();
                 settled.store(!claimed, Ordering::SeqCst);
@@ -2300,7 +2402,7 @@ mod light_restore_flow {
             &request(&hue, AREA),
             BringUpKind::Start,
             0,
-            &|| false,
+            &not_overtaken(),
             async {
                 stop_hue_stream(None, app.state()).await.unwrap();
                 ready()
@@ -2327,12 +2429,12 @@ mod light_restore_flow {
             &request(&hue, AREA),
             BringUpKind::Start,
             0,
-            &|| false,
+            &not_overtaken(),
             async {
                 restart_stream(
                     store.inner(),
                     &request(&hue, AREA),
-                    &|| false,
+                    &not_overtaken(),
                     refused(),
                     |_: Vec<HueAreaChannel>, _, _| panic!("the restart was refused"),
                 )
@@ -2353,12 +2455,13 @@ mod light_restore_flow {
         let app = app();
         let runtime = runtime_of(&app);
         start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
-        let closing = AtomicBool::new(false);
+        let closing = Arc::new(AtomicBool::new(false));
+        let asked = Arc::clone(&closing);
 
         let result = restart_stream(
             app.state::<HueRuntimeStateStore>().inner(),
             &request(&hue, AREA),
-            &|| closing.load(Ordering::SeqCst),
+            &(Arc::new(move || asked.load(Ordering::SeqCst)) as GiveUp),
             async {
                 closing.store(true, Ordering::SeqCst);
                 ready()
@@ -2369,6 +2472,178 @@ mod light_restore_flow {
 
         assert!(!result.active);
         assert!(acquire_hue_runtime(&runtime).active_stream.is_none());
+    }
+
+    /// Off pressed while a restart lets the old stream go, which can take
+    /// seconds: the bridge is not asked anything more.
+    #[tokio::test]
+    async fn a_restart_nobody_wants_any_more_asks_the_bridge_nothing_further() {
+        let hue = one_area(&[("light-1", before_stream())]);
+        let app = app();
+        let runtime = runtime_of(&app);
+        let first = start_with_evidence(
+            &mut acquire_hue_runtime(&runtime),
+            &strict_gate_ready(),
+            HueRuntimeTriggerSource::ModeControl,
+        );
+        let exited = Arc::new(AtomicBool::new(false));
+        bring_up_stream(
+            &runtime,
+            session_of(&runtime),
+            &request(&hue, AREA),
+            first,
+            BringUpKind::Start,
+            &not_overtaken(),
+            sender_deactivating(Duration::from_millis(50), true, &exited),
+        )
+        .await;
+
+        let unwanted: GiveUp = Arc::new(move || exited.load(Ordering::SeqCst));
+        let result = restart_stream(
+            app.state::<HueRuntimeStateStore>().inner(),
+            &request(&hue, AREA),
+            &unwanted,
+            async { panic!("readiness was read for nobody") },
+            |_: Vec<HueAreaChannel>, _, _| panic!("a stream opened under the Off"),
+        )
+        .await;
+
+        assert!(!result.active);
+        assert!(
+            held_light_on(&runtime, "light-1").is_some(),
+            "the Off's stop still has the lights to write"
+        );
+    }
+
+    /// Off pressed while a start switches the area's dark lamps on: no sender
+    /// is built, and the lamps are held for the stop the Off sends.
+    #[tokio::test]
+    async fn a_start_nobody_wants_any_more_leaves_its_lamps_to_the_next_stop() {
+        let dark = light_json(false, 30.0, Some(367), (0.45, 0.41));
+        let hue = Arc::new(one_area(&[("light-1", dark)]));
+        let app = app();
+        let runtime = runtime_of(&app);
+        let result = start_with_evidence(
+            &mut acquire_hue_runtime(&runtime),
+            &strict_gate_ready(),
+            HueRuntimeTriggerSource::ModeControl,
+        );
+        let seen = Arc::clone(&hue);
+        let unwanted: GiveUp = Arc::new(move || !seen.switch_ons().is_empty());
+
+        let result = bring_up_stream(
+            &runtime,
+            session_of(&runtime),
+            &request(&hue, AREA),
+            result,
+            BringUpKind::Start,
+            &unwanted,
+            |_: Vec<HueAreaChannel>, _, _| panic!("a stream opened under the Off"),
+        )
+        .await;
+
+        assert!(!result.active);
+        assert_eq!(acquire_hue_runtime(&runtime).state, HueRuntimeState::Idle);
+        assert!(!reads_off(&hue, "light-1"), "the lamp was switched on");
+
+        user_off(&app).await;
+
+        assert!(reads_off(&hue, "light-1"));
+        assert!(acquire_hue_runtime(&runtime).light_restore.is_none());
+    }
+
+    /// The quit's stop finds a start still switching lamps on. The start used
+    /// to go on, take the area and open its stream under the exit.
+    #[tokio::test]
+    async fn a_start_the_quit_overtook_builds_nothing_and_puts_its_lamps_back() {
+        let dark = light_json(false, 30.0, Some(367), (0.45, 0.41));
+        let app = app();
+        let runtime = runtime_of(&app);
+        // The bridge answers the switch-on only once the quit's stop has been.
+        let stopping = Arc::clone(&runtime);
+        let hue = FakeHue::start(&[(AREA, &["light-1"])], &[("light-1", dark)], move |_| {
+            let give_up = Instant::now() + Duration::from_secs(5);
+            while acquire_hue_runtime(&stopping).stops == 0 && Instant::now() < give_up {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            Reply::ok()
+        });
+        let result = start_with_evidence(
+            &mut acquire_hue_runtime(&runtime),
+            &strict_gate_ready(),
+            HueRuntimeTriggerSource::ModeControl,
+        );
+        let (request, alone) = (request(&hue, AREA), not_overtaken());
+        let built = Arc::new(AtomicBool::new(false));
+        let building = Arc::clone(&built);
+
+        let (result, _) = tokio::join!(
+            bring_up_stream(
+                &runtime,
+                session_of(&runtime),
+                &request,
+                result,
+                BringUpKind::Start,
+                &alone,
+                move |channels, lights, counter| {
+                    building.store(true, Ordering::SeqCst);
+                    fake_sender(true)(channels, lights, counter)
+                },
+            ),
+            async {
+                while hue.switch_ons().is_empty() {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+                let handle = app.handle().clone();
+                tokio::task::spawn_blocking(move || {
+                    let store = handle.state::<HueRuntimeStateStore>();
+                    let deadline = Instant::now() + Duration::from_millis(500);
+                    stop_hue_stream_before_exit(store.inner(), deadline);
+                })
+                .await
+                .unwrap();
+            }
+        );
+
+        assert!(!result.active);
+        assert!(!built.load(Ordering::SeqCst), "it opened a stream anyway");
+        assert!(reads_off(&hue, "light-1"));
+    }
+
+    /// Off pressed while a start reads the area: the lights are not read, and
+    /// nothing is written.
+    #[tokio::test]
+    async fn a_start_nobody_wants_any_more_stops_after_the_read_it_is_in() {
+        let dark = light_json(false, 30.0, Some(367), (0.45, 0.41));
+        let hue = Arc::new(one_area(&[("light-1", dark)]));
+        let runtime = HueRuntimeStateStore::default().runtime_arc();
+        let result = start_with_evidence(
+            &mut acquire_hue_runtime(&runtime),
+            &strict_gate_ready(),
+            HueRuntimeTriggerSource::ModeControl,
+        );
+        let seen = Arc::clone(&hue);
+        let unwanted: GiveUp = Arc::new(move || !seen.bridge.requests().is_empty());
+
+        let result = bring_up_stream(
+            &runtime,
+            session_of(&runtime),
+            &request(&hue, AREA),
+            result,
+            BringUpKind::Start,
+            &unwanted,
+            |_: Vec<HueAreaChannel>, _, _| panic!("a stream opened under the Off"),
+        )
+        .await;
+
+        assert!(!result.active);
+        assert!(hue.switch_ons().is_empty());
+        assert!(hue
+            .bridge
+            .requests()
+            .iter()
+            .all(|request| !request.path.contains("/light/")));
+        assert!(acquire_hue_runtime(&runtime).light_restore.is_none());
     }
 
     /// The driver asks the lighting runtime whether the app is quitting. The
@@ -2382,11 +2657,11 @@ mod light_restore_flow {
         app.state::<LightingRuntimeState>().mark_closing();
         let driver = ProductionHueDriver::new(app.handle());
 
-        let started = driver.start(request(&hue, AREA)).await;
+        let started = driver.start(request(&hue, AREA), not_overtaken()).await;
         assert_eq!(started.status.code, "HUE_STREAM_IDLE");
 
         start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
-        let restarted = driver.restart(request(&hue, AREA)).await;
+        let restarted = driver.restart(request(&hue, AREA), not_overtaken()).await;
         assert_eq!(restarted.status.code, "HUE_STREAM_RUNNING_DTLS");
         assert!(
             acquire_hue_runtime(&runtime).active_stream.is_some(),
@@ -2419,7 +2694,7 @@ mod light_restore_flow {
         let result = restart_stream(
             store.inner(),
             &request(&hue, AREA),
-            &|| false,
+            &not_overtaken(),
             async { ready() },
             move |channels: Vec<HueAreaChannel>, _, _| {
                 let (color_sender, frames) = HueColorSender::recording(channels.len());
@@ -2568,6 +2843,7 @@ mod light_restore_flow {
             &request(&hue, AREA),
             result,
             BringUpKind::Start,
+            &not_overtaken(),
             build,
         )
         .await;
@@ -2851,6 +3127,7 @@ mod light_restore_flow {
             &request(&hue, AREA),
             result,
             BringUpKind::Start,
+            &not_overtaken(),
             build,
         )
         .await;
@@ -3080,6 +3357,57 @@ mod light_restore_flow {
             "Off wrote under the new session"
         );
         assert_eq!(held, vec![Some(false), Some(false)]);
+    }
+
+    /// Off, and Quit right after it: the quit found nothing left to stop and
+    /// ended the process with the switch-off half written.
+    #[tokio::test]
+    async fn a_quit_right_after_off_waits_for_the_switch_off() {
+        let hue = slow_restoring_area();
+        let app = app();
+        let runtime = runtime_of(&app);
+        start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
+        lights_left_on(&hue);
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let (_, (quit, off_at_exit, returned)) = tokio::join!(user_off(&app), async {
+            once_the_restore_has_begun(&hue).await;
+            let handle = app.handle().clone();
+            let quit = tokio::task::spawn_blocking(move || {
+                stop_hue_stream_before_exit(&handle.state::<HueRuntimeStateStore>(), deadline)
+            })
+            .await
+            .unwrap();
+            let off = ["light-1", "light-2", "light-3"].map(|light| reads_off(&hue, light));
+            (quit, off, Instant::now())
+        });
+
+        assert_eq!(quit.status.code, "HUE_STREAM_STOPPED");
+        assert_eq!(off_at_exit, [true; 3]);
+        assert!(returned <= deadline);
+    }
+
+    /// The Off in flight waits on a bridge that went silent; the exit does not.
+    #[tokio::test]
+    async fn a_quit_waits_for_an_off_in_flight_no_longer_than_its_deadline() {
+        let hue = three_light_area(|_| Reply::ok().after(Duration::from_secs(3)));
+        let app = app();
+        let runtime = runtime_of(&app);
+        start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
+
+        let (_, late) = tokio::join!(user_off(&app), async {
+            once_the_restore_has_begun(&hue).await;
+            let deadline = Instant::now() + Duration::from_millis(400);
+            let handle = app.handle().clone();
+            tokio::task::spawn_blocking(move || {
+                stop_hue_stream_before_exit(&handle.state::<HueRuntimeStateStore>(), deadline);
+                Instant::now().saturating_duration_since(deadline)
+            })
+            .await
+            .unwrap()
+        });
+
+        assert_eq!(late, Duration::ZERO);
     }
 
     /// Quitting is not choosing Off, whatever the setting says: the quit path

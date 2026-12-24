@@ -133,6 +133,12 @@ impl HueLightRestore {
         }
     }
 
+    /// The lights of this capture that read off, as they read.
+    pub(crate) fn off_lights(mut self) -> Self {
+        self.lights.retain(|light| !light.state.on);
+        self
+    }
+
     /// The same lights, each to be written and watched as off. Everything the
     /// restore guards — the area check, the watch, the newer-session stop —
     /// holds unchanged, since an off light is compared on `on` alone.

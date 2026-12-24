@@ -412,12 +412,15 @@ export function useLightingModeOrchestrator({
         if (next.kind === LIGHTING_MODE_KIND.AMBILIGHT) {
           try {
             const permission = await getScreenCapturePermission();
+            // Off is taken while a choice is in flight. Sent after it, this one would undo it.
+            if (choiceSeqRef.current !== seq) return;
             if (isScreenCaptureBlocked(permission.code)) {
               probeNotice = describeCaptureFailure(AMBILIGHT_CAPTURE_REASON.PERMISSION_DENIED);
               setStartFailedNotice(probeNotice);
             }
           } catch (error) {
             console.error("[LumaSync] screen-recording preflight failed:", error);
+            if (choiceSeqRef.current !== seq) return;
           }
         }
         await send({ mode: choiceOf(next), origin: LIGHTING_ORIGIN.USER }, { probeNotice });
