@@ -378,9 +378,12 @@ that await (`connectionLifecycle.ts`, `healthCheck.ts`): a client-side timeout w
 window it cannot see and report a failure on a connect that is about to succeed.
 
 **A check at a picked speed can pass without having heard anything.** `run_serial_health_check` takes
-an optional `baudRate`; no window sends one and Rust does not act on it yet. A check at a speed
-replaces `HANDSHAKE` with `SPEED`, because an Adalight board never answers a PING and running both
-would always fail. Many sketches stay silent, so silence passes, as `SERIAL_SPEED_UNCONFIRMED`. That
+an optional `baudRate`, opens the port at it and listens for three seconds: an Adalight board says `Ada`
+when it starts, which the open makes it do, and once a second while nothing is sent to it. A check at a
+speed replaces `HANDSHAKE` with `SPEED`, because an Adalight board never answers a PING and running both
+would always fail. A speed that is not in `SERIAL_BAUD_RATES` counts as none. The button is beside the
+speed (`StripSpeedRow`), and not for a strip the lights are using: the lights hold its port, and the
+strip itself shows whether the new speed is right. Many sketches stay silent, so silence passes, as `SERIAL_SPEED_UNCONFIRMED`. That
 makes `HealthCheckResult.pass` true for a strip that may be dark, so the strip page and the status card
 ask `isSpeedUnconfirmed` before they read `pass`, and show a third result instead of "passed".
 
