@@ -1,0 +1,132 @@
+// Where the library puts a computer and speakers, which belong by a screen rather than in the middle of a
+// room. In the library's own chunk: nothing else asks.
+import { baseOf, classifyFurniture, modelTop, SPEAKER_HEIGHT } from "@/features/room-view/model/furnitureModel";
+import { screenHold } from "@/features/room-view/model/screenHold";
+import { type FurniturePlacement, resolveFurnitureTop, resolveFurnitureType, resolveRoomFootprint, type RoomMapConfig } from "@/shared/contracts/roomMap";
+
+import { type Extra, EXTRA_SIZE, extraAt, type NewPiece } from "./furnitureKinds";
+import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
+import { lightHeightMetres } from "./lightSeat";
+import { furnitureObjectId } from "./objectId";
+import { coveredHalf, freeSpotFor } from "./pieceGeometry";
+import { outsideOutline } from "./roomFootprint";
+
+/** Between the screen's edge and a speaker, and how far out one is moved to clear what stands there. */
+const BESIDE = 0.06;
+const STEP = 0.02;
+const FURTHEST = 0.7;
+/** A speaker's middle off the TV wall. */
+const OFF_WALL = 0.12;
+/** What a small lamp takes up around its middle. */
+const LAMP_REACH = 0.07;
+/** From a desk's end to the middle of a computer beside its leg. */
+const FROM_END = 0.25;
+const SHORTEST_DESK = 0.8;
+
+const TRIAL = "trial";
+
+const readWith = (config: RoomMapConfig, piece: NewPiece) => {
+  const trial: FurniturePlacement = { ...piece, id: TRIAL };
+  return classifyFurniture({ ...config, furniture: [...config.furniture, trial] });
+};
+
+/** What a speaker with its middle there stands on. */
+const seatAt = (config: RoomMapConfig, x: number, y: number): string | null => {
+  const model = readWith(config, middled("speaker", x, y)).get(TRIAL);
+  return model?.kind === "speaker" ? model.on : null;
+};
+
+/** How `piece` would stand there, or null where something else already does. */
+function standing(config: RoomMapConfig, piece: NewPiece): { base: number; on: string | null; under: string | null } | null {
+  const models = readWith(config, piece);
+  const model = models.get(TRIAL)!;
+  if (!("base" in model)) return null;
+  const { hx, hy } = coveredHalf({ w: piece.width, h: piece.height, r: piece.rotation ?? 0 });
+  const [cx, cy] = [piece.x + piece.width / 2, piece.y + piece.height / 2];
+  const outline = resolveRoomFootprint(config);
+  if ([-hx, hx].some((dx) => [-hy, hy].some((dy) => cx + dx < 0 || cy + dy < 0 || outsideOutline(cx + dx, cy + dy, outline)))) return null;
+  const under = model.kind === "computer" ? model.under : null;
+  const top = model.base + modelTop(model);
+  for (const f of config.furniture) {
+    const other = models.get(f.id);
+    if (!other || other.kind === "rug" || furnitureObjectId(f.id) === model.on || furnitureObjectId(f.id) === under) continue;
+    const half = coveredHalf({ w: f.width, h: f.height, r: f.rotation ?? 0 });
+    const beside = Math.abs(f.x + f.width / 2 - cx) >= half.hx + hx || Math.abs(f.y + f.height / 2 - cy) >= half.hy + hy;
+    const floor = baseOf(other);
+    if (!beside && floor < top - 0.01 && floor + (resolveFurnitureTop(f) ?? modelTop(other)) > model.base + 0.01) return null;
+  }
+  return { base: model.base, on: model.on, under };
+}
+
+function clearOfLamps(config: RoomMapConfig, x: number, y: number, base: number): boolean {
+  const { widthMeters, depthMeters } = config.dimensions;
+  const { width, depth } = EXTRA_SIZE.speaker;
+  return config.hueChannels.every((channel) => {
+    const at = hueToPlanMetres(resolveHueChannelWorld(channel, config.zones), widthMeters, depthMeters);
+    const height = lightHeightMetres(channel, config);
+    const beside = Math.abs(at.x - x) >= width / 2 + LAMP_REACH || Math.abs(at.y - y) >= depth / 2 + LAMP_REACH;
+    return beside || height < base - LAMP_REACH || height > base + SPEAKER_HEIGHT + LAMP_REACH;
+  });
+}
+
+const middled = (variant: Extra, x: number, y: number): NewPiece => {
+  const { width, depth } = EXTRA_SIZE[variant];
+  const mm = (v: number) => Math.round(v * 1000) / 1000;
+  return extraAt(variant, { x: mm(x - width / 2), y: mm(y - depth / 2) });
+};
+
+/** The free floor nearest the room's middle, as any other new piece. */
+function onFloor(config: RoomMapConfig, variant: Extra): NewPiece {
+  const { width, depth } = EXTRA_SIZE[variant];
+  const { widthMeters, depthMeters } = config.dimensions;
+  const outline = resolveRoomFootprint(config);
+  const around = [...config.furniture.filter((f) => resolveFurnitureType(f.type) !== "rug"), ...(config.tvAnchor ? [config.tvAnchor] : [])];
+  const spot = freeSpotFor(width, depth, { width: widthMeters, depth: depthMeters }, around, (x, y) => !outsideOutline(x, y, outline));
+  return extraAt(variant, spot ?? { x: (widthMeters - width) / 2, y: (depthMeters - depth) / 2 });
+}
+
+/** One on each side of the screen that has room for it, on the top the screen stands over; where that has
+ *  room for neither, on what is beside it. With no screen, one on the floor. */
+export function placeSpeakers(config: RoomMapConfig): NewPiece[] {
+  const hold = screenHold(config);
+  const beside = (side: -1 | 1, onItsTop: boolean): NewPiece | null => {
+    if (!hold) return null;
+    const { width, depth } = EXTRA_SIZE.speaker;
+    const from = hold.width / 2 + BESIDE + width / 2;
+    const back = Math.max(hold.y, OFF_WALL);
+    // Beside the screen first, and before a light that leaves no room there.
+    for (const y of [back, back + depth / 2 + LAMP_REACH + STEP, back + depth + STEP]) {
+      for (let out = from; out <= from + FURTHEST; out += STEP) {
+        const x = hold.x + side * out;
+        const piece = middled("speaker", x, y);
+        const stands = standing(config, piece);
+        if (!stands || (onItsTop && Math.abs(stands.base - hold.support) > 0.05) || !clearOfLamps(config, x, y, stands.base)) continue;
+        // All of it on that top, not over its edge.
+        if ([-1, 1].every((sx) => [-1, 1].every((sy) => seatAt(config, x + (sx * width) / 2, y + (sy * depth) / 2) === stands.on))) return piece;
+      }
+    }
+    return null;
+  };
+  for (const onItsTop of [true, false]) {
+    const placed = [beside(-1, onItsTop), beside(1, onItsTop)].filter((piece) => piece !== null);
+    if (placed.length > 0) return placed;
+  }
+  return [onFloor(config, "speaker")];
+}
+
+/** Under the end of the screen's desk that is free, the right one first as the sitter has it; else on the floor. */
+export function placeComputer(config: RoomMapConfig): NewPiece {
+  const desk = screenHold(config)?.desk;
+  if (desk && desk.width >= SHORTEST_DESK) {
+    const turn = desk.rotation ?? 0;
+    const a = (turn * Math.PI) / 180;
+    const right = Math.cos(a) >= 0 ? 1 : -1;
+    for (const end of [right, -right]) {
+      const along = end * (desk.width / 2 - FROM_END);
+      const at = middled("computer", desk.x + desk.width / 2 + along * Math.cos(a), desk.y + desk.height / 2 + along * Math.sin(a));
+      const piece = { ...at, rotation: right > 0 ? (turn + 180) % 360 : turn };
+      if (standing(config, piece)?.under === furnitureObjectId(desk.id)) return piece;
+    }
+  }
+  return onFloor(config, "computer");
+}

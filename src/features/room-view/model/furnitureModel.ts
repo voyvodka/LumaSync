@@ -1,5 +1,6 @@
 // Which model each piece is drawn as. Free of three.js, so the room map's inspector can say what
 // "Auto" reads as without loading the 3D view.
+import { furnitureObjectId, TV_ANCHOR_OBJECT_ID } from "@/features/room-map/model/objectId";
 import {
   FURNITURE_VARIANTS,
   type FurniturePlacement,
@@ -48,6 +49,9 @@ export type FurnitureModel =
   | { kind: "counter" }
   | { kind: "island" }
   | { kind: "fridge" }
+  /** `base`: the top it stands on, which `on` names by its object id; `under`: the piece it stands beneath. */
+  | { kind: "computer"; base: number; on: string | null; under: string | null }
+  | { kind: "speaker"; base: number; on: string | null }
   | { kind: "box" };
 
 /** Where a seat stops being a chair and becomes an armchair; also the narrowest piece with arms. */
@@ -252,13 +256,86 @@ export function classifyFurniture(config: RoomMapConfig): Map<string, FurnitureM
         models.set(item.id, kitchenModel(item, variant));
         break;
       case "other":
-        models.set(item.id, { kind: "box" });
+        // The two that stand on another piece wait for every other to be read.
+        if (variant === undefined) models.set(item.id, { kind: "box" });
         break;
       default:
         break;
     }
   }
+  for (const { item, type, variant } of typed) if (type === "other" && variant !== undefined) models.set(item.id, standingModel(item, variant, config, models));
   return models;
+}
+
+/** A desk's or a table's legs leave room under it; anything else reaches the floor. */
+const OPEN_BELOW = new Set<FurnitureModel["kind"]>(["desk", "diningTable"]);
+/** A desk's top and what hangs under it. */
+const TOP_THICKNESS = 0.03;
+
+/** A computer goes on the floor under a desk it fits beneath, else on what is there; a speaker always on it. */
+function standingModel(item: FurniturePlacement, variant: FurnitureVariant, config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>): FurnitureModel {
+  const { x, y } = centreOf(item);
+  const seat = pieceAt(config.furniture, models, x, y);
+  const unit = seat ? null : drawnTvUnit(config, models);
+  const onUnit = unit !== null && x >= unit.x && x <= unit.x + unit.width && y >= unit.y && y <= unit.y + unit.depth;
+  const on = seat ? furnitureObjectId(seat.item.id) : onUnit ? TV_ANCHOR_OBJECT_ID : null;
+  const base = seat?.top ?? (onUnit ? TV_UNIT_HEIGHT : 0);
+  if (variant === FURNITURE_VARIANTS.SPEAKER) return { kind: "speaker", base, on };
+  const tall = resolveFurnitureTop(item) ?? COMPUTER_HEIGHT;
+  const beneath = seat !== null && OPEN_BELOW.has(models.get(seat.item.id)!.kind) && tall <= seat.top - TOP_THICKNESS;
+  return beneath ? { kind: "computer", base: 0, on: null, under: on } : { kind: "computer", base, on, under: null };
+}
+
+/** The top a piece stands on: the floor for all but a computer and a speaker. */
+export const baseOf = (model: FurnitureModel | undefined): number => (model && "base" in model ? model.base : 0);
+
+/** A rug, a bed's frame edge: too low to stand anything on as a surface of its own. */
+const LOWEST_SEAT = 0.05;
+
+/** The highest piece top under a plan point, in metres, or `null` over the floor. */
+export function pieceAt(
+  items: readonly FurniturePlacement[],
+  models: ReadonlyMap<string, FurnitureModel>,
+  x: number,
+  y: number,
+): { item: FurniturePlacement; top: number } | null {
+  let best: { item: FurniturePlacement; top: number } | null = null;
+  for (const item of items) {
+    const model = models.get(item.id);
+    if (!model) continue;
+    const top = placedSurfaceTop(model, resolveFurnitureTop(item));
+    if (top < LOWEST_SEAT || (best && top <= best.top)) continue;
+    const at = toLocal(item, x, y);
+    if (Math.abs(at.x) <= item.width / 2 && Math.abs(at.y) <= item.height / 2) best = { item, top };
+  }
+  return best;
+}
+
+export const TV_UNIT_HEIGHT = 0.46;
+const TV_UNIT_DEPTH = 0.42;
+/** A screen this close to the TV wall hangs on it; further out it stands in the room. */
+export const WALL_REACH = 0.4;
+
+/** The highest top under the screen, a hand in front of or behind it included. */
+export function topUnderScreen(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>): number {
+  const tv = config.tvAnchor;
+  if (!tv) return 0;
+  const [x, y] = [tv.x + tv.width / 2, tv.y + tv.height / 2];
+  return config.furniture.reduce((top, f) => {
+    const model = models.get(f.id);
+    if (!model || x < f.x || x > f.x + f.width || y < f.y - 0.3 || y > f.y + f.height) return top;
+    return Math.max(top, placedSurfaceTop(model, resolveFurnitureTop(f)));
+  }, 0);
+}
+
+/** The unit the room draws under a TV that stands over nothing, on the plan; null for any other screen. */
+export function drawnTvUnit(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>): { x: number; y: number; width: number; depth: number } | null {
+  const tv = config.tvAnchor;
+  if (!tv || resolveScreenKind(tv.screenKind) === SCREEN_KINDS.MONITOR || monitorOnDesk(config, models) || topUnderScreen(config, models) > 0) return null;
+  const spot = screenSpot(config)!;
+  if (spot.bottom < TV_UNIT_HEIGHT + 0.02) return null;
+  const width = Math.min(Math.max(tv.width * 1.15, 0.9), config.dimensions.widthMeters - 0.1);
+  return { x: spot.x - width / 2, y: spot.y <= WALL_REACH ? 0.02 : spot.y - 0.16, width, depth: TV_UNIT_DEPTH };
 }
 
 function chairModel(item: FurniturePlacement, variant: FurnitureVariant | undefined, desks: readonly FurniturePlacement[]): FurnitureModel {
@@ -409,10 +486,17 @@ export function autoVariant(model: FurnitureModel): FurnitureVariant | null {
       return FURNITURE_VARIANTS.ISLAND;
     case "fridge":
       return FURNITURE_VARIANTS.FRIDGE;
+    case "computer":
+      return FURNITURE_VARIANTS.COMPUTER;
+    case "speaker":
+      return FURNITURE_VARIANTS.SPEAKER;
     default:
       return null;
   }
 }
+
+export const COMPUTER_HEIGHT = 0.46;
+export const SPEAKER_HEIGHT = 0.27;
 
 /** The model's own height: the top of what it is, for `topMeters`' placeholder and scaling. */
 export function modelTop(model: FurnitureModel): number {
@@ -461,6 +545,10 @@ export function modelTop(model: FurnitureModel): number {
       return 0.92;
     case "fridge":
       return 1.85;
+    case "computer":
+      return COMPUTER_HEIGHT;
+    case "speaker":
+      return SPEAKER_HEIGHT;
     case "box":
       return 0.75;
   }
@@ -487,6 +575,9 @@ export function surfaceTop(model: FurnitureModel): number {
       return 0.4;
     case "plant":
     case "rug":
+    // A lamp beside a speaker keeps the desk's top: its footprint is too small to be sat on by chance.
+    case "computer":
+    case "speaker":
       return 0;
     default:
       return modelTop(model);
@@ -508,6 +599,7 @@ export function contactShade(model: FurnitureModel): number {
     case "island":
     case "fridge":
     case "beanbag":
+    case "computer":
       return 0.42;
     case "officeChair":
     case "sideTable":
@@ -572,8 +664,8 @@ export function furnitureColours(item: FurniturePlacement, model: FurnitureModel
           ? FURNITURE_TONE_COLORS.slate
           : FURNITURE_TONE_COLORS.sage;
   // Wardrobes are painted unless a tone says otherwise: a wall of them in oak read as one brown block.
-  const ownWood = model.kind === "wardrobe" ? FURNITURE_TONE_COLORS.white : FURNITURE_TONE_COLORS.oak;
-  const plain: FurnitureColours = { fabric: ownFabric, wood: ownWood, woodToned: model.kind === "wardrobe" };
+  const ownWood = model.kind === "wardrobe" ? FURNITURE_TONE_COLORS.white : "base" in model ? FURNITURE_TONE_COLORS.black : FURNITURE_TONE_COLORS.oak;
+  const plain: FurnitureColours = { fabric: ownFabric, wood: ownWood, woodToned: model.kind === "wardrobe" || "base" in model };
   const tone = resolveFurnitureTone(item);
   // A plant's tone is its pot, whichever family the tone comes from.
   if (model.kind === "plant") return { ...plain, fabric: tone === undefined ? FURNITURE_TONE_COLORS.cream : FURNITURE_TONE_COLORS[tone] };

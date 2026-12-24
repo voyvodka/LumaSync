@@ -199,6 +199,8 @@ export default {
       counter: "Counter",
       island: "Island",
       fridge: "Fridge",
+      computer: "PC case",
+      speaker: "Speaker",
     },
     piece: {
       straightSofa: "Straight sofa",

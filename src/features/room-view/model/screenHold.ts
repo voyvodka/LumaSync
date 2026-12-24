@@ -3,7 +3,6 @@
 import {
   type FurniturePlacement,
   type RoomMapConfig,
-  resolveFurnitureTop,
   resolveScreenAspect,
   resolveScreenKind,
   resolveScreenStyle,
@@ -15,13 +14,9 @@ import {
   screenHeightPerWidth,
 } from "@/shared/contracts/roomMap";
 
-import { classifyFurniture, type FurnitureModel, monitorOnDesk, placedSurfaceTop } from "./furnitureModel";
+import { classifyFurniture, drawnTvUnit, type FurnitureModel, monitorOnDesk, topUnderScreen, TV_UNIT_HEIGHT, WALL_REACH } from "./furnitureModel";
 import { tvMountHeight } from "./roomSpace";
 
-/** A screen this close to the TV wall hangs on it; further out it stands in the room. */
-const WALL_REACH = 0.4;
-export const TV_UNIT_HEIGHT = 0.46;
-export const TV_UNIT_DEPTH = 0.42;
 /** A monitor's panel stands this far in from its desk's back. */
 const MONITOR_SETBACK = 0.14;
 /** Below this over what it stands on a TV keeps its feet; higher, by a wall, it hangs there. */
@@ -67,8 +62,7 @@ export function screenHold(config: RoomMapConfig, models: ReadonlyMap<string, Fu
   const monitor = kind === SCREEN_KINDS.MONITOR;
   const style = plain ? SCREEN_STYLES_OF[kind][0] : resolveScreenStyle(tv.screenStyle, kind);
   const x = tv.x + width / 2;
-  const at = tv.y + tv.height / 2;
-  let y = at;
+  let y = tv.y + tv.height / 2;
   let mount = tvMountHeight(tv, dims);
   if (onDesk) {
     const { desk, resting, lowest } = onDesk;
@@ -84,18 +78,8 @@ export function screenHold(config: RoomMapConfig, models: ReadonlyMap<string, Fu
   const onWall = y <= WALL_REACH;
 
   // What is under it: the desk, the piece it stands over, a unit of its own, or the floor.
-  const under = config.furniture.reduce((top, f) => {
-    const model = models.get(f.id);
-    if (!model || x < f.x || x > f.x + f.width || at < f.y - 0.3 || at > f.y + f.height) return top;
-    return Math.max(top, placedSurfaceTop(model, resolveFurnitureTop(f)));
-  }, 0);
-  let support = onDesk?.top ?? under;
-  let unit: ScreenHold["unit"] = null;
-  if (!monitor && under === 0 && bottom >= TV_UNIT_HEIGHT + 0.02) {
-    const unitW = Math.min(Math.max(width * 1.15, 0.9), dims.widthMeters - 0.1);
-    unit = { x: x - unitW / 2, y: onWall ? 0.02 : y - 0.16, width: unitW, depth: TV_UNIT_DEPTH };
-    support = TV_UNIT_HEIGHT;
-  }
+  const unit = drawnTvUnit(config, models);
+  const support = onDesk?.top ?? (unit ? TV_UNIT_HEIGHT : topUnderScreen(config, models));
   const gap = bottom - support;
   // Hung lower than the top of what is under it, the screen has nothing to stand on: feet or a stand
   // came out of the glass.

@@ -94,8 +94,9 @@ function centreOf(config: RoomMapConfig, objectId: string): { x: number; y: numb
 }
 
 /**
- * `landCarried`, with what rode on the piece — a desk's monitor — moved by as far as the piece landed
- * from where it stood, each through its own landing. One patch, so one undo step takes both back.
+ * `landCarried`, with what rode on the piece moved by as far as the piece landed from where it stood,
+ * each through its own landing: a desk's monitor beside it, its speakers and computer round its middle
+ * by as much as it was turned. One patch, so one undo step takes them all back.
  */
 export function landCarriedWith(
   config: RoomMapConfig,
@@ -117,7 +118,10 @@ export function landCarriedWith(
   for (const rider of riders) {
     const at = centreOf(next, rider);
     if (!at) continue;
-    const moved = landCarried(next, rider, at.x + after.x - before.x, at.y + after.y - before.y, 0, ctx);
+    const by = parseObjectId(rider)?.kind === "furniture" ? turnDeg : 0;
+    const [dx, dy] = [at.x - before.x, at.y - before.y];
+    const [c, s] = [Math.cos((by * Math.PI) / 180), Math.sin((by * Math.PI) / 180)];
+    const moved = landCarried(next, rider, after.x + dx * c - dy * s, after.y + dx * s + dy * c, by, ctx);
     if (!moved) continue;
     next = { ...next, ...moved };
     patch = { ...patch, ...moved };

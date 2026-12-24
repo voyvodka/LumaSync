@@ -203,7 +203,9 @@ export function buildSelectionMark(pickables: readonly Pickable[]): SelectionMar
           floor.rotation.set(-Math.PI / 2, -item.angle, 0, "YXZ");
           const top = item.centre.y + hy;
           const reach = Math.hypot(hx, hz) + MARGIN;
-          liftAt = top <= FLAT_TOP ? () => top + FLOOR_LIFT / 2 : (dx, dz) => floorLift(pickables, item.id, item.centre.x + dx, item.centre.z + dz, reach);
+          const foot = item.centre.y - hy;
+          // One that stands on another piece is marked on that piece's top.
+          liftAt = foot > FLOOR_LIFT ? () => foot + FLOOR_LIFT : top <= FLAT_TOP ? () => top + FLOOR_LIFT / 2 : (dx, dz) => floorLift(pickables, item.id, item.centre.x + dx, item.centre.z + dz, reach);
           floor.position.set(item.centre.x, liftAt(group.position.x, group.position.z), item.centre.z);
         }
       }

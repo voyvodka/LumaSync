@@ -1,14 +1,18 @@
 // What the accents' own chunk builds from. Handed to it rather than imported by it: a static import back
 // into the 3D room's chunk has to be fetched with it, and `chunk-budget.mjs` fails the build for one.
-import { BufferAttribute } from "three";
+import { BufferAttribute, Color } from "three";
 
 import { CURTAIN_FOLD, CURTAIN_OUT } from "../../model/curtains";
 import { FURNITURE_TONE_COLORS } from "../../model/furnitureModel";
 import { armPost } from "../../model/screenHold";
 import { PALETTE } from "./palette";
-import { ball, bar, block, type Part, rounded, strap, turned } from "./parts";
+import { ball, bar, block, type Part, ring, rounded, strap, turned } from "./parts";
 
-export const KIT = { PALETTE, TONES: FURNITURE_TONE_COLORS, CURTAIN_FOLD, CURTAIN_OUT, armPost, ball, bar, block, rounded, strap, turned, shaded };
+export const KIT = { PALETTE, TONES: FURNITURE_TONE_COLORS, CURTAIN_FOLD, CURTAIN_OUT, armPost, ball, bar, block, ring, rounded, strap, turned, shaded, shade };
+
+export function shade(hex: number, factor: number): number {
+  return new Color(hex).multiplyScalar(factor).getHex();
+}
 
 /** `part` darkened point by point, by what `shade` says of its place: 1 leaves the colour as it is. */
 function shaded(part: Part, shade: (x: number, y: number, z: number) => number): Part {

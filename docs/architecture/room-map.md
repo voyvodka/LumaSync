@@ -986,6 +986,24 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   ceiling light's diffuser stands proud of its rim, which hid it from a camera always above. The
   readers live in `contracts/roomStructureResolver.ts`, apart from the types: `roomMap.ts` is in the
   entry chunk, and only the lazy room map and 3D view read structures.
+- **A computer and a speaker stand on what is under them, and are stored as `other`** (`variant`
+  `computer` or `speaker`). A new type broke the 3D room of a build that did not know it, while `other`
+  draws its box there and an edit keeps the variant. `classifyFurniture` reads them last, since where one
+  stands is read from every other piece: `base` is the top it stands on and `on` that piece's object id,
+  `tv` for the unit the room draws under a TV with none. A stored height is the piece's own, from there
+  up. A computer over a desk goes under it where it fits, on the floor (`under`), and on top of anything closed
+  below. A lamp never takes one for a surface, so its height stays the desk's. In 3D a desk carries both
+  with its monitor: they turn round its middle with it, the monitor keeps facing the room, and one that
+  is locked stays. One carried itself is held at the height it would be put down at. A desk's pick box
+  takes in the room under it, so a ray that comes in below the top picks the computer and one through
+  the top picks the desk. On the plan a computer under a desk is drawn through its top, faint in a
+  broken outline.
+- **The library places a computer and speakers by the screen** (`model/placeExtras.ts`, in the library's
+  own chunk). One press adds a speaker on each side of the screen, on the top the screen stands over and
+  clear of the lights beside it: before a light that leaves no room next to the screen, and beside the
+  unit where its top is full. The computer goes under the free end of the screen's desk, the
+  sitter's right first. In a room without a screen they go where any new piece goes. Speakers come as a
+  pair, so their card is pressed and not dragged.
 - **A window is picked for its curtains alone** (`window-<id>`, `curtains` and `curtainTone` on the stored
   window, `model/wallItems.ts`). Its row in `ROOM_OBJECT_KINDS` answers no to moving, naming and deleting,
   and its card holds the curtains and, once they hang, their colour. In 3D it is a box on its wall, out

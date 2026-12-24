@@ -112,6 +112,8 @@ function showroom(): RoomMapConfig {
       s("kitchen", "fridge", 2.7, 7.32, 0.7, 0.68),
       s("kitchen", "island", 5.0, 6.6, 1.8, 0.9),
       s("other", null, 7.2, 7.2, 0.6, 0.6),
+      s("other", "computer", 8.05, 7.3, 0.22, 0.45),
+      s("other", "speaker", 8.45, 7.4, 0.17, 0.2),
     ],
   });
 }

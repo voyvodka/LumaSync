@@ -560,6 +560,38 @@ describe("buildRoomScene — lifting a carried piece", () => {
     disposeScene(room.scene);
   });
 
+  it("carries what stands on a desk or under it with the desk, but nothing locked", () => {
+    const desk = { id: "desk", type: "table" as const, variant: "desk" as const, x: 1, y: 0, width: 1.6, height: 0.7 };
+    const speaker = { id: "sp", type: "other" as const, variant: "speaker" as const, x: 1.05, y: 0.1, width: 0.17, height: 0.2, rotation: 180 };
+    const pc = { id: "pc", type: "other" as const, variant: "computer" as const, x: 2.2, y: 0.1, width: 0.22, height: 0.45, rotation: 180 };
+    const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, furniture: [desk, speaker, pc], tvAnchor: { x: 1.5, y: 0.2, width: 0.6, height: 0.05 } };
+    const ridersOf = (over: Partial<RoomMapConfig>) => {
+      const room = buildRoomScene({ ...config, ...over }, OPTIONS);
+      const lifted = room.lift(furnitureObjectId("desk"))!;
+      lifted.restore();
+      disposeScene(room.scene);
+      return lifted.riders;
+    };
+    expect(ridersOf({})).toEqual([TV_ANCHOR_OBJECT_ID, "furniture-sp", "furniture-pc"]);
+    expect(ridersOf({ tvAnchor: { ...config.tvAnchor!, locked: true }, furniture: [desk, { ...speaker, locked: true }, pc] })).toEqual(["furniture-pc"]);
+  });
+
+  it("stands a speaker on the desk, its shade and its mark with it", () => {
+    const desk = { id: "desk", type: "table" as const, variant: "desk" as const, x: 1, y: 0, width: 1.6, height: 0.7 };
+    const speaker = { id: "sp", type: "other" as const, variant: "speaker" as const, x: 1.05, y: 0.1, width: 0.17, height: 0.2 };
+    const room = buildRoomScene({ ...DEFAULT_ROOM_MAP, furniture: [desk, speaker] }, OPTIONS);
+    const box = room.pickables.find((p) => p.id === "furniture-sp")!;
+    expect(box.centre.y - box.half[1]).toBeCloseTo(0.755);
+    room.select("furniture-sp");
+    let mark = 0;
+    room.scene.traverse((object) => {
+      if ((object as Mesh).geometry?.name === "floorBand") mark = object.position.y;
+    });
+    expect(mark).toBeGreaterThan(0.755);
+    expect(mark).toBeLessThan(0.77);
+    disposeScene(room.scene);
+  });
+
   it("moves the screen with its panel, and leaves a lamp to its frame", () => {
     const room = buildRoomScene(furnished, OPTIONS);
     const lifted = room.lift(TV_ANCHOR_OBJECT_ID);

@@ -106,4 +106,17 @@ describe("lightPickHalf", () => {
     expect(pickObject(down(0, 0), [sofa, window_])).toBe("window-w");
     expect(pickObject(down(0, 0), [sofa, { ...window_, hidden: true }])).toBe("furniture-sofa");
   });
+
+  // A desk's box is the whole of it, legs' room and all, so what stood under it could not be reached.
+  it("picks a computer through the side of the desk it stands under, and the desk by its top", () => {
+    const desk: Pickable = { id: "furniture-desk", kind: "furniture", centre: { x: 0, y: 0.375, z: 0 }, half: [0.8, 0.375, 0.35], angle: 0 };
+    const pc: Pickable = { id: "furniture-pc", kind: "furniture", centre: { x: 0.5, y: 0.23, z: 0 }, half: [0.11, 0.23, 0.22], angle: 0, under: "furniture-desk" };
+    const level = (y: number, x = 0.5): PickRay => ({ origin: { x, y, z: 5 }, direction: { x: 0, y: 0, z: -1 } });
+    expect(pickObject(down(0.5, 0), [desk, pc])).toBe("furniture-desk");
+    expect(pickObject(level(0.3), [desk, pc])).toBe("furniture-pc");
+    expect(pickObject(level(0.74), [desk, pc])).toBe("furniture-desk");
+    expect(pickObject(level(0.3, -0.4), [desk, pc])).toBe("furniture-desk");
+    const chair: Pickable = { ...pc, id: "furniture-chair", centre: { x: 0.5, y: 0.5, z: 1 }, half: [0.3, 0.5, 0.3], under: undefined };
+    expect(pickObject(level(0.3), [desk, pc, chair])).toBe("furniture-chair");
+  });
 });

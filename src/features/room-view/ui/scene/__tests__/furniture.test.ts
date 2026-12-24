@@ -1,9 +1,10 @@
-import { Box3 } from "three";
+import { Box3, type BufferAttribute } from "three";
 import { describe, expect, it } from "vitest";
 
 import type { FurniturePlacement } from "@/shared/contracts/roomMap";
 
-import type { FurnitureModel } from "../../../model/furnitureModel";
+import { FURNITURE_TONE_COLORS, type FurnitureModel } from "../../../model/furnitureModel";
+import * as accents from "../accents";
 import { furnitureParts, groundShade } from "../furniture";
 import { PALETTE } from "../palette";
 import type { Part } from "../parts";
@@ -200,5 +201,39 @@ describe("furnitureParts — the throw over a sofa's arm", () => {
       });
     });
     expect(coplanar).toEqual([]);
+  });
+});
+
+describe("furnitureParts — a computer and a speaker", () => {
+  const boxOf = (parts: Part[]) => {
+    const box = new Box3();
+    for (const part of parts) box.union(new Box3().setFromBufferAttribute(part.geometry.getAttribute("position") as BufferAttribute));
+    return box;
+  };
+  const MODELS = [
+    ["computer", { kind: "computer", base: 0, on: null, under: null }, 0.22, 0.45, 0.46],
+    ["speaker", { kind: "speaker", base: 0.755, on: "furniture-desk" }, 0.17, 0.2, 0.27],
+  ] as const satisfies ReadonlyArray<readonly ["computer" | "speaker", FurnitureModel, number, number, number]>;
+
+  it.each(MODELS)("builds a %s inside its footprint and its height, from what it stands on up", (variant, model, w, d, tall) => {
+    for (const [width, height, topMeters] of [[w, d, undefined], [w * 1.8, d * 0.7, 0.6], [0.1, 0.1, undefined]] as const) {
+      const item = { ...piece("x", "other", 0, 0, width, height), variant, topMeters };
+      for (const parts of [furnitureParts(item, model, accents), furnitureParts(item, model)]) {
+        const box = boxOf(parts);
+        expect(box.min.x).toBeGreaterThanOrEqual(-width / 2 - 1e-4);
+        expect(box.max.x).toBeLessThanOrEqual(width / 2 + 1e-4);
+        expect(box.min.z).toBeGreaterThanOrEqual(-height / 2 - 0.002);
+        expect(box.max.z).toBeLessThanOrEqual(height / 2 + 1e-4);
+        expect(box.min.y).toBeCloseTo(0, 4);
+        expect(box.max.y).toBeCloseTo(topMeters ?? tall, 2);
+      }
+    }
+  });
+
+  it("is a plain block of its colour until its model has been read", () => {
+    const [, model] = MODELS[0];
+    const parts = furnitureParts({ ...piece("x", "other", 0, 0, 0.22, 0.45), variant: "computer", tone: "white" }, model);
+    expect(parts).toHaveLength(1);
+    expect(parts[0]!.color).toBe(FURNITURE_TONE_COLORS.white);
   });
 });

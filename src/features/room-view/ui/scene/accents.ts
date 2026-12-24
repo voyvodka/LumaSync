@@ -123,3 +123,54 @@ export function curtains(k: AccentKit, window: WindowStructure, run: CurtainRun,
   }
   return parts;
 }
+
+/** A tower case, its front at −z: a dark face with three fans behind it and a glass side. */
+export function computer(k: AccentKit, w: number, d: number, body: number): Part[] {
+  const { PALETTE: P, block, ring, turned } = k;
+  const h = 0.46;
+  const foot = 0.014;
+  const front = -d / 2;
+  const parts: Part[] = [
+    block(w - 0.006, h - foot, d - 0.012, 0, foot, 0.006, body, 0.008),
+    satin(block(w - 0.014, h - foot - 0.014, 0.012, 0, foot + 0.007, front + 0.0095, P.bezel, 0.004)),
+    satin(block(0.006, (h - foot) * 0.84, d * 0.84, w / 2 - 0.003, foot + (h - foot) * 0.08, 0.006, P.glassBlack, 0)),
+    satin(block(0.006, (h - foot) * 0.84, d * 0.84, 0.003 - w / 2, foot + (h - foot) * 0.08, 0.006, k.shade(body, 0.8), 0)),
+    satin(block(w * 0.7, 0.003, d * 0.6, 0, h - 0.001, d * 0.06, P.bezel, 0)),
+  ];
+  for (const side of [-1, 1]) parts.push(block(0.022, foot, d * 0.8, side * (w / 2 - 0.035), 0, 0, P.bezel, 0.003));
+  const r = Math.min(w * 0.34, 0.064);
+  for (let i = 0; i < 3; i++) {
+    const y = foot + (h - foot) * (0.19 + 0.31 * i);
+    const rim = ring(r * 0.88, r, 0.004, 0, 0, 0, P.metalSoft, 28);
+    const hub = turned([[0, 0.004], [r * 0.2, 0.004], [r * 0.24, 0]], 0, 0, 0, P.metalSoft, 16);
+    for (const part of [rim, hub]) {
+      part.geometry.rotateX(-Math.PI / 2);
+      part.geometry.translate(0, y, front + 0.0045);
+      parts.push(steel(part));
+    }
+  }
+  return parts;
+}
+
+/** A desk speaker, its front at −z: a baffle with a woofer under a tweeter. */
+export function speaker(k: AccentKit, w: number, d: number, body: number): Part[] {
+  const { PALETTE: P, block, turned } = k;
+  const h = 0.27;
+  const front = -d / 2;
+  const cone = (y: number, r: number) =>
+    ([
+      [P.metalSoft, [[0.84 * r, 0], [r, 0], [r, 0.005], [0.84 * r, 0.004]]],
+      [P.keyboard, [[0, 0.003], [r * 0.28, 0.005], [r * 0.36, 0.001], [r * 0.84, 0.004]]],
+    ] as const).map(([colour, profile]) => {
+      const part = turned(profile, 0, 0, 0, colour, 28);
+      part.geometry.rotateX(-Math.PI / 2);
+      part.geometry.translate(0, y, front + 0.004);
+      return part;
+    });
+  return [
+    block(w, h, d - 0.006, 0, 0, 0.003, body, 0.01),
+    satin(block(w - 0.014, h - 0.014, 0.005, 0, 0.007, front + 0.0045, P.bezel, 0.002)),
+    ...cone(h * 0.36, Math.min(w * 0.37, h * 0.25)),
+    ...cone(h * 0.77, Math.min(w * 0.19, h * 0.12)),
+  ];
+}

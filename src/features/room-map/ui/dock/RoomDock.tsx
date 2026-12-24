@@ -8,6 +8,7 @@ import { cx } from "@/shared/lib/cx";
 import { ConfirmPopover } from "@/shared/ui/ConfirmPopover/ConfirmPopover";
 
 import { decorLightNames } from "../../model/decorLight";
+import type { NewPiece } from "../../model/furnitureKinds";
 import { furnitureName } from "../../model/furnitureName";
 import { hueChannelName } from "../../model/hueChannelLabel";
 import type { LibraryDrop } from "../../model/libraryDrop";
@@ -45,6 +46,7 @@ export interface DockAdd {
   /** The screen the room has, as it is drawn; null without one. */
   screen: ScreenKind | null;
   onAddFurniture: (type: FurnitureType) => void;
+  onAddPieces: (pieces: readonly NewPiece[]) => void;
   onAddTv: () => void;
   onSelectTv: () => void;
   onAddStrip: () => void;
@@ -440,6 +442,8 @@ export function RoomDock(props: RoomDockProps) {
         {target.kind === "empty" ? (
           <DockPalette
             screen={add.screen}
+            config={config}
+            onAddPieces={(pieces, event) => fromDock(event, () => add.onAddPieces(pieces))}
             onAddFurniture={(type, event) => fromDock(event, () => add.onAddFurniture(type))}
             onAddTv={(event) => fromDock(event, add.onAddTv)}
             onSelectTv={(event) => fromDock(event, add.onSelectTv)}

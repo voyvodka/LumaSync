@@ -39,6 +39,9 @@ const MODELS: FurnitureModel[] = [
   { kind: "counter" },
   { kind: "island" },
   { kind: "fridge" },
+  { kind: "computer", base: 0, on: null, under: null },
+  { kind: "computer", base: 0, on: null, under: "furniture-desk" },
+  { kind: "speaker", base: 0.755, on: "furniture-desk" },
   { kind: "box" },
 ];
 
@@ -126,5 +129,12 @@ describe("FurnitureGlyph", () => {
       <FurnitureGlyph model={{ kind: "coffeeTable" }} colours={{ ...COLOURS, wood: 0x6b4a33 }} width={1} depth={0.6} />,
     );
     expect(container.querySelector("rect")?.getAttribute("fill")).toBe("#6b4a33");
+  });
+
+  it("shows a computer under a desk through the top, in a broken outline", () => {
+    const body = (under: string | null) =>
+      render(<FurnitureGlyph model={{ kind: "computer", base: 0, on: null, under }} colours={COLOURS} width={0.22} depth={0.45} />).container.querySelector("rect")!;
+    expect(body("furniture-desk").getAttribute("stroke-dasharray")).not.toBeNull();
+    expect(body(null).getAttribute("stroke-dasharray")).toBeNull();
   });
 });

@@ -7,7 +7,7 @@ import type {
 } from "@/shared/contracts/roomMap";
 import { resolveFurnitureType, resolveRoomFootprint } from "@/shared/contracts/roomMap";
 import type { Arrow } from "../model/cameraArrows";
-import { FURNITURE_DEFAULT_SIZE } from "../model/furnitureKinds";
+import { FURNITURE_DEFAULT_SIZE, type NewPiece } from "../model/furnitureKinds";
 import { TV_DEFAULT_FOOTPRINT } from "../model/libraryDrop";
 import { freeSpotFor } from "../model/pieceGeometry";
 import { outsideOutline } from "../model/roomFootprint";
@@ -42,6 +42,8 @@ export interface UseRoomMapObjectsReturn {
   /** `at` is the top-left a drop names; absent, the default place. */
   handleAddTv: (at?: { x: number; y: number }) => void;
   handleAddFurniture: (type: FurniturePlacement["type"], at?: { x: number; y: number }) => void;
+  /** Pieces already placed, as one step; the last is selected. `dropped`: put down by hand. */
+  handleAddPieces: (pieces: readonly NewPiece[], dropped?: boolean) => void;
   handleAddUsb: () => void;
   isLocked: (id: string) => boolean;
   deleteById: (id: string) => void;
@@ -119,6 +121,18 @@ export function useRoomMapObjects({
       select(furnitureObjectId(id));
     },
     [widthMeters, depthMeters, config, apply, select],
+  );
+
+  const handleAddPieces = useCallback(
+    (pieces: readonly NewPiece[], dropped = false) => {
+      const added = pieces.map((piece): FurniturePlacement => ({ ...piece, id: `furniture-${crypto.randomUUID()}` }));
+      const last = added[added.length - 1];
+      if (!last) return;
+      apply({ furniture: [...config.furniture, ...added] });
+      if (!dropped) setAddedId(furnitureObjectId(last.id));
+      select(furnitureObjectId(last.id));
+    },
+    [config.furniture, apply, select],
   );
 
   const handleAddUsb = useCallback(() => {
@@ -225,6 +239,7 @@ export function useRoomMapObjects({
     addedId,
     handleAddTv,
     handleAddFurniture,
+    handleAddPieces,
     handleAddUsb,
     isLocked,
     deleteById,

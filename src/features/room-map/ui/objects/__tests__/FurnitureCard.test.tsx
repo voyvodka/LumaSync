@@ -166,3 +166,22 @@ describe("FurnitureCard — name and actions", () => {
     expect(actions.onToggleLock).toHaveBeenCalledWith("furniture-t");
   });
 });
+
+describe("FurnitureCard — a computer or a speaker", () => {
+  const speaker: FurniturePlacement = { id: "x", type: "other", variant: "speaker", x: 2, y: 1, width: 0.17, height: 0.2 };
+
+  it("names the piece by what it is, and says so under a name of its own", () => {
+    show(speaker);
+    expect(screen.getByDisplayValue("roomMap:furniture.variant.speaker")).toBeTruthy();
+    cleanup();
+    show({ ...speaker, label: "Left" });
+    expect(screen.getAllByText("roomMap:furniture.variant.speaker").length).toBeGreaterThan(0);
+  });
+
+  // Of one type with the box, and nothing like it in size: a speaker kept 60 cm wide.
+  it("takes the size of what it becomes, about the same middle, and gives up its height", () => {
+    const { onUpdateFurniture } = show({ ...speaker, variant: undefined, x: 1, y: 1, width: 0.6, height: 0.6, topMeters: 0.7 });
+    choose("roomMap:inspector.modelLabel", "roomMap:furniture.variant.speaker");
+    expect(onUpdateFurniture).toHaveBeenLastCalledWith("x", { variant: "speaker", width: 0.17, height: 0.2, x: 1.215, y: 1.2, topMeters: undefined });
+  });
+});

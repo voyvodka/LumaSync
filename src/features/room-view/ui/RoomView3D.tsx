@@ -44,7 +44,7 @@ import { DUSK_AT, MOOD_LEVELS as LEVELS, type RoomMood } from "../model/roomMood
 import { needsAccents } from "../model/accentNeed";
 import { pressStartsCarry } from "../model/carryIntent";
 import { lightPickHalf, pickObject } from "../model/picking";
-import type { FurnitureModel } from "../model/furnitureModel";
+import { classifyFurniture, type FurnitureModel } from "../model/furnitureModel";
 import { pieceNudge } from "../model/pieceNudge";
 import { hueChannelScenePoint, roomToScene, tvMountHeight } from "../model/roomSpace";
 import { planMorph } from "../model/templateMorph";
@@ -642,7 +642,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       if (!c.lifted) return;
       c.lifted.moveTo(c.ghost.position.x, c.ghost.position.z);
       c.lifted.turnTo((c.turn * Math.PI) / 180);
-      if (c.rises) c.lifted.reshape(1, 1, 0, c.rise + c.seat);
+      if (c.rises || c.seat !== 0) c.lifted.reshape(1, 1, 0, c.rise + c.seat);
       renderer.shadowMap.needsUpdate = shadows;
     };
     // While a piece of furniture is carried, the wheel or R turns it in 15° steps (⇧ the other way);
@@ -924,6 +924,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     const seatCarry = (c: NonNullable<typeof carry>): number | null => {
       const cfg = builtConfig;
       const ref = parseObjectId(c.id);
+      if (cfg && ref?.kind === "furniture") standCarried(cfg, c, ref.furnitureId);
       const channel = cfg && ref?.kind === "hue" ? cfg.hueChannels.find((ch) => ch.channelIndex === ref.channelIndex) : undefined;
       if (!cfg || !channel || c.storedY === null) return null;
       const { widthMeters: w, depthMeters: d } = cfg.dimensions;
@@ -938,6 +939,16 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       const under = pieceUnder(cfg, px, py);
       const landing = height + c.rise;
       return under && landing - under.top <= SITTING_METRES && landing >= under.top - 0.01 ? landing : null;
+    };
+    // A speaker or a computer is held at the height it would be put down at.
+    const standCarried = (cfg: RoomMapConfig, c: NonNullable<typeof carry>, id: string) => {
+      const item = cfg.furniture.find((f) => f.id === id);
+      const { widthMeters: w, depthMeters: d } = cfg.dimensions;
+      const over = item && { ...item, x: c.ghost.position.x + (w - item.width) / 2, y: c.ghost.position.z + (d - item.height) / 2 };
+      const model = over && classifyFurniture({ ...cfg, furniture: cfg.furniture.map((f) => (f === item ? over : f)) }).get(id);
+      if (!model || !("base" in model)) return;
+      c.seat = model.base + c.halfY - c.fromY;
+      standAt(c);
     };
     const standAt = (c: NonNullable<typeof carry>) => {
       const y = c.fromY + c.rise + c.seat;
@@ -965,8 +976,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     const lift = (c: NonNullable<typeof carry>) => {
       c.tried = true;
       if (!room) return;
-      // A locked screen is not put down with its desk, so it does not leave with it either.
-      c.lifted = room.lift(c.id, !builtConfig?.tvAnchor?.locked);
+      c.lifted = room.lift(c.id);
       // The mark stays where the piece was built; the frame marks it while it is carried.
       if (c.lifted) room.select(null);
     };
@@ -1312,12 +1322,13 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       if (stopSettle) clearDrop();
       const { piece, model } = ghost;
       const dims = shownConfig.dimensions;
-      const key = `${model ? piece.type : "screen"}:${piece.width}:${piece.height}`;
+      if (model && "base" in model && accents === undefined) void fetchAccents();
+      const key = `${model?.kind ?? "screen"}:${accents ? 1 : 0}:${piece.width}:${piece.height}`;
       if (dropGhost?.key !== key || dropGhost.group.parent !== room.scene) {
         clearDrop();
         const tall = piece.width * 0.5625;
         const parts = model
-          ? furnitureParts({ ...piece, x: 0, y: 0 }, model)
+          ? furnitureParts({ ...piece, x: 0, y: 0 }, model, accents ?? undefined)
           : [block(piece.width, tall, 0.04, 0, dims.heightMeters * 0.4 - tall / 2, 0, PALETTE.bezel, 0.005)];
         const group = new Group();
         const mesh = mergeParts(parts, dropMaterial);

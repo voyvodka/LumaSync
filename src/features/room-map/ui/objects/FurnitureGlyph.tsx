@@ -7,6 +7,7 @@ import {
   armWidth,
   cornerFits,
   cornerRun,
+  FURNITURE_TONE_COLORS,
   type FurnitureColours,
   type FurnitureModel,
   hexCss,
@@ -18,6 +19,7 @@ import { cx } from "@/shared/lib/cx";
 import styles from "./FurnitureGlyph.module.css";
 
 const METAL = 0x2b2d31;
+const METAL_SOFT = 0x5c6168;
 const DARK = 0x1d1e21;
 const BASIN = 0x8d949c;
 const CREAM = 0xe4dacb;
@@ -47,11 +49,16 @@ function shade(colour: number, factor: number): number {
   return channel(16) | channel(8) | channel(0);
 }
 
+/** A black piece takes a lighter outline: a darker one was lost on the plan's own ground. */
+const edgeOf = (fill: number): number | undefined => (fill === FURNITURE_TONE_COLORS.black ? METAL_SOFT : undefined);
+
 interface Shape {
   key: string;
   fill: number;
   /** The outline is the fill a shade darker unless given. */
   line?: number | null;
+  /** Seen through what is over it: a faint fill in a broken outline. */
+  through?: boolean;
 }
 
 /** Collects one glyph's shapes, each outlined a shade darker than its fill unless told otherwise. */
@@ -65,7 +72,7 @@ class Pen {
   rect(s: Shape, x: number, y: number, w: number, h: number, r = 0.03) {
     if (w <= 0 || h <= 0) return;
     this.shapes.push(
-      <rect key={s.key} x={x} y={y} width={w} height={h} rx={Math.min(r, w / 2, h / 2)} fill={hexCss(s.fill)} stroke={this.outline(s)} />,
+      <rect key={s.key} x={x} y={y} width={w} height={h} rx={Math.min(r, w / 2, h / 2)} fill={hexCss(s.fill)} stroke={this.outline(s)} {...(s.through ? { fillOpacity: 0.35, strokeDasharray: "4 3" } : {})} />,
     );
   }
 
@@ -404,6 +411,16 @@ function draw(pen: Pen, model: FurnitureModel, w: number, d: number, c: Furnitur
     case "fridge":
       pen.rect({ key: "body", fill: c.woodToned ? c.wood : STEEL }, 0, 0, w, d, 0.025);
       pen.rect({ key: "handle", fill: shade(STEEL, 0.6), line: null }, w - 0.11, 0.005, 0.03, 0.04, 0.008);
+      return;
+    case "computer":
+      pen.rect({ key: "body", fill: c.wood, line: edgeOf(c.wood), through: model.under !== null }, 0, 0, w, d, 0.01);
+      if (model.under) return;
+      pen.rect({ key: "front", fill: METAL_SOFT, line: null }, 0.02, 0.006, w - 0.04, 0.02, 0.004);
+      for (const at of [0.42, 0.52, 0.62, 0.72]) pen.line(`vent-${at}`, METAL_SOFT, w * 0.22, d * at, w * 0.78, d * at);
+      return;
+    case "speaker":
+      pen.rect({ key: "body", fill: c.wood, line: edgeOf(c.wood) }, 0, 0, w, d, 0.012);
+      pen.rect({ key: "front", fill: METAL_SOFT, line: null }, 0.02, 0.006, w - 0.04, 0.016, 0.004);
       return;
     case "box":
       pen.rect({ key: "box", fill: c.wood }, 0, 0, w, d, 0.02);

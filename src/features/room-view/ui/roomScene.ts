@@ -50,7 +50,7 @@ import type { PickLeg, Pickable } from "../model/picking";
 import { nearestWallFacing, type OutlineEdge, roomEdges } from "../model/roomOutline";
 import { hueChannelScenePoint, roomToScene, type ScenePoint, tvMountHeight } from "../model/roomSpace";
 import { contactShadow, floorFinish, floorParts, NOT_FLOOR, roomLights, WALL_THICKNESS, wallFootShade, wallGeometry } from "./scene/environment";
-import { classifyFurniture, modelTop, placedSurfaceTop } from "../model/furnitureModel";
+import { baseOf, classifyFurniture, modelTop, placedSurfaceTop } from "../model/furnitureModel";
 import { type LampFamily, ONE_SIDED } from "../model/lampFamily";
 import { DUSK_AT, type MoodLevels, paletteColour, pastDusk } from "../model/roomMood";
 import { furnitureParts, groundShade } from "./scene/furniture";
@@ -258,11 +258,12 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   for (const item of config.furniture) {
     const model = models.get(item.id);
     if (!model) continue;
+    const base = baseOf(model);
     const centre = roomToScene(item.x + item.width / 2, item.y + item.height / 2, 0, dims);
     const place = new Matrix4()
-      .makeTranslation(centre.x, 0, centre.z)
+      .makeTranslation(centre.x, base, centre.z)
       .multiply(new Matrix4().makeRotationY(-((item.rotation ?? 0) * Math.PI) / 180));
-    const parts = furnitureParts(item, model);
+    const parts = furnitureParts(item, model, options.accents);
     transformParts(parts, place);
     const id = furnitureObjectId(item.id);
     liftable(id, centre.x, centre.z).turn = -((item.rotation ?? 0) * Math.PI) / 180;
@@ -278,9 +279,10 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     pickables.push({
       id,
       kind: "furniture",
-      centre: { x: centre.x, y: height / 2, z: centre.z },
+      centre: { x: centre.x, y: base + height / 2, z: centre.z },
       half: [item.width / 2, height / 2, item.height / 2],
       angle: ((item.rotation ?? 0) * Math.PI) / 180,
+      ...(model.kind === "computer" && model.under ? { under: model.under } : {}),
     });
     if (top > 0) {
       surfaces.push({
@@ -662,9 +664,19 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     lift(objectId: string, withRiders = true) {
       const piece = liftables.get(objectId);
       if (!piece || (piece.spans.length === 0 && piece.extras.length === 0)) return null;
-      const tv = liftables.get(TV_ANCHOR_OBJECT_ID);
       const riders = new Map<string, Liftable>();
-      if (withRiders && tv && screen?.deskId != null && furnitureObjectId(screen.deskId) === objectId) riders.set(TV_ANCHOR_OBJECT_ID, tv);
+      const ride = (id: string, locked: boolean | undefined) => {
+        const rider = liftables.get(id);
+        // A locked piece is not put down with its desk, so it does not leave with it either.
+        if (rider && !locked) riders.set(id, rider);
+      };
+      if (withRiders) {
+        if (screen?.deskId != null && furnitureObjectId(screen.deskId) === objectId) ride(TV_ANCHOR_OBJECT_ID, config.tvAnchor?.locked);
+        for (const f of config.furniture) {
+          const model = models.get(f.id);
+          if (model && "base" in model && (model.on === objectId || (model.kind === "computer" && model.under === objectId))) ride(furnitureObjectId(f.id), f.locked);
+        }
+      }
       return liftPiece(scene, piece, riders);
     },
     shiftMark: mark.shift,

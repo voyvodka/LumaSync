@@ -406,6 +406,8 @@ export const FURNITURE_VARIANTS = {
   COUNTER: "counter",
   ISLAND: "island",
   FRIDGE: "fridge",
+  COMPUTER: "computer",
+  SPEAKER: "speaker",
 } as const;
 
 export type FurnitureVariant = (typeof FURNITURE_VARIANTS)[keyof typeof FURNITURE_VARIANTS];
@@ -452,7 +454,8 @@ export const FURNITURE_CATALOGUE = {
   plant: { variants: [V.TOPIARY, V.LEAFY, V.PALM], tones: [FURNITURE_TONES.CREAM, FURNITURE_TONES.BRICK, FURNITURE_TONES.CHARCOAL, FURNITURE_TONES.WHITE] },
   rug: { variants: [V.RECTANGLE, V.ROUND], tones: FABRIC_TONES },
   kitchen: { variants: [V.COUNTER, V.ISLAND, V.FRIDGE], tones: WOOD_TONES },
-  other: { variants: [], tones: WOOD_TONES },
+  // Kept as `other`: a build that knows neither draws its plain box, where a type it did not know broke the room.
+  other: { variants: [V.COMPUTER, V.SPEAKER], tones: WOOD_TONES },
 } satisfies Record<FurnitureType, FurnitureKindSpec>;
 
 export interface FurniturePlacement {
@@ -474,7 +477,8 @@ export interface FurniturePlacement {
   variant?: FurnitureVariant;
   /** Absent ⇒ the model's own colour. Kept as stored when the type does not take it, as above. */
   tone?: FurnitureTone;
-  /** Top of the piece above the floor, in metres. Absent ⇒ the model's own height. */
+  /** The piece's own height in metres, from what it stands on: the floor, or for a computer and a
+   *  speaker the top under them. Absent ⇒ the model's own. */
   topMeters?: number;
 }
 

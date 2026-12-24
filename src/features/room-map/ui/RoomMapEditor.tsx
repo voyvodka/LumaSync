@@ -3,7 +3,7 @@ import type React from "react";
 import { useTranslation } from "react-i18next";
 
 import { usePreference } from "@/features/persistence/preferences";
-import { autoScreenKind, type FurnitureModel, modelTop, screenKindOf } from "@/features/room-view/model/furnitureModel";
+import { autoScreenKind, baseOf, type FurnitureModel, modelTop, screenKindOf } from "@/features/room-view/model/furnitureModel";
 import { hexCss } from "@/features/room-view/model/roomMood";
 import type { LampFamily } from "@/features/room-view/model/lampFamily";
 import { screenHold } from "@/features/room-view/model/screenHold";
@@ -313,7 +313,12 @@ export function RoomMapEditor({
   const hold = useMemo(() => screenHold(config, furnitureModels), [config, furnitureModels]);
   // Drawn lowest first, as seen from above: a rug stays under the sofa on it, whatever was added last.
   const furnitureByHeight = useMemo(() => {
-    const top = (f: (typeof config.furniture)[number]) => f.topMeters ?? modelTop(furnitureModels.get(f.id) ?? BOX_MODEL);
+    const top = (f: (typeof config.furniture)[number]) => {
+      const model = furnitureModels.get(f.id) ?? BOX_MODEL;
+      // Drawn over the desk it stands beneath, or the plan had no way to it.
+      if (model.kind === "computer" && model.under) return Number.MAX_VALUE;
+      return baseOf(model) + (f.topMeters ?? modelTop(model));
+    };
     return config.furniture
       .map((f, index) => ({ f, index, top: top(f) }))
       .sort((a, b) => a.top - b.top || a.index - b.index)
@@ -389,6 +394,7 @@ export function RoomMapEditor({
     addedId,
     handleAddTv,
     handleAddFurniture,
+    handleAddPieces,
     handleAddUsb,
     deleteById,
     handleDelete,
@@ -682,6 +688,7 @@ export function RoomMapEditor({
     roomDropRef,
     ghostRef: planGhostRef,
     onAddFurniture: handleAddFurniture,
+    onAddPieces: handleAddPieces,
     onAddTv: handleAddTv,
     onLanded: focusEditor,
   });
@@ -1263,6 +1270,7 @@ export function RoomMapEditor({
           add={{
             screen: screenShown,
             onAddFurniture: handleAddFurniture,
+            onAddPieces: handleAddPieces,
             onAddTv: handleAddTv,
             onSelectTv: handleTvSelect,
             onAddStrip: handleAddUsb,

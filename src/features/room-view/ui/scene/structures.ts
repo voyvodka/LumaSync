@@ -25,7 +25,7 @@ import { isWallStructure, resolveRoomStructures } from "@/shared/contracts/roomS
 import { kelvinToRgb } from "@/shared/lib/color";
 
 import { curtainRun } from "../../model/curtains";
-import { classifyFurniture, modelTop } from "../../model/furnitureModel";
+import { baseOf, classifyFurniture, modelTop } from "../../model/furnitureModel";
 import type { Pickable } from "../../model/picking";
 import type { OutlineEdge } from "../../model/roomOutline";
 import { WALL_PALETTE } from "../../model/surfaceColours";
@@ -273,7 +273,7 @@ function standingBefore(p: Placed, half: number, config: RoomMapConfig): number 
     const [x, z] = [f.x + f.width / 2 - W / 2, f.y + f.height / 2 - D / 2];
     const [along, halfAlong, across, halfAcross] = p.alongX ? [x, hx, z, hy] : [z, hy, x, hx];
     if (Math.abs(along - p.along) >= half + halfAlong || Math.abs(across - p.face) >= halfAcross + 0.15) continue;
-    top = Math.max(top, resolveFurnitureTop(f) ?? modelTop(model));
+    top = Math.max(top, baseOf(model) + (resolveFurnitureTop(f) ?? modelTop(model)));
   }
   return top;
 }

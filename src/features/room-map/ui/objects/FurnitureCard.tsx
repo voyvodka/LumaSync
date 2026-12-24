@@ -14,7 +14,7 @@ import {
   resolveRoomFootprint,
 } from "@/shared/contracts/roomMap";
 
-import { retypeFurniture } from "../../model/furnitureKinds";
+import { isExtra, remodelFurniture, retypeFurniture } from "../../model/furnitureKinds";
 import { furnitureName, furnitureOwnName } from "../../model/furnitureName";
 import { furnitureObjectId } from "../../model/objectId";
 import { furnitureTile } from "../../model/paletteTiles";
@@ -56,8 +56,8 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
     ? classifyFurniture({ ...config, furniture: config.furniture.map((f) => (f.id === item.id ? { ...f, variant: undefined } : f)) }).get(item.id)
     : model;
   const reading = autoModel ? autoVariant(autoModel) : null;
-  const typeName = t(`roomMap:furniture.type.${type}`);
-  const autoName = reading ? t(`roomMap:furniture.variant.${reading}`) : typeName;
+  const typeName = isExtra(variant) ? t(`roomMap:furniture.variant.${variant}`) : t(`roomMap:furniture.type.${type}`);
+  const autoName = t(reading ? `roomMap:furniture.variant.${reading}` : `roomMap:furniture.type.${type}`);
   const drawn = model ?? autoModel ?? furnitureTile(type).model;
   const outside = outsideOutline(item.x + item.width / 2, item.y + item.height / 2, resolveRoomFootprint(config));
   const update = (patch: Partial<FurniturePlacement>) => actions.onUpdateFurniture(item.id, patch);
@@ -107,7 +107,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
                 { value: AUTO, label: t("roomMap:inspector.modelAuto", { model: autoName }) },
                 ...spec.variants.map((v) => ({ value: v, label: t(`roomMap:furniture.variant.${v}`) })),
               ],
-              onChange: (next) => update({ variant: next === AUTO ? undefined : (next as FurnitureVariant) }),
+              onChange: (next) => update(remodelFurniture(item, next === AUTO ? undefined : (next as FurnitureVariant))),
             },
           ] satisfies Field[])
         : []),
