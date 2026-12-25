@@ -7,30 +7,29 @@ import {
   isScreenCaptureBlocked,
   type CaptureFailureNotice,
 } from "@/shared/contracts/capture";
-import type { HueRuntimeTarget, HueRuntimeTriggerSource } from "@/shared/contracts/hue";
+import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import { HUE_LEFT_OUT_REASON, LIGHTING_MODE_STATUS, type HueLeftOutReason } from "@/shared/contracts/lighting";
 import {
   BOOT_HUE_RETRY_STATE,
   LIGHTING_ORIGIN,
+  LIGHTING_OUTPUTS_STATUS,
   LIGHTING_RUNTIME_PHASE,
   USB_HELD_OUT_REASON,
   type ApplyOutputsRequest,
   type ApplyOutputsResult,
   type BootHueRetryState,
-  type LightingOrigin,
   type LightingOutcome,
-  type LightingOutputsStatusCode,
   type ScenePlay,
   type UsbHeldOutReason,
 } from "@/shared/contracts/lightingRuntime";
 import {
   LIGHTING_MODE_KIND,
-  normalizeOutputTargets,
   type AmbilightPayload,
   type EffectPayload,
   type LightingModeConfig,
   type SolidColorPayload,
 } from "@/shared/contracts/mode";
+import type { LightId } from "@/shared/contracts/lights";
 import type { RuntimeHealth } from "@/shared/contracts/telemetry";
 
 import { pictureTakesLights } from "@/features/preview/state/previewSessionStore";
@@ -40,7 +39,7 @@ import { isWindowVisible, subscribeWindowVisible } from "@/features/shell/window
 
 import { getScreenCapturePermission } from "../captureApi";
 import { HUE_SOLID_COLOR_STATUS } from "../model/hueSolidColorStatus";
-import { applyOutputs, releaseHueOutput, restartHueOutput as requestHueRestart, retuneLighting } from "../modeApi";
+import { applyOutputs, retuneLighting } from "../modeApi";
 import {
   isOutputsApplied,
   needsCalibration,
@@ -106,7 +105,6 @@ export interface LightingModeOrchestratorInput {
 export interface LightingModeOrchestrator {
   /** What runs, with each mode's last settings kept through Off. */
   lightingMode: LightingModeConfig;
-  selectedOutputTargets: HueRuntimeTarget[];
   activeOutputTargets: HueRuntimeTarget[];
   /** On to the user, and out of this session through no choice of theirs. */
   missingOutputTargets: HueRuntimeTarget[];
@@ -125,9 +123,10 @@ export interface LightingModeOrchestrator {
   usbLeftOutNotice: boolean;
   /** The strip is out of the lights through no choice of the user's; the reason picks the copy. */
   usbHeldOutNotice: StripLossReason | null;
-  /** The same as the snapshot says it, which holds until a choice or a connect. */
-  /** A strip or WLED device came back by itself while `usb` is off in the outputs. */
+  /** The port of a strip that is switched off is there again. */
   stripOffNotice: boolean;
+  /** A mode was chosen, in the tray say, with every light switched off. */
+  noLightOnNotice: boolean;
   /** The last apply found the bound WLED device's LED count and the layout's apart. */
   wledLengthMismatchNotice: { panelLeds: number; frameLeds: number } | null;
   /**
@@ -146,13 +145,8 @@ export interface LightingModeOrchestrator {
   lastOutcome: LightingOutcome | null | undefined;
   /** `scene` says the mode is a scene's look, whose brightness is not the user's. */
   handleLightingModeChange: (mode: LightingModeConfig, scene?: ScenePlay) => Promise<void>;
-  /** A choice of outputs — the Lights toggles, pairing a strip, the unsupported-port fallback. */
-  handleOutputTargetsChange: (targets: HueRuntimeTarget[]) => Promise<void>;
-  /** A Hue stop from outside the mode controls: a running mode lets go of Hue first. */
-  stopHueOutput: (triggerSource: HueRuntimeTriggerSource) => Promise<void>;
-  /** The Hue page's Start again and Reconnect: a fresh stream, with Hue in the running mode.
-   *  Resolves to the answer's code, or `null` when the request itself failed. */
-  restartHueOutput: () => Promise<LightingOutputsStatusCode | null>;
+  /** Lights switched on and off by their ids. `null` when the request itself failed. */
+  chooseLights: (lights: Readonly<Record<LightId, boolean>>) => Promise<ApplyOutputsResult | null>;
   /** The launch restore, once per boot. */
   restoreAtBoot: (saved: BootLightingInput) => Promise<void>;
 }
@@ -207,6 +201,7 @@ export function useLightingModeOrchestrator({
   const { notice: stripOffNotice, set: setStripOffNotice } = useExpiringNotice<true>(STRIP_OFF_NOTICE_MS, {
     visibility: MAIN_WINDOW,
   });
+  const { notice: noLightOnNotice, set: setNoLightOnNotice } = useExpiringNotice<true>(HUE_LEFT_OUT_NOTICE_MS);
   const [wledLengthMismatchNotice, setWledLengthMismatchNotice] = useState<{
     panelLeds: number;
     frameLeds: number;
@@ -255,7 +250,6 @@ export function useLightingModeOrchestrator({
   const lightingModeRef = useRef(lightingMode);
   lightingModeRef.current = lightingMode;
 
-  const selectedOutputTargets = useMemo(() => snapshot?.selectedTargets ?? [], [snapshot?.selectedTargets]);
   const activeOutputTargets = useMemo(() => snapshot?.activeTargets ?? [], [snapshot?.activeTargets]);
   const missingOutputTargets = useMemo(() => snapshot?.missingTargets ?? [], [snapshot?.missingTargets]);
 
@@ -314,6 +308,8 @@ export function useLightingModeOrchestrator({
         if (!options.remote) onRequireCalibration();
         return;
       }
+      const noLight = result.status.code === LIGHTING_OUTPUTS_STATUS.OUTPUTS_NO_LIGHTS;
+      if (noLight || isOutputsApplied(result)) setNoLightOnNotice(noLight || null);
       if (result.outcome.stopFailed.length > 0) setStopFailedNotice(result.outcome.stopFailed);
       // The launch restore answers no press: one the tray could not answer before this window was there
       // is told just ahead of it, and stays.
@@ -363,6 +359,7 @@ export function useLightingModeOrchestrator({
       setStartFailedNotice,
       setHueNotStartedNotice,
       setUsbLeftOutNotice,
+      setNoLightOnNotice,
     ],
   );
 
@@ -465,59 +462,10 @@ export function useLightingModeOrchestrator({
     [retunes, send, setStartFailedNotice],
   );
 
-  const changeTargets = useCallback(
-    async (targets: HueRuntimeTarget[], origin: LightingOrigin) =>
-      send({ targets: normalizeOutputTargets(targets), origin }),
+  const chooseLights = useCallback(
+    (lights: Readonly<Record<LightId, boolean>>) => send({ lights, origin: LIGHTING_ORIGIN.USER }),
     [send],
   );
-
-  const handleOutputTargetsChange = useCallback(
-    async (targets: HueRuntimeTarget[]) => {
-      await changeTargets(targets, LIGHTING_ORIGIN.USER);
-    },
-    [changeTargets],
-  );
-
-  // The Devices card's Stop retrying and Retry stop. A second press while the
-  // first is in flight joins it.
-  const hueReleaseRef = useRef<Promise<void> | null>(null);
-  const stopHueOutput = useCallback(
-    (triggerSource: HueRuntimeTriggerSource) => {
-      if (hueReleaseRef.current !== null) return hueReleaseRef.current;
-      const release = (async () => {
-        try {
-          readReply(await releaseHueOutput(triggerSource));
-        } catch (error) {
-          console.error("[LumaSync] Hue stop from the Devices card failed:", error);
-        } finally {
-          hueReleaseRef.current = null;
-        }
-      })();
-      hueReleaseRef.current = release;
-      return release;
-    },
-    [readReply],
-  );
-
-  // As for the stop: a second press while the first is in flight joins it.
-  const hueRestartRef = useRef<Promise<LightingOutputsStatusCode | null> | null>(null);
-  const restartHueOutput = useCallback(() => {
-    if (hueRestartRef.current !== null) return hueRestartRef.current;
-    const restart = (async () => {
-      try {
-        const result = await requestHueRestart();
-        readReply(result);
-        return result.status.code;
-      } catch (error) {
-        console.error("[LumaSync] Hue restart from the Devices page failed:", error);
-        return null;
-      } finally {
-        hueRestartRef.current = null;
-      }
-    })();
-    hueRestartRef.current = restart;
-    return restart;
-  }, [readReply]);
 
   const restoreAtBoot = useCallback(
     async (saved: BootLightingInput) => {
@@ -532,7 +480,6 @@ export function useLightingModeOrchestrator({
 
   return {
     lightingMode,
-    selectedOutputTargets,
     activeOutputTargets,
     missingOutputTargets,
     // This window's own choices only. The snapshot's phase also moves for a
@@ -547,6 +494,7 @@ export function useLightingModeOrchestrator({
     usbLeftOutNotice: usbLeftOutNotice !== null,
     usbHeldOutNotice,
     stripOffNotice: stripOffNotice !== null,
+    noLightOnNotice: noLightOnNotice !== null,
     wledLengthMismatchNotice,
     hueHeldOutReason,
     forApp,
@@ -554,9 +502,7 @@ export function useLightingModeOrchestrator({
     bootHueRetryNotice,
     lastOutcome: snapshot === null ? undefined : snapshot.lastOutcome,
     handleLightingModeChange,
-    handleOutputTargetsChange,
-    stopHueOutput,
-    restartHueOutput,
+    chooseLights,
     restoreAtBoot,
   };
 }

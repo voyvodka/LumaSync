@@ -58,7 +58,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
   const id = usbStripObjectId(strip.stripId);
   const locked = !!strip.locked;
   const now = stripStatus(strip);
-  const { status, port } = now;
+  const { status, port, off } = now;
   const word = stripWordOf(now);
   const online = status === "connected";
   // Behind the screen a strip is drawn as its backlight, at the screen and by no height of its own.
@@ -78,7 +78,8 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
   const bends = resolveStripCorners(strip).length;
   const update = (patch: Partial<UsbStripPlacement>, held?: boolean) => actions.onUpdateUsbStrip(strip.stripId, patch, held);
   const lock = lockParts(t, locked, () => actions.onToggleLock(id));
-  const manage = actions.onManageUsb && { label: online ? t("roomMap:inspector.usbManage") : t("roomMap:inspector.usbConnect"), onPress: actions.onManageUsb };
+  // One that is off is not asked to connect: its page has its switch.
+  const manage = actions.onManageUsb && { label: online || off ? t("roomMap:inspector.usbManage") : t("roomMap:inspector.usbConnect"), onPress: actions.onManageUsb };
   const { onOpenLedSetup } = actions;
   const setup = backlight && saved && onOpenLedSetup ? { label: t("roomMap:inspector.usbLedSetup"), accent: !shape, onPress: () => onOpenLedSetup(saved.id) } : undefined;
   const raised = resolveStripRises(strip) !== null;
@@ -107,7 +108,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
       ? { ...around, accent: true }
       : stuck
         ? { label: t("roomMap:inspector.usbStickToWall"), accent: true, onPress: () => update(stuck) }
-        : (shaping ?? (manage && { ...manage, accent: !online })));
+        : (shaping ?? (manage && { ...manage, accent: !online && !off })));
   const density = resolveStripDensity(strip);
   const densityField: Field = {
     key: "density",

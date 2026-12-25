@@ -4,13 +4,9 @@ import { useTranslation } from "react-i18next";
 import {
   DEFAULT_LED_COLOR_ORDER,
   DEFAULT_SERIAL_BAUD,
-  DEVICE_ERROR_CODES,
   FIRMWARE_PROFILE,
   LED_CHIP_TYPE,
-  SERIAL_CONNECT_STATUS,
-  SERIAL_DISCONNECT_STATUS,
   SERIAL_HEALTH_CODES,
-  SERIAL_OUTPUT_STATUS,
   type LedColorOrder,
   type SerialBaud,
 } from "@/shared/contracts/device";
@@ -18,7 +14,7 @@ import { LIGHT_STATE, type LightRow } from "@/shared/contracts/lights";
 import { LIGHTING_MODE_KIND, normalizeColorOrder } from "@/shared/contracts/mode";
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import type { StripHardware } from "@/shared/contracts/strips";
-import { isSwitchedOff, lightWhyOf } from "@/features/lights/model/lightState";
+import { isLetGo, lightWhyOf } from "@/features/lights/model/lightState";
 import { retryOneLight } from "@/features/lights/state/lightCommands";
 import { useOptionalLightingState, type LightingControlState } from "@/features/mode/state/lightingControl";
 import { shellStore } from "@/features/persistence/shellStore";
@@ -28,13 +24,12 @@ import { DeviceStateRow } from "@/shared/ui/DeviceStateRow/DeviceStateRow";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowButton, RowNote } from "@/shared/ui/SettingRow/SettingRow";
 
-import { disconnectSerialPort } from "../deviceConnectionApi";
 import { isSpeedUnconfirmed, mapHealthSteps } from "../deviceStatusCard";
 import { shortPortName } from "../model/deviceRail";
 import { hardwareOf } from "../model/lightHardware";
 import { serialEntry } from "../model/localOutputs";
 import { STRIP_PAGE_VIEW, stripViewOf } from "../model/stripState";
-import { addToRoomMap, connectAsUser, useRosterFailed } from "../state/connectAsUser";
+import { addToRoomMap, useRosterFailed } from "../state/connectAsUser";
 import { markFirmwareAssumed, useFirmwareAssumed } from "../state/assumedFirmware";
 import { useLocalOutputs } from "../state/localOutputsStore";
 import { FLASH_PROBLEM_KEYS, useStripUnlit, type FlashOutcome } from "../state/stripFlash";
@@ -47,7 +42,8 @@ import { StripHealthRow, type HealthResult } from "./StripHealthRow";
 import { StripLayoutRow } from "./StripLayoutRow";
 import { StripName } from "./StripName";
 import { useStripForget } from "./useStripForget";
-import { CodedNote, LightWhyNote, UnlitHelp, connectFailedOn } from "./StripNotes";
+import { LightWhyNote, UnlitHelp } from "./StripNotes";
+import { StripSwitch, switchHint } from "./StripSwitch";
 import { StripSpeedRow } from "./StripSpeedRow";
 import { StripWhiteRow } from "./StripWhiteRow";
 import pageStyles from "@/shared/ui/SettingRow/SettingPage.module.css";
@@ -62,6 +58,7 @@ export interface StripPageProps {
   /** The name as shown: the user's, or the device's. */
   name: string;
   device: UseDeviceConnectionResult;
+  onSwitch: (on: boolean) => Promise<void>;
   onNavigateToLedSetup?: () => void;
   /** The captured display, named when there is more than one; for the Layout row. */
   capturedDisplay?: string | null;
@@ -71,17 +68,13 @@ export interface StripPageProps {
   onAutoFlashDone?: () => void;
 }
 
-/** What an entry says of a port that is closed and did not fail: it was let go of. */
-const NO_FAILURE: ReadonlySet<string> = new Set([SERIAL_CONNECT_STATUS.OK, SERIAL_OUTPUT_STATUS.DISCONNECTED]);
-
-/** A mode writes to the local output, and holds the strip's port open to do it. */
-const selectLocalOutputLit = (state: LightingControlState | null) =>
-  state !== null && state.lightingMode.kind !== LIGHTING_MODE_KIND.OFF && state.outputTargets.includes("usb");
+/** A mode writes to the strips that are on, and holds their ports open to do it. */
+const selectModeRuns = (state: LightingControlState | null) => state !== null && state.lightingMode.kind !== LIGHTING_MODE_KIND.OFF;
 
 /**
- * A USB strip's page: its state in a word and the one thing to do about it, its layout, the
- * hardware it is built from, and a health check. Daily controls — on, off, brightness — are on
- * Lights; this page sets the strip up.
+ * A USB strip's page: its state in a word, the one thing to do about it and its switch, its layout, the
+ * hardware it is built from, and a health check. The daily controls are on Lights; this page sets the
+ * strip up.
  */
 export function StripPage({
   isActive,
@@ -89,6 +82,7 @@ export function StripPage({
   port,
   name,
   device,
+  onSwitch,
   onNavigateToLedSetup,
   capturedDisplay = null,
   onNavigateToRoomMap,
@@ -100,8 +94,8 @@ export function StripPage({
   const hardware = hardwareOf(light);
   const firmwareRowRef = useRef<HTMLDivElement | null>(null);
 
-  // How it is comes from its row; the registry says whether its port is open now, which a check, a
-  // disconnect and Find order need, and the OS error behind a port that would not open.
+  // How it is comes from its row; the registry says whether its port is open now, which a check and Find
+  // order need, and the OS error behind a port that would not open.
   const entry = useLocalOutputs(({ snapshot }) => serialEntry(snapshot, port));
   const unlit = useStripUnlit(light.id);
   const { profile: advertised, pixelLayout: advertisedLayout } = useAdvertisedFirmware(port, {
@@ -127,20 +121,13 @@ export function StripPage({
   const [retrying, setRetrying] = useState(false);
   const trying = useHeldFlag(retrying || light.state === LIGHT_STATE.OPENING);
   const connected = entry?.connected === true;
-  // Of a strip that is switched off the row says no more than that: its port, and the user's own connect,
-  // say why it is out. One that is off by itself is turned on by that connect alone, its port open or not.
-  const out = isSwitchedOff(light) && !(light.enabled && connected);
-  const refused = entry !== null && !NO_FAILURE.has(entry.status.code) ? entry.status : null;
-  const failure = useHeldValue(out ? (connectFailedOn(device, port) ? device.statusCard : refused) : null, trying);
   const view = stripViewOf(light, {
     trying,
     unlit,
     firmwareMismatch: connected && advertised !== undefined && advertised !== profile,
-    out: !out ? null : entry?.status.code === DEVICE_ERROR_CODES.PORT_NOT_FOUND ? "unplugged" : failure === null ? "away" : "refused",
   });
 
   const [flashProblem, setFlashProblem] = useState<Exclude<FlashOutcome, "lit"> | null>(null);
-  const [disconnectFailed, setDisconnectFailed] = useState(false);
   const [hardwareFailed, setHardwareFailed] = useState(false);
   const saveOrSay = (patch: Partial<StripHardware>) => {
     setHardwareFailed(false);
@@ -172,21 +159,14 @@ export function StripPage({
     };
   }, [port]);
 
-  // `retry_light` refuses a strip that is switched off: the user's own connect opens its port and turns it
-  // on, in the place of the one that was. For the others the row says what comes of the try.
+  // The row says what comes of the try. One that was let go of while it is on is connected by its switch.
   const retry = () => {
-    setDisconnectFailed(false);
     setRetrying(true);
-    (out ? connectAsUser(device, port) : retryOneLight(light.id))
+    (isLetGo(light) ? onSwitch(true) : retryOneLight(light.id))
       .catch((error: unknown) => console.error("[LumaSync] trying the strip again failed:", error))
       .finally(() => setRetrying(false));
   };
   const rosterFailed = useRosterFailed(port);
-  const disconnect = async () => {
-    setDisconnectFailed(false);
-    const result = await disconnectSerialPort(port);
-    setDisconnectFailed(result.status.code === SERIAL_DISCONNECT_STATUS.FAILED);
-  };
   const forget = useStripForget(light.id, name);
 
   const isUnlit = view === STRIP_PAGE_VIEW.unlit;
@@ -228,7 +208,7 @@ export function StripPage({
   const health = lastCheck?.madeWith === setup ? lastCheck : null;
   const checking = useHeldFlag(device.healthCheckingPort === port);
   // The check has to open the port itself, so on a strip the lights are using it could only fail.
-  const inUse = useOptionalLightingState(selectLocalOutputLit) && connected;
+  const inUse = useOptionalLightingState(selectModeRuns) && light.on && connected;
   const [askedInUse, setAskedInUse] = useState(false);
   if (askedInUse && !inUse) setAskedInUse(false);
   /** With a speed it listens for the board there; without one it asks for a handshake. */
@@ -271,9 +251,6 @@ export function StripPage({
             };
 
   const menuItems = [
-    ...(connected
-      ? [{ id: "disconnect", label: t("device:strip.action.disconnect"), onSelect: () => void disconnect() }]
-      : []),
     // A launch reconnect writes no placement; this is the way to one without reconnecting.
     ...(connected && placed === false
       ? [{ id: "place", label: t("device:strip.action.addToMap"), onSelect: () => void addToRoomMap(port) }]
@@ -290,19 +267,17 @@ export function StripPage({
           <DeviceStateRow
             label={t("device:strip.row.controller")}
             value={product ? `${product} · ${shortPortName(port)}` : shortPortName(port)}
-            hint={controllerHint}
+            hint={switchHint(t, controllerHint)}
             testId="strip-controller"
             stateKey={view.word}
             word={t(view.word)}
             tone={view.tone}
             stateTestId="strip-state"
             actions={action}
+            power={<StripSwitch on={light.on} name={name} onSwitch={onSwitch} />}
             menu={{ label: t("device:strip.action.more", { name }), items: menuItems, testId: "strip-more" }}
           >
             <Reveal open={why !== null}>{why ? <LightWhyNote why={why} code={whyCode} details={osError} /> : null}</Reveal>
-            <Reveal open={failure !== null}>
-              {failure ? <CodedNote failure={failure} testId="strip-connect-error" /> : null}
-            </Reveal>
             <Reveal open={flashProblem !== null}>
               {flashProblem ? (
                 <RowNote tone="error" testId="strip-flash-problem">
@@ -318,9 +293,6 @@ export function StripPage({
               ) : null}
             </Reveal>
             {forget.note}
-            <Reveal open={disconnectFailed}>
-              {disconnectFailed ? <RowNote tone="error">{t("device:strip.disconnectFailed")}</RowNote> : null}
-            </Reveal>
             <Reveal open={isUnlit}>
               <UnlitHelp />
             </Reveal>

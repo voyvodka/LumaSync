@@ -28,7 +28,7 @@ vi.mock("@/features/persistence/shellStore", () => ({
 const strip = (way: LightWay, on = true, id = "strip-1", name: string | null = null): Light => stripLight(way, { on, id, name });
 const hue = (way: LightWay, on = true): Light => hueLight(way, { on });
 const bar = (lights: readonly Light[]) =>
-  renderWithShellStores(<LightsBar />, { lights, lighting: { outputTargets: ["usb", "hue"], lightingMode: { kind: "ambilight" } } });
+  renderWithShellStores(<LightsBar />, { lights, lighting: { lightingMode: { kind: "ambilight" } } });
 
 beforeEach(() => {
   __resetPreferencesForTests();
@@ -41,15 +41,15 @@ describe("LightsBar", () => {
     const { lightingActions } = bar([strip("lit"), hue("lit")]);
     expect(screen.getByTestId("light-strip-1")).toHaveTextContent("lights:light.striplights:state.lit");
     fireEvent.click(screen.getByRole("switch", { name: "lights:light.hue" }));
-    expect(lightingActions.changeOutputTargets).toHaveBeenCalledWith(["usb"]);
+    expect(lightingActions.switchLight).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "hue" }), false);
   });
 
-  it("makes a light in trouble one button to its page, and holds the last one that lights", () => {
+  it("makes a light in trouble one button to its page, and leaves the other its switch", () => {
     const { navigationActions } = bar([strip("notConnected"), hue("lit")]);
     fireEvent.click(screen.getByRole("button", { name: /lights:state\.notConnected/ }));
     expect(navigationActions.goToSection).toHaveBeenCalledWith("devices", "strips", "strip-1");
     expect(screen.getAllByRole("switch")).toHaveLength(1);
-    expect(screen.getByRole("switch", { name: "lights:light.hue" })).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "lights:light.hue" })).toBeEnabled();
   });
 
   it("opens LED Setup for a strip without a layout", () => {
@@ -119,9 +119,10 @@ describe("LightsBar", () => {
     fireEvent.click(screen.getByTestId("light-open-strip-1"));
     expect(navigationActions.openLedSetup).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("switch", { name: "lights:light.strip" }));
-    expect(lightingActions.changeOutputTargets).toHaveBeenCalledWith(["hue"]);
+    expect(lightingActions.switchLight).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "strip-1" }), false);
 
-    setLights([strip("noLeds"), hue("unreachable")]);
+    // Alone it has nothing to be let go of for: the power button is its switch.
+    setLights([strip("noLeds")]);
     expect(screen.queryByRole("switch")).toBeNull();
   });
 
@@ -129,7 +130,7 @@ describe("LightsBar", () => {
   it("gives a single light found off its switch, which stays once it is used", () => {
     const { lightingActions, setLights } = bar([hue("off", false)]);
     fireEvent.click(screen.getByRole("switch", { name: "lights:light.hue" }));
-    expect(lightingActions.changeOutputTargets).toHaveBeenCalledWith(["usb", "hue"]);
+    expect(lightingActions.switchLight).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "hue" }), true);
     setLights([hue("lit")]);
     expect(screen.getByRole("switch", { name: "lights:light.hue" })).toBeChecked();
   });

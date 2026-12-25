@@ -20,7 +20,8 @@ import type { LedStrip } from "../../src/shared/contracts/strips";
 import { stripsOf } from "../../src/features/strips/model/stripSelectors";
 import { forgetWhatItSays, isReachable, lightRows, lightsSnapshot } from "../lights";
 import { getWorld, mutate } from "../state";
-import { dropLocalOutput, isTesting, localOutputConnected } from "./lighting";
+import { dropLocalOutput, isTesting, localOutputConnected, restartHue, turnStripsOff } from "./lighting";
+import { connect, letGo } from "../stripLinks";
 import { patchShellStateAsRust, removeShellStateKeys } from "./shell";
 import { status } from "./status";
 import type { TypedHandlers } from "./types";
@@ -52,34 +53,6 @@ function changed(strip: LedStrip, change: LightChange): LedStrip {
 
 const strips = () => stripsOf(getWorld().shellState as ShellState);
 
-function letGo(strip: LedStrip): void {
-  const { serial, wled } = getWorld();
-  const { transport } = strip;
-  const held =
-    transport?.kind === "serial" ? serial.connectedPort === transport.portName : wled.connectedHost === transport?.sink.ip;
-  if (transport === null || !held) return;
-  mutate((w) => {
-    if (transport.kind === "serial") w.serial.connectedPort = null;
-    else w.wled.connectedHost = null;
-  });
-  if (getWorld().serial.connectedPort === null && getWorld().wled.connectedHost === null) dropLocalOutput("released");
-}
-
-/** One try at a strip that is on. The world connects one output of each kind. */
-function connect({ transport }: LedStrip): void {
-  const { serial, wled } = getWorld();
-  if (transport?.kind === "serial" && serial.connectedPort === null) {
-    mutate((w) => {
-      w.serial.connectedPort = transport.portName;
-      w.serial.idleEntry = null;
-    });
-  } else if (transport?.kind === "wled" && wled.connectedHost === null && wled.devices.some(({ host }) => host === transport.sink.ip)) {
-    mutate((w) => {
-      w.wled.connectedHost = transport.sink.ip;
-    });
-  } else return;
-  localOutputConnected();
-}
 
 export const lightsHandlers = {
   [LIGHTS_COMMANDS.GET_LIGHTS]: () => lightsSnapshot(),
@@ -124,7 +97,8 @@ export const lightsHandlers = {
         });
       }
       const strip = strips().find((saved) => saved.id === id);
-      if (strip) connect(strip);
+      if (strip === undefined) restartHue();
+      else if (connect(strip)) localOutputConnected();
     }
     return answer(RETRY_LIGHT_STATUS.RETRYING, "The light is being tried again.");
   },
@@ -135,13 +109,11 @@ export const lightsHandlers = {
     const strip = strips().find((saved) => saved.id === id);
     if (strip === undefined) return answer(FORGET_LIGHT_STATUS.UNSUPPORTED, "The Hue Bridge is forgotten on its own page.");
     const left = strips().filter((saved) => saved.id !== id);
-    const standIn = left.some((saved) => saved.enabled) ? undefined : left[0]?.id;
-    patchShellStateAsRust({ ledStrips: left.map((saved) => (saved.id === standIn ? { ...saved, enabled: true } : saved)) });
-    letGo(strip);
+    patchShellStateAsRust({ ledStrips: left });
+    if (letGo(strip)) dropLocalOutput("released");
+    // No other one comes on for it: with none left on, the strips are off.
+    if (!left.some((saved) => saved.transport !== null && saved.enabled)) turnStripsOff();
     forgetWhatItSays(id);
-    // Never tried while it was off, and on now.
-    const untried = row(standIn ?? "")?.state === LIGHT_STATE.OPENING ? left.find((saved) => saved.id === standIn) : undefined;
-    if (untried) connect(untried);
     return answer(FORGET_LIGHT_STATUS.FORGOTTEN, "The light was forgotten.");
   },
 } satisfies TypedHandlers;

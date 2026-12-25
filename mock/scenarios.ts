@@ -43,6 +43,9 @@ export const SCENARIO_IDS = [
   "two-strips",
   "strip-did-not-start",
   "three-lights",
+  "light-off",
+  "all-off",
+  "usb-or-wled",
   "twelve-lights",
   "apps",
   "apps-in-trouble",
@@ -322,6 +325,20 @@ const blockedFor = (reason: MockLightStanding["reason"], detail: string | null =
   detail,
 });
 
+/** Two cables, both plugged in, and Hue: what a choice of lights is made of. */
+function deskShelfAndHue(...off: string[]): MockWorld {
+  const cable = (id: string, port: string, name: string) => ({ ...usbStrip(id, port, name), enabled: !off.includes(id) });
+  const w = withHue(strips([cable("desk", "COM10", "Desk"), cable("shelf", "COM11", "Shelf")]));
+  const targets = (["usb", "hue"] as const).filter((target) => (target === "hue" ? !off.includes("hue") : off.length < 3));
+  w.shellState = { ...w.shellState, lastOutputTargets: targets };
+  // As Rust does: a strip that is off has no port.
+  const held = ["desk", "shelf"].filter((id) => !off.includes(id)).map((id) => (id === "desk" ? "COM10" : "COM11"));
+  w.serial = { ...w.serial, connectedPort: held[0] ?? null, beside: held.slice(1) };
+  if (targets.length > 0) return w;
+  const mode = { kind: "off" } as const;
+  return { ...w, hue: { ...w.hue, streaming: false, everActive: false }, lighting: { mode }, shellState: { ...w.shellState, lightingMode: mode } };
+}
+
 /** Every state a light can have, once at least, in one list. */
 function twelveLights(): MockWorld {
   const { layout: _layout, ...unmeasured } = usbStrip("stairs", "COM17", "Stairs");
@@ -497,6 +514,27 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       const w = withHue(strips([usbStrip("desk", "COM10", "Desk"), wledStrip("panel", "192.168.1.42")], { panel: LIT }));
       w.wled = { ...furnished().wled, connectedHost: "192.168.1.42" };
       return { ...w, scenario: "three-lights" };
+    },
+  },
+  "light-off": {
+    id: "light-off",
+    label: "Lights: one of three off",
+    summary: "Two USB strips and Hue. One strip is switched off.",
+    build: () => ({ ...deskShelfAndHue("shelf"), scenario: "light-off" }),
+  },
+  "all-off": {
+    id: "all-off",
+    label: "Lights: every light off",
+    summary: "Two USB strips and Hue, each switched off. There is nothing for a mode to run on.",
+    build: () => ({ ...deskShelfAndHue("desk", "shelf", "hue"), scenario: "all-off" }),
+  },
+  "usb-or-wled": {
+    id: "usb-or-wled",
+    label: "Lights: USB on, WLED off",
+    summary: "A USB strip that is on and a WLED device that is off. Switching one on switches the other off.",
+    build: () => {
+      const w = strips([usbStrip("desk", "COM10", "Desk"), { ...wledStrip("panel", "192.168.1.42", "Panel"), enabled: false }]);
+      return { ...w, wled: { ...furnished().wled, connectedHost: null }, scenario: "usb-or-wled" };
     },
   },
   "twelve-lights": {

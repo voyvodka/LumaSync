@@ -2,9 +2,9 @@ import { createContext, useContext, useMemo, type ReactNode } from "react";
 
 import type { LedCalibrationConfig } from "@/features/calibration/model/contracts";
 import type { LocalSink } from "@/features/device/localSink";
-import type { HueRuntimeTarget, HueRuntimeTriggerSource } from "@/shared/contracts/hue";
+import type { Light } from "@/features/lights/model/lights";
 import type { HueLeftOutReason } from "@/shared/contracts/lighting";
-import type { LightingOutputsStatusCode, ScenePlay } from "@/shared/contracts/lightingRuntime";
+import type { ScenePlay } from "@/shared/contracts/lightingRuntime";
 import type { LightingModeConfig } from "@/shared/contracts/mode";
 import { useMirroredStore, useStoreSelector, type Store } from "@/shared/lib/store";
 import { useStableHandlers } from "@/shared/lib/useStableCallback";
@@ -19,8 +19,6 @@ import type { ModeGuardReason } from "./modeGuard";
 export interface LightingControlState {
   /** What runs, with each mode's last settings kept through Off. */
   lightingMode: LightingModeConfig;
-  /** The outputs the user chose, running or not. */
-  outputTargets: HueRuntimeTarget[];
   /** This window's own choices in flight; see `useLightingModeOrchestrator`. */
   isModeTransitioning: boolean;
   modeLockReason: ModeGuardReason | null;
@@ -36,20 +34,17 @@ export interface LightingControlState {
   /** The shell boot has settled. Before it the saved pairing is unread, so the
    *  output gate reports checking rather than "no reachable output". */
   bootstrapDone: boolean;
-  /** The launch restore has set the selection; a write before it would save over the stored one. */
-  lightingRestored: boolean;
 }
 
-/** Apply, retune and release all go through the orchestrator's transaction. */
+/** Every change goes through the orchestrator's transaction. */
 export interface LightingControlActions {
   /** A kind change is one `apply_outputs`; a nudge within the running kind is a coalesced retune.
    *  `scene` says `next` is a scene's look, whose brightness is not the user's. */
   changeMode: (next: LightingModeConfig, scene?: ScenePlay) => void;
-  changeOutputTargets: (targets: HueRuntimeTarget[]) => void;
-  /** The Devices Hue card's stop, routed through the mode orchestrator. */
-  stopHueOutput: (triggerSource: HueRuntimeTriggerSource) => Promise<void>;
-  /** The Devices Hue page's Start again and Reconnect; `null` when the request itself failed. */
-  restartHueOutput: () => Promise<LightingOutputsStatusCode | null>;
+  /** One light on or off, saved. The others keep their switch, but for a kind that cannot run beside it. */
+  switchLight: (light: Pick<Light, "id">, on: boolean) => Promise<void>;
+  /** The Hue page's Stop: Hue leaves the running mode and stays off. */
+  stopHue: () => Promise<void>;
 }
 
 interface LightingControl {

@@ -157,15 +157,23 @@ pub async fn show_notification<R: Runtime>(
     app: AppHandle<R>,
     payload: NotificationPayload,
 ) -> Result<NotificationResult, String> {
+    Ok(show(&app, payload))
+}
+
+/// `show_notification` for a message of Rust's own. Reads the settings.
+pub(crate) fn show<R: Runtime>(
+    app: &AppHandle<R>,
+    payload: NotificationPayload,
+) -> NotificationResult {
     log::info!(
         "[notifications] show kind={} title={:?}",
         payload.kind.as_log_label(),
         payload.title
     );
 
-    if let Some(result) = suppressed_by(shell_state::persisted(&app).as_ref()) {
+    if let Some(result) = suppressed_by(shell_state::persisted(app).as_ref()) {
         log::info!("[notifications] suppressed: notifications are off in Settings");
-        return Ok(result);
+        return result;
     }
 
     let builder = app
@@ -175,7 +183,7 @@ pub async fn show_notification<R: Runtime>(
         .body(payload.body);
 
     match builder.show() {
-        Ok(()) => Ok(NotificationResult::Shown),
+        Ok(()) => NotificationResult::Shown,
         Err(err) => {
             // The plugin lumps "permission denied" and "os rejected"
             // into the same error path. Best-effort classification:
@@ -186,10 +194,10 @@ pub async fn show_notification<R: Runtime>(
             let lower = msg.to_lowercase();
             if lower.contains("permission") || lower.contains("denied") {
                 log::info!("[notifications] show denied by OS: {msg}");
-                Ok(NotificationResult::denied(msg))
+                NotificationResult::denied(msg)
             } else {
                 log::warn!("[notifications] show failed: {msg}");
-                Ok(NotificationResult::unsupported(msg))
+                NotificationResult::unsupported(msg)
             }
         }
     }

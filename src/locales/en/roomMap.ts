@@ -91,6 +91,7 @@ export default {
     identifyOther: "Another light is blinking. Try again in a few seconds",
     blinkFailed: "Did not blink",
     blinkPartial: "Some did not blink",
+    blinkOff: "Turn the strip on to blink it",
     blinkOffline: "Connect the strip in Devices to blink it",
     blinkNoBacklight: "This screen has no backlight strip to blink",
     edit: "Edit",

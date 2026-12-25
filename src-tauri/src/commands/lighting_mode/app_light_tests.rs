@@ -1,6 +1,7 @@
 //! The light of an app, told one thing at a time: how the lights are handed back, what a refused start
 //! leaves and says, and answers of the rule that cross with somebody else's.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -10,15 +11,15 @@ use tauri::Manager;
 
 use super::app_light_life_tests::{
     ambilight, apps, boot, choose, closes, kind_only, request, retune, save, scenes, send, solid,
-    starts, strip_goes, with_the_rule, YOURS,
+    starts, strip_comes, strip_goes, with_the_rule, YOURS,
 };
 use super::gone_output_tests::{away_changes, light_a_test, wait_until};
 use super::led_test_pattern::stop_led_test_pattern;
 use super::outputs::{
-    apply_outputs_with, restart_hue_with, tray_looks, AppLighting, ApplyOutputsRequest,
-    LightingOrigin, LightingOutcome,
+    apply_outputs_with, prepare_away, restart_hue_with, tray_looks, AppLighting,
+    ApplyOutputsRequest, AwayEdge, LightingOrigin, LightingOutcome,
 };
-use super::picture_press_tests::{strip_is_dark, wait_for_rest, wait_in_the_queue};
+use super::picture_press_tests::strip_is_dark;
 use super::snapshot::HueLeftOutReason;
 use super::test_support::{Rig, RigSetup, Watchdog};
 use super::tuning::ScenePlay;
@@ -76,11 +77,6 @@ fn wait_for_the_choice(
         apps(rig).heard_for_tests().len() > before
     });
     chosen
-}
-
-/// Time to do what it must not: a longer wait finds more, a shorter one never fails for nothing.
-fn a_moment() {
-    std::thread::sleep(Duration::from_millis(50));
 }
 
 fn start_behind(rig: &Rig, light: AppLight) -> JoinHandle<bool> {
@@ -143,6 +139,7 @@ fn a_lock_under_an_apps_light_over_off_hands_the_lights_back_too() {
     });
     wait_until("Hue stays on", || !rig.hue.streaming());
     assert!(strip_is_dark(&rig));
+    rig.wait_for_rest();
 
     away_changes(&rig, false);
     wait_until("the app's light never came back", || {
@@ -157,6 +154,66 @@ fn a_lock_under_an_apps_light_over_off_hands_the_lights_back_too() {
             .all(|lights| *lights == HueLightsAfterStop::Restore),
         "{stops:?}"
     );
+}
+
+/// Between the mark that the user is away and the return's ticket nothing would say that the light comes
+/// back, and it would be lit as nobody's.
+#[test]
+fn an_apps_light_never_counts_as_ended_while_the_user_comes_back() {
+    let rig = rig();
+    off(&rig, &["usb"]);
+    starts(&rig, &scene("campfire")).unwrap();
+    away_changes(&rig, true);
+    rig.wait_for_rest();
+    let state = rig.state();
+    let outputs = &state.outputs;
+    let app = rig.handle();
+
+    let ended = std::thread::scope(|scope| {
+        let held = outputs.hold_the_return_for_tests();
+        scope.spawn(move || prepare_away(&app, AwayEdge::Return));
+        wait_until("the return never began", || !outputs.is_away_for_tests());
+        let ended = outputs.takes_off_for_an_end_for_tests();
+        drop(held);
+        ended
+    });
+    assert!(!ended);
+}
+
+/// The strip's own turn runs on the newest ticket, which is the return's.
+#[test]
+fn a_strip_that_connects_ahead_of_the_return_leaves_the_apps_light_to_it() {
+    let rig = rig();
+    off(&rig, &["usb"]);
+    starts(&rig, &scene("campfire")).unwrap();
+    away_changes(&rig, true);
+    rig.wait_for_rest();
+
+    let back = prepare_away(&rig.handle(), AwayEdge::Return).expect("something to light");
+    strip_comes(&rig);
+    rig.wait_for_rest();
+    assert!(rig.state().outputs.holds_app_light());
+
+    block_on(back.run(&rig.handle())).unwrap();
+    assert_eq!(running(&rig), LightingModeKind::Solid);
+    closes(&rig);
+    assert_eq!(running(&rig), LightingModeKind::Off);
+}
+
+/// A return that comes in between would light what the app's light was before.
+#[test]
+fn an_apps_light_changed_while_away_leaves_nothing_older_to_return_to() {
+    let rig = rig();
+    off(&rig, &["usb"]);
+    starts(&rig, &scene("campfire")).unwrap();
+    away_changes(&rig, true);
+    rig.wait_for_rest();
+
+    let state = rig.state();
+    let is_away = state
+        .outputs
+        .is_away_after_a_change_for_tests(LightingModeKind::Effect);
+    assert_eq!(is_away, Some(false));
 }
 
 fn wled() -> WledSinkConfig {
@@ -184,6 +241,7 @@ fn a_wled_device_is_let_go_of_without_being_switched_off() {
             wait_until("the lights stay on", || {
                 running(rig) == LightingModeKind::Off
             });
+            rig.wait_for_rest();
             away_changes(rig, false);
             wait_until("it never came back", || {
                 running(rig) != LightingModeKind::Off
@@ -235,7 +293,7 @@ fn an_off_by_hand_under_an_apps_light_is_an_off() {
 fn an_apps_light_and_everything_changed_under_it_writes_nothing() {
     let rig = rig();
     choose(&rig, ambilight(1.0), Some(&["usb"]));
-    std::thread::sleep(Duration::from_millis(400));
+    rig.wait_for_rest();
     let written = rig.written_keys();
 
     starts(&rig, &scene("film")).unwrap();
@@ -243,7 +301,6 @@ fn an_apps_light_and_everything_changed_under_it_writes_nothing() {
     look.stamp_brightness(0.9);
     retune(&rig, look, None);
     save(&rig, json!({ "lightingIntensityPreset": "intense" }));
-    std::thread::sleep(Duration::from_millis(500));
 
     let running = rig.running().ambilight.unwrap();
     assert_eq!(
@@ -255,7 +312,7 @@ fn an_apps_light_and_everything_changed_under_it_writes_nothing() {
     assert_eq!(rig.saved("lightingIntensityPreset"), None);
 
     closes(&rig);
-    std::thread::sleep(Duration::from_millis(400));
+    rig.wait_for_the_settings();
     let running = rig.running().ambilight.unwrap();
     assert_eq!(
         serde_json::to_value(running.lighting_smoothing_preset).unwrap(),
@@ -328,21 +385,16 @@ fn with_no_output_nothing_is_touched_and_the_words_are_a_choices() {
 
 /// The strip is there and is only switched off, so nothing is said of one that is missing.
 #[test]
-fn with_every_output_switched_off_the_answer_is_not_that_a_strip_is_missing() {
+fn with_every_light_switched_off_the_answer_is_not_that_a_strip_is_missing() {
     let rig = rig();
     off(&rig, &["usb"]);
     send(&rig, request(None, Some(&[]), LightingOrigin::User, None));
 
     let why = why(starts(&rig, &scene("campfire")));
 
-    assert_eq!(why.status.code, "OUTPUTS_REFUSED");
+    assert_eq!(why.status.code, "OUTPUTS_NO_LIGHTS", "as a choice has it");
     assert!(why.outcome.apply_status.is_none());
-    let details = why.status.details.expect("what the list reads");
-    let contract = include_str!("../../../../src/shared/contracts/appLight.ts");
-    assert!(
-        contract.contains(&format!("NO_OUTPUT_ON = \"{details}\"")),
-        "{details}"
-    );
+    assert!(rig.log.events().is_empty(), "{:?}", rig.log.events());
 }
 
 #[test]
@@ -612,7 +664,7 @@ fn a_choice_by_hand_during_a_slow_start_has_the_lights() {
         });
         let origin = LightingOrigin::User;
         let chosen = wait_for_the_choice(&rig, request(Some(kind_only(kind)), None, origin, None));
-        wait_in_the_queue(&rig, 1);
+        rig.wait_in_the_queue(1);
         gate.add_permits(8);
 
         block_on(chosen).unwrap().unwrap();
@@ -644,7 +696,7 @@ fn a_start_waits_for_the_choice_before_it() {
         rig.hue.starts_entered() > entered
     });
     let started = start_behind(&rig, scene("campfire"));
-    wait_in_the_queue(&rig, 1);
+    rig.wait_in_the_queue(1);
     gate.add_permits(8);
 
     block_on(chosen).unwrap().unwrap();
@@ -666,8 +718,7 @@ fn a_start_does_not_slip_in_before_a_request_on_its_way() {
     let rig = rig();
     off(&rig, &["usb"]);
     let request = rig.state().outputs.request_on_its_way_for_tests();
-    let started = start_behind(&rig, scene("campfire"));
-    a_moment();
+    let started = rig.let_it_look(|| start_behind(&rig, scene("campfire")));
     assert!(!rig.state().outputs.holds_app_light());
 
     rig.state().outputs.answered_for_tests(request);
@@ -728,8 +779,7 @@ fn nothing_starts_or_ends_while_a_test_has_the_lights() {
     starts(&rig, &scene("campfire")).unwrap();
     light_a_test(&rig);
     // Decided just before the test took the lights.
-    let closed = close_behind(&rig);
-    a_moment();
+    let closed = rig.let_it_look(|| close_behind(&rig));
     assert!(rig.state().test_pattern_active());
     assert!(rig.state().outputs.holds_app_light());
     block_on(stop_led_test_pattern(rig.handle())).unwrap();
@@ -796,7 +846,7 @@ fn an_end_that_meets_the_lock_is_what_the_return_brings_back() {
         } else {
             LightingModeKind::Solid
         };
-        wait_for_rest(&rig);
+        rig.wait_for_rest();
         wait_until("it never came back", || running(&rig) == expected);
         assert!(!rig.worker_running());
     }
@@ -810,7 +860,7 @@ fn an_app_whose_lights_are_off_closes_behind_a_lock_in_the_dark() {
     starts(&rig, &AppLight::Kind(LightingModeKind::Off)).unwrap();
     assert!(strip_is_dark(&rig));
     away_changes(&rig, true);
-    wait_for_rest(&rig);
+    rig.wait_for_rest();
 
     closes(&rig);
     assert_eq!(running(&rig), LightingModeKind::Off);
@@ -907,7 +957,7 @@ fn a_scene_held_for_an_app_whose_strip_goes_comes_back_at_its_level() {
         wait_until("the light never ended", || {
             running(&rig) == LightingModeKind::Off
         });
-        wait_for_rest(&rig);
+        rig.wait_for_rest();
         closes(&rig);
         rig.set_serial_connected(true);
         choose(&rig, kind_only(LightingModeKind::Solid), None);
@@ -991,7 +1041,7 @@ fn a_bridge_that_answers_an_app_first_has_the_launchs_light_after_it() {
     starts(&rig, &scene("campfire")).unwrap();
     super::outputs::note_hue_reachable(&rig.handle(), false);
     super::outputs::note_hue_reachable(&rig.handle(), true);
-    wait_for_rest(&rig);
+    rig.wait_for_rest();
     assert_eq!(rig.running().solid.unwrap().r, 250);
 
     closes(&rig);
@@ -1004,7 +1054,21 @@ fn a_bridge_that_answers_an_app_first_has_the_launchs_light_after_it() {
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Default)]
-struct Screen(Arc<Mutex<Vec<Seen>>>);
+struct Screen {
+    open: Arc<Mutex<Vec<Seen>>>,
+    /// How often one was asked for whose end is waited for.
+    looks: Arc<AtomicUsize>,
+}
+
+impl Screen {
+    /// `count` looks more, each a second of the rule's own time after the last.
+    fn wait_for_looks(&self, count: usize) {
+        let before = self.looks.load(Ordering::SeqCst);
+        wait_until("nobody looks at the windows", || {
+            self.looks.load(Ordering::SeqCst) >= before + count
+        });
+    }
+}
 
 impl Desktop for Screen {
     fn listen(&mut self, _: Box<dyn Fn() + Send>) -> Result<(), String> {
@@ -1016,10 +1080,11 @@ impl Desktop for Screen {
     }
 
     fn open_windows(&mut self) -> Vec<Seen> {
-        self.0.lock().unwrap().clone()
+        self.open.lock().unwrap().clone()
     }
 
     fn still_open(&mut self, window: WindowId) -> Option<Stands> {
+        self.looks.fetch_add(1, Ordering::SeqCst);
         let open = self.open_windows();
         open.iter()
             .any(|seen| seen.window == window)
@@ -1034,7 +1099,7 @@ fn a_game_in_front_has_its_light_until_it_closes_and_a_refusal_is_kept_for_the_l
     rig.seed(json!({ "trayMenu": scenes(1.4) }));
     let game = AppKey::file(r"D:\Games\Game\game.exe");
     let screen = Screen::default();
-    screen.0.lock().unwrap().push(Seen {
+    screen.open.lock().unwrap().push(Seen {
         window: WindowId {
             handle: 1,
             process: 7,
@@ -1056,16 +1121,17 @@ fn a_game_in_front_has_its_light_until_it_closes_and_a_refusal_is_kept_for_the_l
         }],
         full_screen: None,
     };
+    apps.hurry();
     apps.set_rules(rules("campfire"));
     rig.app.manage(apps);
     boot(&rig);
     choose(&rig, solid(40, YOURS), Some(&["usb"]));
     // The game was open then, so it is quiet until it opens again.
-    std::thread::sleep(Duration::from_millis(2_500));
+    screen.wait_for_looks(10);
     assert_eq!(rig.running().solid.unwrap().r, 40);
-    let window = screen.0.lock().unwrap().pop().unwrap();
-    std::thread::sleep(Duration::from_millis(2_500));
-    screen.0.lock().unwrap().push(window);
+    let window = screen.open.lock().unwrap().pop().unwrap();
+    screen.wait_for_looks(2);
+    screen.open.lock().unwrap().push(window);
     // The list is told again with every save, and a look goes with it.
     let apps = rig.app.state::<AppLights>();
     apps.set_rules(rules("campfire"));
@@ -1084,7 +1150,7 @@ fn a_game_in_front_has_its_light_until_it_closes_and_a_refusal_is_kept_for_the_l
     assert_eq!(refused.why.kind, LightingModeKind::Ambilight);
     assert_eq!(rig.running().solid.unwrap().r, 250);
 
-    screen.0.lock().unwrap().clear();
+    screen.open.lock().unwrap().clear();
     wait_until("the light stays on", || {
         rig.running().solid.is_some_and(|solid| solid.r == 40)
     });

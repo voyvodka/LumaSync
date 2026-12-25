@@ -300,6 +300,7 @@ impl Room {
             let request = ApplyOutputsRequest {
                 mode: Some(mode(kind)),
                 targets: Some(room.targets.iter().map(ToString::to_string).collect()),
+                lights: None,
                 origin: LightingOrigin::User,
                 scene: None,
             };

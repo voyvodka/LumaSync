@@ -5,6 +5,7 @@ import type { AppLightsSnapshot, OpenAppList, StoredAppRule } from "@/shared/con
 import type { LightingOutcome } from "@/shared/contracts/lightingRuntime";
 import type { StoredScene } from "@/shared/contracts/scenes";
 import type { ShellState } from "@/shared/contracts/shell";
+import { isWorkUnfinished } from "@/shared/lib/unfinishedWork";
 
 const api = vi.hoisted(() => ({
   list: vi.fn<() => Promise<OpenAppList>>(),
@@ -134,6 +135,14 @@ describe("the apps with a light", () => {
     expect(screen.getAllByRole("option")).toHaveLength(2);
   });
 
+  // The user goes to open the game and comes back by the tray icon.
+  it("is the page the tray icon brings back, not compact, for as long as it is open", async () => {
+    const view = await open();
+    expect(isWorkUnfinished()).toBe(true);
+    view.unmount();
+    expect(isWorkUnfinished()).toBe(false);
+  });
+
   it("says when the open apps cannot be listed", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     await open();
@@ -217,12 +226,10 @@ describe("what a row says", () => {
     expect(screen.getByTestId("app-refused-player")).toHaveTextContent("settings:apps.notStarted");
   });
 
-  it("is that every output is off, not that a light is missing", async () => {
+  it("is that no light is switched on, not that one is missing", async () => {
     await open({ appRules: [game] });
-    const why = refusal();
-    why.status.details = "NO_OUTPUT_ON";
-    says({ on: null, refused: { row: "game", why } });
-    expect(screen.getByTestId("app-refused-game")).toHaveTextContent("settings:apps.noOutputOn");
+    says({ on: null, refused: { row: "game", why: refusal({}, "OUTPUTS_NO_LIGHTS") } });
+    expect(screen.getByTestId("app-refused-game")).toHaveTextContent("shell:notices.messages.noLightOn");
   });
 
   it("is that its scene is gone or a newer build's, and asks for another light", async () => {

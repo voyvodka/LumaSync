@@ -10,6 +10,7 @@ use crate::app_light::saved::AppRule;
 use crate::commands::lighting_mode::outputs::{ApplyOutputsOutcome, LightingOrigin};
 use crate::commands::lighting_mode::LightingModeKind;
 use crate::commands::status::CommandStatus;
+use crate::test_wait::{wait_until, FAR_OFF};
 
 const GAME: &str = r"D:\Games\Game\game.exe";
 const PLAYER: &str = r"C:\Player\player.exe";
@@ -596,7 +597,7 @@ fn an_empty_list_has_no_thread_and_listens_to_nothing() {
         Box::new(move || Box::new(Telling(tell.lock().unwrap().clone()))),
         Box::new(|_| {}),
     );
-    let next = || told.recv_timeout(Duration::from_secs(30)).unwrap();
+    let next = || told.recv_timeout(FAR_OFF / 2).unwrap();
 
     apps.ready();
     apps.away();
@@ -658,21 +659,13 @@ impl Desktop for Breaking {
     }
 }
 
-fn until(what: &str, mut holds: impl FnMut() -> bool) {
-    let begin = Instant::now();
-    while !holds() {
-        assert!(begin.elapsed() < Duration::from_secs(30), "never: {what}");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
 /// With the thread goes what it knew: that a light is on, and what for.
 #[test]
 fn a_thread_that_broke_off_begins_again_with_the_list_and_gives_the_light_back() {
     let broken = Arc::new(AtomicBool::new(false));
     let lights = Arc::new(FakeLights::default());
     let asked = |what: &str| {
-        until(what, || !lights.asked.lock().unwrap().is_empty());
+        wait_until(what, || !lights.asked.lock().unwrap().is_empty());
         assert_eq!(std::mem::take(&mut *lights.asked.lock().unwrap()), [what]);
     };
     let apps = AppLights::new(
@@ -689,15 +682,16 @@ fn a_thread_that_broke_off_begins_again_with_the_list_and_gives_the_light_back()
     );
     let breaks = || {
         broken.store(true, Ordering::SeqCst);
-        until("the thread is gone", || !apps.is_running());
+        wait_until("the thread is gone", || !apps.is_running());
     };
+    apps.hurry();
     apps.ready();
     apps.set_rules(rules(&[("game", GAME)]));
     asked("game");
     breaks();
     apps.set_rules(AppRules::default());
     asked("give back");
-    until("the thread is gone", || !apps.is_running());
+    wait_until("the thread is gone", || !apps.is_running());
 
     apps.set_rules(rules(&[("game", GAME)]));
     asked("game");
@@ -707,7 +701,7 @@ fn a_thread_that_broke_off_begins_again_with_the_list_and_gives_the_light_back()
     apps.set_rules(rules(&[("player", PLAYER)]));
     assert!(apps.is_running());
     apps.set_rules(AppRules::default());
-    until("the thread is gone", || !apps.is_running());
+    wait_until("the thread is gone", || !apps.is_running());
     assert!(lights.asked.lock().unwrap().is_empty());
 }
 
@@ -776,12 +770,13 @@ fn the_list_is_told_whose_light_is_on_and_whose_did_not_start() {
         }),
     );
     let on = |row: Option<&str>| {
-        until("the light in the list", || {
+        wait_until("the light in the list", || {
             apps.shown().on.as_deref() == row
         });
     };
     let mut list = rules(&[("game", GAME), ("player", PLAYER)]);
     list.full_screen = Some(AppLight::Scene("film".into()));
+    apps.hurry();
     apps.ready();
     apps.set_rules(list.clone());
     assert_eq!(apps.shown().on, None);
@@ -798,7 +793,7 @@ fn the_list_is_told_whose_light_is_on_and_whose_did_not_start() {
     *lights.refuses.lock().unwrap() = true;
     *lights.why.lock().unwrap() = Some(no_strip());
     shelf.put(3, PLAYER, false);
-    until("why it did not start", || apps.shown().refused.is_some());
+    wait_until("why it did not start", || apps.shown().refused.is_some());
     let shown = apps.shown();
     assert_eq!(shown.on, None);
     let refused = shown.refused.expect("a reason");

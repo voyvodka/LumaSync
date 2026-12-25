@@ -24,7 +24,7 @@ async function renderLights(lightingMode: LightingModeConfig) {
   await act(async () => {
     renderWithShellStores(<RoomLights />, {
       hue: { configured: true, reachable: true, probeVerdict: "reachable" },
-      lighting: { lightingMode, outputTargets: ["hue"], localSink: null, bootstrapDone: true },
+      lighting: { lightingMode, localSink: null, bootstrapDone: true },
       lightingActions: { changeMode },
     });
   });
@@ -67,7 +67,7 @@ describe("RoomLights", () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId("mode-button-solid"));
     });
-    expect(changeMode).toHaveBeenCalledWith({ kind: "solid", targets: ["hue"] });
+    expect(changeMode).toHaveBeenCalledWith({ kind: "solid" });
   });
 
   it("marks the lights as lit only while a mode runs, and opens on the power button while off", async () => {

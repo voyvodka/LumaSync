@@ -1,17 +1,25 @@
 use super::*;
 use crate::commands::lighting_mode::snapshot::LightingRuntimeSnapshot;
 use crate::commands::lighting_mode::{AmbilightPayload, DEFAULT_EFFECT, DEFAULT_SOLID};
+use crate::lights::wire::LightState;
+use crate::tray::trouble::tests::light;
+use crate::tray::trouble::Word;
 use crate::tray::Desk;
+use std::time::Instant;
 
 /// The words of `trayTextsFallback.json`, with nothing running.
 pub(in crate::tray) fn facts() -> TrayFacts {
     TrayFacts {
         texts: TrayTexts::default(),
-        status: None,
         locked: Vec::new(),
         scenes: Vec::new(),
         running: LightingModeConfig::default(),
         phase: LightingPhase::Idle,
+        lights: None,
+        names: BTreeMap::new(),
+        lit: false,
+        trouble: None,
+        update: false,
         brightness: 0.35,
         smoothing: LightingSmoothingPreset::default(),
         app_smoothing: None,
@@ -219,6 +227,304 @@ fn the_tooltip_says_the_mode_and_how_bright() {
 }
 
 #[test]
+fn the_tooltip_says_that_an_apps_light_is_for_that_app() {
+    let mut facts = with_lights();
+    facts.for_app = true;
+    (facts.running.kind, facts.lit) = (LightingModeKind::Ambilight, true);
+    let runs = "LumaSync · Ambilight, 35% · for the open app";
+    assert_eq!(facts.view().tooltip, runs);
+
+    let word = Word::NotConnected;
+    let hue = What::Light {
+        id: "hue".into(),
+        word,
+    };
+    facts.trouble = said(hue, true);
+    let wrong = format!("{runs}\nHue: not connected");
+    assert_eq!(facts.view().tooltip, wrong);
+
+    // It keeps them off, which is no light.
+    facts.trouble = None;
+    (facts.running.kind, facts.lit) = (LightingModeKind::Off, false);
+    assert_eq!(facts.view().tooltip, "LumaSync · Lights off");
+
+    facts.running.kind = LightingModeKind::Solid;
+    facts.for_app = false;
+    assert_eq!(facts.view().tooltip, "LumaSync · Solid Colour, 35%");
+}
+
+/// What runs says nothing of it: a mode can run with its last light gone, and a test picture lights the
+/// strip over Off.
+#[test]
+fn the_icon_goes_by_the_lights_and_not_by_the_mode() {
+    let mut facts = facts();
+    for (kind, lit) in [
+        (LightingModeKind::Off, false),
+        (LightingModeKind::Off, true),
+        (LightingModeKind::Ambilight, false),
+        (LightingModeKind::Ambilight, true),
+    ] {
+        facts.running.kind = kind;
+        facts.lit = lit;
+        assert_eq!(facts.view().sign, Sign { lit, dot: false }, "{kind:?}");
+    }
+
+    let before = facts.view();
+    facts.lit = false;
+    assert_eq!(
+        changes(&before, &facts.view(), false),
+        [Change::Sign(Sign::default())]
+    );
+}
+
+fn said(what: What, fault: bool) -> Option<Said> {
+    Some(Said { what, fault })
+}
+
+fn with_lights() -> TrayFacts {
+    let mut named = light("wled", LightBrand::Wled, LightState::Silent);
+    named.name = Some("Raf".into());
+    TrayFacts {
+        lights: Some(vec![
+            light("a", LightBrand::Adalight, LightState::Unplugged),
+            named,
+            light("hue", LightBrand::Hue, LightState::Silent),
+        ]),
+        ..facts()
+    }
+}
+
+/// (what is said, in Turkish, and where a press leads)
+#[test]
+fn the_line_says_what_is_wrong_and_leads_there() {
+    let mut facts = with_lights();
+    for (text, turkish) in [
+        (&mut facts.texts.strip, "Şerit"),
+        (&mut facts.texts.to_device, "Cihaza Git"),
+        (&mut facts.texts.to_lights, "Işıklara Git"),
+        (&mut facts.texts.to_setup, "Kuruluma Git"),
+        (&mut facts.texts.choose_screen, "Ekran Seç"),
+        (&mut facts.texts.add_light, "Işık Ekle"),
+        (&mut facts.texts.several_troubles, "{{count}} sorun"),
+        (&mut facts.texts.leds_needed, "LED kurulumu gerekli"),
+        (&mut facts.texts.screen_awaited, "Ekran bekleniyor"),
+        (&mut facts.texts.capture_stopped, "Ekran yakalama durdu"),
+        (&mut facts.texts.no_light, "Bağlı ışık yok"),
+    ] {
+        *text = turkish.into();
+    }
+    let word = |key: &str| key.to_string();
+    let words = &mut facts.texts.light_words;
+    words.insert(word("notConnected"), "bağlı değil".into());
+    words.insert(word("usedElsewhere"), "başka uygulamada".into());
+
+    let light = |id: &str, word| What::Light {
+        id: id.into(),
+        word,
+    };
+    let at = |id: &str| TrayPlace::Light { id: id.into() };
+    for (what, line, place) in [
+        (
+            light("hue", Word::NotConnected),
+            "Hue: bağlı değil · Cihaza Git",
+            at("hue"),
+        ),
+        (
+            light("a", Word::UsedElsewhere),
+            "Şerit: başka uygulamada · Cihaza Git",
+            at("a"),
+        ),
+        (
+            light("wled", Word::NotConnected),
+            "Raf: bağlı değil · Cihaza Git",
+            at("wled"),
+        ),
+        (
+            What::Leds(Some("a".into())),
+            "LED kurulumu gerekli · Kuruluma Git",
+            at("a"),
+        ),
+        (
+            What::Leds(None),
+            "LED kurulumu gerekli · Kuruluma Git",
+            TrayPlace::LedSetup,
+        ),
+        (
+            What::ScreenAwaited,
+            "Ekran bekleniyor · Ekran Seç",
+            TrayPlace::LedSetup,
+        ),
+        (
+            What::CaptureStopped,
+            "Ekran yakalama durdu · Işıklara Git",
+            TrayPlace::Lights,
+        ),
+        (
+            What::Several(2),
+            "2 sorun · Işıklara Git",
+            TrayPlace::Lights,
+        ),
+        (
+            What::NoLight,
+            "Bağlı ışık yok · Işık Ekle",
+            TrayPlace::AddLight,
+        ),
+    ] {
+        facts.trouble = said(what, true);
+        let view = facts.view();
+        assert_eq!(view.lines[&Slot::Trouble].text, line);
+        assert!(view.lines[&Slot::Trouble].enabled);
+        assert_eq!(view.place, Some(place), "{line}");
+    }
+    facts.trouble = None;
+    let view = facts.view();
+    assert!(!view.lines.contains_key(&Slot::Trouble), "all is well");
+    assert_eq!(view.place, None);
+}
+
+/// The page tells two strips apart by their order; a name can hold anything.
+#[test]
+fn a_light_goes_by_the_name_the_windows_give_it() {
+    let mut facts = with_lights();
+    let word = Word::NotConnected;
+    let id = "a".to_string();
+    facts.trouble = said(What::Light { id, word }, true);
+    let line = |facts: &TrayFacts| text(facts, Slot::Trouble);
+    assert_eq!(line(&facts), "Strip: not connected · Go to Device");
+    for (name, shown) in [
+        ("Strip 2", "Strip 2"),
+        ("Masa & TV\tarkası", "Masa && TV arkası"),
+        ("{{word}}", "{{word}}"),
+    ] {
+        facts.names.insert("a".into(), name.into());
+        assert_eq!(
+            line(&facts),
+            format!("{shown}: not connected · Go to Device")
+        );
+    }
+    facts.names.insert("a".into(), "uzun ad ".repeat(9));
+    assert!(line(&facts).contains("…: not connected"));
+}
+
+/// "Lights off" is only said of lights the user turned off.
+#[test]
+fn the_tooltip_says_what_is_wrong_and_the_dot_goes_with_a_fault_alone() {
+    let mut facts = with_lights();
+    let hue = || What::Light {
+        id: "hue".into(),
+        word: Word::NotConnected,
+    };
+    let running = LightingModeKind::Ambilight;
+    let off = LightingModeKind::Off;
+    for (kind, lit, trouble, tooltip, dot) in [
+        (running, true, None, "LumaSync · Ambilight, 35%", false),
+        (
+            running,
+            true,
+            said(hue(), true),
+            "LumaSync · Ambilight, 35%\nHue: not connected",
+            true,
+        ),
+        (
+            running,
+            false,
+            said(hue(), true),
+            "LumaSync · Hue: not connected",
+            true,
+        ),
+        (
+            off,
+            false,
+            said(hue(), true),
+            "LumaSync · Hue: not connected",
+            true,
+        ),
+        (
+            running,
+            false,
+            said(What::ScreenAwaited, false),
+            "LumaSync · Waiting for the screen",
+            false,
+        ),
+        (off, false, None, "LumaSync · Lights off", false),
+        (
+            off,
+            false,
+            said(What::NoLight, false),
+            "LumaSync · Lights off",
+            false,
+        ),
+    ] {
+        facts.running.kind = kind;
+        facts.lit = lit;
+        facts.trouble = trouble;
+        let view = facts.view();
+        assert_eq!(view.tooltip, tooltip);
+        assert_eq!(view.sign, Sign { lit, dot }, "{tooltip}");
+    }
+}
+
+#[test]
+fn the_line_comes_and_goes_and_is_written_again_when_it_says_another_thing() {
+    let mut facts = with_lights();
+    let well = facts.view();
+    facts.trouble = said(What::NoLight, false);
+    let without_a_light = facts.view();
+    let line = without_a_light.lines[&Slot::Trouble].clone();
+    assert_eq!(
+        changes(&well, &without_a_light, false),
+        [Change::Shown(line)]
+    );
+    assert_eq!(changes(&without_a_light, &well, false), [Change::Hidden]);
+    facts.trouble = said(What::Leds(None), false);
+    assert_eq!(
+        changes(&without_a_light, &facts.view(), false),
+        [Change::Text(
+            Slot::Trouble,
+            "LED setup needed · Go to Setup".into()
+        )]
+    );
+}
+
+#[test]
+fn the_message_of_a_dark_room_says_what_is_wrong() {
+    let mut facts = with_lights();
+    assert_eq!(facts.went_dark(), None);
+    let id = "hue".to_string();
+    let word = Word::NotConnected;
+    facts.trouble = said(What::Light { id, word }, true);
+    let (title, body) = facts.went_dark().unwrap();
+    assert_eq!(title, "The lights went out");
+    assert!(body.starts_with("Hue: not connected. "), "{body}");
+}
+
+#[test]
+fn the_first_line_says_that_there_is_an_update() {
+    let mut facts = facts();
+    assert_eq!(text(&facts, Slot::Open), "Open LumaSync");
+    facts.update = true;
+    assert_eq!(text(&facts, Slot::Open), "Open LumaSync (Update Available)");
+    assert_eq!(facts.view().sign, Sign::default(), "it is no fault");
+}
+
+#[test]
+fn every_word_for_a_light_is_there() {
+    let texts = TrayTexts::default();
+    for word in [
+        Word::NotConnected,
+        Word::OpenFailed,
+        Word::Repair,
+        Word::NoLights,
+        Word::UsedElsewhere,
+        Word::NeedsUpdate,
+        Word::Stopped,
+        Word::StreamStopped,
+    ] {
+        assert!(texts.light_words.contains_key(word.key()), "{word:?}");
+    }
+}
+
+#[test]
 fn the_preview_is_grey_without_a_light_and_never_while_it_is_on() {
     let mut facts = facts();
     for (on, available, line) in [
@@ -284,6 +590,7 @@ fn the_ids_are_the_contracts() {
     let contract = include_str!("../../../src/shared/contracts/shell.ts");
     let mut facts = facts();
     facts.scenes = vec![scene("night", 0.12)];
+    facts.trouble = said(What::NoLight, false);
     let view = facts.view();
     for slot in view.lines.keys() {
         assert_eq!(Slot::from_id(&slot.id()), Some(*slot));
@@ -356,13 +663,13 @@ fn the_scene_an_app_plays_is_ticked_by_its_own_response() {
         for_app: true,
         ..LightingRuntimeSnapshot::default()
     };
-    desk.follow(&snapshot);
+    desk.follow(Instant::now(), &snapshot, false, true);
     assert_eq!(desk.facts.active_scene(), Some(0));
 
     // The user's own runs again. What it was applied with can be behind the setting for a moment.
     snapshot.revision = 2;
     snapshot.for_app = false;
-    desk.follow(&snapshot);
+    desk.follow(Instant::now(), &snapshot, false, true);
     assert_eq!(desk.facts.active_scene(), Some(1));
 }
 

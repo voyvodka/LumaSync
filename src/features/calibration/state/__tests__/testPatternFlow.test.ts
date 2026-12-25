@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LedCalibrationConfig } from "@/features/calibration/model/contracts";
+import { lightsStore } from "@/features/lights/state/lightsStore";
+import type { LightRow } from "@/shared/contracts/lights";
 import { LED_TEST_STATUS, type LedTestPatternResult } from "@/shared/contracts/preview";
+import { hueRow, lightsNow, stripRow } from "@/test/lights";
 
 import {
   createDefaultTestPatternFlow,
@@ -16,11 +19,7 @@ vi.mock("@/features/preview/previewApi", () => ({
   stopLedTestPattern: vi.fn<typeof previewApiModule.stopLedTestPattern>(),
 }));
 
-let storeState: Record<string, unknown> = {};
-
-vi.mock("@/features/persistence/shellStore", () => ({
-  shellStore: { load: () => Promise.resolve(storeState) },
-}));
+const listed = (...rows: LightRow[]) => void lightsStore.ingest(lightsNow(...rows));
 
 vi.mock("@/features/mode/modeApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/features/mode/modeApi")>()),
@@ -141,7 +140,7 @@ describe("isTestPatternFailure", () => {
 
 describe("createDefaultTestPatternFlow", () => {
   beforeEach(() => {
-    storeState = {};
+    listed();
     startLedTestPatternMock.mockClear();
     acquireHueForTestMock.mockClear();
     releaseHueAfterTestMock.mockClear();
@@ -163,26 +162,35 @@ describe("createDefaultTestPatternFlow", () => {
     expect(payload.pattern.kind).toBe("guide");
   });
 
-  it("tests the outputs the user last lit, not a hardcoded USB strip", async () => {
-    storeState = { lastOutputTargets: ["hue"] };
+  // Hardcoding `["usb"]` meant a Hue-only setup could never get anything but a preview out of the test.
+  it("borrows Hue beside the strip nobody saved yet, where Hue is on", async () => {
     startLedTestPatternMock.mockResolvedValue(result());
-
+    listed(hueRow("off"));
     await createDefaultTestPatternFlow(createConfig()).toggle(true);
+    expect(startLedTestPatternMock.mock.lastCall?.[0]).toMatchObject({ targets: ["usb"] });
 
-    expect(startLedTestPatternMock.mock.calls[0][0].targets).toEqual(["hue"]);
-    expect(acquireHueForTestMock).toHaveBeenCalledWith(["hue"]);
+    listed(hueRow("ready"));
+    await createDefaultTestPatternFlow(createConfig()).toggle(true);
+    expect(startLedTestPatternMock.mock.lastCall?.[0]).toMatchObject({ targets: ["usb", "hue"] });
+    expect(acquireHueForTestMock).toHaveBeenLastCalledWith(["usb", "hue"]);
   });
 
-  it("falls back to USB when nothing has been lit yet", async () => {
-    startLedTestPatternMock.mockResolvedValue(result());
-
-    await createDefaultTestPatternFlow(createConfig()).toggle(true);
-
-    expect(startLedTestPatternMock.mock.calls[0][0].targets).toEqual(["usb"]);
+  // Hue took the test, the strip stayed dark, and the page said "On the strip": a fault to look for in the wiring.
+  it.each([
+    ["off", "off", false, "strip-off"],
+    ["off, with no light left", "off", true, "strip-off"],
+    ["unplugged", "notConnected", false, "strip-away"],
+    ["unplugged, with no light left", "notConnected", true, "preview-only"],
+    ["connected", "ready", false, "sending"],
+    ["connected and not laid out", "noLeds", false, "sending"],
+  ] as const)("says where the test goes by the strip that is laid out: %s", async (_name, way, previewOnly, mode) => {
+    listed(stripRow(way, { id: "shelf" }), stripRow("lit", { id: "tv" }), hueRow("ready"));
+    startLedTestPatternMock.mockResolvedValue(result({ previewOnly }));
+    expect((await createDefaultTestPatternFlow(createConfig(), "shelf").toggle(true)).mode).toBe(mode);
   });
 
   it("hands the stream back when the start is refused, since no stop will follow", async () => {
-    storeState = { lastOutputTargets: ["hue"] };
+    listed(hueRow("ready"));
     startLedTestPatternMock.mockResolvedValue(
       result({ active: false, status: { code: LED_TEST_STATUS.PATTERN_NO_CALIBRATION, message: "", details: null } }),
     );
@@ -193,7 +201,7 @@ describe("createDefaultTestPatternFlow", () => {
   });
 
   it("hands the stream back when the test is switched off", async () => {
-    storeState = { lastOutputTargets: ["hue"] };
+    listed(hueRow("ready"));
     startLedTestPatternMock.mockResolvedValue(result());
     stopLedTestPatternMock.mockResolvedValue(result({ active: false }));
 
@@ -316,7 +324,7 @@ describe("createTestPatternFlow — a test Rust ended", () => {
   });
 
   it("hands the Hue stream back without a stop, and before the next start asks for it", async () => {
-    storeState = { lastOutputTargets: ["hue"] };
+    listed(hueRow("ready"));
     startLedTestPatternMock.mockClear().mockResolvedValue(result());
     stopLedTestPatternMock.mockClear();
     acquireHueForTestMock.mockClear();

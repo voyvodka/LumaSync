@@ -985,11 +985,7 @@ mod tests {
             let _ = source.capture_frame();
         };
         let back = || {
-            let deadline = Instant::now() + Duration::from_secs(20);
-            while screen.running() == 0 {
-                assert!(Instant::now() < deadline, "not opened again");
-                thread::sleep(Duration::from_millis(1));
-            }
+            crate::test_wait::wait_until("it is opened again", || screen.running() > 0);
         };
 
         flush(false);
@@ -1011,12 +1007,10 @@ mod tests {
         screen.refuse(None);
         time.advance(secs(60.0));
         back();
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while published_so_far(&published).len() < 3 {
-            assert!(Instant::now() < deadline, "the loss is told for ever");
+        crate::test_wait::wait_until("the loss is over", || {
             flush(false);
-            thread::sleep(Duration::from_millis(1));
-        }
+            published_so_far(&published).len() >= 3
+        });
         assert_eq!(
             published_so_far(&published),
             vec![

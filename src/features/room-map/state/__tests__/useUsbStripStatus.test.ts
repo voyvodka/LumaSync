@@ -22,7 +22,7 @@ describe("useUsbStripStatus", () => {
     expect(result.current.stripStatus(strip)).toMatchObject({ status: "unlinked", port: null, id: null, word: null });
     expect(result.current.stripStatus({ ...strip, portName: "COM3" })).toMatchObject({ status: "connected", port: "COM3", id: "strip-1" });
     // Drawn for a strip that was forgotten since.
-    expect(result.current.stripStatus({ ...strip, portName: "COM4" })).toMatchObject({ status: "disconnected", port: "COM4", id: null, blinks: false });
+    expect(result.current.stripStatus({ ...strip, portName: "COM4" })).toMatchObject({ status: "disconnected", port: "COM4", id: null, off: false });
   });
 
   it("says nothing of a strip or the bridge before the lights are read, and knows a portless one all the same", () => {
@@ -43,7 +43,7 @@ describe("useUsbStripStatus", () => {
     expect(drawn.map((one) => awayWordOf(result.current.stripStatus(one)))).toEqual([null, null, ...said.slice(2)]);
     expect([...unlitStrips(drawn, result.current.stripStatus)]).toEqual(["usb-2", "usb-3", "usb-4", "usb-5"]);
     // It is held all the same, and a blink reaches it.
-    expect(result.current.stripStatus(drawn[2]!)).toMatchObject({ status: "connected", blinks: true });
+    expect(result.current.stripStatus(drawn[2]!)).toMatchObject({ status: "connected", off: false });
   });
 
   it("lets a strip linked to no light glow, since a room can be planned before its strips are there", () => {
@@ -58,10 +58,10 @@ describe("useUsbStripStatus", () => {
     listed(stripRow("lit", { id: "a" }), stripRow("stopped", { id: "b", address: "COM4" }), stripRow("off", { id: "c", address: "COM5" }), hueRow("repair"));
     const { result } = renderHook(() => useUsbStripStatus(true));
     const on = (portName: string) => result.current.stripStatus({ ...strip, portName });
-    expect(on("COM3")).toMatchObject({ id: "a", status: "connected", lit: true, word: null, blinks: true });
-    expect(on("COM4")).toMatchObject({ id: "b", status: "disconnected", lit: false, word: "lights:state.stopped", blinks: false });
-    // Held all the same: the blink is how one tells which it is.
-    expect(on("COM5")).toMatchObject({ id: "c", word: "lights:state.off", blinks: true });
+    expect(on("COM3")).toMatchObject({ id: "a", status: "connected", lit: true, word: null, off: false });
+    expect(on("COM4")).toMatchObject({ id: "b", status: "disconnected", lit: false, word: "lights:state.stopped", off: false });
+    // Nothing holds its port, so a blink could only fail.
+    expect(on("COM5")).toMatchObject({ id: "c", status: "disconnected", word: "lights:state.off", off: true });
     expect(result.current.hueNow).toMatchObject({ id: "hue", lit: false, word: "lights:state.repair" });
   });
 });

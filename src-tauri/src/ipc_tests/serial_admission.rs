@@ -14,7 +14,7 @@ use tauri::{App, Manager};
 
 use super::{apply_mode, invoke, main_webview, mock_app, mock_app_with_serial_ports, status_code};
 use crate::commands::device_connection::{
-    serial_watch_tick, SerialPortAccess, SerialPortIo, SerialWatch, SettledPort,
+    serial_watch_tick, Listening, SerialPortAccess, SerialPortIo, SerialWatch, SettledPort,
 };
 use crate::commands::device_handshake::SerialRoundTrip;
 use crate::commands::led_output::{LedOutputBridge, LedOutputError, LedPacketSender};
@@ -23,6 +23,7 @@ use crate::commands::local_outputs::{
     disconnect_serial_with, LocalOutputRegistry, LocalOutputStatus,
 };
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
+use crate::test_wait::FAR_OFF;
 
 const CH340: (u16, u16) = (0x1A86, 0x7523);
 const CALL_OUT: &str = "/dev/cu.usbserial-10";
@@ -63,7 +64,7 @@ impl SerialPortIo for FakeSerialPorts {
         if let Some(hold) = &self.hold_open {
             hold.lock()
                 .expect("hold lock poisoned")
-                .recv_timeout(Duration::from_secs(5))
+                .recv_timeout(FAR_OFF)
                 .expect("the test lets the open go");
         }
         if let Some(description) = self.refuse_open {
@@ -73,6 +74,10 @@ impl SerialPortIo for FakeSerialPorts {
             ));
         }
         Ok(Box::new(SilentDevice))
+    }
+
+    fn listening(&self) -> Listening {
+        Listening::TO_NOBODY
     }
 }
 
@@ -335,7 +340,7 @@ fn wled_output_runs_with_a_port_name_but_no_connection() {
 
     let receiver = UdpSocket::bind("127.0.0.1:0").expect("bind receiver");
     receiver
-        .set_read_timeout(Some(Duration::from_secs(2)))
+        .set_read_timeout(Some(FAR_OFF))
         .expect("set read timeout");
     let config = WledSinkConfig {
         ip: "127.0.0.1".parse().expect("loopback"),

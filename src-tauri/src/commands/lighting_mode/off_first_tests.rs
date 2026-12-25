@@ -1,7 +1,7 @@
 //! An Off, a lock and a sleep win over whatever is still running, whoever ends up running them and
 //! however long the bridge takes.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::json;
 use tauri::async_runtime::{block_on, spawn, JoinHandle};
@@ -26,6 +26,7 @@ use crate::commands::led_output::{
     encode_packet_for_output, ColorCorrectionConfig, EncoderPlan, FirmwareProfile, LedChipType,
 };
 use crate::commands::local_outputs::UsbOutputPlan;
+use crate::test_wait::wait_until;
 
 type Answer = JoinHandle<Result<ApplyOutputsResult, String>>;
 
@@ -62,6 +63,7 @@ fn user(mode: Option<LightingModeConfig>, targets: Option<&[OutputTarget]>) -> A
     ApplyOutputsRequest {
         mode,
         targets: targets.map(|targets| targets.iter().map(|t| t.as_str().to_string()).collect()),
+        lights: None,
         origin: LightingOrigin::User,
         scene: None,
     }
@@ -86,14 +88,6 @@ fn running(mode: LightingModeConfig, targets: &[OutputTarget]) -> Rig {
     assert_eq!(started.status.code, "OUTPUTS_APPLIED", "setup: {started:?}");
     rig.log.clear();
     rig
-}
-
-fn wait_until(what: &str, done: impl Fn() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !done() {
-        assert!(Instant::now() < deadline, "timed out: {what}");
-        std::thread::sleep(Duration::from_millis(2));
-    }
 }
 
 /// The user's Off is recorded and waits its turn.
@@ -290,6 +284,7 @@ fn the_outputs_a_request_asks_for_are_told_before_the_bridge_answers() {
         ApplyOutputsRequest {
             mode: None,
             targets: None,
+            lights: None,
             origin: LightingOrigin::Boot,
             scene: None,
         },

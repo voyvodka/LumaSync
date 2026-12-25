@@ -3,7 +3,7 @@ import { invokeCommand, type CommandInvoker } from "@/shared/ipcApi";
 
 export type { TrayLabels };
 
-/** Push the tray menu's words, its status line and the modes this window has disabled. */
+/** Push the tray menu's words, the lights' names and the modes this window has disabled. */
 export async function updateTrayLabels(
   labels: TrayLabels,
   invoker: CommandInvoker = invokeCommand,

@@ -12,11 +12,13 @@ use crate::commands::hue::hue_config::has_pairing;
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::{FirmwareProfile, SERIAL_BAUD_RATES};
-use crate::models::led_strips::{strips_with_unknown_kinds, SavedStrip, StripTransport};
+use crate::models::led_strips::{
+    strips_chosen, strips_with_unknown_kinds, SavedStrip, StripTransport,
+};
 
 /// What a strip is behind.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) enum Device {
+pub(crate) enum Device {
     None,
     /// A transport a newer build saved, by its name.
     Unknown(String),
@@ -29,7 +31,7 @@ pub(super) enum Device {
 
 impl Device {
     /// By its address: the LED count of a WLED device is not what it is.
-    pub(super) fn is_same(&self, other: &Self) -> bool {
+    pub(crate) fn is_same(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Wled { ip: one, .. }, Self::Wled { ip: other, .. }) => {
                 one == other || address(one).is_some_and(|one| Some(one) == address(other))
@@ -88,23 +90,6 @@ fn targets(state: &Map<String, Value>) -> Option<Vec<&str>> {
 
 fn bridge_ip(state: &Map<String, Value>) -> Option<&str> {
     trimmed(state.get("lastHueBridge")?.get("ip")?)
-}
-
-/// Whether the saved outputs let the strips light. In a file with no `ledStrips` a list that names
-/// nothing it could light is no choice: up to schema 6 the app wrote `[]` and `["hue"]` by itself after
-/// a refused port. From `ledStrips` on it is the user's.
-pub(super) fn strips_chosen(state: &Map<String, Value>) -> bool {
-    let Some(targets) = targets(state) else {
-        return true;
-    };
-    if targets.contains(&"usb") {
-        return true;
-    }
-    if state.get("ledStrips").is_some_and(|rows| !rows.is_null()) {
-        return false;
-    }
-    let hue_could_run = bridge_ip(state).is_some() && text(state, "lastHueAreaId").is_some();
-    !(targets.contains(&"hue") && hue_could_run)
 }
 
 pub(super) fn read(state: &Map<String, Value>) -> Saved {
@@ -187,6 +172,6 @@ fn hue(state: &Map<String, Value>) -> Option<Hue> {
 }
 
 /// The address of a saved WLED device, as the registry compares it.
-pub(super) fn address(ip: &str) -> Option<Ipv4Addr> {
+pub(crate) fn address(ip: &str) -> Option<Ipv4Addr> {
     ip.trim().parse().ok()
 }

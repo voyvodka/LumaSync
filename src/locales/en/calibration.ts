@@ -105,6 +105,8 @@ export default {
     retrySave: "Retry",
     previewOnly: "Preview only",
     outputActive: "On the strip",
+    stripOff: "The strip is off",
+    stripAway: "The strip isn't connected",
     noDisplays: "No displays detected.",
     errors: {
       overlayNoDisplay: "No display is available for the test overlay.",

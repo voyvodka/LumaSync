@@ -2,7 +2,6 @@ import { type CSSProperties, lazy, type Ref, startTransition, Suspense, useCallb
 import { useTranslation } from "react-i18next";
 
 import type { HueProbeVerdict } from "@/features/hue/state/useHueBridgeReachability";
-import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import { resolveLaidOut, type RoomMapConfig } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
 import { isEditableTarget } from "@/shared/lib/editableTarget";
@@ -77,7 +76,7 @@ export interface RoomMapSurfaceProps {
   /** App-level Hue reachability; `undefined` renders no connection chips. */
   hueReachable?: boolean;
   /** Selected outputs; with a TV anchor, a Hue target turns the room-aware chip on. */
-  outputTargets?: HueRuntimeTarget[];
+  hueIsOn?: boolean;
   /** A bridge is paired. Without one the room-aware chip stays hidden. */
   hueConfigured?: boolean;
   /** Picks the paused room-aware chip's reason, as it does the Lights Hue row's. */
@@ -94,7 +93,7 @@ export function RoomMapSurface({
   onNavigateToHue,
   onOpenLedSetup,
   hueReachable,
-  outputTargets = [],
+  hueIsOn = false,
   hueConfigured = false,
   hueProbeVerdict = null,
 }: RoomMapSurfaceProps) {
@@ -308,7 +307,7 @@ export function RoomMapSurface({
     );
   }
 
-  const roomAware = roomAwareStatus(config.tvAnchor, outputTargets, {
+  const roomAware = roomAwareStatus(config.tvAnchor, hueIsOn, {
     configured: hueConfigured,
     reachable: hueReachable ?? false,
     verdict: hueProbeVerdict,

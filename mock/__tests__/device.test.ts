@@ -25,6 +25,7 @@ import { HUE_RUNTIME_STATES, HUE_RUNTIME_STATUS } from "../../src/shared/contrac
 import type { FullTelemetrySnapshot } from "../../src/shared/contracts/telemetry";
 import {
   LIGHTING_RUNTIME_COMMANDS,
+  type ApplyOutputsRequest,
   type ApplyOutputsResult,
   type LightingRuntimeSnapshot,
 } from "../../src/shared/contracts/lightingRuntime";
@@ -254,6 +255,24 @@ describe("a [usb, hue] choice with the bridge unreachable falls back to USB", ()
     expect(result.outcome.hueLeftOut).toBe("unreachable");
     expect(getWorld().lighting.mode.kind).toBe("solid");
     expect(getWorld().hue.streaming).toBe(false);
+  });
+
+  it("is no light on once the strip beside it is off, and the one the next mode asks", async () => {
+    await choose(SCENARIOS["hue-unreachable"].build());
+    const send = (request: Omit<ApplyOutputsRequest, "origin">) =>
+      dispatch<ApplyOutputsResult>(LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS, { request: { ...request, origin: "user" } });
+
+    const ended = await send({ targets: [] });
+    expect(ended.snapshot.missingTargets).toEqual(["hue"]);
+    expect(getWorld().shellState?.lightingMode?.kind).toBe("off");
+
+    mutate((world) => {
+      world.hue.reachable = true;
+      world.hue.everActive = false;
+    });
+    const asked = await send({ mode: { kind: "solid" } });
+    expect(asked.status.code).toBe("OUTPUTS_APPLIED");
+    expect(asked.snapshot.activeTargets).toEqual(["hue"]);
   });
 });
 

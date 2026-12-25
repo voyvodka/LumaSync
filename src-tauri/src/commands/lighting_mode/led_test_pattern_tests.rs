@@ -47,6 +47,7 @@ fn try_mode(rig: &Rig, kind: LightingModeKind) -> String {
             ..LightingModeConfig::default()
         }),
         targets: None,
+        lights: None,
         origin: LightingOrigin::Tray,
         scene: None,
     };

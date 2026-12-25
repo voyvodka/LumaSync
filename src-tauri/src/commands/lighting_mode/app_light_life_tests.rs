@@ -12,8 +12,8 @@ use super::outputs::{
     apply_outputs_with, dim_from_tray, note_hue_reachable, output_connected, release_hue_with,
     run_tray_lighting, AppLighting, ApplyOutputsRequest, ConnectedBy, LightingOrigin,
 };
-use super::picture_life_tests::{facts, last_packet};
-use super::picture_press_tests::{previewing, start, strip_is_dark, wait_for_rest};
+use super::picture_life_tests::{last_packet, settled};
+use super::picture_press_tests::{previewing, start, strip_is_dark};
 use super::test_support::Rig;
 use super::tuning::{retune_lighting, LightingTuning, ScenePlay};
 use super::usb_output::UsbOutputPlan;
@@ -255,6 +255,7 @@ pub(super) fn request(
     ApplyOutputsRequest {
         mode,
         targets: targets.map(|names| names.iter().map(|name| name.to_string()).collect()),
+        lights: None,
         origin,
         scene,
     }
@@ -287,7 +288,7 @@ fn set_up(over: Over) -> Rig {
     let last_time = |kind: &str, targets: &[&str]| {
         rig.seed(json!({
             "lightingMode": { "kind": kind, "solid": solid(40, YOURS).solid,
-                "ambilight": { "brightness": YOURS } },
+                "ambilight": AmbilightPayload { brightness: YOURS, ..AmbilightPayload::default() } },
             "lastLitKind": kind,
             "lastOutputTargets": targets,
         }));
@@ -340,7 +341,14 @@ pub(super) fn strip_goes(rig: &Rig) {
     follow_lost_ports(&rig.handle(), &[TEST_PORT.to_string()], true);
 }
 
+/// A window saves `set`, and what runs has been given it.
 pub(super) fn save(rig: &Rig, set: Value) {
+    save_only(rig, set);
+    rig.wait_for_the_settings();
+}
+
+/// The same, with the edit still to settle.
+pub(super) fn save_only(rig: &Rig, set: Value) {
     let patch = ShellStatePatchRequest {
         set: set.as_object().unwrap().clone(),
         remove: Vec::new(),
@@ -410,7 +418,7 @@ fn meanwhile(rig: &Rig, event: Meanwhile, with: bool) {
         | Meanwhile::AnotherApp => {}
         Meanwhile::SceneEdited => {
             save(rig, json!({ "trayMenu": scenes(1.1) }));
-            wait_for_rest(rig);
+            rig.wait_for_rest();
         }
         Meanwhile::Test => {
             light_a_test(rig);
@@ -447,23 +455,23 @@ fn meanwhile(rig: &Rig, event: Meanwhile, with: bool) {
             {
                 strip_comes(rig);
             }
-            settled(rig, None);
+            settled(rig);
         }
         Meanwhile::LockedAndBack => {
             away_changes(rig, true);
-            wait_for_rest(rig);
+            rig.wait_for_rest();
             away_changes(rig, false);
-            settled(rig, None);
+            settled(rig);
         }
         Meanwhile::PulledAndBack => {
             strip_goes(rig);
-            settled(rig, None);
+            settled(rig);
             strip_comes(rig);
-            settled(rig, None);
+            settled(rig);
         }
         Meanwhile::Unplugged => {
             strip_goes(rig);
-            settled(rig, None);
+            settled(rig);
         }
         Meanwhile::Corrected => {
             save(
@@ -471,7 +479,6 @@ fn meanwhile(rig: &Rig, event: Meanwhile, with: bool) {
                 json!({ "colorCorrection": { "saturation": 1.2, "gammaR": 2.2, "gammaG": 2.2,
                     "gammaB": 2.2, "kelvin": 5000 } }),
             );
-            std::thread::sleep(super::outputs::SETTINGS_REFRESH_DEBOUNCE * 2);
         }
     }
 }
@@ -497,15 +504,13 @@ fn end(rig: &Rig, last: End, with: bool) {
                 let origin = LightingOrigin::User;
                 send(rig, request(Some(mode), None, origin, Some(scene)));
             }
-            // A retune is saved a moment after it.
-            std::thread::sleep(std::time::Duration::from_millis(400));
         }
         End::TrayOff => run_tray_lighting(&app, LightingModeKind::Off),
         End::ClosesWhileLocked => {
             away_changes(rig, true);
-            settled(rig, None);
+            settled(rig);
             away_changes(rig, false);
-            settled(rig, None);
+            settled(rig);
             if with {
                 closes(rig);
             }
@@ -522,23 +527,6 @@ fn is_a_choice(last: End) -> bool {
     matches!(last, End::HandMode(_) | End::HandScene(_) | End::TrayOff)
 }
 
-/// The facts at rest. What a timer still brings, a save or a late strip, is waited for where `wanted` has it.
-fn settled(rig: &Rig, wanted: Option<&Value>) -> Value {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
-    let mut before = Value::Null;
-    loop {
-        wait_for_rest(rig);
-        std::thread::sleep(std::time::Duration::from_millis(25));
-        let now = facts(rig);
-        let rests = now == before && now["shown"]["phase"] == "idle";
-        let done = wanted.map_or(rests, |wanted| rests && *wanted == now);
-        if done || std::time::Instant::now() > deadline {
-            return now;
-        }
-        before = now;
-    }
-}
-
 struct Outcome {
     facts: Value,
     strip: Option<Vec<u8>>,
@@ -546,10 +534,10 @@ struct Outcome {
     turned_off: usize,
 }
 
-fn run(case: (Over, Plays, Meanwhile, End), with: bool, wanted: Option<&Value>) -> Outcome {
+fn run(case: (Over, Plays, Meanwhile, End), with: bool) -> Outcome {
     let (over, plays, event, last) = case;
     let rig = set_up(over);
-    settled(&rig, None);
+    settled(&rig);
     let light = light_of(plays);
     if with {
         let started = starts(&rig, &light);
@@ -570,7 +558,7 @@ fn run(case: (Over, Plays, Meanwhile, End), with: bool, wanted: Option<&Value>) 
         .filter(|lights| **lights == HueLightsAfterStop::TurnOff)
         .count();
     Outcome {
-        facts: settled(&rig, wanted),
+        facts: settled(&rig),
         strip: last_packet(&rig),
         dark: rig.log.packets().is_empty() || strip_is_dark(&rig),
         turned_off,
@@ -608,8 +596,8 @@ fn tell_apart(path: &str, with: &Value, without: &Value, wrong: &mut Vec<String>
 }
 
 fn comes_out_as_without_the_app(case: (Over, Plays, Meanwhile, End)) -> Result<(), String> {
-    let without = run(case, false, None);
-    let with = run(case, true, Some(&without.facts));
+    let without = run(case, false);
+    let with = run(case, true);
     let (_, _, event, last) = case;
 
     let mut wrong = Vec::new();

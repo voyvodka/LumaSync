@@ -69,6 +69,7 @@ fn send(
     let request = ApplyOutputsRequest {
         mode,
         targets: None,
+        lights: None,
         origin: LightingOrigin::User,
         scene,
     };
@@ -79,6 +80,7 @@ fn outputs(targets: &[&str]) -> ApplyOutputsRequest {
     ApplyOutputsRequest {
         mode: None,
         targets: Some(targets.iter().map(|name| name.to_string()).collect()),
+        lights: None,
         origin: LightingOrigin::User,
         scene: None,
     }
@@ -157,6 +159,7 @@ fn relaunched(rig: Rig, change: impl FnOnce(&mut Value)) -> Rig {
     let boot = ApplyOutputsRequest {
         mode: None,
         targets: None,
+        lights: None,
         origin: LightingOrigin::Boot,
         scene: None,
     };
@@ -180,6 +183,7 @@ fn a_mode_pressed_after_a_scene_with_a_level_runs_at_the_users_brightness() {
         ApplyOutputsRequest {
             mode: Some(kind_only(LightingModeKind::Ambilight)),
             targets: None,
+            lights: None,
             origin: LightingOrigin::User,
             scene: None,
         },
@@ -197,6 +201,7 @@ fn turn_on(rig: &Rig, origin: LightingOrigin) -> ApplyOutputsResult {
     let request = ApplyOutputsRequest {
         mode: Some(kind_only(serde_json::from_value(kind).unwrap())),
         targets: None,
+        lights: None,
         origin,
         scene: None,
     };
@@ -683,7 +688,7 @@ fn the_running_mode_asked_for_over_a_scene_still_on_its_way_is_at_the_users_brig
         let request = tray_request(LightingModeKind::Ambilight);
         apply_outputs_with(&handle, request).await
     });
-    std::thread::sleep(Duration::from_millis(50));
+    rig.wait_in_the_queue(1);
     gate.add_permits(4);
     block_on(night).unwrap().unwrap();
     block_on(back).unwrap().unwrap();
@@ -894,6 +899,7 @@ pub(super) fn boot() -> ApplyOutputsRequest {
     ApplyOutputsRequest {
         mode: None,
         targets: None,
+        lights: None,
         origin: LightingOrigin::Boot,
         scene: None,
     }

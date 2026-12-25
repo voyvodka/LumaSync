@@ -279,7 +279,7 @@ inputs as `shellPreferences.test.ts`, so both sides read a stored value alike.
 **The local output is stored as strips (schema 8).** A strip is one run of LEDs behind one
 controller, with its transport, hardware (firmware profile, chip, colour order), layout and colour
 correction (`contracts/strips.ts`), stored as `ledStrips`. Every reader goes through the primary
-strip (the first enabled one) or the saved transport of each kind (`stripSelectors.ts`); Rust
+strip (the first enabled one, else the first) or the saved transport of each kind (`stripSelectors.ts`); Rust
 through the `PersistedShellState` accessors.
 
 - **Reading.** Stored strips are read leniently on both sides — `readStoredStrips` and
@@ -338,7 +338,7 @@ one more rule in each.
   could light counts as "strip on", since builds up to schema 6 wrote `[]` and `["hue"]` by themselves
   after a refused port; from `ledStrips` on it is the user's word. `enabled` is the strip's own half of it. The
   window goes by that for the strip a setting with no strip named applies to (`primaryStripRow`), since every
-  strip is `on: false` while the outputs leave them out, and for whether its page connects it or blinks it.
+  strip is `on: false` while the outputs leave them out.
 - **It never waits for a light.** The runtime lock is held for as long as a mode takes to start, so what a
   run came to is copied to the registry when it is known (`LastRun`, `device-output.md`).
 - **`lights://changed` carries the whole list to the main window**, at most four times a second. Whatever a
@@ -375,8 +375,26 @@ The first line that fits counts:
 `detail` carries the code itself. A port's code is text, so no compiler asks for one that is added: a test
 reads them out of the source. `lights.json` holds a case for every state and every reason; Rust makes the
 rows from what each case gives, TypeScript holds them to the contract, and a new state without a case
-fails on both sides. A strip that is switched off and lit all the same, because it is the only one
-connected, reads `lit`: `off` is only said of a light nothing is sent to.
+fails on both sides.
+
+**Switching a light** (`switch_lights`, `lights/switch.rs`) writes what an older build reads: a strip's own `enabled`,
+and `lastOutputTargets`. It is one pure function over the file and one write, so no reader finds the one half without
+the other.
+
+- *A strip is on* when it has a device, its own `enabled` is true and `usb` is among the outputs (`strips_chosen`).
+  Strips that are off with the output alone have `enabled: true` still, so a press on one of them writes the switches
+  of all: `usb` would otherwise bring back every one of them.
+- *`usb`* is among the outputs exactly while a strip is on. *`hue`* is its own output, and only a choice that names it
+  moves it.
+- *One kind at a time* (`device-output.md`): the light that comes on switches the other kind off.
+- *A light without a device,* or with one of a newer build, has no switch and stays as it is. An id no light has
+  refuses the whole choice.
+- *A choice by outputs* (`choose_outputs`) saves its `targets` as they are and leaves the switches alone, so `usb`
+  brings back the strips that were on with it. With none left on it is the first strip that has a device.
+
+`switch_tests.rs` presses every light in every combination of one to three cables, a WLED device and Hue, and holds that
+the file, read back, says of each light what was asked for. A table over older files holds that each opens with the
+lights it had.
 
 **What is remembered against Hue ends when the user answers it.** The reason a run went without Hue, a
 launch that gave the area up and a stream that failed all stay where they were noted until another choice,
@@ -410,16 +428,15 @@ made in between, could lose the other.
   applies nothing.
 - *Try again* starts one attempt and answers at once. A port is opened as the user's own connect opens it;
   a WLED device is asked once, the first of those that are on; a strip that a run asked for and did not get counts as not asked, and the
-  running mode takes it as one that joins; Hue is probed, and started again when a mode runs without it. A
-  start of Hue that is under way goes on: a second one began the wait over.
+  running mode takes it as one that joins; Hue is probed, and the mode that runs gets a fresh stream, also in
+  place of one that is up, whose lamps can be dark. A start of Hue that is under way goes on: a second one began the wait over.
   On a light whose worker ended on a panic it names the running mode again, which is all that starts a
   new worker, and chooses none, since that mode can be an app's (`app-light.md`); one that ended under a
   picture of the preview starts that picture again.
 - *Forget* writes first and lets go of the device after that. The other way round, a write that failed left
   a light that was dark and still in the list. When the lighting does not let go, the row is put back. A
-  port that another row names too is kept. With no strip left switched on the first one is, since a
-  setting that names no strip needs one, and it is tried once where nobody has tried it (`device-output.md`,
-  "Only a strip that is on comes back by itself").
+  port that another row names too is kept. It switches no other strip on: with none left on, `usb` goes from the
+  outputs in the same write, and from the session.
 - *Blink* is a test that names its strip (`device-output.md`, "Blink is a short test"). The lights of Hue
   blink one by one and its bridge is forgotten on its own page, so both are `LIGHT_UNSUPPORTED` for it.
 
@@ -434,9 +451,8 @@ list arrives meanwhile.
 - **The window works nothing out.** Lights, Devices, the room map, LED Setup, first run and the notices take
   `state` and `reason` from the row; the words are in `ui-and-shell.md`, "One word for how a light is".
 - **The registry is still read for what is no light's state:** which output the mode gate counts as connected
-  (`localSink`), whether a port is open right now for the health check, Find order and Disconnect, the
-  system's own words for a port that would not open, and why a strip that is switched off is out, of which its
-  row says only `off`.
+  (`localSink`), whether a port is open right now for the health check and Find order, and the system's own words
+  for a port that would not open.
 - **A strip that is connected and not in the file yet has no row.** The shell adds it to the list itself
   (`UNSAVED_STRIP_ID`), and its first layout, which saves it, still goes through `withStripLayout`. The
   other way round it leaves out a saved strip with no device, which Devices alone lists.

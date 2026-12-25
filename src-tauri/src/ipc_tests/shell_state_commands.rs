@@ -133,7 +133,6 @@ fn a_stale_replace_is_refused_and_writes_nothing() {
 #[test]
 fn a_stuck_write_does_not_hold_its_async_worker() {
     use std::sync::mpsc;
-    use std::time::Duration;
     use tauri::Manager;
 
     let app = app();
@@ -148,7 +147,7 @@ fn a_stuck_write_does_not_hold_its_async_worker() {
                 None,
                 |_| {
                     locked.send(()).expect("the test waits for the lock");
-                    released_in_time = released.recv_timeout(Duration::from_secs(3)).is_ok();
+                    released_in_time = released.recv_timeout(crate::test_wait::FAR_OFF / 2).is_ok();
                     false
                 },
                 |_, _| {},

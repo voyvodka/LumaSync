@@ -849,18 +849,19 @@ mod tests {
             })
         };
 
-        let result = run_writeback_off_thread(|| {
-            std::thread::sleep(Duration::from_millis(150));
+        let ticking = Arc::clone(&ticks);
+        let result = run_writeback_off_thread(move || {
+            crate::test_wait::wait_until("the runtime goes on meanwhile", || {
+                ticking.load(Ordering::SeqCst) > 0
+            });
             status("HUE_CHANNEL_POSITIONS_UPDATED", "ok", None)
         })
         .await;
-        let observed = ticks.load(Ordering::SeqCst);
         done.store(true, Ordering::SeqCst);
         ticker.await.unwrap();
 
-        assert_eq!(result.code, "HUE_CHANNEL_POSITIONS_UPDATED");
-        assert!(
-            observed > 0,
+        assert_eq!(
+            result.code, "HUE_CHANNEL_POSITIONS_UPDATED",
             "the runtime made no progress while the write-back ran"
         );
     }

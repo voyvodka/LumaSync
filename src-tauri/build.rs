@@ -6,6 +6,8 @@
 const APP_COMMANDS: &[&str] = &[
     "update_tray_labels",
     "update_tray_scenes",
+    "answer_beside",
+    "leave_beside",
     "list_serial_ports",
     "connect_serial_port",
     "run_serial_health_check",
@@ -61,8 +63,6 @@ const APP_COMMANDS: &[&str] = &[
     "replace_shell_state",
     "apply_outputs",
     "retune_lighting",
-    "release_hue_output",
-    "restart_hue_output",
     "get_lighting_runtime",
     "get_hue_health",
     "watch_hue_health",

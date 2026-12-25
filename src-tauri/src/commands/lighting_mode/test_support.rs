@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
+use serialport::{SerialPortInfo, SerialPortType, UsbPortInfo};
 use tauri::test::MockRuntime;
 use tauri::{App, AppHandle, Listener, Manager};
 
@@ -17,11 +18,14 @@ use super::outputs::WledPowerOffHandle;
 use super::runtime::{frame_sources_over, LightingRuntimeOwner};
 use super::{
     stop_lighting_blocking, AppliedModeProbe, LightingRuntimeState, ACTIVE_AMBILIGHT_WORKERS,
+    AMBILIGHT_CAPTURE_ATTEMPTS,
 };
 use crate::commands::ambilight_capture::scripted::ScriptedCapture;
 use crate::commands::ambilight_capture::{
-    AmbilightCaptureError, AmbilightFrameSource, CapturedFrame, LatestFrame,
+    AmbilightCaptureError, AmbilightFrameSource, CapturedFrame, LatestFrame, Seen,
 };
+use crate::commands::device_connection::{SerialPortAccess, SerialPortIo, SettledPort};
+use crate::commands::device_handshake::SerialRoundTrip;
 use crate::commands::hue::commands::GiveUp;
 use crate::commands::hue::frame::{
     HueAreaChannel, HueColorSender, HueColorUpdate, HueFrameRx, HueScreenRegion,
@@ -33,13 +37,57 @@ use crate::commands::hue::state_store::{
 };
 use crate::commands::led_output::{LedOutputBridge, LedOutputError, LedPacketSender};
 use crate::commands::local_outputs::LocalOutputRegistry;
+use crate::commands::local_reconnect::WledAskHandle;
 use crate::commands::preview::PreviewSessionState;
 use crate::commands::runtime_telemetry::RuntimeTelemetryState;
 use crate::commands::shell_state::{ShellStateStore, SHELL_STATE_CHANGED_EVENT};
+use crate::commands::status::CommandStatus;
+use crate::commands::wled_discovery::WledDeviceInfo;
 
 use super::snapshot::LIGHTING_RUNTIME_CHANGED_EVENT;
+use super::worker::{WorkerPacing, WorkerTime};
+use crate::test_wait::wait_until;
 
 pub(crate) const PORT: &str = "COM-TEST";
+
+/// A board that answers nothing it is asked.
+pub(crate) struct SilentBoard;
+
+impl SerialRoundTrip for SilentBoard {
+    fn write_all(&mut self, _bytes: &[u8]) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    fn read_with_timeout(&mut self, _buf: &mut [u8], _timeout: Duration) -> std::io::Result<usize> {
+        Ok(0)
+    }
+}
+
+pub(crate) fn listed_port(port_name: String) -> SerialPortInfo {
+    SerialPortInfo {
+        port_name,
+        port_type: SerialPortType::UsbPort(UsbPortInfo {
+            vid: 0x1A86,
+            pid: 0x7523,
+            serial_number: None,
+            manufacturer: None,
+            product: None,
+        }),
+    }
+}
+
+/// `PORT` is plugged in and opens whenever it is asked for.
+struct PluggedIn;
+
+impl SerialPortIo for PluggedIn {
+    fn available_ports(&self) -> serialport::Result<Vec<SerialPortInfo>> {
+        Ok(vec![listed_port(PORT.to_string())])
+    }
+
+    fn open_and_settle(&self, _port: &str) -> serialport::Result<SettledPort> {
+        Ok(Box::new(SilentBoard))
+    }
+}
 
 /// Aborts the test binary when the test holding it outlives `limit`. A worker
 /// join, a sender wait or a drop that never returns otherwise holds `cargo
@@ -55,10 +103,17 @@ impl Watchdog {
         let flag = Arc::clone(&done);
         std::thread::spawn(move || {
             let (lock, finished) = &*flag;
-            let guard = lock.lock().unwrap_or_else(|err| err.into_inner());
-            let (guard, _) = finished
-                .wait_timeout_while(guard, limit, |done| !*done)
-                .unwrap_or_else(|err| err.into_inner());
+            let mut guard = lock.lock().unwrap_or_else(|err| err.into_inner());
+            // Counted, not timed: a machine that stands still counts no further.
+            const LOOK: Duration = Duration::from_millis(10);
+            for _ in 0..limit.as_millis() / LOOK.as_millis() {
+                (guard, _) = finished
+                    .wait_timeout_while(guard, LOOK, |done| !*done)
+                    .unwrap_or_else(|err| err.into_inner());
+                if *guard {
+                    break;
+                }
+            }
             if !*guard {
                 // Not `eprintln!`: the harness captures that, and an abort
                 // throws the captured output away.
@@ -83,11 +138,132 @@ impl Drop for Watchdog {
 }
 
 /// Every test that can start an ambilight worker takes this, since workers
-/// share a process-wide counter other tests assert on.
+/// share a process-wide counter other tests assert on. The workers of one that failed under it are
+/// stopped here, or every test after it would count them and fail too.
 pub(crate) fn worker_test_guard() -> MutexGuard<'static, ()> {
-    super::WORKER_TEST_GUARD
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    let guard = super::WORKER_TEST_GUARD.lock();
+    let mut started = super::WORKERS_UNDER_THE_GUARD.lock().unwrap();
+    match guard {
+        Ok(guard) => {
+            started.clear();
+            guard
+        }
+        Err(poisoned) => {
+            super::WORKER_TEST_GUARD.clear_poison();
+            for cancel in started.drain(..).filter_map(|cancel| cancel.upgrade()) {
+                cancel.store(true, Ordering::Relaxed);
+            }
+            drop(started);
+            wait_until("the workers of the test that failed are over", || {
+                ACTIVE_AMBILIGHT_WORKERS.load(Ordering::SeqCst) == 0
+            });
+            poisoned.into_inner()
+        }
+    }
+}
+
+/// `run` over each of the cases on all cores, for work that is a processor's alone; the answers in the
+/// order of the cases.
+pub(super) fn side_by_side<T: Sync, R: Send>(cases: &[T], run: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let next = AtomicUsize::new(0);
+    let done: Mutex<Vec<(usize, R)>> = Mutex::default();
+    let at_once = std::thread::available_parallelism().map_or(1, usize::from);
+    std::thread::scope(|scope| {
+        for _ in 0..at_once.min(cases.len()) {
+            scope.spawn(|| {
+                while let Some((n, case)) = {
+                    let n = next.fetch_add(1, Ordering::Relaxed);
+                    cases.get(n).map(|case| (n, case))
+                } {
+                    let answer = run(case);
+                    done.lock().expect("no answer panicked").push((n, answer));
+                }
+            });
+        }
+    });
+    let mut done = done.into_inner().expect("no answer panicked");
+    done.sort_by_key(|(n, _)| *n);
+    done.into_iter().map(|(_, answer)| answer).collect()
+}
+
+/// A worker's time on which a wait is over at once, this much later than it was asked for. It stands
+/// still from where `run_to` says on, however long the machine takes to get there and back.
+pub(super) struct SteppedTime {
+    started: Instant,
+    late: Duration,
+    now: Mutex<Duration>,
+    ends: Mutex<Duration>,
+}
+
+impl SteppedTime {
+    pub(super) fn late_by(late: Duration) -> Arc<Self> {
+        Arc::new(Self {
+            started: Instant::now(),
+            late,
+            now: Mutex::default(),
+            ends: Mutex::new(Duration::MAX),
+        })
+    }
+
+    /// Stands still until `run_to`.
+    pub(super) fn standing() -> Arc<Self> {
+        let time = Self::late_by(Duration::ZERO);
+        *time.ends.lock().unwrap() = Duration::ZERO;
+        time
+    }
+
+    /// Goes on to `ends`, and returns once the worker has done all there was to do on the way.
+    pub(super) fn run_to(&self, ends: Duration) {
+        *self.ends.lock().unwrap() = ends;
+        wait_until("the worker comes to its end", || {
+            *self.now.lock().unwrap() >= ends
+        });
+    }
+
+    pub(super) fn pacing(self: &Arc<Self>, capture_interval: Duration) -> WorkerPacing {
+        let clock = Arc::clone(self);
+        WorkerPacing {
+            clock: Arc::new(move || clock.now()),
+            time: self.clone(),
+            ..WorkerPacing::live(capture_interval)
+        }
+    }
+}
+
+impl WorkerTime for SteppedTime {
+    fn now(&self) -> Instant {
+        self.started + *self.now.lock().unwrap()
+    }
+
+    fn wait_until(&self, until: Instant, frames: Option<(&LatestFrame, Seen)>) -> bool {
+        if let Some((slot, seen)) = frames {
+            if slot.wait_beyond(seen, Duration::ZERO) {
+                return true;
+            }
+            if slot.pokes() != seen.pokes {
+                return false;
+            }
+        }
+        if *self.now.lock().unwrap() >= *self.ends.lock().unwrap() {
+            std::thread::sleep(Duration::from_millis(1));
+            return false;
+        }
+        let mut now = self.now.lock().unwrap();
+        let until = until.saturating_duration_since(self.started);
+        if until > *now {
+            *now = until + self.late;
+        }
+        false
+    }
+}
+
+/// The running worker has looked at its picture `times` more: long enough for anything it does with one
+/// to have happened. With `worker_test_guard`, since the count is the whole program's.
+pub(super) fn let_the_worker_run(times: usize) {
+    let from = AMBILIGHT_CAPTURE_ATTEMPTS.load(Ordering::SeqCst);
+    wait_until("the worker stands still", || {
+        AMBILIGHT_CAPTURE_ATTEMPTS.load(Ordering::SeqCst) >= from + times
+    });
 }
 
 /// One ordered record of what the hardware saw, shared by every fake.
@@ -270,6 +446,10 @@ impl PushSource {
     pub(super) fn holding(first: CapturedFrame) -> Self {
         let slot = LatestFrame::new();
         slot.publish(first);
+        Self::over(slot)
+    }
+
+    pub(super) fn over(slot: Arc<LatestFrame>) -> Self {
         Self {
             slot,
             reads: Arc::default(),
@@ -706,6 +886,8 @@ pub(crate) struct Rig {
     pub(crate) hue: Arc<FakeHue>,
     /// The screen, behind the production capture path.
     pub(crate) capture: Arc<ScriptedCapture>,
+    /// The addresses at which a WLED device answers.
+    pub(crate) wled_there: Arc<Mutex<Vec<String>>>,
     usb_failures: Arc<AtomicUsize>,
     snapshots: Arc<Mutex<Vec<Value>>>,
     shell_writes: Arc<Mutex<Vec<Value>>>,
@@ -751,6 +933,20 @@ impl Rig {
             wled_log.record(format!("wled:off:{ip}"));
             Ok(())
         })));
+        let wled_there: Arc<Mutex<Vec<String>>> = Arc::default();
+        let there = Arc::clone(&wled_there);
+        app.manage(WledAskHandle(Arc::new(move |ip| {
+            if !there.lock().unwrap().iter().any(|answers| answers == ip) {
+                return Err(CommandStatus::new("WLED_BRIDGE_UNREACHABLE", "fake", None));
+            }
+            Ok(WledDeviceInfo {
+                ip: ip.to_string(),
+                mac: None,
+                led_count: 59,
+                name: None,
+                version: None,
+            })
+        })));
         app.manage(HueRuntimeStateStore::streaming_into(hue.output_live()));
         app.manage(LocalOutputRegistry::default());
         app.manage(PreviewSessionState::default());
@@ -763,6 +959,7 @@ impl Rig {
             log,
             hue,
             capture,
+            wled_there,
             usb_failures,
             snapshots: Arc::default(),
             shell_writes: Arc::default(),
@@ -860,6 +1057,17 @@ impl Rig {
         self.snapshots.lock().unwrap().clone()
     }
 
+    /// The strip is saved as the light `id`, on, and its port can be opened again once it was let go of: it
+    /// has a switch of its own.
+    pub(crate) fn save_strip_as(&self, id: &str) {
+        self.app
+            .manage(SerialPortAccess::from_io(Arc::new(PluggedIn)));
+        self.seed(json!({ "ledStrips": [{
+            "id": id, "enabled": true, "hardware": {}, "layout": calibration(),
+            "transport": { "kind": "serial", "portName": PORT },
+        }] }));
+    }
+
     pub(crate) fn set_serial_connected(&self, connected: bool) {
         let registry = self.app.state::<LocalOutputRegistry>();
         if connected {
@@ -914,6 +1122,48 @@ impl Rig {
             .clone()
     }
 
+    /// `count` requests wait for the turn at the lights that somebody else has.
+    pub(crate) fn wait_in_the_queue(&self, count: usize) {
+        wait_until("not all of them wait for their turn", || {
+            self.state().waiting_for_the_turn() == count
+        });
+    }
+
+    /// Whatever was asked for so far has had its turn, and what goes on in the background is over.
+    pub(crate) fn wait_for_rest(&self) {
+        wait_until("something still goes on in the background", || {
+            !self.state().has_work_under_way() && self.state().waiting_for_the_turn() == 0
+        });
+    }
+
+    /// What was saved so far is on the lights: the edit has settled, and the turn that read it is over.
+    pub(crate) fn wait_for_the_settings(&self) {
+        let state = self.state();
+        wait_until("nobody read what was saved", || {
+            !state.outputs.has_settings_to_read()
+        });
+        if state.snapshot.read().mode.kind != super::LightingModeKind::Off {
+            wait_until("the lights were not given what was saved", || {
+                state.tuning.is_current()
+            });
+        }
+        drop(state.hold_transition_for_tests());
+        self.wait_for_rest();
+    }
+
+    /// Asks for something that finds the lights not free for it and waits. It is back once that has had
+    /// its turn, and has looked.
+    pub(crate) fn let_it_look<T>(&self, asks: impl FnOnce() -> T) -> T {
+        let state = self.state();
+        let turn = state.hold_transition_for_tests();
+        let asked = asks();
+        self.wait_in_the_queue(1);
+        drop(turn);
+        // The turn goes round, so this one comes after its.
+        drop(state.hold_transition_for_tests());
+        asked
+    }
+
     pub(crate) fn worker_running(&self) -> bool {
         self.state()
             .runtime
@@ -929,9 +1179,11 @@ impl Drop for Rig {
     fn drop(&mut self) {
         self.state().mark_closing();
         let _ = stop_lighting_blocking(self.app.handle());
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while ACTIVE_AMBILIGHT_WORKERS.load(Ordering::SeqCst) != 0 && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(5));
+        if !std::thread::panicking() {
+            // One left behind would run on under every later test, which all count them.
+            wait_until("this test's worker is over", || {
+                ACTIVE_AMBILIGHT_WORKERS.load(Ordering::SeqCst) == 0
+            });
         }
     }
 }

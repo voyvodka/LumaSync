@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { APP_LIGHT_COMMANDS, type OpenAppList } from "../../src/shared/contracts/appLight";
-import { LIGHTING_RUNTIME_COMMANDS, type LightingRuntimeSnapshot } from "../../src/shared/contracts/lightingRuntime";
+import {
+  LIGHTING_RUNTIME_COMMANDS,
+  type ApplyOutputsRequest,
+  type ApplyOutputsResult,
+  type LightingRuntimeSnapshot,
+} from "../../src/shared/contracts/lightingRuntime";
 import { SHELL_COMMANDS } from "../../src/shared/contracts/shell";
 import { appLightsSnapshot, appRows } from "../apps";
 import { dispatch } from "../dispatch";
@@ -43,6 +48,25 @@ describe("an app's light in the mock", () => {
     await dispatch(LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS, { request: { mode: { kind: "off" }, origin: "user" } });
     expect(appLightsSnapshot().on).toBeNull();
     expect(await runs()).toMatchObject({ forApp: false, mode: { kind: "off" } });
+  });
+
+  it("goes on over a light that is switched off, and with the last one leaves the user's own to be turned on", async () => {
+    const applies = (request: Omit<ApplyOutputsRequest, "origin">) =>
+      dispatch(LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS, { request: { ...request, origin: "user" } }) as Promise<ApplyOutputsResult>;
+    const night = { r: 255, g: 110, b: 20, brightness: 0.12 };
+    await applies({ mode: { kind: "solid", solid: night }, scene: { level: 0.12 } });
+    opens("game");
+    await applies({ lights: { "strip-1": false } });
+    expect(await runs()).toMatchObject({ forApp: true, active: true, activeTargets: ["hue"] });
+
+    await applies({ lights: { hue: false } });
+    expect(appLightsSnapshot().on).toBeNull();
+    expect(getWorld().shellState.lightingMode?.kind).toBe("off");
+    opens("game");
+    expect(appLightsSnapshot().refused?.why.status.code).toBe("OUTPUTS_NO_LIGHTS");
+
+    await applies({ lights: { hue: true } });
+    expect((await applies({ mode: { kind: "solid" } })).snapshot).toMatchObject({ forApp: false, mode: { kind: "solid", level: 0.12, solid: { r: 255 } } });
   });
 
   it("goes on through an edit, which is that run's, and ends with a scene that is picked", async () => {

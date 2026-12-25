@@ -177,6 +177,11 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
+# A TLS handshake takes several times as long without it, and the tests of the Hue bridge make thousands.
+[profile.dev.package.aws-lc-sys]
+debug = false
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

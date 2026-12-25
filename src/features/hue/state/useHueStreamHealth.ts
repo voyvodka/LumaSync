@@ -3,8 +3,8 @@ import { HUE_RUNTIME_STATES, type HueRuntimeState } from "@/shared/contracts/hue
 import { selectHueStreamState, useHueHealth } from "./useHueHealth";
 
 export interface HueStreamHealthInput {
-  /** The only input, deliberately a boolean rather than the target array. */
-  hueTargetSelected: boolean;
+  /** The only input, deliberately a boolean rather than the lights. */
+  hueIsOn: boolean;
 }
 
 export interface HueStreamHealth {
@@ -48,7 +48,7 @@ export function isHueStreamDead(runtimeState: HueRuntimeState | null): boolean {
  * say. A held `Failed` cannot outlive the start or stop that ended it: Rust
  * publishes the runtime's new state as that command returns.
  */
-export function useHueStreamHealth({ hueTargetSelected }: HueStreamHealthInput): HueStreamHealth {
+export function useHueStreamHealth({ hueIsOn }: HueStreamHealthInput): HueStreamHealth {
   const runtimeState = useHueHealth(selectHueStreamState);
-  return { runtimeState: hueTargetSelected ? runtimeState : null };
+  return { runtimeState: hueIsOn ? runtimeState : null };
 }

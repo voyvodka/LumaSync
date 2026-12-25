@@ -24,6 +24,7 @@ export function choiceFailureReason(
   t: TFunction,
   localTransport: LocalSink["transport"] | null,
 ): string | null {
+  if (answer.status.code === LIGHTING_OUTPUTS_STATUS.OUTPUTS_NO_LIGHTS) return t("shell:notices.messages.noLightOn");
   if (needsCalibration(answer)) return t("shell:notices.messages.calibrationRequired");
   const failure = startFailureNotice(answer);
   if (failure) return startFailureMessage(failure, t);

@@ -84,7 +84,7 @@ impl RecoveryTime for ManualTime {
     /// It looks again at once: the test may have moved the clock.
     fn nap(&self, left: Duration) -> Duration {
         self.looks.fetch_add(1, Ordering::SeqCst);
-        left.min(Duration::from_millis(1))
+        left.min(Duration::from_micros(100))
     }
 }
 

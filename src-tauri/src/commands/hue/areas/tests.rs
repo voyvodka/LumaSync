@@ -3,7 +3,6 @@
 
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
-use std::time::Duration;
 
 use serde_json::{json, Value};
 use tauri::async_runtime::{block_on, JoinHandle};
@@ -22,13 +21,14 @@ use super::super::state_store::HueRuntimeStateStore;
 use super::super::test_bridge::areas::{area, held, AreaBridge, Lamp, Meets};
 use super::super::test_bridge::{light_json, FakeHue, Reply};
 use super::change::{HueAreaChanges, Work};
-use super::clip::Bridge;
+use super::clip::{Area, Bridge};
 use super::commands::{answer, read_with, say_create, say_delete, say_save, say_undo};
 use super::kept::{keep, move_area};
 use super::wire::{
     HueAreaChange, HueAreaChangeResult, HueAreaDraft, HueAreaPart, HueAreaPlaceFrom,
     HueAreaReadResult, HueAreaSpot, HueAreaStreamer, HueAreaUndoOf,
 };
+use crate::test_wait::{wait_until, FAR_OFF};
 
 /// Two Plays and a floor lamp in the living room, a strip in the study, and a plug that cannot join.
 fn household() -> Vec<Lamp> {
@@ -92,7 +92,7 @@ impl House {
     }
 
     pub(super) fn revision(&self) -> String {
-        self.read(Some("area-1")).area.expect("the area").revision
+        Area::read(&self.hue.area("area-1")).revision()
     }
 
     fn create(&self, draft: Value, seen: &[&str]) -> HueAreaChangeResult {
@@ -151,6 +151,7 @@ impl House {
         let request = ApplyOutputsRequest {
             mode: Some(mode),
             targets: Some(targets.iter().map(|target| target.to_string()).collect()),
+            lights: None,
             origin: LightingOrigin::User,
             scene: None,
         };
@@ -189,7 +190,7 @@ impl RealStart {
             let wait = |step: &std::sync::Mutex<(Sender<()>, Receiver<()>)>| {
                 let step = step.lock().unwrap();
                 let _ = step.0.send(());
-                let _ = step.1.recv_timeout(Duration::from_secs(60));
+                let _ = step.1.recv_timeout(FAR_OFF / 2);
             };
             let reading = Arc::clone(&step);
             let read = async move {
@@ -216,7 +217,7 @@ impl RealStart {
 
     fn reaches_a_step(&self) {
         self.at
-            .recv_timeout(Duration::from_secs(20))
+            .recv_timeout(FAR_OFF / 2)
             .expect("the start goes on");
     }
 
@@ -358,6 +359,7 @@ fn an_area_says_who_streams_to_it_and_whether_it_may_be_changed() {
     let state = read.area.unwrap();
     assert_eq!(state.streamer, HueAreaStreamer::OtherApp);
     assert!(!state.may_change);
+    assert_eq!(state.revision, house.revision());
     assert_eq!(state.channels.len(), 2);
     assert_eq!(state.channels[1].light_key.as_deref(), Some("ent-right:0"));
 
@@ -775,15 +777,16 @@ fn a_start_waits_for_a_change_that_is_being_written() {
         let app = house.rig.handle();
         let (says, begun) = channel();
         house.hue.next_writes(vec![Meets::Then(Box::new(move |_| {
-            let start = RealStart::begin(app);
-            let went_ahead = start.at.recv_timeout(Duration::from_millis(400)).is_ok();
-            says.send((start, went_ahead)).unwrap();
+            let start = RealStart::begin(app.clone());
+            wait_until("the start read the area while it was written", || {
+                app.state::<HueRuntimeStateStore>().starts_held_off() == 1
+            });
+            says.send(start).unwrap();
         }))]);
 
         let result = change(&house);
 
-        let (start, went_ahead) = begun.recv().unwrap();
-        assert!(!went_ahead, "the start read the area while it was written");
+        let start = begun.recv().unwrap();
         assert_eq!(result.status.code, code);
         start.reaches_a_step();
         start.goes_on();
@@ -840,7 +843,7 @@ fn what_a_save_came_to_is_what_the_bridge_then_has() {
 #[test]
 fn a_bridge_that_goes_silent_is_not_sent_the_second_write() {
     let house = House::with_salon();
-    house.hue.next_writes(vec![Meets::Silence { done: true }]);
+    house.hue.next_writes(vec![Meets::Stalls]);
     let change = json!({ "name": "TV", "moved": [{ "serviceId": "ent-left", "spot": "middle" }] });
     let saved = house.save(change);
     assert_eq!(saved.status.code, "HUE_AREA_IN_PART");

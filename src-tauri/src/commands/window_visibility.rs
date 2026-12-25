@@ -101,12 +101,18 @@ impl PageRest {
 ///
 /// The page is told first, or the window would open on what it drew last, or on nothing.
 pub(crate) fn show_page<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+    wake_page(window);
+    window.show()
+}
+
+/// The page draws again, while its window is still hidden: for one that has something to lay out before it
+/// is seen. `show_page` follows, or `let_page_rest`.
+pub(crate) fn wake_page<R: Runtime>(window: &WebviewWindow<R>) {
     if let Some(rest) = window.try_state::<PageRest>() {
         rest.show(window.label());
     }
     #[cfg(windows)]
     webview2::tell(window, webview2::Page::Awake);
-    window.show()
 }
 
 /// `show_page` for a window of the preview, which comes up beside whatever the user is in: the program
@@ -187,6 +193,10 @@ pub(crate) fn a_button_is_down() -> bool {
     false
 }
 
+/// The window as Windows knows it.
+#[cfg(windows)]
+pub(crate) use native::handle;
+
 #[cfg(windows)]
 mod native {
     use std::ptr::null_mut;
@@ -202,7 +212,7 @@ mod native {
         SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE,
     };
 
-    fn handle<R: Runtime>(window: &WebviewWindow<R>) -> Option<HWND> {
+    pub(crate) fn handle<R: Runtime>(window: &WebviewWindow<R>) -> Option<HWND> {
         match window.window_handle().ok()?.as_raw() {
             RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as HWND),
             _ => None,
@@ -287,10 +297,15 @@ mod native {
 /// The page keeps running: the update check and some notices live in it.
 pub(crate) fn hide_page<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
     window.hide()?;
+    let_page_rest(window);
+    Ok(())
+}
+
+/// The page of a window that is hidden already.
+pub(crate) fn let_page_rest<R: Runtime>(window: &WebviewWindow<R>) {
     #[cfg(windows)]
     webview2::tell(window, webview2::Page::Hidden);
     rest_unless_shown(window);
-    Ok(())
 }
 
 /// Asks a page nobody sees for its memory once it has been hidden for a while. Of its own for a
@@ -397,7 +412,7 @@ mod webview2 {
 /// Minimised counts as hidden. A failed read answers visible: the frontend
 /// still honours `document.visibilityState`, so erring that way is the
 /// behaviour before this signal existed, never a poll stopped for good.
-fn read_main_visible<R: Runtime>(app: &AppHandle<R>) -> bool {
+pub(crate) fn main_window_is_on_screen<R: Runtime>(app: &AppHandle<R>) -> bool {
     let Some(window) = app.get_webview_window(crate::MAIN_WINDOW_LABEL) else {
         return true;
     };
@@ -410,7 +425,7 @@ fn read_main_visible<R: Runtime>(app: &AppHandle<R>) -> bool {
 /// anything that shows, hides, minimises or restores it.
 pub(crate) fn refresh<R: Runtime>(app: &AppHandle<R>) -> MainWindowVisibility {
     let visibility = MainWindowVisibility {
-        visible: read_main_visible(app),
+        visible: main_window_is_on_screen(app),
     };
     let changed = app
         .try_state::<MainWindowVisibilityState>()

@@ -25,7 +25,7 @@ use super::led_output::{
 };
 use super::lighting_mode::{AmbilightPayload, LightingModeConfig, LightingModeKind};
 use crate::app_light::saved::AppRules;
-use crate::models::led_strips::{self, strips_to_bring_back, LedStrip, StripTransport};
+use crate::models::led_strips::{self, LedStrip, StripTransport};
 use crate::models::room_map::{RoomDimensions, TvAnchorPlacement};
 
 pub const SHELL_STATE_FILE: &str = "shell-state.json";
@@ -154,6 +154,16 @@ impl PersistedShellState {
     /// Every strip the saved setup describes.
     pub fn strips(&self) -> Vec<LedStrip> {
         led_strips::strips_of(&self.0)
+    }
+
+    /// The strips that are on.
+    pub fn strips_on(&self) -> Vec<LedStrip> {
+        led_strips::strips_on(&self.0)
+    }
+
+    /// The saved outputs let the strips light.
+    pub fn strips_chosen(&self) -> bool {
+        led_strips::strips_chosen(&self.0)
     }
 
     /// The strip a setting with no strip named applies to.
@@ -349,10 +359,11 @@ impl PersistedShellState {
         self.read("hueChangeableAreas").unwrap_or_default()
     }
 
-    /// The WLED device a launch binds again: the first of the strips it brings
-    /// back that is on one, whether or not that strip is the primary one.
+    /// The WLED device a launch binds again: the first of the strips that are on
+    /// which is on one, whether or not that strip is the primary one.
     pub fn wled_sink_to_bring_back(&self) -> Option<SavedWledSink> {
-        let sink = strips_to_bring_back(self.strips())
+        let sink = self
+            .strips_on()
             .into_iter()
             .find_map(|strip| match strip.transport {
                 Some(StripTransport::Wled { sink }) => Some(sink),
@@ -597,6 +608,9 @@ pub struct ShellStateStore {
     /// `None` keeps the state for this process only.
     path: Option<PathBuf>,
     inner: Mutex<Option<Loaded>>,
+    /// How many have come for the lock, whether they have it yet or not.
+    #[cfg(test)]
+    came: std::sync::atomic::AtomicUsize,
 }
 
 impl ShellStateStore {
@@ -604,6 +618,8 @@ impl ShellStateStore {
         Self {
             path: Some(path),
             inner: Mutex::new(None),
+            #[cfg(test)]
+            came: Default::default(),
         }
     }
 
@@ -611,6 +627,8 @@ impl ShellStateStore {
         Self {
             path: None,
             inner: Mutex::new(None),
+            #[cfg(test)]
+            came: Default::default(),
         }
     }
 
@@ -632,7 +650,14 @@ impl ShellStateStore {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn came(&self) -> usize {
+        self.came.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     fn lock(&self) -> MutexGuard<'_, Option<Loaded>> {
+        #[cfg(test)]
+        self.came.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.inner
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -1206,6 +1231,7 @@ fn window_wrote<R: Runtime>(
         if led_strips::other_strips_changed(transition.before, transition.after) {
             keys.push(led_strips::OTHER_STRIPS_CHANGED);
         }
+        super::lighting_mode::outputs::note_strips_saved(app);
         keys
     } else {
         Vec::new()

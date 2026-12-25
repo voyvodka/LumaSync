@@ -140,6 +140,10 @@ pub struct LightingRuntimeSnapshot {
     pub selected_targets: Vec<OutputTarget>,
     /// The outputs the user has on that this session went on without: unplugged, or left out of a start.
     pub missing_targets: Vec<OutputTarget>,
+    /// How many lights are switched on, and how many of those are lit: the list of lights in two numbers,
+    /// for a window that does not have it. A light on its way counts among the first alone.
+    pub lights_on: u32,
+    pub lights_lit: u32,
     pub phase: LightingPhase,
     pub request_id: Option<u64>,
     pub hue_held_out_reason: Option<HueLeftOutReason>,
@@ -162,6 +166,8 @@ impl Default for LightingRuntimeSnapshot {
             active_targets: Vec::new(),
             selected_targets: Vec::new(),
             missing_targets: Vec::new(),
+            lights_on: 0,
+            lights_lit: 0,
             phase: LightingPhase::default(),
             request_id: None,
             hue_held_out_reason: None,
@@ -366,11 +372,14 @@ pub(crate) fn publish_running<R: Runtime>(
     let hue_live = super::hue_driver::hue_is_carried(app);
     let hue_unconfirmed = state.outputs.hue_stop_unconfirmed();
     let ended_test_run = state.lock_owner_recovered().preview.ended_test_run();
-    Some(state.snapshot.publish(app, |snapshot| {
-        snapshot.set_running(mode, hue_live, hue_unconfirmed);
-        snapshot.for_app = state.outputs.shows_for_app(mode.kind);
-        // Two publishers can get here out of order, and an end is never taken back.
-        snapshot.ended_test_run = snapshot.ended_test_run.max(ended_test_run);
+    Some(crate::lights::count_lights(app, |lights| {
+        state.snapshot.publish(app, |snapshot| {
+            lights.show_in(snapshot);
+            snapshot.set_running(mode, hue_live, hue_unconfirmed);
+            snapshot.for_app = state.outputs.shows_for_app(mode.kind);
+            // Two publishers can get here out of order, and an end is never taken back.
+            snapshot.ended_test_run = snapshot.ended_test_run.max(ended_test_run);
+        })
     }))
 }
 
@@ -380,6 +389,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
+    use crate::test_wait::wait_until;
 
     #[derive(Default)]
     pub(crate) struct Recorder {
@@ -473,7 +483,11 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         let burst = started.elapsed();
-        std::thread::sleep(RETUNE_PUBLISH_INTERVAL * 2);
+        wait_until("the last value is announced", || {
+            let last = sink.1.lock().unwrap();
+            let shown = last.as_ref().and_then(|last| last.mode.solid.as_ref());
+            shown.is_some_and(|solid| solid.r == 39)
+        });
 
         let emitted = sink.0.load(Ordering::SeqCst);
         // One per interval over the burst, the first at once and one trailing.
@@ -484,11 +498,6 @@ mod tests {
             "{emitted} emits for a {burst:?} burst (ceiling {ceiling})"
         );
         let last = sink.1.lock().unwrap().clone().unwrap();
-        assert_eq!(
-            last.mode.solid.map(|s| s.r),
-            Some(39),
-            "the last value was never announced"
-        );
         assert_eq!(last.revision, cell.read().revision);
     }
 

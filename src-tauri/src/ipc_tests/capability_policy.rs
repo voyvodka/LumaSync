@@ -145,6 +145,8 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     // The main window only.
     ("update_tray_labels", MAIN_ONLY),
     ("update_tray_scenes", MAIN_ONLY),
+    ("answer_beside", MAIN_ONLY),
+    ("leave_beside", MAIN_ONLY),
     ("get_launch_context", MAIN_ONLY),
     ("get_main_window_visibility", MAIN_ONLY),
     ("list_serial_ports", MAIN_ONLY),
@@ -157,11 +159,6 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("migrate_hue_credentials", MAIN_ONLY),
     ("list_hue_entertainment_areas", MAIN_ONLY),
     ("check_hue_stream_readiness", MAIN_ONLY),
-    // Devices → Hue: a stop through the transaction, which lets a running mode
-    // go of Hue first.
-    ("release_hue_output", MAIN_ONLY),
-    // Devices → Hue: a fresh stream, with Hue in the running mode.
-    ("restart_hue_output", MAIN_ONLY),
     // The one Hue health source; nothing else polls the bridge.
     ("get_hue_health", MAIN_ONLY),
     ("watch_hue_health", MAIN_ONLY),

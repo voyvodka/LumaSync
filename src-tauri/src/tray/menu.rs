@@ -6,13 +6,16 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::colour_name::colour_name;
+use super::sign::Sign;
 use super::texts::{fill, menu_line, short_name, TrayTexts};
+use super::trouble::{Said, What};
 use crate::commands::hue_intensity::LightingSmoothingPreset;
 use crate::commands::lighting_mode::scene_look::active_scene;
 use crate::commands::lighting_mode::snapshot::LightingPhase;
 use crate::commands::lighting_mode::{
     EffectPayload, LightingModeConfig, LightingModeKind, SolidColorPayload,
 };
+use crate::lights::wire::{LightBrand, LightRow};
 
 /// The brightness a native menu offers; it has no slider.
 pub(super) const BRIGHTNESS_STEPS: [u8; 5] = [10, 25, 50, 75, 100];
@@ -24,12 +27,12 @@ pub(super) const LIT_MODES: [LightingModeKind; 3] = [
     LightingModeKind::Effect,
 ];
 
-/// One line of the menu. A later line — what is wrong with a light, say — is a slot of its own here, a
-/// `Line` in `TrayFacts::view` and an item in `items.rs`.
+/// One line of the menu: a slot here, a `Line` in `TrayFacts::view` and an item in `items.rs`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Slot {
     Open,
-    Status,
+    /// What is wrong, and the way to where it is put right. There only while something is.
+    Trouble,
     Power,
     Mode(usize),
     Scenes,
@@ -51,7 +54,7 @@ impl Slot {
     pub(super) fn id(self) -> String {
         match self {
             Self::Open => "open-settings".into(),
-            Self::Status => "status-indicator".into(),
+            Self::Trouble => "tray-trouble".into(),
             Self::Power => "tray-power".into(),
             Self::Mode(mode) => MODE_IDS[mode].into(),
             Self::Scenes => "tray-scenes".into(),
@@ -70,7 +73,7 @@ impl Slot {
         }
         [
             Self::Open,
-            Self::Status,
+            Self::Trouble,
             Self::Power,
             Self::Scenes,
             Self::Brightness,
@@ -120,6 +123,29 @@ pub(super) enum Power {
     On,
 }
 
+/// `TrayPlace` in `src/shared/contracts/shell.ts`: where a press on `Slot::Trouble` leads.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "place", rename_all = "camelCase")]
+pub enum TrayPlace {
+    /// Where this light is put right.
+    Light {
+        id: String,
+    },
+    /// LED Setup, on the strip a layout with no strip named applies to. The screen is chosen there too.
+    LedSetup,
+    Lights,
+    AddLight,
+}
+
+fn place_of(said: &Said) -> TrayPlace {
+    match &said.what {
+        What::Light { id, .. } | What::Leds(Some(id)) => TrayPlace::Light { id: id.clone() },
+        What::Leds(None) | What::ScreenAwaited => TrayPlace::LedSetup,
+        What::CaptureStopped | What::Several(_) => TrayPlace::Lights,
+        What::NoLight => TrayPlace::AddLight,
+    }
+}
+
 /// The menu as it reads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct MenuView {
@@ -128,8 +154,11 @@ pub(super) struct MenuView {
     pub(super) power: Power,
     /// `Slot::ShowPreview` is ticked, so a press turns the preview off.
     pub(super) preview: bool,
-    /// Over the icon, on Windows and macOS. Its first line; what is wrong with a light would be a second.
+    /// Where `Slot::Trouble` leads.
+    pub(super) place: Option<TrayPlace>,
+    /// Over the icon, on Windows and macOS. What is wrong while a light is lit is its second line.
     pub(super) tooltip: String,
+    pub(super) sign: Sign,
     /// The id of the scene on each `Slot::Scene`.
     pub(super) scenes: Vec<String>,
 }
@@ -166,14 +195,21 @@ pub(crate) struct TrayPreview {
 #[derive(Clone, Debug)]
 pub(super) struct TrayFacts {
     pub(super) texts: TrayTexts,
-    /// The page's line; `None` until it has sent one.
-    pub(super) status: Option<String>,
     /// The lit modes the main window's own buttons have disabled.
     pub(super) locked: Vec<LightingModeKind>,
     pub(super) scenes: Vec<TrayScene>,
     /// What runs, or what a picture interrupted: the kind, its payload and a scene's own level.
     pub(super) running: LightingModeConfig,
     pub(super) phase: LightingPhase,
+    /// The list of lights; `None` until it was read.
+    pub(super) lights: Option<Vec<LightRow>>,
+    /// Each light by the name the windows give it.
+    pub(super) names: BTreeMap<String, String>,
+    /// One of them gets light, whatever sends it.
+    pub(super) lit: bool,
+    pub(super) trouble: Option<Said>,
+    /// A check has found a newer version.
+    pub(super) update: bool,
     /// The user's.
     pub(super) brightness: f32,
     /// The smoothing Ambilight runs at.
@@ -261,8 +297,83 @@ impl TrayFacts {
             LightingModeKind::Solid => &texts.solid_color,
             LightingModeKind::Effect => &texts.effect,
         };
+        let template = if self.for_app {
+            &texts.tooltip_for_app
+        } else {
+            &texts.tooltip
+        };
         let percent = percent.to_string();
-        fill(&fill(&texts.tooltip, "mode", mode), "percent", &percent)
+        fill(&fill(template, "mode", mode), "percent", &percent)
+    }
+
+    /// The name the windows give it, or until they have, its own or its kind's.
+    fn name_of(&self, id: &str) -> String {
+        let lights = self.lights.as_deref().unwrap_or_default();
+        let row = lights.iter().find(|light| light.id == id);
+        let kind = match row.and_then(|row| row.brand) {
+            Some(LightBrand::Hue) => &self.texts.hue,
+            Some(LightBrand::Wled) => &self.texts.wled,
+            Some(LightBrand::LumaSync | LightBrand::Adalight) | None => &self.texts.strip,
+        };
+        let named = self.names.get(id).or(row.and_then(|row| row.name.as_ref()));
+        short_name(named.unwrap_or(kind))
+    }
+
+    fn trouble_text(&self, what: &What) -> String {
+        let texts = &self.texts;
+        match what {
+            What::Light { id, word } => {
+                let word = texts.light_words.get(word.key()).cloned();
+                let says = fill(&texts.light_trouble, "word", &word.unwrap_or_default());
+                fill(&says, "name", &self.name_of(id))
+            }
+            What::Leds(_) => texts.leds_needed.clone(),
+            What::CaptureStopped => texts.capture_stopped.clone(),
+            What::Several(count) => fill(&texts.several_troubles, "count", &count.to_string()),
+            What::ScreenAwaited => texts.screen_awaited.clone(),
+            What::NoLight => texts.no_light.clone(),
+        }
+    }
+
+    /// The system's message once the last light went out: a title and what is wrong.
+    pub(super) fn went_dark(&self) -> Option<(String, String)> {
+        let what = self.trouble_text(&self.trouble.as_ref()?.what);
+        let texts = &self.texts;
+        Some((
+            texts.dark_title.clone(),
+            fill(&texts.dark_body, "what", &what),
+        ))
+    }
+
+    fn trouble_line(&self, said: &Said) -> Line {
+        let texts = &self.texts;
+        let way = match said.what {
+            What::Light { .. } => &texts.to_device,
+            What::Leds(_) => &texts.to_setup,
+            What::CaptureStopped | What::Several(_) => &texts.to_lights,
+            What::ScreenAwaited => &texts.choose_screen,
+            What::NoLight => &texts.add_light,
+        };
+        let line = fill(&texts.trouble_line, "way", way);
+        Line::plain(&fill(&line, "what", &self.trouble_text(&said.what)))
+    }
+
+    /// "Lights off" only where the user has them off: after a fault it says the fault.
+    fn tooltip_with_trouble(&self, percent: u8) -> String {
+        let says = self.tooltip(percent);
+        let trouble = self
+            .trouble
+            .as_ref()
+            .filter(|said| said.fault || said.what == What::ScreenAwaited);
+        let Some(said) = trouble else {
+            return says;
+        };
+        let what = self.trouble_text(&said.what);
+        if self.lit {
+            format!("{says}\n{what}")
+        } else {
+            fill(&self.texts.tooltip_trouble, "what", &what)
+        }
     }
 
     pub(super) fn view(&self) -> MenuView {
@@ -272,14 +383,14 @@ impl TrayFacts {
         // While a picture has the lights no mode and no scene is what they show, as in the windows. A press
         // on the interrupted one brings it back.
         let pictured = self.picture_plays();
-        let status = match &self.status {
-            _ if pictured => &texts.status_picture,
-            Some(status) => status,
-            None => &texts.status_off,
-        };
         let mut lines = BTreeMap::from([
-            (Slot::Open, Line::plain(&texts.open_settings)),
-            (Slot::Status, Line::plain(status).enabled(false)),
+            (
+                Slot::Open,
+                Line::plain(match self.update {
+                    true => &texts.open_update,
+                    false => &texts.open_settings,
+                }),
+            ),
             (
                 Slot::Power,
                 match power {
@@ -302,6 +413,9 @@ impl TrayFacts {
             (Slot::CloseOverlays, Line::plain(&texts.close_overlays)),
             (Slot::Quit, Line::plain(&texts.quit)),
         ]);
+        if let Some(said) = &self.trouble {
+            lines.insert(Slot::Trouble, self.trouble_line(said));
+        }
         for (at, kind) in LIT_MODES.into_iter().enumerate() {
             lines.insert(
                 Slot::Mode(at),
@@ -335,7 +449,12 @@ impl TrayFacts {
         MenuView {
             lines,
             power,
-            tooltip: self.tooltip(percent),
+            place: self.trouble.as_ref().map(place_of),
+            tooltip: self.tooltip_with_trouble(percent),
+            sign: Sign {
+                lit: self.lit,
+                dot: self.trouble.as_ref().is_some_and(|said| said.fault),
+            },
             preview: self.preview.on,
             scenes: self.scenes.iter().map(|scene| scene.id.clone()).collect(),
         }
@@ -349,6 +468,10 @@ pub(super) enum Change {
     Enabled(Slot, bool),
     Checked(Slot, bool),
     Tooltip(String),
+    Sign(Sign),
+    /// `Slot::Trouble` comes, with the rule under it, and goes.
+    Shown(Line),
+    Hidden,
     /// A line at the end of the scenes.
     Added(usize, Line),
     /// The last of them.
@@ -363,8 +486,15 @@ pub(super) fn changes(before: &MenuView, after: &MenuView, ticks_moved: bool) ->
         .rev()
         .map(Change::Gone)
         .collect();
+    if before.lines.contains_key(&Slot::Trouble) && !after.lines.contains_key(&Slot::Trouble) {
+        changes.push(Change::Hidden);
+    }
     for (&slot, line) in &after.lines {
         let was = before.lines.get(&slot);
+        if (slot, was) == (Slot::Trouble, None) {
+            changes.push(Change::Shown(line.clone()));
+            continue;
+        }
         if let (Slot::Scene(at), None) = (slot, was) {
             changes.push(Change::Added(at, line.clone()));
             continue;
@@ -383,6 +513,9 @@ pub(super) fn changes(before: &MenuView, after: &MenuView, ticks_moved: bool) ->
     }
     if before.tooltip != after.tooltip {
         changes.push(Change::Tooltip(after.tooltip.clone()));
+    }
+    if before.sign != after.sign {
+        changes.push(Change::Sign(after.sign));
     }
     changes
 }

@@ -337,8 +337,11 @@ impl OutputsState {
         state.shown && state.run.is_none()
     }
 
-    pub(super) fn turn_is_over(&self, ticket: u64) {
-        self.last_turn.fetch_max(ticket, Ordering::SeqCst);
+    /// `ticket` is the one it answers, if it answers one.
+    pub(super) fn turn_is_over(&self, ticket: Option<u64>) {
+        if let Some(ticket) = ticket {
+            self.last_turn.fetch_max(ticket, Ordering::SeqCst);
+        }
         self.lights_changed.notify_waiters();
     }
 
@@ -382,12 +385,25 @@ impl OutputsState {
         intent.run(kind);
         intent.persist_mode = false;
         intent.switch_off = kind == LightingModeKind::Off;
+        // As for a choice: made while away, it is what the return finds.
+        locked(&self.away).take();
         Some((was, self.issue_ticket()))
     }
 }
 
 #[cfg(test)]
 impl OutputsState {
+    /// Whether an app's light over which the lights are off counts as ended.
+    pub(crate) fn takes_off_for_an_end_for_tests(&self) -> bool {
+        self.take_ended(LightingModeKind::Off).is_some()
+    }
+
+    /// Whether a return would still find something to light once the app's light has become another.
+    pub(crate) fn is_away_after_a_change_for_tests(&self, kind: LightingModeKind) -> Option<bool> {
+        self.admit_change_of_the_run(kind)?;
+        Some(self.is_away_for_tests())
+    }
+
     /// A request that has its ticket and has not reached the queue at the lights.
     pub(crate) fn request_on_its_way_for_tests(&self) -> u64 {
         let _intent = locked(&self.intent);
@@ -395,7 +411,7 @@ impl OutputsState {
     }
 
     pub(crate) fn answered_for_tests(&self, ticket: u64) {
-        self.turn_is_over(ticket);
+        self.turn_is_over(Some(ticket));
     }
 }
 
@@ -456,7 +472,7 @@ fn refused(kind: LightingModeKind, reason: &str) -> NotStarted {
 /// Nothing is there for a light to start on.
 #[derive(Clone, Copy, Debug)]
 enum NoOutput {
-    /// The user has every one switched off.
+    /// Every light is switched off.
     NoneOn,
     NoLayout,
     NoStrip,
@@ -468,8 +484,7 @@ impl NoOutput {
     fn refuses(self, kind: LightingModeKind) -> NotStarted {
         let mut outcome = ApplyOutputsOutcome::default();
         let status = match self {
-            // `APP_LIGHT_NO_OUTPUT_ON` in `src/shared/contracts/appLight.ts`. A choice says nothing of it.
-            Self::NoneOn => refused_status("NO_OUTPUT_ON".to_string()),
+            Self::NoneOn => no_lights_status(),
             Self::NoLayout => calibration_required_status(),
             Self::NoStrip => {
                 let code = "DEVICE_NOT_CONNECTED";
@@ -551,12 +566,13 @@ fn no_output_for<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKind) -> Opti
     if kind == LightingModeKind::Off {
         return None;
     }
-    let targets = app.state::<LightingRuntimeState>().outputs.intent().targets;
-    if targets.is_empty() {
-        return Some(NoOutput::NoneOn);
-    }
-    let on_strip = targets.contains(&OutputTarget::Usb) && usb_available(app);
+    let intent = app.state::<LightingRuntimeState>().outputs.intent();
     let persisted = shell_state::persisted(app);
+    if intent.has_no_light() {
+        return Some(no_light_for(app, &intent, persisted.as_ref()));
+    }
+    let targets = intent.targets;
+    let on_strip = targets.contains(&OutputTarget::Usb) && usb_available(app);
     if on_strip {
         let laid_out = persisted.and_then(|saved| saved.led_calibration());
         return laid_out.is_none().then_some(NoOutput::NoLayout);
@@ -573,6 +589,29 @@ fn no_output_for<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKind) -> Opti
         (true, true) => NoOutput::Hue(HueLeftOutReason::Unreachable),
         (true, false) => NoOutput::Hue(HueLeftOutReason::Config),
     })
+}
+
+/// Why no light is on, in what the windows say of the lights: one the session went on without is named while
+/// something keeps it, and a Hue that could light again has its switch off there.
+fn no_light_for<R: Runtime>(
+    app: &AppHandle<R>,
+    intent: &LightingIntent,
+    saved: Option<&PersistedShellState>,
+) -> NoOutput {
+    let went_without = intent.went_without(saved);
+    if went_without.contains(&OutputTarget::Usb) {
+        return NoOutput::NoStrip;
+    }
+    if !went_without.contains(&OutputTarget::Hue) {
+        return NoOutput::NoneOn;
+    }
+    if !saved.is_some_and(hue_is_paired) {
+        return NoOutput::Hue(HueLeftOutReason::Config);
+    }
+    if hue_known_unreachable(app) {
+        return NoOutput::Hue(HueLeftOutReason::Unreachable);
+    }
+    NoOutput::NoneOn
 }
 
 /// Starts `play` over what runs, inside the turn at the lights. What ran before is back where it does not
@@ -1013,8 +1052,7 @@ pub(super) async fn change_the_run<R: Runtime>(
     let Some((was, ticket)) = outputs.admit_change_of_the_run(kind) else {
         return Ok(None);
     };
-    // As for a choice: made while away, it is what the return finds, and a picture goes after the ticket.
-    locked(&outputs.away).take();
+    // As for a choice: a picture goes after the ticket.
     let picture = choice_pressed(app);
     let own_response = mode.ambilight.as_ref();
     if let Some(response) = own_response.and_then(|look| look.lighting_smoothing_preset) {
@@ -1080,6 +1118,7 @@ pub(crate) async fn choose_scene_over_app<R: Runtime>(
             ..LightingModeConfig::default()
         }),
         targets: None,
+        lights: None,
         // The window reads the answer to a retune, not to a choice, so it is told by the snapshot.
         origin: LightingOrigin::Popup,
         scene: tuning.scene,

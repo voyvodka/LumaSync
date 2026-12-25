@@ -746,6 +746,21 @@ fn answer_boot_sink_wait<R: Runtime>(app: &AppHandle<R>) -> bool {
     true
 }
 
+/// A strip is plugged in and switched off, so nothing connects it. The user is told, unless another strip
+/// is on; a launch restore still to come tells it with its own answer.
+pub(crate) fn strip_left_off<R: Runtime>(app: &AppHandle<R>) {
+    let Some(state) = app.try_state::<LightingRuntimeState>() else {
+        return;
+    };
+    state.outputs.unasked_output.store(true, Ordering::SeqCst);
+    let unasked = state.outputs.unasked_output();
+    if unasked.is_some() && state.snapshot.read().usb_held_out_reason != unasked {
+        state
+            .snapshot
+            .publish(app, |snapshot| snapshot.usb_held_out_reason = unasked);
+    }
+}
+
 /// Nothing is connected any more: there is no strip to turn `usb` on for.
 pub(crate) fn no_output_left<R: Runtime>(app: &AppHandle<R>) {
     let Some(state) = app.try_state::<LightingRuntimeState>() else {

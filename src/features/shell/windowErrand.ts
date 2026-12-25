@@ -10,22 +10,34 @@ import { launchPlaced } from "./launchShow";
 
 const ERRAND_KEY = "lumasync:errand";
 
-/** For the next page load; the running page keeps its own (`useUIMode`). */
-export function noteErrand(on: boolean): void {
+/** Compact, moved away from the tray icon by a user whose saved window is the full one. */
+const KEPT = "compact";
+
+function note(value: string | null): void {
   try {
-    if (on) sessionStorage.setItem(ERRAND_KEY, "1");
-    else sessionStorage.removeItem(ERRAND_KEY);
+    if (value === null) sessionStorage.removeItem(ERRAND_KEY);
+    else sessionStorage.setItem(ERRAND_KEY, value);
   } catch {
     // No storage: a reload then forgets the errand, and the page opens in the saved mode.
   }
 }
 
-function errandNoted(): boolean {
+/** For the next page load; the running page keeps its own (`useUIMode`). */
+export function noteErrand(on: boolean): void {
+  note(on ? "1" : null);
+}
+
+/** The same for a compact window that is not the saved one either. */
+export function noteKeptCompact(): void {
+  note(KEPT);
+}
+
+function noted(): string | null {
   try {
-    return sessionStorage.getItem(ERRAND_KEY) !== null;
+    return sessionStorage.getItem(ERRAND_KEY);
   } catch {
     // As above.
-    return false;
+    return null;
   }
 }
 
@@ -36,6 +48,7 @@ export interface OpeningMode {
 
 /** The window the page draws for: the saved one, or the full one an errand had open before a reload. */
 export function openingMode({ uiMode }: Pick<ShellState, "uiMode">): OpeningMode {
-  const errand = launchPlaced() && errandNoted();
-  return { mode: errand ? "full" : (uiMode ?? "compact"), errand };
+  const mark = launchPlaced() ? noted() : null;
+  if (mark === KEPT) return { mode: "compact", errand: false };
+  return mark === null ? { mode: uiMode ?? "compact", errand: false } : { mode: "full", errand: true };
 }

@@ -72,7 +72,8 @@ room, and compact leads there through the full window.
   the boot read, so the page opens on it. What this build cannot read stays in the file where it is, and an
   entry that has a light without a name is shown by what it is known by, since Rust runs it.
 - **The open apps are asked for at each press** (`list_open_apps`), as the user opens the game and comes back.
-  Nothing of that list is kept. Asked once as the page first opens, it also says whether the system can do
+  Nothing of that list is kept. On Windows a left click on the tray icon brings that page back, and not compact
+  (`ui-and-shell.md`, "Compact beside the tray icon"). Asked once as the page first opens, it also says whether the system can do
   this at all (`supported`); until then the button's place is empty.
 - **An app is added with Ambilight**, the one light everybody has, and the focus goes on to its light. The
   list offers modes as they were last set and scenes; Solid and Effect are offered through their scenes only,
@@ -83,9 +84,9 @@ room, and compact leads there through the full window.
 - **A row says what Rust says of it** (`AppLightsSnapshot`, `get_app_lights` and `app-light://changed`): that
   its light is on, or why it did not start, by the reader of a refused choice (`choiceFailureReason`). Where
   that names nothing, the row has its own words, since a choice's "what was running still runs" and "the
-  lights are off" are both guesses here. That the user has every output switched off is the page's own word too
-  (`APP_LIGHT_NO_OUTPUT_ON`): nothing is missing then, and a choice says nothing of it. A scene that is gone or a newer build's says so itself. The reason
-  stays after the app closed, which is when the user reads it. No system message is raised for it.
+  lights are off" are both guesses here. With every light switched off nothing is missing, and the row says what a
+  choice does then (`OUTPUTS_NO_LIGHTS`, "No light is switched on"). A scene that is gone or a newer build's says so
+  itself. The reason stays after the app closed, which is when the user reads it. No system message is raised for it.
 - **What is stored and that nothing is sent is said on the page**, behind the ⓘ beside its name.
 
 **Lights, compact and the tray say what runs, and for whom.** `forApp` in the lighting snapshot is true while
@@ -93,8 +94,8 @@ what the outputs show is an app's light, and false for what a lock or an unplug 
 an app's Ambilight is in its payload and not in the settings, so the response, the running scene and a scene
 made from the light read it there (`useRunningResponse`, `app_smoothing` in the tray). One line under the
 stage says that the light and a change of its look are for the open app only, but not while a scene is edited,
-since Save keeps that one, and the tray's status line says the same; the name of the app stands on the page
-alone. What a press on another mode brings is still the user's own, so the tray's brackets and Lights' tiles
+since Save keeps that one, and the first line of the tray icon's tooltip says the same, which Rust writes from
+`forApp`; the name of the app stands on the page alone. What a press on another mode brings is still the user's own, so the tray's brackets and Lights' tiles
 never keep an app's colour. The scene an app plays is ticked, and pressed it is chosen, in the tray as in the
 window: it stays once the app has closed.
 

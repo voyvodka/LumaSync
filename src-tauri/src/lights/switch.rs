@@ -1,0 +1,198 @@
+//! A light switched on or off, written into the keys the lights are saved in: a strip's own `enabled`, and
+//! `lastOutputTargets`. Pure, and all of it goes into one write. docs/architecture/contracts-and-state.md,
+//! "Switching a light".
+
+use std::collections::BTreeMap;
+
+use serde_json::{Map, Value};
+
+use super::saved::{self, Device, Strip};
+use super::wire::HUE_LIGHT_ID;
+use crate::models::led_strips::{put_strip_back, remove_strip, set_enabled, RemovedStrip};
+
+/// What one choice says of the lights it names.
+pub type LightChoice = BTreeMap<String, bool>;
+
+/// What a write did to the strips.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Switched {
+    /// They came on, or were switched on once more: whatever is not there is to be connected.
+    pub(crate) on: Vec<Device>,
+    /// They went off, or were switched off once more: to be let go of. One that another light which is on
+    /// has too is not among them.
+    pub(crate) off: Vec<Device>,
+}
+
+const TARGETS: &str = "lastOutputTargets";
+const STRIPS: &str = "usb";
+const HUE: &str = "hue";
+
+/// `Err` with the id no light has; nothing is changed then. A light without a device, or with one of a
+/// newer build, has no switch and stays as it is.
+pub(crate) fn switch_lights(
+    state: &mut Map<String, Value>,
+    choice: &LightChoice,
+) -> Result<Switched, String> {
+    let before = saved::read(state);
+    let is_light = |id: &str| match id {
+        HUE_LIGHT_ID => before.hue.is_some(),
+        _ => before.strips.iter().any(|strip| strip.id == id),
+    };
+    if let Some(unknown) = choice.keys().find(|id| !is_light(id)) {
+        return Err(unknown.clone());
+    }
+
+    let mut on: Vec<bool> = before
+        .strips
+        .iter()
+        .map(|strip| match choice.get(&strip.id) {
+            Some(wanted) if has_a_switch(strip) => *wanted,
+            _ => strip.on,
+        })
+        .collect();
+    one_kind_at_a_time(&before.strips, choice, &mut on);
+
+    // Every one of them, or a strip that was off with the outputs alone would come on with the first.
+    if !before.strips.is_empty() {
+        let switches = before.strips.iter().zip(&on);
+        let with_a_device = switches.filter(|(strip, _)| strip.device != Device::None);
+        set_enabled(
+            state,
+            with_a_device.map(|(strip, on)| (strip.id.as_str(), *on)),
+        );
+    }
+    let hue = choice
+        .get(HUE_LIGHT_ID)
+        .copied()
+        .unwrap_or_else(|| names(state, HUE));
+    write_targets(state, on.contains(&true), hue);
+
+    Ok(changes(&before.strips, &saved::read(state).strips, |id| {
+        choice.contains_key(id)
+    }))
+}
+
+/// A run drives cables or one WLED device, and the registry holds one device
+/// (docs/architecture/device-output.md, "One kind at a time"). So a light that comes on switches the other
+/// kind off; where a choice names both kinds the cables stay, and of two devices the first. Nothing is taken
+/// out of the list for it. This function goes when a WLED device runs beside cables.
+fn one_kind_at_a_time(strips: &[Strip], choice: &LightChoice, on: &mut [bool]) {
+    let is_cable = |at: usize| matches!(strips[at].device, Device::Serial(_));
+    let is_wled = |at: usize| matches!(strips[at].device, Device::Wled { .. });
+    let asked: Vec<usize> = (0..strips.len())
+        .filter(|&at| on[at] && choice.get(&strips[at].id) == Some(&true))
+        .collect();
+    let cables = asked.iter().any(|&at| is_cable(at));
+    let device = asked.iter().copied().find(|&at| is_wled(at));
+    for (at, on) in on.iter_mut().enumerate() {
+        if cables {
+            *on &= !is_wled(at);
+        } else if device.is_some() && device != Some(at) {
+            *on &= !is_cable(at) && !is_wled(at);
+        }
+    }
+}
+
+fn has_a_switch(strip: &Strip) -> bool {
+    matches!(strip.device, Device::Serial(_) | Device::Wled { .. })
+}
+
+/// A choice by output, as a window makes it that does not name lights yet: `targets` are what is saved from
+/// here on. The strips keep their own switches, so `usb` brings back those that were on with it; with none
+/// left on, it is the first there is.
+pub(crate) fn choose_outputs(state: &mut Map<String, Value>, targets: &[String]) -> Switched {
+    let before = saved::read(state).strips;
+    state.insert(TARGETS.into(), Value::from(targets.to_vec()));
+    let lit = |state: &Map<String, Value>| saved::read(state).strips.iter().any(|strip| strip.on);
+    if !names(state, STRIPS) {
+        if lit(state) {
+            // Before the strips were a list, nothing chosen was no choice (`strips_chosen`).
+            set_enabled(state, []);
+        }
+    } else if !lit(state) {
+        if let Some(first) = before.iter().find(|strip| has_a_switch(strip)) {
+            set_enabled(state, [(first.id.as_str(), true)]);
+        }
+    }
+    changes(&before, &saved::read(state).strips, |_| false)
+}
+
+/// A strip out of the list, and what puts it back.
+pub(super) struct Forgotten {
+    strip: RemovedStrip,
+    /// The outputs lost `usb` with it.
+    last_one: bool,
+}
+
+/// Takes strip `id` out. It switches no other one on: with none left on, the strips are off.
+pub(super) fn forget_strip(state: &mut Map<String, Value>, id: &str) -> Option<Forgotten> {
+    let strip = remove_strip(state, id)?;
+    let last_one = names(state, STRIPS) && !saved::read(state).strips.iter().any(|strip| strip.on);
+    if last_one {
+        let hue = names(state, HUE);
+        write_targets(state, false, hue);
+    }
+    Some(Forgotten { strip, last_one })
+}
+
+/// Undoes `forget_strip`, unless a strip has that id again.
+pub(super) fn put_back(state: &mut Map<String, Value>, forgotten: Forgotten) -> bool {
+    if !put_strip_back(state, forgotten.strip) {
+        return false;
+    }
+    if forgotten.last_one {
+        let hue = names(state, HUE);
+        write_targets(state, true, hue);
+    }
+    true
+}
+
+/// The saved outputs name `target`. A file that names none has the strips on.
+fn names(state: &Map<String, Value>, target: &str) -> bool {
+    match state.get(TARGETS).and_then(Value::as_array) {
+        Some(targets) => targets.iter().any(|name| name.as_str() == Some(target)),
+        None => target == STRIPS,
+    }
+}
+
+fn write_targets(state: &mut Map<String, Value>, strips: bool, hue: bool) {
+    let targets: Vec<&str> = [(STRIPS, strips), (HUE, hue)]
+        .into_iter()
+        .filter_map(|(name, on)| on.then_some(name))
+        .collect();
+    state.insert(TARGETS.into(), Value::from(targets));
+}
+
+/// `named`: the choice was about this strip, whatever it was before.
+fn changes(before: &[Strip], after: &[Strip], named: impl Fn(&str) -> bool) -> Switched {
+    let was_on = |id: &str| before.iter().any(|strip| strip.id == id && strip.on);
+    let lit = |device: &Device| {
+        after
+            .iter()
+            .any(|strip| strip.on && strip.device.is_same(device))
+    };
+    let mut switched = Switched::default();
+    for strip in after.iter().filter(|strip| has_a_switch(strip)) {
+        if strip.on == was_on(&strip.id) && !named(&strip.id) {
+            continue;
+        }
+        if strip.on {
+            switched.on.push(strip.device.clone());
+        } else if !lit(&strip.device) {
+            switched.off.push(strip.device.clone());
+        }
+    }
+    switched
+}
+
+/// A light that is on is saved on `device`.
+pub(crate) fn is_on(state: &Map<String, Value>, device: &Device) -> bool {
+    let strips = saved::read(state).strips;
+    strips
+        .iter()
+        .any(|strip| strip.on && strip.device.is_same(device))
+}
+
+#[cfg(test)]
+#[path = "switch_tests.rs"]
+mod tests;

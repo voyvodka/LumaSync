@@ -23,9 +23,13 @@ import {
   logicalWorkAreaNear,
   noteFrame,
   persistWindowState,
+  framedUiZoom,
   rememberedCompactPlace,
   scaleSize,
+  schedulePersistWindowState,
+  setBesideIcon,
   setModeAnimationActive,
+  type CompactPlace,
   type WindowRect,
 } from "./windowGeometry";
 import { loadShellState, saveShellState } from "../persistence/windowShellState";
@@ -309,4 +313,52 @@ export async function resizeToMode(
   } catch (err) {
     console.error("[LumaSync] saving the window mode failed:", err);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Compact beside the tray icon
+// ---------------------------------------------------------------------------
+
+/** What the frame was for before Rust took it to the tray icon. */
+export interface LentFrame {
+  mode: UIMode;
+  zoom: number;
+  place: CompactPlace | null;
+}
+
+/** Hands the frame over: until it is back or kept, nothing about it is saved. */
+export function lendFrame(): LentFrame {
+  const lent = { mode: framedUiMode(), zoom: framedUiZoom(), place: rememberedCompactPlace() };
+  setBesideIcon(true);
+  noteFrame("compact", lent.zoom);
+  return lent;
+}
+
+/** Compact's size and floor at the interface size, for Rust to set. */
+export function compactFrame(): { width: number; height: number; minWidth: number; minHeight: number } {
+  const zoom = framedUiZoom();
+  const size = scaleSize(UI_MODE_SIZES.compact, zoom);
+  const min = scaleSize(UI_MODE_MIN_SIZES.compact, zoom);
+  return { ...size, minWidth: min.width, minHeight: min.height };
+}
+
+/** Rust has put the frame back where it was. The interface size may be another by now. */
+export async function takeFrameBack(lent: LentFrame): Promise<void> {
+  const zoom = framedUiZoom();
+  setBesideIcon(false);
+  noteFrame(lent.mode, lent.zoom, lent.place);
+  if (zoom !== lent.zoom) {
+    await resizeToMode(lent.mode, { animate: false, zoom, fromZoom: lent.zoom });
+    return;
+  }
+  const win = getCurrentWindow();
+  const [at, size, scaleFactor] = await Promise.all([win.outerPosition(), win.innerSize(), win.scaleFactor()]);
+  const frame = { x: at.x, y: at.y, width: size.width, height: size.height };
+  await applyModeLimits(win, lent.mode, await logicalWorkAreaNear(frame, scaleFactor), zoom);
+}
+
+/** The user moved the frame: it is compact's own from here on, and saved as ever. */
+export function keepFrame(): void {
+  setBesideIcon(false);
+  schedulePersistWindowState();
 }

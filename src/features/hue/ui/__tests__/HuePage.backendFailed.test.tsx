@@ -1,7 +1,7 @@
 // A `Failed` runtime state the backend reported had no branch in the card
 // derivation: a stream that had given up read as a Ready bridge, and a spent
 // retry budget (TRANSIENT_RETRY_EXHAUSTED) as a reconnect still in progress.
-// Real runtime hook, real health store, real modeApi and the real card; only
+// Real runtime hook, real health store, real lights api and the real card; only
 // `invoke` and the health API are fake.
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -13,8 +13,8 @@ import {
   type HueRuntimeState,
   type HueRuntimeStatus,
 } from "@/shared/contracts/hue";
-import { LIGHTING_RUNTIME_COMMANDS } from "@/shared/contracts/lightingRuntime";
-import { restartHueOutput } from "@/features/mode/modeApi";
+import { LIGHTS_COMMANDS } from "@/shared/contracts/lights";
+import { retryLight } from "@/features/lights/lightsApi";
 import type { HueBridgeSummary, HuePairingCredentials } from "@/features/hue/hueOnboardingApi";
 import { runtimeStatusRetryDelayMs } from "@/features/hue/model/pollingCadence";
 import { __resetHueHealthStoreForTests, refreshHueHealth } from "@/features/hue/state/hueHealthStore";
@@ -27,6 +27,7 @@ import {
 } from "@/features/hue/__tests__/fakeHueHealth";
 import { useHueRuntimeStatus } from "@/features/hue/state/useHueRuntimeStatus";
 import type { UseHueOnboardingResult } from "@/features/hue/useHueOnboarding";
+import { BUSY_MIN_MS } from "@/shared/lib/useHeldFlag";
 import { HuePage } from "../HuePage";
 import { shownByTestId } from "./hueFixture";
 import { flush } from "../../__tests__/support/flushTimers";
@@ -125,7 +126,7 @@ function Harness() {
       persistError={false}
       zones={[]}
       onStopHue={async () => {}}
-      onRestartHue={async () => (await restartHueOutput()).status.code}
+      onRestartHue={async () => void (await retryLight("hue"))}
       lightingOff={false}
       leftOutReason={null}
     />
@@ -165,9 +166,9 @@ describe("HuePage — a Failed stream the backend reported", () => {
     pairMock = vi.fn(async () => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});
     invokeMock.mockImplementation(async (command: string) => {
-      if (command === LIGHTING_RUNTIME_COMMANDS.RESTART_HUE_OUTPUT) {
-        if (restartRecovers) setHealth(backendIs(RUNNING));
-        return { status: { code: restartRecovers ? "OUTPUTS_APPLIED" : "OUTPUTS_REFUSED", message: "", details: null } };
+      if (command === LIGHTS_COMMANDS.RETRY_LIGHT) {
+        if (restartRecovers) publishHealth(backendIs(RUNNING));
+        return { status: { code: "LIGHT_RETRYING", message: "", details: null }, snapshot: { revision: 1, lights: [] } };
       }
       return undefined;
     });
@@ -196,7 +197,7 @@ describe("HuePage — a Failed stream the backend reported", () => {
 
     fireEvent.click(screen.getByText("hue:page.startAgain"));
     await flush(0);
-    expect(invokeMock).toHaveBeenCalledWith(LIGHTING_RUNTIME_COMMANDS.RESTART_HUE_OUTPUT, undefined);
+    expect(invokeMock).toHaveBeenCalledWith(LIGHTS_COMMANDS.RETRY_LIGHT, { id: "hue" });
     expect(screen.getByTestId("hue-state")).toHaveTextContent("lights:state.lit");
     expect(shownByTestId("hue-stream-failed")).toBeNull();
   });
@@ -239,7 +240,7 @@ describe("HuePage — a Failed stream the backend reported", () => {
     restartRecovers = false;
     fakeHueHealthApi.getHueHealth.mockRejectedValueOnce(new Error("IPC channel closed"));
     fireEvent.click(screen.getByText("hue:page.startAgain"));
-    await flush(0);
+    await flush(BUSY_MIN_MS);
     expect(fakeHueHealthApi.getHueHealth).toHaveBeenCalledOnce();
     expect(screen.getByTestId("hue-status-unavailable")).toBeInTheDocument();
     expect(shownByTestId("hue-stream-failed")).toBeNull();

@@ -126,6 +126,8 @@ export interface MockWorld {
   serial: {
     ports: MockSerialPort[];
     connectedPort: string | null;
+    /** The ports of the other strips that were switched on beside it. */
+    beside?: string[];
     /** The last port that stopped being connected, or failed to connect, and the code its registry
      *  entry says: `PORT_NOT_FOUND` for an unplug, `DISCONNECTED` for a release. Rust keeps such an
      *  entry, and the app tells an unplug from a release by it. */

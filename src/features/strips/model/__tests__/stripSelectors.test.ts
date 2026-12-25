@@ -30,6 +30,9 @@ describe("selectors", () => {
       portName: "COM3",
     });
     expect(primaryStripOf({ ledStrips: [] })).toBeUndefined();
+    const off = { transport: null, hardware: {}, enabled: false };
+    expect(primaryStripOf({ ledStrips: [{ ...off, id: "a" }, { ...off, id: "b" }] })?.id).toBe("a");
+    expect(primaryStripOf({ ledStrips: [{ ...off, id: "a" }, { ...off, id: "b", enabled: true }] })?.id).toBe("b");
   });
 
   it("finds each saved transport whether or not its strip is the primary one", () => {

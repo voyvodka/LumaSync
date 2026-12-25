@@ -88,7 +88,6 @@ import type {
   LIGHTING_RUNTIME_COMMANDS,
   LightingRuntimeSnapshot,
   LightingTuning,
-  ReleaseHueTrigger,
   RetuneLightingResult,
 } from "./lightingRuntime";
 import type {
@@ -132,6 +131,7 @@ import type {
   ShellStateWriteResult,
   TrayLabels,
   TrayScene,
+  BesideAnswer,
 } from "./shell";
 import type { CommandStatusOf } from "./status";
 import type { FullTelemetrySnapshot, RuntimeTelemetryHistory } from "./telemetry";
@@ -255,8 +255,6 @@ export interface CommandMap {
   // --- lighting transaction -----------------------------------------------
   apply_outputs: Command<{ request: ApplyOutputsRequest }, ApplyOutputsResult>;
   retune_lighting: Command<{ tuning: LightingTuning }, RetuneLightingResult>;
-  release_hue_output: Command<{ triggerSource: ReleaseHueTrigger }, ApplyOutputsResult>;
-  restart_hue_output: NoArgs<ApplyOutputsResult>;
   get_lighting_runtime: NoArgs<LightingRuntimeSnapshot>;
 
   // --- lights by id -------------------------------------------------------
@@ -294,6 +292,8 @@ export interface CommandMap {
   // --- shell --------------------------------------------------------------
   update_tray_labels: Command<{ labels: TrayLabels }, null>;
   update_tray_scenes: Command<{ scenes: TrayScene[] }, null>;
+  answer_beside: Command<{ turn: number; answer: BesideAnswer }, boolean>;
+  leave_beside: NoArgs<boolean>;
   get_launch_context: NoArgs<LaunchContext>;
   get_main_window_visibility: NoArgs<MainWindowVisibility>;
   start_window_drag: NoArgs<null>;

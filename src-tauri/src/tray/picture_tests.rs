@@ -1,8 +1,6 @@
 //! The menu while a test picture of the preview has the lights, or is about to: what it says, and what
 //! each line that can be pressed comes to, over the real session and the real transaction.
 
-use std::time::{Duration, Instant};
-
 use serde_json::json;
 use tauri::async_runtime::{block_on, spawn};
 use tauri::Manager;
@@ -16,6 +14,7 @@ use crate::commands::lighting_mode::tuning::ScenePlay;
 use crate::commands::lighting_mode::{given_back, play, previewing, start, Rig};
 use crate::commands::preview::scene::stop_preview_scene;
 use crate::commands::preview::{PreviewSessionState, SceneKind};
+use crate::test_wait::wait_until;
 
 const NIGHT: f32 = 0.12;
 const YOURS: f32 = 0.35;
@@ -36,18 +35,11 @@ const OVERS: [Over; 5] = [
     Over::Night,
 ];
 
-fn wait_until(what: &str, done: impl Fn() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !done() {
-        assert!(Instant::now() < deadline, "timed out: {what}");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
 fn choose(rig: &Rig, mode: LightingModeConfig, level: Option<f32>) {
     let request = ApplyOutputsRequest {
         mode: Some(mode),
         targets: Some(vec!["usb".into()]),
+        lights: None,
         origin: LightingOrigin::User,
         scene: level.map(|level| ScenePlay::at(Some(level))),
     };
@@ -91,7 +83,7 @@ impl Menu {
         let app = self.rig.handle();
         let snapshot = self.rig.state().snapshot.read();
         self.desk.open = false;
-        self.desk.follow(&snapshot);
+        self.desk.follow(Instant::now(), &snapshot, false, false);
         self.desk.facts.brightness = tray_looks(&app).brightness.unwrap();
         self.desk.facts.preview = app.state::<PreviewSessionState>().for_tray();
         self.desk.take_changes();
@@ -129,10 +121,9 @@ fn ticked(view: &MenuView) -> Vec<Slot> {
         .collect()
 }
 
-/// (status, on/off line, tooltip, brightness line)
-fn says(view: &MenuView) -> [&str; 4] {
+/// (on/off line, tooltip, brightness line)
+fn says(view: &MenuView) -> [&str; 3] {
     [
-        &view.lines[&Slot::Status].text,
         &view.lines[&Slot::Power].text,
         &view.tooltip,
         &view.lines[&Slot::Brightness].text,
@@ -151,12 +142,7 @@ fn the_menu_says_that_a_picture_has_the_lights_and_calls_it_no_mode() {
         let view = menu.open();
         assert_eq!(
             says(&view),
-            [
-                "● Test picture",
-                "Turn Lights Off",
-                "LumaSync · Test picture",
-                &brightness
-            ],
+            ["Turn Lights Off", "LumaSync · Test picture", &brightness],
             "{over:?}"
         );
         assert_eq!(ticked(&view), [], "{over:?}");
@@ -254,7 +240,7 @@ fn a_line_pressed_while_a_picture_is_on_its_way_ends_it() {
         let picture = spawn(start(&menu.rig, SceneKind::Spiral));
         wait_until("no picture comes", || session.has_scene());
         let view = menu.open();
-        assert_eq!(says(&view)[1], "Turn Lights Off", "{over:?}");
+        assert_eq!(says(&view)[0], "Turn Lights Off", "{over:?}");
         assert_ne!(view.tooltip, "LumaSync · Test picture");
         assert_eq!(ticked(&view).contains(&Slot::Mode(1)), over == solid);
 
@@ -283,7 +269,9 @@ fn a_step_pressed_before_the_picture_is_off_the_lights_is_not_lost() {
     });
 
     menu.press(Slot::Step(3));
-    std::thread::sleep(Duration::from_millis(50));
+    wait_until("the step comes for the turn", || {
+        state.waiting_for_the_turn() == 2
+    });
     drop(turn);
 
     block_on(stopped).unwrap().unwrap();

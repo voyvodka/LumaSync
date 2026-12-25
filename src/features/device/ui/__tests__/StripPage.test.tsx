@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   FIRMWARE_PROFILE,
   SERIAL_CONNECT_STATUS,
-  SERIAL_DISCONNECT_STATUS,
   type HealthCheckView,
   type LocalOutputsSnapshot,
 } from "@/shared/contracts/device";
@@ -41,9 +40,6 @@ vi.mock("../../state/stripFlash", async (importActual) => {
   const actual = await importActual<typeof import("../../state/stripFlash")>();
   return { ...actual, flashStrip: vi.fn(async () => world.flash) };
 });
-
-const disconnectSerialPort = vi.hoisted(() => vi.fn<typeof import("../../deviceConnectionApi").disconnectSerialPort>());
-vi.mock("../../deviceConnectionApi", () => ({ disconnectSerialPort }));
 
 const ensure = vi.hoisted(() => vi.fn<(port: string, previous: string | null) => Promise<unknown[]>>(async () => []));
 vi.mock("../../model/usbStripRoster", () => ({ ensureStripForPort: ensure }));
@@ -125,6 +121,8 @@ function device(overrides: Partial<UseDeviceConnectionResult> = {}): UseDeviceCo
   };
 }
 
+const onSwitch = vi.fn<(on: boolean) => Promise<void>>(async () => {});
+
 async function renderPage(
   props: {
     light?: LightRow;
@@ -141,6 +139,7 @@ async function renderPage(
       port={PORT}
       name="USB strip"
       device={props.device ?? device()}
+      onSwitch={onSwitch}
       onNavigateToLedSetup={props.onNavigateToLedSetup ?? (() => {})}
       onNavigateToRoomMap={() => {}}
       autoFlash={props.autoFlash}
@@ -161,7 +160,7 @@ beforeEach(() => {
   updateLight.mockReset().mockImplementation(async () => answer("LIGHT_UPDATED", strip()));
   retryLight.mockReset().mockImplementation(async () => answer("LIGHT_RETRYING", strip()));
   forgetLight.mockReset().mockImplementation(async () => answer("LIGHT_FORGOTTEN"));
-  disconnectSerialPort.mockReset();
+  onSwitch.mockClear();
   markStripLit("strip-1", true);
 });
 
@@ -183,7 +182,7 @@ describe("StripPage — the strip's state and its one action", () => {
     expect(isPrimary(screen.getByTestId("strip-layout-open"))).toBe(false);
 
     await act(async () => void fireEvent.click(connect));
-    expect(retryLight).toHaveBeenCalledExactlyOnceWith("strip-1");
+    expect(onSwitch).toHaveBeenCalledExactlyOnceWith(true);
   });
 
   it("a connected strip with no layout makes Set up the amber, and it opens LED Setup", async () => {
@@ -262,7 +261,7 @@ describe("StripPage — the strip's state and its one action", () => {
     const view = await renderPage({ light: refused });
     const rerender = (light: LightRow) =>
       view.rerender(
-        <StripPage isActive light={light} port={PORT} name="USB strip" device={device()} onNavigateToLedSetup={() => {}} onNavigateToRoomMap={() => {}} />,
+        <StripPage isActive light={light} port={PORT} name="USB strip" device={device()} onSwitch={onSwitch} onNavigateToLedSetup={() => {}} onNavigateToRoomMap={() => {}} />,
       );
 
     await act(async () => void fireEvent.click(screen.getByTestId("strip-connect")));
@@ -276,69 +275,32 @@ describe("StripPage — the strip's state and its one action", () => {
     expect(screen.getByTestId("strip-why")).toBeInTheDocument();
   });
 
-  it("a strip the outputs leave out reads Off, and can still be blinked", async () => {
-    await renderPage({ light: strip("off") });
-    expect(screen.getByTestId("strip-state")).toHaveTextContent("lights:state.off");
-    expect(screen.getByTestId("strip-flash")).toBeInTheDocument();
-    expect(screen.queryByTestId("strip-connect")).toBeNull();
-  });
-});
+  // "Disconnect" lasted until the next start, and Lights went on saying that the strip was on.
+  it("has the strip's switch, which stays through every state", async () => {
+    const view = await renderPage();
+    const power = () => screen.getByRole("switch", { name: "USB strip" });
+    expect(power()).toBeChecked();
+    power().focus();
+    fireEvent.click(power());
+    expect(onSwitch).toHaveBeenLastCalledWith(false);
 
-// Beside another strip that is on, its switch on Lights is held: this page is the way back.
-describe("StripPage — a strip that is off", () => {
-  const card = { variant: "error", code: SERIAL_CONNECT_STATUS.IO_ERROR, message: "held", details: "os error 5" } as const;
-
-  it("is connected by the user's own connect, and not blinked", async () => {
     port(false);
-    const state = device({ lastSuccessfulPort: "COM3" });
-    await renderPage({ light: strip("off"), device: state });
-    expect(screen.getByTestId("strip-state")).toHaveTextContent("lights:state.off");
-    expect(screen.queryByTestId("strip-flash")).toBeNull();
-    const connect = screen.getByTestId("strip-connect");
-    expect(connect).toHaveTextContent("device:strip.action.connect");
-
-    await act(async () => void fireEvent.click(connect));
-    expect(screen.getByTestId("strip-state")).toHaveTextContent("lights:state.connecting");
-    expect(state.selectPort).toHaveBeenCalledExactlyOnceWith(PORT);
-    expect(state.connectSelectedPort).toHaveBeenCalledTimes(1);
-    expect(ensure).toHaveBeenCalledWith(PORT, "COM3");
-    // Which refuses a strip that is switched off.
-    expect(retryLight).not.toHaveBeenCalled();
+    view.rerender(<StripPage isActive light={strip("off")} port={PORT} name="USB strip" device={device()} onSwitch={onSwitch} />);
+    expect(power()).not.toBeChecked();
+    expect(power()).toHaveFocus();
+    fireEvent.click(power());
+    expect(onSwitch).toHaveBeenLastCalledWith(true);
   });
 
-  // In a file with every strip off the launch opens them all, and Blink turns none on.
-  it("is connected the same way when it is off by itself and its port is open", async () => {
-    const state = device({ lastSuccessfulPort: PORT });
-    await renderPage({ light: strip("off", { enabled: false }), device: state });
-    expect(screen.queryByTestId("strip-flash")).toBeNull();
-    await act(async () => void fireEvent.click(screen.getByTestId("strip-connect")));
-    expect(state.connectSelectedPort).toHaveBeenCalledTimes(1);
-  });
-
-  it("says why its port would not open, from the launch's try or the user's", async () => {
-    port(false, "os error 5");
-    const view = await renderPage({ light: strip("off") });
-    expect(screen.getByTestId("strip-connect")).toHaveTextContent("device:strip.action.retry");
-    expect(screen.getByTestId("strip-connect-error")).toBeInTheDocument();
-    view.unmount();
-
-    world.snapshot = { ...world.snapshot, outputs: [] };
-    await renderPage({ light: strip("off"), device: device({ selectedPort: PORT, statusCard: card }) });
-    expect(screen.getByTestId("strip-connect")).toHaveTextContent("device:strip.action.retry");
-    expect(screen.getByTestId("strip-connect-error")).toBeInTheDocument();
-  });
-
-  it("asks for the cable where that is out", async () => {
-    port(false);
-    const [entry] = world.snapshot.outputs;
-    world.snapshot = {
-      ...world.snapshot,
-      outputs: [{ ...entry!, status: { code: "PORT_NOT_FOUND", message: "", details: null } } as LocalOutputsSnapshot["outputs"][number]],
-    };
-    await renderPage({ light: strip("off") });
-    expect(screen.getByTestId("strip-connect-error")).toBeInTheDocument();
-    expect(screen.queryByTestId("strip-connect")).toBeNull();
-    expect(screen.queryByTestId("strip-flash")).toBeNull();
+  it("offers nothing but the switch on a strip that is off, connected a moment ago or not", async () => {
+    for (const connected of [true, false]) {
+      port(connected);
+      const view = await renderPage({ light: strip("off") });
+      expect(screen.getByTestId("strip-state")).toHaveTextContent("lights:state.off");
+      for (const id of ["strip-flash", "strip-connect", "strip-why"]) expect(screen.queryByTestId(id)).toBeNull();
+      expect(screen.getByRole("switch", { name: "USB strip" })).toBeEnabled();
+      view.unmount();
+    }
   });
 });
 
@@ -372,29 +334,6 @@ describe("StripPage — flash and ask", () => {
     fireEvent.click(screen.getByTestId("strip-flash"));
     expect(await screen.findByTestId("strip-flash-problem")).toHaveTextContent("device:strip.flash.notSent");
     expect(screen.queryByTestId("strip-flash-question")).toBeNull();
-  });
-});
-
-describe("StripPage — the menu", () => {
-  it("Disconnect lets go of this port; a refusal is told", async () => {
-    disconnectSerialPort.mockResolvedValue({
-      portName: PORT,
-      status: { code: SERIAL_DISCONNECT_STATUS.FAILED, message: "held", details: null },
-    });
-    await renderPage();
-
-    fireEvent.click(screen.getByTestId("strip-more"));
-    fireEvent.click(await screen.findByRole("button", { name: "device:strip.action.disconnect" }));
-    await waitFor(() => expect(disconnectSerialPort).toHaveBeenCalledWith(PORT));
-    expect(await screen.findByText("device:strip.disconnectFailed")).toBeInTheDocument();
-  });
-
-  it("a strip not connected has nothing to disconnect", async () => {
-    port(false);
-    await renderPage();
-    fireEvent.click(screen.getByTestId("strip-more"));
-    expect(await screen.findByRole("button", { name: "device:strip.action.openInMap" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "device:strip.action.disconnect" })).toBeNull();
   });
 });
 
@@ -604,6 +543,7 @@ describe("StripPage — health", () => {
         light={built(hardware)}
         port={PORT}
         name="Desk strip"
+        onSwitch={onSwitch}
         device={device({ healthChecks: { [PORT]: kept(heard, checked) } })}
       />
     );
@@ -634,19 +574,19 @@ describe("StripPage — health", () => {
   });
 
   /** The page beside the lights, with `kind` running on `targets`. */
-  const lit = (dev: UseDeviceConnectionResult, kind: string, targets: string[]) => (
+  const lit = (dev: UseDeviceConnectionResult, kind: string, light = strip()) => (
     <LightingControlProvider
-      state={{ lightingMode: { kind }, outputTargets: targets } as unknown as LightingControlState}
+      state={{ lightingMode: { kind } } as unknown as LightingControlState}
       actions={{} as LightingControlActions}
     >
-      <StripPage isActive light={strip()} port={PORT} name="USB strip" device={dev} />
+      <StripPage isActive light={light} port={PORT} name="USB strip" device={dev} onSwitch={onSwitch} />
     </LightingControlProvider>
   );
 
   // The running mode holds the port, so the check could only fail on a strip that is fine.
   it("a strip the lights are using is not checked; the row says why until they are off", async () => {
     const dev = device();
-    const view = render(lit(dev, "ambilight", ["usb"]));
+    const view = render(lit(dev, "ambilight"));
     await act(async () => {});
 
     expect(screen.queryByTestId("strip-health-in-use")).toBeNull();
@@ -654,19 +594,19 @@ describe("StripPage — health", () => {
     expect(dev.runHealthCheck).not.toHaveBeenCalled();
     expect(screen.getByTestId("strip-health-in-use")).toHaveTextContent("device:strip.health.inUse");
 
-    view.rerender(lit(dev, "off", ["usb"]));
+    view.rerender(lit(dev, "off"));
     await waitFor(() => expect(screen.queryByTestId("strip-health-in-use")).toBeNull());
     fireEvent.click(screen.getByTestId("strip-health-run"));
     expect(dev.runHealthCheck).toHaveBeenCalledTimes(1);
 
     // Lit again later: nobody has asked for a check since.
-    view.rerender(lit(dev, "ambilight", ["usb"]));
+    view.rerender(lit(dev, "ambilight"));
     expect(screen.queryByTestId("strip-health-in-use")).toBeNull();
   });
 
   it("lights running without the strip do not hold it", async () => {
     const dev = device();
-    render(lit(dev, "ambilight", ["hue"]));
+    render(lit(dev, "ambilight", strip("off")));
     await act(async () => {});
 
     fireEvent.click(screen.getByTestId("strip-health-run"));
@@ -698,7 +638,7 @@ describe("StripPage — health", () => {
     expect(screen.getByTestId("strip-health-run")).not.toHaveAttribute("aria-busy");
 
     const moved = (port: string) => (
-      <StripPage isActive light={strip("ready", { address: port })} port={port} name="USB strip" device={dev} />
+      <StripPage isActive light={strip("ready", { address: port })} port={port} name="USB strip" device={dev} onSwitch={onSwitch} />
     );
     view.rerender(moved("/dev/cu.other"));
     expect(screen.getByTestId("strip-health-value")).toHaveTextContent(
@@ -769,7 +709,6 @@ describe("StripPage — forget", () => {
     await renderPage();
     await askToForget();
     await waitFor(() => expect(forgetLight).toHaveBeenCalledExactlyOnceWith("strip-1"));
-    expect(disconnectSerialPort).not.toHaveBeenCalled();
     expect(screen.queryByTestId("strip-forget-failed")).toBeNull();
   });
 

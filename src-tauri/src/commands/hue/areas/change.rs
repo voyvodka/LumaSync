@@ -10,11 +10,11 @@ use tauri::{AppHandle, Manager, Runtime};
 
 use super::super::super::lighting_mode::hue_driver::hue_driver_for;
 use super::super::super::lighting_mode::outputs::{
-    cancel_boot_hue_waits, change_area_with_hue_let_go, release_hue_with,
+    cancel_boot_hue_waits, change_area_with_hue_let_go, release_hue_of_its_area,
 };
 use super::super::super::lighting_mode::snapshot::OutputTarget;
 use super::super::super::shell_state::{self, ShellStateStore};
-use super::super::state_store::{HueRuntimeStateStore, HueRuntimeTriggerSource, StartsHeldOff};
+use super::super::state_store::{HueRuntimeStateStore, StartsHeldOff};
 use super::clip::{ids_of, Answer, Area, Bridge, Held, Unread};
 use super::edit::Wanted;
 use super::kept::{
@@ -650,7 +650,7 @@ impl<R: Runtime> Work<'_, R> {
     /// is made from is of the moment before the delete.
     async fn let_go_of(&self, area_id: &str, revision: &str) -> Result<Area, Report> {
         let still_lit = |areas, why: String| Report::new(Came::StillLit, areas).saying(why);
-        match release_hue_with(self.app, HueRuntimeTriggerSource::DeviceSurface).await {
+        match release_hue_of_its_area(self.app).await {
             Ok(result) if result.outcome.stop_failed.contains(&OutputTarget::Hue) => {
                 return Err(still_lit(
                     None,

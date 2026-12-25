@@ -28,12 +28,12 @@ use super::transport::{
 /// Ceiling on one interactive restore: a first pass over ~25 lights at the
 /// ~10 req/s light budget, then the watch. A bigger area is restored as far
 /// as the budget reaches.
-pub(crate) const HUE_LIGHT_RESTORE_BUDGET: Duration = Duration::from_millis(4_000);
+const HUE_LIGHT_RESTORE_BUDGET: Duration = Duration::from_millis(4_000);
 
 /// How long after the first pass the lights are watched for the bridge's own
 /// post-entertainment state landing on top of ours. Measured on a BSB002 at
 /// 300–600 ms after our writes; see docs/architecture/hue.md.
-pub(crate) const HUE_LIGHT_RESTORE_WATCH: Duration = Duration::from_millis(1_500);
+const HUE_LIGHT_RESTORE_WATCH: Duration = Duration::from_millis(1_500);
 
 /// Gap between two reads of the lights during the watch.
 const HUE_LIGHT_RESTORE_POLL_INTERVAL: Duration = Duration::from_millis(250);
@@ -59,7 +59,57 @@ const HUE_LIGHT_RESTORE_MAX_ATTEMPTS: u8 = 2;
 
 /// Ceiling on switching an area's off lights on before its stream starts: the
 /// start waits for it, so it is kept short — ~15 lights at the light budget.
-pub(crate) const HUE_LIGHT_SWITCH_ON_BUDGET: Duration = Duration::from_millis(1_500);
+const HUE_LIGHT_SWITCH_ON_BUDGET: Duration = Duration::from_millis(1_500);
+
+/// The windows a restore works in. A value rather than the constants themselves, so a test can wait for
+/// what the bridge does instead of racing it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RestorePace {
+    pub(crate) budget: Duration,
+    pub(crate) switch_on: Duration,
+    /// For a busy area to come free before the first write.
+    pub(crate) area: Duration,
+    pub(crate) watch: Duration,
+    pub(crate) poll: Duration,
+    pub(crate) request: Duration,
+}
+
+impl Default for RestorePace {
+    fn default() -> Self {
+        Self {
+            budget: HUE_LIGHT_RESTORE_BUDGET,
+            switch_on: HUE_LIGHT_SWITCH_ON_BUDGET,
+            area: HUE_LIGHT_RESTORE_WATCH,
+            watch: HUE_LIGHT_RESTORE_WATCH,
+            poll: HUE_LIGHT_RESTORE_POLL_INTERVAL,
+            request: HUE_LIGHT_RESTORE_REQUEST_TIMEOUT,
+        }
+    }
+}
+
+#[cfg(test)]
+impl RestorePace {
+    /// No window ends before the bridge has answered, and none is waited out: for a bridge that leaves
+    /// the lights as they are written.
+    pub(crate) const UNHURRIED: Self = Self {
+        budget: crate::test_wait::FAR_OFF,
+        switch_on: crate::test_wait::FAR_OFF,
+        area: crate::test_wait::FAR_OFF,
+        watch: Duration::ZERO,
+        poll: Duration::from_millis(5),
+        request: crate::test_wait::FAR_OFF,
+    };
+    /// The same for a bridge that writes over ours. The watch ends once every light holds.
+    pub(crate) const WATCHING: Self = Self {
+        watch: crate::test_wait::FAR_OFF,
+        ..Self::UNHURRIED
+    };
+    /// The same for an area that never comes free.
+    pub(crate) const BUSY_AREA: Self = Self {
+        area: Duration::from_millis(100),
+        ..Self::UNHURRIED
+    };
+}
 
 /// The light's active colour mode. CLIP v2 reports `color.xy` in both modes,
 /// so the mode is read from `color_temperature.mirek_valid`, not from which
@@ -93,6 +143,7 @@ pub(crate) struct HueLightRestore {
     pub(crate) username: String,
     pub(crate) area_id: String,
     pub(crate) lights: Vec<HueLightSnapshot>,
+    pub(crate) pace: RestorePace,
 }
 
 impl std::fmt::Debug for HueLightRestore {
@@ -396,7 +447,7 @@ pub(crate) fn restore_lights(
         pacer: RequestPacer::new(HUE_HTTP_FALLBACK_MAX_REQUESTS_PER_SEC),
     };
 
-    if let Err(stop) = run.wait_for_area_free(deadline.min(started + HUE_LIGHT_RESTORE_WATCH)) {
+    if let Err(stop) = run.wait_for_area_free(deadline.min(started + restore.pace.area)) {
         warn!(
             "[hue-restore] area {} left as is: {stop:?}",
             restore.area_id
@@ -518,15 +569,14 @@ impl Watched<'_> {
 impl RestoreRun<'_> {
     /// Time one request may take before `end`, or `None` when too little is
     /// left for one to complete.
-    fn request_window(end: Instant) -> Option<Duration> {
+    fn request_window(&self, end: Instant) -> Option<Duration> {
         let left = end.saturating_duration_since(Instant::now());
-        (left >= HUE_LIGHT_RESTORE_MIN_REQUEST_WINDOW)
-            .then(|| HUE_LIGHT_RESTORE_REQUEST_TIMEOUT.min(left))
+        (left >= HUE_LIGHT_RESTORE_MIN_REQUEST_WINDOW).then(|| self.restore.pace.request.min(left))
     }
 
     /// Sleep one poll interval, unless `end` comes first. `false` means stop.
-    fn wait_for_next_poll(end: Instant) -> bool {
-        let poll_at = Instant::now() + HUE_LIGHT_RESTORE_POLL_INTERVAL;
+    fn wait_for_next_poll(&self, end: Instant) -> bool {
+        let poll_at = Instant::now() + self.restore.pace.poll;
         if end.saturating_duration_since(poll_at) < HUE_LIGHT_RESTORE_MIN_REQUEST_WINDOW {
             return false;
         }
@@ -551,7 +601,7 @@ impl RestoreRun<'_> {
                 Err(ReadFailure::Stop(stop)) => return Err(stop),
                 Err(ReadFailure::Skip | ReadFailure::Gone) => {}
             }
-            if !Self::wait_for_next_poll(end) {
+            if !self.wait_for_next_poll(end) {
                 return Err(unanswered);
             }
         }
@@ -581,8 +631,8 @@ impl RestoreRun<'_> {
             }
             let now = Instant::now();
             self.pacer.consume(now);
-            let timeout =
-                HUE_LIGHT_RESTORE_REQUEST_TIMEOUT.min(self.deadline.saturating_duration_since(now));
+            let left = self.deadline.saturating_duration_since(now);
+            let timeout = self.restore.pace.request.min(left);
 
             match put_light_state(self.client, self.restore, light, timeout) {
                 PutOutcome::Restored => {
@@ -632,7 +682,7 @@ impl RestoreRun<'_> {
     /// read as their snapshot, until every light has been written again and
     /// read back holding, or the watch window ends.
     fn watch(&mut self, written: &[&HueLightSnapshot], report: &mut HueLightRestoreReport) {
-        let end = self.deadline.min(Instant::now() + HUE_LIGHT_RESTORE_WATCH);
+        let end = self.deadline.min(Instant::now() + self.restore.pace.watch);
         let mut watched: Vec<Watched> = written
             .iter()
             .map(|light| Watched {
@@ -643,7 +693,7 @@ impl RestoreRun<'_> {
             })
             .collect();
 
-        while Self::wait_for_next_poll(end) {
+        while self.wait_for_next_poll(end) {
             if (self.superseded)() {
                 report.stopped = Some(HueLightRestoreStop::Superseded);
                 return;
@@ -714,7 +764,7 @@ impl RestoreRun<'_> {
     /// One `GET /clip/v2/resource/light` — every light on the bridge in a
     /// single request, so the watch costs no light budget.
     fn read_lights(&self, end: Instant) -> Result<HashMap<String, LightReading>, ReadFailure> {
-        let timeout = Self::request_window(end).ok_or(ReadFailure::Skip)?;
+        let timeout = self.request_window(end).ok_or(ReadFailure::Skip)?;
         let endpoint = format!("https://{}/clip/v2/resource/light", self.restore.bridge_ip);
         let body = self.get(&endpoint, timeout)?;
         let wanted: HashSet<&str> = self
@@ -757,7 +807,7 @@ impl RestoreRun<'_> {
             &self.restore.area_id,
         )
         .map_err(|_| ReadFailure::Skip)?;
-        let timeout = Self::request_window(end).ok_or(ReadFailure::Skip)?;
+        let timeout = self.request_window(end).ok_or(ReadFailure::Skip)?;
         let body = match self.get(&endpoint, timeout) {
             Err(ReadFailure::Gone) => return Ok(false),
             other => other?,
@@ -786,7 +836,7 @@ impl RestoreRun<'_> {
             // not given a full request's time, so this says nothing
             // about whether it answers. docs/architecture/hue.md
             Err(ClipFailure::Send(err))
-                if err.is_timeout() && timeout < HUE_LIGHT_RESTORE_REQUEST_TIMEOUT =>
+                if err.is_timeout() && timeout < self.restore.pace.request =>
             {
                 Err(ReadFailure::Skip)
             }
@@ -886,6 +936,7 @@ mod tests {
                     },
                 })
                 .collect(),
+            pace: RestorePace::default(),
         }
     }
 
