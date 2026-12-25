@@ -11,12 +11,13 @@ import {
   type LightsSnapshot,
   type UpdateLightStatusCode,
 } from "../../src/shared/contracts/lights";
+import { LIGHTING_RUNTIME_COMMANDS, type LightingRuntimeSnapshot } from "../../src/shared/contracts/lightingRuntime";
 import { PREVIEW_COMMANDS, type LedTestPatternResult } from "../../src/shared/contracts/preview";
 import { dispatch } from "../dispatch";
 import { lightsHandlers } from "../handlers/lights";
 import { lightRows, lightsSnapshot } from "../lights";
 import { SCENARIOS, type ScenarioId } from "../scenarios";
-import { getWorld, mutate, setWorld } from "../state";
+import { getWorld, mutate, setWorld, subscribe } from "../state";
 
 const says = (rows: readonly LightRow[]) => rows.map(({ id, state, reason }) => (reason ? `${id}: ${state} ${reason}` : `${id}: ${state}`));
 
@@ -87,6 +88,31 @@ describe("the lights of a world", () => {
     expect(await start(["attic"])).toMatchObject({ active: false, status: { details: "attic" } });
     await dispatch(PREVIEW_COMMANDS.STOP_TEST_PATTERN);
     expect(says(lightRows())).toEqual(["desk: lit", "shelf: unplugged"]);
+  });
+
+  it("says that a picture lights them over Off, and that a test before it ended", async () => {
+    open("furnished");
+    mutate((w) => {
+      w.shellState.lastOutputTargets = ["usb", "hue"];
+      w.lighting.mode = { kind: "off" };
+    });
+    expect(says(lightRows())).toEqual(["strip-1: ready", "strip-2: off", "hue: ready"]);
+    const pattern = { kind: "guide" };
+    const test = await dispatch<LedTestPatternResult>(PREVIEW_COMMANDS.START_TEST_PATTERN, { payload: { pattern, brightness: 1 } });
+    await dispatch(PREVIEW_COMMANDS.OPEN_PREVIEW);
+    let heard: string[] = [];
+    const stop = subscribe(() => {
+      heard = says(lightRows());
+    });
+
+    await dispatch(PREVIEW_COMMANDS.START_SCENE, { payload: { kind: "spiral" } });
+
+    stop();
+    expect(heard).toEqual(["strip-1: lit", "strip-2: off", "hue: lit"]);
+    const { endedTestRun } = await dispatch<LightingRuntimeSnapshot>(LIGHTING_RUNTIME_COMMANDS.GET_LIGHTING_RUNTIME, {});
+    expect(endedTestRun).toBe(test.runId);
+    await dispatch(PREVIEW_COMMANDS.STOP_SCENE);
+    expect(says(lightRows())).toEqual(["strip-1: ready", "strip-2: off", "hue: ready"]);
   });
 
   it("changes a strip by its id, leaves what is absent and clears what is null", async () => {

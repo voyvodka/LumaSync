@@ -694,7 +694,7 @@ pub(crate) fn accepting_for_running<R: Runtime>(
     let driven = app.state::<LocalOutputRegistry>().driven();
     let state = app.state::<LightingRuntimeState>();
     let owner = state.runtime.lock().ok()?;
-    if owner.preview.active_test_pattern.is_some() || owner.preview.scene.is_some() {
+    if owner.preview.has_the_lights() {
         return None;
     }
     match owner.active_mode.kind {

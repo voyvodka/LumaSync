@@ -33,6 +33,7 @@ import {
 } from "@/shared/contracts/mode";
 import type { RuntimeHealth } from "@/shared/contracts/telemetry";
 
+import { pictureTakesLights } from "@/features/preview/state/previewSessionStore";
 import { readRuntimeHealth } from "@/features/telemetry/runtimeHealthSource";
 import { useExpiringNotice, type NoticeVisibility } from "@/shared/lib/useExpiringNotice";
 import { isWindowVisible, subscribeWindowVisible } from "@/features/shell/windowVisibility";
@@ -294,7 +295,7 @@ export function useLightingModeOrchestrator({
 
   /**
    * Everything a choice's answer can ask of this window. `remote` is a choice
-   * the popup or the tray made: it raises the same notices, but never moves
+   * the tray made: it raises the same notices, but never moves
    * this window to LED Setup — the calibration notice already stands on Lights
    * for as long as the layout is missing.
    */
@@ -365,7 +366,7 @@ export function useLightingModeOrchestrator({
     [adopt, readAnswer],
   );
 
-  // A choice made elsewhere — the popup, the tray — reaches this window only
+  // A choice made elsewhere, in the tray, reaches this window only
   // as the snapshot's `lastOutcome`. Its own choices it reads from the reply.
   // The first snapshot is the baseline: an answer this window was not open
   // for is not news, and `requestId` only grows, so none is raised twice.
@@ -408,7 +409,9 @@ export function useLightingModeOrchestrator({
       const currentKind = requestedKindRef.current ?? lightingModeRef.current.kind;
       // A nudge within the running kind never waits for a transition, and a
       // drag commits many of them: they go through the coalescer as retunes.
-      if (next.kind === currentKind && next.kind !== LIGHTING_MODE_KIND.OFF) {
+      // Over a test picture the snapshot still names the mode, which does not run, or not for long: any
+      // press is a choice then, and ends the picture.
+      if (!pictureTakesLights() && next.kind === currentKind && next.kind !== LIGHTING_MODE_KIND.OFF) {
         const tuning = tuningOf(next);
         if (tuning) {
           retunes.push(scene ? { ...tuning, scene } : tuning);

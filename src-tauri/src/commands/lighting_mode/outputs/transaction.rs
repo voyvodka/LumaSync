@@ -2,6 +2,7 @@
 //! the running state to the newest intent, phase by phase.
 
 use super::*;
+use crate::commands::preview::{choice_answered, choice_pressed};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum TxKind {
@@ -315,7 +316,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 started_by,
                 &failed,
             )?;
-            publish_running(app, &result.mode);
+            // Refused over a test or a picture, it leaves that one running, and that is no mode.
+            publish_running(app, &read_users_mode(app)?);
             Ok((result, strips.primary().cloned()))
         })
         .await;
@@ -347,7 +349,11 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     async fn stop_lighting(&mut self) -> Result<LightingModeCommandResult, String> {
         info!("[outputs] #{} stop lighting", self.ticket);
         self.not_started.get_or_insert_default();
-        blocking(self.app, stop_lighting_blocking).await
+        let ended = blocking(self.app, |app| end_lighting_blocking(app, false)).await?;
+        if let Some(wled) = ended.wled {
+            power_off_left_wled(self.app, wled.ip).await;
+        }
+        Ok(ended.result)
     }
 
     /// `true` when the stop confirmed. One that did not stays listed active.
@@ -598,9 +604,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         // every handle is gone, so the worker stops first — whatever its
         // targets. See docs/architecture/hue.md.
         let mut wled = None;
+        let ends_a_mode = blocking(self.app, read_users_mode).await?.kind != LightingModeKind::Off;
         if running.kind != LightingModeKind::Off {
             info!("[outputs] #{} stop lighting", self.ticket);
-            match end_run(self.app, running, user_off).await {
+            match end_run(self.app, user_off).await {
                 Ok(left) => wled = left,
                 Err(error) => {
                     warn!("[outputs] stop_lighting before the Hue stop failed: {error}");
@@ -644,7 +651,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         };
         tokio::join!(hue_off, wled_off);
         if let Some(previous) = self.kind.selection_to_keep() {
-            if intent.targets.is_empty() {
+            // Of a test or a picture over Off nothing of the user's ended.
+            if intent.targets.is_empty() && ends_a_mode {
                 self.state
                     .outputs
                     .update_intent(|intent| intent.keep_selection(previous));
@@ -667,8 +675,14 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     /// to that window.
     async fn hand_back_the_test_stream(&mut self) {
         let driver = Arc::clone(&self.driver);
-        let released =
-            lease_release(self.app, self.ticket, driver.as_ref(), &mut self.outcome).await;
+        let released = lease_release(
+            self.app,
+            self.ticket,
+            driver.as_ref(),
+            &mut self.outcome,
+            Returned::Everyone,
+        )
+        .await;
         if let Err(error) = released {
             warn!("[outputs] the stream a test opened was not handed back: {error}");
         }
@@ -688,12 +702,12 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         // With no strip or WLED panel there is nothing to lay out yet: the
         // device gate answers that choice instead, and a Hue beside it runs.
         if self.kind.is_a_press()
-            && intent.kind != running.kind
             && intent.targets.contains(&OutputTarget::Usb)
             && !has_calibration
             && usb_present
+            && intent.kind != blocking(self.app, read_users_mode).await?.kind
         {
-            self.settle_kind(running.kind);
+            self.settle_on_users_mode().await?;
             self.keep_running_level();
             return Ok(Ending::CalibrationRequired);
         }
@@ -1183,8 +1197,9 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             }
         }
         self.hue_down(&running_after, hue_ran_before).await;
+        self.settle_on_users_mode().await?;
+        // Once the intent is settled: a wait that is answered at once writes it anew.
         self.maybe_schedule_resume(intent, &running_after, had_config);
-        self.settle_kind(running_after.kind);
         if running_after.kind != LightingModeKind::Off {
             self.keep_running_level();
         }
@@ -1284,13 +1299,15 @@ impl<'a, R: Runtime> Transaction<'a, R> {
 
     /// What was asked for did not run: the intent follows what does, so a
     /// later reconcile does not retry a choice that was already answered.
-    fn settle_kind(&self, kind: LightingModeKind) {
+    async fn settle_on_users_mode(&self) -> Result<(), String> {
+        let kind = blocking(self.app, read_users_mode).await?.kind;
         self.settle(|intent| {
             if intent.kind != kind {
                 intent.run(kind);
                 intent.persist_mode = false;
             }
         });
+        Ok(())
     }
 
     /// A launch whose restore a held area refused waits for it once. So does one that ran on the strip
@@ -1414,7 +1431,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             let intent = self.state.outputs.intent();
             let held_out = self.held_out;
             let ticket = self.ticket;
-            let hue_live = self.hue_live();
+            let hue_live = self.driver.runtime_active();
             let hue_unconfirmed = self.state.outputs.hue_stop_unconfirmed();
             // Every choice's answer rides the snapshot, whoever made it: the
             // tray has no reply to read and the main window did not ask.
@@ -1591,6 +1608,11 @@ async fn apply_outputs_saving<R: Runtime>(
     } = state
         .outputs
         .record_arrival(&request, running_kind, persisted.as_ref(), save);
+    // After the ticket, or the picture's end would light the interrupted mode ahead of an Off.
+    let chosen = request.mode.is_some() || request.targets.is_some();
+    let picture = (request.origin.is_choice() && chosen)
+        .then(|| choice_pressed(app))
+        .flatten();
     // After the ticket: a launch restore still running sets its wait, then looks for a newer one.
     answer_boot_waits(
         app,
@@ -1669,7 +1691,7 @@ async fn apply_outputs_saving<R: Runtime>(
                 refused.then_some(UsbHeldOutReason::PortRefused).or(unasked);
         });
     }
-    if request.origin.is_choice() && (request.mode.is_some() || request.targets.is_some()) {
+    if request.origin.is_choice() && chosen {
         // A new choice answers "is Hue in the mode" afresh, and "is the strip". A mode picked for the
         // other lights says nothing about a strip that waits with `usb` off.
         let unasked = state.outputs.unasked_output();
@@ -1687,7 +1709,9 @@ async fn apply_outputs_saving<R: Runtime>(
         })
         .await;
     }
-    run_ticketed(app, ticket, kind).await
+    let result = run_ticketed(app, ticket, kind).await;
+    choice_answered(app, picture);
+    result
 }
 
 /// What a request answers of the launch's waits. `runs` says it names a mode, or is a launch.

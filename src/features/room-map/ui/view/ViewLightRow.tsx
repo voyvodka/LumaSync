@@ -3,14 +3,13 @@ import { useTranslation } from "react-i18next";
 
 import { cx } from "@/shared/lib/cx";
 import { useSideScroll } from "@/shared/lib/useSideScroll";
-import { IconLed, IconTv } from "@/shared/ui/icons";
+import { IconHouseLight, IconLed, IconTv } from "@/shared/ui/icons";
 
 import type { ViewLight } from "../../model/viewLights";
 import { TYPE_DOT_COLOR } from "../../model/zoneColor";
 import { usePaletteKeys } from "../../state/usePaletteKeys";
 import { HueAreaNote, type PaletteHueArea } from "../dock/HueAreaNote";
 import { Disc } from "../dock/DockParts";
-import { DecorGlyph } from "../objects/DecorGlyph";
 import styles from "./ViewLightRow.module.css";
 import { useViewLightLabel } from "./viewLightLabel";
 
@@ -108,7 +107,7 @@ function Chip({
       <span className={styles.mark} aria-hidden="true">
         {light.kind === "decor" ? (
           <span style={{ color: "var(--lm-ink-dim)", display: "grid" }}>
-            <DecorGlyph />
+            <IconHouseLight />
           </span>
         ) : light.kind === "hue" ? (
           // Filled with the colour its lamp glows in the room, so the chip and the lamp read as one.

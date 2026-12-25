@@ -1,26 +1,30 @@
-//! Keeping the preview's own windows out of the live capture, so the twin and
-//! the popup never light the strip.
+//! Keeping the app's own windows out of the live capture while a session is
+//! open, so neither the twin and the bar nor the app itself, which stays open
+//! beside them, lights the strip.
 //!
 //! - macOS: the capture filter leaves out every window of this app while a
 //!   session is open (`ambilight_capture::set_own_windows_excluded`), and lets
 //!   them back in when it ends, so outside a preview the app is captured as
 //!   before.
 //! - Windows 10 2004 and later: each preview window is excluded from capture
-//!   (`WDA_EXCLUDEFROMCAPTURE`, via tao's content protection). Earlier builds
-//!   treat that flag as `WDA_MONITOR` and show the window black in the
-//!   capture, so there it is never set.
+//!   (`WDA_EXCLUDEFROMCAPTURE`, via tao's content protection), and the main
+//!   window too, only while a session is open: for that time it is also missing
+//!   from screenshots and screen sharing. Earlier builds treat that flag as
+//!   `WDA_MONITOR` and show the window black in the capture, so there it is
+//!   never set.
 //! - Linux, and Windows before 2004: nothing can exclude a window, so the twin
-//!   is hidden while Ambilight captures. The popup stays: hiding the remote
+//!   is hidden while Ambilight captures. The bar stays: hiding the remote
 //!   would leave nothing to stop the preview with.
 //!
-//! Whether the twin is on screen is decided in one place,
-//! `sync_twin_visibility`: not hidden by the user, and not held for capture.
+//! Whether the twin and the bar are on screen is decided in one place,
+//! `sync_visibility`: not held for LED Setup, on a display that is there, and
+//! the twin not held for capture.
 
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
 use super::session::PreviewSessionState;
 use crate::commands::ambilight_capture;
-use crate::commands::window_visibility::{hide_page, show_page};
+use crate::commands::window_visibility::{hide_page_over_others, show_page_over_others};
 
 /// Whether a preview window can be kept out of the capture on this machine.
 pub fn supported() -> bool {
@@ -69,25 +73,43 @@ pub(super) fn protect<R: Runtime>(window: &WebviewWindow<R>) {
     let _ = window;
 }
 
+/// The main window, which stays on screen beside the preview: out of the
+/// capture for the session, and back in it after.
+fn protect_main<R: Runtime>(app: &AppHandle<R>, protected: bool) {
+    #[cfg(target_os = "windows")]
+    if supported() {
+        if let Some(main) = app.get_webview_window(crate::MAIN_WINDOW_LABEL) {
+            if let Err(error) = main.set_content_protected(protected) {
+                log::warn!(
+                    "[preview] the main window's place in the capture (out={protected}) \
+                     did not change: {error}"
+                );
+            }
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = (app, protected);
+}
+
 /// Before any preview window is shown.
-pub(super) fn session_opening() {
+pub(super) fn session_opening<R: Runtime>(app: &AppHandle<R>) {
     ambilight_capture::set_own_windows_excluded(true);
+    protect_main(app, true);
 }
 
 /// After every preview window is gone.
-pub(super) fn session_ended() {
+pub(super) fn session_ended<R: Runtime>(app: &AppHandle<R>) {
     ambilight_capture::set_own_windows_excluded(false);
+    protect_main(app, false);
 }
 
 /// Once the session is registered: retry an exclusion that could not find the
-/// app before it had a window, and where nothing can exclude the twin, match
-/// it to the capture as it is now — a start or stop between the build and the
-/// registration found no twin to act on.
+/// app before it had a window, and match what is on screen to the capture and to
+/// LED Setup as they are now — a change between the build and the registration
+/// found no session to act on.
 pub(super) fn session_opened<R: Runtime>(app: &AppHandle<R>) {
     ambilight_capture::set_own_windows_excluded(true);
-    if !supported() {
-        sync_twin_visibility(app);
-    }
+    sync_visibility(app);
 }
 
 /// The twin is off screen because Ambilight captures and nothing here can
@@ -96,29 +118,46 @@ pub(super) fn twin_held_for_capture() -> bool {
     !supported() && ambilight_capture::capture_active()
 }
 
-/// Puts the twin on screen or takes it off, from the session's flag and the
+/// Puts the twin and the bar on screen or takes them off, from the session and the
 /// capture as they are when this runs on the main thread — not as they were
-/// when it was asked for. A user's switch and a capture start on two threads
+/// when it was asked for. LED Setup and a capture start on two threads
 /// can ask in either order; whichever runs last leaves the current state.
-pub(super) fn sync_twin_visibility<R: Runtime>(app: &AppHandle<R>) {
+pub(super) fn sync_visibility<R: Runtime>(app: &AppHandle<R>) {
     let handle = app.clone();
     let posted = app.run_on_main_thread(move || {
-        let Some((label, hidden)) = handle
+        let Some(windows) = handle
             .try_state::<PreviewSessionState>()
-            .and_then(|state| state.twin_visibility())
+            .and_then(|state| state.windows_off_screen())
         else {
             return;
         };
-        if let Some(twin) = handle.get_webview_window(&label) {
-            let _ = if hidden || twin_held_for_capture() {
-                hide_page(&twin)
-            } else {
-                show_page(&twin)
+        let twin_off = windows.off || twin_held_for_capture();
+        for (label, off) in [
+            (&windows.twin_label, twin_off),
+            (&windows.popup_label, windows.off),
+        ] {
+            let Some(window) = handle.get_webview_window(label) else {
+                continue;
             };
+            if window.is_visible().unwrap_or(off) != off {
+                continue;
+            }
+            let moved = if off {
+                hide_page_over_others(&window)
+            } else {
+                show_page_over_others(&window)
+            };
+            if let Err(error) = moved {
+                log::warn!("[preview] {label} did not come or go: {error}");
+            }
+        }
+        // A twin shown again came up over the bar.
+        if !windows.off {
+            super::windows::raise_in_order(&handle, &[windows.popup_label]);
         }
     });
     if let Err(error) = posted {
-        log::warn!("[preview] twin visibility not updated: {error}");
+        log::warn!("[preview] what is on screen not updated: {error}");
     }
 }
 
@@ -132,7 +171,7 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) {
     }
     let app = app.clone();
     ambilight_capture::on_capture_active_changed(Box::new(move |_| {
-        sync_twin_visibility(&app);
+        sync_visibility(&app);
         super::session::emit_session(&app);
     }));
 }

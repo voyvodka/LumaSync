@@ -123,7 +123,9 @@ export function LedTwinOverlay() {
           className={styles.hueChip}
           data-testid="twin-lamp"
           style={{ "--lamp-x": `${lamp.x * 100}%`, "--lamp-y": `${lamp.y * 100}%` } as CSSProperties}
-        />
+        >
+          {lamp.name === null ? null : <span className={styles.lampName}>{lamp.name}</span>}
+        </span>
       ))}
     </div>
   );

@@ -1,18 +1,17 @@
 import { useEffect, useState } from "react";
 
 /**
- * True one frame after `ready`: a mark stands where it belongs first and moves only for what changes
- * later, so opening a page is not read as a change. `ready` is false while what it marks is unread.
+ * True one frame after the mount: a mark stands where it belongs first and moves only for what changes
+ * later, so opening a page is not read as a change.
  */
-export function usePlaced(ready = true): boolean {
+export function usePlaced(): boolean {
   const [placed, setPlaced] = useState(false);
   useEffect(() => {
-    if (!ready) return;
     const frame = requestAnimationFrame(() => setPlaced(true));
     return () => {
       cancelAnimationFrame(frame);
       setPlaced(false);
     };
-  }, [ready]);
-  return ready && placed;
+  }, []);
+  return placed;
 }

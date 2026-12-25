@@ -44,6 +44,8 @@ type ListenCallback = (event: { payload: TwinLayout }) => void;
 
 /** Every dot paint, as each dot's fill colour, per canvas paint. */
 let dotPaints: string[][] = [];
+/** How often something was filled in on the band's canvas. */
+let bandFills = 0;
 
 function fakeContext() {
   let current: string[] | null = null;
@@ -56,7 +58,9 @@ function fakeContext() {
       current = [];
       if (this.canvas.dataset.testid === "twin-dots") dotPaints.push(current);
     },
-    fillRect: () => {},
+    fillRect(this: { canvas: HTMLCanvasElement }) {
+      if (this.canvas.dataset.testid === "twin-band") bandFills += 1;
+    },
     beginPath: () => {},
     arc: () => {},
     createRadialGradient: () => ({ addColorStop: () => {} }),
@@ -106,6 +110,7 @@ describe("LedTwinOverlay", () => {
 
   beforeEach(() => {
     dotPaints = [];
+  bandFills = 0;
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
       return Object.assign(fakeContext(), { canvas: this }) as unknown as CanvasRenderingContext2D;
     });
@@ -171,8 +176,8 @@ describe("LedTwinOverlay", () => {
     answeredLayout = {
       ...LAYOUT,
       lamps: [
-        { id: 3, x: 0.1, y: 0.4 },
-        { id: 5, x: 0.85, y: 0.6 },
+        { id: 3, x: 0.1, y: 0.4, name: null },
+        { id: 5, x: 0.85, y: 0.6, name: null },
       ],
     };
     const view = render(<LedTwinOverlay />);
@@ -194,9 +199,31 @@ describe("LedTwinOverlay", () => {
     ]);
   });
 
+  // A user with Hue alone has no strip to frame the screen with.
+  it("names the lamps where there is no strip, and draws no band", async () => {
+    answeredLayout = {
+      ...LAYOUT,
+      leds: null,
+      lamps: [
+        { id: 3, x: 0.1, y: 0.4, name: "Sofa" },
+        { id: 5, x: 0.85, y: 0.6, name: null },
+      ],
+    };
+    const view = render(<LedTwinOverlay />);
+    await waitFor(() => expect(onFrame).not.toBeNull());
+    await act(async () => {
+      send(makeFrame([], 1, 1, [[255, 0, 0], [0, 0, 255]]));
+    });
+
+    const lamps = await view.findAllByTestId("twin-lamp");
+    expect(lamps.map((lamp: HTMLElement) => lamp.textContent)).toEqual(["Sofa", ""]);
+    expect(lastPaint()).toHaveLength(0);
+    expect(bandFills).toBe(0);
+  });
+
   // A frame used to be React state: up to 60 renders a second beside whatever plays on the screen.
   it("draws a hundred frames without rendering once", async () => {
-    answeredLayout = { ...LAYOUT, lamps: [{ id: 3, x: 0.1, y: 0.4 }] };
+    answeredLayout = { ...LAYOUT, lamps: [{ id: 3, x: 0.1, y: 0.4, name: null }] };
     const onRender = vi.fn<() => void>();
     const view = render(
       <Profiler id="twin" onRender={onRender}>
@@ -260,7 +287,7 @@ describe("LedTwinOverlay", () => {
   });
 
   it("draws no lamp from a frame cut for another set of lamps", async () => {
-    answeredLayout = { ...LAYOUT, lamps: [{ id: 3, x: 0.1, y: 0.4 }] };
+    answeredLayout = { ...LAYOUT, lamps: [{ id: 3, x: 0.1, y: 0.4, name: null }] };
     const view = render(<LedTwinOverlay />);
     await waitFor(() => expect(lastPaint()).toHaveLength(CALIBRATION.totalLeds));
 

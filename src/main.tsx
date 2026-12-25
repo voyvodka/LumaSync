@@ -1,7 +1,7 @@
 // main.tsx — entry point. Bootstrap: resolve language → init i18next → mount
 // React. Every window loads this same index.html, branches on
 // `getCurrentWindow().label`, and imports only its own root tree — the twin
-// overlay and the popup never parse `<App />`. See
+// overlay and the bar never parse `<App />`. See
 // docs/architecture/ui-and-shell.md, "Per-window bundles".
 
 import React, { type ComponentType } from "react";
@@ -98,24 +98,24 @@ function resolveWindowKind(): WindowKind {
 
 const windowKind = resolveWindowKind();
 
-// Clear the twin window's background synchronously, before bootstrap
-// runs, so it never flashes the opaque app gradient. See
+// Clear the twin's and the bar's background synchronously, before bootstrap
+// runs, so neither flashes the opaque app gradient. See
 // docs/architecture/ui-and-shell.md. The scene window, transparent like the
 // twin, is painted black instead: the capture must see black, not the app.
-function neutralizeTwinBackgroundEarly(kind: WindowKind) {
-  if (kind !== WINDOW_KIND.TWIN && kind !== WINDOW_KIND.SCENE) return;
+function neutralizeBackgroundEarly(kind: WindowKind) {
+  if (kind === WINDOW_KIND.MAIN) return;
 
   const background = kind === WINDOW_KIND.SCENE ? "black" : "transparent";
   document.documentElement.style.background = background;
   // A dark `color-scheme` can hand an unpainted root a dark canvas instead of
-  // leaving it clear; the twin has no native controls to theme.
+  // leaving it clear; the bar's controls are drawn, not native.
   document.documentElement.style.colorScheme = "normal";
   if (document.body) document.body.style.background = background;
   const root = document.getElementById("root");
   if (root) root.style.background = background;
 }
 
-neutralizeTwinBackgroundEarly(windowKind);
+neutralizeBackgroundEarly(windowKind);
 
 /**
  * Import only this window's root tree.
@@ -129,19 +129,24 @@ async function loadWindowRoot(kind: WindowKind): Promise<ComponentType> {
       };
     }
     case WINDOW_KIND.SCENE: {
+      // Before the page that draws it, which may fail.
+      const { endSceneOnPress } = await import("./features/preview/sceneWayOut");
+      endSceneOnPress();
       const { SceneApp } = await import("./features/preview/ui/SceneApp");
       return function SceneRoot() {
         return <SceneApp />;
       };
     }
     case WINDOW_KIND.POPUP: {
-      const { ControlPopupApp } = await import("./features/preview/ui/ControlPopupApp");
+      const { PreviewBarApp } = await import("./features/preview/ui/PreviewBarApp");
       return function PopupRoot() {
-        return <ControlPopupApp />;
+        return <PreviewBarApp />;
       };
     }
     case WINDOW_KIND.MAIN: {
-      const { default: App } = await import("./App");
+      // Read beside the shell: named here, the light controls both faces of the window show are a chunk
+      // of their own, with a size of their own (docs/architecture/build-and-release.md).
+      const [{ default: App }] = await Promise.all([import("./App"), import("./features/lights/ui/QuickLights")]);
       return function MainRoot() {
         return <App />;
       };
@@ -204,7 +209,7 @@ async function bootstrap() {
   const language = await resolveInitialLanguage(() => state);
   await initI18n(language);
   markStartup("language ready");
-  // The popup is hidden and reused, never rebuilt, so it would keep the
+  // The bar is hidden and reused, never rebuilt, so it would keep the
   // language it was created in; the main window switches itself.
   if (windowKind === WINDOW_KIND.POPUP) followSavedLanguage();
 

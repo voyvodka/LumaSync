@@ -224,7 +224,7 @@ export function SetupStage(props: SetupStageProps) {
             title={t("calibration:setup.add.stand")}
             className={`${styles.ghost} ${styles.addStand}`}
           >
-            <StandGlyph />+
+            + {t("calibration:setup.edge.gap")}
           </button>
         );
     }

@@ -121,7 +121,7 @@ impl WorkerLoop {
             self.hue_motion,
         );
         // Ends at the hand-off to the stream, which sends on its own
-        // 50 ms beat; the popup says so.
+        // 50 ms beat; the bar says so.
         if new_frame && self.outputs.is_empty() {
             self.record_sent(None);
         }
