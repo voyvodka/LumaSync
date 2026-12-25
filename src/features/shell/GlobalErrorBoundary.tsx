@@ -11,6 +11,9 @@
  * WebView reload as the fallback where the plugin is missing. The fallback may import nothing
  * outside `shared/` and the two Tauri bridges: the feature module that threw might be what it would
  * pull in. Its English copy is used when i18next has not loaded yet.
+ *
+ * On Windows and Linux the main window's own buttons went with the title bar the app draws there, so
+ * the screen brings its own minimise and close, drawn here and not taken from `TitleBar`.
  */
 
 import { Component, type ErrorInfo, type ReactNode } from "react";
@@ -23,6 +26,8 @@ import { buildIssueReportUrl, detectOsName } from "@/shared/lib/issueReport";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
 import { relaunchApp } from "./launchApi";
+import { closeCurrentWindow, minimizeCurrentWindow } from "./windowApi";
+import { detectPlatform } from "./windowDragApi";
 
 import styles from "./GlobalErrorBoundary.module.css";
 
@@ -36,6 +41,8 @@ interface Props {
   t?: TFunction;
   /** The window's own answer to a crash: the main one is created hidden and may not be up yet. */
   onCaught?: () => void;
+  /** The window's title bar is the app's own: off macOS the screen then draws minimise and close. */
+  ownTitleBar?: boolean;
 }
 
 interface State {
@@ -58,7 +65,17 @@ const FALLBACK_COPY = {
   copyError: "Copy error",
   copied: "Copied",
   details: "Details",
+  minimize: "Minimize",
+  close: "Close",
 } as const;
+
+async function pressWindowControl(name: string, press: () => Promise<void>) {
+  try {
+    await press();
+  } catch (err) {
+    console.error(`[LumaSync] ${name} from the error screen failed:`, err);
+  }
+}
 
 export class GlobalErrorBoundary extends Component<Props, State> {
   state: State = {
@@ -163,6 +180,8 @@ export class GlobalErrorBoundary extends Component<Props, State> {
       copyError: t ? t("shell:errorBoundary.copyError") : FALLBACK_COPY.copyError,
       copied: t ? t("shell:errorBoundary.copied") : FALLBACK_COPY.copied,
       details: t ? t("shell:errorBoundary.details") : FALLBACK_COPY.details,
+      minimize: t ? t("shell:titleBar.minimize") : FALLBACK_COPY.minimize,
+      close: t ? t("shell:titleBar.close") : FALLBACK_COPY.close,
     };
 
     const { error, errorInfo, showDetails, copied } = this.state;
@@ -233,6 +252,32 @@ export class GlobalErrorBoundary extends Component<Props, State> {
             )}
           </Reveal>
         </section>
+        {this.props.ownTitleBar && detectPlatform() !== "macos" && (
+          <div className={styles.controls}>
+            <button
+              type="button"
+              className={styles.control}
+              title={copy.minimize}
+              aria-label={copy.minimize}
+              onClick={() => void pressWindowControl("minimise", minimizeCurrentWindow)}
+            >
+              <svg aria-hidden viewBox="0 0 12 12" className={styles.controlIcon}>
+                <path d="M2 6h8" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className={`${styles.control} ${styles.closeControl}`}
+              title={copy.close}
+              aria-label={copy.close}
+              onClick={() => void pressWindowControl("close", closeCurrentWindow)}
+            >
+              <svg aria-hidden viewBox="0 0 12 12" className={styles.controlIcon}>
+                <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+              </svg>
+            </button>
+          </div>
+        )}
       </div>
     );
   }
@@ -243,10 +288,10 @@ export class GlobalErrorBoundary extends Component<Props, State> {
  * context is ready. Consumers should use this export rather than the
  * raw class so the fallback card respects the user's language.
  */
-export function GlobalErrorBoundaryWithI18n({ children, onCaught }: Pick<Props, "children" | "onCaught">) {
+export function GlobalErrorBoundaryWithI18n({ children, ...rest }: Omit<Props, "t">) {
   const { t } = useTranslation();
   return (
-    <GlobalErrorBoundary t={t} onCaught={onCaught}>
+    <GlobalErrorBoundary t={t} {...rest}>
       {children}
     </GlobalErrorBoundary>
   );

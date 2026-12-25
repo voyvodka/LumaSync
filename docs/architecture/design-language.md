@@ -308,7 +308,9 @@ marked 0 with or without Shift, which French needs for a digit.
 amber; Report opens a prefilled issue in the browser with the version, the OS and the error cut
 short (nothing is sent — the user reads and submits it, or closes the tab), and the log folder and
 a copy of the error sit beside it as quiet links, with the raw stack behind "Details". It was a
-card of four buttons and a paragraph naming each of them.
+card of four buttons and a paragraph naming each of them. On Windows and Linux the main window's own
+minimise and close are gone with the title bar that crashed, so the screen draws the two itself, from
+nothing the crashed tree could have broken; the bar over the preview has no such permission and gets none.
 
 ## Gotchas
 

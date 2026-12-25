@@ -30,6 +30,13 @@ vi.mock("@tauri-apps/plugin-process", () => ({
   relaunch: relaunchMock,
 }));
 
+const windowMock = vi.hoisted(() => ({
+  minimize: vi.fn<() => Promise<void>>(() => Promise.resolve()),
+  close: vi.fn<() => Promise<void>>(() => Promise.resolve()),
+}));
+
+vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => windowMock }));
+
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: invokeMock,
 }));
@@ -95,6 +102,51 @@ describe("GlobalErrorBoundary — fallback surface", () => {
     expect(
       screen.getByRole("button", { name: /copy error/i }),
     ).toBeInTheDocument();
+  });
+
+  describe("the window's own buttons", () => {
+    const onSystem = (userAgent: string) => vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent);
+    const crash = (ownTitleBar: boolean) =>
+      render(
+        <GlobalErrorBoundary ownTitleBar={ownTitleBar}>
+          <Boom />
+        </GlobalErrorBoundary>,
+      );
+
+    it.each(["Windows NT 10.0", "X11; Linux x86_64"])("minimises and closes the window on %s", async (userAgent) => {
+      onSystem(userAgent);
+      windowMock.minimize.mockClear();
+      windowMock.close.mockClear();
+      crash(true);
+
+      fireEvent.click(screen.getByRole("button", { name: "Minimize" }));
+      await vi.waitFor(() => expect(windowMock.minimize).toHaveBeenCalledOnce());
+      expect(windowMock.close).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await vi.waitFor(() => expect(windowMock.close).toHaveBeenCalledOnce());
+    });
+
+    it("stays up and logs when the window refuses", async () => {
+      onSystem("Windows NT 10.0");
+      windowMock.close.mockRejectedValueOnce(new Error("not allowed"));
+      crash(true);
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await vi.waitFor(() =>
+        expect(consoleErrorSpy).toHaveBeenCalledWith("[LumaSync] close from the error screen failed:", expect.any(Error)),
+      );
+      expect(screen.getByRole("alert")).toBeInTheDocument();
+    });
+
+    it("leaves them to macOS, and to a window without the app's title bar", () => {
+      onSystem("Macintosh; Intel Mac OS X 10_15_7");
+      crash(true);
+      expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+      cleanup();
+      onSystem("Windows NT 10.0");
+      crash(false);
+      expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+    });
   });
 
   // Nothing is sent: the form opens in the browser with the error in it, to read, edit or close.
