@@ -6,7 +6,8 @@ import { type FurnitureModel, furnitureColours } from "@/features/room-view/mode
 import { ridersOf } from "@/features/room-view/model/riders";
 import type { ScreenHold } from "@/features/room-view/model/screenHold";
 import { zoneAtFloor } from "@/features/room-view/model/zoneGesture";
-import type { AboveFrame } from "@/features/room-view/ui/aboveView";
+import { draggedFrom } from "@/features/room-view/model/carryIntent";
+import type { AboveFrame, Aimed } from "@/features/room-view/ui/aboveView";
 import type { CameraCommand, CardTarget, DropGhost, GroupMembers, MoveGroup, MovePiece } from "@/features/room-view/ui/RoomView3D";
 import type { ShapedStrip } from "@/features/room-view/ui/stripShaping";
 import { type RoomCorner, type RoomMapConfig, stripPath } from "@/shared/contracts/roomMap";
@@ -82,17 +83,22 @@ interface Press {
 }
 
 interface Held {
+  id: string;
   ids: ReadonlySet<string>;
   riders: readonly string[];
   dx: number;
   dy: number;
+  /** Of one gone round a corner of the room to the next wall, in degrees. */
+  turn: number;
   guides: readonly SnapGuide[];
 }
 
+const MODIFIERS: ReadonlySet<string> = new Set(["Alt", "Control", "Meta", "Shift"]);
+
 const boxOf = (a: RoomCorner, b: RoomCorner) => ({ x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) });
 
-/** The room as a flat picture, where no 3D can be drawn and for high contrast colours: pieces and lights move, and
- *  nothing else ever does. It is no second plan: what it leaves out has the cards, the room's panel and the keys. */
+/** The room as a flat picture, where no 3D can be drawn and for high contrast colours: pieces, lights, windows
+ *  and doors move, and nothing else ever does. It is no second plan: what it leaves out has the cards, the room's panel and the keys. */
 export function FlatRoom(props: FlatRoomProps) {
   const { config, corners, models, hold, marks, zones, nameOf, lost, label, selectedId, group, shaped, gridStep, insets, panning, command, dropRef, children } = props;
   const { t } = useTranslation();
@@ -118,11 +124,11 @@ export function FlatRoom(props: FlatRoomProps) {
     return host && view ? { x: (clientX - host.left - view.x) / view.scale, y: (clientY - host.top - view.y) / view.scale } : null;
   };
   /** As from above: a mark, else the piece there. */
-  const pickAt = (at: RoomCorner): string | null => {
+  const pickAt = (at: RoomCorner): Aimed | null => {
     const aimed = view && aimAt(marks, at, view.scale);
-    if (aimed && !aimed.under) return aimed.id;
+    if (aimed && !aimed.under) return aimed;
     const piece = pieceAt(pieces, at);
-    return piece ? furnitureObjectId(piece.id) : (aimed?.id ?? null);
+    return piece ? { id: furnitureObjectId(piece.id) } : aimed;
   };
   const carries = (id: string): boolean => movesFlat(id) && (group?.has(id) ? group.get(id) === true : props.canCarry(id));
 
@@ -134,17 +140,27 @@ export function FlatRoom(props: FlatRoomProps) {
     setCursor("");
   };
   useEscapeCancels(() => press.current?.moved === true && press.current.kind !== "view", cancel);
+  // With a piece in the hand the other keys wait: one that turned or stepped it wrote its own change under the drag.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!heldRef.current || event.key === "Escape" || MODIFIERS.has(event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
 
   const carry = (p: Press, at: RoomCorner, free: boolean) => {
     const id = p.id!;
     const movers = group?.has(id) ? new Set([...group].flatMap(([member, moves]) => (moves ? [member] : []))) : new Set([id]);
-    const riders = heldRef.current?.riders ?? ridersOf(config, movers, models);
-    const ids = heldRef.current?.ids ?? new Set([...movers, ...riders]);
+    const riders = ridersOf(config, movers, models);
+    const ids = new Set([...movers, ...riders]);
     const raw = { dx: at.x - p.at.x, dy: at.y - p.at.y };
     const met = free || !snaps ? { ...raw, guides: [], hold: {} } : metOnTheWay(config, id, raw, { scale: view!.scale, grid: gridStep, hold: guide.current, own: ids });
     guide.current = met.hold;
-    const by = movers.size > 1 ? groupStep(config, ids, null, met.dx, met.dy) : landsBy(config, id, met, riders);
-    setHeld({ ids, riders, ...by, guides: met.guides });
+    const by = movers.size > 1 ? groupStep(config, ids, null, met.dx, met.dy) : landsBy(config, id, met, riders, p.at);
+    setHeld({ id, ids, riders, turn: 0, ...by, guides: met.guides });
   };
 
   const down = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -152,7 +168,9 @@ export function FlatRoom(props: FlatRoomProps) {
     if (press.current || !at) return;
     const aside = event.button === 2 || (IS_MAC && event.button === 0 && event.ctrlKey);
     const hand = aside || event.button === 1 || panning;
-    const id = hand && !aside ? null : pickAt(at);
+    const aimed = hand && !aside ? null : pickAt(at);
+    const id = aimed?.id ?? null;
+    const taken = draggedFrom(aimed, selectedId);
     event.currentTarget.setPointerCapture?.(event.pointerId);
     props.onHover(null, 0, 0);
     press.current = {
@@ -163,7 +181,7 @@ export function FlatRoom(props: FlatRoomProps) {
       additive: event.shiftKey,
       id,
       aside,
-      kind: hand ? "view" : id === null ? "box" : carries(id) ? "piece" : "still",
+      kind: hand ? "view" : taken === null ? "box" : carries(taken) ? "piece" : "still",
       moved: false,
     };
   };
@@ -173,9 +191,10 @@ export function FlatRoom(props: FlatRoomProps) {
     if (!at) return;
     const p = press.current;
     if (!p) {
-      const id = pickAt(at);
-      props.onHover(id, event.clientX, event.clientY);
-      setCursor(panning || (id && carries(id)) ? "grab" : "");
+      const aimed = pickAt(at);
+      const taken = draggedFrom(aimed, selectedId);
+      props.onHover(aimed?.id ?? null, event.clientX, event.clientY);
+      setCursor(panning || (taken && carries(taken)) ? "grab" : "");
       return;
     }
     if (!p.moved && !pastSlop(p.clientX, p.clientY, event.clientX, event.clientY)) return;
@@ -261,7 +280,8 @@ export function FlatRoom(props: FlatRoomProps) {
     pxPerMetre: view.scale,
     x: view.x,
     y: view.y,
-    held: held && { ids: [...held.ids], dx: held.dx, dy: held.dy, turn: 0, pivot: { x: 0, y: 0 } },
+    height: hostRef.current?.clientHeight,
+    held: held && { ids: [...held.ids], dx: held.dx, dy: held.dy, turn: held.turn, pivot: middleOf(config, held.id) ?? { x: 0, y: 0 } },
     strip: null,
     squares,
   };

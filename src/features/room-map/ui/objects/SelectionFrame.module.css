@@ -34,7 +34,7 @@
   }
   /* A 32 px target around a 10 px mark, all but 4 px of it outside the piece; see `handleTargets`. */
   .handle::before { content: ""; position: absolute; top: calc(50% - 16px); left: calc(50% - 16px); width: 32px; height: 32px; }
-  .handle:hover { background: var(--lm-amber); }
+  .handle:hover:not([data-yields]) { background: var(--lm-amber); }
   .n::before { top: var(--front-top, auto); bottom: var(--front-bottom, calc(50% - 4px)); height: var(--front-h, 32px); }
   :is(.ne, .nw)::before { top: auto; bottom: calc(50% - 4px); }
   :is(.s, .se, .sw)::before { top: calc(50% - 4px); }
@@ -85,7 +85,7 @@
   .knob::before { content: ""; position: absolute; inset: -7px; border-radius: 50%; }
   .knob:active { cursor: grabbing; }
   .knob svg { width: 10px; height: 10px; }
-  .knob:hover { background: var(--lm-amber); color: var(--lm-bg); }
+  .knob:hover:not([data-yields]) { background: var(--lm-amber); color: var(--lm-bg); }
 
   @media (forced-colors: active) {
     .frame { outline-color: Highlight; }

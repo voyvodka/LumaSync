@@ -55,6 +55,34 @@ export function placeHeights(strips: readonly (StripMark & { width: number })[],
   return placed;
 }
 
+const NAME_PX = 18;
+const NAME_OFF_PX = 8;
+/** The turn knob over a piece's front, with a gap past it. */
+const KNOB_PX = 29;
+const PAST_KNOB_PX = 7;
+
+export interface NamedPiece {
+  /** Its middle and half what it covers up and down the screen, in pixels. */
+  cy: number;
+  halfY: number;
+  /** Half its depth and its turn in degrees, for one with a knob at its front. */
+  knob: { half: number; turn: number } | null;
+}
+
+/** Where a picked piece's name goes: under it, or over it and its knob where that would be past `floor`. */
+export function placeName({ cy, halfY, knob }: NamedPiece, floor: number): { top: number; over: boolean } {
+  const under = cy + halfY + NAME_OFF_PX;
+  if (under + NAME_PX <= floor) return { top: under, over: false };
+  const up = knob ? (knob.half + KNOB_PX) * Math.cos((knob.turn * Math.PI) / 180) + PAST_KNOB_PX : 0;
+  return { top: cy - Math.max(halfY + NAME_OFF_PX, up) - NAME_PX, over: true };
+}
+
+/** The top of a strip's height that would be past `floor`: before its run, not past the wall. */
+export const heightBefore = ({ points }: Pick<StripMark, "points">, scale: number): number => {
+  const [a, b] = longestLeg(points);
+  return Math.round(Math.max(a.y, b.y) * scale - OFF_PX - CHIP_PX);
+};
+
 /** Where the TV wall's name starts: over its middle, or its nearer end where a strip's height stands there. */
 export function placeWallName(from: number, to: number, width: number, top: number, taken: readonly LabelBox[]): number {
   const box = (left: number): LabelBox => ({ left, top, width, height: 14 });

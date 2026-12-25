@@ -4,7 +4,7 @@ import { isBacklightStrip } from "./backlight";
 import { parseObjectId } from "./objectId";
 import { ROOM_OBJECT_KINDS, type RoomObjectContext } from "./roomObjectKinds";
 
-/** `move`: seen from straight above, where nothing is raised by a drag. */
+/** `move`: what a drag does not raise, which from straight above is nothing at all. */
 export type CarryHint = "turn" | "rise" | "move" | "draw";
 
 export function carryHint(config: RoomMapConfig, selectedId: string | null, ctx: RoomObjectContext): CarryHint | null {
@@ -22,6 +22,10 @@ export function carryHint(config: RoomMapConfig, selectedId: string | null, ctx:
       const strip = config.usbStrips.find((s) => s.stripId === ref.stripId);
       return strip && !strip.locked && !isBacklightStrip(strip, config) ? "rise" : null;
     }
+    // Along its wall alone: how high it is set is its card's.
+    case "window":
+    case "door":
+      return ROOM_OBJECT_KINDS[ref.kind].exists(config, ref) && !ROOM_OBJECT_KINDS[ref.kind].isLocked(config, ref) ? "move" : null;
     case "picture":
       return ROOM_OBJECT_KINDS.picture.exists(config, ref) && !ROOM_OBJECT_KINDS.picture.isLocked(config, ref) ? "rise" : null;
     default:

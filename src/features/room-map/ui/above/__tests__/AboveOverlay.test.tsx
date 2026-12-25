@@ -1,10 +1,10 @@
 // What is drawn over the room from straight above, and what stands round the picked piece.
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { classifyFurniture } from "@/features/room-view/model/furnitureModel";
 import type { AboveFrame } from "@/features/room-view/ui/aboveView";
-import { DEFAULT_ROOM_MAP, type FurniturePlacement, type HueZone, type RoomMapConfig } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, type FurniturePlacement, type HueZone, type RoomMapConfig, type RoomStructure } from "@/shared/contracts/roomMap";
 
 import { aboveMarks, stripMark } from "../../../model/aboveMarks";
 import { resolveRoomFootprint } from "@/shared/contracts/roomMap";
@@ -90,6 +90,104 @@ beforeEach(() => {
   for (const spy of [onHold, onFurnitureChange, onTvChange, onMove]) spy.mockReset();
 });
 
+describe("a press beside the picked piece", () => {
+  const SEEN = ["pointerdown", "pointermove", "pointerup", "pointerleave"] as const;
+  /** The sofa picked, with `there` lying under the pointer, and what the room under it all is told. */
+  function over(there: { id: string; takes: boolean } | null) {
+    const onPassed = vi.fn<() => void>();
+    draw({}, { selected: "furniture-sofa", under: () => there, onPassed });
+    const canvas = document.body.appendChild(document.createElement("canvas"));
+    Object.defineProperty(document, "elementsFromPoint", { configurable: true, value: () => [canvas, document.body] });
+    const told: string[] = [];
+    for (const type of SEEN) canvas.addEventListener(type, (event) => told.push(`${type} ${event.clientX},${event.clientY}${event.shiftKey ? " shift" : ""}`));
+    // A 10 px mark at 100, 100, in a target three times that.
+    const at = (testId: string) => {
+      const el = screen.getByTestId(testId);
+      const mark = el.closest<HTMLElement>("[data-reach]")!;
+      mark.getBoundingClientRect = () => new DOMRect(95, 95, 10, 10);
+      return el;
+    };
+    const press = (el: Element, x: number, y: number, more = {}) => fireEvent.pointerDown(el, { button: 0, clientX: x, clientY: y, pointerId: 1, ...more });
+    return { told, onPassed, at, press };
+  }
+  afterEach(() => {
+    Reflect.deleteProperty(document, "elementsFromPoint");
+    document.querySelector("body > canvas")?.remove();
+  });
+
+  it.each(["frame-handle-e", "frame-rotate", "gap-left"])("is the room's where %s only reaches and something lies there", (testId) => {
+    const { told, onPassed, at, press } = over({ id: "hue-0", takes: true });
+    const el = at(testId);
+    expect(press(el, 112, 100, { shiftKey: true })).toBe(false);
+    expect(told).toEqual(["pointerdown 112,100 shift"]);
+    expect(onPassed).toHaveBeenCalledTimes(1);
+    fireEvent.pointerMove(el, { clientX: 160, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(el, { clientX: 160, clientY: 100, pointerId: 1 });
+    expect(onHold).not.toHaveBeenCalled();
+    expect(onFurnitureChange).not.toHaveBeenCalled();
+    expect(onMove).not.toHaveBeenCalled();
+    expect(screen.getByTestId("gap-left")).not.toHaveFocus();
+  });
+
+  it("is the handle's on its own mark, whatever lies there, and where nothing it is meant for does", () => {
+    const { told, at } = over({ id: "hue-0", takes: true });
+    drag(at("frame-handle-e"), 50, 0);
+    expect(onFurnitureChange).toHaveBeenCalledTimes(1);
+    expect(told).toEqual([]);
+    cleanup();
+    const rug = over({ id: "furniture-rug", takes: false });
+    const el = rug.at("frame-handle-e");
+    rug.press(el, 112, 100);
+    fireEvent.pointerMove(el, { clientX: 162, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(el, { clientX: 162, clientY: 100, pointerId: 1 });
+    expect(onFurnitureChange).toHaveBeenCalledTimes(2);
+    expect(rug.told).toEqual([]);
+  });
+
+  it("goes on to the room as a click when a handle it was on never moved", () => {
+    const click = (x: number, more = {}) => {
+      const el = screen.getByTestId("frame-handle-e");
+      fireEvent.pointerDown(el, { button: 0, clientX: x, clientY: 100, pointerId: 1, ...more });
+      fireEvent.pointerUp(el, { clientX: x, clientY: 100, pointerId: 1, ...more });
+    };
+    const lamp = over({ id: "hue-0", takes: true });
+    lamp.at("frame-handle-e");
+    click(100, { shiftKey: true });
+    expect(lamp.told).toEqual(["pointerdown 100,100 shift", "pointerup 100,100 shift"]);
+    cleanup();
+    // Beside the mark on the bare floor it is a click there; on the mark it is nothing.
+    const floor = over(null);
+    floor.at("frame-handle-e");
+    click(100);
+    expect(floor.told).toEqual([]);
+    click(112);
+    expect(floor.told).toEqual(["pointerdown 112,100", "pointerup 112,100"]);
+    expect(onHold).not.toHaveBeenCalled();
+    // Pulled away and back it was a drag.
+    const el = screen.getByTestId("frame-handle-e");
+    floor.told.length = 0;
+    floor.press(el, 112, 100);
+    fireEvent.pointerMove(el, { clientX: 150, clientY: 100, pointerId: 1 });
+    fireEvent.pointerMove(el, { clientX: 112, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(el, { clientX: 112, clientY: 100, pointerId: 1 });
+    expect(floor.told).toEqual([]);
+  });
+
+  it("says what a press there is on before it is made", () => {
+    const { told, at } = over({ id: "hue-0", takes: true });
+    const el = at("frame-handle-e");
+    fireEvent.pointerMove(el, { clientX: 112, clientY: 100 });
+    expect(told).toEqual(["pointermove 112,100"]);
+    expect(el).toHaveAttribute("data-yields");
+    fireEvent.pointerMove(el, { clientX: 100, clientY: 100 });
+    expect(el).not.toHaveAttribute("data-yields");
+    expect(told).toEqual(["pointermove 112,100", "pointerleave 100,100"]);
+    fireEvent.pointerMove(el, { clientX: 112, clientY: 100 });
+    fireEvent.pointerOut(el, { clientX: 130, clientY: 100 });
+    expect(el).not.toHaveAttribute("data-yields");
+  });
+});
+
 describe("AboveOverlay", () => {
   it("numbers the lights where they stand, rings the one overhead, and says a strip's height", () => {
     draw({ hueChannels: [lamp(0, 0, 0), lamp(1, 0.4, 0)], usbStrips: [STRIP] });
@@ -127,6 +225,36 @@ describe("AboveOverlay", () => {
     show({ ...FRAME, strip: { ...STRIP, mountHeightMeters: 2 }, squares: [{ x: 1, y: 3, picked: true }, { x: 2, y: 3, hollow: true }] });
     expect(document.querySelector('[data-above-height="usb-s"]')).toHaveTextContent("↕ 2.00 m");
     expect([...document.querySelectorAll("[data-square]")].map((s) => s.getAttribute("data-square"))).toEqual(["point", "leg"]);
+  });
+
+  it("takes a window and a door in the hand round the corner with it, its swing too", () => {
+    const structures: RoomStructure[] = [
+      { id: "w", kind: "window", x: 1, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 },
+      { id: "d", kind: "door", x: 3, y: 0, width: 1, heightMeters: 2, hinge: "left", swing: "in" },
+    ];
+    draw({ structures }, { selected: "door-d" });
+    const arc = () => mark("door-d").querySelector("path")!.getAttribute("d");
+    // Hinged on the left as seen from the room, it opens down into it.
+    expect(arc()).toMatch(/^M350 0A100 100 0 0 \d 250 100L250 0$/);
+    expect(mark("door-d").querySelectorAll("path")).toHaveLength(4);
+    show({ ...FRAME, held: { ids: ["door-d"], dx: 2, dy: 2, turn: 90, pivot: { x: 3, y: 0 } } });
+    expect(mark("door-d").style.transform).toContain("rotate(90deg)");
+    expect(mark("window-w").style.transform).toBe("");
+    show({ ...FRAME, held: { ids: ["window-w"], dx: 0.5, dy: 0, turn: 0, pivot: { x: 1, y: 0 } } });
+    expect(mark("window-w").style.transform).toContain("translate(50px, 0px)");
+  });
+
+  it("takes what a turned desk carries round with it, and the screen's own strip as the screen goes: not round", () => {
+    const tv = { x: 1, y: 1.5, width: 1.2, height: 0.1, backlightStripId: "own" };
+    const own = { ...STRIP, stripId: "own", startX: 1, startY: 1.55, endX: 2.2, endY: 1.55, mountHeightMeters: undefined };
+    draw({ usbStrips: [STRIP, own], tvAnchor: tv }, { away: new Map([["usb-own", "Not connected"]]) });
+    const chip = (id: string) => document.querySelector<HTMLElement>(`[data-above-height="${id}"]`)!;
+    show({ ...FRAME, held: { ids: ["furniture-d", "tv", "usb-s"], dx: 0.5, dy: 0, turn: 90, pivot: { x: 2, y: 2 }, aside: { x: 0.2, y: -0.1 } } });
+    expect(mark("usb-s").style.transform).toContain("rotate(90deg)");
+    expect(mark("usb-own").style.transform).toBe("translate(70px, -10px)");
+    expect(chip("usb-own").style.transform).toBe("translate(70px, -10px)");
+    // It runs down now, 1 m left of the desk's middle and from 1 m to 3 m: its height stands to the right of that.
+    expect([chip("usb-s").style.transform, chip("usb-s").style.left, chip("usb-s").style.top]).toEqual(["translate(50px, 0px)", "109px", "190px"]);
   });
 
   // The room is built again a few times a second under a held key, and a number stood where its lamp was not yet.
@@ -189,6 +317,44 @@ describe("AbovePicked", () => {
     expect(["left", "right", "top", "bottom"].map((side) => (screen.getByTestId(`gap-${side}`) as HTMLInputElement).value)).toEqual(["2.00", "2.00", "2.00", "1.00"]);
   });
 
+  // At the front wall the key hint and the dock lay over both.
+  it("keeps its name and the distance under it off what stands at the foot of the view", () => {
+    pick();
+    const name = () => screen.getByText(/^furniture-sofa · 1/);
+    const below = () => document.querySelector<HTMLElement>('span[data-gap="bottom"]')!;
+    const at = () => [name().style.top, below().style.top];
+    const far = at();
+    // It ends 330 px down the view, and the words over the dock begin 120 px from its foot.
+    show({ ...FRAME, height: 600 });
+    expect(at()).toEqual(far);
+    expect(far[0]).toBe("308px");
+    show({ ...FRAME, height: 480 });
+    expect(at()).toEqual(["308px", "268px"]);
+    show({ ...FRAME, height: 470 });
+    expect(at()).toEqual(["146px", "268px"]);
+    // Turned right round, its knob is no longer in the way there.
+    cleanup();
+    pick({ furniture: [{ ...SOFA, rotation: 180 }] });
+    show({ ...FRAME, height: 470 });
+    expect(name().style.top).toBe("174px");
+    // Over it, the name has the distance there move up.
+    cleanup();
+    pick({ furniture: [{ ...SOFA, y: 0.9 }] });
+    const above = () => document.querySelector<HTMLElement>('span[data-gap="top"]')!.style.top;
+    expect(above()).toBe("34px");
+    show({ ...FRAME, height: 360 });
+    expect([name().style.top, above()]).toEqual(["36px", "10px"]);
+  });
+
+  it("has the height of a strip on the front wall past that wall, and in the room where the view's foot is there", () => {
+    draw({ usbStrips: [{ ...STRIP, startY: 3.99, endY: 3.99 }] });
+    const top = () => document.querySelector<HTMLElement>('[data-above-height="usb-s"]')!.style.top;
+    show({ ...FRAME, height: 620 });
+    expect(top()).toBe("414px");
+    show({ ...FRAME, height: 540 });
+    expect(top()).toBe("370px");
+  });
+
   it("moves it by a distance typed, and names what that is to", () => {
     pick({ furniture: [SOFA, { ...SOFA, id: "t", x: 0.5, width: 0.5 }] });
     const field = screen.getByRole("spinbutton", { name: "roomMap:above.toPiece furniture-t" });
@@ -210,6 +376,22 @@ describe("AbovePicked", () => {
     fireEvent.pointerUp(handle, { clientX: 150, clientY: 100, pointerId: 1 });
     expect(onHold).toHaveBeenLastCalledWith("furniture-sofa", null);
     expect(onFurnitureChange.mock.calls).toEqual([[{ ...SOFA, width: 1.5 }]]);
+  });
+
+  it("turns it about where its middle was as the knob was taken, and has what stands on it go round, not as it is sized", () => {
+    pick();
+    const frame = screen.getByTestId("selection-frame");
+    const knob = screen.getByTestId("frame-rotate");
+    frame.getBoundingClientRect = () => new DOMRect(200, 200, 100, 100);
+    fireEvent.pointerDown(knob, { button: 0, clientX: 250, clientY: 180, pointerId: 1 });
+    // Beside a wall it slides off it as it turns, and its middle with it.
+    frame.getBoundingClientRect = () => new DOMRect(320, 200, 100, 100);
+    fireEvent.pointerMove(knob, { clientX: 350, clientY: 250, pointerId: 1 });
+    expect(onHold).toHaveBeenLastCalledWith("furniture-sofa", expect.objectContaining({ turn: expect.closeTo(Math.PI / 2), rides: true }));
+    fireEvent.pointerUp(knob, { clientX: 350, clientY: 250, pointerId: 1 });
+    expect(onFurnitureChange).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ rotation: 90 }));
+    drag(screen.getByTestId("frame-handle-e"), 30, 0, false);
+    expect(onHold.mock.lastCall![1]).not.toHaveProperty("rides");
   });
 
   it("gives a locked piece neither handles nor fields, only what there is to read", () => {
@@ -234,6 +416,13 @@ describe("AbovePicked", () => {
     expect(document.querySelector('span[data-gap="left"]')).toHaveTextContent("2.50 m");
     expect(screen.queryByTestId("gap-left")).toBeNull();
     expect(screen.queryByTestId("frame-handle-e")).toBeNull();
+  });
+
+  it("keeps the screen's frame facing the room on a desk that is turned", () => {
+    pick({ tvAnchor: { x: 1, y: 1.5, width: 1.2, height: 0.1 } }, "tv");
+    show({ ...FRAME, held: { ids: ["furniture-d", "tv"], dx: 0.5, dy: 0, turn: 90, pivot: { x: 2, y: 2 }, aside: { x: 0.2, y: 0 } } });
+    const frame = screen.getByTestId("selection-frame").style;
+    expect([frame.left, frame.top, frame.transform]).toEqual(["170px", "150px", "rotate(0deg)"]);
   });
 
   it("names a strip with its port, and leaves the words to its square while one is dragged", () => {

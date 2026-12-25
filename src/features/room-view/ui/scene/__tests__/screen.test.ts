@@ -69,6 +69,20 @@ describe("buildScreen — the picture", () => {
     expect(drawn(built).picture).toBe(0);
   });
 
+  it("throws no light on the wall from a strip that cannot be lit, with the picture on as before", () => {
+    const built = build();
+    const lights = () => {
+      const shader = { uniforms: {} as Record<string, { value: unknown }>, vertexShader: "", fragmentShader: "" };
+      built.panel.material.onBeforeCompile(shader as never, null as never);
+      return [(shader.uniforms.lmStrip!.value as Vector4).w, (shader.uniforms.lmShow!.value as Vector4).x];
+    };
+    built.paint(0xff2000, 1);
+    const [, picture] = lights();
+    expect(lights()).toEqual([1, picture]);
+    built.paint(0xff2000, 1, undefined, 0, undefined, false);
+    expect(lights()).toEqual([0, picture]);
+  });
+
   it("runs a palette across the picture and dims it with the mode's level", () => {
     const built = build();
     built.paint(0x00ff00, 1, [0xff0000, 0x00ff00, 0x0000ff]);

@@ -37,11 +37,11 @@ vi.mock("@/features/persistence/shellStore", () => ({
   },
 }));
 
-const room = vi.hoisted(() => ({ props: null as RoomView3DProps | null, azimuth: Math.PI / 4, holdZone: vi.fn<RoomDropTarget["holdZone"]>(), holdPiece: vi.fn<RoomDropTarget["holdPiece"]>(), stay: vi.fn<RoomDropTarget["stay"]>(), holdPlan: vi.fn<RoomDropTarget["holdPlan"]>() }));
+const room = vi.hoisted(() => ({ props: null as RoomView3DProps | null, azimuth: Math.PI / 4, holdZone: vi.fn<RoomDropTarget["holdZone"]>(), holdPiece: vi.fn<RoomDropTarget["holdPiece"]>(), stay: vi.fn<RoomDropTarget["stay"]>(), holdPlan: vi.fn<RoomDropTarget["holdPlan"]>(), pieceAt: vi.fn<RoomDropTarget["pieceAt"]>(() => null) }));
 vi.mock("@/features/room-view/ui/RoomView3DHost", () => ({
   RoomView3DHost: (props: RoomView3DProps) => {
     room.props = props;
-    if (props.dropRef) props.dropRef.current = { azimuth: () => room.azimuth, holdZone: room.holdZone, holdPiece: room.holdPiece, stay: room.stay, holdPlan: room.holdPlan } as unknown as RoomDropTarget;
+    if (props.dropRef) props.dropRef.current = { azimuth: () => room.azimuth, holdZone: room.holdZone, holdPiece: room.holdPiece, stay: room.stay, holdPlan: room.holdPlan, pieceAt: room.pieceAt } as unknown as RoomDropTarget;
     return <div data-testid="room-view-3d" />;
   },
 }));
@@ -266,7 +266,7 @@ describe("RoomMapEditor in 3D — several pieces at once", () => {
     }
   });
 
-  it("picks a window alone, which goes nowhere with the rest", async () => {
+  it("picks a window alone, which is built into its wall", async () => {
     await open({ structures: [{ id: "w", kind: "window", x: 3, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 }] });
     pick("window-w", true);
     expect([room.props!.group, room.props!.selectedId]).toEqual([null, "window-w"]);
@@ -622,6 +622,14 @@ describe("RoomMapEditor — a strip that is not there to be lit", () => {
     expect(document.querySelector('[data-above-height="usb-out"]')).toHaveTextContent(/^↕ 0.50 m$/);
   });
 
+  it("is drawn dark in the room of either face", async () => {
+    act(() => lightsStore.ingest(now()));
+    await openEdit({ usbStrips: strips });
+    expect([...room.props!.unlit!]).toEqual(["usb-out", "usb-mute"]);
+    await act(async () => screen.getByRole("radio", { name: "roomMap:face.view" }).click());
+    expect([...room.props!.unlit!]).toEqual(["usb-out", "usb-mute"]);
+  });
+
   it("is told by its name under the pointer in 3D, and by the screen it lights", async () => {
     act(() => lightsStore.ingest(now()));
     await openEdit({ furniture: [SOFA], usbStrips: strips, tvAnchor: { x: 1, y: 0, width: 1.2, height: 0.1, backlightStripId: "out" } });
@@ -905,10 +913,11 @@ describe("RoomMapEditor from straight above", () => {
   });
 
   it("carries whatever is not locked, and hints at no raising", async () => {
-    const root = await openEdit({ furniture: [SOFA, { ...SOFA, id: "bed", locked: true }], tvAnchor: { x: 1, y: 0, width: 1.2, height: 0.08 } });
+    const window_ = { id: "w", kind: "window" as const, x: 3, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 };
+    const root = await openEdit({ furniture: [SOFA, { ...SOFA, id: "bed", locked: true }], tvAnchor: { x: 1, y: 0, width: 1.2, height: 0.08 }, structures: [window_, { ...window_, id: "l", x: 5, y: 2, locked: true }] });
     await press(root, "t");
     const may = room.props!.canCarry!;
-    expect([may(SOFA_ID), may(furnitureObjectId("bed")), may("tv"), may("window-w")]).toEqual([true, false, true, false]);
+    expect([may(SOFA_ID), may(furnitureObjectId("bed")), may("tv"), may("window-w"), may("window-l")]).toEqual([true, false, true, true, false]);
     act(() => room.props!.onPick?.("tv"));
     expect(screen.getByTestId("carry-hint").dataset.hint).toBe("move");
     await press(root, "t");
@@ -928,6 +937,20 @@ describe("RoomMapEditor from straight above", () => {
     expect(document.querySelector('[data-above="hue-0"]')).toHaveTextContent("3");
     expect(room.props!.onAim!({ x: 2.5, y: 2 }, 100)).toEqual({ id: hueChannelObjectId(0) });
     expect(room.props!.onAim!({ x: 1, y: 1 }, 100)).toBeNull();
+  });
+
+  it("marks every light and strip of a group, not the one picked last alone", async () => {
+    const light = (channelIndex: number, x: number) => ({ channelIndex, channelId: channelIndex, entertainmentAreaId: "area", x, y: 0, z: 0 });
+    const strip = (stripId: string, y: number) => ({ stripId, startX: 1, startY: y, endX: 3, endY: y, ledCount: 60, mountHeightMeters: 0.5 });
+    await from({ hueChannels: [light(0, -0.5), light(1, 0), light(2, 0.5)], usbStrips: [strip("a", 3), strip("b", 3.5)] });
+    act(() => room.props!.onPick?.(hueChannelObjectId(0)));
+    for (const id of [hueChannelObjectId(1), "usb-a"]) act(() => room.props!.onPick?.(id, true));
+    const picked = (id: string) => {
+      const mark = document.querySelector(`[data-above="${id}"]:not([data-ring])`)!;
+      return mark.hasAttribute("data-picked") || mark.querySelector('path[stroke-width="10"]') !== null;
+    };
+    expect([0, 1, 2].map((i) => picked(hueChannelObjectId(i)))).toEqual([true, true, false]);
+    expect(["usb-a", "usb-b"].map(picked)).toEqual([true, false]);
   });
 
   it("sizes the picked piece in the room as its handle goes, in one step to undo", async () => {
@@ -1019,6 +1042,54 @@ describe("RoomMapEditor from straight above", () => {
     expect(room.props!.config.footprint).toBeUndefined();
     await user.keyboard("{Control>}z{/Control}");
     expect(room.props!.config.footprint).toBeDefined();
+  });
+
+  // The keys were dead after each of them, and Space pressed it again.
+  it.each([
+    ["the card's turn", "roomMap:contextMenu.rotate"],
+    ["undo", "roomMap:toolbar.undo"],
+    ["redo", "roomMap:toolbar.redo"],
+    ["closer", "roomMap:zoomControl.in"],
+    ["the whole room", "roomMap:view.resetCamera"],
+  ])("leaves the keys to the room after %s was pressed by the pointer, and to the button after a key", async (_, name) => {
+    const root = await from({ furniture: [SOFA] });
+    const user = userEvent.setup();
+    act(() => room.props!.onPick?.(SOFA_ID));
+    const button = screen.getAllByRole("button", { name })[0]!;
+    await user.click(button);
+    expect(document.activeElement).toBe(root);
+    act(() => button.focus());
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("keeps the focus on a button that opens something, however it is pressed", async () => {
+    await from({ furniture: [SOFA] });
+    const user = userEvent.setup();
+    act(() => room.props!.onPick?.(SOFA_ID));
+    await user.click(screen.getByTestId("dock-more"));
+    expect(screen.getByTestId("dock-more")).toHaveAttribute("aria-expanded", "true");
+    expect(document.activeElement).not.toBe(document.querySelector(".lm-room-editor"));
+  });
+
+  // Every press beside a picked sofa was its handle's, and the lamp there could not be picked.
+  it("gives a press where a handle only reaches to what lies there, but for what the piece stands on", async () => {
+    const root = await from({ furniture: [SOFA, { id: "rug", type: "rug", x: 1, y: 1, width: 3, height: 3 }], hueChannels: [{ channelIndex: 0, x: 0, y: 0, z: 0 }] });
+    act(() => room.props!.onPick?.(SOFA_ID));
+    const canvas = screen.getByTestId("room-view-3d").appendChild(document.createElement("canvas"));
+    Object.defineProperty(document, "elementsFromPoint", { configurable: true, value: () => [canvas] });
+    const pressed = vi.fn<(event: Event) => void>();
+    canvas.addEventListener("pointerdown", pressed);
+    const handle = screen.getByTestId("frame-handle-e");
+    const press = () => fireEvent.pointerDown(handle, { button: 0, clientX: 12, clientY: 0, pointerId: 1 });
+    for (const [there, taken] of [[SOFA_ID, 0], ["furniture-rug", 0], ["hue-0", 1]] as const) {
+      room.pieceAt.mockReturnValue(there);
+      press();
+      expect(pressed).toHaveBeenCalledTimes(taken);
+    }
+    expect(document.activeElement).toBe(root);
+    room.pieceAt.mockReturnValue(null);
+    Reflect.deleteProperty(document, "elementsFromPoint");
   });
 
   it("opens the piece's own menu from its marks, not the window's, and none from the notch's", async () => {

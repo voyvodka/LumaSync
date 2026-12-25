@@ -20,8 +20,10 @@ export interface Liftable {
 
 export interface LiftedPiece {
   /** What stands on the piece or under it and moves with it: a desk's monitor, which keeps facing the
-   *  room, and its speakers and computer, which turn round the desk with it. */
+   *  room, and its speakers, its computer and a strip along its edge, which turn round the desk with it. */
   riders: readonly string[];
+  /** How far aside the monitor stands of its place beside the desk's middle, turned as it is now. */
+  aside(): { x: number; y: number };
   /** Where it was built, in the scene. */
   pivot: { readonly x: number; readonly z: number };
   moveTo(x: number, z: number): void;
@@ -100,8 +102,9 @@ function copySpan({ mesh, start, count }: Span): BufferGeometry {
   return copy;
 }
 
-/** Copied out and collapsed onto the origin, a zero-area point, so nothing is rebuilt while carried. */
-export function liftPiece(home: Scene, piece: Liftable, riders: ReadonlyMap<string, Liftable> = new Map()): LiftedPiece {
+/** Copied out and collapsed onto the origin, a zero-area point, so nothing is rebuilt while carried. `screenAside`: how
+ *  far a screen among the riders goes aside at a turn, on the plan. */
+export function liftPiece(home: Scene, piece: Liftable, riders: ReadonlyMap<string, Liftable> = new Map(), screenAside: (radians: number) => { x: number; y: number } = () => ({ x: 0, y: 0 })): LiftedPiece {
   let scene = home;
   const carried = [...riders].map(([id, rider]) => ({ id, rider, lifted: liftPiece(scene, rider) }));
   const pivot = new Group();
@@ -136,15 +139,18 @@ export function liftPiece(home: Scene, piece: Liftable, riders: ReadonlyMap<stri
     pivot.position.set(piece.pivot.x + dx, 0, piece.pivot.z + dz);
     pivot.rotation.y = 0 - turned;
     for (const { id, rider, lifted } of carried) {
-      const by = id === TV_ANCHOR_OBJECT_ID ? 0 : turned;
+      const screen = id === TV_ANCHOR_OBJECT_ID;
+      const by = screen ? 0 : turned;
+      const aside = screen ? screenAside(turned) : { x: 0, y: 0 };
       const [x, z] = [rider.pivot.x - piece.pivot.x, rider.pivot.z - piece.pivot.z];
       const [c, s] = [Math.cos(by), Math.sin(by)];
-      lifted.moveTo(piece.pivot.x + dx + x * c - z * s, piece.pivot.z + dz + x * s + z * c);
+      lifted.moveTo(piece.pivot.x + dx + aside.x + x * c - z * s, piece.pivot.z + dz + aside.y + x * s + z * c);
       lifted.turnTo(by);
     }
   };
   return {
     riders: carried.map(({ id }) => id),
+    aside: () => screenAside(turned),
     pivot: { x: piece.pivot.x, z: piece.pivot.z },
     moveTo(x, z) {
       [dx, dz] = [x - piece.pivot.x, z - piece.pivot.z];
