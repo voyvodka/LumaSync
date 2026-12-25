@@ -67,6 +67,12 @@ Do these with the window closed unless the line says otherwise.
       icon is hollow and has no dot.
 - [ ] On a first start the line says "No light connected · Add a Light" and leads to Devices, without a dot.
 - [ ] The dot is easy to see at 100 % scale on a dark and on a light taskbar, and in the Mac's menu bar.
+- [ ] Windows, with the dot there: Settings → Personalisation → Colours → "Custom", and "Choose your default Windows mode"
+      from Dark to Light and back. The dot turns from white to black and back at once, in the taskbar and in the list
+      behind ^. "Choose your default app mode" alone changes nothing.
+- [ ] Windows, the same with Accessibility → Contrast themes: the dot is white under Aquatic, Dusk and Night sky and black
+      under Desert, whichever mode was on before, and right again once the theme is "None". Write down what the taskbar's
+      background is under each.
 - [ ] Open the menu, let the line come or go meanwhile: nothing moves under the pointer until it is closed.
 - [ ] "Turn Lights Off" switches them off and then reads "Turn Lights On", which brings the last mode back.
 - [ ] With a mode on the strip alone, open the menu and unplug the strip while it stays open: no line changes in the
