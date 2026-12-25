@@ -238,6 +238,13 @@ fn hide_to_tray<R: Runtime>(window: &tauri::Window<R>) {
     });
 }
 
+/// The page that held these went without a word.
+fn main_page_loads_anew<R: Runtime>(app: &AppHandle<R>) {
+    tray::page_leaves(app);
+    app_light::page_leaves(app);
+    commands::room_feed::page_leaves(app, "the page is loaded anew");
+}
+
 /// Hides the window behind its tray icon, or minimises it where there is none to bring it back.
 fn put_away<R: Runtime>(window: &tauri::Window<R>, has_tray: bool) {
     if !has_tray {
@@ -637,9 +644,7 @@ pub fn run() {
             }
             match payload.event() {
                 tauri::webview::PageLoadEvent::Started => {
-                    tray::page_leaves(webview.app_handle());
-                    app_light::page_leaves(webview.app_handle());
-                    commands::room_feed::page_leaves(webview.app_handle(), "the page is loaded anew");
+                    main_page_loads_anew(webview.app_handle());
                 }
                 tauri::webview::PageLoadEvent::Finished => startup_timing::mark_page_loaded(),
             }

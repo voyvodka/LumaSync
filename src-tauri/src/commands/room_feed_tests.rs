@@ -18,6 +18,7 @@ use crate::commands::lighting_mode::{
     TEST_PORT,
 };
 use crate::commands::local_outputs::LocalOutputRegistry;
+use crate::commands::window_visibility;
 
 const SECOND: &str = "COM-B";
 /// Of `calibration_for_tests`.
@@ -300,20 +301,26 @@ fn a_frame_that_repeats_the_last_one_is_sent_once() {
     assert!(!changed);
 }
 
-/// The window hidden and the page loaded anew: the page may say nothing of it.
+/// The window hidden or minimised, and the page loaded anew: the page may say nothing of either.
 #[test]
 fn a_feed_ends_when_the_page_goes_whatever_the_page_says() {
     let rig = two_strips();
-    let page = Page::default();
+    let app = rig.handle();
     choose(&rig, mode(LightingModeKind::Ambilight));
-    look(&rig, &page);
-    assert!(rig.state().room.every().is_some());
+    let ends_by = |leaves: &dyn Fn()| {
+        look(&rig, &Page::default());
+        assert!(rig.state().room.every().is_some());
+        leaves();
+        assert_eq!(rig.state().room.every(), None);
+        refresh(&app);
+        assert_eq!(rig.state().room.every(), None, "a refresh opens nothing");
+    };
+    ends_by(&|| assert!(!window_visibility::note(&app, false).visible));
+    ends_by(&|| crate::main_page_loads_anew(&app));
 
-    page_leaves(&rig.handle(), "the window is not on screen");
-
-    assert_eq!(rig.state().room.every(), None);
-    refresh(&rig.handle());
-    assert_eq!(rig.state().room.every(), None, "a refresh opens nothing");
+    look(&rig, &Page::default());
+    window_visibility::note(&app, true);
+    assert!(rig.state().room.every().is_some(), "somebody sees it");
 }
 
 #[test]

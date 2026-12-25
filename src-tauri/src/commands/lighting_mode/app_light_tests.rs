@@ -741,7 +741,7 @@ fn nothing_starts_or_ends_while_a_test_has_the_lights() {
 /// LED Setup and an edit are held by the page, which can go without a word.
 #[test]
 fn what_the_page_holds_ends_with_the_page() {
-    use crate::app_light::{hold_app_lights, page_leaves};
+    use crate::app_light::hold_app_lights;
     use crate::commands::preview::session::{hold_preview, HoldPreviewPayload};
     let rig = rig();
     let last = |rig: &Rig| apps(rig).heard_for_tests().pop();
@@ -759,7 +759,7 @@ fn what_the_page_holds_ends_with_the_page() {
     led_setup(true);
     hold_app_lights(rig.handle(), true);
     assert_eq!(last(&rig).as_deref(), Some("Hold(SceneEdit)"));
-    page_leaves(&rig.handle());
+    crate::main_page_loads_anew(&rig.handle());
     let heard = apps(&rig).heard_for_tests();
     assert_eq!(
         heard[heard.len() - 2..],

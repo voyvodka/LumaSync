@@ -3,7 +3,7 @@
 //! was due, not on how many came before it. So a clock read or a wait more changes no line; only what
 //! is sent, and when, does.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::fmt::Display;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -243,10 +243,14 @@ struct Lights {
     hue: bool,
     /// The app's page draws the room meanwhile, and gets these frames.
     looked_at: Option<Frames>,
+    /// The packet each serial port was sent last.
+    last: Packets,
 }
 
 /// What the room was given, in the order it came.
 type Frames = Arc<Mutex<Vec<Vec<u8>>>>;
+
+type Packets = Arc<Mutex<HashMap<String, Vec<u8>>>>;
 
 fn layout(top: u16, right: u16, bottom: u16, left: u16) -> LedCalibrationConfig {
     LedCalibrationConfig {
@@ -505,7 +509,7 @@ impl WorkerTime for Stage {
 }
 
 /// The serial ports, named as their lines are.
-struct Ports(Arc<Stage>);
+struct Ports(Arc<Stage>, Packets);
 
 impl LedPacketSender for Ports {
     fn send(&self, port_name: &str, packet: &[u8]) -> Result<(), LedOutputError> {
@@ -513,6 +517,8 @@ impl LedPacketSender for Ports {
         if !running.is_over() {
             let line = running.moment(port_name);
             running.page.sent(line, packet);
+            let mut last = self.1.lock().unwrap();
+            last.insert(port_name.to_string(), packet.to_vec());
         }
         Ok(())
     }
@@ -611,7 +617,10 @@ fn perform(page: Page, lights: &Lights, (script, shows): (Script, Shows)) -> Pag
         (None, _) => Box::new(Drawn(Arc::clone(&stage))),
     };
     let worker = start_ambilight_worker(
-        LedOutputBridge::from_sender(Arc::new(Ports(Arc::clone(&stage)))),
+        LedOutputBridge::from_sender(Arc::new(Ports(
+            Arc::clone(&stage),
+            Arc::clone(&lights.last),
+        ))),
         lights.strips.clone(),
         settings,
         source,
@@ -789,6 +798,7 @@ fn a_room_that_is_looked_at_changes_nothing_of_what_the_lights_are_sent() {
     let device = seen(Lights::wled(WledProtocol::Ddp, 60));
     let two = seen(two_strips());
     let watched = [&beside, &device, &two].map(|lights| lights.looked_at.clone().unwrap());
+    let (room, sent) = (Arc::clone(&watched[2]), Arc::clone(&two.last));
 
     hold_to_the_recording([
         every_mode("hue-beside-usb", beside),
@@ -802,4 +812,34 @@ fn a_room_that_is_looked_at_changes_nothing_of_what_the_lights_are_sent() {
         let count = |frame: &[u8]| u32::from_le_bytes(frame[8..12].try_into().unwrap());
         assert!(frames.iter().all(|frame| count(frame) == leds));
     }
+
+    let room = room.lock().unwrap();
+    shows_what_two_strips_are_sent(room.last().unwrap(), &sent.lock().unwrap());
+}
+
+/// At rest, each LED of `two_strips` as the page draws it against the light its strip was told to make: the
+/// first 60 of the strip above, the next 40 of the one down the sides, in the brightness and the colour
+/// correction the script ends with.
+fn shows_what_two_strips_are_sent(frame: &[u8], sent: &HashMap<String, Vec<u8>>) {
+    let part = |byte: u8| f32::from(byte) / 255.0;
+    // The first carries its brightness beside its pixels, and follows the colour order of the mode.
+    let above = &sent["above"];
+    let brightness = part(above[2]);
+    let above = above[5..185].as_chunks::<3>().0.iter();
+    let above = above.map(|&[g, r, b]| [r, g, b].map(|byte| part(byte) * brightness));
+    let sides = sent["sides"][6..].as_chunks::<3>().0.iter();
+    let sides = sides.map(|&[b, r, g]| [r, g, b].map(part));
+    let sent: Vec<[f32; 3]> = above.chain(sides).collect();
+    let drawn = frame[16..].as_chunks::<3>().0.iter();
+    let drawn: Vec<[f32; 3]> = drawn
+        .map(|led| led.map(|byte| part(byte).powf(2.2)))
+        .collect();
+    assert_eq!((drawn.len(), sent.len()), (100, 100));
+    let furthest = drawn
+        .iter()
+        .zip(&sent)
+        .flat_map(|(drawn, sent)| [0, 1, 2].map(|c| (drawn[c] - sent[c]).abs()))
+        .fold(0.0, f32::max);
+    // Both are whole bytes, and a strip shares out what a byte leaves over among its LEDs.
+    assert!(furthest < 2.0 / 255.0, "{furthest} apart");
 }
