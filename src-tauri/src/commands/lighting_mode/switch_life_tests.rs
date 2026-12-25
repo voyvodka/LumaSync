@@ -331,9 +331,7 @@ impl World {
                 "lit": (!moves).then(|| self.ports.lit(port)),
             })
         };
-        let mut saved = rig.app.state::<ShellStateStore>().snapshot().state.unwrap();
-        // The turn of a mode that was only pressed writes the looks of the others too.
-        saved.remove("ledPreviewBar");
+        let saved = rig.app.state::<ShellStateStore>().snapshot().state.unwrap();
         json!({
             "runs": running.kind,
             "on": running.targets,
