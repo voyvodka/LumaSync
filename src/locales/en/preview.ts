@@ -29,6 +29,8 @@ export default {
       latency: "Latency",
     },
     stop: "Stop {{name}}",
+    playing: "Your lights show this",
+    stopPlaying: "Stop",
   },
   latency: {
     label: "Pipeline delay",
@@ -43,7 +45,6 @@ export default {
     PREVIEW_SCENE_NO_OUTPUT: "Nothing to light: connect a strip or WLED panel, or start Hue first.",
     PREVIEW_SCENE_CAPTURE_DENIED: "Screen recording is off, so Ambilight cannot see the picture.",
     PREVIEW_SCENE_START_FAILED: "The picture could not start. Your lights are as they were.",
-    PREVIEW_SCENE_TEST_PATTERN_ACTIVE: "A test is running in LED Setup or Devices. Stop it first.",
     PREVIEW_DISPLAY_NOT_FOUND: "The screen the picture would be on is gone.",
     PREVIEW_RESTORE_FAILED: "Your lights could not go back to their mode.",
   },

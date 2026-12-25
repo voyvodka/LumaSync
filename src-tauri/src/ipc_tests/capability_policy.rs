@@ -29,7 +29,6 @@ const BUNDLE_WINDOWS: [bool; 5] = [true, true, true, false, true];
 const MAIN_AND_POPUP: [bool; 5] = [true, true, false, false, false];
 const MAIN_ONLY: [bool; 5] = [true, false, false, false, false];
 const POPUP_ONLY: [bool; 5] = [false, true, false, false, false];
-const POPUP_AND_SCENE: [bool; 5] = [false, true, false, false, true];
 const ALL_BUT_THE_TWIN: [bool; 5] = [true, true, false, false, true];
 const TWIN_ONLY: [bool; 5] = [false, false, true, false, false];
 const NO_WINDOW: [bool; 5] = [false; 5];
@@ -135,8 +134,8 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("expand_preview_bar", POPUP_ONLY),
     ("set_preview_scene_brightness", POPUP_ONLY),
     ("set_preview_scene_black_borders", POPUP_ONLY),
-    // A press on the scene itself and on its tile.
-    ("stop_preview_scene", POPUP_AND_SCENE),
+    // A press on the scene itself, on its tile, and on the app's card.
+    ("stop_preview_scene", ALL_BUT_THE_TWIN),
     // The switch says whether the session is on, the scene draws what it names.
     ("get_preview_session", ALL_BUT_THE_TWIN),
     // The twin's one command: its frames.

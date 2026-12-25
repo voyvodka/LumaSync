@@ -123,6 +123,7 @@
     "allow-close-preview",
     "allow-get-preview-session",
     "allow-hold-preview",
+    "allow-stop-preview-scene",
     "allow-check-for-update",
     "allow-download-and-install-update",
     "allow-get-launch-context",

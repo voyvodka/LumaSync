@@ -15,6 +15,7 @@ use super::outputs::{
     dark_while_away, join_local_sink, power_off_left_wled_blocking, restore_payload_for,
 };
 use super::preview::build_twin_sink;
+use super::preview_scene::stop_scene_lighting;
 use super::runtime::LightingRuntimeState;
 use super::snapshot;
 use super::strip_set::{strips_from, StripSet};
@@ -43,7 +44,6 @@ const LED_TEST_PATTERN_STOPPED: &str = "LED_TEST_PATTERN_STOPPED";
 const LED_TEST_PATTERN_INVALID_PARAMS: &str = "LED_TEST_PATTERN_INVALID_PARAMS";
 const LED_TEST_PATTERN_NO_CALIBRATION: &str = "LED_TEST_PATTERN_NO_CALIBRATION";
 const LED_TEST_PATTERN_RUNTIME_ERROR: &str = "LED_TEST_PATTERN_RUNTIME_ERROR";
-const LED_TEST_PATTERN_SCENE_ACTIVE: &str = "LED_TEST_PATTERN_SCENE_ACTIVE";
 
 /// Aspect (width / height) of the display the strip surrounds, used to weight
 /// the synthetic frame's perimeter. The one the light comes from, where the twin
@@ -191,15 +191,6 @@ fn start_led_test_pattern_blocking<R: Runtime>(
     let hue_runtime_state = app.state::<HueRuntimeStateStore>();
     let telemetry_state = app.state::<RuntimeTelemetryState>();
     let preview_session = app.state::<PreviewSessionState>();
-    // The scene owns the lights; its stop restores the mode a test would
-    // record as its own prior.
-    if runtime_state.scene_active() {
-        return Ok(not_started(
-            LED_TEST_PATTERN_SCENE_ACTIVE,
-            "A preview scene is running; stop it first.",
-            None,
-        ));
-    }
     if dark_while_away(app) {
         return Ok(not_started(
             LED_TEST_PATTERN_RUNTIME_ERROR,
@@ -300,6 +291,8 @@ fn start_led_test_pattern_blocking<R: Runtime>(
         ));
     }
 
+    make_way_for_a_test(app)?;
+
     // Capture the live mode to restore on stop — but never overwrite a real
     // prior mode with a test mode if we are already previewing.
     {
@@ -331,6 +324,17 @@ fn start_led_test_pattern_blocking<R: Runtime>(
         &result.status,
         preview_only,
     ))
+}
+
+/// The test was pressed last, so a playing scene ends. Its mode comes back first: that is
+/// the one the test's own stop restores.
+pub(super) fn make_way_for_a_test<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    if !app.state::<LightingRuntimeState>().scene_active() {
+        return Ok(());
+    }
+    stop_scene_lighting(app)?;
+    crate::commands::preview::scene_superseded(app);
+    Ok(())
 }
 
 /// What a start tells the window that asked, once the pattern was applied.

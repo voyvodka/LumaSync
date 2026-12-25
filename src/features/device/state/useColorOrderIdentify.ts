@@ -20,9 +20,7 @@ export type IdentifyFailure =
   /** The probe rendered to the preview only — no strip received it. */
   | "notSending"
   | "noCalibration"
-  /** An LED preview scene owns the lights. */
-  | "sceneActive"
-  /** Rust ended the probe while it asked: a lock, an unplug, a mode chosen elsewhere. */
+  /** Rust ended the probe while it asked: a lock, an unplug, a mode or a test picture chosen elsewhere. */
   | "ended"
   | "startFailed"
   | "saveFailed"
@@ -91,8 +89,6 @@ function probeStartFailure(result: LedTestPatternResult): IdentifyFailure | null
       return "notSending";
     case LED_TEST_STATUS.PATTERN_NO_CALIBRATION:
       return "noCalibration";
-    case LED_TEST_STATUS.PATTERN_SCENE_ACTIVE:
-      return "sceneActive";
     default:
       return "startFailed";
   }

@@ -32,6 +32,8 @@ const preview: Catalogue<typeof enPreview> = {
       latency: "Gecikme",
     },
     stop: "{{name}} resmini durdur",
+    playing: "Işıklar bunu gösteriyor",
+    stopPlaying: "Durdur",
   },
   latency: {
     label: "İşlem gecikmesi",
@@ -46,7 +48,6 @@ const preview: Catalogue<typeof enPreview> = {
     PREVIEW_SCENE_NO_OUTPUT: "Yakacak bir şey yok: bir şerit ya da WLED paneli bağla veya önce Hue'yu başlat.",
     PREVIEW_SCENE_CAPTURE_DENIED: "Ekran kaydı kapalı, bu yüzden Ambilight resmi göremiyor.",
     PREVIEW_SCENE_START_FAILED: "Resim başlatılamadı. Işıkların olduğu gibi.",
-    PREVIEW_SCENE_TEST_PATTERN_ACTIVE: "LED Kurulumu'nda ya da Cihazlar'da bir test çalışıyor. Önce onu durdur.",
     PREVIEW_DISPLAY_NOT_FOUND: "Resmin açılacağı ekran artık yok.",
     PREVIEW_RESTORE_FAILED: "Işıkların önceki moduna dönemedi.",
   },

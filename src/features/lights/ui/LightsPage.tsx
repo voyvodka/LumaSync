@@ -7,6 +7,8 @@ import { usePreference } from "@/features/persistence/preferences";
 import { outputAvailability } from "@/features/mode/model/outputAvailability";
 import { MODE_GUARD_REASONS, type ModeGuardReason } from "@/features/mode/state/modeGuard";
 import { ModeStrip } from "@/features/mode/ui/ModeStrip";
+import { usePlayingPicture } from "@/features/preview/state/previewSessionStore";
+import { PictureCard } from "@/features/preview/ui/PictureCard";
 import { roomAwareStatus } from "@/features/room-map/model/roomAware";
 import { Scenes } from "@/features/scenes/ui/Scenes";
 import { useRuntimeHealth } from "@/features/telemetry/runtimeHealthSource";
@@ -90,6 +92,7 @@ export function LightsPage({
   const tvAnchor = useTvAnchor();
   const changeStage = useStageChange(onModeChange);
   const lastLit = usePreference("lastLitKind");
+  const picture = usePlayingPicture();
   // Why the mode buttons are dim — calibration, no output, still checking — is said by the shell
   // notice queue, not here (docs/architecture/ui-and-shell.md).
   const calibrationLocked = modeLockReason === MODE_GUARD_REASONS.CALIBRATION_REQUIRED;
@@ -142,7 +145,7 @@ export function LightsPage({
           <h1 className="sr-only">{t("settings:nav.sections.lights")}</h1>
           <ModeStrip
             variant="full"
-            value={kind}
+            value={picture === null ? kind : null}
             // Off is never locked by the calibration: lights left running behind a lock could not
             // be switched off otherwise.
             isDisabled={(k) => k !== LIGHTING_MODE_KIND.OFF && nonOffLocked}
@@ -180,21 +183,25 @@ export function LightsPage({
             // The kind alone: Rust keeps each mode's last settings.
             onSelect={(next) => onModeChange(MODE_KINDS[next].config({}))}
           />
-          <Scenes mode={normalized} disabled={nonOffLocked} busy={isModeTransitioning} onApply={onModeChange} />
-          <ModeStage
-            mode={normalized}
-            disabled={calibrationLocked}
-            linkNote={linkNote}
-            screenRow={<CapturedScreenRow />}
-            onModeChange={changeStage}
-            lastLit={lastLit}
-            // Kind only: Rust brings back that mode's saved settings, the ones the dimmed stage shows.
-            onTurnOn={nonOffLocked || isModeTransitioning ? undefined : () => onModeChange({ kind: lastLit })}
-            onAddLight={availability === "none" ? onAddOutput : undefined}
-            trouble={
-              fix && onOpenLight ? { name: lightName(fix, t), word: t(lightStateView(fix).word), onOpen: () => onOpenLight(fix) } : undefined
-            }
-          />
+          <Scenes mode={normalized} showsMode={picture === null} disabled={nonOffLocked} busy={isModeTransitioning} onApply={onModeChange} />
+          {picture !== null ? (
+            <PictureCard kind={picture} />
+          ) : (
+            <ModeStage
+              mode={normalized}
+              disabled={calibrationLocked}
+              linkNote={linkNote}
+              screenRow={<CapturedScreenRow />}
+              onModeChange={changeStage}
+              lastLit={lastLit}
+              // Kind only: Rust brings back that mode's saved settings, the ones the dimmed stage shows.
+              onTurnOn={nonOffLocked || isModeTransitioning ? undefined : () => onModeChange({ kind: lastLit })}
+              onAddLight={availability === "none" ? onAddOutput : undefined}
+              trouble={
+                fix && onOpenLight ? { name: lightName(fix, t), word: t(lightStateView(fix).word), onOpen: () => onOpenLight(fix) } : undefined
+              }
+            />
+          )}
         </div>
       </div>
       <OutputsRail

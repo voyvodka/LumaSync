@@ -311,7 +311,6 @@ const lights: Catalogue<typeof enLights> = {
         errors: {
           notSending: "Test bir şeride değil, yalnızca önizlemeye ulaştı. Şeridi bağlayıp tekrar dene.",
           noCalibration: "Önce LED kurulumunda LED'lerini ayarla, sonra tekrar dene.",
-          sceneActive: "LED önizlemesinde bir sahne oynuyor. Onu LED önizlemesinden durdur, sonra tekrar dene.",
           ended: "Test sen bitirmeden sona erdi. Hiçbir şey değişmedi.",
           startFailed: "Test başlatılamadı. Hiçbir şey değişmedi.",
           saveFailed: "Renk sırası kaydedilemedi. Hiçbir şey değişmedi.",

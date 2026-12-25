@@ -45,7 +45,6 @@ const PREVIEW_SCENE_NOT_RUNNING: &str = "PREVIEW_SCENE_NOT_RUNNING";
 const PREVIEW_SCENE_NO_OUTPUT: &str = "PREVIEW_SCENE_NO_OUTPUT";
 const PREVIEW_SCENE_CAPTURE_DENIED: &str = "PREVIEW_SCENE_CAPTURE_DENIED";
 const PREVIEW_SCENE_START_FAILED: &str = "PREVIEW_SCENE_START_FAILED";
-const PREVIEW_SCENE_TEST_PATTERN_ACTIVE: &str = "PREVIEW_SCENE_TEST_PATTERN_ACTIVE";
 const PREVIEW_RESTORE_FAILED: &str = "PREVIEW_RESTORE_FAILED";
 
 /// `SceneKind` in `src/shared/contracts/preview.ts`.
@@ -254,16 +253,8 @@ pub async fn start_preview_scene<R: Runtime>(
 ) -> Result<PreviewSessionResult, String> {
     let state = app.state::<PreviewSessionState>();
     let press = state.press_scene()?;
-    let Some(target) = state.scene_target()? else {
+    if state.scene_target()?.is_none() {
         return Ok(not_open());
-    };
-    if app.state::<LightingRuntimeState>().test_pattern_active() {
-        return Ok(refusal(
-            target.session,
-            PREVIEW_SCENE_TEST_PATTERN_ACTIVE,
-            "A test pattern is running; stop it first.",
-            None,
-        ));
     }
     if let Err(answered) = bring_scene_window(&app, press).await? {
         return Ok(answered);
@@ -307,11 +298,6 @@ pub async fn start_preview_scene<R: Runtime>(
                 }
             };
         }
-        SceneLighting::TestPatternActive => (
-            PREVIEW_SCENE_TEST_PATTERN_ACTIVE,
-            "A test pattern is running; stop it first.",
-            None,
-        ),
         SceneLighting::NoOutput => (
             PREVIEW_SCENE_NO_OUTPUT,
             "No strip, WLED panel or Hue stream to light.",

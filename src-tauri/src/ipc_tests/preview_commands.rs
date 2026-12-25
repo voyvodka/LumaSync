@@ -354,55 +354,6 @@ fn a_playing_scene_is_reported_with_its_kind_and_brightness() {
     );
 }
 
-/// LED Setup and Devices learn a scene owns the lights from a code of their own.
-#[test]
-fn a_test_pattern_during_a_scene_is_refused_with_its_own_code() {
-    use tauri::Manager;
-
-    let app = app();
-    let webview = main_webview(&app);
-    app.state::<crate::commands::lighting_mode::LightingRuntimeState>()
-        .mark_scene_for_tests(crate::commands::preview::SceneKind::Spiral);
-
-    let response = invoke(&webview, "start_led_test_pattern", start(0.5))
-        .expect("start_led_test_pattern must resolve, never reject");
-
-    assert_eq!(status_code(&response), "LED_TEST_PATTERN_SCENE_ACTIVE");
-    assert_eq!(response["active"], json!(false));
-}
-
-/// A test pattern owns the lights: no scene window is built over it.
-#[test]
-fn a_scene_during_a_test_pattern_is_refused_before_any_window() {
-    use tauri::Manager;
-
-    let app = app();
-    let webview = popup(&app);
-    app.state::<crate::commands::preview::PreviewSessionState>()
-        .open_for_test("display-1", "led-twin-overlay-1", "led-control-popup-0");
-    app.state::<crate::commands::lighting_mode::LightingRuntimeState>()
-        .mark_test_pattern_for_tests(crate::commands::test_pattern::TestPatternConfig {
-            kind: crate::commands::test_pattern::TestPatternKind::Guide,
-            brightness: 0.5,
-            speed: crate::commands::test_pattern::TestPatternSpeed::default(),
-            display_aspect: 16.0 / 9.0,
-        });
-
-    let response = invoke(
-        &webview,
-        "start_preview_scene",
-        json!({ "payload": { "kind": "spiral" } }),
-    )
-    .expect("start must resolve");
-
-    assert_eq!(status_code(&response), "PREVIEW_SCENE_TEST_PATTERN_ACTIVE");
-    assert_eq!(response["session"]["state"], json!("live"));
-    assert!(app
-        .webview_windows()
-        .keys()
-        .all(|label| !label.starts_with("led-preview-scene-")));
-}
-
 /// The page says how large it drew the bar; a size no bar has is refused.
 #[test]
 fn the_bar_is_sized_by_its_page_within_reason() {

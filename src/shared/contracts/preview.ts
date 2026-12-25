@@ -306,8 +306,6 @@ export const LED_TEST_STATUS = {
   PATTERN_NO_CALIBRATION: "LED_TEST_PATTERN_NO_CALIBRATION",
   /** The synthetic generator / worker hand-off failed at runtime. */
   PATTERN_RUNTIME_ERROR: "LED_TEST_PATTERN_RUNTIME_ERROR",
-  /** A preview scene owns the lights; nothing was started. */
-  PATTERN_SCENE_ACTIVE: "LED_TEST_PATTERN_SCENE_ACTIVE",
 } as const;
 
 export type LedTestStatusCode = (typeof LED_TEST_STATUS)[keyof typeof LED_TEST_STATUS];
@@ -348,8 +346,6 @@ export const PREVIEW_STATUS = {
   SCENE_CAPTURE_DENIED: "PREVIEW_SCENE_CAPTURE_DENIED",
   /** The scene window or Ambilight did not start; `details` says which. The lights are as before. */
   SCENE_START_FAILED: "PREVIEW_SCENE_START_FAILED",
-  /** A LED Setup or Devices test pattern owns the lights. */
-  SCENE_TEST_PATTERN_ACTIVE: "PREVIEW_SCENE_TEST_PATTERN_ACTIVE",
   /** The display the session is on is gone, or an open found no display connected. */
   DISPLAY_NOT_FOUND: "PREVIEW_DISPLAY_NOT_FOUND",
   /** The lights did not go back to the mode the scene interrupted: its output went away and they

@@ -195,18 +195,6 @@ impl LightingRuntimeState {
         owner.preview.scene.is_some()
     }
 
-    /// A scene's marker without its lights, for a test of what it refuses.
-    #[cfg(test)]
-    pub(crate) fn mark_scene_for_tests(&self, kind: SceneKind) {
-        self.lock_owner_recovered().preview.scene = Some(kind);
-    }
-
-    /// A test pattern's marker without its worker, likewise.
-    #[cfg(test)]
-    pub(crate) fn mark_test_pattern_for_tests(&self, test: TestPatternConfig) {
-        self.lock_owner_recovered().preview.active_test_pattern = Some(test);
-    }
-
     /// Whether a synthetic test pattern drives the worker. Recovers from a
     /// poisoned lock rather than propagating: a stop must still learn it.
     pub fn test_pattern_active(&self) -> bool {

@@ -13,7 +13,7 @@ use super::hydrate::{hydrate_mode_payload, stamp_stand_in};
 use super::latency::{LatencyResult, LatencySink};
 use super::led_test_pattern::{
     accept_retunes_after_restore, apply_and_broadcast, darken_after_restore, is_ambilight_start_ok,
-    restore_mode_after_test,
+    restore_mode_after_test, stop_led_test_pattern_blocking,
 };
 use super::live::retune_ambilight_live;
 use super::outputs::{ambilight_payload_for, dark_while_away, join_local_sink};
@@ -37,8 +37,6 @@ pub enum SceneLighting {
         brightness: f32,
         black_borders: bool,
     },
-    /// A test pattern owns the lights.
-    TestPatternActive,
     /// Nothing to light: no strip or WLED panel, and no Hue stream up.
     NoOutput,
     /// The user is away, and the lights stay off until the return.
@@ -84,9 +82,6 @@ pub fn start_scene_lighting<R: Runtime>(
     kind: SceneKind,
 ) -> Result<SceneLighting, String> {
     let runtime_state = app.state::<LightingRuntimeState>();
-    if runtime_state.test_pattern_active() {
-        return Ok(SceneLighting::TestPatternActive);
-    }
     if dark_while_away(app) {
         return Ok(SceneLighting::NobodyThere);
     }
@@ -105,6 +100,12 @@ pub fn start_scene_lighting<R: Runtime>(
     );
     if targets.is_empty() {
         return Ok(SceneLighting::NoOutput);
+    }
+
+    // The scene was pressed last, so a running test ends. Its mode comes back first: that is
+    // the one the scene's own stop restores.
+    if runtime_state.test_pattern_active() {
+        stop_led_test_pattern_blocking(app)?;
     }
 
     // The user's Ambilight as a choice of it would run — preset, display and
