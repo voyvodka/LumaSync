@@ -25,6 +25,7 @@ use super::transition::{
 use super::tuning::{accepting_for_running, StoredTuning};
 use crate::commands::ambilight_capture::supervised::StartedBy;
 use crate::commands::displays::{aim_capture, light_display};
+use crate::commands::hue::hue_config::room_sampling_from_state;
 use crate::commands::hue::state_store::HueRuntimeStateStore;
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::LedColorOrder;
@@ -333,7 +334,10 @@ pub(super) fn start_led_test_pattern_blocking<R: Runtime>(
         firmware_profile: None,
         chip_type: None,
         color_order: test_pattern_color_order(&payload.pattern),
-        room_geometry: None,
+        // Where Ambilight samples each lamp, so a test shows a side where the picture would.
+        room_geometry: saved.as_ref().and_then(|state| {
+            room_sampling_from_state(state, hue_runtime_state.stream_area().as_deref())
+        }),
         ..LightingModeConfig::default()
     };
 

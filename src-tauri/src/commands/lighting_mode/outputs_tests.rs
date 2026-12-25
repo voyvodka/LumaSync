@@ -18,7 +18,9 @@ use tauri::async_runtime::{block_on, spawn, JoinHandle};
 use tauri::{Listener, Manager};
 
 use super::hue_driver::HueAreaVerdict;
-use super::led_test_pattern::{apply_and_broadcast, stop_led_test_pattern};
+use super::led_test_pattern::{
+    apply_and_broadcast, start_led_test_pattern, stop_led_test_pattern, StartLedTestPatternPayload,
+};
 use super::outputs::{
     apply_outputs_with, drop_local_output, listen_hue_health, note_hue_reachable,
     note_settings_saved, output_connected, refresh_running_with, release_hue_with,
@@ -3447,6 +3449,48 @@ fn start_test_on_hue(rig: &Rig) {
     )
     .unwrap();
     rig.state().runtime.lock().unwrap().preview.test_prior = Some(prior);
+}
+
+/// The drawn test is a picture: a lamp reads it where it stands in the room, not
+/// where it would in the room of someone who has drawn none.
+#[test]
+fn a_test_pattern_on_hue_is_read_by_the_saved_room() {
+    let rig = Rig::new(RigSetup {
+        state: json!({
+            "ledCalibration": calibration(),
+            "lastHueAreaId": "area-1",
+            "roomMap": {
+                "dimensions": { "widthMeters": 8, "depthMeters": 6, "heightMeters": 3 },
+                "hueChannels": [{
+                    "channelIndex": 0, "channelId": 0, "entertainmentAreaId": "area-1",
+                    "x": 0.5, "y": 1, "z": 0.3, "zOrigin": "user"
+                }],
+                "zones": []
+            }
+        }),
+        ..RigSetup::default()
+    });
+    hue_streams_for_scenes(&rig);
+
+    let started = block_on(start_led_test_pattern(
+        rig.handle(),
+        StartLedTestPatternPayload {
+            pattern: TestPatternKind::Guide,
+            brightness: 0.5,
+            speed: None,
+            targets: Some(vec!["hue".to_string()]),
+            lights: None,
+            led_calibration: None,
+        },
+    ))
+    .unwrap();
+
+    assert!(started.active, "{}", started.status.code);
+    let running = rig.running();
+    let room = running.room_geometry.expect("the test carries the room");
+    assert!(room.geometry().is_none(), "no TV is placed");
+    assert_eq!(room.sampled_by().dimensions.width_meters, 8.0);
+    assert_eq!(room.hue_placements()[0].position_x, 0.5);
 }
 
 #[test]
