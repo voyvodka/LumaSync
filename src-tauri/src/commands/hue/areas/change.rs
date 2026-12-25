@@ -289,6 +289,11 @@ impl<R: Runtime> Work<'_, R> {
             return;
         }
         if Area::find(areas, &unseen.area_id).is_some() {
+            // It was never gone, so there is nothing to take back.
+            self.changes().last().take_if(|step| match &step.undoing {
+                Undoing::Delete { copy, .. } => copy.id == unseen.area_id,
+                _ => false,
+            });
             self.keep_chosen(&unseen.area_id, unseen.was_chosen).await;
         } else {
             let _ = self

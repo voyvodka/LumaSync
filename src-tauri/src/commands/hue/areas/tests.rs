@@ -1003,6 +1003,15 @@ fn an_area_that_outlived_a_delete_nobody_saw_the_end_of_is_chosen_again() {
         let new = house.undo_last(&deleted).area.unwrap().id;
         assert_eq!(chosen(house), Some(json!(new)), "it was the chosen one");
     });
+    // It was never gone, so a later change that fails has nothing to offer back.
+    after(&|house, id| {
+        house.hue.next_writes(vec![Meets::No(400, "in use")]);
+        let refused = house.delete();
+        assert_eq!(refused.status.code, "HUE_AREA_REFUSED");
+        assert!(refused.undo.is_none(), "{:?}", refused.undo);
+        assert_eq!(house.undo(id).status.code, "HUE_AREA_UNDO_EXPIRED");
+        assert_eq!(chosen(house), Some(json!("area-1")));
+    });
 }
 
 #[test]
