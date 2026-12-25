@@ -1,4 +1,5 @@
 import {
+  lightsSetAside,
   replaceHueChannel,
   type HueChannelPlacement,
   type HueZone,
@@ -36,11 +37,11 @@ export const HUE_ZONE_REFUSAL = {
 
 export type HueZoneRefusal = (typeof HUE_ZONE_REFUSAL)[keyof typeof HUE_ZONE_REFUSAL];
 
-export type HueZonePatch = Pick<RoomMapConfig, "zones"> & Partial<Pick<RoomMapConfig, "hueChannels">>;
+export type HueZonePatch = Pick<RoomMapConfig, "zones"> & Partial<Pick<RoomMapConfig, "hueChannels" | "hueLightsAside">>;
 
 export type HueZoneEdit = { ok: true; patch: HueZonePatch } | { ok: false; refusal: HueZoneRefusal };
 
-type Room = Pick<RoomMapConfig, "zones" | "hueChannels">;
+type Room = Pick<RoomMapConfig, "zones" | "hueChannels" | "hueLightsAside">;
 
 const AXES = ["X", "Y", "Z"] as const;
 
@@ -81,14 +82,16 @@ export function updateZone(room: Room, zoneId: string, change: (zone: HueZone) =
   return { ok: true, patch: { zones: room.zones.map((z) => (z === zone ? next : z)) } };
 }
 
-/** Its lights stay on the map, each where the zone had it. */
+/** Its lights stay on the map, each where the zone had it, the ones set aside too. */
 export function deleteZone(room: Room, zoneId: string): HueZoneEdit {
   if (!room.zones.some((z) => z.id === zoneId)) return refuse(HUE_ZONE_REFUSAL.NOT_FOUND);
+  const out = (ch: HueChannelPlacement) => (ch.zoneId === zoneId ? detachHueChannel(ch, room.zones) : ch);
   return {
     ok: true,
     patch: {
       zones: room.zones.filter((z) => z.id !== zoneId),
-      hueChannels: room.hueChannels.map((ch) => (ch.zoneId === zoneId ? detachHueChannel(ch, room.zones) : ch)),
+      hueChannels: room.hueChannels.map(out),
+      ...(room.hueLightsAside ? { hueLightsAside: lightsSetAside(room).map(out) } : {}),
     },
   };
 }

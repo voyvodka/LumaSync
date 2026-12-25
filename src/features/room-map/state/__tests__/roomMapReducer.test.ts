@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_ROOM_MAP, type RoomMapConfig, stripCentre } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, type HueChannelPlacement, type RoomMapConfig, stripCentre } from "@/shared/contracts/roomMap";
 import { backlightOf, tvEdited } from "../../model/backlight";
 import { landCarried, landCarriedWith } from "../../model/carryLanding";
 import { moveGroup } from "../../model/groupMove";
@@ -41,6 +41,9 @@ const nudge = (x: number, at: number, continued = false): RoomMapAction => ({
   ...(moveSofa(x) as Extract<RoomMapAction, { type: "apply" }>),
   gesture: { key: "nudge:furniture-sofa", at, continued },
 });
+
+const bridgeNames = (hueChannels: HueChannelPlacement[], moved = false) =>
+  ({ type: "readLights", read: (config) => ({ room: { ...config, hueChannels }, moved }), resave: false }) satisfies RoomMapAction;
 
 describe("roomMapReducer — apply", () => {
   it("pushes the previous config and clears redo", () => {
@@ -365,10 +368,10 @@ describe("roomMapReducer — gestures", () => {
     expect(run(loaded(), nudge(2, 1000), nudge(2, 9000, true), nudge(1.5, 18000, true)).past).toHaveLength(1);
   });
 
-  it("closes the gesture on any plain apply, undo or adopt", () => {
-    for (const breaker of [moveSofa(5), { type: "undo" } as const, { type: "adopt", patch: {} } as const]) {
+  it("closes the gesture on any plain apply, undo or read of the lights", () => {
+    for (const breaker of [moveSofa(5), { type: "undo" } as const, bridgeNames([])]) {
       const s = run(loaded(), nudge(1.1, 1000), breaker, nudge(1.2, 1010));
-      const expected = breaker.type === "undo" ? 1 : breaker.type === "adopt" ? 2 : 3;
+      const expected = breaker.type === "undo" ? 1 : breaker.type === "readLights" ? 2 : 3;
       expect(s.past).toHaveLength(expected);
     }
   });
@@ -409,7 +412,7 @@ describe("roomMapReducer — sizes typed in a row", () => {
   });
 
   it("starts from the room as it is once anything else changed it, the bridge's lights too", () => {
-    const others: RoomMapAction[] = [moveBed, { type: "apply", patch: { surfaces: { walls: "sage" } }, keepsLaidOut: true }, { type: "adopt", patch: { hueChannels: room.hueChannels } }];
+    const others: RoomMapAction[] = [moveBed, { type: "apply", patch: { surfaces: { walls: "sage" } }, keepsLaidOut: true }, bridgeNames([...room.hueChannels])];
     for (const other of others) {
       const changed = run(start, wide(5), other);
       expect(roomBeforeSizes(changed.config)).toBeUndefined();
@@ -437,18 +440,34 @@ describe("roomMapReducer — sizes typed in a row", () => {
   });
 });
 
-describe("roomMapReducer — adopt", () => {
-  it("changes the config and saves, but is not undoable", () => {
+describe("roomMapReducer — the lights read from the bridge", () => {
+  const lights = [{ channelIndex: 0, x: 0, y: 0, z: 0 }];
+
+  it("change the config and are not undoable", () => {
     const before = run(loaded(), moveSofa(2));
-    const s = roomMapReducer(before, {
-      type: "adopt",
-      patch: { hueChannels: [{ channelIndex: 0, x: 0, y: 0, z: 0 }] },
-    });
+    const s = roomMapReducer(before, bridgeNames(lights));
     expect(s.config.hueChannels).toHaveLength(1);
     expect(s.past).toBe(before.past);
     expect(s.future).toBe(before.future);
+    // Whoever read them wrote them.
+    expect(s.saveSeq).toBe(before.saveSeq);
+  });
+
+  it("take an edit still waiting for its gesture to the file with them", () => {
+    const before = run(loaded(), nudge(2, 1000));
+    expect(before.saveDeferred).toBe(true);
+    const s = roomMapReducer(before, { ...bridgeNames(lights), resave: true });
     expect(s.saveSeq).toBe(before.saveSeq + 1);
     expect(s.saveDeferred).toBe(false);
+  });
+
+  it("end the selection, undo and redo once a number names another light", () => {
+    const select: RoomMapAction = { type: "select", objectId: "furniture-sofa" };
+    const before = run(loaded({ hueChannels: lights }), moveSofa(2), moveSofa(3), { type: "undo" }, select);
+    expect(before.selection.objectId).toBe("furniture-sofa");
+    const s = roomMapReducer(before, bridgeNames([{ ...lights[0]!, channelIndex: 1 }], true));
+    expect(s).toMatchObject({ past: [], future: [], selection: { objectId: null, hueZoneId: null }, lightsSeq: before.lightsSeq + 1 });
+    expect(s.config.furniture[0]!.x).toBe(2);
   });
 });
 
@@ -513,7 +532,7 @@ describe("roomMapReducer — the user's own changes are counted", () => {
       state = roomMapReducer(state, action);
       return state.editSeq;
     };
-    expect(step({ type: "adopt", patch: { hueChannels: [{ channelIndex: 0, x: 0, y: 0, z: 0 }] } })).toBe(0);
+    expect(step(bridgeNames([{ channelIndex: 0, x: 0, y: 0, z: 0 }]))).toBe(0);
     expect(step({ type: "apply", patch: { furniture: [] } })).toBe(1);
     expect(step({ type: "apply", patch: { furniture: [] } })).toBe(1);
     expect(step({ type: "undo" })).toBe(2);
@@ -583,7 +602,7 @@ describe("roomMapReducer — a room laid out from a template", () => {
     const dimensions = { widthMeters: 6, depthMeters: 4, heightMeters: 2.5 };
     state = roomMapReducer(state, { type: "apply", patch: { dimensions, furniture: [{ ...SOFA, x: 1.5 }] }, keepsLaidOut: true });
     state = roomMapReducer(state, { type: "apply", patch: { surfaces: { floor: "walnut" } }, keepsLaidOut: true });
-    state = roomMapReducer(state, { type: "adopt", patch: { hueChannels: [{ channelIndex: 1, x: 0, y: 0, z: 0 }] } });
+    state = roomMapReducer(state, bridgeNames([{ channelIndex: 1, x: 0, y: 0, z: 0 }]));
     expect(state.config.laidOut).toEqual({ template: "bedroom" });
     expect(state.past).toHaveLength(2);
   });
@@ -626,11 +645,29 @@ describe("roomMapReducer — the lights the bridge names", () => {
   it("are still there after an undo and a redo of what was done before they came", () => {
     const light = { channelIndex: 0, channelId: 4, entertainmentAreaId: "a", x: 0.3, y: 0, z: 0 };
     let state = roomMapReducer(loaded(), { type: "apply", patch: { ...DEFAULT_ROOM_MAP, furniture: [] }, replace: true });
-    state = roomMapReducer(state, { type: "adopt", patch: { hueChannels: [light] } });
+    state = roomMapReducer(state, bridgeNames([light]));
     state = roomMapReducer(state, { type: "undo" });
     expect(state.config.furniture).toEqual([SOFA]);
     expect(state.config.hueChannels).toEqual([light]);
     expect(roomMapReducer(state, { type: "redo" }).config.hueChannels).toEqual([light]);
+  });
+
+  // One that lost its key would take another light's place the next time the area changes.
+  it("keep the key they were given since through an undo and a redo", () => {
+    const old = { channelIndex: 0, entertainmentAreaId: "a", x: 0.3, y: 0, z: 0 };
+    const named = { ...old, channelId: 4, lightKey: "lamp:0" };
+    let state = roomMapReducer(loaded({ hueChannels: [old] }), { type: "apply", patch: { hueChannels: [{ ...old, x: 0.6 }] } });
+    state = roomMapReducer(state, bridgeNames([{ ...named, x: 0.6 }]));
+    state = roomMapReducer(state, { type: "undo" });
+    expect(state.config.hueChannels).toEqual([named]);
+    expect(roomMapReducer(state, { type: "redo" }).config.hueChannels).toEqual([{ ...named, x: 0.6 }]);
+  });
+
+  it("are known to be no light's through an undo too, and named as they are now", () => {
+    const at = (channelIndex: number, x: number, lightKey?: string) => ({ channelIndex, channelId: channelIndex, entertainmentAreaId: "a", x, y: 0, z: 0, ...(lightKey === undefined ? {} : { lightKey }) });
+    let state = roomMapReducer(loaded({ hueChannels: [at(0, 0.3, "a:0+b:0"), at(1, 0.4)] }), { type: "apply", patch: { hueChannels: [at(0, 0.6, "a:0+b:0"), at(1, 0.4)] } });
+    state = roomMapReducer(state, bridgeNames([at(0, 0.6, "a:0"), at(1, 0.4, "")]));
+    expect(roomMapReducer(state, { type: "undo" }).config.hueChannels).toEqual([at(0, 0.3, "a:0"), at(1, 0.4, "")]);
   });
 
   it("go back to where a move began, once each", () => {

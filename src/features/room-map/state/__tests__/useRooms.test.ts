@@ -6,6 +6,7 @@ import { DEFAULT_ROOM_MAP, type HueChannelPlacement, type HueZone, type RoomMapC
 import type { ShellState } from "@/shared/contracts/shell";
 import type { LedStrip } from "@/shared/contracts/strips";
 
+import type { HueAreaRead } from "../../model/hueLightNumbers";
 import { resizeRoom } from "../../model/roomResize";
 import { applyRoomTemplate } from "../../model/roomTemplate";
 import { ROOM_TEMPLATES } from "../../model/roomTemplates";
@@ -206,7 +207,7 @@ describe("useRooms — a switch", () => {
     // An image copied in, and a refused zone's lights put back, after the room was left.
     act(() => {
       old.apply((cfg) => ({ furniture: [...cfg.furniture, sofa("late")] }));
-      old.adopt({ hueChannels: [{ channelIndex: 5, x: 0, y: 0, z: 0 }] });
+      old.apply({ hueChannels: [{ channelIndex: 5, x: 0, y: 0, z: 0 }] });
       old.select("furniture-late");
     });
     await settle();
@@ -562,6 +563,11 @@ describe("useRooms — the list", () => {
   });
 });
 
+/** The bridge's own list, each light where `light` has it. */
+const bridge = (...numbers: number[]): HueAreaRead => ({
+  areaId: "area-1",
+  channels: numbers.map((n) => ({ index: n, channelId: n, lightKey: `lamp-${n}:0`, lightIds: [`lamp-${n}`], positionX: light(n).x, positionY: light(n).y, positionZ: light(n).z, lightCount: 1, autoRegion: "center" })),
+});
 const light = (channelIndex: number, patch: Partial<HueChannelPlacement> = {}): HueChannelPlacement => ({
   channelIndex,
   entertainmentAreaId: "area-1",
@@ -895,11 +901,11 @@ describe("useRooms — going back", () => {
     const { result } = await open({ roomMap: before, ledStrips: saved("COM3") });
     act(() => void result.current.rooms.onPick(template("ldesk")));
     await settle();
-    act(() => result.current.map.adopt({ hueChannels: [...result.current.map.config.hueChannels, light(2)] }));
+    await act(async () => void (await result.current.map.takeLights(bridge(0, 1, 2))));
     await settle();
     expect(line(result)?.action?.label).toBe("roomMap:rooms.back");
     await press(result);
-    expect(onDisk().roomMap).toEqual({ ...before, hueChannels: [...before.hueChannels, light(2)] });
+    expect(onDisk().roomMap).toEqual({ ...before, hueChannels: [...before.hueChannels, light(2)].map((one) => ({ ...one, lightKey: `lamp-${one.channelIndex}:0` })) });
     expect(result.current.rooms.kept).toBe(false);
   });
 
@@ -1036,7 +1042,7 @@ describe("useRooms — a change that fails says so, changes nothing and can be t
     act(() => result.current.rooms.onSwitch("b"));
     await settle();
     expect(line(result)?.text).toBe("roomMap:rooms.changeFailed");
-    act(() => result.current.map.adopt({ hueChannels: [light(0)] }));
+    await act(async () => void (await result.current.map.takeLights(bridge(0))));
     await settle();
     expect(onDisk().roomMap?.hueChannels).toHaveLength(1);
     expect(onDisk().roomLayouts?.rooms.map((r) => r.id)).toEqual(["a", "b"]);
@@ -1116,5 +1122,127 @@ describe("useRooms — strips and lights across rooms", () => {
       expect(more).toEqual([]);
       expect(own).toMatchObject({ portName: "COM3", startY: was.usbStrips[0]!.startY });
     }
+  });
+});
+
+describe("the bridge numbers its lights anew", () => {
+  const named = (n: number, patch: Partial<HueChannelPlacement> = {}) => light(n, { lightKey: `lamp-${n}:0`, label: `lamp-${n}`, zOrigin: "user", ...patch });
+  /** The bridge's list without the light that was `gone`, the rest moved up. */
+  const without = (gone: number, ...numbers: number[]): HueAreaRead => {
+    const { areaId, channels } = bridge(...numbers);
+    return { areaId, channels: channels.filter((ch) => ch.index !== gone).map((ch, index) => ({ ...ch, index, channelId: index })) };
+  };
+  const byName = (config: RoomMapConfig | undefined) => Object.fromEntries((config?.hueChannels ?? []).map((one) => [one.label, [one.channelIndex, one.x]]));
+  const start = (): Rooms => ({
+    roomMap: room({ hueChannels: [named(0, { x: -0.8 }), named(1, { x: 0.8 }), named(2, { x: 0.1 })] }),
+    roomLayouts: { activeId: "a", rooms: [{ id: "a" }, { id: "b", config: room({ furniture: [sofa("b")], hueChannels: [named(0, { x: -0.2 }), named(1, { x: 0.3 }), named(2, { x: 0.6 })] }) }] },
+  });
+  const take = (result: Opened, lights: HueAreaRead) => act(async () => void (await result.current.map.takeLights(lights)));
+  afterEach(() => {
+    window.dispatchEvent(new Event("pointerup"));
+  });
+
+  it("in one write for all the rooms, and the next one opens with its lights in their places", async () => {
+    const { result } = await open(start());
+    await take(result, without(0, 0, 1, 2));
+    expect(file.writes).toHaveLength(1);
+    expect(byName(result.current.map.config)).toEqual({ "lamp-1": [0, 0.8], "lamp-2": [1, 0.1] });
+    expect(byName(kept("b")?.config)).toEqual({ "lamp-1": [0, 0.3], "lamp-2": [1, 0.6] });
+    // What the list on screen draws its previews from.
+    expect(byName(result.current.map.layouts?.rooms[1]?.config)).toEqual(byName(kept("b")?.config));
+
+    act(() => result.current.rooms.onSwitch("b"));
+    await settle();
+    expect(byName(result.current.map.config)).toEqual({ "lamp-1": [0, 0.3], "lamp-2": [1, 0.6] });
+    expect(byName(kept("a")?.config)).toEqual({ "lamp-1": [0, 0.8], "lamp-2": [1, 0.1] });
+    expect(kept("a")?.config?.hueLightsAside).toEqual([named(0, { x: -0.8 })]);
+    expect(result.current.map.config.hueLightsAside).toEqual([named(0, { x: -0.2 })]);
+  });
+
+  it("takes a drag still waiting to be saved along, on the light it was made on", async () => {
+    const { result } = await open(start());
+    act(() => result.current.map.select("hue-2"));
+    act(() => result.current.map.apply((cfg) => ({ hueChannels: cfg.hueChannels.map((one) => (one.channelIndex === 2 ? { ...one, x: 0.5 } : one)) }), { gesture: "drag" }));
+    expect(file.writes).toHaveLength(0);
+    await take(result, without(0, 0, 1, 2));
+    await settle();
+    expect(byName(onDisk().roomMap)).toEqual({ "lamp-1": [0, 0.8], "lamp-2": [1, 0.5] });
+    expect(byName(result.current.map.config)).toEqual(byName(onDisk().roomMap));
+    expect(result.current.map).toMatchObject({ selectedId: null, canUndo: false, canRedo: false, lightsSeq: 1 });
+    // And an edit after it is saved under the new numbers.
+    act(() => result.current.map.apply((cfg) => ({ hueChannels: cfg.hueChannels.map((one) => (one.channelIndex === 0 ? { ...one, x: 0.2 } : one)) })));
+    await settle();
+    expect(byName(onDisk().roomMap)).toEqual({ "lamp-1": [0, 0.2], "lamp-2": [1, 0.5] });
+    expect(onDisk().roomMap?.hueLightsAside).toEqual([named(0, { x: -0.8 })]);
+  });
+
+  // The pointer holds its light by number: renumbered under it, the drop moved the next light.
+  it("waits for a drag to let go", async () => {
+    const { result } = await open(start());
+    window.dispatchEvent(new Event("pointerdown"));
+    let taken = false;
+    act(() => void result.current.map.takeLights(without(0, 0, 1, 2)).then(() => (taken = true)));
+    await settle();
+    expect(file.writes).toHaveLength(0);
+    expect(byName(result.current.map.config)["lamp-2"]).toEqual([2, 0.1]);
+
+    act(() => {
+      window.dispatchEvent(new Event("pointerup"));
+      result.current.map.apply((cfg) => ({ hueChannels: cfg.hueChannels.map((one) => (one.channelIndex === 2 ? { ...one, x: 0.5 } : one)) }));
+    });
+    await waitFor(() => expect(taken).toBe(true));
+    await settle();
+    expect(byName(onDisk().roomMap)).toEqual({ "lamp-1": [0, 0.8], "lamp-2": [1, 0.5] });
+  });
+
+  it("waits for a drag begun while the file was written", async () => {
+    const { result } = await open(start());
+    const release = hold();
+    let taken = false;
+    act(() => void result.current.map.takeLights(without(0, 0, 1, 2)).then(() => (taken = true)));
+    window.dispatchEvent(new Event("pointerdown"));
+    release();
+    await settle();
+    expect(byName(onDisk().roomMap)).toEqual({ "lamp-1": [0, 0.8], "lamp-2": [1, 0.1] });
+    expect(taken).toBe(false);
+    act(() => {
+      window.dispatchEvent(new Event("pointerup"));
+      result.current.map.apply((cfg) => ({ hueChannels: cfg.hueChannels.map((one) => (one.channelIndex === 2 ? { ...one, x: 0.5 } : one)) }));
+    });
+    await waitFor(() => expect(taken).toBe(true));
+    await settle();
+    expect(byName(onDisk().roomMap)).toEqual({ "lamp-1": [0, 0.8], "lamp-2": [1, 0.5] });
+    expect(byName(result.current.map.config)).toEqual(byName(onDisk().roomMap));
+  });
+
+  it("while a room is being opened, and every light is still in its own place", async () => {
+    const { result } = await open(start());
+    const release = hold();
+    let taken: Promise<boolean> | null = null;
+    act(() => {
+      taken = result.current.map.takeLights(without(0, 0, 1, 2));
+      result.current.rooms.onSwitch("b");
+    });
+    release();
+    await act(async () => void (await taken));
+    await settle();
+    expect(result.current.map.roomId).toBe("b");
+    expect(byName(result.current.map.config)).toEqual({ "lamp-1": [0, 0.3], "lamp-2": [1, 0.6] });
+    expect(byName(onDisk().roomMap)).toEqual(byName(result.current.map.config));
+    expect(byName(kept("a")?.config)).toEqual({ "lamp-1": [0, 0.8], "lamp-2": [1, 0.1] });
+  });
+
+  it("not at all when the file refuses it, and says so", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { result } = await open(start());
+    file.fail = 1;
+    let ok = true;
+    await act(async () => void (ok = await result.current.map.takeLights(without(0, 0, 1, 2))));
+    expect(ok).toBe(false);
+    expect(byName(result.current.map.config)["lamp-0"]).toEqual([0, -0.8]);
+    expect(result.current.map.error).toContain("disk full");
+    await take(result, without(0, 0, 1, 2));
+    expect(byName(onDisk().roomMap)).toEqual({ "lamp-1": [0, 0.8], "lamp-2": [1, 0.1] });
+    consoleError.mockRestore();
   });
 });

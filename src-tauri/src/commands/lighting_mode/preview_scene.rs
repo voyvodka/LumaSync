@@ -109,8 +109,12 @@ pub fn start_scene_lighting<R: Runtime>(
 
     // The user's Ambilight as a choice of it would run — preset, display and
     // room map included — with the layout and output stamps filled after.
-    let mut config =
-        ambilight_payload_for(&targets, &runtime_state.tuning.stored(), persisted.as_ref());
+    let mut config = ambilight_payload_for(
+        &targets,
+        &runtime_state.tuning.stored(),
+        persisted.as_ref(),
+        hue_runtime_state.stream_area().as_deref(),
+    );
     stamp_stand_in(&mut config, &strips);
     hydrate_mode_payload(&mut config, &|| persisted.clone());
     let measuring = kind == SceneKind::Latency;
@@ -251,7 +255,13 @@ fn restore_interrupted<R: Runtime>(
     .map_err(give_up)?;
     let scene_mode = runtime_state.lock_owner()?.active_mode.clone();
     let stored = runtime_state.tuning.stored();
-    let restore = restore_mode_after_test(prior, &stored, &strips, &|| shell_state::persisted(app));
+    let restore = restore_mode_after_test(
+        prior,
+        &stored,
+        &strips,
+        &|| shell_state::persisted(app),
+        hue_runtime_state.stream_area().as_deref(),
+    );
     let apply = |mode: LightingModeConfig| apply_with(mode, &strips);
     let restored = apply(restore).map_err(give_up)?;
     // A gated restore (the strip unplugged mid-scene) returns before the

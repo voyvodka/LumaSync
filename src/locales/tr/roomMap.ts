@@ -294,7 +294,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
       notConfiguredHint: "Bölge oluşturmak için Cihazlar'da bir Hue Bridge eşle.",
       notConfiguredCta: "Hue Bridge eşle",
       noAreaTitle: "Hue Bridge hazır · Alan yok",
-      noAreaHint: "Bölge tanımlamaya başlamak için Cihazlar'da bir eğlence alanı seç.",
+      noAreaHint: "Işıklarını burada görmek için Cihazlar'da bir eğlence alanı seç.",
       noAreaCta: "Alan seç",
       ready_one: "Hue · {{count}} ışık",
       ready_other: "Hue · {{count}} ışık",

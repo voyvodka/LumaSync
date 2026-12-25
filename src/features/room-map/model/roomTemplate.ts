@@ -80,7 +80,7 @@ function bringStrips(strips: readonly UsbStripPlacement[], current: RoomMapConfi
  * what the user connected and what the bridge sync owns stay: every
  * port-linked strip is kept — the first one takes the template's strip
  * placement, keeping its id, port and LED count — and the Hue channels and
- * zones (other areas' included) are carried over untouched.
+ * zones (other areas' included) are carried over untouched, the lights set aside with them.
  */
 export function applyRoomTemplate(current: RoomMapConfig, template: RoomMapConfig): RoomMapConfig {
   const [first, ...others] = current.usbStrips.filter((strip) => Boolean(strip.portName));
@@ -109,5 +109,5 @@ export function applyRoomTemplate(current: RoomMapConfig, template: RoomMapConfi
 
   // A template lays out the furniture and the room's build; the room's finish is the user's and stays.
   // Hue zones keep their place in the Hue cube and are made cubes again in the template's metres.
-  return cubeZones({ ...template, tvAnchor, usbStrips, hueChannels: current.hueChannels, zones: current.zones, surfaces: current.surfaces }, current.dimensions);
+  return cubeZones({ ...template, tvAnchor, usbStrips, hueChannels: current.hueChannels, ...(current.hueLightsAside && { hueLightsAside: current.hueLightsAside }), zones: current.zones, surfaces: current.surfaces }, current.dimensions);
 }
