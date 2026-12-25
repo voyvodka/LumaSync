@@ -1,0 +1,37 @@
+@layer components {
+  /* A choice from a list: a quiet box and a chevron, on the right with the row's other choices, so it
+     does not read as plain text. The chevron turns while the list is open, as LED Setup's display. */
+  .value {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 8px 0 10px;
+    border: 1px solid var(--lm-line-2);
+    border-radius: 8px;
+    background: var(--lm-panel);
+    font-size: 12.5px;
+    color: var(--lm-ink);
+    transition: border-color var(--lm-dur-quick) linear, background-color var(--lm-dur-quick) linear;
+  }
+  .value:hover:not(:disabled),
+  .value[aria-expanded="true"] { border-color: var(--lm-ink-faint); background: var(--lm-panel-2); }
+  .value:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
+  .value:disabled { cursor: default; color: var(--lm-ink-dim); }
+  .chevron {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    /* At the box's own edge where a row gives every box one width. */
+    margin-left: auto;
+    color: var(--lm-ink-faint);
+    transition: transform var(--lm-dur-base) var(--lm-ease-out);
+  }
+  .chevron[data-open] { transform: rotate(180deg); }
+  :global(:root[data-reduced-motion]) :is(.value, .chevron) { transition: none; }
+
+  @media (forced-colors: active) {
+    .value { border-color: ButtonText; }
+    .chevron { color: ButtonText; }
+  }
+}
