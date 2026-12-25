@@ -7,6 +7,7 @@
   "solidColor": "Solid Colour",
   "effect": "Effect",
   "named": "{{mode}} ({{name}})",
+  "scenes": "Scenes",
   "brightness": "Brightness ({{percent}}%)",
   "percent": "{{percent}}%",
   "showLedPreview": "Show LEDs on Screen",

@@ -43,6 +43,7 @@ use crate::commands::hue::health::{self, BOOT_RESUME_PROBE_WINDOW};
 use crate::commands::hue::hue_config::{hue_start_request, room_sampling_from_state};
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::{HueRuntimeTriggerSource, StartHueStreamRequest};
+use crate::commands::hue_intensity::LightingSmoothingPreset;
 use crate::commands::hue_onboarding::ACTIVE_STREAMER_REASON;
 use crate::commands::local_outputs::{LocalOutputRegistry, UsbOutputPlan};
 use crate::commands::shell_state::{self, PersistedShellState, SavedSceneLevel, SCENE_LEVEL_KEY};
@@ -471,6 +472,8 @@ struct PutOut {
 pub(crate) struct OutputsState {
     next_ticket: AtomicU64,
     latest_ticket: AtomicU64,
+    /// Presses on the tray that say what should run; the newest one counts.
+    tray_presses: AtomicU64,
     /// Woken by every ticket, for a turn waiting on the bridge (`wait_on_bridge`).
     arrived: tokio::sync::Notify,
     intent: Mutex<LightingIntent>,

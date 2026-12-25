@@ -7,10 +7,11 @@ pub(in crate::tray) fn facts() -> TrayFacts {
         texts: TrayTexts::default(),
         status: None,
         locked: Vec::new(),
-        running: LightingModeKind::Off,
+        scenes: Vec::new(),
+        running: LightingModeConfig::default(),
         phase: LightingPhase::Idle,
         brightness: 0.35,
-        level: None,
+        smoothing: LightingSmoothingPreset::default(),
         solid: DEFAULT_SOLID,
         effect: DEFAULT_EFFECT,
         last_lit: LightingModeKind::Ambilight,
@@ -33,6 +34,27 @@ fn turkish() -> TrayTexts {
     texts
 }
 
+/// A colour that plays at a level of its own.
+pub(in crate::tray) fn scene(id: &str, level: f32) -> TrayScene {
+    TrayScene {
+        id: id.into(),
+        name: id.into(),
+        mode: Some(LightingModeConfig {
+            kind: LightingModeKind::Solid,
+            solid: Some(SolidColorPayload {
+                r: 255,
+                g: 110,
+                b: 20,
+                brightness: level,
+                kelvin: None,
+            }),
+            ..LightingModeConfig::default()
+        }),
+        level: Some(level),
+        smoothing: None,
+    }
+}
+
 fn text(facts: &TrayFacts, slot: Slot) -> String {
     facts.view().lines[&slot].text.clone()
 }
@@ -51,7 +73,7 @@ fn what_runs_is_ticked_and_what_the_window_greys_is_grey() {
     let mut facts = facts();
     assert_eq!(modes(&facts), [(false, true); 3]);
 
-    facts.running = LightingModeKind::Ambilight;
+    facts.running.kind = LightingModeKind::Ambilight;
     assert_eq!(modes(&facts), [(true, true), (false, true), (false, true)]);
 
     facts.phase = LightingPhase::Applying;
@@ -63,7 +85,7 @@ fn what_runs_is_ticked_and_what_the_window_greys_is_grey() {
 
     // No layout for a bound strip: the window greys every lit mode, and what would turn one on.
     facts.phase = LightingPhase::Idle;
-    facts.running = LightingModeKind::Off;
+    facts.running.kind = LightingModeKind::Off;
     facts.locked = LIT_MODES.to_vec();
     assert_eq!(modes(&facts), [(false, false); 3]);
     assert!(!facts.view().lines[&Slot::Power].enabled);
@@ -91,7 +113,7 @@ fn turning_off_is_offered_as_soon_as_something_runs_or_starts() {
         (LightingModeKind::Solid, LightingPhase::StartingHue),
         (LightingModeKind::Effect, LightingPhase::Stopping),
     ] {
-        facts.running = running;
+        facts.running.kind = running;
         facts.phase = phase;
         let view = facts.view();
         assert_eq!(view.power, Power::Off, "{running:?} {phase:?}");
@@ -103,7 +125,7 @@ fn turning_off_is_offered_as_soon_as_something_runs_or_starts() {
     }
 
     // The slow end of an Off: the lights are out already.
-    facts.running = LightingModeKind::Off;
+    facts.running.kind = LightingModeKind::Off;
     facts.phase = LightingPhase::Stopping;
     assert_eq!(facts.view().power, Power::On);
     assert_eq!(text(&facts, Slot::Power), "Turn Lights On");
@@ -156,7 +178,7 @@ fn the_brightness_line_says_what_the_lights_are_at() {
     assert!(!view.lines[&Slot::Brightness].enabled, "nothing to dim");
     assert!((0..5).all(|at| view.lines[&Slot::Step(at)].checked == Some(false)));
 
-    facts.running = LightingModeKind::Solid;
+    facts.running.kind = LightingModeKind::Solid;
     facts.brightness = 0.5;
     let view = facts.view();
     assert_eq!(view.lines[&Slot::Brightness].text, "Parlaklık (%50)");
@@ -169,14 +191,14 @@ fn the_brightness_line_says_what_the_lights_are_at() {
     assert_eq!(ticks[0].text, "%50");
 
     // A scene at a level of its own.
-    facts.level = Some(0.12);
+    facts.running.level = Some(0.12);
     assert_eq!(text(&facts, Slot::Brightness), "Parlaklık (%12)");
 }
 
 #[test]
 fn only_what_reads_differently_is_drawn() {
     let mut facts = facts();
-    facts.running = LightingModeKind::Ambilight;
+    facts.running.kind = LightingModeKind::Ambilight;
     let before = facts.view();
     assert_eq!(changes(&before, &facts.view(), false), []);
 
@@ -190,7 +212,7 @@ fn only_what_reads_differently_is_drawn() {
     );
 
     let before = facts.view();
-    facts.running = LightingModeKind::Off;
+    facts.running.kind = LightingModeKind::Off;
     assert_eq!(
         changes(&before, &facts.view(), false),
         [
@@ -214,11 +236,14 @@ fn a_press_puts_every_tick_back_and_nothing_else() {
 #[test]
 fn the_ids_are_the_contracts() {
     let contract = include_str!("../../../src/shared/contracts/shell.ts");
-    let view = facts().view();
+    let mut facts = facts();
+    facts.scenes = vec![scene("night", 0.12)];
+    let view = facts.view();
     for slot in view.lines.keys() {
         assert_eq!(Slot::from_id(&slot.id()), Some(*slot));
         let id = match slot {
             Slot::Step(_) => STEP_ID.to_string(),
+            Slot::Scene(_) => SCENE_ID.to_string(),
             slot => slot.id(),
         };
         assert!(
@@ -227,4 +252,87 @@ fn the_ids_are_the_contracts() {
         );
     }
     assert_eq!(Slot::from_id("tray-mode-off"), None);
+}
+
+#[test]
+fn the_scenes_stand_in_their_order_with_the_one_that_runs_ticked() {
+    let mut facts = facts();
+    let view = facts.view();
+    assert!(!view.lines[&Slot::Scenes].enabled, "no list to open");
+
+    let mut newer = scene("newer", 1.0);
+    newer.mode = None;
+    facts.scenes = vec![scene("dim", 0.12), newer, scene("bright", 0.8)];
+    facts.running = facts.scenes[2].mode.clone().unwrap();
+    facts.running.level = Some(0.8);
+    let view = facts.view();
+    assert_eq!(view.scenes, ["dim", "newer", "bright"]);
+    let line = |at| {
+        let line = &view.lines[&Slot::Scene(at)];
+        (line.text.as_str(), line.enabled, line.checked)
+    };
+    assert_eq!(line(0), ("dim", true, Some(false)));
+    assert_eq!(line(1), ("newer", false, Some(false)));
+    assert_eq!(line(2), ("bright", true, Some(true)));
+
+    // As the compact window: no scene of a mode that cannot be started.
+    facts.locked = vec![LightingModeKind::Solid];
+    assert!(!facts.view().lines[&Slot::Scene(0)].enabled);
+}
+
+#[test]
+fn a_scenes_name_cannot_break_its_line() {
+    let mut facts = facts();
+    let mut named = |name: &str| {
+        facts.scenes = vec![scene("id", 0.5)];
+        facts.scenes[0].name = name.into();
+        text(&facts, Slot::Scene(0))
+    };
+    assert_eq!(named("Film & Dizi\tCtrl+Q"), "Film && Dizi Ctrl+Q");
+    assert_eq!(named("a\nb"), "a b");
+    assert_eq!(named(" \n "), "…");
+    assert_eq!(named(&"uzun ".repeat(20)).chars().count(), 40);
+}
+
+#[test]
+fn an_edited_list_changes_only_the_lines_that_read_differently() {
+    let mut facts = facts();
+    facts.scenes = vec![scene("a", 0.1), scene("b", 0.2), scene("c", 0.3)];
+    let before = facts.view();
+
+    facts.scenes[1].name = "renamed".into();
+    assert_eq!(
+        changes(&before, &facts.view(), false),
+        [Change::Text(Slot::Scene(1), "renamed".into())]
+    );
+
+    facts.scenes[1].name = "b".into();
+    facts.scenes.swap(0, 2);
+    assert_eq!(
+        changes(&before, &facts.view(), false),
+        [
+            Change::Text(Slot::Scene(0), "c".into()),
+            Change::Text(Slot::Scene(2), "a".into()),
+        ]
+    );
+
+    facts.scenes = vec![scene("a", 0.1)];
+    let one = facts.view();
+    assert_eq!(
+        changes(&before, &one, false),
+        [Change::Gone(2), Change::Gone(1)]
+    );
+    assert_eq!(
+        changes(&one, &before, false),
+        [
+            Change::Added(1, before.lines[&Slot::Scene(1)].clone()),
+            Change::Added(2, before.lines[&Slot::Scene(2)].clone()),
+        ]
+    );
+
+    facts.scenes.clear();
+    assert_eq!(
+        changes(&one, &facts.view(), false),
+        [Change::Gone(0), Change::Enabled(Slot::Scenes, false)]
+    );
 }

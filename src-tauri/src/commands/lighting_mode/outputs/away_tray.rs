@@ -247,6 +247,7 @@ pub(crate) fn tray_request(kind: LightingModeKind) -> ApplyOutputsRequest {
 /// The answer is published as the snapshot's `lastOutcome`: the tray has no
 /// window to read a reply, so the main window raises it.
 pub fn run_tray_lighting<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKind) {
+    note_tray_press(app);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         match apply_outputs_with(&app, tray_request(kind)).await {
@@ -263,6 +264,89 @@ pub fn rerun_tray_lighting<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKin
     tauri::async_runtime::spawn(async move {
         if blocking(&app, worker_dead).await.unwrap_or(false) {
             run_tray_lighting(&app, kind);
+        }
+    });
+}
+
+/// A scene as the tray plays it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TrayPlay {
+    pub(crate) mode: LightingModeConfig,
+    pub(crate) level: Option<f32>,
+    pub(crate) smoothing: Option<LightingSmoothingPreset>,
+}
+
+/// A press on a tray line that says what should run, and what had been said by then.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct TrayPress {
+    nth: u64,
+    since: u64,
+}
+
+pub(crate) fn note_tray_press<R: Runtime>(app: &AppHandle<R>) -> TrayPress {
+    let outputs = &app.state::<LightingRuntimeState>().outputs;
+    TrayPress {
+        nth: outputs.tray_presses.fetch_add(1, Ordering::SeqCst) + 1,
+        since: outputs.intent().mode_ticket,
+    }
+}
+
+/// Plays a scene as a window does: its smoothing is saved first, since the mode reads it from there,
+/// and a choice made during that write wins over it. `None` for one that was overtaken so.
+pub(crate) async fn play_from_tray<R: Runtime>(
+    app: &AppHandle<R>,
+    press: TrayPress,
+    play: TrayPlay,
+) -> Result<Option<ApplyOutputsResult>, String> {
+    if let Some(smoothing) = play.smoothing {
+        let saved = blocking(app, move |app| save_smoothing(app, smoothing)).await;
+        if let Err(error) = saved {
+            warn!("[outputs] the scene's smoothing was not saved: {error}");
+        }
+    }
+    {
+        let outputs = &app.state::<LightingRuntimeState>().outputs;
+        if outputs.tray_presses.load(Ordering::SeqCst) != press.nth
+            || outputs.is_said_anew(press.since)
+        {
+            return Ok(None);
+        }
+    }
+    let request = ApplyOutputsRequest {
+        mode: Some(play.mode),
+        targets: None,
+        origin: LightingOrigin::Tray,
+        scene: Some(ScenePlay { level: play.level }),
+    };
+    apply_outputs_with(app, request).await.map(Some)
+}
+
+fn save_smoothing<R: Runtime>(
+    app: &AppHandle<R>,
+    smoothing: LightingSmoothingPreset,
+) -> Result<(), String> {
+    let saved = shell_state::persisted(app)
+        .and_then(|state| state.lighting_intensity_preset())
+        .unwrap_or_default();
+    if saved == smoothing {
+        return Ok(());
+    }
+    let mut set = Map::new();
+    set.insert(shell_state::SMOOTHING_KEY.to_string(), json!(smoothing));
+    shell_state::patch_from_rust(app, set)?;
+    // Rust's own writes re-apply nothing, and what runs has to take it on where the scene is refused.
+    note_settings_saved(app, [shell_state::SMOOTHING_KEY]);
+    Ok(())
+}
+
+pub(crate) fn play_scene_from_tray<R: Runtime>(app: &AppHandle<R>, play: TrayPlay) {
+    let press = note_tray_press(app);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        match play_from_tray(&app, press, play).await {
+            Ok(Some(result)) => info!("[outputs] tray scene: {}", result.status.code),
+            Ok(None) => info!("[outputs] tray scene: overtaken by a newer choice"),
+            Err(error) => warn!("[outputs] tray scene failed: {error}"),
         }
     });
 }

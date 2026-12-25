@@ -11,6 +11,7 @@ import type {
   HueOffBehavior,
   HueRuntimeTarget,
 } from "./hue";
+import type { LightingSmoothingPreset } from "./lighting";
 import type { RoomMapConfig } from "./roomMap";
 import type { StoredRoomLayouts } from "./roomLayouts";
 import type { ColourName, StoredScene } from "./scenes";
@@ -32,6 +33,7 @@ import type { LedStrip } from "./strips";
 /** Canonical Tauri command names for shell-level operations */
 export const SHELL_COMMANDS = {
   UPDATE_TRAY_LABELS: "update_tray_labels",
+  UPDATE_TRAY_SCENES: "update_tray_scenes",
   /** How this process was launched; read once before the window is first shown. */
   GET_LAUNCH_CONTEXT: "get_launch_context",
   /** The persisted state and its revision. See docs/architecture/contracts-and-state.md,
@@ -71,6 +73,7 @@ export interface TrayTexts {
   effect: string;
   /** A mode and what it brings back: `{{mode}}`, `{{name}}`. */
   named: string;
+  scenes: string;
   /** `{{percent}}`. */
   brightness: string;
   /** One step of it: `{{percent}}`. */
@@ -97,10 +100,27 @@ export interface TrayLabels {
   lockedModes: LightingModeKind[];
 }
 
+/**
+ * `update_tray_scenes` — one of the user's scenes as the tray lists it, ready to play. The name and the
+ * level are the frontend's to say, and Rust plays it as a window would: the smoothing saved first, then
+ * `mode` with `{ level }` beside it.
+ */
+export interface TrayScene {
+  id: string;
+  name: string;
+  /** `null` for one this build cannot play: it stands in the list, greyed. */
+  mode: LightingModeConfig | null;
+  /** `ScenePlay.level`. */
+  level: number | null;
+  /** The smoothing an Ambilight scene plays at. */
+  smoothing: LightingSmoothingPreset | null;
+}
+
 /** `ShellState.trayMenu`: the tray menu as the last page left it, for a start whose page is not there
  *  yet. Written by Rust alone. */
 export interface KeptTrayMenu {
   texts: TrayTexts;
+  scenes: TrayScene[];
 }
 
 /** Response from `get_launch_context`. A plain read that cannot fail, so no status. */
@@ -127,6 +147,9 @@ export const TRAY_MENU_IDS = {
   MODE_AMBILIGHT: "tray-mode-ambilight",
   MODE_SOLID: "tray-mode-solid",
   MODE_EFFECT: "tray-mode-effect",
+  SCENES: "tray-scenes",
+  /** Followed by its place in the list. */
+  SCENE: "tray-scene-",
   BRIGHTNESS: "tray-brightness",
   /** Followed by the percent: 10, 25, 50, 75 or 100. A native menu has no slider. */
   BRIGHTNESS_STEP: "tray-brightness-",
@@ -305,7 +328,8 @@ export interface ShellState {
    */
   lightingMode?: SavedLightingMode;
   /**
-   * The user's scenes, in the order shown. Frontend-only: Rust carries it without reading. Kept out
+   * The user's scenes, in the order shown. Rust carries it without reading: what the tray plays is
+   * handed to it ready (`TrayScene`). Kept out
    * of `DEFAULT_SHELL_STATE` — absent reads as the seeded list, `[]` as every scene deleted.
    * Additive, no schema bump.
    */

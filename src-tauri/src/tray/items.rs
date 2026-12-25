@@ -1,6 +1,8 @@
 //! The native items. `muda` belongs to the main thread: everything here is called there, and a call
 //! made elsewhere would block until the main thread ran it, which a quit can hold.
 
+use std::sync::{Mutex, MutexGuard};
+
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Runtime};
 
@@ -12,6 +14,9 @@ pub(super) struct NativeItems<R: Runtime> {
     status: MenuItem<R>,
     power: MenuItem<R>,
     modes: Vec<CheckMenuItem<R>>,
+    scenes: Submenu<R>,
+    /// As many as the list has.
+    scene_items: Mutex<Vec<CheckMenuItem<R>>>,
     brightness: Submenu<R>,
     steps: Vec<CheckMenuItem<R>>,
     show_preview: MenuItem<R>,
@@ -58,12 +63,17 @@ impl<R: Runtime> NativeItems<R> {
             status: plain(Slot::Status)?,
             power: plain(Slot::Power)?,
             modes: checks((0..LIT_MODES.len()).map(Slot::Mode).collect())?,
+            scenes: submenu(Slot::Scenes)?,
+            scene_items: Mutex::new(checks((0..view.scenes.len()).map(Slot::Scene).collect())?),
             brightness: submenu(Slot::Brightness)?,
             steps: checks((0..BRIGHTNESS_STEPS.len()).map(Slot::Step).collect())?,
             show_preview: plain(Slot::ShowPreview)?,
             close_overlays: plain(Slot::CloseOverlays)?,
             quit: plain(Slot::Quit)?,
         };
+        for scene in items.scene_items().iter() {
+            items.scenes.append(scene)?;
+        }
         for step in &items.steps {
             items.brightness.append(step)?;
         }
@@ -77,6 +87,7 @@ impl<R: Runtime> NativeItems<R> {
             items.menu.append(mode)?;
         }
         items.menu.append(&rule()?)?;
+        items.menu.append(&items.scenes)?;
         items.menu.append(&items.brightness)?;
         items.menu.append(&rule()?)?;
         items.menu.append(&items.show_preview)?;
@@ -86,13 +97,29 @@ impl<R: Runtime> NativeItems<R> {
         Ok(items)
     }
 
-    pub(super) fn make(&self, change: &Change) -> tauri::Result<()> {
+    fn scene_items(&self) -> MutexGuard<'_, Vec<CheckMenuItem<R>>> {
+        self.scene_items
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn on_scene(
+        &self,
+        at: usize,
+        change: impl FnOnce(&CheckMenuItem<R>) -> tauri::Result<()>,
+    ) -> tauri::Result<()> {
+        self.scene_items().get(at).map_or(Ok(()), change)
+    }
+
+    pub(super) fn make(&self, app: &AppHandle<R>, change: &Change) -> tauri::Result<()> {
         match change {
             Change::Text(slot, text) => match slot {
                 Slot::Open => self.open.set_text(text),
                 Slot::Status => self.status.set_text(text),
                 Slot::Power => self.power.set_text(text),
                 Slot::Mode(at) => self.modes[*at].set_text(text),
+                Slot::Scenes => self.scenes.set_text(text),
+                Slot::Scene(at) => self.on_scene(*at, |item| item.set_text(text)),
                 Slot::Brightness => self.brightness.set_text(text),
                 Slot::Step(at) => self.steps[*at].set_text(text),
                 Slot::ShowPreview => self.show_preview.set_text(text),
@@ -104,6 +131,8 @@ impl<R: Runtime> NativeItems<R> {
                 Slot::Status => self.status.set_enabled(*enabled),
                 Slot::Power => self.power.set_enabled(*enabled),
                 Slot::Mode(at) => self.modes[*at].set_enabled(*enabled),
+                Slot::Scenes => self.scenes.set_enabled(*enabled),
+                Slot::Scene(at) => self.on_scene(*at, |item| item.set_enabled(*enabled)),
                 Slot::Brightness => self.brightness.set_enabled(*enabled),
                 Slot::Step(at) => self.steps[*at].set_enabled(*enabled),
                 Slot::ShowPreview => self.show_preview.set_enabled(*enabled),
@@ -112,8 +141,19 @@ impl<R: Runtime> NativeItems<R> {
             },
             Change::Checked(slot, checked) => match slot {
                 Slot::Mode(at) => self.modes[*at].set_checked(*checked),
+                Slot::Scene(at) => self.on_scene(*at, |item| item.set_checked(*checked)),
                 Slot::Step(at) => self.steps[*at].set_checked(*checked),
                 _ => Ok(()),
+            },
+            Change::Added(at, line) => {
+                let item = check(app, Slot::Scene(*at), line)?;
+                self.scenes.append(&item)?;
+                self.scene_items().push(item);
+                Ok(())
+            }
+            Change::Gone(_) => match self.scene_items().pop() {
+                Some(item) => self.scenes.remove(&item),
+                None => Ok(()),
             },
         }
     }

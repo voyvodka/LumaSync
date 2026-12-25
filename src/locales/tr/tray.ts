@@ -9,6 +9,7 @@ const tray: Catalogue<typeof enTray> = {
   solidColor: "Sabit Renk",
   effect: "Efekt",
   named: "{{mode}} ({{name}})",
+  scenes: "Sahneler",
   brightness: "Parlaklık (%{{percent}})",
   percent: "%{{percent}}",
   closeOverlays: "Ekrandaki LED'leri Kapat",

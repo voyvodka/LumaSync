@@ -11,6 +11,8 @@ const REQUIRED_TRAY_IDS = [
   "tray-mode-ambilight",
   "tray-mode-solid",
   "tray-mode-effect",
+  "tray-scenes",
+  "tray-scene-",
   "tray-brightness",
   "tray-brightness-",
   "tray-close-overlays",

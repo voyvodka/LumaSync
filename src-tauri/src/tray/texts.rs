@@ -22,6 +22,7 @@ pub struct TrayTexts {
     pub solid_color: String,
     pub effect: String,
     pub named: String,
+    pub scenes: String,
     pub brightness: String,
     pub percent: String,
     pub show_led_preview: String,
@@ -79,7 +80,6 @@ pub(super) fn menu_line(text: &str) -> String {
 }
 
 /// A name the user gave, cut where it would widen the whole menu.
-#[allow(dead_code)]
 pub(super) fn short_name(name: &str) -> String {
     let mut chars = name.trim().chars();
     let kept: String = chars.by_ref().take(NAME_MAX).collect();

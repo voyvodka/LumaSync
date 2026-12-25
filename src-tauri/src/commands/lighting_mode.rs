@@ -12,6 +12,7 @@
 //!   the settings a worker re-reads
 //! - `worker`, `frame_pipeline`, `sampling`, `smoothing`, `schedule`, `pacing`,
 //!   `output_profile`, `usb_output` — the ambilight worker and what it drives
+//! - `scene_look` — which of the user's scenes the running light is
 //! - `preview`, `led_test_pattern` — the twin feed and the LED test pattern
 //! - `outputs`, `snapshot`, `tuning`, `hue_driver` — the lighting transaction
 
@@ -34,6 +35,7 @@ pub mod preview;
 pub mod preview_scene;
 mod runtime;
 mod sampling;
+pub(crate) mod scene_look;
 mod schedule;
 pub(crate) mod smoothing;
 pub mod snapshot;

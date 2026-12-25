@@ -137,7 +137,7 @@ use commands::wled_discovery::{
     test_wled_bridge,
 };
 use events::SHELL_CLOSE_TO_TRAY_EVENT;
-use tray::update_tray_labels;
+use tray::{update_tray_labels, update_tray_scenes};
 
 /// Label of the primary settings webview window. Defined in
 /// `tauri.conf.json` (`app.windows[].label = "main"`). Hot-path Rust→JS
@@ -641,6 +641,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             update_tray_labels,
+            update_tray_scenes,
             list_serial_ports,
             connect_serial_port,
             run_serial_health_check,

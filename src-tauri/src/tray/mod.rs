@@ -15,16 +15,20 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime};
 
 use self::items::NativeItems;
+pub(crate) use self::menu::TrayScene;
 use self::menu::{changes, MenuView, Power, Slot, TrayFacts, BRIGHTNESS_STEPS, LIT_MODES};
 pub(crate) use self::texts::TrayTexts;
 use crate::commands::lighting_mode::outputs::{
-    rerun_tray_lighting, run_tray_lighting, set_tray_brightness, tray_looks,
+    play_scene_from_tray, rerun_tray_lighting, run_tray_lighting, set_tray_brightness, tray_looks,
+    TrayPlay,
 };
 use crate::commands::lighting_mode::snapshot::{LightingPhase, LightingRuntimeSnapshot};
-use crate::commands::lighting_mode::{LightingModeKind, LightingRuntimeState};
-use crate::commands::lighting_mode::{DEFAULT_EFFECT, DEFAULT_SOLID};
+use crate::commands::lighting_mode::{
+    LightingModeConfig, LightingModeKind, LightingRuntimeState, DEFAULT_EFFECT, DEFAULT_SOLID,
+};
 use crate::commands::shell_state::{
-    self, lit_mode_kind, PersistedShellState, ShellStateChanged, LAST_LIT_KIND_KEY,
+    self, lit_mode_kind, smoothing_preset, PersistedShellState, ShellStateChanged,
+    LAST_LIT_KIND_KEY, SMOOTHING_KEY,
 };
 use crate::events::TRAY_SHOW_LED_PREVIEW_EVENT;
 use crate::{close_all_overlays, show_and_focus_settings, shutdown, MAIN_WINDOW_LABEL};
@@ -45,6 +49,7 @@ pub struct TrayLabels {
 #[serde(rename_all = "camelCase")]
 pub struct KeptTrayMenu {
     texts: TrayTexts,
+    scenes: Vec<TrayScene>,
 }
 
 struct Tray<R: Runtime> {
@@ -86,6 +91,14 @@ impl<R: Runtime> Tray<R> {
     }
 }
 
+/// What a press on a scene asks for.
+#[derive(Debug, PartialEq)]
+enum Picked {
+    /// It runs already.
+    Running,
+    Play(Box<TrayPlay>),
+}
+
 impl Desk {
     fn new(facts: TrayFacts) -> Self {
         Self {
@@ -125,14 +138,36 @@ impl Desk {
         self.read.as_ref().unwrap_or(&self.drawn)
     }
 
+    /// The scene that stood at `at` when the menu was pressed, as it is now.
+    fn scene(&self, at: usize) -> Option<Picked> {
+        let id = self.pressed().scenes.get(at)?;
+        let now = self.facts.scenes.iter().position(|scene| scene.id == *id)?;
+        if self.facts.active_scene() == Some(now) {
+            return Some(Picked::Running);
+        }
+        let scene = &self.facts.scenes[now];
+        Some(Picked::Play(Box::new(TrayPlay {
+            mode: scene.mode.clone()?,
+            level: scene.level,
+            smoothing: scene.smoothing,
+        })))
+    }
+
     fn follow(&mut self, snapshot: &LightingRuntimeSnapshot) {
         if snapshot.revision < self.revision {
             return;
         }
         self.revision = snapshot.revision;
-        self.facts.running = snapshot.mode.kind;
+        let mode = &snapshot.mode;
+        self.facts.running = LightingModeConfig {
+            kind: mode.kind,
+            solid: mode.solid.clone(),
+            ambilight: mode.ambilight.clone(),
+            effect: mode.effect.clone(),
+            level: mode.level,
+            ..LightingModeConfig::default()
+        };
         self.facts.phase = snapshot.phase;
-        self.facts.level = snapshot.mode.level;
     }
 }
 
@@ -160,7 +195,7 @@ fn draw<R: Runtime>(app: &AppHandle<R>) {
     };
     let changes = tray.desk().take_changes();
     for change in changes {
-        if let Err(error) = tray.items.make(&change) {
+        if let Err(error) = tray.items.make(app, &change) {
             log::warn!("[tray] {change:?} was not drawn: {error}");
         }
     }
@@ -168,12 +203,10 @@ fn draw<R: Runtime>(app: &AppHandle<R>) {
 
 /// Every snapshot publish lands here, on whatever thread it was made. A test app has no tray.
 pub(crate) fn follow<R: Runtime>(app: &AppHandle<R>, snapshot: &LightingRuntimeSnapshot) {
-    if app.try_state::<Tray<R>>().is_none() {
-        return;
-    }
-    let looks = tray_looks(app);
     update(app, |desk| {
         desk.follow(snapshot);
+        // Read in here: of two publishers, the one that read first must not write last.
+        let looks = tray_looks(app);
         if let Some(brightness) = looks.brightness {
             desk.facts.brightness = brightness;
         }
@@ -195,6 +228,10 @@ pub(crate) fn note_saved<R: Runtime>(app: &AppHandle<R>, changed: &ShellStateCha
     if named(LAST_LIT_KIND_KEY) {
         let kind = lit_mode_kind(changed.set.get(LAST_LIT_KIND_KEY));
         update(app, |desk| desk.facts.last_lit = kind);
+    }
+    if named(SMOOTHING_KEY) {
+        let smoothing = smoothing_preset(changed.set.get(SMOOTHING_KEY)).unwrap_or_default();
+        update(app, |desk| desk.facts.smoothing = smoothing);
     }
 }
 
@@ -224,6 +261,19 @@ pub fn update_tray_labels<R: Runtime>(app: AppHandle<R>, labels: TrayLabels) {
     }
 }
 
+/// Sync, as `update_tray_labels` is.
+#[tauri::command]
+pub fn update_tray_scenes<R: Runtime>(app: AppHandle<R>, scenes: Vec<TrayScene>) {
+    let mut new_list = false;
+    update(&app, |desk| {
+        new_list = desk.facts.scenes != scenes;
+        desk.facts.scenes = scenes;
+    });
+    if new_list {
+        keep(&app);
+    }
+}
+
 /// Keeps the menu for the next start, off this thread: the write waits for the disk.
 fn keep<R: Runtime>(app: &AppHandle<R>) {
     let app = app.clone();
@@ -235,8 +285,12 @@ fn keep<R: Runtime>(app: &AppHandle<R>) {
             .keeping
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let kept = KeptTrayMenu {
-            texts: tray.desk().facts.texts.clone(),
+        let kept = {
+            let desk = tray.desk();
+            KeptTrayMenu {
+                texts: desk.facts.texts.clone(),
+                scenes: desk.facts.scenes.clone(),
+            }
         };
         let written = match serde_json::to_value(kept) {
             Ok(serde_json::Value::Object(menu)) => shell_state::keep_tray_menu(&app, menu),
@@ -252,20 +306,25 @@ fn keep<R: Runtime>(app: &AppHandle<R>) {
 /// What the menu says before anything has run and before any page has spoken.
 fn first_facts(saved: Option<&PersistedShellState>) -> TrayFacts {
     let mode = saved.and_then(PersistedShellState::lighting_mode);
+    let kept = saved.and_then(PersistedShellState::tray_menu);
     let (solid, effect) = mode
         .map(|mode| (mode.solid, mode.effect))
         .unwrap_or_default();
     TrayFacts {
-        texts: saved
-            .and_then(PersistedShellState::tray_menu)
+        texts: kept
             .and_then(|kept| TrayTexts::from_kept(kept.get("texts")?.as_object()?))
             .unwrap_or_default(),
         status: None,
         locked: Vec::new(),
-        running: LightingModeKind::Off,
+        scenes: kept
+            .and_then(|kept| serde_json::from_value(kept.get("scenes")?.clone()).ok())
+            .unwrap_or_default(),
+        running: LightingModeConfig::default(),
         phase: LightingPhase::Idle,
         brightness: saved.map_or(1.0, PersistedShellState::lighting_brightness),
-        level: None,
+        smoothing: saved
+            .and_then(PersistedShellState::lighting_intensity_preset)
+            .unwrap_or_default(),
         solid: solid.unwrap_or(DEFAULT_SOLID),
         effect: effect.unwrap_or(DEFAULT_EFFECT),
         last_lit: saved.map_or(
@@ -362,11 +421,8 @@ fn press<R: Runtime>(app: &AppHandle<R>, slot: Slot) {
     };
     let (power, running, last_lit) = {
         let desk = tray.desk();
-        (
-            desk.pressed().power,
-            desk.facts.running,
-            desk.facts.last_lit,
-        )
+        let running = desk.facts.running.kind;
+        (desk.pressed().power, running, desk.facts.last_lit)
     };
     match slot {
         Slot::Open => show_and_focus_settings(app),
@@ -386,6 +442,15 @@ fn press<R: Runtime>(app: &AppHandle<R>, slot: Slot) {
                 run_tray_lighting(app, kind);
             }
         }
+        Slot::Scene(at) => {
+            let picked = tray.desk().scene(at);
+            untick(app);
+            match picked {
+                Some(Picked::Running) => rerun_tray_lighting(app, running),
+                Some(Picked::Play(scene)) => play_scene_from_tray(app, *scene),
+                None => log::info!("[tray] the scene that was pressed is gone"),
+            }
+        }
         Slot::Step(at) => {
             untick(app);
             set_tray_brightness(app, f32::from(BRIGHTNESS_STEPS[at]) / 100.0);
@@ -399,7 +464,7 @@ fn press<R: Runtime>(app: &AppHandle<R>, slot: Slot) {
         }
         Slot::CloseOverlays => close_all_overlays(app),
         Slot::Quit => shutdown::begin(app, shutdown::ShutdownTrigger::TrayQuit, false),
-        Slot::Status | Slot::Brightness => {}
+        Slot::Status | Slot::Scenes | Slot::Brightness => {}
     }
 }
 

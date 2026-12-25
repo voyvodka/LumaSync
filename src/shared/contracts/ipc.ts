@@ -106,6 +106,7 @@ import type {
   ShellStateSnapshot,
   ShellStateWriteResult,
   TrayLabels,
+  TrayScene,
 } from "./shell";
 import type { CommandStatusOf } from "./status";
 import type { FullTelemetrySnapshot, RuntimeTelemetryHistory } from "./telemetry";
@@ -236,6 +237,7 @@ export interface CommandMap {
 
   // --- shell --------------------------------------------------------------
   update_tray_labels: Command<{ labels: TrayLabels }, null>;
+  update_tray_scenes: Command<{ scenes: TrayScene[] }, null>;
   get_launch_context: NoArgs<LaunchContext>;
   get_main_window_visibility: NoArgs<MainWindowVisibility>;
   start_window_drag: NoArgs<null>;

@@ -8,8 +8,9 @@ use tauri::async_runtime::{block_on, spawn};
 
 use super::gone_output_tests::wait_until;
 use super::outputs::{
-    apply_outputs_with, away_with, drop_local_output, refresh_running_with, retune_from_tray,
-    tray_request, ApplyOutputsRequest, ApplyOutputsResult, AwayEdge, Gone, LightingOrigin,
+    apply_outputs_with, away_with, drop_local_output, note_tray_press, play_from_tray,
+    refresh_running_with, retune_from_tray, tray_request, ApplyOutputsRequest, ApplyOutputsResult,
+    AwayEdge, Gone, LightingOrigin, TrayPlay,
 };
 use super::preview_scene::{start_scene_lighting, stop_scene_lighting, SceneLighting};
 use super::snapshot::{LightingRuntimeSnapshot, OutputTarget};
@@ -18,6 +19,7 @@ use super::tuning::{retune_lighting, LightingTuning, ScenePlay};
 use super::{
     AmbilightPayload, EffectPayload, LightingModeConfig, LightingModeKind, SolidColorPayload,
 };
+use crate::commands::hue_intensity::LightingSmoothingPreset;
 use crate::commands::preview::SceneKind;
 
 const YOURS: f32 = 0.35;
@@ -542,4 +544,101 @@ fn a_brightness_from_the_tray_during_a_start_lands_with_it() {
 
     assert_eq!(snapshot(&rig).mode.kind, LightingModeKind::Solid);
     assert_eq!(levels(&rig), (Some(0.5), None, 0.5), "{code:?}");
+}
+
+// ---------------------------------------------------------------------------
+// A scene from the tray: the request a window would send, made in Rust
+// ---------------------------------------------------------------------------
+
+fn play(
+    rig: &Rig,
+    mode: LightingModeConfig,
+    level: Option<f32>,
+    smoothing: Option<LightingSmoothingPreset>,
+) -> Option<ApplyOutputsResult> {
+    let press = note_tray_press(&rig.handle());
+    let play = TrayPlay {
+        mode,
+        level,
+        smoothing,
+    };
+    block_on(play_from_tray(&rig.handle(), press, play)).expect("the scene resolves")
+}
+
+#[test]
+fn a_scene_from_the_tray_plays_at_the_users_brightness_and_is_saved_as_the_windows_is() {
+    let windowed = {
+        let rig = dimmed();
+        send(&rig, Some(solid(0.55)), AT_YOURS);
+        rig.saved("lightingMode")
+    };
+    let rig = dimmed();
+
+    let played = play(&rig, solid(0.55), None, None).expect("it was not overtaken");
+
+    assert_eq!(played.status.code, "OUTPUTS_APPLIED");
+    assert_eq!(
+        played.snapshot.last_outcome.unwrap().origin,
+        LightingOrigin::Tray
+    );
+    assert_eq!(levels(&rig), (Some(YOURS), None, YOURS));
+    assert_eq!(rig.saved("lightingMode"), windowed);
+    assert_eq!(rig.saved("lastLitKind"), Some(json!("solid")));
+}
+
+#[test]
+fn a_scene_with_a_level_from_the_tray_leaves_the_users_brightness_alone() {
+    let rig = dimmed();
+
+    play(&rig, solid(NIGHT), Some(NIGHT), None);
+
+    assert_eq!(levels(&rig), (Some(NIGHT), Some(NIGHT), YOURS));
+    let saved = rig.saved("lightingMode").unwrap();
+    assert_eq!(saved["solid"]["brightness"], json!(YOURS), "{saved}");
+}
+
+/// The mode reads its smoothing from the settings, so the scene's has to be there first. Over the same
+/// kind the light changes its look and goes on: no capture is opened again.
+#[test]
+fn an_ambilight_scene_from_the_tray_runs_at_its_smoothing_without_a_new_capture() {
+    let rig = dimmed();
+    let opened = rig.capture.asked().len();
+    let mut film = film();
+    film.ambilight.as_mut().unwrap().saturation = Some(1.1);
+
+    play(&rig, film, None, Some(LightingSmoothingPreset::Subtle));
+
+    let running = snapshot(&rig).mode.ambilight.unwrap();
+    assert_eq!(running.saturation, Some(1.1));
+    assert_eq!(
+        running.lighting_smoothing_preset,
+        Some(LightingSmoothingPreset::Subtle)
+    );
+    assert_eq!(rig.saved("lightingIntensityPreset"), Some(json!("subtle")));
+    assert_eq!(rig.capture.asked().len(), opened);
+}
+
+/// The smoothing's write takes a moment. Whatever was chosen meanwhile is the newer choice.
+#[test]
+fn a_scene_from_the_tray_gives_way_to_what_was_chosen_while_it_was_getting_ready() {
+    for newer in ["window", "tray"] {
+        let rig = dimmed();
+        let press = note_tray_press(&rig.handle());
+        if newer == "window" {
+            send(&rig, Some(kind_only(LightingModeKind::Off)), None);
+        } else {
+            note_tray_press(&rig.handle());
+        }
+        let before = snapshot(&rig).mode.kind;
+        let scene = TrayPlay {
+            mode: solid(NIGHT),
+            level: Some(NIGHT),
+            smoothing: None,
+        };
+
+        let played = block_on(play_from_tray(&rig.handle(), press, scene)).unwrap();
+
+        assert!(played.is_none(), "{newer}");
+        assert_eq!(snapshot(&rig).mode.kind, before);
+    }
 }

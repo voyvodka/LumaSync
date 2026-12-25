@@ -4,10 +4,13 @@ import type { TFunction } from "i18next";
 import { i18next } from "@/features/i18n/i18n";
 import { modeKind } from "@/features/mode/model/modeKinds";
 import { LIGHTING_MODE_KIND, type LightingModeKind } from "@/shared/contracts/mode";
+import type { StoredScene } from "@/shared/contracts/scenes";
 import { openLedPreview } from "@/features/preview/openLedPreview";
 import type { PreviewOpenFailure } from "@/features/preview/previewOpenFailure";
 import { listenTrayShowLedPreview } from "@/features/tray/trayController";
-import { updateTrayLabels } from "@/features/tray/trayApi";
+import { followScenes } from "@/features/scenes/state/scenesStore";
+import { updateTrayLabels, updateTrayScenes } from "@/features/tray/trayApi";
+import { trayScene } from "@/features/tray/trayScenes";
 import { trayTexts } from "@/features/tray/trayTexts";
 
 /** An output as the tray names it: the `usb` target is WLED when a panel drives it. */
@@ -59,8 +62,15 @@ function pushTrayLabels() {
   });
 }
 
+function pushTrayScenes(scenes: readonly StoredScene[]) {
+  const t = i18next.t.bind(i18next) as TFunction;
+  updateTrayScenes(scenes.map((scene) => trayScene(scene, t))).catch((err: unknown) => {
+    console.error("[LumaSync] pushing the scenes to the tray failed:", err);
+  });
+}
+
 /**
- * The tray's words, its status line and its preview item. Rust owns the menu: every other line runs
+ * The tray's words, its scenes, its status line and its preview item. Rust owns the menu: every other line runs
  * there and never reaches a window, so the menu works with this one unloaded; Rust reads what runs
  * itself, and greys what this window says it has locked.
  */
@@ -85,11 +95,22 @@ export function useTrayIntegration({ onPreviewOpenFailed, status, lockedModes }:
     pushTrayLabels();
   }, [statusMode, statusOutputs, locked]);
 
-  // Register i18n languageChanged hook to re-push tray labels
+  // Every edit, new order and deletion, and all of it again in another language.
   useEffect(() => {
-    const handler = () => pushTrayLabels();
-    i18next.on("languageChanged", handler);
-    return () => { i18next.off("languageChanged", handler); };
+    let scenes: readonly StoredScene[] | null = null;
+    const stopFollowing = followScenes((next) => {
+      scenes = next;
+      pushTrayScenes(next);
+    });
+    const inAnotherLanguage = () => {
+      pushTrayLabels();
+      if (scenes) pushTrayScenes(scenes);
+    };
+    i18next.on("languageChanged", inAnotherLanguage);
+    return () => {
+      stopFollowing();
+      i18next.off("languageChanged", inAnotherLanguage);
+    };
   }, []);
 
   // The tray's preview item opens the preview session, or brings its

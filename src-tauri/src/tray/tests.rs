@@ -1,4 +1,4 @@
-use super::menu::tests::facts;
+use super::menu::tests::{facts, scene};
 use super::menu::Change;
 use super::*;
 
@@ -19,7 +19,7 @@ fn a_press_does_what_stood_there_when_the_menu_opened() {
     desk.opened();
     assert_eq!(desk.pressed().power, Power::On);
 
-    let lit = |facts: &mut TrayFacts| facts.running = LightingModeKind::Ambilight;
+    let lit = |facts: &mut TrayFacts| facts.running.kind = LightingModeKind::Ambilight;
     assert_eq!(drawn(&mut desk, lit), [], "nothing moves under the pointer");
     assert_eq!(desk.pressed().power, Power::On);
 
@@ -32,7 +32,9 @@ fn a_press_does_what_stood_there_when_the_menu_opened() {
 
     desk.opened();
     assert_eq!(desk.pressed().power, Power::Off);
-    drawn(&mut desk, |facts| facts.running = LightingModeKind::Off);
+    drawn(&mut desk, |facts| {
+        facts.running.kind = LightingModeKind::Off
+    });
     assert_eq!(desk.pressed().power, Power::Off);
 }
 
@@ -40,7 +42,9 @@ fn a_press_does_what_stood_there_when_the_menu_opened() {
 #[test]
 fn where_nothing_says_the_menu_opens_a_press_does_what_was_drawn_last() {
     let mut desk = Desk::new(facts());
-    drawn(&mut desk, |facts| facts.running = LightingModeKind::Solid);
+    drawn(&mut desk, |facts| {
+        facts.running.kind = LightingModeKind::Solid
+    });
     assert_eq!(desk.pressed().power, Power::Off);
 }
 
@@ -57,7 +61,36 @@ fn an_older_snapshot_that_arrives_last_moves_nothing() {
         revision: 4,
         ..LightingRuntimeSnapshot::default()
     });
-    assert_eq!(desk.facts.running, LightingModeKind::Solid);
+    assert_eq!(desk.facts.running.kind, LightingModeKind::Solid);
+}
+
+/// The list moved under an open menu, or between the last draw and the press.
+#[test]
+fn a_press_on_a_scene_plays_the_one_that_stood_there() {
+    let mut desk = Desk::new(facts());
+    drawn(&mut desk, |facts| {
+        facts.scenes = vec![scene("a", 0.1), scene("b", 0.2), scene("c", 0.3)];
+    });
+    desk.opened();
+    let level = |desk: &Desk, at| match desk.scene(at) {
+        Some(Picked::Play(play)) => play.level,
+        _ => None,
+    };
+    assert_eq!(level(&desk, 1), Some(0.2));
+
+    drawn(&mut desk, |facts| facts.scenes.rotate_left(1));
+    assert_eq!(level(&desk, 1), Some(0.2), "b, wherever it stands now");
+    drawn(&mut desk, |facts| facts.scenes[0].level = Some(0.25));
+    assert_eq!(level(&desk, 1), Some(0.25), "as it was edited since");
+    drawn(&mut desk, |facts| {
+        facts.scenes.retain(|scene| scene.id != "b")
+    });
+    assert_eq!(desk.scene(1), None);
+    assert_eq!(desk.scene(7), None);
+
+    let running = desk.facts.scenes[0].mode.clone().unwrap();
+    drawn(&mut desk, |facts| facts.running = running);
+    assert_eq!(desk.scene(2), Some(Picked::Running));
 }
 
 /// `muda` builds menus on the main thread alone, which a test thread is on Windows and is not on
@@ -71,12 +104,16 @@ mod native {
     use tauri::test::MockRuntime;
     use tauri::App;
 
+    use super::super::menu::tests::scene;
     use super::super::*;
     use crate::commands::shell_state::ShellStateStore;
     use crate::ipc_tests::{invoke, main_webview, mock_app};
 
     fn with_tray(saved: Value) -> App<MockRuntime> {
-        let app = mock_app(tauri::generate_handler![update_tray_labels]);
+        let app = mock_app(tauri::generate_handler![
+            update_tray_labels,
+            update_tray_scenes
+        ]);
         app.state::<ShellStateStore>()
             .patch(
                 saved.as_object().cloned().unwrap(),
@@ -141,6 +178,7 @@ mod native {
         .unwrap();
         texts["openSettings"] = json!("LumaSync'i Aç");
         texts["turnOn"] = json!("Işıkları Aç");
+        texts["scenes"] = json!("Sahneler");
         texts["quit"] = json!("LumaSync & Çık");
         texts
     }
@@ -159,6 +197,7 @@ mod native {
                 "Solid Colour (White)",
                 "Effect (Wave)",
                 "-",
+                "(Scenes)",
                 "(Brightness (100%))",
                 "  10%",
                 "  25%",
@@ -178,7 +217,10 @@ mod native {
     #[test]
     fn a_later_start_speaks_the_users_language_and_names_their_colour_before_the_page_is_there() {
         let app = with_tray(json!({
-            "trayMenu": { "texts": turkish() },
+            "trayMenu": {
+                "texts": turkish(),
+                "scenes": [{ "id": "a", "name": "Gece & Dizi", "mode": { "kind": "ambilight" }, "level": null, "smoothing": null }],
+            },
             "lastLitKind": "solid",
             "lightingMode": {
                 "kind": "off",
@@ -191,7 +233,9 @@ mod native {
         assert_eq!(lines[4], "Işıkları Aç");
         assert_eq!(lines[6], "Solid Colour (Orange)");
         assert_eq!(lines[7], "Effect (Fireplace)");
-        assert_eq!(lines[9], "(Brightness (35%))");
+        assert_eq!(lines[9], "Sahneler");
+        assert_eq!(lines[10], "  Gece & Dizi".replace('&', "&&"));
+        assert_eq!(lines[11], "(Brightness (35%))");
         assert_eq!(lines.last().unwrap(), "LumaSync && Çık");
         let tray = app.state::<Tray<MockRuntime>>();
         assert_eq!(tray.desk().facts.last_lit, LightingModeKind::Solid);
@@ -251,6 +295,34 @@ mod native {
     }
 
     #[test]
+    fn the_list_follows_every_edit_made_in_the_window() {
+        let app = with_tray(json!({}));
+        let webview = main_webview(&app);
+        let push = |names: &[&str]| {
+            let scenes: Vec<_> = names.iter().map(|name| scene(name, 0.5)).collect();
+            invoke(&webview, "update_tray_scenes", json!({ "scenes": scenes })).unwrap();
+            let lines = reads(&app);
+            let from = lines
+                .iter()
+                .position(|line| line.contains("Scenes"))
+                .expect("the submenu");
+            let list = lines[from + 1..]
+                .iter()
+                .take_while(|line| line.starts_with("  "))
+                .map(|line| line.trim().to_string())
+                .collect::<Vec<_>>();
+            assert_eq!(list, names);
+            assert_eq!(lines[from] == "Scenes", !names.is_empty());
+        };
+        push(&["Film", "Oyun", "Gece"]);
+        push(&["Gece", "Film", "Oyun"]);
+        push(&["Gece", "Kitap"]);
+        push(&["Gece", "Kitap", "Film", "Oyun", "Uyku"]);
+        push(&[]);
+        push(&["Film"]);
+    }
+
+    #[test]
     fn the_menu_follows_what_runs_from_any_thread() {
         let app = with_tray(json!({}));
         let handle = app.handle().clone();
@@ -263,12 +335,12 @@ mod native {
         let lines = reads(&app);
         assert_eq!(lines[4], "Turn Lights Off");
         assert_eq!(lines[5], "✓ Ambilight");
-        assert_eq!(lines[9], "Brightness (100%)");
+        assert_eq!(lines[10], "Brightness (100%)");
 
         // A press ticks its line at once; what runs did not change.
         let tray = app.state::<Tray<MockRuntime>>();
         tray.items
-            .make(&menu::Change::Checked(Slot::Mode(1), true))
+            .make(&handle, &menu::Change::Checked(Slot::Mode(1), true))
             .unwrap();
         assert_eq!(reads(&app)[6], "✓ Solid Colour (White)");
         untick(&handle);

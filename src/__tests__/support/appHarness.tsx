@@ -123,6 +123,7 @@ export const mockTrayController = {
 
 export const mockTrayApi = {
   updateTrayLabels: () => Promise.resolve(),
+  updateTrayScenes: () => Promise.resolve(),
 };
 
 // useAutoUpdater asks Rust's `check_for_update` through the global invoke

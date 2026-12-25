@@ -143,6 +143,7 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("start_window_drag", MAIN_AND_POPUP),
     // The main window only.
     ("update_tray_labels", MAIN_ONLY),
+    ("update_tray_scenes", MAIN_ONLY),
     ("get_launch_context", MAIN_ONLY),
     ("get_main_window_visibility", MAIN_ONLY),
     ("list_serial_ports", MAIN_ONLY),

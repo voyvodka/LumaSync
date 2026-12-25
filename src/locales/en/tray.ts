@@ -7,6 +7,7 @@ export default {
   effect: "Effect",
   /** A mode and what it brings back: "Solid Colour (Orange)". */
   named: "{{mode}} ({{name}})",
+  scenes: "Scenes",
   brightness: "Brightness ({{percent}}%)",
   percent: "{{percent}}%",
   closeOverlays: "Close LEDs on Screen",

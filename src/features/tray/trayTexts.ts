@@ -22,6 +22,7 @@ export function trayTexts(t: TFunction): TrayTexts {
     solidColor: t("tray:solidColor"),
     effect: t("tray:effect"),
     named: t("tray:named", unfilled),
+    scenes: t("tray:scenes"),
     brightness: t("tray:brightness", unfilled),
     percent: t("tray:percent", unfilled),
     showLedPreview: t("preview:tray.show"),

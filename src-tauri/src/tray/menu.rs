@@ -3,10 +3,16 @@
 
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
+
 use super::colour_name::colour_name;
-use super::texts::{fill, menu_line, TrayTexts};
+use super::texts::{fill, menu_line, short_name, TrayTexts};
+use crate::commands::hue_intensity::LightingSmoothingPreset;
+use crate::commands::lighting_mode::scene_look::active_scene;
 use crate::commands::lighting_mode::snapshot::LightingPhase;
-use crate::commands::lighting_mode::{EffectPayload, LightingModeKind, SolidColorPayload};
+use crate::commands::lighting_mode::{
+    EffectPayload, LightingModeConfig, LightingModeKind, SolidColorPayload,
+};
 
 /// The brightness a native menu offers; it has no slider.
 pub(super) const BRIGHTNESS_STEPS: [u8; 5] = [10, 25, 50, 75, 100];
@@ -26,6 +32,9 @@ pub(super) enum Slot {
     Status,
     Power,
     Mode(usize),
+    Scenes,
+    /// By its place in the list. Which scene stands there is `MenuView::scenes`'s to say.
+    Scene(usize),
     Brightness,
     Step(usize),
     ShowPreview,
@@ -34,6 +43,7 @@ pub(super) enum Slot {
 }
 
 const MODE_IDS: [&str; 3] = ["tray-mode-ambilight", "tray-mode-solid", "tray-mode-effect"];
+const SCENE_ID: &str = "tray-scene-";
 const STEP_ID: &str = "tray-brightness-";
 
 impl Slot {
@@ -44,6 +54,8 @@ impl Slot {
             Self::Status => "status-indicator".into(),
             Self::Power => "tray-power".into(),
             Self::Mode(mode) => MODE_IDS[mode].into(),
+            Self::Scenes => "tray-scenes".into(),
+            Self::Scene(at) => format!("{SCENE_ID}{at}"),
             Self::Brightness => "tray-brightness".into(),
             Self::Step(step) => format!("{STEP_ID}{}", BRIGHTNESS_STEPS[step]),
             Self::ShowPreview => "tray-show-led-preview".into(),
@@ -53,10 +65,14 @@ impl Slot {
     }
 
     pub(super) fn from_id(id: &str) -> Option<Self> {
+        if let Some(at) = id.strip_prefix(SCENE_ID) {
+            return at.parse().ok().map(Self::Scene);
+        }
         [
             Self::Open,
             Self::Status,
             Self::Power,
+            Self::Scenes,
             Self::Brightness,
             Self::ShowPreview,
             Self::CloseOverlays,
@@ -110,6 +126,19 @@ pub(super) struct MenuView {
     pub(super) lines: BTreeMap<Slot, Line>,
     /// What `Slot::Power` says it does.
     pub(super) power: Power,
+    /// The id of the scene on each `Slot::Scene`.
+    pub(super) scenes: Vec<String>,
+}
+
+/// `TrayScene` in `src/shared/contracts/shell.ts`: one of the user's scenes, ready to play.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrayScene {
+    pub id: String,
+    pub name: String,
+    pub mode: Option<LightingModeConfig>,
+    pub level: Option<f32>,
+    pub smoothing: Option<LightingSmoothingPreset>,
 }
 
 /// Everything a line is written from.
@@ -120,11 +149,14 @@ pub(super) struct TrayFacts {
     pub(super) status: Option<String>,
     /// The lit modes the main window's own buttons have disabled.
     pub(super) locked: Vec<LightingModeKind>,
-    pub(super) running: LightingModeKind,
+    pub(super) scenes: Vec<TrayScene>,
+    /// What runs: the kind, its payload and a scene's own level.
+    pub(super) running: LightingModeConfig,
     pub(super) phase: LightingPhase,
-    /// The user's brightness, and the level of the scene that runs where it has one of its own.
+    /// The user's.
     pub(super) brightness: f32,
-    pub(super) level: Option<f32>,
+    /// The smoothing Ambilight runs at.
+    pub(super) smoothing: LightingSmoothingPreset,
     /// What a press on Solid and on Effect brings.
     pub(super) solid: SolidColorPayload,
     pub(super) effect: EffectPayload,
@@ -139,7 +171,7 @@ impl TrayFacts {
             self.phase,
             LightingPhase::StartingHue | LightingPhase::Applying
         );
-        if self.running != LightingModeKind::Off || starting {
+        if self.running.kind != LightingModeKind::Off || starting {
             Power::Off
         } else {
             Power::On
@@ -174,10 +206,19 @@ impl TrayFacts {
         }
     }
 
+    /// The place in the list of the scene that runs, as the windows mark it.
+    pub(super) fn active_scene(&self) -> Option<usize> {
+        let scenes = self
+            .scenes
+            .iter()
+            .map(|scene| scene.mode.as_ref().map(|mode| (mode, scene.level)));
+        active_scene(scenes, &self.running, self.smoothing)
+    }
+
     pub(super) fn view(&self) -> MenuView {
         let texts = &self.texts;
         let power = self.power();
-        let percent = (self.level.unwrap_or(self.brightness) * 100.0).round() as u8;
+        let percent = (self.running.level.unwrap_or(self.brightness) * 100.0).round() as u8;
         let status = self.status.as_deref().unwrap_or(&texts.status_off);
         let mut lines = BTreeMap::from([
             (Slot::Open, Line::plain(&texts.open_settings)),
@@ -192,7 +233,7 @@ impl TrayFacts {
             (
                 Slot::Brightness,
                 Line::plain(&fill(&texts.brightness, "percent", &percent.to_string()))
-                    .enabled(self.running != LightingModeKind::Off),
+                    .enabled(self.running.kind != LightingModeKind::Off),
             ),
             (Slot::ShowPreview, Line::plain(&texts.show_led_preview)),
             (Slot::CloseOverlays, Line::plain(&texts.close_overlays)),
@@ -203,8 +244,23 @@ impl TrayFacts {
                 Slot::Mode(at),
                 Line::plain(&self.mode_text(kind))
                     .enabled(self.offers(kind))
-                    .ticked(self.running == kind),
+                    .ticked(self.running.kind == kind),
             );
+        }
+        lines.insert(
+            Slot::Scenes,
+            Line::plain(&texts.scenes).enabled(!self.scenes.is_empty()),
+        );
+        let active = self.active_scene();
+        for (at, scene) in self.scenes.iter().enumerate() {
+            let name = menu_line(&short_name(&scene.name));
+            let kind = scene.mode.as_ref().map(|mode| mode.kind);
+            let line = Line {
+                text: if name.is_empty() { "…".into() } else { name },
+                enabled: kind.is_some_and(|kind| self.offers(kind)),
+                checked: Some(active == Some(at)),
+            };
+            lines.insert(Slot::Scene(at), line);
         }
         for (at, step) in BRIGHTNESS_STEPS.into_iter().enumerate() {
             lines.insert(
@@ -213,7 +269,11 @@ impl TrayFacts {
                     .ticked(step == percent),
             );
         }
-        MenuView { lines, power }
+        MenuView {
+            lines,
+            power,
+            scenes: self.scenes.iter().map(|scene| scene.id.clone()).collect(),
+        }
     }
 }
 
@@ -223,14 +283,26 @@ pub(super) enum Change {
     Text(Slot, String),
     Enabled(Slot, bool),
     Checked(Slot, bool),
+    /// A line at the end of the scenes.
+    Added(usize, Line),
+    /// The last of them.
+    Gone(usize),
 }
 
 /// The native calls that take the menu from `before` to `after`. A press ticks and unticks its own
 /// line natively, whatever comes of it; `ticks_moved` puts every tick back.
 pub(super) fn changes(before: &MenuView, after: &MenuView, ticks_moved: bool) -> Vec<Change> {
-    let mut changes = Vec::new();
+    // From the end, so the list never has a hole.
+    let mut changes: Vec<Change> = (after.scenes.len()..before.scenes.len())
+        .rev()
+        .map(Change::Gone)
+        .collect();
     for (&slot, line) in &after.lines {
         let was = before.lines.get(&slot);
+        if let (Slot::Scene(at), None) = (slot, was) {
+            changes.push(Change::Added(at, line.clone()));
+            continue;
+        }
         if was.map(|was| &was.text) != Some(&line.text) {
             changes.push(Change::Text(slot, line.text.clone()));
         }

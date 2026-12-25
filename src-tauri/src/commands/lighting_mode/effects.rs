@@ -3,7 +3,7 @@
 //! drew and sampled, which averaged a rainbow to grey on a few Hue lamps —
 //! docs/architecture/capture-and-pipeline.md ("Effects").
 
-mod catalogue;
+pub(super) mod catalogue;
 mod emitters;
 mod noise;
 mod palette;
