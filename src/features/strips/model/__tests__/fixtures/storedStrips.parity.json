@@ -250,6 +250,19 @@
           "hardware": {}
         }
       ]
+    },
+    {
+      "name": "a speed and a white tone are kept as written, known or not",
+      "stored": [
+        { "id": "a", "hardware": { "firmwareProfile": "adalight", "serialBaud": 500000, "whiteTone": "warm" } },
+        { "id": "b", "hardware": { "serialBaud": 250000, "whiteTone": "pink" } },
+        { "id": "c", "hardware": { "serialBaud": null, "whiteTone": null } }
+      ],
+      "strips": [
+        { "id": "a", "enabled": true, "transport": null, "hardware": { "firmwareProfile": "adalight", "serialBaud": 500000, "whiteTone": "warm" } },
+        { "id": "b", "enabled": true, "transport": null, "hardware": { "serialBaud": 250000, "whiteTone": "pink" } },
+        { "id": "c", "enabled": true, "transport": null, "hardware": {} }
+      ]
     }
   ]
 }

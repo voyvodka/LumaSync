@@ -2,6 +2,7 @@ import {
   DEVICE_COMMANDS,
   type HealthCheckResult,
   type LedChipType,
+  type SerialBaud,
   type SerialConnectionStatus,
   type SerialDisconnectResult,
   type SerialPortListResponse,
@@ -39,7 +40,10 @@ export async function disconnectSerialPort(portName: string): Promise<SerialDisc
   return invokeCommand(DEVICE_COMMANDS.DISCONNECT_SERIAL_PORT, { portName });
 }
 
-/** Run the handshake-and-back health check on the named port. Never throws; check `steps`/`pass`. */
-export async function runSerialHealthCheck(portName: string): Promise<HealthCheckResult> {
-  return invokeCommand(DEVICE_COMMANDS.RUN_HEALTH_CHECK, { portName });
+/**
+ * Run the health check on the named port, at `baudRate` when one is given: it then listens for the
+ * board at that speed instead of asking for a handshake. Never throws; check `steps`/`pass`.
+ */
+export async function runSerialHealthCheck(portName: string, baudRate?: SerialBaud): Promise<HealthCheckResult> {
+  return invokeCommand(DEVICE_COMMANDS.RUN_HEALTH_CHECK, baudRate === undefined ? { portName } : { portName, baudRate });
 }

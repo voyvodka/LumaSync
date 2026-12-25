@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use serialport::{available_ports, SerialPortInfo, SerialPortType};
@@ -12,14 +12,16 @@ use super::device_handshake::{
     perform_handshake, probe_until_answered, FirmwareProbe, HandshakeError, HandshakePongResponse,
     SerialRoundTrip, TimedSerialPort, MAX_FW_MAJOR,
 };
-use super::led_output::{FirmwareProfile, LedChipType, WirePixelLayout};
+use super::led_output::{
+    FirmwareProfile, LedChipType, WirePixelLayout, DEFAULT_SERIAL_BAUD, SERIAL_BAUD_RATES,
+};
 use super::lighting_mode::outputs::ConnectedBy;
 use super::local_outputs::{self, LocalOutputRegistry, UsbOutputPlan};
 use super::local_reconnect;
 use super::port_gate::{Attempted, PortGates};
 use super::status::CommandStatus;
 
-const DEFAULT_CONNECT_BAUD_RATE: u32 = 115_200;
+const DEFAULT_CONNECT_BAUD_RATE: u32 = DEFAULT_SERIAL_BAUD;
 
 /// Per-call read timeout on the serial port during the handshake round-trip.
 /// Short enough that `TimedSerialPort` can poll tightly; the outer
@@ -33,6 +35,11 @@ const HANDSHAKE_PORT_READ_TIMEOUT_MS: u64 = 50;
 /// consumes most of this window; the remaining budget covers the actual
 /// round-trip which is typically < 5 ms on a healthy link.
 const HANDSHAKE_ROUND_TRIP_TIMEOUT: Duration = Duration::from_millis(2_000);
+
+/// What an Adalight board says when it starts, and once a second while nothing is sent to it.
+const ADALIGHT_NAME: &[u8] = b"Ada";
+/// Long enough to hear it said once more, should the first have been lost.
+const LISTEN_FOR_NAME: Duration = Duration::from_secs(3);
 
 /// The connect-time PING's window. Short because every silent device — every
 /// Adalight sketch — pays it on every connect; a LumaSync firmware answers in
@@ -401,6 +408,10 @@ pub trait SerialPortIo: Send + Sync {
     /// The handshake runs on the returned handle: reopening would assert DTR
     /// and reset the board again. Blocks for ~2 s; call it on the blocking pool.
     fn open_and_settle(&self, port_name: &str) -> serialport::Result<SettledPort>;
+    /// The same at `baud`. An inventory without real ports opens alike at every speed.
+    fn open_and_settle_at(&self, port_name: &str, _baud: u32) -> serialport::Result<SettledPort> {
+        self.open_and_settle(port_name)
+    }
 }
 
 struct SystemSerialPortIo;
@@ -411,9 +422,13 @@ impl SerialPortIo for SystemSerialPortIo {
     }
 
     fn open_and_settle(&self, port_name: &str) -> serialport::Result<SettledPort> {
+        self.open_and_settle_at(port_name, DEFAULT_CONNECT_BAUD_RATE)
+    }
+
+    fn open_and_settle_at(&self, port_name: &str, baud: u32) -> serialport::Result<SettledPort> {
         // A short per-read timeout: `TimedSerialPort` polls against its own
         // round-trip deadline, which a long one would overrun.
-        let port = serialport::new(port_name, DEFAULT_CONNECT_BAUD_RATE)
+        let port = serialport::new(port_name, baud)
             .timeout(Duration::from_millis(HANDSHAKE_PORT_READ_TIMEOUT_MS))
             .open()?;
         // Opening asserts DTR, which auto-resets Arduino-class boards; the
@@ -753,9 +768,11 @@ fn version_window_warning(pong: &HandshakePongResponse) -> Option<String> {
 /// Steps:
 /// 1. `PORT_VISIBLE`    — port appears in the OS serial inventory.
 /// 2. `PORT_SUPPORTED`  — VID:PID matches the allowlist.
-/// 3. `CONNECT_AND_VERIFY` — port can be opened at 115 200 baud.
+/// 3. `CONNECT_AND_VERIFY` — port can be opened, at `baud_rate` or else at 115 200 baud.
 /// 4. `HANDSHAKE`       — LumaSync v1 PING → PONG round-trip succeeded.
 ///    Firmware that does not speak it (Adalight, older sketches) fails this step.
+///    With a `baud_rate`, `SPEED` takes its place: whether the board says its name at that speed.
+///    One that is not in `SERIAL_BAUD_RATES` counts as none.
 ///
 /// The command never throws; it always returns a `HealthCheckResult`.
 ///
@@ -768,8 +785,10 @@ fn version_window_warning(pong: &HandshakePongResponse) -> Option<String> {
 pub async fn run_serial_health_check<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     port_name: String,
+    baud_rate: Option<u32>,
 ) -> HealthCheckResult {
     use tauri::Manager;
+    let speed = baud_rate.filter(|baud| SERIAL_BAUD_RATES.contains(baud));
     let port_access = app.state::<SerialPortAccess>();
     let io = port_access.io();
     let port = port_name.clone();
@@ -779,7 +798,7 @@ pub async fn run_serial_health_check<R: tauri::Runtime>(
         .check(&port, async {
             tokio::task::spawn_blocking(move || {
                 release_idle_writer(&handle, &port_name);
-                run_serial_health_check_blocking(io.as_ref(), port_name)
+                run_serial_health_check_blocking(io.as_ref(), port_name, speed)
             })
             .await
         })
@@ -844,9 +863,13 @@ fn release_idle_writer<R: tauri::Runtime>(app: &tauri::AppHandle<R>, port_name: 
 /// Synchronous core of `run_serial_health_check`, run on the blocking pool.
 ///
 /// Performs the full 4-step probe (port enum → support gate → open + settle
-/// → PING/PONG). Total wall time on a healthy Arduino-class link is
+/// → PING/PONG, or listening at `speed`). Total wall time on a healthy Arduino-class link is
 /// ~`BOOTLOADER_SETTLE_DELAY_MS` (~2 s) plus the round-trip read window.
-fn run_serial_health_check_blocking(io: &dyn SerialPortIo, port_name: String) -> HealthCheckResult {
+fn run_serial_health_check_blocking(
+    io: &dyn SerialPortIo,
+    port_name: String,
+    speed: Option<u32>,
+) -> HealthCheckResult {
     let mut steps = Vec::new();
 
     // -----------------------------------------------------------------------
@@ -929,13 +952,17 @@ fn run_serial_health_check_blocking(io: &dyn SerialPortIo, port_name: String) ->
     // Step 3: CONNECT_AND_VERIFY — open the port and wait out the bootloader
     // (inside `open_and_settle`), on the blocking pool, never the IPC thread.
     // -----------------------------------------------------------------------
-    let mut port_handle = match io.open_and_settle(&port_name) {
+    let opened = match speed {
+        Some(baud) => io.open_and_settle_at(&port_name, baud),
+        None => io.open_and_settle(&port_name),
+    };
+    let mut port_handle = match opened {
         Ok(handle) => {
             steps.push(HealthStepResult {
                 step: "CONNECT_AND_VERIFY".to_string(),
                 pass: true,
                 code: "CONNECT_OK".to_string(),
-                message: "Port opened successfully at 115200 baud.".to_string(),
+                message: "Port opened successfully.".to_string(),
                 details: None,
             });
             handle
@@ -951,6 +978,20 @@ fn run_serial_health_check_blocking(io: &dyn SerialPortIo, port_name: String) ->
             return HealthCheckResult::failed(steps);
         }
     };
+
+    // -----------------------------------------------------------------------
+    // Step 4 at a speed: SPEED — listen for the name of an Adalight board,
+    // which never answers a PING.
+    // -----------------------------------------------------------------------
+    if let Some(baud) = speed {
+        let heard = says_its_name(port_handle.as_mut(), LISTEN_FOR_NAME);
+        log::info!("[health-check] {port_name} at {baud} baud: heard={heard:?}");
+        steps.push(speed_step(heard));
+        return HealthCheckResult {
+            pass: steps.iter().all(|step| step.pass),
+            ..HealthCheckResult::failed(steps)
+        };
+    }
 
     // -----------------------------------------------------------------------
     // Step 4: HANDSHAKE — LumaSync v1 PING → PONG round-trip
@@ -975,6 +1016,65 @@ fn run_serial_health_check_blocking(io: &dyn SerialPortIo, port_name: String) ->
         firmware_version: pong.as_ref().map(HandshakePongResponse::version_string),
         advertised_firmware_profile: pong.as_ref().map(|pong| pong.firmware_profile),
         firmware: pong.as_ref().map(SerialFirmwareInfo::from_pong),
+    }
+}
+
+/// Whether an Adalight board is heard within `timeout`. At another speed than the board's its name
+/// arrives as other bytes.
+fn says_its_name(
+    port: &mut (dyn SerialRoundTrip + Send),
+    timeout: Duration,
+) -> std::io::Result<bool> {
+    let deadline = Instant::now() + timeout;
+    let mut heard = Vec::new();
+    let mut chunk = [0u8; 64];
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Ok(false);
+        }
+        let read = port.read_with_timeout(&mut chunk, left)?;
+        heard.extend_from_slice(&chunk[..read]);
+        if heard
+            .windows(ADALIGHT_NAME.len())
+            .any(|bytes| bytes == ADALIGHT_NAME)
+        {
+            return Ok(true);
+        }
+        // Its start may be the end of what has come so far.
+        heard.drain(..heard.len().saturating_sub(ADALIGHT_NAME.len() - 1));
+    }
+}
+
+/// The SPEED step: whether the board was heard at the speed it was opened at. Both answers pass, as
+/// many sketches never say a word; the frontend must not show the silent one as a strip that works.
+fn speed_step(heard: std::io::Result<bool>) -> HealthStepResult {
+    let (pass, code, message, details) = match heard {
+        Ok(true) => (
+            true,
+            "SERIAL_SPEED_CONFIRMED",
+            "The controller answered at this speed.",
+            None,
+        ),
+        Ok(false) => (
+            true,
+            "SERIAL_SPEED_UNCONFIRMED",
+            "Nothing was heard from the controller at this speed.",
+            None,
+        ),
+        Err(error) => (
+            false,
+            "SERIAL_HEALTH_IO_ERROR",
+            "The serial port reported an error.",
+            Some(error.to_string()),
+        ),
+    };
+    HealthStepResult {
+        step: "SPEED".to_string(),
+        pass,
+        code: code.to_string(),
+        message: message.to_string(),
+        details,
     }
 }
 
@@ -1446,6 +1546,19 @@ mod tests {
         SUPPORTED_USB_DEVICE_ALLOWLIST,
     };
 
+    /// Many sketches never say a word, so silence is no failure. The codes are what tells the two apart.
+    #[test]
+    fn a_silent_board_passes_the_speed_step_under_a_code_of_its_own() {
+        let (heard, silent) = (super::speed_step(Ok(true)), super::speed_step(Ok(false)));
+        assert!(heard.pass && silent.pass);
+        assert_eq!(
+            (heard.step.as_str(), silent.step.as_str()),
+            ("SPEED", "SPEED")
+        );
+        assert_eq!(heard.code, "SERIAL_SPEED_CONFIRMED");
+        assert_eq!(silent.code, "SERIAL_SPEED_UNCONFIRMED");
+    }
+
     // ---------------------------------------------------------------------------
     // Serial port watcher
     // ---------------------------------------------------------------------------
@@ -1873,7 +1986,7 @@ mod tests {
     }
 
     fn health_check_with_reply(reply: Vec<u8>) -> HealthCheckResult {
-        run_serial_health_check_blocking(&OnePort { reply }, PORT.to_string())
+        run_serial_health_check_blocking(&OnePort { reply }, PORT.to_string(), None)
     }
 
     fn handshake_step(result: &HealthCheckResult) -> &HealthStepResult {
@@ -2017,8 +2130,11 @@ mod tests {
             let details = status.status.details.expect("the reason is carried");
             assert!(details.contains("Access is denied."), "got {details}");
 
-            let check =
-                run_serial_health_check_blocking(&RefusedPort::new(vanishes), PORT.to_string());
+            let check = run_serial_health_check_blocking(
+                &RefusedPort::new(vanishes),
+                PORT.to_string(),
+                None,
+            );
             let step = check.steps.last().expect("a step");
             assert_eq!(
                 (step.step.as_str(), step.code.as_str()),
@@ -2030,7 +2146,7 @@ mod tests {
 
     #[test]
     fn a_port_lost_during_the_check_says_so_instead_of_blaming_the_firmware() {
-        let result = run_serial_health_check_blocking(&UnpluggedPort, PORT.to_string());
+        let result = run_serial_health_check_blocking(&UnpluggedPort, PORT.to_string(), None);
         let step = handshake_step(&result);
 
         assert!(!step.pass);
@@ -2038,6 +2154,105 @@ mod tests {
         let details = step.details.as_deref().expect("the reason is carried");
         assert!(details.contains("device not configured"), "got {details}");
         assert!(!details.contains("Adalight"), "got {details}");
+    }
+
+    /// A board built for one speed: at another its words arrive as other bytes.
+    struct BoardAt {
+        baud: u32,
+        says: &'static [u8],
+    }
+
+    impl SerialPortIo for BoardAt {
+        fn available_ports(&self) -> serialport::Result<Vec<SerialPortInfo>> {
+            OnePort { reply: Vec::new() }.available_ports()
+        }
+
+        fn open_and_settle(&self, _port_name: &str) -> serialport::Result<SettledPort> {
+            panic!("a check at a speed opens the port at it");
+        }
+
+        fn open_and_settle_at(
+            &self,
+            _port_name: &str,
+            baud: u32,
+        ) -> serialport::Result<SettledPort> {
+            assert_eq!(baud, self.baud);
+            Ok(Box::new(ScriptedPort {
+                reply: self.says.to_vec(),
+            }))
+        }
+    }
+
+    #[test]
+    fn a_check_at_a_speed_opens_the_port_at_it_and_listens_instead_of_asking() {
+        let board = BoardAt {
+            baud: 500_000,
+            says: b"Ada\n",
+        };
+        let result = run_serial_health_check_blocking(&board, PORT.to_string(), Some(500_000));
+        assert!(result.pass);
+        let steps: Vec<_> = result
+            .steps
+            .iter()
+            .map(|step| (step.step.as_str(), step.code.as_str()))
+            .collect();
+        assert_eq!(
+            steps,
+            [
+                ("PORT_VISIBLE", "PORT_VISIBLE"),
+                ("PORT_SUPPORTED", "PORT_SUPPORTED"),
+                ("CONNECT_AND_VERIFY", "CONNECT_OK"),
+                ("SPEED", "SERIAL_SPEED_CONFIRMED"),
+            ]
+        );
+    }
+
+    #[test]
+    fn only_the_name_of_the_board_confirms_a_speed() {
+        let hears = |chunks: &[&[u8]]| {
+            struct InPieces(Vec<Vec<u8>>);
+            impl SerialRoundTrip for InPieces {
+                fn write_all(&mut self, _: &[u8]) -> std::io::Result<()> {
+                    panic!("a check at a speed says nothing");
+                }
+
+                fn read_with_timeout(
+                    &mut self,
+                    buf: &mut [u8],
+                    timeout: Duration,
+                ) -> std::io::Result<usize> {
+                    if self.0.is_empty() {
+                        std::thread::sleep(timeout);
+                        return Ok(0);
+                    }
+                    let piece = self.0.remove(0);
+                    buf[..piece.len()].copy_from_slice(&piece);
+                    Ok(piece.len())
+                }
+            }
+            let mut port = InPieces(chunks.iter().map(|piece| piece.to_vec()).collect());
+            super::says_its_name(&mut port, Duration::from_millis(200)).expect("no error")
+        };
+        assert!(hears(&[b"Ada\n"]));
+        assert!(hears(&[b"\x00\xffA", b"", b"d", b"a\n"]), "in pieces");
+        assert!(hears(&[b"AdAda\n"]), "after a false start");
+        assert!(!hears(&[]), "a silent sketch");
+        assert!(!hears(&[b"\xf8\x1c\x9e", b"\x00\x81"]), "another speed");
+        assert!(!hears(&[b"Ad", b"\x00", b"a"]));
+    }
+
+    #[test]
+    fn a_port_lost_while_it_is_listened_to_fails_the_speed_step() {
+        let result =
+            run_serial_health_check_blocking(&UnpluggedPort, PORT.to_string(), Some(230_400));
+        assert!(!result.pass);
+        let step = result.steps.last().expect("a step");
+        assert_eq!(
+            (step.step.as_str(), step.code.as_str()),
+            ("SPEED", "SERIAL_HEALTH_IO_ERROR")
+        );
+        let details = step.details.as_deref().expect("the reason is carried");
+        assert!(details.contains("device not configured"), "got {details}");
     }
 
     #[test]

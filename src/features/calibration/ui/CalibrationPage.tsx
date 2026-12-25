@@ -84,6 +84,8 @@ export function CalibrationPage({
     draftTestable,
     isTogglingTestPattern,
     displayTarget,
+    followsMain,
+    missing,
     overlayBlocked,
     validationErrors,
     testPatternError,
@@ -110,8 +112,9 @@ export function CalibrationPage({
   const start = useMemo(() => startOf(config), [config]);
   const draft = useMemo(() => draftOf(config, layoutUi), [config, layoutUi]);
   const selectedDisplay = displayTarget.displays.find((d) => d.id === displayTarget.selectedDisplayId);
-  const displayW = selectedDisplay?.width ?? 16;
-  const displayH = selectedDisplay?.height ?? 9;
+  const shape = missing?.shape ?? selectedDisplay;
+  const displayW = shape?.width ?? 16;
+  const displayH = shape?.height ?? 9;
   const display = useMemo(() => ({ width: displayW, height: displayH }), [displayW, displayH]);
   // A total being typed: the canvas shows the split it would make, nothing is applied yet.
   const [previewTotal, setPreviewTotal] = useState<number | null>(null);
@@ -154,6 +157,8 @@ export function CalibrationPage({
         back={back}
         displays={displayTarget.displays}
         selectedDisplayId={displayTarget.selectedDisplayId}
+        followsMain={followsMain}
+        missing={missing}
         switching={isSwitching}
         onSelectDisplay={(d) => void session.handleSelectDisplay(d)}
         testTarget={testPattern.isEnabled ? (testPattern.mode === "preview-only" ? "preview" : "strip") : null}
@@ -208,7 +213,7 @@ export function CalibrationPage({
           testing={testPattern.isEnabled}
           testBusy={isSwitching}
           testToggling={isTogglingTestPattern}
-          testDisabled={!testable || displayTarget.displays.length === 0}
+          testDisabled={!testable || (displayTarget.displays.length === 0 && missing === null)}
           testHint={testable ? undefined : t("calibration:setup.testOtherStrip")}
           testUpdating={testLayoutStale && draftTestable}
           dirty={isDirty}

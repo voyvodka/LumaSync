@@ -1,8 +1,7 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
-  DEFAULT_LED_COLOR_ORDER,
   FIRMWARE_PIXEL_LAYOUT,
   FIRMWARE_PROFILE,
   LED_CHIP_TYPE,
@@ -25,12 +24,12 @@ import {
 import { withHardwareOf } from "@/features/strips/model/stripWrites";
 import { ChoiceStrip } from "@/shared/ui/ChoiceStrip/ChoiceStrip";
 import { ConfirmPopover } from "@/shared/ui/ConfirmPopover/ConfirmPopover";
-import { PickerList } from "@/shared/ui/PickerList/PickerList";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowButton, RowNote, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
 import { StageSwap } from "@/shared/ui/StageSwap/StageSwap";
 
+import { StripValueList } from "./StripValueList";
 import styles from "./StripPage.module.css";
 
 const PROFILES = Object.values(FIRMWARE_PROFILE);
@@ -230,10 +229,7 @@ interface ColorOrderRowProps {
  */
 export function ColorOrderRow({ stripId, order, canIdentify, onChange, identifyDeps }: ColorOrderRowProps) {
   const { t } = useTranslation();
-  const listId = useId();
-  const valueRef = useRef<HTMLButtonElement | null>(null);
   const identifyRef = useRef<HTMLButtonElement | null>(null);
-  const [picking, setPicking] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const code = (value: LedColorOrder) => value.toUpperCase();
 
@@ -266,47 +262,24 @@ export function ColorOrderRow({ stripId, order, canIdentify, onChange, identifyD
               {t("device:strip.action.identify")}
             </RowButton>
           )}
-          <button
-            ref={valueRef}
-            type="button"
-            className={styles.choice}
-            aria-expanded={picking}
-            aria-controls={picking ? listId : undefined}
-            aria-label={t("lights:led.colorOrder.currentAria", { order: code(order) })}
+          <StripValueList
+            label={t("device:strip.row.colorOrder")}
+            valueLabel={t("lights:led.colorOrder.currentAria", { order: code(order) })}
+            value={order}
+            items={ORDERS}
+            text={code}
             disabled={flowOpen}
-            onClick={() => setPicking((open) => !open)}
-            data-testid="strip-color-order-value"
-          >
-            {code(order)}
-            <svg aria-hidden viewBox="0 0 12 12" className={styles.chevron} data-open={picking || undefined}>
-              <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
+            onPick={(next) => {
+              setSaveFailed(false);
+              save(next)
+                .then(() => onChange?.(next))
+                .catch(() => setSaveFailed(true));
+            }}
+            testId="strip-color-order-value"
+          />
         </>
       }
     >
-      <PickerList
-        open={picking}
-        onClose={() => setPicking(false)}
-        anchorRef={valueRef}
-        side="below"
-        id={listId}
-        label={t("device:strip.row.colorOrder")}
-        width="fit"
-        items={ORDERS}
-        itemKey={(value) => value}
-        renderItem={(value) => code(value)}
-        selectedIndex={ORDERS.indexOf(order)}
-        onPick={(index) => {
-          setPicking(false);
-          const next = ORDERS[index] ?? DEFAULT_LED_COLOR_ORDER;
-          if (next === order) return;
-          setSaveFailed(false);
-          save(next)
-            .then(() => onChange?.(next))
-            .catch(() => setSaveFailed(true));
-        }}
-      />
       <Reveal open={saveFailed}>
         {saveFailed ? <RowNote tone="error">{t("lights:led.colorOrder.identify.errors.saveFailed")}</RowNote> : null}
       </Reveal>

@@ -2,7 +2,7 @@
 //! `apply_mode_change` under the runtime lock, the turn queue the async
 //! commands wait in.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use log::{info, warn};
@@ -18,8 +18,8 @@ use super::effects::EffectDraw;
 use super::hydrate::{hydrate_mode_payload, stamp_stand_in};
 use super::latency::LatencySink;
 use super::live::{retune_ambilight_live, AmbilightLiveSettings, RoomGeometryLive};
-use super::pacing::{capture_interval_for, SerialSendBudget, StripRate};
-use super::preview::{build_preview_emit_context, build_twin_sink, TwinFrameSink};
+use super::pacing::{capture_interval_for, StripRate};
+use super::preview::{build_preview_emit_context, build_twin_sink, TwinFrameSink, TwinGate};
 use super::runtime::{AmbilightCaptureRequest, LightingRuntimeOwner, LightingRuntimeState};
 use super::snapshot;
 use super::strip_records::Beside;
@@ -27,13 +27,16 @@ use super::strip_set::{strips_from, StripSet, StripSpec};
 use super::usb_output::{ActiveStrip, SolidHold, SolidUsbOutput, UsbOutputPlan};
 use super::worker::{start_ambilight_worker, WorkerPacing};
 use super::SOLID_OUTPUT_ATTEMPTS;
-use crate::commands::hue::state_store::{
-    HueOutputLive, HueSolidColor, HueSolidHold, HUE_OUTPUT_CONTEXT_MISSING,
-};
+use crate::commands::ambilight_capture::supervised::StartedBy;
+use crate::commands::displays::aim_capture;
+use crate::commands::hue::frame::HueSolidColor;
+use crate::commands::hue::state_store::{HueOutputLive, HueSolidHold, HUE_OUTPUT_CONTEXT_MISSING};
 use crate::commands::led_output::apply_color_correction_rgb;
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::preview::PreviewSessionState;
-use crate::commands::runtime_telemetry::{RuntimeTelemetryState, SharedRuntimeTelemetry};
+use crate::commands::runtime_telemetry::{
+    watch_capture, RuntimeTelemetryState, SharedRuntimeTelemetry,
+};
 use crate::commands::shell_state;
 use crate::commands::status::CommandStatus;
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternLive};
@@ -94,10 +97,8 @@ fn planned_extras(
                 plan: strip.output.clone(),
                 led_count: usize::from(layout.total_leds),
                 layout: Some(layout),
-                profile: setup.profile,
-                chip: setup.chip,
+                wire: setup.wire(),
                 color_order: setup.color_order,
-                correction: strip.correction.clone(),
             })
         })
         .collect()
@@ -122,12 +123,13 @@ pub(super) fn worker_identity(mode: &LightingModeConfig) -> impl PartialEq + '_ 
     let LightingModeConfig {
         kind,
         targets,
-        display_id,
+        // The capture under the worker moves to another display by itself.
+        display_id: _,
         // Each is read only when the encoder is built, so retuning atomics ignores them.
         led_calibration,
-        color_correction,
         firmware_profile,
         chip_type,
+        saved_hardware,
         // Written into the running worker's live settings.
         ambilight: _,
         effect: _,
@@ -136,17 +138,24 @@ pub(super) fn worker_identity(mode: &LightingModeConfig) -> impl PartialEq + '_ 
         // The worker re-reads it from `ambilight_live` every frame, and a restart would re-open
         // capture for what is a byte shuffle.
         color_order: _,
+        // The worker re-reads it when its cell moves: a tint cannot be judged through restarts.
+        color_correction: _,
         // No worker reads it.
         solid: _,
     } = mode;
+    // Only a mode that drives the strip reads its hardware: a strip plugged in beside a mode on Hue
+    // alone must not restart it. The speed is the one sent at, not the one saved.
+    let drives_usb = targets
+        .as_ref()
+        .is_none_or(|targets| targets.is_empty() || targets.iter().any(|target| target == "usb"));
+    let hardware = drives_usb.then(|| (mode.serial_baud(), saved_hardware.white_tone));
     (
         kind,
         targets,
-        display_id,
         led_calibration,
-        color_correction,
         firmware_profile,
         chip_type,
+        hardware,
     )
 }
 
@@ -166,7 +175,10 @@ fn worker_started(kind: LightingModeKind) -> CommandStatus {
     }
 }
 
-fn worker_start_failed(kind: LightingModeKind, details: Option<String>) -> CommandStatus {
+pub(super) fn worker_start_failed(
+    kind: LightingModeKind,
+    details: Option<String>,
+) -> CommandStatus {
     match kind {
         LightingModeKind::Effect => command_status(
             "EFFECT_MODE_START_FAILED",
@@ -226,9 +238,11 @@ pub(super) struct ApplyRequest {
     /// For a mode already running on Hue: a reconnecting stream does not refuse the strip its new
     /// settings.
     pub(super) waive_hue_gate: bool,
-    /// The user chose the running mode or its display again: a worker that is dead starts afresh,
-    /// where every other apply keeps it. Nothing restarts one by itself.
+    /// The user chose the running mode or its display again: a capture that stopped is asked for at
+    /// once and a worker that panicked starts afresh, where every other apply keeps it as it is.
     pub(super) restart_dead_worker: bool,
+    /// Who wants the capture this apply may open, which decides what a failure of it does.
+    pub(super) started_by: StartedBy,
     /// `Some` runs the synthetic source in place of capture, and past the device and Hue gates.
     pub(super) test_pattern: Option<TestPatternConfig>,
     pub(super) preview_scene: bool,
@@ -238,7 +252,7 @@ pub(super) struct ApplyRequest {
     pub(super) twin_sink: Option<TwinFrameSink>,
     /// The session's `twin_open` flag. Cloned into each worker so a twin
     /// opened *after* the worker starts turns the feed on without a restart.
-    pub(super) preview_gate: Option<Arc<AtomicBool>>,
+    pub(super) preview_gate: Option<Arc<TwinGate>>,
 }
 
 impl ApplyRequest {
@@ -250,6 +264,7 @@ impl ApplyRequest {
             hue_output: None,
             waive_hue_gate: false,
             restart_dead_worker: false,
+            started_by: StartedBy::Press,
             test_pattern: None,
             preview_scene: false,
             latency_sink: None,
@@ -318,6 +333,7 @@ fn apply_mode_change_inner(
         hue_output,
         waive_hue_gate,
         restart_dead_worker,
+        started_by,
         test_pattern,
         preview_scene,
         latency_sink,
@@ -326,6 +342,7 @@ fn apply_mode_change_inner(
         preview_gate,
     } = request;
     let normalized_next = normalize_mode_config(mode);
+    let correction = normalized_next.color_correction.clone().unwrap_or_default();
 
     // Universal calibration diagnostic — dump the led_calibration shape
     // visible to apply_mode_change for both Solid and Ambilight. The
@@ -468,7 +485,7 @@ fn apply_mode_change_inner(
         && owner
             .worker
             .as_ref()
-            .is_some_and(|worker| !(restart_dead_worker && worker.dead()))
+            .is_some_and(|worker| !(restart_dead_worker && worker.dead()) || worker.retry_capture())
         && next_usb_plan.as_ref() == owner.strips.mode_plan()
         && next_extras.iter().eq(owner.strips.asked_beside())
         && preview_retune
@@ -485,6 +502,9 @@ fn apply_mode_change_inner(
             // Unconditional: the atomic is the worker's only copy, so it must
             // follow every apply, including one that returns to the default.
             live.store_color_order(normalized_next.color_order.unwrap_or_default());
+            if owner.correction.publish_changed(&correction) {
+                info!("[ambilight-live-update] colour correction updated");
+            }
             if normalized_next.room_geometry != owner.active_mode.room_geometry {
                 if let Some(cell) = &owner.room_geometry_live {
                     log::info!(
@@ -529,6 +549,10 @@ fn apply_mode_change_inner(
     );
     let continues_a_test = owner.preview.active_test_pattern.is_some();
     stop_previous(owner, &mut trace);
+    if normalized_next.kind != LightingModeKind::Off {
+        // After the stop, so the run that ends never shows it.
+        owner.correction.publish_changed(&correction);
+    }
 
     match normalized_next.kind {
         LightingModeKind::Off => {
@@ -576,13 +600,11 @@ fn apply_mode_change_inner(
                 // "LED #0 is dark even though I picked a bright colour" —
                 // exposes brightness clamps, gamma surprises, kelvin tints,
                 // and saturation math without firing up a USB sniffer.
-                let (corrected_r, corrected_g, corrected_b) = apply_color_correction_rgb(
-                    (payload.r, payload.g, payload.b),
-                    &output.corrections,
-                );
+                let (corrected_r, corrected_g, corrected_b) =
+                    apply_color_correction_rgb((payload.r, payload.g, payload.b), &correction);
                 let brightness_byte = (payload.brightness.clamp(0.0, 1.0) * 255.0).floor() as u8;
 
-                if let Err(reason) = output.send(&payload) {
+                if let Err(reason) = output.send(&payload, &correction) {
                     warn!(
                         "[apply_mode_change] solid USB send FAILED — sink={plan:?} led_count={solid_led_count} reason={reason}"
                     );
@@ -604,18 +626,11 @@ fn apply_mode_change_inner(
                     payload.b,
                 );
 
-                if let UsbOutputPlan::Wled(cfg) = &plan {
-                    match SolidHold::start(
-                        cfg,
-                        output.corrections.clone(),
-                        solid_led_count,
-                        &payload,
-                    ) {
-                        Ok(hold) => owner.solid_hold = Some(hold),
-                        Err(reason) => warn!(
-                            "[apply_mode_change] solid colour on WLED is not held past its realtime timeout — {reason}"
-                        ),
-                    }
+                match SolidHold::start(&output, correction.clone(), &payload) {
+                    Ok(hold) => owner.solid_hold = Some(hold),
+                    Err(reason) => warn!(
+                        "[apply_mode_change] the solid colour is not resent, and goes when the strip's own timeout ends — {reason}"
+                    ),
                 }
                 // Solid writes the mode's strip alone: a strip the run before drove beside it is
                 // blanked and let go here, rather than left on its last frame.
@@ -635,19 +650,12 @@ fn apply_mode_change_inner(
             if needs_hue {
                 let sent = match hue_output.as_ref() {
                     Some(live) => {
-                        let hue_corrections =
-                            normalized_next.color_correction.clone().unwrap_or_default();
-                        let (r, g, b) = apply_color_correction_rgb(
-                            (payload.r, payload.g, payload.b),
-                            &hue_corrections,
-                        );
                         owner.hue_solid_hold = Some(HueSolidHold::over(live));
-                        live.hold_solid(HueSolidColor {
-                            r,
-                            g,
-                            b,
-                            brightness: payload.brightness,
-                        })
+                        live.hold_solid(HueSolidColor::corrected(
+                            [payload.r, payload.g, payload.b],
+                            payload.brightness,
+                            &correction,
+                        ))
                     }
                     None => Err(HUE_OUTPUT_CONTEXT_MISSING),
                 };
@@ -687,25 +695,8 @@ fn apply_mode_change_inner(
 
             let ambilight_cfg =
                 worker_ambilight(effect.as_ref(), normalized_next.ambilight.as_ref());
-            let live_settings = AmbilightLiveSettings::new(
-                ambilight_cfg.brightness,
-                ambilight_cfg.black_border_detection,
-                ambilight_cfg.smoothing_alpha.unwrap_or(0.35),
-                ambilight_cfg.saturation.unwrap_or(1.0),
-            );
-            // Seed the Hue branch alpha from the intensity preset when set.
-            // `update` below is the only path that honors the preset, so
-            // re-apply it immediately so the first frame after start already
-            // uses the user's chosen response curve.
-            live_settings.update(
-                ambilight_cfg.brightness,
-                ambilight_cfg.black_border_detection,
-                ambilight_cfg.smoothing_alpha.unwrap_or(0.35),
-                ambilight_cfg.saturation.unwrap_or(1.0),
-                ambilight_cfg
-                    .lighting_smoothing_preset
-                    .or(ambilight_cfg.hue_intensity_preset),
-            );
+            let live_settings =
+                AmbilightLiveSettings::for_payload(&ambilight_cfg, Arc::clone(&owner.correction));
             live_settings.store_color_order(normalized_next.color_order.unwrap_or_default());
 
             info!("[apply_mode_change] starting ambilight — needs_usb={needs_usb} needs_hue={needs_hue} hue_output={}", hue_context.is_some());
@@ -716,35 +707,29 @@ fn apply_mode_change_inner(
                 .as_ref()
                 .map(|cfg| Arc::new(Mutex::new(TestPatternLive::from_config(cfg))));
 
-            let strip_rates: Vec<StripRate> = match usb_plan.as_ref().filter(|_| needs_usb) {
-                Some(UsbOutputPlan::Serial(_)) => vec![StripRate::Wire {
-                    wire_ms: SerialSendBudget::for_strip(
-                        frame_led_count_for(&normalized_next),
-                        normalized_next.firmware_profile.unwrap_or_default(),
-                        normalized_next.chip_type.unwrap_or_default(),
-                    )
-                    .wire_ms,
-                }],
-                Some(UsbOutputPlan::Wled(_)) => vec![StripRate::Unpaced],
-                None => Vec::new(),
-            };
-            let strip_rates: Vec<StripRate> = strip_rates
+            let mode_rate = usb_plan.as_ref().filter(|_| needs_usb).map(|plan| {
+                StripRate::of(
+                    plan,
+                    frame_led_count_for(&normalized_next),
+                    normalized_next.wire(),
+                )
+            });
+            let strip_rates: Vec<StripRate> = mode_rate
                 .into_iter()
                 .chain(next_extras.iter().map(|record| {
-                    StripRate::Wire {
-                        wire_ms: SerialSendBudget::for_strip(
-                            u16::try_from(record.led_count).unwrap_or(u16::MAX),
-                            record.profile,
-                            record.chip,
-                        )
-                        .wire_ms,
-                    }
+                    StripRate::of(
+                        &record.plan,
+                        u16::try_from(record.led_count).unwrap_or(u16::MAX),
+                        record.wire,
+                    )
                 }))
                 .collect();
             let capture_interval = capture_interval_for(&strip_rates);
             let frame_source = {
                 let req = AmbilightCaptureRequest {
-                    display_id: normalized_next.display_id.clone(),
+                    target: Arc::clone(&owner.capture_target),
+                    started_by,
+                    watch: Arc::clone(&owner.capture_watch),
                     led_calibration: normalized_next.led_calibration.clone(),
                     test_pattern: test_pattern.clone(),
                     pattern_phase: Some(Arc::clone(&owner.preview.pattern_phase)),
@@ -793,9 +778,11 @@ fn apply_mode_change_inner(
                 None
             };
 
-            let corrections = normalized_next.color_correction.clone().unwrap_or_default();
-            let profile = normalized_next.firmware_profile.unwrap_or_default();
-            let chip = normalized_next.chip_type.unwrap_or_default();
+            // An effect and a test draw their picture, so there is no capture to tell of.
+            watch_capture(
+                &telemetry,
+                (effect.is_none() && !is_test).then(|| Arc::clone(&owner.capture_watch)),
+            );
             let preview_ctx = build_preview_emit_context(preview_gate);
             let room_geometry_live = RoomGeometryLive::new(normalized_next.room_geometry.clone());
 
@@ -804,12 +791,15 @@ fn apply_mode_change_inner(
             let mut strips = vec![StripSpec {
                 plan: usb_plan_for_worker.clone(),
                 layout: normalized_next.led_calibration.clone(),
-                profile,
-                chip,
-                correction: corrections,
+                wire: normalized_next.wire(),
+                correction: correction.clone(),
                 color_order: None,
             }];
-            strips.extend(next_extras.iter().map(ActiveStrip::spec));
+            strips.extend(
+                next_extras
+                    .iter()
+                    .map(|strip| strip.spec(correction.clone())),
+            );
             match start_ambilight_worker(
                 owner.output_bridge.clone(),
                 strips,
@@ -916,7 +906,15 @@ pub(super) fn set_lighting_mode_blocking<R: Runtime>(
     let hue_output = app
         .state::<crate::commands::hue::state_store::HueRuntimeStateStore>()
         .output_live();
-    let result = apply_config_blocking(app, payload, hue_output, false, false, &[])?;
+    let result = apply_config_blocking(
+        app,
+        payload,
+        hue_output,
+        false,
+        false,
+        StartedBy::Press,
+        &[],
+    )?;
     snapshot::publish_running(app, &result.mode);
     Ok(result)
 }
@@ -933,6 +931,7 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
     hue_output: Arc<HueOutputLive>,
     waive_hue_gate: bool,
     restart_dead_worker: bool,
+    started_by: StartedBy,
     failed: &[UsbOutputPlan],
 ) -> Result<LightingModeCommandResult, String> {
     let runtime_state = app.state::<LightingRuntimeState>();
@@ -949,6 +948,11 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
         "[set_lighting_mode] invoked kind={:?} payload_led_calibration_total_leds={incoming_total_leds}",
         payload.kind
     );
+
+    // Before the runtime lock: it may look at the displays, which waits for the main thread.
+    if payload.kind == LightingModeKind::Ambilight {
+        aim_capture(app);
+    }
 
     // One read of the saved state serves the hydration and the strips the apply plans with.
     let persisted = shell_state::persisted(app);
@@ -977,6 +981,7 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
             hue_output: Some(hue_output),
             waive_hue_gate,
             restart_dead_worker,
+            started_by,
             test_pattern: None,
             preview_scene: false,
             latency_sink: None,

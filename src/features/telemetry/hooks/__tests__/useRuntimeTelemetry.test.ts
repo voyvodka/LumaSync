@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { FullTelemetrySnapshot } from "@/shared/contracts/telemetry";
+import { NO_RUNTIME_HEALTH_ISSUES, type FullTelemetrySnapshot } from "@/shared/contracts/telemetry";
 
 // Mock the telemetryApi module — the hook only calls `getFullTelemetrySnapshot`
 // so that is the single dependency the tests drive.
@@ -34,6 +34,7 @@ function makeSnapshot(partial?: Partial<FullTelemetrySnapshot["usb"]>): FullTele
       ...partial,
     },
     hue: null,
+    health: NO_RUNTIME_HEALTH_ISSUES,
   };
 }
 

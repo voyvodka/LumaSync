@@ -20,8 +20,7 @@ use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::reconnect::store_active_stream_context;
 use crate::commands::hue::retry::start_with_evidence;
 use crate::commands::hue::sender::{
-    is_shutdown_signaled, spawn_hue_http_sender, DeactivateToken, HueLightMetadata, ShutdownSignal,
-    SpawnedHueSender,
+    is_shutdown_signaled, spawn_hue_http_sender, DeactivateToken, ShutdownSignal, SpawnedHueSender,
 };
 use crate::commands::hue::state_store::test_helpers::strict_gate_ready;
 use crate::commands::hue::state_store::{
@@ -129,6 +128,7 @@ fn ambilight_with_targets(targets: Option<Vec<String>>) -> LightingModeConfig {
         chip_type: None,
         color_order: None,
         room_geometry: None,
+        ..LightingModeConfig::default()
     }
 }
 
@@ -152,6 +152,7 @@ fn solid_with_targets(targets: Option<Vec<String>>) -> LightingModeConfig {
         chip_type: None,
         color_order: None,
         room_geometry: None,
+        ..LightingModeConfig::default()
     }
 }
 
@@ -250,6 +251,7 @@ fn solid_hue_only() -> LightingModeConfig {
         chip_type: None,
         color_order: None,
         room_geometry: None,
+        ..LightingModeConfig::default()
     }
 }
 
@@ -904,7 +906,8 @@ fn a_reconnect_hands_the_running_worker_the_new_sender() {
         spawn_reconnect_monitor_with, HueSenderBuild, ReconnectDeps,
     };
     use crate::commands::hue::sender::{
-        new_shutdown_signal, signal_shutdown_complete, DtlsSendLoop, HUE_SENDER_MIN_INTERVAL_MS,
+        new_shutdown_signal, signal_shutdown_complete, DtlsSendLoop, HueLightMetadata,
+        HUE_SENDER_MIN_INTERVAL_MS,
     };
     use crate::commands::hue::state_store::HueRuntimeState;
     use crate::commands::hue::test_bridge::{light_json, FakeHue, Reply};
@@ -1223,7 +1226,8 @@ fn a_solid_retune_while_hue_is_down_reaches_the_next_stream() {
     let accepting = Accepting::Solid {
         usb: None,
         hue: Some(Arc::clone(&slot)),
-        hue_correction: ColorCorrectionConfig::default(),
+        correction: Arc::clone(&owner.correction),
+        running: super::config::DEFAULT_SOLID,
     };
     block_on(tuning.commit(Some(accepting), 0, true));
 
@@ -1326,6 +1330,7 @@ fn ambilight_with_payload(payload: AmbilightPayload) -> LightingModeConfig {
         chip_type: None,
         color_order: None,
         room_geometry: None,
+        ..LightingModeConfig::default()
     }
 }
 
@@ -1795,6 +1800,7 @@ fn solid_with_calibration(total_leds: u16) -> LightingModeConfig {
         chip_type: None,
         color_order: None,
         room_geometry: None,
+        ..LightingModeConfig::default()
     }
 }
 

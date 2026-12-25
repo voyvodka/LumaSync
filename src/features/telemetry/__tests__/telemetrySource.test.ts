@@ -18,7 +18,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MainWindowVisibility } from "@/shared/contracts/shell";
-import type { FullTelemetrySnapshot } from "@/shared/contracts/telemetry";
+import { NO_RUNTIME_HEALTH_ISSUES, type FullTelemetrySnapshot } from "@/shared/contracts/telemetry";
 
 const getFullTelemetrySnapshotMock = vi.fn<typeof telemetryApiModule.getFullTelemetrySnapshot>();
 
@@ -63,6 +63,7 @@ function makeSnapshot(captureFps = 60): FullTelemetrySnapshot {
       workerStopped: false,
     },
     hue: null,
+    health: NO_RUNTIME_HEALTH_ISSUES,
   };
 }
 

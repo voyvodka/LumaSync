@@ -293,11 +293,31 @@ shown window whose document reads hidden — another window over it on macOS, or
 a covered window, so on Windows "covered" does not occur. The 3D room keeps its WebGL view while
 covered (`room-map.md`) and a poll should not care which of the two it is.
 
-**`document.visibilityState` alone is not enough on Windows.** WebView2 can keep reporting
-`visible` while the window sits hidden in the tray — Tauri's `WebviewWindow::hide()` hides the
-native window only and never sets the WebView2 controller's `IsVisible` to false, which is the
-signal WebView2 uses to throttle and report the page hidden; WebKit on macOS and Linux follows
-window occlusion on its own. So the telemetry loop and
+**Every window with a page is shown and hidden through `window_visibility.rs`** (`show_page`,
+`hide_page`), the preview's windows included, so what a page does while nobody sees it can be decided
+in one place. On Windows that takes two requests of our own, since Tauri's `hide()` hides the native
+window only; WebKit on macOS and Linux follows the window by itself.
+
+- **At once: the page is hidden** (`IsVisible` on WebView2's controller). It stops drawing, its timers
+  slow down and its document reads `hidden`. A show tells the page first and the window second, or
+  the window would open on what the page drew last.
+- **After a minute: give memory back** (`MemoryUsageTargetLevel`), and take it again on show. The
+  minute spares a window that is closed and opened at once. It is counted in Rust, one count per
+  window, and asked again on the main thread, where a show that came first wins. A launch into the
+  tray starts the same minute, because most computers start the app that way and its window was never
+  hidden by anybody. The window itself is asked then too: a page that cannot read how it was launched
+  shows its window without `show_page`, and would go blank a minute later.
+- **The page is not suspended** (`TrySuspend`). The update check and some notices still live in it,
+  and Rust's events would pile up. It fits once Rust owns all of that.
+
+What it gives back is modest for a page this small: the compact window's page went from about 385 to
+300 MB of working set and from 250 to 235 MB of private memory, and opened again within 40 ms either
+way. `tray_page` measures it, with 50 hides and shows that each have to end in the picture drawn
+meanwhile (`testing-and-verification.md`, "The bench").
+
+**`document.visibilityState` alone is not enough on Windows.** Nothing tells WebView2 of a window that
+is minimised, or that a launch into the tray has not shown yet, and it goes on reporting `visible`.
+So the telemetry loop and
 `useCapturePermissionRecheck` read `isWindowVisible` / `useWindowVisible`
 (`features/shell/windowVisibility.ts`) instead: the document *and* Rust's answer for the native main
 window (shown and not minimised). Rust re-reads the window after every show or hide it makes itself,
@@ -313,7 +333,7 @@ absent ⇒ off) gates by *mounting*: off, the status bar leaves out the FPS pill
 `nerdStat` (CAP), and Settings → Appearance leaves out the telemetry readout, so no subscriber of the
 shared telemetry loop exists and nothing polls. Hiding them with CSS would have kept the IPC running.
 What must show regardless — the capture-stall notice and the serial link-budget note — reads the
-pushed `RuntimeHealth` instead ([`capture-and-pipeline.md`](capture-and-pipeline.md)). The preferences
+pushed `RuntimeHealth` instead ([`capture-source.md`](capture-source.md)). The preferences
 store (`persistence/preferences.ts`, one row per preference) holds the value for both readers and
 follows other windows' writes, so a flip takes effect at once.
 
@@ -730,6 +750,7 @@ agree.
 - **The chrome does not select; fields and copied text do.** `base.css` sets `user-select: none` on the body, so a drag across a row or a double-click on a label no longer highlights it. Inputs, textareas and editable text are set to `text` outright, never left to `auto` under a `none` ancestor, and so are `code` and `pre` (fault codes, an error's stack). Anything else a user copies opts in with `data-selectable`: a `SettingRow` value (addresses, ports), an error `RowNote`, a fault's details, the updater's error and release notes, the stats values. The opt-in has no specificity, so a component must never set `none` on a field itself; `stylesheetSanity.test.ts` checks both.
 - **One scroller per popover, and macOS hides a second one.** The shared `Popover` scrolls its content, so a child that scrolls itself and reaches over the popover's padding (a negative margin, so its bar runs along the border) overflowed the popover's own box by that reach. macOS overlay scrollbars take no room and the extra box never showed; Windows' classic bars do, and the room map's object list and the scene library drew a second vertical bar and a horizontal one. Such a child passes `childScrolls`, and the popover's box stands down. Check a nested scroller on Windows, not on a Mac.
 - **The app is dark-only, and says so to the engine rather than to the OS.** `:root` carries `color-scheme: dark`, which is what turns select popups, number spinners, checkboxes and scrollbars dark. A `prefers-color-scheme` branch — or a Tailwind `dark:` variant, which compiles to the same media query — follows the *OS* setting, so on a light-mode machine the body was a light gradient and those variants picked their light half. Neither exists any more, and `stylesheetSanity.test.ts` keeps it that way.
+- **A preview frame renders no React.** `useTwinFeed` hands each frame to `TwinPainter`, which draws it on the canvas, and sets the lamps' colours on their own elements; React learns only which lamps a layout has. As state, a frame rendered the overlay up to 60 times a second beside whatever plays on the screen. A throw while painting is thrown again inside a render, or no boundary would hear it and every frame would log it. How the dots are drawn was measured and left alone: 164 of them on a 4K screen take 0.6 ms (95th percentile 0.8), and neither one soft spot tinted per LED nor clearing the edges alone made that less. The test scenes draw 30 times a second, which is all the capture takes.
 - **The preview's windows are kept, not destroyed, between sessions.** A destroyed webview window is never freed: a bare Tauri 2.12.1 app that builds and destroys one window three times ends with three `TaoWindow`s alive in `NSApp.windows` (tao keeps its NSWindow), and the preview did that twice per open — an 1800×1169 twin and a popup — plus once per scene. `end_session` hides the session's twin and popup and keeps their labels (`Inner.idle`); the next `open_preview` moves the twin onto the display it now captures, reloads both pages so the twin subscribes and the popup reads the new session, and shows them. A scene's window is kept the same way between scenes (`idle_scene`). Anything else the sweep finds is still destroyed, and a kept window that is gone or will not come back is replaced by a new one. Measured in the real window: three open/close cycles and three scenes leave three preview windows, where they used to leave one more pair per cycle. The price is memory: on macOS the open pair added two WebContent processes, about 150 and 40 MB of physical footprint (measured 2026-10-14, session open), and keeping the pair keeps those processes alive after the first preview until quit.
 - **A preview scene is a window Ambilight captures on purpose, under the twin and the popup.** `start_preview_scene` builds it on the session's display with the twin's builder (click-through, unfocusable, `elevate_overlay_window`), then raises the twin and the popup back over it — same level, and shown last it would lie on top of them. Only the ones the user left shown: on macOS ordering a window front puts a hidden one back on screen, so the list goes through `shown_labels` like the accessory raise. On macOS the session's capture filter leaves the whole app out; the scene window is excepted (`set_capture_excepted_window`, `with_excluding_applications`' second argument) once it is on screen, since ScreenCaptureKit lists no window that is not, and the update blocks until it is applied. `main.tsx` paints the window black before React mounts, and `SceneApp` draws nothing until the session says `scene` — which Rust sets only after the filter and Ambilight are both up. Windows leaves the scene unprotected, which is all it needs; Linux hides the twin while capturing anyway. The renderers (`features/preview/scenes.ts`) are pure functions of size and time, so a moment always draws the same frame. Window order and the Windows z-order toggle are unverified on hardware.
 - **The twin overlay and the preview scene window get `TwinErrorBoundary`, not `GlobalErrorBoundary`.** Its fallback renders nothing. The twin is a click-through overlay covering a full display — an opaque fallback card there would blanket the screen with something the user cannot dismiss, so a render throw in the twin must degrade to invisible rather than to a visible error state. The main window and the (opaque) control popup keep the normal amber-card `GlobalErrorBoundaryWithI18n`.

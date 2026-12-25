@@ -6,11 +6,9 @@
 //! caller mapped to a runtime error, so every change to a running test reported
 //! a failed start over a test that was lighting. These drive the whole command.
 //!
-//! Two limits of the harness, found the hard way rather than assumed:
-//! `MockRuntime::available_monitors` is `unimplemented!()`, so anything reaching
-//! `resolve_display_aspect` panics — which is every path past the brightness
-//! guard. And `f64::NAN` serialises to JSON `null`, so the non-finite arm of
-//! that guard is unreachable over IPC and only out-of-range values test it.
+//! A limit of the harness, found the hard way rather than assumed: `f64::NAN`
+//! serialises to JSON `null`, so the non-finite arm of the brightness guard is
+//! unreachable over IPC and only out-of-range values test it.
 
 use serde_json::json;
 use tauri::test::MockRuntime;
@@ -219,7 +217,6 @@ fn the_popup_reads_the_session_as_it_is() {
 /// for a twin that subscribed. A reopen keeps the user's choice.
 #[test]
 fn hiding_the_twin_shuts_its_feed_and_a_reopen_keeps_it_hidden() {
-    use std::sync::atomic::Ordering;
     use tauri::Manager;
 
     let app = app();
@@ -238,7 +235,7 @@ fn hiding_the_twin_shuts_its_feed_and_a_reopen_keeps_it_hidden() {
     state.open_for_test("display-1", "led-twin-overlay-1", "led-control-popup-0");
     state.subscribe_for_test("led-twin-overlay-1", tauri::ipc::Channel::new(|_| Ok(())));
     let gate = state.twin_open();
-    assert!(gate.load(Ordering::SeqCst));
+    assert!(gate.is_open());
 
     let hidden = invoke(
         &webview,
@@ -249,7 +246,7 @@ fn hiding_the_twin_shuts_its_feed_and_a_reopen_keeps_it_hidden() {
     assert_camel_case_keys(&hidden);
     assert_eq!(status_code(&hidden), "PREVIEW_TWIN_UPDATED");
     assert_eq!(hidden["session"]["twinHidden"], json!(true));
-    assert!(!gate.load(Ordering::SeqCst), "a hidden twin is fed nothing");
+    assert!(!gate.is_open(), "a hidden twin is fed nothing");
 
     let reopened = invoke(&main, "open_preview", json!({})).expect("open must resolve");
     assert_eq!(status_code(&reopened), "PREVIEW_ALREADY_OPEN");
@@ -262,14 +259,13 @@ fn hiding_the_twin_shuts_its_feed_and_a_reopen_keeps_it_hidden() {
     )
     .expect("show must resolve");
     assert_eq!(shown["session"]["twinHidden"], json!(false));
-    assert!(gate.load(Ordering::SeqCst), "shown again, the twin is fed");
+    assert!(gate.is_open(), "shown again, the twin is fed");
 }
 
 /// Shown before the twin subscribed, the gate stays shut: nothing would
 /// take the frames the worker built.
 #[test]
 fn showing_a_twin_that_has_not_subscribed_leaves_the_gate_shut() {
-    use std::sync::atomic::Ordering;
     use tauri::Manager;
 
     let app = app();
@@ -283,7 +279,7 @@ fn showing_a_twin_that_has_not_subscribed_leaves_the_gate_shut() {
         json!({ "payload": { "hidden": false } }),
     )
     .expect("show must resolve");
-    assert!(!state.twin_open().load(Ordering::SeqCst));
+    assert!(!state.twin_open().is_open());
 }
 
 /// Only the open session's own twin may take the frames: the popup asking, or

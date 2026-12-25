@@ -14,15 +14,18 @@ use tauri::{App, AppHandle, Listener, Manager};
 
 use super::hue_driver::{HueAreaVerdict, HueDriver, HueDriverHandle, HueFuture};
 use super::outputs::WledPowerOffHandle;
-use super::runtime::LightingRuntimeOwner;
+use super::runtime::{frame_sources_over, LightingRuntimeOwner};
 use super::{
     stop_lighting_blocking, AppliedModeProbe, LightingRuntimeState, ACTIVE_AMBILIGHT_WORKERS,
 };
+use crate::commands::ambilight_capture::scripted::ScriptedCapture;
 use crate::commands::ambilight_capture::{
     AmbilightCaptureError, AmbilightFrameSource, CapturedFrame, LatestFrame,
 };
 use crate::commands::hue::commands::GiveUp;
-use crate::commands::hue::frame::{HueAreaChannel, HueColorSender, HueFrameRx, HueScreenRegion};
+use crate::commands::hue::frame::{
+    HueAreaChannel, HueColorSender, HueColorUpdate, HueFrameRx, HueScreenRegion,
+};
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::{
     status_with, HueActiveOutputContext, HueOutputLive, HueRuntimeCommandResult, HueRuntimeState,
@@ -244,6 +247,8 @@ impl AmbilightFrameSource for ServesOnce {
 pub(super) struct PushSource {
     pub(super) slot: Arc<LatestFrame>,
     pub(super) reads: Arc<AtomicUsize>,
+    /// The worker's looks at it, which it makes once a second.
+    pub(super) ticks: Arc<AtomicUsize>,
 }
 
 impl PushSource {
@@ -253,6 +258,7 @@ impl PushSource {
         Self {
             slot,
             reads: Arc::default(),
+            ticks: Arc::default(),
         }
     }
 }
@@ -265,6 +271,10 @@ impl AmbilightFrameSource for PushSource {
 
     fn frame_signal(&self) -> Option<Arc<LatestFrame>> {
         Some(Arc::clone(&self.slot))
+    }
+
+    fn tick(&mut self) {
+        self.ticks.fetch_add(1, Ordering::SeqCst);
     }
 }
 
@@ -419,6 +429,12 @@ impl FakeHue {
         receivers
             .last()
             .is_some_and(|rx| rx.recv_timeout(wait).is_ok())
+    }
+
+    /// The newest colours handed to the live stream since the last look, if any.
+    pub(crate) fn newest_target(&self) -> Option<HueColorUpdate> {
+        let receivers = self.receivers.lock().unwrap();
+        receivers.last()?.try_recv().ok()
     }
 
     /// Answers from the script, once the gate lets it through.
@@ -605,7 +621,8 @@ pub(crate) struct Rig {
     pub(crate) app: App<MockRuntime>,
     pub(crate) log: Arc<EventLog>,
     pub(crate) hue: Arc<FakeHue>,
-    capture_failure: Arc<Mutex<Option<&'static str>>>,
+    /// The screen, behind the production capture path.
+    pub(crate) capture: Arc<ScriptedCapture>,
     usb_failures: Arc<AtomicUsize>,
     snapshots: Arc<Mutex<Vec<Value>>>,
     shell_writes: Arc<Mutex<Vec<Value>>>,
@@ -630,21 +647,16 @@ impl Rig {
         let worker_guard = worker_test_guard();
         let log = Arc::new(EventLog::default());
         let hue = FakeHue::new(Arc::clone(&log));
-        let capture_failure: Arc<Mutex<Option<&'static str>>> = Arc::default();
-        let failure = Arc::clone(&capture_failure);
+        let capture = ScriptedCapture::pulling(|| {
+            Box::new(StillFrame::new(rig_frame()).paced(Duration::from_millis(5)))
+        });
         let usb_failures: Arc<AtomicUsize> = Arc::default();
         let owner = LightingRuntimeOwner {
             output_bridge: LedOutputBridge::from_sender(Arc::new(RecordingUsb {
                 log: Arc::clone(&log),
                 failures: Arc::clone(&usb_failures),
             })),
-            frame_source_factory: Arc::new(move |_request| match *failure.lock().unwrap() {
-                Some(reason) => Err(AmbilightCaptureError::InvalidFrame(reason)),
-                None => Ok(
-                    Box::new(StillFrame::new(rig_frame()).paced(Duration::from_millis(5)))
-                        as Box<dyn AmbilightFrameSource>,
-                ),
-            }),
+            frame_source_factory: frame_sources_over(capture.clone()),
             ..LightingRuntimeOwner::default()
         };
 
@@ -659,6 +671,7 @@ impl Rig {
         app.manage(HueRuntimeStateStore::default());
         app.manage(LocalOutputRegistry::default());
         app.manage(PreviewSessionState::default());
+        app.manage(crate::commands::displays::DisplayState::default());
         app.manage(RuntimeTelemetryState::default());
         app.manage(ShellStateStore::in_memory());
 
@@ -666,7 +679,7 @@ impl Rig {
             app,
             log,
             hue,
-            capture_failure,
+            capture,
             usb_failures,
             snapshots: Arc::default(),
             shell_writes: Arc::default(),
@@ -792,10 +805,22 @@ impl Rig {
     }
 
     pub(crate) fn fail_capture(&self, reason: Option<&'static str>) {
-        self.capture_failure.lock().unwrap().clone_from(&reason);
+        self.capture.refuse(reason);
     }
 
-    /// Every worker start from here on captures from what `open` hands out.
+    /// Captures opened from here on push their frames; each starts with `first`.
+    pub(super) fn push_frames(
+        &self,
+        first: impl Fn() -> CapturedFrame + Send + Sync + 'static,
+    ) -> Arc<ScriptedCapture> {
+        let capture = ScriptedCapture::pushing(first);
+        self.state().lock_owner_recovered().frame_source_factory =
+            frame_sources_over(capture.clone());
+        capture
+    }
+
+    /// Every worker start from here on reads what `open` hands out, whatever it is for, in place of
+    /// the whole capture path.
     pub(super) fn capture_from(
         &self,
         open: impl Fn() -> Box<dyn AmbilightFrameSource> + Send + Sync + 'static,

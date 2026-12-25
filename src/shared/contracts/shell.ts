@@ -1,5 +1,5 @@
 import type { ColorCorrectionConfig } from "./device";
-import type { DisplayId } from "./display";
+import type { DisplayId, SavedDisplay } from "./display";
 import type { LightingModeConfig, LightingModeKind, LitModeKind } from "./mode";
 import type {
   HueBridgeSummary,
@@ -382,8 +382,15 @@ export interface ShellState {
   /**
    * Display chosen for ambilight capture. Absent ⇒ capture
    * pipeline uses the OS primary display as it does today.
+   * Written with `captureDisplay`; an older build reads this one.
    */
   selectedDisplayId?: DisplayId;
+  /**
+   * The display the lights follow, as last seen. Absent, or about another choice than
+   * `selectedDisplayId`: `selectedDisplayId` decides, then the main display. Kept out of
+   * `DEFAULT_SHELL_STATE`. Additive, no schema bump.
+   */
+  captureDisplay?: SavedDisplay;
   /**
    * First-run onboarding completion flag. When `true`,
    * `useOnboardingStep` shows nothing; when `undefined` / `false`,
@@ -533,9 +540,9 @@ export const SHELL_CLOSE_TO_TRAY_EVENT = "shell:close-to-tray" as const;
 
 /**
  * Emitted to the main window when the native window is shown, hidden,
- * minimised or restored. WebView2 can keep `document.visibilityState` at
- * "visible" while the window sits hidden in the tray, so a background poll
- * reads this as well as the document.
+ * minimised or restored. WebView2 keeps `document.visibilityState` at
+ * "visible" for a window that is minimised or was never shown, so a background
+ * poll reads this as well as the document.
  */
 export const SHELL_MAIN_WINDOW_VISIBILITY_EVENT = "shell://main-window-visibility" as const;
 

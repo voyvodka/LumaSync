@@ -24,6 +24,7 @@ const DOMAINS = [
   "shell",
   "hue",
   "device",
+  "display",
   "roomMap",
   "commands",
   "preview",

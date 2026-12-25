@@ -1,8 +1,8 @@
 /**
- * useTwinFeed — the twin's layout and its latest frame.
+ * useTwinFeed — the twin's layout and its frames, handed on as they come.
  *
  * The layout comes with the subscribe answer and then on `preview://twin-layout`;
- * frames come on the subscribed channel. A frame is drawn only against the
+ * frames come on the subscribed channel. A frame is handed on only against the
  * layout it was cut for, and only when it has one colour per LED of it — so a
  * frame from before a layout change never lights the wrong positions.
  *
@@ -11,49 +11,51 @@
  * or a still mode (Solid, Off) would leave the twin blank.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 
 import type { TwinLayout } from "@/shared/contracts/preview";
 import { subscribeTwinFrames } from "../previewApi";
 import { listenTwinLayout, type UnlistenFn } from "../previewEventsApi";
 import { decodeTwinFrame, type TwinFrame } from "../twinFrame";
 
-export interface TwinFeed {
-  layout: TwinLayout | null;
-  frame: TwinFrame | null;
+/** Where the feed goes. No state: a frame would render the page up to 60 times a second. */
+export interface TwinView {
+  /** A layout with no frame yet. */
+  layout: (layout: TwinLayout) => void;
+  /** A frame of the layout handed on last. */
+  frame: (frame: TwinFrame, layout: TwinLayout) => void;
 }
 
 function fits(frame: TwinFrame, layout: TwinLayout): boolean {
   return frame.layoutRevision === layout.layoutRevision && frame.leds.length === (layout.leds?.totalLeds ?? 0);
 }
 
-export function useTwinFeed(): TwinFeed {
-  const [feed, setFeed] = useState<TwinFeed>({ layout: null, frame: null });
-  const layoutRef = useRef<TwinLayout | null>(null);
-  const heldRef = useRef<TwinFrame | null>(null);
-  const drawnRef = useRef(false);
-
-  useEffect(() => {
-    if (feed.frame && !drawnRef.current) {
-      drawnRef.current = true;
-      console.info(
-        `[LumaSync] twin drew its first frame: ${feed.frame.leds.length} LEDs, ${feed.frame.lamps.length} lamps, revision ${feed.frame.layoutRevision}`,
-      );
-    }
-  }, [feed.frame]);
-
+/** `view` is subscribed for as long as it is the same object. */
+export function useTwinFeed(view: TwinView): void {
   useEffect(() => {
     let alive = true;
     let unlisten: UnlistenFn | null = null;
+    let current: TwinLayout | null = null;
+    let held: TwinFrame | null = null;
+    let drawn = false;
+
+    const draw = (frame: TwinFrame, layout: TwinLayout) => {
+      view.frame(frame, layout);
+      if (drawn) return;
+      drawn = true;
+      console.info(
+        `[LumaSync] twin drew its first frame: ${frame.leds.length} LEDs, ${frame.lamps.length} lamps, revision ${frame.layoutRevision}`,
+      );
+    };
 
     const adopt = (layout: TwinLayout) => {
       if (!alive) return;
-      const current = layoutRef.current;
       if (current && layout.layoutRevision <= current.layoutRevision) return;
-      layoutRef.current = layout;
-      const held = heldRef.current;
-      heldRef.current = null;
-      setFeed({ layout, frame: held && fits(held, layout) ? held : null });
+      current = layout;
+      const waiting = held;
+      held = null;
+      view.layout(layout);
+      if (waiting && fits(waiting, layout)) draw(waiting, layout);
     };
 
     // Listening first: a layout change between the subscribe answer and a
@@ -71,12 +73,11 @@ export function useTwinFeed(): TwinFeed {
           if (!alive) return;
           const frame = decodeTwinFrame(buffer);
           if (!frame) return;
-          const layout = layoutRef.current;
-          if (!layout || frame.layoutRevision > layout.layoutRevision) {
-            heldRef.current = frame;
+          if (!current || frame.layoutRevision > current.layoutRevision) {
+            held = frame;
             return;
           }
-          if (fits(frame, layout)) setFeed({ layout, frame });
+          if (fits(frame, current)) draw(frame, current);
         }),
       )
       .then((result) => {
@@ -89,7 +90,5 @@ export function useTwinFeed(): TwinFeed {
       alive = false;
       unlisten?.();
     };
-  }, []);
-
-  return feed;
+  }, [view]);
 }

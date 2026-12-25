@@ -1,0 +1,24 @@
+{
+  "comment": "A strip's stored hardware, the speed it is sent at and the colour of its white LEDs, as TypeScript and Rust both decide them.",
+  "cases": [
+    {"name": "nothing saved", "hardware": {}, "serialBaud": 115200, "whiteTone": "neutral"},
+    {"name": "Adalight with no speed", "hardware": {"firmwareProfile": "adalight"}, "serialBaud": 115200, "whiteTone": "neutral"},
+    {"name": "Adalight at 115200", "hardware": {"firmwareProfile": "adalight", "serialBaud": 115200}, "serialBaud": 115200, "whiteTone": "neutral"},
+    {"name": "Adalight at 230400", "hardware": {"firmwareProfile": "adalight", "serialBaud": 230400}, "serialBaud": 230400, "whiteTone": "neutral"},
+    {"name": "Adalight at 460800", "hardware": {"firmwareProfile": "adalight", "serialBaud": 460800}, "serialBaud": 460800, "whiteTone": "neutral"},
+    {"name": "Adalight at 500000", "hardware": {"firmwareProfile": "adalight", "serialBaud": 500000}, "serialBaud": 500000, "whiteTone": "neutral"},
+    {"name": "Adalight at 921600", "hardware": {"firmwareProfile": "adalight", "serialBaud": 921600}, "serialBaud": 921600, "whiteTone": "neutral"},
+    {"name": "Adalight at 1000000", "hardware": {"firmwareProfile": "adalight", "serialBaud": 1000000}, "serialBaud": 1000000, "whiteTone": "neutral"},
+    {"name": "Adalight at 2000000", "hardware": {"firmwareProfile": "adalight", "serialBaud": 2000000}, "serialBaud": 2000000, "whiteTone": "neutral"},
+    {"name": "a speed of a later build", "hardware": {"firmwareProfile": "adalight", "serialBaud": 250000}, "serialBaud": 115200, "whiteTone": "neutral"},
+    {"name": "a speed as a string", "hardware": {"firmwareProfile": "adalight", "serialBaud": "500000"}, "serialBaud": 115200, "whiteTone": "neutral"},
+    {"name": "a speed kept under LumaSync v1 is not used", "hardware": {"firmwareProfile": "lumasync-v1", "serialBaud": 500000}, "serialBaud": 115200, "whiteTone": "neutral"},
+    {"name": "no profile is LumaSync v1", "hardware": {"serialBaud": 500000}, "serialBaud": 115200, "whiteTone": "neutral"},
+    {"name": "a profile of a later build is LumaSync v1", "hardware": {"firmwareProfile": "other", "serialBaud": 500000}, "serialBaud": 115200, "whiteTone": "neutral"},
+    {"name": "neutral", "hardware": {"whiteTone": "neutral"}, "serialBaud": 115200, "whiteTone": "neutral"},
+    {"name": "warm", "hardware": {"whiteTone": "warm"}, "serialBaud": 115200, "whiteTone": "warm"},
+    {"name": "cool", "hardware": {"whiteTone": "cool"}, "serialBaud": 115200, "whiteTone": "cool"},
+    {"name": "a tone of a later build", "hardware": {"whiteTone": "pink"}, "serialBaud": 115200, "whiteTone": "neutral"},
+    {"name": "a tone that is no string", "hardware": {"whiteTone": 3}, "serialBaud": 115200, "whiteTone": "neutral"}
+  ]
+}

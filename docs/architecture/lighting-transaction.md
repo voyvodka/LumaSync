@@ -188,8 +188,10 @@ not read, so a press that changed nothing changed nothing on screen either:
 The tray has no window to read a reply, and the main window never saw the popup's; a tray Ambilight
 without screen recording, or a tray Solid with no LED layout, used to end as a log line and nothing
 anyone could see. Each `user`, `popup` and `tray` transaction that runs to an end publishes its
-answer with its final snapshot; a superseded one publishes none, since the newer one answers, and
-no other origin publishes one. Every later publish carries it along unchanged.
+answer with its final snapshot; a superseded one publishes none, since the newer one answers. Of the
+others two endings nobody waits for any more publish one, with origin `boot`: a launch that ran and
+never saw the screen (below, "A launch without a picture"), and a return whose strip is there and never
+started. Every later publish carries it along unchanged.
 
 - The main window reads its own choices from their replies and every other origin's from
   `lastOutcome`, through the same reader (`readAnswer` in `useLightingModeOrchestrator.ts`), so the
@@ -301,19 +303,42 @@ runs late does not end what the user started after coming back.
 Each way of being away is tracked on its own (lock, display off, sleep): the lights go out on the
 first and come back only when none is left, so waking to a lock screen keeps them off until the
 unlock. Going to sleep waits up to two seconds for the Off to finish, because the system suspends
-soon after it says so and a strip holds its last frame through the whole sleep. macOS hears
+soon after it says so and a strip holds its last frame through the whole sleep. A running capture is
+told as well (`CaptureWatch::leave`, `come_back`): it opens nothing for a locked screen, and tries at
+once on the return. macOS hears
 `NSWorkspace`'s sleep and screen notifications and the `com.apple.screenIsLocked` pair; Windows a
 hidden window's `WM_POWERBROADCAST`, the console display-state setting and `WM_WTSSESSION_CHANGE`.
-Linux does not listen yet (logind's `PrepareForSleep` and session `Lock` are the way in). The
-return does not wait for a strip that is still re-enumerating after wake, as the launch restore
-does; the lights come back on the unlock, usually seconds after.
+Linux does not listen yet (logind's `PrepareForSleep` and session `Lock` are the way in).
+
+**A return waits for its strip.** A USB strip is listed again seconds after a wake, sometimes a minute,
+and a return that ran before it used to end Off for good: the user came back to dark lights with
+nothing said. The return now waits for it as a launch does, for two minutes
+(`RETURN_SINK_WAIT_WINDOW`): the first strip or WLED device that connects gets the mode back, or joins
+the Hue it already runs on. A strip that is listed and does not start is asked once more a moment
+later, for one that only answered too early. Nothing is said while it waits. Its end says that the strip
+is unplugged, or, where it is still listed, why its start failed: another program can hold the port, and
+plugging the strip in again is no advice for that. Someone who never added a strip (`strip_ever_added`)
+is told of none, though `usb` is still selected as a fresh install leaves it. Anything the user chooses, and leaving again, ends
+the wait.
+
+**A launch without a picture ends.** An autostarted app can be up before the monitor is, so a launch
+keeps its mode while the capture is tried. Where it has shown nothing after a minute
+(`LAUNCH_PICTURE_WAIT`, counted anew by every turn that carries it on, a lock and an unlock among them,
+in the one task there is for it),
+or is waiting for the user, the mode ends as a start that failed would have (`TxKind::NoPicture`), but
+not while an LED test has the lights, which needs no screen: the mode it gives back is asked about a
+minute later. Nor does it end while the chosen display alone is missing and others are connected
+(`waits_for_the_chosen`): a TV that is off at login is waited for in the dark however long it takes, and
+has a whole minute of its own once it is there. With no display connected at all the launch ends. Why the mode ended is said the way a choice's answer is: a screen that is not connected
+too, which only the launch's own reply keeps quiet. The notice waits for a window that is still in the
+tray, and a start that goes through takes it down.
 
 **Effects** run through the transaction like any mode: `payload_for` takes the newest effect from
 the retune store, then the saved one, and stamps the room geometry as for Ambilight, since an
 effect places its lights by the room map; `persist_mode` saves `lightingMode.effect` beside the other
 payloads, so the tray's Effect item, which sends the kind alone, brings back the last effect. A
 retune carries `LightingTuning.effect` into the running effect's cell, normalised the way a start
-is. How an effect is drawn is in `capture-and-pipeline.md` ("Effects are drawn at each light").
+is. How an effect is drawn is in `picture-quality.md` ("Effects are drawn at each light").
 
 **The intent follows what ran.** A choice the backend did not run is not retried by the next
 transaction: the intent's kind settles back to what runs. A target left out of the running mode
@@ -387,6 +412,19 @@ interrupted is back it commits accepting itself (`accept_retunes_after_restore`)
 every drag after a test or scene answered `RETUNE_NOT_RUNNING` until the next transaction. A retune
 never writes the running mode's copy (`active_mode`), so whatever reads that copy for its payload
 reads the store over it: the twin's still Solid frame, and the restore after a test or scene.
+
+**The colour correction rides a retune, alone or beside a payload.** It is one value for every light,
+so alone it reaches whatever mode runs, and `RETUNE_DEFERRED` then means whichever mode is coming up;
+beside a payload it goes where the payload goes. Ambilight and effects read it from the runtime's cell
+(`capture-and-pipeline.md`, the fast-path guard); Solid sends its colour again. It is a setting, so a
+retune never saves it: the page that moves it does. Until that save, `StoredTuning` keeps the retuned
+value and `payload_for` prefers it to the file, or a restart in between would show the old one. The
+save takes over (`TuningCell::correction_saved`): from then on the file is what counts, so a
+correction saved from anywhere else is not hidden by an older drag. A save covers what was retuned
+before its write began (`corrections_retuned`); a drag that moves on while the file is written keeps
+its value until its own save. A start in flight may have read
+the file before that save and still owes its lights the drag; its commit replays the value once and
+drops it. The settings refresh that follows a save finds the running value equal and changes nothing.
 
 **One brightness for every mode.** `StoredTuning.brightness` is the only authority; each payload's
 own field is what it was chosen with, and `stored()` stamps the shared value over it, as do
@@ -544,13 +582,19 @@ run ahead of the request that took it: with an Off, or an output on its way out 
 run, the refresh and a strip's join leave the mode to that request. Applied first, the mode was refused
 on the strip that had just gone and ended there, Hue with it.
 
+- The captured display is chosen by a command, `choose_capture_display`, not by a window's write, and
+  Rust's own writes re-apply nothing. So the command calls `note_settings_saved` itself, and also when
+  the display is the one already saved: choosing it again is how a capture that died starts over. The
+  refresh moves the capture's target; the display is no part of what tells one worker from another
+  (`worker_identity`), so the worker goes on, and its source opens the new display under it.
 - `ledCalibration` joined the list because a layout saved while a mode ran never reached it: the
   mode kept the old layout until something else re-applied. LED Setup saves it while a test owns
   the strip, which the refresh already leaves alone, and on steps that change nothing, so a save
   naming only `ledCalibration` is skipped when the running mode already carries that layout or does
   not drive the strip (`calibration_is_current`).
 - The strips are one key, `ledStrips`, so a save of it is named by what it changed on the primary
-  strip — the layout as `ledCalibration`, the hardware as the three keys above — and a layout-only
+  strip — the layout as `ledCalibration`, the hardware as the three keys above, its speed and white
+  tone as `ledStrips:hardware` — and a layout-only
   save keeps this fast path. A change to any other strip's switch, layout or hardware is named
   `OTHER_STRIPS_CHANGED`, and re-applies only when the running mode would drive a different set of
   strips or one of them differently (`drives_strips_of`), so a strip that is not connected can be
@@ -659,6 +703,11 @@ suite and name it. The boot retry runs on a paused Tokio clock. The production H
 reach of a test binary: resolving it panics under `cfg(test)`, and `KeychainStore` refuses every
 call there. So does the production WLED switch-off: the rig manages a `WledPowerOffHandle` that
 records `wled:off:<ip>` in the log instead.
+
+The screen is scripted below the production capture path, not in place of it: `ScriptedCapture`
+(`ambilight_capture/scripted.rs`) is the platform the rig opens. It records the target and the interval
+of every open, refuses or holds one, unplugs a display by its handle, and hands the test the writer of a
+pushed capture. So an effect or a test pattern in the rig opens no capture, as in the app.
 
 ## Gotchas
 

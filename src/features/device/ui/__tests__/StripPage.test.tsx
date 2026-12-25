@@ -3,13 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   DEVICE_ERROR_CODES,
+  FIRMWARE_PROFILE,
   SERIAL_CONNECT_STATUS,
   SERIAL_DISCONNECT_STATUS,
   type HealthCheckView,
   type LocalOutputsSnapshot,
 } from "@/shared/contracts/device";
 import type { ShellState } from "@/shared/contracts/shell";
-import type { LedStrip } from "@/shared/contracts/strips";
+import type { LedStrip, StripHardware } from "@/shared/contracts/strips";
 
 import {
   LightingControlProvider,
@@ -59,7 +60,9 @@ vi.mock("@/features/persistence/shellStore", () => ({
   },
 }));
 
+import { checkSetupOf } from "@/features/strips/model/stripSelectors";
 import { markFirmwareAssumed } from "../../state/assumedFirmware";
+import type { PortHealthCheck } from "../../state/connectionTypes";
 import { markStripLit } from "../../state/stripFlash";
 import { StripPage } from "../StripPage";
 
@@ -487,6 +490,12 @@ describe("StripPage — health", () => {
     ],
   } as unknown as HealthCheckView;
 
+  /** What the controller keeps of a check made with `hardware`. */
+  const kept = (check: HealthCheckView, hardware: StripHardware = {}): PortHealthCheck => ({
+    ...check,
+    madeWith: checkSetupOf(hardware),
+  });
+
   it("never run reads so, and Check runs it on this port", async () => {
     registry("connected");
     const dev = device();
@@ -498,9 +507,20 @@ describe("StripPage — health", () => {
     expect(dev.runHealthCheck).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["at its own speed when one is saved for its firmware", { firmwareProfile: "adalight", serialBaud: 500_000 }, 500_000],
+    ["with a handshake when the saved speed is not in use", { serialBaud: 500_000 }, undefined],
+  ] as const)("checks a strip %s", async (_name, hardware, baudRate) => {
+    registry("connected");
+    const dev = device();
+    await renderPage({ device: dev, strip: strip({ hardware }) });
+    fireEvent.click(screen.getByTestId("strip-health-run"));
+    expect(dev.runHealthCheck).toHaveBeenCalledExactlyOnceWith(checkSetupOf(hardware), baudRate);
+  });
+
   it("a failed check names the failing step and says what to do", async () => {
     registry("connected");
-    await renderPage({ device: device({ healthChecks: { [PORT]: failed } }) });
+    await renderPage({ device: device({ healthChecks: { [PORT]: kept(failed) } }) });
     fireEvent.click(screen.getByTestId("strip-health-run"));
 
     expect(screen.getByTestId("strip-health-value")).toHaveTextContent(
@@ -525,7 +545,7 @@ describe("StripPage — health", () => {
       } as unknown as HealthCheckView;
       await renderPage({
         strip: strip({ hardware: { firmwareProfile: "adalight" } }),
-        device: device({ healthChecks: { [PORT]: silent } }),
+        device: device({ healthChecks: { [PORT]: kept(silent, { firmwareProfile: "adalight" }) } }),
       });
 
       expect(screen.getByTestId("strip-health-value")).toHaveTextContent("device:strip.health.portWorks");
@@ -542,12 +562,79 @@ describe("StripPage — health", () => {
         { step: "CONNECT_AND_VERIFY", pass: false, code: "SERIAL_HEALTH_IO_ERROR", message: "", details: "could not read the reply: device not configured" },
       ],
     } as unknown as HealthCheckView;
-    await renderPage({ device: device({ healthChecks: { [PORT]: lost } }) });
+    await renderPage({ device: device({ healthChecks: { [PORT]: kept(lost) } }) });
     fireEvent.click(screen.getByTestId("strip-health-run"));
 
     const note = screen.getByTestId("strip-health-failed");
     expect(note).toHaveTextContent("device:healthCheck.serialHealthCodes.SERIAL_HEALTH_IO_ERROR.hint");
     expect(note).toHaveTextContent("could not read the reply: device not configured");
+  });
+
+  // `pass` is true: nothing failed. A strip that expects another speed is dark all the same.
+  it("a check that heard nothing at its speed is not shown as passed", async () => {
+    registry("connected");
+    const silent: HealthCheckView = {
+      pass: true,
+      checkedAtUnixMs: 0,
+      steps: [
+        { step: "CONNECT_AND_VERIFY", pass: true, code: "CONNECT_OK", message: "", details: null },
+        { step: "SPEED", pass: true, code: "SERIAL_SPEED_UNCONFIRMED", message: "", details: null },
+      ],
+    } as unknown as HealthCheckView;
+    await renderPage({ device: device({ healthChecks: { [PORT]: kept(silent) } }) });
+
+    const value = screen.getByTestId("strip-health-value");
+    expect(value).toHaveTextContent("device:healthCheck.serialHealthCodes.SERIAL_SPEED_UNCONFIRMED.label");
+    expect(value).not.toHaveTextContent("device:strip.health.passed");
+    expect(screen.getByTestId("strip-health-unconfirmed")).toHaveTextContent(
+      "device:healthCheck.serialHealthCodes.SERIAL_SPEED_UNCONFIRMED.hint",
+    );
+  });
+
+  it.each([
+    ["another speed", { firmwareProfile: FIRMWARE_PROFILE.ADALIGHT, serialBaud: 1_000_000 }],
+    ["another firmware", { firmwareProfile: FIRMWARE_PROFILE.LUMASYNC_V1, serialBaud: 500_000 }],
+  ] as const)("a check says nothing about %s picked after it, on a page opened again too", async (_, picked) => {
+    registry("connected");
+    const checked = { firmwareProfile: FIRMWARE_PROFILE.ADALIGHT, serialBaud: 500_000 } as const;
+    const heard = {
+      pass: true,
+      checkedAtUnixMs: 0,
+      steps: [{ step: "SPEED", pass: true, code: "SERIAL_SPEED_CONFIRMED", message: "", details: null }],
+    } as unknown as HealthCheckView;
+    const page = (hardware: StripHardware) => (
+      <StripPage
+        isActive
+        strip={strip({ hardware })}
+        name="Desk strip"
+        device={device({ healthChecks: { [PORT]: kept(heard, checked) } })}
+      />
+    );
+    const value = () => screen.getByTestId("strip-health-value");
+    const { rerender, unmount } = render(page(checked));
+    await act(async () => {});
+    expect(value()).toHaveTextContent("device:strip.health.passed");
+    rerender(page(picked));
+    expect(value()).toHaveTextContent("device:strip.health.never");
+
+    unmount();
+    const again = render(page(picked));
+    await act(async () => {});
+    expect(value()).toHaveTextContent("device:strip.health.never");
+    again.rerender(page(checked));
+    expect(value()).toHaveTextContent("device:strip.health.passed");
+  });
+
+  it("a check that heard the board at its speed passed", async () => {
+    registry("connected");
+    const heard = {
+      pass: true,
+      checkedAtUnixMs: 0,
+      steps: [{ step: "SPEED", pass: true, code: "SERIAL_SPEED_CONFIRMED", message: "", details: null }],
+    } as unknown as HealthCheckView;
+    await renderPage({ device: device({ healthChecks: { [PORT]: kept(heard) } }) });
+
+    expect(screen.getByTestId("strip-health-value")).toHaveTextContent("device:strip.health.passed");
   });
 
   /** The page beside the lights, with `kind` running on `targets`. */
@@ -610,7 +697,7 @@ describe("StripPage — health", () => {
     registry("connected");
     const passed = { ...failed, pass: true, steps: [] } as unknown as HealthCheckView;
     const dev = device({
-      healthChecks: { [PORT]: passed, "/dev/cu.other": failed },
+      healthChecks: { [PORT]: kept(passed), "/dev/cu.other": kept(failed) },
       isHealthChecking: true,
       healthCheckingPort: "/dev/cu.other",
     });

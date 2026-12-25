@@ -1,31 +1,30 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { shellStore } from "@/features/persistence/shellStore";
-import type { DisplayInfo } from "@/shared/contracts/display";
+import { CAPTURE_DISPLAY_STATE, type CaptureDisplayStatus, type DisplayInfo } from "@/shared/contracts/display";
 import { displayName } from "@/shared/ui/DisplayMenu/displayName";
+import { missingChoice, type MissingChoice } from "@/shared/ui/DisplayMenu/missingChoice";
 
-import { peekLedSetupSource, readLedSetupSource, type LedSetupSource } from "./ledSetupSource";
+import { chooseCaptureDisplay } from "../calibrationApi";
+import { listenDisplaysChanged } from "../displayEventsApi";
+import { noteDisplays, peekLedSetupSource, readLedSetupSource } from "./ledSetupSource";
 
 export interface CapturedDisplays {
   displays: DisplayInfo[];
-  /** The one captured. A saved display that is gone reads as the main one, as Rust captures it. */
-  selected: DisplayInfo;
+  /** The one captured, as Rust answers it. `null` while the light comes from none, as while the chosen
+   *  one is missing. */
+  selected: DisplayInfo | null;
+  /** Nothing is chosen: the light moves with the main one. */
+  followsMain: boolean;
+  /** The chosen one while it is not there. */
+  missing: MissingChoice | null;
 }
 
-function readDisplays(source: LedSetupSource | null): CapturedDisplays | null {
-  if (source === null) return null;
-  const { displays, selectedDisplayId } = source;
-  const selected =
-    displays.find((display) => display.id === selectedDisplayId) ??
-    displays.find((display) => display.isPrimary) ??
-    displays[0];
-  return selected === undefined ? null : { displays, selected };
-}
+type Shown = { displays: DisplayInfo[]; capture: CaptureDisplayStatus };
 
 /** The displays and the captured one; `null` until they are known, and with none. */
 export function useCapturedDisplays(): CapturedDisplays | null {
-  const [source, setSource] = useState<LedSetupSource | null>(peekLedSetupSource);
+  const [source, setSource] = useState<Shown | null>(peekLedSetupSource);
   useEffect(() => {
     let cancelled = false;
     const read = () => {
@@ -38,27 +37,38 @@ export function useCapturedDisplays(): CapturedDisplays | null {
         });
     };
     read();
-    const stop = shellStore.onSaved((saved) => {
-      if ("selectedDisplayId" in saved) read();
+    const listening = listenDisplaysChanged((snapshot) => {
+      if (!cancelled) setSource(noteDisplays(snapshot));
+    }).catch((error: unknown) => {
+      console.error("[LumaSync] listening for display changes failed:", error);
+      return null;
     });
-    // Nothing announces a display plugged in or out; coming back to the window is when it is looked for.
+    // Rust announces what the system reports to it; coming back to the window finds what went unreported.
     window.addEventListener("focus", read);
     return () => {
       cancelled = true;
       window.removeEventListener("focus", read);
-      stop();
+      void listening.then((stop) => stop?.());
     };
   }, []);
-  return readDisplays(source);
+  if (source === null || source.displays.length === 0) return null;
+  const { displays, capture } = source;
+  return {
+    displays,
+    selected: displays.find((display) => display.id === capture.displayId) ?? null,
+    followsMain: capture.state === CAPTURE_DISPLAY_STATE.MAIN,
+    missing: missingChoice(capture),
+  };
 }
 
 /**
  * Saves the display every output's Ambilight is captured from; Rust moves a running capture on the
  * save. Picking the one already captured saves too: that is how a capture that died starts again.
+ * `null` follows the main display.
  */
-export function useChooseCapturedDisplay(): (display: DisplayInfo) => void {
+export function useChooseCapturedDisplay(): (display: DisplayInfo | null) => void {
   return useCallback((display) => {
-    shellStore.save({ selectedDisplayId: display.id }).catch((error: unknown) => {
+    chooseCaptureDisplay(display?.id ?? null).catch((error: unknown) => {
       console.error("[LumaSync] saving the captured display failed:", error);
     });
   }, []);
@@ -68,6 +78,6 @@ export function useChooseCapturedDisplay(): (display: DisplayInfo) => void {
 export function useCapturedDisplayName(): string | null {
   const { t } = useTranslation();
   const captured = useCapturedDisplays();
-  if (captured === null || captured.displays.length < 2) return null;
+  if (captured === null || captured.selected === null || captured.displays.length < 2) return null;
   return displayName(captured.selected, captured.displays, t);
 }

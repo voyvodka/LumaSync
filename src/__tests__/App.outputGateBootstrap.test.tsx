@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DEVICE_COMMANDS } from "@/shared/contracts/device";
 import { HUE_HEALTH_COMMANDS } from "@/shared/contracts/hueHealth";
+import { displaySnapshot } from "@/test/displays";
 import { idleHealth } from "../features/hue/__tests__/fakeHueHealth";
 import type { ShellState, UIMode } from "@/shared/contracts/shell";
 
@@ -151,7 +152,7 @@ beforeEach(() => {
     }
     // The health monitor's answer: a paired bridge whose probe found it.
     if (command === HUE_HEALTH_COMMANDS.WATCH_HUE_HEALTH) return idleHealth();
-    if (command === "list_displays") return [];
+    if (command === "get_displays") return displaySnapshot([]);
     return { connected: false, status: ok("OK"), ports: [] };
   });
 });

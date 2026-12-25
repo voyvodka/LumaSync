@@ -1,0 +1,6 @@
+@layer components {
+  .controls { padding: 14px 16px 10px; }
+  /* Two rows on either page, so the popover keeps its size and its place when they pass. */
+  .grid { display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: 12px 20px; }
+  .foot { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
+}

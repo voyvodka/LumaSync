@@ -242,6 +242,17 @@ package lists stay in each workflow, because CI's and the release's differ. In a
 does not. `release.yml` also runs them inside its Linux container; start it by hand after a change to
 them.
 
+**The keychain service is the running build's identifier.** Only the settings folder, the page's data
+and the running instance followed it before, so a build with an identifier of its own still read and
+could overwrite the installed app's Hue credentials. The shipped app keeps `com.lumasync.app`, which a
+test pins: another service would leave every paired user's credentials behind. `app-load.mjs`
+measures such a build ([`debugging.md`](../debugging.md), "What the whole app costs").
+
+**The `Load report` job uses no Rust cache.** `setup-rust` takes an empty `shared-key` for that. A
+release build shares nothing with CI's debug builds, and gigabytes read once a week would push the
+caches every PR needs out of the repository's 10 GB. What the job measures is in
+[`testing-and-verification.md`](testing-and-verification.md), "The bench".
+
 **Every installer carries the notices of the packages in it, made while it is built.** `beforeBuildCommand`
 runs `scripts/release/third-party-notices.mjs`, which writes `THIRD-PARTY-NOTICES.txt` for the system being
 built; `bundle.resources` packs it beside `LICENSE` and `NOTICE.md`. About 690 kB on Windows (256 works), 750 on
@@ -633,7 +644,7 @@ returned, which is a wedged main thread rather than a slow one.
 
 ## The CI platform bench
 
-Two more hooks reuse the same idea — a `#[cfg(debug_assertions)]` function, armed
+Three more hooks reuse the same idea — a `#[cfg(debug_assertions)]` function, armed
 only by an environment variable, reporting one parseable log line — to answer
 questions that need a machine nobody on the project owns: a Credential Manager, a
 Secret Service, a Windows compositor. They live in `src-tauri/src/smoke_bench.rs` and
@@ -647,7 +658,34 @@ accident, and an accidental capture probe costs a screen-recording prompt.
 |---|---|---|
 | Credential round-trip | `LUMASYNC_SMOKE_CREDENTIALS=1` | The OS keychain stores, returns and deletes a secret — Windows Credential Manager and Linux Secret Service, the two backends the maintainer's machine cannot reach |
 | Capture probe | `LUMASYNC_SMOKE_CAPTURE=1` | One real frame comes back from the live capture path at the size the downscale policy promises |
+| Capture routes | `LUMASYNC_SMOKE_ROUTES=1` | What a Windows that refuses to be captured answers, and whether its second route works there. Never run in CI: it is for a machine that refuses |
 | Overlay rescue | `LUMASYNC_SMOKE_OVERLAY_TRIGGER=<path>` | The tray teardown path still empties the screen (above) |
+
+### Reading the capture routes
+
+Some Windows machines refuse Graphics Capture (`0x80070005`) with every privacy switch on, and the
+capture library drops the number. Desktop Duplication is said to work there. Before a second route is
+built, one such machine has to show it:
+
+```
+[smoke-routes] windows=25H2 build=26200.9974 elevated=false
+[smoke-routes] consent=graphicsCaptureProgrammatic machine=Allow user=Allow user-desktop=Allow
+[smoke-routes] route=graphics-capture display=0.0 stopped=item code=0x80070005
+[smoke-routes] route=duplication display=0.0 frame=2560x1440 ms=41 masked=false
+[smoke-routes] route=graphics-capture display=main stopped=AMBILIGHT_CAPTURE_ITEM_CONVERSION_FAILED
+[smoke-routes] done graphics-capture=refused duplication=works
+```
+
+- `display=0.1` is the second display of the first graphics card. A laptop has two cards and shows its
+  display on one of them, so both are asked.
+- `display=main` is the route Ambilight takes, with its settings and its own reason.
+- `masked=true` says that the system blacked out something it protects.
+- `consent` is what Windows has stored, `-` where there is nothing. It does not predict a refusal; it
+  is there because `Deny` is the user's answer, which a second route must not go around.
+
+`refused` beside `works` is what a second route needs. It is a debug build's hook, so such a machine
+runs `LUMASYNC_SMOKE_ROUTES=1` with the binary of `bun run tauri build --debug --no-bundle` and sends
+these lines. They name no display, person or file.
 
 ### Reading the credential line
 
@@ -676,27 +714,28 @@ thinks it revoked is still there.
 ### Reading the capture line
 
 ```
-[smoke-capture] frame=640x360 pixels=230400 avg=31,28,44 borders=0.0000,0.0000,0.0000,0.0000 ms=412
+[smoke-capture] frame=480x270 pixels=129600 avg=31,28,44 borders=0.0000,0.0000,0.0000,0.0000 ms=412
 [smoke-capture] SKIP code=AMBILIGHT_CAPTURE_PERMISSION_DENIED
 [smoke-capture] FAIL code=AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND
 ```
 
 `frame=` is the size *after* the platform's downscale, which is the number GAP 3 and
-backlog #234 are about: macOS asks SCStream to scale on the GPU, Windows does the same
-arithmetic on the CPU, Linux does it per pull. A line reporting the panel's native
+backlog #234 are about: macOS asks SCStream to scale on the GPU, Windows does it on the
+graphics card, Linux per pull on the CPU. A line reporting the panel's native
 resolution is the gap, quantified, rather than asserted.
 
-The first local run put a number on something the prose had rounded off. All three
-paths divide by an **integer** factor (`MAX_CAPTURE_DIM / longest side`, floored, min
+The first local run put a number on something the prose had rounded off. macOS, Linux and a
+Windows card that cannot shrink divide by an **integer** factor (`MAX_CAPTURE_DIM / longest side`, floored, min
 1), so "capped at 640 px" is really "capped at 640 px only when the ratio happens to
 land on one". A 1800-px-wide display divides by 2 and captures at **900×584** — 1.98×
 the pixels of a true 640-px cap, on every frame. The cap is a ceiling of 1279 px in
-the worst case, not 640. Worth knowing before anyone reads a Windows frame size as
-proof of parity.
+the worst case, not 640. Windows halves on the card instead, so 1080p and 4K both give
+480×270 there ([`output-timing.md`](output-timing.md)). Worth knowing before anyone reads a
+frame size as proof of parity.
 
 `borders=` is `top,right,bottom,left` as fractions, from the same
 `detect_black_borders` the live worker runs, at the same threshold —
-`BLACK_BORDER_THRESHOLD` lives beside the detector in `ambilight_capture.rs` precisely
+`BLACK_BORDER_THRESHOLD` lives beside the detector in `ambilight_capture/borders.rs` precisely
 so the probe and the worker cannot drift apart and produce incomparable answers. `avg=`
 is the mean RGB over every sampled pixel; on a headless runner it is usually the
 desktop background, and a flat `0,0,0` with no borders detected means the compositor

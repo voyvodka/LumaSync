@@ -2,12 +2,15 @@ use std::net::Ipv4Addr;
 
 use serde_json::json;
 
+use super::config::SavedHardware;
+use super::hydrate::stamp_stand_in;
 use super::strip_set::{
     resolve_strips, strips_from, DrivenStrip, LeftOutReason, LeftOutStrip, StripSet,
 };
 use super::usb_output::UsbOutputPlan;
+use super::LightingModeConfig;
 use crate::commands::device_connection::{command_status, SerialConnectionStatus};
-use crate::commands::led_output::{FirmwareProfile, LedChipType, LedColorOrder};
+use crate::commands::led_output::{FirmwareProfile, LedChipType, LedColorOrder, LedWhiteTone};
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::shell_state::PersistedShellState;
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
@@ -452,6 +455,8 @@ fn a_saved_strip_carries_its_own_decoded_setup() {
             firmware_profile: Some(json!("adalight")),
             chip_type: Some(json!("sk6812-rgbw")),
             color_order: Some(json!("RGB")),
+            serial_baud: Some(json!(500_000)),
+            white_tone: Some(json!("warm")),
         },
         ..on_port("strip-1", "COM3")
     };
@@ -461,22 +466,55 @@ fn a_saved_strip_carries_its_own_decoded_setup() {
     assert_eq!(setup.profile, FirmwareProfile::Adalight);
     assert_eq!(setup.chip, LedChipType::Sk6812Rgbw);
     assert_eq!(setup.color_order, LedColorOrder::Rgb);
+    let hardware = SavedHardware {
+        serial_baud: Some(500_000),
+        white_tone: LedWhiteTone::Warm,
+    };
+    assert_eq!(setup.hardware, hardware);
+    assert_eq!(set.payload_hardware(), hardware);
     assert!(resolve_strips(&[], vec![serial("COM3")]).driven[0]
         .saved
         .is_none());
 }
 
+/// Whichever strip takes the mode brings its own speed: the saved primary's says nothing about
+/// another controller, and a port no strip names has none.
 #[test]
-fn every_strip_is_corrected_by_the_one_saved_correction() {
-    let registry = LocalOutputRegistry::default();
-    connect(&registry, "COM3");
-    let state = PersistedShellState::from_file_json(
-        &json!({ "shell-state": { "colorCorrection": { "gammaR": 2.4, "gammaG": 2.4, "gammaB": 2.4, "kelvin": 5000, "saturation": 1.1 } } })
-            .to_string(),
-    );
-    let set = strips_from(&registry, state.as_ref()).expect("plans");
-    assert_eq!(
-        set.driven[0].correction,
-        state.unwrap().color_correction().unwrap()
+fn the_mode_carries_the_hardware_of_the_strip_it_is_for() {
+    let at = |id: &str, port: &str, baud: u32| LedStrip {
+        layout: Some(layout(60)),
+        hardware: StripHardware {
+            firmware_profile: Some(json!("adalight")),
+            serial_baud: Some(json!(baud)),
+            ..StripHardware::default()
+        },
+        ..on_port(id, port)
+    };
+    let saved = [at("a", "COM3", 500_000), at("b", "COM4", 1_000_000)];
+    let stamped = |connected: &[&str]| {
+        let set = resolve_strips(&saved, connected.iter().map(|port| serial(port)).collect());
+        let mut mode = LightingModeConfig {
+            firmware_profile: Some(FirmwareProfile::Adalight),
+            ..LightingModeConfig::default()
+        };
+        stamp_stand_in(&mut mode, &set);
+        mode
+    };
+
+    assert_eq!(stamped(&["COM4", "COM3"]).serial_baud(), 500_000);
+    assert_eq!(stamped(&["COM4"]).serial_baud(), 1_000_000);
+    assert_eq!(stamped(&["COM9"]).serial_baud(), 115_200);
+    assert_eq!(stamped(&[]).serial_baud(), 115_200);
+
+    // Kept under LumaSync v1, and not used there. No request or window ever sees it.
+    let mut native = stamped(&["COM3"]);
+    native.firmware_profile = Some(FirmwareProfile::LumaSyncV1);
+    assert_eq!(native.serial_baud(), 115_200);
+    native.firmware_profile = None;
+    assert_eq!(native.serial_baud(), 115_200);
+    let wire = serde_json::to_string(&native).unwrap();
+    assert!(
+        !wire.contains("saved") && !wire.contains("500000"),
+        "{wire}"
     );
 }

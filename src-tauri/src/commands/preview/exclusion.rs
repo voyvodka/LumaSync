@@ -20,6 +20,7 @@ use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
 use super::session::PreviewSessionState;
 use crate::commands::ambilight_capture;
+use crate::commands::window_visibility::{hide_page, show_page};
 
 /// Whether a preview window can be kept out of the capture on this machine.
 pub fn supported() -> bool {
@@ -35,7 +36,7 @@ pub fn supported() -> bool {
 }
 
 #[cfg(target_os = "windows")]
-fn windows_build() -> u32 {
+pub(crate) fn windows_build() -> u32 {
     use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
     use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
 
@@ -110,9 +111,9 @@ pub(super) fn sync_twin_visibility<R: Runtime>(app: &AppHandle<R>) {
         };
         if let Some(twin) = handle.get_webview_window(&label) {
             let _ = if hidden || twin_held_for_capture() {
-                twin.hide()
+                hide_page(&twin)
             } else {
-                twin.show()
+                show_page(&twin)
             };
         }
     });

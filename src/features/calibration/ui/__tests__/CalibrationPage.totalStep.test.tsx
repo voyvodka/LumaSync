@@ -14,11 +14,14 @@ import type { shellStore as shellStoreType } from "@/features/persistence/shellS
 import type { LedCalibrationConfig } from "@/features/calibration/model/contracts";
 import type { ShellState } from "@/shared/contracts/shell";
 import {
+  CHOOSE_CAPTURE_DISPLAY_STATUS,
   DISPLAY_OVERLAY_STATUS,
+  type ChooseCaptureDisplayResult,
   type DisplayInfo,
   type DisplayOverlayCommandResult,
 } from "@/shared/contracts/display";
 import { WLED_PROTOCOL } from "@/shared/contracts/device";
+import { displaySnapshot } from "@/test/displays";
 import { invokeFromCommands } from "@/test/mockCommands";
 
 import { CalibrationPage } from "../CalibrationPage";
@@ -52,8 +55,8 @@ vi.mock("@/features/mode/modeApi", async (importOriginal) => ({
 }));
 
 const DISPLAYS: DisplayInfo[] = [
-  { id: "display-1", label: "Display 1", width: 1920, height: 1080, x: 0, y: 0, scaleFactor: 1, isPrimary: true },
-  { id: "display-2", label: "Portrait", width: 1080, height: 1920, x: 1920, y: 0, scaleFactor: 1, isPrimary: false },
+  { id: "display-1", label: "Display 1", builtIn: false, width: 1920, height: 1080, x: 0, y: 0, scaleFactor: 1, isPrimary: true },
+  { id: "display-2", label: "Portrait", builtIn: false, width: 1080, height: 1920, x: 1920, y: 0, scaleFactor: 1, isPrimary: false },
 ];
 
 const OVERLAY_OPENED: DisplayOverlayCommandResult = { ok: true, code: DISPLAY_OVERLAY_STATUS.OPENED, message: "" };
@@ -68,13 +71,22 @@ const SAVED: LedCalibrationConfig = {
   totalLeds: 80,
 };
 
+/** What a display choice answers with in place of being saved. */
+let refusedChoice: Promise<ChooseCaptureDisplayResult> | null = null;
+
 beforeEach(() => {
+  refusedChoice = null;
   __resetLedSetupSourceForTests();
   storedShell = {};
   saveMock.mockReset().mockResolvedValue(undefined);
   vi.mocked(invoke).mockImplementation(
     invokeFromCommands({
-      list_displays: DISPLAYS,
+      get_displays: displaySnapshot(DISPLAYS),
+      choose_capture_display: ({ displayId }) =>
+        refusedChoice ?? {
+          status: { code: CHOOSE_CAPTURE_DISPLAY_STATUS.SAVED, message: "", details: null },
+          snapshot: displaySnapshot(DISPLAYS, displayId, 2),
+        },
       open_display_overlay: OVERLAY_OPENED,
       close_display_overlay: { ...OVERLAY_OPENED, code: DISPLAY_OVERLAY_STATUS.CLOSED },
       update_display_overlay_preview: { ...OVERLAY_OPENED, code: DISPLAY_OVERLAY_STATUS.PREVIEW_SYNCED },
@@ -241,6 +253,24 @@ describe("LED Setup with a bound WLED panel", () => {
     // 150 over a 9:16 perimeter: the sides are the long edges now.
     expect(edgeValues()).toEqual([27, 48, 48, 27]);
     expect(screen.getByRole("button", { name: "calibration:overlay.save" })).toBeEnabled();
+  });
+
+  it("splits the fill back for the first display when the pick could not be saved", async () => {
+    let refuse: () => void = () => {};
+    refusedChoice = new Promise((_, reject) => {
+      refuse = () => reject(new Error("SHELL_STATE_WRITE_FAILED: disk full"));
+    });
+    const user = userEvent.setup();
+    await renderPage();
+    await waitFor(() => expect(question()).toHaveValue("150"));
+    await user.click(distributeButton());
+    const landscape = edgeValues();
+    await pickDisplay(user, /Portrait/);
+    expect(edgeValues()).not.toEqual(landscape);
+
+    await act(async () => refuse());
+
+    await waitFor(() => expect(edgeValues()).toEqual(landscape));
   });
 
   it("offers the panel's count when a saved total disagrees with it", async () => {

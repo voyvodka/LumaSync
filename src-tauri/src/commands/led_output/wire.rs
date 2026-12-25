@@ -1,6 +1,8 @@
 //! What a serial frame looks like on the wire: the framing profile, the
 //! chip's pixel layout, the host-side colour order, and what the link can carry.
 
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 
 // ---------------------------------------------------------------------------
@@ -39,10 +41,9 @@ pub enum FirmwareProfile {
 // per-pixel byte layout within the payload.
 //
 // WS2812B_GRB is the default and produces 3-byte RGB pixels (the existing
-// path). SK6812_RGBW produces 4-byte RGBW pixels using W = min(R,G,B)
-// extraction; colour corrections (saturation, Kelvin, gamma) are applied to
-// R/G/B before extraction — the W channel bypasses the LUT so that the
-// firmware-side native white temperature is preserved.
+// path). SK6812_RGBW produces 4-byte RGBW pixels: after every colour
+// correction the white LED takes over what red, green and blue make of its
+// own colour (`LedWhiteTone`), before the rounding.
 //
 // APA102 is deferred to v2.0 (it waits on the companion firmware repo
 // decision). Do not add it here until that milestone lands.
@@ -63,20 +64,47 @@ pub enum LedChipType {
     Ws2812bGrb,
     /// SK6812 in RGBW order (4 bytes per pixel: R', G', B', W).
     ///
-    /// White channel extraction: `W = min(R, G, B)` after colour corrections.
-    /// Then `R' = R - W`, `G' = G - W`, `B' = B - W`.
-    /// The W channel bypasses the gamma/Kelvin/saturation LUTs; firmware
-    /// applies its own native white temperature on the W channel.
+    /// White is taken out after all corrections and before the rounding:
+    /// `W = min(R, G, B)` for a neutral white LED, and for a warm or a cool
+    /// one as much of its own colour as the light holds (`take_white`).
     #[serde(rename = "sk6812-rgbw")]
     Sk6812Rgbw,
+}
+
+/// The colour of an SK6812's white LED, saved per strip: what of a light it takes over.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum LedWhiteTone {
+    #[default]
+    Neutral,
+    Warm,
+    Cool,
+}
+
+/// `SERIAL_BAUD_RATES` in `src/shared/contracts/device.ts`.
+pub const SERIAL_BAUD_RATES: [u32; 7] = [
+    115_200, 230_400, 460_800, 500_000, 921_600, 1_000_000, 2_000_000,
+];
+
+pub const DEFAULT_SERIAL_BAUD: u32 = 115_200;
+
+/// The speed a strip is sent at. A speed stays saved whatever the profile, and is used with Adalight
+/// alone: a LumaSync v1 firmware listens at the default, and would stay dark at any other. So nothing
+/// may send at the saved speed as it stands. `profile` is the one the frames are encoded for; none
+/// is LumaSync v1. `serialBaudOf` in `stripSelectors.ts` is the same rule.
+pub fn effective_serial_baud(profile: Option<FirmwareProfile>, saved: Option<u32>) -> u32 {
+    match profile.unwrap_or_default() {
+        FirmwareProfile::Adalight => saved.unwrap_or(DEFAULT_SERIAL_BAUD),
+        FirmwareProfile::LumaSyncV1 => DEFAULT_SERIAL_BAUD,
+    }
 }
 
 /// Host-side colour-order correction, applied on top of whatever order the
 /// firmware already reorders into — not the strip's datasheet order. `Rgb` is
 /// the identity and leaves every byte as it was before the setting existed.
 ///
-/// Wire slot `i` carries logical channel `order[i]`, after the correction
-/// LUTs. On SK6812 RGBW it permutes R'G'B' only; W stays in the fourth slot.
+/// Wire slot `i` carries logical channel `order[i]`, after every
+/// correction. On SK6812 RGBW it permutes R'G'B' only; W stays in the fourth slot.
 /// Serial only: WLED owns its colour order on the device.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
@@ -128,7 +156,7 @@ impl LedColorOrder {
 /// SK6812 RGBW is only encodable under LumaSync v1: Adalight has no provision
 /// for 4-byte pixels, so Adalight + SK6812 falls back to 3-byte pixels rather
 /// than dropping output silently. `encode_packet_for_output` dispatches on this
-/// and the 115 200-baud frame budget sizes frames from it, so the two cannot
+/// and the serial frame budget sizes frames from it, so the two cannot
 /// disagree — the budget once charged that fallback 4 bytes a pixel and
 /// capped its frame rate a quarter below what the link carries.
 ///
@@ -161,8 +189,12 @@ impl WirePixelLayout {
 // baud-budget helper
 // ---------------------------------------------------------------------------
 
-/// 115 200 baud, 8N1 → 11 520 bytes/s on the wire.
-pub const SERIAL_LINK_BYTES_PER_SEC: usize = 11_520;
+/// 8N1: ten bits on the wire for each byte.
+const BITS_PER_BYTE: u64 = 10;
+
+fn link_bytes_per_sec(baud: u32) -> u64 {
+    (u64::from(baud) / BITS_PER_BYTE).max(1)
+}
 
 /// Fixed framing overhead of a LumaSync v1 packet, in bytes: 2-byte magic,
 /// 1 brightness, 2-byte count LE, 1-byte XOR checksum. Adalight's 6-byte
@@ -177,42 +209,66 @@ pub fn frame_wire_bytes(total_leds: u16, bytes_per_pixel: usize) -> usize {
     (total_leds as usize) * bytes_per_pixel.max(1) + LED_FRAME_HEADER_BYTES
 }
 
-/// Time in ms the serial link needs to physically shift one frame, rounded up.
+/// Time the link needs to shift `bytes`, unrounded.
+pub fn wire_duration(bytes: usize, baud: u32) -> Duration {
+    Duration::from_nanos((bytes as u64).saturating_mul(1_000_000_000) / link_bytes_per_sec(baud))
+}
+
+/// One WS2812B or SK6812 LED takes this long to be told its colour, and a controller hands them over
+/// one by one.
+pub const SHOWS_A_LED_IN: Duration = Duration::from_micros(30);
+/// How long the strip's line rests before the LEDs take the colours over.
+const LATCH: Duration = Duration::from_micros(300);
+
+/// How long a board shows a frame of `bytes`. One that drives the strip by software hears nothing
+/// meanwhile, and what arrives is lost. Counted above the default speed alone, whose frames always
+/// went back to back; there every frame is Adalight's, three bytes a pixel.
+pub(super) fn deaf_for(bytes: usize, baud: u32) -> Duration {
+    if baud <= DEFAULT_SERIAL_BAUD {
+        return Duration::ZERO;
+    }
+    let leds = bytes.saturating_sub(LED_FRAME_HEADER_BYTES) / 3;
+    SHOWS_A_LED_IN * u32::try_from(leds).unwrap_or(u32::MAX) + LATCH
+}
+
+/// How long one frame keeps the link and the board behind it.
+fn busy_for(bytes: usize, baud: u32) -> Duration {
+    wire_duration(bytes, baud) + deaf_for(bytes, baud)
+}
+
+/// Paces a little under the nominal speed, so an adapter that clocks slightly slow never lets a
+/// backlog build in the OS buffer.
+const WRITER_PACING_MARGIN_PERCENT: u32 = 2;
+
+/// How long the serial writer waits, after starting a packet of `bytes`, before it starts the next
+/// one. The worker's send interval follows it.
+pub fn link_pacing(bytes: usize, baud: u32) -> Duration {
+    wire_duration(bytes, baud) * (100 + WRITER_PACING_MARGIN_PERCENT) / 100 + deaf_for(bytes, baud)
+}
+
+/// Time in ms one frame keeps the link and its board busy, rounded up, for the capture rate.
 ///
 /// This is a hard floor: sending faster than this queues frames against the
-/// 500 ms write timeout in `led_output.rs` rather than making the strip
+/// 500 ms write timeout in `serial.rs` rather than making the strip
 /// brighter or smoother.
-pub fn frame_wire_time_ms(total_leds: u16, bytes_per_pixel: usize) -> u64 {
-    let bytes = frame_wire_bytes(total_leds, bytes_per_pixel) as u64;
-    bytes
-        .saturating_mul(1000)
-        .div_ceil(SERIAL_LINK_BYTES_PER_SEC as u64)
-        .max(1)
+pub fn frame_wire_time_ms(total_leds: u16, bytes_per_pixel: usize, baud: u32) -> u64 {
+    let busy = busy_for(frame_wire_bytes(total_leds, bytes_per_pixel), baud);
+    busy.as_nanos().div_ceil(1_000_000).max(1) as u64
 }
 
-/// Time the link needs to shift `bytes`, unrounded — what the serial writer
-/// paces by. `frame_wire_time_ms` is the same arithmetic rounded up for the
-/// worker's millisecond interval.
-pub fn wire_duration(bytes: usize) -> std::time::Duration {
-    std::time::Duration::from_nanos(
-        (bytes as u64).saturating_mul(1_000_000_000) / SERIAL_LINK_BYTES_PER_SEC as u64,
-    )
+/// Frames per second this strip can take.
+pub fn link_max_fps(total_leds: u16, bytes_per_pixel: usize, baud: u32) -> f32 {
+    let busy = busy_for(frame_wire_bytes(total_leds, bytes_per_pixel), baud);
+    1.0 / busy.as_secs_f32()
 }
 
-/// Frames per second the link can physically carry for this strip.
-pub fn link_max_fps(total_leds: u16, bytes_per_pixel: usize) -> f32 {
-    SERIAL_LINK_BYTES_PER_SEC as f32 / frame_wire_bytes(total_leds, bytes_per_pixel) as f32
-}
-
-/// Derive a frame interval (ms) that fits within the 115 200-baud serial budget.
+/// Derive a frame interval (ms) that fits within the serial budget.
 ///
 /// Target FPS is clamped to [10, 60]; minimum interval is 16 ms. The 10 fps
 /// floor means the result alone does NOT guarantee the budget is met on very
-/// long strips — callers must also clamp against `frame_wire_time_ms`.
-pub fn derive_base_interval_ms_for(total_leds: u16, bytes_per_pixel: usize) -> u32 {
-    let bytes_per_frame = frame_wire_bytes(total_leds, bytes_per_pixel);
-    let max_fps = SERIAL_LINK_BYTES_PER_SEC / bytes_per_frame.max(1);
-    let target_fps = max_fps.clamp(10, 60);
-    let interval = 1000 / target_fps as u32;
-    interval.max(16)
+/// long strips — callers must also clamp against `link_pacing`.
+pub fn derive_base_interval_ms_for(total_leds: u16, bytes_per_pixel: usize, baud: u32) -> u32 {
+    let busy = busy_for(frame_wire_bytes(total_leds, bytes_per_pixel), baud);
+    let target_fps = (1_000_000_000 / busy.as_nanos().max(1)).clamp(10, 60) as u32;
+    (1000 / target_fps).max(16)
 }

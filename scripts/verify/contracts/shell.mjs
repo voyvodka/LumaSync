@@ -72,6 +72,8 @@ const REQUIRED_V15_STATE_FIELDS = [
   "hideStripOffNotice",
   // Room layouts; additive, absent ⇒ one implicit room, the stored `roomMap`.
   "roomLayouts",
+  // The chosen display's record; additive, absent ⇒ `selectedDisplayId` alone.
+  "captureDisplay",
 ];
 
 /** v1.5 contract surface that must be exported alongside the new fields. */

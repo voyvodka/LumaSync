@@ -158,6 +158,10 @@ export const DEVICE_HEALTH_STEPS = {
   PORT_SUPPORTED: "PORT_SUPPORTED",
   CONNECT_AND_VERIFY: "CONNECT_AND_VERIFY",
   HANDSHAKE: "HANDSHAKE",
+  /** Listens for the board at a speed the user picked, in place of `HANDSHAKE`: an Adalight board
+   * never answers a PING, so running both would always fail the check. Its code is one of
+   * {@link SERIAL_SPEED_STATUS}, and both pass. */
+  SPEED: "SPEED",
   /** Not a stage: the sole step reported when the blocking worker panics. */
   HEALTH_CHECK_WORKER: "HEALTH_CHECK_WORKER",
 } as const;
@@ -201,10 +205,9 @@ export type FirmwareProfile = (typeof FIRMWARE_PROFILE)[keyof typeof FIRMWARE_PR
  *
  * - `ws2812b-grb`: 3-byte RGB pixels (default). Backward-compatible with all
  *   v1.x firmware.
- * - `sk6812-rgbw`: 4-byte RGBW pixels. White channel `W = min(R, G, B)` is
- *   extracted on the host after colour corrections are applied to R/G/B; the
- *   W channel bypasses the LUT so that the firmware's native white
- *   temperature is preserved.
+ * - `sk6812-rgbw`: 4-byte RGBW pixels. The host takes white out after all
+ *   colour corrections: `W = min(R, G, B)`, or for a warm or a cool white LED
+ *   (`LED_WHITE_TONE`) as much of its own colour as the light holds.
  *
  * APA102 is deferred to v2.0 (firmware companion repo decision pending).
  *
@@ -216,6 +219,28 @@ export const LED_CHIP_TYPE = {
 } as const;
 
 export type LedChipType = (typeof LED_CHIP_TYPE)[keyof typeof LED_CHIP_TYPE];
+
+/** The colour of an SK6812's white LED. Read only for a four-colour chip; absent ⇒ neutral. Mirrors
+ * Rust `LedWhiteTone`. */
+export const LED_WHITE_TONE = {
+  NEUTRAL: "neutral",
+  WARM: "warm",
+  COOL: "cool",
+} as const;
+
+export type LedWhiteTone = (typeof LED_WHITE_TONE)[keyof typeof LED_WHITE_TONE];
+
+// ---------------------------------------------------------------------------
+// Serial speed
+// ---------------------------------------------------------------------------
+
+/** Speeds a serial strip can be sent at, with the Adalight profile alone: a LumaSync v1 firmware
+ * listens at the first one. Mirrored by `SERIAL_BAUD_RATES` in Rust. */
+export const SERIAL_BAUD_RATES = [115200, 230400, 460800, 500000, 921600, 1000000, 2000000] as const;
+
+export type SerialBaud = (typeof SERIAL_BAUD_RATES)[number];
+
+export const DEFAULT_SERIAL_BAUD: SerialBaud = 115200;
 
 // ---------------------------------------------------------------------------
 // Firmware advertisement — what a LumaSync firmware says about itself in PONG
@@ -314,10 +339,18 @@ export interface ColorCorrectionConfig {
   kelvin: number;
   /**
    * Saturation multiplier. `1.0` leaves colors untouched, `0.0` produces
-   * grayscale, `>1.0` boosts chroma (clipped per-channel at the sink).
+   * grayscale, `>1.0` boosts chroma up to the edge of what the light can show, at its hue and lightness.
    */
   saturation: number;
+  /** White point across the Kelvin line: −1 green, 1 magenta. Absent: {@link DEFAULT_TINT}. */
+  tint?: number;
+  /** Light fades to off below this share of the signal, in percent. Absent: {@link DEFAULT_DARK_THRESHOLD},
+   *  which may change, so read it through `resolveColorCorrection` and never save what that filled in. */
+  darkThreshold?: number;
 }
+
+/** A correction with every field filled in. For drawing and comparing, never for saving. */
+export type ResolvedColorCorrection = Required<ColorCorrectionConfig>;
 
 /** Inclusive min/max for each gamma channel. Outside this range firmware clipping is unpredictable. */
 export const GAMMA_RANGE = { min: 1.0, max: 3.0 } as const;
@@ -330,6 +363,18 @@ export const KELVIN_RANGE_K = { min: 2000, max: 8000 } as const;
 
 /** Inclusive min/max for saturation. */
 export const SATURATION_RANGE = { min: 0.0, max: 2.0 } as const;
+
+/** Inclusive min/max for the tint. */
+export const TINT_RANGE = { min: -1, max: 1 } as const;
+
+/** Inclusive min/max for the dark threshold, in percent of the signal. */
+export const DARK_THRESHOLD_RANGE = { min: 0, max: 20 } as const;
+
+export const DEFAULT_TINT = 0;
+
+/** What a correction that never chose one reads as; 0 turns nothing off. `DEFAULT_DARK_THRESHOLD` in
+ *  `correction.rs`. */
+export const DEFAULT_DARK_THRESHOLD = 4;
 
 /** Identity-ish baseline used when the user has never opened the correction panel. */
 export const DEFAULT_COLOR_CORRECTION: ColorCorrectionConfig = {
@@ -384,6 +429,17 @@ export const SERIAL_HEALTH_CODES = {
 
 export type SerialHealthCode = (typeof SERIAL_HEALTH_CODES)[keyof typeof SERIAL_HEALTH_CODES];
 
+/** What the `SPEED` step heard. */
+export const SERIAL_SPEED_STATUS = {
+  /** The board said its name at this speed. */
+  CONFIRMED: "SERIAL_SPEED_CONFIRMED",
+  /** Nothing was heard. Not a fault, since many sketches stay silent, so the step passes — but the
+   * strip may be dark at this speed, so nobody may read the check as "passed". */
+  UNCONFIRMED: "SERIAL_SPEED_UNCONFIRMED",
+} as const;
+
+export type SerialSpeedStatusCode = (typeof SERIAL_SPEED_STATUS)[keyof typeof SERIAL_SPEED_STATUS];
+
 /** Exactly what `run_serial_health_check` puts on `HealthStepResult.code`.
  * `DeviceHealthStep` is in it because a passing step reports its own name as
  * its code — `PORT_VISIBLE` passes with code `PORT_VISIBLE`. */
@@ -391,6 +447,7 @@ export type SerialHealthStepWireCode =
   | SerialHealthCode
   | SerialConnectStatusCode
   | SerialPortListStatusCode
+  | SerialSpeedStatusCode
   | DeviceErrorCode
   | DeviceHealthStep;
 
@@ -526,7 +583,8 @@ export interface HealthStepResult {
 }
 
 /**
- * `run_serial_health_check`. The three handshake fields are `null` unless the
+ * `run_serial_health_check`. `pass` says no step failed; a check that listened at a speed can pass with
+ * `SERIAL_SPEED_UNCONFIRMED`, which is not a strip that works. The three handshake fields are `null` unless the
  * HANDSHAKE step completed with `SERIAL_HEALTH_OK` — not run yet,
  * `SERIAL_HEALTH_HANDSHAKE_TIMEOUT`, `SERIAL_HEALTH_IO_ERROR`,
  * `SERIAL_HEALTH_PROTOCOL_ERROR`, or legacy

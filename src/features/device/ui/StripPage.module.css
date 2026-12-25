@@ -47,11 +47,6 @@
   .rename:hover { color: var(--lm-ink); background: var(--lm-panel-2); }
   .rename:focus-visible { outline: none; color: var(--lm-ink); box-shadow: var(--lm-focus-ring); }
 
-  /* The colour popover: two sliders a line, short enough to open on either side of a row low
-     in the window; the reset takes the last cell. */
-  .correction { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; padding: 14px 16px 10px; }
-  .correctionFoot { display: flex; align-items: center; justify-content: flex-end; }
-
   /* Rust's own words under a note: an OS error, a VID/PID. */
   .detail { color: var(--lm-ink-faint); overflow-wrap: anywhere; }
   .code { display: block; margin-top: 4px; color: var(--lm-ink-faint); }

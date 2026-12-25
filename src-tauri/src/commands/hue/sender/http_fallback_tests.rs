@@ -8,12 +8,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::super::bridge_identity::tests::self_signed;
-use super::super::frame::{HueAreaChannel, HueColorSender, HueMotion, HueScreenRegion};
+use super::super::frame::{HueAreaChannel, HueColorSender, HueMotion, HueRgb, HueScreenRegion};
 use super::super::test_bridge::{Reply, TestBridge};
 use super::super::transport::blocking_client_for_key;
 use super::http_fallback::{
-    flatten_light_slots, run_http_fallback_loop, BridgeLightSink, LightPutOutcome, LightPutSink,
-    LightState, RequestPacer, HUE_HTTP_FALLBACK_MAX_INTERVAL_MS,
+    flatten_light_slots, run_http_fallback_loop, spawn_hue_http_sender, BridgeLightSink,
+    LightPutOutcome, LightPutSink, LightState, RequestPacer, HUE_HTTP_FALLBACK_MAX_INTERVAL_MS,
 };
 use crate::commands::led_output::EncoderPlan;
 
@@ -111,8 +111,57 @@ fn http_fallback_xy_is_the_chromaticity_of_the_linear_colour() {
             (x - ex).abs() < 2e-3 && (y - ey).abs() < 2e-3,
             "{srgb:?}: xy ({x:.4}, {y:.4}), expected ({ex}, {ey})"
         );
-        assert!((dimming - 50.2).abs() < 0.1, "dimming {dimming}");
+        let level = f64::from(linear.into_iter().fold(0.0, f32::max)) * 100.0;
+        assert!(
+            (dimming - level * 0.502).abs() < 0.2,
+            "{srgb:?}: dimming {dimming}, the colour's own level is {level}"
+        );
     }
+}
+
+/// `color.xy` holds no level, so black went out as the white point at full brightness and a dark
+/// scene lit the room.
+#[test]
+fn a_dark_colour_is_dim_and_black_is_off() {
+    let bridge = TestBridge::start(|_, _, _| Reply::ok());
+    let (tx, _shutdown) = spawn_hue_http_sender(
+        blocking_client_for_key("app-key").unwrap(),
+        bridge.authority.clone(),
+        "app-key".to_string(),
+        vec![channel_with_lights(0, &["light-1"])],
+    );
+    let put = |color: HueRgb, brightness: f32| {
+        let before = bridge.requests().len();
+        tx.try_send_channels(vec![color], brightness, HueMotion::Snap);
+        let deadline = Instant::now() + LOAD_TEST_DEADLINE;
+        while bridge.requests().len() == before && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(2));
+        }
+        bridge.requests().last().unwrap().json()
+    };
+    let off = serde_json::json!({ "on": { "on": false } });
+    let dimming = |body: &serde_json::Value| {
+        assert_eq!(body["on"]["on"], true, "{body}");
+        body["dimming"]["brightness"].as_f64().unwrap()
+    };
+
+    assert!((dimming(&put([0.2; 3], 1.0)) - 20.0).abs() < 1e-6);
+    assert_eq!(put([0.0; 3], 1.0), off);
+    assert!((dimming(&put([1.0; 3], 1.0)) - 100.0).abs() < 1e-6);
+    // A pure blue is a lamp's whole blue, whatever its luminance.
+    assert!((dimming(&put([0.0, 0.0, 1.0], 1.0)) - 100.0).abs() < 1e-6);
+    assert_eq!(put([1.0; 3], 0.0), off);
+}
+
+/// Each lamp gets about one request a second, so an off lamp must not be told off again because the
+/// slider moved or the picture kept a colour under it.
+#[test]
+fn off_is_one_state_whatever_the_colour_and_the_slider_say() {
+    let off = LightState::new([0.0; 3], 1.0);
+
+    assert_eq!(LightState::new([0.0; 3], 0.4), off);
+    assert_eq!(LightState::new([0.9, 0.1, 0.3], 0.0), off);
+    assert_ne!(LightState::new([0.01; 3], 1.0), off);
 }
 
 // -----------------------------------------------------------------------

@@ -16,6 +16,7 @@ fn normalize_mode_config_passthrough_color_correction_and_firmware_profile() {
         gamma_b: 2.2,
         kelvin: 4000,
         saturation: 0.8,
+        ..ColorCorrectionConfig::default()
     };
     let profile = FirmwareProfile::Adalight;
 
@@ -35,6 +36,7 @@ fn normalize_mode_config_passthrough_color_correction_and_firmware_profile() {
         chip_type: None,
         color_order: None,
         room_geometry: None,
+        ..LightingModeConfig::default()
     };
 
     let normalized = normalize_mode_config(input);
@@ -69,6 +71,7 @@ fn normalize_mode_config_absent_fields_stay_none() {
         chip_type: None,
         color_order: None,
         room_geometry: None,
+        ..LightingModeConfig::default()
     };
 
     let normalized = normalize_mode_config(input);
@@ -80,45 +83,6 @@ fn normalize_mode_config_absent_fields_stay_none() {
     assert!(
         normalized.firmware_profile.is_none(),
         "firmware_profile must remain None when absent"
-    );
-}
-
-#[test]
-fn fast_path_guard_triggers_restart_on_color_correction_change() {
-    // Verify that changing color_correction bypasses the live-update fast path
-    // (forces a worker restart instead of in-place atomic update).
-    let base = LightingModeConfig {
-        effect: None,
-        kind: LightingModeKind::Ambilight,
-        solid: None,
-        ambilight: Some(AmbilightPayload {
-            brightness: 0.8,
-            ..Default::default()
-        }),
-        targets: None,
-        display_id: None,
-        led_calibration: None,
-        color_correction: Some(ColorCorrectionConfig::default()),
-        firmware_profile: None,
-        chip_type: None,
-        color_order: None,
-        room_geometry: None,
-    };
-
-    let changed = LightingModeConfig {
-        color_correction: Some(ColorCorrectionConfig {
-            kelvin: 3200,
-            ..ColorCorrectionConfig::default()
-        }),
-        ..base.clone()
-    };
-
-    // Equality on the two configs must differ — fast-path guard fails
-    let base_normalized = normalize_mode_config(base);
-    let changed_normalized = normalize_mode_config(changed);
-    assert_ne!(
-        base_normalized.color_correction, changed_normalized.color_correction,
-        "different color_correction must break fast-path equality"
     );
 }
 
@@ -154,6 +118,31 @@ fn normalize_mode_config_carries_the_color_order_for_every_kind() {
             normalize_mode_config(config).color_order,
             Some(LedColorOrder::Brg),
             "{label}"
+        );
+    }
+}
+
+#[test]
+fn an_output_delay_reads_as_the_frontend_reads_it() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../src/shared/contracts/__tests__/fixtures/outputDelay.parity.json"
+    ))
+    .expect("fixture parses");
+    for case in fixture["cases"].as_array().expect("cases") {
+        let payload: AmbilightPayload =
+            serde_json::from_value(case["ambilight"].clone()).expect("the payload still reads");
+        assert_eq!(payload.brightness, 0.5, "case: {}", case["name"]);
+        assert_eq!(
+            payload.output_delay_ms.map(u64::from),
+            case["outputDelayMs"].as_u64(),
+            "case: {}",
+            case["name"]
+        );
+        // One that names none is saved without the key, not as a 0 or a null.
+        let saved = serde_json::to_value(&payload).unwrap();
+        assert_eq!(
+            saved.get("outputDelayMs").is_some(),
+            payload.output_delay_ms.is_some()
         );
     }
 }

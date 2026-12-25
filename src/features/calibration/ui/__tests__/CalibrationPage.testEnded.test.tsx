@@ -10,6 +10,7 @@ import type * as modeApiModule from "@/features/mode/modeApi";
 import type { LedCalibrationConfig } from "@/features/calibration/model/contracts";
 import { DISPLAY_OVERLAY_STATUS, type DisplayOverlayCommandResult } from "@/shared/contracts/display";
 import { LED_TEST_STATUS, type LedTestPatternResult } from "@/shared/contracts/preview";
+import { displaySnapshot } from "@/test/displays";
 import { invokeFromCommands } from "@/test/mockCommands";
 import { renderWithShellStores } from "@/test/shellProviders";
 
@@ -67,9 +68,9 @@ beforeEach(() => {
   starts.length = 0;
   vi.mocked(invoke).mockImplementation(
     invokeFromCommands({
-      list_displays: [
-        { id: "display-1", label: "Display 1", width: 1920, height: 1080, x: 0, y: 0, scaleFactor: 1, isPrimary: true },
-      ],
+      get_displays: displaySnapshot([
+        { id: "display-1", label: "Display 1", builtIn: false, width: 1920, height: 1080, x: 0, y: 0, scaleFactor: 1, isPrimary: true },
+      ]),
       open_display_overlay: () => {
         calls.push("open");
         return OVERLAY_OPENED;

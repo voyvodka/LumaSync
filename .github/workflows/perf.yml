@@ -1,0 +1,116 @@
+name: Load report
+
+# What the lights cost, measured against an older build on the same runner. Never a required check:
+# a shared runner is noise. docs/architecture/testing-and-verification.md, "The bench".
+on:
+  pull_request:
+    branches:
+      - main
+    types: [labeled, synchronize, reopened]
+  # After CI's own Monday run, against main as it was a week before.
+  schedule:
+    - cron: '30 4 * * 1'
+  workflow_dispatch:
+
+env:
+  MACOSX_DEPLOYMENT_TARGET: "12.3"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: Load report (${{ matrix.os }})
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'perf')
+    runs-on: ${{ matrix.os }}
+    # Two release builds and some twenty minutes of measuring.
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    env:
+      # One for both builds, so the second compiles nothing but our own crate.
+      CARGO_TARGET_DIR: ${{ github.workspace }}/perf-target
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The base is found in the history.
+          fetch-depth: 0
+
+      - name: Set up Bun and Node
+        uses: ./.github/actions/setup-js
+
+      # No cache: a release build shares nothing with CI's, and gigabytes read once a week would push
+      # the ones every PR needs out of the repository's 10 GB.
+      - name: Set up Rust
+        uses: ./.github/actions/setup-rust
+        with:
+          shared-key: ''
+
+      - name: Install Linux deps for Tauri + xcap (X11 capture)
+        if: runner.os == 'Linux'
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libudev-dev \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxcb1-dev \
+            libxcb-randr0-dev \
+            libxrandr-dev \
+            libpipewire-0.3-dev \
+            libdbus-1-dev \
+            libgbm-dev \
+            xvfb
+
+      - name: Check out what to compare with
+        id: base
+        shell: bash
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          base="${PR_BASE:-$(git rev-list -1 --before='7 days ago' HEAD)}"
+          if [ -n "$base" ] && [ "$base" != "$(git rev-parse HEAD)" ]; then
+            git worktree add --detach ../base "$base"
+            echo "args=--base ../base --limit 2" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Measure
+        shell: bash
+        env:
+          ARGS: ${{ steps.base.outputs.args }}
+        # The X11 grab needs a screen; the others need none.
+        run: |
+          run=()
+          if [ "$RUNNER_OS" = Linux ]; then run=(xvfb-run -a -s "-screen 0 1920x1080x24"); fi
+          "${run[@]}" node scripts/perf/bench.mjs $ARGS --out perf-report
+
+      # The only runner with a screen whose capture asks nobody.
+      - name: Measure from the changed pixel on
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: bash
+        env:
+          ARGS: ${{ steps.base.outputs.args }}
+        run: node scripts/perf/bench.mjs --only live --rounds 10 $ARGS --out perf-report/live
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: load-report-${{ matrix.os }}
+          path: perf-report/**
+          retention-days: 90
+          if-no-files-found: warn

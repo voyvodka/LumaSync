@@ -8,10 +8,11 @@ use std::net::Ipv4Addr;
 
 use serde_json::Value;
 
+use super::config::SavedHardware;
 use super::usb_output::UsbOutputPlan;
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::{
-    ColorCorrectionConfig, FirmwareProfile, LedChipType, LedColorOrder,
+    ColorCorrectionConfig, FirmwareProfile, LedChipType, LedColorOrder, StripWire,
 };
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::shell_state::{decode_strip, PersistedShellState};
@@ -25,8 +26,9 @@ pub(super) struct StripSpec {
     /// connected, or a layout drawn beside Hue for the preview.
     pub plan: Option<UsbOutputPlan>,
     pub layout: Option<LedCalibrationConfig>,
-    pub profile: FirmwareProfile,
-    pub chip: LedChipType,
+    pub wire: StripWire,
+    /// What it starts with; the worker follows the live one from there. A strip's own saved copy is
+    /// not read yet (contracts/strips.ts).
     pub correction: ColorCorrectionConfig,
     /// A strip's own saved colour order, fixed for the run; `None` follows the live setting, as
     /// the strip the mode is for does.
@@ -41,9 +43,6 @@ pub(crate) struct DrivenStrip {
     pub strip_id: Option<String>,
     /// The saved strip's own setup; `None` for a port no saved strip names.
     pub saved: Option<SavedSetup>,
-    /// Every strip is corrected by the one top-level colour correction, clamped as the mode's
-    /// own is: a strip's own copy is not read yet (contracts/strips.ts).
-    pub correction: ColorCorrectionConfig,
 }
 
 /// What a saved strip says about itself, decoded the way the primary strip's readers decode it.
@@ -55,6 +54,7 @@ pub(crate) struct SavedSetup {
     pub profile: FirmwareProfile,
     pub chip: LedChipType,
     pub color_order: LedColorOrder,
+    pub hardware: SavedHardware,
 }
 
 impl SavedSetup {
@@ -66,7 +66,16 @@ impl SavedSetup {
             profile: decoded.firmware_profile.unwrap_or_default(),
             chip: decoded.chip_type.unwrap_or_default(),
             color_order: decoded.color_order.unwrap_or_default(),
+            hardware: SavedHardware {
+                serial_baud: decoded.serial_baud,
+                white_tone: decoded.white_tone.unwrap_or_default(),
+            },
         }
+    }
+
+    pub fn wire(&self) -> StripWire {
+        StripWire::of(self.profile, self.chip)
+            .with_saved(self.hardware.serial_baud, self.hardware.white_tone)
     }
 
     /// A layout that can drive LEDs: more than one of them, and nothing `validate` refuses.
@@ -150,6 +159,14 @@ impl StripSet {
                     .position(|strip| strip.strip_id.as_deref() == Some(id))
             })
             .or(Some(0))
+    }
+
+    /// What the strip the mode is for has saved that no request carries.
+    pub fn payload_hardware(&self) -> SavedHardware {
+        self.payload_index()
+            .and_then(|index| self.driven[index].saved.as_ref())
+            .map(|setup| setup.hardware)
+            .unwrap_or_default()
     }
 
     /// The setup of the strip that takes the mode while the saved primary is away, when it has a
@@ -255,13 +272,7 @@ pub(crate) fn strips_from(
 ) -> Result<StripSet, String> {
     let connected = registry.connected_outputs_checked()?;
     let strips = saved.map(PersistedShellState::strips).unwrap_or_default();
-    let mut set = resolve_strips(&strips, connected);
-    if let Some(correction) = saved.and_then(PersistedShellState::color_correction) {
-        for strip in &mut set.driven {
-            strip.correction = correction.clone();
-        }
-    }
-    Ok(set)
+    Ok(resolve_strips(&strips, connected))
 }
 
 fn wled_ip(sink: &Value) -> Option<Ipv4Addr> {
@@ -312,7 +323,6 @@ pub(crate) fn resolve_strips(saved: &[LedStrip], connected: Vec<UsbOutputPlan>) 
             output,
             strip_id: strip.map(|strip| strip.id.clone()),
             saved: strip.map(SavedSetup::of),
-            correction: ColorCorrectionConfig::default(),
         })
         .collect();
     StripSet {

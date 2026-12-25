@@ -8,6 +8,8 @@ import type {
   FirmwareProfile,
   LedChipType,
   LedColorOrder,
+  LedWhiteTone,
+  SerialBaud,
   WledUdpSinkConfig,
 } from "./device";
 
@@ -28,6 +30,11 @@ export interface StripHardware {
   firmwareProfile?: FirmwareProfile;
   chipType?: LedChipType;
   colorOrder?: LedColorOrder;
+  /** Absent: `DEFAULT_SERIAL_BAUD`. Kept whatever the profile is and used with Adalight alone:
+   *  read it through `serialBaudOf`, never as it stands. */
+  serialBaud?: SerialBaud;
+  /** Absent: neutral. */
+  whiteTone?: LedWhiteTone;
 }
 
 export interface LedStrip {

@@ -1913,12 +1913,10 @@ mod light_restore_flow {
 
         let runtime = HueRuntimeStateStore::default().runtime_arc();
         let live = Arc::clone(&acquire_hue_runtime(&runtime).output_live);
-        let _ = live.hold_solid(super::super::state_store::HueSolidColor {
-            r: 200,
-            g: 10,
-            b: 40,
-            brightness: 1.0,
-        });
+        let _ = live.hold_solid(super::super::frame::HueSolidColor::plain(
+            [200, 10, 40],
+            1.0,
+        ));
 
         stop_hue_runtime(
             &runtime,
@@ -2681,12 +2679,10 @@ mod light_restore_flow {
         let store = app.state::<HueRuntimeStateStore>();
         store
             .output_live()
-            .hold_solid(super::super::state_store::HueSolidColor {
-                r: 200,
-                g: 10,
-                b: 40,
-                brightness: 1.0,
-            })
+            .hold_solid(super::super::frame::HueSolidColor::plain(
+                [200, 10, 40],
+                1.0,
+            ))
             .unwrap();
         let handed = Arc::new(Mutex::new(None));
         let slot = Arc::clone(&handed);

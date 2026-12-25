@@ -1140,7 +1140,7 @@ mod tests {
     /// to be given it: one that was not sent black from its first keep-alive.
     #[tokio::test]
     async fn a_reconnected_stream_is_sent_the_solid_colour() {
-        use super::super::state_store::HueSolidColor;
+        use super::super::frame::HueSolidColor;
         use super::super::test_bridge::{light_json, FakeHue};
 
         let hue = FakeHue::start(
@@ -1153,12 +1153,7 @@ mod tests {
         let runtime = runtime_reconnecting_without_a_stream();
         let _ = acquire_hue_runtime(&runtime)
             .output_live
-            .hold_solid(HueSolidColor {
-                r: 200,
-                g: 10,
-                b: 40,
-                brightness: 0.5,
-            });
+            .hold_solid(HueSolidColor::plain([200, 10, 40], 0.5));
 
         let handed = Arc::new(Mutex::new(None));
         let shutdown = new_shutdown_signal();

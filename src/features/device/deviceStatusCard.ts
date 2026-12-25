@@ -1,5 +1,5 @@
 import type { TranslationKey } from "@/features/i18n/catalogue";
-import type { HealthCheckView, SerialHealthStepCode } from "@/shared/contracts/device";
+import { SERIAL_SPEED_STATUS, type HealthCheckView, type SerialHealthStepCode } from "@/shared/contracts/device";
 
 const HEALTH_STEP_ORDER = ["PORT_VISIBLE", "PORT_SUPPORTED", "CONNECT_AND_VERIFY"] as const;
 
@@ -82,6 +82,16 @@ const HEALTH_CODE_COPY: Partial<Record<SerialHealthStepCode, HealthCodeCopy>> = 
   CONNECT_OK: {
     labelKey: "device:healthCheck.serialHealthCodes.CONNECT_OK.label",
     hintKey: "device:healthCheck.serialHealthCodes.CONNECT_OK.hint",
+    showDetails: false,
+  },
+  SERIAL_SPEED_CONFIRMED: {
+    labelKey: "device:healthCheck.serialHealthCodes.SERIAL_SPEED_CONFIRMED.label",
+    hintKey: "device:healthCheck.serialHealthCodes.SERIAL_SPEED_CONFIRMED.hint",
+    showDetails: false,
+  },
+  SERIAL_SPEED_UNCONFIRMED: {
+    labelKey: "device:healthCheck.serialHealthCodes.SERIAL_SPEED_UNCONFIRMED.label",
+    hintKey: "device:healthCheck.serialHealthCodes.SERIAL_SPEED_UNCONFIRMED.hint",
     showDetails: false,
   },
   CONNECT_FAILED: {
@@ -169,6 +179,12 @@ export function mapHealthSteps(healthCheck: HealthCheckView): DeviceStatusHealth
         details: step.details,
       };
     });
+}
+
+/** A check in which nothing failed and nothing was heard at the speed it listened at. It must not read
+ *  as passed: the strip may well be dark. */
+export function isSpeedUnconfirmed({ pass, steps }: Pick<HealthCheckView, "pass" | "steps">): boolean {
+  return pass && steps.some((step) => step.code === SERIAL_SPEED_STATUS.UNCONFIRMED);
 }
 
 export interface CodedFailureCopy {

@@ -16,13 +16,13 @@ use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime};
 
 use super::session::{
     answer, emit_session, not_open, refusal, PreviewSession, PreviewSessionResult,
-    PreviewSessionState, SceneSet,
+    PreviewSessionState, SceneSet, PREVIEW_DISPLAY_NOT_FOUND,
 };
 use super::windows::{
     build_scene, next_scene_label, raise_over_scene, reuse_on_display, scene_window_number,
 };
 use crate::commands::ambilight_capture;
-use crate::commands::displays::list_displays;
+use crate::commands::displays::read_displays;
 use crate::commands::lighting_mode::latency::LatencyResult;
 use crate::commands::lighting_mode::preview_scene::{
     set_scene_black_borders, set_scene_brightness, start_scene_queued, stop_scene_queued,
@@ -31,6 +31,7 @@ use crate::commands::lighting_mode::preview_scene::{
 use crate::commands::lighting_mode::LightingRuntimeState;
 use crate::commands::main_thread::on_main;
 use crate::commands::status::CommandStatus;
+use crate::commands::window_visibility::hide_page;
 use crate::events::PREVIEW_LATENCY_EVENT;
 
 const PREVIEW_SCENE_STARTED: &str = "PREVIEW_SCENE_STARTED";
@@ -41,7 +42,6 @@ const PREVIEW_SCENE_NO_OUTPUT: &str = "PREVIEW_SCENE_NO_OUTPUT";
 const PREVIEW_SCENE_CAPTURE_DENIED: &str = "PREVIEW_SCENE_CAPTURE_DENIED";
 const PREVIEW_SCENE_START_FAILED: &str = "PREVIEW_SCENE_START_FAILED";
 const PREVIEW_SCENE_TEST_PATTERN_ACTIVE: &str = "PREVIEW_SCENE_TEST_PATTERN_ACTIVE";
-const PREVIEW_DISPLAY_NOT_FOUND: &str = "PREVIEW_DISPLAY_NOT_FOUND";
 const PREVIEW_RESTORE_FAILED: &str = "PREVIEW_RESTORE_FAILED";
 
 /// `SceneKind` in `src/shared/contracts/preview.ts`.
@@ -86,7 +86,7 @@ async fn except_from_exclusion(window: Option<u32>) {
 /// destroyed webview window is never freed.
 fn park_scene_window<R: Runtime>(app: &AppHandle<R>, state: &PreviewSessionState, label: String) {
     if let Some(window) = app.get_webview_window(&label) {
-        match window.hide() {
+        match hide_page(&window) {
             Ok(()) => state.set_idle_scene(label),
             Err(error) => {
                 log::warn!("[preview] scene window {label} not hidden: {error}");
@@ -167,7 +167,7 @@ pub async fn start_preview_scene<R: Runtime>(
     }
 
     if target.scene_label.is_none() {
-        let displays = list_displays(app.clone()).unwrap_or_default();
+        let displays = read_displays(&app).unwrap_or_default();
         let Some(display) = displays.into_iter().find(|d| d.id == target.display_id) else {
             return Ok(refusal(
                 target.session,

@@ -1,15 +1,15 @@
 import { shellStore } from "@/features/persistence/shellStore";
+import { reportShellStateWrite } from "@/features/persistence/writeHealth";
 import type { LedChipType } from "@/shared/contracts/device";
-import type { DisplayInfo } from "@/shared/contracts/display";
+import type { CaptureDisplayStatus, DisplayInfo, DisplaySnapshot } from "@/shared/contracts/display";
 import type { LedStrip } from "@/shared/contracts/strips";
-import { detectOsName } from "@/shared/lib/issueReport";
-import { listDisplays } from "../calibrationApi";
+import { getDisplays } from "../calibrationApi";
 import { primaryStrip, stripsOf } from "@/features/strips/model/stripSelectors";
 
-/** What LED Setup reads before it can draw anything true: the displays, the saved one, and the strips. */
+/** What LED Setup reads before it can draw anything true: the displays, the one the light comes from, and the strips. */
 export interface LedSetupSource {
   displays: DisplayInfo[];
-  selectedDisplayId: string | null;
+  capture: CaptureDisplayStatus;
   strips: readonly LedStrip[];
 }
 
@@ -37,40 +37,8 @@ export function editedStripFacts(source: LedSetupSource, stripId?: string): Edit
   return { chipType: strip?.hardware.chipType ?? null, wledLedCount: wledCount(strip) };
 }
 
-/** The name in a `"<name>:<x>:<y>"` display id, cut as Rust's `select_named_monitor` cuts it. */
-const nameIn = (displayId: string) => displayId.replace(/:[^:]*:[^:]*$/, "");
-
-/**
- * Whether `saved` is the id 1.5.4 gave this display, with its physical position. An unplugged twin's id
- * can read the same, so only where the twin would have overlapped this display.
- */
-function isOldIdOf({ label, x, y, width, height, scaleFactor }: DisplayInfo, saved: string): boolean {
-  const overlaps = (at: number, size: number) => Math.abs(at - at / scaleFactor) < size / scaleFactor;
-  return `${label}:${x}:${y}` === saved && overlaps(x, width) && overlaps(y, height);
-}
-
-/**
- * The saved display's id as it is now, saved again when it changed: 1.5.4's matched nothing on a scaled
- * screen, so macOS captured the main screen and this page opened on the first one. Windows and Linux
- * capture by the name, so there the only display with it is the saved one wherever it was moved to.
- * macOS names a display after its model, so by name a missing one's twin would take its place for good.
- */
-function currentDisplayId(saved: string | undefined, displays: readonly DisplayInfo[]): string | null {
-  if (!saved || displays.some((display) => display.id === saved)) return saved ?? null;
-  const byName = detectOsName() !== "macOS";
-  const same = displays.filter((display) =>
-    byName ? nameIn(display.id) === nameIn(saved) : isOldIdOf(display, saved),
-  );
-  if (same.length !== 1) return saved;
-  const { id } = same[0]!;
-  console.info("[LumaSync] the saved display has a new id; keeping it chosen");
-  void shellStore.save({ selectedDisplayId: id }).catch((error: unknown) => {
-    console.error("[LumaSync] could not save the display's new id:", error);
-  });
-  return id;
-}
-
 let last: LedSetupSource | null = null;
+let newest: DisplaySnapshot | null = null;
 let reading: Promise<LedSetupSource> | null = null;
 
 /**
@@ -82,14 +50,25 @@ export function peekLedSetupSource(): LedSetupSource | null {
   return last;
 }
 
+/**
+ * Takes a display snapshot, whether a command answered it or Rust announced it, unless a newer one
+ * is held: events and answers can arrive out of order.
+ */
+export function noteDisplays(snapshot: DisplaySnapshot): DisplaySnapshot {
+  if (newest === null || snapshot.revision >= newest.revision) {
+    newest = snapshot;
+    // Rust writes this one, so the window's own write queue never hears that it failed.
+    if (snapshot.saveFailed) reportShellStateWrite(false);
+  }
+  if (last !== null) last = { ...last, displays: newest.displays, capture: newest.capture };
+  return newest;
+}
+
 export function readLedSetupSource(): Promise<LedSetupSource> {
-  reading ??= Promise.all([listDisplays(), shellStore.load()])
-    .then(([displays, shell]) => {
-      last = {
-        displays,
-        selectedDisplayId: currentDisplayId(shell.selectedDisplayId, displays),
-        strips: stripsOf(shell),
-      };
+  reading ??= Promise.all([getDisplays(), shellStore.load()])
+    .then(([answer, shell]) => {
+      const { displays, capture } = noteDisplays(answer);
+      last = { displays, capture, strips: stripsOf(shell) };
       return last;
     })
     .finally(() => {
@@ -101,5 +80,6 @@ export function readLedSetupSource(): Promise<LedSetupSource> {
 /** Test-only: forget an earlier case's answer. */
 export function __resetLedSetupSourceForTests(): void {
   last = null;
+  newest = null;
   reading = null;
 }

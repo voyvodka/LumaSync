@@ -43,7 +43,6 @@ describe("commands whose effect needs a window the browser does not have", () =>
   it.each([
     PREVIEW_COMMANDS.OPEN_PREVIEW,
     PREVIEW_COMMANDS.CLOSE_PREVIEW,
-    DISPLAY_OVERLAY_COMMANDS.OPEN_DISPLAY_OVERLAY,
     DISPLAY_OVERLAY_COMMANDS.CLOSE_DISPLAY_OVERLAY,
     DISPLAY_OVERLAY_COMMANDS.UPDATE_DISPLAY_OVERLAY_PREVIEW,
     PLATFORM_COMMANDS.SHOW_NOTIFICATION,
@@ -51,6 +50,12 @@ describe("commands whose effect needs a window the browser does not have", () =>
     PLATFORM_COMMANDS.OPEN_LOG_DIR,
   ])("answers %s", (command) => {
     expect(() => call(command)).not.toThrow();
+  });
+
+  it("opens a test overlay only on a display that is connected", () => {
+    const open = (displayId: string) => handlerFor(DISPLAY_OVERLAY_COMMANDS.OPEN_DISPLAY_OVERLAY)?.({ displayId });
+    expect(open("display-1")).toMatchObject({ ok: true, code: "OVERLAY_OPENED" });
+    expect(open("gone")).toMatchObject({ ok: false, code: "OVERLAY_DISPLAY_NOT_FOUND" });
   });
 
   it("reads back the session the caller just opened, hid and closed", () => {

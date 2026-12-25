@@ -9,7 +9,7 @@
  */
 
 import { CAPTURE_COMMANDS } from "../../src/shared/contracts/capture";
-import { DISPLAY_OVERLAY_COMMANDS } from "../../src/shared/contracts/display";
+import { CHOOSE_CAPTURE_DISPLAY_STATUS, DISPLAY_COMMANDS } from "../../src/shared/contracts/display";
 import { UPDATER_COMMANDS, UPDATER_STATUS } from "../../src/shared/contracts/updater";
 import {
   SHELL_COMMANDS,
@@ -17,6 +17,8 @@ import {
   type ShellState,
   type ShellStateChanged,
 } from "../../src/shared/contracts/shell";
+import { displaySnapshot, recordOf } from "../displays";
+import { announceDisplays, followDisplays } from "../displayEvents";
 import { emitMockEvent } from "../events";
 import { getWorld, mutate } from "../state";
 import { status } from "./status";
@@ -94,19 +96,25 @@ function announceShellStateChange(changed: ShellStateChanged): void {
 }
 
 export const shellHandlers = {
-  // A bare array, not an envelope: `listDisplays()` in calibrationApi.ts is
-  // typed `Promise<DisplayInfo[]>` and calls `.find` on the result directly.
-  [DISPLAY_OVERLAY_COMMANDS.LIST_DISPLAYS]: () =>
-    getWorld().displays.map((d, index) => ({
-      id: d.id,
-      label: d.name,
-      width: d.width,
-      height: d.height,
-      x: index === 0 ? 0 : 3600,
-      y: 0,
-      scaleFactor: 2,
-      isPrimary: index === 0,
-    })),
+  [DISPLAY_COMMANDS.GET_DISPLAYS]: () => followDisplays(),
+  [DISPLAY_COMMANDS.CHOOSE_CAPTURE_DISPLAY]: ({ displayId }) => {
+    if (displayId !== null && !getWorld().displays.some((d) => d.id === displayId)) {
+      return {
+        status: status(CHOOSE_CAPTURE_DISPLAY_STATUS.NOT_FOUND, "The display is not connected; nothing was saved.", displayId),
+        snapshot: displaySnapshot(),
+      };
+    }
+    refuseWriteIfScenarioSaysSo();
+    if ((getWorld().shellState.selectedDisplayId ?? null) !== displayId) {
+      if (displayId === null) removeShellStateKeys(["selectedDisplayId", "captureDisplay"]);
+      else patchShellStateAsRust({ selectedDisplayId: displayId, captureDisplay: recordOf(displayId) });
+      announceDisplays();
+    }
+    return {
+      status: status(CHOOSE_CAPTURE_DISPLAY_STATUS.SAVED, "The lights follow the chosen display.", displayId),
+      snapshot: displaySnapshot(),
+    };
+  },
 
   // Flat `code`, no envelope. The capture result types in this file keep the
   // code at the top level rather than under `status` —

@@ -250,9 +250,10 @@ check(
 // ---------------------------------------------------------------------------
 // Ambilight capture reasons — derived Rust → capture.ts parity
 // ---------------------------------------------------------------------------
-// `lighting_mode.rs` is a module root; the worker under `lighting_mode/` emits reasons too.
+// Both are module roots; the files under them emit reasons too.
 const RUST_CAPTURE_FILES = [
   resolve(ROOT, "src-tauri/src/commands/ambilight_capture.rs"),
+  ...walkRustSourceFiles(resolve(ROOT, "src-tauri/src/commands/ambilight_capture")),
   resolve(ROOT, "src-tauri/src/commands/lighting_mode.rs"),
   ...walkRustSourceFiles(resolve(ROOT, "src-tauri/src/commands/lighting_mode")),
 ];
@@ -273,7 +274,8 @@ const emittedCaptureReasons = [
 
 // Pinned, not `> 0`: hoisting a reason into a `const` would hide it from this
 // harvest while the rest still matched. Bump deliberately when one is added.
-const EXPECTED_CAPTURE_REASON_COUNT = 18;
+// 18 → 22: ACCESS_REFUSED, DEVICE_LOST, STREAM_STOPPED, STOPPED_BY_USER.
+const EXPECTED_CAPTURE_REASON_COUNT = 22;
 check(
   emittedCaptureReasons.length === EXPECTED_CAPTURE_REASON_COUNT,
   `harvested exactly ${EXPECTED_CAPTURE_REASON_COUNT} capture reasons from the Rust tree`,

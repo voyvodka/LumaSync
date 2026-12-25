@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import {
   DEFAULT_LED_COLOR_ORDER,
+  DEFAULT_SERIAL_BAUD,
   FIRMWARE_PROFILE,
   LED_CHIP_TYPE,
   DEVICE_ERROR_CODES,
@@ -11,12 +12,14 @@ import {
   SERIAL_HEALTH_CODES,
   SERIAL_OUTPUT_STATUS,
   type LedColorOrder,
+  type SerialBaud,
 } from "@/shared/contracts/device";
 import { LIGHTING_MODE_KIND, normalizeColorOrder } from "@/shared/contracts/mode";
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import type { LedStrip, StripHardware } from "@/shared/contracts/strips";
 import { useOptionalLightingState, type LightingControlState } from "@/features/mode/state/lightingControl";
 import { shellStore } from "@/features/persistence/shellStore";
+import { checkSetupOf, serialBaudOf } from "@/features/strips/model/stripSelectors";
 import { withoutStrip } from "@/features/strips/model/stripWrites";
 import { useHeldFlag, useHeldValue } from "@/shared/lib/useHeldFlag";
 import { DeviceStateRow } from "@/shared/ui/DeviceStateRow/DeviceStateRow";
@@ -24,7 +27,7 @@ import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowButton, RowNote } from "@/shared/ui/SettingRow/SettingRow";
 
 import { disconnectSerialPort } from "../deviceConnectionApi";
-import { mapHealthSteps } from "../deviceStatusCard";
+import { isSpeedUnconfirmed, mapHealthSteps } from "../deviceStatusCard";
 import { shortPortName } from "../model/deviceRail";
 import { serialEntry } from "../model/localOutputs";
 import { STRIP_STATE_VIEW, serialStripState } from "../model/stripState";
@@ -41,6 +44,8 @@ import { StripHealthRow, type HealthResult } from "./StripHealthRow";
 import { StripLayoutRow } from "./StripLayoutRow";
 import { StripName } from "./StripName";
 import { CodedNote, UnlitHelp, connectFailedOn } from "./StripNotes";
+import { StripSpeedRow } from "./StripSpeedRow";
+import { StripWhiteRow } from "./StripWhiteRow";
 import pageStyles from "@/shared/ui/SettingRow/SettingPage.module.css";
 import styles from "./StripPage.module.css";
 
@@ -212,12 +217,25 @@ export function StripPage({
   // Held through a retry: the note stays where it is rather than closing and reopening on the same words.
   const failure = useHeldValue(userFailed ? device.statusCard : entryFailed ? entry.status : null, connecting);
 
-  const health = device.healthChecks[port] ?? null;
+  const baud = serialBaudOf(strip.hardware);
+  // A check speaks for the firmware and the speed it was made with, and for no other.
+  const setup = checkSetupOf(strip.hardware);
+  const lastCheck = device.healthChecks[port] ?? null;
+  const health = lastCheck?.madeWith === setup ? lastCheck : null;
   const checking = useHeldFlag(device.healthCheckingPort === port);
   // The check has to open the port itself, so on a strip the lights are using it could only fail.
   const inUse = useOptionalLightingState(selectLocalOutputLit) && connected;
   const [askedInUse, setAskedInUse] = useState(false);
   if (askedInUse && !inUse) setAskedInUse(false);
+  /** With a speed it listens for the board there; without one it asks for a handshake. */
+  const check = (baudRate?: SerialBaud) => {
+    if (inUse) {
+      setAskedInUse(true);
+      return;
+    }
+    device.selectPort(port);
+    void device.runHealthCheck(setup, baudRate);
+  };
   const failedStep = health ? mapHealthSteps(health).find((step) => !step.pass) : undefined;
   // Adalight has no answer to give: its silence, or the greeting some sketches repeat, is no fault.
   const portOnly =
@@ -227,17 +245,26 @@ export function StripPage({
   const healthResult: HealthResult | null =
     health === null
       ? null
-      : health.pass || portOnly
-        ? { passedAt: health.checkedAtUnixMs, portOnly }
-        : {
-            problem: failedStep?.text ? t(failedStep.text.labelKey) : t("device:healthCheck.failTitle"),
+      : isSpeedUnconfirmed(health)
+        ? {
+            unconfirmed: t("device:healthCheck.serialHealthCodes.SERIAL_SPEED_UNCONFIRMED.label"),
             note: (
-              <RowNote tone="error" testId="strip-health-failed">
-                {failedStep?.text ? t(failedStep.text.hintKey) : (failedStep?.message ?? t("device:healthCheck.failBody"))}
-                {failedStep?.text?.details ? <span className={styles.detail}> {failedStep.text.details}</span> : null}
+              <RowNote tone="status" testId="strip-health-unconfirmed">
+                {t("device:healthCheck.serialHealthCodes.SERIAL_SPEED_UNCONFIRMED.hint")}
               </RowNote>
             ),
-          };
+          }
+        : health.pass || portOnly
+          ? { passedAt: health.checkedAtUnixMs, portOnly }
+          : {
+              problem: failedStep?.text ? t(failedStep.text.labelKey) : t("device:healthCheck.failTitle"),
+              note: (
+                <RowNote tone="error" testId="strip-health-failed">
+                  {failedStep?.text ? t(failedStep.text.hintKey) : (failedStep?.message ?? t("device:healthCheck.failBody"))}
+                  {failedStep?.text?.details ? <span className={styles.detail}> {failedStep.text.details}</span> : null}
+                </RowNote>
+              ),
+            };
 
   const menuItems = [
     ...(connected
@@ -336,6 +363,14 @@ export function StripPage({
             />
           </div>
         </Reveal>
+        <StripSpeedRow
+          hardware={strip.hardware}
+          connected={connected}
+          inUse={inUse}
+          checking={checking}
+          onChange={saveOrSay}
+          onCheck={check}
+        />
         <Reveal open>
           <ChipRow
             chip={chip}
@@ -344,6 +379,7 @@ export function StripPage({
             onChange={(next) => saveOrSay({ chipType: next })}
           />
         </Reveal>
+        <StripWhiteRow hardware={strip.hardware} onChange={saveOrSay} />
         <Reveal open={hardwareFailed}>
           {hardwareFailed ? (
             <RowNote tone="error" testId="strip-hardware-failed">
@@ -372,14 +408,7 @@ export function StripPage({
                 </RowNote>
               ) : null
             }
-            onCheck={() => {
-              if (inUse) {
-                setAskedInUse(true);
-                return;
-              }
-              device.selectPort(port);
-              void device.runHealthCheck();
-            }}
+            onCheck={() => check(baud === DEFAULT_SERIAL_BAUD ? undefined : baud)}
           />
         </Reveal>
       </div>

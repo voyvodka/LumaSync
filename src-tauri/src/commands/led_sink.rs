@@ -19,7 +19,9 @@ pub trait LedSink: Send + Sync {
     /// A second call after a successful `start` is a no-op (idempotent).
     fn start(&mut self) -> Result<(), String>;
 
-    /// Send one LED frame. `colors` is in strip order (index 0 = first LED).
+    /// Send one LED frame as it was drawn: a Solid colour, a test. `colors` is in strip order
+    /// (index 0 = first LED). A picture that was measured goes out as light instead, through the
+    /// sinks' own `send_light`.
     ///
     /// The callee is responsible for encoding (gamma LUT, packet framing,
     /// checksum). Returning `Err` signals a transient I/O error; the worker

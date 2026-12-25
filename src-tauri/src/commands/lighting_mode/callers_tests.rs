@@ -18,10 +18,16 @@ use super::outputs::{
 use super::preview_scene::{start_scene_queued, stop_scene_lighting};
 use super::snapshot::OutputTarget::{self, Hue, Usb};
 use super::strip_records::{StripRecords, StripState};
-use super::test_support::{PushSource, Rig, RigSetup, ServesOnce};
+use super::test_support::{PushSource, Rig, RigSetup, ServesOnce, PORT};
 use super::usb_output::ActiveStrip;
 use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload};
-use crate::commands::ambilight_capture::{AmbilightCaptureError, CapturedFrame, LatestFrame};
+use crate::commands::ambilight_capture::scripted::ScriptedCapture;
+use crate::commands::ambilight_capture::{
+    AmbilightCaptureError, CaptureTarget, CapturedFrame, LatestFrame,
+};
+use crate::commands::displays::{
+    choose_capture_display, get_displays, DisplayInfoPayload, TestDisplays,
+};
 use crate::commands::hue::state_store::HueRuntimeStateStore;
 use crate::commands::local_outputs::{LocalOutputRegistry, UsbOutputPlan};
 use crate::commands::preview::{PreviewSessionState, SceneKind};
@@ -1235,22 +1241,130 @@ fn a_dead_capture_is_restarted_by_nothing_but_the_users_choice() {
     assert!(rig.state().worker_dead());
 }
 
+/// Ambilight over a scripted screen, through the production path.
+fn running_on_a_screen() -> (Rig, Arc<ScriptedCapture>, Arc<LatestFrame>) {
+    let rig = Rig::new(RigSetup::default());
+    let screen = rig.push_frames(|| CapturedFrame::new(2, 2, vec![[200; 3]; 4]));
+    running(&rig, ambilight(), &["usb"]);
+    let slot = worker_slot(&rig);
+    (rig, screen, slot)
+}
+
+/// The slot is made with the worker, so the same one is the same worker.
+fn worker_slot(rig: &Rig) -> Arc<LatestFrame> {
+    let state = rig.state();
+    let owner = state.lock_owner_recovered();
+    let worker = owner.worker.as_ref().expect("a worker runs");
+    Arc::clone(worker.frame_signal.as_ref().expect("a pushed capture"))
+}
+
 #[test]
 fn choosing_the_captured_display_again_restarts_a_capture_that_died() {
-    let (rig, opened) = running_on_pushed_capture();
-    note_settings_saved(&rig.handle(), ["selectedDisplayId"]);
-    std::thread::sleep(SETTINGS_REFRESH_DEBOUNCE + Duration::from_millis(200));
-    assert_eq!(
-        opened.lock().unwrap().len(),
-        1,
-        "a live capture was reopened"
-    );
+    let (rig, screen, slot) = running_on_a_screen();
+    let choose_again = || {
+        choose_display(&rig, Some("DISPLAY1:0:0"));
+        wait_until("the refresh did not end", || {
+            rig.state().tuning.is_current()
+        });
+    };
+    choose_again();
+    wait_until("the capture did not move", || screen.asked().len() == 2);
+    choose_again();
+    assert_eq!(screen.asked().len(), 2, "a live capture was reopened");
 
-    fail_last(&opened);
-    note_settings_saved(&rig.handle(), ["selectedDisplayId"]);
-    wait_until("the capture was not reopened", || {
-        opened.lock().unwrap().len() == 2
+    // One that nothing but the user brings back.
+    screen
+        .newest_session()
+        .fail(AmbilightCaptureError::InvalidFrame(
+            "AMBILIGHT_CAPTURE_STOPPED_BY_USER",
+        ));
+    choose_again();
+    wait_until("the capture was not reopened", || screen.asked().len() == 3);
+    wait_until("no picture came", || !slot.failed());
+    assert!(
+        Arc::ptr_eq(&slot, &worker_slot(&rig)),
+        "the worker was rebuilt"
+    );
+}
+
+#[test]
+fn choosing_another_display_moves_a_running_capture() {
+    let (rig, screen, slot) = running_on_a_screen();
+    let captured = |rig: &Rig| rig.state().snapshot.read().mode.display_id;
+    let opened = || screen.asked().pop().expect("an open").0;
+
+    for display in [Some("DISPLAY2:1920:0"), None] {
+        choose_display(&rig, display);
+        let target = CaptureTarget::Saved(display.map(str::to_string));
+        wait_until("the capture did not move", || opened() == target);
+        wait_until("the mode names another display", || {
+            captured(&rig).as_deref() == display
+        });
+    }
+    assert_eq!(screen.asked().len(), 3);
+    wait_until("the captures before it are still open", || {
+        screen.running() == 1
     });
+    assert!(
+        Arc::ptr_eq(&slot, &worker_slot(&rig)),
+        "the worker was rebuilt"
+    );
+}
+
+/// 1.5.4 saved the physical position, which on macOS matches nothing a capture is opened by.
+#[test]
+fn a_saved_display_found_under_its_new_id_moves_a_running_capture() {
+    let (rig, screen, slot) = running_on_a_screen();
+    rig.seed(json!({ "selectedDisplayId": "TV:3024:0" }));
+    let display = |id: &str, label: &str, x, is_primary| DisplayInfoPayload {
+        id: id.into(),
+        label: label.into(),
+        built_in: false,
+        width: 3840,
+        height: 2160,
+        x,
+        y: 0,
+        scale_factor: 2.0,
+        is_primary,
+    };
+    rig.handle().manage(TestDisplays::new(vec![
+        display("Desk:0:0", "Desk", 0, true),
+        display("TV:1512:0", "TV", 3024, false),
+    ]));
+
+    block_on(get_displays(rig.handle())).expect("the list resolves");
+
+    let target = CaptureTarget::Saved(Some("TV:1512:0".into()));
+    wait_until("the capture did not move", || {
+        screen.asked().last().is_some_and(|asked| asked.0 == target)
+    });
+    assert_eq!(screen.asked().len(), 2);
+    assert!(
+        Arc::ptr_eq(&slot, &worker_slot(&rig)),
+        "the worker was rebuilt"
+    );
+}
+
+/// LED Setup's pick, with two displays connected.
+fn choose_display(rig: &Rig, id: Option<&str>) {
+    let display = |id: &str, is_primary| DisplayInfoPayload {
+        id: id.into(),
+        label: id.into(),
+        built_in: false,
+        width: 1920,
+        height: 1080,
+        x: 0,
+        y: 0,
+        scale_factor: 1.0,
+        is_primary,
+    };
+    rig.handle().manage(TestDisplays::new(vec![
+        display("DISPLAY1:0:0", true),
+        display("DISPLAY2:1920:0", false),
+    ]));
+    let chosen = block_on(choose_capture_display(rig.handle(), id.map(str::to_string)))
+        .expect("the choice is saved");
+    assert_eq!(chosen.status.code, "CAPTURE_DISPLAY_SAVED");
 }
 
 #[test]
@@ -1507,4 +1621,146 @@ fn the_remaining_strip_uses_its_own_layout() {
     run_test_pattern(&rig);
     block_on(stop_led_test_pattern(rig.handle())).unwrap();
     assert_eq!(remaining(), own);
+}
+
+// -----------------------------------------------------------------------
+// The output delay, which most senders do not name
+// -----------------------------------------------------------------------
+
+fn retune_ambilight(rig: &Rig, brightness: f32, output_delay_ms: Option<u16>) {
+    let tuned = block_on(super::tuning::retune_lighting(
+        rig.handle(),
+        super::tuning::LightingTuning {
+            ambilight: Some(AmbilightPayload {
+                brightness,
+                output_delay_ms,
+                ..AmbilightPayload::default()
+            }),
+            ..Default::default()
+        },
+    ))
+    .expect("retunes");
+    assert_eq!(tuned.status.code, "RETUNE_APPLIED");
+}
+
+/// What runs, what the windows are shown and, once the drag has settled, what is saved.
+fn assert_delay(rig: &Rig, expected: Option<u16>) {
+    let stored = rig.state().tuning.stored().ambilight.expect("stored");
+    assert_eq!(stored.output_delay_ms, expected, "stored");
+    let shown = rig.state().snapshot.read().mode.ambilight.expect("shown");
+    assert_eq!(shown.output_delay_ms, expected, "shown");
+    let brightness = f64::from(stored.brightness);
+    wait_until("the payload was not saved", || {
+        rig.saved("lightingMode").is_some_and(|mode| {
+            mode["ambilight"]["brightness"]
+                .as_f64()
+                .is_some_and(|saved| (saved - brightness).abs() < 1e-6)
+        })
+    });
+    let saved = rig.saved("lightingMode").unwrap()["ambilight"]
+        .get("outputDelayMs")
+        .and_then(serde_json::Value::as_u64);
+    assert_eq!(saved, expected.map(u64::from), "saved");
+}
+
+#[test]
+fn a_sender_that_does_not_name_the_output_delay_keeps_it() {
+    let (rig, _opened) = running_on_pushed_capture();
+    retune_ambilight(&rig, 0.9, Some(120));
+    assert_delay(&rig, Some(120));
+
+    retune_ambilight(&rig, 0.8, None);
+    assert_delay(&rig, Some(120));
+
+    // A scene, or a mode pressed in a window: Ambilight with a look and no delay.
+    let mut scene = ambilight();
+    scene.ambilight.as_mut().unwrap().brightness = 0.7;
+    apply(&rig, request(LightingOrigin::User, Some(scene), None));
+    assert_delay(&rig, Some(120));
+
+    retune_ambilight(&rig, 0.6, Some(0));
+    assert_delay(&rig, Some(0));
+    retune_ambilight(&rig, 0.5, None);
+    assert_delay(&rig, Some(0));
+}
+
+#[test]
+fn the_first_choice_of_a_session_keeps_the_saved_output_delay() {
+    let rig = Rig::new(RigSetup::default());
+    rig.capture_from(|| {
+        Box::new(PushSource::holding(CapturedFrame::new(
+            2,
+            2,
+            vec![[10, 20, 30]; 4],
+        )))
+    });
+    rig.seed(json!({ "lightingMode": {
+        "kind": "off", "ambilight": { "brightness": 0.4, "outputDelayMs": 90 }
+    } }));
+
+    running(&rig, ambilight(), &["usb"]);
+
+    assert_delay(&rig, Some(90));
+}
+
+/// The saved state is copied whole to be read, and a drag retunes 20 times a second.
+#[test]
+fn the_saved_output_delay_is_asked_for_only_while_nothing_is_stored() {
+    let cell = super::tuning::TuningCell::default();
+    let named = || AmbilightPayload {
+        output_delay_ms: Some(90),
+        ..AmbilightPayload::default()
+    };
+    let mut first = AmbilightPayload::default();
+    cell.recall_delay(&mut first, || Some(named()));
+    assert_eq!(first.output_delay_ms, Some(90));
+
+    cell.store(None, Some(&AmbilightPayload::default()), None, None);
+    let mut second = AmbilightPayload::default();
+    cell.recall_delay(&mut second, || panic!("the saved state was read"));
+    assert_eq!(second.output_delay_ms, None);
+}
+
+// -----------------------------------------------------------------------
+// A strip's saved speed
+// -----------------------------------------------------------------------
+
+fn fast_adalight(port: &str, baud: u32) -> serde_json::Value {
+    let mut strips = strip(super::calibration_for_tests(), port, None);
+    strips[0]["hardware"] = json!({ "firmwareProfile": "adalight", "serialBaud": baud });
+    strips
+}
+
+/// The mode does not drive the strip, so what the strip is sent at is nothing to restart for.
+#[test]
+fn a_strip_with_a_speed_plugged_in_beside_a_mode_on_hue_alone_restarts_nothing() {
+    let (rig, opened) = running_on_pushed_capture_to(&["hue"]);
+    rig.seed(json!({ "ledStrips": fast_adalight("COM9", 500_000) }));
+    // The strip's profile and layout reach the mode whether or not it is there.
+    block_on(refresh_running_with(&rig.handle())).expect("refreshes");
+    let before = opened.lock().unwrap().len();
+
+    rig.app
+        .state::<LocalOutputRegistry>()
+        .set_serial_for_tests("COM9", true, 0);
+    block_on(refresh_running_with(&rig.handle())).expect("refreshes");
+
+    assert_eq!(rig.running().serial_baud(), 500_000, "the mode carries it");
+    assert_eq!(opened.lock().unwrap().len(), before);
+}
+
+#[test]
+fn a_changed_speed_re_applies_the_mode_on_that_strip() {
+    let (rig, opened) = running_on_pushed_capture();
+    save_strips_as_window(&rig, fast_adalight(PORT, 115_200));
+    wait_until("the profile never reached the mode", || {
+        rig.running().firmware_profile.is_some() && rig.state().tuning.is_current()
+    });
+    let before = opened.lock().unwrap().len();
+
+    save_strips_as_window(&rig, fast_adalight(PORT, 500_000));
+
+    wait_until("the speed never reached the mode", || {
+        rig.running().serial_baud() == 500_000 && opened.lock().unwrap().len() == before + 1
+    });
 }

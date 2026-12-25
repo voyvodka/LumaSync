@@ -14,12 +14,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as modeApiModule from "@/features/mode/modeApi";
 import type { shellStore as shellStoreType } from "@/features/persistence/shellStore";
+import { __resetShellStateWriteHealthForTests, isShellStateWriteFailing } from "@/features/persistence/writeHealth";
 import {
+  CAPTURE_DISPLAY_STATE,
+  CHOOSE_CAPTURE_DISPLAY_STATUS,
   DISPLAY_OVERLAY_STATUS,
+  type CaptureDisplayState,
+  type ChooseCaptureDisplayResult,
   type DisplayInfo,
   type DisplayOverlayCommandResult,
+  type DisplaySnapshot,
 } from "@/shared/contracts/display";
 import { LED_TEST_STATUS } from "@/shared/contracts/preview";
+import { displaySnapshot } from "@/test/displays";
 import { invokeFromCommands } from "@/test/mockCommands";
 
 import type { LedCalibrationConfig } from "@/features/calibration/model/contracts";
@@ -38,6 +45,15 @@ vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({ setFocus: () => Promise.resolve() }),
 }));
 
+/** Rust telling the page of a change of the displays. */
+let announce: (snapshot: DisplaySnapshot) => void = () => {};
+vi.mock("../../displayEventsApi", () => ({
+  listenDisplaysChanged: (handler: (snapshot: DisplaySnapshot) => void) => {
+    announce = handler;
+    return Promise.resolve(() => {});
+  },
+}));
+
 const saveMock = vi.fn<typeof shellStoreType.save>();
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {
@@ -53,8 +69,8 @@ vi.mock("@/features/mode/modeApi", async (importOriginal) => ({
 }));
 
 const DISPLAYS: DisplayInfo[] = [
-  { id: "display-1", label: "Display 1", width: 1920, height: 1080, x: 0, y: 0, scaleFactor: 1, isPrimary: true },
-  { id: "display-2", label: "Display 2", width: 2560, height: 1440, x: 1920, y: 0, scaleFactor: 1, isPrimary: false },
+  { id: "display-1", label: "Display 1", builtIn: false, width: 1920, height: 1080, x: 0, y: 0, scaleFactor: 1, isPrimary: true },
+  { id: "display-2", label: "Display 2", builtIn: false, width: 2560, height: 1440, x: 1920, y: 0, scaleFactor: 1, isPrimary: false },
 ];
 
 const SAVED: LedCalibrationConfig = {
@@ -73,6 +89,18 @@ const OVERLAY_OPENED: DisplayOverlayCommandResult = {
   message: "",
 };
 
+/** Displays the lights were asked to follow, in order. */
+let chosen: Array<string | null> = [];
+/** What Rust answers a choice with; by default it saves it. */
+let answerChoice: (displayId: string | null) => ChooseCaptureDisplayResult | Promise<ChooseCaptureDisplayResult> = saveChoice;
+function saveChoice(displayId: string | null): ChooseCaptureDisplayResult {
+  return {
+    status: { code: CHOOSE_CAPTURE_DISPLAY_STATUS.SAVED, message: "", details: null },
+    snapshot: displaySnapshot(DISPLAYS, displayId, chosen.length + 1),
+  };
+}
+/** The displays as the page reads them. */
+let shown: DisplaySnapshot = displaySnapshot(DISPLAYS);
 /** Displays the overlay was asked to open on, in order. */
 let openedOn: string[] = [];
 let startCount = 0;
@@ -84,7 +112,11 @@ let finishStarting: () => void = () => {};
 
 beforeEach(() => {
   __resetLedSetupSourceForTests();
+  __resetShellStateWriteHealthForTests();
   openedOn = [];
+  chosen = [];
+  answerChoice = saveChoice;
+  shown = displaySnapshot(DISPLAYS);
   startCount = 0;
   holdStart = false;
   const pending: Array<() => void> = [];
@@ -98,7 +130,11 @@ beforeEach(() => {
   saveMock.mockReset().mockResolvedValue(undefined);
   vi.mocked(invoke).mockImplementation(
     invokeFromCommands({
-      list_displays: DISPLAYS,
+      get_displays: () => shown,
+      choose_capture_display: ({ displayId }) => {
+        chosen.push(displayId);
+        return answerChoice(displayId);
+      },
       open_display_overlay: ({ displayId }) => {
         openedOn.push(displayId);
         return new Promise<DisplayOverlayCommandResult>((resolve) => {
@@ -183,7 +219,7 @@ describe("CalibrationPage — while the overlay switches display", () => {
     await act(async () => finishOpening());
 
     await waitFor(() => expect(screen.getByRole("button", { name: "calibration:setup.stop" })).toBeInTheDocument());
-    expect(saveMock).not.toHaveBeenCalledWith({ selectedDisplayId: "display-2" });
+    expect(chosen).toEqual([]);
     expect(openedOn).toEqual(["display-1"]);
   });
 
@@ -237,8 +273,142 @@ describe("CalibrationPage — while the test pattern starts", () => {
   });
 });
 
+describe("CalibrationPage — a display that comes and goes while the page is open", () => {
+  const third: DisplayInfo = { ...DISPLAYS[1]!, id: "display-3", label: "Display 3" };
+
+  it("lists it, and leaves the picker where the light comes from", async () => {
+    const user = userEvent.setup();
+    render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
+    await screen.findByText("Display 1");
+
+    act(() => announce(displaySnapshot([...DISPLAYS, third], null, 2)));
+    await user.click(monitorMenu());
+    // The main display's own row leads the connected ones.
+    expect(screen.getAllByRole("option")).toHaveLength(4);
+    expect(screen.getByRole("option", { name: "calibration:setup.displayFollowMain" })).toHaveAttribute("aria-selected", "true");
+    expect(monitorMenu()).toHaveTextContent("Display 1");
+  });
+
+  it("follows the light to the display that stands in, and back to the chosen one, with the test", async () => {
+    shown = displaySnapshot(DISPLAYS, "display-2");
+    const user = userEvent.setup();
+    render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
+    await waitFor(() => expect(monitorMenu()).toHaveTextContent("Display 2"));
+    await user.click(runButton());
+    await waitFor(() => expect(openedOn).toEqual(["display-2"]));
+    await act(async () => finishOpening());
+    await waitFor(() => expect(monitorMenu()).not.toHaveAttribute("aria-busy"));
+
+    act(() => announce(displaySnapshot([DISPLAYS[0]!], "display-2", 2)));
+    expect(screen.getByText("Display 1")).toBeInTheDocument();
+    await waitFor(() => expect(openedOn).toEqual(["display-2", "display-1"]));
+    await act(async () => finishOpening());
+
+    act(() => announce(displaySnapshot(DISPLAYS, "display-2", 3)));
+    expect(monitorMenu()).toHaveTextContent("Display 2");
+    await waitFor(() => expect(openedOn).toEqual(["display-2", "display-1", "display-2"]));
+    expect(chosen).toEqual([]);
+  });
+
+  it("keeps a pick that a change announced before it was heard does not know of", async () => {
+    let answer: () => void = () => {};
+    answerChoice = (displayId) =>
+      new Promise((resolve) => {
+        answer = () => resolve({ ...saveChoice(displayId), snapshot: displaySnapshot([...DISPLAYS, third], displayId, 3) });
+      });
+    const user = userEvent.setup();
+    render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
+    await screen.findByText("Display 1");
+    await pickMonitor(user, "Display 2");
+    await waitFor(() => expect(chosen).toEqual(["display-2"]));
+
+    act(() => announce(displaySnapshot([...DISPLAYS, third], null, 2)));
+    expect(monitorMenu()).toHaveTextContent("Display 2");
+    await act(async () => answer());
+    expect(monitorMenu()).toHaveTextContent("Display 2");
+  });
+
+  it("does not go back to an older answer", async () => {
+    render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
+    await screen.findByText("Display 1");
+    act(() => announce(displaySnapshot(DISPLAYS, "display-2", 5)));
+    expect(monitorMenu()).toHaveTextContent("Display 2");
+    act(() => announce(displaySnapshot(DISPLAYS, null, 4)));
+    expect(monitorMenu()).toHaveTextContent("Display 2");
+  });
+});
+
+describe("CalibrationPage — while the chosen display is not there", () => {
+  /** Rust's answer with an ultrawide TV chosen and not connected. */
+  function without(
+    state: CaptureDisplayState,
+    displays: DisplayInfo[] = [DISPLAYS[0]!],
+    revision = 1,
+  ): DisplaySnapshot {
+    const standIn = state === CAPTURE_DISPLAY_STATE.UNSURE ? (displays[0]?.id ?? null) : null;
+    return { revision, displays, capture: { state, displayId: standIn, name: "TV", width: 3440, height: 1440 }, saveFailed: false };
+  }
+
+  it.each([
+    [CAPTURE_DISPLAY_STATE.WAITING, [], "calibration:setup.displayMissing"],
+    [CAPTURE_DISPLAY_STATE.WAITING, DISPLAYS, "calibration:setup.displayMissing"],
+    [CAPTURE_DISPLAY_STATE.MISSING, [DISPLAYS[0]!], "calibration:setup.displayMissing"],
+    [CAPTURE_DISPLAY_STATE.UNSURE, DISPLAYS, "calibration:setup.displayUnsure"],
+  ])("keeps its name as the title (%s)", async (state, displays, says) => {
+    shown = without(state, displays);
+    render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
+    expect(await screen.findByText("TV")).toBeInTheDocument();
+    expect(screen.getByText(says)).toBeInTheDocument();
+  });
+
+  it("offers the one that is connected, and nothing in the list is marked", async () => {
+    shown = without(CAPTURE_DISPLAY_STATE.MISSING);
+    const user = userEvent.setup();
+    render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
+    await screen.findByText("TV");
+    await user.click(monitorMenu());
+    for (const option of screen.getAllByRole("option")) expect(option).toHaveAttribute("aria-selected", "false");
+
+    await user.click(screen.getByRole("option", { name: /Display 1/ }));
+
+    await waitFor(() => expect(chosen).toEqual(["display-1"]));
+    await waitFor(() => expect(screen.queryByText("TV")).toBeNull());
+  });
+
+  it("tries the strip without the overlay, and opens that once the display is back", async () => {
+    shown = without(CAPTURE_DISPLAY_STATE.MISSING);
+    const user = userEvent.setup();
+    render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
+    await screen.findByText("TV");
+
+    await user.click(runButton());
+    await waitFor(() => expect(startCount).toBe(1));
+    expect(openedOn).toEqual([]);
+    await screen.findByRole("button", { name: "calibration:setup.stop" });
+
+    const tv = { ...DISPLAYS[1]!, id: "tv", label: "TV", width: 3440 };
+    act(() => announce(displaySnapshot([DISPLAYS[0]!, tv], "tv", 2)));
+    await waitFor(() => expect(openedOn).toEqual(["tv"]));
+    await act(async () => finishOpening());
+    expect(startCount).toBe(1);
+  });
+
+  it("takes the overlay of a running test down with its display and leaves the test running", async () => {
+    await startTestWithOverlayOpening();
+    await act(async () => finishOpening());
+    await screen.findByRole("button", { name: "calibration:setup.stop" });
+
+    act(() => announce(without(CAPTURE_DISPLAY_STATE.WAITING, [DISPLAYS[1]!], 2)));
+
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("close_display_overlay", { displayId: "display-1" }));
+    expect(screen.getByRole("button", { name: "calibration:setup.stop" })).toBeInTheDocument();
+    expect(openedOn).toEqual(["display-1"]);
+  });
+});
+
 describe("CalibrationPage — the monitor picker", () => {
   it("is a listbox whose selected option is the selected monitor, and a pick is saved once it lands", async () => {
+    shown = displaySnapshot(DISPLAYS, "display-1");
     const user = userEvent.setup();
     render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
     await screen.findByText("Display 1");
@@ -251,12 +421,101 @@ describe("CalibrationPage — the monitor picker", () => {
     await user.click(screen.getByRole("option", { name: /Display 2/ }));
 
     // The tint lands on the pick first, then it is handed over and the list settles out.
-    await waitFor(() => expect(saveMock).toHaveBeenCalledWith({ selectedDisplayId: "display-2" }));
+    await waitFor(() => expect(chosen).toEqual(["display-2"]));
+    expect(saveMock).not.toHaveBeenCalled();
     expect(monitorMenu()).toHaveTextContent("Display 2");
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
   });
 
-  // Rust restarts a capture that died on this save; a live one is left alone.
+  it("opens on the display the light comes from, chosen or standing in", async () => {
+    shown = displaySnapshot(DISPLAYS, "display-2");
+    const page = render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
+    await waitFor(() => expect(monitorMenu()).toHaveTextContent("Display 2"));
+    page.unmount();
+
+    __resetLedSetupSourceForTests();
+    shown = displaySnapshot(DISPLAYS, "gone");
+    render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
+    await waitFor(() => expect(monitorMenu()).toHaveTextContent("Display 1"));
+  });
+
+  it("follows the main display again when its row is picked", async () => {
+    shown = displaySnapshot(DISPLAYS, "display-2");
+    const user = userEvent.setup();
+    render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
+    await waitFor(() => expect(monitorMenu()).toHaveTextContent("Display 2"));
+
+    await pickMonitor(user, "calibration:setup.displayFollowMain");
+
+    await waitFor(() => expect(chosen).toEqual([null]));
+    expect(monitorMenu()).toHaveTextContent("Display 1");
+    await user.click(monitorMenu());
+    expect(screen.getByRole("option", { name: "calibration:setup.displayFollowMain" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("goes back to what is connected when the pick was unplugged meanwhile", async () => {
+    answerChoice = (displayId) => ({
+      status: { code: CHOOSE_CAPTURE_DISPLAY_STATUS.NOT_FOUND, message: "", details: displayId },
+      snapshot: displaySnapshot([DISPLAYS[0]!], null, 2),
+    });
+    const user = userEvent.setup();
+    render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
+    await screen.findByText("Display 1");
+
+    await pickMonitor(user, "Display 2");
+
+    await waitFor(() => expect(chosen).toEqual(["display-2"]));
+    await waitFor(() => expect(screen.queryByText("Display 2")).toBeNull());
+    expect(screen.getByText("Display 1")).toBeInTheDocument();
+  });
+
+  // The lights stay on the display they were on, so a picker left on the pick would name another.
+  it("goes back to the captured display, says so and takes the test along when the pick could not be saved", async () => {
+    const user = await startTestWithOverlayOpening();
+    await act(async () => finishOpening());
+    await waitFor(() => expect(monitorMenu()).not.toHaveAttribute("aria-busy"));
+    let refuse: () => void = () => {};
+    answerChoice = () =>
+      new Promise((_, reject) => {
+        refuse = () => reject(new Error("SHELL_STATE_WRITE_FAILED: disk full"));
+      });
+
+    await pickMonitor(user, "Display 2");
+    await waitFor(() => expect(openedOn).toEqual(["display-1", "display-2"]));
+    await act(async () => finishOpening());
+    expect(monitorMenu()).toHaveTextContent("Display 2");
+    expect(isShellStateWriteFailing()).toBe(false);
+
+    await act(async () => refuse());
+
+    await waitFor(() => expect(monitorMenu()).toHaveTextContent("Display 1"));
+    expect(isShellStateWriteFailing()).toBe(true);
+    await waitFor(() => expect(openedOn).toEqual(["display-1", "display-2", "display-1"]));
+    await act(async () => finishOpening());
+  });
+
+  it("leaves a newer pick alone when an older one could not be saved", async () => {
+    const user = userEvent.setup();
+    let refuse: () => void = () => {};
+    answerChoice = (displayId) =>
+      displayId === "display-1"
+        ? new Promise((_, reject) => {
+            refuse = () => reject(new Error("SHELL_STATE_WRITE_FAILED: disk full"));
+          })
+        : saveChoice(displayId);
+    render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
+    await screen.findByText("Display 1");
+
+    await pickMonitor(user, "Display 1");
+    await waitFor(() => expect(chosen).toEqual(["display-1"]));
+    await pickMonitor(user, "Display 2");
+    await act(async () => refuse());
+
+    await waitFor(() => expect(chosen).toEqual(["display-1", "display-2"]));
+    expect(monitorMenu()).toHaveTextContent("Display 2");
+  });
+
+  // Rust restarts a capture that died on this choice; a live one is left alone.
   it("saves the selected monitor picked again, and moves nothing", async () => {
     const user = userEvent.setup();
     render(<CalibrationPage initialConfig={SAVED} onNavigateBack={() => {}} onSaved={() => {}} />);
@@ -264,7 +523,7 @@ describe("CalibrationPage — the monitor picker", () => {
 
     await pickMonitor(user, "Display 1");
 
-    await waitFor(() => expect(saveMock).toHaveBeenCalledWith({ selectedDisplayId: "display-1" }));
+    await waitFor(() => expect(chosen).toEqual(["display-1"]));
     expect(monitorMenu()).toHaveTextContent("Display 1");
     expect(openedOn).toEqual([]);
   });

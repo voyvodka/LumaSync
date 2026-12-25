@@ -1,36 +1,37 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { DisplayInfo } from "@/shared/contracts/display";
+import type { DisplayInfo, DisplaySnapshot } from "@/shared/contracts/display";
 import type { LedStrip } from "@/shared/contracts/strips";
+import { __resetShellStateWriteHealthForTests, isShellStateWriteFailing } from "@/features/persistence/writeHealth";
+import { displaySnapshot } from "@/test/displays";
 
-const listDisplaysMock = vi.hoisted(() => vi.fn<() => Promise<DisplayInfo[]>>());
+const getDisplaysMock = vi.hoisted(() => vi.fn<() => Promise<DisplaySnapshot>>());
 const loadMock = vi.hoisted(() => vi.fn<() => Promise<Record<string, unknown>>>());
 
-vi.mock("../../calibrationApi", () => ({ listDisplays: () => listDisplaysMock() }));
-const saveMock = vi.hoisted(() => vi.fn<(partial: unknown) => Promise<void>>(() => Promise.resolve()));
-vi.mock("@/features/persistence/shellStore", () => ({
-  shellStore: { load: () => loadMock(), save: (partial: unknown) => saveMock(partial) },
-}));
+vi.mock("../../calibrationApi", () => ({ getDisplays: () => getDisplaysMock() }));
+vi.mock("@/features/persistence/shellStore", () => ({ shellStore: { load: () => loadMock() } }));
 
 import {
   __resetLedSetupSourceForTests,
   editedStripFacts,
+  noteDisplays,
   peekLedSetupSource,
   readLedSetupSource,
   type LedSetupSource,
 } from "../ledSetupSource";
 
-const DISPLAY: DisplayInfo = { id: "d1", label: "Display 1", width: 1920, height: 1080, x: 0, y: 0, scaleFactor: 1, isPrimary: true };
+const DISPLAY: DisplayInfo = { id: "d1", label: "Display 1", builtIn: false, width: 1920, height: 1080, x: 0, y: 0, scaleFactor: 1, isPrimary: true };
 
 describe("ledSetupSource", () => {
   afterEach(() => {
     __resetLedSetupSourceForTests();
+    __resetShellStateWriteHealthForTests();
     vi.clearAllMocks();
   });
 
   it("has nothing to open on until the first read lands, then keeps it for the session", async () => {
-    listDisplaysMock.mockResolvedValue([DISPLAY]);
-    loadMock.mockResolvedValue({ selectedDisplayId: "d1", selectedChipType: "sk6812-rgbw", lastWledSink: { ledCount: 150 } });
+    getDisplaysMock.mockResolvedValue(displaySnapshot([DISPLAY], "d1"));
+    loadMock.mockResolvedValue({ selectedChipType: "sk6812-rgbw", lastWledSink: { ledCount: 150 } });
 
     expect(peekLedSetupSource()).toBeNull();
     const read = readLedSetupSource();
@@ -39,7 +40,7 @@ describe("ledSetupSource", () => {
 
     const source = peekLedSetupSource();
     expect(source?.displays).toEqual([DISPLAY]);
-    expect(source?.selectedDisplayId).toBe("d1");
+    expect(source?.capture).toMatchObject({ state: "chosen", displayId: "d1" });
     expect(source && editedStripFacts(source)).toEqual({ chipType: "sk6812-rgbw", wledLedCount: 150 });
   });
 
@@ -47,7 +48,7 @@ describe("ledSetupSource", () => {
   it("reads the chip and the WLED count of the strip being laid out", () => {
     const source: LedSetupSource = {
       displays: [DISPLAY],
-      selectedDisplayId: null,
+      capture: displaySnapshot([DISPLAY]).capture,
       strips: [
         { id: "a", enabled: true, transport: { kind: "serial", portName: "COM3" }, hardware: { chipType: "ws2812b-grb" } },
         { id: "b", enabled: false, transport: { kind: "wled", sink: { ip: "10.0.0.5", port: 4048, ledCount: 90, protocol: "ddp" } }, hardware: { chipType: "sk6812-rgbw" } },
@@ -59,82 +60,59 @@ describe("ledSetupSource", () => {
     expect(editedStripFacts(source, "gone")).toEqual({ chipType: null, wledLedCount: undefined });
   });
 
-  // 1.5.4 put physical pixels in the id, and any build's id changes when the display is moved.
-  describe("a saved display whose id no display has", () => {
-    const at = (id: string, isPrimary = false): DisplayInfo => ({ ...DISPLAY, id, label: id, isPrimary });
-    const MAIN = at("\\\\.\\DISPLAY1:0:0", true);
-    const SECOND = at("\\\\.\\DISPLAY2:1707:0");
-
-    async function read(displays: DisplayInfo[], selectedDisplayId: string) {
-      listDisplaysMock.mockResolvedValue(displays);
-      loadMock.mockResolvedValue({ selectedDisplayId });
-      return (await readLedSetupSource()).selectedDisplayId;
-    }
-
-    it("is the one display with its name, and its new id is saved", async () => {
-      expect(await read([MAIN, SECOND], "\\\\.\\DISPLAY2:2560:0")).toBe(SECOND.id);
-      expect(saveMock).toHaveBeenCalledExactlyOnceWith({ selectedDisplayId: SECOND.id });
-    });
-
-    it("stays as saved when two displays share the name, or none has it", async () => {
-      const twin = "\\\\.\\DISPLAY2:3414:0";
-      expect(await read([MAIN, SECOND, at(twin)], "\\\\.\\DISPLAY2:2560:0")).toBe("\\\\.\\DISPLAY2:2560:0");
-      expect(await read([MAIN, SECOND], "\\\\.\\DISPLAY3:0:0")).toBe("\\\\.\\DISPLAY3:0:0");
-      expect(saveMock).not.toHaveBeenCalled();
-    });
-
-    // macOS names a display after its model, so the missing one's twin carries the same name.
-    describe("on macOS", () => {
-      const NAME = "Monitor #41042";
-      /** A 4K monitor at 2x, 1920 points wide, whose left edge is at `left` points. */
-      const twin = (left: number): DisplayInfo =>
-        ({ ...DISPLAY, id: `${NAME}:${left}:0`, label: NAME, x: left * 2, width: 3840, height: 2160, scaleFactor: 2, isPrimary: false });
-      beforeEach(() => {
-        vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Macintosh)");
-      });
-      afterEach(() => vi.restoreAllMocks());
-
-      it("does not become its twin while it is unplugged", async () => {
-        // Right of a 1512 point screen, then right and left of a 1920 point one, where the twin that
-        // is there stands at the physical position the missing one has in points.
-        for (const [here, gone] of [[1512, 3432], [1920, 3840], [-1920, -3840]] as const) {
-          expect(await read([MAIN, twin(here)], twin(gone).id)).toBe(twin(gone).id);
-        }
-        expect(saveMock).not.toHaveBeenCalled();
-      });
-
-      it("is found by the physical position 1.5.4 saved, beside its twin too", async () => {
-        expect(await read([MAIN, twin(1512), twin(3432)], `${NAME}:3024:0`)).toBe(twin(1512).id);
-        expect(saveMock).toHaveBeenCalledExactlyOnceWith({ selectedDisplayId: twin(1512).id });
-      });
-    });
-
-    it("writes nothing when the saved id is there", async () => {
-      expect(await read([MAIN, SECOND], SECOND.id)).toBe(SECOND.id);
-      expect(saveMock).not.toHaveBeenCalled();
-    });
-  });
-
   it("shares one read between visits that overlap, and reads again once it has landed", async () => {
-    listDisplaysMock.mockResolvedValue([DISPLAY]);
+    getDisplaysMock.mockResolvedValue(displaySnapshot([DISPLAY]));
     loadMock.mockResolvedValue({});
 
     const first = readLedSetupSource();
     const second = readLedSetupSource();
     expect(second).toBe(first);
     await first;
-    expect(listDisplaysMock).toHaveBeenCalledTimes(1);
+    expect(getDisplaysMock).toHaveBeenCalledTimes(1);
 
     await readLedSetupSource();
-    expect(listDisplaysMock).toHaveBeenCalledTimes(2);
+    expect(getDisplaysMock).toHaveBeenCalledTimes(2);
+  });
+
+  // Rust announces a change outside its lock, so it can arrive before the answer that preceded it.
+  it("drops a snapshot that is older than the one it holds, answered or announced", async () => {
+    const second: DisplayInfo = { ...DISPLAY, id: "d2", isPrimary: false };
+    loadMock.mockResolvedValue({});
+    getDisplaysMock.mockResolvedValue(displaySnapshot([DISPLAY], null, 3));
+
+    const reading = readLedSetupSource();
+    noteDisplays(displaySnapshot([DISPLAY, second], "d2", 4));
+    await reading;
+    expect(peekLedSetupSource()?.capture.displayId).toBe("d2");
+
+    noteDisplays(displaySnapshot([DISPLAY], null, 2));
+    expect(peekLedSetupSource()?.displays).toHaveLength(2);
+    noteDisplays(displaySnapshot([DISPLAY], "d2", 5));
+    expect(peekLedSetupSource()?.capture).toMatchObject({ state: "earlierMissing", displayId: "d1" });
+  });
+
+  // Rust writes a moved display's new id, so the window's own write queue never hears that it failed.
+  it("reports a new id that could not be saved, answered or announced, but not from an outdated snapshot", async () => {
+    loadMock.mockResolvedValue({});
+    getDisplaysMock.mockResolvedValue({ ...displaySnapshot([DISPLAY], "d1", 2), saveFailed: true });
+    await readLedSetupSource();
+    expect(isShellStateWriteFailing()).toBe(true);
+
+    __resetShellStateWriteHealthForTests();
+    noteDisplays(displaySnapshot([DISPLAY], "d1", 3));
+    noteDisplays({ ...displaySnapshot([DISPLAY], "d1", 2), saveFailed: true });
+    expect(isShellStateWriteFailing()).toBe(false);
+
+    noteDisplays({ ...displaySnapshot([DISPLAY], "d1", 4), saveFailed: true });
+    expect(isShellStateWriteFailing()).toBe(true);
   });
 
   it("keeps the last good answer when a later read fails", async () => {
-    listDisplaysMock.mockResolvedValueOnce([DISPLAY]);
+    getDisplaysMock.mockResolvedValueOnce(displaySnapshot([DISPLAY]));
     loadMock.mockResolvedValue({});
     await readLedSetupSource();
 
-    listDisplaysMock.mockRejectedValueOnce(new Error("display list unavailable"));
+    getDisplaysMock.mockRejectedValueOnce(new Error("display list unavailable"));
     await expect(readLedSetupSource()).rejects.toThrow("display list unavailable");
     expect(peekLedSetupSource()?.displays).toEqual([DISPLAY]);
   });

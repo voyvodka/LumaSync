@@ -8,6 +8,7 @@ import {
   type RuntimeTelemetrySnapshot,
 } from "@/shared/contracts/telemetry";
 import { invokeCommand, type CommandInvoker } from "@/shared/ipcApi";
+import { mapRuntimeHealth } from "./runtimeHealthShape";
 
 interface RuntimeTelemetrySnapshotDto {
   captureFps: number;
@@ -42,6 +43,7 @@ interface HueTelemetrySnapshotDto {
 interface FullTelemetrySnapshotDto {
   usb: RuntimeTelemetrySnapshotDto;
   hue: HueTelemetrySnapshotDto | null;
+  health: Parameters<typeof mapRuntimeHealth>[0];
 }
 
 function normalizeFps(value: unknown): number {
@@ -123,6 +125,7 @@ export function mapFullTelemetrySnapshot(dto: FullTelemetrySnapshotDto): FullTel
   return {
     usb: mapRuntimeTelemetrySnapshot(dto.usb),
     hue: dto.hue ? mapHueTelemetrySnapshot(dto.hue) : null,
+    health: mapRuntimeHealth(dto.health),
   };
 }
 

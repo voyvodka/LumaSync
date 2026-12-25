@@ -20,6 +20,7 @@ import {
   SERIAL_HEALTH_CODES,
   SERIAL_OUTPUT_STATUS,
   SERIAL_PORT_LIST_STATUS,
+  SERIAL_SPEED_STATUS,
   type SerialCommandStatusCode,
 } from "../../src/shared/contracts/device";
 import { HUE_RUNTIME_STATES } from "../../src/shared/contracts/hue";
@@ -28,6 +29,7 @@ import { LINK_MAX_FPS_ABSENT } from "../../src/shared/contracts/telemetry";
 import type { HealthStepResult } from "../../src/shared/contracts/device";
 import { mockFirmware } from "../firmware";
 import { localOutputsSnapshot } from "../localOutputs";
+import { runtimeHealth } from "../runtimeHealth";
 import { getWorld, mutate } from "../state";
 import { hueRuntimeFault } from "./hue";
 import { status } from "./status";
@@ -120,7 +122,7 @@ export const deviceHandlers = {
    * it to one boolean made the health modal unable to show a stage failing, a
    * firmware version, or the profile mismatch that shipped as a bug.
    */
-  [DEVICE_COMMANDS.RUN_HEALTH_CHECK]: () => {
+  [DEVICE_COMMANDS.RUN_HEALTH_CHECK]: ({ baudRate }) => {
     const { serial } = getWorld();
     const port = serial.ports.find((p) => p.name === serial.connectedPort);
     const silent = port !== undefined && port.firmwareProfile === null;
@@ -129,7 +131,7 @@ export const deviceHandlers = {
       DEVICE_HEALTH_STEPS.PORT_VISIBLE,
       DEVICE_HEALTH_STEPS.PORT_SUPPORTED,
       DEVICE_HEALTH_STEPS.CONNECT_AND_VERIFY,
-      DEVICE_HEALTH_STEPS.HANDSHAKE,
+      baudRate === undefined ? DEVICE_HEALTH_STEPS.HANDSHAKE : DEVICE_HEALTH_STEPS.SPEED,
     ] as const;
 
     const steps: HealthStepResult[] = [];
@@ -141,25 +143,31 @@ export const deviceHandlers = {
         step,
         pass: !fails,
         // A passing step reports its own name as its code — see the contract.
-        code: !fails
-          ? step
-          : silent && step === DEVICE_HEALTH_STEPS.HANDSHAKE
+        code: fails
+          ? silent && step === DEVICE_HEALTH_STEPS.HANDSHAKE
             ? SERIAL_HEALTH_CODES.HANDSHAKE_TIMEOUT
-            : SERIAL_CONNECT_STATUS.FAILED,
+            : SERIAL_CONNECT_STATUS.FAILED
+          : step === DEVICE_HEALTH_STEPS.SPEED
+            ? serial.answersSpeed === true
+              ? SERIAL_SPEED_STATUS.CONFIRMED
+              : SERIAL_SPEED_STATUS.UNCONFIRMED
+            : step,
         message: fails ? `${step} failed` : `${step} ok`,
         details: null,
       });
       if (fails) failed = true;
     }
 
+    // Only a handshake says anything about the firmware.
+    const answered = failed || baudRate !== undefined ? undefined : port;
     return {
       pass: !failed,
       steps,
       checkedAtUnixMs: now(),
-      roundTripMs: failed ? null : 12,
-      firmwareVersion: failed || port === undefined ? null : (mockFirmware(port)?.version ?? null),
-      advertisedFirmwareProfile: failed ? null : (port?.firmwareProfile ?? null),
-      firmware: failed || port === undefined ? undefined : mockFirmware(port),
+      roundTripMs: answered ? 12 : null,
+      firmwareVersion: answered ? (mockFirmware(answered)?.version ?? null) : null,
+      advertisedFirmwareProfile: answered?.firmwareProfile ?? null,
+      firmware: answered ? mockFirmware(answered) : undefined,
     };
   },
 
@@ -252,7 +260,7 @@ export const deviceHandlers = {
   },
 
   /**
-   * `FullTelemetrySnapshot` is `{usb, hue|null}`. `hue: null` is a third state
+   * `FullTelemetrySnapshot` is `{usb, hue|null, health}`. `hue: null` is a third state
    * beyond streaming and idle — "Hue has not been active this session" — and
    * `linkMaxFps` uses a sentinel for absent rather than zero, which is exactly
    * the distinction the readout once got wrong.
@@ -304,6 +312,7 @@ export const deviceHandlers = {
             dtlsConnectedAtSecs: w.hue.streaming ? 128 : null,
           }
         : null,
+      health: runtimeHealth(),
     };
   },
 } satisfies TypedHandlers;

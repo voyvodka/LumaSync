@@ -8,6 +8,7 @@
 mod capability_policy;
 mod command_status_wire;
 mod device_commands;
+mod display_commands;
 mod hue_commands;
 mod launch_commands;
 mod lighting_commands;
@@ -31,6 +32,7 @@ use tauri::webview::InvokeRequest;
 use tauri::{App, AppHandle, Manager, WebviewWindow, WebviewWindowBuilder};
 
 use crate::commands::device_connection::SerialPortAccess;
+use crate::commands::displays::DisplayState;
 use crate::commands::hue::state_store::HueRuntimeStateStore;
 use crate::commands::lighting_mode::LightingRuntimeState;
 use crate::commands::overlay_window::OverlayState;
@@ -70,6 +72,7 @@ where
     app.manage(LightingRuntimeState::default());
     app.manage(PreviewSessionState::default());
     app.manage(OverlayState::default());
+    app.manage(DisplayState::default());
     app.manage(HueRuntimeStateStore::default());
     app.manage(RuntimeTelemetryState::default());
     app.manage(ShellStateStore::in_memory());

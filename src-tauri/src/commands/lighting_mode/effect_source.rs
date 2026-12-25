@@ -25,6 +25,7 @@ pub(crate) fn effect_ambilight(effect: &EffectPayload) -> AmbilightPayload {
         saturation: Some(1.0),
         lighting_smoothing_preset: None,
         hue_intensity_preset: None,
+        output_delay_ms: None,
     }
 }
 

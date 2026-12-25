@@ -5,9 +5,13 @@ import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowButton, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
 import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
 
-/** The last check: passed at a time, with the port alone when the firmware cannot answer, or what was
- *  wrong in the value with why under the row. */
-export type HealthResult = { passedAt: number; portOnly?: boolean } | { problem: string; note: ReactNode };
+/** The last check: passed at a time, with the port alone when the firmware cannot answer; what was
+ *  wrong in the value, with why under the row; or nothing wrong and nothing heard either, which is
+ *  neither. */
+export type HealthResult =
+  | { passedAt: number; portOnly?: boolean }
+  | { problem: string; note: ReactNode }
+  | { unconfirmed: string; note: ReactNode };
 
 interface StripHealthRowProps {
   hint: string;
@@ -33,15 +37,17 @@ export function StripHealthRow({
   onCheck,
 }: StripHealthRowProps) {
   const { t } = useTranslation();
-  const failed = result !== null && "problem" in result ? result : null;
+  const explained = result !== null && "note" in result ? result : null;
   const value =
     result === null
       ? t("device:strip.health.never")
       : "problem" in result
         ? result.problem
-        : t(result.portOnly ? "device:strip.health.portWorks" : "device:strip.health.passed", {
-            time: new Date(result.passedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-          });
+        : "unconfirmed" in result
+          ? result.unconfirmed
+          : t(result.portOnly ? "device:strip.health.portWorks" : "device:strip.health.passed", {
+              time: new Date(result.passedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+            });
 
   return (
     <SettingRow
@@ -70,7 +76,7 @@ export function StripHealthRow({
         )
       }
     >
-      <Reveal open={failed !== null && !checking && notRun === null}>{failed?.note ?? null}</Reveal>
+      <Reveal open={explained !== null && !checking && notRun === null}>{explained?.note ?? null}</Reveal>
       <Reveal open={notRun !== null}>{notRun}</Reveal>
     </SettingRow>
   );

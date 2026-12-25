@@ -1,0 +1,14 @@
+{
+  "comment": "lightingMode.ambilight.outputDelayMs as sent or stored, and what TypeScript and Rust both make of it. `null`: no delay named.",
+  "cases": [
+    { "name": "absent", "ambilight": { "brightness": 0.5 }, "outputDelayMs": null },
+    { "name": "null", "ambilight": { "brightness": 0.5, "outputDelayMs": null }, "outputDelayMs": null },
+    { "name": "a string", "ambilight": { "brightness": 0.5, "outputDelayMs": "120" }, "outputDelayMs": null },
+    { "name": "zero turns it off", "ambilight": { "brightness": 0.5, "outputDelayMs": 0 }, "outputDelayMs": 0 },
+    { "name": "whole", "ambilight": { "brightness": 0.5, "outputDelayMs": 120 }, "outputDelayMs": 120 },
+    { "name": "rounded up", "ambilight": { "brightness": 0.5, "outputDelayMs": 120.6 }, "outputDelayMs": 121 },
+    { "name": "rounded down", "ambilight": { "brightness": 0.5, "outputDelayMs": 120.4 }, "outputDelayMs": 120 },
+    { "name": "past the end", "ambilight": { "brightness": 0.5, "outputDelayMs": 400 }, "outputDelayMs": 300 },
+    { "name": "negative", "ambilight": { "brightness": 0.5, "outputDelayMs": -5 }, "outputDelayMs": 0 }
+  ]
+}

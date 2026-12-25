@@ -22,6 +22,8 @@ use super::runtime::LightingRuntimeState;
 use super::snapshot::{OutputTarget, OutputTargets};
 use super::strip_set::{strips_from, StripSet};
 use super::transition::{apply_mode_change, note_applied_mode, run_mode_transition, ApplyRequest};
+use crate::commands::ambilight_capture::supervised::StartedBy;
+use crate::commands::displays::aim_capture;
 use crate::commands::hue::state_store::HueRuntimeStateStore;
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::preview::{PreviewSessionState, SceneKind};
@@ -88,6 +90,7 @@ pub fn start_scene_lighting<R: Runtime>(
     if dark_while_away(app) {
         return Ok(SceneLighting::NobodyThere);
     }
+    aim_capture(app);
     let persisted = shell_state::persisted(app);
     let strips = strips_from(&app.state::<LocalOutputRegistry>(), persisted.as_ref())?;
     let hue_runtime_state = app.state::<HueRuntimeStateStore>();
@@ -113,12 +116,13 @@ pub fn start_scene_lighting<R: Runtime>(
     let measuring = kind == SceneKind::Latency;
     if measuring {
         // A flip must reach the output as it is: unsmoothed — a saved preset
-        // would win over the alpha, so it goes too — and the frame uncropped.
+        // would win over the alpha, so it goes too — the frame uncropped, and not held back.
         let ambilight = config.ambilight.get_or_insert_with(Default::default);
         ambilight.smoothing_alpha = Some(1.0);
         ambilight.lighting_smoothing_preset = None;
         ambilight.hue_intensity_preset = None;
         ambilight.black_border_detection = false;
+        ambilight.output_delay_ms = None;
     }
     let telemetry_state = app.state::<RuntimeTelemetryState>();
     let preview_session = app.state::<PreviewSessionState>();
@@ -149,6 +153,7 @@ pub fn start_scene_lighting<R: Runtime>(
                 hue_output: Some(hue_runtime_state.output_live()),
                 waive_hue_gate: false,
                 restart_dead_worker: false,
+                started_by: StartedBy::Press,
                 test_pattern: None,
                 preview_scene: true,
                 latency_sink: measuring.then(|| latency_sink(app)),

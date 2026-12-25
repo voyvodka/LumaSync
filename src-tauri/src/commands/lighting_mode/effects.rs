@@ -124,14 +124,14 @@ pub(crate) struct EffectStage {
     effect: EffectPayload,
     palette: Palette,
     wall_anchor: Option<(Instant, u64)>,
-    strip_out: Vec<[u8; 3]>,
-    hue_out: Vec<[u8; 3]>,
+    strip_out: Vec<[f32; 3]>,
+    hue_out: Vec<[f32; 3]>,
 }
 
-/// What one step drew, sRGB bytes in each output's own order.
+/// What one step drew, sRGB codes from 0 to 255 in each output's own order.
 pub(crate) struct Drawn<'a> {
-    pub strip: &'a [[u8; 3]],
-    pub hue: &'a [[u8; 3]],
+    pub strip: &'a [[f32; 3]],
+    pub hue: &'a [[f32; 3]],
 }
 
 impl EffectStage {

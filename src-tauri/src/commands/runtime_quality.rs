@@ -5,6 +5,8 @@ pub struct RuntimeQualityConfig {
     pub base_interval_ms: u64,
     pub min_interval_ms: u64,
     pub max_interval_ms: u64,
+    /// The least time between two sends when a late wake put the first off.
+    pub closest_ms: u64,
     pub pressure_ewma_alpha: f32,
 }
 
@@ -14,8 +16,42 @@ impl Default for RuntimeQualityConfig {
             base_interval_ms: 16,
             min_interval_ms: 8,
             max_interval_ms: 80,
+            closest_ms: 8,
             pressure_ewma_alpha: 0.25,
         }
+    }
+}
+
+/// When something sent over and over is due again. The next turn is counted
+/// from when this one was due, not from when a late wake got to it: counted
+/// from the wake, any wake less late than the one before finds its turn a hair
+/// away and loses a whole interval. See docs/architecture/capture-and-pipeline.md,
+/// "Every output has its own beat".
+#[derive(Debug, Default)]
+pub struct SendBeat {
+    due: Option<Instant>,
+}
+
+impl SendBeat {
+    /// When the next turn comes, `now` before the first.
+    pub fn due(&self, now: Instant) -> Instant {
+        self.due.unwrap_or(now)
+    }
+
+    /// `true` when the turn has come, which is then taken. `closest` is the
+    /// least time to the next one, for a turn taken late.
+    pub fn take(&mut self, now: Instant, interval: Duration, closest: Duration) -> bool {
+        let due = self.due(now);
+        if now < due {
+            return false;
+        }
+        self.due = Some((due + interval).max(now + closest));
+        true
+    }
+
+    /// Sent out of turn: the next one is an interval away.
+    pub fn restart(&mut self, now: Instant, interval: Duration) {
+        self.due = Some(now + interval);
     }
 }
 
@@ -23,7 +59,7 @@ impl Default for RuntimeQualityConfig {
 pub struct RuntimeQualityController {
     config: RuntimeQualityConfig,
     observed_cost_ewma_ms: Option<f32>,
-    last_sent_at: Option<Instant>,
+    beat: SendBeat,
 }
 
 impl RuntimeQualityController {
@@ -31,7 +67,7 @@ impl RuntimeQualityController {
         Self {
             config,
             observed_cost_ewma_ms: None,
-            last_sent_at: None,
+            beat: SendBeat::default(),
         }
     }
 
@@ -68,23 +104,52 @@ impl RuntimeQualityController {
     }
 
     pub fn should_send_now(&mut self, now: Instant) -> bool {
-        let Some(last_sent_at) = self.last_sent_at else {
-            self.last_sent_at = Some(now);
-            return true;
-        };
+        let interval = self.current_send_interval();
+        let closest = Duration::from_millis(self.config.closest_ms);
+        self.beat.take(now, interval, closest)
+    }
 
-        if now.duration_since(last_sent_at) >= self.current_send_interval() {
-            self.last_sent_at = Some(now);
-            return true;
-        }
+    /// Sent before its turn, which is then an interval away.
+    pub fn sent_early(&mut self, now: Instant) {
+        self.beat.restart(now, self.current_send_interval());
+    }
 
-        false
+    pub fn next_send_at(&self, now: Instant) -> Instant {
+        self.beat.due(now)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{RuntimeQualityConfig, RuntimeQualityController};
+    use std::time::{Duration, Instant};
+
+    use super::{RuntimeQualityConfig, RuntimeQualityController, SendBeat};
+
+    const BEAT: Duration = Duration::from_millis(16);
+    const CLOSEST: Duration = Duration::from_millis(8);
+
+    #[test]
+    fn a_wake_less_late_than_the_one_before_still_finds_its_turn() {
+        let start = Instant::now();
+        let mut beat = SendBeat::default();
+        for (turn, late_us) in [0, 300, 100, 2_900, 0].into_iter().enumerate() {
+            let now = start + BEAT * turn as u32 + Duration::from_micros(late_us);
+            assert!(beat.take(now, BEAT, CLOSEST), "turn {turn}");
+            assert_eq!(beat.due(now), start + BEAT * (turn as u32 + 1));
+        }
+    }
+
+    #[test]
+    fn a_long_stall_is_followed_by_one_turn_and_not_by_all_it_missed() {
+        let start = Instant::now();
+        let mut beat = SendBeat::default();
+        assert!(beat.take(start, BEAT, CLOSEST));
+        let late = start + Duration::from_millis(200);
+        assert!(beat.take(late, BEAT, CLOSEST));
+        assert!(!beat.take(late + Duration::from_millis(7), BEAT, CLOSEST));
+        assert!(beat.take(late + CLOSEST, BEAT, CLOSEST));
+        assert_eq!(beat.due(late), late + CLOSEST + BEAT);
+    }
 
     #[test]
     fn adapts_interval_under_pressure() {
@@ -92,6 +157,7 @@ mod tests {
             base_interval_ms: 16,
             min_interval_ms: 8,
             max_interval_ms: 64,
+            closest_ms: 8,
             pressure_ewma_alpha: 1.0,
         });
 

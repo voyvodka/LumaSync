@@ -15,6 +15,7 @@ like it proves more than it does.
 | `verify:shell-contracts` | every PR | every status code crossing IPC is *declared* — a drift guard, not a coverage score |
 | `verify:design-tokens` | every PR | every bare `var(--lm-*)` names a token that exists — see below |
 | `launch-smoke` / `overlay-smoke` | CI | the debug binary starts; on Windows, the overlay paints and passes clicks through |
+| The bench (`src-tauri/src/bench/`) | by hand, and the `Load report` job, **not required** | what the lights cost on one machine, and whether a change made them dearer — see below |
 | WDIO e2e (`e2e/`) | CI, `e2e-macos` job, **not required** | what a real layout engine and a real window decide |
 
 The last row used to read "nobody — by hand only", because `ci.yml` never invoked `wdio` and
@@ -27,7 +28,7 @@ not just run on as unverified until you have run it yourself.**
 Vitest runs on the Linux runner only (`ci.yml`'s `Frontend checks` job), so a Vitest case skipped on Linux runs in no CI job at all — two Ambilight
 regression guards once sat there unseen. A platform-bound check belongs in `cargo test` or the e2e
 job. The IPC tests have their own blind spots: `MockRuntime::available_monitors` is
-`unimplemented!()`, so nothing reaching `list_displays` or `open_display_overlay` can run there, nor
+`unimplemented!()`, so nothing reaching `read_displays` can run there without a `TestDisplays` list in its place, nor
 anything past a bridge command's input guards (a real request, the OS keychain). A non-finite guard
 cannot be reached over IPC either — NaN and infinity serialise to `null` and fail deserialisation
 first — so test it as a unit test on the validator.
@@ -90,6 +91,71 @@ audit didn't need, seed a minimal `shell-state.json` in a step before the suite 
 `~/Library/Application Support/com.lumasync.app/shell-state.json` on macOS, keyed by
 `SHELL_STORE_KEY` from `src/shared/contracts/shell.ts`) and say so in that spec's own comment, the
 way `shell.e2e.ts` documents why it reads rather than sets the starting UI mode.
+
+## The bench
+
+**What must hold everywhere is counted or run on a clock of its own; the bench only measures.**
+Allocations, sends and the age of a frame are exact on any machine, so they are ordinary tests
+(`capture-and-pipeline.md`, "Measuring the frame budget"). Time on a wall clock says something about
+one quiet machine, so it is a report and never a check.
+
+```bash
+node scripts/perf/bench.mjs                              # this checkout
+node scripts/perf/bench.mjs --base ../another-checkout   # two builds in turn, about ten minutes
+cd src-tauri && cargo test --release --lib -- --ignored --nocapture --test-threads=1 bench_
+```
+
+- **`steps`** runs the production loop on a clock that jumps from wake to wake and times what lies
+  between two waits: a frame's step for 164 and 300 LEDs over six drawn clips, the output step between
+  frames, Hue's, an effect's. It also times the shrink at five screen sizes, and on Linux the X11 grab.
+  The clips come from a seed (`clips.rs`), so no film and no desktop is kept in the repository.
+- **`sends`** runs it on the machine's clock, with the real serial writer over a port as slow as a wire,
+  the real WLED output to a socket on this machine and the real Hue loop without its DTLS. The picture
+  turns from dark to light, and each output notes the first packet that shows it. On USB that is the
+  packet's last byte, so 164 LEDs carry their 43 ms of wire.
+- **`live`** measures from a pixel that changes: it flashes a square in the corner of the display and
+  captures it. Windows only, and only when named (`--only live`), because somebody may be looking at
+  that screen. It is an ignored test and not a hook of the running app, so it measures release code
+  without a window, a tray or anybody's settings.
+- **`tray`** (`cargo test --release --lib -- --ignored --nocapture tray_page`) hides and shows a real
+  WebView2 page 50 times. The hidden page draws a new picture each time, and the window has to show
+  that one: a blank window or an old picture fails it. It notes how long each opening took and the
+  memory of the page's processes, for an empty page or for the app's own from
+  `LUMASYNC_BENCH_PAGE=http://localhost:1420` and `bun run dev:mock`. The window stands beside the
+  screens and takes no focus. Windows only, and not part of `bench.mjs`.
+
+**A number counts only from a quiet machine, and the bench decides whether it was one.** A fixed piece
+of work, the yardstick, runs between the measured ones. When its 95th percentile is more than a fifth
+above its median, or other processes took more than a tenth of the processors, the report ends in
+`NOISY` and gives no verdict. The second rule is there because a machine that is evenly busy slows
+every run alike, which the yardstick cannot see. macOS does not say how busy it is through a file, so
+there the yardstick decides alone.
+
+**Two builds are measured in turn, never one after the other.** One round of each, twenty times, and
+the difference is the median over the pairs: what slows the machine for a minute slows both. The
+script ends with 1 only when a row takes more than `--limit` times as long (1.25 by default) and the
+machine was quiet. Measuring one kind of wait after the other, while a build ran, once gave 16 ms
+against 29 for two waits that are the same.
+
+The `Load report` job (`perf.yml`) does this on the three systems: for a pull request with the label
+`perf` against its base, and every Monday for `main` against the week before. It turns red only at
+twice the time on a quiet runner, uploads the numbers, and is no required check: a shared runner is
+noise, and people learn to press "again".
+
+What the program and its page use as a whole, with windows and a tray, is `scripts/perf/app-load.mjs`
+([`debugging.md`](../debugging.md), "What the whole app costs").
+
+The bench is a child of `lighting_mode`, mounted from `src/bench/`, because the types it drives are
+private to it. A second program would see none of them, and would make a plain `cargo run` ambiguous.
+
+## What the page does at rest
+
+`mock/__tests__/restBudget.test.tsx` mounts the whole app on the mock's furnished world and lets ten
+minutes pass on a fake clock. In either window it renders nothing, asks Rust for nothing and keeps one
+timer, the next check for an update; Rust saying what it said before changes none of that. In the tray
+the statistics' poll is gone too. The 3D room draws nothing over the same ten minutes
+(`RoomView3D.test.tsx`). Nothing of the page is doubled there, so a poll, a timer or a render added
+anywhere in it fails the test. If one is meant to run at rest, it belongs in the test by name.
 
 ## The act() warning ratchet
 
@@ -164,7 +230,7 @@ before running it on a machine someone is using, put back anything a spec seeds,
 starting state. A run with real lights attached changes someone's room: before it, snapshot the
 area's lights and restore them afterwards, and turn them off on anything unexpected. A spec that
 opens the LED preview closes it again: the session hides the main window and lays a click-through
-twin over the display (`capture-and-pipeline.md`).
+twin over the display (`capture-source.md`).
 `shell.e2e.ts` asserted the app "boots into compact mode" long after boot began
 restoring the persisted mode; on a machine last left in full, the first three specs failed — and
 then the suite *repaired itself*, because the section-routing spec ends by switching back to
@@ -256,7 +322,7 @@ the harness does not fail, it just quietly agrees with you.
 | Hover, focus-within, real pointer behaviour | the dev mock in a browser — below |
 | A state that needs hardware you do not have | the dev mock |
 | What the backend actually did | the Rust log — `docs/debugging.md` and the patterns it lists |
-| A second window | a manual run, or the dev mock with `?window=<label>` |
+| A second window | a manual run, or the dev mock with `?window=<label>`, which opens the preview its windows belong to |
 | Window geometry, tray, native chrome | a manual run |
 
 ## The dev mock

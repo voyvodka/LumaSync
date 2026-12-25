@@ -39,6 +39,56 @@ for (const name of REQUIRED_COLOR_CORRECTION_EXPORTS) {
   );
 }
 
+// Rust refuses a request outside these and clamps a saved value to them, as the frontend does.
+const rustConfigCheckSource = readOrEmpty(
+  resolve(ROOT, "src-tauri/src/commands/lighting_mode/config_check.rs"),
+  "rust config_check"
+);
+const rustCorrectionSource = readOrEmpty(
+  resolve(ROOT, "src-tauri/src/commands/led_output/correction.rs"),
+  "rust led_output/correction"
+);
+/** `[min, max]` of a TS `{ min, max }` constant, or `null`. */
+function tsRange(contract, name) {
+  const m = contract.match(new RegExp(`export const ${name} = \\{ min: (-?[0-9.]+), max: (-?[0-9.]+) \\} as const;`));
+  return m ? [Number(m[1]), Number(m[2])] : null;
+}
+for (const [tsName, rustName] of [
+  ["GAMMA_RANGE", "GAMMA_RANGE"],
+  ["KELVIN_RANGE_K", "KELVIN_RANGE"],
+  ["SATURATION_RANGE", "SATURATION_RANGE"],
+  ["TINT_RANGE", "TINT_RANGE"],
+  ["DARK_THRESHOLD_RANGE", "DARK_THRESHOLD_RANGE"],
+]) {
+  const m = rustConfigCheckSource.match(new RegExp(`const ${rustName}: RangeInclusive<\\w+> = (-?[0-9.]+?)\\.\\.=(-?[0-9.]+);`));
+  const rust = m ? [Number(m[1]), Number(m[2])] : null;
+  const ts = tsRange(deviceSource, tsName);
+  check(
+    rust !== null && ts !== null && rust[0] === ts[0] && rust[1] === ts[1],
+    `${tsName} matches Rust ${rustName} (${ts?.join("..")})`,
+    `${tsName} DRIFT: Rust ${rustName} ${rust?.join("..") ?? "not found"} vs device.ts ${ts?.join("..") ?? "not found"}`
+  );
+}
+{
+  const rust = readOrEmpty(resolve(ROOT, "src-tauri/src/commands/lighting_mode/config.rs"), "rust lighting config")
+    .match(/const OUTPUT_DELAY_RANGE_MS: \(u16, u16\) = \((\d+), (\d+)\);/)?.slice(1, 3).map(Number);
+  const ts = tsRange(readOrEmpty(resolve(ROOT, "src/shared/contracts/mode.ts"), "mode"), "OUTPUT_DELAY_RANGE_MS");
+  check(
+    rust !== undefined && ts !== null && rust[0] === ts[0] && rust[1] === ts[1],
+    `OUTPUT_DELAY_RANGE_MS matches Rust (${ts?.join("..")})`,
+    `OUTPUT_DELAY_RANGE_MS DRIFT: Rust ${rust?.join("..") ?? "not found"} vs mode.ts ${ts?.join("..") ?? "not found"}`
+  );
+}
+{
+  const rust = rustCorrectionSource.match(/const DEFAULT_DARK_THRESHOLD: f32 = ([0-9.]+);/)?.[1];
+  const ts = deviceSource.match(/export const DEFAULT_DARK_THRESHOLD = ([0-9.]+);/)?.[1];
+  check(
+    rust !== undefined && ts !== undefined && Number(rust) === Number(ts),
+    `DEFAULT_DARK_THRESHOLD matches Rust (${ts})`,
+    `DEFAULT_DARK_THRESHOLD DRIFT: Rust ${rust ?? "not found"} vs device.ts ${ts ?? "not found"}`
+  );
+}
+
 console.log("\n[ Device LED chip type (v1.5 G3) ]");
 checkEnumParity("LedChipType", "LED_CHIP_TYPE");
 check(
@@ -46,6 +96,26 @@ check(
   "LedChipType type exported",
   "MISSING LedChipType type"
 );
+
+console.log("\n[ Device white tone and serial speeds ]");
+checkEnumParity("LedWhiteTone", "LED_WHITE_TONE");
+{
+  const numbers = (m) => (m ? m[1].split(",").map((n) => Number(n.trim().replaceAll("_", ""))).filter((n) => n > 0) : []);
+  const rust = numbers(rustWireSource.match(/pub const SERIAL_BAUD_RATES: \[u32; \d+\] = \[([^\]]+)\];/));
+  const ts = numbers(deviceSource.match(/export const SERIAL_BAUD_RATES = \[([^\]]+)\] as const;/));
+  check(
+    rust.length > 0 && rust.join(",") === ts.join(","),
+    `SERIAL_BAUD_RATES matches Rust in order (${ts.join(" ")})`,
+    `SERIAL_BAUD_RATES DRIFT:\n     Rust: ${rust.join(" ")}\n     TS  : ${ts.join(" ")}`
+  );
+  const rustDefault = rustWireSource.match(/pub const DEFAULT_SERIAL_BAUD: u32 = ([0-9_]+);/)?.[1].replaceAll("_", "");
+  const tsDefault = deviceSource.match(/export const DEFAULT_SERIAL_BAUD: SerialBaud = (\d+);/)?.[1];
+  check(
+    rustDefault !== undefined && rustDefault === tsDefault,
+    `DEFAULT_SERIAL_BAUD matches Rust (${tsDefault})`,
+    `DEFAULT_SERIAL_BAUD DRIFT: Rust ${rustDefault ?? "not found"} vs device.ts ${tsDefault ?? "not found"}`
+  );
+}
 
 console.log("\n[ Device advertised firmware profile (v1.5 H4) ]");
 check(
@@ -297,7 +367,8 @@ const rustHealthSteps = [
     [...stripComments(rustHealthSource).matchAll(/step:\s*"([A-Z][A-Z0-9_]*)"/g)].map((m) => m[1])
   ),
 ].sort();
-const EXPECTED_HEALTH_STEP_COUNT = 5;
+// 5 → 6: SPEED, which listens at a picked speed in place of HANDSHAKE.
+const EXPECTED_HEALTH_STEP_COUNT = 6;
 check(
   rustHealthSteps.length === EXPECTED_HEALTH_STEP_COUNT,
   `harvested exactly ${EXPECTED_HEALTH_STEP_COUNT} health steps from device_connection.rs`,

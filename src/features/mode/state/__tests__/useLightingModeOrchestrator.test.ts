@@ -38,6 +38,12 @@ vi.mock("../../lightingRuntimeEventsApi", () => ({
 let health: RuntimeHealth = NO_RUNTIME_HEALTH_ISSUES;
 vi.mock("@/features/telemetry/runtimeHealthSource", () => ({ readRuntimeHealth: () => health }));
 
+let windowVisible = true;
+vi.mock("@/features/shell/windowVisibility", () => ({
+  isWindowVisible: () => windowVisible,
+  subscribeWindowVisible: () => () => {},
+}));
+
 vi.mock("../../captureApi", () => ({
   getScreenCapturePermission: () => getScreenCapturePermissionMock(),
 }));
@@ -127,6 +133,7 @@ describe("useLightingModeOrchestrator", () => {
     vi.clearAllMocks();
     pushSnapshot = null;
     health = NO_RUNTIME_HEALTH_ISSUES;
+    windowVisible = true;
     revision = 0;
     vi.spyOn(console, "error").mockImplementation(() => {});
     getLightingRuntimeMock.mockResolvedValue(snapshot());
@@ -787,6 +794,49 @@ describe("useLightingModeOrchestrator", () => {
       await settle(view);
       await waitFor(() => expect(view.result.current.lastOutcome?.requestId).toBe(2));
 
+      expect(view.result.current.startFailedNotice).toBeNull();
+    });
+
+    it.each([
+      [AMBILIGHT_CAPTURE_REASON.PERMISSION_DENIED, CAPTURE_FAILURE_BUCKET.PERMISSION],
+      // No screen was connected for the first minute: nothing else ever says why the lights are off.
+      [AMBILIGHT_CAPTURE_REASON.MONITOR_NOT_FOUND, CAPTURE_FAILURE_BUCKET.DISPLAY],
+    ])("says why the mode the app came up with ended without a picture (%s)", async (details, bucket) => {
+      const { view, onRequireCalibration } = mount();
+      await settle(view);
+
+      publish(
+        snapshot({
+          lastOutcome: outcomeOf(6, "boot", "OUTPUTS_START_FAILED", {
+            applyStatus: { code: "AMBILIGHT_MODE_START_FAILED", message: "", details },
+          }),
+        }),
+      );
+
+      expect(view.result.current.startFailedNotice?.bucket).toBe(bucket);
+      expect(onRequireCalibration).not.toHaveBeenCalled();
+    });
+
+    it("keeps that answer for a window nobody sees yet, until a start goes through", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      windowVisible = false;
+      const { view } = mount();
+      await settle(view);
+      const noDisplay: Partial<ApplyOutputsOutcome> = {
+        applyStatus: {
+          code: "AMBILIGHT_MODE_START_FAILED",
+          message: "",
+          details: AMBILIGHT_CAPTURE_REASON.MONITOR_NOT_FOUND,
+        },
+      };
+
+      publish(snapshot({ lastOutcome: outcomeOf(6, "boot", "OUTPUTS_START_FAILED", noDisplay) }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(view.result.current.startFailedNotice?.bucket).toBe(CAPTURE_FAILURE_BUCKET.DISPLAY);
+
+      publish(running({ kind: "ambilight" }, { lastOutcome: outcomeOf(7, "tray", "OUTPUTS_APPLIED") }));
       expect(view.result.current.startFailedNotice).toBeNull();
     });
 

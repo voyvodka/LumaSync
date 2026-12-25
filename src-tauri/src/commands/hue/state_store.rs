@@ -30,9 +30,10 @@ use log::error;
 use serde::{Deserialize, Serialize};
 
 use super::credential_store::REDACTED;
-use super::frame::{HueAreaChannel, HueColorSender, HueMotion, HueRgb};
+use super::frame::{HueAreaChannel, HueColorSender, HueMotion, HueRgb, HueSolidColor};
 use super::light_restore::HueLightRestore;
 use super::sender::{is_shutdown_signaled, DeactivateToken, ShutdownSignal};
+use crate::commands::ambilight_capture::{LatestFrame, WorkerWake};
 
 // ---------------------------------------------------------------------------
 // Retry policy tunables (consumed by retry.rs)
@@ -150,15 +151,6 @@ pub struct HueChannelPlacementOverride {
     /// `z` is kept then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub position_z: Option<f32>,
-}
-
-/// A Solid mode's colour as the lights get it, colour correction applied.
-#[derive(Clone, Debug)]
-pub(crate) struct HueSolidColor {
-    pub(crate) r: u8,
-    pub(crate) g: u8,
-    pub(crate) b: u8,
-    pub(crate) brightness: f32,
 }
 
 /// Evidence collected before a stream-lifecycle transition is allowed to
@@ -375,6 +367,7 @@ pub struct HueActiveOutputContext {
 pub struct HueOutputLive {
     generation: AtomicU64,
     slot: Mutex<HueOutputSlot>,
+    wake: WorkerWake,
 }
 
 #[derive(Debug, Default)]
@@ -393,9 +386,7 @@ impl HueOutputSlot {
             return Err("HUE_COLOR_APPLY_SKIPPED_NO_LIGHTS");
         }
         if let Some(color) = &self.solid {
-            context
-                .color_sender
-                .try_send(color.r, color.g, color.b, color.brightness);
+            color.send_to(&context.color_sender);
         }
         Ok(())
     }
@@ -409,7 +400,14 @@ impl HueOutputLive {
         Arc::new(Self {
             generation: AtomicU64::new(0),
             slot: Mutex::default(),
+            wake: WorkerWake::default(),
         })
+    }
+
+    /// Every stream that comes or goes from here on wakes the worker that waits on `slot`. One that
+    /// goes too: its sender cannot exit before the worker lets go of its handle.
+    pub(crate) fn wakes(&self, slot: Option<&Arc<LatestFrame>>) {
+        self.wake.attach(slot);
     }
 
     /// Production writes go through `HueRuntimeOwner::set_active_stream`.
@@ -425,6 +423,7 @@ impl HueOutputLive {
             replaced
         };
         drop(replaced);
+        self.wake.poke();
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HueOutputSlot> {

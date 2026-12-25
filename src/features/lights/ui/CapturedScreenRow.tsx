@@ -16,7 +16,15 @@ export function CapturedScreenRow() {
   if (captured === null || captured.displays.length < 2) return null;
   return (
     <StageRow className={styles.row} label={t("calibration:setup.displayLabel")}>
-      <DisplayMenu look="box" displays={captured.displays} selectedId={captured.selected.id} busy={false} onSelect={choose} />
+      <DisplayMenu
+        look="box"
+        displays={captured.displays}
+        selectedId={captured.selected?.id}
+        followsMain={captured.followsMain}
+        missing={captured.missing}
+        busy={false}
+        onSelect={choose}
+      />
     </StageRow>
   );
 }

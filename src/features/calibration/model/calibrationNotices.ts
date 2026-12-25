@@ -1,4 +1,4 @@
-import { OVERLAY_NO_DISPLAY, type DisplayTargetBlockedCode } from "@/shared/contracts/display";
+import { DISPLAY_OVERLAY_STATUS, OVERLAY_NO_DISPLAY, type DisplayTargetBlockedCode } from "@/shared/contracts/display";
 import { LED_TEST_STATUS, type LedTestStatusCode } from "@/shared/contracts/preview";
 import type { TranslationKey } from "@/features/i18n/catalogue";
 
@@ -15,6 +15,7 @@ export interface CalibrationNotice {
 // Literal keys, not a template: the orphan ratchet reads source text.
 export const CALIBRATION_NOTICE_KEYS = {
   overlayNoDisplay: "calibration:overlay.errors.overlayNoDisplay",
+  overlayDisplayGone: "calibration:overlay.errors.overlayDisplayGone",
   overlayOpenFailed: "calibration:overlay.errors.overlayOpenFailed",
   testPatternBlocked: "calibration:overlay.errors.testPatternBlocked",
   testPatternNoCalibration: "calibration:overlay.errors.testPatternNoCalibration",
@@ -41,6 +42,9 @@ export function overlayBlockedNotice(
   code: DisplayTargetBlockedCode | null,
   reason: string | null,
 ): CalibrationNotice {
+  if (code === DISPLAY_OVERLAY_STATUS.DISPLAY_NOT_FOUND) {
+    return { key: CALIBRATION_NOTICE_KEYS.overlayDisplayGone, detail: null };
+  }
   return {
     key:
       code === OVERLAY_NO_DISPLAY

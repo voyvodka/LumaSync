@@ -5,14 +5,17 @@
 use serde_json::json;
 use tauri::async_runtime::block_on;
 
+use super::gone_output_tests::wait_until;
 use super::outputs::{
-    apply_outputs_with, away_with, prepare_away, ApplyOutputsRequest, ApplyOutputsResult, AwayEdge,
+    apply_outputs_with, away_with, drop_local_output, lapse_return_wait, output_connected,
+    prepare_away, ApplyOutputsRequest, ApplyOutputsResult, AwayEdge, ConnectedBy, Gone,
     LightingOrigin,
 };
-use super::snapshot::OutputTarget;
-use super::test_support::{Rig, RigSetup};
+use super::snapshot::{LightingPhase, OutputTarget, UsbHeldOutReason};
+use super::test_support::{calibration, Rig, RigSetup, PORT};
 use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload};
 use crate::commands::hue::light_restore::HueLightsAfterStop;
+use crate::commands::local_outputs::UsbOutputPlan;
 
 use OutputTarget::{Hue, Usb};
 
@@ -246,4 +249,237 @@ fn a_choice_still_starting_when_the_user_leaves_is_saved() {
     let _ = block_on(starting);
     block_on(leave.run(&rig.handle())).expect("the leave resolves");
     assert_eq!(rig.running().kind, LightingModeKind::Off);
+}
+
+// ---------------------------------------------------------------------------
+// A strip that wakes later than its user
+// ---------------------------------------------------------------------------
+
+fn on_the_strip(targets: &[OutputTarget]) -> Rig {
+    let rig = Rig::new(RigSetup::default());
+    choose(&rig, ambilight(), Some(targets));
+    away(&rig, AwayEdge::Leave);
+    rig.log.clear();
+    rig
+}
+
+fn strip_connects(rig: &Rig) {
+    rig.set_serial_connected(true);
+    output_connected(
+        &rig.handle(),
+        &UsbOutputPlan::Serial(PORT.to_string()),
+        ConnectedBy::Itself,
+    );
+}
+
+/// The port watcher has called it lost.
+fn strip_goes(rig: &Rig) {
+    rig.set_serial_connected(false);
+    block_on(drop_local_output(&rig.handle(), Gone::Unplugged)).expect("the unplug resolves");
+}
+
+fn lit_on(rig: &Rig, targets: &[OutputTarget]) {
+    wait_until("the lights did not come back", || {
+        let shown = rig.state().snapshot.read();
+        shown.mode.kind == LightingModeKind::Ambilight && shown.active_targets == targets
+    });
+}
+
+fn held_out(rig: &Rig) -> Option<UsbHeldOutReason> {
+    rig.state().snapshot.read().usb_held_out_reason
+}
+
+#[test]
+fn a_strip_that_is_not_there_yet_on_the_return_lights_when_it_is() {
+    let rig = on_the_strip(&[Usb]);
+    rig.set_serial_connected(false);
+
+    away(&rig, AwayEdge::Return);
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+    assert!(rig.state().outputs.waits_for_a_strip());
+    assert_eq!(held_out(&rig), None, "it is only late");
+
+    strip_connects(&rig);
+    lit_on(&rig, &[Usb]);
+}
+
+#[test]
+fn a_late_strip_joins_the_hue_the_return_already_lit() {
+    let rig = on_the_strip(&[Usb, Hue]);
+    rig.set_serial_connected(false);
+
+    away(&rig, AwayEdge::Return);
+    lit_on(&rig, &[Hue]);
+
+    strip_connects(&rig);
+    lit_on(&rig, &[Usb, Hue]);
+}
+
+/// The port watcher slept too, so for some seconds the list still names a strip that is gone.
+#[test]
+fn a_strip_the_list_still_names_after_the_wake_is_waited_for_too() {
+    let rig = on_the_strip(&[Usb]);
+    rig.fail_usb_writes(usize::MAX);
+
+    away(&rig, AwayEdge::Return);
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+    assert!(rig.state().outputs.waits_for_a_strip());
+
+    strip_goes(&rig);
+    rig.fail_usb_writes(0);
+    assert!(rig.state().outputs.waits_for_a_strip(), "still waited for");
+    strip_connects(&rig);
+    lit_on(&rig, &[Usb]);
+}
+
+/// It never left the list, and only the first open came too early.
+#[test]
+fn a_strip_that_would_not_start_after_the_wake_is_asked_once_more() {
+    let rig = on_the_strip(&[Usb]);
+    rig.state()
+        .outputs
+        .set_output_retry_wait(std::time::Duration::from_millis(20));
+    rig.fail_usb_writes(1);
+
+    away(&rig, AwayEdge::Return);
+    lit_on(&rig, &[Usb]);
+
+    // One that fails again waits for a connect, and is not asked for ever.
+    away(&rig, AwayEdge::Leave);
+    rig.fail_usb_writes(usize::MAX);
+    rig.log.clear();
+    away(&rig, AwayEdge::Return);
+    let failures = || {
+        let events = rig.log.events();
+        events.iter().filter(|e| *e == "usb:write-failed").count()
+    };
+    wait_until("it was not asked again", || failures() >= 2);
+    wait_until("the second try did not end", || {
+        rig.state().outputs.waits_for_a_strip()
+            && rig.state().snapshot.read().phase == LightingPhase::Idle
+    });
+    let asked = failures();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(failures(), asked);
+}
+
+/// The start went through on a port the system had not yet let go of.
+#[test]
+fn a_strip_lost_just_after_the_return_lights_again_when_it_is_back() {
+    let rig = on_the_strip(&[Usb]);
+    away(&rig, AwayEdge::Return);
+    lit_on(&rig, &[Usb]);
+
+    strip_goes(&rig);
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+    assert_eq!(held_out(&rig), None, "it is only late");
+
+    strip_connects(&rig);
+    lit_on(&rig, &[Usb]);
+}
+
+#[test]
+fn a_strip_that_never_comes_back_is_said_once_the_wait_is_over() {
+    let rig = on_the_strip(&[Usb]);
+    rig.seed(json!({ "ledStrips": [{
+        "id": "strip-1",
+        "enabled": true,
+        "transport": { "kind": "serial", "portName": PORT },
+        "hardware": {},
+        "layout": calibration(),
+    }] }));
+    rig.set_serial_connected(false);
+    away(&rig, AwayEdge::Return);
+    let since = rig.state().outputs.waits_for_a_strip_since();
+
+    lapse_return_wait(&rig.handle(), since.expect("it is waited for"));
+
+    assert_eq!(held_out(&rig), Some(UsbHeldOutReason::UnpluggedLightsOff));
+    assert!(!rig.state().outputs.waits_for_a_strip());
+    // Hours later it is a strip that was plugged in, and the lights are off.
+    strip_connects(&rig);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+}
+
+/// `usb` is a fresh install's default. Someone with Hue alone has no strip to plug in again, whatever
+/// kept Hue from coming back.
+#[test]
+fn a_strip_nobody_ever_added_is_not_called_unplugged_after_a_return() {
+    let rig = Rig::new(RigSetup {
+        serial_connected: false,
+        state: json!({
+            "ledStrips": [],
+            "lastOutputTargets": ["usb", "hue"],
+            "lightingMode": { "kind": "solid", "solid": { "r": 9, "g": 9, "b": 9, "brightness": 1.0 } },
+        }),
+        ..RigSetup::default()
+    });
+    let launch = ApplyOutputsRequest {
+        mode: None,
+        targets: None,
+        origin: LightingOrigin::Boot,
+    };
+    block_on(apply_outputs_with(&rig.handle(), launch)).expect("the launch resolves");
+    assert_eq!(rig.running().kind, LightingModeKind::Solid);
+    away(&rig, AwayEdge::Leave);
+    rig.hue.script_starts(&["CONFIG_NOT_READY_GATE_BLOCKED"]);
+    away(&rig, AwayEdge::Return);
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+
+    if let Some(since) = rig.state().outputs.waits_for_a_strip_since() {
+        lapse_return_wait(&rig.handle(), since);
+    }
+
+    assert_eq!(held_out(&rig), None);
+}
+
+/// Another program holds the port: reconnecting the strip would not help.
+#[test]
+fn a_strip_that_is_there_and_never_started_is_not_called_unplugged() {
+    let rig = on_the_strip(&[Usb]);
+    let wait = std::time::Duration::from_millis(20);
+    rig.state().outputs.set_output_retry_wait(wait);
+    rig.fail_usb_writes(usize::MAX);
+    away(&rig, AwayEdge::Return);
+    let since = || rig.state().outputs.waits_for_a_strip_since();
+    let first = since().expect("it is waited for");
+    wait_until("it was not asked again", || {
+        since().is_some_and(|since| since != first)
+            && rig.state().snapshot.read().phase == LightingPhase::Idle
+    });
+
+    let last = since().expect("it is waited for");
+    lapse_return_wait(&rig.handle(), last);
+
+    assert_eq!(held_out(&rig), None);
+    let outcome = last_outcome(&rig);
+    assert_eq!(outcome["origin"], json!("boot"));
+    assert_eq!(outcome["requestId"], json!(last));
+    assert_eq!(outcome["status"]["code"], json!("OUTPUTS_START_FAILED"));
+    let apply = &outcome["outcome"]["applyStatus"];
+    assert_eq!(apply["code"], json!("AMBILIGHT_MODE_START_FAILED"));
+    let reason = apply["details"].as_str().expect("a reason");
+    assert!(reason.starts_with("LED_OUTPUT_WRITE_FAILED"), "{reason}");
+}
+
+/// Locked again before the hub was awake.
+#[test]
+fn a_lock_during_the_wait_keeps_the_mode_for_the_next_return() {
+    let rig = on_the_strip(&[Usb]);
+    rig.set_serial_connected(false);
+    away(&rig, AwayEdge::Return);
+
+    assert!(away(&rig, AwayEdge::Leave).is_some());
+    assert!(!rig.state().outputs.waits_for_a_strip());
+    strip_connects(&rig);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(rig.running().kind, LightingModeKind::Off, "nobody is there");
+
+    rig.log.clear();
+    away(&rig, AwayEdge::Return);
+    lit_on(&rig, &[Usb]);
+    let events = rig.log.events();
+    let lit = events.iter().filter(|e| e.starts_with("mode:ambilight"));
+    assert_eq!(lit.count(), 1, "{events:?}");
 }

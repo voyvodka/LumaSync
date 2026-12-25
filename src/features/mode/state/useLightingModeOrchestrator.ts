@@ -172,13 +172,14 @@ export function useLightingModeOrchestrator({
   // silently lying about state. Banner auto-dismisses; user can retry by toggling.
   const { notice: stopFailedNotice, set: setStopFailedNotice } =
     useExpiringNotice<HueRuntimeTarget[]>(STOP_FAILED_NOTICE_MS);
-  // Raised by a choice's reply and by the boot restore — which filters the
-  // display bucket out, so a launch against an unplugged display must not toast.
+  // Raised by a choice's reply, by the boot restore — whose own reply filters the display bucket out,
+  // so a launch against an unplugged display must not toast — and by a launch that ended later, when
+  // the window can still be in the tray: its time runs only while it is seen.
   // Permission is a condition, not an event: it clears when the permission
   // comes back or a start succeeds, never on a timer.
   const { notice: startFailedNotice, set: setStartFailedNotice } = useExpiringNotice<CaptureFailureNotice>(
     START_FAILED_NOTICE_MS,
-    { expires: (notice) => !isPermissionNotice(notice) },
+    { expires: (notice) => !isPermissionNotice(notice), visibility: MAIN_WINDOW },
   );
   // The busy notice describes a wait still under way; the retry replaces or clears it.
   const { notice: hueLeftOutNotice, set: setHueLeftOutNotice } = useExpiringNotice<HueLeftOutReason>(
@@ -326,10 +327,10 @@ export function useLightingModeOrchestrator({
         }
         return;
       }
-      // A start went through, so a permission notice — including the one the
-      // advisory probe raised for this very start — no longer holds.
+      // A start went through, so no failed one holds any more — the permission notice the advisory
+      // probe raised for this very start included.
       if (isOutputsApplied(result) && runningKind !== LIGHTING_MODE_KIND.OFF) {
-        setStartFailedNotice(withoutPermissionNotice);
+        setStartFailedNotice(null);
       }
     },
     [
@@ -366,6 +367,8 @@ export function useLightingModeOrchestrator({
     if (outcome === null || outcome.requestId <= handled) return;
     handledOutcomeRef.current = outcome.requestId;
     if (outcome.origin === LIGHTING_ORIGIN.USER) return;
+    // Of a launch only an ending long after its own reply comes this way, so `boot` is not said: what
+    // that keeps quiet, a display that is not there yet, is then why the lights are off.
     readAnswer(outcome, snapshot.mode.kind, { remote: true });
   }, [snapshot, readAnswer]);
 

@@ -2559,9 +2559,12 @@ dependencies = [
  "tauri-plugin-window-state",
  "tokio",
  "uuid",
+ "webview2-com",
+ "windows 0.62.2",
  "windows-capture",
  "windows-sys 0.101.0",
  "xcap",
+ "xcb",
 ]
 
 [[package]]
