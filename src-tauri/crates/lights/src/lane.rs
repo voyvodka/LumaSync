@@ -31,16 +31,19 @@ pub struct Picture<'a> {
     pub rounding: Rounding,
     /// It jumped: no fade.
     pub cut: bool,
+    /// It is a new picture, and the worker sends it before its beat. A step of a glide never is.
+    pub ahead: bool,
 }
 
 impl<'a> Picture<'a> {
-    /// One that was drawn: it arrives as it is.
+    /// One that was drawn: it arrives as it is, on the beat.
     pub fn drawn(light: &'a [[f32; 3]]) -> Self {
         Self {
             light,
             level: 1.0,
             rounding: Rounding::Drawn,
             cut: false,
+            ahead: false,
         }
     }
 }
@@ -57,10 +60,13 @@ pub struct Lane<D: Driver> {
     /// A picture that has not been sent yet, and whether it jumped.
     fresh: bool,
     cut: bool,
+    ahead: bool,
     repeats: u8,
     seq: u8,
     /// No frame leaves before this.
     free_at: Duration,
+    /// And one that is ahead of the beat not before this, which is never later: [`Pace::closest`].
+    early_at: Duration,
     sent_at: Option<Duration>,
     /// When the last pictures that differed came: the next is expected a gap later.
     posted: [Option<Duration>; 3],
@@ -97,9 +103,11 @@ impl<D: Driver> Lane<D> {
             now,
             fresh: false,
             cut: false,
+            ahead: false,
             repeats: 0,
             seq,
             free_at: now,
+            early_at: now,
             sent_at: None,
             posted: [None; 3],
             owed: VecDeque::new(),
@@ -145,6 +153,7 @@ impl<D: Driver> Lane<D> {
             self.repeats = REPEATS;
             self.posted = [Some(now), self.posted[0], self.posted[1]];
         }
+        self.ahead |= picture.ahead && self.fresh;
     }
 
     /// The end: black, as long as the last picture was, whatever the layout says by now.
@@ -210,10 +219,7 @@ impl<D: Driver> Lane<D> {
         if !self.takes_one() {
             self.question(now);
         }
-        let rest = self.out.rests();
-        if rest > Duration::ZERO {
-            self.free_at = self.free_at.max(now + rest);
-        }
+        self.rest_from(now);
         let held = self.held_until(now);
         let check_at = self.pace.check.map(|_| self.check_at);
         let wake = [self.due(gap), check_at].into_iter().flatten();
@@ -247,6 +253,15 @@ impl<D: Driver> Lane<D> {
     pub fn wrote(&mut self, now: Duration) {
         if now > self.free_at + self.pace.gap {
             self.free_at = now + self.pace.gap;
+            self.early_at = self.free_at;
+        }
+    }
+
+    fn rest_from(&mut self, now: Duration) {
+        let rest = self.out.rests();
+        if rest > Duration::ZERO {
+            self.free_at = self.free_at.max(now + rest);
+            self.early_at = self.early_at.max(now + rest);
         }
     }
 
@@ -311,19 +326,28 @@ impl<D: Driver> Lane<D> {
         self.fresh = false;
         self.cut = false;
         self.sent_at = Some(now);
-        // A rate keeps its slots when a wake is late; a floor counts from the send.
-        let slot = if !self.pace.hard && now <= self.free_at + gap / 4 {
+        // A rate keeps its slots when a wake is late; a floor counts from the send, and so does the beat
+        // after a picture that went ahead of it.
+        let early = now < self.free_at;
+        let slot = if !early && !self.pace.hard && now <= self.free_at + gap / 4 {
             self.free_at
         } else {
             now
         };
         self.free_at = slot + gap;
+        self.ahead = false;
+        // A silent light gets its picture a second, new or not.
+        let closest = self.pace.closest.filter(|_| gap == self.pace.gap);
+        self.early_at = closest.map_or(self.free_at, |closest| self.free_at.min(now + closest));
         if self.pace.in_flight.is_some() {
             self.owed.push_back((self.seq, now));
         }
     }
 
     fn due(&self, gap: Duration) -> Option<Duration> {
+        if self.fresh && self.ahead {
+            return Some(self.early_at);
+        }
         let due = if self.fresh {
             self.free_at
         } else if self.repeats > 0 {
@@ -344,6 +368,9 @@ impl<D: Driver> Lane<D> {
 
     /// A repeat gives way to a picture that is due; it would make that one a whole gap late.
     fn repeat_at(&self, plain: Duration, gap: Duration) -> Duration {
+        // Who sends some ahead of the beat sends the others on it, a gap after the last and a little late.
+        let on_the_beat = self.posted[0].filter(|_| self.pace.closest.is_some());
+        let plain = on_the_beat.map_or(plain, |last| plain.max(last + gap + DUE_GRACE));
         match self.expected() {
             Some(due) if plain <= due + DUE_GRACE && plain + gap > due + DUE_SLACK => {
                 due + DUE_GRACE

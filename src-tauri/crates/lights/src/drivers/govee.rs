@@ -376,6 +376,7 @@ impl Driver for Govee {
             pace: Pace {
                 gap: ms(gap.unwrap_or(GAP)),
                 hard: false,
+                closest: None,
                 refresh: ms(500),
                 check: Some(secs(5)),
                 in_flight: None,

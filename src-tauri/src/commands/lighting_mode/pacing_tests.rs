@@ -2,14 +2,21 @@
 
 use std::time::{Duration, Instant};
 
+use lights::driver::{Driver, Link, Outcome, Request, Setup, Trouble};
+use lights::drivers::wled::Wled;
+use lights::lane::{Lane, Picture};
+use serde_json::{json, Value};
+
 use super::pacing::{
-    capture_interval_for, AmbilightWorkerQualityState, SerialSendBudget, StripRate,
+    capture_interval_for, AmbilightWorkerQualityState, SerialSendBudget, StripPace, StripRate,
 };
+use super::usb_output::UsbOutputPlan;
 use crate::commands::ambilight_capture::DEFAULT_CAPTURE_INTERVAL;
 use crate::commands::led_output::{
     link_pacing, FirmwareProfile, LedChipType, LedWhiteTone, StripWire, SERIAL_BAUD_RATES,
 };
 use crate::commands::runtime_quality::RuntimeQualityConfig;
+use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
 
 // -----------------------------------------------------------------------
 // SerialSendBudget — the clamp to the link
@@ -356,4 +363,80 @@ fn two_strips_keep_their_own_send_gates_for_ten_minutes() {
         sends[0].len(),
         sends[1].len()
     );
+}
+
+// -----------------------------------------------------------------------
+// The driver crate's lane behind this beat
+// -----------------------------------------------------------------------
+
+/// A WLED device that says how many LEDs it has.
+struct Panel(u16);
+
+impl Link for Panel {
+    fn send(&mut self, _: &[u8]) -> Outcome<()> {
+        Ok(())
+    }
+    fn hear(&mut self, _: Duration) -> Outcome<Vec<u8>> {
+        Err(Trouble::Silent)
+    }
+    fn request(&mut self, _: Request) -> Outcome<(u16, Value)> {
+        Ok((200, json!({ "leds": { "count": self.0 } })))
+    }
+    fn pause(&mut self, _: Duration) -> Outcome<()> {
+        Ok(())
+    }
+    fn fresh(&mut self) -> u8 {
+        0
+    }
+}
+
+/// The driver crate has a beat of its own. Behind this one it must hold nothing back: what a strip's turn
+/// brings leaves then and there, ahead of the beat or on it, with wakes up to 3 ms late.
+#[test]
+fn a_wled_driver_sends_with_every_turn_of_its_strip() {
+    let ms = Duration::from_millis;
+    for leds in [60u16, 300, 600] {
+        for every in [33u64, 17, 10] {
+            let look = Wled::look(&mut Panel(leds), &Setup::default()).expect("it answers");
+            let mut lane = Lane::<Wled>::new(look, 0, Duration::ZERO);
+            let device = WledSinkConfig {
+                ip: std::net::Ipv4Addr::LOCALHOST,
+                port: 4048,
+                led_count: leds,
+                protocol: WledProtocol::Ddp,
+            };
+            let mut pace = StripPace::of(&UsbOutputPlan::Wled(device), leds, StripWire::default());
+            let started = Instant::now();
+            let mut late = 0;
+            let (mut wake, mut beat, mut turns) = (ms(0), started, 0u32);
+            for at in (0..20_000).map(ms) {
+                let now = started + at;
+                if (at.as_millis() as u64).is_multiple_of(every) {
+                    pace.note_new_picture();
+                    wake = wake.min(at);
+                }
+                if at < wake {
+                    // The lane's own wake, for a repeat: none may leave while the strip is served.
+                    assert!(lane.step(at).0.packets().is_empty(), "{at:?}");
+                    continue;
+                }
+                if pace.take_turn(now) {
+                    let ahead = now < beat;
+                    beat = pace.due(now);
+                    turns += 1;
+                    let light = vec![[(turns % 250) as f32 / 255.0; 3]; usize::from(leds)];
+                    let picture = Picture {
+                        ahead,
+                        ..Picture::drawn(&light)
+                    };
+                    lane.post(&picture, at);
+                    let sent = !lane.step(at).0.packets().is_empty();
+                    assert!(sent, "{leds} LEDs, every {every} ms: held back at {at:?}");
+                }
+                late = (late * 7 + 3) % 11;
+                wake = pace.due(now) - started + ms(late % 4);
+            }
+            assert!(turns > 1200, "{turns} in 20 s");
+        }
+    }
 }

@@ -191,6 +191,7 @@ impl Driver for Yeelight {
             pace: Pace {
                 gap: ms(50),
                 hard: false,
+                closest: None,
                 refresh: secs(1),
                 check: Some(secs(5)),
                 in_flight: None,

@@ -43,6 +43,10 @@ pub struct Said {
 /// The [`Driver`] of a [`Kit`].
 pub struct Serial<K>(PhantomData<K>);
 
+/// One WS2812B or SK6812 LED takes this long to be told its colour, and a controller hands them over
+/// one by one.
+pub const SHOWS_A_LED_IN: Duration = Duration::from_micros(30);
+
 /// How long the cable is busy with this many bytes, at ten bits a byte. 2 % more, so that an adapter
 /// that clocks a little slow builds no backlog.
 pub fn wire_time(bytes: usize, baud: u32) -> Duration {
@@ -97,6 +101,7 @@ impl<K: Kit> Driver for Serial<K> {
             pace: Pace {
                 gap: wire_time(packet.len(), setup.baud.unwrap_or(baud)),
                 hard: true,
+                closest: None,
                 refresh: K::REFRESH,
                 check: None,
                 in_flight: None,

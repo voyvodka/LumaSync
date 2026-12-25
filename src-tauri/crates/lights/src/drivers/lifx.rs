@@ -595,6 +595,7 @@ impl Driver for Lifx {
             pace: Pace {
                 gap: ms(gap),
                 hard: false,
+                closest: None,
                 refresh: secs(1),
                 check: Some(secs(5)),
                 in_flight: Some((2, ms(250))),

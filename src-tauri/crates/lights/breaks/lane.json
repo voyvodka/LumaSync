@@ -131,5 +131,54 @@
     "find": "now.max(at + DOUBT_AGAIN)",
     "put": "now.max(at)",
     "test": "lane"
+  },
+  {
+    "rule": "a new picture may go ahead of the beat",
+    "file": "src/lane.rs",
+    "find": "if self.fresh && self.ahead {",
+    "put": "if self.fresh && self.ahead && self.pace.hard {",
+    "test": "lane"
+  },
+  {
+    "rule": "a step of a glide never goes ahead of the beat",
+    "file": "src/lane.rs",
+    "find": "picture.ahead && self.fresh",
+    "put": "self.fresh",
+    "test": "lane"
+  },
+  {
+    "rule": "the beat starts again from an early picture",
+    "file": "src/lane.rs",
+    "find": "let early = now < self.free_at;",
+    "put": "let early = false;",
+    "test": "lane"
+  },
+  {
+    "rule": "an early picture never comes later than any other",
+    "file": "src/lane.rs",
+    "find": "self.free_at.min(now + closest)",
+    "put": "now + closest",
+    "test": "lane"
+  },
+  {
+    "rule": "a write that hung holds an early picture too",
+    "file": "src/lane.rs",
+    "find": "            self.early_at = self.free_at;\n",
+    "put": "",
+    "test": "lane"
+  },
+  {
+    "rule": "a silent light gets no early picture",
+    "file": "src/lane.rs",
+    "find": "self.pace.closest.filter(|_| gap == self.pace.gap)",
+    "put": "self.pace.closest",
+    "test": "lane"
+  },
+  {
+    "rule": "a repeat gives way to the worker's next picture",
+    "file": "src/lane.rs",
+    "find": "plain.max(last + gap + DUE_GRACE)",
+    "put": "plain.max(last)",
+    "test": "lane"
   }
 ]

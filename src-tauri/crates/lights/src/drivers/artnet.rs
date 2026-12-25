@@ -187,6 +187,7 @@ impl Driver for ArtNet {
             pace: Pace {
                 gap,
                 hard: true,
+                closest: None,
                 refresh: ms(900),
                 check: Some(secs(3)),
                 in_flight: None,

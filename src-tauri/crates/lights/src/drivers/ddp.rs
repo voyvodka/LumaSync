@@ -118,6 +118,7 @@ impl Driver for Ddp {
             pace: Pace {
                 gap: GAP,
                 hard: false,
+                closest: None,
                 refresh: secs(1),
                 check: None,
                 in_flight: None,

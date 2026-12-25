@@ -403,6 +403,7 @@ impl Driver for OpenRgb {
             pace: Pace {
                 gap: ms(33),
                 hard: false,
+                closest: None,
                 refresh: secs(1),
                 check: Some(secs(5)),
                 in_flight: Some(IN_FLIGHT),

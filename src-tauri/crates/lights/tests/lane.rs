@@ -47,6 +47,7 @@ fn pace(gap: Duration) -> Pace {
     Pace {
         gap,
         hard: false,
+        closest: None,
         refresh: ms(500),
         check: None,
         in_flight: None,
@@ -494,4 +495,164 @@ fn a_rate_keeps_its_slots_when_wakes_are_late() {
             "gap {gap}: {share:.1} % leave, 95th {high} ms"
         );
     }
+}
+
+/// The app's worker for a WLED strip of 300 LEDs: a beat of 16 ms, and a new picture 9 ms after the last
+/// send at the soonest. It wakes up to 3 ms late, and so does the lane when it wakes by itself.
+/// When each picture left the worker, and the light, and how long new ones waited.
+struct Beside {
+    posted: Vec<u64>,
+    sent: Vec<u64>,
+    waits: Vec<u64>,
+}
+
+fn behind_the_worker(closest: Option<Duration>, every: f64) -> Beside {
+    let mut lane = lane(
+        Pace {
+            closest,
+            ..pace(ms(16))
+        },
+        Profile::LINEAR,
+    );
+    let mut seed = 7_u32;
+    let mut late = || {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        u64::from(seed >> 16) % 4
+    };
+    let mut beside = Beside {
+        posted: vec![],
+        sent: vec![],
+        waits: vec![],
+    };
+    // The worker's: when its beat comes, its last send, the new picture it has not sent anything of.
+    let (mut beat, mut last, mut fresh) = (0, 0, None);
+    let (mut wake, mut lane_wake) = (0, u64::MAX);
+    // The new picture on its way through the lane.
+    let mut under_way = None;
+    let mut pictures = 0;
+    for now in 0..60_000 {
+        let due =
+            |beat: u64, last: u64, fresh: Option<u64>| fresh.map_or(beat, |_| beat.min(last + 9));
+        if now >= (f64::from(pictures) * every) as u64 {
+            pictures += 1;
+            fresh = Some(now);
+            wake = wake.min(now + late());
+        }
+        if now >= wake && now >= due(beat, last, fresh) {
+            let ahead = now < beat;
+            beat = if ahead {
+                now + 16
+            } else {
+                (beat + 16).max(now + 8)
+            };
+            last = now;
+            beside.posted.push(now);
+            // The colours glide, so each send is another one.
+            let light = grey((beside.posted.len() % 250) as u8 + 1);
+            under_way = under_way.or(fresh.take());
+            let picture = Picture {
+                ahead,
+                ..Picture::drawn(&light)
+            };
+            lane.post(&picture, ms(now));
+            lane_wake = now;
+        }
+        if now >= wake {
+            wake = due(beat, last, fresh).max(now + 1) + late();
+        }
+        if now >= lane_wake {
+            let (out, next) = lane.step(ms(now));
+            if !out.packets().is_empty() {
+                beside.sent.push(now);
+                beside.waits.extend(under_way.take().map(|came| now - came));
+            }
+            lane_wake = next.map_or(u64::MAX, |next| next.as_millis() as u64 + late());
+        }
+    }
+    beside.waits.sort();
+    beside
+}
+
+/// The lane is no second beat behind the worker's: what the worker sends leaves then and there.
+#[test]
+fn a_picture_ahead_of_the_beat_is_not_held_back() {
+    for every in [1000.0 / 30.0, 1000.0 / 60.0, 10.0] {
+        let today = behind_the_worker(Some(ms(9)), every);
+        let pairs = today.sent.iter().zip(&today.posted);
+        let apart = pairs.clone().find(|(sent, posted)| sent != posted);
+        assert_eq!(apart, None, "sent and posted, every {every:.0} ms");
+        let high = |beside: &Beside| beside.waits[beside.waits.len() * 95 / 100];
+        assert!(high(&today) <= 10, "95th {} ms", high(&today));
+        let held_back = high(&behind_the_worker(None, every));
+        assert!(held_back >= 20, "what the rule is for: {held_back} ms");
+    }
+}
+
+#[test]
+fn an_early_picture_starts_the_beat_again() {
+    let after = |closest, ahead| {
+        let mut lane = lane(
+            Pace {
+                closest,
+                ..pace(ms(16))
+            },
+            Profile::LINEAR,
+        );
+        let mut sent = vec![];
+        for now in 0..60 {
+            let light = grey(now as u8 + 1);
+            // A new picture at 3, and a glide after it.
+            let picture = Picture {
+                ahead: ahead && now == 3,
+                ..Picture::drawn(&light)
+            };
+            if now != 1 && now != 2 {
+                lane.post(&picture, ms(now));
+            }
+            if !frames(&mut lane, ms(now)).is_empty() {
+                sent.push(now);
+            }
+        }
+        sent
+    };
+    assert_eq!(after(Some(ms(9)), true), [0, 9, 25, 41, 57]);
+    assert_eq!(after(Some(ms(9)), false), [0, 16, 32, 48]);
+    assert_eq!(after(None, true), [0, 16, 32, 48]);
+    assert_eq!(after(Some(ms(40)), true), [0, 16, 32, 48], "never later");
+}
+
+/// What holds every picture holds an early one: a write that hung, a device that is busy, a silent light.
+#[test]
+fn an_early_picture_waits_for_the_device_as_any_other() {
+    let with = |change: &dyn Fn(&mut Pace)| {
+        let mut pace = Pace {
+            closest: Some(ms(9)),
+            ..pace(ms(16))
+        };
+        change(&mut pace);
+        lane(pace, Profile::LINEAR)
+    };
+    let early = |lane: &mut Lane<Echo>, value: u8, now: u64| {
+        let light = grey(value);
+        let picture = Picture {
+            ahead: true,
+            ..Picture::drawn(&light)
+        };
+        lane.post(&picture, ms(now));
+        (now..).find(|now| !frames(lane, ms(*now)).is_empty())
+    };
+    let mut lane = with(&|_| {});
+    assert_eq!(early(&mut lane, 1, 0), Some(0));
+    lane.wrote(ms(100));
+    assert_eq!(
+        early(&mut lane, 2, 100),
+        Some(116),
+        "after a write that hung"
+    );
+
+    let mut lane = with(&|pace| pace.check = Some(secs(1)));
+    lane.heard(&Heard::Message(&[1]), ms(0));
+    lane.step(ms(20_000));
+    assert_eq!(early(&mut lane, 1, 20_000), Some(20_000));
+    assert_eq!(early(&mut lane, 2, 20_001), Some(21_000), "a silent light");
 }

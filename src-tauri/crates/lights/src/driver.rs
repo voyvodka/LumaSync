@@ -258,6 +258,9 @@ pub struct Pace {
     /// The gap is a floor (a cable, a protocol's limit). Else it is a rate: a late wake does not push
     /// every later slot.
     pub hard: bool,
+    /// How soon after the last frame a new picture may go that comes ahead of the beat
+    /// ([`Picture::ahead`](crate::lane::Picture::ahead)). `None`: a gap, as any other.
+    pub closest: Option<Duration>,
     /// A still picture goes out again this often.
     pub refresh: Duration,
     /// How often [`Driver::check`] is called.
@@ -272,6 +275,7 @@ impl Pace {
     pub const CAREFUL: Self = Self {
         gap: ms(100),
         hard: false,
+        closest: None,
         refresh: secs(1),
         check: None,
         in_flight: None,

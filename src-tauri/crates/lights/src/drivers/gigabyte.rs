@@ -262,6 +262,7 @@ impl Driver for Gigabyte {
                 // A report takes about a millisecond, and a long strip has 54.
                 gap: ms((bytes.div_ceil(PER_REPORT) as u64).max(33)),
                 hard: true,
+                closest: None,
                 // An effect that ran for a moment has painted over the picture.
                 refresh: ms(500),
                 check: Some(secs(2)),

@@ -288,6 +288,7 @@ impl Driver for Twinkly {
             pace: Pace {
                 gap: Duration::from_secs_f64(1.0 / rate.unwrap_or(20.0).clamp(5.0, 60.0)),
                 hard: false,
+                closest: None,
                 refresh: secs(1),
                 check: Some(secs(EVERY)),
                 in_flight: None,

@@ -193,6 +193,7 @@ impl Driver for Msi {
             pace: Pace {
                 gap: ms(33),
                 hard: true,
+                closest: None,
                 refresh: secs(1),
                 check: Some(secs(10)),
                 in_flight: None,

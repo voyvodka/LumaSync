@@ -1,9 +1,10 @@
 use serde_json::json;
 
 use crate::driver::{
-    ms, secs, txt, Before, Card, Driver, End, Frame, Heard, Link, Look, Met, Method, News, Out,
-    Outcome, Pace, Request, Seek, Setup, Trouble, Variant, Wire,
+    ms, secs, txt, Before, Card, Driver, Duration, End, Frame, Heard, Link, Look, Met, Method,
+    News, Out, Outcome, Pace, Request, Seek, Setup, Trouble, Variant, Wire,
 };
+use crate::kit::SHOWS_A_LED_IN;
 use crate::light::{Profile, Rgb8};
 use crate::shape::{CountFrom, Shape};
 
@@ -24,6 +25,12 @@ const DRGB_MOST: usize = 490;
 const PER_DNRGB: usize = 489;
 /// Seconds until WLED goes back to its own effect.
 const REALTIME_TIMEOUT: u8 = 2;
+const GAP: Duration = ms(16);
+
+/// A new picture may follow the last frame as soon as the strip has shown that one, but not at once.
+fn closest(zones: u16) -> Duration {
+    (SHOWS_A_LED_IN * u32::from(zones)).clamp(ms(8), GAP)
+}
 
 impl Driver for Wled {
     const CARD: Card = Card {
@@ -73,8 +80,9 @@ impl Driver for Wled {
             }),
             profile: Profile::LINEAR,
             pace: Pace {
-                gap: ms(16),
+                gap: GAP,
                 hard: false,
+                closest: Some(closest(zones)),
                 refresh: ms(500),
                 check: Some(secs(10)),
                 in_flight: None,

@@ -124,6 +124,7 @@ impl Driver for Sacn {
             pace: Pace {
                 gap: GAP,
                 hard: true,
+                closest: None,
                 refresh: ms(900),
                 check: None,
                 in_flight: None,

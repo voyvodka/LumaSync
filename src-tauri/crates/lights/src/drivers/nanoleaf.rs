@@ -257,6 +257,7 @@ impl Driver for Nanoleaf {
             pace: Pace {
                 gap: ms(gap),
                 hard: false,
+                closest: None,
                 refresh: secs(1),
                 check: Some(if whole { secs(5) } else { ms(2500) }),
                 in_flight: None,

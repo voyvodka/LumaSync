@@ -145,6 +145,20 @@ fn its_bytes_are_the_ones_of_today() {
     }
 }
 
+/// As soon as the strip has shown the last frame, but never faster than WLED takes them, and never
+/// later than any other frame.
+#[test]
+fn a_new_picture_may_come_as_soon_as_the_strip_has_shown_the_last() {
+    for (leds, closest) in [(60, 8), (300, 9), (500, 15), (1000, 16)] {
+        let setup = Setup {
+            zones: Some(leds),
+            ..Setup::default()
+        };
+        let look = Wled::look(&mut World::new(Panel::new()), &setup).unwrap();
+        assert_eq!(look.pace.closest, Some(ms(closest)), "{leds} LEDs");
+    }
+}
+
 #[test]
 fn each_format_goes_to_its_own_port() {
     let port = |setup| {

@@ -165,6 +165,7 @@ impl Driver for Beelight {
             pace: Pace {
                 gap: wire_time(longest, setup.baud.unwrap_or(BAUD)).max(ms(33)),
                 hard: true,
+                closest: None,
                 refresh: ms(500),
                 check: Some(ms(BEAT_EVERY)),
                 in_flight: None,

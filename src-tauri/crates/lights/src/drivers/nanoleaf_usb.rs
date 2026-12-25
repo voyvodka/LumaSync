@@ -123,6 +123,7 @@ impl Driver for NanoleafUsb {
             pace: Pace {
                 gap,
                 hard: true,
+                closest: None,
                 refresh: secs(1),
                 check: Some(secs(3)),
                 // Two messages under way at once have cost answers.

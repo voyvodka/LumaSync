@@ -228,6 +228,7 @@ impl Driver for LampArray {
             pace: Pace {
                 gap,
                 hard: true,
+                closest: None,
                 refresh: secs(1),
                 check: Some(secs(2)),
                 in_flight: None,

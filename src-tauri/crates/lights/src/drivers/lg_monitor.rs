@@ -73,6 +73,7 @@ impl Driver for LgMonitor {
             pace: Pace {
                 gap: ms(33),
                 hard: true,
+                closest: None,
                 // Without pictures it falls back to a colour of its own.
                 refresh: ms(500),
                 check: None,

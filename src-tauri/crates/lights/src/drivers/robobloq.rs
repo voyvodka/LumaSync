@@ -222,6 +222,7 @@ impl Driver for Robobloq {
             pace: Pace {
                 gap: ms(33),
                 hard: true,
+                closest: None,
                 refresh: secs(1),
                 check: None,
                 in_flight: None,
