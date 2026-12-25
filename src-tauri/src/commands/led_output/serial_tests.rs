@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use super::serial::{LedOutputBridge, LedOutputError, LedPacketSender, WriterPacing};
 use super::test_support::{connected_state, FakePort, FakeSender};
+use crate::test_wait::{wait_until, Gate, FAR_OFF};
 
 // ---------------------------------------------------------------------------
 // Bridge / sender
@@ -105,13 +106,13 @@ impl PortLog {
     }
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 struct PortScript {
-    write_takes: Duration,
+    /// What every write waits for, and closing the port (a USB driver tearing down).
+    writes_behind: Option<Gate>,
+    closes_behind: Option<Gate>,
     fail_writes: bool,
     fail_flushes: bool,
-    /// How long closing the port takes (a USB driver tearing down).
-    close_takes: Duration,
 }
 
 struct ScriptedPort {
@@ -123,7 +124,9 @@ impl Write for ScriptedPort {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         let started = Instant::now();
         self.log.writes_started.fetch_add(1, Ordering::SeqCst);
-        std::thread::sleep(self.script.write_takes);
+        if let Some(gate) = &self.script.writes_behind {
+            gate.pass();
+        }
         if self.script.fail_writes {
             return Err(std::io::ErrorKind::BrokenPipe.into());
         }
@@ -146,7 +149,9 @@ impl Write for ScriptedPort {
 
 impl Drop for ScriptedPort {
     fn drop(&mut self) {
-        std::thread::sleep(self.script.close_takes);
+        if let Some(gate) = &self.script.closes_behind {
+            gate.pass();
+        }
         self.log.dropped.store(true, Ordering::SeqCst);
     }
 }
@@ -169,6 +174,7 @@ fn scripted_sender(
                 .lock()
                 .expect("logs lock")
                 .push(Arc::clone(&log));
+            let script = script.clone();
             Ok(Box::new(ScriptedPort { log, script }) as Box<dyn Write + Send>)
         },
         pacing,
@@ -207,7 +213,13 @@ fn log_of(logs: &Mutex<Vec<Arc<PortLog>>>, open: usize) -> Arc<PortLog> {
     Arc::clone(&logs.lock().expect("logs lock")[open])
 }
 
-const SETTLE: Duration = Duration::from_millis(300);
+const SETTLE: Duration = Duration::from_millis(100);
+
+/// A port opened at `opened_at` over `settling_sender(FAR_OFF)` has not settled yet, so nothing that
+/// happened since has waited for it.
+fn still_settling(opened_at: Instant) -> bool {
+    opened_at.elapsed() < FAR_OFF
+}
 
 // Connect opens, settles, verifies and drops its handle, so this open is a
 // second DTR assert. Without the settle frame 1 lands in the bootloader.
@@ -217,15 +229,14 @@ fn the_first_frame_waits_out_the_settle_but_the_caller_does_not() {
     let opened_at = Instant::now();
 
     sender.send("COM42", &[1, 2, 3]).expect("first write");
-    let returned_after = opened_at.elapsed();
     sender.wait_idle("COM42");
-
-    assert!(
-        returned_after < SETTLE / 3,
-        "send blocked for {returned_after:?}"
-    );
     let first_write = log_of(&logs, 0).write_times()[0];
     assert!(first_write.duration_since(opened_at) >= SETTLE);
+
+    let (sender, _logs) = settling_sender(FAR_OFF);
+    let opened_at = Instant::now();
+    sender.send("COM42", &[1, 2, 3]).expect("queued");
+    assert!(still_settling(opened_at), "the caller waited it out");
 }
 
 // The 2 s cost is only acceptable once. Paying it per frame would put the
@@ -236,10 +247,14 @@ fn the_settle_is_per_session_not_per_frame() {
     sender.send("COM42", &[1]).expect("first write");
     sender.wait_idle("COM42");
 
-    let settled = Instant::now();
+    let held_back = sender.writer_held_back("COM42");
     sender.send("COM42", &[2]).expect("second write");
     sender.wait_idle("COM42");
-    assert!(settled.elapsed() < SETTLE / 3, "a later frame waited again");
+    assert_eq!(
+        sender.writer_held_back("COM42"),
+        held_back,
+        "a later frame waited again"
+    );
 
     // A reopen is a fresh DTR assert, so it settles again.
     sender.disconnect_session("COM42");
@@ -253,35 +268,32 @@ fn the_settle_is_per_session_not_per_frame() {
 fn a_port_that_will_not_open_fails_at_once_with_its_code() {
     let sender = super::serial::SerialLedPacketSender::with_settle_for_tests(
         |_port_name| Err(LedOutputError::new("LED_OUTPUT_PORT_OPEN_FAILED", None)),
-        SETTLE,
+        FAR_OFF,
     );
     let started = Instant::now();
 
     let error = sender.send("COM42", &[1, 2, 3]).expect_err("open fails");
 
     assert_eq!(error.code, "LED_OUTPUT_PORT_OPEN_FAILED");
-    assert!(started.elapsed() < SETTLE / 3);
+    assert!(still_settling(started));
 }
 
 // The sessions lock used to be held across the settle, so opening strip B
 // froze strip A for two seconds.
 #[test]
 fn opening_one_port_does_not_hold_back_another() {
-    let (sender, logs) = settling_sender(SETTLE);
+    let (mut sender, logs) = settling_sender(Duration::ZERO);
     sender.send("COM-A", &[1]).expect("A opens");
     sender.wait_idle("COM-A");
+    sender.settle_for_tests(FAR_OFF);
 
     let b_opened_at = Instant::now();
     sender.send("COM-B", &[2]).expect("B opens");
     sender.send("COM-A", &[3]).expect("A keeps sending");
     sender.wait_idle("COM-A");
 
-    let a_second_write = log_of(&logs, 0).write_times()[1];
-    assert!(
-        a_second_write.duration_since(b_opened_at) < SETTLE / 3,
-        "A waited {:?} behind B's settle",
-        a_second_write.duration_since(b_opened_at)
-    );
+    assert_eq!(log_of(&logs, 0).packets(), [[1], [3]]);
+    assert!(still_settling(b_opened_at), "A waited behind B's settle");
     assert!(log_of(&logs, 1).packets().is_empty(), "B is still settling");
 }
 
@@ -289,18 +301,15 @@ fn opening_one_port_does_not_hold_back_another() {
 // or a reopen finds it still held for up to two seconds.
 #[test]
 fn a_session_dropped_while_settling_lets_go_without_writing() {
-    let (sender, logs) = settling_sender(Duration::from_secs(5));
+    let (sender, logs) = settling_sender(FAR_OFF);
+    let opened_at = Instant::now();
     sender.send("COM42", &[1, 2, 3]).expect("opens");
 
-    let started = Instant::now();
     sender.disconnect_session("COM42");
 
-    assert!(
-        started.elapsed() < Duration::from_secs(1),
-        "the drop waited for the settle"
-    );
     let log = log_of(&logs, 0);
-    assert!(log.dropped.load(Ordering::SeqCst), "the port is still held");
+    wait_until("the port is let go", || log.dropped.load(Ordering::SeqCst));
+    assert!(still_settling(opened_at), "the drop waited for the settle");
     assert_eq!(log.writes_started.load(Ordering::SeqCst), 0);
 }
 
@@ -326,38 +335,33 @@ const PACING_100MS: WriterPacing = WriterPacing {
     ..WriterPacing::NONE
 };
 
-const PACING_1S: WriterPacing = WriterPacing {
-    after_start: |_, _| Duration::from_secs(1),
+const PACING_FAR_OFF: WriterPacing = WriterPacing {
+    after_start: |_, _| FAR_OFF,
     ..WriterPacing::NONE
 };
 
-const PACING_10S: WriterPacing = WriterPacing {
-    after_start: |_, _| Duration::from_secs(10),
-    ..WriterPacing::NONE
-};
+/// Ports whose writes wait until the gate opens.
+fn ports_behind(gate: &Gate) -> PortScript {
+    PortScript {
+        writes_behind: Some(gate.clone()),
+        ..PortScript::default()
+    }
+}
 
 #[test]
 fn a_slow_link_never_blocks_the_sender() {
-    // 150 ms per write is a link far slower than any frame interval. The
-    // worker used to wait out every write and then a flush on top.
-    let script = PortScript {
-        write_takes: Duration::from_millis(150),
-        ..PortScript::default()
-    };
-    let (sender, logs) = scripted_sender(script, WriterPacing::NONE);
+    // The worker used to wait out every write and then a flush on top.
+    let link = Gate::default();
+    let (sender, logs) = scripted_sender(ports_behind(&link), WriterPacing::NONE);
 
-    sender
-        .send("COM1", &[1])
-        .expect("first send opens the port");
-    for byte in 2..6_u8 {
-        let started = Instant::now();
+    for byte in 1..6_u8 {
         sender.send("COM1", &[byte]).expect("send");
         assert!(
-            started.elapsed() < Duration::from_millis(50),
-            "send {byte} waited {:?} on the port",
-            started.elapsed()
+            first_log(&logs).packets().is_empty(),
+            "send {byte} waited on the port"
         );
     }
+    link.open();
     sender.wait_idle("COM1");
     assert_eq!(
         first_log(&logs).packets().last(),
@@ -368,20 +372,16 @@ fn a_slow_link_never_blocks_the_sender() {
 
 #[test]
 fn packets_queued_while_the_link_is_busy_collapse_to_the_newest() {
-    // A second of wire time, so a stalled CI runner cannot let packet 2 out
-    // on its own between the sends below.
-    let (sender, logs) = scripted_sender(PortScript::default(), PACING_1S);
+    let link = Gate::default();
+    let (sender, logs) = scripted_sender(ports_behind(&link), PACING_100MS);
 
     sender.send("COM1", &[1]).expect("send");
-    // Wait for the writer to take packet 1, so 2..=5 all land inside its wire time.
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while first_log(&logs).packets().is_empty() {
-        assert!(Instant::now() < deadline, "packet 1 never reached the port");
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    // The writer has taken packet 1, so 2..=5 all land while it is on its way.
+    link.wait_for_one();
     for byte in 2..=5_u8 {
         sender.send("COM1", &[byte]).expect("send");
     }
+    link.open();
     sender.wait_idle("COM1");
 
     assert_eq!(first_log(&logs).packets(), vec![vec![1], vec![5]]);
@@ -391,6 +391,8 @@ fn packets_queued_while_the_link_is_busy_collapse_to_the_newest() {
 fn the_next_packet_waits_out_the_previous_one_on_the_wire() {
     let (sender, logs) = scripted_sender(PortScript::default(), PACING_100MS);
 
+    // Before the first of them: the port notes a write some time after the writer began it.
+    let before = Instant::now();
     sender.send("COM1", &[1]).expect("send");
     sender.wait_idle("COM1");
     sender.send("COM1", &[2]).expect("send");
@@ -399,9 +401,9 @@ fn the_next_packet_waits_out_the_previous_one_on_the_wire() {
     let times = first_log(&logs).write_times();
     assert_eq!(times.len(), 2);
     assert!(
-        times[1].duration_since(times[0]) >= Duration::from_millis(100),
+        times[1].duration_since(before) >= Duration::from_millis(100),
         "packet 2 started {:?} after packet 1, inside its wire time",
-        times[1].duration_since(times[0])
+        times[1].duration_since(before)
     );
 }
 
@@ -678,25 +680,18 @@ fn send_and_wait_reports_its_own_outcome() {
 
 #[test]
 fn disconnect_interrupts_a_pacing_wait_and_closes_the_port() {
-    let (sender, logs) = scripted_sender(PortScript::default(), PACING_10S);
+    let (sender, logs) = scripted_sender(PortScript::default(), PACING_FAR_OFF);
+    let started = Instant::now();
     sender.send("COM1", &[1]).expect("send");
     sender.wait_idle("COM1");
     sender
         .send("COM1", &[2])
-        .expect("queued behind a 10 s wire time");
+        .expect("queued behind a wire that is not free for long");
 
-    let started = Instant::now();
     sender.disconnect_session("COM1");
-    assert!(
-        started.elapsed() < Duration::from_millis(200),
-        "disconnect took {:?}",
-        started.elapsed()
-    );
     let log = first_log(&logs);
-    assert!(
-        log.dropped.load(Ordering::SeqCst),
-        "the port is closed on return"
-    );
+    wait_until("the port is closed", || log.dropped.load(Ordering::SeqCst));
+    assert!(started.elapsed() < FAR_OFF, "it waited for the wire");
     assert_eq!(
         log.packets(),
         vec![vec![1]],
@@ -706,28 +701,20 @@ fn disconnect_interrupts_a_pacing_wait_and_closes_the_port() {
 
 #[test]
 fn a_wedged_write_is_detached_instead_of_stalling_disconnect() {
-    let script = PortScript {
-        write_takes: Duration::from_secs(3),
-        ..PortScript::default()
-    };
-    let (sender, logs) = scripted_sender(script, WriterPacing::NONE);
+    let wedged = Gate::default();
+    let (sender, logs) = scripted_sender(ports_behind(&wedged), WriterPacing::NONE);
     sender.send("COM1", &[1]).expect("send");
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while first_log(&logs).writes_started.load(Ordering::SeqCst) == 0 {
-        assert!(
-            Instant::now() < deadline,
-            "the writer never started packet 1"
-        );
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    wedged.wait_for_one();
 
     let started = Instant::now();
     sender.disconnect_session("COM1");
-    let took = started.elapsed();
+    assert!(started.elapsed() >= super::serial::WRITER_EXIT_TIMEOUT);
+    let log = first_log(&logs);
     assert!(
-        took >= super::serial::WRITER_EXIT_TIMEOUT && took < Duration::from_millis(1_500),
-        "disconnect took {took:?}"
+        log.packets().is_empty() && !log.dropped.load(Ordering::SeqCst),
+        "disconnect waited for the write"
     );
+    wedged.open();
 }
 
 #[test]
@@ -744,9 +731,10 @@ fn bridge_disconnect_session_delegates_to_sender() {
 fn a_failed_write_is_reported_even_to_a_waiter_woken_while_the_port_closes() {
     // The write fails, and closing the port takes a while; a second send lands
     // in that window and wakes the first caller, which is still waiting.
+    let closing = Gate::default();
     let script = PortScript {
         fail_writes: true,
-        close_takes: Duration::from_millis(300),
+        closes_behind: Some(closing.clone()),
         ..PortScript::default()
     };
     let (sender, _logs) = scripted_sender(script, WriterPacing::NONE);
@@ -755,9 +743,11 @@ fn a_failed_write_is_reported_even_to_a_waiter_woken_while_the_port_closes() {
         let sender = Arc::clone(&sender);
         std::thread::spawn(move || sender.send_and_wait("COM1", &[1]))
     };
-    std::thread::sleep(Duration::from_millis(100));
-    let _ = sender.send("COM1", &[2]);
+    closing.wait_for_one();
+    let second = std::thread::spawn(move || sender.send("COM1", &[2]));
     let result = waiter.join().expect("waiter thread");
+    closing.open();
+    let _ = second.join().expect("second sender's thread");
     assert!(
         result.is_err(),
         "a failed write must not read as done: {result:?}"
@@ -767,10 +757,14 @@ fn a_failed_write_is_reported_even_to_a_waiter_woken_while_the_port_closes() {
 /// A port slow to open (CH340, FTDI) holds back only its own frames.
 #[test]
 fn a_slow_port_open_does_not_hold_back_another_ports_frames() {
+    let slow_port = Gate::default();
+    let b_is_open = Arc::new(AtomicBool::new(false));
+    let (gate, opened) = (slow_port.clone(), Arc::clone(&b_is_open));
     let sender = Arc::new(
-        super::serial::SerialLedPacketSender::with_port_factory_for_tests(|port_name| {
+        super::serial::SerialLedPacketSender::with_port_factory_for_tests(move |port_name| {
             if port_name == "COM-B" {
-                std::thread::sleep(Duration::from_millis(300));
+                gate.pass();
+                opened.store(true, Ordering::SeqCst);
             }
             Ok(Box::new(FakePort::default()) as Box<dyn Write + Send>)
         }),
@@ -779,20 +773,16 @@ fn a_slow_port_open_does_not_hold_back_another_ports_frames() {
 
     let slow = Arc::clone(&sender);
     let opening = std::thread::spawn(move || slow.send("COM-B", &[2]).expect("B opens"));
-    std::thread::sleep(Duration::from_millis(30));
+    slow_port.wait_for_one();
 
-    let mut worst = Duration::ZERO;
     for _ in 0..5 {
-        let started = Instant::now();
         sender.send("COM-A", &[3]).expect("A sends");
-        worst = worst.max(started.elapsed());
-        std::thread::sleep(Duration::from_millis(20));
+        sender.wait_idle("COM-A");
     }
+    let waited = b_is_open.load(Ordering::SeqCst);
+    assert!(!waited, "A waited behind B's open");
+    slow_port.open();
     opening.join().expect("B's thread");
-    assert!(
-        worst < Duration::from_millis(50),
-        "A waited {worst:?} behind B's open"
-    );
 }
 
 /// Two callers for a port no one has opened yet open it once between them.
@@ -824,25 +814,20 @@ fn callers_racing_for_one_port_open_it_once() {
 fn a_port_disconnected_while_opening_is_not_kept() {
     let opens = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&opens);
-    let (entered, opening_began) = std::sync::mpsc::channel();
-    let (let_open, may_open) = std::sync::mpsc::channel::<()>();
-    // Only the first open is held; the later ones find the channel closed.
-    let may_open = std::sync::Mutex::new(may_open);
+    let slow_port = Gate::default();
+    let gate = slow_port.clone();
     let sender = Arc::new(
         super::serial::SerialLedPacketSender::with_port_factory_for_tests(move |_| {
             counted.fetch_add(1, Ordering::SeqCst);
-            let _ = entered.send(());
-            let _ = may_open.lock().unwrap().recv();
+            gate.pass();
             Ok(Box::new(FakePort::default()) as Box<dyn Write + Send>)
         }),
     );
     let slow = Arc::clone(&sender);
     let opening = std::thread::spawn(move || slow.send("COM42", &[1]));
-    opening_began
-        .recv_timeout(Duration::from_secs(5))
-        .expect("the port is opening");
+    slow_port.wait_for_one();
     sender.disconnect_session("COM42");
-    drop(let_open);
+    slow_port.open();
     let first = opening.join().expect("opening thread");
     assert_eq!(
         first.map_err(|e| e.code),

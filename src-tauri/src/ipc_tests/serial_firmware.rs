@@ -11,7 +11,7 @@ use tauri::test::MockRuntime;
 use tauri::{App, Manager};
 
 use super::{invoke, main_webview, mock_app_with_serial_ports, status_code};
-use crate::commands::device_connection::{SerialPortAccess, SerialPortIo, SettledPort};
+use crate::commands::device_connection::{Listening, SerialPortAccess, SerialPortIo, SettledPort};
 use crate::commands::device_handshake::{
     encode_handshake_ping, SerialRoundTrip, FRAME_MAGIC, HANDSHAKE_OPCODE_PONG,
 };
@@ -78,6 +78,13 @@ impl SerialPortIo for Nano {
             reply: self.reply.clone(),
             written: Arc::clone(&self.written),
         }))
+    }
+
+    fn listening(&self) -> Listening {
+        if self.reply.is_empty() {
+            return Listening::TO_NOBODY;
+        }
+        Listening::TO_A_DEVICE
     }
 }
 
