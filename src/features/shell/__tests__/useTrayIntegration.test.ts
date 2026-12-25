@@ -1,5 +1,4 @@
 import { renderHook, waitFor } from "@testing-library/react";
-import type { TFunction } from "i18next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { i18next } from "@/features/i18n/i18n";
@@ -8,7 +7,7 @@ import { suggestedScene, withoutScene, withSceneMovedTo } from "@/features/scene
 import { __resetScenesForTests, editScenes } from "@/features/scenes/state/scenesStore";
 import type { ShellState, TrayLabels, TrayScene } from "@/shared/contracts/shell";
 
-import { trayStatusLabel, useTrayIntegration } from "../useTrayIntegration";
+import { useTrayIntegration } from "../useTrayIntegration";
 
 const updateTrayLabelsMock = vi.fn<(labels: TrayLabels) => Promise<void>>();
 const updateTrayScenesMock = vi.fn<(scenes: readonly TrayScene[]) => Promise<void>>();
@@ -17,9 +16,6 @@ vi.mock("@/features/tray/trayApi", () => ({
   updateTrayLabels: (labels: TrayLabels) => updateTrayLabelsMock(labels),
   updateTrayScenes: (scenes: readonly TrayScene[]) => updateTrayScenesMock(scenes),
 }));
-
-const keyT = ((key: string, options?: Record<string, unknown>) =>
-  options ? `${key}(${Object.values(options).join("|")})` : key) as unknown as TFunction;
 
 vi.mock("../windowLifecycle", () => ({
   loadShellState: () => Promise.resolve({}),
@@ -34,19 +30,34 @@ describe("useTrayIntegration", () => {
     __resetScenesForTests();
   });
 
-  // The line used to read a hardcoded, untranslated "● Idle" whatever ran.
-  it("pushes the status line again whenever the mode or its outputs change", async () => {
-    const view = renderHook((props: Parameters<typeof useTrayIntegration>[0]) => useTrayIntegration(props), {
-      initialProps: { status: { mode: "off", outputs: [] } },
-    });
-    await waitFor(() => expect(updateTrayLabelsMock).toHaveBeenCalledTimes(1));
+  const naming = { id: "hue", name: null, kind: "hue", ordinal: null } as const;
 
-    view.rerender({ status: { mode: "off", outputs: [] } });
+  it("says what the windows call each light, and again only for another name", async () => {
+    const strips = (second: string | null) => [
+      { id: "a", name: null, kind: "usb", ordinal: 1 } as const,
+      { id: "b", name: second, kind: "usb", ordinal: 2 } as const,
+      naming,
+    ];
+    const view = renderHook((props: Parameters<typeof useTrayIntegration>[0]) => useTrayIntegration(props), {
+      initialProps: { lights: strips(null) },
+    });
+    const names = () => Object.keys(updateTrayLabelsMock.mock.lastCall?.[0].lightNames ?? {});
+    await waitFor(() => expect(names()).toEqual(["a", "b", "hue"]));
+
+    view.rerender({ lights: strips(null).map((light) => ({ ...light, state: "unplugged" })) });
     expect(updateTrayLabelsMock).toHaveBeenCalledTimes(1);
 
-    view.rerender({ status: { mode: "ambilight", outputs: ["usb", "hue"] } });
-    await waitFor(() => expect(updateTrayLabelsMock).toHaveBeenCalledTimes(2));
-    expect(Object.keys(updateTrayLabelsMock.mock.calls[1][0])).toContain("status");
+    view.rerender({ lights: strips("Masa & TV") });
+    await waitFor(() => expect(updateTrayLabelsMock.mock.lastCall?.[0].lightNames.b).toBe("Masa & TV"));
+  });
+
+  it("says whose page is on screen, and that it no longer is", async () => {
+    const view = renderHook((props: Parameters<typeof useTrayIntegration>[0]) => useTrayIntegration(props), {
+      initialProps: { openLight: "hue" } as Parameters<typeof useTrayIntegration>[0],
+    });
+    await waitFor(() => expect(updateTrayLabelsMock.mock.lastCall?.[0].openLight).toBe("hue"));
+    view.rerender({ openLight: null });
+    await waitFor(() => expect(updateTrayLabelsMock.mock.lastCall?.[0].openLight).toBeNull());
   });
 
   // The tray greys what the window's mode buttons grey, so a tray press can
@@ -54,7 +65,6 @@ describe("useTrayIntegration", () => {
   it("pushes the window's mode locks with the labels, and again when they change", async () => {
     const view = renderHook((props: Parameters<typeof useTrayIntegration>[0]) => useTrayIntegration(props), {
       initialProps: {
-        status: { mode: "off", outputs: [] },
         lockedModes: ["ambilight", "solid"],
       } as Parameters<typeof useTrayIntegration>[0],
     });
@@ -63,7 +73,7 @@ describe("useTrayIntegration", () => {
     expect(first.lockedModes).toEqual(["ambilight", "solid"]);
     expect(Object.keys(first.texts)).toEqual(expect.arrayContaining(["turnOff", "turnOn", "ambilight", "solidColor"]));
 
-    view.rerender({ status: { mode: "off", outputs: [] }, lockedModes: [] });
+    view.rerender({ lockedModes: [] });
     await waitFor(() => expect(updateTrayLabelsMock).toHaveBeenCalledTimes(2));
     expect(updateTrayLabelsMock.mock.calls[1][0].lockedModes).toEqual([]);
   });
@@ -105,7 +115,7 @@ describe("useTrayIntegration", () => {
 
   it("hands over the words and the names again in another language", async () => {
     __resetScenesForTests([suggestedScene("movie", "a")]);
-    renderHook(() => useTrayIntegration({ status: { mode: "off", outputs: [] } }));
+    renderHook(() => useTrayIntegration({ lockedModes: [] }));
     const [labels, scenes] = [updateTrayLabelsMock.mock.calls.length, updateTrayScenesMock.mock.calls.length];
 
     i18next.emit("languageChanged", "tr");
@@ -117,7 +127,7 @@ describe("useTrayIntegration", () => {
   it("logs a push the tray refused instead of leaving it unhandled", async () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     updateTrayLabelsMock.mockRejectedValue(new Error("tray gone"));
-    renderHook(() => useTrayIntegration({ status: { mode: "solid", outputs: ["wled"] } }));
+    renderHook(() => useTrayIntegration({ lockedModes: [] }));
     await waitFor(() =>
       expect(consoleError).toHaveBeenCalledWith(expect.stringContaining("[LumaSync]"), expect.any(Error)),
     );
@@ -127,31 +137,13 @@ describe("useTrayIntegration", () => {
   // "Show LEDs on Screen" runs in Rust; the window only says whether there is a light for it.
   it("says whether there is a light to show, and again when that changes", async () => {
     const view = renderHook((props: Parameters<typeof useTrayIntegration>[0]) => useTrayIntegration(props), {
-      initialProps: { status: { mode: "off", outputs: [] }, previewAvailable: false } as Parameters<typeof useTrayIntegration>[0],
+      initialProps: { previewAvailable: false } as Parameters<typeof useTrayIntegration>[0],
     });
     await waitFor(() => expect(updateTrayLabelsMock).toHaveBeenCalledTimes(1));
     expect(updateTrayLabelsMock.mock.calls[0][0].previewAvailable).toBe(false);
 
-    view.rerender({ status: { mode: "off", outputs: [] }, previewAvailable: true });
+    view.rerender({ previewAvailable: true });
     await waitFor(() => expect(updateTrayLabelsMock).toHaveBeenCalledTimes(2));
     expect(updateTrayLabelsMock.mock.calls[1][0].previewAvailable).toBe(true);
-  });
-});
-
-describe("trayStatusLabel", () => {
-  it("says the lights are off when they are", () => {
-    expect(trayStatusLabel({ mode: "off", outputs: ["usb"] }, keyT)).toBe("tray:status.off");
-  });
-
-  it("names the running mode and every output it reaches, WLED as WLED", () => {
-    expect(trayStatusLabel({ mode: "ambilight", outputs: ["wled", "hue"] }, keyT)).toBe(
-      "tray:status.running(common:mode.options.ambilight|common:hotplug.wledLabel + common:hotplug.targetLabel.hue)",
-    );
-  });
-
-  it("names the mode alone when nothing is reached", () => {
-    expect(trayStatusLabel({ mode: "solid", outputs: [] }, keyT)).toBe(
-      "tray:status.runningNoOutputs(common:mode.options.solid)",
-    );
   });
 });

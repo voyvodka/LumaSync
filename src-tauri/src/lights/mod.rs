@@ -22,3 +22,10 @@ mod tests;
 
 pub use commands::{blink_light, forget_light, retry_light, update_light};
 pub use list::{get_lights, note_changed, note_hue_health, note_lighting, note_saved, LightsState};
+
+#[cfg(test)]
+pub(crate) fn listed_for_tests(
+    port: &str,
+) -> crate::commands::device_connection::SerialPortDescriptor {
+    tests::listed(port, true, None)
+}

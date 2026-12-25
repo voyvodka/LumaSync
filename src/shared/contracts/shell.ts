@@ -13,6 +13,7 @@ import type {
   HueRuntimeTarget,
 } from "./hue";
 import type { LightingSmoothingPreset } from "./lighting";
+import type { LightId } from "./lights";
 import type { RoomMapConfig } from "./roomMap";
 import type { StoredRoomLayouts } from "./roomLayouts";
 import type { ColourName, StoredScene } from "./scenes";
@@ -64,11 +65,6 @@ export type ShellCommand = (typeof SHELL_COMMANDS)[keyof typeof SHELL_COMMANDS];
  */
 export interface TrayTexts {
   openSettings: string;
-  /** The status line while nothing runs, for a menu opened before the page has said another. */
-  statusOff: string;
-  /** The status line and the tooltip while a test picture has the lights, in the mode's place. */
-  statusPicture: string;
-  tooltipPicture: string;
   /** The one on/off line, by what a press does. */
   turnOff: string;
   turnOn: string;
@@ -88,17 +84,58 @@ export interface TrayTexts {
   /** Over the icon, where the system shows one: `{{mode}}`, `{{percent}}`. */
   tooltip: string;
   tooltipOff: string;
+  /** While a test picture has the lights, in the mode's place. */
+  tooltipPicture: string;
+  /** What is wrong, with nothing lit: `{{what}}`. */
+  tooltipTrouble: string;
+  /** The line that says what is wrong and leads there: `{{what}}`, `{{way}}`. */
+  troubleLine: string;
+  /** Its `{{what}}`: a light by `{{name}}` and `{{word}}`, and the rest. */
+  lightTrouble: string;
+  ledsNeeded: string;
+  captureStopped: string;
+  /** `{{count}}` of them. */
+  severalTroubles: string;
+  screenAwaited: string;
+  noLight: string;
+  /** Its `{{way}}`. */
+  toDevice: string;
+  toLights: string;
+  toSetup: string;
+  chooseScreen: string;
+  addLight: string;
+  /** A light without a name of its own, until the page has said what it calls it. */
+  strip: string;
+  wled: string;
+  hue: string;
+  lightWords: Record<TrayLightWord, string>;
   /** A white by its temperature: `{{kelvin}}`. */
   white: string;
   colours: Record<ColourName, string>;
   effects: Record<EffectId, string>;
 }
 
+/**
+ * What the tray says of a light with something wrong: the word the windows have for it (`lightViewOf`), but
+ * for one that is not reached, which is "not connected" here. That stays true while nobody asks it. Rust
+ * handoff: `Word` in `tray/trouble.rs`, held to it by `trayWords.parity.json`.
+ */
+export const TRAY_LIGHT_WORDS = [
+  "notConnected",
+  "openFailed",
+  "repair",
+  "noLights",
+  "usedElsewhere",
+  "needsUpdate",
+  "stopped",
+  "streamStopped",
+] as const;
+
+export type TrayLightWord = (typeof TRAY_LIGHT_WORDS)[number];
+
 /** `update_tray_labels` — what the main window has to say about the tray menu. Rust knows the rest. */
 export interface TrayLabels {
   texts: TrayTexts;
-  /** The disabled status line — the running mode and its outputs. */
-  status: string;
   /**
    * The modes the main window's own mode buttons have disabled right now — no
    * layout for a bound strip, no output, a choice in flight. The tray greys
@@ -107,7 +144,21 @@ export interface TrayLabels {
   lockedModes: LightingModeKind[];
   /** Whether there is a light to show on the screen; without one that item is greyed, unless it is on. */
   previewAvailable: boolean;
+  /** Each light by the name the windows give it, for the line that says what is wrong with one. */
+  lightNames: Record<LightId, string>;
+  /** The light whose page is on screen. With nothing running, that is where its line goes. */
+  openLight: LightId | null;
 }
+
+/** Payload of `SHELL_EVENTS.GO_TO`: the tray's line that says what is wrong was pressed, and the window is
+ *  on its way to the screen. */
+export type TrayPlace =
+  /** Where this light is put right (`openLight`). */
+  | { place: "light"; id: LightId }
+  /** LED Setup, on the strip a layout with no strip named applies to. The screen is chosen there too. */
+  | { place: "ledSetup" }
+  | { place: "lights" }
+  | { place: "addLight" };
 
 /**
  * `update_tray_scenes` — one of the user's scenes as the tray lists it, ready to play. The name and the
@@ -152,7 +203,8 @@ export interface LaunchContext {
 /** Canonical identifiers for tray menu items */
 export const TRAY_MENU_IDS = {
   OPEN_SETTINGS: "open-settings",
-  STATUS_INDICATOR: "status-indicator",
+  /** What is wrong, and the way there. In the menu only while something is. */
+  TROUBLE: "tray-trouble",
   /** Off, or the last mode back on: whichever it said when the menu opened. */
   POWER: "tray-power",
   /** The mode check group. Each runs the lighting transaction with origin `tray`. */
@@ -648,10 +700,14 @@ export interface CloseToTray {
  */
 export const SHELL_MAIN_WINDOW_VISIBILITY_EVENT = "shell://main-window-visibility" as const;
 
+/** Emitted to the main window with a {@link TrayPlace}. */
+export const SHELL_GO_TO_EVENT = "shell://go-to" as const;
+
 export const SHELL_EVENTS = {
   STATE_CHANGED: SHELL_STATE_CHANGED_EVENT,
   CLOSE_TO_TRAY: SHELL_CLOSE_TO_TRAY_EVENT,
   MAIN_WINDOW_VISIBILITY: SHELL_MAIN_WINDOW_VISIBILITY_EVENT,
+  GO_TO: SHELL_GO_TO_EVENT,
 } as const;
 
 /** `get_main_window_visibility` response and `SHELL_EVENTS.MAIN_WINDOW_VISIBILITY`

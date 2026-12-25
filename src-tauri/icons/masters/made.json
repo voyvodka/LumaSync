@@ -1,5 +1,5 @@
 {
-  "from": "276678ffaae77cec32f5c7a1b5b36c43c075b0527f81770e735e2a06de16d7d5",
+  "from": "a89fdd248132d670aabf245591925c07fd9d5954be5b08bdc47993ea43064c87",
   "files": {
     "icon.ico": "faa08779824142eeb36efd5b5582e3a2c0cf1ebc5d8746b58cfe7afe2b3c5350",
     "icon.icns": "d8dd7b49fa10d3409944f57696714243969be11256e1dc875d730be647beae8f",
@@ -29,9 +29,21 @@
     "tray-off-20.png": "301c3eae3250aea195e98bc99c952382fe757c1568226be5d27d1844559fb4b1",
     "tray-off-24.png": "1cc64085db273273d5b4beb7897829938698dd1d269da6ce81774ff43bc00573",
     "tray-off-32.png": "e84e72cdf96fa01b7e1ac87c62efa12757c5c2eeb1ffc4e98fab0f426e63e630",
+    "tray-on-dot-16.png": "8a51ef535b165d8cc6b78ce955690b8a67df347382babbf1933a12d155a128dc",
+    "tray-on-dot-20.png": "7d0c67b0ef20a3a18b5d21296c5e1318bd942364120a85bbc99a75e505010d76",
+    "tray-on-dot-24.png": "6e1b5cd5b975474c54ad5b181d9b3c7dc67160ac297cc21b06e1d54c9f695562",
+    "tray-on-dot-32.png": "84a586cc08bbc57b4950d4606a3715f367bf126f56c39bf51c7c36476ccabc8e",
+    "tray-off-dot-16.png": "f7f814d5930804b439788995781e4f7a64303ecb530f005337702b8fb0667802",
+    "tray-off-dot-20.png": "d9eda8207598dbff0606f25e5778b0969eb03bdfa2d0bc28b0ec4e341c7d032b",
+    "tray-off-dot-24.png": "b2d836c777a9dc3c29bd2d16680a43ae79d95b978a087af09900c09347162e6d",
+    "tray-off-dot-32.png": "fafb173b2cad0cab539d6446155f6a08494e77857a68b902f1d7a48c4434227b",
     "tray-icon.png": "6af20950173d5a321997cfa3e8f51e8acbc5a0d60d04d965987de4303b038ee8",
     "tray-icon@2x.png": "6cdddf31d0f8fa94ab75609e0274a040d969818e50e52c1b6b831f93548d33b6",
     "tray-icon-off.png": "997c626b6af726f5144a04ff91b50ae815d4b77b9a463e6bb4e31300fecc8a98",
-    "tray-icon-off@2x.png": "8ebf6cecf95ff7baacdc2b714a7bfecb91255fab50f9d96a9a5efebd4fa83739"
+    "tray-icon-off@2x.png": "8ebf6cecf95ff7baacdc2b714a7bfecb91255fab50f9d96a9a5efebd4fa83739",
+    "tray-icon-dot.png": "66a6ed7f987b478486ce322923ac949e09c4c138484529b47f1bfc64abc3e28c",
+    "tray-icon-dot@2x.png": "4bba92e8a10362cfed58e94dbd87e1113a0e88be57b1a7f27be450ed648aea38",
+    "tray-icon-off-dot.png": "220224fecf3b865af2f63b3c9a38f308bccfff54f306e74228076ae75e9c3874",
+    "tray-icon-off-dot@2x.png": "22f4a0b7ca3fb407b7eee152f9f11d8c28b01d473cb947cc62eab8030a1ef62e"
   }
 }

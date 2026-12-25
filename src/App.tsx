@@ -11,7 +11,8 @@ import { useState, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { SettingsLayout } from "./features/settings/SettingsLayout";
 import { SECTION_PANEL_ID, TitleBar } from "./features/shell/TitleBar";
-import { useTrayIntegration, type TrayOutput } from "./features/shell/useTrayIntegration";
+import { useTrayIntegration } from "./features/shell/useTrayIntegration";
+import { lightOnScreen, useTrayPlace } from "./features/shell/useTrayPlace";
 import { useTrayFailureNotification } from "./features/shell/useTrayFailureNotification";
 import { useShellBootstrap } from "./features/shell/useShellBootstrap";
 import { openScreenCaptureSettings } from "./features/mode/captureApi";
@@ -306,11 +307,6 @@ function Shell() {
   });
 
   useHueStartConfigSync(setHueStartConfig);
-  const trayOutputs: TrayOutput[] = [];
-  if (activeOutputTargets.includes("usb") && localSink !== null) {
-    trayOutputs.push(localSink.transport === "wled" ? "wled" : "usb");
-  }
-  if (hueSessionActive) trayOutputs.push("hue");
 
   // The page is set by now. The link that asked for it goes with compact, and focus with it.
   const openFullPage = useCallback(async () => {
@@ -542,12 +538,6 @@ function Shell() {
   const settingsWriteFailing = useShellStateWriteFailing();
   const stripOffHidden = usePreference("hideStripOffNotice");
   const hasLight = lights.length > 0;
-  // The tray's mode group greys the modes these buttons hold back.
-  useTrayIntegration({
-    status: { mode: lightingMode.kind, outputs: trayOutputs },
-    lockedModes: MODE_KIND_ORDER.filter(isModeKindDisabled),
-    previewAvailable: hasLight,
-  });
   const hueReadyNotice = useHueReadyNotice({
     lights,
     leftOut: lightingMode.kind === LIGHTING_MODE_KIND.OFF ? null : mode.hueHeldOutReason,
@@ -655,6 +645,15 @@ function Shell() {
   // Closed to the tray, LED Setup is on no screen and draws nothing.
   useHoldPreview(ledSetupOpen && windowVisible);
   useHoldAppLights(windowVisible);
+  const pageOfLight = useStoreSelector(navigation, (state) => lightOnScreen(state, lights));
+  // The tray's mode group greys the modes these buttons hold back.
+  useTrayIntegration({
+    lockedModes: MODE_KIND_ORDER.filter(isModeKindDisabled),
+    previewAvailable: hasLight,
+    lights,
+    openLight: windowVisible ? pageOfLight : null,
+  });
+  useTrayPlace(navigationActions, lights);
   const noticeQueue = useShellNoticeQueue(noticeCandidates, {
     suppressed: updateModalShown || !windowVisible,
     view: noticeView,

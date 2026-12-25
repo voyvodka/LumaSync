@@ -38,6 +38,10 @@ pub const SHELL_STATE_CHANGED_EVENT: &str = "shell://state-changed";
 /// from `lib.rs` when the main window is hidden to the tray instead of closed.
 pub const SHELL_CLOSE_TO_TRAY_EVENT: &str = "shell:close-to-tray";
 
+/// `SHELL_EVENTS.GO_TO` in `src/shared/contracts/shell.ts`: the tray's line that says what is wrong was
+/// pressed. Main window only.
+pub const SHELL_GO_TO_EVENT: &str = "shell://go-to";
+
 /// `HUE_EVENTS.HEALTH_CHANGED` in `src/shared/contracts/hueHealth.ts`.
 /// Re-exported from `commands::hue::health`.
 pub const HUE_HEALTH_CHANGED_EVENT: &str = "hue://health";

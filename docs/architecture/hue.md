@@ -353,7 +353,7 @@ What it reads, and when:
   only, which is what flushes a colour the tray queued while the stream was starting.
 - **One probe at launch, whatever is visible.** The task's first pass may run the bridge probe
   with no window visible (`Inner::launch_probe`), so an app started into the tray has a bridge
-  verdict — the light's word, the tray's status line and the notices read it — before anything is
+  verdict — the light's word, the tray's line and the notices read it — before anything is
   shown. It used to have none until the window first appeared. The first pass spends it whether or
   not it probed: nothing configured, or a stream already live, and there is no hidden probe later
   either, not even after a pairing saved while hidden. After it the visible-only cadence holds as

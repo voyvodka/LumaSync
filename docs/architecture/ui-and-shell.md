@@ -13,11 +13,11 @@ menu. A change that assumes the window is always open is working against this.
 page has loaded, after a reload and while the page is dead, so Rust writes its lines itself, from what it
 knows: the lighting snapshot, the retune store (`tray_looks`), and the two settings it follows as they are
 saved (`note_saved`: `lastLitKind`, `lightingIntensityPreset`). `menu.rs` turns those facts into lines and is
-plain data, `items.rs` holds the native items, `texts.rs` the words.
+plain data, `items.rs` holds the native items, `texts.rs` the words, `trouble.rs` when something is wrong.
 
 - *The page hands over what only it knows*: the words (`update_tray_labels`, with `{{…}}` left in for Rust
-  to fill), the grey status line, the modes its own buttons have disabled, whether there is a light to show on
-  the screen, and the scenes, ready to play (`update_tray_scenes`). The languages stay the frontend's: Rust has no list of its own but
+  to fill), the modes its own buttons have disabled, whether there is a light to show on the screen, what it
+  calls each light and whose page is open, and the scenes, ready to play (`update_tray_scenes`). The languages stay the frontend's: Rust has no list of its own but
   `trayTextsFallback.json`, for the first start of all, which a test holds to the English catalogue.
 - *The last words and scenes are kept* in `ShellState.trayMenu`, so a login start, which shows no window,
   speaks the user's language and has their scenes at once. Written only when they change.
@@ -44,7 +44,8 @@ plain data, `items.rs` holds the native items, `texts.rs` the words.
 - *The brackets say what a press brings*: Solid's colour by the name a scene of it would have, the effect by
   its own. The name of a colour and which scene is the running one are worked out in both languages, and a
   parity file holds each pair together (`colourName.parity.json`, `activeScene.parity.json`).
-- *The icon says the mode and the brightness on hover*, on Windows and macOS.
+- *The icon says the mode and the brightness on hover*, on Windows and macOS. "Lights off" is only said of
+  lights the user turned off: after a fault it says the fault.
 - *The icon is filled while a light gets light and hollow while none does.* It goes by the list of lights
   (`follow_lights`, told where the main window is), not by the mode: a mode can run on with its last light gone,
   and a test picture lights the strip over Off. Windows makes its bar anew after Explorer broke off, and later
@@ -55,10 +56,41 @@ plain data, `items.rs` holds the native items, `texts.rs` the words.
   settings answer until the page does, and never while it is on. The session hands its state over with its own
   lock free, the desk's lock is held only while a fact is written, and a press lets go of it before it acts.
 - *A test picture is said as what it is, and no mode is ticked*, as in the windows: the lights show the picture
-  and not the mode under it. The status line and the tooltip read "Test picture", over Off too, where "lights
-  off" would be false, and the on/off line says "off", which ends it. While it is still on its way the mode
+  and not the mode under it. The tooltip reads "Test picture", over Off too, where "lights off" would be
+  false, and the on/off line says "off", which ends it. While it is still on its way the mode
   under it runs and is said, but "off" is offered already. The brightness line keeps the mode's value, which is
   what a step changes.
+
+**The line that says what is wrong** stands second in the tray's menu while something is, and nowhere else.
+There is no line for "all is well": the tick, the icon and the tooltip say that. It names one light and how it
+is, or counts them, and a press leads to where it is put right. The dot on the icon and the second line of the
+tooltip go with it.
+
+- *How a light is comes from the list of lights* (`contracts-and-state.md`), never from a rule of the tray's own.
+  `trouble.rs` decides only which of it concerns the user now, and is told the time, so every case is a row of a
+  table in `trouble_tests.rs`. The words are the windows' (`lightViewOf`; `trayWords.parity.json` holds the two
+  together), but for a light that is not reached: "not connected", not "unreachable" or "connecting". While the
+  window is hidden and Hue is not live nobody asks the bridge, so "unreachable" could be an hour old, and "not
+  connected" stays true: LumaSync still is not. The page behind the line asks again and says more.
+- *A light is named only where somebody wanted its light*: it is on, and the mode runs, or the last choice failed,
+  or the mode ended by itself. The user's own Off clears the line, and a strip pulled out with the lights off
+  raises none. A light the user let go of (`isLetGo`) is nobody's trouble here, though the window says "not
+  connected" of it: another WLED device was connected in its place, and a dot for that would never go.
+- *A drop that heals within ten seconds is not said* (`SETTLES_IN`). A choice that failed is explained at once.
+- *With nothing running the line goes* with the next choice, when that light's page is opened (the page says which
+  one is, `TrayLabels.openLight`; a press on the line counts too), when the light is there again, and for Hue
+  and a WLED device after ten minutes (`NOBODY_ASKS_AFTER`), since nobody has asked them meanwhile. A strip's
+  port is watched all the time, so its line may stand. While a mode runs none of this applies: the light is
+  asked for, and the line is true.
+- *A screen that is off is waited for, not a fault*: the line says so and leads to choosing another, the icon is
+  hollow, and there is no dot. Neither is there one for "LED setup needed" and "No light connected", which only
+  say why every mode is grey while nothing runs. A new strip that is not saved has no row, so the page's word
+  that there is a light (`previewAvailable`) keeps the second one away.
+- *A launch that lights nothing for want of a strip says nothing here*, as it says nothing anywhere: nobody chose
+  just now. One that gave Hue up, or never saw the screen, is said, since the window has a notice for it too.
+- *A press shows the window and sends it on* (`SHELL_EVENTS.GO_TO`, `useTrayPlace`). The page goes there as its
+  own links do, so from compact it is an errand and the next launch opens what it opened before, an unsaved
+  draft asks first, and a dead page still leaves a window.
 
 **Two window modes with their own sizes.** `UI_MODE_SIZES` and `UI_MODE_MIN_SIZES` in
 `src/shared/contracts/shell.ts`: full 900×620 (minimum 800×560), compact 320×480 (minimum

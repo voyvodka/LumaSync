@@ -1,11 +1,12 @@
 use super::menu::tests::{facts, scene};
 use super::sign::Sign;
+use super::trouble::tests::light;
 use super::*;
-use crate::lights::wire::{LightBrand, LightHardware, LightRow};
+use crate::lights::wire::{LightBrand, LightRow, LightState};
 
 /// Changes the facts and draws, as the main thread does when nothing holds it.
 fn drawn(desk: &mut Desk, change: impl FnOnce(&mut TrayFacts)) -> Vec<Change> {
-    if desk.change(|desk| change(&mut desk.facts)) {
+    if desk.change(Instant::now(), |desk| change(&mut desk.facts)) {
         desk.take_changes()
     } else {
         Vec::new()
@@ -57,11 +58,13 @@ fn an_older_snapshot_that_arrives_last_moves_nothing() {
         ..LightingRuntimeSnapshot::default()
     };
     snapshot.mode.kind = LightingModeKind::Solid;
-    desk.follow(&snapshot);
-    desk.follow(&LightingRuntimeSnapshot {
+    let now = Instant::now();
+    desk.follow(now, &snapshot, false, false);
+    let older = LightingRuntimeSnapshot {
         revision: 4,
         ..LightingRuntimeSnapshot::default()
-    });
+    };
+    desk.follow(now, &older, false, false);
     assert_eq!(desk.facts.running.kind, LightingModeKind::Solid);
 }
 
@@ -162,7 +165,7 @@ fn the_other_lines_do_their_own_and_the_ones_that_only_say_something_do_nothing(
         (Slot::ShowPreview, Some(Action::ShowPreview(true))),
         (Slot::CloseOverlays, Some(Action::CloseOverlays)),
         (Slot::Quit, Some(Action::Quit)),
-        (Slot::Status, None),
+        (Slot::Trouble, None),
         (Slot::Scenes, None),
         (Slot::Brightness, None),
     ] {
@@ -170,57 +173,114 @@ fn the_other_lines_do_their_own_and_the_ones_that_only_say_something_do_nothing(
     }
 }
 
-fn light(id: &str, state: LightState) -> LightRow {
-    LightRow {
-        id: id.into(),
-        brand: Some(LightBrand::LumaSync),
-        name: None,
-        device_name: None,
-        address: Some("COM7".into()),
-        on: true,
-        enabled: true,
-        state,
-        reason: None,
-        detail: None,
-        layout: None,
-        hardware: LightHardware::default(),
-        device_zones: None,
-        after_off: None,
-        firmware: None,
+fn list(revision: u64, lights: &[LightRow]) -> LightsSnapshot {
+    LightsSnapshot {
+        revision,
+        lights: lights.to_vec(),
     }
+}
+
+fn strip(state: LightState) -> LightRow {
+    light("strip", LightBrand::LumaSync, state)
 }
 
 #[test]
 fn one_light_that_gets_light_fills_the_icon_and_a_late_list_does_not_empty_it() {
     let mut desk = Desk::new(facts());
-    let list = |revision, states: &[LightState]| LightsSnapshot {
-        revision,
-        lights: states.iter().map(|state| light("a", *state)).collect(),
+    let now = Instant::now();
+    let hue = light("hue", LightBrand::Hue, LightState::Silent);
+    let mut lit = |revision, state| {
+        let lights = list(revision, &[strip(state), hue.clone()]);
+        desk.change(now, |desk| desk.follow_lights(now, &lights));
+        desk.facts.lit
     };
-    desk.follow_lights(&list(0, &[]));
-    assert!(!desk.facts.lit);
-    desk.follow_lights(&list(3, &[LightState::Unplugged, LightState::Lit]));
-    assert!(desk.facts.lit);
-    desk.follow_lights(&list(2, &[LightState::Unplugged, LightState::Ready]));
-    assert!(desk.facts.lit);
-    desk.follow_lights(&list(4, &[LightState::Unplugged, LightState::Ready]));
-    assert!(!desk.facts.lit);
+    assert!(!lit(0, LightState::Ready));
+    assert!(lit(3, LightState::Lit));
+    assert!(lit(2, LightState::Ready), "an older list");
+    assert!(!lit(4, LightState::Ready));
 }
 
 /// Explorer started after LumaSync, or anew: what was said meanwhile never reached a bar.
 #[test]
 fn a_new_bar_is_told_again_what_the_icon_says() {
     let mut desk = Desk::new(facts());
-    drawn(&mut desk, |facts| facts.lit = true);
-    assert!(desk.change(|desk| desk.bar_changed = true));
+    let now = Instant::now();
+    desk.change(now, |desk| {
+        desk.follow_lights(now, &list(1, &[strip(LightState::Lit)]))
+    });
+    desk.take_changes();
+    assert!(desk.change(now, |desk| desk.bar_changed = true));
     assert_eq!(
         desk.take_changes(),
         [
             Change::Tooltip("LumaSync · Lights off".into()),
-            Change::Sign(Sign { lit: true }),
+            Change::Sign(Sign {
+                lit: true,
+                dot: false
+            }),
         ]
     );
-    assert!(!desk.change(|_| {}), "once");
+    assert!(!desk.change(now, |_| {}), "once");
+}
+
+/// The mode ran on the strip alone, and somebody pulled the cable.
+#[test]
+fn a_line_that_time_brings_leads_to_the_light_and_goes_once_it_was_pressed() {
+    let mut desk = Desk::new(facts());
+    let began = Instant::now();
+    let snapshot = |revision, kind| {
+        let mut snapshot = LightingRuntimeSnapshot {
+            revision,
+            ..LightingRuntimeSnapshot::default()
+        };
+        snapshot.mode.kind = kind;
+        snapshot
+    };
+    let running = snapshot(1, LightingModeKind::Solid);
+    let mut ended = snapshot(2, LightingModeKind::Off);
+    ended.usb_held_out_reason = Some(UsbHeldOutReason::UnpluggedLightsOff);
+    desk.change(began, |desk| {
+        desk.follow(began, &running, false, false);
+        desk.follow_lights(began, &list(1, &[strip(LightState::Lit)]));
+        desk.follow_lights(began, &list(2, &[strip(LightState::Unplugged)]));
+        desk.follow(began, &ended, false, false);
+    });
+    assert_eq!(desk.action(Slot::Trouble), None);
+    let at = desk.next_look(began).expect("it looks again");
+    assert_eq!(desk.next_look(began), None, "one waits for that already");
+
+    assert!(desk.change(at, |_| {}));
+    desk.take_changes();
+    let place = TrayPlace::Light { id: "strip".into() };
+    assert_eq!(
+        desk.action(Slot::Trouble),
+        Some(Action::GoTo(place.clone()))
+    );
+
+    // What stood there when the menu opened, although it goes meanwhile.
+    desk.opened();
+    desk.change(at, |desk| desk.page_opened(&place));
+    assert_eq!(desk.facts.trouble, None);
+    assert_eq!(desk.action(Slot::Trouble), Some(Action::GoTo(place)));
+    desk.open = false;
+    assert!(desk.take_changes().contains(&Change::Hidden));
+}
+
+#[test]
+fn a_place_is_said_in_the_contracts_words() {
+    let contract = include_str!("../../../src/shared/contracts/shell.ts");
+    let (_, union) = contract.split_once("export type TrayPlace =").unwrap();
+    let (union, _) = union.split_once("};").unwrap_or((union, ""));
+    for place in [
+        TrayPlace::Light { id: "a".into() },
+        TrayPlace::LedSetup,
+        TrayPlace::Lights,
+        TrayPlace::AddLight,
+    ] {
+        let wire = serde_json::to_value(&place).unwrap();
+        let name = format!("{{ place: {}", wire["place"]);
+        assert!(union.contains(&name), "{name} is not in TrayPlace");
+    }
 }
 
 #[test]
@@ -267,15 +327,24 @@ mod native {
     use std::time::{Duration, Instant};
 
     use serde_json::{json, Value};
+    use tauri::async_runtime::block_on;
     use tauri::menu::MenuItemKind;
     use tauri::test::MockRuntime;
     use tauri::App;
 
     use super::super::menu::tests::scene;
     use super::super::*;
+    use super::{list, strip};
+    use crate::commands::lighting_mode::outputs::{
+        apply_outputs_with, drop_local_output, tray_request, ApplyOutputsRequest, Gone,
+        LightingOrigin,
+    };
+    use crate::commands::lighting_mode::{calibration_for_tests, Rig, RigSetup, TEST_PORT};
+    use crate::commands::local_outputs::LocalOutputRegistry;
     use crate::commands::preview::PreviewSessionState;
     use crate::commands::shell_state::ShellStateStore;
     use crate::ipc_tests::{invoke, main_webview, mock_app};
+    use crate::lights::wire::{LightRow, LightState};
 
     fn with_tray(saved: Value) -> App<MockRuntime> {
         let app = mock_app(tauri::generate_handler![
@@ -358,8 +427,6 @@ mod native {
             [
                 "Open LumaSync",
                 "-",
-                "(○ Lights off)",
-                "-",
                 "Turn Lights On",
                 "Ambilight",
                 "Solid Colour (White)",
@@ -400,12 +467,12 @@ mod native {
         }));
         let lines = reads(&app);
         assert_eq!(lines[0], "LumaSync'i Aç");
-        assert_eq!(lines[4], "Işıkları Aç");
-        assert_eq!(lines[6], "Solid Colour (Orange)");
-        assert_eq!(lines[7], "Effect (Fireplace)");
-        assert_eq!(lines[9], "Sahneler");
-        assert_eq!(lines[10], "  Gece & Dizi".replace('&', "&&"));
-        assert_eq!(lines[11], "(Brightness (35%))");
+        assert_eq!(lines[2], "Işıkları Aç");
+        assert_eq!(lines[4], "Solid Colour (Orange)");
+        assert_eq!(lines[5], "Effect (Fireplace)");
+        assert_eq!(lines[7], "Sahneler");
+        assert_eq!(lines[8], "  Gece & Dizi".replace('&', "&&"));
+        assert_eq!(lines[9], "(Brightness (35%))");
         assert_eq!(
             lines[lines.len() - 4],
             "Show LEDs on Screen",
@@ -423,9 +490,10 @@ mod native {
         let push = |texts: Value| {
             let labels = json!({
                 "texts": texts,
-                "status": "● Ambilight · USB + Hue",
                 "lockedModes": ["solid"],
                 "previewAvailable": true,
+                "lightNames": {},
+                "openLight": null,
             });
             invoke(&webview, "update_tray_labels", json!({ "labels": labels })).unwrap();
         };
@@ -433,8 +501,7 @@ mod native {
 
         let lines = reads(&app);
         assert_eq!(lines[0], "LumaSync'i Aç");
-        assert_eq!(lines[2], "(● Ambilight · USB + Hue)");
-        assert_eq!(lines[6], "(Solid Colour (White))");
+        assert_eq!(lines[4], "(Solid Colour (White))");
         assert_eq!(lines[lines.len() - 4], "Show LEDs on Screen");
 
         let kept = || {
@@ -457,7 +524,7 @@ mod native {
 
         // A page that reloads takes what it had disabled with it.
         page_leaves(app.handle());
-        assert_eq!(reads(&app)[6], "Solid Colour (White)");
+        assert_eq!(reads(&app)[4], "Solid Colour (White)");
     }
 
     #[test]
@@ -466,8 +533,7 @@ mod native {
         let webview = main_webview(&app);
         let mut texts = turkish();
         texts.as_object_mut().unwrap().remove("turnOff");
-        let labels =
-            json!({ "texts": texts, "status": "", "lockedModes": [], "previewAvailable": true });
+        let labels = json!({ "texts": texts, "lockedModes": [], "previewAvailable": true, "lightNames": {}, "openLight": null });
         assert!(invoke(&webview, "update_tray_labels", json!({ "labels": labels })).is_err());
         assert_eq!(reads(&app)[0], "Open LumaSync");
     }
@@ -511,18 +577,18 @@ mod native {
         snapshot.mode.kind = LightingModeKind::Ambilight;
         follow(&handle, &snapshot);
         let lines = reads(&app);
-        assert_eq!(lines[4], "Turn Lights Off");
-        assert_eq!(lines[5], "✓ Ambilight");
-        assert_eq!(lines[10], "Brightness (100%)");
+        assert_eq!(lines[2], "Turn Lights Off");
+        assert_eq!(lines[3], "✓ Ambilight");
+        assert_eq!(lines[8], "Brightness (100%)");
 
         // A press ticks its line at once; what runs did not change.
         let tray = app.state::<Tray<MockRuntime>>();
         tray.items
             .make(&handle, &menu::Change::Checked(Slot::Mode(1), true))
             .unwrap();
-        assert_eq!(reads(&app)[6], "✓ Solid Colour (White)");
+        assert_eq!(reads(&app)[4], "✓ Solid Colour (White)");
         untick(&handle);
-        assert_eq!(reads(&app)[6], "Solid Colour (White)");
+        assert_eq!(reads(&app)[4], "Solid Colour (White)");
     }
 
     #[test]
@@ -541,13 +607,182 @@ mod native {
         assert_eq!(reads(&app), before);
 
         hear(handle, Heard::Closes);
-        assert_eq!(reads(&app)[4], "Turn Lights Off");
+        assert_eq!(reads(&app)[2], "Turn Lights Off");
         let tray = app.state::<Tray<MockRuntime>>();
         // The system hands the press over after the close: it said "on" where it was pressed.
         assert_eq!(
             tray.desk().action(Slot::Power),
             Some(Action::Run(LightingModeKind::Ambilight))
         );
+    }
+
+    /// The menu grows and shrinks around the lines that are always there.
+    #[test]
+    fn the_line_that_says_what_is_wrong_stands_under_the_first_one_while_it_is_there() {
+        let app = with_tray(json!({}));
+        let handle = app.handle();
+        let without = reads(&app);
+        let is = |lights: &[LightRow], revision| {
+            follow_lights(handle, &list(revision, lights));
+            reads(&app)
+        };
+
+        let with = is(&[], 1);
+        assert_eq!(
+            with[..5],
+            [
+                "Open LumaSync",
+                "-",
+                "No light connected · Add a Light",
+                "-",
+                "Turn Lights On"
+            ]
+        );
+        assert_eq!(with[4..], without[2..]);
+
+        assert_eq!(is(&[strip(LightState::Ready)], 2), without);
+        assert_eq!(is(&[], 3), with);
+    }
+
+    /// The rig's strip and Hue, with the menu over the real transaction and the real list.
+    fn over_a_rig(lights: Value) -> Rig {
+        let mut state = json!({ "ledStrips": [{
+            "id": "desk",
+            "enabled": true,
+            "transport": { "kind": "serial", "portName": TEST_PORT },
+            "hardware": {},
+            "layout": calibration_for_tests(),
+        }] });
+        state
+            .as_object_mut()
+            .unwrap()
+            .extend(lights.as_object().cloned().unwrap());
+        let rig = Rig::new(RigSetup {
+            state,
+            ..RigSetup::default()
+        });
+        let app = rig.handle();
+        app.manage(crate::lights::LightsState::default());
+        app.manage(crate::away::AwayWatch::default());
+        app.manage(Tray::build(&app).expect("the menu builds"));
+        port_is(&rig, true);
+        // The page has asked for its launch: a choice before that is kept for it.
+        let launch = ApplyOutputsRequest {
+            mode: None,
+            targets: None,
+            origin: LightingOrigin::Boot,
+            scene: None,
+        };
+        block_on(apply_outputs_with(&app, launch)).expect("it resolves");
+        rig
+    }
+
+    fn port_is(rig: &Rig, there: bool) {
+        rig.set_serial_connected(there);
+        let port = crate::lights::listed_for_tests(TEST_PORT);
+        // One listing without it is not enough to call it gone.
+        for _ in 0..3 {
+            let ports = if there {
+                std::slice::from_ref(&port)
+            } else {
+                &[]
+            };
+            rig.app.state::<LocalOutputRegistry>().ports_listed(ports);
+        }
+        crate::lights::note_changed(&rig.handle());
+    }
+
+    fn chooses(rig: &Rig, kind: LightingModeKind) {
+        block_on(apply_outputs_with(&rig.handle(), tray_request(kind))).expect("it resolves");
+    }
+
+    /// The tray has the list as it is, once the lights are at rest.
+    fn settled(rig: &Rig) {
+        let app = rig.handle();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let now = crate::lights::list::snapshot(&app).lights;
+            let idle = rig.state().snapshot.read().phase == LightingPhase::Idle;
+            let tray = app.state::<Tray<MockRuntime>>();
+            if idle && tray.desk().facts.lights.as_ref() == Some(&now) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "the tray lags behind the list");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// The line and the tooltip that long from now.
+    fn says_after(rig: &Rig, wait: u64) -> (Option<String>, String) {
+        settled(rig);
+        let app = rig.handle();
+        let tray = app.state::<Tray<MockRuntime>>();
+        let mut desk = tray.desk();
+        desk.change(Instant::now() + Duration::from_secs(wait), |_| {});
+        let view = desk.facts.view();
+        let line = view.lines.get(&Slot::Trouble);
+        (line.map(|line| line.text.clone()), view.tooltip)
+    }
+
+    const PULLED: &str = "Strip: not connected";
+
+    #[test]
+    fn a_strip_pulled_out_under_a_mode_is_said_and_one_under_an_off_is_not() {
+        let rig = over_a_rig(json!({ "lastOutputTargets": ["usb"] }));
+        chooses(&rig, LightingModeKind::Solid);
+        assert_eq!(
+            says_after(&rig, 11),
+            (None, "LumaSync · Solid Colour, 100%".into())
+        );
+        port_is(&rig, false);
+        block_on(drop_local_output(&rig.handle(), Gone::Unplugged)).unwrap();
+        assert_eq!(says_after(&rig, 0).0, None);
+        assert_eq!(
+            says_after(&rig, 11),
+            (
+                Some(format!("{PULLED} · Go to Device")),
+                format!("LumaSync · {PULLED}")
+            )
+        );
+
+        // Back in: the mode stays off, and the next time nobody asked for it.
+        port_is(&rig, true);
+        assert_eq!(says_after(&rig, 11).0, None);
+
+        chooses(&rig, LightingModeKind::Solid);
+        chooses(&rig, LightingModeKind::Off);
+        port_is(&rig, false);
+        block_on(drop_local_output(&rig.handle(), Gone::Unplugged)).unwrap();
+        assert_eq!(says_after(&rig, 11), (None, "LumaSync · Lights off".into()));
+
+        // Now somebody asks.
+        chooses(&rig, LightingModeKind::Solid);
+        assert_eq!(
+            says_after(&rig, 0).0,
+            Some(format!("{PULLED} · Go to Device"))
+        );
+        chooses(&rig, LightingModeKind::Off);
+        assert_eq!(says_after(&rig, 11).0, None);
+    }
+
+    /// Whoever locks the computer means the dark, whatever else is wrong by then.
+    #[test]
+    fn a_locked_computer_leaves_no_line_behind() {
+        let rig = over_a_rig(json!({ "lastOutputTargets": ["usb", "hue"] }));
+        rig.hue.script_starts(&["CONFIG_NOT_READY_GATE_BLOCKED"]);
+        chooses(&rig, LightingModeKind::Solid);
+        let hue = says_after(&rig, 11).0.expect("Hue was left out");
+        assert!(hue.starts_with("Hue: "), "{hue}");
+
+        let locked = |on| crate::away::note(&rig.handle(), crate::away::Reason::Locked, on);
+        locked(true);
+        let off = || rig.running().kind == LightingModeKind::Off;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !off() {
+            assert!(Instant::now() < deadline, "the lights stayed on");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(says_after(&rig, 11), (None, "LumaSync · Lights off".into()));
     }
 
     /// The tick is the session's: a press ticks the line natively, before anything has opened.

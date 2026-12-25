@@ -213,6 +213,7 @@ fn register_runtime_health_emitter<R: Runtime>(app: &AppHandle<R>) {
             log::warn!("[runtime-health] emit failed: {error}");
         }
         crate::lights::note_changed(&app);
+        tray::follow_health(&app, health);
     }));
 }
 

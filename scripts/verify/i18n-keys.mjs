@@ -65,6 +65,7 @@ const DYNAMIC_PREFIX_DOMAINS = {
   "roomMap:surfaces.walls": { sources: ["roomMap.ts WALL_COLORS"] },
   "settings:nav.sections": { sources: ["shell.ts SECTION_IDS"] },
   "telemetry:queueHealth": { sources: ["telemetry.ts TELEMETRY_QUEUE_HEALTH"] },
+  "tray:trouble.words": { sources: ["shell.ts TRAY_LIGHT_WORDS"] },
 };
 
 // ---------------------------------------------------------------------------

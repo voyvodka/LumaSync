@@ -43,7 +43,24 @@ Do these with the window closed unless the line says otherwise.
 
 - [ ] A left click on the icon opens the window or brings it to the front, never a second one.
 - [ ] "Open LumaSync" does the same.
-- [ ] The grey line under it names the running mode and its outputs, or says that the lights are off.
+- [ ] With every light well there is no grey line under it, whatever runs. With a light saved and all of them off
+      neither.
+- [ ] With a mode on the strip and Hue, unplug the strip. After ten seconds, not before, the menu's second line says
+      "Strip: not connected · Go to Device", the icon has a dot, and resting on it says the same under the mode. Plugged
+      in again all three go.
+- [ ] Pressed in compact, that line opens the full window on the strip's page with "‹ Compact" in the title bar. Quit
+      there and start again: compact opens.
+- [ ] With the mode on the strip alone, unplug it and wait: the line and the dot come, the icon is hollow, and its text
+      says the strip and not "Lights off". "Turn Lights Off" from the window, or opening the strip's page, takes them away.
+- [ ] With the lights off, unplug the strip: no line, no dot.
+- [ ] With Hue alone and the bridge without power, choose Ambilight: the line is there as soon as the choice has failed.
+      Ten minutes later it is gone.
+- [ ] With both gone the line says "2 problems · Go to Lights".
+- [ ] With Ambilight on a TV, switch the TV off for good: the line says "Waiting for the screen · Choose Screen", the
+      icon is hollow and has no dot.
+- [ ] On a first start the line says "No light connected · Add a Light" and leads to Devices, without a dot.
+- [ ] The dot is easy to see at 100 % scale on a dark and on a light taskbar, and in the Mac's menu bar.
+- [ ] Open the menu, let the line come or go meanwhile: nothing moves under the pointer until it is closed.
 - [ ] "Turn Lights Off" switches them off and then reads "Turn Lights On", which brings the last mode back.
 - [ ] With a mode on the strip alone, open the menu and unplug the strip while it stays open: no line changes in the
       open menu, and "Turn Lights Off" still switches off. Opened again, it says "Turn Lights On".
@@ -65,7 +82,7 @@ Do these with the window closed unless the line says otherwise.
 - [ ] Started with `--tray` and the only light not there, a strip unplugged or a bridge without power: a mode or scene
       chosen at once from the menu stays dark, and one notification says why when the wait is over, after half a minute
       for the strip and about three for the bridge. Started the same way with nothing chosen, no notification comes.
-- [ ] With a test picture playing, over a mode and over lights that are off: the grey line and the icon say "Test
+- [ ] With a test picture playing, over a mode and over lights that are off: the icon says "Test
       picture", no mode and no scene is ticked, and the on/off line says "Turn Lights Off". That line, a mode, a scene and a
       brightness step each end the picture at once and do what they say; a step brings the mode back at that brightness.
 - [ ] "Close Stuck Windows" closes an open LED preview or LED Setup overlay.

@@ -15,17 +15,40 @@ export default {
   tooltip: "LumaSync · {{mode}}, {{percent}}%",
   tooltipOff: "LumaSync · Lights off",
   tooltipPicture: "LumaSync · Test picture",
+  tooltipTrouble: "LumaSync · {{what}}",
   /** The OS notification's title when a tray choice fell short. */
   outcome: {
     notStarted: "{{mode}} didn't start",
     partial: "{{mode}} started without a light",
     notOff: "The lights didn't all turn off",
   },
-  status: {
-    off: "○ Lights off",
-    picture: "● Test picture",
-    running: "● {{mode}} · {{outputs}}",
-    runningNoOutputs: "● {{mode}}",
+  /** What is wrong, as the menu's second line: "Hue: not connected · Go to Device". */
+  trouble: {
+    line: "{{what}} · {{way}}",
+    light: "{{name}}: {{word}}",
+    leds: "LED setup needed",
+    capture: "Screen capture stopped",
+    several: "{{count}} problems",
+    screen: "Waiting for the screen",
+    noLight: "No light connected",
+    /** The window's word for it (`lights:state`), inside a line. */
+    words: {
+      notConnected: "not connected",
+      openFailed: "could not open",
+      repair: "re-pair",
+      noLights: "no lights",
+      usedElsewhere: "used elsewhere",
+      needsUpdate: "needs an update",
+      stopped: "stopped",
+      streamStopped: "stream stopped",
+    },
+    to: {
+      device: "Go to Device",
+      lights: "Go to Lights",
+      setup: "Go to Setup",
+      screen: "Choose Screen",
+      addLight: "Add a Light",
+    },
   },
   hint: {
     title: "LumaSync is still running",

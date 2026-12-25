@@ -1,6 +1,6 @@
 //! The tray: its icon and its menu. Rust owns both, so the menu is right with the window hidden, before
-//! the page has loaded and after it reloads. The page hands over its words, its status line and which of
-//! its mode buttons are disabled; everything else is read here. A press runs the lighting transaction
+//! the page has loaded and after it reloads. The page hands over its words, its names for the lights and
+//! which of its mode buttons are disabled; everything else is read here. A press runs the lighting transaction
 //! from Rust. docs/architecture/ui-and-shell.md, "The tray menu is Rust's".
 
 mod colour_name;
@@ -10,32 +10,41 @@ mod menu;
 mod open;
 mod sign;
 mod texts;
+mod trouble;
 
+use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard};
+use std::time::Instant;
 
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime};
 
 use self::items::{with_sign, NativeItems};
 use self::menu::{changes, Change, MenuView, Power, Slot, TrayFacts, BRIGHTNESS_STEPS, LIT_MODES};
-pub(crate) use self::menu::{Picture, TrayPreview, TrayScene};
+pub(crate) use self::menu::{Picture, TrayPlace, TrayPreview, TrayScene};
 use self::open::Heard;
 pub(crate) use self::texts::TrayTexts;
+use self::trouble::{Answer, Around, Run, Screen, Watch};
+use crate::commands::displays::{self, CaptureDisplayState, DisplaySnapshot};
 use crate::commands::lighting_mode::outputs::{
     has_a_strip, hue_is_paired, play_scene_from_tray, rerun_tray_lighting, run_tray_lighting,
-    set_tray_brightness, tray_looks, TrayPlay,
+    set_tray_brightness, tray_looks, LightingOrigin, LightingOutcome, TrayPlay,
 };
-use crate::commands::lighting_mode::snapshot::{LightingPhase, LightingRuntimeSnapshot};
+use crate::commands::lighting_mode::snapshot::{
+    BootHueRetryState, LightingPhase, LightingRuntimeSnapshot, UsbHeldOutReason,
+};
 use crate::commands::lighting_mode::{
     LightingModeConfig, LightingModeKind, LightingRuntimeState, DEFAULT_EFFECT, DEFAULT_SOLID,
 };
 use crate::commands::preview::show_from_tray;
+use crate::commands::runtime_telemetry::{CaptureRecovery, RuntimeHealth};
 use crate::commands::shell_state::{
     self, lit_mode_kind, smoothing_preset, PersistedShellState, ShellStateChanged,
     LAST_LIT_KIND_KEY, SMOOTHING_KEY,
 };
-use crate::lights::wire::{LightState, LightsSnapshot};
-use crate::{close_all_overlays, show_and_focus_settings, shutdown};
+use crate::events::SHELL_GO_TO_EVENT;
+use crate::lights::wire::LightsSnapshot;
+use crate::{close_all_overlays, show_and_focus_settings, shutdown, MAIN_WINDOW_LABEL};
 
 const TRAY_ICON_ID: &str = "main-tray";
 
@@ -44,9 +53,10 @@ const TRAY_ICON_ID: &str = "main-tray";
 #[serde(rename_all = "camelCase")]
 pub struct TrayLabels {
     pub(crate) texts: TrayTexts,
-    pub(crate) status: String,
     pub(crate) locked_modes: Vec<LightingModeKind>,
     pub(crate) preview_available: bool,
+    pub(crate) light_names: BTreeMap<String, String>,
+    pub(crate) open_light: Option<String>,
 }
 
 /// `KeptTrayMenu` in `src/shared/contracts/shell.ts`.
@@ -70,6 +80,13 @@ struct Desk {
     revision: u64,
     /// Of the list of lights, in the same way.
     lights_revision: Option<u64>,
+    trouble: Watch,
+    /// The display Ambilight follows is not there.
+    screen_awaited: bool,
+    /// What the health says of its picture.
+    capture: Screen,
+    /// When the desk looks again because of the time alone.
+    looks_at: Option<Instant>,
     /// What the native menu says.
     drawn: MenuView,
     /// A press has ticked a line natively.
@@ -104,6 +121,7 @@ impl<R: Runtime> Tray<R> {
 #[derive(Debug, PartialEq)]
 enum Action {
     Open,
+    GoTo(TrayPlace),
     Run(LightingModeKind),
     /// It runs already, or a picture interrupted it.
     Rerun(LightingModeKind),
@@ -119,6 +137,10 @@ impl Desk {
         Self {
             revision: 0,
             lights_revision: None,
+            trouble: Watch::default(),
+            screen_awaited: false,
+            capture: Screen::There,
+            looks_at: None,
             drawn: facts.view(),
             facts,
             ticks_moved: false,
@@ -129,9 +151,42 @@ impl Desk {
     }
 
     /// Whether the menu has to be drawn once `change` is made.
-    fn change(&mut self, change: impl FnOnce(&mut Self)) -> bool {
+    fn change(&mut self, now: Instant, change: impl FnOnce(&mut Self)) -> bool {
         change(self);
+        self.judge(now);
         self.ticks_moved || self.bar_changed || self.facts.view() != self.drawn
+    }
+
+    fn judge(&mut self, now: Instant) {
+        let screen = if self.screen_awaited {
+            Screen::Awaited
+        } else {
+            self.capture
+        };
+        self.trouble.screen_is(now, screen);
+        let facts = &self.facts;
+        let around = Around {
+            lights: facts.lights.as_deref(),
+            from_screen: facts.running.kind == LightingModeKind::Ambilight
+                && facts.preview.picture != Picture::Plays,
+            screen,
+            has_a_light: facts.preview_available,
+            idle: facts.phase == LightingPhase::Idle,
+        };
+        let lit = self.trouble.is_lit(now, &around);
+        let said = self.trouble.says(now, &around);
+        self.facts.lit = lit;
+        self.facts.trouble = said;
+    }
+
+    /// When to look again, where nobody waits for that yet.
+    fn next_look(&mut self, now: Instant) -> Option<Instant> {
+        let at = self.trouble.looks_again_at(now)?;
+        if self.looks_at.is_some_and(|due| due > now && due <= at) {
+            return None;
+        }
+        self.looks_at = Some(at);
+        Some(at)
     }
 
     /// What to change natively now. Nothing while the menu is open: a line that turned into its
@@ -167,6 +222,7 @@ impl Desk {
         let running = self.facts.running.kind;
         Some(match slot {
             Slot::Open => Action::Open,
+            Slot::Trouble => Action::GoTo(self.pressed().place.clone()?),
             Slot::Power => Action::Run(match self.pressed().power {
                 Power::Off => LightingModeKind::Off,
                 Power::On => self.facts.last_lit,
@@ -178,7 +234,7 @@ impl Desk {
             Slot::ShowPreview => Action::ShowPreview(!self.pressed().preview),
             Slot::CloseOverlays => Action::CloseOverlays,
             Slot::Quit => Action::Quit,
-            Slot::Status | Slot::Scenes | Slot::Brightness => return None,
+            Slot::Scenes | Slot::Brightness => return None,
         })
     }
 
@@ -197,11 +253,19 @@ impl Desk {
         })))
     }
 
-    fn follow(&mut self, snapshot: &LightingRuntimeSnapshot) {
+    /// `away`: the user is. `for_an_app`: what runs is the light of one.
+    fn follow(
+        &mut self,
+        now: Instant,
+        snapshot: &LightingRuntimeSnapshot,
+        away: bool,
+        for_an_app: bool,
+    ) {
         if snapshot.revision < self.revision {
             return;
         }
         self.revision = snapshot.revision;
+        self.trouble.heard(now, &run_of(snapshot, away, for_an_app));
         let mode = &snapshot.mode;
         self.facts.running = LightingModeConfig {
             kind: mode.kind,
@@ -214,13 +278,65 @@ impl Desk {
         self.facts.phase = snapshot.phase;
     }
 
-    fn follow_lights(&mut self, snapshot: &LightsSnapshot) {
+    fn follow_lights(&mut self, now: Instant, snapshot: &LightsSnapshot) {
         if self.lights_revision > Some(snapshot.revision) {
             return;
         }
         self.lights_revision = Some(snapshot.revision);
-        let mut lights = snapshot.lights.iter();
-        self.facts.lit = lights.any(|light| light.state == LightState::Lit);
+        self.trouble.listed(now, &snapshot.lights);
+        self.facts.lights = Some(snapshot.lights.clone());
+    }
+
+    fn page_opened(&mut self, place: &TrayPlace) {
+        match place {
+            TrayPlace::Light { id } => self.trouble.page_opened(id),
+            TrayPlace::Lights => self.trouble.lights_opened(),
+            TrayPlace::LedSetup | TrayPlace::AddLight => {}
+        }
+    }
+}
+
+const DISPLAY_GONE: &str = "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND";
+
+/// What a reason a capture did not start or stopped for makes of the screen.
+fn screen_after(reason: &str, given_up: bool) -> Screen {
+    if reason.starts_with(DISPLAY_GONE) {
+        Screen::Awaited
+    } else if reason.starts_with("AMBILIGHT_CAPTURE_") {
+        Screen::Stopped { given_up }
+    } else {
+        Screen::There
+    }
+}
+
+fn answer_of(last: &LightingOutcome) -> Answer {
+    let whole = last.status.code == "OUTPUTS_APPLIED";
+    let details = last.outcome.apply_status.as_ref();
+    let reason = details.and_then(|status| status.details.as_deref());
+    Answer {
+        id: last.request_id,
+        chosen: matches!(
+            last.origin,
+            LightingOrigin::User | LightingOrigin::Tray | LightingOrigin::Popup
+        ),
+        off: last.kind == LightingModeKind::Off,
+        whole,
+        screen: match reason {
+            Some(reason) if !whole => screen_after(reason, true),
+            _ => Screen::There,
+        },
+    }
+}
+
+fn run_of(snapshot: &LightingRuntimeSnapshot, away: bool, for_an_app: bool) -> Run {
+    Run {
+        runs: snapshot.mode.kind != LightingModeKind::Off,
+        idle: snapshot.phase == LightingPhase::Idle,
+        answer: snapshot.last_outcome.as_ref().map(answer_of),
+        unplugged: snapshot.usb_held_out_reason == Some(UsbHeldOutReason::UnpluggedLightsOff),
+        launch_gave_up: snapshot.boot_hue_retry == Some(BootHueRetryState::GaveUp),
+        away,
+        for_an_app,
     }
 }
 
@@ -231,7 +347,14 @@ fn update<R: Runtime>(app: &AppHandle<R>, change: impl FnOnce(&mut Desk)) {
     let Some(tray) = app.try_state::<Tray<R>>() else {
         return;
     };
-    let moved = tray.desk().change(change);
+    let now = Instant::now();
+    let (moved, looks_at) = {
+        let mut desk = tray.desk();
+        (desk.change(now, change), desk.next_look(now))
+    };
+    if let Some(at) = looks_at {
+        look_again(app, at);
+    }
     if !moved {
         return;
     }
@@ -239,6 +362,15 @@ fn update<R: Runtime>(app: &AppHandle<R>, change: impl FnOnce(&mut Desk)) {
     if let Err(error) = app.run_on_main_thread(move || draw(&handle)) {
         log::warn!("[tray] the menu was not redrawn: {error}");
     }
+}
+
+/// A line that comes or goes with the time alone.
+fn look_again<R: Runtime>(app: &AppHandle<R>, at: Instant) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep_until(at.into()).await;
+        update(&app, |_| {});
+    });
 }
 
 /// On the main thread.
@@ -257,7 +389,10 @@ fn draw<R: Runtime>(app: &AppHandle<R>) {
 /// Every snapshot publish lands here, on whatever thread it was made. A test app has no tray.
 pub(crate) fn follow<R: Runtime>(app: &AppHandle<R>, snapshot: &LightingRuntimeSnapshot) {
     update(app, |desk| {
-        desk.follow(snapshot);
+        let away = crate::away::is_away(app);
+        let state = app.try_state::<LightingRuntimeState>();
+        let for_an_app = state.is_some_and(|state| state.outputs.holds_app_light());
+        desk.follow(Instant::now(), snapshot, away, for_an_app);
         // Read in here: of two publishers, the one that read first must not write last.
         let looks = tray_looks(app);
         if let Some(brightness) = looks.brightness {
@@ -274,7 +409,22 @@ pub(crate) fn follow<R: Runtime>(app: &AppHandle<R>, snapshot: &LightingRuntimeS
 
 /// Every announced change of the list of lights lands here.
 pub(crate) fn follow_lights<R: Runtime>(app: &AppHandle<R>, snapshot: &LightsSnapshot) {
-    update(app, |desk| desk.follow_lights(snapshot));
+    update(app, |desk| desk.follow_lights(Instant::now(), snapshot));
+}
+
+/// Every announced change of the displays lands here.
+pub(crate) fn follow_displays<R: Runtime>(app: &AppHandle<R>, snapshot: &DisplaySnapshot) {
+    let gone =
+        snapshot.displays.is_empty() || snapshot.capture.state == CaptureDisplayState::Missing;
+    update(app, |desk| desk.screen_awaited = gone);
+}
+
+/// Every change of the running worker's health lands here.
+pub(crate) fn follow_health<R: Runtime>(app: &AppHandle<R>, health: &RuntimeHealth) {
+    let given_up = health.capture_recovery == Some(CaptureRecovery::NeedsUser);
+    let reason = health.capture_failure_code.as_deref();
+    let capture = reason.map_or(Screen::There, |reason| screen_after(reason, given_up));
+    update(app, |desk| desk.capture = capture);
 }
 
 /// Every change of the preview session lands here, with none of its locks held.
@@ -309,17 +459,21 @@ pub(crate) fn page_leaves<R: Runtime>(app: &AppHandle<R>) {
 pub fn update_tray_labels<R: Runtime>(app: AppHandle<R>, labels: TrayLabels) {
     let TrayLabels {
         texts,
-        status,
         locked_modes,
         preview_available,
+        light_names,
+        open_light,
     } = labels;
     let mut new_words = false;
     update(&app, |desk| {
         new_words = desk.facts.texts != texts;
         desk.facts.texts = texts;
-        desk.facts.status = Some(status);
         desk.facts.locked = locked_modes;
         desk.facts.preview_available = preview_available;
+        desk.facts.names = light_names;
+        if let Some(id) = &open_light {
+            desk.trouble.page_opened(id);
+        }
     });
     if new_words {
         keep(&app);
@@ -379,14 +533,16 @@ fn first_facts(saved: Option<&PersistedShellState>) -> TrayFacts {
         texts: kept
             .and_then(|kept| TrayTexts::from_kept(kept.get("texts")?.as_object()?))
             .unwrap_or_default(),
-        status: None,
         locked: Vec::new(),
         scenes: kept
             .and_then(|kept| serde_json::from_value(kept.get("scenes")?.clone()).ok())
             .unwrap_or_default(),
         running: LightingModeConfig::default(),
         phase: LightingPhase::Idle,
+        lights: None,
+        names: BTreeMap::new(),
         lit: false,
+        trouble: None,
         brightness: saved.map_or(1.0, PersistedShellState::lighting_brightness),
         smoothing: saved
             .and_then(PersistedShellState::lighting_intensity_preset)
@@ -434,6 +590,9 @@ pub(crate) fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         follow(app, &state.snapshot.read());
     }
     follow_lights(app, &crate::lights::list::snapshot(app));
+    if let Some(displays) = displays::last_told(app) {
+        follow_displays(app, &displays);
+    }
     Ok(())
 }
 
@@ -474,6 +633,7 @@ fn press<R: Runtime>(app: &AppHandle<R>, slot: Slot) {
 fn perform<R: Runtime>(app: &AppHandle<R>, action: Action) {
     match action {
         Action::Open => show_and_focus_settings(app),
+        Action::GoTo(place) => go_to(app, place),
         Action::Run(kind) => run_tray_lighting(app, kind),
         Action::Rerun(kind) => rerun_tray_lighting(app, kind),
         Action::Play(scene) => play_scene_from_tray(app, *scene),
@@ -481,6 +641,17 @@ fn perform<R: Runtime>(app: &AppHandle<R>, action: Action) {
         Action::ShowPreview(on) => show_from_tray(app, on),
         Action::CloseOverlays => close_all_overlays(app),
         Action::Quit => shutdown::begin(app, shutdown::ShutdownTrigger::TrayQuit, false),
+    }
+}
+
+/// The window comes first: it goes there by itself, as from a link in it, and a page that is dead leaves a
+/// window all the same.
+fn go_to<R: Runtime>(app: &AppHandle<R>, place: TrayPlace) {
+    show_and_focus_settings(app);
+    update(app, |desk| desk.page_opened(&place));
+    let main = EventTarget::webview_window(MAIN_WINDOW_LABEL);
+    if let Err(error) = app.emit_to(main, SHELL_GO_TO_EVENT, place) {
+        log::warn!("[tray] the window was not sent to what is wrong: {error}");
     }
 }
 
