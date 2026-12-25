@@ -23,7 +23,7 @@ import { furnitureObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId
 import type { PlacedScreen } from "../model/placeAtWall";
 import { boxAround } from "../model/roomGroups";
 import { roomObjectAdapter, worldStep } from "../model/roomObjectKinds";
-import { type NewWallItem, type WallItem, wallItemObjectId, wallItemOf } from "../model/wallItems";
+import { type NewWallItem, type WallItem, wallItemAdded, wallItemObjectId, wallItemOf } from "../model/wallItems";
 import { useHeldTurn } from "./useHeldTurn";
 import type { ApplyOptions } from "./useRoomMapState";
 import type { RoomMapPatch } from "./roomMapReducer";
@@ -153,10 +153,10 @@ export function useRoomMapObjects({
         return;
       }
       const added: WallItem = { ...item, id: crypto.randomUUID() };
-      apply({ structures: [...(Array.isArray(config.structures) ? config.structures : []), added] });
+      apply(wallItemAdded(config, added));
       select(wallItemObjectId(added));
     },
-    [config.structures, apply, select, onNoWall],
+    [config, apply, select, onNoWall],
   );
 
   const handleAddUsb = useCallback(() => {

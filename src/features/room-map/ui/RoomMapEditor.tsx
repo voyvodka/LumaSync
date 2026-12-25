@@ -67,7 +67,7 @@ import { clampZoneCenter, ZONE_CENTER_KEY_STEP, ZONE_CENTER_KEY_STEP_LARGE } fro
 import { getZoneColor, zoneToken } from "../model/zoneColor";
 import { rectToZone, type ZoneRect } from "../model/zoneRect";
 import { roomObjectAdapter, worldStep } from "../model/roomObjectKinds";
-import { updateWallItem, wallItemOf } from "../model/wallItems";
+import { wallItemEdited, wallItemOf } from "../model/wallItems";
 import { useFurnitureModels } from "../state/useFurnitureModels";
 import { useHoverChip } from "../state/useHoverChip";
 import { useLandCarried } from "../state/useLandCarried";
@@ -984,8 +984,7 @@ export function RoomMapEditor({
       if (next) apply(next, fieldGesture(`decor:${structureId}`, patch));
     },
     onUpdateWallItem: (item, patch, held) => {
-      const next = updateWallItem(docConfig, item, patch);
-      if (next) apply(next, fieldGesture(`wall:${item.id}`, patch, held));
+      apply((cfg, base) => wallItemEdited(cfg, item, patch, base) ?? {}, fieldGesture(`wall:${item.id}`, patch, held));
     },
     onDecorLightHeightChange: (structureId, height, held) => {
       const next =
