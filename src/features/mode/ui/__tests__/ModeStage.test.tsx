@@ -62,6 +62,17 @@ describe("ModeStage under the light of an app", () => {
     expect(screen.getByTestId("stage-for-app").closest("[inert]")).not.toBeNull();
   });
 
+  it("says nothing while a scene is edited, which Save keeps", () => {
+    renderWithShellStores(
+      <ModeStage mode={WAVE} disabled={false} onModeChange={() => {}} lastLit="effect" />,
+      { lighting: { lightingMode: WAVE, forApp: true } },
+    );
+    act(() => setSceneEdit({ sceneId: null, name: "", before: { mode: WAVE, smoothing: "moderate", forApp: true } }));
+    expect(screen.getByTestId("stage-for-app").closest("[inert]")).not.toBeNull();
+    act(() => setSceneEdit(null));
+    expect(screen.getByTestId("stage-for-app").closest("[inert]")).toBeNull();
+  });
+
   it("says nothing where the app's light is no light", () => {
     const off: LightingModeConfig = { kind: "off" };
     renderWithShellStores(

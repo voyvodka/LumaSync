@@ -170,7 +170,8 @@ export function ModeStage({
   return (
     <div>
       {swap}
-      <Reveal open={forApp}>
+      {/* Not beside an edit: Save keeps what is changed there. */}
+      <Reveal open={forApp && !editingScene}>
         <p className={styles.forApp} data-dense={dense || undefined} data-testid="stage-for-app">
           {t("lights:stage.forApp")}
         </p>
