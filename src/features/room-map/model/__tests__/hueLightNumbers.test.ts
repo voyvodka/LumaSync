@@ -557,4 +557,27 @@ describe("a build that knows no keys, on the same file", () => {
     expect(now.hueChannels.find((light) => light.channelIndex === 2)).toMatchObject({ x: -0.4, lightKey: "left:0" });
     expect(now.hueLightsAside).toBeUndefined();
   });
+
+  /** A place given in it to the light it shows under `channelIndex`. */
+  const placedIn = (config: RoomMapConfig, channelIndex: number, x: number): RoomMapConfig =>
+    before.mergeEditorSave(config, config, { ...config, hueChannels: config.hueChannels.map((light) => (light.channelIndex === channelIndex ? { ...light, x } : light)) });
+
+  it("cannot place a light under a record that is no light's: the next read here gives it the bridge's", () => {
+    const file = room({ hueChannels: [LEFT, RIGHT, { ...LAMP, lightKey: "" }] });
+    const area = read("left", "right", "new");
+    const dragged = placedIn(reads(file, area.channels), 2, -0.4);
+    expect(dragged.hueChannels.find((light) => light.channelIndex === 2)).toMatchObject({ x: -0.4, lightKey: "" });
+    const { room: now } = readLights(dragged, area);
+    expect(now.hueChannels.find((light) => light.channelIndex === 2)).toMatchObject({ x: 0, lightKey: "new:0", zOrigin: "bridge" });
+    expect(now.hueChannels).toHaveLength(3);
+  });
+
+  it("cannot place a light under another's record: the place goes with the light whose record it is", () => {
+    const area = read("right", "lamp");
+    // The right one, shown under the left one's record since the left one is gone.
+    const dragged = placedIn(reads(room(), area.channels), 0, -0.4);
+    const { room: now } = readLights(dragged, area);
+    expect(standing(now)).toEqual([["right", 0.8, 0, 0], ["lamp", 0.1, 1, 1]]);
+    expect(now.hueLightsAside).toEqual([expect.objectContaining({ label: "left", x: -0.4 })]);
+  });
 });

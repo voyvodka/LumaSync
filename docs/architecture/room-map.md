@@ -540,7 +540,9 @@ read, by key:
   took over its place, name and lock. It stays on the map until a light has its number and then goes: with no
   key nothing could tell its lamp coming back from a new one. An empty area marks none.
 - **An older build keeps the keys and the list and heeds neither.** It still shifts every place when a light
-  goes, but only the numbers: each record says whose it is, and the next read here puts them back. A light
+  goes, but only the numbers: each record says whose it is, and the next read here puts the numbers back. An
+  edit made there to a light it showed under another's record is not put back: it stays with that record and its
+  light, and one made under a record that is no light's goes with it. A light
   it finds again it seeds from the bridge; here that one gives way to the place that waited, unless
   somebody placed or named it there (`asTheBridgeHasIt`, `as_the_bridge_has_it`). Whether it was placed is
   judged against the bridge's own position, which a channel keeps beside ours (`bridgePositionX`): a running
