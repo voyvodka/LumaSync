@@ -100,6 +100,30 @@ pub(crate) fn worker_test_guard() -> MutexGuard<'static, ()> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// `run` over each of the cases on all cores, for work that is a processor's alone; the answers in the
+/// order of the cases.
+pub(super) fn side_by_side<T: Sync, R: Send>(cases: &[T], run: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let next = AtomicUsize::new(0);
+    let done: Mutex<Vec<(usize, R)>> = Mutex::default();
+    let at_once = std::thread::available_parallelism().map_or(1, usize::from);
+    std::thread::scope(|scope| {
+        for _ in 0..at_once.min(cases.len()) {
+            scope.spawn(|| {
+                while let Some((n, case)) = {
+                    let n = next.fetch_add(1, Ordering::Relaxed);
+                    cases.get(n).map(|case| (n, case))
+                } {
+                    let answer = run(case);
+                    done.lock().expect("no answer panicked").push((n, answer));
+                }
+            });
+        }
+    });
+    let mut done = done.into_inner().expect("no answer panicked");
+    done.sort_by_key(|(n, _)| *n);
+    done.into_iter().map(|(_, answer)| answer).collect()
+}
+
 /// A worker's time on which a wait is over at once, this much later than it was asked for. It stands
 /// still from where `run_to` says on, however long the machine takes to get there and back.
 pub(super) struct SteppedTime {

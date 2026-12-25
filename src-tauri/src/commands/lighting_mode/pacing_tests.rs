@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 use super::pacing::{
     capture_interval_for, AmbilightWorkerQualityState, SerialSendBudget, StripPace, StripRate,
 };
+use super::test_support::side_by_side;
 use super::usb_output::UsbOutputPlan;
 use crate::commands::ambilight_capture::DEFAULT_CAPTURE_INTERVAL;
 use crate::commands::led_output::{
@@ -397,7 +398,8 @@ impl Link for Panel {
 fn a_wled_driver_sends_with_every_turn_of_its_strip() {
     let ms = Duration::from_millis;
     // How late each wake is: the latest, and whether it is the only one.
-    for (latest, alone) in [(3, false), (8, false), (17, false), (6, true), (10, true)] {
+    let lateness = [(3, false), (8, false), (17, false), (6, true), (10, true)];
+    side_by_side(&lateness, |&(latest, alone)| {
         // An effect never brings a new picture ahead of its turn: 0.
         for (leds, every) in [60u16, 300, 500, 600]
             .into_iter()
@@ -458,5 +460,5 @@ fn a_wled_driver_sends_with_every_turn_of_its_strip() {
             let least = if latest > 8 && !alone { 800 } else { 1200 };
             assert!(turns > least, "{turns} in 20 s, {latest} late");
         }
-    }
+    });
 }
