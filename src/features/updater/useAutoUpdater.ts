@@ -121,7 +121,7 @@ export function useAutoUpdater() {
       const current = stateRef.current;
       const offered = offeredIn(current);
       // A background re-check while an update is on offer keeps offering it
-      // until a newer answer lands, so the status bar item never blinks out.
+      // until a newer answer lands, so the title bar's arrow never blinks out.
       const keepsOffer = trigger === "background" && current.status === "available";
       // At the press, not after the channel read: the button answers the moment it is pressed.
       if (trigger === "user") {
@@ -167,7 +167,7 @@ export function useAutoUpdater() {
           spentRef.current = false;
           setCheckedAt(Date.now());
           clearCheckFailed();
-          // A background check only changes what the status bar offers, and never puts the prompt over
+          // A background check only changes what the title bar offers, and never puts the prompt over
           // the window; one the user has opened meanwhile stays up.
           const prompted = stateRef.current.status === "available" && dismissedStatusRef.current !== "available";
           if (trigger === "background" && !prompted) setDismissedStatus("available");
@@ -206,7 +206,7 @@ export function useAutoUpdater() {
   const checkForUpdatesInBackground = useCallback(async (): Promise<BackgroundCheckOutcome> => {
     // Never on top of a check in flight, a download or install, or a prompt the
     // user is reading. An update put off with "Later" is re-checked, so a newer
-    // one replaces it in the status bar; it does not reopen the prompt.
+    // one replaces it in the title bar; it does not reopen the prompt.
     const busy = stateRef.current.status;
     if (busy === "checking" || busy === "downloading" || busy === "installing") return "done";
     if (busy === "available" && dismissedStatusRef.current !== "available") return "done";

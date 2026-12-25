@@ -26,7 +26,8 @@ vi.mock("@/features/calibration/displayEventsApi", () => ({
 vi.mock("@/features/persistence/shellStore", () => ({ shellStore: { load: async () => ({}) } }));
 
 import { __resetLedSetupSourceForTests } from "@/features/calibration/state/ledSetupSource";
-import { CapturedScreenRow } from "../CapturedScreenRow";
+import { useCapturedDisplays } from "@/features/calibration/state/useCapturedDisplays";
+import { FollowedScreen, hasScreenChoice } from "../FollowedScreen";
 
 const display = (id: string, label: string, isPrimary = false): DisplayInfo => ({
   id, label, isPrimary, builtIn: false, width: 2560, height: 1440, x: 0, y: 0, scaleFactor: 1,
@@ -34,8 +35,14 @@ const display = (id: string, label: string, isPrimary = false): DisplayInfo => (
 
 const answer = () => displaySnapshot(world.displays, world.chosen, world.revision);
 
+/** As the outputs mount it: only with something to choose. */
+function Foot() {
+  const captured = useCapturedDisplays();
+  return hasScreenChoice(captured) ? <FollowedScreen captured={captured} /> : null;
+}
+
 async function renderRow() {
-  const view = render(<CapturedScreenRow />);
+  const view = render(<Foot />);
   await act(async () => {});
   return view;
 }
@@ -53,8 +60,8 @@ beforeEach(() => {
   world.revision = 1;
 });
 
-describe("CapturedScreenRow", () => {
-  it("shows the captured screen, and another one once Rust says it is saved", async () => {
+describe("FollowedScreen", () => {
+  it("shows the followed screen, and another one once Rust says it is saved", async () => {
     world.chosen = "left";
     await renderRow();
     expect(screen.getByTestId("captured-display")).toHaveTextContent("DELL");
@@ -65,7 +72,7 @@ describe("CapturedScreenRow", () => {
     await waitFor(() => expect(screen.getByTestId("captured-display")).toHaveTextContent("Studio Display"));
   });
 
-  it("stays on the captured screen when the choice could not be saved", async () => {
+  it("stays on the followed screen when the choice could not be saved", async () => {
     world.chosen = "left";
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     choose.mockReset().mockRejectedValue("SHELL_STATE_WRITE_FAILED: disk full");

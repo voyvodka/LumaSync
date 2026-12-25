@@ -388,7 +388,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     summary: "The same relaunch with a strip plugged in: USB runs at once, Hue joins when the bridge lets go after 12 s.",
     build: () => {
       const w = furnished();
-      // The serial strip alone, so the status bar names USB rather than WLED.
+      // The serial strip alone, so Outputs names USB rather than WLED.
       w.wled = { devices: [], connectedHost: null, testOutcome: "WLED_TEST_LIVE_CONFIRMED" };
       w.hue.streaming = false;
       w.hue.everActive = false;

@@ -1,0 +1,4 @@
+@layer components {
+  .field { display: flex; flex-direction: column; gap: 8px; }
+  .label { margin: 0; font-size: 11.5px; color: var(--lm-ink-dim); }
+}

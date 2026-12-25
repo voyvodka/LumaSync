@@ -84,7 +84,7 @@ const LINE = "#292524";
 
 /** `Ctrl+Shift+M`, matched on `code` so a TR layout behaves the same. It is
  *  deliberately not in `KEYBIND_REGISTRY` — that contract is rendered as
- *  badges in the status bar, and a dev action there is a false promise. */
+ *  badges on the mode strip, and a dev action there is a false promise. */
 const SUMMON_CODE = "KeyM";
 
 const OPEN_SECTIONS_KEY = "lumasync.mock.openSections";
@@ -338,7 +338,7 @@ export function DevPanel({ onReloadApp }: PanelProps) {
     root.style.height = `${size.h}px`;
     root.style.outline = "1px solid #78350f";
     root.style.overflow = "hidden";
-    // Sizing the root is not enough on its own: the title bar and status bar
+    // Sizing the root is not enough on its own: the title bar and the lights bar
     // are `position: fixed` with `left-0 right-0`, so they span the viewport
     // and the clamp looks applied while the app still renders full width. A
     // transform makes the root the containing block for fixed descendants,

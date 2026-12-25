@@ -1,6 +1,6 @@
 /**
  * useGlobalKeybinds — owns every global keyboard shortcut the shell
- * advertises in the status bar + mode strip.
+ * advertises in the mode strip.
  *
  * Before this hook existed the `⌥1/⌥2/⌥3/⌘,` badges were decorative only —
  * no keydown listener matched them, so the UI lied about what it could do.

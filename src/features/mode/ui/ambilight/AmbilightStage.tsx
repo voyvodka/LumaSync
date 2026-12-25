@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { setPreference, usePreference } from "@/features/persistence/preferences";
@@ -25,8 +24,6 @@ interface AmbilightStageProps {
   disabled?: boolean;
   /** The serial link's frame ceiling, said when it holds the strip back. */
   linkNote?: string | null;
-  /** The row that picks the captured screen; absent where the window has none. */
-  screenRow?: ReactNode;
   onChange: (next: AmbilightPayload) => void;
 }
 
@@ -39,7 +36,6 @@ export function AmbilightStage({
   dense = false,
   disabled = false,
   linkNote = null,
-  screenRow,
   onChange,
 }: AmbilightStageProps) {
   const { t } = useTranslation();
@@ -124,7 +120,6 @@ export function AmbilightStage({
             testId="ambilight-delay"
           />
         )}
-        {screenRow}
       </StageGrid>
       {/* role="status", never "alert": the ceiling is derived once at worker start, a steady fact. */}
       <StageNote open={Boolean(linkNote)}>{linkNote ? <Callout tone="warning">{linkNote}</Callout> : null}</StageNote>

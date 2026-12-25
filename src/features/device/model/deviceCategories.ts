@@ -5,5 +5,7 @@ export type DeviceCategory = "strips" | "hue";
 /** A deep link into one category. The nonce makes asking twice for the same one count. */
 export interface DeviceCategoryRequest {
   category: DeviceCategory;
+  /** The saved strip it is about; without one it lands on the first. */
+  stripId?: string;
   nonce: number;
 }

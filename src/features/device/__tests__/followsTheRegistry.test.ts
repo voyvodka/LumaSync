@@ -9,7 +9,7 @@ import type { DeviceConnectionControllerDeps } from "@/features/device/state/con
 
 /**
  * A successful pair in one controller must reach the sibling controllers, so the App-level hook
- * (Lights, StatusBar) flips `isConnected` without a WebView reload. They all follow the registry.
+ * (Lights, the lights bar) flips `isConnected` without a WebView reload. They all follow the registry.
  */
 
 const SUPPORTED_PORT = {

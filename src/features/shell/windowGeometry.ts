@@ -222,6 +222,17 @@ export async function ensureWindowRectOnScreen(rect: WindowRect): Promise<Window
 let framedZoom = 1;
 let framedMode: UIMode = "compact";
 
+/** Where compact stood before the full window grew around it, and where that one was put (logical px). */
+export interface CompactPlace {
+  centre: { x: number; y: number };
+  full: { x: number; y: number };
+}
+let compactPlace: CompactPlace | null = null;
+
+export function rememberedCompactPlace(): CompactPlace | null {
+  return compactPlace;
+}
+
 export function framedUiZoom(): number {
   return framedZoom;
 }
@@ -230,8 +241,9 @@ export function framedUiMode(): UIMode {
   return framedMode;
 }
 
-export function noteFrame(mode: UIMode, zoom: number): void {
+export function noteFrame(mode: UIMode, zoom: number, place: CompactPlace | null = null): void {
   framedMode = mode;
+  compactPlace = place;
   framedZoom = zoom;
 }
 

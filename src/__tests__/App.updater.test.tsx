@@ -31,7 +31,6 @@ vi.mock("../features/mode/state/modeGuard", async () => (await import("./support
 vi.mock("../features/mode/modeApi", async () => (await import("./support/appHarness")).mockModeApi);
 vi.mock("../features/mode/lightingRuntimeEventsApi", async () => (await import("./support/appHarness")).mockLightingRuntimeEvents);
 vi.mock("../features/telemetry/runtimeHealthEventsApi", async () => (await import("./support/appHarness")).mockRuntimeHealthEvents);
-vi.mock("../features/shell/StatusBar", async () => (await import("./support/appHarness")).mockStatusBar);
 vi.mock("../features/settings/SettingsLayout", async () => (await import("./support/appHarness")).mockSettingsLayout);
 vi.mock("../features/hue/hueHealthApi", async () => (await import("../features/hue/__tests__/fakeHueHealth")).fakeHueHealthApi);
 
@@ -100,14 +99,14 @@ it("draws download progress in the modal without re-rendering the shell", async 
   await waitFor(() => expect(checkForUpdatesInBackgroundMock).toHaveBeenCalled());
   // Let boot's own renders settle before counting.
   await new Promise((resolve) => setTimeout(resolve, 50));
-  const appBefore = env.statusBarRenders;
+  const appBefore = env.appRenders;
   const layoutBefore = env.layoutRenders;
   const probeBefore = env.layoutProbeRenders;
 
   for (const progress of [10, 20, 30, 40]) setUpdaterState(downloading(progress));
 
   await waitFor(() => expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40"));
-  expect(env.statusBarRenders).toBe(appBefore);
+  expect(env.appRenders).toBe(appBefore);
   expect(env.layoutRenders).toBe(layoutBefore);
   expect(env.layoutProbeRenders).toBe(probeBefore);
 });

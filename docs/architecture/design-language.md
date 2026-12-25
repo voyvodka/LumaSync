@@ -204,7 +204,7 @@ them for that reason. That ring keys off a Tab landing on the editor (`data-tabb
 the whole room after a shortcut or a drop.
 
 **Text clears 4.5:1 on the page.** `--lm-ink-faint` is the quietest text colour, used for captions,
-inactive tabs and the status bar; it was `#4d5564`, 2.7:1, until an audit read it as unreadable and
+inactive tabs and the outputs' second lines; it was `#4d5564`, 2.7:1, until an audit read it as unreadable and
 it rose to `#737c8c`. A colour quieter than that is for borders and marks, never for words.
 
 **32 px is the tap-target floor**, for every clickable element. `IconButton` guarantees it and a

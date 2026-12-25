@@ -36,14 +36,14 @@ export function isHueStreamFailed(runtimeState: HueRuntimeState | null): boolean
 
 /**
  * Whether the backend reports no live stream: failed, or idle. The snapshot
- * keeps "hue" driven until a stop confirms, so the chip reads this beside it.
+ * keeps "hue" driven until a stop confirms, so the light's word reads this beside it.
  */
 export function isHueStreamDead(runtimeState: HueRuntimeState | null): boolean {
   return runtimeState === HUE_RUNTIME_STATES.FAILED || runtimeState === HUE_RUNTIME_STATES.IDLE;
 }
 
 /**
- * The Hue stream's health for the status chip, read from the health
+ * The Hue stream's health for the light's word, read from the health
  * monitor's snapshot. Read-only: the running worker follows the live stream
  * slot through every reconnect, so a stream that comes back needs no re-apply
  * (docs/architecture/hue.md), and what is driven is the runtime snapshot's to

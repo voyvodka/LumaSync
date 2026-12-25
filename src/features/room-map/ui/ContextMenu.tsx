@@ -43,8 +43,7 @@ export function ContextMenu({ x, y, actions, onClose, leaving = false }: Context
     const el = ref.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    // Enough to clear the titlebar and status-bar chrome without stopping the
-    // menu hugging the cursor at compact width.
+    // Clear of the window's edges, still hugging the cursor at compact width.
     const pad = 8;
     let left = x;
     let top = y;

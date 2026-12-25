@@ -1,4 +1,4 @@
-// The page and the status bar say the same about the bridge: the health monitor's verdict on the
+// The page and the light's word say the same about the bridge: the health monitor's verdict on the
 // saved bridge reaches the card, and a silent bridge is never taken for a refused key.
 
 import { act, renderHook, waitFor } from "@testing-library/react";

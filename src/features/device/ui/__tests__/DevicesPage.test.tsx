@@ -957,6 +957,36 @@ describe("DevicesPage — the rail lists the devices", () => {
     expect(screen.getByTestId("device-entry-hue")).toHaveAttribute("aria-current", "page");
   });
 
+  // "Desk · Not connected ›" opened whichever strip came first.
+  it("lands on the very strip a link names", async () => {
+    const second = { ...SERIAL_STRIP, id: "strip-3", enabled: false, transport: { kind: "serial", portName: "COM4" } };
+    await withStrips([SERIAL_STRIP, second]);
+    const onVisibleCategoryChange = vi.fn<(category: string | null, stripId?: string) => void>();
+    await renderSettled({ categoryRequest: { category: "strips", nonce: 7, stripId: "strip-3" }, onVisibleCategoryChange });
+    expect(screen.getAllByTestId("device-entry-strip")[1]).toHaveAttribute("aria-current", "page");
+    expect(onVisibleCategoryChange).toHaveBeenLastCalledWith("strips", "strip-3");
+  });
+
+  // The page opens on the strips of its last visit; one saved since is not among them until it has read again.
+  it("waits for a strip saved since the last visit, for its page and for its layout", async () => {
+    await withStrips([SERIAL_STRIP]);
+    (await renderSettled()).unmount();
+    const second = { ...SERIAL_STRIP, id: "strip-3", enabled: false, transport: { kind: "serial", portName: "COM4" } };
+    await withStrips([SERIAL_STRIP, second]);
+
+    const page = await renderSettled({ categoryRequest: { category: "strips", nonce: 8, stripId: "strip-3" } });
+    expect(screen.getAllByTestId("device-entry-strip")[1]).toHaveAttribute("aria-current", "page");
+    page.unmount();
+
+    const third = { ...SERIAL_STRIP, id: "strip-4", enabled: false, transport: { kind: "serial", portName: "COM5" } };
+    await withStrips([SERIAL_STRIP, second, third]);
+    const renderLedSetup = vi.fn<NonNullable<React.ComponentProps<typeof DevicesPage>["renderLedSetup"]>>(() => null);
+    const onLedSetupStripGone = vi.fn<() => void>();
+    await renderSettled({ ledSetup: { stripId: "strip-4" }, renderLedSetup, onLedSetupStripGone });
+    expect(onLedSetupStripGone).not.toHaveBeenCalled();
+    expect(renderLedSetup).toHaveBeenLastCalledWith(expect.objectContaining({ strip: expect.objectContaining({ id: "strip-4" }) }));
+  });
+
   // The shell hides the Hue notices only while this page says they are up.
   it("reports the category on view, and none once it unmounts", async () => {
     const user = userEvent.setup();

@@ -10,8 +10,7 @@
 import { useState, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { SettingsLayout } from "./features/settings/SettingsLayout";
-import { TitleBar } from "./features/shell/TitleBar";
-import { STATUS_BAR_HEIGHT_PX, StatusBar } from "./features/shell/StatusBar";
+import { SECTION_PANEL_ID, TitleBar } from "./features/shell/TitleBar";
 import { useTrayIntegration, type TrayOutput } from "./features/shell/useTrayIntegration";
 import { useTrayFailureNotification } from "./features/shell/useTrayFailureNotification";
 import { useShellBootstrap } from "./features/shell/useShellBootstrap";
@@ -35,13 +34,13 @@ import {
   isHueStreamFailed,
   useHueStreamHealth,
 } from "./features/hue/state/useHueStreamHealth";
-import { buildStatusItems } from "./features/shell/statusItems";
+import { lightStateView } from "./features/lights/model/lights";
 import { LightsProvider, openLight } from "./features/lights/state/lights";
 import { LightsBar, lightsBarHeightPx } from "./features/lights/ui/LightsBar";
 import { useShellLights } from "./features/lights/state/useShellLights";
 import type { LedStrip } from "./shared/contracts/strips";
 import { buildShellNotices, type ShellNoticeHandlers } from "./features/shell/notices/buildShellNotices";
-import { currentNoticeView } from "./features/shell/notices/noticeModel";
+import { currentNoticeView, saidOnView } from "./features/shell/notices/noticeModel";
 import { useShellNoticeQueue } from "./features/shell/notices/useShellNoticeQueue";
 import { ShellNoticeAnnouncer, ShellNoticeSlot } from "./features/shell/notices/ShellNoticeSlot";
 import { useOnboardingStep } from "./features/onboarding/state/useOnboardingStep";
@@ -124,6 +123,7 @@ import {
 const selectActiveSection = (state: NavigationState) => state.activeSection;
 const selectLedSetupOpen = (state: NavigationState) => state.ledSetup !== null;
 const selectNoticeView = (state: NavigationState) => currentNoticeView(state);
+const selectSaidOnView = (state: NavigationState) => saidOnView(state);
 const selectUpdaterStatus = (snapshot: UpdaterSnapshot) => snapshot.state.status;
 const selectOutputHealth = (health: RuntimeHealth) => ({
   outputFailureCode: health.outputFailureCode,
@@ -145,6 +145,13 @@ function leaveThen(navigation: NavigationStore, move: () => Promise<void>): Prom
   return pending;
 }
 
+/** Focus goes to the page a link in compact opened, unless something took it: a screen reader then says where it is. */
+function focusOpenedPage(): void {
+  const focused = document.activeElement;
+  if (focused !== null && focused !== document.body) return;
+  document.getElementById(SECTION_PANEL_ID)?.focus({ preventScroll: true });
+}
+
 function Shell() {
   const { t } = useTranslation();
   // Slices only: a download's progress re-renders the modal, not the shell.
@@ -155,16 +162,18 @@ function Shell() {
   const { checkForUpdates, checkForUpdatesInBackground } = useUpdaterActions();
   const {
     currentMode,
+    onErrand,
     isContentVisible,
     contentRef,
     switchUIMode,
     applyUiZoom,
-    setCurrentMode,
+    openIn,
   } = useUIMode();
   const [navigation] = useState(createNavigationStore);
   const activeSection = useStoreSelector(navigation, selectActiveSection);
   const ledSetupOpen = useStoreSelector(navigation, selectLedSetupOpen);
   const noticeView = useStoreSelector(navigation, selectNoticeView);
+  const saidOnScreen = useStoreSelector(navigation, selectSaidOnView);
   const { setActiveSection } = navigation;
   useLayoutEffect(() => {
     navigation.setUIMode(currentMode);
@@ -255,7 +264,7 @@ function Shell() {
 
   const { bootstrapDone, lightingRestored } = useShellBootstrap({
     t,
-    setUIMode: setCurrentMode,
+    setUIMode: openIn,
     setActiveSection,
     setSavedCalibration,
     setHasCompletedOnboarding,
@@ -287,33 +296,41 @@ function Shell() {
   }
   if (hueSessionActive) trayOutputs.push("hue");
 
-  const runSectionChange = useCallback(async (sectionId: SectionId, deviceCategory?: DeviceCategory) => {
+  // The page is set by now. The link that asked for it goes with compact, and focus with it.
+  const openFullPage = useCallback(async () => {
+    const fromCompact = navigation.get().uiMode === "compact";
+    await switchUIMode("full", { errand: true });
+    if (fromCompact) focusOpenedPage();
+  }, [navigation, switchUIMode]);
+
+  const runSectionChange = useCallback(async (sectionId: SectionId, deviceCategory?: DeviceCategory, stripId?: string) => {
     // Only a notice names a category; every other way in keeps the one open.
     // Set before the switch so the full layout mounts on the target section;
     // CompactLayout ignores it meanwhile.
-    navigation.openSection(sectionId, deviceCategory);
+    navigation.openSection(sectionId, deviceCategory, stripId);
     // CompactLayout ignores `activeSection`, so a deep-link from the banner, a
     // CTA or the tray would set it silently and leave the user staring at the
-    // LIGHTS panel. Switch to full first, or the click appears to do nothing.
+    // LIGHTS panel. Switch to full first, or the click appears to do nothing: an errand, since
+    // only the window button chooses the full window for good.
     if (sectionId !== SECTION_IDS.LIGHTS) {
-      await switchUIMode("full");
+      await openFullPage();
     }
     try {
       await saveShellState({ lastSection: sectionId });
     } catch (err) {
       console.error("[LumaSync] saveShellState(lastSection) failed:", err);
     }
-  }, [navigation, switchUIMode]);
+  }, [navigation, openFullPage]);
 
   // Every way off the open screen asks its leave guard first — LED Setup holds
   // an unsaved draft that would otherwise unmount without a word.
-  const handleSectionChange = useCallback((sectionId: SectionId, deviceCategory?: DeviceCategory) => {
+  const handleSectionChange = useCallback((sectionId: SectionId, deviceCategory?: DeviceCategory, stripId?: string) => {
     // A modal dialog owns the window; a move from anywhere waits until it closes.
     if (isModalOpen()) return Promise.resolve();
     const current = navigation.get();
     // The same section with LED Setup open still leaves LED Setup, and its unsaved draft asks first.
-    if (sectionId === current.activeSection && current.ledSetup === null) return runSectionChange(sectionId, deviceCategory);
-    return leaveThen(navigation, () => runSectionChange(sectionId, deviceCategory));
+    if (sectionId === current.activeSection && current.ledSetup === null) return runSectionChange(sectionId, deviceCategory, stripId);
+    return leaveThen(navigation, () => runSectionChange(sectionId, deviceCategory, stripId));
   }, [navigation, runSectionChange]);
 
   // LED Setup is a step inside Devices: a strip's layout, opened over its page.
@@ -321,29 +338,35 @@ function Shell() {
     if (isModalOpen()) return Promise.resolve();
     return leaveThen(navigation, async () => {
       navigation.openLedSetup(stripId);
-      await switchUIMode("full");
+      await openFullPage();
       try {
         await saveShellState({ lastSection: SECTION_IDS.DEVICES });
       } catch (err) {
         console.error("[LumaSync] saveShellState(lastSection) failed:", err);
       }
     });
-  }, [navigation, switchUIMode]);
+  }, [navigation, openFullPage]);
   openLedSetupRef.current = handleOpenLedSetup;
   const handleCloseLedSetup = useCallback(() => {
     navigation.requestLeave(() => navigation.closeLedSetup());
   }, [navigation]);
 
   // Compact never shows the full-only screens, so going there is a leave too.
-  const guardedSwitchUIMode = useCallback((nextMode: UIMode): Promise<void> => {
+  const guardedSwitchUIMode = useCallback((nextMode: UIMode, opts?: { errand?: boolean }): Promise<void> => {
     if (isModalOpen()) return Promise.resolve();
-    if (nextMode !== "compact") return switchUIMode(nextMode);
-    return leaveThen(navigation, () => {
+    if (nextMode !== "compact") return switchUIMode(nextMode, opts);
+    return leaveThen(navigation, async () => {
       // Compact has no LED Setup: leaving for it closes it, so full mode does not reopen it later.
       navigation.closeLedSetup();
-      return switchUIMode(nextMode);
+      await switchUIMode(nextMode);
+      if (!onErrand || navigation.get().uiMode !== "compact") return;
+      // The errand is over: the full window opens on Lights next time, not where it led.
+      navigation.setActiveSection(SECTION_IDS.LIGHTS);
+      await saveShellState({ lastSection: SECTION_IDS.LIGHTS }).catch((err: unknown) => {
+        console.error("[LumaSync] saveShellState(lastSection) failed:", err);
+      });
     });
-  }, [navigation, switchUIMode]);
+  }, [navigation, onErrand, switchUIMode]);
 
   // A connect the user made with no saved layout points at LED Setup; the user stays put.
   const ledSetupNextPort = useLedSetupPrompt({
@@ -493,6 +516,7 @@ function Shell() {
         console.error("[LumaSync] the notice could not choose the capture display:", err);
       }),
     openDevices: (category) => void handleSectionChange(SECTION_IDS.DEVICES, category),
+    openLight: (light) => void openLight(navigationActions, light),
     openLedSetup: () => void handleOpenLedSetup(null),
     openLights: () => void handleSectionChange(SECTION_IDS.LIGHTS),
     retryHueProbe: hueProbe.retry,
@@ -517,7 +541,7 @@ function Shell() {
     localSink,
     localKnown: localSinkSeen || Boolean(lastSuccessfulPort) || (savedWledSink ?? null) !== null,
     ports,
-    laidOut: savedCalibration !== undefined,
+    leds: savedCalibration?.totalLeds ?? null,
     outputFailing: outputHealth.outputFailureCode !== null,
     selectedTargets: selectedOutputTargets,
     activeTargets: activeOutputTargets,
@@ -534,6 +558,9 @@ function Shell() {
     leftOut: lightingMode.kind === LIGHTING_MODE_KIND.OFF ? null : mode.hueHeldOutReason,
     changing: mode.isChanging,
   });
+  // A strip reads as gone until its port is listed, and the event that says more comes a moment after.
+  const lightFaultsDue = useLateFlag(lights.some((light) => lightStateView(light).tone === "fault"), 800);
+  const lightsOff = lightingMode.kind === LIGHTING_MODE_KIND.OFF;
   const noticeCandidates = useMemo(
     () =>
       buildShellNotices(
@@ -566,6 +593,8 @@ function Shell() {
           hueSelected: selectedOutputTargets.includes("hue"),
           hueColorNotice,
           lights,
+          lightFaultsDue,
+          lightsOff,
           onboardingStep: onboarding.step,
           onboardingPending: onboarding.pending,
           ambilightReady: !ambilightDisabled,
@@ -609,6 +638,8 @@ function Shell() {
       selectedOutputTargets,
       hueColorNotice,
       lights,
+      lightFaultsDue,
+      lightsOff,
       onboarding.step,
       onboarding.pending,
       ambilightDisabled,
@@ -629,14 +660,11 @@ function Shell() {
   const noticeQueue = useShellNoticeQueue(noticeCandidates, {
     suppressed: updateModalShown || !windowVisible,
     view: noticeView,
-    compact: currentMode === "compact",
+    said: saidOnScreen,
   });
 
-  const statusItems = buildStatusItems(
-    { ambilightActive: lightingMode.kind === LIGHTING_MODE_KIND.AMBILIGHT, lights, onOpenLight: (light) => void openLight(navigationActions, light) },
-    t,
-  );
-  const bottomBarHeight = currentMode === "compact" ? lightsBarHeightPx(lights) : STATUS_BAR_HEIGHT_PX;
+  // The full window has no bar at its foot: its pages reach the edge, and Outputs says how the lights are.
+  const bottomBarHeight = currentMode === "compact" ? lightsBarHeightPx(lights) : 0;
   // Read as the mode changes, which renders this; `useUIMode` skips its waits by the same answer.
   const stillModeSwitch = prefersReducedMotion();
 
@@ -652,17 +680,18 @@ function Shell() {
             decorations are disabled there. See TitleBar.tsx for details. */}
         <TitleBar
           uiMode={currentMode}
+          onErrand={onErrand}
           onSwitchUIMode={guardedSwitchUIMode}
           activeSection={activeSection}
           onSectionChange={(id) => void handleSectionChange(id)}
           navLocked={modalOpen}
-          extra={currentMode === "compact" ? <UpdateStatusItem look="titleBar" /> : undefined}
+          extra={<UpdateStatusItem />}
         />
 
         {/* Persistent dark backdrop so the space between the fade-out and
             fade-in phases blends with the layout background instead of
-            revealing the desktop. Offset by the title bar at the top and the
-            bar at the bottom so neither overlaps the content slot. */}
+            revealing the desktop. Offset by the title bar at the top and
+            compact's lights bar at the bottom so neither overlaps the content slot. */}
         <div
           className="fixed right-0 left-0 overflow-hidden"
           style={{
@@ -720,15 +749,7 @@ function Shell() {
             </div>
           </div>
         </div>
-        {currentMode === "compact" ? (
-          <LightsBar />
-        ) : (
-          <StatusBar
-            items={statusItems}
-            lightingActive={lightingMode.kind !== LIGHTING_MODE_KIND.OFF}
-            trailing={<UpdateStatusItem look="statusBar" />}
-          />
-        )}
+        {currentMode === "compact" ? <LightsBar /> : null}
         <ShellNoticeAnnouncer queue={noticeQueue} />
         {/* After the notices, and above them: the modal owns the screen, and the
             queue waits under it, inert and outside its focus trap. */}

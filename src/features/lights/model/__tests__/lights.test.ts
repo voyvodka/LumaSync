@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import type { Light } from "../lights";
 import { lightName, lightSwitch, lightToFix, lightsOf, targetsAfterToggle } from "../lights";
 
-const strip: Light = { id: "strip-1", kind: "usb", name: null, state: "lit", on: true, target: "usb", page: "strips" };
-const hue: Light = { id: "area-1", kind: "hue", name: null, state: "lit", on: true, target: "hue", page: "hue" };
+const strip: Light = { id: "strip-1", kind: "usb", name: null, state: "lit", on: true, target: "usb", page: "strips", sink: null, leds: 164 };
+const hue: Light = { id: "area-1", kind: "hue", name: null, state: "lit", on: true, target: "hue", page: "hue", sink: null, leds: null };
 const t = ((key: string) => key) as unknown as TFunction;
 
 describe("lightSwitch", () => {
