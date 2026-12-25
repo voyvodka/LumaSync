@@ -19,6 +19,7 @@ use super::effect_source::{effect_ambilight, EffectLiveSlot};
 use super::live::{retune_ambilight_live, AmbilightLiveSettings, ColorCorrectionLive};
 use super::runtime::LightingRuntimeOwner;
 use super::snapshot::SnapshotSink;
+use super::strip_set::strip_to_drive;
 use super::usb_output::{SolidHold, SolidUsbOutput, UsbOutputPlan};
 use super::{
     AmbilightPayload, EffectPayload, LightingModeConfig, LightingModeKind, LightingRuntimeState,
@@ -28,7 +29,6 @@ use crate::commands::hue::frame::HueSolidColor;
 use crate::commands::hue::state_store::{HueOutputLive, HUE_OUTPUT_CONTEXT_MISSING};
 use crate::commands::hue_intensity::LightingSmoothingPreset;
 use crate::commands::led_output::ColorCorrectionConfig;
-use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::shell_state;
 use crate::commands::status::CommandStatus;
 
@@ -815,7 +815,7 @@ pub(crate) fn accepting_for_running<R: Runtime>(
     app: &AppHandle<R>,
     hue_output: Arc<HueOutputLive>,
 ) -> Option<Accepting> {
-    let driven = app.state::<LocalOutputRegistry>().driven();
+    let driven = strip_to_drive(app);
     let state = app.state::<LightingRuntimeState>();
     let owner = state.runtime.lock().ok()?;
     if owner.preview.has_the_lights() {

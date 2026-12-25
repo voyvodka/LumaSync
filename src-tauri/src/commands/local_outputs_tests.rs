@@ -465,6 +465,7 @@ mod disconnect {
                     ..LightingModeConfig::default()
                 }),
                 targets: Some(targets.iter().map(|t| t.to_string()).collect()),
+                lights: None,
                 origin: LightingOrigin::User,
                 scene: None,
             },
@@ -576,6 +577,7 @@ mod leave {
                     ..LightingModeConfig::default()
                 }),
                 targets: Some(vec!["usb".to_string()]),
+                lights: None,
                 origin: LightingOrigin::User,
                 scene: None,
             },

@@ -241,6 +241,7 @@ pub(crate) fn tray_request(kind: LightingModeKind) -> ApplyOutputsRequest {
             ..LightingModeConfig::default()
         }),
         targets: None,
+        lights: None,
         origin: LightingOrigin::Tray,
         scene: None,
     }
@@ -347,6 +348,7 @@ pub(crate) async fn play_from_tray<R: Runtime>(
     let request = ApplyOutputsRequest {
         mode: Some(mode),
         targets: None,
+        lights: None,
         origin: LightingOrigin::Tray,
         scene,
     };
@@ -450,6 +452,7 @@ pub(crate) async fn dim_from_tray<R: Runtime>(
                 ..LightingModeConfig::default()
             }),
             targets: None,
+            lights: None,
             origin: LightingOrigin::Tray,
             scene: stored.level.map(|_| ScenePlay {
                 level: Some(brightness),

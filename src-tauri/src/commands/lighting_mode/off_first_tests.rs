@@ -62,6 +62,7 @@ fn user(mode: Option<LightingModeConfig>, targets: Option<&[OutputTarget]>) -> A
     ApplyOutputsRequest {
         mode,
         targets: targets.map(|targets| targets.iter().map(|t| t.as_str().to_string()).collect()),
+        lights: None,
         origin: LightingOrigin::User,
         scene: None,
     }
@@ -290,6 +291,7 @@ fn the_outputs_a_request_asks_for_are_told_before_the_bridge_answers() {
         ApplyOutputsRequest {
             mode: None,
             targets: None,
+            lights: None,
             origin: LightingOrigin::Boot,
             scene: None,
         },

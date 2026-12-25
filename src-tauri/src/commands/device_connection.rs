@@ -847,7 +847,10 @@ fn hand_port_back<R: tauri::Runtime>(app: &tauri::AppHandle<R>, port_name: &str)
     // `Deselected` is the user's word on a strip that came by itself, and stays.
     let deselected =
         lighting.snapshot.read().usb_held_out_reason == Some(UsbHeldOutReason::Deselected);
+    let off = local_reconnect::is_saved(app, port_name)
+        && !local_reconnect::is_wanted(app, port_name, ConnectedBy::Itself);
     if !connected
+        || off
         || deselected
         || lighting.outputs.intent().kind == LightingModeKind::Off
         || lighting.drives_serial(port_name)
@@ -1486,6 +1489,9 @@ pub(crate) fn serial_watch_tick<R: tauri::Runtime>(
             event.appeared,
             event.lost
         );
+        if !event.lost.is_empty() {
+            local_reconnect::ports_went(app, &event.ports);
+        }
         local_reconnect::ports_appeared(app, &event.appeared);
         if let Err(error) = app.emit_to(
             crate::MAIN_WINDOW_LABEL,
@@ -1507,15 +1513,15 @@ pub(crate) fn follow_lost_ports<R: tauri::Runtime>(
     lost: &[String],
     strip_lost: bool,
 ) {
-    use super::lighting_mode::later;
     use super::lighting_mode::outputs::{drop_local_output, refresh_running_with, Gone};
+    use super::lighting_mode::{later, strip_to_drive};
     use tauri::Manager;
     let Some(lighting) = app.try_state::<super::lighting_mode::LightingRuntimeState>() else {
         return;
     };
     let registry = app.state::<LocalOutputRegistry>();
     let connected = registry.connected_serial_ports();
-    let left = registry.driven().is_some();
+    let left = strip_to_drive(app).is_some();
     let moves = left && lost.iter().any(|port| lighting.drives_serial(port));
     for port in lost {
         // Connected again since the listing that missed it, the port is in use.

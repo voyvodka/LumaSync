@@ -98,6 +98,7 @@ fn request(
     ApplyOutputsRequest {
         mode,
         targets: targets.map(|targets| targets.iter().map(|t| t.as_str().to_string()).collect()),
+        lights: None,
         origin,
         scene: None,
     }

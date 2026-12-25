@@ -21,6 +21,7 @@ use crate::commands::local_outputs::{LocalFacts, LocalOutputRegistry, NotStarted
 use crate::commands::runtime_telemetry::{FailingOutput, SendTrouble};
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
+use crate::models::led_strips::strips_chosen;
 
 const FIXTURE: &str = include_str!("../../../src/shared/contracts/__tests__/fixtures/lights.json");
 
@@ -403,11 +404,7 @@ fn whether_the_strips_are_chosen_depends_on_what_the_file_could_light() {
             false,
         ),
     ] {
-        assert_eq!(
-            saved::strips_chosen(&state_of(state.clone())),
-            chosen,
-            "{state}"
-        );
+        assert_eq!(strips_chosen(&state_of(state.clone())), chosen, "{state}");
     }
 }
 

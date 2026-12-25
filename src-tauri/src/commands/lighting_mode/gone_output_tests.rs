@@ -45,6 +45,7 @@ pub(super) fn choose(rig: &Rig, kind: LightingModeKind, targets: &[&str]) {
             ..LightingModeConfig::default()
         }),
         targets: Some(targets.iter().map(|name| name.to_string()).collect()),
+        lights: None,
         origin: LightingOrigin::User,
         scene: None,
     };
@@ -370,6 +371,7 @@ fn open_hue_for_a_test(rig: &Rig) {
     let lease = ApplyOutputsRequest {
         mode: None,
         targets: Some(vec!["usb".to_string(), "hue".to_string()]),
+        lights: None,
         origin: LightingOrigin::LeaseHue,
         scene: None,
     };

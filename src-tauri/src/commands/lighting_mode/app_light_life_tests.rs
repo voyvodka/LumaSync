@@ -248,6 +248,7 @@ pub(super) fn request(
     ApplyOutputsRequest {
         mode,
         targets: targets.map(|names| names.iter().map(|name| name.to_string()).collect()),
+        lights: None,
         origin,
         scene,
     }

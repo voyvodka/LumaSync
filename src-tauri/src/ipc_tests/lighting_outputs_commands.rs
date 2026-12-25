@@ -99,6 +99,39 @@ fn apply_outputs_runs_a_mode_and_says_what_runs() {
 }
 
 #[test]
+fn apply_outputs_switches_lights_by_their_ids() {
+    let app = app();
+    let webview = main_webview(&app);
+    let strip = json!([{
+        "id": "desk", "enabled": true, "hardware": {},
+        "layout": crate::commands::lighting_mode::calibration_for_tests(),
+        "transport": { "kind": "serial", "portName": "COM-IPC" },
+    }]);
+    app.state::<ShellStateStore>()
+        .patch(
+            json!({ "ledStrips": strip }).as_object().cloned().unwrap(),
+            Vec::new(),
+            None,
+            |_, _| {},
+        )
+        .unwrap();
+    let press = |lights: Value| {
+        let request = json!({ "request": { "lights": lights, "origin": "user" } });
+        invoke(&webview, "apply_outputs", request)
+    };
+
+    let off = press(json!({ "desk": false })).expect("a switch resolves");
+    assert_eq!(status_code(&off), "OUTPUTS_APPLIED");
+    assert_eq!(off["snapshot"]["selectedTargets"], json!([]));
+    let on = press(json!({ "desk": true })).unwrap();
+    assert_eq!(on["snapshot"]["selectedTargets"], json!(["usb"]));
+
+    let stranger = press(json!({ "attic": true })).unwrap();
+    assert_eq!(status_code(&stranger), "OUTPUTS_INVALID_REQUEST");
+    assert!(press(json!({ "desk": "on" })).is_err());
+}
+
+#[test]
 fn apply_outputs_rejects_an_origin_it_does_not_know() {
     let app = app();
     let webview = main_webview(&app);

@@ -9,6 +9,7 @@ pub(crate) mod commands;
 pub(crate) mod list;
 mod saved;
 mod standing;
+pub(crate) mod switch;
 pub mod wire;
 
 #[cfg(test)]
@@ -21,4 +22,8 @@ mod run_tests;
 mod tests;
 
 pub use commands::{blink_light, forget_light, retry_light, update_light};
-pub use list::{get_lights, note_changed, note_hue_health, note_lighting, note_saved, LightsState};
+pub use list::{
+    get_lights, note_changed, note_hue_health, note_lighting, note_saved,
+    LightsState,
+};
+pub(crate) use saved::{address, Device};

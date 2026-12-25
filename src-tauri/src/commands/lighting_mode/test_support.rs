@@ -33,9 +33,12 @@ use crate::commands::hue::state_store::{
 };
 use crate::commands::led_output::{LedOutputBridge, LedOutputError, LedPacketSender};
 use crate::commands::local_outputs::LocalOutputRegistry;
+use crate::commands::local_reconnect::WledAskHandle;
 use crate::commands::preview::PreviewSessionState;
 use crate::commands::runtime_telemetry::RuntimeTelemetryState;
 use crate::commands::shell_state::{ShellStateStore, SHELL_STATE_CHANGED_EVENT};
+use crate::commands::status::CommandStatus;
+use crate::commands::wled_discovery::WledDeviceInfo;
 
 use super::snapshot::LIGHTING_RUNTIME_CHANGED_EVENT;
 
@@ -666,6 +669,8 @@ pub(crate) struct Rig {
     pub(crate) hue: Arc<FakeHue>,
     /// The screen, behind the production capture path.
     pub(crate) capture: Arc<ScriptedCapture>,
+    /// The addresses at which a WLED device answers.
+    pub(crate) wled_there: Arc<Mutex<Vec<String>>>,
     usb_failures: Arc<AtomicUsize>,
     snapshots: Arc<Mutex<Vec<Value>>>,
     shell_writes: Arc<Mutex<Vec<Value>>>,
@@ -711,6 +716,20 @@ impl Rig {
             wled_log.record(format!("wled:off:{ip}"));
             Ok(())
         })));
+        let wled_there: Arc<Mutex<Vec<String>>> = Arc::default();
+        let there = Arc::clone(&wled_there);
+        app.manage(WledAskHandle(Arc::new(move |ip| {
+            if !there.lock().unwrap().iter().any(|answers| answers == ip) {
+                return Err(CommandStatus::new("WLED_BRIDGE_UNREACHABLE", "fake", None));
+            }
+            Ok(WledDeviceInfo {
+                ip: ip.to_string(),
+                mac: None,
+                led_count: 59,
+                name: None,
+                version: None,
+            })
+        })));
         app.manage(HueRuntimeStateStore::streaming_into(hue.output_live()));
         app.manage(LocalOutputRegistry::default());
         app.manage(PreviewSessionState::default());
@@ -723,6 +742,7 @@ impl Rig {
             log,
             hue,
             capture,
+            wled_there,
             usb_failures,
             snapshots: Arc::default(),
             shell_writes: Arc::default(),

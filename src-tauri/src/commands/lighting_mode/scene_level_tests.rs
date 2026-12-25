@@ -69,6 +69,7 @@ fn send(
     let request = ApplyOutputsRequest {
         mode,
         targets: None,
+        lights: None,
         origin: LightingOrigin::User,
         scene,
     };
@@ -79,6 +80,7 @@ fn outputs(targets: &[&str]) -> ApplyOutputsRequest {
     ApplyOutputsRequest {
         mode: None,
         targets: Some(targets.iter().map(|name| name.to_string()).collect()),
+        lights: None,
         origin: LightingOrigin::User,
         scene: None,
     }
@@ -154,6 +156,7 @@ fn relaunched(rig: Rig, change: impl FnOnce(&mut Value)) -> Rig {
     let boot = ApplyOutputsRequest {
         mode: None,
         targets: None,
+        lights: None,
         origin: LightingOrigin::Boot,
         scene: None,
     };
@@ -177,6 +180,7 @@ fn a_mode_pressed_after_a_scene_with_a_level_runs_at_the_users_brightness() {
         ApplyOutputsRequest {
             mode: Some(kind_only(LightingModeKind::Ambilight)),
             targets: None,
+            lights: None,
             origin: LightingOrigin::User,
             scene: None,
         },
@@ -194,6 +198,7 @@ fn turn_on(rig: &Rig, origin: LightingOrigin) -> ApplyOutputsResult {
     let request = ApplyOutputsRequest {
         mode: Some(kind_only(serde_json::from_value(kind).unwrap())),
         targets: None,
+        lights: None,
         origin,
         scene: None,
     };
@@ -829,6 +834,7 @@ pub(super) fn boot() -> ApplyOutputsRequest {
     ApplyOutputsRequest {
         mode: None,
         targets: None,
+        lights: None,
         origin: LightingOrigin::Boot,
         scene: None,
     }

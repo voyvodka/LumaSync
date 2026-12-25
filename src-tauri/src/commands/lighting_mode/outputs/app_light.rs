@@ -406,10 +406,10 @@ impl<R: Runtime> Lights for AppLighting<R> {
 
 /// The words of a refusal that never reached the lights.
 fn refused(kind: LightingModeKind, code: &str) -> NotStarted {
-    let status = if code == "OUTPUTS_CALIBRATION_REQUIRED" {
-        calibration_required_status()
-    } else {
-        refused_status(code.to_string())
+    let status = match code {
+        "OUTPUTS_CALIBRATION_REQUIRED" => calibration_required_status(),
+        "OUTPUTS_NO_LIGHTS" => no_lights_status(),
+        code => refused_status(code.to_string()),
     };
     not_started(kind, status, ApplyOutputsOutcome::default(), 0)
 }
@@ -476,7 +476,11 @@ fn no_output_for<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKind) -> Opti
     if kind == LightingModeKind::Off {
         return None;
     }
-    let targets = app.state::<LightingRuntimeState>().outputs.intent().targets;
+    let intent = app.state::<LightingRuntimeState>().outputs.intent();
+    let targets = intent.targets;
+    if targets.is_empty() && intent.missing.is_empty() {
+        return Some("OUTPUTS_NO_LIGHTS");
+    }
     let on_strip = targets.contains(&OutputTarget::Usb) && usb_available(app);
     let persisted = shell_state::persisted(app);
     if on_strip {
@@ -888,6 +892,7 @@ pub(crate) async fn choose_scene_over_app<R: Runtime>(
             ..LightingModeConfig::default()
         }),
         targets: None,
+        lights: None,
         // The window reads the answer to a retune, not to a choice, so it is told by the snapshot.
         origin: LightingOrigin::Popup,
         scene: tuning.scene,

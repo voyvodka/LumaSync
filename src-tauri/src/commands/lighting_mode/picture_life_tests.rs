@@ -122,6 +122,7 @@ fn apply(rig: &Rig, kind: LightingModeKind, targets: Option<&[&str]>, scene: Opt
             ..LightingModeConfig::default()
         }),
         targets: targets.map(|names| names.iter().map(|name| name.to_string()).collect()),
+        lights: None,
         origin: LightingOrigin::User,
         scene,
     };

@@ -314,7 +314,8 @@ pub(super) fn rows_of(
         let facts = StripFacts {
             local,
             sends,
-            second_on_it: before.any(|other| other.device.is_same(&strip.device)),
+            second_on_it: before
+                .any(|other| (other.on || !strip.on) && other.device.is_same(&strip.device)),
         };
         strip_row(strip, &facts)
     });

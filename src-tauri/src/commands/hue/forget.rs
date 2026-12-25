@@ -213,6 +213,7 @@ mod tests {
             ApplyOutputsRequest {
                 mode: Some(solid()),
                 targets: Some(targets.iter().map(|t| t.to_string()).collect()),
+                lights: None,
                 origin: LightingOrigin::User,
                 scene: None,
             },

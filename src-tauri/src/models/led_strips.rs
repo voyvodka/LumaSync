@@ -248,27 +248,16 @@ pub fn edit_strip(
 pub struct RemovedStrip {
     at: usize,
     row: Value,
-    /// The strip that was switched on in its place.
-    pub stood_in: Option<String>,
 }
 
-/// Takes strip `id` out, with its layout, hardware and name. `None` when no strip has that id. A
-/// setting with no strip named goes to the first enabled strip, so with none left enabled the first
-/// one is.
+/// Takes strip `id` out, with its layout, hardware and name. `None` when no strip has that id. The other
+/// strips stay on or off as they are.
 pub fn remove_strip(state: &mut Map<String, Value>, id: &str) -> Option<RemovedStrip> {
     let mut rows = rows_to_edit(state);
     let at = rows.iter().position(|row| is_strip(row, id))?;
     let row = rows.remove(at);
-    let left: Vec<LedStrip> = rows.iter().filter_map(strip_from_row).collect();
-    let stood_in = left
-        .first()
-        .filter(|_| left.iter().all(|strip| !strip.enabled))
-        .map(|strip| strip.id.clone());
-    if let Some(id) = &stood_in {
-        set_enabled(&mut rows, id, true);
-    }
     state.insert("ledStrips".into(), Value::Array(rows));
-    Some(RemovedStrip { at, row, stood_in })
+    Some(RemovedStrip { at, row })
 }
 
 /// Undoes `remove_strip`, unless a strip has that id again.
@@ -278,19 +267,24 @@ pub fn put_strip_back(state: &mut Map<String, Value>, removed: RemovedStrip) -> 
     if id.is_none_or(|id| rows.iter().any(|row| is_strip(row, id))) {
         return false;
     }
-    if let Some(id) = &removed.stood_in {
-        set_enabled(&mut rows, id, false);
-    }
     rows.insert(removed.at.min(rows.len()), removed.row);
     state.insert("ledStrips".into(), Value::Array(rows));
     true
 }
 
-fn set_enabled(rows: &mut [Value], id: &str, enabled: bool) {
-    let row = rows.iter_mut().find(|row| is_strip(row, id));
-    if let Some(row) = row.and_then(Value::as_object_mut) {
-        row.insert("enabled".into(), Value::Bool(enabled));
+/// Writes the own switch of each strip named, and so a list of strips into a file that has none yet.
+pub fn set_enabled<'i>(
+    state: &mut Map<String, Value>,
+    switches: impl IntoIterator<Item = (&'i str, bool)>,
+) {
+    let mut rows = rows_to_edit(state);
+    for (id, enabled) in switches {
+        let row = rows.iter_mut().find(|row| is_strip(row, id));
+        if let Some(row) = row.and_then(Value::as_object_mut) {
+            row.insert("enabled".into(), Value::Bool(enabled));
+        }
     }
+    state.insert("ledStrips".into(), Value::Array(rows));
 }
 
 fn transport_from_stored(value: &Value) -> Option<StripTransport> {
@@ -310,13 +304,50 @@ fn transport_from_stored(value: &Value) -> Option<StripTransport> {
     }
 }
 
-/// The strips a launch and a replug bring back: those that are on. With none on, as only a file edited by
-/// hand or an older build leaves it, there is none the user chose over another, and every one is.
-pub fn strips_to_bring_back(strips: Vec<LedStrip>) -> Vec<LedStrip> {
-    let any_on = strips.iter().any(|strip| strip.enabled);
+fn text(value: Option<&Value>) -> Option<&str> {
+    Some(value?.as_str()?.trim()).filter(|text| !text.is_empty())
+}
+
+/// Whether the saved outputs let the strips light. In a file with no `ledStrips` a list that names
+/// nothing it could light is no choice: up to schema 6 the app wrote `[]` and `["hue"]` by itself after
+/// a refused port. From `ledStrips` on it is the user's.
+pub fn strips_chosen(state: &Map<String, Value>) -> bool {
+    let Some(targets) = state.get("lastOutputTargets").and_then(Value::as_array) else {
+        return true;
+    };
+    let names = |target: &str| targets.iter().any(|name| name.as_str() == Some(target));
+    if names("usb") {
+        return true;
+    }
+    if present(state, "ledStrips").is_some() {
+        return false;
+    }
+    let bridge = state.get("lastHueBridge").and_then(|hue| hue.get("ip"));
+    let hue_could_run = text(bridge).is_some() && text(state.get("lastHueAreaId")).is_some();
+    !(names("hue") && hue_could_run)
+}
+
+impl LedStrip {
+    /// It is behind a port or a device this build knows. One that is not is a layout that waits for one,
+    /// or a newer build's, and has no switch here.
+    pub fn has_device(&self) -> bool {
+        match &self.transport {
+            Some(StripTransport::Serial { .. }) => true,
+            Some(StripTransport::Wled { sink }) => text(sink.get("ip")).is_some(),
+            None => false,
+        }
+    }
+}
+
+/// The strips that are on, in the order they are saved. No mode writes another one, and a launch and a
+/// replug connect no other.
+pub fn strips_on(state: &Map<String, Value>) -> Vec<LedStrip> {
+    if !strips_chosen(state) {
+        return Vec::new();
+    }
+    let strips = strips_of(state).into_iter();
     strips
-        .into_iter()
-        .filter(|strip| strip.enabled || !any_on)
+        .filter(|strip| strip.enabled && strip.has_device())
         .collect()
 }
 

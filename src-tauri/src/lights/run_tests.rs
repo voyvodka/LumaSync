@@ -108,6 +108,7 @@ pub(super) fn choose(rig: &Rig, kind: LightingModeKind) -> String {
             ..LightingModeConfig::default()
         }),
         targets: None,
+        lights: None,
         origin: LightingOrigin::User,
         scene: None,
     };
