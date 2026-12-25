@@ -3,6 +3,7 @@
 //! which of its mode buttons are disabled; everything else is read here. A press runs the lighting transaction
 //! from Rust. docs/architecture/ui-and-shell.md, "The tray menu is Rust's".
 
+pub(crate) mod beside;
 mod colour_name;
 pub(crate) mod host;
 mod items;
@@ -489,6 +490,7 @@ pub(crate) fn note_saved<R: Runtime>(app: &AppHandle<R>, changed: &ShellStateCha
 /// The main window's page is going, and what it had disabled goes with it: until the next one speaks,
 /// the transaction's own gates answer.
 pub(crate) fn page_leaves<R: Runtime>(app: &AppHandle<R>) {
+    beside::page_leaves(app);
     update(app, |desk| desk.facts.locked.clear());
 }
 
@@ -604,9 +606,12 @@ pub(crate) fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let icon = with_sign(TrayIconBuilder::with_id(TRAY_ICON_ID), app, sign)
         .menu(&tray.items.menu)
         .tooltip(tooltip)
-        // Left-click on tray icon → open/focus settings
+        // On Windows a left click opens the window beside the icon, and the menu belongs to the right one.
+        .show_menu_on_left_click(!cfg!(target_os = "windows"))
         .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
+            if cfg!(target_os = "windows") {
+                beside::hear(tray.app_handle(), &event);
+            } else if let TrayIconEvent::Click {
                 button: MouseButton::Left,
                 button_state: MouseButtonState::Up,
                 ..

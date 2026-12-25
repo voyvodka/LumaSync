@@ -6,6 +6,8 @@
 const APP_COMMANDS: &[&str] = &[
     "update_tray_labels",
     "update_tray_scenes",
+    "answer_beside",
+    "leave_beside",
     "list_serial_ports",
     "connect_serial_port",
     "run_serial_health_check",

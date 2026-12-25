@@ -74,6 +74,8 @@
     "process:allow-restart",
     "allow-update-tray-labels",
     "allow-update-tray-scenes",
+    "allow-answer-beside",
+    "allow-leave-beside",
     "allow-list-serial-ports",
     "allow-connect-serial-port",
     "allow-run-serial-health-check",

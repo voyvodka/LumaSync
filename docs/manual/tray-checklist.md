@@ -4,15 +4,14 @@ Run after a change to the tray, the window's size and place, or how the app star
 but has no tray to click. The reasons behind each behaviour are in
 [`../architecture/ui-and-shell.md`](../architecture/ui-and-shell.md).
 
-`bun run tauri dev` is enough for sections 1 to 4. **Section 5 needs a release build**: a debug build runs without the
+`bun run tauri dev` is enough for sections 1 to 5. **Section 6 needs a release build**: a debug build runs without the
 single-instance plugin. The app names below are the English ones.
 
 ## 1. Start
 
 - [ ] With no saved settings the window opens centred, in the compact size, without an empty frame first.
 - [ ] The tabs are Lights, Devices, Room and Settings, and Lights is open.
-- [ ] Started with `--tray`, as the login entry does, no window appears; the first click on the tray icon opens it where
-      it was left.
+- [ ] Started with `--tray`, as the login entry does, no window appears; "Open LumaSync" opens it where it was left.
 
 ## 2. Close to the tray
 
@@ -41,7 +40,7 @@ Settings → General → "Close button" is on "Keep running".
 
 Do these with the window closed unless the line says otherwise.
 
-- [ ] A left click on the icon opens the window or brings it to the front, never a second one.
+- [ ] macOS and Linux: a left click on the icon opens the menu, and on macOS the window with it. (Windows: section 5.)
 - [ ] "Open LumaSync" does the same.
 - [ ] With every light well there is no grey line under it, whatever runs. With a light saved and all of them off
       neither.
@@ -101,7 +100,33 @@ Do these with the window closed unless the line says otherwise.
 - [ ] "Quit LumaSync" with a mode running: the strip goes dark, Hue lights go back to how they were, and the log ends in
       `cleanup complete, exiting`.
 
-## 5. One instance (release build)
+## 5. Compact beside the icon (Windows)
+
+Only a real taskbar can show these. Do them once with the icon in the taskbar and once in the list behind ^.
+
+- [ ] A left click opens compact next to the icon, at once and without the full window showing first, and no menu. A
+      right click opens the menu, and compact closes.
+- [ ] A click on the desktop closes it, and so do a second click on the icon and its own ×. None of them opens it again.
+- [ ] A double click leaves it open, in front, and Tab goes on into it.
+- [ ] A click elsewhere right after it opened closes it as well.
+- [ ] Left in the full window, moved, sized and maximized in turn: after a visit "Open LumaSync" opens that window at the
+      same place and size, on the same page. Quit and start: the same.
+- [ ] With LED Setup open and a change in it, a dialog open, or while pairing a bridge: a left click brings that window.
+- [ ] With the window open, also under another one or minimised, a left click brings it forward where it is.
+- [ ] Moved by its title bar it stays after a click elsewhere, and opens there the next time from the menu.
+- [ ] A light's line and the window button lead to the full window at its own place; "‹ Compact" leads back to compact at
+      its own place and not beside the icon.
+- [ ] "Show LEDs on Screen" on, then a left click and a click elsewhere: compact stays.
+- [ ] With the taskbar on a second display of another scale, a left click there opens it on that display, sharp and in its
+      right size. Then back on the first one.
+- [ ] With "Automatically hide the taskbar" on it stands clear of the taskbar. With a taskbar at the top or a side (another
+      shell, or Windows 10) it stands beside that.
+- [ ] With interface size 125 % it is larger, and nothing in it is cut off.
+- [ ] After an hour in the tray it opens as fast as before.
+- [ ] Over a game or a film in full screen a left click is not possible; after Alt+Tab it is, and the game goes on.
+- [ ] With the keyboard (Win+B, arrows, Enter) the icon can be reached. Write down what Enter does.
+
+## 6. One instance (release build)
 
 - [ ] Starting the app a second time brings the open window to the front and adds no second tray icon.
 - [ ] Starting it a second time with `--tray` leaves the window as it is.

@@ -7,7 +7,7 @@ framework default, and several things that look like oversights are the decision
 
 **Tray-first.** The window is a place you visit, not where the app lives. Closing it hides to the
 tray rather than quitting; day-to-day operation is switching mode, scene and brightness from the tray
-menu. A change that assumes the window is always open is working against this.
+menu, and on Windows from compact beside the icon. A change that assumes the window is always open is working against this.
 
 **The tray menu is Rust's** (`src-tauri/src/tray/`). It has to be right with the window hidden, before the
 page has loaded, after a reload and while the page is dead, so Rust writes its lines itself, from what it
@@ -329,6 +329,38 @@ and only the window icon chooses a window.
 - A page reload keeps the window, so the page has to know what it is in: `windowErrand.ts` notes the errand
   in `sessionStorage` beside the launch marks, and `openingMode` gives bootstrap and the lifecycle one
   answer. A launch starts a session without it.
+
+**Compact beside the tray icon** (`src-tauri/src/tray/beside.rs`, Windows). A left click on the icon opens
+compact next to it, and a click anywhere else, or a later one on the icon, closes it: brightness by feel and one
+light left out are both awkward in a menu. The menu is on the right click alone. macOS asks for a menu there and
+Linux passes no click on, so both keep theirs, and nothing of this runs.
+
+- *It is the main window, borrowed.* A second window would keep a second page alive all day. Rust owns the click,
+  the place and the end (`beside.rs`); the page owns its layout (`useBesideIcon`, `beginVisit` and `endVisit` in
+  `useUIMode`). One event goes to the page (`SHELL_EVENTS.BESIDE`), and it answers twice: how large compact is, so
+  that Rust puts the hidden window there, and that it is laid out, so that Rust shows it. In one step the window
+  opened on the last picture of the other layout. A page that does not answer in a second, dead or still
+  loading, leaves the window as "Open LumaSync" opens it.
+- *Nothing of a visit is saved.* Rust keeps the window's placement, a maximized one included, and puts it back
+  once it is hidden; the page goes back to its layout, its section and its errand. While the frame is lent
+  (`lendFrame`), `persistWindowState` writes nothing. "Open LumaSync" then opens what the user had left.
+- *What would be lost keeps its window.* With LED Setup or a dialog open, a pairing or the colour order wizard
+  under way (`useUnfinishedWork`), or the cursor in a field, the click brings the window as it is. An open
+  edit of a scene is no such thing: compact has a line that leads back to it. What does go is what a page holds
+  only while it is up: how far it was scrolled, and the room map's undo.
+- *An open window only comes forward*, unmoved and in its own size.
+- *Moved or resized by hand it is an ordinary compact window* from then on, saved as ever; which window the next
+  launch opens stays the user's. By hand means with a mouse button down: a change of the interface size moves the
+  frame too.
+- *A way to the full window puts it back first* (`leave_beside`), so that it grows from its own place and not out
+  of the corner. For a user of the full window that is simply that window.
+- *A double click is one* (`click.rs`). Windows sends down, up, double, up, so the last one would close what the
+  first one opened. It also takes the focus from the window with the press itself: within the double-click time
+  that closes nothing, and the second release gives the focus back. For the same reason a release does not open the
+  window that its own press has just closed.
+- *While the LEDs are on screen it stays open* without the focus, since the user is looking at those.
+- *Where it stands* is worked out in `place.rs` from the icon, the display that is on and its scale: on the side of
+  the taskbar, clear of it when it hides itself, and clear of the list behind ^ when the icon is in that.
 
 **Brightness is the first line of every stage.** It is the setting changed most, and it moved with the
 mode: third in compact's Solid, last in its Effect, under the wheel and under four rows of tiles in the
@@ -686,7 +718,7 @@ AppImage) in place and returns, and nothing used to restart it: the modal sat on
 install command now calls `request_restart`, which takes the restart path above.
 
 **A login launch stays in the tray.** Autostart passes `--tray`; `get_launch_context` reports it
-and `initWindowLifecycle` restores the geometry but skips its one `show()`, so the first tray click
+and `initWindowLifecycle` restores the geometry but skips its one `show()`, so "Open LumaSync"
 opens the window where it was left. The startup marker is still logged. A failed read shows the
 window: an app that never appears is worse than one that opens at login. A second launch carrying
 `--tray` (the autostart entry firing over an instance already running) does not raise the window

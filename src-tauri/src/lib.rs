@@ -146,6 +146,7 @@ use commands::wled_discovery::{
     test_wled_bridge,
 };
 use events::SHELL_CLOSE_TO_TRAY_EVENT;
+use tray::beside::{answer_beside, leave_beside, Beside};
 use tray::{update_tray_labels, update_tray_scenes};
 
 /// Label of the primary settings webview window. Defined in
@@ -158,6 +159,13 @@ pub const MAIN_WINDOW_LABEL: &str = "main";
 // Helper: show-and-focus the main settings window
 // ---------------------------------------------------------------------------
 pub(crate) fn show_and_focus_settings<R: Runtime>(app: &AppHandle<R>) {
+    // As the user left it: compact beside the tray icon is only a visit.
+    tray::beside::end(app);
+    bring_forward(app);
+}
+
+/// The main window as it stands.
+pub(crate) fn bring_forward<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = commands::window_visibility::show_page(&window);
@@ -552,6 +560,7 @@ pub fn run() {
             app.manage(PendingUpdate::default());
             app.manage(MainWindowVisibilityState::default());
             app.manage(PageRest::default());
+            app.manage(Beside::default());
             // Most computers start the app this way, and many never open its window.
             if launched_to_tray(&app.env().args_os) {
                 if let Some(main) = app.get_webview_window(MAIN_WINDOW_LABEL) {
@@ -655,9 +664,13 @@ pub fn run() {
                                 shutdown::ShutdownTrigger::WindowClose,
                                 false,
                             );
-                        } else {
+                        } else if !tray::beside::close(window.app_handle()) {
                             hide_to_tray(window);
                         }
+                    }
+                    tauri::WindowEvent::Moved(at) => {
+                        let to = tray::beside::Moved::To((at.x, at.y));
+                        tray::beside::moved(window.app_handle(), to);
                     }
                     // Nothing reports show, hide or minimise as such; a
                     // minimise or restore resizes (Windows) and a window
@@ -665,6 +678,16 @@ pub fn run() {
                     tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(_) => {
                         if matches!(event, tauri::WindowEvent::Focused(_)) {
                             commands::preview::bar::follow_front(window.app_handle());
+                        }
+                        match event {
+                            tauri::WindowEvent::Focused(false) => {
+                                tray::beside::lost_focus(window.app_handle());
+                            }
+                            tauri::WindowEvent::Resized(size) => {
+                                let sized = tray::beside::Moved::Sized((size.width, size.height));
+                                tray::beside::moved(window.app_handle(), sized);
+                            }
+                            _ => {}
                         }
                         #[cfg(all(target_os = "macos", debug_assertions))]
                         if matches!(event, tauri::WindowEvent::Focused(true)) {
@@ -695,6 +718,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             update_tray_labels,
             update_tray_scenes,
+            answer_beside,
+            leave_beside,
             list_serial_ports,
             connect_serial_port,
             run_serial_health_check,

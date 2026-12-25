@@ -7,6 +7,7 @@ import { useHuePlacements } from "@/features/hue/state/useHuePlacements";
 import { useHueOnboarding } from "@/features/hue/useHueOnboarding";
 import { HuePage, type HuePageProps } from "@/features/hue/ui/HuePage";
 import { useOptionalLightingState, type LightingControlState } from "@/features/mode/state/lightingControl";
+import { useUnfinishedWork } from "@/shared/lib/unfinishedWork";
 import { useSessionState } from "@/shared/lib/useSessionState";
 import { Rail } from "@/shared/ui/Rail/Rail";
 import { lightViewOf } from "@/features/lights/model/lightState";
@@ -104,6 +105,7 @@ export function DevicesPage({
   // Mounted once and handed to the children whole: `useHueOnboarding` composes
   // the polling loops, so a second mount doubles the traffic to the bridge.
   const hue = useHueOnboarding();
+  useUnfinishedWork(hue.isPairing);
   const device = useDeviceConnection();
 
   const { selectedAreaId } = hue;

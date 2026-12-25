@@ -219,7 +219,7 @@ being made. It is the source and not the bundle, so it does not replace the look
 | A state that needs hardware you do not have | the dev mock |
 | What the backend actually did | the Rust log — `docs/debugging.md` and the patterns it lists |
 | A second window | a manual run, or the dev mock with `?window=<label>`, which opens the preview its windows belong to |
-| Window geometry, tray, native chrome | a manual run |
+| Window geometry, tray, native chrome | a manual run; `cargo test --lib -- --ignored a_real_window` puts a real frame beside the icon and back |
 
 ## The dev mock
 

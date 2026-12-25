@@ -30,6 +30,7 @@ import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowButton, RowNote, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
 import { StageSwap } from "@/shared/ui/StageSwap/StageSwap";
 
+import { useUnfinishedWork } from "@/shared/lib/unfinishedWork";
 import { StripValueList } from "./StripValueList";
 import styles from "./StripPage.module.css";
 
@@ -245,6 +246,7 @@ export function ColorOrderRow({ stripId, order, canIdentify, onChange, identifyD
   });
   const { state } = identify;
   const flowOpen = state.step !== "idle";
+  useUnfinishedWork(flowOpen);
 
   return (
     <SettingRow

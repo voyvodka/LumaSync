@@ -13,6 +13,7 @@ import { SettingsLayout } from "./features/settings/SettingsLayout";
 import { SECTION_PANEL_ID, TitleBar } from "./features/shell/TitleBar";
 import { useTrayIntegration } from "./features/shell/useTrayIntegration";
 import { lightOnScreen, useTrayPlace } from "./features/shell/useTrayPlace";
+import { useBesideIcon } from "./features/shell/useBesideIcon";
 import { useTrayFailureNotification } from "./features/shell/useTrayFailureNotification";
 import { useShellBootstrap } from "./features/shell/useShellBootstrap";
 import { openScreenCaptureSettings } from "./features/mode/captureApi";
@@ -117,6 +118,7 @@ import {
 } from "./features/shell/navigationStore";
 import { prefersReducedMotion } from "./shared/lib/motion";
 import { isModalOpen, useModalOpen } from "./shared/lib/modalOpen";
+import { isWorkUnfinished } from "./shared/lib/unfinishedWork";
 import { shallowEqual, useStoreSelector } from "./shared/lib/store";
 import { useStableHandlers } from "./shared/lib/useStableCallback";
 import {
@@ -181,8 +183,15 @@ function Shell() {
     switchUIMode,
     applyUiZoom,
     openIn,
+    beginVisit,
+    endVisit,
   } = useUIMode();
   const [navigation] = useState(createNavigationStore);
+  useBesideIcon({
+    holdsWork: () => isModalOpen() || navigation.get().ledSetup !== null || isWorkUnfinished(),
+    beginVisit,
+    endVisit,
+  });
   const activeSection = useStoreSelector(navigation, selectActiveSection);
   const ledSetupOpen = useStoreSelector(navigation, selectLedSetupOpen);
   const noticeView = useStoreSelector(navigation, selectNoticeView);

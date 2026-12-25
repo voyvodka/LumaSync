@@ -36,6 +36,11 @@ import type { LedStrip } from "./strips";
 export const SHELL_COMMANDS = {
   UPDATE_TRAY_LABELS: "update_tray_labels",
   UPDATE_TRAY_SCENES: "update_tray_scenes",
+  /** The page's answers to {@link SHELL_BESIDE_EVENT}. `false`: that visit is over. Never rejects. */
+  ANSWER_BESIDE: "answer_beside",
+  /** The window beside the tray icon goes back to its own place, on screen, because the page leaves compact.
+   *  `false` where it is not beside the icon. Never rejects. */
+  LEAVE_BESIDE: "leave_beside",
   /** How this process was launched; read once before the window is first shown. */
   GET_LAUNCH_CONTEXT: "get_launch_context",
   /** The persisted state and its revision. See docs/architecture/contracts-and-state.md,
@@ -708,11 +713,39 @@ export const SHELL_MAIN_WINDOW_VISIBILITY_EVENT = "shell://main-window-visibilit
 /** Emitted to the main window with a {@link TrayPlace}. */
 export const SHELL_GO_TO_EVENT = "shell://go-to" as const;
 
+/**
+ * Emitted to the main window with a {@link BesideNews}: a left click on the tray icon opens it as compact beside
+ * the icon, on Windows. Rust owns the frame and puts it back; the page lays itself out and goes back to what it
+ * was. Rust handoff: `src-tauri/src/tray/beside.rs`.
+ */
+export const SHELL_BESIDE_EVENT = "shell://beside" as const;
+
+export interface BesideNews {
+  /** Which visit it is about. An answer carries it back. */
+  turn: number;
+  state:
+    /** Lay out compact and answer, or say that something is unfinished. The window is hidden. */
+    | "asked"
+    /** It is over: the window has its own place and size again. */
+    | "over"
+    /** The user moved it, and it stays, an ordinary compact window from now on. */
+    | "kept";
+}
+
+export type BesideAnswer =
+  /** Something in the window is unfinished: it comes back as it is. */
+  | { kind: "asIs" }
+  /** Compact's size and floor in logical pixels, the interface size included. */
+  | { kind: "place"; width: number; height: number; minWidth: number; minHeight: number }
+  /** The page is laid out at that size. */
+  | { kind: "show" };
+
 export const SHELL_EVENTS = {
   STATE_CHANGED: SHELL_STATE_CHANGED_EVENT,
   CLOSE_TO_TRAY: SHELL_CLOSE_TO_TRAY_EVENT,
   MAIN_WINDOW_VISIBILITY: SHELL_MAIN_WINDOW_VISIBILITY_EVENT,
   GO_TO: SHELL_GO_TO_EVENT,
+  BESIDE: SHELL_BESIDE_EVENT,
 } as const;
 
 /** `get_main_window_visibility` response and `SHELL_EVENTS.MAIN_WINDOW_VISIBILITY`

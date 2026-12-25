@@ -42,6 +42,10 @@ pub const SHELL_CLOSE_TO_TRAY_EVENT: &str = "shell:close-to-tray";
 /// pressed. Main window only.
 pub const SHELL_GO_TO_EVENT: &str = "shell://go-to";
 
+/// `SHELL_EVENTS.BESIDE` in `src/shared/contracts/shell.ts`: the compact window beside the tray icon is
+/// asked for, is over, or became an ordinary one. Main window only, Windows only.
+pub const SHELL_BESIDE_EVENT: &str = "shell://beside";
+
 /// `HUE_EVENTS.HEALTH_CHANGED` in `src/shared/contracts/hueHealth.ts`.
 /// Re-exported from `commands::hue::health`.
 pub const HUE_HEALTH_CHANGED_EVENT: &str = "hue://health";

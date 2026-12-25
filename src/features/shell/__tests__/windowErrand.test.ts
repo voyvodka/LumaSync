@@ -30,6 +30,16 @@ describe("an errand", () => {
     expect((await page()).openingMode({ uiMode })).toEqual({ mode: uiMode, errand: false });
   });
 
+  it("knows a compact window that is not the saved one either, over a reload and not over a launch", async () => {
+    const before = await page();
+    before.noteKeptCompact();
+    expect((await page()).openingMode({ uiMode: "full" })).toEqual({ mode: "full", errand: false });
+    before.markLaunchPlaced();
+    expect((await page()).openingMode({ uiMode: "full" })).toEqual({ mode: "compact", errand: false });
+    before.noteErrand(false);
+    expect((await page()).openingMode({ uiMode: "full" })).toEqual({ mode: "full", errand: false });
+  });
+
   it("opens compact where nothing is saved", async () => {
     expect((await page()).openingMode({})).toEqual({ mode: "compact", errand: false });
   });
