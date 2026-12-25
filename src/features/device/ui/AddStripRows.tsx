@@ -158,7 +158,7 @@ export function FoundWledRow({ found, onBound, onAdded, primary, blocked = false
 interface WledAddressRowProps {
   /** Records a bound device: the saved strip, and the switch away from the other outputs. */
   onBound: (device: WledDeviceInfo) => Promise<void>;
-  onAdded: (added: AddedOutput) => void;
+  onAdded?: (added: AddedOutput) => void;
   primary: boolean;
   /** Another add on the page is running: two at once would race for the one driven strip. */
   blocked?: boolean;
@@ -188,7 +188,7 @@ export function WledAddressRow({
   const [invalid, setInvalid] = useState<ReturnType<typeof wledAddressError>>(null);
   const { adding, failure, add, clearFailure } = useWledAdd({
     onBound,
-    onAdded: (ip) => onAdded({ kind: "wled", ip }),
+    onAdded: (ip) => onAdded?.({ kind: "wled", ip }),
     onBusyChange,
     deps,
   });
@@ -203,7 +203,7 @@ export function WledAddressRow({
     const ip = address.trim();
     if (ip === boundIp) {
       clearFailure();
-      onAdded({ kind: "wled", ip });
+      onAdded?.({ kind: "wled", ip });
       return;
     }
     await add(ip);

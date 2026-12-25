@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type * as modeApiModule from "@/features/mode/modeApi";
 import type { shellStore as shellStoreType } from "@/features/persistence/shellStore";
 import type { LedCalibrationConfig } from "@/features/calibration/model/contracts";
-import type { ShellState } from "@/shared/contracts/shell";
+import type { LightsSnapshot } from "@/shared/contracts/lights";
 import {
   CHOOSE_CAPTURE_DISPLAY_STATUS,
   DISPLAY_OVERLAY_STATUS,
@@ -20,8 +20,8 @@ import {
   type DisplayInfo,
   type DisplayOverlayCommandResult,
 } from "@/shared/contracts/display";
-import { WLED_PROTOCOL } from "@/shared/contracts/device";
 import { displaySnapshot } from "@/test/displays";
+import { lightsNow, stripRow } from "@/test/lights";
 import { invokeFromCommands } from "@/test/mockCommands";
 
 import { CalibrationPage } from "../CalibrationPage";
@@ -39,11 +39,12 @@ vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({ setFocus: () => Promise.resolve() }),
 }));
 
-let storedShell: Partial<ShellState> = {};
+const PANEL = stripRow("noLeds", { brand: "wled", address: "192.168.1.40", deviceZones: 150 });
+let listed: LightsSnapshot = lightsNow();
 const saveMock = vi.fn<typeof shellStoreType.save>();
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {
-    load: () => Promise.resolve(storedShell),
+    load: () => Promise.resolve({}),
     save: (partial: Parameters<typeof shellStoreType.save>[0]) => saveMock(partial),
   },
 }));
@@ -77,11 +78,12 @@ let refusedChoice: Promise<ChooseCaptureDisplayResult> | null = null;
 beforeEach(() => {
   refusedChoice = null;
   __resetLedSetupSourceForTests();
-  storedShell = {};
+  listed = lightsNow();
   saveMock.mockReset().mockResolvedValue(undefined);
   vi.mocked(invoke).mockImplementation(
     invokeFromCommands({
       get_displays: displaySnapshot(DISPLAYS),
+      get_lights: () => listed,
       choose_capture_display: ({ displayId }) =>
         refusedChoice ?? {
           status: { code: CHOOSE_CAPTURE_DISPLAY_STATUS.SAVED, message: "", details: null },
@@ -136,13 +138,11 @@ describe("LED Setup opening", () => {
   });
 
   it("opens a return visit on the last read at once, WLED count included", async () => {
-    storedShell = {
-      ledStrips: [{ id: "strip-1", enabled: true, transport: { kind: "wled", sink: { ip: "192.168.1.40", port: 4048, ledCount: 150, protocol: WLED_PROTOCOL.DDP } }, hardware: {} }],
-    };
-    await renderPage();
+    listed = lightsNow(PANEL);
+    await renderPage({ stripId: PANEL.id });
     cleanup();
 
-    render(<CalibrationPage onNavigateBack={vi.fn<() => void>()} onSaved={vi.fn<(config: LedCalibrationConfig) => void>()} />);
+    render(<CalibrationPage stripId={PANEL.id} onNavigateBack={vi.fn<() => void>()} onSaved={vi.fn<(config: LedCalibrationConfig) => void>()} />);
 
     expect(screen.queryByTestId("led-setup-loading")).toBeNull();
     expect(screen.getByText("Display 1")).toBeInTheDocument();
@@ -229,13 +229,11 @@ describe("LED Setup with no saved layout", () => {
 
 describe("LED Setup with a bound WLED panel", () => {
   beforeEach(() => {
-    storedShell = {
-      ledStrips: [{ id: "strip-1", enabled: true, transport: { kind: "wled", sink: { ip: "192.168.1.40", port: 4048, ledCount: 150, protocol: WLED_PROTOCOL.DDP } }, hardware: {} }],
-    };
+    listed = lightsNow(PANEL);
   });
 
   it("pre-fills the panel's own count without counting it as unsaved", async () => {
-    await renderPage();
+    await renderPage({ stripId: PANEL.id });
 
     await waitFor(() => expect(question()).toHaveValue("150"));
     expect(screen.getByText("calibration:page.totalStep.fromWled")).toBeInTheDocument();
@@ -244,7 +242,7 @@ describe("LED Setup with a bound WLED panel", () => {
 
   it("re-splits the untouched fill for a display of another shape, and it can be saved as it stands", async () => {
     const user = userEvent.setup();
-    await renderPage();
+    await renderPage({ stripId: PANEL.id });
     await waitFor(() => expect(question()).toHaveValue("150"));
 
     await pickDisplay(user, /Portrait/);
@@ -261,7 +259,7 @@ describe("LED Setup with a bound WLED panel", () => {
       refuse = () => reject(new Error("SHELL_STATE_WRITE_FAILED: disk full"));
     });
     const user = userEvent.setup();
-    await renderPage();
+    await renderPage({ stripId: PANEL.id });
     await waitFor(() => expect(question()).toHaveValue("150"));
     await user.click(distributeButton());
     const landscape = edgeValues();
@@ -275,7 +273,7 @@ describe("LED Setup with a bound WLED panel", () => {
 
   it("offers the panel's count when a saved total disagrees with it", async () => {
     const user = userEvent.setup();
-    await renderPage({ initialConfig: SAVED });
+    await renderPage({ stripId: PANEL.id, initialConfig: SAVED });
 
     await user.click(screen.getByRole("button", { name: "calibration:setup.editTotal" }));
     await user.click(await screen.findByRole("button", { name: "calibration:setup.wledTotal" }));

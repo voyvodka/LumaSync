@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SECTION_IDS, type SectionId } from "@/shared/contracts/shell";
 import type { LightingModeConfig } from "@/shared/contracts/mode";
 import type { Light } from "@/features/lights/model/lights";
+import { hueLight } from "@/test/lights";
 import { DEFAULT_LIGHTS, renderWithShellStores } from "@/test/shellProviders";
 
 const renders: Record<string, number> = {};
@@ -49,12 +50,10 @@ vi.mock("../ui/SettingsPage", () => ({
 vi.mock("@/features/device/ui/DevicesPage", () => ({
   DevicesPage: ({
     categoryRequest,
-    hueActive,
     ledSetup,
     renderLedSetup,
   }: {
     categoryRequest: { category: string } | null;
-    hueActive?: boolean;
     ledSetup?: { stripId: string | null } | null;
     renderLedSetup?: (target: { strip: null; name: string; primary: boolean; port: null }) => ReactNode;
   }) => {
@@ -62,7 +61,6 @@ vi.mock("@/features/device/ui/DevicesPage", () => ({
     return (
       <>
         <p data-testid="devices-category">{categoryRequest?.category ?? ""}</p>
-        <p data-testid="devices-hue-active">{String(hueActive)}</p>
         {ledSetup ? renderLedSetup?.({ strip: null, name: "Strip", primary: true, port: null }) : null}
       </>
     );
@@ -243,17 +241,14 @@ describe("SettingsLayout render boundaries", () => {
     expect(text).toContain("Hue: reachable, idle");
   });
 
-  // The rail's Hue badge counts an active bridge, and nothing else about Hue.
-  it("re-renders Devices when Hue starts streaming, and not for a probe it does not show", async () => {
+  // It reads the lights from Rust's list, Hue's among them.
+  it("does not re-render Devices for what the shell holds of Hue", async () => {
     const shell = await renderFull(SECTION_IDS.DEVICES);
     const before = renders.devices;
 
     shell.setHue({ probeVerdict: "unreachable", reconnecting: true });
-    expect(renders.devices).toBe(before);
-
     shell.setHue({ streaming: true });
-    expect(screen.getByTestId("devices-hue-active")).toHaveTextContent("true");
-    expect(renders.devices).toBe(before + 1);
+    expect(renders.devices).toBe(before);
   });
 
   it("re-renders the Lights page for a light whose state changes, and not for a list that says the same", async () => {
@@ -264,8 +259,8 @@ describe("SettingsLayout render boundaries", () => {
     shell.setLights(structuredClone([...DEFAULT_LIGHTS]));
     expect(renders.lights).toBe(before);
 
-    shell.setLights(DEFAULT_LIGHTS.map((light) => (light.id === "hue" ? { ...light, state: "unreachable" } : light)));
-    expect(screen.getByTestId("lights-states")).toHaveTextContent("lit,unreachable");
+    shell.setLights(DEFAULT_LIGHTS.map((light) => (light.id === "hue" ? hueLight("unreachable") : light)));
+    expect(screen.getByTestId("lights-states")).toHaveTextContent("lit,silent");
     expect(renders.lights).toBe(before + 1);
   });
 

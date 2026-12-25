@@ -4,11 +4,11 @@ import { useNavigationActions, type NavigationActions } from "@/features/shell/n
 import { SECTION_IDS } from "@/shared/contracts/shell";
 import { useMirroredStore, useStoreSelector, type Store } from "@/shared/lib/store";
 
-import { LIGHT_STATE } from "../model/lightState";
+import { needsLeds } from "../model/lightState";
 import { savedStripId, type Light } from "../model/lights";
 
 /** What `openLight` goes by. */
-type LightToOpen = Pick<Light, "id" | "kind" | "state" | "page">;
+type LightToOpen = Pick<Light, "id" | "kind" | "reason" | "page">;
 
 const LightsContext = createContext<Store<readonly Light[]> | null>(null);
 
@@ -37,7 +37,7 @@ export function openLight(
   light: LightToOpen,
 ): Promise<void> {
   const strip = savedStripId(light);
-  if (light.state === LIGHT_STATE.NO_LEDS) return openLedSetup(strip);
+  if (needsLeds(light)) return openLedSetup(strip);
   return strip === null ? goToSection(SECTION_IDS.DEVICES, light.page) : goToSection(SECTION_IDS.DEVICES, light.page, strip);
 }
 

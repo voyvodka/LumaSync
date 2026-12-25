@@ -235,6 +235,8 @@ const hue: Catalogue<typeof enHue> = {
     pairingTimedOut: "Süre doldu",
     pairingDeferred: "Biraz sonra dene",
     unpaired: "Eşleşmedi",
+    checking: "Bakılıyor…",
+    noArea: "Alan seçilmedi",
     offlineNote: "Ağda yanıt vermiyor; adresi değişmiş olabilir.",
     searching: "Aranıyor…",
     searchFailed: "Arama başarısız",

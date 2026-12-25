@@ -11,12 +11,12 @@ import type {
   TvAnchorPlacement,
   UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
-import type { LedStrip } from "@/shared/contracts/strips";
+import type { SavedStrip } from "@/features/strips/model/placementStrip";
 
 import type { BesideDesk } from "../../model/deskEdit";
 import type { InspectorTarget } from "../../model/resolveInspectorTarget";
 import type { WallItem, WallItemPatch } from "../../model/wallItems";
-import type { UsbStripConnectionStatus } from "../../state/useUsbStripStatus";
+import type { LightNow, UsbStripConnectionStatus } from "../../state/useUsbStripStatus";
 import { FurnitureCard } from "../objects/FurnitureCard";
 import { TvCard } from "../objects/TvCard";
 import { UsbStripCard } from "../objects/UsbStripCard";
@@ -104,12 +104,12 @@ export interface CardSource {
   /** Bridge ids the area reports; `null` ⇒ no clean read, so nothing is a ghost. */
   liveChannelIds: ReadonlySet<number> | null;
   /** The strip's port and whether it is the connected one. */
-  stripStatus: (strip: UsbStripPlacement) => { status: UsbStripConnectionStatus; port: string | null };
+  stripStatus: (strip: UsbStripPlacement) => LightNow;
   hueBridgeStatus: UsbStripConnectionStatus;
   /** The selected strip's point picked on the plan, 0 its start: the card's height is that point's. */
   stripPoint?: number | null;
   /** The saved strips: a placement draws the one on its port. */
-  savedStrips: readonly LedStrip[];
+  savedStrips: readonly SavedStrip[];
   /** Each Hue channel's fixture as the bridge names it. */
   lampFamilies: ReadonlyMap<number, LampFamily>;
   blinkOf: (target: BlinkTarget) => Blink;

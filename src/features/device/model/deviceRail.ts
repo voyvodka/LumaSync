@@ -1,6 +1,8 @@
 import { bridgeDisplayName } from "@/features/hue/model/bridgeIdentity";
 import type { HueBridgeSummary } from "@/shared/contracts/hue";
-import type { LedStrip } from "@/shared/contracts/strips";
+import { ordinalsOf } from "@/features/lights/model/lights";
+import { portOf, stripRows } from "@/features/lights/model/stripRows";
+import { LIGHT_BRAND, type LightRow } from "@/shared/contracts/lights";
 import type { DevicePort } from "../types";
 import type { DeviceCategory } from "./deviceCategories";
 
@@ -9,55 +11,42 @@ export type DeviceRailEntry =
   | {
       kind: "strip";
       id: `strip:${string}`;
-      strip: LedStrip;
-      /** 2, 3… among strips on the same kind of transport; `null` for the only one. A name that
-       *  holds still whether the controller is plugged in or not, until strips can be named. */
+      light: LightRow;
+      /** 1, 2… among strips on the same kind of transport; `null` for the only one. A name that
+       *  holds still whether the controller is plugged in or not, until the user gives it one. */
       ordinal: number | null;
-      connected: boolean;
     }
   /** A supported port plugged in that no strip is bound to yet. */
   | { kind: "port"; id: `port:${string}`; port: DevicePort }
   /** A bridge found on the network and not paired. `sameNameAs` another found one: name it by address. */
   | { kind: "bridge"; id: `bridge:${string}`; bridge: HueBridgeSummary; sameNameAsAnother: boolean }
-  | { kind: "hue"; id: "hue"; bridgeName: string | null; streaming: boolean }
+  /** `light` is the area's row; `null` before a bridge is paired. */
+  | { kind: "hue"; id: "hue"; bridgeName: string | null; light: LightRow | null }
   | { kind: "add"; id: "add" };
 
 export type DeviceRailEntryId = DeviceRailEntry["id"];
 
 export interface DeviceRailInput {
-  strips: readonly LedStrip[];
+  /** Rust's rows, Hue's among them. */
+  lights: readonly LightRow[];
   ports: readonly DevicePort[];
-  connectedPort: string | null;
-  activeWledIp: string | null;
   /** `bridgeName` is the paired bridge's; `found` every bridge discovery answered with. */
-  hue: { bridgeName: string | null; pairedBridgeId: string | null; streaming: boolean; found: readonly HueBridgeSummary[] };
+  hue: { bridgeName: string | null; pairedBridgeId: string | null; found: readonly HueBridgeSummary[] };
 }
 
 /** Strips (the order they are stored in) and "add a strip", the bridge, then what was found and not
  *  added — ports plugged in, bridges on the network. Those come and go with a cable or a scan, so they
  *  sit last: a row arriving never moves one above it. */
 export function deviceRailEntries(input: DeviceRailInput): DeviceRailEntry[] {
-  const bound = new Set(
-    input.strips.flatMap((strip) => (strip.transport?.kind === "serial" ? [strip.transport.portName] : [])),
-  );
-  const kindOf = (strip: LedStrip) => strip.transport?.kind ?? "none";
-  const strips: DeviceRailEntry[] = input.strips.map((strip, index) => {
-    const transport = strip.transport;
-    const sameKind = input.strips.filter((other) => kindOf(other) === kindOf(strip));
-    const place = input.strips.slice(0, index + 1).filter((other) => kindOf(other) === kindOf(strip)).length;
-    return {
-      kind: "strip",
-      id: `strip:${strip.id}`,
-      strip,
-      ordinal: sameKind.length > 1 ? place : null,
-      connected:
-        transport?.kind === "serial"
-          ? input.connectedPort === transport.portName
-          : transport?.kind === "wled"
-            ? input.activeWledIp === transport.sink.ip
-            : false,
-    };
-  });
+  const rows = stripRows(input.lights);
+  const bound = new Set(rows.map(portOf));
+  const ordinals = ordinalsOf(rows);
+  const strips: DeviceRailEntry[] = rows.map((light, index) => ({
+    kind: "strip",
+    id: `strip:${light.id}`,
+    light,
+    ordinal: ordinals[index] ?? null,
+  }));
   const found: DeviceRailEntry[] = input.ports
     .filter((port) => port.isSupported && !bound.has(port.portName))
     .map((port) => ({ kind: "port", id: `port:${port.portName}`, port }));
@@ -73,7 +62,7 @@ export function deviceRailEntries(input: DeviceRailInput): DeviceRailEntry[] {
   return [
     ...strips,
     { kind: "add", id: "add" },
-    { kind: "hue", id: "hue", bridgeName: input.hue.bridgeName, streaming: input.hue.streaming },
+    { kind: "hue", id: "hue", bridgeName: input.hue.bridgeName, light: input.lights.find(({ brand }) => brand === LIGHT_BRAND.HUE) ?? null },
     ...found,
     ...bridges,
   ];
@@ -97,5 +86,5 @@ export function entryForCategory(
 ): DeviceRailEntryId {
   if (category === "hue") return "hue";
   const strips = entries.filter((entry) => entry.kind === "strip");
-  return (strips.find((entry) => entry.strip.id === stripId) ?? strips[0])?.id ?? "add";
+  return (strips.find((entry) => entry.light.id === stripId) ?? strips[0])?.id ?? "add";
 }

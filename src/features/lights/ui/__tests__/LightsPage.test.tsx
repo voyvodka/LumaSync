@@ -12,8 +12,8 @@ import type { HueProbeVerdict } from "@/features/hue/state/useHueBridgeReachabil
 import { readStoredScenes } from "@/features/scenes/model/sceneLibrary";
 import { __resetScenesForTests } from "@/features/scenes/state/scenesStore";
 import { __resetRuntimeHealthForTests } from "@/features/telemetry/runtimeHealthSource";
+import { hueRow, stripRow, type LightWay } from "@/test/lights";
 import { NO_RUNTIME_HEALTH_ISSUES, type RuntimeHealth } from "@/shared/contracts/telemetry";
-import type { HueFacts, StripFacts } from "../../model/lightState";
 import { lightsOf } from "../../model/lights";
 import { LightsPage as Page, type LightsPageProps } from "../LightsPage";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
@@ -123,41 +123,45 @@ type Facts = Omit<LightsPageProps, "lights"> & {
   hueStreamFailed?: boolean;
 };
 
-/** The page on the lights the shell would make of the same facts. */
+/** The page beside the lights Rust would list for the same facts. */
 function LightsPage({ localSink, hueStreaming, hueReconnecting = false, hueStreamFailed = false, ...props }: Facts) {
-  const { outputTargets, hueConfigured, hueProbeVerdict = null, modeLockReason } = props;
-  const settled = props.bootstrapDone ?? true;
-  const strip: StripFacts = {
-    settled,
-    known: true,
-    sink: localSink,
-    restoring: null,
-    refused: false,
-    failing: false,
-    laidOut: modeLockReason === null,
+  const { outputTargets, hueConfigured, hueProbeVerdict = null, hueReachable = true, modeLockReason } = props;
+  const lit = props.mode.kind !== "off";
+  const wled = localSink?.transport === "wled";
+  const stripWay: LightWay =
+    localSink === null
+      ? "notConnected"
+      : modeLockReason !== null
+        ? "noLeds"
+        : !outputTargets.includes("usb")
+          ? "off"
+          : wled && localSink.reachable === false
+            ? "unreachable"
+            : lit
+              ? "lit"
+              : "ready";
+  const strip = stripRow(stripWay, {
     on: outputTargets.includes("usb"),
-    missing: false,
-    driven: props.mode.kind !== "off" && outputTargets.includes("usb"),
-  };
-  const hue: HueFacts = {
-    settled,
-    paired: hueConfigured,
-    configured: hueConfigured,
-    reachable: props.hueReachable ?? true,
-    verdict: hueProbeVerdict,
-    on: outputTargets.includes("hue"),
-    missing: false,
-    streaming: hueStreaming,
-    reconnecting: hueReconnecting,
-    streamFailed: hueStreamFailed,
-    takenOver: false,
-    waiting: false,
-    leftOut: null,
-  };
-  const lights = lightsOf({
-    strips: [{ id: "strip-1", name: null, transport: null, leds: 164, ...strip }],
-    hue: [{ id: "hue", name: null, ...hue }],
+    brand: wled ? "wled" : "lumasync",
+    address: localSink?.id ?? "COM3",
+    deviceName: localSink?.transport === "serial" ? (localSink.product ?? null) : null,
   });
+  const hueWay: LightWay = hueStreaming
+    ? "lit"
+    : hueReconnecting || hueReachable || hueProbeVerdict === null
+      ? hueStreamFailed
+        ? "streamStopped"
+        : outputTargets.includes("hue")
+          ? "ready"
+          : "off"
+      : hueProbeVerdict === "credentialRejected"
+        ? "repair"
+        : "unreachable";
+  const hue = hueRow(hueWay, {
+    on: outputTargets.includes("hue"),
+    ...(hueReconnecting ? { state: "silent" as const, reason: null } : {}),
+  });
+  const lights = lightsOf(hueConfigured ? [strip, hue] : [strip]).map((light) => (light.kind === "hue" ? light : { ...light, leds: 164 }));
   return <Page {...props} lights={lights} />;
 }
 
@@ -180,7 +184,6 @@ describe("LightsPage", () => {
     );
 
     expect(screen.getByText("lights:state.repair")).toBeInTheDocument();
-    expect(screen.queryByText("lights:state.notSetUp")).not.toBeInTheDocument();
   });
 
   // The dock row read "DTLS 20 Hz" beside a green dot for as long as the
@@ -203,7 +206,7 @@ describe("LightsPage", () => {
     );
 
     expect(screen.getByText("lights:state.connecting")).toBeInTheDocument();
-    expect(screen.getByTestId("output-row-hue")).toHaveAttribute("data-state", "connecting");
+    expect(screen.getByTestId("output-row-hue")).toHaveAttribute("data-state", "silent");
     expect(screen.getByTestId("output-row-hue")).not.toHaveTextContent(/lit/i);
   });
 
@@ -227,7 +230,7 @@ describe("LightsPage", () => {
     );
 
     expect(screen.getByText("lights:state.streamStopped")).toBeInTheDocument();
-    expect(screen.getByTestId("output-row-hue")).toHaveAttribute("data-state", "streamStopped");
+    expect(screen.getByTestId("output-row-hue")).toHaveAttribute("data-state", "blocked");
     expect(screen.getByTestId("output-row-hue")).not.toHaveTextContent(/ready/i);
   });
 
@@ -342,7 +345,7 @@ describe("LightsPage", () => {
     );
     expect(screen.queryByTestId("stage-turn-on")).toBeNull();
     fireEvent.click(screen.getByTestId("stage-set-up-leds"));
-    expect(onOpenLight).toHaveBeenCalledWith(expect.objectContaining({ id: "strip-1", state: "noLeds" }));
+    expect(onOpenLight).toHaveBeenCalledWith(expect.objectContaining({ id: "strip-1", reason: "setZoneCount" }));
   });
 
   it("keeps controls disabled when lock reason is CALIBRATION_REQUIRED, and leaves the explanation to the notice queue", () => {
@@ -472,7 +475,7 @@ describe("LightsPage — the local output row names what is actually bound", () 
     const { row, text } = renderWithSink({ transport: "wled", id: "192.168.1.42", reachable: false });
 
     expect(text).toContain("lights:state.unreachable");
-    expect(row).toHaveAttribute("data-state", "unreachable");
+    expect(row).toHaveAttribute("data-state", "silent");
     expect(renderWithSink({ transport: "wled", id: "192.168.1.42" }).text).not.toContain("unreachable");
   });
 
@@ -503,7 +506,7 @@ describe("LightsPage — the local output row names what is actually bound", () 
     const { row, text } = renderWithSink(null);
 
     expect(text).toContain("Not connected");
-    expect(row).toHaveAttribute("data-state", "notConnected");
+    expect(row).toHaveAttribute("data-state", "unplugged");
   });
 
   // The toggle read ON beside "Not connected", and a Hue nobody added had a row of its own. The
@@ -525,7 +528,7 @@ describe("LightsPage — the local output row names what is actually bound", () 
     );
     await act(async () => {});
     const rows = view.container.querySelectorAll('[data-testid^="output-row-"]');
-    expect([...rows].map((row) => row.getAttribute("data-state"))).toEqual(["notConnected"]);
+    expect([...rows].map((row) => row.getAttribute("data-state"))).toEqual(["unplugged"]);
     // The strip's page is its way on.
     expect(within(rows[0] as HTMLElement).queryAllByRole("switch")).toEqual([]);
     expect(onOutputTargetsChange).not.toHaveBeenCalled();
@@ -556,7 +559,7 @@ describe("LightsPage — the local output row names what is actually bound", () 
     expect(screen.getByRole("switch", { name: "Strip" })).toBeDisabled();
 
     await userEvent.setup().click(screen.getByRole("button", { name: /HUE.*lights:state\.unreachable/ }));
-    expect(onOpenLight).toHaveBeenCalledWith(expect.objectContaining({ page: "hue", state: "unreachable" }));
+    expect(onOpenLight).toHaveBeenCalledWith(expect.objectContaining({ page: "hue", state: "silent" }));
   });
 
   // USB selected but unplugged, Hue live: Hue was the last output reaching
@@ -746,13 +749,11 @@ describe("LightsPage — output availability gate", () => {
     expect(screen.getByRole("radio", { name: /Solid/ })).toBeDisabled();
   });
 
-  // Seen on launch: the Outputs card read "Bridge · checking…" while the banner
-  // above it asked the user to pair the bridge that was being checked. The
-  // checking notice itself is the queue's (buildShellNotices).
-  it("says checking on the Hue row — not that nothing is paired — while the bridge's first probe runs", async () => {
+  // Rust has nothing against the light yet; the checking notice is the queue's (buildShellNotices).
+  it("says nothing against the Hue row while the bridge's first probe runs, and keeps the modes shut", async () => {
     await renderWithOutputs({ hueConfigured: true, hueReachable: false, hueProbeVerdict: null });
 
-    expect(screen.getByText("lights:state.checking")).toBeInTheDocument();
+    expect(screen.getByTestId("output-row-hue")).toHaveAttribute("data-state", "off");
     expect(screen.queryByTestId("output-checking")).not.toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /Ambilight/ })).toBeDisabled();
     expect(screen.getByRole("radio", { name: /Solid/ })).toBeDisabled();

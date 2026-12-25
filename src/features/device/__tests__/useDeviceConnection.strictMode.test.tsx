@@ -10,8 +10,8 @@ import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LocalOutputsSnapshot, SerialConnectionStatus } from "@/shared/contracts/device";
-import type { ShellState } from "@/shared/contracts/shell";
-import { withSerialTransport } from "@/features/strips/model/stripWrites";
+import { lightsStore } from "@/features/lights/state/lightsStore";
+import { lightsNow, stripRow } from "@/test/lights";
 import { invokeFromCommands } from "@/test/mockCommands";
 
 import { useDeviceConnection } from "../useDeviceConnection";
@@ -20,13 +20,11 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn<typeof invoke>(),
 }));
 
-const { saved } = vi.hoisted(() => ({ saved: { current: {} as Partial<ShellState> } }));
-
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {
-    load: () => Promise.resolve(saved.current),
+    load: () => Promise.resolve({}),
     save: () => Promise.resolve(),
-    update: () => Promise.resolve(saved.current),
+    update: () => Promise.resolve({}),
   },
 }));
 
@@ -54,7 +52,7 @@ function registry(): LocalOutputsSnapshot {
 beforeEach(() => {
   connectedPort = null;
   revision += 1;
-  saved.current = {};
+  lightsStore.ingest(lightsNow());
   vi.mocked(invoke).mockImplementation(
     invokeFromCommands({
       list_serial_ports: {
@@ -105,7 +103,7 @@ const connects = () => vi.mocked(invoke).mock.calls.filter(([command]) => comman
 // Rust brings the saved strip back; a window that connected it too would open the port twice.
 describe("a saved strip at launch", () => {
   beforeEach(() => {
-    saved.current = { ...withSerialTransport({} as ShellState, PORT) };
+    lightsStore.ingest(lightsNow(stripRow("lit", { address: PORT })));
   });
 
   it("is connected by no window", async () => {

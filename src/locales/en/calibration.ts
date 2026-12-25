@@ -21,7 +21,6 @@ export default {
     },
   },
   setup: {
-    testOtherStrip: "Test lights the strip that is on now, not this one.",
     back: "Back to {{name}}",
     displayLabel: "Followed screen",
     displayMain: "Main display",

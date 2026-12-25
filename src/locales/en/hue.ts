@@ -232,6 +232,8 @@ export default {
     pairingTimedOut: "Timed out",
     pairingDeferred: "Try again soon",
     unpaired: "Not paired",
+    checking: "Checking…",
+    noArea: "No area chosen",
     offlineNote: "It isn't answering on the network. Its address may have changed.",
     searching: "Searching…",
     searchFailed: "Search failed",

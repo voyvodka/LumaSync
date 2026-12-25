@@ -27,10 +27,8 @@ import { loadShellState, saveShellState } from "../persistence/windowShellState"
 
 export {
   loadShellState,
-  onShellStateSaved,
   saveShellState,
   updateShellState,
-  type ShellStateSavedListener,
 } from "../persistence/windowShellState";
 export {
   fitSizeToWorkArea,

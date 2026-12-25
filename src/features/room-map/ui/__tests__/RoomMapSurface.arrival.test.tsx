@@ -2,10 +2,14 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { lightsNow } from "@/test/lights";
+
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("@/features/lights/lightsApi", () => ({ getLights: () => new Promise(() => {}) }));
+vi.mock("@/features/lights/lightsEventsApi", () => ({ listenLightsChanged: async () => () => {} }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn<() => Promise<null>>().mockResolvedValue(null) }));
 
 const store = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));
@@ -75,6 +79,8 @@ beforeEach(() => {
 
 async function open(roomMap: Partial<RoomMapConfig>) {
   store.state = { roomMap: { ...DEFAULT_ROOM_MAP, ...roomMap } };
+  const { lightsStore } = await import("@/features/lights/state/lightsStore");
+  lightsStore.ingest(lightsNow());
   const { RoomMapSurface } = await import("../RoomMapSurface");
   render(<RoomMapSurface />);
   await act(async () => {});

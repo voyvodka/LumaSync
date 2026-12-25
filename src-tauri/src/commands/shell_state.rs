@@ -24,7 +24,7 @@ use super::led_output::{
     SERIAL_BAUD_RATES,
 };
 use super::lighting_mode::{AmbilightPayload, LightingModeConfig, LightingModeKind};
-use crate::models::led_strips::{self, LedStrip, StripTransport};
+use crate::models::led_strips::{self, strips_to_bring_back, LedStrip, StripTransport};
 use crate::models::room_map::{RoomDimensions, TvAnchorPlacement};
 
 pub const SHELL_STATE_FILE: &str = "shell-state.json";
@@ -311,23 +311,16 @@ impl PersistedShellState {
             .and_then(|id| read_value(id, "lastHueBridge.id"))
     }
 
-    /// The WLED device a launch binds again, whether or not its strip is the
-    /// primary one.
-    pub fn saved_wled_sink(&self) -> Option<SavedWledSink> {
-        read_value(&self.saved_wled()?, "lastWledSink")
-    }
-
-    pub fn saved_wled_ip(&self) -> Option<String> {
-        read_value(self.saved_wled()?.get("ip")?, "lastWledSink.ip")
-    }
-
-    fn saved_wled(&self) -> Option<Value> {
-        self.strips()
+    /// The WLED device a launch binds again: the first of the strips it brings
+    /// back that is on one, whether or not that strip is the primary one.
+    pub fn wled_sink_to_bring_back(&self) -> Option<SavedWledSink> {
+        let sink = strips_to_bring_back(self.strips())
             .into_iter()
             .find_map(|strip| match strip.transport {
                 Some(StripTransport::Wled { sink }) => Some(sink),
                 _ => None,
-            })
+            })?;
+        read_value(&sink, "lastWledSink")
     }
 
     pub fn lighting_intensity_preset(&self) -> Option<LightingSmoothingPreset> {
@@ -2144,7 +2137,7 @@ mod tests {
             panic!("one strip: {:?}", state.strips());
         };
         assert!(strip.enabled && matches!(strip.transport, Some(StripTransport::Wled { .. })));
-        assert!(state.saved_wled_ip().is_some());
+        assert!(state.wled_sink_to_bring_back().is_some());
         let layout = state.led_calibration().expect("the layout decodes");
         assert_eq!(layout.validate(), Ok(()));
         assert_eq!(state.last_output_targets(), Some(vec!["usb".to_string()]));

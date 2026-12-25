@@ -36,7 +36,7 @@ import type {
   SerialPortListResponse,
   WledConnectResponse,
   WledDeviceInfo,
-  WledForgetResponse,
+  WledDisconnectResponse,
   WledDiscoveryResponse,
   WledProtocol,
   WledTestResponse,
@@ -165,7 +165,7 @@ export interface CommandMap {
     WledConnectResponse
   >;
   test_wled_bridge: Command<{ request: { device: WledDeviceInfo } }, WledTestResponse>;
-  forget_wled_device: Command<{ request: { ip: string } }, WledForgetResponse>;
+  disconnect_wled_device: Command<{ request: { ip: string } }, WledDisconnectResponse>;
 
   // --- display overlay ----------------------------------------------------
   get_displays: NoArgs<DisplaySnapshot>;

@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 
+import type { TranslationKey } from "@/features/i18n/catalogue";
 import { InfoTip } from "@/shared/ui/InfoTip/InfoTip";
 import { RowNote } from "@/shared/ui/SettingRow/SettingRow";
 
@@ -40,13 +41,35 @@ export function CodedNote({ failure, testId }: { failure: CodedFailure; testId?:
   );
 }
 
+/** Why a saved strip is not lighting: the row's sentence, and behind the ⓘ what Rust has of it. A WLED
+ *  device's own answer says more than "it doesn't answer", which it may well have done. */
+export function LightWhyNote({ why, code, details = null }: { why: TranslationKey; code: string | null; details?: string | null }) {
+  const { t } = useTranslation();
+  const line = code === null ? null : wledStatusKey(code);
+  return (
+    <RowNote tone="error" testId="strip-why">
+      {t(line ?? why)}
+      {code === null ? null : (
+        <>
+          {" "}
+          <InfoTip label={t("device:strip.codeTip")}>
+            {details ? <span className={styles.detail} data-selectable>{details} </span> : null}
+            <span className={styles.code} data-testid="strip-fault-code">
+              {t("device:strip.codeLabel")} <code>{code}</code>
+            </span>
+          </InfoTip>
+        </>
+      )}
+    </RowNote>
+  );
+}
+
 /** A WLED answer that stopped something: its words, and the code behind one ⓘ. */
-export function WledCodedNote({ status, prefix, testId }: { status: CodedFailure; prefix?: string; testId?: string }) {
+export function WledCodedNote({ status, testId }: { status: CodedFailure; testId?: string }) {
   const { t } = useTranslation();
   const key = wledStatusKey(status.code);
   return (
     <RowNote tone="error" testId={testId}>
-      {prefix ? `${prefix} ` : null}
       {key ? t(key) : status.message}{" "}
       <InfoTip label={t("device:strip.codeTip")}>
         {status.details ? <span className={styles.detail} data-selectable>{status.details} </span> : null}

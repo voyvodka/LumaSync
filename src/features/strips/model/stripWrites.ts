@@ -63,28 +63,8 @@ function patchHardware(strip: LedStrip, patch: Partial<StripHardware>): LedStrip
   return { ...strip, hardware };
 }
 
-/** Sets the given hardware fields on strip `stripId`; `undefined` clears one. `null` when no strip
- *  has that id, as a rename. */
-export function withHardwareOf(state: ShellState, stripId: string, patch: Partial<StripHardware>): StripsPatch | null {
-  const strips = [...stripsOf(state)];
-  const index = strips.findIndex((strip) => strip.id === stripId);
-  if (index === -1) return null;
-  strips[index] = patchHardware(strips[index]!, patch);
-  return { ledStrips: strips };
-}
-
 export function withStripLayout(state: ShellState, layout: LedCalibrationConfig): StripsPatch {
   const { strips } = editTarget(state, (strip) => ({ ...strip, layout }));
-  return { ledStrips: strips };
-}
-
-/** The same, on strip `stripId`; `null` when no strip has that id, so a strip forgotten meanwhile
- *  is not replaced by writing its layout onto another. */
-export function withLayoutOf(state: ShellState, stripId: string, layout: LedCalibrationConfig): StripsPatch | null {
-  const strips = [...stripsOf(state)];
-  const index = strips.findIndex((strip) => strip.id === stripId);
-  if (index === -1) return null;
-  strips[index] = { ...strips[index]!, layout };
   return { ledStrips: strips };
 }
 
@@ -103,12 +83,39 @@ export function withColorCorrection(
   return { colorCorrection, ledStrips: strips };
 }
 
+/** A file edited by hand can hold a device with no address. */
+function isOnWled({ transport }: LedStrip, ip: string): boolean {
+  return transport?.kind === "wled" && typeof transport.sink.ip === "string" && transport.sink.ip.trim() === ip.trim();
+}
+
+function isOn(strip: LedStrip, device: StripTransport): boolean {
+  if (device.kind === "wled") return isOnWled(strip, device.sink.ip);
+  return strip.transport?.kind === "serial" && strip.transport.portName === device.portName;
+}
+
 /**
- * The target strip is now driven through `transport`. One local sink is bound at a time, so any
+ * `strips[at]` turned on, on the device it is saved with. One strip is lit at a time, so the others are
+ * switched off for it, and stay as they are otherwise. A USB strip that is on already takes no other USB
+ * strip's place, since a mode can drive them together; it drives a WLED device beside nothing.
+ */
+function withOwnStripOn(strips: readonly LedStrip[], at: number, transport: StripTransport): LedStrip[] {
+  const wasOn = strips[at]!.enabled;
+  return strips.map((strip, other) => {
+    if (other === at) return { ...strip, transport, enabled: true };
+    const stays = wasOn && transport.kind !== "wled" && strip.transport?.kind !== "wled";
+    return stays || !strip.enabled ? strip : { ...strip, enabled: false };
+  });
+}
+
+/**
+ * A strip saved on this device already is the one that is driven. Else the target strip is now driven
+ * through `transport`. One local sink is bound at a time, so any
  * other strip holding the other kind is dropped — its boot path would connect it beside this one — as saving
  * one key used to delete the other.
  */
 function withTransport(state: ShellState, transport: StripTransport, portName?: string): StripsPatch {
+  const own = stripsOf(state).findIndex((strip) => isOn(strip, transport));
+  if (own !== -1) return { ledStrips: withOwnStripOn(stripsOf(state), own, transport) };
   const { strips, index } = editTarget(state, (strip) => ({ ...strip, transport }), { portName });
   return {
     ledStrips: strips.filter(
@@ -118,11 +125,12 @@ function withTransport(state: ShellState, transport: StripTransport, portName?: 
 }
 
 /**
- * Whether a serial controller connected now is this strip's first, so its firmware is still open. A
+ * Whether the serial controller on `portName` is its strip's first, so its firmware is still open. A
  * strip that has a port and no profile runs as LumaSync v1 and may be lit by it: it is never switched.
  */
-export function awaitsSerialFirmware(state: ShellState): boolean {
+export function awaitsSerialFirmware(state: ShellState, portName: string): boolean {
   const strips = stripsOf(state);
+  if (strips.some((strip) => isOn(strip, { kind: "serial", portName }))) return false;
   const target = strips[targetIndex(strips)];
   return target === undefined || (target.transport?.kind !== "serial" && target.hardware.firmwareProfile == null);
 }
@@ -131,7 +139,7 @@ export function awaitsSerialFirmware(state: ShellState): boolean {
 export function withSerialTransport(state: ShellState, portName: string, firmware?: FirmwareProfile): StripsPatch {
   const patch = withTransport(state, { kind: "serial", portName }, portName);
   // LumaSync v1 is what an absent profile means, and stays unsaved.
-  if (firmware === undefined || firmware === FIRMWARE_PROFILE.LUMASYNC_V1 || !awaitsSerialFirmware(state)) return patch;
+  if (firmware === undefined || firmware === FIRMWARE_PROFILE.LUMASYNC_V1 || !awaitsSerialFirmware(state, portName)) return patch;
   const strips = patch.ledStrips!;
   const index = targetIndex(strips);
   return { ledStrips: strips.map((strip, at) => (at === index ? patchHardware(strip, { firmwareProfile: firmware }) : strip)) };
@@ -145,63 +153,11 @@ export function withWledTransport(state: ShellState, sink: WledUdpSinkConfig): S
   const strips = stripsOf(state);
   const before = strips[targetIndex(strips)];
   const patch = withTransport(state, { kind: "wled", sink });
+  if (strips.some((strip) => isOn(strip, { kind: "wled", sink }))) return patch;
   if (before?.transport?.kind !== "serial" || before.hardware.firmwareProfile != null) return patch;
   return {
     ledStrips: patch.ledStrips!.map((strip) =>
       strip.id === before.id ? patchHardware(strip, { firmwareProfile: FIRMWARE_PROFILE.LUMASYNC_V1 }) : strip,
     ),
   };
-}
-
-/**
- * The WLED device at `ip` dropped from the strips, as `forget_wled_in` does in Rust: the primary
- * strip keeps its layout and hardware with no transport, and goes once it describes nothing; any
- * other strip on that device goes.
- */
-export function withoutWledDevice(state: ShellState, ip: string): StripsPatch | null {
-  const strips = stripsOf(state);
-  const primary = strips.findIndex((strip) => strip.enabled);
-  const onDevice = (strip: LedStrip) =>
-    strip.transport?.kind === "wled" && typeof strip.transport.sink.ip === "string" && strip.transport.sink.ip.trim() === ip.trim();
-  if (!strips.some(onDevice)) return null;
-  const next: LedStrip[] = [];
-  strips.forEach((strip, at) => {
-    if (!onDevice(strip)) return next.push(strip);
-    if (at !== primary) return;
-    const kept = { ...strip, transport: null };
-    if (kept.layout !== undefined || Object.values(kept.hardware).some((value) => value != null)) next.push(kept);
-  });
-  return { ledStrips: next };
-}
-
-/** Longest name a strip keeps, in characters as the user sees them. */
-export const STRIP_NAME_MAX = 40;
-
-/**
- * The strip `stripId` renamed; a blank name clears it, back to the name of its device. `null` when
- * no strip has that id — a rename never lands on another strip or creates one.
- */
-export function withStripName(state: ShellState, stripId: string, name: string): StripsPatch | null {
-  const strips = [...stripsOf(state)];
-  const index = strips.findIndex((strip) => strip.id === stripId);
-  if (index === -1) return null;
-  // By code point, so an emoji at the cut is not split in half.
-  const trimmed = Array.from(name.trim()).slice(0, STRIP_NAME_MAX).join("").trim();
-  const { name: _previous, ...rest } = strips[index]!;
-  strips[index] = trimmed === "" ? rest : { ...rest, name: trimmed };
-  return { ledStrips: strips };
-}
-
-/**
- * Strip `stripId` forgotten: its layout, hardware and name go with it, and nothing reconnects it at
- * launch. `null` when no strip has that id. The room map's drawing is left alone.
- */
-export function withoutStrip(state: ShellState, stripId: string): StripsPatch | null {
-  const strips = stripsOf(state);
-  if (!strips.some((strip) => strip.id === stripId)) return null;
-  const rest = strips.filter((strip) => strip.id !== stripId);
-  // Readers here and in Rust take the first enabled strip as the primary; with none enabled the
-  // next write with no strip named would land on whichever came first.
-  if (rest.length > 0 && !rest.some((strip) => strip.enabled)) rest[0] = { ...rest[0]!, enabled: true };
-  return { ledStrips: rest };
 }

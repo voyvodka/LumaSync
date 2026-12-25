@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import { shellStore } from "@/features/persistence/shellStore";
-import { withLayoutOf, withStripLayout } from "@/features/strips/model/stripWrites";
+import { changeLight } from "@/features/lights/state/lightCommands";
+import { lightsStore } from "@/features/lights/state/lightsStore";
+import { withStripLayout } from "@/features/strips/model/stripWrites";
 import { useEndedTestRun } from "@/features/mode/state/lightingControl";
 import { focusCurrentWindow } from "@/features/shell/windowApi";
 import type { LeaveGuard } from "@/features/shell/navigationStore";
@@ -94,6 +96,7 @@ import {
   type OverlayPreviewPayload,
 } from "@/shared/contracts/display";
 import { LED_CHIP_TYPE, type LedChipType } from "@/shared/contracts/device";
+import { UPDATE_LIGHT_STATUS } from "@/shared/contracts/lights";
 import { parseCommandError } from "@/shared/contracts/status";
 
 /** Quiet time after the last edit before a running test picks the layout up.
@@ -129,7 +132,7 @@ function distributedPatch(config: LedCalibrationConfig, ui: LayoutUi, total: num
 }
 
 /** The LED count a bound WLED panel reported, which is the strip's total. */
-function reportedStripTotal(ledCount: number | undefined): number | null {
+function reportedStripTotal(ledCount: number | null | undefined): number | null {
   if (typeof ledCount !== "number" || !Number.isFinite(ledCount) || ledCount <= 0) return null;
   return Math.min(Math.floor(ledCount), MAX_COUNT);
 }
@@ -169,7 +172,7 @@ function isTestableLayout(config: LedCalibrationConfig): boolean {
 }
 
 export interface CalibrationSessionOptions {
-  /** The strip being laid out; with none, the strip a layout with no strip named applies to. */
+  /** The strip being laid out; with none, no strip is saved yet and the first layout saves one. */
   stripId?: string;
   initialConfig?: LedCalibrationConfig;
   onNavigateBack: () => void;
@@ -212,7 +215,7 @@ export function useCalibrationSession({
     return cached
       ? withReportedTotal(
           opened,
-          reportedStripTotal(cachedFacts?.wledLedCount),
+          reportedStripTotal(cachedFacts?.reportedLeds),
           missing?.shape ?? selectedOf(displayTarget),
         )
       : opened;
@@ -226,7 +229,7 @@ export function useCalibrationSession({
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
   const [layoutUi, setLayoutUi] = useState<LayoutUi>(() => layoutUiFrom(editorState.current));
   const [knownTotal, setKnownTotal] = useState<number | null>(() =>
-    cachedFacts ? reportedStripTotal(cachedFacts.wledLedCount) : null,
+    cachedFacts ? reportedStripTotal(cachedFacts.reportedLeds) : null,
   );
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<CalibrationNotice | null>(null);
@@ -234,7 +237,7 @@ export function useCalibrationSession({
     cachedFacts?.chipType === LED_CHIP_TYPE.SK6812_RGBW ? LED_CHIP_TYPE.SK6812_RGBW : LED_CHIP_TYPE.WS2812B_GRB,
   );
 
-  const flowRef = useRef(createDefaultTestPatternFlow(initialConfig));
+  const flowRef = useRef(createDefaultTestPatternFlow(initialConfig, stripId));
   const [testPattern, setTestPattern] = useState<TestPatternSnapshot>(flowRef.current.getSnapshot());
   const [validationErrors, setValidationErrors] = useState<CalibrationValidationError[] | null>(null);
   const [testPatternError, setTestPatternError] = useState<CalibrationNotice | null>(null);
@@ -255,7 +258,7 @@ export function useCalibrationSession({
             : selectCaptured(displayTargetRef.current, source);
         setDisplayTarget(selected);
         if (picksRef.current === 0) setCapture(source.capture);
-        const reported = reportedStripTotal(facts.wledLedCount);
+        const reported = reportedStripTotal(facts.reportedLeds);
         setKnownTotal(reported);
         const shape =
           (picksRef.current === 0 ? missingChoice(source.capture)?.shape : missingRef.current?.shape) ??
@@ -735,14 +738,14 @@ export function useCalibrationSession({
     const savedState = saveEditorCalibration(editorState);
     const editsAtSave = editCountRef.current;
     try {
-      let gone = false;
-      await shellStore.update((current) => {
-        if (stripId === undefined) return withStripLayout(current, savedState.current);
-        const patch = withLayoutOf(current, stripId, savedState.current);
-        gone = patch === null;
-        return patch;
-      });
-      if (gone) throw new Error("the strip being laid out is no longer saved");
+      if (stripId === undefined) {
+        await shellStore.update((current) => withStripLayout(current, savedState.current));
+        // The strip it made is in the list from here on.
+        await lightsStore.refresh();
+      } else {
+        const code = await changeLight(stripId, { layout: savedState.current });
+        if (code !== UPDATE_LIGHT_STATUS.UPDATED) throw new Error(code);
+      }
     } catch (error) {
       // The draft stays as it was, so Retry saves exactly what failed.
       console.error("[LumaSync] LED Setup could not save the layout:", error);

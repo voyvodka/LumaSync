@@ -1,5 +1,6 @@
 import { memo, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { TranslationKey } from "@/features/i18n/catalogue";
 import { MAX_STRIP_CORNERS, type RoomCorner, resolveStripCorners, stripCentre, stripPath, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import { formatNumber } from "@/shared/lib/formatNumber";
 import { clamp } from "@/shared/lib/math";
@@ -32,6 +33,8 @@ interface UsbStripObjectProps {
    *  before the parent has read the local-output registry.
    */
   connectionStatus?: UsbStripConnectionStatus;
+  /** How it is, where it is not there to be lit; "Offline" without one. */
+  awayWord?: TranslationKey | null;
   /** The room's box: a drag keeps both ends inside it. */
   room?: RoomBox;
   /** The room's doors and windows, whose gaps are drawn over the walls and so over a strip along one. */
@@ -87,6 +90,7 @@ export const UsbStripObject = memo(function UsbStripObject({
   zoom = 1,
   panMode = false,
   connectionStatus = "unknown",
+  awayWord = null,
   room,
   openings = NO_OPENINGS,
   bendable = true,
@@ -404,7 +408,7 @@ export const UsbStripObject = memo(function UsbStripObject({
                   ? t("roomMap:usbStrip.online")
                   : connectionStatus === "unlinked"
                     ? t("roomMap:usbStrip.noPort")
-                    : t("roomMap:usbStrip.offline")}
+                    : t(awayWord ?? "roomMap:usbStrip.offline")}
               </span>
             </>
           ) : null}

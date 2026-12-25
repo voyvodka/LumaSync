@@ -44,6 +44,7 @@ pub(super) struct Strip {
     pub id: String,
     pub name: Option<String>,
     pub on: bool,
+    pub enabled: bool,
     pub device: Device,
     pub profile: FirmwareProfile,
     pub layout: Option<Value>,
@@ -144,6 +145,7 @@ fn strip(saved: SavedStrip, chosen: bool) -> Strip {
     let baud = hardware.serial_baud.as_ref().and_then(Value::as_f64);
     Strip {
         on: strip.enabled && chosen && device != Device::None,
+        enabled: strip.enabled,
         device,
         profile: known(hardware.firmware_profile.as_ref()).unwrap_or_default(),
         laid_out: layout

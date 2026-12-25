@@ -6,7 +6,7 @@ import type { StoredRoomLayouts } from "@/shared/contracts/roomLayouts";
 import type { ShellState } from "@/shared/contracts/shell";
 import { FIRST_ROOM_ID } from "@/shared/contracts/roomLayouts";
 import { parseCommandError } from "@/shared/contracts/status";
-import type { LedStrip } from "@/shared/contracts/strips";
+import type { SavedStrip } from "@/features/strips/model/placementStrip";
 import { stripsOf } from "@/features/strips/model/stripSelectors";
 import { type HueAreaRead, lightReader, readLightsInRooms } from "../model/hueLightNumbers";
 import { imageLabel } from "../model/imageLabel";
@@ -35,7 +35,7 @@ export interface ApplyOptions {
 
 /** Makes another room the open one: handed the layouts, this room and the saved strips as they are
  *  stored, the room's last edits in it. `null` when there is no such change to make. */
-export type RoomChange = (layouts: StoredRoomLayouts, room: RoomMapConfig, strips: readonly LedStrip[]) => RoomLayoutsWrite | null;
+export type RoomChange = (layouts: StoredRoomLayouts, room: RoomMapConfig, strips: readonly SavedStrip[]) => RoomLayoutsWrite | null;
 /** A change to the list, handed it and the open room as they are stored. */
 export type RoomListEdit = (layouts: StoredRoomLayouts, open: RoomMapConfig) => StoredRoomLayouts | null;
 /** `refused`: another change was under way, or this one no longer applies. */

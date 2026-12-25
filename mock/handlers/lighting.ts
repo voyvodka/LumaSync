@@ -38,7 +38,6 @@ import { applyLightingMode, stopLightingMode } from "./device";
 import { activeStreamerHeld, restartHueStream, startHueStream, stopHueStream } from "./hue";
 import { patchShellStateAsRust, removeShellStateKeys, writeShellStateKey } from "./shell";
 import { stripsOf } from "../../src/features/strips/model/stripSelectors";
-import { withoutWledDevice } from "../../src/features/strips/model/stripWrites";
 import { status } from "./status";
 import type { TypedHandlers } from "./types";
 import { endScene, onSceneStart } from "./windowless";
@@ -588,7 +587,7 @@ export const lightingRuntimeHandlers = {
   },
 
   // The local channel loses its device as on an unplug: session only.
-  [DEVICE_COMMANDS.FORGET_WLED_DEVICE]: ({ request }) => {
+  [DEVICE_COMMANDS.DISCONNECT_WLED_DEVICE]: ({ request }) => {
     const world = getWorld();
     if (world.wled.connectedHost === request.ip) {
       if (world.serial.connectedPort === null) dropLocalOutput("released");
@@ -596,10 +595,8 @@ export const lightingRuntimeHandlers = {
         w.wled.connectedHost = null;
       });
     }
-    const forgotten = withoutWledDevice(getWorld().shellState as ShellState, request.ip);
-    if (forgotten !== null) patchShellStateAsRust(forgotten);
     publish();
-    return { status: status("WLED_FORGET_OK", "The WLED device was forgotten.") };
+    return { status: status("WLED_DISCONNECT_OK", "The WLED device was let go of.") };
   },
 
   [LIGHTING_RUNTIME_COMMANDS.GET_LIGHTING_RUNTIME]: () => snapshot(),

@@ -8,14 +8,18 @@ use tauri::{AppHandle, Manager, Runtime};
 use super::change::{update_in, Refusal};
 use super::list::{note_changed, note_hue_answered, snapshot};
 use super::saved::{self, address, Device, Hue, Saved};
-use super::wire::{LightCommandResult, HUE_LIGHT_ID};
+use super::wire::{LightCommandResult, LightState, HUE_LIGHT_ID};
 use crate::commands::device_connection::connect_port;
 use crate::commands::hue::health::HueHealthMonitor;
+use crate::commands::hue::state_store::{
+    acquire_hue_runtime, HueRuntimeState, HueRuntimeStateStore,
+};
 use crate::commands::lighting_mode::hue_driver::hue_output_for;
 use crate::commands::lighting_mode::outputs::{
     apply_outputs_with, output_connected, restart_hue_with, ApplyOutputsRequest, ConnectedBy,
     LightingOrigin,
 };
+use crate::commands::lighting_mode::snapshot::LightingPhase;
 use crate::commands::lighting_mode::{
     blink_strip, revive_borrowed_queued, BlinkRefusal, LightingModeConfig, LightingModeKind,
     LightingRuntimeState,
@@ -23,7 +27,7 @@ use crate::commands::lighting_mode::{
 use crate::commands::local_outputs::{
     self, disconnect_serial_with, LocalOutputRegistry, UsbOutputPlan,
 };
-use crate::commands::local_reconnect::{ask_wled, retry_wled};
+use crate::commands::local_reconnect::{ask_wled, retry_wled, saved_wled};
 use crate::commands::runtime_telemetry::{send_trouble, RuntimeTelemetryState};
 use crate::commands::shell_state::{update_as_user, ShellStateStore};
 use crate::commands::status::CommandStatus;
@@ -192,14 +196,8 @@ where
         }
         Device::Wled { ip, .. } => match facts.wled {
             None => {
-                let first = saved_lights(app).strips.into_iter().find_map(|strip| {
-                    let Device::Wled { ip, .. } = strip.device else {
-                        return None;
-                    };
-                    Some(ip)
-                });
-                // The registry holds one device, the first that is saved.
-                if first.as_deref() != Some(ip.as_str()) {
+                // The registry holds one device, the first of those that are on.
+                if saved_wled(app).is_none_or(|first| first.ip.trim() != ip) {
                     return false;
                 }
                 let asked = facts.wled_restore.is_some_and(|told| told.status.is_none());
@@ -299,6 +297,15 @@ fn retry_hue<R: Runtime>(app: &AppHandle<R>, hue: &Hue) -> bool {
     }
     let lights = app.state::<LightingRuntimeState>().snapshot.read();
     let live = hue_output_for(app).is_some_and(|output| output.current().is_some());
+    let runtime = app
+        .try_state::<HueRuntimeStateStore>()
+        .map(|store| acquire_hue_runtime(&store.runtime).state.clone());
+    // To start it over would begin the wait again.
+    let starting =
+        lights.phase == LightingPhase::StartingHue || runtime == Some(HueRuntimeState::Starting);
+    if starting {
+        return true;
+    }
     if live && worker_stopped(app) {
         choose_the_mode_again(app);
     } else if hue.has_key && hue.has_area && !live && lights.mode.kind != LightingModeKind::Off {
@@ -316,11 +323,15 @@ fn retry_hue<R: Runtime>(app: &AppHandle<R>, hue: &Hue) -> bool {
 /// stays.
 #[tauri::command]
 pub async fn forget_light<R: Runtime>(app: AppHandle<R>, id: String) -> LightCommandResult {
-    let status = forget_with(&app, id).await;
+    let status = forget_with(&app, id, ask_wled).await;
     answer(&app, status)
 }
 
-async fn forget_with<R: Runtime>(app: &AppHandle<R>, id: String) -> CommandStatus {
+pub(super) async fn forget_with<R, Ask>(app: &AppHandle<R>, id: String, ask: Ask) -> CommandStatus
+where
+    R: Runtime,
+    Ask: Fn(&str) -> Result<WledDeviceInfo, CommandStatus> + Send + 'static,
+{
     let not_found = || forget_status("LIGHT_NOT_FOUND", "There is no such light.", None);
     let not_saved = |error| {
         forget_status(
@@ -383,6 +394,15 @@ async fn forget_with<R: Runtime>(app: &AppHandle<R>, id: String) -> CommandStatu
         return not_saved(error);
     }
     info!("[lights] {forgotten} forgotten");
+    // The launch left the one that is on in its place alone, so its row would say "opening" for good.
+    let untried = strip.stood_in.filter(|id| {
+        let rows = snapshot(app).lights;
+        rows.iter()
+            .any(|row| row.id == *id && row.state == LightState::Opening)
+    });
+    if let Some(id) = untried {
+        retry_with(app, &id, ask);
+    }
     forget_status("LIGHT_FORGOTTEN", "The light was forgotten.", None)
 }
 
