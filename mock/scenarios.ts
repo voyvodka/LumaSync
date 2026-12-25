@@ -314,7 +314,7 @@ const blockedFor = (reason: MockLightStanding["reason"], detail: string | null =
 /** Every state a light can have, once at least, in one list. */
 function twelveLights(): MockWorld {
   const { layout: _layout, ...unmeasured } = usbStrip("stairs", "COM17", "Stairs");
-  return withHue(
+  const w = withHue(
     strips(
       [
         usbStrip("desk", "COM10", "Desk"),
@@ -337,10 +337,13 @@ function twelveLights(): MockWorld {
         ceiling: blockedFor("portInUse", "CONNECT_IO_ERROR"),
         mirror: blockedFor("fault", "LED_OUTPUT_WRITE_FAILED"),
         stairs: blockedFor("setZoneCount"),
-        hue: { state: "taken", reason: "otherApp", detail: null },
       },
     ),
   );
+  // Another app has the area, so the run goes on without it.
+  w.hue = { ...w.hue, streaming: false, activeStreamerElsewhere: true };
+  w.lighting = { mode: { kind: "ambilight", targets: ["usb"] } };
+  return w;
 }
 
 export const SCENARIOS: Record<ScenarioId, Scenario> = {
