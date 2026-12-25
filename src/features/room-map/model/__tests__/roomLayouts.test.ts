@@ -250,7 +250,7 @@ describe("reconcileRoomSwitch", () => {
 
   it("carries a field of the place this build does not know, and leaves the left room's behind", () => {
     const newer = { bends: [{ at: 0.5, to: 1.2 }] } as Partial<UsbStripPlacement>;
-    const live = run("s-live", { portName: "/dev/a", ...({ wrap: 3 } as Partial<UsbStripPlacement>) });
+    const live = run("s-live", { portName: "/dev/a", ...({ folds: 3 } as Partial<UsbStripPlacement>) });
     const theirs = room({ usbStrips: [run("s-old", { portName: "/dev/a", ...newer })] });
     const next = reconcileRoomSwitch(room({ usbStrips: [live] }), theirs, [], newStripId);
     expect(next.usbStrips).toEqual([run("s-live", { portName: "/dev/a", ...newer })]);

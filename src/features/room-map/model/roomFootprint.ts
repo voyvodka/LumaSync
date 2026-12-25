@@ -347,6 +347,30 @@ export function insideRoom(points: readonly RoomCorner[], room: { footprint?: Ro
   return points.every(({ x, y }) => x >= 0 && x <= widthMeters && y >= 0 && y <= depthMeters && !outsideOutline(x, y, outline));
 }
 
+/** Rounded to the millimetre, one that touches a wall may be this far into it. */
+const TOUCHES_M = 1e-3;
+
+/** The place nearest `at` where what reaches `reach` each way stands clear of every wall, an inner one too:
+ *  `at` itself where that is one. */
+export function nearestInside(at: RoomCorner, reach: number, room: Parameters<typeof insideRoom>[1]): RoomCorner {
+  const outline = resolveRoomFootprint(room);
+  const own = Math.max(reach - TOUCHES_M, 0);
+  const clear = ({ x, y }: RoomCorner) =>
+    insideRoom([{ x, y }], room) &&
+    outline.every((a, i) => {
+      const b = outline[(i + 1) % outline.length]!;
+      return Math.max(a.x, b.x) <= x - own || Math.min(a.x, b.x) >= x + own || Math.max(a.y, b.y) <= y - own || Math.min(a.y, b.y) >= y + own;
+    });
+  if (clear(at)) return at;
+  // The walls are level or plumb, so the nearest is on one line that far off a wall, or where two of them cross.
+  const [xs, ys] = (["x", "y"] as const).map((axis) => [at[axis], ...outline.flatMap((corner) => [corner[axis] - reach, corner[axis] + reach])]) as [number[], number[]];
+  const far = (p: RoomCorner) => Math.hypot(p.x - at.x, p.y - at.y);
+  const places = xs.flatMap((x) => ys.map((y) => ({ x, y }))).filter(clear);
+  if (places.length > 0) return places.reduce((best, p) => (far(p) < far(best) ? p : best));
+  // Thicker than any part of the room is wide: as far off the walls as half of it would be, and so on.
+  return reach > TOUCHES_M ? nearestInside(at, reach / 2, room) : at;
+}
+
 /** Where a shape's grip sits on the plan: the middle of an L's or U's cut, the middle of a T's stem. */
 export function shapeGrip(shape: FootprintShape, dims: RoomDimensions): RoomCorner | null {
   const s = clampFootprintShape(shape, dims);

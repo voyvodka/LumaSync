@@ -1,5 +1,5 @@
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
-import { replaceHueChannel, resolveRoomFootprint, stripPoints, translateStrip } from "@/shared/contracts/roomMap";
+import { replaceHueChannel, resolveRoomFootprint, resolveStripWrap, stripPoints, translateStrip } from "@/shared/contracts/roomMap";
 import { coveredPieces } from "@/features/room-view/model/deskPlan";
 
 import { backlightOf } from "./backlight";
@@ -8,9 +8,10 @@ import { hueChannelZRange, hueToPlanMetres, nudgeHueChannel, resolveHueChannelWo
 import { scopeHueChannels } from "./hueChannelScope";
 import { stepInside } from "./insideWalls";
 import { decorLightObjectId, furnitureObjectId, hueChannelObjectId, pictureObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "./objectId";
-import { keepStripInside, roomBoxOf } from "./pieceGeometry";
+import { keepStripInside, roomBoxOf, stripExtent } from "./pieceGeometry";
 import { boxAround, type Box } from "./roomGroups";
 import { anchorWallItem } from "./roomStructures";
+import { poleOutline, stepStrip } from "./stripWrap";
 import { updateWallItem, wallItems } from "./wallItems";
 
 const mm = (v: number) => Math.round(v * 1000) / 1000;
@@ -63,6 +64,13 @@ export function groupStep(cfg: RoomMapConfig, members: Members, hueAreaId: strin
   if (tv) add(boxAround(tv));
   for (const strip of strips) {
     if (strip === behind) continue;
+    const pole = poleOutline(cfg, strip);
+    if (pole) {
+      // By its own pole, on a column too, which stays where it is.
+      const out = stripExtent(strip);
+      add({ x0: pole.x - out, x1: pole.x + out, y0: pole.y - out, y1: pole.y + out });
+      continue;
+    }
     const points = stripPoints(strip);
     add(...points.slice(1).map((b, i) => ({ x0: Math.min(points[i]!.x, b.x), x1: Math.max(points[i]!.x, b.x), y0: Math.min(points[i]!.y, b.y), y1: Math.max(points[i]!.y, b.y) })));
   }
@@ -119,11 +127,22 @@ export function moveGroup(
     structures = updateWallItem({ structures }, picture, at)?.structures ?? structures;
   }
 
+  // One after the other: two that come onto one column keep clear of each other there.
+  let { usbStrips } = cfg;
+  for (const strip of cfg.usbStrips) {
+    // The screen's own strip from where the key found it, so a group stepped out and back puts it back too.
+    const to = !strips.includes(strip)
+      ? tv && (base.usbStrips.find((was) => was.stripId === strip.stripId) ?? strip)
+      : resolveStripWrap(strip)
+        ? stepStrip({ ...cfg, usbStrips }, strip, by.dx, by.dy)
+        : keepStripInside(translateStrip(strip, by.dx, by.dy), room);
+    if (to) usbStrips = usbStrips.map((s) => (s === strip ? to : s));
+  }
+
   return {
     furniture: cfg.furniture.map((f) => (furniture.includes(f) ? moved(f) : f)),
     ...(tv ? { tvAnchor: moved(tv) } : {}),
-    // The screen's own strip from where the key found it, so a group stepped out and back puts it back too.
-    usbStrips: cfg.usbStrips.map((s) => (strips.includes(s) ? keepStripInside(translateStrip(s, by.dx, by.dy), room) : tv ? (base.usbStrips.find((was) => was.stripId === s.stripId) ?? s) : s)),
+    usbStrips,
     hueChannels,
     ...(structures !== cfg.structures ? { structures } : {}),
   };

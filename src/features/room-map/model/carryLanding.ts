@@ -1,4 +1,4 @@
-import { type RoomMapConfig, stripCentre } from "@/shared/contracts/roomMap";
+import { type RoomMapConfig, resolveStripWrap, stripCentre } from "@/shared/contracts/roomMap";
 import { clamp } from "@/shared/lib/math";
 
 import { tvEdited } from "./backlight";
@@ -10,6 +10,7 @@ import { parseObjectId } from "./objectId";
 import { landCarriedPiece, roomBoxOf } from "./pieceGeometry";
 import { ROOM_OBJECT_KINDS, type RoomObjectContext } from "./roomObjectKinds";
 import { drawnStripPath, stripStartRange } from "./stripPath";
+import { woundAt } from "./stripWrap";
 import { findWallItem, movePicture, pictureBottom } from "./wallItems";
 
 /**
@@ -50,6 +51,7 @@ export function landCarried(
     case "usb": {
       const strip = config.usbStrips.find((s) => s.stripId === ref.stripId);
       if (!strip || strip.locked) return null;
+      if (resolveStripWrap(strip)) return { usbStrips: config.usbStrips.map((s) => (s === strip ? woundAt(config, s, { x: cx, y: cy }, raised?.rise) : s)) };
       const centre = stripCentre(strip);
       const dx = cx - centre.x;
       const dy = cy - centre.y;

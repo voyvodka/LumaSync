@@ -182,7 +182,7 @@ export function buildSelectionMark(pickables: readonly Pickable[], strength = 1)
       const [hx, hy, hz] = item.half;
       const sorted = [...item.half].sort((a, b) => b - a);
       const long = item.kind === "light" && sorted[0]! >= LONG_LIGHT_M && sorted[0]! >= LONG_RATIO * sorted[1]!;
-      if (item.line || long) {
+      if ((item.line || long) && !item.outline) {
         // A ring sized to a strip's length circled half the room. A bent strip is framed leg by leg.
         halo.visible = false;
         haloThrough.visible = false;
@@ -197,7 +197,7 @@ export function buildSelectionMark(pickables: readonly Pickable[], strength = 1)
           legs.add(frame);
         }
         floor = legs;
-      } else if (item.kind === "light") {
+      } else if (item.kind === "light" && !item.outline) {
         const radius = Math.max(hx, hy, hz) + MARGIN;
         haloRadius = radius;
         for (const ring of [halo, haloThrough]) {
@@ -232,8 +232,9 @@ export function buildSelectionMark(pickables: readonly Pickable[], strength = 1)
           const top = item.centre.y + hy;
           const reach = Math.hypot(hx, hz) + MARGIN;
           const foot = item.centre.y - hy;
-          // One that stands on another piece is marked on that piece's top.
-          liftAt = foot > FLOOR_LIFT ? () => foot + FLOOR_LIFT : top <= FLAT_TOP ? () => top + FLOOR_LIFT / 2 : (dx, dz) => floorLift(pickables, item.id, item.centre.x + dx, item.centre.z + dz, reach);
+          // One that stands on another piece is marked on that piece's top; a wound strip, whose pole
+          // stands on the floor, round the foot of that.
+          liftAt = foot > FLOOR_LIFT && !item.line ? () => foot + FLOOR_LIFT : top <= FLAT_TOP ? () => top + FLOOR_LIFT / 2 : (dx, dz) => floorLift(pickables, item.id, item.centre.x + dx, item.centre.z + dz, reach);
           floor.position.set(item.centre.x, liftAt(group.position.x, group.position.z), item.centre.z);
         }
       }

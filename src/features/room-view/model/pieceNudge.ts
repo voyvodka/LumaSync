@@ -1,5 +1,6 @@
 import { hueToPlanMetres, resolveHueChannelWorld } from "@/features/room-map/model/hueChannelPosition";
 import { decorLightObjectId, furnitureObjectId, hueChannelObjectId, pictureObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "@/features/room-map/model/objectId";
+import { poleOutline } from "@/features/room-map/model/stripWrap";
 import { type FurniturePlacement, type HueChannelPlacement, resolveStripDensity, type RoomMapConfig, type RoomStructure, stripPoints, type TvAnchorPlacement, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { tvMountHeight } from "./roomSpace";
@@ -57,15 +58,16 @@ export function pieceNudge(built: RoomMapConfig, next: RoomMapConfig): PieceNudg
     return was.id === now.id ? nudge(furnitureObjectId(now.id), shiftOf(was, now, [["x", "y"]])) : null;
   }
   const [was, now] = [built.usbStrips[i]!, next.usbStrips[i]!];
-  return was.stripId === now.stripId
-    ? nudge(
-        usbStripObjectId(now.stripId),
-        shiftOf(was, now, [
-          ["startX", "startY"],
-          ["endX", "endY"],
-        ]),
-      )
-    : null;
+  if (was.stripId !== now.stripId) return null;
+  const [from, to] = [poleOutline(built, was), poleOutline(built, now)];
+  // Onto a column or off it a wound strip is another shape.
+  if (from?.column != null || to?.column != null) return null;
+  const slid = shiftOf(was, now, [
+    ["startX", "startY"],
+    ["endX", "endY"],
+  ]);
+  // A pole goes from where it is drawn: one stored in a wall stands clear of it.
+  return nudge(usbStripObjectId(now.stripId), slid && from && to ? { dx: to.x - from.x, dy: to.y - from.y } : slid);
 }
 
 function tvNudge(built: RoomMapConfig, was: TvAnchorPlacement, now: TvAnchorPlacement): PieceNudge | null {
@@ -99,13 +101,16 @@ function pieceSlid(was: FurniturePlacement, now: FurniturePlacement): PieceNudge
 }
 
 /** A bent one too, all its points by the same; put down off the screen it says so, which draws nothing. */
-function stripSlid(was: UsbStripPlacement, now: UsbStripPlacement): PieceNudge | null {
+function stripSlid(built: RoomMapConfig, was: UsbStripPlacement, now: UsbStripPlacement): PieceNudge | null {
+  const [pole, onto] = [poleOutline(built, was), poleOutline(built, now)];
+  // Onto a column or off it a wound strip is another shape.
+  if (pole?.column !== onto?.column) return null;
   const [from, to] = [stripPoints(was), stripPoints(now)];
   const [dx, dy] = [to[0]!.x - from[0]!.x, to[0]!.y - from[0]!.y];
   if (was.stripId !== now.stripId || from.length !== to.length || resolveStripDensity(was) !== resolveStripDensity(now)) return null;
   if (!to.every((p, i) => Math.abs(p.x - from[i]!.x - dx) < 2e-3 && Math.abs(p.y - from[i]!.y - dy) < 2e-3)) return null;
   const moved = { ...now, startX: was.startX, startY: was.startY, endX: was.endX, endY: was.endY, corners: was.corners, ledsPerMeter: was.ledsPerMeter };
-  return shiftOf(was, moved, [["startX", "startY"]]) && { objectId: usbStripObjectId(now.stripId), dx, dy };
+  return shiftOf(was, moved, [["startX", "startY"]]) && { objectId: usbStripObjectId(now.stripId), ...(pole && onto ? { dx: onto.x - pole.x, dy: onto.y - pole.y } : { dx, dy }) };
 }
 
 function lightSlid(built: RoomMapConfig, was: HueChannelPlacement, now: HueChannelPlacement): PieceNudge | null {
@@ -136,7 +141,7 @@ export function pieceNudges(built: RoomMapConfig, next: RoomMapConfig): PieceNud
   const lists = [
     slidIn(built.furniture, next.furniture, pieceSlid),
     was === now ? [] : screen && [screen],
-    slidIn(built.usbStrips, next.usbStrips, stripSlid),
+    slidIn(built.usbStrips, next.usbStrips, (a, b) => stripSlid(built, a, b)),
     slidIn(built.hueChannels, next.hueChannels, (a, b) => lightSlid(built, a, b)),
     slidIn(built.structures ?? [], next.structures ?? [], structureSlid),
   ];

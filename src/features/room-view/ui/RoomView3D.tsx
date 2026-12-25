@@ -79,6 +79,7 @@ import styles from "./RoomView3D.module.css";
 import { createSlidPieces } from "./slidPieces";
 import { type StandingSpot, standingSpot } from "./standingSpot";
 import { createStripShaping, type ShapedStrip } from "./stripShaping";
+import { carryWound, type WoundCarry } from "./woundCarry";
 
 /** How the room is drawn. Lean is for a computer that cannot turn the full one: no glow, no fallen
  *  shadows, plain shading, no smoothed edges, fewer pixels on a dense screen, and a little more light
@@ -200,6 +201,7 @@ export interface Snapping {
 const NO_SNAPPING: Snapping = { on: false, symmetric: "", seat: () => "", strip: () => "" };
 /** The frame of a piece being carried: the app's amber. */
 const CARRY_COLOUR = 0xffb020;
+const carryFrame = (hx: number, hy: number, hz: number) => new EdgesGeometry(new BoxGeometry(hx * 2, Math.max(hy * 2, 0.05), hz * 2));
 const REFUSED_COLOUR = 0xff5a4f;
 // A held card floats this far off the floor, so it reads as not yet put down.
 const DROP_FLOAT_M = 0.12;
@@ -598,6 +600,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       /** A high light's line to the floor, riding in the ghost. */
       plumb: Plumb | null;
       lifted: LiftedPiece | null;
+      /** Set for a strip on a pole. */
+      wound: WoundCarry | null;
       /** Lifted on the first move or turn, whether or not it could be. */
       tried: boolean;
       moved: boolean;
@@ -691,8 +695,28 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       else putBack();
       return z.moved;
     };
+    // Off a column a wound strip is on its own pole, over one it is as thick as that: what it is framed by, meets
+    // the walls with and is raised in goes with it.
+    const frameWound = (c: NonNullable<typeof carry>) => {
+      const box = c.wound?.box(c.ghost.position.x, c.ghost.position.z);
+      if (!box) return;
+      const [hx, hy, hz] = box.half;
+      if (c.fromY === box.y && c.halfY === hy && c.foot.w === hx * 2 && c.foot.d === hz * 2) return;
+      [c.fromY, c.halfY, c.foot] = [box.y, hy, { w: hx * 2, d: hz * 2 }];
+      c.ghost.geometry.dispose();
+      c.ghost.geometry = carryFrame(hx, hy, hz);
+      c.ghost.rotation.y = 0;
+      c.rise = heldUp(c, box.y + c.rise) - box.y;
+      standAt(c);
+    };
     const follow = (c: NonNullable<typeof carry>) => {
       if (c.from) shiftGroup(c.ghost.position.x - c.from.x, c.ghost.position.z - c.from.z);
+      if (c.wound) {
+        frameWound(c);
+        // Lifted with it is all of its group.
+        if (!c.from) c.lifted = c.wound.follow(c.lifted, c.ghost.position.x, c.ghost.position.z, c.rise);
+        c.ghost.visible = !c.wound.onColumn(c.ghost.position.x, c.ghost.position.z);
+      }
       if (!c.lifted) return;
       c.lifted.moveTo(c.ghost.position.x, c.ghost.position.z);
       c.lifted.turnTo((c.turn * Math.PI) / 180);
@@ -792,10 +816,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         floor.constant = -item.centre.y;
         if (!ray.intersectPlane(floor, onFloor)) return;
         const [hx, hy, hz] = item.half;
-        const ghost = new LineSegments(
-          new EdgesGeometry(new BoxGeometry(hx * 2, Math.max(hy * 2, 0.05), hz * 2)),
-          new LineBasicMaterial({ color: CARRY_COLOUR }),
-        );
+        const ghost = new LineSegments(carryFrame(hx, hy, hz), new LineBasicMaterial({ color: CARRY_COLOUR }));
         ghost.position.set(item.centre.x, Math.max(item.centre.y, 0.025), item.centre.z);
         ghost.rotation.y = -item.angle;
         // Over the guides, which draw through the room: the line ran straight into a light's small box.
@@ -812,6 +833,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         room.scene.add(ghost);
         const guides = builtConfig ? buildSnapGuides(builtConfig.dimensions) : null;
         if (guides) room.scene.add(guides.group);
+        const strip = item.line && item.outline ? builtConfig?.usbStrips.find((s) => usbStripObjectId(s.stripId) === id) : undefined;
         carry = {
           id,
           kind: item.kind,
@@ -822,6 +844,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
           ghost,
           plumb,
           lifted: null,
+          wound: builtConfig && strip ? carryWound(room, builtConfig, id, strip) : null,
           tried: false,
           moved: false,
           turn: 0,
@@ -965,7 +988,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     };
     const snapCarry = (c: NonNullable<typeof carry>, free: boolean): { guides: SnapGuide[]; mirror: boolean } => {
       const cfg = builtConfig;
-      if (!cfg || free || !handlers.snapping().on) {
+      if (!cfg || free || !handlers.snapping().on || c.wound?.onColumn(c.ghost.position.x, c.ghost.position.z)) {
         c.hold = {};
         return { guides: [], mirror: false };
       }
@@ -974,7 +997,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       const py = c.ghost.position.z + c.storedDz + d / 2;
       const turned = c.kind === "furniture" ? (c.angle * 180) / Math.PI + c.turn : 0;
       const dragged: ObjectRect =
-        c.kind === "light"
+        c.kind === "light" && !c.wound
           ? { id: c.id, x: px, y: py, w: 0, h: 0 }
           : { id: c.id, x: px - c.foot.w / 2, y: py - c.foot.d / 2, w: c.foot.w, h: c.foot.d, ...(turned ? { r: turned } : {}) };
       const mpp = metresPerPxAt(c.ghost.position);
@@ -1008,6 +1031,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         hang(c);
         return;
       }
+      frameWound(c);
       c.snapped = snapCarry(c, free);
       if (c.from && builtConfig) {
         // As far as they can all go, which is where they land: let go past a wall, the whole group jumped back.
@@ -1062,17 +1086,21 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       c.plumb.setTop(y - c.halfY);
       c.plumb.group.visible = c.rise !== 0 || y - c.halfY >= PLUMB_FROM;
     };
+    /** `y` for the piece's middle, held between the floor and the ceiling. */
+    const heldUp = (c: NonNullable<typeof carry>, y: number) => {
+      const base = c.fromY + c.seat;
+      const tall = shownConfig?.dimensions.heightMeters ?? Number.POSITIVE_INFINITY;
+      const ceiling = c.kind === "picture" ? picturesUpTo(tall) : tall;
+      // A ceiling light's lit part is built at the ceiling, whatever its height says.
+      return Math.min(Math.max(y, Math.min(c.halfY, base)), Math.max(ceiling - c.halfY, base));
+    };
     // Up and down only, along the upright plane through the piece that faces the camera.
     const raise = (c: NonNullable<typeof carry>, ray: Ray) => {
       if (!hitUpright(ray, c.ghost.position)) return false;
       // Measured from where the ghost stands, seat included, so a light lifted off a desk still stops at the ceiling.
       const base = c.fromY + c.seat;
       if (c.grip === null) c.grip = onUpright.y - (base + c.rise);
-      const tall = shownConfig?.dimensions.heightMeters ?? Number.POSITIVE_INFINITY;
-      const ceiling = c.kind === "picture" ? picturesUpTo(tall) : tall;
-      // A ceiling light's lit part is built at the ceiling, whatever its height says.
-      const y = Math.min(Math.max(onUpright.y - c.grip, Math.min(c.halfY, base)), Math.max(ceiling - c.halfY, base));
-      c.rise = y - base;
+      c.rise = heldUp(c, onUpright.y - c.grip) - base;
       floor.constant = -(c.fromY + c.rise);
       standAt(c);
       return true;
@@ -1116,8 +1144,9 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
           : handlers.move(c.id, c.ghost.position.x + c.storedDx, c.ghost.position.z + c.storedDz, c.turn, riders, raised));
       const putBack = () => {
         if (c.from) shiftGroup(0, 0);
-        if (!c.lifted) return;
-        c.lifted.restore();
+        if (!c.lifted && !c.wound?.drawnAnew()) return;
+        c.lifted?.restore();
+        c.wound?.putBack();
         room?.select(selected);
         shaping.sync();
         renderer.shadowMap.needsUpdate = shadows;
@@ -1130,6 +1159,14 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
           builtConfig = built;
           putBack();
         };
+      } else if (landed && c.wound?.drawnAnew()) {
+        // Drawn where it landed already, and so is its mark.
+        redrawn = c.wound.stripId;
+        undoLanding = () => {
+          redrawn = null;
+          putBack();
+        };
+        room?.select(selected);
       } else putBack();
       request();
       return c.moved;

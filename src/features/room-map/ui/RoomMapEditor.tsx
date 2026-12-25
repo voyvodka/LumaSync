@@ -24,6 +24,7 @@ import type {
 import {
   replaceHueChannel,
   resolveRoomFootprint,
+  resolveStripWrap,
   ROOM_MAP_BACKGROUND_ERROR,
   ROOM_MAP_BACKGROUND_MAX_MB,
 } from "@/shared/contracts/roomMap";
@@ -91,6 +92,7 @@ import { removeStripCorner } from "../model/stripCorners";
 import { refitRetapedStrip } from "../model/stripFit";
 import { deskEdited, furnitureEdited } from "../model/deskEdit";
 import { lastPoint, raisePointBy, stepPoint, stripStartHeight } from "../model/stripPath";
+import { stripPoles, woundAt } from "../model/stripWrap";
 import { wallOpenings } from "../model/roomStructures";
 import { gridStepMetres } from "../model/gridStep";
 import { moveGroup } from "../model/groupMove";
@@ -349,6 +351,7 @@ export function RoomMapEditor({
   const backlightId = useMemo(() => backlightOf(config)?.strip.stripId, [config]);
   const behind = useMemo(() => (inRoom ? null : planBacklight(config, doc.savedStrips)), [inRoom, config, doc.savedStrips]);
   const stops = useMemo(() => stripStops(mood), [mood]);
+  const poles = useMemo(() => stripPoles(config), [config]);
   // Drawn lowest first, as seen from above: a rug stays under the sofa on it, whatever was added last.
   const furnitureByHeight = useMemo(() => {
     const top = (f: (typeof config.furniture)[number]) => {
@@ -518,9 +521,9 @@ export function RoomMapEditor({
   const [pickedPoint, setPickedPoint] = useState<{ stripId: string; point: number; of: number } | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another pick, a group, and this one again later, start on the strip
   useEffect(() => setPickedPoint(null), [selectedId, grouped]);
-  // Never on the strip behind the screen, drawn there as its tape. A strip whose corners changed since
+  // Never on the strip behind the screen, drawn there as its tape, nor on one round a pole. A strip whose corners changed since
   // numbers its points anew. In a group the keys are the group's.
-  const shapedStrip = config.usbStrips.find((s) => selectedId === usbStripObjectId(s.stripId) && s.stripId !== backlightId);
+  const shapedStrip = config.usbStrips.find((s) => selectedId === usbStripObjectId(s.stripId) && s.stripId !== backlightId && !resolveStripWrap(s));
   const pointStrip = pickedPoint && shapedStrip?.stripId === pickedPoint.stripId ? shapedStrip : undefined;
   const stripPoint = !grouped && pickedPoint && pointStrip && lastPoint(pointStrip) === pickedPoint.of ? pickedPoint.point : null;
   const pickStripPoint = useCallback((stripId: string, point: number, of: number) => setPickedPoint({ stripId, point, of }), []);
@@ -582,7 +585,8 @@ export function RoomMapEditor({
       if (updated.stripId === tapeId && screenPlaced && liesBehind(updated, screenPlaced)) return;
       // As it was put down, which is in the room: slid inside here as well, one point dragged of a strip
       // longer than the room took the others along.
-      apply((cfg) => ({ usbStrips: cfg.usbStrips.map((s) => (s.stripId === updated.stripId ? updated : s)) }));
+      const put = (cfg: RoomMapConfig, s: UsbStripPlacement) => (resolveStripWrap(s) ? woundAt(cfg, s, { x: updated.startX, y: updated.startY }) : updated);
+      apply((cfg) => ({ usbStrips: cfg.usbStrips.map((s) => (s.stripId === updated.stripId ? put(cfg, s) : s)) }));
     },
     [apply, tapeId, screenPlaced],
   );
@@ -985,9 +989,9 @@ export function RoomMapEditor({
     onUpdateFurniture: (id, patch, held) => editFurniture(id, patch, fieldGesture(`furniture:${id}`, patch, held)),
     onUpdateDesk: (id, patch, beside) => apply((cfg) => deskEdited(cfg, id, patch, beside)),
     onUpdateUsbStrip: (stripId, patch, held) => {
-      // A scrubbed LED count or density refits from the strip as the scrub found it: run out to the wall
+      // A scrubbed LED count, density or pole goes from the strip as the scrub found it: run out to the wall
       // and back, its start had moved.
-      const retape = "ledCount" in patch || "ledsPerMeter" in patch;
+      const retape = "ledCount" in patch || "ledsPerMeter" in patch || "wrap" in patch;
       apply(
         (cfg, base) => ({
           usbStrips: cfg.usbStrips.map((s) => {
@@ -1235,6 +1239,7 @@ export function RoomMapEditor({
                 room={roomBox}
                 openings={openings}
                 bendable={strip.stripId !== backlightId}
+                pole={poles.get(strip.stripId)}
                 behind={strip.stripId === behind?.stripId ? behind : null}
                 stops={stops}
                 startHeight={stripStartHeight(config, strip)}

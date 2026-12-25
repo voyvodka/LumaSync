@@ -436,6 +436,69 @@ describe("RoomMapEditor in 3D — a strip's corners", () => {
   });
 });
 
+describe("RoomMapEditor in 3D — a strip on a pole", () => {
+  const lying = { stripId: "s1", startX: 1, startY: 2, endX: 4, endY: 2, ledCount: 180, ledsPerMeter: 60 };
+  const strip = () => room.props!.config.usbStrips[0]!;
+  const undo = (root: HTMLElement) => press(root, "z", { code: "KeyZ", ctrlKey: true });
+  const open = async (over = {}, map: Partial<RoomMapConfig> = {}) => {
+    const root = await openEdit({ usbStrips: [{ ...lying, ...over }], ...map });
+    act(() => room.props!.onPick?.(usbStripObjectId("s1")));
+    return root;
+  };
+  const more = async (name: string) => {
+    await act(async () => screen.getByTestId("dock-more").click());
+    await act(async () => screen.getByText(name).click());
+  };
+
+  it("is wound and taken off from its card, each one step to undo, and shows no squares", async () => {
+    const bent = { corners: [{ x: 4, y: 2 }], endY: 3, rises: [0, 0.5], mountHeightMeters: 0.2 };
+    const root = await open(bent);
+    expect(room.props!.shaped).not.toBeNull();
+    await more("roomMap:inspector.usbWind");
+    expect(strip()).toMatchObject({ startX: 2.5, endX: 2.5, startY: 2.5, corners: null, rises: null, wrap: { diameterMeters: 0.1 } });
+    expect(room.props!.selectedId).toBe("usb-s1");
+    expect(room.props!.shaped).toBeNull();
+    await press(root, "Enter");
+    expect(room.props!.shaped).toBeNull();
+    await more("roomMap:inspector.usbUnwind");
+    expect(strip()).toMatchObject({ startX: 1, endX: 4, startY: 2.5, endY: 2.5, wrap: null });
+    await undo(root);
+    expect(strip().wrap).not.toBeNull();
+    await undo(root);
+    expect(strip()).toMatchObject({ ...lying, ...bent });
+    expect(strip().wrap).toBeUndefined();
+  });
+
+  it("goes by the arrows as the camera sees them, onto a column and off it, and is copied and deleted", async () => {
+    const root = await open({ startX: 2, endX: 2, wrap: { diameterMeters: 0.1, turns: 8 } }, { structures: [{ id: "c", kind: "column", x: 2.5, y: 2, width: 0.4, depth: 0.4 }] });
+    room.azimuth = 0;
+    await press(root, "ArrowRight");
+    expect(strip()).toMatchObject({ startX: 2.1, endX: 2.1 });
+    for (let i = 0; i < 2; i++) await press(root, "ArrowRight", { repeat: true });
+    expect(strip()).toMatchObject({ startX: 2.5, endX: 2.5 });
+    await press(root, "ArrowRight", { repeat: true });
+    expect(strip()).toMatchObject({ startX: 2.8, endX: 2.8 });
+    await undo(root);
+    expect(strip().startX).toBe(2);
+    await press(root, "d", { code: "KeyD", ctrlKey: true });
+    expect(room.props!.config.usbStrips.map((s) => s.wrap?.turns)).toEqual([8, 8]);
+    await press(root, "Delete");
+    expect(room.props!.config.usbStrips).toHaveLength(1);
+  });
+
+  it("goes back to its place when its pole, dragged thick at a wall, is dragged thin again", async () => {
+    await open({ startX: 0.05, endX: 0.05, wrap: { diameterMeters: 0.1, turns: 8 } });
+    const box = screen.getByRole("spinbutton", { name: "roomMap:inspector.usbPoleSizeLabel" }).closest("label")!;
+    const at = (type: "pointerDown" | "pointerMove" | "pointerUp", clientX: number) => act(async () => void fireEvent[type](box, { button: 0, pointerId: 1, clientX }));
+    await at("pointerDown", 0);
+    await at("pointerMove", 80);
+    expect(strip()).toMatchObject({ startX: 0.15, wrap: { diameterMeters: 0.3 } });
+    await at("pointerMove", 4);
+    expect(strip()).toMatchObject({ startX: 0.055, wrap: { diameterMeters: 0.11 } });
+    await at("pointerUp", 4);
+  });
+});
+
 describe("RoomMapEditor in 3D — a room that stops", () => {
   it("shows the plan with one line, and Try again brings the 3D stage back", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});

@@ -26,6 +26,17 @@ describe("pieceNudge", () => {
   });
 
   // Each needs the scene built again: geometry, not a place, changed.
+  it("slides a strip on its pole, and draws one that comes onto a column or off it anew", () => {
+    const wound = { ...strip, startX: 1, endX: 1, startY: 1, endY: 1, wrap: { diameterMeters: 0.1, turns: 5 } };
+    const room = { ...built, usbStrips: [wound], structures: [{ id: "c", kind: "column" as const, x: 2, y: 1, width: 0.4, depth: 0.4 }] };
+    const at = (x: number) => ({ ...room, usbStrips: [{ ...wound, startX: x, endX: x }] });
+    expect(pieceNudge(room, at(1.1))).toMatchObject({ objectId: "usb-s", dx: expect.closeTo(0.1, 9) });
+    expect(pieceNudge(room, at(2))).toBeNull();
+    expect(pieceNudge(at(2), room)).toBeNull();
+    // As it is drawn: one stored in the wall by an older build stands clear of it.
+    expect(pieceNudge(at(0.01), at(0.15))).toMatchObject({ dx: expect.closeTo(0.1, 9) });
+  });
+
   it("is nothing for a resize, a turn, a strip's one end, two pieces, or any other key", () => {
     expect(pieceNudge(built, { ...built, furniture: [{ ...sofa, width: 2.2 }, chair] })).toBeNull();
     expect(pieceNudge(built, { ...built, furniture: [{ ...sofa, x: 2, rotation: 90 }, chair] })).toBeNull();

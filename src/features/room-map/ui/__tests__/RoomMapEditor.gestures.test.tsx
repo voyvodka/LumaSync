@@ -1936,3 +1936,25 @@ describe("RoomMapEditor — the line over the dock", () => {
     expect(said()).toBe("");
   });
 });
+
+describe("RoomMapEditor — a strip round a pole, on the plan", () => {
+  it("goes into the middle of the column it is let go on, over the strip that is round it", async () => {
+    const wound = (stripId: string, x: number) => ({ stripId, startX: x, startY: 2, endX: x, endY: 2, ledCount: 180, ledsPerMeter: 60, wrap: { diameterMeters: 0.1, turns: 8 } });
+    stored({ structures: [{ id: "c", kind: "column", x: 3, y: 2, width: 0.4, depth: 0.4 }], usbStrips: [wound("s1", 3), wound("s2", 1)] });
+    await renderEditor();
+    const pole = (id: string) => document.querySelector(`[data-object-id="usb-${id}"] polygon:last-of-type`)!;
+    const middle = (id: string) => {
+      const xs = pole(id).getAttribute("points")!.split(" ").map((p) => Number(p.split(",")[0]));
+      return (Math.min(...xs) + Math.max(...xs)) / 2;
+    };
+    const metre = (middle("s1") - middle("s2")) / 2;
+    const by = (metres: number) => ({ clientX: 200 + metres * metre, clientY: 200, pointerId: 1 });
+    fireEvent.pointerDown(pole("s2"), { button: 0, ...by(0) });
+    fireEvent.pointerMove(pole("s2"), by(1.9));
+    fireEvent.pointerUp(pole("s2"), by(1.9));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    expect(lastSave()!.usbStrips[1]).toMatchObject({ startX: 3, endX: 3, startY: 2, mountHeightMeters: expect.closeTo(1.1, 0) });
+  });
+});

@@ -143,6 +143,36 @@ describe("buildRoomScene — structures", () => {
     disposeScene(room.scene);
   });
 
+  it("keeps a column with a strip round it, and stands it as high as the tape goes", () => {
+    const strip: UsbStripPlacement = { stripId: "s", startX: 4, startY: 3, endX: 4, endY: 3, ledCount: 180, ledsPerMeter: 60, wrap: { diameterMeters: 0.1, turns: 1.2 } };
+    const room = buildRoomScene({ ...built, tvAnchor: undefined, usbStrips: [strip] }, OPTIONS);
+    const column = meshes(room.scene).find((mesh) => mesh.scale.y !== 1 && Math.abs(mesh.position.x - 1.5) < 1e-6 && Math.abs(mesh.position.z - 1) < 1e-6)!;
+    const pick = room.pickables.find((p) => p.id === "usb-s")!;
+    const top = pick.centre.y + pick.half[1];
+    expect(top).toBeGreaterThan(room.standing);
+    expect(column.scale.y).toBeGreaterThan(top);
+    room.cutWalls(new Vector3(1, 0, 1).normalize());
+    expect(column.scale.y).toBeGreaterThan(top);
+    disposeScene(room.scene);
+  });
+
+  // Carried over a column that was cut away, the tape hung in the air round its stub.
+  it("stands a cut column up while a strip is held round it", () => {
+    const strip: UsbStripPlacement = { stripId: "s", startX: 2, startY: 3, endX: 2, endY: 3, ledCount: 180, ledsPerMeter: 60, wrap: { diameterMeters: 0.1, turns: 8 } };
+    const room = buildRoomScene({ ...built, tvAnchor: undefined, usbStrips: [strip] }, OPTIONS);
+    const column = meshes(room.scene).find((mesh) => mesh.scale.y !== 1 && Math.abs(mesh.position.x - 1.5) < 1e-6 && Math.abs(mesh.position.z - 1) < 1e-6)!;
+    const from = new Vector3(1, 0, 1).normalize();
+    room.cutWalls(from);
+    expect(column.scale.y).toBeLessThan(0.5);
+    room.holdStrip("usb-s", { ...strip, startX: 4, endX: 4 });
+    room.cutWalls(from);
+    expect(column.scale.y).toBeGreaterThanOrEqual(room.standing);
+    room.holdStrip("usb-s", null);
+    room.cutWalls(from);
+    expect(column.scale.y).toBeLessThan(0.5);
+    disposeScene(room.scene);
+  });
+
   it("offers a window to a click while its wall stands, and marks it on the wall", () => {
     const room = buildRoomScene({ ...DEFAULT_ROOM_MAP, structures: [{ id: "w", kind: "window", x: 0, y: 2, width: 1.2, sillMeters: 0.9, heightMeters: 1.2 }] }, OPTIONS);
     const from = (x: number) => ({ origin: { x, y: 1.5, z: 0 }, direction: { x: -1, y: 0, z: 0 } });
@@ -1082,6 +1112,27 @@ describe("buildRoomScene — a strip held in another shape", () => {
     expect(room.pickables.find((p) => p.id === "usb-s")).toMatchObject(own);
     expect(room.pickables.find((p) => p.id === "usb-s")!.legs).toBeUndefined();
     expect([shown(room.scene), drawn(room.scene)]).toEqual([seen, all]);
+    disposeScene(room.scene);
+  });
+
+  it("draws one wound on a pole and off it, its box and its edge with it", () => {
+    const wound = { ...strip, endX: 1, wrap: { diameterMeters: 0.1, turns: 2 } };
+    const room = build();
+    room.select("usb-s");
+    const all = drawn(room.scene);
+    room.holdStrip("usb-s", wound);
+    expect(room.pickables.find((p) => p.id === "usb-s")!.outline?.length).toBeGreaterThan(8);
+    // Its mark goes round the pole's foot, clear of it.
+    let mark: Box3 | null = null;
+    room.scene.updateMatrixWorld(true);
+    room.scene.traverseVisible((o) => void (o instanceof Mesh && o.geometry.name === "floorBand" && (mark = new Box3().setFromObject(o))));
+    expect(mark!.max.x - mark!.min.x).toBeGreaterThan(0.2);
+    room.holdStrip("usb-s", strip);
+    expect(room.pickables.find((p) => p.id === "usb-s")!.outline).toBeUndefined();
+    room.holdStrip("usb-s", wound);
+    room.holdStrip("usb-s", null);
+    expect(room.pickables.find((p) => p.id === "usb-s")!.outline).toBeUndefined();
+    expect(drawn(room.scene)).toBe(all);
     disposeScene(room.scene);
   });
 
