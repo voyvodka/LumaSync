@@ -1,53 +1,45 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { EDIT_STAGES, type EditStage } from "../../model/editStage";
 import { ShortcutsHelp } from "../ShortcutsHelp";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-const open = (room: boolean) => {
-  render(<ShortcutsHelp room={room} />);
+const open = (from: EditStage) => {
+  render(<ShortcutsHelp from={from} />);
   fireEvent.click(screen.getByRole("button", { name: "roomMap:shortcuts.title" }));
   return screen.getByRole("dialog", { name: "roomMap:shortcuts.title" });
 };
+const rows = (from: EditStage) => {
+  const labels = Array.from(open(from).querySelectorAll("dt"), (row) => row.textContent!.replace("roomMap:shortcuts.", ""));
+  cleanup();
+  return labels;
+};
+const EVERY = Object.values(EDIT_STAGES);
 
 describe("ShortcutsHelp", () => {
-  it("names ⇧-drag for height in the 3D room, and the plan's own drags only on the plan", () => {
-    const room = open(true);
-    expect(room).toHaveTextContent("roomMap:shortcuts.raise");
-    expect(room).not.toHaveTextContent("roomMap:shortcuts.boxSelect");
+  it("names each view's own drags and turns there alone", () => {
+    const own = ["raise", "turnKeyboard", "pan", "boxSelect", "above"];
+    const named = Object.fromEntries(EVERY.map((from) => [from, rows(from).filter((label) => own.includes(label))]));
+    expect(new Set(named.room)).toEqual(new Set(["raise", "turnKeyboard", "above"]));
+    expect(new Set(named.above)).toEqual(new Set(["pan", "boxSelect", "above"]));
+    // Where no 3D can be drawn there is nowhere else to go.
+    expect(new Set(named.flat)).toEqual(new Set(["pan", "boxSelect"]));
   });
 
-  it("names the key that goes along a strip's points in both, since both mark them", () => {
-    expect(open(false)).toHaveTextContent("roomMap:shortcuts.nextPoint");
-    cleanup();
-    const room = open(true);
-    expect(room).toHaveTextContent("roomMap:shortcuts.nextPoint");
-    expect(room).toHaveTextContent("roomMap:shortcuts.raisePoint");
+  it("names everywhere what works everywhere", () => {
+    for (const from of EVERY) expect(rows(from)).toEqual(expect.arrayContaining(["nextPoint", "raisePoint", "addToSelection", "freeDrag"]));
   });
 
-  // Picking several was the plan's alone.
-  it("names ⇧-click for a group in both, and the box on the floor on the plan alone", () => {
-    expect(open(false)).toHaveTextContent("roomMap:shortcuts.addToSelection");
-    cleanup();
-    expect(open(true)).toHaveTextContent("roomMap:shortcuts.addToSelection");
+  it("is fifteen rows at the most, which the smallest window holds without a scroll", () => {
+    for (const from of EVERY) expect(rows(from).length).toBeLessThanOrEqual(15);
   });
 
   it("draws every key as its own cap", () => {
-    const redo = within(open(false)).getByText("roomMap:shortcuts.redo").parentElement!;
-    expect(Array.from(redo.querySelectorAll("kbd"), (key) => key.textContent)).toEqual(["Ctrl", "Shift", "Z"]);
-  });
-
-  // A carry in the room snaps as the plan's does, so ⌥ frees it there too.
-  it("names ⌥-drag in both", () => {
-    expect(open(true)).toHaveTextContent("roomMap:shortcuts.freeDrag");
-  });
-
-  it("leaves height out of the plan, which has none", () => {
-    const plan = open(false);
-    expect(plan).not.toHaveTextContent("roomMap:shortcuts.raise");
-    expect(plan).toHaveTextContent("roomMap:shortcuts.freeDrag");
+    const undo = within(open("above")).getByText("roomMap:shortcuts.undo").parentElement!;
+    expect(Array.from(undo.querySelectorAll("kbd"), (key) => key.textContent)).toEqual(["Ctrl", "Z"]);
   });
 });

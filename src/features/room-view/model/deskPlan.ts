@@ -1,4 +1,4 @@
-// A desk from above: its run along the back and the wing of a corner one, for the 3D room, the plan and whatever
+// A desk from above: its run along the back and the wing of a corner one, for the 3D room, the flat picture and whatever
 // asks what stands on it. In the piece's own frame: x across, y from the back edge to the sitter (the scene's z).
 import { DESK_LEGS, DESK_SHAPES, type DeskLegs, type DeskShape, type FurniturePlacement, resolveDeskStyle } from "@/shared/contracts/roomMap";
 import { clamp } from "@/shared/lib/math";

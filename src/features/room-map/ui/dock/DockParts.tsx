@@ -76,7 +76,7 @@ export function NameField({
   );
 }
 
-/** A Hue light or zone as a disc: a light drawn as the plan draws it, a zone filled with its colour,
+/** A Hue light or zone as a disc: a light as it is drawn from above, a zone filled with its colour,
  *  and a light the bridge no longer reports as a dashed ring. */
 export function Disc({ fill, ring, ghost = false, children }: { fill?: string; ring?: string; ghost?: boolean; children?: ReactNode }) {
   return (

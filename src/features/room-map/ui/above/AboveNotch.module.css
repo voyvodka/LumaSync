@@ -1,0 +1,37 @@
+@layer components {
+  /* Its first mark's middle on the point. */
+  .notch {
+    position: absolute;
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    margin: -16px 0 0 -16px;
+  }
+  .move,
+  .remove {
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--lm-line-2);
+    border-radius: 50%;
+    background: var(--lm-panel-2);
+    color: var(--lm-ink-dim);
+    pointer-events: auto;
+    touch-action: none;
+    transition: color var(--lm-dur-quick), border-color var(--lm-dur-quick);
+  }
+  .move { width: 32px; height: 32px; cursor: move; }
+  .move svg { width: 16px; height: 16px; }
+  .remove { position: relative; width: 22px; height: 22px; cursor: pointer; }
+  .remove::before { content: ""; position: absolute; inset: -5px; }
+  .remove svg { width: 10px; height: 10px; }
+  .move:hover { border-color: var(--lm-amber); color: var(--lm-amber); }
+  .remove:hover { border-color: var(--lm-red); color: var(--lm-red); }
+
+  :global(:root[data-reduced-motion]) .move,
+  :global(:root[data-reduced-motion]) .remove { transition: none; }
+
+  @media (forced-colors: active) {
+    .move,
+    .remove { border-color: ButtonText; background: ButtonFace; color: ButtonText; }
+  }
+}

@@ -1317,7 +1317,7 @@ describe("RoomView3D", () => {
       expect(onPick).toHaveBeenCalledTimes(1);
     });
 
-    // The plan's slop: a trackpad click wobbles a few pixels and is still a click.
+    // A trackpad click wobbles a few pixels and is still a click.
     it("is not a drag past 6 px, which turns the room", () => {
       const { onPick, canvas } = open();
       press(canvas, "pointerdown", 10);
@@ -1562,6 +1562,17 @@ describe("RoomView3D", () => {
       expect(onMovePiece.mock.calls[0]![1]).toBeCloseTo(2.25);
     });
 
+    // It went through and was let go outside: a group stopped there, one piece alone did not.
+    it("stops at an inner wall on the way, and is let go there", async () => {
+      const ell = { ...config, footprint: [{ x: 0, y: 0 }, { x: 3.6, y: 0 }, { x: 3.6, y: 2.4 }, { x: 5.5, y: 2.4 }, { x: 5.5, y: 3.5 }, { x: 0, y: 3.5 }] };
+      const { onMovePiece, at, press } = await open({ config: ell });
+      press("pointerdown", at(2.5, 1.8, 0.2));
+      press("pointermove", at(4.6, 1.8, 0.2), true);
+      press("pointerup", at(4.6, 1.8, 0.2), true);
+      // Its right side at 3.6, so its middle at 3.1 on the plan.
+      expect(onMovePiece.mock.calls[0]!.slice(1, 3)).toEqual([expect.closeTo(0.35), expect.closeTo(0.05)]);
+    });
+
     // It lifted and followed the pointer, then jumped back when the landing was refused.
     it("stays where it is while locked: the press turns the room", async () => {
       const { onMovePiece, at, press } = await open({ selectedLocked: true });
@@ -1701,7 +1712,7 @@ describe("RoomView3D", () => {
       expect(onMenu).toHaveBeenCalledWith("furniture-s", p.x, p.y);
     });
 
-    // macOS sends it as the left button with Ctrl down; it picked the piece and opened no menu, as the plan does.
+    // macOS sends it as the left button with Ctrl down; it picked the piece and opened no menu.
     it.each([[true], [false]])("takes a Ctrl+click as a right-click on a Mac only: %s", async (mac) => {
       keys.mac = mac;
       const onMenu = vi.fn<(id: string, x: number, y: number) => void>();

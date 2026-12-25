@@ -19,6 +19,7 @@ import {
 } from "../../model/hueChannelPosition";
 import { autoHueFacing } from "../../model/hueFacing";
 import { HANGING_FIXTURES, hangHeight, isHung } from "../../model/hueHang";
+import { lightStopped } from "../../model/innerStop";
 import { lightHeightMetres, pieceUnder, SITTING_METRES } from "../../model/lightSeat";
 import { hueChannelObjectId } from "../../model/objectId";
 import { getZoneColor } from "../../model/zoneColor";
@@ -28,6 +29,7 @@ import { lockParts, positionFields } from "../dock/cardFields";
 import styles from "../dock/CardParts.module.css";
 import type { CardSource } from "../dock/DockCard";
 import { IconIdentify } from "../dock/dockIcons";
+import { IconHang } from "../dock/menuIcons";
 import { Disc } from "../dock/DockParts";
 import { FAMILY_KEY } from "../view/viewLightLabel";
 import { blinkMain, blinkStatus } from "../view/hueBlink";
@@ -253,7 +255,8 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
         plan,
         locked,
         (to, held) => {
-          const next = planMetresToHue(to.x ?? plan.x, to.y ?? plan.y, widthMeters, depthMeters);
+          // Shown on the way where it lands.
+          const next = lightStopped(channel, planMetresToHue(to.x ?? plan.x, to.y ?? plan.y, widthMeters, depthMeters), config);
           if (!held || !drag.hold({ ...at, x: next.x, y: next.y })) actions.onMoveObject(id, next.x, next.y, held);
         },
         { bounds: { x: widthMeters, y: depthMeters }, onScrubEnd: drag.release },
@@ -262,7 +265,7 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
     verbs: [],
     moreVerbs: [
       ...(seat && !hung && hangsAt !== null
-        ? [{ key: "hang", label: t("roomMap:inspector.hueHang"), disabled: locked, onPress: () => setHeight(hangsAt) }]
+        ? [{ key: "hang", label: t("roomMap:inspector.hueHang"), icon: <IconHang />, disabled: locked, onPress: () => setHeight(hangsAt) }]
         : []),
       ...lock.verbs,
     ],

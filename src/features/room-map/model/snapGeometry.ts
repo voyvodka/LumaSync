@@ -48,7 +48,7 @@ export interface SnapOptions {
 }
 
 /** Engage and release radii on screen: never pulled from far, and no chatter at the edge. The
- *  engage radius is the plan's soft grid reach, so a guide never lets go where the grid still holds. */
+ *  engage radius is the grid's reach, so a guide never lets go where the grid still holds. */
 export const SNAP_ENGAGE_PX = 10;
 export const SNAP_RELEASE_PX = 14;
 /** A room fitted small makes a few pixels a long way: a target past this never pulls. */

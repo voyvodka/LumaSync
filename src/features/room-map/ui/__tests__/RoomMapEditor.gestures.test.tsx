@@ -1,5 +1,5 @@
 /**
- * The editor on its real state path — reducer, object components, dock — with
+ * The editor on its real state path — reducer, flat picture, dock — with
  * only the Tauri boundary and the store file mocked. What these pin is what a
  * gesture costs: undo entries and `shellStore.save` calls.
  */
@@ -7,8 +7,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { lightsStore } from "@/features/lights/state/lightsStore";
-import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
-import { lightsNow, stripRow } from "@/test/lights";
+import { lightsNow } from "@/test/lights";
 
 import type { RoomMapConfig, UsbStripPlacement } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP, stripCentre } from "@/shared/contracts/roomMap";
@@ -16,15 +15,12 @@ import { isBacklightStrip } from "../../model/backlight";
 import { planMetresToHue, resolveHueChannelWorldZ } from "../../model/hueChannelPosition";
 import { buildFootprint } from "../../model/roomFootprint";
 import { GESTURE_COALESCE_MS } from "../../state/roomMapReducer";
-import { HueChannelOverlay } from "../HueChannelOverlay";
-import { FurnitureObject } from "../objects/FurnitureObject";
-import { TvAnchorObject } from "../objects/TvAnchorObject";
-import { UsbStripObject } from "../objects/UsbStripObject";
-import { __openOnPlanForTests, __preloadFacesForTests, RoomMapSurface } from "../RoomMapSurface";
+import { __openFlatForTests, __preloadFacesForTests, RoomMapSurface } from "../RoomMapSurface";
 import { fetchHueCards } from "../dock/DockCard";
+import { drawn, handOn, layFlat, picture } from "./flatHand";
 
 const RoomMapEditor = ({ onNavigateToDevices }: { onNavigateToDevices?: () => void }) => {
-  __openOnPlanForTests();
+  __openFlatForTests();
   return <RoomMapSurface onNavigateToDevices={onNavigateToDevices} />;
 };
 
@@ -91,14 +87,8 @@ async function flush() {
   });
 }
 
-/** The sofa on the canvas, not its name in the dock. */
-function canvasSofa(): HTMLElement {
-  const label = screen
-    .getAllByText("Couch")
-    .find((el) => el.parentElement?.hasAttribute("data-furniture-id"));
-  if (!label?.parentElement) throw new Error("couch is not on the canvas");
-  return label.parentElement;
-}
+const hand = handOn(() => store.state.roomMap as RoomMapConfig);
+layFlat();
 
 async function renderEditor(onNavigateToDevices?: () => void) {
   const view = render(<RoomMapEditor onNavigateToDevices={onNavigateToDevices} />);
@@ -134,14 +124,10 @@ describe("RoomMapEditor — a drag is one undo step and one save", () => {
   it("commits a twenty-move drag once, and one undo puts it back", async () => {
     stored({ furniture: [SOFA] });
     const { root } = await renderEditor();
-    const sofa = canvasSofa();
 
-    fireEvent.pointerDown(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
-    for (let i = 1; i <= 20; i++) {
-      fireEvent.pointerMove(sofa, { clientX: 100 + i * 8, clientY: 100, pointerId: 1 });
-    }
+    hand.drag([1.5, 2.5], [3.5, 2.5], { steps: 20, up: false });
     expect(roomMapSaves()).toHaveLength(0);
-    fireEvent.pointerUp(sofa, { clientX: 260, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(picture(), { ...hand.at(3.5, 2.5), pointerId: 1 });
     await flush();
 
     expect(roomMapSaves()).toHaveLength(1);
@@ -162,10 +148,7 @@ describe("RoomMapEditor — a drag is one undo step and one save", () => {
   it("redoes on ⇧ with the capital the key reports", async () => {
     stored({ furniture: [SOFA] });
     const { root } = await renderEditor();
-    const sofa = canvasSofa();
-    fireEvent.pointerDown(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
-    fireEvent.pointerMove(sofa, { clientX: 260, clientY: 100, pointerId: 1 });
-    fireEvent.pointerUp(sofa, { clientX: 260, clientY: 100, pointerId: 1 });
+    hand.drag([1.5, 2.5], [3.5, 2.5]);
     await flush();
     fireEvent.keyDown(root, { key: "z", code: "KeyZ", ctrlKey: true });
     await flush();
@@ -185,9 +168,7 @@ describe.each([
   it("undo, redo and duplicate by the letter the key prints", async () => {
     stored({ furniture: [SOFA] });
     const { root } = await renderEditor();
-    const sofa = canvasSofa();
-    fireEvent.pointerDown(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
-    fireEvent.pointerUp(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    hand.pick("furniture-sofa");
     const press = async (init: KeyboardEventInit) => {
       fireEvent.keyDown(root, { ctrlKey: true, ...init });
       await flush();
@@ -197,30 +178,6 @@ describe.each([
     expect(await press(inThePlaceOfZ)).toBe(2);
     expect(await press({ key: "z", code: z })).toBe(1);
     expect(await press({ key: "Z", code: z, shiftKey: true })).toBe(2);
-  });
-});
-
-describe("RoomMapEditor — a picture and the walls", () => {
-  const L = [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 2 }, { x: 3, y: 2 }, { x: 3, y: 4 }, { x: 0, y: 4 }];
-  const picture = { id: "p", kind: "picture" as const, x: 3, y: 3.4, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 };
-
-  it("takes it along with the inner wall it hangs on, and back on Esc", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    stored({ footprint: L, structures: [picture] });
-    await renderEditor();
-    const drag = async (escape: boolean) => {
-      const wall = screen.getByTestId("room-wall-3");
-      fireEvent.pointerDown(wall, { button: 0, clientX: 300, clientY: 300, pointerId: 1 });
-      for (const clientX of [320, 340, 360]) fireEvent.pointerMove(wall, { clientX, clientY: 300, pointerId: 1 });
-      if (escape) fireEvent.keyDown(window, { key: "Escape" });
-      fireEvent.pointerUp(wall, { clientX: 360, clientY: 300, pointerId: 1 });
-      await act(async () => void vi.advanceTimersByTime(GESTURE_COALESCE_MS));
-      return roomMapSaves()[roomMapSaves().length - 1];
-    };
-    const moved = (await drag(false))!;
-    expect(moved.footprint![3]!.x).toBeGreaterThan(3.3);
-    expect(moved.structures).toEqual([{ ...picture, x: moved.footprint![3]!.x }]);
-    expect((await drag(true))!.structures).toEqual(moved.structures);
   });
 });
 
@@ -241,189 +198,76 @@ describe("RoomMapEditor — a press that is not the left button", () => {
       { id: "p", kind: "picture" as const, x: 3, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 },
     ],
   };
-  const kinds: [string, () => Element][] = [
-    ["a piece", () => document.querySelector('[data-object-id="furniture-sofa"]')!],
-    ["the screen", () => document.querySelector('[data-object-id="tv"]')!],
-    ["a strip", () => document.querySelector('[data-object-id="usb-s1"] line')!],
-    ["a Hue light", () => screen.getByRole("button", { name: "Lamp" })],
-    ["a house lamp", () => document.querySelector('[data-object-id="decor-lamp"]')!],
-    ["a picture", () => document.querySelector('[data-object-id="picture-p"]')!],
+  const kinds = [
+    ["a piece", "furniture-sofa"],
+    ["the screen", "tv"],
+    ["a strip", "usb-s1"],
+    ["a Hue light", "hue-0"],
+    ["a house lamp", "decor-lamp"],
+    ["a picture", "picture-p"],
   ];
+  const plan = () => picture().querySelector("div")!.style.transform;
 
-  // The canvas takes the pointer for its pan, so the piece never heard the release and followed the mouse after it.
-  it.each(kinds)("pans over %s with the wheel button, and leaves it behind", async (_what, target) => {
+  it.each(kinds)("moves the picture over %s with the wheel button, and leaves it behind", async (_what, id) => {
     stored(room, { lastHueAreaId: area });
     await renderEditor();
     await flush();
-    const layer = screen.getByTestId("room-map-object-layer");
-    const canvas = layer.parentElement!;
-    const before = layer.style.transform;
-    fireEvent.pointerDown(target(), { button: 1, clientX: 200, clientY: 200, pointerId: 1 });
-    fireEvent.pointerMove(canvas, { clientX: 260, clientY: 240, pointerId: 1 });
-    fireEvent.pointerUp(canvas, { button: 1, clientX: 260, clientY: 240, pointerId: 1 });
-    expect(layer.style.transform).not.toBe(before);
-
-    fireEvent.pointerMove(target(), { clientX: 340, clientY: 300, pointerId: 1 });
-    expect(document.querySelector("[data-dragging]")).toBeNull();
-    fireEvent.pointerUp(target(), { button: 0, clientX: 340, clientY: 300, pointerId: 1 });
+    const before = plan();
+    const [x, y] = hand.spotOf(id!);
+    hand.drag([x, y], [x + 0.4, y + 0.3], { button: 1 });
+    expect(plan()).not.toBe(before);
+    fireEvent.pointerMove(picture(), { ...hand.at(x + 1, y + 1), pointerId: 1 });
     await flush();
+    expect(screen.queryByTestId("dock-card")).toBeNull();
     expect(roomMapSaves()).toEqual([]);
   });
 
-  it.each(kinds)("picks %s with the right button, for its menu, and drags nothing", async (_what, target) => {
+  it.each(kinds)("opens the menu on %s with the right button, and drags nothing", async (_what, id) => {
     stored(room, { lastHueAreaId: area });
     await renderEditor();
     await flush();
-    fireEvent.pointerDown(target(), { button: 2, clientX: 200, clientY: 200, pointerId: 1 });
+    const [x, y] = hand.spotOf(id!);
+    hand.drag([x, y], [x + 0.4, y + 0.3], { button: 2 });
+    expect(screen.queryByRole("menu")).toBeNull();
+    hand.drag([x + 0.4, y + 0.3], [x, y], { button: 2 });
+    hand.press(x, y, { button: 2 });
+    // A Hue light has nothing to copy, turn or delete, so its card alone.
+    expect(screen.queryAllByRole("menu")).toHaveLength(id === "hue-0" ? 0 : 1);
     expect(screen.getByTestId("dock-card")).toBeInTheDocument();
-    fireEvent.pointerMove(target(), { clientX: 340, clientY: 300, pointerId: 1 });
-    fireEvent.pointerUp(target(), { button: 2, clientX: 340, clientY: 300, pointerId: 1 });
     await flush();
     expect(roomMapSaves()).toEqual([]);
   });
 });
 
-describe("RoomMapEditor — a wall dragged", () => {
-  const zone = { id: "z", name: "Sofa", entertainmentAreaId: "", centerX: 0, centerY: 0, centerZ: 0, scaleX: 0.4, scaleY: 0.5, scaleZ: 0.8, channelIndices: [0, 1] };
-  const light = (channelIndex: number, x: number) => ({ channelIndex, x: x * 0.4, y: 0, z: 0, zoneId: "z", zoneRelativePosition: { x, y: 0, z: 0 } });
-  const room = { furniture: [SOFA], zones: [zone], hueChannels: [light(0, -0.95), light(1, 0.95)] };
-  const wall = () => screen.getByTestId("room-wall-right");
-  const press = () => fireEvent.pointerDown(wall(), { button: 0, clientX: 500, clientY: 200, pointerId: 1 });
-  const pull = (clientX: number) => fireEvent.pointerMove(wall(), { clientX, clientY: 200, pointerId: 1 });
-
-  // Out 3 m the zone is no cube until it is made one, and its lights leave it; back, none of that was undone.
+/** Pieces and lights move in the flat picture, and nothing else ever does. */
+describe("RoomMapEditor — what the flat picture leaves where it is", () => {
   it.each([
-    ["Esc", () => fireEvent.keyDown(window, { key: "Escape" })],
-    ["the drag itself", () => pull(500)],
-  ])("leaves its Hue zones and their lights as they were when %s takes it back", async (_how, back) => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    stored(room);
-    const { root } = await renderEditor();
-    press();
-    pull(900);
-    await pause(GESTURE_COALESCE_MS);
-    expect(lastSave()!.dimensions.widthMeters).toBeGreaterThan(7);
-    expect(lastSave()!.zones).not.toEqual(room.zones);
-
-    back();
-    fireEvent.pointerUp(wall(), { pointerId: 1 });
-    await pause(GESTURE_COALESCE_MS);
-    expect(lastSave()).toMatchObject({ dimensions: { widthMeters: 5 }, ...room });
-    const saves = roomMapSaves().length;
-    undoKey(root);
-    await pause(GESTURE_COALESCE_MS);
-    expect(roomMapSaves()).toHaveLength(saves);
-  });
-
-  it("is one undo step however long it rests on the way", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    stored({ furniture: [SOFA] });
-    const { root } = await renderEditor();
-    press();
-    pull(560);
-    await pause(2 * GESTURE_COALESCE_MS);
-    pull(620);
-    fireEvent.pointerUp(wall(), { pointerId: 1 });
-    await pause(GESTURE_COALESCE_MS);
-    undoKey(root);
-    await pause(GESTURE_COALESCE_MS);
-    expect(lastSave()!.dimensions.widthMeters).toBe(5);
-  });
-
-  it.each([
-    ["an inner wall", "room-wall-3", { clientX: 440, clientY: 200 }, { clientX: 400, clientY: 200 }],
-    ["the shape's grip", "room-shape-grip", { clientX: 100, clientY: 200 }, { clientX: 100, clientY: -200 }],
-  ])("is one undo step for %s too", async (_what, handle, first, then) => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    const L = [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 2 }, { x: 3, y: 2 }, { x: 3, y: 4 }, { x: 0, y: 4 }];
-    stored({ footprint: L });
-    const { root } = await renderEditor();
-    const grip = () => screen.getByTestId(handle);
-    fireEvent.pointerDown(grip(), { button: 0, clientX: 500, clientY: 200, pointerId: 1 });
-    fireEvent.pointerMove(grip(), { ...first, pointerId: 1 });
-    await pause(2 * GESTURE_COALESCE_MS);
-    const resting = lastSave()!.footprint;
-    fireEvent.pointerMove(grip(), { ...then, pointerId: 1 });
-    fireEvent.pointerUp(grip(), { pointerId: 1 });
-    await pause(GESTURE_COALESCE_MS);
-    expect(lastSave()!.footprint).not.toEqual(resting);
-    undoKey(root);
-    await pause(GESTURE_COALESCE_MS);
-    expect(lastSave()!.footprint).toEqual(L);
-  });
-});
-
-describe("RoomMapEditor — a piece the user adds comes in", () => {
-  const landing = () => document.querySelectorAll('[class*="landing"]');
-  const pieces = () => document.querySelectorAll("[data-furniture-id]");
-  const duplicate = async (root: HTMLElement) => {
-    fireEvent.keyDown(root, { key: "d", code: "KeyD", ctrlKey: true });
-    await flush();
-  };
-
-  it("draws a stored room at once", async () => {
-    stored({ furniture: [SOFA], tvAnchor: { x: 1, y: 0.2, width: 1.2, height: 0.1 } });
+    ["a strip", { usbStrips: [{ stripId: "s1", startX: 1, startY: 1, endX: 3, endY: 1, ledCount: 60 }] }, "usb-s1"],
+    ["a picture", { structures: [{ id: "p", kind: "picture" as const, x: 3, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 }] }, "picture-p"],
+    ["a window", { structures: [{ id: "w", kind: "window" as const, x: 3, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 }] }, "window-w"],
+    ["a locked piece", { furniture: [{ ...SOFA, locked: true }] }, "furniture-sofa"],
+  ])("picks %s on a press, and a drag of it does nothing", async (_what, map, id) => {
+    stored({ furniture: [SOFA], ...map });
     await renderEditor();
-    expect(pieces()).toHaveLength(1);
-    expect(landing()).toHaveLength(0);
+    const [x, y] = hand.spotOf(id);
+    hand.drag([x, y], [x + 0.5, y + 0.5]);
+    await flush();
+    expect(screen.queryByTestId("dock-card")).toBeNull();
+    hand.press(x, y);
+    expect(screen.getByTestId("dock-card")).toBeInTheDocument();
+    expect(roomMapSaves()).toEqual([]);
   });
 
-  it("scales the drawing of a duplicate alone, its box in place and carried from the first frame", async () => {
+  it("has no handle on a picked piece, no walls to pull and no notch to cut", async () => {
     stored({ furniture: [SOFA] });
-    const { root } = await renderEditor();
-    const sofa = canvasSofa();
-    fireEvent.pointerDown(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
-    fireEvent.pointerUp(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
-    await duplicate(root);
-
-    expect(pieces()).toHaveLength(2);
-    expect(landing()).toHaveLength(1);
-    const added = landing()[0]!.closest<HTMLElement>("[data-furniture-id]")!;
-    expect(added.dataset.furnitureId).not.toBe("sofa");
-    expect(added.className).not.toMatch(/landing/);
-    expect(added.style.transform).toBe("rotate(0deg)");
-
-    fireEvent.pointerDown(added, { clientX: 100, clientY: 100, pointerId: 1 });
-    fireEvent.pointerMove(added, { clientX: 180, clientY: 100, pointerId: 1 });
-    fireEvent.pointerUp(added, { clientX: 180, clientY: 100, pointerId: 1 });
+    await renderEditor();
+    hand.pick("furniture-sofa");
+    expect(screen.getByTestId("selection-frame")).toBeInTheDocument();
+    expect(document.querySelector('[data-testid^="frame-"], [data-testid^="gap-"]')).toBeNull();
+    fireEvent.doubleClick(picture(), hand.at(0, 2));
+    hand.drag([5, 2], [6, 2]);
     await flush();
-    const saves = roomMapSaves();
-    expect(saves[saves.length - 1]!.furniture[1]!.x).toBeCloseTo(saves[saves.length - 2]!.furniture[1]!.x + 1, 10);
-  });
-
-  it("plays once: not again when its drawing has landed, nor when undo or redo draws it", async () => {
-    stored({ furniture: [SOFA] });
-    const { root } = await renderEditor();
-    const sofa = canvasSofa();
-    fireEvent.pointerDown(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
-    fireEvent.pointerUp(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
-    await duplicate(root);
-    fireEvent.animationEnd(landing()[0]!);
-    expect(landing()).toHaveLength(0);
-
-    fireEvent.keyDown(root, { key: "z", code: "KeyZ", ctrlKey: true });
-    await flush();
-    expect(pieces()).toHaveLength(1);
-    fireEvent.keyDown(root, { key: "Z", code: "KeyZ", ctrlKey: true, shiftKey: true });
-    await flush();
-    expect(pieces()).toHaveLength(2);
-    expect(landing()).toHaveLength(0);
-  });
-});
-
-describe("a TV and a strip the user adds", () => {
-  const landing = () => document.querySelectorAll('[class*="landing"]');
-
-  it("scale their drawing, not what takes the pointer", () => {
-    const shared = { pxPerMeter: 100, selected: true, added: true, onSelect: () => {}, onChange: () => {} };
-    const tv = render(<TvAnchorObject {...shared} placement={{ x: 1, y: 0.2, width: 1.2, height: 0.1 }} gridStepPx={50} snapEnabled={false} />);
-    expect(landing()).toHaveLength(1);
-    expect(tv.container.querySelector('[data-object-id="tv"]')!.className).not.toMatch(/landing/);
-    tv.unmount();
-
-    render(<UsbStripObject {...shared} placement={{ stripId: "s", startX: 1, startY: 1, endX: 3, endY: 1, ledCount: 60 }} />);
-    expect(landing()).toHaveLength(1);
-    expect(landing()[0]!.querySelectorAll("line")).toHaveLength(0);
+    expect(roomMapSaves()).toEqual([]);
   });
 });
 
@@ -432,9 +276,7 @@ describe("RoomMapEditor — a held arrow key is one undo step and one save", () 
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     stored({ furniture: [SOFA] });
     const { root } = await renderEditor();
-    const sofa = canvasSofa();
-    fireEvent.pointerDown(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
-    fireEvent.pointerUp(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    hand.pick("furniture-sofa");
     expect(roomMapSaves()).toHaveLength(0);
 
     fireEvent.keyDown(root, { key: "ArrowRight" });
@@ -464,9 +306,9 @@ describe("RoomMapEditor — a held arrow key is one undo step and one save", () 
   });
 });
 
-describe("RoomMapEditor — the zones the plan outlines", () => {
+describe("RoomMapEditor — the zones outlined", () => {
   const zone = (id: string, entertainmentAreaId: string, centerX: number) => ({ id, name: id, entertainmentAreaId, centerX, centerY: 0, centerZ: 0, scaleX: 0.2, scaleY: 0.25, scaleZ: 0.4, channelIndices: [] });
-  const outlines = () => [...document.querySelectorAll<HTMLElement>("div")].filter((el) => el.style.zIndex === "17").map((el) => el.style.left);
+  const outlines = () => [...document.querySelectorAll<SVGRectElement>("[data-flat-zone]")].map((el) => el.dataset.flatZone);
   const show = async (shown: boolean) => {
     const bound = { channelIndex: 0, x: 0, y: 0, z: 0, entertainmentAreaId: "a", label: "Lamp", zoneId: "far", zoneRelativePosition: { x: 0, y: 0, z: 0 } };
     stored(
@@ -480,8 +322,10 @@ describe("RoomMapEditor — the zones the plan outlines", () => {
   // The 3D room and the dock show the area's alone, and another area's box cannot be picked.
   it("are the shown area's alone, though a light bound to another's still stands in it", async () => {
     await show(true);
-    expect(outlines()).toEqual(["60px"]);
-    expect(screen.getByRole("button", { name: "Lamp" }).parentElement!.style.left).toBe("300px");
+    expect(outlines()).toEqual(["near"]);
+    // Where the other area's box has it, a quarter of the room from the wall.
+    const { clientX } = hand.at(3.75, 2);
+    expect(Number.parseFloat(screen.getByRole("button", { name: "Lamp" }).style.left)).toBeCloseTo(clientX - hand.at(0, 0).clientX, 0);
   });
 
   it("are none with the zones switched off", async () => {
@@ -525,29 +369,19 @@ describe("RoomMapEditor — a light set on what is under it", () => {
     stored({ furniture: [DESK], zones: [zone], hueChannels: [lamp(0)] }, { lastHueAreaId: area, roomMapShowHueZones: true });
     await renderEditor();
     await flush();
-    const press = { clientX: 300, clientY: 300, pointerId: 1 };
-    fireEvent.pointerDown(dot(), { ...press, button: 0 });
-    fireEvent.pointerMove(dot(), { ...press, clientX: 380 });
-    fireEvent.pointerUp(dot(), { ...press, clientX: 380 });
+    hand.drag([1.5, 2], [2.5, 2]);
     await flush();
     expect(lastSave()!.hueChannels[0]!.zoneId).toBe("z");
     expect(heightOf(lastSave()!)).toBeCloseTo(DESK_TOP, 6);
   });
 
-  // Forgetting a bridge keeps the lights of every area on the map with none of them the one shown.
-  it("moves the light dragged, not another area's with its number, and keeps its height over bare floor", async () => {
-    const onDesk = { ...lamp(DESK_TOP), x: 0, label: "Desk lamp" };
-    const high = { ...lamp(1.6), x: -0.8, y: 0.6, entertainmentAreaId: "area-a", label: "High lamp" };
-    stored({ furniture: [DESK], hueChannels: [onDesk, high] });
+  it("keeps the height it has over bare floor", async () => {
+    const high = { ...lamp(1.6), x: -0.8, y: 0.6 };
+    stored({ furniture: [DESK], hueChannels: [high] });
     await renderEditor();
-    const dragged = screen.getByRole("button", { name: "High lamp" });
-    const press = { clientX: 300, clientY: 300, pointerId: 1 };
-    fireEvent.pointerDown(dragged, { ...press, button: 0 });
-    fireEvent.pointerMove(dragged, { ...press, clientX: 340 });
-    fireEvent.pointerUp(dragged, { ...press, clientX: 340 });
+    hand.drag([0.5, 0.8], [0.9, 0.8]);
     await flush();
-    const [desk, moved] = lastSave()!.hueChannels;
-    expect(desk).toEqual(onDesk);
+    const [moved] = lastSave()!.hueChannels;
     expect(moved!.x).toBeGreaterThan(high.x);
     expect(moved!.z).toBe(high.z);
   });
@@ -595,7 +429,6 @@ describe("RoomMapEditor — stepping a typed position is one undo step and one s
     );
     const { root } = await renderEditor();
     await flush();
-    // The light's dot on the plan.
     fireEvent.click(screen.getByRole("button", { name: "Lamp B" }));
 
     fireEvent.click(screen.getByTestId("dock-more"));
@@ -659,9 +492,7 @@ describe("RoomMapEditor — a desk's shape and legs are an undo step each", () =
     const main = { id: "main", type: "table" as const, variant: "desk" as const, x: 1.6, y: 0, width: 1.4, height: 0.7, label: "Main" };
     stored({ furniture: [side, main] });
     const { root } = await renderEditor();
-    const desk = root.querySelector<HTMLElement>("[data-furniture-id=main]")!;
-    fireEvent.pointerDown(desk, { button: 0, clientX: 0, clientY: 0, pointerId: 1 });
-    fireEvent.pointerUp(desk, { clientX: 0, clientY: 0, pointerId: 1 });
+    hand.pick("furniture-main");
     await flush();
     const pick = (testId: string, name: string) => {
       fireEvent.click(screen.getByTestId(testId));
@@ -673,66 +504,42 @@ describe("RoomMapEditor — a desk's shape and legs are an undo step each", () =
       fireEvent.keyDown(root, { key: "z", code: "KeyZ", metaKey: true });
       await flush();
     };
-    const drawn = () => [...root.querySelectorAll<HTMLElement>("[data-furniture-id]")].map((el) => el.dataset.furnitureId).sort();
+    const desks = () => ["main", "side"].filter((id) => drawn(`furniture-${id}`));
 
     pick("desk-shape", "roomMap:inspector.deskJoins");
-    expect(drawn()).toEqual(["main"]);
+    expect(desks()).toEqual(["main"]);
     pick("desk-legs", "roomMap:inspector.deskLegs.wood");
     pick("desk-legs", "roomMap:inspector.deskLegs.lift");
     await undo();
     expect(screen.getByTestId("desk-legs")).toHaveAccessibleName(/deskLegs\.wood$/);
     await undo();
     expect(screen.getByTestId("desk-legs")).toHaveAccessibleName(/deskLegs\.frame$/);
-    expect(drawn()).toEqual(["main"]);
+    expect(desks()).toEqual(["main"]);
     await undo();
-    expect(drawn()).toEqual(["main", "side"]);
+    expect(desks()).toEqual(["main", "side"]);
     await flush();
     expect(roomMapSaves().pop()?.furniture).toEqual([side, main]);
   });
 });
 
-describe("canvas objects are memoised", () => {
-  // The editor keeps their callbacks stable so a pan commit re-renders none of
-  // them; that is worth nothing if the components themselves are not memos.
-  it.each([
-    ["FurnitureObject", FurnitureObject],
-    ["TvAnchorObject", TvAnchorObject],
-    ["UsbStripObject", UsbStripObject],
-    ["HueChannelOverlay", HueChannelOverlay],
-  ])("%s", (_name, component) => {
-    expect((component as unknown as { $$typeof: symbol }).$$typeof).toBe(Symbol.for("react.memo"));
-  });
-});
-
 describe("RoomMapEditor — several pieces at once", () => {
   const CHAIR = { id: "chair", type: "chair" as const, x: 3, y: 2, width: 0.6, height: 0.6, label: "Chair" };
-  const piece = (id: string) => document.querySelector(`[data-furniture-id="${id}"]`) as HTMLElement;
-  const press = (id: string, shiftKey = false) => {
-    fireEvent.pointerDown(piece(id), { clientX: 100, clientY: 100, pointerId: 1, shiftKey });
-    fireEvent.pointerUp(piece(id), { clientX: 100, clientY: 100, pointerId: 1, shiftKey });
-  };
+  const press = (id: string, shiftKey = false) => hand.pick(`furniture-${id}`, shiftKey);
+  const by = (id: string) => drawn(id)!.style.transform;
+  const grouped = (id: string) => drawn(`furniture-${id}`)!.querySelector('[class*="grouped"]') !== null;
+  /** The sofa taken 0.8 m right by its middle. */
+  const carry = (up = true) => hand.drag([1.5, 2.5], [2.3, 2.5], { up });
+  const letGo = () => fireEvent.pointerUp(picture(), { ...hand.at(2.3, 2.5), pointerId: 1, altKey: true });
 
   it("moves every piece ⇧-clicked into the selection with one drag, as one save", async () => {
     stored({ furniture: [SOFA, CHAIR] });
     await renderEditor();
-    fireEvent.pointerDown(piece("sofa"), { clientX: 100, clientY: 100, pointerId: 1 });
-    fireEvent.pointerUp(piece("sofa"), { clientX: 100, clientY: 100, pointerId: 1 });
-    fireEvent.pointerDown(piece("chair"), { clientX: 300, clientY: 100, pointerId: 2, shiftKey: true });
-    fireEvent.pointerUp(piece("chair"), { clientX: 300, clientY: 100, pointerId: 2, shiftKey: true });
+    press("sofa");
+    press("chair", true);
+    carry();
     await flush();
-
-    fireEvent.pointerDown(piece("sofa"), { clientX: 100, clientY: 100, pointerId: 3 });
-    fireEvent.pointerMove(piece("sofa"), { clientX: 180, clientY: 100, pointerId: 3, altKey: true });
-    fireEvent.pointerUp(piece("sofa"), { clientX: 180, clientY: 100, pointerId: 3, altKey: true });
-    await flush();
-
-    const saves = roomMapSaves();
-    const last = saves[saves.length - 1];
     expect(roomMapSaves()).toHaveLength(1);
-    const sofa = last?.furniture.find((f) => f.id === "sofa");
-    const chair = last?.furniture.find((f) => f.id === "chair");
-    expect(sofa!.x - SOFA.x).toBeCloseTo(chair!.x - CHAIR.x);
-    expect(sofa!.x).toBeGreaterThan(SOFA.x);
+    expect(lastSave()!.furniture.map((f) => f.x)).toEqual([expect.closeTo(1.8), expect.closeTo(3.8)]);
   });
 
   // A desk dragged with its monitor and its strip left both behind: only furniture grouped.
@@ -742,22 +549,14 @@ describe("RoomMapEditor — several pieces at once", () => {
     const FAR = { stripId: "s2", startX: 0, startY: 3, endX: 1, endY: 3, ledCount: 60 };
     stored({ furniture: [SOFA], tvAnchor: TV, usbStrips: [STRIP, FAR] });
     await renderEditor();
-    const tv = document.querySelector('[data-object-id="tv"]') as HTMLElement;
-    fireEvent.pointerDown(piece("sofa"), { clientX: 100, clientY: 100, pointerId: 1 });
-    fireEvent.pointerUp(piece("sofa"), { clientX: 100, clientY: 100, pointerId: 1 });
-    fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
-    fireEvent.pointerDown(tv, { clientX: 200, clientY: 20, pointerId: 2 });
-    fireEvent.pointerUp(tv, { clientX: 200, clientY: 20, pointerId: 2 });
-    fireEvent.keyUp(window, { key: "Shift", shiftKey: false });
+    press("sofa");
+    fireEvent.click(screen.getByTestId("dock-objects"));
     await flush();
-
-    fireEvent.pointerDown(piece("sofa"), { clientX: 100, clientY: 100, pointerId: 3 });
-    fireEvent.pointerMove(piece("sofa"), { clientX: 180, clientY: 100, pointerId: 3, altKey: true });
-    fireEvent.pointerUp(piece("sofa"), { clientX: 180, clientY: 100, pointerId: 3, altKey: true });
+    fireEvent.click(within(screen.getByRole("dialog", { name: "roomMap:dock.objects" })).getByRole("button", { name: "roomMap:objectPanel.tvLabel" }), { shiftKey: true });
     await flush();
-
-    const saves = roomMapSaves();
-    const last = saves[saves.length - 1]!;
+    carry();
+    await flush();
+    const last = lastSave()!;
     const moved = last.furniture[0]!.x - SOFA.x;
     expect(moved).toBeGreaterThan(0);
     expect(last.tvAnchor!.x - TV.x).toBeCloseTo(moved);
@@ -774,25 +573,12 @@ describe("RoomMapEditor — several pieces at once", () => {
     );
     await renderEditor();
     await flush();
-    fireEvent.pointerDown(piece("sofa"), { clientX: 100, clientY: 100, pointerId: 1 });
-    fireEvent.pointerUp(piece("sofa"), { clientX: 100, clientY: 100, pointerId: 1 });
-    const dot = screen.getByRole("button", { name: "Lamp B" });
-    const strip = document.querySelector('[data-object-id="usb-s1"] line') as Element;
-    fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
-    for (const [target, pointerId] of [[dot, 2], [strip, 3]] as const) {
-      fireEvent.pointerDown(target, { clientX: 200, clientY: 200, pointerId, shiftKey: true });
-      fireEvent.pointerUp(target, { clientX: 200, clientY: 200, pointerId, shiftKey: true });
-      fireEvent.click(target, { detail: 1, shiftKey: true });
-    }
-    fireEvent.keyUp(window, { key: "Shift", shiftKey: false });
+    press("sofa");
+    hand.pick("hue-0", true);
+    hand.pick("usb-s1", true);
+    carry();
     await flush();
-
-    fireEvent.pointerDown(piece("sofa"), { clientX: 100, clientY: 100, pointerId: 4 });
-    fireEvent.pointerMove(piece("sofa"), { clientX: 180, clientY: 100, pointerId: 4, altKey: true });
-    fireEvent.pointerUp(piece("sofa"), { clientX: 180, clientY: 100, pointerId: 4, altKey: true });
-    await flush();
-    const saves = roomMapSaves();
-    const last = saves[saves.length - 1]!;
+    const last = lastSave()!;
     expect(last.furniture[0]!.x).toBeGreaterThan(SOFA.x);
     expect(last.hueChannels[0]!.x).toBeGreaterThan(0.5);
     expect(last.usbStrips[0]!.startX).toBeGreaterThan(STRIP.startX);
@@ -802,22 +588,16 @@ describe("RoomMapEditor — several pieces at once", () => {
   it("takes a house lamp in the selection along, on the way and as it lands", async () => {
     stored({ furniture: [SOFA, CHAIR], structures: [{ id: "lamp", kind: "light", x: 2, y: 1, fixture: "pendant" }] });
     await renderEditor();
-    const lamp = document.querySelector<HTMLElement>('[data-object-id="decor-lamp"]')!;
-    fireEvent.pointerDown(piece("sofa"), { clientX: 100, clientY: 100, pointerId: 1 });
-    fireEvent.pointerUp(piece("sofa"), { clientX: 100, clientY: 100, pointerId: 1 });
-    for (const [target, pointerId] of [[lamp, 2], [piece("chair"), 3]] as const) {
-      fireEvent.pointerDown(target, { clientX: 200, clientY: 100, pointerId, shiftKey: true });
-      fireEvent.pointerUp(target, { clientX: 200, clientY: 100, pointerId, shiftKey: true });
-    }
+    press("sofa");
+    hand.pick("decor-lamp", true);
+    press("chair", true);
+    carry(false);
+    expect(by("furniture-chair")).not.toBe("");
+    expect(by("decor-lamp").startsWith(by("furniture-chair"))).toBe(true);
+    letGo();
     await flush();
-    fireEvent.pointerDown(piece("sofa"), { clientX: 100, clientY: 100, pointerId: 4 });
-    fireEvent.pointerMove(piece("sofa"), { clientX: 180, clientY: 100, pointerId: 4, altKey: true });
-    expect(piece("chair").style.translate).not.toBe("");
-    expect(lamp.style.translate).toBe(piece("chair").style.translate);
-    fireEvent.pointerUp(piece("sofa"), { clientX: 180, clientY: 100, pointerId: 4, altKey: true });
-    await flush();
-    expect(lamp.style.translate).toBe("");
-    const last = roomMapSaves()[roomMapSaves().length - 1]!;
+    expect(by("decor-lamp")).toBe("");
+    const last = lastSave()!;
     const moved = last.furniture[0]!.x - SOFA.x;
     expect(moved).toBeGreaterThan(0);
     expect((last.structures![0] as { x: number }).x).toBeCloseTo(2 + moved);
@@ -827,17 +607,14 @@ describe("RoomMapEditor — several pieces at once", () => {
     const DESK = { id: "desk", type: "table" as const, variant: "desk" as const, x: 1.8, y: 0, width: 1.4, height: 0.7 };
     stored({ furniture: [DESK, CHAIR], tvAnchor: { x: 2.2, y: 0.115, width: 0.598, height: 0.05, screenKind: "monitor" } });
     await renderEditor();
-    press("desk");
+    hand.press(1.95, 0.5);
     press("chair", true);
+    hand.drag([3.3, 2.3], [3.9, 2.3], { up: false });
+    expect(by("furniture-desk")).not.toBe("");
+    expect(by("tv")).toBe(by("furniture-desk"));
+    fireEvent.pointerUp(picture(), { ...hand.at(3.9, 2.3), pointerId: 1, altKey: true });
     await flush();
-    const screenThere = document.querySelector<HTMLElement>('[data-object-id="tv"]')!;
-    fireEvent.pointerDown(piece("chair"), { clientX: 100, clientY: 100, pointerId: 4 });
-    fireEvent.pointerMove(piece("chair"), { clientX: 180, clientY: 100, pointerId: 4, altKey: true });
-    expect(piece("desk").style.translate).not.toBe("");
-    expect(screenThere.style.translate).toBe(piece("desk").style.translate);
-    fireEvent.pointerUp(piece("chair"), { clientX: 180, clientY: 100, pointerId: 4, altKey: true });
-    await flush();
-    const last = roomMapSaves()[roomMapSaves().length - 1]!;
+    const last = lastSave()!;
     expect(last.furniture[0]!.x).toBeGreaterThan(DESK.x);
     expect(last.tvAnchor!.x - 2.2).toBeCloseTo(last.furniture[0]!.x - DESK.x);
   });
@@ -848,11 +625,23 @@ describe("RoomMapEditor — several pieces at once", () => {
     press("sofa");
     press("chair", true);
     press("stool", true);
+    carry(false);
+    expect([by("furniture-chair") !== "", by("furniture-stool")]).toEqual([true, ""]);
+    letGo();
+  });
+
+  it("puts them all back on Escape in the middle of a drag, with nothing written", async () => {
+    stored({ furniture: [SOFA, CHAIR] });
+    await renderEditor();
+    press("sofa");
+    press("chair", true);
+    carry(false);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect([by("furniture-sofa"), by("furniture-chair")]).toEqual(["", ""]);
+    letGo();
     await flush();
-    fireEvent.pointerDown(piece("sofa"), { clientX: 100, clientY: 100, pointerId: 4 });
-    fireEvent.pointerMove(piece("sofa"), { clientX: 180, clientY: 100, pointerId: 4, altKey: true });
-    expect([piece("chair").style.translate !== "", piece("stool").style.translate]).toEqual([true, ""]);
-    fireEvent.pointerUp(piece("sofa"), { clientX: 180, clientY: 100, pointerId: 4, altKey: true });
+    expect(roomMapSaves()).toEqual([]);
+    expect(screen.getByTestId("dock-card-name")).toHaveTextContent("roomMap:dock.groupSelected");
   });
 
   // The rest of the group went with it, and only the one taken away stayed selected.
@@ -862,14 +651,22 @@ describe("RoomMapEditor — several pieces at once", () => {
     press("sofa");
     press("chair", true);
     press("stool", true);
-    await flush();
-    expect(piece("sofa").className).toMatch(/grouped/);
+    expect(["sofa", "chair", "stool"].map(grouped)).toEqual([true, true, true]);
     press("stool", true);
-    await flush();
     expect(screen.getByTestId("dock-card-name")).toHaveTextContent("roomMap:dock.groupSelected");
-    expect(piece("chair")).toHaveAttribute("data-selected");
-    expect(piece("sofa").className).toMatch(/grouped/);
-    expect(piece("stool").className).not.toMatch(/grouped/);
+    expect(["sofa", "chair", "stool"].map(grouped)).toEqual([true, true, false]);
+  });
+
+  it("picks with a box on the floor what lies in it, and with ⇧ adds to what was picked", async () => {
+    stored({ furniture: [SOFA, CHAIR, { ...CHAIR, id: "stool", x: 0, y: 0 }] });
+    await renderEditor();
+    hand.drag([0.8, 1.8], [3.8, 3.2], { up: false });
+    expect(screen.getByTestId("flat-box")).toBeInTheDocument();
+    fireEvent.pointerUp(picture(), { ...hand.at(3.8, 3.2), pointerId: 1 });
+    expect(screen.queryByTestId("flat-box")).toBeNull();
+    expect(["sofa", "chair", "stool"].map(grouped)).toEqual([true, true, false]);
+    hand.drag([1, 1], [-0.2, -0.2], { shiftKey: true });
+    expect(["sofa", "chair", "stool"].map(grouped)).toEqual([true, true, true]);
   });
 
   it("moves them all with the arrows as far as the first wall, a held key one step to undo", async () => {
@@ -877,8 +674,7 @@ describe("RoomMapEditor — several pieces at once", () => {
     const { root } = await renderEditor();
     press("sofa");
     press("chair", true);
-    await flush();
-    const at = () => roomMapSaves()[roomMapSaves().length - 1]!.furniture.map((f) => [f.x, f.y]);
+    const at = () => lastSave()!.furniture.map((f) => [f.x, f.y]);
     fireEvent.keyDown(root, { key: "ArrowRight" });
     for (let i = 0; i < 3; i++) fireEvent.keyDown(root, { key: "ArrowRight", repeat: true });
     fireEvent.keyDown(root, { key: "ArrowRight", shiftKey: true, repeat: true });
@@ -890,29 +686,51 @@ describe("RoomMapEditor — several pieces at once", () => {
     expect(at()).toEqual([[1, 2], [3, 2]]);
   });
 
+  it("turns them round their middle with R and copies them with ⌘D, each press one step to undo", async () => {
+    stored({ furniture: [SOFA, CHAIR] });
+    const { root } = await renderEditor();
+    press("sofa");
+    press("chair", true);
+    const key = async (init: KeyboardEventInit) => {
+      fireEvent.keyDown(root, init);
+      await flush();
+    };
+    const settled = () => act(async () => new Promise((resolve) => setTimeout(resolve, GESTURE_COALESCE_MS + 50)));
+    await key({ key: "r", shiftKey: true });
+    for (let i = 0; i < 2; i++) await key({ key: "r", repeat: true });
+    await settled();
+    expect(lastSave()!.furniture.map((f) => f.rotation)).toEqual([120, 120]);
+    expect(["sofa", "chair"].map(grouped)).toEqual([true, true]);
+    await key({ key: "z", code: "KeyZ", ctrlKey: true });
+    expect(lastSave()!.furniture.map((f) => [f.x, f.y, f.rotation ?? 0])).toEqual([[1, 2, 0], [3, 2, 0]]);
+    await key({ key: "d", ctrlKey: true });
+    await key({ key: "d", ctrlKey: true, repeat: true });
+    const copies = lastSave()!.furniture.slice(2);
+    expect(copies).toHaveLength(2);
+    expect([copies[1]!.x - copies[0]!.x, copies[1]!.y - copies[0]!.y]).toEqual([expect.closeTo(2), expect.closeTo(0)]);
+    expect(["sofa", "chair", ...copies.map((f) => f.id)].map(grouped)).toEqual([false, false, true, true]);
+    await key({ key: "z", code: "KeyZ", ctrlKey: true });
+    expect(lastSave()!.furniture).toHaveLength(2);
+  });
+
   it("opens no menu for the selection on a right-click on empty ground", async () => {
     stored({ furniture: [SOFA] });
     await renderEditor();
-    fireEvent.pointerDown(piece("sofa"), { clientX: 100, clientY: 100, pointerId: 1 });
-    fireEvent.pointerUp(piece("sofa"), { clientX: 100, clientY: 100, pointerId: 1 });
-    fireEvent.contextMenu(screen.getByTestId("room-map-object-layer"));
+    press("sofa");
+    hand.press(4, 0.5, { button: 2 });
     expect(screen.queryByRole("menu")).toBeNull();
-    fireEvent.contextMenu(piece("sofa"));
+    hand.press(1.5, 2.5, { button: 2 });
     expect(screen.getByRole("menu")).toBeInTheDocument();
   });
 
   it("deletes the whole selection with Delete", async () => {
     stored({ furniture: [SOFA, CHAIR] });
     const { root } = await renderEditor();
-    fireEvent.pointerDown(piece("sofa"), { clientX: 100, clientY: 100, pointerId: 1 });
-    fireEvent.pointerUp(piece("sofa"), { clientX: 100, clientY: 100, pointerId: 1 });
-    fireEvent.pointerDown(piece("chair"), { clientX: 300, clientY: 100, pointerId: 2, shiftKey: true });
-    fireEvent.pointerUp(piece("chair"), { clientX: 300, clientY: 100, pointerId: 2, shiftKey: true });
-    await flush();
+    press("sofa");
+    press("chair", true);
     fireEvent.keyDown(root, { key: "Delete", code: "Delete" });
     await flush();
-    const saves = roomMapSaves();
-    expect(saves[saves.length - 1]?.furniture).toEqual([]);
+    expect(lastSave()?.furniture).toEqual([]);
   });
 });
 
@@ -927,18 +745,39 @@ describe("RoomMapEditor — what stands on a desk and under it", () => {
       ],
     });
     await renderEditor();
-    expect([...document.querySelectorAll("[data-furniture-id]")].map((el) => el.getAttribute("data-furniture-id"))).toEqual(["desk", "speaker", "pc"]);
+    expect([...document.querySelectorAll<HTMLElement>("[data-flat]")].map((el) => el.dataset.flat)).toEqual(["furniture-desk", "furniture-speaker"]);
+    // Drawn as a mark over the desk, and taken by it.
+    hand.press(2.31, 0.325);
+    expect(screen.getByTestId("dock-card").textContent).toContain("0.22 × 0.45");
+  });
+});
+
+describe("RoomMapEditor — a desk carried by itself", () => {
+  it("takes along what stands on it, on the way and as it lands, in one step to undo", async () => {
+    const DESK = { id: "desk", type: "table" as const, variant: "desk" as const, x: 1.8, y: 0, width: 1.4, height: 0.7 };
+    const TV = { x: 2.2, y: 0.115, width: 0.598, height: 0.05, screenKind: "monitor" as const };
+    stored({ furniture: [DESK], tvAnchor: TV });
+    const { root } = await renderEditor();
+    hand.drag([1.95, 0.5], [2.75, 0.9], { up: false });
+    expect(drawn("furniture-desk")!.style.transform).not.toBe("");
+    expect(drawn("tv")!.style.transform).toBe(drawn("furniture-desk")!.style.transform);
+    fireEvent.pointerUp(picture(), { ...hand.at(2.75, 0.9), pointerId: 1, altKey: true });
+    await flush();
+    const landed = roomMapSaves().pop()!;
+    expect(landed.furniture[0]).toMatchObject({ x: expect.closeTo(2.6, 2), y: expect.closeTo(0.4, 2) });
+    expect(landed.tvAnchor!.x - TV.x).toBeCloseTo(landed.furniture[0]!.x - DESK.x, 2);
+    expect(landed.tvAnchor!.y - TV.y).toBeCloseTo(landed.furniture[0]!.y - DESK.y, 2);
+    fireEvent.keyDown(root, { key: "z", code: "KeyZ", ctrlKey: true });
+    await flush();
+    const back = roomMapSaves().pop()!;
+    expect([back.furniture[0], back.tvAnchor]).toEqual([expect.objectContaining({ x: 1.8, y: 0 }), expect.objectContaining({ x: 2.2, y: 0.115 })]);
   });
 });
 
 describe("RoomMapEditor — deleting several", () => {
   const CHAIR = { id: "chair", type: "chair" as const, x: 3, y: 2, width: 1, height: 1, label: "Seat" };
   const TABLE = { id: "table", type: "table" as const, x: 0, y: 0, width: 1, height: 1, label: "Bar", locked: true };
-  const piece = (id: string) => document.querySelector(`[data-furniture-id="${id}"]`) as HTMLElement;
-  const press = (id: string, shiftKey = false) => {
-    fireEvent.pointerDown(piece(id), { clientX: 100, clientY: 100, pointerId: 1, shiftKey });
-    fireEvent.pointerUp(piece(id), { clientX: 100, clientY: 100, pointerId: 1, shiftKey });
-  };
+  const press = (id: string, shiftKey = false) => hand.pick(`furniture-${id}`, shiftKey);
   const left = () => roomMapSaves()[roomMapSaves().length - 1]?.furniture.map((f) => f.id);
 
   // The card showed the last piece's bin, which took that one alone while Delete took them all.
@@ -948,7 +787,7 @@ describe("RoomMapEditor — deleting several", () => {
     [
       "the menu",
       () => {
-        fireEvent.contextMenu(piece("chair"));
+        hand.press(3.5, 2.5, { button: 2 });
         fireEvent.click(screen.getByRole("menuitem", { name: /dock\.deleteAll/ }));
       },
     ],
@@ -972,11 +811,7 @@ describe("RoomMapEditor — deleting several", () => {
 describe("RoomMapEditor — a house light", () => {
   const LAMP = { id: "dining", kind: "light" as const, x: 2, y: 2, fixture: "pendant" as const };
   const lamps = () => roomMapSaves()[roomMapSaves().length - 1]?.structures;
-  const lamp = () => document.querySelector('[data-object-id="decor-dining"]') as HTMLElement;
-  const press = () => {
-    fireEvent.pointerDown(lamp(), { clientX: 100, clientY: 100, pointerId: 1 });
-    fireEvent.pointerUp(lamp(), { clientX: 100, clientY: 100, pointerId: 1 });
-  };
+  const press = () => hand.pick("decor-dining");
 
   it("is deleted with the Delete key, and undo brings it back", async () => {
     stored({ structures: [LAMP] });
@@ -994,7 +829,7 @@ describe("RoomMapEditor — a house light", () => {
   it("is deleted from its right-click menu", async () => {
     stored({ structures: [LAMP] });
     await renderEditor();
-    fireEvent.contextMenu(lamp());
+    hand.press(...hand.spotOf("decor-dining"), { button: 2 });
     fireEvent.click(screen.getByRole("menuitem", { name: /contextMenu\.delete/ }));
     await flush();
     expect(lamps()).toEqual([]);
@@ -1046,11 +881,7 @@ describe("RoomMapEditor — the room's floor and walls", () => {
 
 describe("RoomMapEditor — a strip's points", () => {
   const DOOR = { stripId: "s1", startX: 1, startY: 0.5, corners: [{ x: 1, y: 0.5 }, { x: 2, y: 0.5 }], endX: 2, endY: 0.5, mountHeightMeters: 0, rises: [2, 2, 0], ledCount: 120 };
-  const point = (n: number) => document.querySelector(`[data-strip-point="${n}"]`) as Element;
-  const press = (el: Element) => {
-    fireEvent.pointerDown(el, { clientX: 200, clientY: 200, pointerId: 1, button: 0 });
-    fireEvent.pointerUp(el, { clientX: 200, clientY: 200, pointerId: 1 });
-  };
+  const pickStrip = () => hand.pick("usb-s1");
   const card = (label: string) => screen.queryByRole("spinbutton", { name: `roomMap:inspector.${label}` });
   const saved = async () => {
     await act(async () => {
@@ -1063,11 +894,11 @@ describe("RoomMapEditor — a strip's points", () => {
   it("sets a picked corner's height, one undo step, and lets go of the corner before the strip", async () => {
     stored({ usbStrips: [DOOR] });
     const { root } = await renderEditor();
-    press(point(0));
+    pickStrip();
     await flush();
     expect(card("heightLabel")).not.toBeNull();
-    press(point(0));
-    await flush();
+    fireEvent.keyDown(root, { key: "Enter" });
+    fireEvent.keyDown(root, { key: "Enter" });
     fireEvent.focus(card("usbCornerHeightLabel")!);
     fireEvent.change(card("usbCornerHeightLabel")!, { target: { value: "1.5" } });
     fireEvent.keyDown(card("usbCornerHeightLabel")!, { key: "Enter" });
@@ -1083,16 +914,14 @@ describe("RoomMapEditor — a strip's points", () => {
   it("deletes the picked corner, not the strip, and nothing for an end", async () => {
     stored({ usbStrips: [DOOR] });
     const { root } = await renderEditor();
-    press(point(3));
+    pickStrip();
     await flush();
-    press(point(3));
-    press(point(3));
-    await flush();
+    fireEvent.keyDown(root, { key: "Enter", shiftKey: true });
     expect(card("usbEndHeightLabel")).not.toBeNull();
     fireEvent.keyDown(root, { key: "Delete" });
-    expect(document.querySelectorAll("[data-strip-corner]")).toHaveLength(2);
-    press(point(3));
-    await flush();
+    expect(card("usbEndHeightLabel")).not.toBeNull();
+    fireEvent.keyDown(root, { key: "Enter", shiftKey: true });
+    expect(card("usbCornerHeightLabel")).not.toBeNull();
     fireEvent.keyDown(root, { key: "Delete" });
     // Held a little long, the key went on to the strip.
     fireEvent.keyDown(root, { key: "Delete", repeat: true });
@@ -1106,7 +935,7 @@ describe("RoomMapEditor — a strip's points", () => {
   it("goes from point to point with Enter and moves the one it is on with the arrows, one undo step held", async () => {
     stored({ usbStrips: [DOOR] });
     const { root } = await renderEditor();
-    press(point(0));
+    pickStrip();
     await flush();
     const key = (name: string, more = {}) => fireEvent.keyDown(root, { key: name, ...more });
     key("Enter");
@@ -1134,7 +963,7 @@ describe("RoomMapEditor — a strip's points", () => {
   it("goes to no point of a locked strip", async () => {
     stored({ usbStrips: [{ ...DOOR, locked: true }] });
     const { root } = await renderEditor();
-    press(point(0));
+    pickStrip();
     await flush();
     fireEvent.keyDown(root, { key: "Enter" });
     expect(card("heightLabel")).not.toBeNull();
@@ -1145,15 +974,11 @@ describe("RoomMapEditor — a strip's points", () => {
     const DESK = { id: "desk", type: "table" as const, x: 1, y: 1, width: 1, height: 0.6, label: "Desk" };
     stored({ furniture: [DESK], usbStrips: [DOOR] });
     const { root } = await renderEditor();
-    press(point(0));
+    pickStrip();
     await flush();
-    press(point(n));
-    await flush();
+    for (let i = 0; i <= n; i++) fireEvent.keyDown(root, { key: "Enter" });
     expect(card("heightLabel")).toBeNull();
-    const floor = screen.getByTestId("room-map-object-layer");
-    fireEvent.pointerDown(floor, { clientX: -2000, clientY: -2000, pointerId: 5, button: 0 });
-    fireEvent.pointerMove(floor, { clientX: 2000, clientY: 2000, pointerId: 5 });
-    fireEvent.pointerUp(floor, { clientX: 2000, clientY: 2000, pointerId: 5 });
+    hand.drag([-0.3, -0.3], [5.3, 4.3]);
     await flush();
     expect(screen.getByTestId("dock-delete-all")).toBeInTheDocument();
     fireEvent.keyDown(root, { key: "ArrowRight" });
@@ -1168,10 +993,9 @@ describe("RoomMapEditor — a strip's points", () => {
     const near = { ...DOOR, rises: undefined, corners: undefined, mountHeightMeters: 0.4 };
     stored({ usbStrips: [near], tvAnchor: { x: 1, y: 0.3, width: 1.2, height: 0.1 } });
     const { root } = await renderEditor();
-    press(point(1));
+    pickStrip();
     await flush();
-    press(point(1));
-    await flush();
+    fireEvent.keyDown(root, { key: "Enter", shiftKey: true });
     expect(card("usbEndHeightLabel")).not.toBeNull();
     fireEvent.click(screen.getByTestId("dock-more"));
     fireEvent.click(screen.getByText("roomMap:inspector.usbPutBehind"));
@@ -1181,31 +1005,23 @@ describe("RoomMapEditor — a strip's points", () => {
   });
 
   // 5 m of tape in a 4 m room: let go, the start sprang back and the far end came in.
-  it("moves the dragged point alone of a strip longer than the room", async () => {
+  it("moves the picked point alone of a strip longer than the room", async () => {
     const LONG = { stripId: "s1", startX: 0, startY: 2, endX: DEFAULT_ROOM_MAP.dimensions.widthMeters + 1, endY: 2, ledCount: 120 };
     stored({ usbStrips: [LONG] });
-    await renderEditor();
-    const start = point(0);
-    fireEvent.pointerDown(start, { clientX: 100, clientY: 100, pointerId: 1, button: 0 });
-    fireEvent.pointerMove(start, { clientX: 180, clientY: 100, pointerId: 1 });
-    fireEvent.pointerUp(start, { clientX: 180, clientY: 100, pointerId: 1 });
+    const { root } = await renderEditor();
+    pickStrip();
+    await flush();
+    fireEvent.keyDown(root, { key: "Enter" });
+    fireEvent.keyDown(root, { key: "ArrowRight", shiftKey: true });
     const moved = (await saved())![0]!;
     expect(moved.startX).toBeGreaterThan(0.3);
     expect(moved).toMatchObject({ endX: LONG.endX, endY: 2 });
     // Nor does an edit of something else bring it back.
-    press(point(0));
-    await flush();
     const height = card("usbStartHeightLabel") ?? card("heightLabel")!;
     fireEvent.focus(height);
     fireEvent.change(height, { target: { value: "0.6" } });
     fireEvent.keyDown(height, { key: "Enter" });
     expect((await saved())![0]).toMatchObject({ startX: moved.startX, endX: LONG.endX, mountHeightMeters: 0.6 });
-  });
-
-  it("draws the run of a strip across a door over the gap in the wall", async () => {
-    stored({ usbStrips: [{ ...DOOR, startY: 0, corners: [{ x: 1, y: 0 }, { x: 2, y: 0 }], endY: 0 }], structures: [{ id: "d", kind: "door", x: 1.5, y: 0, width: 0.9, heightMeters: 2, hinge: "left", swing: "in" }] });
-    await renderEditor();
-    expect(document.querySelectorAll("[data-over-openings] clipPath rect")).toHaveLength(1);
   });
 });
 
@@ -1215,7 +1031,7 @@ describe("RoomMapEditor — a strip's LED count scrubbed in the inspector", () =
     const width = DEFAULT_ROOM_MAP.dimensions.widthMeters;
     stored({ usbStrips: [{ stripId: "s1", startX: width - 2, startY: 1, endX: width - 1, endY: 1, ledCount: 60, ledsPerMeter: 60 }] });
     await renderEditor();
-    pressOnPlan("usb-s1");
+    hand.pick("usb-s1");
     await flush();
     const box = screen.getByRole("spinbutton", { name: "roomMap:inspector.usbLedCountLabel" }).closest("label")!;
     const saves: UsbStripPlacement[] = [];
@@ -1237,12 +1053,8 @@ describe("RoomMapEditor — a strip's LED count scrubbed in the inspector", () =
     const BENT = { stripId: "s1", startX: 0.5, startY: 0.5, corners: [{ x: 1.5, y: 0.5 }], endX: 1.5, endY: 1.5, ledCount: 120, ledsPerMeter: 60 };
     stored({ usbStrips: [BENT] });
     const { root } = await renderEditor();
-    const line = document.querySelector('[data-object-id="usb-s1"] line') as Element;
-    fireEvent.pointerDown(line, { clientX: 200, clientY: 200, pointerId: 1 });
-    fireEvent.pointerUp(line, { clientX: 200, clientY: 200, pointerId: 1 });
-    fireEvent.click(line, { detail: 1 });
+    hand.pick("usb-s1");
     await flush();
-    const corners = () => document.querySelector('[data-object-id="usb-s1"] polyline')?.getAttribute("points")?.split(" ").length;
     const wait = (ms: number) => act(async () => {
       await new Promise((resolve) => setTimeout(resolve, ms));
     });
@@ -1250,9 +1062,9 @@ describe("RoomMapEditor — a strip's LED count scrubbed in the inspector", () =
     const box = screen.getByRole("spinbutton", { name: "roomMap:inspector.usbLedCountLabel" }).closest("label")!;
     fireEvent.pointerDown(box, { button: 0, clientX: 400, pointerId: 2 });
     fireEvent.pointerMove(box, { clientX: 40, pointerId: 2 });
-    expect(corners()).toBe(3);
     // Longer than a gesture's quiet window, with the pointer still down.
     await wait(700);
+    expect(lastSave()!.usbStrips[0]!.corners).toHaveLength(1);
     fireEvent.pointerMove(box, { clientX: 320, pointerId: 2 });
     fireEvent.pointerUp(box, { pointerId: 2 });
     await wait(700);
@@ -1276,12 +1088,6 @@ async function scrubField(field: () => HTMLElement, ...stops: number[]) {
   }
   fireEvent.pointerUp(box(), { pointerId: 2 });
 }
-const pressOnPlan = (id: string) => {
-  const piece = document.querySelector(`[data-object-id="${id}"] :is(line, [role="button"])`) ?? document.querySelector(`[data-object-id="${id}"]`)!;
-  fireEvent.pointerDown(piece, { button: 0, pointerId: 1 });
-  fireEvent.pointerUp(piece, { button: 0, pointerId: 1 });
-  fireEvent.click(piece, { detail: 1 });
-};
 const numberField = (name: string) => () => screen.getByRole("spinbutton", { name: `roomMap:inspector.${name}` });
 
 describe("RoomMapEditor — the room's size dragged across", () => {
@@ -1343,7 +1149,7 @@ describe("RoomMapEditor — the screen moved by its card", () => {
   it("brings the backlight behind it along to a typed place", async () => {
     stored({ tvAnchor: TV, usbStrips: [BEHIND] });
     await renderEditor();
-    pressOnPlan("tv");
+    hand.pick("tv");
     fireEvent.click(screen.getByTestId("dock-more"));
     const x = numberField("xLabel")();
     fireEvent.focus(x);
@@ -1358,7 +1164,7 @@ describe("RoomMapEditor — the screen moved by its card", () => {
   it("puts both back when a drag across the field returns to where it began", async () => {
     stored({ tvAnchor: TV, usbStrips: [BEHIND] });
     const { root } = await renderEditor();
-    pressOnPlan("tv");
+    hand.pick("tv");
     fireEvent.click(screen.getByTestId("dock-more"));
     await scrubField(numberField("xLabel"), 40, 0);
     expect(lastSave()).toMatchObject({ tvAnchor: TV, usbStrips: [BEHIND] });
@@ -1371,7 +1177,7 @@ describe("RoomMapEditor — the screen moved by its card", () => {
   it("keeps its middle at a typed size", async () => {
     stored({ tvAnchor: TV });
     await renderEditor();
-    pressOnPlan("tv");
+    hand.pick("tv");
     const size = screen.getByTestId("tv-size");
     fireEvent.focus(size);
     fireEvent.change(size, { target: { value: "65" } });
@@ -1393,7 +1199,7 @@ describe("RoomMapEditor — a size dragged up against a wall and back", () => {
   ])("leaves $what where it stood, and one undo takes the whole drag back", async ({ id, field, steps, map }) => {
     stored(map);
     const { root } = await renderEditor();
-    pressOnPlan(id);
+    hand.pick(id);
     const place = (saved: RoomMapConfig) => (id === "tv" ? saved.tvAnchor! : saved.furniture[0]!);
     const start = place({ ...DEFAULT_ROOM_MAP, ...map } as RoomMapConfig);
 
@@ -1467,7 +1273,7 @@ describe("RoomMapEditor — a number dragged across, a pause included", () => {
   ])("is one undo step for $what, and the next drag another", async ({ id, name, map, at }) => {
     stored(map);
     const { root } = await renderEditor();
-    pressOnPlan(id);
+    hand.pick(id);
     if (name === "xLabel" || name === "hueFacingLabel") fireEvent.click(screen.getByTestId("dock-more"));
     const undo = async () => {
       undoKey(root);
@@ -1488,7 +1294,7 @@ describe("RoomMapEditor — a number dragged across, a pause included", () => {
   it("is another undo step for a drag that begins against the wall the last one ended at", async () => {
     stored({ furniture: [SOFA] });
     const { root } = await renderEditor();
-    pressOnPlan("furniture-sofa");
+    hand.pick("furniture-sofa");
     fireEvent.click(screen.getByTestId("dock-more"));
     await scrubField(numberField("xLabel"), 100);
     expect(lastSave()!.furniture[0]!.x).toBe(4);
@@ -1520,10 +1326,7 @@ describe("RoomMapEditor — a height scrubbed on its number", () => {
     vi.useFakeTimers();
     stored(map);
     const { root } = await renderEditor();
-    const piece = document.querySelector(`[data-object-id="${id}"] :is(line, [role="button"]), [data-object-id="${id}"]:not(:has(line, [role="button"]))`)!;
-    fireEvent.pointerDown(piece, { button: 0, pointerId: 1 });
-    fireEvent.pointerUp(piece, { button: 0, pointerId: 1 });
-    fireEvent.click(piece, { detail: 1 });
+    hand.pick(id);
     const box = () => screen.getByRole("spinbutton", { name: "roomMap:inspector.heightLabel" }).closest("label")!;
     const pause = () => act(async () => vi.advanceTimersByTimeAsync(GESTURE_COALESCE_MS + 100));
     const scrub = async () => {
@@ -1548,19 +1351,16 @@ describe("RoomMapEditor — a height scrubbed on its number", () => {
   });
 });
 
-describe("RoomMapEditor — a value typed and left for the plan", () => {
+describe("RoomMapEditor — a value typed and left for the room", () => {
   // The press selects at once and takes the card away, before the browser would have left the field.
   it("is saved when another piece is pressed", async () => {
     stored({ furniture: [SOFA], tvAnchor: { x: 1, y: 0, width: 1.2, height: 0.1 } });
     await renderEditor();
-    fireEvent.pointerDown(document.querySelector('[data-object-id="tv"]')!, { button: 0, pointerId: 1 });
-    fireEvent.pointerUp(document.querySelector('[data-object-id="tv"]')!, { button: 0, pointerId: 1 });
+    hand.pick("tv");
     const height = screen.getByRole("spinbutton", { name: "roomMap:inspector.heightLabel" });
     act(() => height.focus());
     fireEvent.change(height, { target: { value: "1.5" } });
-    const sofa = canvasSofa();
-    fireEvent.pointerDown(sofa, { button: 0, pointerId: 2 });
-    fireEvent.pointerUp(sofa, { button: 0, pointerId: 2 });
+    hand.pick("furniture-sofa");
     expect(screen.getByRole("textbox", { name: "roomMap:inspector.furnitureNameLabel" })).toHaveValue("Couch");
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, GESTURE_COALESCE_MS + 100));
@@ -1569,102 +1369,9 @@ describe("RoomMapEditor — a value typed and left for the plan", () => {
   });
 });
 
-describe("RoomMapEditor — the frame's knob at a wall", () => {
-  it("keeps the turned piece inside the room, at its own size", async () => {
-    stored({ furniture: [{ ...SOFA, y: 0, width: 2, height: 0.9 }] });
-    await renderEditor();
-    const sofa = canvasSofa();
-    fireEvent.pointerDown(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
-    fireEvent.pointerUp(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
-    await flush();
-    const knob = screen.getByTestId("frame-rotate");
-    fireEvent.pointerDown(knob, { button: 0, clientX: 0, clientY: 0, pointerId: 2 });
-    fireEvent.pointerMove(knob, { clientX: 100, clientY: 0, pointerId: 2 });
-    fireEvent.pointerUp(knob, { clientX: 100, clientY: 0, pointerId: 2 });
-    await flush();
-
-    const saves = roomMapSaves();
-    const saved = saves[saves.length - 1]!.furniture[0]!;
-    expect(saved).toMatchObject({ rotation: 90, width: 2, height: 0.9 });
-    // Turned a quarter, half its length reaches up from its middle.
-    expect(saved.y + saved.height / 2).toBeCloseTo(1, 3);
-  });
-});
-
-// The map keeps less than was dragged, or nothing: what is drawn has to be the map again.
-describe("RoomMapEditor — a gesture let go that changes nothing", () => {
+// The map keeps nothing of what was dragged: what is drawn has to be the map again.
+describe("RoomMapEditor — a drag let go that changes nothing", () => {
   const { widthMeters, depthMeters } = DEFAULT_ROOM_MAP.dimensions;
-  const drawn = (el: HTMLElement) => ({ left: el.style.left, top: el.style.top, width: el.style.width, height: el.style.height, transform: el.style.transform });
-  const press = (el: HTMLElement) => {
-    fireEvent.pointerDown(el, { button: 0, clientX: 100, clientY: 100, pointerId: 1 });
-    fireEvent.pointerUp(el, { clientX: 100, clientY: 100, pointerId: 1 });
-  };
-  const drag = (el: Element, dx: number, dy: number) => {
-    fireEvent.pointerDown(el, { button: 0, clientX: 100, clientY: 100, pointerId: 2 });
-    fireEvent.pointerMove(el, { clientX: 100 + dx, clientY: 100 + dy, pointerId: 2, altKey: true });
-    fireEvent.pointerUp(el, { clientX: 100 + dx, clientY: 100 + dy, pointerId: 2, altKey: true });
-  };
-
-  it("draws a piece as wide as the room at its stored size after a pull past the wall", async () => {
-    stored({ furniture: [{ ...SOFA, x: 0, width: widthMeters }] });
-    await renderEditor();
-    const sofa = canvasSofa();
-    press(sofa);
-    await flush();
-    const before = drawn(sofa);
-    drag(screen.getByTestId("frame-handle-e"), 120, 0);
-    await flush();
-    expect(roomMapSaves()).toHaveLength(0);
-    expect(drawn(sofa)).toEqual(before);
-    expect(screen.getByTestId("selection-frame").style.width).toBe(before.width);
-  });
-
-  it("draws a TV as wide as the room at its stored size after a pull past the wall", async () => {
-    stored({ tvAnchor: { x: 0, y: 0, width: widthMeters, height: 0.1 } });
-    await renderEditor();
-    const tv = document.querySelector('[data-object-id="tv"]') as HTMLElement;
-    press(tv);
-    await flush();
-    const before = drawn(tv);
-    drag(screen.getByTestId("frame-handle-e"), 120, 0);
-    await flush();
-    expect(roomMapSaves()).toHaveLength(0);
-    expect(drawn(tv)).toEqual(before);
-  });
-
-  it("draws the screen's own strip behind it again after a drag off it", async () => {
-    const strip = { stripId: "s1", startX: 1, startY: 0.2, endX: 2.2, endY: 0.2, ledCount: 60 };
-    stored({ tvAnchor: { x: 1, y: 0.1, width: 1.2, height: 0.1, backlightStripId: "s1" }, usbStrips: [strip] });
-    await renderEditor();
-    const line = () => document.querySelector('[data-object-id="usb-s1"] line')!;
-    const points = () => document.querySelector('[data-object-id="usb-s1"] polyline')!.getAttribute("points");
-    // The first drop seats it; from there a drag has nothing left to change.
-    drag(line(), 0, 40);
-    await flush();
-    const seated = points();
-    const saves = roomMapSaves().length;
-    drag(line(), 0, 80);
-    await flush();
-    expect(roomMapSaves()).toHaveLength(saves);
-    expect(points()).toBe(seated);
-  });
-
-  // Its tape is drawn at the screen wherever it is stored, so a place kept behind it was an undo step that showed nothing.
-  it("keeps the tape of a strip put down still behind the screen, and lets go of one put down before it", async () => {
-    const strip = { stripId: "s1", portName: "COM3", startX: 0.6, startY: 0.15, endX: 3.6, endY: 0.15, ledCount: 12 };
-    const layout = { counts: { top: 4, right: 2, bottom: 4, left: 2 }, bottomMissing: 0, cornerOwnership: "horizontal", visualPreset: "subtle", startAnchor: "top-start", direction: "cw", totalLeds: 12 };
-    stored({ tvAnchor: { x: 1.8, y: 0.1, width: 0.6, height: 0.1 }, usbStrips: [strip] });
-    lightsStore.ingest(lightsNow(stripRow("lit", { layout: layout as LedCalibrationConfig })));
-    await renderEditor();
-    const tape = () => document.querySelector('[data-object-id="usb-s1"] path[stroke="transparent"]');
-    drag(tape()!, 80, 0);
-    await flush();
-    expect(roomMapSaves()).toHaveLength(0);
-    drag(tape()!, 0, 60);
-    await flush();
-    expect(roomMapSaves()).toHaveLength(1);
-    expect(tape()).toBeNull();
-  });
 
   it("puts a light back where it was when the zone it is dropped in has no room for it", async () => {
     const area = "area-b";
@@ -1673,15 +1380,13 @@ describe("RoomMapEditor — a gesture let go that changes nothing", () => {
     stored({ furniture: [SOFA], zones: [zone], hueChannels: [loose] }, { lastHueAreaId: area, roomMapShowHueZones: true });
     await renderEditor();
     await flush();
-    const dot = screen.getByRole("button", { name: "Loose" });
-    const wrapper = dot.parentElement!;
-    const before = drawn(wrapper);
-    // From a fortieth of the width in to its middle, at 80 px a metre.
-    drag(dot, 0.475 * widthMeters * 80, 0);
+    const place = () => screen.getByRole("button", { name: "Loose" }).style.left;
+    const before = place();
+    hand.drag([0.025 * widthMeters, 2], [2.5, 2]);
     await flush();
     expect(roomMapSaves()).toHaveLength(0);
     expect(screen.getAllByText("roomMap:hueZones.rejected.limitReached").length).toBeGreaterThan(0);
-    expect(drawn(wrapper)).toEqual(before);
+    expect([place(), drawn("hue-10")!.style.transform]).toEqual([before, ""]);
   });
 });
 
@@ -1698,9 +1403,7 @@ describe("RoomMapEditor — Esc in a field", () => {
   ])("puts %s back and hands the keys to the room, whose next Esc deselects", async (_what, find, typed, shown) => {
     stored({ furniture: [SOFA] });
     const { root } = await renderEditor();
-    const sofa = canvasSofa();
-    fireEvent.pointerDown(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
-    fireEvent.pointerUp(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    hand.pick("furniture-sofa");
     await flush();
     const input = find() as HTMLInputElement;
     typeInto(input, typed);
@@ -1752,9 +1455,7 @@ describe("RoomMapEditor — turning by the keys", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     stored({ furniture: [{ ...SOFA, ...patch }] });
     const { root } = await renderEditor();
-    const sofa = canvasSofa();
-    fireEvent.pointerDown(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
-    fireEvent.pointerUp(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    hand.pick("furniture-sofa");
     await flush();
     return root;
   }
@@ -1790,6 +1491,26 @@ describe("RoomMapEditor — turning by the keys", () => {
     fireEvent.keyDown(root, { key: "z", code: "KeyZ", ctrlKey: true });
     await flush();
     expect(angle()).toBe(0);
+  });
+
+  // Saved with no rotation it came back at 0°, and the first undo after did nothing.
+  it.each([
+    ["one piece", {}, false],
+    ["one saved at 0°", { rotation: 0 }, false],
+    ["a group", {}, true],
+  ])("leaves %s turned all the way round by a held key with nothing to undo", async (_what, saved, two) => {
+    stored({ furniture: [{ ...SOFA, ...saved }, { ...SOFA, id: "bench", x: 3 }] });
+    const { root } = await renderEditor();
+    hand.pick("furniture-sofa");
+    if (two) hand.pick("furniture-bench", true);
+    vi.useFakeTimers();
+    const undo = () => screen.getByRole("button", { name: "roomMap:toolbar.undo" });
+    for (let i = 0; i < 4; i++) press(root, true, i > 0);
+    await settled();
+    expect(undo()).toHaveAttribute("aria-disabled", "true");
+    press(root, true);
+    await settled();
+    expect(undo()).not.toHaveAttribute("aria-disabled", "true");
   });
 
   it("refuses a locked piece", async () => {
@@ -1934,27 +1655,5 @@ describe("RoomMapEditor — the line over the dock", () => {
     await flush();
     await act(async () => fireEvent.click(screen.getByRole("radio", { name: "roomMap:shape.kind.rect" })));
     expect(said()).toBe("");
-  });
-});
-
-describe("RoomMapEditor — a strip round a pole, on the plan", () => {
-  it("goes into the middle of the column it is let go on, over the strip that is round it", async () => {
-    const wound = (stripId: string, x: number) => ({ stripId, startX: x, startY: 2, endX: x, endY: 2, ledCount: 180, ledsPerMeter: 60, wrap: { diameterMeters: 0.1, turns: 8 } });
-    stored({ structures: [{ id: "c", kind: "column", x: 3, y: 2, width: 0.4, depth: 0.4 }], usbStrips: [wound("s1", 3), wound("s2", 1)] });
-    await renderEditor();
-    const pole = (id: string) => document.querySelector(`[data-object-id="usb-${id}"] polygon:last-of-type`)!;
-    const middle = (id: string) => {
-      const xs = pole(id).getAttribute("points")!.split(" ").map((p) => Number(p.split(",")[0]));
-      return (Math.min(...xs) + Math.max(...xs)) / 2;
-    };
-    const metre = (middle("s1") - middle("s2")) / 2;
-    const by = (metres: number) => ({ clientX: 200 + metres * metre, clientY: 200, pointerId: 1 });
-    fireEvent.pointerDown(pole("s2"), { button: 0, ...by(0) });
-    fireEvent.pointerMove(pole("s2"), by(1.9));
-    fireEvent.pointerUp(pole("s2"), by(1.9));
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 700));
-    });
-    expect(lastSave()!.usbStrips[1]).toMatchObject({ startX: 3, endX: 3, startY: 2, mountHeightMeters: expect.closeTo(1.1, 0) });
   });
 });

@@ -27,8 +27,9 @@ export interface LiftedPiece {
   moveTo(x: number, z: number): void;
   /** On top of the turn it was built with. */
   turnTo(radians: number): void;
-  /** Scaled across and up about the height `aboutY`, then raised: a screen resized in place. */
-  reshape(scaleX: number, scaleY: number, aboutY: number, raise: number): void;
+  /** Scaled across and up about the height `aboutY`, then raised: a screen resized in place. `scaleZ` for one
+   *  whose depth is dragged too. */
+  reshape(scaleX: number, scaleY: number, aboutY: number, raise: number, scaleZ?: number): void;
   restore(): void;
   /** Into another scene, for a piece that outlives the room it was lifted from. */
   rehome(scene: Scene): void;
@@ -153,8 +154,8 @@ export function liftPiece(home: Scene, piece: Liftable, riders: ReadonlyMap<stri
       turned = radians;
       place();
     },
-    reshape(scaleX, scaleY, aboutY, raise) {
-      stretch.scale.set(scaleX, scaleY, 1);
+    reshape(scaleX, scaleY, aboutY, raise, scaleZ = 1) {
+      stretch.scale.set(scaleX, scaleY, scaleZ);
       stretch.position.y = aboutY + raise;
       inner.position.y = -aboutY;
     },

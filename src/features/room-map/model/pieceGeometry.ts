@@ -1,6 +1,5 @@
 import { resolveStripWrap, stripPoints, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
-import type { SnapResult } from "./snapGeometry";
 
 // A piece on the plan as its box: `x`/`y` the unrotated top-left, `w` across and `h` deep, turned `r`
 // degrees about its centre, all in room metres.
@@ -39,14 +38,15 @@ export function snapToStep(value: number, step: number): number {
  * along the handle's own axes and the opposite side or corner stays where it was. ⇧ keeps the
  * proportions from a corner; sizes land on `step` when it is set. A side the handle does not move
  * stays as it is, under `min` too: a TV 8 cm deep keeps its depth when its length changes. `min` is
- * one for both sides, or the width's and the depth's.
+ * one for both sides, or the width's and the depth's. What `fits` turns down is grown as far as it allows, each side by
+ * itself, to the centimetre.
  */
 export function resizeFromHandle(
   start: PieceBox,
   signs: { sx: -1 | 0 | 1; sy: -1 | 0 | 1 },
   dx: number,
   dy: number,
-  options: { min: number | readonly [number, number]; step: number; keepRatio: boolean },
+  options: { min: number | readonly [number, number]; step: number; keepRatio: boolean; fits?: (box: PieceBox) => boolean },
 ): PieceBox {
   const [minW, minH] = typeof options.min === "number" ? [options.min, options.min] : options.min;
   const t = (start.r * Math.PI) / 180;
@@ -57,7 +57,8 @@ export function resizeFromHandle(
   const ly = -dx * sin + dy * cos;
   let w = signs.sx === 0 ? start.w : start.w + signs.sx * lx;
   let h = signs.sy === 0 ? start.h : start.h + signs.sy * ly;
-  if (options.keepRatio && signs.sx !== 0 && signs.sy !== 0) {
+  const whole = options.keepRatio && signs.sx !== 0 && signs.sy !== 0;
+  if (whole) {
     const k = Math.max(w / start.w, h / start.h);
     w = start.w * k;
     h = start.h * k;
@@ -71,36 +72,55 @@ export function resizeFromHandle(
   const cy0 = start.y + start.h / 2;
   const anchorX = cx0 + ax * cos - ay * sin;
   const anchorY = cy0 + ax * sin + ay * cos;
-  const bx = (-signs.sx * w) / 2;
-  const by = (-signs.sy * h) / 2;
-  const cx = anchorX - (bx * cos - by * sin);
-  const cy = anchorY - (bx * sin + by * cos);
-  return { ...start, x: cx - w / 2, y: cy - h / 2, w, h };
-}
-
-/**
- * Where a dragged piece is, and lands: inside the room, on the guide it meets, else on a grid line
- * within `reach` metres. `free` (⌥) keeps it off both; a `gridStep` of 0 is no grid.
- */
-export function dragTargetOf(
-  moved: PieceBox,
-  room: RoomBox | undefined,
-  options: { meet: (at: PieceBox) => SnapResult | null; gridStep: number; reach: number; free: boolean },
-): PieceBox {
-  const inside = (box: PieceBox) => (room ? clampInsideRoom(box, room) : box);
-  const raw = inside(moved);
-  const snap = options.meet(raw);
-  if (options.free) return raw;
-  // A grid line catches only as close as a guide does; snapping to every step jumped half a metre.
-  const soft = (value: number) => {
-    const onLine = snapToStep(value, options.gridStep);
-    return Math.abs(onLine - value) <= options.reach ? onLine : value;
+  const sized = (w: number, h: number): PieceBox => {
+    const bx = (-signs.sx * w) / 2;
+    const by = (-signs.sy * h) / 2;
+    const cx = anchorX - (bx * cos - by * sin);
+    const cy = anchorY - (bx * sin + by * cos);
+    return { ...start, x: cx - w / 2, y: cy - h / 2, w, h };
   };
-  // Per axis: a guide wins where it caught, a nearby grid line holds the other.
-  return inside({ ...raw, x: snap?.snapX ?? soft(raw.x), y: snap?.snapY ?? soft(raw.y) });
+  const { fits } = options;
+  if (!fits || fits(sized(w, h))) return sized(w, h);
+  if (whole) {
+    const k = furthest(1, Math.max(w / start.w, h / start.h), (by) => fits(sized(start.w * by, start.h * by)));
+    const across = Math.max(start.w, cmDown(start.w * k));
+    return sized(across, (across * start.h) / start.w);
+  }
+  w = furthest(start.w, w, (side) => fits(sized(side, start.h)));
+  if (w > start.w) w = Math.max(start.w, cmDown(w));
+  h = furthest(start.h, h, (side) => fits(sized(w, side)));
+  if (h > start.h) h = Math.max(start.h, cmDown(h));
+  return sized(w, h);
 }
 
-/** A piece carried in the 3D room and put down with its middle at (`centreX`, `centreY`) on the
+const cmDown = (v: number) => Math.floor(v * 100 + 1e-6) / 100;
+
+/** As far from `from`, which is good, toward `to` as `good` holds, to a tenth of a millimetre. */
+function furthest(from: number, to: number, good: (at: number) => boolean): number {
+  if (good(to)) return to;
+  let [near, far] = [from, to];
+  while (Math.abs(far - near) > 1e-4) {
+    const at = (near + far) / 2;
+    if (good(at)) near = at;
+    else far = at;
+  }
+  return near;
+}
+
+/** On the grid line within `reach` of it, else where it is: snapping to every step jumped half a metre. */
+export function toGrid(value: number, step: number, reach: number): number {
+  const onLine = snapToStep(value, step);
+  return Math.abs(onLine - value) <= reach ? onLine : value;
+}
+
+/** How far a box from `from`, `size` long, is off the grid line one of its sides is near, the nearer of the two;
+ *  0 with none in reach. The lines are counted from 0, the room's middle. */
+export function sideToGrid(from: number, size: number, step: number, reach: number): number {
+  const [a, b] = [from, from + size].map((side) => toGrid(side, step, reach) - side) as [number, number];
+  return a !== 0 && (b === 0 || Math.abs(a) <= Math.abs(b)) ? a : b;
+}
+
+/** A piece carried and put down with its middle at (`centreX`, `centreY`) on the
  *  plan, turned `turnDeg` more: it lands inside the room, to the centimetre. */
 export function landCarriedPiece<T extends { x: number; y: number; width: number; height: number; rotation?: number }>(
   piece: T,

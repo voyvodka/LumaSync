@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { DESK_TOP_THICK } from "@/features/room-view/model/furnitureModel";
 import { TOP_THICK } from "@/features/room-view/ui/scene/deskParts";
-import { DEFAULT_ROOM_MAP, type DoorStructure, type FurniturePlacement, type RoomMapConfig, resolveStripCorners, stripPoints, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, type DoorStructure, type FurniturePlacement, type RoomMapConfig, resolveStripCorners, stripPoints, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { insideRoom } from "../roomFootprint";
 import { stripAround } from "../stripAround";
@@ -167,6 +167,21 @@ describe("the offer", () => {
     expect(stripAround({ ...rest, startX: endX, startY: endY, endX: startX, endY: startY, corners: [...corners!].reverse() }, desked.config)).toBeNull();
     // A corner moved since, it is offered again.
     expect(stripAround({ ...desked.laid!, corners: [{ x: 1.8, y: 2.9 }, corners![1]!] }, desked.config)?.kind).toBe("desk");
+  });
+
+  it("knows a strip laid round another piece and carried here, from one shaped by hand", () => {
+    const [one, other] = [desk({ x: 0.5, y: 1 }), desk({ id: "u", x: 3.5, y: 3, width: 1.8 })];
+    const furniture = [one, other, shelf({ x: 4, y: 0.6 })];
+    const { config, laid } = around({ furniture }, strip({ startX: 0.5, startY: 1.9, endX: 2.1, endY: 1.9 }));
+    const at = (x: number, y: number, over = {}) => stripAround({ ...translateStrip(laid!, x, y), ...over }, config);
+    expect(at(2.95, 2)).toMatchObject({ kind: "desk", fromOther: true });
+    expect(at(3.6, -0.3)).toMatchObject({ kind: "shelf", fromOther: true });
+    // Raised on the way it is the same shape.
+    expect(at(2.95, 2, { mountHeightMeters: 1 })).toMatchObject({ fromOther: true });
+    // Only a little off its own desk, or with a corner moved since.
+    expect(at(0.1, 0.1)).toMatchObject({ kind: "desk", fromOther: false });
+    const [a, b] = translateStrip(laid!, 2.95, 2).corners!;
+    expect(at(2.95, 2, { corners: [a, { ...b!, y: b!.y + 0.1 }] })).toMatchObject({ kind: "desk", fromOther: false });
   });
 
   it("is not made for a table to eat at, nor for a wardrobe", () => {

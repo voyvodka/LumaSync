@@ -158,14 +158,18 @@ function awayFrom(strip: UsbStripPlacement, run: readonly RoomCorner[], item?: F
   return { least: item && samples.some((p) => inBox(item, p)) ? 0 : Math.min(...distances), mean: distances.reduce((sum, d) => sum + d, 0) / distances.length };
 }
 
+/** The same shape, wherever each lies and however high. */
+const sameShape = (a: readonly StripPoint[], b: readonly StripPoint[]) =>
+  alike(a.map((p) => ({ x: p.x - a[0]!.x, y: p.y - a[0]!.y, z: p.z - a[0]!.z })), b.map((p) => ({ x: p.x - b[0]!.x, y: p.y - b[0]!.y, z: p.z - b[0]!.z })));
 const alike = (a: readonly StripPoint[], b: readonly StripPoint[]) => a.length === b.length && a.every((p, i) => Math.hypot(p.x - b[i]!.x, p.y - b[i]!.y, p.z - b[i]!.z) <= SAME_M);
 
 /**
  * The one door, desk or bookshelf a strip lies nearest, and the strip laid round it, along its edge or in
  * front of it, from the end its start is nearer. None out of reach, none where it is laid so already, and
- * none a piece leaves no room in the room for; none for one round a pole.
+ * none a piece leaves no room in the room for; none for one round a pole. `fromOther`: it has the shape of the run
+ * round another piece, so it was laid there and carried here whole.
  */
-export function stripAround<T extends UsbStripPlacement>(strip: T, config: RoomMapConfig): { kind: AroundKind; strip: T } | null {
+export function stripAround<T extends UsbStripPlacement>(strip: T, config: RoomMapConfig): { kind: AroundKind; strip: T; fromOther: boolean } | null {
   if (resolveStripWrap(strip)) return null;
   const models = classifyFurniture(config);
   /** Each run with the one from its other end. */
@@ -193,7 +197,9 @@ export function stripAround<T extends UsbStripPlacement>(strip: T, config: RoomM
     if (least <= NEAR_M && (!best || mean < best.mean)) best = { ...run, mean };
   }
   if (!best || best.ways.some((way) => alike(way, now))) return null;
+  const here = best;
+  const fromOther = runs.some((run) => run.ways[0] !== here.ways[0] && run.ways.some((way) => sameShape(way, now)));
   const from = (way: StripPoint[]) => Math.hypot(way[0]!.x - now[0]!.x, way[0]!.y - now[0]!.y, way[0]!.z - now[0]!.z);
   const [one, other] = best.ways;
-  return { kind: best.kind, strip: laid(strip, from(other) < from(one) - SAME_M ? other : one) };
+  return { kind: best.kind, strip: laid(strip, from(other) < from(one) - SAME_M ? other : one), fromOther };
 }

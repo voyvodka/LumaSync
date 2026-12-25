@@ -8,7 +8,7 @@ import { parseObjectId } from "../model/objectId";
 import type { RoomMapDocument } from "./useRoomMapDocument";
 
 /**
- * Where a piece carried across the 3D room is put down on the plan, inside the walls: the scene's
+ * Where a piece carried across the room is put down on the plan, inside the walls: the scene's
  * origin is the room's middle, the plan's its top-left corner. False when it cannot be put down; true
  * hands the landing to the map, which may still keep it where it stood, and the view puts it back in
  * both cases. `dropInto` takes over a landing Hue light: true where it joined a zone, false where the

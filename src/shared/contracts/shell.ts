@@ -529,7 +529,7 @@ export interface ShellState {
   roomMapScreenUnit?: RoomMapScreenUnit;
   /**
    * Room settings "Snap to objects": a carried piece or light catches on other pieces, walls and its
-   * pair in the 3D room and the plan. Not the grid's snap, which stays with "Show grid". The
+   * pair wherever the room is seen from. Not the grid's snap, which stays with "Show grid". The
    * frontend's alone; absent ⇒ on. Additive, no schema bump.
    */
   roomMapSnapToObjects?: boolean;

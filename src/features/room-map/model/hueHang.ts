@@ -35,8 +35,12 @@ export function isHung(family: LampFamily, metres: number, ceiling: number): boo
   return hangHeight(family, ceiling) !== null && metres >= ceiling - AT_CEILING_M;
 }
 
-/** Channels that hang overhead, by index: a ceiling light or pendant where it hangs, any other light
- *  at the ceiling. */
+/** Hangs over the room rather than standing in it: a ceiling light or pendant where it hangs, any light at the ceiling. */
+export function isOverhead(family: LampFamily, metres: number, ceiling: number): boolean {
+  return (HANGING_FIXTURES.has(family) && isHung(family, metres, ceiling)) || metres >= ceiling - AT_CEILING_M;
+}
+
+/** Channels that hang overhead, by index. */
 export function hueOverhead(
   channels: readonly HueChannelPlacement[],
   config: RoomMapConfig,
@@ -47,7 +51,7 @@ export function hueOverhead(
   for (const ch of channels) {
     const family = resolveHueFixture(ch) ?? bridgeFixtures.get(ch.channelIndex) ?? "bulb";
     const metres = hueToMetres(resolveHueChannelWorldZ(ch, config.zones), ceiling);
-    if ((HANGING_FIXTURES.has(family) && isHung(family, metres, ceiling)) || metres >= ceiling - AT_CEILING_M) overhead.add(ch.channelIndex);
+    if (isOverhead(family, metres, ceiling)) overhead.add(ch.channelIndex);
   }
   return overhead;
 }

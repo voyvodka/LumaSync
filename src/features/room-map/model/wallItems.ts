@@ -52,15 +52,3 @@ export function movePicture(config: Walls, item: PictureStructure, x: number, y:
   const centre = Math.round(on.centre * 100) / 100;
   return updateWallItem(config, item, { x: on.alongX ? centre : on.at, y: on.alongX ? on.at : centre, ...patch });
 }
-
-/** The window whose glass a point on the walls' line is in: there the wall under it has the press. */
-export function windowAt(config: Walls, x: number, y: number): WindowStructure | null {
-  for (const item of wallItems(config)) {
-    if (item.kind !== STRUCTURE_KINDS.WINDOW) continue;
-    const on = anchorWallItem(item, config);
-    if (!on) continue;
-    const [along, across] = on.alongX ? [x, y] : [y, x];
-    if (Math.abs(across - on.at) < 0.01 && Math.abs(along - on.centre) <= on.width / 2) return item;
-  }
-  return null;
-}

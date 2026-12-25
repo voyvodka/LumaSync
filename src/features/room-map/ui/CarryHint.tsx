@@ -46,6 +46,7 @@ export function CarryHint({ hint, free = false }: { hint: Hint | null; free?: bo
               {letGo}
             </span>
           ),
+          move: <span className={styles.line}>{letGo}</span>,
           draw: (
             <span className={styles.line}>
               <span>{t("roomMap:carryHint.draw")}</span>

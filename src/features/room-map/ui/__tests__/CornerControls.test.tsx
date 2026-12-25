@@ -1,33 +1,19 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { CornerControls, type CornerEditControls, EDIT_STAGES, type EditStage } from "../CornerControls";
+import { EDIT_STAGES, type EditStage } from "../../model/editStage";
+import { CornerControls, type CornerHistoryControls } from "../CornerControls";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-function edit(overrides: Partial<CornerEditControls> = {}): CornerEditControls {
-  return {
-    canUndo: false,
-    canRedo: false,
-    onUndo: vi.fn<() => void>(),
-    onRedo: vi.fn<() => void>(),
-    zoom: 1,
-    canvasSize: { w: 800, h: 600 },
-    panOffset: { x: 0, y: 0 },
-    anchor: { x: 400, y: 280 },
-    onZoomChange: vi.fn<(zoom: number) => void>(),
-    onPanChange: vi.fn<(pan: { x: number; y: number }) => void>(),
-    onFitToView: vi.fn<() => void>(),
-    ...overrides,
-  };
-}
+const past = (overrides: Partial<CornerHistoryControls> = {}): CornerHistoryControls => ({ canUndo: false, canRedo: false, onUndo: vi.fn<() => void>(), onRedo: vi.fn<() => void>(), ...overrides });
 
 describe("CornerControls", () => {
   it("keeps undo and redo reachable but inert while there is nothing to undo or redo", () => {
-    const controls = edit();
-    render(<CornerControls roomAware={null} edit={controls} />);
+    const controls = past();
+    render(<CornerControls roomAware={null} history={controls} />);
     const undo = screen.getByRole("button", { name: "roomMap:toolbar.undo" });
     const redo = screen.getByRole("button", { name: "roomMap:toolbar.redo" });
     expect(undo).toHaveAttribute("aria-disabled", "true");
@@ -37,19 +23,12 @@ describe("CornerControls", () => {
   });
 
   it("undoes and redoes when there is history", () => {
-    const controls = edit({ canUndo: true, canRedo: true });
-    render(<CornerControls roomAware={null} edit={controls} />);
+    const controls = past({ canUndo: true, canRedo: true });
+    render(<CornerControls roomAware={null} history={controls} />);
     fireEvent.click(screen.getByRole("button", { name: "roomMap:toolbar.undo" }));
     fireEvent.click(screen.getByRole("button", { name: "roomMap:toolbar.redo" }));
     expect(controls.onUndo).toHaveBeenCalledTimes(1);
     expect(controls.onRedo).toHaveBeenCalledTimes(1);
-  });
-
-  it("steps the zoom around the middle of the free region, not the canvas centre", () => {
-    const controls = edit();
-    render(<CornerControls roomAware={null} edit={controls} />);
-    fireEvent.click(screen.getByRole("button", { name: "roomMap:zoomControl.in" }));
-    expect(controls.onPanChange).toHaveBeenCalledWith({ x: 400 - 400 * 1.1, y: 280 - 280 * 1.1 });
   });
 
   it("shows only the room-aware pill over the 3D room, and nothing when room-aware is off", () => {
@@ -62,7 +41,7 @@ describe("CornerControls", () => {
   });
 
   it("reads paused, with the Hue reason, when Hue cannot stream", () => {
-    render(<CornerControls roomAware={{ state: "paused", reason: "keyRejected" }} edit={edit()} />);
+    render(<CornerControls roomAware={{ state: "paused", reason: "keyRejected" }} history={past()} />);
     expect(screen.queryByRole("button", { name: "roomMap:roomAware.ariaLabel" })).not.toBeInTheDocument();
     const chip = screen.getByRole("button", { name: "roomMap:roomAware.pausedAriaLabel" });
     expect(chip).toHaveTextContent("roomMap:roomAware.pausedLabel");
@@ -80,7 +59,7 @@ describe("CornerControls", () => {
     const onEditorKey = vi.fn();
     render(
       <div onKeyDown={onEditorKey}>
-        <CornerControls roomAware={{ state: "active" }} edit={edit()} />
+        <CornerControls roomAware={{ state: "active" }} history={past()} />
       </div>,
     );
     const chip = screen.getByRole("button", { name: "roomMap:roomAware.ariaLabel" });
@@ -97,7 +76,7 @@ describe("CornerControls", () => {
   });
 
   it("lists the editor's keys behind one button, without the retired panel toggle", () => {
-    render(<CornerControls roomAware={null} edit={edit()} />);
+    render(<CornerControls roomAware={null} history={past()} />);
     const help = screen.getByRole("button", { name: "roomMap:shortcuts.title" });
     fireEvent.click(help);
     const dialog = screen.getByRole("dialog", { name: "roomMap:shortcuts.title" });
@@ -110,26 +89,30 @@ describe("CornerControls", () => {
     expect(screen.getByRole("button", { name: "roomMap:view.resetCamera" })).toHaveAttribute("title", "roomMap:view.cameraHint");
   });
 
-  // Editing in 3D: the plan's zoom means nothing to the room, but undo still does.
-  it("offers the stage, the camera and the history alone while the room is edited in 3D", () => {
-    const onChange = vi.fn<(stage: EditStage) => void>();
+  it("offers the stage, the camera and the history in one capsule while the room is edited", () => {
+    const onChange = vi.fn<(stage: EditStage, pressed: boolean) => void>();
     const onUndo = vi.fn<() => void>();
     render(
       <CornerControls
         roomAware={null}
-        stage={{ value: EDIT_STAGES.ROOM, onChange }}
+        stage={{ value: EDIT_STAGES.ROOM, flat: false, onChange }}
         view={{ onZoomIn: vi.fn<() => void>(), onZoomOut: vi.fn<() => void>(), onReset: vi.fn<() => void>(), carries: true }}
         history={{ canUndo: true, canRedo: false, onUndo, onRedo: vi.fn<() => void>() }}
       />,
     );
     expect(screen.getByRole("radio", { name: "roomMap:stage.room" })).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(screen.getByRole("radio", { name: "roomMap:stage.plan" }));
-    expect(onChange).toHaveBeenCalledWith(EDIT_STAGES.PLAN);
+    expect(screen.queryByRole("radio", { name: "roomMap:stage.flat" })).toBeNull();
+    // Told apart from a key's choice: after a press the keys go to the room.
+    const top = screen.getByRole("radio", { name: "roomMap:stage.above" });
+    expect(top).toHaveAttribute("title", "roomMap:stage.aboveHint");
+    fireEvent.pointerDown(top);
+    fireEvent.click(top);
+    expect(onChange).toHaveBeenLastCalledWith(EDIT_STAGES.ABOVE, true);
+    fireEvent.keyDown(top, { key: "ArrowRight" });
+    expect(onChange.mock.calls[onChange.mock.calls.length - 1]![1]).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "roomMap:toolbar.undo" }));
     expect(onUndo).toHaveBeenCalledOnce();
-    expect(screen.queryByRole("button", { name: "roomMap:zoomControl.fit" })).toBeNull();
     expect(screen.getByRole("button", { name: "roomMap:view.resetCamera" })).toHaveAttribute("title", "roomMap:view.cameraCarryHint");
-    // One capsule, as on the plan, so undo stays put across a stage switch.
     expect(screen.getByRole("button", { name: "roomMap:toolbar.undo" }).parentElement).toContainElement(
       screen.getByRole("button", { name: "roomMap:view.resetCamera" }),
     );
@@ -139,5 +122,14 @@ describe("CornerControls", () => {
     expect(keys).toHaveTextContent("roomMap:view.resetCamera");
     expect(keys).not.toHaveTextContent("roomMap:shortcuts.boxSelect");
     expect(keys).not.toHaveTextContent("roomMap:shortcuts.pan");
+  });
+
+  it("offers the flat picture beside them where it is one of the ways", () => {
+    const onChange = vi.fn<(stage: EditStage, pressed: boolean) => void>();
+    render(<CornerControls roomAware={null} stage={{ value: EDIT_STAGES.ROOM, flat: true, onChange }} />);
+    const flat = screen.getByRole("radio", { name: "roomMap:stage.flat" });
+    expect(flat).toHaveAttribute("title", "roomMap:stage.flatHint");
+    fireEvent.click(flat);
+    expect(onChange).toHaveBeenCalledWith(EDIT_STAGES.FLAT, false);
   });
 });

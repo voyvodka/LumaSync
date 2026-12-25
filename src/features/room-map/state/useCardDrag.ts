@@ -34,7 +34,7 @@ export function useCardDrag(drop: LibraryDrop | undefined, { onStart, onAbandon 
         document.documentElement.removeAttribute(LIBRARY_DRAG_ATTR);
         stop.current = null;
       };
-      // The click a drag ends with lands on whatever is under the pointer: the plan's floor deselects on one.
+      // The click a drag ends with lands on whatever is under the pointer: the room's floor deselects on one.
       const swallowClick = () => {
         const eat = (e: MouseEvent) => {
           e.stopPropagation();

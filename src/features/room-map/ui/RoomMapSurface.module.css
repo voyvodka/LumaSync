@@ -15,7 +15,7 @@
 
   /* Both faces draw the same room, handed across the switch, so the room holds still and only the
      chrome arrives: the dock's box stays where it was and its content rises into it, the corner's
-     drops into place. The one it replaced is already gone, so nothing draws twice. The plan is a
+     drops into place. The one it replaced is already gone, so nothing draws twice. The flat picture is a
      new surface and fades in; so does the whole face back from the templates, whose pick may have
      changed the room. Distances are in the keyframes: WebKit drops a var() read there. */
   .arriving :global([data-room-dock] > *) {
@@ -24,7 +24,7 @@
   .arriving :global([data-room-corner]) {
     animation: corner-in var(--lm-dur-base) var(--lm-ease-out) backwards;
   }
-  .arriving :global([data-stage="plan"]:not([data-switched]) > :not([data-room-dock], [data-room-corner])),
+  .arriving :global([data-stage="flat"]:not([data-switched]) > :not([data-room-dock], [data-room-corner])),
   .arriving :global([data-room-page]),
   .whole {
     animation: face-in var(--lm-dur-base) var(--lm-ease-out) backwards;
@@ -54,7 +54,7 @@
     left: 12px;
     z-index: 30;
     width: var(--room-switch-w);
-    /* Its own layer: WKWebView painted the plan's composited layer over it while the plan moved. */
+    /* Its own layer: WKWebView painted the room's composited layer over it while the room moved. */
     will-change: transform;
     height: 32px;
     border-radius: 8px;
@@ -121,7 +121,7 @@
 
   :global(:root[data-reduced-motion]) .arriving :global([data-room-dock] > *),
   :global(:root[data-reduced-motion]) .arriving :global([data-room-corner]),
-  :global(:root[data-reduced-motion]) .arriving :global([data-stage="plan"]:not([data-switched]) > :not([data-room-dock], [data-room-corner])),
+  :global(:root[data-reduced-motion]) .arriving :global([data-stage="flat"]:not([data-switched]) > :not([data-room-dock], [data-room-corner])),
   :global(:root[data-reduced-motion]) .arriving :global([data-room-page]),
   :global(:root[data-reduced-motion]) .whole { animation: none; }
   :global(:root[data-reduced-motion]) .mark,

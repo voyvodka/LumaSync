@@ -1,4 +1,4 @@
-// A Hue light set down on the plan sits on what is there: moved onto a desk it stands on the desk,
+// A Hue light set down in the room sits on what is there: moved onto a desk it stands on the desk,
 // moved off it, back on the floor. The 3D room draws a lamp on the piece under it; this keeps the
 // stored height, which the stream and room-aware sampling read, in step with it.
 import { classifyFurniture, type FurnitureModel, pieceAt } from "@/features/room-view/model/furnitureModel";

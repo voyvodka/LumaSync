@@ -26,7 +26,7 @@ export function metresToHue(metres: number, roomSizeM: number): number {
   return (metres / roomSizeM) * 2 - 1;
 }
 
-/** A cube position as metres from the room's top-left corner on the plan, where the canvas draws
+/** A cube position as metres from the room's top-left corner on the plan, where the room draws
  *  the dot: x from the left wall, y from the TV wall. */
 export function hueToPlanMetres(
   world: { x: number; y: number },

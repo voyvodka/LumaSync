@@ -30,13 +30,13 @@ export interface ViewStageProps {
   lampFamilies: ReadonlyMap<number, LampFamily>;
   roomAware: RoomAwareStatus | null;
   hueReachable?: boolean;
-  /** Opens the plan with what is selected. */
+  /** Opens the editor with what is selected. */
   onEdit: () => void;
   onNavigateToDevices?: () => void;
   onFail: (error: unknown) => void;
 }
 
-/** The View face: the room in 3D, its lights in the dock, and the selection the plan shares. A
+/** The View face: the room in 3D, its lights in the dock, and the selection the editor shares. A
  *  light picked in the room or in the dock is the same selection, so Edit opens on it. */
 export function ViewStage({
   doc,

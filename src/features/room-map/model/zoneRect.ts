@@ -13,8 +13,6 @@ export interface ZoneRect {
 
 export type ZoneHandle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
 
-export const ZONE_HANDLES: readonly ZoneHandle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
-
 /** The smallest half-side of a zone on any axis; below it a light's place in the zone loses its meaning. */
 export const ZONE_SCALE_MIN = 0.05;
 

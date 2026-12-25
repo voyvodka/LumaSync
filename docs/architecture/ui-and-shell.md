@@ -95,7 +95,7 @@ after the other. Inside the main window, the full-only sections — `Calibration
 `SettingsPage` — are split out through `preloadableComponent` (`src/shared/lib/`). Compact mode
 never renders them, so it never fetches them; full mode warms them all on idle after it paints, so
 a tab switch rarely meets the blank `SectionPlaceholder`. The map opens on the room, so its
-Edit face (`RoomMapEditor`, the plan, the dock and the cards) is a chunk of its own, read as the
+Edit face (`RoomMapEditor`, the marks over the room, the flat picture, the dock and the cards) is a chunk of its own, read as the
 View | Edit switch is pointed at or focused, and never on idle; a press that comes first keeps the
 room up until it is in. The first-run templates are another, read by a map with nothing in it under the
 line the map itself was read under. LED Setup opens inside Devices, so it is
@@ -120,7 +120,7 @@ kept for a while first (`room-map.md`, "The map belongs to the surface, not to a
 right after a switch is not a leak. Its lazy `import()` sits
 inside `RoomView3DHost`, so neither warming the room map's chunk on idle nor its first-run templates
 fetch three.js. A failure to draw it — no context, one lost for good, or the chunk not loading — falls
-back to the plan with a line and another try (`room-map.md`), and logs, rather than reaching the
+back to a flat picture with a line and another try (`room-map.md`), and logs, rather than reaching the
 window's error boundary. An editor or template chunk that
 cannot be read says so in its own place, with a retry, and leaves the switch above it: the window's
 error boundary would take the room down with it.
@@ -159,14 +159,14 @@ reader of it re-renders.
 component moves to `src/shared/ui/<Foo>/` — with its stylesheet and tests — when a second feature
 needs it, or when it is a primitive that knows nothing of any feature (`Toggle`, a motion swap);
 written for one feature but without importing it, the move is a folder change. `src/styles/` keeps
-only what is global: tokens, the theme mapping, element rules, and the feature
-sheets not yet moved. The rule is for the whole frontend, applied screen by screen rather than in a
-sweep: when a screen is reworked, its code comes to this shape in the same change — components split
-and kept beside their styles, a feature sheet out of `src/styles/` into modules, anything a second
+only what is global: tokens, the theme mapping and
+element rules. The rule is for the whole frontend, applied screen by screen rather than in a
+sweep: when a screen is reworked, its code comes to this shape in the same change — components split and kept beside
+their styles, anything a second
 feature uses promoted to `shared/ui`, motion on the tokens. A feature has no `index.ts` barrel: callers import
 the module that owns the symbol, so a grep lands on it, and `verify:window-grants`, which follows
 imports, does not see a whole feature's commands behind one import. `stylesheetSanity.test.ts` holds it: no plain
-`.css` outside `src/styles/` (bar `fonts.css`), no new sheet in there and none of the room's growing, and
+`.css` outside `src/styles/` (bar `fonts.css`), no feature's sheet in there, and
 every `*.module.css` wholly inside `@layer components`, or `primitives` for a shared control's.
 
 A component that needs its feature's model stays in that feature, and another feature imports it from
@@ -180,7 +180,8 @@ change, or its pull request says why not. Length alone is no reason to split; a 
 or one a test can only reach by mounting the whole, is.
 
 **Stylesheet layers.** `src/styles.css` is an ordered import list over `src/styles/`: tokens and
-the element rules go into Tailwind's `base` layer, every `lm-*` feature file into `components`.
+the element rules go into Tailwind's
+`base` layer.
 A CSS Module wraps its whole file in `@layer components { … }` itself, since its component, not
 the list, loads it; its class names are scoped, so its place in the source order cannot tie with
 another sheet's. The exception is a shared control whose element a caller also classes — the

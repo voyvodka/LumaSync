@@ -1,4 +1,4 @@
-import type { FitInsets } from "../../state/useRoomMapViewport";
+import type { FitInsets } from "../../model/flatRoom";
 
 /** The dock's outer height: one row, a 16 px name over a 32 px value, with 10 px around it. It never
  *  changes with what it shows, so nothing moves under the pointer. */
