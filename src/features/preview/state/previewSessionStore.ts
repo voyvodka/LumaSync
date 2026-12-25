@@ -26,9 +26,10 @@ export function usePlayingPicture(): SceneKind | null {
   return useStoreSelector(store, pictureOf);
 }
 
-/** The same, read as it is now. */
-export function playingPicture(): SceneKind | null {
-  return pictureOf(store.get());
+/** A picture has the lights or is about to, read as it is now. */
+export function pictureTakesLights(): boolean {
+  const session = store.get();
+  return session.state === "scene" || (session.state === "live" && session.sceneStarting);
 }
 
 /** Follows the session for the whole window. Mounted once, by the shell. */

@@ -350,6 +350,27 @@ pub(crate) fn test_pressed<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// The user chose the lights: the scene leaves the screen now, where the choice itself can wait on a slow
+/// bridge. Its lights go in the choice's turn. The press, for `choice_answered`, when there was a scene.
+pub(crate) fn choice_pressed<R: Runtime>(app: &AppHandle<R>) -> Option<u64> {
+    let ended = app
+        .try_state::<PreviewSessionState>()?
+        .end_scene_for_choice()?;
+    wake_bridge_waits(app);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move { clear_screen(&app, ended.window).await });
+    Some(ended.press)
+}
+
+/// The choice behind `choice_pressed` had its turn. One that was refused, or overtaken, left the scene its
+/// lights.
+pub(crate) fn choice_answered<R: Runtime>(app: &AppHandle<R>, press: Option<u64>) {
+    if let Some(press) = press {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move { give_lights_back(&app, press).await });
+    }
+}
+
 /// Play `kind`: the scene window over the captured display, then Ambilight on
 /// the user's settings for it. With a scene already playing it switches in
 /// place, keeping the mode the first one interrupted. The strip does not wait for a
@@ -364,6 +385,7 @@ pub async fn start_preview_scene<R: Runtime>(
     let Some(number) = state.press_start()? else {
         return Ok(not_open());
     };
+    emit_session(&app);
     let press = ScenePress { number, choice };
     let kind = payload.kind;
     if let Err(none) = bring_scene_window(&app, kind, number).await? {

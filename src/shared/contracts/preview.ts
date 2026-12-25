@@ -196,7 +196,12 @@ interface LiveSessionFields {
 /** The session as Rust holds it. Never persisted: nothing starts on its own. */
 export type PreviewSession =
   | { state: "closed" }
-  | ({ state: "live" } & LiveSessionFields)
+  | ({
+      state: "live";
+      /** A scene was pressed and its lights are still on their way: a press on the running mode ends
+       * it already. */
+      sceneStarting: boolean;
+    } & LiveSessionFields)
   | ({
       state: "scene";
       scene: SceneKind;

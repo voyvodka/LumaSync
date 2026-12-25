@@ -2,6 +2,7 @@
 //! the running state to the newest intent, phase by phase.
 
 use super::*;
+use crate::commands::preview::{choice_answered, choice_pressed};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum TxKind {
@@ -1606,6 +1607,11 @@ async fn apply_outputs_saving<R: Runtime>(
     } = state
         .outputs
         .record_arrival(&request, running_kind, persisted.as_ref(), save);
+    // After the ticket, or the picture's end would light the interrupted mode ahead of an Off.
+    let chosen = request.mode.is_some() || request.targets.is_some();
+    let picture = (request.origin.is_choice() && chosen)
+        .then(|| choice_pressed(app))
+        .flatten();
     // After the ticket: a launch restore still running sets its wait, then looks for a newer one.
     answer_boot_waits(
         app,
@@ -1684,7 +1690,7 @@ async fn apply_outputs_saving<R: Runtime>(
                 refused.then_some(UsbHeldOutReason::PortRefused).or(unasked);
         });
     }
-    if request.origin.is_choice() && (request.mode.is_some() || request.targets.is_some()) {
+    if request.origin.is_choice() && chosen {
         // A new choice answers "is Hue in the mode" afresh, and "is the strip". A mode picked for the
         // other lights says nothing about a strip that waits with `usb` off.
         let unasked = state.outputs.unasked_output();
@@ -1702,7 +1708,9 @@ async fn apply_outputs_saving<R: Runtime>(
         })
         .await;
     }
-    run_ticketed(app, ticket, kind).await
+    let result = run_ticketed(app, ticket, kind).await;
+    choice_answered(app, picture);
+    result
 }
 
 /// What a request answers of the launch's waits. `runs` says it names a mode, or is a launch.

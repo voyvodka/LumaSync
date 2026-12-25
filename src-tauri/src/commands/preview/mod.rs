@@ -20,7 +20,7 @@ pub mod scene;
 pub mod session;
 pub mod windows;
 
-pub(crate) use scene::test_pressed;
+pub(crate) use scene::{choice_answered, choice_pressed, test_pressed};
 pub use scene::{scene_superseded, SceneKind};
 pub use session::{end_session, on_session_window_destroyed, PreviewSessionState};
 pub(crate) use session::{follow_displays, toggle_from_tray};

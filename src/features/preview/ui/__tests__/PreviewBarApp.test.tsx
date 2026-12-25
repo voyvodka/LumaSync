@@ -66,6 +66,7 @@ const LIVE = {
   bar: { open: true, opensUp: false, side: "center", narrow: false },
   ledsHeldForCapture: false,
   lights: { strip: "lit", hue: "lit" },
+  sceneStarting: false,
 } satisfies PreviewSession;
 const SPIRAL = {
   ...LIVE,

@@ -105,9 +105,13 @@ pub(super) async fn lease_acquire<R: Runtime>(
     }
     let unwanted = hue_unwanted(app, ticket);
     let give_up: GiveUp = match picture {
+        // The mode that ended it goes on with the stream, so a start on its way is still for somebody.
         Some(picture) => {
-            let ended = Arc::clone(&picture.ended);
-            Arc::new(move || unwanted() || ended())
+            let (app, ended) = (app.clone(), Arc::clone(&picture.ended));
+            Arc::new(move || {
+                let outputs = &app.state::<LightingRuntimeState>().outputs;
+                unwanted() || (ended() && !outputs.hue_wanted_behind(ticket))
+            })
         }
         None => unwanted,
     };

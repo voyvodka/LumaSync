@@ -98,7 +98,8 @@ waiting one could publish or start over what the Off had just ended.
   (`wait_on_bridge_for`): the mode it interrupted comes back inside the turn that waits, the start gives
   up at its next step, and what it held of the lights is the lease's to give back. The strip used to show
   the screen until the bridge had answered. The next picture is no end: it needs the same stream, and
-  shows at once, since the lights follow the screen already.
+  shows at once, since the lights follow the screen already. Nor does the start give up for a mode that
+  ended the picture and runs on Hue: the mode takes that stream over (`hue_wanted_behind`).
 - What should run is written back only by the newest request that said so (`settle_mode`,
   `LightingIntent::mode_ticket`). A refused choice settles on what still runs, and after a slow stop it
   settled over an Off that had arrived meanwhile: the Off then found nothing to do.
@@ -269,7 +270,11 @@ than letting go and leaving them as the last frame or the device's own state had
 Every other way output ends puts the lights back or leaves them: Hue taken out of a running mode,
 the Devices card's stop (`release_hue_output`), every output deselected, a strip unplugged, the
 test lease giving back what it opened, a boot restore that is refused, and the quit — none of them
-is pressing Off. A launch whose saved mode is Off has nothing running and writes nothing; so does
+is pressing Off. One thing never stays: what a test or a picture of the preview showed. It was no mode of
+the user's, so whatever ends it, an output that is switched, a mode on another output or the quit, the
+strips it lit and nothing lights after it are painted black and a WLED device is switched off
+(`end_lighting_blocking`, `switch_off_left_strips`). An output switched over Off used to leave the strip on
+the picture's last frame while the app said Off. A launch whose saved mode is Off has nothing running and writes nothing; so does
 an Off with nothing running (Hue still gets its stop, which finds no session and no snapshot).
 
 **Away is Off with nobody there** (`away_with`, `TxKind::Away`, `src-tauri/src/away.rs`). When the
@@ -606,8 +611,12 @@ lease opened, and not if a mode started meanwhile adopted the stream. Each borro
 own (`Lease`), because the two end each other and the ends come late: a test's window asks for Hue
 before its start ends the picture, and hands it back after a picture has ended the test. With one flag
 for both, the one that had just ended took the stream from the one that was lighting with it. Pictures
-hold by the number of their press, so a late end of one leaves the next one's alone. The stream is
-stopped when the last holder lets go. A bridge the health
+hold by the number of their press, so a late end of one leaves the next one's alone, and one that lights
+Hue holds from the turn that starts it, not from its own later turn to borrow: the end of the picture
+before it can come in between, found Hue in what ran, took the picture for a mode that had adopted the
+stream, and the lamps stayed on for good once that picture ended (`hold_hue_for_picture`). The stream is
+stopped when the last holder lets go. A start that went on trying by itself, or came up with no light in
+it, is stopped at once, as the transaction does: the borrower goes on without Hue and would never stop it. A bridge the health
 monitor has already settled as unreachable is not tried: the start would sit out its HTTP timeouts
 (~7 s), and the pattern and its Stop would wait on them. The test or picture runs without Hue at once.
 
@@ -734,7 +743,21 @@ switches a WLED panel off, as a user's Off does. A test and a scene end each oth
 refuse the other with a code of its own: whichever starts brings back the mode the running one
 interrupted and records that as its own to restore, in the same turn (`make_way_for_a_test`,
 `light_scene`), and one that is refused for another reason leaves what runs alone, but for a scene still
-on its way, which a test calls off when it is asked for. Entering or leaving a scene rebuilds the worker
+on its way, which a test calls off when it is asked for.
+
+- A choice of a mode or of the outputs, and Hue's stop and restart, end a scene as they arrive
+  (`choice_pressed`): its window goes at once, its lights in the choice's turn. One that is refused, or
+  overtaken, ends it all the same, and the interrupted mode comes back behind it (`choice_answered`). What
+  is shown, and what should run after a refusal, is the interrupted mode and never the scene's Ambilight
+  (`LightingRuntimeOwner::users_mode`).
+- The restore keeps a mode on Hue through a reconnect, as a settings refresh does: the gate refused the
+  whole of it, and a stream that dropped during a scene took the strip's mode with it. A mode that cannot
+  come back is no longer what should run either (`settle_after_restore`).
+- A stream that is being brought back counts as driven in the snapshot (`hue_is_carried`), until a stop.
+- A scene whose worker ended on a panic starts anew when it is pressed again or its light is tried again
+  (`revive_borrowed_queued`); a test ends there, and its window hears of it.
+
+Entering or leaving a scene rebuilds the worker
 rather than retuning it, so the history skip it was started with (`WorkerPacing::preview_scene`) matches
 what it captures.
 
@@ -770,6 +793,10 @@ suite and name it. The boot retry runs on a paused Tokio clock. The production H
 reach of a test binary: resolving it panics under `cfg(test)`, and `KeychainStore` refuses every
 call there. So does the production WLED switch-off: the rig manages a `WledPowerOffHandle` that
 records `wled:off:<ip>` in the log instead.
+
+`picture_life_tests.rs` runs each case twice, with a picture of the preview and without: over every kind of
+mode, with every way the bridge can take it, ended in every way there is. What runs, what is shown and
+saved, whose the Hue stream is and what the strip holds have to come out the same.
 
 The screen is scripted below the production capture path, not in place of it: `ScriptedCapture`
 (`ambilight_capture/scripted.rs`) is the platform the rig opens. It records the target and the interval

@@ -650,6 +650,11 @@ impl OutputsState {
                 || !intent.targets.contains(&OutputTarget::Hue))
     }
 
+    /// What arrived behind the turn that holds `ticket` runs on Hue.
+    fn hue_wanted_behind(&self, ticket: u64) -> bool {
+        self.is_superseded(ticket) && !self.hue_unwanted_behind(ticket)
+    }
+
     /// An id for a lease operation: unique, but never the newest ticket, so a
     /// test pattern borrowing Hue supersedes no mode change.
     fn lease_id(&self) -> u64 {

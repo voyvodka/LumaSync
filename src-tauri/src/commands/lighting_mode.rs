@@ -153,6 +153,9 @@ mod preview_tests;
 mod picture_press_tests;
 
 #[cfg(test)]
+mod picture_life_tests;
+
+#[cfg(test)]
 mod led_test_pattern_tests;
 
 #[cfg(test)]

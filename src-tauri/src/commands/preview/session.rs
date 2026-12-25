@@ -54,6 +54,8 @@ pub enum PreviewSession {
         /// keep it out of the capture.
         leds_held_for_capture: bool,
         lights: PreviewLights,
+        /// A scene was pressed and its lights are still on their way.
+        scene_starting: bool,
     },
     /// Live, with a scene playing and Ambilight running for it.
     #[serde(rename_all = "camelCase")]
@@ -114,6 +116,8 @@ struct OpenSession {
     scene_label: Option<String>,
     /// What plays once Ambilight runs for it.
     scene: Option<PlayingScene>,
+    /// One was pressed and does not play yet.
+    scene_starting: bool,
     lights: PreviewLights,
 }
 
@@ -154,6 +158,7 @@ impl OpenSession {
                 bar,
                 leds_held_for_capture,
                 lights,
+                scene_starting: self.scene_starting,
             },
         }
     }
@@ -206,9 +211,16 @@ impl Inner {
         }
     }
 
+    fn has_scene(&self) -> bool {
+        self.open
+            .as_ref()
+            .is_some_and(|open| open.scene_starting || open.scene_label.is_some())
+    }
+
     fn let_scene_go(&mut self) -> Option<String> {
         let open = self.open.as_mut()?;
         open.scene = None;
+        open.scene_starting = false;
         open.scene_label.take()
     }
 }
@@ -494,9 +506,10 @@ impl PreviewSessionState {
     /// A press that starts a scene, by its number. `None` with no session open.
     pub(super) fn press_start(&self) -> Result<Option<u64>, String> {
         let mut inner = self.lock()?;
-        if inner.open.is_none() {
+        let Some(open) = inner.open.as_mut() else {
             return Ok(None);
-        }
+        };
+        open.scene_starting = open.scene.is_none();
         inner.scene_presses += 1;
         inner.scene_start = inner.scene_presses;
         Ok(Some(inner.scene_presses))
@@ -504,6 +517,17 @@ impl PreviewSessionState {
 
     pub(super) fn end_scene(&self) -> Result<EndedScene, String> {
         Ok(self.lock()?.end_scene())
+    }
+
+    /// The lights were chosen: whatever plays, or is on its way, is over. `None` with neither.
+    pub(super) fn end_scene_for_choice(&self) -> Option<EndedScene> {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.has_scene().then(|| inner.end_scene())
+    }
+
+    /// A scene plays or is on its way.
+    pub(crate) fn has_scene(&self) -> bool {
+        self.inner.lock().is_ok_and(|inner| inner.has_scene())
     }
 
     /// A light test was asked for: a scene on its way is over. One that plays ends once the test is
@@ -525,6 +549,7 @@ impl PreviewSessionState {
         }
         if let Some(open) = inner.open.as_mut() {
             open.scene = None;
+            open.scene_starting = true;
         }
         None
     }
@@ -551,7 +576,7 @@ impl PreviewSessionState {
     }
 
     /// A scene is on the screen, its lights up or still on their way.
-    pub(crate) fn has_scene_window(&self) -> bool {
+    pub(super) fn has_scene_window(&self) -> bool {
         self.inner.lock().is_ok_and(|inner| {
             inner
                 .open
@@ -614,6 +639,7 @@ impl PreviewSessionState {
         if open.scene_label.is_none() {
             return Ok(SceneSet::Superseded(open.wire()));
         }
+        open.scene_starting = false;
         open.scene = Some(PlayingScene {
             kind,
             brightness,
@@ -760,6 +786,7 @@ impl PreviewSessionState {
             floating: false,
             scene_label: None,
             scene: None,
+            scene_starting: false,
             lights: PreviewLights::default(),
         });
     }
@@ -1149,6 +1176,7 @@ fn open_preview_now<R: Runtime>(
             floating,
             scene_label: None,
             scene: None,
+            scene_starting: false,
             lights,
         },
         focus,
@@ -1667,6 +1695,7 @@ mod tests {
                 floating: false,
                 scene_label: None,
                 scene: None,
+                scene_starting: false,
                 lights: PreviewLights::default(),
             },
             false,
@@ -1906,6 +1935,7 @@ mod tests {
                 bar: Bar::for_test().wire(),
                 leds_held_for_capture: false,
                 lights: PreviewLights::default(),
+                scene_starting: true,
             })
             .unwrap(),
             serde_json::json!({
@@ -1913,7 +1943,8 @@ mod tests {
                 "displayId": "a",
                 "bar": { "open": true, "opensUp": false, "side": "center", "narrow": false },
                 "ledsHeldForCapture": false,
-                "lights": { "strip": "notSetUp", "hue": "notSetUp" }
+                "lights": { "strip": "notSetUp", "hue": "notSetUp" },
+                "sceneStarting": true
             })
         );
     }

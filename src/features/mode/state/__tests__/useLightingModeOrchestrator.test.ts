@@ -553,14 +553,16 @@ describe("useLightingModeOrchestrator", () => {
     afterEach(() => act(() => adoptPreviewSession({ state: "closed" })));
 
     // The snapshot goes on showing the mode the picture interrupted, and a retune would only be stored.
+    const STARTING = { ...PLAYING, state: "live", sceneStarting: true } as PreviewSession;
     it.each([
-      ["the interrupted mode", { kind: "ambilight" }, undefined],
-      ["a scene of its kind", { kind: "ambilight", ambilight }, FILM],
-    ] as const)("sends a press on %s as a choice, which ends the picture", async (_what, mode, scene) => {
+      ["the interrupted mode", { kind: "ambilight" }, undefined, PLAYING],
+      ["a scene of its kind", { kind: "ambilight", ambilight }, FILM, PLAYING],
+      ["the mode a picture is about to interrupt", { kind: "ambilight" }, undefined, STARTING],
+    ] as const)("sends a press on %s as a choice, which ends the picture", async (_what, mode, scene, session) => {
       getLightingRuntimeMock.mockResolvedValue(running({ kind: "ambilight", ambilight: { ...ambilight, brightness: 1 } }));
       const { view } = mount();
       await settle(view);
-      act(() => adoptPreviewSession(PLAYING));
+      act(() => adoptPreviewSession(session));
 
       await act(() => view.result.current.handleLightingModeChange(mode, scene));
 

@@ -794,8 +794,8 @@ so its window takes a press anywhere and stops itself. The listener is on the do
 page's own code is loaded (`sceneWayOut.ts` in `main.tsx`), so a page that failed to draw still goes.
 It acts on the release: let go over the program below, the release would be that one's. The bar's tiles
 and Escape, the card in the app and the tray are the others. Whatever ends it, the window goes first and
-the lights change after, since a change of the lights can wait on a slow bridge: a stop, LED Setup, and
-the lit screen going (`scene_ended`). The session lets go of the window in the same step that counts the
+the lights change after, since a change of the lights can wait on a slow bridge: a stop, LED Setup,
+the lit screen going (`scene_ended`), and a mode or an output chosen anywhere (`choice_pressed`). The session lets go of the window in the same step that counts the
 press (`end_scene`), so a picture pressed while the lights still go back finds no window and builds its
 own, on the screen that is lit now.
 
@@ -805,8 +805,8 @@ became of its last press. A test counts when it is asked for, not in its turn. W
 picture's stop or the mode that took its lights, leaves a picture pressed since alone. A mode, a scene or
 a test pressed during a picture ends it ([`lighting-transaction.md`](lighting-transaction.md)), the
 interrupted mode included: every window and the tray still read that one as the mode that runs, where a
-press on it is otherwise none, so both ask whether a picture plays (`playingPicture`,
-`rerun_tray_lighting`). While one plays the app marks no mode and no
+press on it is otherwise none, so both ask whether a picture plays or is on its way (`sceneStarting` in the
+session, `pictureTakesLights`, `rerun_tray_lighting`). While one plays the app marks no mode and no
 scene, and `PictureCard` stands in the stage's place, since the stage's sliders would move nothing.
 
 **The bar says which light gets nothing.** `commands/preview/lights.rs` reads the strip and Hue each as
