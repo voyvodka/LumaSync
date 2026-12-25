@@ -120,7 +120,6 @@ pub struct FoundLight {
 
 /// `LIGHT_SEARCH_STATE`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(not(test), expect(dead_code, reason = "no search runs yet"))]
 #[serde(rename_all = "camelCase")]
 pub enum LightSearchState {
     #[default]

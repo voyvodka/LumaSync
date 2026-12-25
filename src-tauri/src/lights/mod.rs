@@ -9,6 +9,7 @@ mod change;
 pub(crate) mod commands;
 pub(crate) mod list;
 mod saved;
+pub(crate) mod search;
 mod standing;
 pub(crate) mod switch;
 pub mod wire;

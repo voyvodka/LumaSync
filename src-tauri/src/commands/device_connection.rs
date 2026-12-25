@@ -564,6 +564,23 @@ pub(crate) async fn connect_port_with<R: tauri::Runtime>(
     status
 }
 
+/// Opens `port_name` for a light that is still to be saved on it, and asks what is on it. The lighting does
+/// not hear of it yet: it would light a strip nobody knows anything of.
+pub(crate) async fn open_for_a_new_light<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    port_name: &str,
+) -> SerialConnectionStatus {
+    use tauri::Manager;
+    let port_access = app.state::<SerialPortAccess>();
+    port_access
+        .gates
+        .connect(
+            port_name,
+            attempt_connect(app, port_name, &port_access, None),
+        )
+        .await
+}
+
 fn no_longer_saved(port_name: &str) -> SerialConnectionStatus {
     failed_connect_status(
         port_name,

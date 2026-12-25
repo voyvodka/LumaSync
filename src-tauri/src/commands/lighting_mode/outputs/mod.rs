@@ -83,7 +83,7 @@ pub(crate) use lease::{
     wake_bridge_waits, PictureHue,
 };
 use switch::*;
-pub(crate) use switch::{follow_saved_strips, note_strips_saved};
+pub(crate) use switch::{follow_saved_strips, note_strips_saved, port_is_back};
 pub(crate) use transaction::*;
 pub(crate) use wled_off::*;
 

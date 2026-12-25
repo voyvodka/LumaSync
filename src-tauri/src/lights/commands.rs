@@ -66,7 +66,7 @@ fn saved_lights<R: Runtime>(app: &AppHandle<R>) -> Saved {
 }
 
 /// Work that waits for the disk, off the async workers.
-async fn off_the_workers<R: Runtime, T: Send + 'static>(
+pub(super) async fn off_the_workers<R: Runtime, T: Send + 'static>(
     app: &AppHandle<R>,
     work: impl FnOnce(&AppHandle<R>) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {

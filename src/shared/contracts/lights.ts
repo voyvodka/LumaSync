@@ -226,8 +226,6 @@ export const FIND_LIGHT_STATUS = {
   NO_ANSWER: "LIGHT_NO_ANSWER",
   /** Something answered, and it is not this brand. */
   OTHER_DEVICE: "LIGHT_OTHER_DEVICE",
-  /** This build cannot do it yet. Goes with the code that does. */
-  NOT_BUILT: "LIGHT_NOT_BUILT",
 } as const;
 
 export const ADD_LIGHT_STATUS = {
@@ -242,8 +240,6 @@ export const ADD_LIGHT_STATUS = {
   /** 32 lights is the most. */
   LIMIT_REACHED: "LIGHT_LIMIT_REACHED",
   NOT_SAVED: "LIGHT_NOT_SAVED",
-  /** As in {@link FIND_LIGHT_STATUS}. */
-  NOT_BUILT: "LIGHT_NOT_BUILT",
 } as const;
 
 export const REPLACE_LIGHT_STATUS = {
@@ -257,8 +253,6 @@ export const REPLACE_LIGHT_STATUS = {
   /** The Hue area: its bridge page pairs and forgets. */
   UNSUPPORTED: "LIGHT_UNSUPPORTED",
   NOT_SAVED: "LIGHT_NOT_SAVED",
-  /** As in {@link FIND_LIGHT_STATUS}. */
-  NOT_BUILT: "LIGHT_NOT_BUILT",
 } as const;
 
 export const UPDATE_LIGHT_STATUS = {

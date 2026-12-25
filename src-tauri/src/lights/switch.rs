@@ -8,7 +8,9 @@ use serde_json::{Map, Value};
 
 use super::saved::{self, Device, Strip};
 use super::wire::HUE_LIGHT_ID;
-use crate::models::led_strips::{put_strip_back, remove_strip, set_enabled, RemovedStrip};
+use crate::models::led_strips::{
+    put_strip_back, remove_strip, set_enabled, strips_chosen, RemovedStrip,
+};
 
 /// What one choice says of the lights it names.
 pub type LightChoice = BTreeMap<String, bool>;
@@ -26,6 +28,20 @@ pub(crate) struct Switched {
 const TARGETS: &str = "lastOutputTargets";
 const STRIPS: &str = "usb";
 const HUE: &str = "hue";
+
+/// Runs `edit` on the rows of a file whose lights are on as before it: once there is a list of strips, the
+/// saved outputs that let them light by saying nothing would read as a choice against them.
+pub(super) fn edit_rows(
+    state: &mut Map<String, Value>,
+    edit: impl FnOnce(&mut Map<String, Value>),
+) {
+    let were_chosen = strips_chosen(state);
+    edit(state);
+    if were_chosen && !strips_chosen(state) {
+        let hue = names(state, HUE);
+        write_targets(state, true, hue);
+    }
+}
 
 /// `Err` with the id no light has; nothing is changed then. A light without a device, or with one of a
 /// newer build, has no switch and stays as it is.

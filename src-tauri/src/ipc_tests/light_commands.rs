@@ -1,10 +1,15 @@
 //! The commands of one light as a window calls them. What each does is in `lights/command_tests.rs`.
 
+use std::sync::{Arc, Mutex};
+
 use serde_json::{json, Value};
 use tauri::Manager;
 
 use super::{invoke, main_webview, mock_app, status_code};
 use crate::commands::shell_state::ShellStateStore;
+use crate::commands::status::CommandStatus;
+use crate::commands::wled_discovery::WledDiscoveryResponse;
+use crate::lights::search::WledBrowseHandle;
 use crate::lights::LightsState;
 
 #[test]
@@ -92,21 +97,33 @@ fn the_commands_that_add_a_light_answer_with_a_code_and_the_list() {
     let found = json!({ "foundId": "usb:COM11" });
     let named = json!({ "foundId": "usb:COM11", "brand": "adalight" });
     let replaced = json!({ "id": "desk", "foundId": "usb:COM11" });
-    let address = json!({ "brand": "wled", "address": "192.168.1.42" });
-    for (command, args) in [
-        ("add_light", found),
-        ("add_light", named),
-        ("replace_light", replaced),
-        ("find_light_at", address),
+    let address = json!({ "brand": "wled", "address": "shelf" });
+    for (command, args, wanted) in [
+        ("add_light", found, "LIGHT_GONE"),
+        ("add_light", named, "LIGHT_GONE"),
+        ("replace_light", replaced, "LIGHT_NOT_FOUND"),
+        ("find_light_at", address, "LIGHT_ADDRESS_INVALID"),
     ] {
         let answer = call(command, args);
-        assert_eq!(status_code(&answer), "LIGHT_NOT_BUILT", "{command}");
-        assert_eq!(answer["snapshot"]["found"], json!([]));
+        assert_eq!(answer["snapshot"]["found"], json!([]), "{command}");
+        assert_eq!(status_code(&answer), wanted, "{command}");
     }
 
-    let failed = call("start_light_search", json!({}));
-    assert_eq!(failed["search"], "failed");
+    // Shut until the answer is in.
+    let gate = Arc::new(Mutex::new(()));
+    let shut = gate.lock().unwrap();
+    let passes = Arc::clone(&gate);
+    app.manage(WledBrowseHandle(Arc::new(move || {
+        drop(passes.lock());
+        WledDiscoveryResponse {
+            status: CommandStatus::ok("WLED_BROWSE_OK", "test"),
+            devices: Vec::new(),
+        }
+    })));
+    let begun = call("start_light_search", json!({}));
+    assert_eq!(begun["search"], "searching");
     let stopped = call("stop_light_search", json!({}));
+    drop(shut);
     assert_eq!(stopped["search"], "idle");
-    assert!(stopped["revision"].as_u64() > failed["revision"].as_u64());
+    assert!(stopped["revision"].as_u64() > begun["revision"].as_u64());
 }

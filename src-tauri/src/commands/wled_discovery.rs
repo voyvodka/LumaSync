@@ -584,19 +584,22 @@ const WLED_BROWSE_MAX_DEVICES: usize = 32;
 /// Looks for WLED devices on the local network and asks each what it is.
 #[tauri::command]
 pub async fn browse_wled_devices() -> WledDiscoveryResponse {
-    tokio::task::spawn_blocking(|| {
-        browse_wled_with(mdns::browse_wled_devices, |ip| {
-            fetch_wled_info(&ip.to_string()).ok()
+    tokio::task::spawn_blocking(browse_wled_devices_blocking)
+        .await
+        .unwrap_or_else(|join_error| WledDiscoveryResponse {
+            status: CommandStatus::new(
+                "WLED_BROWSE_WORKER_FAILED",
+                "WLED browse worker terminated unexpectedly.",
+                Some(join_error.to_string()),
+            ),
+            devices: Vec::new(),
         })
-    })
-    .await
-    .unwrap_or_else(|join_error| WledDiscoveryResponse {
-        status: CommandStatus::new(
-            "WLED_BROWSE_WORKER_FAILED",
-            "WLED browse worker terminated unexpectedly.",
-            Some(join_error.to_string()),
-        ),
-        devices: Vec::new(),
+}
+
+/// One round: whoever advertises for a few seconds, asked what it is.
+pub(crate) fn browse_wled_devices_blocking() -> WledDiscoveryResponse {
+    browse_wled_with(mdns::browse_wled_devices, |ip| {
+        fetch_wled_info(&ip.to_string()).ok()
     })
 }
 
@@ -705,7 +708,7 @@ pub(super) fn wled_connected<R: tauri::Runtime>(
 }
 
 /// The sink a connect asks for, once its UDP socket has shown that it can bind.
-pub(super) async fn sink_config(
+pub(crate) async fn sink_config(
     request: WledConnectRequest,
 ) -> Result<WledSinkConfig, CommandStatus> {
     tokio::task::spawn_blocking(move || sink_config_blocking(request))

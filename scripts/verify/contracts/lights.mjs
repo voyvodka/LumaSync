@@ -37,9 +37,9 @@ const rustCommands = ["adding", "commands"]
   .map((name) => stripComments(readOrEmpty(resolve(ROOT, `src-tauri/src/lights/${name}.rs`), `rust lights/${name}`)))
   .join("\n");
 for (const [union, constructor, tsConst, count] of [
-  ["FindLightStatusCode", "find_status", "FIND_LIGHT_STATUS", 5],
-  ["AddLightStatusCode", "add_status", "ADD_LIGHT_STATUS", 7],
-  ["ReplaceLightStatusCode", "replace_status", "REPLACE_LIGHT_STATUS", 8],
+  ["FindLightStatusCode", "find_status", "FIND_LIGHT_STATUS", 4],
+  ["AddLightStatusCode", "add_status", "ADD_LIGHT_STATUS", 6],
+  ["ReplaceLightStatusCode", "replace_status", "REPLACE_LIGHT_STATUS", 7],
   ["UpdateLightStatusCode", "update_status", "UPDATE_LIGHT_STATUS", 4],
   ["BlinkLightStatusCode", "blink_status", "BLINK_LIGHT_STATUS", 5],
   ["RetryLightStatusCode", "retry_status", "RETRY_LIGHT_STATUS", 3],

@@ -244,6 +244,42 @@ pub fn edit_strip(
     true
 }
 
+/// Puts a strip at the end of the list.
+pub fn add_strip(state: &mut Map<String, Value>, strip: &LedStrip) {
+    let mut rows = rows_to_edit(state);
+    rows.push(strip_json(strip));
+    state.insert("ledStrips".into(), Value::Array(rows));
+}
+
+/// An id no strip has. A strip on `port` borrows that of the room-map placement on it, and the first one
+/// that of the first placement; no other is given an id a placement has, whose drawing it is not.
+pub fn new_strip_id(state: &Map<String, Value>, port: Option<&str>) -> String {
+    let rows = rows_to_edit(state);
+    let placements = state.get("roomMap").and_then(|room| room.get("usbStrips"));
+    let placements: Vec<(&str, Option<&str>)> = placements
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|row| Some((text(row.get("stripId"))?, text(row.get("portName")))))
+        .collect();
+    let on_the_port = placements
+        .iter()
+        .find(|(_, on)| port.is_some() && *on == port)
+        .or(placements.first().filter(|_| rows.is_empty()))
+        .map(|(id, _)| *id)
+        .filter(|id| !rows.iter().any(|row| is_strip(row, id)));
+    if let Some(id) = on_the_port {
+        return id.to_owned();
+    }
+    let is_free = |id: &String| {
+        !rows.iter().any(|row| is_strip(row, id)) && placements.iter().all(|(drawn, _)| drawn != id)
+    };
+    (1..)
+        .map(|number| format!("strip-{number}"))
+        .find(is_free)
+        .unwrap_or_else(|| FIRST_STRIP_ID.to_owned())
+}
+
 /// A strip that was taken out, for putting it back as it was.
 pub struct RemovedStrip {
     at: usize,

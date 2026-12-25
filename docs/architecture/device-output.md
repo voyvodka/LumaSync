@@ -240,7 +240,8 @@ device, and a run beside it was never made. So a light that is switched on by it
 (`one_kind_at_a_time` in `lights/switch.rs`, the one function that says so; it goes when the two can run together).
 In a choice that names both kinds the cables stay, and of two devices the first.
 
-The Devices page is stricter still. After the user's own connect — a strip's Connect, or a
+`add_light` and `replace_light` go by this rule and let nothing else go (`contracts-and-state.md`, "A light is
+added from what was found"). The Devices page, as long as it connects by itself, is stricter still. After the user's own connect — a strip's Connect, or a
 WLED device's — and once it is saved, every other connected local output is let go of through Rust
 (`disconnect_serial_port` for a strip, `disconnect_wled_device` for a device; `state/releaseOthers.ts`).
 A launch or replug reconnect lets nothing go: the user chose nothing.

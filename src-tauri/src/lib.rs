@@ -647,6 +647,7 @@ pub fn run() {
                 tauri::webview::PageLoadEvent::Started => {
                     tray::page_leaves(webview.app_handle());
                     app_light::page_leaves(webview.app_handle());
+                    lights::search::stop(webview.app_handle());
                 }
                 tauri::webview::PageLoadEvent::Finished => startup_timing::mark_page_loaded(),
             }

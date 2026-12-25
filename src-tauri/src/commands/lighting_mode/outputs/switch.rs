@@ -102,6 +102,14 @@ fn is_there<R: Runtime>(app: &AppHandle<R>, device: &Device) -> bool {
     }
 }
 
+/// `port` was opened, and may be written from here on: the turn that lights it comes before the connect is
+/// told of (`output_connected`).
+pub(crate) fn port_is_back<R: Runtime>(app: &AppHandle<R>, port: &str) {
+    if let Some(state) = app.try_state::<LightingRuntimeState>() {
+        state.serial_port_back(port);
+    }
+}
+
 /// One try. Whoever is there by the end is told to the lights by its own connect (`output_connected`).
 async fn connect<R: Runtime>(app: AppHandle<R>, device: Device) {
     if is_there(&app, &device) {

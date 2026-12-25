@@ -445,7 +445,7 @@ fn a_run_that_has_a_strip_no_more_blanks_it_and_lets_it_go() {
         ..ambilight(30)
     };
     for mode in [red(30), ambilight(30), effect] {
-        let kind = mode.kind.clone();
+        let kind = mode.kind;
         let (mut owner, recorder, _) = two_strips();
         apply(&mut owner, mode.clone());
         assert!(!recorder.to("COM-B").is_empty(), "{kind:?}");
