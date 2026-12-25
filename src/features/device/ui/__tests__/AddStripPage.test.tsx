@@ -72,6 +72,7 @@ describe("AddStripPage", () => {
     expect(screen.getAllByTestId("found-wled").map((row) => row.textContent)).toEqual([expect.stringContaining("WLED 10.0.0.6")]);
     fireEvent.click(screen.getByTestId("found-port-add"));
     expect(work.addFound).toHaveBeenCalledExactlyOnceWith("usb:COM4");
+    await act(async () => {});
   });
 
   // They explain an empty list without inviting a click.

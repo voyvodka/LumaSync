@@ -624,16 +624,13 @@ export type WledProtocol = (typeof WLED_PROTOCOL)[keyof typeof WLED_PROTOCOL];
 export interface WledUdpSinkConfig {
   /** WLED instance IPv4 address. */
   ip: string;
-  /** UDP port. Default {@link WLED_DEFAULT_DDP_PORT} for `ddp`,
+  /** UDP port. Default 4048 for `ddp`,
    * {@link WLED_DEFAULT_REALTIME_PORT} for `drgb`. */
   port: number;
   /** Number of LEDs reported by the WLED instance. */
   ledCount: number;
   protocol: WledProtocol;
 }
-
-/** Default UDP port for the DDP wire protocol used by WLED. */
-export const WLED_DEFAULT_DDP_PORT = 4048 as const;
 
 /** Default UDP port for WLED's realtime UDP family (`drgb` and its DNRGB
  * promotion). Shared with the notifier, and user-remappable on the device —
