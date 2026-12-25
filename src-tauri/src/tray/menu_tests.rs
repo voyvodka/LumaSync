@@ -1,5 +1,7 @@
 use super::*;
-use crate::commands::lighting_mode::{DEFAULT_EFFECT, DEFAULT_SOLID};
+use crate::commands::lighting_mode::snapshot::LightingRuntimeSnapshot;
+use crate::commands::lighting_mode::{AmbilightPayload, DEFAULT_EFFECT, DEFAULT_SOLID};
+use crate::tray::Desk;
 
 /// The words of `trayTextsFallback.json`, with nothing running.
 pub(in crate::tray) fn facts() -> TrayFacts {
@@ -12,6 +14,7 @@ pub(in crate::tray) fn facts() -> TrayFacts {
         phase: LightingPhase::Idle,
         brightness: 0.35,
         smoothing: LightingSmoothingPreset::default(),
+        app_smoothing: None,
         solid: DEFAULT_SOLID,
         effect: DEFAULT_EFFECT,
         last_lit: LightingModeKind::Ambilight,
@@ -320,6 +323,46 @@ fn the_scenes_stand_in_their_order_with_the_one_that_runs_ticked() {
     // As the compact window: no scene of a mode that cannot be started.
     facts.locked = vec![LightingModeKind::Solid];
     assert!(!facts.view().lines[&Slot::Scene(0)].enabled);
+}
+
+/// An app's Ambilight runs at its scene's response, and the saved one is another.
+#[test]
+fn the_scene_an_app_plays_is_ticked_by_its_own_response() {
+    let film = |response| LightingModeConfig {
+        kind: LightingModeKind::Ambilight,
+        ambilight: Some(AmbilightPayload {
+            lighting_smoothing_preset: Some(response),
+            ..AmbilightPayload::full()
+        }),
+        ..LightingModeConfig::default()
+    };
+    let mut desk = Desk::new(facts());
+    desk.facts.scenes = [
+        LightingSmoothingPreset::Subtle,
+        LightingSmoothingPreset::Intense,
+    ]
+    .map(|response| TrayScene {
+        mode: Some(film(response)),
+        level: None,
+        smoothing: Some(response),
+        ..scene("film", 1.0)
+    })
+    .to_vec();
+    desk.facts.smoothing = LightingSmoothingPreset::Intense;
+    let mut snapshot = LightingRuntimeSnapshot {
+        revision: 1,
+        mode: film(LightingSmoothingPreset::Subtle),
+        for_app: true,
+        ..LightingRuntimeSnapshot::default()
+    };
+    desk.follow(&snapshot);
+    assert_eq!(desk.facts.active_scene(), Some(0));
+
+    // The user's own runs again. What it was applied with can be behind the setting for a moment.
+    snapshot.revision = 2;
+    snapshot.for_app = false;
+    desk.follow(&snapshot);
+    assert_eq!(desk.facts.active_scene(), Some(1));
 }
 
 #[test]

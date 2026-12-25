@@ -26,6 +26,9 @@ export default {
     picture: "● Test picture",
     running: "● {{mode}} · {{outputs}}",
     runningNoOutputs: "● {{mode}}",
+    /** An app's light runs, and what is changed under it is that run's alone. */
+    forApp: "● {{mode}} · {{outputs}} · for the open app",
+    forAppNoOutputs: "● {{mode}} · for the open app",
   },
   hint: {
     title: "LumaSync is still running",

@@ -47,6 +47,9 @@ describe("useTrayIntegration", () => {
     view.rerender({ status: { mode: "ambilight", outputs: ["usb", "hue"] } });
     await waitFor(() => expect(updateTrayLabelsMock).toHaveBeenCalledTimes(2));
     expect(Object.keys(updateTrayLabelsMock.mock.calls[1][0])).toContain("status");
+
+    view.rerender({ status: { mode: "ambilight", outputs: ["usb", "hue"], forApp: true } });
+    await waitFor(() => expect(updateTrayLabelsMock).toHaveBeenCalledTimes(3));
   });
 
   // The tray greys what the window's mode buttons grey, so a tray press can
@@ -147,6 +150,16 @@ describe("trayStatusLabel", () => {
     expect(trayStatusLabel({ mode: "ambilight", outputs: ["wled", "hue"] }, keyT)).toBe(
       "tray:status.running(common:mode.options.ambilight|common:hotplug.wledLabel + common:hotplug.targetLabel.hue)",
     );
+  });
+
+  it("says that an app's light is for that app", () => {
+    expect(trayStatusLabel({ mode: "ambilight", outputs: ["usb"], forApp: true }, keyT)).toBe(
+      "tray:status.forApp(common:mode.options.ambilight|common:hotplug.targetLabel.usb)",
+    );
+    expect(trayStatusLabel({ mode: "ambilight", outputs: [], forApp: true }, keyT)).toBe(
+      "tray:status.forAppNoOutputs(common:mode.options.ambilight)",
+    );
+    expect(trayStatusLabel({ mode: "off", outputs: [], forApp: true }, keyT)).toBe("tray:status.off");
   });
 
   it("names the mode alone when nothing is reached", () => {

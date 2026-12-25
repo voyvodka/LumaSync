@@ -197,6 +197,10 @@ impl Desk {
             ..LightingModeConfig::default()
         };
         self.facts.phase = snapshot.phase;
+        let response = mode.ambilight.as_ref();
+        self.facts.app_smoothing = response
+            .filter(|_| snapshot.for_app)
+            .and_then(|ambilight| ambilight.lighting_smoothing_preset);
     }
 }
 
@@ -361,6 +365,7 @@ fn first_facts(saved: Option<&PersistedShellState>) -> TrayFacts {
         smoothing: saved
             .and_then(PersistedShellState::lighting_intensity_preset)
             .unwrap_or_default(),
+        app_smoothing: None,
         solid: solid.unwrap_or(DEFAULT_SOLID),
         effect: effect.unwrap_or(DEFAULT_EFFECT),
         last_lit: saved.map_or(

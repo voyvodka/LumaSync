@@ -17,6 +17,8 @@ export type TrayOutput = "usb" | "wled" | "hue";
 export interface TrayStatus {
   mode: LightingModeKind;
   outputs: readonly TrayOutput[];
+  /** An app's light runs, and what is changed under it lasts for that run alone. */
+  forApp?: boolean;
 }
 
 const TRAY_OUTPUT_LABEL = {
@@ -29,9 +31,9 @@ const TRAY_OUTPUT_LABEL = {
 export function trayStatusLabel(status: TrayStatus, t: TFunction): string {
   if (status.mode === LIGHTING_MODE_KIND.OFF) return t("tray:status.off");
   const mode = t(modeKind(status.mode).labelKey);
-  if (status.outputs.length === 0) return t("tray:status.runningNoOutputs", { mode });
+  if (status.outputs.length === 0) return t(status.forApp ? "tray:status.forAppNoOutputs" : "tray:status.runningNoOutputs", { mode });
   const outputs = status.outputs.map((output) => t(TRAY_OUTPUT_LABEL[output])).join(" + ");
-  return t("tray:status.running", { mode, outputs });
+  return t(status.forApp ? "tray:status.forApp" : "tray:status.running", { mode, outputs });
 }
 
 export interface TrayIntegrationInput {
@@ -76,6 +78,7 @@ function pushTrayScenes(scenes: readonly StoredScene[]) {
 export function useTrayIntegration({ status, lockedModes, previewAvailable }: TrayIntegrationInput): void {
   const statusMode = status?.mode ?? null;
   const statusOutputs = status?.outputs.join(",") ?? "";
+  const statusForApp = status?.forApp ?? false;
   const locked = lockedModes?.join(",") ?? null;
   useEffect(() => {
     if (statusMode === null && locked === null && previewAvailable === undefined) return;
@@ -83,6 +86,7 @@ export function useTrayIntegration({ status, lockedModes, previewAvailable }: Tr
       trayStatus = {
         mode: statusMode,
         outputs: statusOutputs === "" ? [] : (statusOutputs.split(",") as TrayOutput[]),
+        forApp: statusForApp,
       };
     }
     if (locked !== null) {
@@ -90,7 +94,7 @@ export function useTrayIntegration({ status, lockedModes, previewAvailable }: Tr
     }
     if (previewAvailable !== undefined) trayPreviewAvailable = previewAvailable;
     pushTrayLabels();
-  }, [statusMode, statusOutputs, locked, previewAvailable]);
+  }, [statusMode, statusOutputs, statusForApp, locked, previewAvailable]);
 
   // Every edit, new order and deletion, and all of it again in another language.
   useEffect(() => {
