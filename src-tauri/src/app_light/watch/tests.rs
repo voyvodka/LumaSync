@@ -124,11 +124,11 @@ impl Lights for FakeLights {
         };
         if turn.is_overtaken() {
             self.asked.lock().unwrap().push(format!("late {id}"));
-            return Err(NotStarted);
+            return Err(NotStarted::default());
         }
         self.asked.lock().unwrap().push(id.clone());
         if *self.refuses.lock().unwrap() {
-            Err(NotStarted)
+            Err(NotStarted::default())
         } else {
             Ok(())
         }

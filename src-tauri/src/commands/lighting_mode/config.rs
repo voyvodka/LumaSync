@@ -507,6 +507,14 @@ fn lenient_delay<'de, D: serde::Deserializer<'de>>(
 }
 
 impl AmbilightPayload {
+    /// The one that runs before any was ever set.
+    pub(crate) fn full() -> Self {
+        Self {
+            brightness: 1.0,
+            ..Self::default()
+        }
+    }
+
     /// A sender that does not name the delay does not erase it: a scene leaves it out, since a late
     /// screen is no part of a look.
     pub(crate) fn inherit_delay(&mut self, from: Option<&AmbilightPayload>) {

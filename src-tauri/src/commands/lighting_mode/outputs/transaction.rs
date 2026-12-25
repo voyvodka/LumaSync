@@ -53,6 +53,11 @@ pub(super) enum TxKind {
     Away {
         resume: bool,
     },
+    /// The light of an app starts, over whatever runs. Saves nothing and raises no outcome: the rule
+    /// hears why it did not start.
+    AppLight,
+    /// It is over, and what was there before comes back. Over an Off the lights are handed back.
+    AppLightOver,
 }
 
 impl TxKind {
@@ -68,6 +73,7 @@ impl TxKind {
     fn returns_until(&self, outputs: &OutputsState) -> Option<Instant> {
         match self {
             Self::Away { resume: true }
+            | Self::AppLightOver
             | Self::UsbGone {
                 gone: Gone::Unplugged,
                 ..
@@ -227,6 +233,8 @@ pub(super) struct Transaction<'a, R: Runtime> {
     level_before: Option<f32>,
     /// The mode its request named, before a refusal settles the intent on what still runs.
     asked: LightingModeKind,
+    /// What runs is an app's light that is over, so a mode that is refused does not leave it on.
+    ends_an_app_light: bool,
 }
 
 impl<'a, R: Runtime> Transaction<'a, R> {
@@ -259,6 +267,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             not_started: None,
             level_before,
             asked: intent.kind,
+            ends_an_app_light: false,
         }
     }
 
@@ -352,7 +361,9 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     /// Who asks for the screen. A mode that runs already outlives a capture that will not start, unless
     /// it is what the user just pressed for.
     fn capture_started_by(&self, attempt: &Attempt<'_>) -> StartedBy {
-        if self.kind.is_a_press() && !attempt.outlives_its_capture {
+        // An app's light that cannot see the screen gives way to what ran before, so it has to fail.
+        let answers = self.kind == TxKind::AppLight && attempt.running.kind != attempt.kind;
+        if answers || self.kind.is_a_press() && !attempt.outlives_its_capture {
             StartedBy::Press
         } else if attempt.running.kind == attempt.kind {
             StartedBy::Unattended
@@ -467,7 +478,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     /// A press that named Hue alone, and Hue did not start: the reply says
     /// why, since nothing runs beside it to carry a held-out reason.
     fn note_hue_not_started(&mut self, had_config: bool) {
-        if self.kind.is_a_press() || self.carries.is_some() {
+        if self.kind.is_a_press() || self.kind == TxKind::AppLight || self.carries.is_some() {
             self.outcome.hue_not_started = Some(self.hue_refusal(had_config));
         }
     }
@@ -663,6 +674,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         // Read off the intent: an unplug or a Hue release can take the Off's turn.
         // docs/architecture/lighting-transaction.md ("Off turns the lights off").
         let user_off = intent.owes_off();
+        let hands_back = self.state.outputs.hands_back();
         let releasing = self.kind.release_trigger();
         let stop_hue = releasing.is_some()
             || if user_off && intent.persist_mode {
@@ -694,7 +706,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         }
         // Read now, not from the request: the setting may have changed since
         // the mode started, and in another window.
-        let hue_lights = if user_off {
+        let hue_lights = if user_off && !hands_back {
             self.persisted()
                 .map(|persisted| persisted.hue_off_behavior())
                 .unwrap_or(HueLightsAfterStop::TurnOff)
@@ -794,9 +806,11 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         let usb_selected = intent.targets.contains(&OutputTarget::Usb);
         // A restart is about Hue: a strip that is not there is not its news.
         let restarting = self.kind == TxKind::HueRestart;
+        // Nor is it an app's: it stays selected, and joins once it connects.
+        let for_an_app = matches!(self.kind, TxKind::AppLight | TxKind::AppLightOver);
         let returns = self.kind.returns_until(&self.state.outputs).is_some();
-        let want_usb =
-            usb_selected && (usb_present || !(self.kind.is_boot() || returns || restarting));
+        let want_usb = usb_selected
+            && (usb_present || !(self.kind.is_boot() || returns || restarting || for_an_app));
         // Auto-reconnect is still settling the strip when the launch restore
         // runs, and one that slept with the computer is still waking after a return; the first local
         // sink to connect resumes it (`wait_for_local_sink`).
@@ -960,7 +974,9 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             // USB drops from this session's selection until a strip connects.
             if result.status.code == "DEVICE_NOT_CONNECTED" && run_on.len() > 1 {
                 run_on.retain(|t| *t != OutputTarget::Usb);
-                gate_absorbed = run_on == running_before && running.kind == intent.kind;
+                gate_absorbed = run_on == running_before
+                    && running.kind == intent.kind
+                    && !self.state.outputs.shows_what_was_chosen_over();
                 if gate_absorbed || blocking(self.app, |app| Ok(strip_ever_added(app))).await? {
                     self.drop_target(OutputTarget::Usb);
                 } else {
@@ -1264,7 +1280,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         let deselected = running_targets(&running_after)
             .iter()
             .any(|target| !intent.targets.contains(target));
-        if deselected && !self.kind.is_boot() {
+        if self.ends_an_app_light || (deselected && !self.kind.is_boot()) {
             self.publish_phase(LightingPhase::Stopping);
             match self.stop_lighting().await {
                 Ok(result) => running_after = result.mode,
@@ -1483,16 +1499,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 "The app is shutting down; nothing new was started.",
                 None,
             ),
-            Ending::CalibrationRequired => outputs_status(
-                "OUTPUTS_CALIBRATION_REQUIRED",
-                "The LED strip needs a calibration before this mode can use it.",
-                None,
-            ),
-            Ending::Refused(reason) => outputs_status(
-                "OUTPUTS_REFUSED",
-                "The lighting change was refused; what was running still runs.",
-                Some(reason),
-            ),
+            Ending::CalibrationRequired => calibration_required_status(),
+            Ending::Refused(reason) => refused_status(reason),
             Ending::NothingRunning => nothing_running_status(),
             Ending::StartFailed => start_failed_status(self.outcome.apply_status.as_ref()),
             Ending::Applied
@@ -1595,12 +1603,56 @@ pub(super) async fn run_ticketed<R: Runtime>(
 ) -> Result<ApplyOutputsResult, String> {
     let state = app.state::<LightingRuntimeState>();
     let _turn = state.transitions.lock().await;
+    let result = run_in_turn(app, ticket, kind).await;
+    note_end_of_app_light(app);
+    result
+}
+
+/// `run_ticketed` for a caller that has the turn already.
+pub(super) async fn run_in_turn<R: Runtime>(
+    app: &AppHandle<R>,
+    ticket: u64,
+    kind: TxKind,
+) -> Result<ApplyOutputsResult, String> {
+    let state = app.state::<LightingRuntimeState>();
+    let _over = EndOfTurn {
+        outputs: &state.outputs,
+        ticket,
+    };
+    let ends_an_app_light = state.outputs.shows_an_app_light_that_is_over();
+    run_transaction(app, ticket, kind, ends_an_app_light).await
+}
+
+/// Says that the turn is over however it ends: a ticket nobody answers would be waited for without end.
+struct EndOfTurn<'a> {
+    outputs: &'a OutputsState,
+    ticket: u64,
+}
+
+impl Drop for EndOfTurn<'_> {
+    fn drop(&mut self) {
+        self.outputs.turn_is_over(self.ticket);
+    }
+}
+
+async fn run_transaction<R: Runtime>(
+    app: &AppHandle<R>,
+    ticket: u64,
+    kind: TxKind,
+    ends_an_app_light: bool,
+) -> Result<ApplyOutputsResult, String> {
+    let state = app.state::<LightingRuntimeState>();
     let mut transaction = Transaction::new(app, ticket, kind);
+    transaction.ends_an_app_light = ends_an_app_light;
     if transaction.superseded() {
         return Ok(transaction.finish(Ending::Superseded));
     }
     match transaction.reconcile().await {
         Ok(ending) => {
+            if !matches!(ending, Ending::Superseded) {
+                // Before the answer is published, which says what runs.
+                Box::pin(end_left_showing(app, ticket)).await;
+            }
             if !matches!(ending, Ending::Superseded)
                 && !transaction.kind.shares_a_ticket()
                 && !transaction.kept
@@ -1689,6 +1741,8 @@ async fn apply_outputs_saving<R: Runtime>(
 
     // A mode chosen while away is what runs on return.
     let put_out = if request.mode.is_some() && request.origin.is_choice() {
+        // Before the ticket: an answer of the rule for apps made until now is late from here on.
+        crate::app_light::hand_choice(app);
         locked(&state.outputs.away).take()
     } else {
         None
@@ -1705,9 +1759,19 @@ async fn apply_outputs_saving<R: Runtime>(
         carries_choice,
         goes_on,
         first_launch,
+        taken,
     } = state
         .outputs
         .record_arrival(&request, running_kind, persisted.as_ref(), save);
+    let app_response = taken.as_ref().map(|taken| taken.response_shown);
+    let running = match taken {
+        Some(taken) => {
+            state.tuning.take_looks(taken.looks);
+            // What runs is the app's, which nothing of the user's is read off.
+            LightingModeConfig::default()
+        }
+        None => running,
+    };
     // After the ticket, or the picture's end would light the interrupted mode ahead of an Off.
     let chosen = request.mode.is_some() || request.targets.is_some();
     let picture = (request.origin.is_choice() && chosen)
@@ -1836,6 +1900,10 @@ async fn apply_outputs_saving<R: Runtime>(
             snapshot.usb_held_out_reason = unasked;
         });
     }
+    if let Some(shown) = app_response {
+        let scene = request.scene.and(request.mode.as_ref());
+        settle_the_response(app, shown, scene).await;
+    }
     if let Some(targets) = to_save {
         let _ = blocking(app, move |app| {
             persist_targets(app, &targets);
@@ -1845,6 +1913,9 @@ async fn apply_outputs_saving<R: Runtime>(
     }
     let result = run_ticketed(app, ticket, kind).await;
     choice_answered(app, picture);
+    if request.origin == LightingOrigin::Boot {
+        crate::app_light::ready(app);
+    }
     result
 }
 

@@ -5,7 +5,8 @@ the order they move in. Implementation in `src-tauri/src/commands/lighting_mode/
 (`mod.rs` the state, readers and commands; `transaction.rs` the transaction itself; `away_tray.rs`
 away edges, settings saves and the tray; `lease.rs` the Hue lease of tests and pictures; `boot.rs` the launch
 restore's waits and a strip's later join; `bridge_wait.rs` an Off behind a slow bridge call;
-`wled_off.rs` a WLED switch-off; `gone_output.rs` the end of a test or scene whose output went), `snapshot.rs` (what runs), `tuning.rs` (retunes), `hue_driver.rs` (Hue start and
+`wled_off.rs` a WLED switch-off; `gone_output.rs` the end of a test or scene whose output went; `app_light.rs`
+the light of an app over the user's own), `snapshot.rs` (what runs), `tuning.rs` (retunes), `hue_driver.rs` (Hue start and
 stop), `config_check.rs` (what a mode must pass before it starts) — and
 `commands/hue/hue_config.rs` (the Hue start request from saved state). Contract in
 `src/shared/contracts/lightingRuntime.ts`.
@@ -36,6 +37,7 @@ the same snapshot (`useLightingRuntime.ts`: seeded by `get_lighting_runtime`, ke
 | A drag within the running kind (both windows) | `retune_lighting`, through `retuneCoalescer.ts` |
 | A saved setting the mode reads | nothing — Rust re-applies on the save (below) |
 | The computer locks, sleeps or turns its display off, and back | built in Rust (`away.rs` → `away_with`), never through a window (below, "Away is Off with nobody there") |
+| A listed app comes to the front, or closes | built in Rust (`app_light::watch` → `AppLighting`), never through a window (below, "The light of an app") |
 
 The main window's orchestrator (`useLightingModeOrchestrator.ts`) is what is left of the frontend
 one: the notices and their timers, and the screen-recording preflight. The bare mode commands it
@@ -422,6 +424,7 @@ drops from the session's selection, never from what is saved.
 | an unplug, a leave, a refused port (Rust only) | never — the selection changes for the session | never |
 | `leaseHue` | never | never touched |
 | away (Rust only) | never | never — what ran is held in memory |
+| the light of an app (Rust only) | never | never — what the user had is held in memory |
 
 **A choice of targets saves only what it changes.** The session's selection and the saved one differ
 once a strip was unplugged or refused, or Hue stood in for one. A window sends the whole set it shows,
@@ -734,6 +737,49 @@ on the strip that had just gone and ended there, Hue with it.
   while the runtime reconnects, and that answer waives the gate. It used to leave Hue out as
   unreachable and stop the stream, which cancelled the reconnect under way.
 
+**The light of an app runs over the user's own, which is held** (`outputs/app_light.rs`; when it starts and
+ends is in [`app-light.md`](app-light.md)). It is a mode like any other to the hardware and the windows, and
+to nothing else: what the user had is kept in memory (`Before`: the mode, every look with the brightness, a
+scene's level and what rests, and a launch that still waited), and the retune store and the intent hold the
+app's in its place. Unlike a picture it is published, since the windows show what runs. It raises no
+`lastOutcome`; the rule hears why it did not start in the words a choice would have (`NotStarted`).
+
+- *Nothing of it is saved.* Not when it starts, not when it is dimmed: `persist_running_choice` returns while
+  one runs, and a drag from just before it is written first. Brightness, look and response changed under it go
+  with it. A window saves the response as a setting, so that key is taken out of its write and given to the
+  run (`keep_response_for_the_run`), and the windows are told the saved one again afterwards. The output delay
+  and the colour correction are settings of the screen and the lights, no part of a look, and stay.
+- *Over lights that were off they are handed back, not switched off.* LumaSync's Off is not always what was
+  there: lamps can be on from the Hue app, a WLED panel can run its own preset. So a serial strip gets one
+  black frame, since it holds the last one it was sent, a WLED device is only sent nothing more, and Hue is
+  always `Restore`, whatever `hueOffBehavior` says. A lock under it does the same (`hands_back`), and so does
+  the quit. "Lights off" for an app puts out what LumaSync lights, as a lock does.
+- *A choice by hand ends it before that choice is written* (`choose_over_app_light`, in `record_arrival`), so
+  a mode pressed alone has the user's own look and brightness, and an Off remembers the user's scene. Modes and
+  scenes are choices; a dim and an output are not. A scene of the kind that runs is a retune in a window and
+  would dress up the app's light, so over one it is played over the user's own instead
+  (`choose_scene_over_app`), as a retune where that is of its kind, which leaves a wait for Hue alone. A choice
+  that is refused has ended the app's light all the same, and what was there before comes back in its turn
+  (`end_left_showing`).
+- *It never takes a turn from anybody.* A start or an end waits until no other request is out
+  (`may_begin`: a ticket newer than the last turn that is over), and asks again in its turn whether the user
+  has chosen since (`Turn::is_overtaken`), with the intent locked, which every choice takes too. A request that
+  comes during a slow start overtakes it like any other and runs the app's light in its own turn; only a choice
+  ends it. A start is refused while the user is away or a test or a picture has the lights, and an end waits
+  for the test. An end that meets a lock leaves the return to the user's own light.
+- *What the launch still waits for keeps waiting.* With a mode on, a late Hue or strip joins the app's light,
+  and the user's after it. A launch that had nothing on yet is held with its mode, its waits are taken back
+  while the app has the lights, and it is a launch again afterwards. An app's light that went with its strip
+  after a return leaves its wait to the user's light (`wait_for`).
+- *A start that failed after it stopped what ran puts that back*, where a choice leaves the lights off. An
+  output the app's light had to leave out is selected again at its end (`left_out`).
+- *One that ends by itself, with its last output, gives nothing back* (`note_end_of_app_light`), as after any
+  mode that ended so. The rule hears it and leaves the app alone.
+- *A panic in a start gives the lights back.* It runs as a task of its own, so the rule's thread goes on.
+
+A scene is read from the tray's copy of the list (`trayMenu`), where the page has worked out its level. An
+edit of it reaches the running light when that copy is saved (`follow_app_scene`).
+
 **A test pattern is not the mode.** A test runs as an Ambilight worker over a synthetic source, but
 starting one publishes nothing: every window keeps showing the mode it interrupted, and the test's
 stop publishes the restored one. The main window used to render the test as Ambilight running.
@@ -859,6 +905,11 @@ records `wled:off:<ip>` in the log instead.
 `picture_life_tests.rs` runs each case twice, with a picture of the preview and without: over every kind of
 mode, with every way the bridge can take it, ended in every way there is. What runs, what is shown and
 saved, whose the Hue stream is and what the strip holds have to come out the same.
+
+`app_light_life_tests.rs` does so with the light of an app: over everything it can start over, a launch that
+still waits included, with everything that can happen while it runs, and every way it ends. What only the app's
+light goes through, a dim say, is left out of the run without it. Where the two may differ is written there,
+each with its reason.
 
 The screen is scripted below the production capture path, not in place of it: `ScriptedCapture`
 (`ambilight_capture/scripted.rs`) is the platform the rig opens. It records the target and the interval

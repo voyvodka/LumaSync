@@ -358,16 +358,21 @@ async fn goes_on_in<R: Runtime>(
     kind: LightingModeKind,
 ) -> Result<bool, String> {
     let state = app.state::<LightingRuntimeState>();
+    if let Some(users) = state.outputs.before_app_light() {
+        // The scene is played over the user's own light, and ends the app's.
+        return Ok(users.kind == kind && state.snapshot.read().mode.kind == kind);
+    }
     if state.outputs.intent().kind != kind || state.snapshot.read().mode.kind != kind {
         return Ok(false);
     }
+
     blocking(app, |app| {
         Ok(!worker_dead(app)? && !preview_owns_lights(app)? && !picture_takes_lights(app))
     })
     .await
 }
 
-fn save_smoothing<R: Runtime>(
+pub(super) fn save_smoothing<R: Runtime>(
     app: &AppHandle<R>,
     smoothing: LightingSmoothingPreset,
 ) -> Result<(), String> {

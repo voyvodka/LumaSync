@@ -6,8 +6,10 @@ the lights belongs to [`lighting-transaction.md`](lighting-transaction.md).
 
 Implementation in `src-tauri/src/app_light/`: `saved.rs` reads the list, `key.rs` is what an app is known
 by, `rule.rs` decides, `watch.rs` runs it, and `windows.rs`, `macos.rs` and `x11.rs` tell what is on the
-desktop. The shapes are in `src/shared/contracts/appLight.ts`. **Nothing starts it yet:** the lighting does
-not implement `watch::Lights`, and no window has a command for the list.
+desktop. The shapes are in `src/shared/contracts/appLight.ts`. What it asks for is done in
+`commands/lighting_mode/outputs/app_light.rs`. **No window has the list yet**, so no light starts until
+something writes `appRules`; `open_apps` and `AppLights::refused`, why an entry's light did not start, wait
+there for a command.
 
 ## Decisions
 

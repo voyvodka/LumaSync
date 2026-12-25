@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use super::desktop::{Desktop, Seen, Stands, WindowId};
 use super::rule::{Answer, Event, Hold, Look, Machine, Subject, IN_FRONT_FOR};
 use super::saved::{AppLight, AppRules};
+use crate::commands::lighting_mode::outputs::LightingOutcome;
 
 /// How often the windows of an app whose end is waited for are looked at.
 const LOOKS_EVERY: Duration = Duration::from_secs(1);
@@ -25,11 +26,13 @@ pub trait Lights: Send + Sync {
     fn give_back(&self, turn: &Turn);
 }
 
-/// The lighting has said why in its own words.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NotStarted;
+/// Why, as the lights answer a choice. `None` where it was not refused: the user chose meanwhile, is away,
+/// or a test has the lights.
+#[derive(Clone, Debug, Default)]
+pub struct NotStarted(pub Option<Box<LightingOutcome>>);
 
 /// When an answer was made, told by the choices of the user before it.
+#[derive(Clone)]
 pub struct Turn {
     before: u64,
     choices: Arc<AtomicU64>,
@@ -70,13 +73,28 @@ struct Shared {
 struct State {
     /// To the thread, while there is one.
     thread: Option<Sender<Said>>,
+    /// The list as it was last told.
+    rules: AppRules,
     ready: bool,
     away: bool,
     holds: Vec<Hold>,
     /// The last thread broke off with a light from before still kept, and this many choices made by then.
     /// After another choice there is nothing to give back.
     owed: Option<u64>,
+    /// The entry whose light was asked for last and did not start, and why. Until another light starts,
+    /// or the list is another.
+    refused: Option<Refused>,
     over: bool,
+    /// Everything that was told, thread or not.
+    #[cfg(test)]
+    heard: Vec<String>,
+}
+
+/// An entry of the list whose light did not start.
+#[derive(Clone, Debug)]
+pub struct Refused {
+    pub subject: Subject,
+    pub why: Box<LightingOutcome>,
 }
 
 impl AppLights {
@@ -98,11 +116,22 @@ impl AppLights {
         if state.over {
             return;
         }
+        // Whether the entry is still there, and with that light, is for the next try to find out.
+        if state.rules != rules {
+            state.refused = None;
+            state.rules.clone_from(&rules);
+        }
         if state.thread.is_some() {
             state.tell(Said::Event(Event::Rules(rules)));
         } else if !rules.is_empty() || state.owed.is_some() {
             self.shared.begin(&mut state, rules);
         }
+    }
+
+    /// `set_rules` after a write that left the list as it was: a thread that broke off begins again.
+    pub fn set_same_rules(&self) {
+        let rules = self.shared.state().rules.clone();
+        self.set_rules(rules);
     }
 
     /// The launch has put its own light on, or has none.
@@ -115,7 +144,7 @@ impl AppLights {
     /// The user chose a light, in a window, the tray or by a shortcut. Before that choice takes its
     /// turn at the lights: from here on an answer made before it counts for nothing.
     pub fn hand_choice(&self) {
-        let state = self.shared.state();
+        let mut state = self.shared.state();
         self.shared.choices.fetch_add(1, Ordering::SeqCst);
         state.tell(Said::HandChoice);
     }
@@ -134,16 +163,26 @@ impl AppLights {
 
     pub fn hold(&self, hold: Hold) {
         let mut state = self.shared.state();
-        if !state.holds.contains(&hold) {
-            state.holds.push(hold);
+        if state.holds.contains(&hold) {
+            return;
         }
+        state.holds.push(hold);
         state.tell(Said::Event(Event::Hold(hold)));
     }
 
     pub fn go_on(&self, hold: Hold) {
         let mut state = self.shared.state();
+        // The end of a hold asks for a refused light again, so it is no end twice.
+        if !state.holds.contains(&hold) {
+            return;
+        }
         state.holds.retain(|held| *held != hold);
         state.tell(Said::Event(Event::GoOn(hold)));
+    }
+
+    /// What the list says beside an entry whose light could not start.
+    pub fn refused(&self) -> Option<Refused> {
+        self.shared.state().refused.clone()
     }
 
     /// The running light ended by itself, as when the last output that ran it was unplugged.
@@ -163,6 +202,20 @@ impl AppLights {
         state.thread = None;
     }
 
+    /// An answer made now.
+    #[cfg(test)]
+    pub(crate) fn turn_for_tests(&self) -> Turn {
+        Turn {
+            before: self.shared.choices.load(Ordering::SeqCst),
+            choices: Arc::clone(&self.shared.choices),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn heard_for_tests(&self) -> Vec<String> {
+        self.shared.state().heard.clone()
+    }
+
     #[cfg(test)]
     pub(super) fn is_running(&self) -> bool {
         self.shared.state().thread.is_some()
@@ -170,7 +223,13 @@ impl AppLights {
 }
 
 impl State {
-    fn tell(&self, said: Said) {
+    fn tell(&mut self, said: Said) {
+        #[cfg(test)]
+        self.heard.push(match &said {
+            Said::Event(event) => format!("{event:?}"),
+            Said::Front => "Front".into(),
+            Said::HandChoice => "HandChoice".into(),
+        });
         if let Some(thread) = &self.thread {
             let _ = thread.send(said);
         }
@@ -211,8 +270,8 @@ impl Shared {
         if state.away {
             state.tell(Said::Event(Event::Away));
         }
-        for hold in &state.holds {
-            state.tell(Said::Event(Event::Hold(*hold)));
+        for hold in state.holds.clone() {
+            state.tell(Said::Event(Event::Hold(hold)));
         }
         // Last: it is decided on at once where a light is still owed.
         if state.ready {
@@ -236,6 +295,7 @@ impl Shared {
             Err(error) => log::warn!("[app-light] cannot hear which app is in front: {error}"),
         }
         let mut watch = Watch::new(desktop, Arc::clone(&self.lights), &self.choices, choices);
+        watch.tell = Box::new(|refused| self.state().refused = refused);
         watch.machine = Machine::taking_over(owed.is_some());
         'listening: loop {
             let said = match watch.next() {
@@ -278,6 +338,8 @@ struct Watch<'a> {
     /// One more look after a window that is no listed app came to the front: some programs do before
     /// their window shows, or name themselves after it is there, and nobody tells of either.
     second_look: Option<Instant>,
+    /// Hears of each light that was asked for whether it was refused.
+    tell: Box<dyn Fn(Option<Refused>) + 'a>,
 }
 
 impl<'a> Watch<'a> {
@@ -296,6 +358,7 @@ impl<'a> Watch<'a> {
             windows: HashMap::new(),
             next_look: None,
             second_look: None,
+            tell: Box::new(|_| {}),
         }
     }
 
@@ -409,7 +472,19 @@ impl<'a> Watch<'a> {
                 Answer::Nothing => return,
                 Answer::GiveBack => return self.lights.give_back(&turn),
                 Answer::Start(light) => {
-                    if self.lights.start(&light, &turn).is_ok() {
+                    let subject = self.machine.holds();
+                    let started = self.lights.start(&light, &turn);
+                    let refused = match &started {
+                        Ok(()) => None,
+                        Err(NotStarted(why)) => why.clone().and_then(|why| {
+                            Some(Refused {
+                                subject: subject?,
+                                why,
+                            })
+                        }),
+                    };
+                    (self.tell)(refused);
+                    if started.is_ok() {
                         return;
                     }
                     answer = self.machine.on(now, Event::NotStarted);

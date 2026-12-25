@@ -244,6 +244,11 @@ impl Machine {
         self.kept
     }
 
+    /// What has the light, or was just asked for.
+    pub fn holds(&self) -> Option<Subject> {
+        self.holder.as_ref().map(|holder| holder.subject.clone())
+    }
+
     /// Nothing is listed and nothing is to be given back.
     pub fn is_idle(&self) -> bool {
         self.over || (self.rules.is_empty() && self.holder.is_none() && !self.kept)

@@ -268,7 +268,8 @@ setup), `closeAction` (the main window's `CloseRequested` quits through the shut
 `notifications` (`show_notification` answers `suppressed`), `launchLights` (the boot restore
 starts Off, only while nothing runs, so a reload keeps lights the user has on), `awayLights`
 (`"keep"` leaves the lights on while the computer is locked, asleep or dark) and
-`lightingIntensityPreset` (Ambilight's smoothing, stamped onto the mode as it is applied). Those revert on a
+`lightingIntensityPreset` (Ambilight's smoothing, stamped onto the mode as it is applied; saved while an
+app's Ambilight runs it goes to that run and not to the file, `lighting-transaction.md`). Those revert on a
 failed save (`READ_BY_RUST`), and each has a Rust accessor in `shell_state.rs`. The way back is the
 value last known to be stored, not the one on show before the change: that one may be an unsaved
 choice or a slider's preview. For `uiZoom`,
@@ -455,7 +456,8 @@ comes from. The notice goes with the next write that lands, whoever's it is: the
 
 **`trayMenu` is a copy, and Rust's alone.** The tray keeps its words and the scenes it was handed there, for a
 start whose page has not loaded (`ui-and-shell.md`, "The tray menu is Rust's"). It is written from memory when
-they change, read once at setup, and never the source of either: `scenes` and the locale files are. A word a
+they change, read at setup and for a scene an app plays (`app_light.rs`), whose level only the page works out,
+and never the source of either: `scenes` and the locale files are. A word a
 newer build adds is read in English until the page speaks, and a file without the key only has a tray in
 English for that moment.
 

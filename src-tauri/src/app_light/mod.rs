@@ -19,6 +19,15 @@ mod x11;
 
 use std::sync::Arc;
 
+use serde_json::{Map, Value};
+use tauri::{AppHandle, Manager, Runtime};
+
+use self::rule::Hold;
+use self::saved::AppRules;
+use self::watch::AppLights;
+use crate::commands::lighting_mode::outputs::{follow_app_scene, wake_app_light, AppLighting};
+use crate::commands::shell_state::{self, ShellStateChanged};
+
 #[cfg(target_os = "macos")]
 use self::macos as system;
 #[cfg(target_os = "windows")]
@@ -26,9 +35,107 @@ use self::windows as system;
 #[cfg(target_os = "linux")]
 use self::x11 as system;
 
-/// Over this system's desktop. Nothing runs until rules are set.
-pub fn start(lights: Arc<dyn watch::Lights>) -> watch::AppLights {
-    watch::AppLights::new(lights, Box::new(|| Box::new(system::SystemDesktop::new())))
+/// Over this system's desktop, with nothing listed yet. Early, since a page that is quick with its launch
+/// restore must not go unheard.
+pub fn install<R: Runtime>(app: &AppHandle<R>) {
+    app.manage(over_this_desktop(Arc::new(AppLighting(app.clone()))));
+}
+
+/// Runs the saved rules, once everything the lighting reads is managed. No light starts before `ready`.
+pub fn begin<R: Runtime>(app: &AppHandle<R>) {
+    let rules = shell_state::persisted(app).map(|saved| saved.app_rules());
+    told(app, |apps| apps.set_rules(rules.unwrap_or_default()));
+}
+
+fn over_this_desktop(lights: Arc<dyn watch::Lights>) -> AppLights {
+    AppLights::new(lights, Box::new(|| Box::new(system::SystemDesktop::new())))
+}
+
+// Each of these returns at once, whatever locks its caller holds, and does nothing in an app without the
+// rule, as most tests have.
+
+fn told<R: Runtime>(app: &AppHandle<R>, tell: impl FnOnce(&AppLights)) {
+    if let Some(apps) = app.try_state::<AppLights>() {
+        tell(&apps);
+    }
+}
+
+/// The launch is through with its own light.
+pub fn ready<R: Runtime>(app: &AppHandle<R>) {
+    told(app, AppLights::ready);
+}
+
+/// The user chose a light, before that choice takes its ticket.
+pub fn hand_choice<R: Runtime>(app: &AppHandle<R>) {
+    told(app, AppLights::hand_choice);
+    wake_app_light(app);
+}
+
+pub fn away<R: Runtime>(app: &AppHandle<R>) {
+    told(app, AppLights::away);
+}
+
+pub fn back<R: Runtime>(app: &AppHandle<R>) {
+    told(app, AppLights::back);
+}
+
+/// `goes_on` says whether what `hold` stands for has the lights now.
+pub fn hold_while<R: Runtime>(app: &AppHandle<R>, hold: Hold, goes_on: bool) {
+    told(app, |apps| {
+        if goes_on {
+            apps.hold(hold);
+        } else {
+            apps.go_on(hold);
+        }
+    });
+}
+
+/// The page edits a scene with the lights following it.
+#[tauri::command]
+pub fn hold_app_lights<R: Runtime>(app: AppHandle<R>, held: bool) {
+    hold_while(&app, Hold::SceneEdit, held);
+}
+
+/// The page of the main window went, or cannot be seen: whatever it held the rules for is over.
+pub fn page_leaves<R: Runtime>(app: &AppHandle<R>) {
+    hold_while(app, Hold::LedSetup, false);
+    hold_while(app, Hold::SceneEdit, false);
+}
+
+pub fn light_ended<R: Runtime>(app: &AppHandle<R>) {
+    told(app, AppLights::light_ended);
+}
+
+/// Before the quit puts the lights out.
+pub fn quit<R: Runtime>(app: &AppHandle<R>) {
+    told(app, AppLights::quit);
+    wake_app_light(app);
+}
+
+/// Every write to the settings file lands here, under its lock, so nothing below may read the file.
+/// `state` is what it holds now.
+pub fn note_saved<R: Runtime>(
+    app: &AppHandle<R>,
+    changed: &ShellStateChanged,
+    state: &Map<String, Value>,
+) {
+    let named = |key: &str| {
+        changed.set.contains_key(key) || changed.remove.iter().any(|removed| removed == key)
+    };
+    let new_list = ["appRules", "fullScreenRule", "scenes"]
+        .into_iter()
+        .any(named);
+    told(app, |apps| {
+        if new_list {
+            apps.set_rules(AppRules::read(state));
+        } else {
+            apps.set_same_rules();
+        }
+    });
+    // The scenes are read from the tray's copy, which follows every edit of the list.
+    if changed.set.contains_key("trayMenu") {
+        follow_app_scene(app);
+    }
 }
 
 /// The apps with a window open now, for the list a new entry is picked from. Takes tens of

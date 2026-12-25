@@ -26,6 +26,7 @@ use super::{
 };
 use crate::commands::hue::frame::HueSolidColor;
 use crate::commands::hue::state_store::{HueOutputLive, HUE_OUTPUT_CONTEXT_MISSING};
+use crate::commands::hue_intensity::LightingSmoothingPreset;
 use crate::commands::led_output::ColorCorrectionConfig;
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::shell_state;
@@ -124,7 +125,7 @@ impl LightingTuning {
             .or_else(|| self.effect.as_ref().map(|effect| effect.brightness))
     }
 
-    fn kind(&self) -> Option<LightingModeKind> {
+    pub(super) fn kind(&self) -> Option<LightingModeKind> {
         if self.solid.is_some() {
             Some(LightingModeKind::Solid)
         } else if self.ambilight.is_some() {
@@ -255,6 +256,8 @@ pub(crate) struct StoredTuning {
     /// The scene that was switched off, by its mode and its level. That mode turned on again by its kind
     /// alone is that scene. Another light that runs ends it, and so does another look of the same mode.
     pub(crate) rests_at: Option<(LightingModeKind, f32)>,
+    /// The response of an app's light, in place of the saved one.
+    pub(crate) smoothing: Option<LightingSmoothingPreset>,
     /// The newest correction a retune carried, until a save takes it over.
     color_correction: Option<ColorCorrectionConfig>,
     /// The file holds a correction at least as new, so only the replay of a commit still wants ours.
@@ -291,6 +294,23 @@ impl StoredTuning {
             .filter(|_| !self.correction_saved)
     }
 
+    fn take_looks(&mut self, looks: Self) {
+        let delay = self
+            .ambilight
+            .as_ref()
+            .and_then(|ambilight| ambilight.output_delay_ms);
+        let now = std::mem::take(self);
+        *self = Self {
+            color_correction: now.color_correction,
+            correction_saved: now.correction_saved,
+            generation: now.generation + 1,
+            ..looks
+        };
+        if let Some(ambilight) = self.ambilight.as_mut() {
+            ambilight.output_delay_ms = delay.or(ambilight.output_delay_ms);
+        }
+    }
+
     /// All of it at once, for the commit's replay.
     fn into_tuning(self) -> LightingTuning {
         LightingTuning {
@@ -301,6 +321,15 @@ impl StoredTuning {
             scene: None,
         }
     }
+}
+
+/// What an app's light runs with, over the user's own looks.
+pub(crate) struct RunLook<'a> {
+    pub(crate) mode: &'a LightingModeConfig,
+    pub(crate) level: Option<f32>,
+    pub(crate) smoothing: Option<LightingSmoothingPreset>,
+    /// It starts now, rather than being changed while it runs.
+    pub(crate) begins: bool,
 }
 
 #[derive(Default)]
@@ -377,6 +406,64 @@ impl TuningCell {
         rests_at
             .filter(|(of, _)| *of == kind)
             .map(|(_, level)| level)
+    }
+
+    /// A drag has still to be saved.
+    pub(crate) fn save_is_due(&self) -> bool {
+        self.persist_scheduled.load(Ordering::SeqCst)
+    }
+
+    /// Puts `looks` in place of the ones that run. The correction and the delay are settings of the lights
+    /// and the screen, no part of a look, so the newest of each stays.
+    pub(crate) fn take_looks(&self, looks: StoredTuning) {
+        self.lock().stored.take_looks(looks);
+    }
+
+    /// Runs `look` over `users`, which are held elsewhere. `saved` has the delay where the session has none.
+    pub(crate) fn play(
+        &self,
+        users: StoredTuning,
+        look: RunLook<'_>,
+        saved: Option<&AmbilightPayload>,
+    ) {
+        let mut inner = self.lock();
+        let stored = &mut inner.stored;
+        let started = stored
+            .effect
+            .as_ref()
+            .and_then(|effect| effect.started_at_ms);
+        stored.take_looks(users);
+        stored.level = look.level;
+        stored.smoothing = look.smoothing;
+        if let Some(solid) = &look.mode.solid {
+            stored.solid = Some(solid.clone());
+        }
+        if let Some(ambilight) = &look.mode.ambilight {
+            let mut next = ambilight.clone();
+            next.inherit_delay(stored.ambilight.as_ref());
+            next.inherit_delay(saved);
+            stored.ambilight = Some(next);
+        }
+        if let Some(effect) = &look.mode.effect {
+            stored.effect = Some(normalize_effect(effect.clone()));
+        }
+        if look.mode.kind == LightingModeKind::Effect {
+            let sunrise = stored
+                .effect
+                .as_mut()
+                .filter(|effect| effect.id == EffectId::Sunrise);
+            if let Some(sunrise) = sunrise {
+                let goes_on = started.filter(|_| !look.begins);
+                sunrise.started_at_ms = Some(goes_on.unwrap_or_else(unix_ms_now));
+            }
+        }
+    }
+
+    /// The response of the run alone.
+    pub(crate) fn smooth_run(&self, smoothing: LightingSmoothingPreset) {
+        let mut inner = self.lock();
+        inner.stored.smoothing = Some(smoothing);
+        inner.stored.generation += 1;
     }
 
     /// The running mode already carries the newest payloads.
@@ -650,6 +737,10 @@ impl TuningCell {
                 Some(_) => {
                     if let Some(ambilight) = tuning.ambilight.as_mut() {
                         ambilight.inherit_delay(inner.stored.ambilight.as_ref());
+                        if inner.stored.smoothing.is_some() {
+                            let response = ambilight.lighting_smoothing_preset;
+                            inner.stored.smoothing = response.or(inner.stored.smoothing);
+                        }
                     }
                     inner.stored.ambilight = tuning.ambilight.clone();
                 }
@@ -777,6 +868,21 @@ pub async fn retune_lighting<R: Runtime>(
 ) -> Result<RetuneLightingResult, String> {
     let state = app.state::<LightingRuntimeState>();
     let mut tuning = tuning;
+    if tuning.scene.is_some() {
+        if state.outputs.holds_app_light() {
+            return Ok(RetuneLightingResult {
+                status: if super::outputs::choose_scene_over_app(&app, tuning).await? {
+                    retune_status(
+                        "RETUNE_APPLIED",
+                        "The scene was chosen over an app's light.",
+                    )
+                } else {
+                    retune_status("RETUNE_NOT_RUNNING", "The scene could not start.")
+                },
+            });
+        }
+        crate::app_light::hand_choice(&app);
+    }
     if let Some(effect) = tuning.effect.as_mut() {
         state.tuning.inherit_sunrise_start(effect);
     }

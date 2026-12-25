@@ -23,6 +23,7 @@ use super::windows::{
     app_in_front, build_popup, build_twin, float_over_full_screen, is_preview_window,
     next_popup_label, next_twin_label, reuse_on_display, reuse_popup,
 };
+use crate::app_light::{hold_while, rule::Hold};
 use crate::commands::displays::{light_display_off_main, DisplayInfoPayload, DisplaySnapshot};
 use crate::commands::lighting_mode::preview::TwinGate;
 use crate::commands::main_thread::on_main;
@@ -1370,6 +1371,7 @@ pub fn hold_preview<R: Runtime>(
     payload: HoldPreviewPayload,
 ) -> Result<PreviewSessionResult, String> {
     let (session, ended) = state.hold(payload.held)?;
+    hold_while(&app, Hold::LedSetup, payload.held);
     if let Some(ended) = ended {
         super::scene::scene_ended(&app, ended);
     }

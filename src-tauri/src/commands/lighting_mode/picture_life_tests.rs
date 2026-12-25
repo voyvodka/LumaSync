@@ -193,7 +193,7 @@ fn script(rig: &Rig, bridge: Bridge) {
 }
 
 /// A start asked for meanwhile finds the session it would open.
-fn starts_to_reconnect(rig: &Rig) {
+pub(super) fn starts_to_reconnect(rig: &Rig) {
     rig.hue.stream_drops();
     rig.hue.script_starts(&["HUE_START_NOOP_ALREADY_ACTIVE"; 3]);
 }
@@ -230,7 +230,7 @@ fn picture(rig: &Rig, over: Over, bridge: Bridge) {
 }
 
 /// All there is to tell a picture by once it is over.
-fn facts(rig: &Rig) -> Value {
+pub(super) fn facts(rig: &Rig) -> Value {
     let mut snapshot = json!(rig.state().snapshot.read());
     for counted in ["revision", "requestId", "lastOutcome", "endedTestRun"] {
         snapshot.as_object_mut().unwrap().remove(counted);
@@ -256,11 +256,11 @@ fn facts(rig: &Rig) -> Value {
     })
 }
 
-fn last_packet(rig: &Rig) -> Option<Vec<u8>> {
+pub(super) fn last_packet(rig: &Rig) -> Option<Vec<u8>> {
     rig.log.packets().pop().map(|(_, packet)| packet)
 }
 
-fn settled(rig: &Rig, wanted: Option<&Value>) -> Value {
+pub(super) fn settled(rig: &Rig, wanted: Option<&Value>) -> Value {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
     let mut before = Value::Null;
     loop {

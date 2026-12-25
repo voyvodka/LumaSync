@@ -49,8 +49,8 @@ mod commands {
 #[cfg(target_os = "macos")]
 mod macos_window;
 
-// A listed game or player and its light. Nothing starts it yet: the lighting does not hold and give
-// back what was there before.
+// A listed game or player and its light. No window reads yet which apps are open and why a light did not
+// start.
 #[cfg_attr(not(test), expect(dead_code))]
 #[cfg_attr(test, allow(dead_code))]
 mod app_light;
@@ -240,6 +240,7 @@ fn put_away<R: Runtime>(window: &tauri::Window<R>, has_tray: bool) {
         let _ = commands::window_visibility::hide_page(&page);
     }
     commands::window_visibility::refresh(window.app_handle());
+    app_light::page_leaves(window.app_handle());
     // Target the main shell webview only — overlay windows must not receive
     // tray/shell lifecycle events. The `Window` here is already the main
     // window (filtered in the on_window_event handler) so a window-scoped
@@ -540,6 +541,7 @@ pub fn run() {
             app.manage(DisplayState::default());
             app.manage(LightingRuntimeState::default());
             app.manage(away::AwayWatch::default());
+            app_light::install(app.handle());
             app.manage(PreviewSessionState::default());
             commands::preview::exclusion::install(app.handle());
             commands::preview::watch_front_app(app.handle());
@@ -583,6 +585,8 @@ pub fn run() {
             smoke_bench::spawn_routes_probe();
 
             tray::install(app.handle())?;
+            // Last of all: the lights it would start read everything above.
+            app_light::begin(app.handle());
 
             // Dev-only: catch SIGINT (Ctrl+C in the terminal that ran
             // `bun run tauri dev`) and run the same orderly shutdown path
@@ -625,7 +629,10 @@ pub fn run() {
                 return;
             }
             match payload.event() {
-                tauri::webview::PageLoadEvent::Started => tray::page_leaves(webview.app_handle()),
+                tauri::webview::PageLoadEvent::Started => {
+                    tray::page_leaves(webview.app_handle());
+                    app_light::page_leaves(webview.app_handle());
+                }
                 tauri::webview::PageLoadEvent::Finished => startup_timing::mark_page_loaded(),
             }
         })

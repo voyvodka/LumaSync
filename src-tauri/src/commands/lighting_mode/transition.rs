@@ -18,7 +18,7 @@ use super::effects::EffectDraw;
 use super::hydrate::{hydrate_mode_payload, stamp_stand_in};
 use super::latency::LatencySink;
 use super::live::{retune_ambilight_live, AmbilightLiveSettings, RoomGeometryLive};
-use super::outputs::power_off_left_wled_blocking;
+use super::outputs::{is_gate_code, note_borrowed, power_off_left_wled_blocking};
 use super::pacing::{capture_interval_for, StripRate};
 use super::preview::{build_preview_emit_context, build_twin_sink, TwinFrameSink, TwinGate};
 use super::runtime::{AmbilightCaptureRequest, LightingRuntimeOwner, LightingRuntimeState};
@@ -1022,6 +1022,11 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
     // Release the runtime lock before broadcasting so a re-entrant
     // listener cannot deadlock on it.
     drop(owner);
+    // A gate refuses before anything is touched, and what ran shows on.
+    let was_an_apps = !is_gate_code(&result.status.code)
+        && runtime_state
+            .outputs
+            .note_shown(result.mode.kind != LightingModeKind::Off);
     note_applied_mode(app, &result.mode);
     if let Some(scene) = superseded_scene {
         crate::commands::preview::scene_superseded(app, scene);
@@ -1029,6 +1034,8 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
     if gave_way {
         // A strip the choice does not drive is not to stay on the test's or the scene's last frame.
         switch_off_left_strips(app, &ended);
+    } else if was_an_apps {
+        hand_back_strips(app, &ended);
     }
     info!(
         "[set_lighting_mode] completed in {}ms",
@@ -1068,16 +1075,19 @@ pub(crate) struct EndedLighting {
 }
 
 /// Stops what runs. With `darken` the strips it drove are painted black, and so are those a test or a
-/// scene lit whoever ends it: its last frame was never the user's.
+/// scene lit whoever ends it: its last frame was never the user's. Nor was an app's light, whose strips
+/// are only handed back where the lights were off before it.
 pub(crate) fn end_lighting_blocking<R: Runtime>(
     app: &AppHandle<R>,
     darken: bool,
 ) -> Result<EndedLighting, String> {
     let runtime_state = app.state::<LightingRuntimeState>();
     runtime_state.tuning.close_blocking();
+    let hands_back = runtime_state.outputs.hands_back();
+    let was_an_apps = runtime_state.outputs.note_shown(false);
     let (result, superseded_scene, ended, darken) = {
         let mut owner = runtime_state.lock_owner()?;
-        let darken = darken || owner.preview.has_the_lights();
+        let darken = (darken || owner.preview.has_the_lights()) && !hands_back;
         let ended = owner.active_mode.clone();
         let superseded_scene = owner.preview.end_scene();
         owner.preview.session_prior = None;
@@ -1093,6 +1103,9 @@ pub(crate) fn end_lighting_blocking<R: Runtime>(
         crate::commands::preview::scene_superseded(app, scene);
     }
     let off = darken.then(|| blank_usb_after_off(app, &ended)).flatten();
+    if !darken && (was_an_apps || hands_back) {
+        hand_back_strips(app, &ended);
+    }
     Ok(EndedLighting {
         result,
         wled: off.and_then(|off| off.wled),
@@ -1103,6 +1116,17 @@ pub(crate) fn end_lighting_blocking<R: Runtime>(
 pub(super) fn switch_off_left_strips<R: Runtime>(app: &AppHandle<R>, ended: &LightingModeConfig) {
     if let Some(wled) = blank_usb_after_off(app, ended).and_then(|off| off.wled) {
         power_off_left_wled_blocking(app, wled.ip);
+    }
+}
+
+/// The strips an app's light leaves: one black frame, since a strip holds the last one it was sent. A WLED
+/// device goes back to its own light by itself once nothing is sent, and a switch-off would keep it from
+/// that.
+fn hand_back_strips<R: Runtime>(app: &AppHandle<R>, ended: &LightingModeConfig) {
+    for strip in ended_strips(app, ended) {
+        if matches!(strip.plan, UsbOutputPlan::Serial(_)) {
+            blank_recorded(app, &strip);
+        }
     }
 }
 
@@ -1125,17 +1149,7 @@ pub(crate) fn blank_usb_after_off<R: Runtime>(
     app: &AppHandle<R>,
     ended: &LightingModeConfig,
 ) -> Option<UsbOff> {
-    let targets = ended.targets.clone().unwrap_or_default();
-    let drove_usb = ended.kind != LightingModeKind::Off
-        && (targets.is_empty() || targets.iter().any(|target| target == "usb"));
-    if !drove_usb {
-        return None;
-    }
-    // Every strip the run drove, each with its own record; taken, so a second Off paints nothing.
-    let ran: Vec<ActiveStrip> = app
-        .try_state::<LightingRuntimeState>()
-        .map(|state| state.lock_owner_recovered().strips.take_ended())
-        .unwrap_or_default();
+    let ran = ended_strips(app, ended);
     // Every run leaves its record, so none means the run drove no strip: painting the registry's
     // strip here would reopen a port no run holds, and the reopen resets its board.
     let (first, beside) = ran.split_first()?;
@@ -1143,6 +1157,19 @@ pub(crate) fn blank_usb_after_off<R: Runtime>(
         blank_recorded(app, strip);
     }
     Some(blank_recorded(app, first))
+}
+
+/// Every strip the run that ended drove, each with its own record; taken, so a second Off paints nothing.
+fn ended_strips<R: Runtime>(app: &AppHandle<R>, ended: &LightingModeConfig) -> Vec<ActiveStrip> {
+    let targets = ended.targets.as_deref().unwrap_or_default();
+    let drove_usb = ended.kind != LightingModeKind::Off
+        && (targets.is_empty() || targets.iter().any(|target| target == "usb"));
+    if !drove_usb {
+        return Vec::new();
+    }
+    app.try_state::<LightingRuntimeState>()
+        .map(|state| state.lock_owner_recovered().strips.take_ended())
+        .unwrap_or_default()
 }
 
 /// Paints `port` black with the layout of the mode that last drove it: a strip let go of while lit
@@ -1234,9 +1261,26 @@ pub(super) fn note_applied_mode<R: Runtime>(app: &AppHandle<R>, mode: &LightingM
         (probe.0)(mode);
     }
     note_run(app, mode);
+    note_borrowed_lights(app);
     // Every apply passes here with the runtime lock released, which is the
     // order the feed takes its locks in.
     crate::commands::preview::feed::refresh(app);
+}
+
+/// Whether a test or a picture has the lights now, for the rule for apps, which waits for its end.
+fn note_borrowed_lights<R: Runtime>(app: &AppHandle<R>) {
+    let Some(state) = app.try_state::<LightingRuntimeState>() else {
+        return;
+    };
+    let (test, picture) = {
+        let owner = state.lock_owner_recovered();
+        let preview = &owner.preview;
+        (
+            preview.active_test_pattern.is_some(),
+            preview.scene.is_some(),
+        )
+    };
+    note_borrowed(app, test, picture);
 }
 
 /// Copies what the run writes, and what it asked for and did not get, to where a reader finds it without
