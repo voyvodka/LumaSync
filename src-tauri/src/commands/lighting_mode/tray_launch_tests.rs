@@ -26,8 +26,8 @@ use crate::commands::ambilight_capture::CapturedFrame;
 
 pub(super) const LATE: &str = "TRANSIENT_RETRY_SCHEDULED";
 const KEY_REFUSED: &str = "AUTH_INVALID_CREDENTIALS";
-const GATE: &str = "CONFIG_NOT_READY_GATE_BLOCKED";
-const TAKEN: &str = "Missing prerequisites: ready; readiness: HUE_STREAM_NOT_READY, \
+pub(super) const GATE: &str = "CONFIG_NOT_READY_GATE_BLOCKED";
+pub(super) const TAKEN: &str = "Missing prerequisites: ready; readiness: HUE_STREAM_NOT_READY, \
                      HUE_STREAM_NOT_READY_ACTIVE_STREAMER";
 const NO_LIGHTS: &str = "Missing prerequisites: ready; readiness: HUE_STREAM_NOT_READY";
 
@@ -244,6 +244,33 @@ fn a_scene_refused_for_good_before_the_page_was_there_is_told_to_it() {
         snapshot(&rig).last_outcome.unwrap().request_id,
         launch.request_id
     );
+}
+
+/// The launch opens only the strips that are on, so one that is off is not late.
+#[test]
+fn a_scene_no_strip_of_the_launch_is_there_for_is_told_at_once() {
+    let rig = before_the_strip(saved_ambilight(), &["usb"]);
+    let wire = |port: &str| json!({ "kind": "serial", "portName": port });
+    let strip = |id: &str, enabled: bool, transport: Value| {
+        json!({
+            "id": id,
+            "enabled": enabled,
+            "transport": transport,
+            "hardware": {},
+            "layout": calibration(),
+        })
+    };
+    rig.seed(json!({ "ledStrips": [
+        strip("strip-1", true, Value::Null),
+        strip("strip-2", false, wire(PORT)),
+    ] }));
+
+    let refused = send(&rig, night_from_the_tray());
+
+    let told = snapshot(&rig).last_outcome.expect("it is answered");
+    assert_eq!(told.request_id, refused.request_id);
+    assert_eq!(told.status.code, "OUTPUTS_REFUSED");
+    assert_eq!(saved_kind(&rig), json!("ambilight"));
 }
 
 // ---------------------------------------------------------------------------

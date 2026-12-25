@@ -343,7 +343,7 @@ mod native {
                 "  ✓ 100%",
                 "-",
                 "(Show LEDs on Screen)",
-                "Close LEDs on Screen",
+                "Close Stuck Windows",
                 "-",
                 "Quit LumaSync",
             ]

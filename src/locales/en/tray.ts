@@ -10,7 +10,7 @@ export default {
   scenes: "Scenes",
   brightness: "Brightness ({{percent}}%)",
   percent: "{{percent}}%",
-  closeOverlays: "Close LEDs on Screen",
+  closeOverlays: "Close Stuck Windows",
   quit: "Quit LumaSync",
   tooltip: "LumaSync · {{mode}}, {{percent}}%",
   tooltipOff: "LumaSync · Lights off",

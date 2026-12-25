@@ -2,6 +2,7 @@
 //! here, in memory, for as long as the app's light runs, and nothing the app's light is, or is dimmed to,
 //! is saved. docs/architecture/lighting-transaction.md ("The light of an app")
 
+use super::super::runtime::later;
 use super::*;
 use crate::app_light::saved::AppLight;
 use crate::app_light::watch::{Lights, NotStarted, Turn};
@@ -496,7 +497,7 @@ async fn start_app_light<R: Runtime>(
         // Registered before the look, so a turn that ends between the two wakes it.
         changed.as_mut().enable();
         {
-            let _turn = state.transitions.lock().await;
+            let _turn = state.take_turn().await;
             if nobody_may_light(app).await {
                 return Err(NotStarted::default());
             }
@@ -717,7 +718,7 @@ async fn give_back<R: Runtime>(app: &AppHandle<R>, turn: Option<&Turn>) {
         tokio::pin!(changed);
         changed.as_mut().enable();
         {
-            let _turn = state.transitions.lock().await;
+            let _turn = state.take_turn().await;
             if state.is_closing()
                 || turn.is_some_and(Turn::is_overtaken)
                 || !outputs.holds_app_light()
@@ -818,8 +819,8 @@ pub(super) fn note_end_of_app_light<R: Runtime>(app: &AppHandle<R>) {
     tell_whose_light(app);
     crate::app_light::light_ended(app);
     if before.response_shown {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move { tell_the_response(&app, true).await });
+        let of = app.clone();
+        later(app, async move { tell_the_response(&of, true).await });
     }
 }
 
@@ -897,8 +898,8 @@ pub(crate) fn follow_app_scene<R: Runtime>(app: &AppHandle<R>) {
     if !holds {
         return;
     }
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move { play_scene_as_it_is_now(&app).await });
+    let of = app.clone();
+    later(app, async move { play_scene_as_it_is_now(&of).await });
 }
 
 pub(crate) async fn play_scene_as_it_is_now<R: Runtime>(app: &AppHandle<R>) {
@@ -908,7 +909,7 @@ pub(crate) async fn play_scene_as_it_is_now<R: Runtime>(app: &AppHandle<R>) {
         tokio::pin!(changed);
         changed.as_mut().enable();
         {
-            let _turn = state.transitions.lock().await;
+            let _turn = state.take_turn().await;
             let Some(AppRun {
                 light, play: plays, ..
             }) = state.outputs.runs_for_app()
@@ -1009,7 +1010,7 @@ pub(super) async fn change_the_run<R: Runtime>(
         state.tuning.restart_sunrise(saved.as_ref());
     }
     let result = {
-        let _turn = state.transitions.lock().await;
+        let _turn = state.take_turn().await;
         let result = run_for_an_app(app, ticket).await;
         if settle_start(app, ticket, &intent, kind, result.clone()).is_err() {
             go_back_to(app, ticket, was, looks).await;

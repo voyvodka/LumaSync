@@ -501,12 +501,6 @@ pub(super) fn settle_after_restore<R: Runtime>(app: &AppHandle<R>, interrupted: 
     }
 }
 
-/// The strips `ended` drove and the restored mode does not, all of them at Off, are painted black and a WLED
-/// panel switched off, as a user's Off does: the last frame of the test or scene would otherwise stay.
-pub(super) fn darken_after_restore<R: Runtime>(app: &AppHandle<R>, ended: &LightingModeConfig) {
-    switch_off_left_strips(app, ended);
-}
-
 /// Stop the running LED test pattern and restore the mode that was active
 /// before it started (or force `Off` if that restore itself gets gated by a
 /// disconnected sink, so the synthetic worker never gets stranded running).
@@ -591,7 +585,7 @@ pub(super) fn stop_led_test_pattern_blocking<R: Runtime>(
     }
     accept_retunes_after_restore(app, stored.generation);
     settle_after_restore(app, interrupted);
-    darken_after_restore(app, &test_mode);
+    switch_off_left_strips(app, &test_mode);
     join_local_sink(app);
 
     Ok(LedTestPatternResult {

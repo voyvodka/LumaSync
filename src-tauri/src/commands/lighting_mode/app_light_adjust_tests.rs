@@ -224,7 +224,7 @@ fn an_edit_of_the_scene_an_app_plays_can_be_saved() {
             rig,
             json!({ "trayMenu": super::app_light_life_tests::scenes(1.1) }),
         );
-        super::picture_press_tests::in_the_queue();
+        super::picture_press_tests::wait_for_rest(rig);
         wait_until("the light never followed", || {
             rig.running()
                 .ambilight

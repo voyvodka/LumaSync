@@ -12,8 +12,8 @@ use super::outputs::{
     apply_outputs_with, dim_from_tray, note_hue_reachable, output_connected, release_hue_with,
     run_tray_lighting, AppLighting, ApplyOutputsRequest, ConnectedBy, LightingOrigin,
 };
-use super::picture_life_tests::{last_packet, settled, starts_to_reconnect};
-use super::picture_press_tests::{in_the_queue, previewing, start, strip_is_dark};
+use super::picture_life_tests::{facts, last_packet};
+use super::picture_press_tests::{previewing, start, strip_is_dark, wait_for_rest};
 use super::test_support::Rig;
 use super::tuning::{retune_lighting, LightingTuning, ScenePlay};
 use super::usb_output::UsbOutputPlan;
@@ -410,7 +410,7 @@ fn meanwhile(rig: &Rig, event: Meanwhile, with: bool) {
         | Meanwhile::AnotherApp => {}
         Meanwhile::SceneEdited => {
             save(rig, json!({ "trayMenu": scenes(1.1) }));
-            in_the_queue();
+            wait_for_rest(rig);
         }
         Meanwhile::Test => {
             light_a_test(rig);
@@ -432,7 +432,7 @@ fn meanwhile(rig: &Rig, event: Meanwhile, with: bool) {
         }
         Meanwhile::HueReconnects => {
             if rig.hue.streaming() {
-                starts_to_reconnect(rig);
+                rig.hue.starts_to_reconnect();
             }
         }
         Meanwhile::ComesLate => {
@@ -451,7 +451,7 @@ fn meanwhile(rig: &Rig, event: Meanwhile, with: bool) {
         }
         Meanwhile::LockedAndBack => {
             away_changes(rig, true);
-            in_the_queue();
+            wait_for_rest(rig);
             away_changes(rig, false);
             settled(rig, None);
         }
@@ -520,6 +520,23 @@ fn end(rig: &Rig, last: End, with: bool) {
 
 fn is_a_choice(last: End) -> bool {
     matches!(last, End::HandMode(_) | End::HandScene(_) | End::TrayOff)
+}
+
+/// The facts at rest. What a timer still brings, a save or a late strip, is waited for where `wanted` has it.
+fn settled(rig: &Rig, wanted: Option<&Value>) -> Value {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+    let mut before = Value::Null;
+    loop {
+        wait_for_rest(rig);
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        let now = facts(rig);
+        let rests = now == before && now["shown"]["phase"] == "idle";
+        let done = wanted.map_or(rests, |wanted| rests && *wanted == now);
+        if done || std::time::Instant::now() > deadline {
+            return now;
+        }
+        before = now;
+    }
 }
 
 struct Outcome {

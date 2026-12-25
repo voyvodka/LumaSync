@@ -10,10 +10,10 @@ use tauri::Manager;
 use super::gone_output_tests::wait_until;
 use super::outputs::apply_outputs_with;
 use super::picture_press_tests::{
-    given_back, in_the_queue, play, start, strip_is_dark, with_preview,
+    given_back, play, start, strip_is_dark, wait_in_the_queue, with_preview,
 };
 use super::scene_level_tests::{
-    at_login, boot, levels, night_from_the_tray, saved_ambilight, snapshot, YOURS,
+    at_login, boot, colour, levels, night_from_the_tray, saved_ambilight, snapshot, NIGHT, YOURS,
 };
 use super::snapshot::{LightingPhase, OutputTarget};
 use super::test_support::{Rig, Watchdog};
@@ -80,7 +80,7 @@ fn a_carried_scene_is_not_lost_to_a_picture_pressed_while_it_starts() {
         rig.hue.starts_entered() == 1
     });
     let picture = spawn(start(&rig, SceneKind::Spiral));
-    in_the_queue();
+    wait_in_the_queue(&rig, 1);
     let before = snapshot(&rig).revision;
     let handle = rig.handle();
     let launch = spawn(async move { apply_outputs_with(&handle, boot()).await });
@@ -129,28 +129,68 @@ fn a_launch_that_stays_off_ends_a_picture_in_the_dark() {
 }
 
 /// The picture's stream dropped, and the launch finds the bridge silent. The picture that lights on is
-/// no mode: the launch still waits, and its light comes up over it.
+/// no mode: the launch still waits, and its light comes up over it, a scene at the level it had.
 #[test]
 fn a_launch_refused_over_a_picture_still_waits_for_the_bridge() {
     let _watchdog = Watchdog::arm(
         "a_launch_refused_over_a_picture_still_waits_for_the_bridge",
         Duration::from_secs(20),
     );
+    let night = json!({ "lightingMode": {
+        "kind": "solid",
+        "solid": colour(YOURS),
+        "sceneLevel": { "level": NIGHT, "kind": "solid", "look": colour(YOURS) },
+    } });
+    for (saved, kind, comes_up_at) in [
+        (
+            saved_ambilight(),
+            LightingModeKind::Ambilight,
+            (Some(YOURS), None, YOURS),
+        ),
+        (
+            night,
+            LightingModeKind::Solid,
+            (Some(NIGHT), Some(NIGHT), YOURS),
+        ),
+    ] {
+        let rig = with_preview(at_login(saved, &["hue"]));
+        play(&rig, SceneKind::Spiral);
+        rig.hue.stream_ends();
+        rig.hue.script_starts(&[LATE]);
+
+        send(&rig, boot());
+        assert!(rig.state().outputs.waits_for_the_bridge());
+        assert_eq!(snapshot(&rig).mode.kind, LightingModeKind::Off);
+
+        bridge_answers(&rig);
+        wait_until("the light of last time never came up", || {
+            let snapshot = snapshot(&rig);
+            snapshot.active_targets == [OutputTarget::Hue] && snapshot.phase == LightingPhase::Idle
+        });
+        the_picture_is_gone(&rig);
+        assert_eq!(rig.running().kind, kind);
+        assert_eq!(levels(&rig), comes_up_at);
+    }
+}
+
+/// The same for a scene from the tray, which its wait also saves.
+#[test]
+fn a_kept_scene_refused_over_a_picture_keeps_its_level() {
+    let _watchdog = Watchdog::arm(
+        "a_kept_scene_refused_over_a_picture_keeps_its_level",
+        Duration::from_secs(20),
+    );
     let rig = with_preview(at_login(saved_ambilight(), &["hue"]));
+    rig.hue.script_starts(&[LATE]);
+    send(&rig, night_from_the_tray());
     play(&rig, SceneKind::Spiral);
     rig.hue.stream_ends();
     rig.hue.script_starts(&[LATE]);
 
     send(&rig, boot());
-    assert!(rig.state().outputs.waits_for_the_bridge());
-    assert_eq!(snapshot(&rig).mode.kind, LightingModeKind::Off);
 
+    let saved = rig.saved("lightingMode").unwrap();
+    assert_eq!(saved["sceneLevel"]["level"], json!(NIGHT), "{saved}");
     bridge_answers(&rig);
-    wait_until("the light of last time never came up", || {
-        let snapshot = snapshot(&rig);
-        snapshot.active_targets == [OutputTarget::Hue] && snapshot.phase == LightingPhase::Idle
-    });
-    the_picture_is_gone(&rig);
-    assert_eq!(rig.running().kind, LightingModeKind::Ambilight);
-    assert_eq!(levels(&rig), (Some(YOURS), None, YOURS));
+    the_scene_comes_up(&rig, &[OutputTarget::Hue]);
 }

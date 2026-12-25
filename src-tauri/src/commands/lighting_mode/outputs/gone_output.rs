@@ -44,7 +44,7 @@ pub(crate) fn dark_while_away<R: Runtime>(app: &AppHandle<R>) -> bool {
 /// by then.
 pub(crate) async fn end_borrowed_while_away<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     let state = app.state::<LightingRuntimeState>();
-    let _turn = state.transitions.lock().await;
+    let _turn = state.take_turn().await;
     let left = blocking(app, |app| {
         if !dark_while_away(app) {
             return Ok(false);
