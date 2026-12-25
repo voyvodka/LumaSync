@@ -838,6 +838,10 @@ fn tell_whose_light<R: Runtime>(app: &AppHandle<R>) {
 /// say. Nothing comes back then, as after any mode that ended so, and its app is left alone.
 pub(super) fn note_end_of_app_light<R: Runtime>(app: &AppHandle<R>) {
     let state = app.state::<LightingRuntimeState>();
+    // The quit put it out, and the rule has stopped.
+    if state.is_closing() {
+        return;
+    }
     let running = state.snapshot.read().mode.kind;
     let Some(before) = state.outputs.take_ended(running) else {
         return;
