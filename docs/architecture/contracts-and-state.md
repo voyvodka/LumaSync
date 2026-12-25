@@ -407,7 +407,7 @@ made in between, could lose the other.
   a WLED device is asked once; a strip that a run asked for and did not get counts as not asked, and the
   running mode takes it as one that joins; Hue is probed, and started again when a mode runs without it.
   On a light whose worker ended on a panic it chooses the running mode again, which is all that starts a
-  new worker.
+  new worker; one that ended under a picture of the preview starts that picture again.
 - *Forget* writes first and lets go of the device after that. The other way round, a write that failed left
   a light that was dark and still in the list. When the lighting does not let go, the row is put back. A
   port that another row names too is kept. With no strip left switched on the first one is, as in the

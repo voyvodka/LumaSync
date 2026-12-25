@@ -193,7 +193,8 @@ fn light_scene<R: Runtime>(
                 strips,
                 hue_output: Some(hue_runtime_state.output_live()),
                 waive_hue_gate: false,
-                restart_dead_worker: false,
+                // Pressed again, a scene starts anew where its worker or its capture died.
+                restart_dead_worker: true,
                 started_by: StartedBy::Press,
                 test_pattern: None,
                 preview_scene: true,
@@ -264,6 +265,33 @@ pub async fn start_scene_queued<R: Runtime>(
     kind: SceneKind,
 ) -> Result<SceneLighting, String> {
     run_mode_transition(app, move |app| start_scene_lighting(app, kind)).await
+}
+
+/// One more try for a scene, or a test, whose worker ended on a panic. The scene plays on; a test has
+/// its window, which hears that it ended, and the interrupted mode comes back. `false` with neither.
+pub(crate) async fn revive_borrowed_queued<R: Runtime>(app: AppHandle<R>) -> Result<bool, String> {
+    run_mode_transition(app, |app| {
+        let (scene, test) = {
+            let state = app.state::<LightingRuntimeState>();
+            let owner = state.lock_owner_recovered();
+            let preview = &owner.preview;
+            let scene = preview.scene.map(|kind| (kind, preview.scene_press));
+            (scene, preview.active_test_pattern.is_some())
+        };
+        if let Some((kind, press)) = scene {
+            if !matches!(
+                light_scene(app, kind, press)?,
+                SceneLighting::Running { .. }
+            ) {
+                stop_scene_lighting(app)?;
+                crate::commands::preview::scene_superseded(app, press);
+            }
+        } else if test {
+            stop_led_test_pattern_blocking(app)?;
+        }
+        Ok(scene.is_some() || test)
+    })
+    .await
 }
 
 /// `stop_scenes_up_to` in the mode-change queue.

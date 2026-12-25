@@ -19,6 +19,7 @@ use crate::commands::device_connection::{
     connect_serial_port, SerialPortAccess, SerialPortIo, SettledPort,
 };
 use crate::commands::device_handshake::SerialRoundTrip;
+use crate::commands::displays::{DisplayInfoPayload, TestDisplays};
 use crate::commands::hue::health::{
     HueBridgeHealth, HueBridgeVerdict, HueHealthSnapshot, HueStreamHealth,
 };
@@ -35,7 +36,10 @@ use crate::commands::lighting_mode::{
 };
 use crate::commands::local_outputs::{LocalOutputRegistry, NotStarted, UsbOutputPlan};
 use crate::commands::local_reconnect::LocalReconnect;
-use crate::commands::preview::SceneKind;
+use crate::commands::preview::scene::{
+    start_preview_scene, stop_preview_scene, StartPreviewScenePayload,
+};
+use crate::commands::preview::{PreviewSessionState, SceneKind};
 use crate::commands::shell_state::{patch_shell_state, ShellStateStore};
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_discovery::WledDeviceInfo;
@@ -393,6 +397,57 @@ fn a_blink_that_cannot_be_seen_says_why_and_leaves_the_mode() {
 
     rig.state().mark_scene_for_tests(SceneKind::ColorFields);
     assert_eq!(blink(&rig, "desk"), "LIGHT_BUSY");
+}
+
+fn a_display(id: &str) -> DisplayInfoPayload {
+    DisplayInfoPayload {
+        id: id.into(),
+        label: String::new(),
+        built_in: false,
+        width: 1920,
+        height: 1080,
+        x: 0,
+        y: 0,
+        scale_factor: 1.0,
+        is_primary: true,
+    }
+}
+
+/// Asked in its turn alone it waited for the bridge with the picture, and one that came first said that
+/// it blinked when the picture had cut it short.
+#[test]
+fn a_strip_a_picture_has_or_takes_is_not_said_to_have_blinked() {
+    let (rig, _ports) = two_strips();
+    let preview = rig.app.state::<PreviewSessionState>();
+    preview.open_for_test("tv", "led-twin-overlay-1", "led-control-popup-1");
+    let building = block_on(preview.hold_scene_build_for_test());
+    let kind = SceneKind::Spiral;
+    rig.app.manage(TestDisplays::new(vec![a_display("tv")]));
+    let picture = tauri::async_runtime::spawn(start_preview_scene(
+        rig.handle(),
+        StartPreviewScenePayload { kind },
+    ));
+    wait_until("it was not pressed", || preview.has_scene());
+    let state = rig.state();
+    let turn = state.hold_transition_for_tests();
+    assert_eq!(blink(&rig, "desk"), "LIGHT_BUSY", "it waits for the turn");
+    drop(turn);
+    drop(building);
+    let played = block_on(picture).unwrap().unwrap();
+    assert_eq!(played.status.code, "PREVIEW_SCENE_STARTED");
+    block_on(stop_preview_scene(rig.handle())).unwrap();
+
+    let blinking = rig.handle();
+    let blink =
+        std::thread::spawn(move || said(&block_on(blink_light(blinking, "desk".to_string()))));
+    wait_until("it began", || state.test_pattern_active());
+    let played = block_on(start_preview_scene(
+        rig.handle(),
+        StartPreviewScenePayload { kind },
+    ));
+    assert_eq!(played.unwrap().status.code, "PREVIEW_SCENE_STARTED");
+    assert_eq!(blink.join().unwrap(), "LIGHT_BUSY");
+    assert!(state.scene_active());
 }
 
 /// Its packets go out all the same, and nobody would see them.

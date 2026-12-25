@@ -17,7 +17,8 @@ use crate::commands::lighting_mode::outputs::{
     LightingOrigin,
 };
 use crate::commands::lighting_mode::{
-    blink_strip, BlinkRefusal, LightingModeConfig, LightingModeKind, LightingRuntimeState,
+    blink_strip, revive_borrowed_queued, BlinkRefusal, LightingModeConfig, LightingModeKind,
+    LightingRuntimeState,
 };
 use crate::commands::local_outputs::{
     self, disconnect_serial_with, LocalOutputRegistry, UsbOutputPlan,
@@ -238,19 +239,21 @@ fn worker_stopped<R: Runtime>(app: &AppHandle<R>) -> bool {
         .is_some_and(|telemetry| send_trouble(&telemetry.shared_snapshot()).worker_stopped)
 }
 
-/// A worker that ended on a panic is started anew by nothing but a choice of the mode it ran.
+/// A worker that ended on a panic is started anew by nothing but a choice of the mode it ran. The one of
+/// a picture or a test ran no mode, and the snapshot never shows it.
 fn choose_the_mode_again<R: Runtime>(app: &AppHandle<R>) {
-    let kind = app
-        .state::<LightingRuntimeState>()
-        .snapshot
-        .read()
-        .mode
-        .kind;
-    if kind == LightingModeKind::Off {
-        return;
-    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        match revive_borrowed_queued(app.clone()).await {
+            Ok(false) => {}
+            Ok(true) => return,
+            Err(error) => return warn!("[lights] the picture did not start again: {error}"),
+        }
+        let shown = app.state::<LightingRuntimeState>().snapshot.read();
+        let kind = shown.mode.kind;
+        if kind == LightingModeKind::Off {
+            return;
+        }
         // Without a payload the mode keeps its own settings.
         let request = ApplyOutputsRequest {
             mode: Some(LightingModeConfig {
