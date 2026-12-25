@@ -22,6 +22,7 @@ use super::led_test_pattern::{
 };
 use super::outputs::{apply_outputs_with, note_hue_reachable, ApplyOutputsRequest, LightingOrigin};
 use super::picture_press_tests::{start, wait_for_rest, with_preview};
+use super::snapshot::OutputTarget;
 use super::test_support::{calibration, Rig, RigSetup};
 use super::{LightingModeConfig, LightingModeKind};
 use crate::app_light::saved::AppLight;
@@ -882,6 +883,23 @@ fn a_mode_with_every_light_off_says_so_and_one_beside_a_switch_has_its_light() {
     assert_eq!(world.send(with_a_light), "OUTPUTS_APPLIED");
     assert_eq!(world.ports.opened(), [A], "for the light, and no other");
     assert!(world.ports.lit(A));
+}
+
+/// The window's one way to stop Hue is its switch, so a press on it again has to ask the bridge again.
+#[test]
+fn a_hue_whose_stop_did_not_confirm_is_stopped_by_the_next_press() {
+    let world = World::new(on(true, false, true), LightingModeKind::Solid, true);
+    world.boot();
+    world.rest();
+    let state = world.rig.state();
+    world.rig.hue.script_stops(&["HUE_STOP_TIMEOUT_PARTIAL"]);
+    assert_eq!(world.press(&[("hue", false)]), "OUTPUTS_APPLIED_PARTIAL");
+    let shows = || state.snapshot.read().active_targets;
+    assert_eq!(shows(), [OutputTarget::Usb, OutputTarget::Hue]);
+
+    assert_eq!(world.press(&[("hue", false)]), "OUTPUTS_APPLIED");
+    assert_eq!(shows(), [OutputTarget::Usb]);
+    assert!(world.ports.lit(A) && !world.rig.hue.streaming());
 }
 
 // ---------------------------------------------------------------------------

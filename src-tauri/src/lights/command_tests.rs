@@ -757,6 +757,14 @@ fn hue_left_out_of_the_mode_is_started_again() {
     let state = |rig: &Rig| json!(snapshot(&rig.handle()).lights[2].state);
     wait_until("the row says so", || state(&rig) == "lit");
 
+    // Reconnect on the Hue page: the user knows better than the stream does.
+    let started = rig.hue.starts_entered();
+    assert_eq!(retry(&rig, "hue"), "LIGHT_RETRYING");
+    wait_until("a stream that is up starts afresh", || {
+        rig.hue.starts_entered() == started + 1
+    });
+    wait_until("and lights again", || state(&rig) == "lit");
+
     choose(&rig, LightingModeKind::Off);
     let started = rig.hue.starts_entered();
     assert_eq!(retry(&rig, "hue"), "LIGHT_RETRYING");

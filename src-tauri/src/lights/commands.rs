@@ -286,8 +286,8 @@ where
     }
 }
 
-/// What was against it is over, the bridge is asked at once, and a mode that runs without Hue starts its
-/// stream again.
+/// What was against it is over, the bridge is asked at once, and the mode that runs gets a fresh stream,
+/// also in place of one that is up: the lamps can be dark under it.
 fn retry_hue<R: Runtime>(app: &AppHandle<R>, hue: &Hue) -> bool {
     if !hue.on {
         return false;
@@ -309,7 +309,7 @@ fn retry_hue<R: Runtime>(app: &AppHandle<R>, hue: &Hue) -> bool {
     }
     if live && worker_stopped(app) {
         choose_the_mode_again(app);
-    } else if hue.has_key && hue.has_area && !live && lights.mode.kind != LightingModeKind::Off {
+    } else if hue.has_key && hue.has_area && lights.mode.kind != LightingModeKind::Off {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             if let Err(error) = restart_hue_with(&app).await {

@@ -1396,11 +1396,14 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     async fn hue_down(&mut self, running_after: &LightingModeConfig, hue_ran_before: bool) {
         let needed = running_targets(running_after).contains(&OutputTarget::Hue);
         let releasing = self.kind.release_trigger();
-        if needed || !(self.hue_live() || self.driver.runtime_active()) {
+        // A stop the bridge did not confirm left no owner, and the press that asks for it once more would
+        // find nothing of its own to stop.
+        let owed = self.kind.is_a_press() && self.state.outputs.hue_stop_unconfirmed();
+        if needed || !(self.hue_live() || self.driver.runtime_active() || owed) {
             return;
         }
         let owner = self.state.outputs.owner();
-        let ours = releasing.is_some() || owner == HueOwner::Transaction || hue_ran_before;
+        let ours = releasing.is_some() || owner == HueOwner::Transaction || hue_ran_before || owed;
         if !ours || (owner == HueOwner::Lease && releasing.is_none()) {
             return;
         }
