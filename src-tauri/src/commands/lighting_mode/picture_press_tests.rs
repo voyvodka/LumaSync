@@ -15,8 +15,9 @@ use super::led_test_pattern::{
     start_led_test_pattern, LedTestPatternResult, StartLedTestPatternPayload,
 };
 use super::outputs::{
-    apply_outputs_with, release_hue_with, rerun_tray_lighting, restart_hue_with,
-    ApplyOutputsRequest, ApplyOutputsResult, LightingOrigin, TrayLighting,
+    apply_outputs_with, borrow_hue_for_picture, latest_choice, release_hue_with,
+    rerun_tray_lighting, restart_hue_with, return_hue_from_pictures, ApplyOutputsRequest,
+    ApplyOutputsResult, LightingOrigin, TrayLighting,
 };
 use super::preview_scene::SceneStartProbe;
 use super::snapshot::OutputTarget;
@@ -574,6 +575,40 @@ fn the_next_picture_shows_before_the_bridge_has_answered() {
     let gate = rig.hue.hold_starts();
     let opened = rig.hue.starts_entered();
     let first = spawn(start(&rig, SceneKind::Spiral));
+/// A choice that comes as the start answers is seen or it is not. Seen by one question and not by the
+/// other, the start that goes on trying was left to nobody, and Hue came up later under an app that says
+/// Off.
+#[test]
+fn a_hue_start_that_goes_on_trying_is_stopped_whenever_a_choice_comes() {
+    let rig = previewing_with_hue_to_open();
+    rig.hue.script_starts(&["TRANSIENT_RETRY_SCHEDULED"]);
+    let app = rig.handle();
+    let (asked, hue) = (app.clone(), Arc::clone(&rig.hue));
+    let chosen = Arc::new(Mutex::new(None));
+    let switched = Arc::clone(&chosen);
+    // The first question after the start has answered: the strip alone is chosen while it is asked.
+    let wanted = move || {
+        if hue.runtime_active() && switched.lock().unwrap().is_none() {
+            let app = asked.clone();
+            let choice =
+                spawn(async move { apply_outputs_with(&app, outputs_request(&["usb"])).await });
+            switched.lock().unwrap().replace(choice);
+            let runtime = asked.state::<LightingRuntimeState>();
+            wait_until("the choice arrived", || {
+                runtime.outputs.intent().targets == [OutputTarget::Usb].into()
+            });
+        }
+        true
+    };
+
+    block_on(borrow_hue_for_picture(&app, 1, latest_choice(&app), wanted));
+
+    let choice = chosen.lock().unwrap().take().expect("it was asked");
+    block_on(choice).unwrap().unwrap();
+    block_on(return_hue_from_pictures(&app, 1));
+    assert!(!rig.hue.runtime_active(), "it goes on trying for nobody");
+}
+
     wait_until("the start reached Hue", || {
         rig.hue.starts_entered() > opened
     });

@@ -126,17 +126,19 @@ pub(super) async fn lease_acquire<R: Runtime>(
         state.outputs.set_owner(HueOwner::Lease);
         state.outputs.with_lease(|lease| lease.opened = true);
     } else {
-        owe_what_a_cut_short_start_left(&state, ticket, driver);
-        // Cut short with no choice behind it, what it left is the lease's own to give back.
+        // Asked once: a choice that comes between two questions would leave what goes on to nobody.
+        let superseded = state.outputs.is_superseded(ticket);
         let ended = picture.is_some_and(|picture| (picture.ended)());
-        if ended && !state.outputs.is_superseded(ticket) && driver.runtime_active() {
-            state.outputs.set_owner(HueOwner::Lease);
-            state.outputs.with_lease(|lease| lease.opened = true);
-        }
         // Left retrying it would come up unseen, and with no lights in it it is up: nobody would stop it.
         let goes_on =
             code == "TRANSIENT_RETRY_SCHEDULED" || driver.output_live().current().is_some();
-        if goes_on && !ended && !state.outputs.is_superseded(ticket) {
+        if superseded {
+            owe_what_a_cut_short_start_left(&state, ticket, driver);
+        } else if ended && driver.runtime_active() {
+            // Cut short with no choice behind it, what it left is the lease's own to give back.
+            state.outputs.set_owner(HueOwner::Lease);
+            state.outputs.with_lease(|lease| lease.opened = true);
+        } else if goes_on {
             let trigger = HueRuntimeTriggerSource::System;
             let lights = HueLightsAfterStop::Restore;
             stop_hue_stream(app, ticket, driver, trigger, lights, outcome).await;
