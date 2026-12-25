@@ -805,7 +805,7 @@ is drawn out of. Every shape the plan can give a strip can be given here, by the
   one is held the others' hollow squares are away and its tag is drawn over the rest.
 - The camera stays where it is when a strip is picked to be shaped, unlike for a light: come close to, the top
   of the door it was to go round was off the picture.
-- A locked strip, one in a group and the one behind the screen show none.
+- A locked strip, one in a group, one round a pole and the one behind the screen show none.
 - Another strip picked, or the room changed by another writer, while a square is held puts it back and writes
   nothing.
 - **The walls grow to a point put over them** (`standFrom`): they stand over the highest strip on them, and the
@@ -1083,6 +1083,33 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
       A shelf takes its lowest five boards, all eight corners reach.
   - The plan cuts doors and windows out of their walls over the strips, so a strip is drawn a second time
     over those gaps alone (`wallOpenings`): the run across a door is where its second corner is put.
+- **A strip can be wound round a pole, `wrap`** (`model/stripWrap.ts`): the pole's size, the turns, and for a
+  tape without a density how far it climbs. Optional and drawing-only. The start point is the pole's middle and
+  the end is written equal to it, so no build can stretch it: one that does not know `wrap` finds a strip with no
+  run, draws a point on its plan and nothing in 3D, leaves its place alone when the LEDs or density change, and
+  hands `wrap` back whole when it moves the strip. An end it pulls away or a corner it adds is not read here.
+  - **The contract's own readers know it**: `stripPoints` is the middle twice, `resolveStripCorners` and
+    `resolveStripRises` are none. Whatever asks for corners, a run or a fit needs no case for it; what needs the
+    pole's size asks `stripExtent` (inside the room, a typed size) or `poleOutline` (the drawing, the plan).
+  - **The climb follows from the tape**: √(length² − (turns × once round)²), 3 m five times round 10 cm is
+    2.56 m. The turns are held between what the tape goes round and what the ceiling allows (`turnsRange`).
+    Stored ones that do not fit, after a new LED count or on a column, are kept in the file and drawn at the app's
+    own pick, 20 cm between one turn and the next: held at the limit, the tape lay in a flat ring at the floor.
+  - **Its middle in a column of the room is round that column**, square or round, turned as it is, and the card
+    says so in place of the diameter. Read from where it stands and never stored. It is put in the column's middle
+    when it lands there; an arrow takes it clear of the column in one press, since steps inside it would show
+    nothing. A typed size takes it along with its column.
+  - A column with a strip round it stands as high as the tape goes and is not cut away before the camera. A pole of
+    the strip's own reaches from the floor to just over the tape, or the tape would hang in the air.
+  - "Wind round a pole" takes the column within 40 cm, else the strip's middle; it clears the corners and heights,
+    which an undo brings back. "Take off the pole" lays a straight strip of the tape's length there, along the
+    nearest wall unless only the other way has room, beside a column rather than through it, cut to the room.
+  - It is never guessed as the screen's light. One the screen names comes off its pole and is seated as any other.
+  - Drawn by `scene/helixTape.ts`: one band along the outline, built when the strip changes and not per frame. Far
+    off its line is kept 2 px wide by a morph target, since scaled as a straight one it would climb further. Its
+    mark is a ring on the floor round the pole.
+  - Carried across the floor it is lifted as built. Over a column, or raised, it is drawn anew where it would land
+    (`ui/woundCarry.ts`): lifted, its tape was inside the column and its pole left the floor.
 - **Editor shortcuts stand aside for form fields.** The editor root owns Delete/Backspace, Cmd+Z,
   arrows and the rest, and the dock's fields sit inside it: Backspace in the on-canvas LED count
   deleted the strip, and Cmd+Z in a field ran the editor's undo instead of the field's own.
