@@ -308,21 +308,6 @@ async fn settle_start<R: Runtime>(
     Ok(refusal(session, code, message, details))
 }
 
-/// Hue's stream for the scene of press `press`, opened when it is down. The bar does not
-/// call Hue left out meanwhile.
-async fn borrow_hue<R: Runtime>(
-    app: &AppHandle<R>,
-    press: u64,
-    choice: u64,
-) -> Result<PictureHue, String> {
-    let state = app.state::<PreviewSessionState>();
-    state.set_hue_opening(true);
-    let hue = borrow_hue_for_picture(app, press, choice, || state.is_last_press(press)).await;
-    state.set_hue_opening(false);
-    super::feed::refresh_awaited(app).await?;
-    Ok(hue)
-}
-
 /// Whatever the scenes up to press `press` borrowed goes back, behind the change of the lights that
 /// ended them.
 fn return_hue_later<R: Runtime>(app: &AppHandle<R>, press: u64) {
@@ -375,6 +360,9 @@ pub async fn start_preview_scene<R: Runtime>(
     .await
     .map_err(|error| format!("LIGHTING_TRANSITION_WORKER_FAILED: {error}"))?;
 
+    // Before the first start: the bar would call Hue left out for as long as its stream takes.
+    let opening = (wants_hue && !hue_was_up).then(|| state.open_hue());
+
     // Past here a window is up: no way out may leave it over the display.
     let outcome = start_scene_queued(app.clone(), kind).await;
     if !wants_hue {
@@ -391,7 +379,8 @@ pub async fn start_preview_scene<R: Runtime>(
             Some(started)
         }
     };
-    let hue = borrow_hue(&app, press, choice).await?;
+    let hue = borrow_hue_for_picture(&app, press, choice, || state.is_last_press(press)).await;
+    drop(opening);
     // Held from here on, by the press that is the last one; an overtaking one has its own.
     let plays_on = state.is_last_press(press) && state.has_scene_window();
     let joined = match (hue, plays_on) {
@@ -415,6 +404,7 @@ pub async fn start_preview_scene<R: Runtime>(
     if state.is_last_press(press) && joined.status.code != PREVIEW_SCENE_STARTED {
         return_hue_later(&app, press);
     }
+    super::feed::refresh_awaited(&app).await?;
     Ok(joined)
 }
 

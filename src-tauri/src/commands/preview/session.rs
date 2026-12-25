@@ -178,8 +178,8 @@ struct Inner {
     scene_presses: u64,
     /// As last read, for the next session to open with.
     lights: PreviewLights,
-    /// The Hue stream is being opened for a scene.
-    hue_opening: bool,
+    /// How many scenes have the Hue stream being opened for them.
+    hue_openings: u32,
 }
 
 impl Inner {
@@ -258,6 +258,15 @@ impl Default for PreviewSessionState {
             feed: TwinFeed::default(),
             scene_build: tokio::sync::Mutex::default(),
         }
+    }
+}
+
+/// Held while the Hue stream is opened for a scene, so the bar does not call Hue left out.
+pub(super) struct HueOpening<'a>(&'a PreviewSessionState);
+
+impl Drop for HueOpening<'_> {
+    fn drop(&mut self) {
+        self.0.count_hue_openings(-1);
     }
 }
 
@@ -361,14 +370,18 @@ impl PreviewSessionState {
     }
 
     pub(super) fn hue_opening(&self) -> bool {
-        self.inner.lock().is_ok_and(|inner| inner.hue_opening)
+        self.inner.lock().is_ok_and(|inner| inner.hue_openings > 0)
     }
 
-    pub(super) fn set_hue_opening(&self, opening: bool) {
-        self.inner
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .hue_opening = opening;
+    /// Hue is on its way until the answer is dropped.
+    pub(super) fn open_hue(&self) -> HueOpening<'_> {
+        self.count_hue_openings(1);
+        HueOpening(self)
+    }
+
+    fn count_hue_openings(&self, by: i32) {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.hue_openings = inner.hue_openings.saturating_add_signed(by);
     }
 
     /// Open, or on its way.
@@ -1652,6 +1665,18 @@ mod tests {
         assert_eq!(state.note_bar_moved("led-control-popup-2", (5, 5)), None);
         assert_eq!(state.note_bar_moved("led-twin-overlay-3", (5, 5)), None);
         assert_eq!(state.note_bar_moved("led-control-popup-3", (5, 5)), Some(1));
+    }
+
+    /// Two presses in a row: the first one's end does not say so for the second.
+    #[test]
+    fn hue_is_on_its_way_until_the_last_scene_that_asked_is_answered() {
+        let state = PreviewSessionState::default();
+        let first = state.open_hue();
+        let second = state.open_hue();
+        drop(first);
+        assert!(state.hue_opening());
+        drop(second);
+        assert!(!state.hue_opening());
     }
 
     /// A stop, another scene or LED Setup while a scene is still on its way.
