@@ -205,7 +205,7 @@ export function aimAt(marks: AboveMarks, p: RoomCorner, pxPerMetre: number): Aim
   if (beneath) return { id: beneath.id };
   for (const mark of marks.windows) {
     const into = onWall(p, mark, WINDOW_PX * px);
-    // On the glass it is the window; before it, only where nothing stands.
+    // On the glass it is the window, and the wall is pulled beside it; before it, only where nothing stands.
     if (into !== null) return { id: mark.id, ...(into > 0 && { under: true }) };
   }
   return null;

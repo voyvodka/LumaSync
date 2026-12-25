@@ -266,7 +266,7 @@ describe("RoomMapEditor in 3D — several pieces at once", () => {
     }
   });
 
-  it("picks a window alone, which goes nowhere with the rest", async () => {
+  it("picks a window alone, which is built into its wall", async () => {
     await open({ structures: [{ id: "w", kind: "window", x: 3, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 }] });
     pick("window-w", true);
     expect([room.props!.group, room.props!.selectedId]).toEqual([null, "window-w"]);
@@ -913,10 +913,11 @@ describe("RoomMapEditor from straight above", () => {
   });
 
   it("carries whatever is not locked, and hints at no raising", async () => {
-    const root = await openEdit({ furniture: [SOFA, { ...SOFA, id: "bed", locked: true }], tvAnchor: { x: 1, y: 0, width: 1.2, height: 0.08 } });
+    const window_ = { id: "w", kind: "window" as const, x: 3, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 };
+    const root = await openEdit({ furniture: [SOFA, { ...SOFA, id: "bed", locked: true }], tvAnchor: { x: 1, y: 0, width: 1.2, height: 0.08 }, structures: [window_, { ...window_, id: "l", x: 5, y: 2, locked: true }] });
     await press(root, "t");
     const may = room.props!.canCarry!;
-    expect([may(SOFA_ID), may(furnitureObjectId("bed")), may("tv"), may("window-w")]).toEqual([true, false, true, false]);
+    expect([may(SOFA_ID), may(furnitureObjectId("bed")), may("tv"), may("window-w"), may("window-l")]).toEqual([true, false, true, true, false]);
     act(() => room.props!.onPick?.("tv"));
     expect(screen.getByTestId("carry-hint").dataset.hint).toBe("move");
     await press(root, "t");

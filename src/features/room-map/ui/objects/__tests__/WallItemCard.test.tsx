@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { WallItem } from "../../../model/wallItems";
 import type { CardTarget } from "../../dock/DockCard";
-import { field, renderCard, ROOM, type } from "../../dock/__tests__/renderCard";
+import { field, openMore, renderCard, ROOM, type } from "../../dock/__tests__/renderCard";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -47,10 +47,45 @@ describe("WallItemCard — a window", () => {
     expect(actions.onUpdateWallItem).toHaveBeenLastCalledWith(hung, { curtainTone: "sage" });
   });
 
-  it("offers nothing the room cannot do to a window", async () => {
-    await show();
-    expect(screen.queryByTestId("dock-more")).toBeNull();
-    expect(screen.queryByRole("button", { name: "roomMap:objectPanel.delete" })).toBeNull();
+  it("sizes it about its middle and sets how high it is, its top never over the ceiling", async () => {
+    const { actions } = await show();
+    type(field("roomMap:inspector.widthLabel"), "1.6");
+    expect(actions.onUpdateWallItem).toHaveBeenLastCalledWith(window_, { x: 0, y: 2, width: 1.6 }, false);
+    type(field("roomMap:wallItem.tall"), "1.6");
+    expect(actions.onUpdateWallItem).toHaveBeenLastCalledWith(window_, { heightMeters: 1.6 }, false);
+    expect(field("roomMap:wallItem.tall")).toHaveAttribute("aria-valuemax", "1.6");
+    expect(field("roomMap:wallItem.sill")).toHaveAttribute("aria-valuemax", "1.3");
+    type(field("roomMap:wallItem.sill"), "0");
+    expect(actions.onUpdateWallItem).toHaveBeenLastCalledWith(window_, { sillMeters: 0 }, false);
+  });
+
+  it("makes it no wider than the wall has room beside the next one", async () => {
+    cleanup();
+    const next = { ...window_, id: "n", y: 3.4 };
+    const { actions } = renderCard({ kind: "window", item: window_ } as CardTarget, { config: { ...ROOM, structures: [window_, next] } });
+    await screen.findByTestId("dock-card");
+    expect(field("roomMap:inspector.widthLabel")).toHaveAttribute("aria-valuemax", "2.7");
+    type(field("roomMap:inspector.widthLabel"), "2.7");
+    // From the corner to 10 cm before it.
+    expect(actions.onUpdateWallItem).toHaveBeenLastCalledWith(window_, { x: 0, y: 1.35, width: 2.7 }, false);
+  });
+
+  it("is copied, deleted, renamed and locked as a picture is, and changed by nothing while it is locked", async () => {
+    const { actions } = await show();
+    fireEvent.click(screen.getByRole("button", { name: "roomMap:contextMenu.duplicate" }));
+    expect(actions.onDuplicate).toHaveBeenCalledWith("window-w");
+    fireEvent.click(screen.getByRole("button", { name: "roomMap:objectPanel.delete" }));
+    expect(actions.onDelete).toHaveBeenCalledWith("window-w");
+    openMore();
+    fireEvent.click(screen.getByRole("button", { name: "roomMap:objectPanel.lock" }));
+    expect(actions.onToggleLock).toHaveBeenCalledWith("window-w");
+    const locked = await show({ ...window_, curtains: "open", locked: true });
+    for (const name of ["roomMap:inspector.widthLabel", "roomMap:wallItem.tall", "roomMap:wallItem.sill"]) expect(field(name)).toBeDisabled();
+    expect(screen.getByTestId("window-curtains")).toBeDisabled();
+    expect(screen.getByRole("button", { name: /inspector\.toneLabel/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "roomMap:objectPanel.delete" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "roomMap:objectPanel.unlock" }));
+    expect(locked.actions.onToggleLock).toHaveBeenCalledWith("window-w");
   });
 });
 

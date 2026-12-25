@@ -66,10 +66,9 @@ export interface StructurePlan {
   gaps: Map<number, WallGap[]>;
   /** What is drawn on a wall's face, by edge index; hidden while the wall is cut. */
   wallParts: Map<number, Part[]>;
-  /** What is picked on a wall's face, by edge index; out of reach while the wall is cut. */
-  picks: Map<number, Pickable[]>;
-  /** Pictures, by edge index: each picked and lifted by itself. */
-  pictures: Map<number, { pick: Pickable; parts: Part[] }[]>;
+  /** What is picked and lifted by itself on a wall's face, by edge index: the windows with their curtains, and
+   *  the pictures. Out of reach while the wall is cut. */
+  hangings: Map<number, { pick: Pickable; parts: Part[] }[]>;
   /** Something hangs on a wall that a light thrown on it must stay behind. */
   hung: boolean;
   columns: ColumnStructure[];
@@ -341,8 +340,8 @@ export function planStructures(config: RoomMapConfig, edges: readonly OutlineEdg
   const structures = resolveRoomStructures(config);
   const gaps = doorGaps(config, edges);
   const wallParts = new Map<number, Part[]>();
-  const picks: StructurePlan["picks"] = new Map();
-  const pictures: StructurePlan["pictures"] = new Map();
+  const hangings: StructurePlan["hangings"] = new Map();
+  const hang = (edge: number, pick: Pickable, parts: Part[]) => hangings.set(edge, [...(hangings.get(edge) ?? []), { pick, parts }]);
   const top = standing - 0.03;
   for (const s of structures) {
     if (!isWallStructure(s)) continue;
@@ -366,7 +365,7 @@ export function planStructures(config: RoomMapConfig, edges: readonly OutlineEdg
         angle,
         rises: true,
       };
-      pictures.set(p.edge, [...(pictures.get(p.edge) ?? []), { pick, parts: hung }]);
+      hang(p.edge, pick, hung);
       continue;
     }
     if (s.kind === STRUCTURE_KINDS.WINDOW) {
@@ -381,30 +380,26 @@ export function planStructures(config: RoomMapConfig, edges: readonly OutlineEdg
       // As deep as what hangs before it, so the mark stands in front of the cloth.
       const reach = run ? 0.06 : 0.03;
       const out = p.inward * reach;
-      picks.set(p.edge, [
-        ...(picks.get(p.edge) ?? []),
-        {
-          id: windowObjectId(s.id),
-          kind: "window",
-          centre: { x: p.alongX ? x : x + out, y: s.sillMeters + h / 2, z: p.alongX ? z + out : z },
-          half: [p.width / 2, h / 2, reach],
-          angle,
-        },
-      ]);
+      const pick: Pickable = {
+        id: windowObjectId(s.id),
+        kind: "window",
+        centre: { x: p.alongX ? x : x + out, y: s.sillMeters + h / 2, z: p.alongX ? z + out : z },
+        half: [p.width / 2, h / 2, reach],
+        angle,
+      };
       if (accents && run) {
         const cloth = accents.curtains(KIT, s, run, rodY, standingBefore(p, run.rod.to, config));
         transformParts(cloth, new Matrix4().makeTranslation(x, 0, z).multiply(new Matrix4().makeRotationY(-angle)));
         parts.push(...cloth);
       }
-      wallParts.set(p.edge, [...(wallParts.get(p.edge) ?? []), ...parts]);
+      hang(p.edge, pick, parts);
       continue;
     }
     const parts = s.kind === STRUCTURE_KINDS.DOOR ? doorParts(p, s, standing, paint) : nicheParts(p, s, top, paint);
     if (parts.length > 0) wallParts.set(p.edge, [...(wallParts.get(p.edge) ?? []), ...parts]);
   }
   return {
-    picks,
-    pictures,
+    hangings,
     hung: accents !== undefined && structures.some((s) => s.kind === STRUCTURE_KINDS.PICTURE || (s.kind === STRUCTURE_KINDS.WINDOW && s.curtains !== undefined)),
     gaps,
     wallParts,

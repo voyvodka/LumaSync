@@ -19,11 +19,11 @@ import { moveGroup } from "../model/groupMove";
 import { shiftInside } from "../model/insideWalls";
 import { SCREEN_FOOTPRINT } from "../model/libraryDrop";
 import { openRun } from "../model/newStripPlace";
-import { furnitureObjectId, parseObjectId, pictureObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../model/objectId";
+import { furnitureObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../model/objectId";
 import type { PlacedScreen } from "../model/placeAtWall";
 import { boxAround } from "../model/roomGroups";
 import { roomObjectAdapter, worldStep } from "../model/roomObjectKinds";
-import type { NewPicture } from "../model/wallItems";
+import { type NewWallItem, type WallItem, wallItemObjectId, wallItemOf } from "../model/wallItems";
 import { useHeldTurn } from "./useHeldTurn";
 import type { ApplyOptions } from "./useRoomMapState";
 import type { RoomMapPatch } from "./roomMapReducer";
@@ -46,6 +46,8 @@ export interface UseRoomMapObjectsArgs {
   apply: (patch: RoomMapPatch, options?: ApplyOptions) => void;
   selectedId: string | null;
   select: (objectId: string | null) => void;
+  /** A window was to be set in, or copied to, walls that are full of them. */
+  onNoWall: () => void;
 }
 
 export interface UseRoomMapObjectsReturn {
@@ -56,7 +58,8 @@ export interface UseRoomMapObjectsReturn {
   handleAddFurniture: (type: FurniturePlacement["type"], at?: { x: number; y: number }, variant?: FurnitureVariant) => void;
   /** Pieces already placed, as one step; the last is selected. */
   handleAddPieces: (pieces: readonly NewPiece[]) => void;
-  handleAddPicture: (picture: NewPicture) => void;
+  /** Null where no wall has room for it. */
+  handleAddWallItem: (item: NewWallItem | null) => void;
   handleAddUsb: () => void;
   isLocked: (id: string) => boolean;
   deleteById: (id: string) => void;
@@ -78,6 +81,7 @@ export function useRoomMapObjects({
   apply,
   selectedId,
   select,
+  onNoWall,
 }: UseRoomMapObjectsArgs): UseRoomMapObjectsReturn {
   const { widthMeters } = config.dimensions;
 
@@ -142,13 +146,17 @@ export function useRoomMapObjects({
     [config.furniture, apply, select],
   );
 
-  const handleAddPicture = useCallback(
-    (picture: NewPicture) => {
-      const id = crypto.randomUUID();
-      apply({ structures: [...(Array.isArray(config.structures) ? config.structures : []), { ...picture, id }] });
-      select(pictureObjectId(id));
+  const handleAddWallItem = useCallback(
+    (item: NewWallItem | null) => {
+      if (!item) {
+        onNoWall();
+        return;
+      }
+      const added: WallItem = { ...item, id: crypto.randomUUID() };
+      apply({ structures: [...(Array.isArray(config.structures) ? config.structures : []), added] });
+      select(wallItemObjectId(added));
     },
-    [config.structures, apply, select],
+    [config.structures, apply, select, onNoWall],
   );
 
   const handleAddUsb = useCallback(() => {
@@ -200,11 +208,14 @@ export function useRoomMapObjects({
       const ref = parseObjectId(id);
       const duplicate = ref ? roomObjectAdapter(ref).duplicate : null;
       const result = ref && duplicate ? duplicate(config, ref, 0.2) : null;
-      if (!result) return;
+      if (!result) {
+        if (wallItemOf(config, id)) onNoWall();
+        return;
+      }
       apply(result.patch);
       select(result.objectId);
     },
-    [config, apply, select],
+    [config, apply, select, onNoWall],
   );
 
   const handleArrowNudge = useCallback(
@@ -257,7 +268,7 @@ export function useRoomMapObjects({
     handleAddScreen,
     handleAddFurniture,
     handleAddPieces,
-    handleAddPicture,
+    handleAddWallItem,
     handleAddUsb,
     isLocked,
     deleteById,

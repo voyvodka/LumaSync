@@ -35,6 +35,7 @@ function renderObjects(
 ) {
   const apply = vi.fn<(patch: RoomMapPatch, options?: ApplyOptions) => void>();
   const select = vi.fn<(objectId: string | null) => void>();
+  const onNoWall = vi.fn<() => void>();
   const hook = renderHook(() =>
     useRoomMapObjects({
       config,
@@ -42,6 +43,7 @@ function renderObjects(
       apply,
       selectedId,
       select,
+      onNoWall,
     }),
   );
   /** The config the `index`th apply produces, updater or plain partial alike. */
@@ -50,7 +52,7 @@ function renderObjects(
     if (patch === undefined) throw new Error(`no apply #${index}`);
     return { ...config, ...(typeof patch === "function" ? patch(config, config) : patch) };
   };
-  return { ...hook, apply, select, written };
+  return { ...hook, apply, select, onNoWall, written };
 }
 
 function arrowEvent(key: string, repeat = false) {

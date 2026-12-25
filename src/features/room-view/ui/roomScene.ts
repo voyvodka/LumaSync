@@ -441,8 +441,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   // Past 85% of the ceiling a window's head is cut instead: the walls would no longer read as cut away.
   const standing = Math.min(H, Math.max(H * WALL_STANDING_SHARE, screenTop, Math.min(Math.max(openingsTop(config), stripsTop(config, backlight)), H * WALL_OPENINGS_SHARE)));
   const build = planStructures(config, edges, finish.walls, standing, options.accents);
-  for (const list of build.picks.values()) pickables.push(...list);
-  for (const { pick, parts } of [...build.pictures.values()].flat()) {
+  for (const { pick, parts } of [...build.hangings.values()].flat()) {
     liftable(pick.id, pick.centre.x, pick.centre.z).turn = -pick.angle;
     sort(parts, pick.id);
     pickables.push(pick);
@@ -516,13 +515,13 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     mesh.scale.y = standing;
     mesh.receiveShadow = true;
     scene.add(mesh);
-    const pictures = build.pictures.get(i)?.map(({ pick }) => pick) ?? [];
-    const spans = [wallItemsId(i), ...pictures.map(({ id }) => id)].flatMap((id) => liftables.get(id)?.spans ?? []);
+    const hangings = build.hangings.get(i)?.map(({ pick }) => pick) ?? [];
+    const spans = [wallItemsId(i), ...hangings.map(({ id }) => id)].flatMap((id) => liftables.get(id)?.spans ?? []);
     return {
       mesh,
       outward: new Vector3(e.outwardX, 0, e.outwardZ),
       items: spans.length > 0 ? spanHider(spans) : null,
-      picks: [...(build.picks.get(i) ?? []), ...pictures, ...(onWall.get(i)?.picks ?? [])],
+      picks: [...hangings, ...(onWall.get(i)?.picks ?? [])],
       strips: onWall.get(i)?.objects ?? [],
       lowered: false,
     };

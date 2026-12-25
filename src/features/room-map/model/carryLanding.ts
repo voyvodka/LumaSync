@@ -14,13 +14,14 @@ import { parseObjectId } from "./objectId";
 import { keepStripInside, landCarriedPiece, roomBoxOf, slidInside } from "./pieceGeometry";
 import { ROOM_OBJECT_KINDS, roomObjectAdapter, type RoomObjectContext } from "./roomObjectKinds";
 import { legBoxes } from "./roomGroups";
+import { anchorWallItem } from "./roomStructures";
 import { drawnStripPath, stripStartRange, withPoints } from "./stripPath";
 import { woundAt } from "./stripWrap";
-import { findWallItem, movePicture, pictureBottom } from "./wallItems";
+import { moveWallItem, pictureBottom, pointOn, wallItemOf } from "./wallItems";
 
 /**
  * Where the middle of `objectId`, carried toward `to` on the plan and turned `turnDeg`, is stopped by the room's
- * walls: where it lands, so the 3D room shows it there on the way. A picture, a light in a zone and a strip round a
+ * walls: where it lands, so the 3D room shows it there on the way. What is on a wall, a light in a zone and a strip round a
  * pole have rules of their own, and are where they were taken.
  */
 export function carriedTo(config: RoomMapConfig, objectId: string, to: RoomCorner, turnDeg: number, hueAreaId: string | null = null): RoomCorner {
@@ -127,10 +128,11 @@ export function landCarried(
       const height = decorLightHeight(light, config.dimensions.heightMeters) + raised.rise;
       return setDecorLightHeight({ ...config, ...moved }, ref.structureId, height);
     }
+    case "window":
     case "picture": {
-      const item = findWallItem(config, ref.structureId, "picture");
+      const item = wallItemOf(config, objectId);
       if (!item || item.locked) return null;
-      return movePicture(config, item, cx, cy, raised && { bottomMeters: pictureBottom(item, raised.centreY, config.dimensions.heightMeters) });
+      return moveWallItem(config, item, cx, cy, item.kind === "picture" && raised ? { bottomMeters: pictureBottom(item, raised.centreY, config.dimensions.heightMeters) } : {});
     }
     default:
       return null;
@@ -144,7 +146,7 @@ export interface Raised {
 
 const centimetres = (m: number) => Math.round(m * 100) / 100;
 
-/** Where a piece or a light stands on the plan; null for anything else. */
+/** Where a piece or a light stands on the plan, or what is on a wall lies there; null for anything else. */
 export function middleOf(config: RoomMapConfig, objectId: string): RoomCorner | null {
   const ref = parseObjectId(objectId);
   switch (ref?.kind) {
@@ -160,6 +162,12 @@ export function middleOf(config: RoomMapConfig, objectId: string): RoomCorner | 
     case "decor": {
       const light = findDecorLight(config, ref.structureId);
       return light ? { x: light.x, y: light.y } : null;
+    }
+    case "window":
+    case "picture": {
+      const item = wallItemOf(config, objectId);
+      const on = item && anchorWallItem(item, config);
+      return on && pointOn(on);
     }
     default:
       return null;

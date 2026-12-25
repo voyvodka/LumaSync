@@ -6,8 +6,8 @@ import { hueToMetres, metresToHue, moveHueChannelToWorld, planMetresToHue } from
 import { lightHeightMetres, pieceUnder, seatMovedLight, SITTING_METRES } from "@/features/room-map/model/lightSeat";
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import { hueChannelObjectId, parseObjectId, usbStripObjectId } from "@/features/room-map/model/objectId";
-import { anchorWallItem, wallFacing } from "@/features/room-map/model/roomStructures";
-import { picturesUpTo } from "@/features/room-map/model/wallItems";
+import { wallFacing } from "@/features/room-map/model/roomStructures";
+import { picturesUpTo, wallItemOf, wallSpot } from "@/features/room-map/model/wallItems";
 import { bottomKeptCenterZ } from "@/features/room-map/model/zoneCube";
 import { IS_MAC } from "@/features/room-map/ui/keyCaps";
 import { wheelGesture } from "@/features/room-map/model/wheelGesture";
@@ -1270,11 +1270,12 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       if (result.snapY === null && c.kind !== "tv") c.ghost.position.z += sideToGrid(dragged.y - d / 2, dragged.h, grid, reach);
       return { guides, mirror: guides.some((g) => g.kind === "mirror") };
     };
-    // A picture stays on a wall, the nearest to where the pointer has it.
+    // A picture and a window stay on a wall, the nearest to where the pointer has it, where the map would put it.
     const hang = (c: NonNullable<typeof carry>) => {
       const cfg = builtConfig;
       const { x, z } = c.ghost.position;
-      const on = cfg && anchorWallItem({ x: x + cfg.dimensions.widthMeters / 2, y: z + cfg.dimensions.depthMeters / 2, width: c.foot.w }, cfg);
+      const item = cfg && wallItemOf(cfg, c.id);
+      const on = item && wallSpot(cfg, item, x + cfg.dimensions.widthMeters / 2, z + cfg.dimensions.depthMeters / 2);
       if (!cfg || !on) return;
       const angle = wallFacing(on);
       const off = on.at + (on.inward * c.foot.d) / 2;
@@ -1284,7 +1285,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       c.turn = ((angle - c.angle) * 180) / Math.PI;
     };
     const placeCarry = (c: NonNullable<typeof carry>, free: boolean) => {
-      if (c.kind === "picture") {
+      if (c.kind === "picture" || c.kind === "window") {
         hang(c);
         return;
       }

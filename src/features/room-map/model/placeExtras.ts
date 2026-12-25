@@ -12,8 +12,9 @@ import { furnitureObjectId } from "./objectId";
 import { floorSpot } from "./floorSpot";
 import { coveredHalf } from "./pieceGeometry";
 import { outsideOutline } from "./roomFootprint";
-import type { NewPicture } from "./wallItems";
-import { freeWallSpot } from "./wallSpace";
+import { freeParts, LEAST_OPENING_M, wallOf } from "./openings";
+import { type NewPicture, type NewWallItem, pointOn } from "./wallItems";
+import { freeWallSpot, openingHanging } from "./wallSpace";
 
 /** Between the screen's edge and a speaker, and how far out one is moved to clear what stands there. */
 const BESIDE = 0.06;
@@ -173,4 +174,23 @@ export function placePicture(config: RoomMapConfig): NewPicture {
   const tv = config.tvAnchor;
   const from = tv ? { x: tv.x + tv.width / 2, y: tv.y + tv.height / 2 } : { x, y };
   return { ...PICTURE, ...(freeWallSpot(config, PICTURE, from, true) ?? { x, y }) };
+}
+
+const WINDOW = { kind: "window", width: 1.2, sillMeters: 0.9, heightMeters: 1.3 } as const;
+
+/** A new window on a free stretch of the left wall, or of the next ones round: the room is seen from its other two.
+ *  With none free of furniture it goes in the middle of the longest there is, as wide as that lets it be; null where
+ *  every wall is full of others. */
+export function placeWindow(config: RoomMapConfig): NewWallItem | null {
+  const heightMeters = Math.max(Math.min(WINDOW.heightMeters, config.dimensions.heightMeters - WINDOW.sillMeters), LEAST_OPENING_M);
+  const item = { ...WINDOW, heightMeters };
+  const free = freeWallSpot(config, openingHanging(item), { x: 0, y: config.dimensions.depthMeters / 2 }, true);
+  if (free) return { ...item, ...free };
+  const parts = resolveRoomFootprint(config).flatMap((_, edge) => {
+    const wall = wallOf(config, edge);
+    return wall ? freeParts(config, wall).map(([lo, hi]) => ({ wall, lo, hi })) : [];
+  });
+  const longest = parts.sort((a, b) => b.hi - b.lo - (a.hi - a.lo))[0];
+  const width = longest ? Math.min(item.width, Math.floor((longest.hi - longest.lo) * 100 + 1e-6) / 100) : 0;
+  return longest && width >= LEAST_OPENING_M ? { ...item, width, ...pointOn({ ...longest.wall, centre: (longest.lo + longest.hi) / 2 }) } : null;
 }

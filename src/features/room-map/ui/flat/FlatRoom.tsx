@@ -82,10 +82,13 @@ interface Press {
 }
 
 interface Held {
+  id: string;
   ids: ReadonlySet<string>;
   riders: readonly string[];
   dx: number;
   dy: number;
+  /** Of one gone round a corner of the room to the next wall, in degrees. */
+  turn: number;
   guides: readonly SnapGuide[];
 }
 
@@ -93,8 +96,8 @@ const MODIFIERS: ReadonlySet<string> = new Set(["Alt", "Control", "Meta", "Shift
 
 const boxOf = (a: RoomCorner, b: RoomCorner) => ({ x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) });
 
-/** The room as a flat picture, where no 3D can be drawn and for high contrast colours: pieces and lights move, and
- *  nothing else ever does. It is no second plan: what it leaves out has the cards, the room's panel and the keys. */
+/** The room as a flat picture, where no 3D can be drawn and for high contrast colours: pieces, lights and windows
+ *  move, and nothing else ever does. It is no second plan: what it leaves out has the cards, the room's panel and the keys. */
 export function FlatRoom(props: FlatRoomProps) {
   const { config, corners, models, hold, marks, zones, nameOf, lost, label, selectedId, group, shaped, gridStep, insets, panning, command, dropRef, children } = props;
   const { t } = useTranslation();
@@ -156,7 +159,7 @@ export function FlatRoom(props: FlatRoomProps) {
     const met = free || !snaps ? { ...raw, guides: [], hold: {} } : metOnTheWay(config, id, raw, { scale: view!.scale, grid: gridStep, hold: guide.current, own: ids });
     guide.current = met.hold;
     const by = movers.size > 1 ? groupStep(config, ids, null, met.dx, met.dy) : landsBy(config, id, met, riders);
-    setHeld({ ids, riders, ...by, guides: met.guides });
+    setHeld({ id, ids, riders, turn: 0, ...by, guides: met.guides });
   };
 
   const down = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -274,7 +277,7 @@ export function FlatRoom(props: FlatRoomProps) {
     x: view.x,
     y: view.y,
     height: hostRef.current?.clientHeight,
-    held: held && { ids: [...held.ids], dx: held.dx, dy: held.dy, turn: 0, pivot: { x: 0, y: 0 } },
+    held: held && { ids: [...held.ids], dx: held.dx, dy: held.dy, turn: held.turn, pivot: middleOf(config, held.id) ?? { x: 0, y: 0 } },
     strip: null,
     squares,
   };

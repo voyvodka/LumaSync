@@ -275,12 +275,12 @@ describe("RoomMapEditor — a press that is not the left button", () => {
   });
 });
 
-/** Pieces and lights move in the flat picture, and nothing else ever does. */
+/** Pieces, lights and windows move in the flat picture, and nothing else ever does. */
 describe("RoomMapEditor — what the flat picture leaves where it is", () => {
   it.each([
     ["a strip", { usbStrips: [{ stripId: "s1", startX: 1, startY: 1, endX: 3, endY: 1, ledCount: 60 }] }, "usb-s1"],
     ["a picture", { structures: [{ id: "p", kind: "picture" as const, x: 3, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 }] }, "picture-p"],
-    ["a window", { structures: [{ id: "w", kind: "window" as const, x: 3, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 }] }, "window-w"],
+    ["a locked window", { structures: [{ ...{ id: "w", kind: "window" as const, x: 3, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 }, locked: true }] }, "window-w"],
     ["a locked piece", { furniture: [{ ...SOFA, locked: true }] }, "furniture-sofa"],
   ])("picks %s on a press, and a drag of it does nothing", async (_what, map, id) => {
     stored({ furniture: [SOFA], ...map });
@@ -292,6 +292,28 @@ describe("RoomMapEditor — what the flat picture leaves where it is", () => {
     hand.press(x, y);
     expect(screen.getByTestId("dock-card")).toBeInTheDocument();
     expect(roomMapSaves()).toEqual([]);
+  });
+
+  it("slides a window along its wall and round a corner, and stops it at the next one", async () => {
+    const window_ = { id: "w", kind: "window" as const, x: 3, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 };
+    stored({ structures: [window_, { ...window_, id: "o", x: 1 }] });
+    await renderEditor();
+    const spot = () => lastSave()!.structures![0];
+    hand.drag([3, 0], [3.6, 0.8], { up: false });
+    // Shown where it would land, on its wall.
+    expect(drawn("window-w")!.style.transform).toMatch(/^translate\([\d.]+px, 0px\)/);
+    fireEvent.pointerUp(picture(), { ...hand.at(3.6, 0.8), pointerId: 1, button: 0 });
+    await flush();
+    expect(spot()).toMatchObject({ x: 3.6, y: 0 });
+    hand.drag([3.6, 0], [1.4, 0]);
+    await flush();
+    expect(spot()).toMatchObject({ x: 2.1, y: 0 });
+    hand.drag([2.1, 0], [4.9, 2], { up: false });
+    expect(drawn("window-w")!.style.transform).toContain("rotate(90deg)");
+    fireEvent.pointerUp(picture(), { ...hand.at(4.9, 2), pointerId: 1, button: 0 });
+    await flush();
+    expect(spot()).toMatchObject({ x: 5, y: 2 });
+    expect(roomMapSaves()).toHaveLength(3);
   });
 
   it("has no handle on a picked piece, no walls to pull and no notch to cut", async () => {

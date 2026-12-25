@@ -2636,6 +2636,42 @@ describe("RoomView3D", () => {
       // From facing down the plan to facing right.
       expect(((turn % 360) + 360) % 360).toBeCloseTo(270);
     });
+
+    it("holds a carried window off the next one, and back at its own place where a wall has no room for it", async () => {
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+      const moved = vi.fn<(id: string, x: number, z: number, turn: number, riders: readonly string[], raised?: object) => boolean>(() => true);
+      const window_ = { id: "w", kind: "window" as const, x: 1.5, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 };
+      const structures = [window_, { ...window_, id: "o", x: 4 }, { ...window_, id: "full", x: 0, y: 1.75, width: 2 }];
+      render(<RoomView3D config={{ ...config, hueChannels: [], furniture: [], structures }} label="Room" selectedId="window-w" onPick={() => {}} onMovePiece={moved} onFail={() => {}} />);
+      await act(async () => void (await vi.advanceTimersByTimeAsync(400)));
+      const canvas = gl.renderers[0]?.domElement as HTMLCanvasElement;
+      const camera = gl.orbits[0]!.object as unknown as Camera;
+      const at = (x: number, y: number) => {
+        camera.updateMatrixWorld();
+        const p = new Vector3(x - 2.75, 1.5, y - 1.75).project(camera);
+        return { clientX: ((p.x + 1) / 2) * 400, clientY: ((1 - p.y) / 2) * 400, button: 0, pointerId: 1, bubbles: true };
+      };
+      const carry = (x: number, y: number, shiftKey = false) => {
+        act(() => {
+          canvas.dispatchEvent(new PointerEvent("pointerdown", at(1.5, 0.03)));
+          canvas.dispatchEvent(new PointerEvent("pointermove", { ...at(x, y), shiftKey }));
+          canvas.dispatchEvent(new PointerEvent("pointerup", { ...at(x, y), shiftKey }));
+        });
+        return moved.mock.lastCall!;
+      };
+      // Its height is its card's, so ⇧ slides it as well.
+      for (const shiftKey of [false, true]) {
+        const [id, x, z, , , raised] = carry(3.4, 0.3, shiftKey);
+        expect(id).toBe("window-w");
+        expect(x).toBeCloseTo(2.9 - 2.75, 1);
+        expect(z).toBeCloseTo(-1.75, 1);
+        expect(raised).toBeUndefined();
+        moved.mockReturnValue(false);
+      }
+      const [, x, z] = carry(0.1, 1.75);
+      expect(x).toBeCloseTo(1.5 - 2.75, 1);
+      expect(z).toBeCloseTo(-1.75, 1);
+    });
   });
 });
 

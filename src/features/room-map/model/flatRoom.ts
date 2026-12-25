@@ -8,7 +8,9 @@ import { clamp } from "@/shared/lib/math";
 import { landCarriedWith, middleOf } from "./carryLanding";
 import { parseObjectId, type RoomObjectKind } from "./objectId";
 import { sideToGrid } from "./pieceGeometry";
+import { anchorWallItem, wallFacing } from "./roomStructures";
 import { computeSnap, getObjectRects, SNAP_ENGAGE_PX, SNAP_RELEASE_PX, type SnapGuide, type SnapHold, snapReach } from "./snapGeometry";
+import { wallItemOf } from "./wallItems";
 
 /** Pixels a metre, and where the plan's corner stands in the view. */
 export interface FlatView {
@@ -68,9 +70,9 @@ export function pieceAt(lowestFirst: readonly FurniturePlacement[], at: RoomCorn
   return [...lowestFirst].reverse().find(covers) ?? null;
 }
 
-/** Pieces and lights move here, and nothing else ever does: walls, strips, pictures, zones and sizes have the 3D
- *  room, and their cards. */
-const MOVES: ReadonlySet<RoomObjectKind> = new Set<RoomObjectKind>(["furniture", "tv", "hue", "decor"]);
+/** Pieces, lights and windows move here, and nothing else ever does: walls, strips, pictures, zones and sizes have the
+ *  3D room, and their cards. */
+const MOVES: ReadonlySet<RoomObjectKind> = new Set<RoomObjectKind>(["furniture", "tv", "hue", "decor", "window"]);
 export const movesFlat = (objectId: string): boolean => MOVES.has(parseObjectId(objectId)?.kind as RoomObjectKind);
 
 export interface FlatMeeting {
@@ -88,7 +90,8 @@ export function metOnTheWay(
   { scale, grid, hold, own }: { scale: number; grid: number; hold: SnapHold; own: ReadonlySet<string> },
 ): FlatMeeting {
   const from = middleOf(config, objectId);
-  if (!from) return { ...by, guides: [], hold: {} };
+  // On a wall it is the wall that says where.
+  if (!from || wallItemOf(config, objectId)) return { ...by, guides: [], hold: {} };
   const ref = parseObjectId(objectId);
   const box = ref?.kind === "furniture" ? config.furniture.find((f) => f.id === ref.furnitureId) : ref?.kind === "tv" ? config.tvAnchor : undefined;
   const [w, h, r] = [box?.width ?? 0, box?.height ?? 0, ref?.kind === "furniture" ? ((box as FurniturePlacement).rotation ?? 0) : 0];
@@ -104,10 +107,19 @@ export function metOnTheWay(
   };
 }
 
-/** How far it would be from where it stands once let go there: the landing's own answer, so letting go never jumps. */
-export function landsBy(config: RoomMapConfig, objectId: string, by: { dx: number; dy: number }, riders: readonly string[]): { dx: number; dy: number } {
+/** How far it would be from where it stands once let go there, and turned how far for one gone round a corner of the
+ *  room: the landing's own answer, so letting go never jumps. */
+export function landsBy(config: RoomMapConfig, objectId: string, by: { dx: number; dy: number }, riders: readonly string[]): { dx: number; dy: number; turn?: number } {
   const from = middleOf(config, objectId);
   const landed = from && landCarriedWith(config, objectId, from.x + by.dx, from.y + by.dy, 0, riders, { hueAreaId: null });
-  const to = landed && middleOf({ ...config, ...landed }, objectId);
-  return from && to ? { dx: to.x - from.x, dy: to.y - from.y } : { dx: 0, dy: 0 };
+  const next = { ...config, ...landed };
+  const to = landed && middleOf(next, objectId);
+  if (!from || !to) return { dx: 0, dy: 0 };
+  const facing = (map: RoomMapConfig) => {
+    const item = wallItemOf(map, objectId);
+    const on = item && anchorWallItem(item, map);
+    return on ? (wallFacing(on) * 180) / Math.PI : 0;
+  };
+  const turn = facing(next) - facing(config);
+  return { dx: to.x - from.x, dy: to.y - from.y, ...(turn !== 0 && { turn }) };
 }

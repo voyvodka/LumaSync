@@ -173,7 +173,7 @@ const Marks = memo(function Marks({
         {grid && <AboveGrid corners={corners} dimensions={config.dimensions} step={grid.step} stroke={grid.stroke} scale={scale} />}
         <AboveHouse config={config} scale={scale} />
         {marks.windows.map((mark) => (
-          <g key={mark.id} data-above={mark.id}>
+          <g key={mark.id} data-above={mark.id} style={{ transform: moved(mark.id) }}>
             <WallBar mark={mark} scale={scale} colour={null} picked={picked.has(mark.id)} />
           </g>
         ))}

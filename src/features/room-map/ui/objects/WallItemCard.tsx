@@ -1,13 +1,14 @@
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import { CURTAIN_STYLES, CURTAIN_TONES, type CurtainStyle, PICTURE_TONES, type PictureStructure, type WindowStructure } from "@/shared/contracts/roomMap";
 import { formatNumber } from "@/shared/lib/formatNumber";
 
-import { pictureObjectId, windowObjectId } from "../../model/objectId";
-import { pictureBottom, picturesUpTo, type WallItem, wallItemNames } from "../../model/wallItems";
+import { LEAST_OPENING_M, widenedOpening, widestOpening } from "../../model/openings";
+import { pictureBottom, picturesUpTo, type WallItem, wallItemNames, wallItemObjectId } from "../../model/wallItems";
 import { useDragStart } from "../../state/useDragStart";
-import type { CardRender, Field } from "../dock/card";
+import type { Card, CardRender, Field } from "../dock/card";
 import { deleteVerb, duplicateVerb, lockParts } from "../dock/cardFields";
 import { IconMark } from "../dock/CardParts";
 import type { CardSource } from "../dock/DockCard";
@@ -26,12 +27,54 @@ export function WallItemCard({ item, source, children }: { item: WallItem; sourc
   return item.kind === "window" ? <WindowCard item={item} source={source}>{children}</WindowCard> : <PictureCard item={item} source={source}>{children}</PictureCard>;
 }
 
-/** A window's curtains: all of it there is to change, since the window came with the room's template. */
+const LEAST_M = 0.2;
+const WIDEST_M = 3;
+const mm = (v: number) => Math.round(v * 1000) / 1000;
+/** To the centimetre below: a limit rounded up was a limit passed. */
+const cmUnder = (v: number) => Math.floor(v * 100 + 1e-6) / 100;
+
+/** What every card of a thing on a wall has the same: its name, its size over it, a copy, the bin and the lock. */
+function wallCard(t: TFunction, item: WallItem, { config, actions }: CardSource) {
+  const id = wallItemObjectId(item);
+  const locked = !!item.locked;
+  const lock = lockParts(t, locked, () => actions.onToggleLock(id));
+  return {
+    id,
+    name: wallItemNames(config, t).get(item.id) ?? item.id,
+    onRename: locked ? undefined : (label: string) => actions.onRename(id, label),
+    status: { text: `${formatNumber(item.width, 2)} × ${formatNumber(item.heightMeters, 2)} m` },
+    main: lock.main,
+    more: [],
+    verbs: [duplicateVerb(t, () => actions.onDuplicate(id)), deleteVerb(t, () => actions.onDelete(id), locked)],
+    moreVerbs: lock.verbs,
+  } satisfies Partial<Card>;
+}
+
+/** A window's size, how high it is set, and its curtains. */
 function WindowCard({ item, source, children }: { item: WindowStructure; source: CardSource; children: CardRender }) {
   const { t } = useTranslation();
   const { config, actions } = source;
+  const card = wallCard(t, item, source);
+  const disabled = !!item.locked;
+  const tall = config.dimensions.heightMeters;
+  const drag = useDragStart(item);
+  const metres = (key: "width" | "heightMeters" | "sillMeters", label: string, min: number, max: number, patch: (next: number, held?: boolean) => Partial<WindowStructure>): Field => ({
+    key,
+    label,
+    kind: "number",
+    span: 2,
+    rank: 1,
+    pair: key === "sillMeters" ? undefined : "size",
+    unit: "m",
+    min,
+    max: Math.max(cmUnder(max), min),
+    value: item[key],
+    disabled,
+    onScrubEnd: drag.end,
+    onCommit: (next, held) => next !== undefined && actions.onUpdateWallItem(item, patch(next, held), held),
+  });
   return children({
-    id: windowObjectId(item.id),
+    ...card,
     mark: (
       <IconMark>
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25" aria-hidden="true">
@@ -39,16 +82,18 @@ function WindowCard({ item, source, children }: { item: WindowStructure; source:
         </svg>
       </IconMark>
     ),
-    name: wallItemNames(config, t).get(item.id) ?? item.id,
-    status: { text: `${formatNumber(item.width, 2)} × ${formatNumber(item.heightMeters, 2)} m` },
     quick: [
+      metres("width", t("roomMap:inspector.widthLabel"), LEAST_OPENING_M, widestOpening(config, item), (width, held) => widenedOpening(config, drag.from(held), width)),
+      metres("heightMeters", t("roomMap:wallItem.tall"), LEAST_OPENING_M, tall - item.sillMeters, (heightMeters) => ({ heightMeters })),
+      metres("sillMeters", t("roomMap:wallItem.sill"), 0, tall - item.heightMeters, (sillMeters) => ({ sillMeters })),
       {
         key: "curtains",
         label: t("roomMap:wallItem.curtains"),
         kind: "pick",
-        span: 3,
-        rank: 1,
+        span: 2,
+        rank: 2,
         value: item.curtains ?? NONE,
+        disabled,
         testId: "window-curtains",
         options: [{ value: NONE, label: t("roomMap:wallItem.curtain.none") }, ...Object.values(CURTAIN_STYLES).map((value) => ({ value, label: t(CURTAIN_LABEL[value]) }))],
         onChange: (next) => actions.onUpdateWallItem(item, { curtains: next === NONE ? undefined : (next as CurtainStyle) }),
@@ -60,29 +105,21 @@ function WindowCard({ item, source, children }: { item: WindowStructure; source:
               label: t("roomMap:inspector.toneLabel"),
               kind: "node" as const,
               span: 1 as const,
-              rank: 1 as const,
-              node: <TonePicker value={item.curtainTone} tones={CURTAIN_TONES} onChange={(curtainTone) => actions.onUpdateWallItem(item, { curtainTone })} />,
+              rank: 2 as const,
+              node: <TonePicker value={item.curtainTone} tones={CURTAIN_TONES} disabled={disabled} onChange={(curtainTone) => actions.onUpdateWallItem(item, { curtainTone })} />,
             },
           ]
         : []),
     ],
-    more: [],
-    verbs: [],
-    moreVerbs: [],
   });
 }
-
-const LEAST_M = 0.2;
-const WIDEST_M = 3;
-const mm = (v: number) => Math.round(v * 1000) / 1000;
 
 /** A picture's height on its wall, its frames' colour and its size. */
 function PictureCard({ item, source, children }: { item: PictureStructure; source: CardSource; children: CardRender }) {
   const { t } = useTranslation();
   const { config, actions } = source;
-  const id = pictureObjectId(item.id);
+  const card = wallCard(t, item, source);
   const locked = !!item.locked;
-  const lock = lockParts(t, locked, () => actions.onToggleLock(id));
   const roomHeight = config.dimensions.heightMeters;
   const top = picturesUpTo(roomHeight);
   const half = item.heightMeters / 2;
@@ -103,12 +140,8 @@ function PictureCard({ item, source, children }: { item: PictureStructure; sourc
     onCommit: (next, held) => next !== undefined && onCommit(next, held),
   });
   return children({
-    id,
+    ...card,
     mark: <PictureGlyph tone={item.tone} height={18} />,
-    name: wallItemNames(config, t).get(item.id) ?? item.id,
-    onRename: locked ? undefined : (label) => actions.onRename(id, label),
-    status: { text: `${formatNumber(item.width, 2)} × ${formatNumber(item.heightMeters, 2)} m` },
-    main: lock.main,
     quick: [
       {
         key: "height",
@@ -141,8 +174,5 @@ function PictureCard({ item, source, children }: { item: PictureStructure; sourc
         actions.onUpdateWallItem(item, { heightMeters, bottomMeters: mm(pictureBottom({ heightMeters }, middle, roomHeight)) }, held);
       }),
     ],
-    more: [],
-    verbs: [duplicateVerb(t, () => actions.onDuplicate(id)), deleteVerb(t, () => actions.onDelete(id), locked)],
-    moreVerbs: lock.verbs,
   });
 }

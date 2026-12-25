@@ -67,7 +67,7 @@ import { clampZoneCenter, ZONE_CENTER_KEY_STEP, ZONE_CENTER_KEY_STEP_LARGE } fro
 import { getZoneColor, zoneToken } from "../model/zoneColor";
 import { rectToZone, type ZoneRect } from "../model/zoneRect";
 import { roomObjectAdapter, worldStep } from "../model/roomObjectKinds";
-import { updateWallItem } from "../model/wallItems";
+import { updateWallItem, wallItemOf } from "../model/wallItems";
 import { useFurnitureModels } from "../state/useFurnitureModels";
 import { useHoverChip } from "../state/useHoverChip";
 import { useLandCarried } from "../state/useLandCarried";
@@ -438,12 +438,14 @@ export function RoomMapEditor({
   );
   const hoveredAway = hover.hoveredId === null ? undefined : awayStrips.get(hover.hoveredId === TV_ANCHOR_OBJECT_ID && backlightId ? usbStripObjectId(backlightId) : hover.hoveredId);
 
+  const { show: say } = notice;
+  const sayNoWall = useCallback(() => say({ text: t("roomMap:notice.noRoomOnWall") }), [say, t]);
   const {
     handleAddTv,
     handleAddScreen,
     handleAddFurniture,
     handleAddPieces,
-    handleAddPicture,
+    handleAddWallItem,
     handleAddUsb,
     deleteById,
     handleDelete,
@@ -452,7 +454,7 @@ export function RoomMapEditor({
     handleArrowNudge,
     handleUpdatePosition,
     handleRename,
-  } = useRoomMapObjects({ config: docConfig, hueAreaId, apply, selectedId: docSelectedId, select });
+  } = useRoomMapObjects({ config: docConfig, hueAreaId, apply, selectedId: docSelectedId, select, onNoWall: sayNoWall });
 
   const { handleAddImage, imageError, imageErrorCode } = useRoomMapImageLayers({ apply, select: selectImage });
 
@@ -607,7 +609,7 @@ export function RoomMapEditor({
   const canCarry = useCallback(
     (objectId: string) => {
       const ref = parseObjectId(objectId);
-      return ref !== null && ref.kind !== "window" && !roomObjectAdapter(ref).isLocked(config, ref, { hueAreaId });
+      return ref !== null && !roomObjectAdapter(ref).isLocked(config, ref, { hueAreaId });
     },
     [config, hueAreaId],
   );
@@ -1218,7 +1220,8 @@ export function RoomMapEditor({
         <CarryHint
           // One line at a time over the dock: what happened outranks the keys.
           hint={notice.line ? null : drawingZone ? "draw" : preview ? null : seenHint(flat && roomZones?.held ? null : roomZones?.held ? "rise" : pieceHint, above || flat)}
-          free={!drawingZone && !preview && !roomZones?.held && pieceHint !== null && snapOn}
+          // What is on a wall lies on that and is caught by nothing.
+          free={!drawingZone && !preview && !roomZones?.held && pieceHint !== null && snapOn && wallItemOf(docConfig, docSelectedId ?? "") === null}
         />
         {hoveredName && (
           <HoverChip
@@ -1318,7 +1321,7 @@ export function RoomMapEditor({
             screen: screenShown,
             onAddFurniture: handleAddFurniture,
             onAddPieces: handleAddPieces,
-            onAddPicture: handleAddPicture,
+            onAddWallItem: handleAddWallItem,
             onAddTv: handleAddTv,
             onAddScreen: handleAddScreen,
             onSelectTv: handleTvSelect,

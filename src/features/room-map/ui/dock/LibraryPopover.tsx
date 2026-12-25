@@ -14,14 +14,15 @@ import type { LibraryCard, LibraryDrop } from "../../model/libraryDrop";
 import { furnitureName } from "../../model/furnitureName";
 import { furnitureTile } from "../../model/paletteTiles";
 import { type PlacedScreen, placeAtWall, placeDesk, placeScreen, screenAs } from "../../model/placeAtWall";
-import { placeComputer, placePicture, placeSpeakers } from "../../model/placeExtras";
+import { placeComputer, placePicture, placeSpeakers, placeWindow } from "../../model/placeExtras";
 import { screenKindName } from "../../model/screenName";
-import type { NewPicture } from "../../model/wallItems";
+import { type NewWallItem, WALL_ITEM_LABEL, type WallItem } from "../../model/wallItems";
 import { TYPE_DOT_COLOR } from "../../model/zoneColor";
 import { useCardDrag } from "../../state/useCardDrag";
 import { usePaletteKeys } from "../../state/usePaletteKeys";
 import { FurnitureGlyph } from "../objects/FurnitureGlyph";
 import { PictureGlyph } from "../objects/PictureGlyph";
+import { WindowGlyph } from "../objects/WallGlyphs";
 import { ScreenGlyph } from "../objects/ScreenGlyph";
 import { HueAreaNote, type PaletteHueArea } from "./HueAreaNote";
 import styles from "./LibraryPopover.module.css";
@@ -42,7 +43,7 @@ export interface LibraryPopoverProps {
   anchorRef: RefObject<HTMLElement | null>;
   id: string;
   config: RoomMapConfig;
-  onAddPicture: (picture: NewPicture, event: MouseEvent<HTMLButtonElement>) => void;
+  onAddWallItem: (item: NewWallItem | null, event: MouseEvent<HTMLButtonElement>) => void;
   onAddPieces: (pieces: readonly NewPiece[], event: MouseEvent<HTMLButtonElement>) => void;
   /** The screen the room has, as it is drawn; null without one. */
   screen: ScreenKind | null;
@@ -69,7 +70,7 @@ interface Card {
   onClick: Press;
 }
 
-export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, onAddPicture, onAddPieces, onAddFurniture, onAddTv, onAddScreen, onSelectTv, onAddStrip, onAddZone, hue, drop }: LibraryPopoverProps) {
+export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, onAddWallItem, onAddPieces, onAddFurniture, onAddTv, onAddScreen, onSelectTv, onAddStrip, onAddZone, hue, drop }: LibraryPopoverProps) {
   const { t } = useTranslation();
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const noteRef = useRef<HTMLSpanElement | null>(null);
@@ -141,6 +142,10 @@ export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, o
       const placed = variant === "desk" ? placeDesk(config) : placeAtWall(config, type, variant);
       return placed && [placed];
     });
+  const onWall = (id: WallItem["kind"], glyph: ReactNode, place: (room: RoomMapConfig) => NewWallItem | null): Card => {
+    const name = t(WALL_ITEM_LABEL[id]);
+    return { id, name, label: t("roomMap:palette.add", { name }), glyph, onClick: (event) => onAddWallItem(place(config), event) };
+  };
   const cards: Card[] =
     shown === LIBRARY_TABS.FURNITURE
       ? [
@@ -157,13 +162,8 @@ export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, o
           furnitureCard("rug"),
           wallCard("kitchen"),
           ...EXTRAS.map((variant) => furnitureCard("other", variant, () => (variant === "speaker" ? placeSpeakers(config) : [placeComputer(config)]))),
-          {
-            id: "picture",
-            name: t("roomMap:wallItem.picture"),
-            label: t("roomMap:palette.add", { name: t("roomMap:wallItem.picture") }),
-            glyph: <PictureGlyph />,
-            onClick: (event) => onAddPicture(placePicture(config), event),
-          },
+          onWall("picture", <PictureGlyph />, placePicture),
+          onWall("window", <WindowGlyph />, placeWindow),
           furnitureCard("other"),
         ]
       : [

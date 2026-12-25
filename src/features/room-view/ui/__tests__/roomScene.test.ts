@@ -208,6 +208,31 @@ describe("buildRoomScene — structures", () => {
     disposeScene(room.scene);
   });
 
+  it("lifts a window with its curtains and nothing else of its wall, and puts it back", () => {
+    const window_ = { id: "w", kind: "window" as const, x: 1, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1, curtains: "open" as const };
+    const room = buildRoomScene({ ...DEFAULT_ROOM_MAP, structures: [window_, { ...window_, id: "o", x: 3.8 }] }, { ...OPTIONS, accents });
+    const drawnBy = (from: number, to: number) =>
+      meshes(room.scene)
+        .filter((mesh) => mesh.scale.y === 1 && mesh.parent === room.scene)
+        .reduce((n, { geometry }) => {
+          const position = geometry.getAttribute("position");
+          for (let i = 0; i < position.count; i++) if (position.getY(i) > 1 && position.getX(i) > from && position.getX(i) < to && position.getZ(i) < -1.8) n += 1;
+          return n;
+        }, 0);
+    const [one, other] = [drawnBy(-2.5, -0.4), drawnBy(0, 2.5)];
+    expect(one).toBeGreaterThan(0);
+    const lifted = room.lift("window-w")!;
+    lifted.moveTo(0, 1);
+    const size = new Box3().setFromObject(room.scene.children[room.scene.children.length - 1]!).getSize(new Vector3());
+    // The rod and its cloth, down to the floor.
+    expect(size.x).toBeGreaterThan(1.6);
+    expect(size.y).toBeGreaterThan(1.8);
+    expect([drawnBy(-2.5, -0.4), drawnBy(0, 2.5)]).toEqual([0, other]);
+    lifted.restore();
+    expect([drawnBy(-2.5, -0.4), drawnBy(0, 2.5)]).toEqual([one, other]);
+    disposeScene(room.scene);
+  });
+
   it("eases a wall down and up as the camera turns, its window gone for the whole way", () => {
     const room = buildRoomScene(built, OPTIONS);
     const tvWall = meshes(room.scene).find((mesh) => mesh.position.z < -2 && mesh.scale.y > 1)!;
@@ -276,6 +301,13 @@ describe("buildRoomScene — draw budget", () => {
     });
     disposeScene(scene.scene);
     expect(fixtures).toBe(bulbs);
+  });
+
+  it("adds no draw for each window more, picked and lifted by itself", () => {
+    const window_ = { id: "w", kind: "window" as const, x: 1.5, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 };
+    const one = drawables({ ...furnished, structures: [window_] });
+    const four = [window_, { ...window_, id: "b", x: 3.5 }, { ...window_, id: "c", x: 0, y: 2 }, { ...window_, id: "d", x: 5, y: 2 }];
+    expect(drawables({ ...furnished, structures: four })).toBe(one);
   });
 
   it("lights an unlit room from night to day by its ambient light, a room with no lamps at its evening by default", () => {
