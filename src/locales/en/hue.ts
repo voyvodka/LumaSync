@@ -97,6 +97,7 @@ export default {
       create: "“{{name}}” created.",
       edit: "“{{name}}” saved.",
       delete: "“{{name}}” deleted.",
+      places: "The places you picked are saved.",
       deleteUnknown: "The Hue Bridge did not answer, so it is not known whether “{{name}}” was deleted.",
     },
     undone: {
@@ -124,8 +125,12 @@ export default {
     },
     says: {
       inPart: "“{{name}}” saved, all but: {{parts}}.",
-      undoneInPart: "“{{name}}” is back, all but: {{parts}}.",
+      undoneInPart: {
+        edit: "“{{name}}” is as it was, all but: {{parts}}.",
+        delete: "“{{name}}” is back, all but: {{parts}}.",
+      },
       placesHere: "The Hue Bridge did not take the new places. Your lights follow them all the same.",
+      notTakenButLit: "The Hue Bridge did not take: {{parts}}. Your lights follow the new places all the same.",
       listChanged: "“{{name}}” was just made elsewhere, so no new area was made.",
       invalid: "The Hue Bridge cannot take the area like this. Nothing changed.",
       createRefused: "The Hue Bridge did not make the area.",

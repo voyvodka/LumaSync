@@ -12,6 +12,7 @@ import { hueAreaMoves } from "../../hueAreaMoves";
 import type * as onboardingApi from "../../hueOnboardingApi";
 import type { HueAreaAnswer, HueAreaRow, UseHueOnboardingResult } from "../../model/onboardingTypes";
 import { hueState, runtime } from "../../ui/__tests__/hueFixture";
+import { useHueAreaChoice } from "../../ui/useHueAreaChoice";
 import { useHueAreaEditor } from "../useHueAreaEditor";
 
 const readMock = vi.fn<typeof areasApi.readHueArea>();
@@ -37,6 +38,7 @@ vi.mock("../../hueOnboardingApi", () => ({
 const file = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {
+    load: async () => file.state,
     update: async (fn: (current: Record<string, unknown>) => Record<string, unknown> | null) => {
       const partial = fn(file.state);
       return (file.state = partial ? { ...file.state, ...partial } : file.state);
@@ -101,7 +103,18 @@ function editor(start: Partial<UseHueOnboardingResult> = {}, choosing?: boolean)
   world.hue.takeAreaAnswer = ({ areas }: HueAreaAnswer) => {
     if (areas) world.hue = { ...world.hue, areaGroups: areas.length > 0 ? listed(...areas) : [] };
   };
-  const view = renderHook(() => useHueAreaEditor({ hue: world.hue, isChoosing: choosing ?? world.hue.selectedAreaId === null, pick, nameless: "Lights" }));
+  world.hue.selectArea = (areaId) => {
+    world.hue = { ...world.hue, selectedAreaId: areaId };
+    file.state = { ...file.state, lastHueAreaId: areaId ?? undefined };
+  };
+  const view = renderHook(() => {
+    const choice = useHueAreaChoice(world.hue, true);
+    const picks = (areaId: string) => {
+      pick(areaId);
+      choice.pick(areaId);
+    };
+    return useHueAreaEditor({ hue: world.hue, isChoosing: choosing ?? world.hue.selectedAreaId === null, pick: picks, nameless: "Lights" });
+  });
   return { ...view, world, refreshChannels };
 }
 const none = { areaGroups: [], selectedAreaId: null, selectedArea: null };
@@ -247,6 +260,22 @@ describe("saving", () => {
     expect(view.current.open).toBeNull();
   });
 
+  // The room is what the lights follow, and it had the light elsewhere.
+  it("takes a picked place into the room where the bridge has the light there already", async () => {
+    readMock.mockResolvedValue(read({ lights: [light("play", { placeFrom: "room" })] }));
+    const { result: view, refreshChannels } = await opened();
+    act(() => view.current.place("play", "frontLeft"));
+    saveMock.mockResolvedValue(result("HUE_AREA_NOTHING_TO_SAVE", { area: areaState() }));
+
+    await act(async () => view.current.save());
+
+    expect(saveMock.mock.calls[0]?.[3]).toEqual({ moved: [{ serviceId: "play", spot: "frontLeft" }] });
+    expect(saved().roomMap?.hueChannels[0]).toMatchObject({ x: -0.8, y: 0.9, z: 0.3 });
+    expect(refreshChannels).toHaveBeenCalled();
+    expect(view.current.open).toBeNull();
+    expect(view.current.message).toMatchObject({ text: "hue:areaEdit.done.places", isGood: true });
+  });
+
   it("asks once for an area not made here, and saves on yes", async () => {
     const { result: view } = await opened();
     act(() => view.current.rename("Salon"));
@@ -285,6 +314,73 @@ describe("saving", () => {
     expect(saved().hueBridgeSyncedPositions?.tv?.[0]).toMatchObject({ positionX: -0.8, positionY: 0.9 });
     expect(view.current.open).toBeNull();
     expect(view.current.message?.text).toBe("hue:areaEdit.says.placesHere");
+  });
+
+  describe("a name the bridge refused with the places, while lit", () => {
+    const ours = areaState({ streamer: "ours" });
+    const refusing = async (code: "HUE_AREA_REFUSED" | "HUE_AREA_NOT_REACHED") => {
+      const view = await opened({ runtimeStatus: runtime("Running", "HUE_STREAM_RUNNING") });
+      act(() => {
+        view.result.current.rename("Salon");
+        view.result.current.place("play", "backRight");
+      });
+      saveMock.mockResolvedValueOnce(result(code, { area: ours, notSaved: ["name", "places"] }));
+      await act(async () => view.result.current.save());
+      return view;
+    };
+
+    it.each(["HUE_AREA_REFUSED", "HUE_AREA_NOT_REACHED"] as const)("stays in the field and is not called saved (%s)", async (code) => {
+      const { result: view } = await refusing(code);
+      expect(saved().roomMap?.hueChannels[0]).toMatchObject({ x: 0.8, y: -0.8 });
+      expect(view.current.open?.draft?.name).toBe("Salon");
+      expect(view.current.message).toMatchObject({ text: "hue:areaEdit.says.notTakenButLit", parts: ["name", "places"], code });
+    });
+
+    it("goes with the places on the next press, whose undo puts the light back where it first was", async () => {
+      const { result: view } = await refusing("HUE_AREA_REFUSED");
+      const area = areaState({ name: "Salon", revision: "r2", channels: [{ channelId: 0, lightKey: "play:0", positionX: 0.8, positionY: -0.8, positionZ: 0 }] });
+      saveMock.mockResolvedValueOnce(result("HUE_AREA_SAVED", { area, undo: undoOf("edit", "tv") }));
+      await act(async () => view.current.save());
+      expect(saveMock.mock.calls[1]?.slice(2)).toEqual(["r1", { name: "Salon", moved: [{ serviceId: "play", spot: "backRight" }] }]);
+      expect(view.current.open).toBeNull();
+
+      undoMock.mockResolvedValue(result("HUE_AREA_UNDONE", { area: areaState() }));
+      await act(async () => view.current.takeBack());
+      expect(saved().roomMap?.hueChannels[0]).toMatchObject({ x: -0.5, y: 0.5 });
+    });
+  });
+
+  it("sends the rest of a change that landed in part against the area as it then is", async () => {
+    const { result: view } = await opened({ runtimeStatus: runtime("Running", "HUE_STREAM_RUNNING") });
+    act(() => {
+      view.current.rename("Salon");
+      view.current.place("play", "backRight");
+    });
+    const inPart = { area: areaState({ streamer: "ours", revision: "r2" }), notSaved: ["name", "places"] as const, undo: undoOf("edit", "tv") };
+    saveMock.mockResolvedValueOnce(result("HUE_AREA_IN_PART", { ...inPart, notSaved: [...inPart.notSaved] }));
+    await act(async () => view.current.save());
+    expect(view.current.message?.text).toBe("hue:areaEdit.says.notTakenButLit");
+    saveMock.mockResolvedValueOnce(result("HUE_AREA_NOT_REACHED"));
+    await act(async () => view.current.save());
+    expect(saveMock.mock.calls[1]?.slice(2)).toEqual(["r2", { name: "Salon", moved: [{ serviceId: "play", spot: "backRight" }] }]);
+  });
+
+  it("does not hand its own places to the undo of an older save when it saved none itself", async () => {
+    const { result: view } = await opened({ runtimeStatus: runtime("Running", "HUE_STREAM_RUNNING") });
+    const first = undoOf("edit", "tv");
+    act(() => view.current.place("play", "backRight"));
+    const at = (positionX: number, positionY: number) => areaState({ streamer: "ours", channels: [{ channelId: 0, lightKey: "play:0", positionX, positionY, positionZ: 0 }] });
+    saveMock.mockResolvedValueOnce(result("HUE_AREA_SAVED", { area: at(0.8, -0.8), undo: first }));
+    await act(async () => view.current.save());
+    const { before } = view.current.undo ?? {};
+    expect(before).toHaveLength(1);
+
+    await act(async () => view.current.edit("tv"));
+    act(() => view.current.place("play", "middle"));
+    saveMock.mockResolvedValueOnce(result("HUE_AREA_REFUSED", { area: at(0.8, -0.8), notSaved: ["places"], undo: first }));
+    await act(async () => view.current.save());
+    expect(view.current.message?.text).toBe("hue:areaEdit.says.placesHere");
+    expect(view.current.undo?.before).toEqual(before);
   });
 
   it("keeps nothing of a change the bridge refused while dark", async () => {
@@ -375,8 +471,9 @@ describe("saving", () => {
 
 describe("deleting", () => {
   const remove = async (view: Awaited<ReturnType<typeof opened>>["result"]) => {
+    const sent = deleteMock.mock.calls.length;
     act(() => view.current.askToDelete());
-    expect(deleteMock).not.toHaveBeenCalled();
+    expect(deleteMock).toHaveBeenCalledTimes(sent);
     await act(async () => view.current.answer(true));
   };
 
@@ -419,15 +516,56 @@ describe("deleting", () => {
     expect(view.current.undo).toMatchObject({ of: "delete", isSure: true });
   });
 
+  /** Rust lets go of the choice before it asks the bridge, so the page has it before the answer. */
+  async function removeUnseen(view: Awaited<ReturnType<typeof opened>>, meanwhile: () => void = () => {}) {
+    file.state = { ...file.state, lastHueAreaId: "tv" };
+    let answer: (deleted: Awaited<ReturnType<typeof deleteMock>>) => void = () => {};
+    deleteMock.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    listMock.mockResolvedValueOnce(listOk(summary("tv")));
+    await remove(view.result);
+    view.world.hue.selectArea(null);
+    view.rerender();
+    meanwhile();
+    await act(async () => answer(unseen));
+  }
+
   it("says it stands where the list still has it, chooses it again, and offers nothing back", async () => {
-    const { result: view } = await opened();
-    deleteMock.mockResolvedValue(unseen);
-    listMock.mockResolvedValue(listOk(summary("tv")));
-    await remove(view);
-    expect(view.current.message?.text).toBe("hue:areaEdit.says.notDeleted");
-    expect(view.current.undo).toBeNull();
-    expect(pick).toHaveBeenCalledExactlyOnceWith("tv");
-    expect(view.current.open?.areaId).toBe("tv");
+    const view = await opened();
+    await removeUnseen(view);
+    expect(view.result.current.message?.text).toBe("hue:areaEdit.says.notDeleted");
+    expect(view.result.current.undo).toBeNull();
+    expect(saved().lastHueAreaId).toBe("tv");
+    expect(view.world.hue.selectedAreaId).toBe("tv");
+    expect(view.result.current.open?.areaId).toBe("tv");
+  });
+
+  it("chooses it again when the page was left meanwhile, but never over another choice", async () => {
+    const left = await opened();
+    await removeUnseen(left, left.unmount);
+    expect(saved().lastHueAreaId).toBe("tv");
+
+    const other = await opened();
+    await removeUnseen(other, () => other.world.hue.selectArea("desk"));
+    expect(saved().lastHueAreaId).toBe("desk");
+  });
+
+  // Rust learns that the area stands by the next list it reads, and a silent bridge gives it none.
+  it("does not offer back an area that stands after a later try that failed", async () => {
+    const view = await opened();
+    await removeUnseen(view);
+    deleteMock.mockResolvedValueOnce(result("HUE_AREA_NOT_REACHED", { undo: unseen.undo }));
+    await remove(view.result);
+    expect(view.result.current.undo).toBeNull();
+    act(() => view.result.current.close());
+    expect(view.result.current.undo).toBeNull();
+  });
+
+  it("keeps a picked place through a delete that did not happen", async () => {
+    readMock.mockResolvedValue(read({ lights: [light("play", { placeFrom: "room" })] }));
+    const view = await opened();
+    act(() => view.result.current.place("play", "frontLeft"));
+    await removeUnseen(view);
+    expect(view.result.current.open?.draft?.spots.get("play")).toBe("frontLeft");
   });
 
   it("offers it back as not known only when that read fails too", async () => {
@@ -506,18 +644,37 @@ describe("undoing", () => {
     const { result: view } = await deleted();
     undoMock.mockResolvedValue(result("HUE_AREA_IN_PART", { area: areaState(), notSaved: ["relay", "balance"] }));
     await act(async () => view.current.takeBack());
-    expect(view.current.message).toMatchObject({ text: "hue:areaEdit.says.undoneInPart", parts: ["relay", "balance"] });
+    expect(view.current.message).toMatchObject({ text: "hue:areaEdit.says.undoneInPart.delete", parts: ["relay", "balance"] });
   });
 
-  it("goes back to the area that was chosen before the one that is taken back", async () => {
+  it("does not say that an area is back whose edit was taken back in part", async () => {
+    const { result: view } = await opened();
+    act(() => view.current.rename("Salon"));
+    saveMock.mockResolvedValue(result("HUE_AREA_SAVED", { area: areaState({ name: "Salon" }), undo: undoOf("edit", "tv") }));
+    await act(async () => view.current.save());
+    undoMock.mockResolvedValue(result("HUE_AREA_IN_PART", { area: areaState(), notSaved: ["places"] }));
+    await act(async () => view.current.takeBack());
+    expect(view.current.message).toMatchObject({ text: "hue:areaEdit.says.undoneInPart.edit", parts: ["places"] });
+  });
+
+  it.each([
+    ["at once", false],
+    ["after another creation that failed", true],
+  ])("goes back to the area that was chosen before the one that is taken back, %s", async (_when, failsNext) => {
     readMock.mockResolvedValue({ ...offer, areaIds: ["tv"] });
     const { result: view, world, rerender } = editor();
     act(() => view.current.startNew());
     await waitFor(() => expect(view.current.open?.draft).not.toBeNull());
     createMock.mockResolvedValue(result("HUE_AREA_CREATED", { area: areaState({ id: "desk" }), areas: [summary("tv"), summary("desk")], undo: undoOf("create", "desk") }));
     await act(async () => view.current.create());
-    world.hue = { ...world.hue, selectedAreaId: "desk" };
     rerender();
+    expect(world.hue.selectedAreaId).toBe("desk");
+    if (failsNext) {
+      await act(async () => view.current.startNew());
+      createMock.mockResolvedValue(result("HUE_AREA_REFUSED", { areas: [summary("tv"), summary("desk")], undo: undoOf("create", "desk") }));
+      await act(async () => view.current.create());
+      act(() => view.current.close());
+    }
     pick.mockClear();
 
     undoMock.mockResolvedValue(result("HUE_AREA_UNDONE", { areas: [summary("tv")] }));

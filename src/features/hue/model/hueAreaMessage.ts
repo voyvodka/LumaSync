@@ -98,7 +98,7 @@ export const DELETE_SAYS = {
 export const UNDO_SAYS = {
   /** Said by what was undone. */
   [UNDO_HUE_AREA_STATUS.UNDONE]: SAYS_ITSELF,
-  [UNDO_HUE_AREA_STATUS.IN_PART]: { text: "hue:areaEdit.says.undoneInPart" },
+  [UNDO_HUE_AREA_STATUS.IN_PART]: SAYS_ITSELF,
   [UNDO_HUE_AREA_STATUS.EXPIRED]: { text: "hue:areaEdit.says.expired" },
   [UNDO_HUE_AREA_STATUS.CHANGED_ELSEWHERE]: { text: "hue:areaEdit.says.undoChanged" },
   [UNDO_HUE_AREA_STATUS.IN_USE]: IN_USE,

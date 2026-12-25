@@ -64,12 +64,16 @@ export interface OpenArea {
   /** `null` until the bridge has answered. */
   read: HueAreaReadResult | null;
   draft: AreaDraft | null;
+  /** Lights that already follow a place picked here which the bridge did not take, as the room had them. */
+  kept: PlaceBefore[];
 }
 
 /** The last change, while it can be taken back. */
 export interface UndoOffer extends HueAreaUndo {
   /** `false` ⇒ the bridge went silent, and whether it was deleted at all is not known. */
   isSure: boolean;
+  /** The area stands, so there is nothing to take back. Rust offers it until it has read that itself. */
+  isMoot: boolean;
   bridgeId: string;
   /** Where the room had the lights that were moved. */
   before: PlaceBefore[];
@@ -142,7 +146,8 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
   const [offer, setOffer] = useSessionState<UndoOffer | null>("hue.areaUndo", null);
 
   const { selectedBridgeId, selectedAreaId, credentials, takeAreaAnswer, refreshChannels } = hue;
-  const undo = offer !== null && offer.bridgeId === selectedBridgeId ? offer : null;
+  const lastOffer = offer !== null && offer.bridgeId === selectedBridgeId ? offer : null;
+  const undo = lastOffer?.isMoot ? null : lastOffer;
   const bridge: HueAreaBridge | null =
     hue.selectedBridge && credentials ? { bridgeIp: hue.selectedBridge.ip, username: credentials.username } : null;
 
@@ -181,7 +186,8 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
     if (mine !== readRef.current) return null;
     const { code, details } = read.status;
     if (code === READ_HUE_AREA_STATUS.READ) {
-      const draft = keep ? draftAgainst(read, keep) : openDraft(read, nameless);
+      // Every pick is kept: the bridge may have the light there, and the room somewhere else.
+      const draft = keep ? { ...draftAgainst(read, keep), spots: keep.spots } : openDraft(read, nameless);
       setOpen((now) => (now && now.areaId === areaId ? { ...now, read, draft } : now));
       return read;
     }
@@ -199,7 +205,7 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
     (areaId: string | null, isFirst: boolean) => {
       setMessage(null);
       setAsking(null);
-      setOpen({ areaId, isFirst, read: null, draft: null });
+      setOpen({ areaId, isFirst, read: null, draft: null, kept: [] });
       void readArea(areaId, null);
     },
     [readArea],
@@ -234,14 +240,15 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
     setMessage(null);
   }, []);
 
-  /** What Rust can take back now, whatever the command came to. */
+  /** What Rust can take back now, whatever the command came to. `more` is of the step this very press made:
+   *  one that came to nothing gets the step before it again. */
   const takeUndo = (now: HueAreaUndo | null, more: Partial<UndoOffer> = {}) => {
     if (now === null || selectedBridgeId === null) {
       setOffer(null);
       return;
     }
-    const known = undo?.id === now.id ? undo : null;
-    setOffer({ isSure: true, before: [], chosenBefore: null, ...known, ...now, bridgeId: selectedBridgeId, ...more });
+    const known = lastOffer?.id === now.id ? lastOffer : null;
+    setOffer({ isSure: true, isMoot: false, before: [], chosenBefore: null, ...known, ...now, bridgeId: selectedBridgeId, ...more });
   };
 
   /** What was done, where no line that takes it back says so. */
@@ -269,7 +276,8 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
     let before: PlaceBefore[] = [];
     await keepPlaces((stored) => {
       const taken = takeSavedPlaces(stored, area, picked, at);
-      before = taken.before;
+      const first = (now: PlaceBefore) => open?.kept.find(({ was }) => was.lightKey === now.was.lightKey)?.was ?? now.was;
+      before = taken.before.map((now) => ({ ...now, was: first(now) }));
       return Object.keys(taken.write).length > 0 ? taken.write : null;
     });
     return before;
@@ -314,7 +322,7 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
       logged("create", result);
       const { code } = result.status;
       const chosenBefore = selectedAreaId;
-      takeUndo(result.undo, { chosenBefore });
+      takeUndo(result.undo, result.area ? { chosenBefore } : {});
       takeAreaAnswer({ ...result.status, areas: result.areas });
 
       const chosen = (areaId: string) => {
@@ -379,10 +387,15 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
     const hasLanded = code === SAVE_HUE_AREA_STATUS.SAVED || code === SAVE_HUE_AREA_STATUS.IN_PART;
     if (result.area && (hasLanded || isKeptHere)) {
       const before = await keepSaved(result.area, isKeptHere || !result.notSaved.includes(HUE_AREA_PART.PLACES) ? picked : [], isKeptHere);
-      takeUndo(result.undo, { before });
+      takeUndo(result.undo, hasLanded ? { before } : {});
+      if (isKeptHere && result.notSaved.some((part) => part !== HUE_AREA_PART.PLACES)) {
+        const now = hasLanded ? { ...read, area: result.area } : read;
+        setOpen((shown) => (shown?.areaId === area.id ? { ...shown, read: now, kept: before } : shown));
+        setMessage({ text: "hue:areaEdit.says.notTakenButLit", parts: result.notSaved, code });
+        return;
+      }
       closeArea(area.id);
-      const others = result.notSaved.filter((part) => part !== HUE_AREA_PART.PLACES);
-      if (isKeptHere && others.length === 0) setMessage({ text: "hue:areaEdit.says.placesHere", isGood: true, code });
+      if (isKeptHere) setMessage({ text: "hue:areaEdit.says.placesHere", isGood: true, code });
       else if (code === SAVE_HUE_AREA_STATUS.SAVED) setMessage(done("edit", result.area.name, result.undo));
       else setMessage(saysOf(SAVE_SAYS, SAVE_HUE_AREA_STATUS.IN_PART, { name: result.area.name, parts: result.notSaved }));
       return;
@@ -393,6 +406,14 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
         setAsking("save");
         return;
       case SAVE_HUE_AREA_STATUS.NOTHING_TO_SAVE:
+        closeArea(area.id);
+        // The bridge has the light there already; the room, which the lights follow, may not.
+        if (result.area && picked.length > 0) {
+          await keepSaved(result.area, picked, false);
+          setMessage({ text: "hue:areaEdit.done.places", isGood: true });
+          return;
+        }
+        break;
       case SAVE_HUE_AREA_STATUS.GONE:
         closeArea(area.id);
         break;
@@ -416,6 +437,15 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
 
   // ── Delete ────────────────────────────────────────────────────────────
 
+  /** By the file, which Rust has written meanwhile, and not over a choice made since. */
+  const chooseAgain = async (areaId: string) => {
+    try {
+      if (!(await shellStore.load()).lastHueAreaId) hue.selectArea(areaId);
+    } catch (error) {
+      console.error(`[LumaSync] The Hue area was not chosen again: ${parseCommandError(error).message}`);
+    }
+  };
+
   const remove = async () => {
     const area = open?.read?.area;
     if (bridge === null || !area) return;
@@ -435,8 +465,8 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
         return;
       }
       // It stands, and nothing is to be taken back but the choice, which went before the delete.
-      setOffer(null);
-      if (wasChosen) pick(area.id);
+      takeUndo(result.undo, { isMoot: true });
+      if (wasChosen) await chooseAgain(area.id);
       await readArea(area.id, open?.draft ?? null);
       setMessage({ text: "hue:areaEdit.says.notDeleted", name: area.name, code });
       return;
@@ -506,11 +536,11 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
       if (isBack && of === HUE_AREA_UNDO_OF.CREATE && selectedAreaId === areaId && chosenBefore !== null && result.areas?.some((one) => one.id === chosenBefore)) {
         pick(chosenBefore);
       }
-      setMessage(
-        code === UNDO_HUE_AREA_STATUS.UNDONE
-          ? { text: `hue:areaEdit.undone.${of}`, name: areaName, isGood: true }
-          : saysOf(UNDO_SAYS, code, { name: areaName, parts: result.notSaved }),
-      );
+      if (code === UNDO_HUE_AREA_STATUS.UNDONE) setMessage({ text: `hue:areaEdit.undone.${of}`, name: areaName, isGood: true });
+      else if (code === UNDO_HUE_AREA_STATUS.IN_PART) {
+        const kind = of === HUE_AREA_UNDO_OF.EDIT ? of : HUE_AREA_UNDO_OF.DELETE;
+        setMessage({ text: `hue:areaEdit.says.undoneInPart.${kind}`, name: areaName, parts: result.notSaved, code });
+      } else setMessage(saysOf(UNDO_SAYS, code, { name: areaName }));
     }),
   );
 

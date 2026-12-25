@@ -100,6 +100,7 @@ const hue: Catalogue<typeof enHue> = {
       create: "“{{name}}” oluşturuldu.",
       edit: "“{{name}}” kaydedildi.",
       delete: "“{{name}}” silindi.",
+      places: "Seçtiğin yerler kaydedildi.",
       deleteUnknown: "Hue Bridge yanıt vermedi. “{{name}}” silindi mi, bilinmiyor.",
     },
     undone: {
@@ -127,8 +128,12 @@ const hue: Catalogue<typeof enHue> = {
     },
     says: {
       inPart: "“{{name}}” kaydedildi, şunlar dışında: {{parts}}.",
-      undoneInPart: "“{{name}}” geri geldi, şunlar dışında: {{parts}}.",
+      undoneInPart: {
+        edit: "“{{name}}” eski hâline döndü, şunlar dışında: {{parts}}.",
+        delete: "“{{name}}” geri geldi, şunlar dışında: {{parts}}.",
+      },
       placesHere: "Hue Bridge yeni yerleri almadı. Işıkların yine de onlara göre yanar.",
+      notTakenButLit: "Hue Bridge şunları almadı: {{parts}}. Işıkların yine de yeni yerlere göre yanar.",
       listChanged: "“{{name}}” az önce başka yerde oluşturulmuş. Yeni alan oluşturulmadı.",
       invalid: "Hue Bridge alanı bu hâliyle alamaz. Hiçbir şey değişmedi.",
       createRefused: "Hue Bridge alanı oluşturmadı.",
