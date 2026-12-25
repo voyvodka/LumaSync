@@ -426,6 +426,32 @@ describe("useHueOnboardingCore — an area listing that fails", () => {
     expect(shellSaveMock).not.toHaveBeenCalledWith({ lastHueAreaId: "area-1" });
   });
 
+  // A key the bridge refuses is the usual way here, and a stream may still be on the area let go.
+  it("picks none for the same bridge paired again after its area was let go", async () => {
+    const result = await bootedWithSavedArea();
+    const [other, first] = [{ ...AREA, id: "area-2" }, { ...AREA, id: "area-3" }];
+    listAreasMock.mockResolvedValue({ status: { code: "HUE_AREA_LIST_OK", message: "ok", details: null }, areas: [other, first] });
+    await act(async () => {
+      await result.current.refreshAreas();
+    });
+    expect(result.current.state.selectedAreaId).toBeNull();
+    shellSaveMock.mockClear();
+    pairBridgeMock.mockResolvedValue({
+      status: { code: "HUE_PAIRING_OK", message: "Paired.", details: null },
+      credentials: { username: "fresh", clientKey: "psk" },
+      credentialStorageBackend: "keychain",
+    });
+
+    await act(async () => {
+      await result.current.pair();
+    });
+
+    expect(result.current.state.credentials?.username).toBe("fresh");
+    expect(result.current.state.areaGroups.flatMap((group) => group.areas)).toHaveLength(2);
+    expect(result.current.state.selectedAreaId).toBeNull();
+    expect(shellSaveMock).not.toHaveBeenCalledWith({ lastHueAreaId: "area-2" });
+  });
+
   // Rust re-applies the running mode on every save that names the area.
   it("announces but does not save an area that is already the stored one", async () => {
     const result = await bootedWithSavedArea();

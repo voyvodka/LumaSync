@@ -307,11 +307,12 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
   );
 
   const savedAreaIdRef = useRef<string | null>(null);
-  // A pairing's first area is chosen for the user, who has none; nothing after it is, or the lamps of another
-  // room light up. Off again as soon as there has been one.
+  // A new pairing's first area is chosen for the user, who has none; nothing after it is, or the lamps of
+  // another room light up. Off again as soon as there has been one.
   const firstAreaRef = useRef(false);
 
   const saveArea = useCallback((areaId: string | null, what: string) => {
+    firstAreaRef.current = false;
     // Emit only once the write has landed: the subscriber re-reads the
     // store, so firing early hands it the value this call replaced.
     void shellStore
@@ -836,8 +837,10 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
         }));
 
         if (response.credentials) {
+          // The same bridge paired again has none because its area was let go.
+          const pairedBefore = setAsideRef.current?.selectedBridgeId;
           setAsideRef.current = null;
-          firstAreaRef.current = stateRef.current.selectedAreaId === null;
+          if (stateRef.current.selectedAreaId === null && !(pairedBefore && sameBridgeId(pairedBefore, bridge.id))) firstAreaRef.current = true;
           // Only the literal `"keychain"` licenses the delete — see docs/architecture/hue.md.
           const keychainOwnsCredentials =
             response.credentialStorageBackend === HUE_CREDENTIAL_BACKENDS.KEYCHAIN;
