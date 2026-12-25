@@ -497,8 +497,31 @@ fn a_rate_keeps_its_slots_when_wakes_are_late() {
     }
 }
 
-/// The app's worker for a WLED strip of 300 LEDs: a beat of 16 ms, and a new picture 9 ms after the last
-/// send at the soonest. It wakes up to 3 ms late, and so does the lane when it wakes by itself.
+/// Wakes up to `most` ms late.
+fn up_to(most: u64) -> impl FnMut() -> u64 {
+    let mut seed = 7_u32;
+    move || {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        u64::from(seed >> 16) % (most + 1)
+    }
+}
+
+/// Exact wakes, and one among them this late.
+fn once(by: u64) -> impl FnMut() -> u64 {
+    let mut wakes = 0;
+    move || {
+        wakes += 1;
+        if wakes == 30 {
+            by
+        } else {
+            0
+        }
+    }
+}
+
+/// The app's worker for a WLED strip of 300 LEDs: a beat of 16 ms, a turn 8 ms after a late one at the
+/// soonest, and a new picture 9 ms after the last send. `late` is how late it wakes, and `own_late` the
+/// lane when it wakes by itself.
 /// When each picture left the worker, and the light, and how long new ones waited.
 struct Beside {
     posted: Vec<u64>,
@@ -506,7 +529,12 @@ struct Beside {
     waits: Vec<u64>,
 }
 
-fn behind_the_worker(closest: Option<Duration>, every: f64) -> Beside {
+fn behind_the_worker(
+    closest: Option<Duration>,
+    every: f64,
+    mut late: impl FnMut() -> u64,
+    mut own_late: impl FnMut() -> u64,
+) -> Beside {
     let mut lane = lane(
         Pace {
             closest,
@@ -514,11 +542,6 @@ fn behind_the_worker(closest: Option<Duration>, every: f64) -> Beside {
         },
         Profile::LINEAR,
     );
-    let mut seed = 7_u32;
-    let mut late = || {
-        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        u64::from(seed >> 16) % 4
-    };
     let mut beside = Beside {
         posted: vec![],
         sent: vec![],
@@ -566,7 +589,7 @@ fn behind_the_worker(closest: Option<Duration>, every: f64) -> Beside {
                 beside.sent.push(now);
                 beside.waits.extend(under_way.take().map(|came| now - came));
             }
-            lane_wake = next.map_or(u64::MAX, |next| next.as_millis() as u64 + late());
+            lane_wake = next.map_or(u64::MAX, |next| next.as_millis() as u64 + own_late());
         }
     }
     beside.waits.sort();
@@ -577,15 +600,106 @@ fn behind_the_worker(closest: Option<Duration>, every: f64) -> Beside {
 #[test]
 fn a_picture_ahead_of_the_beat_is_not_held_back() {
     for every in [1000.0 / 30.0, 1000.0 / 60.0, 10.0] {
-        let today = behind_the_worker(Some(ms(9)), every);
+        let today = behind_the_worker(Some(ms(9)), every, up_to(3), up_to(3));
         let pairs = today.sent.iter().zip(&today.posted);
         let apart = pairs.clone().find(|(sent, posted)| sent != posted);
         assert_eq!(apart, None, "sent and posted, every {every:.0} ms");
         let high = |beside: &Beside| beside.waits[beside.waits.len() * 95 / 100];
         assert!(high(&today) <= 10, "95th {} ms", high(&today));
-        let held_back = high(&behind_the_worker(None, every));
+        let held_back = high(&behind_the_worker(None, every, up_to(3), up_to(3)));
         assert!(held_back >= 20, "what the rule is for: {held_back} ms");
     }
+}
+
+/// An effect: a picture for every turn and none ahead of it.
+const DRAWN: f64 = 1e9;
+
+/// A worker that wakes late brings its next turn closer, and one late wake must not leave the lane behind it
+/// for good.
+#[test]
+fn a_late_worker_is_not_held_back() {
+    for every in [DRAWN, 1000.0 / 30.0, 1000.0 / 60.0, 10.0] {
+        let held_back = |beside: Beside| {
+            let pairs = beside.sent.into_iter().zip(beside.posted);
+            pairs.filter(|(sent, posted)| sent != posted).count()
+        };
+        for most in [3, 6, 8, 10, 17] {
+            let at_random = behind_the_worker(Some(ms(9)), every, up_to(most), || 0);
+            assert_eq!(held_back(at_random), 0, "up to {most} late, {every:.0}");
+            let one = behind_the_worker(Some(ms(9)), every, once(most), || 0);
+            assert_eq!(held_back(one), 0, "one {most} late, {every:.0}");
+        }
+    }
+}
+
+/// A repeat leaves in a stall of the worker, and the picture after it waits for the strip. The ones after that
+/// are on the worker's beat again.
+#[test]
+fn a_stall_of_the_worker_leaves_no_lag() {
+    let waits = |beside: &Beside| {
+        let wait = |posted: &u64| beside.sent.iter().find(|sent| *sent >= posted).unwrap() - posted;
+        // The very last one may still wait when the minute is over.
+        let posted = beside.posted.split_last().unwrap().1;
+        posted.iter().map(wait).collect::<Vec<_>>()
+    };
+    for by in 24..80 {
+        let beside = behind_the_worker(Some(ms(9)), DRAWN, once(by), || 0);
+        assert!(beside.sent.len() > beside.posted.len(), "no repeat, {by}");
+        let waits = waits(&beside);
+        assert!(waits.iter().all(|wait| *wait <= 8), "{by} late");
+        let held = waits.iter().filter(|wait| **wait > 0).count();
+        assert!(held <= 2, "{held} were held, {by} late");
+        let too_close = beside.sent.windows(2).find(|pair| pair[1] - pair[0] < 8);
+        assert_eq!(too_close, None, "{by} late");
+    }
+    for every in [DRAWN, 1000.0 / 30.0] {
+        let beside = behind_the_worker(Some(ms(9)), every, up_to(60), || 0);
+        assert!(waits(&beside).iter().all(|wait| *wait <= 9), "{every:.0}");
+    }
+}
+
+/// The worker says the same three times when the screen comes to rest. Its turn is the repeat's place: a repeat
+/// between two turns could stand in the way of the next picture.
+#[test]
+fn a_turn_with_nothing_new_carries_the_repeat() {
+    let sent = |turns: &[u64], closest| {
+        let mut lane = lane(
+            Pace {
+                closest,
+                ..pace(ms(16))
+            },
+            Profile::LINEAR,
+        );
+        let sends = |now: &u64| {
+            if turns.contains(now) {
+                lane.post(&Picture::drawn(&grey(9)), ms(*now));
+            }
+            !frames(&mut lane, ms(*now)).is_empty()
+        };
+        (0..400).filter(sends).collect::<Vec<_>>()
+    };
+    assert_eq!(sent(&[0, 16, 32, 48], Some(ms(9))), [0, 16, 32]);
+    assert_eq!(sent(&[0, 21, 32, 48], Some(ms(9))), [0, 21, 32]);
+    assert_eq!(sent(&[0], Some(ms(9))), [0, 39, 55], "nobody comes");
+    assert_eq!(sent(&[0, 5, 10], None), [0, 16, 32], "a lane by itself");
+}
+
+#[test]
+fn the_end_waits_for_no_picture() {
+    let mut lane = lane(
+        Pace {
+            closest: Some(ms(9)),
+            ..pace(ms(16))
+        },
+        Profile::LINEAR,
+    );
+    for turn in 0..5 {
+        lane.post(&Picture::drawn(&grey(turn as u8 + 1)), ms(turn * 16));
+        lane.step(ms(turn * 16));
+    }
+    lane.dark(ms(80));
+    let sent = (80..200).filter(|now| !frames(&mut lane, ms(*now)).is_empty());
+    assert_eq!(sent.collect::<Vec<_>>(), [80, 96, 112]);
 }
 
 #[test]

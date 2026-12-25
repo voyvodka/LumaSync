@@ -87,8 +87,14 @@ a second: a Yeelight lamp takes sixty questions a minute.
   packets a second instead of 67, and a new picture waited 21 ms instead of 10 in the 95th percentile. Only
   WLED names a `closest`; for every other light nobody has measured one, and `None` is the gap. A step of a
   glide is never marked, so an early frame comes at most as often as a picture does.
-- Behind such a worker a repeat waits 7 ms longer than its gap: the worker's next picture comes a gap after the
-  last and up to a few milliseconds late, and a repeat just before it would take its place.
+- **Behind such a worker the lane has no second beat.** It counts the worker's own (`SendBeat`) from when each
+  picture came: a late turn brings the next one up to half a gap closer. Counted from when a picture left, or by
+  the quarter above, one wake 6 ms late put every later packet of an effect 6 ms behind. Two frames are never
+  closer than half a gap.
+- A turn that brings nothing new carries the repeat, as the app repeats to WLED today. Without a turn the repeat
+  waits for two gaps and 7 ms: a full processor ends the worker's wait up to 17 ms late (`output-timing.md`),
+  and a repeat just before the picture would hold it back. After a longer stall one or two pictures wait up to
+  half a gap, and the next ones are on the beat again.
 - **A gap on a cable is the wire's time, and above 115,200 baud the board's too:** 30 µs an LED and 0.3 ms, in
   which a board that drives the strip by software hears nothing (`board_time`, `device-output.md`). The kit
   says the same time as `Out::rest`, because a write that took longer than the wire leaves the board that much

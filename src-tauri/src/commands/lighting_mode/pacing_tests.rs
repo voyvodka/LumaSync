@@ -391,12 +391,18 @@ impl Link for Panel {
 }
 
 /// The driver crate has a beat of its own. Behind this one it must hold nothing back: what a strip's turn
-/// brings leaves then and there, ahead of the beat or on it, with wakes up to 3 ms late.
+/// brings leaves then and there, ahead of the beat or on it, however late the wakes are: 17 ms is what a full
+/// processor does to a thread that is not raised (`output-timing.md`).
 #[test]
 fn a_wled_driver_sends_with_every_turn_of_its_strip() {
     let ms = Duration::from_millis;
-    for leds in [60u16, 300, 600] {
-        for every in [33u64, 17, 10] {
+    // How late each wake is: the latest, and whether it is the only one.
+    for (latest, alone) in [(3, false), (8, false), (17, false), (6, true), (10, true)] {
+        // An effect never brings a new picture ahead of its turn: 0.
+        for (leds, every) in [60u16, 300, 500, 600]
+            .into_iter()
+            .flat_map(|leds| [0u64, 33, 17, 10].map(|every| (leds, every)))
+        {
             let look = Wled::look(&mut Panel(leds), &Setup::default()).expect("it answers");
             let mut lane = Lane::<Wled>::new(look, 0, Duration::ZERO);
             let device = WledSinkConfig {
@@ -407,11 +413,21 @@ fn a_wled_driver_sends_with_every_turn_of_its_strip() {
             };
             let mut pace = StripPace::of(&UsbOutputPlan::Wled(device), leds, StripWire::default());
             let started = Instant::now();
-            let mut late = 0;
+            let mut seed = 7_u32;
+            let mut wakes = 0;
+            let mut late = || {
+                wakes += 1;
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                match alone {
+                    true if wakes == 30 => latest,
+                    true => 0,
+                    false => u64::from(seed >> 16) % (latest + 1),
+                }
+            };
             let (mut wake, mut beat, mut turns) = (ms(0), started, 0u32);
             for at in (0..20_000).map(ms) {
                 let now = started + at;
-                if (at.as_millis() as u64).is_multiple_of(every) {
+                if every > 0 && (at.as_millis() as u64).is_multiple_of(every) {
                     pace.note_new_picture();
                     wake = wake.min(at);
                 }
@@ -431,12 +447,16 @@ fn a_wled_driver_sends_with_every_turn_of_its_strip() {
                     };
                     lane.post(&picture, at);
                     let sent = !lane.step(at).0.packets().is_empty();
-                    assert!(sent, "{leds} LEDs, every {every} ms: held back at {at:?}");
+                    assert!(
+                        sent,
+                        "{leds} LEDs, every {every} ms, {latest} late: held back at {at:?}"
+                    );
                 }
-                late = (late * 7 + 3) % 11;
-                wake = pace.due(now) - started + ms(late % 4);
+                wake = pace.due(now) - started + ms(late());
             }
-            assert!(turns > 1200, "{turns} in 20 s");
+            // Late by a whole beat it misses turns.
+            let least = if latest > 8 && !alone { 800 } else { 1200 };
+            assert!(turns > least, "{turns} in 20 s, {latest} late");
         }
     }
 }

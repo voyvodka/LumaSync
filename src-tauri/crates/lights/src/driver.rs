@@ -259,7 +259,8 @@ pub struct Pace {
     /// every later slot.
     pub hard: bool,
     /// How soon after the last frame a new picture may go that comes ahead of the beat
-    /// ([`Picture::ahead`](crate::lane::Picture::ahead)). `None`: a gap, as any other.
+    /// ([`Picture::ahead`](crate::lane::Picture::ahead)). `None`: a gap, as any other. With it the light
+    /// follows the beat of whoever posts, also when that is late.
     pub closest: Option<Duration>,
     /// A still picture goes out again this often.
     pub refresh: Duration,

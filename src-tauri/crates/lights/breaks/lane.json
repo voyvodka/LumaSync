@@ -149,8 +149,43 @@
   {
     "rule": "the beat starts again from an early picture",
     "file": "src/lane.rs",
-    "find": "let early = now < self.free_at;",
-    "put": "let early = false;",
+    "find": ".clamp(came + gap / 2, came + gap)",
+    "put": ".max(came + gap / 2)",
+    "test": "lane"
+  },
+  {
+    "rule": "a late turn of the worker brings its next one closer",
+    "file": "src/lane.rs",
+    "find": ".clamp(came + gap / 2, came + gap)",
+    "put": ".clamp(came + gap, came + gap)",
+    "test": "lane"
+  },
+  {
+    "rule": "a picture that waited does not put the beat behind",
+    "file": "src/lane.rs",
+    "find": "let came = self.posted[0].unwrap_or(now);",
+    "put": "let came = now;",
+    "test": "lane"
+  },
+  {
+    "rule": "two frames never leave closer than half a gap",
+    "file": "src/lane.rs",
+    "find": "self.free_at = self.beat.max(now + gap / 2);",
+    "put": "self.free_at = self.beat;",
+    "test": "lane"
+  },
+  {
+    "rule": "a turn with nothing new carries the repeat",
+    "file": "src/lane.rs",
+    "find": "self.pace.closest.is_some() && !self.fresh && self.repeats > 0",
+    "put": "false",
+    "test": "lane"
+  },
+  {
+    "rule": "the repeats of the end wait for no picture",
+    "file": "src/lane.rs",
+    "find": "        self.posted = [None; 3];\n",
+    "put": "",
     "test": "lane"
   },
   {
@@ -177,7 +212,7 @@
   {
     "rule": "a repeat gives way to the worker's next picture",
     "file": "src/lane.rs",
-    "find": "plain.max(last + gap + DUE_GRACE)",
+    "find": "plain.max(last + 2 * gap + DUE_GRACE)",
     "put": "plain.max(last)",
     "test": "lane"
   },

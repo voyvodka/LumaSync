@@ -65,6 +65,8 @@ pub struct Lane<D: Driver> {
     seq: u8,
     /// No frame leaves before this.
     free_at: Duration,
+    /// When the next turn of the worker's beat is due, for a light that follows it: [`Pace::closest`].
+    beat: Duration,
     /// And one that is ahead of the beat not before this, which is never later: [`Pace::closest`].
     early_at: Duration,
     sent_at: Option<Duration>,
@@ -107,6 +109,7 @@ impl<D: Driver> Lane<D> {
             repeats: 0,
             seq,
             free_at: now,
+            beat: now,
             early_at: now,
             sent_at: None,
             posted: [None; 3],
@@ -152,6 +155,11 @@ impl<D: Driver> Lane<D> {
             self.fresh = true;
             self.repeats = REPEATS;
             self.posted = [Some(now), self.posted[0], self.posted[1]];
+        } else if self.pace.closest.is_some() && !self.fresh && self.repeats > 0 {
+            // The worker's turn brought nothing new, so the repeat takes it and stands in no one's way.
+            self.fresh = true;
+            self.repeats -= 1;
+            self.posted[0] = Some(now);
         }
         self.ahead |= picture.ahead && self.fresh;
     }
@@ -166,6 +174,8 @@ impl<D: Driver> Lane<D> {
         self.post(&black, now);
         self.fresh = true;
         self.repeats = REPEATS;
+        // No picture comes that a repeat could give way to.
+        self.posted = [None; 3];
     }
 
     /// The black picture and its repeats are out.
@@ -322,28 +332,39 @@ impl<D: Driver> Lane<D> {
             cut: self.cut,
         };
         D::frame(&mut self.session, &frame, &mut self.out);
+        let closest = self.closest(gap);
+        if closest.is_some() {
+            // The worker has kept the gap already. Its next turn is counted from when it brought this
+            // picture, not from when it left here: one that waited would put this beat behind for good. The
+            // half is the worker's own, for a turn that was late (`RuntimeQualityConfig::closest_ms`).
+            let came = self.posted[0].unwrap_or(now);
+            self.beat = (self.beat + gap).clamp(came + gap / 2, came + gap);
+            self.free_at = self.beat.max(now + gap / 2);
+        } else {
+            // A rate keeps its slots when a wake is late; a floor counts from the send.
+            let slot = if !self.pace.hard && now <= self.free_at + gap / 4 {
+                self.free_at
+            } else {
+                now
+            };
+            self.free_at = slot + gap;
+        }
         if !self.fresh {
             self.repeats = self.repeats.saturating_sub(1);
         }
         self.fresh = false;
         self.cut = false;
-        self.sent_at = Some(now);
-        // A rate keeps its slots when a wake is late; a floor counts from the send, and so does the beat
-        // after a picture that went ahead of it.
-        let early = now < self.free_at;
-        let slot = if !early && !self.pace.hard && now <= self.free_at + gap / 4 {
-            self.free_at
-        } else {
-            now
-        };
-        self.free_at = slot + gap;
         self.ahead = false;
-        // A silent light gets its picture a second, new or not.
-        let closest = self.pace.closest.filter(|_| gap == self.pace.gap);
+        self.sent_at = Some(now);
         self.early_at = closest.map_or(self.free_at, |closest| self.free_at.min(now + closest));
         if self.pace.in_flight.is_some() {
             self.owed.push_back((self.seq, now));
         }
+    }
+
+    /// [`Pace::closest`] at this gap: a silent light gets its picture a second, new or not.
+    fn closest(&self, gap: Duration) -> Option<Duration> {
+        self.pace.closest.filter(|_| gap == self.pace.gap)
     }
 
     fn due(&self, gap: Duration) -> Option<Duration> {
@@ -370,9 +391,10 @@ impl<D: Driver> Lane<D> {
 
     /// A repeat gives way to a picture that is due; it would make that one a whole gap late.
     fn repeat_at(&self, plain: Duration, gap: Duration) -> Duration {
-        // Who sends some ahead of the beat sends the others on it, a gap after the last and a little late.
-        let on_the_beat = self.posted[0].filter(|_| self.pace.closest.is_some());
-        let plain = on_the_beat.map_or(plain, |last| plain.max(last + gap + DUE_GRACE));
+        // The worker's next turn comes a gap after the last, or up to one more late on a busy processor. It
+        // carries the repeat itself, unless no turn comes.
+        let on_the_beat = self.posted[0].filter(|_| self.closest(gap).is_some());
+        let plain = on_the_beat.map_or(plain, |last| plain.max(last + 2 * gap + DUE_GRACE));
         match self.expected() {
             Some(due) if plain <= due + DUE_GRACE && plain + gap > due + DUE_SLACK => {
                 due + DUE_GRACE
