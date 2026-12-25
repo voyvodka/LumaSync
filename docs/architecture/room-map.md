@@ -1490,8 +1490,13 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   polygon offset, which at room zoom brings it some centimetres nearer than it is and washed the print
   beside the screen. In a room with a picture or curtains the wall's part drops the offset; it stands 12 mm
   clear as it is. Other rooms keep it, and are drawn as before.
-- **A group drag moves what `moveGroup` moves** (`MOVED` in `useGroupSelection`). A house lamp or a picture
-  joins a group to be deleted with it, and stays put while the rest are dragged.
+- **A group moves as one and stops as one** (`model/groupMove.ts`). `groupStep` cuts a step to what the first of them
+  to meet a wall has left, so the distances between them hold; each held in the room by itself, the chair stopped and
+  the desk went on into it. What a step takes along is everything but the locked, a window and a floor plan. Two keep a
+  rule of their own that holds nobody else up: a light in a zone stops at the zone's edge while the rest go on, and a
+  picture goes along its own wall alone, a step away from the wall leaving it there. The strip behind the screen goes
+  where the screen goes, and is left alone when it is picked without it. A house lamp and a picture used to stay
+  behind, there to be deleted with the rest.
 - **A window is picked for its curtains alone** (`window-<id>`, `curtains` and `curtainTone` on the stored
   window, `model/wallItems.ts`). Its row in `ROOM_OBJECT_KINDS` answers no to moving, naming and deleting,
   and its card holds the curtains and, once they hang, their colour. In 3D it is a box on its wall, out
