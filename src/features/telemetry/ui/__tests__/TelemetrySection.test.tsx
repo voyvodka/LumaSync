@@ -363,6 +363,4 @@ describe("Settings telemetry wiring", () => {
     await openAppearance();
     expect(await screen.findByTestId("nerd-stats-toggle")).toBeInTheDocument();
   });
-
-  // The picker moved from a two-button segmented control to a dropdown so more
-  // locales can be added without the row outgrowing its width.});
+});
