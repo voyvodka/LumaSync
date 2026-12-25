@@ -2,8 +2,8 @@
 //!
 //! `LightingSmoothingPreset` (v1.4 unification) is the single user-facing
 //! smoothing dial that drives both USB ambilight and Hue stream response curves
-//! through one control. The three coefficients (0.15 / 0.35 / 0.60) are
-//! contract-locked with the frontend.
+//! through one control. The frontend sends the preset's name; the three
+//! coefficients live only here.
 //!
 //! `HueIntensityPreset` is a deprecated type alias kept for backward compatibility
 //! with previously serialised payloads. It will be removed in v1.5 once the
@@ -26,8 +26,6 @@ use serde::{Deserialize, Serialize};
 /// Higher alpha ⇒ snappier response ⇒ more intense.
 ///
 /// Serde wire format: `"subtle" | "moderate" | "intense"` (lowercase).
-/// The three coefficients must stay in sync with `LIGHTING_SMOOTHING_PRESET_COEFFICIENTS`
-/// in the frontend contract — any numeric change is observable on the wire.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum LightingSmoothingPreset {
@@ -39,8 +37,6 @@ pub enum LightingSmoothingPreset {
 
 impl LightingSmoothingPreset {
     /// EWMA alpha ceiling for the lighting stream on all sinks.
-    ///
-    /// Must stay in lockstep with the frontend contract constant.
     pub fn coefficient(self) -> f32 {
         match self {
             LightingSmoothingPreset::Subtle => 0.15,
@@ -61,7 +57,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn coefficients_mirror_frontend_contract() {
+    fn each_preset_has_its_coefficient() {
         assert_eq!(LightingSmoothingPreset::Subtle.coefficient(), 0.15);
         assert_eq!(LightingSmoothingPreset::Moderate.coefficient(), 0.35);
         assert_eq!(LightingSmoothingPreset::Intense.coefficient(), 0.60);

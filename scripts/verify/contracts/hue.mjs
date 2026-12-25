@@ -7,13 +7,6 @@ import { hueSource } from "./sources.mjs";
 // Hue contract
 // ---------------------------------------------------------------------------
 
-console.log("\n[ Hue intensity preset ]");
-check(
-  hueSource.includes("HUE_INTENSITY_PRESET_COEFFICIENTS"),
-  "HUE_INTENSITY_PRESET_COEFFICIENTS map exported",
-  "MISSING HUE_INTENSITY_PRESET_COEFFICIENTS"
-);
-
 console.log("\n[ Hue pairing response — Rust → hue.ts field parity ]");
 // credentialStorageBackend was dropped here once already and the DTLS
 // pre-shared key stayed in plaintext as a result — docs/architecture/hue.md.

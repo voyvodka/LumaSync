@@ -272,7 +272,6 @@ export const SettingsLayout = memo(function SettingsLayout() {
         id={SECTION_PANEL_ID}
         className="min-h-0 min-w-0 flex-1 overflow-hidden"
         role="main"
-        data-testid={`section-panel-${activeSection}`}
       >
         <Suspense fallback={<SectionPlaceholder />}>
           {sectionEntry(activeSection).render()}

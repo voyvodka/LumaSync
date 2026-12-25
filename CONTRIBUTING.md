@@ -32,6 +32,9 @@ bun run tauri dev
 - Use functional React components and hooks.
 - Keep Rust command payloads strongly typed and frontend-compatible.
 
+The project's rules are in [`CLAUDE.md`](CLAUDE.md), the reasoning behind each area in
+[`docs/architecture/`](docs/architecture/README.md), and `bun run check:all` is the gate before a pull request.
+
 ## Recommended Local Checks
 
 Run only what is relevant to your change.

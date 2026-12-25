@@ -52,7 +52,9 @@ on the commit that will be tagged.
 3. Write the changelog: `## [X.Y.Z]` against the last stable version, and for a candidate `## [X.Y.Z-rc.N]`
    under it. The stable release gets its date and drops the candidate's section.
 4. `bun run verify:version-parity`, `bun run check:all`, `bun run test`. Merge the pull request on green CI.
-5. Start the release workflow by hand on that commit, and install what it leaves.
+5. Start the release workflow by hand on that commit, and install what it leaves. **On a Mac, look through the
+   installed app**: every page, the switch between compact and full from each of them, and the 3D room. No check
+   does it: see "Nobody opens the built app any more" in [`testing-and-verification.md`](testing-and-verification.md).
 6. Keep the beta feed that is live now, in case it has to come back:
    `gh release download beta-channel -p latest-beta.json -O latest-beta.before.json`
 7. Tag the squash commit on `main` and push the tag: `git tag -a vX.Y.Z -m "LumaSync vX.Y.Z"`.

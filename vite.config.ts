@@ -63,7 +63,7 @@ const mockRequested = process.env[MOCK_ENV_VAR] === "1";
 // https://vite.dev/config/
 export default defineConfig(async ({ command }) => {
   // A stray export in the developer's shell must not reach a shipped bundle.
-  // `e2e:build` gets here too, through Tauri's `beforeBuildCommand`.
+  // Every `tauri build` gets here too, through Tauri's `beforeBuildCommand`.
   if (mockRequested && command === "build") {
     throw new Error(
       `${MOCK_ENV_VAR}=1 during a production build. The dev mock must never be bundled — unset it and rebuild.`,

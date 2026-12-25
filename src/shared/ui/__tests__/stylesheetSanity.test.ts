@@ -4,7 +4,7 @@
 
 /// <reference types="node" />
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -146,6 +146,41 @@ describe("stylesheet sanity", () => {
       .map(({ file }) => relative(SRC, file).split(sep).join("/"))
       .filter((file) => !file.startsWith("styles/") && !file.endsWith(".module.css"));
     expect(loose.sort()).toEqual(["fonts.css", "styles.css"]);
+  });
+
+  it("lets src/styles hold what is global, and the room sheets still there only shrink", () => {
+    const onDisk = readdirSync(join(SRC, "styles")).filter((f) => f.endsWith(".css")).sort();
+    expect(onDisk).toEqual(["base.css", "hue-channel-map.css", "room-map.css", "theme.css", "tokens.css"]);
+    // Lower a limit with the rules that move out; a new rule goes into its component's module.
+    const LINES: Record<string, number> = { "hue-channel-map.css": 91, "room-map.css": 178 };
+    for (const [file, limit] of Object.entries(LINES)) {
+      const lines = readFileSync(join(SRC, "styles", file), "utf8").trimEnd().split("\n").length;
+      expect(lines, `${file} may not grow`).toBeLessThanOrEqual(limit);
+    }
+  });
+
+  it("has every class another file reads through an exported sheet", () => {
+    // `rowStyles.x` never names the stylesheet, so a search of its importers calls the class
+    // unused, and a missing one is only `undefined`: the element is drawn without it.
+    const sources = walk(SRC, [".ts", ".tsx"]).map((file) => ({ file, code: readFileSync(file, "utf8") }));
+    const missing: string[] = [];
+    let read = 0;
+    for (const { file, code } of sources) {
+      for (const [, exported, local] of code.matchAll(/^export const (\w+) = (\w+);$/gm)) {
+        const sheet = new RegExp(`^import ${local} from "(\\./[^"]+\\.module\\.css)";$`, "m").exec(code)?.[1];
+        if (!sheet) continue;
+        const css = stripComments(readFileSync(join(dirname(file), sheet), "utf8"));
+        const classes = new Set([...css.matchAll(/\.([A-Za-z_][\w-]*)/g)].map(([, name]) => name));
+        for (const user of sources) {
+          for (const [, name] of user.code.matchAll(new RegExp(`\\b${exported}\\.(\\w+)`, "g"))) {
+            read += 1;
+            if (!classes.has(name)) missing.push(`${relative(SRC, user.file).split(sep).join("/")}: ${exported}.${name}`);
+          }
+        }
+      }
+    }
+    expect(missing).toEqual([]);
+    expect(read).toBeGreaterThan(0);
   });
 
   // Settings → Reduce motion sets `data-reduced-motion` on the root (with the OS request folded

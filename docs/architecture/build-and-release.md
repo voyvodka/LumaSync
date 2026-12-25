@@ -42,12 +42,13 @@ these compiled the dependency graph again into the same `target/`:
   graph into a ~650 MB archive per build that nothing read. `cdylib` stays for a later mobile build.
 
 **A day's work settles at about 6.6 GB and stays there.** `tauri dev`, `check:rust`, the pre-push
-clippy, `cargo test` and `bun run e2e:build` cannot all share one build of the Tauri stack: the
-tests add their dev-dependency features (`tauri/test`, `tokio/test-util`), the e2e binary adds
-`custom-protocol` and `e2e`, and a check writes metadata where a build writes code. A normal day
+clippy, `cargo test` and `tauri build --debug` cannot all share one build of the Tauri stack: the
+tests add their dev-dependency features (`tauri/test`, `tokio/test-util`), a debug build with the
+frontend in it adds `custom-protocol`, and a check writes metadata where a build writes code. A normal day
 therefore holds three compiled copies of `tauri` and four sets of its metadata. Measured from an
 empty `target/`: 2.4 GB after `tauri dev`, 3.5 after `check:rust`, 3.7 after clippy, 4.7 after
-`cargo test --no-run`, 6.1 after the e2e build. Editing and rebuilding adds nothing: rustc keeps
+`cargo test --no-run`, 6.1 after an embedded debug build. That last build was the former end-to-end test build, which carried
+one more plugin; without it the size has not been measured. Editing and rebuilding adds nothing: rustc keeps
 one incremental session per crate and mode and deletes the older ones itself, and four rounds of
 edit, dev build, check and test held the tree at 6.6 GB.
 
@@ -57,7 +58,7 @@ one and never deletes the old one. Dependabot's Tauri minor bump took the tree f
 9.6 GB, and going back to the old lockfile left both. `bun run prune:rust`
 (`scripts/dev/prune-rust-target.mjs`) removes each unit no build has read for seven days, judged by
 the access time of its files, and skips a profile while a build holds Cargo's lock. On that tree it
-removed 2.9 GB, and dev, check, clippy, test and e2e builds afterwards compiled no dependency.
+removed 2.9 GB, and dev, check, clippy, test and that same test build afterwards compiled no dependency.
 `--dry-run` shows what would go. It relies on access times, so it does nothing where no file shows
 a read after its write (a `noatime` volume) or where every unit looks unread (a long break), and it
 needs `lsof` to see a running build, so it is for macOS and Linux. Run it from a scheduled job, or
@@ -357,8 +358,7 @@ the modal reports a failure only for a check the user started (see `ui-and-shell
 cannot be put away:** `download_and_install` downloads and installs in one call, so a download
 hidden behind "continue in background" relaunched the app when it finished, unasked; splitting it
 (the plugin's `download` then `install`) is what a background download would need. The prompt holds
-the keyboard while open — the mode shortcuts are off behind it. The e2e build skips automatic
-checks. Artefacts must include a `latest.json` endpoint.
+the keyboard while open — the mode shortcuts are off behind it. Artefacts must include a `latest.json` endpoint.
 
 **The update channel defaults to the running build.** An install that never chose a channel checks
 beta while it runs a prerelease (a version with a `-` suffix) and stable otherwise;
@@ -376,14 +376,13 @@ tests. Only add or adjust tests for changed behaviour.
 `Build and Check (ubuntu-24.04)`, `Build and Check (macos-latest)`,
 `Build and Check (windows-latest)`, `Analyze (javascript-typescript)`, `Frontend checks`. Renaming a workflow job
 renames its status context, and a required context that no job produces blocks every PR until an
-admin overrides it — which happened once, with a stale `typecheck` context. `E2E (macos-latest)` is
-deliberately not required (see [`testing-and-verification.md`](testing-and-verification.md)) and
-must never take one of those names. A context can only be required once `main` produces it, or every
+admin overrides it — which happened once, with a stale `typecheck` context. A context can only be required once `main` produces it, or every
 open PR waits for a check that never comes. `gh api repos/voyvodka/LumaSync/branches/main/protection/required_status_checks` shows the list.
 
 **CI splits by what actually varies per platform.** `check:all` is two halves, `check:frontend` and
 `check:rust`. The `Frontend checks` job runs the first with `bun run test`, on Linux and without Rust;
-the Ubuntu build job runs the second with `cargo audit`. Three OSes would add minutes and no signal.
+the Ubuntu build job runs the second as clippy, which with the same flags covers `cargo check`, and
+`cargo audit`. Three OSes would add minutes and no signal.
 The frontend half has a job of its own because it was three of the Ubuntu job's eight minutes, which
 made that job the one a PR waited for. A new check that needs no Rust build goes into
 `check:frontend`, and so reaches CI, the pre-push hook and the release at once. `cargo fmt`, `clippy -D warnings`
@@ -392,6 +391,30 @@ Rust branch can still fail CI on formatting. CI and CodeQL cancel a PR's superse
 run on `main`: PRs may merge without being up to date, so that run is the first to see two of them
 together, and it is what saves the caches PRs restore. `release.yml` cancels nothing, because a
 half-published release is worse than a wasted run.
+
+**A draft pull request runs the light checks alone**: `Frontend checks`, CodeQL without its Rust part, and
+the dependency checks. The three system builds and CodeQL's Rust part start when it is marked ready, which is
+what `ready_for_review` in the triggers is for. It cannot slip through unbuilt. GitHub counts a required
+job that was skipped as passed, but it judges a job's `if` before it applies the matrix, so what a draft
+reports is one skipped job with the literal name `Build and Check (${{ matrix.os }})`. The three required
+names are not reported at all, and a required check that is missing blocks the merge, auto-merge
+included. **So keep the draft condition on the matrix job**: the same condition on a job whose name is a
+required one would report a pass.
+
+**Main skips macOS when a pull request already passed on that very tree.** Runs on `main` often test
+the same files twice, and macOS runners are the ones GitHub runs short of. The macOS job of a pull request ends by
+leaving an artifact named `macos-tested-<tree>`, after the git tree it built, which is the pull request merged
+into `main` as it stood then. The `plan` job looks for the tree of the new commit. It is not there when another
+pull request landed in between, when the run came from a fork, or after 30 days, and then macOS runs.
+Ubuntu and Windows always run.
+
+- **The caches stay alive.** A cache saved by `main` is the only kind every pull request can read. Ubuntu's and
+  Windows' are written as before, by the run on `main` whose key has none yet. macOS is skipped only
+  while `main` holds a macOS cache younger than the last change to what the key is made of (dependencies,
+  toolchain, Cargo config, the setup action); a merge that changes one of those builds macOS and saves
+  the new cache. The Monday run always builds all three. A cache that was read within seven days is kept, and every
+  pull request reads macOS's.
+- **When GitHub does not answer, macOS runs.**
 
 **A required job that never gets a runner keeps blocking the merge; rerun only that job.** GitHub
 cancels a job no runner picked up within 15 minutes, with the annotation *"The job was not acquired by
@@ -402,8 +425,8 @@ queue clears, `gh run rerun --job <databaseId>` (the id from `gh run view --json
 An automatic rerun was left out while this is rare, because it needs a workflow holding an
 `actions: write` token.
 
-There is no docs-only path filter, on purpose. A job-level `if:` on the matrix job skips it, and a
-skipped matrix never produces the required `Build and Check (*)` contexts, so every docs PR would
+There is no docs-only path filter, on purpose. A job-level `if:` on the matrix job skips it, and as with a
+draft the required `Build and Check (*)` contexts never come, so every docs PR would
 wait on checks that never arrive. Only per-step conditions would be safe, and the minutes saved did
 not justify them.
 
@@ -486,7 +509,7 @@ steps test `runner.os`, never a runner image name, so they survive the next imag
 audit log. The same text is the GitHub release, the website's changelog page and the in-app update
 prompt.
 
-- **It is written at release time, from the merged PRs.** A PR carries one `User-visible:` sentence and
+- **It is written at release time, from the merged PRs.** A PR carries a `User-visible:` sentence for each piece of work and
   leaves the file alone. When every PR wrote its own entry, `[Unreleased]` reached 291 bullets and
   21,000 words, most of them telling the bug behind a fix.
 - **The limits are in `scripts/verify/lib/releaseNotes.mjs`** — 25 words a bullet; 25 bullets and 450
@@ -518,23 +541,16 @@ not list means the setting is not in force. Do not drop the file to "simplify" t
 **`bun test` is not `bun run test`.** The first is Bun's own runner, which ignores
 `vitest.config.ts` and turns the suite into hundreds of failures that read like a regression.
 `bunfig.toml`'s `[test] root` confines it to `scripts/bun-test-guard`, whose one failing test names
-the right command. Node stays installed (22 in CI) — vitest, wdio, the Tauri CLI and every
+the right command. Node stays installed (22 in CI) — vitest, the Tauri CLI and every
 `scripts/verify/*.mjs` run under it — but it is never the package manager.
 
-**`package.json` carries no dependency overrides.** The three it held (`undici`,
-`serialize-javascript`, `@puppeteer/browsers`) each cleared an advisory in the WebdriverIO 9 tree;
-WebdriverIO 10 resolves the patched releases on its own, and an `undici` override to 7 would now drag
-`webdriver` down from the 8 it asks for. Add one only for an advisory the direct tree cannot resolve,
-and record the reason here, since `package.json` cannot carry it. Open advisories as of 2026-12-23
-sit under `cheerio` (`parse5`, `domutils`, `css-what`) and `mocha` (`glob`, `minimatch`): dev-only,
-with no fixed release inside the ranges those packages declare.
+**`package.json` carries no dependency overrides.** Add one only for an advisory the direct tree cannot
+resolve, and record the reason here, since `package.json` cannot carry it.
 
-**WebdriverIO 10 needs Node 22.23.4, 24.22.1 or 26.12.1 or later in those lines.**
+**Vitest sets the lowest Node:** 22.12 or later in 22, any 24, or 26 and later.
 
-**`trustedDependencies` is limited to `esbuild`.** Bun runs no install scripts unless the package is
-listed. `edgedriver` and `geckodriver` both arrive with `@wdio/cli`, and the e2e suite uses the
-embedded WebDriver provider, so their driver downloads are dead weight; leaving them unlisted skips
-those downloads. `esbuild` genuinely needs its postinstall to fetch a platform binary.
+**`trustedDependencies` is empty, not absent.** No package here needs its install script. Without the
+field Bun would run those of every package on its own built-in list.
 
 ## Gotchas
 
@@ -750,8 +766,7 @@ ignoring whatever else is in front, so each save pulled the developer out of the
 they were typing in. A debug build on macOS notes the frontmost app before the event loop starts and
 hands activation back to it on the main window's first focus (`macos_window.rs`,
 `dev_focus`); the frontend skips its `setFocus` in dev. The window still shows, behind. Release
-builds and the e2e build keep the normal launch: someone who opens the app wants it in front, and
-the suite drives a focused window.
+builds keep the normal launch: someone who opens the app wants it in front.
 
 ## Keychain prompts in dev
 
@@ -822,9 +837,3 @@ convenience.
 ## Resolved
 
 - **v1.5.2 shipped a macOS build that could not launch** ([#115](https://github.com/voyvodka/LumaSync/issues/115)). Linking with a deployment target below 12.0 made dyld abort at launch on users' machines. An app that cannot start cannot run its own updater, so the fault was unrecoverable by the mechanism that exists to recover from faults, and affected users had to reinstall by hand. The deployment-target pin, `scripts/verify/macos-swift-runtime.sh`, and the entire launch smoke test all exist because of this one incident. [#179](https://github.com/voyvodka/LumaSync/issues/179) stays open and pinned on purpose: it is the notice for users stranded on 1.5.2, not a defect to close.
-
-## The e2e suite
-
-`bun run e2e` drives the real app through an embedded WebDriver server, and what that layer can
-and cannot prove — including the three blind spots that return a clean empty result rather than
-failing — is in [`testing-and-verification.md`](testing-and-verification.md).

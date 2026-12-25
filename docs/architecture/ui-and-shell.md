@@ -109,15 +109,25 @@ reader of it re-renders.
 component moves to `src/shared/ui/<Foo>/` — with its stylesheet and tests — when a second feature
 needs it, or when it is a primitive that knows nothing of any feature (`Toggle`, a motion swap);
 written for one feature but without importing it, the move is a folder change. `src/styles/` keeps
-only what is global: tokens, the theme mapping, element rules, the window chrome, and the feature
+only what is global: tokens, the theme mapping, element rules, and the feature
 sheets not yet moved. The rule is for the whole frontend, applied screen by screen rather than in a
 sweep: when a screen is reworked, its code comes to this shape in the same change — components split
 and kept beside their styles, a feature sheet out of `src/styles/` into modules, anything a second
 feature uses promoted to `shared/ui`, motion on the tokens. A feature has no `index.ts` barrel: callers import
 the module that owns the symbol, so a grep lands on it, and `verify:window-grants`, which follows
-imports, does not see a whole feature's commands behind one import. `stylesheetSanity.test.ts` holds both halves: no plain
-`.css` outside `src/styles/` (bar `fonts.css`), and every
-`*.module.css` wholly inside `@layer components`.
+imports, does not see a whole feature's commands behind one import. `stylesheetSanity.test.ts` holds it: no plain
+`.css` outside `src/styles/` (bar `fonts.css`), no new sheet in there and none of the room's growing, and
+every `*.module.css` wholly inside `@layer components`, or `primitives` for a shared control's.
+
+A component that needs its feature's model stays in that feature, and another feature imports it from
+there; `src/shared/` never imports a feature. `ui/` holds components and the drawing helpers only they
+use, `state/` hooks and stores, `model/` plain logic that imports neither, bar a type; the `*Api.ts` bridges sit at
+the feature's root. A hook that serves one component's DOM work may stay beside it. Components may share
+a sheet only for the classes they really share.
+
+A change that gives `RoomMapEditor` or `RoomView3D` new state takes a coherent part out in the same
+change, or its pull request says why not. Length alone is no reason to split; a part with its own state,
+or one a test can only reach by mounting the whole, is.
 
 **Stylesheet layers.** `src/styles.css` is an ordered import list over `src/styles/`: tokens and
 the element rules go into Tailwind's `base` layer, every `lm-*` feature file into `components`.

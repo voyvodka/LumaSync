@@ -50,8 +50,7 @@ installLocalOutputsAnnouncer();
 
 if (!MOCK_HAS_REAL_IPC) {
   // The label picks the branch `main.tsx` takes between the app tree, the LED
-  // twin overlay and the control popup — surfaces the WDIO harness cannot reach
-  // at all, since only the `main` window handle is exposed there.
+  // twin overlay and the control popup.
   const label = query.get("window") ?? "main";
   mockWindows(label);
   // Without a Rust process there is nothing behind passthrough, so anything the

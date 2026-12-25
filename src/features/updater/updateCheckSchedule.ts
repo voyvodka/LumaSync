@@ -22,9 +22,8 @@ export const UPDATE_CHECK_RETRY_DELAYS_MS: readonly number[] = [60_000, 5 * 60_0
  */
 export const UPDATE_CHECK_TICK_MS = 60 * 60 * 1000;
 
-/** How long after a check with `outcome` the next one is due, or `null` for none. */
-export function nextCheckDelayMs(outcome: BackgroundCheckOutcome, failuresInARow: number): number | null {
-  if (outcome === "off") return null;
+/** How long after a check with `outcome` the next one is due. */
+export function nextCheckDelayMs(outcome: BackgroundCheckOutcome, failuresInARow: number): number {
   if (outcome === "done") return UPDATE_CHECK_INTERVAL_MS;
   return UPDATE_CHECK_RETRY_DELAYS_MS[failuresInARow - 1] ?? UPDATE_CHECK_INTERVAL_MS;
 }
@@ -100,9 +99,7 @@ export function createUpdateCheckScheduler(
     if (thisRun !== latestRun) return;
     inFlight = false;
     failures = outcome === "failed" ? failures + 1 : 0;
-    const delay = nextCheckDelayMs(outcome, failures);
-    if (delay === null) return;
-    dueAt = clock.now() + delay;
+    dueAt = clock.now() + nextCheckDelayMs(outcome, failures);
     arm();
   };
 

@@ -136,7 +136,8 @@ sweet micro-animations, never big ones and never a loop on a button. Each one sh
 changed and is gone in about a quarter of a second. The patterns are components — reach for them
 before writing a transition by hand: `StateSwap`, `PageSwap`, `SpinSwap`, `StageSwap`, `TickWord`,
 `Popover`, `PickerList`, `Menu` and `Reveal` in `src/shared/ui/`, and LED Setup's dock parts (`NumberField`, `CommitCapsule`,
-`AsyncToggle` in `features/calibration/ui/dock/`, feature-agnostic, promoted on a second use):
+`AsyncToggle` in `features/calibration/ui/dock/`, feature-agnostic, promoted on a second use — all but
+`NumberField`, as the room's number field behaves differently):
 
 - **State swap:** both states stay mounted in a fixed-size box and crossfade with a few pixels of
   travel; nothing around them moves (the LED Setup save capsule, "Saved" ⇄ "↶ | Save").

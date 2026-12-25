@@ -5,6 +5,7 @@ import { Popover } from "@/shared/ui/Popover/Popover";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 
 import type { RoomAwareStatus } from "../model/roomAware";
+import styles from "./RoomAwareIndicator.module.css";
 
 const PAUSED_REASON_KEYS = {
   keyRejected: "roomMap:roomAware.paused.keyRejected",
@@ -40,10 +41,10 @@ export function RoomAwareIndicator({ variant, status }: RoomAwareIndicatorProps)
     : t("roomMap:roomAware.ariaLabel");
 
   const panel = (
-    <div id={variant === "inline" ? panelId : undefined} className="lm-room-aware-panel">
+    <div id={variant === "inline" ? panelId : undefined} className={styles.panel}>
       {status.state === "paused" && <p>{t(PAUSED_REASON_KEYS[status.reason])}</p>}
-      <p className={paused ? "lm-room-aware-why" : undefined}>{t("roomMap:roomAware.body")}</p>
-      <p className="lm-room-aware-why">
+      <p className={paused ? styles.why : undefined}>{t("roomMap:roomAware.body")}</p>
+      <p className={styles.why}>
         {paused ? t("roomMap:roomAware.pausedWhy") : t("roomMap:roomAware.why")}
       </p>
     </div>
@@ -51,7 +52,9 @@ export function RoomAwareIndicator({ variant, status }: RoomAwareIndicatorProps)
 
   return (
     <div
-      className={`lm-room-aware is-${variant}${paused ? " is-paused" : ""}`}
+      className={styles.root}
+      data-room-aware={variant}
+      data-paused={paused || undefined}
       onKeyDown={(e) => {
         // Kept from the editor, whose Esc would clear the selection under the open panel.
         if (e.key === "Escape" && open) {
@@ -63,16 +66,16 @@ export function RoomAwareIndicator({ variant, status }: RoomAwareIndicatorProps)
       <button
         ref={chipRef}
         type="button"
-        className="lm-room-aware-chip"
+        className={styles.chip}
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         aria-label={ariaLabel}
         title={ariaLabel}
         onClick={() => setOpen((v) => !v)}
       >
-        <span className="lm-room-aware-pill">
-          <span className="lm-room-aware-dot" aria-hidden />
-          <span>
+        <span className={styles.pill}>
+          <span className={styles.dot} aria-hidden />
+          <span data-room-aware-words>
             {paused ? t("roomMap:roomAware.pausedLabel") : t("roomMap:roomAware.label")}
           </span>
         </span>

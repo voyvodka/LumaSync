@@ -83,7 +83,6 @@ describe("UpdateModal error wording", () => {
 });
 
 describe("UpdateModal markup", () => {
-  // The e2e helpers and the ui-audit probe find an open prompt by role.
   it("renders as a labelled modal dialog", () => {
     renderError("check", UPDATER_STATUS.CHECK_FAILED, "offline");
 

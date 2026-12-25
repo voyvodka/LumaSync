@@ -47,9 +47,9 @@ telemetry.ts TELEMETRY_COMMAND_ERRORS
 # the caller's save, which logs it; nothing branches on the code yet.
 shell.ts SHELL_STATE_ERROR_CODES
 
-# The wrapper key inside shell-state.json. Rust writes it and e2e/support reads
-# the file through it; since the frontend stopped opening the file itself,
-# nothing under src/ has a reason to name it.
+# The wrapper key inside shell-state.json, the written twin of Rust's constant.
+# Since the frontend stopped opening the file itself, nothing under src/ has a
+# reason to name it.
 shell.ts SHELL_STORE_KEY
 
 # The command name behind those codes. Its only consumer is `mock/dispatch.ts`,
@@ -69,24 +69,6 @@ hue.ts HUE_TRANSPORT_REASON
 # against the Rust allowlist by this very script and read by nothing else.
 device.ts SUPPORTED_CONTROLLER_IDS
 device.ts WLED_DEFAULT_REALTIME_PORT
-
-# Hue vocabulary with no reader. HUE_FAULT_CODES is the HUE-NET-xx / HUE-AUTH-xx
-# taxonomy nothing classifies into; the intensity coefficients are applied
-# Rust-side.
-hue.ts HUE_FAULT_CODES
-hue.ts HUE_INTENSITY_PRESET_COEFFICIENTS
-hue.ts HUE_RUNTIME_STATUS_FAMILY
-
-# The gate predicate carries a behavioural contract (`mode` reports the running
-# mode, not the requested one) that no consumer calls. Its companion map IS
-# reached, spread into LIGHTING_MODE_STATUS.
-lighting.ts isLightingModeGateCode
-
-# Smoothing coefficients applied Rust-side; the frontend sends the preset name.
-lighting.ts LIGHTING_SMOOTHING_PRESET_COEFFICIENTS
-
-# platform.ts has one importer and it uses NotificationResult, not this map.
-platform.ts NOTIFICATION_KINDS
 
 # The Rust-side threshold is pinned by this script; no UI reads the TS copy.
 telemetry.ts LINK_CONSTRAINED_FPS_THRESHOLD

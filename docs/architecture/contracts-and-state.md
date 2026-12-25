@@ -93,7 +93,7 @@ through `migrations.ts`. A released step runs copies of the helpers it shipped w
 because `stripsFromLegacy` is held to Rust's reading by a parity fixture. Stored keys follow `ShellState` in `shell.ts`.
 
 **Import layers are lint-enforced.** `biome.json` (`noRestrictedImports`, run by `bun run lint`)
-holds three rules. `@tauri-apps/*` is imported only by a feature's `*Api.ts` bridge and
+holds four rules. `@tauri-apps/*` is imported only by a feature's `*Api.ts` bridge and
 `shared/ipcApi.ts` (the typed `invoke`), plus `main.tsx` (the log bridge and window-label routing, before any feature loads),
 the main window's driver — `shell/windowLifecycle.ts`, `windowGeometry.ts` and `windowAnimator.ts`
 (boot, geometry and the mode resize; the store they share with `shellStore`,
@@ -103,9 +103,11 @@ and autostart) — a component or hook that wants the window, an event or a plug
 bridge, so a test can mock one module and a capability audit has one caller to read. Events use a
 `*EventsApi.ts` beside the command bridge. `plugin-store` is gone — Rust owns the file — and stays
 banned so it cannot come back beside `shellStore`; `plugin-fs` and `plugin-dialog` are imported only
-by `room-map/roomMapFilesApi.ts`. And
+by `room-map/roomMapFilesApi.ts`. `shared/ipcApi.ts` itself is imported only by a feature's `*Api.ts`. And
 `src/shared/**` never imports `src/features/**`: a type both need moves into `shared/contracts/`,
-which is why the lighting-mode contract is `shared/contracts/mode.ts`. Tests are exempt.
+which is why the lighting-mode contract is `shared/contracts/mode.ts`. Tests are exempt. **An
+override in `biome.json` replaces the one before it, it does not add to it**, so a new one repeats every
+ban that should still hold for its files.
 
 **i18n keys are stable and scoped by feature.** EN and TR move together — a locale-parity test
 enforces it, so a key added to one and not the other fails the suite. `check:i18n`

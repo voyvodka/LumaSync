@@ -922,13 +922,6 @@ export interface HueZone {
    * this field.
    */
   borderColor?: string | null;
-  /**
-   * @deprecated v1.5 — collapsed onto `borderColor` after manual testing
-   * showed the dual-color affordance was confusing. Kept on the contract
-   * so previously persisted configs deserialise without loss; new
-   * authoring flows MUST NOT write this field.
-   */
-  centerColor?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1070,10 +1063,6 @@ export interface RoomMapConfig {
   backgroundOffsetY?: number;
   /** @deprecated */
   backgroundScale?: number;
-  /** Custom room origin X position in metres (defaults to room center) */
-  originX?: number;
-  /** Custom room origin Y position in metres (defaults to room center) */
-  originY?: number;
   /** The room's outline when it is not the plain rectangle of `dimensions` (an L, U or T); read
    *  through `resolveRoomFootprint`. The editor's alone: Rust samples the room by `dimensions`. A
    *  writer deletes the key for the plain rectangle, and changes it and `dimensions` in one apply. */
