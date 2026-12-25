@@ -62,6 +62,8 @@ pub(super) struct Before {
     pub(super) looks: StoredTuning,
     /// Selected then, and out of the session because the app's light could not start on them.
     left_out: OutputTargets,
+    /// Who made the choice of `kind` that the launch's waits still owe an answer. The app's light is none.
+    chosen_from: Option<LightingOrigin>,
     /// A window changed the response, which was kept out of the file: the windows show it as the setting.
     response_shown: bool,
 }
@@ -220,7 +222,10 @@ impl OutputsState {
                     light: light.clone(),
                     play: play.clone(),
                     kind: play.mode.kind,
-                    before: held,
+                    before: Before {
+                        chosen_from: intent.chosen_from.take(),
+                        ..held
+                    },
                 });
             }
         }
@@ -250,7 +255,8 @@ impl OutputsState {
         self.may_begin(turn)?;
         let mut state = locked(&self.app_light);
         let before = Self::let_go(&mut intent, &mut state).ok_or(NotNow::Overtaken)?;
-        if nothing_runs && before.kind != LightingModeKind::Off && self.wait_for(before.kind) {
+        if nothing_runs && before.kind != LightingModeKind::Off && self.wait_for(&before) {
+            intent.chosen_from = before.chosen_from;
             return Ok((before, None));
         }
         // Nothing is lit for a user who is away: it is what the return brings back.
@@ -262,8 +268,9 @@ impl OutputsState {
     }
 
     /// What waits for an output that went under the app's light, or is still waking after a return, brings
-    /// `kind` up in its place. `false` where nothing waits.
-    fn wait_for(&self, kind: LightingModeKind) -> bool {
+    /// the user's light up in its place, as a launch where it was one. `false` where nothing waits.
+    fn wait_for(&self, before: &Before) -> bool {
+        let kind = before.kind;
         let mut waits = false;
         let mut plan_for = |plan: &mut BootRetryPlan| {
             if let BootRetryPlan::Resume { kind: waiting, .. } = plan {
@@ -279,6 +286,7 @@ impl OutputsState {
         }
         if let Some(wait) = locked(&self.boot_sink_wait).as_mut() {
             wait.kind = kind;
+            wait.returning &= !before.launching;
             waits = true;
         }
         waits
@@ -293,6 +301,7 @@ impl OutputsState {
         if before.hue_waited {
             intent.bring(OutputTarget::Hue);
         }
+        intent.chosen_from = before.chosen_from;
         let mut away = locked(&self.away);
         if away.is_some() {
             *away = before.put_out();
@@ -598,6 +607,7 @@ async fn begin<R: Runtime>(
         dark: !lit,
         looks: looks.clone(),
         left_out: OutputTargets::new(),
+        chosen_from: None,
         response_shown: false,
     };
     let ticket = outputs.admit_app_light(turn, light, play, held.clone())?;

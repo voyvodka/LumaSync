@@ -816,7 +816,9 @@ told it is another one.
 - *What the launch still waits for keeps waiting.* With a mode on, a late Hue or strip joins the app's light,
   and the user's after it. A launch that had nothing on yet is held with its mode, its waits are taken back
   while the app has the lights, and it is a launch again afterwards. An app's light that went with its strip
-  after a return leaves its wait to the user's light (`wait_for`).
+  after a return leaves its wait to the user's light (`wait_for`), as a launch's where that was one. A tray
+  choice left to those waits is held with them (`Before::chosen_from`): the app's light is no answer to it, and
+  it is still told once.
 - *A start that failed after it stopped what ran puts that back*, where a choice leaves the lights off. An
   output the app's light had to leave out is selected again at its end (`left_out`).
 - *One that ends by itself, with its last output, gives nothing back* (`note_end_of_app_light`), as after any
