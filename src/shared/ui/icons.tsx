@@ -12,12 +12,13 @@ export function IconCheck() {
   );
 }
 
-export function IconInfoAlt() {
+/** The sign every explanation opens from. */
+export function IconInfo() {
   return (
-    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="8" cy="8" r="6.5" />
-      <path d="M8 7v4" />
-      <circle cx="8" cy="5" r="0.5" fill="currentColor" stroke="none" />
+    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
+      <circle cx="8" cy="8" r="6.25" />
+      <path d="M8 7.25v3.5" />
+      <circle cx="8" cy="5" r=".8" fill="currentColor" stroke="none" />
     </svg>
   );
 }

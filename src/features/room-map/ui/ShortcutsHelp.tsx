@@ -2,7 +2,7 @@ import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { IconButton } from "@/shared/ui/IconButton/IconButton";
-import { IconInfoAlt } from "@/shared/ui/icons";
+import { IconInfo } from "@/shared/ui/icons";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { ShortcutList, type ShortcutItem } from "@/shared/ui/ShortcutList/ShortcutList";
 
@@ -56,7 +56,7 @@ export function ShortcutsHelp({ buttonClassName, room = false }: { buttonClassNa
         label={t("roomMap:shortcuts.title")}
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        icon={<IconInfoAlt />}
+        icon={<IconInfo />}
         onClick={() => setOpen((was) => !was)}
       />
       <Popover open={open} onClose={() => setOpen(false)} anchorRef={anchorRef} side="below" width={LIST_WIDTH} id={id} label={t("roomMap:shortcuts.title")} role="dialog">
