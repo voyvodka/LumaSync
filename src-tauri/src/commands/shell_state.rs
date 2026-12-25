@@ -73,31 +73,30 @@ pub struct SavedWledSink {
 pub struct PersistedShellState(StateMap);
 
 /// `SavedSceneLevel` in `src/shared/contracts/shell.ts`. A build without scene levels carries the key
-/// along while it changes the mode around it, so it names the mode it was written for and counts for
-/// no other.
+/// along while it changes the mode around it, so it holds the look it was written for and counts for no
+/// other.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SavedSceneLevel {
     level: f32,
-    kind: LightingModeKind,
-    brightness: f32,
+    kind: Value,
+    /// The kind's payload as `lightingMode` has it.
+    look: Value,
 }
 
 impl SavedSceneLevel {
-    pub(crate) fn of(kind: LightingModeKind, level: f32, brightness: f32) -> Self {
-        Self {
-            level,
-            kind,
-            brightness,
-        }
+    /// `level` for what `mode` runs; `None` for Off.
+    pub(crate) fn beside(mode: &Map<String, Value>, level: f32) -> Option<Self> {
+        let kind = mode.get("kind")?.clone();
+        let look = mode.get(kind.as_str()?)?.clone();
+        Some(Self { level, kind, look })
     }
 
     /// The level, while `mode` is still the one it was saved with.
-    fn of_mode(&self, mode: &Value) -> Option<f32> {
-        let kind = mode.get("kind")?;
-        let brightness = mode.get(kind.as_str()?)?.get("brightness")?.as_f64()? as f32;
-        let same = serde_json::to_value(self.kind).ok()? == *kind && brightness == self.brightness;
-        (same && self.level.is_finite()).then(|| self.level.clamp(0.0, 1.0))
+    fn of_mode(self, mode: &Map<String, Value>) -> Option<f32> {
+        let now = Self::beside(mode, self.level)?;
+        (now.kind == self.kind && now.look == self.look && self.level.is_finite())
+            .then(|| self.level.clamp(0.0, 1.0))
     }
 }
 
@@ -262,7 +261,7 @@ impl PersistedShellState {
     /// The level the scene in `lightingMode` was playing at, which its payload does not say: that holds
     /// the user's brightness.
     pub fn scene_level(&self) -> Option<f32> {
-        let mode = self.0.get("lightingMode")?;
+        let mode = self.0.get("lightingMode")?.as_object()?;
         let saved: SavedSceneLevel = read_value(mode.get(SCENE_LEVEL_KEY)?, SCENE_LEVEL_KEY)?;
         saved.of_mode(mode)
     }

@@ -29,7 +29,7 @@ use super::strip_set::strips_from;
 use super::transition::{
     apply_config_blocking, blank_usb_after_off, drives_strips_of, worker_start_failed,
 };
-use super::tuning::{accepting_for_running, ScenePlay, StoredTuning};
+use super::tuning::{accepting_for_running, LightingTuning, ScenePlay, StoredTuning};
 use super::{
     stop_lighting_blocking, AmbilightPayload, LightingModeCommandResult, LightingModeConfig,
     LightingModeKind, LightingRuntimeState,
@@ -254,9 +254,10 @@ pub(crate) struct LightingIntent {
     launching: bool,
     /// The ticket of the request that last said what should run.
     mode_ticket: u64,
-    /// The user has `usb` on, and it left `targets` only because its output went away or would not
-    /// start: the next one to connect puts it back. Never set for an output the user turned off.
-    usb_missing: bool,
+    /// What the user has on and left `targets` only because it went away or would not start. The next
+    /// strip to connect puts `usb` back; Hue waits to be turned on again. Never an output the user
+    /// turned off.
+    pub(crate) missing: OutputTargets,
 }
 
 impl LightingIntent {
@@ -284,11 +285,22 @@ impl LightingIntent {
         intent
     }
 
-    /// `usb` is out of the session through no choice of the user's.
-    fn miss_usb(&mut self) {
-        if self.targets.remove(&OutputTarget::Usb) {
-            self.usb_missing = true;
+    /// `target` is out of the session through no choice of the user's.
+    fn miss(&mut self, target: OutputTarget) {
+        if self.targets.remove(&target) {
+            self.missing.insert(target);
         }
+    }
+
+    fn bring(&mut self, target: OutputTarget) {
+        self.missing.remove(&target);
+        self.targets.insert(target);
+    }
+
+    /// The user let go of `target`.
+    fn give_up(&mut self, target: OutputTarget) {
+        self.missing.remove(&target);
+        self.targets.remove(&target);
     }
 
     /// The saved port was refused at launch: `usb` is out for this session, and a paired Hue stands in
@@ -299,18 +311,16 @@ impl LightingIntent {
         }
         self.targets.remove(&OutputTarget::Usb);
         // An empty selection was saved by a build that wrote this same fallback down.
-        self.usb_missing = true;
+        self.missing.insert(OutputTarget::Usb);
         if hue_paired {
-            self.targets.insert(OutputTarget::Hue);
+            self.bring(OutputTarget::Hue);
         }
         true
     }
 
     /// The selection a mode that ended keeps, for when its last output comes back.
     fn keep_selection(&mut self, targets: OutputTargets) {
-        if targets.contains(&OutputTarget::Usb) {
-            self.usb_missing = false;
-        }
+        self.missing.retain(|target| !targets.contains(target));
         self.targets = targets;
     }
 }
@@ -343,6 +353,15 @@ pub(super) enum SaveTargets {
     Changes,
     /// Exactly as sent.
     Outright,
+}
+
+/// What a request came to as it arrived.
+struct Arrival {
+    ticket: u64,
+    /// The targets to save, when the request is a choice that named them.
+    to_save: Option<OutputTargets>,
+    /// It names the mode that runs, and no other choice is on its way.
+    runs_already: bool,
 }
 
 /// Who opened the Hue stream, which decides who may stop it.
@@ -603,22 +622,29 @@ impl OutputsState {
 
     /// Writes the request into the intent and takes its ticket, under one
     /// lock: a Hue restart that arrives with an Off either sees it or is
-    /// overtaken by it. The targets are the ones to save, when the request is
-    /// a choice that named them.
+    /// overtaken by it.
     fn record_arrival(
         &self,
         request: &Request,
         running_kind: LightingModeKind,
         persisted: Option<&PersistedShellState>,
         save: SaveTargets,
-    ) -> (u64, Option<OutputTargets>) {
+    ) -> Arrival {
         let mut intent = locked(&self.intent);
         let ticket = self.issue_ticket();
+        // Read before it is written over: what runs may have been answered by a choice still on its way.
+        let runs_already = running_kind != LightingModeKind::Off
+            && request.mode.as_ref().map(|mode| mode.kind) == Some(running_kind)
+            && (!intent.known || intent.kind == running_kind);
         let to_save = self.write_intent(&mut intent, request, running_kind, persisted, save);
         if request.mode.is_some() || request.origin == LightingOrigin::Boot {
             intent.mode_ticket = ticket;
         }
-        (ticket, to_save)
+        Arrival {
+            ticket,
+            to_save,
+            runs_already,
+        }
     }
 
     /// Puts Hue in the intent and takes a ticket, unless there is no mode for
@@ -628,7 +654,7 @@ impl OutputsState {
         if !intent.known || intent.kind == LightingModeKind::Off {
             return None;
         }
-        intent.targets.insert(OutputTarget::Hue);
+        intent.bring(OutputTarget::Hue);
         Some(self.issue_ticket())
     }
 
@@ -682,7 +708,7 @@ impl OutputsState {
                 switch_off: false,
                 launching: true,
                 mode_ticket: 0,
-                usb_missing: false,
+                missing: OutputTargets::new(),
             });
             if self.usb_refused.load(Ordering::SeqCst) {
                 intent.refuse_usb(persisted.is_some_and(hue_is_paired));
@@ -698,7 +724,7 @@ impl OutputsState {
                 switch_off: false,
                 launching: false,
                 mode_ticket: 0,
-                usb_missing: false,
+                missing: OutputTargets::new(),
             });
         }
         if let Some(mode) = &request.mode {
@@ -708,10 +734,19 @@ impl OutputsState {
         }
         let targets = request.targets.clone()?;
         let before = std::mem::replace(&mut intent.targets, targets.clone());
-        // Only a request that turns `usb` on or off says what the user wants of it.
-        if targets.contains(&OutputTarget::Usb) != before.contains(&OutputTarget::Usb) {
-            intent.usb_missing = false;
+        // While its area is waited for Hue is out of the session and still on to the user, so its switch
+        // turns it off by naming what the session has. Nothing else sends that.
+        let ends_the_wait = request.origin.is_choice()
+            && targets == before
+            && !targets.contains(&OutputTarget::Hue)
+            && self.pending_retry_is_rejoin();
+        if ends_the_wait {
+            intent.give_up(OutputTarget::Hue);
         }
+        // Only a request that turns an output on or off says what the user wants of it.
+        intent
+            .missing
+            .retain(|target| targets.contains(target) == before.contains(target));
         if !request.origin.is_choice() {
             return None;
         }
@@ -721,6 +756,9 @@ impl OutputsState {
         let mut chosen: OutputTargets = saved();
         chosen.retain(|target| targets.contains(target) || !before.contains(target));
         chosen.extend(targets.difference(&before));
+        if ends_the_wait {
+            chosen.remove(&OutputTarget::Hue);
+        }
         Some(chosen)
     }
 
@@ -741,32 +779,32 @@ impl OutputsState {
             return None;
         }
         if hue_to_join {
-            intent.targets.insert(OutputTarget::Hue);
+            intent.bring(OutputTarget::Hue);
             // The unplug takes the wait back; a lock that comes before its turn ends must still see one.
             intent.launching = true;
         }
         let previous = intent.targets.clone();
-        intent.miss_usb();
+        intent.miss(usb);
         Some((self.issue_ticket(), previous))
     }
 
-    /// The launch's saved port was refused. The selection it leaves, or `None` when there is nothing to
-    /// say now: the launch restore has not asked yet, or the outputs name another light.
-    fn admit_refusal(&self, hue_paired: bool) -> Option<OutputTargets> {
+    /// The launch's saved port was refused. What that leaves, or `None` when there is nothing to say
+    /// now: the launch restore has not asked yet, or the outputs name another light.
+    fn admit_refusal(&self, hue_paired: bool) -> Option<LightingIntent> {
         let mut intent = locked(&self.intent);
         self.usb_refused.store(true, Ordering::SeqCst);
-        (intent.known && intent.refuse_usb(hue_paired)).then(|| intent.targets.clone())
+        (intent.known && intent.refuse_usb(hue_paired)).then(|| intent.clone())
     }
 
-    /// A local output came: a `usb` that was only missing is selected again. The selection now, when
-    /// this session has one, for the snapshot.
-    fn usb_came_back(&self) -> Option<OutputTargets> {
+    /// A local output came: a `usb` that was only missing is selected again. What that leaves, when
+    /// this session has a selection, for the snapshot.
+    fn usb_came_back(&self) -> Option<LightingIntent> {
         let mut intent = locked(&self.intent);
         self.usb_refused.store(false, Ordering::SeqCst);
-        if std::mem::take(&mut intent.usb_missing) {
-            intent.targets.insert(OutputTarget::Usb);
+        if intent.missing.contains(&OutputTarget::Usb) {
+            intent.bring(OutputTarget::Usb);
         }
-        intent.known.then(|| intent.targets.clone())
+        intent.known.then(|| intent.clone())
     }
 
     /// `Deselected` while an output that came by itself has no `usb` to run on. Asked once per change
@@ -1272,9 +1310,8 @@ fn persist_mode<R: Runtime>(app: &AppHandle<R>, kind: &LightingModeKind, stored:
         }
     }
     let level = stored.level.filter(|_| *kind != LightingModeKind::Off);
-    match level.zip(stored.brightness) {
-        Some((level, brightness)) => {
-            let saved = SavedSceneLevel::of(*kind, level, brightness);
+    match level.and_then(|level| SavedSceneLevel::beside(&mode, level)) {
+        Some(saved) => {
             mode.insert(SCENE_LEVEL_KEY.to_string(), json!(saved));
         }
         None => {

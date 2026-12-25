@@ -21,7 +21,8 @@ use super::runtime::LightingRuntimeOwner;
 use super::snapshot::SnapshotSink;
 use super::usb_output::{SolidHold, SolidUsbOutput, UsbOutputPlan};
 use super::{
-    AmbilightPayload, EffectPayload, LightingModeKind, LightingRuntimeState, SolidColorPayload,
+    AmbilightPayload, EffectPayload, LightingModeConfig, LightingModeKind, LightingRuntimeState,
+    SolidColorPayload,
 };
 use crate::commands::hue::frame::HueSolidColor;
 use crate::commands::hue::state_store::{HueOutputLive, HUE_OUTPUT_CONTEXT_MISSING};
@@ -96,6 +97,21 @@ impl LightingTuning {
         }
         if let Some(effect) = self.effect.as_mut() {
             effect.brightness = brightness;
+        }
+    }
+
+    /// The payload of `mode`'s own kind, in place of the one it was published with.
+    pub(super) fn show_in(&self, mode: &mut LightingModeConfig) {
+        match mode.kind {
+            LightingModeKind::Solid if self.solid.is_some() => mode.solid = self.solid.clone(),
+            LightingModeKind::Ambilight if self.ambilight.is_some() => {
+                mode.ambilight = self.ambilight.clone();
+            }
+            LightingModeKind::Effect if self.effect.is_some() => mode.effect = self.effect.clone(),
+            _ => {}
+        }
+        if self.color_correction.is_some() {
+            mode.color_correction = self.color_correction.clone();
         }
     }
 
@@ -492,18 +508,22 @@ impl TuningCell {
 
     /// Installs what runs now, and applies a tuning that arrived after the
     /// transaction read `applied_generation`, so a drag during a start lands.
-    /// `carried` says the transaction's own apply ran.
+    /// `carried` says the transaction's own apply ran. `landed` hears what the store holds and what is
+    /// replayed, still in this turn: a retune after it says its own.
     pub(crate) async fn commit(
         &self,
         accepting: Option<Accepting>,
         applied_generation: u64,
         carried: bool,
+        landed: impl FnOnce(&StoredTuning, Option<&LightingTuning>),
     ) {
         let turn = Arc::clone(&self.turn).lock_owned().await;
-        if let Some((accepting, stored)) = self.install(accepting, applied_generation, carried) {
+        let (stored, replay) = self.install(accepting, applied_generation, carried);
+        landed(&stored, replay.as_ref().map(|(_, tuning)| tuning));
+        if let Some((accepting, tuning)) = replay {
             let _ = tauri::async_runtime::spawn_blocking(move || {
                 let _turn = turn;
-                accepting.apply(&stored);
+                accepting.apply(&tuning);
             })
             .await;
         }
@@ -518,18 +538,19 @@ impl TuningCell {
         carried: bool,
     ) {
         let _turn = self.turn.blocking_lock();
-        if let Some((accepting, stored)) = self.install(accepting, applied_generation, carried) {
-            accepting.apply(&stored);
+        let (_, replay) = self.install(accepting, applied_generation, carried);
+        if let Some((accepting, tuning)) = replay {
+            accepting.apply(&tuning);
         }
     }
 
-    /// Under the turn: what a commit installs, and the replay it owes.
+    /// Under the turn: what a commit installs. The store as it leaves it, and the replay it owes.
     fn install(
         &self,
         accepting: Option<Accepting>,
         applied_generation: u64,
         carried: bool,
-    ) -> Option<(Arc<Accepting>, LightingTuning)> {
+    ) -> (StoredTuning, Option<(Arc<Accepting>, LightingTuning)>) {
         let mut inner = self.lock();
         inner.awaiting = None;
         inner.accepting = accepting.map(Arc::new);
@@ -543,12 +564,15 @@ impl TuningCell {
             inner.stored.color_correction = None;
             inner.stored.correction_saved = false;
         }
-        let accepting = inner
+        let owes = moved || owed.is_some();
+        stored.solid = stored.solid.or(owed);
+        let stored = stored.stamped();
+        let replay = inner
             .accepting
             .clone()
-            .filter(|_| moved || owed.is_some())?;
-        stored.solid = stored.solid.or(owed);
-        Some((accepting, stored.stamped().into_tuning()))
+            .filter(|_| owes)
+            .map(|accepting| (accepting, stored.clone().into_tuning()));
+        (stored, replay)
     }
 
     /// Writes the Solid colour once more, for a strip that came back dark; `running` is what runs
@@ -750,18 +774,7 @@ pub async fn retune_lighting<R: Runtime>(
                     snapshot.brightness = stored.brightness.unwrap_or(snapshot.brightness);
                     snapshot.mode.level = stored.level;
                 }
-                if tuning.solid.is_some() && snapshot.mode.kind == LightingModeKind::Solid {
-                    snapshot.mode.solid = tuning.solid.clone();
-                }
-                if tuning.ambilight.is_some() && snapshot.mode.kind == LightingModeKind::Ambilight {
-                    snapshot.mode.ambilight = tuning.ambilight.clone();
-                }
-                if tuning.effect.is_some() && snapshot.mode.kind == LightingModeKind::Effect {
-                    snapshot.mode.effect = tuning.effect.clone();
-                }
-                if tuning.color_correction.is_some() {
-                    snapshot.mode.color_correction = tuning.color_correction.clone();
-                }
+                tuning.show_in(&mut snapshot.mode);
             });
             if chose_a_look {
                 schedule_persist(&app);

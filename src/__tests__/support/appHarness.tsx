@@ -449,6 +449,7 @@ export function snapshot(overrides: Partial<LightingRuntimeSnapshot> = {}): Ligh
     active: false,
     activeTargets: [],
     selectedTargets: ["usb"],
+    missingTargets: [],
     phase: "idle",
     requestId: null,
     hueHeldOutReason: null,

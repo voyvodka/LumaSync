@@ -345,11 +345,12 @@ sunrise's start. The saved one is read only while the session has no payload yet
 its absent delay means none, and a drag must not copy the saved state 20 times a second. `0` turns the
 delay off; the normaliser leaves an absent one absent.
 
-**A record that must match another field names what it was written beside.** Rust saves `lightingMode`
+**A record that must match another field holds what it was written beside.** Rust saves `lightingMode`
 over the fields it does not know, so an older build keeps a newer one's key while it changes the mode
 around it. `lightingMode.sceneLevel` (the level the running scene plays at) therefore carries the kind
-and the brightness it was saved with, and is ignored once either differs; without them, a level left by
-one version would dim a mode chosen in another. The payloads beside it hold the user's brightness, which
+and the whole payload it was saved with, and is ignored once either differs; without them, a level left
+by one version would dim a colour chosen in another. What it cannot tell is the same look turned off and
+on again there: that one comes back at the level. The payloads beside it hold the user's brightness, which
 is what an older build reads and plays.
 
 **Whether a scene has a level is read, not stored.** A ready-made scene that still equals the library's

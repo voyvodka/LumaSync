@@ -1,6 +1,6 @@
 import type { ColorCorrectionConfig } from "./device";
 import type { DisplayId, SavedDisplay } from "./display";
-import type { LightingModeConfig, LightingModeKind, LitModeKind } from "./mode";
+import type { AmbilightPayload, EffectPayload, LightingModeConfig, LightingModeKind, LitModeKind, SolidColorPayload } from "./mode";
 import type {
   HueBridgeSummary,
   HueChannelPlacementOverride,
@@ -208,14 +208,14 @@ export const SHELL_STATE_SCHEMA_VERSION = 12 as const;
 
 /**
  * The level of the scene the saved mode was playing at, for the next launch. An older build carries
- * the key along while it changes the mode around it, so it names the mode it belongs to: Rust drops it
- * where `kind` or that kind's saved brightness is no longer the same. Rust handoff: `SavedSceneLevel`
- * in `shell_state.rs`.
+ * the key along while it changes the mode around it, so it holds the look it belongs to: Rust drops it
+ * where `lightingMode` has another by now. Rust handoff: `SavedSceneLevel` in `shell_state.rs`.
  */
 export interface SavedSceneLevel {
   level: number;
   kind: LitModeKind;
-  brightness: number;
+  /** That kind's payload, as saved beside it. */
+  look: SolidColorPayload | AmbilightPayload | EffectPayload;
 }
 
 /** `ShellState.lightingMode`. Written by Rust alone. */

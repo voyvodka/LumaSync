@@ -12,6 +12,7 @@ import { HUE_LEFT_OUT_REASON, LIGHTING_MODE_STATUS, type HueLeftOutReason } from
 import {
   BOOT_HUE_RETRY_STATE,
   LIGHTING_ORIGIN,
+  LIGHTING_RUNTIME_PHASE,
   USB_HELD_OUT_REASON,
   type ApplyOutputsRequest,
   type ApplyOutputsResult,
@@ -106,7 +107,11 @@ export interface LightingModeOrchestrator {
   lightingMode: LightingModeConfig;
   selectedOutputTargets: HueRuntimeTarget[];
   activeOutputTargets: HueRuntimeTarget[];
+  /** On to the user, and out of this session through no choice of theirs. */
+  missingOutputTargets: HueRuntimeTarget[];
   isModeTransitioning: boolean;
+  /** Any change is on its way, a launch's or another window's too. */
+  isChanging: boolean;
   stopFailedNotice: HueRuntimeTarget[] | null;
   startFailedNotice: CaptureFailureNotice | null;
   /** The permission came back: the permission notice, a condition, is no longer true. */
@@ -246,6 +251,7 @@ export function useLightingModeOrchestrator({
 
   const selectedOutputTargets = useMemo(() => snapshot?.selectedTargets ?? [], [snapshot?.selectedTargets]);
   const activeOutputTargets = useMemo(() => snapshot?.activeTargets ?? [], [snapshot?.activeTargets]);
+  const missingOutputTargets = useMemo(() => snapshot?.missingTargets ?? [], [snapshot?.missingTargets]);
 
   const hueHeldOutReason = snapshot?.hueHeldOutReason ?? null;
   const bootHueRetry = snapshot?.bootHueRetry ?? null;
@@ -517,9 +523,11 @@ export function useLightingModeOrchestrator({
     lightingMode,
     selectedOutputTargets,
     activeOutputTargets,
+    missingOutputTargets,
     // This window's own choices only. The snapshot's phase also moves for a
     // settings refresh, and disabling the sliders for one would drop a drag.
     isModeTransitioning: pendingChoices > 0,
+    isChanging: snapshot !== null && snapshot.phase !== LIGHTING_RUNTIME_PHASE.IDLE,
     stopFailedNotice,
     startFailedNotice,
     clearCapturePermissionNotice,

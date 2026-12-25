@@ -144,7 +144,8 @@ export interface ApplyOutputsRequest {
   /** Absent keeps the requested mode; `solid`, `ambilight` and `effect` absent keep the last ones. */
   mode?: LightingModeConfig | null;
   /** Absent keeps the selection. Built from `selectedTargets`: a choice saves only what it changes
-   *  against that, so an output missing from the session is not taken for one turned off. */
+   *  against that, so an output missing from the session is not taken for one turned off. The one
+   *  exception: `selectedTargets` sent as it is while Hue's area is waited for turns Hue off. */
   targets?: HueRuntimeTarget[] | null;
   origin: LightingOrigin;
   /** `mode` is a scene. Absent, a payload of the mode's own kind chooses the user's brightness. */
@@ -165,6 +166,9 @@ export interface LightingRuntimeSnapshot {
   activeTargets: HueRuntimeTarget[];
   /** The selection for this session; a left-out target drops from it, not from what is saved. */
   selectedTargets: HueRuntimeTarget[];
+  /** The outputs the user has on that this session went on without: a strip unplugged, a Hue left out of a
+   *  start. `usb` comes back with the next strip to connect; Hue waits to be turned on. */
+  missingTargets: HueRuntimeTarget[];
   phase: LightingRuntimePhase;
   /** The transaction in flight, or the last one to finish. */
   requestId: number | null;

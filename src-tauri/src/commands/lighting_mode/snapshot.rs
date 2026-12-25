@@ -10,7 +10,8 @@ use log::warn;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
-use super::outputs::LightingOutcome;
+use super::outputs::{LightingIntent, LightingOutcome};
+use super::tuning::{LightingTuning, StoredTuning};
 use super::{LightingModeConfig, LightingModeKind, LightingRuntimeState};
 
 /// `LIGHTING_EVENTS.RUNTIME_CHANGED` in `src/shared/contracts/lightingRuntime.ts`.
@@ -135,6 +136,8 @@ pub struct LightingRuntimeSnapshot {
     pub active: bool,
     pub active_targets: Vec<OutputTarget>,
     pub selected_targets: Vec<OutputTarget>,
+    /// The outputs the user has on that this session went on without: unplugged, or left out of a start.
+    pub missing_targets: Vec<OutputTarget>,
     pub phase: LightingPhase,
     pub request_id: Option<u64>,
     pub hue_held_out_reason: Option<HueLeftOutReason>,
@@ -155,6 +158,7 @@ impl Default for LightingRuntimeSnapshot {
             active: false,
             active_targets: Vec::new(),
             selected_targets: Vec::new(),
+            missing_targets: Vec::new(),
             phase: LightingPhase::default(),
             request_id: None,
             hue_held_out_reason: None,
@@ -167,6 +171,26 @@ impl Default for LightingRuntimeSnapshot {
 }
 
 impl LightingRuntimeSnapshot {
+    pub(super) fn select(&mut self, intent: &LightingIntent) {
+        self.selected_targets = intent.targets.iter().copied().collect();
+        self.missing_targets = intent.missing.iter().copied().collect();
+    }
+
+    /// The running mode at what the retune store has it run at. `replay` is a retune the lights are
+    /// sent only now: the apply it waited for published the payload from before it.
+    pub(super) fn follow(&mut self, stored: &StoredTuning, replay: Option<&LightingTuning>) {
+        if self.mode.kind == LightingModeKind::Off {
+            return;
+        }
+        if let Some(replay) = replay {
+            replay.show_in(&mut self.mode);
+        }
+        self.mode.level = stored.level;
+        if let Some(brightness) = stored.run_brightness() {
+            self.mode.stamp_brightness(brightness);
+        }
+    }
+
     /// Records `mode` as what runs. `hue_live` is whether the Hue output slot
     /// holds a stream; `hue_unconfirmed` keeps a stream whose stop did not
     /// confirm listed, since the bridge may still count it as its streamer.
@@ -257,6 +281,11 @@ impl LightingSnapshotCell {
         };
         sink.emit_snapshot(&published);
         published
+    }
+
+    /// A change the publish that ends the same turn announces.
+    pub(super) fn amend(&self, change: impl FnOnce(&mut LightingRuntimeSnapshot)) {
+        change(&mut self.lock().snapshot);
     }
 
     /// For retunes: the change lands at once, but at most one emit per

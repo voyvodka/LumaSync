@@ -1,16 +1,18 @@
 //! A scene plays at the user's brightness, or at a level of its own that is this run's alone: never
 //! saved as the user's, back after a restart or a pause, and gone with the next mode or scene.
 
+use std::time::Duration;
+
 use serde_json::{json, Value};
-use tauri::async_runtime::block_on;
+use tauri::async_runtime::{block_on, spawn};
 
 use super::outputs::{
     apply_outputs_with, away_with, drop_local_output, refresh_running_with, tray_request,
     ApplyOutputsRequest, ApplyOutputsResult, AwayEdge, Gone, LightingOrigin, TrayLighting,
 };
 use super::preview_scene::{start_scene_lighting, stop_scene_lighting, SceneLighting};
-use super::snapshot::LightingRuntimeSnapshot;
-use super::test_support::{Rig, RigSetup};
+use super::snapshot::{LightingRuntimeSnapshot, OutputTarget};
+use super::test_support::{Rig, RigSetup, Watchdog};
 use super::tuning::{retune_lighting, LightingTuning, ScenePlay};
 use super::{
     AmbilightPayload, EffectPayload, LightingModeConfig, LightingModeKind, SolidColorPayload,
@@ -68,6 +70,20 @@ fn send(
         scene,
     };
     block_on(apply_outputs_with(&rig.handle(), request)).expect("apply_outputs resolves")
+}
+
+fn outputs(targets: &[&str]) -> ApplyOutputsRequest {
+    ApplyOutputsRequest {
+        mode: None,
+        targets: Some(targets.iter().map(|name| name.to_string()).collect()),
+        origin: LightingOrigin::User,
+        scene: None,
+    }
+}
+
+fn choose_outputs(rig: &Rig, targets: &[&str]) {
+    let chosen = block_on(apply_outputs_with(&rig.handle(), outputs(targets))).unwrap();
+    assert_eq!(chosen.status.code, "OUTPUTS_APPLIED");
 }
 
 fn at(level: f32) -> Option<ScenePlay> {
@@ -242,7 +258,7 @@ fn the_file_holds_the_users_brightness_and_the_level_apart() {
     assert_eq!(saved["ambilight"]["brightness"], json!(YOURS), "{saved}");
     assert_eq!(
         saved["sceneLevel"],
-        json!({ "level": NIGHT, "kind": "solid", "brightness": YOURS })
+        json!({ "level": NIGHT, "kind": "solid", "look": saved["solid"] })
     );
     assert_eq!(saved.get("level"), None, "{saved}");
 }
@@ -269,6 +285,10 @@ fn a_level_left_behind_by_an_older_build_counts_for_nothing() {
 
     let changed_there = relaunched(night(), |mode| mode["kind"] = json!("ambilight"));
     assert_eq!(levels(&changed_there), (Some(YOURS), None, YOURS));
+    drop(changed_there);
+
+    let recoloured_there = relaunched(night(), |mode| mode["solid"]["g"] = json!(200));
+    assert_eq!(levels(&recoloured_there), (Some(YOURS), None, YOURS));
 }
 
 #[test]
@@ -349,6 +369,80 @@ fn a_mode_that_ended_with_its_strip_leaves_the_users_brightness() {
     rig.set_serial_connected(true);
     send(&rig, Some(kind_only(LightingModeKind::Solid)), None);
     assert_eq!(levels(&rig), (Some(YOURS), None, YOURS));
+}
+
+/// The stop of a Hue switched off can take seconds, and the sliders stay live meanwhile.
+#[test]
+fn a_dim_while_an_output_change_finishes_is_what_the_windows_are_told() {
+    let _watchdog = Watchdog::arm(
+        "a_dim_while_an_output_change_finishes_is_what_the_windows_are_told",
+        Duration::from_secs(20),
+    );
+    let rig = dimmed();
+    choose_outputs(&rig, &["usb", "hue"]);
+    send(&rig, Some(solid(NIGHT)), at(NIGHT));
+    let gate = rig.hue.hold_stops();
+    let handle = rig.handle();
+    let hue_off = spawn(async move { apply_outputs_with(&handle, outputs(&["usb"])).await });
+    while rig.hue.stops_entered() == 0 {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+
+    let mut dimmed = colour(0.2);
+    dimmed.g = 40;
+    let tuning = LightingTuning {
+        solid: Some(dimmed.clone()),
+        ..LightingTuning::default()
+    };
+    let retuned = block_on(retune_lighting(rig.handle(), tuning)).unwrap();
+    assert_eq!(retuned.status.code, "RETUNE_DEFERRED");
+    gate.add_permits(1);
+    let done = block_on(hue_off).unwrap().unwrap();
+
+    assert_eq!(done.snapshot.active_targets, vec![OutputTarget::Usb]);
+    assert_eq!(levels(&rig), (Some(0.2), Some(0.2), YOURS));
+    assert_eq!(snapshot(&rig).mode.solid, Some(dimmed));
+
+    // What a refusal puts back is what ran, the dim included.
+    rig.set_serial_connected(false);
+    let refused = send(&rig, Some(kind_only(LightingModeKind::Ambilight)), None);
+    assert_eq!(refused.status.code, "OUTPUTS_REFUSED");
+    assert_eq!(levels(&rig), (Some(0.2), Some(0.2), YOURS));
+}
+
+/// Ambilight still runs while the night light waits its turn. Asked for again by its kind, it answers
+/// that choice rather than going on from it.
+#[test]
+fn the_running_mode_asked_for_over_a_scene_still_on_its_way_is_at_the_users_brightness() {
+    let _watchdog = Watchdog::arm(
+        "the_running_mode_asked_for_over_a_scene_still_on_its_way_is_at_the_users_brightness",
+        Duration::from_secs(20),
+    );
+    let rig = dimmed();
+    let gate = rig.hue.hold_starts();
+    let handle = rig.handle();
+    let night = ApplyOutputsRequest {
+        mode: Some(solid(NIGHT)),
+        scene: at(NIGHT),
+        ..outputs(&["usb", "hue"])
+    };
+    let night = spawn(async move { apply_outputs_with(&handle, night).await });
+    while rig.hue.starts_entered() == 0 {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let handle = rig.handle();
+    let back = spawn(async move {
+        let request = tray_request(TrayLighting::Ambilight);
+        apply_outputs_with(&handle, request).await
+    });
+    std::thread::sleep(Duration::from_millis(50));
+    gate.add_permits(4);
+    block_on(night).unwrap().unwrap();
+    block_on(back).unwrap().unwrap();
+
+    assert_eq!(snapshot(&rig).mode.kind, LightingModeKind::Ambilight);
+    assert_eq!(levels(&rig), (Some(YOURS), None, YOURS));
+    assert_eq!(rig.saved("lightingMode").unwrap().get("sceneLevel"), None);
 }
 
 /// An effect's brightness runs through another cell than its look.

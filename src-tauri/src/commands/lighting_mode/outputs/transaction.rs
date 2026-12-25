@@ -857,7 +857,9 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                     self.drop_target(OutputTarget::Usb);
                 } else {
                     // `usb` is only a fresh install's default then: no strip is missing.
-                    self.state.outputs.update_intent(LightingIntent::miss_usb);
+                    self.state
+                        .outputs
+                        .update_intent(|intent| intent.miss(OutputTarget::Usb));
                 }
                 if !gate_absorbed {
                     if self.superseded() {
@@ -1118,12 +1120,9 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     /// `target` did not run: it leaves this session's selection, never the saved one.
     fn drop_target(&mut self, target: OutputTarget) {
         self.outcome.dropped_targets.push(target);
-        self.state.outputs.update_intent(|intent| match target {
-            OutputTarget::Usb => intent.miss_usb(),
-            OutputTarget::Hue => {
-                intent.targets.remove(&target);
-            }
-        });
+        self.state
+            .outputs
+            .update_intent(|intent| intent.miss(target));
     }
 
     /// A refused choice ended the level on arrival, and what it would have replaced still runs at it.
@@ -1248,9 +1247,14 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         })
         .await
         .unwrap_or(None);
+        let landed = |stored: &StoredTuning, replay: Option<&LightingTuning>| {
+            self.state
+                .snapshot
+                .amend(|snapshot| snapshot.follow(stored, replay));
+        };
         self.state
             .tuning
-            .commit(accepting, self.applied_generation, self.carried)
+            .commit(accepting, self.applied_generation, self.carried, landed)
             .await;
     }
 
@@ -1341,7 +1345,6 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     }
 
     fn finish(self, ending: Ending) -> ApplyOutputsResult {
-        let refused = matches!(ending, Ending::Refused(_) | Ending::CalibrationRequired);
         let status = match ending {
             Ending::Superseded => outputs_status(
                 "OUTPUTS_SUPERSEDED",
@@ -1401,7 +1404,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 status: status.clone(),
                 outcome: self.outcome.clone(),
             });
-            let stored = self.state.tuning.stored();
+            let tuning = &self.state.tuning;
             let ended_by_unplug = self.outcome.mode_ended
                 && !self.waits_for_sink
                 && matches!(
@@ -1413,22 +1416,16 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 );
             self.state.snapshot.publish(self.app, |snapshot| {
                 // A Hue stop after the last apply changed what is driven.
-                let mut mode = snapshot.mode.clone();
-                if refused && mode.kind != LightingModeKind::Off {
-                    // The refused apply published the running mode's own copy, from before any dim.
-                    mode.level = stored.level;
-                    if let Some(brightness) = stored.run_brightness() {
-                        mode.stamp_brightness(brightness);
-                    }
-                }
+                let mode = snapshot.mode.clone();
                 snapshot.set_running(&mode, hue_live, hue_unconfirmed);
                 // Off carries no payload: the user's value says what a lit mode would run at.
-                if let Some(brightness) = stored.brightness {
+                // Read here, or a dim since would be written over.
+                if let Some(brightness) = tuning.brightness() {
                     snapshot.brightness = brightness;
                 }
                 snapshot.phase = LightingPhase::Idle;
                 snapshot.request_id = Some(ticket);
-                snapshot.selected_targets = intent.targets.iter().copied().collect();
+                snapshot.select(&intent);
                 if let Some(held_out) = held_out {
                     snapshot.hue_held_out_reason = held_out;
                 }
@@ -1561,10 +1558,13 @@ async fn apply_outputs_saving<R: Runtime>(
 
     let persisted = shell_state::persisted(app);
     let running_kind = state.snapshot.read().mode.kind;
-    let (ticket, targets_to_save) =
-        state
-            .outputs
-            .record_arrival(&request, running_kind, persisted.as_ref(), save);
+    let Arrival {
+        ticket,
+        to_save,
+        runs_already,
+    } = state
+        .outputs
+        .record_arrival(&request, running_kind, persisted.as_ref(), save);
     // After the ticket: a launch restore still running sets its wait, then looks for a newer one.
     answer_boot_waits(
         app,
@@ -1584,9 +1584,7 @@ async fn apply_outputs_saving<R: Runtime>(
             // A payload of the chosen kind chose the brightness too, unless it is a scene's; the kind
             // alone keeps the user's.
             let brightness = mode.chosen_brightness();
-            let started_again = brightness.is_none()
-                && mode.kind == running_kind
-                && mode.kind != LightingModeKind::Off;
+            let started_again = brightness.is_none() && runs_already;
             let level = match request.scene {
                 Some(scene) => Some(scene.level()),
                 // The running mode asked for once more, after its capture or worker died.
@@ -1634,8 +1632,8 @@ async fn apply_outputs_saving<R: Runtime>(
     }
     if request.origin == LightingOrigin::Boot {
         // The launch's answer about the strip, whichever of the two came first.
-        let refused =
-            state.outputs.usb_refused.load(Ordering::SeqCst) && state.outputs.intent().usb_missing;
+        let refused = state.outputs.usb_refused.load(Ordering::SeqCst)
+            && state.outputs.intent().missing.contains(&OutputTarget::Usb);
         let unasked = state.outputs.unasked_output();
         state.snapshot.publish(app, |snapshot| {
             snapshot.usb_held_out_reason =
@@ -1651,7 +1649,7 @@ async fn apply_outputs_saving<R: Runtime>(
             snapshot.usb_held_out_reason = unasked;
         });
     }
-    if let Some(targets) = targets_to_save {
+    if let Some(targets) = to_save {
         let _ = blocking(app, move |app| {
             persist_targets(app, &targets);
             Ok(())
@@ -1713,7 +1711,7 @@ async fn take_out_local_output<R: Runtime>(
     let Some((ticket, previous)) = state.outputs.admit_drop(&running, hue_to_join) else {
         // A re-apply can meet the dead port first and take `usb` out itself; the reason comes here.
         let out_already = running.mode.kind != LightingModeKind::Off
-            && state.outputs.intent().usb_missing
+            && state.outputs.intent().missing.contains(&OutputTarget::Usb)
             && running.usb_held_out_reason.is_none();
         if gone == Gone::Unplugged && out_already {
             state.snapshot.publish(app, |snapshot| {

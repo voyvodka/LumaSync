@@ -47,8 +47,8 @@ let requestId = 0;
 let selection: HueRuntimeTarget[] | null = null;
 let heldOut: HueLeftOutReason | null = null;
 let usbHeldOut: UsbHeldOutReason | null = null;
-/** `LightingIntent::usb_missing`: `usb` left the session with its output, not by a choice. */
-let usbMissing = false;
+/** `LightingIntent::missing`: left the session through no choice of the user's. */
+let missing: HueRuntimeTarget[] = [];
 /** `OutputsState::unasked_output`: a local output came back by itself, with `usb` not chosen since. */
 let unasked = false;
 /** The newest choice's answer, which every later snapshot carries. */
@@ -57,6 +57,10 @@ let lastOutcome: LightingOutcome | null = null;
 let shared: number | null = null;
 /** As Rust's `StoredTuning.level`: the running scene's own, which the user's brightness never becomes. */
 let sceneLevel: number | null = null;
+
+function miss(target: HueRuntimeTarget): void {
+  if (!missing.includes(target)) missing = OUTPUT_TARGETS.filter((each) => each === target || missing.includes(each));
+}
 
 /** The brightness `mode` chose: its own kind's payload, when it carries one. */
 function chosenBrightness(mode: LightingModeConfig | null | undefined): number | undefined {
@@ -105,6 +109,7 @@ function snapshot(): LightingRuntimeSnapshot {
     active: mode.kind !== "off",
     activeTargets: mode.kind === "off" ? [] : targets.filter((t) => t !== "hue" || hue.streaming),
     selectedTargets: selection ?? savedTargets(),
+    missingTargets: [...missing],
     phase: "idle",
     requestId: requestId || null,
     hueHeldOutReason: heldOut,
@@ -230,7 +235,7 @@ export function dropLocalOutput(gone: "unplugged" | "released"): void {
     if (gone === "unplugged") usbHeldOut = USB_HELD_OUT_REASON.UNPLUGGED_LIGHTS_OFF;
   } else {
     selection = rest;
-    usbMissing = true;
+    miss("usb");
     if (running) {
       mutate((w) => {
         w.lighting.mode = { ...w.lighting.mode, targets: rest };
@@ -245,7 +250,7 @@ export function dropLocalOutput(gone: "unplugged" | "released"): void {
 export function refuseLocalOutput(): void {
   const run = selection ?? savedTargets();
   if (!run.includes("usb") && run.length > 0) return;
-  usbMissing = true;
+  miss("usb");
   usbHeldOut = USB_HELD_OUT_REASON.PORT_REFUSED;
   const rest = run.filter((target) => target !== "usb");
   selection = rest.length === 0 && getWorld().shellState?.lastHueAreaId ? ["hue"] : rest;
@@ -257,8 +262,8 @@ export function refuseLocalOutput(): void {
 export function localOutputConnected(): void {
   usbHeldOut = null;
   unasked = true;
-  if (usbMissing) {
-    usbMissing = false;
+  if (missing.includes("usb")) {
+    missing = missing.filter((target) => target !== "usb");
     selection = OUTPUT_TARGETS.filter((target) => target === "usb" || selection?.includes(target));
     const run = selection;
     if (getWorld().lighting.mode.kind !== "off") {
@@ -311,7 +316,7 @@ export const lightingRuntimeHandlers = {
       const before = selection ?? savedTargets();
       const next = [...request.targets];
       selection = next;
-      if (next.includes("usb") !== before.includes("usb")) usbMissing = false;
+      missing = missing.filter((target) => next.includes(target) === before.includes(target));
       if (next.includes("usb")) unasked = false;
       if (choice) {
         // Only what the request changes against the session is the user's (`SaveTargets::Changes`).
@@ -370,13 +375,14 @@ export const lightingRuntimeHandlers = {
         outcome.hueLeftOut = heldOut;
         outcome.droppedTargets = ["hue"];
         selection = run;
+        miss("hue");
         applied = applyLightingMode(payload(run));
       }
       // As Rust's device gate: the mode runs on Hue, and only a strip that was ever added is missing.
       if (applied.status.code === "DEVICE_NOT_CONNECTED" && run.includes("hue") && run.length > 1) {
         run = ["hue"];
         selection = run;
-        usbMissing = true;
+        miss("usb");
         if (stripsOf(getWorld().shellState as ShellState).some((strip) => strip.transport !== null)) {
           outcome.droppedTargets = ["usb"];
         }
@@ -414,7 +420,7 @@ export const lightingRuntimeHandlers = {
         targets: savedTargets(),
         ...(sceneLevel === null || kind === "off"
           ? {}
-          : { sceneLevel: { level: sceneLevel, kind, brightness: sharedBrightness() } }),
+          : { sceneLevel: { level: sceneLevel, kind, look: yours({ solid, ambilight, effect }[kind]) } }),
       });
       // As Rust's persist_mode: a lit choice is also the one the power button brings back.
       if (kind !== "off") patchShellStateAsRust({ lastLitKind: kind });
@@ -570,7 +576,7 @@ export function __resetMockLightingRuntime(): void {
   selection = null;
   heldOut = null;
   usbHeldOut = null;
-  usbMissing = false;
+  missing = [];
   unasked = false;
   lastOutcome = null;
   testRun = 0;

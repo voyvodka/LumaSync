@@ -36,7 +36,7 @@ describe("a scene in the mock", () => {
     expect(playing.brightness).toBe(0.35);
     expect(getWorld().shellState?.lightingMode).toMatchObject({
       solid: { brightness: 0.35 },
-      sceneLevel: { level: 0.12, kind: "solid", brightness: 0.35 },
+      sceneLevel: { level: 0.12, kind: "solid", look: { brightness: 0.35 } },
     });
 
     const next = await apply(film, { level: null });
