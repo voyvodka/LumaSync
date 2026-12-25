@@ -623,6 +623,7 @@ describe("RoomView3D from straight above — the hand", () => {
     const planned = { ...two, imageLayers: [] };
     await view.set({ config: planned }, 50);
     expect(last()!.drawn).toBe(planned);
+    expect(last()!.height).toBe(SIZE.h);
   });
 
   it("takes what stands on a desk round with it under its knob, and says so to the marks", async () => {

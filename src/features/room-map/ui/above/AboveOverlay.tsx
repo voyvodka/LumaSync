@@ -1,4 +1,4 @@
-import { type ComponentProps, type CSSProperties, memo, type ReactNode, useCallback, useRef } from "react";
+import { type ComponentProps, type CSSProperties, memo, type ReactNode, useCallback, useContext, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { toneCss } from "@/features/room-view/model/furnitureModel";
@@ -8,9 +8,11 @@ import { FURNITURE_TONES, type RoomCorner, type RoomMapConfig } from "@/shared/c
 import { cx } from "@/shared/lib/cx";
 import { formatNumber } from "@/shared/lib/formatNumber";
 
-import { placeHeights, placeWallName } from "../../model/aboveLabels";
+import { CHIP_PX, heightBefore, placeHeights, placeWallName } from "../../model/aboveLabels";
 import { type AboveMarks, BEHIND_PX, fannedLights, ringRadius, type StripMark, type UnderMark } from "../../model/aboveMarks";
 import { TV_ANCHOR_OBJECT_ID } from "../../model/objectId";
+import { ROOM_MAP_FOOT_PX } from "../dock/dockGeometry";
+import { WordsFloorContext } from "../objects/selectionLayer";
 import { polePoints } from "../../model/stripWrap";
 import { type AboveFeed, useAboveFrame } from "../../state/useAboveFrame";
 import { AboveGrid, AboveHouse, Outlined, WallBar } from "./AboveHouse";
@@ -97,7 +99,10 @@ export function AboveLayer({ frame, layer, ...rest }: AboveMarksProps & { frame:
   return (
     <div className={styles.overlay} data-testid="room-above" {...layer}>
       <div className={styles.plan} style={{ transform: `translate(${Math.round(frame.x)}px, ${Math.round(frame.y)}px)` }}>
-        <Marks scale={pxPerMetre} held={held} strip={strip} squares={squares.length > 0 ? squares : NO_SQUARES} {...rest} />
+        {/* By context: it changes as the view is moved, which draws none of the marks again. */}
+        <WordsFloorContext.Provider value={frame.height === undefined ? Number.POSITIVE_INFINITY : frame.height - ROOM_MAP_FOOT_PX - Math.round(frame.y)}>
+          <Marks scale={pxPerMetre} held={held} strip={strip} squares={squares.length > 0 ? squares : NO_SQUARES} {...rest} />
+        </WordsFloorContext.Provider>
       </div>
     </div>
   );
@@ -223,13 +228,14 @@ const Marks = memo(function Marks({
           {wallName}
         </span>
       )}
-      {heights.map(({ id, behind, text }) => {
+      {heights.map((strip) => {
+        const { id, behind, text } = strip;
         const at = places.get(id)!;
         const by = !held || !held.ids.includes(id) ? undefined : `translate(${held.dx * scale}px, ${held.dy * scale}px)`;
         return (
-          <span key={id} className={styles.chip} aria-hidden="true" data-above-height={id} style={{ left: at.left, top: at.top, transform: behind ? movedStrip({ id, behind }) : by }}>
+          <Height key={id} id={id} left={at.left} top={at.top} before={heightBefore(strip, scale)} transform={behind ? movedStrip({ id, behind }) : by}>
             {text}
-          </span>
+          </Height>
         );
       })}
       {marks.lights.map((light) => {
@@ -255,6 +261,15 @@ const Marks = memo(function Marks({
     </>
   );
 });
+
+function Height({ id, left, top, before, transform, children }: { id: string; left: number; top: number; before: number; transform: string | undefined; children: string }) {
+  const past = top + CHIP_PX > useContext(WordsFloorContext);
+  return (
+    <span className={styles.chip} aria-hidden="true" data-above-height={id} style={{ left, top: past ? before : top, transform }}>
+      {children}
+    </span>
+  );
+}
 
 function boxPath({ x, y, width, depth, rotation }: UnderMark, scale: number): string {
   const [c, s] = [Math.cos((rotation * Math.PI) / 180), Math.sin((rotation * Math.PI) / 180)];

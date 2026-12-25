@@ -503,6 +503,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       return {
         pxPerMetre: pixelsPerMetre,
         ...planCorner(camera, dims, { width: host.clientWidth, height: host.clientHeight }),
+        height: host.clientHeight,
         drawn: drawnConfig ?? shownConfig,
         // The piece in its handles is drawn by them; what goes round with it only here.
         held: round

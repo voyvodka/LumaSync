@@ -5,11 +5,11 @@ import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
 
 import type { CarryHint as Hint } from "../model/carryHint";
 import styles from "./CarryHint.module.css";
-import { DOCK_BOTTOM_PX, DOCK_HEIGHT_PX } from "./dock/dockGeometry";
+import { DOCK_LINE_BOTTOM_PX } from "./dock/dockGeometry";
 import { IS_MAC } from "./keyCaps";
 
 // Over the dock, by the card the keys act on, rather than under the top bar across the room.
-const SLOT = { "--carry-hint-bottom": `${DOCK_BOTTOM_PX + DOCK_HEIGHT_PX + 10}px` } as CSSProperties;
+const SLOT = { "--carry-hint-bottom": `${DOCK_LINE_BOTTOM_PX}px` } as CSSProperties;
 
 export function CarryHint({ hint, free = false }: { hint: Hint | null; free?: boolean }) {
   const { t } = useTranslation();

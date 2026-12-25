@@ -717,6 +717,10 @@ nothing.
   wall it is shown where it lands. The scene's own mark stays off it, since the two
   doubled every line. Its distances (`model/pieceGaps.ts`) are to the wall or the piece it faces on each side,
   past rugs and what it lies over; typing one moves the piece across that way alone.
+  Words keep clear of the view's foot, where the key hint and the dock lie over the room (`ROOM_MAP_FOOT_PX`, given down as
+  `WordsFloorContext`): with no room under the piece its name goes over it, past the knob, and the distance under it into it, and
+  the height of a strip on the front wall stands in the room. The room itself is fitted as before: smaller, it would lose a
+  seventh of its size to a line that is there while something is picked.
 - *The few marks that take the pointer give the room the rest of what is the room's.* The handles, the knob, the distances and
   the notch's marks lie beside the canvas, not in it, so `AboveOverlay` hands it the wheel, opens the piece's own menu, lets
   a drag through while Space is held, and counts as the room for a library card let go. None of them is a button:

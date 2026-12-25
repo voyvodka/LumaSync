@@ -1,4 +1,4 @@
-import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
+import { type PointerEvent as ReactPointerEvent, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
@@ -6,7 +6,8 @@ import { cx } from "@/shared/lib/cx";
 
 import styles from "./SelectionFrame.module.css";
 import { pastSlop, useEscapeCancels } from "./dragIntent";
-import { useSelectionLayer } from "./selectionLayer";
+import { placeName } from "../../model/aboveLabels";
+import { useSelectionLayer, WordsFloorContext } from "./selectionLayer";
 
 /** A side or corner of the frame: which way its handle grows the piece, in the piece's own axes. */
 export type FrameHandle = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
@@ -117,6 +118,7 @@ export function SelectionFrame({
 }: SelectionFrameProps) {
   const { t } = useTranslation();
   const layer = useSelectionLayer();
+  const floor = useContext(WordsFloorContext);
   const frameRef = useRef<HTMLDivElement | null>(null);
   const press = useRef<{ kind: "resize" | "rotate"; handle?: FrameHandle; x: number; y: number; middle: { x: number; y: number }; moved: boolean } | null>(null);
   // The handles a resize began with stay until it ends: one that made the piece thin took its own away.
@@ -236,7 +238,7 @@ export function SelectionFrame({
           className={styles.label}
           style={{
             left: left + width / 2,
-            top: top + height / 2 + coveredHalfY + 8 * scale,
+            top: placeName({ cy: top + height / 2, halfY: coveredHalfY, knob: onRotateMove ? { half: height / 2, turn: rotation } : null }, floor).top,
             transform: `translate(-50%, 0) scale(${scale})`,
           }}
         >

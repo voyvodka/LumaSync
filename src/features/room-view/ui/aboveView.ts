@@ -28,6 +28,8 @@ export interface AboveFrame {
   /** The plan's own corner, where the TV wall meets the left one. */
   x: number;
   y: number;
+  /** The view's own, by which what stands at its foot is kept clear of. */
+  height?: number;
   held: AboveHeld | null;
   /** The map the room is drawn from: while a key is held it is built again a few times a second, not at each step. */
   drawn?: RoomMapConfig;

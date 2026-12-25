@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { FurnitureModel } from "@/features/room-view/model/furnitureModel";
@@ -8,6 +8,7 @@ import type { HeldShape } from "@/features/room-view/ui/RoomView3D";
 import type { FurniturePlacement, RoomMapConfig, TvAnchorPlacement } from "@/shared/contracts/roomMap";
 import { formatNumber } from "@/shared/lib/formatNumber";
 
+import { placeName } from "../../model/aboveLabels";
 import { type AboveMarks, BEHIND_PX, type StripMark, type WallMark } from "../../model/aboveMarks";
 import { furnitureObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID } from "../../model/objectId";
 import { atGap, type PieceGap, pieceGaps } from "../../model/pieceGaps";
@@ -16,7 +17,7 @@ import { coveredHalf, type PieceBox, roomBoxOf, slidInside } from "../../model/p
 import { LEAST_SIDE_M, leastSize, SIZE_STEP_M, sizedTo } from "../../model/pieceSizing";
 import { DecimalField } from "../DecimalField";
 import { SelectionFrame } from "../objects/SelectionFrame";
-import { SelectionLayerContext } from "../objects/selectionLayer";
+import { SelectionLayerContext, WordsFloorContext } from "../objects/selectionLayer";
 import { usePieceHandles } from "../objects/usePieceHandles";
 import overlay from "./AboveOverlay.module.css";
 import styles from "./AbovePicked.module.css";
@@ -134,13 +135,14 @@ const heldShape = (to: PieceBox, was: PieceBox, roomWidth: number, roomDepth: nu
 });
 
 const GAP_CHIP = { width: 52, height: 22 };
-/** Clear of the handles, which reach out of the piece, of the knob over it and of its name under it. */
-const CLEAR_PX = { side: 28, end: 32 };
+/** Clear of the handles, which reach out of the piece, of the knob over it and of its name; `inside`, of its own edge. */
+const CLEAR_PX = { side: 28, end: 32, named: 58, inside: 10 };
 
 function Gaps({ config, objectId, box, from, scale, still, onMove, nameOf }: { config: RoomMapConfig; objectId: string; box: PieceBox; from: { x: number; y: number }; scale: number; still: boolean } & Pick<AbovePickedProps, "onMove" | "nameOf">) {
   const { t } = useTranslation();
   const gaps = pieceGaps(config, objectId, box);
   const { hx, hy } = coveredHalf(box);
+  const floor = useContext(WordsFloorContext);
   const free = (gap: PieceGap) => {
     const across = gaps.find(({ side }) => side === { left: "right", right: "left", top: "bottom", bottom: "top" }[gap.side]);
     return gap.metres + (across?.metres ?? 0);
@@ -154,10 +156,16 @@ function Gaps({ config, objectId, box, from, scale, still, onMove, nameOf }: { c
         return { left: Math.min(left, cx - hx * scale - CLEAR_PX.side - GAP_CHIP.width), top };
       case "right":
         return { left: Math.max(left, cx + hx * scale + CLEAR_PX.side), top };
-      case "top":
-        return { left, top: Math.min(top, cy - hy * scale - CLEAR_PX.end - GAP_CHIP.height) };
-      case "bottom":
-        return { left, top: Math.max(top, cy + hy * scale + CLEAR_PX.end) };
+      case "top": {
+        const knob = objectId === TV_ANCHOR_OBJECT_ID ? null : { half: (box.h / 2) * scale, turn: box.r };
+        const { over } = placeName({ cy, halfY: hy * scale, knob }, floor);
+        return { left, top: Math.min(top, cy - hy * scale - (over ? CLEAR_PX.named : CLEAR_PX.end) - GAP_CHIP.height) };
+      }
+      case "bottom": {
+        const under = Math.max(top, cy + hy * scale + CLEAR_PX.end);
+        // With no room for it there it stands in the piece, at the edge it is measured from.
+        return { left, top: under + GAP_CHIP.height <= floor ? under : Math.max(cy + hy * scale - CLEAR_PX.inside - GAP_CHIP.height, cy - GAP_CHIP.height / 2) };
+      }
     }
   };
   return (

@@ -261,6 +261,7 @@ export function FlatRoom(props: FlatRoomProps) {
     pxPerMetre: view.scale,
     x: view.x,
     y: view.y,
+    height: hostRef.current?.clientHeight,
     held: held && { ids: [...held.ids], dx: held.dx, dy: held.dy, turn: 0, pivot: { x: 0, y: 0 } },
     strip: null,
     squares,

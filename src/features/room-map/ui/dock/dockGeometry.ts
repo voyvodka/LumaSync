@@ -5,6 +5,11 @@ import type { FitInsets } from "../../model/flatRoom";
 export const DOCK_HEIGHT_PX = 68;
 /** Its gap from the canvas's bottom edge. */
 export const DOCK_BOTTOM_PX = 12;
+/** Where the line over the dock stands, that names the keys or says what happened. */
+export const DOCK_LINE_BOTTOM_PX = DOCK_BOTTOM_PX + DOCK_HEIGHT_PX + 10;
+const DOCK_LINE_PX = 26;
+/** From the canvas's foot, what words over the room keep clear of: that line, and the dock under it. */
+export const ROOM_MAP_FOOT_PX = DOCK_LINE_BOTTOM_PX + DOCK_LINE_PX + 4;
 /** What a fit keeps the room clear of: the switch and corner row above, the dock below. */
 export const ROOM_MAP_FIT_INSETS: FitInsets = { top: 48, bottom: DOCK_HEIGHT_PX + DOCK_BOTTOM_PX + 8 };
 /** The templates drawer over the dock: a previewed room is fitted above it, not under its cards. */

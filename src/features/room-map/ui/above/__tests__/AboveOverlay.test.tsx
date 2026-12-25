@@ -300,6 +300,44 @@ describe("AbovePicked", () => {
     expect(["left", "right", "top", "bottom"].map((side) => (screen.getByTestId(`gap-${side}`) as HTMLInputElement).value)).toEqual(["2.00", "2.00", "2.00", "1.00"]);
   });
 
+  // At the front wall the key hint and the dock lay over both.
+  it("keeps its name and the distance under it off what stands at the foot of the view", () => {
+    pick();
+    const name = () => screen.getByText(/^furniture-sofa · 1/);
+    const below = () => document.querySelector<HTMLElement>('span[data-gap="bottom"]')!;
+    const at = () => [name().style.top, below().style.top];
+    const far = at();
+    // It ends 330 px down the view, and the words over the dock begin 120 px from its foot.
+    show({ ...FRAME, height: 600 });
+    expect(at()).toEqual(far);
+    expect(far[0]).toBe("308px");
+    show({ ...FRAME, height: 480 });
+    expect(at()).toEqual(["308px", "268px"]);
+    show({ ...FRAME, height: 470 });
+    expect(at()).toEqual(["146px", "268px"]);
+    // Turned right round, its knob is no longer in the way there.
+    cleanup();
+    pick({ furniture: [{ ...SOFA, rotation: 180 }] });
+    show({ ...FRAME, height: 470 });
+    expect(name().style.top).toBe("174px");
+    // Over it, the name has the distance there move up.
+    cleanup();
+    pick({ furniture: [{ ...SOFA, y: 0.9 }] });
+    const above = () => document.querySelector<HTMLElement>('span[data-gap="top"]')!.style.top;
+    expect(above()).toBe("34px");
+    show({ ...FRAME, height: 360 });
+    expect([name().style.top, above()]).toEqual(["36px", "10px"]);
+  });
+
+  it("has the height of a strip on the front wall past that wall, and in the room where the view's foot is there", () => {
+    draw({ usbStrips: [{ ...STRIP, startY: 3.99, endY: 3.99 }] });
+    const top = () => document.querySelector<HTMLElement>('[data-above-height="usb-s"]')!.style.top;
+    show({ ...FRAME, height: 620 });
+    expect(top()).toBe("414px");
+    show({ ...FRAME, height: 540 });
+    expect(top()).toBe("370px");
+  });
+
   it("moves it by a distance typed, and names what that is to", () => {
     pick({ furniture: [SOFA, { ...SOFA, id: "t", x: 0.5, width: 0.5 }] });
     const field = screen.getByRole("spinbutton", { name: "roomMap:above.toPiece furniture-t" });
