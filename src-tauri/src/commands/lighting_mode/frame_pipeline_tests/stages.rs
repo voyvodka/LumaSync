@@ -1,6 +1,9 @@
 //! A stage for every light, whatever the light is: strips, a bulb, walls of panels, Hue.
 
+use super::super::config::{EffectColor, EffectDirection, EffectId, PaletteId, DEFAULT_EFFECT};
+use super::super::effects::EffectDraw;
 use super::*;
+use crate::commands::led_output::correction::light_of_codes;
 
 /// A light of `across` by `down` zones spread over the whole screen, each with a window of its own.
 fn panels(across: u16, down: u16) -> StageConfig {
@@ -43,15 +46,23 @@ fn pipeline(
     stages: Vec<StageConfig>,
     hue_channels: Option<Vec<HueAreaChannel>>,
 ) -> AmbilightFramePipeline {
+    playing(stages, hue_channels, None)
+}
+
+fn playing(
+    stages: Vec<StageConfig>,
+    hue_channels: Option<Vec<HueAreaChannel>>,
+    effect: Option<EffectDraw>,
+) -> AmbilightFramePipeline {
     AmbilightFramePipeline::new(FramePipelineConfig {
         stages,
-        scene_enabled: true,
+        scene_enabled: effect.is_none(),
         hue_channels,
         room_geometry: RoomGeometryLive::new(None),
-        black_border_detection: true,
+        black_border_detection: effect.is_none(),
         color_correction: color_correction(),
         painted: false,
-        effect: None,
+        effect,
     })
 }
 
@@ -163,6 +174,68 @@ fn ten_lights_allocate_nothing_a_picture() {
             }
         }
     }
+}
+
+/// A wave that rises, over a strip along the bottom, one down both sides and a wall of two panels, one
+/// above the other. By hand: once through the palette and back from the lowest light to the highest is
+/// red, blue, red. The bottom is the low end, red; the sides start at the top, red, and pass the middle,
+/// blue; the panels stand at a quarter and at three quarters, both halfway to blue. Along the bottom
+/// alone the wave has nowhere to rise: its middle, blue.
+#[test]
+fn an_effect_is_one_field_over_every_light() {
+    let rising = || EffectDraw {
+        live: Arc::new(Mutex::new(EffectPayload {
+            id: EffectId::Wave,
+            direction: Some(EffectDirection::BottomToTop),
+            palette: Some(PaletteId::Custom),
+            colors: Some(vec![
+                EffectColor { r: 255, g: 0, b: 0 },
+                EffectColor { r: 0, g: 0, b: 255 },
+            ]),
+            // 0.6 + (1 - size) * 2.4 is one time through.
+            size: Some(1.0 - 0.4 / 2.4),
+            ..DEFAULT_EFFECT
+        })),
+        clock: Default::default(),
+    };
+    let drawn = |lights: Vec<StageConfig>| {
+        let count = lights.len();
+        let mut run = playing(lights, None, Some(rising()));
+        let (tick, now) = (CapturedFrame::new(1, 1, vec![[0; 3]]), Instant::now());
+        run.sample(&tick);
+        run.analyze(&tick, settings(Duration::ZERO), now);
+        run.advance(now);
+        (0..count)
+            .map(|i| run.strip(i).to_vec())
+            .collect::<Vec<_>>()
+    };
+    let of = |codes: [f32; 3]| Oklab::of_light(light_of_codes(codes));
+    let (red, blue) = (of([255.0, 0.0, 0.0]), of([0.0, 0.0, 255.0]));
+    // OKLCh (0.628, 0.258, 29°) and (0.452, 0.313, 264°), the short way: (0.540, 0.286, 327°).
+    let halfway = of([186.0, 0.0, 194.0]);
+    let is = |shown: &[Oklab], wanted: &[Oklab]| {
+        assert_eq!(shown.len(), wanted.len());
+        for (at, (Oklab(shown), Oklab(wanted))) in shown.iter().zip(wanted).enumerate() {
+            let off = (0..3).map(|c| (shown[c] - wanted[c]).abs());
+            assert!(
+                off.fold(0.0, f32::max) < 0.005,
+                "zone {at}: {shown:?}, not {wanted:?}"
+            );
+        }
+    };
+
+    let bottom = || stage(&calibration(0, 0, 6, 0));
+    let alone = drawn(vec![bottom()]);
+    is(&alone[0], &[blue; 6]);
+
+    let both = drawn(vec![
+        bottom(),
+        stage(&calibration(0, 3, 0, 3)),
+        panels(1, 2),
+    ]);
+    is(&both[0], &[red; 6]);
+    is(&both[1], &[red, blue, red, red, blue, red]);
+    is(&both[2], &[halfway; 2]);
 }
 
 /// Four strips, six lights on the screen and Hue: what a picture and a step between two pictures cost.

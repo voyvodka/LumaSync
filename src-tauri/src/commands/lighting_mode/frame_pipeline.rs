@@ -11,14 +11,14 @@ use std::time::{Duration, Instant};
 
 use log::info;
 
-use super::effects::{EffectDraw, EffectStage};
+use super::effects::{EffectDraw, EffectStage, Places};
 use super::live::{AmbilightLiveSettings, RoomGeometryLive};
 use super::sampling::{hue_sample_table, BlackBorderCache, FrameSampler, HueSampleTable};
 use super::smoothing::{Pace, SMOOTHING_REFERENCE_INTERVAL};
 use crate::commands::ambilight_capture::CapturedFrame;
 use crate::commands::ambilight_scene::{LightSetState, LightTopology, SceneAnalyzer};
 use crate::commands::hue::frame::{HueAreaChannel, HueRgb};
-use crate::commands::led_calibration::{LedCalibrationConfig, LedSegmentCounts, StripShape};
+use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::correction::light_of_codes;
 use crate::commands::led_output::correction::oklab::Oklab;
 use crate::commands::led_output::{ColorCorrectionConfig, EncoderPlan};
@@ -414,46 +414,31 @@ impl AmbilightFramePipeline {
             self.room_generation = generation;
             effect.invalidate();
         }
-        // The first strip only, until the effect engine draws per strip.
-        let no_strip;
-        let (sequence, shape) = match &self.stages[0].reads {
+        let hue = self.hue;
+        let channels = self.hue_channels.as_deref().unwrap_or_default();
+        let stages = self.stages.iter().enumerate();
+        let places = stages.map(|(at, stage)| match &stage.reads {
+            _ if at == hue => Places::Hue(channels),
             Reads::Strip {
                 sequence, shape, ..
-            } => (&sequence[..], shape),
-            Reads::Points { .. } => {
-                no_strip = StripShape {
-                    counts: LedSegmentCounts {
-                        top: 0,
-                        right: 0,
-                        bottom: 0,
-                        left: 0,
-                    },
-                    bottom_missing: 0,
-                };
-                (&[][..], &no_strip)
-            }
-        };
-        let drawn = effect.draw(
-            now,
-            sequence,
-            shape,
-            self.hue_channels.as_deref(),
-            geometry.as_ref(),
-        );
-        if !drawn.strip.is_empty() {
-            light_of_all(drawn.strip, &mut self.effect_light);
-            let smoother = &mut self.stages[0].smoother;
-            smoother.aim(&self.effect_light, Pace::AtOnce, 0.0, Duration::ZERO);
-        }
-        if self
-            .hue_channels
-            .as_deref()
-            .is_some_and(|channels| channels.len() == drawn.hue.len() && !channels.is_empty())
-        {
-            light_of_all(drawn.hue, &mut self.effect_light);
-            let pace = Pace::steady(EFFECT_HUE_ALPHA);
-            let smoother = &mut self.stages[self.hue].smoother;
-            smoother.aim(&self.effect_light, pace, 0.0, Duration::ZERO);
+            } => Places::Strip(sequence, shape),
+            Reads::Points { points, .. } => Places::Screen(points),
+        });
+        let drawn = effect.draw(now, places, geometry.as_ref());
+        for (at, (stage, codes)) in self.stages.iter_mut().zip(drawn).enumerate() {
+            light_of_all(codes, &mut self.effect_light);
+            let pace = if at == hue {
+                Pace::steady(EFFECT_HUE_ALPHA)
+            } else {
+                Pace::AtOnce
+            };
+            let (smoother, lights) = (&mut stage.smoother, &self.effect_light);
+            aim(
+                smoother,
+                lights,
+                stage.send_interval,
+                (pace, 0.0, Duration::ZERO),
+            );
         }
     }
 
@@ -527,7 +512,11 @@ impl AmbilightFramePipeline {
     /// what the bridge will actually get — every lamp is raised by one factor until the brightest
     /// shows the floor. docs/architecture/capture-and-pipeline.md ("A few lamps are never all dark")
     fn hold_hue_floor(&mut self) {
-        let Some(floor) = self.effect.as_ref().and_then(EffectStage::hue_wire_floor) else {
+        let Some(floor) = self
+            .effect
+            .as_ref()
+            .and_then(|effect| effect.wire_floor(self.hue))
+        else {
             return;
         };
         let level = self.hue_out.iter().flatten().fold(0.0f32, |a, &c| a.max(c));

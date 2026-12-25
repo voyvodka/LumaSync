@@ -67,9 +67,9 @@ fn push_trace(trace: &mut Option<&mut Vec<&'static str>>, step: &'static str) {
 
 /// The strips an Ambilight run drives beside the mode's own, from the set the apply planned with:
 /// Ambilight on a serial strip only, and never for a test pattern, a preview scene or a latency
-/// run (`borrowed`), which are the mode's strip's alone. An effect draws its first strip only until
-/// the engine draws per strip, and a WLED device beside another is left for when it can be switched
-/// off.
+/// run (`borrowed`), which are the mode's strip's alone. An effect is drawn on every strip it is given
+/// and is given the mode's alone until Solid goes to all of them too, and a WLED device beside another
+/// is left for when it can be switched off.
 fn planned_extras(
     strips: &StripSet,
     next: &LightingModeConfig,
