@@ -194,6 +194,7 @@ function restartHue(): ApplyOutputsResult {
 
   const chosen = selection ?? savedTargets();
   selection = chosen.includes("hue") ? chosen : [...chosen, "hue"];
+  missing = missing.filter((target) => target !== "hue");
   const saved = savedTargets();
   if (!saved.includes("hue")) writeShellStateKey("lastOutputTargets", [...saved, "hue"]);
   heldOut = null;
@@ -214,6 +215,7 @@ function restartHue(): ApplyOutputsResult {
   outcome.hueLeftOut = reason;
   outcome.droppedTargets = ["hue"];
   selection = ["usb"];
+  miss("hue");
   applyLightingMode({ ...running, targets: selection });
   return reply("OUTPUTS_APPLIED_PARTIAL", outcome);
 }

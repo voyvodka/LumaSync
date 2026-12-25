@@ -135,6 +135,13 @@ describe("LightsBar", () => {
     expect(screen.getByRole("switch", { name: "lights:light.hue" })).toBeChecked();
   });
 
+  // The bar is there before the launch has said what is on.
+  it("gives a single light no switch for having been checked first", () => {
+    const { setLights } = bar([strip("checking", false), hue("notSetUp", false)]);
+    setLights([strip("lit"), hue("notSetUp", false)]);
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
   it("moves focus to what takes the place of a switch", () => {
     const { setLights } = bar([strip("lit"), hue("lit")]);
     screen.getByTestId("light-switch-strip-1").focus();

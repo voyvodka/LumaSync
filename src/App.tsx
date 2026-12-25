@@ -512,6 +512,7 @@ function Shell() {
   const stripOffHidden = usePreference("hideStripOffNotice");
   const lights = useShellLights({
     bootstrapDone,
+    selectionKnown: lightingRestored || selectedOutputTargets.length > 0,
     strips,
     localSink,
     localKnown: localSinkSeen || Boolean(lastSuccessfulPort) || (savedWledSink ?? null) !== null,

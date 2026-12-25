@@ -22,6 +22,7 @@ const wled: LedStrip = {
 
 const input: ShellLightsInput = {
   bootstrapDone: true,
+  selectionKnown: true,
   strips: [serial],
   localSink: { transport: "serial", id: "COM3" },
   localKnown: true,
@@ -59,6 +60,13 @@ describe("useShellLights", () => {
   it("names the strip that is connected, not the first one saved", () => {
     const sink = { transport: "wled", id: "10.0.0.2" } as const;
     expect(strip({ strips: [serial, wled], localSink: sink })).toMatchObject({ id: "strip-2", kind: "wled", name: "Shelf", state: "lit" });
+  });
+
+  // Both read "Off" with a switch that worked, and one press saved the other light as off.
+  it("is checking until the launch has said which outputs are chosen", () => {
+    const early = { selectionKnown: false, selectedTargets: [], activeTargets: [] };
+    expect(strip(early)?.state).toBe("checking");
+    expect(hue({ ...early, huePaired: true, hue: { ...input.hue, configured: true, reachable: true } })?.state).toBe("checking");
   });
 
   // Rust opens the port a moment after it is listed, and settles it for two seconds.

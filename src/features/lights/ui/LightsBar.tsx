@@ -148,8 +148,9 @@ function LightCell({ light, lights, rated, onLeave }: LightCellProps) {
   const control = lightSwitch(light, lights);
   // The only light there is: turning it off is what the power button does. One found off has its switch,
   // which stays while the bar does: gone under the press that used it, it read as a stall.
-  const [wasOff, setWasOff] = useState(!light.on);
-  if (!light.on && !wasOff) setWasOff(true);
+  const isOff = !light.on && light.state !== LIGHT_STATE.CHECKING;
+  const [wasOff, setWasOff] = useState(isOff);
+  if (isOff && !wasOff) setWasOff(true);
   const toggle = control !== null && (lights.length > 1 || wasOff);
   const leadsOn = view.tone === "fault";
   const focus = useKeptFocus<HTMLDivElement>(`${leadsOn}:${toggle}`);

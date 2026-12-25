@@ -184,6 +184,10 @@ not read, so a press that changed nothing changed nothing on screen either:
   alone was told on every start that a strip they never had is not connected. It leaves the session
   without a word then, and a first Hue setup selects Hue alone (`useHueTargetAutoAdd`).
 
+**The outputs a request asks for are in the snapshot as it arrives** (`selectedTargets`), before its turn waits for
+a bridge. A window's switch sends that list with one light changed: read from before the request, one press
+saved another light as off. The launch does the same, and until it has spoken a light reads "Checking".
+
 **Every choice's answer rides the snapshot** (`lastOutcome`: request id, origin, status, outcome).
 The tray has no window to read a reply, and the main window never saw the popup's; a tray Ambilight
 without screen recording, or a tray Solid with no LED layout, used to end as a log line and nothing

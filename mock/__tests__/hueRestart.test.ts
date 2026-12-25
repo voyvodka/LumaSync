@@ -54,5 +54,11 @@ describe("restart_hue_output", () => {
     expect(result.outcome.hueLeftOut).toBe("auth");
     expect(result.snapshot.activeTargets).toEqual(["usb"]);
     expect(result.snapshot.hueHeldOutReason).toBe("auth");
+    expect(result.snapshot.missingTargets).toEqual(["hue"]);
+
+    mutate((w) => {
+      w.hue.credentialValid = true;
+    });
+    expect((await restart()).snapshot.missingTargets).toEqual([]);
   });
 });

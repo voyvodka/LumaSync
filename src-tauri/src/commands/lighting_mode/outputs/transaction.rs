@@ -1126,9 +1126,9 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     }
 
     /// A refused choice ended the level on arrival, and what it would have replaced still runs at it.
-    /// A newer choice has said its own by now.
+    /// A newer request that names a mode has said its own by now; one about the outputs has not.
     fn keep_running_level(&self) {
-        if !self.superseded() {
+        if !self.state.outputs.is_said_anew(self.ticket) {
             self.state.tuning.keep_level(self.level_before);
         }
     }
@@ -1635,7 +1635,10 @@ async fn apply_outputs_saving<R: Runtime>(
         let refused = state.outputs.usb_refused.load(Ordering::SeqCst)
             && state.outputs.intent().missing.contains(&OutputTarget::Usb);
         let unasked = state.outputs.unasked_output();
+        let intent = state.outputs.intent();
         state.snapshot.publish(app, |snapshot| {
+            // Before the bridge is waited for: a switch sends what is selected here, one light changed.
+            snapshot.select(&intent);
             snapshot.usb_held_out_reason =
                 refused.then_some(UsbHeldOutReason::PortRefused).or(unasked);
         });
@@ -1644,7 +1647,9 @@ async fn apply_outputs_saving<R: Runtime>(
         // A new choice answers "is Hue in the mode" afresh, and "is the strip". A mode picked for the
         // other lights says nothing about a strip that waits with `usb` off.
         let unasked = state.outputs.unasked_output();
+        let intent = state.outputs.intent();
         state.snapshot.publish(app, |snapshot| {
+            snapshot.select(&intent);
             snapshot.hue_held_out_reason = None;
             snapshot.usb_held_out_reason = unasked;
         });

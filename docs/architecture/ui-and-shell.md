@@ -214,7 +214,7 @@ line included: the spaces between the blocks give way first.
   unless it is found switched off: then its switch is the only way to light it from here. Without any
   light there is no bar. From three on they no longer fit beside each other: one line names the first in
   trouble, else a chosen one still on its way, and opens the list; a long name gives way there, never the
-  word. Stats for nerds put the rate beside the first lit one.
+  word. Live stats put the rate beside the first lit one.
 - **With nothing to light, the stage names the user's own light** (`lightToFix`) and opens its page, in
   both windows. "No lights connected yet · Add a light" is for a user without any: it was said to one
   whose only strip had been pulled out, and it stayed after the notice that explained the dark had gone.

@@ -17,6 +17,8 @@ import { sameLights } from "./lights";
 
 export interface ShellLightsInput {
   bootstrapDone: boolean;
+  /** Whether the launch has said which outputs are chosen: an empty list before that is no choice. */
+  selectionKnown: boolean;
   strips: readonly LedStrip[];
   localSink: LocalSink | null;
   /** A strip or WLED device was ever added, or connected this session. */
@@ -47,7 +49,8 @@ const isOn = (strip: LedStrip, sink: LocalSink) =>
  * each is driven at a time. Nothing past this hook counts on that.
  */
 export function useShellLights(input: ShellLightsInput): readonly Light[] {
-  const { bootstrapDone, strips, localSink, ports, hue } = input;
+  const { strips, localSink, ports, hue } = input;
+  const settled = input.bootstrapDone && input.selectionKnown;
   const strip = (localSink && strips.find((saved) => isOn(saved, localSink))) ?? primaryStrip(strips);
   const savedPort = strip?.transport?.kind === "serial" ? strip.transport.portName : null;
   const reached = useLocalOutputs(({ snapshot }): "trying" | "failed" | "refused" | null => {
@@ -68,7 +71,7 @@ export function useShellLights(input: ShellLightsInput): readonly Light[] {
         id: strip?.id ?? "strip",
         name: strip?.name ?? null,
         transport: strip?.transport?.kind ?? null,
-        settled: bootstrapDone,
+        settled,
         known: input.localKnown || (strip !== undefined && strip.transport !== null),
         sink: localSink,
         restoring: reached === "refused" ? null : reached,
@@ -84,7 +87,7 @@ export function useShellLights(input: ShellLightsInput): readonly Light[] {
       {
         id: "hue",
         name: null,
-        settled: bootstrapDone,
+        settled,
         paired: input.huePaired || hue.configured,
         configured: hue.configured,
         reachable: hue.reachable,
