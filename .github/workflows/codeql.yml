@@ -4,10 +4,10 @@ on:
   push:
     branches:
       - main
-      - 'release/**'
   pull_request:
     branches:
       - main
+    types: [opened, synchronize, reopened, ready_for_review]
   schedule:
     - cron: '30 6 * * 1'
 
@@ -33,8 +33,9 @@ jobs:
       matrix:
         # The job name renders as `Analyze (<language>)`, and
         # `Analyze (javascript-typescript)` is a required status context. Keep
-        # that entry spelled exactly so; the other two are not required.
-        language: [javascript-typescript, rust, actions]
+        # that entry spelled exactly so; the other two are not required. Rust, the
+        # slow one, waits until a draft is marked ready.
+        language: ${{ fromJSON(github.event.pull_request.draft && '["javascript-typescript","actions"]' || '["javascript-typescript","rust","actions"]') }}
 
     steps:
       - name: Checkout

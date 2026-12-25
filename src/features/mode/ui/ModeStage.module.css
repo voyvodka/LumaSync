@@ -24,6 +24,9 @@
     flex-direction: column;
     align-items: center;
     gap: 8px;
+    /* Placed at the middle, it is offered only the half to its right, and broke its one line there. */
+    width: max-content;
+    max-width: 100%;
     transform: translate(-50%, -50%);
     animation: dormant-in var(--lm-dur-base) var(--lm-ease-out) var(--lm-dur-follow) backwards;
   }

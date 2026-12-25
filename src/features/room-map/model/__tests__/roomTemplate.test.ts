@@ -17,8 +17,8 @@ import { newStripPlace } from "../newStripPlace";
 import { keepStripInside } from "../pieceGeometry";
 import { resizeRoom } from "../roomResize";
 import { applyRoomTemplate, isRoomMapEmpty, isRoomWorkedOn } from "../roomTemplate";
-import { ROOM_TEMPLATES } from "../roomTemplates";
 import { isCubeZone, zoneEdge } from "../zoneCube";
+import { EVERY_ROOM } from "./fixtures/showroom";
 
 const PORT = "/dev/cu.usbserial-1420";
 
@@ -285,7 +285,7 @@ describe("isRoomWorkedOn", () => {
 
   it("reads every template as untouched, laid over a furnished room with lights and a strip", () => {
     const current = map({ furniture: [BED], usbStrips: [strip({ portName: PORT })], hueChannels: [{ channelIndex: 0, x: 1, y: 1, z: 0 }] });
-    for (const template of ROOM_TEMPLATES) {
+    for (const template of EVERY_ROOM) {
       const next = applyRoomTemplate(current, template.config());
       expect(next.laidOut).toEqual({ template: template.id });
       expect(isRoomWorkedOn(next, undefined, [])).toBe(false);

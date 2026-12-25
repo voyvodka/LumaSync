@@ -591,6 +591,10 @@ fn a_strip_a_refresh_went_on_without_is_asked_once_more() {
     wait_until("the outputs say so", || {
         rig.state().snapshot.read().selected_targets == [Usb, Hue]
     });
+    // What runs is set before the log is told of it.
+    wait_until("the log has the second try", || {
+        rig.log.seq_of("mode:ambilight:usb,hue").is_some()
+    });
     // From the log: on a slow machine the second try is over before the refresh's result can be read.
     let hue_alone = rig.log.seq_of("mode:ambilight:hue");
     assert!(hue_alone.is_some(), "{:?}", rig.log.events());

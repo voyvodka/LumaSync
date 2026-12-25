@@ -101,7 +101,7 @@ function enqueue(run: () => Promise<void>): void {
   });
 }
 
-/** An edit to a room already left that failed to save: the map on screen no longer holds it. */
+/** An edit that failed to save and that no map on screen holds: its room was left, or the map closed. */
 interface OwedEdit {
   roomId: string;
   edit: (room: RoomMapConfig) => RoomMapConfig;
@@ -111,6 +111,37 @@ type StoredRooms = Pick<ShellState, "roomMap" | "roomLayouts">;
 /** The rooms with what is owed to them in place, in the order it was made. */
 function settleOwed<T extends StoredRooms>(stored: T, owed: readonly OwedEdit[]): T {
   return owed.reduce((rooms, { roomId, edit }) => ({ ...rooms, ...writeIntoRoom(rooms, roomId, edit) }), stored);
+}
+
+// Outside the hook, as `writes` is: with the map closed there is nothing on screen to save again from.
+let owed: OwedEdit[] = [];
+let stopWaiting: (() => void) | null = null;
+
+/** Every owed edit in one write; throws as the write does, and they stay owed. */
+async function settleAll(): Promise<void> {
+  const due = owed;
+  if (due.length === 0) return;
+  await shellStore.update((current) => settleOwed({ roomMap: current.roomMap, roomLayouts: current.roomLayouts }, due));
+  owed = owed.filter((one) => !due.includes(one));
+}
+
+/** With the map closed, a save that lands anywhere says that the file can be written again. The shell's
+ *  "settings can't be saved" notice stands until then. */
+function settleOnNextSave(): void {
+  if (owed.length === 0 || stopWaiting !== null) return;
+  stopWaiting = shellStore.onSaved(() =>
+    enqueue(async () => {
+      try {
+        // The map on screen says what it is owed, and offers to try again.
+        if (screen === null) await settleAll();
+      } catch (err) {
+        console.error(`[LumaSync] Room map save failed again: ${parseCommandError(err).message}`);
+      }
+      if (owed.length > 0) return;
+      stopWaiting?.();
+      stopWaiting = null;
+    }),
+  );
 }
 
 /** A stored room as the editor holds it. */
@@ -156,34 +187,54 @@ export function useRoomMapState(): UseRoomMapStateReturn {
   // Set as a room opens and not as it renders: a callback made in the room before reads it to know
   // its edit belongs there.
   const openRoomRef = useRef(FIRST_ROOM_ID);
-  const owedRef = useRef<OwedEdit[]>([]);
+  /** The open room's edits that failed to save, by what they were made on. */
+  const unsavedRef = useRef<{ roomId: string; base: RoomMapConfig | null } | null>(null);
+  const isOnScreen = useCallback((roomId: string) => screen?.room === openRoomRef && roomId === openRoomRef.current, []);
   useEffect(
     () => () => {
       if (screen?.room === openRoomRef) screen = null;
+      settleOnNextSave();
     },
     [],
   );
   const readRef = useRef(false);
   /** Whether the room is the one open here, on screen. So is what stands there until the file is read: it
    *  is no room's, and must not be written as one. */
-  const isShown = useCallback((roomId: string) => !readRef.current || (screen?.room === openRoomRef && roomId === openRoomRef.current), []);
+  const isShown = useCallback((roomId: string) => !readRef.current || isOnScreen(roomId), [isOnScreen]);
+
+  const saved = useCallback(() => {
+    if (owed.length === 0) setError(null);
+  }, []);
+  const failedToSave = useCallback((err: unknown) => {
+    const reason = parseCommandError(err).message;
+    console.error(`[LumaSync] Room map save failed: ${reason}`);
+    setError(reason);
+  }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a reload is the trigger.
   useEffect(() => {
     let cancelled = false;
     // In the queue, so an edit made for the room meanwhile finds either the file or the screen.
     enqueue(async () => {
+      // What a map closed before this one still owes, so the room opens with it.
+      const stillOwed = owed.length > 0 ? await settleAll().then(() => null, (reason: unknown) => ({ reason })) : null;
       try {
         const stored = await shellStore.load();
         if (cancelled) return;
         const { activeId } = normalizeRoomLayouts(stored.roomLayouts);
-        const config = stored.roomMap ? openedRoom(stored.roomMap) : DEFAULT_ROOM_MAP;
+        // This room's are the screen's from here on, unsaved as they are.
+        const own = owed.filter((one) => one.roomId === activeId);
+        owed = owed.filter((one) => one.roomId !== activeId);
+        const room = own.reduce((at, one) => one.edit(at), stored.roomMap ?? DEFAULT_ROOM_MAP);
+        const config = stored.roomMap || own.length > 0 ? openedRoom(room) : DEFAULT_ROOM_MAP;
         openRoomRef.current = activeId;
         readRef.current = true;
         screen = { room: openRoomRef, dispatch };
         dispatch({ type: "hydrate", roomId: activeId, config });
         // The stored map as it is, not the converted copy, so the conversion reaches the file.
         writtenRef.current.set(activeId, stored.roomMap ?? DEFAULT_ROOM_MAP);
+        unsavedRef.current = own.length > 0 ? { roomId: activeId, base: stored.roomMap ?? DEFAULT_ROOM_MAP } : null;
+        if (stillOwed) failedToSave(stillOwed.reason);
         setLayouts(stored.roomLayouts ? normalizeRoomLayouts(stored.roomLayouts) : null);
         setLoading(false);
       } catch (err) {
@@ -204,31 +255,24 @@ export function useRoomMapState(): UseRoomMapStateReturn {
     setLoadTry((n) => n + 1);
   }, []);
 
-  const saved = useCallback(() => {
-    if (owedRef.current.length === 0) setError(null);
-  }, []);
-  const failedToSave = useCallback((err: unknown) => {
-    const reason = parseCommandError(err).message;
-    console.error(`[LumaSync] Room map save failed: ${reason}`);
-    setError(reason);
-  }, []);
-
-  /** One edit into the room it was made in, after any that room is still owed. */
+  /** One edit into the room it was made in, after any that room is still owed. `later` is the edit as it is
+   *  made once more after a failure, when others may have written the room in between. */
   const writeEdit = useCallback(
-    async (roomId: string, edit: OwedEdit["edit"]): Promise<boolean> => {
-      const due = owedRef.current.filter((owed) => owed.roomId === roomId);
+    async (roomId: string, edit: OwedEdit["edit"], later = edit): Promise<boolean> => {
+      const due = owed.filter((one) => one.roomId === roomId);
       try {
-        await shellStore.update((current) => writeIntoRoom(current, roomId, (room) => edit(due.reduce((at, owed) => owed.edit(at), room))));
-        owedRef.current = owedRef.current.filter((owed) => !due.includes(owed));
+        await shellStore.update((current) => writeIntoRoom(current, roomId, (room) => edit(due.reduce((at, one) => one.edit(at), room))));
+        owed = owed.filter((one) => !due.includes(one));
         saved();
         return true;
       } catch (err) {
-        if (roomId !== openRoomRef.current) owedRef.current.push({ roomId, edit });
+        if (!isOnScreen(roomId)) owed.push({ roomId, edit: later });
+        if (screen === null) settleOnNextSave();
         failedToSave(err);
         return false;
       }
     },
-    [saved, failedToSave],
+    [saved, failedToSave, isOnScreen],
   );
 
   const persist = useCallback(
@@ -237,10 +281,14 @@ export function useRoomMapState(): UseRoomMapStateReturn {
         // Until the file is read, what is on screen is an empty stand-in, not the user's room.
         if (!readRef.current) return;
         const base = writtenRef.current.get(roomId) ?? null;
-        if (await writeEdit(roomId, (room) => mergeEditorSave(room, base, next))) writtenRef.current.set(roomId, next);
+        const unsaved = unsavedRef.current?.roomId === roomId ? unsavedRef.current : { roomId, base };
+        const ok = await writeEdit(roomId, (room) => mergeEditorSave(room, base, next), (room) => mergeEditorSave(room, unsaved.base, next));
+        if (ok) writtenRef.current.set(roomId, next);
         else writtenRef.current.delete(roomId);
+        if (!ok && isOnScreen(roomId)) unsavedRef.current = unsaved;
+        else if (unsavedRef.current?.roomId === roomId) unsavedRef.current = null;
       }),
-    [writeEdit],
+    [writeEdit, isOnScreen],
   );
 
   // An edit from a room already left — an image copied in meanwhile, a zone the backend refused —
@@ -259,12 +307,10 @@ export function useRoomMapState(): UseRoomMapStateReturn {
   configRef.current = state.config;
   const { roomId, roomSeq, left } = state;
   const retrySave = useCallback(() => {
-    if (owedRef.current.length > 0) {
+    if (owed.length > 0) {
       enqueue(async () => {
-        const due = owedRef.current;
         try {
-          await shellStore.update((current) => settleOwed({ roomMap: current.roomMap, roomLayouts: current.roomLayouts }, due));
-          owedRef.current = owedRef.current.filter((owed) => !due.includes(owed));
+          await settleAll();
           saved();
         } catch (err) {
           failedToSave(err);
@@ -315,8 +361,20 @@ export function useRoomMapState(): UseRoomMapStateReturn {
     timerRef.current = setTimeout(flush, GESTURE_COALESCE_MS);
   }, [state.saveSeq, state.saveDeferred, state.roomId, state.config, flush]);
 
-  // Closing the editor mid-gesture must not drop the last nudge.
-  useEffect(() => flush, [flush]);
+  // Closing the editor mid-gesture must not drop the last nudge, nor closing it on a failed save what that
+  // one held: written once more, and owed if it fails again.
+  useEffect(
+    () => () => {
+      flush();
+      enqueue(async () => {
+        const unsaved = unsavedRef.current;
+        if (unsaved === null) return;
+        unsavedRef.current = null;
+        await writeEdit(unsaved.roomId, (room) => mergeEditorSave(room, unsaved.base, configRef.current));
+      });
+    },
+    [flush, writeEdit],
+  );
 
   // `continued` joins however long the wait, so two drags across one field were one undo step.
   const pressedRef = useRef(false);
@@ -355,7 +413,7 @@ export function useRoomMapState(): UseRoomMapStateReturn {
       const base = writtenRef.current.get(leaving.roomId) ?? null;
       // The edits still waiting, or an earlier failed save's.
       const unsaved = waiting || base === null;
-      const due = owedRef.current;
+      const due = owed;
       let result: RoomChangeResult = "refused";
       try {
         const write: { opened: RoomLayoutsWrite | null } = { opened: null };
@@ -370,8 +428,9 @@ export function useRoomMapState(): UseRoomMapStateReturn {
           const own = writeIntoRoom(current, leaving.roomId, (kept) => mergeEditorSave(kept, base, leaving.config));
           return due.length > 0 ? { roomMap: current.roomMap, roomLayouts: current.roomLayouts, ...own } : own;
         });
-        owedRef.current = owedRef.current.filter((owed) => !due.includes(owed));
+        owed = owed.filter((one) => !due.includes(one));
         writtenRef.current.set(leaving.roomId, leaving.config);
+        unsavedRef.current = null;
         if (write.opened) {
           const { roomMap, roomLayouts } = write.opened;
           result = "opened";
@@ -385,7 +444,10 @@ export function useRoomMapState(): UseRoomMapStateReturn {
         result = "failed";
         console.error(`[LumaSync] Room change failed: ${parseCommandError(err).message}`);
         // The room's own edits went down with it.
-        if (unsaved) failedToSave(err);
+        if (unsaved) {
+          failedToSave(err);
+          unsavedRef.current ??= { roomId: leaving.roomId, base };
+        }
       }
       changingRef.current = false;
       setRequest(null);

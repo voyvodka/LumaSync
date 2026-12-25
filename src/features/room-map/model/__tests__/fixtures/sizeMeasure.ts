@@ -15,8 +15,8 @@ export interface Covered {
 /** Growth and loss in metres, width and depth. */
 export const SIZES: readonly (readonly [number, number])[] = [[1, 0.6], [0.5, 0], [0, 0.5], [2, 1.5], [-0.4, -0.4], [-0.6, 0], [-0.8, -0.6]];
 
-/** The ready rooms people start from. The shop floor of every model is not one, and a blank room has nothing in it. */
-export const READY_ROOMS = ROOM_TEMPLATES.filter(({ id }) => id !== "showroom" && id !== "empty");
+/** The ready rooms people start from. A blank room has nothing in it. */
+export const READY_ROOMS = ROOM_TEMPLATES.filter(({ id }) => id !== "empty");
 
 export function grown({ dimensions: d }: RoomMapConfig, dw: number, dd: number): RoomDimensions {
   const cm = (v: number) => Math.round(v * 100) / 100;

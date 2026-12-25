@@ -87,11 +87,6 @@ keyring = { version = "4", features = ["apple-native-keyring-store"] }
 mdns-sd = "0.23"
 uuid = { version = "1", features = ["v4"] }
 
-# Gated behind the `e2e` feature — see [features] below. Not on Windows, because
-# e2e runs only on macOS.
-[target.'cfg(not(target_os = "windows"))'.dependencies]
-tauri-plugin-wdio-webdriver = { version = "2", optional = true }
-
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-capture = "2.0.0"
 # The capture library's own `windows`, for what it hands out as such: the frame's texture and device.
@@ -136,11 +131,6 @@ block2 = "0.6"
 xcap = "0.11.0"
 # In the tree through xcap. libxcb alone is linked, whatever the extensions.
 xcb = { version = "1.7.1", features = ["damage", "randr", "render", "shm", "xfixes"] }
-
-[features]
-# Embeds a W3C WebDriver server in the binary for the `bun run e2e` suite. Off by
-# default and never enabled by `tauri build`, so release bundles never carry it.
-e2e = ["dep:tauri-plugin-wdio-webdriver"]
 
 [dev-dependencies]
 # MockRuntime for the IPC tests in `src/ipc_tests/`. Dev-only is load-bearing:

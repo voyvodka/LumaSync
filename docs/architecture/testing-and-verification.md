@@ -2,8 +2,7 @@
 
 Where each layer's confidence actually comes from, and — the part that costs people afternoons —
 what a green result does **not** cover. Vitest and `cargo test` are ordinary and documented by their
-own conventions; this file is about the layer that drives the real window, because that one looks
-like it proves more than it does.
+own conventions; this file is about what they leave open and where to look instead.
 
 ## The layers, and what each one is for
 
@@ -15,18 +14,11 @@ like it proves more than it does.
 | `verify:shell-contracts` | every PR | every status code crossing IPC is *declared* — a drift guard, not a coverage score |
 | `verify:design-tokens` | every PR | every bare `var(--lm-*)` names a token that exists — see below |
 | `launch-smoke` / `overlay-smoke` | CI | the debug binary starts; on Windows, the overlay paints and passes clicks through |
+| A person, before a release | by hand, on a Mac | the built app in a real window — see below |
 | The bench (`src-tauri/src/bench/`) | by hand, and the `Load report` job, **not required** | what the lights cost on one machine, and whether a change made them dearer — see below |
-| WDIO e2e (`e2e/`) | CI, `e2e-macos` job, **not required** | what a real layout engine and a real window decide |
-
-The last row used to read "nobody — by hand only", because `ci.yml` never invoked `wdio` and
-`release.yml` only compiled the specs via `typecheck:e2e`. That is fixed by the `e2e-macos` job (see
-below), but the caveat only narrows, it does not disappear: the job is not a required status check,
-so a red run does not block a merge, and it proves only what a macOS runner shows — Linux and
-Windows are still unverified by this layer. **Treat anything this layer asserts on a platform it did
-not just run on as unverified until you have run it yourself.**
 
 Vitest runs on the Linux runner only (`ci.yml`'s `Frontend checks` job), so a Vitest case skipped on Linux runs in no CI job at all — two Ambilight
-regression guards once sat there unseen. A platform-bound check belongs in `cargo test` or the e2e
+regression guards once sat there unseen. A platform-bound check belongs in `cargo test` or the smoke
 job. The IPC tests have their own blind spots: `MockRuntime::available_monitors` is
 `unimplemented!()`, so nothing reaching `read_displays` can run there without a `TestDisplays` list in its place, nor
 anything past a bridge command's input guards (a real request, the OS keychain). A non-finite guard
@@ -35,62 +27,6 @@ first — so test it as a unit test on the validator.
 
 A test asserts an observable end state, not a call count read right after an async `act()`: the
 count couples the test to how much async work has drained by then.
-
-## The CI e2e job (`e2e-macos`)
-
-`.github/workflows/ci.yml`'s `e2e-macos` job runs the WDIO suite and the UI audit probe on
-`macos-latest`, on every PR and every push to `main` — the one OS this suite has been run on (the
-`embedded` provider lists Windows and Linux too, but `wdio.conf.ts` and the probe's `/tmp` output
-have not been tried there). It exists specifically so nobody
-has to run this layer on a machine they are also using: a GitHub-hosted runner can never be occluded
-by other work, and its `shell-state.json` is always a fresh file the job's own run created, never a
-maintainer's real one.
-
-It is **deliberately not a required check** — branch protection pins the `Build and
-Check (<os>)`, `Analyze (javascript-typescript)` and `Frontend checks` contexts by name, and this job must never take one
-of those names: renaming a workflow job renames its status context, and a required context that
-no job reports any more blocks every PR.
-
-Steps, mirroring the `verify` job's macOS toolchain setup (same pinned actions, same Xcode-26
-selection, same `rust-toolchain.toml`) but with its own `Swatinem/rust-cache` key
-(`macos-latest-e2e`, distinct from `verify`'s `macos-latest`): install the toolchain, `bun run
-e2e:build` (builds with `--features e2e`, never `cargo test`, which overwrites the same binary path
-with a dev-cfg build that loads the Vite dev URL and comes up blank), run `npx wdio run
-wdio.conf.ts`, then run the probe with `LUMASYNC_AUDIT_OUT` pointed at a workspace directory. Both
-WDIO runs are teed to a log file; the probe step and the artifact upload both run with `if: always`,
-so a failed suite still leaves behind the PNGs, `report.json`, and both WDIO logs. Artifacts land
-under the `e2e-macos-artifacts` name (`e2e-artifacts/wdio-logs/*.log`, `e2e-artifacts/audit/*.png`,
-`e2e-artifacts/audit/report.json`), retained 14 days.
-
-**No `shell-state.json` seed.** The job runs against whatever the runner starts with — nothing, on a
-fresh runner — and this was audited rather than assumed:
-
-- The `verify` job's own launch-smoke step already proves cold boot (zero prior state) works on
-  every push, on all three OSes.
-- Onboarding is a dismissible hint in the shell's notice slot, never a full-screen gate
-  (`useOnboardingStep.ts`: "onboarding is a hint, not a gate") — it cannot block `waitForAppReady`,
-  which only waits for the mode strip or a section tab, neither of which onboarding covers.
-- Every spec that could be state-sensitive already reads persisted state instead of assuming it:
-  `shell.e2e.ts` captures `persistedUiMode()` rather than hard-coding a starting mode (see the
-  round-trip bug fixed by that change, further down this file), and `shellLightingMode.e2e.ts`
-  drives Ambilight/Solid only when the button's own `disabled` attribute says the app's
-  `hasAnyOutput` gate allows it — which it never does on a runner with no serial device, no WLED
-  target, and no paired Hue bridge, so those two modes are always skipped there, not force-driven
-  against nothing.
-- Nothing the specs touch reaches the network in a way that can hang: the e2e build's `e2eBuild`
-  launch-context flag makes `useAutoUpdater` skip every automatic update check outright; Hue bridge
-  discovery is invoked only from the pairing button the specs never click, never on boot or on
-  opening the Hue device-category rail; and macOS screen-capture consent has two calls behind two
-  different gates (`screen_capture_permission.rs`) — `get_screen_capture_permission` only ever calls
-  the non-prompting `CGPreflightScreenCaptureAccess`, and the prompting `CGRequestScreenCaptureAccess`
-  is reserved for the capture-start path, which is unreachable here because Ambilight is always
-  disabled (no output target) on a bare runner.
-
-If a future spec needs a *completed* onboarding state or a paired device to exercise a path this
-audit didn't need, seed a minimal `shell-state.json` in a step before the suite runs (the path is
-`~/Library/Application Support/com.lumasync.app/shell-state.json` on macOS, keyed by
-`SHELL_STORE_KEY` from `src/shared/contracts/shell.ts`) and say so in that spec's own comment, the
-way `shell.e2e.ts` documents why it reads rather than sets the starting UI mode.
 
 ## The bench
 
@@ -169,7 +105,7 @@ ordinary `bun run test` step enforces it with no extra run.
 The baseline may only go down. A count below it is printed (and annotated on GitHub), not failed:
 a partial run always sees fewer, and the step sits inside a required check where a timing-dependent
 miss must not turn a PR red. Lower the file by hand when a full run reports fewer. When it was
-introduced the count was 122, all from three files — `RoomMapEditor.test.tsx` (50),
+introduced the count was 122, all from three files of that time — `RoomMapEditor.test.tsx` (50),
 `LightsSection.test.tsx` (48) and `DevicesPage.test.tsx` (formerly `DeviceSection.test.tsx`, 24) — and stable across worker counts.
 
 Two ways it goes blind: a `--reporter` flag replaces the configured list and drops the ratchet with
@@ -189,9 +125,9 @@ Typing the boundary doubles (665 bare `vi.fn()` down to 383) found fixtures no b
 produce: a `HUE_CREDENTIAL_OK` that no producer has ever emitted, runtime results without the fields
 Rust always sends as `null`, a twin-overlay reply of `{ ok: true }`, a serial status of
 `{ connected: true }`. `verify:untyped-mocks` (in `check:all`) counts the bare `vi.fn()` left under
-`src/`, `mock/` and `e2e/`, comments excluded, against `scripts/verify/untyped-mock-baseline.txt`.
+`src/` and `mock/`, comments excluded, against `scripts/verify/untyped-mock-baseline.txt`.
 The count is static, so it is exact: above the baseline fails, and below it fails until the file is
-lowered. Callback props (`onChange: vi.fn()`) make up most of what remains.
+lowered. Callback props (`onChange: vi.fn()`) are only about a third of what remains.
 
 ## The quietest failure CSS has
 
@@ -211,111 +147,27 @@ and that already had a ratchet. A `var(--lm-x, fallback)` passes deliberately: t
 an author says "undefined here is intended", which is the right shape for a property set inline at
 runtime like `--lm-fill`.
 
-## Driving the real app
+## Nobody opens the built app any more
 
-`bun run e2e` builds a debug binary and drives it through the `embedded` WebDriver provider —
-`tauri-plugin-wdio-webdriver`, gated behind the `e2e` cargo feature so release bundles never carry
-it. The provider is `embedded` because `tauri-driver` is Windows and Linux only
-([tauri-apps/tauri#7068](https://github.com/tauri-apps/tauri/issues/7068)); this is why the suite
-works on a Mac at all. Do not "fix" it by reaching for `tauri-driver`.
+**No check clicks through the finished app in a real window.** A WebdriverIO suite did, on macOS alone.
+In three months of CI it never found a fault a user would have met, it broke on renamed controls, and it
+took a second Mac runner for every pull request, so it was removed in December 2026. The launch smoke
+starts the built program on all three systems and stops when the shell reports ready. Vitest and the dev
+mock run the source, not the finished bundle, and the mock is mostly looked at in Chrome.
 
-Because the server lives inside the app process, `browser.execute` answers in about 3 ms. The
-element protocol does not: 5–22 s per call on macOS, which is why `e2e/support/shell.ts` is built
-from `execute` alone and never `$()`. `e2e/specs/latency.probe.ts` reproduces the gap. A spec
-written with `$()` will look hung rather than slow.
+So this is looked at **by hand on a Mac before every release**
+([`release-checklist.md`](release-checklist.md)), in the installed app:
 
-A run **shares the installed app's state**. It reads and writes the same `shell-state.json`, with no
-isolated profile, and it opens a visible window that cycles through modes and tabs. So: say so
-before running it on a machine someone is using, put back anything a spec seeds, and never assume a
-starting state. A run with real lights attached changes someone's room: before it, snapshot the
-area's lights and restore them afterwards, and turn them off on anything unexpected. A spec that
-opens the LED preview closes it again: the session hides the main window and lays a click-through
-twin over the display (`capture-source.md`).
-`shell.e2e.ts` asserted the app "boots into compact mode" long after boot began
-restoring the persisted mode; on a machine last left in full, the first three specs failed — and
-then the suite *repaired itself*, because the section-routing spec ends by switching back to
-compact, so a second run passed and the failure read as a flake.
+- Lights, Devices, Room and System each open. Devices and Room are files of their own that load on
+  first use, under the real content policy and window permissions.
+- The switch between compact and full works from every page, and the choice is there after a restart.
+- The 3D room and the panels over it look right in WebKit: two faults were seen only there, an amber
+  outline round the whole room and coloured freckles in the light pools.
 
-A locked screen (or a minimized/occluded window) used to produce a believable-looking hang: the run
-would time out on `switchUiMode` with "UI mode did not settle on compact", because the compact/full
-switch awaited `requestAnimationFrame` with no bound in two places, and the webview stops firing rAF
-while unpainted. #423 fixed the product side of that — every such wait now falls back to a 250 ms
-timer ([`ui-and-shell.md`](ui-and-shell.md)), so `useUIMode.ts`'s `transitionLockRef` is always
-eventually released, screen locked or not.
+`bun run dev:mock` opened in Safari shows a furnished room in Apple's engine while the change is still
+being made. It is the source and not the bundle, so it does not replace the look before a release.
 
-That fix moved the remaining race entirely onto this layer. `transitionLockRef` is released only
-after the double-paint wait and the fade-in, which can trail the DOM's mode-testid swap (what
-`currentUiMode()` reads) by roughly half a second while occluded — the 250 ms frame fallback plus
-the fade's own safety timeout. A toggle click landing inside that window is dropped by
-design, not queued, which is exactly what turned a *successful* switch to compact into "UI mode did
-not settle on full" on the very next call — the previous switch's lock was still draining when the
-next click fired. `switchUiMode` now retries the click a few times (`MAX_TOGGLE_ATTEMPTS`,
-`e2e/support/shell.ts`), re-checking `currentUiMode() === target` first each time so a click that
-did land makes every further attempt a no-op. If the window is still unpaintable
-(`document.visibilityState`) after exhausting those retries — a screen locked for the whole retry
-window, not a transient dip — `switchUiMode`/`waitForAppReady` say so explicitly instead of
-surfacing the bare WDIO timeout. That case is not a spec bug and a spec cannot fix it: unlock the
-screen (or bring the window to the front) and re-run.
-
-**An open dialog fails the step, and the e2e build never checks for updates on its own.** A failed
-startup update check once opened `UpdateModal` over the whole window, and every spec and the audit
-probe then navigated behind it and passed: `clickTestId` clicks through JavaScript, which reaches a
-control no user could reach under a modal. `waitForAppReady`, `switchUiMode` and `clickTestId` now
-call `assertNoOpenDialog`, which fails on any rendered `[role="dialog"]`, `[role="alertdialog"]` or
-`[aria-modal="true"]` and quotes its role, name and visible text. The probe records `openDialogs` in
-every section's structure and fails once it has captured the PNG. A spec that opens a dialog on
-purpose must close it before the next helper call. Separately, `get_launch_context` reports
-`e2eBuild` (`cfg!(feature = "e2e")`), and `useAutoUpdater` skips the automatic checks when it
-is set — the daily schedule stops at its first — so a run's first screen does not depend on what the live feed answers that day. A check the
-user starts still reaches the feed; the unit tests cover both paths.
-
-## Seeing the screen
-
-`browser.saveScreenshot` works, and it is the reason this layer is worth more than its assertions.
-The macOS path is a native `WKWebView.takeSnapshotWithConfiguration` returning PNG, measured at
-36–145 ms per frame — cheap enough to capture every screen in one pass. `e2e/specs/ui-audit.probe.ts`
-does exactly that: it walks the sections, writes a PNG each, and dumps a structural report
-(unnamed controls, selection state carried only in CSS, clipped text, tripped error boundary). It
-asserts almost nothing on purpose; the judgement belongs to whoever reads the output.
-
-```
-npx wdio run wdio.conf.ts --spec e2e/specs/ui-audit.probe.ts
-LUMASYNC_AUDIT_SECTION=devices npx wdio run wdio.conf.ts --spec e2e/specs/ui-audit.probe.ts
-```
-
-Probes end in `.probe.ts`, outside the `*.e2e.ts` spec glob, so the suite never runs them. CI's `e2e-macos`
-job names this one after the suite; no other probe runs there.
-
-## What this layer cannot see
-
-Each of these returns a clean, empty, entirely believable result. That is what makes them dangerous:
-the harness does not fail, it just quietly agrees with you.
-
-- **CSS `:hover` is unreachable.** The plugin's pointer events are synthetic — it builds
-  `new MouseEvent(...)` in JS and dispatches it (`platform/executor.rs`), so no OS cursor ever moves
-  and `document.querySelectorAll(":hover")` stays empty through both `execute` and the W3C Actions
-  endpoint. Hover in this app is CSS `:hover` — Tailwind `hover:` and the modules' own rules —
-  almost throughout, so **none** of that is verifiable here. A hover test written against this layer passes without
-  testing anything.
-- **The IPC boundary cannot be hooked from a spec at all.** Assigning to
-  `window.__TAURI_INTERNALS__.invoke` records zero calls while the backend is demonstrably
-  working — proven by switching UI modes, watching `shell-state.json`'s mtime change, and reading
-  zero from the hook in the same run. The reason is not timing and not bundling: Tauri defines the
-  property with `Object.defineProperty(…, { value })` and no descriptor flags, so it is
-  `writable: false, configurable: false`, and so is `__TAURI_INTERNALS__` on `window` itself.
-  Measured in the app: `invokeWritable: false`, `assignmentStuck: false`. The assignment silently
-  does nothing in sloppy mode and throws under a module. `@tauri-apps/api/core` genuinely does read
-  the property at call time — late binding is not the problem, the write is. Do not go looking for a
-  bundler explanation. Use the Rust log instead; it carries the command, the URL and the failure
-  reason.
-- **Only the `main` window exists.** `getWindowHandles()` returns one handle, so the LED twin
-  overlay and the control popup are out of reach — which is the surface that has historically caused
-  the most trouble.
-- **The snapshot is the webview, not the window.** No title bar, no tray, no native menu, no
-  position or size on the desktop. The class of bug where the wide window opens taller than the
-  screen is invisible here by construction.
-
-## Where to go instead
+## Which tool shows what
 
 | To check | Use |
 |---|---|

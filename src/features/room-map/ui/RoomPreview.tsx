@@ -1,19 +1,22 @@
 import { classifyFurniture, furnitureColours, screenKindOf } from "@/features/room-view/model/furnitureModel";
 import { screenHold } from "@/features/room-view/model/screenHold";
-import { resolveScreenAspect, type RoomMapConfig, stripPoints } from "@/shared/contracts/roomMap";
+import { resolveRoomFootprint, resolveScreenAspect, type RoomMapConfig, STRUCTURE_KINDS, stripPoints } from "@/shared/contracts/roomMap";
+import { resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 import { cx } from "@/shared/lib/cx";
 
+import { anchorWallItem, doorSwing, wallEnds } from "../model/roomStructures";
 import { FurnitureGlyph } from "./objects/FurnitureGlyph";
 import { ScreenGlyph } from "./objects/ScreenGlyph";
 import styles from "./RoomPreview.module.css";
 
-/** A whole room from above at a glance — the outline, the screen, the strips and every piece drawn
- *  as the plan draws it. For choosing a room, not editing one. */
+/** A whole room from above at a glance: its outline with the windows and doors in it, the screen, the
+ *  strips and every piece. For choosing a room, not editing one. */
 export function RoomPreview({ config, className }: { config: RoomMapConfig; className?: string }) {
   const { widthMeters: w, depthMeters: d } = config.dimensions;
   const models = classifyFurniture(config);
   const pad = Math.max(w, d) * 0.04;
   const tv = config.tvAnchor;
+  const outline = resolveRoomFootprint(config);
   return (
     <svg
       className={cx(styles.preview, className)}
@@ -21,7 +24,11 @@ export function RoomPreview({ config, className }: { config: RoomMapConfig; clas
       aria-hidden="true"
       focusable="false"
     >
-      <rect className={styles.floor} x={0} y={0} width={w} height={d} rx={0.04} />
+      {outline.length === 4 ? (
+        <rect className={styles.floor} x={0} y={0} width={w} height={d} rx={0.04} />
+      ) : (
+        <polygon className={styles.floor} points={outline.map((corner) => `${corner.x},${corner.y}`).join(" ")} data-outline="" />
+      )}
       {config.furniture.map((item) => {
         const model = models.get(item.id) ?? { kind: "box" as const };
         const cxM = item.x + item.width / 2;
@@ -49,6 +56,33 @@ export function RoomPreview({ config, className }: { config: RoomMapConfig; clas
           <ScreenGlyph width={tv.width} depth={tv.height} kind={screenKindOf(config)} aspect={resolveScreenAspect(tv.screenAspect)} hold={screenHold(config, models)} middle={tv.y + tv.height / 2} />
         </svg>
       )}
+      <Openings config={config} />
     </svg>
   );
+}
+
+/** What a room is known by from above: a window as one light line, its panes under a pixel apart at a card's
+ *  size, and a door as its gap and swing. */
+function Openings({ config }: { config: RoomMapConfig }) {
+  return resolveRoomStructures(config).map((item) => {
+    if (item.kind !== STRUCTURE_KINDS.WINDOW && item.kind !== STRUCTURE_KINDS.DOOR) return null;
+    const anchor = anchorWallItem(item, config);
+    if (!anchor) return null;
+    const [from, to] = wallEnds(anchor);
+    const along = `M${from.x} ${from.y}L${to.x} ${to.y}`;
+    if (item.kind === STRUCTURE_KINDS.WINDOW) {
+      return (
+        <g key={item.id} data-opening="window">
+          <path className={styles.window} d={along} />
+        </g>
+      );
+    }
+    const { hinge, jamb, leafEnd, sweep } = doorSwing(item, anchor);
+    return (
+      <g key={item.id} data-opening="door">
+        <path className={styles.gap} d={along} />
+        <path className={styles.door} d={`M${hinge.x} ${hinge.y}L${leafEnd.x} ${leafEnd.y}A${anchor.width} ${anchor.width} 0 0 ${1 - sweep} ${jamb.x} ${jamb.y}`} />
+      </g>
+    );
+  });
 }

@@ -184,9 +184,9 @@ raced a write is discarded via a generation counter, because a stale key survivi
 worse than the reads the cache removes. The accepted cost: a credential edited outside the app is
 not seen until restart.
 
-So the seven `effective_hue_app_key` call sites are **not** seven components each resolving
+So the many `effective_hue_app_key` call sites are **not** as many components each resolving
 independently — they all go through that one cached handle, and an unpaired launch costs one
-backend read, not seven. What an unpaired launch *does* produce is several identical
+backend read. What an unpaired launch *does* produce is several identical
 `[hue-cred] no application key available` lines within a second, which reads like a loop until you
 know that. `resolve_hue_app_key` is `#[track_caller]` so the line names the command that asked;
 that attribute has to stay on `effective_hue_app_key` too, or every line reports the wrapper
@@ -743,7 +743,7 @@ Sync puts it back as it was, and so do we now (`commands/hue/light_restore.rs`).
 go": the stream stopped and the restore above put each lamp back — so a user whose lamps were on
 before Ambilight saw them stay on after Off. Off now switches the area's lights off, and the
 restore is kept for every other way Hue output ends (list above). A user who wants the old
-behaviour picks "Go back" on Devices → Hue Bridges (`ShellState.hueOffBehavior: "restore"`);
+behaviour picks "Go back" on the bridge's page in Devices (`ShellState.hueOffBehavior: "restore"`);
 absent is `turnOff`, for existing installs as well, so no migration step writes it. The lighting
 transaction reads the setting from the saved state when the Off runs (`lighting-transaction.md`)
 and hands the stop a `HueLightsAfterStop`.

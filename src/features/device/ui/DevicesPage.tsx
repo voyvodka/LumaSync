@@ -73,7 +73,6 @@ export interface DevicesPageProps {
   onVisibleCategoryChange?: (category: DeviceCategory | null) => void;
   /** A bridge is paired and Hue is streaming: the bridge row's dot. */
   hueActive?: boolean;
-  onWledConnected?: () => void;
 }
 
 const selectLightingOff = (state: LightingControlState | null) => state?.lightingMode.kind === LIGHTING_MODE_KIND.OFF;
@@ -99,7 +98,6 @@ export function DevicesPage({
   categoryRequest = null,
   onVisibleCategoryChange,
   hueActive = false,
-  onWledConnected,
 }: DevicesPageProps) {
   const { t } = useTranslation();
 
@@ -111,7 +109,7 @@ export function DevicesPage({
   const { selectedAreaId } = hue;
   // The controller scans what is plugged in as it starts, and the port watcher keeps the list in step.
   const { connectedPort } = device;
-  const wled = useActiveWledSink({ onUserConnected: onWledConnected });
+  const wled = useActiveWledSink();
   const { activeWledIp } = wled;
 
   const huePlacements = useHuePlacements(selectedAreaId);

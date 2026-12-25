@@ -19,8 +19,21 @@
     vector-effect: non-scaling-stroke;
   }
 
+  .window,
+  .gap,
+  .door {
+    fill: none;
+    vector-effect: non-scaling-stroke;
+  }
+  .window { stroke: color-mix(in srgb, var(--lm-ink) 60%, var(--lm-zone-1)); stroke-width: 4px; }
+  .gap { stroke: var(--lm-panel-2); stroke-width: 3px; }
+  .door { stroke: var(--lm-ink-dim); stroke-width: 1.2px; stroke-linejoin: round; }
+
   @media (forced-colors: active) {
     .floor { fill: Canvas; stroke: CanvasText; }
+    .window,
+    .door { stroke: CanvasText; }
+    .gap { stroke: Canvas; }
     .strip { stroke: CanvasText; }
   }
 }

@@ -496,7 +496,7 @@ fn app_context<R: Runtime>() -> tauri::Context<R> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     startup_timing::begin();
-    #[cfg(all(target_os = "macos", debug_assertions, not(feature = "e2e")))]
+    #[cfg(all(target_os = "macos", debug_assertions))]
     macos_window::note_front_app_before_launch();
 
     let context = app_context();
@@ -517,13 +517,6 @@ pub fn run() {
                 show_and_focus_settings(app);
             }
         }));
-    }
-
-    // 1b. E2E WebDriver server. The env gate matters: the plugin binds 4445 the
-    // moment it is registered, and `cargo test --all-features` turns the feature on.
-    #[cfg(all(feature = "e2e", not(target_os = "windows")))]
-    if std::env::var(tauri_plugin_wdio_webdriver::PORT_ENV_VAR).is_ok() {
-        builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
     }
 
     // 2. Autostart
@@ -936,7 +929,7 @@ pub fn run() {
                     // minimise or restore resizes (Windows) and a window
                     // coming or going moves focus, so either re-reads it.
                     tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(_) => {
-                        #[cfg(all(target_os = "macos", debug_assertions, not(feature = "e2e")))]
+                        #[cfg(all(target_os = "macos", debug_assertions))]
                         if matches!(event, tauri::WindowEvent::Focused(true)) {
                             macos_window::hand_focus_back_after_launch();
                         }

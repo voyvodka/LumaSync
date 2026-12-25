@@ -5,7 +5,7 @@ the order they move in. Implementation in `src-tauri/src/commands/lighting_mode/
 (`mod.rs` the state, readers and commands; `transaction.rs` the transaction itself; `away_tray.rs`
 away edges, settings saves and the tray; `lease.rs` the Hue test lease; `boot.rs` the launch
 restore's waits and a strip's later join; `bridge_wait.rs` an Off behind a slow bridge call;
-`wled_off.rs` a WLED switch-off), `snapshot.rs` (what runs), `tuning.rs` (retunes), `hue_driver.rs` (Hue start and
+`wled_off.rs` a WLED switch-off; `gone_output.rs` the end of a test or scene whose output went), `snapshot.rs` (what runs), `tuning.rs` (retunes), `hue_driver.rs` (Hue start and
 stop), `config_check.rs` (what a mode must pass before it starts) — and
 `commands/hue/hue_config.rs` (the Hue start request from saved state). Contract in
 `src/shared/contracts/lightingRuntime.ts`.
@@ -653,7 +653,7 @@ payload and the shared brightness from the store, not the copy the start recorde
 any retune and brought back the colour and brightness from before it. Back at Off it paints the strip
 black and switches a WLED panel off, as a scene's stop does (`darken_after_restore`): the strip used to
 keep the pattern's last frame under an app that said Off. A stop with no test running —
-a user's choice superseded the test and dropped its prior, and LED Setup or a Devices Flash still
+a user's choice superseded the test and dropped its prior, and LED Setup or a Blink in Devices still
 sends its stop — answers `LED_TEST_PATTERN_STOPPED` and touches nothing; it used to apply Off around
 the transaction while the saved mode said otherwise.
 Because the snapshot never shows a test, nothing about the mode says that a strip which goes away is

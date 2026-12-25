@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
 
+import { ROOM_TEMPLATES } from "../../model/roomTemplates";
 import { RoomPreview } from "../RoomPreview";
 
 describe("RoomPreview", () => {
@@ -34,6 +35,31 @@ describe("RoomPreview", () => {
     const screen = root.querySelector(":scope > svg:has([data-screen])");
     expect([screen?.getAttribute("x"), screen?.getAttribute("y"), screen?.getAttribute("width")]).toEqual(["1.75", "0.2", "1.5"]);
     expect(root.querySelector(":scope > polyline")?.getAttribute("points")).toBe("1.8,0.15 3.2,0.15");
+  });
+
+  const drawn = (id: string) => render(<RoomPreview config={ROOM_TEMPLATES.find((template) => template.id === id)!.config()} />).container;
+
+  it("draws the room's own outline, the studio's L with its six corners", () => {
+    expect(drawn("studio").querySelector("[data-outline]")?.getAttribute("points")).toBe("0,0 6,0 6,3 3.6,3 3.6,5 0,5");
+  });
+
+  it.each(ROOM_TEMPLATES.map((template) => [template.id, template.config().structures ?? []] as const))("marks every window and door of %s, and nothing else of its build", (id, structures) => {
+    const kinds = [...drawn(id).querySelectorAll("[data-opening]")].map((mark) => mark.getAttribute("data-opening"));
+    expect(kinds).toEqual(structures.map((s) => s.kind).filter((kind) => kind === "window" || kind === "door"));
+  });
+
+  it("draws a window along its wall, and a door as a gap with its leaf open into the room", () => {
+    const room = drawn("tv55");
+    const points = (opening: string) =>
+      [...room.querySelectorAll(`[data-opening="${opening}"] path`)].map((path) =>
+        [...path.getAttribute("d")!.matchAll(/([MLA])([^MLA]+)/g)].map(([, command, numbers]) => [command, ...numbers!.split(" ").map((n) => Number(Number(n).toFixed(3)))]),
+      );
+    expect(points("window")).toEqual([[["M", 0, 0.9], ["L", 0, 2.3]]]);
+    expect(points("door")).toEqual([
+      [["M", 3.425, 3.8], ["L", 4.275, 3.8]],
+      // From the hinge a door's width into the room, and round to the side it shuts against.
+      [["M", 3.425, 3.8], ["L", 3.425, 2.95], ["A", 0.85, 0.85, 0, 0, 1, 4.275, 3.8]],
+    ]);
   });
 
   it("draws an empty room as its outline alone", () => {

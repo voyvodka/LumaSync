@@ -174,6 +174,30 @@ describe("RoomMapEditor — a drag is one undo step and one save", () => {
   });
 });
 
+// Matched by the key's place on a US keyboard, Ctrl and the key marked Z did nothing on these three.
+describe.each([
+  ["German", "KeyY", "KeyD", { key: "y", code: "KeyZ" }],
+  ["French", "KeyW", "KeyD", { key: "w", code: "KeyZ" }],
+  ["Turkish F", "KeyN", "KeyT", { key: "j", code: "KeyZ" }],
+])("RoomMapEditor — the letter shortcuts on a %s keyboard", (_layout, z, d, inThePlaceOfZ) => {
+  it("undo, redo and duplicate by the letter the key prints", async () => {
+    stored({ furniture: [SOFA] });
+    const { root } = await renderEditor();
+    const sofa = canvasSofa();
+    fireEvent.pointerDown(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    const press = async (init: KeyboardEventInit) => {
+      fireEvent.keyDown(root, { ctrlKey: true, ...init });
+      await flush();
+      return roomMapSaves()[roomMapSaves().length - 1]?.furniture.length;
+    };
+    expect(await press({ key: "d", code: d })).toBe(2);
+    expect(await press(inThePlaceOfZ)).toBe(2);
+    expect(await press({ key: "z", code: z })).toBe(1);
+    expect(await press({ key: "Z", code: z, shiftKey: true })).toBe(2);
+  });
+});
+
 describe("RoomMapEditor — a picture and the walls", () => {
   const L = [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 2 }, { x: 3, y: 2 }, { x: 3, y: 4 }, { x: 0, y: 4 }];
   const picture = { id: "p", kind: "picture" as const, x: 3, y: 3.4, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 };
@@ -1616,15 +1640,26 @@ describe("RoomMapEditor — Esc in a field", () => {
     expect(screen.getByTestId("palette-add")).toBeInTheDocument();
   });
 
+  it("puts a side of the room back in the dock, and hands the keys to the room", async () => {
+    stored({ furniture: [SOFA] });
+    const { root } = await renderEditor();
+    const input = screen.getByTestId("room-depth") as HTMLInputElement;
+    typeInto(input, "7");
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(input.value).toBe("4.00");
+    expect(document.activeElement).toBe(root);
+    expect(roomMapSaves()).toHaveLength(0);
+  });
+
   it("only leaves a panel's field, and closes the panel at the next", async () => {
     stored({ furniture: [SOFA] });
     await renderEditor();
     await act(async () => fireEvent.click(screen.getByTestId("dock-room")));
-    const input = screen.getByTestId("room-width") as HTMLInputElement;
+    const input = screen.getByTestId("room-height") as HTMLInputElement;
     typeInto(input, "7");
     fireEvent.keyDown(input, { key: "Escape" });
     expect(screen.getByRole("dialog", { name: "roomMap:dock.room" })).toHaveFocus();
-    expect(input.value).toBe("5.00");
+    expect(input.value).toBe(DEFAULT_ROOM_MAP.dimensions.heightMeters.toFixed(2));
     expect(screen.getByTestId("dock-room")).toHaveAttribute("aria-expanded", "true");
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(screen.getByTestId("dock-room")).toHaveAttribute("aria-expanded", "false");
@@ -1647,6 +1682,13 @@ describe("RoomMapEditor — turning by the keys", () => {
     await flush();
     return root;
   }
+
+  it("turns by the key in R's place on a keyboard that prints no Latin letter there", async () => {
+    const root = await picked({});
+    fireEvent.keyDown(root, { key: "к", code: "KeyR" });
+    await settled();
+    expect(angle()).toBe(15);
+  });
 
   it("turns by 15° with R and by 90° with ⇧R, each press its own undo step", async () => {
     const root = await picked({ rotation: 15 });

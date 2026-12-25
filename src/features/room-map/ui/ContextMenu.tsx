@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { cx } from "@/shared/lib/cx";
 
+import styles from "./ContextMenu.module.css";
+
 export interface ContextMenuAction {
   label: string;
   shortcut?: string;
@@ -131,7 +133,7 @@ export function ContextMenu({ x, y, actions, onClose, leaving = false }: Context
       ref={ref}
       role="menu"
       onKeyDown={handleMenuKeyDown}
-      className="lm-context-menu"
+      className={styles.menu}
       data-placed={pos ? "" : undefined}
       data-leaving={leaving ? "" : undefined}
       inert={leaving}
@@ -152,11 +154,7 @@ export function ContextMenu({ x, y, actions, onClose, leaving = false }: Context
           role="menuitem"
           tabIndex={-1}
           aria-label={action.label}
-          className={cx(
-            "lm-context-menu-item",
-            action.danger ? "is-danger" : "",
-            action.disabled ? "is-disabled" : "",
-          )}
+          className={cx(styles.item, action.danger && styles.danger)}
           onClick={() => {
             if (action.disabled) return;
             action.onClick();
@@ -164,9 +162,9 @@ export function ContextMenu({ x, y, actions, onClose, leaving = false }: Context
           }}
           disabled={action.disabled}
         >
-          <span className="lm-context-menu-item-label">{action.label}</span>
+          <span className={styles.label}>{action.label}</span>
           {action.shortcut ? (
-            <span className="lm-context-menu-item-kbd">{action.shortcut}</span>
+            <span className={styles.shortcut}>{action.shortcut}</span>
           ) : null}
         </button>
       ))}

@@ -49,19 +49,19 @@ export async function reachPort(port, wait = PORT_WAIT) {
   await retry("the page's debugging port", async () => (await fetch(`http://127.0.0.1:${port}/json/version`)).ok || null, wait);
 }
 
-/** Every window loads the same document, so the main one is known by its label alone. */
-async function mainPage(port) {
+/** Every window loads the same document, so one is known by its label alone, or by how that starts. */
+async function pageOf(port, window) {
   const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
   for (const page of pages.filter(({ type }) => type === "page")) {
     const label = await evaluate(page, "window.__TAURI_INTERNALS__?.metadata.currentWindow.label").catch(() => null);
-    if (label === "main") return page;
+    if (label?.startsWith(window)) return page;
   }
   return null;
 }
 
 /** Whether the main window's page has a `selector` within the usual wait. */
 export async function finds(port, selector) {
-  const page = await retry("the main window's page", () => mainPage(port));
+  const page = await retry("the main window's page", () => pageOf(port, "main"));
   const found = () => evaluate(page, `document.querySelector(${JSON.stringify(selector)}) !== null || null`);
   return retry(selector, found).catch(() => false);
 }
@@ -69,12 +69,12 @@ export async function finds(port, selector) {
 /** Presses the button `selector` names. */
 export async function press(port, selector) {
   if (!(await finds(port, selector))) throw new Error(`the page has no ${selector}`);
-  const page = await retry("the main window's page", () => mainPage(port));
+  const page = await retry("the main window's page", () => pageOf(port, "main"));
   await evaluate(page, `document.querySelector(${JSON.stringify(selector)}).click()`);
 }
 
-/** Calls a command of the app as its main window does, and gives back the answer. */
-export async function invoke(port, command, args = {}) {
-  const page = await retry("the main window's page", () => mainPage(port));
+/** Calls a command of the app as `window` does, and gives back the answer. */
+export async function invoke(port, command, args = {}, window = "main") {
+  const page = await retry(`the page of ${window}`, () => pageOf(port, window));
   return evaluate(page, `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)}, ${JSON.stringify(args)})`);
 }

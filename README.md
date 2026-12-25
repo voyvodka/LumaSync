@@ -94,9 +94,11 @@ A new strip starts on what its controller says it runs, and on **Adalight** when
 ### Prerequisites
 
 - Bun 1.4+
-- Node.js 22.23.4+, 24.22.1+ or 26.12.1+ (vitest, wdio and the Tauri CLI still run under Node)
+- Node.js 22.12+, 24+ or 26+ (vitest and the Tauri CLI still run under Node)
 - Rust toolchain (stable)
 - Tauri platform prerequisites for your OS
+- Windows: a full Perl such as [Strawberry Perl](https://strawberryperl.com/), because the first build compiles OpenSSL from
+  source. Run it from PowerShell; the Perl of Git Bash cannot build it
 
 ### Install
 
@@ -127,7 +129,7 @@ bun run tauri build
 - `bun run verify:shell-contracts`: validate Rust command handlers match frontend contract definitions
 - `bun run check:rust`: run Rust `cargo check`
 - `bun run check:frontend`: run every check that needs no Rust build (types, lint, contracts, translations, budgets)
-- `bun run check:all`: run `check:frontend` and `check:rust` together
+- `bun run check:all`: run `check:frontend`, the third-party notices check and `check:rust`
 
 ## Project Structure
 

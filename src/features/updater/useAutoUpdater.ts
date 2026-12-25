@@ -12,7 +12,6 @@ import { updateCheckRequests } from "./updateCheckSchedule";
 import { checkForUpdate, downloadAndInstallUpdate } from "./updaterApi";
 import { listenUpdateDownloadProgress, type UnlistenFn } from "./updaterEventsApi";
 import { useUpdateCheckFailedNotice, type UpdateCheckFailure } from "./useUpdateCheckFailedNotice";
-import { readE2eBuild } from "@/features/shell/launchApi";
 import { createLatestOperationGuard } from "@/shared/lib/latestOperation";
 import { parseCommandError } from "@/shared/contracts/status";
 
@@ -52,9 +51,9 @@ type UpdateCheckTrigger = "user" | "background";
 
 /**
  * What a background check came to, for the schedule that runs it: `failed`
- * retries sooner, `done` waits a full interval, and `off` stops the schedule.
+ * retries sooner, `done` waits a full interval.
  */
-export type BackgroundCheckOutcome = "done" | "failed" | "off";
+export type BackgroundCheckOutcome = "done" | "failed";
 
 /** The update a check that starts in `state` has to keep. */
 function offeredIn(state: UpdaterState): UpdateMetadata | undefined {
@@ -205,12 +204,6 @@ export function useAutoUpdater() {
   }, [runCheck]);
 
   const checkForUpdatesInBackground = useCallback(async (): Promise<BackgroundCheckOutcome> => {
-    // The e2e binary drives the real window; whatever the live feed answers
-    // would land over the screens a spec is asserting on.
-    if (await readE2eBuild()) {
-      console.info("[LumaSync] e2e build: background update checks skipped");
-      return "off";
-    }
     // Never on top of a check in flight, a download or install, or a prompt the
     // user is reading. An update put off with "Later" is re-checked, so a newer
     // one replaces it in the status bar; it does not reopen the prompt.

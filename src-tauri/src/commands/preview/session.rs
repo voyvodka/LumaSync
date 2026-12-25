@@ -182,11 +182,19 @@ impl OpenSession {
 struct Inner {
     open: Option<OpenSession>,
     opening: bool,
+    /// The twin of the open in flight. Its page can ask for its frames while the popup is still being
+    /// built, and asks only once.
+    opening_twin: Option<OpeningTwin>,
     close_requested: bool,
     /// The last session's twin and popup, hidden for the next one to reuse.
     idle: Option<IdleWindows>,
     /// The last scene's window, hidden for the next scene to reuse.
     idle_scene: Option<String>,
+}
+
+struct OpeningTwin {
+    label: String,
+    display_id: String,
 }
 
 #[derive(Clone)]
@@ -257,11 +265,21 @@ impl PreviewSessionState {
         Arc::clone(&self.twin_open)
     }
 
+    /// The display of the session, or of the one being opened.
     pub(super) fn display_id(&self) -> Option<String> {
-        self.inner
-            .lock()
-            .ok()
-            .and_then(|inner| inner.open.as_ref().map(|open| open.display_id.clone()))
+        let inner = self.inner.lock().ok()?;
+        let open = inner.open.as_ref().map(|open| &open.display_id);
+        open.or(inner.opening_twin.as_ref().map(|twin| &twin.display_id))
+            .cloned()
+    }
+
+    fn expect_twin(&self, label: &str, display_id: &str) {
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.opening_twin = Some(OpeningTwin {
+                label: label.into(),
+                display_id: display_id.into(),
+            });
+        }
     }
 
     /// The twin's label and whether it is off the screen: the user hid it, or its display is gone.
@@ -425,20 +443,23 @@ impl PreviewSessionState {
     // or shut with one.
 
     /// Registers the twin's channel and opens the feed gate, in the same
-    /// critical section that checks the caller is the open session's twin: an
-    /// ending session cannot slip between the check and the gate. A twin the
-    /// user hid subscribes with the gate shut.
+    /// critical section that checks the caller is the twin of the session, open
+    /// or being opened: an ending session cannot slip between the check and the
+    /// gate. A twin the user hid subscribes with the gate shut.
     pub(super) fn subscribe_twin(
         &self,
         label: &str,
         channel: tauri::ipc::Channel,
     ) -> Result<bool, String> {
         let inner = self.lock()?;
-        let Some(open) = inner.open.as_ref().filter(|open| open.twin_label == label) else {
+        let open = inner.open.as_ref().filter(|open| open.twin_label == label);
+        let opening = inner.opening_twin.as_ref();
+        if open.is_none() && opening.is_none_or(|twin| twin.label != label) {
             return Ok(false);
-        };
+        }
         self.feed.subscribe(label.to_string(), channel);
-        self.twin_open.set(!open.twin_hidden);
+        self.twin_open
+            .set(!open.is_some_and(|open| open.twin_hidden));
         Ok(true)
     }
 
@@ -466,6 +487,7 @@ impl PreviewSessionState {
         let mut inner = self.lock()?;
         inner.open = Some(open);
         inner.opening = false;
+        inner.opening_twin = None;
         Ok((wire, std::mem::take(&mut inner.close_requested)))
     }
 
@@ -584,6 +606,11 @@ impl Drop for OpeningGuard<'_> {
         if let Ok(mut inner) = self.0.inner.lock() {
             inner.opening = false;
             inner.close_requested = false;
+            // Still there, the open failed.
+            if inner.opening_twin.take().is_some() {
+                self.0.twin_open.set(false);
+                self.0.feed.clear();
+            }
         }
     }
 }
@@ -854,11 +881,13 @@ fn open_preview_now<R: Runtime>(
     }
     let reused = state
         .take_idle()
+        .inspect(|idle| state.expect_twin(&idle.twin_label, &display.id))
         .filter(|idle| reuse_idle(&app, idle, &display));
     let (twin_label, popup_label) = match reused {
         Some(idle) => (idle.twin_label, idle.popup_label),
         None => {
             let twin_label = next_twin_label();
+            state.expect_twin(&twin_label, &display.id);
             if let Err(reason) = build_twin(&app, &twin_label, &display) {
                 undo_open(&app, return_to, main_hidden_by_session);
                 return Ok(failure(
@@ -1219,6 +1248,38 @@ mod tests {
 
         assert!(ours);
         assert!(!state.twin_open().is_open());
+    }
+
+    /// A page that loads fast asks while the popup is still being built, and never again.
+    #[test]
+    fn a_twin_that_asks_before_the_open_is_done_is_fed() {
+        let state = PreviewSessionState::default();
+        let ask = |label| state.subscribe_twin(label, tauri::ipc::Channel::new(|_| Ok(())));
+        state.expect_twin("led-twin-overlay-1", "a");
+        assert!(!ask("led-twin-overlay-9").unwrap(), "a stranger");
+        assert!(ask("led-twin-overlay-1").unwrap());
+        assert_eq!(
+            state.display_id().as_deref(),
+            Some("a"),
+            "its layout needs one"
+        );
+
+        state.open_for_test("a", "led-twin-overlay-1", "led-control-popup-1");
+        drop(OpeningGuard(&state));
+        assert!(state.twin_open().is_open());
+        assert!(state.feed.has_subscriber());
+    }
+
+    #[test]
+    fn a_failed_open_feeds_nobody() {
+        let state = PreviewSessionState::default();
+        state.expect_twin("led-twin-overlay-1", "a");
+        let channel = tauri::ipc::Channel::new(|_| Ok(()));
+        assert!(state.subscribe_twin("led-twin-overlay-1", channel).unwrap());
+        drop(OpeningGuard(&state));
+        assert!(!state.twin_open().is_open());
+        assert!(!state.feed.has_subscriber());
+        assert_eq!(state.display_id(), None);
     }
 
     #[test]

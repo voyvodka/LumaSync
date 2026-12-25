@@ -13,7 +13,6 @@ import type { ShellState } from "@/shared/contracts/shell";
 import { shellStore } from "@/features/persistence/shellStore";
 import { DevicesPage } from "../DevicesPage";
 import type * as wledApiModule from "@/features/device/wledApi";
-import type { UseActiveWledSinkDeps } from "@/features/device/useWledSink";
 
 const stopHueMock = vi.fn();
 const stopHueOutputMock = vi.fn(async () => {});
@@ -31,7 +30,6 @@ const retuneLightingMock = vi.fn(
     status: { code: "RETUNE_APPLIED", message: "", details: null },
   }),
 );
-const wledSinkDepsMock = vi.fn<(deps: UseActiveWledSinkDeps | undefined) => void>();
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -81,8 +79,7 @@ vi.mock("@/features/device/state/localOutputsStore", () => ({
 // the same mocked `shellStore.load`, so a live one races the scenario's own
 // `mockResolvedValueOnce` and the loser silently gets the default.
 vi.mock("@/features/device/useWledSink", () => ({
-  useActiveWledSink: (deps?: UseActiveWledSinkDeps) => {
-    wledSinkDepsMock(deps);
+  useActiveWledSink: () => {
     return {
       activeWledIp: activeWledIpMock,
       activeWledReachable: true,
@@ -477,19 +474,6 @@ describe("DevicesPage hue runtime controls", () => {
 // ---------------------------------------------------------------------------
 
 const SUPPORTED_PORT = { portName: "COM3", product: "CH340", manufacturer: "WCH", isSupported: true };
-
-describe("DevicesPage — a WLED device the user connects", () => {
-  it("is reported through the page's onWledConnected", async () => {
-    useDeviceConnectionMock.mockReturnValue(defaultDeviceConnectionState());
-    useHueOnboardingMock.mockReturnValue(createHueHookState());
-    const onWledConnected = vi.fn<() => void>();
-
-    render(<DevicesPage {...hueProps} onWledConnected={onWledConnected} />);
-    await screen.findByTestId("device-entry-hue");
-
-    expect(wledSinkDepsMock).toHaveBeenLastCalledWith(expect.objectContaining({ onUserConnected: onWledConnected }));
-  });
-});
 
 describe("DevicesPage — adding a controller that is plugged in", () => {
   beforeEach(() => {

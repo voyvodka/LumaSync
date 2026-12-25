@@ -201,7 +201,7 @@ function computersBeneath(desk: FurniturePlacement, items: readonly FurniturePla
   const top = resolveFurnitureTop(desk) ?? DESK_TOP;
   return items.flatMap((item) => {
     const c = centreOf(item);
-    if (resolveFurnitureVariant(item) !== FURNITURE_VARIANTS.COMPUTER || computerHeight(item) > top - TOP_THICKNESS || !covers(desk, c.x, c.y)) return [];
+    if (resolveFurnitureVariant(item) !== FURNITURE_VARIANTS.COMPUTER || computerHeight(item) > top - DESK_TOP_THICK || !covers(desk, c.x, c.y)) return [];
     const at = toLocal(desk, c.x, c.y);
     const { x0, x1, y0, y1 } = boundsOf({ ...item, rotation: (item.rotation ?? 0) - (desk.rotation ?? 0) });
     return [{ ...at, hw: (x1 - x0) / 2, hd: (y1 - y0) / 2 }];
@@ -343,7 +343,7 @@ export function classifyFurniture(config: RoomMapConfig): Map<string, FurnitureM
 /** A desk's or a table's legs leave room under it; anything else reaches the floor. */
 const OPEN_BELOW = new Set<FurnitureModel["kind"]>(["desk", "diningTable"]);
 /** A desk's top and what hangs under it: one on the wall has a shallow body there. */
-const TOP_THICKNESS = 0.03;
+export const DESK_TOP_THICK = 0.03;
 const HUNG_THICKNESS = 0.13;
 const computerHeight = (item: FurniturePlacement) => resolveFurnitureTop(item) ?? COMPUTER_HEIGHT;
 
@@ -358,7 +358,7 @@ function standingModel(item: FurniturePlacement, variant: FurnitureVariant, conf
   if (variant === FURNITURE_VARIANTS.SPEAKER) return { kind: "speaker", base, on };
   const over = seat && models.get(seat.item.id)!;
   const hung = over?.kind === "desk" && over.look?.legs === DESK_LEGS.WALL;
-  const beneath = seat !== null && over !== null && OPEN_BELOW.has(over.kind) && computerHeight(item) <= seat.top - (hung ? HUNG_THICKNESS : TOP_THICKNESS);
+  const beneath = seat !== null && over !== null && OPEN_BELOW.has(over.kind) && computerHeight(item) <= seat.top - (hung ? HUNG_THICKNESS : DESK_TOP_THICK);
   return beneath ? { kind: "computer", base: 0, on: null, under: on } : { kind: "computer", base, on, under: null };
 }
 
@@ -425,19 +425,19 @@ const TAPED_WITHIN = 0.05;
 const HEADBOARD = 0.15;
 
 /** Asks whether a point of the room, `z` over the floor, lies on a piece of furniture: against one of its
- *  sides or on its top. The unit drawn under a TV is one. */
-export function onAnyPiece(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>): (at: { x: number; y: number; z: number }) => boolean {
+ *  sides or on its top, or with `within` 0 inside it. The unit drawn under a TV is one. */
+export function onAnyPiece(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>, within = TAPED_WITHIN): (at: { x: number; y: number; z: number }) => boolean {
   const unit = drawnTvUnit(config, models);
   return ({ x, y, z }) => {
-    if (unit && z <= TV_UNIT_HEIGHT + TAPED_WITHIN && x >= unit.x - TAPED_WITHIN && x <= unit.x + unit.width + TAPED_WITHIN && y >= unit.y - TAPED_WITHIN && y <= unit.y + unit.depth + TAPED_WITHIN) return true;
+    if (unit && z <= TV_UNIT_HEIGHT + within && x >= unit.x - within && x <= unit.x + unit.width + within && y >= unit.y - within && y <= unit.y + unit.depth + within) return true;
     return config.furniture.some((item) => {
       const model = models.get(item.id);
-      if (!model || model.kind === "plant" || model.kind === "rug" || !covers(item, x, y, TAPED_WITHIN)) return false;
+      if (!model || model.kind === "plant" || model.kind === "rug" || !covers(item, x, y, within)) return false;
       const stored = resolveFurnitureTop(item);
       const low = model.kind === "bed" && toLocal(item, x, y).y < item.height / 2 - HEADBOARD;
       const base = baseOf(model);
       const top = base + (low ? placedSurfaceTop(model, stored) : (stored ?? modelTop(model)));
-      return z >= base - TAPED_WITHIN && z <= top + TAPED_WITHIN;
+      return z >= base - within && z <= top + within;
     });
   };
 }

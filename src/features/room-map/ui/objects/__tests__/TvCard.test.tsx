@@ -13,7 +13,10 @@ vi.mock("@/features/persistence/preferences", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/features/persistence/preferences")>();
   return {
     ...actual,
-    usePreference: ((key: never) => (key === "roomMapScreenUnit" ? unit.shown : actual.usePreference(key))) as typeof actual.usePreference,
+    usePreference: ((key: never) => {
+      const stored = actual.usePreference(key);
+      return key === "roomMapScreenUnit" ? unit.shown : stored;
+    }) as typeof actual.usePreference,
     setPreference: vi.fn<typeof actual.setPreference>(),
   };
 });

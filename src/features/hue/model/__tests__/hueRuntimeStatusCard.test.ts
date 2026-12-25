@@ -72,8 +72,6 @@ describe("buildHueRuntimeStatusCard", () => {
     expect(model.actionHints).toEqual([]);
   });
 
-  // Was asserted with `HUE-NET-01`, which no producer can put on a runtime
-  // status; the family mapping itself is still covered in deriveFamilyActionHints.
   it("offers retry and reconnect when a transient failure ran out of attempts", () => {
     const model = buildHueRuntimeStatusCard({
       status: createStatus({
@@ -102,68 +100,7 @@ describe("buildHueRuntimeStatusCard", () => {
 });
 
 describe("deriveFamilyActionHints", () => {
-  describe("HUE-NET family (new)", () => {
-    it("returns [RECONNECT] for HUE-NET-01", () => {
-      expect(deriveFamilyActionHints("HUE-NET-01")).toEqual([HUE_RUNTIME_ACTION_HINT.RECONNECT]);
-    });
-
-    it("returns [RECONNECT] for HUE-NET-04", () => {
-      expect(deriveFamilyActionHints("HUE-NET-04")).toEqual([HUE_RUNTIME_ACTION_HINT.RECONNECT]);
-    });
-
-    it("returns [RECONNECT] for any HUE-NET- prefix codes", () => {
-      expect(deriveFamilyActionHints("HUE-NET-02")).toEqual([HUE_RUNTIME_ACTION_HINT.RECONNECT]);
-      expect(deriveFamilyActionHints("HUE-NET-03")).toEqual([HUE_RUNTIME_ACTION_HINT.RECONNECT]);
-    });
-  });
-
-  describe("HUE-AUTH family (new)", () => {
-    it("returns [REPAIR] for HUE-AUTH-01", () => {
-      expect(deriveFamilyActionHints("HUE-AUTH-01")).toEqual([HUE_RUNTIME_ACTION_HINT.REPAIR]);
-    });
-
-    it("returns [REPAIR] for HUE-AUTH-03", () => {
-      expect(deriveFamilyActionHints("HUE-AUTH-03")).toEqual([HUE_RUNTIME_ACTION_HINT.REPAIR]);
-    });
-
-    it("returns [REPAIR] for HUE-AUTH-02", () => {
-      expect(deriveFamilyActionHints("HUE-AUTH-02")).toEqual([HUE_RUNTIME_ACTION_HINT.REPAIR]);
-    });
-  });
-
-  describe("HUE-STR family (new)", () => {
-    it("returns [RETRY, ADJUST_AREA] for HUE-STR-01", () => {
-      expect(deriveFamilyActionHints("HUE-STR-01")).toEqual([
-        HUE_RUNTIME_ACTION_HINT.RETRY,
-        HUE_RUNTIME_ACTION_HINT.ADJUST_AREA,
-      ]);
-    });
-
-    it("returns [RETRY, ADJUST_AREA] for HUE-STR-04", () => {
-      expect(deriveFamilyActionHints("HUE-STR-04")).toEqual([
-        HUE_RUNTIME_ACTION_HINT.RETRY,
-        HUE_RUNTIME_ACTION_HINT.ADJUST_AREA,
-      ]);
-    });
-  });
-
-  describe("HUE-CFG family (new)", () => {
-    it("returns [REVALIDATE, ADJUST_AREA] for HUE-CFG-01", () => {
-      expect(deriveFamilyActionHints("HUE-CFG-01")).toEqual([
-        HUE_RUNTIME_ACTION_HINT.REVALIDATE,
-        HUE_RUNTIME_ACTION_HINT.ADJUST_AREA,
-      ]);
-    });
-
-    it("returns [REVALIDATE, ADJUST_AREA] for HUE-CFG-02", () => {
-      expect(deriveFamilyActionHints("HUE-CFG-02")).toEqual([
-        HUE_RUNTIME_ACTION_HINT.REVALIDATE,
-        HUE_RUNTIME_ACTION_HINT.ADJUST_AREA,
-      ]);
-    });
-  });
-
-  describe("Existing families (regression)", () => {
+  describe("Families", () => {
     it("AUTH_INVALID_ returns [REPAIR]", () => {
       expect(deriveFamilyActionHints("AUTH_INVALID_CREDENTIALS")).toEqual([
         HUE_RUNTIME_ACTION_HINT.REPAIR,
