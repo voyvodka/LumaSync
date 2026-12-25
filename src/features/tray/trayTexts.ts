@@ -15,6 +15,7 @@ export function trayTexts(t: TFunction): TrayTexts {
   const unfilled = { skipInterpolation: true } as const;
   return {
     openSettings: t("tray:openSettings"),
+    openUpdate: t("tray:openUpdate"),
     turnOff: t("tray:turnOff"),
     turnOn: t("tray:turnOn"),
     ambilight: t("tray:ambilight"),

@@ -138,13 +138,32 @@ fn feed_date(feed: &serde_json::Value) -> Option<String> {
 }
 
 /// Keeps what a check resolved for the install call, unless the user has left the channel it asked:
-/// a slow answer from the beta feed would then be what Install installs on stable.
-fn keep_answer<T>(slot: &Mutex<Option<T>>, answer: Option<T>, asked: &str, current: &str) {
+/// a slow answer from the beta feed would then be what Install installs on stable. `None` where it was
+/// not kept, else whether there is one.
+fn keep_answer<T>(
+    slot: &Mutex<Option<T>>,
+    answer: Option<T>,
+    asked: &str,
+    current: &str,
+) -> Option<bool> {
     if asked != current {
-        return;
+        return None;
     }
-    if let Ok(mut slot) = slot.lock() {
-        *slot = answer;
+    let mut slot = slot.lock().ok()?;
+    *slot = answer;
+    Some(slot.is_some())
+}
+
+/// `keep_answer`, and the tray's first line says whether there is one.
+fn take_answer<R: Runtime>(
+    app: &AppHandle<R>,
+    pending: &PendingUpdate,
+    answer: Option<Update>,
+    asked: &str,
+) {
+    let kept = keep_answer(&pending.0, answer, asked, &read_update_channel(app));
+    if let Some(available) = kept {
+        crate::tray::follow_update(app, available);
     }
 }
 
@@ -222,12 +241,7 @@ pub async fn check_for_update<R: Runtime>(
                 metadata.version,
                 metadata.current_version
             );
-            keep_answer(
-                &pending.0,
-                Some(update),
-                &channel,
-                &read_update_channel(&app),
-            );
+            take_answer(&app, &pending, Some(update), &channel);
             Ok(UpdateCheckResponse {
                 status: CommandStatus::new(
                     "UPDATER_UPDATE_AVAILABLE",
@@ -239,7 +253,7 @@ pub async fn check_for_update<R: Runtime>(
             })
         }
         Ok(None) => {
-            keep_answer(&pending.0, None, &channel, &read_update_channel(&app));
+            take_answer(&app, &pending, None, &channel);
             Ok(UpdateCheckResponse {
                 status: CommandStatus::new(
                     "UPDATER_UP_TO_DATE",
@@ -481,12 +495,14 @@ mod tests {
     #[test]
     fn an_answer_from_a_channel_already_left_is_not_kept_for_the_install() {
         let slot = Mutex::new(None);
-        keep_answer(&slot, Some("2.0.0"), "stable", "stable");
-        keep_answer(&slot, Some("2.1.0-rc.1"), "beta", "stable");
+        let found = keep_answer(&slot, Some("2.0.0"), "stable", "stable");
+        assert_eq!(found, Some(true));
+        let left = keep_answer(&slot, Some("2.1.0-rc.1"), "beta", "stable");
+        assert_eq!(left, None, "the tray hears nothing of it either");
         assert_eq!(*slot.lock().unwrap(), Some("2.0.0"));
         keep_answer(&slot, None, "beta", "stable");
         assert_eq!(*slot.lock().unwrap(), Some("2.0.0"));
-        keep_answer(&slot, None, "stable", "stable");
+        assert_eq!(keep_answer(&slot, None, "stable", "stable"), Some(false));
         assert_eq!(*slot.lock().unwrap(), None);
     }
 

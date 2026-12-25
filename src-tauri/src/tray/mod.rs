@@ -427,6 +427,11 @@ pub(crate) fn follow_health<R: Runtime>(app: &AppHandle<R>, health: &RuntimeHeal
     update(app, |desk| desk.capture = capture);
 }
 
+/// What the last check for an update came to.
+pub(crate) fn follow_update<R: Runtime>(app: &AppHandle<R>, available: bool) {
+    update(app, |desk| desk.facts.update = available);
+}
+
 /// Every change of the preview session lands here, with none of its locks held.
 pub(crate) fn follow_preview<R: Runtime>(app: &AppHandle<R>, preview: TrayPreview) {
     update(app, |desk| desk.facts.preview = preview);
@@ -543,6 +548,7 @@ fn first_facts(saved: Option<&PersistedShellState>) -> TrayFacts {
         names: BTreeMap::new(),
         lit: false,
         trouble: None,
+        update: false,
         brightness: saved.map_or(1.0, PersistedShellState::lighting_brightness),
         smoothing: saved
             .and_then(PersistedShellState::lighting_intensity_preset)

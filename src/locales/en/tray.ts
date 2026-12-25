@@ -1,5 +1,6 @@
 export default {
   openSettings: "Open LumaSync",
+  openUpdate: "Open LumaSync (Update Available)",
   turnOff: "Turn Lights Off",
   turnOn: "Turn Lights On",
   ambilight: "Ambilight",

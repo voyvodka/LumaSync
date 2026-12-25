@@ -208,6 +208,8 @@ pub(super) struct TrayFacts {
     /// One of them gets light, whatever sends it.
     pub(super) lit: bool,
     pub(super) trouble: Option<Said>,
+    /// A check has found a newer version.
+    pub(super) update: bool,
     /// The user's.
     pub(super) brightness: f32,
     /// The smoothing Ambilight runs at.
@@ -362,7 +364,13 @@ impl TrayFacts {
         // on the interrupted one brings it back.
         let pictured = self.picture_plays();
         let mut lines = BTreeMap::from([
-            (Slot::Open, Line::plain(&texts.open_settings)),
+            (
+                Slot::Open,
+                Line::plain(match self.update {
+                    true => &texts.open_update,
+                    false => &texts.open_settings,
+                }),
+            ),
             (
                 Slot::Power,
                 match power {

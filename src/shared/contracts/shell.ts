@@ -65,6 +65,8 @@ export type ShellCommand = (typeof SHELL_COMMANDS)[keyof typeof SHELL_COMMANDS];
  */
 export interface TrayTexts {
   openSettings: string;
+  /** The same line once a check has found a newer version. */
+  openUpdate: string;
   /** The one on/off line, by what a press does. */
   turnOff: string;
   turnOn: string;

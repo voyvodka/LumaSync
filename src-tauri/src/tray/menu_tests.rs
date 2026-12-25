@@ -16,6 +16,7 @@ pub(in crate::tray) fn facts() -> TrayFacts {
         names: BTreeMap::new(),
         lit: false,
         trouble: None,
+        update: false,
         brightness: 0.35,
         smoothing: LightingSmoothingPreset::default(),
         solid: DEFAULT_SOLID,
@@ -451,6 +452,15 @@ fn the_line_comes_and_goes_and_is_written_again_when_it_says_another_thing() {
             "LED setup needed · Go to Setup".into()
         )]
     );
+}
+
+#[test]
+fn the_first_line_says_that_there_is_an_update() {
+    let mut facts = facts();
+    assert_eq!(text(&facts, Slot::Open), "Open LumaSync");
+    facts.update = true;
+    assert_eq!(text(&facts, Slot::Open), "Open LumaSync (Update Available)");
+    assert_eq!(facts.view().sign, Sign::default(), "it is no fault");
 }
 
 #[test]

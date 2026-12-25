@@ -24,6 +24,8 @@ plain data, `items.rs` holds the native items, `texts.rs` the words, `trouble.rs
 - *A page that reloads takes its disabled modes with it* (`page_leaves`); until the next one speaks, the
   transaction's gates answer. The scenes are pushed only once the stored list is read, or the seeded one
   standing in for it would take the place of the kept one.
+- *The first line adds "(Update Available)"* from what the last check came to (`commands/updater.rs`), which Rust
+  holds for the install. It is no dot: nothing is wrong.
 - *One line turns the lights off or on, and does what stood there when the menu opened.* It says "off" as
   soon as something runs or is starting, since Off is what ends a start that waits on the bridge; "on"
   brings back `lastLitKind`, as Lights' power button does. The state can turn while the menu is open, so a

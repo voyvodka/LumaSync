@@ -15,6 +15,7 @@ const FALLBACK_JSON: &str = include_str!("../../../src/shared/contracts/trayText
 #[serde(rename_all = "camelCase")]
 pub struct TrayTexts {
     pub open_settings: String,
+    pub open_update: String,
     pub turn_off: String,
     pub turn_on: String,
     pub ambilight: String,

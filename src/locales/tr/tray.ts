@@ -3,6 +3,7 @@ import type enTray from "@/locales/en/tray";
 
 const tray: Catalogue<typeof enTray> = {
   openSettings: "LumaSync'i Aç",
+  openUpdate: "LumaSync'i Aç (Güncelleme Var)",
   turnOff: "Işıkları Kapat",
   turnOn: "Işıkları Aç",
   ambilight: "Ambilight",

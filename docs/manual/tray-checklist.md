@@ -91,6 +91,8 @@ Do these with the window closed unless the line says otherwise.
       off. Both are easy to see on a dark and on a light taskbar or menu bar, and in the list behind ^.
 - [ ] Windows: after Settings → Display → Scale is changed the icon is sharp again. End "Windows Explorer" in the Task
       Manager and start it again with a mode running: the icon comes back filled.
+- [ ] With a newer version published the first line says "Open LumaSync (Update Available)" after the check at the start,
+      and the window has its arrow. (Release build, or a check from Settings → About.)
 - [ ] The menu follows the app's language when it is changed, names of ready-made scenes included.
 - [ ] Set to Turkish and started with `--tray`: the menu is Turkish the first time it is opened, however soon.
 - [ ] "Quit LumaSync" with a mode running: the strip goes dark, Hue lights go back to how they were, and the log ends in
