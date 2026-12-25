@@ -362,7 +362,7 @@ async fn goes_on_in<R: Runtime>(
         return Ok(false);
     }
     blocking(app, |app| {
-        Ok(!worker_dead(app)? && !preview_owns_lights(app)?)
+        Ok(!worker_dead(app)? && !preview_owns_lights(app)? && !picture_takes_lights(app))
     })
     .await
 }
@@ -416,7 +416,8 @@ pub(crate) fn tray_looks<R: Runtime>(app: &AppHandle<R>) -> TrayLooks {
 }
 
 /// The slider's own way: what runs, or is coming up, at `brightness`. A scene that plays at a level of
-/// its own is dimmed for this run, and the user's brightness stays.
+/// its own is dimmed for this run, and the user's brightness stays. Nothing takes a retune while a
+/// picture has the lights, so there it is a choice, as the slider's is, and the mode comes back dimmed.
 pub(crate) async fn dim_from_tray<R: Runtime>(
     app: &AppHandle<R>,
     brightness: f32,
@@ -430,6 +431,24 @@ pub(crate) async fn dim_from_tray<R: Runtime>(
     let stored = state.tuning.stored();
     let mut mode = payload_for(kind, &[], &stored, persisted.as_ref(), None);
     mode.stamp_brightness(brightness);
+    if blocking(app, |app| Ok(picture_takes_lights(app))).await? {
+        let request = ApplyOutputsRequest {
+            mode: Some(LightingModeConfig {
+                kind,
+                solid: mode.solid,
+                ambilight: mode.ambilight,
+                effect: mode.effect,
+                ..LightingModeConfig::default()
+            }),
+            targets: None,
+            origin: LightingOrigin::Tray,
+            scene: stored.level.map(|_| ScenePlay {
+                level: Some(brightness),
+            }),
+        };
+        let applied = apply_outputs_with(app, request).await?;
+        return Ok(Some(applied.status));
+    }
     let tuning = LightingTuning {
         solid: mode.solid,
         ambilight: mode.ambilight,

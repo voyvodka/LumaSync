@@ -26,7 +26,7 @@ the same snapshot (`useLightingRuntime.ts`: seeded by `get_lighting_runtime`, ke
 | Launch | `apply_outputs` `{ origin: "boot" }` — Rust reads the saved mode and outputs itself |
 | Tray: on/off, Ambilight, Solid, Effect | built in Rust (`tray_request`), never through a window; the kind alone, `origin: "tray"` |
 | Tray: a scene | built in Rust (`play_from_tray`), as a window sends one: `retune_lighting` `{ payload, scene }` over the kind that runs, else `apply_outputs` `{ mode, scene, origin: "tray" }` |
-| Tray: a brightness step | `retune_lighting` from Rust (`dim_from_tray`), the running payload at that brightness |
+| Tray: a brightness step | `retune_lighting` from Rust (`dim_from_tray`), the running payload at that brightness; over a test picture `apply_outputs` `{ mode, origin: "tray" }` with it |
 | Test patterns (LED Setup) | `apply_outputs` `{ targets, origin: "leaseHue" }` around each run |
 | Test pictures (the preview's bar) | built in Rust (`start_preview_scene`): `borrow_hue_for_picture` and `return_hue_from_pictures` around the scene |
 | Devices card Stop retrying / Retry stop | `release_hue_output` |
@@ -242,6 +242,13 @@ started. A launch that carries on a choice made before the page answers for it, 
   test or a picture, on its way ones included, which a choice ends.
 - *A brightness step is a drag's one retune.* It is the user's brightness, saved and shown in the windows as
   theirs is, and in a scene with a level of its own it dims that run alone. While Off there is nothing to dim.
+- *During a test picture every line is a choice, as every press in a window is* (`picture_takes_lights`). The
+  snapshot still names the interrupted mode, so its line and its scene would send nothing and a scene or a step
+  of its kind would be a retune, which nothing takes: the picture has the lights, and the step was lost. The
+  line of the interrupted mode brings it back, a scene of its kind plays, and a brightness step does what the
+  window's slider does over a picture: it ends it, and the mode comes back at that brightness. Asked of the
+  session and of the lights, since a picture is on its way before it lights anything and off the screen before
+  it has given the lights back.
 
 **A reconnect that finds another app on the area stops under its own code.** The reconnect monitor
 re-reads readiness before each attempt and must not take over a foreign session; when the active
@@ -362,6 +369,12 @@ that fails will not pass: that choice is refused, the light of last time comes u
 takes the first snapshot it reads for old news, so the session's first restore gives the tray's refusal its own
 ticket. The restore's own reply takes no notice down, or it would take that one.
 `tray_launch_tests.rs` walks every state of the two lights through this.
+
+The preview and its pictures work before the page is there too. A picture is nobody's choice: it lights the
+outputs that are saved (`chosen_targets`), since this session has read none yet, and stands in the way of
+nothing. The launch takes the lights from it, a kept or carried choice comes up over it, and one that is
+refused while it plays waits as it would in the dark, because what the turn reads is the mode under the picture
+(`read_users_mode`). The preview itself stays on. `launch_picture_tests.rs` holds this.
 
 A choice left to a wait is saved by the turn that sets the wait, because what the wait brings back saves
 nothing. That turn goes by having set one (`Transaction::wait_set`), not by one still being there: a bridge or
