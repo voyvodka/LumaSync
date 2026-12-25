@@ -1,15 +1,13 @@
 //! What is changed under an app's light without picking one: the steps of an edit as the window sends them,
 //! and a dim while a picture has the lights. All of it is that run's, and no app's light ends for it.
 
-use std::time::Duration;
-
 use serde_json::{json, Value};
 use tauri::async_runtime::block_on;
 use tauri::Manager;
 
 use super::app_light_life_tests::{
-    ambilight, apps, choose, closes, kind_only, request, retune, save, solid, starts, strip_goes,
-    with_the_rule, YOURS,
+    ambilight, apps, choose, closes, kind_only, request, retune, save, save_only, solid, starts,
+    strip_goes, with_the_rule, YOURS,
 };
 use super::callers_tests::{
     breaks_after_the_first_frame, fail_last, has_a_still_screen, pushes_its_captures,
@@ -87,8 +85,7 @@ fn is_the_runs_alone(light: &AppLight, under: impl Fn(&Rig)) {
         let (choices, saved) = (told_of_choices(&rig), on_disk(&rig));
 
         under(&rig);
-        // A drag is saved a moment after it.
-        std::thread::sleep(Duration::from_millis(500));
+        rig.wait_for_the_settings();
 
         assert!(rig.state().outputs.holds_app_light(), "over off: {off}");
         assert!(rig.state().snapshot.read().for_app);
@@ -153,7 +150,7 @@ fn a_step_that_changes_the_mode_runs_in_the_apps_light_and_can_be_taken_back() {
             Some(LightingSmoothingPreset::Intense)
         );
         // The response is set on the page as well, and is a setting in the user's own light alone.
-        save(rig, json!({ "lightingIntensityPreset": "subtle" }));
+        save_only(rig, json!({ "lightingIntensityPreset": "subtle" }));
 
         let level = before.level;
         assert_eq!(apply(rig, before, step(level)), "OUTPUTS_APPLIED");
@@ -333,7 +330,6 @@ fn an_edit_of_the_scene_an_app_plays_can_be_saved() {
             rig,
             json!({ "trayMenu": super::app_light_life_tests::scenes(1.1) }),
         );
-        rig.wait_for_rest();
         wait_until("the light never followed", || {
             rig.running()
                 .ambilight

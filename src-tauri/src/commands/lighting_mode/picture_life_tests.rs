@@ -274,7 +274,7 @@ pub(crate) fn last_packet(rig: &Rig) -> Option<Vec<u8>> {
 }
 
 /// The facts once nothing can change them any more.
-fn settled(rig: &Rig) -> Value {
+pub(crate) fn settled(rig: &Rig) -> Value {
     rig.wait_for_rest();
     facts(rig)
 }

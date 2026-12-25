@@ -65,7 +65,7 @@ mod gone_output;
 mod launch_tests;
 mod lease;
 #[cfg(test)]
-mod park_tests;
+pub(crate) mod park_tests;
 mod transaction;
 mod wled_off;
 

@@ -202,7 +202,7 @@ pub(crate) use gone_output_tests::{
     away_changes, choose, light_a_test, open_hue_for_a_test, unplug, wait_until,
 };
 #[cfg(test)]
-pub(crate) use picture_life_tests::{facts, last_packet};
+pub(crate) use picture_life_tests::{last_packet, settled};
 #[cfg(test)]
 pub(crate) use picture_press_tests::{
     given_back, play, previewing, start, strip_is_dark, with_preview,

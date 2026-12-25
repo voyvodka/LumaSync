@@ -1063,6 +1063,34 @@ impl Rig {
         });
     }
 
+    /// What was saved so far is on the lights: the edit has settled, and the turn that read it is over.
+    pub(crate) fn wait_for_the_settings(&self) {
+        let state = self.state();
+        wait_until("nobody read what was saved", || {
+            !state.outputs.has_settings_to_read()
+        });
+        if state.snapshot.read().mode.kind != super::LightingModeKind::Off {
+            wait_until("the lights were not given what was saved", || {
+                state.tuning.is_current()
+            });
+        }
+        drop(state.hold_transition_for_tests());
+        self.wait_for_rest();
+    }
+
+    /// Asks for something that finds the lights not free for it and waits. It is back once that has had
+    /// its turn, and has looked.
+    pub(crate) fn let_it_look<T>(&self, asks: impl FnOnce() -> T) -> T {
+        let state = self.state();
+        let turn = state.hold_transition_for_tests();
+        let asked = asks();
+        self.wait_in_the_queue(1);
+        drop(turn);
+        // The turn goes round, so this one comes after its.
+        drop(state.hold_transition_for_tests());
+        asked
+    }
+
     pub(crate) fn worker_running(&self) -> bool {
         self.state()
             .runtime

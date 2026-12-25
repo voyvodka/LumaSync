@@ -10,6 +10,7 @@ use tauri::async_runtime::block_on;
 use super::app_light_life_tests::{closes, starts, with_the_rule};
 use super::gone_output_tests::wait_until;
 use super::hue_driver::HueAreaVerdict;
+use super::outputs::park_tests::give_up_on_the_bridge;
 use super::outputs::{
     apply_outputs_with, away_with, drop_local_output, lapse_strip_wait, note_hue_reachable,
     release_hue_with, tray_request, AwayEdge, Gone, LightingOrigin, LightingOutcome,
@@ -383,8 +384,6 @@ fn a_scene_that_one_light_brought_up_is_not_called_failed() {
         Duration::from_secs(20),
     );
     let rig = before_the_strip(saved_ambilight(), &["usb", "hue"]);
-    let window = Duration::from_millis(600);
-    rig.state().outputs.set_boot_hue_park_window(window);
     rig.hue.script_starts(&[LATE; 6]);
     chosen_before_the_page(&rig);
 
@@ -392,9 +391,11 @@ fn a_scene_that_one_light_brought_up_is_not_called_failed() {
     wait_until("the scene never came up", || {
         snapshot(&rig).active_targets == [OutputTarget::Usb]
     });
-    wait_until("the bridge was never given up on", || {
-        snapshot(&rig).boot_hue_retry == Some(BootHueRetryState::GaveUp)
-    });
+    block_on(give_up_on_the_bridge(&rig.handle()));
+    assert_eq!(
+        snapshot(&rig).boot_hue_retry,
+        Some(BootHueRetryState::GaveUp)
+    );
 
     assert_eq!(answers(&rig), Vec::<Value>::new());
 }

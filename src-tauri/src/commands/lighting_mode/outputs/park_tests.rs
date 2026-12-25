@@ -3,8 +3,10 @@
 use std::hint::spin_loop;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use tauri::Manager;
+
 use super::super::snapshot::HueLeftOutReason;
-use super::super::LightingModeKind;
+use super::super::{LightingModeKind, LightingRuntimeState};
 use super::{BootRetryPlan, OutputsState, Parked};
 
 /// For the tests beside this module.
@@ -18,6 +20,19 @@ impl OutputsState {
     pub(crate) fn refreshes_asked_for(&self) -> u64 {
         self.settings_generation.load(Ordering::SeqCst)
     }
+
+    /// The edit of what was saved has not settled yet, so nobody has read it.
+    pub(crate) fn has_settings_to_read(&self) -> bool {
+        self.settings_beyond_strips.load(Ordering::SeqCst)
+            || self.other_strips_changed.load(Ordering::SeqCst)
+    }
+}
+
+/// The time a launch gives a silent bridge is over, now and not on a clock.
+pub(crate) async fn give_up_on_the_bridge<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let outputs = &app.state::<LightingRuntimeState>().outputs;
+    let newest = outputs.boot_hue_park_generation.load(Ordering::SeqCst);
+    super::lapse_boot_hue_park(app, newest).await;
 }
 
 /// The bridge answers once at a launch. An answer that landed while the restore was parking found no

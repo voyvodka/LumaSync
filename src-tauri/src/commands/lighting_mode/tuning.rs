@@ -961,6 +961,8 @@ fn schedule_persist<R: Runtime>(app: &AppHandle<R>) {
     if state.tuning.persist_scheduled.swap(true, Ordering::SeqCst) {
         return;
     }
+    #[cfg(test)]
+    let under_way = super::runtime::one_more_under_way(app);
     let app = app.clone();
     let spawned = std::thread::Builder::new()
         .name("lumasync-retune-persist".into())
@@ -972,6 +974,8 @@ fn schedule_persist<R: Runtime>(app: &AppHandle<R>) {
                 .persist_scheduled
                 .store(false, Ordering::SeqCst);
             super::outputs::persist_running_choice(&app);
+            #[cfg(test)]
+            drop(under_way);
         });
     if let Err(error) = spawned {
         warn!("[retune] persist not scheduled: {error}");
