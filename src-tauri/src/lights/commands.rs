@@ -259,6 +259,7 @@ fn choose_the_mode_again<R: Runtime>(app: &AppHandle<R>) {
             }),
             targets: None,
             origin: LightingOrigin::User,
+            scene: None,
         };
         if let Err(error) = apply_outputs_with(&app, request).await {
             warn!("[lights] the mode did not start again: {error}");

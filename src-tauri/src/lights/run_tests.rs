@@ -109,6 +109,7 @@ pub(super) fn choose(rig: &Rig, kind: LightingModeKind) -> String {
         }),
         targets: None,
         origin: LightingOrigin::User,
+        scene: None,
     };
     let result = block_on(apply_outputs_with(&rig.handle(), request)).expect("it resolves");
     result.status.code

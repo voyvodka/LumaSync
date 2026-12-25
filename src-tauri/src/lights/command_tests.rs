@@ -698,6 +698,7 @@ fn choose_hue(rig: &Rig) {
         }),
         targets: Some(vec!["hue".to_string()]),
         origin: LightingOrigin::User,
+        scene: None,
     };
     block_on(apply_outputs_with(&rig.handle(), request)).unwrap();
 }
