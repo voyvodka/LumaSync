@@ -66,6 +66,16 @@ describe("buildSelectionMark", () => {
     expect(box.max.z - box.min.z).toBeLessThan(0.01);
   });
 
+  // A frame along its box was a bar across the pole; a ring as wide as it is high, a disc round the room.
+  it("marks a strip round a pole on the floor, round the pole's own foot", () => {
+    const outline = Array.from({ length: 24 }, (_, i) => [0.05 * Math.sin((i / 24) * 2 * Math.PI), 0.05 * Math.cos((i / 24) * 2 * Math.PI)] as const);
+    const { haloShown, box } = frameOf({ id: "usb-s", kind: "light", centre: { x: 1, y: 1.4, z: 0.5 }, half: [0.05, 0.8, 0.05], angle: 0, line: true, outline });
+    expect(haloShown).toBe(false);
+    expect(box.max.y).toBeLessThan(0.01);
+    expect(box.max.x - box.min.x).toBeCloseTo(0.24, 2);
+    expect((box.min.x + box.max.x) / 2).toBeCloseTo(1, 6);
+  });
+
   it("still rings a lamp", () => {
     expect(frameOf({ id: "hue-1", kind: "light", centre: { x: 0, y: 1, z: 0 }, half: [0.1, 0.1, 0.1], angle: 0 }).haloShown).toBe(true);
   });

@@ -27,6 +27,7 @@ export function fitStrip<T extends UsbStripPlacement>(strip: T, config: FitRoom)
  * backlight keeps its run: its count is the screen's perimeter, and refit it would leave the screen.
  * One with corners or heights stays as it was put too: its last leg grew through the wall, or its
  * corners went, for a number typed after the shape was made. Its card says what is missing or over.
+ * One round a pole has no run to fit: the tape's length changes its climb alone.
  */
 export function refitRetapedStrip<T extends UsbStripPlacement>(before: UsbStripPlacement, after: T, config: FitRoom): T {
   const retaped = after.ledCount !== before.ledCount || resolveStripDensity(after) !== resolveStripDensity(before);

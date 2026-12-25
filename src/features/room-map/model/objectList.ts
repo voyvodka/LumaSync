@@ -13,6 +13,7 @@ import {
   type RoomObjectKind,
 } from "./objectId";
 import { hueChannelName } from "./hueChannelLabel";
+import { numberedNames } from "./numberedNames";
 import { screenName } from "./screenName";
 import { wallItemNames, wallItemObjectId, wallItems } from "./wallItems";
 
@@ -45,11 +46,12 @@ export function buildObjectList(
       locked: config.tvAnchor.locked,
     });
   }
+  const furnitureNames = numberedNames(config.furniture, (f) => furnitureName(f, t));
   for (const f of config.furniture) {
     rows.push({
       id: furnitureObjectId(f.id),
       type: "furniture",
-      label: furnitureName(f, t),
+      label: furnitureNames.get(f.id)!,
       locked: f.locked,
     });
   }

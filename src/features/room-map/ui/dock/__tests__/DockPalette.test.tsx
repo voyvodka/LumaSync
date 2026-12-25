@@ -21,6 +21,7 @@ function renderPalette(overrides: Partial<DockPaletteProps> = {}) {
     onAddPieces: vi.fn<DockPaletteProps["onAddPieces"]>(),
     onAddFurniture: vi.fn<(type: FurnitureType) => void>(),
     onAddTv: vi.fn<() => void>(),
+    onAddScreen: vi.fn<DockPaletteProps["onAddScreen"]>(),
     onSelectTv: vi.fn<() => void>(),
     onAddStrip: vi.fn<() => void>(),
     onAddZone: vi.fn<() => void>(),
@@ -162,12 +163,72 @@ describe("DockPalette", () => {
     expect(props.onAddTv).not.toHaveBeenCalled();
   });
 
-  it("calls the screen there is what it is drawn as", async () => {
-    renderPalette({ screen: "monitor" });
+  describe("the screen's two cards", () => {
+    const screenOf = (over: object = {}): RoomMapConfig => ({ ...DEFAULT_ROOM_MAP, tvAnchor: { x: 2, y: 0.3, width: 1, height: 0.1, ...over } });
+    const ticked = (id: string) => tile(id).querySelector("[class*=badge]") !== null;
+
+    it("tick the kind the room has and offer to make it the other", async () => {
+      const props = renderPalette({ screen: "monitor", config: screenOf({ screenKind: "monitor" }) });
+      await shelf("furniture");
+      expect(tile("palette-monitor")).toHaveAccessibleName("roomMap:palette.selectMonitor");
+      expect(tile("palette-monitor")).toHaveTextContent("roomMap:inspector.screenKind.monitor");
+      expect(tile("palette-monitor").querySelector("[data-screen]")).toHaveAttribute("data-screen", "monitor");
+      expect([ticked("palette-monitor"), ticked("palette-tv")]).toEqual([true, false]);
+      expect(tile("palette-tv")).toHaveAccessibleName("roomMap:palette.makeTv");
+      fireEvent.click(tile("palette-monitor"));
+      expect(props.onSelectTv).toHaveBeenCalledOnce();
+      await shelf("furniture");
+      fireEvent.click(tile("palette-tv"));
+      expect(vi.mocked(props.onAddScreen).mock.calls[0]![0]).toEqual({ screen: expect.objectContaining({ screenKind: "tv", x: 2, width: 1 }) });
+    });
+
+    it("bring a desk with a monitor in a room with none, and hang a TV with no unit as before", async () => {
+      const props = renderPalette();
+      await shelf("furniture");
+      fireEvent.click(tile("palette-monitor"));
+      expect(vi.mocked(props.onAddScreen).mock.calls[0]![0]).toMatchObject({ screen: { screenKind: "monitor" }, desk: { type: "table", variant: "desk" } });
+      await shelf("furniture");
+      fireEvent.click(tile("palette-tv"));
+      expect(props.onAddTv).toHaveBeenCalledOnce();
+      expect(props.onAddScreen).toHaveBeenCalledOnce();
+    });
+
+    it("leave a locked screen as it is", async () => {
+      const props = renderPalette({ screen: "tv", config: screenOf({ locked: true }) });
+      await shelf("furniture");
+      expect(tile("palette-monitor")).toHaveAccessibleName("roomMap:palette.selectTv");
+      fireEvent.click(tile("palette-monitor"));
+      expect(props.onSelectTv).toHaveBeenCalledOnce();
+      expect(props.onAddScreen).not.toHaveBeenCalled();
+    });
+  });
+
+  it("puts a desk, a bookshelf, a cabinet, a bed and a counter against a wall, and a table on the floor", async () => {
+    const props = renderPalette();
+    const calls = vi.mocked(props.onAddPieces).mock.calls;
+    for (const [id, piece] of [
+      ["table-desk", { type: "table", variant: "desk", y: 0 }],
+      ["storage-bookshelf", { type: "storage", variant: "bookshelf", y: 0, rotation: 180 }],
+      ["storage", { type: "storage", y: 0, rotation: 180 }],
+      ["bed", { type: "bed", y: 0, rotation: 180 }],
+      ["kitchen", { type: "kitchen", y: 0, rotation: 180 }],
+    ] as const) {
+      await shelf("furniture");
+      fireEvent.click(tile(`palette-${id}`));
+      expect(calls[calls.length - 1]![0]).toEqual([expect.objectContaining(piece)]);
+    }
+    expect(props.onAddFurniture).not.toHaveBeenCalled();
     await shelf("furniture");
-    expect(tile("palette-tv")).toHaveAccessibleName("roomMap:palette.selectMonitor");
-    expect(tile("palette-tv")).toHaveTextContent("roomMap:inspector.screenKind.monitor");
-    expect(tile("palette-tv").querySelector("[data-screen]")).toHaveAttribute("data-screen", "monitor");
+    fireEvent.click(tile("palette-table"));
+    expect(props.onAddFurniture).toHaveBeenCalledWith("table", expect.anything());
+  });
+
+  it("puts one on the free floor where no wall has room for it, as the model its card names", async () => {
+    const furniture = [{ id: "full", type: "storage" as const, x: 0, y: 0, width: DEFAULT_ROOM_MAP.dimensions.widthMeters, height: DEFAULT_ROOM_MAP.dimensions.depthMeters }];
+    const props = renderPalette({ config: { ...DEFAULT_ROOM_MAP, furniture } });
+    await shelf("furniture");
+    fireEvent.click(tile("palette-storage-bookshelf"));
+    expect(props.onAddFurniture).toHaveBeenCalledWith("storage", expect.anything(), "bookshelf");
   });
 
   it("adds an LED strip from the Light shelf, there with no Hue side too", async () => {
@@ -247,11 +308,11 @@ describe("DockPalette", () => {
     const sofa = tile("palette-sofa");
     act(() => sofa.focus());
     fireEvent.keyDown(sofa, { key: "ArrowRight" });
-    expect(cards[2]).toHaveFocus();
-    fireEvent.keyDown(cards[2]!, { key: "ArrowDown" });
-    expect(cards[7]).toHaveFocus();
+    expect(cards[3]).toHaveFocus();
+    fireEvent.keyDown(cards[3]!, { key: "ArrowDown" });
+    expect(cards[8]).toHaveFocus();
     const last = cards[cards.length - 1]!;
-    fireEvent.keyDown(cards[7]!, { key: "End" });
+    fireEvent.keyDown(cards[8]!, { key: "End" });
     expect(last).toHaveFocus();
     fireEvent.keyDown(last, { key: "Home" });
     expect(cards[0]).toHaveFocus();

@@ -43,10 +43,10 @@ updates:
         update-types:
           - minor
           - patch
-    # No package-specific ignores — `windows-capture` was successfully
-    # bumped to 2.0.0 in v1.5 after the FrameBuffer::nopadding
-    # API was ported in `reduce_windows.rs`. Future majors are reviewed
-    # individually through Dependabot's default ungrouped-major flow.
+    ignore:
+      # Has to be the version windows-capture itself uses, whose texture and device it is
+      # handed (src-tauri/Cargo.toml), so it moves with that crate, by hand.
+      - dependency-name: windows
 
   # ── Frontend (Tauri webview) ────────────────────────────────────
   # `bun`, not `npm`: the npm updater refuses a repository locked by bun.lock.

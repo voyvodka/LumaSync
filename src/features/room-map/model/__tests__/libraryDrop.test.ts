@@ -1,9 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import { FURNITURE_DEFAULT_SIZE } from "../furnitureKinds";
-import { dropRect, TV_DEFAULT_FOOTPRINT } from "../libraryDrop";
+import { cardFootprint, dropRect, TV_DEFAULT_FOOTPRINT } from "../libraryDrop";
 
 const room = { width: 4, depth: 3 };
+
+describe("cardFootprint", () => {
+  it("is a model's own where the card names one, and a 27-inch screen's for a monitor", () => {
+    expect(cardFootprint({ kind: "furniture", type: "storage", variant: "bookshelf" })).toEqual({ width: 0.9, depth: 0.32 });
+    expect(cardFootprint({ kind: "furniture", type: "other", variant: "computer" })).toEqual({ width: 0.22, depth: 0.45 });
+    expect(cardFootprint({ kind: "monitor" }).width).toBeCloseTo(0.598, 3);
+  });
+});
 
 describe("dropRect", () => {
   it("centres the card's piece on the point it is dropped at", () => {

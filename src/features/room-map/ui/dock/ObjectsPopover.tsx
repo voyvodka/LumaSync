@@ -22,7 +22,11 @@ export interface ObjectsPopoverProps {
   /** The shown area's zones. */
   zones: readonly HueZone[];
   selectedId: string | null;
+  /** Everything selected, when more than one object is. */
+  group?: ReadonlySet<string>;
   activeHueZoneId: string | null;
+  /** ⇧ with the press, or with Enter: one more of a group, or one less. */
+  onAdd: (objectId: string) => void;
   onSelect: (objectId: string, event: MouseEvent<HTMLButtonElement>) => void;
   onSelectZone: (zoneId: string, event: MouseEvent<HTMLButtonElement>) => void;
 }
@@ -30,9 +34,9 @@ export interface ObjectsPopoverProps {
 /**
  * Everything in the room as one list, the Hue lights under their zones: the way to reach a piece
  * hidden under the dock, and the keyboard's way to select one at all. ↑/↓, Home and End move
- * between rows; a press selects and closes.
+ * between rows; a press selects and closes, and with ⇧ adds to the selection and stays.
  */
-export function ObjectsPopover({ open, onClose, anchorRef, id, config, zones, selectedId, activeHueZoneId, onSelect, onSelectZone }: ObjectsPopoverProps) {
+export function ObjectsPopover({ open, onClose, anchorRef, id, config, zones, selectedId, group, activeHueZoneId, onAdd, onSelect, onSelectZone }: ObjectsPopoverProps) {
   const { t } = useTranslation();
   const listRef = useRef<HTMLDivElement | null>(null);
   const rows = buildObjectList(config, t);
@@ -72,9 +76,9 @@ export function ObjectsPopover({ open, onClose, anchorRef, id, config, zones, se
       label={entry.label}
       colour={colour}
       locked={!!entry.locked}
-      current={selectedId === entry.id}
+      current={selectedId === entry.id || (group?.has(entry.id) ?? false)}
       nested={nested}
-      onClick={(event) => onSelect(entry.id, event)}
+      onClick={(event) => (event.shiftKey ? onAdd(entry.id) : onSelect(entry.id, event))}
     />
   );
 

@@ -8,6 +8,7 @@ import {
   MAX_STRIP_CORNERS,
   resolveDeskStyle,
   resolveFurnitureTop,
+  resolveStripWrap,
   type RoomCorner,
   type RoomMapConfig,
   STRUCTURE_KINDS,
@@ -162,9 +163,10 @@ const alike = (a: readonly StripPoint[], b: readonly StripPoint[]) => a.length =
 /**
  * The one door, desk or bookshelf a strip lies nearest, and the strip laid round it, along its edge or in
  * front of it, from the end its start is nearer. None out of reach, none where it is laid so already, and
- * none a piece leaves no room in the room for.
+ * none a piece leaves no room in the room for; none for one round a pole.
  */
 export function stripAround<T extends UsbStripPlacement>(strip: T, config: RoomMapConfig): { kind: AroundKind; strip: T } | null {
+  if (resolveStripWrap(strip)) return null;
   const models = classifyFurniture(config);
   /** Each run with the one from its other end. */
   const runs: { kind: AroundKind; ways: [StripPoint[], StripPoint[]]; item?: FurniturePlacement }[] = [];

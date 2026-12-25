@@ -6,12 +6,13 @@ import type { CardRender } from "./card";
 import styles from "./CardParts.module.css";
 
 export interface GroupSelection {
+  ids: ReadonlySet<string>;
   names: readonly string[];
   /** Whether Delete takes anything away: a group of locked pieces and Hue lights stays as it is. */
   removable: boolean;
   /** A Hue light is the bridge's: it stays when the rest goes. */
   holdsHue: boolean;
-  /** Whether dragging a piece here moves them all. */
+  /** Whether a drag moves any of them: locked ones stay. */
   movesTogether: boolean;
   /** What the Delete key does. */
   onDelete: () => void;
