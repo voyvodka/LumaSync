@@ -408,6 +408,24 @@ where
             })
             .await;
         }
+        // The same for a snapshot from before the area's lights were changed: they are read anew below.
+        // It stays held meanwhile, for a stop that overtakes this start.
+        let outdated = {
+            let owner = acquire_hue_runtime(runtime);
+            let held = owner.light_restore.clone();
+            held.filter(|_| owner.restore_is_outdated)
+        };
+        if let Some(outdated) = outdated {
+            let (probe, give_up) = (Arc::clone(runtime), Arc::clone(give_up));
+            let _ = tokio::task::spawn_blocking(move || {
+                restore_lights(
+                    &outdated,
+                    Instant::now() + HUE_LIGHT_RESTORE_BUDGET,
+                    &|| give_up() || acquire_hue_runtime(&probe).overtaken(session),
+                )
+            })
+            .await;
+        }
     }
 
     // 3. Async channel fetch -- no lock held.
@@ -733,6 +751,28 @@ pub(crate) async fn stop_hue_stream_on(
     })
 }
 
+/// Ends the stream so that its area's lights can be changed, under a mode that goes on. The sender is waited
+/// for as in a stop; the rest of the session stays. What the lamps were is still owed, and may be of lights
+/// the area does not have any more: the next start puts it back and reads the area anew, and a stop that
+/// comes first puts it back or switches it off. A Solid colour is kept for the stream to come.
+pub(crate) async fn let_go_of_hue_stream_on(
+    runtime_state: &HueRuntimeStateStore,
+    trigger: HueRuntimeTriggerSource,
+) -> HueRuntimeCommandResult {
+    let _wake = super::health::WakeOnDrop;
+    let runtime = runtime_state.runtime_arc();
+    let in_flight = Arc::clone(&runtime_state.stop_in_flight).lock_owned().await;
+    let ended = tokio::task::spawn_blocking(move || {
+        let _in_flight = in_flight;
+        end_session(&runtime, trigger, SessionEnd::Pause, &|ceiling| ceiling).0
+    })
+    .await;
+    ended.unwrap_or_else(|_join_err| {
+        error!("let_go_of_hue_stream task panicked; reporting the runtime as it stands.");
+        make_result(&acquire_hue_runtime(&runtime_state.runtime))
+    })
+}
+
 /// The quit path's stop (`shutdown.rs` `[shutdown]` step 2). Same stop and
 /// restore as `stop_hue_stream_on`, but the deactivate PUT, the sender wait and
 /// the restore all end `HUE_STOP_DEADLINE_RESERVE` before `deadline`, so the
@@ -797,6 +837,66 @@ pub(crate) fn stop_hue_runtime(
         None => ceiling,
     };
 
+    let (result, light_restore) = end_session(runtime, trigger, SessionEnd::Stop, &remaining);
+
+    // Put the lights back — or, for a user's Off, switch them off through
+    // the same writes and watch, so the bridge's own post-stream state
+    // cannot turn them back on. Logged, never fatal: a refusal or an
+    // unreachable bridge leaves them as the bridge restored them (colour
+    // back, on).
+    if let Some(restore) = light_restore {
+        let restore = match lights {
+            HueLightsAfterStop::Restore => restore,
+            HueLightsAfterStop::TurnOff => {
+                info!(
+                    "[hue-restore] area {}: Off chosen, switching {} light(s) off instead of restoring",
+                    restore.area_id,
+                    restore.lights.len()
+                );
+                restore.switched_off()
+            }
+        };
+        let restore_deadline =
+            deadline.unwrap_or_else(|| Instant::now() + HUE_LIGHT_RESTORE_BUDGET);
+        restore_lights(&restore, restore_deadline, &|| {
+            a_newer_session_began(runtime)
+        });
+    }
+
+    result
+}
+
+/// What the end of a session leaves of it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SessionEnd {
+    /// Nothing: what its lights were is handed to the caller.
+    Stop,
+    /// All but the stream (`let_go_of_hue_stream_on`).
+    Pause,
+}
+
+/// Holds what the session owes its lights as outdated. Where it read none there is still something to
+/// hold, or a mode that runs on Hue would find the runtime idle and be refused.
+fn hold_what_is_owed(owner: &mut HueRuntimeOwner) {
+    if owner.light_restore.is_none() {
+        owner.light_restore = owner.active_stream.as_ref().map(|stream| HueLightRestore {
+            bridge_ip: stream.bridge_ip.clone(),
+            username: stream.username.clone(),
+            area_id: stream.area_id.clone(),
+            lights: Vec::new(),
+        });
+    }
+    owner.restore_is_outdated = owner.light_restore.is_some();
+}
+
+/// Ends the stream, waits for its sender and gives the area back. `remaining` caps each wait. Blocking.
+/// With the answer, what a stop owes the lights.
+fn end_session(
+    runtime: &Arc<Mutex<HueRuntimeOwner>>,
+    trigger: HueRuntimeTriggerSource,
+    end: SessionEnd,
+    remaining: &dyn Fn(Duration) -> Duration,
+) -> (HueRuntimeCommandResult, Option<HueLightRestore>) {
     // 1. Brief lock: extract the shutdown signal and DTLS deactivation params,
     //    then initiate cleanup.  Dropping the active_stream (and thus the sender
     //    Arc) closes the frame mailbox, which unblocks the background thread's
@@ -819,9 +919,18 @@ pub(crate) fn stop_hue_runtime(
             .as_ref()
             .and_then(AreaSession::of_stream);
 
-        // Taken with or without a live stream: a `Failed` runtime has none,
-        // and its lights still show what the session left them.
-        let light_restore = owner.light_restore.take();
+        let light_restore = match end {
+            // Taken with or without a live stream: a `Failed` runtime has none,
+            // and its lights still show what the session left them.
+            SessionEnd::Stop => {
+                owner.restore_is_outdated = false;
+                owner.light_restore.take()
+            }
+            SessionEnd::Pause => {
+                hold_what_is_owed(&mut owner);
+                None
+            }
+        };
 
         // A reconnect between its readiness gate and storing its sender
         // (`Starting`) has no stream here to wait for, yet its build may have
@@ -834,14 +943,16 @@ pub(crate) fn stop_hue_runtime(
         // below times out we will re-lock and update the status.
         owner.stops = owner.stops.wrapping_add(1);
         let _ = mark_stopped(&mut owner, trigger.clone());
-        owner.output_live.release_solid();
+        if end == SessionEnd::Stop {
+            owner.output_live.release_solid();
+        }
 
         (signal, session, light_restore, reconnect_building)
     }; // lock released -- background thread can now observe the channel close.
 
     // 2. Give the area back and wait for the sender — the order the restore
-    //    below depends on.
-    let shutdown_ok = release_area(session.as_ref(), maybe_shutdown.as_ref(), &remaining);
+    //    that follows a stop depends on.
+    let shutdown_ok = release_area(session.as_ref(), maybe_shutdown.as_ref(), remaining);
 
     let result = {
         let mut owner = acquire_hue_runtime(runtime);
@@ -871,31 +982,7 @@ pub(crate) fn stop_hue_runtime(
         warn!("[hue-stop] an overtaken reconnect still held the area at the stop's timeout");
     }
 
-    // 4. Put the lights back — or, for a user's Off, switch them off through
-    //    the same writes and watch, so the bridge's own post-stream state
-    //    cannot turn them back on. Logged, never fatal: a refusal or an
-    //    unreachable bridge leaves them as the bridge restored them (colour
-    //    back, on).
-    if let Some(restore) = light_restore {
-        let restore = match lights {
-            HueLightsAfterStop::Restore => restore,
-            HueLightsAfterStop::TurnOff => {
-                info!(
-                    "[hue-restore] area {}: Off chosen, switching {} light(s) off instead of restoring",
-                    restore.area_id,
-                    restore.lights.len()
-                );
-                restore.switched_off()
-            }
-        };
-        let restore_deadline =
-            deadline.unwrap_or_else(|| Instant::now() + HUE_LIGHT_RESTORE_BUDGET);
-        restore_lights(&restore, restore_deadline, &|| {
-            a_newer_session_began(runtime)
-        });
-    }
-
-    result
+    (result, light_restore)
 }
 
 /// Takes the area out of entertainment and waits for the old session's sender
@@ -2787,6 +2874,120 @@ mod light_restore_flow {
 
         assert!(result.active, "{}", result.status.code);
         assert_eq!(first.unwrap().rgb8(), vec![(200, 10, 40)]);
+    }
+
+    // ── let go of for a change of the area's lights ──────────────────────
+
+    /// `left` and `right` are lit, `left` was off before; then `left` leaves the area and `floor` comes.
+    async fn let_go_and_change(app: &tauri::App<tauri::test::MockRuntime>) -> FakeHue {
+        let off = light_json(false, 56.92, Some(446), (0.5190, 0.4152));
+        let lights = [
+            ("left", off.clone()),
+            ("right", before_stream()),
+            ("floor", off),
+        ];
+        let hue = FakeHue::start(&[(AREA, &["left", "right"])], &lights, |_| Reply::ok());
+        start(&runtime_of(app), &request(&hue, AREA), BringUpKind::Start).await;
+        let store = app.state::<HueRuntimeStateStore>();
+        let let_go = let_go_of_hue_stream_on(&store, HueRuntimeTriggerSource::DeviceSurface);
+        assert_eq!(let_go.await.status.code, "HUE_STREAM_STOPPED");
+        assert_eq!(hue.bridge.puts_to(STOP_PUT).len(), 1);
+        assert!(hue.light_puts().is_empty(), "the lamps are still owed");
+        // As the bridge leaves them after a stream.
+        hue.set_light("left", bridge_post_stream());
+        hue.set_light("right", bridge_post_stream());
+        hue.set_area(AREA, &["right", "floor"]);
+        hue
+    }
+
+    /// The lamp that left is back as it was before the next stream, and the one that came goes back to
+    /// what it was, both as if the area had been changed with Hue off.
+    #[tokio::test]
+    async fn after_a_change_of_the_area_each_lamp_gets_back_what_it_was() {
+        let app = app();
+        let runtime = runtime_of(&app);
+        let hue = let_go_and_change(&app).await;
+
+        let again = start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
+
+        assert_eq!(again.status.code, "HUE_STREAM_RUNNING_DTLS");
+        assert!(reads_off(&hue, "left"), "it left the area");
+        assert!(reads_as_before_stream(&hue, "right"));
+        assert_eq!(held_light_on(&runtime, "left"), None);
+        assert_eq!(held_light_on(&runtime, "right"), Some(true));
+        assert_eq!(held_light_on(&runtime, "floor"), Some(false));
+        hue.set_light("right", bridge_post_stream());
+        hue.set_light("floor", bridge_post_stream());
+        stop_hue_stream(None, app.state()).await.unwrap();
+        assert!(reads_as_before_stream(&hue, "right") && reads_off(&hue, "floor"));
+    }
+
+    /// Off is pressed before the stream is back, wherever the start is by then.
+    #[tokio::test]
+    async fn an_off_during_a_change_of_the_area_leaves_every_lamp_that_was_lit_dark() {
+        for steps in 0..5 {
+            let app = app();
+            let runtime = runtime_of(&app);
+            let hue = let_go_and_change(&app).await;
+            if steps > 0 {
+                let result = start_with_evidence(
+                    &mut acquire_hue_runtime(&runtime),
+                    &strict_gate_ready(),
+                    HueRuntimeTriggerSource::ModeControl,
+                );
+                let asked = std::sync::atomic::AtomicUsize::new(0);
+                let give_up: GiveUp =
+                    Arc::new(move || asked.fetch_add(1, Ordering::SeqCst) + 1 >= steps);
+                let session = session_of(&runtime);
+                let request = request(&hue, AREA);
+                let kind = BringUpKind::Start;
+                let build = fake_sender(true);
+                bring_up_stream(&runtime, session, &request, result, kind, &give_up, build).await;
+                assert!(acquire_hue_runtime(&runtime).active_stream.is_none());
+            }
+
+            user_off(&app).await;
+
+            assert!(reads_off(&hue, "right"), "given up at step {steps}");
+            assert!(reads_off(&hue, "left"), "given up at step {steps}");
+            assert!(acquire_hue_runtime(&runtime).light_restore.is_none());
+        }
+    }
+
+    /// A mode on Hue goes by whether the runtime is at work, and Solid is sent once.
+    #[tokio::test]
+    async fn a_let_go_stream_keeps_its_colour_and_its_claim_on_hue() {
+        use super::super::state_store::test_helpers::observable_active_stream_context;
+
+        let app = app();
+        let runtime = runtime_of(&app);
+        let live = Arc::clone(&acquire_hue_runtime(&runtime).output_live);
+        // No light of it could be read, so it holds none.
+        let mut context = dummy_active_stream_context();
+        context.uses_dtls = false;
+        signal_shutdown_complete(&context.shutdown_signal);
+        acquire_hue_runtime(&runtime).set_active_stream(Some(context));
+        let _ = live.hold_solid(super::super::frame::HueSolidColor::plain(
+            [200, 10, 40],
+            1.0,
+        ));
+        let driver = ProductionHueDriver::new(app.handle());
+
+        driver.let_go().await;
+
+        assert!(live.current().is_none() && driver.runtime_active());
+        let (context, frames) = observable_active_stream_context();
+        acquire_hue_runtime(&runtime).set_active_stream(Some(context));
+        assert_eq!(frames.try_recv().unwrap().rgb8(), vec![(200, 10, 40)]);
+        // What only stood in for lights nobody read is nothing to keep.
+        let read = HueLightRestore {
+            bridge_ip: String::new(),
+            username: String::new(),
+            area_id: AREA.to_string(),
+            lights: Vec::new(),
+        };
+        adopt_light_snapshot(&mut acquire_hue_runtime(&runtime), read);
+        assert!(acquire_hue_runtime(&runtime).light_restore.is_none());
     }
 
     // ── the bridge's own post-stream state landing after ours ────────────

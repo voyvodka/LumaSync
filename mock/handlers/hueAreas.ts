@@ -233,8 +233,6 @@ export const hueAreaHandlers = {
     if (lights.length === 0) return result(SAVE_HUE_AREA_STATUS.INVALID, "Invalid", { area, details: "removed" });
     const wanted: MockHueArea = { ...area, name, lights };
     if (revisionOf(hue, wanted) === revision) return result(SAVE_HUE_AREA_STATUS.NOTHING_TO_SAVE, "Nothing to save", { area });
-    const comeOrGo = (asked.added?.length ?? 0) + (asked.removed?.length ?? 0) > 0;
-    if (comeOrGo && streamerOf(area) === HUE_AREA_STREAMER.OURS) return result(SAVE_HUE_AREA_STATUS.LIGHTS_WHILE_LIT, "Lit", { area });
     change((areas) => areas.map((other) => (other.id === areaId ? wanted : other)));
     const now = find(areaId) as MockHueArea;
     remember(HUE_AREA_UNDO_OF.EDIT, now, { ...area, lights: lightsOf(hue, area) });
@@ -271,8 +269,6 @@ export const hueAreaHandlers = {
     }
     const before = step.before as MockHueArea;
     if (step.of === HUE_AREA_UNDO_OF.EDIT && area) {
-      const comeOrGo = before.lights?.length !== lightsOf(hue, area).length;
-      if (comeOrGo && streamerOf(area) === HUE_AREA_STREAMER.OURS) return result(UNDO_HUE_AREA_STATUS.LIGHTS_WHILE_LIT, "Lit", { area });
       change((areas) => areas.map((other) => (other.id === area.id ? before : other)));
       forgetUndo();
       return result(UNDO_HUE_AREA_STATUS.UNDONE, "Taken back", { area: find(area.id) });

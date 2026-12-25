@@ -69,7 +69,7 @@ fn previewing_on(setup: RigSetup) -> Rig {
     with_preview(Rig::new(setup))
 }
 
-pub(super) fn with_preview(rig: Rig) -> Rig {
+pub(crate) fn with_preview(rig: Rig) -> Rig {
     rig.handle()
         .manage(TestDisplays::new(vec![display(TV, 0), display(DESK, 1920)]));
     preview(&rig).open_for_test(TV, "led-twin-overlay-1", "led-control-popup-1");
@@ -660,7 +660,7 @@ pub(super) fn choose_outputs(rig: &Rig, targets: &[&str]) {
     assert_eq!(chosen.status.code, "OUTPUTS_APPLIED", "{chosen:?}");
 }
 
-pub(super) fn strip_is_dark(rig: &Rig) -> bool {
+pub(crate) fn strip_is_dark(rig: &Rig) -> bool {
     rig.log
         .packets()
         .last()

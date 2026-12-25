@@ -136,10 +136,12 @@ describe("several areas", () => {
     expect(remove("area-held").status.code).toBe("HUE_AREA_IN_USE");
   });
 
-  it("lets a lit area take a name and no lights, and ends Hue before it goes", () => {
+  it("changes the lights of a lit area and leaves it lit, and ends Hue before it goes", () => {
     expect(read("area-tv").area?.streamer).toBe("ours");
-    expect(save("area-tv", { removed: ["entertainment-play-left"] }).status.code).toBe("HUE_AREA_LIGHTS_WHILE_LIT");
-    expect(save("area-tv", { name: "TV" }).status.code).toBe("HUE_AREA_SAVED");
+    const saved = save("area-tv", { name: "TV", removed: ["entertainment-play-left"] });
+    expect(saved.status.code).toBe("HUE_AREA_SAVED");
+    expect(saved.area?.streamer).toBe("ours");
+    expect(undo(saved).status.code).toBe("HUE_AREA_UNDONE");
     expect(remove("area-tv").status.code).toBe("HUE_AREA_DELETED");
     expect(getWorld().hue.streaming).toBe(false);
   });

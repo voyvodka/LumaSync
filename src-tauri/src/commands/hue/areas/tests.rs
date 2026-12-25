@@ -46,7 +46,7 @@ fn household() -> Vec<Lamp> {
 }
 
 /// `area-1`, the chosen one: both Plays, the left one at half its share.
-fn salon() -> Value {
+pub(super) fn salon() -> Value {
     let mut left = held("left", &[[-0.8, 0.9, -0.2]]);
     left["equalization_factor"] = json!(0.5);
     area(
@@ -56,9 +56,9 @@ fn salon() -> Value {
     )
 }
 
-struct House {
-    rig: Rig,
-    hue: AreaBridge,
+pub(super) struct House {
+    pub(super) rig: Rig,
+    pub(super) hue: AreaBridge,
 }
 
 impl House {
@@ -67,6 +67,10 @@ impl House {
             state,
             ..RigSetup::default()
         });
+        Self::over(rig, areas)
+    }
+
+    pub(super) fn over(rig: Rig, areas: Vec<Value>) -> Self {
         rig.app.manage(HueAreaChanges::default());
         Self {
             rig,
@@ -75,11 +79,11 @@ impl House {
     }
 
     /// With `area-1` made here.
-    fn with_salon() -> Self {
+    pub(super) fn with_salon() -> Self {
         Self::new(vec![salon()], json!({ "hueChangeableAreas": ["area-1"] }))
     }
 
-    fn bridge(&self) -> Bridge {
+    pub(super) fn bridge(&self) -> Bridge {
         Bridge::new(&self.hue.bridge.authority, "app-key").unwrap()
     }
 
@@ -87,7 +91,7 @@ impl House {
         block_on(read_with(&self.rig.handle(), &self.bridge(), id))
     }
 
-    fn revision(&self) -> String {
+    pub(super) fn revision(&self) -> String {
         self.read(Some("area-1")).area.expect("the area").revision
     }
 
@@ -108,11 +112,11 @@ impl House {
         answer(&app, report, say_save)
     }
 
-    fn save(&self, change: Value) -> HueAreaChangeResult {
+    pub(super) fn save(&self, change: Value) -> HueAreaChangeResult {
         self.save_as(&self.revision(), change)
     }
 
-    fn delete(&self) -> HueAreaChangeResult {
+    pub(super) fn delete(&self) -> HueAreaChangeResult {
         let app = self.rig.handle();
         let revision = self.revision();
         let bridge = self.bridge();
@@ -127,7 +131,7 @@ impl House {
         answer(&app, report, say_undo)
     }
 
-    fn undo_last(&self, after: &HueAreaChangeResult) -> HueAreaChangeResult {
+    pub(super) fn undo_last(&self, after: &HueAreaChangeResult) -> HueAreaChangeResult {
         self.undo(after.undo.as_ref().expect("an undo on offer").id)
     }
 
@@ -716,16 +720,12 @@ fn a_change_that_makes_no_area_is_never_sent() {
 }
 
 #[test]
-fn while_lit_a_name_and_a_place_are_saved_and_lights_wait() {
+fn while_lit_a_name_and_a_place_are_saved_without_a_pause() {
     let house = House::with_salon();
     house.light(&["hue"]);
     house
         .hue
         .behind_our_back(|areas| areas[0]["status"] = json!("active"));
-
-    let both = json!({ "name": "TV", "removed": ["ent-left"] });
-    assert_eq!(house.save(both).status.code, "HUE_AREA_LIGHTS_WHILE_LIT");
-    assert!(house.hue.writes().is_empty(), "not even the name");
 
     let quiet = json!({ "name": "TV", "moved": [{ "serviceId": "ent-left", "spot": "middle" }] });
     let saved = house.save(quiet);
@@ -753,7 +753,7 @@ fn an_area_being_started_is_ours_from_the_start_s_first_read_to_its_stream() {
         let state = house.read(Some("area-1")).area.unwrap();
         assert_eq!(state.streamer, HueAreaStreamer::Ours, "{step}");
         let saved = house.save(json!({ "name": "TV", "removed": ["ent-left"] }));
-        assert_eq!(saved.status.code, "HUE_AREA_LIGHTS_WHILE_LIT", "{step}");
+        assert_eq!(saved.status.code, "HUE_AREA_STILL_LIT", "{step}");
         // The rig's Hue stops; this start, which does not hear of it, is still there.
         assert_eq!(house.delete().status.code, "HUE_AREA_STILL_LIT", "{step}");
         assert!(house.hue.writes().is_empty(), "{step}");
@@ -1147,16 +1147,16 @@ fn an_undo_the_bridge_refused_can_be_tried_again_and_the_last_change_is_the_one(
 }
 
 #[test]
-fn an_undone_edit_waits_too_while_lights_cannot_come_or_go() {
+fn an_undone_edit_lets_go_of_hue_too_where_lights_come_or_go() {
     let house = House::with_salon();
+    let before = house.hue.area("area-1")["locations"].clone();
     let saved = house.save(json!({ "removed": ["ent-left"] }));
-    house.light(&["hue"]);
-    let waits = house.undo_last(&saved);
-    assert_eq!(waits.status.code, "HUE_AREA_LIGHTS_WHILE_LIT");
-    assert_eq!(
-        waits.undo, saved.undo,
-        "it can be taken back once Hue is off"
-    );
+    house.light(&["usb", "hue"]);
+    let undone = house.undo_last(&saved);
+    assert_eq!(undone.status.code, "HUE_AREA_UNDONE", "{:?}", undone.status);
+    assert_eq!(house.hue.area("area-1")["locations"], before);
+    assert_eq!(house.rig.log.events(), ["hue:let-go", "hue:start"]);
+    assert!(house.rig.hue.streaming());
 }
 
 /// Everything kept under the old id is there under the new one after one save: the open room, a second

@@ -36,7 +36,7 @@ for (const [union, constructor, tsConst, shared, count] of [
   ["CreateHueAreaStatusCode", "create_status", "CREATE_HUE_AREA_STATUS", BRIDGE_CODES, 10],
   ["SaveHueAreaStatusCode", "save_status", "SAVE_HUE_AREA_STATUS", BRIDGE_CODES, 14],
   ["DeleteHueAreaStatusCode", "delete_status", "DELETE_HUE_AREA_STATUS", BRIDGE_CODES, 11],
-  ["UndoHueAreaStatusCode", "undo_status", "UNDO_HUE_AREA_STATUS", BRIDGE_CODES, 15],
+  ["UndoHueAreaStatusCode", "undo_status", "UNDO_HUE_AREA_STATUS", BRIDGE_CODES, 14],
   ["AllowHueAreaStatusCode", "allow_status", "ALLOW_HUE_AREA_STATUS", [], 3],
 ]) {
   const calls = rustCommands.matchAll(new RegExp(`\\b${constructor}\\(\\s*"([A-Z][A-Z0-9_]*)"`, "g"));

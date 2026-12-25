@@ -38,7 +38,7 @@ use crate::commands::test_pattern::{TestPatternConfig, TestPatternKind, TestPatt
 use crate::commands::wled_discovery::disconnect_wled_with;
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
 
-pub(super) fn choose(rig: &Rig, kind: LightingModeKind, targets: &[&str]) {
+pub(crate) fn choose(rig: &Rig, kind: LightingModeKind, targets: &[&str]) {
     let request = ApplyOutputsRequest {
         mode: Some(LightingModeConfig {
             kind,
@@ -82,7 +82,7 @@ pub(super) fn send_test(rig: &Rig, display_aspect: f32) -> LedTestPatternResult 
 }
 
 /// A fresh test over what runs, and its run.
-pub(super) fn light_a_test(rig: &Rig) -> u64 {
+pub(crate) fn light_a_test(rig: &Rig) -> u64 {
     let prior = rig.running();
     let answer = send_test(rig, 16.0 / 9.0);
     assert_eq!(answer.status.code, "LED_TEST_PATTERN_STARTED");
@@ -127,12 +127,12 @@ fn count_open_ports(rig: &Rig) -> Arc<AtomicUsize> {
     held
 }
 
-pub(super) fn unplug(rig: &Rig) {
+pub(crate) fn unplug(rig: &Rig) {
     rig.set_serial_connected(false);
     follow_lost_ports(&rig.handle(), &[TEST_PORT.to_string()], true);
 }
 
-pub(super) fn wait_until(what: &str, done: impl Fn() -> bool) {
+pub(crate) fn wait_until(what: &str, done: impl Fn() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(5);
     while !done() {
         assert!(Instant::now() < deadline, "timed out: {what}");
@@ -326,7 +326,7 @@ fn a_port_connected_again_by_the_time_it_is_called_lost_is_still_written() {
 // A test or a scene over Off, and nobody there
 // ---------------------------------------------------------------------------
 
-pub(super) fn away_changes(rig: &Rig, locked: bool) {
+pub(crate) fn away_changes(rig: &Rig, locked: bool) {
     note_away(&rig.handle(), AwayReason::Locked, locked);
 }
 
@@ -366,7 +366,7 @@ fn a_lock_ends_a_test_or_a_scene_over_off_and_leaves_the_strip_dark() {
 }
 
 /// What LED Setup asks for before its test starts, on a setup with both outputs.
-fn open_hue_for_a_test(rig: &Rig) {
+pub(crate) fn open_hue_for_a_test(rig: &Rig) {
     let lease = ApplyOutputsRequest {
         mode: None,
         targets: Some(vec!["usb".to_string(), "hue".to_string()]),

@@ -1,5 +1,5 @@
 //! The lighting transaction's view of Hue, and the only way a stream starts,
-//! restarts or stops while the app runs. A test swaps in a fake that publishes into a real
+//! restarts, pauses or stops while the app runs. A test swaps in a fake that publishes into a real
 //! `HueOutputLive` and never reaches a bridge.
 
 use std::future::Future;
@@ -11,7 +11,7 @@ use tauri::{AppHandle, Manager, Runtime};
 use super::LightingRuntimeState;
 use crate::commands::hue::area_cache::HueReadFreshness;
 use crate::commands::hue::commands::{
-    restart_hue_stream_on, start_hue_stream_on, stop_hue_stream_on, GiveUp,
+    let_go_of_hue_stream_on, restart_hue_stream_on, start_hue_stream_on, stop_hue_stream_on, GiveUp,
 };
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::{
@@ -57,6 +57,9 @@ pub(crate) trait HueDriver: Send + Sync {
         trigger: HueRuntimeTriggerSource,
         lights: HueLightsAfterStop,
     ) -> HueFuture<'_, HueRuntimeCommandResult>;
+    /// Ends the stream for a change of its area's lights, and nothing else: what the lamps were stays
+    /// owed to them, and a Solid colour is there for the stream that `start` opens next.
+    fn let_go(&self) -> HueFuture<'_, HueRuntimeCommandResult>;
     fn probe_area(&self, request: StartHueStreamRequest) -> HueFuture<'_, HueAreaVerdict>;
     /// Streaming, starting, retrying, or `Failed` with lights still to put back.
     fn runtime_active(&self) -> bool;
@@ -153,6 +156,13 @@ impl<R: Runtime> HueDriver for ProductionHueDriver<R> {
         Box::pin(async move {
             let store = self.app.state::<HueRuntimeStateStore>();
             stop_hue_stream_on(store.inner(), trigger, lights).await
+        })
+    }
+
+    fn let_go(&self) -> HueFuture<'_, HueRuntimeCommandResult> {
+        Box::pin(async move {
+            let store = self.app.state::<HueRuntimeStateStore>();
+            let_go_of_hue_stream_on(store.inner(), HueRuntimeTriggerSource::DeviceSurface).await
         })
     }
 

@@ -37,8 +37,6 @@ const NOT_REACHED: Line = { text: "hue:areaEdit.says.notReached" };
 const ADDRESS: Line = { text: "hue:runtime.writeback.codes.HUE_IP_INVALID" };
 const GONE: Line = { text: "hue:areaEdit.says.gone" };
 const IN_USE: Line = { text: "hue:areaEdit.says.inUse" };
-const STOP_FIRST: Line = { text: "hue:areaEdit.says.lightsWhileLit", wayOut: "stopHue" };
-const STILL_LIT: Line = { text: "hue:areaEdit.says.stillLit" };
 const FULL: Line = { text: "hue:areaEdit.says.full" };
 /** The page asks for a new pairing itself, and a change that landed says so in the line that takes it back. */
 const SAYS_ITSELF = null;
@@ -75,7 +73,7 @@ export const SAVE_SAYS = {
   [SAVE_HUE_AREA_STATUS.ASK_FIRST]: SAYS_ITSELF,
   [SAVE_HUE_AREA_STATUS.CHANGED_ELSEWHERE]: { text: "hue:areaEdit.says.changed" },
   [SAVE_HUE_AREA_STATUS.IN_USE]: IN_USE,
-  [SAVE_HUE_AREA_STATUS.LIGHTS_WHILE_LIT]: STOP_FIRST,
+  [SAVE_HUE_AREA_STATUS.STILL_LIT]: { text: "hue:areaEdit.says.saveStillLit" },
   [SAVE_HUE_AREA_STATUS.GONE]: GONE,
   [SAVE_HUE_AREA_STATUS.REFUSED]: { text: "hue:areaEdit.says.refused" },
   [SAVE_HUE_AREA_STATUS.NOT_REACHED]: NOT_REACHED,
@@ -89,7 +87,7 @@ export const DELETE_SAYS = {
   [DELETE_HUE_AREA_STATUS.ASK_FIRST]: SAYS_ITSELF,
   [DELETE_HUE_AREA_STATUS.CHANGED_ELSEWHERE]: { text: "hue:areaEdit.says.changed" },
   [DELETE_HUE_AREA_STATUS.IN_USE]: IN_USE,
-  [DELETE_HUE_AREA_STATUS.STILL_LIT]: STILL_LIT,
+  [DELETE_HUE_AREA_STATUS.STILL_LIT]: { text: "hue:areaEdit.says.stillLit" },
   [DELETE_HUE_AREA_STATUS.GONE]: GONE,
   [DELETE_HUE_AREA_STATUS.REFUSED]: { text: "hue:areaEdit.says.deleteRefused" },
   [DELETE_HUE_AREA_STATUS.NOT_REACHED]: NOT_REACHED,
@@ -106,7 +104,6 @@ export const UNDO_SAYS = {
   [UNDO_HUE_AREA_STATUS.EXPIRED]: { text: "hue:areaEdit.says.expired" },
   [UNDO_HUE_AREA_STATUS.CHANGED_ELSEWHERE]: { text: "hue:areaEdit.says.undoChanged" },
   [UNDO_HUE_AREA_STATUS.IN_USE]: IN_USE,
-  [UNDO_HUE_AREA_STATUS.LIGHTS_WHILE_LIT]: STOP_FIRST,
   [UNDO_HUE_AREA_STATUS.STILL_LIT]: { text: "hue:areaEdit.says.undoStillLit" },
   [UNDO_HUE_AREA_STATUS.GONE]: GONE,
   [UNDO_HUE_AREA_STATUS.REFUSED]: { text: "hue:areaEdit.says.refused" },

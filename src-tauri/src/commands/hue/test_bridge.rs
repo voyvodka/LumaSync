@@ -366,6 +366,7 @@ pub(crate) struct FakeHue {
     /// What the bridge reports; a test edits it to play the stream, the
     /// bridge's post-stream restore, or another app taking the area.
     state: Arc<Mutex<FakeHueState>>,
+    areas: Arc<Mutex<HashMap<String, Vec<String>>>>,
 }
 
 impl FakeHue {
@@ -391,6 +392,7 @@ impl FakeHue {
                 )
             })
             .collect();
+        let areas = Arc::new(Mutex::new(areas));
         let state = Arc::new(Mutex::new(FakeHueState {
             lights: lights
                 .iter()
@@ -400,10 +402,22 @@ impl FakeHue {
         }));
         let put_light: Arc<LightPutRoute> = Arc::new(put_light);
         let route_state = Arc::clone(&state);
+        let route_areas = Arc::clone(&areas);
         let bridge = TestBridge::start(move |method, path, body| {
+            let areas = route_areas.lock().unwrap().clone();
             route(&route_state, &areas, put_light.as_ref(), method, path, body)
         });
-        Self { bridge, state }
+        Self {
+            bridge,
+            state,
+            areas,
+        }
+    }
+
+    /// The area has these lights from now on.
+    pub(crate) fn set_area(&self, area: &str, lights: &[&str]) {
+        let lights = lights.iter().map(|id| id.to_string()).collect();
+        self.areas.lock().unwrap().insert(area.to_string(), lights);
     }
 
     pub(crate) fn set_light(&self, id: &str, state: Value) {

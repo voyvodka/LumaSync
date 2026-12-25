@@ -274,9 +274,9 @@ export const SAVE_HUE_AREA_STATUS = {
   CHANGED_ELSEWHERE: "HUE_AREA_CHANGED_ELSEWHERE",
   /** Another app streams to it. */
   IN_USE: "HUE_AREA_IN_USE",
-  /** Lights come or go while this app lights the area, which needs a pause that is not built yet.
-   *  Nothing was sent, a new name or place in the same save included. */
-  LIGHTS_WHILE_LIT: "HUE_AREA_LIGHTS_WHILE_LIT",
+  /** Lights come or go while this app lights the area, and Hue did not let go of it for that: its stream
+   *  did not end, or the bridge still reports one. Nothing was sent, a new name included. */
+  STILL_LIT: "HUE_AREA_STILL_LIT",
   GONE: "HUE_AREA_GONE",
   REFUSED: "HUE_AREA_REFUSED",
   NOT_REACHED: "HUE_AREA_NOT_REACHED",
@@ -308,7 +308,6 @@ export const UNDO_HUE_AREA_STATUS = {
   /** The area was changed since by someone else, so it is left as it is and the undo is over. */
   CHANGED_ELSEWHERE: "HUE_AREA_CHANGED_ELSEWHERE",
   IN_USE: "HUE_AREA_IN_USE",
-  LIGHTS_WHILE_LIT: "HUE_AREA_LIGHTS_WHILE_LIT",
   STILL_LIT: "HUE_AREA_STILL_LIT",
   GONE: "HUE_AREA_GONE",
   REFUSED: "HUE_AREA_REFUSED",

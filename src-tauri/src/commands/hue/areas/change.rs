@@ -9,10 +9,12 @@ use serde_json::Value;
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::super::super::lighting_mode::hue_driver::hue_driver_for;
-use super::super::super::lighting_mode::outputs::{cancel_boot_hue_waits, release_hue_with};
+use super::super::super::lighting_mode::outputs::{
+    cancel_boot_hue_waits, change_area_with_hue_let_go, release_hue_with,
+};
 use super::super::super::lighting_mode::snapshot::OutputTarget;
 use super::super::super::shell_state::{self, ShellStateStore};
-use super::super::state_store::{HueRuntimeStateStore, HueRuntimeTriggerSource};
+use super::super::state_store::{HueRuntimeStateStore, HueRuntimeTriggerSource, StartsHeldOff};
 use super::clip::{ids_of, Answer, Area, Bridge, Held, Unread};
 use super::edit::Wanted;
 use super::kept::{
@@ -33,7 +35,6 @@ pub(super) enum Came {
     AskFirst,
     ChangedElsewhere,
     InUse,
-    LightsWhileLit,
     StillLit,
     Gone,
     Expired,
@@ -87,6 +88,17 @@ impl Report {
         match why {
             Unread::Auth => Self::new(Came::Auth, None),
             Unread::Silent(reason) => Self::new(Came::NotReached, None).saying(reason),
+        }
+    }
+
+    /// Of an area that was ours a moment ago: the bridge did not hear the end of our stream, or not yet.
+    fn or_still_lit(self) -> Self {
+        if self.came != Came::InUse {
+            return self;
+        }
+        Self {
+            came: Came::StillLit,
+            ..self.saying("The bridge still reports a stream.".to_string())
         }
     }
 
@@ -407,6 +419,13 @@ impl<R: Runtime> Work<'_, R> {
         report
     }
 
+    /// Somebody else has deleted it.
+    async fn gone(&self, area_id: &str, areas: Vec<Value>) -> Report {
+        let id = area_id.to_string();
+        let _ = self.keep(move |state| drop_area(state, &id)).await;
+        Report::new(Came::Gone, Some(areas))
+    }
+
     /// The area as it is now, if it may be changed and is still the one the user saw.
     async fn read_for_change(
         &self,
@@ -416,9 +435,7 @@ impl<R: Runtime> Work<'_, R> {
     ) -> Result<(Vec<Value>, Area), Report> {
         let areas = self.list().await?;
         let Some(area) = Area::find(&areas, area_id) else {
-            let id = area_id.to_string();
-            let _ = self.keep(move |state| drop_area(state, &id)).await;
-            return Err(Report::new(Came::Gone, Some(areas)));
+            return Err(self.gone(area_id, areas).await);
         };
         let stopped_by = if area.is_streamed && !is_ours(self.app, area_id) {
             Came::InUse
@@ -432,23 +449,59 @@ impl<R: Runtime> Work<'_, R> {
         Err(Report::new(stopped_by, Some(areas)).with(area))
     }
 
-    /// Writes what `wanted` has and `area` has not, the name apart from the lights.
+    /// Writes what `wanted` has and `area` has not. Lights that come or go make this app let go of an area
+    /// it lights, for as long as that takes.
     async fn write_edit(&self, area: &Area, wanted: &Wanted, areas: Vec<Value>) -> Report {
+        let store = self.app.state::<HueRuntimeStateStore>();
+        let mut starts_wait = None;
+        if wanted.missing_in(area, &[Lights]).contains(&Lights) {
+            // Over both writes, so that no start takes the area between them.
+            starts_wait = Some(store.hold_starts_off().await);
+            if is_ours(self.app, &area.id) {
+                // The lighting's turn comes first: a start may hold it, and wait for this.
+                drop(starts_wait);
+                let change = self.write_let_go(area, wanted);
+                return change_area_with_hue_let_go(self.app, &area.id, change)
+                    .await
+                    .unwrap_or_else(|why| Report::new(Came::StillLit, None).saying(why));
+            }
+        }
+        self.write(area, wanted, areas, starts_wait).await
+    }
+
+    /// `write_edit` once Hue is off the area. It is read again first: letting go takes a while.
+    async fn write_let_go(&self, area: &Area, wanted: &Wanted) -> Report {
+        let revision = area.revision();
+        let (areas, now) = match self.read_for_change(&area.id, &revision, false).await {
+            Ok(read) => read,
+            Err(report) => return report.or_still_lit(),
+        };
+        let store = self.app.state::<HueRuntimeStateStore>();
+        let starts_wait = store.hold_starts_off().await;
+        if is_ours(self.app, &area.id) {
+            let why = "Hue was started again meanwhile.".to_string();
+            return Report::new(Came::StillLit, Some(areas))
+                .with(now)
+                .saying(why);
+        }
+        let wanted = wanted.clone().over(&now);
+        self.write(&now, &wanted, areas, Some(starts_wait)).await
+    }
+
+    /// The name goes apart from the lights.
+    async fn write(
+        &self,
+        area: &Area,
+        wanted: &Wanted,
+        areas: Vec<Value>,
+        starts_wait: Option<StartsHeldOff<'_>>,
+    ) -> Report {
         let mut asked = wanted.missing_in(area, &[Name, Lights, Places]);
         if asked.is_empty() {
             return Report::new(Came::NothingToDo, Some(areas)).with(area.clone());
         }
-        let store = self.app.state::<HueRuntimeStateStore>();
-        let mut starts_wait = None;
-        if asked.contains(&Lights) {
-            // Over both writes, so that no start takes the area between them.
-            starts_wait = Some(store.hold_starts_off().await);
-            if is_ours(self.app, &area.id) {
-                return Report::new(Came::LightsWhileLit, Some(areas)).with(area.clone());
-            }
-            if !asked.contains(&Places) {
-                asked.push(Places);
-            }
+        if asked.contains(&Lights) && !asked.contains(&Places) {
+            asked.push(Places);
         }
         let mut answers = Vec::new();
         if asked.contains(&Name) {
@@ -469,7 +522,7 @@ impl<R: Runtime> Work<'_, R> {
             Err(why) => return unread_after(answers, why),
         };
         let Some(now) = Area::find(&after, &area.id) else {
-            return Report::new(Came::Gone, Some(after));
+            return self.gone(&area.id, after).await;
         };
         let not_saved = wanted.missing_in(&now, &asked);
         let (came, details) = if not_saved.is_empty() {
@@ -604,12 +657,7 @@ impl<R: Runtime> Work<'_, R> {
         }
         match self.read_for_change(area_id, revision, false).await {
             Ok((_, area)) => Ok(area),
-            // Ours, a moment ago: the bridge did not hear the stop, or not yet.
-            Err(report) if report.came == Came::InUse => Err(Report {
-                came: Came::StillLit,
-                ..report.saying("The bridge still reports a stream.".to_string())
-            }),
-            Err(report) => Err(report),
+            Err(report) => Err(report.or_still_lit()),
         }
     }
 

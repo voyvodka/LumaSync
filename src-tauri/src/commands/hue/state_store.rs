@@ -274,6 +274,9 @@ pub(crate) struct HueRuntimeOwner {
     /// Survives reconnects, restarts of the same area and a `Failed` runtime;
     /// only a stop (or a start onto another area) takes it. See `light_restore`.
     pub(crate) light_restore: Option<HueLightRestore>,
+    /// The area's lights may have changed since `light_restore` was read (`let_go_of_hue_stream_on`):
+    /// the next start puts those back and reads the area anew.
+    pub(crate) restore_is_outdated: bool,
     /// `active_stream`'s output context as the ambilight worker sees it.
     pub(crate) output_live: Arc<HueOutputLive>,
 }
@@ -532,6 +535,7 @@ impl Default for HueRuntimeOwner {
             packet_rate_sampled_at: None,
             packet_rate_last_count: 0,
             light_restore: None,
+            restore_is_outdated: false,
             output_live: HueOutputLive::new(),
         }
     }
@@ -551,6 +555,9 @@ pub struct HueRuntimeStateStore {
     /// The areas starts are at work on. A session has its area only once readiness has answered.
     opening: Mutex<Vec<String>>,
 }
+
+/// No start reads its area until this is dropped (`hold_starts_off`).
+pub(crate) type StartsHeldOff<'a> = tokio::sync::MutexGuard<'a, ()>;
 
 /// A start at work on its area, until dropped.
 pub(crate) struct OpeningArea<'a> {
@@ -606,7 +613,7 @@ impl HueRuntimeStateStore {
 
     /// While this is held no start reads its area. Whoever holds it looks first whether one is
     /// already at work there, and never waits for the lighting's turn: a start may hold that.
-    pub(crate) async fn hold_starts_off(&self) -> tokio::sync::MutexGuard<'_, ()> {
+    pub(crate) async fn hold_starts_off(&self) -> StartsHeldOff<'_> {
         self.area_writes.lock().await
     }
 

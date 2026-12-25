@@ -21,9 +21,15 @@
 //!    `renderer_reference` names its light.
 //! 8. A read right after a write shows what the write did.
 //! 9. An area reads as streamed to no more once our stop has returned. Where it
-//!    still does, the delete says that Hue did not let go (`HUE_AREA_STILL_LIT`).
+//!    still does, the delete, or the save whose lights come or go, says that Hue
+//!    did not let go (`HUE_AREA_STILL_LIT`).
 //! 10. A Hue room lists its lights as devices, in `children[].rid`, and an
 //!     `entertainment` service names its device in `owner.rid`.
+//! 11. An area takes new lights as soon as our stream is off it, and can be
+//!     streamed to again as soon as the change reads back.
+//! 12. A light that left the area is still put back by a write to the light, and
+//!     what the bridge itself puts on it after a stream lands within the time the
+//!     restore watches (`light_restore.rs`), as for one that stayed.
 
 /// The longest name, in characters and not in bytes.
 pub(super) const NAME_MAX_CHARS: usize = 32;

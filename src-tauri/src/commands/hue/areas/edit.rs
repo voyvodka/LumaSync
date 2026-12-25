@@ -103,13 +103,17 @@ impl Wanted {
     /// `before` again, for an area that is as `now`: only the name, the lights and
     /// their places go back, and what else the bridge holds of a light stays.
     pub(super) fn back_to(before: &Area, now: &Area) -> Self {
-        let mut wanted = Self::like(before);
-        for light in &mut wanted.lights {
+        Self::like(before).over(now)
+    }
+
+    /// The same, with what else the bridge now holds of each light.
+    pub(super) fn over(mut self, now: &Area) -> Self {
+        for light in &mut self.lights {
             if let Some(there) = now.light(&light.service_id) {
                 light.entry = there.entry.clone();
             }
         }
-        wanted
+        self
     }
 
     pub(super) fn after(area: &Area, change: &HueAreaChange) -> Result<Self, String> {

@@ -295,9 +295,9 @@ pub(super) fn say_save(came: Came, details: Option<String>) -> CommandStatus {
             details,
         ),
         Came::InUse => save_status("HUE_AREA_IN_USE", "Another app uses the area.", details),
-        Came::LightsWhileLit => save_status(
-            "HUE_AREA_LIGHTS_WHILE_LIT",
-            "Lights cannot come or go while the area is lit.",
+        Came::StillLit => save_status(
+            "HUE_AREA_STILL_LIT",
+            "Hue did not let go of the area, so nothing was changed.",
             details,
         ),
         Came::Gone => save_status(
@@ -406,11 +406,6 @@ pub(super) fn say_undo(came: Came, details: Option<String>) -> CommandStatus {
             details,
         ),
         Came::InUse => undo_status("HUE_AREA_IN_USE", "Another app uses the area.", details),
-        Came::LightsWhileLit => undo_status(
-            "HUE_AREA_LIGHTS_WHILE_LIT",
-            "Lights cannot come or go while the area is lit.",
-            details,
-        ),
         Came::StillLit => undo_status(
             "HUE_AREA_STILL_LIT",
             "Hue did not let go of the area, so it was kept.",

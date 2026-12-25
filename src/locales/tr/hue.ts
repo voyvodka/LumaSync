@@ -144,6 +144,7 @@ const hue: Catalogue<typeof enHue> = {
       undoChanged: "Alan bu arada başka yerde değişmiş, olduğu gibi bırakıldı.",
       inUse: "Bu alanı başka bir uygulama kullanıyor. O bırakınca değiştirebilirsin.",
       lightsWhileLit: "Hue açıkken ışık eklenip çıkarılamaz.",
+      saveStillLit: "Hue alanı henüz bırakmadı, kaydedilmedi. Biraz sonra tekrar dene.",
       stillLit: "Hue alanı henüz bırakmadı, alan silinmedi. Biraz sonra tekrar dene.",
       undoStillLit: "Hue alanı henüz bırakmadı, geri alınmadı. Biraz sonra tekrar dene.",
       gone: "Bu alan artık Hue Bridge'de yok.",
