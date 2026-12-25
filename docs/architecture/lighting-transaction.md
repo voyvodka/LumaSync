@@ -292,7 +292,9 @@ is pressing Off. One thing never stays: what a test or a picture of the preview 
 the user's, so whatever ends it, an output that is switched, a mode on another output or the quit, the
 strips it lit and nothing lights after it are painted black and a WLED device is switched off
 (`end_lighting_blocking`, `switch_off_left_strips`). An output switched over Off used to leave the strip on
-the picture's last frame while the app said Off. A launch whose saved mode is Off has nothing running and writes nothing; so does
+the picture's last frame while the app said Off, and so did a strip turned off in the turn that moved the
+picture to Hue as well, or a next picture that could not start: a picture that starts over another one
+darkens what only the first one lit. A launch whose saved mode is Off has nothing running and writes nothing; so does
 an Off with nothing running (Hue still gets its stop, which finds no session and no snapshot).
 
 **Away is Off with nobody there** (`away_with`, `TxKind::Away`, `src-tauri/src/away.rs`). When the
