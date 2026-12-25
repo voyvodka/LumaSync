@@ -410,6 +410,17 @@ impl TuningCell {
         inner.stored.generation += 1;
     }
 
+    /// The saved payloads and brightness where the session has none of its own yet.
+    pub(crate) fn fill(&self, saved: LightingModeConfig, brightness: f32) {
+        let mut inner = self.lock();
+        let stored = &mut inner.stored;
+        stored.brightness.get_or_insert(brightness);
+        stored.solid = stored.solid.take().or(saved.solid);
+        stored.ambilight = stored.ambilight.take().or(saved.ambilight);
+        stored.effect = stored.effect.take().or(saved.effect);
+        stored.generation += 1;
+    }
+
     /// The user chose Effect while another kind ran: a stored sunrise starts
     /// over now instead of resuming at the brightness it had reached. A launch
     /// restore, a return from away and a settings refresh do not come here.

@@ -534,6 +534,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             };
             wait_for_local_sink(self.app, self.ticket, intent.kind, returning, listed);
         }
+        if intent.persist_mode && !self.carried && self.state.outputs.waiting_mode().is_some() {
+            // What brings it back later saves nothing.
+            persist_mode(self.app, &intent.kind, &self.state.tuning.stored());
+        }
         // Whatever carries it on: each turn is a new ticket, which ends the wait set by the one before.
         if self.carried
             && intent.kind == LightingModeKind::Ambilight
@@ -1567,6 +1571,7 @@ async fn apply_outputs_saving<R: Runtime>(
         ticket,
         to_save,
         runs_already,
+        carries_choice,
     } = state
         .outputs
         .record_arrival(&request, running_kind, persisted.as_ref(), save);
@@ -1624,13 +1629,18 @@ async fn apply_outputs_saving<R: Runtime>(
         (None, LightingOrigin::Boot) => {
             if let Some(persisted) = persisted.as_ref() {
                 let mode = persisted.lighting_mode();
-                state.tuning.store(
-                    mode.as_ref().and_then(|mode| mode.solid.as_ref()),
-                    mode.as_ref().and_then(|mode| mode.ambilight.as_ref()),
-                    mode.as_ref().and_then(|mode| mode.effect.as_ref()),
-                    Some(persisted.lighting_brightness()),
-                    Some(persisted.scene_level()),
-                );
+                if carries_choice {
+                    let brightness = persisted.lighting_brightness();
+                    state.tuning.fill(mode.unwrap_or_default(), brightness);
+                } else {
+                    state.tuning.store(
+                        mode.as_ref().and_then(|mode| mode.solid.as_ref()),
+                        mode.as_ref().and_then(|mode| mode.ambilight.as_ref()),
+                        mode.as_ref().and_then(|mode| mode.effect.as_ref()),
+                        Some(persisted.lighting_brightness()),
+                        Some(persisted.scene_level()),
+                    );
+                }
             }
         }
         _ => {}

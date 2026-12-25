@@ -308,7 +308,7 @@ pub(crate) async fn play_from_tray<R: Runtime>(
     {
         let outputs = &app.state::<LightingRuntimeState>().outputs;
         if outputs.tray_presses.load(Ordering::SeqCst) != press.nth
-            || outputs.is_said_anew(press.since)
+            || outputs.is_chosen_anew(press.since)
         {
             return Ok(None);
         }

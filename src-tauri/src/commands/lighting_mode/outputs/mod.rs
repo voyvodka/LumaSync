@@ -260,6 +260,8 @@ pub(crate) struct LightingIntent {
     launching: bool,
     /// The ticket of the request that last said what should run.
     mode_ticket: u64,
+    /// That request was a launch restore, which says it for nobody.
+    said_by_launch: bool,
     /// What the user has on and left `targets` only because it went away or would not start. The next
     /// strip to connect puts `usb` back; Hue waits to be turned on again. Never an output the user
     /// turned off.
@@ -368,6 +370,8 @@ struct Arrival {
     to_save: Option<OutputTargets>,
     /// It names the mode that runs, and no other choice is on its way.
     runs_already: bool,
+    /// It is a launch restore, and carries on the choice that was still on its way.
+    carries_choice: bool,
 }
 
 /// Who opened the Hue stream, which decides who may stop it.
@@ -557,6 +561,7 @@ impl OutputsState {
         let mut intent = locked(&self.intent);
         change(&mut intent);
         intent.mode_ticket = self.issue_ticket();
+        intent.said_by_launch = false;
         intent.mode_ticket
     }
 
@@ -574,6 +579,12 @@ impl OutputsState {
     /// Whether a turn after `since` has said what should run.
     fn is_said_anew(&self, since: u64) -> bool {
         locked(&self.intent).mode_ticket > since
+    }
+
+    /// `is_said_anew`, by someone.
+    fn is_chosen_anew(&self, since: u64) -> bool {
+        let intent = locked(&self.intent);
+        intent.mode_ticket > since && !intent.said_by_launch
     }
 
     /// A request behind the launch restore that set `plan` has answered its wait already, as it
@@ -651,14 +662,18 @@ impl OutputsState {
         let runs_already = running_kind != LightingModeKind::Off
             && request.mode.as_ref().map(|mode| mode.kind) == Some(running_kind)
             && (!intent.known || intent.kind == running_kind);
+        let is_launch = request.origin == LightingOrigin::Boot;
+        let carries_choice = is_launch && intent.persist_mode;
         let to_save = self.write_intent(&mut intent, request, running_kind, persisted, save);
-        if request.mode.is_some() || request.origin == LightingOrigin::Boot {
+        if request.mode.is_some() || is_launch {
             intent.mode_ticket = ticket;
+            intent.said_by_launch = is_launch && !carries_choice;
         }
         Arrival {
             ticket,
             to_save,
             runs_already,
+            carries_choice,
         }
     }
 
@@ -711,20 +726,23 @@ impl OutputsState {
             let stay_off = (running_kind == LightingModeKind::Off
                 && persisted.is_some_and(PersistedShellState::launch_lights_off))
                 || locked(&self.away).is_some();
-            intent.clone_from(&LightingIntent {
-                known: true,
-                kind: if stay_off {
-                    LightingModeKind::Off
-                } else {
-                    mode.kind
-                },
-                targets: request.targets.clone().unwrap_or_else(saved),
-                persist_mode: false,
-                switch_off: false,
-                launching: true,
-                mode_ticket: 0,
-                missing: OutputTargets::new(),
-            });
+            if intent.persist_mode {
+                // The tray is there before the page is: what was chosen in it and is still on its way
+                // is what the launch brings up, not the light of last time.
+                intent.launching = true;
+            } else {
+                intent.clone_from(&LightingIntent {
+                    known: true,
+                    kind: if stay_off {
+                        LightingModeKind::Off
+                    } else {
+                        mode.kind
+                    },
+                    targets: request.targets.clone().unwrap_or_else(saved),
+                    launching: true,
+                    ..LightingIntent::default()
+                });
+            }
             if self.usb_refused.load(Ordering::SeqCst) {
                 intent.refuse_usb(persisted.is_some_and(hue_is_paired));
             }
@@ -735,11 +753,7 @@ impl OutputsState {
                 known: true,
                 kind: running_kind,
                 targets: saved(),
-                persist_mode: false,
-                switch_off: false,
-                launching: false,
-                mode_ticket: 0,
-                missing: OutputTargets::new(),
+                ..LightingIntent::default()
             });
         }
         if let Some(mode) = &request.mode {

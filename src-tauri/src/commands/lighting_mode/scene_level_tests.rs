@@ -743,3 +743,121 @@ fn a_scene_of_the_running_kind_from_the_tray_ends_a_preview() {
     assert!(!rig.state().scene_active());
     assert_eq!(levels(&rig), (Some(NIGHT), Some(NIGHT), YOURS));
 }
+
+// ---------------------------------------------------------------------------
+// The menu is there before the page, whose launch restore comes after the press
+// ---------------------------------------------------------------------------
+
+/// `chosen` is still starting Hue when the page asks for the light of last time.
+fn overtaken_by_the_launch(rig: &Rig, chosen: ApplyOutputsRequest) {
+    let gate = rig.hue.hold_starts();
+    let handle = rig.handle();
+    let chosen = spawn(async move { apply_outputs_with(&handle, chosen).await });
+    wait_until("the choice never asked Hue", || {
+        rig.hue.starts_entered() > 0
+    });
+    let before = snapshot(rig).revision;
+    let handle = rig.handle();
+    let launch = spawn(async move { apply_outputs_with(&handle, boot()).await });
+    wait_until("the launch never arrived", || {
+        snapshot(rig).revision > before
+    });
+    gate.add_permits(4);
+    block_on(chosen).unwrap().unwrap();
+    block_on(launch).unwrap().unwrap();
+}
+
+fn night_from_the_tray() -> ApplyOutputsRequest {
+    ApplyOutputsRequest {
+        mode: Some(solid(NIGHT)),
+        scene: at(NIGHT),
+        ..tray_request(LightingModeKind::Solid)
+    }
+}
+
+#[test]
+fn a_scene_chosen_before_the_page_was_there_outlives_its_launch_restore() {
+    let _watchdog = Watchdog::arm(
+        "a_scene_chosen_before_the_page_was_there_outlives_its_launch_restore",
+        Duration::from_secs(20),
+    );
+    for launch_lights in ["resume", "off"] {
+        let mut saved = saved_ambilight();
+        saved["launchLights"] = json!(launch_lights);
+        let rig = at_login(saved, &["usb", "hue"]);
+
+        overtaken_by_the_launch(&rig, night_from_the_tray());
+
+        assert_eq!(snapshot(&rig).mode.kind, LightingModeKind::Solid);
+        assert_eq!(levels(&rig), (Some(NIGHT), Some(NIGHT), YOURS));
+        assert_eq!(snapshot(&rig).mode.solid.unwrap().g, 110);
+        let saved = rig.saved("lightingMode").unwrap();
+        assert_eq!(saved["kind"], json!("solid"), "{saved}");
+        assert_eq!(saved["sceneLevel"]["level"], json!(NIGHT), "{saved}");
+        assert_eq!(saved["ambilight"]["brightness"], json!(YOURS), "{saved}");
+    }
+}
+
+/// The lights were off last time, so the restore would have put them out again.
+#[test]
+fn lights_turned_on_before_the_page_was_there_stay_on() {
+    let _watchdog = Watchdog::arm(
+        "lights_turned_on_before_the_page_was_there_stay_on",
+        Duration::from_secs(20),
+    );
+    let saved = json!({
+        "lightingMode": { "kind": "off", "solid": colour(YOURS) },
+        "lastLitKind": "solid",
+    });
+    let rig = at_login(saved, &["usb", "hue"]);
+
+    overtaken_by_the_launch(&rig, tray_request(LightingModeKind::Solid));
+
+    let running = snapshot(&rig).mode;
+    assert_eq!(running.kind, LightingModeKind::Solid);
+    assert_eq!(running.solid, Some(colour(YOURS)));
+    assert_eq!(rig.saved("lightingMode").unwrap()["kind"], json!("solid"));
+}
+
+/// The bridge is not on the network yet, which the launch waits for. What it brings back then is the
+/// user's scene, and it is saved though the wait's own turn saves nothing.
+#[test]
+fn a_scene_chosen_before_the_page_was_there_waits_for_the_bridge_with_the_launch() {
+    let _watchdog = Watchdog::arm(
+        "a_scene_chosen_before_the_page_was_there_waits_for_the_bridge_with_the_launch",
+        Duration::from_secs(20),
+    );
+    let rig = at_login(saved_ambilight(), &["hue"]);
+    rig.hue
+        .script_starts(&["TRANSIENT_RETRY_SCHEDULED", "TRANSIENT_RETRY_SCHEDULED"]);
+    overtaken_by_the_launch(&rig, night_from_the_tray());
+    assert_eq!(snapshot(&rig).mode.kind, LightingModeKind::Off);
+
+    note_hue_reachable(&rig.handle(), false);
+    note_hue_reachable(&rig.handle(), true);
+
+    wait_until("the scene never came up", || {
+        let snapshot = snapshot(&rig);
+        snapshot.mode.kind == LightingModeKind::Solid && snapshot.phase == LightingPhase::Idle
+    });
+    assert_eq!(levels(&rig), (Some(NIGHT), Some(NIGHT), YOURS));
+    assert_eq!(rig.saved("lightingMode").unwrap()["kind"], json!("solid"));
+}
+
+/// The page asks while the scene's smoothing is written. It chose nothing, so it is no newer choice.
+#[test]
+fn a_launch_restore_does_not_overtake_a_scene_that_is_getting_ready() {
+    let rig = at_login(saved_ambilight(), &["usb"]);
+    let press = note_tray_press(&rig.handle());
+    block_on(apply_outputs_with(&rig.handle(), boot())).unwrap();
+    let scene = TrayPlay {
+        mode: solid(NIGHT),
+        level: Some(NIGHT),
+        smoothing: None,
+    };
+
+    let played = block_on(play_from_tray(&rig.handle(), press, scene)).unwrap();
+
+    assert!(played.is_some());
+    assert_eq!(levels(&rig), (Some(NIGHT), Some(NIGHT), YOURS));
+}

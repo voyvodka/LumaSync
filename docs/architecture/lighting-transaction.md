@@ -226,7 +226,8 @@ started. Every later publish carries it along unchanged.
 - *A scene is a choice with its payload and its `ScenePlay`*, which the frontend works out and hands over
   (`TrayScene`): its level is the frontend's to say. Its smoothing is saved first, as `useScenePlayer` does,
   because the mode reads it from the settings. That write takes a moment, and whatever is chosen meanwhile, in
-  the tray or in a window, is the newer choice: the scene is dropped (`TrayPress`).
+  the tray or in a window, is the newer choice: the scene is dropped (`TrayPress`). A launch restore is
+  nobody's choice and drops nothing.
 - *A scene of the kind that runs is a retune*, in a window and in the tray (`goes_on_in`). An apply is a new
   choice: it takes back a launch's wait for Hue, which then stays dark for the session, and starts a sunrise
   over from dark. The tray still applies one over a dead worker, which has to be started again, and over a
@@ -331,6 +332,15 @@ is unplugged, or, where it is still listed, why its start failed: another progra
 plugging the strip in again is no advice for that. Someone who never added a strip (`strip_ever_added`)
 is told of none, though `usb` is still selected as a fresh install leaves it. Anything the user chooses, and leaving again, ends
 the wait.
+
+**A choice made before the page is there is what the launch brings up.** The tray's menu works before the page
+has loaded, and a Hue start takes seconds, so the restore the page sends can find a choice still on its way
+(`LightingIntent::persist_mode`). It used to write the light of last time over it, and the user's scene
+neither came up nor was saved. Now the restore takes the turn and keeps that intent, its payload and its
+level (`Arrival::carries_choice`), whatever "Lights on launch" says; the saved payloads only fill in what
+the session has not said (`TuningCell::fill`). The turn is the launch's, so it waits for a bridge or a strip
+that is late. A choice left to such a wait is saved as the wait is set, because what the wait brings back
+saves nothing. A page that reloads during a choice does the same.
 
 **A launch without a picture ends.** An autostarted app can be up before the monitor is, so a launch
 keeps its mode while the capture is tried. Where it has shown nothing after a minute
