@@ -19,9 +19,16 @@ export function usePreviewOn(): boolean {
   return useStoreSelector(store, (session) => session.state !== "closed");
 }
 
+const pictureOf = (session: PreviewSession) => (session.state === "scene" ? session.scene : null);
+
 /** The picture the lights show now, in place of the mode; `null` with none. */
 export function usePlayingPicture(): SceneKind | null {
-  return useStoreSelector(store, (session) => (session.state === "scene" ? session.scene : null));
+  return useStoreSelector(store, pictureOf);
+}
+
+/** The same, read as it is now. */
+export function playingPicture(): SceneKind | null {
+  return pictureOf(store.get());
 }
 
 /** Follows the session for the whole window. Mounted once, by the shell. */

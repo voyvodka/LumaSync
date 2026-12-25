@@ -33,6 +33,7 @@ import {
 } from "@/shared/contracts/mode";
 import type { RuntimeHealth } from "@/shared/contracts/telemetry";
 
+import { playingPicture } from "@/features/preview/state/previewSessionStore";
 import { readRuntimeHealth } from "@/features/telemetry/runtimeHealthSource";
 import { useExpiringNotice, type NoticeVisibility } from "@/shared/lib/useExpiringNotice";
 import { isWindowVisible, subscribeWindowVisible } from "@/features/shell/windowVisibility";
@@ -408,7 +409,9 @@ export function useLightingModeOrchestrator({
       const currentKind = requestedKindRef.current ?? lightingModeRef.current.kind;
       // A nudge within the running kind never waits for a transition, and a
       // drag commits many of them: they go through the coalescer as retunes.
-      if (next.kind === currentKind && next.kind !== LIGHTING_MODE_KIND.OFF) {
+      // Over a test picture the snapshot still names the mode, which does not run: any press is a
+      // choice then, and ends the picture.
+      if (playingPicture() === null && next.kind === currentKind && next.kind !== LIGHTING_MODE_KIND.OFF) {
         const tuning = tuningOf(next);
         if (tuning) {
           retunes.push(scene ? { ...tuning, scene } : tuning);

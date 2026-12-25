@@ -40,6 +40,7 @@ import { stripsOf } from "../../src/features/strips/model/stripSelectors";
 import { withoutWledDevice } from "../../src/features/strips/model/stripWrites";
 import { status } from "./status";
 import type { TypedHandlers } from "./types";
+import { endScene } from "./windowless";
 
 let revision = 0;
 let requestId = 0;
@@ -312,6 +313,7 @@ export const lightingRuntimeHandlers = {
       return reply("OUTPUTS_APPLIED", outcome);
     }
 
+    if (request.mode || request.targets) endScene();
     const choice = CHOICES.includes(request.origin);
     const choiceOrigin = choice ? request.origin : null;
     if (request.targets) {
@@ -491,6 +493,7 @@ export const lightingRuntimeHandlers = {
     const useUsb = (w.serial.connectedPort !== null || w.wled.connectedHost !== null) && wantUsb;
     const useHue = w.hue.streaming && w.hue.channels.length > 0 && wantHue;
     const previewOnly = !useUsb && !useHue;
+    endScene();
     if (runningTest === null) testRun += 1;
     runningTest = { usb: useUsb };
     return {

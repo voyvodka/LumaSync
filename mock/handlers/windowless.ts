@@ -65,7 +65,8 @@ export function getMockPreviewBar(): PreviewBar {
   return bar;
 }
 
-function endScene(): void {
+/** A stop, and whatever takes the lights from a picture: a mode, an output, a test. */
+export function endScene(): void {
   if (session.state !== "scene") return;
   const { displayId, ledsHeldForCapture } = session;
   session = { state: "live", displayId, bar, ledsHeldForCapture, lights: previewLights() };

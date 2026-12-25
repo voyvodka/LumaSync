@@ -90,7 +90,8 @@ describe.each(["compact", "full"] as const)("a test picture in the %s window", (
     await vi.waitFor(() => expect(screen.getByTestId("mode-button-solid")).toHaveFocus());
   });
 
-  it("ends with a press on a mode, also the one it interrupted", async () => {
+  // That it ends the picture is `useLightingModeOrchestrator.test.ts`'s to show.
+  it("hands on a press on the mode it interrupted", async () => {
     const user = userEvent.setup();
     const changeMode = await show(uiMode);
     act(() => adoptPreviewSession(SPIRAL));

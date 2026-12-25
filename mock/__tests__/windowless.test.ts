@@ -14,6 +14,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { DISPLAY_OVERLAY_COMMANDS } from "../../src/shared/contracts/display";
+import { LIGHTING_RUNTIME_COMMANDS } from "../../src/shared/contracts/lightingRuntime";
 import { PLATFORM_COMMANDS } from "../../src/shared/contracts/platform";
 import { PREVIEW_COMMANDS, PREVIEW_STATUS } from "../../src/shared/contracts/preview";
 import { SHELL_COMMANDS } from "../../src/shared/contracts/shell";
@@ -75,6 +76,17 @@ describe("commands whose effect needs a window the browser does not have", () =>
       status: { code: PREVIEW_STATUS.CLOSED },
     });
     expect(call(PREVIEW_COMMANDS.CLOSE_PREVIEW)).toMatchObject({ status: { code: PREVIEW_STATUS.NOT_OPEN } });
+  });
+
+  it.each([
+    ["a mode", LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS, { request: { origin: "user", mode: { kind: "ambilight" } } }],
+    ["a test", PREVIEW_COMMANDS.START_TEST_PATTERN, { payload: { pattern: { kind: "guide" }, brightness: 0.5 } }],
+  ])("ends a playing picture with %s, as Rust does", (_what, command, args) => {
+    call(PREVIEW_COMMANDS.OPEN_PREVIEW);
+    handlerFor(PREVIEW_COMMANDS.START_SCENE)?.({ payload: { kind: "spiral" } });
+    expect(call(PREVIEW_COMMANDS.GET_SESSION)).toMatchObject({ state: "scene" });
+    handlerFor(command)?.(args);
+    expect(call(PREVIEW_COMMANDS.GET_SESSION)).toMatchObject({ state: "live" });
   });
 
   it("leaves nothing on the unmapped list without a runtime answer", () => {
