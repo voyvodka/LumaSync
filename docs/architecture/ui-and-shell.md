@@ -320,7 +320,8 @@ status bar is gone from every page.
   lights or more the heading counts the ones switched on, not the ones that shine: it is what the user set. With one
   light the page has no count. The last light can be switched off too: it used to be held on, and a strip could then
   not be let go of for another program. The stage then says "No light is switched on" and the modes wait (`"off"` in
-  `outputAvailability`), which is no fault and offers no link. Switched on again a strip takes two seconds to open;
+  `outputAvailability`), which is no fault and offers no link, nor the button that turns a mode on: it could not be
+  pressed, and the switches stand beside it. Switched on again a strip takes two seconds to open;
   until then it is `"checking"`, or the only light would read "No lights connected yet · Add a light" beside its own
   "Connecting…".
 - **What goes off with a press on another light is said in one line** (`switchedOffBeside`, `SWITCHED_OFF`): a USB strip

@@ -588,7 +588,8 @@ describe("LightsPage — the local output row names what is actually bound", () 
     // The bridge answers, and lights nothing while it is off.
     view.rerender(show([]));
     expect(screen.getByTestId("off-stage")).toHaveTextContent("lights:stage.noneOn");
-    expect(screen.getByTestId("stage-turn-on")).toBeDisabled();
+    // A button that could not be pressed stood under it.
+    expect(screen.queryByTestId("stage-turn-on")).toBeNull();
     expect(screen.getByTestId("mode-button-ambilight")).toBeDisabled();
     for (const each of screen.getAllByRole("switch", { name: /Strip|HUE/ })) expect(each).toBeEnabled();
   });

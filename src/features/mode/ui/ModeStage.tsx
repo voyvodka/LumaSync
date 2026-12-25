@@ -52,7 +52,7 @@ interface ModeStageProps {
   trouble?: { name: string; word: string; onOpen: () => void };
   /** A strip has no layout and holds every mode back: laying it out is offered instead of a turn-on. */
   onSetUpLeds?: () => void;
-  /** Every light is switched off, which their switches beside the stage put right. */
+  /** Every light is switched off, which their switches beside the stage put right: there is nothing to press here. */
   noneIsOn?: boolean;
 }
 
@@ -159,9 +159,9 @@ export function ModeStage({
                 <button type="button" className={styles.turnOn} data-plain="" onClick={onSetUpLeds} data-testid="stage-set-up-leds">
                   {t("lights:stage.setUpLeds")}
                 </button>
-              ) : (
-                /* Always there, disabled while it cannot: a button that went away mid-press read as a
-                   stall and moved what was under the pointer. */
+              ) : noneIsOn ? null : (
+                /* There with a light on, disabled while it cannot: a button that went away mid-press read as
+                   a stall and moved what was under the pointer. */
                 <button
                   type="button"
                   className={styles.turnOn}

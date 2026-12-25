@@ -104,6 +104,28 @@ describe("LightsCompact output gate", () => {
     expect(openLedSetup).toHaveBeenCalledWith("strip-1");
   });
 
+  it("only says that no light is on while each is switched off, and has the button back with one", async () => {
+    const show = async (light: Light) => {
+      let result: ReturnType<typeof renderWithShellStores> | undefined;
+      await act(async () => {
+        result = renderWithShellStores(<SettingsLayout />, {
+          navigation: { uiMode: "compact", activeSection: SECTION_IDS.LIGHTS },
+          lights: [light],
+          lighting: { lightingMode: { kind: "off" }, localSink: { transport: "serial", id: "COM-TEST" }, bootstrapDone: true },
+        });
+      });
+      return result!;
+    };
+    const { unmount } = await show(stripLight("off"));
+    expect(screen.getByText("lights:stage.noneOn")).toBeInTheDocument();
+    expect(screen.queryByTestId("stage-turn-on")).toBeNull();
+    unmount();
+
+    await show(stripLight("ready"));
+    expect(screen.getByText("lights:stage.dormant")).toBeInTheDocument();
+    expect(screen.getByTestId("stage-turn-on")).toBeEnabled();
+  });
+
   // "No lights connected yet · Add a light", to someone whose only strip was pulled out.
   it("names the user's own light in trouble, and offers a light only to one without any", async () => {
     const show = async (lights: readonly Light[]) => {
