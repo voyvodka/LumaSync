@@ -110,6 +110,7 @@ const shell: Catalogue<typeof enShell> = {
       usbUnsupportedNoFallback: "USB şerit açılamadı ve kurulu başka ışık yok",
       hueColorNoLights: "Hue rengi uygulanmadı — eğlence alanında adreslenebilir ışık yok",
       outputNone: "Bağlı ışık yok — USB şerit, WLED ya da Hue ekle",
+      outputNoArea: "Hue eşleşti ama yakacağı bir alan yok",
       outputNoneKnown: "Kullanılacak ışık yok — {{name}}: {{word}}",
       outputNoneStopped: "Hue Bridge bu ağda yanıt vermedi — arama durduruldu",
       outputChecking: "Işıkların aranıyor…",
@@ -117,6 +118,8 @@ const shell: Catalogue<typeof enShell> = {
       ledSetupNext: "Şerit bağlandı — sıradaki adım: her ekran kenarında kaç LED olduğunu bildir",
       onboarding: {
         devices: "Hoş geldin — başlamak için bir ışık ekle",
+        createArea: "Hue eşleşti — şimdi bir alan oluştur",
+        chooseArea: "Hue eşleşti — şimdi bir alan seç",
         ledSetup: "Her ekran kenarında kaç LED olduğunu LumaSync'e bildir",
         turnOn: "Son adım — ekranını yansıtmak için Ambilight'ı aç",
       },
