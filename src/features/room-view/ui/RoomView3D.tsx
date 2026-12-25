@@ -7,6 +7,7 @@ import { lightHeightMetres, pieceUnder, seatMovedLight, SITTING_METRES } from "@
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import { hueChannelObjectId, parseObjectId, usbStripObjectId } from "@/features/room-map/model/objectId";
 import { anchorWallItem, type WallAnchor, wallFacing } from "@/features/room-map/model/roomStructures";
+import { type Aside, NOTHING_ASIDE } from "@/features/room-map/model/makeWay";
 import { gripOn, picturesUpTo, wallItemOf, type WallGrip, wallSpot } from "@/features/room-map/model/wallItems";
 import { bottomKeptCenterZ } from "@/features/room-map/model/zoneCube";
 import { IS_MAC } from "@/features/room-map/ui/keyCaps";
@@ -87,6 +88,7 @@ import { createSlidPieces } from "./slidPieces";
 import { type AboveFrame, type AboveGrab, type AboveGround, type Aimed, cameraOver, type FloorPlan, type FloorPlanPlace, planCorner, wholeRoomScale } from "./aboveView";
 import { type StandingSpot, standingSpot } from "./standingSpot";
 import { createStripShaping, type ShapedStrip } from "./stripShaping";
+import { type AsidePictures, createAsidePictures } from "./asidePictures";
 import { carryWound, carryWoundGroup, type WoundCarry, type WoundGroup } from "./woundCarry";
 
 /** How the room is drawn. Lean is for a computer that cannot turn the full one: no glow, no fallen
@@ -565,6 +567,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
               turn: held.turn,
               pivot: sceneToPlan(held.origin.x, held.origin.z, dims),
               aside: held.lifted?.aside(),
+              pictures: held.onWall?.shown,
             },
         strip: shaping.now(),
         squares: shaping.squares().map(({ at, hollow, picked, near }) => ({ ...sceneToPlan(at.x, at.z, dims), hollow, picked, near })),
@@ -820,8 +823,9 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       /** The pointer's height over the piece's centre when ⇧ went down; null while it slides. */
       grip: number | null;
       /** What is on a wall: where along it and how far off it the hand has it, and how far over its middle;
-       *  and how far its box's middle is to the right of its own, for curtains cut short on one side. */
-      onWall: { by: WallGrip; at: WallAnchor; over: number; aside: number } | null;
+       *  how far its box's middle is to the right of its own, for curtains cut short on one side; and the pictures it
+       *  goes over, with where they would hang. */
+      onWall: { by: WallGrip; at: WallAnchor; over: number; aside: number; pictures: AsidePictures; shown: Aside } | null;
       foot: { w: number; d: number };
       guides: SnapGuides3D | null;
       hold: SnapHold;
@@ -1153,7 +1157,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
           halfY: hy,
           rise: 0,
           grip: null,
-          onWall: at && builtConfig ? { by: gripOn(at, sceneToPlan(onFloor.x, onFloor.z, builtConfig.dimensions)), at, over, aside: -(storedDx * Math.cos(item.angle) + storedDz * Math.sin(item.angle)) } : null,
+          onWall: at && builtConfig ? { pictures: createAsidePictures(room, builtConfig), shown: NOTHING_ASIDE, by: gripOn(at, sceneToPlan(onFloor.x, onFloor.z, builtConfig.dimensions)), at, over, aside: -(storedDx * Math.cos(item.angle) + storedDz * Math.sin(item.angle)) } : null,
           foot: { w: hx * 2, d: hz * 2 },
           guides,
           hold: {},
@@ -1342,9 +1346,11 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       const item = cfg && wallItemOf(cfg, c.id);
       if (!cfg || !item || !c.onWall) return;
       const hand = sceneToPlan(onFloor.x, onFloor.z, cfg.dimensions);
-      const on = wallSpot(cfg, item, hand.x, hand.y, c.onWall.by);
+      const on = wallSpot(cfg, item, hand.x, hand.y, c.onWall.by, c.onWall.shown);
       if (!on) return;
       c.onWall.at = on;
+      c.onWall.shown = on.aside;
+      c.onWall.pictures.show(on.aside);
       // Its box's middle beside its own, turned with it.
       const angle = wallFacing(on);
       const off = on.at + (on.inward * c.foot.d) / 2;
@@ -1480,8 +1486,9 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         c.moved &&
         (c.from
           ? handlers.moveGroup(c.ghost.position.x - c.from.x, c.ghost.position.z - c.from.z, riders)
-          : handlers.move(c.id, c.ghost.position.x + c.storedDx, c.ghost.position.z + c.storedDz, c.turn, riders, raised));
+          : handlers.move(c.id, c.ghost.position.x + c.storedDx, c.ghost.position.z + c.storedDz, c.turn, riders, raised, c.onWall?.shown));
       const putBack = () => {
+        c.onWall?.pictures.putBack();
         if (c.from) shiftGroup(0, 0, c.poles);
         if (!c.lifted && !c.poles && !c.wound?.drawnAnew()) return;
         c.lifted?.restore();
@@ -2307,6 +2314,8 @@ export type MovePiece = (
   turnDeg: number,
   riders: readonly string[],
   raised?: { rise: number; centreY: number },
+  /** Where the pictures a window or a door goes over were shown. */
+  pictures?: Aside,
 ) => boolean;
 
 /** The group let go `dx`, `dz` metres from where it stood, with what rode on one of it. */

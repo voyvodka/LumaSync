@@ -2,6 +2,7 @@
 // what stands beside the canvas told where the plan lies on it.
 import { type OrthographicCamera, Vector3 } from "three";
 
+import type { Aside } from "@/features/room-map/model/makeWay";
 import { WALL_THICKNESS } from "./scene/environment";
 import type { RoomDimensions, RoomMapConfig, UsbStripPlacement } from "@/shared/contracts/roomMap";
 
@@ -20,6 +21,8 @@ export interface AboveHeld {
   pivot: PlanPoint;
   /** Metres further the screen goes, which turns with nothing: what keeps a monitor on its turned desk. */
   aside?: PlanPoint;
+  /** Where the pictures it goes over would hang, by their own ids. */
+  pictures?: Aside;
 }
 
 /** Where the plan lies in the view, in its own pixels, as the frame just drawn shows it. */

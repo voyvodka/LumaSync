@@ -1,5 +1,6 @@
 import { type RoomCorner, type RoomDimensions, type RoomMapConfig, resolveRoomFootprint, translateStrip } from "@/shared/contracts/roomMap";
 
+import { clearedWalls } from "./makeWay";
 import { moveStructures } from "./movedStructures";
 import { keepPlacedInside, keepStripInside, roomBoxOf } from "./pieceGeometry";
 import { type FootprintSide, resizeFootprint } from "./roomFootprint";
@@ -75,6 +76,7 @@ export function shiftedContents(
   }
   const structures = moveStructures(from.structures, { x: dxM, y: dyM }, from, to);
   if (structures && structures.length > 0) patch.structures = structures as typeof from.structures;
+  if (patch.structures) patch.structures = clearedWalls(from, { ...from, ...patch, dimensions: to.dimensions, footprint: to.footprint });
   if (from.zones.length > 0) {
     // Unchanged ones too: a drag that comes back merges this over the map its last step left.
     const lights = { zones: from.zones, hueChannels: from.hueChannels, ...(from.hueLightsAside && { hueLightsAside: from.hueLightsAside }) };
@@ -86,8 +88,8 @@ export function shiftedContents(
 
 /** The patch for another outline in the same box; what hangs on its walls goes with them. */
 export function reshaped(from: RoomMapConfig, footprint: RoomCorner[] | undefined): Partial<RoomMapConfig> {
-  const structures = moveStructures(from.structures, { x: 0, y: 0 }, from, { ...from, footprint });
-  return { footprint, ...(structures?.length ? { structures: structures as typeof from.structures } : {}) };
+  const structures = moveStructures(from.structures, { x: 0, y: 0 }, from, { ...from, footprint }) as typeof from.structures;
+  return { footprint, ...(structures?.length ? { structures: clearedWalls(from, { ...from, footprint, structures }) } : {}) };
 }
 
 /** The patch for the room's size typed in the dock: every piece keeps its walls and its group (`sizedContents`),
@@ -105,5 +107,6 @@ export function resizeRoom(config: RoomMapConfig, d: RoomDimensions, pxPerMeter:
     imageLayers: dx === 0 && dy === 0 ? config.imageLayers : config.imageLayers.map((l) => ({ ...l, offsetX: l.offsetX + dx, offsetY: l.offsetY + dy })),
   };
   if (footprint !== config.footprint) patch.footprint = footprint;
+  if (patch.structures) patch.structures = clearedWalls(config, { ...config, ...patch });
   return patch;
 }

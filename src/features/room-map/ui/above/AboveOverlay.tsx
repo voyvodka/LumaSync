@@ -9,8 +9,9 @@ import { cx } from "@/shared/lib/cx";
 import { formatNumber } from "@/shared/lib/formatNumber";
 
 import { CHIP_PX, heightBefore, placeHeights, placeWallName } from "../../model/aboveLabels";
-import { type AboveMarks, BEHIND_PX, fannedLights, ringRadius, type StripMark, type UnderMark } from "../../model/aboveMarks";
+import { type AboveMarks, BEHIND_PX, fannedLights, ringRadius, type StripMark, type UnderMark, type WallMark } from "../../model/aboveMarks";
 import { TV_ANCHOR_OBJECT_ID } from "../../model/objectId";
+import { anchorWallItem } from "../../model/roomStructures";
 import { ROOM_MAP_FOOT_PX } from "../dock/dockGeometry";
 import { WordsFloorContext } from "../objects/selectionLayer";
 import { polePoints } from "../../model/stripWrap";
@@ -139,6 +140,12 @@ const Marks = memo(function Marks({
     const { x, y } = held.aside ?? { x: 0, y: 0 };
     return `translate(${(held.dx + x) * scale}px, ${(held.dy + y) * scale}px)`;
   };
+  /** A picture the window or the door in the hand goes over, where it would hang. */
+  const sentAside = (mark: WallMark): WallMark => {
+    const spot = held?.pictures?.get(mark.item.id);
+    const on = spot && anchorWallItem({ ...mark.item, ...spot }, config);
+    return on ? { ...mark, on } : mark;
+  };
   const shaped = shaping && markStrip(shaping);
   const strips = marks.strips.map((strip) => (shaped?.id === strip.id ? shaped : strip));
   /** A run turned with its desk has its height beside it as it lies now, the words level as ever. */
@@ -192,7 +199,7 @@ const Marks = memo(function Marks({
         ))}
         {marks.pictures.map((mark) => (
           <g key={mark.id} data-above={mark.id} style={{ transform: moved(mark.id) }}>
-            <WallBar mark={mark} scale={scale} colour={PICTURE} picked={picked.has(mark.id)} />
+            <WallBar mark={sentAside(mark)} scale={scale} colour={PICTURE} picked={picked.has(mark.id)} />
           </g>
         ))}
         {strips.map((mark) => (

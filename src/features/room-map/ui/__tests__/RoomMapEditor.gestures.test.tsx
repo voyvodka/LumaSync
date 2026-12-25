@@ -326,6 +326,28 @@ describe("RoomMapEditor — what the flat picture leaves where it is", () => {
     expect(lastSave()!.structures).toEqual([{ id: "d", kind: "door", x: 2, y: 4, width: 0.9, heightMeters: 2, hinge: "left", swing: "in" }]);
   });
 
+  it("shows the picture a door is put over where it will hang, and back once the door is past", async () => {
+    const poster = { id: "p", kind: "picture" as const, x: 3, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 };
+    stored({ structures: [{ id: "d", kind: "door", x: 1, y: 0, width: 0.9, heightMeters: 2, hinge: "left", swing: "in" }, poster] });
+    await renderEditor();
+    const line = () => drawn("picture-p")!.querySelector("path")!.getAttribute("d");
+    const hung = line();
+    hand.drag([1, 0], [2.8, 0.1], { up: false });
+    const aside = line();
+    expect(aside).not.toBe(hung);
+    fireEvent.pointerMove(picture(), { ...hand.at(4.4, 0.1), pointerId: 1 });
+    expect(line()).toBe(hung);
+    fireEvent.pointerMove(picture(), { ...hand.at(2.8, 0.1), pointerId: 1 });
+    expect(roomMapSaves()).toEqual([]);
+    const shown = line();
+    fireEvent.pointerUp(picture(), { ...hand.at(2.8, 0.1), pointerId: 1, button: 0 });
+    await flush();
+    expect(line()).toBe(shown);
+    expect(lastSave()!.structures).toMatchObject([{ x: 2.8, y: 0 }, { y: 0 }]);
+    expect((lastSave()!.structures![1] as typeof poster).x).not.toBe(3);
+    expect(roomMapSaves()).toHaveLength(1);
+  });
+
   it("has no handle on a picked piece, no walls to pull and no notch to cut", async () => {
     stored({ furniture: [SOFA] });
     await renderEditor();

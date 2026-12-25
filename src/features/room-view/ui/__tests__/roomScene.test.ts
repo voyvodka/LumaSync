@@ -7,6 +7,7 @@ import { DEFAULT_ROOM_MAP, type RoomMapConfig, type UsbStripPlacement } from "@/
 import type { LedStrip } from "@/shared/contracts/strips";
 
 import { pickObject } from "../../model/picking";
+import { pictureDrawn } from "../../model/pictureDrawn";
 import * as accents from "../scene/accents";
 import { hueChannelScenePoint, roomToScene, tvMountHeight } from "../../model/roomSpace";
 import { OVERLAY } from "../scene/bloom";
@@ -205,6 +206,27 @@ describe("buildRoomScene — structures", () => {
     lifted.restore();
     room.cutWalls(new Vector3(0, 0, -1));
     expect(pickObject(from, room.pickables)).toBeNull();
+    disposeScene(room.scene);
+  });
+
+  it.each([
+    ["as it is stored", 1.2, 2.5, undefined],
+    ["under walls at their highest", 2.2, 2.4, undefined],
+    ["under the higher walls a high screen has", 2.2, 2.4, 1.9],
+    ["smaller in a very low room", 1.2, 0.7, undefined],
+  ])("draws a picture where the map takes it to hang: %s", (_name, bottomMeters, heightMeters, mount) => {
+    const picture = { id: "p", kind: "picture" as const, x: 4, y: 0, width: 0.8, bottomMeters, heightMeters: 0.6 };
+    const config: RoomMapConfig = {
+      ...DEFAULT_ROOM_MAP,
+      dimensions: { widthMeters: 5, depthMeters: 4, heightMeters },
+      ...(mount !== undefined && { tvAnchor: { x: 1, y: 0, width: 1, height: 0.1, mountHeightMeters: mount } }),
+      structures: [picture],
+    };
+    const room = buildRoomScene(config, { ...OPTIONS, accents });
+    const drawn = room.pickables.find((pick) => pick.id === "picture-p")!;
+    const hangs = pictureDrawn(config, picture);
+    expect(drawn.half[1] * 2).toBeCloseTo(hangs.heightMeters, 6);
+    expect(drawn.centre.y - drawn.half[1]).toBeCloseTo(hangs.bottomMeters, 6);
     disposeScene(room.scene);
   });
 

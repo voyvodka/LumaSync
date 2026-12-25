@@ -1784,7 +1784,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   Duplicate look for a free stretch of wall by one search (`model/wallSpace.ts`): the one nearest the screen
   or the original on its wall, where a copy hangs as near as it can and a new one in the stretch's middle,
   out of the strip's glow, then the next walls, the left one first because the room is seen from the
-  other two. Doors, windows with their curtains, niches, other pictures, the screen, lights and pieces
+  other two. Doors, windows with their curtains, niches, other pictures, the screen, lights, strips on the wall and pieces
   that reach its height count as taken. The walls stand over it as they do over a window, and one
   stored higher than they can is drawn lower, whole. It has its own spans in the merged meshes, apart
   from the rest of its wall's, so it can be lifted alone and still goes with a cut wall. From above it is a line on its wall.
@@ -1849,12 +1849,30 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
     a door's casing and the board under a window (`openingOn`). Under the pointer it stops at its neighbour, and past the
     middle of that goes to its other side; where the wall under the pointer has no stretch as wide, it is shown back at its own place and
     lands there. A width typed stops there too (`widenedOpening`). One an older room has over another stays as it is until it is moved. A
-    picture may still hang over anything.
+    picture may still be hung over anything by hand.
+  - *A picture makes way for one* (`model/makeWay.ts`). Where a window or a door comes to lie over it, the picture goes to the
+    nearest free place along the same wall, else on the next one round, in the same step to undo; it stayed, and hung in the open
+    doorway. That holds however the opening comes there: carried, stepped, added, copied, made wider, taller or higher, given curtains.
+    A window wholly over or under it disturbs nothing, but its curtains hang to the floor. Where no wall has room, or the picture
+    is locked, the opening stops beside it, or as far on as it can still be pushed, and a size typed stops there too. The screen, a
+    strip and a Hue light are where the light is, so nothing moves those by itself: the opening goes there all the same. One
+    an older room has in a doorway stays until either of the two is moved; a size typed or curtains given to the opening move
+    neither, and send aside only what they come to reach.
+  - *It goes by what is seen.* A picture stored higher than the walls stand, in a room typed lower since, is taken as high as it
+    is drawn (`pictureDrawn`, which the 3D room builds it by), or it was left in the doorway. What is on a wall looks for its place
+    among the lights on show (`roomToPlaceIn`): another area's, which the room does not draw, took the place a picture was
+    shown at, and the drop put it on the other side of the door.
+  - *Until the drop it is only shown there*, and is back once the opening is past. Each step asks from where the
+    picture hangs in the map, not from the last step, and a held key from the map it was pressed in (`sinceBegun`). By the nearest
+    place alone it jumped to and fro under a hand that trembled over its middle or where the room beside it ran out. So
+    it leaves the place it is shown at only for one that is clearly nearer and has some room to spare (`shown` in `freeWallSpot`),
+    and the drop is handed that place, or it could land on the other side.
   - *A wall that changes keeps them apart* (`laidOnWalls` in `wallRow.ts`), pulled, typed or given another outline: each stays
     where it was, and makes way for the next only as far as it must, by what lay between the two and 10 cm at the most. On a wall too
     short for them all the widest is made narrower first, and stored so: held at its width, a window's glass hung in the open
     doorway. One alone on a wall keeps the width it is stored with and is drawn as wide as the wall. A picture makes
-    way where there is room, and takes none from a door.
+    way where there is room, and takes none from a door: where the door has the last of the wall, it goes to another
+    (`clearedWalls`), and stays over the door only where none has room.
   - *The wall under the pointer is the one it goes to* (`wallSpot`, `gripOn`), whatever its middle is nearest, and the
     spot it was gripped at stays under the hand, as seen from the room. By its middle, a wide window taken by the
     end near a corner stayed on its old wall with the pointer on the next. In 3D the pointer is read at the

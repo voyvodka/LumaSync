@@ -7,13 +7,13 @@ import { moveHueChannelToWorld, nudgeHueChannel, resolveHueChannelWorld } from "
 import { seatMovedLight } from "./lightSeat";
 import { findScopedHueChannel, updateScopedHueChannel } from "./hueChannelScope";
 import { lightStopped, pieceStopped, pointStopped, stripStopped } from "./innerStop";
+import { copySpot } from "./makeWay";
 import { furnitureObjectId, usbStripObjectId, type RoomObjectKind, type RoomObjectRef } from "./objectId";
 import { keepStripInside, roomBoxOf, slidInside } from "./pieceGeometry";
 import type { InspectorTarget } from "./resolveInspectorTarget";
 import { editStructure } from "./storedStructures";
 import { polesMeet, stepStrip, woundAt } from "./stripWrap";
-import { findWallItem, moveWallItem, nudgeWallItem, updateWallItem, type WallItem, wallItemObjectId } from "./wallItems";
-import { copySpot } from "./wallSpace";
+import { findWallItem, moveWallItem, nudgeWallItem, updateWallItem, type WallItem, wallItemAdded, wallItemObjectId } from "./wallItems";
 
 type Patch = Partial<RoomMapConfig>;
 
@@ -94,16 +94,16 @@ const ON_A_WALL = {
     const spot = item && copySpot(config, item);
     if (!spot) return null;
     const copy = { ...item, ...spot, id: crypto.randomUUID() };
-    return { patch: { structures: [...(config.structures ?? []), copy] }, objectId: wallItemObjectId(copy) };
+    return { patch: wallItemAdded(config, copy), objectId: wallItemObjectId(copy) };
   },
   moveTo: (config, ref, x, y) => {
     const item = wallItem(config, ref);
     return item && moveWallItem(config, item, x, y);
   },
-  nudge: (cfg, ref, direction) => {
+  nudge: (cfg, ref, direction, _ctx?: RoomObjectContext, base = cfg) => {
     const item = wallItem(cfg, ref);
     const { dx, dy } = worldStep(direction);
-    return (item && nudgeWallItem(cfg, item, dx, dy)) ?? {};
+    return (item && nudgeWallItem(cfg, item, dx, dy, base)) ?? {};
   },
   rotateBy: null,
   rename: (config, ref, label) => {

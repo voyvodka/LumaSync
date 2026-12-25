@@ -3,13 +3,17 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { lightsStore } from "@/features/lights/state/lightsStore";
 import type { RoomDropTarget, RoomView3DProps } from "@/features/room-view/ui/RoomView3D";
-import { DEFAULT_ROOM_MAP, type DoorStructure, type RoomMapConfig, type RoomStructure, type WindowStructure } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, type DoorStructure, type PictureStructure, type RoomMapConfig, type RoomStructure, type WindowStructure } from "@/shared/contracts/roomMap";
 import { lightsNow } from "@/test/lights";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string, opts?: Record<string, unknown>) => (opts ? `${key} ${JSON.stringify(opts)}` : key) }),
 }));
-vi.mock("../../state/useRoomMapHueArea", () => ({ useRoomMapHueArea: () => ({ hueAreaId: null, hueBridgeConfigured: false, hueBridgeIp: null }) }));
+const NO_BRIDGE = { hueAreaId: null as string | null, hueBridgeConfigured: false, hueBridgeIp: null };
+const hue = vi.hoisted(() => ({ area: {} as { hueAreaId: string | null; hueBridgeConfigured: boolean } }));
+vi.mock("../../state/useRoomMapHueArea", () => ({ useRoomMapHueArea: () => hue.area }));
+const live = vi.hoisted(() => ({ areaChannels: [], channelsStatus: null, isLoadingChannels: false, liveChannelIds: null, refreshChannels: () => {} }));
+vi.mock("../../state/useRoomMapHueChannels", () => ({ useRoomMapHueChannels: () => live }));
 vi.mock("../../state/useHueLampFamilies", () => ({ useHueLampFamilies: () => new Map() }));
 
 const store = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));
@@ -32,6 +36,8 @@ vi.mock("@/features/room-view/ui/RoomView3DHost", () => ({
   },
 }));
 
+import { landsBy } from "../../model/flatRoom";
+import { wallItemOf, wallSpot } from "../../model/wallItems";
 import { __resetEditStage } from "../RoomMapEditor";
 import { __preloadFacesForTests, __resetRoomViewFailure, RoomMapSurface } from "../RoomMapSurface";
 
@@ -57,11 +63,129 @@ beforeAll(async () => {
   await Promise.all([import("../dock/LibraryPopover"), import("../objects/HouseCards")]);
   await vi.dynamicImportSettled();
 });
-beforeEach(() => void lightsStore.ingest(lightsNow()));
+beforeEach(() => {
+  hue.area = NO_BRIDGE;
+  lightsStore.ingest(lightsNow());
+});
 afterEach(() => {
   cleanup();
   __resetEditStage();
   __resetRoomViewFailure();
+});
+
+const PICTURE: PictureStructure = { id: "p", kind: "picture", x: 2.5, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 };
+const redo = (root: HTMLElement) => press(root, "z", { code: "KeyZ", ctrlKey: true, shiftKey: true });
+
+describe("RoomMapEditor — a door put where a picture hangs", () => {
+  const spots = () => placed().map((s) => [(s as DoorStructure).x, (s as DoorStructure).y]);
+
+  it("sends the picture aside in the same step: one undo brings both back, a redo does both again", async () => {
+    const root = await open({ structures: [{ ...DOOR, y: 4 }, PICTURE] });
+    await select("door-d");
+    act(() => void room.props!.onMovePiece!("door-d", -0.2, -2, 180, []));
+    expect(spots()).toEqual([[2.3, 0], [3.23, 0]]);
+    await waitFor(() => expect(store.state.roomMap).toMatchObject({ structures: [{ x: 2.3 }, { x: 3.23 }] }));
+    await undo(root);
+    expect(placed()).toEqual([{ ...DOOR, y: 4 }, PICTURE]);
+    expect(canUndo()).toBe(false);
+    await redo(root);
+    expect(spots()).toEqual([[2.3, 0], [3.23, 0]]);
+  });
+
+  it("lands where the picture was shown, on the side the carry had chosen", async () => {
+    await open({ structures: [{ ...DOOR, y: 4 }, PICTURE] });
+    await select("door-d");
+    act(() => void room.props!.onMovePiece!("door-d", 0.05, -2, 180, [], undefined, new Map([["p", { x: 3.45, y: 0 }]])));
+    expect(spots()).toEqual([[2.55, 0], [3.48, 0]]);
+  });
+
+  it("held by an arrow goes over it as one step, and leaves the picture where it hung once it is past", async () => {
+    const root = await open({ structures: [{ ...DOOR, x: 1.5 }, PICTURE] });
+    await select("door-d");
+    for (let i = 0; i < 20; i++) await press(root, "ArrowRight", { repeat: i > 0 });
+    expect(spots()).toEqual([[3.5, 0], [2.5, 0]]);
+    // Back onto it while the key is still held.
+    await press(root, "ArrowLeft", { repeat: true });
+    await press(root, "ArrowLeft", { repeat: true });
+    expect(spots()).toEqual([[3.3, 0], [2.37, 0]]);
+    await undo(root);
+    expect(spots()).toEqual([[1.5, 0], [2.5, 0]]);
+    expect(canUndo()).toBe(false);
+  });
+
+  it("does so for a width typed", async () => {
+    const root = await open({ structures: [DOOR, PICTURE] });
+    await select("door-d");
+    const field = await screen.findByRole("spinbutton", { name: "roomMap:inspector.widthLabel" });
+    await act(async () => {
+      fireEvent.change(field, { target: { value: "2" } });
+      fireEvent.keyDown(field, { key: "Enter" });
+    });
+    expect(placed()[0]).toMatchObject({ x: 1.5, width: 2 });
+    expect(spots()[1]).toEqual([2.98, 0]);
+    await undo(root);
+    expect(placed()).toEqual([DOOR, PICTURE]);
+  });
+});
+
+describe.each([
+  ["of another area", { ...NO_BRIDGE, hueAreaId: "a", hueBridgeConfigured: true }],
+  ["with no area chosen", { ...NO_BRIDGE, hueBridgeConfigured: true }],
+])("RoomMapEditor — a Hue light on the wall that is not shown, %s", (_name, area) => {
+  // On the TV wall at 3.25 m, as high as the picture.
+  const hidden = { channelIndex: 0, entertainmentAreaId: "b", x: 0.3, y: 1, z: 0, zOrigin: "bridge" as const };
+  const spots = () => placed().map((s) => [s.kind, (s as DoorStructure).x, (s as DoorStructure).y, (s as DoorStructure).width]);
+  const openBeside = (structures: RoomStructure[], lit: boolean) => {
+    hue.area = area;
+    return open({ structures, hueChannels: lit ? [hidden] : [] });
+  };
+
+  it("is no reason to land a door or its picture elsewhere than they were shown", async () => {
+    await openBeside([{ ...DOOR, y: 4 }, PICTURE], true);
+    await select("door-d");
+    const map = room.props!.config;
+    expect(map.hueChannels).toEqual([]);
+    const shown = wallSpot(map, wallItemOf(map, "door-d")!, 2.3, 0.05)!;
+    expect(shown.aside.get("p")).toEqual({ x: 3.23, y: 0 });
+    expect(landsBy(map, "door-d", { dx: 0.8, dy: -3.95 }, [], { x: 1.5, y: 4 }).aside).toEqual(shown.aside);
+    act(() => void room.props!.onMovePiece!("door-d", -0.2, -2, 180, [], undefined, shown.aside));
+    expect(spots()).toEqual([["door", 2.3, 0, 0.9], ["picture", 3.23, 0, 0.8]]);
+    await waitFor(() => expect(store.state.roomMap).toMatchObject({ structures: [{ x: 2.3 }, { x: 3.23 }], hueChannels: [hidden] }));
+  });
+
+  it("changes nothing for one stepped, made wider, copied or added either", async () => {
+    const steps: [string, (root: HTMLElement) => Promise<void>][] = [
+      ["stepped", async (root) => {
+        for (let i = 0; i < 8; i++) await press(root, "ArrowRight", { repeat: i > 0 });
+      }],
+      ["wider", async () => {
+        const field = await screen.findByRole("spinbutton", { name: "roomMap:inspector.widthLabel" });
+        await act(async () => {
+          fireEvent.change(field, { target: { value: "2" } });
+          fireEvent.keyDown(field, { key: "Enter" });
+        });
+      }],
+      ["copied", (root) => press(root, "d", { ctrlKey: true })],
+      ["added", async () => {
+        await act(async () => screen.getByTestId("palette-add").click());
+        const card = await screen.findByTestId("palette-picture");
+        await act(async () => card.click());
+      }],
+    ];
+    for (const [name, step] of steps) {
+      const after = async (lit: boolean) => {
+        const root = await openBeside([DOOR, PICTURE], lit);
+        await select("door-d");
+        await step(root);
+        const at = spots();
+        cleanup();
+        return at;
+      };
+      const free = await after(false);
+      expect(free, name).not.toEqual([DOOR, PICTURE].map((s) => [s.kind, s.x, s.y, s.width]));
+      expect(await after(true), name).toEqual(free);
+    }
+  });
 });
 
 describe.each(openings.map((item) => [item.kind, item] as const))("RoomMapEditor — a %s", (kind, item) => {

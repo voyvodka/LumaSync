@@ -10,10 +10,12 @@ import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
 import { lightHeightMetres } from "./lightSeat";
 import { furnitureObjectId } from "./objectId";
 import { floorSpot } from "./floorSpot";
+import { openingPlaced } from "./makeWay";
 import { coveredHalf } from "./pieceGeometry";
 import { outsideOutline } from "./roomFootprint";
+import { pointOn } from "./roomStructures";
 import { freeParts, LEAST_OPENING_M, type Opening, type Unplaced, wallOf } from "./openings";
-import { type NewPicture, type NewWallItem, pointOn } from "./wallItems";
+import type { NewPicture, NewWallItem } from "./wallItems";
 import { freeWallSpot, openingHanging } from "./wallSpace";
 
 /** Between the screen's edge and a speaker, and how far out one is moved to clear what stands there. */
@@ -173,7 +175,7 @@ export function placePicture(config: RoomMapConfig): NewPicture {
   const { x, y } = walls.reduce((best, wall) => (wall.long > best.long ? wall : best));
   const tv = config.tvAnchor;
   const from = tv ? { x: tv.x + tv.width / 2, y: tv.y + tv.height / 2 } : { x, y };
-  return { ...PICTURE, ...(freeWallSpot(config, PICTURE, from, true) ?? { x, y }) };
+  return { ...PICTURE, ...(freeWallSpot(config, PICTURE, from, { centred: true }) ?? { x, y }) };
 }
 
 type NewOpening = Unplaced<Opening>;
@@ -181,17 +183,24 @@ const WINDOW = { kind: "window", width: 1.2, sillMeters: 0.9, heightMeters: 1.3 
 const DOOR = { kind: "door", width: 0.85, heightMeters: 2.05, hinge: "left", swing: "in" } satisfies NewOpening;
 
 /** Where a new one goes: the free stretch nearest `from`, or on the next walls round. With none free of furniture it goes
- *  in the middle of the longest there is, as wide as that lets it be; null where every wall is full of others. */
+ *  in the middle of the longest there is, as wide as that lets it be, the pictures it covers sent aside or, with nowhere
+ *  to go, beside them; null where every wall is full of others. */
 function placeOpening(config: RoomMapConfig, item: NewOpening, from: RoomCorner): NewWallItem | null {
-  const free = freeWallSpot(config, openingHanging(item), from, true);
+  const free = freeWallSpot(config, openingHanging(item), from, { centred: true });
   if (free) return { ...item, ...free };
   const parts = resolveRoomFootprint(config).flatMap((_, edge) => {
     const wall = wallOf(config, edge);
     return wall ? freeParts(config, wall).map(([lo, hi]) => ({ wall, lo, hi })) : [];
   });
-  const longest = parts.sort((a, b) => b.hi - b.lo - (a.hi - a.lo))[0];
-  const width = longest ? Math.min(item.width, Math.floor((longest.hi - longest.lo) * 100 + 1e-6) / 100) : 0;
-  return longest && width >= LEAST_OPENING_M ? { ...item, width, ...pointOn({ ...longest.wall, centre: (longest.lo + longest.hi) / 2 }) } : null;
+  for (const { wall, lo, hi } of parts.sort((a, b) => b.hi - b.lo - (a.hi - a.lo))) {
+    const width = Math.min(item.width, Math.floor((hi - lo) * 100 + 1e-6) / 100);
+    if (width < LEAST_OPENING_M) return null;
+    const middle = (lo + hi) / 2;
+    const at = pointOn({ ...wall, centre: middle });
+    const on = openingPlaced(config, { ...item, ...at, width, id: "" }, wall.edge, middle, { within: [lo + width / 2, hi - width / 2] });
+    if (on) return { ...item, width, ...pointOn(on) };
+  }
+  return null;
 }
 
 /** On the left wall first, or the next ones round: the room is seen from its other two. */
