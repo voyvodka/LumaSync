@@ -12,7 +12,7 @@ use super::config::{LightingModeConfig, LightingModeKind};
 use super::hydrate::{hydrate_mode_payload, stamp_stand_in};
 use super::latency::{LatencyResult, LatencySink};
 use super::led_test_pattern::{
-    accept_retunes_after_restore, apply_and_broadcast, darken_after_restore, is_ambilight_start_ok,
+    accept_retunes_after_restore, apply_and_broadcast, is_ambilight_start_ok,
     restore_mode_after_test, settle_after_restore, stop_led_test_pattern_blocking,
 };
 use super::live::retune_ambilight_live;
@@ -21,7 +21,9 @@ use super::preview::build_twin_sink;
 use super::runtime::LightingRuntimeState;
 use super::snapshot::{OutputTarget, OutputTargets};
 use super::strip_set::{strips_from, StripSet};
-use super::transition::{apply_mode_change, note_applied_mode, run_mode_transition, ApplyRequest};
+use super::transition::{
+    apply_mode_change, note_applied_mode, run_mode_transition, switch_off_left_strips, ApplyRequest,
+};
 use crate::commands::ambilight_capture::supervised::StartedBy;
 use crate::commands::displays::aim_capture;
 use crate::commands::hue::hue_config::hue_start_request;
@@ -393,7 +395,7 @@ fn restore_interrupted<R: Runtime>(
     };
     accept_retunes_after_restore(app, stored.generation);
     settle_after_restore(app, interrupted);
-    darken_after_restore(app, &scene_mode);
+    switch_off_left_strips(app, &scene_mode);
     join_local_sink(app);
     Ok(outcome)
 }

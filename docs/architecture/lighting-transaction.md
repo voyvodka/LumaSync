@@ -678,9 +678,9 @@ starting one publishes nothing: every window keeps showing the mode it interrupt
 stop publishes the restored one. The main window used to render the test as Ambilight running.
 The stop restores the interrupted mode as a choice of it would run now (`restore_payload_for`): its
 payload and the shared brightness from the store, not the copy the start recorded, which predates
-any retune and brought back the colour and brightness from before it. Back at Off it paints the strip
-black and switches a WLED panel off, as a scene's stop does (`darken_after_restore`): the strip used to
-keep the pattern's last frame under an app that said Off. A stop with no test running —
+any retune and brought back the colour and brightness from before it. A strip that mode does not light, at Off or on Hue
+alone, is painted black and a WLED panel switched off, as a scene's stop does (`switch_off_left_strips`):
+the strip used to keep the pattern's last frame. A stop with no test running —
 a user's choice superseded the test and dropped its prior, and LED Setup or a Blink in Devices still
 sends its stop — answers `LED_TEST_PATTERN_STOPPED` and touches nothing; it used to apply Off around
 the transaction while the saved mode said otherwise.
