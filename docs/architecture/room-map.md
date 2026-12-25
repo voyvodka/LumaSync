@@ -1780,7 +1780,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
     A window wholly over or under it disturbs nothing, but its curtains hang to the floor. Where no wall has room, or the picture
     is locked, the opening stops beside it, or as far on as it can still be pushed, and a size typed stops there too. The screen, a
     strip and a Hue light are where the light is, so nothing moves those by itself: the opening goes there all the same. One
-    an older room has in a doorway stays until either of the two is moved.
+    an older room has in a doorway stays until either of the two is moved; a size typed or curtains given to the opening move
+    neither, and send aside only what they come to reach.
   - *It goes by what is seen.* A picture stored higher than the walls stand, in a room typed lower since, is taken as high as it
     is drawn (`pictureDrawn`, which the 3D room builds it by), or it was left in the doorway. What is on a wall looks for its place
     among the lights on show (`roomToPlaceIn`): another area's, which the room does not draw, took the place a picture was

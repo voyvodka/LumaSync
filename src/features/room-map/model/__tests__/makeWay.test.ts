@@ -281,6 +281,31 @@ describe("a saved room with a picture in a doorway", () => {
     expect(resizeRoom(map, { widthMeters: 5, depthMeters: 4.5, heightMeters: 2.5 }, 100).structures![1]).toMatchObject({ x: 2.5, y: 0 });
   });
 
+  it("stays as it is through a size or curtains given to what it hangs over", () => {
+    for (const patch of [{ heightMeters: 2.1 }, { x: 2.5, y: 0, width: 0.91 }, { x: 2.5, y: 0, width: 1.6 }]) {
+      const next = openingEdited(map, there, patch)!;
+      expect(next.structures, JSON.stringify(patch)).toEqual([{ ...there, ...patch }, picture()]);
+    }
+    const over = win({ y: 0 });
+    for (const patch of [{ curtains: "open" as const }, { heightMeters: 1.4 }, { sillMeters: 1 }, { x: 2.5, y: 0, width: 1.5 }]) {
+      expect(openingEdited(room([over, picture()]), over, patch)!.structures, JSON.stringify(patch)).toEqual([{ ...over, ...patch }, picture()]);
+    }
+    // Under its casing alone.
+    const beside = door({ x: 1.68, y: 0 });
+    expect(of(openingEdited(room([beside, picture()]), beside, { heightMeters: 2.1 }), "p")).toEqual([2.5, 0]);
+  });
+
+  it("stays, and another the size comes to reach goes, clear of it", () => {
+    const next = openingEdited(room([there, picture(), picture({ id: "q", x: 3.6, width: 0.6 })]), there, { x: 2.5, y: 0, width: 1.8 });
+    expect(of(next, "p")).toEqual([2.5, 0]);
+    expect(of(next, "q")).toEqual([3.78, 0]);
+    const full = room([there, picture({ locked: true }), picture({ id: "q", x: 3.6, width: 0.6, locked: true })]);
+    // As far as the one it does not hang over yet lets it.
+    expect(widestMakingWay(full, there)).toBeLessThan(3.6);
+    const most = openingEdited(full, there, { x: 2.5, y: 0, width: 4.9 })!.structures![0] as DoorStructure;
+    expect(most.x + most.width / 2).toBeLessThanOrEqual(3.3);
+  });
+
   it("stays as it is where the door is put back down on its own place, or has to go back there", () => {
     expect(put(map, doorObjectId("d"), 2.5, 0.05)!.structures).toEqual(map.structures);
     const full = room([there, picture(), ...FULL]);

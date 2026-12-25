@@ -49,6 +49,12 @@ function covers(config: RoomMapConfig, item: Opening, on: WallAnchor, picture: P
 
 const casingOf = (item: Opening) => (item.kind === STRUCTURE_KINDS.DOOR ? DOOR_CASING_M : 0);
 
+/** The pictures `item` hangs over where it is: they stay through whatever does not move the one or the other. */
+function overAlready(config: RoomMapConfig, item: Opening): ReadonlySet<string> {
+  const on = anchorWallItem(item, config);
+  return new Set(on ? picturesOf(config).flatMap((picture) => (covers(config, item, on, picture, casingOf(item)) ? picture.id : [])) : []);
+}
+
 /** The room with `item` at `on`, the pictures of `without` taken down. */
 function withOpening(config: RoomMapConfig, item: Opening, on: WallAnchor, without: readonly PictureStructure[]): RoomMapConfig {
   const at = on.alongX ? { x: on.centre, y: on.at } : { x: on.at, y: on.centre };
@@ -56,11 +62,11 @@ function withOpening(config: RoomMapConfig, item: Opening, on: WallAnchor, witho
   return { ...config, structures: [...others, { ...item, ...at, width: on.width }] };
 }
 
-/** Where the pictures `item` covers at `on` are hung instead, or null where one of them has
+/** Where the pictures `item` covers at `on`, but for those that `stay`, are hung instead, or null where one of them has
  *  nowhere to go. A locked one is moved by nothing but the hand that unlocks it. */
-function asideFor(config: RoomMapConfig, item: Opening, on: WallAnchor, shown: Aside, models: Models): Aside | null {
+function asideFor(config: RoomMapConfig, item: Opening, on: WallAnchor, shown: Aside, models: Models, stay?: ReadonlySet<string>): Aside | null {
   // One sent aside already hangs back only once there is as much beside it as it is given, and so without a jump.
-  const covered = picturesOf(config).filter((picture) => covers(config, item, on, picture, shown.has(picture.id) ? GAP : casingOf(item)));
+  const covered = picturesOf(config).filter((picture) => !stay?.has(picture.id) && covers(config, item, on, picture, shown.has(picture.id) ? GAP : casingOf(item)));
   if (covered.length === 0) return NOTHING_ASIDE;
   if (covered.some(({ locked }) => locked)) return null;
   const room = withOpening(config, item, on, covered);
@@ -76,19 +82,21 @@ function asideFor(config: RoomMapConfig, item: Opening, on: WallAnchor, shown: A
 
 interface Around {
   shown?: Aside;
+  /** The pictures that hang under it as they are. */
+  stay?: ReadonlySet<string>;
   /** Its middle stays between these. */
   within?: readonly [number, number];
 }
 
 /** `item` with its middle as near `along` as wall `edge` has room for it, and for the pictures it would cover somewhere
  *  else; null where it has none. */
-export function openingPlaced(config: RoomMapConfig, item: Opening, edge: number, along: number, { shown = NOTHING_ASIDE, within }: Around = {}): WallPlace | null {
-  const pictures = picturesOf(config).filter((picture) => crosses(config, item, picture));
+export function openingPlaced(config: RoomMapConfig, item: Opening, edge: number, along: number, { shown = NOTHING_ASIDE, stay, within }: Around = {}): WallPlace | null {
+  const pictures = picturesOf(config).filter((picture) => !stay?.has(picture.id) && crosses(config, item, picture));
   const free = openingOn(config, item, edge, along);
   if (!free || pictures.length === 0) return free && { ...free, aside: NOTHING_ASIDE };
   const models = classifyFurniture(config);
   const placed = (on: WallAnchor): WallPlace | null => {
-    const aside = asideFor(config, item, on, shown, models);
+    const aside = asideFor(config, item, on, shown, models, stay);
     return aside && { ...on, aside };
   };
   const there = placed(free);
@@ -152,7 +160,7 @@ function widened(config: RoomMapConfig, item: Opening, width: number, shown?: As
   const most = widestOpening(config, item);
   const whole = anchorWallItem({ ...widenedOpening(config, item, most) }, config)!;
   const spare = Math.max((whole.width - width) / 2, 0);
-  return openingPlaced(config, { ...item, x, y, width }, on.edge, on.centre, { shown, within: [whole.centre - spare, whole.centre + spare] });
+  return openingPlaced(config, { ...item, x, y, width }, on.edge, on.centre, { shown, stay: overAlready(config, item), within: [whole.centre - spare, whole.centre + spare] });
 }
 
 /** The most of `from` to `to`, in centimetres, that `fits`, which `from` does and `to` does not. */
@@ -174,17 +182,18 @@ export function widestMakingWay(config: RoomMapConfig, item: Opening): number {
 }
 
 /** `item` with its size or its curtains as `patch` has them, the pictures it then covers hung elsewhere. A size stops at
- *  a picture that has nowhere to go; one it lay over already is no reason to. */
+ *  a picture that has nowhere to go; one it lay over already stays, and is no reason to. */
 export function openingEdited(config: RoomMapConfig, item: Opening, patch: Partial<Opening>, shown?: Aside): StructuresPatch | null {
   const write = (to: Partial<Opening>, aside: Aside = NOTHING_ASIDE) => {
     const next = editStructure(config, item.id, item.kind, (stored) => ({ ...stored, ...to }) as typeof stored);
     return next && hungAside(next, aside);
   };
+  const stay = overAlready(config, item);
   const place = (to: Partial<Opening>): WallPlace | null => {
     const next = { ...item, ...to } as Opening;
     if (to.width !== undefined && to.width > item.width) return widened(config, item, to.width, shown);
     const on = anchorWallItem(next, config);
-    const aside = on && asideFor(config, next, on, shown ?? NOTHING_ASIDE, classifyFurniture(config));
+    const aside = on && asideFor(config, next, on, shown ?? NOTHING_ASIDE, classifyFurniture(config), stay);
     return aside && { ...on, aside };
   };
   const written = (to: Partial<Opening>) => {
