@@ -4,8 +4,11 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, resolveRoomFootprint, type RoomMapConfig, stripPoints } from "@/shared/contracts/roomMap";
+import { boxInside, runInside } from "../../model/insideWalls";
 import { furnitureObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../../model/objectId";
+import { buildFootprint } from "../../model/roomFootprint";
+import { boxAround } from "../../model/roomGroups";
 import type { RoomMapPatch } from "../roomMapReducer";
 import { useRoomMapObjects } from "../useRoomMapObjects";
 import type { ApplyOptions } from "../useRoomMapState";
@@ -94,6 +97,25 @@ describe("useRoomMapObjects — a new screen", () => {
     expect(written(0).tvAnchor).toEqual(screen);
     expect(written(0).furniture).toEqual([{ ...piece, id: expect.any(String) }]);
     expect(select).toHaveBeenLastCalledWith(TV_ANCHOR_OBJECT_ID);
+  });
+});
+
+describe("useRoomMapObjects — in a room cut out at the TV wall", () => {
+  const dims = { widthMeters: 5.6, depthMeters: 4.4, heightMeters: 2.6 };
+  // No floor right of 3 m along the TV wall.
+  const cut = { ...DEFAULT_ROOM_MAP, dimensions: dims, footprint: buildFootprint({ kind: "L", corner: "topRight", width: 2.6, depth: 1.8 }, dims) };
+  const corners = resolveRoomFootprint(cut);
+
+  it("adds a strip and a TV on its floor", () => {
+    const { result, written } = renderObjects(cut);
+    act(() => result.current.handleAddUsb());
+    const strip = written(0).usbStrips[0]!;
+    expect(runInside(stripPoints(strip), corners)).toBe(true);
+    expect(strip.endX - strip.startX).toBeGreaterThan(0.5);
+    act(() => result.current.handleAddTv());
+    const tv = written(1).tvAnchor!;
+    expect(boxInside(boxAround(tv), corners)).toBe(true);
+    expect(tv.y).toBe(0.3);
   });
 });
 

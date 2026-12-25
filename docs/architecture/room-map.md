@@ -1702,7 +1702,10 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   said Outside. From the corner, from above and in the flat picture alike it is shown at the wall on the way (`carriedTo`,
   `landsBy`), which is where it lands. A place typed for it,
   R and a typed size or angle are held there too (`pieceStopped` in `furnitureEdited` and `tvEdited`): each is taken where the
-  room has floor for it, past a corner as well, and else at the wall. What a step takes along is everything but the locked,
+  room has floor for it, past a corner as well, and else at the wall. A copy of one is held by the same rule from where its original is,
+  and a strip's own point too, by the pointer, an arrow or a number (`stripPointStopped`): no further than the runs beside
+  it go clear of the walls, since free floor round a corner is no place its tape reaches. An added strip runs along the first
+  line with room for one (`openRun`), and an added TV is brought onto the floor beside the cut. What a step takes along is everything but the locked,
   a window and a floor plan. Two keep a
   rule of their own that holds nobody else up: a light in a zone stops at the zone's edge while the rest go on, and a
   picture goes along its own wall alone, a step away from the wall leaving it there. The strip behind the screen goes

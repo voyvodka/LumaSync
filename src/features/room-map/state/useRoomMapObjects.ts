@@ -10,15 +10,18 @@ import type {
   TvAnchorPlacement,
   UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
-import { resolveFurnitureType, SCREEN_KINDS } from "@/shared/contracts/roomMap";
+import { resolveFurnitureType, resolveRoomFootprint, SCREEN_KINDS } from "@/shared/contracts/roomMap";
 import type { Arrow } from "../model/cameraArrows";
 import { placedAt, turnedBy } from "../model/carryLanding";
 import { floorSpot } from "../model/floorSpot";
 import { modelSize, type NewPiece } from "../model/furnitureKinds";
 import { moveGroup } from "../model/groupMove";
+import { shiftInside } from "../model/insideWalls";
 import { SCREEN_FOOTPRINT } from "../model/libraryDrop";
+import { openRun } from "../model/newStripPlace";
 import { furnitureObjectId, parseObjectId, pictureObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../model/objectId";
 import type { PlacedScreen } from "../model/placeAtWall";
+import { boxAround } from "../model/roomGroups";
 import { roomObjectAdapter, worldStep } from "../model/roomObjectKinds";
 import type { NewPicture } from "../model/wallItems";
 import { useHeldTurn } from "./useHeldTurn";
@@ -81,7 +84,9 @@ export function useRoomMapObjects({
   const handleAddTv = useCallback(
     (at?: { x: number; y: number }, kind: ScreenKind = SCREEN_KINDS.TV) => {
       const { width, depth } = SCREEN_FOOTPRINT[kind];
-      const newTv: TvAnchorPlacement = { x: at?.x ?? widthMeters / 2 - width / 2, y: at?.y ?? 0.3, width, height: depth };
+      const placed = { x: at?.x ?? widthMeters / 2 - width / 2, y: at?.y ?? 0.3, width, height: depth };
+      const by = at ? null : shiftInside(boxAround(placed), resolveRoomFootprint(config));
+      const newTv: TvAnchorPlacement = by ? { ...placed, x: placed.x + by.x, y: placed.y + by.y } : placed;
       // Said only where it would read as the other: over a desk a TV was drawn as a monitor.
       const read = autoScreenKind({ ...config, tvAnchor: newTv });
       apply({ tvAnchor: read === kind ? newTv : { ...newTv, screenKind: kind } });
@@ -148,19 +153,10 @@ export function useRoomMapObjects({
 
   const handleAddUsb = useCallback(() => {
     const stripId = `usb-${crypto.randomUUID()}`;
-    // A metre off each wall, or a third of the way in where the room has no room for that.
-    const startX = Math.min(1, widthMeters / 3);
-    const newStrip: UsbStripPlacement = {
-      stripId,
-      startX,
-      startY: 1,
-      endX: widthMeters - startX,
-      endY: 1,
-      ledCount: 60,
-    };
+    const newStrip: UsbStripPlacement = { stripId, ...openRun(config, 1), ledCount: 60 };
     apply({ usbStrips: [...config.usbStrips, newStrip] });
     select(usbStripObjectId(stripId));
-  }, [widthMeters, config.usbStrips, apply, select]);
+  }, [config, apply, select]);
 
   const isLocked = useCallback(
     (id: string): boolean => {

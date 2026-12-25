@@ -4,7 +4,7 @@ import { coveredPieces } from "@/features/room-view/model/deskPlan";
 import { type FurniturePlacement, type HueChannelPlacement, resolveRoomFootprint, resolveStripWrap, type RoomCorner, type RoomMapConfig, stripPoints, translateStrip, type TvAnchorPlacement, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { hueChannelZRange, hueToPlanMetres, planMetresToHue, resolveHueChannelWorld } from "./hueChannelPosition";
-import { boxInside, INTO_WALL_M, shiftAllInside, stepInside, wallsOf } from "./insideWalls";
+import { boxInside, INTO_WALL_M, runInside, shiftAllInside, stepInside, wallsOf } from "./insideWalls";
 import type { PieceBox } from "./pieceGeometry";
 import { boxAround, legBoxes, moved, pointBox, shared, type Box, type Shift } from "./roomGroups";
 
@@ -70,6 +70,25 @@ export function pointStopped(from: RoomCorner, to: RoomCorner, room: Walls): Roo
   const y = Math.min(Math.max(to.y, 0), depthMeters);
   const by = stopped([pointBox(from)], { x: x - from.x, y: y - from.y }, resolveRoomFootprint(room));
   return { x: from.x + by.x, y: from.y + by.y };
+}
+
+/** The same for one point of a strip, the others staying: no further than the runs beside it go clear of the walls. */
+export function stripPointStopped(strip: UsbStripPlacement, index: number, to: RoomCorner, room: Walls): RoomCorner {
+  const corners = resolveRoomFootprint(room);
+  const points = stripPoints(strip);
+  const from = points[index]!;
+  const at = pointStopped(from, to, room);
+  const clear = (point: RoomCorner) => [points[index - 1], points[index + 1]].every((next) => !next || runInside([next, point], corners));
+  if (corners.length <= 4 || clear(at) || !clear(from)) return at;
+  // To the millimetre it is kept at, or a hair past the corner it would pass for one already through the wall.
+  let [near, far, held] = [0, 1, from];
+  for (let i = 0; i < 14; i++) {
+    const t = (near + far) / 2;
+    const point = { x: mm(from.x + (at.x - from.x) * t), y: mm(from.y + (at.y - from.y) * t) };
+    if (clear(point)) [near, held] = [t, point];
+    else far = t;
+  }
+  return held;
 }
 
 /** The same for a Hue light, in the bridge's cube, and as it was where no wall is in its way. One in a zone has that

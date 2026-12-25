@@ -113,7 +113,7 @@ export const ROOM_OBJECT_KINDS = {
       if (!src) return null;
       const id = crypto.randomUUID();
       const dup = besideOriginal(
-        (step) => slidInside({ ...src, id, x: src.x + step, y: src.y + step }, roomBoxOf(config)),
+        (step) => pieceStopped(src, slidInside({ ...src, id, x: src.x + step, y: src.y + step }, roomBoxOf(config)), config),
         offset,
         (copy) => config.furniture.some((f) => near(f.x, copy.x) && near(f.y, copy.y)),
       );
@@ -161,7 +161,10 @@ export const ROOM_OBJECT_KINDS = {
       const stripId = crypto.randomUUID();
       const light = backlightOf(config)?.strip;
       const dup = besideOriginal(
-        (step) => keepStripInside({ ...translateStrip(drawn, step, step), stripId }, roomBoxOf(config)),
+        (step) => {
+          const copy = keepStripInside({ ...translateStrip(drawn, step, step), stripId }, roomBoxOf(config));
+          return resolveStripWrap(copy) ? woundAt(config, copy, { x: copy.startX, y: copy.startY }) : stripStopped({ ...drawn, stripId }, copy, config);
+        },
         offset,
         // Beside its original behind the screen, it left the screen with two strips and neither its light.
         (copy) =>

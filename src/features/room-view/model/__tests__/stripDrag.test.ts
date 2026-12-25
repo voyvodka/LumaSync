@@ -125,6 +125,24 @@ describe("a point slid across the room", () => {
     expect(slid.at).toMatchObject({ ...to, z: height });
   });
 
+  describe("in a room with an inner corner", () => {
+    // No floor right of 3 m along the TV wall, down to 2 m.
+    const cut: RoomMapConfig = { ...ROOM, footprint: [{ x: 0, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 2 }, { x: 5, y: 2 }, { x: 5, y: 4 }, { x: 0, y: 4 }] };
+
+    it("stops at the inner wall under a hand that is past it, on the wall where it lands on walls", () => {
+      const along = { ...flat, startX: 0.5, startY: 1, endX: 2.5, endY: 1 };
+      expect(slidePoint(cut, along, 1, { x: 4.5, y: 1.3 }, 0).at).toMatchObject({ x: 3, y: 1.3 });
+      expect(slidePoint(cut, along, 1, { x: 4.5, y: 1.3 }, 0.1).at).toMatchObject({ x: 2.99, y: 1.3 });
+    });
+
+    it("is not drawn level with one beside it where that is past the wall", () => {
+      const past = { ...flat, startX: 0.5, startY: 1.9, endX: 2.5, endY: 2.5 };
+      const { at, guides } = slidePoint(cut, past, 1, { x: 4, y: 2.05 }, 0.2);
+      expect(at).toMatchObject({ x: 4, y: 2.05 });
+      expect(guides).toEqual([]);
+    });
+  });
+
   it("writes no height for one whose own is not in question", () => {
     expect(slidePoint(ROOM, { ...flat, mountHeightMeters: undefined }, 1, { x: 3.4, y: 2.2 }, 0).strip.mountHeightMeters).toBeUndefined();
   });

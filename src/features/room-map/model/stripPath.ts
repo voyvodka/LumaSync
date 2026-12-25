@@ -11,8 +11,8 @@ import {
   stripPath,
   type UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
-import { clamp } from "@/shared/lib/math";
 
+import { stripPointStopped } from "./innerStop";
 import { ledsPerLeg, legsThrough, type StripLeg } from "./stripCorners";
 import { defaultStripHeight } from "./stripWall";
 
@@ -92,11 +92,10 @@ export function movePoint<T extends UsbStripPlacement>(room: HeightRoom, strip: 
   return drawnStripPath(room, moved).every((p, i) => Math.abs(p.z - heights[i]!) < 1e-6) ? moved : withHeights(moved, heights);
 }
 
-/** Its point `index` moved by `dx`, `dy` on the plan, held in the room; the others stay. */
+/** Its point `index` moved by `dx`, `dy` on the plan, held inside the walls; the others stay. */
 export function stepPoint<T extends UsbStripPlacement>(strip: T, index: number, dx: number, dy: number, room: HeightRoom): T {
   const at = stripPath(strip)[index];
-  const { widthMeters, depthMeters } = room.dimensions;
-  return at ? movePoint(room, strip, index, { x: clamp(at.x + dx, 0, widthMeters), y: clamp(at.y + dy, 0, depthMeters) }) : strip;
+  return at ? movePoint(room, strip, index, stripPointStopped(strip, index, { x: at.x + dx, y: at.y + dy }, room)) : strip;
 }
 
 /** Its point `index` raised by `by`, or lowered, from the floor to just under the ceiling. */
