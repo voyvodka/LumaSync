@@ -210,6 +210,7 @@ export function DevicesPage({
   const replaces = primaryEntry?.kind === "strip" && primaryEntry.light.address !== null ? stripName(primaryEntry, t) : null;
   const foundPorts = entries?.flatMap((entry) => (entry.kind === "port" ? [entry.port] : [])) ?? [];
   const otherPorts = device.ports.filter((port) => !port.isSupported);
+  const savedWledIps = lights?.flatMap(({ brand, address }) => (brand === LIGHT_BRAND.WLED && address !== null ? [address] : [])) ?? [];
   const showsHue = activeEntry?.kind === "hue" || activeEntry?.kind === "bridge";
 
   // With no strip named, the strip a layout with no strip named applies to; none before the first.
@@ -318,6 +319,7 @@ export function DevicesPage({
                 device={device}
                 onWledBound={wled.markConnected}
                 boundWledIp={activeWledIp}
+                savedWledIps={savedWledIps}
                 replaces={null}
                 onAdded={setArriving}
               />
@@ -346,6 +348,7 @@ export function DevicesPage({
                 device={device}
                 onWledBound={wled.markConnected}
                 boundWledIp={activeWledIp}
+                savedWledIps={savedWledIps}
                 replaces={replaces}
                 onAdded={setArriving}
               />
