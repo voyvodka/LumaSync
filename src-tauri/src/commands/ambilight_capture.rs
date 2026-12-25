@@ -279,7 +279,7 @@ impl AmbilightFrameSource for Counted {
 
 /// Keep every window of this app out of the live capture, or let them back
 /// in. The preview session turns it on while it is open, so its twin and
-/// popup never light the strip. Only macOS filters by application; Windows
+/// bar never light the strip. Only macOS filters by application; Windows
 /// keeps the preview windows out per window (`preview::windows`), and Linux
 /// cannot.
 pub fn set_own_windows_excluded(excluded: bool) {

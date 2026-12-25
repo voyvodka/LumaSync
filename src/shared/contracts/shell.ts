@@ -435,7 +435,7 @@ export interface ShellState {
   motion?: MotionPreference;
   /**
    * Settings → Appearance "Interface size", in percent. The main window and the
-   * control popup scale their webview by it and grow their frames by the same
+   * preview's bar scale their webview by it and grow their frames by the same
    * factor, so every layout still sees its design viewport. Anything but a
    * listed step reads as 100. Additive, no schema bump.
    */

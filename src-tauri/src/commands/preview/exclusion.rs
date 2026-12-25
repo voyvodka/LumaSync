@@ -1,5 +1,5 @@
 //! Keeping the app's own windows out of the live capture while a session is
-//! open, so neither the twin and the popup nor the app itself, which stays open
+//! open, so neither the twin and the bar nor the app itself, which stays open
 //! beside them, lights the strip.
 //!
 //! - macOS: the capture filter leaves out every window of this app while a
@@ -13,10 +13,10 @@
 //!   `WDA_MONITOR` and show the window black in the capture, so there it is
 //!   never set.
 //! - Linux, and Windows before 2004: nothing can exclude a window, so the twin
-//!   is hidden while Ambilight captures. The popup stays: hiding the remote
+//!   is hidden while Ambilight captures. The bar stays: hiding the remote
 //!   would leave nothing to stop the preview with.
 //!
-//! Whether the twin and the popup are on screen is decided in one place,
+//! Whether the twin and the bar are on screen is decided in one place,
 //! `sync_visibility`: not held for LED Setup, on a display that is there, and
 //! the twin not held for capture.
 
@@ -118,7 +118,7 @@ pub(super) fn twin_held_for_capture() -> bool {
     !supported() && ambilight_capture::capture_active()
 }
 
-/// Puts the twin and the popup on screen or takes them off, from the session and the
+/// Puts the twin and the bar on screen or takes them off, from the session and the
 /// capture as they are when this runs on the main thread — not as they were
 /// when it was asked for. LED Setup and a capture start on two threads
 /// can ask in either order; whichever runs last leaves the current state.
@@ -151,7 +151,7 @@ pub(super) fn sync_visibility<R: Runtime>(app: &AppHandle<R>) {
                 log::warn!("[preview] {label} did not come or go: {error}");
             }
         }
-        // A twin shown again came up over the popup.
+        // A twin shown again came up over the bar.
         if !windows.off {
             super::windows::raise_in_order(&handle, &[windows.popup_label]);
         }

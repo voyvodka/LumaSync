@@ -1,6 +1,6 @@
-//! The preview session: the switch "Show on screen". Opening it brings the popup
+//! The preview session: the switch "Show on screen". Opening it brings the bar
 //! and the twin and changes no light; the main window stays as it is. Every way
-//! out — `close_preview`, the popup or twin going away, the tray — runs
+//! out — `close_preview`, the bar or twin going away, the tray — runs
 //! `end_session`, which takes every preview window off the screen.
 //!
 //! The lock is never held across a window call: a destroy can deliver the
@@ -65,7 +65,7 @@ pub enum PreviewSession {
         /// The scene's own brightness, never saved.
         scene_brightness: f32,
         /// Whether the scene crops black bars: the Ambilight setting at its
-        /// start, then the popup's switch; never saved.
+        /// start, then the bar's switch; never saved.
         scene_black_borders: bool,
     },
 }
@@ -162,14 +162,14 @@ impl OpenSession {
 struct Inner {
     open: Option<OpenSession>,
     opening: bool,
-    /// The twin of the open in flight. Its page can ask for its frames while the popup is still being
+    /// The twin of the open in flight. Its page can ask for its frames while the bar is still being
     /// built, and asks only once.
     opening_twin: Option<OpeningTwin>,
     close_requested: bool,
     /// LED Setup is open and draws LEDs of its own: the session's windows are off
     /// the screen until it closes. Told by the main window, session or not.
     held: bool,
-    /// The last session's twin and popup, hidden for the next one to reuse.
+    /// The last session's twin and bar, hidden for the next one to reuse.
     idle: Option<IdleWindows>,
     /// The last scene's window, hidden for the next scene to reuse.
     idle_scene: Option<String>,
@@ -291,7 +291,7 @@ impl PreviewSessionState {
         }
     }
 
-    /// The twin and the popup, each with whether it is off the screen: LED Setup is
+    /// The twin and the bar, each with whether it is off the screen: LED Setup is
     /// open, or the display it is on is gone.
     /// Best-effort: a poisoned lock answers `None` rather than wedging a caller.
     pub(crate) fn windows_off_screen(&self) -> Option<WindowsOffScreen> {
@@ -304,7 +304,7 @@ impl PreviewSessionState {
         })
     }
 
-    /// The preview windows that hear `preview://session` — the popup, and the scene
+    /// The preview windows that hear `preview://session` — the bar, and the scene
     /// window, which draws the scene the session names — and the session.
     pub(super) fn listeners_and_session(&self) -> (Vec<String>, PreviewSession) {
         let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -775,7 +775,7 @@ fn hand_back<R: Runtime>(app: &AppHandle<R>, return_to: Option<i32>) {
     let _ = (app, return_to);
 }
 
-/// To the popup, the scene window and the main window, whose switch and card say
+/// To the bar, the scene window and the main window, whose switch and card say
 /// what is on; the tray's check follows. The twin learns its layout on its own
 /// event. Sent from the main thread with the session as it is then, not as the caller saw it: two
 /// changes on two threads can ask in either order, and the last event a window
@@ -804,7 +804,7 @@ pub(super) fn emit_session<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// Only for a switch pressed from the keyboard: the popup takes no focus by itself.
+/// Only for a switch pressed from the keyboard: the bar takes no focus by itself.
 fn focus_popup<R: Runtime>(app: &AppHandle<R>, label: &str) {
     if let Some(popup) = app.get_webview_window(label) {
         if let Err(error) = popup.set_focus() {
@@ -881,7 +881,7 @@ fn undo_open<R: Runtime>(app: &AppHandle<R>, return_to: Option<i32>) {
     float_over_full_screen(app, false);
 }
 
-/// Open the session: the twin and the popup over the captured display. The
+/// Open the session: the twin and the bar over the captured display. The
 /// program in front keeps the focus.
 ///
 /// Async only to hand the open to the main thread as one step (`main_thread`):
@@ -1118,7 +1118,7 @@ pub fn end_session<R: Runtime>(app: &AppHandle<R>) -> Result<PreviewSessionResul
     {
         super::scene::stop_scene_lights_later(app);
     }
-    // The session's twin and popup are hidden for the next one; a pair that
+    // The session's twin and bar are hidden for the next one; a pair that
     // cannot be hidden whole is destroyed with the strays.
     let state = app.try_state::<PreviewSessionState>();
     let previously_idle = state.as_ref().and_then(|state| state.take_idle());
@@ -1179,7 +1179,7 @@ pub fn close_preview<R: Runtime>(app: AppHandle<R>) -> Result<PreviewSessionResu
     end_session(&app)
 }
 
-/// What the popup reads on mount; `preview://session` brings it each change after.
+/// What the bar reads on mount; `preview://session` brings it each change after.
 #[tauri::command]
 pub fn get_preview_session(
     state: State<'_, PreviewSessionState>,
@@ -1279,7 +1279,7 @@ pub(super) fn on_other_app_activated<R: Runtime>(app: &AppHandle<R>, pid: i32) {
     }
 }
 
-/// A popup or twin that goes away on its own — the popup's close, a display
+/// A bar or twin that goes away on its own — the bar's close, a display
 /// unplugged under the twin — ends the session it belonged to, so the other
 /// window is not stranded. Matched by label, which no second window gets, so a
 /// destroyed window from an earlier session dying late cannot end the current
@@ -1338,7 +1338,7 @@ mod tests {
         assert!(state.windows_off_screen().is_none());
     }
 
-    /// A page that loads fast asks while the popup is still being built, and never again.
+    /// A page that loads fast asks while the bar is still being built, and never again.
     #[test]
     fn a_twin_that_asks_before_the_open_is_done_is_fed() {
         let state = PreviewSessionState::default();
@@ -1407,7 +1407,7 @@ mod tests {
         assert!(app.get_webview_window(crate::MAIN_WINDOW_LABEL).is_some());
     }
 
-    /// Closing keeps the session's twin and popup for the next one instead of
+    /// Closing keeps the session's twin and bar for the next one instead of
     /// destroying them — a destroyed webview window is never freed — while a
     /// stray from an earlier failure still goes.
     #[test]

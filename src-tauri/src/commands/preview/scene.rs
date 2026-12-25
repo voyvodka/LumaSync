@@ -126,7 +126,7 @@ async fn take_down_scene<R: Runtime>(app: &AppHandle<R>) -> PreviewSession {
         .unwrap_or(PreviewSession::Closed)
 }
 
-/// A start that did not take: why, in the popup's codes.
+/// A start that did not take: why, in the bar's codes.
 fn scene_start_failure(status: CommandStatus) -> (&'static str, &'static str, Option<String>) {
     let details = Some(format!(
         "{}: {} {}",
@@ -469,7 +469,7 @@ pub async fn set_preview_scene_brightness<R: Runtime>(
         None
     };
     if applied {
-        // The popup holds a dragged value only while the drag lasts; after it,
+        // The bar holds a dragged value only while the drag lasts; after it,
         // the session's is the one it shows.
         emit_session(&app);
         super::feed::refresh_awaited(&app).await?;
@@ -520,7 +520,7 @@ pub async fn set_preview_scene_black_borders<R: Runtime>(
     })
 }
 
-/// One latency sample's result, to the popup. From the worker thread.
+/// One latency sample's result, to the bar. From the worker thread.
 pub fn send_latency<R: Runtime>(app: &AppHandle<R>, result: &LatencyResult) {
     let Some(popup) = app
         .try_state::<PreviewSessionState>()

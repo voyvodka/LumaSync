@@ -3,7 +3,7 @@
 How a lighting choice reaches the hardware: the mode, the outputs it runs on, the Hue stream, and
 the order they move in. Implementation in `src-tauri/src/commands/lighting_mode/` — `outputs/`
 (`mod.rs` the state, readers and commands; `transaction.rs` the transaction itself; `away_tray.rs`
-away edges, settings saves and the tray; `lease.rs` the Hue test lease; `boot.rs` the launch
+away edges, settings saves and the tray; `lease.rs` the Hue lease of tests and pictures; `boot.rs` the launch
 restore's waits and a strip's later join; `bridge_wait.rs` an Off behind a slow bridge call;
 `wled_off.rs` a WLED switch-off; `gone_output.rs` the end of a test or scene whose output went), `snapshot.rs` (what runs), `tuning.rs` (retunes), `hue_driver.rs` (Hue start and
 stop), `config_check.rs` (what a mode must pass before it starts) — and
@@ -24,9 +24,9 @@ the same snapshot (`useLightingRuntime.ts`: seeded by `get_lighting_runtime`, ke
 | A strip or WLED device connected | built in Rust (`output_connected`): puts back a missing `usb`, then the launch's wait or the joins below |
 | The saved port refused at launch | built in Rust (`local_reconnect.rs` → `drop_local_output`, `Gone::Refused`) |
 | Launch | `apply_outputs` `{ origin: "boot" }` — Rust reads the saved mode and outputs itself |
-| LED control popup mode strip | `apply_outputs` `{ mode, origin: "popup" }` |
 | Tray: the Off / Ambilight / Solid / Effect check group | built in Rust (`tray_request`), never through a window; the kind alone, `origin: "tray"` |
 | Test patterns (LED Setup) | `apply_outputs` `{ targets, origin: "leaseHue" }` around each run |
+| Test pictures (the preview's bar) | built in Rust (`start_preview_scene`): `borrow_hue_for_picture` and `return_hue_from_pictures` around the scene |
 | Devices card Stop retrying / Retry stop | `release_hue_output` |
 | Devices → Hue Start again / Reconnect | `restart_hue_output` (below, "Start again joins the running mode") |
 | Devices → Hue Forget | built in Rust (`forget_hue_bridge`): `release_hue_with`, then a `user` choice of the saved targets without `hue` (`hue.md`, "Forgetting a bridge") |
@@ -115,7 +115,7 @@ waiting one could publish or start over what the Off had just ended.
    selection (`droppedTargets`) until a strip connects. A payload and target set the running mode
    already carries is not re-applied.
 3. Hue down — after the worker has let go. A stream the running mode does not use is stopped if
-   this module opened it, or if the mode that used it has gone. A stream the test lease opened is
+   this module opened it, or if the mode that used it has gone. A stream the lease opened is
    the lease's to stop.
 
 A refused start leaves what was running, unless it drives a target the user just deselected: that
@@ -189,9 +189,9 @@ a bridge. A window's switch sends that list with one light changed: read from be
 saved another light as off. The launch does the same, and until it has spoken a light reads "Checking".
 
 **Every choice's answer rides the snapshot** (`lastOutcome`: request id, origin, status, outcome).
-The tray has no window to read a reply, and the main window never saw the popup's; a tray Ambilight
+The tray has no window to read a reply; a tray Ambilight
 without screen recording, or a tray Solid with no LED layout, used to end as a log line and nothing
-anyone could see. Each `user`, `popup` and `tray` transaction that runs to an end publishes its
+anyone could see. Each `user` and `tray` transaction that runs to an end publishes its
 answer with its final snapshot; a superseded one publishes none, since the newer one answers. Of the
 others two endings nobody waits for any more publish one, with origin `boot`: a launch that ran and
 never saw the screen (below, "A launch without a picture"), and a return whose strip is there and never
@@ -207,7 +207,8 @@ started. Every later publish carries it along unchanged.
   (`useTrayFailureNotification.ts`), in the notices' own copy (`choiceFailureMessage.ts`). The same
   sentence within a minute is not repeated, and a tray choice that ran clears that memory. A
   visible window's notice is enough; a choice that ran says nothing.
-- The popup shows its own refused or failed choice inline, in the same copy.
+- `popup` is still an origin on the wire, from when the preview had modes of its own; no window sends
+  it.
 
 **The tray's mode group is a check group** (`TrayLighting`, `tray_mode_items`). Off, Ambilight,
 Solid and Effect are check items; the check follows the snapshot's running mode, redrawn on every publish
@@ -240,7 +241,7 @@ about ten seconds, and the attempt is retried (`hue.md`).
 bridge is configured but no stream is known here, as the frontend's Off did — that is what cancels
 a retry. A target change made while Off stops nothing.
 
-**Off turns the lights off.** Pressing Off — a `user`, `tray` or `popup` request carrying the Off
+**Off turns the lights off.** Pressing Off — a `user` or `tray` request carrying the Off
 mode (`reconcile_off`, `user_off`) — ends each output it finds driven with its lights dark, rather
 than letting go and leaving them as the last frame or the device's own state had them:
 
@@ -293,7 +294,7 @@ back.
 With the mode Off there is nothing to put out, but a test pattern or a preview scene can still light the
 strip, and it kept it lit behind the lock and through a sleep. Going away ends it too
 (`end_borrowed_while_away`): asked in the turn, since the snapshot never shows either, the strip is left
-dark, a Hue stream the test had opened is handed back, and nothing is kept for the return. Over a mode
+dark, a Hue stream the test or the scene had opened is handed back, and nothing is kept for the return. Over a mode
 the leave's own Off ends the test, and hands that stream back too (`hand_back_the_test_stream`): an Off
 leaves a leased stream to the window that asked for it, which is behind the lock, and the lamps stayed
 with a stream nothing fed.
@@ -442,7 +443,7 @@ never a scene, below), a retune once it Applies or is Deferred — one of a kind
 nothing — and the boot seed, `PersistedShellState::lighting_brightness`, which reads a file from a
 build that kept one per mode as the last lit mode's — `lastLitKind`, else the lit kind the file was
 running, since no released build wrote `lastLitKind`. So a mode press sends the kind alone: a payload
-there would be read as a new choice of brightness, and the copies the popup and the compact window
+there would be read as a new choice of brightness, and the copies the windows
 held fell back to white at full brightness. `persist_mode` writes the value into every payload on
 disk, those this session never touched too, so a build that keeps one per mode reads the same value
 whichever it starts. The snapshot carries it as `brightness`, because Off has no payload to read it
@@ -593,11 +594,17 @@ device connected on Devices still wait (`lightingRestored`), because they write 
 selection from the one they read and the restore is what sets it. Such a connect is held until
 then rather than dropped, since nothing else would add it later.
 
-**The Hue test lease**, ported from the frontend's: `origin: "leaseHue"` with targets naming Hue brings
-the stream up for a test run and remembers whether it opened it; any other targets hand it back —
-only if it opened it, and not if a mode started meanwhile adopted the stream. A bridge the health
+**The Hue lease** brings the stream up for something that borrows the lights, and hands it back. A test
+asks through `origin: "leaseHue"` with targets naming Hue, and any other targets hand it back; a
+picture of the preview asks in Rust (`borrow_hue_for_picture`). What is handed back is only what the
+lease opened, and not if a mode started meanwhile adopted the stream. Each borrower is a holder of its
+own (`Lease`), because the two end each other and the ends come late: a test's window asks for Hue
+before its start ends the picture, and hands it back after a picture has ended the test. With one flag
+for both, the one that had just ended took the stream from the one that was lighting with it. Pictures
+hold by the number of their press, so a late end of one leaves the next one's alone. The stream is
+stopped when the last holder lets go. A bridge the health
 monitor has already settled as unreachable is not tried: the start would sit out its HTTP timeouts
-(~7 s), and the pattern and its Stop would wait on them. The test runs without Hue at once.
+(~7 s), and the pattern and its Stop would wait on them. The test or picture runs without Hue at once.
 
 **Hue start requests are built in Rust.** `hue_config.rs` reads the bridge, area and pairing
 evidence through typed `shell_state.rs` accessors — paired is a legacy key on disk or the keychain
@@ -690,8 +697,10 @@ three colours are answered: saving them needs no lit strip.
 
 **A preview scene borrows the lights the same way, and the user's choice ends it.** A scene runs
 Ambilight on the user's saved settings (`lighting_mode/preview_scene.rs`), on the outputs they chose
-that can be driven now — Hue only when its stream is already up, since starting it belongs to the
-transaction. Its marker and the mode it interrupted (`preview.scene`, `preview.session_prior`) are
+that can be driven now. A strip starts at once and does not wait for the bridge: with Hue chosen and
+its stream down the scene starts without it, borrows the stream (above), and moves to both outputs in
+place; with Hue alone it starts once the stream is up. A choice or another press that comes meanwhile
+cuts that short, and has the lights. Its marker and the mode it interrupted (`preview.scene`, `preview.session_prior`) are
 set and cleared under the runtime lock, like `test_prior`, and `apply_config_blocking` and
 `stop_lighting_blocking` take both in the critical section of a user's change — before the apply,
 which reads the marker — so a late scene stop cannot put the old mode back over the user's choice.
@@ -705,7 +714,10 @@ flips the worker's live crop only, carries to the next scene as the brightness d
 the latency scene, which keeps it off so a flip reaches the output uncropped — and a black-bar
 change made on Lights while a scene plays waits, like any retune, until it stops. The stop restores
 with the settings as saved now, falls to Off if that restore is gated, and back at Off paints the
-strip black and switches a WLED panel off, as a user's Off does. Entering or leaving a scene
+strip black and switches a WLED panel off, as a user's Off does. A test and a scene end each other, where
+each used to refuse the other with a code of its own: whichever starts brings back the mode the running
+one interrupted and records that as its own to restore, in the same turn (`make_way_for_a_test`,
+`start_scene_lighting`), and one that is refused for another reason leaves what runs alone. Entering or leaving a scene
 rebuilds the worker rather than retuning it, so the history skip it was started with
 (`WorkerPacing::preview_scene`) matches what it captures.
 
@@ -721,9 +733,8 @@ up to its total, holds more than `MAX_TOTAL_LEDS` (4096 — four `u16` edge coun
 and every frame allocates per LED), or carries an enum string this build does not know; or a colour
 correction outside the panel's ranges. A bottom gap wider than the bottom edge passes: a wide stand
 under a narrow monitor is a real layout. The check is a gate like the device and Hue gates, so the
-transaction answers `OUTPUTS_REFUSED` and what ran keeps running. A refused layout (`details` starting `ledCalibration`) is read by both windows as the
-calibration gate: the main window opens LED Setup and the popup says the strip needs calibrating
-(`needsCalibration` in `modeApplyOutcome.ts`). The saved colour correction is clamped as the frontend's normaliser clamps it, so a value
+transaction answers `OUTPUTS_REFUSED` and what ran keeps running. A refused layout (`details` starting `ledCalibration`) is read as the
+calibration gate: the main window opens LED Setup (`needsCalibration` in `modeApplyOutcome.ts`). The saved colour correction is clamped as the frontend's normaliser clamps it, so a value
 an older build let through does not start refusing every mode after an update.
 
 **What stays in the frontend.** The notice copy and its timers, the screen-recording preflight

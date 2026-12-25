@@ -54,7 +54,7 @@ pub enum SceneRestore {
     Off(CommandStatus),
 }
 
-/// Each latency sample, to the popup.
+/// Each latency sample, to the bar.
 fn latency_sink<R: Runtime>(app: &AppHandle<R>) -> LatencySink {
     let app = app.clone();
     Arc::new(move |result: &LatencyResult| {

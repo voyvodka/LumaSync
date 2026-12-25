@@ -294,7 +294,7 @@ export function useLightingModeOrchestrator({
 
   /**
    * Everything a choice's answer can ask of this window. `remote` is a choice
-   * the popup or the tray made: it raises the same notices, but never moves
+   * the tray made: it raises the same notices, but never moves
    * this window to LED Setup — the calibration notice already stands on Lights
    * for as long as the layout is missing.
    */
@@ -365,7 +365,7 @@ export function useLightingModeOrchestrator({
     [adopt, readAnswer],
   );
 
-  // A choice made elsewhere — the popup, the tray — reaches this window only
+  // A choice made elsewhere, in the tray, reaches this window only
   // as the snapshot's `lastOutcome`. Its own choices it reads from the reply.
   // The first snapshot is the baseline: an answer this window was not open
   // for is not news, and `requestId` only grows, so none is raised twice.

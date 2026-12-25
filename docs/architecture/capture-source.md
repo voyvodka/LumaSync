@@ -35,8 +35,9 @@ by 1 and passes through whole. Displays under 640 are a true no-op.
 **`macos-private-api` is enabled**, for fullscreen calibration overlays across all displays. It is
 two private KVC keys (`drawsBackground`, `fullScreenEnabled`), not linked private symbols.
 
-**The preview keeps its own windows out of the capture.** The twin is drawn over the very display
-Ambilight samples, so without this the strip would light from its own picture.
+**The preview keeps the app's windows out of the capture.** The twin is drawn over the very display
+Ambilight samples, so without this the strip would light from its own picture; and the main window,
+which stays open beside it, would colour the LEDs the user is looking at.
 `preview/exclusion.rs` holds the per-platform rule:
 - **macOS.** While a session is open, the capture filter leaves out every window of this app
   (`set_own_windows_excluded` in `ambilight_capture.rs`). Outside a session the app is captured as
@@ -47,18 +48,22 @@ Ambilight samples, so without this the strip would light from its own picture.
   prompt, which only a capture start may do. A stream that starts later builds its filter from the
   same flag, under the lock that registers it.
 - **Windows 10 2004 and later.** Each preview window is content-protected
-  (`WDA_EXCLUDEFROMCAPTURE`). Earlier builds treat that flag as `WDA_MONITOR` and show the window
+  (`WDA_EXCLUDEFROMCAPTURE`), and the main window too, only while a session is open: for that time
+  it is also missing from screenshots and screen sharing. Earlier builds treat that flag as `WDA_MONITOR` and show the window
   black in the capture, so it is never set there (`RtlGetVersion`; `GetVersionEx` reports what the
   manifest claims).
 - **Linux, and Windows before 2004.** Nothing can exclude a window, so the twin hides while a live
-  capture source exists (`capture_active`, `on_capture_active_changed`). The popup stays in the
-  capture: hiding the only control left would strand the preview. Whether the twin is on screen —
-  the popup's switch and this hold — is decided in one place, `sync_twin_visibility`, on the main
-  thread from the state as it is when it runs: a switch and a capture start on two threads can
-  ask in either order, and the last to run must leave the current state. The popup is told
-  (`twinHeldForCapture`), so a twin switched on but off screen says why.
+  capture source exists (`capture_active`, `on_capture_active_changed`). The bar stays in the
+  capture: hiding the only control left would strand the preview. It opens below the band the strip
+  reads and cannot be dragged into it; Hue can still pick it up, and the app's own windows still
+  colour the lights. Which of the two is on screen — this hold, LED Setup, a display that is gone —
+  is decided in one place, `sync_visibility`, on the main
+  thread from the state as it is when it runs: LED Setup and a capture start on two threads can
+  ask in either order, and the last to run must leave the current state. The bar is told
+  (`ledsHeldForCapture`), so it says why there are no LEDs.
 
-Unverified on hardware: app-level exclusion covering later windows, and WDA on a transparent
+Unverified on hardware: app-level exclusion covering later windows, WDA put on and taken off the main
+window while it is up, and WDA on a transparent
 WebView2 window and its child windows.
 
 **The macOS screen-recording permission is probed, never inferred.**
@@ -165,7 +170,7 @@ its place with one press, which is a new choice (not by name where the two are c
 as the other two states do. LED Setup keeps the missing display as its title and lays the strip out at
 its last seen shape; its test runs on the strip without the overlay, which is refused for a display that is not
 connected (`OVERLAY_DISPLAY_NOT_FOUND`) rather than drawn on another. An open overlay and the preview's
-twin go along with their display (`follow_displays`): placed again when it changes, off the screen while
+twin and bar go along with their display (`follow_displays`): placed again when it changes, off the screen while
 it is gone, which ends a test scene. A preview opened meanwhile is on the main display, for want of the
 other. The log says where the light comes from whenever that changes. Whoever finds an answer that differs from the
 last one, a window that asks included, tells the main window (`displays://changed`), so a page that is
