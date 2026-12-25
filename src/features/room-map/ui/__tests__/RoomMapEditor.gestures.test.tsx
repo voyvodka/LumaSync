@@ -144,6 +144,42 @@ describe("RoomMapEditor — a drag is one undo step and one save", () => {
     expect(roomMapSaves()).toHaveLength(2);
   });
 
+  // A key pressed in mid-drag wrote a step of its own under it: two to undo, and the piece past where it was let go.
+  it("leaves the keys be while a piece is in the hand, but for Esc", async () => {
+    stored({ furniture: [{ ...SOFA, rotation: 0 }] });
+    const { root } = await renderEditor();
+    hand.drag([1.5, 2.5], [3.5, 2.5], { up: false });
+    for (const key of ["r", "ArrowLeft", "Delete", "d"]) fireEvent.keyDown(root, { key, code: key === "r" ? "KeyR" : key === "d" ? "KeyD" : key, ctrlKey: key === "d" });
+    await flush();
+    expect(roomMapSaves()).toHaveLength(0);
+    fireEvent.pointerUp(picture(), { ...hand.at(3.5, 2.5), pointerId: 1 });
+    await flush();
+    expect(roomMapSaves()).toHaveLength(1);
+    expect(roomMapSaves()[0]!.furniture).toEqual([expect.objectContaining({ x: 3, y: 2, rotation: 0 })]);
+    fireEvent.keyDown(root, { key: "z", code: "KeyZ", ctrlKey: true });
+    await flush();
+    expect(roomMapSaves()[1]!.furniture[0]).toMatchObject({ x: 1, y: 2 });
+    hand.drag([1.5, 2.5], [3.5, 2.5], { up: false });
+    fireEvent.keyDown(root, { key: "Escape" });
+    const saved = roomMapSaves().length;
+    fireEvent.pointerUp(picture(), { ...hand.at(3.5, 2.5), pointerId: 1 });
+    await flush();
+    expect(roomMapSaves()).toHaveLength(saved);
+  });
+
+  it("shows a piece on the way where it will land: at an inner wall, not past it", async () => {
+    const dimensions = { widthMeters: 5, depthMeters: 4, heightMeters: 2.5 };
+    // No floor right of 3 m along the TV wall, down to 2 m.
+    stored({ dimensions, footprint: buildFootprint({ kind: "L", corner: "topRight", width: 2, depth: 2 }, dimensions), furniture: [{ ...SOFA, x: 1, y: 0.5 }] });
+    await renderEditor();
+    hand.drag([1.5, 1], [4.5, 1], { up: false });
+    const [from, to] = [hand.at(1, 1).clientX, hand.at(2, 1).clientX];
+    expect(Number(/translate\(([\d.]+)px/.exec(drawn("furniture-sofa")!.style.transform)![1])).toBeCloseTo(to - from, 0);
+    fireEvent.pointerUp(picture(), { ...hand.at(4.5, 1), pointerId: 1, altKey: true });
+    await flush();
+    expect(roomMapSaves()[0]!.furniture[0]).toMatchObject({ x: 2, y: 0.5 });
+  });
+
   // With ⇧ the key reads "Z", so a match on "z" never redid on Windows or Linux.
   it("redoes on ⇧ with the capital the key reports", async () => {
     stored({ furniture: [SOFA] });

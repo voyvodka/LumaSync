@@ -89,6 +89,8 @@ interface Held {
   guides: readonly SnapGuide[];
 }
 
+const MODIFIERS: ReadonlySet<string> = new Set(["Alt", "Control", "Meta", "Shift"]);
+
 const boxOf = (a: RoomCorner, b: RoomCorner) => ({ x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) });
 
 /** The room as a flat picture, where no 3D can be drawn and for high contrast colours: pieces and lights move, and
@@ -134,6 +136,16 @@ export function FlatRoom(props: FlatRoomProps) {
     setCursor("");
   };
   useEscapeCancels(() => press.current?.moved === true && press.current.kind !== "view", cancel);
+  // With a piece in the hand the other keys wait: one that turned or stepped it wrote its own change under the drag.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!heldRef.current || event.key === "Escape" || MODIFIERS.has(event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
 
   const carry = (p: Press, at: RoomCorner, free: boolean) => {
     const id = p.id!;

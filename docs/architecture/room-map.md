@@ -769,7 +769,8 @@ under its name, which no light in a 3D canvas can be.
 - *It is made of what is there.* The pieces are the library's drawings, everything over them is the marks from above
   (`AboveLayer`, given a frame by it and not by the 3D view), a press is asked of the same `aimAt`, a drop goes
   through `landCarried`, a library card through the same `useLibraryDrop`, and what is held is drawn where that landing would put it
-  (`landsBy`), so letting go never jumps.
+  (`landsBy`), so letting go never jumps. With a piece in the hand the other keys wait, but for Esc: nothing here is turned in the
+  hand, and a key that turned or stepped it wrote a change of its own under the drag.
 - *Its wheel is a listener of its own, not React's,* which is passive: the window zoomed under a pinch.
 
 **In 3D a light and the screen are raised by a stick beside them** (`HeightStick`), from the floor
