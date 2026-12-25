@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { colourName } from "../colourName";
+import parity from "./fixtures/colourName.parity.json";
 
 describe("colourName", () => {
   it.each([
@@ -16,5 +17,13 @@ describe("colourName", () => {
     [90, 90, 96, "grey"],
   ] as const)("calls %i,%i,%i %s", (r, g, b, name) => {
     expect(colourName(r, g, b)).toBe(name);
+  });
+
+  // The tray names Solid's colour in Rust, held to the same file.
+  it.each(Object.entries(parity.names))("gives every colour under %s that name", (name, colours) => {
+    for (const hex of colours.split(" ")) {
+      const [r, g, b] = [0, 2, 4].map((at) => Number.parseInt(hex.slice(at, at + 2), 16)) as [number, number, number];
+      expect(colourName(r, g, b), hex).toBe(name);
+    }
   });
 });

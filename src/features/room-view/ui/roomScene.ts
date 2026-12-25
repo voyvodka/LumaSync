@@ -61,8 +61,7 @@ import { type LampFixture, lampFixture, type LampGlow } from "./scene/lamps";
 import { lampLights } from "./scene/lampLights";
 import { type Liftable, type LiftedPiece, liftPiece, spanHider, spansOf } from "./scene/lift";
 import { beamGeometry, columnFoot, columnGeometry, decorLights, doorGaps, gappedWallGeometry, openingsTop, planStructures, thresholds } from "./scene/structures";
-import { placementLayout } from "@/features/strips/model/placementStrip";
-import type { LedStrip } from "@/shared/contracts/strips";
+import { type SavedStrip, placementLayout } from "@/features/strips/model/placementStrip";
 import type * as Accents from "./scene/accents";
 import { buildScreen } from "./scene/screen";
 import { buildSelectionMark, type SelectionMark } from "./scene/selection";
@@ -135,7 +134,7 @@ export interface RoomSceneOptions {
   /** The models `needsAccents` asks for; without them the room is drawn as if it held none. */
   accents?: typeof Accents;
   /** The saved strips, whose layouts give the one behind the screen its shape. */
-  strips?: readonly LedStrip[];
+  strips?: readonly SavedStrip[];
 }
 
 /** A piece's top as something stands on it, in the scene frame. */

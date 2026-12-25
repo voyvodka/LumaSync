@@ -17,6 +17,7 @@ import {
   invokeMock,
   loadShellStateMock,
   nextApplyRuns,
+  PAIRED,
   publish,
   resetAppHarness,
   saveShellStateMock,
@@ -80,7 +81,7 @@ describe("App boot", () => {
 
     // The wait is Hue's own word, "Waiting"; only giving up raises a notice.
     it("raises no notice while it waits for a bridge that still holds the last session", async () => {
-      loadShellStateMock.mockResolvedValue({ lastSection: "general", uiMode: "full", ledCalibration: CALIBRATION });
+      loadShellStateMock.mockResolvedValue({ lastSection: "general", uiMode: "full", ledCalibration: CALIBRATION, ...PAIRED });
       render(<App />);
       await bootDone();
 

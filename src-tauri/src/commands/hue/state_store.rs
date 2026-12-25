@@ -610,6 +610,15 @@ impl HueRuntimeStateStore {
         self.area_writes.lock().await
     }
 
+    /// A runtime that streams into `live`, the slot of a fake driver.
+    #[cfg(test)]
+    pub(crate) fn streaming_into(live: Arc<HueOutputLive>) -> Self {
+        Self::with_runtime(HueRuntimeOwner {
+            output_live: live,
+            ..HueRuntimeOwner::default()
+        })
+    }
+
     /// The slot a running ambilight worker follows, without the runtime lock.
     pub fn output_live(&self) -> Arc<HueOutputLive> {
         Arc::clone(&self.output_live)

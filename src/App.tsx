@@ -24,7 +24,10 @@ import type { RuntimeHealth } from "./shared/contracts/telemetry";
 import { useHueSolidColorNotice } from "./features/mode/state/useHueSolidColorNotice";
 import { useHueTargetAutoAdd } from "./features/mode/state/useHueTargetAutoAdd";
 import { useUsbTargetAutoAdd } from "./features/mode/state/useUsbTargetAutoAdd";
+import { useFollowPreviewSession, usePreviewOn } from "./features/preview/state/previewSessionStore";
+import { useHoldPreview } from "./features/preview/state/useHoldPreview";
 import { usePreviewOpenNotice } from "./features/preview/state/usePreviewOpenNotice";
+import { ScreenSwitch } from "./features/preview/ui/ScreenSwitch";
 import { useLightingModeOrchestrator } from "./features/mode/state/useLightingModeOrchestrator";
 import { useHueBridgeReachability } from "./features/hue/state/useHueBridgeReachability";
 import { HueShellStatusProvider, type HueShellStatus } from "./features/hue/state/hueShellStatus";
@@ -34,11 +37,14 @@ import {
   isHueStreamFailed,
   useHueStreamHealth,
 } from "./features/hue/state/useHueStreamHealth";
-import { lightStateView } from "./features/lights/model/lights";
 import { LightsProvider, openLight } from "./features/lights/state/lights";
 import { LightsBar, lightsBarHeightPx } from "./features/lights/ui/LightsBar";
+import { isThere } from "./features/lights/model/lightState";
+import { primaryStripRow, stripRows } from "./features/lights/model/stripRows";
 import { useShellLights } from "./features/lights/state/useShellLights";
-import type { LedStrip } from "./shared/contracts/strips";
+import { sameRows, useLightRows } from "./features/lights/state/lightsStore";
+import { normalizeLedCalibrationConfig } from "./features/calibration/model/contracts";
+import type { LightRow } from "./shared/contracts/lights";
 import { buildShellNotices, type ShellNoticeHandlers } from "./features/shell/notices/buildShellNotices";
 import { currentNoticeView, saidOnView } from "./features/shell/notices/noticeModel";
 import { useShellNoticeQueue } from "./features/shell/notices/useShellNoticeQueue";
@@ -71,7 +77,6 @@ import { CAPTURE_FAILURE_BUCKET } from "./shared/contracts/capture";
 import { HUE_RUNTIME_TRIGGER_SOURCE } from "./shared/contracts/hue";
 import { useLedSetupPrompt } from "./features/calibration/state/useLedSetupPrompt";
 import { useDeviceConnection } from "./features/device/useDeviceConnection";
-import { useActiveWledSink } from "./features/device/useWledSink";
 import { localSinkOf, sameDriven } from "./features/device/model/localOutputs";
 import { useLocalOutputs } from "./features/device/state/localOutputsStore";
 import {
@@ -90,7 +95,6 @@ import { setPreference, usePreference } from "./features/persistence/preferences
 import { useStableHueStartConfig } from "./features/hue/state/useStableHueStartConfig";
 import { useHueReadyNotice } from "@/features/hue/state/useHueReadyNotice";
 import { useHueStartConfigSync } from "./features/hue/state/useHueStartConfigSync";
-import type { LedCalibrationConfig } from "./features/calibration/model/contracts";
 import { saveShellState } from "./features/shell/windowLifecycle";
 import {
   useUIMode,
@@ -125,6 +129,13 @@ const selectLedSetupOpen = (state: NavigationState) => state.ledSetup !== null;
 const selectNoticeView = (state: NavigationState) => currentNoticeView(state);
 const selectSaidOnView = (state: NavigationState) => saidOnView(state);
 const selectUpdaterStatus = (snapshot: UpdaterSnapshot) => snapshot.state.status;
+const selectCalibration = (rows: readonly LightRow[] | null) =>
+  normalizeLedCalibrationConfig(primaryStripRow(rows ?? [])?.layout ?? undefined);
+/** Whether there is a strip, connected or not, and one whose LEDs are set up. */
+const selectStripFacts = (rows: readonly LightRow[] | null) => {
+  const strips = stripRows(rows ?? []);
+  return { known: strips.some(({ address }) => address !== null), measured: strips.some(({ layout }) => layout !== null) };
+};
 const selectOutputHealth = (health: RuntimeHealth) => ({
   outputFailureCode: health.outputFailureCode,
   workerStopped: health.workerStopped,
@@ -178,16 +189,15 @@ function Shell() {
   useLayoutEffect(() => {
     navigation.setUIMode(currentMode);
   }, [navigation, currentMode]);
-  const [savedCalibration, setSavedCalibration] = useState<LedCalibrationConfig | undefined>(undefined);
-  const [strips, setStrips] = useState<readonly LedStrip[]>([]);
+  // The layout the mode gate reads: that of the strip the lighting takes first.
+  const savedCalibration = useLightRows(selectCalibration, sameRows);
+  const strips = useLightRows(selectStripFacts, shallowEqual);
   const [hueStartConfig, setHueStartConfig] = useStableHueStartConfig();
-  const [huePaired, setHuePaired] = useState(false);
-  const { isConnected, ports, lastSuccessfulPort } = useDeviceConnection();
+  const { isConnected, ports } = useDeviceConnection();
   // The Lights screen needs to know whether *any* local output is bound, not
   // whether a serial port is. Without this a WLED-only setup reads as "no
   // strip connected" and every non-Off mode stays disabled, while Rust is
   // perfectly able to drive the panel.
-  const { savedSink: savedWledSink } = useActiveWledSink();
   // Which output Rust drives, as the registry names it. Memoised because the lighting store compares
   // by identity: a fresh object per render would re-render every section that reads it.
   const driven = useLocalOutputs((state) => state.snapshot?.driven ?? null, sameDriven);
@@ -198,9 +208,6 @@ function Shell() {
     () => localSinkOf(driven, ports, wledReachable),
     [driven, ports, wledReachable],
   );
-  // Latched: a strip unplugged this session is an outage, not "never set up".
-  const [localSinkSeen, setLocalSinkSeen] = useState(false);
-  if (localSink !== null && !localSinkSeen) setLocalSinkSeen(true);
   // Defaults to `true` so a hydrating store never flashes the banner at a user
   // who has already dismissed it; bootstrap flips it false for a fresh install.
   const [hasCompletedOnboarding, setHasCompletedOnboarding] = useState<boolean>(true);
@@ -210,6 +217,8 @@ function Shell() {
   const { notice: hueColorNotice, report: reportHueSolidColorStatus } =
     useHueSolidColorNotice();
   const { notice: previewOpenNotice, report: reportPreviewOpenFailure } = usePreviewOpenNotice();
+  useFollowPreviewSession(reportPreviewOpenFailure);
+  const previewOn = usePreviewOn();
 
   // Set once the handlers below exist: the orchestrator is built before them.
   const openLedSetupRef = useRef<(stripId: string | null) => Promise<void>>(() => Promise.resolve());
@@ -231,13 +240,22 @@ function Shell() {
     handleOutputTargetsChange,
   } = mode;
 
+  const lights = useShellLights({
+    localSink,
+    selectedTargets: selectedOutputTargets,
+    missingTargets: missingOutputTargets,
+  });
+  // Latched: a strip unplugged this session is an outage, not "never set up".
+  const [stripSeen, setStripSeen] = useState(false);
+  if (!stripSeen && lights.some((light) => light.target === "usb" && isThere(light))) setStripSeen(true);
+
   // Deliberately outside `bootstrap()` — behind shellStore, Hue, USB and DTLS the
   // release probe landed well past the user's first frame. A failure here is a
   // notice, never the modal: nobody asked for this check. It repeats daily, and
   // a failed one retries sooner; see `updateCheckSchedule.ts`.
   useBackgroundUpdateChecks(checkForUpdatesInBackground);
 
-  const { runtimeState: hueRuntimeState, code: hueStreamCode } = useHueStreamHealth({
+  const { runtimeState: hueRuntimeState } = useHueStreamHealth({
     hueTargetSelected: selectedOutputTargets.includes("hue"),
   });
 
@@ -266,12 +284,9 @@ function Shell() {
     t,
     setUIMode: openIn,
     setActiveSection,
-    setSavedCalibration,
     setHasCompletedOnboarding,
     setOnboardingBootFacts,
     setHueStartConfig,
-    setHuePaired,
-    setStrips,
     restoreLighting: mode.restoreAtBoot,
   });
 
@@ -285,11 +300,11 @@ function Shell() {
     ready: bootstrapDone && lightingRestored,
     hueConfigured: hueStartConfig !== null,
     selectedOutputTargets,
-    stripKnown: localSinkSeen || lastSuccessfulPort !== undefined || savedWledSink !== null,
+    stripKnown: stripSeen || strips.known,
     onSelectTargets: handleOutputTargetsChange,
   });
 
-  useHueStartConfigSync(setHueStartConfig, setHuePaired);
+  useHueStartConfigSync(setHueStartConfig);
   const trayOutputs: TrayOutput[] = [];
   if (activeOutputTargets.includes("usb") && localSink !== null) {
     trayOutputs.push(localSink.transport === "wled" ? "wled" : "usb");
@@ -411,9 +426,6 @@ function Shell() {
     changeOutputTargets: handleOutputTargetsChange,
     stopHueOutput: mode.stopHueOutput,
     restartHueOutput: mode.restartHueOutput,
-    saveCalibration: (config: LedCalibrationConfig) => {
-      setSavedCalibration(config);
-    },
   };
   const navigationActions = {
     goToSection: handleSectionChange,
@@ -434,8 +446,8 @@ function Shell() {
   const lightingRunning = lightingMode.kind !== LIGHTING_MODE_KIND.OFF && activeOutputTargets.length > 0;
   const onboardingGuards: OnboardingGuardSnapshot = {
     hasReachableOutput: localSink !== null || hueReachable || hueSessionActive,
-    hasLocalOutput: localSinkSeen,
-    hasSavedCalibration: savedCalibration !== undefined,
+    hasLocalOutput: stripSeen,
+    hasSavedCalibration: strips.measured,
     hasLightingRun: onboardingBoot.hasRunLighting || lightingRunning,
   };
   const onboarding = useOnboardingStep({
@@ -483,12 +495,6 @@ function Shell() {
     (isModeTransitioning ||
       availability !== "ready" ||
       modeGuard.reason === MODE_GUARD_REASONS.CALIBRATION_REQUIRED);
-  // The tray's mode group greys the modes these buttons hold back.
-  useTrayIntegration({
-    onPreviewOpenFailed: reportPreviewOpenFailure,
-    status: { mode: lightingMode.kind, outputs: trayOutputs },
-    lockedModes: MODE_KIND_ORDER.filter(isModeKindDisabled),
-  });
   useTrayFailureNotification(mode.lastOutcome, localSink?.transport ?? null);
   const ambilightDisabled = isModeKindDisabled(LIGHTING_MODE_KIND.AMBILIGHT);
   // Read at press time through the hook's ref, so fresh closures cost nothing.
@@ -534,24 +540,12 @@ function Shell() {
   const localTransport = localSink?.transport ?? null;
   const settingsWriteFailing = useShellStateWriteFailing();
   const stripOffHidden = usePreference("hideStripOffNotice");
-  const lights = useShellLights({
-    bootstrapDone,
-    selectionKnown: lightingRestored || selectedOutputTargets.length > 0,
-    strips,
-    localSink,
-    localKnown: localSinkSeen || Boolean(lastSuccessfulPort) || (savedWledSink ?? null) !== null,
-    ports,
-    leds: savedCalibration?.totalLeds ?? null,
-    outputFailing: outputHealth.outputFailureCode !== null,
-    selectedTargets: selectedOutputTargets,
-    activeTargets: activeOutputTargets,
-    missingTargets: missingOutputTargets,
-    usbHeldOut: mode.usbHeldOutReason,
-    hue: hueShellStatus,
-    huePaired,
-    hueStreamCode,
-    hueWaiting: !hueSessionActive && mode.bootHueRetryNotice === "waiting",
-    hueLeftOut: lightingMode.kind === LIGHTING_MODE_KIND.OFF ? null : mode.hueHeldOutReason,
+  const hasLight = lights.length > 0;
+  // The tray's mode group greys the modes these buttons hold back.
+  useTrayIntegration({
+    status: { mode: lightingMode.kind, outputs: trayOutputs },
+    lockedModes: MODE_KIND_ORDER.filter(isModeKindDisabled),
+    previewAvailable: hasLight,
   });
   const hueReadyNotice = useHueReadyNotice({
     lights,
@@ -559,7 +553,7 @@ function Shell() {
     changing: mode.isChanging,
   });
   // A strip reads as gone until its port is listed, and the event that says more comes a moment after.
-  const lightFaultsDue = useLateFlag(lights.some((light) => lightStateView(light).tone === "fault"), 800);
+  const lightFaultsDue = useLateFlag(lights.some(({ tone }) => tone === "fault"), 800);
   const lightsOff = lightingMode.kind === LIGHTING_MODE_KIND.OFF;
   const noticeCandidates = useMemo(
     () =>
@@ -657,6 +651,8 @@ function Shell() {
   // In the tray nobody can read a notice, so none may time out there: an event
   // raised or expiring while hidden is kept until the window is back.
   const windowVisible = useWindowVisible();
+  // Closed to the tray, LED Setup is on no screen and draws nothing.
+  useHoldPreview(ledSetupOpen && windowVisible);
   const noticeQueue = useShellNoticeQueue(noticeCandidates, {
     suppressed: updateModalShown || !windowVisible,
     view: noticeView,
@@ -686,6 +682,12 @@ function Shell() {
           onSectionChange={(id) => void handleSectionChange(id)}
           navLocked={modalOpen}
           extra={<UpdateStatusItem />}
+          screenSwitch={
+            // On, it is the way out, whatever became of the lights.
+            hasLight || previewOn ? (
+              <ScreenSwitch compact={currentMode === "compact"} held={ledSetupOpen} onOpenFailed={reportPreviewOpenFailure} />
+            ) : undefined
+          }
         />
 
         {/* Persistent dark backdrop so the space between the fade-out and

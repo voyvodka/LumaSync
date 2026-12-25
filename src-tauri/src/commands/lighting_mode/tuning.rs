@@ -410,6 +410,17 @@ impl TuningCell {
         inner.stored.generation += 1;
     }
 
+    /// The saved payloads and brightness where the session has none of its own yet.
+    pub(crate) fn fill(&self, saved: LightingModeConfig, brightness: f32) {
+        let mut inner = self.lock();
+        let stored = &mut inner.stored;
+        stored.brightness.get_or_insert(brightness);
+        stored.solid = stored.solid.take().or(saved.solid);
+        stored.ambilight = stored.ambilight.take().or(saved.ambilight);
+        stored.effect = stored.effect.take().or(saved.effect);
+        stored.generation += 1;
+    }
+
     /// The user chose Effect while another kind ran: a stored sunrise starts
     /// over now instead of resuming at the brightness it had reached. A launch
     /// restore, a return from away and a settings refresh do not come here.
@@ -694,7 +705,7 @@ pub(crate) fn accepting_for_running<R: Runtime>(
     let driven = app.state::<LocalOutputRegistry>().driven();
     let state = app.state::<LightingRuntimeState>();
     let owner = state.runtime.lock().ok()?;
-    if owner.preview.active_test_pattern.is_some() || owner.preview.scene.is_some() {
+    if owner.preview.has_the_lights() {
         return None;
     }
     match owner.active_mode.kind {
@@ -791,10 +802,14 @@ pub async fn retune_lighting<R: Runtime>(
                 "Stored; the lighting change in progress applies it when it lands.",
             )
         }
-        RetuneOutcome::NotRunning => retune_status(
-            "RETUNE_NOT_RUNNING",
-            "Stored for the next start; nothing of that kind is running.",
-        ),
+        RetuneOutcome::NotRunning => {
+            // Nothing is published, and the tray names what the next start brings.
+            crate::tray::follow(&app, &state.snapshot.read());
+            retune_status(
+                "RETUNE_NOT_RUNNING",
+                "Stored for the next start; nothing of that kind is running.",
+            )
+        }
     };
     Ok(RetuneLightingResult { status })
 }

@@ -18,7 +18,6 @@
     white-space: nowrap;
   }
   .accent { color: var(--lm-amber); }
-  .mark { width: 14px; height: 14px; color: var(--lm-amber); }
 
   /* Held while a prompt owns the window: still there, plainly not for now. */
   .tabs,
@@ -112,7 +111,6 @@
     .tab { color: CanvasText; }
     .tab[aria-selected="true"] { color: Highlight; }
     .indicator { background: Highlight; }
-    .mark { color: Highlight; }
     .toggle, .ctrl { color: CanvasText; border-color: CanvasText; background: Canvas; forced-color-adjust: none; }
     :is(.toggle, .ctrl, .tab):focus-visible { outline: 2px solid Highlight; outline-offset: 1px; box-shadow: none; }
   }

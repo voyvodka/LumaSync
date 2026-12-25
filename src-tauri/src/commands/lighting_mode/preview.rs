@@ -38,6 +38,8 @@ pub(super) struct PreviewRuntime {
     /// `session_prior` under the runtime lock, like `test_prior`: a user's mode
     /// change clears both in the critical section that replaces the scene.
     pub(super) scene: Option<SceneKind>,
+    /// The press `scene` plays for.
+    pub(super) scene_press: u64,
     /// The mode the scene interrupted, for its stop to restore.
     pub(super) session_prior: Option<LightingModeConfig>,
     /// The running worker was started for a scene. Entering or leaving one
@@ -50,6 +52,22 @@ pub(super) struct PreviewRuntime {
 }
 
 impl PreviewRuntime {
+    fn lit_scene(&self) -> Option<u64> {
+        self.scene.map(|_| self.scene_press)
+    }
+
+    /// The lights go to a mode: the scene is over with what it interrupted. Its press, when one played.
+    pub(super) fn end_scene(&mut self) -> Option<u64> {
+        let lit = self.lit_scene();
+        self.scene = None;
+        lit
+    }
+
+    /// A test or a scene lights the outputs, and the mode it interrupted waits.
+    pub(super) fn has_the_lights(&self) -> bool {
+        self.active_test_pattern.is_some() || self.scene.is_some()
+    }
+
     /// The newest test run that is over.
     pub(super) fn ended_test_run(&self) -> u64 {
         if self.active_test_pattern.is_some() {
@@ -127,6 +145,9 @@ pub(super) fn build_preview_emit_context(
 pub struct TwinModeView {
     pub layout: Option<crate::commands::led_calibration::LedCalibrationConfig>,
     pub still: Option<LightingModeConfig>,
+    /// A mode, a test or a scene runs.
+    pub runs: bool,
+    pub drives_strip: bool,
     /// The running mode drives Hue, so the twin has lamps to place.
     pub drives_hue: bool,
     /// What the lamps sample the picture by; `None` for a mode that shows no picture.
@@ -167,14 +188,17 @@ impl LightingRuntimeState {
                 owner.active_mode.kind,
                 super::LightingModeKind::Ambilight | super::LightingModeKind::Effect
             );
+            let runs = owner.active_mode.kind != super::LightingModeKind::Off;
+            let drives = |name: &str| runs && targets.iter().any(|target| target == name);
             TwinModeView {
                 layout: owner.active_mode.led_calibration.clone(),
                 still: owner.worker.is_none().then(|| LightingModeConfig {
                     color_correction: Some(owner.correction.snapshot().1),
                     ..owner.active_mode.clone()
                 }),
-                drives_hue: owner.active_mode.kind != super::LightingModeKind::Off
-                    && targets.iter().any(|t| t == "hue"),
+                runs,
+                drives_strip: drives("usb"),
+                drives_hue: drives("hue"),
                 room_geometry: shows_a_picture.then(|| {
                     let room = owner.active_mode.room_geometry.clone();
                     room.unwrap_or_else(|| RoomSampling::without_tv(None, Vec::new()))
@@ -207,10 +231,9 @@ impl LightingRuntimeState {
         self.lock_owner_recovered().preview.scene = Some(kind);
     }
 
-    /// A test pattern's marker without its worker, likewise.
-    #[cfg(test)]
-    pub(crate) fn mark_test_pattern_for_tests(&self, test: TestPatternConfig) {
-        self.lock_owner_recovered().preview.active_test_pattern = Some(test);
+    /// The press of the scene that owns the lights.
+    pub(super) fn lit_scene(&self) -> Option<u64> {
+        self.lock_owner_recovered().preview.lit_scene()
     }
 
     /// Whether a synthetic test pattern drives the worker. Recovers from a

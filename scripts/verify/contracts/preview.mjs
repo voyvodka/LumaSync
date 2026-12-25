@@ -22,7 +22,9 @@ console.log("\n[ Preview status codes — Rust ↔ preview.ts ]");
     // 7 → 8: PREVIEW_TWIN_SUBSCRIBED, the twin's frame subscription (feed.rs).
     // 8 → 9: PREVIEW_TWIN_UPDATED, the popup's twin switch (session.rs).
     // 9 → 19: the scene commands' ten codes (scene.rs).
-    19
+    // 19 → 18: the popup's and the twin's own switches went; HOLD_UPDATED came.
+    // 18 → 17: the refusal over a test went; a picture ends the test.
+    17
   );
 }
 

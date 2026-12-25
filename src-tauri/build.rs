@@ -5,6 +5,7 @@
 /// which is committed on purpose. docs/architecture/ui-and-shell.md, "Capabilities".
 const APP_COMMANDS: &[&str] = &[
     "update_tray_labels",
+    "update_tray_scenes",
     "list_serial_ports",
     "connect_serial_port",
     "run_serial_health_check",
@@ -41,8 +42,9 @@ const APP_COMMANDS: &[&str] = &[
     "open_preview",
     "close_preview",
     "get_preview_session",
-    "set_preview_popup_hidden",
-    "set_preview_twin_hidden",
+    "hold_preview",
+    "fit_preview_bar",
+    "expand_preview_bar",
     "subscribe_twin_frames",
     "start_preview_scene",
     "stop_preview_scene",
@@ -67,7 +69,7 @@ const APP_COMMANDS: &[&str] = &[
     "forget_hue_bridge",
     "get_hue_light_names",
     "identify_hue_lights",
-    "forget_wled_device",
+    "disconnect_wled_device",
     "get_local_outputs",
     "disconnect_serial_port",
     "get_lights",

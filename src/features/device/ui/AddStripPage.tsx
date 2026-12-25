@@ -27,8 +27,10 @@ interface AddStripPageProps {
   otherPorts: readonly DevicePort[];
   device: UseDeviceConnectionResult;
   onWledBound: (device: WledDeviceInfo) => Promise<void>;
-  /** The WLED device already added: the browse does not offer it again. */
+  /** The WLED device that is bound, whose address opens its strip. */
   boundWledIp: string | null;
+  /** The WLED devices strips are saved on: each is connected on its own page, on or off. */
+  savedWledIps: readonly string[];
   /** The strip adding one moves: one strip is driven at a time for now. */
   replaces: string | null;
   onAdded: (added: AddedOutput) => void;
@@ -46,13 +48,14 @@ export function AddStripPage({
   device,
   onWledBound,
   boundWledIp,
+  savedWledIps,
   replaces,
   onAdded,
 }: AddStripPageProps) {
   const { t } = useTranslation();
   const headingId = useId();
   const browse = useWledBrowse(isActive);
-  const found = browse.devices.filter((wled) => wled.ip !== boundWledIp);
+  const found = browse.devices.filter(({ ip }) => ip !== boundWledIp && !savedWledIps.includes(ip));
   // Until the first search has started, too: the row opens on "Searching…", not on an empty value.
   const searching = useHeldFlag(browse.browsing || browse.ended === null);
   // Asked for by hand: the button then stays under the keyboard's focus while it searches.

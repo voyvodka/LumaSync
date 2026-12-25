@@ -27,8 +27,8 @@ export const WLED_STATUS_COPY = {
   [WLED_STATUS.BROWSE_UNSUPPORTED]: "device:page.wled.status.browseUnsupported",
   [WLED_STATUS.BROWSE_FAILED]: "device:page.wled.status.browseFailed",
   [WLED_STATUS.BROWSE_WORKER_FAILED]: "device:page.wled.status.workerFailed",
-  [WLED_STATUS.FORGET_OK]: "device:page.wled.status.forgetOk",
-  [WLED_STATUS.FORGET_FAILED]: "device:page.wled.status.forgetFailed",
+  [WLED_STATUS.DISCONNECT_OK]: "device:page.wled.status.disconnectOk",
+  [WLED_STATUS.DISCONNECT_FAILED]: "device:page.wled.status.disconnectFailed",
 } as const satisfies Record<WledStatusCode, TranslationKey>;
 
 /** The copy for a code Rust sent; `null` for one this build does not know. */

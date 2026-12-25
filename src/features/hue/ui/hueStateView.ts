@@ -15,8 +15,8 @@ import {
   HUE_RUNTIME_TRIGGER_SOURCE,
   type HueRuntimeTriggerSource,
 } from "@/shared/contracts/hue";
-import { HUE_LEFT_OUT_REASON, type HueLeftOutReason } from "@/shared/contracts/lighting";
-import { HUE_LEFT_OUT_STATE, LIGHT_STATE_VIEW } from "@/features/lights/model/lightState";
+import type { HueLeftOutReason } from "@/shared/contracts/lighting";
+import { LIGHT_VIEW, type LightView } from "@/features/lights/model/lightState";
 
 import type { HueAreaChoice } from "./useHueAreaChoice";
 
@@ -39,6 +39,8 @@ export interface HueContext {
   /** No mode runs, so a restart has nothing to join. */
   lightingOff: boolean;
   leftOutReason: HueLeftOutReason | null;
+  /** How Lights says the area is; `null` while it is not in the list. */
+  light: LightView | null;
   areaChoice: HueAreaChoice;
   /** Forgets the bridge; `forgetConfirm` is the question asked first, when there is a pairing to lose. */
   forget: () => void;
@@ -81,8 +83,13 @@ export interface HueStateView {
    * The bridge row's state, one or two words. Where Lights has a word for the same state it is that
    * word; a state only this page knows (pairing, a refused key) has its own in `hue:state`.
    */
-  word: TranslationKey | ((ctx: Pick<HueContext, "hue" | "leftOutReason">) => TranslationKey);
+  word: TranslationKey | ((ctx: Pick<HueContext, "hue" | "light">) => TranslationKey);
   tone: HueTone;
+  /**
+   * A Hue that is switched off reads "Off" here, as it does on Lights, and the note alone says what is
+   * against it. `false` where only this page knows the state, or while Hue is being set up.
+   */
+  offWins: boolean;
   note: ((ctx: HueContext) => HueNote | null) | null;
   /** The page's one amber action. `changeArea` puts it on the area row. */
   primary: HueActionId | null;
@@ -260,8 +267,9 @@ const pairingErrorNote =
 
 export const HUE_STATE_VIEW = {
   streaming: {
-    word: LIGHT_STATE_VIEW.lit.word,
+    word: LIGHT_VIEW.lit.word,
     tone: "live",
+    offWins: false,
     note: null,
     primary: null,
     secondary: [],
@@ -269,8 +277,9 @@ export const HUE_STATE_VIEW = {
     area: "change",
   },
   idle: {
-    word: LIGHT_STATE_VIEW.ready.word,
+    word: LIGHT_VIEW.ready.word,
     tone: "ready",
+    offWins: true,
     note: null,
     primary: null,
     secondary: [],
@@ -280,6 +289,7 @@ export const HUE_STATE_VIEW = {
   statusUnknown: {
     word: "hue:state.statusUnknown",
     tone: "warn",
+    offWins: false,
     note: note("hue:runtime.statusUnavailable.body", "hue-status-unavailable", ({ hue }) => hue.runtimeStatusReadFailure?.code),
     primary: null,
     secondary: ["validate"],
@@ -289,6 +299,7 @@ export const HUE_STATE_VIEW = {
   stale: {
     word: "hue:state.stale",
     tone: "warn",
+    offWins: false,
     note: note("hue:runtime.checklist.revalidate", "hue-stale"),
     primary: "validate",
     secondary: [],
@@ -296,8 +307,9 @@ export const HUE_STATE_VIEW = {
     area: "show",
   },
   reconnecting: {
-    word: LIGHT_STATE_VIEW.connecting.word,
+    word: LIGHT_VIEW.connecting.word,
     tone: "busy",
+    offWins: false,
     note: ({ t, hue, runtimeModel }) => ({
       lines: [
         runtimeModel.retry
@@ -316,8 +328,9 @@ export const HUE_STATE_VIEW = {
   },
   streamFailed: {
     word: ({ hue }) =>
-      LIGHT_STATE_VIEW[hue.runtimeStatus?.code === HUE_RUNTIME_STATUS.AREA_TAKEN_OVER ? "usedElsewhere" : "streamStopped"].word,
+      LIGHT_VIEW[hue.runtimeStatus?.code === HUE_RUNTIME_STATUS.AREA_TAKEN_OVER ? "usedElsewhere" : "streamStopped"].word,
     tone: "error",
+    offWins: true,
     note: ({ t, hue }) => ({
       lines: [t(hueStreamFailureReasonKey(hue.runtimeStatus?.code))],
       code: hue.runtimeStatus?.code ?? null,
@@ -331,6 +344,7 @@ export const HUE_STATE_VIEW = {
   stopPartial: {
     word: "hue:state.stopPartial",
     tone: "error",
+    offWins: false,
     note: note("hue:runtime.partialStop.body", undefined, ({ hue }) => hue.runtimeStatus?.code),
     primary: "stopHue",
     secondary: [],
@@ -341,6 +355,7 @@ export const HUE_STATE_VIEW = {
   gateBlocked: {
     word: "hue:state.gateBlocked",
     tone: "warn",
+    offWins: false,
     note: ({ t, hue }) => ({
       lines: [
         hue.runtimeStatus?.details?.includes("HUE_STREAM_READINESS_FAILED")
@@ -357,8 +372,9 @@ export const HUE_STATE_VIEW = {
     area: "change",
   },
   gateCleared: {
-    word: LIGHT_STATE_VIEW.ready.word,
+    word: LIGHT_VIEW.ready.word,
     tone: "ready",
+    offWins: true,
     // "It can now" is not true while Off; the button's own reason says what is missing.
     note: (ctx) =>
       note(
@@ -373,11 +389,9 @@ export const HUE_STATE_VIEW = {
   },
   // The mode runs on without Hue: a start was refused. A bridge that did not answer it does now.
   leftOut: {
-    word: ({ leftOutReason }) =>
-      leftOutReason === null || leftOutReason === HUE_LEFT_OUT_REASON.UNREACHABLE
-        ? LIGHT_STATE_VIEW.ready.word
-        : LIGHT_STATE_VIEW[HUE_LEFT_OUT_STATE[leftOutReason]].word,
+    word: ({ light }) => (light ?? LIGHT_VIEW.ready).word,
     tone: "warn",
+    offWins: true,
     note: ({ t, leftOutReason }) => {
       const reason = hueLeftOutReasonKey(leftOutReason);
       return reason === null ? null : { lines: [t(reason)], testId: "hue-left-out" };
@@ -390,6 +404,7 @@ export const HUE_STATE_VIEW = {
   authError: {
     word: "hue:state.authError",
     tone: "error",
+    offWins: true,
     note: note("hue:credential.repairHint", "hue-auth-error", ({ hue }) => authErrorCaptionCode(hue)),
     primary: "repair",
     secondary: [],
@@ -399,6 +414,7 @@ export const HUE_STATE_VIEW = {
   pairingFailed: {
     word: "hue:state.pairingFailed",
     tone: "error",
+    offWins: false,
     note: pairingErrorNote("hue-pairing-failed-reason"),
     primary: "repair",
     secondary: [],
@@ -406,8 +422,9 @@ export const HUE_STATE_VIEW = {
     area: null,
   },
   offline: {
-    word: LIGHT_STATE_VIEW.unreachable.word,
+    word: LIGHT_VIEW.unreachable.word,
     tone: "error",
+    offWins: true,
     note: note("hue:state.offlineNote"),
     primary: "retryBridge",
     // The address row below is the other way back; a search of the network is the rarer one.
@@ -418,6 +435,7 @@ export const HUE_STATE_VIEW = {
   pairing: {
     word: "hue:state.pairing",
     tone: "busy",
+    offWins: false,
     note: null,
     primary: null,
     secondary: ["cancel"],
@@ -427,6 +445,7 @@ export const HUE_STATE_VIEW = {
   pairingLinkButton: {
     word: "hue:state.pairingLinkButton",
     tone: "busy",
+    offWins: false,
     note: pairNote("hue:pair.linkButtonHint"),
     primary: null,
     secondary: ["cancel"],
@@ -436,6 +455,7 @@ export const HUE_STATE_VIEW = {
   pairingTimedOut: {
     word: "hue:state.pairingTimedOut",
     tone: "warn",
+    offWins: false,
     note: note("hue:pair.timedOutHint"),
     primary: "tryPairAgain",
     secondary: ["cancel"],
@@ -445,6 +465,7 @@ export const HUE_STATE_VIEW = {
   pairingDeferred: {
     word: "hue:state.pairingDeferred",
     tone: "warn",
+    offWins: false,
     note: pairingErrorNote("hue-pairing-deferred"),
     primary: "tryPairAgain",
     secondary: ["cancel"],
@@ -452,8 +473,9 @@ export const HUE_STATE_VIEW = {
     area: null,
   },
   areaSelect: {
-    word: LIGHT_STATE_VIEW.noArea.word,
+    word: "hue:state.noArea",
     tone: "warn",
+    offWins: false,
     note: null,
     primary: "changeArea",
     secondary: [],
@@ -461,8 +483,9 @@ export const HUE_STATE_VIEW = {
     area: "change",
   },
   areaBusy: {
-    word: LIGHT_STATE_VIEW.usedElsewhere.word,
+    word: LIGHT_VIEW.usedElsewhere.word,
     tone: "warn",
+    offWins: true,
     note: note("hue:card.areaBusy.body", "hue-area-busy"),
     primary: "changeArea",
     secondary: [],
@@ -472,6 +495,7 @@ export const HUE_STATE_VIEW = {
   unpaired: {
     word: "hue:state.unpaired",
     tone: "idle",
+    offWins: false,
     note: pairNote("hue:pair.promptHint", "hue-pair-prompt"),
     primary: "pairBridge",
     secondary: ["cancel"],
@@ -479,8 +503,9 @@ export const HUE_STATE_VIEW = {
     area: null,
   },
   checkingCredentials: {
-    word: LIGHT_STATE_VIEW.checking.word,
+    word: "hue:state.checking",
     tone: "busy",
+    offWins: false,
     note: null,
     primary: null,
     secondary: [],
@@ -488,6 +513,12 @@ export const HUE_STATE_VIEW = {
     area: "show",
   },
 } satisfies Record<HueBridgeCardState, HueStateView>;
+
+/** The word and the dot of a state for the Hue there is. */
+export function hueWordOf(view: HueStateView, ctx: Pick<HueContext, "hue" | "light">): { word: TranslationKey; tone: HueTone } {
+  if (view.offWins && ctx.light?.word === LIGHT_VIEW.off.word) return { word: LIGHT_VIEW.off.word, tone: "idle" };
+  return { word: typeof view.word === "function" ? view.word(ctx) : view.word, tone: view.tone };
+}
 
 /** The actions a list of ids resolves to, minus the ones that do not apply right now. */
 export function resolveActions(ids: readonly HueActionId[], ctx: HueContext) {

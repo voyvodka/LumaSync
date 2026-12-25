@@ -11,6 +11,8 @@ import {
 } from "@/features/mode/state/lightingControl";
 import { MODE_GUARD_REASONS } from "@/features/mode/state/modeGuard";
 import { ModeStrip } from "@/features/mode/ui/ModeStrip";
+import { usePlayingPicture } from "@/features/preview/state/previewSessionStore";
+import { PictureCard } from "@/features/preview/ui/PictureCard";
 import { usePreference } from "@/features/persistence/preferences";
 import { useNavigationActions } from "@/features/shell/navigationStore";
 import { CompactScenes } from "@/features/scenes/ui/CompactScenes";
@@ -24,8 +26,8 @@ import {
 } from "@/shared/contracts/mode";
 import { shallowEqual } from "@/shared/lib/store";
 import { ModeStage } from "@/features/mode/ui/ModeStage";
-import { LIGHT_STATE } from "../model/lightState";
-import { lightName, lightStateView, lightToFix } from "../model/lights";
+import { needsLeds } from "../model/lightState";
+import { lightName, lightToFix } from "../model/lights";
 import { useLights, useOpenLight } from "../state/lights";
 
 const selectCompactHue = (status: HueShellStatus) => ({
@@ -52,6 +54,7 @@ export const QuickLights = memo(function QuickLights({ scenes = true }: { scenes
     useLightingControlState(selectCompactLighting, shallowEqual);
   const { changeMode } = useLightingActions();
   const lastLit = usePreference("lastLitKind");
+  const picture = usePlayingPicture();
   const { goToSection } = useNavigationActions();
   // Devices is a full-window section: going there opens the full window.
   const addLight = useCallback(() => void goToSection(SECTION_IDS.DEVICES), [goToSection]);
@@ -71,7 +74,7 @@ export const QuickLights = memo(function QuickLights({ scenes = true }: { scenes
   // Nothing lights until a chosen strip has its layout, so that is the one step the stage offers.
   const lights = useLights();
   const openLight = useOpenLight();
-  const unlaid = calibrationLocked && availability !== "none" ? lights.find(({ state }) => state === LIGHT_STATE.NO_LEDS) : undefined;
+  const unlaid = calibrationLocked && availability !== "none" ? lights.find(needsLeds) : undefined;
   const mode = normalizeLightingModeConfig(lightingMode);
 
   // The kind alone: Rust keeps each mode's last settings, and a payload here would be taken as a
@@ -94,25 +97,29 @@ export const QuickLights = memo(function QuickLights({ scenes = true }: { scenes
     <>
       <ModeStrip
         variant="compact"
-        value={mode.kind}
+        value={picture === null ? mode.kind : null}
         isDisabled={(kind) => kind !== LIGHTING_MODE_KIND.OFF && nonOffLocked}
         busy={isModeTransitioning}
         lastLit={lastLit}
         onSelect={pickMode}
       />
-      {scenes && <CompactScenes mode={mode} disabled={nonOffLocked} busy={isModeTransitioning} onApply={change} />}
-      <ModeStage
-        dense
-        mode={mode}
-        disabled={nonOffLocked}
-        // Always the user's: an edit left open in the full window is out of sight here, and its bar with it.
-        onModeChange={change}
-        lastLit={lastLit}
-        onTurnOn={nonOffLocked || isModeTransitioning ? undefined : () => change({ kind: lastLit })}
-        onAddLight={availability === "none" ? addLight : undefined}
-        trouble={fix ? { name: lightName(fix, t), word: t(lightStateView(fix).word), onOpen: () => openLight(fix) } : undefined}
-        onSetUpLeds={unlaid ? () => openLight(unlaid) : undefined}
-      />
+      {scenes && <CompactScenes mode={mode} showsMode={picture === null} disabled={nonOffLocked} busy={isModeTransitioning} onApply={change} />}
+      {picture !== null ? (
+        <PictureCard dense kind={picture} />
+      ) : (
+        <ModeStage
+          dense
+          mode={mode}
+          disabled={nonOffLocked}
+          // Always the user's: an edit left open in the full window is out of sight here, and its bar with it.
+          onModeChange={change}
+          lastLit={lastLit}
+          onTurnOn={nonOffLocked || isModeTransitioning ? undefined : () => change({ kind: lastLit })}
+          onAddLight={availability === "none" ? addLight : undefined}
+          trouble={fix ? { name: lightName(fix, t), word: t(fix.word), onOpen: () => openLight(fix) } : undefined}
+          onSetUpLeds={unlaid ? () => openLight(unlaid) : undefined}
+        />
+      )}
     </>
   );
 });

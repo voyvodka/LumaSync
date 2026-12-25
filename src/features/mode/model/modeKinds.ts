@@ -14,7 +14,7 @@ import { IconAmbilight, IconEffect, IconPower, IconSolid } from "@/shared/ui/ico
 
 export interface ModeKindDescriptor {
   keybind: KeybindAction;
-  /** The short label the compact strip and the popup show. */
+  /** The short label the mode strip shows. */
   labelKey: TranslationKey;
   /** The full Lights page's tile title. */
   titleKey: TranslationKey;

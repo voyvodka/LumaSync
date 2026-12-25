@@ -39,6 +39,15 @@ macro_rules! lenient_enum {
             #[allow(dead_code)]
             pub(crate) const TAGS: &'static [(&'static str, $ty)] = &[$(($tag, $variant)),+];
 
+            /// How it is spelled on the wire.
+            #[allow(dead_code)]
+            pub(crate) fn tag(self) -> &'static str {
+                match self {
+                    $(value if value == $variant => $tag,)+
+                    _ => "",
+                }
+            }
+
             pub(crate) fn from_tag(tag: &str) -> Option<Self> {
                 match tag {
                     $($tag => Some($variant),)+

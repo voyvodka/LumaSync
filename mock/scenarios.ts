@@ -184,7 +184,7 @@ function furnished(): MockWorld {
       // Not added: the add page's browse offers it.
       { host: "192.168.1.57", name: "Shelf", ledCount: 60, port: 4048, protocol: "ddp" },
     ],
-    connectedHost: "192.168.1.42",
+    connectedHost: null,
     testOutcome: "WLED_TEST_LIVE_CONFIRMED",
   };
   w.hue = {
@@ -221,8 +221,8 @@ function furnished(): MockWorld {
   };
   w.shellState = {
     ...w.shellState,
-    // The USB strip drives; the WLED panel waits as a second, disabled strip — what a file
-    // holding both a port and a WLED device migrates to.
+    // The USB strip drives; the WLED panel is a second strip that is off, so the launch left it alone — what
+    // a file holding both a port and a WLED device migrates to.
     ledStrips: [
       {
         id: "strip-1",
@@ -318,7 +318,7 @@ const blockedFor = (reason: MockLightStanding["reason"], detail: string | null =
 /** Every state a light can have, once at least, in one list. */
 function twelveLights(): MockWorld {
   const { layout: _layout, ...unmeasured } = usbStrip("stairs", "COM17", "Stairs");
-  return withHue(
+  const w = withHue(
     strips(
       [
         usbStrip("desk", "COM10", "Desk"),
@@ -341,10 +341,13 @@ function twelveLights(): MockWorld {
         ceiling: blockedFor("portInUse", "CONNECT_IO_ERROR"),
         mirror: blockedFor("fault", "LED_OUTPUT_WRITE_FAILED"),
         stairs: blockedFor("setZoneCount"),
-        hue: { state: "taken", reason: "otherApp", detail: null },
       },
     ),
   );
+  // Another app has the area, so the run goes on without it.
+  w.hue = { ...w.hue, streaming: false, activeStreamerElsewhere: true };
+  w.lighting = { mode: { kind: "ambilight", targets: ["usb"] } };
+  return w;
 }
 
 /** A paired bridge with a household of its own, no strip, and these areas on it. */

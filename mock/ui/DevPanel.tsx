@@ -27,10 +27,10 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { OFFERED_CODES } from "../handlers/codes";
+import { getMockPreviewBar, setMockPreviewBar } from "../handlers/windowless";
 import {
   TWIN_FRAME_INTERVAL_MS,
   SHELL_EVENTS,
-  TRAY_EVENTS,
   emitMockEvent,
   emitRuntimeHealth,
   emitUpdateDownload,
@@ -45,7 +45,13 @@ import { plugDisplay, plugPort, rejectSerialPort, setSerialConnected, setWledBou
 import { ROOM_MAP_PRESETS, ROOM_MAP_PRESET_IDS, type RoomMapPresetId } from "../roomMaps";
 import { CAPTURE_DISPLAY_STATE } from "../../src/shared/contracts/display";
 import { LIGHTING_ORIGIN, LIGHTING_RUNTIME_COMMANDS } from "../../src/shared/contracts/lightingRuntime";
-import { LED_TEST_PATTERN_KIND, type LedTestPatternKind } from "../../src/shared/contracts/preview";
+import {
+  LED_TEST_PATTERN_KIND,
+  PREVIEW_COMMANDS,
+  type LedTestPatternKind,
+  type PreviewSession,
+} from "../../src/shared/contracts/preview";
+import { CLOSED_TO, type CloseToTray } from "../../src/shared/contracts/shell";
 import { CAPTURE_RECOVERY } from "../../src/shared/contracts/telemetry";
 import { LIGHT_REASON, LIGHT_STATE, type LightReason, type LightState } from "../../src/shared/contracts/lights";
 import { lightRows } from "../lights";
@@ -83,6 +89,12 @@ async function runTrayLighting(item: "off" | "resume" | "solid"): Promise<void> 
   await dispatch(LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS, {
     request: { mode: { kind }, origin: LIGHTING_ORIGIN.TRAY },
   });
+}
+
+/** As the tray's check item: on when the session is off, else off. */
+async function toggleTrayPreview(): Promise<void> {
+  const session = (await dispatch(PREVIEW_COMMANDS.GET_SESSION)) as PreviewSession;
+  await dispatch(session.state === "closed" ? PREVIEW_COMMANDS.OPEN_PREVIEW : PREVIEW_COMMANDS.CLOSE_PREVIEW);
 }
 
 const STRIPES = "repeating-linear-gradient(45deg, #1c1917 0 8px, #451a03 8px 16px)";
@@ -1370,25 +1382,47 @@ export function DevPanel({ onReloadApp }: PanelProps) {
                     {label}
                   </button>
                 ))}
-                {(
-                  [
-                    [TRAY_EVENTS.SHOW_LED_PREVIEW, "Tray → Show LED preview"],
-                    [SHELL_EVENTS.CLOSE_TO_TRAY, "Window → Close to tray"],
-                  ] as const
-                ).map(([event, label]) => (
-                  <button
-                    key={event}
-                    type="button"
-                    style={{ ...btn, width: "100%", textAlign: "left" }}
-                    onClick={() => void emitMockEvent(event)}
-                  >
-                    {label}
-                  </button>
-                ))}
+                <button
+                  type="button"
+                  style={{ ...btn, width: "100%", textAlign: "left" }}
+                  onClick={() => void toggleTrayPreview()}
+                >
+                  Tray → Show LEDs on screen
+                </button>
+                <button
+                  type="button"
+                  style={{ ...btn, width: "100%", textAlign: "left" }}
+                  onClick={() => void emitMockEvent(SHELL_EVENTS.CLOSE_TO_TRAY, { to: CLOSED_TO.TASKBAR } satisfies CloseToTray)}
+                >
+                  Window → Close to tray
+                </button>
               </div>
               <div style={{ color: FAINT, fontSize: 9, lineHeight: 1.35, marginTop: 4 }}>
                 There is no tray in a browser tab and none of these has an `invoke` behind it, so
                 this is the only place the tray handlers can be reached outside a packaged build.
+              </div>
+            </Ctl>
+
+            <Ctl
+              label="The preview's bar"
+              keywords="preview bar small open screen drag led on screen"
+              reach="live"
+              query={q}
+            >
+              <div style={{ display: "grid", gap: 4 }}>
+                <button type="button" style={{ ...btn, width: "100%", textAlign: "left" }} onClick={() => setMockPreviewBar({ open: !getMockPreviewBar().open })}>
+                  Another program in front, or LumaSync again
+                </button>
+                <button type="button" style={{ ...btn, width: "100%", textAlign: "left" }} onClick={() => setMockPreviewBar({ opensUp: !getMockPreviewBar().opensUp })}>
+                  Other half of the screen
+                </button>
+                <button type="button" style={{ ...btn, width: "100%", textAlign: "left" }} onClick={() => setMockPreviewBar({ narrow: !getMockPreviewBar().narrow })}>
+                  Narrow screen, or wide again
+                </button>
+              </div>
+              <div style={{ color: FAINT, fontSize: 9, lineHeight: 1.35, marginTop: 4 }}>
+                Open the bar with ?window=led-control-popup-0. Rust decides these from the window in
+                front and the place it was dragged to.
               </div>
             </Ctl>
 

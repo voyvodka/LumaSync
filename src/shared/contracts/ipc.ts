@@ -36,7 +36,7 @@ import type {
   SerialPortListResponse,
   WledConnectResponse,
   WledDeviceInfo,
-  WledForgetResponse,
+  WledDisconnectResponse,
   WledDiscoveryResponse,
   WledProtocol,
   WledTestResponse,
@@ -103,14 +103,15 @@ import type {
 } from "./lights";
 import type { NotificationPayload, NotificationResult, PLATFORM_COMMANDS } from "./platform";
 import type {
+  FitPreviewBarPayload,
+  HoldPreviewPayload,
   LedTestPatternResult,
+  OpenPreviewPayload,
   PREVIEW_COMMANDS,
   PreviewSession,
   PreviewSessionResult,
-  SetPreviewPopupHiddenPayload,
   SetPreviewSceneBlackBordersPayload,
   SetPreviewSceneBrightnessPayload,
-  SetPreviewTwinHiddenPayload,
   StartPreviewScenePayload,
   StartLedTestPatternPayload,
   TwinFrameChannel,
@@ -129,6 +130,7 @@ import type {
   ShellStateSnapshot,
   ShellStateWriteResult,
   TrayLabels,
+  TrayScene,
 } from "./shell";
 import type { CommandStatusOf } from "./status";
 import type { FullTelemetrySnapshot, RuntimeTelemetryHistory } from "./telemetry";
@@ -175,7 +177,7 @@ export interface CommandMap {
     WledConnectResponse
   >;
   test_wled_bridge: Command<{ request: { device: WledDeviceInfo } }, WledTestResponse>;
-  forget_wled_device: Command<{ request: { ip: string } }, WledForgetResponse>;
+  disconnect_wled_device: Command<{ request: { ip: string } }, WledDisconnectResponse>;
 
   // --- display overlay ----------------------------------------------------
   get_displays: NoArgs<DisplaySnapshot>;
@@ -271,11 +273,12 @@ export interface CommandMap {
   // --- preview ------------------------------------------------------------
   start_led_test_pattern: Command<{ payload: StartLedTestPatternPayload }, LedTestPatternResult>;
   stop_led_test_pattern: NoArgs<LedTestPatternResult>;
-  open_preview: NoArgs<PreviewSessionResult>;
+  open_preview: Command<{ payload: OpenPreviewPayload }, PreviewSessionResult>;
   close_preview: NoArgs<PreviewSessionResult>;
-  set_preview_popup_hidden: Command<{ payload: SetPreviewPopupHiddenPayload }, PreviewSessionResult>;
   get_preview_session: NoArgs<PreviewSession>;
-  set_preview_twin_hidden: Command<{ payload: SetPreviewTwinHiddenPayload }, PreviewSessionResult>;
+  hold_preview: Command<{ payload: HoldPreviewPayload }, PreviewSessionResult>;
+  fit_preview_bar: Command<{ payload: FitPreviewBarPayload }, null>;
+  expand_preview_bar: NoArgs<null>;
   start_preview_scene: Command<{ payload: StartPreviewScenePayload }, PreviewSessionResult>;
   stop_preview_scene: NoArgs<PreviewSessionResult>;
   set_preview_scene_brightness: Command<{ payload: SetPreviewSceneBrightnessPayload }, PreviewSessionResult>;
@@ -284,6 +287,7 @@ export interface CommandMap {
 
   // --- shell --------------------------------------------------------------
   update_tray_labels: Command<{ labels: TrayLabels }, null>;
+  update_tray_scenes: Command<{ scenes: TrayScene[] }, null>;
   get_launch_context: NoArgs<LaunchContext>;
   get_main_window_visibility: NoArgs<MainWindowVisibility>;
   start_window_drag: NoArgs<null>;

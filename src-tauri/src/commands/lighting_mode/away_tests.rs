@@ -7,7 +7,7 @@ use tauri::async_runtime::block_on;
 
 use super::gone_output_tests::wait_until;
 use super::outputs::{
-    apply_outputs_with, away_with, drop_local_output, lapse_return_wait, output_connected,
+    apply_outputs_with, away_with, drop_local_output, lapse_strip_wait, output_connected,
     prepare_away, ApplyOutputsRequest, ApplyOutputsResult, AwayEdge, ConnectedBy, Gone,
     LightingOrigin,
 };
@@ -395,7 +395,7 @@ fn a_strip_that_never_comes_back_is_said_once_the_wait_is_over() {
     away(&rig, AwayEdge::Return);
     let since = rig.state().outputs.waits_for_a_strip_since();
 
-    lapse_return_wait(&rig.handle(), since.expect("it is waited for"));
+    lapse_strip_wait(&rig.handle(), since.expect("it is waited for"));
 
     assert_eq!(held_out(&rig), Some(UsbHeldOutReason::UnpluggedLightsOff));
     assert!(!rig.state().outputs.waits_for_a_strip());
@@ -432,7 +432,7 @@ fn a_strip_nobody_ever_added_is_not_called_unplugged_after_a_return() {
     assert_eq!(rig.running().kind, LightingModeKind::Off);
 
     if let Some(since) = rig.state().outputs.waits_for_a_strip_since() {
-        lapse_return_wait(&rig.handle(), since);
+        lapse_strip_wait(&rig.handle(), since);
     }
 
     assert_eq!(held_out(&rig), None);
@@ -454,7 +454,7 @@ fn a_strip_that_is_there_and_never_started_is_not_called_unplugged() {
     });
 
     let last = since().expect("it is waited for");
-    lapse_return_wait(&rig.handle(), last);
+    lapse_strip_wait(&rig.handle(), last);
 
     assert_eq!(held_out(&rig), None);
     let outcome = last_outcome(&rig);

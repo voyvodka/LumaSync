@@ -2,6 +2,7 @@ import type { ComponentPropsWithRef, PointerEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { cx } from "@/shared/lib/cx";
+import { IconOpenExternal } from "@/shared/ui/icons";
 import { InfoTip } from "@/shared/ui/InfoTip/InfoTip";
 import styles from "./SettingRow.module.css";
 
@@ -72,7 +73,7 @@ export function RowLink({ href, label, testId }: RowLinkProps) {
   return (
     <a className={styles.action} href={href} target="_blank" rel="noreferrer noopener" data-testid={testId}>
       {label}
-      <span aria-hidden="true">↗</span>
+      <IconOpenExternal />
       <span className="sr-only"> ({t("common:opensInBrowser")})</span>
     </a>
   );

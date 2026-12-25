@@ -753,8 +753,9 @@ light blinks, as on the Devices page: two at once would not tell which is which.
 have been read it says that instead of calling the light unmatched. What a stream cannot reach, or a key the
 bridge refuses, is said after the press, whole: beside the name in View, over the dock in Edit.
 Identify sends an empty key, which the command resolves from the keychain, so the room never holds a
-credential; a strip, or the screen through its backlight strip, blinks through the Devices page's
-flash instead, sized by the layout of the strip on its port. Until the live feed reaches the view, the
+credential; a strip, or the screen through its backlight strip, blinks as the saved light on its port, by its
+id. How each strip stands is that light's word (`useUsbStripStatus`), the one Lights has for it; of two saved
+on one port it is the first. Until the live feed reaches the view, the
 lamps' colours are placeholders.
 
 **A room that is not a rectangle is an outline over its dimensions, never a replacement for them.**
@@ -1686,7 +1687,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   gradient, and the lamps ease over 900 ms without rebuilding the scene (`RoomScene.setMood`). The
   colours stay placeholders where the live feed is the truth (Ambilight, an effect's motion) until it
   reaches the view.
-- **How lit the unlit room is is the user's** — the sun value in the corner over the 3D room, in
+- **How lit the unlit room is is the user's** — the value beside a sun on the horizon, in the corner over the 3D room, in
   View and on Edit's 3D stage (`RoomDaylight`), night (0) to day (100); it sat in Room settings at
   first, which View cannot open, and was not found there. Stored as `roomMapAmbient`, a whole percent (default 35). An unlit room has no one right
   brightness: full night hid the room and its dark lamps, a fixed bright one made a room with its

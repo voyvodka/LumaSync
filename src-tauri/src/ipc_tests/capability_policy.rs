@@ -29,7 +29,7 @@ const BUNDLE_WINDOWS: [bool; 5] = [true, true, true, false, true];
 const MAIN_AND_POPUP: [bool; 5] = [true, true, false, false, false];
 const MAIN_ONLY: [bool; 5] = [true, false, false, false, false];
 const POPUP_ONLY: [bool; 5] = [false, true, false, false, false];
-const POPUP_AND_SCENE: [bool; 5] = [false, true, false, false, true];
+const ALL_BUT_THE_TWIN: [bool; 5] = [true, true, false, false, true];
 const TWIN_ONLY: [bool; 5] = [false, false, true, false, false];
 const NO_WINDOW: [bool; 5] = [false; 5];
 
@@ -38,14 +38,14 @@ const POLICY: &[(&str, [bool; 5])] = &[
     ("plugin:event|listen", BUNDLE_WINDOWS),
     ("plugin:event|unlisten", BUNDLE_WINDOWS),
     ("plugin:log|log", BUNDLE_WINDOWS),
-    // Main and the popup: geometry reads, drag regions, debug devtools shortcut
-    ("plugin:window|scale_factor", MAIN_AND_POPUP),
-    ("plugin:window|inner_size", MAIN_AND_POPUP),
-    ("plugin:window|outer_position", MAIN_AND_POPUP),
+    // Main and the bar: drag regions, debug devtools shortcut
     ("plugin:window|start_dragging", MAIN_AND_POPUP),
-    ("plugin:window|internal_toggle_maximize", MAIN_AND_POPUP),
     ("plugin:webview|internal_toggle_devtools", MAIN_AND_POPUP),
-    // Main only
+    // Main only. Rust places and sizes the bar.
+    ("plugin:window|scale_factor", MAIN_ONLY),
+    ("plugin:window|inner_size", MAIN_ONLY),
+    ("plugin:window|outer_position", MAIN_ONLY),
+    ("plugin:window|internal_toggle_maximize", MAIN_ONLY),
     ("plugin:window|available_monitors", MAIN_ONLY),
     ("plugin:window|outer_size", MAIN_ONLY),
     ("plugin:window|is_maximized", MAIN_ONLY),
@@ -116,33 +116,35 @@ const POLICY: &[(&str, [bool; 5])] = &[
 /// the `*Api.ts` bridges each window's entry mounts — the table in
 /// docs/architecture/ui-and-shell.md says which caller justifies each row.
 const APP_POLICY: &[(&str, [bool; 5])] = &[
-    // Shell state: every bundle window reads it; the twin never writes it, and
-    // only the main window runs the migration write-back.
+    // Shell state: every bundle window reads it, and only the main window writes.
     ("get_shell_state", BUNDLE_WINDOWS),
-    ("patch_shell_state", MAIN_AND_POPUP),
+    ("patch_shell_state", MAIN_ONLY),
     ("replace_shell_state", MAIN_ONLY),
-    // The popup drives modes through the lighting transaction.
-    ("apply_outputs", MAIN_AND_POPUP),
-    ("retune_lighting", MAIN_AND_POPUP),
-    ("get_lighting_runtime", MAIN_AND_POPUP),
+    // The lighting transaction: no preview window changes the mode.
+    ("apply_outputs", MAIN_ONLY),
+    ("retune_lighting", MAIN_ONLY),
+    ("get_lighting_runtime", MAIN_ONLY),
     // GlobalErrorBoundary's "Show logs", mounted in both.
     ("open_log_dir", MAIN_AND_POPUP),
-    // Only the popup's own controls call these.
-    ("close_preview", POPUP_ONLY),
-    ("set_preview_popup_hidden", POPUP_ONLY),
-    ("set_preview_twin_hidden", POPUP_ONLY),
+    // The switch in the title bar and the bar's ×.
+    ("close_preview", MAIN_AND_POPUP),
+    // Only the bar's own controls call these.
     ("start_preview_scene", POPUP_ONLY),
-    ("stop_preview_scene", POPUP_ONLY),
+    ("fit_preview_bar", POPUP_ONLY),
+    ("expand_preview_bar", POPUP_ONLY),
     ("set_preview_scene_brightness", POPUP_ONLY),
     ("set_preview_scene_black_borders", POPUP_ONLY),
-    // The scene draws what the session names.
-    ("get_preview_session", POPUP_AND_SCENE),
+    // A press on the scene itself, on its tile, and on the app's card.
+    ("stop_preview_scene", ALL_BUT_THE_TWIN),
+    // The switch says whether the session is on, the scene draws what it names.
+    ("get_preview_session", ALL_BUT_THE_TWIN),
     // The twin's one command: its frames.
     ("subscribe_twin_frames", TWIN_ONLY),
-    // A macOS press on a drag region: the title bar and the popup header.
+    // A macOS press on a drag region: the title bar and the bar's grip.
     ("start_window_drag", MAIN_AND_POPUP),
     // The main window only.
     ("update_tray_labels", MAIN_ONLY),
+    ("update_tray_scenes", MAIN_ONLY),
     ("get_launch_context", MAIN_ONLY),
     ("get_main_window_visibility", MAIN_ONLY),
     ("list_serial_ports", MAIN_ONLY),
@@ -186,10 +188,11 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("browse_wled_devices", MAIN_ONLY),
     ("connect_wled_sink", MAIN_ONLY),
     ("test_wled_bridge", MAIN_ONLY),
-    ("forget_wled_device", MAIN_ONLY),
-    // Lights and the tray item open the session; LED Setup and Devices run the
-    // test patterns.
+    ("disconnect_wled_device", MAIN_ONLY),
+    // The switch opens the session, LED Setup takes it off the screen, and LED
+    // Setup and Devices run the test patterns.
     ("open_preview", MAIN_ONLY),
+    ("hold_preview", MAIN_ONLY),
     ("start_led_test_pattern", MAIN_ONLY),
     ("stop_led_test_pattern", MAIN_ONLY),
     ("show_notification", MAIN_ONLY),
@@ -202,12 +205,12 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     // The local-output registry: the main window follows it and lets a strip go.
     ("get_local_outputs", MAIN_ONLY),
     ("disconnect_serial_port", MAIN_ONLY),
-    // The lights by id, for the main window: each is granted with the page that first calls it.
-    ("get_lights", NO_WINDOW),
-    ("update_light", NO_WINDOW),
-    ("blink_light", NO_WINDOW),
-    ("retry_light", NO_WINDOW),
-    ("forget_light", NO_WINDOW),
+    // The lights by id: the main window's list, and what its pages do to one.
+    ("get_lights", MAIN_ONLY),
+    ("update_light", MAIN_ONLY),
+    ("blink_light", MAIN_ONLY),
+    ("retry_light", MAIN_ONLY),
+    ("forget_light", MAIN_ONLY),
     // Hue's areas, for the main window: each is granted with the page that first calls it.
     ("read_hue_area", NO_WINDOW),
     ("create_hue_area", NO_WINDOW),
@@ -227,6 +230,7 @@ const MAIN_WINDOW_PRIVILEGES: &[&str] = &[
     "check_for_update",
     "replace_shell_state",
     "copy_background_image",
+    "forget_light",
 ];
 
 #[test]
@@ -259,8 +263,8 @@ fn overlays_and_the_popup_cannot_reach_main_window_privileges() {
             );
         }
     }
-    // The twin and the scene read, never write; the calibration overlay has no IPC.
-    for window in [TWIN, CALIBRATION, SCENE] {
+    // The preview's windows read, never write; the calibration overlay has no IPC.
+    for window in [POPUP, TWIN, CALIBRATION, SCENE] {
         assert!(authority
             .resolve_access("patch_shell_state", window, window, &Origin::Local)
             .is_none());

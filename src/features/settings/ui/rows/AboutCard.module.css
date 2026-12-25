@@ -85,17 +85,18 @@
     text-decoration: none;
     transition: color var(--lm-dur-quick);
   }
-  .links a span[aria-hidden] { color: var(--lm-ink-faint); transition: color var(--lm-dur-quick); }
+  .links a svg { color: var(--lm-ink-faint); transition: color var(--lm-dur-quick); }
   .links a:hover,
-  .links a:hover span[aria-hidden] { color: var(--lm-amber); }
+  .links a:hover svg { color: var(--lm-amber); }
   .links a:focus-visible { outline: none; box-shadow: var(--lm-focus-ring-soft); }
 
   @media (forced-colors: active) {
     .screen { border-color: CanvasText; box-shadow: none; }
     .version { border: 1px solid ButtonText; }
-    .links a { color: LinkText; }
+    .links a,
+    .links a svg { color: LinkText; }
     .ok { color: CanvasText; }
   }
 
-  :global(:root[data-reduced-motion]) :is(.version, .glyph, .links a, .links a span[aria-hidden]) { transition: none; }
+  :global(:root[data-reduced-motion]) :is(.version, .glyph, .links a, .links a svg) { transition: none; }
 }

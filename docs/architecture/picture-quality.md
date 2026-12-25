@@ -397,12 +397,12 @@ an unknown palette or direction the effect's default, so a mode saved by a newer
 its pattern straight into a `CapturedFrame` (`test_pattern.rs`, `SyntheticFrameSource`) with capture
 off. That gives the strip exact bytes — the scene stage and the black-border crop are bypassed —
 needs no screen-recording permission, and runs the same pipeline rather than a fork of it. The
-original concept drew a full-screen animation for capture to sample, which needs the twin and the
-popup excluded from capture on every platform (`SCContentFilter`, `SetWindowDisplayAffinity`).
+original concept drew a full-screen animation for capture to sample, which needs the twin and its
+controls excluded from capture on every platform (`SCContentFilter`, `SetWindowDisplayAffinity`).
 The cost is that a test says nothing about capture or its latency. The LED preview's scenes are that
 original concept, built now that the exclusion exists: a full-screen window capture sees, through
 the whole pipeline and the user's own settings — black-border crop and scene stage included — with
-the twin and the popup kept out (`ui-and-shell.md`). They are kept out of the capture-rate history:
+the app's other windows kept out (`capture-source.md`). They are kept out of the capture-rate history:
 what they measure is a test, not the user's screen.
 
 ### Scene-adaptive stage

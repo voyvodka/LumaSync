@@ -28,7 +28,7 @@ import {
   type LightingRuntimeSnapshot,
   type UsbHeldOutReason,
 } from "../../src/shared/contracts/lightingRuntime";
-import { OUTPUT_TARGETS, type AmbilightPayload, type LightingModeConfig } from "../../src/shared/contracts/mode";
+import { OUTPUT_TARGETS, type AmbilightPayload, type LightingModeConfig, type LightingModeKind } from "../../src/shared/contracts/mode";
 import { LED_TEST_STATUS, PREVIEW_COMMANDS } from "../../src/shared/contracts/preview";
 import type { ShellState } from "../../src/shared/contracts/shell";
 import { emitMockEvent } from "../events";
@@ -38,9 +38,9 @@ import { applyLightingMode, stopLightingMode } from "./device";
 import { activeStreamerHeld, restartHueStream, startHueStream, stopHueStream } from "./hue";
 import { patchShellStateAsRust, removeShellStateKeys, writeShellStateKey } from "./shell";
 import { stripsOf } from "../../src/features/strips/model/stripSelectors";
-import { withoutWledDevice } from "../../src/features/strips/model/stripWrites";
 import { status } from "./status";
 import type { TypedHandlers } from "./types";
+import { endScene, onSceneStart } from "./windowless";
 
 let revision = 0;
 let requestId = 0;
@@ -94,6 +94,11 @@ function endTest(): boolean {
   }
   return ended;
 }
+
+// A picture was pressed last, so a running test ends, and its window hears of it.
+onSceneStart(() => {
+  if (endTest()) publish();
+});
 
 /** A test pattern has the lights, whether or not it named any. */
 export const isTesting = (): boolean => runningTest !== null;
@@ -152,12 +157,12 @@ function reply(
   code: LightingOutputsStatusCode,
   outcome: ApplyOutputsOutcome,
   details: string | null = null,
-  choiceOrigin: LightingOrigin | null = null,
+  choice: { origin: LightingOrigin; kind: LightingModeKind } | null = null,
 ): ApplyOutputsResult {
   requestId += 1;
   const answer = status(code, "Mock lighting transaction", details);
-  if (choiceOrigin !== null) {
-    lastOutcome = { requestId, origin: choiceOrigin, status: answer, outcome };
+  if (choice !== null) {
+    lastOutcome = { requestId, ...choice, status: answer, outcome };
   }
   return {
     status: answer,
@@ -322,8 +327,8 @@ export const lightingRuntimeHandlers = {
       return reply("OUTPUTS_APPLIED", outcome);
     }
 
+    if (request.mode || request.targets) endScene();
     const choice = CHOICES.includes(request.origin);
-    const choiceOrigin = choice ? request.origin : null;
     if (request.targets) {
       const before = selection ?? savedTargets();
       const next = [...request.targets];
@@ -344,6 +349,7 @@ export const lightingRuntimeHandlers = {
 
     const current = getWorld().lighting.mode;
     const kind = request.mode?.kind ?? current.kind;
+    const answers = choice ? { origin: request.origin, kind } : null;
     // A payload of the chosen kind chose the brightness too; the kind alone keeps the shared one.
     // A scene chose neither: it plays at the user's, or at a level that is this run's alone.
     shared = (request.scene ? undefined : chosenBrightness(request.mode)) ?? sharedBrightness();
@@ -366,7 +372,7 @@ export const lightingRuntimeHandlers = {
         if (ended) stopLightingMode();
         stopHueIfStreaming();
         outcome.modeEnded = ended;
-        return reply("OUTPUTS_APPLIED", outcome, null, choiceOrigin);
+        return reply("OUTPUTS_APPLIED", outcome, null, answers);
       }
       if (run.includes("hue") && !getWorld().hue.streaming) {
         outcome.hueStartCode = startHueStream().status.code;
@@ -412,7 +418,7 @@ export const lightingRuntimeHandlers = {
           applied.mode.kind === "off" && current.kind !== "off" ? "OUTPUTS_START_FAILED" : "OUTPUTS_REFUSED",
           outcome,
           applied.status.details ?? applied.status.code,
-          choiceOrigin,
+          answers,
         );
       }
       endTest();
@@ -441,7 +447,7 @@ export const lightingRuntimeHandlers = {
       outcome.hueLeftOut || outcome.droppedTargets.length > 0 ? "OUTPUTS_APPLIED_PARTIAL" : "OUTPUTS_APPLIED",
       outcome,
       null,
-      choiceOrigin,
+      answers,
     );
   },
 
@@ -513,6 +519,7 @@ export const lightingRuntimeHandlers = {
       : (w.serial.connectedPort !== null || w.wled.connectedHost !== null) && wantUsb;
     const useHue = w.hue.streaming && w.hue.channels.length > 0 && wantHue;
     const previewOnly = !useUsb && !useHue;
+    endScene();
     if (runningTest === null) testRun += 1;
     runningTest = { usb: useUsb };
     mutate((draft) => {
@@ -582,7 +589,7 @@ export const lightingRuntimeHandlers = {
   },
 
   // The local channel loses its device as on an unplug: session only.
-  [DEVICE_COMMANDS.FORGET_WLED_DEVICE]: ({ request }) => {
+  [DEVICE_COMMANDS.DISCONNECT_WLED_DEVICE]: ({ request }) => {
     const world = getWorld();
     if (world.wled.connectedHost === request.ip) {
       if (world.serial.connectedPort === null) dropLocalOutput("released");
@@ -590,10 +597,8 @@ export const lightingRuntimeHandlers = {
         w.wled.connectedHost = null;
       });
     }
-    const forgotten = withoutWledDevice(getWorld().shellState as ShellState, request.ip);
-    if (forgotten !== null) patchShellStateAsRust(forgotten);
     publish();
-    return { status: status("WLED_FORGET_OK", "The WLED device was forgotten.") };
+    return { status: status("WLED_DISCONNECT_OK", "The WLED device was let go of.") };
   },
 
   [LIGHTING_RUNTIME_COMMANDS.GET_LIGHTING_RUNTIME]: () => snapshot(),

@@ -5,7 +5,6 @@ import { preloadableComponent } from "@/shared/lib/preloadableComponent";
 import { shallowEqual } from "@/shared/lib/store";
 import { useLights, useOpenLight } from "@/features/lights/state/lights";
 import { LightsPage } from "@/features/lights/ui/LightsPage";
-import { SettingsPage } from "./ui/SettingsPage";
 import { buildDiagnostics } from "./ui/diagnostics";
 import { detectOsName } from "./ui/helpLinks";
 import { getPreference } from "../persistence/preferences";
@@ -33,12 +32,13 @@ import type { LedSetupTarget } from "@/features/device/ui/DevicesPage";
 import { useCapturedDisplayName } from "../calibration/state/useCapturedDisplays";
 import type { RoomMapSurfaceProps } from "@/features/room-map/ui/RoomMapSurface";
 
-// The full-only sections that each outweigh the rest of the shell are split out,
+// The full-only sections are split out, all but Lights, which full mode opens on,
 // so the compact window never parses them (LED Setup's is in its own panel). See
 // docs/architecture/ui-and-shell.md, "Per-window bundles".
 const DevicesPage = preloadableComponent("DevicesPage", () =>
   import("@/features/device/ui/DevicesPage").then((m) => m.DevicesPage),
 );
+const SettingsPage = preloadableComponent("SettingsPage", () => import("./ui/SettingsPage").then((m) => m.SettingsPage));
 const RoomMapSurface = preloadableComponent<RoomMapSurfaceProps>("RoomMapSurface", () =>
   import("@/features/room-map/ui/RoomMapSurface").then((m) => m.RoomMapSurface),
 );
@@ -112,11 +112,9 @@ const LightsPanel = memo(function LightsPanel() {
 
 const selectDeviceCategoryRequest = (state: NavigationState) => state.deviceCategoryRequest;
 const selectLedSetup = (state: NavigationState) => state.ledSetup;
-const selectHueActive = (status: HueShellStatus) => status.configured && status.streaming;
 
 const DevicesPanel = memo(function DevicesPanel() {
   const categoryRequest = useNavigationState(selectDeviceCategoryRequest);
-  const hueActive = useHueShellStatus(selectHueActive);
   const reportVisibleCategory = useVisibleDeviceCategoryReporter();
   const { goToSection, openLedSetup, closeLedSetup } = useNavigationActions();
   const { stopHueOutput, restartHueOutput } = useLightingActions();
@@ -142,7 +140,6 @@ const DevicesPanel = memo(function DevicesPanel() {
         onRestartHueOutput={restartHueOutput}
         categoryRequest={categoryRequest}
         onVisibleCategoryChange={reportVisibleCategory}
-        hueActive={hueActive}
       />
     </div>
   );
@@ -185,7 +182,7 @@ const SystemPanel = memo(function SystemPanel() {
   const setupGuide = useSetupGuideActions();
   return (
     <div className="h-full overflow-hidden">
-      <SettingsPage
+      <SettingsPage.Component
         onRestartSetupGuide={setupGuide?.restart}
         onCheckForUpdates={checkForUpdates}
         isCheckingForUpdates={isCheckingForUpdates}
@@ -248,6 +245,7 @@ export const SECTION_REGISTRY = {
   },
   [SECTION_IDS.SYSTEM]: {
     render: () => <SystemPanel />,
+    preload: SettingsPage.preload,
   },
   [SECTION_IDS.ROOM_MAP]: {
     render: () => <RoomMapPanel />,

@@ -28,9 +28,9 @@ export const DEVICE_COMMANDS = {
    * frame, then re-read `info.live` to decide confirmed vs unconfirmed.
    * "Round trip" is historical — UDP has no ACK. See {@link WledTestResponse}. */
   TEST_WLED_BRIDGE: "test_wled_bridge",
-  /** Stop sending to the device, unbind it and drop the saved device.
-   * Contacts nothing on the network. */
-  FORGET_WLED_DEVICE: "forget_wled_device",
+  /** Stop sending to the device and unbind it, as `disconnect_serial_port` does with a strip. What is saved
+   * stays; `forget_light` takes a strip out of the list. */
+  DISCONNECT_WLED_DEVICE: "disconnect_wled_device",
   /** Every local output this session knows of: the serial ports with a status, the bound WLED
    * device, and which one the "usb" channel drives. Never rejects. The main window's store of it is
    * `features/device/state/localOutputsStore.ts`. */
@@ -781,11 +781,10 @@ export const WLED_STATUS = {
   BROWSE_FAILED: "WLED_BROWSE_FAILED",
   /** Same as the other worker codes, for the browse. */
   BROWSE_WORKER_FAILED: "WLED_BROWSE_WORKER_FAILED",
-  /** `forget_wled_device`: not driven, not bound, not saved any more. */
-  FORGET_OK: "WLED_FORGET_OK",
-  /** The lighting could not let go of the device, or the saved device could
-   * not be cleared. */
-  FORGET_FAILED: "WLED_FORGET_FAILED",
+  /** `disconnect_wled_device`: not driven and not bound any more. Its strip stays saved. */
+  DISCONNECT_OK: "WLED_DISCONNECT_OK",
+  /** The lighting could not let go of the device. It is still bound. */
+  DISCONNECT_FAILED: "WLED_DISCONNECT_FAILED",
 } as const;
 
 export type WledStatusCode = (typeof WLED_STATUS)[keyof typeof WLED_STATUS];
@@ -812,7 +811,7 @@ export interface WledConnectResponse {
   status: WledCommandStatus;
 }
 
-/** `forget_wled_device`. */
-export interface WledForgetResponse {
+/** `disconnect_wled_device`. */
+export interface WledDisconnectResponse {
   status: WledCommandStatus;
 }

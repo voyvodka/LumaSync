@@ -3,7 +3,7 @@
  *
  * Layout per platform:
  *   macOS:       [80px traffic-light spacer] [app name] ——— [compact toggle]
- *   Windows/Linux: [icon] [app name]          ——— [compact toggle] [— □ ✕]
+ *   Windows/Linux: [app name]                 ——— [compact toggle] [— □ ✕]
  *
  * On an errand the toggle is "‹ Compact" in words: it leads back, it chooses nothing.
  *
@@ -52,6 +52,8 @@ interface TitleBarProps {
   navLocked?: boolean;
   /** Something to act on, ahead of the mode toggle: an update that is ready. */
   extra?: ReactNode;
+  /** "Show on screen", in both modes; absent while there is no light to show. */
+  screenSwitch?: ReactNode;
 }
 
 export const TITLE_BAR_HEIGHT_PX = 36;
@@ -59,7 +61,7 @@ export const TITLE_BAR_HEIGHT_PX = 36;
 /** The page the section tabs switch: the tabs name it as what they control. */
 export const SECTION_PANEL_ID = "lm-section-panel";
 
-export function TitleBar({ uiMode, onErrand = false, onSwitchUIMode, activeSection, onSectionChange, navLocked = false, extra }: TitleBarProps) {
+export function TitleBar({ uiMode, onErrand = false, onSwitchUIMode, activeSection, onSectionChange, navLocked = false, extra, screenSwitch }: TitleBarProps) {
   const { t } = useTranslation();
   const [platform] = useState<Platform>(detectPlatform);
   const [isMaximized, setIsMaximized] = useState(false);
@@ -110,26 +112,18 @@ export function TitleBar({ uiMode, onErrand = false, onSwitchUIMode, activeSecti
         // On win/linux the custom min/max/close buttons own the edge and should
         // sit flush against it; on mac the compact toggle needs the inset.
         paddingRight: isMac ? "10px" : "0",
+        paddingLeft: isMac ? "0" : "14px",
       }}
     >
-      {/* Left: traffic-light reservation (mac) or leading brand mark (win/linux).
-          Mac keeps a hard 80px reservation so native traffic lights never
-          collide with our drag region; win/linux gets a small amber LumaIcon
-          where the system would normally draw its own icon. */}
-      {isMac ? (
+      {/* Mac keeps a hard 80px reservation so native traffic lights never
+          collide with our drag region. */}
+      {isMac && (
         <div
           data-tauri-drag-region
           className="shrink-0"
           style={{ width: "80px", height: "100%" }}
           aria-hidden="true"
         />
-      ) : (
-        <div
-          data-tauri-drag-region
-          className="flex shrink-0 items-center pr-1 pl-3"
-        >
-          <LumaIcon />
-        </div>
       )}
 
       {/* Brand — `LUMA/SYNC` with an amber slash, IBM Plex Mono. */}
@@ -144,14 +138,20 @@ export function TitleBar({ uiMode, onErrand = false, onSwitchUIMode, activeSecti
         <SectionTabs active={activeSection} onChange={onSectionChange} locked={navLocked} />
       )}
 
-      {/* Spacer — pushes right cluster to the edge. */}
-      <div data-tauri-drag-region className="min-w-0 flex-1" />
+      {/* Spacer — pushes right cluster to the edge. It gives back part of the gaps on its two sides: at
+          the smallest full size the tabs, an update, the switch and the way back fill the bar. */}
+      <div data-tauri-drag-region className="min-w-0 flex-1" style={uiMode === "full" ? { margin: "0 -8px" } : undefined} />
 
       {/* Right cluster: compact/full toggle (+ window controls on win/linux). */}
       <div className="flex shrink-0 items-center" style={{ height: "100%" }}>
         {extra ? (
           <div className={styles.extra} inert={navLocked} data-locked={navLocked || undefined}>
             {extra}
+          </div>
+        ) : null}
+        {screenSwitch ? (
+          <div className={styles.extra} inert={navLocked} data-locked={navLocked || undefined}>
+            {screenSwitch}
           </div>
         ) : null}
         <button
@@ -351,24 +351,6 @@ function CtrlButton({
 // ────────────────────────────────────────────────────────────────
 // Icons
 // ────────────────────────────────────────────────────────────────
-
-function LumaIcon() {
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      className={styles.mark}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <circle cx="8" cy="8" r="3" />
-      <path d="M8 1v2M8 13v2M1 8h2M13 8h2M3.5 3.5l1.4 1.4M11.1 11.1l1.4 1.4M3.5 12.5l1.4-1.4M11.1 4.9l1.4-1.4" />
-    </svg>
-  );
-}
 
 function ExpandIcon() {
   return (

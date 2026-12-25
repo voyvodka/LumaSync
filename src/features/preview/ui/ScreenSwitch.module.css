@@ -1,0 +1,40 @@
+@layer components {
+  .button {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 26px;
+    margin-right: 6px;
+    padding: 0 10px 0 8px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--lm-ink-faint);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    transition:
+      color var(--lm-dur-quick),
+      background-color var(--lm-dur-quick),
+      border-color var(--lm-dur-quick);
+  }
+  .button:hover { color: var(--lm-ink); background: color-mix(in srgb, var(--lm-ink) 6%, transparent); }
+  .button:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
+  .button svg { width: 16px; height: 16px; flex-shrink: 0; }
+  .compact { justify-content: center; width: 30px; margin-right: 0; padding: 0; }
+
+  /* On, it is something happening on the screen: amber like every running thing. */
+  .button[aria-checked="true"] {
+    color: var(--lm-amber);
+    background: color-mix(in srgb, var(--lm-amber) 14%, transparent);
+    border-color: color-mix(in srgb, var(--lm-amber) 45%, transparent);
+  }
+
+  :global(:root[data-reduced-motion]) .button { transition: none; }
+
+  @media (forced-colors: active) {
+    .button { color: CanvasText; border-color: CanvasText; }
+    .button[aria-checked="true"] { color: Highlight; border-color: Highlight; }
+    .button:focus-visible { outline: 2px solid Highlight; outline-offset: 1px; }
+  }
+}

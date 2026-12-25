@@ -689,6 +689,19 @@ impl LocalOutputRegistry {
         Some(inner.changed())
     }
 
+    /// `port` is on the listing again and nothing opens it by itself: what its entry says of a cable that is
+    /// out is over, and it reads as let go of.
+    pub fn port_is_there(&self, port: &str) -> Option<LocalOutputsSnapshot> {
+        let mut inner = self.lock();
+        let entry = inner.serial.get_mut(port)?;
+        if entry.connected || entry.status.code != "PORT_NOT_FOUND" {
+            return None;
+        }
+        entry.status = disconnected_status("Plugged in and not connected.", None);
+        entry.updated_at_unix_ms = now_unix_ms();
+        Some(inner.changed())
+    }
+
     /// The user let go of `port`. `None` when it is not the connected one; otherwise the snapshot
     /// and what it replaced, for `restore_serial` when the lighting could not let go.
     pub fn serial_disconnected(
@@ -828,11 +841,18 @@ impl LocalOutputRegistry {
             inner.changed();
         }
     }
+
+    /// Test rigs: nobody has tried `port` yet.
+    #[cfg(test)]
+    pub fn forget_serial_for_tests(&self, port: &str) {
+        self.lock().serial.remove(port);
+    }
 }
 
 /// Announces the registry to the main window after a change.
 pub fn announce<R: tauri::Runtime>(app: &tauri::AppHandle<R>, snapshot: LocalOutputsSnapshot) {
     use tauri::Emitter;
+    crate::commands::preview::lights::outputs_changed(app);
     if let Err(error) = app.emit_to(
         crate::MAIN_WINDOW_LABEL,
         crate::events::DEVICE_LOCAL_OUTPUTS_CHANGED_EVENT,

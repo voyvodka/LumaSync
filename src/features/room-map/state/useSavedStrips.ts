@@ -1,40 +1,22 @@
-import { useEffect, useState } from "react";
+import { portOf, stripRows } from "@/features/lights/model/stripRows";
+import { lightsStore, sameRows } from "@/features/lights/state/lightsStore";
+import type { SavedStrip } from "@/features/strips/model/placementStrip";
+import type { LightsSnapshot } from "@/shared/contracts/lights";
+import { useRevisioned, type Held } from "@/shared/lib/revisionedStore";
 
-import { shellStore } from "@/features/persistence/shellStore";
-import { stripsOf } from "@/features/strips/model/stripSelectors";
-import { parseCommandError } from "@/shared/contracts/status";
-import type { LedStrip } from "@/shared/contracts/strips";
+const NONE: readonly SavedStrip[] = [];
 
-const NONE: readonly LedStrip[] = [];
+function drawnStrips({ snapshot, unread }: Held<LightsSnapshot>): readonly SavedStrip[] | null {
+  // Not read, the room is drawn all the same, its backlight without a shape.
+  if (snapshot === null) return unread ? NONE : null;
+  return stripRows(snapshot.lights).map((row) => {
+    const portName = portOf(row);
+    return { id: row.id, transport: portName === null ? null : { kind: "serial", portName }, ...(row.layout ? { layout: row.layout } : {}) };
+  });
+}
 
-/** The saved strips, kept in step with every window's saves; null until they are read. The same array
- *  while nothing in it changed, since the 3D room is built again for a new one. */
-export function useSavedStrips(): readonly LedStrip[] | null {
-  const [strips, setStrips] = useState<readonly LedStrip[] | null>(null);
-  useEffect(() => {
-    let stopped = false;
-    let heard = false;
-    const take = (next: readonly LedStrip[]) => setStrips((now) => (now && JSON.stringify(now) === JSON.stringify(next) ? now : next));
-    const stop = shellStore.onSaved((saved) => {
-      if (!("ledStrips" in saved)) return;
-      heard = true;
-      take(stripsOf(saved));
-    });
-    shellStore.load().then(
-      (state) => {
-        if (!stopped && !heard) take(stripsOf(state));
-      },
-      (error: unknown) => {
-        if (stopped) return;
-        // The room is drawn all the same, its backlight without a shape.
-        console.warn(`[LumaSync] Room map strips not read: ${parseCommandError(error).message}`);
-        take(NONE);
-      },
-    );
-    return () => {
-      stopped = true;
-      stop();
-    };
-  }, []);
-  return strips;
+/** The saved strips as the room draws them; null until they are known. The same array while nothing drawn
+ *  of them changed, since the 3D room is built again for a new one: a light's state is none of it. */
+export function useSavedStrips(): readonly SavedStrip[] | null {
+  return useRevisioned(lightsStore, drawnStrips, sameRows);
 }

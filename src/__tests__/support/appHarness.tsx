@@ -34,11 +34,20 @@ import type {
 } from "@/shared/contracts/lightingRuntime";
 import { DISPLAY_COMMANDS, type DisplayInfo } from "@/shared/contracts/display";
 import { NO_RUNTIME_HEALTH_ISSUES, type RuntimeHealth } from "@/shared/contracts/telemetry";
+import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
+import { LIGHTS_COMMANDS, type LightRow, type LightsSnapshot } from "@/shared/contracts/lights";
 import { displaySnapshot } from "@/test/displays";
+import { hueRow, lightsNow, stripRow, type LightWay } from "@/test/lights";
 
 // ---------------------------------------------------------------------------
 // Per-test state. Reset by `resetAppHarness()` in every file's beforeEach.
 // ---------------------------------------------------------------------------
+
+interface SavedState {
+  ledCalibration?: LedCalibrationConfig;
+  lastHueBridge?: { ip: string; name: string };
+  lastHueAreaId?: string;
+}
 
 export const env = {
   // Controllable isConnected for hot-plug tests
@@ -67,6 +76,14 @@ export const env = {
   /** Renders of the shell: it works the mode guard out in every one. */
   appRenders: 0,
   revision: 0,
+  /** What the shell read at boot, and what it says of the lights. */
+  saved: {} as SavedState,
+  /** How Hue is, where the runtime does not say so. */
+  hueWay: null as LightWay | null,
+  /** A strip that was connected once is saved from then on. */
+  stripSaved: false,
+  /** The lights this window holds, once something has read them. */
+  lights: null as { ingest: (snapshot: LightsSnapshot) => boolean; clear: () => void } | null,
   runtime: null as unknown as LightingRuntimeSnapshot,
   /** A move the probe's leave guard is holding, as LED Setup holds one over an unsaved draft. */
   heldLeave: null as (() => void) | null,
@@ -118,11 +135,11 @@ export const mockTauriWindow = {
 };
 
 export const mockTrayController = {
-  listenTrayShowLedPreview: () => Promise.resolve(() => {}),
 };
 
 export const mockTrayApi = {
   updateTrayLabels: () => Promise.resolve(),
+  updateTrayScenes: () => Promise.resolve(),
 };
 
 // useAutoUpdater asks Rust's `check_for_update` through the global invoke
@@ -152,7 +169,11 @@ export const mockAutoUpdater = {
 
 // The store under `shellStore`; `windowLifecycle` re-exports it to App, so both mocks share it.
 export const mockWindowShellState = {
-  loadShellState: () => loadShellStateMock(),
+  loadShellState: async () => {
+    const state = (await loadShellStateMock()) as SavedState;
+    env.saved = state;
+    return state;
+  },
   saveShellState: (patch: unknown) => saveShellStateMock(patch),
   onShellStateSaved: () => () => {},
 };
@@ -179,10 +200,7 @@ export const mockDeviceConnection = {
 export const mockWledSink = {
   useActiveWledSink: () => ({
     activeWledIp: env.activeWledIp,
-    activeWledReachable: true,
     savedSink: null,
-    restoreOutcome: null,
-    ready: true,
     markConnected: async () => undefined,
   }),
 };
@@ -259,7 +277,7 @@ function LayoutProbe() {
       <button type="button" onClick={() => navigationActions.closeLedSetup()}>
         close-led-setup
       </button>
-      <p data-testid="light-state-hue">{hueLight?.state}</p>
+      <p data-testid="light-state-hue">{hueLight?.word}</p>
       <p data-testid="hue-shown-state">
         {hueReconnecting ? "reconnecting" : hueStreaming ? "streaming" : "none"}
       </p>
@@ -374,6 +392,8 @@ export function installInvokeDispatch(serialConnected: boolean): void {
         return Promise.resolve(localOutputsSnapshot(serialConnected));
       case DISPLAY_COMMANDS.GET_DISPLAYS:
         return Promise.resolve(displaySnapshot([DISPLAY]));
+      case LIGHTS_COMMANDS.GET_LIGHTS:
+        return readLights();
       default:
         return Promise.resolve({ connected: serialConnected });
     }
@@ -420,6 +440,68 @@ function localOutputsSnapshot(serialConnected: boolean): LocalOutputsSnapshot {
   };
 }
 
+/** Left out as unreachable it is ready again: the health these tests start from has the bridge answering. */
+const HUE_LEFT_OUT_WAY: Partial<Record<NonNullable<LightingRuntimeSnapshot["hueHeldOutReason"]>, LightWay>> = {
+  auth: "repair",
+  noLights: "noLights",
+  inUse: "usedElsewhere",
+  busyGaveUp: "usedElsewhere",
+};
+
+/** The lights as `env` and the runtime say they are now. */
+function lightRows(): LightRow[] {
+  const { activeTargets, selectedTargets, hueHeldOutReason, bootHueRetry } = env.runtime;
+  const { ledCalibration: layout = null, lastHueBridge, lastHueAreaId } = env.saved;
+  const wled = env.activeWledIp !== null;
+  const connected = env.isConnected || wled;
+  if (connected) env.stripSaved = true;
+  const strips: LightRow[] = [];
+  if (env.stripSaved || layout !== null) {
+    const on = selectedTargets.includes("usb") || !connected;
+    const way: LightWay = !connected
+      ? env.stripLossCode === "PORT_NOT_FOUND"
+        ? "notConnected"
+        : "openFailed"
+      : !on
+        ? "off"
+        : layout === null
+          ? "noLeds"
+          : activeTargets.includes("usb")
+            ? "lit"
+            : "ready";
+    strips.push(stripRow(way, { on, layout, brand: wled ? "wled" : "lumasync", address: env.activeWledIp ?? TEST_PORT }));
+  }
+  if (lastHueBridge === undefined || lastHueAreaId === undefined) return strips;
+  const hue: LightWay =
+    env.hueWay ??
+    (bootHueRetry === "waiting"
+      ? "waiting"
+      : activeTargets.includes("hue")
+        ? "lit"
+        : !selectedTargets.includes("hue")
+          ? "off"
+          : ((hueHeldOutReason && HUE_LEFT_OUT_WAY[hueHeldOutReason]) ?? "ready"));
+  return [...strips, hueRow(hue, { on: hue !== "off" })];
+}
+
+/** Imported late, as the registry's store is: it is loaded by whoever asked. */
+async function readLights(): Promise<LightsSnapshot> {
+  const { lightsStore } = await import("@/features/lights/state/lightsStore");
+  env.lights = { ingest: lightsStore.ingest, clear: () => lightsStore.store.set({ snapshot: null }) };
+  // Rust reads the same file the shell is reading.
+  await loadShellStateSettled();
+  return lightsNow(...lightRows());
+}
+
+async function loadShellStateSettled(): Promise<void> {
+  await Promise.allSettled(loadShellStateMock.mock.results.map(({ value }) => value as unknown));
+}
+
+/** Rust's event after a light changed. */
+export function syncLights(): void {
+  act(() => void env.lights?.ingest(lightsNow(...lightRows())));
+}
+
 /**
  * Reads the registry again, as Rust's event after a change would bring it. Imported late: the mock
  * factories import this module, and a static import of the store would wait on them.
@@ -427,6 +509,7 @@ function localOutputsSnapshot(serialConnected: boolean): LocalOutputsSnapshot {
 export async function syncLocalOutputs(): Promise<void> {
   const { localOutputs } = await import("@/features/device/state/localOutputsStore");
   await localOutputs.refresh();
+  env.lights?.ingest(lightsNow(...lightRows()));
 }
 
 /** A fresh revision every time, whatever `overrides` carries over. */
@@ -456,6 +539,7 @@ export function publish(overrides: Partial<LightingRuntimeSnapshot>): LightingRu
   env.runtime = snapshot({ ...env.runtime, ...overrides });
   act(() => {
     env.publishRuntime?.(env.runtime);
+    env.lights?.ingest(lightsNow(...lightRows()));
   });
   return env.runtime;
 }
@@ -491,6 +575,7 @@ export function nextApplyRuns(
 ) {
   applyOutputsMock.mockImplementationOnce(() => {
     env.runtime = snapshot({ ...env.runtime, ...overrides });
+    env.lights?.ingest(lightsNow(...lightRows()));
     return Promise.resolve(reply(code, env.runtime, outcome));
   });
 }
@@ -555,6 +640,10 @@ export function resetAppHarness(): void {
   env.appRenders = 0;
   env.revision = 0;
   env.heldLeave = null;
+  env.saved = {};
+  env.hueWay = null;
+  env.stripSaved = false;
+  env.lights?.clear();
   env.runtime = snapshot();
   installInvokeDispatch(true);
   getLightingRuntimeMock.mockImplementation(() => Promise.resolve(env.runtime));

@@ -65,6 +65,22 @@ function letGo(strip: LedStrip): void {
   if (getWorld().serial.connectedPort === null && getWorld().wled.connectedHost === null) dropLocalOutput("released");
 }
 
+/** One try at a strip that is on. The world connects one output of each kind. */
+function connect({ transport }: LedStrip): void {
+  const { serial, wled } = getWorld();
+  if (transport?.kind === "serial" && serial.connectedPort === null) {
+    mutate((w) => {
+      w.serial.connectedPort = transport.portName;
+      w.serial.idleEntry = null;
+    });
+  } else if (transport?.kind === "wled" && wled.connectedHost === null && wled.devices.some(({ host }) => host === transport.sink.ip)) {
+    mutate((w) => {
+      w.wled.connectedHost = transport.sink.ip;
+    });
+  } else return;
+  localOutputConnected();
+}
+
 export const lightsHandlers = {
   [LIGHTS_COMMANDS.GET_LIGHTS]: () => lightsSnapshot(),
 
@@ -107,14 +123,8 @@ export const lightsHandlers = {
           w.telemetry.workerStopped = false;
         });
       }
-      const transport = strips().find((strip) => strip.id === id)?.transport;
-      if (transport?.kind === "serial" && getWorld().serial.connectedPort === null) {
-        mutate((w) => {
-          w.serial.connectedPort = transport.portName;
-          w.serial.idleEntry = null;
-        });
-        localOutputConnected();
-      }
+      const strip = strips().find((saved) => saved.id === id);
+      if (strip) connect(strip);
     }
     return answer(RETRY_LIGHT_STATUS.RETRYING, "The light is being tried again.");
   },
@@ -129,6 +139,9 @@ export const lightsHandlers = {
     patchShellStateAsRust({ ledStrips: left.map((saved) => (saved.id === standIn ? { ...saved, enabled: true } : saved)) });
     letGo(strip);
     forgetWhatItSays(id);
+    // Never tried while it was off, and on now.
+    const untried = row(standIn ?? "")?.state === LIGHT_STATE.OPENING ? left.find((saved) => saved.id === standIn) : undefined;
+    if (untried) connect(untried);
     return answer(FORGET_LIGHT_STATUS.FORGOTTEN, "The light was forgotten.");
   },
 } satisfies TypedHandlers;

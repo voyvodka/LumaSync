@@ -364,6 +364,11 @@ impl FakeHue {
             .extend(codes.iter().map(|code| (*code, None)));
     }
 
+    /// What the starts from here on answer, in place of what was still to come.
+    pub(crate) fn rescript_starts(&self, starts: &[(&'static str, Option<&'static str>)]) {
+        *self.starts.lock().unwrap() = starts.iter().copied().collect();
+    }
+
     /// A start that answers `code` with the status `details` the real start
     /// gate writes — its blocker tokens.
     pub(crate) fn script_start_with_details(&self, code: &'static str, details: &'static str) {
@@ -432,6 +437,12 @@ impl FakeHue {
     /// The stream went away under the runtime (a reconnect teardown).
     pub(crate) fn stream_drops(&self) {
         self.live.publish(None);
+    }
+
+    /// The stream is over for good, and the runtime with it.
+    pub(crate) fn stream_ends(&self) {
+        self.live.publish(None);
+        self.active.store(false, Ordering::SeqCst);
     }
 
     pub(crate) fn streaming(&self) -> bool {
@@ -685,7 +696,7 @@ impl Rig {
             wled_log.record(format!("wled:off:{ip}"));
             Ok(())
         })));
-        app.manage(HueRuntimeStateStore::default());
+        app.manage(HueRuntimeStateStore::streaming_into(hue.output_live()));
         app.manage(LocalOutputRegistry::default());
         app.manage(PreviewSessionState::default());
         app.manage(crate::commands::displays::DisplayState::default());
@@ -766,13 +777,6 @@ impl Rig {
             .state::<ShellStateStore>()
             .patch(set, Vec::new(), None, |_, _| {})
             .expect("seed the shell state");
-    }
-
-    pub(crate) fn saved_wled_ip(&self) -> Option<String> {
-        self.app
-            .state::<ShellStateStore>()
-            .persisted()
-            .and_then(|state| state.saved_wled_ip())
     }
 
     pub(crate) fn saved(&self, key: &str) -> Option<Value> {

@@ -9,12 +9,26 @@ import {
   LIGHTING_OUTPUTS_STATUS,
   type LightingOutcome,
 } from "@/shared/contracts/lightingRuntime";
+import { LIGHTING_MODE_KIND, type LightingModeKind, type LitModeKind } from "@/shared/contracts/mode";
 
 import { choiceFailureMessage } from "./notices/choiceFailureMessage";
 import { isWindowVisible } from "./windowVisibility";
 
 /** The same failure again within this long is the same news: one toast, not one per click. */
 export const TRAY_FAILURE_COALESCE_MS = 60_000;
+
+/** The modes as the menu names them. */
+const TRAY_MODE_LABEL = {
+  ambilight: "tray:ambilight",
+  solid: "tray:solidColor",
+  effect: "tray:effect",
+} as const satisfies Record<LitModeKind, string>;
+
+function outcomeTitle(kind: LightingModeKind, partial: boolean, t: TFunction): string {
+  if (kind === LIGHTING_MODE_KIND.OFF) return t("tray:outcome.notOff");
+  const mode = t(TRAY_MODE_LABEL[kind]);
+  return partial ? t("tray:outcome.partial", { mode }) : t("tray:outcome.notStarted", { mode });
+}
 
 /**
  * A tray choice that fell short while the main window is hidden raises an OS
@@ -56,7 +70,7 @@ export function useTrayFailureNotification(
     lastToastRef.current = { message, at: now };
 
     const partial = lastOutcome.status.code === LIGHTING_OUTPUTS_STATUS.OUTPUTS_APPLIED_PARTIAL;
-    showNotification({ title: t("tray:outcomeTitle"), body: message, kind: partial ? "warn" : "error" })
+    showNotification({ title: outcomeTitle(lastOutcome.kind, partial, t), body: message, kind: partial ? "warn" : "error" })
       .then((result) => {
         if (result.status !== "shown") {
           console.warn(`[LumaSync] the tray failure notification was not shown: ${result.status}`);

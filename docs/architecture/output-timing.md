@@ -213,7 +213,7 @@ bytes, and a Wayland session, go through `xcap` as before.
 between black and white every 500 ms; the worker (`lighting_mode/latency.rs`) takes a frame on the far
 side of a flip as the start of a sample and the last byte of the first send after it as its end — for
 WLED when the datagrams are sent, with no strip the hand-off to the Hue sender, whose own 50 ms pace is
-not in the number — and reports the median of the last fifteen to the popup on `preview://latency`. A
+not in the number — and reports the median of the last fifteen to the preview's bar on `preview://latency`. A
 serial packet is only queued when `send` returns: its writer starts it when the wire is free, and the
 wire then takes 43 ms for 164 LEDs. The writer therefore says when the last byte is out, expected while
 the packet waits and exact from its start (`WriterSlot::last_byte_at`), and the worker reads that just
@@ -227,7 +227,7 @@ host clock), and on Windows when the system composed it (`SystemRelativeTime`, t
 `Instant` reads too), so the compositor's hand-off and the readback are inside the number. A stamp in the
 future, or half a second old, is not this frame's and gives way to when the frame arrived. X11 stamps
 nothing: there it is when the grab began. The strip's own response and the display's are outside it:
-those need a camera or a photodiode, so the popup calls the number "pipeline delay" and claims nothing
+those need a camera or a photodiode, so the bar calls the number "pipeline delay" and claims nothing
 about light.
 
 **The threads that send run ahead of a busy processor.** With every core busy, as in a game that renders

@@ -217,6 +217,21 @@ impl Default for LightingRuntimeOwner {
     }
 }
 
+impl LightingRuntimeOwner {
+    /// The mode the user has: the one that runs, or the one a test or a scene interrupted.
+    pub(super) fn users_mode(&self) -> &LightingModeConfig {
+        let preview = &self.preview;
+        let interrupted = if preview.scene.is_some() {
+            preview.session_prior.as_ref()
+        } else if preview.active_test_pattern.is_some() {
+            preview.test_prior.as_ref()
+        } else {
+            None
+        };
+        interrupted.unwrap_or(&self.active_mode)
+    }
+}
+
 /// Tauri-managed holder for the lighting mode state machine — active mode,
 /// the running worker (if any), live-tunable settings, and the output bridge.
 pub struct LightingRuntimeState {

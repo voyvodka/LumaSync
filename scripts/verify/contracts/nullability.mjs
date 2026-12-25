@@ -196,10 +196,13 @@ const checkedPairs = nullabilityPairs.filter(
 // `HueChannelPlacement` is only ever read.
 // 87 → 88: `WledRestoreStatus`, the launch's bind of the saved WLED device.
 // 88 → 92: `DisplaySnapshot`, `CaptureDisplayStatus`, `ChooseCaptureDisplayResult`, `SavedDisplay`.
-// 92 → 96: `LightRow`, `LightHardware`, `LightsSnapshot`, `LightCommandResult`.
-// 96 → 103: `HueAreaPoint`, `HueAreaLight`, `HueAreaChannelPlace`, `HueAreaState`, `HueAreaReadResult`,
+// 92 → 94: `PreviewBar`, `LedPreviewBarPlace`.
+// 94 → 95: `PreviewLights`.
+// 95 → 99: `LightRow`, `LightHardware`, `LightsSnapshot`, `LightCommandResult`.
+// 99 → 103: `CloseToTray`, `TrayTexts`, `KeptTrayMenu`, `TrayScene`.
+// 103 → 110: `HueAreaPoint`, `HueAreaLight`, `HueAreaChannelPlace`, `HueAreaState`, `HueAreaReadResult`,
 // `HueAreaUndo`, `HueAreaChangeResult`.
-const EXPECTED_NULLABILITY_PAIR_COUNT = 103;
+const EXPECTED_NULLABILITY_PAIR_COUNT = 110;
 check(
   nullabilityPairs.length === EXPECTED_NULLABILITY_PAIR_COUNT,
   `harvested exactly ${EXPECTED_NULLABILITY_PAIR_COUNT} Rust↔contract struct pairs`,

@@ -1,15 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { DisplayInfo, DisplaySnapshot } from "@/shared/contracts/display";
-import type { LedStrip } from "@/shared/contracts/strips";
+import type { LightsSnapshot } from "@/shared/contracts/lights";
 import { __resetShellStateWriteHealthForTests, isShellStateWriteFailing } from "@/features/persistence/writeHealth";
 import { displaySnapshot } from "@/test/displays";
+import { lightsNow, stripRow } from "@/test/lights";
 
 const getDisplaysMock = vi.hoisted(() => vi.fn<() => Promise<DisplaySnapshot>>());
-const loadMock = vi.hoisted(() => vi.fn<() => Promise<Record<string, unknown>>>());
+const lightsMock = vi.hoisted(() => vi.fn<() => Promise<LightsSnapshot>>());
 
 vi.mock("../../calibrationApi", () => ({ getDisplays: () => getDisplaysMock() }));
-vi.mock("@/features/persistence/shellStore", () => ({ shellStore: { load: () => loadMock() } }));
+vi.mock("@/features/lights/lightsApi", () => ({ getLights: () => lightsMock() }));
 
 import {
   __resetLedSetupSourceForTests,
@@ -31,7 +32,7 @@ describe("ledSetupSource", () => {
 
   it("has nothing to open on until the first read lands, then keeps it for the session", async () => {
     getDisplaysMock.mockResolvedValue(displaySnapshot([DISPLAY], "d1"));
-    loadMock.mockResolvedValue({ selectedChipType: "sk6812-rgbw", lastWledSink: { ledCount: 150 } });
+    lightsMock.mockResolvedValue(lightsNow(stripRow("lit", { id: "tv", hardware: { chipType: "sk6812-rgbw" }, deviceZones: 150 })));
 
     expect(peekLedSetupSource()).toBeNull();
     const read = readLedSetupSource();
@@ -41,28 +42,27 @@ describe("ledSetupSource", () => {
     const source = peekLedSetupSource();
     expect(source?.displays).toEqual([DISPLAY]);
     expect(source?.capture).toMatchObject({ state: "chosen", displayId: "d1" });
-    expect(source && editedStripFacts(source)).toEqual({ chipType: "sk6812-rgbw", wledLedCount: 150 });
+    expect(source && editedStripFacts(source, "tv")).toEqual({ chipType: "sk6812-rgbw", reportedLeds: 150 });
   });
 
   // Edited from its own page, a strip's layout reads its own chip and count, not the primary strip's.
-  it("reads the chip and the WLED count of the strip being laid out", () => {
+  it("reads the chip and the reported count of the strip being laid out, and nothing before one is saved", () => {
     const source: LedSetupSource = {
       displays: [DISPLAY],
       capture: displaySnapshot([DISPLAY]).capture,
-      strips: [
-        { id: "a", enabled: true, transport: { kind: "serial", portName: "COM3" }, hardware: { chipType: "ws2812b-grb" } },
-        { id: "b", enabled: false, transport: { kind: "wled", sink: { ip: "10.0.0.5", port: 4048, ledCount: 90, protocol: "ddp" } }, hardware: { chipType: "sk6812-rgbw" } },
-      ] as unknown as LedStrip[],
+      lights: [
+        stripRow("lit", { id: "a", hardware: { chipType: "ws2812b-grb" } }),
+        stripRow("ready", { id: "b", brand: "wled", hardware: { chipType: "sk6812-rgbw" }, deviceZones: 90 }),
+      ],
     };
-    expect(editedStripFacts(source)).toEqual({ chipType: "ws2812b-grb", wledLedCount: 90 });
-    expect(editedStripFacts(source, "a")).toEqual({ chipType: "ws2812b-grb", wledLedCount: undefined });
-    expect(editedStripFacts(source, "b")).toEqual({ chipType: "sk6812-rgbw", wledLedCount: 90 });
-    expect(editedStripFacts(source, "gone")).toEqual({ chipType: null, wledLedCount: undefined });
+    expect(editedStripFacts(source, "a")).toEqual({ chipType: "ws2812b-grb", reportedLeds: null });
+    expect(editedStripFacts(source, "b")).toEqual({ chipType: "sk6812-rgbw", reportedLeds: 90 });
+    expect(editedStripFacts(source)).toEqual({ chipType: null, reportedLeds: null });
   });
 
   it("shares one read between visits that overlap, and reads again once it has landed", async () => {
     getDisplaysMock.mockResolvedValue(displaySnapshot([DISPLAY]));
-    loadMock.mockResolvedValue({});
+    lightsMock.mockResolvedValue(lightsNow());
 
     const first = readLedSetupSource();
     const second = readLedSetupSource();
@@ -77,7 +77,7 @@ describe("ledSetupSource", () => {
   // Rust announces a change outside its lock, so it can arrive before the answer that preceded it.
   it("drops a snapshot that is older than the one it holds, answered or announced", async () => {
     const second: DisplayInfo = { ...DISPLAY, id: "d2", isPrimary: false };
-    loadMock.mockResolvedValue({});
+    lightsMock.mockResolvedValue(lightsNow());
     getDisplaysMock.mockResolvedValue(displaySnapshot([DISPLAY], null, 3));
 
     const reading = readLedSetupSource();
@@ -93,7 +93,7 @@ describe("ledSetupSource", () => {
 
   // Rust writes a moved display's new id, so the window's own write queue never hears that it failed.
   it("reports a new id that could not be saved, answered or announced, but not from an outdated snapshot", async () => {
-    loadMock.mockResolvedValue({});
+    lightsMock.mockResolvedValue(lightsNow());
     getDisplaysMock.mockResolvedValue({ ...displaySnapshot([DISPLAY], "d1", 2), saveFailed: true });
     await readLedSetupSource();
     expect(isShellStateWriteFailing()).toBe(true);
@@ -109,7 +109,7 @@ describe("ledSetupSource", () => {
 
   it("keeps the last good answer when a later read fails", async () => {
     getDisplaysMock.mockResolvedValueOnce(displaySnapshot([DISPLAY]));
-    loadMock.mockResolvedValue({});
+    lightsMock.mockResolvedValue(lightsNow());
     await readLedSetupSource();
 
     getDisplaysMock.mockRejectedValueOnce(new Error("display list unavailable"));

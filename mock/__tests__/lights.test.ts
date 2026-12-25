@@ -11,12 +11,15 @@ import {
   type LightsSnapshot,
   type UpdateLightStatusCode,
 } from "../../src/shared/contracts/lights";
+import { LIGHTING_RUNTIME_COMMANDS, type LightingRuntimeSnapshot } from "../../src/shared/contracts/lightingRuntime";
 import { PREVIEW_COMMANDS, type LedTestPatternResult } from "../../src/shared/contracts/preview";
+import { SHELL_COMMANDS } from "../../src/shared/contracts/shell";
+import type { LedStrip } from "../../src/shared/contracts/strips";
 import { dispatch } from "../dispatch";
 import { lightsHandlers } from "../handlers/lights";
 import { lightRows, lightsSnapshot } from "../lights";
 import { SCENARIOS, type ScenarioId } from "../scenarios";
-import { getWorld, mutate, setWorld } from "../state";
+import { getWorld, mutate, setWorld, subscribe } from "../state";
 
 const says = (rows: readonly LightRow[]) => rows.map(({ id, state, reason }) => (reason ? `${id}: ${state} ${reason}` : `${id}: ${state}`));
 
@@ -89,6 +92,31 @@ describe("the lights of a world", () => {
     expect(says(lightRows())).toEqual(["desk: lit", "shelf: unplugged"]);
   });
 
+  it("says that a picture lights them over Off, and that a test before it ended", async () => {
+    open("furnished");
+    mutate((w) => {
+      w.shellState.lastOutputTargets = ["usb", "hue"];
+      w.lighting.mode = { kind: "off" };
+    });
+    expect(says(lightRows())).toEqual(["strip-1: ready", "strip-2: off", "hue: ready"]);
+    const pattern = { kind: "guide" };
+    const test = await dispatch<LedTestPatternResult>(PREVIEW_COMMANDS.START_TEST_PATTERN, { payload: { pattern, brightness: 1 } });
+    await dispatch(PREVIEW_COMMANDS.OPEN_PREVIEW);
+    let heard: string[] = [];
+    const stop = subscribe(() => {
+      heard = says(lightRows());
+    });
+
+    await dispatch(PREVIEW_COMMANDS.START_SCENE, { payload: { kind: "spiral" } });
+
+    stop();
+    expect(heard).toEqual(["strip-1: lit", "strip-2: off", "hue: lit"]);
+    const { endedTestRun } = await dispatch<LightingRuntimeSnapshot>(LIGHTING_RUNTIME_COMMANDS.GET_LIGHTING_RUNTIME, {});
+    expect(endedTestRun).toBe(test.runId);
+    await dispatch(PREVIEW_COMMANDS.STOP_SCENE);
+    expect(says(lightRows())).toEqual(["strip-1: ready", "strip-2: off", "hue: ready"]);
+  });
+
   it("changes a strip by its id, leaves what is absent and clears what is null", async () => {
     open("two-strips");
     const update = (id: string, change: LightChange) =>
@@ -100,6 +128,15 @@ describe("the lights of a world", () => {
     expect(cleared.snapshot.lights[0]).toMatchObject({ name: "Desk" });
     expect((await update("shelf", { afterOff: "restore" })).status).toMatchObject({ code: "LIGHT_INVALID", details: "afterOff" });
     expect((await update("attic", {})).status.code).toBe("LIGHT_NOT_FOUND");
+  });
+
+  // A first layout, and a strip turned on by the user's own connect, are written by the window.
+  it("follows what a window saves", async () => {
+    const [strip, panel] = open("furnished");
+    const saved = getWorld().shellState.ledStrips as LedStrip[];
+    const ledStrips = saved.map((each) => ({ ...each, enabled: each.id === panel!.id }));
+    await dispatch(SHELL_COMMANDS.PATCH_SHELL_STATE, { patch: { set: { ledStrips }, remove: [], writerId: "main" } });
+    expect(lightRows().map(({ id, on }) => [id, on])).toEqual([[strip!.id, false], [panel!.id, true], ["hue", true]]);
   });
 
   it("tries a strip that did not start again, and forgets one", async () => {

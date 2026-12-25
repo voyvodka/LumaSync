@@ -1,6 +1,6 @@
 import { HUE_RUNTIME_STATES, type HueRuntimeState } from "@/shared/contracts/hue";
 
-import { selectHueStreamCode, selectHueStreamState, useHueHealth } from "./useHueHealth";
+import { selectHueStreamState, useHueHealth } from "./useHueHealth";
 
 export interface HueStreamHealthInput {
   /** The only input, deliberately a boolean rather than the target array. */
@@ -11,8 +11,6 @@ export interface HueStreamHealth {
   /** Last state the backend reported; `null` until the first answer, and
    * whenever Hue is not a selected output. */
   runtimeState: HueRuntimeState | null;
-  /** The code beside it, which says why a stream ended. */
-  code: string | null;
 }
 
 /**
@@ -52,6 +50,5 @@ export function isHueStreamDead(runtimeState: HueRuntimeState | null): boolean {
  */
 export function useHueStreamHealth({ hueTargetSelected }: HueStreamHealthInput): HueStreamHealth {
   const runtimeState = useHueHealth(selectHueStreamState);
-  const code = useHueHealth(selectHueStreamCode);
-  return hueTargetSelected ? { runtimeState, code } : { runtimeState: null, code: null };
+  return { runtimeState: hueTargetSelected ? runtimeState : null };
 }

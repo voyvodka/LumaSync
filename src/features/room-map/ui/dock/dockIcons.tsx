@@ -20,7 +20,6 @@ export function IconDuplicate() {
   );
 }
 
-/** A stack of rows: what is in the room. */
 export function IconTemplates() {
   return (
     <svg {...PROPS} aria-hidden="true">
@@ -30,6 +29,7 @@ export function IconTemplates() {
   );
 }
 
+/** A stack of rows: what is in the room. */
 export function IconObjects() {
   return (
     <svg {...PROPS} aria-hidden="true">

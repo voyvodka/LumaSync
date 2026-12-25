@@ -545,7 +545,7 @@ mod leave {
     use crate::commands::lighting_mode::{
         LightingModeConfig, LightingModeKind, Rig, RigSetup, SolidColorPayload, TEST_PORT as PORT,
     };
-    use crate::commands::wled_discovery::forget_wled_with;
+    use crate::commands::wled_discovery::disconnect_wled_with;
     use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
 
     const OTHER_PORT: &str = "COM-OTHER";
@@ -621,7 +621,7 @@ mod leave {
 
     // Black alone lasts only until the device goes back to its own effect.
     #[test]
-    fn forgetting_the_driven_wled_device_moves_onto_the_strip_and_switches_it_off() {
+    fn letting_go_of_the_driven_wled_device_moves_onto_the_strip_and_switches_it_off() {
         let rig = Rig::new(RigSetup {
             serial_connected: false,
             ..RigSetup::default()
@@ -631,9 +631,9 @@ mod leave {
         solid_on_usb(&rig);
         assert!(rig.state().drives_wled(wled().ip));
 
-        let result = block_on(forget_wled_with(&rig.handle(), "127.0.0.1"));
+        let result = block_on(disconnect_wled_with(&rig.handle(), "127.0.0.1"));
 
-        assert_eq!(result.status.code, "WLED_FORGET_OK");
+        assert_eq!(result.status.code, "WLED_DISCONNECT_OK");
         assert!(rig.state().drives_serial(PORT));
         assert!(rig.log.events().contains(&"wled:off:127.0.0.1".to_string()));
         assert!(rig
@@ -646,7 +646,7 @@ mod leave {
 
     // Switched off alone, a device in realtime mode shows its last frame until that times out.
     #[test]
-    fn forgetting_the_driven_wled_device_paints_it_black_first() {
+    fn letting_go_of_the_driven_wled_device_paints_it_black_first() {
         let device = std::net::UdpSocket::bind("127.0.0.1:0").expect("bind");
         device
             .set_read_timeout(Some(std::time::Duration::from_millis(500)))
@@ -668,9 +668,9 @@ mod leave {
         let (len, _) = device.recv_from(&mut datagram).expect("the Solid frame");
         assert!(datagram[2..len].iter().any(|byte| *byte != 0));
 
-        let result = block_on(forget_wled_with(&rig.handle(), "127.0.0.1"));
+        let result = block_on(disconnect_wled_with(&rig.handle(), "127.0.0.1"));
 
-        assert_eq!(result.status.code, "WLED_FORGET_OK");
+        assert_eq!(result.status.code, "WLED_DISCONNECT_OK");
         let (len, _) = device.recv_from(&mut datagram).expect("a black frame");
         assert_eq!(datagram[0], 2, "DRGB");
         assert!(
@@ -681,16 +681,16 @@ mod leave {
     }
 
     #[test]
-    fn forgetting_a_wled_device_nothing_drives_leaves_the_mode_alone() {
+    fn letting_go_of_a_wled_device_nothing_drives_leaves_the_mode_alone() {
         let rig = Rig::new(RigSetup::default());
         rig.set_serial_connected(true);
         rig.app.state::<LocalOutputRegistry>().wled_bound(wled());
         solid_on_usb(&rig);
         let applied = modes_applied(&rig);
 
-        let result = block_on(forget_wled_with(&rig.handle(), "127.0.0.1"));
+        let result = block_on(disconnect_wled_with(&rig.handle(), "127.0.0.1"));
 
-        assert_eq!(result.status.code, "WLED_FORGET_OK");
+        assert_eq!(result.status.code, "WLED_DISCONNECT_OK");
         assert_eq!(modes_applied(&rig), applied);
         assert!(!rig
             .log
