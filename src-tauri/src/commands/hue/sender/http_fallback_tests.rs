@@ -172,17 +172,18 @@ fn off_is_one_state_whatever_the_colour_and_the_slider_say() {
 struct RecordingSink {
     sent_at: Mutex<Vec<(Instant, String)>>,
     throttle_first_n: std::sync::atomic::AtomicUsize,
-    latency: Option<Duration>,
+    first_takes: Duration,
 }
 
 impl LightPutSink for RecordingSink {
     fn put_light(&self, light_id: &str, _x: f64, _y: f64, _dimming: f64) -> LightPutOutcome {
-        self.sent_at
-            .lock()
-            .unwrap()
-            .push((Instant::now(), light_id.to_string()));
-        if let Some(latency) = self.latency {
-            thread::sleep(latency);
+        let first = {
+            let mut sent = self.sent_at.lock().unwrap();
+            sent.push((Instant::now(), light_id.to_string()));
+            sent.len() == 1
+        };
+        if first {
+            thread::sleep(self.first_takes);
         }
         if self
             .throttle_first_n
@@ -393,26 +394,23 @@ fn http_fallback_loop_with_no_lights_still_observes_disconnect() {
 #[test]
 fn pacer_does_not_burst_to_catch_up_after_an_overrunning_request() {
     let channels = vec![channel_with_lights(0, &["a", "b", "c"])];
+    let overrun = Duration::from_millis(300);
     let sink = RecordingSink {
-        latency: Some(Duration::from_millis(120)),
+        first_takes: overrun,
         ..RecordingSink::default()
     };
-    // Five requests give four consecutive gaps to inspect, which is more
-    // than enough for a catch-up burst to show up in one of them.
-    let started = run_loop_under_load(&channels, 20, &sink, |s| s.timestamps().len() >= 5);
+    let budget = 20;
+    run_loop_under_load(&channels, budget, &sink, |s| s.timestamps().len() >= 5);
 
     let timestamps = sink.timestamps();
-    assert!(
-        timestamps.len() >= 3,
-        "expected the loop to keep sending, got {} requests",
-        timestamps.len()
-    );
-    assert_within_budget(started, &timestamps, 20);
-    for pair in timestamps.windows(2) {
-        let gap = pair[1].saturating_duration_since(pair[0]);
+    assert!(timestamps.len() >= 5, "got {} requests", timestamps.len());
+    let over = timestamps[0] + overrun;
+    for (slot, at) in timestamps[1..].iter().enumerate() {
+        let due = over + Duration::from_secs(1) / budget * slot as u32;
         assert!(
-            gap >= Duration::from_millis(110),
-            "catch-up burst detected: {gap:?} between consecutive requests"
+            *at >= due,
+            "catch-up burst detected: request {slot} after the overrun came {:?} early",
+            due - *at
         );
     }
 }

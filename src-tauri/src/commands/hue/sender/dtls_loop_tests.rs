@@ -588,47 +588,17 @@ fn a_blink_over_a_still_colour_ends_on_that_colour_and_keeps_the_floor() {
 /// when no frame waits would never start.
 #[test]
 fn a_blink_starts_while_frames_keep_coming() {
-    let channels = [bridge_channel(0)];
-    let packets: Packets = Arc::default();
-    let (sender, rx) = HueColorSender::with_mailbox(1);
-
-    thread::scope(|scope| {
-        let mut socket = TimedSocket(Arc::clone(&packets));
-        let (channels, rx) = (&channels, &rx);
-        scope.spawn(move || {
-            run_loop(
-                &mut socket,
-                rx,
-                channels,
-                Duration::from_secs(60),
-                FLOOR * 60,
-            )
-        });
-
-        sender.try_send(100, 0, 0, 1.0);
-        eventually("the first packet", || !packets.lock().unwrap().is_empty());
-        let (request, mut heard) = PulseRequest::new(vec![0]);
-        assert!(sender.put_pulse(request));
-        let mut red = 0u8;
-        let mut offered = 0;
-        let started = loop {
-            offered += 1;
-            red = red.wrapping_add(1);
-            // Always one on hand when the loop looks.
-            sender.try_send(red, 0, 0, 1.0);
-            match heard.try_recv() {
-                Ok(()) => break true,
-                Err(TryRecvError::Empty) if offered < 5_000 => {}
-                Err(_) => break false,
-            }
-            thread::sleep(Duration::from_millis(2));
-        };
-        drop(sender);
-        assert!(
-            started,
-            "the blink never started under a steady run of frames"
-        );
-    });
+    let ms = Duration::from_millis;
+    // Always one on hand when the loop looks.
+    let moving: Targets = (0..400u32)
+        .map(|n| (ms(5) * n, (n % 50) as f32 / 50.0, HueMotion::Snap))
+        .collect();
+    let (request, mut heard) = PulseRequest::new(vec![0]);
+    sent_with(moving, Some((ms(500), request)), ms(1_500));
+    assert!(
+        heard.try_recv().is_ok(),
+        "the blink never started under a steady run of frames"
+    );
 }
 
 /// A blink holds no sender handle, so a stop ends the loop at once, and
