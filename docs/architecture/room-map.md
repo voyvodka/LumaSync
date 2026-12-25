@@ -247,7 +247,7 @@ Delete, ⌘Z and the arrows work, and a selected piece or light is carried and t
 there that moved the sofa while turning the room was a layout change made by accident. Carrying and
 the strength of the lights' throws are asked of the face on screen rather than fixed when the view is
 built, because a parked view changes faces. What only the plan draws stays there — the
-walls' handles, a strip's ends and corners and image layers — so picking or adding an image opens the
+walls' handles and image layers — so picking or adding an image opens the
 plan for it once the file dialog returns one, and going back to 3D closes that card. A Hue zone is
 drawn in 3D as well (`scene/zoneBoxes.ts`): the zone being edited, or else the selected light's, as
 its whole cube in its colour, every edge drawn and the sides barely filled, over a solid outline of its
@@ -770,6 +770,47 @@ stays in its zone and everything stops at the walls. Only furniture turns. The T
 backlight with it (`backlightOf`, below), on the plan too, so moving the screen never leaves its
 backlight drawn as a stray line along the wall.
 
+**A picked strip is shaped in 3D by squares** (`model/stripDrag.ts`, `ui/stripShaping.ts`,
+`scene/stripHandles.ts`): one on each point, a smaller hollow one in the middle of each leg, which a corner
+is drawn out of. Every shape the plan can give a strip can be given here, by the mouse, a finger or the keys.
+
+- A square slides across the level its point stands at, and with ⇧ goes up and down along the upright plane
+  facing the camera. Either way goes on from where the other left it, so a corner is drawn out over a door's
+  foot and up to its top in one drag, which is one undo step. A point brought back where it was is none.
+- Moving one point leaves every height as it is drawn (`movePoint`). A strip with no height of its own hangs by
+  where its middle lies, skirting or floor, so one end pulled off the wall took the other down with it: where
+  that would happen the heights are written, by a drag, an arrow and the card's place fields alike.
+- It lands on a wall and level or plumb with the points beside it, within the reach a carry snaps at
+  (`snapReach`), and raised at their height or the floor. Both plan axes at once put it right over its
+  neighbour. ⌥, or snapping turned off, leaves it free. The tag beside it says its height as it rises and how
+  much of the tape is missing or over, which the card says only once it is let go.
+- **The strip is drawn as it goes, and nothing else is built.** `RoomScene.holdStrip` draws that one strip
+  anew with its pick box and its mark, over the room that stands; every edit of one strip takes the same way
+  (`redrawnStrip`), so a held arrow or a dragged height moves it at once, and the room is built when the edits
+  rest. Held, it is whole, the legs on a wall cut away too, since those are what is being shaped. The screen's
+  own strip is left out: its shape and glow are the screen's.
+- A square is 12 px in a 32 px target, 44 px for a finger, at any zoom. **Along the tape it takes no more than a
+  sixth of its leg** (`onBareTape`), so a third of every leg is left to carry the strip by: in the first window a
+  shelf's boards are 60 to 70 px, and their squares took every press. A leg under 96 px on screen has none in its
+  middle, which is asked again as the room turns as well as zooms, nor has a strip with eight corners. The
+  pointer says which is which: a copy cursor on a hollow square, a hand on the tape and a point. Of squares on one spot of the screen a press takes the picked
+  one, else the highest, and a click goes on to the next, as on the plan: looked at from right above, a door's
+  foot and top are one spot.
+- A click picks the point, for the card's height, the arrows, Page Up and Page Down, which raise and lower it as
+  the arrows move it, and Delete. One on a hollow square does nothing: a
+  corner on a straight run would change nothing to be seen. A double-click still brings the camera there.
+- The squares are a small scene of their own drawn after the glow. In the room's scene they lay under the
+  strip's own halo, and the picked one's amber came out pink beside a violet tape. While
+  one is held the others' hollow squares are away and its tag is drawn over the rest.
+- The camera stays where it is when a strip is picked to be shaped, unlike for a light: come close to, the top
+  of the door it was to go round was off the picture.
+- A locked strip, one in a group and the one behind the screen show none.
+- Another strip picked, or the room changed by another writer, while a square is held puts it back and writes
+  nothing.
+- **The walls grow to a point put over them** (`standFrom`): they stand over the highest strip on them, and the
+  room built with the point there had them taller at once, which read as the camera moving. What hangs on a wall
+  that only grows stays drawn.
+
 **In 3D nothing that may not move is lifted.** A drag on a locked selection turns the room, as one on
 anything else does, and a locked screen stays standing when its desk is carried from under it. Both
 used to follow the pointer and jump back when the landing refused them. A refusal only the landing can
@@ -1016,14 +1057,29 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
     corner out there, "Remove this corner" and Delete do. A point is picked on a strip that is picked
     already. While one is, the card's height is that point's, Delete takes the corner and leaves an end
     alone, and Escape goes back to the strip. In a group no point is picked, since the keys are the group's.
-    The arrows and the two place fields move it, exactly, where a drag snaps level with its neighbours; Enter goes into the strip and on to its next point, ⇧ back. The 3D
-    room marks no point yet, so none is picked there, and "Add a corner" is only under "More": the new corner
-    changes nothing to be seen in the room. A corner brought within 6 cm of its neighbour lands on it, or the
+    The arrows and the two place fields move it, exactly, where a drag snaps level with its neighbours; Enter goes into the strip and on to its next point, ⇧ back. All of it
+    holds in the 3D room, whose squares are above. A corner brought within 6 cm of its neighbour lands on it, or the
     run between them would lean.
   - "Add a corner" goes on from the picked point (`continueStrip`). From the end, the end becomes the corner
     and a new end runs 30 cm on inside the room's outline, or back, taken hold of: up a shelf's side and
     back along the next board has both points on one spot of the plan, where the button bent the lower run
     instead.
+  - **One press lays a strip round what it lies at** (`stripAround`): up, over and down beside a door's frame,
+    along a desk's front and back by its sides, to and fro along a bookshelf's boards. Four drags for a door
+    were too many. It is the card's main button within 40 cm of one, where "Onto the wall" would be, which then
+    waits under "More"; of several, the one the strip lies along best, never two. A strip already shaped has it
+    under "More", as has one on its wall that is not connected yet, whose main button is the connection; one laid
+    so has none. It writes ordinary points, so each can be moved after, and one undo
+    takes it back.
+    - The points come from the piece's own size as the 3D room builds it (`deskPlan`, `shelfPlan`,
+      `DOOR_CASING_M`), never from the tape: the card says what is missing or over.
+    - It starts from the end the strip's start is nearer, so the cable stays on its side.
+    - Nothing is laid outside the room or through another piece (`takenBy`): a desk's side at a wall, or with a
+      cabinet as high as its top flush beside it, is left out; a door in a corner, or with a piece close beside its
+      frame, has its tape on the frame there, and one with a piece over the frame gets no offer; nor does a shelf
+      facing a wall.
+    - A corner desk's hollow takes three points and a curved front five, 1 cm out, so the tape shows all along.
+      A shelf takes its lowest five boards, all eight corners reach.
   - The plan cuts doors and windows out of their walls over the strips, so a strip is drawn a second time
     over those gaps alone (`wallOpenings`): the run across a door is where its second corner is put.
 - **Editor shortcuts stand aside for form fields.** The editor root owns Delete/Backspace, Cmd+Z,

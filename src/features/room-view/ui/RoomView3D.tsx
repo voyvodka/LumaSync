@@ -3,7 +3,7 @@
 import { hueToMetres, metresToHue, moveHueChannelToWorld, planMetresToHue } from "@/features/room-map/model/hueChannelPosition";
 import { lightHeightMetres, pieceUnder, seatMovedLight, SITTING_METRES } from "@/features/room-map/model/lightSeat";
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
-import { hueChannelObjectId, parseObjectId } from "@/features/room-map/model/objectId";
+import { hueChannelObjectId, parseObjectId, usbStripObjectId } from "@/features/room-map/model/objectId";
 import { anchorWallItem, wallFacing } from "@/features/room-map/model/roomStructures";
 import { picturesUpTo } from "@/features/room-map/model/wallItems";
 import { bottomKeptCenterZ } from "@/features/room-map/model/zoneCube";
@@ -38,7 +38,7 @@ import {
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
-import { type FurniturePlacement, type HueChannelPlacement, type HueZone, type RoomMapConfig, resolveHueFacing } from "@/shared/contracts/roomMap";
+import { type FurniturePlacement, type HueChannelPlacement, type HueZone, type RoomMapConfig, resolveHueFacing, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import type { LedStrip } from "@/shared/contracts/strips";
 
 import { LAMP_COLOURS } from "../model/lampColours";
@@ -50,6 +50,7 @@ import { lightPickHalf, type PickKind, pickObject } from "../model/picking";
 import { classifyFurniture, type FurnitureModel } from "../model/furnitureModel";
 import { pieceNudge } from "../model/pieceNudge";
 import { hueChannelScenePoint, roomToScene, tvMountHeight } from "../model/roomSpace";
+import { redrawnStrip } from "../model/stripDrag";
 import { planMorph } from "../model/templateMorph";
 import { GRIP_CURSOR, gripAt, insideRect, moveZoneRect, type PlanPoint, sameRect, sceneToPlan, zoneAtFloor, zoneGrips } from "../model/zoneGesture";
 import { usePreference } from "@/features/persistence/preferences";
@@ -75,6 +76,7 @@ import { floorBand, floorLift } from "./scene/selection";
 import { createFrameWatch } from "./frameWatch";
 import styles from "./RoomView3D.module.css";
 import { type StandingSpot, standingSpot } from "./standingSpot";
+import { createStripShaping, type ShapedStrip } from "./stripShaping";
 
 /** How the room is drawn. Lean is for a computer that cannot turn the full one: no glow, no fallen
  *  shadows, plain shading, no smoothed edges, fewer pixels on a dense screen, and a little more light
@@ -147,6 +149,8 @@ interface RoomView extends RoomDropTarget {
   show(config: RoomMapConfig, by: DrawnBy, morph?: boolean): void;
   select(objectId: string | null): void;
   zones(marks: ZoneMarks | null): void;
+  /** Brings out the squares a strip is shaped by; null puts them away. */
+  shape(strip: ShapedStrip | null): void;
   /** Called once the room that answers a landing has been handed over: one that changed nothing puts
    *  the piece or zone back. */
   landed(): void;
@@ -184,8 +188,10 @@ export interface Snapping {
   on: boolean;
   symmetric: string;
   seat: (metres: number) => string;
+  /** How high a strip's point is while it is raised, and by how much the tape misses its run, or less than 0 is over. */
+  strip: (height: number | null, missing: number | null) => string;
 }
-const NO_SNAPPING: Snapping = { on: false, symmetric: "", seat: () => "" };
+const NO_SNAPPING: Snapping = { on: false, symmetric: "", seat: () => "", strip: () => "" };
 /** The frame of a piece being carried: the app's amber. */
 const CARRY_COLOUR = 0xffb020;
 const REFUSED_COLOUR = 0xff5a4f;
@@ -337,7 +343,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     let drewAt = 0;
     // At rest, with nothing in the hand and the camera not lent to a light it has to come back from.
     const lighten = () => {
-      if (slow && !closed && !away && frame === 0 && !press && !handling && !carry && !zoneDrag && !lent && !home) handlers.slow();
+      if (slow && !closed && !away && frame === 0 && !press && !handling && !carry && !zoneDrag && !shaping.held() && !lent && !home) handlers.slow();
     };
     // The frame after a drawn one, drawn or not, says how long that one took on the screen, which the
     // time spent here does not: without a GPU the drawing is done elsewhere.
@@ -361,12 +367,14 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       pixelsPerMetre = host.clientHeight / ((camera.top - camera.bottom) / camera.zoom);
       room.setPixelsPerMetre(pixelsPerMetre);
       room.faceCamera(camera.quaternion, camera);
+      shaping.frame(pixelsPerMetre);
       if (carry?.guides) {
         carry.guides.setPixelsPerMetre(pixelsPerMetre);
         carry.guides.orient(camera.quaternion);
       }
       if (bloom) bloom.render(room.scene, camera);
       else renderer.render(room.scene, camera);
+      shaping.drawOver(renderer);
       disposeReplaced();
       handlers.spot()?.(spotOf(selected));
       if (!shown) {
@@ -531,7 +539,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     };
     const focusOn = (objectId: string | null, previous: string | null) => {
       if (!room || objectId === previous) return;
-      const item = objectId ? room.pickables.find((p) => p.id === objectId && STICKS.has(p.kind)) : undefined;
+      // A strip to be shaped is a piece to be carried: come close to, the door its run goes round was off the picture.
+      const item = objectId ? room.pickables.find((p) => p.id === objectId && STICKS.has(p.kind) && !(p.line && handlers.carries())) : undefined;
       if (!item) {
         // A piece picked to be carried leaves the camera where it is, unless the dock hides it; only a
         // cleared pick goes back.
@@ -690,7 +699,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       "keydown",
       (event) => {
         const turns = carry && pressedLetter(event) === "r";
-        if (!turns && (event.key !== "Escape" || (!carry && !zoneDrag))) return;
+        if (!turns && (event.key !== "Escape" || (!carry && !zoneDrag && !shaping.held()))) return;
         event.preventDefault();
         event.stopPropagation();
         if (turns) {
@@ -702,12 +711,15 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         press = null;
         drop(false);
         dropZone(false);
+        dropPoint(false);
       },
       { signal: listening.signal, capture: true },
     );
     on(
       "pointerdown",
       (event) => {
+        // A second finger, while the first one holds a square.
+        if (shaping.held()) return;
         // A Mac's Ctrl+click is its right-click, and comes as the left button; its drag moves the view too.
         const aside = event.button === 2 || (IS_MAC && event.button === 0 && event.ctrlKey);
         press = event.button === 0 && !aside ? { x: event.clientX, y: event.clientY, id: event.pointerId } : null;
@@ -717,6 +729,13 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         endMorph();
         settleNow();
         if (!room) return;
+        if (handlers.carries() && shaping.press({ x: event.clientX, y: event.clientY }, rayAt(event.clientX, event.clientY), event.pointerType === "touch")) {
+          orbit.enabled = false;
+          stopMove();
+          canvas.setPointerCapture(event.pointerId);
+          request();
+          return;
+        }
         const held = zoneUnder(event.clientX, event.clientY);
         if (held) {
           zoneDrag = {
@@ -803,7 +822,23 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     on(
       "pointermove",
       (event) => {
+        if (shaping.held()) {
+          if (!press || event.pointerId !== press.id) return;
+          if (!shapingMoved && Math.hypot(event.clientX - press.x, event.clientY - press.y) <= CLICK_SLOP_PX) return;
+          shapingMoved = true;
+          shaping.move(rayAt(event.clientX, event.clientY), event.shiftKey, event.altKey);
+          canvas.style.cursor = event.shiftKey ? "ns-resize" : "grabbing";
+          request();
+          return;
+        }
         if (!carry && !press && room) {
+          const square = hoverSquare({ x: event.clientX, y: event.clientY });
+          if (square) {
+            handlers.hover(null, 0, 0);
+            // The one in the middle of a leg makes a corner, where the tape beside it carries the strip.
+            canvas.style.cursor = square === "leg" ? "copy" : "grab";
+            return;
+          }
           const ray = rayAt(event.clientX, event.clientY);
           const lit = room.pickables.filter((p) => p.kind === "light" || p.kind === "tv");
           handlers.hover(pickObject(ray, lit, lightPickHalf(pixelsPerMetre)), event.clientX, event.clientY);
@@ -1013,7 +1048,10 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       if (!room) return;
       c.lifted = room.lift(c.id);
       // The mark stays where the piece was built; the frame marks it while it is carried.
-      if (c.lifted) room.select(null);
+      if (c.lifted) {
+        room.select(null);
+        shaping.hide();
+      }
     };
     const drop = (commit: boolean) => {
       const c = carry;
@@ -1035,6 +1073,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         if (!c.lifted) return;
         c.lifted.restore();
         room?.select(selected);
+        shaping.sync();
         renderer.shadowMap.needsUpdate = shadows;
       };
       if (landed && c.lifted) {
@@ -1052,6 +1091,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     on(
       "pointerup",
       (event) => {
+        if (shaping.held() && event.pointerId !== press?.id) return;
         const start = press;
         const aside = asidePress;
         press = null;
@@ -1063,7 +1103,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
           if (hit) handlers.menu(hit, event.clientX, event.clientY);
           return;
         }
-        if (dropZone(true) || drop(true)) return;
+        if (dropPoint(true) || dropZone(true) || drop(true)) return;
         if (!start || start.id !== event.pointerId || !room) return;
         if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > CLICK_SLOP_PX) return;
         const ray = rayAt(event.clientX, event.clientY);
@@ -1075,14 +1115,19 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         else handlers.pick(hit);
       },
     );
-    on("pointerleave", () => handlers.hover(null, 0, 0));
+    on("pointerleave", () => {
+      handlers.hover(null, 0, 0);
+      hoverSquare(null);
+    });
     on(
       "pointercancel",
-      () => {
+      (event) => {
+        if (shaping.held() && event.pointerId !== press?.id) return;
         press = null;
         asidePress = null;
         drop(false);
         dropZone(false);
+        dropPoint(false);
       },
     );
     // A double-click looks at what it lands on: the room turns about that point and comes closer.
@@ -1101,6 +1146,43 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         });
       },
     );
+
+    let shapingMoved = false;
+    let shapedId: string | undefined;
+    const shaping = createStripShaping({
+      camera,
+      canvas,
+      room: () => room,
+      config: () => shownConfig,
+      onLevel(ray, y) {
+        floor.constant = -y;
+        return ray.intersectPlane(floor, onFloor);
+      },
+      onUpright: (ray, at) => (hitUpright(ray, at) ? onUpright.y : null),
+      metresPerPx: metresPerPxAt,
+      snaps: () => handlers.snapping().on,
+      tag: (height, missing) => handlers.snapping().strip(height, missing),
+      land: (strip) => handlers.changeStrip(strip),
+      pick: (stripId, point, of) => handlers.pickPoint(stripId, point, of),
+    });
+    closeHooks.push(shaping.dispose);
+    const hoverSquare = (at: { x: number; y: number } | null) => {
+      if (!handlers.carries()) return null;
+      const { over, changed } = shaping.hover(at);
+      if (changed) request();
+      return over;
+    };
+    /** True once a square was held, moved or not. */
+    const dropPoint = (commit: boolean) => {
+      const end = shaping.drop(commit);
+      if (!end) return false;
+      shapingMoved = false;
+      orbit.enabled = true;
+      canvas.style.cursor = "";
+      if (end.landed) undoLanding = shaping.putBack;
+      request();
+      return true;
+    };
 
     const fit = () => {
       const { width, height } = host.getBoundingClientRect();
@@ -1136,6 +1218,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     let nudged: { id: string; lifted: LiftedPiece; dx: number; dz: number } | null = null;
     let settle: ReturnType<typeof setTimeout> | null = null;
     let morphNext = false;
+    /** The strip drawn anew in the room that stands, which waits to be built again with it. */
+    let redrawn: string | null = null;
     const holding = new Scene();
     let morph: Morph | null = null;
     let morphFrame = 0;
@@ -1189,8 +1273,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         });
         return;
       }
-      if (room && builtConfig && sameBy && !carry && !morphNext) {
-        const nudge = pieceNudge(builtConfig, config);
+      if (room && builtConfig && sameBy && !carry && !shaping.held() && !morphNext) {
+        const nudge = redrawn === null ? pieceNudge(builtConfig, config) : null;
         // A gliding piece is already lifted out; lifting it again would copy its emptied spans.
         if (nudge) endMorph();
         const lifted = nudge ? (nudged?.id === nudge.objectId ? nudged.lifted : room.lift(nudge.objectId, false)) : null;
@@ -1200,7 +1284,18 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
           const shape = nudge.reshape;
           lifted.reshape(shape?.scaleX ?? 1, shape?.scaleY ?? 1, shape?.aboutY ?? 0, shape?.raise ?? 0);
           if (selected === nudge.objectId) room.shiftMark(nudge.dx, nudge.dy);
+          shaping.sync();
           redraw();
+          settleLater();
+          return;
+        }
+        const strip = nudge || nudged ? null : redrawnStrip(builtConfig, config);
+        if (strip && (redrawn === null || redrawn === strip.stripId)) {
+          endMorph();
+          redrawn = strip.stripId;
+          room.holdStrip(usbStripObjectId(strip.stripId), strip);
+          shaping.sync();
+          request();
           settleLater();
           return;
         }
@@ -1222,12 +1317,16 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       morphNext = false;
       builtConfig = config;
       // Rebuilt by another writer mid-carry: put the piece down first, while its buffers still exist.
-      if (carry || zoneDrag) {
+      if (carry || zoneDrag || shaping.held()) {
         press = null;
         drop(false);
         dropZone(false);
+        dropPoint(false);
       }
+      redrawn = null;
       const first = room === null;
+      const stood = room?.standing;
+      const sameSize = roomKey(config) === shownRoom;
       const leaving: LiftedPiece[] = [];
       if (room) {
         detachDrop();
@@ -1250,6 +1349,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       if (first || roomKey(config) !== shownRoom) orbit.target.copy(room.target);
       room.select(selected);
       room.markZones(zoneMarks);
+      shaping.sync();
       paintMood();
       if (first) {
         const kept = sessionCamera;
@@ -1281,6 +1381,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       }
       // A new scene's walls stand where the camera already cuts them, rather than easing down on its first frame.
       cut(room);
+      // Over a strip's point or a window put higher they grow from where they stood: at once, the view seemed to jump.
+      if (stood && sameSize && !plan) room.standFrom(stood);
       if (plan) {
         const current = room;
         for (const lifted of leaving) lifted.rehome(current.scene);
@@ -1527,6 +1629,16 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         }
         if (ready) focusOn(objectId, previous);
       },
+      shape(strip) {
+        // Another strip picked under the pointer: the square held goes back, and the view turns again.
+        if (shaping.held() && strip?.stripId !== shapedId) {
+          press = null;
+          dropPoint(false);
+        }
+        shapedId = strip?.stripId;
+        shaping.shape(strip);
+        request();
+      },
       zones(marks) {
         zoneMarks = marks;
         if (room?.markZones(marks)) request();
@@ -1552,6 +1664,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         press = null;
         drop(false);
         dropZone(false);
+        dropPoint(false);
+        shaping.shape(null);
         handlers.hover(null, 0, 0);
         observer?.disconnect();
         if (frame !== 0) cancelAnimationFrame(frame);
@@ -1610,6 +1724,8 @@ interface Handlers {
   move: MovePiece;
   pickZone: ZoneEdit["pick"];
   changeZone: ZoneEdit["change"];
+  changeStrip: (strip: UsbStripPlacement) => boolean;
+  pickPoint: (stripId: string, point: number, of: number) => void;
   hover: (objectId: string | null, clientX: number, clientY: number) => void;
   menu: (objectId: string, clientX: number, clientY: number) => void;
   drawn: () => void;
@@ -1631,6 +1747,8 @@ const IDLE: Handlers = {
   move: () => false,
   pickZone: () => {},
   changeZone: () => false,
+  changeStrip: () => false,
+  pickPoint: () => {},
   hover: () => {},
   menu: () => {},
   drawn: () => {},
@@ -1721,6 +1839,12 @@ export interface RoomView3DProps {
   onPickZone?: ZoneEdit["pick"];
   /** The zone that is the selection let go carried or resized; false or an unchanged `config` puts it back. */
   onChangeZone?: ZoneEdit["change"];
+  /** The strip that is the selection, with its squares out to shape it by. */
+  shaped?: ShapedStrip | null;
+  /** It let go in another shape; false or an unchanged `config` puts it back. */
+  onChangeStrip?: (strip: UsbStripPlacement) => boolean;
+  /** A square clicked, or dragged and let go: the point it is on, and the strip's last one then. */
+  onPickPoint?: (stripId: string, point: number, of: number) => void;
   onHover?: (objectId: string | null, clientX: number, clientY: number) => void;
   /** No view could be drawn — no WebGL context, or the scene failed to build. */
   onFail: (error: unknown) => void;
@@ -1737,7 +1861,7 @@ export interface RoomView3DProps {
 }
 
 export default function RoomView3D(props: RoomView3DProps) {
-  const { config, lampFamilies = NO_FAMILIES, strips = NO_STRIPS, label, selectedId = null, zones = null, bottomInset = 0, topInset = 0, cameraCommand, mood, dropRef, morphKey } = props;
+  const { config, lampFamilies = NO_FAMILIES, strips = NO_STRIPS, label, selectedId = null, zones = null, shaped = null, bottomInset = 0, topInset = 0, cameraCommand, mood, dropRef, morphKey } = props;
   const shownMorph = useRef(morphKey);
   // Set in the same batch as the edit a landing makes, so the render that carries its room carries this.
   const [landings, setLandings] = useState(0);
@@ -1753,6 +1877,13 @@ export default function RoomView3D(props: RoomView3DProps) {
     on: snapOn,
     symmetric: t("roomMap:alignGuide.symmetric"),
     seat: (height) => t("roomMap:alignGuide.seat", { metres: formatNumber(height, 2) }),
+    strip: (height, missing) =>
+      [
+        height === null ? null : t("roomMap:alignGuide.height", { metres: formatNumber(height, 2) }),
+        missing === null ? null : t(missing > 0 ? "roomMap:inspector.usbTapeShort" : "roomMap:inspector.usbTapeOver", { metres: formatNumber(Math.abs(missing), 2) }),
+      ]
+        .filter(Boolean)
+        .join(" · "),
   };
 
   useEffect(() => {
@@ -1768,6 +1899,8 @@ export default function RoomView3D(props: RoomView3DProps) {
       move: (...at) => landing(latest.current.onMovePiece?.(...at) ?? false),
       pickZone: (zoneId) => latest.current.onPickZone?.(zoneId),
       changeZone: (...edit) => landing(latest.current.onChangeZone?.(...edit) ?? false),
+      changeStrip: (strip) => landing(latest.current.onChangeStrip?.(strip) ?? false),
+      pickPoint: (...at) => latest.current.onPickPoint?.(...at),
       hover: (...at) => latest.current.onHover?.(...at),
       menu: (...at) => latest.current.onMenu?.(...at),
       drawn: () => latest.current.onDrawn?.(),
@@ -1782,6 +1915,7 @@ export default function RoomView3D(props: RoomView3DProps) {
       viewRef.current = view;
       view.select(latest.current.selectedId ?? null);
       view.zones(latest.current.zones ?? null);
+      view.shape(latest.current.shaped ?? null);
       if (latest.current.mood) view.setMood(latest.current.mood);
     };
     let kept = unpark(host, mine);
@@ -1884,6 +2018,11 @@ export default function RoomView3D(props: RoomView3DProps) {
   useEffect(() => {
     viewRef.current?.zones(zones);
   }, [zones]);
+
+  // After `show`: a point is numbered in the strip as that room has it.
+  useEffect(() => {
+    viewRef.current?.shape(shaped);
+  }, [shaped]);
 
   return <div ref={hostRef} role="img" aria-label={label} className={`absolute inset-0 ${styles.host}`} />;
 }

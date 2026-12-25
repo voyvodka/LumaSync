@@ -95,6 +95,9 @@ export function wallOpenings(config: Pick<RoomMapConfig, "structures" | "footpri
   });
 }
 
+/** How wide the frame round a door is, outside its opening. */
+export const DOOR_CASING_M = 0.05;
+
 /** How what hangs on it is turned, as a piece's `rotation` in radians: along the wall its x, into the room its z. */
 export const wallFacing = ({ alongX, inward }: Pick<WallAnchor, "alongX" | "inward">): number => ((alongX ? 1 - inward : 2 + inward) * Math.PI) / 2;
 

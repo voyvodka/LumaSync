@@ -35,7 +35,7 @@ export const cardActions = () => ({
   onRenameHueZone: vi.fn<CardActions["onRenameHueZone"]>(),
   onDeleteHueZone: vi.fn<CardActions["onDeleteHueZone"]>(),
   onAssignChannelToZone: vi.fn<CardActions["onAssignChannelToZone"]>(),
-  onPickStripPoint: vi.fn<NonNullable<CardActions["onPickStripPoint"]>>(),
+  onPickStripPoint: vi.fn<CardActions["onPickStripPoint"]>(),
   onManageUsb: vi.fn<NonNullable<CardActions["onManageUsb"]>>(),
   onOpenLedSetup: vi.fn<NonNullable<CardActions["onOpenLedSetup"]>>(),
 });

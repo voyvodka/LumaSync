@@ -12,6 +12,7 @@ import {
   Color,
   DoubleSide,
   EdgesGeometry,
+  Group,
   InstancedMesh,
   Light,
   LineBasicMaterial,
@@ -39,6 +40,7 @@ import {
   resolveHueFixture,
   resolveRoomFootprint,
   resolveRoomSurfaces,
+  type UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
 
 import { coveredRects, deskOutline, deskPlan } from "../model/deskPlan";
@@ -66,7 +68,7 @@ import { buildSelectionMark } from "./scene/selection";
 import { type Beams, buildBeams } from "./scene/beams";
 import { buildZoneBoxes, type ZoneLight } from "./scene/zoneBoxes";
 import type { LedTape } from "./scene/ledTape";
-import { drawStrip, STRIP_GLOW, stripsTop } from "./scene/strips";
+import { type DrawnStrip, drawStrip, STRIP_GLOW, stripPaint, stripsTop } from "./scene/strips";
 
 /** The carried light's amber, so a dock drag reads as the same gesture. */
 const HELD_LIGHT = 0xffb020;
@@ -164,6 +166,10 @@ const glowHalf = ({ radii: [x, y, z] }: LampGlow): [number, number, number] => [
 
 export interface RoomScene {
   scene: Scene;
+  /** How high its walls stand where none is cut away. */
+  standing: number;
+  /** Starts those walls at `height`, for `cutWalls` to ease them to where they stand. */
+  standFrom(height: number): void;
   /** Lowers the walls standing between the camera and the room, eased over `dtMs` since the last
    *  call (omitted: at once); true when anything changed. */
   cutWalls(cameraDirection: Vector3, dtMs?: number): boolean;
@@ -184,6 +190,9 @@ export interface RoomScene {
    *  shows it, and its throw turned to `facing` (degrees) when one is held; null hides the box and
    *  puts the throw back. The lamp moves when the room is built again. */
   holdLight(objectId: string, at: ScenePoint | null, facing?: number): boolean;
+  /** Draws a strip as `strip` has it, its box and its mark with it, over the room as it was built; null
+   *  puts back the one it was built with. Whole, the runs on a wall cut away too: it is being shaped. */
+  holdStrip(objectId: string, strip: UsbStripPlacement | null): void;
   /** Draws which way each one-sided Hue light throws (`scene/beams.ts`), at View's strength for 0
    *  and Edit's for 1; none until asked. */
   setThrows(editing: number): void;
@@ -381,6 +390,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   const stripMaterials: MeshBasicMaterial[] = [];
   const tapes: LedTape[] = [];
   const backlight = backlightOf(config)?.strip;
+  const drawnStrips = new Map<string, { drawn: DrawnStrip; pickable: Pickable }>();
   /** What of the strips lies on each wall, by edge index. */
   const onWall = new Map<number, { objects: Object3D[]; picks: { hidden?: boolean }[] }>();
   for (const strip of config.usbStrips) {
@@ -398,6 +408,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     liftable(id, drawn.pivot.x, drawn.pivot.z).extras.push(...drawn.objects);
     const pickable: Pickable = { id, kind: "light", ...drawn.pick, line: true, rises: true };
     pickables.push(pickable);
+    drawnStrips.set(id, { drawn, pickable });
     for (const { wall, leg, top, objects } of drawn.onWalls) {
       if (top <= WALL_CUT_HEIGHT) continue;
       const edge = edges.findIndex((e) => {
@@ -580,6 +591,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   const glass = new Color();
   const outside = new Color();
   const hsl = { h: 0, s: 0, l: 0 };
+  let paintStrip = (_material: MeshBasicMaterial, _i: number): void => {};
   const setMood = (lampColour: number | null, { level, ambient, strip, daylight }: MoodLevels, palette?: readonly number[]) => {
     const middle = lampLit ? rigs.dusk : evening;
     if (daylight <= DUSK_AT) lerpRig(unlit, rigs.night, middle, daylight / DUSK_AT);
@@ -614,11 +626,32 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     (materials.get("pane") as MeshBasicMaterial | undefined)?.color.copy(outside);
     // By the strip's level: Ambilight keeps the lamps at a fifth, which left the picture all but gone.
     screen?.paint(lampColour, strip, palette, filmShare({ level, strip }), glass.copy(unlit.sky).multiplyScalar(unlit.hemi));
-    stripMaterials.forEach((material, i) =>
-      material.color.set(paletteColour(palette, i + 1) ?? lampColour ?? STRIP_GLOW).lerp(UNLIT_STRIP, 1 - strip),
-    );
+    paintStrip = (material, i) => material.color.set(paletteColour(palette, i + 1) ?? lampColour ?? STRIP_GLOW).lerp(UNLIT_STRIP, 1 - strip);
+    stripMaterials.forEach(paintStrip);
   };
   setMood(null, { level: 1, ambient: 1, strip: 1, daylight: DUSK_AT });
+
+  // What a held strip was built as, out of sight but in the scene, which frees it.
+  const aside = new Group();
+  aside.visible = false;
+  scene.add(aside);
+  let held: { id: string; group: Group; tapes: LedTape[]; was: Pickable | null; lit: MeshBasicMaterial } | null = null;
+  const letGo = () => {
+    if (!held) return;
+    const { id, group, was, lit } = held;
+    held = null;
+    group.removeFromParent();
+    freeObjects(group, stripMaterials);
+    if (!was) {
+      stripMaterials.splice(stripMaterials.indexOf(lit), 1);
+      lit.dispose();
+    }
+    const at = pickables.findIndex((p) => p.id === id);
+    if (was) Object.assign(pickables[at]!, { legs: undefined }, was);
+    else if (at >= 0) pickables.splice(at, 1);
+    const own = drawnStrips.get(id);
+    if (own) scene.add(...own.drawn.objects);
+  };
 
   return {
     scene,
@@ -660,6 +693,35 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       heldLight.visible = true;
       return true;
     },
+    holdStrip(objectId, strip) {
+      if (held?.id !== objectId || strip === null) letGo();
+      if (strip === null) {
+        mark.refresh();
+        return;
+      }
+      const own = drawnStrips.get(objectId);
+      if (!held) {
+        if (own) aside.add(...own.drawn.objects);
+        // One too short to be drawn before has no colour of its own yet.
+        const lit = own?.drawn.lit ?? stripPaint();
+        if (!own) {
+          paintStrip(lit, stripMaterials.length);
+          stripMaterials.push(lit);
+        }
+        held = { id: objectId, group: new Group(), tapes: [], was: own ? { ...own.pickable } : null, lit };
+        scene.add(held.group);
+      }
+      freeObjects(held.group, stripMaterials);
+      const drawn = drawStrip(strip, config, models, held.lit);
+      held.tapes = drawn?.tapes ?? [];
+      if (!drawn) return;
+      held.group.add(...drawn.objects);
+      const box = { legs: undefined, ...drawn.pick, hidden: false };
+      const pickable = pickables.find((p) => p.id === objectId);
+      if (pickable) Object.assign(pickable, box);
+      else pickables.push({ id: objectId, kind: "light", ...box, line: true, rises: true });
+      mark.refresh();
+    },
     setThrows(editing) {
       if (!throws) {
         throws = buildBeams(lamps.slice(0, hueLamps), { w: W, d: D, h: H });
@@ -695,6 +757,10 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     target: new Vector3(0, H * 0.3, 0),
     radius: Math.hypot(W, D, H) / 2,
     settling: () => settling,
+    standing,
+    standFrom(height) {
+      for (const { mesh } of [...walls, ...columns]) if (mesh.scale.y === standing) mesh.scale.y = height;
+    },
     cutWalls(direction: Vector3, dtMs = Number.POSITIVE_INFINITY) {
       let changed = false;
       settling = false;
@@ -717,7 +783,8 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
         }
         // What is on its face goes as it starts down and comes back once it stands again: drawn on a
         // moving wall, it floated over the wall's top.
-        const lowered = isCut || height < standing;
+        // One that only grows to a new height keeps what hangs on it.
+        const lowered = isCut || (wall.lowered && height < standing);
         if (wall.lowered !== lowered) {
           wall.lowered = lowered;
           items?.(lowered);
@@ -751,6 +818,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       mark.setPixelsPerMetre(ppm);
       zoneBoxes.setPixelsPerMetre(ppm);
       for (const tape of tapes) tape.setPixelsPerMetre(ppm);
+      for (const tape of held?.tapes ?? []) tape.setPixelsPerMetre(ppm);
       screen?.rim?.setPixelsPerMetre(ppm);
     },
   };
@@ -759,8 +827,13 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
 /** Frees every geometry, material, texture, instance buffer and shadow map the scene holds; the
  *  renderer is the caller's. */
 export function disposeScene(scene: Scene): void {
-  const seen = new Set<object>();
-  scene.traverse((object) => {
+  freeObjects(scene);
+}
+
+/** The same for one part of a scene, all but the materials in `kept`, which the rest of it still draws with. */
+function freeObjects(root: Object3D, kept: readonly Material[] = []): void {
+  const seen = new Set<object>(kept);
+  root.traverse((object) => {
     if (object instanceof InstancedMesh || object instanceof Light) object.dispose();
     const mesh = object as Mesh;
     if (mesh.geometry && !seen.has(mesh.geometry)) {
@@ -779,5 +852,5 @@ export function disposeScene(scene: Scene): void {
       material.dispose();
     }
   });
-  scene.clear();
+  root.clear();
 }

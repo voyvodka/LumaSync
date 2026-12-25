@@ -21,6 +21,7 @@ import {
   wardrobeDoors,
 } from "../../model/furnitureModel";
 import { coveredRects, deskPlan } from "../../model/deskPlan";
+import { SHELF_BOARD, SHELF_WALL, shelfPlan } from "../../model/shelfPlan";
 import { KIT, shade } from "./accentKit";
 import type * as Accents from "./accents";
 import { PALETTE } from "./palette";
@@ -617,20 +618,18 @@ const BOOK_COLOURS = [0xb4513e, 0x3f679a, 0xd8c9a8, 0x5d7d52, 0xc49a3c, 0x7b4f6e
 
 /** Open shelving: runs of books, some lying in a pile, and the odd vase, drawn from the piece's seed. */
 function bookshelf(w: number, d: number, height: number, rand: () => number, f: Finish): Part[] {
-  const t = 0.022;
-  const h = clamp(height, 0.5, 3);
+  const t = SHELF_WALL;
+  const { height: h, spaces: shelves, gap, foot } = shelfPlan(height);
   const inside = shade(f.wood, 0.55);
-  const parts: Part[] = [block(w - 0.03, 0.05, d - 0.03, 0, 0, 0.01, f.woodDark, 0.004), ...shell(0, w, d, 0.045, h - 0.045, t, f.wood, inside)];
-  const shelves = Math.max(2, Math.round((h - 0.06) / 0.35));
-  const gap = (h - t - 0.045) / shelves;
+  const parts: Part[] = [block(w - 0.03, 0.05, d - 0.03, 0, 0, 0.01, f.woodDark, 0.004), ...shell(0, w, d, foot, h - foot, t, f.wood, inside)];
   const end = w / 2 - t - 0.012;
   const front = -d / 2 + Math.min(0.03, d * 0.12);
   const deep = Math.max(d - 0.06, 0.03);
   const pick = () => BOOK_COLOURS[Math.floor(rand() * BOOK_COLOURS.length)]!;
   for (let s = 0; s < shelves; s++) {
-    const y = 0.045 + s * gap;
-    if (s > 0) parts.push(block(w - 2 * t + 0.004, 0.018, d - 0.016, 0, y, 0, f.wood, 0.004));
-    const on = y + (s > 0 ? 0.018 : t);
+    const y = foot + s * gap;
+    if (s > 0) parts.push(block(w - 2 * t + 0.004, SHELF_BOARD, d - 0.016, 0, y, 0, f.wood, 0.004));
+    const on = y + (s > 0 ? SHELF_BOARD : t);
     let x = -end;
     while (x < end - 0.03) {
       const chance = rand();

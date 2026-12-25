@@ -2,7 +2,7 @@ import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
-import type { RoomMapConfig, TvAnchorPlacement, UsbStripPlacement } from "@/shared/contracts/roomMap";
+import type { FurniturePlacement, RoomMapConfig, TvAnchorPlacement, UsbStripPlacement } from "@/shared/contracts/roomMap";
 import type { LedStrip } from "@/shared/contracts/strips";
 
 import { stickStripToWall } from "../../../model/stripWall";
@@ -18,10 +18,10 @@ vi.mock("react-i18next", () => ({
 const strip: UsbStripPlacement = { stripId: "s", startX: 1, startY: 0, endX: 3, endY: 0, ledCount: 60 };
 const show = (
   over: Partial<UsbStripPlacement> = {},
-  { status = "unknown", port = null, config = {}, stripPoint = null, inRoom = false }: { status?: UsbStripConnectionStatus; port?: string | null; config?: Partial<RoomMapConfig>; stripPoint?: number | null; inRoom?: boolean } = {},
+  { status = "unknown", port = null, config = {}, stripPoint = null }: { status?: UsbStripConnectionStatus; port?: string | null; config?: Partial<RoomMapConfig>; stripPoint?: number | null } = {},
 ) => {
   const one = { ...strip, ...over };
-  return renderCard({ kind: "usb", strip: one }, { config: { ...ROOM, usbStrips: [one], ...config }, stripPoint, stripStatus: () => ({ status, port }), ...(inRoom && { actions: { ...cardActions(), onPickStripPoint: undefined } }) });
+  return renderCard({ kind: "usb", strip: one }, { config: { ...ROOM, usbStrips: [one], ...config }, stripPoint, stripStatus: () => ({ status, port }) });
 };
 const main = (name: string) => screen.queryByRole("button", { name });
 
@@ -199,6 +199,64 @@ describe("UsbStripCard", () => {
   });
 });
 
+describe("UsbStripCard — one press round a piece", () => {
+  const desk: FurniturePlacement = { id: "t", type: "table", variant: "desk", x: 1, y: 1, width: 1.6, height: 0.75 };
+  const door = { id: "d", kind: "door" as const, x: 2, y: 0, width: 0.9, heightMeters: 2.05, hinge: "left" as const, swing: "in" as const };
+  const offers = () => screen.queryAllByText(/usbAround/).map((e) => e.textContent);
+
+  it("offers the piece it lies at first, and the wall and its connection under More", () => {
+    const { actions } = show({ startX: 1, startY: 2, endX: 2.6, endY: 2, portName: "COM3" }, { status: "connected", port: "COM3", config: { furniture: [desk] } });
+    openMore();
+    expect(offers()).toEqual(["roomMap:inspector.usbAround.desk"]);
+    expect(screen.getByText("roomMap:inspector.usbStickToWall")).toBeInTheDocument();
+    expect(screen.getByText("roomMap:inspector.usbManage")).toBeInTheDocument();
+    fireEvent.click(main("roomMap:inspector.usbAround.desk")!);
+    expect(actions.onUpdateUsbStrip).toHaveBeenCalledTimes(1);
+    expect(actions.onUpdateUsbStrip).toHaveBeenLastCalledWith("s", { startX: 0.99, startY: 1.01, corners: [{ x: 0.99, y: 1.76 }, { x: 2.61, y: 1.76 }], endX: 2.61, endY: 1.01, mountHeightMeters: 0.74 }, undefined);
+  });
+
+  it("goes round a door with a height for each point", () => {
+    const { actions } = show({ startY: 0.2, endY: 0.2 }, { config: { structures: [door] } });
+    fireEvent.click(main("roomMap:inspector.usbAround.door")!);
+    expect(actions.onUpdateUsbStrip.mock.lastCall?.[1]).toMatchObject({ mountHeightMeters: 0, rises: [2.115, 2.115, 0] });
+  });
+
+  // Where the wall's own offer would be, not in place of the connection for as long as the strip lies there.
+  it("leaves the main button to the connection on a strip that is on its wall already, and takes it once connected", () => {
+    const { unmount } = show({ startY: 0.01, endY: 0.01, portName: "COM3" }, { status: "disconnected", port: "COM3", config: { structures: [door] } });
+    expect(main("roomMap:inspector.usbConnect")).not.toBeNull();
+    expect(offers()).toEqual([]);
+    openMore();
+    expect(offers()).toEqual(["roomMap:inspector.usbAround.door"]);
+    unmount();
+    show({ startY: 0.01, endY: 0.01, portName: "COM3" }, { status: "connected", port: "COM3", config: { structures: [door] } });
+    expect(main("roomMap:inspector.usbAround.door")).not.toBeNull();
+  });
+
+  it("waits under More for a strip already shaped, and is gone for one laid so", () => {
+    const { unmount } = show({ startX: 1, startY: 2, endX: 2.6, endY: 2, corners: [{ x: 2, y: 2.2 }] }, { config: { furniture: [desk] } });
+    expect(main("roomMap:inspector.usbAddCorner")).not.toBeNull();
+    expect(offers()).toEqual([]);
+    openMore();
+    expect(offers()).toEqual(["roomMap:inspector.usbAround.desk"]);
+    unmount();
+    show({ startX: 0.99, startY: 1.01, corners: [{ x: 0.99, y: 1.76 }, { x: 2.61, y: 1.76 }], endX: 2.61, endY: 1.01, mountHeightMeters: 0.74 }, { config: { furniture: [desk] } });
+    openMore();
+    expect(offers()).toEqual([]);
+  });
+
+  it("offers a locked strip and the screen's light nothing", () => {
+    const at = { startX: 1, startY: 2, endX: 2.6, endY: 2 };
+    const { unmount } = show({ ...at, locked: true }, { config: { furniture: [desk] } });
+    openMore();
+    expect(offers()).toEqual([]);
+    unmount();
+    show(at, { config: { furniture: [desk], tvAnchor: { x: 1, y: 2, width: 1.6, height: 0.1, backlightStripId: "s" } } });
+    openMore();
+    expect(offers()).toEqual([]);
+  });
+});
+
 describe("UsbStripCard — a height for each point", () => {
   const door: Partial<UsbStripPlacement> = { startX: 2, startY: 0.01, corners: [{ x: 2, y: 0.01 }, { x: 3, y: 0.01 }], endX: 3, endY: 0.01, mountHeightMeters: 0, rises: [2.1, 2.1, 0], ledCount: 156, ledsPerMeter: 30 };
 
@@ -239,6 +297,13 @@ describe("UsbStripCard — a height for each point", () => {
     expect(actions.onUpdateUsbStrip).not.toHaveBeenCalled();
   });
 
+  it("keeps the height a strip had none of its own for, as a field takes one end off the wall", () => {
+    const { actions } = show({ startY: 0.01, endY: 0.01 }, { stripPoint: 1 });
+    openMore();
+    type(field("roomMap:inspector.yLabel"), "2");
+    expect(actions.onUpdateUsbStrip).toHaveBeenLastCalledWith("s", { endX: 3, endY: 2, mountHeightMeters: 0.08 }, false);
+  });
+
   it("places the picked point by its own two fields, inside the room, and the strip by its start with none", () => {
     const { actions, unmount } = show(door, { stripPoint: 2 });
     openMore();
@@ -265,15 +330,6 @@ describe("UsbStripCard — a height for each point", () => {
     fireEvent.click(main("roomMap:inspector.usbAddCorner")!);
     expect(actions.onUpdateUsbStrip).toHaveBeenLastCalledWith("s", { corners: [{ x: 2, y: 0.01 }, { x: 3, y: 0.01 }, { x: 3, y: 0.01 }], rises: [2.1, 2.1, 1, 1], endX: 3.3, endY: 0.01 }, undefined);
     expect(actions.onPickStripPoint).toHaveBeenLastCalledWith("s", 4, 4);
-  });
-
-  // The new corner changes nothing to be seen there, and the button was pressed until all eight were gone.
-  it("asks for the next corner by its main button on the plan alone; the 3D room has it under More", () => {
-    show(door, { status: "connected", port: "COM3", inRoom: true });
-    expect(main("roomMap:inspector.usbManage")).not.toBeNull();
-    expect(main("roomMap:inspector.usbAddCorner")).toBeNull();
-    openMore();
-    expect(screen.getByText("roomMap:inspector.usbAddCorner")).toBeInTheDocument();
   });
 
   it("takes the next corner from its button, and picks it; a picked corner can go", () => {
