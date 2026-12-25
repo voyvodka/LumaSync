@@ -347,7 +347,8 @@ fn app_id_of(window: HWND) -> Option<String> {
 
 // --- What an app is called ---
 
-/// What the Start menu calls it, else what the program calls itself, else the name of its file.
+/// What the Start menu calls it, else what the program calls itself, else the name of its file. A
+/// program that runs others' apps would name itself, so there the id has to do.
 fn name_of(key: &AppKey, process: Option<&Process>) -> String {
     let start_menu = match key {
         AppKey::AppId { app_id } => name_in_start_menu(app_id.as_str()),
@@ -356,15 +357,19 @@ fn name_of(key: &AppKey, process: Option<&Process>) -> String {
             .and_then(name_in_start_menu),
         AppKey::File { .. } => None,
     };
-    start_menu
-        .or_else(|| {
-            let path = &process?.path;
-            description_of(path).or_else(|| {
-                let file = path.rsplit('\\').next()?;
-                Some(file.strip_suffix(".exe").unwrap_or(file).to_string())
-            })
+    let program = || {
+        let path = &process?.path;
+        AppKey::file(path)?;
+        description_of(path).or_else(|| {
+            let file = path.rsplit('\\').next()?;
+            Some(file.strip_suffix(".exe").unwrap_or(file).to_string())
         })
-        .unwrap_or_default()
+    };
+    start_menu.or_else(program).unwrap_or_else(|| match key {
+        AppKey::AppId { app_id: name }
+        | AppKey::Package { package: name }
+        | AppKey::File { file: name, .. } => name.as_str().to_string(),
+    })
 }
 
 fn name_in_start_menu(app_id: &str) -> Option<String> {

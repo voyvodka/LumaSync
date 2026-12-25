@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, PostQuitMessage,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowW, PostQuitMessage,
     RegisterClassW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, HWND_TOP,
     SWP_FRAMECHANGED, SWP_SHOWWINDOW, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
     SW_SHOWNOACTIVATE, WNDCLASSW, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
@@ -149,6 +149,8 @@ fn act(line: &str, windows: &mut Vec<HWND>) {
                     SHGetPropertyStoreForWindow(windows::Win32::Foundation::HWND(window)).unwrap();
                 store.SetValue(&APP_ID, &PROPVARIANT::from(ID)).unwrap();
             }
+            // Does not answer Windows, as a game that loads.
+            "hang" => std::thread::sleep(Duration::from_secs(9)),
             "another" => windows.push(open_window()),
             "close" => {
                 DestroyWindow(windows.remove(0));
@@ -280,6 +282,50 @@ fn full_screen_is_the_whole_display_and_not_a_maximised_window() {
     assert_eq!(desktop.still_open(window), Some(true));
     program.does("windowed");
     assert_eq!(desktop.still_open(window), Some(false));
+}
+
+/// Windows draws a window of its own over one that does not answer for five seconds.
+#[test]
+#[ignore = "opens windows on the desktop"]
+fn a_program_that_does_not_answer_for_a_while_is_open() {
+    let mut desktop = SystemDesktop::new();
+    let mut program = Program::begin(&this_program());
+    program.does("front");
+    let window = program.windows(&mut desktop)[0].window;
+    writeln!(program.orders, "hang").unwrap();
+    let begin = Instant::now();
+    let (mut longest, mut ghosts) = (Duration::ZERO, 0);
+    while begin.elapsed() < Duration::from_secs(8) {
+        let look = Instant::now();
+        assert_eq!(
+            desktop.still_open(window),
+            Some(false),
+            "{:?}",
+            begin.elapsed()
+        );
+        assert_eq!(program.windows(&mut desktop).len(), 1);
+        desktop.front();
+        longest = longest.max(look.elapsed());
+        // SAFETY: no arguments but a class; null where there is none.
+        ghosts += u32::from(
+            !unsafe { FindWindowW(HSTRING::from("Ghost").as_ptr(), std::ptr::null()) }.is_null(),
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    println!("{ghosts} looks met the window Windows draws over it; the longest took {longest:?}");
+    program.until("done");
+}
+
+/// A Store app that the Start menu does not know, in the frame all of them share.
+#[test]
+fn a_shared_host_never_gives_its_own_name() {
+    let _com = Com::begin();
+    let host = Process {
+        path: r"C:\Windows\System32\ApplicationFrameHost.exe".into(),
+        package: None,
+    };
+    assert_eq!(name_of(&AppKey::app_id(ID), Some(&host)), ID);
+    assert_eq!(name_of(&AppKey::app_id(ID), None), ID);
 }
 
 #[test]

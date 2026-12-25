@@ -84,6 +84,9 @@ attach the log to bug reports. An entry that cannot be read is counted in the lo
 - **`IsWindowVisible` is true for windows nobody sees.** Windows keeps the frame of a closed Store app,
   cloaked. A window on another virtual desktop is cloaked the same way and is open, so a cloaked frame is
   asked for its virtual desktop.
+- **A program that does not answer is still open.** Windows draws a window of its own over it after five
+  seconds, as it does over a game that loads; the program's own stays visible underneath, and nothing asked
+  of it here waits for the program.
 - **Leave the hook on for LumaSync's own windows.** They are nobody in front, and the two seconds of an app
   behind them must not go on.
 - **`LightingModeKind` reads an unknown kind as Off.** Here that would put the lights out for a newer build's
