@@ -46,7 +46,7 @@ async function show(uiMode: "compact" | "full") {
     renderWithShellStores(<SettingsLayout />, {
       hue: { configured: true, reachable: true, probeVerdict: "reachable" },
       navigation: { uiMode, activeSection: SECTION_IDS.LIGHTS },
-      lighting: { lightingMode: WARM, outputTargets: ["hue"], localSink: null, bootstrapDone: true },
+      lighting: { lightingMode: WARM, localSink: null, bootstrapDone: true },
       lightingActions: { changeMode },
     });
   });

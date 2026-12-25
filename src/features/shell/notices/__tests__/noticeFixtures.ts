@@ -40,7 +40,10 @@ export const QUIET_INPUT: ShellNoticeInput = {
   hueBootRetry: null,
   usbHeldOut: null,
   hueSelected: true,
-  stripOff: false,
+  stripOff: null,
+  switchedOff: null,
+  switchNotSaved: false,
+  noLightOn: false,
   hueColorNotice: null,
   lights: [],
   lightFaultsDue: false,
@@ -71,8 +74,7 @@ export function makeHandlers(): { [K in keyof Required<ShellNoticeHandlers>]: Mo
     completeOnboarding: vi.fn(),
     turnOnAmbilight: vi.fn<ShellNoticeHandlers["turnOnAmbilight"]>(),
     retryUpdateCheck: vi.fn(),
-    turnOnStrip: vi.fn<ShellNoticeHandlers["turnOnStrip"]>(),
-    turnOnHue: vi.fn<ShellNoticeHandlers["turnOnHue"]>(),
+    turnOnLight: vi.fn<ShellNoticeHandlers["turnOnLight"]>(),
     hideStripOffNotice: vi.fn<ShellNoticeHandlers["hideStripOffNotice"]>(),
   };
 }

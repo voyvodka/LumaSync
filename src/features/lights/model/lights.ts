@@ -3,8 +3,7 @@ import type { TFunction } from "i18next";
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import type { DeviceCategory } from "@/features/device/model/deviceCategories";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
-import { LIGHT_BRAND, LIGHT_REASON, LIGHT_STATE, type LightReason, type LightRow, type LightState } from "@/shared/contracts/lights";
-import { OUTPUT_TARGETS } from "@/shared/contracts/mode";
+import { LIGHT_BRAND, LIGHT_REASON, type LightReason, type LightRow, type LightState } from "@/shared/contracts/lights";
 
 import { lightViewOf, needsLeds, type LightTone } from "./lightState";
 
@@ -24,10 +23,8 @@ export interface Light {
   /** How it is, in the word every surface says. */
   word: TranslationKey;
   tone: LightTone;
-  /** Its switch: chosen, and not out of the session through no choice of the user's. */
+  /** Its switch, and not out of the session through no choice of the user's. */
   on: boolean;
-  /** The output its switch turns on and off. */
-  target: HueRuntimeTarget;
   /** Its page on Devices. */
   page: DeviceCategory;
   /** What it is connected as, in the device's own words: a WLED address, or the USB product the OS reported. */
@@ -70,7 +67,7 @@ export function lightsOf(rows: readonly LightFacts[], missing: readonly HueRunti
 
 function lightOf(row: LightFacts, ordinal: number | null, missing: readonly HueRuntimeTarget[]): Light {
   const kind = kindOf(row.brand);
-  const target = kind === "hue" ? "hue" : "usb";
+  const output = kind === "hue" ? "hue" : "usb";
   const view = lightViewOf(row);
   return {
     id: row.id,
@@ -81,8 +78,7 @@ function lightOf(row: LightFacts, ordinal: number | null, missing: readonly HueR
     reason: row.reason,
     word: view.word,
     tone: view.tone,
-    on: row.on && !(view.tone === "rest" && missing.includes(target)),
-    target,
+    on: row.on && !(view.tone === "rest" && missing.includes(output)),
     page: kind === "hue" ? "hue" : "strips",
     device: kind === "wled" ? row.address : kind === "usb" ? row.deviceName : null,
     leds: row.layout?.totalLeds ?? null,
@@ -108,41 +104,30 @@ export function lightName({ name, kind, ordinal }: Pick<Light, "name" | "kind" |
   return ordinal === null ? t(KIND_NAME[kind]) : `${t(KIND_NAME[kind])} ${ordinal}`;
 }
 
-/** It gets light now, or would if it were chosen. */
+/** It gets light now, or would if it were switched on. */
 export function canLight({ tone }: Pick<Light, "tone">): boolean {
   return tone === "lit" || tone === "rest";
 }
 
-/** A mode left on this light alone goes on: a Hue session being got back is still the mode's. */
-function carriesTheMode(light: Light): boolean {
-  return canLight(light) || (light.kind === "hue" && light.tone === "wait" && light.reason !== LIGHT_REASON.HELD);
-}
-
-export interface LightSwitch {
-  checked: boolean;
-  disabled: boolean;
-}
-
 /**
- * The switch of one light among all of them; `null` for one whose way on is its page. It says what the
- * user chose, also while the light is on its way, and the last one to carry a mode stays on: with the
- * strip unplugged, turning Hue off would leave nothing lit.
+ * The switch of one light, as the user left it; `null` for one whose way on is its page. A light on its way
+ * keeps it. A strip with no layout holds every mode back while it is on, so beside another light it has one
+ * too: letting go of it is the way on.
  */
-export function lightSwitch(light: Light, lights: readonly Light[]): LightSwitch | null {
-  const last = light.on && !lights.some((other) => other.on && other.target !== light.target && carriesTheMode(other));
-  // A strip with no layout holds every mode back while it is chosen: its switch lets go of it.
-  if (needsLeds(light)) return last ? null : { checked: light.on, disabled: false };
-  if (light.tone === "fault") return null;
-  // The switch is the output's: with the output on already, a press would leave this one as it is.
-  const outOfReach = !light.on && light.state === LIGHT_STATE.OFF && lights.some((other) => other.on && other.target === light.target);
-  return { checked: light.on, disabled: last || outOfReach };
+export function lightSwitch(light: Light, lights: readonly Light[]): boolean | null {
+  // The switch is written by the light's id, and Rust knows none for this one.
+  if (light.id === UNSAVED_STRIP_ID) return null;
+  if (needsLeds(light)) return lights.length > 1 ? light.on : null;
+  return light.tone === "fault" ? null : light.on;
 }
 
-/** The outputs after `light`'s switch is pressed, in the order the app lists them. */
-export function targetsAfterToggle(light: Light, lights: readonly Light[], targets: readonly HueRuntimeTarget[]): HueRuntimeTarget[] {
-  // One about to join is on and not among the outputs yet.
-  const on = (target: HueRuntimeTarget) => targets.includes(target) || lights.some((other) => other.on && other.target === target);
-  return OUTPUT_TARGETS.filter((target) => (target === light.target ? !light.on : on(target)));
+/** The user has lights and every one of them is switched off: there is nothing to light, and nothing wrong. */
+export function noneIsOn(lights: readonly Pick<Light, "on">[]): boolean {
+  return lights.length > 0 && !lights.some(({ on }) => on);
+}
+
+export function isHueOn(lights: readonly Pick<Light, "kind" | "on">[]): boolean {
+  return lights.some(({ kind, on }) => kind === "hue" && on);
 }
 
 /** With nothing to light, the one of the user's own lights to put right. */

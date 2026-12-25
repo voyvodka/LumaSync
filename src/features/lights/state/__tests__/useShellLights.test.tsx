@@ -11,7 +11,7 @@ import { useShellLights, type ShellLightsInput } from "../useShellLights";
 vi.mock("../../lightsApi", () => ({ getLights: () => new Promise(() => {}) }));
 vi.mock("../../lightsEventsApi", () => ({ listenLightsChanged: () => new Promise(() => {}) }));
 
-const input: ShellLightsInput = { localSink: null, selectedTargets: ["usb"], missingTargets: [] };
+const input: ShellLightsInput = { localSink: null, missingTargets: [] };
 const lights = (patch: Partial<ShellLightsInput> = {}) => renderHook(() => useShellLights({ ...input, ...patch })).result;
 
 beforeEach(() => act(() => lightsStore.store.set({ snapshot: null })));

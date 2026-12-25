@@ -1,5 +1,5 @@
 import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
-import type { HueRuntimeTarget } from "@/shared/contracts/hue";
+import type { Light } from "@/features/lights/model/lights";
 import type { LightingModeKind } from "@/shared/contracts/mode";
 import type { LocalSink } from "@/features/device/localSink";
 import type { OsName } from "./helpLinks";
@@ -10,7 +10,7 @@ export interface DiagnosticsInput {
   os: OsName | null;
   channel: string;
   mode: LightingModeKind;
-  outputs: readonly HueRuntimeTarget[];
+  lights: readonly Pick<Light, "kind" | "on" | "state">[];
   localSink: LocalSink | null;
   calibration: LedCalibrationConfig | undefined;
   hue: { configured: boolean; reachable: boolean; streaming: boolean; reconnecting: boolean };
@@ -39,10 +39,12 @@ export function buildDiagnostics(input: DiagnosticsInput): string {
   const hueState = !hue.configured
     ? "not set up"
     : [hue.reachable ? "reachable" : "unreachable", hue.reconnecting ? "reconnecting" : hue.streaming ? "streaming" : "idle"].join(", ");
+  // By kind: a name is the user's own words.
+  const lights = input.lights.map(({ kind, on, state }) => `${kind} ${on ? state : "off"}`).join(", ");
   return [
     `${input.appName} ${input.appVersion}${input.os ? ` · ${input.os}` : ""}`,
     `Update channel: ${input.channel}`,
-    `Mode: ${input.mode} · outputs: ${input.outputs.length ? input.outputs.join(", ") : "none"}`,
+    `Mode: ${input.mode} · lights: ${lights || "none"}`,
     `Local output: ${local}`,
     `LED layout: ${leds}`,
     `Hue: ${hueState}`,

@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import { SECTION_IDS, SECTION_ORDER, type SectionId, type UIMode } from "@/shared/contracts/shell";
 import { preloadableComponent } from "@/shared/lib/preloadableComponent";
 import { shallowEqual } from "@/shared/lib/store";
-import { useLights, useOpenLight } from "@/features/lights/state/lights";
+import { isHueOn } from "@/features/lights/model/lights";
+import { useLights, useLightsReader, useOpenLight } from "@/features/lights/state/lights";
 import { LightsPage } from "@/features/lights/ui/LightsPage";
 import { buildDiagnostics } from "./ui/diagnostics";
 import { detectOsName } from "./ui/helpLinks";
@@ -83,7 +84,7 @@ const selectHue = (status: HueShellStatus) => ({
 const LightsPanel = memo(function LightsPanel() {
   const lighting = useLightingControlState(selectLighting);
   const hue = useHueShellStatus(selectHue, shallowEqual);
-  const { changeMode, changeOutputTargets } = useLightingActions();
+  const { changeMode, switchLight } = useLightingActions();
   const lights = useLights();
   const openLight = useOpenLight();
   const { goToSection } = useNavigationActions();
@@ -93,7 +94,6 @@ const LightsPanel = memo(function LightsPanel() {
       <LightsPage
         lights={lights}
         mode={lighting.lightingMode}
-        outputTargets={lighting.outputTargets}
         localOutputConnected={lighting.localSink !== null}
         hueConfigured={hue.configured}
         bootstrapDone={lighting.bootstrapDone}
@@ -102,7 +102,7 @@ const LightsPanel = memo(function LightsPanel() {
         modeLockReason={lighting.modeLockReason}
         isModeTransitioning={lighting.isModeTransitioning}
         onModeChange={changeMode}
-        onOutputTargetsChange={changeOutputTargets}
+        onSwitchLight={switchLight}
         onAddOutput={openDevices}
         onOpenLight={openLight}
       />
@@ -117,7 +117,7 @@ const DevicesPanel = memo(function DevicesPanel() {
   const categoryRequest = useNavigationState(selectDeviceCategoryRequest);
   const reportVisibleCategory = useVisibleDeviceCategoryReporter();
   const { goToSection, openLedSetup, closeLedSetup } = useNavigationActions();
-  const { stopHueOutput, restartHueOutput } = useLightingActions();
+  const { switchLight, stopHue } = useLightingActions();
   const openRoomMap = useCallback(() => void goToSection(SECTION_IDS.ROOM_MAP), [goToSection]);
   const ledSetup = useNavigationState(selectLedSetup);
   const closeLedSetupNow = useLedSetupCloser();
@@ -136,8 +136,8 @@ const DevicesPanel = memo(function DevicesPanel() {
         renderLedSetup={renderLedSetup}
         onLedSetupStripGone={closeLedSetupNow}
         capturedDisplay={capturedDisplay}
-        onStopHueOutput={stopHueOutput}
-        onRestartHueOutput={restartHueOutput}
+        onSwitchLight={switchLight}
+        onStopHue={stopHue}
         categoryRequest={categoryRequest}
         onVisibleCategoryChange={reportVisibleCategory}
       />
@@ -158,6 +158,7 @@ const SystemPanel = memo(function SystemPanel() {
   // Read at the press, not subscribed to: the panel must not re-render for state it never draws.
   const readLighting = useLightingControlReader();
   const readHue = useHueShellStatusReader();
+  const readLights = useLightsReader();
   const readDiagnostics = useCallback(() => {
     const lighting = readLighting();
     return buildDiagnostics({
@@ -166,7 +167,7 @@ const SystemPanel = memo(function SystemPanel() {
       os: detectOsName(),
       channel: getPreference("updateChannel"),
       mode: lighting.lightingMode.kind,
-      outputs: lighting.outputTargets,
+      lights: readLights(),
       localSink: lighting.localSink,
       calibration: lighting.calibration,
       hue: readHue(),
@@ -174,7 +175,7 @@ const SystemPanel = memo(function SystemPanel() {
       motion: getPreference("motion"),
       language: i18n?.language ?? "en",
     });
-  }, [readLighting, readHue, i18n]);
+  }, [readLighting, readHue, readLights, i18n]);
   const isCheckingForUpdates = useUpdaterState(selectCheckingForUpdates);
   const upToDateAt = useUpdaterState(selectUpToDateAt);
   const lastCheckedAt = useUpdaterState(selectCheckedAt);
@@ -197,7 +198,6 @@ const SystemPanel = memo(function SystemPanel() {
   );
 });
 
-const selectOutputTargets = (state: LightingControlState) => state.outputTargets;
 const selectRoomMapHue = (status: HueShellStatus) => ({
   reachable: status.reachable,
   configured: status.configured,
@@ -205,7 +205,7 @@ const selectRoomMapHue = (status: HueShellStatus) => ({
 });
 
 const RoomMapPanel = memo(function RoomMapPanel() {
-  const outputTargets = useLightingControlState(selectOutputTargets);
+  const hueIsOn = isHueOn(useLights());
   const hue = useHueShellStatus(selectRoomMapHue, shallowEqual);
   const { goToSection, openLedSetup } = useNavigationActions();
   const openDevices = useCallback(() => void goToSection(SECTION_IDS.DEVICES), [goToSection]);
@@ -216,7 +216,7 @@ const RoomMapPanel = memo(function RoomMapPanel() {
         onNavigateToDevices={openDevices}
         onOpenLedSetup={openStripLayout}
         hueReachable={hue.reachable}
-        outputTargets={outputTargets}
+        hueIsOn={hueIsOn}
         hueConfigured={hue.configured}
         hueProbeVerdict={hue.probeVerdict}
       />

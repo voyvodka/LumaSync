@@ -6,14 +6,13 @@ import { useLightingActions, useLightingControlState, type LightingControlState 
 import { usePreference } from "@/features/persistence/preferences";
 import { LIGHT_STATE } from "@/shared/contracts/lights";
 import { cx } from "@/shared/lib/cx";
-import { shallowEqual } from "@/shared/lib/store";
 import { IconChevronDown } from "@/shared/ui/icons";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { TickWord } from "@/shared/ui/TickWord/TickWord";
 import { Toggle } from "@/shared/ui/Toggle/Toggle";
 
 import { needsLeds, type LightTone } from "../model/lightState";
-import { lightName, lightSwitch, targetsAfterToggle, type Light } from "../model/lights";
+import { lightName, lightSwitch, type Light } from "../model/lights";
 import { useLights, useOpenLight } from "../state/lights";
 import styles from "./LightsBar.module.css";
 import { LiveStats } from "./LiveStats";
@@ -29,15 +28,12 @@ export function lightsBarHeightPx(lights: readonly Light[]): number {
   return lights.length > 0 ? LIGHTS_BAR_HEIGHT_PX : 0;
 }
 
-const selectBar = (state: LightingControlState) => ({
-  outputTargets: state.outputTargets,
-  isModeTransitioning: state.isModeTransitioning,
-});
+const selectBusy = (state: LightingControlState) => state.isModeTransitioning;
 
 /**
  * The compact window's foot: each light the user has, how it is in a word, and its switch. One in
- * trouble is a button to where it is put right, and keeps its switch where that is a way on too. More than two are one line that names the trouble and
- * opens the list.
+ * trouble is a button to where it is put right, and keeps its switch where that is a way on too. More
+ * than two are one line that names the trouble and opens the list.
  */
 export function LightsBar() {
   const { t } = useTranslation();
@@ -140,17 +136,17 @@ interface LightCellProps {
 
 function LightCell({ light, lights, rated, onLeave }: LightCellProps) {
   const { t } = useTranslation();
-  const { outputTargets, isModeTransitioning } = useLightingControlState(selectBar, shallowEqual);
-  const { changeOutputTargets } = useLightingActions();
+  const isModeTransitioning = useLightingControlState(selectBusy);
+  const { switchLight } = useLightingActions();
   const openLight = useOpenLight();
   const showNerdStats = usePreference("showNerdStats");
-  const control = lightSwitch(light, lights);
+  const on = lightSwitch(light, lights);
   // The only light there is: turning it off is what the power button does. One found off has its switch,
   // which stays while the bar does: gone under the press that used it, it read as a stall.
   const isOff = !light.on;
   const [wasOff, setWasOff] = useState(isOff);
   if (isOff && !wasOff) setWasOff(true);
-  const toggle = control !== null && (lights.length > 1 || wasOff);
+  const toggle = on !== null && (lights.length > 1 || wasOff);
   const leadsOn = light.tone === "fault";
   const focus = useKeptFocus<HTMLDivElement>(`${leadsOn}:${toggle}`);
   const text = (
@@ -185,10 +181,10 @@ function LightCell({ light, lights, rated, onLeave }: LightCellProps) {
       )}
       {toggle ? (
         <Toggle
-          checked={control.checked}
-          disabled={isModeTransitioning || control.disabled}
+          checked={on}
+          disabled={isModeTransitioning}
           label={lightName(light, t)}
-          onChange={() => changeOutputTargets(targetsAfterToggle(light, lights, outputTargets))}
+          onChange={(next) => switchLight(light, next)}
           data-testid={`light-switch-${light.id}`}
         />
       ) : null}

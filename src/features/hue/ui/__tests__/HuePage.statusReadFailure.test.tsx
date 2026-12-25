@@ -96,7 +96,7 @@ function Harness() {
       persistError={false}
       zones={[]}
       onStopHue={async () => {}}
-      onRestartHue={async () => "OUTPUTS_APPLIED"}
+      onRestartHue={async () => {}}
       lightingOff={false}
       leftOutReason={null}
     />

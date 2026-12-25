@@ -99,8 +99,6 @@ export const checkForUpdatesInBackgroundMock = vi.fn().mockResolvedValue("done")
 export const invokeMock = vi.fn();
 export const applyOutputsMock = vi.fn();
 export const retuneLightingMock = vi.fn();
-export const releaseHueOutputMock = vi.fn();
-export const restartHueOutputMock = vi.fn<() => Promise<ApplyOutputsResult>>();
 export const getLightingRuntimeMock = vi.fn();
 
 // ---------------------------------------------------------------------------
@@ -188,7 +186,7 @@ export const mockDeviceConnection = {
   useDeviceConnection: () => ({
     isConnected: env.isConnected,
     connectedPort: env.isConnected ? "/dev/cu.usbserial-test" : null,
-    ports: [],
+    ports: env.isConnected ? [{ portName: TEST_PORT, isSupported: true }] : [],
   }),
 };
 
@@ -222,8 +220,6 @@ export const mockModeGuard = {
 export const mockModeApi = {
   applyOutputs: (request: ApplyOutputsRequest) => applyOutputsMock(request),
   retuneLighting: (tuning: unknown) => retuneLightingMock(tuning),
-  releaseHueOutput: (trigger: string) => releaseHueOutputMock(trigger),
-  restartHueOutput: () => restartHueOutputMock(),
   getLightingRuntime: () => getLightingRuntimeMock(),
   acquireHueForTest: vi.fn(),
   releaseHueAfterTest: vi.fn(),
@@ -249,7 +245,8 @@ const selectEverything = <T,>(state: T) => state;
 function LayoutProbe() {
   env.layoutProbeRenders += 1;
   const lighting = useLightingControlState(selectEverything);
-  const hueLight = useLights().find((light) => light.kind === "hue");
+  const lights = useLights();
+  const hueLight = lights.find((light) => light.kind === "hue");
   const hueStreaming = useHueShellStatus((status) => status.streaming);
   const hueReconnecting = useHueShellStatus((status) => status.reconnecting);
   const actions = useLightingActions();
@@ -281,16 +278,13 @@ function LayoutProbe() {
       <p data-testid="hue-shown-state">
         {hueReconnecting ? "reconnecting" : hueStreaming ? "streaming" : "none"}
       </p>
-      <p data-testid="output-targets">{lighting.outputTargets.join(",")}</p>
+      <p data-testid="lights-on">{lights.filter((light) => light.on).map((light) => light.id).join(",")}</p>
       <p data-testid="ended-test-run">{lighting.endedTestRun}</p>
       <p data-testid="transitioning">{String(lighting.isModeTransitioning)}</p>
       <p data-testid="local-sink">
         {lighting.localSink ? `${lighting.localSink.transport}:${lighting.localSink.id}` : "none"}
       </p>
       <p data-testid="calibration-leds">{lighting.calibration?.totalLeds ?? ""}</p>
-      <button type="button" onClick={() => actions.changeOutputTargets(["hue"])}>
-        set-hue-target
-      </button>
       <button
         type="button"
         onClick={() =>
@@ -302,11 +296,11 @@ function LayoutProbe() {
       >
         hold-leave
       </button>
-      <button type="button" onClick={() => actions.changeOutputTargets(["usb", "hue"])}>
-        set-both-targets
+      <button type="button" onClick={() => void actions.switchLight({ id: "hue" }, true)}>
+        switch-hue-on
       </button>
-      {/* The Devices Hue card's Stop retrying / Retry stop. */}
-      <button type="button" onClick={() => void actions.stopHueOutput("device_surface")}>
+      {/* The Hue page's Stop retrying and Stop Hue. */}
+      <button type="button" onClick={() => void actions.stopHue()}>
         device-stop-hue
       </button>
       <button
@@ -414,7 +408,7 @@ const DISPLAY: DisplayInfo = {
 
 let localOutputsRevision = 0;
 
-const TEST_PORT = "/dev/cu.usbserial-test";
+export const TEST_PORT = "/dev/cu.usbserial-test";
 
 /** The registry as `env` says it now: the strip, then any WLED device. */
 function localOutputsSnapshot(serialConnected: boolean): LocalOutputsSnapshot {
@@ -651,7 +645,6 @@ export function resetAppHarness(): void {
   getLightingRuntimeMock.mockImplementation(() => Promise.resolve(env.runtime));
   applyOutputsMock.mockImplementation(() => Promise.resolve(reply("OUTPUTS_APPLIED", env.runtime)));
   retuneLightingMock.mockResolvedValue({ status: { code: "RETUNE_APPLIED", message: "", details: null } });
-  releaseHueOutputMock.mockImplementation(() => Promise.resolve(reply("OUTPUTS_APPLIED", env.runtime)));
   loadShellStateMock.mockResolvedValue({
     lastSection: "general",
     ledCalibration: CALIBRATION,

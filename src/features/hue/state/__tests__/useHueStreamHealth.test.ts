@@ -23,8 +23,8 @@ const stream = (state: "Running" | "Reconnecting" | "Failed" | "Idle") => ({
   stream: { active: state === "Running" || state === "Reconnecting", status: runtimeStatus(state) },
 });
 
-function mount(opts: { hueTargetSelected?: boolean } = {}) {
-  return renderHook(() => useHueStreamHealth({ hueTargetSelected: opts.hueTargetSelected ?? true }));
+function mount(opts: { hueIsOn?: boolean } = {}) {
+  return renderHook(() => useHueStreamHealth({ hueIsOn: opts.hueIsOn ?? true }));
 }
 
 const publish = async (state: "Running" | "Reconnecting" | "Failed" | "Idle") => {
@@ -67,7 +67,7 @@ describe("useHueStreamHealth", () => {
 
   it("reports nothing while Hue is not a selected output", async () => {
     setHealth(stream("Running"));
-    const view = mount({ hueTargetSelected: false });
+    const view = mount({ hueIsOn: false });
     await flush();
 
     expect(view.result.current.runtimeState).toBeNull();

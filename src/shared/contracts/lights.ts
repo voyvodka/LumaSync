@@ -22,7 +22,8 @@ export const LIGHTS_COMMANDS = {
   /** Three beats of white on this light alone, over whatever runs. Answers once they are over. */
   BLINK_LIGHT: "blink_light",
   /** One try now, also for a light that waits for the user, or that the running mode asked and did not
-   *  get. Answers before it is over: the list says what comes of it. */
+   *  get. Hue gets a fresh stream, also in place of one that is up. Answers before it is over: the list says
+   *  what comes of it. */
   RETRY_LIGHT: "retry_light",
   /** Off the light and out of the list. The others keep their switch; what the room map drew of it stays. */
   FORGET_LIGHT: "forget_light",
@@ -36,6 +37,9 @@ export const LIGHTS_EVENTS = {
 
 /** Opaque and stable. The Hue area is `"hue"`; tell it by its brand, not by this. */
 export type LightId = string;
+
+/** The Hue area's, for what is said to it before or without its row. */
+export const HUE_LIGHT_ID: LightId = "hue";
 
 /** The brands a saved light can be of today. All but Hue have these names in the driver crate too. */
 export const LIGHT_BRAND = {

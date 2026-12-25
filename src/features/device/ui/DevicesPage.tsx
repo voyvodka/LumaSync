@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { HueRuntimeTriggerSource } from "@/shared/contracts/hue";
 import { useHueOffBehavior } from "@/features/hue/state/useHueOffBehavior";
 import { useHuePlacements } from "@/features/hue/state/useHuePlacements";
 import { useHueOnboarding } from "@/features/hue/useHueOnboarding";
@@ -12,7 +11,7 @@ import { Rail } from "@/shared/ui/Rail/Rail";
 import { lightViewOf } from "@/features/lights/model/lightState";
 import { sameRows, useLightRows } from "@/features/lights/state/lightsStore";
 import { LIGHT_BRAND, LIGHT_REASON, type LightRow } from "@/shared/contracts/lights";
-import type { LightingOutputsStatusCode } from "@/shared/contracts/lightingRuntime";
+import { retryOneLight } from "@/features/lights/state/lightCommands";
 import { LIGHTING_MODE_KIND } from "@/shared/contracts/mode";
 import type { DeviceCategory, DeviceCategoryRequest } from "../model/deviceCategories";
 import { portOf, primaryStripRow } from "@/features/lights/model/stripRows";
@@ -60,10 +59,10 @@ export interface DevicesPageProps {
   renderLedSetup?: (target: LedSetupTarget) => ReactNode;
   /** The strip LED Setup was open on is no longer saved: it closes, its draft has nowhere to go. */
   onLedSetupStripGone?: () => void;
+  /** One light on or off, by its id: each strip's page has its switch. */
+  onSwitchLight: (light: Pick<LightRow, "id">, on: boolean) => Promise<void>;
   /** Forwarded to the Hue page; see `HuePageProps.onStopHue`. */
-  onStopHueOutput: (triggerSource: HueRuntimeTriggerSource) => Promise<void>;
-  /** Forwarded to the Hue page; see `HuePageProps.onRestartHue`. */
-  onRestartHueOutput: () => Promise<LightingOutputsStatusCode | null>;
+  onStopHue: () => Promise<void>;
   /** Opens a category from outside, e.g. a notice's "Devices" action for Hue. */
   categoryRequest?: DeviceCategoryRequest | null;
   /** The category on view and the strip whose page it is, and `null` on unmount; the shell's notices defer to it. */
@@ -73,18 +72,25 @@ export interface DevicesPageProps {
 const selectLightingOff = (state: LightingControlState | null) => state?.lightingMode.kind === LIGHTING_MODE_KIND.OFF;
 const selectHueLeftOut = (state: LightingControlState | null) => state?.hueHeldOutReason ?? null;
 const everyRow = (rows: readonly LightRow[] | null) => rows;
-const selectHueView = (rows: readonly LightRow[] | null) => {
+const selectHue = (rows: readonly LightRow[] | null) => {
   const hue = rows?.find(({ brand }) => brand === LIGHT_BRAND.HUE);
-  return hue ? lightViewOf(hue) : null;
+  return hue ? { id: hue.id, on: hue.on, view: lightViewOf(hue) } : null;
 };
 
 /** The Hue page beside the running mode, read here so a mode change re-renders this page and not the rail
  *  or an open LED Setup. */
-function LitHuePage(props: Omit<HuePageProps, "lightingOff" | "leftOutReason" | "light">) {
+function LitHuePage({ onSwitchLight, ...props }: Omit<HuePageProps, "lightingOff" | "leftOutReason" | "light" | "onRestartHue"> &
+  Pick<DevicesPageProps, "onSwitchLight">) {
   const lightingOff = useOptionalLightingState(selectLightingOff);
   const leftOutReason = useOptionalLightingState(selectHueLeftOut);
-  const light = useLightRows(selectHueView);
-  return <HuePage {...props} lightingOff={lightingOff} leftOutReason={leftOutReason} light={light} />;
+  const hue = useLightRows(selectHue, sameRows);
+  // One that is off is not tried: the press asks for it, so it is switched on, which starts it.
+  const restart = useCallback(async () => {
+    if (hue === null) return;
+    if (hue.on) await retryOneLight(hue.id);
+    else await onSwitchLight(hue, true);
+  }, [hue, onSwitchLight]);
+  return <HuePage {...props} onRestartHue={restart} lightingOff={lightingOff} leftOutReason={leftOutReason} light={hue?.view ?? null} />;
 }
 
 export function DevicesPage({
@@ -94,8 +100,8 @@ export function DevicesPage({
   renderLedSetup,
   onLedSetupStripGone,
   capturedDisplay = null,
-  onStopHueOutput,
-  onRestartHueOutput,
+  onSwitchLight,
+  onStopHue,
   categoryRequest = null,
   onVisibleCategoryChange,
 }: DevicesPageProps) {
@@ -279,6 +285,7 @@ export function DevicesPage({
                   port={port}
                   name={name}
                   device={device}
+                  onSwitch={(on) => onSwitchLight(light, on)}
                   onNavigateToLedSetup={onNavigateToLedSetup && (() => onNavigateToLedSetup(light.id))}
                   capturedDisplay={capturedDisplay}
                   onNavigateToRoomMap={onNavigateToRoomMap}
@@ -297,6 +304,7 @@ export function DevicesPage({
                   primary={light === primary}
                   name={name}
                   wled={wled}
+                  onSwitch={(on) => onSwitchLight(light, on)}
                   onNavigateToLedSetup={onNavigateToLedSetup && (() => onNavigateToLedSetup(light.id))}
                   capturedDisplay={capturedDisplay}
                   onNavigateToRoomMap={onNavigateToRoomMap}
@@ -363,8 +371,8 @@ export function DevicesPage({
           foundBridge={activeEntry?.kind === "bridge" ? activeEntry.bridge : null}
           {...huePlacements}
           onNavigateToRoomMap={onNavigateToRoomMap}
-          onStopHue={onStopHueOutput}
-          onRestartHue={onRestartHueOutput}
+          onSwitchLight={onSwitchLight}
+          onStopHue={onStopHue}
           colorRow={<ColorCorrectionRow />}
           offBehavior={hueOffBehavior}
           onOffBehaviorChange={chooseHueOffBehavior}

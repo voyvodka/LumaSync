@@ -6,17 +6,14 @@ import {
   type HueChannelPlacementOverride,
   type HueForgetStatus,
   type HueOffBehavior,
-  type HueRuntimeTriggerSource,
 } from "@/shared/contracts/hue";
 import type { HueLeftOutReason } from "@/shared/contracts/lighting";
-import { LIGHTING_OUTPUTS_STATUS, type LightingOutputsStatusCode } from "@/shared/contracts/lightingRuntime";
 import type { HueChannelPlacement, HueZone } from "@/shared/contracts/roomMap";
 import { isAreaHeldByAnotherApp } from "@/features/hue/model/areaGrouping";
 import { bridgeDisplayName } from "@/features/hue/model/bridgeIdentity";
 import {
   deriveHueBridgeCardState,
   huePairingErrorDescriptionKey,
-  type HueBridgeCardState,
 } from "@/features/hue/model/hueBridgeCardState";
 import { buildHueRuntimeStatusCard } from "@/features/hue/model/hueRuntimeStatusCard";
 import { HUE_ONBOARDING_TRANSPORT_CODES } from "@/features/hue/model/onboardingStatusCodes";
@@ -35,6 +32,7 @@ import { HueBridgeRow, HueNoteLine } from "./HueBridgeRow";
 import { HueOffBehaviorRow } from "./HueOffBehaviorRow";
 import { HUE_ACTIONS, HUE_STATE_VIEW, hueWordOf, resolveActions, type HueContext, type HueTone } from "./hueStateView";
 import { useHueAreaChoice } from "./useHueAreaChoice";
+import { useHueRestart } from "./useHueRestart";
 import pageStyles from "@/shared/ui/SettingRow/SettingPage.module.css";
 import styles from "./HuePage.module.css";
 
@@ -55,12 +53,11 @@ export interface HuePageProps {
   /** Room-map zones, so the channel map can project through a bound channel's zone instead of
    *  writing the absolute pair the runtime ignores. */
   zones: readonly HueZone[];
-  /** Stop retrying and Stop Hue. Not `stopHue`: a running mode that names Hue has to let go of it
-   *  first, which only the mode orchestrator can do. */
-  onStopHue: (triggerSource: HueRuntimeTriggerSource) => Promise<void>;
-  /** Start again and Reconnect, through the lighting transaction: Hue joins the running mode.
-   *  Resolves to the answer's code, or `null` when the request itself failed. */
-  onRestartHue: () => Promise<LightingOutputsStatusCode | null>;
+  /** Stop retrying and Stop Hue: its switch, off. A running mode lets go of it before the stream stops. */
+  onStopHue: () => Promise<void>;
+  /** Start again and Reconnect: one more try at the light, in the running mode. Rejects when the request
+   *  itself failed; what comes of it the light's word says. */
+  onRestartHue: () => Promise<void>;
   /** No mode runs, so there is nothing for a restarted Hue to join. */
   lightingOff: boolean;
   /** Why the running mode goes on without Hue, if it does. */
@@ -124,30 +121,8 @@ export function HuePage({
     leftOutReason,
   });
 
-  const [restartingFrom, setRestartingFrom] = useState<HueBridgeCardState | null>(null);
-  const [restartFailure, setRestartFailure] = useState<RestartFailure | null>(null);
-  const isRestarting = restartingFrom !== null;
-  // The runtime passes through Idle on its way: the row keeps the state whose button was pressed,
-  // or the button would leave under the pointer.
-  const state = restartingFrom === null || restartingFrom === "streaming" ? derivedState : restartingFrom;
-  const { refreshRuntimeStatus } = hue;
-  const restart = useCallback(async () => {
-    setRestartFailure(null);
-    setRestartingFrom(derivedState);
-    try {
-      const answer = await onRestartHue();
-      if (answer === null) setRestartFailure("failed");
-      else if (answer === LIGHTING_OUTPUTS_STATUS.OUTPUTS_NOTHING_RUNNING) setRestartFailure("nothingRunning");
-      // The row must not go back to the state it left while the event is on its way.
-      await refreshRuntimeStatus();
-    } finally {
-      setRestartingFrom(null);
-    }
-  }, [derivedState, onRestartHue, refreshRuntimeStatus]);
+  const { state, isRestarting, failed: restartFailed, restart } = useHueRestart(derivedState, light, onRestartHue, hue.refreshRuntimeStatus);
   const isStreaming = runtimeStatus?.state === "Running";
-  // Once the snapshot shows Off, the disabled button's reason says the same.
-  const shownRestartFailure =
-    isStreaming || (restartFailure === "nothingRunning" && lightingOff) ? null : restartFailure;
 
   const view = state ? HUE_STATE_VIEW[state] : null;
   const areaChoice = useHueAreaChoice(hue, view?.area === "change");
@@ -186,7 +161,7 @@ export function HuePage({
       readinessDisabled: !selectedBridge || !selectedAreaId || credentialState !== "valid" || hue.isCheckingReadiness,
     },
     onStopHue,
-    restart: () => void restart(),
+    restart,
     isRestarting,
     lightingOff,
     leftOutReason,
@@ -266,8 +241,8 @@ export function HuePage({
           more={resolveActions(view.more, ctx)}
               moreLabel={t("hue:page.more", { name: title })}
             >
-              <Reveal open={shownRestartFailure !== null}>
-                {shownRestartFailure ? <RestartFailureNote failure={shownRestartFailure} /> : null}
+              <Reveal open={restartFailed && !isStreaming}>
+                {restartFailed && !isStreaming ? <RestartFailureNote /> : null}
               </Reveal>
               <Reveal open={forgetResult !== null}>
                 {forgetResult ? <ForgetResultNote result={forgetResult} /> : null}
@@ -340,23 +315,16 @@ export function HuePage({
   );
 }
 
-/** A restart that did nothing: its request broke, or the mode ended just before it arrived. */
-type RestartFailure = "failed" | "nothingRunning";
-
-function RestartFailureNote({ failure }: { failure: RestartFailure }) {
+function RestartFailureNote() {
   const { t } = useTranslation();
   return (
     <HueNoteLine
       error
-      note={
-        failure === "failed"
-          ? {
-              lines: [t("hue:page.restartFailed")],
-              code: HUE_ONBOARDING_TRANSPORT_CODES.STREAM_RECOVERY_FAILED,
-              testId: "hue-restart-failed",
-            }
-          : { lines: [t("hue:page.lightingOff")], testId: "hue-restart-failed" }
-      }
+      note={{
+        lines: [t("hue:page.restartFailed")],
+        code: HUE_ONBOARDING_TRANSPORT_CODES.STREAM_RECOVERY_FAILED,
+        testId: "hue-restart-failed",
+      }}
     />
   );
 }

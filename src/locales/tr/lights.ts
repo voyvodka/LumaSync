@@ -20,6 +20,7 @@ const lights: Catalogue<typeof enLights> = {
   stage: {
     dormant: "Işıklar kapalı",
     noLights: "Henüz bağlı ışık yok",
+    noneOn: "Açık ışık yok",
     addLight: "Işık ekle",
     trouble: "{{name}}: {{word}}",
     openLight: "Sayfasını aç",
@@ -254,8 +255,8 @@ const lights: Catalogue<typeof enLights> = {
     fault: "LumaSync bu ışığı çalıştıramadı. Tekrar dene.",
   },
   dock: {
-    outputs: "Çıkışlar",
-    addAria: "Çıkış ekle",
+    title: "Işıklar",
+    count: "{{on}}/{{total}} açık",
     rows: {
       usbType: "USB",
       sub: "{{what}} · <b>{{word}}</b>",

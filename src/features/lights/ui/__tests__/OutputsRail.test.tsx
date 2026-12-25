@@ -46,11 +46,10 @@ function rail(props: Partial<OutputsRailProps> = {}) {
   render(
     <OutputsRail
       lights={[strip("strip-1", "lit"), hue("lit")]}
-      outputTargets={["usb", "hue"]}
       mode="ambilight"
       roomAware={null}
       isModeTransitioning={false}
-      onOutputTargetsChange={() => {}}
+      onSwitchLight={() => {}}
       onOpenLight={onOpenLight}
       {...props}
     />,
@@ -84,6 +83,33 @@ describe("the outputs", () => {
 
     fireEvent.click(within(screen.getByTestId("output-row-desk")).getByRole("button"));
     expect(onOpenLight).toHaveBeenCalledWith(desk);
+  });
+});
+
+describe("the switches", () => {
+  const shelf = strip("shelf", "off", { name: "Shelf" });
+  const onOff = () => screen.getAllByRole("switch").map((each) => `${each.getAttribute("aria-label")} ${each.getAttribute("aria-checked")}`);
+
+  // Two strips shared the switch of their output: the one that was off had nothing to press.
+  it("are one for each light, told apart by their names, and say which one was pressed", () => {
+    const onSwitchLight = vi.fn<OutputsRailProps["onSwitchLight"]>();
+    rail({ lights: [strip("desk", "lit", { name: "Desk" }), shelf, hue("lit")], onSwitchLight });
+    expect(onOff()).toEqual(["Desk true", "Shelf false", "lights:light.hue true"]);
+
+    fireEvent.click(screen.getByRole("switch", { name: "Shelf" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Desk" }));
+    expect(onSwitchLight.mock.calls.map(([light, on]) => [light.id, on])).toEqual([["shelf", true], ["desk", false]]);
+  });
+
+  it("are counted from two lights on, and not of one", () => {
+    rail({ lights: [strip("desk", "lit", { name: "Desk" }), shelf] });
+    expect(screen.getByRole("heading")).toHaveTextContent("lights:dock.title lights:dock.count(1|2)");
+  });
+
+  it("have no count beside a single light", () => {
+    rail({ lights: [strip("strip-1", "lit")] });
+    expect(screen.getByRole("heading")).toHaveTextContent(/^lights:dock\.title$/);
+    expect(onOff()).toEqual(["lights:light.strip true"]);
   });
 });
 

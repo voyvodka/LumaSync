@@ -8,7 +8,11 @@ const BASE: DiagnosticsInput = {
   os: "macOS",
   channel: "stable",
   mode: "ambilight",
-  outputs: ["usb", "hue"],
+  lights: [
+    { kind: "usb", on: true, state: "lit" },
+    { kind: "usb", on: false, state: "off" },
+    { kind: "hue", on: true, state: "silent" },
+  ],
   localSink: { transport: "serial", id: "/dev/cu.usbserial-1420", product: "CH340" },
   calibration: {
     counts: { top: 60, right: 22, bottom: 60, left: 22 },
@@ -31,7 +35,7 @@ describe("buildDiagnostics", () => {
       [
         "LumaSync 1.5.5 · macOS",
         "Update channel: stable",
-        "Mode: ambilight · outputs: usb, hue",
+        "Mode: ambilight · lights: usb lit, usb off, hue silent",
         "Local output: USB strip on /dev/cu.usbserial-1420 (CH340)",
         "LED layout: 164 LEDs (top 60, right 22, bottom 60, left 22)",
         "Hue: reachable, streaming",
@@ -52,14 +56,14 @@ describe("buildDiagnostics", () => {
     const text = buildDiagnostics({
       ...BASE,
       os: null,
-      outputs: [],
+      lights: [],
       localSink: null,
       calibration: undefined,
       hue: { configured: false, reachable: false, streaming: false, reconnecting: false },
     });
 
     expect(text).toContain("LumaSync 1.5.5\n");
-    expect(text).toContain("outputs: none");
+    expect(text).toContain("lights: none");
     expect(text).toContain("Local output: none");
     expect(text).toContain("LED layout: not set up");
     expect(text).toContain("Hue: not set up");

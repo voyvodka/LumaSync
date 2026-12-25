@@ -69,13 +69,14 @@ describe("App boot", () => {
       expect(choices()).toEqual([{ origin: "boot" }]);
     });
 
-    it("shows Off when Rust ran nothing, with the saved outputs still selected", async () => {
+    it("shows Off when Rust ran nothing, with the lights still switched on", async () => {
+      loadShellStateMock.mockResolvedValue({ lastSection: "general", ledCalibration: CALIBRATION, ...PAIRED });
       nextApplyRuns({ selectedTargets: ["usb", "hue"] });
 
       render(<App />);
 
       await bootDone();
-      await waitFor(() => expect(screen.getByTestId("output-targets")).toHaveTextContent("usb,hue"));
+      await waitFor(() => expect(screen.getByTestId("lights-on")).toHaveTextContent("strip-1,hue"));
       expect(screen.getByTestId("active-mode")).toHaveTextContent("off");
     });
 

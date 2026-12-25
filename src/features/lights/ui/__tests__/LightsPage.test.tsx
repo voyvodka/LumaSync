@@ -77,7 +77,7 @@ vi.mock("react-i18next", () => ({
         "lights:signal.linkBudget.constrained":
           "USB link limit — at {{baud}} baud this strip carries about {{fps}} fps.",
         "lights:signal.linkBudget.hint": "Shorten the strip or output over WLED.",
-        "lights:dock.outputs": "Outputs",
+        "lights:dock.title": "Lights",
         "lights:light.strip": "Strip",
         "lights:light.wled": "WLED",
         "lights:light.hue": "HUE",
@@ -85,7 +85,6 @@ vi.mock("react-i18next", () => ({
         "lights:state.ready": "Ready",
         "lights:state.notConnected": "Not connected",
         "lights:dock.rows.usbType": "CH340",
-        "lights:dock.addAria": "Add Hue zone",
         "roomMap:hueZones.defaultName": "Zone {{N}}",
         "lights:scenes.suggested.movie": "Movie",
         "lights:scenes.suggested.game": "Game",
@@ -118,14 +117,16 @@ vi.mock("react-i18next", () => ({
 type Facts = Omit<LightsPageProps, "lights"> & {
   /** What the strip is connected on. */
   localSink: LocalSink | null;
+  /** The outputs whose light is switched on. */
+  switchedOn: readonly HueRuntimeTarget[];
   hueStreaming: boolean;
   hueReconnecting?: boolean;
   hueStreamFailed?: boolean;
 };
 
 /** The page beside the lights Rust would list for the same facts. */
-function LightsPage({ localSink, hueStreaming, hueReconnecting = false, hueStreamFailed = false, ...props }: Facts) {
-  const { outputTargets, hueConfigured, hueProbeVerdict = null, hueReachable = true, modeLockReason } = props;
+function LightsPage({ localSink, hueStreaming, hueReconnecting = false, hueStreamFailed = false, switchedOn, ...props }: Facts) {
+  const { hueConfigured, hueProbeVerdict = null, hueReachable = true, modeLockReason } = props;
   const lit = props.mode.kind !== "off";
   const wled = localSink?.transport === "wled";
   const stripWay: LightWay =
@@ -133,7 +134,7 @@ function LightsPage({ localSink, hueStreaming, hueReconnecting = false, hueStrea
       ? "notConnected"
       : modeLockReason !== null
         ? "noLeds"
-        : !outputTargets.includes("usb")
+        : !switchedOn.includes("usb")
           ? "off"
           : wled && localSink.reachable === false
             ? "unreachable"
@@ -141,7 +142,7 @@ function LightsPage({ localSink, hueStreaming, hueReconnecting = false, hueStrea
               ? "lit"
               : "ready";
   const strip = stripRow(stripWay, {
-    on: outputTargets.includes("usb"),
+    on: switchedOn.includes("usb"),
     brand: wled ? "wled" : "lumasync",
     address: localSink?.id ?? "COM3",
     deviceName: localSink?.transport === "serial" ? (localSink.product ?? null) : null,
@@ -151,14 +152,14 @@ function LightsPage({ localSink, hueStreaming, hueReconnecting = false, hueStrea
     : hueReconnecting || hueReachable || hueProbeVerdict === null
       ? hueStreamFailed
         ? "streamStopped"
-        : outputTargets.includes("hue")
+        : switchedOn.includes("hue")
           ? "ready"
           : "off"
       : hueProbeVerdict === "credentialRejected"
         ? "repair"
         : "unreachable";
   const hue = hueRow(hueWay, {
-    on: outputTargets.includes("hue"),
+    on: switchedOn.includes("hue"),
     ...(hueReconnecting ? { state: "silent" as const, reason: null } : {}),
   });
   const lights = lightsOf(hueConfigured ? [strip, hue] : [strip]).map((light) => (light.kind === "hue" ? light : { ...light, leds: 164 }));
@@ -170,7 +171,7 @@ describe("LightsPage", () => {
     render(
       <LightsPage
         mode={{ kind: "off" }}
-        outputTargets={["usb"]}
+        switchedOn={["usb"]}
         localOutputConnected={true}
         localSink={{ transport: "serial", id: "/dev/cu.usbserial-1420" }}
         hueConfigured={true}
@@ -179,7 +180,7 @@ describe("LightsPage", () => {
         hueStreaming={false}
         modeLockReason={null}
         onModeChange={vi.fn()}
-        onOutputTargetsChange={vi.fn()}
+        onSwitchLight={vi.fn()}
       />,
     );
 
@@ -192,7 +193,7 @@ describe("LightsPage", () => {
     render(
       <LightsPage
         mode={{ kind: "ambilight" }}
-        outputTargets={["hue"]}
+        switchedOn={["hue"]}
         localOutputConnected={false}
         localSink={null}
         hueConfigured={true}
@@ -201,7 +202,7 @@ describe("LightsPage", () => {
         hueReconnecting={true}
         modeLockReason={null}
         onModeChange={vi.fn()}
-        onOutputTargetsChange={vi.fn()}
+        onSwitchLight={vi.fn()}
       />,
     );
 
@@ -216,7 +217,7 @@ describe("LightsPage", () => {
     render(
       <LightsPage
         mode={{ kind: "ambilight" }}
-        outputTargets={["hue"]}
+        switchedOn={["hue"]}
         localOutputConnected={false}
         localSink={null}
         hueConfigured={true}
@@ -225,7 +226,7 @@ describe("LightsPage", () => {
         hueStreamFailed={true}
         modeLockReason={null}
         onModeChange={vi.fn()}
-        onOutputTargetsChange={vi.fn()}
+        onSwitchLight={vi.fn()}
       />,
     );
 
@@ -239,14 +240,14 @@ describe("LightsPage", () => {
     const page = (mode: LightingModeConfig) => (
       <LightsPage
         mode={mode}
-        outputTargets={["usb"]}
+        switchedOn={["usb"]}
         localOutputConnected={true}
         localSink={{ transport: "serial", id: "/dev/cu.usbserial-1420" }}
         hueConfigured={false}
         hueStreaming={false}
         modeLockReason={null}
         onModeChange={vi.fn<Props["onModeChange"]>()}
-        onOutputTargetsChange={vi.fn<Props["onOutputTargetsChange"]>()}
+        onSwitchLight={vi.fn<Props["onSwitchLight"]>()}
       />
     );
     render(page({ kind: "off" }));
@@ -261,14 +262,14 @@ describe("LightsPage", () => {
     render(
       <LightsPage
         mode={{ kind: "off" }}
-        outputTargets={["usb"]}
+        switchedOn={["usb"]}
         localOutputConnected={true}
         localSink={{ transport: "serial", id: "/dev/cu.usbserial-1420" }}
         hueConfigured={false}
         hueStreaming={false}
         modeLockReason={null}
         onModeChange={onModeChange}
-        onOutputTargetsChange={vi.fn()}
+        onSwitchLight={vi.fn()}
       />,
     );
 
@@ -289,7 +290,7 @@ describe("LightsPage", () => {
       return (
         <LightsPage
           mode={mode}
-          outputTargets={["usb"]}
+          switchedOn={["usb"]}
           localOutputConnected={true}
           localSink={{ transport: "serial", id: "/dev/cu.usbserial-1420" }}
           hueConfigured={false}
@@ -299,7 +300,7 @@ describe("LightsPage", () => {
             setMode(nextMode);
             onModeChange(nextMode);
           }}
-          onOutputTargetsChange={vi.fn()}
+          onSwitchLight={vi.fn()}
         />
       );
     }
@@ -332,14 +333,14 @@ describe("LightsPage", () => {
     render(
       <LightsPage
         mode={{ kind: "off" }}
-        outputTargets={["usb"]}
+        switchedOn={["usb"]}
         localOutputConnected={true}
         localSink={{ transport: "serial", id: "COM-TEST" }}
         hueConfigured={false}
         hueStreaming={false}
         modeLockReason={MODE_GUARD_REASONS.CALIBRATION_REQUIRED}
         onModeChange={vi.fn<LightsPageProps["onModeChange"]>()}
-        onOutputTargetsChange={vi.fn<LightsPageProps["onOutputTargetsChange"]>()}
+        onSwitchLight={vi.fn<LightsPageProps["onSwitchLight"]>()}
         onOpenLight={onOpenLight}
       />,
     );
@@ -354,14 +355,14 @@ describe("LightsPage", () => {
     render(
       <LightsPage
         mode={{ kind: "off" }}
-        outputTargets={["usb"]}
+        switchedOn={["usb"]}
         localOutputConnected={true}
         localSink={{ transport: "serial", id: "/dev/cu.usbserial-1420" }}
         hueConfigured={false}
         hueStreaming={false}
         modeLockReason={MODE_GUARD_REASONS.CALIBRATION_REQUIRED}
         onModeChange={onModeChange}
-        onOutputTargetsChange={vi.fn()}
+        onSwitchLight={vi.fn()}
       />,
     );
 
@@ -378,12 +379,12 @@ describe("LightsPage", () => {
   it("never locks Off or the output rows behind the calibration", async () => {
     const user = userEvent.setup();
     const onModeChange = vi.fn<ComponentProps<typeof LightsPage>["onModeChange"]>();
-    const onOutputTargetsChange = vi.fn<ComponentProps<typeof LightsPage>["onOutputTargetsChange"]>();
+    const onSwitchLight = vi.fn<ComponentProps<typeof LightsPage>["onSwitchLight"]>();
 
     render(
       <LightsPage
         mode={{ kind: "ambilight" }}
-        outputTargets={["usb", "hue"]}
+        switchedOn={["usb", "hue"]}
         localOutputConnected={true}
         localSink={{ transport: "serial", id: "/dev/cu.usbserial-1420" }}
         hueConfigured={true}
@@ -391,7 +392,7 @@ describe("LightsPage", () => {
         hueStreaming={true}
         modeLockReason={MODE_GUARD_REASONS.CALIBRATION_REQUIRED}
         onModeChange={onModeChange}
-        onOutputTargetsChange={onOutputTargetsChange}
+        onSwitchLight={onSwitchLight}
       />,
     );
 
@@ -404,31 +405,30 @@ describe("LightsPage", () => {
     const usbRow = screen.getByRole("switch", { name: "Strip" });
     expect(usbRow).toBeEnabled();
     await user.click(usbRow);
-    expect(onOutputTargetsChange).toHaveBeenCalledWith(["hue"]);
+    expect(onSwitchLight).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: "usb" }), false);
   });
 
-  it("toggles hue target when hue is configured and the row is clicked", async () => {
+  it("switches Hue on by its own switch", async () => {
     const user = userEvent.setup();
-    const onOutputTargetsChange = vi.fn();
+    const onSwitchLight = vi.fn();
 
     render(
       <LightsPage
         mode={{ kind: "off" }}
-        outputTargets={["usb"]}
+        switchedOn={["usb"]}
         localOutputConnected={true}
         localSink={{ transport: "serial", id: "/dev/cu.usbserial-1420" }}
         hueConfigured={true}
         hueStreaming={false}
         modeLockReason={null}
         onModeChange={vi.fn()}
-        onOutputTargetsChange={onOutputTargetsChange}
+        onSwitchLight={onSwitchLight}
       />,
     );
 
-    // Hue is configured but not selected — clicking adds it
     await user.click(screen.getByRole("switch", { name: "HUE" }));
 
-    expect(onOutputTargetsChange).toHaveBeenCalledWith(["usb", "hue"]);
+    expect(onSwitchLight).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: "hue" }), true);
   });
 });
 
@@ -440,14 +440,14 @@ describe("LightsPage — the local output row names what is actually bound", () 
     const view = render(
       <LightsPage
         mode={{ kind: "off" }}
-        outputTargets={["usb"]}
+        switchedOn={["usb"]}
         localOutputConnected={localSink !== null}
         localSink={localSink}
         hueConfigured={false}
         hueStreaming={false}
         modeLockReason={null}
         onModeChange={vi.fn()}
-        onOutputTargetsChange={vi.fn()}
+        onSwitchLight={vi.fn()}
       />,
     );
     // Asserted against the row itself rather than the document: a loose text query passed on a
@@ -512,18 +512,18 @@ describe("LightsPage — the local output row names what is actually bound", () 
   // The toggle read ON beside "Not connected", and a Hue nobody added had a row of its own. The
   // saved selection still holds both; only what is shown follows what there is.
   it("never shows an unavailable output as on while it stays selected", async () => {
-    const onOutputTargetsChange = vi.fn<(targets: HueRuntimeTarget[]) => void>();
+    const onSwitchLight = vi.fn<LightsPageProps["onSwitchLight"]>();
     const view = render(
       <LightsPage
         mode={{ kind: "off" }}
-        outputTargets={["usb", "hue"]}
+        switchedOn={["usb", "hue"]}
         localOutputConnected={false}
         localSink={null}
         hueConfigured={false}
         hueStreaming={false}
         modeLockReason={null}
         onModeChange={vi.fn<(next: LightingModeConfig) => void>()}
-        onOutputTargetsChange={onOutputTargetsChange}
+        onSwitchLight={onSwitchLight}
       />,
     );
     await act(async () => {});
@@ -531,7 +531,7 @@ describe("LightsPage — the local output row names what is actually bound", () 
     expect([...rows].map((row) => row.getAttribute("data-state"))).toEqual(["unplugged"]);
     // The strip's page is its way on.
     expect(within(rows[0] as HTMLElement).queryAllByRole("switch")).toEqual([]);
-    expect(onOutputTargetsChange).not.toHaveBeenCalled();
+    expect(onSwitchLight).not.toHaveBeenCalled();
   });
 
   // The row said the trouble and could not be pressed; the way to it was somewhere else on the page.
@@ -540,7 +540,7 @@ describe("LightsPage — the local output row names what is actually bound", () 
     render(
       <LightsPage
         mode={{ kind: "ambilight" }}
-        outputTargets={["usb", "hue"]}
+        switchedOn={["usb", "hue"]}
         localOutputConnected
         localSink={{ transport: "serial", id: "/dev/cu.usbserial-1420" }}
         hueConfigured
@@ -549,51 +549,48 @@ describe("LightsPage — the local output row names what is actually bound", () 
         hueStreaming={false}
         modeLockReason={null}
         onModeChange={vi.fn<(next: LightingModeConfig) => void>()}
-        onOutputTargetsChange={vi.fn<(targets: HueRuntimeTarget[]) => void>()}
+        onSwitchLight={vi.fn<LightsPageProps["onSwitchLight"]>()}
         onOpenLight={onOpenLight}
       />,
     );
     await act(async () => {});
     expect(screen.queryByRole("switch", { name: "HUE" })).toBeNull();
-    // The strip is all that can light now, so it stays on.
-    expect(screen.getByRole("switch", { name: "Strip" })).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "Strip" })).toBeEnabled();
 
     await userEvent.setup().click(screen.getByRole("button", { name: /HUE.*lights:state\.unreachable/ }));
     expect(onOpenLight).toHaveBeenCalledWith(expect.objectContaining({ page: "hue", state: "silent" }));
   });
 
-  // USB selected but unplugged, Hue live: Hue was the last output reaching
-  // anything, and it could still be switched off.
-  it("keeps the last output that can receive on, not the last one selected", async () => {
-    const onOutputTargetsChange = vi.fn<(targets: HueRuntimeTarget[]) => void>();
-    const renderOutputs = (localOutputConnected: boolean) => (
+  // It was held on, and "off" was no choice of the user's to make here.
+  it("lets go of the last light that can light, and then says that none is on", async () => {
+    const onSwitchLight = vi.fn<LightsPageProps["onSwitchLight"]>();
+    const show = (switchedOn: readonly HueRuntimeTarget[]) => (
       <LightsPage
         mode={{ kind: "off" }}
-        outputTargets={["usb", "hue"]}
-        localOutputConnected={localOutputConnected}
-        localSink={localOutputConnected ? { transport: "serial", id: "/dev/cu.usbserial-1420" } : null}
+        switchedOn={switchedOn}
+        localOutputConnected={switchedOn.length > 0}
+        localSink={{ transport: "serial", id: "/dev/cu.usbserial-1420" }}
         hueConfigured
         hueReachable
         hueStreaming={false}
         modeLockReason={null}
         onModeChange={vi.fn<(next: LightingModeConfig) => void>()}
-        onOutputTargetsChange={onOutputTargetsChange}
+        onSwitchLight={onSwitchLight}
       />
     );
-    const view = render(renderOutputs(false));
+    const view = render(show(["usb"]));
     await act(async () => {});
-    const user = userEvent.setup();
-    const hueRow = () => screen.getByRole("switch", { name: "HUE" });
+    expect(screen.getByTestId("off-stage")).toHaveTextContent("lights:stage.dormant");
+    expect(screen.getByTestId("stage-turn-on")).toBeEnabled();
+    await userEvent.setup().click(screen.getByRole("switch", { name: "Strip" }));
+    expect(onSwitchLight).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: "usb" }), false);
 
-    expect(hueRow()).toBeDisabled();
-    await user.click(hueRow());
-    expect(onOutputTargetsChange).not.toHaveBeenCalled();
-
-    // With the strip back, USB also receives, so Hue may go.
-    view.rerender(renderOutputs(true));
-    expect(hueRow()).toBeEnabled();
-    await user.click(hueRow());
-    expect(onOutputTargetsChange).toHaveBeenCalledWith(["usb"]);
+    // The bridge answers, and lights nothing while it is off.
+    view.rerender(show([]));
+    expect(screen.getByTestId("off-stage")).toHaveTextContent("lights:stage.noneOn");
+    expect(screen.getByTestId("stage-turn-on")).toBeDisabled();
+    expect(screen.getByTestId("mode-button-ambilight")).toBeDisabled();
+    for (const each of screen.getAllByRole("switch", { name: /Strip|HUE/ })) expect(each).toBeEnabled();
   });
 
   // Adalight frames carry no brightness byte, so Rust scales the pixels: the slider works there too.
@@ -613,14 +610,14 @@ describe("LightsPage — the local output row names what is actually bound", () 
         render(
           <LightsPage
             mode={{ kind }}
-            outputTargets={["usb"]}
+            switchedOn={["usb"]}
             localOutputConnected
             localSink={{ transport: "serial", id: "COM3" }}
             hueConfigured={false}
             hueStreaming={false}
             modeLockReason={null}
             onModeChange={() => {}}
-            onOutputTargetsChange={() => {}}
+            onSwitchLight={() => {}}
           />,
         );
       });
@@ -641,6 +638,7 @@ describe("LightsPage — the local output row names what is actually bound", () 
 describe("LightsPage — output availability gate", () => {
   async function renderWithOutputs(
     props: Partial<{
+      switchedOn: readonly HueRuntimeTarget[];
       localOutputConnected: boolean;
       hueConfigured: boolean;
       hueReachable: boolean;
@@ -658,7 +656,7 @@ describe("LightsPage — output availability gate", () => {
       result = render(
         <LightsPage
         mode={{ kind: "off" }}
-        outputTargets={["usb"]}
+        switchedOn={props.switchedOn ?? ["usb", "hue"]}
         localOutputConnected={props.localOutputConnected ?? false}
         localSink={(props.localOutputConnected ?? false) ? { transport: "serial" as const, id: "/dev/cu.usbserial-1420" } : null}
         hueConfigured={props.hueConfigured ?? false}
@@ -667,7 +665,7 @@ describe("LightsPage — output availability gate", () => {
         hueStreaming={false}
         modeLockReason={null}
         onModeChange={props.onModeChange ?? vi.fn()}
-        onOutputTargetsChange={vi.fn()}
+        onSwitchLight={vi.fn()}
         onAddOutput={props.onAddOutput}
         />,
       );
@@ -753,7 +751,7 @@ describe("LightsPage — output availability gate", () => {
   it("says nothing against the Hue row while the bridge's first probe runs, and keeps the modes shut", async () => {
     await renderWithOutputs({ hueConfigured: true, hueReachable: false, hueProbeVerdict: null });
 
-    expect(screen.getByTestId("output-row-hue")).toHaveAttribute("data-state", "off");
+    expect(screen.getByTestId("output-row-hue")).toHaveAttribute("data-state", "ready");
     expect(screen.queryByTestId("output-checking")).not.toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /Ambilight/ })).toBeDisabled();
     expect(screen.getByRole("radio", { name: /Solid/ })).toBeDisabled();
@@ -765,6 +763,13 @@ describe("LightsPage — output availability gate", () => {
 
     expect(screen.getByRole("radio", { name: /Ambilight/ })).toBeEnabled();
     expect(screen.getByRole("radio", { name: /Solid/ })).toBeEnabled();
+  });
+
+  // The mode was offered and refused: the strip that is on is out, and Hue is off.
+  it("keeps them locked while the bridge that answers has its light off", async () => {
+    await renderWithOutputs({ switchedOn: ["usb"], hueConfigured: true, hueReachable: true });
+    expect(screen.getByRole("radio", { name: /Ambilight/ })).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "HUE" })).toBeEnabled();
   });
 });
 
@@ -782,7 +787,7 @@ describe("LightsPage — add output", () => {
     render(
       <LightsPage
         mode={{ kind: "off" }}
-        outputTargets={["hue"]}
+        switchedOn={["hue"]}
         localOutputConnected={false}
         localSink={null}
         hueConfigured={true}
@@ -790,12 +795,12 @@ describe("LightsPage — add output", () => {
         hueStreaming={false}
         modeLockReason={null}
         onModeChange={vi.fn()}
-        onOutputTargetsChange={vi.fn()}
+        onSwitchLight={vi.fn()}
         onAddOutput={onAddOutput}
       />,
     );
 
-    await user.click(await screen.findByRole("button", { name: "Add Hue zone" }));
+    await user.click(await screen.findByRole("button", { name: "lights:stage.addLight" }));
 
     expect(onAddOutput).toHaveBeenCalledOnce();
     expect(saveMock).not.toHaveBeenCalled();
@@ -807,14 +812,14 @@ describe("LightsPage — serial link budget note", () => {
     return render(
       <LightsPage
         mode={{ kind: "ambilight", ambilight: { brightness: 1 } }}
-        outputTargets={["usb"]}
+        switchedOn={["usb"]}
         localOutputConnected={true}
         localSink={{ transport: "serial", id: "/dev/cu.usbserial-1420" }}
         hueConfigured={false}
         hueStreaming={false}
         modeLockReason={null}
         onModeChange={vi.fn()}
-        onOutputTargetsChange={vi.fn()}
+        onSwitchLight={vi.fn()}
       />,
     );
   }
@@ -920,7 +925,7 @@ describe("LightsPage — Ambilight mode settings card", () => {
     return render(
       <LightsPage
         mode={{ kind: "ambilight", ambilight: { brightness: 1 } }}
-        outputTargets={targets}
+        switchedOn={targets}
         localOutputConnected={targets.includes("usb")}
         localSink={targets.includes("usb") ? { transport: "serial" as const, id: "/dev/cu.usbserial-1420" } : null}
         hueConfigured={targets.includes("hue")}
@@ -928,7 +933,7 @@ describe("LightsPage — Ambilight mode settings card", () => {
         hueStreaming={targets.includes("hue")}
         modeLockReason={null}
         onModeChange={vi.fn()}
-        onOutputTargetsChange={vi.fn()}
+        onSwitchLight={vi.fn()}
       />,
     );
   }
@@ -989,8 +994,8 @@ describe("LightsPage — room-aware indicator", () => {
 
   const pausedChipName = "roomMap:roomAware.pausedAriaLabel";
 
-  function renderWithTargets(
-    outputTargets: Array<"usb" | "hue">,
+  function renderWith(
+    switchedOn: Array<"usb" | "hue">,
     hue: {
       configured?: boolean;
       reachable?: boolean;
@@ -1000,7 +1005,7 @@ describe("LightsPage — room-aware indicator", () => {
     render(
       <LightsPage
         mode={{ kind: "ambilight" }}
-        outputTargets={outputTargets}
+        switchedOn={switchedOn}
         localOutputConnected={true}
         localSink={{ transport: "serial", id: "/dev/cu.usbserial-1420" }}
         hueConfigured={hue.configured ?? true}
@@ -1009,27 +1014,27 @@ describe("LightsPage — room-aware indicator", () => {
         hueStreaming={false}
         modeLockReason={null}
         onModeChange={vi.fn()}
-        onOutputTargetsChange={vi.fn()}
+        onSwitchLight={vi.fn()}
       />,
     );
   }
 
-  it("shows when the room map has a TV and Hue is an output", async () => {
+  it("shows when the room map has a TV and Hue is on", async () => {
     shellStateRef.current = { roomMap: { ...DEFAULT_ROOM_MAP, tvAnchor } };
-    renderWithTargets(["usb", "hue"]);
+    renderWith(["usb", "hue"]);
     expect(await screen.findByRole("button", { name: chipName })).toBeInTheDocument();
   });
 
   it("stays hidden without a TV anchor", async () => {
     shellStateRef.current = { roomMap: { ...DEFAULT_ROOM_MAP } };
-    renderWithTargets(["usb", "hue"]);
+    renderWith(["usb", "hue"]);
     await act(async () => {});
     expect(screen.queryByRole("button", { name: chipName })).not.toBeInTheDocument();
   });
 
-  it("stays hidden when Hue is not an output", async () => {
+  it("stays hidden when Hue is off", async () => {
     shellStateRef.current = { roomMap: { ...DEFAULT_ROOM_MAP, tvAnchor } };
-    renderWithTargets(["usb"]);
+    renderWith(["usb"]);
     await act(async () => {});
     expect(screen.queryByRole("button", { name: chipName })).not.toBeInTheDocument();
   });
@@ -1041,7 +1046,7 @@ describe("LightsPage — room-aware indicator", () => {
     ["the bridge is unreachable", "unreachable", "roomMap:roomAware.paused.unreachable"],
   ] as const)("reads paused, not on, when %s", async (_label, verdict, reasonKey) => {
     shellStateRef.current = { roomMap: { ...DEFAULT_ROOM_MAP, tvAnchor } };
-    renderWithTargets(["usb", "hue"], { reachable: false, verdict });
+    renderWith(["usb", "hue"], { reachable: false, verdict });
     const chip = await screen.findByRole("button", { name: pausedChipName });
     expect(chip).toHaveTextContent("roomMap:roomAware.pausedLabel");
     expect(screen.queryByRole("button", { name: chipName })).not.toBeInTheDocument();
@@ -1051,7 +1056,7 @@ describe("LightsPage — room-aware indicator", () => {
 
   it("stays hidden when no bridge is paired", async () => {
     shellStateRef.current = { roomMap: { ...DEFAULT_ROOM_MAP, tvAnchor } };
-    renderWithTargets(["usb", "hue"], { configured: false, reachable: false, verdict: null });
+    renderWith(["usb", "hue"], { configured: false, reachable: false, verdict: null });
     await act(async () => {});
     expect(screen.queryByRole("button", { name: chipName })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: pausedChipName })).not.toBeInTheDocument();

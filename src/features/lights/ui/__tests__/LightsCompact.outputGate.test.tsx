@@ -41,7 +41,7 @@ async function renderCompact(
     renderWithShellStores(<SettingsLayout />, {
       hue: { configured: hue.configured, reachable: hue.reachable, probeVerdict: hue.verdict },
       navigation: { uiMode: "compact", activeSection: SECTION_IDS.LIGHTS },
-      lighting: { lightingMode: { kind: "off" }, outputTargets: ["hue"], localSink: null, bootstrapDone },
+      lighting: { lightingMode: { kind: "off" }, localSink: null, bootstrapDone },
     });
   });
 }
@@ -90,7 +90,6 @@ describe("LightsCompact output gate", () => {
         lights: [stripLight("noLeds")],
         lighting: {
           lightingMode: { kind: "off" },
-          outputTargets: ["usb"],
           localSink: { transport: "serial", id: "COM-TEST" },
           bootstrapDone: true,
           modeLockReason: "CALIBRATION_REQUIRED",
@@ -112,7 +111,7 @@ describe("LightsCompact output gate", () => {
           hue: { configured: false, reachable: false, probeVerdict: null },
           navigation: { uiMode: "compact", activeSection: SECTION_IDS.LIGHTS },
           lights,
-          lighting: { lightingMode: { kind: "off" }, outputTargets: ["usb"], localSink: null, bootstrapDone: true },
+          lighting: { lightingMode: { kind: "off" }, localSink: null, bootstrapDone: true },
         });
       });
       return result!;

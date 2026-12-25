@@ -3,7 +3,6 @@ import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import { LIGHT_BRAND, type LightId } from "@/shared/contracts/lights";
 import { lightsStore } from "@/features/lights/state/lightsStore";
 import { acquireHueForTest, releaseHueAfterTest } from "@/features/mode/modeApi";
-import { shellStore } from "@/features/persistence/shellStore";
 
 import { startLedTestPattern, stopLedTestPattern } from "../../preview/previewApi";
 import type { LedCalibrationConfig } from "../model/contracts";
@@ -124,24 +123,13 @@ export function isTestPatternFailure(status: LedTestStatusCode | null): boolean 
   );
 }
 
-/** What the test runs on: the strip being laid out, switched on or not, and Hue where it is on. */
-function namedLights(stripId: LightId): LightId[] {
-  const hue = lightsStore.store.get().snapshot?.lights.find(({ brand, on }) => brand === LIGHT_BRAND.HUE && on);
-  return hue ? [stripId, hue.id] : [stripId];
-}
+const hueThatIsOn = () => lightsStore.store.get().snapshot?.lights.find(({ brand, on }) => brand === LIGHT_BRAND.HUE && on);
 
-/** With no strip saved yet: the outputs the user last lit. Hardcoding `["usb"]` here meant a Hue-only
- * setup could never get anything but a preview out of LED Setup's test. */
-async function resolveTestTargets(): Promise<HueRuntimeTarget[]> {
-  try {
-    const state = await shellStore.load();
-    if (state.lastOutputTargets && state.lastOutputTargets.length > 0) {
-      return [...state.lastOutputTargets];
-    }
-  } catch (error) {
-    console.error("[LumaSync] testPatternFlow could not read the output targets:", error);
-  }
-  return ["usb"];
+/** What the test runs on: the strip being laid out, and Hue where it is on. A strip that is switched off is
+ *  not lit for it, and the page says that the test runs on the screen. */
+function namedLights(stripId: LightId): LightId[] {
+  const hue = hueThatIsOn();
+  return hue ? [stripId, hue.id] : [stripId];
 }
 
 export function createDefaultTestPatternFlow(initialConfig?: LedCalibrationConfig, stripId?: LightId): TestPatternFlow {
@@ -158,7 +146,8 @@ export function createDefaultTestPatternFlow(initialConfig?: LedCalibrationConfi
     // what is on screen, not the last save.
     startPattern: async () => {
       const lights = stripId === undefined ? null : namedLights(stripId);
-      const targets: HueRuntimeTarget[] = lights === null ? await resolveTestTargets() : lights.length > 1 ? ["usb", "hue"] : ["usb"];
+      // With no strip saved yet there is no id for the one that is connected: the outputs name it.
+      const targets: HueRuntimeTarget[] = hueThatIsOn() ? ["usb", "hue"] : ["usb"];
       // Behind it, the release would take away the stream this start opens.
       await handedBack;
       await acquireHueForTest(targets);

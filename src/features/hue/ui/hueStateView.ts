@@ -12,8 +12,6 @@ import type { UseHueOnboardingResult } from "@/features/hue/useHueOnboarding";
 import {
   HUE_RUNTIME_ACTION_HINT,
   HUE_RUNTIME_STATUS,
-  HUE_RUNTIME_TRIGGER_SOURCE,
-  type HueRuntimeTriggerSource,
 } from "@/shared/contracts/hue";
 import type { HueLeftOutReason } from "@/shared/contracts/lighting";
 import { LIGHT_VIEW, type LightView } from "@/features/lights/model/lightState";
@@ -31,8 +29,8 @@ export interface HueContext {
     areasDisabled: boolean;
     readinessDisabled: boolean;
   };
-  /** Not `stopHue`: a running mode that names Hue has to let go of it first. */
-  onStopHue: (triggerSource: HueRuntimeTriggerSource) => Promise<void>;
+  /** Its switch, off: a running mode that names Hue has to let go of it first. */
+  onStopHue: () => Promise<void>;
   /** A fresh stream, with Hue in the running mode. */
   restart: () => void;
   isRestarting: boolean;
@@ -104,7 +102,7 @@ export interface HueStateView {
 // ── Actions ─────────────────────────────────────────────────────────────
 
 const stopFromPage = ({ onStopHue }: HueContext) => {
-  void onStopHue(HUE_RUNTIME_TRIGGER_SOURCE.DEVICE_SURFACE);
+  void onStopHue();
 };
 
 // Restart, not start: it re-reads readiness itself, so a stale check cannot block the way back.
