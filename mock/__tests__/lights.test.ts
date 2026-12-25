@@ -13,6 +13,7 @@ import {
 } from "../../src/shared/contracts/lights";
 import { PREVIEW_COMMANDS, type LedTestPatternResult } from "../../src/shared/contracts/preview";
 import { dispatch } from "../dispatch";
+import { lightsHandlers } from "../handlers/lights";
 import { lightRows, lightsSnapshot } from "../lights";
 import { SCENARIOS, type ScenarioId } from "../scenarios";
 import { getWorld, mutate, setWorld } from "../state";
@@ -113,6 +114,52 @@ describe("the lights of a world", () => {
     expect(forgotten.snapshot.lights.map((row) => row.id)).toEqual(["shelf"]);
     expect(getWorld().serial.connectedPort).toBeNull();
     expect(getWorld().lighting.mode.kind).toBe("off");
+  });
+
+  it("blinks what is connected, and nothing while a test or a scene has the lights", async () => {
+    // Past the second and a half its answer is made to take.
+    const blink = (id: string) => lightsHandlers[LIGHTS_COMMANDS.BLINK_LIGHT]({ id }).status.code;
+    open("two-strips");
+    expect(blink("desk")).toBe("LIGHT_BLINKED");
+    expect(blink("shelf")).toBe("LIGHT_NOT_REACHED");
+    mutate((w) => {
+      w.shellState.lastOutputTargets = [];
+    });
+    expect(says(lightRows())[0]).toBe("desk: off");
+    expect(blink("desk")).toBe("LIGHT_BLINKED");
+    mutate((w) => {
+      w.lightsSay = { desk: { state: "silent", reason: null, detail: null } };
+    });
+    expect(blink("desk")).toBe("LIGHT_NOT_REACHED");
+
+    open("two-strips");
+    const pattern = { kind: "solid", r: 255, g: 255, b: 255 };
+    await dispatch(PREVIEW_COMMANDS.START_TEST_PATTERN, { payload: { pattern, brightness: 1 } });
+    expect(blink("desk")).toBe("LIGHT_BUSY");
+    await dispatch(PREVIEW_COMMANDS.STOP_TEST_PATTERN);
+    await dispatch(PREVIEW_COMMANDS.OPEN_PREVIEW);
+    await dispatch(PREVIEW_COMMANDS.START_SCENE, { payload: { kind: "colorFields" } });
+    expect(blink("desk")).toBe("LIGHT_BUSY");
+    await dispatch(PREVIEW_COMMANDS.CLOSE_PREVIEW);
+    expect(blink("desk")).toBe("LIGHT_BLINKED");
+  });
+
+  it("takes from the health what a running mode cannot get to its lights", async () => {
+    open("one-strip");
+    mutate((w) => {
+      w.telemetry.lastOutputErrorCode = "LED_OUTPUT_WRITE_FAILED";
+      w.telemetry.lastOutputErrorAtSecs = 0;
+    });
+    expect(lightRows()[0]).toMatchObject({ state: "silent", reason: null, detail: "LED_OUTPUT_WRITE_FAILED" });
+
+    open("three-lights");
+    mutate((w) => {
+      w.lightsSay = undefined;
+      w.telemetry.workerStopped = true;
+    });
+    expect(says(lightRows())).toEqual(["desk: blocked fault", "panel: blocked fault", "hue: blocked fault"]);
+    await dispatch(LIGHTS_COMMANDS.RETRY_LIGHT, { id: "hue" });
+    expect(says(lightRows())).toEqual(["desk: lit", "panel: lit", "hue: lit"]);
   });
 
   it("raises the revision with a change and not without one", async () => {

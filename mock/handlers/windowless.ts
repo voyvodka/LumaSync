@@ -45,6 +45,8 @@ export function resetPreviewSession(): void {
   session = { state: "closed" };
 }
 
+export const isScenePlaying = (): boolean => session.state === "scene";
+
 const sessionResult = (code: PreviewSessionStatusCode, message: string): PreviewSessionResult => ({
   session,
   status: { code, message, details: null },

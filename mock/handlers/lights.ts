@@ -20,10 +20,11 @@ import type { LedStrip } from "../../src/shared/contracts/strips";
 import { stripsOf } from "../../src/features/strips/model/stripSelectors";
 import { forgetWhatItSays, isReachable, lightRows, lightsSnapshot } from "../lights";
 import { getWorld, mutate } from "../state";
-import { dropLocalOutput, localOutputConnected } from "./lighting";
+import { dropLocalOutput, isTesting, localOutputConnected } from "./lighting";
 import { patchShellStateAsRust, removeShellStateKeys } from "./shell";
 import { status } from "./status";
 import type { TypedHandlers } from "./types";
+import { isScenePlaying } from "./windowless";
 
 const row = (id: string): LightRow | undefined => lightRows().find((light) => light.id === id);
 
@@ -87,9 +88,8 @@ export const lightsHandlers = {
     const light = row(id);
     if (light === undefined) return answer(BLINK_LIGHT_STATUS.NOT_FOUND, "There is no such light.");
     if (light.brand === LIGHT_BRAND.HUE) return answer(BLINK_LIGHT_STATUS.UNSUPPORTED, "Its lights blink one by one.");
-    if (getWorld().testLights) return answer(BLINK_LIGHT_STATUS.BUSY, "A test has the lights.");
-    // One without a layout is connected all the same, and blinks on sixty LEDs.
-    if (!isReachable(id) && light.reason !== "setZoneCount") {
+    if (isTesting() || isScenePlaying()) return answer(BLINK_LIGHT_STATUS.BUSY, "A test or a preview scene has the lights.");
+    if (!isReachable(id)) {
       return answer(BLINK_LIGHT_STATUS.NOT_REACHED, "The light took no picture.");
     }
     return answer(BLINK_LIGHT_STATUS.BLINKED, "The light blinked.");
@@ -102,6 +102,11 @@ export const lightsHandlers = {
     // The try works, unless its cable is out: what the panel said of the light goes.
     if (light.state !== LIGHT_STATE.UNPLUGGED) {
       forgetWhatItSays(id);
+      if (getWorld().telemetry.workerStopped) {
+        mutate((w) => {
+          w.telemetry.workerStopped = false;
+        });
+      }
       const transport = strips().find((strip) => strip.id === id)?.transport;
       if (transport?.kind === "serial" && getWorld().serial.connectedPort === null) {
         mutate((w) => {

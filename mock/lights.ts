@@ -25,6 +25,7 @@ import type { LedStrip } from "../src/shared/contracts/strips";
 import { stripsOf } from "../src/features/strips/model/stripSelectors";
 import { emitMockEvent } from "./events";
 import { mockFirmware } from "./firmware";
+import { runtimeHealth } from "./runtimeHealth";
 import { getWorld, mutate, subscribe, type MockLightStanding } from "./state";
 
 const HUE_LIGHT_ID = "hue";
@@ -48,16 +49,35 @@ function drives(target: "usb" | "hue"): boolean {
   return mode.kind !== "off" && driven.includes(target);
 }
 
+/** The world connects one output of each kind, and its health tells of the one that is driven. */
+function drivenStanding(): MockLightStanding {
+  const { workerStopped, outputFailureCode } = runtimeHealth();
+  if (workerStopped) return blocked(LIGHT_REASON.FAULT, "LIGHTING_WORKER_STOPPED");
+  if (outputFailureCode !== null) return { ...just(LIGHT_STATE.SILENT), detail: outputFailureCode };
+  return just(LIGHT_STATE.LIT);
+}
+
 function connectedStanding(strip: LedStrip): MockLightStanding {
   if (strip.layout === undefined) return blocked(LIGHT_REASON.SET_ZONE_COUNT);
   const tested = getWorld().testLights;
-  return just((tested?.includes(strip.id) ?? drives("usb")) ? LIGHT_STATE.LIT : LIGHT_STATE.READY);
+  return (tested?.includes(strip.id) ?? drives("usb")) ? drivenStanding() : just(LIGHT_STATE.READY);
 }
 
-/** Connected and nothing against it: a test or a blink reaches it. */
+function isConnected({ transport }: LedStrip): boolean {
+  const { serial, wled } = getWorld();
+  if (transport === null) return false;
+  return transport.kind === "wled" ? wled.connectedHost === transport.sink.ip : serial.connectedPort === transport.portName;
+}
+
+/** A test or a blink gets to it, switched on or not: it is connected, unless the panel says otherwise. */
 export function isReachable(id: string): boolean {
-  const state = lightRows().find((row) => row.id === id)?.state;
-  return state === LIGHT_STATE.LIT || state === LIGHT_STATE.READY;
+  const { shellState, lightsSay } = getWorld();
+  const said = lightsSay?.[id];
+  if (said) {
+    const lights: readonly LightRow["state"][] = [LIGHT_STATE.LIT, LIGHT_STATE.READY];
+    return lights.includes(said.state) || said.reason === LIGHT_REASON.SET_ZONE_COUNT;
+  }
+  return stripsOf(shellState as ShellState).some((strip) => strip.id === id && isConnected(strip));
 }
 
 function stripStanding(strip: LedStrip, on: boolean): MockLightStanding {
@@ -65,10 +85,9 @@ function stripStanding(strip: LedStrip, on: boolean): MockLightStanding {
   const { transport } = strip;
   if (transport === null) return blocked(LIGHT_REASON.NO_DEVICE);
   if (!on) return just(LIGHT_STATE.OFF);
-  if (transport.kind === "wled") {
-    return wled.connectedHost === transport.sink.ip ? connectedStanding(strip) : just(LIGHT_STATE.OPENING);
-  }
-  if (serial.connectedPort === transport.portName) return connectedStanding(strip);
+  if (isConnected(strip)) return connectedStanding(strip);
+  // One device is held at a time, and nothing asks for another by itself once one was.
+  if (transport.kind === "wled") return just(wled.connectedHost === null ? LIGHT_STATE.OPENING : LIGHT_STATE.OFF);
   const port = serial.ports.find((listed) => listed.name === transport.portName);
   const code = serial.idleEntry?.portName === transport.portName ? serial.idleEntry.code : null;
   if (port === undefined || code === DEVICE_ERROR_CODES.PORT_NOT_FOUND) return { ...just(LIGHT_STATE.UNPLUGGED), detail: code };
@@ -109,7 +128,9 @@ function hueStanding(on: boolean, paired: boolean, hasArea: boolean): MockLightS
   if (!on) return just(LIGHT_STATE.OFF);
   if (!paired) return blocked(LIGHT_REASON.NEEDS_PAIRING);
   if (!hasArea) return blocked(LIGHT_REASON.NO_LIGHTS);
-  if (hue.streaming && drives("hue")) return just(LIGHT_STATE.LIT);
+  if (hue.streaming && drives("hue")) {
+    return runtimeHealth().workerStopped ? blocked(LIGHT_REASON.FAULT, "LIGHTING_WORKER_STOPPED") : just(LIGHT_STATE.LIT);
+  }
   if (hue.activeStreamerElsewhere) return { state: LIGHT_STATE.TAKEN, reason: LIGHT_REASON.OTHER_APP, detail: null };
   if (!hue.credentialValid) return blocked(LIGHT_REASON.NEEDS_PAIRING);
   if (!hue.reachable) return { state: LIGHT_STATE.SILENT, reason: LIGHT_REASON.NO_ANSWER, detail: null };

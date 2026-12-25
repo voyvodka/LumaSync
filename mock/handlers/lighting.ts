@@ -89,6 +89,9 @@ function endTest(): boolean {
   return ended;
 }
 
+/** A test pattern has the lights, whether or not it named any. */
+export const isTesting = (): boolean => runningTest !== null;
+
 const CHOICES: readonly LightingOrigin[] = [LIGHTING_ORIGIN.USER, LIGHTING_ORIGIN.TRAY, LIGHTING_ORIGIN.POPUP];
 
 function savedTargets(): HueRuntimeTarget[] {
