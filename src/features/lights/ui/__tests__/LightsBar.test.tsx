@@ -88,15 +88,65 @@ describe("LightsBar", () => {
     ]);
     const line = screen.getByTestId("lights-bar-all");
     expect(line).toHaveTextContent("lights:bar.count(3)");
-    expect(line).toHaveTextContent("lights:bar.fault(Desk|lights:state.notConnected|0)");
+    expect(line).toHaveTextContent("Desklights:bar.says(lights:state.notConnected)");
     expect(screen.queryByRole("switch")).toBeNull();
 
     await act(async () => fireEvent.click(line));
     const list = within(screen.getByRole("dialog"));
     expect(list.getAllByRole("switch")).toHaveLength(2);
-    await act(async () => fireEvent.click(list.getByTestId("light-desk")));
+    await act(async () => fireEvent.click(list.getByTestId("light-open-desk")));
     expect(navigationActions.goToSection).toHaveBeenCalledWith("devices", "strips");
     expect(line).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("counts the others in trouble beside the first", () => {
+    bar([strip("notConnected", true, "tv", "TV"), strip("lit", true, "desk"), hue("unreachable")]);
+    expect(screen.getByTestId("lights-bar-all")).toHaveTextContent("TVlights:bar.saysMore(lights:state.notConnected|1)");
+  });
+
+  // "2 lit" in green, while a light the user chose had gone dark.
+  it("names a chosen light still on its way before it counts the lit ones", () => {
+    const { setLights } = bar([strip("lit", true, "tv"), strip("off", false, "desk"), hue("connecting")]);
+    const line = screen.getByTestId("lights-bar-all");
+    expect(line).toHaveTextContent("lights:light.huelights:bar.says(lights:state.connecting)");
+    // The launch looks at all of them: no one of them is the news.
+    setLights([strip("checking", true, "tv"), strip("checking", false, "desk"), hue("checking")]);
+    expect(line).toHaveTextContent("lights:bar.count(3)lights:state.checking");
+  });
+
+  // It locks every mode while it is chosen: Hue could not be lit alone from here.
+  it("keeps the switch of a strip without a layout beside a light that works", () => {
+    const { lightingActions, navigationActions, setLights } = bar([strip("noLeds"), hue("ready")]);
+    fireEvent.click(screen.getByTestId("light-open-strip-1"));
+    expect(navigationActions.openLedSetup).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("switch", { name: "lights:light.strip" }));
+    expect(lightingActions.changeOutputTargets).toHaveBeenCalledWith(["hue"]);
+
+    setLights([strip("noLeds"), hue("unreachable")]);
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
+  // Hue switched off, the strip forgotten: every press was refused, and nothing here turned Hue on.
+  it("gives a single light found off its switch, which stays once it is used", () => {
+    const { lightingActions, setLights } = bar([strip("notSetUp"), hue("off", false)]);
+    fireEvent.click(screen.getByRole("switch", { name: "lights:light.hue" }));
+    expect(lightingActions.changeOutputTargets).toHaveBeenCalledWith(["usb", "hue"]);
+    setLights([strip("notSetUp"), hue("lit")]);
+    expect(screen.getByRole("switch", { name: "lights:light.hue" })).toBeChecked();
+  });
+
+  it("moves focus to what takes the place of a switch", () => {
+    const { setLights } = bar([strip("lit"), hue("lit")]);
+    screen.getByTestId("light-switch-strip-1").focus();
+    setLights([strip("notConnected"), hue("lit")]);
+    expect(screen.getByTestId("light-open-strip-1")).toHaveFocus();
+    setLights([strip("lit"), hue("lit")]);
+    expect(screen.getByTestId("light-switch-strip-1")).toHaveFocus();
+
+    // Not one the user is elsewhere from.
+    act(() => screen.getByTestId("light-switch-hue").focus());
+    setLights([strip("notConnected"), hue("lit"), strip("notSetUp", false, "x")]);
+    expect(screen.getByTestId("light-open-strip-1")).not.toHaveFocus();
   });
 
   it("counts the lit ones when nothing is wrong", () => {

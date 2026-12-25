@@ -68,7 +68,7 @@ export interface StripFacts {
   sink: LocalSink | null;
   /** What the launch makes of a saved WLED device it has not bound: still trying, or refused. */
   restoring: "trying" | "failed" | null;
-  /** The launch found its port and could not open it. */
+  /** Its port is there and would not open. */
   refused: boolean;
   /** What is sent to it now does not arrive. */
   failing: boolean;
@@ -76,6 +76,8 @@ export interface StripFacts {
   laidOut: boolean;
   /** Among the chosen outputs. */
   on: boolean;
+  /** On to the user, and out of the session through no choice of theirs. */
+  missing: boolean;
   /** The running mode drives it. */
   driven: boolean;
 }
@@ -91,7 +93,7 @@ export function stripLightState(facts: StripFacts): LightState {
   if (facts.failing || (facts.sink.transport === "wled" && facts.sink.reachable === false)) return LIGHT_STATE.UNREACHABLE;
   if (!facts.laidOut) return LIGHT_STATE.NO_LEDS;
   if (facts.driven) return LIGHT_STATE.LIT;
-  return facts.on ? LIGHT_STATE.READY : LIGHT_STATE.OFF;
+  return facts.on || facts.missing ? LIGHT_STATE.READY : LIGHT_STATE.OFF;
 }
 
 /** Why a mode goes on without Hue, as the state that leaves it in. */
@@ -117,6 +119,8 @@ export interface HueFacts {
   /** `null` until a probe has completed. */
   verdict: HueProbeVerdict | null;
   on: boolean;
+  /** On to the user, and out of the session through no choice of theirs. */
+  missing: boolean;
   streaming: boolean;
   /** The app owns the session and Rust is trying to get it back. */
   reconnecting: boolean;
@@ -145,5 +149,5 @@ export function hueLightState(facts: HueFacts): LightState {
   }
   if (!facts.reachable) return facts.verdict === null ? LIGHT_STATE.CHECKING : LIGHT_STATE.UNREACHABLE;
   if (facts.streamFailed) return facts.takenOver ? LIGHT_STATE.USED_ELSEWHERE : LIGHT_STATE.STREAM_STOPPED;
-  return facts.on || facts.leftOut !== null ? LIGHT_STATE.READY : LIGHT_STATE.OFF;
+  return facts.on || facts.missing ? LIGHT_STATE.READY : LIGHT_STATE.OFF;
 }

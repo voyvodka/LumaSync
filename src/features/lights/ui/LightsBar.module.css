@@ -12,6 +12,8 @@
     border-top: 1px solid var(--lm-line);
     user-select: none;
   }
+  /* A long word beside a way on and a switch needs more than half: the other light gives it room. */
+  .bar:has(> .leads > [role="switch"]) { grid-auto-columns: minmax(0, auto); }
   .cell {
     display: flex;
     align-items: center;
@@ -21,6 +23,10 @@
     text-align: left;
   }
   .bar > .cell + .cell { border-left: 1px solid var(--lm-line); }
+  .leads { gap: 0; padding: 0; }
+  .leads > .press { flex: 1; align-self: stretch; }
+  .leads > [role="switch"] { margin-right: 14px; }
+  .leads > .press:not(:last-child) { padding-right: 8px; }
   .press { transition: background var(--lm-dur-quick); }
   .press:hover { background: var(--lm-panel); }
   .press:focus-visible { outline: none; box-shadow: var(--lm-focus-ring-inset); }
@@ -32,6 +38,9 @@
   .word { font-size: 11.5px; color: var(--lm-ink-dim); }
   .word[data-tone="lit"] { color: var(--lm-green); }
   .word:is([data-tone="wait"], [data-tone="fault"]) { color: var(--lm-amber); }
+  .summary { display: flex; }
+  .who { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .says { flex: none; white-space: pre; }
   .rate { white-space: pre; font-variant-numeric: tabular-nums; }
   .go { flex: none; color: var(--lm-ink-dim); font-size: 15px; }
   .chevron { display: grid; flex: none; place-items: center; color: var(--lm-ink-dim); transform: rotate(180deg); transition: transform var(--lm-dur-base) var(--lm-ease-out); }
@@ -40,6 +49,8 @@
 
   .list { display: grid; }
   .list .cell { min-height: 46px; padding: 0 6px 0 8px; border-radius: 8px; }
+  .list .leads { padding: 0; }
+  .list .leads > [role="switch"] { margin-right: 6px; }
 
   :global(:root[data-reduced-motion]) :is(.press, .chevron) { transition: none; }
 

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -135,6 +135,7 @@ function LightsPage({ hueStreaming, hueReconnecting = false, hueStreamFailed = f
     failing: false,
     laidOut: modeLockReason === null,
     on: outputTargets.includes("usb"),
+    missing: false,
     driven: props.mode.kind !== "off" && outputTargets.includes("usb"),
   };
   const hue: HueFacts = {
@@ -144,6 +145,7 @@ function LightsPage({ hueStreaming, hueReconnecting = false, hueStreamFailed = f
     reachable: props.hueReachable ?? true,
     verdict: hueProbeVerdict,
     on: outputTargets.includes("hue"),
+    missing: false,
     streaming: hueStreaming,
     reconnecting: hueReconnecting,
     streamFailed: hueStreamFailed,
@@ -484,7 +486,7 @@ describe("LightsPage — the local output row names what is actually bound", () 
 
   // The toggles read ON beside "Not connected" / "Not set up". The
   // saved selection still holds both; only what is shown follows availability.
-  it("shows an unavailable output as off while it stays selected", async () => {
+  it("never shows an unavailable output as on while it stays selected", async () => {
     const onOutputTargetsChange = vi.fn<(targets: HueRuntimeTarget[]) => void>();
     const view = render(
       <LightsPage
@@ -502,13 +504,12 @@ describe("LightsPage — the local output row names what is actually bound", () 
     await act(async () => {});
     const rows = view.container.querySelectorAll('[data-testid^="output-row-"]');
     expect(rows).toHaveLength(2);
-    const user = userEvent.setup();
     expect([...rows].map((row) => row.getAttribute("data-state"))).toEqual(["notConnected", "notSetUp"]);
-    for (const row of rows) {
-      const toggle = row.querySelector('[role="switch"]') as HTMLElement;
-      expect(toggle).toHaveAttribute("aria-checked", "false");
-      await user.click(toggle);
-    }
+    // The strip's page is its way on; nobody added a Hue to switch.
+    const toggles = [...rows].flatMap((row) => within(row as HTMLElement).queryAllByRole("switch"));
+    expect(toggles).toHaveLength(1);
+    expect(toggles[0]).toHaveAttribute("aria-checked", "false");
+    await userEvent.setup().click(toggles[0]!);
     expect(onOutputTargetsChange).not.toHaveBeenCalled();
   });
 

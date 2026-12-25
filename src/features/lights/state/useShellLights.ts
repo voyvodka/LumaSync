@@ -2,6 +2,7 @@ import { useRef } from "react";
 
 import type { LocalSink } from "@/features/device/localSink";
 import { serialEntry } from "@/features/device/model/localOutputs";
+import { serialRefusal } from "@/features/device/model/stripState";
 import { useLocalOutputs } from "@/features/device/state/localOutputsStore";
 import type { DevicePort } from "@/features/device/types";
 import type { HueShellStatus } from "@/features/hue/state/hueShellStatus";
@@ -12,7 +13,6 @@ import { USB_HELD_OUT_REASON, type UsbHeldOutReason } from "@/shared/contracts/l
 import type { LedStrip } from "@/shared/contracts/strips";
 
 import { lightsOf, type Light } from "../model/lights";
-import type { StripFacts } from "../model/lightState";
 import { sameLights } from "./lights";
 
 export interface ShellLightsInput {
@@ -27,6 +27,7 @@ export interface ShellLightsInput {
   outputFailing: boolean;
   selectedTargets: readonly HueRuntimeTarget[];
   activeTargets: readonly HueRuntimeTarget[];
+  missingTargets: readonly HueRuntimeTarget[];
   usbHeldOut: UsbHeldOutReason | null;
   hue: HueShellStatus;
   huePaired: boolean;
@@ -49,12 +50,13 @@ export function useShellLights(input: ShellLightsInput): readonly Light[] {
   const { bootstrapDone, strips, localSink, ports, hue } = input;
   const strip = (localSink && strips.find((saved) => isOn(saved, localSink))) ?? primaryStrip(strips);
   const savedPort = strip?.transport?.kind === "serial" ? strip.transport.portName : null;
-  const restoring = useLocalOutputs(({ snapshot }): StripFacts["restoring"] => {
+  const reached = useLocalOutputs(({ snapshot }): "trying" | "failed" | "refused" | null => {
     if (snapshot === null) return null;
     // Rust opens a saved strip's port as soon as it is listed; until it has answered there is no entry.
     if (savedPort !== null) {
-      const listed = ports.some((port) => port.portName === savedPort && port.isSupported);
-      return listed && serialEntry(snapshot, savedPort) === null ? "trying" : null;
+      const entry = serialEntry(snapshot, savedPort);
+      if (serialRefusal(entry) !== null) return "refused";
+      return entry === null && ports.some((port) => port.portName === savedPort && port.isSupported) ? "trying" : null;
     }
     if (snapshot.wledRestore === null) return null;
     return snapshot.wledRestore.status === null ? "trying" : "failed";
@@ -69,11 +71,12 @@ export function useShellLights(input: ShellLightsInput): readonly Light[] {
         settled: bootstrapDone,
         known: input.localKnown || (strip !== undefined && strip.transport !== null),
         sink: localSink,
-        restoring,
-        refused: input.usbHeldOut === USB_HELD_OUT_REASON.PORT_REFUSED,
+        restoring: reached === "refused" ? null : reached,
+        refused: reached === "refused" || input.usbHeldOut === USB_HELD_OUT_REASON.PORT_REFUSED,
         failing: input.outputFailing,
         laidOut: input.laidOut,
         on: input.selectedTargets.includes("usb"),
+        missing: input.missingTargets.includes("usb"),
         driven: input.activeTargets.includes("usb"),
       },
     ],
@@ -87,6 +90,7 @@ export function useShellLights(input: ShellLightsInput): readonly Light[] {
         reachable: hue.reachable,
         verdict: hue.probeVerdict,
         on: input.selectedTargets.includes("hue"),
+        missing: input.missingTargets.includes("hue"),
         streaming: hue.streaming,
         reconnecting: hue.reconnecting,
         streamFailed: hue.streamFailed,

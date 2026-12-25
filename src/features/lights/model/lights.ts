@@ -25,7 +25,7 @@ export interface Light {
   /** The user's own name for it; without one it is named after its kind. */
   name: string | null;
   state: LightState;
-  /** Among the chosen outputs. */
+  /** Its switch: among the chosen outputs, or about to join them by itself. */
   on: boolean;
   /** The output its switch turns on and off. */
   target: HueRuntimeTarget;
@@ -51,15 +51,19 @@ export function lightsOf({ strips, hue }: LightFacts): Light[] {
       target: "usb",
       page: "strips",
     })),
-    ...hue.map((facts): Light => ({
-      id: facts.id,
-      kind: "hue",
-      name: facts.name,
-      state: hueLightState(facts),
-      on: facts.on,
-      target: "hue",
-      page: "hue",
-    })),
+    ...hue.map((facts): Light => {
+      const state = hueLightState(facts);
+      return {
+        id: facts.id,
+        kind: "hue",
+        name: facts.name,
+        state,
+        // The session goes on without a Hue whose area is waited for, and takes it once it is free.
+        on: facts.on || state === LIGHT_STATE.WAITING,
+        target: "hue",
+        page: "hue",
+      };
+    }),
   ];
 }
 
@@ -88,25 +92,39 @@ export function canLight(light: Pick<Light, "state">): boolean {
   return tone === "lit" || light.state === LIGHT_STATE.READY || light.state === LIGHT_STATE.OFF;
 }
 
+/** A mode left on this light alone goes on: a Hue session being got back is still the mode's. */
+function carriesTheMode(light: Light): boolean {
+  return canLight(light) || (light.kind === "hue" && light.state === LIGHT_STATE.CONNECTING);
+}
+
 export interface LightSwitch {
   checked: boolean;
   disabled: boolean;
 }
 
 /**
- * The switch of one light among all of them. One that cannot light reads as off, whatever is
- * chosen, and the last one that can stays on: with the strip unplugged, turning Hue off would leave
- * nothing lit.
+ * The switch of one light among all of them; `null` for one whose way on is its page. It says what the
+ * user chose, also while the light is on its way, and the last one to carry a mode stays on: with the
+ * strip unplugged, turning Hue off would leave nothing lit.
  */
-export function lightSwitch(light: Light, lights: readonly Light[]): LightSwitch {
-  const live = lights.filter((other) => other.on && canLight(other));
+export function lightSwitch(light: Light, lights: readonly Light[]): LightSwitch | null {
+  const last = light.on && !lights.some((other) => other.on && other.target !== light.target && carriesTheMode(other));
   // A strip with no layout holds every mode back while it is chosen: its switch lets go of it.
-  if (light.state === LIGHT_STATE.NO_LEDS) return { checked: light.on, disabled: light.on && live.length === 0 };
-  if (!canLight(light)) return { checked: false, disabled: true };
-  return { checked: light.on, disabled: light.on && live.every((other) => other.target === light.target) };
+  if (light.state === LIGHT_STATE.NO_LEDS) return last ? null : { checked: light.on, disabled: false };
+  if (lightStateView(light).tone === "fault") return null;
+  const unknown = light.state === LIGHT_STATE.NOT_SET_UP || light.state === LIGHT_STATE.CHECKING;
+  return { checked: light.on && isSetUp(light), disabled: unknown || last };
 }
 
 /** The outputs after `light`'s switch is pressed, in the order the app lists them. */
-export function targetsAfterToggle(light: Light, targets: readonly HueRuntimeTarget[]): HueRuntimeTarget[] {
-  return OUTPUT_TARGETS.filter((target) => (target === light.target ? !light.on : targets.includes(target)));
+export function targetsAfterToggle(light: Light, lights: readonly Light[], targets: readonly HueRuntimeTarget[]): HueRuntimeTarget[] {
+  // One about to join is on and not among the outputs yet.
+  const on = (target: HueRuntimeTarget) => targets.includes(target) || lights.some((other) => other.on && other.target === target);
+  return OUTPUT_TARGETS.filter((target) => (target === light.target ? !light.on : on(target)));
+}
+
+/** With nothing to light, the one of the user's own lights to put right. */
+export function lightToFix(lights: readonly Light[]): Light | null {
+  const broken = lights.filter((light) => lightStateView(light).tone === "fault");
+  return broken.find(({ on }) => on) ?? broken[0] ?? null;
 }

@@ -13,6 +13,7 @@ const STRIP: StripFacts = {
   failing: false,
   laidOut: true,
   on: true,
+  missing: false,
   driven: true,
 };
 
@@ -23,6 +24,7 @@ const HUE: HueFacts = {
   reachable: true,
   verdict: "reachable",
   on: true,
+  missing: false,
   streaming: true,
   reconnecting: false,
   streamFailed: false,
@@ -54,6 +56,8 @@ describe("stripLightState", () => {
   // An unplugged strip leaves the session's outputs, so its switch reads off through no choice of the user's.
   it("never calls a strip that is gone switched off", () => {
     expect(stripLightState({ ...STRIP, sink: null, on: false, driven: false })).toBe("notConnected");
+    // Still connected, and left behind when its own start failed beside Hue.
+    expect(stripLightState({ ...STRIP, on: false, missing: true, driven: false })).toBe("ready");
   });
 });
 
@@ -87,11 +91,16 @@ describe("hueLightState", () => {
     [HUE_LEFT_OUT_REASON.NO_LIGHTS, "noLights"],
   ] as const)("says why a mode goes on without it: %s", (leftOut, state) => {
     const reachable = leftOut !== HUE_LEFT_OUT_REASON.UNREACHABLE;
-    expect(hueLightState({ ...HUE_IDLE, on: false, leftOut, reachable, verdict: reachable ? "reachable" : "unreachable" })).toBe(state);
+    expect(hueLightState({ ...HUE_IDLE, on: false, missing: true, leftOut, reachable, verdict: reachable ? "reachable" : "unreachable" })).toBe(state);
   });
 
   it("is ready once a bridge that did not answer the start answers again", () => {
-    expect(hueLightState({ ...HUE_IDLE, on: false, leftOut: HUE_LEFT_OUT_REASON.UNREACHABLE })).toBe("ready");
+    expect(hueLightState({ ...HUE_IDLE, on: false, missing: true, leftOut: HUE_LEFT_OUT_REASON.UNREACHABLE })).toBe("ready");
+  });
+
+  // The next choice of a mode drops the reason, and Off has none.
+  it("is not switched off once the reason it was left out for is gone", () => {
+    expect(hueLightState({ ...HUE_IDLE, on: false, missing: true })).toBe("ready");
   });
 
   // A probe since the start knows more than the start did.

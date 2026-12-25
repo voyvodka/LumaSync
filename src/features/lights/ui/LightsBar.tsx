@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -11,10 +12,11 @@ import { Popover } from "@/shared/ui/Popover/Popover";
 import { TickWord } from "@/shared/ui/TickWord/TickWord";
 import { Toggle } from "@/shared/ui/Toggle/Toggle";
 
-import { LIGHT_STATE } from "../model/lightState";
+import { LIGHT_STATE, type LightTone } from "../model/lightState";
 import { isSetUp, lightName, lightStateView, lightSwitch, targetsAfterToggle, type Light } from "../model/lights";
 import { useLights, useOpenLight } from "../state/lights";
 import styles from "./LightsBar.module.css";
+import { useKeptFocus } from "./useKeptFocus";
 
 /** One more and their names no longer fit beside each other at the compact window's width. */
 const MAX_SIDE_BY_SIDE = 2;
@@ -33,7 +35,7 @@ const selectBar = (state: LightingControlState) => ({
 
 /**
  * The compact window's foot: each light the user has, how it is in a word, and its switch. One in
- * trouble is a button to where it is put right. More than two are one line that names the trouble and
+ * trouble is a button to where it is put right, and keeps its switch where that is a way on too. More than two are one line that names the trouble and
  * opens the list.
  */
 export function LightsBar() {
@@ -71,16 +73,10 @@ export function LightsBar() {
       >
         <span className={styles.text}>
           <span className={styles.name}>{t("lights:bar.count", { count: lights.length })}</span>
-          <span className={styles.word} data-tone={lightStateView(summary.light).tone}>
-            {summary.lit > 0
-              ? t("lights:bar.lit", { count: summary.lit })
-              : summary.faults > 0
-                ? t(summary.faults > 1 ? "lights:bar.faultMore" : "lights:bar.fault", {
-                    name: lightName(summary.light, t),
-                    word: t(lightStateView(summary.light).word),
-                    more: summary.faults - 1,
-                  })
-                : t(lightStateView(summary.light).word)}
+          {/* A long name gives way; the word and how many more there are stay whole. */}
+          <span className={cx(styles.word, styles.summary)} data-tone={summary.tone}>
+            {summary.light ? <span className={styles.who}>{lightName(summary.light, t)}</span> : null}
+            <span className={styles.says}>{summary.says(t)}</span>
           </span>
         </span>
         <span className={styles.chevron} aria-hidden>
@@ -103,12 +99,36 @@ export function LightsBar() {
   );
 }
 
-/** What one line says of many: the first in trouble, else how many are lit, else how they stand. */
-function summaryOf(lights: readonly Light[]): { light: Light; faults: number; lit: number } {
+interface Summary {
+  /** The light it names, where it is about one. */
+  light: Light | null;
+  tone: LightTone;
+  says: (t: TFunction) => string;
+}
+
+/**
+ * What one line says of many: the first in trouble, else the first chosen one still on its way, else
+ * how many are lit, else how they stand.
+ */
+function summaryOf(lights: readonly Light[]): Summary {
+  const word = (light: Light) => lightStateView(light).word;
+  const about = (some: readonly Light[]): Summary => ({
+    light: some[0]!,
+    tone: lightStateView(some[0]!).tone,
+    says: (t) =>
+      some.length > 1
+        ? t("lights:bar.saysMore", { word: t(word(some[0]!)), more: some.length - 1 })
+        : t("lights:bar.says", { word: t(word(some[0]!)) }),
+  });
   const faults = lights.filter((light) => lightStateView(light).tone === "fault");
-  if (faults.length > 0) return { light: faults[0]!, faults: faults.length, lit: 0 };
+  if (faults.length > 0) return about(faults);
+  const waits = lights.filter((light) => lightStateView(light).tone === "wait");
+  const awaited = waits.filter((light) => light.on);
+  if (awaited.length > 0 && waits.length < lights.length) return about(awaited);
   const lit = lights.filter((light) => light.state === LIGHT_STATE.LIT);
-  return { light: lit[0] ?? lights.find((light) => light.on) ?? lights[0]!, faults: 0, lit: lit.length };
+  if (lit.length > 0) return { light: null, tone: "lit", says: (t) => t("lights:bar.lit", { count: lit.length }) };
+  const first = lights.find((light) => light.on) ?? lights[0]!;
+  return { light: null, tone: lightStateView(first).tone, says: (t) => t(word(first)) };
 }
 
 interface LightCellProps {
@@ -125,6 +145,14 @@ function LightCell({ light, lights, rated, onLeave }: LightCellProps) {
   const openLight = useOpenLight();
   const showNerdStats = usePreference("showNerdStats");
   const view = lightStateView(light);
+  const control = lightSwitch(light, lights);
+  // The only light there is: turning it off is what the power button does. One found off has its switch,
+  // which stays while the bar does: gone under the press that used it, it read as a stall.
+  const [wasOff, setWasOff] = useState(!light.on);
+  if (!light.on && !wasOff) setWasOff(true);
+  const toggle = control !== null && (lights.length > 1 || wasOff);
+  const leadsOn = view.tone === "fault";
+  const focus = useKeptFocus<HTMLDivElement>(`${leadsOn}:${toggle}`);
   const text = (
     <span className={styles.text}>
       <span className={styles.name}>{lightName(light, t)}</span>
@@ -134,37 +162,33 @@ function LightCell({ light, lights, rated, onLeave }: LightCellProps) {
       </span>
     </span>
   );
-  const shared = { "data-state": light.state, "data-tone": view.tone, "data-testid": `light-${light.id}` };
-  if (view.tone === "fault") {
-    return (
-      <button
-        type="button"
-        className={cx(styles.cell, styles.press)}
-        title={t(light.state === LIGHT_STATE.NO_LEDS ? "shell:notices.actions.ledSetup" : "settings:nav.sections.devices")}
-        onClick={() => {
-          onLeave();
-          openLight(light);
-        }}
-        {...shared}
-      >
-        {text}
-        <span className={styles.go} aria-hidden>
-          ›
-        </span>
-      </button>
-    );
-  }
-  const control = lightSwitch(light, lights);
   return (
-    <div className={styles.cell} {...shared}>
-      {text}
-      {/* The only light there is: turning it off is what the power button does. */}
-      {lights.length > 1 ? (
+    <div {...focus} className={cx(styles.cell, leadsOn && styles.leads)} data-state={light.state} data-tone={view.tone} data-testid={`light-${light.id}`}>
+      {leadsOn ? (
+        <button
+          type="button"
+          className={cx(styles.cell, styles.press)}
+          title={t(light.state === LIGHT_STATE.NO_LEDS ? "shell:notices.actions.ledSetup" : "settings:nav.sections.devices")}
+          onClick={() => {
+            onLeave();
+            openLight(light);
+          }}
+          data-testid={`light-open-${light.id}`}
+        >
+          {text}
+          <span className={styles.go} aria-hidden>
+            ›
+          </span>
+        </button>
+      ) : (
+        text
+      )}
+      {toggle ? (
         <Toggle
           checked={control.checked}
           disabled={isModeTransitioning || control.disabled}
           label={lightName(light, t)}
-          onChange={() => changeOutputTargets(targetsAfterToggle(light, outputTargets))}
+          onChange={() => changeOutputTargets(targetsAfterToggle(light, lights, outputTargets))}
           data-testid={`light-switch-${light.id}`}
         />
       ) : null}

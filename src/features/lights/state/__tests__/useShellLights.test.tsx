@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { localOutputs } from "@/features/device/state/localOutputsStore";
-import type { LocalOutputsSnapshot } from "@/shared/contracts/device";
+import type { LocalOutputsSnapshot, SerialOutputStatus } from "@/shared/contracts/device";
 import type { LedStrip } from "@/shared/contracts/strips";
 
 import { useShellLights, type ShellLightsInput } from "../useShellLights";
@@ -30,6 +30,7 @@ const input: ShellLightsInput = {
   outputFailing: false,
   selectedTargets: ["usb"],
   activeTargets: ["usb"],
+  missingTargets: [],
   usbHeldOut: null,
   hue: { configured: false, reachable: false, probeVerdict: null, streaming: false, reconnecting: false, streamFailed: false },
   huePaired: false,
@@ -41,6 +42,11 @@ const input: ShellLightsInput = {
 function registry(patch: Partial<LocalOutputsSnapshot>) {
   act(() => localOutputs.store.set({ snapshot: { revision: 1, outputs: [], driven: null, wledRestore: null, ...patch } }));
 }
+
+const port = (code: SerialOutputStatus["status"]["code"]) =>
+  registry({
+    outputs: [{ kind: "serial", portName: "COM3", connected: false, status: { code, message: "", details: null }, firmware: null, updatedAtUnixMs: 0 }],
+  });
 
 const strip = (patch: Partial<ShellLightsInput>) =>
   renderHook(() => useShellLights({ ...input, ...patch })).result.current.find((light) => light.target === "usb");
@@ -60,10 +66,28 @@ describe("useShellLights", () => {
     const gone = { localSink: null, activeTargets: [] };
     expect(strip(gone)?.state).toBe("connecting");
     expect(strip({ ...gone, ports: [] })?.state).toBe("notConnected");
-    const refused = { code: "CONNECT_IO_ERROR", message: "", details: null } as const;
-    registry({ outputs: [{ kind: "serial", portName: "COM3", connected: false, status: refused, firmware: null, updatedAtUnixMs: 0 }] });
+    port("PORT_NOT_FOUND");
     expect(strip(gone)?.state).toBe("notConnected");
-    expect(strip({ ...gone, usbHeldOut: "portRefused" })?.state).toBe("openFailed");
+  });
+
+  // A choice of a mode drops the launch's reason, and the port is still another app's: Lights read "Not
+  // connected" beside a strip's page that said it could not be opened.
+  it.each(["CONNECT_IO_ERROR", "CONNECT_PERMISSION_DENIED", "CONNECT_REPLUG_REQUIRED"] as const)(
+    "says a port that would not open is that, whatever was chosen since: %s",
+    (code) => {
+      const gone = { localSink: null, activeTargets: [] };
+      port(code);
+      expect(strip(gone)?.state).toBe("openFailed");
+    },
+  );
+
+  it("takes the launch's word for a refused port the registry has nothing about", () => {
+    expect(strip({ localSink: null, activeTargets: [], ports: [], usbHeldOut: "portRefused" })?.state).toBe("openFailed");
+  });
+
+  it("does not call a light the session lost by itself switched off", () => {
+    expect(strip({ selectedTargets: ["hue"], activeTargets: ["hue"], missingTargets: ["usb"] })).toMatchObject({ state: "ready", on: false });
+    expect(strip({ selectedTargets: ["hue"], activeTargets: ["hue"] })).toMatchObject({ state: "off", on: false });
   });
 
   it("follows the launch's search for a saved WLED device", () => {

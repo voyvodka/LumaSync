@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
 import type { LocalSink } from "@/features/device/localSink";
@@ -15,8 +15,9 @@ import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { TickWord } from "@/shared/ui/TickWord/TickWord";
 import { Toggle } from "@/shared/ui/Toggle/Toggle";
 import { LIGHT_STATE } from "../model/lightState";
-import { canLight, lightName, lightStateView, lightSwitch, targetsAfterToggle, type Light } from "../model/lights";
+import { canLight, lightName, lightStateView, lightSwitch, targetsAfterToggle, type Light, type LightSwitch } from "../model/lights";
 import styles from "./OutputsRail.module.css";
+import { useKeptFocus } from "./useKeptFocus";
 
 export interface OutputsRailProps {
   lights: readonly Light[];
@@ -30,6 +31,51 @@ export interface OutputsRailProps {
   /** Where a light in trouble is put right. */
   onOpenLight?: (light: Light) => void;
   onAddOutput?: () => void;
+}
+
+interface OutputRowProps {
+  light: Light;
+  control: LightSwitch | null;
+  busy: boolean;
+  onToggle: () => void;
+  onOpen?: () => void;
+  children: ReactNode;
+}
+
+function OutputRow({ light, control, busy, onToggle, onOpen, children }: OutputRowProps) {
+  const { t } = useTranslation();
+  const { tone } = lightStateView(light);
+  const leadsOn = tone === "fault" && onOpen !== undefined;
+  const focus = useKeptFocus<HTMLLIElement>(`${leadsOn}:${control !== null}`);
+  return (
+    <li {...focus} className={styles.row} data-state={light.state} data-tone={tone} data-testid={`output-row-${light.target}`}>
+      {leadsOn ? (
+        <button
+          type="button"
+          className={styles.open}
+          title={t(light.state === LIGHT_STATE.NO_LEDS ? "shell:notices.actions.ledSetup" : "settings:nav.sections.devices")}
+          onClick={onOpen}
+          data-testid={`output-open-${light.target}`}
+        >
+          {children}
+          <span className={styles.go} aria-hidden>
+            ›
+          </span>
+        </button>
+      ) : (
+        children
+      )}
+      {control ? (
+        <Toggle
+          disabled={busy || control.disabled}
+          checked={control.checked}
+          label={lightName(light, t)}
+          onChange={onToggle}
+          data-testid={`output-toggle-${light.target}`}
+        />
+      ) : null}
+    </li>
+  );
 }
 
 /**
@@ -103,47 +149,18 @@ export function OutputsRail({
         />
       </div>
       <ul className={styles.list}>
-        {lights.map((light) => {
-          const { tone } = lightStateView(light);
-          const fault = tone === "fault" && onOpenLight !== undefined;
-          const control = lightSwitch(light, lights);
-          return (
-            <li
-              key={light.id}
-              className={styles.row}
-              data-state={light.state}
-              data-tone={tone}
-              data-testid={`output-row-${light.target}`}
-            >
-              {fault ? (
-                <button
-                  type="button"
-                  className={styles.open}
-                  title={t(light.state === LIGHT_STATE.NO_LEDS ? "shell:notices.actions.ledSetup" : "settings:nav.sections.devices")}
-                  onClick={() => onOpenLight(light)}
-                  data-testid={`output-open-${light.target}`}
-                >
-                  {row(light)}
-                  <span className={styles.go} aria-hidden>
-                    ›
-                  </span>
-                </button>
-              ) : (
-                row(light)
-              )}
-              {/* A strip with no layout keeps its switch: leaving it out is the way to light the others. */}
-              {fault && !(light.state === LIGHT_STATE.NO_LEDS && !control.disabled) ? null : (
-                <Toggle
-                  disabled={isModeTransitioning || control.disabled}
-                  checked={control.checked}
-                  label={lightName(light, t)}
-                  onChange={() => onOutputTargetsChange(targetsAfterToggle(light, outputTargets))}
-                  data-testid={`output-toggle-${light.target}`}
-                />
-              )}
-            </li>
-          );
-        })}
+        {lights.map((light) => (
+          <OutputRow
+            key={light.id}
+            light={light}
+            control={lightSwitch(light, lights)}
+            busy={isModeTransitioning}
+            onToggle={() => onOutputTargetsChange(targetsAfterToggle(light, lights, outputTargets))}
+            onOpen={onOpenLight && (() => onOpenLight(light))}
+          >
+            {row(light)}
+          </OutputRow>
+        ))}
       </ul>
       {roomAware && <RoomAwareIndicator variant="inline" status={roomAware} />}
       <div className={styles.foot}>

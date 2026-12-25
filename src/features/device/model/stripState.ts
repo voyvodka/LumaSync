@@ -44,6 +44,20 @@ export const STRIP_STATE_VIEW = {
   firmwareMismatch: { word: "device:strip.state.firmwareMismatch", tone: "warn", action: "settings" },
 } as const satisfies Record<StripState, StripStateView>;
 
+/** A port that is there and would not open: another app has it, or it has to be plugged in again. */
+export function serialRefusal(entry: SerialOutputStatus | null): "busy" | "replug" | null {
+  if (entry === null || entry.connected) return null;
+  switch (entry.status.code) {
+    case SERIAL_CONNECT_STATUS.REPLUG_REQUIRED:
+      return "replug";
+    case SERIAL_CONNECT_STATUS.IO_ERROR:
+    case SERIAL_CONNECT_STATUS.PERMISSION_DENIED:
+      return "busy";
+    default:
+      return null;
+  }
+}
+
 export interface SerialStripFacts {
   /** A connect of this strip's port is running. */
   connecting: boolean;
@@ -67,17 +81,8 @@ export function serialStripState(facts: SerialStripFacts): StripState {
     if (facts.firmwareMismatch) return "firmwareMismatch";
     return facts.unlit ? "unlit" : "connected";
   }
-  switch (entry?.status.code) {
-    case DEVICE_ERROR_CODES.PORT_NOT_FOUND:
-      return "reconnecting";
-    case SERIAL_CONNECT_STATUS.REPLUG_REQUIRED:
-      return "replug";
-    case SERIAL_CONNECT_STATUS.IO_ERROR:
-    case SERIAL_CONNECT_STATUS.PERMISSION_DENIED:
-      return "busy";
-    default:
-      return "disconnected";
-  }
+  if (entry?.status.code === DEVICE_ERROR_CODES.PORT_NOT_FOUND) return "reconnecting";
+  return serialRefusal(entry) ?? "disconnected";
 }
 
 /** The state of a WLED strip: it answers or it does not; there is no cable to wait for. */
