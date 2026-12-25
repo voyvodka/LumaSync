@@ -10,9 +10,10 @@ use tauri::async_runtime::block_on;
 
 use super::led_test_pattern::stop_led_test_pattern;
 use super::outputs::{
-    apply_outputs_with, drop_local_output, note_settings_saved, output_connected,
-    refresh_running_with, rerun_tray_lighting, restart_hue_with, tray_request, ApplyOutputsRequest,
-    ApplyOutputsResult, ConnectedBy, Gone, LightingOrigin, SETTINGS_REFRESH_DEBOUNCE,
+    apply_outputs_with, drop_local_output, note_settings_saved, note_tray_press, output_connected,
+    play_from_tray, refresh_running_with, rerun_tray_lighting, restart_hue_with, tray_request,
+    ApplyOutputsRequest, ApplyOutputsResult, ConnectedBy, Gone, LightingOrigin, TrayPlay,
+    SETTINGS_REFRESH_DEBOUNCE,
 };
 use super::preview_scene::{start_scene_queued, stop_scene_lighting};
 use super::snapshot::OutputTarget::{self, Hue, Usb};
@@ -1326,6 +1327,37 @@ fn the_trays_running_mode_restarts_a_dead_capture_and_is_otherwise_no_choice() {
 
     fail_last(&opened);
     rerun_tray_lighting(&rig.handle(), LightingModeKind::Ambilight);
+    wait_until("the capture was not reopened", || {
+        opened.lock().unwrap().len() == 2
+    });
+}
+
+/// Another scene of the running kind is no restart, but it is one where the capture died.
+#[test]
+fn a_scene_from_the_tray_starts_a_dead_capture_again() {
+    let (rig, opened) = running_on_pushed_capture();
+    let film = |saturation| TrayPlay {
+        mode: LightingModeConfig {
+            kind: LightingModeKind::Ambilight,
+            ambilight: Some(AmbilightPayload {
+                brightness: 1.0,
+                saturation: Some(saturation),
+                ..AmbilightPayload::default()
+            }),
+            ..LightingModeConfig::default()
+        },
+        level: None,
+        smoothing: None,
+    };
+    let play = |scene| {
+        let press = note_tray_press(&rig.handle());
+        block_on(play_from_tray(&rig.handle(), press, scene)).expect("the scene resolves");
+    };
+    play(film(1.1));
+    assert_eq!(opened.lock().unwrap().len(), 1);
+
+    fail_last(&opened);
+    play(film(1.2));
     wait_until("the capture was not reopened", || {
         opened.lock().unwrap().len() == 2
     });
