@@ -129,6 +129,19 @@ describe("AboveOverlay", () => {
     expect([...document.querySelectorAll("[data-square]")].map((s) => s.getAttribute("data-square"))).toEqual(["point", "leg"]);
   });
 
+  it("takes what a turned desk carries round with it, and the screen's own strip as the screen goes: not round", () => {
+    const tv = { x: 1, y: 1.5, width: 1.2, height: 0.1, backlightStripId: "own" };
+    const own = { ...STRIP, stripId: "own", startX: 1, startY: 1.55, endX: 2.2, endY: 1.55, mountHeightMeters: undefined };
+    draw({ usbStrips: [STRIP, own], tvAnchor: tv }, { away: new Map([["usb-own", "Not connected"]]) });
+    const chip = (id: string) => document.querySelector<HTMLElement>(`[data-above-height="${id}"]`)!;
+    show({ ...FRAME, held: { ids: ["furniture-d", "tv", "usb-s"], dx: 0.5, dy: 0, turn: 90, pivot: { x: 2, y: 2 }, aside: { x: 0.2, y: -0.1 } } });
+    expect(mark("usb-s").style.transform).toContain("rotate(90deg)");
+    expect(mark("usb-own").style.transform).toBe("translate(70px, -10px)");
+    expect(chip("usb-own").style.transform).toBe("translate(70px, -10px)");
+    // It runs down now, 1 m left of the desk's middle and from 1 m to 3 m: its height stands to the right of that.
+    expect([chip("usb-s").style.transform, chip("usb-s").style.left, chip("usb-s").style.top]).toEqual(["translate(50px, 0px)", "109px", "190px"]);
+  });
+
   // The room is built again a few times a second under a held key, and a number stood where its lamp was not yet.
   it("keeps the marks where the room was last drawn, until it is drawn as the map has it now", () => {
     const [was, now] = [room({ hueChannels: [lamp(0, 0, 0)] }), room({ hueChannels: [lamp(0, 0.4, 0)] })];
@@ -234,6 +247,13 @@ describe("AbovePicked", () => {
     expect(document.querySelector('span[data-gap="left"]')).toHaveTextContent("2.50 m");
     expect(screen.queryByTestId("gap-left")).toBeNull();
     expect(screen.queryByTestId("frame-handle-e")).toBeNull();
+  });
+
+  it("keeps the screen's frame facing the room on a desk that is turned", () => {
+    pick({ tvAnchor: { x: 1, y: 1.5, width: 1.2, height: 0.1 } }, "tv");
+    show({ ...FRAME, held: { ids: ["furniture-d", "tv"], dx: 0.5, dy: 0, turn: 90, pivot: { x: 2, y: 2 }, aside: { x: 0.2, y: 0 } } });
+    const frame = screen.getByTestId("selection-frame").style;
+    expect([frame.left, frame.top, frame.transform]).toEqual(["170px", "150px", "rotate(0deg)"]);
   });
 
   it("names a strip with its port, and leaves the words to its square while one is dragged", () => {

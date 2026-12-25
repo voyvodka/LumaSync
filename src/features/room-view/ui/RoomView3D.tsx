@@ -510,6 +510,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
               dy: round.to.z - round.lifted.pivot.z,
               turn: (round.to.turn * 180) / Math.PI,
               pivot: sceneToPlan(round.lifted.pivot.x, round.lifted.pivot.z, dims),
+              aside: round.lifted.aside(),
             }
           : held && {
               ids: held.from ? [...goers()] : [held.id, ...(held.lifted?.riders ?? [])],
@@ -517,6 +518,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
               dy: held.ghost.position.z - held.origin.z,
               turn: held.turn,
               pivot: sceneToPlan(held.origin.x, held.origin.z, dims),
+              aside: held.lifted?.aside(),
             },
         strip: shaping.now(),
         squares: shaping.squares().map(({ at, hollow, picked, near }) => ({ ...sceneToPlan(at.x, at.z, dims), hollow, picked, near })),

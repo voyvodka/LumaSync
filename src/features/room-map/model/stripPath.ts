@@ -76,6 +76,13 @@ export function withPointHeight<T extends UsbStripPlacement>(room: HeightRoom, s
   return withHeights(strip, heights);
 }
 
+/** The strip with every point of its run put where `to` says. */
+export function withPoints<T extends UsbStripPlacement>(strip: T, to: (p: RoomCorner) => RoomCorner): T {
+  const [start, end] = [to({ x: strip.startX, y: strip.startY }), to({ x: strip.endX, y: strip.endY })];
+  const corners = resolveStripCorners(strip);
+  return { ...strip, startX: start.x, startY: start.y, endX: end.x, endY: end.y, ...(corners.length > 0 ? { corners: corners.map(to) } : {}) };
+}
+
 /** The strip with its point `index` (0 its start) at `to` on the plan, as high as it was. */
 export function withPointAt<T extends UsbStripPlacement>(strip: T, index: number, to: RoomCorner): T {
   const corners = resolveStripCorners(strip);

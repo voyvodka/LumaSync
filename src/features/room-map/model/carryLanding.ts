@@ -1,5 +1,6 @@
+import { monitorAside } from "@/features/room-view/model/monitorAside";
 import { ridersOf } from "@/features/room-view/model/riders";
-import { type FurniturePlacement, type RoomCorner, type RoomMapConfig, resolveStripWrap, stripCentre, translateStrip } from "@/shared/contracts/roomMap";
+import { type FurniturePlacement, resolveRoomFootprint, type RoomCorner, type RoomMapConfig, resolveStripWrap, stripCentre, stripPoints, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import { clamp } from "@/shared/lib/math";
 
 import { tvEdited } from "./backlight";
@@ -7,11 +8,13 @@ import { decorLightHeight, findDecorLight, setDecorLightHeight } from "./decorLi
 import { hueChannelZRange, hueToPlanMetres, metresToHue, planMetresToHue, resolveHueChannelWorld, setHueChannelWorldZ } from "./hueChannelPosition";
 import { findScopedHueChannel, updateScopedHueChannel } from "./hueChannelScope";
 import { pieceStopped, pointStopped, stripStopped } from "./innerStop";
+import { shiftAllInside } from "./insideWalls";
 import { lightHeightMetres } from "./lightSeat";
 import { parseObjectId } from "./objectId";
 import { keepStripInside, landCarriedPiece, roomBoxOf, slidInside } from "./pieceGeometry";
 import { ROOM_OBJECT_KINDS, roomObjectAdapter, type RoomObjectContext } from "./roomObjectKinds";
-import { drawnStripPath, stripStartRange } from "./stripPath";
+import { legBoxes } from "./roomGroups";
+import { drawnStripPath, stripStartRange, withPoints } from "./stripPath";
 import { woundAt } from "./stripWrap";
 import { findWallItem, movePicture, pictureBottom } from "./wallItems";
 
@@ -185,25 +188,32 @@ export function landCarriedWith(
 /**
  * `landed`, with each rider moved by as far as the piece went and round its middle by `turnDeg`: the one rule for what a
  * desk takes along, however it is moved. A locked one stays. A monitor faces the room whatever its desk does, so it keeps
- * its place beside the middle and goes no way round. They are named where nothing moved too, or a number dragged out and back would leave them at its last step.
+ * its place beside the middle and goes no way round, but for what keeps it on the top. They are named where nothing moved too, or a number dragged out and back would leave them at its last step.
  */
 export function takenAlong(config: RoomMapConfig, objectId: string, landed: Partial<RoomMapConfig>, turnDeg: number, riders: readonly string[]): Partial<RoomMapConfig> {
   const [from, to] = [middleOf(config, objectId), middleOf({ ...config, ...landed }, objectId)];
   if (!from || !to) return landed;
   const [c, s] = [Math.cos((turnDeg * Math.PI) / 180), Math.sin((turnDeg * Math.PI) / 180)];
   const still = turnDeg === 0 && from.x === to.x && from.y === to.y;
+  const round = ({ x, y }: RoomCorner): RoomCorner => ({ x: to.x + (x - from.x) * c - (y - from.y) * s, y: to.y + (x - from.x) * s + (y - from.y) * c });
+  const carrier = parseObjectId(objectId);
+  const desk = carrier?.kind === "furniture" ? config.furniture.find((f) => f.id === carrier.furnitureId) : undefined;
   let patch = landed;
   for (const id of riders) {
     const next: RoomMapConfig = { ...config, ...patch };
+    const ref = parseObjectId(id);
+    if (ref?.kind === "usb") {
+      patch = { ...patch, usbStrips: next.usbStrips.map((strip) => (strip.stripId !== ref.stripId || strip.locked || still ? strip : broughtIn(withPoints(strip, round), next))) };
+      continue;
+    }
     const at = middleOf(next, id);
     if (!at) continue;
-    const [dx, dy] = [at.x - from.x, at.y - from.y];
-    const ref = parseObjectId(id);
-    const spot = ref?.kind === "tv" ? { x: to.x + dx, y: to.y + dy } : { x: to.x + dx * c - dy * s, y: to.y + dx * s + dy * c };
     if (ref?.kind === "tv" && next.tvAnchor && !next.tvAnchor.locked) {
-      const { x, y, width, height } = next.tvAnchor;
-      patch = { ...patch, ...tvEdited(next, still ? { x, y } : { x: spot.x - width / 2, y: spot.y - height / 2 }) };
+      const { x, y } = next.tvAnchor;
+      const aside = desk ? monitorAside(desk, next.tvAnchor, turnDeg) : { x: 0, y: 0 };
+      patch = { ...patch, ...tvEdited(next, still ? { x, y } : { x: x + to.x - from.x + aside.x, y: y + to.y - from.y + aside.y }) };
     } else if (ref?.kind === "furniture" && !still) {
+      const spot = round(at);
       const put = (item: FurniturePlacement): FurniturePlacement => {
         const there = { ...item, x: spot.x - item.width / 2, y: spot.y - item.height / 2, ...(turnDeg !== 0 && { rotation: turned(item.rotation, turnDeg) }) };
         return pieceStopped(item, slidInside(there, roomBoxOf(next)), next);
@@ -212,6 +222,13 @@ export function takenAlong(config: RoomMapConfig, objectId: string, landed: Part
     }
   }
   return patch;
+}
+
+/** The strip to the millimetre, and off a wall its desk stands against: it was laid just out of the edge there. */
+function broughtIn(strip: UsbStripPlacement, room: RoomMapConfig): UsbStripPlacement {
+  const by = shiftAllInside(legBoxes(stripPoints(strip)), resolveRoomFootprint(room)) ?? { x: 0, y: 0 };
+  const mm = (v: number) => Math.round(v * 1000) / 1000;
+  return withPoints(strip, ({ x, y }) => ({ x: mm(x + by.x), y: mm(y + by.y) }));
 }
 
 const turned = (rotation: number | undefined, by: number) => ((((rotation ?? 0) + by) % 360) + 360) % 360;

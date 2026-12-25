@@ -115,7 +115,8 @@ function Screen({ config, screen, name, by, hold, scale, onHold, onTvChange, onM
   });
   // A monitor is drawn at its desk's back, wherever on the desk it is stored.
   const off = hold ? hold.y - (screen.y + screen.height / 2) : 0;
-  const at = carried(box, by);
+  // Its desk may be turned: it faces the room as it did.
+  const at = carried(box, by && { ...by, dx: by.dx + (by.aside?.x ?? 0), dy: by.dy + (by.aside?.y ?? 0), turn: 0 });
   return (
     <>
       <SelectionFrame {...inPixels({ ...at, y: at.y + off }, scale)} label={`${name} · ${formatNumber(at.w, 2)} m`} editable={!plain && !screen.locked && !by} locked={screen.locked === true} zoom={1} {...sizing} />

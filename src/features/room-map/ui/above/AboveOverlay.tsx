@@ -122,11 +122,25 @@ const Marks = memo(function Marks({
     const [x, y] = [held.pivot.x * scale, held.pivot.y * scale];
     return `translate(${held.dx * scale}px, ${held.dy * scale}px) translate(${x}px, ${y}px) rotate(${held.turn}deg) translate(${-x}px, ${-y}px)`;
   };
+  /** The screen's own strip goes with the screen, which turns with nothing: turned with the desk, the one lay across the other. */
+  const movedStrip = ({ id, behind }: Pick<StripMark, "id" | "behind">): string | undefined => {
+    if (!behind || !held?.ids.includes(TV_ANCHOR_OBJECT_ID)) return moved(id);
+    const { x, y } = held.aside ?? { x: 0, y: 0 };
+    return `translate(${(held.dx + x) * scale}px, ${(held.dy + y) * scale}px)`;
+  };
   const shaped = shaping && markStrip(shaping);
   const strips = marks.strips.map((strip) => (shaped?.id === strip.id ? shaped : strip));
+  /** A run turned with its desk has its height beside it as it lies now, the words level as ever. */
+  const turnedRun = (strip: StripMark): StripMark => {
+    if (!held || held.turn === 0 || strip.behind || !held.ids.includes(strip.id)) return strip;
+    const [c, s] = [Math.cos((held.turn * Math.PI) / 180), Math.sin((held.turn * Math.PI) / 180)];
+    const { x: px, y: py } = held.pivot;
+    return { ...strip, outward: null, points: strip.points.map(({ x, y }) => ({ x: px + (x - px) * c - (y - py) * s, y: py + (x - px) * s + (y - py) * c })) };
+  };
   const heights = strips
     .filter((strip) => !strip.behind || away.has(strip.id))
-    .map((strip) => {
+    .map((lying) => {
+      const strip = turnedRun(lying);
       const word = away.get(strip.id);
       // The screen's own has no height of its own to say.
       if (strip.behind) return { ...strip, text: word!, width: textWidth(word!) };
@@ -163,7 +177,7 @@ const Marks = memo(function Marks({
           </g>
         ))}
         {strips.map((mark) => (
-          <g key={mark.id} data-above={mark.id} style={{ transform: moved(mark.id, mark.behind ? TV_ANCHOR_OBJECT_ID : mark.id) }}>
+          <g key={mark.id} data-above={mark.id} style={{ transform: movedStrip(mark) }}>
             <Tape mark={mark} scale={scale} screen={marks.screen} stops={stops} picked={picked.has(mark.id)} />
           </g>
         ))}
@@ -203,10 +217,11 @@ const Marks = memo(function Marks({
           {wallName}
         </span>
       )}
-      {heights.map(({ id, text }) => {
+      {heights.map(({ id, behind, text }) => {
         const at = places.get(id)!;
+        const by = !held || !held.ids.includes(id) ? undefined : `translate(${held.dx * scale}px, ${held.dy * scale}px)`;
         return (
-          <span key={id} className={styles.chip} aria-hidden="true" data-above-height={id} style={{ left: at.left, top: at.top, transform: moved(id) }}>
+          <span key={id} className={styles.chip} aria-hidden="true" data-above-height={id} style={{ left: at.left, top: at.top, transform: behind ? movedStrip({ id, behind }) : by }}>
             {text}
           </span>
         );

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { type Camera, type Mesh, type Object3D, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { turnedBy } from "@/features/room-map/model/carryLanding";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import type { AboveFrame, AboveGrab, AboveGround } from "../aboveView";
@@ -628,6 +629,21 @@ describe("RoomView3D from straight above — the hand", () => {
     act(() => dropRef.current!.holdPiece("furniture-d", { ...to, turn: 0, scaleX: 1.2 }));
     await wait(50);
     expect(last()!.held).toBeNull();
+  });
+
+  it("shows a strip along a turned desk going round with it, and its monitor kept on the top, where they land", async () => {
+    const dropRef = { current: null as RoomDropTarget | null };
+    const desk = { id: "d", type: "table" as const, variant: "desk" as const, x: 1.5, y: 1.5, width: 2, height: 0.7 };
+    const strip = { stripId: "e", startX: 1.55, startY: 2.19, endX: 3.45, endY: 2.19, ledCount: 114, ledsPerMeter: 60, mountHeightMeters: 0.7 };
+    const config = { ...room, furniture: [desk], usbStrips: [strip], tvAnchor: { x: 1.55, y: 1.6, width: 0.7, height: 0.06, screenKind: "monitor" as const } };
+    await open({ above: true, dropRef, selectedId: "furniture-d", config });
+    await vi.waitFor(() => expect(last()).not.toBeNull());
+    const [x, z] = [2.5 - config.dimensions.widthMeters / 2, 1.85 - config.dimensions.depthMeters / 2];
+    act(() => dropRef.current!.holdPiece("furniture-d", { x, z, turn: Math.PI / 2, scaleX: 1, scaleZ: 1, rides: true }));
+    await wait(50);
+    const landed = turnedBy(config, "furniture-d", 90)!.tvAnchor!;
+    expect(last()!.held).toMatchObject({ ids: ["tv", "usb-e"], turn: expect.closeTo(90), aside: { x: expect.closeTo(landed.x - 1.55), y: expect.closeTo(landed.y - 1.6) } });
+    expect(landed.x).toBeCloseTo(2.15);
   });
 
   it("shows a piece at the size its handles have it without building the room, and puts it back", async () => {

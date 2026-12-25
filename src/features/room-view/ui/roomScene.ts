@@ -48,6 +48,7 @@ import { coveredRects, deskOutline, deskPlan } from "../model/deskPlan";
 import type { PickLeg, Pickable } from "../model/picking";
 import { nearestWallFacing, type OutlineEdge, roomEdges } from "../model/roomOutline";
 import { hueChannelScenePoint, roomToScene, type ScenePoint, tvMountHeight } from "../model/roomSpace";
+import { monitorAside } from "../model/monitorAside";
 import { ridersOf } from "../model/riders";
 import { contactShadow, FLOOR_NAME, floorFinish, floorParts, NOT_FLOOR, roomLights, WALL_THICKNESS, wallFootShade, wallGeometry } from "./scene/environment";
 import { baseOf, classifyFurniture, modelTop, placedSurfaceTop } from "../model/furnitureModel";
@@ -795,7 +796,9 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
         const rider = liftables.get(id);
         if (rider) riders.set(id, rider);
       }
-      return liftPiece(scene, piece, riders);
+      const desk = config.furniture.find((f) => furnitureObjectId(f.id) === objectId);
+      const { tvAnchor } = config;
+      return liftPiece(scene, piece, riders, desk && tvAnchor && riders.has(TV_ANCHOR_OBJECT_ID) ? (radians) => monitorAside(desk, tvAnchor, (radians * 180) / Math.PI) : undefined);
     },
     shiftMark(dx, dz, objectId) {
       if (objectId === undefined || objectId === marked) mark.shift(dx, dz);

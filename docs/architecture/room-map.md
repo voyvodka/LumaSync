@@ -911,7 +911,11 @@ the one reader of what stands on a piece): asked of the pressed piece alone, a d
 monitor in the air. A held key reads it once, as it was pressed, or a desk held over a speaker on the floor would take
 that along. The arrows on one desk alone take it along by the same reading, and so do a place typed for the desk, on its card or as a distance from above (`placedAt`), and a turn of it alone, by R, the menu, its
 knob or its angle (`turnedBy`, `furnitureEdited`). One rule moves what rides, in the hand as well (`takenAlong`): the speakers and the computer go
-round the desk's middle, and the monitor, which faces the room whatever its desk does, keeps its place beside it. Held arrows slide each
+round the desk's middle, and the monitor, which faces the room whatever its desk does, keeps its place beside it as long as its foot is on
+the top, else the nearest place there (`monitorAside`, for the landing and the room on the way alike): one left of the middle of a long desk
+ended beside it. A strip laid along a desk, round it or by one edge, goes and turns with it too (`deskLaidAlong`): within 5 cm of the edge
+all its length and no higher than the top. One that has another place to keep stays there: the screen's light, one round a pole, one along
+a wall of the room, one along two desks, a locked one. From above the marks go with them, and the screen's own strip as the screen does, unturned. Held arrows slide each
 piece in place (`pieceNudges`, `ui/slidPieces.ts`)
 and the room is built once they rest, or a strip among them comes onto a column or off it: built at each step, a held key stood still until it was let go. A lamp's light is
 built into the room, so on both ways its mark goes ahead and the lamp follows as the room is built. A ⇧-click brings
@@ -1082,7 +1086,7 @@ cabinet carried out past its own corner is clamped to where it stood, no new roo
 outside the walls. The view finds that out from the render that follows the landing (`landed` in
 `RoomView3D`), not from the caller, so a zone let go takes the same path. A wheel turn before the first move lifts the piece too. A desk
 carries the monitor standing on it: the screen rides along without turning and lands by as far as
-the desk did (`landCarriedWith`), in one undo step. Left behind, the screen hung in the air and then
+the desk did, or as far aside as keeps it on the top (`landCarriedWith`), in one undo step. Left behind, the screen hung in the air and then
 stood on nothing. A lamp on a piece does not ride. A Hue lamp is not lifted at all, because its
 light and glow are built into the scene, so it moves as the amber frame alone.
 

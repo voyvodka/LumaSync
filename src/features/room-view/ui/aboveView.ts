@@ -18,6 +18,8 @@ export interface AboveHeld {
   /** Degrees more than it stands turned, about `pivot`. */
   turn: number;
   pivot: PlanPoint;
+  /** Metres further the screen goes, which turns with nothing: what keeps a monitor on its turned desk. */
+  aside?: PlanPoint;
 }
 
 /** Where the plan lies in the view, in its own pixels, as the frame just drawn shows it. */
