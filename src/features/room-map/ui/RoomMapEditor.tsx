@@ -38,6 +38,7 @@ import { Reveal } from "@/shared/ui/Reveal/Reveal";
 
 import { decorLightNames, driveDecorWithHue, listDecorLights, setDecorLightHeight, updateDecorLight } from "../model/decorLight";
 import { deriveHueAreaState } from "../model/hueAreaState";
+import { zonesOnShow } from "../model/hueChannelScope";
 import { planMetresToHue, setHueChannelWorldZ } from "../model/hueChannelPosition";
 import { movedLights } from "../model/movedLights";
 import {
@@ -337,8 +338,8 @@ export function RoomMapEditor({
   const overhead = useMemo(() => hueOverhead(visibleHueChannels, config, lampFamilies), [visibleHueChannels, config, lampFamilies]);
   // The zones a light of the shown area can join: another area's zone holds another area's lights.
   const areaZones = useMemo(
-    () => (hueAreaId ? hueZones.filter((zone) => zone.entertainmentAreaId === hueAreaId) : hueZones),
-    [hueZones, hueAreaId],
+    () => zonesOnShow(hueZones, hueAreaId, hueBridgeConfigured),
+    [hueZones, hueAreaId, hueBridgeConfigured],
   );
   const dropIntoZone = useCallback(
     (channel: HueChannelPlacement) => {
