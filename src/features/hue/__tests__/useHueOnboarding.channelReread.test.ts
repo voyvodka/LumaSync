@@ -19,6 +19,7 @@ vi.mock("../hueHealthApi", async () => (await import("./fakeHueHealth")).fakeHue
 
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {
+    onSaved: () => () => {},
     load: vi.fn().mockResolvedValue({
       lastHueBridge: { id: "bridge-1", ip: "192.168.1.20", name: "Bridge" },
       hueAppKey: "app-user",

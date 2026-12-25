@@ -17,6 +17,7 @@ const validateCredentialsMock = vi.fn<typeof hueOnboardingApiModule.validateHueC
 
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {
+    onSaved: () => () => {},
     load: () => shellLoadMock(),
     save: (...args: Parameters<typeof shellSaveMock>) => shellSaveMock(...args),
   },

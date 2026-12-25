@@ -27,6 +27,7 @@ vi.mock("../hueHealthApi", async () => (await import("./fakeHueHealth")).fakeHue
 
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {
+    onSaved: () => () => {},
     load: () => shellLoadMock(),
     save: (...args: Parameters<typeof shellSaveMock>) => shellSaveMock(...args),
   },
