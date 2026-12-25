@@ -405,7 +405,7 @@ export const lightingRuntimeHandlers = {
         if (ended) stopLightingMode();
         stopHueIfStreaming();
         outcome.modeEnded = ended;
-        if (choice) {
+        if (choice && (ended || !request.mode)) {
           // `save_lights_out`: the last light off is an Off for the next launch too.
           restsAt = sceneLevel === null ? null : { kind, level: sceneLevel };
           const saved = (getWorld().shellState as ShellState).lightingMode;

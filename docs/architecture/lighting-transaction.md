@@ -485,7 +485,7 @@ What it does to the mode, by what is there:
 - *A mode runs:* it goes on with the lights that are on, and ends as Off does when none is. That end is saved
   (`save_lights_out`), as Off is: with only the switches saved, a strip switched off and on again stayed dark under "The
   lights are off", and the next start lit it by itself. Only the kind is written; a scene keeps its level for when
-  it is turned on again. A launch that finds no light on saves nothing.
+  it is turned on again. A launch that finds no light on saves nothing, nor does a mode that is refused for it.
 - *Off:* it is saved, connected or let go of, and nothing lights.
 - *A launch or a return is on its way, or waits for a light:* the choice's own turn carries it on
   (`Arrival::carries_on`), on what is on now, and sets the waits anew. With the waits left as they were, a launch that

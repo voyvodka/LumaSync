@@ -1400,11 +1400,15 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     /// The user switched the last light off, which ends the mode for the next launch too, or that one lit by
     /// itself what every window calls off. Only the kind is written, since what else is saved of the mode is
     /// the user's already. For a user who is away, or an app the lights are off for, the mode ends with its return.
+    /// A mode chosen with no light on is refused, and with nothing running before it that ends nothing.
     fn save_lights_out(&self, intent: &LightingIntent) {
         let outputs = &self.state.outputs;
         let off_for_an_app = outputs.holds_app_light() && intent.kind == LightingModeKind::Off;
         let ends_later = off_for_an_app || locked(&outputs.away).is_some();
-        if !intent.has_no_light() || self.kind.is_boot() || ends_later {
+        let refused = matches!(self.kind, TxKind::Choice(_))
+            && intent.persist_mode
+            && !self.outcome.mode_ended;
+        if !intent.has_no_light() || self.kind.is_boot() || ends_later || refused {
             return;
         }
         if intent.kind != LightingModeKind::Off {
