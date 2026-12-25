@@ -1088,7 +1088,13 @@ instead of going out.
 | A strip is off, unplugged or silent, or the run leaves it out | Dark, whatever comes for it |
 | A strip is linked to no light | The mode's still colour |
 | The call fails | The still colours, one line in the log, nothing on screen |
-| The lights go off | They go out with the strip's light, in their own colours |
+| The lights go off | They go out with the strip's light, in their own colours; one the run left out stays dark |
+| They come on again before that is through | From the light that is left: the old colours fade at it, new ones bring the rest back over 200 ms |
+
+Which strips a run leaves out is said by the layout. Where the room asks for none (reduced motion, under the
+preview, on a computer too slow for it) it is read off the list of lights: a strip that is not lit while some light is.
+A list with nothing lit says nothing, since it and the mode reach the page one after the other, and what was known
+last holds. Edit does not ask: a strip that could be lit has the mode's colour there.
 
 *What stops it.* Leaving View, Off, a covered window (at once, while the room itself is kept 30 s), a
 hidden one, and the preview, which has the same colours over the screen (`useLiveRoom`). Rust ends it by
@@ -1100,8 +1106,12 @@ there, and a picture that moves under the hand is in the way.
 wide, which the strip's materials read by where along the strip a vertex or an LED is (`lmRun`). Nothing is
 built again and React renders nothing. The glass and the wall read a second one of 16 × 9 points, each the
 mean of the strip's LEDs with the near ones first, taken as light and not as bytes: red beside green met in
-mud. It is a soft picture and never the screen's: the strip has no more to say. A mode of one colour keeps
-its drawn picture on the glass, since a plain sheet read as an empty panel.
+mud. It is a soft picture and never the screen's: the strip has no more to say. Neither asks which mode runs, so a
+breath darkens the wall with the strip and a scanner's dot lights the part of it that it passes. Where the soft
+picture is a sheet of one colour the glass has it in the drawn picture's folds, since a plain sheet read as an
+empty panel; not under Ambilight, whose screen may well be one. The folds come with how near to one colour the
+picture is (`ONE_COLOUR`) and with the mode's ease, never at a limit: at one, the drawn film flashed up halfway
+between Ambilight and a solid colour.
 
 *A computer that draws it too slowly gets less.* One picture 15 times a second leaves the page's own frames
 on time however long each takes, so the watch above does not see it. The room asks the GPU for a fence after

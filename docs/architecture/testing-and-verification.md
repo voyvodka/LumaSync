@@ -249,8 +249,8 @@ Four things about it are not obvious and each cost a cycle:
   tray menu, the update bar and the cross-window mode sync are all pushed from Rust.
   `mock/events.ts` drives them, sizing each frame from the live calibration rather than a constant
   so the twin cannot render a believable lie. The strips' colours in the 3D room come the other way, on
-  the page's own channel (`mock/roomLights.ts`): a moving film for Ambilight, the effect along each strip,
-  Solid once, for every strip that is lit. The panel's "Room colours", or `?picture=still`, holds the film.
+  the page's own channel (`mock/roomLights.ts`): a moving film for Ambilight, the effect along each strip
+  (Breathe, Candle and Scanner in how lit each LED is), Solid once, for every strip that is lit. The panel's "Room colours", or `?picture=still`, holds the film.
 - **`shouldMockEvents` from `@tauri-apps/api/mocks` cannot unsubscribe.** `_unlisten` sends
   `{ event, eventId }` (`event.js:42`) while the mock's remover reads `args.id` (`mocks.js:120`),
   so `indexOf(undefined)` never matches and no listener is ever removed. The callback itself *was*
