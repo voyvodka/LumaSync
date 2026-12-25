@@ -615,7 +615,8 @@ own:
   room and in the objects list, where ⇧ and Enter do it by keyboard and the list stays open for the next; a plain
   press on one of them keeps the group, one on anything else lets it go. The box on the floor is the plan's alone,
   since in 3D a drag there turns the room. A window and a floor plan go nowhere and are picked alone. The arrows
-  move all of them (`nudgeGroup`), a held key one step to undo; R and ⌘D are still about the one last picked.
+  move all of them (`nudgeGroup`), a held key one step to undo; R and ⌘D are still about the one last picked. One that
+  an undo or the bridge takes away leaves the group with it, and one left alone is no group.
 - *Several selected are one card*: how many, which, and one bin. That bin, Delete and the menu's
   Delete are the same call (`removeGroup`), a locked piece and a Hue light staying. The card used to
   be the last-picked piece's, whose bin took that piece alone.
@@ -771,7 +772,11 @@ A selected TV is named under the frame, as furniture is, and drags to the same l
 picked one's the strongest. A press on any of it that moves carries them all, where one piece alone has to be picked
 first: a group was already picked. It stops on the way where it will land, by the same `groupStep`, neither turns nor
 rises, and meets guides without its own members among them. What rides on one of it, a desk's monitor say, goes along
-picked or not, as it does on the desk alone. Held arrows slide each piece in place (`pieceNudges`, `ui/slidPieces.ts`)
+picked or not, whichever of the group is taken hold of and with the arrows too (`ridersOf` in `room-view/model/riders.ts`,
+the one reader of what stands on a piece): asked of the pressed piece alone, a desk carried by its chair left the
+monitor in the air. A held key reads it once, as it was pressed, or a desk held over a speaker on the floor would take
+that along. The arrows on one desk alone still leave its monitor, as its card's X and Y do. Held arrows slide each
+piece in place (`pieceNudges`, `ui/slidPieces.ts`)
 and the room is built once they rest: built at each step, a held key stood still until it was let go. A lamp's light is
 built into the room, so on both ways its mark goes ahead and the lamp follows as the room is built. A ⇧-click brings
 the camera to no light, since what is looked at then is the group.
@@ -1468,10 +1473,16 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   and a lamp included. The piece stands in that stretch's corner, so the middle is left for the screen; a desk goes
   to the TV wall's middle, or under a monitor that hangs there with none. With no such stretch it goes to the free
   floor as everything else does, and a card dragged lands where it is dropped, unturned.
+- **A new piece on the floor is inside the walls and off a column** (`floorSpot`, for every card and the desk a monitor
+  brings). In a full room it goes over what stands there, the middle first: the middle of the box round an L can be
+  in its cut, where a desk stood through both inner walls. Only a piece no part of the room is wide enough for stands
+  through one, its middle in the room.
 - **A pressed monitor goes on a desk** (`placeScreen`): on the one nearest the TV wall, at its middle, and in a room
   with none it brings one, one step to undo. Only the TV wall is asked for that one: the screen faces the room from
   there whatever wall its desk is at. A plain table at the TV wall counts as the desk, since it reads as one the
-  moment a screen stands on it; one in the room is for dining. A TV goes on a TV unit, or hangs as it always did. A
+  moment a screen stands on it; one in the room is for dining. A TV goes on a TV unit, or hangs as it always did; it
+  is moved off a wall it would go through. It cannot turn as its unit does, so on one along a side wall a third of it stood
+  through that wall, and moved in it was past the unit and brought a second one: such a unit is passed over. A
   new screen says its kind only where it would read as the other one (`handleAddTv`), so a TV put over a desk is a
   TV. Made the other kind, its size follows only while it is still the one its own kind comes in.
 - **The library places a computer and speakers by the screen** (`model/placeExtras.ts`, in the library's
@@ -1506,7 +1517,11 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   clear as it is. Other rooms keep it, and are drawn as before.
 - **A group moves as one and stops as one** (`model/groupMove.ts`). `groupStep` cuts a step to what the first of them
   to meet a wall has left, so the distances between them hold; each held in the room by itself, the chair stopped and
-  the desk went on into it. What a step takes along is everything but the locked, a window and a floor plan. Two keep a
+  the desk went on into it. An inner wall stops them as an outer one does (`stepInside` in `insideWalls.ts`), measured by
+  what each covers, so a corner desk may stand round an inner corner; under a hand past it they go on along it, and a
+  drop past a notch is taken there. One that already stands in the cut comes out as it likes. One piece alone is still
+  held by the box round the room only, and its card says Outside. What a step takes along is everything but the locked,
+  a window and a floor plan. Two keep a
   rule of their own that holds nobody else up: a light in a zone stops at the zone's edge while the rest go on, and a
   picture goes along its own wall alone, a step away from the wall leaving it there. The strip behind the screen goes
   where the screen goes, and is left alone when it is picked without it. A house lamp and a picture used to stay
