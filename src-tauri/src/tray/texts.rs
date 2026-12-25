@@ -16,6 +16,7 @@ const FALLBACK_JSON: &str = include_str!("../../../src/shared/contracts/trayText
 pub struct TrayTexts {
     pub open_settings: String,
     pub status_off: String,
+    pub status_picture: String,
     pub turn_off: String,
     pub turn_on: String,
     pub ambilight: String,
@@ -30,6 +31,7 @@ pub struct TrayTexts {
     pub quit: String,
     pub tooltip: String,
     pub tooltip_off: String,
+    pub tooltip_picture: String,
     pub white: String,
     pub colours: BTreeMap<String, String>,
     pub effects: BTreeMap<String, String>,

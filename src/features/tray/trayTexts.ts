@@ -16,6 +16,7 @@ export function trayTexts(t: TFunction): TrayTexts {
   return {
     openSettings: t("tray:openSettings"),
     statusOff: t("tray:status.off"),
+    statusPicture: t("tray:status.picture"),
     turnOff: t("tray:turnOff"),
     turnOn: t("tray:turnOn"),
     ambilight: t("tray:ambilight"),
@@ -30,6 +31,7 @@ export function trayTexts(t: TFunction): TrayTexts {
     quit: t("tray:quit"),
     tooltip: t("tray:tooltip", unfilled),
     tooltipOff: t("tray:tooltipOff"),
+    tooltipPicture: t("tray:tooltipPicture"),
     white: t("lights:scenes.whiteName", unfilled),
     colours: wordsFor(COLOUR_NAMES, (name) => t(COLOUR_NAME_KEYS[name])),
     effects: wordsFor(Object.values(EFFECT_IDS), (id) => t(`lights:effect.names.${id}`)),

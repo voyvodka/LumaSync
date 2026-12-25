@@ -16,6 +16,7 @@ const tray: Catalogue<typeof enTray> = {
   quit: "LumaSync'ten Çık",
   tooltip: "LumaSync · {{mode}}, %{{percent}}",
   tooltipOff: "LumaSync · Işıklar kapalı",
+  tooltipPicture: "LumaSync · Test resmi",
   outcome: {
     notStarted: "{{mode}} başlamadı",
     partial: "{{mode}} bir ışık eksik başladı",
@@ -23,6 +24,7 @@ const tray: Catalogue<typeof enTray> = {
   },
   status: {
     off: "○ Işıklar kapalı",
+    picture: "● Test resmi",
     running: "● {{mode}} · {{outputs}}",
     runningNoOutputs: "● {{mode}}",
   },

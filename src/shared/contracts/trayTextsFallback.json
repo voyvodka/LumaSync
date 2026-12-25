@@ -1,6 +1,7 @@
 {
   "openSettings": "Open LumaSync",
   "statusOff": "○ Lights off",
+  "statusPicture": "● Test picture",
   "turnOff": "Turn Lights Off",
   "turnOn": "Turn Lights On",
   "ambilight": "Ambilight",
@@ -15,6 +16,7 @@
   "quit": "Quit LumaSync",
   "tooltip": "LumaSync · {{mode}}, {{percent}}%",
   "tooltipOff": "LumaSync · Lights off",
+  "tooltipPicture": "LumaSync · Test picture",
   "white": "White {{kelvin}} K",
   "colours": {
     "white": "White",

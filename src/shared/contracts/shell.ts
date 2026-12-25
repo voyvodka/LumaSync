@@ -65,6 +65,9 @@ export interface TrayTexts {
   openSettings: string;
   /** The status line while nothing runs, for a menu opened before the page has said another. */
   statusOff: string;
+  /** The status line and the tooltip while a test picture has the lights, in the mode's place. */
+  statusPicture: string;
+  tooltipPicture: string;
   /** The one on/off line, by what a press does. */
   turnOff: string;
   turnOn: string;

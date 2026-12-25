@@ -188,6 +188,10 @@ pub(super) struct TrayFacts {
 }
 
 impl TrayFacts {
+    fn picture_plays(&self) -> bool {
+        self.preview.picture == Picture::Plays
+    }
+
     /// Off is offered as soon as something runs or starts, a picture included: a start can wait many
     /// seconds on the Hue bridge, and Off is what ends it.
     fn power(&self) -> Power {
@@ -243,6 +247,9 @@ impl TrayFacts {
     /// The mode's name alone: what stands in its brackets is for choosing it.
     fn tooltip(&self, percent: u8) -> String {
         let texts = &self.texts;
+        if self.picture_plays() {
+            return texts.tooltip_picture.clone();
+        }
         let mode = match self.running.kind {
             LightingModeKind::Off => return texts.tooltip_off.clone(),
             LightingModeKind::Ambilight => &texts.ambilight,
@@ -257,7 +264,14 @@ impl TrayFacts {
         let texts = &self.texts;
         let power = self.power();
         let percent = (self.running.level.unwrap_or(self.brightness) * 100.0).round() as u8;
-        let status = self.status.as_deref().unwrap_or(&texts.status_off);
+        // While a picture has the lights no mode and no scene is what they show, as in the windows. A press
+        // on the interrupted one brings it back.
+        let pictured = self.picture_plays();
+        let status = match &self.status {
+            _ if pictured => &texts.status_picture,
+            Some(status) => status,
+            None => &texts.status_off,
+        };
         let mut lines = BTreeMap::from([
             (Slot::Open, Line::plain(&texts.open_settings)),
             (Slot::Status, Line::plain(status).enabled(false)),
@@ -288,14 +302,14 @@ impl TrayFacts {
                 Slot::Mode(at),
                 Line::plain(&self.mode_text(kind))
                     .enabled(self.offers(kind))
-                    .ticked(self.running.kind == kind),
+                    .ticked(self.running.kind == kind && !pictured),
             );
         }
         lines.insert(
             Slot::Scenes,
             Line::plain(&texts.scenes).enabled(!self.scenes.is_empty()),
         );
-        let active = self.active_scene();
+        let active = self.active_scene().filter(|_| !pictured);
         for (at, scene) in self.scenes.iter().enumerate() {
             let name = menu_line(&short_name(&scene.name));
             let kind = scene.mode.as_ref().map(|mode| mode.kind);

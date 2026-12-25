@@ -49,6 +49,11 @@ plain data, `items.rs` holds the native items, `texts.rs` the words.
   turns the preview off or on in Rust, by what its tick said. It is grey without a light, which the saved
   settings answer until the page does, and never while it is on. The session hands its state over with its own
   lock free, the desk's lock is held only while a fact is written, and a press lets go of it before it acts.
+- *A test picture is said as what it is, and no mode is ticked*, as in the windows: the lights show the picture
+  and not the mode under it. The status line and the tooltip read "Test picture", over Off too, where "lights
+  off" would be false, and the on/off line says "off", which ends it. While it is still on its way the mode
+  under it runs and is said, but "off" is offered already. The brightness line keeps the mode's value, which is
+  what a step changes.
 
 **Two window modes with their own sizes.** `UI_MODE_SIZES` and `UI_MODE_MIN_SIZES` in
 `src/shared/contracts/shell.ts`: full 900×620 (minimum 800×560), compact 320×480 (minimum

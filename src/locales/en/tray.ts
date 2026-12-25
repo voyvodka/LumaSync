@@ -14,6 +14,7 @@ export default {
   quit: "Quit LumaSync",
   tooltip: "LumaSync · {{mode}}, {{percent}}%",
   tooltipOff: "LumaSync · Lights off",
+  tooltipPicture: "LumaSync · Test picture",
   /** The OS notification's title when a tray choice fell short. */
   outcome: {
     notStarted: "{{mode}} didn't start",
@@ -22,6 +23,7 @@ export default {
   },
   status: {
     off: "○ Lights off",
+    picture: "● Test picture",
     running: "● {{mode}} · {{outputs}}",
     runningNoOutputs: "● {{mode}}",
   },
