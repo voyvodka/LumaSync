@@ -364,7 +364,8 @@ A strip needs about two seconds to settle at a login, and the device gate answer
 before the page and is refused for a light that is only *late* is therefore kept as it was asked for
 (`keep_for_the_launch`) and no answer is published: the restore carries it on. Late is a strip that is saved
 and laid out and not listed yet, a saved port that was refused where Hue stands in for it, a bridge that does
-not answer, an area another app holds. A refused key, a missing layout, an area without lights or a capture
+not answer, an area another app holds. Only the tray's is kept: a window that chooses has a page, reads the
+refusal in its reply, and the list of lights says why from the answer that is published. A refused key, a missing layout, an area without lights or a capture
 that fails will not pass: that choice is refused, the light of last time comes up, and the page is told. It
 takes the first snapshot it reads for old news, so the session's first restore gives the tray's refusal its own
 ticket. The restore's own reply takes no notice down, or it would take that one.

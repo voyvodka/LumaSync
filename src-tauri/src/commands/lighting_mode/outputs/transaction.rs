@@ -496,15 +496,15 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         strip_ever_added(self.app) && saved.led_calibration().is_some()
     }
 
-    /// A choice made before the page was there, and refused for a light that is only late, is left for
-    /// the launch to bring up.
+    /// A choice made in the tray before the page was there, and refused for a light that is only late,
+    /// is left for the launch to bring up. A window's is told in its reply, and has a page to tell it.
     fn keep_for_the_launch(
         &self,
         running: LightingModeKind,
         reason: &str,
         had_config: bool,
     ) -> bool {
-        matches!(self.kind, TxKind::Choice(_))
+        self.kind == TxKind::Choice(LightingOrigin::Tray)
             && running == LightingModeKind::Off
             && match reason {
                 "DEVICE_NOT_CONNECTED" => self.strip_is_late() || self.hue_is_late(had_config),

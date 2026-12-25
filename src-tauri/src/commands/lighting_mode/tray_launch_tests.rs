@@ -163,6 +163,28 @@ fn a_scene_chosen_before_the_strip_was_there_comes_up_on_it() {
     }
 }
 
+/// A window that hears a refusal in its reply is not to see the light come up all the same.
+#[test]
+fn a_windows_choice_before_its_launch_restore_is_refused_and_told_at_once() {
+    let rig = before_the_strip(saved_ambilight(), &["usb"]);
+    let chosen = super::outputs::ApplyOutputsRequest {
+        origin: LightingOrigin::User,
+        ..tray_request(LightingModeKind::Solid)
+    };
+
+    let refused = send(&rig, chosen);
+
+    assert_eq!(refused.status.code, "OUTPUTS_REFUSED");
+    let told = snapshot(&rig).last_outcome.expect("it is answered");
+    assert_eq!(told.request_id, refused.request_id);
+    send(&rig, boot());
+    strip_connects(&rig);
+    wait_until("the light of last time never came up", || {
+        snapshot(&rig).mode.kind == LightingModeKind::Ambilight
+    });
+    assert_eq!(saved_kind(&rig), json!("ambilight"));
+}
+
 /// The strip can be there before the page is, and the scene is still the launch's to bring up.
 #[test]
 fn a_scene_chosen_before_the_strip_was_there_comes_up_when_the_page_is_the_later_one() {
