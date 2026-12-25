@@ -91,7 +91,8 @@ pub(super) trait Way: Send {
         Duration::ZERO
     }
 
-    /// Returns once everything written has left. Closing a port drops what is queued.
+    /// The last call. Returns once everything written has left, or after a limit: closing a port drops
+    /// what is queued.
     fn drains(&mut self) {}
 }
 

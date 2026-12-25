@@ -1,13 +1,14 @@
 //! A serial port for a kit. Opened only through the kit's own USB ids, and never one that belongs to a
 //! strip: docs/architecture/light-host.md, "Who owns a port".
 
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
+use std::sync::mpsc::channel;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use lights::driver::{Card, Outcome, Request, Seek, Trouble, Usb, UsbDevice};
-use serialport::{SerialPortInfo, SerialPortType, UsbPortInfo};
+use serialport::{ClearBuffer, SerialPortInfo, SerialPortType, UsbPortInfo};
 
 use tauri::{AppHandle, Manager, Runtime};
 
@@ -22,6 +23,8 @@ use crate::commands::port_gate::PortHold;
 const TAKEN: i64 = -1;
 /// A board that stopped reading holds its own light's thread this long.
 const WRITE: Duration = Duration::from_secs(2);
+/// And this long when what it has taken is to leave before the port is closed.
+const DRAIN: Duration = Duration::from_secs(2);
 /// How often a cable is asked whether something came, and after how many looks without anything the
 /// line is quiet.
 const LOOK: Duration = Duration::from_millis(5);
@@ -35,8 +38,12 @@ pub(super) trait Ports: Send + Sync {
 
 pub(super) trait Cable: Send {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<()>;
-    /// Returns once everything written has left.
+    /// Returns once everything written has left. A board that does not read has no end to that.
     fn drain(&mut self);
+    /// What is written and has not left is dropped.
+    fn discard(&mut self);
+    /// What came and was not read is dropped.
+    fn forget(&mut self);
     /// The end that listens. The port stays open until that is dropped too.
     fn ear(&mut self) -> std::io::Result<Box<dyn CableEar>>;
 }
@@ -64,6 +71,14 @@ impl Ports for SystemPorts {
     }
 }
 
+impl SystemCable {
+    fn clears(&self, what: ClearBuffer) {
+        if let Err(error) = self.0.clear(what) {
+            log::debug!("[lights] a cable was not cleared: {error}");
+        }
+    }
+}
+
 impl Cable for SystemCable {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<()> {
         self.0.write_all(bytes)
@@ -73,6 +88,14 @@ impl Cable for SystemCable {
         if let Err(error) = self.0.flush() {
             log::debug!("[lights] a cable was not drained: {error}");
         }
+    }
+
+    fn discard(&mut self) {
+        self.clears(ClearBuffer::Output);
+    }
+
+    fn forget(&mut self) {
+        self.clears(ClearBuffer::Input);
     }
 
     fn ear(&mut self) -> std::io::Result<Box<dyn CableEar>> {
@@ -113,6 +136,7 @@ pub(crate) struct Cables {
     ports: Box<dyn Ports>,
     is_a_strips: IsAStrips,
     settle: Duration,
+    drain: Duration,
 }
 
 impl Cables {
@@ -121,6 +145,7 @@ impl Cables {
             ports: Box::new(SystemPorts),
             is_a_strips,
             settle: Duration::from_millis(BOOTLOADER_SETTLE_DELAY_MS),
+            drain: DRAIN,
         }
     }
 
@@ -130,6 +155,7 @@ impl Cables {
             ports,
             is_a_strips,
             settle: Duration::ZERO,
+            drain: crate::test_wait::FAR_OFF,
         }
     }
 
@@ -163,14 +189,16 @@ impl Cables {
         let parts = Parts::of(None, vec![]);
         parts.joins(slot);
         Ok(Box::new(CableWay {
-            cable: Some(cable),
+            cable: Some((cable, hold)),
+            is_stuck: false,
             ear: None,
+            is_heard: false,
             slot: Arc::clone(slot),
             turns: Turns::new(card.apart, true),
             parts,
             usb,
             settle: self.settle,
-            _hold: hold,
+            drain: self.drain,
         }))
     }
 
@@ -228,16 +256,18 @@ fn own_name(info: &UsbPortInfo) -> Option<&str> {
 }
 
 struct CableWay {
-    /// Gone once the way is dropped, before the hold is.
-    cable: Option<Box<dyn Cable>>,
+    /// The hold last: the port is another's once both its ends are closed.
+    cable: Option<(Box<dyn Cable>, PortHold)>,
+    /// The last write did not get through.
+    is_stuck: bool,
     ear: Option<Listener>,
+    is_heard: bool,
     slot: Arc<Slot>,
     turns: Arc<Turns>,
     parts: Arc<Parts>,
     usb: UsbDevice,
     settle: Duration,
-    /// Last: the port is another's once both its ends are closed.
-    _hold: PortHold,
+    drain: Duration,
 }
 
 impl Drop for CableWay {
@@ -257,13 +287,15 @@ impl Way for CableWay {
     }
 
     fn send(&mut self, bytes: &[u8], _: Option<u16>) -> Outcome<()> {
-        let cable = self.cable.as_mut().ok_or(Trouble::Gone)?;
-        cable.write(bytes).map_err(|error| {
+        let (cable, _) = self.cable.as_mut().ok_or(Trouble::Gone)?;
+        let sent = cable.write(bytes);
+        self.is_stuck = sent.is_err();
+        sent.map_err(|error| {
             log::warn!("[lights] a write to a cable failed: {error}");
-            if error.kind() == std::io::ErrorKind::TimedOut {
-                Trouble::TimedOut
-            } else {
-                Trouble::Gone
+            match error.kind() {
+                // On Windows a write that ran out of time succeeds with nothing written.
+                ErrorKind::TimedOut | ErrorKind::WriteZero => Trouble::TimedOut,
+                _ => Trouble::Gone,
             }
         })
     }
@@ -274,8 +306,15 @@ impl Way for CableWay {
     }
 
     fn listens(&mut self, on: bool) {
+        if on && !std::mem::replace(&mut self.is_heard, on) {
+            // It came while nobody listened, and would pass for the answer to what is asked next.
+            if let Some((cable, _)) = &mut self.cable {
+                cable.forget();
+            }
+        }
+        self.is_heard = on;
         if self.ear.is_none() && on {
-            let ear = self.cable.as_mut().map(|cable| cable.ear());
+            let ear = self.cable.as_mut().map(|(cable, _)| cable.ear());
             self.ear = ear.and_then(|ear| {
                 ear.and_then(|ear| Listener::over(ear, &self.slot))
                     .inspect_err(|error| log::warn!("[lights] a cable is not heard: {error}"))
@@ -295,9 +334,30 @@ impl Way for CableWay {
         self.settle
     }
 
+    /// Closes the port too. On a thread of its own, which is left behind with the port and its hold when
+    /// the board takes nothing: neither a drain nor a close has an end of its own then.
     fn drains(&mut self) {
-        if let Some(cable) = &mut self.cable {
-            cable.drain();
+        // First, or on Windows it would wait for the drain.
+        self.ear = None;
+        let Some((mut cable, hold)) = self.cable.take() else {
+            return;
+        };
+        let is_stuck = self.is_stuck;
+        let (closed, is_closed) = channel();
+        let closes = std::thread::Builder::new()
+            .name("lumasync-lights-close".into())
+            .spawn(move || {
+                if is_stuck {
+                    cable.discard();
+                } else {
+                    cable.drain();
+                }
+                drop(cable);
+                drop(hold);
+                let _ = closed.send(());
+            });
+        if closes.is_ok() && is_closed.recv_timeout(self.drain).is_err() {
+            log::warn!("[lights] a cable takes nothing; its port stays held until it does");
         }
     }
 }

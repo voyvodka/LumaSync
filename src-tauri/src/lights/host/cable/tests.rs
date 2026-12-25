@@ -60,6 +60,8 @@ struct FakeWire {
     ends: AtomicUsize,
     /// Its writes fail so.
     fails: Mutex<Option<std::io::ErrorKind>>,
+    /// The board does not read, and what was written never leaves.
+    takes_nothing: Mutex<Option<Gate>>,
 }
 
 impl FakeWire {
@@ -96,7 +98,19 @@ impl Cable for End {
     }
 
     fn drain(&mut self) {
+        let gate = self.0.takes_nothing.lock().unwrap().clone();
+        if let Some(gate) = gate {
+            gate.pass();
+        }
         self.0.did.lock().unwrap().push("drained".to_string());
+    }
+
+    fn discard(&mut self) {
+        self.0.did.lock().unwrap().push("discarded".to_string());
+    }
+
+    fn forget(&mut self) {
+        self.0.says.lock().unwrap().clear();
     }
 
     fn ear(&mut self) -> std::io::Result<Box<dyn CableEar>> {
@@ -215,17 +229,66 @@ fn everything_written_has_left_before_the_port_is_closed_and_then_it_is_free() {
 }
 
 #[test]
+fn a_board_that_takes_nothing_holds_its_port_and_not_its_lights_thread() {
+    const PORT: &str = "COM-HUNG";
+    let port = OnePort::new(PORT);
+    let gate = Gate::default();
+    *port.wire.takes_nothing.lock().unwrap() = Some(gate.clone());
+    let mut cables = port.of_no_strip();
+    cables.drain = ms(1);
+    let (mut way, _) = open(&cables, &KIT, PORT).unwrap();
+    way.send(b"black", None).unwrap();
+    way.drains();
+    drop(way);
+    assert_eq!(port.wire.did(), ["black"], "it waited for the board");
+    assert!(PortHold::for_a_strip(PORT).is_none(), "it is still open");
+    gate.open();
+    wait_until("the port is free once the board takes it", || {
+        PortHold::for_a_strip(PORT).is_some()
+    });
+    assert_eq!(port.wire.did(), ["black", "drained", "closed"]);
+}
+
+#[test]
+fn what_a_board_did_not_take_is_not_waited_for() {
+    const PORT: &str = "COM-STUCK";
+    let port = OnePort::new(PORT);
+    let (mut way, _) = open(&port.of_no_strip(), &KIT, PORT).unwrap();
+    *port.wire.fails.lock().unwrap() = Some(ErrorKind::TimedOut);
+    assert_eq!(way.send(b"x", None), Err(Trouble::TimedOut));
+    way.drains();
+    assert_eq!(port.wire.did(), ["discarded", "closed"]);
+}
+
+#[test]
+fn what_came_while_nobody_listened_answers_nothing() {
+    const PORT: &str = "COM-LATE";
+    let port = OnePort::new(PORT);
+    let (mut way, slot) = open(&port.of_no_strip(), &KIT, PORT).unwrap();
+    let says = |text: &[u8]| port.wire.says.lock().unwrap().push_back(text.to_vec());
+    says(b"late");
+    way.listens(true);
+    says(b"new");
+    let mut heard = None;
+    wait_until("the answer is heard", || {
+        heard = heard.take().or_else(|| slot.take_heard());
+        heard.is_some()
+    });
+    assert_eq!(heard.unwrap(), b"new");
+}
+
+#[test]
 fn what_comes_over_a_cable_is_one_answer_until_the_line_is_quiet() {
     const PORT: &str = "COM-HEARD";
     let port = OnePort::new(PORT);
     let (mut way, slot) = open(&port.of_no_strip(), &KIT, PORT).unwrap();
+    assert!(slot.take_heard().is_none());
+    way.listens(true);
     port.wire
         .says
         .lock()
         .unwrap()
         .extend([b"Ad".to_vec(), b"a\n".to_vec()]);
-    assert!(slot.take_heard().is_none());
-    way.listens(true);
     let mut heard = None;
     wait_until("the answer is whole", || {
         heard = heard.take().or_else(|| slot.take_heard());
@@ -241,8 +304,11 @@ fn a_cable_that_is_out_is_told_from_a_board_that_hangs() {
     let (mut way, _) = open(&port.of_no_strip(), &KIT, PORT).unwrap();
     *port.wire.fails.lock().unwrap() = Some(std::io::ErrorKind::PermissionDenied);
     assert_eq!(way.send(b"x", None), Err(Trouble::Gone));
-    *port.wire.fails.lock().unwrap() = Some(std::io::ErrorKind::TimedOut);
-    assert_eq!(way.send(b"x", None), Err(Trouble::TimedOut));
+    // Windows calls a write that ran out of time a success with nothing written.
+    for kind in [ErrorKind::TimedOut, ErrorKind::WriteZero] {
+        *port.wire.fails.lock().unwrap() = Some(kind);
+        assert_eq!(way.send(b"x", None), Err(Trouble::TimedOut), "{kind}");
+    }
 }
 
 // --- Whose port it is ---
