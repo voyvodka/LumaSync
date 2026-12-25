@@ -568,6 +568,74 @@ fn an_end_that_was_meant_is_no_news() {
     assert_eq!(tray.messages, 1);
 }
 
+/// The lights stay on for a lock where the user has it so: whoever comes back to a dark room is told then, and not before.
+#[test]
+fn what_goes_dark_in_a_users_absence_is_told_once_they_are_back() {
+    type Loss = fn(&mut Tray);
+    let losses: [(&str, LightRow, Loss); 2] = [
+        (
+            "Hue alone, whose mode runs on",
+            hue(LightState::Lit),
+            |tray| {
+                tray.lights_are(&[hue(LightState::Silent)]);
+            },
+        ),
+        ("the strip was unplugged", strip(LightState::Lit), |tray| {
+            tray.lights_are(&[strip(LightState::Unplugged)]);
+            tray.heard(|run| (run.runs, run.unplugged) = (false, true));
+        }),
+    ];
+    for (name, light, loses) in losses {
+        let gone_while_away = || {
+            let mut tray = Tray::running(std::slice::from_ref(&light));
+            tray.heard(|run| run.away = true);
+            tray.after(MINUTE);
+            loses(&mut tray);
+            tray.after(60 * MINUTE);
+            assert_eq!(tray.messages, 0, "{name}: nobody is there");
+            assert!(tray.line().is_some() && tray.dot(), "{name}");
+            tray.heard(|run| run.away = false);
+            let again = tray.watch.looks_again_at(tray.now);
+            assert_eq!(again, Some(tray.now + SETTLES_IN), "{name}");
+            tray
+        };
+
+        let mut tray = gone_while_away();
+        tray.after(9 * SECOND);
+        assert_eq!(tray.messages, 0, "{name}: it may come back with the user");
+        tray.after(SECOND);
+        assert_eq!(tray.messages, 1, "{name}");
+        tray.after(60 * MINUTE);
+        assert_eq!(tray.messages, 1, "{name}: once");
+
+        let mut tray = gone_while_away();
+        tray.heard(|run| (run.runs, run.unplugged) = (true, false));
+        tray.lights_are(std::slice::from_ref(&light));
+        tray.after(MINUTE);
+        assert_eq!(tray.messages, 0, "{name}: it did come back");
+    }
+}
+
+/// The lights went out for the lock, and the wait for the strip after it was in vain.
+#[test]
+fn a_strip_that_does_not_come_back_after_a_return_is_said_once_the_wait_is_over() {
+    let mut tray = Tray::running(&[strip(LightState::Lit)]);
+    tray.heard(|run| (run.runs, run.away) = (false, true));
+    tray.lights_are(&[strip(LightState::Unplugged)]);
+    tray.after(60 * MINUTE);
+    tray.heard(|run| run.away = false);
+    assert_eq!(tray.after(MINUTE).line(), None, "it is still waited for");
+
+    tray.heard(|run| run.unplugged = true);
+    assert_eq!(tray.line(), says("strip", Word::NotConnected));
+    assert!(tray.dot() && !tray.lit());
+    // Every later publish repeats it, over an Off of the user's too.
+    tray.turns_off();
+    tray.heard(|_| {});
+    assert_eq!(tray.after(MINUTE).line(), None);
+    assert_eq!(tray.messages, 0);
+}
+
 /// An Off shows the mode as off before its answer is there.
 #[test]
 fn a_mode_that_is_off_before_the_answer_to_the_off_raises_nothing() {

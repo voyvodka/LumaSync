@@ -54,6 +54,10 @@ Do these with the window closed unless the line says otherwise.
 - [ ] The same with the window hidden: after ten seconds one system notification says that the lights went out and which
       light it was. None comes with the window open, with "Notifications" off, after "Turn Lights Off", after locking the
       computer, when the TV is switched off, or while another light still shines.
+- [ ] With the mode on the strip alone, lock the computer, unplug the strip and unlock: two minutes later the line and
+      the dot are there and the icon's text says the strip and not "Lights off". No notification comes.
+- [ ] The same with "Off when locked or asleep" off: the notification comes ten seconds after the unlock.
+- [ ] With Hue lit and a strip connected that has no LED setup: the line says "LED setup needed", without a dot.
 - [ ] With the lights off, unplug the strip: no line, no dot.
 - [ ] With Hue alone and the bridge without power, choose Ambilight: the line is there as soon as the choice has failed.
       Ten minutes later it is gone.

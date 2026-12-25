@@ -141,7 +141,7 @@ pub(super) struct Run {
     pub(super) unplugged: bool,
     /// The launch gave up waiting for Hue.
     pub(super) launch_gave_up: bool,
-    /// The user is away, and the lights are off for that.
+    /// The user is away. The lights are off for that, unless the user keeps them on.
     pub(super) away: bool,
     /// What runs is the light of an app.
     pub(super) for_an_app: bool,
@@ -173,8 +173,12 @@ enum Standing {
 pub(super) struct Watch {
     standing: Standing,
     for_an_app: bool,
+    away: bool,
+    /// When the user was last back.
+    back: Option<Instant>,
     answered: u64,
     gave_up: bool,
+    unplugged: bool,
     /// The newest choice fell short.
     refused: Option<Instant>,
     /// The screen's part in that, or in the end of a launch.
@@ -192,7 +196,15 @@ pub(super) struct Watch {
 }
 
 impl Watch {
+    pub(super) fn away_is(&mut self, now: Instant, away: bool) {
+        if self.away && !away {
+            self.back = Some(now);
+        }
+        self.away = away;
+    }
+
     pub(super) fn heard(&mut self, now: Instant, run: &Run) {
+        self.away_is(now, run.away);
         let news = run.answer.filter(|answer| answer.id > self.answered);
         if let Some(answer) = news {
             self.answered = answer.id;
@@ -214,7 +226,7 @@ impl Watch {
                     self.standing = Standing::Runs;
                 }
                 (Standing::Runs, false) => {
-                    let put_out = run.away || (self.for_an_app && !run.unplugged);
+                    let put_out = (run.away || self.for_an_app) && !run.unplugged;
                     self.standing = if put_out {
                         self.begin_anew();
                         Standing::Rest
@@ -222,8 +234,15 @@ impl Watch {
                         Standing::Ended(now)
                     };
                 }
+                // Put out for the user's absence, and the strip did not come back after it.
+                (Standing::Rest, false) if run.unplugged && !self.unplugged => {
+                    self.standing = Standing::Ended(now);
+                }
                 (Standing::Rest | Standing::Ended(_), false) => {}
             }
+        }
+        if run.idle {
+            self.unplugged = run.unplugged;
         }
         if run.launch_gave_up && !self.gave_up && !run.runs {
             self.refused = Some(now);
@@ -400,14 +419,16 @@ impl Watch {
     }
 
     /// The room went dark by itself and nothing came back: once for each time. Not for a screen that is
-    /// off, one of several lights, or a choice that failed, which has a message of its own.
+    /// off, one of several lights, or a choice that failed, which has a message of its own. What went in the
+    /// user's absence is told after it, once the return has had its time to bring it back.
     pub(super) fn went_dark(&mut self, now: Instant, around: &Around) -> bool {
         let Some(since) = self.dark.filter(|_| !self.told && around.idle) else {
             return false;
         };
         let by_a_choice = self.refused.is_some_and(|at| since <= at + SETTLES_IN);
         let waits = self.screen(now, around) == Screen::Awaited;
-        if now < since + SETTLES_IN || by_a_choice || waits {
+        let seen_since = self.back.map_or(since, |back| back.max(since));
+        if self.away || now < seen_since + SETTLES_IN || by_a_choice || waits {
             return false;
         }
         let of_a_light = |what: &What| !matches!(what, What::CaptureStopped);
@@ -423,7 +444,8 @@ impl Watch {
     /// When time alone may change what is said.
     pub(super) fn looks_again_at(&self, now: Instant) -> Option<Instant> {
         let settles = self.since.values().copied().chain(self.screen_since);
-        let settles = settles.chain(self.dark).map(|since| since + SETTLES_IN);
+        let settles = settles.chain(self.dark).chain(self.back);
+        let settles = settles.map(|since| since + SETTLES_IN);
         let lapses = self.nothing_runs_since().map(|at| at + NOBODY_ASKS_AFTER);
         settles.chain(lapses).filter(|at| *at > now).min()
     }

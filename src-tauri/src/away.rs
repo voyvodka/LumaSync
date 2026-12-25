@@ -92,6 +92,7 @@ pub fn note<R: Runtime>(app: &AppHandle<R>, reason: Reason, active: bool) {
         AwayEdge::Leave => crate::app_light::away(app),
         AwayEdge::Return => crate::app_light::back(app),
     }
+    crate::tray::follow_away(app);
     // Before anything asks whether the lights go out: a capture that goes on behind a lock is told too.
     let capture = app
         .try_state::<LightingRuntimeState>()

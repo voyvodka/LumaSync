@@ -441,6 +441,14 @@ pub(crate) fn follow<R: Runtime>(app: &AppHandle<R>, snapshot: &LightingRuntimeS
     });
 }
 
+/// The user went away or came back. Where the lights stay on for that, nothing else says so.
+pub(crate) fn follow_away<R: Runtime>(app: &AppHandle<R>) {
+    update(app, |desk| {
+        let away = crate::away::is_away(app);
+        desk.trouble.away_is(Instant::now(), away);
+    });
+}
+
 /// Every announced change of the list of lights lands here.
 pub(crate) fn follow_lights<R: Runtime>(app: &AppHandle<R>, snapshot: &LightsSnapshot) {
     update(app, |desk| desk.follow_lights(Instant::now(), snapshot));

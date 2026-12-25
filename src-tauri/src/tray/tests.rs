@@ -336,8 +336,8 @@ mod native {
     use super::super::*;
     use super::{list, strip};
     use crate::commands::lighting_mode::outputs::{
-        apply_outputs_with, drop_local_output, tray_request, ApplyOutputsRequest, Gone,
-        LightingOrigin,
+        apply_outputs_with, drop_local_output, lapse_strip_wait, tray_request, ApplyOutputsRequest,
+        Gone, LightingOrigin,
     };
     use crate::commands::lighting_mode::{calibration_for_tests, Rig, RigSetup, TEST_PORT};
     use crate::commands::local_outputs::LocalOutputRegistry;
@@ -776,13 +776,67 @@ mod native {
         let hue = says_after(&rig, 11).0.expect("Hue was left out");
         assert!(hue.starts_with("Hue: "), "{hue}");
 
-        crate::away::note(&rig.handle(), crate::away::Reason::Locked, true);
+        lock(&rig, true);
+        until("the lights went out", || {
+            rig.running().kind == LightingModeKind::Off
+        });
+        assert_eq!(says_after(&rig, 11), is_well("Lights off"));
+    }
+
+    fn lock(rig: &Rig, locked: bool) {
+        crate::away::note(&rig.handle(), crate::away::Reason::Locked, locked);
+    }
+
+    fn until(what: &str, is_so: impl Fn() -> bool) {
         let deadline = Instant::now() + Duration::from_secs(5);
-        while rig.running().kind != LightingModeKind::Off {
-            assert!(Instant::now() < deadline, "the lights stayed on");
+        while !is_so() {
+            assert!(Instant::now() < deadline, "never: {what}");
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert_eq!(says_after(&rig, 11), is_well("Lights off"));
+    }
+
+    /// The lights are dark for want of the strip then, and not because anybody turned them off.
+    #[test]
+    fn a_strip_that_is_gone_after_the_lock_is_said_once_nobody_waits_for_it() {
+        let rig = over_a_rig(json!({ "lastOutputTargets": ["usb"] }));
+        chooses(&rig, LightingModeKind::Solid);
+        assert_eq!(says_after(&rig, 11), is_well("Solid Colour, 100%"));
+        lock(&rig, true);
+        until("the lights went out", || {
+            rig.running().kind == LightingModeKind::Off
+        });
+        port_is(&rig, false);
+        lock(&rig, false);
+        let waits = || rig.state().outputs.waits_for_a_strip_since();
+        until("the strip is waited for", || waits().is_some());
+        assert_eq!(says_after(&rig, 11).0, None);
+
+        lapse_strip_wait(&rig.handle(), waits().unwrap());
+        let (said, tooltip, told) = says_after(&rig, 11);
+        assert_eq!(said, Some(format!("{PULLED} · Go to Device")));
+        assert_eq!(tooltip, format!("LumaSync · {PULLED}"));
+        assert_eq!(told, None, "the lock had put the lights out");
+        let tray = rig.app.state::<Tray<MockRuntime>>();
+        assert!(tray.desk().facts.view().sign.dot);
+    }
+
+    /// Nothing runs on the return then, so the return itself has to reach the tray.
+    #[test]
+    fn a_strip_pulled_out_behind_a_lock_that_keeps_the_lights_is_told_on_the_return() {
+        let rig = over_a_rig(json!({ "lastOutputTargets": ["usb"], "awayLights": "keep" }));
+        chooses(&rig, LightingModeKind::Solid);
+        assert_eq!(says_after(&rig, 11), is_well("Solid Colour, 100%"));
+        lock(&rig, true);
+        port_is(&rig, false);
+        block_on(drop_local_output(&rig.handle(), Gone::Unplugged)).unwrap();
+        let (said, tooltip, told) = says_after(&rig, 11);
+        assert_eq!(said, Some(format!("{PULLED} · Go to Device")));
+        assert_eq!(tooltip, format!("LumaSync · {PULLED}"));
+        assert_eq!(told, None, "nobody is there");
+
+        lock(&rig, false);
+        assert_eq!(says_after(&rig, 5).2, None);
+        assert!(says_after(&rig, 11).2.is_some());
     }
 
     /// The tick is the session's: a press ticks the line natively, before anything has opened.
