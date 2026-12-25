@@ -22,7 +22,8 @@ export interface StripPageFacts {
   unlit: boolean;
   /** The firmware answered with a profile other than the one chosen. */
   firmwareMismatch: boolean;
-  /** Why a strip that is switched off cannot be reached, which its row does not say; `null` for one that can. */
+  /** Why a strip that is switched off waits for a connect, which its row does not say; `null` for one that is
+   *  off by the outputs alone and can be reached. */
   out: StripOut | null;
 }
 
@@ -35,7 +36,7 @@ export const STRIP_PAGE_VIEW = {
   off: { word: LIGHT_VIEW.off.word, tone: "idle", action: "flash" },
   offAway: { word: LIGHT_VIEW.off.word, tone: "idle", action: "connect" },
   offRefused: { word: LIGHT_VIEW.off.word, tone: "idle", action: "retry" },
-  // Rust opens it when the cable is back.
+  // Rust says so when the cable is back, and opens it then or leaves it to Connect.
   offUnplugged: { word: LIGHT_VIEW.off.word, tone: "idle", action: null },
   unlit: { word: "device:strip.state.unlit", tone: "warn", action: "flash" },
   firmwareMismatch: { word: "device:strip.state.firmwareMismatch", tone: "warn", action: "settings" },

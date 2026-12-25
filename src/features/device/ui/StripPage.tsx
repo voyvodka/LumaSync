@@ -128,8 +128,8 @@ export function StripPage({
   const trying = useHeldFlag(retrying || light.state === LIGHT_STATE.OPENING);
   const connected = entry?.connected === true;
   // Of a strip that is switched off the row says no more than that: its port, and the user's own connect,
-  // say why it is out.
-  const out = isSwitchedOff(light) && !connected;
+  // say why it is out. One that is off by itself is turned on by that connect alone, its port open or not.
+  const out = isSwitchedOff(light) && !(light.enabled && connected);
   const refused = entry !== null && !NO_FAILURE.has(entry.status.code) ? entry.status : null;
   const failure = useHeldValue(out ? (connectFailedOn(device, port) ? device.statusCard : refused) : null, trying);
   const view = stripViewOf(light, {

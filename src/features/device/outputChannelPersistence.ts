@@ -9,14 +9,15 @@ import { markFirmwareAssumed } from "./state/assumedFirmware";
 /** `shellStore.update`: a revision-guarded read-modify-write. */
 export type ShellStateUpdater = (update: (current: ShellState) => Partial<ShellState> | null) => Promise<ShellState>;
 
-/** `sinkFor` sees the device saved before, in the same read the write is based on. */
+/** `sinkFor` sees the device at `ip` as it was saved before, in the same read the write is based on. */
 export async function persistWledSink(
   updateShellState: ShellStateUpdater,
+  ip: string,
   sinkFor: (previous: WledUdpSinkConfig | undefined) => WledUdpSinkConfig,
 ): Promise<WledUdpSinkConfig> {
   let sink: WledUdpSinkConfig | undefined;
   await updateShellState((current) => {
-    sink = sinkFor(savedWledSink(current));
+    sink = sinkFor(savedWledSink(current, ip));
     return withWledTransport(current, sink);
   });
   return sink!;

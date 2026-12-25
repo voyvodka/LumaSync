@@ -137,7 +137,6 @@ const device: Catalogue<typeof enDevice> = {
     forgetConfirm: "{{name}} unutulsun mu? Düzeni ve ayarları da gider; LumaSync açılışta ona bir daha bağlanmaz.",
     forgetFailed: "Şerit unutulmadı. Hiçbir şey değişmedi.",
     hardwareFailed: "Değişiklik kaydedilmedi; şerit önceki ayarında kalıyor.",
-    oneWled: "Şimdilik yalnızca bir WLED cihazı çalışabiliyor. Bunu kullanmak için diğerini unut.",
     disconnectFailed: "Şeridin bağlantısı kesilmedi: çalışan mod onu bırakmadı.",
   },
   healthCheck: {

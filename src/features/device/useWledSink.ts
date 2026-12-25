@@ -1,4 +1,4 @@
-/** The WLED device the lights use and the saved one behind it, for the WLED strip's page. Rust binds the saved one at launch; see docs/architecture/device-output.md. */
+/** The WLED device the lights use and the saved one, for the WLED strip's page. Rust binds the one that is on at launch; see docs/architecture/device-output.md. */
 import { useCallback, useEffect, useState } from "react";
 
 import {
@@ -20,7 +20,7 @@ import { savedWledSink } from "@/features/strips/model/stripSelectors";
 export interface ActiveWledSink {
   /** IP Rust actually has bound, or null, from the local-output registry. Drives the picker's active-card highlight. */
   activeWledIp: string | null;
-  /** The device a launch binds, whether or not this one could. */
+  /** The first saved device, bound or not. */
   savedSink: WledUdpSinkConfig | null;
   /** Record a successful manual connect and re-read the registry. */
   markConnected: (device: WledDeviceInfo) => Promise<void>;
@@ -76,11 +76,11 @@ export function useActiveWledSink(
       try {
         // Rust defaults an omitted port/protocol to DDP:4048; the picker has
         // no transport UI yet, so a prior choice is the only other source.
-        const sink = await persistWledSink(updateShellState, (previous) => ({
+        const sink = await persistWledSink(updateShellState, device.ip, (previous) => ({
           ip: device.ip,
-          port: previous?.ip === device.ip ? previous.port : WLED_DEFAULT_DDP_PORT,
+          port: previous?.port ?? WLED_DEFAULT_DDP_PORT,
           ledCount: device.ledCount,
-          protocol: previous?.ip === device.ip ? previous.protocol : "ddp",
+          protocol: previous?.protocol ?? "ddp",
         }));
         setSavedSink(sink);
         // Once saved: a launch would bind this device, so the strip it replaces goes now too.

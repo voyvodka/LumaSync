@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { WLED_STATUS, type WledCommandStatus, type WledDeviceInfo } from "@/shared/contracts/device";
-import { LIGHT_REASON, LIGHT_STATE, RETRY_LIGHT_STATUS, type LightRow } from "@/shared/contracts/lights";
+import { LIGHT_REASON, LIGHT_STATE, type LightRow } from "@/shared/contracts/lights";
 import { parseCommandError } from "@/shared/contracts/status";
 import { isLetGo, isSwitchedOff, lightWhyOf } from "@/features/lights/model/lightState";
 import { retryOneLight } from "@/features/lights/state/lightCommands";
@@ -73,17 +73,21 @@ export function WledStripPage({
   const sink = wled.savedSink?.ip === ip ? wled.savedSink : null;
   const unlit = useStripUnlit(light.id);
   const bound = wled.activeWledIp === ip;
-  // Of a device that is switched off the row says no more than that: the registry, and the user's own
-  // connect, say why it is out.
+  // `retry_light` refuses one that is switched off, and one let go of for another device: the user's own
+  // connect binds it and turns it on, in the place of the strip that was. Of one that is off the row says no
+  // more than that, so the registry and that connect say why it is out.
   const answers = useLocalOutputs(({ snapshot }) => wledOutput(snapshot)?.reachable !== false);
   const restore = useLocalOutputs(({ snapshot }) => (snapshot?.wledRestore?.ip === ip ? snapshot.wledRestore : null));
-  const out = isSwitchedOff(light) && !(bound && answers);
+  const out = isSwitchedOff(light) && !(light.enabled && bound && answers);
+  const connects = out || isLetGo(light);
   const connector = useWledConnect(connectDeps);
   const [connectFailure, setConnectFailure] = useState<WledCommandStatus | null>(null);
+  // Over once it was connected, from this page or not.
+  if (connectFailure !== null && !connects) setConnectFailure(null);
   const restoring = out && restore !== null && restore.status === null;
   const [retrying, setRetrying] = useState(false);
   const trying = useHeldFlag(retrying || restoring || connector.connecting === ip || light.state === LIGHT_STATE.OPENING);
-  const failure = useHeldValue(out ? (connectFailure ?? restore?.status ?? null) : null, trying);
+  const failure = useHeldValue(connects ? (connectFailure ?? restore?.status ?? null) : null, trying);
   const [flashProblem, setFlashProblem] = useState<Exclude<FlashOutcome, "lit"> | null>(null);
   const view = stripViewOf(light, { trying, unlit, firmwareMismatch: false, out: !out ? null : failure === null ? "away" : "refused" });
   const isUnlit = view === STRIP_PAGE_VIEW.unlit;
@@ -120,15 +124,11 @@ export function WledStripPage({
             note: <WledCodedNote status={check.status} testId="strip-health-failed" />,
           };
 
-  // One device is bound at a time: beside it there is nothing to try.
-  const [askedBeside, setAskedBeside] = useState(false);
-  const beside = askedBeside && isLetGo(light);
   // Answers before the try is over: the row says what comes of it.
   const retry = async () => {
-    setAskedBeside(false);
     setRetrying(true);
     try {
-      setAskedBeside((await retryOneLight(light.id)) === RETRY_LIGHT_STATUS.SWITCHED_OFF);
+      await retryOneLight(light.id);
     } catch (error) {
       console.error("[LumaSync] trying the WLED device again failed:", error);
     } finally {
@@ -136,8 +136,6 @@ export function WledStripPage({
     }
   };
 
-  // `retry_light` refuses one that is switched off: the user's own connect binds it and turns it on, in the
-  // place of the strip that was.
   const connect = async () => {
     const status = await connector.connect(ip, wled.markConnected);
     setConnectFailure(status.code === WLED_STATUS.CONNECT_OK ? null : status);
@@ -156,7 +154,7 @@ export function WledStripPage({
         onAutoDone={onAutoFlashDone}
       />
     ) : view.action === "connect" || view.action === "retry" ? (
-      <RowButton primary onClick={() => void (out ? connect() : retry())} data-testid="strip-connect">
+      <RowButton primary onClick={() => void (connects ? connect() : retry())} data-testid="strip-connect">
         {t(view.action === "retry" ? "device:strip.action.retry" : "device:strip.action.connect")}
       </RowButton>
     ) : null;
@@ -188,7 +186,6 @@ export function WledStripPage({
             <Reveal open={failure !== null}>
               {failure ? <WledCodedNote status={failure} testId="wled-connect-failed" /> : null}
             </Reveal>
-            <Reveal open={beside}>{beside ? <RowNote tone="status" testId="wled-beside">{t("device:strip.oneWled")}</RowNote> : null}</Reveal>
             <Reveal open={flashProblem !== null}>
               {flashProblem ? (
                 <RowNote tone="error" testId="strip-flash-problem">

@@ -276,7 +276,7 @@ describe("StripPage — the strip's state and its one action", () => {
     expect(screen.getByTestId("strip-why")).toBeInTheDocument();
   });
 
-  it("a strip that is switched off reads Off, and can still be blinked", async () => {
+  it("a strip the outputs leave out reads Off, and can still be blinked", async () => {
     await renderPage({ light: strip("off") });
     expect(screen.getByTestId("strip-state")).toHaveTextContent("lights:state.off");
     expect(screen.getByTestId("strip-flash")).toBeInTheDocument();
@@ -285,7 +285,7 @@ describe("StripPage — the strip's state and its one action", () => {
 });
 
 // Beside another strip that is on, its switch on Lights is held: this page is the way back.
-describe("StripPage — a strip that is off and not connected", () => {
+describe("StripPage — a strip that is off", () => {
   const card = { variant: "error", code: SERIAL_CONNECT_STATUS.IO_ERROR, message: "held", details: "os error 5" } as const;
 
   it("is connected by the user's own connect, and not blinked", async () => {
@@ -304,6 +304,15 @@ describe("StripPage — a strip that is off and not connected", () => {
     expect(ensure).toHaveBeenCalledWith(PORT, "COM3");
     // Which refuses a strip that is switched off.
     expect(retryLight).not.toHaveBeenCalled();
+  });
+
+  // In a file with every strip off the launch opens them all, and Blink turns none on.
+  it("is connected the same way when it is off by itself and its port is open", async () => {
+    const state = device({ lastSuccessfulPort: PORT });
+    await renderPage({ light: strip("off", { enabled: false }), device: state });
+    expect(screen.queryByTestId("strip-flash")).toBeNull();
+    await act(async () => void fireEvent.click(screen.getByTestId("strip-connect")));
+    expect(state.connectSelectedPort).toHaveBeenCalledTimes(1);
   });
 
   it("says why its port would not open, from the launch's try or the user's", async () => {

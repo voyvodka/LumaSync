@@ -300,7 +300,7 @@ fn the_lights_wait_for_the_only_strip_that_is_on() {
     assert_eq!(ports.opened(), [FIRST]);
 }
 
-/// With none on there is no strip the user chose over another, and the one that is there lights.
+/// With none on there is no strip the user chose over another.
 #[test]
 fn launch_brings_every_strip_back_when_all_are_off() {
     let ports = Ports::with(&[FIRST, SECOND]);

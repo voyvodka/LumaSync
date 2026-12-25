@@ -26,7 +26,7 @@ export function primaryStripOf(state: StripSource): LedStrip | undefined {
   return stripsOf(state).find((strip) => strip.enabled);
 }
 
-/** The port a launch reconnects, whether or not its strip is the primary one. */
+/** The first saved port, whether or not its strip is on. */
 export function savedSerialPort(state: StripSource): string | undefined {
   for (const strip of stripsOf(state)) {
     if (strip.transport?.kind === "serial") return strip.transport.portName;
@@ -34,10 +34,10 @@ export function savedSerialPort(state: StripSource): string | undefined {
   return undefined;
 }
 
-/** The WLED device a launch binds again, whether or not its strip is the primary one. */
-export function savedWledSink(state: StripSource): WledUdpSinkConfig | undefined {
-  for (const strip of stripsOf(state)) {
-    if (strip.transport?.kind === "wled") return strip.transport.sink;
+/** The saved WLED device at `ip`, or the first one without it, whether or not its strip is on. */
+export function savedWledSink(state: StripSource, ip?: string): WledUdpSinkConfig | undefined {
+  for (const { transport } of stripsOf(state)) {
+    if (transport?.kind === "wled" && (ip === undefined || transport.sink.ip === ip)) return transport.sink;
   }
   return undefined;
 }

@@ -35,7 +35,7 @@ describe("stripViewOf", () => {
     const off = stripRow("off");
     expect(view(off, { out: "away" })).toMatchObject({ word: "lights:state.off", action: "connect" });
     expect(view(off, { out: "refused", unlit: true })).toMatchObject({ word: "lights:state.off", action: "retry" });
-    // Rust opens it when the cable is back.
+    // Rust says when the cable is back.
     expect(view(off, { out: "unplugged" })).toMatchObject({ word: "lights:state.off", action: null });
     expect(view(off, { out: "away", trying: true })).toBe(STRIP_PAGE_VIEW.connecting);
   });

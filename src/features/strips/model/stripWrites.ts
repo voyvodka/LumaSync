@@ -95,13 +95,15 @@ function isOn(strip: LedStrip, device: StripTransport): boolean {
 
 /**
  * `strips[at]` turned on, on the device it is saved with. One strip is lit at a time, so the others are
- * switched off for it, and stay as they are otherwise. One that is on already takes nobody's place.
+ * switched off for it, and stay as they are otherwise. One that is on already takes nobody's place, but for
+ * a WLED device: one of those is bound at a time, and a launch takes the first that is on.
  */
 function withOwnStripOn(strips: readonly LedStrip[], at: number, transport: StripTransport): LedStrip[] {
-  const taken = strips[at]!.enabled;
+  const wasOn = strips[at]!.enabled;
   return strips.map((strip, other) => {
     if (other === at) return { ...strip, transport, enabled: true };
-    return taken || !strip.enabled ? strip : { ...strip, enabled: false };
+    const stays = wasOn && !(transport.kind === "wled" && strip.transport?.kind === "wled");
+    return stays || !strip.enabled ? strip : { ...strip, enabled: false };
   });
 }
 

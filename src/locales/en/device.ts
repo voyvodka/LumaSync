@@ -135,7 +135,6 @@ export default {
     forgetConfirm: "Forget {{name}}? Its layout and settings go with it, and LumaSync no longer connects to it at launch.",
     forgetFailed: "The strip was not forgotten. Nothing was changed.",
     hardwareFailed: "The change was not saved; the strip keeps its previous setting.",
-    oneWled: "Only one WLED device can run for now. Forget the other one to use this one.",
     disconnectFailed: "The strip was not disconnected: the running mode would not let go of it.",
   },
   healthCheck: {

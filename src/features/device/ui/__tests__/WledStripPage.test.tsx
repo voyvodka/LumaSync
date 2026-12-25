@@ -100,16 +100,21 @@ describe("WledStripPage", () => {
     expect(screen.getByTestId("strip-why")).toHaveTextContent("device:page.wled.status.protocolMismatch");
     await pressAndSettle("strip-connect");
     expect(retryLight).toHaveBeenCalledExactlyOnceWith("strip-2");
-    expect(screen.queryByTestId("wled-beside")).toBeNull();
   });
 
-  // One device is held at a time, and the press did nothing.
-  it("says why a device beside the one that is bound cannot be tried", async () => {
-    retryLight.mockImplementation(async () => answer("LIGHT_SWITCHED_OFF"));
-    renderPage({ light: strip("off", { on: true }), wled: wled({ activeWledIp: "192.168.1.57" }) });
+  // One device is held at a time: `retry_light` refuses the other, and the press did nothing.
+  it("connects one beside the device that is bound as the user's own, in its place", async () => {
+    const deps = connectDeps(ok(WLED_STATUS.DISCOVERY_UNREACHABLE));
+    const sink = wled({ activeWledIp: "192.168.1.57" });
+    renderPage({ light: strip("off", { on: true }), wled: sink, connectDeps: deps });
     expect(screen.getByTestId("strip-state")).toHaveTextContent("lights:state.notConnected");
     await pressAndSettle("strip-connect");
-    expect(screen.getByTestId("wled-beside")).toHaveTextContent("device:strip.oneWled");
+    expect(retryLight).not.toHaveBeenCalled();
+    expect(screen.getByTestId("wled-connect-failed")).toHaveTextContent("device:page.wled.status.discoveryUnreachable");
+
+    vi.mocked(deps.discover).mockResolvedValue({ status: ok(WLED_STATUS.DISCOVERY_OK), devices: [DEVICE] });
+    await pressAndSettle("strip-connect");
+    expect(sink.markConnected).toHaveBeenCalledExactlyOnceWith(DEVICE);
   });
 
   // Its switch on Lights is held beside a strip that is on, and Blink could only fail.
@@ -133,7 +138,32 @@ describe("WledStripPage", () => {
     expect(screen.getByTestId("strip-connect")).toHaveTextContent("device:strip.action.connect");
   });
 
-  it("blinks one that is off and still answers, and says what the launch heard of one that does not", () => {
+  // What was wrong then is over once it was connected, from here or not.
+  it("says nothing of an old try after the strip was connected and switched off again", async () => {
+    const deps = connectDeps(ok(WLED_STATUS.DISCOVERY_UNREACHABLE));
+    const away = wled({ activeWledIp: null });
+    const page = (light: LightRow, sink: WledStripPageProps["wled"]) => (
+      <WledStripPage isActive light={light} ip={IP} primary={false} name="Panel" wled={sink} connectDeps={deps} />
+    );
+    const off = strip("off", { enabled: false });
+    const { rerender } = render(page(off, away));
+    await pressAndSettle("strip-connect");
+    expect(screen.getByTestId("wled-connect-failed")).toBeInTheDocument();
+
+    rerender(page(strip("ready"), wled()));
+    rerender(page(off, away));
+    expect(screen.getByTestId("strip-connect")).toHaveTextContent("device:strip.action.connect");
+    await waitFor(() => expect(screen.queryByTestId("wled-connect-failed")).toBeNull());
+  });
+
+  // Blink left no way to turn it on: its switch on Lights is held beside a strip that is on.
+  it("offers to connect one that is switched off by itself, bound or not", () => {
+    renderPage({ light: strip("off", { enabled: false }) });
+    expect(screen.queryByTestId("strip-flash")).toBeNull();
+    expect(screen.getByTestId("strip-connect")).toHaveTextContent("device:strip.action.connect");
+  });
+
+  it("blinks one the outputs leave out, and says what the launch heard of one that does not answer", () => {
     const off = strip("off");
     const { rerender } = renderPage({ light: off });
     expect(screen.getByTestId("strip-flash")).toBeInTheDocument();

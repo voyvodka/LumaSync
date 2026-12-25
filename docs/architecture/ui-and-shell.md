@@ -294,16 +294,19 @@ surface, the tray's included. A state or a reason that Rust adds does not compil
   note, with the button that puts it right: "Key refused" stood on the Hue page beside "Off" in the rail
   (`offWins` in `HUE_STATE_VIEW`). A state only that page knows, and the steps of setting Hue up, keep their
   word: a bridge that was just paired and has no area yet is not among the outputs either.
-- A strip that is off and not connected has Connect on its page and no Blink, which could only fail. Its
-  row says no more than `off` and `retry_light` refuses it, so the page takes the reason from the registry and
-  from its own try, and connects it as the user's own connect does ("One output at a time", `device-output.md`): it is turned
-  on, and the strip that was on goes off. Beside a strip that is on its switch on Lights is held, so this
-  is the one way to it.
+- A strip that is off by itself has Connect on its page, and no Blink, even where it is connected. Beside a
+  strip that is on its switch on Lights is held, so this is the one way to turn it on. Its row says no more than
+  `off` and `retry_light` refuses it, so the page takes the reason from the registry and from its own try, and
+  connects it as the user's own connect does ("One output at a time", `device-output.md`): it is turned on, and the
+  strip that was on goes off. What its try said is gone once it was connected, from this page or not. One that only
+  the outputs leave out (`enabled`, `contracts-and-state.md`) is blinked while it is there.
 - A strip with a layout and no device is on Devices alone, where it is given one. It is what forgetting a
   WLED device leaves, and a user who had gone on with Hue would have read "No controller" on every page
   after each launch.
 - One that was let go of while it is on (Disconnect, or a WLED device beside the one that is bound) reads "Not
-  connected", and its page has the way back: a switch that says on beside "Off" would be a riddle.
+  connected", and its page has the way back: a switch that says on beside "Off" would be a riddle. For a WLED
+  device that is the user's own connect too, since `retry_light` refuses the second of two: the press only said
+  that one runs at a time.
 - A Hue that dropped is `silent` with no reason and reads "Connecting…", since the app is getting it back; a
   strip that is `silent` reads "Unreachable", since only the user can.
 - A light in trouble has no switch (`lightSwitch` answers `null`), so its row is one

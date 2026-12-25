@@ -219,7 +219,8 @@ WLED device's — and once it is saved, every other connected local output is le
 A launch or replug reconnect lets nothing go: the user chose nothing.
 A connect of a port or device that a saved strip is on already turns that strip on and the others off
 (`withTransport` in `stripWrites.ts`); each keeps its name and layout, and Connect on its page goes back to
-it. It used to rewrite the strip that was on, so one device had two strips and the other's port none. Rust
+it. It used to rewrite the strip that was on, so one device had two strips and the other's port none. Of two WLED
+strips that are both on, the one not connected goes off as well, since a launch takes the first that is on. Rust
 forgets a WLED device to let it go, which takes its strip out of the file, so one that was only switched off
 is put back (`letWledGo`).
 `disconnect_serial_port` marks the entry first (so no mode applied meanwhile plans the port again),
@@ -308,7 +309,8 @@ whichever was on. What follows from the rule:
 - *The only strip that is on is away.* The lights wait for it, and one that is off beside it stays off. It is one
   Connect away on its page.
 - *Every strip is off.* Only a file edited by hand or written by an older build says so. There is none the user
-  chose over another, so all of them come back and the earliest one lights.
+  chose over another, so all of them come back. No mode lights one until it is connected from its page, which
+  turns it on: a mode is sized by the first strip that is on.
 - *One that is off is plugged in.* Its port stays closed. Its entry says `PORT_NOT_FOUND` from the unplug, which its
   page reads as a cable that is out and offers nothing for, so it becomes `DISCONNECTED` (`port_is_there`).
 - *A forget leaves none on.* The first one left is switched on, and was never tried: it gets the launch's one
