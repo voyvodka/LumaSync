@@ -3520,6 +3520,24 @@ fn a_new_saved_area_moves_the_running_stream_to_it() {
     assert_eq!(rig.running().kind, LightingModeKind::Ambilight);
 }
 
+/// The saved area was deleted on the phone, and the page picks no other for the
+/// user: what is lit stays as it is, through the refresh that save brings.
+#[test]
+fn a_saved_area_that_is_gone_leaves_the_running_stream_where_it_is() {
+    let rig = Rig::new(RigSetup::default());
+    running(&rig, ambilight(1.0), &[Usb, Hue]);
+    rig.seed(json!({ "lastHueAreaId": null }));
+
+    let result = block_on(refresh_running_with(&rig.handle()))
+        .unwrap()
+        .expect("a mode runs");
+
+    assert_eq!(result.status.code, "OUTPUTS_APPLIED");
+    assert_eq!(rig.hue.start_areas(), vec!["area-1"]);
+    assert_eq!(rig.hue.live_area().as_deref(), Some("area-1"));
+    assert_eq!(result.snapshot.active_targets, vec![Usb, Hue]);
+}
+
 #[test]
 fn a_mode_choice_runs_on_the_saved_area_not_the_live_one() {
     let rig = Rig::new(RigSetup::default());

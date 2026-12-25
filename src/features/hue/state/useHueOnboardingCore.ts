@@ -307,6 +307,9 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
   );
 
   const savedAreaIdRef = useRef<string | null>(null);
+  // A pairing's first area is chosen for the user, who has none; nothing after it is, or the lamps of another
+  // room light up. Off again as soon as there has been one.
+  const firstAreaRef = useRef(false);
 
   const saveArea = useCallback((areaId: string | null, what: string) => {
     // Emit only once the write has landed: the subscriber re-reads the
@@ -349,8 +352,9 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
 
       const flattened = flattenAreaGroups(normalizedGroups);
       const stored = stateRef.current.selectedAreaId;
-      const nextSelectedAreaId =
-        stored && flattened.some((area) => area.id === stored) ? stored : (flattened[0]?.id ?? null);
+      const first = stored === null && firstAreaRef.current ? (flattened[0]?.id ?? null) : null;
+      const nextSelectedAreaId = flattened.some((area) => area.id === stored) ? stored : first;
+      if (stored !== null || first !== null) firstAreaRef.current = false;
 
       patchState((prev) => ({
         ...prev,
@@ -444,13 +448,17 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
         return;
       }
 
+      const { selectedAreaId } = stateRef.current;
+      const areaGone = selectedAreaId !== null && !areas.areas.some((area) => area.id === selectedAreaId);
       patchIfHeld((prev) => ({
         ...prev,
         // A re-check must not wipe the readiness the rows already carry:
         // Start stays disabled until an area reads ready again.
         areaGroups: normalizeAreas(areas.areas, readinessOf(prev.areaGroups)),
+        ...(areaGone ? { selectedAreaId: null } : {}),
         status: areas.status,
       }));
+      if (areaGone && stateRef.current.credentials === credentials) saveArea(null, "that the area is gone");
     } catch (error) {
       if (isCancelled()) {
         return;
@@ -467,7 +475,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
         },
       }));
     }
-  }, [patchState]);
+  }, [patchState, saveArea]);
 
   // A bridge DHCP moved keeps its id, so a rediscovery or a typed address is
   // the moment to learn where it went: remember the new address — saving
@@ -829,6 +837,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
 
         if (response.credentials) {
           setAsideRef.current = null;
+          firstAreaRef.current = stateRef.current.selectedAreaId === null;
           // Only the literal `"keychain"` licenses the delete — see docs/architecture/hue.md.
           const keychainOwnsCredentials =
             response.credentialStorageBackend === HUE_CREDENTIAL_BACKENDS.KEYCHAIN;
