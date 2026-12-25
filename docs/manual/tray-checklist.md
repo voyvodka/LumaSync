@@ -70,6 +70,10 @@ Do these with the window closed unless the line says otherwise.
       brightness step each end the picture at once and do what they say; a step brings the mode back at that brightness.
 - [ ] "Close Stuck Windows" closes an open LED preview or LED Setup overlay.
 - [ ] Windows and macOS: resting on the icon says the mode and the brightness.
+- [ ] The icon is filled while the lights are on and hollow while they are off, also over a test picture with the mode
+      off. Both are easy to see on a dark and on a light taskbar or menu bar, and in the list behind ^.
+- [ ] Windows: after Settings → Display → Scale is changed the icon is sharp again. End "Windows Explorer" in the Task
+      Manager and start it again with a mode running: the icon comes back filled.
 - [ ] The menu follows the app's language when it is changed, names of ready-made scenes included.
 - [ ] Set to Turkish and started with `--tray`: the menu is Turkish the first time it is opened, however soon.
 - [ ] "Quit LumaSync" with a mode running: the strip goes dark, Hue lights go back to how they were, and the log ends in

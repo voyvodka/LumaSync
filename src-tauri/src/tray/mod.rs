@@ -8,6 +8,7 @@ pub(crate) mod host;
 mod items;
 mod menu;
 mod open;
+mod sign;
 mod texts;
 
 use std::sync::{Mutex, MutexGuard};
@@ -15,9 +16,10 @@ use std::sync::{Mutex, MutexGuard};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Runtime};
 
-use self::items::NativeItems;
-use self::menu::{changes, MenuView, Power, Slot, TrayFacts, BRIGHTNESS_STEPS, LIT_MODES};
+use self::items::{with_sign, NativeItems};
+use self::menu::{changes, Change, MenuView, Power, Slot, TrayFacts, BRIGHTNESS_STEPS, LIT_MODES};
 pub(crate) use self::menu::{Picture, TrayPreview, TrayScene};
+use self::open::Heard;
 pub(crate) use self::texts::TrayTexts;
 use crate::commands::lighting_mode::outputs::{
     has_a_strip, hue_is_paired, play_scene_from_tray, rerun_tray_lighting, run_tray_lighting,
@@ -32,6 +34,7 @@ use crate::commands::shell_state::{
     self, lit_mode_kind, smoothing_preset, PersistedShellState, ShellStateChanged,
     LAST_LIT_KIND_KEY, SMOOTHING_KEY,
 };
+use crate::lights::wire::{LightState, LightsSnapshot};
 use crate::{close_all_overlays, show_and_focus_settings, shutdown};
 
 const TRAY_ICON_ID: &str = "main-tray";
@@ -65,10 +68,14 @@ struct Desk {
     facts: TrayFacts,
     /// The snapshot `facts` follow; publishers can deliver an older one last.
     revision: u64,
+    /// Of the list of lights, in the same way.
+    lights_revision: Option<u64>,
     /// What the native menu says.
     drawn: MenuView,
     /// A press has ticked a line natively.
     ticks_moved: bool,
+    /// The bar may not show what the icon and its tooltip last said.
+    bar_changed: bool,
     open: bool,
     /// The menu as it read when it last opened: a press does what stood there. `None` where the
     /// system does not say that it opens.
@@ -111,9 +118,11 @@ impl Desk {
     fn new(facts: TrayFacts) -> Self {
         Self {
             revision: 0,
+            lights_revision: None,
             drawn: facts.view(),
             facts,
             ticks_moved: false,
+            bar_changed: false,
             open: false,
             read: None,
         }
@@ -122,18 +131,24 @@ impl Desk {
     /// Whether the menu has to be drawn once `change` is made.
     fn change(&mut self, change: impl FnOnce(&mut Self)) -> bool {
         change(self);
-        self.ticks_moved || self.facts.view() != self.drawn
+        self.ticks_moved || self.bar_changed || self.facts.view() != self.drawn
     }
 
     /// What to change natively now. Nothing while the menu is open: a line that turned into its
     /// opposite under the pointer would be pressed for what it said before.
-    fn take_changes(&mut self) -> Vec<menu::Change> {
+    fn take_changes(&mut self) -> Vec<Change> {
         if self.open {
             return Vec::new();
         }
         let after = self.facts.view();
         let before = std::mem::replace(&mut self.drawn, after);
-        changes(&before, &self.drawn, std::mem::take(&mut self.ticks_moved))
+        let mut changes = changes(&before, &self.drawn, std::mem::take(&mut self.ticks_moved));
+        if std::mem::take(&mut self.bar_changed) {
+            changes.retain(|change| !matches!(change, Change::Tooltip(_) | Change::Sign(_)));
+            changes.push(Change::Tooltip(self.drawn.tooltip.clone()));
+            changes.push(Change::Sign(self.drawn.sign));
+        }
+        changes
     }
 
     fn opened(&mut self) {
@@ -198,6 +213,15 @@ impl Desk {
         };
         self.facts.phase = snapshot.phase;
     }
+
+    fn follow_lights(&mut self, snapshot: &LightsSnapshot) {
+        if self.lights_revision > Some(snapshot.revision) {
+            return;
+        }
+        self.lights_revision = Some(snapshot.revision);
+        let mut lights = snapshot.lights.iter();
+        self.facts.lit = lights.any(|light| light.state == LightState::Lit);
+    }
 }
 
 /// Runs `change` and, where it changed a line, draws the menu. Posted rather than waited on: a quit can
@@ -246,6 +270,11 @@ pub(crate) fn follow<R: Runtime>(app: &AppHandle<R>, snapshot: &LightingRuntimeS
             desk.facts.effect = effect;
         }
     });
+}
+
+/// Every announced change of the list of lights lands here.
+pub(crate) fn follow_lights<R: Runtime>(app: &AppHandle<R>, snapshot: &LightsSnapshot) {
+    update(app, |desk| desk.follow_lights(snapshot));
 }
 
 /// Every change of the preview session lands here, with none of its locks held.
@@ -357,6 +386,7 @@ fn first_facts(saved: Option<&PersistedShellState>) -> TrayFacts {
             .unwrap_or_default(),
         running: LightingModeConfig::default(),
         phase: LightingPhase::Idle,
+        lit: false,
         brightness: saved.map_or(1.0, PersistedShellState::lighting_brightness),
         smoothing: saved
             .and_then(PersistedShellState::lighting_intensity_preset)
@@ -375,8 +405,8 @@ fn first_facts(saved: Option<&PersistedShellState>) -> TrayFacts {
 /// Builds the icon and its menu. After the settings and the lighting runtime are managed.
 pub(crate) fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let tray = Tray::build(app)?;
-    let tooltip = tray.desk().drawn.tooltip.clone();
-    let icon = with_icon(TrayIconBuilder::with_id(TRAY_ICON_ID), app)
+    let MenuView { tooltip, sign, .. } = tray.desk().drawn.clone();
+    let icon = with_sign(TrayIconBuilder::with_id(TRAY_ICON_ID), app, sign)
         .menu(&tray.items.menu)
         .tooltip(tooltip)
         // Left-click on tray icon → open/focus settings
@@ -397,59 +427,27 @@ pub(crate) fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         })
         .build(app)?;
     let app_heard = app.clone();
-    open::watch(&icon, move |open| menu_moves(&app_heard, open));
+    open::watch(&icon, move |what| hear(&app_heard, what));
     app.manage(tray);
     // What was published while there was no tray to hear it.
     if let Some(state) = app.try_state::<LightingRuntimeState>() {
         follow(app, &state.snapshot.read());
     }
+    follow_lights(app, &crate::lights::list::snapshot(app));
     Ok(())
 }
 
-/// macOS sizing, spacing & silhouette: NSStatusItem expects a ~22pt template image. The default window
-/// icon is the bundle's full-colour rounded-square (opaque dark background + yellow slash); under
-/// template-image masking only its alpha channel matters, so it would render as a solid white square in
-/// the menu bar. We instead embed a dedicated pre-built monochrome silhouette of the slash glyph at
-/// 44x44 (Retina-friendly; AppKit downscales to 22pt on non-Retina) and hand it over with
-/// `icon_templated` so AppKit treats the alpha as a mask and auto-tints for light/dark menu bar.
-///
-/// The asset is `include_bytes!`'d at compile time so the tray works whether or not the running binary
-/// can resolve its bundle resources directory at runtime.
-#[cfg(target_os = "macos")]
-fn with_icon<R: Runtime>(tray: TrayIconBuilder<R>, _app: &AppHandle<R>) -> TrayIconBuilder<R> {
-    // Pre-decoded RGBA bytes for `tray-icon@2x.png` (44x44).
-    // The companion PNG lives at `icons/tray-icon@2x.png`; the
-    // raw RGBA copy is generated from it via:
-    //   magick tray-icon@2x.png -depth 8 RGBA:tray-icon@2x.rgba
-    // We embed the raw form so we can hand it directly to
-    // `Image::new` without dragging in a PNG decoder at runtime.
-    const TRAY_ICON_RGBA: &[u8] = include_bytes!("../../icons/tray-icon@2x.rgba");
-    const TRAY_ICON_DIM: u32 = 44;
-    tray.icon_templated(tauri::image::Image::new(
-        TRAY_ICON_RGBA,
-        TRAY_ICON_DIM,
-        TRAY_ICON_DIM,
-    ))
-}
-
-/// Linux and Windows expect a full-colour tray icon.
-#[cfg(not(target_os = "macos"))]
-fn with_icon<R: Runtime>(tray: TrayIconBuilder<R>, app: &AppHandle<R>) -> TrayIconBuilder<R> {
-    match app.default_window_icon() {
-        Some(icon) => tray.icon(icon.clone()),
-        None => tray,
-    }
-}
-
-fn menu_moves<R: Runtime>(app: &AppHandle<R>, open: bool) {
+fn hear<R: Runtime>(app: &AppHandle<R>, what: Heard) {
     let Some(tray) = app.try_state::<Tray<R>>() else {
         return;
     };
-    if open {
-        tray.desk().opened();
-    } else {
-        tray.desk().open = false;
-        draw(app);
+    match what {
+        Heard::Opens => tray.desk().opened(),
+        Heard::Closes => {
+            tray.desk().open = false;
+            draw(app);
+        }
+        Heard::BarChanged => update(app, |desk| desk.bar_changed = true),
     }
 }
 

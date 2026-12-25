@@ -104,9 +104,10 @@ fails when a drawing, the script or a made file changed on its own.
   icon. The other PNGs there are what a Linux desktop picks from.
 - **The tray has two pictures, one for lights on and one for lights off**, for dark and light bars alike:
   `tray-on-*` and `tray-off-*` in colour, `tray-icon*` (on) and `tray-icon-off*` in one colour for the
-  Mac's menu bar, where the 16 pt box stands in a 22 pt picture. Only `tray-icon@2x.rgba` is used so far;
-  Windows and Linux show the app's icon in the tray. `tauri::include_image!` reads the PNGs at compile
-  time, so a new one needs no `.rgba`.
+  Mac's menu bar, where the 16 pt box stands in a 22 pt picture. `tray/sign.rs` picks one: on Windows by the
+  scale of the main display, whose taskbar it stands in, the largest on Linux, the 44 px one on a Mac.
+  `tauri::include_image!` reads the PNGs at compile time. Its tests hold the edge to 3:1 against a dark and
+  a light taskbar, and on to a filled shape and off to a hollow one.
 - The check compares digests instead of drawing again, because a newer `tauri icon` may write other bytes
   for the same picture.
 - The `Square*` and `StoreLogo` files are for the Microsoft Store, which has no build here.

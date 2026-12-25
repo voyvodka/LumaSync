@@ -45,6 +45,11 @@ plain data, `items.rs` holds the native items, `texts.rs` the words.
   its own. The name of a colour and which scene is the running one are worked out in both languages, and a
   parity file holds each pair together (`colourName.parity.json`, `activeScene.parity.json`).
 - *The icon says the mode and the brightness on hover*, on Windows and macOS.
+- *The icon is filled while a light gets light and hollow while none does.* It goes by the list of lights
+  (`follow_lights`, told where the main window is), not by the mode: a mode can run on with its last light gone,
+  and a test picture lights the strip over Off. Windows makes its bar anew after Explorer broke off, and later
+  than an app that starts at login; whatever was said in between never reached it, so the icon and its text
+  are said again then, and when the main display takes another scale (`Heard::BarChanged`).
 - *"Show LEDs on Screen" is ticked by the preview session* (`follow_preview`, from `emit_session`), and a press
   turns the preview off or on in Rust, by what its tick said. It is grey without a light, which the saved
   settings answer until the page does, and never while it is on. The session hands its state over with its own

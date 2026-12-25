@@ -10,6 +10,7 @@ pub(in crate::tray) fn facts() -> TrayFacts {
         scenes: Vec::new(),
         running: LightingModeConfig::default(),
         phase: LightingPhase::Idle,
+        lit: false,
         brightness: 0.35,
         smoothing: LightingSmoothingPreset::default(),
         solid: DEFAULT_SOLID,
@@ -212,6 +213,30 @@ fn the_tooltip_says_the_mode_and_how_bright() {
     }
     facts.running.level = Some(0.12);
     assert_eq!(facts.view().tooltip, "LumaSync · Effect, %12");
+}
+
+/// What runs says nothing of it: a mode can run with its last light gone, and a test picture lights the
+/// strip over Off.
+#[test]
+fn the_icon_goes_by_the_lights_and_not_by_the_mode() {
+    let mut facts = facts();
+    for (kind, lit) in [
+        (LightingModeKind::Off, false),
+        (LightingModeKind::Off, true),
+        (LightingModeKind::Ambilight, false),
+        (LightingModeKind::Ambilight, true),
+    ] {
+        facts.running.kind = kind;
+        facts.lit = lit;
+        assert_eq!(facts.view().sign, Sign { lit }, "{kind:?}");
+    }
+
+    let before = facts.view();
+    facts.lit = false;
+    assert_eq!(
+        changes(&before, &facts.view(), false),
+        [Change::Sign(Sign { lit: false })]
+    );
 }
 
 #[test]

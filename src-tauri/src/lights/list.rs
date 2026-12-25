@@ -243,6 +243,7 @@ fn announce<R: Runtime>(app: &AppHandle<R>) {
         held.announced = held.snapshot.revision;
         held.snapshot.clone()
     };
+    crate::tray::follow_lights(app, &snapshot);
     if let Err(error) = app.emit_to(
         crate::MAIN_WINDOW_LABEL,
         crate::events::LIGHTS_CHANGED_EVENT,

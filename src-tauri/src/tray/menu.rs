@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::colour_name::colour_name;
+use super::sign::Sign;
 use super::texts::{fill, menu_line, short_name, TrayTexts};
 use crate::commands::hue_intensity::LightingSmoothingPreset;
 use crate::commands::lighting_mode::scene_look::active_scene;
@@ -130,6 +131,7 @@ pub(super) struct MenuView {
     pub(super) preview: bool,
     /// Over the icon, on Windows and macOS. Its first line; what is wrong with a light would be a second.
     pub(super) tooltip: String,
+    pub(super) sign: Sign,
     /// The id of the scene on each `Slot::Scene`.
     pub(super) scenes: Vec<String>,
 }
@@ -174,6 +176,8 @@ pub(super) struct TrayFacts {
     /// What runs, or what a picture interrupted: the kind, its payload and a scene's own level.
     pub(super) running: LightingModeConfig,
     pub(super) phase: LightingPhase,
+    /// A light in the list of lights gets light, whatever sends it.
+    pub(super) lit: bool,
     /// The user's.
     pub(super) brightness: f32,
     /// The smoothing Ambilight runs at.
@@ -331,6 +335,7 @@ impl TrayFacts {
             lines,
             power,
             tooltip: self.tooltip(percent),
+            sign: Sign { lit: self.lit },
             preview: self.preview.on,
             scenes: self.scenes.iter().map(|scene| scene.id.clone()).collect(),
         }
@@ -344,6 +349,7 @@ pub(super) enum Change {
     Enabled(Slot, bool),
     Checked(Slot, bool),
     Tooltip(String),
+    Sign(Sign),
     /// A line at the end of the scenes.
     Added(usize, Line),
     /// The last of them.
@@ -378,6 +384,9 @@ pub(super) fn changes(before: &MenuView, after: &MenuView, ticks_moved: bool) ->
     }
     if before.tooltip != after.tooltip {
         changes.push(Change::Tooltip(after.tooltip.clone()));
+    }
+    if before.sign != after.sign {
+        changes.push(Change::Sign(after.sign));
     }
     changes
 }

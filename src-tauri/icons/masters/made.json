@@ -1,5 +1,5 @@
 {
-  "from": "b370d81e11fba93dbc67d89e4306be14a98d91489c4aa0f9ed85e84c2f67c88d",
+  "from": "276678ffaae77cec32f5c7a1b5b36c43c075b0527f81770e735e2a06de16d7d5",
   "files": {
     "icon.ico": "faa08779824142eeb36efd5b5582e3a2c0cf1ebc5d8746b58cfe7afe2b3c5350",
     "icon.icns": "d8dd7b49fa10d3409944f57696714243969be11256e1dc875d730be647beae8f",
@@ -32,8 +32,6 @@
     "tray-icon.png": "6af20950173d5a321997cfa3e8f51e8acbc5a0d60d04d965987de4303b038ee8",
     "tray-icon@2x.png": "6cdddf31d0f8fa94ab75609e0274a040d969818e50e52c1b6b831f93548d33b6",
     "tray-icon-off.png": "997c626b6af726f5144a04ff91b50ae815d4b77b9a463e6bb4e31300fecc8a98",
-    "tray-icon-off@2x.png": "8ebf6cecf95ff7baacdc2b714a7bfecb91255fab50f9d96a9a5efebd4fa83739",
-    "tray-icon@2x.rgba": "e23c6d97435926f21b9d3f123f6b056cea4fd0bc0c3a7ceae3e1da3772efae49",
-    "tray-icon-off@2x.rgba": "eaa00dbc3ecf20f4ca72195edfe530090413816b3be02c9cabcd4e6b5dcce7c8"
+    "tray-icon-off@2x.png": "8ebf6cecf95ff7baacdc2b714a7bfecb91255fab50f9d96a9a5efebd4fa83739"
   }
 }

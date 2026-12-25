@@ -41,8 +41,6 @@ const PNG = {
   "tray-icon-off": ["menubar-off-22", 22],
   "tray-icon-off@2x": ["menubar-off-44", 44],
 };
-/** The same picture without a PNG around it, for `Image::new`. */
-const RAW = ["tray-icon@2x", "tray-icon-off@2x"];
 
 const PNG_SIGNATURE = Buffer.from("89504e470d0a1a0a", "hex");
 
@@ -154,7 +152,6 @@ async function make() {
     "icon.ico": packIco(ICO.map((size) => picture(app(size)))),
     "icon.icns": packIcns(Object.entries(ICNS).map(([type, size]) => [type, picture(mac(size))])),
     ...Object.fromEntries(Object.entries(PNG).map(([name, use]) => [`${name}.png`, picture(use)])),
-    ...Object.fromEntries(RAW.map((name) => [`${name}.rgba`, readPng(picture(PNG[name])).rgba])),
   };
   for (const [name, data] of Object.entries(files)) writeFileSync(join(ICONS, name), data);
   const record = { from: sourceDigest(), files: Object.fromEntries(Object.entries(files).map(([name, data]) => [name, digest(data)])) };

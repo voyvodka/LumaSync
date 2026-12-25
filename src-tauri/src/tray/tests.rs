@@ -1,6 +1,7 @@
 use super::menu::tests::{facts, scene};
-use super::menu::Change;
+use super::sign::Sign;
 use super::*;
+use crate::lights::wire::{LightBrand, LightHardware, LightRow};
 
 /// Changes the facts and draws, as the main thread does when nothing holds it.
 fn drawn(desk: &mut Desk, change: impl FnOnce(&mut TrayFacts)) -> Vec<Change> {
@@ -167,6 +168,59 @@ fn the_other_lines_do_their_own_and_the_ones_that_only_say_something_do_nothing(
     ] {
         assert_eq!(desk.action(slot), action, "{slot:?}");
     }
+}
+
+fn light(id: &str, state: LightState) -> LightRow {
+    LightRow {
+        id: id.into(),
+        brand: Some(LightBrand::LumaSync),
+        name: None,
+        device_name: None,
+        address: Some("COM7".into()),
+        on: true,
+        enabled: true,
+        state,
+        reason: None,
+        detail: None,
+        layout: None,
+        hardware: LightHardware::default(),
+        device_zones: None,
+        after_off: None,
+        firmware: None,
+    }
+}
+
+#[test]
+fn one_light_that_gets_light_fills_the_icon_and_a_late_list_does_not_empty_it() {
+    let mut desk = Desk::new(facts());
+    let list = |revision, states: &[LightState]| LightsSnapshot {
+        revision,
+        lights: states.iter().map(|state| light("a", *state)).collect(),
+    };
+    desk.follow_lights(&list(0, &[]));
+    assert!(!desk.facts.lit);
+    desk.follow_lights(&list(3, &[LightState::Unplugged, LightState::Lit]));
+    assert!(desk.facts.lit);
+    desk.follow_lights(&list(2, &[LightState::Unplugged, LightState::Ready]));
+    assert!(desk.facts.lit);
+    desk.follow_lights(&list(4, &[LightState::Unplugged, LightState::Ready]));
+    assert!(!desk.facts.lit);
+}
+
+/// Explorer started after LumaSync, or anew: what was said meanwhile never reached a bar.
+#[test]
+fn a_new_bar_is_told_again_what_the_icon_says() {
+    let mut desk = Desk::new(facts());
+    drawn(&mut desk, |facts| facts.lit = true);
+    assert!(desk.change(|desk| desk.bar_changed = true));
+    assert_eq!(
+        desk.take_changes(),
+        [
+            Change::Tooltip("LumaSync · Lights off".into()),
+            Change::Sign(Sign { lit: true }),
+        ]
+    );
+    assert!(!desk.change(|_| {}), "once");
 }
 
 #[test]
@@ -476,7 +530,7 @@ mod native {
         let app = with_tray(json!({}));
         let handle = app.handle();
         let before = reads(&app);
-        menu_moves(handle, true);
+        hear(handle, Heard::Opens);
 
         let mut snapshot = LightingRuntimeSnapshot {
             revision: 1,
@@ -486,7 +540,7 @@ mod native {
         follow(handle, &snapshot);
         assert_eq!(reads(&app), before);
 
-        menu_moves(handle, false);
+        hear(handle, Heard::Closes);
         assert_eq!(reads(&app)[4], "Turn Lights Off");
         let tray = app.state::<Tray<MockRuntime>>();
         // The system hands the press over after the close: it said "on" where it was pressed.
