@@ -315,7 +315,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 started_by,
                 &failed,
             )?;
-            publish_running(app, &result.mode);
+            // Refused over a test or a picture, it leaves that one running, and that is no mode.
+            publish_running(app, &read_users_mode(app)?);
             Ok((result, strips.primary().cloned()))
         })
         .await;
@@ -347,7 +348,11 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     async fn stop_lighting(&mut self) -> Result<LightingModeCommandResult, String> {
         info!("[outputs] #{} stop lighting", self.ticket);
         self.not_started.get_or_insert_default();
-        blocking(self.app, stop_lighting_blocking).await
+        let ended = blocking(self.app, |app| end_lighting_blocking(app, false)).await?;
+        if let Some(wled) = ended.wled {
+            power_off_left_wled(self.app, wled.ip).await;
+        }
+        Ok(ended.result)
     }
 
     /// `true` when the stop confirmed. One that did not stays listed active.
@@ -598,9 +603,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         // every handle is gone, so the worker stops first — whatever its
         // targets. See docs/architecture/hue.md.
         let mut wled = None;
+        let ends_a_mode = blocking(self.app, read_users_mode).await?.kind != LightingModeKind::Off;
         if running.kind != LightingModeKind::Off {
             info!("[outputs] #{} stop lighting", self.ticket);
-            match end_run(self.app, running, user_off).await {
+            match end_run(self.app, user_off).await {
                 Ok(left) => wled = left,
                 Err(error) => {
                     warn!("[outputs] stop_lighting before the Hue stop failed: {error}");
@@ -644,7 +650,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         };
         tokio::join!(hue_off, wled_off);
         if let Some(previous) = self.kind.selection_to_keep() {
-            if intent.targets.is_empty() {
+            // Of a test or a picture over Off nothing of the user's ended.
+            if intent.targets.is_empty() && ends_a_mode {
                 self.state
                     .outputs
                     .update_intent(|intent| intent.keep_selection(previous));
@@ -694,12 +701,12 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         // With no strip or WLED panel there is nothing to lay out yet: the
         // device gate answers that choice instead, and a Hue beside it runs.
         if self.kind.is_a_press()
-            && intent.kind != running.kind
             && intent.targets.contains(&OutputTarget::Usb)
             && !has_calibration
             && usb_present
+            && intent.kind != blocking(self.app, read_users_mode).await?.kind
         {
-            self.settle_kind(running.kind);
+            self.settle_on_users_mode().await?;
             self.keep_running_level();
             return Ok(Ending::CalibrationRequired);
         }
@@ -1190,7 +1197,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         }
         self.hue_down(&running_after, hue_ran_before).await;
         self.maybe_schedule_resume(intent, &running_after, had_config);
-        self.settle_kind(running_after.kind);
+        self.settle_on_users_mode().await?;
         if running_after.kind != LightingModeKind::Off {
             self.keep_running_level();
         }
@@ -1290,13 +1297,15 @@ impl<'a, R: Runtime> Transaction<'a, R> {
 
     /// What was asked for did not run: the intent follows what does, so a
     /// later reconcile does not retry a choice that was already answered.
-    fn settle_kind(&self, kind: LightingModeKind) {
+    async fn settle_on_users_mode(&self) -> Result<(), String> {
+        let kind = blocking(self.app, read_users_mode).await?.kind;
         self.settle(|intent| {
             if intent.kind != kind {
                 intent.run(kind);
                 intent.persist_mode = false;
             }
         });
+        Ok(())
     }
 
     /// A launch whose restore a held area refused waits for it once. So does one that ran on the strip
@@ -1420,7 +1429,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             let intent = self.state.outputs.intent();
             let held_out = self.held_out;
             let ticket = self.ticket;
-            let hue_live = self.hue_live();
+            let hue_live = self.driver.runtime_active();
             let hue_unconfirmed = self.state.outputs.hue_stop_unconfirmed();
             // Every choice's answer rides the snapshot, whoever made it: the
             // tray has no reply to read and the main window did not ask.

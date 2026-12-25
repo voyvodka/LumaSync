@@ -4,6 +4,26 @@
 
 use super::*;
 
+impl OutputsState {
+    /// A picture that lights Hue holds the stream from there on, not from its own turn to borrow it: the
+    /// end of the picture before it can come in between, and is not to take the stream for a mode's.
+    pub(crate) fn hold_hue_for_picture(&self, press: u64) {
+        self.with_lease(|lease| lease.take_up(HueHolder::Picture(press)));
+    }
+}
+
+#[cfg(test)]
+impl OutputsState {
+    /// A test or a picture holds the stream.
+    pub(crate) fn hue_is_lent(&self) -> bool {
+        self.with_lease(|lease| lease.test || lease.picture.is_some())
+    }
+
+    pub(crate) fn hue_belongs_to(&self) -> String {
+        format!("{:?}", self.owner())
+    }
+}
+
 /// Bring Hue up for a test run that targets it, and hand back only what the
 /// lease itself opened. A stream a live mode owns, or that a mode started
 /// during the run adopted, is left to that mode: stopping it would turn off
@@ -109,6 +129,14 @@ pub(super) async fn lease_acquire<R: Runtime>(
             state.outputs.set_owner(HueOwner::Lease);
             state.outputs.with_lease(|lease| lease.opened = true);
         }
+        // Left retrying it would come up unseen, and with no lights in it it is up: nobody would stop it.
+        let goes_on =
+            code == "TRANSIENT_RETRY_SCHEDULED" || driver.output_live().current().is_some();
+        if goes_on && !ended && !state.outputs.is_superseded(ticket) {
+            let trigger = HueRuntimeTriggerSource::System;
+            let lights = HueLightsAfterStop::Restore;
+            stop_hue_stream(app, ticket, driver, trigger, lights, outcome).await;
+        }
     }
     if !is_hue_start_ok(&code) {
         warn!("[outputs] Hue lease start refused ({code}); the {holder} runs without Hue");
@@ -157,7 +185,7 @@ pub(super) async fn lease_release<R: Runtime>(
         outcome,
     )
     .await;
-    let hue_live = driver.output_live().current().is_some();
+    let hue_live = driver.runtime_active();
     let hue_unconfirmed = state.outputs.hue_stop_unconfirmed();
     state.snapshot.publish(app, |snapshot| {
         // The published mode, not the running one: a test pattern publishes nothing.

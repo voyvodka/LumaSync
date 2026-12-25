@@ -281,6 +281,7 @@ async fn settle_start<R: Runtime>(
         SceneLighting::Running {
             brightness,
             black_borders,
+            ..
         } => {
             return match state.set_scene_of(press, kind, brightness, black_borders)? {
                 SceneSet::Playing(session) => {
@@ -381,12 +382,17 @@ pub async fn start_preview_scene<R: Runtime>(
     .map_err(|error| format!("LIGHTING_TRANSITION_WORKER_FAILED: {error}"))?;
 
     // Before the first start: the bar would call Hue left out for as long as its stream takes.
-    let opening = (wants_hue && !hue_was_up).then(|| state.open_hue());
+    let mut opening = (wants_hue && !hue_was_up).then(|| state.open_hue());
 
     // Past here a window is up: no way out may leave it over the display.
     let outcome = start_scene_queued_for(app.clone(), kind, press).await;
     if !wants_hue {
         return settle_start(&app, kind, number, outcome).await;
+    }
+    // Asked of the start, since a stream that was up can have gone with the end of the scene before.
+    let on_hue = matches!(outcome, Ok(SceneLighting::Running { on_hue: true, .. }));
+    if !on_hue && opening.is_none() {
+        opening = Some(state.open_hue());
     }
     let started = match outcome {
         // Hue is all there is: nothing plays until its stream is up.
@@ -408,7 +414,7 @@ pub async fn start_preview_scene<R: Runtime>(
     drop(opening);
     // Held from here on, by the press that is the last one; an overtaking one has its own.
     let joined = match (hue, started) {
-        (PictureHue::Up, started) if !hue_was_up || started.is_none() => {
+        (PictureHue::Up, started) if !on_hue => {
             let outcome = start_scene_queued_for(app.clone(), kind, press).await;
             match (outcome, started) {
                 (Ok(SceneLighting::Overtaken), Some(_)) => {

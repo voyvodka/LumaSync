@@ -8,12 +8,12 @@ use std::sync::Arc;
 use log::warn;
 use tauri::{AppHandle, Manager, Runtime};
 
-use super::config::LightingModeConfig;
+use super::config::{LightingModeConfig, LightingModeKind};
 use super::hydrate::{hydrate_mode_payload, stamp_stand_in};
 use super::latency::{LatencyResult, LatencySink};
 use super::led_test_pattern::{
     accept_retunes_after_restore, apply_and_broadcast, darken_after_restore, is_ambilight_start_ok,
-    restore_mode_after_test, stop_led_test_pattern_blocking,
+    restore_mode_after_test, settle_after_restore, stop_led_test_pattern_blocking,
 };
 use super::live::retune_ambilight_live;
 use super::outputs::{ambilight_payload_for, dark_while_away, join_local_sink, latest_choice};
@@ -37,6 +37,8 @@ pub enum SceneLighting {
     Running {
         brightness: f32,
         black_borders: bool,
+        /// Hue shows it too, its stream being up.
+        on_hue: bool,
     },
     /// Nothing to light: no strip or WLED panel, and no Hue stream up.
     NoOutput,
@@ -212,10 +214,15 @@ fn light_scene<R: Runtime>(
     note_applied_mode(app, &result.mode);
     match failed_prior {
         None => {
+            let on_hue = targets.contains(&OutputTarget::Hue);
+            if on_hue {
+                runtime_state.outputs.hold_hue_for_picture(press);
+            }
             let ambilight = result.mode.ambilight.as_ref();
             Ok(SceneLighting::Running {
                 brightness: ambilight.map_or(1.0, |ambilight| ambilight.brightness),
                 black_borders: ambilight.is_some_and(|ambilight| ambilight.black_border_detection),
+                on_hue,
             })
         }
         Some(prior) => {
@@ -330,6 +337,9 @@ fn restore_interrupted<R: Runtime>(
     )
     .map_err(give_up)?;
     let scene_mode = runtime_state.lock_owner()?.active_mode.clone();
+    let interrupted = prior
+        .as_ref()
+        .map_or(LightingModeKind::Off, |prior| prior.kind);
     let stored = runtime_state.tuning.stored();
     let restore = restore_mode_after_test(
         prior,
@@ -354,6 +364,7 @@ fn restore_interrupted<R: Runtime>(
         SceneRestore::Restored
     };
     accept_retunes_after_restore(app, stored.generation);
+    settle_after_restore(app, interrupted);
     darken_after_restore(app, &scene_mode);
     join_local_sink(app);
     Ok(outcome)

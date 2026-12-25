@@ -27,12 +27,12 @@ use super::snapshot::{
 };
 use super::strip_set::strips_from;
 use super::transition::{
-    apply_config_blocking, blank_usb_after_off, code_of, drives_strips_of, worker_start_failed,
+    apply_config_blocking, code_of, drives_strips_of, end_lighting_blocking, worker_start_failed,
 };
 use super::tuning::{accepting_for_running, LightingTuning, ScenePlay, StoredTuning};
 use super::{
-    stop_lighting_blocking, AmbilightPayload, LightingModeCommandResult, LightingModeConfig,
-    LightingModeKind, LightingRuntimeState,
+    AmbilightPayload, LightingModeCommandResult, LightingModeConfig, LightingModeKind,
+    LightingRuntimeState,
 };
 use crate::commands::ambilight_capture::supervised::StartedBy;
 use crate::commands::hue::commands::GiveUp;
@@ -882,6 +882,15 @@ impl OutputsState {
             .then_some(UsbHeldOutReason::Deselected)
     }
 
+    /// `kind` was interrupted and nothing runs now. A choice that waits for its turn is left to it.
+    pub(super) fn mode_did_not_come_back(&self, kind: LightingModeKind) {
+        self.update_intent(|intent| {
+            if intent.kind == kind && !intent.persist_mode {
+                intent.run(LightingModeKind::Off);
+            }
+        });
+    }
+
     fn update_intent(&self, change: impl FnOnce(&mut LightingIntent)) {
         change(&mut locked(&self.intent));
     }
@@ -1488,6 +1497,13 @@ fn read_running<R: Runtime>(app: &AppHandle<R>) -> Result<LightingModeConfig, St
     Ok(owner.active_mode.clone())
 }
 
+/// `LightingRuntimeOwner::users_mode`.
+fn read_users_mode<R: Runtime>(app: &AppHandle<R>) -> Result<LightingModeConfig, String> {
+    let state = app.state::<LightingRuntimeState>();
+    let owner = state.lock_owner_recovered();
+    Ok(owner.users_mode().clone())
+}
+
 fn worker_dead<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
     Ok(app.state::<LightingRuntimeState>().worker_dead())
 }
@@ -1497,7 +1513,7 @@ fn worker_dead<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
 fn preview_owns_lights<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
     let state = app.state::<LightingRuntimeState>();
     let owner = state.lock_owner_recovered();
-    Ok(owner.preview.active_test_pattern.is_some() || owner.preview.scene.is_some())
+    Ok(owner.preview.has_the_lights())
 }
 
 // ---------------------------------------------------------------------------

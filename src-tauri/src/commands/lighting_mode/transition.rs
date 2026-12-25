@@ -18,6 +18,7 @@ use super::effects::EffectDraw;
 use super::hydrate::{hydrate_mode_payload, stamp_stand_in};
 use super::latency::LatencySink;
 use super::live::{retune_ambilight_live, AmbilightLiveSettings, RoomGeometryLive};
+use super::outputs::power_off_left_wled_blocking;
 use super::pacing::{capture_interval_for, StripRate};
 use super::preview::{build_preview_emit_context, build_twin_sink, TwinFrameSink, TwinGate};
 use super::runtime::{AmbilightCaptureRequest, LightingRuntimeOwner, LightingRuntimeState};
@@ -110,7 +111,7 @@ pub(super) fn drives_strips_of(owner: &LightingRuntimeOwner, strips: &StripSet) 
     let Some(running) = owner.strips.mode_plan() else {
         return true;
     };
-    let borrowed = owner.preview.active_test_pattern.is_some() || owner.preview.scene.is_some();
+    let borrowed = owner.preview.has_the_lights();
     strips.primary() == Some(running)
         && planned_extras(strips, &owner.active_mode, Some(running), borrowed)
             .iter()
@@ -981,10 +982,11 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
 
     // The user's choice ends the scene and is not undone, so its worker is a
     // plain one.
-    let superseded_scene = owner.preview.end_scene();
-    if superseded_scene.is_some() {
-        owner.preview.session_prior = None;
-    }
+    let borrowed = owner.preview.has_the_lights();
+    let ended = owner.active_mode.clone();
+    let scene = owner.preview.scene;
+    let interrupted = owner.preview.session_prior.take();
+    let mut superseded_scene = owner.preview.end_scene();
     let result = apply_mode_change(
         &mut owner,
         ApplyRequest {
@@ -1009,12 +1011,24 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
     if owner.preview.active_test_pattern.is_none() {
         owner.preview.test_prior = None;
     }
+    // Refused before what ran was stopped, the choice leaves the scene too: its worker lights on, and
+    // without its marker nothing would end it.
+    if superseded_scene.is_some() && owner.preview.scene_worker {
+        owner.preview.scene = scene;
+        owner.preview.session_prior = interrupted;
+        superseded_scene = None;
+    }
+    let gave_way = borrowed && !owner.preview.has_the_lights();
     // Release the runtime lock before broadcasting so a re-entrant
     // listener cannot deadlock on it.
     drop(owner);
     note_applied_mode(app, &result.mode);
     if let Some(scene) = superseded_scene {
         crate::commands::preview::scene_superseded(app, scene);
+    }
+    if gave_way {
+        // A strip the choice does not drive is not to stay on the test's or the scene's last frame.
+        switch_off_left_strips(app, &ended);
     }
     info!(
         "[set_lighting_mode] completed in {}ms",
@@ -1032,32 +1046,64 @@ pub(crate) async fn stop_lighting<R: Runtime>(
     run_mode_transition(app, |app| stop_lighting_blocking(app)).await
 }
 
-/// Force the lighting mode to `Off`, stopping any running worker. Used by the
-/// lighting transaction and on the app shutdown path. The shutdown path calls it directly, outside the
+/// Force the lighting mode to `Off`, stopping any running worker, for the app
+/// shutdown path. It calls it directly, outside the
 /// transition queue: quit must never wait behind a queued mode change, and
 /// the runtime lock still serialises it against the one in flight.
 pub fn stop_lighting_blocking<R: Runtime>(
     app: &AppHandle<R>,
 ) -> Result<LightingModeCommandResult, String> {
+    let ended = end_lighting_blocking(app, false)?;
+    if let Some(wled) = ended.wled {
+        power_off_left_wled_blocking(app, wled.ip);
+    }
+    Ok(ended.result)
+}
+
+/// What `end_lighting_blocking` came to.
+pub(crate) struct EndedLighting {
+    pub(crate) result: LightingModeCommandResult,
+    /// Painted black and still to be switched off.
+    pub(crate) wled: Option<WledSinkConfig>,
+}
+
+/// Stops what runs. With `darken` the strips it drove are painted black, and so are those a test or a
+/// scene lit whoever ends it: its last frame was never the user's.
+pub(crate) fn end_lighting_blocking<R: Runtime>(
+    app: &AppHandle<R>,
+    darken: bool,
+) -> Result<EndedLighting, String> {
     let runtime_state = app.state::<LightingRuntimeState>();
     runtime_state.tuning.close_blocking();
-    let result = {
+    let (result, superseded_scene, ended, darken) = {
         let mut owner = runtime_state.lock_owner()?;
+        let darken = darken || owner.preview.has_the_lights();
+        let ended = owner.active_mode.clone();
         let superseded_scene = owner.preview.end_scene();
         owner.preview.session_prior = None;
         let result = apply_mode_change(&mut owner, ApplyRequest::off());
         // Stopping all lighting supersedes any active test; dropped under the
         // same lock so a late Stop cannot revive the pre-test mode.
         owner.preview.test_prior = None;
-        (result, superseded_scene)
+        (result, superseded_scene, ended, darken)
     };
-    let (result, superseded_scene) = result;
     note_applied_mode(app, &result.mode);
     snapshot::publish_running(app, &result.mode);
     if let Some(scene) = superseded_scene {
         crate::commands::preview::scene_superseded(app, scene);
     }
-    Ok(result)
+    let off = darken.then(|| blank_usb_after_off(app, &ended)).flatten();
+    Ok(EndedLighting {
+        result,
+        wled: off.and_then(|off| off.wled),
+    })
+}
+
+/// The strips `ended` lit and what runs now does not: painted black, a WLED device switched off.
+pub(super) fn switch_off_left_strips<R: Runtime>(app: &AppHandle<R>, ended: &LightingModeConfig) {
+    if let Some(wled) = blank_usb_after_off(app, ended).and_then(|off| off.wled) {
+        power_off_left_wled_blocking(app, wled.ip);
+    }
 }
 
 /// What a user's Off did to the "usb" channel it found driven.

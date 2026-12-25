@@ -90,6 +90,22 @@ pub(crate) fn hue_output_for<R: Runtime>(app: &AppHandle<R>) -> Option<Arc<HueOu
         .map(|store| store.output_live())
 }
 
+/// A stream is up or being brought back, so a mode on Hue still drives it.
+pub(crate) fn hue_is_carried<R: Runtime>(app: &AppHandle<R>) -> bool {
+    if let Some(handle) = app.try_state::<HueDriverHandle>() {
+        return handle.0.runtime_active();
+    }
+    app.try_state::<HueRuntimeStateStore>()
+        .is_some_and(|store| runtime_is_active(&store))
+}
+
+fn runtime_is_active(store: &HueRuntimeStateStore) -> bool {
+    let owner = acquire_hue_runtime(&store.runtime);
+    owner.state != HueRuntimeState::Idle
+        || owner.active_stream.is_some()
+        || owner.light_restore.is_some()
+}
+
 pub(crate) struct ProductionHueDriver<R: Runtime> {
     app: AppHandle<R>,
 }
@@ -159,11 +175,7 @@ impl<R: Runtime> HueDriver for ProductionHueDriver<R> {
     }
 
     fn runtime_active(&self) -> bool {
-        let store = self.app.state::<HueRuntimeStateStore>();
-        let owner = acquire_hue_runtime(&store.runtime);
-        owner.state != HueRuntimeState::Idle
-            || owner.active_stream.is_some()
-            || owner.light_restore.is_some()
+        runtime_is_active(&self.app.state::<HueRuntimeStateStore>())
     }
 
     fn output_live(&self) -> Arc<HueOutputLive> {

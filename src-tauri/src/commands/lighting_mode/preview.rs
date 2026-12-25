@@ -62,6 +62,11 @@ impl PreviewRuntime {
         lit
     }
 
+    /// A test or a scene lights the outputs, and the mode it interrupted waits.
+    pub(super) fn has_the_lights(&self) -> bool {
+        self.active_test_pattern.is_some() || self.scene.is_some()
+    }
+
     /// The newest test run that is over.
     pub(super) fn ended_test_run(&self) -> u64 {
         if self.active_test_pattern.is_some() {

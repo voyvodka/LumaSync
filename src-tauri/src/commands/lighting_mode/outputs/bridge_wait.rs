@@ -61,12 +61,12 @@ async fn give_the_lights_back<R: Runtime>(app: &AppHandle<R>, press: u64) {
 
 async fn go_dark<R: Runtime>(app: &AppHandle<R>, ticket: u64) {
     save_shown_off(app);
-    let running = match blocking(app, read_running).await {
-        Ok(running) if running.kind != LightingModeKind::Off => running,
+    match blocking(app, read_running).await {
+        Ok(running) if running.kind != LightingModeKind::Off => {}
         _ => return,
-    };
+    }
     info!("[outputs] #{ticket} waits on the bridge; the Off behind it darkens the strip now");
-    match end_run(app, &running, true).await {
+    match end_run(app, true).await {
         Ok(Some(wled)) => power_off_left_wled(app, wled.ip).await,
         Ok(None) => {}
         Err(error) => warn!("[outputs] the strip was not darkened early: {error}"),
@@ -83,22 +83,13 @@ fn save_shown_off<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// Stops the mode and, with `darken`, paints what it drove black. Answers the WLED device that is
-/// still to be switched off.
+/// `end_lighting_blocking`, off the async workers.
 pub(super) async fn end_run<R: Runtime>(
     app: &AppHandle<R>,
-    running: &LightingModeConfig,
     darken: bool,
 ) -> Result<Option<WledSinkConfig>, String> {
-    blocking(app, stop_lighting_blocking).await?;
-    if !darken {
-        return Ok(None);
-    }
-    let ended = running.clone();
-    let off = blocking(app, move |app| Ok(blank_usb_after_off(app, &ended)))
-        .await
-        .unwrap_or_default();
-    Ok(off.and_then(|off| off.wled))
+    let ended = blocking(app, move |app| end_lighting_blocking(app, darken)).await?;
+    Ok(ended.wled)
 }
 
 /// Asked by the bridge work of the turn that holds `ticket`, so it can stop short: a newer request
