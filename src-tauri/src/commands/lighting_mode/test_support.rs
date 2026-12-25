@@ -6,7 +6,7 @@
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use tauri::test::MockRuntime;
@@ -17,6 +17,7 @@ use super::outputs::WledPowerOffHandle;
 use super::runtime::{frame_sources_over, LightingRuntimeOwner};
 use super::{
     stop_lighting_blocking, AppliedModeProbe, LightingRuntimeState, ACTIVE_AMBILIGHT_WORKERS,
+    AMBILIGHT_CAPTURE_ATTEMPTS,
 };
 use crate::commands::ambilight_capture::scripted::ScriptedCapture;
 use crate::commands::ambilight_capture::{
@@ -38,6 +39,7 @@ use crate::commands::runtime_telemetry::RuntimeTelemetryState;
 use crate::commands::shell_state::{ShellStateStore, SHELL_STATE_CHANGED_EVENT};
 
 use super::snapshot::LIGHTING_RUNTIME_CHANGED_EVENT;
+use crate::test_wait::wait_until;
 
 pub(crate) const PORT: &str = "COM-TEST";
 
@@ -55,10 +57,17 @@ impl Watchdog {
         let flag = Arc::clone(&done);
         std::thread::spawn(move || {
             let (lock, finished) = &*flag;
-            let guard = lock.lock().unwrap_or_else(|err| err.into_inner());
-            let (guard, _) = finished
-                .wait_timeout_while(guard, limit, |done| !*done)
-                .unwrap_or_else(|err| err.into_inner());
+            let mut guard = lock.lock().unwrap_or_else(|err| err.into_inner());
+            // Counted, not timed: a machine that stands still counts no further.
+            const LOOK: Duration = Duration::from_millis(10);
+            for _ in 0..limit.as_millis() / LOOK.as_millis() {
+                (guard, _) = finished
+                    .wait_timeout_while(guard, LOOK, |done| !*done)
+                    .unwrap_or_else(|err| err.into_inner());
+                if *guard {
+                    break;
+                }
+            }
             if !*guard {
                 // Not `eprintln!`: the harness captures that, and an abort
                 // throws the captured output away.
@@ -88,6 +97,15 @@ pub(crate) fn worker_test_guard() -> MutexGuard<'static, ()> {
     super::WORKER_TEST_GUARD
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The running worker has looked at its picture `times` more: long enough for anything it does with one
+/// to have happened. With `worker_test_guard`, since the count is the whole program's.
+pub(super) fn let_the_worker_run(times: usize) {
+    let from = AMBILIGHT_CAPTURE_ATTEMPTS.load(Ordering::SeqCst);
+    wait_until("the worker stands still", || {
+        AMBILIGHT_CAPTURE_ATTEMPTS.load(Ordering::SeqCst) >= from + times
+    });
 }
 
 /// One ordered record of what the hardware saw, shared by every fake.
@@ -874,6 +892,20 @@ impl Rig {
             .clone()
     }
 
+    /// `count` requests wait for the turn at the lights that somebody else has.
+    pub(crate) fn wait_in_the_queue(&self, count: usize) {
+        wait_until("not all of them wait for their turn", || {
+            self.state().waiting_for_the_turn() == count
+        });
+    }
+
+    /// Whatever was asked for so far has had its turn, and what goes on in the background is over.
+    pub(crate) fn wait_for_rest(&self) {
+        wait_until("something still goes on in the background", || {
+            !self.state().has_work_under_way() && self.state().waiting_for_the_turn() == 0
+        });
+    }
+
     pub(crate) fn worker_running(&self) -> bool {
         self.state()
             .runtime
@@ -889,9 +921,11 @@ impl Drop for Rig {
     fn drop(&mut self) {
         self.state().mark_closing();
         let _ = stop_lighting_blocking(self.app.handle());
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while ACTIVE_AMBILIGHT_WORKERS.load(Ordering::SeqCst) != 0 && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(5));
+        if !std::thread::panicking() {
+            // One left behind would run on under every later test, which all count them.
+            wait_until("this test's worker is over", || {
+                ACTIVE_AMBILIGHT_WORKERS.load(Ordering::SeqCst) == 0
+            });
         }
     }
 }

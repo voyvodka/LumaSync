@@ -243,7 +243,7 @@ fn a_scene_whose_strip_never_comes_is_told() {
     the_scene_stays_saved(&rig);
     // Plugged in later, it stays dark: nobody expects the light any more.
     strip_connects(&rig);
-    std::thread::sleep(Duration::from_millis(200));
+    rig.wait_for_rest();
     assert_eq!(rig.running().kind, LightingModeKind::Off);
 }
 
@@ -508,13 +508,10 @@ fn a_scene_that_still_waits_is_not_told() {
         for request in [night_from_the_tray(), boot()] {
             apply_outputs_with(&handle, request).await.unwrap();
         }
-        while rig.hue.probes_made() == 0 {
+        // Said after the look at the area that it follows from.
+        while snapshot(&rig).boot_hue_retry != Some(BootHueRetryState::Waiting) {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     });
-    assert_eq!(
-        snapshot(&rig).boot_hue_retry,
-        Some(BootHueRetryState::Waiting)
-    );
     assert_eq!(answers(&rig), Vec::<Value>::new());
 }

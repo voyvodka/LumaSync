@@ -438,7 +438,7 @@ fn the_running_mode_asked_for_over_a_scene_still_on_its_way_is_at_the_users_brig
         let request = tray_request(LightingModeKind::Ambilight);
         apply_outputs_with(&handle, request).await
     });
-    std::thread::sleep(Duration::from_millis(50));
+    rig.wait_in_the_queue(1);
     gate.add_permits(4);
     block_on(night).unwrap().unwrap();
     block_on(back).unwrap().unwrap();

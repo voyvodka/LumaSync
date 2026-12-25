@@ -229,14 +229,9 @@ fn a_choice_still_starting_when_the_user_leaves_is_saved() {
     let handle = rig.handle();
     let starting =
         tauri::async_runtime::spawn(async move { apply_outputs_with(&handle, request).await });
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while rig.hue.starts_entered() < 1 {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the choice never reached Hue"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
+    wait_until("the choice never reached Hue", || {
+        rig.hue.starts_entered() > 0
+    });
     assert_ne!(
         rig.saved("lightingMode").map(|mode| mode["kind"].clone()),
         Some(json!("ambilight"))
@@ -401,7 +396,7 @@ fn a_strip_that_never_comes_back_is_said_once_the_wait_is_over() {
     assert!(!rig.state().outputs.waits_for_a_strip());
     // Hours later it is a strip that was plugged in, and the lights are off.
     strip_connects(&rig);
-    std::thread::sleep(std::time::Duration::from_millis(200));
+    rig.wait_for_rest();
     assert_eq!(rig.running().kind, LightingModeKind::Off);
 }
 
@@ -477,7 +472,7 @@ fn a_lock_during_the_wait_keeps_the_mode_for_the_next_return() {
     assert!(away(&rig, AwayEdge::Leave).is_some());
     assert!(!rig.state().outputs.waits_for_a_strip());
     strip_connects(&rig);
-    std::thread::sleep(std::time::Duration::from_millis(200));
+    rig.wait_for_rest();
     assert_eq!(rig.running().kind, LightingModeKind::Off, "nobody is there");
 
     rig.log.clear();

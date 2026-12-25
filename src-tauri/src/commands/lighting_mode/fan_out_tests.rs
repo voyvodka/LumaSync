@@ -3,8 +3,6 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread;
-use std::time::Duration;
 
 use serde_json::json;
 
@@ -12,7 +10,7 @@ use super::config::SavedHardware;
 use super::runtime::LightingRuntimeOwner;
 use super::strip_records::{StripRecords, StripState};
 use super::strip_set::{resolve_strips, StripSet};
-use super::test_support::StillFrame;
+use super::test_support::{let_the_worker_run, StillFrame};
 use super::transition::{apply_mode_change, stop_previous, ApplyRequest};
 use super::usb_output::{ActiveStrip, SolidUsbOutput, UsbOutputPlan};
 use super::{
@@ -205,7 +203,7 @@ fn one_capture_feeds_both_strips_each_at_its_own_length() {
     let _guard = WORKER_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
     let (mut owner, recorder, captures) = two_strips();
     assert_eq!(apply(&mut owner, ambilight(30)), "AMBILIGHT_MODE_STARTED");
-    thread::sleep(Duration::from_millis(80));
+    let_the_worker_run(5);
     assert_eq!(captures.load(Ordering::SeqCst), 1);
     assert!(
         recorder
@@ -312,7 +310,7 @@ fn an_effect_lights_the_mode_s_strip_alone() {
     };
     let code = apply(&mut owner, effect);
     assert_eq!(code, "EFFECT_MODE_STARTED");
-    thread::sleep(Duration::from_millis(60));
+    let_the_worker_run(5);
     assert!(recorder.to("COM-B").is_empty());
     assert_eq!(owner.strips.held_ports(), vec!["COM-A".to_string()]);
     stop(&mut owner);
@@ -372,7 +370,7 @@ fn a_solid_after_two_strips_blanks_and_lets_go_of_the_one_beside_it() {
     let _guard = WORKER_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
     let (mut owner, recorder, _) = two_strips();
     assert_eq!(apply(&mut owner, ambilight(30)), "AMBILIGHT_MODE_STARTED");
-    thread::sleep(Duration::from_millis(40));
+    let_the_worker_run(2);
     let solid = LightingModeConfig {
         kind: LightingModeKind::Solid,
         solid: Some(SolidColorPayload {
@@ -518,7 +516,7 @@ fn a_test_pattern_on_the_mode_s_strip_keeps_the_strip_beside_it_warm() {
     let _guard = WORKER_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
     let (mut owner, recorder, _) = two_strips();
     assert_eq!(apply(&mut owner, ambilight(30)), "AMBILIGHT_MODE_STARTED");
-    thread::sleep(Duration::from_millis(40));
+    let_the_worker_run(2);
     let test = ApplyRequest {
         test_pattern: Some(red_test_pattern()),
         ..on_two_strips(ambilight(30))

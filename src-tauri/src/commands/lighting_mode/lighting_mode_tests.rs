@@ -8,7 +8,7 @@ use std::time::Duration;
 use super::config::normalize_mode_config;
 use super::runtime::LightingRuntimeOwner;
 use super::strip_set::strips_from;
-use super::test_support::{ServesOnce, StillFrame};
+use super::test_support::{let_the_worker_run, ServesOnce, StillFrame};
 use super::transition::{apply_mode_change, ApplyRequest};
 use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload};
 use crate::commands::ambilight_capture::{
@@ -35,6 +35,7 @@ use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::runtime_telemetry::{read_runtime_telemetry, SharedRuntimeTelemetry};
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternKind, TestPatternSpeed};
 use crate::models::room_map::{RoomDimensions, RoomGeometry, RoomSampling, TvAnchorPlacement};
+use crate::test_wait::wait_until;
 
 #[derive(Default)]
 struct FakeLedSender {
@@ -98,17 +99,11 @@ fn acquire_worker_test_guard() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(|e| e.into_inner())
 }
 
-/// Spin until the process-global active-worker count drains to zero (or a
-/// short timeout elapses) so the guarded test releases its lock only after
-/// its spawned workers have exited. Mirrors `transition_tests::wait_for_worker_count`
-/// but is local to this module, which does not import the counter directly.
+/// The guarded test releases its lock only after its spawned workers have exited.
 fn wait_for_workers_drained() {
-    for _ in 0..20 {
-        if super::ACTIVE_AMBILIGHT_WORKERS.load(std::sync::atomic::Ordering::SeqCst) == 0 {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    wait_until("a worker of this test still runs", || {
+        super::ACTIVE_AMBILIGHT_WORKERS.load(std::sync::atomic::Ordering::SeqCst) == 0
+    });
 }
 
 fn ambilight_with_targets(targets: Option<Vec<String>>) -> LightingModeConfig {
@@ -662,14 +657,6 @@ fn hue_request(bridge_ip: &str, area_id: &str) -> StartHueStreamRequest {
     }
 }
 
-fn wait_until(what: &str, done: impl Fn() -> bool) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while !done() {
-        assert!(std::time::Instant::now() < deadline, "{what}");
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-}
-
 /// A running Hue runtime whose stream is the HTTP fallback sender against
 /// `bridge`, stored the way a start stores it — which also fills the slot
 /// a mode change hands the worker.
@@ -754,7 +741,7 @@ fn a_mode_re_applied_without_hue_lets_the_hue_sender_exit() {
     assert!(is_shutdown_signaled(&sender_exited));
     // The restore would start here; nothing may reach a light after it.
     let at_restore = light_puts();
-    std::thread::sleep(Duration::from_millis(400));
+    let_the_worker_run(10);
     assert_eq!(light_puts(), at_restore);
     assert!(owner.worker.is_some(), "USB keeps running");
 
@@ -806,7 +793,7 @@ fn assert_a_hue_stop_under_a_live_worker_lets_the_sender_exit(targets: &[&str]) 
     assert_eq!(stopped.status.code, "HUE_STREAM_STOPPED");
     assert!(is_shutdown_signaled(&sender_exited));
     let at_restore = light_puts();
-    std::thread::sleep(Duration::from_millis(400));
+    let_the_worker_run(10);
     assert_eq!(
         light_puts(),
         at_restore,
@@ -858,7 +845,7 @@ fn a_worker_without_a_hue_target_never_uses_a_live_hue_stream() {
         },
     );
     assert_eq!(started.status.code, "AMBILIGHT_MODE_STARTED");
-    std::thread::sleep(Duration::from_millis(300));
+    let_the_worker_run(10);
     assert!(
         frames.try_recv().is_err(),
         "a USB-only worker sent a Hue frame"
@@ -1128,35 +1115,30 @@ fn a_live_move_crosses_the_picture(room: impl Fn(f32) -> RoomSampling) {
     // Blue-dominant vs red-dominant: the scene stage mixes in some ambience,
     // so the test asserts which half wins, not an exact colour.
     let wait_for = |want_red: bool| {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while std::time::Instant::now() < deadline {
-            if let Ok(update) = rx.recv_timeout(std::time::Duration::from_millis(100)) {
+        let side = if want_red {
+            "top (red)"
+        } else {
+            "bottom (blue)"
+        };
+        wait_until(&format!("the light is on the {side} half"), || {
+            rx.try_recv().is_ok_and(|update| {
                 let [r, _, b] = update.channel_colors[0];
-                if (r > b) == want_red && r != b {
-                    return true;
-                }
-            }
-        }
-        false
+                (r > b) == want_red && r != b
+            })
+        });
     };
 
     assert_eq!(
         apply(&mut owner, mode_at(-1.0)).status.code,
         "AMBILIGHT_MODE_STARTED"
     );
-    assert!(
-        wait_for(false),
-        "the light must start on the bottom (blue) half"
-    );
+    wait_for(false);
 
     assert_eq!(
         apply(&mut owner, mode_at(1.0)).status.code,
         "AMBILIGHT_MODE_UPDATED"
     );
-    assert!(
-        wait_for(true),
-        "the live update must move it to the top (red) half"
-    );
+    wait_for(true);
 
     let mut cleanup_trace = None;
     super::transition::stop_previous(&mut owner, &mut cleanup_trace);
@@ -1371,21 +1353,17 @@ fn a_worker_failing_mid_stream_reaches_telemetry() {
     // One TELEMETRY_WINDOW must elapse before the failure path flushes, and
     // the first flushed window still counts the warm-up frame — the frozen
     // capture_fps only falls to zero on the window after that.
-    let mut observed = None;
-    for _ in 0..60 {
-        std::thread::sleep(std::time::Duration::from_millis(50));
-        let snapshot = read_runtime_telemetry(&telemetry).expect("telemetry lock");
-        if snapshot.last_capture_error_code.is_some() && snapshot.capture_fps == 0.0 {
-            observed = Some(snapshot);
-            break;
-        }
-    }
+    let snapshot = || read_runtime_telemetry(&telemetry).expect("telemetry lock");
+    wait_until("a mid-stream capture failure must reach telemetry", || {
+        let snapshot = snapshot();
+        snapshot.last_capture_error_code.is_some() && snapshot.capture_fps == 0.0
+    });
+    let snapshot = snapshot();
 
     let mut cleanup_trace = None;
     super::transition::stop_previous(&mut owner, &mut cleanup_trace);
     wait_for_workers_drained();
 
-    let snapshot = observed.expect("a mid-stream capture failure must reach telemetry");
     assert_eq!(
         snapshot.last_capture_error_code.as_deref(),
         Some("AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND")
@@ -2254,7 +2232,6 @@ fn stopping_a_test_re_reads_the_color_order() {
 #[test]
 fn the_twin_frame_is_built_and_sent_only_while_a_twin_is_subscribed() {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::{Duration, Instant};
     use tauri::ipc::{Channel, InvokeResponseBody};
     use tauri::Manager;
 
@@ -2306,7 +2283,7 @@ fn the_twin_frame_is_built_and_sent_only_while_a_twin_is_subscribed() {
     assert_eq!(started.status.code, "AMBILIGHT_MODE_STARTED");
 
     session.open_for_test("display-1", twin_label, "led-control-popup-test");
-    std::thread::sleep(Duration::from_millis(300));
+    let_the_worker_run(10);
     assert_eq!(
         built.load(Ordering::SeqCst),
         0,
@@ -2314,24 +2291,18 @@ fn the_twin_frame_is_built_and_sent_only_while_a_twin_is_subscribed() {
     );
 
     session.subscribe_for_test(twin_label, channel);
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let frame = loop {
-        let with_lamps = frames
+    let mut with_lamps = None;
+    wait_until("a subscribed twin gets frames with the Hue lamps", || {
+        with_lamps = frames
             .lock()
             .expect("frames lock")
             .iter()
             .rev()
             .find(|frame| u32::from_le_bytes(frame[12..16].try_into().unwrap()) > 0)
             .cloned();
-        if let Some(frame) = with_lamps {
-            break frame;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "a subscribed twin must receive frames carrying the Hue lamps"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    };
+        with_lamps.is_some()
+    });
+    let frame = with_lamps.expect("waited for");
     let field = |at: usize| u32::from_le_bytes(frame[at..at + 4].try_into().unwrap());
     assert_eq!(field(8), 12, "every strip LED");
     assert_eq!(field(12), 2, "every Hue lamp");
@@ -2339,9 +2310,9 @@ fn the_twin_frame_is_built_and_sent_only_while_a_twin_is_subscribed() {
 
     session.close_for_test();
     // One tick may already be past the gate when the session ends.
-    std::thread::sleep(Duration::from_millis(100));
+    let_the_worker_run(2);
     let after_close = built.load(Ordering::SeqCst);
-    std::thread::sleep(Duration::from_millis(300));
+    let_the_worker_run(10);
     assert_eq!(
         built.load(Ordering::SeqCst),
         after_close,

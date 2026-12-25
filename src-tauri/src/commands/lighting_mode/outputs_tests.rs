@@ -36,6 +36,7 @@ use super::strip_set::StripSet;
 use super::test_support::{calibration, worker_test_guard, Rig, RigSetup, Watchdog};
 use super::transition::{set_lighting_mode_blocking, stop_lighting};
 use super::tuning::{retune_lighting, LightingTuning};
+use super::usb_output::SOLID_HOLD_INTERVAL;
 use super::{
     stop_lighting_blocking, AmbilightPayload, LightingModeConfig, LightingModeKind,
     SolidColorPayload, ACTIVE_AMBILIGHT_WORKERS,
@@ -54,6 +55,7 @@ use crate::commands::runtime_telemetry::RuntimeTelemetryState;
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternKind, TestPatternSpeed};
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
 use crate::shutdown::{app_cleanup_steps, run_cleanup, CleanupBudget};
+use crate::test_wait::{wait_until, FAR_OFF};
 
 use OutputTarget::{Hue, Usb};
 
@@ -159,14 +161,6 @@ fn retune(rig: &Rig, tuning: LightingTuning) -> String {
         .expect("retune resolves")
         .status
         .code
-}
-
-fn wait_until(what: &str, done: impl Fn() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !done() {
-        assert!(Instant::now() < deadline, "timed out: {what}");
-        std::thread::sleep(Duration::from_millis(2));
-    }
 }
 
 /// Brings a mode up as a user choice and forgets what that took.
@@ -361,7 +355,7 @@ fn an_unplug_ends_the_mode_and_says_so() {
 
     // Back: the lights stay as the unplug left them, and there is nothing more to say.
     plug_in(&rig);
-    std::thread::sleep(Duration::from_millis(100));
+    rig.wait_for_rest();
     assert_eq!(usb_held_out(&rig), None);
     assert_eq!(rig.running().kind, LightingModeKind::Off);
 }
@@ -466,7 +460,7 @@ fn a_deselected_strip_reconnects_dark() {
 
     plug_in(&rig);
 
-    std::thread::sleep(Duration::from_millis(150));
+    rig.wait_for_rest();
     assert!(mode_events(&rig).is_empty(), "{:?}", events(&rig));
     assert_eq!(rig.state().snapshot.read().selected_targets, vec![Hue]);
     assert_eq!(rig.saved("lastOutputTargets"), Some(json!(["hue"])));
@@ -798,7 +792,7 @@ fn ambilight_right_after_off_starts_once_the_switch_off_is_done() {
     let off = spawn_apply(&rig, user(Some(off()), None));
     wait_until("Off reached Hue", || rig.hue.stops_entered() == 1);
     let on = spawn_apply(&rig, user(Some(ambilight(1.0)), None));
-    std::thread::sleep(Duration::from_millis(50));
+    rig.wait_in_the_queue(1);
     assert_eq!(rig.hue.starts_entered(), 1, "the start overtook the stop");
     stop_gate.add_permits(1);
     block_on(off).unwrap().unwrap();
@@ -823,9 +817,7 @@ fn off_on_a_wled_strip_paints_it_black_and_switches_it_off() {
         ..RigSetup::default()
     });
     let receiver = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-    receiver
-        .set_read_timeout(Some(Duration::from_millis(500)))
-        .unwrap();
+    receiver.set_read_timeout(Some(FAR_OFF)).unwrap();
     let config = WledSinkConfig {
         ip: "127.0.0.1".parse().unwrap(),
         port: receiver.local_addr().unwrap().port(),
@@ -849,8 +841,10 @@ fn off_on_a_wled_strip_paints_it_black_and_switches_it_off() {
     };
     assert_eq!(datagram[0], 2, "DRGB");
     assert_eq!(len, 2 + 59 * 3);
+    let held = rig.state().lock_owner_recovered().solid_hold.is_some();
+    assert!(!held, "the Solid frame is still held");
     receiver
-        .set_read_timeout(Some(Duration::from_millis(1200)))
+        .set_read_timeout(Some(SOLID_HOLD_INTERVAL + SOLID_HOLD_INTERVAL / 5))
         .unwrap();
     assert!(
         receiver.recv_from(&mut datagram).is_err(),
@@ -871,9 +865,7 @@ fn solid_on_a_wled_strip_is_resent_inside_its_realtime_timeout() {
         ..RigSetup::default()
     });
     let receiver = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-    receiver
-        .set_read_timeout(Some(Duration::from_millis(1500)))
-        .unwrap();
+    receiver.set_read_timeout(Some(FAR_OFF)).unwrap();
     let config = WledSinkConfig {
         ip: "127.0.0.1".parse().unwrap(),
         port: receiver.local_addr().unwrap().port(),
@@ -886,10 +878,10 @@ fn solid_on_a_wled_strip_is_resent_inside_its_realtime_timeout() {
     let mut datagram = [0u8; 2048];
     let (len, _) = receiver.recv_from(&mut datagram).expect("the Solid frame");
     let first = datagram[..len].to_vec();
+    let realtime_timeout = Duration::from_secs(first[1].into());
+    assert!(SOLID_HOLD_INTERVAL * 2 < realtime_timeout);
     for _ in 0..2 {
-        let (len, _) = receiver
-            .recv_from(&mut datagram)
-            .expect("a resend inside the realtime timeout");
+        let (len, _) = receiver.recv_from(&mut datagram).expect("a resend");
         assert_eq!(&datagram[..len], &first[..]);
     }
 }
@@ -1764,7 +1756,7 @@ fn a_hue_restart_runs_and_saves_the_choice_it_overtook() {
         state.outputs.intent().kind == LightingModeKind::Solid
     });
     let restart = spawn_restart_hue(&rig);
-    std::thread::sleep(Duration::from_millis(50));
+    rig.wait_in_the_queue(2);
     drop(turn);
 
     let choice = block_on(choice).unwrap().unwrap();
@@ -2370,7 +2362,7 @@ fn a_choice_cuts_a_pictures_hue_start_short() {
     });
     wait_until("the start reached Hue", || rig.hue.starts_entered() == 1);
     let chosen = spawn_apply(&rig, user(Some(solid(1)), Some(&[Usb])));
-    std::thread::sleep(Duration::from_millis(50));
+    wait_until("Hue is still wanted", || rig.hue.start_unwanted());
     gate.add_permits(1);
 
     assert_eq!(block_on(borrowing).unwrap(), PictureHue::Overtaken);
@@ -2419,7 +2411,7 @@ fn a_queued_off_supersedes_a_start_in_flight() {
     wait_until("the start reached Hue", || rig.hue.starts_entered() == 1);
     let stop = spawn_apply(&rig, user(Some(off()), None));
     // The Off is queued behind the start's turn; the start has not resumed.
-    std::thread::sleep(Duration::from_millis(50));
+    rig.wait_in_the_queue(1);
     gate.add_permits(1);
 
     let start = block_on(start).unwrap().unwrap();
@@ -2451,11 +2443,11 @@ fn an_unplug_behind_a_queued_start_still_drops_usb() {
     let first = spawn_apply(&rig, user(Some(ambilight(1.0)), Some(&[Usb, Hue])));
     wait_until("the start reached Hue", || rig.hue.starts_entered() == 1);
     let second = spawn_apply(&rig, user(Some(solid(9)), None));
-    std::thread::sleep(Duration::from_millis(20));
+    rig.wait_in_the_queue(1);
     rig.set_serial_connected(false);
     let handle = rig.handle();
     let unplug = spawn(async move { drop_local_output(&handle, Gone::Unplugged).await });
-    std::thread::sleep(Duration::from_millis(20));
+    rig.wait_in_the_queue(2);
     gate.add_permits(1);
 
     let first = block_on(first).unwrap().unwrap();
@@ -2619,19 +2611,18 @@ fn a_retune_never_waits_for_a_transition_or_the_runtime_lock() {
         let (done_tx, done_rx) = mpsc::channel();
         let handle = rig.handle();
         std::thread::spawn(move || {
-            let started = Instant::now();
             let code = block_on(retune_lighting(handle, ambilight_tuning(0.4)))
                 .unwrap()
                 .status
                 .code;
-            let _ = done_tx.send((code, started.elapsed()));
+            let _ = done_tx.send(code);
         });
-        let answered = done_rx.recv_timeout(Duration::from_secs(1));
+        // Both locks are held until this has come, or never does.
+        let answered = done_rx.recv_timeout(FAR_OFF / 2);
         release_tx.send(()).unwrap();
 
-        let (code, elapsed) = answered.expect("the retune waited on a lock it must never take");
+        let code = answered.expect("the retune waited on a lock it must never take");
         assert_eq!(code, "RETUNE_APPLIED");
-        assert!(elapsed < Duration::from_millis(100), "{elapsed:?}");
     });
     assert_eq!(state.tuning.accepting_brightness(), Some(0.4));
 }
@@ -2756,7 +2747,9 @@ fn no_solid_packet_is_sent_after_off_begins() {
     });
     apply(&rig, user(Some(off()), None));
     off_returned.store(true, Ordering::SeqCst);
-    std::thread::sleep(Duration::from_millis(60));
+    wait_until("no retune came after the Off", || {
+        late_answers.lock().unwrap().len() >= 5
+    });
     stop.store(true, Ordering::SeqCst);
     hammer.join().unwrap();
 
@@ -2769,7 +2762,6 @@ fn no_solid_packet_is_sent_after_off_begins() {
         late.len()
     );
     let answers = late_answers.lock().unwrap();
-    assert!(!answers.is_empty());
     assert!(
         answers.iter().all(|code| code == "RETUNE_NOT_RUNNING"),
         "{answers:?}"
@@ -2922,22 +2914,18 @@ fn quit_completes_while_a_start_waits_on_hue_and_nothing_starts_after() {
     run_cleanup(
         app_cleanup_steps(rig.app.handle()),
         &CleanupBudget {
-            lighting: Duration::from_millis(1_500),
-            hue_deadline: Duration::from_millis(3_300),
-            hue_grace: Duration::from_millis(100),
+            lighting: FAR_OFF,
+            hue_deadline: FAR_OFF,
+            hue_grace: FAR_OFF,
         },
     );
-    assert!(
-        began.elapsed() < Duration::from_secs(2),
-        "{:?}",
-        began.elapsed()
-    );
+    assert!(began.elapsed() < FAR_OFF, "a step waited for the start");
 
     gate.add_permits(1);
     let result = block_on(start).unwrap().unwrap();
 
     assert_eq!(result.status.code, "OUTPUTS_SHUTTING_DOWN");
-    std::thread::sleep(Duration::from_millis(50));
+    rig.wait_for_rest();
     assert!(!rig.worker_running());
     assert_eq!(ACTIVE_AMBILIGHT_WORKERS.load(Ordering::SeqCst), 0);
     assert_eq!(rig.running().kind, LightingModeKind::Off);
@@ -3407,7 +3395,7 @@ fn a_choice_made_before_the_strip_connects_ends_the_wait() {
 
     strip_connects(&rig);
 
-    std::thread::sleep(Duration::from_millis(200));
+    rig.wait_for_rest();
     assert!(mode_events(&rig).is_empty(), "{:?}", events(&rig));
     assert_eq!(rig.running().kind, LightingModeKind::Off);
 }
@@ -3420,7 +3408,7 @@ fn a_restore_that_ended_off_stays_off_when_the_strip_connects_late() {
 
     strip_connects(&rig);
 
-    std::thread::sleep(Duration::from_millis(200));
+    rig.wait_for_rest();
     assert!(mode_events(&rig).is_empty(), "{:?}", events(&rig));
 }
 
@@ -3454,7 +3442,7 @@ fn a_strip_the_user_deselected_does_not_join() {
 
     strip_connects(&rig);
 
-    std::thread::sleep(Duration::from_millis(200));
+    rig.wait_for_rest();
     assert_eq!(mode_events(&rig).len(), before, "{:?}", events(&rig));
     assert_eq!(rig.state().snapshot.read().active_targets, vec![Hue]);
 }
@@ -3506,14 +3494,14 @@ fn a_join_queued_behind_a_stop_does_not_relight() {
     let turn = block_on(state.transitions.lock());
     let handle = rig.handle();
     let stop = spawn(async move { stop_lighting(handle).await });
-    std::thread::sleep(Duration::from_millis(50));
+    rig.wait_in_the_queue(1);
 
     strip_connects(&rig);
-    std::thread::sleep(Duration::from_millis(50));
+    rig.wait_in_the_queue(2);
     drop(turn);
     block_on(stop).unwrap().unwrap();
 
-    std::thread::sleep(Duration::from_millis(200));
+    rig.wait_for_rest();
     assert_eq!(
         rig.running().kind,
         LightingModeKind::Off,
@@ -3530,15 +3518,15 @@ fn a_join_queued_behind_off_does_nothing() {
     let state = rig.state();
     let turn = block_on(state.transitions.lock());
     strip_connects(&rig);
-    std::thread::sleep(Duration::from_millis(50));
+    rig.wait_in_the_queue(1);
     let off = spawn_apply(&rig, user(Some(off()), None));
-    std::thread::sleep(Duration::from_millis(50));
+    rig.wait_in_the_queue(2);
     rig.log.clear();
 
     drop(turn);
     block_on(off).unwrap().unwrap();
 
-    std::thread::sleep(Duration::from_millis(200));
+    rig.wait_for_rest();
     assert_eq!(rig.running().kind, LightingModeKind::Off);
     assert_eq!(mode_events(&rig), vec!["mode:off:"], "{:?}", events(&rig));
 }
@@ -3553,14 +3541,14 @@ fn two_binds_before_the_join_runs_apply_once() {
     let turn = block_on(state.transitions.lock());
     strip_connects(&rig);
     output_connected(&rig.handle(), &strip(), ConnectedBy::User);
-    std::thread::sleep(Duration::from_millis(50));
+    rig.wait_in_the_queue(2);
 
     drop(turn);
 
     wait_until("the strip never joined", || {
         targets(&rig) == names(&["usb", "hue"])
     });
-    std::thread::sleep(Duration::from_millis(200));
+    rig.wait_for_rest();
     assert_eq!(mode_events(&rig).len(), 1, "{:?}", events(&rig));
 }
 
@@ -3591,7 +3579,7 @@ fn a_strip_that_binds_during_a_scene_joins_once_the_scene_ends() {
 
     strip_connects(&rig);
 
-    std::thread::sleep(Duration::from_millis(200));
+    rig.wait_for_rest();
     assert_eq!(targets(&rig), names(&["hue"]), "the scene keeps the lights");
     assert!(rig.state().runtime.lock().unwrap().preview.scene.is_some());
 
@@ -3638,7 +3626,7 @@ fn a_strip_that_binds_during_a_test_pattern_joins_once_it_stops() {
 
     strip_connects(&rig);
 
-    std::thread::sleep(Duration::from_millis(200));
+    rig.wait_for_rest();
     assert_eq!(targets(&rig), names(&["hue"]), "the test keeps the lights");
 
     block_on(stop_led_test_pattern(rig.handle())).unwrap();
@@ -3657,14 +3645,14 @@ fn a_join_queued_behind_a_scene_leaves_it_alone() {
     let turn = block_on(state.transitions.lock());
     let handle = rig.handle();
     let scene = spawn(async move { start_scene_queued(handle, SceneKind::Spiral).await });
-    std::thread::sleep(Duration::from_millis(50));
+    rig.wait_in_the_queue(1);
 
     strip_connects(&rig);
-    std::thread::sleep(Duration::from_millis(50));
+    rig.wait_in_the_queue(2);
     drop(turn);
     block_on(scene).unwrap().unwrap();
 
-    std::thread::sleep(Duration::from_millis(200));
+    rig.wait_for_rest();
     assert_eq!(
         rig.running().kind,
         LightingModeKind::Ambilight,
@@ -4057,9 +4045,10 @@ fn a_hue_only_restore_resumes_once_the_bridge_answers() {
 
     // Once per launch: the next reachable edge finds nothing parked.
     apply(&rig, user(Some(off()), None));
+    assert!(!rig.state().outputs.launch_waits_for_the_bridge());
     note_hue_reachable(&handle, false);
     note_hue_reachable(&handle, true);
-    std::thread::sleep(Duration::from_millis(100));
+    rig.wait_for_rest();
     assert_eq!(hue_starts(&rig), 2, "{:?}", events(&rig));
 }
 
@@ -4079,7 +4068,7 @@ fn a_restore_left_on_usb_rejoins_hue_once_the_bridge_answers() {
 
     // A probe still in flight carries the old verdict; nothing fires on it.
     note_hue_reachable(&rig.handle(), false);
-    std::thread::sleep(Duration::from_millis(50));
+    assert!(rig.state().outputs.launch_waits_for_the_bridge());
     assert_eq!(hue_starts(&rig), 1);
 
     note_hue_reachable(&rig.handle(), true);
@@ -4104,9 +4093,10 @@ fn a_user_choice_takes_the_parked_resume_back() {
     // the room back up.
     apply(&rig, user(Some(off()), None));
     rig.log.clear();
+    assert!(!rig.state().outputs.launch_waits_for_the_bridge());
     note_hue_reachable(&rig.handle(), true);
 
-    std::thread::sleep(Duration::from_millis(150));
+    rig.wait_for_rest();
     assert!(events(&rig).is_empty(), "{:?}", events(&rig));
     assert_eq!(rig.running().kind, LightingModeKind::Off);
 }
@@ -4129,9 +4119,11 @@ fn a_forgotten_bridge_or_a_quit_takes_the_parked_resume_back() {
         )
         .unwrap();
     note_settings_saved(&forgotten.handle(), ["lastHueBridge"]);
-    std::thread::sleep(Duration::from_millis(100));
+    wait_until("the launch still waits for a forgotten bridge", || {
+        !forgotten.state().outputs.launch_waits_for_the_bridge()
+    });
     note_hue_reachable(&forgotten.handle(), true);
-    std::thread::sleep(Duration::from_millis(150));
+    forgotten.wait_for_rest();
     assert_eq!(hue_starts(&forgotten), 1, "{:?}", events(&forgotten));
     // One rig at a time: each holds the process-wide worker guard.
     drop(forgotten);
@@ -4220,7 +4212,7 @@ fn the_health_event_answers_the_parked_resume() {
     rig.app
         .emit(HUE_HEALTH_CHANGED_EVENT, health("reachable", true))
         .unwrap();
-    std::thread::sleep(Duration::from_millis(100));
+    assert!(rig.state().outputs.launch_waits_for_the_bridge());
     assert_eq!(hue_starts(&rig), 1);
 
     rig.app
@@ -4248,9 +4240,10 @@ fn forgetting_the_bridge_takes_the_parked_resume_back() {
     assert!(status.code.starts_with("HUE_FORGET_"), "{status:?}");
     rig.log.clear();
 
+    assert!(!rig.state().outputs.launch_waits_for_the_bridge());
     note_hue_reachable(&rig.handle(), true);
 
-    std::thread::sleep(Duration::from_millis(150));
+    rig.wait_for_rest();
     assert!(events(&rig).is_empty(), "{:?}", events(&rig));
     assert_eq!(rig.running().kind, LightingModeKind::Off);
 }
@@ -4412,8 +4405,6 @@ mod bridge_wait {
             // Two more silent probes, then the one that answered.
             assert_eq!(bridge.probes(), 4);
 
-            // The resume clears the park off the publishing thread.
-            std::thread::sleep(Duration::from_millis(100));
             run_for(&monitor, Duration::from_secs(600), Duration::from_secs(15)).await;
         });
         assert_eq!(bridge.probes(), 4, "hidden probing outlived the resume");
@@ -4437,9 +4428,10 @@ mod bridge_wait {
 
         wait_until("the park never fired", || resumed_on_hue(&rig));
         assert_eq!(bridge.probes(), 1, "no probe was needed");
+        assert!(!rig.state().outputs.launch_waits_for_the_bridge());
         note_hue_reachable(&rig.handle(), false);
         note_hue_reachable(&rig.handle(), true);
-        std::thread::sleep(Duration::from_millis(100));
+        rig.wait_for_rest();
         assert_eq!(hue_starts(&rig), 2, "once per launch");
     }
 

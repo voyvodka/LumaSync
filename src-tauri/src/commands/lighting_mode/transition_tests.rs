@@ -4,15 +4,14 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::live::AmbilightLiveSettings;
 use super::pacing::resolve_quality_config;
 use super::runtime::LightingRuntimeOwner;
 use super::strip_records::{StripRecords, StripState};
 use super::strip_set::{resolve_strips, strips_from, StripSpec};
-use super::test_support::StillFrame;
+use super::test_support::{let_the_worker_run, StillFrame};
 use super::transition::{apply_mode_change, apply_mode_change_traced, stop_previous, ApplyRequest};
 use super::tuning::solid_output_for;
 use super::usb_output::{ActiveStrip, UsbOutputPlan};
@@ -33,6 +32,7 @@ use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::runtime_quality::RuntimeQualityConfig;
 use crate::commands::runtime_telemetry::SharedRuntimeTelemetry;
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
+use crate::test_wait::{wait_until, FAR_OFF};
 
 #[derive(Default)]
 struct FakeLedSender {
@@ -144,12 +144,9 @@ fn solid_mode() -> LightingModeConfig {
 }
 
 fn wait_for_worker_count(target: usize) {
-    for _ in 0..10 {
-        if ACTIVE_AMBILIGHT_WORKERS.load(Ordering::SeqCst) == target {
-            return;
-        }
-        thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(&format!("{target} workers run"), || {
+        ACTIVE_AMBILIGHT_WORKERS.load(Ordering::SeqCst) == target
+    });
 }
 
 /// Serialise a worker-touching test against the process-global
@@ -283,7 +280,7 @@ fn solid_mode_routes_to_wled_sink_and_never_touches_the_serial_bridge() {
 fn a_solid_retune_on_wled_moves_the_running_hold_to_the_new_colour() {
     let socket = std::net::UdpSocket::bind("127.0.0.1:0").expect("bind a receiver");
     socket
-        .set_read_timeout(Some(Duration::from_millis(1500)))
+        .set_read_timeout(Some(FAR_OFF))
         .expect("read timeout");
     let config = WledSinkConfig {
         ip: "127.0.0.1".parse().expect("valid IPv4"),
@@ -353,11 +350,9 @@ impl OpenedPorts {
 
     /// The packets once there are `count` of them.
     fn wait_for(&self, count: usize) -> Vec<Vec<u8>> {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while self.packets().len() < count {
-            assert!(Instant::now() < deadline, "only {:?}", self.packets().len());
-            thread::sleep(Duration::from_millis(5));
-        }
+        wait_until(&format!("{count} packets"), || {
+            self.packets().len() >= count
+        });
         self.packets()
     }
 }
@@ -474,7 +469,7 @@ fn ambilight_mode_wled_only_starts_and_sends_frames_with_no_serial_connection() 
     );
 
     assert_eq!(result.status.code, "AMBILIGHT_MODE_STARTED");
-    thread::sleep(Duration::from_millis(20));
+    let_the_worker_run(2);
     assert!(
         AMBILIGHT_FRAME_ATTEMPTS.load(Ordering::SeqCst) > 0,
         "wled-only ambilight must still attempt frame sends"
@@ -512,7 +507,7 @@ fn a_preview_only_test_pattern_never_writes_to_an_unconnected_port() {
     );
 
     assert_eq!(result.status.code, "AMBILIGHT_MODE_STARTED");
-    thread::sleep(Duration::from_millis(200));
+    let_the_worker_run(5);
     let writes = recorder.writes.lock().expect("writes lock").len();
     let mut cleanup_trace = None;
     stop_previous(&mut owner, &mut cleanup_trace);
@@ -612,7 +607,7 @@ fn ambilight_mode_attempts_to_send_at_least_one_frame() {
     let result = apply_mode_change(&mut owner, ApplyRequest::on_port(ambilight_mode(), "COM7"));
 
     assert_eq!(result.status.code, "AMBILIGHT_MODE_STARTED");
-    thread::sleep(Duration::from_millis(20));
+    let_the_worker_run(2);
     assert!(
         AMBILIGHT_CAPTURE_ATTEMPTS.load(Ordering::SeqCst) > 0,
         "ambilight mode should attempt at least one frame capture"
@@ -855,11 +850,6 @@ fn ambilight_mode_with_30_led_calibration_emits_per_led_usb_packet() {
 
     assert_eq!(result.status.code, "AMBILIGHT_MODE_STARTED");
 
-    // The worker's initial-frame send is synchronous. Brief grace period
-    // covers the worker thread's first loop iteration as a belt-and-braces
-    // measure, but the assertion below requires only the synchronous send.
-    thread::sleep(Duration::from_millis(50));
-
     let writes = recorder.writes.lock().expect("writes lock poisoned");
     assert!(
         !writes.is_empty(),
@@ -952,20 +942,14 @@ fn a_color_order_change_retunes_the_running_worker_in_place() {
     assert_eq!(result.mode.color_order, Some(LedColorOrder::Bgr));
 
     let seen = recorder.writes.lock().unwrap().len();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    let reached_the_wire = loop {
-        let reordered_frame = recorder.writes.lock().unwrap()[seen..]
+    wait_until("the running worker sends red in slot 2", || {
+        recorder.writes.lock().unwrap()[seen..]
             .iter()
             .any(|(_, packet)| {
                 let [r, _, b] = first_pixel(packet);
                 b > r
-            });
-        if reordered_frame || Instant::now() > deadline {
-            break reordered_frame;
-        }
-        thread::sleep(Duration::from_millis(20));
-    };
-    assert!(reached_the_wire, "the running worker sends red in slot 2");
+            })
+    });
 
     assert_eq!(
         apply_on(&mut owner, mode).status.code,
@@ -1033,7 +1017,7 @@ fn solid_writes_in_the_requested_color_order() {
 fn a_wled_sink_ignores_the_color_order() {
     let receiver = std::net::UdpSocket::bind("127.0.0.1:0").expect("bind receiver");
     receiver
-        .set_read_timeout(Some(Duration::from_secs(2)))
+        .set_read_timeout(Some(FAR_OFF))
         .expect("read timeout");
     let config = WledSinkConfig {
         ip: "127.0.0.1".parse().expect("valid IPv4"),
@@ -1086,20 +1070,10 @@ fn a_retune_after_the_driven_output_moved_restarts_the_worker_on_the_new_one() {
         owner.strips.mode_plan(),
         Some(&UsbOutputPlan::Serial("COM-B".to_string()))
     );
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while !recorder
-        .writes
-        .lock()
-        .unwrap()
-        .iter()
-        .any(|(port, _)| port == "COM-B")
-    {
-        assert!(
-            Instant::now() < deadline,
-            "the new worker never wrote to COM-B"
-        );
-        thread::sleep(Duration::from_millis(5));
-    }
+    wait_until("the new worker writes to COM-B", || {
+        let writes = recorder.writes.lock().unwrap();
+        writes.iter().any(|(port, _)| port == "COM-B")
+    });
     let _ = apply_on(&mut owner, LightingModeConfig::default());
 }
 
@@ -1160,14 +1134,9 @@ fn an_effect_drives_the_strip_and_retunes_in_place() {
         apply_effect(&mut owner, effect_mode(rainbow.clone())),
         "EFFECT_MODE_STARTED"
     );
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while recorder.writes.lock().unwrap().is_empty() {
-        assert!(
-            Instant::now() < deadline,
-            "the effect never reached the strip"
-        );
-        thread::sleep(Duration::from_millis(10));
-    }
+    wait_until("the effect reaches the strip", || {
+        !recorder.writes.lock().unwrap().is_empty()
+    });
     let live = Arc::clone(
         owner
             .ambilight_live

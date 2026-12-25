@@ -13,8 +13,7 @@ use super::outputs::{
     ApplyOutputsRequest, LightingOrigin,
 };
 use super::picture_press_tests::{
-    choose_outputs, given_back, play, previewing, screen_goes, start, strip_is_dark, wait_for_rest,
-    wait_in_the_queue,
+    choose_outputs, given_back, play, previewing, screen_goes, start, strip_is_dark,
 };
 use super::test_support::Rig;
 use super::tuning::ScenePlay;
@@ -176,16 +175,16 @@ fn end(rig: &Rig, end: End) {
         End::Locked => away_changes(rig, true),
         End::LockedAndBack => {
             away_changes(rig, true);
-            wait_for_rest(rig);
+            rig.wait_for_rest();
             away_changes(rig, false);
         }
         End::LockedForAMoment => {
             let state = rig.state();
             let turn = state.hold_transition_for_tests();
             away_changes(rig, true);
-            wait_in_the_queue(rig, 1);
+            rig.wait_in_the_queue(1);
             away_changes(rig, false);
-            wait_in_the_queue(rig, 2);
+            rig.wait_in_the_queue(2);
             drop(turn);
         }
         End::Quit => {
@@ -276,7 +275,7 @@ fn last_packet(rig: &Rig) -> Option<Vec<u8>> {
 
 /// The facts once nothing can change them any more.
 fn settled(rig: &Rig) -> Value {
-    wait_for_rest(rig);
+    rig.wait_for_rest();
     facts(rig)
 }
 

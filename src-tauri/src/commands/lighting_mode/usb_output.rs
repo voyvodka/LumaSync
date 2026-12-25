@@ -272,7 +272,7 @@ fn is_dead_session(error: &LedOutputError) -> bool {
 /// 500 ms leaves room for lost datagrams on Wi-Fi. The original Adalight sketch
 /// turns its strip off after 15 seconds, and a board that missed the last frame
 /// of a drag shows it with the next.
-const SOLID_HOLD_INTERVAL: Duration = Duration::from_millis(500);
+pub(super) const SOLID_HOLD_INTERVAL: Duration = Duration::from_millis(500);
 
 /// How long a hold leaves a port alone that it had to open. Every open resets the board, and one that hangs
 /// takes frames for some seconds, into the buffer of its driver, before a write fails again.
