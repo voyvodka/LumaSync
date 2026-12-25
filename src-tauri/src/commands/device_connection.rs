@@ -5,6 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use lights::driver::Usb;
+use lights::drivers::lumasync::BOARDS;
 use serde::Serialize;
 use serialport::{available_ports, SerialPortInfo, SerialPortType};
 
@@ -76,22 +78,10 @@ impl Asking {
 /// never on the IPC dispatcher thread. See docs/architecture/device-output.md.
 pub(crate) const BOOTLOADER_SETTLE_DELAY_MS: u64 = 2_000;
 
-/// Supported USB serial adapter VID:PID allowlist — read this constant,
-/// never hardcode elsewhere. See docs/architecture/device-output.md for why
-/// an unrecognized port is refused rather than opened.
-const SUPPORTED_USB_DEVICE_ALLOWLIST: &[(u16, u16)] = &[
-    // --- original v1.x entries ---
-    (0x1A86, 0x7523), // CH340 (WinChipHead)
-    (0x0403, 0x6001), // FTDI FT232R
-    (0x10C4, 0xEA60), // CP2102 (Silicon Labs)
-    (0x2341, 0x0043), // Arduino Uno R3+
-    (0x2341, 0x0001), // Arduino Uno (earlier USB ID)
-    // --- added after the first five ---
-    (0x067B, 0x2303), // PL2303 (Prolific Technology)
-    (0x1A86, 0x5523), // CH341 (WinChipHead)
-    (0x10C4, 0xEA70), // CP2105 (Silicon Labs)
-    (0x0403, 0x6014), // FT232H (FTDI Hi-Speed Single-Channel)
-];
+/// Supported USB serial adapter VID:PID allowlist: the driver crate's list, by the name the rest of the
+/// app and the documents know it. See docs/architecture/device-output.md for why an unrecognized port is
+/// refused rather than opened.
+const SUPPORTED_USB_DEVICE_ALLOWLIST: &[Usb] = BOARDS;
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1142,7 +1132,7 @@ fn handshake_verdict(
 fn is_supported_usb(vid: u16, pid: u16) -> bool {
     SUPPORTED_USB_DEVICE_ALLOWLIST
         .iter()
-        .any(|(allowed_vid, allowed_pid)| *allowed_vid == vid && *allowed_pid == pid)
+        .any(|allowed| allowed.vid == vid && allowed.pid == pid)
 }
 
 /// Returns `true` for paths that should be suppressed from enumeration on macOS

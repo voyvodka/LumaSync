@@ -2,17 +2,18 @@ use crate::driver::{ms, Card, Duration, Seek, Usb, Wire};
 use crate::kit::Kit;
 use crate::light::Rgbx8;
 
-/// The USB chips LumaSync's own firmware and Adalight sketches run behind.
-pub(super) const BOARDS: &[Usb] = &[
-    Usb::id(0x1A86, 0x7523),
-    Usb::id(0x0403, 0x6001),
-    Usb::id(0x10C4, 0xEA60),
-    Usb::id(0x2341, 0x0043),
-    Usb::id(0x2341, 0x0001),
-    Usb::id(0x067B, 0x2303),
-    Usb::id(0x1A86, 0x5523),
-    Usb::id(0x10C4, 0xEA70),
-    Usb::id(0x0403, 0x6014),
+/// The USB chips LumaSync's own firmware and Adalight sketches run behind, and all a serial port of the
+/// app may be (`SUPPORTED_USB_DEVICE_ALLOWLIST`): this is the one list.
+pub const BOARDS: &[Usb] = &[
+    Usb::id(0x1A86, 0x7523), // CH340 (WinChipHead)
+    Usb::id(0x0403, 0x6001), // FTDI FT232R
+    Usb::id(0x10C4, 0xEA60), // CP2102 (Silicon Labs)
+    Usb::id(0x2341, 0x0043), // Arduino Uno R3+
+    Usb::id(0x2341, 0x0001), // Arduino Uno (earlier USB ID)
+    Usb::id(0x067B, 0x2303), // PL2303 (Prolific Technology)
+    Usb::id(0x1A86, 0x5523), // CH341 (WinChipHead)
+    Usb::id(0x10C4, 0xEA70), // CP2105 (Silicon Labs)
+    Usb::id(0x0403, 0x6014), // FT232H (FTDI Hi-Speed Single-Channel)
 ];
 
 /// docs/architecture/serial-protocol.md.

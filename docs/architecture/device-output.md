@@ -12,7 +12,7 @@ decisions around it.
 ## Decisions
 
 **USB serial is gated by a 9-entry VID/PID allowlist.** `SUPPORTED_USB_DEVICE_ALLOWLIST` in
-`commands/device_connection.rs`: CH340, FTDI FT232R, CP2102, Arduino Uno R3+, Arduino Uno (early),
+`commands/device_connection.rs`, which is `BOARDS` of the driver crate (`crates/lights/src/drivers/lumasync.rs`): CH340, FTDI FT232R, CP2102, Arduino Uno R3+, Arduino Uno (early),
 PL2303, CH341, CP2105, FT232H. Every port is enumerated and returned with `isSupported` so the user
 can see what was found; connecting to anything outside the list is refused with `PORT_UNSUPPORTED`.
 
@@ -36,7 +36,7 @@ every attempted open, and script what the device answers.
 in sync, and the failure is silent: a device works in one code path and is rejected in another.
 The one mirror that exists, `SUPPORTED_CONTROLLER_IDS` in `device.ts`, is held to it entry by
 entry and in order by `verify:shell-contracts`, and `allowlist_has_nine_entries` pins the count —
-so adding a chip touches all three, and a half-done edit fails CI instead of a user.
+so adding a chip touches `BOARDS`, the mirror and that test, and a half-done edit fails CI instead of a user.
 
 **The serial link runs at 115,200 baud, 8N1, unless a faster one is picked — and on a long strip that, not
 the software, is the frame-rate ceiling.** 11 520 bytes/s against a `6 + N × bpp` frame

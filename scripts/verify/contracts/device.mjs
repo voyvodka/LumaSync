@@ -299,12 +299,19 @@ console.log("\n[ Persisted keys — shell_state.rs / led_strips.rs typed reads �
 }
 
 // ---------------------------------------------------------------------------
-// USB VID/PID allowlist parity. `SUPPORTED_CONTROLLER_IDS` already mirrors the
-// Rust allowlist with no consumer and nothing asserting agreement until now.
+// USB VID/PID allowlist parity. The list is the driver crate's; the app reads it from there, and
+// `SUPPORTED_CONTROLLER_IDS` mirrors it.
 // ---------------------------------------------------------------------------
 console.log("\n[ USB VID/PID allowlist — Rust ↔ device.ts parity ]");
-const rustAllowlistBlock = rustHealthSource.match(
-  /SUPPORTED_USB_DEVICE_ALLOWLIST[^=]*=\s*&\[([\s\S]*?)\n\];/
+const rustBoardsSource = readOrEmpty(
+  resolve(ROOT, "src-tauri/crates/lights/src/drivers/lumasync.rs"),
+  "rust lights/drivers/lumasync"
+);
+const rustAllowlistBlock = rustBoardsSource.match(/pub const BOARDS[^=]*=\s*&\[([\s\S]*?)\n\];/);
+check(
+  /const SUPPORTED_USB_DEVICE_ALLOWLIST: &\[Usb\] = BOARDS;/.test(rustHealthSource),
+  "the app's allowlist is the driver crate's list",
+  "ALLOWLIST COPIED: SUPPORTED_USB_DEVICE_ALLOWLIST is not `BOARDS` of crates/lights/src/drivers/lumasync.rs"
 );
 const tsAllowlistBlock = deviceSource.match(
   /SUPPORTED_CONTROLLER_IDS\s*=\s*\[([\s\S]*?)\n\]/
@@ -329,7 +336,7 @@ check(
 );
 check(
   rustVidPids.join(",") === tsVidPids.join(","),
-  "allowlist entries match Rust SUPPORTED_USB_DEVICE_ALLOWLIST in order",
+  "allowlist entries match Rust BOARDS in order",
   `ALLOWLIST DRIFT:\n     Rust: ${rustVidPids.join(" ")}\n     TS  : ${tsVidPids.join(" ")}`
 );
 
