@@ -108,15 +108,16 @@ export function ShortcutsRow() {
   const { t } = useTranslation();
   const platform = resolveKeybindPlatform();
   const zoom = zoomBadges(platform);
+  const printed = (caps: readonly string[]) => caps.map((cap) => (cap === "Ctrl" ? t("common:keys.ctrl") : cap));
   const items = [
     { id: "off", label: t("shell:keybind.modeOff"), keys: getKeybindDefinition(KEYBIND_ACTIONS.MODE_OFF, platform).badge },
     { id: "ambilight", label: t("shell:keybind.modeAmbilight"), keys: getKeybindDefinition(KEYBIND_ACTIONS.MODE_AMBILIGHT, platform).badge },
     { id: "solid", label: t("shell:keybind.modeSolid"), keys: getKeybindDefinition(KEYBIND_ACTIONS.MODE_SOLID, platform).badge },
     { id: "effect", label: t("shell:keybind.modeEffect"), keys: getKeybindDefinition(KEYBIND_ACTIONS.MODE_EFFECT, platform).badge },
-    { id: "settings", label: t("shell:keybind.openSettings"), keys: getKeybindDefinition(KEYBIND_ACTIONS.OPEN_SETTINGS, platform).badge },
-    { id: "zoom-in", label: t("settings:help.shortcuts.zoomIn"), keys: zoom.in },
-    { id: "zoom-out", label: t("settings:help.shortcuts.zoomOut"), keys: zoom.out },
-    { id: "zoom-reset", label: t("settings:help.shortcuts.zoomReset"), keys: zoom.reset },
+    { id: "settings", label: t("shell:keybind.openSettings"), keys: printed(getKeybindDefinition(KEYBIND_ACTIONS.OPEN_SETTINGS, platform).badge) },
+    { id: "zoom-in", label: t("settings:help.shortcuts.zoomIn"), keys: printed(zoom.in) },
+    { id: "zoom-out", label: t("settings:help.shortcuts.zoomOut"), keys: printed(zoom.out) },
+    { id: "zoom-reset", label: t("settings:help.shortcuts.zoomReset"), keys: printed(zoom.reset) },
   ];
   // A list, not a setting: it floats over the page when asked for rather than lengthening it.
   const [open, setOpen] = useState(false);

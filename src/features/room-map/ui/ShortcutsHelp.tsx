@@ -27,8 +27,8 @@ export function ShortcutsHelp({ buttonClassName, from = EDIT_STAGES.ROOM }: { bu
   const anchorRef = useRef<HTMLButtonElement | null>(null);
   const id = useId();
 
-  const mod = IS_MAC ? "⌘" : "Ctrl";
-  const shift = IS_MAC ? "⇧" : "Shift";
+  const mod = IS_MAC ? "⌘" : t("common:keys.ctrl");
+  const shift = IS_MAC ? "⇧" : t("common:keys.shift");
   const alt = IS_MAC ? "⌥" : "Alt";
   const arrows = t("roomMap:shortcuts.keys.arrows");
   const drag = t("roomMap:shortcuts.keys.drag");
