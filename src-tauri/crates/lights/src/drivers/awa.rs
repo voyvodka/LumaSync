@@ -38,6 +38,9 @@ impl Kit for Awa {
         },
     });
 
+    /// It is built to take the next frame while it shows one.
+    const DEAF: bool = false;
+
     /// Adalight's head with a `w`, and three sums over the colours. The firmware for strips with white
     /// LEDs works out the white by itself, from the same three bytes.
     fn pack(light: &[Rgbx8], _: f32, out: &mut Vec<u8>) {

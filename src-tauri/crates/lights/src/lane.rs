@@ -255,6 +255,8 @@ impl<D: Driver> Lane<D> {
             self.free_at = now + self.pace.gap;
             self.early_at = self.free_at;
         }
+        // What the device is busy with begins when it has all of it.
+        self.rest_from(now);
     }
 
     fn rest_from(&mut self, now: Duration) {

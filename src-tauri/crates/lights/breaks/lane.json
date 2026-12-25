@@ -180,5 +180,12 @@
     "find": "plain.max(last + gap + DUE_GRACE)",
     "put": "plain.max(last)",
     "test": "lane"
+  },
+  {
+    "rule": "a busy device is counted from the end of the write",
+    "file": "src/lane.rs",
+    "find": "        // What the device is busy with begins when it has all of it.\n        self.rest_from(now);\n",
+    "put": "",
+    "test": "adalight"
   }
 ]

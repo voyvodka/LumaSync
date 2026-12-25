@@ -1,10 +1,7 @@
 mod today;
 
-use std::sync::atomic::AtomicU8;
-
 use lights::driver::*;
 use lights::drivers::wled::Wled;
-use lights::lane::{Lane, Picture};
 use lights::shape::CountFrom;
 use lights::sim::*;
 use serde_json::{json, Value};
@@ -97,52 +94,8 @@ fn it_conforms() {
 }
 
 #[test]
-fn the_reference_is_what_the_app_sends() {
-    today::is_what_the_app_sends();
-}
-
-fn colours(count: usize, frame: usize) -> Vec<[u8; 3]> {
-    (0..count)
-        .map(|led| [led + frame, led * 3 + frame, led * 7].map(|v| (v % 256) as u8))
-        .collect()
-}
-
-#[test]
 fn its_bytes_are_the_ones_of_today() {
-    for realtime in [false, true] {
-        for count in [1, 3, 164, 480, 481, 489, 490, 491, 1000, 1500] {
-            let setup = Setup {
-                zones: Some(count as u16),
-                variant: realtime.then_some(Variant::Drgb),
-                ..Setup::default()
-            };
-            let look = Wled::look(&mut World::new(Panel::new()), &setup).unwrap();
-            let mut lane = Lane::<Wled>::new(look, 0, ms(0));
-            let (sequence, mut buffer) = (AtomicU8::new(1), vec![]);
-            // Enough for the number to go round more than once.
-            for frame in 0..40 {
-                let colours = colours(count, frame);
-                let mut expected: Vec<Vec<u8>> = vec![];
-                let keep = |_: usize, _: usize, bytes: &[u8]| {
-                    expected.push(bytes.to_vec());
-                    Ok::<(), String>(())
-                };
-                if realtime {
-                    today::for_each_realtime_packet(&colours, &mut buffer, keep).unwrap();
-                } else {
-                    today::for_each_ddp_packet(&colours, &sequence, &mut buffer, keep).unwrap();
-                }
-                let light: Vec<[f32; 3]> = colours
-                    .iter()
-                    .map(|rgb| rgb.map(|v| f32::from(v) / 255.0))
-                    .collect();
-                let now = secs(frame as u64);
-                lane.post(&Picture::drawn(&light), now);
-                let sent = lane.step(now).0.packets();
-                assert_eq!(sent, expected, "{count} LEDs, realtime {realtime}");
-            }
-        }
-    }
+    today::is_what_the_app_sends::<Wled, _>(include_str!("today/wled.txt"), Panel::new);
 }
 
 /// As soon as the strip has shown the last frame, but never faster than WLED takes them, and never

@@ -1,208 +1,148 @@
-//! The app's own encoders as they stand, to compare bytes with: WLED from `wled_sink.rs`, the strips
-//! from `led_output/`. `the_reference_is_what_the_app_sends` holds every function here to the app's
-//! source, so a change there shows up here.
+//! The frames the app's own strips are sent, from the files beside this one, which the app writes and is
+//! held to itself (`led_output/driver_frames_tests.rs`). `HEAD` there says what a line means.
 #![allow(dead_code)]
-use std::sync::atomic::{AtomicU8, Ordering};
-use std::time::Duration;
+use lights::driver::*;
+use lights::lane::{Lane, Picture};
+use lights::rounding::Rounding;
+use lights::sim::{Fake, World};
 
-/// Stands in for the app's colour corrections, which come before the bytes: only the order is left.
-pub struct EncoderPlan {
-    pub order: [usize; 3],
+struct Shown {
+    light: Vec<[f32; 3]>,
+    packets: Vec<Vec<u8>>,
 }
 
-impl EncoderPlan {
-    fn wire_rgb(&self, rgb: [u8; 3]) -> [u8; 3] {
-        self.order.map(|channel| rgb[channel])
-    }
+/// One strip and what it was sent, picture after picture.
+struct Strip {
+    says: String,
+    setup: Setup,
+    level: f32,
+    rounding: Rounding,
+    shown: Vec<Shown>,
 }
 
-/// Every function below, word for word.
-pub fn is_what_the_app_sends() {
-    let own = include_str!("mod.rs").replace("\r\n", "\n");
-    let app = [
-        include_str!("../../../../src/commands/wled_sink.rs"),
-        include_str!("../../../../src/commands/led_output/encode.rs"),
-        include_str!("../../../../src/commands/led_output/correction.rs"),
-        include_str!("../../../../src/commands/led_output/wire.rs"),
-        include_str!("../../../../src/commands/led_output/serial.rs"),
-    ];
-    let app = app.join("\n").replace("\r\n", "\n");
-    let (_, copied) = own.split_once("// ---- copied\n").unwrap();
-    // The app keeps some of them to itself, so what stands before `fn` may differ.
-    let functions = copied
-        .split("\nfn ")
-        .flat_map(|part| part.split("\npub fn "));
-    for function in functions.skip(1) {
-        let whole = function.split_inclusive("\n}\n").next().unwrap();
-        assert!(
-            app.contains(&format!("fn {whole}")),
-            "changed in the app: fn {whole}"
-        );
-    }
-}
-
-// ---- copied
-const DDP_FLAGS_VERSION_1: u8 = 0x40;
-const DDP_FLAG_PUSH: u8 = 0x01;
-const DDP_TYPE: u8 = 0x01;
-const DDP_DATA_TYPE: u8 = 0x01;
-const DDP_HEADER_LEN: usize = 10;
-const DDP_MAX_PAYLOAD_BYTES: usize = 1440;
-const REALTIME_PROTO_DRGB: u8 = 2;
-const REALTIME_PROTO_DNRGB: u8 = 4;
-const REALTIME_TIMEOUT_SEC: u8 = 2;
-const DRGB_MAX_LEDS: usize = 490;
-const DNRGB_MAX_LEDS_PER_PACKET: usize = 489;
-const DNRGB_MAX_ADDRESSABLE_LEDS: usize = u16::MAX as usize + 1;
-const WRITER_PACING_MARGIN_PERCENT: u32 = 2;
-const SERIAL_LINK_BYTES_PER_SEC: usize = 11_520;
-
-fn next_ddp_sequence(counter: &AtomicU8) -> u8 {
-    let into_range = |value: u8| value.wrapping_sub(1) % 15 + 1;
-    let used = counter
-        .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
-            Some(into_range(value) % 15 + 1)
-        })
-        .unwrap_or(1);
-    into_range(used)
-}
-
-fn push_rgb(packet: &mut Vec<u8>, colors: &[[u8; 3]]) {
-    for &[r, g, b] in colors {
-        packet.extend_from_slice(&[r, g, b]);
-    }
-}
-
-pub fn for_each_ddp_packet<E>(
-    colors: &[[u8; 3]],
-    sequence: &AtomicU8,
-    packet: &mut Vec<u8>,
-    mut emit: impl FnMut(usize, usize, &[u8]) -> Result<(), E>,
-) -> Result<(), E> {
-    let leds_per_chunk = DDP_MAX_PAYLOAD_BYTES / 3;
-    // An empty frame is still one (empty) datagram.
-    let total = colors.len().div_ceil(leds_per_chunk).max(1);
-    for index in 0..total {
-        let start = (index * leds_per_chunk).min(colors.len());
-        let chunk = &colors[start..(start + leds_per_chunk).min(colors.len())];
-        let payload_len = chunk.len() * 3;
-        let byte_offset = (index * leds_per_chunk * 3) as u32;
-        let flags = if index == total - 1 {
-            DDP_FLAGS_VERSION_1 | DDP_FLAG_PUSH
-        } else {
-            DDP_FLAGS_VERSION_1
+impl Strip {
+    fn of(says: &str) -> Self {
+        let mut strip = Self {
+            says: says.to_owned(),
+            setup: Setup::default(),
+            level: 1.0,
+            rounding: Rounding::Drawn,
+            shown: vec![],
         };
-        packet.clear();
-        packet.reserve(DDP_HEADER_LEN + payload_len);
-        packet.extend_from_slice(&[flags, next_ddp_sequence(sequence), DDP_TYPE, DDP_DATA_TYPE]);
-        packet.extend_from_slice(&byte_offset.to_be_bytes());
-        // Chunking caps this at DDP_MAX_PAYLOAD_BYTES, so the u16 the old
-        // encoder cast blindly can no longer wrap past 21 845 LEDs.
-        packet.extend_from_slice(&(payload_len as u16).to_be_bytes());
-        push_rgb(packet, chunk);
-        emit(index, total, packet)?;
+        for (name, value) in says.split(' ').filter_map(|word| word.split_once('=')) {
+            match (name, value) {
+                ("rounding", "shared") => strip.rounding = Rounding::Shared,
+                ("rounding", "alone") => strip.rounding = Rounding::Alone,
+                ("rounding", "drawn") | ("white", "") | ("format", "ddp") => {}
+                ("format", "drgb") => strip.setup.variant = Some(Variant::Drgb),
+                ("level", level) => strip.level = level.parse().unwrap(),
+                ("white", tone) => {
+                    let tone: Vec<f32> = tone.split(',').map(|v| v.parse().unwrap()).collect();
+                    strip.setup.white = Some(tone.try_into().unwrap());
+                }
+                ("order", order) => {
+                    let order: Vec<usize> = order.bytes().map(|b| usize::from(b - b'0')).collect();
+                    strip.setup.order = Some(order.try_into().unwrap());
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        strip
     }
-    Ok(())
 }
 
-pub fn for_each_realtime_packet(
-    colors: &[[u8; 3]],
-    packet: &mut Vec<u8>,
-    mut emit: impl FnMut(usize, usize, &[u8]) -> Result<(), String>,
-) -> Result<(), String> {
-    if colors.len() > DNRGB_MAX_ADDRESSABLE_LEDS {
-        return Err(format!(
-            "WLED_FRAME_TOO_LONG: {} LEDs exceeds the {DNRGB_MAX_ADDRESSABLE_LEDS}-LED DNRGB address space; use the ddp protocol",
-            colors.len()
-        ));
+fn hex(text: &str) -> Vec<u8> {
+    let digits = text.as_bytes().chunks(2);
+    digits
+        .map(|two| u8::from_str_radix(std::str::from_utf8(two).unwrap(), 16).unwrap())
+        .collect()
+}
+
+fn strips(file: &str) -> Vec<Strip> {
+    let mut strips: Vec<Strip> = vec![];
+    for line in file.lines() {
+        let (word, text) = line.split_once(' ').unwrap();
+        let light = match word {
+            "strip" => {
+                strips.push(Strip::of(text));
+                continue;
+            }
+            "sent" => {
+                let shown = &mut strips.last_mut().unwrap().shown;
+                shown.last_mut().unwrap().packets.push(hex(text));
+                continue;
+            }
+            "light" => hex(text)
+                .chunks(12)
+                .map(|led| {
+                    let float = |at: usize| f32::from_be_bytes(led[at..at + 4].try_into().unwrap());
+                    [float(0), float(4), float(8)]
+                })
+                .collect(),
+            "on" => text
+                .bytes()
+                .map(|lit| [1, 2, 4].map(|channel| f32::from(u8::from((lit - b'0') & channel > 0))))
+                .collect(),
+            "#" | "pace" => continue,
+            other => panic!("{other}"),
+        };
+        let packets = vec![];
+        strips
+            .last_mut()
+            .unwrap()
+            .shown
+            .push(Shown { light, packets });
     }
+    strips
+}
 
-    if colors.len() <= DRGB_MAX_LEDS {
-        packet.clear();
-        packet.extend_from_slice(&[REALTIME_PROTO_DRGB, REALTIME_TIMEOUT_SEC]);
-        push_rgb(packet, colors);
-        return emit(0, 1, packet);
+/// The driver sends every strip of `file` what the app sends it, bit for bit.
+pub fn is_what_the_app_sends<D: Driver, F: Fake>(file: &str, fake: impl Fn() -> F) {
+    let strips = strips(file);
+    assert!(strips.len() > 5);
+    for strip in strips {
+        let setup = Setup {
+            zones: Some(strip.shown[0].light.len() as u16),
+            ..strip.setup
+        };
+        let look = D::look(&mut World::new(fake()), &setup).unwrap();
+        let mut lane = Lane::<D>::new(look, 0, ms(0));
+        for (at, shown) in strip.shown.iter().enumerate() {
+            let now = secs(at as u64);
+            let picture = Picture {
+                level: strip.level,
+                rounding: strip.rounding,
+                ..Picture::drawn(&shown.light)
+            };
+            lane.post(&picture, now);
+            let sent = lane.step(now).0.packets();
+            assert_eq!(sent, shown.packets, "{}, picture {at}", strip.says);
+        }
     }
+}
 
-    let total = colors.len().div_ceil(DNRGB_MAX_LEDS_PER_PACKET);
-    for (index, chunk) in colors.chunks(DNRGB_MAX_LEDS_PER_PACKET).enumerate() {
-        let start_led = (index * DNRGB_MAX_LEDS_PER_PACKET) as u16;
-        packet.clear();
-        packet.extend_from_slice(&[REALTIME_PROTO_DNRGB, REALTIME_TIMEOUT_SEC]);
-        packet.extend_from_slice(&start_led.to_be_bytes());
-        push_rgb(packet, chunk);
-        emit(index, total, packet)?;
+/// What the app keeps between two frames, and how long after one its board is deaf.
+pub fn is_the_apps_pace<D: Driver, F: Fake>(file: &str, fake: impl Fn() -> F) {
+    let paces = file.lines().filter_map(|line| line.strip_prefix("pace "));
+    let mut count = 0;
+    for pace in paces {
+        let numbers: Vec<u64> = pace.split(' ').map(|n| n.parse().unwrap()).collect();
+        let [baud, leds, bytes, gap, shows] = numbers[..] else {
+            panic!("{pace}");
+        };
+        let setup = Setup {
+            zones: Some(leds as u16),
+            baud: Some(baud as u32),
+            ..Setup::default()
+        };
+        let look = D::look(&mut World::new(fake()), &setup).unwrap();
+        assert_eq!(look.pace.gap, Duration::from_nanos(gap), "{pace}");
+        let mut lane = Lane::<D>::new(look, 0, ms(0));
+        lane.post(&Picture::drawn(&vec![[1.0; 3]; leds as usize]), ms(0));
+        let out = lane.step(ms(0)).0;
+        assert_eq!(out.packets()[0].len() as u64, bytes);
+        assert_eq!(out.rests(), Duration::from_nanos(shows), "{pace}");
+        count += 1;
     }
-    Ok(())
-}
-
-pub fn lumasync_v1_frame<const N: usize>(
-    brightness: f32,
-    rgb_triplets: &[[u8; 3]],
-    wire_pixel: impl Fn([u8; 3]) -> [u8; N],
-) -> Vec<u8> {
-    let clamped_brightness = (brightness.clamp(0.0, 1.0) * 255.0).floor() as u8;
-    let led_count = u16::try_from(rgb_triplets.len()).unwrap_or(u16::MAX);
-
-    let mut packet = Vec::with_capacity(2 + 1 + 2 + (rgb_triplets.len() * N) + 1);
-    packet.push(0xAA);
-    packet.push(0x55);
-    packet.push(clamped_brightness);
-    packet.extend_from_slice(&led_count.to_le_bytes());
-
-    for &pixel in rgb_triplets {
-        packet.extend_from_slice(&wire_pixel(pixel));
-    }
-
-    let checksum = packet.iter().fold(0_u8, |acc, byte| acc ^ byte);
-    packet.push(checksum);
-    packet
-}
-
-pub fn extract_rgbw(corrected_rgb: [u8; 3]) -> [u8; 4] {
-    let [r, g, b] = corrected_rgb;
-    let w = r.min(g).min(b);
-    [r - w, g - w, b - w, w]
-}
-
-pub fn encode_adalight_packet(
-    brightness: f32,
-    rgb_triplets: &[[u8; 3]],
-    plan: &EncoderPlan,
-) -> Vec<u8> {
-    let brightness = brightness.clamp(0.0, 1.0);
-    let count = rgb_triplets.len();
-    let count_minus_one = u16::try_from(count.saturating_sub(1)).unwrap_or(u16::MAX);
-    let hi = (count_minus_one >> 8) as u8;
-    let lo = (count_minus_one & 0xFF) as u8;
-    let header_checksum = hi ^ lo ^ 0x55;
-
-    let mut packet = Vec::with_capacity(6 + count * 3);
-    // "Ada" magic
-    packet.push(0x41);
-    packet.push(0x64);
-    packet.push(0x61);
-    packet.push(hi);
-    packet.push(lo);
-    packet.push(header_checksum);
-
-    for &pixel in rgb_triplets {
-        packet.extend_from_slice(&scale_brightness(plan.wire_rgb(pixel), brightness));
-    }
-
-    packet
-}
-
-fn scale_brightness(pixel: [u8; 3], brightness: f32) -> [u8; 3] {
-    pixel.map(|v| (v as f32 * brightness).round().clamp(0.0, 255.0) as u8)
-}
-
-fn wire_duration(bytes: usize) -> std::time::Duration {
-    std::time::Duration::from_nanos(
-        (bytes as u64).saturating_mul(1_000_000_000) / SERIAL_LINK_BYTES_PER_SEC as u64,
-    )
-}
-
-pub fn link_pacing(packet_len: usize) -> Duration {
-    wire_duration(packet_len) * (100 + WRITER_PACING_MARGIN_PERCENT) / 100
+    assert!(count >= 4);
 }

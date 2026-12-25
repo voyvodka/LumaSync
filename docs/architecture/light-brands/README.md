@@ -1,9 +1,10 @@
 # Light brands
 
 The crate `src-tauri/crates/lights`: one driver per brand, the machinery they share, and the checks
-each has to pass. **The app does not use it yet.** USB strips, WLED and Hue still run through the code
-described in [`device-output.md`](../device-output.md) and [`hue.md`](../hue.md); this note is about
-the crate alone.
+each has to pass. **The app drives no light with it yet.** USB strips, WLED and Hue still run through the code
+described in [`device-output.md`](../device-output.md) and [`hue.md`](../hue.md). Three things those take
+from here already, so that they exist once: the rounding (`src/rounding.rs`), what a cable and a board need
+for a frame, and the USB ids a serial port may have (`BOARDS`).
 
 ## How it is cut
 
@@ -16,6 +17,7 @@ the crate alone.
 | `src/lane.rs` | Sending: pace, repeats, answers, silence |
 | `src/life.rs` | Opening, trying again, leaving, and what is still owed |
 | `src/light.rs`, `src/shape.rs` | Colours as they go on the wire; zones and where they are |
+| `src/rounding.rs` | From light to bytes, for the brands and for the app's own strips |
 | `src/framing.rs` | Cuts a TCP stream into messages |
 | `src/bytes.rs` | What several protocols do to bytes |
 | `src/sim.rs`, `src/checks.rs` | A light and its app in virtual time; what every driver has to do. Only in tests |
@@ -79,6 +81,18 @@ a second: a Yeelight lamp takes sixty questions a minute.
 - **A gap is a floor or a rate.** A cable or a protocol limit is a floor. A Wi-Fi light has a rate: when
   the thread wakes late the next slot keeps its place, up to a quarter of the gap closer. With a floor
   every late wake would push all later ones.
+- **A new picture may go ahead of the beat.** The app's worker sends one it has just got before its turn
+  (`output-timing.md`), and says so in `Picture::ahead`. With `Pace::closest` it leaves that soon after the
+  last frame, and the beat starts again from it. Held back to the gap instead, a WLED strip of 300 LEDs got 62
+  packets a second instead of 67, and a new picture waited 21 ms instead of 10 in the 95th percentile. Only
+  WLED names a `closest`; for every other light nobody has measured one, and `None` is the gap. A step of a
+  glide is never marked, so an early frame comes at most as often as a picture does.
+- Behind such a worker a repeat waits 7 ms longer than its gap: the worker's next picture comes a gap after the
+  last and up to a few milliseconds late, and a repeat just before it would take its place.
+- **A gap on a cable is the wire's time, and above 115,200 baud the board's too:** 30 µs an LED and 0.3 ms, in
+  which a board that drives the strip by software hears nothing (`board_time`, `device-output.md`). The kit
+  says the same time as `Out::rest`, because a write that took longer than the wire leaves the board that much
+  later. `Kit::DEAF` is `false` for a firmware that listens meanwhile.
 - `in_flight` is how many frames may wait for their answer. A newer answer settles the older ones, and
   the waiting picture leaves at once. Counts are eight bits and compared as a circle.
 - **With one in flight a question counts too:** it waits for the answer to a frame, and the next frame for the
@@ -97,12 +111,18 @@ a second: a Yeelight lamp takes sixty questions a minute.
 ## Colour
 
 The driver names a wire colour (`Rgb8`, `Rgbx8`, `Hsbk`) and a `Profile`; the lane makes the values. A
-driver cannot build one, so nothing is corrected twice. `Profile::supply` dims a whole picture that would
+driver cannot build one, so nothing is corrected twice. **It rounds as the app's own strips do, with the same
+code:** eight neighbours share a step, a byte is held against noise, and a dark colour is one decision
+([`picture-quality.md`](../picture-quality.md), "One rounding, at the end"). Whoever posts a picture says how:
+`Shared` for a strip or a wall of panels, `Alone` for a bulb, `Drawn` for a test. A device with a curve is
+rounded in the steps of its curve, and LIFX's 16 bits need none of it. `Profile::supply` dims a whole picture that would
 draw more than the light's supply carries: headers on a motherboard, a USB dock.
 
 `Rgbx8` has a fourth byte when the strip has white LEDs. **White is taken out of the light, before the
-curve.** A device that corrects its colours corrects each of the four by itself, and there they add up. On a
-linear device it is taken out of the bytes, which is the same and adds up exactly.
+curve.** A device that corrects its colours corrects each of the four by itself, and there they add up.
+`Setup::white` is the light that LED makes at full: `NEUTRAL`, or a warm or cool tone, and then it takes over as
+much of its own colour as the light holds. A drawn picture on a linear device with a neutral one has it taken
+out of the bytes, which adds up exactly.
 
 ## What the app's side has to keep
 
@@ -151,7 +171,7 @@ linear device it is taken out of the bytes, which is the same and adds up exactl
   lit ones speaks for a whole board. `Lane::held` gets the same list before the first picture and at each
   change, also when a part goes dark or its cable or program stops it.
 - `Out::rests` is how long the device is busy with what was just sent. No light of the connection writes
-  before that is over, counted from the last write.
+  before that is over, counted from the end of the last write; `Lane::wrote` tells the lane when that was.
 - `Setup::usb` is the vendor id, product id and serial number of the port or HID device that was opened.
 - `Usb::product` is the name the device itself gives over USB. On Windows that is the property
   `DEVPKEY_Device_BusReportedDeviceDesc`; the `product` of the `serialport` crate holds the friendly name
@@ -273,8 +293,11 @@ node scripts/verify/light-rules.mjs [core|lane|life|<brand>]
 The last one breaks each rule listed under `breaks/` on a copy of the crate and expects a test, or
 clippy, to fail. Run it after changing the core or a driver; it is not part of CI.
 
-WLED and the strips are also compared with the app's present encoders, byte for byte.
-`tests/today/mod.rs` holds a copy of those, and a test holds the copy to the app's source.
+WLED and the strips are also compared with what the app sends, bit for bit: three files in `tests/today` hold
+light and the packets the app's encoders make of it, with every rounding, white tone and packet length, and
+the pace of a cable at every speed. **The app is held to the same files** by
+`the_drivers_are_held_to_what_the_app_sends` (`led_output/driver_frames_tests.rs`), so neither side changes a
+byte alone. After a wanted change `cargo test --lib write_the_drivers_frames -- --ignored` writes them.
 
 ## The brands
 

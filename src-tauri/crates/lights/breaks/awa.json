@@ -26,5 +26,12 @@
     "find": "text == b\"Awa driver\"",
     "put": "text.starts_with(b\"Awa\")",
     "test": "awa"
+  },
+  {
+    "rule": "a board that listens while it shows keeps the cable's pace",
+    "file": "src/drivers/awa.rs",
+    "find": "const DEAF: bool = false;",
+    "put": "const DEAF: bool = true;",
+    "test": "awa"
   }
 ]

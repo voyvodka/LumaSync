@@ -2,7 +2,7 @@
   {
     "rule": "a cable knows its wire time",
     "file": "src/kit.rs",
-    "find": "gap: wire_time(packet.len(), setup.baud.unwrap_or(baud)),",
+    "find": "gap: wire_time(packet.len(), baud) + deaf,",
     "put": "gap: ms(1),",
     "test": "lumasync"
   },
@@ -117,5 +117,26 @@
     "find": "(light[c] - w * tone[c]).max(0.0)",
     "put": "(light[c] - w).max(0.0)",
     "test": "light"
+  },
+  {
+    "rule": "a board has time to show a frame above the default speed",
+    "file": "src/kit.rs",
+    "find": "gap: wire_time(packet.len(), baud) + deaf,",
+    "put": "gap: wire_time(packet.len(), baud),",
+    "test": "adalight"
+  },
+  {
+    "rule": "at the default speed a frame follows the last one at once",
+    "file": "src/kit.rs",
+    "find": "if baud <= DEFAULT_BAUD {",
+    "put": "if baud < DEFAULT_BAUD {",
+    "test": "lumasync"
+  },
+  {
+    "rule": "a board is left alone until it has shown the frame it was slow to take",
+    "file": "src/kit.rs",
+    "find": "        out.rest(*deaf);\n",
+    "put": "",
+    "test": "adalight"
   }
 ]

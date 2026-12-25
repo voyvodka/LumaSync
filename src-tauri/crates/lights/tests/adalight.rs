@@ -41,29 +41,38 @@ fn it_conforms() {
     conform::<Serial<Adalight>, _>(|| Strip(vec![[0; 3]; 5]), &setup(5));
 }
 
+const TODAY: &str = include_str!("today/adalight.txt");
+
 #[test]
 fn its_bytes_are_the_ones_of_today() {
-    for count in [1, 60, 164, 256, 257, 300] {
-        for order in [[0, 1, 2], [1, 0, 2], [2, 0, 1]] {
-            let colours: Vec<[u8; 3]> = (0..count)
-                .map(|led| [led, led * 3, led * 7].map(|v| (v % 256) as u8))
-                .collect();
-            let setup = Setup {
-                order: Some(order),
-                ..setup(count)
-            };
-            let sent = |level| {
-                first_frame::<Serial<Adalight>, _>(Strip(vec![]), &setup, &colours, level).remove(0)
-            };
-            let plan = today::EncoderPlan { order };
-            for level in [0.0, 1.0] {
-                let expected = today::encode_adalight_packet(level, &colours, &plan);
-                assert_eq!(sent(level), expected);
-            }
-            // The brightness is in the light before it is rounded, so a half may fall the other way.
-            let half = today::encode_adalight_packet(0.5, &colours, &plan);
-            let apart = sent(0.5).iter().zip(half).map(|(a, b)| a.abs_diff(b)).max();
-            assert!(apart <= Some(1), "{apart:?}");
+    today::is_what_the_app_sends::<Serial<Adalight>, _>(TODAY, || Strip(vec![]));
+}
+
+#[test]
+fn its_pace_is_the_one_of_today_at_every_speed() {
+    today::is_the_apps_pace::<Serial<Adalight>, _>(TODAY, || Strip(vec![]));
+}
+
+/// The system takes a frame only when the wire has, and later than the speed says. A board above the
+/// default speed is deaf until it has shown it, counted from there.
+#[test]
+fn a_board_is_not_spoken_to_while_it_shows_a_frame() {
+    for (baud, shows) in [(500_000, Duration::from_micros(5220)), (115_200, ms(0))] {
+        let setup = Setup {
+            baud: Some(baud),
+            ..setup(164)
+        };
+        let mut world = World::new(Strip(vec![[0; 3]; 164]));
+        let mut opened = open::<Serial<Adalight>, _>(&mut world, &setup).unwrap();
+        world.write_time = opened.pace.gap + ms(1);
+        let written = world.write_time;
+        world.stream(&mut opened.lane, secs(5), |now| {
+            Some(picture(164, now.as_millis() as usize / 8).0)
+        });
+        let sent = &world.sent;
+        assert!(sent.len() > 90, "{} in 5 s", sent.len());
+        for pair in sent.windows(2) {
+            assert!(pair[1].0 >= pair[0].0 + written + shows, "{baud}: {pair:?}");
         }
     }
 }

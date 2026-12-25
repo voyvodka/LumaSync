@@ -18,6 +18,9 @@ pub trait Kit: Send + Sync + 'static {
     const LEVEL_APART: bool = false;
     /// The framing can carry a white LED per pixel.
     const WHITE: bool = false;
+    /// Its board hands the LEDs their colours by itself and hears nothing meanwhile. `false`: a chip does
+    /// that for it.
+    const DEAF: bool = true;
     /// The highest colour byte: 254 where 255 ends a frame.
     const TOP: u8 = 255;
 
@@ -43,21 +46,42 @@ pub struct Said {
 /// The [`Driver`] of a [`Kit`].
 pub struct Serial<K>(PhantomData<K>);
 
+/// The speed of a board nobody has built for another one.
+pub const DEFAULT_BAUD: u32 = 115_200;
+
 /// One WS2812B or SK6812 LED takes this long to be told its colour, and a controller hands them over
 /// one by one.
 pub const SHOWS_A_LED_IN: Duration = Duration::from_micros(30);
+/// How long the strip's line rests before the LEDs take the colours over.
+const LATCH: Duration = Duration::from_micros(300);
 
-/// How long the cable is busy with this many bytes, at ten bits a byte. 2 % more, so that an adapter
-/// that clocks a little slow builds no backlog.
+/// What this many bytes take on the cable, at ten bits a byte.
+pub fn on_the_wire(bytes: usize, baud: u32) -> Duration {
+    let a_second = u64::from(baud / 10).max(1);
+    Duration::from_nanos((bytes as u64).saturating_mul(1_000_000_000) / a_second)
+}
+
+/// How long the cable is taken as busy with them: 2 % more, so that an adapter that clocks a little
+/// slow builds no backlog.
 pub fn wire_time(bytes: usize, baud: u32) -> Duration {
-    let nanos = (bytes as u64).saturating_mul(10_000_000_000) / u64::from(baud.max(1));
-    Duration::from_nanos(nanos) * 102 / 100
+    on_the_wire(bytes, baud) * 102 / 100
+}
+
+/// How long a board shows a frame of this many LEDs. One that drives the strip by software hears nothing
+/// meanwhile, and what arrives is lost. Counted above the default speed alone, whose frames always
+/// went back to back.
+pub fn board_time(leds: usize, baud: u32) -> Duration {
+    if baud <= DEFAULT_BAUD {
+        return Duration::ZERO;
+    }
+    SHOWS_A_LED_IN * u32::try_from(leds).unwrap_or(u32::MAX) + LATCH
 }
 
 impl<K: Kit> Driver for Serial<K> {
     const CARD: Card = K::CARD;
     type Light = Rgbx8;
-    type Session = ();
+    /// How long the board is deaf after a frame.
+    type Session = Duration;
 
     fn met(answer: &[u8]) -> Option<Met> {
         let said = (K::HELLO?.read)(answer)?;
@@ -67,7 +91,7 @@ impl<K: Kit> Driver for Serial<K> {
         })
     }
 
-    fn look(link: &mut dyn Link, setup: &Setup) -> Outcome<Look<()>> {
+    fn look(link: &mut dyn Link, setup: &Setup) -> Outcome<Look<Duration>> {
         let Wire::Serial { baud } = K::CARD.wire else {
             return Err(Trouble::Unsupported);
         };
@@ -86,6 +110,12 @@ impl<K: Kit> Driver for Serial<K> {
         let mut packet = Vec::new();
         let dark = vec![Rgbx8::dark(white_led.is_some()); usize::from(zones)];
         K::pack(&dark, 1.0, &mut packet);
+        let baud = setup.baud.unwrap_or(baud);
+        let deaf = if K::DEAF {
+            board_time(usize::from(zones), baud)
+        } else {
+            Duration::ZERO
+        };
         Ok(Look {
             met: said.map(|said| Met {
                 model: said.model,
@@ -99,18 +129,19 @@ impl<K: Kit> Driver for Serial<K> {
                 ..Profile::LINEAR
             },
             pace: Pace {
-                gap: wire_time(packet.len(), setup.baud.unwrap_or(baud)),
+                gap: wire_time(packet.len(), baud) + deaf,
                 hard: true,
                 closest: None,
                 refresh: K::REFRESH,
                 check: None,
                 in_flight: None,
             },
-            ..Look::new(Shape::Chain { zones }, count_from, ())
+            ..Look::new(Shape::Chain { zones }, count_from, deaf)
         })
     }
 
-    fn frame(_: &mut (), frame: &Frame<Rgbx8>, out: &mut Out) {
+    fn frame(deaf: &mut Duration, frame: &Frame<Rgbx8>, out: &mut Out) {
         K::pack(frame.light, frame.level, out.packet());
+        out.rest(*deaf);
     }
 }

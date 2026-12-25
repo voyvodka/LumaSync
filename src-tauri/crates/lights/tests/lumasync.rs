@@ -2,9 +2,8 @@ mod today;
 
 use lights::driver::*;
 use lights::drivers::lumasync::LumaSync;
-use lights::kit::{wire_time, Serial};
+use lights::kit::{on_the_wire, wire_time, Serial};
 use lights::lane::Picture;
-use lights::rounding::NEUTRAL;
 use lights::sim::*;
 
 /// Shows whole frames and drops everything else.
@@ -45,44 +44,16 @@ fn it_conforms() {
     conform::<Serial<LumaSync>, _>(|| Strip::new(5), &setup(5));
 }
 
-fn colours(count: usize) -> Vec<[u8; 3]> {
-    (0..count)
-        .map(|led| [led, led * 3, led * 7].map(|v| (v % 256) as u8))
-        .collect()
-}
+const TODAY: &str = include_str!("today/lumasync.txt");
 
 #[test]
 fn its_bytes_are_the_ones_of_today() {
-    for count in [1, 2, 60, 164, 300] {
-        for order in [[0, 1, 2], [1, 0, 2], [2, 1, 0], [1, 2, 0]] {
-            for level in [0.0, 0.1, 0.5, 1.0] {
-                let sent = |white: bool| {
-                    let setup = Setup {
-                        white: white.then_some(NEUTRAL),
-                        order: Some(order),
-                        ..setup(count)
-                    };
-                    let colours = colours(count);
-                    first_frame::<Serial<LumaSync>, _>(Strip::new(1), &setup, &colours, level)
-                };
-                let swap = |rgb: [u8; 3]| order.map(|channel| rgb[channel]);
-                let three = today::lumasync_v1_frame(level, &colours(count), swap);
-                assert_eq!(sent(false), [three]);
-                let four = today::lumasync_v1_frame(level, &colours(count), |rgb| {
-                    today::extract_rgbw(swap(rgb))
-                });
-                assert_eq!(sent(true), [four]);
-            }
-        }
-    }
+    today::is_what_the_app_sends::<Serial<LumaSync>, _>(TODAY, || Strip::new(1));
 }
 
 #[test]
 fn a_cable_is_as_slow_as_it_is_today() {
-    for count in [1, 60, 164, 1000] {
-        let look = Serial::<LumaSync>::look(&mut World::new(Strip::new(1)), &setup(count)).unwrap();
-        assert_eq!(look.pace.gap, today::link_pacing(6 + 3 * count));
-    }
+    today::is_the_apps_pace::<Serial<LumaSync>, _>(TODAY, || Strip::new(1));
     assert!(wire_time(498, 1_000_000) < ms(6));
 }
 
@@ -136,7 +107,7 @@ fn a_moving_picture_on_a_cable_is_not_late() {
         }
         if let Some(packet) = lane.step(ms(now)).0.packets().first() {
             assert!(ms(now) >= free, "sent into a busy cable");
-            free = ms(now) + today::link_pacing(packet.len()) * 100 / 102;
+            free = ms(now) + on_the_wire(packet.len(), 115_200);
             waits.extend(posted.take().map(|posted| now - posted));
         }
     }

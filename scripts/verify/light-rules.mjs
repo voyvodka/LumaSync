@@ -52,8 +52,7 @@ for (const part of ["src", "tests"]) {
     if (!current.has(relative(COPY, file))) unlinkSync(file);
   }
   for (const file of current) {
-    // The reference encoders are held to the app's source by path; in the copy they already have been.
-    write(file, read(join(CRATE, file)).replaceAll("../../../../src/", `${TAURI.replaceAll("\\", "/")}/src/`));
+    write(file, read(join(CRATE, file)));
   }
 }
 write("clippy.toml", read(join(CRATE, "clippy.toml")));

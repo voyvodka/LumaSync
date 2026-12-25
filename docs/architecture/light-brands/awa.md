@@ -20,6 +20,8 @@ themselves. The facts are from their source and from
   `AWa` a fourth byte. The firmware for such strips works out the white from red, green and blue with
   values for its own kind of white LED, which this app does not know. An older one drops `AWa`, and `AwA`
   would replace those values.
+- **The gap is the cable's alone.** The firmware takes the next frame while it shows one, which is what the
+  speed is for, so it gets none of the time other boards need above 115 200.
 - 2 000 000 baud is the firmware's default; a Pico takes any speed. A CP2102 ends at 1 000 000, so there
   the speed is set by hand and the gap follows it.
 
