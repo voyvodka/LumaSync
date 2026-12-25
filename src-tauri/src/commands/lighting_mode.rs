@@ -53,6 +53,7 @@ pub use config::{
 };
 pub(crate) use config::{DEFAULT_EFFECT, DEFAULT_SOLID};
 pub use led_test_pattern::{start_led_test_pattern, stop_led_test_pattern};
+pub(crate) use runtime::later;
 pub use runtime::LightingRuntimeState;
 pub use transition::stop_lighting_blocking;
 
@@ -100,6 +101,8 @@ mod launch_picture_tests;
 mod scene_level_tests;
 #[cfg(test)]
 mod tray_launch_tests;
+#[cfg(test)]
+mod tray_wait_tests;
 
 #[cfg(test)]
 mod away_tests;

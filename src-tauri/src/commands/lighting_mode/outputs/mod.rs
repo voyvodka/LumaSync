@@ -27,7 +27,8 @@ use super::snapshot::{
 };
 use super::strip_set::strips_from;
 use super::transition::{
-    apply_config_blocking, code_of, drives_strips_of, end_lighting_blocking, worker_start_failed,
+    apply_config_blocking, code_of, drives_strips_of, end_lighting_blocking, no_device_status,
+    worker_start_failed,
 };
 use super::tuning::{
     accepting_for_running, retune_lighting, LightingTuning, RunLook, ScenePlay, StoredTuning,
@@ -50,7 +51,9 @@ use crate::commands::shell_state::{self, PersistedShellState, SavedSceneLevel, S
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_discovery::{power_off_wled, WledPowerOffError};
 use crate::commands::wled_sink::WledSinkConfig;
-use crate::models::led_strips::{OTHER_STRIPS_CHANGED, PRIMARY_HARDWARE_CHANGED};
+use crate::models::led_strips::{
+    strips_to_bring_back, OTHER_STRIPS_CHANGED, PRIMARY_HARDWARE_CHANGED,
+};
 
 mod app_light;
 mod away_tray;
@@ -197,7 +200,8 @@ pub struct ApplyOutputsOutcome {
 /// A choice's answer as the snapshot carries it, so a surface that did not
 /// make the choice — the main window for the tray and the popup — can say
 /// what happened. Choices publish one, and two endings nobody waits for any more: a launch without a
-/// picture and a return whose strip never started. A superseded choice publishes none.
+/// picture and a return whose strip never started. A superseded choice publishes none. One left to a
+/// wait of the launch publishes where the last wait ends without light, after its own turn.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LightingOutcome {
@@ -218,6 +222,15 @@ pub struct ApplyOutputsResult {
     pub outcome: ApplyOutputsOutcome,
 }
 
+/// `reason` is the code of the gate that refused the choice.
+fn refused_status(reason: String) -> CommandStatus {
+    outputs_status(
+        "OUTPUTS_REFUSED",
+        "The lighting change was refused; what was running still runs.",
+        Some(reason),
+    )
+}
+
 /// Sole constructor for the transaction's status, so the contract verifier
 /// can harvest its codes from one call shape.
 fn outputs_status(code: &str, message: &str, details: Option<String>) -> CommandStatus {
@@ -234,14 +247,6 @@ fn start_failed_status(apply: Option<&CommandStatus>) -> CommandStatus {
         "OUTPUTS_START_FAILED",
         "The lighting mode could not start, and nothing is running.",
         apply.and_then(|status| status.details.clone()),
-    )
-}
-
-fn refused_status(reason: String) -> CommandStatus {
-    outputs_status(
-        "OUTPUTS_REFUSED",
-        "The lighting change was refused; what was running still runs.",
-        Some(reason),
     )
 }
 
@@ -276,7 +281,8 @@ pub(crate) struct LightingIntent {
     /// edge: a choice superseded by an unplug is saved by whichever
     /// transaction runs it.
     persist_mode: bool,
-    /// Who made that choice, for a launch that carries it on and answers for it.
+    /// Who made the choice of `kind` that nobody has answered yet: the launch that carries it on
+    /// answers for it, or the last of the waits it is left to. `None` for a launch's own light.
     chosen_from: Option<LightingOrigin>,
     /// The user pressed Off, or went away, and nothing has run it yet. Level, as `persist_mode` is:
     /// whichever transaction ends the mode switches the lights off rather than letting them go back.
@@ -286,8 +292,8 @@ pub(crate) struct LightingIntent {
     launching: bool,
     /// The ticket of the request that last said what should run.
     mode_ticket: u64,
-    /// That request was a launch restore, which says it for nobody.
-    said_by_launch: bool,
+    /// The same of the last one somebody made: a launch restore says it for nobody.
+    chosen_ticket: u64,
     /// What the user has on and left `targets` only because it went away or would not start. The next
     /// strip to connect puts `usb` back; Hue waits to be turned on again. Never an output the user
     /// turned off.
@@ -493,6 +499,8 @@ impl Lease {
 enum BootRetryPlan {
     Resume {
         kind: LightingModeKind,
+        /// Why the start that is waited for was refused.
+        left_out: HueLeftOutReason,
         since: u64,
     },
     Rejoin {
@@ -508,6 +516,17 @@ impl BootRetryPlan {
             Self::Resume { since, .. } | Self::Rejoin { since, .. } => since,
         }
     }
+}
+
+/// What a wait of the launch that brought no light up owes the choice left to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LeftChoice {
+    /// Nobody chose, someone has chosen since, or a turn is on its way that answers by itself.
+    Nobody,
+    /// Another wait can still bring it up, and answers when it ends.
+    StillWaits,
+    /// It is over: whoever takes this tells it.
+    Unanswered(LightingOrigin),
 }
 
 /// What parking a launch restore's Hue plan came to.
@@ -665,7 +684,7 @@ impl OutputsState {
         let mut intent = locked(&self.intent);
         change(&mut intent);
         intent.mode_ticket = self.issue_ticket();
-        intent.said_by_launch = false;
+        intent.chosen_ticket = intent.mode_ticket;
         intent.mode_ticket
     }
 
@@ -693,8 +712,25 @@ impl OutputsState {
 
     /// `is_said_anew`, by someone.
     fn is_chosen_anew(&self, since: u64) -> bool {
-        let intent = locked(&self.intent);
-        intent.mode_ticket > since && !intent.said_by_launch
+        locked(&self.intent).chosen_ticket > since
+    }
+
+    /// Takes the choice left to the waits of the launch, for the end of one that lit nothing. `since`
+    /// is the ticket of the turn that waited, or that a wait's answer ran.
+    fn take_left_choice(&self, since: u64) -> LeftChoice {
+        let mut intent = locked(&self.intent);
+        let on_its_way = intent.launching && intent.kind != LightingModeKind::Off;
+        let Some(origin) = intent.chosen_from else {
+            return LeftChoice::Nobody;
+        };
+        if intent.mode_ticket > since || on_its_way {
+            return LeftChoice::Nobody;
+        }
+        if self.waiting_mode().is_some() {
+            return LeftChoice::StillWaits;
+        }
+        intent.chosen_from = None;
+        LeftChoice::Unanswered(origin)
     }
 
     /// A launch behind the turn that holds `ticket` carries that turn's choice on, and answers for it.
@@ -830,7 +866,9 @@ impl OutputsState {
         let to_save = self.write_intent(&mut intent, request, running_kind, persisted, save);
         if request.mode.is_some() || is_launch {
             intent.mode_ticket = ticket;
-            intent.said_by_launch = is_launch && !carries_choice;
+        }
+        if request.mode.is_some() && !is_launch {
+            intent.chosen_ticket = ticket;
         }
         Arrival {
             ticket,
@@ -913,6 +951,9 @@ impl OutputsState {
                     },
                     targets: request.targets.clone().unwrap_or_else(saved),
                     launching: true,
+                    // Left to a wait that this launch sets anew, or to a return.
+                    chosen_from: intent.chosen_from,
+                    chosen_ticket: intent.chosen_ticket,
                     ..LightingIntent::default()
                 });
             }

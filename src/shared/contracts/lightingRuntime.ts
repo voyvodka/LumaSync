@@ -217,6 +217,8 @@ export interface ApplyOutputsOutcome {
  * `requestId` only grows, so a surface that handled one never raises it again.
  * A tray choice made before the page was there is answered by the launch restore, under the restore's
  * `requestId`: when the restore carried it on and nothing waits for it, or when it had been refused by then.
+ * One that was left to the launch's waits is answered, under a `requestId` of its own, when the last of them
+ * ends without light, as a choice refused at once is.
  */
 export interface LightingOutcome {
   requestId: number;

@@ -540,6 +540,22 @@ fn a_test_that_ends_over_off_leaves_the_strip_dark() {
     assert!(last_packet_is_black(&rig));
 }
 
+/// The mode that comes back is not on the strip, so nothing paints over the test there either.
+#[test]
+fn a_test_that_ends_over_a_mode_on_hue_alone_leaves_the_strip_dark() {
+    let rig = Rig::new(RigSetup::default());
+    choose(&rig, LightingModeKind::Solid, &["hue"]);
+    light_a_test(&rig);
+    wait_until("the strip is lit", || {
+        !rig.log.packets().is_empty() && !last_packet_is_black(&rig)
+    });
+
+    block_on(stop_led_test_pattern(rig.handle())).unwrap();
+
+    assert_eq!(rig.running().kind, LightingModeKind::Solid);
+    assert!(last_packet_is_black(&rig));
+}
+
 // ---------------------------------------------------------------------------
 // A re-apply that meets a dead port, before the watcher has missed it twice
 // ---------------------------------------------------------------------------

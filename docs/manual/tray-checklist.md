@@ -62,10 +62,13 @@ Do these with the window closed unless the line says otherwise.
       long as they are there. Pressed again it takes them off, with a test picture playing too. With no light set up it is
       grey. When it cannot open, the app says so.
 - [ ] Started with `--tray`, "Show LEDs on Screen" works before the window was ever opened.
+- [ ] Started with `--tray` and the only light not there, a strip unplugged or a bridge without power: a mode or scene
+      chosen at once from the menu stays dark, and one notification says why when the wait is over, after half a minute
+      for the strip and about three for the bridge. Started the same way with nothing chosen, no notification comes.
 - [ ] With a test picture playing, over a mode and over lights that are off: the grey line and the icon say "Test
       picture", no mode and no scene is ticked, and the on/off line says "Turn Lights Off". That line, a mode, a scene and a
       brightness step each end the picture at once and do what they say; a step brings the mode back at that brightness.
-- [ ] "Close LEDs on Screen" closes an open LED preview or LED Setup overlay.
+- [ ] "Close Stuck Windows" closes an open LED preview or LED Setup overlay.
 - [ ] Windows and macOS: resting on the icon says the mode and the brightness.
 - [ ] The menu follows the app's language when it is changed, names of ready-made scenes included.
 - [ ] Set to Turkish and started with `--tray`: the menu is Turkish the first time it is opened, however soon.

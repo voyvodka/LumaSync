@@ -35,7 +35,7 @@ use crate::commands::lighting_mode::preview_scene::{
     hue_streams, scene_wants_hue, set_scene_black_borders, set_scene_brightness,
     start_scene_queued_for, stop_scenes_queued, SceneLighting, ScenePress, SceneRestore,
 };
-use crate::commands::lighting_mode::LightingRuntimeState;
+use crate::commands::lighting_mode::{later, LightingRuntimeState};
 use crate::commands::main_thread::on_main;
 use crate::commands::status::CommandStatus;
 use crate::commands::window_visibility::hide_page_over_others;
@@ -128,9 +128,8 @@ async fn abandon<R: Runtime>(app: &AppHandle<R>, press: u64) -> PreviewSession {
     let state = app.state::<PreviewSessionState>();
     if let Some(ended) = state.abandon_scene(press) {
         clear_screen(app, ended.window).await;
-        let app = app.clone();
         // Not waited for: it can stand behind a slow bridge, and the bar waits for the answer.
-        tauri::async_runtime::spawn(async move { give_lights_back(&app, press).await });
+        give_lights_back_later(app, press);
     }
     state.listeners_and_session().1
 }
@@ -329,8 +328,10 @@ async fn settle_start<R: Runtime>(
 /// Whatever the scenes up to press `press` borrowed goes back, behind the change of the lights that
 /// ended them.
 fn return_hue_later<R: Runtime>(app: &AppHandle<R>, press: u64) {
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move { return_hue_from_pictures(&app, press).await });
+    let of = app.clone();
+    later(app, async move {
+        return_hue_from_pictures(&of, press).await;
+    });
 }
 
 /// The lights back to the mode the scenes up to press `press` interrupted, then Hue.
@@ -339,6 +340,11 @@ async fn give_lights_back<R: Runtime>(app: &AppHandle<R>, press: u64) {
         log::warn!("[preview] the lights did not come back after the scene: {error}");
     }
     return_hue_from_pictures(app, press).await;
+}
+
+fn give_lights_back_later<R: Runtime>(app: &AppHandle<R>, press: u64) {
+    let of = app.clone();
+    later(app, async move { give_lights_back(&of, press).await });
 }
 
 /// A light test was asked for (`start_led_test_pattern`). Counted now, not in its turn, or a scene that
@@ -357,8 +363,8 @@ pub(crate) fn choice_pressed<R: Runtime>(app: &AppHandle<R>) -> Option<u64> {
         .try_state::<PreviewSessionState>()?
         .end_scene_for_choice()?;
     wake_bridge_waits(app);
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move { clear_screen(&app, ended.window).await });
+    let of = app.clone();
+    later(app, async move { clear_screen(&of, ended.window).await });
     Some(ended.press)
 }
 
@@ -366,8 +372,7 @@ pub(crate) fn choice_pressed<R: Runtime>(app: &AppHandle<R>) -> Option<u64> {
 /// lights.
 pub(crate) fn choice_answered<R: Runtime>(app: &AppHandle<R>, press: Option<u64>) {
     if let Some(press) = press {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move { give_lights_back(&app, press).await });
+        give_lights_back_later(app, press);
     }
 }
 
@@ -615,10 +620,10 @@ pub(super) fn stop_scene_lights_later<R: Runtime>(app: &AppHandle<R>) {
 /// going. The screen first, the lights after, as in `stop_preview_scene`.
 pub(super) fn scene_ended<R: Runtime>(app: &AppHandle<R>, ended: EndedScene) {
     wake_bridge_waits(app);
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        clear_screen(&app, ended.window).await;
-        give_lights_back(&app, ended.press).await;
+    let of = app.clone();
+    later(app, async move {
+        clear_screen(&of, ended.window).await;
+        give_lights_back(&of, ended.press).await;
     });
 }
 

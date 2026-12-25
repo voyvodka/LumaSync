@@ -1,12 +1,18 @@
 //! The managed runtime: who owns the running worker, the capture factory it is
 //! built from, and the locks a transition takes.
 
+use std::future::Future;
+#[cfg(test)]
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use log::{error, info};
+#[cfg(test)]
+use tauri::Manager;
+use tauri::{AppHandle, Runtime};
 
 use super::config::LightingModeConfig;
 use super::effect_source::{create_effect_frame_source, EffectLiveSlot};
@@ -244,6 +250,11 @@ pub struct LightingRuntimeState {
     pub(crate) capture_watch: Arc<CaptureWatch>,
     /// The mode commands' turn order — see `run_mode_transition`.
     pub(super) transitions: tokio::sync::Mutex<()>,
+    /// What waits for the turn, and what goes on in the background (`later`).
+    #[cfg(test)]
+    waiting: AtomicUsize,
+    #[cfg(test)]
+    under_way: Arc<AtomicUsize>,
     /// Set first by the quit path. A mode start checks it under the runtime
     /// lock, so no worker comes up after the quit's own stop has run.
     closing: Arc<AtomicBool>,
@@ -269,11 +280,22 @@ impl LightingRuntimeState {
             capture_watch: Arc::clone(&owner.capture_watch),
             runtime: Mutex::new(owner),
             transitions: tokio::sync::Mutex::new(()),
+            #[cfg(test)]
+            waiting: AtomicUsize::new(0),
+            #[cfg(test)]
+            under_way: Arc::default(),
             closing,
             snapshot: Arc::default(),
             outputs: outputs::OutputsState::default(),
             tuning: Arc::default(),
         }
+    }
+
+    /// The turn at the lights, first come first served.
+    pub(super) async fn take_turn(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        #[cfg(test)]
+        let _waits = Counted::one_more(&self.waiting);
+        self.transitions.lock().await
     }
 
     /// Step 1 of the quit calls this before it stops anything.
@@ -365,8 +387,55 @@ impl LightingRuntimeState {
     }
 }
 
+/// Work on the lights that goes on after whoever asked for it has its answer.
+pub(crate) fn later<R: Runtime>(
+    app: &AppHandle<R>,
+    work: impl Future<Output = ()> + Send + 'static,
+) {
+    #[cfg(test)]
+    let under_way = app
+        .try_state::<LightingRuntimeState>()
+        .map(|state| Counted::one_more(Arc::clone(&state.under_way)));
+    #[cfg(not(test))]
+    let _ = app;
+    tauri::async_runtime::spawn(async move {
+        work.await;
+        #[cfg(test)]
+        drop(under_way);
+    });
+}
+
+/// One more until it is dropped.
+#[cfg(test)]
+struct Counted<C: std::ops::Deref<Target = AtomicUsize>>(C);
+
+#[cfg(test)]
+impl<C: std::ops::Deref<Target = AtomicUsize>> Counted<C> {
+    fn one_more(count: C) -> Self {
+        count.fetch_add(1, Ordering::SeqCst);
+        Self(count)
+    }
+}
+
+#[cfg(test)]
+impl<C: std::ops::Deref<Target = AtomicUsize>> Drop for Counted<C> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 #[cfg(test)]
 impl LightingRuntimeState {
+    /// How many wait for the turn somebody else has.
+    pub(crate) fn waiting_for_the_turn(&self) -> usize {
+        self.waiting.load(Ordering::SeqCst)
+    }
+
+    /// Something still goes on in the background, which can change the lights.
+    pub(crate) fn has_work_under_way(&self) -> bool {
+        self.under_way.load(Ordering::SeqCst) > 0
+    }
+
     /// A runtime over a test owner — fake capture, recording serial bridge.
     pub(crate) fn for_tests(owner: LightingRuntimeOwner) -> Self {
         Self::with_owner(owner)

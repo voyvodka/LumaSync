@@ -17,7 +17,7 @@ use super::led_test_pattern::stop_led_test_pattern;
 use super::outputs::{
     apply_outputs_with, AppLighting, ApplyOutputsRequest, LightingOrigin, LightingOutcome,
 };
-use super::picture_press_tests::{in_the_queue, strip_is_dark};
+use super::picture_press_tests::{strip_is_dark, wait_for_rest, wait_in_the_queue};
 use super::snapshot::HueLeftOutReason;
 use super::test_support::{Rig, RigSetup, Watchdog};
 use super::tuning::ScenePlay;
@@ -75,8 +75,12 @@ fn wait_for_the_choice(
     wait_until("the choice never arrived", || {
         apps(rig).heard_for_tests().len() > before
     });
-    in_the_queue();
     chosen
+}
+
+/// Time to do what it must not: a longer wait finds more, a shorter one never fails for nothing.
+fn a_moment() {
+    std::thread::sleep(Duration::from_millis(50));
 }
 
 fn start_behind(rig: &Rig, light: AppLight) -> JoinHandle<bool> {
@@ -516,6 +520,7 @@ fn a_choice_by_hand_during_a_slow_start_has_the_lights() {
         });
         let origin = LightingOrigin::User;
         let chosen = wait_for_the_choice(&rig, request(Some(kind_only(kind)), None, origin, None));
+        wait_in_the_queue(&rig, 1);
         gate.add_permits(8);
 
         block_on(chosen).unwrap().unwrap();
@@ -538,12 +543,16 @@ fn a_start_waits_for_the_choice_before_it() {
     );
     let rig = rig();
     off(&rig, &["usb", "hue"]);
+    let entered = rig.hue.starts_entered();
     let gate = rig.hue.hold_starts();
     let origin = LightingOrigin::User;
     let mode = kind_only(LightingModeKind::Ambilight);
     let chosen = wait_for_the_choice(&rig, request(Some(mode), None, origin, None));
+    wait_until("the bridge was not asked", || {
+        rig.hue.starts_entered() > entered
+    });
     let started = start_behind(&rig, scene("campfire"));
-    in_the_queue();
+    wait_in_the_queue(&rig, 1);
     gate.add_permits(8);
 
     block_on(chosen).unwrap().unwrap();
@@ -566,7 +575,7 @@ fn a_start_does_not_slip_in_before_a_request_on_its_way() {
     off(&rig, &["usb"]);
     let request = rig.state().outputs.request_on_its_way_for_tests();
     let started = start_behind(&rig, scene("campfire"));
-    in_the_queue();
+    a_moment();
     assert!(!rig.state().outputs.holds_app_light());
 
     rig.state().outputs.answered_for_tests(request);
@@ -628,7 +637,7 @@ fn nothing_starts_or_ends_while_a_test_has_the_lights() {
     light_a_test(&rig);
     // Decided just before the test took the lights.
     let closed = close_behind(&rig);
-    in_the_queue();
+    a_moment();
     assert!(rig.state().test_pattern_active());
     assert!(rig.state().outputs.holds_app_light());
     block_on(stop_led_test_pattern(rig.handle())).unwrap();
@@ -695,7 +704,7 @@ fn an_end_that_meets_the_lock_is_what_the_return_brings_back() {
         } else {
             LightingModeKind::Solid
         };
-        in_the_queue();
+        wait_for_rest(&rig);
         wait_until("it never came back", || running(&rig) == expected);
         assert!(!rig.worker_running());
     }
@@ -709,7 +718,7 @@ fn an_app_whose_lights_are_off_closes_behind_a_lock_in_the_dark() {
     starts(&rig, &AppLight::Kind(LightingModeKind::Off)).unwrap();
     assert!(strip_is_dark(&rig));
     away_changes(&rig, true);
-    in_the_queue();
+    wait_for_rest(&rig);
 
     closes(&rig);
     assert_eq!(running(&rig), LightingModeKind::Off);
@@ -835,7 +844,7 @@ fn a_bridge_that_answers_an_app_first_has_the_launchs_light_after_it() {
     starts(&rig, &scene("campfire")).unwrap();
     super::outputs::note_hue_reachable(&rig.handle(), false);
     super::outputs::note_hue_reachable(&rig.handle(), true);
-    in_the_queue();
+    wait_for_rest(&rig);
     assert_eq!(rig.running().solid.unwrap().r, 250);
 
     closes(&rig);
