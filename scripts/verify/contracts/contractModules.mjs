@@ -10,24 +10,11 @@ import { contractModuleFiles, runtimeSourceFiles } from "./sources.mjs";
 // declaration has a path to the running app — the telemetry fork had neither.
 
 console.log("\n[ Contract files — runtime import reachability ]");
-/** Contracts whose Rust half is in and whose window is not, each with what will read it. The dev mock
- *  and the shared fixture hold them to Rust until then. A line fails as soon as the app imports the file. */
-const AHEAD_OF_ITS_WINDOW = {
-  "appLight.ts": "the light of an app: its page in Settings reads it, once the lights follow the rule",
-};
 for (const file of contractModuleFiles) {
   const name = file.split("/").pop();
   const importers = runtimeSourceFiles.filter((f) =>
     readFileSync(f, "utf-8").includes(`shared/contracts/${name.replace(/\.ts$/, "")}"`)
   );
-  if (name in AHEAD_OF_ITS_WINDOW) {
-    check(
-      importers.length === 0,
-      `${name} is ahead of its window (${AHEAD_OF_ITS_WINDOW[name]})`,
-      `STALE EXCEPTION: ${importers.length} runtime file(s) import ${name} now — drop it from AHEAD_OF_ITS_WINDOW`
-    );
-    continue;
-  }
   check(
     importers.length > 0,
     `${name} imported by ${importers.length} runtime file(s)`,

@@ -26,6 +26,7 @@ import { useHueTargetAutoAdd } from "./features/mode/state/useHueTargetAutoAdd";
 import { useUsbTargetAutoAdd } from "./features/mode/state/useUsbTargetAutoAdd";
 import { useFollowPreviewSession, usePreviewOn } from "./features/preview/state/previewSessionStore";
 import { useHoldPreview } from "./features/preview/state/useHoldPreview";
+import { useHoldAppLights } from "./features/scenes/state/useHoldAppLights";
 import { usePreviewOpenNotice } from "./features/preview/state/usePreviewOpenNotice";
 import { ScreenSwitch } from "./features/preview/ui/ScreenSwitch";
 import { useLightingModeOrchestrator } from "./features/mode/state/useLightingModeOrchestrator";
@@ -653,6 +654,7 @@ function Shell() {
   const windowVisible = useWindowVisible();
   // Closed to the tray, LED Setup is on no screen and draws nothing.
   useHoldPreview(ledSetupOpen && windowVisible);
+  useHoldAppLights(windowVisible);
   const noticeQueue = useShellNoticeQueue(noticeCandidates, {
     suppressed: updateModalShown || !windowVisible,
     view: noticeView,

@@ -87,6 +87,7 @@ mod network;
 mod ipc_tests;
 
 use self::lights::{blink_light, forget_light, get_lights, retry_light, update_light, LightsState};
+use app_light::hold_app_lights;
 use commands::device_connection::{
     connect_serial_port, list_serial_ports, run_serial_health_check, SerialPortAccess,
 };
@@ -730,6 +731,7 @@ pub fn run() {
             close_preview,
             get_preview_session,
             hold_preview,
+            hold_app_lights,
             fit_preview_bar,
             expand_preview_bar,
             subscribe_twin_frames,

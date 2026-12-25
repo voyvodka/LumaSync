@@ -21,6 +21,7 @@
  * open → picture → close reads back what the caller did.
  */
 
+import { APP_LIGHT_COMMANDS } from "../../src/shared/contracts/appLight";
 import { DISPLAY_OVERLAY_COMMANDS, DISPLAY_OVERLAY_STATUS } from "../../src/shared/contracts/display";
 import type { HueRuntimeTarget } from "../../src/shared/contracts/hue";
 import {
@@ -267,5 +268,7 @@ export const windowlessHandlers = {
   /** Fired during bootstrap on every launch, which is how this was found. */
   [SHELL_COMMANDS.UPDATE_TRAY_LABELS]: () => null,
   [SHELL_COMMANDS.UPDATE_TRAY_SCENES]: () => null,
+  // The mock knows no apps, so no light of one is to be held off.
+  [APP_LIGHT_COMMANDS.HOLD_APP_LIGHTS]: () => null,
   [SHELL_COMMANDS.START_WINDOW_DRAG]: () => null,
 } satisfies TypedHandlers;

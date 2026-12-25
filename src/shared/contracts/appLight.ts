@@ -10,6 +10,14 @@
 
 import type { LightingModeKind } from "./mode";
 
+export const APP_LIGHT_COMMANDS = {
+  /**
+   * A scene is being edited with the page's own controls: until it is let go, no app's light starts or
+   * ends. Rust lets go by itself when the page goes or its window is put away.
+   */
+  HOLD_APP_LIGHTS: "hold_app_lights",
+} as const;
+
 /**
  * What an app is known by: the first of these that Windows can tell. `appId` is the id of its window,
  * on macOS the bundle id and on X11 the window class. `file` is the program's name and `folder` the

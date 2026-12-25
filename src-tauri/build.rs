@@ -43,6 +43,7 @@ const APP_COMMANDS: &[&str] = &[
     "close_preview",
     "get_preview_session",
     "hold_preview",
+    "hold_app_lights",
     "fit_preview_bar",
     "expand_preview_bar",
     "subscribe_twin_frames",
