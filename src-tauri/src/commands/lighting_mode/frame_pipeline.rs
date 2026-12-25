@@ -6,6 +6,7 @@
 //! `frame_pipeline_tests` drive the same code the worker does —
 //! docs/architecture/capture-and-pipeline.md.
 
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -184,6 +185,21 @@ impl AmbilightFramePipeline {
         if let Some(effect) = self.effect.as_mut() {
             effect.invalidate();
         }
+    }
+
+    /// The light of a stage the worker asked for came, went, or is another one: nothing of what the
+    /// stage showed is for it.
+    pub(super) fn replace(&mut self, stage: usize, config: StageConfig) {
+        self.stages[stage] = Stage::new(config);
+        self.held_back.forget(stage);
+        if let Some(effect) = self.effect.as_mut() {
+            effect.invalidate();
+        }
+    }
+
+    /// The frame analysed last is another picture than the one before it.
+    pub(super) fn is_cut(&self) -> bool {
+        self.scene_enabled && self.effect.is_none() && self.scene.hurry() >= 1.0
     }
 
     /// Hue's points for the channels there are and the room as it is.
@@ -482,14 +498,27 @@ impl AmbilightFramePipeline {
         self.held_back.next_due(self.delay)
     }
 
-    /// Every light has arrived at its last target and none is on its way, so the loop need not look
-    /// for another step: until a frame or a setting changes, `advance` gives what it gave last. Never
-    /// under an effect, which is drawn anew each time.
+    /// Every light but those of `others` has arrived at its last target and none is on its way, so the
+    /// loop need not look for another step: until a frame or a setting changes, `advance` gives what it
+    /// gave last. Never under an effect, which is drawn anew each time.
+    pub(super) fn rests_but(&self, others: Range<usize>) -> bool {
+        let mut stages = self.stages.iter().enumerate();
+        self.has_no_target_to_come()
+            && stages.all(|(at, stage)| others.contains(&at) || stage.smoother.at_rest())
+    }
+
+    #[cfg(test)]
     pub(super) fn at_rest(&self) -> bool {
-        self.effect.is_none()
-            && self.held_back.is_empty()
-            && self.next_still_look().is_none()
-            && self.stages.iter().all(|stage| stage.smoother.at_rest())
+        self.rests_but(0..0)
+    }
+
+    /// `rests_but` for one light alone.
+    pub(super) fn rests_at(&self, stage: usize) -> bool {
+        self.has_no_target_to_come() && self.stages[stage].smoother.at_rest()
+    }
+
+    fn has_no_target_to_come(&self) -> bool {
+        self.effect.is_none() && self.held_back.is_empty() && self.next_still_look().is_none()
     }
 
     /// Move every smoother to `now` — by the time that passed, not by the

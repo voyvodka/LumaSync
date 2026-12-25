@@ -9,6 +9,9 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use lights::driver::Pace as DriverPace;
+use lights::shape::Shape;
+
 use super::super::config::{EffectId, EffectPayload, DEFAULT_EFFECT};
 use super::super::effect_source::{create_effect_frame_source, effect_ambilight, EffectLiveSlot};
 use super::super::effects::EffectDraw;
@@ -19,7 +22,7 @@ use super::super::pacing::{capture_interval_for, StripRate};
 use super::super::strip_set::StripSpec;
 use super::super::test_support::{worker_test_guard, PushSource, Watchdog};
 use super::super::usb_output::UsbOutputPlan;
-use super::super::worker::{start_ambilight_worker, WorkerPacing, WorkerTime};
+use super::super::worker::{start_ambilight_worker, Area, HostedSpec, WorkerPacing, WorkerTime};
 use super::super::AmbilightPayload;
 use super::pictures::Picture;
 use super::{hold_to_the_recording, of_hue, Device, Page};
@@ -38,6 +41,7 @@ use crate::commands::led_output::{
 };
 use crate::commands::runtime_telemetry::SharedRuntimeTelemetry;
 use crate::commands::wled_sink::WledProtocol;
+use crate::lights::host::{Facts, Hosted};
 
 /// A wake comes up to this late, in microseconds.
 const LATE: u64 = 1_000;
@@ -239,6 +243,8 @@ struct Lights {
     strips: Vec<StripSpec>,
     device: Option<Arc<Device>>,
     hue: bool,
+    /// Lights with a thread of their own.
+    hosted: Vec<Arc<Hosted>>,
 }
 
 fn layout(top: u16, right: u16, bottom: u16, left: u16) -> LedCalibrationConfig {
@@ -295,6 +301,28 @@ impl Lights {
 
     fn with_hue(self) -> Self {
         Self { hue: true, ..self }
+    }
+
+    /// A fast one and a slow one, on beats that fall between those of the outputs.
+    fn with_hosted(self) -> Self {
+        let there = |gap, closest: bool, shape| {
+            let light = Hosted::wanted_lit();
+            light.comes(Some(Facts {
+                shape,
+                to_scale: true,
+                pace: DriverPace {
+                    gap: Duration::from_millis(gap),
+                    closest: closest.then_some(Duration::from_millis(8)),
+                    ..DriverPace::CAREFUL
+                },
+            }));
+            light
+        };
+        let hosted = vec![
+            there(16, true, Shape::Chain { zones: 40 }),
+            there(37, false, Shape::Point),
+        ];
+        Self { hosted, ..self }
     }
 
     /// What the system is asked to leave between two pictures.
@@ -551,6 +579,20 @@ fn perform(page: Page, lights: &Lights, (script, shows): (Script, Shows)) -> Pag
         PushSource::holding(first)
     });
     let (color_sender, targets) = HueColorSender::recording(lamps().len());
+    pacing.hosted = lights
+        .hosted
+        .iter()
+        .map(|light| HostedSpec {
+            light: Arc::clone(light),
+            source: Hosted::SOURCE,
+            area: Area::Screen {
+                left: -1.0,
+                bottom: -1.0,
+                right: 1.0,
+                top: 1.0,
+            },
+        })
+        .collect();
     let hue = lights.hue.then(|| {
         HueOutputLive::holding(HueActiveOutputContext {
             channels: lamps(),
@@ -668,7 +710,7 @@ fn hue_pages() -> impl Iterator<Item = Page> {
 
 /// One above the screen and one down both sides, each with its own wire, speed and order. A test and
 /// an effect have only the first of two strips, so the screen alone is run here.
-fn two_strips_page() -> Page {
+fn two_strips_page(dress: fn(Lights) -> Lights) -> Page {
     let above = layout(60, 0, 0, 0);
     let sides = layout(0, 20, 0, 20);
     let lights = Lights::default()
@@ -676,7 +718,7 @@ fn two_strips_page() -> Page {
         .usb("sides", sides, adalight(500_000));
     perform(
         Page::new("two-strips"),
-        &lights,
+        &dress(lights),
         (a_screen(), Shows::Screen),
     )
 }
@@ -722,7 +764,7 @@ pub(super) fn pages() -> impl Iterator<Item = Page> {
     wled_pages()
         .chain(usb_pages())
         .chain(hue_pages())
-        .chain(std::iter::once_with(two_strips_page))
+        .chain(std::iter::once_with(|| two_strips_page(|lights| lights)))
         .chain(std::iter::once_with(effects_page))
 }
 
@@ -743,10 +785,35 @@ fn hue_is_handed_what_was_recorded() {
 
 #[test]
 fn two_strips_are_each_sent_what_was_recorded() {
-    hold_to_the_recording([two_strips_page()]);
+    hold_to_the_recording([two_strips_page(|lights| lights)]);
 }
 
 #[test]
 fn every_effect_draws_what_was_recorded() {
     hold_to_the_recording([effects_page()]);
+}
+
+/// Whether somebody takes what it is given or its thread hangs is all one to the worker, which is why
+/// nobody takes it here.
+#[test]
+fn a_light_with_a_thread_of_its_own_takes_nothing_from_the_others() {
+    let beside = || {
+        Lights::default()
+            .usb("usb", around(60), StripWire::of(LUMASYNC, RGB))
+            .with_hue()
+    };
+    let wled = || Lights::wled(WledProtocol::Drgb, 60);
+    let parts = |lights: &Lights| {
+        let parts = [(a_screen(), Shows::Screen), a_test()];
+        let page = |page, part| perform(page, lights, part);
+        parts.into_iter().fold(Page::new("beside"), page)
+    };
+    two_strips_page(|lights| lights).is_kept_by(&two_strips_page(Lights::with_hosted));
+    for lights in [&beside as &dyn Fn() -> Lights, &wled] {
+        let with = lights().with_hosted();
+        parts(&lights()).is_kept_by(&parts(&with));
+        for light in with.hosted {
+            assert!(light.given().is_some(), "it was given nothing");
+        }
+    }
 }

@@ -31,12 +31,17 @@ use crate::commands::runtime_quality::SendBeat;
 use crate::commands::runtime_telemetry::{RuntimeTelemetryWindow, SharedRuntimeTelemetry};
 use crate::commands::thread_priority;
 
+mod hosted;
 mod hue_push;
 mod source_watch;
 mod start;
 mod strips;
 mod twin;
 
+use hosted::HostedOutput;
+// Nothing hands the worker one yet; the attribute goes with the first light that does.
+#[cfg_attr(not(test), allow(unused_imports))]
+pub(crate) use hosted::{Area, HostedSpec};
 pub(super) use hue_push::HueOutputFollower;
 use source_watch::{SourceWatch, FAILED_CAPTURE_INTERVAL};
 pub(super) use start::start_ambilight_worker;
@@ -113,6 +118,8 @@ pub(super) struct WorkerPacing {
     /// The latency scene plays: the worker measures each flip's way to the
     /// output and reports here.
     pub latency: Option<LatencySink>,
+    /// Lights with a thread of their own that are given their colours beside the strips.
+    pub hosted: Vec<HostedSpec>,
 }
 
 impl WorkerPacing {
@@ -125,6 +132,7 @@ impl WorkerPacing {
             effect: None,
             preview_scene: false,
             latency: None,
+            hosted: Vec::new(),
         }
     }
 
@@ -166,6 +174,9 @@ struct WorkerParts {
     correction_seen: u64,
     pipeline: AmbilightFramePipeline,
     outputs: Vec<StripOutput>,
+    hosted: Vec<HostedOutput>,
+    /// The pipeline's stages that are strips; those of `hosted` come behind them.
+    strips: usize,
     schedule: OutputSchedule,
     hue_output: Option<HueOutputFollower>,
     twin: TwinOutput,
@@ -185,6 +196,8 @@ struct WorkerLoop {
     time: Arc<dyn WorkerTime>,
     pipeline: AmbilightFramePipeline,
     outputs: Vec<StripOutput>,
+    hosted: Vec<HostedOutput>,
+    strips: usize,
     schedule: OutputSchedule,
     hue_output: Option<HueOutputFollower>,
     hue_motion: HueMotion,
@@ -228,6 +241,8 @@ impl WorkerLoop {
             correction_seen,
             pipeline,
             outputs,
+            hosted,
+            strips,
             schedule,
             hue_output,
             twin,
@@ -245,6 +260,8 @@ impl WorkerLoop {
             time: Arc::clone(&pacing.time),
             pipeline,
             outputs,
+            hosted,
+            strips,
             schedule,
             hue_output,
             // A test pattern is painted exactly and must reach the lamps that way.
@@ -289,6 +306,7 @@ impl WorkerLoop {
                 self.stir();
             }
             self.follow_hue_stream();
+            self.follow_hosted();
             self.watch_source(self.time.now());
             let next_step = self.next_step();
             let frame_ready = self.wait_for_frame(next_step, pokes);
@@ -319,16 +337,19 @@ impl WorkerLoop {
     fn stir(&mut self) {
         self.schedule
             .stir(self.outputs.iter_mut().map(|output| &mut output.pace));
+        self.stir_hosted();
     }
 
     /// Nothing moves until a new frame or a poke. A source that draws is never at rest: its next
-    /// frame is another one.
+    /// frame is another one. A light with a thread of its own that still glides is not asked: it is
+    /// served on its own beat, and no strip is sent its last colours more often for it.
     fn at_rest(&self) -> bool {
         #[cfg(test)]
         if let Some(arrived) = self.time.lights_have_arrived() {
             return arrived;
         }
-        !self.pacing.synthetic && self.pipeline.at_rest()
+        let hosted = self.strips..self.strips + self.hosted.len();
+        !self.pacing.synthetic && self.pipeline.rests_but(hosted)
     }
 
     fn paces(&self) -> impl Iterator<Item = &StripPace> {
@@ -341,13 +362,21 @@ impl WorkerLoop {
             .hue_output
             .as_ref()
             .is_some_and(|hue| hue.context.is_some());
-        let next = self.schedule.next(
-            self.paces(),
-            hue_streams,
-            self.twin.subscribed(),
-            self.time.now(),
-        );
+        let now = self.time.now();
+        let next = self
+            .schedule
+            .next(self.paces(), hue_streams, self.twin.subscribed(), now);
+        let next = self.hosted_due(now).map_or(next, |due| next.min(due));
         self.pipeline.next_due().map_or(next, |due| next.min(due))
+    }
+
+    /// When a frame the app draws is due. One light with a thread of its own beside a strip or Hue is
+    /// given what was drawn for those.
+    fn frame_due(&self, now: Instant) -> Instant {
+        let is_alone = self.outputs.is_empty() && self.hue_output.is_none();
+        self.hosted_due(now)
+            .filter(|_| is_alone)
+            .unwrap_or_else(|| self.schedule.frame_due(self.paces(), now))
     }
 
     /// Sleeps until there is a frame to capture or the next output step is due. `true` when the
@@ -386,7 +415,7 @@ impl WorkerLoop {
                 // output is due rather than at the screen's rate.
                 let poll_due = self.last_poll.map_or(now, |at| {
                     if self.pacing.synthetic {
-                        self.schedule.frame_due(self.paces(), now)
+                        self.frame_due(now)
                     } else if self.source_watch.rests() {
                         at + FAILED_CAPTURE_INTERVAL.max(self.pacing.capture_interval)
                     } else {
@@ -461,6 +490,7 @@ impl WorkerLoop {
             for output in &mut self.outputs {
                 output.pace.note_new_picture();
             }
+            self.note_new_picture_for_hosted();
         }
         Some(ms_between(capture_started, self.time.now()))
     }
@@ -512,6 +542,7 @@ impl WorkerLoop {
         self.send_strips(&step);
         let twin_subscribed = self.twin.subscribed();
         self.push_hue(&step, twin_subscribed);
+        self.give_hosted(&step);
         if let Some(capture_ms) = capture_ms {
             self.schedule.note_frame(
                 self.outputs.iter_mut().map(|output| &mut output.pace),

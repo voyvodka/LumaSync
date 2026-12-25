@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use log::info;
 
+use super::hosted;
 use super::hue_push::{log_hue_output, HueOutputFollower};
 use super::source_watch::SourceWatch;
 use super::strips::{build_pipeline, open_strips, send_first_frame, OpenedStrips};
@@ -79,7 +80,7 @@ pub(in super::super) fn start_ambilight_worker(
     twin_sink: Option<TwinFrameSink>,
     preview: Option<PreviewEmitContext>,
     room_geometry: Arc<RoomGeometryLive>,
-    pacing: WorkerPacing,
+    mut pacing: WorkerPacing,
 ) -> Result<LightingWorkerRuntime, String> {
     let initial_frame = first_frame(frame_source.as_mut())?;
     let frame_signal = frame_source.frame_signal();
@@ -105,7 +106,7 @@ pub(in super::super) fn start_ambilight_worker(
     }
 
     let OpenedStrips {
-        stages,
+        mut stages,
         warm_up,
         mut outputs,
         mut left_out,
@@ -116,6 +117,7 @@ pub(in super::super) fn start_ambilight_worker(
         &initial_frame,
         &pacing,
     )?;
+    let hosted = hosted::beside(&mut stages, &mut pacing, waits_on);
     if !initial_frame.held {
         telemetry_window.record_capture();
     }
@@ -202,6 +204,8 @@ pub(in super::super) fn start_ambilight_worker(
             correction_seen,
             pipeline,
             outputs,
+            hosted,
+            strips: strips.len(),
             schedule,
             hue_output,
             twin: TwinOutput::new(twin_sink, preview),

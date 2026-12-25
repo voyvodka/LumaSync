@@ -112,6 +112,10 @@ four bytes that moved one step. Red and green swapped, an LED too few or a light
 either way. A change to the arithmetic is therefore proved on a computer that has the fingerprint, which
 the recording says in its first line.
 
+**A light with a thread of its own beside the outputs** adds wakes, and the late ones fall elsewhere. The same
+script is then held to `Page::is_kept_by`: each output as many packets, no closer, and at the same moment the
+same light.
+
 **What it does not see:** when the serial writer puts a packet on the wire and how often a held solid
 colour is repeated, because both wait on the machine's clock; the light that follows the time of day; and
 what a device does with what it is sent.

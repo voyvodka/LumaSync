@@ -60,6 +60,9 @@ wire is free, so a turn may come up to 3 ms closer after a late wake and wait th
 A frame drawn by the app (an effect, a test pattern) is drawn when a strip is due, so it leaves in the
 step that made it.
 
+A light with a thread of its own has its beat here too, from the pace it reported
+([`light-host.md`](light-host.md), "What the worker gives a light").
+
 **A new picture goes to WLED ahead of the beat.** It waits only until the last send is 8 ms back, or
 until the strip can have shown it (30 µs an LED, 9 ms for 300), and the beat goes on from there
 (`StripPace::note_new_picture`). The longest wait of a new frame falls from a whole beat to 10 ms at the
