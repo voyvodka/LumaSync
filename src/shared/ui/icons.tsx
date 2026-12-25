@@ -140,6 +140,15 @@ export function IconImage() {
 
 export function IconClose() {
   return (
+    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
+      <path d="M4 4l8 8M12 4l-8 8" />
+    </svg>
+  );
+}
+
+/** For 12 px and less, where `IconClose` is too thin to read. */
+export function IconCloseSmall() {
+  return (
     <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
       <line x1="3" y1="3" x2="9" y2="9" />
       <line x1="9" y1="3" x2="3" y2="9" />
@@ -165,10 +174,11 @@ export function IconEyeOff() {
   );
 }
 
+/** Off the middle on purpose: at 14 px the line then fills one row of pixels instead of dimming two. */
 export function IconMinus() {
   return (
-    <svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-      <path d="M2.5 6h7" />
+    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
+      <path d="M3.5 7.43h9" />
     </svg>
   );
 }
