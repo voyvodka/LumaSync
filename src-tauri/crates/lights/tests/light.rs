@@ -150,6 +150,46 @@ fn noise_flips_no_byte_and_a_step_past_it_does() {
     assert_eq!(show(edge - HOLD - 0.01)[0], [4; 3]);
 }
 
+/// 1 mA an LED that is dark and 60 more at full white, out of 2.5 A. Each LED in turn is a little brighter and
+/// then falls back to where its byte is only just held, until all of them hold one.
+#[test]
+fn a_header_has_room_for_what_is_held() {
+    for leds in 1..=1024_u16 {
+        let Some(supply) = Profile::header_supply(leds) else {
+            continue;
+        };
+        for rounding in [Rounding::Alone, Rounding::Shared] {
+            let share = |led: usize| match rounding {
+                Rounding::Shared => SHARES[led % 8],
+                _ => 0.5,
+            };
+            let count = usize::from(leds);
+            let mean = (0..count).map(share).sum::<f32>() / f32::from(leds);
+            let mut row: Row<Rgb8> = Row::new(count, &Profile::LINEAR);
+            const TURNS: usize = 8;
+            for turn in 0..=TURNS {
+                let brighter = |led: usize| led % TURNS == turn;
+                let up = (0..count).filter(|led| brighter(*led)).count() as f32;
+                // As bright as the limit lets the whole picture be.
+                let most = supply * 255.0 - 0.001 - 0.06 * up / f32::from(leds);
+                let light: Vec<_> = (0..count)
+                    .map(|led| most + mean - share(led) + if brighter(led) { 0.06 } else { 0.0 })
+                    .map(|steps| [steps / 255.0; 3])
+                    .collect();
+                let total = light.iter().flatten().sum::<f32>();
+                assert!(total / (3.0 * f32::from(leds)) <= supply, "{leds} LEDs");
+                row.settle(&light, 1.0, &Profile::LINEAR, rounding);
+                let bytes = row.values().iter().flat_map(|led| led.bytes());
+                let milliamps = bytes.map(f64::from).sum::<f64>() * 20.0 / 255.0 + f64::from(leds);
+                assert!(
+                    milliamps <= 2500.0,
+                    "{leds} LEDs, {rounding:?}: {milliamps} mA"
+                );
+            }
+        }
+    }
+}
+
 /// Black comes at once, and nothing of the picture before is held in it.
 #[test]
 fn a_row_goes_dark_whatever_it_held() {

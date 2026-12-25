@@ -84,6 +84,13 @@
     "test": "gigabyte"
   },
   {
+    "rule": "the limit has room for what is held",
+    "file": "src/light.rs",
+    "find": "(0.5 + HOLD) / 255.0",
+    "put": "0.5 / 255.0",
+    "test": "light"
+  },
+  {
     "rule": "a drawn picture has its white taken out as well",
     "file": "src/light.rs",
     "find": "white.map_or((light, 0.0), |tone| take_white(light, tone))",
