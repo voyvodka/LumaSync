@@ -510,6 +510,12 @@ Sync puts it back as it was, and so do we now (`commands/hue/light_restore.rs`).
   Reconnects never read it and never touch it (they use the metadata-only fetch), a restart or a
   later start of the same area keeps the first one — by then the lights show our stream or the
   bridge's "restored but on" state — and a `Failed` runtime keeps it for the next stop.
+- **A snapshot from before the area's lights changed is outdated** (`restore_is_outdated`). The pause for that
+  change (`let_go_of_hue_stream_on`) ends the stream and leaves the lamps owed, since only what comes next knows
+  whether they go back or off. The next start of the area puts them back, the one that has left it too, and
+  only then reads the lamps the area has now. An Off that comes first switches off what was lit. A session that
+  had read no lamp holds an empty snapshot for as long as it is let go of: a mode on Hue goes by it
+  (`hue_is_carried`), and a restore of one would be refused. The Solid colour stays held as well.
 - **Which stops restore.** Every stop but a user's Off: Hue deselected, a mode without Hue, a start
   the mode apply left out, the lease giving back a stream it opened for a test or a picture, the Devices stop button,
   every output deselected, an unplug, a refused boot restore, and the quit
@@ -938,8 +944,12 @@ calls them, and the main window alone is granted them ("The page that edits an a
   (`hueChangeableAreas`): a creation adds one, and the user's yes to the question (`allow_hue_area_change`)
   another. Any other is answered with `HUE_AREA_ASK_FIRST`. The list goes when the bridge is forgotten.
 - **One that another app streams to is left alone** (`HUE_AREA_IN_USE`). One this app lights takes a name and
-  places without a pause. Lights that come or go need one, and it is not built: the whole save is refused
-  before anything is sent (`HUE_AREA_LIGHTS_WHILE_LIT`).
+  places without a pause.
+- **Lights that come or go make Hue pause.** The bridge numbers the channels anew, so the stream is let go of,
+  the area read, written and read again, and a new stream opened on what stands there. An undo of such a change
+  does the same. It is one turn of the lighting (`change_area_with_hue_let_go`, `lighting-transaction.md`, "Hue
+  pauses while its area's lights change"); the strip goes on. If the stream does not confirm its end, or the
+  bridge still reports one, nothing is written and Hue comes back (`HUE_AREA_STILL_LIT`).
 - **An area is ours from a start's first step.** The start takes seconds before the bridge says anything of it, so
   it names its area before it reads readiness (`open_area`), and the session keeps the name (`session_area`),
   never the last stream's. A write that takes lights out, or the area away, holds starts off while it is sent
@@ -981,8 +991,9 @@ while it does.
   its sentence in `model/hueAreaMessage.ts`; a code added to the contract does not compile without one.
 - **A delete whose end nobody saw is looked up by the page itself.** It lists the areas once: without the area it was
   deleted, with it nothing was and it is chosen again. Only a list that fails too leaves "not known", with the undo.
-- **Lights that come or go wait for Hue to be off.** The button is held and the line under the name says so, with Stop
-  Hue, since Rust would refuse the whole save. The name and the places go at once.
+- **Hue's pause is said before it happens.** Once lights come or go while the area is lit, the line under the name says
+  that Hue stops for a few seconds, until the save is over. The runtime reads idle meanwhile; the page stays the lit
+  one and its word is Connecting.
 - **A light being placed blinks**, as Blink on the page does, and that cannot be while Hue is on; the place can still
   be picked. A spot nobody picked and no name gave is marked as a guess.
 - **A bridge takes about ten lights in one area.** More are let through with a line that says it may refuse them: the
