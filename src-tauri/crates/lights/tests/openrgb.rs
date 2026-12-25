@@ -1,7 +1,6 @@
 use std::io::{Read, Write};
 #[allow(clippy::disallowed_types)]
 use std::net::{TcpListener, TcpStream};
-#[allow(clippy::disallowed_types)]
 
 use lights::driver::*;
 use lights::drivers::openrgb::OpenRgb;
