@@ -64,6 +64,7 @@ export interface AboveMarks {
   strips: StripMark[];
   pictures: WallMark[];
   windows: WallMark[];
+  doors: WallMark[];
   under: UnderMark[];
   /** The screen's middle where the room draws it, and how wide it is. */
   screen: { x: number; y: number; width: number } | null;
@@ -118,6 +119,7 @@ export function aboveMarks(
     strips: config.usbStrips.map((strip) => stripMark(config, strip, strip === backlight)),
     pictures: walls.filter(({ item }) => item.kind === STRUCTURE_KINDS.PICTURE),
     windows: walls.filter(({ item }) => item.kind === STRUCTURE_KINDS.WINDOW),
+    doors: walls.filter(({ item }) => item.kind === STRUCTURE_KINDS.DOOR),
     under: config.furniture.flatMap((f): UnderMark[] => {
       const model = models.get(f.id);
       if (model?.kind !== "computer" || !model.under) return [];
@@ -146,7 +148,7 @@ const STRIP_PX = 8;
 const SCREEN_PX = 8;
 /** Into the room from the wall's face: a picture less, since it hangs over what stands under it. */
 const PICTURE_PX = 14;
-const WINDOW_PX = 24;
+const OPENING_PX = 24;
 const WALL_M = 0.1;
 const UNDER_LEAST_PX = 10;
 
@@ -203,9 +205,10 @@ export function aimAt(marks: AboveMarks, p: RoomCorner, pxPerMetre: number): Aim
     return Math.abs(dx * c + dy * s) <= Math.max(width / 2, UNDER_LEAST_PX * px) && Math.abs(dy * c - dx * s) <= Math.max(depth / 2, UNDER_LEAST_PX * px);
   });
   if (beneath) return { id: beneath.id };
-  for (const mark of marks.windows) {
-    const into = onWall(p, mark, WINDOW_PX * px);
-    // On the glass it is the window, and the wall is pulled beside it; before it, only where nothing stands.
+  for (const mark of [...marks.windows, ...marks.doors]) {
+    const into = onWall(p, mark, OPENING_PX * px);
+    // In the wall it is the window or the door, and the wall is pulled beside it; before it, only where nothing stands. A
+    // door's swing is no part of it, which would cover what stands there.
     if (into !== null) return { id: mark.id, ...(into > 0 && { under: true }) };
   }
   return null;

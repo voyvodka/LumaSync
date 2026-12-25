@@ -101,6 +101,7 @@ const CALM_MOOD = { level: 0, ambient: 0, strip: 0, daylight: 1 };
 // again on the lighter drawing, the two would swap back and forth.
 let lean = false;
 
+const ON_A_WALL: ReadonlySet<string> = new Set<PickKind>(["window", "door", "picture"]);
 /** What a height stick stands beside. */
 const STICKS: ReadonlySet<PickKind> = new Set<PickKind>(["light", "tv", "picture"]);
 
@@ -1270,7 +1271,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       if (result.snapY === null && c.kind !== "tv") c.ghost.position.z += sideToGrid(dragged.y - d / 2, dragged.h, grid, reach);
       return { guides, mirror: guides.some((g) => g.kind === "mirror") };
     };
-    // A picture and a window stay on a wall, the nearest to where the pointer has it, where the map would put it.
+    // What is on a wall stays on one, the nearest to where the pointer has it, where the map would put it.
     const hang = (c: NonNullable<typeof carry>) => {
       const cfg = builtConfig;
       const { x, z } = c.ghost.position;
@@ -1285,7 +1286,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       c.turn = ((angle - c.angle) * 180) / Math.PI;
     };
     const placeCarry = (c: NonNullable<typeof carry>, free: boolean) => {
-      if (c.kind === "picture" || c.kind === "window") {
+      if (ON_A_WALL.has(c.kind)) {
         hang(c);
         return;
       }

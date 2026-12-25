@@ -1,7 +1,7 @@
 import type { PickKind } from "./picking";
 
 /** What the 3D room can pick up and carry. */
-export const CARRIED_KINDS: ReadonlySet<PickKind> = new Set<PickKind>(["furniture", "tv", "light", "picture", "window"]);
+export const CARRIED_KINDS: ReadonlySet<PickKind> = new Set<PickKind>(["furniture", "tv", "light", "picture", "window", "door"]);
 
 /**
  * Whether a press starts carrying what it landed on: only the piece already selected does. A drag

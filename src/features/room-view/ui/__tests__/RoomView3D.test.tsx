@@ -2637,12 +2637,15 @@ describe("RoomView3D", () => {
       expect(((turn % 360) + 360) % 360).toBeCloseTo(270);
     });
 
-    it("holds a carried window off the next one, and back at its own place where a wall has no room for it", async () => {
+    it.each([
+      { id: "w", kind: "window" as const, x: 1.5, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 },
+      { id: "w", kind: "door" as const, x: 1.5, y: 0, width: 1, heightMeters: 2, hinge: "left" as const, swing: "in" as const },
+    ])("holds a carried $kind off the next opening, and back at its own place where a wall has no room for it", async (carried) => {
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
       const moved = vi.fn<(id: string, x: number, z: number, turn: number, riders: readonly string[], raised?: object) => boolean>(() => true);
       const window_ = { id: "w", kind: "window" as const, x: 1.5, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 };
-      const structures = [window_, { ...window_, id: "o", x: 4 }, { ...window_, id: "full", x: 0, y: 1.75, width: 2 }];
-      render(<RoomView3D config={{ ...config, hueChannels: [], furniture: [], structures }} label="Room" selectedId="window-w" onPick={() => {}} onMovePiece={moved} onFail={() => {}} />);
+      const structures = [carried, { ...window_, id: "o", x: 4 }, { ...window_, id: "full", x: 0, y: 1.75, width: 2 }];
+      render(<RoomView3D config={{ ...config, hueChannels: [], furniture: [], structures }} label="Room" selectedId={`${carried.kind}-w`} onPick={() => {}} onMovePiece={moved} onFail={() => {}} />);
       await act(async () => void (await vi.advanceTimersByTimeAsync(400)));
       const canvas = gl.renderers[0]?.domElement as HTMLCanvasElement;
       const camera = gl.orbits[0]!.object as unknown as Camera;
@@ -2662,7 +2665,7 @@ describe("RoomView3D", () => {
       // Its height is its card's, so ⇧ slides it as well.
       for (const shiftKey of [false, true]) {
         const [id, x, z, , , raised] = carry(3.4, 0.3, shiftKey);
-        expect(id).toBe("window-w");
+        expect(id).toBe(`${carried.kind}-w`);
         expect(x).toBeCloseTo(2.9 - 2.75, 1);
         expect(z).toBeCloseTo(-1.75, 1);
         expect(raised).toBeUndefined();

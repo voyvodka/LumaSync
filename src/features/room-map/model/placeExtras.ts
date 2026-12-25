@@ -3,7 +3,7 @@
 import { coveredPieces, deskPlan, deskStand } from "@/features/room-view/model/deskPlan";
 import { baseOf, classifyFurniture, modelTop, SPEAKER_HEIGHT } from "@/features/room-view/model/furnitureModel";
 import { screenHold } from "@/features/room-view/model/screenHold";
-import { DESK_LEGS, type FurniturePlacement, resolveDeskStyle, resolveFurnitureTop, resolveFurnitureType, resolveRoomFootprint, type RoomMapConfig } from "@/shared/contracts/roomMap";
+import { DESK_LEGS, type FurniturePlacement, type RoomCorner, resolveDeskStyle, resolveFurnitureTop, resolveFurnitureType, resolveRoomFootprint, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { type Extra, EXTRA_SIZE, extraAt, type NewPiece } from "./furnitureKinds";
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
@@ -12,7 +12,7 @@ import { furnitureObjectId } from "./objectId";
 import { floorSpot } from "./floorSpot";
 import { coveredHalf } from "./pieceGeometry";
 import { outsideOutline } from "./roomFootprint";
-import { freeParts, LEAST_OPENING_M, wallOf } from "./openings";
+import { freeParts, LEAST_OPENING_M, type Opening, type Unplaced, wallOf } from "./openings";
 import { type NewPicture, type NewWallItem, pointOn } from "./wallItems";
 import { freeWallSpot, openingHanging } from "./wallSpace";
 
@@ -176,15 +176,14 @@ export function placePicture(config: RoomMapConfig): NewPicture {
   return { ...PICTURE, ...(freeWallSpot(config, PICTURE, from, true) ?? { x, y }) };
 }
 
-const WINDOW = { kind: "window", width: 1.2, sillMeters: 0.9, heightMeters: 1.3 } as const;
+type NewOpening = Unplaced<Opening>;
+const WINDOW = { kind: "window", width: 1.2, sillMeters: 0.9, heightMeters: 1.3 } satisfies NewOpening;
+const DOOR = { kind: "door", width: 0.85, heightMeters: 2.05, hinge: "left", swing: "in" } satisfies NewOpening;
 
-/** A new window on a free stretch of the left wall, or of the next ones round: the room is seen from its other two.
- *  With none free of furniture it goes in the middle of the longest there is, as wide as that lets it be; null where
- *  every wall is full of others. */
-export function placeWindow(config: RoomMapConfig): NewWallItem | null {
-  const heightMeters = Math.max(Math.min(WINDOW.heightMeters, config.dimensions.heightMeters - WINDOW.sillMeters), LEAST_OPENING_M);
-  const item = { ...WINDOW, heightMeters };
-  const free = freeWallSpot(config, openingHanging(item), { x: 0, y: config.dimensions.depthMeters / 2 }, true);
+/** Where a new one goes: the free stretch nearest `from`, or on the next walls round. With none free of furniture it goes
+ *  in the middle of the longest there is, as wide as that lets it be; null where every wall is full of others. */
+function placeOpening(config: RoomMapConfig, item: NewOpening, from: RoomCorner): NewWallItem | null {
+  const free = freeWallSpot(config, openingHanging(item), from, true);
   if (free) return { ...item, ...free };
   const parts = resolveRoomFootprint(config).flatMap((_, edge) => {
     const wall = wallOf(config, edge);
@@ -193,4 +192,16 @@ export function placeWindow(config: RoomMapConfig): NewWallItem | null {
   const longest = parts.sort((a, b) => b.hi - b.lo - (a.hi - a.lo))[0];
   const width = longest ? Math.min(item.width, Math.floor((longest.hi - longest.lo) * 100 + 1e-6) / 100) : 0;
   return longest && width >= LEAST_OPENING_M ? { ...item, width, ...pointOn({ ...longest.wall, centre: (longest.lo + longest.hi) / 2 }) } : null;
+}
+
+/** On the left wall first, or the next ones round: the room is seen from its other two. */
+export function placeWindow(config: RoomMapConfig): NewWallItem | null {
+  const heightMeters = Math.max(Math.min(WINDOW.heightMeters, config.dimensions.heightMeters - WINDOW.sillMeters), LEAST_OPENING_M);
+  return placeOpening(config, { ...WINDOW, heightMeters }, { x: 0, y: config.dimensions.depthMeters / 2 });
+}
+
+/** On the back wall first, across from the screen. */
+export function placeDoor(config: RoomMapConfig): NewWallItem | null {
+  const { widthMeters, depthMeters, heightMeters } = config.dimensions;
+  return placeOpening(config, { ...DOOR, heightMeters: Math.min(DOOR.heightMeters, heightMeters) }, { x: widthMeters / 2, y: depthMeters });
 }

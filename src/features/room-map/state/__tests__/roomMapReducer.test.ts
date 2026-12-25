@@ -609,10 +609,11 @@ describe("roomMapReducer — a room laid out from a template", () => {
       { id: "lamp", kind: "light", x: 2, y: 2, fixture: "pendant" },
       { id: "pic", kind: "picture", x: 0, y: 2, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 },
       { id: "win", kind: "window", x: 5, y: 2, width: 1, sillMeters: 0.9, heightMeters: 1.2 },
+      { id: "way", kind: "door", x: 2.5, y: 4, width: 0.9, heightMeters: 2, hinge: "left", swing: "in" },
     ],
   };
   const edited = (state: RoomMapState) => state.config.laidOut?.edited === true;
-  const IDS = ["furniture-sofa", "tv", "usb-s", "hue-0", "img-i", "decor-lamp", "picture-pic", "window-win"];
+  const IDS = ["furniture-sofa", "tv", "usb-s", "hue-0", "img-i", "decor-lamp", "picture-pic", "window-win", "door-way"];
   const CTX = { hueAreaId: null };
 
   it("is worked on by whatever can be done to any kind of object", () => {

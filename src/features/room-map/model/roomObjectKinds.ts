@@ -303,6 +303,7 @@ export const ROOM_OBJECT_KINDS = {
   },
   window: ON_A_WALL,
   picture: ON_A_WALL,
+  door: ON_A_WALL,
   image: {
     exists: (config, ref) => config.imageLayers.some((l) => l.id === ref.layerId),
     isLocked: (config, ref) => !!config.imageLayers.find((l) => l.id === ref.layerId)?.locked,

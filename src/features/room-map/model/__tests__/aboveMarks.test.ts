@@ -113,6 +113,14 @@ describe("aimAt", () => {
     expect(aim(marks, px(16), picture.on.centre)).toBeNull();
   });
 
+  it("takes a door by its gap and just before it, not by the swing over what stands there", () => {
+    const marks = marksOf({ structures: [{ id: "d", kind: "door", x: 1.5, y: 4, width: 0.9, heightMeters: 2, hinge: "left", swing: "in" }] });
+    expect(aim(marks, 1.5, 4.05)).toEqual({ id: "door-d" });
+    expect(aim(marks, 1.5, 4 - px(20))).toEqual({ id: "door-d", under: true });
+    expect(aim(marks, 1.5, 4 - px(30))).toBeNull();
+    expect(aim(marks, 2.1, 4.05)).toBeNull();
+  });
+
   it("takes a computer through the desk over it, turned as it stands", () => {
     const base = marksOf({});
     const marks: AboveMarks = { ...base, under: [{ id: "furniture-pc", x: 2, y: 2, width: 0.2, depth: 0.6, rotation: 90, desk: "d" }] };

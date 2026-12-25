@@ -19,11 +19,11 @@ describe("pressIsFor", () => {
     expect(pressIsFor(room, "furniture-stool", "furniture-desk")).toBe(true);
   });
 
-  it("is not what the picked one stands on, a rug, the screen's own strip, or a window, which nothing drags", () => {
+  it("is not what the picked one stands on, a rug, the screen's own strip, or a window or a door, which have the rest of their length", () => {
     expect(pressIsFor(room, "furniture-speaker", "furniture-desk")).toBe(false);
     expect(pressIsFor(room, "tv", "furniture-desk")).toBe(false);
     expect(pressIsFor(room, "furniture-stool", "furniture-rug")).toBe(false);
     expect(pressIsFor(room, "tv", "usb-own")).toBe(false);
-    expect(pressIsFor(room, "furniture-desk", "window-w")).toBe(false);
+    for (const id of ["window-w", "door-d"]) expect(pressIsFor(room, "furniture-desk", id)).toBe(false);
   });
 });

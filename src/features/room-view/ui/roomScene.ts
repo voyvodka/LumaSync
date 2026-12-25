@@ -50,7 +50,7 @@ import { nearestWallFacing, type OutlineEdge, roomEdges } from "../model/roomOut
 import { hueChannelScenePoint, roomToScene, type ScenePoint, tvMountHeight } from "../model/roomSpace";
 import { monitorAside } from "../model/monitorAside";
 import { ridersOf } from "../model/riders";
-import { contactShadow, FLOOR_NAME, floorFinish, floorParts, NOT_FLOOR, roomLights, WALL_THICKNESS, wallFootShade, wallGeometry } from "./scene/environment";
+import { contactShadow, FLOOR_NAME, floorFinish, floorParts, NOT_FLOOR, roomLights, WALL_THICKNESS, wallFootShade, type WallGap, wallGeometry } from "./scene/environment";
 import { baseOf, classifyFurniture, modelTop, placedSurfaceTop } from "../model/furnitureModel";
 import { type LampFamily, ONE_SIDED } from "../model/lampFamily";
 import { DUSK_AT, filmShare, type MoodLevels, paletteColour, pastDusk } from "../model/roomMood";
@@ -441,10 +441,14 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   // Past 85% of the ceiling a window's head is cut instead: the walls would no longer read as cut away.
   const standing = Math.min(H, Math.max(H * WALL_STANDING_SHARE, screenTop, Math.min(Math.max(openingsTop(config), stripsTop(config, backlight)), H * WALL_OPENINGS_SHARE)));
   const build = planStructures(config, edges, finish.walls, standing, options.accents);
-  for (const { pick, parts } of [...build.hangings.values()].flat()) {
-    liftable(pick.id, pick.centre.x, pick.centre.z).turn = -pick.angle;
-    sort(parts, pick.id);
-    pickables.push(pick);
+  const doors = new Map<string, { edge: number; along: number; shut: () => Part[] }>();
+  for (const [edge, list] of build.hangings) {
+    for (const { pick, parts, shut } of list) {
+      liftable(pick.id, pick.centre.x, pick.centre.z).turn = -pick.angle;
+      sort(parts, pick.id);
+      pickables.push(pick);
+      if (shut) doors.set(pick.id, { edge, along: edges[edge]!.outwardZ !== 0 ? pick.centre.x : pick.centre.z, shut });
+    }
   }
   for (const column of build.columns) {
     const at = roomToScene(column.x, column.y, 0, dims);
@@ -508,9 +512,9 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     const x = (e.ax + e.bx) / 2 + (dx * (wrapB - wrapA)) / 2 + (e.outwardX * WALL_THICKNESS) / 2;
     const z = (e.az + e.bz) / 2 + (dz * (wrapB - wrapA)) / 2 + (e.outwardZ * WALL_THICKNESS) / 2;
     const span = e.length + wrapA + wrapB;
-    const gapsHere = build.gaps.get(i);
-    const geometry = gapsHere ? gappedWallGeometry(alongX, span, alongX ? x : z, gapsHere, WALL_THICKNESS, finish.walls) : wallGeometry(alongX, span, finish.walls);
-    const mesh = new Mesh(geometry ?? wallGeometry(alongX, 0.01, finish.walls), wallMaterial);
+    const shaped = (gaps: readonly WallGap[] = []) =>
+      gaps.length > 0 ? (gappedWallGeometry(alongX, span, alongX ? x : z, gaps, WALL_THICKNESS, finish.walls) ?? wallGeometry(alongX, 0.01, finish.walls)) : wallGeometry(alongX, span, finish.walls);
+    const mesh = new Mesh(shaped(build.gaps.get(i)), wallMaterial);
     mesh.position.set(x, 0, z);
     mesh.scale.y = standing;
     mesh.receiveShadow = true;
@@ -519,6 +523,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     const spans = [wallItemsId(i), ...hangings.map(({ id }) => id)].flatMap((id) => liftables.get(id)?.spans ?? []);
     return {
       mesh,
+      shaped,
       outward: new Vector3(e.outwardX, 0, e.outwardZ),
       items: spans.length > 0 ? spanHider(spans) : null,
       picks: [...hangings, ...(onWall.get(i)?.picks ?? [])],
@@ -655,10 +660,40 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   };
   setMood(null, { level: 1, ambient: 1, strip: 1, daylight: DUSK_AT });
 
-  // What each held strip was built as, out of sight but in the scene, which frees it.
+  // What each held strip was built as, and the wall of a door in the hand, out of sight but in the scene, which frees it.
   const aside = new Group();
   aside.visible = false;
   scene.add(aside);
+  /** Lifted, a door leaves no gap: its wall is whole there, and the leaf goes along shut on the face of the walls. */
+  const liftDoor = (id: string): LiftedPiece | null => {
+    const door = doors.get(id);
+    const stood = liftables.get(id);
+    if (!door || !stood) return null;
+    const { mesh: wall, shaped } = walls[door.edge]!;
+    const hide = spanHider(stood.spans);
+    hide(true);
+    const gapped = new Mesh(wall.geometry, wallMaterial);
+    aside.add(gapped);
+    wall.geometry = shaped(build.gaps.get(door.edge)?.filter(({ from, to }) => door.along < from || door.along > to));
+    const parts = door.shut();
+    const kinds = new Set(parts.map((part) => part.finish ?? "matte"));
+    const leaf = [...kinds].flatMap((kind) => mergeParts(parts.filter((part) => (part.finish ?? "matte") === kind), materials.get(kind) ?? wallMaterial) ?? []);
+    const lifted = liftPiece(scene, { spans: [], extras: leaf, pivot: stood.pivot, turn: stood.turn });
+    return {
+      ...lifted,
+      restore() {
+        lifted.restore();
+        for (const mesh of leaf) {
+          mesh.removeFromParent();
+          mesh.geometry.dispose();
+        }
+        wall.geometry.dispose();
+        wall.geometry = gapped.geometry;
+        gapped.removeFromParent();
+        hide(false);
+      },
+    };
+  };
   const held = new Map<string, { strip: UsbStripPlacement; group: Group; tapes: LedTape[]; was: Pickable | null; lit: MeshBasicMaterial }>();
   const measureHeld = () => {
     heldRound = woundColumns([...held.values()].map(({ strip }) => strip), config);
@@ -794,6 +829,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       zoneBoxes.orient(q, camera);
     },
     lift(objectId: string, withRiders = true, group: readonly string[] = []) {
+      if (doors.has(objectId)) return liftDoor(objectId);
       const riders = new Map(group.flatMap((id) => (id !== objectId && liftables.has(id) ? [[id, liftables.get(id)!] as const] : [])));
       const { x, z } = pickables.find((p) => p.id === objectId)?.centre ?? { x: 0, z: 0 };
       // A lamp has nothing to lift, and still takes its group along.

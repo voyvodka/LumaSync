@@ -3,7 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { lightsStore } from "@/features/lights/state/lightsStore";
 import type { RoomDropTarget, RoomView3DProps } from "@/features/room-view/ui/RoomView3D";
-import { DEFAULT_ROOM_MAP, type RoomMapConfig, type RoomStructure, type WindowStructure } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, type DoorStructure, type RoomMapConfig, type RoomStructure, type WindowStructure } from "@/shared/contracts/roomMap";
 import { lightsNow } from "@/test/lights";
 
 vi.mock("react-i18next", () => ({
@@ -36,7 +36,8 @@ import { __resetEditStage } from "../RoomMapEditor";
 import { __preloadFacesForTests, __resetRoomViewFailure, RoomMapSurface } from "../RoomMapSurface";
 
 const WINDOW: WindowStructure = { id: "w", kind: "window", x: 1.5, y: 0, width: 1.2, sillMeters: 0.9, heightMeters: 1.2 };
-const openings: RoomStructure[] = [WINDOW];
+const DOOR: DoorStructure = { id: "d", kind: "door", x: 1.5, y: 0, width: 0.9, heightMeters: 2, hinge: "left", swing: "in" };
+const openings = [WINDOW, DOOR];
 
 const open = async (map: Partial<RoomMapConfig>, face: "edit" | "view" = "edit") => {
   store.state = { roomMap: { ...DEFAULT_ROOM_MAP, dimensions: { widthMeters: 5, depthMeters: 4, heightMeters: 2.5 }, laidOut: { template: "studio" }, ...map } };
@@ -85,7 +86,7 @@ describe.each(openings.map((item) => [item.kind, item] as const))("RoomMapEditor
 
   it("says so where no wall has room for one more, copied or new", async () => {
     const wall = (id: string, x: number, y: number, width: number): WindowStructure => ({ ...WINDOW, id, x, y, width });
-    const root = await open({ structures: [{ ...item, x: 2.5, width: 5 } as RoomStructure, wall("b", 2.5, 4, 5), wall("c", 0, 2, 4), wall("d", 5, 2, 4)] });
+    const root = await open({ structures: [{ ...item, x: 2.5, width: 5 } as RoomStructure, wall("back", 2.5, 4, 5), wall("left", 0, 2, 4), wall("right", 5, 2, 4)] });
     await add();
     expect(placed()).toHaveLength(4);
     expect(screen.getByTestId("room-notice")).toHaveTextContent("roomMap:notice.noRoomOnWall");

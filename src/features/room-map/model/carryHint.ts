@@ -24,7 +24,8 @@ export function carryHint(config: RoomMapConfig, selectedId: string | null, ctx:
     }
     // Along its wall alone: how high it is set is its card's.
     case "window":
-      return ROOM_OBJECT_KINDS.window.exists(config, ref) && !ROOM_OBJECT_KINDS.window.isLocked(config, ref) ? "move" : null;
+    case "door":
+      return ROOM_OBJECT_KINDS[ref.kind].exists(config, ref) && !ROOM_OBJECT_KINDS[ref.kind].isLocked(config, ref) ? "move" : null;
     case "picture":
       return ROOM_OBJECT_KINDS.picture.exists(config, ref) && !ROOM_OBJECT_KINDS.picture.isLocked(config, ref) ? "rise" : null;
     default:

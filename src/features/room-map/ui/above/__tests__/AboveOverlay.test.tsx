@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { classifyFurniture } from "@/features/room-view/model/furnitureModel";
 import type { AboveFrame } from "@/features/room-view/ui/aboveView";
-import { DEFAULT_ROOM_MAP, type FurniturePlacement, type HueZone, type RoomMapConfig } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, type FurniturePlacement, type HueZone, type RoomMapConfig, type RoomStructure } from "@/shared/contracts/roomMap";
 
 import { aboveMarks, stripMark } from "../../../model/aboveMarks";
 import { resolveRoomFootprint } from "@/shared/contracts/roomMap";
@@ -225,6 +225,23 @@ describe("AboveOverlay", () => {
     show({ ...FRAME, strip: { ...STRIP, mountHeightMeters: 2 }, squares: [{ x: 1, y: 3, picked: true }, { x: 2, y: 3, hollow: true }] });
     expect(document.querySelector('[data-above-height="usb-s"]')).toHaveTextContent("↕ 2.00 m");
     expect([...document.querySelectorAll("[data-square]")].map((s) => s.getAttribute("data-square"))).toEqual(["point", "leg"]);
+  });
+
+  it("takes a window and a door in the hand round the corner with it, its swing too", () => {
+    const structures: RoomStructure[] = [
+      { id: "w", kind: "window", x: 1, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 },
+      { id: "d", kind: "door", x: 3, y: 0, width: 1, heightMeters: 2, hinge: "left", swing: "in" },
+    ];
+    draw({ structures }, { selected: "door-d" });
+    const arc = () => mark("door-d").querySelector("path")!.getAttribute("d");
+    // Hinged on the left as seen from the room, it opens down into it.
+    expect(arc()).toMatch(/^M350 0A100 100 0 0 \d 250 100L250 0$/);
+    expect(mark("door-d").querySelectorAll("path")).toHaveLength(4);
+    show({ ...FRAME, held: { ids: ["door-d"], dx: 2, dy: 2, turn: 90, pivot: { x: 3, y: 0 } } });
+    expect(mark("door-d").style.transform).toContain("rotate(90deg)");
+    expect(mark("window-w").style.transform).toBe("");
+    show({ ...FRAME, held: { ids: ["window-w"], dx: 0.5, dy: 0, turn: 0, pivot: { x: 1, y: 0 } } });
+    expect(mark("window-w").style.transform).toContain("translate(50px, 0px)");
   });
 
   it("takes what a turned desk carries round with it, and the screen's own strip as the screen goes: not round", () => {

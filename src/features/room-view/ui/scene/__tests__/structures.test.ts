@@ -1,4 +1,4 @@
-import { Box3, type BufferAttribute, type BufferGeometry } from "three";
+import { Box3, type BufferAttribute, type BufferGeometry, type Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type RoomStructure } from "@/shared/contracts/roomMap";
@@ -9,7 +9,7 @@ import * as accents from "../accents";
 import { floorParts, openRuns, wallFootShade } from "../environment";
 import { PALETTE } from "../palette";
 import type { Part } from "../parts";
-import { decorLights, doorGaps, gappedWallGeometry, openingsTop, planStructures, thresholds } from "../structures";
+import { decorLights, doorGaps, gappedWallGeometry, type Hanging, openingsTop, planStructures, thresholds } from "../structures";
 
 const room = (structures: RoomStructure[]): RoomMapConfig => ({ ...DEFAULT_ROOM_MAP, structures });
 const edges = roomEdges(5, 4, null);
@@ -26,7 +26,7 @@ describe("planStructures", () => {
     expect([...plan.gaps.keys()]).toEqual([tvWall]);
     expect(plan.gaps.get(tvWall)![0]!.from).toBeCloseTo(-0.45);
     expect(plan.gaps.get(tvWall)![0]!.to).toBeCloseTo(0.45);
-    expect(plan.wallParts.get(tvWall)?.length).toBeGreaterThan(0);
+    expect(plan.hangings.get(tvWall)![0]!.parts.length).toBeGreaterThan(0);
   });
 
   it("draws a window on its wall's inner face, under the walls' top, and cuts no gap for it", () => {
@@ -81,6 +81,38 @@ describe("planStructures", () => {
     expect(plan.columns.map((c) => c.id)).toEqual(["c"]);
     expect(plan.beams.map((b) => b.id)).toEqual(["b"]);
     expect(plan.wallParts.size).toBe(0);
+  });
+});
+
+describe("a door in the hand", () => {
+  // As it stands it is half in its gap, which stays behind.
+  it("is a leaf in its casing, shut on the inner face of whichever wall it is on, its handle across from its hinge", () => {
+    for (const at of [{ x: 0, y: 2 }, { x: 5, y: 2 }, { x: 2.5, y: 0 }, { x: 2.5, y: 4 }]) {
+      const handles = (["left", "right"] as const).map((hinge) => {
+        const [{ pick, parts, shut }] = hangingsOf(planStructures(room([{ ...door, ...at, hinge } as RoomStructure]), edges, "warmWhite", 2.2)) as [Hanging];
+        const boxes = shut!().map((part) => new Box3().setFromBufferAttribute(part.geometry.getAttribute("position") as BufferAttribute));
+        const all = boxes.reduce((sum, box) => sum.union(box), new Box3());
+        expect(all.min.x).toBeGreaterThanOrEqual(-2.5 - 1e-6);
+        expect(all.max.x).toBeLessThanOrEqual(2.5 + 1e-6);
+        expect(all.min.z).toBeGreaterThanOrEqual(-2 - 1e-6);
+        expect(all.max.z).toBeLessThanOrEqual(2 + 1e-6);
+        const [wide, deep] = [all.max.x - all.min.x, all.max.z - all.min.z].sort((a, b) => b - a) as [number, number];
+        expect(wide).toBeCloseTo(1);
+        expect(deep).toBeLessThan(0.07);
+        expect(all.max.y).toBeCloseTo(2.1);
+        // The box it is picked by is that leaf.
+        expect(Math.max(...pick.half) * 2).toBeCloseTo(2.05);
+        expect(all.distanceToPoint(pick.centre as Vector3)).toBe(0);
+        // The knob is on the side the open leaf's is, seen from the room.
+        const swung = parts.map((part) => new Box3().setFromBufferAttribute(part.geometry.getAttribute("position") as BufferAttribute)).filter((box) => box.max.y - box.min.y < 0.03 && box.min.y > 0.9 && box.min.y < 1.1);
+        const axis = at.y === 2 ? "z" : "x";
+        const own = boxes.filter((box) => box.max.y - box.min.y < 0.03 && box.min.y > 0.9 && box.min.y < 1.1)[0]!;
+        const side = Math.sign((own.min[axis] + own.max[axis]) / 2 - pick.centre[axis]);
+        expect(Math.sign((swung[0]!.min[axis] + swung[0]!.max[axis]) / 2 - pick.centre[axis])).toBe(side);
+        return side;
+      });
+      expect(handles[0]).toBe(-handles[1]!);
+    }
   });
 });
 

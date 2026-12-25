@@ -14,7 +14,7 @@ import type { LibraryCard, LibraryDrop } from "../../model/libraryDrop";
 import { furnitureName } from "../../model/furnitureName";
 import { furnitureTile } from "../../model/paletteTiles";
 import { type PlacedScreen, placeAtWall, placeDesk, placeScreen, screenAs } from "../../model/placeAtWall";
-import { placeComputer, placePicture, placeSpeakers, placeWindow } from "../../model/placeExtras";
+import { placeComputer, placeDoor, placePicture, placeSpeakers, placeWindow } from "../../model/placeExtras";
 import { screenKindName } from "../../model/screenName";
 import { type NewWallItem, WALL_ITEM_LABEL, type WallItem } from "../../model/wallItems";
 import { TYPE_DOT_COLOR } from "../../model/zoneColor";
@@ -22,7 +22,7 @@ import { useCardDrag } from "../../state/useCardDrag";
 import { usePaletteKeys } from "../../state/usePaletteKeys";
 import { FurnitureGlyph } from "../objects/FurnitureGlyph";
 import { PictureGlyph } from "../objects/PictureGlyph";
-import { WindowGlyph } from "../objects/WallGlyphs";
+import { DoorGlyph, WindowGlyph } from "../objects/WallGlyphs";
 import { ScreenGlyph } from "../objects/ScreenGlyph";
 import { HueAreaNote, type PaletteHueArea } from "./HueAreaNote";
 import styles from "./LibraryPopover.module.css";
@@ -164,6 +164,7 @@ export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, o
           ...EXTRAS.map((variant) => furnitureCard("other", variant, () => (variant === "speaker" ? placeSpeakers(config) : [placeComputer(config)]))),
           onWall("picture", <PictureGlyph />, placePicture),
           onWall("window", <WindowGlyph />, placeWindow),
+          onWall("door", <DoorGlyph />, placeDoor),
           furnitureCard("other"),
         ]
       : [

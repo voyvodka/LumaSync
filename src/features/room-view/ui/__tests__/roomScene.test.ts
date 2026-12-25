@@ -233,6 +233,45 @@ describe("buildRoomScene — structures", () => {
     disposeScene(room.scene);
   });
 
+  it("closes a lifted door's gap in its wall and no other's, takes its leaf along shut, and opens the gap again", () => {
+    const door = { id: "d", kind: "door" as const, x: 1, y: 0, width: 0.9, heightMeters: 2, hinge: "left" as const, swing: "in" as const };
+    const room = buildRoomScene({ ...DEFAULT_ROOM_MAP, structures: [door, { ...door, id: "o", x: 3.5 }] }, OPTIONS);
+    room.cutWalls(new Vector3(0, 0, 1));
+    const tvWall = meshes(room.scene).find((mesh) => mesh.position.z < -2 && mesh.scale.y > 1)!;
+    const openAt = (x: number) => {
+      const position = tvWall.geometry.getAttribute("position");
+      const edges = Array.from({ length: position.count }, (_, i) => position.getX(i) + tvWall.position.x);
+      return edges.some((at) => Math.abs(at - (x - 2.5 - 0.45)) < 1e-6);
+    };
+    const drawn = meshes(room.scene).length;
+    expect([openAt(1), openAt(3.5)]).toEqual([true, true]);
+    const from = { origin: { x: -1.5, y: 1, z: 1 }, direction: { x: 0, y: 0, z: -1 } };
+    expect(pickObject(from, room.pickables)).toBe("door-d");
+    const lifted = room.lift("door-d")!;
+    expect([openAt(1), openAt(3.5)]).toEqual([false, true]);
+    lifted.moveTo(0, 0);
+    const held = room.scene.children[room.scene.children.length - 1]!;
+    const box = new Box3().setFromObject(held);
+    expect((box.min.x + box.max.x) / 2).toBeCloseTo(0);
+    expect(box.max.z - box.min.z).toBeLessThan(0.07);
+    expect(box.max.y).toBeCloseTo(2.05 - (2 - Math.min(2, room.standing - 0.05)), 1);
+    lifted.restore();
+    expect([openAt(1), openAt(3.5)]).toEqual([true, true]);
+    expect(meshes(room.scene)).toHaveLength(drawn);
+    disposeScene(room.scene);
+  });
+
+  it("keeps a door's gap and sill in a cut wall, and nothing there to press", () => {
+    const door = { id: "d", kind: "door" as const, x: 2.5, y: 0, width: 0.9, heightMeters: 2, hinge: "left" as const, swing: "in" as const };
+    const room = buildRoomScene({ ...DEFAULT_ROOM_MAP, structures: [door] }, OPTIONS);
+    const from = { origin: { x: 0, y: 1, z: 1 }, direction: { x: 0, y: 0, z: -1 } };
+    room.cutWalls(new Vector3(0, 0, -1));
+    expect(pickObject(from, room.pickables)).toBeNull();
+    room.cutWalls(new Vector3(0, 0, 1));
+    expect(pickObject(from, room.pickables)).toBe("door-d");
+    disposeScene(room.scene);
+  });
+
   it("eases a wall down and up as the camera turns, its window gone for the whole way", () => {
     const room = buildRoomScene(built, OPTIONS);
     const tvWall = meshes(room.scene).find((mesh) => mesh.position.z < -2 && mesh.scale.y > 1)!;
@@ -308,6 +347,12 @@ describe("buildRoomScene — draw budget", () => {
     const one = drawables({ ...furnished, structures: [window_] });
     const four = [window_, { ...window_, id: "b", x: 3.5 }, { ...window_, id: "c", x: 0, y: 2 }, { ...window_, id: "d", x: 5, y: 2 }];
     expect(drawables({ ...furnished, structures: four })).toBe(one);
+  });
+
+  it("adds no draw for each door more either", () => {
+    const door = { id: "d", kind: "door" as const, x: 1.5, y: 0, width: 0.9, heightMeters: 2, hinge: "left" as const, swing: "in" as const };
+    const one = drawables({ ...furnished, structures: [door] });
+    expect(drawables({ ...furnished, structures: [door, { ...door, id: "b", x: 3.5 }, { ...door, id: "c", x: 0, y: 2 }] })).toBe(one);
   });
 
   it("lights an unlit room from night to day by its ambient light, a room with no lamps at its evening by default", () => {

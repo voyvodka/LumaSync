@@ -4,9 +4,9 @@ import { DEFAULT_ROOM_MAP, type DoorStructure, type NicheStructure, type RoomMap
 
 import { landCarried } from "../carryLanding";
 import { landsBy } from "../flatRoom";
-import { windowObjectId } from "../objectId";
+import { doorObjectId, windowObjectId } from "../objectId";
 import { widenedOpening, widestOpening } from "../openings";
-import { placeWindow } from "../placeExtras";
+import { placeDoor, placeWindow } from "../placeExtras";
 import { ROOM_OBJECT_KINDS } from "../roomObjectKinds";
 import { nudgeWallItem, wallSpot } from "../wallItems";
 
@@ -137,6 +137,42 @@ describe("a new window", () => {
 
   it("is no taller than a low room lets it be", () => {
     expect(placeWindow(room([], { dimensions: { widthMeters: 5, depthMeters: 4, heightMeters: 2 } }))!.heightMeters).toBeCloseTo(1.1);
+  });
+});
+
+describe("a door", () => {
+  const own = door(1, 0);
+  it("goes along the walls as a window does, and stops at one", () => {
+    const map = room([own, win({ x: 4 })]);
+    expect(at(landCarried(map, doorObjectId("d"), 3.4, 0.1, 0, ctx), "d")).toEqual([2.85, 0]);
+    expect(at(landCarried(map, doorObjectId("d"), 4.9, 3, 0, ctx), "d")).toEqual([5, 3]);
+    expect(at(ROOM_OBJECT_KINDS.door.nudge(map, { kind: "door", structureId: "d" }, step(-1, 0, true)), "d")).toEqual([0.45, 0]);
+    const cornered = { ...map, structures: [{ ...own, x: 0.45 }] };
+    expect(at(ROOM_OBJECT_KINDS.door.nudge(cornered, { kind: "door", structureId: "d" }, step(0, 1)), "d")).toEqual([0, 0.45]);
+  });
+
+  it("opens the way it did, seen from the room, on whichever wall it is put", () => {
+    const moved = landCarried(room([own]), doorObjectId("d"), 4.9, 3, 0, ctx)!.structures![0];
+    expect(moved).toEqual({ ...own, x: 5, y: 3 });
+  });
+
+  it("comes on the back wall, across from the screen, with nothing in its way", () => {
+    expect(placeDoor(room([]))).toEqual({ kind: "door", x: 2.5, y: 4, width: 0.85, heightMeters: 2.05, hinge: "left", swing: "in" });
+    // Low and off the wall, it still stands where the leaf opens; a rug is walked over.
+    const stool = { id: "f", type: "chair" as const, variant: "stool" as const, x: 2.3, y: 3.1, width: 0.4, height: 0.4 };
+    const rug = { id: "r", type: "rug" as const, x: 1.5, y: 2.6, width: 2, height: 1.4 };
+    expect(Math.abs(placeDoor(room([], { furniture: [stool, rug] }))!.x - 2.5)).toBeGreaterThan(0.6);
+    expect(placeDoor(room([], { furniture: [rug] }))).toMatchObject({ x: 2.5, y: 4 });
+    expect(placeDoor(room([], { dimensions: { widthMeters: 5, depthMeters: 4, heightMeters: 1.9 } }))!.heightMeters).toBe(1.9);
+    expect(placeDoor(room([win({ y: 4, width: 5 })]))).toMatchObject({ x: 5, y: 2 });
+  });
+
+  it("is copied beside itself on free wall, hung the same way", () => {
+    const { patch, objectId } = ROOM_OBJECT_KINDS.door.duplicate(room([{ ...own, hinge: "right" }]), { kind: "door", structureId: "d" })!;
+    const copy = patch.structures![1] as DoorStructure;
+    expect(objectId).toBe(doorObjectId(copy.id));
+    expect(copy).toMatchObject({ y: 0, hinge: "right", width: 0.9 });
+    expect(copy.x - 1).toBeGreaterThanOrEqual(1 - 1e-9);
   });
 });
 

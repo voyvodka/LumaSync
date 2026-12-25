@@ -89,6 +89,33 @@ describe("WallItemCard — a window", () => {
   });
 });
 
+describe("WallItemCard — a door", () => {
+  const door = { id: "d", kind: "door" as const, x: 2, y: 0, width: 0.9, heightMeters: 2, hinge: "left" as const, swing: "in" as const };
+
+  it("sizes it up to its wall and the ceiling, and says which way it opens in one choice of four", async () => {
+    const { actions } = await show(door);
+    type(field("roomMap:inspector.widthLabel"), "1");
+    expect(actions.onUpdateWallItem).toHaveBeenLastCalledWith(door, { x: 2, y: 0, width: 1 }, false);
+    expect(field("roomMap:wallItem.tall")).toHaveAttribute("aria-valuemax", "2.5");
+    expect(screen.queryByRole("spinbutton", { name: "roomMap:wallItem.sill" })).toBeNull();
+    for (const [way, patch] of [["inRight", { swing: "in", hinge: "right" }], ["outLeft", { swing: "out", hinge: "left" }], ["outRight", { swing: "out", hinge: "right" }]] as const) {
+      pick("door-opening", `roomMap:wallItem.openingWay.${way}`);
+      await waitFor(() => expect(actions.onUpdateWallItem).toHaveBeenLastCalledWith(door, patch));
+    }
+    expect(screen.getByTestId("door-opening")).toHaveTextContent("roomMap:wallItem.openingWay.inLeft");
+  });
+
+  it("is copied, deleted and locked as a window is", async () => {
+    const { actions } = await show(door);
+    fireEvent.click(screen.getByRole("button", { name: "roomMap:contextMenu.duplicate" }));
+    fireEvent.click(screen.getByRole("button", { name: "roomMap:objectPanel.delete" }));
+    expect([actions.onDuplicate.mock.lastCall, actions.onDelete.mock.lastCall]).toEqual([["door-d"], ["door-d"]]);
+    await show({ ...door, locked: true });
+    expect(screen.getByTestId("door-opening")).toBeDisabled();
+    expect(field("roomMap:inspector.widthLabel")).toBeDisabled();
+  });
+});
+
 describe("WallItemCard — a picture", () => {
   const picture = { id: "p", kind: "picture" as const, x: 2, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 };
 

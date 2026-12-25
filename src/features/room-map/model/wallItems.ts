@@ -1,31 +1,32 @@
-// What is picked and moved on the walls: windows and pictures.
+// What is picked and moved on the walls: windows, doors and pictures.
 import type { TFunction } from "i18next";
 
 import type { TranslationKey } from "@/features/i18n/catalogue";
-import { type PictureStructure, resolveRoomFootprint, type RoomCorner, type RoomStructure, STRUCTURE_KINDS, type WindowStructure } from "@/shared/contracts/roomMap";
+import { type DoorStructure, type PictureStructure, resolveRoomFootprint, type RoomCorner, type RoomStructure, STRUCTURE_KINDS, type WindowStructure } from "@/shared/contracts/roomMap";
 import { resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 
 import { numberedNames } from "./numberedNames";
-import { parseObjectId, pictureObjectId, windowObjectId } from "./objectId";
+import { doorObjectId, parseObjectId, pictureObjectId, windowObjectId } from "./objectId";
 import { type Opening, openingOn, wallOf, type Walls } from "./openings";
 import { anchorWallItem, type WallAnchor } from "./roomStructures";
 import { editStructure, type StructuresPatch } from "./storedStructures";
 
-export type WallItem = WindowStructure | PictureStructure;
+export type WallItem = WindowStructure | DoorStructure | PictureStructure;
 
-export const WALL_ITEM_LABEL = { window: "roomMap:wallItem.window", picture: "roomMap:wallItem.picture" } as const satisfies Record<WallItem["kind"], TranslationKey>;
+export const WALL_ITEM_LABEL = { window: "roomMap:wallItem.window", door: "roomMap:wallItem.door", picture: "roomMap:wallItem.picture" } as const satisfies Record<WallItem["kind"], TranslationKey>;
 
-export const wallItemObjectId = (item: WallItem): string => (item.kind === STRUCTURE_KINDS.WINDOW ? windowObjectId(item.id) : pictureObjectId(item.id));
+const OBJECT_ID = { window: windowObjectId, door: doorObjectId, picture: pictureObjectId } satisfies Record<WallItem["kind"], (structureId: string) => string>;
+export const wallItemObjectId = (item: WallItem): string => OBJECT_ID[item.kind](item.id);
 
 export function wallItems(config: StructuresPatch): WallItem[] {
-  return resolveRoomStructures(config).filter((s): s is WallItem => s.kind === STRUCTURE_KINDS.WINDOW || s.kind === STRUCTURE_KINDS.PICTURE);
+  return resolveRoomStructures(config).filter((s): s is WallItem => s.kind in OBJECT_ID);
 }
 
 export function findWallItem<K extends WallItem["kind"]>(config: StructuresPatch, structureId: string, kind: K): Extract<WallItem, { kind: K }> | null {
   return wallItems(config).find((s): s is Extract<WallItem, { kind: K }> => s.id === structureId && s.kind === kind) ?? null;
 }
 
-export type WallItemPatch = Partial<WindowStructure> | Partial<PictureStructure>;
+export type WallItemPatch = Partial<WindowStructure> | Partial<DoorStructure> | Partial<PictureStructure>;
 
 export function updateWallItem(config: StructuresPatch, item: WallItem, patch: WallItemPatch): StructuresPatch | null {
   return editStructure(config, item.id, item.kind, (stored) => ({ ...stored, ...patch }) as RoomStructure);
@@ -53,7 +54,7 @@ export function wallItemOf(config: StructuresPatch, objectId: string): WallItem 
 
 const isOpening = (item: WallItem): item is Opening => item.kind !== STRUCTURE_KINDS.PICTURE;
 
-/** On wall `edge`, its middle as near `along` as it can lie there: a window beside the next one, a picture over
+/** On wall `edge`, its middle as near `along` as it can lie there: a window or a door beside the next one, a picture over
  *  whatever hangs there. */
 function spotOn(config: Walls, item: WallItem, edge: number, along: number): WallAnchor | null {
   if (isOpening(item)) return openingOn(config, item, edge, along);
@@ -63,7 +64,8 @@ function spotOn(config: Walls, item: WallItem, edge: number, along: number): Wal
   return { ...wall, width, centre: Math.min(Math.max(along, wall.lo + width / 2), wall.hi - width / 2) };
 }
 
-/** Where `item` lands taken to a point: on the wall nearest that. A window goes back where that wall has no room for it. */
+/** Where `item` lands taken to a point: on the wall nearest that. A window or a door goes back
+ *  where that wall has no room for it. */
 export function wallSpot(config: Walls, item: WallItem, x: number, y: number): WallAnchor | null {
   const on = anchorWallItem({ x, y, width: item.width }, config);
   if (!on || !isOpening(item)) return on;

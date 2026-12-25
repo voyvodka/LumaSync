@@ -1,10 +1,12 @@
-// Windows in their walls: no two on one stretch of a wall, nor one where a door or a niche is.
-import { type RoomCorner, type RoomMapConfig, resolveRoomFootprint, STRUCTURE_KINDS, type WindowStructure } from "@/shared/contracts/roomMap";
+// Windows and doors in their walls: no two on one stretch of a wall, nor one where a niche is.
+import { type DoorStructure, type RoomCorner, type RoomMapConfig, resolveRoomFootprint, STRUCTURE_KINDS, type WindowStructure } from "@/shared/contracts/roomMap";
 import { isWallStructure, resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 
 import { anchorWallItem, type WallAnchor } from "./roomStructures";
 
-export type Opening = WindowStructure;
+export type Opening = WindowStructure | DoorStructure;
+/** One still to be put on a wall. */
+export type Unplaced<T> = T extends unknown ? Omit<T, "id" | "x" | "y"> : never;
 export type Walls = Pick<RoomMapConfig, "structures" | "dimensions" | "footprint">;
 
 /** Left between two of them, for a door's casing and the board under a window. */

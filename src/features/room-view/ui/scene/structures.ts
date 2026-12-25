@@ -4,7 +4,7 @@
 // walls' height with the walls' cap: at the ceiling, over 70% walls, they read as stray planks.
 import { BoxGeometry, BufferAttribute, type BufferGeometry, Color, CylinderGeometry, Matrix4, PlaneGeometry } from "three";
 
-import { pictureObjectId, windowObjectId } from "@/features/room-map/model/objectId";
+import { doorObjectId, pictureObjectId, windowObjectId } from "@/features/room-map/model/objectId";
 import { decorLightHeight } from "@/features/room-map/model/decorLight";
 import { coveredHalf } from "@/features/room-map/model/pieceGeometry";
 import { anchorWallItem, DOOR_CASING_M, type WallAnchor, wallFacing } from "@/features/room-map/model/roomStructures";
@@ -60,19 +60,29 @@ const CURTAINED_SILL_OUT = 0.05;
 const ROD_COVERS = 0.12;
 /** Half as deep as a picture stands off its wall. */
 const PICTURE_HALF = 0.014;
+/** Half as deep as a door does that is carried shut. */
+const DOOR_HALF = 0.03;
 
 export interface StructurePlan {
   /** Door gaps, by edge index. */
   gaps: Map<number, WallGap[]>;
   /** What is drawn on a wall's face, by edge index; hidden while the wall is cut. */
   wallParts: Map<number, Part[]>;
-  /** What is picked and lifted by itself on a wall's face, by edge index: the windows with their curtains, and
+  /** What is picked and lifted by itself on a wall, by edge index: the windows with their curtains, the doors and
    *  the pictures. Out of reach while the wall is cut. */
-  hangings: Map<number, { pick: Pickable; parts: Part[] }[]>;
+  hangings: Map<number, Hanging[]>;
   /** Something hangs on a wall that a light thrown on it must stay behind. */
   hung: boolean;
   columns: ColumnStructure[];
   beams: BeamStructure[];
+}
+
+export interface Hanging {
+  pick: Pickable;
+  parts: Part[];
+  /** A door in the hand: its leaf and casing, shut on the wall's face. As it stands it is half in its gap, which
+   *  stays behind. */
+  shut?: () => Part[];
 }
 
 interface Placed {
@@ -171,8 +181,38 @@ function nicheParts(p: Placed, item: NicheStructure, top: number, paint: WallCol
   ];
 }
 
+const doorHeight = (item: DoorStructure, standing: number) => Math.min(item.heightMeters, standing - 0.05);
+
+function casing(p: Placed, height: number, proud: number): Part[] {
+  const side = p.width / 2 + DOOR_CASING_M / 2;
+  return [
+    slab(p, p.along - side, DOOR_CASING_M, 0, height + DOOR_CASING_M, 0, proud, FRAME),
+    slab(p, p.along + side, DOOR_CASING_M, 0, height + DOOR_CASING_M, 0, proud, FRAME),
+    slab(p, p.along, p.width, height, DOOR_CASING_M, 0, proud, FRAME),
+  ];
+}
+
+/** Which way along the wall's axis the hinge is, for a door hung on the left as seen from inside. */
+const leftOf = ({ e, alongX }: Placed): 1 | -1 => ((alongX ? e.outwardZ : -e.outwardX) > 0 ? 1 : -1);
+
+/** The leaf and its casing shut, on the wall's face. */
+function shutDoor(p: Placed, item: DoorStructure, standing: number): Part[] {
+  const height = doorHeight(item, standing);
+  const wood = (part: Part): Part => ({ ...part, finish: "wood" });
+  const handle = p.along - leftOf(p) * (item.hinge === "left" ? 1 : -1) * (p.width / 2 - 0.08);
+  const panels = ([[0.14, 0.72], [1.12, height - 1.3]] as const).filter(([y, h]) => h >= 0.15 && y + h <= height - 0.08);
+  return [
+    wood(slab(p, p.along, p.width, 0, height, 0, 0.02, PALETTE.oakDark)),
+    ...panels.map(([y, h]) => wood(slab(p, p.along, p.width - 0.26, y, h, 0.02, 0.003, PALETTE.walnut))),
+    ...panels.map(([y, h]) => wood(slab(p, p.along, p.width - 0.32, y + 0.03, h - 0.06, 0.02, 0.006, PALETTE.oakDark))),
+    slab(p, handle, 0.045, 0.94, 0.17, 0.02, 0.008, FRAME),
+    slab(p, handle, 0.1, 1.0, 0.02, 0.02, 0.035, FRAME),
+    ...casing(p, height, 0.03),
+  ];
+}
+
 function doorParts(p: Placed, item: DoorStructure, standing: number, paint: WallColor): Part[] {
-  const height = Math.min(item.heightMeters, standing - 0.05);
+  const height = doorHeight(item, standing);
   if (height < 0.3) return [];
   // Facing the wall from inside, the outward direction, and its left.
   const outward = { x: p.e.outwardX, z: p.e.outwardZ };
@@ -207,12 +247,7 @@ function doorParts(p: Placed, item: DoorStructure, standing: number, paint: Wall
     parts.push(slab(p, p.along, p.width, height, lintel, -WALL_THICKNESS, WALL_THICKNESS, look.wall));
     parts.push(slab(p, p.along, p.width, standing - 0.005, 0.005, -WALL_THICKNESS, WALL_THICKNESS, look.cap));
   }
-  const side = p.width / 2 + DOOR_CASING_M / 2;
-  parts.push(
-    slab(p, p.along - side, DOOR_CASING_M, 0, height + DOOR_CASING_M, 0, CASING_PROUD, FRAME),
-    slab(p, p.along + side, DOOR_CASING_M, 0, height + DOOR_CASING_M, 0, CASING_PROUD, FRAME),
-    slab(p, p.along, p.width, height, DOOR_CASING_M, 0, CASING_PROUD, FRAME),
-  );
+  parts.push(...casing(p, height, CASING_PROUD));
   return parts;
 }
 
@@ -341,7 +376,7 @@ export function planStructures(config: RoomMapConfig, edges: readonly OutlineEdg
   const gaps = doorGaps(config, edges);
   const wallParts = new Map<number, Part[]>();
   const hangings: StructurePlan["hangings"] = new Map();
-  const hang = (edge: number, pick: Pickable, parts: Part[]) => hangings.set(edge, [...(hangings.get(edge) ?? []), { pick, parts }]);
+  const hang = (edge: number, pick: Pickable, parts: Part[], shut?: () => Part[]) => hangings.set(edge, [...(hangings.get(edge) ?? []), { pick, parts, shut }]);
   const top = standing - 0.03;
   for (const s of structures) {
     if (!isWallStructure(s)) continue;
@@ -395,7 +430,16 @@ export function planStructures(config: RoomMapConfig, edges: readonly OutlineEdg
       hang(p.edge, pick, parts);
       continue;
     }
-    const parts = s.kind === STRUCTURE_KINDS.DOOR ? doorParts(p, s, standing, paint) : nicheParts(p, s, top, paint);
+    if (s.kind === STRUCTURE_KINDS.DOOR) {
+      const parts = doorParts(p, s, standing, paint);
+      if (parts.length === 0) continue;
+      const half = doorHeight(s, standing) / 2;
+      const out = p.inward * DOOR_HALF;
+      const [x, z] = p.alongX ? [p.along, p.face + out] : [p.face + out, p.along];
+      hang(p.edge, { id: doorObjectId(s.id), kind: "door", centre: { x, y: half, z }, half: [p.width / 2, half, DOOR_HALF], angle: wallFacing(p) }, parts, () => shutDoor(p, s, standing));
+      continue;
+    }
+    const parts = nicheParts(p, s, top, paint);
     if (parts.length > 0) wallParts.set(p.edge, [...(wallParts.get(p.edge) ?? []), ...parts]);
   }
   return {

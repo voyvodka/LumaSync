@@ -12,8 +12,8 @@ import { furnitureObjectId, hueChannelObjectId, parseObjectId, TV_ANCHOR_OBJECT_
 import { roomObjectAdapter, worldStep } from "../model/roomObjectKinds";
 import type { RoomMapDocument } from "./useRoomMapDocument";
 
-/** Picked alone, never with others: a window is built into its wall, and a floor plan lies under it all. */
-const ALONE: ReadonlySet<string | undefined> = new Set(["image", "window"]);
+/** Picked alone, never with others: a window and a door are built into their walls, and a floor plan lies under it all. */
+const ALONE: ReadonlySet<string | undefined> = new Set(["image", "window", "door"]);
 
 const NONE: readonly string[] = [];
 

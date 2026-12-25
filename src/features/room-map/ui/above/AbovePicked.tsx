@@ -54,7 +54,7 @@ export function AbovePicked(props: AbovePickedProps) {
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
   const ref = parseObjectId(selectedId);
   const furniture = ref?.kind === "furniture" ? config.furniture.find((f) => f.id === ref.furnitureId) : undefined;
-  const wall = [...marks.windows, ...marks.pictures].find((mark) => mark.id === selectedId);
+  const wall = [...marks.windows, ...marks.doors, ...marks.pictures].find((mark) => mark.id === selectedId);
   const strip = marks.strips.find((mark) => mark.id === selectedId);
   // In the hand it is on its way: its name goes along with it, but for one on a wall, which jumps from wall to wall.
   const by = held?.ids.includes(selectedId) ? held : null;

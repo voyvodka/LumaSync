@@ -109,6 +109,7 @@ function describe(target: CardTarget, config: RoomMapConfig, t: TFunction): stri
       return say(t("roomMap:inspector.typeDecor"), decorLightNames(config, t).get(target.light.id) ?? target.light.id);
     // Named by what it is, unless the user named it.
     case "window":
+    case "door":
     case "picture":
       return wallItemNames(config, t).get(target.item.id) ?? target.item.id;
     case "hueZone":

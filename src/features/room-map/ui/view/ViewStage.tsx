@@ -100,8 +100,8 @@ export function ViewStage({
   const handlePick = useCallback(
     (hit: string | null) => {
       const ref = hit ? parseObjectId(hit) : null;
-      // A window and a picture are part of the wall here: a press on one is a press on nothing.
-      const objectId = ref?.kind === "window" || ref?.kind === "picture" ? null : hit;
+      // What is on a wall is part of it here: a press on it is a press on nothing.
+      const objectId = ref?.kind === "window" || ref?.kind === "door" || ref?.kind === "picture" ? null : hit;
       const decor = ref?.kind === "decor" && lights.some((light) => light.id === objectId);
       if (objectId && ref && (ref.kind === "hue" || decor || ref.kind === "tv" || ref.kind === "usb")) selectLight(objectId);
       else if (objectId === null && (viewSelectedId !== null || selectedId !== null)) select(null);

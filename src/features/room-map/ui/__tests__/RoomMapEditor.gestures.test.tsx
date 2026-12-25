@@ -275,7 +275,7 @@ describe("RoomMapEditor — a press that is not the left button", () => {
   });
 });
 
-/** Pieces, lights and windows move in the flat picture, and nothing else ever does. */
+/** Pieces, lights, windows and doors move in the flat picture, and nothing else ever does. */
 describe("RoomMapEditor — what the flat picture leaves where it is", () => {
   it.each([
     ["a strip", { usbStrips: [{ stripId: "s1", startX: 1, startY: 1, endX: 3, endY: 1, ledCount: 60 }] }, "usb-s1"],
@@ -314,6 +314,16 @@ describe("RoomMapEditor — what the flat picture leaves where it is", () => {
     await flush();
     expect(spot()).toMatchObject({ x: 5, y: 2 });
     expect(roomMapSaves()).toHaveLength(3);
+  });
+
+  it("slides a door as it does a window, its swing with it", async () => {
+    stored({ structures: [{ id: "d", kind: "door", x: 3, y: 0, width: 0.9, heightMeters: 2, hinge: "left", swing: "in" }] });
+    await renderEditor();
+    hand.drag([3, 0], [2, 3.9], { up: false });
+    expect(drawn("door-d")!.style.transform).toContain("rotate(180deg)");
+    fireEvent.pointerUp(picture(), { ...hand.at(2, 3.9), pointerId: 1, button: 0 });
+    await flush();
+    expect(lastSave()!.structures).toEqual([{ id: "d", kind: "door", x: 2, y: 4, width: 0.9, heightMeters: 2, hinge: "left", swing: "in" }]);
   });
 
   it("has no handle on a picked piece, no walls to pull and no notch to cut", async () => {

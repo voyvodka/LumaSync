@@ -15,7 +15,7 @@ import { ROOM_MAP_FOOT_PX } from "../dock/dockGeometry";
 import { WordsFloorContext } from "../objects/selectionLayer";
 import { polePoints } from "../../model/stripWrap";
 import { type AboveFeed, useAboveFrame } from "../../state/useAboveFrame";
-import { AboveGrid, AboveHouse, Outlined, WallBar } from "./AboveHouse";
+import { AboveGrid, AboveHouse, DoorMark, Outlined, WallBar } from "./AboveHouse";
 import styles from "./AboveOverlay.module.css";
 import { type Passing, passPress, toRoom } from "./passPress";
 
@@ -177,6 +177,14 @@ const Marks = memo(function Marks({
             <WallBar mark={mark} scale={scale} colour={null} picked={picked.has(mark.id)} />
           </g>
         ))}
+        {marks.doors.map(
+          ({ id, item, on }) =>
+            item.kind === "door" && (
+              <g key={id} data-above={id} style={{ transform: moved(id) }}>
+                <DoorMark door={item} on={on} scale={scale} picked={picked.has(id)} />
+              </g>
+            ),
+        )}
         {marks.under.map((mark) => (
           <g key={mark.id} data-above={mark.id} style={{ transform: moved(mark.id, mark.desk) }}>
             <Outlined d={boxPath(mark, scale)} dashed />

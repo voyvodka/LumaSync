@@ -129,6 +129,7 @@ export function landCarried(
       return setDecorLightHeight({ ...config, ...moved }, ref.structureId, height);
     }
     case "window":
+    case "door":
     case "picture": {
       const item = wallItemOf(config, objectId);
       if (!item || item.locked) return null;
@@ -164,6 +165,7 @@ export function middleOf(config: RoomMapConfig, objectId: string): RoomCorner | 
       return light ? { x: light.x, y: light.y } : null;
     }
     case "window":
+    case "door":
     case "picture": {
       const item = wallItemOf(config, objectId);
       const on = item && anchorWallItem(item, config);

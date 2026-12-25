@@ -2,11 +2,11 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
 import type { TranslationKey } from "@/features/i18n/catalogue";
-import { CURTAIN_STYLES, CURTAIN_TONES, type CurtainStyle, PICTURE_TONES, type PictureStructure, type WindowStructure } from "@/shared/contracts/roomMap";
+import { CURTAIN_STYLES, CURTAIN_TONES, type CurtainStyle, type DoorStructure, PICTURE_TONES, type PictureStructure, type WindowStructure } from "@/shared/contracts/roomMap";
 import { formatNumber } from "@/shared/lib/formatNumber";
 
-import { LEAST_OPENING_M, widenedOpening, widestOpening } from "../../model/openings";
-import { pictureBottom, picturesUpTo, type WallItem, wallItemNames, wallItemObjectId } from "../../model/wallItems";
+import { LEAST_OPENING_M, type Opening, widenedOpening, widestOpening } from "../../model/openings";
+import { pictureBottom, picturesUpTo, type WallItem, type WallItemPatch, wallItemNames, wallItemObjectId } from "../../model/wallItems";
 import { useDragStart } from "../../state/useDragStart";
 import type { Card, CardRender, Field } from "../dock/card";
 import { deleteVerb, duplicateVerb, lockParts } from "../dock/cardFields";
@@ -22,9 +22,11 @@ const CURTAIN_LABEL = {
   closed: "roomMap:wallItem.curtain.closed",
 } as const satisfies Record<CurtainStyle, TranslationKey>;
 
-/** A window or a picture. */
+/** A window, a door or a picture. */
 export function WallItemCard({ item, source, children }: { item: WallItem; source: CardSource; children: CardRender }) {
-  return item.kind === "window" ? <WindowCard item={item} source={source}>{children}</WindowCard> : <PictureCard item={item} source={source}>{children}</PictureCard>;
+  if (item.kind === "window") return <WindowCard item={item} source={source}>{children}</WindowCard>;
+  if (item.kind === "door") return <DoorCard item={item} source={source}>{children}</DoorCard>;
+  return <PictureCard item={item} source={source}>{children}</PictureCard>;
 }
 
 const LEAST_M = 0.2;
@@ -50,15 +52,11 @@ function wallCard(t: TFunction, item: WallItem, { config, actions }: CardSource)
   } satisfies Partial<Card>;
 }
 
-/** A window's size, how high it is set, and its curtains. */
-function WindowCard({ item, source, children }: { item: WindowStructure; source: CardSource; children: CardRender }) {
-  const { t } = useTranslation();
-  const { config, actions } = source;
-  const card = wallCard(t, item, source);
-  const disabled = !!item.locked;
-  const tall = config.dimensions.heightMeters;
+/** A window's or a door's measures, each stopped by the wall it is in. */
+function useMeasures(t: TFunction, item: Opening, { config, actions }: CardSource) {
   const drag = useDragStart(item);
-  const metres = (key: "width" | "heightMeters" | "sillMeters", label: string, min: number, max: number, patch: (next: number, held?: boolean) => Partial<WindowStructure>): Field => ({
+  const tall = config.dimensions.heightMeters;
+  const metres = (key: "width" | "heightMeters" | "sillMeters", label: string, value: number, min: number, max: number, patch: (next: number, held?: boolean) => WallItemPatch): Field => ({
     key,
     label,
     kind: "number",
@@ -68,11 +66,68 @@ function WindowCard({ item, source, children }: { item: WindowStructure; source:
     unit: "m",
     min,
     max: Math.max(cmUnder(max), min),
-    value: item[key],
-    disabled,
+    value,
+    disabled: !!item.locked,
     onScrubEnd: drag.end,
     onCommit: (next, held) => next !== undefined && actions.onUpdateWallItem(item, patch(next, held), held),
   });
+  const off = item.kind === "window" ? item.sillMeters : 0;
+  const size = [
+    metres("width", t("roomMap:inspector.widthLabel"), item.width, LEAST_OPENING_M, widestOpening(config, item), (width, held) => widenedOpening(config, drag.from(held), width)),
+    metres("heightMeters", t("roomMap:wallItem.tall"), item.heightMeters, LEAST_OPENING_M, tall - off, (heightMeters) => ({ heightMeters })),
+  ];
+  return { size, sill: metres("sillMeters", t("roomMap:wallItem.sill"), off, 0, tall - item.heightMeters, (sillMeters) => ({ sillMeters })) };
+}
+
+const OPENING_WAYS = [
+  { value: "in-left", label: "roomMap:wallItem.openingWay.inLeft" },
+  { value: "in-right", label: "roomMap:wallItem.openingWay.inRight" },
+  { value: "out-left", label: "roomMap:wallItem.openingWay.outLeft" },
+  { value: "out-right", label: "roomMap:wallItem.openingWay.outRight" },
+] as const satisfies readonly { value: `${DoorStructure["swing"]}-${DoorStructure["hinge"]}`; label: TranslationKey }[];
+
+/** A door's size and which way it opens. */
+function DoorCard({ item, source, children }: { item: DoorStructure; source: CardSource; children: CardRender }) {
+  const { t } = useTranslation();
+  const { size } = useMeasures(t, item, source);
+  return children({
+    ...wallCard(t, item, source),
+    mark: (
+      <IconMark>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25" aria-hidden="true">
+          <path d="M4 14V2h8v12M2 14h12M9.75 7.5v1.5" />
+        </svg>
+      </IconMark>
+    ),
+    quick: [
+      ...size,
+      {
+        key: "opening",
+        label: t("roomMap:wallItem.opening"),
+        hint: t("roomMap:wallItem.openingHint"),
+        kind: "pick",
+        span: 3,
+        rank: 1,
+        value: `${item.swing}-${item.hinge}`,
+        disabled: !!item.locked,
+        testId: "door-opening",
+        options: OPENING_WAYS.map(({ value, label }) => ({ value, label: t(label) })),
+        onChange: (next) => {
+          const [swing, hinge] = next.split("-") as [DoorStructure["swing"], DoorStructure["hinge"]];
+          source.actions.onUpdateWallItem(item, { swing, hinge });
+        },
+      },
+    ],
+  });
+}
+
+/** A window's size, how high it is set, and its curtains. */
+function WindowCard({ item, source, children }: { item: WindowStructure; source: CardSource; children: CardRender }) {
+  const { t } = useTranslation();
+  const { actions } = source;
+  const card = wallCard(t, item, source);
+  const { size, sill } = useMeasures(t, item, source);
+  const disabled = !!item.locked;
   return children({
     ...card,
     mark: (
@@ -83,9 +138,8 @@ function WindowCard({ item, source, children }: { item: WindowStructure; source:
       </IconMark>
     ),
     quick: [
-      metres("width", t("roomMap:inspector.widthLabel"), LEAST_OPENING_M, widestOpening(config, item), (width, held) => widenedOpening(config, drag.from(held), width)),
-      metres("heightMeters", t("roomMap:wallItem.tall"), LEAST_OPENING_M, tall - item.sillMeters, (heightMeters) => ({ heightMeters })),
-      metres("sillMeters", t("roomMap:wallItem.sill"), 0, tall - item.heightMeters, (sillMeters) => ({ sillMeters })),
+      ...size,
+      sill,
       {
         key: "curtains",
         label: t("roomMap:wallItem.curtains"),

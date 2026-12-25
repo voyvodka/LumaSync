@@ -60,9 +60,9 @@ describe("pieceAt", () => {
 });
 
 describe("movesFlat", () => {
-  it("is pieces, lights and windows, and nothing else", () => {
-    const ids = ["furniture-a", "tv", "hue-0", "decor-l", "usb-s", "picture-p", "window-w", "img-i"];
-    expect(ids.filter(movesFlat)).toEqual(["furniture-a", "tv", "hue-0", "decor-l", "window-w"]);
+  it("is pieces, lights, windows and doors, and nothing else", () => {
+    const ids = ["furniture-a", "tv", "hue-0", "decor-l", "usb-s", "picture-p", "window-w", "door-d", "img-i"];
+    expect(ids.filter(movesFlat)).toEqual(["furniture-a", "tv", "hue-0", "decor-l", "window-w", "door-d"]);
   });
 });
 

@@ -13,7 +13,7 @@ import { boxAround, pointBox, shared } from "./roomGroups";
 export function pressIsFor(config: RoomMapConfig, picked: string, under: string): boolean {
   const ref = parseObjectId(under);
   // It has the rest of its length to be taken by, and a handle over it no other place.
-  if (ref?.kind === "window") return false;
+  if (ref?.kind === "window" || ref?.kind === "door") return false;
   if (ref?.kind === "usb") return picked !== TV_ANCHOR_OBJECT_ID || backlightOf(config)?.strip.stripId !== ref.stripId;
   if (ref?.kind !== "furniture") return true;
   const piece = config.furniture.find((f) => f.id === ref.furnitureId);
