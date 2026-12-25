@@ -4,7 +4,7 @@ import type { LedCalibrationConfig } from "@/features/calibration/model/contract
 import { lightsStore } from "@/features/lights/state/lightsStore";
 import type { LightRow } from "@/shared/contracts/lights";
 import { LED_TEST_STATUS, type LedTestPatternResult } from "@/shared/contracts/preview";
-import { hueRow, lightsNow } from "@/test/lights";
+import { hueRow, lightsNow, stripRow } from "@/test/lights";
 
 import {
   createDefaultTestPatternFlow,
@@ -173,6 +173,20 @@ describe("createDefaultTestPatternFlow", () => {
     await createDefaultTestPatternFlow(createConfig()).toggle(true);
     expect(startLedTestPatternMock.mock.lastCall?.[0]).toMatchObject({ targets: ["usb", "hue"] });
     expect(acquireHueForTestMock).toHaveBeenLastCalledWith(["usb", "hue"]);
+  });
+
+  // Hue took the test, the strip stayed dark, and the page said "On the strip": a fault to look for in the wiring.
+  it.each([
+    ["off", "off", false, "strip-off"],
+    ["off, with no light left", "off", true, "strip-off"],
+    ["unplugged", "notConnected", false, "strip-away"],
+    ["unplugged, with no light left", "notConnected", true, "preview-only"],
+    ["connected", "ready", false, "sending"],
+    ["connected and not laid out", "noLeds", false, "sending"],
+  ] as const)("says where the test goes by the strip that is laid out: %s", async (_name, way, previewOnly, mode) => {
+    listed(stripRow(way, { id: "shelf" }), stripRow("lit", { id: "tv" }), hueRow("ready"));
+    startLedTestPatternMock.mockResolvedValue(result({ previewOnly }));
+    expect((await createDefaultTestPatternFlow(createConfig(), "shelf").toggle(true)).mode).toBe(mode);
   });
 
   it("hands the stream back when the start is refused, since no stop will follow", async () => {
