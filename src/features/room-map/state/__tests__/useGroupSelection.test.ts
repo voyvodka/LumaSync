@@ -17,7 +17,7 @@ function open(ids: readonly string[]) {
   const seen: string[][] = [];
   const hook = renderHook(
     (props: Props) => {
-      const group = useGroupSelection({ ...props, visibleHueChannels: map.hueChannels, hueAreaId: null, apply: () => {}, select: () => {}, handleDelete: () => {}, rootRef: { current: null }, pxPerMeter: 100 });
+      const group = useGroupSelection({ ...props, visibleHueChannels: map.hueChannels, hueAreaId: null, apply: () => {}, select: () => {}, handleDelete: () => {} });
       seen.push([...group.groupSet]);
       return group;
     },

@@ -106,8 +106,10 @@ export interface CardSource {
   /** The strip's port and whether it is the connected one. */
   stripStatus: (strip: UsbStripPlacement) => LightNow;
   hueBridgeStatus: UsbStripConnectionStatus;
-  /** The selected strip's point picked on the plan, 0 its start: the card's height is that point's. */
+  /** The selected strip's point picked, 0 its start: the card's height is that point's. */
   stripPoint?: number | null;
+  /** The room is the flat picture, where a strip has no squares to be shaped by. */
+  flat?: boolean;
   /** The saved strips: a placement draws the one on its port. */
   savedStrips: readonly SavedStrip[];
   /** Each Hue channel's fixture as the bridge names it. */

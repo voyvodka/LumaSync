@@ -55,10 +55,15 @@ export function HueZoneCard({ zone, source, children }: { zone: HueZone; source:
   // refuses `|center| + scale > 1`.
   const maxEdge = sized ? maxZoneEdgeAt(shown, room) : 0;
   // The base, not the centre: a centre's height named no place in the room.
-  const base = sized ? zoneBase(shown, room) : 0;
+  // Float noise put a zone on the floor at "-0.00 m".
+  const base = sized ? Math.max(0, zoneBase(shown, room)) : 0;
   const step = (next: HueZone, held = false) => {
     if (!held || !drag.hold(next)) cube(next, held);
   };
+
+  const highest = Math.max(0, roundTo(room.heightMeters - edge, 2));
+  const raisedTo = (metres: number) =>
+    withCubeEdge(shown, edge, room, { x: shown.centerX, y: shown.centerY, z: metresToHue(clamp(metres, 0, room.heightMeters - edge) + edge / 2, room.heightMeters) });
 
   return children({
     id: `zone-${zone.id}`,
@@ -109,6 +114,21 @@ export function HueZoneCard({ zone, source, children }: { zone: HueZone; source:
         },
       },
     ],
+    // In 3D the cube itself is raised; seen from straight above it has only this.
+    stick: {
+      key: "base",
+      label: t("roomMap:inspector.zoneHeightLabel"),
+      kind: "height",
+      span: 2,
+      rank: 3,
+      value: base,
+      min: 0,
+      max: highest,
+      disabled: !sized || highest <= 0,
+      onChange: (metres) => step(raisedTo(metres), true),
+      onRelease: drag.release,
+      onCancel: drag.cancel,
+    },
     more: [
       {
         key: "base",
@@ -118,15 +138,13 @@ export function HueZoneCard({ zone, source, children }: { zone: HueZone; source:
         rank: 3,
         unit: "m",
         min: 0,
-        max: Math.max(0, roundTo(room.heightMeters - edge, 2)),
+        max: highest,
         value: base,
         disabled: !sized,
         testId: "hue-zone-height-input",
         onScrubEnd: drag.release,
         onCommit: (metres, held) => {
-          if (metres === undefined) return;
-          const centre = metresToHue(clamp(metres, 0, room.heightMeters - edge) + edge / 2, room.heightMeters);
-          step(withCubeEdge(shown, edge, room, { x: shown.centerX, y: shown.centerY, z: centre }), held);
+          if (metres !== undefined) step(raisedTo(metres), held);
         },
       },
     ],

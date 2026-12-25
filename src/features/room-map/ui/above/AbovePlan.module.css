@@ -1,0 +1,42 @@
+@layer components {
+  .frame {
+    position: absolute;
+    box-sizing: border-box;
+    border: 2px solid var(--lm-amber);
+  }
+  .frame[data-locked] { border-color: var(--lm-ink-dim); }
+  /* A 10 px mark in a 32 px target. */
+  .corner {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    margin: -17px;
+    pointer-events: auto;
+    touch-action: none;
+  }
+  .corner::before {
+    content: "";
+    width: 10px;
+    height: 10px;
+    box-sizing: border-box;
+    border: 2px solid var(--lm-amber);
+    border-radius: 2px;
+    background: var(--lm-bg);
+  }
+  .corner[data-corner^="n"] { top: 0; }
+  .corner[data-corner^="s"] { bottom: 0; }
+  .corner[data-corner$="w"] { left: 0; }
+  .corner[data-corner$="e"] { right: 0; }
+  .corner[data-corner="nw"],
+  .corner[data-corner="se"] { cursor: nwse-resize; }
+  .corner[data-corner="ne"],
+  .corner[data-corner="sw"] { cursor: nesw-resize; }
+
+  @media (forced-colors: active) {
+    .frame,
+    .corner::before { border-color: Highlight; }
+    .corner::before { background: Canvas; }
+  }
+}

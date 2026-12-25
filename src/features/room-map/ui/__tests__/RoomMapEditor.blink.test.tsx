@@ -4,16 +4,18 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
 
+import { lightsStore } from "@/features/lights/state/lightsStore";
+import { lightsNow } from "@/test/lights";
 import type { HueIdentify } from "../../state/useHueIdentify";
 import type { useRoomMapHueChannels as realHueChannels } from "../../state/useRoomMapHueChannels";
-import { __openOnPlanForTests, __preloadFacesForTests, RoomMapSurface } from "../RoomMapSurface";
+import { layFlat } from "./flatHand";
+import { __openFlatForTests, __preloadFacesForTests, RoomMapSurface } from "../RoomMapSurface";
 import { fetchHueCards } from "../dock/DockCard";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn<() => Promise<null>>().mockResolvedValue(null) }));
-vi.mock("@/features/device/state/localOutputsStore", () => ({
-  useLocalOutputs: <S,>(select: (state: { snapshot: null; lastLoss: null }) => S) => select({ snapshot: null, lastLoss: null }),
-}));
+vi.mock("@/features/lights/lightsApi", () => ({ getLights: () => new Promise(() => {}) }));
+vi.mock("@/features/lights/lightsEventsApi", () => ({ listenLightsChanged: async () => () => {} }));
 
 const identify = vi.hoisted(() => ({ call: null as unknown as ReturnType<typeof vi.fn<HueIdentify["identify"]>>, failure: null as HueIdentify["failure"] }));
 vi.mock("../../state/useHueIdentify", () => ({
@@ -46,12 +48,14 @@ vi.mock("@/features/persistence/shellStore", () => ({
 
 const openOnLight = async () => {
   await act(async () => {
-    __openOnPlanForTests();
+    __openFlatForTests();
     render(<RoomMapSurface />);
   });
   fireEvent.click(screen.getByRole("button", { name: "Shelf" }));
   return screen.getByTestId("dock-blink");
 };
+
+layFlat();
 
 beforeAll(async () => {
   __preloadFacesForTests();
@@ -59,6 +63,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  lightsStore.ingest(lightsNow());
   identify.call = vi.fn<HueIdentify["identify"]>();
   identify.failure = null;
 });

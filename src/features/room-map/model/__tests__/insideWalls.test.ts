@@ -25,6 +25,11 @@ describe("stepInside", () => {
     expect(stepInside({ x: 0, y: -2 }, [at(4, 2.5)], stairs)).toEqual({ x: 0, y: -0.5 });
   });
 
+  it("stops a lamp short of the outer wall of the cut, where there is no floor beside it", () => {
+    expect(stepInside({ x: 2.5, y: 0 }, [at(2.5, 1)], ell)).toEqual({ x: 0.5, y: 0 });
+    expect(stepInside({ x: 0, y: -2.5 }, [at(4, 2.5)], ell)).toEqual({ x: 0, y: -0.5 });
+  });
+
   it("gives every step in a rectangle, whose own walls are not asked here", () => {
     expect(stepInside({ x: 9, y: 0 }, [at(1, 1, 1, 1)], rect)).toEqual({ x: 9, y: 0 });
   });

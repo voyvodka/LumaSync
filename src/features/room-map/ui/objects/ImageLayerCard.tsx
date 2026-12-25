@@ -6,11 +6,12 @@ import { IconImage } from "@/shared/ui/icons";
 import { imageLayerObjectId } from "../../model/objectId";
 import { TYPE_DOT_COLOR } from "../../model/zoneColor";
 import { useDragStart } from "../../state/useDragStart";
-import { ROOM_MAP_PX_PER_METER } from "../../state/useRoomMapViewport";
+import { PLAN_PX_PER_METRE } from "../../model/floorPlan";
 import type { CardRender, NumberField } from "../dock/card";
 import { deleteVerb, lockParts, positionFields } from "../dock/cardFields";
 import { IconMark } from "../dock/CardParts";
 import type { CardSource } from "../dock/DockCard";
+import { IconProportions, IconReset } from "../dock/menuIcons";
 
 const MIN_SCALE = 0.05;
 const MAX_SCALE = 20;
@@ -83,20 +84,20 @@ export function ImageLayerCard({ layer, source, children }: { layer: ImageLayer;
       },
     ],
     // The layer is placed in canvas pixels at zoom 1; the card speaks the map's metres.
-    more: positionFields(t, { x: layer.offsetX / ROOM_MAP_PX_PER_METER, y: layer.offsetY / ROOM_MAP_PX_PER_METER }, locked, (to, held) =>
+    more: positionFields(t, { x: layer.offsetX / PLAN_PX_PER_METRE, y: layer.offsetY / PLAN_PX_PER_METRE }, locked, (to, held) =>
       update(
         {
-          ...(to.x !== undefined && { offsetX: to.x * ROOM_MAP_PX_PER_METER }),
-          ...(to.y !== undefined && { offsetY: to.y * ROOM_MAP_PX_PER_METER }),
+          ...(to.x !== undefined && { offsetX: to.x * PLAN_PX_PER_METRE }),
+          ...(to.y !== undefined && { offsetY: to.y * PLAN_PX_PER_METRE }),
         },
         held,
       ),
     ),
     verbs: [deleteVerb(t, () => actions.onDelete(id), locked)],
     moreVerbs: [
-      { key: "ratio", label: t("roomMap:inspector.imageAspectLock"), pressed: aspectLocked, disabled: locked, onPress: () => update({ aspectLocked: !aspectLocked }) },
+      { key: "ratio", label: t("roomMap:inspector.imageAspectLock"), icon: <IconProportions />, pressed: aspectLocked, disabled: locked, onPress: () => update({ aspectLocked: !aspectLocked }) },
       // Equal proportions at the current width; nothing to do when they already are.
-      { key: "reset", label: t("roomMap:inspector.imageAspectReset"), disabled: locked || sx === sy, onPress: () => update({ scaleX: sx, scaleY: sx }) },
+      { key: "reset", label: t("roomMap:inspector.imageAspectReset"), icon: <IconReset />, disabled: locked || sx === sy, onPress: () => update({ scaleX: sx, scaleY: sx }) },
       ...lock.verbs,
     ],
   });

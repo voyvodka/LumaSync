@@ -135,11 +135,17 @@ function ceilingFrame(dims: RoomDimensions, outline: readonly RoomCorner[] | nul
 export function buildZoneBoxes(
   zones: readonly HueZone[],
   dims: RoomDimensions,
-  options: { lights?: readonly ZoneLight[]; outline?: readonly RoomCorner[] | null } = {},
+  options: {
+    lights?: readonly ZoneLight[];
+    outline?: readonly RoomCorner[] | null;
+    /** Seen from straight above: over the furniture, which hid its edges, and with no heights, which fell on one spot. */
+    above?: boolean;
+  } = {},
 ): ZoneBoxes {
   const group = new Group();
   group.visible = false;
   group.userData[OVERLAY] = true;
+  const depthTest = !options.above;
   const built = zones.map((zone, i) => {
     const colour = zoneHex(zone.borderColor, i);
     const { centre, size } = zoneSceneBox(zone, dims);
@@ -147,13 +153,13 @@ export function buildZoneBoxes(
     const [z, d] = offWalls(centre.z, size.z, dims.depthMeters);
     const h = Math.max(size.y, 0.01);
     const [y, tall] = offFloor(centre.y, h);
-    const tint = { color: colour, transparent: true, depthWrite: false, toneMapped: false };
+    const tint = { color: colour, transparent: true, depthTest, depthWrite: false, toneMapped: false };
     // The whole cube, its four sides drawn at once: the near ones went missing when only the far showed.
     const fill = new Mesh(new BoxGeometry(w, tall, d), new MeshBasicMaterial({ ...tint, side: BackSide, opacity: HELD_FILL_OPACITY }));
     const edges = new LineSegments(new EdgesGeometry(new BoxGeometry(w, tall, d)), new LineBasicMaterial({ ...tint, opacity: EDGE_OPACITY }));
     const foot = new Mesh(
       floorBand(w, d, 0, 0.025),
-      new MeshBasicMaterial({ color: colour, transparent: true, depthWrite: false, side: DoubleSide, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4 }),
+      new MeshBasicMaterial({ color: colour, transparent: true, depthTest, depthWrite: false, side: DoubleSide, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4 }),
     );
     foot.rotation.x = -Math.PI / 2;
     foot.position.y = FLOOR_LIFT;
@@ -191,7 +197,7 @@ export function buildZoneBoxes(
   }
   group.add(grips);
 
-  const ghostTint = { transparent: true, depthWrite: false, toneMapped: false };
+  const ghostTint = { transparent: true, depthTest, depthWrite: false, toneMapped: false };
   const ghost = new Group();
   const ghostEdges = new LineSegments(new EdgesGeometry(new BoxGeometry(1, 1, 1)), new LineBasicMaterial({ ...ghostTint, opacity: 0.9 }));
   const ghostFill = new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ ...ghostTint, side: BackSide, opacity: HELD_FILL_OPACITY }));
@@ -235,8 +241,8 @@ export function buildZoneBoxes(
   const toward = new Vector3();
   const showReach = (next: typeof reach) => {
     reach = next;
-    measure.visible = next !== null;
-    ceiling.visible = next !== null;
+    measure.visible = next !== null && !options.above;
+    ceiling.visible = next !== null && !options.above;
     if (!next) return;
     for (const [tag, m] of [[tags[0]!, next.base], [tags[1]!, next.top]] as const) {
       const text = metres(m);

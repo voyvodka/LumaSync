@@ -51,6 +51,9 @@ function useKeptOnScreen(presence: WindowPresence): boolean {
   return presence === "visible" || (presence === "covered" && !expired);
 }
 
+/** From straight above there is no sky to see: one dark ground, for what is drawn over it to read on. */
+const FLAT = { "--lm-room-sky-top": "var(--lm-room-night-edge)", "--lm-room-sky-mid": "var(--lm-room-night-edge)" } as CSSProperties;
+
 function skyStyle(mood: RoomMood): CSSProperties {
   return { "--lm-room-sky-top": hexCss(mood.sky.top), "--lm-room-sky-mid": hexCss(mood.sky.mid) } as CSSProperties;
 }
@@ -63,7 +66,7 @@ export function RoomView3DHost(props: Omit<RoomView3DProps, "onDrawn" | "onLost"
   const [View] = useState(() => RoomView3D);
   const kept = useKeptOnScreen(useWindowPresence());
   // A parked view is adopted already drawn: switching faces must not flash the wait.
-  const [drawn, setDrawn] = useState(() => loaded?.parkedViewReady() ?? false);
+  const [drawn, setDrawn] = useState(() => loaded?.parkedViewReady(props.above) ?? false);
   if (!kept && drawn) setDrawn(false);
   const handleDrawn = useCallback(() => {
     drawnOnce = true;
@@ -77,7 +80,7 @@ export function RoomView3DHost(props: Omit<RoomView3DProps, "onDrawn" | "onLost"
   const waiting = kept && !drawn && (firstOpen || late);
   if (!kept) return null;
   return (
-    <div className={styles.stage} data-testid="room-view-3d" style={skyStyle(props.mood ?? roomMood(null))}>
+    <div className={styles.stage} data-testid="room-view-3d" style={props.above ? FLAT : skyStyle(props.mood ?? roomMood(null))}>
       <Suspense fallback={null}>
         <View {...props} onDrawn={handleDrawn} onLost={handleLost} />
       </Suspense>

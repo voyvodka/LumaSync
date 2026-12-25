@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
-import { landCarried, landCarriedWith } from "../carryLanding";
+import { landCarried, landCarriedWith, placedAt } from "../carryLanding";
 import { furnitureObjectId } from "../objectId";
 
 const ctx = { hueAreaId: null };
@@ -124,5 +124,35 @@ describe("landCarriedWith", () => {
     expect(landed.x + landed.width / 2).toBeCloseTo(2.5, 1);
     expect(landed.y + landed.height / 2).toBeCloseTo(2.6, 1);
     expect(patch.tvAnchor?.x).toBeCloseTo(2);
+  });
+});
+
+describe("placedAt", () => {
+  const desk = { id: "d", type: "table" as const, variant: "desk" as const, x: 1, y: 0.5, width: 1.4, height: 0.7 };
+  const speaker = { id: "sp", type: "other" as const, variant: "speaker" as const, x: 1.105, y: 0.6, width: 0.17, height: 0.2 };
+  const room: RoomMapConfig = {
+    ...base,
+    furniture: [desk, speaker, { ...speaker, id: "fl", x: 3 }],
+    tvAnchor: { x: 1.4, y: 0.6, width: 0.6, height: 0.06, screenKind: "monitor" },
+  };
+  const at = (map: Partial<RoomMapConfig> | null) => [map?.tvAnchor, ...(map?.furniture ?? [])].map((piece) => piece && [piece.x, piece.y]);
+
+  // A desk typed somewhere else left its monitor hanging where it had stood.
+  it("takes along what stands on a desk, by as far as the desk went", () => {
+    expect(at(placedAt(room, "furniture-d", 1.7, 1.503, ctx))).toEqual([[2.1, 1.603], [1.7, 1.503], [1.805, 1.603], [3, 0.6]]);
+    // As far as the walls let the desk go, no further.
+    expect(at(placedAt(room, "furniture-d", 9, 0.5, ctx))).toEqual([[4, 0.6], [3.6, 0.5], [3.705, 0.6], [3, 0.6]]);
+  });
+
+  it("leaves a locked one, and the desk under a monitor put somewhere by itself", () => {
+    const locked = { ...room, tvAnchor: { ...room.tvAnchor!, locked: true } };
+    expect(placedAt(locked, "furniture-d", 1.7, 0.5, ctx)).not.toHaveProperty("tvAnchor");
+    expect(at({ ...room, ...placedAt(room, "tv", 1.5, 0.6, ctx) })).toEqual([[1.5, 0.6], [1, 0.5], [1.105, 0.6], [3, 0.6]]);
+  });
+
+  // Dragged across the number and back, the monitor stayed where the last step had it.
+  it("names what rides on it at the place it has too, for a number that comes back to it", () => {
+    expect(at(placedAt(room, "furniture-d", 1, 0.5, ctx))).toEqual([[1.4, 0.6], [1, 0.5], [1.105, 0.6], [3, 0.6]]);
+    expect(placedAt(room, "window-w", 1, 1, ctx)).toBeNull();
   });
 });

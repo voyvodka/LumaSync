@@ -42,6 +42,15 @@ describe("resizeFromHandle", () => {
     expect(box.w).toBeCloseTo(2.5);
   });
 
+  it("grows each side as far as it fits, down to the centimetre, and as one with ⇧", () => {
+    const fits = (box: { x: number; y: number; w: number; h: number }) => box.x + box.w <= 3.504 && box.y + box.h <= 2.251;
+    expect(resizeFromHandle(start, { sx: 1, sy: 1 }, 2, 0.1, { ...options, fits })).toMatchObject({ x: 1, y: 1, w: 2.5, h: 1.1 });
+    expect(resizeFromHandle(start, { sx: 1, sy: 1 }, 2, 2, { ...options, fits })).toMatchObject({ x: 1, y: 1, w: 2.5, h: 1.25 });
+    expect(resizeFromHandle(start, { sx: 1, sy: 1 }, 2, 2, { ...options, keepRatio: true, fits })).toMatchObject({ x: 1, y: 1, w: 2.5, h: 1.25 });
+    // Drawn in, nothing is in its way.
+    expect(resizeFromHandle(start, { sx: 1, sy: 0 }, -0.5, 0, { ...options, fits })).toMatchObject({ x: 1, w: 1.5 });
+  });
+
   it("keeps the proportions from a corner with ⇧", () => {
     const box = resizeFromHandle(start, { sx: 1, sy: 1 }, 1, 0, { ...options, keepRatio: true });
     expect(box.w / box.h).toBeCloseTo(2);
