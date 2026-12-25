@@ -19,7 +19,7 @@ pub const SETTLES_IN: Duration = Duration::from_secs(2);
 pub enum Subject {
     /// A listed app, by the id of its entry, whatever window of it is there.
     Listed(String),
-    /// Any other app, as long as this window is in full screen.
+    /// Any other app, until this window is closed or a normal one again.
     FullScreen(WindowId),
 }
 
@@ -70,7 +70,8 @@ pub enum Event {
 pub struct Look {
     /// As in [`Event::Front`].
     pub front: Option<Seen>,
-    /// Those of [`Machine::watched`] without a window, or no longer in full screen. The others have one.
+    /// Those of [`Machine::watched`] without a window, or whose window left full screen for a normal one.
+    /// The others have one.
     pub gone: Vec<Subject>,
 }
 

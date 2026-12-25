@@ -9,7 +9,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use super::desktop::{Desktop, Seen, WindowId};
+use super::desktop::{Desktop, Seen, Stands, WindowId};
 use super::rule::{Answer, Event, Hold, Look, Machine, Subject, IN_FRONT_FOR};
 use super::saved::{AppLight, AppRules};
 
@@ -370,7 +370,9 @@ impl<'a> Watch<'a> {
 
     fn is_open(&mut self, subject: &Subject, open: &mut Option<Vec<Seen>>) -> bool {
         if let Subject::FullScreen(window) = subject {
-            return self.desktop.still_open(*window) == Some(true);
+            // Put aside it can come back in full screen, so only a normal window has left it.
+            let stands = self.desktop.still_open(*window);
+            return matches!(stands, Some(Stands::FullScreen | Stands::Aside));
         }
         // The window it was seen with, for the price of one look; all of them only once that is gone.
         if let Some(window) = self.windows.get(subject) {

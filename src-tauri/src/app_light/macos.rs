@@ -23,7 +23,7 @@ use objc2_core_graphics::{
 };
 use objc2_foundation::NSNotification;
 
-use super::desktop::{Desktop, OpenAppList, Seen, WindowId};
+use super::desktop::{Desktop, OpenAppList, Seen, Stands, WindowId};
 use super::key::AppKey;
 
 type Info = CFDictionary<CFString, CFType>;
@@ -106,12 +106,16 @@ impl Desktop for SystemDesktop {
         })
     }
 
-    fn still_open(&mut self, window: WindowId) -> Option<bool> {
+    fn still_open(&mut self, window: WindowId) -> Option<Stands> {
         autoreleasepool(|_| {
             windows()
                 .into_iter()
                 .find(|open| open.id() == window)
-                .map(|open| open.is_full_screen())
+                .map(|open| match open.is_full_screen() {
+                    _ if !open.on_screen => Stands::Aside,
+                    true => Stands::FullScreen,
+                    false => Stands::Normal,
+                })
         })
     }
 }

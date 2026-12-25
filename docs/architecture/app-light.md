@@ -31,18 +31,22 @@ listed player on the second display would light the room again.
 its light follows without the light from before in between, and that stays the one from before the first.
 
 **The lights belong to others first.** Nothing is decided before the launch has put its own light on,
-while the user is away, or during a test, a preview, LED Setup or an edit of a scene (`Hold`); what
-happened meanwhile is decided afterwards, after a return two seconds later (`SETTLES_IN`).
+while the user is away, or during a test, a picture of the preview, LED Setup or an edit of a scene (`Hold`);
+what happened meanwhile is decided afterwards, after a return two seconds later (`SETTLES_IN`). The preview's
+switch alone holds nothing, since it changes no light and can stay on all day. LED Setup and the edit are
+held by the main window's page (`hold_preview`, `hold_app_lights`), which can go without a word: a page that
+loads anew and a window that is put away let go of both (`page_leaves`), or an edit left open in the tray
+would silence the rule for good.
 
 **A light that did not start is not asked for again and again.** What ran before runs on, and the next try
 is when the app comes to the front anew, after a return, after a hold, or after a change of the list. A
 light that ends by itself, as when its strip is unplugged, makes its app quiet and gives nothing back.
 
 **Other apps in full screen are one more row**, off until it gets a light, in the same rule. Its end is
-leaving full screen, and minimising is that too. So a game that minimises itself when it loses the front
-has given its light back by the time the user chooses another in LumaSync's window; nothing is made quiet,
-and its light starts again when the game is back. A listed app never counts as another one, not even when
-its own light is gone.
+the window closing or going back to a normal one. Minimising ends nothing (`Stands::Aside`): many games do that
+by themselves when they lose the front, so the user who looks for another light in LumaSync's window would
+have found the game's already gone, and back over their choice once the game returned. A listed app never
+counts as another one, not even when its own light is gone.
 
 **An answer can be late, so it says when it was made** (`Turn`). The rule and the user are on different
 threads, and a start that was decided just before a choice by hand could take its turn at the lights after

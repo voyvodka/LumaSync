@@ -245,7 +245,7 @@ fn a_program_is_open_as_long_as_it_has_a_window_that_can_be_seen() {
     let first = windows[0].window;
 
     program.does("minimise");
-    assert_eq!(desktop.still_open(first), Some(false));
+    assert_eq!(desktop.still_open(first), Some(Stands::Aside));
     assert_eq!(program.windows(&mut desktop).len(), 1);
     program.does("restore");
 
@@ -254,7 +254,7 @@ fn a_program_is_open_as_long_as_it_has_a_window_that_can_be_seen() {
     assert_eq!(desktop.still_open(first), None);
     assert!(program.windows(&mut desktop).is_empty());
     program.does("show");
-    assert_eq!(desktop.still_open(first), Some(false));
+    assert_eq!(desktop.still_open(first), Some(Stands::Normal));
 
     program.does("another");
     assert_eq!(program.windows(&mut desktop).len(), 2);
@@ -276,12 +276,16 @@ fn full_screen_is_the_whole_display_and_not_a_maximised_window() {
     let mut program = Program::begin(&this_program());
     let window = program.windows(&mut desktop)[0].window;
     program.does("maximise");
-    assert_eq!(desktop.still_open(window), Some(false));
+    assert_eq!(desktop.still_open(window), Some(Stands::Normal));
     program.does("restore");
     program.does("full screen");
-    assert_eq!(desktop.still_open(window), Some(true));
+    assert_eq!(desktop.still_open(window), Some(Stands::FullScreen));
+    program.does("minimise");
+    assert_eq!(desktop.still_open(window), Some(Stands::Aside));
+    program.does("restore");
+    assert_eq!(desktop.still_open(window), Some(Stands::FullScreen));
     program.does("windowed");
-    assert_eq!(desktop.still_open(window), Some(false));
+    assert_eq!(desktop.still_open(window), Some(Stands::Normal));
 }
 
 /// Windows draws a window of its own over one that does not answer for five seconds.
@@ -299,7 +303,7 @@ fn a_program_that_does_not_answer_for_a_while_is_open() {
         let look = Instant::now();
         assert_eq!(
             desktop.still_open(window),
-            Some(false),
+            Some(Stands::Normal),
             "{:?}",
             begin.elapsed()
         );

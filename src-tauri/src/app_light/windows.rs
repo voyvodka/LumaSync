@@ -42,7 +42,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_THICKFRAME,
 };
 
-use super::desktop::{Desktop, OpenAppList, Seen, WindowId};
+use super::desktop::{Desktop, OpenAppList, Seen, Stands, WindowId};
 use super::key::AppKey;
 
 /// `PKEY_AppUserModel_ID`.
@@ -218,9 +218,18 @@ impl Desktop for SystemDesktop {
             .collect()
     }
 
-    fn still_open(&mut self, window: WindowId) -> Option<bool> {
+    fn still_open(&mut self, window: WindowId) -> Option<Stands> {
         let handle = window.handle as usize as HWND;
-        (self.app_window(handle)? == window).then(|| is_full_screen(handle))
+        (self.app_window(handle)? == window).then(|| {
+            // SAFETY: any window handle.
+            if unsafe { IsIconic(handle) } != 0 {
+                Stands::Aside
+            } else if is_full_screen(handle) {
+                Stands::FullScreen
+            } else {
+                Stands::Normal
+            }
+        })
     }
 }
 

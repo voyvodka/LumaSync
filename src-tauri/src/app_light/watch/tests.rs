@@ -16,6 +16,8 @@ struct Room {
     /// First the one in front.
     windows: Vec<Seen>,
     front: Option<WindowId>,
+    /// The handles of the minimised ones.
+    aside: Vec<u64>,
     /// How often every window was listed.
     listings: usize,
 }
@@ -43,10 +45,16 @@ impl Desktop for FakeDesktop {
         room.windows.clone()
     }
 
-    fn still_open(&mut self, window: WindowId) -> Option<bool> {
+    fn still_open(&mut self, window: WindowId) -> Option<Stands> {
         let room = self.0.borrow();
         let seen = room.windows.iter().find(|seen| seen.window == window)?;
-        Some(seen.full_screen)
+        Some(if room.aside.contains(&window.handle) {
+            Stands::Aside
+        } else if seen.full_screen {
+            Stands::FullScreen
+        } else {
+            Stands::Normal
+        })
     }
 }
 
@@ -73,6 +81,25 @@ impl FakeDesktop {
         let mut room = self.0.borrow_mut();
         room.windows.retain(|seen| seen.window.handle != handle);
         room.front = room.windows.last().map(|seen| seen.window);
+    }
+
+    /// The next window comes to the front, and a minimised one covers no display.
+    fn minimise(&self, handle: u64) {
+        self.change(handle, |seen| seen.full_screen = false);
+        let mut room = self.0.borrow_mut();
+        room.aside.push(handle);
+        room.front = room
+            .windows
+            .iter()
+            .map(|seen| seen.window)
+            .rfind(|window| !room.aside.contains(&window.handle));
+    }
+
+    fn bring_back(&self, handle: u64, full_screen: bool) {
+        self.change(handle, |seen| seen.full_screen = full_screen);
+        let mut room = self.0.borrow_mut();
+        room.aside.retain(|aside| *aside != handle);
+        room.front = Some(WindowId { handle, process: 7 });
     }
 
     fn change(&self, handle: u64, change: impl Fn(&mut Seen)) {
@@ -440,6 +467,61 @@ fn full_screen_is_seen_without_a_change_of_app() {
     assert_eq!(bench.asked(), ["give back"]);
 }
 
+/// Many games minimise themselves when they lose the front, and one of another app then is no end.
+#[test]
+fn a_full_screen_window_that_is_minimised_keeps_its_light() {
+    let full_screen = || AppRules {
+        full_screen: Some(AppLight::Scene("full".to_string())),
+        ..AppRules::default()
+    };
+    for ends_by_closing in [true, false] {
+        let choices = Arc::default();
+        let mut bench = Bench::new(&choices, full_screen());
+        bench.desktop.open(PLAYER, 1);
+        bench.desktop.open(GAME, 2);
+        bench.desktop.change(2, |seen| seen.full_screen = true);
+        bench.say(Said::Front);
+        bench.wait(3_000);
+        assert_eq!(bench.asked(), ["full"]);
+        bench.desktop.minimise(2);
+        bench.say(Said::Front);
+        bench.wait(60_000);
+        assert!(bench.asked().is_empty());
+        if ends_by_closing {
+            bench.desktop.close(2);
+        } else {
+            bench.desktop.bring_back(2, false);
+            bench.say(Said::Front);
+        }
+        bench.wait(3_000);
+        assert_eq!(bench.asked(), ["give back"], "closed: {ends_by_closing}");
+    }
+}
+
+/// The user looks for another light in LumaSync's window, and the game minimises itself for it.
+#[test]
+fn a_choice_by_hand_over_a_minimised_full_screen_window_stays() {
+    let choices = Arc::new(AtomicU64::new(0));
+    let full_screen = AppRules {
+        full_screen: Some(AppLight::Scene("full".to_string())),
+        ..AppRules::default()
+    };
+    let mut bench = Bench::new(&choices, full_screen);
+    bench.desktop.open(GAME, 1);
+    bench.desktop.change(1, |seen| seen.full_screen = true);
+    bench.say(Said::Front);
+    bench.wait(3_000);
+    bench.desktop.minimise(1);
+    bench.say(Said::Front);
+    choices.fetch_add(1, Ordering::SeqCst);
+    bench.say(Said::HandChoice);
+    bench.wait(10_000);
+    bench.desktop.bring_back(1, true);
+    bench.say(Said::Front);
+    bench.wait(10_000);
+    assert_eq!(bench.asked(), ["full"]);
+}
+
 #[test]
 fn with_a_list_and_nothing_on_only_the_app_in_front_is_heard() {
     let choices = Arc::default();
@@ -490,7 +572,7 @@ impl Desktop for Telling {
         Vec::new()
     }
 
-    fn still_open(&mut self, _: WindowId) -> Option<bool> {
+    fn still_open(&mut self, _: WindowId) -> Option<Stands> {
         None
     }
 }
@@ -566,8 +648,8 @@ impl Desktop for Breaking {
         }]
     }
 
-    fn still_open(&mut self, window: WindowId) -> Option<bool> {
-        (window == Self::GAME).then_some(false)
+    fn still_open(&mut self, window: WindowId) -> Option<Stands> {
+        (window == Self::GAME).then_some(Stands::Normal)
     }
 }
 

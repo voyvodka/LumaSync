@@ -9,7 +9,7 @@ use std::thread::JoinHandle;
 
 use xcb::{x, Connection, Xid, XidNew};
 
-use super::desktop::{Desktop, OpenAppList, Seen, WindowId};
+use super::desktop::{Desktop, OpenAppList, Seen, Stands, WindowId};
 use super::key::AppKey;
 
 pub fn open_apps() -> OpenAppList {
@@ -79,13 +79,21 @@ impl Desktop for SystemDesktop {
     }
 
     /// The window manager lists a minimised window, and not one that is withdrawn into the tray.
-    fn still_open(&mut self, window: WindowId) -> Option<bool> {
+    fn still_open(&mut self, window: WindowId) -> Option<Stands> {
         let server = self.server.as_ref()?;
         let open = server
             .client_list()
             .into_iter()
             .find(|open| u64::from(open.resource_id()) == window.handle)?;
-        (server.id_of(open) == window).then(|| server.is_full_screen(open))
+        (server.id_of(open) == window).then(|| {
+            if server.is_hidden(open) {
+                Stands::Aside
+            } else if server.is_full_screen(open) {
+                Stands::FullScreen
+            } else {
+                Stands::Normal
+            }
+        })
     }
 }
 
@@ -204,6 +212,11 @@ impl Server {
             .iter()
             .any(|kind| kinds.contains(&kind.resource_id()));
         (!is_own && !is_no_app).then_some(window)
+    }
+
+    fn is_hidden(&self, window: x::Window) -> bool {
+        let states = self.numbers(window, self.state);
+        states.contains(&self.hidden.resource_id())
     }
 
     fn is_full_screen(&self, window: x::Window) -> bool {

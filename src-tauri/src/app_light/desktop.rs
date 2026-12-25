@@ -21,6 +21,15 @@ pub struct Seen {
     pub full_screen: bool,
 }
 
+/// How an open window stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stands {
+    Normal,
+    FullScreen,
+    /// Put aside, whatever it was before: minimised, or on a Mac on a space that is not shown.
+    Aside,
+}
+
 /// One system's desktop, used from the thread that made it.
 pub trait Desktop {
     /// Calls `heard` when another app may have come to the front, until this is dropped.
@@ -29,8 +38,8 @@ pub trait Desktop {
     fn front(&mut self) -> Option<Seen>;
     /// Every open window but LumaSync's, last used first.
     fn open_windows(&mut self) -> Vec<Seen>;
-    /// Whether that window is still open, and then whether it is in full screen.
-    fn still_open(&mut self, window: WindowId) -> Option<bool>;
+    /// `None` once that window is closed.
+    fn still_open(&mut self, window: WindowId) -> Option<Stands>;
 }
 
 /// `OpenApp` in `src/shared/contracts/appLight.ts`.
