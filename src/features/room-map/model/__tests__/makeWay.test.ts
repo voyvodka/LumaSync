@@ -77,6 +77,36 @@ describe("a door put where a picture hangs", () => {
   });
 });
 
+describe("a picture stored higher than the walls stand", () => {
+  // Hung in a room 3.5 m high that was then typed lower: drawn from 1.41 to 2.01 m.
+  const low = { dimensions: { widthMeters: 5, depthMeters: 4, heightMeters: 2.4 } };
+  const high = picture({ bottomMeters: 2.2 });
+
+  it("makes way for a door or a window that reaches it where it is drawn, as high as it was hung", () => {
+    const next = put(room([door(), high], low), doorObjectId("d"), 2.3, 0.1);
+    expect([of(next, "d"), of(next, "p")]).toEqual([[2.3, 0], [3.23, 0]]);
+    expect(next!.structures![1]).toMatchObject({ bottomMeters: 2.2, heightMeters: 0.6 });
+    expect(of(put(room([win({ sillMeters: 0.6, heightMeters: 1 }), high], low), windowObjectId("w"), 2.4, 0.1), "p")).toEqual([3.48, 0]);
+    // Wholly under it.
+    expect(of(put(room([win({ sillMeters: 0.3, heightMeters: 1 }), high], low), windowObjectId("w"), 2.4, 0.1), "p")).toEqual([2.5, 0]);
+  });
+
+  it("goes clear of what is as high as it is drawn, and takes that wall itself", () => {
+    const shelf = win({ id: "a", x: 3.6, y: 0, width: 1, sillMeters: 1, heightMeters: 0.6 });
+    expect(of(put(room([door(), high, shelf], low), doorObjectId("d"), 2.3, 0.1), "p")).toEqual([1.37, 0]);
+    const other = picture({ id: "q", x: 3.6, bottomMeters: 1.4 });
+    expect(of(put(room([door(), other, high], low), doorObjectId("d"), 2.3, 0.1), "p")[0]).toBe(1.37);
+    expect(of(put(room([door(), picture({ bottomMeters: 1.4 }), { ...high, id: "q", x: 3.6 }], low), doorObjectId("d"), 2.3, 0.1), "p")[0]).toBe(1.37);
+  });
+
+  it("goes to another place as the room is typed lower and it would come down into the doorway", () => {
+    const tall = room([door({ x: 2.3, y: 0 }), high], { dimensions: { widthMeters: 5, depthMeters: 4, heightMeters: 3.5 } });
+    expect(of(put(tall, doorObjectId("d"), 2.4, 0.1), "p")).toEqual([2.5, 0]);
+    expect(resizeRoom(tall, low.dimensions, 100).structures![1]).toMatchObject({ x: 3.23, y: 0, bottomMeters: 2.2 });
+    expect(resizeRoom(tall, { ...low.dimensions, heightMeters: 3.4 }, 100).structures![1]).toMatchObject({ x: 2.5, y: 0 });
+  });
+});
+
 describe("a window put where a picture hangs", () => {
   it("disturbs nothing wholly over or under it, however near", () => {
     const map = (sillMeters: number, heightMeters: number) => room([win({ sillMeters, heightMeters }), picture()]);

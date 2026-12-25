@@ -49,6 +49,7 @@ import type { PickLeg, Pickable } from "../model/picking";
 import { nearestWallFacing, type OutlineEdge, roomEdges } from "../model/roomOutline";
 import { hueChannelScenePoint, roomToScene, type ScenePoint, tvMountHeight } from "../model/roomSpace";
 import { monitorAside } from "../model/monitorAside";
+import { OVER_SCREEN, WALL_OPENINGS_SHARE } from "../model/pictureDrawn";
 import { ridersOf } from "../model/riders";
 import { contactShadow, FLOOR_NAME, floorFinish, floorParts, NOT_FLOOR, roomLights, WALL_THICKNESS, wallFootShade, type WallGap, wallGeometry } from "./scene/environment";
 import { baseOf, classifyFurniture, modelTop, placedSurfaceTop } from "../model/furnitureModel";
@@ -111,7 +112,6 @@ const WALL_CUT_HEIGHT = 0.2;
 const CUT_EASE_MS = 70;
 /** At full height the walls hid the far half of the floor from a raised view. */
 const WALL_STANDING_SHARE = 0.7;
-const WALL_OPENINGS_SHARE = 0.85;
 const COLUMN_SIGHT = 0.3;
 /** A beam's end within this of a wall rests on it. */
 const BEAM_REST = 0.3;
@@ -437,8 +437,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   }
 
   // Never below a mounted screen's top edge, nor so low a window's top would notch it.
-  const screenTop = screen ? screen.layout.centre.y + screen.layout.height / 2 + 0.12 : 0;
-  // Past 85% of the ceiling a window's head is cut instead: the walls would no longer read as cut away.
+  const screenTop = screen ? screen.layout.centre.y + screen.layout.height / 2 + OVER_SCREEN : 0;
   const standing = Math.min(H, Math.max(H * WALL_STANDING_SHARE, screenTop, Math.min(Math.max(openingsTop(config), stripsTop(config, backlight)), H * WALL_OPENINGS_SHARE)));
   const build = planStructures(config, edges, finish.walls, standing, options.accents);
   const doors = new Map<string, { edge: number; along: number; shut: () => Part[] }>();

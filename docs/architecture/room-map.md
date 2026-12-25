@@ -1781,7 +1781,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
     is locked, the opening stops beside it, or as far on as it can still be pushed, and a size typed stops there too. The screen, a
     strip and a Hue light are where the light is, so nothing moves those by itself: the opening goes there all the same. One
     an older room has in a doorway stays until either of the two is moved.
-  - *It goes by what is seen.* What is on a wall looks for its place
+  - *It goes by what is seen.* A picture stored higher than the walls stand, in a room typed lower since, is taken as high as it
+    is drawn (`pictureDrawn`, which the 3D room builds it by), or it was left in the doorway. What is on a wall looks for its place
     among the lights on show (`roomToPlaceIn`): another area's, which the room does not draw, took the place a picture was
     shown at, and the drop put it on the other side of the door.
   - *Until the drop it is only shown there*, and is back once the opening is past. Each step asks from where the

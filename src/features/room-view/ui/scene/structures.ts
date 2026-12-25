@@ -30,6 +30,7 @@ import { clothFoot, curtainsAt } from "../../model/curtains";
 import { coveredPieces } from "../../model/deskPlan";
 import { baseOf, classifyFurniture, modelTop } from "../../model/furnitureModel";
 import type { Pickable } from "../../model/picking";
+import { pictureUnder, UNDER_WALL_TOP } from "../../model/pictureDrawn";
 import type { OutlineEdge } from "../../model/roomOutline";
 import { WALL_PALETTE } from "../../model/surfaceColours";
 import { KIT } from "./accentKit";
@@ -370,7 +371,7 @@ export function planStructures(config: RoomMapConfig, edges: readonly OutlineEdg
   const wallParts = new Map<number, Part[]>();
   const hangings: StructurePlan["hangings"] = new Map();
   const hang = (edge: number, pick: Pickable, parts: Part[], shut?: () => Part[]) => hangings.set(edge, [...(hangings.get(edge) ?? []), { pick, parts, shut }]);
-  const top = standing - 0.03;
+  const top = standing - UNDER_WALL_TOP;
   for (const s of structures) {
     if (!isWallStructure(s)) continue;
     const p = place(s, config, edges);
@@ -378,9 +379,7 @@ export function planStructures(config: RoomMapConfig, edges: readonly OutlineEdg
     if (s.kind === STRUCTURE_KINDS.PICTURE) {
       if (!accents) continue;
       const angle = wallFacing(p);
-      // Whole under the walls' top, hung lower or drawn smaller, where it was stored over it.
-      const h = Math.min(s.heightMeters, top - 0.1);
-      const bottom = Math.min(s.bottomMeters, top - h);
+      const { bottomMeters: bottom, heightMeters: h } = pictureUnder(s, standing);
       const [x, z] = p.alongX ? [p.along, p.face] : [p.face, p.along];
       const hung = accents.picture(KIT, s, p.width, h);
       transformParts(hung, new Matrix4().makeTranslation(x, bottom, z).multiply(new Matrix4().makeRotationY(-angle)));

@@ -2,6 +2,7 @@
 import { baseOf, classifyFurniture, type FurnitureModel, modelTop } from "@/features/room-view/model/furnitureModel";
 import { curtainRun } from "@/features/room-view/model/curtains";
 import { coveredPieces } from "@/features/room-view/model/deskPlan";
+import { pictureDrawn } from "@/features/room-view/model/pictureDrawn";
 import { screenHold } from "@/features/room-view/model/screenHold";
 import { type RoomMapConfig, resolveFurnitureTop, resolveRoomFootprint, resolveStripWrap, type RoomCorner, STRUCTURE_KINDS, type WindowStructure } from "@/shared/contracts/roomMap";
 import { isWallStructure, resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
@@ -61,7 +62,10 @@ function takenOn(config: RoomMapConfig, models: Models, edge: number, alongX: bo
     } else if (s.kind === STRUCTURE_KINDS.WINDOW) {
       add(on.centre, curtainHalf(s, on.width), s.curtains ? 0 : s.sillMeters, s.sillMeters + s.heightMeters + 0.1);
     } else if (s.kind === STRUCTURE_KINDS.DOOR) add(on.centre, on.width / 2, 0, s.heightMeters + DOOR_CASING_M);
-    else add(on.centre, on.width / 2, s.bottomMeters, s.bottomMeters + s.heightMeters);
+    else {
+      const { bottomMeters, heightMeters } = s.kind === STRUCTURE_KINDS.PICTURE ? pictureDrawn(config, s, models) : s;
+      add(on.centre, on.width / 2, bottomMeters, bottomMeters + heightMeters);
+    }
   }
   const near = (x: number, y: number, hx: number, hy: number, reach: number) => Math.abs((alongX ? y : x) - at) < (alongX ? hy : hx) + reach;
   for (const f of config.furniture.flatMap(coveredPieces)) {
@@ -111,8 +115,9 @@ export function stretchesOn(config: RoomMapConfig, item: Hanging, edge: number, 
   const [lo, hi] = alongX ? [Math.min(a.x, b.x), Math.max(a.x, b.x)] : [Math.min(a.y, b.y), Math.max(a.y, b.y)];
   const at = alongX ? a.y : a.x;
   const reach = item.width / 2 + (item.opening ? BETWEEN_OPENINGS : GAP);
+  const { bottomMeters: low, heightMeters } = item.opening ? item : pictureDrawn(config, item, models);
   const taken = takenOn(config, models, edge, alongX, at, item)
-    .filter((t) => t.low < item.bottomMeters + item.heightMeters && t.high > item.bottomMeters)
+    .filter((t) => t.low < low + heightMeters && t.high > low)
     .sort((p, q) => p.from - q.from);
   const stretches: Stretch[] = [];
   let free = lo;

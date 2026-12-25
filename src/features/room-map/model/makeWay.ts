@@ -2,6 +2,7 @@
 // opening stops beside it, as it does beside another opening. What a light's place depends on is never moved so: the
 // screen, a strip and a Hue light stay, and the opening goes there all the same.
 import { classifyFurniture, type FurnitureModel } from "@/features/room-view/model/furnitureModel";
+import { pictureDrawn } from "@/features/room-view/model/pictureDrawn";
 import { type PictureStructure, resolveRoomFootprint, type RoomCorner, type RoomMapConfig, STRUCTURE_KINDS } from "@/shared/contracts/roomMap";
 import { resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 
@@ -34,16 +35,19 @@ function heightsOf(item: Opening): [number, number] {
   return item.curtains ? [0, head + 0.1] : [item.sillMeters, head];
 }
 
-const crosses = (item: Opening, { bottomMeters, heightMeters }: PictureStructure) => {
+const crosses = (config: RoomMapConfig, item: Opening, picture: PictureStructure) => {
   const [low, high] = heightsOf(item);
+  const { bottomMeters, heightMeters } = pictureDrawn(config, picture);
   return low < bottomMeters + heightMeters - EPS && high > bottomMeters + EPS;
 };
 
 /** Whether `item` at `on` lies over some of the picture, or nearer to it than `off`. */
 function covers(config: RoomMapConfig, item: Opening, on: WallAnchor, picture: PictureStructure, off = 0): boolean {
-  const hung = crosses(item, picture) ? anchorWallItem(picture, config) : null;
+  const hung = crosses(config, item, picture) ? anchorWallItem(picture, config) : null;
   return hung?.edge === on.edge && Math.abs(hung.centre - on.centre) < halfOf(item, on.width) + off + hung.width / 2 - EPS;
 }
+
+const casingOf = (item: Opening) => (item.kind === STRUCTURE_KINDS.DOOR ? DOOR_CASING_M : 0);
 
 /** The room with `item` at `on`, the pictures of `without` taken down. */
 function withOpening(config: RoomMapConfig, item: Opening, on: WallAnchor, without: readonly PictureStructure[]): RoomMapConfig {
@@ -52,12 +56,11 @@ function withOpening(config: RoomMapConfig, item: Opening, on: WallAnchor, witho
   return { ...config, structures: [...others, { ...item, ...at, width: on.width }] };
 }
 
-/** Where the pictures `item` covers at `on` are hung instead, or null where one of them has nowhere to go. A locked one
- *  is moved by nothing but the hand that unlocks it. */
+/** Where the pictures `item` covers at `on` are hung instead, or null where one of them has
+ *  nowhere to go. A locked one is moved by nothing but the hand that unlocks it. */
 function asideFor(config: RoomMapConfig, item: Opening, on: WallAnchor, shown: Aside, models: Models): Aside | null {
-  const casing = item.kind === STRUCTURE_KINDS.DOOR ? DOOR_CASING_M : 0;
   // One sent aside already hangs back only once there is as much beside it as it is given, and so without a jump.
-  const covered = picturesOf(config).filter((picture) => covers(config, item, on, picture, shown.has(picture.id) ? GAP : casing));
+  const covered = picturesOf(config).filter((picture) => covers(config, item, on, picture, shown.has(picture.id) ? GAP : casingOf(item)));
   if (covered.length === 0) return NOTHING_ASIDE;
   if (covered.some(({ locked }) => locked)) return null;
   const room = withOpening(config, item, on, covered);
@@ -80,7 +83,7 @@ interface Around {
 /** `item` with its middle as near `along` as wall `edge` has room for it, and for the pictures it would cover somewhere
  *  else; null where it has none. */
 export function openingPlaced(config: RoomMapConfig, item: Opening, edge: number, along: number, { shown = NOTHING_ASIDE, within }: Around = {}): WallPlace | null {
-  const pictures = picturesOf(config).filter((picture) => crosses(item, picture));
+  const pictures = picturesOf(config).filter((picture) => crosses(config, item, picture));
   const free = openingOn(config, item, edge, along);
   if (!free || pictures.length === 0) return free && { ...free, aside: NOTHING_ASIDE };
   const models = classifyFurniture(config);
