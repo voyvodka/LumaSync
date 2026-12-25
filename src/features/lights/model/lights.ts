@@ -20,6 +20,7 @@ export type LightKind = "usb" | "wled" | "hue";
 
 /** One light the user has: a strip, a WLED device, a Hue area. Every reader takes a list of any length. */
 export interface Light {
+  /** A strip's is its saved strip's; see `savedStripId`. */
   id: string;
   kind: LightKind;
   /** The user's own name for it; without one it is named after its kind. */
@@ -31,12 +32,16 @@ export interface Light {
   target: HueRuntimeTarget;
   /** Its page on Devices. */
   page: DeviceCategory;
+  /** What it is connected on; `null` while it is not, and for a light with no local output. */
+  sink: LocalSink | null;
+  /** How many LEDs its layout has, where it has one. */
+  leds: number | null;
 }
 
 /** Everything the shell knows that says how a light is, a list per kind. */
 export interface LightFacts {
   /** `transport` is what it is saved on, for a name while it is not connected. */
-  strips: readonly (StripFacts & { id: string; name: string | null; transport: LocalSink["transport"] | null })[];
+  strips: readonly (StripFacts & { id: string; name: string | null; transport: LocalSink["transport"] | null; leds: number | null })[];
   hue: readonly (HueFacts & { id: string; name: string | null })[];
 }
 
@@ -50,6 +55,8 @@ export function lightsOf({ strips, hue }: LightFacts): Light[] {
       on: facts.on,
       target: "usb",
       page: "strips",
+      sink: facts.sink,
+      leds: facts.leds,
     })),
     ...hue.map((facts): Light => {
       const state = hueLightState(facts);
@@ -62,9 +69,19 @@ export function lightsOf({ strips, hue }: LightFacts): Light[] {
         on: facts.on || state === LIGHT_STATE.WAITING,
         target: "hue",
         page: "hue",
+        sink: null,
+        leds: null,
       };
     }),
   ];
+}
+
+/** A connected strip nobody saved yet: its first layout saves it, and gives it an id. */
+export const UNSAVED_STRIP_ID = "strip";
+
+/** The saved strip this light is, which Devices and LED Setup open it by; `null` for one without, and for Hue. */
+export function savedStripId(light: Pick<Light, "id" | "kind">): string | null {
+  return light.kind === "hue" || light.id === UNSAVED_STRIP_ID ? null : light.id;
 }
 
 const KIND_NAME = {

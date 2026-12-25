@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type RefObject } from "react";
 
-import { isShownByView, orderNotices, type NoticeView, type ShellNotice } from "./noticeModel";
+import { isShownByView, orderNotices, type NoticeSaidOn, type NoticeView, type ShellNotice } from "./noticeModel";
 
 /** An event first seen while the queue was held back gets at least this long on screen. */
 export const NOTICE_MIN_VISIBLE_MS = 4_000;
@@ -38,7 +38,7 @@ export interface ShellNoticeQueue {
   releaseHold: () => void;
   /** The newest top notice the live region should speak. */
   announced: QueuedNotice | null;
-  /** The same for a notice the compact window gives no line. */
+  /** The same for a notice the screen on view gives no line. */
   announcedUnseen: QueuedNotice | null;
 }
 
@@ -71,7 +71,7 @@ function noticeSignature(notice: ShellNotice): string {
     notice.secondaryAction?.label ?? "",
     notice.secondaryAction?.pending ? "1" : "0",
     notice.dismissible ? "1" : "0",
-    notice.saidInCompact ? "1" : "0",
+    notice.saidOn ?? "",
     sourceToken(notice.source),
   ].join("\u0001");
 }
@@ -84,9 +84,11 @@ export interface ShellNoticeQueueOptions {
    * but keeps its occurrence, so a × or a retained event outlasts the visit.
    */
   view?: NoticeView | null;
-  /** The compact window: a notice it says elsewhere (`saidInCompact`) is spoken and has no line. */
-  compact?: boolean;
+  /** What the screen on view says by itself: a notice of those is spoken and has no line. Stable. */
+  said?: readonly NoticeSaidOn[];
 }
+
+const NOTHING_SAID: readonly NoticeSaidOn[] = [];
 
 /**
  * Turns the builder's list into what the slot shows. Sources keep their own
@@ -95,7 +97,7 @@ export interface ShellNoticeQueueOptions {
  */
 export function useShellNoticeQueue(
   candidates: ShellNotice[],
-  { suppressed, view = null, compact = false }: ShellNoticeQueueOptions,
+  { suppressed, view = null, said = NOTHING_SAID }: ShellNoticeQueueOptions,
 ): ShellNoticeQueue {
   const occurrencesRef = useRef(new Map<string, { n: number; source: unknown; present: boolean }>());
 
@@ -214,8 +216,8 @@ export function useShellNoticeQueue(
     return orderNotices(shown.map((entry) => ({ entry, tier: entry.notice.tier }))).map(({ entry }) => entry);
   }, [live, currentRetained, dismissed, view]);
   const entries = useMemo(
-    () => (compact ? current.filter((entry) => !entry.notice.saidInCompact) : current),
-    [current, compact],
+    () => (said.length === 0 ? current : current.filter(({ notice }) => notice.saidOn === undefined || !said.includes(notice.saidOn))),
+    [current, said],
   );
 
   useEffect(() => {

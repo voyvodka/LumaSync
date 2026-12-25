@@ -5,7 +5,7 @@ import type { Light } from "@/features/lights/model/lights";
 
 import { useHueReadyNotice, type HueReadyInput } from "../useHueReadyNotice";
 
-const hue = (state: Light["state"]): Light => ({ id: "hue", kind: "hue", name: null, state, on: false, target: "hue", page: "hue" });
+const hue = (state: Light["state"]): Light => ({ id: "hue", kind: "hue", name: null, state, on: false, target: "hue", page: "hue", sink: null, leds: null });
 const LOST: HueReadyInput = { lights: [hue("unreachable")], leftOut: "unreachable", changing: false };
 const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
 

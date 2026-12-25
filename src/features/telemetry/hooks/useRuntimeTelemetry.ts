@@ -4,11 +4,10 @@ import { TELEMETRY_QUEUE_HEALTH, type FullTelemetrySnapshot } from "@/shared/con
 import { subscribeTelemetry } from "../telemetrySource";
 
 /**
- * Snapshot shape surfaced to consumers (StatusBar FPS pill, future readouts).
+ * Snapshot shape surfaced to consumers (Lights' live stats, future readouts).
  *
- * `fps` is `null` when Ambilight is not actively pushing frames — the
- * StatusBar renders an "FPS —" placeholder in that case instead of a misleading
- * zero. Once ambilight starts, the snapshot exposes the backend capture FPS.
+ * `fps` is `null` when no frames are pushed — the readout shows nothing then
+ * instead of a misleading zero. While they are, it is the backend capture FPS.
  *
  * `latencyMs` mirrors `frameLatencyMs` from the backend telemetry contract.
  */
@@ -24,14 +23,14 @@ export interface RuntimeTelemetrySnapshot {
    */
   health: PipelineHealth | null;
   /** `performance.now()` when the values last changed — an identical tick keeps
-   *  the previous snapshot, so the status bar does not re-render each second. */
+   *  the previous snapshot, so the readout does not re-render each second. */
   timestamp: number;
 }
 
 /** `strained`: the link limits the effect or frames start to be overwritten; `behind`: most are. */
 export type PipelineHealth = "ok" | "strained" | "behind";
 
-const DEFAULT_POLL_INTERVAL_MS = 1000;
+const POLL_INTERVAL_MS = 1000;
 
 const INITIAL_SNAPSHOT: RuntimeTelemetrySnapshot = {
   fps: null,
@@ -41,9 +40,9 @@ const INITIAL_SNAPSHOT: RuntimeTelemetrySnapshot = {
 };
 
 /**
- * Normalize a raw telemetry payload into the StatusBar-facing snapshot. A
+ * Normalize a raw telemetry payload into the snapshot the readouts take. A
  * `captureFps` of exactly 0 is treated as "inactive" (null) so consumers can
- * render a neutral placeholder instead of a misleading `0 FPS` chip.
+ * leave it out instead of saying a misleading `0 FPS`.
  */
 function projectSnapshot(dto: FullTelemetrySnapshot): RuntimeTelemetrySnapshot {
   const { captureFps, sendFps, queueHealth, linkConstrained } = dto.usb;
@@ -64,31 +63,18 @@ function healthOf(queueHealth: FullTelemetrySnapshot["usb"]["queueHealth"], link
 }
 
 /**
- * StatusBar-facing projection of the shared telemetry loop in
+ * The readouts' projection of the shared telemetry loop in
  * `../telemetrySource` (cadence, visibility pausing and the in-flight guard
- * all live there). With `enabled === false` the hook holds `INITIAL_SNAPSHOT`
- * and contributes no polling — flipping it back re-subscribes.
+ * all live there). It polls while it is mounted.
  */
-export function useRuntimeTelemetry(
-  pollIntervalMs: number = DEFAULT_POLL_INTERVAL_MS,
-  enabled: boolean = true,
-): RuntimeTelemetrySnapshot {
+export function useRuntimeTelemetry(): RuntimeTelemetrySnapshot {
   const [snapshot, setSnapshot] = useState<RuntimeTelemetrySnapshot>(INITIAL_SNAPSHOT);
   const lastRef = useRef<RuntimeTelemetrySnapshot>(INITIAL_SNAPSHOT);
 
   useEffect(() => {
-    if (!enabled) {
-      // Reset to the inactive placeholder so consumers that read the
-      // snapshot after a mode-off transition do not keep stale FPS values
-      // on screen.
-      lastRef.current = INITIAL_SNAPSHOT;
-      setSnapshot(INITIAL_SNAPSHOT);
-      return;
-    }
-
-    return subscribeTelemetry(pollIntervalMs, (next) => {
+    return subscribeTelemetry(POLL_INTERVAL_MS, (next) => {
       // A failed tick keeps the previous snapshot on screen rather than
-      // flickering the pill to zero.
+      // flickering the readout to zero.
       if (!next.snapshot) return;
       const projected = projectSnapshot(next.snapshot);
       const prev = lastRef.current;
@@ -102,7 +88,7 @@ export function useRuntimeTelemetry(
       lastRef.current = projected;
       setSnapshot(projected);
     });
-  }, [pollIntervalMs, enabled]);
+  }, []);
 
   return snapshot;
 }

@@ -2,14 +2,14 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Mock windowLifecycle so the hook doesn't try to talk to Tauri.
-type ModeResize = (mode: "compact" | "full", opts?: { animate: boolean }) => Promise<void>;
+type ModeResize = (mode: "compact" | "full", opts: { animate?: boolean; remember?: boolean }) => Promise<void>;
 const resizeToModeMock = vi.fn<ModeResize>(() => Promise.resolve());
 type ZoomResize = (mode: "compact" | "full", opts: { zoom: number; fromZoom: number; animate?: boolean }) => Promise<void>;
 const zoomResizeMock = vi.fn<ZoomResize>(() => Promise.resolve());
 let framedZoom = 1;
 vi.mock("../windowLifecycle", () => ({
-  resizeToMode: (mode: "compact" | "full", opts?: { zoom: number; fromZoom: number } | { animate: boolean }) =>
-    opts && "zoom" in opts ? zoomResizeMock(mode, opts) : opts ? resizeToModeMock(mode, opts) : resizeToModeMock(mode),
+  resizeToMode: (mode: "compact" | "full", opts: { zoom: number; fromZoom: number } | { animate?: boolean; remember?: boolean }) =>
+    "zoom" in opts ? zoomResizeMock(mode, opts) : resizeToModeMock(mode, opts),
   framedUiZoom: () => framedZoom,
   windowLifecycleSettled: () => Promise.resolve(),
 }));
@@ -47,7 +47,7 @@ describe("useUIMode — transition orchestration", () => {
       await switchPromise;
     });
 
-    expect(resizeToModeMock).toHaveBeenCalledWith("full");
+    expect(resizeToModeMock).toHaveBeenCalledWith("full", {});
     expect(result.current.currentMode).toBe("full");
     expect(result.current.isContentVisible).toBe(true);
   });
@@ -72,7 +72,7 @@ describe("useUIMode — transition orchestration", () => {
 
     // resizeToMode should have been called exactly once, for "full".
     expect(resizeToModeMock).toHaveBeenCalledTimes(1);
-    expect(resizeToModeMock).toHaveBeenCalledWith("full");
+    expect(resizeToModeMock).toHaveBeenCalledWith("full", {});
     expect(result.current.currentMode).toBe("full");
   });
 
@@ -130,6 +130,91 @@ describe("useUIMode — transition orchestration", () => {
     });
 
     expect(resizeToModeMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("useUIMode — an errand", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    sessionStorage.clear();
+    resizeToModeMock.mockReset();
+    resizeToModeMock.mockImplementation(() => Promise.resolve());
+    zoomResizeMock.mockReset();
+    zoomResizeMock.mockImplementation(() => Promise.resolve());
+    setZoomMock.mockReset();
+    setZoomMock.mockImplementation(() => Promise.resolve());
+    framedZoom = 1;
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    sessionStorage.clear();
+  });
+
+  const noted = () => sessionStorage.getItem("lumasync:errand") !== null;
+
+  type Hook = { current: ReturnType<typeof useUIMode> };
+  async function run(start: () => Promise<void>) {
+    await act(async () => {
+      const running = start();
+      await vi.advanceTimersByTimeAsync(3000);
+      await running;
+    });
+  }
+  const go = (hook: Hook, ...args: Parameters<Hook["current"]["switchUIMode"]>) => run(() => hook.current.switchUIMode(...args));
+
+  it("saves no mode on the way there or back, and is over in compact", async () => {
+    const { result } = renderHook(() => useUIMode());
+    await go(result, "full", { errand: true });
+    expect(resizeToModeMock).toHaveBeenLastCalledWith("full", { remember: false });
+    expect(result.current).toMatchObject({ currentMode: "full", onErrand: true });
+    expect(noted()).toBe(true);
+
+    await go(result, "compact");
+    expect(resizeToModeMock).toHaveBeenLastCalledWith("compact", { remember: false });
+    expect(result.current).toMatchObject({ currentMode: "compact", onErrand: false });
+    expect(noted()).toBe(false);
+
+    // The window button, after it: that is a choice again.
+    await go(result, "full");
+    expect(resizeToModeMock).toHaveBeenLastCalledWith("full", {});
+    expect(result.current.onErrand).toBe(false);
+  });
+
+  it("starts none for a link in the full window the user chose", async () => {
+    const { result } = renderHook(() => useUIMode());
+    await go(result, "full");
+    await go(result, "full", { errand: true });
+    expect(resizeToModeMock).toHaveBeenCalledTimes(1);
+    expect(result.current.onErrand).toBe(false);
+  });
+
+  it("goes on through a change of interface size", async () => {
+    const { result } = renderHook(() => useUIMode());
+    await go(result, "full", { errand: true });
+    await run(() => result.current.applyUiZoom(125));
+    expect(zoomResizeMock).toHaveBeenCalledWith("full", { zoom: 1.25, fromZoom: 1 });
+    expect(result.current).toMatchObject({ currentMode: "full", onErrand: true });
+    expect(noted()).toBe(true);
+  });
+
+  it("goes on when the window would not shrink", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { result } = renderHook(() => useUIMode());
+    await go(result, "full", { errand: true });
+    resizeToModeMock.mockRejectedValueOnce(new Error("refused"));
+    await go(result, "compact");
+    expect(result.current).toMatchObject({ currentMode: "full", onErrand: true, isContentVisible: true });
+    expect(noted()).toBe(true);
+    error.mockRestore();
+  });
+
+  it("is taken up where a reload left it", async () => {
+    const { result } = renderHook(() => useUIMode());
+    act(() => result.current.openIn("full", true));
+    expect(result.current).toMatchObject({ currentMode: "full", onErrand: true });
+    await go(result, "compact");
+    expect(resizeToModeMock).toHaveBeenLastCalledWith("compact", { remember: false });
   });
 });
 
@@ -314,7 +399,7 @@ describe("useUIMode — paint waits when animation frames stop", () => {
     });
     await settle(FRAME_WAIT_FALLBACK_MS - 1);
 
-    expect(resizeToModeMock).toHaveBeenCalledWith("full");
+    expect(resizeToModeMock).toHaveBeenCalledWith("full", {});
     expect(result.current.currentMode).toBe("full");
     expect(result.current.isContentVisible).toBe(false);
 
@@ -328,7 +413,7 @@ describe("useUIMode — paint waits when animation frames stop", () => {
     await settle(FRAME_WAIT_FALLBACK_MS);
 
     expect(resizeToModeMock).toHaveBeenCalledTimes(2);
-    expect(resizeToModeMock).toHaveBeenLastCalledWith("compact");
+    expect(resizeToModeMock).toHaveBeenLastCalledWith("compact", {});
     expect(result.current.currentMode).toBe("compact");
     expect(result.current.isContentVisible).toBe(true);
   });
@@ -342,7 +427,7 @@ describe("useUIMode — paint waits when animation frames stop", () => {
     await settle();
 
     // Resize ran and the new layout is mounted at opacity 0 before any frame.
-    expect(resizeToModeMock).toHaveBeenCalledWith("full");
+    expect(resizeToModeMock).toHaveBeenCalledWith("full", {});
     expect(result.current.currentMode).toBe("full");
     expect(result.current.isContentVisible).toBe(false);
 

@@ -95,12 +95,10 @@ const LightsPanel = memo(function LightsPanel() {
         mode={lighting.lightingMode}
         outputTargets={lighting.outputTargets}
         localOutputConnected={lighting.localSink !== null}
-        localSink={lighting.localSink}
         hueConfigured={hue.configured}
         bootstrapDone={lighting.bootstrapDone}
         hueReachable={hue.reachable}
         hueProbeVerdict={hue.probeVerdict}
-        calibration={lighting.calibration}
         modeLockReason={lighting.modeLockReason}
         isModeTransitioning={lighting.isModeTransitioning}
         onModeChange={changeMode}
@@ -262,6 +260,7 @@ function sectionEntry(id: SectionId): SectionEntry {
 }
 
 export const SettingsLayout = memo(function SettingsLayout() {
+  const { t } = useTranslation();
   const { uiMode, activeSection } = useNavigationState(selectLayoutNavigation, shallowEqual);
   useFullOnlySectionPreload(uiMode);
 
@@ -276,8 +275,11 @@ export const SettingsLayout = memo(function SettingsLayout() {
       {/* Main content */}
       <main
         id={SECTION_PANEL_ID}
-        className="min-h-0 min-w-0 flex-1 overflow-hidden"
+        className="min-h-0 min-w-0 flex-1 overflow-hidden outline-none"
         role="main"
+        // A link in compact puts focus here: its name says which page opened, and Tab goes on into it.
+        aria-label={t(`settings:nav.sections.${activeSection}`)}
+        tabIndex={-1}
       >
         <Suspense fallback={<SectionPlaceholder />}>
           {sectionEntry(activeSection).render()}

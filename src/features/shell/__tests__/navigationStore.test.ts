@@ -11,6 +11,7 @@ describe("createNavigationStore", () => {
       activeSection: SECTION_IDS.LIGHTS,
       deviceCategoryRequest: null,
       visibleDeviceCategory: null,
+      visibleStripId: null,
       ledSetup: null,
     });
   });
@@ -46,6 +47,17 @@ describe("createNavigationStore", () => {
 
     store.setVisibleDeviceCategory(null);
     expect(store.get().visibleDeviceCategory).toBeNull();
+  });
+
+  it("carries the strip a link is about, and the one whose page is open", () => {
+    const store = createNavigationStore();
+    store.openSection(SECTION_IDS.DEVICES, "strips", "strip-2");
+    expect(store.get().deviceCategoryRequest).toMatchObject({ category: "strips", stripId: "strip-2" });
+
+    store.setVisibleDeviceCategory("strips", "strip-2");
+    expect(store.get()).toMatchObject({ visibleDeviceCategory: "strips", visibleStripId: "strip-2" });
+    store.setVisibleDeviceCategory("hue");
+    expect(store.get().visibleStripId).toBeNull();
   });
 
   it("writes a notice's section and category together, and a repeat of it counts again", () => {

@@ -5,16 +5,13 @@ export default {
     },
     ambilight: {
       title: "Ambilight",
-      subtitle: "Screen · {{brightness}}%",
+      subtitle: "Follows the screen",
     },
     solid: {
       title: "Solid",
-      subtitle: "{{hex}} · {{brightness}}%",
-      subtitleWhite: "{{kelvin}} K · {{brightness}}%",
     },
     effect: {
       title: "Effect",
-      subtitle: "{{name}} · {{brightness}}%",
     },
   },
   stage: {
@@ -32,7 +29,12 @@ export default {
     lit: "{{count}} lit",
     says: ": {{word}}",
     saysMore: ": {{word}} +{{more}}",
+  },
+  stats: {
     rate: "{{fps}} FPS",
+    rateLow: "{{fps}} FPS, low",
+    latency: "{{ms}} ms",
+    hint: "Frames a second, and the time each one takes",
   },
   power: {
     label: "Lights",
@@ -244,7 +246,6 @@ export default {
     preview: "LED preview",
     rows: {
       usbType: "USB",
-      hueType: "lights",
       sub: "{{what}} · <b>{{word}}</b>",
       leds_one: "{{count}} LED",
       leds_other: "{{count}} LEDs",

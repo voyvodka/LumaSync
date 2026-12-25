@@ -23,6 +23,7 @@ import {
   logicalWorkAreaNear,
   noteFrame,
   persistWindowState,
+  rememberedCompactPlace,
   scaleSize,
   setModeAnimationActive,
   type WindowRect,
@@ -147,7 +148,7 @@ async function animateWindowRect(
 }
 
 /**
- * Animate the main window to match the given UI mode and persist the choice.
+ * Animate the main window to match the given UI mode and, where the user chose it, persist the choice.
  *
  * Full-size memory:
  *  - Leaving "full" → captures current size into `lastFullSize` (logical px).
@@ -156,7 +157,9 @@ async function animateWindowRect(
  *
  * The window is anchored to its current center point — it grows/shrinks in
  * place rather than jumping to monitor center. Final position is clamped
- * inside the nearest monitor so we never animate off-screen.
+ * inside the nearest monitor so we never animate off-screen. Compact goes back
+ * to where it stood, unless the user moved the full window meanwhile: from a
+ * corner of the screen the clamp had moved the center.
  *
  * Interface size: compact has one fixed size, so it scales with the zoom and
  * its layout keeps the 320×480 viewport. Full keeps the size the user gave it
@@ -164,24 +167,27 @@ async function animateWindowRect(
  * width its layouts are built for. `zoom` and `fromZoom` are passed on a size
  * change, whose save may not have landed yet.
  *
+ * `remember: false` leaves the saved mode as it is: an errand and the way back from one choose no window
+ * for the next launch. Nor does a size change, whatever mode it refits.
+ *
  * The launch passes the state it already read and `persist: false`: the mode it grows to is the
  * saved one, so a save would only rewrite what is on disk, twice, on the way to the first frame.
  */
 export async function resizeToMode(
   mode: UIMode,
-  opts?: { animate?: boolean; zoom?: number; fromZoom?: number; state?: ShellState; persist?: boolean },
+  opts?: { animate?: boolean; zoom?: number; fromZoom?: number; remember?: boolean; state?: ShellState; persist?: boolean },
 ): Promise<void> {
   const win = getCurrentWindow();
   const currentState = opts?.state ?? (await loadShellState());
-  const currentMode: UIMode = currentState.uiMode ?? "compact";
   const zoom = opts?.zoom ?? resolveUiZoom(currentState.uiZoom) / 100;
   const fromZoom = opts?.fromZoom ?? zoom;
 
-  const partialUpdate: Partial<ShellState> = { uiMode: mode };
+  const partialUpdate: Partial<ShellState> = (opts?.remember ?? opts?.zoom === undefined) ? { uiMode: mode } : {};
 
   // The rect read below has to be the user's, not a zoomed window's screen-sized one. macOS unzooms
   // as an animation that outlasts `unmaximize`, so there the size remembered before the zoom stays.
-  // The frame's mode, not the saved one: a launch that could not grow the window has compact's rect.
+  // The frame's mode, not the saved one: a launch that could not grow the window has compact's rect,
+  // and an errand is full while compact is saved.
   const leavingFull = framedUiMode() === "full" && mode !== "full";
   const zoomed = leavingFull && (await win.isMaximized().catch(() => false));
   // Read here, not through `detectPlatform`: importing `windowDragApi` would put it in every window's entry.
@@ -201,7 +207,7 @@ export async function resizeToMode(
   if (leavingFull && !keepRememberedSize) {
     partialUpdate.lastFullSize = { width: fromWidth, height: fromHeight };
   }
-  const rescalingFull = currentMode === "full" && mode === "full" && fromZoom !== zoom;
+  const rescalingFull = framedUiMode() === "full" && mode === "full" && fromZoom !== zoom;
 
   // Neither the 900×620 full default nor a size remembered from a larger
   // display is checked against the screen it is about to land on.
@@ -228,10 +234,15 @@ export async function resizeToMode(
   // Anchor target around the current window center so the window grows/shrinks
   // in place instead of teleporting to monitor center. Both halves floor, so a compact round trip
   // is exactly reversible.
-  const centerX = fromX + Math.floor(fromWidth / 2);
-  const centerY = fromY + Math.floor(fromHeight / 2);
-  let targetX = centerX - Math.floor(targetWidth / 2);
-  let targetY = centerY - Math.floor(targetHeight / 2);
+  const place = rememberedCompactPlace();
+  // A logical px either way is the rounding of a scaled screen.
+  const unmoved = place !== null && Math.abs(place.full.x - fromX) <= 1 && Math.abs(place.full.y - fromY) <= 1 ? place : null;
+  const center =
+    mode === "compact" && unmoved !== null
+      ? unmoved.centre
+      : { x: fromX + Math.floor(fromWidth / 2), y: fromY + Math.floor(fromHeight / 2) };
+  let targetX = center.x - Math.floor(targetWidth / 2);
+  let targetY = center.y - Math.floor(targetHeight / 2);
 
   // Clamp the target rect inside the nearest monitor (logical px). The
   // monitor helpers operate on physical px, so convert through scaleFactor.
@@ -283,7 +294,8 @@ export async function resizeToMode(
     cancelPendingGeometryPersist();
   }
 
-  noteFrame(mode, zoom);
+  const compactCentre = framedUiMode() === "compact" ? center : unmoved?.centre;
+  noteFrame(mode, zoom, mode === "full" && compactCentre ? { centre: compactCentre, full: { x: targetX, y: targetY } } : null);
 
   // Re-apply the target mode's min-size so OS resize handles enforce the floor.
   await applyModeLimits(win, mode, workArea, zoom);
@@ -292,7 +304,7 @@ export async function resizeToMode(
   // The window already has the new size: a failed write must not throw out before the layout swaps,
   // or a 320 px window keeps the full layout. The write-failing notice says it; the next write retries.
   try {
-    await saveShellState(partialUpdate);
+    if (Object.keys(partialUpdate).length > 0) await saveShellState(partialUpdate);
     await persistWindowState({ captureSize: false });
   } catch (err) {
     console.error("[LumaSync] saving the window mode failed:", err);

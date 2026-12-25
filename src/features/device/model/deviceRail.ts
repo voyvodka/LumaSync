@@ -89,8 +89,13 @@ export function categoryOfEntry(entry: DeviceRailEntry): DeviceCategory {
   return entry.kind === "hue" || entry.kind === "bridge" ? "hue" : "strips";
 }
 
-/** Where a deep link lands: the bridge, or the first strip (else "add a strip"). */
-export function entryForCategory(entries: readonly DeviceRailEntry[], category: DeviceCategory): DeviceRailEntryId {
+/** Where a deep link lands: the bridge, the strip it names, or the first strip (else "add a strip"). */
+export function entryForCategory(
+  entries: readonly DeviceRailEntry[],
+  category: DeviceCategory,
+  stripId?: string,
+): DeviceRailEntryId {
   if (category === "hue") return "hue";
-  return entries.find((entry) => entry.kind === "strip")?.id ?? "add";
+  const strips = entries.filter((entry) => entry.kind === "strip");
+  return (strips.find((entry) => entry.strip.id === stripId) ?? strips[0])?.id ?? "add";
 }

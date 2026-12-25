@@ -30,7 +30,7 @@ Hue skips this step.
 
 Press **Turn on Ambilight**. On macOS, allow screen recording when the system asks.
 
-With more than one screen, choose the one to follow under **Captured screen**, in Ambilight's settings on the Lights page.
+With more than one screen, choose the one to follow under **Followed screen**, at the foot of Outputs on the Lights page.
 
 ## After that
 

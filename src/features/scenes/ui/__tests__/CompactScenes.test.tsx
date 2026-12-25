@@ -94,7 +94,7 @@ describe("CompactScenes", () => {
     await act(async () => fireEvent.click(screen.getByRole("button", { name: /lights:scenes.addScene/ })));
     expect(getSceneEdit()).toMatchObject({ sceneId: null, before: { mode: RED } });
     expect(navigationActions.goToSection).toHaveBeenCalledWith("lights");
-    expect(navigationActions.switchUIMode).toHaveBeenCalledWith("full");
+    expect(navigationActions.switchUIMode).toHaveBeenCalledWith("full", { errand: true });
   });
 
   // It opened the full window with an empty name and a Save that could not be pressed.
@@ -157,7 +157,7 @@ describe("CompactScenes", () => {
     expect(screen.getByText("lights:scenes.editingQuoted(Scene 1)")).toBeInTheDocument();
     expect(screen.queryByRole("radio")).toBeNull();
     await act(async () => fireEvent.click(screen.getByTestId("compact-scene-continue")));
-    expect(navigationActions.switchUIMode).toHaveBeenCalledWith("full");
+    expect(navigationActions.switchUIMode).toHaveBeenCalledWith("full", { errand: true });
     expect(getSceneEdit()).toBe(edit);
   });
 });

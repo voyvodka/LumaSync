@@ -18,7 +18,7 @@ describe("UpdateStatusItem", () => {
   });
 
   it("offers an update that is ready but not on screen, and opens it on a press", () => {
-    const controls = renderWithShellStores(<UpdateStatusItem look="statusBar" />, {
+    const controls = renderWithShellStores(<UpdateStatusItem />, {
       updater: { state: { status: "available", update: UPDATE }, isModalOpen: false },
     });
 
@@ -29,7 +29,7 @@ describe("UpdateStatusItem", () => {
 
   it("stays away while the prompt itself shows the update, and fades out when it opens", () => {
     vi.useFakeTimers();
-    const controls = renderWithShellStores(<UpdateStatusItem look="titleBar" />, {
+    const controls = renderWithShellStores(<UpdateStatusItem />, {
       updater: { state: { status: "available", update: UPDATE }, isModalOpen: true },
     });
     expect(screen.queryByTestId("update-status-item")).toBeNull();

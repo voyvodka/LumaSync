@@ -19,6 +19,8 @@
     border-radius: 8px;
     background: var(--lm-panel-2);
   }
+  /* Stretched to its column, the arrow stands at the box's own edge. */
+  .trigger[data-look="box"] .chevron { margin-left: auto; }
   .trigger[data-look="box"]:is(:hover, [aria-expanded="true"]) { border-color: var(--lm-ink-faint); }
   .trigger:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
 

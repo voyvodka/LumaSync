@@ -41,7 +41,6 @@
   .summary { display: flex; }
   .who { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .says { flex: none; white-space: pre; }
-  .rate { white-space: pre; font-variant-numeric: tabular-nums; }
   .go { flex: none; color: var(--lm-ink-dim); font-size: 15px; }
   .chevron { display: grid; flex: none; place-items: center; color: var(--lm-ink-dim); transform: rotate(180deg); transition: transform var(--lm-dur-base) var(--lm-ease-out); }
   .chevron svg { width: 12px; height: 12px; }
