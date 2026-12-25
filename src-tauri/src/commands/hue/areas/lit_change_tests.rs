@@ -1099,6 +1099,20 @@ fn a_dim_meanwhile_is_not_lost() {
     }
 }
 
+/// Without the brightness the mode was started at: a dim that comes before the mode reads it is in the
+/// start, a later one is a retune over it. What is shown, and what the strip and the lamps hold, is the same.
+fn as_lit(all: &[Value]) -> Vec<Value> {
+    let mut all = all.to_vec();
+    for facts in &mut all {
+        let running = facts["running"].as_object_mut().expect("a mode");
+        running.remove("level");
+        for look in running.values_mut().filter_map(Value::as_object_mut) {
+            look.remove("brightness");
+        }
+    }
+    all
+}
+
 /// It is that run's alone, and gone with it.
 #[test]
 fn a_dim_of_an_apps_light_meanwhile_is_not_the_users() {
@@ -1117,6 +1131,9 @@ fn a_dim_of_an_apps_light_meanwhile_is_not_the_users() {
             save_and_press(&house, at, Press::Dimmed);
             let with = to_the_end(&house.rig, over, Some(&without));
             let case = format!("over {over:?}, at {at:?}");
+            let brightness = |all: &[Value]| all[0]["shown"]["brightness"].clone();
+            assert_eq!(brightness(&with), brightness(&without), "{case}");
+            let (with, without) = (as_lit(&with), as_lit(&without));
             wrong.extend(differ_to_the_end(&case, &with, &without));
         }
     }
