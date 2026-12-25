@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use tauri::async_runtime::block_on;
 use tauri::{Listener, Manager};
 
+use super::commands::retry_light;
 use super::list::{note_changed, note_lighting, snapshot, LightsState};
 use super::tests::{answer, listed};
 use crate::commands::led_output::{LedOutputBridge, LedOutputError, LedPacketSender};
@@ -212,6 +213,68 @@ fn a_solid_and_an_effect_light_every_strip() {
         assert_eq!(choose(&rig, kind), "OUTPUTS_APPLIED");
         assert_eq!(says(&rig), ["desk: lit", "shelf: lit"]);
     }
+}
+
+/// Takes what is written, once the gate it was opened with is open.
+struct GatedPort {
+    gate: Option<Arc<Mutex<()>>>,
+    wrote: Arc<Ports>,
+    name: String,
+}
+
+impl std::io::Write for GatedPort {
+    fn write(&mut self, packet: &[u8]) -> std::io::Result<usize> {
+        if let Some(gate) = &self.gate {
+            drop(gate.lock());
+        }
+        let sent = (self.name.clone(), packet.to_vec());
+        self.wrote.wrote.lock().unwrap().push(sent);
+        Ok(packet.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The production writer over a strip beside the mode's own that hangs in its write.
+#[test]
+fn a_strip_that_hangs_is_left_out_of_a_solid_and_lit_by_a_press_on_try_again() {
+    let (rig, _) = two_strips();
+    let gate = Arc::new(Mutex::new(()));
+    let shut = gate.lock().unwrap();
+    let (wrote, passes) = (Arc::<Ports>::default(), Arc::clone(&gate));
+    let to = Arc::clone(&wrote);
+    let opens = Mutex::new(0);
+    let bridge = LedOutputBridge::with_serial_writer_for_tests(move |port| {
+        let mut opens = opens.lock().unwrap();
+        *opens += usize::from(port == SECOND);
+        let hangs = port == SECOND && *opens == 1;
+        Ok(Box::new(GatedPort {
+            gate: hangs.then(|| Arc::clone(&passes)),
+            wrote: Arc::clone(&to),
+            name: port.to_string(),
+        }))
+    });
+    rig.state().replace_output_bridge_for_tests(bridge);
+
+    assert_eq!(choose(&rig, LightingModeKind::Solid), "OUTPUTS_APPLIED");
+    assert_eq!(
+        says(&rig),
+        ["desk: lit".into(), format!("shelf: {REFUSED}")]
+    );
+    assert!(wrote.lit(TEST_PORT) && !wrote.lit(SECOND));
+
+    // The press opens the port anew: the write that hangs has let go of nothing.
+    let retried = block_on(retry_light(rig.handle(), "shelf".to_string()));
+    assert_eq!(retried.status.code, "LIGHT_RETRYING");
+    wait_until("it did not light", || {
+        says(&rig) == ["desk: lit", "shelf: lit"]
+    });
+    assert!(wrote.lit(SECOND));
+    drop(shut);
+    choose(&rig, LightingModeKind::Off);
+    assert!(!wrote.lit(TEST_PORT));
 }
 
 /// For the tray, and for a window that does not have the list.
