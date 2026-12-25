@@ -7,15 +7,12 @@
  * slider pair with a single user-facing control that drives both sinks.
  *
  * Rust handoff: `LightingSmoothingPreset` in
- * `src-tauri/src/commands/hue_intensity.rs`. Coefficients below mirror the
- * Rust `coefficient()` implementation — keep the two in sync.
+ * `src-tauri/src/commands/hue_intensity.rs`, whose `coefficient()` holds the numbers.
  *
  * Backward compatibility:
  *   - `HueIntensityPreset` remains a deprecated alias for
  *     `LightingSmoothingPreset` so pre-v1.4 call sites keep compiling until
  *     the v1.5 clean-up removes them.
- *   - `HUE_INTENSITY_PRESET_COEFFICIENTS` also re-exported from `./hue.ts`
- *     via an identical deprecated alias.
  */
 
 /**
@@ -42,15 +39,6 @@
  */
 export type LightingSmoothingPreset = "subtle" | "moderate" | "intense";
 
-/** EWMA alpha ceiling for each {@link LightingSmoothingPreset}. */
-export const LIGHTING_SMOOTHING_PRESET_COEFFICIENTS: Readonly<
-  Record<LightingSmoothingPreset, number>
-> = {
-  subtle: 0.15,
-  moderate: 0.35,
-  intense: 0.6,
-};
-
 /** Default preset applied when `ShellState.lightingIntensityPreset` is absent. */
 export const DEFAULT_LIGHTING_SMOOTHING_PRESET: LightingSmoothingPreset = "moderate";
 
@@ -59,9 +47,9 @@ export const DEFAULT_LIGHTING_SMOOTHING_PRESET: LightingSmoothingPreset = "moder
 // ---------------------------------------------------------------------------
 
 /**
- * Refusal codes from `apply_mode_change`. Invariant: on a gate, `mode` reports
- * the mode *actually running*, never an echo of the request, and the runtime is
- * untouched. Absent `targets` still means USB-required (legacy rule).
+ * Refusal codes from `apply_mode_change`: refused before touching any sink.
+ * Invariant: on a gate, `mode` reports the mode *actually running*, never an echo
+ * of the request, and the runtime is untouched. Absent `targets` still means USB-required (legacy rule).
  */
 export const LIGHTING_MODE_GATE_STATUS = {
   DEVICE_NOT_CONNECTED: "DEVICE_NOT_CONNECTED",
@@ -116,15 +104,6 @@ export const LIGHTING_COMMAND_ERRORS = {
 
 export type LightingCommandErrorCode =
   (typeof LIGHTING_COMMAND_ERRORS)[keyof typeof LIGHTING_COMMAND_ERRORS];
-
-/**
- * True when the command was refused before touching any sink — so `mode` in
- * the same result is the running mode, not the requested one.
- */
-export function isLightingModeGateCode(code: string): code is LightingModeGateStatusCode {
-  return code === LIGHTING_MODE_GATE_STATUS.DEVICE_NOT_CONNECTED
-    || code === LIGHTING_MODE_GATE_STATUS.HUE_NOT_READY;
-}
 
 /**
  * Why a start that named Hue could not use it: a `[usb, hue]` start that ran

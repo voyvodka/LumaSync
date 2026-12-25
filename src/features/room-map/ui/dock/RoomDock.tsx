@@ -437,6 +437,7 @@ export function RoomDock(props: RoomDockProps) {
             templatesId={templatesId}
             hue={props.hue}
             drop={add.drop}
+            room={props.room}
           />
         ) : (
           <DockCard target={target} group={group} source={props}>

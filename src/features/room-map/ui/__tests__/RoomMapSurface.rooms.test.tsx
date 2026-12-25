@@ -87,6 +87,7 @@ async function drawer() {
   await click(screen.getByTestId("palette-templates"));
   return screen.getByTestId("templates-cards");
 }
+const SIDES = ["room-width", "room-depth"];
 const card = (id: string) => screen.getByTestId(`template-${id}`);
 const keys = (root: Element, key: string, options: Record<string, unknown> = {}) => act(async () => void fireEvent.keyDown(root, { key, code: `Key${key.toUpperCase()}`, ...options }));
 
@@ -142,11 +143,13 @@ describe("a template over a room worked on", () => {
     await click(card("bedroom"));
     expect(pieces()).toEqual(previewed);
     expect(screen.getByTestId("room-map-stage")).toHaveAttribute("data-previewing");
+    for (const side of SIDES) expect(screen.getByTestId(side)).toBeDisabled();
     file.gate = null;
     release();
     await flush();
     expect(pieces()).toEqual(["mine"]);
     expect(screen.getByTestId("room-map-stage")).not.toHaveAttribute("data-previewing");
+    for (const side of SIDES) expect(screen.getByTestId(side)).toBeEnabled();
     expect(said()).toBe("roomMap:rooms.openFailed");
     expect(onDisk()).toEqual({ roomMap: WORKED });
 
@@ -324,6 +327,17 @@ describe("while the line says how to go back", () => {
     expect(said()).toBe("");
   });
 
+  it("Ctrl+Z is the key that prints Z, as on a German keyboard", async () => {
+    await open({ roomMap: WORKED, roomLayouts: two }, false);
+    await fromList("gaming");
+    await keys(document.body, "y", { code: "KeyZ", ctrlKey: true });
+    await flush();
+    expect(names()).toHaveLength(3);
+    await keys(document.body, "z", { code: "KeyY", ctrlKey: true });
+    await flush();
+    expect(names()).toEqual(["a", "b"]);
+  });
+
   it("Ctrl+Z is a field's own, and waits while a list is over the room", async () => {
     await open({ roomMap: WORKED, roomLayouts: two }, false);
     await fromList("gaming");
@@ -372,15 +386,33 @@ describe("while the line says how to go back", () => {
 describe("the first pick taken back", () => {
   const cards = () => screen.queryByText("roomMap:templates.title");
   const pick = async () => {
-    await open({}, false);
+    const view = await open({}, false);
     await click(screen.getByRole("button", { name: "roomMap:templates.bedroom.name" }));
-    expect(face("view")).toHaveAttribute("aria-checked", "true");
+    return view;
   };
+
+  it("opened in Edit, in 3D, with the size to type beside the keys and not under them", async () => {
+    await pick();
+    expect(face("edit")).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("room-edit-stage-room")).toHaveAttribute("aria-checked", "true");
+    expect(pieces()).toContain("bed-1");
+    expect(screen.getByTestId("room-width")).toHaveValue("4.00");
+    // A stray key must not change the size.
+    expect(document.activeElement).toHaveClass("lm-room-editor");
+  });
+
+  it("opens in View on the next visit", async () => {
+    const view = await pick();
+    view.unmount();
+    await open(onDisk(), false);
+    expect(face("view")).toHaveAttribute("aria-checked", "true");
+  });
 
   it.each([
     ["the line's press", async () => click(screen.getByRole("button", { name: "roomMap:rooms.undo" }))],
     ["Ctrl+Z", async () => keys(document.activeElement ?? document.body, "z", { ctrlKey: true })],
-  ])("in View by %s shows the cards again, for another one", async (_how, back) => {
+    ["the bar's Undo", async () => click(screen.getByRole("button", { name: "roomMap:toolbar.undo" }))],
+  ])("by %s while the line offers it shows the cards again, for another one", async (_how, back) => {
     await pick();
     await back();
     await flush();
@@ -392,8 +424,9 @@ describe("the first pick taken back", () => {
     expect(onDisk().roomLayouts).toBeUndefined();
   });
 
-  it("in Edit keeps the editor, whose Redo brings it again", async () => {
+  it("once the line is gone keeps the editor, whose Redo brings it again", async () => {
     await pick();
+    await click(face("view"));
     await click(face("edit"));
     await click(screen.getByRole("button", { name: "roomMap:toolbar.undo" }));
     expect(cards()).toBeNull();

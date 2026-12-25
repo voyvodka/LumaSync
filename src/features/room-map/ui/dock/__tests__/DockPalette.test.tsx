@@ -25,6 +25,7 @@ function renderPalette(overrides: Partial<DockPaletteProps> = {}) {
     onAddStrip: vi.fn<() => void>(),
     onAddZone: vi.fn<() => void>(),
     hue: null,
+    room: { dimensions: DEFAULT_ROOM_MAP.dimensions, onDimensionsChange: vi.fn<DockPaletteProps["room"]["onDimensionsChange"]>(), minimumSize: { widthMeters: 0, depthMeters: 0 }, previewing: false },
     ...overrides,
   };
   render(<DockPalette {...props} />);
@@ -56,6 +57,49 @@ describe("DockPalette", () => {
     cleanup();
     renderPalette();
     expect(screen.queryByTestId("palette-templates")).toBeNull();
+  });
+
+  describe("the room's width and depth", () => {
+    const size = (name: string) => screen.getByRole("spinbutton", { name: `roomMap:settings.${name}` });
+    const type = (input: HTMLElement, value: string) => {
+      fireEvent.change(input, { target: { value } });
+      fireEvent.keyDown(input, { key: "Enter" });
+    };
+
+    it("stand under their names, each called whole for a screen reader, after the two buttons", () => {
+      renderPalette({ onTemplates: vi.fn<() => void>(), hue: ready });
+      expect(screen.getByText("roomMap:settings.width")).toBeVisible();
+      expect(screen.getByText("roomMap:settings.depth")).toBeVisible();
+      const stops = [tile("palette-add"), size("roomWidth"), size("roomDepth")];
+      expect(stops.map((stop) => stop.tabIndex)).toEqual([0, 0, 0]);
+      for (const [i, stop] of stops.slice(1).entries()) expect(stops[i]!.compareDocumentPosition(stop) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      // The arrows walk the buttons; in a field they are the number's.
+      expect(screen.getByRole("toolbar")).not.toContainElement(size("roomWidth"));
+    });
+
+    it("change one side and leave the rest, a comma for the decimal mark", () => {
+      const { room } = renderPalette();
+      type(size("roomWidth"), "4,2");
+      expect(room.onDimensionsChange).toHaveBeenLastCalledWith({ ...DEFAULT_ROOM_MAP.dimensions, widthMeters: 4.2 }, false);
+      type(size("roomDepth"), "3.6");
+      expect(room.onDimensionsChange).toHaveBeenLastCalledWith({ ...DEFAULT_ROOM_MAP.dimensions, depthMeters: 3.6 }, false);
+    });
+
+    it("take nothing smaller than the outline, or a cupboard, or larger than a hall", () => {
+      const { room } = renderPalette({ room: { dimensions: DEFAULT_ROOM_MAP.dimensions, onDimensionsChange: vi.fn<DockPaletteProps["room"]["onDimensionsChange"]>(), minimumSize: { widthMeters: 2.5, depthMeters: 0 }, previewing: false } });
+      for (const [field, value] of [["roomWidth", "2.4"], ["roomDepth", "0.9"], ["roomDepth", "31"]] as const) type(size(field), value);
+      expect(room.onDimensionsChange).not.toHaveBeenCalled();
+      expect(size("roomWidth")).toHaveValue("5.00");
+      type(size("roomWidth"), "2.5");
+      expect(room.onDimensionsChange).toHaveBeenCalledOnce();
+    });
+
+    it("take no input while a template is on show in the room's place", () => {
+      renderPalette({ room: { dimensions: DEFAULT_ROOM_MAP.dimensions, onDimensionsChange: vi.fn<DockPaletteProps["room"]["onDimensionsChange"]>(), minimumSize: { widthMeters: 0, depthMeters: 0 }, previewing: true } });
+      expect(size("roomWidth")).toBeDisabled();
+      expect(size("roomDepth")).toBeDisabled();
+      expect(size("roomWidth")).toHaveValue("5.00");
+    });
   });
 
   it("opens the library from Add, its own press closing it", async () => {

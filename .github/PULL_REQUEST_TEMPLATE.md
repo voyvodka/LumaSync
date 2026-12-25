@@ -2,7 +2,7 @@
 
 Describe what changed and why.
 
-User-visible: one sentence on what a user notices, at most 25 words, or `none`. Something a release build leaves out is `none`. Do not edit `CHANGELOG.md`.
+User-visible: one sentence on what a user notices, at most 25 words, or `none`; one such line for each piece of work. Something a release build leaves out is `none`. Do not edit `CHANGELOG.md`.
 
 ## Related Issues
 

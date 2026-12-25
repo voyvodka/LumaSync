@@ -12,6 +12,7 @@ import { usePaletteKeys } from "../../state/usePaletteKeys";
 import { IconTemplates } from "./dockIcons";
 import styles from "./DockPalette.module.css";
 import { HueAreaNote, type PaletteHueArea } from "./HueAreaNote";
+import { type RoomSize, RoomSizeFields } from "./RoomSizeFields";
 
 type Press = (event: MouseEvent<HTMLButtonElement>) => void;
 
@@ -37,9 +38,10 @@ export interface DockPaletteProps {
   templatesId?: string;
   hue: PaletteHueArea | null;
   drop?: LibraryDrop;
+  room: RoomSize;
 }
 
-export function DockPalette({ config, screen, onAddPicture, onAddPieces, onAddFurniture, onAddTv, onSelectTv, onAddStrip, onAddZone, onTemplates, templatesOpen = false, templatesId, hue, drop }: DockPaletteProps) {
+export function DockPalette({ config, screen, onAddPicture, onAddPieces, onAddFurniture, onAddTv, onSelectTv, onAddStrip, onAddZone, onTemplates, templatesOpen = false, templatesId, hue, drop, room }: DockPaletteProps) {
   const { t } = useTranslation();
   const addRef = useRef<HTMLButtonElement | null>(null);
   const noteRef = useRef<HTMLSpanElement | null>(null);
@@ -55,51 +57,54 @@ export function DockPalette({ config, screen, onAddPicture, onAddPieces, onAddFu
     };
 
   return (
-    <div className={styles.palette} role="toolbar" aria-label={t("roomMap:palette.label")}>
-      <button
-        type="button"
-        ref={(element) => {
-          addRef.current = element;
-          tileProps("add").ref(element);
-        }}
-        tabIndex={tileProps("add").tabIndex}
-        onKeyDown={tileProps("add").onKeyDown}
-        onFocus={tileProps("add").onFocus}
-        className={cx(styles.action, styles.add, open && styles.open)}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        aria-controls={open ? libraryId : undefined}
-        data-testid="palette-add"
-        onPointerEnter={() => void loadLibrary()}
-        onFocusCapture={() => void loadLibrary()}
-        onClick={() => {
-          setWanted(true);
-          setOpen((was) => !was);
-        }}
-      >
-        <span className={styles.glyph} aria-hidden="true">
-          <IconPlus />
-        </span>
-        {t("roomMap:dock.add")}
-      </button>
-      {onTemplates && (
+    <div className={styles.palette}>
+      <div className={styles.actions} role="toolbar" aria-label={t("roomMap:palette.label")}>
         <button
           type="button"
-          {...tileProps("templates")}
-          className={cx(styles.action, templatesOpen && styles.open)}
-          aria-expanded={templatesOpen}
+          ref={(element) => {
+            addRef.current = element;
+            tileProps("add").ref(element);
+          }}
+          tabIndex={tileProps("add").tabIndex}
+          onKeyDown={tileProps("add").onKeyDown}
+          onFocus={tileProps("add").onFocus}
+          className={cx(styles.action, styles.add, open && styles.open)}
+          aria-expanded={open}
           aria-haspopup="dialog"
-          aria-controls={templatesOpen ? templatesId : undefined}
-          title={t("roomMap:palette.templatesHint")}
-          data-testid="palette-templates"
-          onClick={onTemplates}
+          aria-controls={open ? libraryId : undefined}
+          data-testid="palette-add"
+          onPointerEnter={() => void loadLibrary()}
+          onFocusCapture={() => void loadLibrary()}
+          onClick={() => {
+            setWanted(true);
+            setOpen((was) => !was);
+          }}
         >
           <span className={styles.glyph} aria-hidden="true">
-            <IconTemplates />
+            <IconPlus />
           </span>
-          {t("roomMap:palette.templates")}
+          {t("roomMap:dock.add")}
         </button>
-      )}
+        {onTemplates && (
+          <button
+            type="button"
+            {...tileProps("templates")}
+            className={cx(styles.action, templatesOpen && styles.open)}
+            aria-expanded={templatesOpen}
+            aria-haspopup="dialog"
+            aria-controls={templatesOpen ? templatesId : undefined}
+            title={t("roomMap:palette.templatesHint")}
+            data-testid="palette-templates"
+            onClick={onTemplates}
+          >
+            <span className={styles.glyph} aria-hidden="true">
+              <IconTemplates />
+            </span>
+            {t("roomMap:palette.templates")}
+          </button>
+        )}
+      </div>
+      <RoomSizeFields room={room} />
       {hue && (
         <span className={styles.note}>
           <HueAreaNote hue={hue} noteRef={noteRef} />

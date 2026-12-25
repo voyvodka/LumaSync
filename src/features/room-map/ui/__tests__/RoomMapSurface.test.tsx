@@ -7,7 +7,7 @@ import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
 import { furnitureObjectId, TV_ANCHOR_OBJECT_ID } from "../../model/objectId";
 import type { RoomMapDocument } from "../../state/useRoomMapDocument";
 import type { RoomFailure } from "../RoomMapEditor";
-import { __preloadFacesForTests, __resetRoomViewFailure, RoomMapSurface } from "../RoomMapSurface";
+import { __openOnPlanForTests, __preloadFacesForTests, __resetRoomViewFailure, RoomMapSurface } from "../RoomMapSurface";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -36,10 +36,10 @@ const held = vi.hoisted(() => ({ doc: null as RoomMapDocument | null }));
 // The plan stands in as a button that edits the map and a readout of its history, so a test can
 // tell whether the map outlived a switch.
 vi.mock("../RoomMapEditor", () => ({
-  RoomMapEditor: ({ doc, roomFailure, lampFamilies }: { lampFamilies?: ReadonlyMap<number, string>; doc: RoomMapDocument; roomFailure?: RoomFailure | null }) => {
+  RoomMapEditor: ({ doc, roomFailure, lampFamilies, room3d }: { room3d?: boolean; lampFamilies?: ReadonlyMap<number, string>; doc: RoomMapDocument; roomFailure?: RoomFailure | null }) => {
     held.doc = doc;
     return (
-    <div data-testid="plan" data-can-undo={String(doc.canUndo)} data-furniture={doc.config.furniture.length} data-lamps={lampFamilies?.size} data-room-failed={roomFailure ? "true" : undefined}>
+    <div data-testid="plan" data-can-undo={String(doc.canUndo)} data-furniture={doc.config.furniture.length} data-lamps={lampFamilies?.size} data-room-failed={roomFailure ? "true" : undefined} data-room3d={room3d}>
       <button type="button" data-testid="plan-say" onClick={() => doc.notice.show({ text: "said" })} />
       <button type="button" data-testid="plan-retry" onClick={() => roomFailure?.onRetry()} />
       <button
@@ -213,6 +213,15 @@ describe("RoomMapSurface — faces", () => {
     await act(async () => fireEvent.click(screen.getByTestId("template-blank")));
     expect(screen.queryByTestId("templates")).toBeNull();
     expect(screen.getByTestId("plan")).toHaveAttribute("data-can-undo", "false");
+  });
+
+  it("opens a first pick on the plan where the room could not be drawn", async () => {
+    __openOnPlanForTests();
+    stored({});
+    await renderSurface();
+    await act(async () => fireEvent.click(screen.getByTestId("template-pick")));
+    expect(screen.getByTestId("plan")).toHaveAttribute("data-furniture", "1");
+    expect(screen.getByTestId("plan")).toHaveAttribute("data-room3d", "false");
   });
 
   it("stays in a blank room picked by hand when the tab is opened again", async () => {

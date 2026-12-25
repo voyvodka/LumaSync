@@ -1,5 +1,4 @@
-// Marks for the room panel's size fields: a word's initial differs by language (W/G, H/Y — and
-// Turkish height's Y is also the axis), a drawn span does not.
+// Marks for the shape's size fields: a word's initial differs by language (W/G), a drawn span does not.
 
 const PROPS = {
   viewBox: "0 0 12 12",
@@ -24,14 +23,6 @@ export function GlyphDepth() {
   return (
     <svg {...PROPS}>
       <path d="M3.5 1.5h5M3.5 10.5h5M6 3v6M4.5 4.5 6 3l1.5 1.5M4.5 7.5 6 9l1.5-1.5" />
-    </svg>
-  );
-}
-
-export function GlyphHeight() {
-  return (
-    <svg {...PROPS}>
-      <path d="M2 10.5h8M6 9V2M4.5 3.5 6 2l1.5 1.5" />
     </svg>
   );
 }

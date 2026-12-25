@@ -23,7 +23,7 @@ export function deriveFamilyActionHints(code: string | null | undefined): HueRun
     return [];
   }
 
-  // Specific code matches (take priority over family prefixes).
+  // Before the families below.
   // `HUE_STOP_TIMEOUT_PARTIAL` surfaces when a stop request times out mid-flight;
   // the natural recovery is to stop again — the Hue card's partial-stop
   // "Retry stop" action.
@@ -31,24 +31,6 @@ export function deriveFamilyActionHints(code: string | null | undefined): HueRun
     return [HUE_RUNTIME_ACTION_HINT.RETRY];
   }
 
-  // New HUE-* fault code families (take priority — more specific)
-  if (code.startsWith("HUE-NET-")) {
-    return [HUE_RUNTIME_ACTION_HINT.RECONNECT];
-  }
-
-  if (code.startsWith("HUE-AUTH-")) {
-    return [HUE_RUNTIME_ACTION_HINT.REPAIR];
-  }
-
-  if (code.startsWith("HUE-STR-")) {
-    return [HUE_RUNTIME_ACTION_HINT.RETRY, HUE_RUNTIME_ACTION_HINT.ADJUST_AREA];
-  }
-
-  if (code.startsWith("HUE-CFG-")) {
-    return [HUE_RUNTIME_ACTION_HINT.REVALIDATE, HUE_RUNTIME_ACTION_HINT.ADJUST_AREA];
-  }
-
-  // Existing legacy families
   if (code.startsWith("AUTH_INVALID_")) {
     return [HUE_RUNTIME_ACTION_HINT.REPAIR];
   }

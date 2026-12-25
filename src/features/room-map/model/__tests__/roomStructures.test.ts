@@ -4,9 +4,25 @@ import { DEFAULT_ROOM_DIMENSIONS } from "@/shared/contracts/roomMap";
 
 import { buildFootprint, moveFootprintWall } from "../roomFootprint";
 import { resizeRoomFromSide } from "../roomResize";
-import { anchorWallItem, moveStructures } from "../roomStructures";
+import { anchorWallItem, doorSwing, moveStructures } from "../roomStructures";
 
 const room = { dimensions: DEFAULT_ROOM_DIMENSIONS };
+
+describe("doorSwing", () => {
+  // Seen from inside, facing the wall.
+  it.each([
+    ["the back wall", { x: 2, y: 4 }, { x: 2.5, y: 4 }, { x: 2.5, y: 3 }, { x: 2.5, y: 5 }],
+    ["the right wall", { x: 5, y: 2 }, { x: 5, y: 1.5 }, { x: 4, y: 1.5 }, { x: 6, y: 1.5 }],
+  ])("hangs a door in %s on its left and opens it into the room or out of it", (_wall, at, hinge, into, out) => {
+    const door = { ...at, width: 1, hinge: "left" as const };
+    const anchor = anchorWallItem(door, room)!;
+    const opens = (swing: "in" | "out") => doorSwing({ ...door, swing }, anchor);
+    expect(opens("in")).toMatchObject({ hinge, leafEnd: into });
+    expect(opens("out")).toMatchObject({ hinge, leafEnd: out });
+    expect(opens("in").sweep).not.toBe(opens("out").sweep);
+    expect(doorSwing({ hinge: "right", swing: "in" }, anchor)).toMatchObject({ hinge: opens("in").jamb, jamb: hinge });
+  });
+});
 
 describe("anchorWallItem", () => {
   it("sets an item in the wall nearest it, on the room's side", () => {

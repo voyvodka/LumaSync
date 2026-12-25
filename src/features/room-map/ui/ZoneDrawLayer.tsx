@@ -1,6 +1,8 @@
 import { type CSSProperties, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
+import { formatNumber } from "@/shared/lib/formatNumber";
+
 import { CLICK_SLOP_PX } from "../model/snapGeometry";
 import { clickedZoneRect, drawnZoneRect, type ZoneRect } from "../model/zoneRect";
 import { useEscapeCancels } from "./objects/dragIntent";
@@ -28,8 +30,7 @@ export function ZoneDrawLayer({
   onDraw: (rect: ZoneRect) => void;
   onCancel: () => void;
 }) {
-  const { t, i18n } = useTranslation();
-  const metres = new Intl.NumberFormat(i18n?.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const { t } = useTranslation();
   const boxRef = useRef<HTMLDivElement | null>(null);
   const sizeRef = useRef<HTMLSpanElement | null>(null);
   const press = useRef<{ x: number; y: number; clientX: number; clientY: number; moved: boolean } | null>(null);
@@ -50,7 +51,7 @@ export function ZoneDrawLayer({
     box.style.width = `${(rect.x1 - rect.x0) * pxPerMeter}px`;
     box.style.height = `${(rect.y1 - rect.y0) * pxPerMeter}px`;
     if (sizeRef.current) {
-      sizeRef.current.textContent = t("roomMap:hueZones.drawSize", { w: metres.format(rect.x1 - rect.x0), d: metres.format(rect.y1 - rect.y0) });
+      sizeRef.current.textContent = t("roomMap:hueZones.drawSize", { w: formatNumber(rect.x1 - rect.x0, 2), d: formatNumber(rect.y1 - rect.y0, 2) });
     }
   };
 

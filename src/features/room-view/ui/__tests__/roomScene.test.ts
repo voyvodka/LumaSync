@@ -1,4 +1,4 @@
-import { Box3, BoxGeometry, type BufferGeometry, DirectionalLight, Group, HemisphereLight, InstancedMesh, type Material, Matrix4, Mesh, type MeshBasicMaterial, type Object3D, RingGeometry, type Scene, type Texture, Vector3 } from "three";
+import { Box3, BoxGeometry, type BufferGeometry, DirectionalLight, Group, HemisphereLight, InstancedMesh, type Material, Matrix4, Mesh, MeshBasicMaterial, type Object3D, RingGeometry, type Scene, type Texture, Vector3 } from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { furnitureObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID } from "@/features/room-map/model/objectId";
@@ -1006,6 +1006,94 @@ describe("a light held by its dock fields", () => {
     );
     room.holdZone("a", { x0: 2, y0: 1.5, x1: 3, y1: 2.5 }, 0.6);
     expect(room.scene.getObjectByName("zone-light")!.position.y).toBeCloseTo(furnished.dimensions.heightMeters - 0.01, 5);
+    disposeScene(room.scene);
+  });
+});
+
+describe("buildRoomScene — a strip held in another shape", () => {
+  const strip: UsbStripPlacement = { stripId: "s", startX: 1, startY: 2, endX: 2, endY: 2, ledCount: 60, ledsPerMeter: 60, mountHeightMeters: 0.5 };
+  const build = (over: Partial<UsbStripPlacement> = {}) => buildRoomScene({ ...DEFAULT_ROOM_MAP, tvAnchor: undefined, usbStrips: [{ ...strip, ...over }] }, OPTIONS);
+  const bent = { ...strip, corners: [{ x: 1.5, y: 2 }], endX: 1.5, endY: 2.4, rises: [0, 0.3] };
+  const shown = (scene: Scene) => {
+    let n = 0;
+    scene.traverseVisible((o) => (n += o instanceof InstancedMesh ? 1 : 0));
+    return n;
+  };
+  const drawn = (scene: Scene) => {
+    let n = 0;
+    scene.traverse((o) => (n += o instanceof Mesh ? 1 : 0));
+    return n;
+  };
+
+  it("draws it with its box and its mark, in the strip's own colour, and puts back the one it was built with", () => {
+    const room = build();
+    room.setPixelsPerMetre(3000);
+    room.select("usb-s");
+    const own = { ...room.pickables.find((p) => p.id === "usb-s")! };
+    const [seen, all] = [shown(room.scene), drawn(room.scene)];
+    room.holdStrip("usb-s", bent);
+    room.setPixelsPerMetre(3000);
+    expect(shown(room.scene)).toBe(seen + 1);
+    expect(room.pickables.filter((p) => p.id === "usb-s")).toHaveLength(1);
+    expect(room.pickables.find((p) => p.id === "usb-s")!.legs).toHaveLength(2);
+    room.holdStrip("usb-s", null);
+    expect(room.pickables.find((p) => p.id === "usb-s")).toMatchObject(own);
+    expect(room.pickables.find((p) => p.id === "usb-s")!.legs).toBeUndefined();
+    expect([shown(room.scene), drawn(room.scene)]).toEqual([seen, all]);
+    disposeScene(room.scene);
+  });
+
+  it("frees what each step drew, and the strip it was built with goes with the scene", () => {
+    const room = build();
+    const own: BufferGeometry[] = [];
+    room.scene.traverse((o) => void (o instanceof InstancedMesh && own.push(o.geometry)));
+    const freed = vi.fn<() => void>();
+    for (const geometry of own) geometry.addEventListener("dispose", freed);
+    room.holdStrip("usb-s", { ...bent, endY: 2.6 });
+    const count = drawn(room.scene);
+    const step = vi.fn<() => void>();
+    room.scene.traverseVisible((o) => void (o instanceof InstancedMesh && o.geometry.addEventListener("dispose", step)));
+    const held = shown(room.scene);
+    for (let i = 0; i < 20; i++) room.holdStrip("usb-s", { ...bent, endY: 2.6 + i / 100 });
+    expect(drawn(room.scene)).toBe(count);
+    expect(step).toHaveBeenCalledTimes(held);
+    expect(freed).not.toHaveBeenCalled();
+    disposeScene(room.scene);
+    expect(freed).toHaveBeenCalledTimes(own.length);
+  });
+
+  it("paints one that had no run in the room's colour, with one material for all its steps", () => {
+    const room = build({ endX: 1.01 });
+    const lit = () => {
+      const found = new Set<MeshBasicMaterial>();
+      room.scene.traverseVisible((o) => void (o instanceof Mesh && o.material instanceof MeshBasicMaterial && !o.material.toneMapped && o.geometry.type === "BoxGeometry" && !(o instanceof InstancedMesh) && found.add(o.material)));
+      return [...found];
+    };
+    const before = lit();
+    room.setMood(0x2040ff, { level: 1, ambient: 1, strip: 1, daylight: 0.5 });
+    room.holdStrip("usb-s", strip);
+    const [material, ...rest] = lit().filter((m) => !before.includes(m));
+    expect(rest).toEqual([]);
+    expect(material!.color.getHex()).toBe(0x2040ff);
+    const freed = vi.fn<() => void>();
+    material!.addEventListener("dispose", freed);
+    for (let i = 0; i < 20; i++) room.holdStrip("usb-s", { ...strip, endY: strip.endY + i / 100 });
+    expect(lit().filter((m) => !before.includes(m))).toEqual([material]);
+    room.setMood(0xff2040, { level: 1, ambient: 1, strip: 1, daylight: 0.5 });
+    expect(material!.color.getHex()).toBe(0xff2040);
+    expect(freed).not.toHaveBeenCalled();
+    room.holdStrip("usb-s", null);
+    expect(freed).toHaveBeenCalledTimes(1);
+    disposeScene(room.scene);
+  });
+
+  it("draws one that had no run to draw, and takes it away again", () => {
+    const room = build({ endX: 1.01 });
+    expect(room.pickables.some((p) => p.id === "usb-s")).toBe(false);
+    room.holdStrip("usb-s", strip);
+    expect(room.pickables.some((p) => p.id === "usb-s")).toBe(true);
+    room.holdStrip("usb-s", null);
+    expect(room.pickables.some((p) => p.id === "usb-s")).toBe(false);
     disposeScene(room.scene);
   });
 });

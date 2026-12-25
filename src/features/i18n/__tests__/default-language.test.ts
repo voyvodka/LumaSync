@@ -41,8 +41,6 @@ describe("resolveInitialLanguage()", () => {
     ["tr-TR", "tr"],
     ["tr", "tr"],
     ["en-GB", "en"],
-    ["de-DE", "en"],
-    ["", "en"],
   ])("starts a first launch on a %s system in %s, and keeps it", async (tag, expected) => {
     system(tag);
     vi.mocked(shellStore.load).mockResolvedValue({ ...DEFAULT_SHELL_STATE });
@@ -54,6 +52,17 @@ describe("resolveInitialLanguage()", () => {
       schemaVersion: SHELL_STATE_SCHEMA_VERSION,
       language: expected,
     });
+  });
+
+  // A saved "en" says English was the system's or the user's: a language added later is offered only without it.
+  it.each(["de-DE", "fr", ""])("starts a first launch on a system in no language of ours (%j) in English, and names none", async (tag) => {
+    system(tag);
+    vi.mocked(shellStore.load).mockResolvedValue({ ...DEFAULT_SHELL_STATE });
+    vi.mocked(shellStore.isFirstLaunch).mockResolvedValue(true);
+
+    expect(await resolveInitialLanguage()).toBe("en");
+    // The version still: a file without one is read as from before versions were kept.
+    expect(shellStore.save).toHaveBeenCalledExactlyOnceWith({ schemaVersion: SHELL_STATE_SCHEMA_VERSION });
   });
 
   it("leaves an install that never named a language in the English it has been in", async () => {

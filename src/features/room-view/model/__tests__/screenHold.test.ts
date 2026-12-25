@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ROOM_TEMPLATES } from "@/features/room-map/model/roomTemplates";
+import { EVERY_ROOM } from "@/features/room-map/model/__tests__/fixtures/showroom";
 import { DEFAULT_ROOM_MAP, type FurniturePlacement, type RoomMapConfig, SCREEN_STYLES_OF, type ScreenStyle, type TvAnchorPlacement } from "@/shared/contracts/roomMap";
 
 import { armPost, screenHold, screenStyleUnseen } from "../screenHold";
@@ -17,7 +17,7 @@ const monitor = (over: Partial<TvAnchorPlacement> = {}) => ({ x: 1.95, width: 0.
 
 describe("screenHold", () => {
   it("shows a picked style in every room with a screen, or says it cannot", () => {
-    for (const template of ROOM_TEMPLATES) {
+    for (const template of EVERY_ROOM) {
       const config = template.config();
       const own = screenHold(config);
       if (!own || !config.tvAnchor) continue;

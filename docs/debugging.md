@@ -112,4 +112,4 @@ file does, plus React warnings that never reach the file.
 
 ## Tray behaviour
 
-Walk [`manual/phase-01-tray-checklist.md`](manual/phase-01-tray-checklist.md).
+Walk [`manual/tray-checklist.md`](manual/tray-checklist.md).

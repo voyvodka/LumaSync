@@ -9,10 +9,9 @@ use tauri_plugin_autostart::ManagerExt;
 const RELEASE_IDENTIFIER: &str = "com.lumasync.app";
 
 /// Off the setup path: it reads the registry or a file, and nothing waits on it. Never in a debug
-/// or `e2e` build, which would take the installed app's entry over.
+/// build, which would take the installed app's entry over.
 pub fn follow_this_program<R: Runtime>(app: &AppHandle<R>) {
-    if cfg!(any(debug_assertions, feature = "e2e")) || app.config().identifier != RELEASE_IDENTIFIER
-    {
+    if cfg!(debug_assertions) || app.config().identifier != RELEASE_IDENTIFIER {
         return;
     }
     let app = app.clone();

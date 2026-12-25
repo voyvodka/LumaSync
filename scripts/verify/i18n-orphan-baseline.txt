@@ -3,11 +3,6 @@
 # Ratchet: this file may only SHRINK. A key here that gains a reference is fine
 # (prune the line); a new orphan not listed here fails the verifier.
 #
-# Every entry left is copy kept for a case the app does not show yet:
-#   hue:pairing.errors.LINK_BUTTON_NOT_PRESSED  the unpressed link button has its
-#     own polling and timed-out copy under hue:pair.*
-# Everything else unreferenced was deleted from both locales.
+# None is left.
 #
 # Blank lines and # comments ignored. One key per line, sorted.
-
-hue:pairing.errors.LINK_BUTTON_NOT_PRESSED.description

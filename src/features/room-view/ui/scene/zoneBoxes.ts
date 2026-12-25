@@ -24,6 +24,7 @@ import { zoneHex } from "@/features/room-map/model/zoneColor";
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import type { ZoneRect } from "@/features/room-map/model/zoneRect";
 import type { HueZone, RoomCorner, RoomDimensions } from "@/shared/contracts/roomMap";
+import { formatNumber } from "@/shared/lib/formatNumber";
 
 import { type ScenePoint, zoneSceneBox } from "../../model/roomSpace";
 import { pillTexture } from "./pill";
@@ -93,7 +94,7 @@ export interface ZoneBoxes {
 }
 
 // Half a centimetre lands either way by float noise; the card stores its zone in single precision.
-const metres = (m: number) => `${(Math.round(m * 100 + 1e-6) / 100).toFixed(2)} m`;
+const metres = (m: number) => `${formatNumber(m + 1e-8, 2)} m`;
 
 const FOOTPRINT_CORNERS = [
   [-1, -1],

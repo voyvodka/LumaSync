@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Ratchet on untyped test doubles: every bare `vi.fn()` in src/, mock/ and e2e/.
+ * Ratchet on untyped test doubles: every bare `vi.fn()` in src/ and mock/.
  *
  * A bare `vi.fn()` is `Mock<Procedure>` — assignable to any function, so a
  * double on the Tauri boundary can resolve a shape the backend never sends
@@ -40,7 +40,7 @@ if (!Number.isInteger(baseline) || baseline < 0) {
 
 const byFile = [];
 let count = 0;
-for (const dir of ["src", "mock", "e2e"]) {
+for (const dir of ["src", "mock"]) {
   for (const file of walk(join(ROOT, dir))) {
     // A comment naming `vi.fn()` is not a double.
     const hits = (stripComments(readFileSync(file, "utf8")).match(PATTERN) ?? []).length;

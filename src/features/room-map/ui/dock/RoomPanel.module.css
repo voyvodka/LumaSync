@@ -5,10 +5,16 @@
     gap: 6px;
   }
 
-  .size {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .height {
+    display: flex;
+    align-items: center;
     gap: 4px;
+    padding-left: 8px;
+  }
+  .heightLabel {
+    flex-shrink: 0;
+    font-size: 12px;
+    color: var(--lm-ink-dim);
   }
 
   .toggle {

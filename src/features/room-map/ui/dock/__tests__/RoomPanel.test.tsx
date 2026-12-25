@@ -46,6 +46,7 @@ function settings(overrides: Partial<RoomSettings> = {}): RoomSettings {
     shape: { kind: "rect" },
     onShapeChange: vi.fn<RoomSettings["onShapeChange"]>(),
     minimumSize: { widthMeters: 0, depthMeters: 0 },
+    previewing: false,
     showGrid: false,
     onShowGridChange: vi.fn<(show: boolean) => void>(),
     gridStrokeWidth: 1,
@@ -113,6 +114,13 @@ describe("RoomPanel — room height", () => {
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("names the height in a word, and leaves the width and depth to the dock", () => {
+    renderPanel();
+    expect(screen.getByText("roomMap:settings.height")).toBeVisible();
+    expect(screen.queryByLabelText("roomMap:settings.roomWidth")).toBeNull();
+    expect(screen.queryByLabelText("roomMap:settings.roomDepth")).toBeNull();
   });
 
   it("says what the height is for", () => {

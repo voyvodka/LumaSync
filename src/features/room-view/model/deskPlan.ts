@@ -93,7 +93,8 @@ export const deskBow = (depth: number) => Math.min(0.1, depth * 0.13);
 type Point = readonly [number, number];
 const ARC_STEPS = 5;
 const CURVE_STEPS = 24;
-const INNER_CORNER = 0.09;
+/** How round the hollow between a wing and its run is. */
+export const INNER_CORNER = 0.09;
 const QUARTER = Math.PI / 2;
 
 const arc = (cx: number, cy: number, radius: number, from: number, to: number): Point[] =>

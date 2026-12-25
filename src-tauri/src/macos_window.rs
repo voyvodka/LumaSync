@@ -357,10 +357,10 @@ pub fn order_front_regardless<R: tauri::Runtime>(window: &tauri::WebviewWindow<R
     }
 }
 
-#[cfg(all(debug_assertions, not(feature = "e2e")))]
+#[cfg(debug_assertions)]
 pub use dev_focus::{hand_focus_back_after_launch, note_front_app_before_launch};
 
-#[cfg(all(debug_assertions, not(feature = "e2e")))]
+#[cfg(debug_assertions)]
 mod dev_focus {
     use std::sync::Mutex;
 

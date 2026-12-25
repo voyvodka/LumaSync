@@ -2,7 +2,7 @@
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
-    "includes": ["src/**/*.ts", "src/**/*.tsx", "mock/**/*.ts", "mock/**/*.tsx", "e2e/**/*.ts", "scripts/**/*.mjs", "vite.config.ts", "vitest.config.ts"]
+    "includes": ["src/**/*.ts", "src/**/*.tsx", "mock/**/*.ts", "mock/**/*.tsx", "scripts/**/*.mjs", "vite.config.ts", "vitest.config.ts"]
   },
   "formatter": { "enabled": false },
   "assist": { "enabled": false },
@@ -12,7 +12,11 @@
       "preset": "none",
       "correctness": {
         "useExhaustiveDependencies": "error",
+        "useHookAtTopLevel": "error",
         "noUnusedImports": "error"
+      },
+      "suspicious": {
+        "noImportCycles": "error"
       },
       "style": {
         "useImportType": "error"
@@ -36,6 +40,10 @@
                   {
                     "group": ["@tauri-apps/*", "@tauri-apps/**"],
                     "message": "Tauri APIs are reached only through a feature's *Api.ts bridge (see docs/architecture/contracts-and-state.md)."
+                  },
+                  {
+                    "group": ["**/shared/ipcApi"],
+                    "message": "invokeCommand is called only from a feature's *Api.ts bridge (see docs/architecture/contracts-and-state.md)."
                   }
                 ]
               }
@@ -58,6 +66,10 @@
                     "message": "Tauri APIs are reached only through a feature's *Api.ts bridge (see docs/architecture/contracts-and-state.md)."
                   },
                   {
+                    "group": ["**/shared/ipcApi"],
+                    "message": "invokeCommand is called only from a feature's *Api.ts bridge (see docs/architecture/contracts-and-state.md)."
+                  },
+                  {
                     "group": ["@/features/**", "**/features/**"],
                     "message": "src/shared must not depend on src/features; move the shared piece into src/shared instead."
                   }
@@ -69,8 +81,26 @@
       }
     },
     {
+      "includes": ["src/features/**/*Api.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@tauri-apps/plugin-store": "plugin-store is gone: Rust owns shell-state.json; go through shellStore.",
+                  "@tauri-apps/plugin-fs": "plugin-fs is imported only by src/features/room-map/roomMapFilesApi.ts.",
+                  "@tauri-apps/plugin-dialog": "plugin-dialog is imported only by src/features/room-map/roomMapFilesApi.ts."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": [
-        "src/**/*Api.ts",
         "src/main.tsx",
         "src/features/shell/windowLifecycle.ts",
         "src/features/shell/windowGeometry.ts",
@@ -87,7 +117,13 @@
                   "@tauri-apps/plugin-store": "plugin-store is gone: Rust owns shell-state.json; go through shellStore.",
                   "@tauri-apps/plugin-fs": "plugin-fs is imported only by src/features/room-map/roomMapFilesApi.ts.",
                   "@tauri-apps/plugin-dialog": "plugin-dialog is imported only by src/features/room-map/roomMapFilesApi.ts."
-                }
+                },
+                "patterns": [
+                  {
+                    "group": ["**/shared/ipcApi"],
+                    "message": "invokeCommand is called only from a feature's *Api.ts bridge (see docs/architecture/contracts-and-state.md)."
+                  }
+                ]
               }
             }
           }
@@ -130,7 +166,13 @@
                 "paths": {
                   "@tauri-apps/plugin-fs": "plugin-fs is imported only by src/features/room-map/roomMapFilesApi.ts.",
                   "@tauri-apps/plugin-dialog": "plugin-dialog is imported only by src/features/room-map/roomMapFilesApi.ts."
-                }
+                },
+                "patterns": [
+                  {
+                    "group": ["**/shared/ipcApi"],
+                    "message": "invokeCommand is called only from a feature's *Api.ts bridge (see docs/architecture/contracts-and-state.md)."
+                  }
+                ]
               }
             }
           }

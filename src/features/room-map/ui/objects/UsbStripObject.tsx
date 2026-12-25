@@ -1,6 +1,7 @@
 import { memo, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MAX_STRIP_CORNERS, type RoomCorner, resolveStripCorners, stripCentre, stripPath, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { formatNumber } from "@/shared/lib/formatNumber";
 import { clamp } from "@/shared/lib/math";
 import { usbStripObjectId } from "../../model/objectId";
 import type { PlanBacklight } from "../../model/planBacklight";
@@ -379,7 +380,7 @@ export const UsbStripObject = memo(function UsbStripObject({
 
       {stacks.map(({ at, height }) => (
         <span key={`${at.x},${at.y}`} className={styles.height} style={{ left: at.x, top: at.y, "--scale": 1 / zoom } as React.CSSProperties} data-strip-height="" aria-hidden="true">
-          {`↕ ${height.toFixed(2)} m`}
+          {`↕ ${formatNumber(height, 2)} m`}
         </span>
       ))}
 

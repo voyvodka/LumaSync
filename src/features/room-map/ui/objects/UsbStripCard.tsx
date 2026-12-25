@@ -5,15 +5,17 @@ import type { TranslationKey } from "@/features/i18n/catalogue";
 import { screenKindOf } from "@/features/room-view/model/furnitureModel";
 import { placementStrip } from "@/features/strips/model/placementStrip";
 import { MAX_STRIP_CORNERS, resolveStripCorners, resolveStripDensity, resolveStripMountHeight, resolveStripRises, type ScreenKind, stripPath, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { formatNumber } from "@/shared/lib/formatNumber";
 import { IconLed } from "@/shared/ui/icons";
 
 import { backlightOf, nearScreen } from "../../model/backlight";
 import { usbStripObjectId } from "../../model/objectId";
 import { keepStripInside, roomBoxOf } from "../../model/pieceGeometry";
 import { backlightShape } from "../../model/planBacklight";
+import { type AroundKind, stripAround } from "../../model/stripAround";
 import { addStripCorner, continueStrip, isShapedStrip, longestLeg, removeStripCorner } from "../../model/stripCorners";
 import { fitStrip, stripFitOffer } from "../../model/stripFit";
-import { ceilingOf, stepPoint, straightened, stripShapePatch, stripStartHeight, stripStartRange, stripTapeGap, withPointHeight } from "../../model/stripPath";
+import { ceilingOf, stepPoint, straightened, stripPlacePatch, stripShapePatch, stripStartHeight, stripStartRange, stripTapeGap, withPointHeight } from "../../model/stripPath";
 import { stickStripToWall } from "../../model/stripWall";
 import { TYPE_DOT_COLOR } from "../../model/zoneColor";
 import type { CardRender, Field, Main, Verb } from "../dock/card";
@@ -27,8 +29,14 @@ const BEHIND = {
   monitor: "roomMap:inspector.usbBehind.monitor",
 } as const satisfies Record<ScreenKind, TranslationKey>;
 
-/** An LED strip: how high it runs, or the point of it picked on the plan, its LEDs, and what is left to
- *  do with it — onto its wall first, then its connection, its next corner once it is bent. Behind the screen it is LED Setup's: its shape and count are shown, and set there. */
+const AROUND = {
+  door: "roomMap:inspector.usbAround.door",
+  desk: "roomMap:inspector.usbAround.desk",
+  shelf: "roomMap:inspector.usbAround.shelf",
+} as const satisfies Record<AroundKind, TranslationKey>;
+
+/** An LED strip: how high it runs, or the point of it that is picked, its LEDs, and what is left to
+ *  do with it — round the door, along the desk or in front of the shelf it lies at, or onto its wall; then its connection, its next corner once it is bent. Behind the screen it is LED Setup's: its shape and count are shown, and set there. */
 export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlacement; source: CardSource; children: CardRender }) {
   const { t } = useTranslation();
   const { config, savedStrips, stripStatus, actions, stripPoint = null } = source;
@@ -43,6 +51,11 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
   const shape = backlight ? backlightShape(config, savedStrips)?.shape : undefined;
   const saved = placementStrip(strip, savedStrips);
   const stuck = locked || backlight ? null : stickStripToWall(strip, config);
+  const near = locked || backlight ? null : stripAround(strip, config);
+  const around = near && { label: t(AROUND[near.kind]), onPress: () => update(stripPlacePatch(near.strip)) };
+  // Where the wall's own offer would be. One already shaped is shaped on by its main button, and one that
+  // lies at its wall is first connected: the offer waits under "More" for both.
+  const aroundFirst = around && !isShapedStrip(strip) && (stuck || online);
   const fitTo = stripFitOffer(strip, config);
   const bends = resolveStripCorners(strip).length;
   const update = (patch: Partial<UsbStripPlacement>, held?: boolean) => actions.onUpdateUsbStrip(strip.stripId, patch, held);
@@ -61,21 +74,22 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
     if (!next) return;
     const { endX, endY } = next.strip;
     update({ ...stripShapePatch(next.strip), ...((endX !== strip.endX || endY !== strip.endY) && { endX, endY }) });
-    actions.onPickStripPoint?.(strip.stripId, next.point, bends + 2);
+    actions.onPickStripPoint(strip.stripId, next.point, bends + 2);
   };
   const corner =
     locked || backlight || bends >= MAX_STRIP_CORNERS
       ? undefined
       : { label: t("roomMap:inspector.usbAddCorner"), title: t("roomMap:inspector.usbCornerHint"), onPress: addCorner };
-  // One being shaped takes its next corner; a straight one is asked onto its wall, then to connect. Only
-  // on the plan, where the corner is marked: in the 3D room a new one changes nothing to be seen.
-  const shaping = corner && actions.onPickStripPoint && isShapedStrip(strip) ? corner : undefined;
+  // One being shaped takes its next corner; a straight one is asked onto its wall, then to connect.
+  const shaping = corner && isShapedStrip(strip) ? corner : undefined;
   const main: Main | undefined =
     lock.main ??
     setup ??
-    (stuck
-      ? { label: t("roomMap:inspector.usbStickToWall"), accent: true, onPress: () => update(stuck) }
-      : (shaping ?? (manage && { ...manage, accent: !online })));
+    (aroundFirst
+      ? { ...around, accent: true }
+      : stuck
+        ? { label: t("roomMap:inspector.usbStickToWall"), accent: true, onPress: () => update(stuck) }
+        : (shaping ?? (manage && { ...manage, accent: !online })));
   const density = resolveStripDensity(strip);
   const densityField: Field = {
     key: "density",
@@ -153,7 +167,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
       mark: <StripThumb shape={shape} tv={tv} />,
       wideMark: true,
       name: density
-        ? t("roomMap:inspector.usbLedsLength", { count: leds, metres: (leds / density).toFixed(2) })
+        ? t("roomMap:inspector.usbLedsLength", { count: leds, metres: formatNumber(leds / density, 2) })
         : t("roomMap:inspector.usbLeds", { count: leds }),
       status: { text: [place, how].filter(Boolean).join(" · "), short: place, ...(status === "unknown" ? {} : { tone: online ? "live" : "idle" }), title: port ?? undefined },
       roomy: true,
@@ -173,9 +187,9 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
         ? { text: t("roomMap:inspector.usbConnectedFallback"), tone: "live" as const }
         : { text: status === "unlinked" ? t("roomMap:inspector.usbNoPort") : t("roomMap:inspector.usbConnectionDisconnected"), tone: "idle" as const };
   // The bar holds how much is missing or over; "More" says the whole of it.
-  const metres = gap && Math.abs(gap.missing).toFixed(2);
+  const metres = gap && formatNumber(Math.abs(gap.missing), 2);
   const fit = gap && t(gap.missing > 0 ? "roomMap:inspector.usbTapeShort" : "roomMap:inspector.usbTapeOver", { metres });
-  const note = gap && t(gap.missing > 0 ? "roomMap:inspector.usbTapeShortNote" : "roomMap:inspector.usbTapeOverNote", { run: gap.run.toFixed(2), metres });
+  const note = gap && t(gap.missing > 0 ? "roomMap:inspector.usbTapeShortNote" : "roomMap:inspector.usbTapeOverNote", { run: formatNumber(gap.run, 2), metres });
   const measured = density !== undefined && !backlight;
 
   return children({
@@ -186,7 +200,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
       </IconMark>
     ),
     name: measured
-      ? t("roomMap:inspector.usbLedsLength", { count: strip.ledCount, metres: (strip.ledCount / density).toFixed(2) })
+      ? t("roomMap:inspector.usbLedsLength", { count: strip.ledCount, metres: formatNumber(strip.ledCount / density, 2) })
       : t("roomMap:objectPanel.ledLabel", { count: String(strip.ledCount) }),
     ...(measured && { shortName: t("roomMap:inspector.usbLeds", { count: strip.ledCount }) }),
     status: fit
@@ -220,19 +234,24 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
     // The picked point's own place, else the whole strip by its start.
     more: positionFields(t, point ?? { x: strip.startX, y: strip.startY }, locked, (to, held) => {
       if (stripPoint === null || !point) return actions.onMoveObject(id, to.x ?? strip.startX, to.y ?? strip.startY, held);
-      const moved = stepPoint(strip, stripPoint, (to.x ?? point.x) - point.x, (to.y ?? point.y) - point.y, room);
-      update(stripPoint === 0 ? { startX: moved.startX, startY: moved.startY } : stripPoint > bends ? { endX: moved.endX, endY: moved.endY } : { corners: moved.corners }, held);
+      const moved = stepPoint(strip, stripPoint, (to.x ?? point.x) - point.x, (to.y ?? point.y) - point.y, config);
+      const place = stripPoint === 0 ? { startX: moved.startX, startY: moved.startY } : stripPoint > bends ? { endX: moved.endX, endY: moved.endY } : { corners: moved.corners };
+      // Kept as high as it was: written once where it lies would have changed it.
+      const { mountHeightMeters, rises } = moved;
+      update({ ...place, ...(mountHeightMeters !== strip.mountHeightMeters && { mountHeightMeters, ...(rises !== undefined && { rises }) }) }, held);
     }),
     verbs: [duplicate, remove],
     moreVerbs: [
-      ...(fitTo === undefined ? [] : [{ key: "fit", label: t("roomMap:inspector.usbFitLength", { metres: fitTo.toFixed(2) }), onPress: () => update(keepStripInside(fitStrip(strip, config), room)) }]),
+      ...(around && !aroundFirst ? [{ key: "around", ...around }] : []),
+      ...(stuck && aroundFirst ? [{ key: "wall", label: t("roomMap:inspector.usbStickToWall"), onPress: () => update(stuck) }] : []),
+      ...(fitTo === undefined ? [] : [{ key: "fit", label: t("roomMap:inspector.usbFitLength", { metres: formatNumber(fitTo, 2) }), onPress: () => update(keepStripInside(fitStrip(strip, config), room)) }]),
       ...(corner && corner !== main ? [{ key: "corner", ...corner }] : []),
       ...(locked || stripPoint === null || stripPoint === 0 || stripPoint > bends
         ? []
         : [{ key: "removeCorner", label: t("roomMap:inspector.usbRemoveCorner"), onPress: () => update(stripShapePatch(removeStripCorner(strip, stripPoint - 1))) }]),
       ...(locked || bends === 0 ? [] : [{ key: "straighten", label: t("roomMap:inspector.usbStraighten"), onPress: () => update(stripShapePatch(straightened(strip))) }]),
       ...lightVerbs,
-      ...((stuck || locked || setup || corner === main) && manage ? [{ key: "manage", ...manage }] : []),
+      ...((aroundFirst || stuck || locked || setup || corner === main) && manage ? [{ key: "manage", ...manage }] : []),
       ...lock.verbs,
     ],
   });

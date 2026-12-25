@@ -7,6 +7,7 @@ import { resolveLaidOut, type RoomMapConfig } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
 import { isEditableTarget } from "@/shared/lib/editableTarget";
 import { preloadableComponent, type UnloadedProps } from "@/shared/lib/preloadableComponent";
+import { pressedLetter } from "@/shared/lib/pressedLetter";
 import { Callout } from "@/shared/ui/Callout/Callout";
 import { Segmented } from "@/shared/ui/Segmented/Segmented";
 
@@ -130,14 +131,16 @@ export function RoomMapSurface({
   }
   // An empty map with no edit history opens on the templates, in either face. Undo back past a template
   // keeps the editor, since its Redo is the way back and the picker has none; View has neither, so there
-  // the cards come back. Nor is a blank room picked by hand empty, which its mark says for good, or one
-  // among others: the page would take the way to the other rooms with it.
+  // the cards come back, and so they do for a first pick undone while its line still offers it. Nor is
+  // a blank room picked by hand empty, which its mark says for good, or one among others: the page would
+  // take the way to the other rooms with it.
   const empty = isRoomMapEmpty(config) && !resolveLaidOut(config) && !rooms.kept;
   const [wasEmpty, setWasEmpty] = useState(empty);
-  const [emptiedInView, setEmptiedInView] = useState(false);
+  const [firstPick, setFirstPick] = useState(false);
+  const [cardsBack, setCardsBack] = useState(false);
   if (wasEmpty !== empty) {
     setWasEmpty(empty);
-    setEmptiedInView(empty && face === ROOM_FACES.VIEW);
+    setCardsBack(empty && (face === ROOM_FACES.VIEW || firstPick));
   }
   // Edit reads them too: a Hue light's inspector names the model the bridge reports.
   const lampFamilies = useHueLampFamilies(doc.hue.areaChannels);
@@ -198,10 +201,12 @@ export function RoomMapSurface({
     (template: RoomMapConfig) => {
       const shown = applyRoomTemplate(config, template);
       void onPick(template, { to: "here", shown });
+      setFirstPick(true);
       setArrival("whole");
+      // What comes next is its size, which is typed in Edit. The keys go to the room and not to the field:
+      // a stray one would change it.
       setEditTakesFocus(true);
-      // A blank room has nothing to look at: it opens where it is drawn.
-      if (isBare(shown)) setFace(ROOM_FACES.EDIT);
+      setFace(ROOM_FACES.EDIT);
     },
     [config, onPick],
   );
@@ -230,11 +235,15 @@ export function RoomMapSurface({
   // Undo while a line offers it, wherever the keys are: a pick from the list leaves them on its button,
   // and View has no Undo of its own. The editor takes the key first, and says so.
   const undoLine = notice.line?.undo !== undefined;
+  // After the render its undo empties the map in, which reads it.
+  useEffect(() => {
+    if (!undoLine) setFirstPick(false);
+  }, [undoLine]);
   const { undo } = doc;
   useEffect(() => {
     if (!undoLine) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.code !== "KeyZ" || event.shiftKey) return;
+      if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || pressedLetter(event) !== "z" || event.shiftKey) return;
       // A template can be on show in the room's place under an open drawer.
       if (isEditableTarget(event.target) || document.querySelector('[role="dialog"]:not([aria-hidden="true"])')) return;
       event.preventDefault();
@@ -285,13 +294,13 @@ export function RoomMapSurface({
     );
   }
 
-  if (empty && (emptiedInView || (!doc.canUndo && !doc.canRedo))) {
+  if (empty && (cardsBack || (!doc.canUndo && !doc.canRedo))) {
     return (
       <>
         {said}
         {/* The line the map was read under stays until the templates are in. */}
         <Suspense fallback={waiting}>
-          <TemplateSelector onSelect={handleTemplateSelect} focusOnMount={emptiedInView} />
+          <TemplateSelector onSelect={handleTemplateSelect} focusOnMount={cardsBack} />
           <PlanAhead />
         </Suspense>
       </>
@@ -387,7 +396,7 @@ export function RoomMapSurface({
 // The list stands over the room it was opened from: only the dock's drawer leaves space to show one in.
 const noPreview = () => {};
 
-/** A blank room opens in Edit, so the editor is read while the templates are being looked at. */
+/** A first pick opens in Edit, so the editor is read while the templates are being looked at. */
 function PlanAhead() {
   useEffect(preloadEditor, []);
   return null;

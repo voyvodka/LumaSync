@@ -26,7 +26,7 @@ in an area needs both.
 | Adding or changing a Tauri command, a status code, persisted state, or an i18n key | [`contracts-and-state.md`](contracts-and-state.md) |
 | Building for the first time, or changing CI or the release workflow | [`build-and-release.md`](build-and-release.md) |
 | Cutting a release, or trying its installers before a tag exists | [`release-checklist.md`](release-checklist.md) |
-| Writing a test, or trusting one — especially anything that drives the real window | [`testing-and-verification.md`](testing-and-verification.md) |
+| Writing a test, or trusting one, and what is left to look at by hand | [`testing-and-verification.md`](testing-and-verification.md) |
 | Reproducing a state without the hardware for it, or checking hover in a real browser | [`testing-and-verification.md`](testing-and-verification.md) — the dev mock |
 | Working on the window, the tray, or compact mode | [`ui-and-shell.md`](ui-and-shell.md) |
 | Styling a component — tokens, colour, focus, motion, dialogs, a11y | [`design-language.md`](design-language.md) |
