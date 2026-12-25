@@ -17,11 +17,13 @@ import { addStripCorner, continueStrip, isShapedStrip, longestLeg, removeStripCo
 import { fitStrip, stripFitOffer } from "../../model/stripFit";
 import { ceilingOf, stepPoint, straightened, stripPlacePatch, stripShapePatch, stripStartHeight, stripStartRange, stripTapeGap, withPointHeight } from "../../model/stripPath";
 import { stickStripToWall } from "../../model/stripWall";
+import { stripCoil, unwound, wound } from "../../model/stripWrap";
 import { TYPE_DOT_COLOR } from "../../model/zoneColor";
 import type { CardRender, Field, Main, Verb } from "../dock/card";
 import { deleteVerb, duplicateVerb, lockParts, positionFields } from "../dock/cardFields";
 import { IconMark } from "../dock/CardParts";
 import type { CardSource } from "../dock/DockCard";
+import { poleFields } from "./poleFields";
 import { StripThumb } from "./StripThumb";
 
 const BEHIND = {
@@ -35,8 +37,11 @@ const AROUND = {
   shelf: "roomMap:inspector.usbAround.shelf",
 } as const satisfies Record<AroundKind, TranslationKey>;
 
+/** What winding a strip on or off changes, for a patch. */
+const wrapPatch = ({ startX, startY, endX, endY, corners, rises, wrap }: UsbStripPlacement): Partial<UsbStripPlacement> => ({ startX, startY, endX, endY, corners, rises, wrap });
+
 /** An LED strip: how high it runs, or the point of it that is picked, its LEDs, and what is left to
- *  do with it — round the door, along the desk or in front of the shelf it lies at, or onto its wall; then its connection, its next corner once it is bent. Behind the screen it is LED Setup's: its shape and count are shown, and set there. */
+ *  do with it — round the door, round a pole, along the desk or in front of the shelf it lies at, or onto its wall; then its connection, its next corner once it is bent. Behind the screen it is LED Setup's: its shape and count are shown, and set there. */
 export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlacement; source: CardSource; children: CardRender }) {
   const { t } = useTranslation();
   const { config, savedStrips, stripStatus, actions, stripPoint = null } = source;
@@ -76,8 +81,9 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
     update({ ...stripShapePatch(next.strip), ...((endX !== strip.endX || endY !== strip.endY) && { endX, endY }) });
     actions.onPickStripPoint(strip.stripId, next.point, bends + 2);
   };
+  const coil = backlight ? null : stripCoil(config, strip);
   const corner =
-    locked || backlight || bends >= MAX_STRIP_CORNERS
+    locked || backlight || coil || bends >= MAX_STRIP_CORNERS
       ? undefined
       : { label: t("roomMap:inspector.usbAddCorner"), title: t("roomMap:inspector.usbCornerHint"), onPress: addCorner };
   // One being shaped takes its next corner; a straight one is asked onto its wall, then to connect.
@@ -152,7 +158,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
       ? []
       : backlight
         ? [{ key: "notBehind", label: t("roomMap:inspector.usbNotBehind"), onPress: () => light(null) }]
-        : lighting === undefined && nearScreen(strip, tv)
+        : lighting === undefined && !coil && nearScreen(strip, tv)
           ? [{ key: "behind", label: t("roomMap:inspector.usbPutBehind"), onPress: () => light(strip.stripId) }]
           : [];
   const duplicate = duplicateVerb(t, () => actions.onDuplicate(id));
@@ -179,7 +185,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
     });
   }
 
-  const gap = backlight ? undefined : stripTapeGap(config, strip);
+  const gap = coil ? (coil.over > 0.01 ? { run: coil.taped, missing: -coil.over } : undefined) : backlight ? undefined : stripTapeGap(config, strip);
   const connection =
     status === "unknown"
       ? null
@@ -213,7 +219,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
     note,
     main,
     quick: [
-      ...(backlight ? [] : [heightField()]),
+      ...(coil ? poleFields(t, strip, coil, locked, update) : backlight ? [] : [heightField()]),
       {
         key: "leds",
         label: t("roomMap:inspector.usbLedCountLabel"),
@@ -245,6 +251,11 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
       ...(around && !aroundFirst ? [{ key: "around", ...around }] : []),
       ...(stuck && aroundFirst ? [{ key: "wall", label: t("roomMap:inspector.usbStickToWall"), onPress: () => update(stuck) }] : []),
       ...(fitTo === undefined ? [] : [{ key: "fit", label: t("roomMap:inspector.usbFitLength", { metres: formatNumber(fitTo, 2) }), onPress: () => update(keepStripInside(fitStrip(strip, config), room)) }]),
+      ...(locked || backlight
+        ? []
+        : coil
+          ? [{ key: "unwind", label: t("roomMap:inspector.usbUnwind"), onPress: () => update(wrapPatch(unwound(config, strip))) }]
+          : [{ key: "wind", label: t("roomMap:inspector.usbWind"), title: t("roomMap:inspector.usbWindHint"), onPress: () => update(wrapPatch(wound(config, strip))) }]),
       ...(corner && corner !== main ? [{ key: "corner", ...corner }] : []),
       ...(locked || stripPoint === null || stripPoint === 0 || stripPoint > bends
         ? []

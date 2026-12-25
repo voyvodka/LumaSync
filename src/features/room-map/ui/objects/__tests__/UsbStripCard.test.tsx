@@ -383,3 +383,64 @@ describe("UsbStripCard — a height for each point", () => {
     for (const key of ["usbAddCorner", "usbRemoveCorner", "usbStraighten", "usbFitLength"]) expect(screen.queryByText(new RegExp(key))).toBeNull();
   });
 });
+
+describe("UsbStripCard — round a pole", () => {
+  const tape = { ledCount: 180, ledsPerMeter: 60, startX: 1, startY: 2, endX: 4, endY: 2 };
+  const pole = { ...tape, endX: 1, wrap: { diameterMeters: 0.1, turns: 6 } };
+  const words = () => screen.getAllByRole("button").map((b) => b.textContent);
+
+  it("is wound from under More, its corners and heights cleared, and not behind the screen or locked", () => {
+    const { actions, unmount } = show({ ...tape, corners: [{ x: 2, y: 2 }], rises: [0, 1] });
+    expect(main("roomMap:inspector.usbWind")).toBeNull();
+    openMore();
+    fireEvent.click(screen.getByText("roomMap:inspector.usbWind"));
+    expect(actions.onUpdateUsbStrip).toHaveBeenCalledWith("s", { startX: 2.5, startY: 2, endX: 2.5, endY: 2, corners: null, rises: null, wrap: { diameterMeters: 0.1, turns: 8 } }, undefined);
+    unmount();
+    const locked = show({ ...tape, locked: true });
+    openMore();
+    expect(screen.queryByText("roomMap:inspector.usbWind")).toBeNull();
+    locked.unmount();
+    show({ ...tape, startX: 1, endX: 3, startY: 0, endY: 0, portName: "COM3", ledsPerMeter: undefined }, { config: { tvAnchor: { x: 1, y: 0, width: 2, height: 0.1 } } });
+    openMore();
+    expect(screen.queryByText("roomMap:inspector.usbWind")).toBeNull();
+  });
+
+  it("has the pole's size and the turns, held to what the tape allows, and no corner, wall or fit", () => {
+    const { actions } = show(pole);
+    expect(field("roomMap:inspector.usbPoleSizeLabel")).toHaveValue("10");
+    expect(field("roomMap:inspector.usbTurnsLabel")).toHaveValue("6.0");
+    expect(field("roomMap:inspector.usbStartHeightLabel")).toBeInTheDocument();
+    expect(screen.queryByRole("spinbutton", { name: "roomMap:inspector.usbClimbLabel" })).toBeNull();
+    type(field("roomMap:inspector.usbPoleSizeLabel"), "12");
+    expect(actions.onUpdateUsbStrip).toHaveBeenLastCalledWith("s", { wrap: { diameterMeters: 0.12, turns: 6 } }, false);
+    type(field("roomMap:inspector.usbTurnsLabel"), "6.5");
+    expect(actions.onUpdateUsbStrip).toHaveBeenLastCalledWith("s", { wrap: { diameterMeters: 0.1, turns: 6.5 } }, false);
+    // 3 m goes round 10 cm no more than 9.5 times, and under 2.5 m no less than 5.4.
+    for (const outside of ["9.6", "5.3"]) type(field("roomMap:inspector.usbTurnsLabel"), outside);
+    expect(actions.onUpdateUsbStrip).toHaveBeenCalledTimes(2);
+    openMore();
+    for (const gone of ["usbAddCorner", "usbStickToWall", "usbStraighten", "usbWind", "usbFitLength"]) expect(words().some((w) => w?.includes(`${gone}`))).toBe(false);
+    fireEvent.click(screen.getByText("roomMap:inspector.usbUnwind"));
+    expect(actions.onUpdateUsbStrip).toHaveBeenLastCalledWith("s", { startX: 1, startY: 0.5, endX: 1, endY: 3.5, corners: null, rises: null, wrap: null }, undefined);
+  });
+
+  it("asks how high it goes only where the tape's length is not known", () => {
+    const { actions } = show({ ...pole, ledsPerMeter: null, wrap: { diameterMeters: 0.1, turns: 5, riseMeters: 1.2 } });
+    type(field("roomMap:inspector.usbClimbLabel"), "1.8");
+    expect(actions.onUpdateUsbStrip).toHaveBeenLastCalledWith("s", { wrap: { diameterMeters: 0.1, turns: 5, riseMeters: 1.8 } }, false);
+  });
+
+  it("says it is round a column in place of a size", () => {
+    show(pole, { config: { structures: [{ id: "c", kind: "column", x: 1, y: 2, width: 0.4, depth: 0.4 }] } });
+    expect(screen.queryByRole("spinbutton", { name: "roomMap:inspector.usbPoleSizeLabel" })).toBeNull();
+    expect(screen.getByText("roomMap:inspector.usbRoundColumn")).toBeInTheDocument();
+    expect(field("roomMap:inspector.usbTurnsLabel")).toBeInTheDocument();
+  });
+
+  it("says what is over of a tape the room is too low for, and is not offered to the screen", () => {
+    show({ ...pole, ledCount: 1000, ledsPerMeter: 20, wrap: { diameterMeters: 0.05, turns: 100 } }, { config: { tvAnchor: { x: 0.5, y: 2, width: 1, height: 0.1, backlightStripId: null } } });
+    expect(screen.getByText(/usbTapeOver /)).toBeInTheDocument();
+    openMore();
+    expect(screen.queryByText("roomMap:inspector.usbPutBehind")).toBeNull();
+  });
+});
