@@ -4,17 +4,26 @@ export default {
   ambilight: "Ambilight",
   solidColor: "Solid Colour",
   effect: "Effect",
-  closeOverlays: "Close Overlays",
+  closeOverlays: "Close LEDs on Screen",
   quit: "Quit LumaSync",
   /** The OS notification's title when a tray choice fell short. */
-  outcomeTitle: "Lighting from the tray",
+  outcome: {
+    notStarted: "{{mode}} didn't start",
+    partial: "{{mode}} started without a light",
+    notOff: "The lights didn't all turn off",
+  },
   status: {
     off: "○ Lights off",
     running: "● {{mode}} · {{outputs}}",
     runningNoOutputs: "● {{mode}}",
   },
   hint: {
-    title: "LumaSync is running in the tray",
-    body: "Click the tray icon to bring the window back. This message appears only the first time you close it.",
+    title: "LumaSync is still running",
+    /** By `CloseToTray.to`. */
+    body: {
+      taskbar: "Its icon is at the end of the taskbar, maybe behind the ^ arrow. Click it to bring the window back.",
+      menuBar: "Its icon is in the menu bar. Click it and choose Open LumaSync to bring the window back.",
+      panel: "Its icon is in the panel. Choose Open LumaSync in its menu to bring the window back.",
+    },
   },
 };

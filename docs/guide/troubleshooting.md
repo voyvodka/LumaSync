@@ -52,7 +52,7 @@ Then check that the light is switched on under **Outputs** on the Lights page.
 
 ## An on-screen overlay will not go away
 
-Choose **Close Overlays** from the menu of LumaSync's icon.
+Choose **Close LEDs on Screen** (**Close Overlays** up to version 1.5) from the menu of LumaSync's icon.
 
 ## macOS asks for the keychain password after an update
 

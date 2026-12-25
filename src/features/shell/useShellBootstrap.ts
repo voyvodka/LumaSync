@@ -14,7 +14,7 @@ import {
 } from "@/features/onboarding/state/onboardingState";
 import { showNotification } from "@/features/platform/platformApi";
 import { markStartup } from "@/shared/lib/startupTiming";
-import { SECTION_IDS, type SectionId, type UIMode } from "@/shared/contracts/shell";
+import { SECTION_IDS, type ClosedTo, type SectionId, type UIMode } from "@/shared/contracts/shell";
 
 import { pushTrayLabels } from "./useTrayIntegration";
 import { showAtLaunch } from "./launchShow";
@@ -22,6 +22,13 @@ import { openingMode } from "./windowErrand";
 import { framedUiMode, initWindowLifecycle, loadShellState, onShellStateSaved } from "./windowLifecycle";
 import { primaryStripOf, stripsOf } from "@/features/strips/model/stripSelectors";
 import type { LedStrip } from "@/shared/contracts/strips";
+
+/** What the first close says, by where the app is found again. */
+const TRAY_HINT_BODY = {
+  taskbar: "tray:hint.body.taskbar",
+  menuBar: "tray:hint.body.menuBar",
+  panel: "tray:hint.body.panel",
+} as const satisfies Record<ClosedTo, string>;
 
 /**
  * Every slice bootstrap writes. Passed as one bag so the ordering spine stays
@@ -134,25 +141,19 @@ export function useShellBootstrap(sink: ShellBootstrapSink): ShellBootstrapState
           // Tell the user the app is still running in the tray the first
           // time they close the window. `trayHintShown` in shellStore keeps it to
           // once per install; a denied permission is logged, never blocking.
-          onFirstCloseToTray: () => {
-            void (async () => {
-              try {
-                const result = await showNotification({
-                  title: t("tray:hint.title"),
-                  body: t("tray:hint.body"),
-                  kind: "info",
-                });
-                if (result.status !== "shown") {
-                  console.info(
-                    "[LumaSync] tray hint notification not delivered:",
-                    result.code,
-                    result.message ?? "",
-                  );
-                }
-              } catch (err) {
-                console.warn("[LumaSync] tray hint notification invoke failed:", err);
-              }
-            })();
+          onFirstCloseToTray: async ({ to }) => {
+            try {
+              const result = await showNotification({
+                title: t("tray:hint.title"),
+                body: t(TRAY_HINT_BODY[to]),
+                kind: "info",
+              });
+              if (result.status === "shown") return true;
+              console.info("[LumaSync] tray hint notification not delivered:", result.code, result.message ?? "");
+            } catch (err) {
+              console.warn("[LumaSync] tray hint notification invoke failed:", err);
+            }
+            return false;
           },
         });
       } catch (err) {

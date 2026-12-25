@@ -191,6 +191,8 @@ pub struct ApplyOutputsOutcome {
 pub struct LightingOutcome {
     pub request_id: u64,
     pub origin: LightingOrigin,
+    /// The mode that was asked for; the snapshot's own is what runs.
+    pub kind: LightingModeKind,
     pub status: CommandStatus,
     pub outcome: ApplyOutputsOutcome,
 }

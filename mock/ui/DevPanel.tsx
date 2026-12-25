@@ -46,6 +46,7 @@ import { ROOM_MAP_PRESETS, ROOM_MAP_PRESET_IDS, type RoomMapPresetId } from "../
 import { CAPTURE_DISPLAY_STATE } from "../../src/shared/contracts/display";
 import { LIGHTING_ORIGIN, LIGHTING_RUNTIME_COMMANDS } from "../../src/shared/contracts/lightingRuntime";
 import { LED_TEST_PATTERN_KIND, type LedTestPatternKind } from "../../src/shared/contracts/preview";
+import { CLOSED_TO, type CloseToTray } from "../../src/shared/contracts/shell";
 import { CAPTURE_RECOVERY } from "../../src/shared/contracts/telemetry";
 import { MOCK_HAS_REAL_IPC } from "../runtime";
 import { DISPLAYS, FURNISHED_LAYOUT, SCENARIOS, SCENARIO_IDS, type ScenarioId } from "../scenarios";
@@ -1288,14 +1289,14 @@ export function DevPanel({ onReloadApp }: PanelProps) {
                 {(
                   [
                     [TRAY_EVENTS.SHOW_LED_PREVIEW, "Tray → Show LED preview"],
-                    [SHELL_EVENTS.CLOSE_TO_TRAY, "Window → Close to tray"],
+                    [SHELL_EVENTS.CLOSE_TO_TRAY, "Window → Close to tray", { to: CLOSED_TO.TASKBAR } satisfies CloseToTray],
                   ] as const
-                ).map(([event, label]) => (
+                ).map(([event, label, payload]) => (
                   <button
                     key={event}
                     type="button"
                     style={{ ...btn, width: "100%", textAlign: "left" }}
-                    onClick={() => void emitMockEvent(event)}
+                    onClick={() => void emitMockEvent(event, payload)}
                   >
                     {label}
                   </button>

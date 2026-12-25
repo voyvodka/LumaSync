@@ -551,6 +551,23 @@ export const SHELL_STATE_CHANGED_EVENT = "shell://state-changed";
  */
 export const SHELL_CLOSE_TO_TRAY_EVENT = "shell:close-to-tray" as const;
 
+/** Where a closed window's app is found again, by the system it runs on. */
+export const CLOSED_TO = {
+  /** Windows: the taskbar's corner. */
+  TASKBAR: "taskbar",
+  /** macOS. */
+  MENU_BAR: "menuBar",
+  /** Linux: the panel, where only the icon's menu opens the window. */
+  PANEL: "panel",
+} as const;
+
+export type ClosedTo = (typeof CLOSED_TO)[keyof typeof CLOSED_TO];
+
+/** Payload of `SHELL_EVENTS.CLOSE_TO_TRAY`. */
+export interface CloseToTray {
+  to: ClosedTo;
+}
+
 /**
  * Emitted to the main window when the native window is shown, hidden,
  * minimised or restored. WebView2 keeps `document.visibilityState` at

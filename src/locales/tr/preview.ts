@@ -4,7 +4,7 @@ import type enPreview from "@/locales/en/preview";
 const preview: Catalogue<typeof enPreview> = {
   title: "LED önizlemesi",
   tray: {
-    show: "LED Önizlemesini Göster",
+    show: "LED'leri Ekranda Göster",
   },
   control: {
     close: "Kapat",

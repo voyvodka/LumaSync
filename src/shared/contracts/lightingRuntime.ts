@@ -10,7 +10,7 @@
 import type { ColorCorrectionConfig, WledLiveFrameAdvisory } from "./device";
 import type { HueRuntimeTarget, HueRuntimeTriggerSource } from "./hue";
 import type { HueLeftOutReason, LightingModeStatusCode } from "./lighting";
-import type { AmbilightPayload, EffectPayload, LightingModeConfig, SolidColorPayload } from "./mode";
+import type { AmbilightPayload, EffectPayload, LightingModeConfig, LightingModeKind, SolidColorPayload } from "./mode";
 import type { CommandStatusOf } from "./status";
 
 export const LIGHTING_RUNTIME_COMMANDS = {
@@ -218,6 +218,8 @@ export interface ApplyOutputsOutcome {
 export interface LightingOutcome {
   requestId: number;
   origin: LightingOrigin;
+  /** The mode that was asked for, which `mode` in the snapshot is not when it did not start. */
+  kind: LightingModeKind;
   status: CommandStatusOf<LightingOutputsStatusCode>;
   outcome: ApplyOutputsOutcome;
 }

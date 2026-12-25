@@ -768,7 +768,7 @@ describe("useLightingModeOrchestrator", () => {
       outcome: Partial<ApplyOutputsOutcome> = {},
     ): LightingOutcome {
       const answer = reply(code, snapshot(), outcome);
-      return { requestId, origin, status: answer.status, outcome: answer.outcome };
+      return { requestId, origin, kind: "ambilight", status: answer.status, outcome: answer.outcome };
     }
 
     const permissionDenied: Partial<ApplyOutputsOutcome> = {

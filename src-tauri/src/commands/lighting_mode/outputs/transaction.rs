@@ -214,12 +214,15 @@ pub(super) struct Transaction<'a, R: Runtime> {
     failed_outputs: Vec<UsbOutputPlan>,
     /// The level what runs was at when the turn began, a dim since its start included.
     level_before: Option<f32>,
+    /// The mode its request named, before a refusal settles the intent on what still runs.
+    asked: LightingModeKind,
 }
 
 impl<'a, R: Runtime> Transaction<'a, R> {
     fn new(app: &'a AppHandle<R>, ticket: u64, kind: TxKind) -> Self {
         let state = app.state::<LightingRuntimeState>();
         let level_before = state.snapshot.read().mode.level;
+        let asked = state.outputs.intent().kind;
         Self {
             app,
             state,
@@ -237,6 +240,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             aimed_at: None,
             failed_outputs: Vec::new(),
             level_before,
+            asked,
         }
     }
 
@@ -1401,6 +1405,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             let last_outcome = answers.map(|origin| LightingOutcome {
                 request_id: ticket,
                 origin,
+                kind: self.asked,
                 status: status.clone(),
                 outcome: self.outcome.clone(),
             });

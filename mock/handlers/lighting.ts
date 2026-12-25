@@ -28,7 +28,7 @@ import {
   type LightingRuntimeSnapshot,
   type UsbHeldOutReason,
 } from "../../src/shared/contracts/lightingRuntime";
-import { OUTPUT_TARGETS, type AmbilightPayload, type LightingModeConfig } from "../../src/shared/contracts/mode";
+import { OUTPUT_TARGETS, type AmbilightPayload, type LightingModeConfig, type LightingModeKind } from "../../src/shared/contracts/mode";
 import { LED_TEST_STATUS, PREVIEW_COMMANDS } from "../../src/shared/contracts/preview";
 import type { ShellState } from "../../src/shared/contracts/shell";
 import { emitMockEvent } from "../events";
@@ -143,12 +143,12 @@ function reply(
   code: LightingOutputsStatusCode,
   outcome: ApplyOutputsOutcome,
   details: string | null = null,
-  choiceOrigin: LightingOrigin | null = null,
+  choice: { origin: LightingOrigin; kind: LightingModeKind } | null = null,
 ): ApplyOutputsResult {
   requestId += 1;
   const answer = status(code, "Mock lighting transaction", details);
-  if (choiceOrigin !== null) {
-    lastOutcome = { requestId, origin: choiceOrigin, status: answer, outcome };
+  if (choice !== null) {
+    lastOutcome = { requestId, ...choice, status: answer, outcome };
   }
   return {
     status: answer,
@@ -313,7 +313,6 @@ export const lightingRuntimeHandlers = {
     }
 
     const choice = CHOICES.includes(request.origin);
-    const choiceOrigin = choice ? request.origin : null;
     if (request.targets) {
       const before = selection ?? savedTargets();
       const next = [...request.targets];
@@ -334,6 +333,7 @@ export const lightingRuntimeHandlers = {
 
     const current = getWorld().lighting.mode;
     const kind = request.mode?.kind ?? current.kind;
+    const answers = choice ? { origin: request.origin, kind } : null;
     // A payload of the chosen kind chose the brightness too; the kind alone keeps the shared one.
     // A scene chose neither: it plays at the user's, or at a level that is this run's alone.
     shared = (request.scene ? undefined : chosenBrightness(request.mode)) ?? sharedBrightness();
@@ -356,7 +356,7 @@ export const lightingRuntimeHandlers = {
         if (ended) stopLightingMode();
         stopHueIfStreaming();
         outcome.modeEnded = ended;
-        return reply("OUTPUTS_APPLIED", outcome, null, choiceOrigin);
+        return reply("OUTPUTS_APPLIED", outcome, null, answers);
       }
       if (run.includes("hue") && !getWorld().hue.streaming) {
         outcome.hueStartCode = startHueStream().status.code;
@@ -402,7 +402,7 @@ export const lightingRuntimeHandlers = {
           applied.mode.kind === "off" && current.kind !== "off" ? "OUTPUTS_START_FAILED" : "OUTPUTS_REFUSED",
           outcome,
           applied.status.details ?? applied.status.code,
-          choiceOrigin,
+          answers,
         );
       }
       endTest();
@@ -431,7 +431,7 @@ export const lightingRuntimeHandlers = {
       outcome.hueLeftOut || outcome.droppedTargets.length > 0 ? "OUTPUTS_APPLIED_PARTIAL" : "OUTPUTS_APPLIED",
       outcome,
       null,
-      choiceOrigin,
+      answers,
     );
   },
 

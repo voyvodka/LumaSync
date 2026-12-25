@@ -410,6 +410,7 @@ pub(crate) fn lapse_return_wait<R: Runtime>(app: &AppHandle<R>, since: u64) {
             snapshot.last_outcome = Some(LightingOutcome {
                 request_id: since,
                 origin: LightingOrigin::Boot,
+                kind: wait.kind,
                 status: start_failed_status(Some(&failure)),
                 outcome: ApplyOutputsOutcome {
                     apply_status: Some(failure),

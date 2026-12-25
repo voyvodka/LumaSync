@@ -1,7 +1,7 @@
 export default {
   title: "LED preview",
   tray: {
-    show: "Show LED Preview",
+    show: "Show LEDs on Screen",
   },
   control: {
     close: "Close",

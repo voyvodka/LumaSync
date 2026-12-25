@@ -372,6 +372,7 @@ fn a_tray_choice_that_fails_publishes_its_outcome() {
     let outcome = last_outcome(&rig);
     assert_eq!(outcome["requestId"], json!(result.request_id));
     assert_eq!(outcome["origin"], json!("tray"));
+    assert_eq!(outcome["kind"], json!("ambilight"));
     assert_eq!(outcome["status"]["code"], json!("OUTPUTS_START_FAILED"));
     assert_eq!(
         outcome["outcome"]["applyStatus"]["details"],
@@ -402,6 +403,20 @@ fn a_tray_solid_without_a_layout_publishes_the_calibration_refusal() {
         outcome["status"]["code"],
         json!("OUTPUTS_CALIBRATION_REQUIRED")
     );
+}
+
+/// The notification names what was pressed; the snapshot's mode is what goes on running.
+#[test]
+fn an_answer_names_the_mode_that_was_asked_for() {
+    let rig = Rig::new(RigSetup::default());
+    running(&rig, ambilight(), &["usb"]);
+    rig.seed(json!({ "ledCalibration": null }));
+
+    let result = apply(&rig, tray_request(TrayLighting::Solid));
+
+    assert_eq!(result.status.code, "OUTPUTS_CALIBRATION_REQUIRED");
+    assert_eq!(result.snapshot.mode.kind, LightingModeKind::Ambilight);
+    assert_eq!(last_outcome(&rig)["kind"], json!("solid"));
 }
 
 #[test]

@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { CloseToTray } from "@/shared/contracts/shell";
+
 const listenMock = vi.hoisted(() =>
-  vi.fn<(event: string, handler: () => unknown) => Promise<() => void>>(() =>
+  vi.fn<(event: string, handler: (event: { payload: CloseToTray }) => unknown) => Promise<() => void>>(() =>
     Promise.resolve(() => {}),
   ),
 );
@@ -41,7 +43,7 @@ describe("close-to-tray listener", () => {
 
     const [event, handler] = listenMock.mock.calls[0]!;
     expect(event).toBe("shell:close-to-tray");
-    expect(handler()).toBeUndefined();
+    expect(handler({ payload: { to: "taskbar" } })).toBeUndefined();
 
     await vi.waitFor(() => {
       expect(consoleErrorSpy).toHaveBeenCalledWith(

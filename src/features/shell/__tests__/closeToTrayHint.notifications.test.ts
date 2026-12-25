@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ShellState } from "@/shared/contracts/shell";
+import type { CloseToTray, ShellState } from "@/shared/contracts/shell";
 
 const listenMock = vi.hoisted(() =>
-  vi.fn<(event: string, handler: () => unknown) => Promise<() => void>>(() => Promise.resolve(() => {})),
+  vi.fn<(event: string, handler: (event: { payload: CloseToTray }) => unknown) => Promise<() => void>>(() =>
+    Promise.resolve(() => {}),
+  ),
 );
 const stored = vi.hoisted(() => ({ state: {} as Partial<ShellState> }));
 const saveMock = vi.hoisted(() => vi.fn<(patch: Partial<ShellState>) => Promise<void>>(() => Promise.resolve()));
@@ -20,11 +22,11 @@ vi.mock("@/features/persistence/windowShellState", () => ({
   saveShellState: (patch: Partial<ShellState>) => saveMock(patch),
 }));
 
-import { initCloseToTrayHint } from "../windowLifecycle";
+import { initCloseToTrayHint, type TrayHintCallback } from "../windowLifecycle";
 
 async function closeToTray() {
   const handler = listenMock.mock.calls[listenMock.mock.calls.length - 1]?.[1];
-  handler?.();
+  handler?.({ payload: { to: "taskbar" } });
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
@@ -36,7 +38,7 @@ describe("the one-time tray hint", () => {
 
   // It is a notification: with them off it cannot show, and marking it shown meant it never would.
   it("waits for a close with notifications on, then shows once", async () => {
-    const onFirstClose = vi.fn<() => void>();
+    const onFirstClose = vi.fn<TrayHintCallback>(() => Promise.resolve(true));
     await initCloseToTrayHint(onFirstClose);
 
     stored.state = { notifications: "off" };
@@ -47,6 +49,24 @@ describe("the one-time tray hint", () => {
     stored.state = { notifications: "on" };
     await closeToTray();
     expect(onFirstClose).toHaveBeenCalledTimes(1);
+    expect(onFirstClose).toHaveBeenCalledWith({ to: "taskbar" });
+    expect(saveMock).toHaveBeenCalledWith({ trayHintShown: true });
+  });
+
+  // It was marked shown before it was sent, so a refused one was never tried again.
+  it("tries again at the next close while the system has not shown it", async () => {
+    stored.state = {};
+    let shown = false;
+    const onFirstClose = vi.fn<TrayHintCallback>(() => Promise.resolve(shown));
+    await initCloseToTrayHint(onFirstClose);
+
+    await closeToTray();
+    expect(onFirstClose).toHaveBeenCalledTimes(1);
+    expect(saveMock).not.toHaveBeenCalled();
+
+    shown = true;
+    await closeToTray();
+    expect(onFirstClose).toHaveBeenCalledTimes(2);
     expect(saveMock).toHaveBeenCalledWith({ trayHintShown: true });
   });
 });

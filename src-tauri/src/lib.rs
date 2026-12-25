@@ -349,8 +349,37 @@ fn hide_to_tray<R: Runtime>(window: &tauri::Window<R>) {
     let _ = window.emit_to(
         EventTarget::webview_window(MAIN_WINDOW_LABEL),
         SHELL_CLOSE_TO_TRAY_EVENT,
-        (),
+        CloseToTray {
+            to: ClosedTo::THIS_SYSTEM,
+        },
     );
+}
+
+/// `CLOSED_TO` in `src/shared/contracts/shell.ts`: where the closed window is found again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(not(test), allow(dead_code))]
+enum ClosedTo {
+    Taskbar,
+    MenuBar,
+    Panel,
+}
+
+impl ClosedTo {
+    const THIS_SYSTEM: Self = if cfg!(target_os = "windows") {
+        Self::Taskbar
+    } else if cfg!(target_os = "macos") {
+        Self::MenuBar
+    } else {
+        Self::Panel
+    };
+}
+
+/// The payload of `SHELL_CLOSE_TO_TRAY_EVENT`.
+#[derive(Clone, Copy, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CloseToTray {
+    to: ClosedTo,
 }
 
 #[tauri::command]
