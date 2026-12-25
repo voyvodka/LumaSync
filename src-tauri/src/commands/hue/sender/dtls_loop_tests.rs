@@ -11,9 +11,7 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::oneshot::error::TryRecvError;
 
-use super::super::frame::{
-    build_huestream_frame, HueAreaChannel, HueColorSender, HueColorUpdate, HueFrameRx, HueMotion,
-};
+use super::super::frame::{HueAreaChannel, HueColorSender, HueColorUpdate, HueFrameRx, HueMotion};
 use super::super::lights::HUE_IDENTIFY_SIGNAL_MS;
 use super::super::pulse::PulseRequest;
 use super::builder::SpawnedHueSender;
@@ -239,6 +237,7 @@ type Targets = VecDeque<(Duration, f32, HueMotion)>;
 struct ScriptedTime {
     started: Instant,
     now: Cell<Duration>,
+    lamps: usize,
     targets: RefCell<Targets>,
     /// When a blink of the lamp is asked for.
     blink: RefCell<Option<(Duration, PulseRequest)>>,
@@ -257,7 +256,7 @@ impl ScriptedTime {
             targets.pop_front_if(|(due, ..)| *due <= self.now.get())
         {
             if let Some(sender) = &*self.sender.borrow() {
-                sender.try_send_channels(vec![[level; 3]], 1.0, motion);
+                sender.try_send_channels(vec![[level; 3]; self.lamps], 1.0, motion);
             }
         }
         let mut blink = self.blink.borrow_mut();
@@ -335,11 +334,22 @@ fn sent(targets: Targets, ends: Duration) -> Sent {
 }
 
 fn sent_with(targets: Targets, blink: Option<(Duration, PulseRequest)>, ends: Duration) -> Sent {
-    let channels = vec![bridge_channel(0)];
-    let (sender, rx) = HueColorSender::with_mailbox(1);
+    sent_over(1, targets, blink, ends)
+}
+
+/// Over so many lamps, all on the same level.
+fn sent_over(
+    lamps: usize,
+    targets: Targets,
+    blink: Option<(Duration, PulseRequest)>,
+    ends: Duration,
+) -> Sent {
+    let channels: Vec<_> = (0..).take(lamps).map(bridge_channel).collect();
+    let (sender, rx) = HueColorSender::with_mailbox(lamps);
     let time = ScriptedTime {
         started: Instant::now(),
         now: Cell::new(Duration::ZERO),
+        lamps,
         targets: RefCell::new(targets),
         blink: RefCell::new(blink),
         sender: RefCell::new(Some(sender)),
@@ -537,32 +547,12 @@ fn run_loop<W: std::io::Write>(
 /// has to be the colour itself.
 #[test]
 fn a_blink_over_a_still_colour_ends_on_that_colour_and_keeps_the_floor() {
-    let channels = [bridge_channel(0), bridge_channel(1)];
-    let keepalive = Duration::from_secs(1);
-    let packets: Packets = Arc::default();
-    let (sender, rx) = HueColorSender::with_mailbox(2);
-    let still = build_huestream_frame("area", &channels, &[(200, 90, 10); 2], 0.6, &HashMap::new());
-    let started = Instant::now();
+    let ms = Duration::from_millis;
+    let (request, _heard) = PulseRequest::new(vec![1]);
+    let colour = Targets::from([(ms(0), 0.4, HueMotion::Snap)]);
+    let packets = sent_over(2, colour, Some((ms(1_000), request)), ms(20_000)).packets;
 
-    thread::scope(|scope| {
-        let mut socket = TimedSocket(Arc::clone(&packets));
-        let (channels, rx) = (&channels, &rx);
-        scope.spawn(move || run_loop(&mut socket, rx, channels, keepalive, FLOOR * 12));
-
-        sender.try_send(200, 90, 10, 0.6);
-        eventually("the first packet", || packets.lock().unwrap().len() == 1);
-        let (request, _heard) = PulseRequest::new(vec![1]);
-        assert!(sender.put_pulse(request));
-        // The first wait of a whole keep-alive after a tinted packet.
-        eventually("the keep-alive after the blink", || {
-            let packets = packets.lock().unwrap();
-            packets.iter().any(|(_, packet)| *packet != still)
-                && packets[packets.len() - 1].0 - packets[packets.len() - 2].0 >= keepalive
-        });
-        drop(sender);
-    });
-
-    let packets = packets.lock().unwrap();
+    let still = &packets[0].1;
     // The header and channel 0, which does not blink: byte for byte the still picture.
     let other_light = still.len() - 7;
     assert!(
@@ -571,15 +561,14 @@ fn a_blink_over_a_still_colour_ends_on_that_colour_and_keeps_the_floor() {
             .all(|(_, p)| p[..other_light] == still[..other_light]),
         "the blink changed a light that was not asked for"
     );
-    let tinted = packets.iter().filter(|(_, p)| *p != still).count();
+    let tinted = packets.iter().filter(|(_, p)| p != still).count();
     assert!(tinted >= 3, "only {tinted} packets carried the blink");
-    // From before the first: one that is noted late looks closer to the next than it was.
-    let sent: Vec<Duration> = packets.iter().map(|(at, _)| *at - started).collect();
-    let ahead = sent.iter().zip(0u32..).find(|(at, n)| **at < FLOOR * *n);
-    assert!(ahead.is_none(), "{ahead:?} went out ahead of the floor");
-    let resting = packets.len() - 2;
-    assert!(
-        packets[resting].1 == still,
+    let gaps: Vec<Duration> = packets.windows(2).map(|p| p[1].0 - p[0].0).collect();
+    assert!(gaps.iter().all(|gap| *gap >= FLOOR), "{gaps:?}");
+    let last_tinted = packets.iter().rposition(|(_, p)| p != still);
+    assert_eq!(
+        gaps[last_tinted.expect("a tinted packet")],
+        FLOOR,
         "the light was left on a tinted packet until the keep-alive"
     );
 }
