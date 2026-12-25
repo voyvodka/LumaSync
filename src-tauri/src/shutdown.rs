@@ -668,6 +668,8 @@ mod tests {
             CleanupSteps {
                 stop_lighting: Box::new(move || {
                     lighting.pass();
+                    // Time for a step that does not wait for this one to go first.
+                    (0..1_000).for_each(|_| std::thread::yield_now());
                     first.order.lock().unwrap().push("lighting");
                     Ok(())
                 }),
