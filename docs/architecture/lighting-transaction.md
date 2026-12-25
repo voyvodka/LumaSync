@@ -25,7 +25,9 @@ the same snapshot (`useLightingRuntime.ts`: seeded by `get_lighting_runtime`, ke
 | The saved port refused at launch | built in Rust (`local_reconnect.rs` → `drop_local_output`, `Gone::Refused`) |
 | Launch | `apply_outputs` `{ origin: "boot" }` — Rust reads the saved mode and outputs itself |
 | LED control popup mode strip | `apply_outputs` `{ mode, origin: "popup" }` |
-| Tray: the Off / Ambilight / Solid / Effect check group | built in Rust (`tray_request`), never through a window; the kind alone, `origin: "tray"` |
+| Tray: on/off, Ambilight, Solid, Effect | built in Rust (`tray_request`), never through a window; the kind alone, `origin: "tray"` |
+| Tray: a scene | built in Rust (`play_from_tray`): `apply_outputs` `{ mode, scene, origin: "tray" }`, as a window sends one |
+| Tray: a brightness step | `retune_lighting` from Rust (`retune_from_tray`), the running payload at that brightness |
 | Test patterns (LED Setup) | `apply_outputs` `{ targets, origin: "leaseHue" }` around each run |
 | Devices card Stop retrying / Retry stop | `release_hue_output` |
 | Devices → Hue Start again / Reconnect | `restart_hue_output` (below, "Start again joins the running mode") |
@@ -206,26 +208,29 @@ started. Every later publish carries it along unchanged.
 - A tray answer that fell short while the main window is hidden also raises an OS notification
   (`useTrayFailureNotification.ts`), in the notices' own copy (`choiceFailureMessage.ts`). The same
   sentence within a minute is not repeated, and a tray choice that ran clears that memory. A
-  visible window's notice is enough; a choice that ran says nothing.
+  visible window's notice is enough; a choice that ran says nothing. Its title names the mode that was
+  asked for (`LightingOutcome.kind`), which the snapshot's own mode is not once that one was refused.
 - The popup shows its own refused or failed choice inline, in the same copy.
 
-**The tray's mode group is a check group** (`TrayLighting`, `tray_mode_items`). Off, Ambilight,
-Solid and Effect are check items; the check follows the snapshot's running mode, redrawn on every publish
-(`sync_tray_modes` in `lib.rs`, newest revision wins). A click toggles a check item natively before
-the choice has run, so the group is redrawn at once from what runs; clicking the running mode sends
-nothing, as its button in the window does nothing. The lit modes are greyed while a transaction runs,
-and each one the main window's own mode button has disabled — no layout for a bound strip, no
-output, a choice in flight — which the window pushes as `TrayLabels.lockedModes` with the labels. Off
-is never greyed: a Hue start or restart keeps a transaction going for as long as the bridge takes, and
-Off is what ends it. The window's own Off, its button and its shortcut, is taken then too. For the same
-reason a click on Off counts while Off is still what runs, if a transaction is bringing something up
-(`is_tray_choice`).
-With no window loaded nothing is locked and the transaction's gates answer instead. The draws are
-posted to the main thread rather than waited on: a menu call from another thread blocks until the
-main thread runs it, and the quit can hold the main thread while a transaction still publishes.
-Solid sends no payload, so it shows the last colour, or `DEFAULT_SOLID` before any was chosen. The
-old "Resume last mode" item is gone: it did the same as Solid whenever Solid ran last, and there was
-no way back to Ambilight.
+**The tray sends what a window would** (`outputs/away_tray.rs`; how the menu is kept and drawn is in
+`ui-and-shell.md`, "The tray menu is Rust's"). Its lines follow the snapshot, redrawn on every publish
+(`tray::follow` from the snapshot's sink, newest revision wins).
+
+- *The modes are a check group.* Clicking the running one sends nothing, as its button in the window does
+  nothing, unless its worker is dead. The lit modes, the scenes and "turn on" are greyed while a transaction
+  runs, and so is each one the main window's own mode button has disabled — no layout for a bound strip, no
+  output, a choice in flight. "Turn off" never is: a Hue start or restart keeps a transaction going for as
+  long as the bridge takes, and Off is what ends it, as the window's own Off button and shortcut do. It is sent whatever runs by then, since a start does not
+  show yet as what runs. With no window loaded nothing is locked and the transaction's gates answer instead.
+- *Solid sends no payload*, so it shows the last colour, or `DEFAULT_SOLID` before any was chosen.
+- *A scene is a choice with its payload and its `ScenePlay`*, which the frontend works out and hands over
+  (`TrayScene`): its level is the frontend's to say. Its smoothing is saved first, as `useScenePlayer` does,
+  because the mode reads it from the settings. That write takes a moment, and whatever is chosen meanwhile, in
+  the tray or in a window, is the newer choice: the scene is dropped (`TrayPress`). A window plays a scene of
+  the running kind as a retune, since a drag comes the same way; the tray always applies it, which a running
+  worker takes in without opening its capture again, and which starts a dead one.
+- *A brightness step is a drag's one retune.* It is the user's brightness, saved and shown in the windows as
+  theirs is, and in a scene with a level of its own it dims that run alone. While Off there is nothing to dim.
 
 **A reconnect that finds another app on the area stops under its own code.** The reconnect monitor
 re-reads readiness before each attempt and must not take over a foreign session; when the active

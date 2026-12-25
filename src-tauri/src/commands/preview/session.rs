@@ -1403,7 +1403,7 @@ mod tests {
         assert_eq!(open(Err("busy".into())), PREVIEW_OPEN_FAILED);
     }
 
-    /// The Windows build pump can run the tray's Close Overlays mid-build; a
+    /// The Windows build pump can run the tray's Close LEDs on Screen mid-build; a
     /// sweep there would destroy the twin the open is about to record.
     #[test]
     fn an_end_arriving_mid_open_is_left_to_the_open() {

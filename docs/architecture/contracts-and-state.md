@@ -335,6 +335,12 @@ through the window's queue. So the bridge itself reports a refused write to `wri
 raises the "settings can't be saved" notice, and LED Setup goes back to the display the light still
 comes from. The notice goes with the next write that lands, whoever's it is: the change event says so.
 
+**`trayMenu` is a copy, and Rust's alone.** The tray keeps its words and the scenes it was handed there, for a
+start whose page has not loaded (`ui-and-shell.md`, "The tray menu is Rust's"). It is written from memory when
+they change, read once at setup, and never the source of either: `scenes` and the locale files are. A word a
+newer build adds is read in English until the page speaks, and a file without the key only has a tray in
+English for that moment.
+
 **An absent field stays absent when its default may change.** `colorCorrection.darkThreshold` is
 optional, and its default was 0 before it became 4 %. A row that fills the default in on load and saves
 what it draws writes it into the file the first time any other slider moves, and that user keeps it
