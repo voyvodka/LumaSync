@@ -2,7 +2,7 @@
 // one is a notice rather than the modal, and a download's progress reaches the
 // modal without re-rendering the shell.
 
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import {
@@ -100,7 +100,7 @@ it("draws download progress in the modal without re-rendering the shell", async 
   const renders = () => [env.appRenders, env.layoutRenders, env.layoutProbeRenders];
   for (const progress of [10, 20, 30, 40]) {
     // What boot still has to draw is drawn here: up to the second count nothing else can run.
-    await act(async () => {});
+    await screen.findByRole("dialog");
     const before = renders();
     setUpdaterState(downloading(progress));
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", String(progress));
