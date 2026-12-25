@@ -55,7 +55,7 @@ function args({ config: room = config(), ...overrides }: Partial<Parameters<type
     if (next !== room) written(next);
     return true;
   });
-  return { roomId: "room-1", takeLights, hueAreaId: "area-1", hueBridgeConfigured: true, ready: true, ...overrides, written };
+  return { roomId: "room-1", takeLights, takeAgain: 0, hueAreaId: "area-1", hueBridgeConfigured: true, ready: true, ...overrides, written };
 }
 
 describe("useRoomMapHueChannels", () => {

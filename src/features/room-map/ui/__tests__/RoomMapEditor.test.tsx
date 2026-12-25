@@ -129,6 +129,7 @@ vi.mock("../../state/useRoomMapState", async () => {
         activeHueZoneId,
         apply: persistState.apply,
         takeLights: vi.fn(async () => true),
+        takeAgain: 0,
         replace: persistState.replace,
         undo: persistState.undo,
         redo: vi.fn(),

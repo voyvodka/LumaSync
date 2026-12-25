@@ -13,6 +13,8 @@ export interface UseRoomMapHueChannelsArgs {
   roomId: string;
   /** Puts the lights read into the rooms; resolves once they are there (`useRoomMapState`). */
   takeLights: (read: HueAreaRead) => Promise<boolean>;
+  /** Bumped once the file takes writes again after it refused the lights. */
+  takeAgain: number;
   hueAreaId: string | null;
   hueBridgeConfigured: boolean;
   /** False while the persisted map is still loading — seeding into the default
@@ -49,6 +51,7 @@ interface ChannelSnapshot {
 export function useRoomMapHueChannels({
   roomId,
   takeLights,
+  takeAgain,
   hueAreaId,
   hueBridgeConfigured,
   ready,
@@ -116,7 +119,7 @@ export function useRoomMapHueChannels({
   const read = snapshot !== null && snapshot.areaId === hueAreaId ? snapshot : null;
   const current = taken !== null && taken.areaId === hueAreaId ? taken : null;
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: roomId is a trigger, not a value read.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: roomId and takeAgain are triggers, not values read.
   useEffect(() => {
     if (!ready || read === null) return;
     let left = false;
@@ -126,7 +129,7 @@ export function useRoomMapHueChannels({
     return () => {
       left = true;
     };
-  }, [read, ready, roomId, takeLights]);
+  }, [read, ready, roomId, takeLights, takeAgain]);
 
   return {
     areaChannels: current?.channels ?? [],

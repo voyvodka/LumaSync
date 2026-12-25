@@ -68,6 +68,8 @@ export interface UseRoomMapStateReturn {
   /** Puts what the bridge says of an area's lights into every room, on file in one write and then on
    *  screen, outside undo history. False when it did not reach the file; the screen is then left as it was. */
   takeLights: (read: HueAreaRead) => Promise<boolean>;
+  /** Bumped when a save lands after the file refused lights: whoever read them hands them over again. */
+  takeAgain: number;
   replace: (full: RoomMapConfig) => void;
   undo: () => void;
   redo: () => void;
@@ -206,8 +208,14 @@ export function useRoomMapState(): UseRoomMapStateReturn {
    *  is no room's, and must not be written as one. */
   const isShown = useCallback((roomId: string) => !readRef.current || isOnScreen(roomId), [isOnScreen]);
 
+  const lightsRefusedRef = useRef(false);
+  const [takeAgain, setTakeAgain] = useState(0);
   const saved = useCallback(() => {
     if (owed.length === 0) setError(null);
+    if (!lightsRefusedRef.current) return;
+    // The room as it was went to the file, not the lights, and the error that said so goes with it.
+    lightsRefusedRef.current = false;
+    setTakeAgain((n) => n + 1);
   }, []);
   const failedToSave = useCallback((err: unknown) => {
     const reason = parseCommandError(err).message;
@@ -433,6 +441,7 @@ export function useRoomMapState(): UseRoomMapStateReturn {
             // Again, for a drag begun while it was written: a save in between is put right by `numberedAs`.
             onceLetGo(show);
           } catch (err) {
+            lightsRefusedRef.current = true;
             failedToSave(err);
             resolve(false);
           }
@@ -582,6 +591,7 @@ export function useRoomMapState(): UseRoomMapStateReturn {
     activeHueZoneId: state.selection.hueZoneId,
     apply,
     takeLights,
+    takeAgain,
     replace,
     undo,
     redo,

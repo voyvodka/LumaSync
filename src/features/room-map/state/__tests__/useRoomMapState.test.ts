@@ -1,6 +1,7 @@
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { HueAreaChannelInfo } from "@/shared/contracts/hue";
 import type { ShellState } from "@/shared/contracts/shell";
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
@@ -9,7 +10,9 @@ import type { HueAreaRead } from "../../model/hueLightNumbers";
 import { applyRoomTemplate } from "../../model/roomTemplate";
 import { isCubeZone } from "../../model/zoneCube";
 import { GESTURE_COALESCE_MS } from "../roomMapReducer";
+import { useRoomMapHueChannels } from "../useRoomMapHueChannels";
 import { useRoomMapState } from "../useRoomMapState";
+import type * as hueOnboardingApiModule from "@/features/hue/hueOnboardingApi";
 
 const mockLoad = vi.fn();
 const mockSave = vi.fn();
@@ -38,6 +41,11 @@ vi.mock("@/features/persistence/shellStore", () => ({
       return stored;
     },
   },
+}));
+
+const getAreaChannelsMock = vi.fn<typeof hueOnboardingApiModule.getHueAreaChannels>();
+vi.mock("@/features/hue/hueOnboardingApi", () => ({
+  getHueAreaChannels: (...args: Parameters<typeof getAreaChannelsMock>) => getAreaChannelsMock(...args),
 }));
 
 function makePersistedConfig(): RoomMapConfig {
@@ -355,6 +363,62 @@ describe("useRoomMapState — saving", () => {
     expect(result.current.canUndo).toBe(false);
     act(() => result.current.undo());
     expect(result.current.config.hueChannels).toHaveLength(1);
+  });
+});
+
+describe("useRoomMapState — the lights read, and a file that refuses them", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    getAreaChannelsMock.mockResolvedValue({ status: { code: "HUE_AREA_CHANNELS_OK", message: "", details: null }, channels: ONE_LIGHT.channels as HueAreaChannelInfo[] });
+    mockLoad.mockResolvedValue({ roomMap: makePersistedConfig(), lastHueBridge: { id: "b", ip: "192.168.1.20", name: "Bridge" } } as ShellState);
+    mockSave.mockRejectedValueOnce(new Error("locked"));
+  });
+  // Closed with the file writable again, or what the map still owes lands in the next test.
+  afterEach(async () => {
+    mockSave.mockResolvedValue(undefined);
+    cleanup();
+    await new Promise((resolve) => setTimeout(resolve));
+    vi.restoreAllMocks();
+  });
+
+  async function openRefused() {
+    const hook = renderHook(() => {
+      const map = useRoomMapState();
+      const hue = useRoomMapHueChannels({ roomId: map.roomId, takeLights: map.takeLights, takeAgain: map.takeAgain, hueAreaId: "area-1", hueBridgeConfigured: true, ready: !map.loading });
+      return { map, hue };
+    });
+    await waitFor(() => expect(hook.result.current.map.error).toBe("locked"));
+    expect(hook.result.current.hue.liveChannelIds).toBeNull();
+    return hook.result;
+  }
+
+  // The retry wrote the room as it was and cleared the error, and every light counted as unread.
+  it("takes them again with the retry", async () => {
+    const result = await openRefused();
+    act(() => result.current.map.retrySave());
+    await waitFor(() => expect(result.current.hue.liveChannelIds?.size).toBe(1));
+    expect(result.current.map.config.hueChannels).toEqual([expect.objectContaining({ lightKey: "lamp:0" })]);
+    expect(stored.roomMap?.hueChannels).toHaveLength(1);
+    expect(result.current.map.error).toBeNull();
+    expect(getAreaChannelsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes them again with an edit that reaches the file, which clears the error as well", async () => {
+    const result = await openRefused();
+    act(() => result.current.map.apply({ dimensions: { widthMeters: 8, depthMeters: 6, heightMeters: 3 } }));
+    await waitFor(() => expect(result.current.hue.liveChannelIds?.size).toBe(1));
+    expect(stored.roomMap).toMatchObject({ dimensions: { widthMeters: 8 }, hueChannels: [{ lightKey: "lamp:0" }] });
+  });
+
+  it("says so again when the retry is refused, and asks no more by itself", async () => {
+    const result = await openRefused();
+    mockSave.mockRejectedValue(new Error("still locked"));
+    act(() => result.current.map.retrySave());
+    await waitFor(() => expect(result.current.map.error).toBe("still locked"));
+    const tries = mockSave.mock.calls.length;
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve))));
+    expect(mockSave).toHaveBeenCalledTimes(tries);
+    expect(result.current.hue.liveChannelIds).toBeNull();
   });
 });
 
