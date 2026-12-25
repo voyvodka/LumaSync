@@ -153,6 +153,25 @@ fn hue_is_not_among_the_lights_that_were_asked_for() {
     assert!(run.strip(1).is_empty());
 }
 
+/// As many channels as before, at other places, while a picture waits for a late screen: what it had for
+/// the old places reaches no lamp, and the strip beside them gets its own all the same.
+#[test]
+fn channels_that_move_while_a_picture_waits_are_not_lit_by_it() {
+    let mut run = Delayed::by(100);
+    run.sees(1, 60, 0);
+    let (strip, hue) = run.shows(120);
+    run.sees(2, 200, 130);
+    let elsewhere = hue_channels().into_iter().map(|channel| HueAreaChannel {
+        position_x: -channel.position_x,
+        ..channel
+    });
+    run.pipeline.set_hue_channels(Some(elsewhere.collect()));
+    let (strip_after, hue_after) = run.shows(260);
+    assert!(hue.is_some());
+    assert_eq!(hue_after, hue);
+    assert_ne!(strip_after, strip);
+}
+
 #[test]
 fn ten_lights_allocate_nothing_a_picture() {
     let lights = ten_lights();
