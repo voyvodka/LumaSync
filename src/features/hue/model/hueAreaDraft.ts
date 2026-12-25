@@ -81,6 +81,27 @@ export function changeOf({ area, lights }: Pick<Read, "area" | "lights">, draft:
 export const lightsComeOrGo = (change: HueAreaChange | null): boolean =>
   (change?.added?.length ?? 0) + (change?.removed?.length ?? 0) > 0;
 
+/** How far the light goes, whole, to have its middle at the spot, as far as the walls let it (`moved_to` in
+ *  `commands/hue/areas/place.rs`). */
+function stepTo({ points }: HueAreaLight, spot: HueAreaSpot): { dx: number; dy: number } {
+  const step = (axis: "x" | "y", to: number) => {
+    const along = points.map((point) => point[axis]);
+    const middle = along.reduce((sum, at) => sum + at, 0) / along.length;
+    return Math.min(Math.max(to - middle, -1 - Math.min(...along)), 1 - Math.max(...along));
+  };
+  const [x, y] = HUE_AREA_SPOT_AT[spot];
+  return { dx: step("x", x), dy: step("y", y) };
+}
+
+/** What a place may differ by and still be the one that was sent (`KEPT_WITHIN` in `assumptions.rs`). */
+const KEPT_WITHIN = 0.005;
+
+function standsAt(light: HueAreaLight | undefined, spot: HueAreaSpot): boolean {
+  if (!light?.inArea || light.points.length === 0) return false;
+  const { dx, dy } = stepTo(light, spot);
+  return Math.abs(dx) <= KEPT_WITHIN && Math.abs(dy) <= KEPT_WITHIN;
+}
+
 /** The same wishes against a newer read, without what it already has: a light that stands at the spot
  *  picked for it needs no move. */
 export function draftAgainst({ lights }: Pick<Read, "lights">, draft: AreaDraft): AreaDraft {
@@ -88,12 +109,12 @@ export function draftAgainst({ lights }: Pick<Read, "lights">, draft: AreaDraft)
   return {
     name: draft.name,
     ticked: new Set([...draft.ticked].filter((serviceId) => known.has(serviceId))),
-    spots: new Map([...draft.spots].filter(([serviceId, spot]) => !(known.get(serviceId)?.inArea && known.get(serviceId)?.spot === spot))),
+    spots: new Map([...draft.spots].filter(([serviceId, spot]) => !standsAt(known.get(serviceId), spot))),
   };
 }
 
 /** The channels where a picked spot has them, for a place the bridge did not take: the light whole with
- *  its middle at the spot, as far as the walls let it (`moved_to` in `commands/hue/areas/place.rs`). */
+ *  its middle at the spot. */
 export function channelsAtSpots(
   channels: readonly HueAreaChannelPlace[],
   lights: readonly HueAreaLight[],
@@ -101,14 +122,7 @@ export function channelsAtSpots(
 ): HueAreaChannelPlace[] {
   const steps = lights.flatMap((light) => {
     const spot = spots.get(light.serviceId);
-    if (!spot || light.points.length === 0) return [];
-    const [x, y] = HUE_AREA_SPOT_AT[spot];
-    const step = (axis: "x" | "y", to: number) => {
-      const along = light.points.map((point) => point[axis]);
-      const middle = along.reduce((sum, at) => sum + at, 0) / along.length;
-      return Math.min(Math.max(to - middle, -1 - Math.min(...along)), 1 - Math.max(...along));
-    };
-    return [{ serviceId: light.serviceId, dx: step("x", x), dy: step("y", y) }];
+    return spot && light.points.length > 0 ? [{ serviceId: light.serviceId, ...stepTo(light, spot) }] : [];
   });
   // To the five decimals the bridge keeps.
   const kept = (at: number) => Math.round(at * 100_000) / 100_000;

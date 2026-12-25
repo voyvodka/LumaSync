@@ -106,10 +106,26 @@ describe("an edited area", () => {
 
   it("has nothing left to send once a newer read shows all of it", () => {
     const draft = with_(openDraft(edited, ""), { name: "Salon", spots: new Map([["play", "middle"]]) });
-    const landed = read([{ ...PLAY, spot: "middle" }, LAMP, CEILING, BED], { area: area("Salon") });
+    const landed = read([{ ...PLAY, spot: "middle", points: [{ x: 0, y: 0, z: 0 }] }, LAMP, CEILING, BED], { area: area("Salon") });
     expect(changeOf(landed, draftAgainst(landed, draft))).toBeNull();
     const halfway = read([PLAY, LAMP, CEILING, BED], { area: area("Salon") });
     expect(changeOf(halfway, draftAgainst(halfway, draft))).toEqual({ moved: [{ serviceId: "play", spot: "middle" }] });
+  });
+});
+
+describe("a move whose end nobody saw", () => {
+  const wants = (points: HueAreaLight["points"], spot: "frontLeft" | "backLeft") => {
+    const now = read([light("play", { inArea: true, placeFrom: "bridge", spot, points })], { area: area() });
+    return changeOf(now, draftAgainst(now, with_(openDraft(now, ""), { spots: new Map([["play", spot]]) })));
+  };
+
+  it("is not done where the light is only near the spot", () => {
+    expect(wants([{ x: -0.6, y: 0.7, z: 0 }], "frontLeft")).toEqual({ moved: [{ serviceId: "play", spot: "frontLeft" }] });
+    expect(wants([{ x: -0.801, y: 0.9, z: 0 }], "frontLeft")).toBeNull();
+  });
+
+  it("is done where a long light stands as near as the wall lets it", () => {
+    expect(wants([{ x: -1, y: -0.8, z: 0 }, { x: -0.2, y: -0.8, z: 0 }], "backLeft")).toBeNull();
   });
 });
 
