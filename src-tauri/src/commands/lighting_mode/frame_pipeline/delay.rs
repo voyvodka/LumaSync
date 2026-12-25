@@ -11,9 +11,8 @@ use crate::commands::lighting_mode::smoothing::Pace;
 pub(super) struct Aim {
     seq: u64,
     captured_at: Instant,
-    pub(super) strips: Vec<Vec<[f32; 3]>>,
-    /// Empty without Hue.
-    pub(super) hue: Vec<[f32; 3]>,
+    /// By stage; empty for one that is to stay where it is.
+    pub(super) lights: Vec<Vec<[f32; 3]>>,
     pub(super) pace: Pace,
     pub(super) hurry: f32,
     /// Since the frame before it.
@@ -54,8 +53,7 @@ impl DelayLine {
         let mut aim = self.spare.pop().unwrap_or_else(|| Aim {
             seq,
             captured_at,
-            strips: Vec::new(),
-            hue: Vec::new(),
+            lights: Vec::new(),
             pace,
             hurry,
             since,
@@ -84,9 +82,10 @@ impl DelayLine {
         self.spare.push(aim);
     }
 
-    /// The Hue channels are others now: what waits for the ones before is for none of them.
-    pub(super) fn forget_hue(&mut self) {
-        self.waiting.iter_mut().for_each(|aim| aim.hue.clear());
+    /// A stage's zones are others now: what waits for the ones before is for none of them.
+    pub(super) fn forget(&mut self, stage: usize) {
+        let waiting = self.waiting.iter_mut();
+        waiting.for_each(|aim| aim.lights[stage].clear());
     }
 
     pub(super) fn is_empty(&self) -> bool {
