@@ -512,6 +512,7 @@ read, by key:
   positions go by the bridge's own ids, which can change while the order stays, so they follow those.
 - **A read the file refuses is taken again after the next save that lands** (`takeAgain`), the retry's or an
   edit's: that save clears the error, and without it every light counted as unread until the map was reopened.
+  A later read that lands clears it as well, unless an edit is still not on file.
 - **The number stays the identity between reads,** so the canvas and its object ids are as they were. What
   holds a number across a read has to let go: the map drops its selection, its undo steps and an open context
   menu (`lightsSeq`), and the read waits until the pointer is up, or the drop would land on the light that has

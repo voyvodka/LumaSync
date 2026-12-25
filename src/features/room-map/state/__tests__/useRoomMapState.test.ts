@@ -410,6 +410,28 @@ describe("useRoomMapState — the lights read, and a file that refuses them", ()
     expect(stored.roomMap).toMatchObject({ dimensions: { widthMeters: 8 }, hueChannels: [{ lightKey: "lamp:0" }] });
   });
 
+  it("says no more once a later read lands", async () => {
+    const result = await openRefused();
+    act(() => result.current.hue.refreshChannels());
+    await waitFor(() => expect(result.current.hue.liveChannelIds?.size).toBe(1));
+    expect(stored.roomMap?.hueChannels).toHaveLength(1);
+    expect(result.current.map.error).toBeNull();
+  });
+
+  it("still says so after a later read while an edit is not on file", async () => {
+    const result = await openRefused();
+    mockSave.mockRejectedValueOnce(new Error("still locked"));
+    act(() => result.current.map.apply({ dimensions: { widthMeters: 8, depthMeters: 6, heightMeters: 3 } }));
+    await waitFor(() => expect(result.current.map.error).toBe("still locked"));
+    act(() => result.current.hue.refreshChannels());
+    await waitFor(() => expect(result.current.hue.liveChannelIds?.size).toBe(1));
+    expect(result.current.map.error).toBe("still locked");
+    expect(stored.roomMap?.dimensions.widthMeters).not.toBe(8);
+    act(() => result.current.map.retrySave());
+    await waitFor(() => expect(result.current.map.error).toBeNull());
+    expect(stored.roomMap).toMatchObject({ dimensions: { widthMeters: 8 }, hueChannels: [{ lightKey: "lamp:0" }] });
+  });
+
   it("says so again when the retry is refused, and asks no more by itself", async () => {
     const result = await openRefused();
     mockSave.mockRejectedValue(new Error("still locked"));

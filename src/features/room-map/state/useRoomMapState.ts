@@ -438,6 +438,9 @@ export function useRoomMapState(): UseRoomMapStateReturn {
             const write: { made: Pick<ShellState, "roomLayouts"> | null } = { made: null };
             await shellStore.update((stored) => (write.made = readLightsInRooms(stored, read)));
             if (write.made?.roomLayouts) setLayouts(normalizeRoomLayouts(write.made.roomLayouts));
+            lightsRefusedRef.current = false;
+            // An edit still not on file keeps the error, which is its own by then.
+            if (owed.length === 0 && unsavedRef.current === null) setError(null);
             // Again, for a drag begun while it was written: a save in between is put right by `numberedAs`.
             onceLetGo(show);
           } catch (err) {
