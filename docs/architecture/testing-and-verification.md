@@ -41,13 +41,17 @@ machine likes, and three machines with two or three slow cores run this suite on
   order: Off answers while the bridge still stands at the gate.
 - **`FAR_OFF`** is for a bound that must not be what ends a wait: a `recv_timeout`, a device's timeout
   the test is not about. It ends only a test whose code has come to wait it out.
-- **Work that goes on after its caller has the answer** goes through `later`, which tests count.
-  `Rig::wait_for_rest` waits until none is left, `Rig::wait_in_the_queue` until so many stand in line for
+- **Work that goes on after its caller has the answer** goes through `later`, which tests count, with the
+  save of a drag that still moves. `Rig::wait_for_rest` waits until none is left, `Rig::wait_for_the_settings`
+  until what runs was given what a window saved, `Rig::let_it_look` until something that finds the lights
+  taken has looked and waits, `Rig::wait_in_the_queue` until so many stand in line for
   the turn, `Rig::let_the_worker_run` until the capture was read so many times. "Nothing more happens" is
   asserted after that.
 - **Where the code takes a clock, the test moves it:** `SteppedTime` for the capture worker, tokio's
-  paused one for the launch's waits, `ManualTime` for the capture's recovery, `RestorePace` and
-  `Listening` for windows that are values.
+  paused one for the launch's waits, `ManualTime` for the capture's recovery, `AppLights::hurry` for the
+  seconds an app is in front or gone, `RestorePace` and `Listening` for windows that are values.
+- **A bridge that does not answer** hangs up at once (`Meets::Silence`): to the caller that is the same as
+  its time running out. One test (`Meets::Stalls`) waits for the real time.
 
 **A lower bound counts from before the first event.** A busy machine notes an event late, and one noted
 late looks closer to the next than it was. The n-th request is therefore held to its slot from a moment
@@ -66,6 +70,8 @@ nothing where the test does not know that it could have come.
 Tests run one at a time, so one that only computes shares its cases out over the cores
 (`side_by_side`). The crate is not optimised for tests: with `opt-level = 1` the picture tests took a
 quarter of the time, and a fresh build of the tests, which every CI run makes, 172 seconds instead of 75.
+`aws-lc-sys` alone is optimised, in the dev profile: every request to a fake bridge begins with a TLS
+handshake, and the tables of the Hue areas make thousands. That costs a build without a cache 25 seconds.
 
 ## The recording of what the lights are sent
 
