@@ -139,8 +139,9 @@ export type BootHueRetryState = (typeof BOOT_HUE_RETRY_STATE)[keyof typeof BOOT_
 export interface ScenePlay {
   /** What the scene plays at, `[0, 1]`; `null` plays it at the user's brightness. */
   level: number | null;
-  /** `true` changes the look that runs and picks no light: a step of an edit. An app's light goes on with it,
-   *  for that run alone and unsaved, and no listed app is quiet for it. Absent, a scene was picked. */
+  /** `true` changes the look that runs and picks no light: a step of an edit, or the running kind alone to
+   *  start one that died again, which keeps its level. An app's light goes on with it, for that run alone and
+   *  unsaved, and no listed app is quiet for it. Absent, a scene was picked. */
   adjusts?: boolean;
 }
 

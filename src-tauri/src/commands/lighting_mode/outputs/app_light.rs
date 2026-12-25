@@ -627,7 +627,7 @@ async fn begin<R: Runtime>(
     state
         .tuning
         .play(users.unwrap_or(held.looks), look, delay.as_ref());
-    let result = run_for_an_app(app, ticket).await;
+    let result = run_for_an_app(app, ticket, false).await;
     let answer = settle_start(app, ticket, &intent, kind, result);
     let failed = match answer {
         Ok(()) => return Ok(Ok(())),
@@ -643,10 +643,11 @@ async fn begin<R: Runtime>(
 async fn run_for_an_app<R: Runtime>(
     app: &AppHandle<R>,
     ticket: u64,
+    named_again: bool,
 ) -> Result<ApplyOutputsResult, String> {
     let app_light = &app.state::<LightingRuntimeState>().outputs.app_light;
     locked(app_light).starting = true;
-    let result = run_in_turn(app, ticket, TxKind::AppLight).await;
+    let result = run_in_turn(app, ticket, TxKind::AppLight { named_again }).await;
     locked(app_light).starting = false;
     result
 }
@@ -706,7 +707,7 @@ async fn go_back_to<R: Runtime>(app: &AppHandle<R>, ticket: u64, was: AppRun, lo
     let Some(ticket) = next else {
         return;
     };
-    let again = run_for_an_app(app, ticket).await;
+    let again = run_for_an_app(app, ticket, false).await;
     let runs = again.is_ok_and(|result| result.snapshot.mode.kind == kind);
     if !runs && !outputs.is_superseded(ticket) {
         // The rule still has it on, and hears that it ended.
@@ -993,9 +994,10 @@ pub(super) async fn change_the_run<R: Runtime>(
     if let Some(response) = own_response.and_then(|look| look.lighting_smoothing_preset) {
         state.tuning.smooth_run(response);
     }
+    // Started once more, after its capture or worker died.
+    let named_again = was.kind == kind && mode.chosen_brightness().is_none();
     let (brightness, level) = match (scene, mode.chosen_brightness()) {
-        // Started once more, after its capture or worker died.
-        (Some(_), None) if was.kind == kind => (None, None),
+        _ if named_again => (None, None),
         (Some(scene), _) => (None, Some(scene.level())),
         // As a retune dims: a scene at a level of its own is moved there.
         (None, dimmed) if looks.level.is_some() => (None, dimmed.map(Some)),
@@ -1016,7 +1018,7 @@ pub(super) async fn change_the_run<R: Runtime>(
     }
     let result = {
         let _turn = state.take_turn().await;
-        let result = run_for_an_app(app, ticket).await;
+        let result = run_for_an_app(app, ticket, named_again).await;
         if settle_start(app, ticket, &intent, kind, result.clone()).is_err() {
             go_back_to(app, ticket, was, looks).await;
         }

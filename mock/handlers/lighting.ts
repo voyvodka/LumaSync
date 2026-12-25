@@ -468,8 +468,9 @@ export const lightingRuntimeHandlers = {
       restsAt = sceneLevel === null ? null : { kind: current.kind, level: sceneLevel };
     }
     const turnedOn = current.kind === "off" && chosenBrightness(request.mode) === undefined;
-    if (request.scene) sceneLevel = request.scene.level;
-    else if (request.mode && !startedAgain) sceneLevel = turnedOn && restsAt?.kind === kind ? restsAt.level : null;
+    if (request.mode && !startedAgain) {
+      sceneLevel = request.scene ? request.scene.level : turnedOn && restsAt?.kind === kind ? restsAt.level : null;
+    }
     const solid = atShared(request.mode?.solid ?? current.solid);
     const ambilight = atShared(withKeptDelay(request.mode?.ambilight, current.ambilight) ?? current.ambilight);
     const effect = atShared(request.mode?.effect ?? current.effect);

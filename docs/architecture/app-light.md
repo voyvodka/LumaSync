@@ -42,7 +42,9 @@ in the tray it would silence the rule for good, with nothing on the screen that 
 **An edit of a scene goes on in the app's light and picks none** (`ScenePlay.adjusts`). Opening it, every
 slider and mode set on its page, Reset and Cancel change the light that runs, for that run alone, and no app is
 quiet for them; a scene or a mode pressed with no edit open is a choice. Sent as choices, the first move of a
-slider ended the game's light and saved its look as the user's own. An edit begun over one light is closed
+slider ended the game's light and saved its look as the user's own. The Restart of a notice and a light's Try
+again are sent as such a step too: they name the kind that runs, to start a capture or a worker that died, and
+under an app's light that kind is the app's. An edit begun over one light is closed
 where it finds another on its page again, an app's come or gone meanwhile (`strayed` in `Scenes.tsx`): Save
 writes what runs.
 

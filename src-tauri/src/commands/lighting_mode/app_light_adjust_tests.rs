@@ -5,18 +5,23 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use tauri::async_runtime::block_on;
+use tauri::Manager;
 
 use super::app_light_life_tests::{
     ambilight, apps, choose, closes, kind_only, request, retune, save, solid, starts, strip_goes,
     with_the_rule, YOURS,
 };
+use super::callers_tests::{
+    breaks_after_the_first_frame, fail_last, has_a_still_screen, pushes_its_captures,
+};
 use super::gone_output_tests::wait_until;
 use super::outputs::{dim_from_tray, tray_looks, LightingOrigin};
-use super::picture_press_tests::{play, previewing};
+use super::picture_press_tests::{play, previewing, wait_for_rest};
 use super::test_support::Rig;
 use super::tuning::ScenePlay;
-use super::{LightingModeConfig, LightingModeKind};
+use super::{LightingModeConfig, LightingModeKind, TEST_PORT};
 use crate::app_light::saved::AppLight;
+use crate::commands::ambilight_capture::{AmbilightCaptureError, CapturedFrame};
 use crate::commands::hue_intensity::LightingSmoothingPreset;
 use crate::commands::preview::SceneKind;
 
@@ -173,6 +178,86 @@ fn the_running_mode_pressed_again_in_an_edit_keeps_its_level() {
     assert_eq!(rig.state().snapshot.read().mode.level, Some(0.4));
 }
 
+/// Set to a colour and back to Ambilight, whose capture opens anew: as `kill` has it by now.
+fn ambilight_opened_anew(rig: &Rig) {
+    assert_eq!(apply(rig, solid(9, 0.5), step(0.5)), "OUTPUTS_APPLIED");
+    assert_eq!(apply(rig, ambilight(1.4), step(0.4)), "OUTPUTS_APPLIED");
+}
+
+/// The window's Restart is the same request, with no edit open.
+#[test]
+fn a_dead_light_of_an_app_named_again_is_started_again() {
+    let names_it_again = |rig: &Rig| {
+        assert!(rig.state().worker_dead());
+        let again = kind_only(LightingModeKind::Ambilight);
+        assert_eq!(apply(rig, again, step(None)), "OUTPUTS_APPLIED");
+        assert!(!rig.state().worker_dead(), "nothing was started");
+        assert_eq!(rig.state().snapshot.read().mode.level, Some(0.4));
+    };
+    is_the_runs_alone(&scene("film"), |rig| {
+        let opened = pushes_its_captures(rig);
+        ambilight_opened_anew(rig);
+        fail_last(&opened);
+        names_it_again(rig);
+        assert_eq!(opened.lock().unwrap().len(), 2);
+    });
+    is_the_runs_alone(&scene("film"), |rig| {
+        breaks_after_the_first_frame(rig);
+        ambilight_opened_anew(rig);
+        wait_until("the worker did not stop", || rig.state().worker_dead());
+        has_a_still_screen(rig);
+        names_it_again(rig);
+    });
+}
+
+/// Try again on the strip in Devices.
+#[test]
+fn a_try_on_a_light_whose_worker_panicked_under_an_app_is_that_runs() {
+    is_the_runs_alone(&scene("film"), |rig| {
+        breaks_after_the_first_frame(rig);
+        ambilight_opened_anew(rig);
+        rig.app.manage(crate::lights::LightsState::default());
+        rig.seed(json!({ "lastSuccessfulPort": TEST_PORT }));
+        wait_until("the row says it", || {
+            let list = json!(crate::lights::list::snapshot(&rig.handle()));
+            list["lights"][0]["detail"] == "LIGHTING_WORKER_STOPPED"
+        });
+        has_a_still_screen(rig);
+
+        let answer = block_on(crate::lights::retry_light(rig.handle(), "strip-1".into()));
+
+        assert_eq!(answer.status.code, "LIGHT_RETRYING");
+        wait_until("it is lit again", || !rig.state().worker_dead());
+        wait_for_rest(rig);
+        assert_eq!(rig.state().snapshot.read().mode.level, Some(0.4));
+    });
+}
+
+/// The screen still cannot be seen: the light waits for it as before, and the app is not left alone for it.
+#[test]
+fn a_restart_that_finds_no_screen_yet_leaves_the_apps_light_on() {
+    is_the_runs_alone(&scene("film"), |rig| {
+        let screen = rig.push_frames(|| CapturedFrame::new(2, 2, vec![[200; 3]; 4]));
+        ambilight_opened_anew(rig);
+        let stopped = AmbilightCaptureError::InvalidFrame("AMBILIGHT_CAPTURE_STOPPED_BY_USER");
+        screen.newest_session().fail(stopped);
+        let again = || {
+            let mode = kind_only(LightingModeKind::Ambilight);
+            assert_eq!(apply(rig, mode, step(None)), "OUTPUTS_APPLIED");
+            assert_eq!(rig.running().kind, LightingModeKind::Ambilight);
+        };
+        screen.refuse(Some("AMBILIGHT_CAPTURE_PERMISSION_DENIED"));
+        again();
+        assert!(rig.state().worker_dead());
+
+        screen.refuse(None);
+        again();
+        wait_until("it never saw the screen again", || {
+            !rig.state().worker_dead()
+        });
+    });
+}
+
 /// The way back asks the bridge once more, and a window that takes the light for another one meanwhile
 /// closes the edit.
 #[test]
@@ -248,7 +333,7 @@ fn an_edit_of_the_scene_an_app_plays_can_be_saved() {
             rig,
             json!({ "trayMenu": super::app_light_life_tests::scenes(1.1) }),
         );
-        super::picture_press_tests::wait_for_rest(rig);
+        wait_for_rest(rig);
         wait_until("the light never followed", || {
             rig.running()
                 .ambilight

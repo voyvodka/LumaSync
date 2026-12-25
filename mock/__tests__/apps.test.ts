@@ -56,6 +56,10 @@ describe("an app's light in the mock", () => {
     const step = { mode: { kind: "solid" as const, solid }, origin: "user" as const, scene: { level: 0.5, adjusts: true } };
     await dispatch(LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS, { request: step });
     expect(await runs()).toMatchObject({ forApp: true, mode: { kind: "solid", solid } });
+    // The notice's Restart: the running kind alone, which keeps its level.
+    const again = { mode: { kind: "solid" as const }, origin: "user" as const, scene: { level: null, adjusts: true } };
+    await dispatch(LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS, { request: again });
+    expect(await runs()).toMatchObject({ forApp: true, mode: { kind: "solid", level: 0.5 } });
     expect(getWorld().shellState).toEqual(saved);
     appCloses();
     expect((await runs()).mode.ambilight?.saturation).not.toBe(1.8);

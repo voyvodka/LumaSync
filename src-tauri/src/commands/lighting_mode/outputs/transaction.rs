@@ -54,8 +54,11 @@ pub(super) enum TxKind {
         resume: bool,
     },
     /// The light of an app starts, over whatever runs. Saves nothing and raises no outcome: the rule
-    /// hears why it did not start.
-    AppLight,
+    /// hears why it did not start. `named_again`: it is the one that runs, asked for once more, which starts
+    /// a capture or a worker that died.
+    AppLight {
+        named_again: bool,
+    },
     /// It is over, and what was there before comes back. Over an Off the lights are handed back.
     AppLightOver,
 }
@@ -369,7 +372,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     /// it is what the user just pressed for.
     fn capture_started_by(&self, attempt: &Attempt<'_>) -> StartedBy {
         // An app's light that cannot see the screen gives way to what ran before, so it has to fail.
-        let answers = self.kind == TxKind::AppLight && attempt.running.kind != attempt.kind;
+        let answers =
+            matches!(self.kind, TxKind::AppLight { .. }) && attempt.running.kind != attempt.kind;
         if answers || self.kind.is_a_press() && !attempt.outlives_its_capture {
             StartedBy::Press
         } else if attempt.running.kind == attempt.kind {
@@ -485,7 +489,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     /// A press that named Hue alone, and Hue did not start: the reply says
     /// why, since nothing runs beside it to carry a held-out reason.
     fn note_hue_not_started(&mut self, had_config: bool) {
-        if self.kind.is_a_press() || self.kind == TxKind::AppLight || self.carries.is_some() {
+        let answers = self.kind.is_a_press() || matches!(self.kind, TxKind::AppLight { .. });
+        if answers || self.carries.is_some() {
             self.outcome.hue_not_started = Some(self.hue_refusal(had_config));
         }
     }
@@ -822,7 +827,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         // A restart is about Hue: a strip that is not there is not its news.
         let restarting = self.kind == TxKind::HueRestart;
         // Nor is it an app's: it stays selected, and joins once it connects.
-        let for_an_app = matches!(self.kind, TxKind::AppLight | TxKind::AppLightOver);
+        let for_an_app = matches!(self.kind, TxKind::AppLight { .. } | TxKind::AppLightOver);
         let returns = self.kind.returns_until(&self.state.outputs).is_some();
         let want_usb = usb_selected
             && (usb_present || !(self.kind.is_boot() || returns || restarting || for_an_app));
@@ -903,9 +908,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         let mut hue_left_out = want_hue && !hue_ok;
         // Choosing the running mode again is how the user restarts one whose capture died, and a new
         // Hue stream with no frames to carry would stay dark.
-        let asks = intent.persist_mode || restarting || self.kind.is_a_press();
+        let named_again = self.kind == TxKind::AppLight { named_again: true };
+        let asks = intent.persist_mode || restarting || named_again || self.kind.is_a_press();
         let dead = asks && blocking(self.app, worker_dead).await?;
-        let restart_dead_worker = (intent.persist_mode || restarting) && dead;
+        let restart_dead_worker = (intent.persist_mode || restarting || named_again) && dead;
         let attempt = Attempt {
             kind: intent.kind,
             intent,

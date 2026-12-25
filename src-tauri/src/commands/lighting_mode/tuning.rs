@@ -43,8 +43,8 @@ pub struct ScenePlay {
     /// What this run plays at. `None` plays at the user's brightness.
     #[serde(default)]
     pub level: Option<f32>,
-    /// It changes the look that runs and picks no light: a step of an edit, or a dim. What an app's light
-    /// is changed to so is that run's.
+    /// It changes the look that runs and picks no light: a step of an edit, a dim, or the running kind named
+    /// alone to start one that died again. What an app's light is changed to so is that run's.
     #[serde(default)]
     pub adjusts: bool,
 }

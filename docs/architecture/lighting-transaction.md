@@ -553,8 +553,9 @@ brightness; which scenes have one is the frontend's to say (`sceneLevel` in `sce
 where there is one. The level belongs to the run, not to the user and not to the scene:
 
 - A brightness retuned while one holds moves the level and leaves `brightness` alone.
-- `adjusts` beside it says that no scene was picked: a step of an edit, its first look and Cancel included. It
-  runs and is saved as a scene's look is, and is no choice to the rule for apps (`app-light.md`).
+- `adjusts` beside it says that no scene was picked: a step of an edit, its first look and Cancel included, or
+  the running kind alone to start one that died again. It runs and is saved as a scene's look is, and is no
+  choice to the rule for apps (`app-light.md`).
 - A choice of a mode ends it, a tray choice included, since it sends the kind alone. The running kind
   asked for again keeps it: that is how a dead capture is started again. Not while another choice is on
   its way, whose level it would take over (`Arrival::runs_already`).
@@ -802,7 +803,10 @@ told it is another one.
   edit of a scene (`ScenePlay.adjusts`), and a dim while a picture has the lights, from the tray or the window
   (`adjusts_what_runs`), which used to save the app's look as the user's own. It takes a ticket and a turn like
   any request, ends the picture, tells the rule nothing and saves nothing; one that does not start leaves the
-  app's light as it was. The run then has another mode than the light in the list (`AppRun::kind`).
+  app's light as it was. The run then has another mode than the light in the list (`AppRun::kind`). The running
+  kind named alone starts a capture or a worker that died again and keeps the look and the level
+  (`TxKind::AppLight { named_again }`). A capture that still cannot start is waited for as before, since a light
+  that ends by itself gives nothing back.
 - *It never takes a turn from anybody.* A start or an end waits until no other request is out
   (`may_begin`: a ticket newer than the last turn that is over), and asks again in its turn whether the user
   has chosen since (`Turn::is_overtaken`), with the intent locked, which every choice takes too. A request that

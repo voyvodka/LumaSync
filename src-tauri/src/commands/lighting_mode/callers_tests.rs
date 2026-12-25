@@ -1129,6 +1129,14 @@ fn running_on_pushed_capture() -> (Rig, Arc<Mutex<Vec<Arc<LatestFrame>>>>) {
 
 fn running_on_pushed_capture_to(targets: &[&str]) -> (Rig, Arc<Mutex<Vec<Arc<LatestFrame>>>>) {
     let rig = Rig::new(RigSetup::default());
+    let opened = pushes_its_captures(&rig);
+    running(&rig, ambilight(), targets);
+    assert_eq!(opened.lock().unwrap().len(), 1);
+    (rig, opened)
+}
+
+/// Every capture opened from here on, for `fail_last`.
+pub(super) fn pushes_its_captures(rig: &Rig) -> Arc<Mutex<Vec<Arc<LatestFrame>>>> {
     let opened: Arc<Mutex<Vec<Arc<LatestFrame>>>> = Arc::default();
     let slots = Arc::clone(&opened);
     rig.capture_from(move || {
@@ -1136,16 +1144,14 @@ fn running_on_pushed_capture_to(targets: &[&str]) -> (Rig, Arc<Mutex<Vec<Arc<Lat
         slots.lock().unwrap().push(Arc::clone(&source.slot));
         Box::new(source)
     });
-    running(&rig, ambilight(), targets);
-    assert_eq!(opened.lock().unwrap().len(), 1);
-    (rig, opened)
+    opened
 }
 
 fn again(origin: LightingOrigin) -> ApplyOutputsRequest {
     request(origin, Some(kind_only(LightingModeKind::Ambilight)), None)
 }
 
-fn fail_last(opened: &Mutex<Vec<Arc<LatestFrame>>>) {
+pub(super) fn fail_last(opened: &Mutex<Vec<Arc<LatestFrame>>>) {
     let opened = opened.lock().unwrap();
     opened
         .last()
@@ -1382,7 +1388,7 @@ fn running_a_worker_that_panicked(targets: &[&str], scene: Option<ScenePlay>) ->
     rig
 }
 
-fn breaks_after_the_first_frame(rig: &Rig) {
+pub(super) fn breaks_after_the_first_frame(rig: &Rig) {
     rig.capture_from(|| {
         Box::new(ServesOnce::new(
             CapturedFrame::new(2, 2, vec![[10, 20, 30]; 4]),
@@ -1391,7 +1397,7 @@ fn breaks_after_the_first_frame(rig: &Rig) {
     });
 }
 
-fn has_a_still_screen(rig: &Rig) {
+pub(super) fn has_a_still_screen(rig: &Rig) {
     rig.capture_from(|| {
         Box::new(PushSource::holding(CapturedFrame::new(
             2,

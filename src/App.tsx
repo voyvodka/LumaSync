@@ -518,7 +518,8 @@ function Shell() {
   // just because a handler closure did.
   const noticeHandlers = useStableHandlers<ShellNoticeHandlers>({
     openCaptureSettings: () => void openScreenCaptureSettings(),
-    restartLighting: () => void handleLightingModeChange({ kind: lightingMode.kind }),
+    // What runs can be an app's light: chosen, its mode would be saved as the user's.
+    restartLighting: () => void handleLightingModeChange({ kind: lightingMode.kind }, { level: null, adjusts: true }),
     useDisplay: (id) =>
       void chooseCaptureDisplay(id).catch((err) => {
         console.error("[LumaSync] the notice could not choose the capture display:", err);
