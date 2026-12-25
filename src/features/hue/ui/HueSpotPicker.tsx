@@ -24,6 +24,8 @@ interface HueSpotPickerProps {
   onClose: () => void;
   anchorRef: RefObject<HTMLElement | null>;
   spot: HueAreaSpot;
+  /** It stands at `spot`; else that is only where the arrows start. */
+  isThere: boolean;
   /** Where the area's other lights stand. */
   taken: ReadonlySet<HueAreaSpot>;
   onPick: (spot: HueAreaSpot) => void;
@@ -31,13 +33,14 @@ interface HueSpotPickerProps {
 }
 
 /** Where a light stands, for someone who never opens the room: the light blinks, and the user presses where. */
-export function HueSpotPicker({ light, name, open, onClose, anchorRef, spot, taken, onPick, onIdentify }: HueSpotPickerProps) {
+export function HueSpotPicker({ light, name, open, onClose, anchorRef, spot, isThere, taken, onPick, onIdentify }: HueSpotPickerProps) {
   const { t } = useTranslation();
   const gridRef = useRef<HTMLDivElement | null>(null);
   const [blink, setBlink] = useState<Blink>("asked");
   const [landing, setLanding] = useState<HueAreaSpot | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const shown = landing ?? spot;
+  const from = landing ?? spot;
+  const shown = isThere ? from : landing;
 
   // The answer of a light the picker has moved on from says nothing of this one.
   const turn = useRef(0);
@@ -118,7 +121,7 @@ export function HueSpotPicker({ light, name, open, onClose, anchorRef, spot, tak
                 className={cx(styles.spot)}
                 aria-label={t(`hue:areaEdit.spots.${one}`)}
                 aria-pressed={one === shown}
-                tabIndex={one === shown ? 0 : -1}
+                tabIndex={one === from ? 0 : -1}
                 data-spot={one}
                 data-taken={taken.has(one) || undefined}
                 onClick={() => pick(one)}

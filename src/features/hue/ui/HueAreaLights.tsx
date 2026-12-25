@@ -148,6 +148,8 @@ function Lights({ read, draft, editor, onIdentify }: LightsProps) {
 
   if (read.lights.length === 0) return <p className={styles.aside}>{t("hue:areaEdit.noLights")}</p>;
   const others = read.lights.filter(({ serviceId }) => draft.ticked.has(serviceId) && serviceId !== placed?.serviceId);
+  // Of one that stands as in the room, a light of the area has the bridge's spot here, which it left.
+  const taken = others.flatMap((light) => (light.inArea && placeOf(light, draft) === "asInRoom" ? [] : [draft.spots.get(light.serviceId) ?? light.spot]));
   return (
     <>
       <ul className={styles.lights}>
@@ -171,7 +173,8 @@ function Lights({ read, draft, editor, onIdentify }: LightsProps) {
         onClose={() => setPlacing(null)}
         anchorRef={placeRef}
         spot={placed ? (draft.spots.get(placed.serviceId) ?? placed.spot) : "middle"}
-        taken={new Set(others.map((light) => draft.spots.get(light.serviceId) ?? light.spot))}
+        isThere={placed !== null && placeOf(placed, draft) !== "asInRoom"}
+        taken={new Set(taken)}
         onPick={(spot) => {
           setPlacing(null);
           placeRef.current?.focus();

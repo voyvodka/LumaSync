@@ -180,6 +180,27 @@ describe("where a light stands", () => {
     vi.useRealTimers();
   });
 
+  // The box says "as in the room"; the bridge's spot is somewhere else.
+  it("marks no spot for a light that stands as the room has it", async () => {
+    await editing();
+    fireEvent.click(placeBox("Lamp"));
+    const pressed = () => screen.getAllByRole("button", { name: /areaEdit\.spots\./ }).filter((one) => one.getAttribute("aria-pressed") === "true");
+    expect(pressed()).toEqual([]);
+    expect(button("hue:areaEdit.spots.frontMiddle")).toHaveFocus();
+    fireEvent.click(button("hue:areaEdit.spots.frontMiddle"));
+    await waitFor(() => expect(placeBox("Lamp")).toHaveTextContent("hue:areaEdit.spots.frontMiddle"));
+    fireEvent.click(placeBox("Lamp"));
+    expect(pressed()).toEqual([button("hue:areaEdit.spots.frontMiddle")]);
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(placeBox("Lamp")).toHaveFocus());
+  });
+
+  it("dots no spot for another light that stands as the room has it", async () => {
+    await editing();
+    fireEvent.click(placeBox("Play"));
+    expect(button("hue:areaEdit.spots.frontMiddle")).not.toHaveAttribute("data-taken");
+  });
+
   it("says why a light cannot blink, and still takes its place", async () => {
     await firstArea({ identifyLights: async () => ({ code: "HUE_IDENTIFY_BLOCKED_STREAMING", message: "", details: null }) });
     fireEvent.click(placeBox("Play"));
