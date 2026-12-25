@@ -337,6 +337,8 @@ impl Watch {
                 let id = light.id.clone();
                 Some(match wrong_with(light)? {
                     Wrong::Says(word) => What::Light { id, word },
+                    // Nothing broke, unless a press has just failed for it.
+                    Wrong::Leds if self.standing != Standing::Rest => return None,
                     Wrong::Leds => What::Leds(Some(id)),
                 })
             })
@@ -375,16 +377,22 @@ impl Watch {
                 fault: false,
             });
         }
-        let what = self.not_set_up(around)?;
+        let what = self.not_set_up(now, around)?;
         Some(Said { what, fault: false })
     }
 
-    /// Why every mode is grey while nothing runs.
-    fn not_set_up(&self, around: &Around) -> Option<What> {
-        if self.standing == Standing::Runs || !around.idle {
+    /// Why every mode is grey while nothing runs, or why what runs leaves a light out.
+    fn not_set_up(&self, now: Instant, around: &Around) -> Option<What> {
+        let lights = around.lights?;
+        let needs_leds = |light: &&LightRow| wrong_with(light) == Some(Wrong::Leds);
+        if self.standing == Standing::Runs {
+            let mut left_out = lights.iter().filter(needs_leds);
+            let light = left_out.find(|light| self.concerns(now, light))?;
+            return Some(What::Leds(Some(light.id.clone())));
+        }
+        if !around.idle {
             return None;
         }
-        let lights = around.lights?;
         let with_a_device = |light: &&LightRow| light.reason != Some(LightReason::NoDevice);
         if lights.iter().filter(with_a_device).count() == 0 {
             // One that was connected takes over the layout that waits for it.
@@ -394,10 +402,8 @@ impl Watch {
                 true => (!laid_out).then_some(What::Leds(None)),
             };
         }
-        let needs_leds = lights
-            .iter()
-            .find(|light| wrong_with(light) == Some(Wrong::Leds))?;
-        Some(What::Leds(Some(needs_leds.id.clone())))
+        let light = lights.iter().find(needs_leds)?;
+        Some(What::Leds(Some(light.id.clone())))
     }
 
     /// Whether any light gets light, by the list and by what the screen gives. Worked out before `says` is

@@ -86,8 +86,10 @@ tooltip go with it.
   asked for, and the line is true.
 - *A screen that is off is waited for, not a fault*: the line says so and leads to choosing another, the icon is
   hollow, and there is no dot. Neither is there one for "LED setup needed" and "No light connected", which only
-  say why every mode is grey while nothing runs. A new strip that is not saved has no row, so the page's word
-  that there is a light (`previewAvailable`) keeps the second one away.
+  say why every mode is grey while nothing runs, or why the strip stays out of the mode that does: nothing broke,
+  so it is not counted with what did either. Only a press that has just failed for it brings the dot. A new strip
+  that is not saved has no row, so the page's word that there is a light (`previewAvailable`) keeps the second
+  one away.
 - *A launch that lights nothing for want of a strip says nothing here*, as it says nothing anywhere: nobody chose
   just now. One that gave Hue up, or never saw the screen, is said, since the window has a notice for it too.
   So is a strip that did not come back after a lock or a sleep, once the wait for it is over: the lights are off

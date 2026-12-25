@@ -464,6 +464,34 @@ fn what_is_not_set_up_is_said_while_nothing_runs() {
     assert_eq!(tray.line(), None);
 }
 
+/// It is left out of what runs, and nothing broke: the line says so, and the dot is for what did.
+#[test]
+fn a_strip_without_its_leds_beside_a_light_that_is_lit_is_no_fault() {
+    let mut no_leds = strip(LightState::Blocked);
+    no_leds.reason = Some(LightReason::SetZoneCount);
+    let mut tray = Tray::running(&[no_leds.clone(), hue(LightState::Lit)]);
+    assert_eq!(tray.after(9 * SECOND).line(), None);
+    tray.after(SECOND);
+    assert_eq!(tray.line(), Some(What::Leds(Some("strip".into()))));
+    assert!(!tray.dot() && tray.lit());
+
+    // Nor is it counted with what is one.
+    tray.lights_are(&[no_leds.clone(), hue(LightState::Silent)]);
+    assert_eq!(
+        tray.after(10 * SECOND).line(),
+        says("hue", Word::NotConnected)
+    );
+    assert!(tray.dot());
+
+    // A picture that is still tried for is not told because of it.
+    let mut tray = Tray::running(&[no_leds, hue(LightState::Lit)]);
+    tray.after(MINUTE);
+    tray.screen_is(Screen::Stopped { given_up: false });
+    tray.after(MINUTE);
+    assert_eq!(tray.line(), Some(What::CaptureStopped));
+    assert_eq!(tray.messages, 0);
+}
+
 /// Connected and not saved yet: the page alone knows of it.
 #[test]
 fn a_new_strip_leads_to_its_leds_and_not_to_adding_a_light() {
