@@ -139,6 +139,7 @@ fn a_lock_under_an_apps_light_over_off_hands_the_lights_back_too() {
     });
     wait_until("Hue stays on", || !rig.hue.streaming());
     assert!(strip_is_dark(&rig));
+    rig.wait_for_rest();
 
     away_changes(&rig, false);
     wait_until("the app's light never came back", || {
@@ -180,6 +181,7 @@ fn a_wled_device_is_let_go_of_without_being_switched_off() {
             wait_until("the lights stay on", || {
                 running(rig) == LightingModeKind::Off
             });
+            rig.wait_for_rest();
             away_changes(rig, false);
             wait_until("it never came back", || {
                 running(rig) != LightingModeKind::Off
