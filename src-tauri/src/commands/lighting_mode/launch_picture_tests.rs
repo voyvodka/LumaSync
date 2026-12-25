@@ -10,7 +10,7 @@ use tauri::Manager;
 use super::gone_output_tests::wait_until;
 use super::outputs::apply_outputs_with;
 use super::picture_press_tests::{
-    given_back, in_the_queue, play, start, strip_is_dark, with_preview,
+    given_back, play, start, strip_is_dark, wait_in_the_queue, with_preview,
 };
 use super::scene_level_tests::{
     at_login, boot, colour, levels, night_from_the_tray, saved_ambilight, snapshot, NIGHT, YOURS,
@@ -80,7 +80,7 @@ fn a_carried_scene_is_not_lost_to_a_picture_pressed_while_it_starts() {
         rig.hue.starts_entered() == 1
     });
     let picture = spawn(start(&rig, SceneKind::Spiral));
-    in_the_queue();
+    wait_in_the_queue(&rig, 1);
     let before = snapshot(&rig).revision;
     let handle = rig.handle();
     let launch = spawn(async move { apply_outputs_with(&handle, boot()).await });

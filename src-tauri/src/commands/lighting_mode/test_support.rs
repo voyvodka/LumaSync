@@ -300,6 +300,8 @@ pub(crate) struct FakeHue {
     log: Arc<EventLog>,
     live: Arc<HueOutputLive>,
     active: AtomicBool,
+    /// Bringing the session back by itself: a start finds it, whatever is scripted.
+    reconnecting: AtomicBool,
     starts: Mutex<VecDeque<(&'static str, Option<&'static str>)>>,
     /// The area each start asked for, in order.
     start_areas: Mutex<Vec<String>>,
@@ -326,6 +328,7 @@ impl FakeHue {
             log,
             live: HueOutputLive::new(),
             active: AtomicBool::new(false),
+            reconnecting: AtomicBool::new(false),
             starts: Mutex::default(),
             start_areas: Mutex::default(),
             live_area: Mutex::default(),
@@ -439,6 +442,12 @@ impl FakeHue {
         self.live.publish(None);
     }
 
+    /// `stream_drops`, with the runtime at work on the next one, until a stop or a restart ends it.
+    pub(crate) fn starts_to_reconnect(&self) {
+        self.stream_drops();
+        self.reconnecting.store(true, Ordering::SeqCst);
+    }
+
     /// The stream is over for good, and the runtime with it.
     pub(crate) fn stream_ends(&self) {
         self.live.publish(None);
@@ -542,6 +551,10 @@ impl HueDriver for FakeHue {
         self.unwanted.lock().unwrap().replace(unwanted);
         Box::pin(async move {
             self.log.record("hue:start");
+            if self.reconnecting.load(Ordering::SeqCst) {
+                let code = "HUE_START_NOOP_ALREADY_ACTIVE";
+                return Self::result(HueRuntimeState::Reconnecting, code, None, true);
+            }
             self.bring_up(request).await
         })
     }
@@ -557,6 +570,7 @@ impl HueDriver for FakeHue {
         Box::pin(async move {
             self.log.record("hue:restart");
             let lights_owed = self.runtime_active();
+            self.reconnecting.store(false, Ordering::SeqCst);
             self.live.publish(None);
             self.live_area.lock().unwrap().take();
             let result = self.bring_up(request).await;
@@ -588,6 +602,7 @@ impl HueDriver for FakeHue {
                 .unwrap()
                 .pop_front()
                 .unwrap_or("HUE_STREAM_STOPPED");
+            self.reconnecting.store(false, Ordering::SeqCst);
             self.live.publish(None);
             self.live_area.lock().unwrap().take();
             self.active.store(false, Ordering::SeqCst);

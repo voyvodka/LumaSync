@@ -1,6 +1,7 @@
 //! Callers other than the user's own choice: away edges, settings saves,
 //! the tray menu and a Hue release.
 
+use super::super::runtime::later;
 use super::*;
 use crate::commands::preview::{choice_answered, choice_pressed, PreviewSessionState};
 
@@ -249,8 +250,9 @@ pub(crate) fn tray_request(kind: LightingModeKind) -> ApplyOutputsRequest {
 /// window to read a reply, so the main window raises it.
 pub fn run_tray_lighting<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKind) {
     note_tray_press(app);
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
+    let of = app.clone();
+    later(app, async move {
+        let app = of;
         match apply_outputs_with(&app, tray_request(kind)).await {
             Ok(result) => info!("[outputs] tray {kind:?}: {}", result.status.code),
             Err(error) => warn!("[outputs] tray {kind:?} failed: {error}"),
@@ -261,8 +263,9 @@ pub fn run_tray_lighting<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKind)
 /// The running mode's own item: no choice, as its button in the main window is none, unless the
 /// mode's worker is dead and this is how it is started again, or a picture only interrupted the mode.
 pub fn rerun_tray_lighting<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKind) {
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
+    let of = app.clone();
+    later(app, async move {
+        let app = of;
         let gone = blocking(&app, |app| {
             Ok(picture_takes_lights(app) || worker_dead(app)?)
         });
@@ -387,8 +390,9 @@ fn save_smoothing<R: Runtime>(
 
 pub(crate) fn play_scene_from_tray<R: Runtime>(app: &AppHandle<R>, play: TrayPlay) {
     let press = note_tray_press(app);
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
+    let of = app.clone();
+    later(app, async move {
+        let app = of;
         match play_from_tray(&app, press, play).await {
             Ok(Some(status)) => info!("[outputs] tray scene: {}", status.code),
             Ok(None) => info!("[outputs] tray scene: overtaken by a newer choice"),
@@ -460,8 +464,9 @@ pub(crate) async fn dim_from_tray<R: Runtime>(
 }
 
 pub fn set_tray_brightness<R: Runtime>(app: &AppHandle<R>, brightness: f32) {
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
+    let of = app.clone();
+    later(app, async move {
+        let app = of;
         match dim_from_tray(&app, brightness).await {
             Ok(Some(status)) => info!("[outputs] tray brightness: {}", status.code),
             Ok(None) => {}

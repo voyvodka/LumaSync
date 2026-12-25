@@ -1631,7 +1631,7 @@ pub(super) async fn run_ticketed<R: Runtime>(
     kind: TxKind,
 ) -> Result<ApplyOutputsResult, String> {
     let state = app.state::<LightingRuntimeState>();
-    let _turn = state.transitions.lock().await;
+    let _turn = state.take_turn().await;
     let mut transaction = Transaction::new(app, ticket, kind);
     if transaction.superseded() {
         return Ok(transaction.finish(Ending::Superseded));

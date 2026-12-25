@@ -1507,6 +1507,7 @@ pub(crate) fn follow_lost_ports<R: tauri::Runtime>(
     lost: &[String],
     strip_lost: bool,
 ) {
+    use super::lighting_mode::later;
     use super::lighting_mode::outputs::{drop_local_output, refresh_running_with, Gone};
     use tauri::Manager;
     let Some(lighting) = app.try_state::<super::lighting_mode::LightingRuntimeState>() else {
@@ -1525,16 +1526,16 @@ pub(crate) fn follow_lost_ports<R: tauri::Runtime>(
         }
     }
     if moves {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            if let Err(error) = refresh_running_with(&app).await {
+        let of = app.clone();
+        later(app, async move {
+            if let Err(error) = refresh_running_with(&of).await {
                 log::warn!("[serial-watch] the mode did not move onto what remains: {error}");
             }
         });
     } else if strip_lost && !left {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            if let Err(error) = drop_local_output(&app, Gone::Unplugged).await {
+        let of = app.clone();
+        later(app, async move {
+            if let Err(error) = drop_local_output(&of, Gone::Unplugged).await {
                 log::warn!("[serial-watch] the lighting did not let go of the strip: {error}");
             }
         });
