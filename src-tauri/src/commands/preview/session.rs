@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State};
 
+use super::bar::{self, Bar, PreviewBar};
 use super::exclusion;
 use super::feed::TwinFeed;
 use super::scene::SceneKind;
@@ -46,6 +47,7 @@ pub enum PreviewSession {
     #[serde(rename_all = "camelCase")]
     Live {
         display_id: String,
+        bar: PreviewBar,
         /// The twin is off screen while Ambilight captures, where nothing can
         /// keep it out of the capture.
         leds_held_for_capture: bool,
@@ -54,6 +56,7 @@ pub enum PreviewSession {
     #[serde(rename_all = "camelCase")]
     Scene {
         display_id: String,
+        bar: PreviewBar,
         leds_held_for_capture: bool,
         scene: SceneKind,
         /// The scene's own brightness, never saved.
@@ -85,7 +88,9 @@ pub struct HoldPreviewPayload {
 }
 
 struct OpenSession {
-    display_id: String,
+    /// The lit screen, as it was last seen.
+    display: DisplayInfoPayload,
+    bar: Bar,
     /// That display is not connected just now, so the twin is off the screen.
     display_gone: bool,
     twin_label: String,
@@ -125,11 +130,13 @@ pub(super) struct SceneTarget {
 
 impl OpenSession {
     fn wire(&self) -> PreviewSession {
-        let display_id = self.display_id.clone();
+        let display_id = self.display.id.clone();
+        let bar = self.bar.wire();
         let leds_held_for_capture = exclusion::twin_held_for_capture();
         match self.scene {
             Some(scene) => PreviewSession::Scene {
                 display_id,
+                bar,
                 leds_held_for_capture,
                 scene: scene.kind,
                 scene_brightness: scene.brightness,
@@ -137,6 +144,7 @@ impl OpenSession {
             },
             None => PreviewSession::Live {
                 display_id,
+                bar,
                 leds_held_for_capture,
             },
         }
@@ -158,6 +166,9 @@ struct Inner {
     idle: Option<IdleWindows>,
     /// The last scene's window, hidden for the next scene to reuse.
     idle_scene: Option<String>,
+    /// Counts the presses that start or stop a scene: the last one wins, also over a
+    /// start that is still waiting for its lights.
+    scene_presses: u64,
 }
 
 impl Inner {
@@ -224,6 +235,8 @@ pub struct PreviewSessionState {
     inner: Mutex<Inner>,
     twin_open: Arc<TwinGate>,
     pub(super) feed: TwinFeed,
+    /// Held while a scene's window is built.
+    pub(super) scene_build: tokio::sync::Mutex<()>,
 }
 
 impl Default for PreviewSessionState {
@@ -232,6 +245,7 @@ impl Default for PreviewSessionState {
             inner: Mutex::new(Inner::default()),
             twin_open: Arc::default(),
             feed: TwinFeed::default(),
+            scene_build: tokio::sync::Mutex::default(),
         }
     }
 }
@@ -252,7 +266,7 @@ impl PreviewSessionState {
     /// The display of the session, or of the one being opened.
     pub(super) fn display_id(&self) -> Option<String> {
         let inner = self.inner.lock().ok()?;
-        let open = inner.open.as_ref().map(|open| &open.display_id);
+        let open = inner.open.as_ref().map(|open| &open.display.id);
         open.or(inner.opening_twin.as_ref().map(|twin| &twin.display_id))
             .cloned()
     }
@@ -293,6 +307,37 @@ impl PreviewSessionState {
         }
     }
 
+    /// The bar's window, what is known of it and the screen it is on.
+    pub(super) fn bar_and_display(&self) -> Option<(String, Bar, DisplayInfoPayload)> {
+        let inner = self.inner.lock().ok()?;
+        let open = inner.open.as_ref()?;
+        Some((open.popup_label.clone(), open.bar, open.display.clone()))
+    }
+
+    pub(super) fn with_bar<T>(&self, change: impl FnOnce(&mut Bar) -> T) -> Option<T> {
+        let mut inner = self.inner.lock().ok()?;
+        inner.open.as_mut().map(|open| change(&mut open.bar))
+    }
+
+    /// Whether the bar changed. It never shrinks while a scene plays.
+    pub(super) fn set_bar_open(&self, wanted: bool) -> bool {
+        self.inner.lock().is_ok_and(|mut inner| {
+            inner.open.as_mut().is_some_and(|session| {
+                let plays = session.scene_label.is_some();
+                session.bar.set_open(wanted || plays)
+            })
+        })
+    }
+
+    /// The user's move of the bar in window `label`, counted; `None` for one of ours.
+    pub(super) fn note_bar_moved(&self, label: &str, at: (i32, i32)) -> Option<u64> {
+        let mut inner = self.inner.lock().ok()?;
+        let open = inner.open.as_mut()?;
+        (open.popup_label == label)
+            .then(|| open.bar.moved_to(at))
+            .flatten()
+    }
+
     /// Open, or on its way.
     pub(crate) fn is_on(&self) -> bool {
         let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -303,6 +348,8 @@ impl PreviewSessionState {
     fn hold(&self, held: bool) -> Result<(PreviewSession, bool), String> {
         let mut inner = self.lock()?;
         inner.held = held;
+        // A scene on its way is not to come up over LED Setup.
+        inner.scene_presses += u64::from(held);
         Ok(match inner.open.as_ref() {
             Some(open) => (open.wire(), held && open.scene_label.is_some()),
             None => (PreviewSession::Closed, false),
@@ -318,7 +365,11 @@ impl PreviewSessionState {
 
     /// The displays changed: where the open session's twin goes, and what becomes of its scene.
     /// `None` with no session open.
-    fn follow(&self, seen: &DisplaySnapshot) -> Option<Followed> {
+    fn follow(
+        &self,
+        seen: &DisplaySnapshot,
+        follow_bar: impl FnOnce(&mut Bar, &DisplayInfoPayload, bool),
+    ) -> Option<Followed> {
         let mut inner = self.inner.lock().ok()?;
         let open = inner.open.as_mut()?;
         let connected = |id: &str| seen.displays.iter().find(|display| display.id == id);
@@ -328,14 +379,15 @@ impl PreviewSessionState {
             .display_id
             .as_deref()
             .and_then(connected)
-            .or_else(|| connected(&open.display_id))
+            .or_else(|| connected(&open.display.id))
             .cloned();
         let moved = display
             .as_ref()
-            .is_none_or(|display| display.id != open.display_id);
+            .is_none_or(|display| display.id != open.display.id);
         open.display_gone = display.is_none();
         if let Some(display) = &display {
-            open.display_id.clone_from(&display.id);
+            open.display.clone_from(display);
+            follow_bar(&mut open.bar, display, moved);
         }
         Some(Followed {
             twin_label: open.twin_label.clone(),
@@ -353,11 +405,23 @@ impl PreviewSessionState {
     pub(super) fn scene_target(&self) -> Result<Option<SceneTarget>, String> {
         let inner = self.lock()?;
         Ok(inner.open.as_ref().map(|open| SceneTarget {
-            display_id: open.display_id.clone(),
+            display_id: open.display.id.clone(),
             scene_label: open.scene_label.clone(),
             over_scene: inner.shown_labels(),
             session: open.wire(),
         }))
+    }
+
+    pub(super) fn press_scene(&self) -> Result<u64, String> {
+        let mut inner = self.lock()?;
+        inner.scene_presses += 1;
+        Ok(inner.scene_presses)
+    }
+
+    pub(super) fn is_last_press(&self, press: u64) -> bool {
+        self.inner
+            .lock()
+            .is_ok_and(|inner| inner.scene_presses == press)
     }
 
     /// Records the scene window just built. `false` when the session ended
@@ -368,6 +432,7 @@ impl PreviewSessionState {
             return Ok(false);
         };
         open.scene_label = Some(label.to_string());
+        open.bar.set_open(true);
         Ok(true)
     }
 
@@ -539,7 +604,8 @@ impl PreviewSessionState {
     #[cfg(test)]
     pub(crate) fn open_for_test(&self, display_id: &str, twin_label: &str, popup_label: &str) {
         let _ = self.commit(OpenSession {
-            display_id: display_id.into(),
+            display: test_display(display_id),
+            bar: Bar::for_test(),
             display_gone: false,
             twin_label: twin_label.into(),
             popup_label: popup_label.into(),
@@ -583,6 +649,21 @@ impl PreviewSessionState {
     #[cfg(test)]
     pub(crate) fn close_for_test(&self) {
         let _ = self.take();
+    }
+}
+
+#[cfg(test)]
+fn test_display(id: &str) -> DisplayInfoPayload {
+    DisplayInfoPayload {
+        id: id.into(),
+        label: String::new(),
+        built_in: false,
+        width: 1920,
+        height: 1080,
+        x: 0,
+        y: 0,
+        scale_factor: 1.0,
+        is_primary: true,
     }
 }
 
@@ -695,12 +776,13 @@ fn reuse_idle<R: Runtime>(
     app: &AppHandle<R>,
     idle: &IdleWindows,
     display: &DisplayInfoPayload,
+    bar: &Bar,
 ) -> bool {
     let twin = app.get_webview_window(&idle.twin_label);
     let popup = app.get_webview_window(&idle.popup_label);
     let reused = match (&twin, &popup) {
         (Some(twin), Some(popup)) => reuse_on_display(twin, display)
-            .and_then(|()| reuse_popup(popup))
+            .and_then(|()| reuse_popup(app, popup, display, bar))
             .map_err(|reason| log::warn!("[preview] kept windows not reused: {reason}"))
             .is_ok(),
         _ => false,
@@ -843,6 +925,8 @@ fn open_preview_now<R: Runtime>(
     // Before any preview window exists, so none is ever in a frame.
     exclusion::session_opening(&app);
     let return_to = app_in_front();
+    // Opened over another program, the bar comes small.
+    let bar = Bar::on(&app, &display, bar::main_in_front(&app));
     // Opened over another app the app is not active, so the switch moves no
     // one; opened from inside, it waits for `on_other_app_activated`.
     let floating = return_to.is_some();
@@ -852,7 +936,7 @@ fn open_preview_now<R: Runtime>(
     let reused = state
         .take_idle()
         .inspect(|idle| state.expect_twin(&idle.twin_label, &display.id))
-        .filter(|idle| reuse_idle(&app, idle, &display));
+        .filter(|idle| reuse_idle(&app, idle, &display, &bar));
     let (twin_label, popup_label) = match reused {
         Some(idle) => (idle.twin_label, idle.popup_label),
         None => {
@@ -867,7 +951,7 @@ fn open_preview_now<R: Runtime>(
                 ));
             }
             let popup_label = next_popup_label();
-            if let Err(reason) = build_popup(&app, &popup_label) {
+            if let Err(reason) = build_popup(&app, &popup_label, &display, &bar) {
                 let mut failures = Vec::new();
                 destroy(&app, &twin_label, &mut failures);
                 undo_open(&app, return_to);
@@ -886,7 +970,8 @@ fn open_preview_now<R: Runtime>(
         &app,
         &state,
         OpenSession {
-            display_id: display.id,
+            display,
+            bar,
             display_gone: false,
             twin_label,
             popup_label,
@@ -911,6 +996,7 @@ fn land_open<R: Runtime>(
         Ok((_, true)) => end_session(app),
         Ok((session, false)) => {
             exclusion::session_opened(app);
+            bar::put_in_place(app);
             if focus {
                 focus_popup(app, &popup_label);
             }
@@ -929,10 +1015,9 @@ fn land_open<R: Runtime>(
 /// The displays changed: the twin goes to the one the light comes from, or off the screen where there
 /// is none, and a scene ends with its display.
 pub(crate) fn follow_displays<R: Runtime>(app: &AppHandle<R>, seen: &DisplaySnapshot) {
-    let Some(followed) = app
-        .try_state::<PreviewSessionState>()
-        .and_then(|state| state.follow(seen))
-    else {
+    let Some(followed) = app.try_state::<PreviewSessionState>().and_then(|state| {
+        state.follow(seen, |bar, display, moved| bar.follow(app, display, moved))
+    }) else {
         return;
     };
     let mut placed = vec![followed.twin_label];
@@ -952,6 +1037,7 @@ pub(crate) fn follow_displays<R: Runtime>(app: &AppHandle<R>, seen: &DisplaySnap
                     log::warn!("[preview] {label} did not follow its display: {error}");
                 }
             }
+            bar::put_in_place(&handle);
         });
         if let Err(error) = posted {
             log::warn!("[preview] the twin cannot follow its display: {error}");
@@ -1381,7 +1467,8 @@ mod tests {
             app.handle(),
             &state,
             OpenSession {
-                display_id: "a".into(),
+                display: test_display("a"),
+                bar: Bar::for_test(),
                 display_gone: false,
                 twin_label: "led-twin-overlay-8".into(),
                 popup_label: "led-control-popup-8".into(),
@@ -1434,11 +1521,18 @@ mod tests {
     fn the_twin_follows_the_light_and_leaves_with_its_display() {
         let state = PreviewSessionState::default();
         let both = [("tv", 3840), ("desk", 1920)];
-        assert!(state.follow(&seen(&both, Some("tv"))).is_none(), "closed");
+        assert!(
+            state
+                .follow(&seen(&both, Some("tv")), |_, _, _| {})
+                .is_none(),
+            "closed"
+        );
         state.open_for_test("tv", "led-twin-overlay-3", "led-control-popup-3");
         let hidden = || state.windows_off_screen().expect("open").off;
         let goes_to = |seen: DisplaySnapshot| {
-            let followed = state.follow(&seen).expect("a session is open");
+            let followed = state
+                .follow(&seen, |_, _, _| {})
+                .expect("a session is open");
             followed.display.map(|display| (display.id, display.width))
         };
 
@@ -1465,11 +1559,51 @@ mod tests {
         state.play_scene_for_test(SceneKind::Spiral, 1.0, false);
         let scene = |light| {
             let displays = [("tv", 3840), ("desk", 1920)];
-            state.follow(&seen(&displays, light)).and_then(|f| f.scene)
+            state
+                .follow(&seen(&displays, light), |_, _, _| {})
+                .and_then(|f| f.scene)
         };
         assert!(matches!(scene(Some("tv")), Some(SceneFollows::Stays(_))));
         assert!(matches!(scene(None), Some(SceneFollows::Stays(_))));
         assert!(matches!(scene(Some("desk")), Some(SceneFollows::Ends)));
+    }
+
+    /// Never while a scene plays: its way out would shrink with it.
+    #[test]
+    fn the_bar_shrinks_only_with_no_scene_playing() {
+        let state = PreviewSessionState::default();
+        assert!(!state.set_bar_open(false), "closed");
+        state.open_for_test("a", "led-twin-overlay-3", "led-control-popup-3");
+        assert!(state.set_bar_open(false));
+        assert!(!state.set_bar_open(false), "small already");
+        assert!(state.adopt_scene_window("led-preview-scene-3").unwrap());
+        assert_eq!(state.with_bar(|bar| bar.open), Some(true));
+        assert!(!state.set_bar_open(false));
+        let _ = state.clear_scene();
+        assert!(state.set_bar_open(false));
+    }
+
+    #[test]
+    fn only_the_sessions_own_bar_is_dragged() {
+        let state = PreviewSessionState::default();
+        state.open_for_test("a", "led-twin-overlay-3", "led-control-popup-3");
+        assert_eq!(state.note_bar_moved("led-control-popup-2", (5, 5)), None);
+        assert_eq!(state.note_bar_moved("led-twin-overlay-3", (5, 5)), None);
+        assert_eq!(state.note_bar_moved("led-control-popup-3", (5, 5)), Some(1));
+    }
+
+    /// A stop, another scene or LED Setup while a scene is still on its way.
+    #[test]
+    fn the_last_press_wins_over_a_start_on_its_way() {
+        let state = PreviewSessionState::default();
+        let first = state.press_scene().unwrap();
+        assert!(state.is_last_press(first));
+        let second = state.press_scene().unwrap();
+        assert!(!state.is_last_press(first));
+        state.hold(false).unwrap();
+        assert!(state.is_last_press(second));
+        state.hold(true).unwrap();
+        assert!(!state.is_last_press(second));
     }
 
     /// Closing hands focus to the app the user went to last, and only the
@@ -1532,12 +1666,14 @@ mod tests {
         assert_eq!(
             serde_json::to_value(PreviewSession::Live {
                 display_id: "a".into(),
+                bar: Bar::for_test().wire(),
                 leds_held_for_capture: false,
             })
             .unwrap(),
             serde_json::json!({
                 "state": "live",
                 "displayId": "a",
+                "bar": { "open": true, "opensUp": false, "side": "center", "narrow": false },
                 "ledsHeldForCapture": false
             })
         );

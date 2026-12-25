@@ -156,14 +156,50 @@ pub(crate) fn raise_over_others<R: Runtime>(window: &WebviewWindow<R>) {
         .and_then(|()| window.set_always_on_top(true));
 }
 
+/// Moves and sizes the window in one step, in physical pixels, so nothing is drawn
+/// between the two.
+#[cfg(windows)]
+pub(crate) fn place_in_one_step<R: Runtime>(
+    window: &WebviewWindow<R>,
+    at: (i32, i32),
+    size: (u32, u32),
+) {
+    native::place(window, at, (size.0 as i32, size.1 as i32));
+}
+
+/// The window is the one the user is in. Asked of the system on Windows, where the page holds the
+/// focus and the window library's own answer follows it a step behind.
+pub(crate) fn in_front<R: Runtime>(window: &WebviewWindow<R>) -> bool {
+    #[cfg(windows)]
+    return native::is_foreground(window);
+    #[cfg(not(windows))]
+    window.is_focused().unwrap_or(false)
+}
+
+/// A mouse button is held, so a window that rests is still being dragged. `false` where it cannot
+/// be asked.
+pub(crate) fn a_button_is_down() -> bool {
+    #[cfg(windows)]
+    return native::a_button_is_down();
+    #[cfg(target_os = "macos")]
+    return crate::macos_window::a_button_is_down();
+    #[cfg(not(any(windows, target_os = "macos")))]
+    false
+}
+
 #[cfg(windows)]
 mod native {
+    use std::ptr::null_mut;
+
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use tauri::{Runtime, WebviewWindow};
     use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON,
+    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-        SWP_SHOWWINDOW, SW_HIDE,
+        GetForegroundWindow, SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE,
     };
 
     fn handle<R: Runtime>(window: &WebviewWindow<R>) -> Option<HWND> {
@@ -206,6 +242,44 @@ mod native {
         if let Some(hwnd) = handle(window) {
             // SAFETY: as above. The answer is whether it was visible.
             unsafe { ShowWindow(hwnd, SW_HIDE) };
+        }
+    }
+
+    pub(super) fn is_foreground<R: Runtime>(window: &WebviewWindow<R>) -> bool {
+        // SAFETY: no arguments; null while the focus changes hands.
+        let front = unsafe { GetForegroundWindow() };
+        !front.is_null() && handle(window) == Some(front)
+    }
+
+    /// The physical buttons, so whichever one a left-handed mouse drags with.
+    pub(super) fn a_button_is_down() -> bool {
+        // SAFETY: reads the key state only; the top bit is "down now".
+        let down = |key: u16| unsafe { GetAsyncKeyState(i32::from(key)) } < 0;
+        down(VK_LBUTTON) || down(VK_RBUTTON)
+    }
+
+    pub(super) fn place<R: Runtime>(window: &WebviewWindow<R>, at: (i32, i32), size: (i32, i32)) {
+        let Some(hwnd) = handle(window) else {
+            return;
+        };
+        // Twice: moved to a display of another scale, the window is sized for that one on the way.
+        for _ in 0..2 {
+            // SAFETY: as above.
+            let done = unsafe {
+                SetWindowPos(
+                    hwnd,
+                    null_mut(),
+                    at.0,
+                    at.1,
+                    size.0,
+                    size.1,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                )
+            };
+            if done == 0 {
+                log::warn!("[window-visibility] {} was not placed", window.label());
+                return;
+            }
         }
     }
 }

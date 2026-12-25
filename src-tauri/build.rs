@@ -42,6 +42,8 @@ const APP_COMMANDS: &[&str] = &[
     "close_preview",
     "get_preview_session",
     "hold_preview",
+    "fit_preview_bar",
+    "expand_preview_bar",
     "subscribe_twin_frames",
     "start_preview_scene",
     "stop_preview_scene",

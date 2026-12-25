@@ -27,7 +27,7 @@ describe("migrateV8ToV9 — the old LED preview's keys are dropped", () => {
 
   // Where the popup sat is the one thing the rebuilt preview still remembers.
   it("keeps the popup's place", () => {
-    const out = migrateShellState(v8State({ ledPreviewPopupCenterX: 640, ledPreviewPopupCenterY: 400 }));
+    const out = migrateShellState(v8State({ ledPreviewPopupCenterX: 640, ledPreviewPopupCenterY: 400 }), 9) as ShellState & Record<string, unknown>;
 
     expect(out.ledPreviewPopupCenterX).toBe(640);
     expect(out.ledPreviewPopupCenterY).toBe(400);

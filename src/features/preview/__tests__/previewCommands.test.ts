@@ -10,6 +10,8 @@ describe("PREVIEW_COMMANDS — Rust snake_case name regression", () => {
     ["CLOSE_PREVIEW", "close_preview"],
     ["GET_SESSION", "get_preview_session"],
     ["HOLD_PREVIEW", "hold_preview"],
+    ["FIT_BAR", "fit_preview_bar"],
+    ["EXPAND_BAR", "expand_preview_bar"],
     ["SUBSCRIBE_TWIN_FRAMES", "subscribe_twin_frames"],
     ["START_SCENE", "start_preview_scene"],
     ["STOP_SCENE", "stop_preview_scene"],

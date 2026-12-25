@@ -18,7 +18,7 @@ export interface LightingRuntimeMirror {
 /**
  * This window's copy of `LightingRuntimeSnapshot`: seeded by
  * `get_lighting_runtime`, then kept by `lighting://runtime-changed`. Every
- * window holds the same one, so the popup, the main window and the tray agree
+ * window holds the same one, so the main window and the tray agree
  * on what runs without asking each other. A snapshot older than the one held
  * is dropped — publishers can deliver out of order, and the seed can land
  * after the first event.

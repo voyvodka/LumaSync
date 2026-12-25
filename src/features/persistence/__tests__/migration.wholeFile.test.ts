@@ -48,9 +48,10 @@ function leaves(value: unknown, at = "", out = new Map<string, string>()): Map<s
 /** Every value an upgrade may drop or rewrite. Any other that differs is a setting the user lost. */
 const MAY_CHANGE = [
   /^schemaVersion$/,
-  // Read by nothing: steps 6 → 7, 8 → 9 and 9 → 10.
+  // Read by nothing: steps 6 → 7, 8 → 9, 9 → 10 and 12 → 13.
   /^(startupEnabled|roomMapVersion|lightingMode\.targets(\.\d+)?)$/,
   /^(ledPreviewPopupVisible|ledTwinEnabledTest|lastLedTestPattern|ledPreviewHintShown)$/,
+  /^(ledPreviewPopupCenter[XY]|hueOnboardingStep)$/,
   // Moved into the zones and the lights' positions, which the tests below follow.
   /^hueChannelRegionOverrides\./,
   /^roomMap\.hueZones\./,

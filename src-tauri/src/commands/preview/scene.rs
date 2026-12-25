@@ -1,9 +1,13 @@
-//! Test scenes: a full-screen window on the captured display, under the twin
-//! and the popup, playing a scene that Ambilight captures — the app's own
+//! Test scenes, the "pictures" of the bar: a full-screen window on the captured
+//! display, under the twin and the bar, playing a scene that Ambilight captures — the app's own
 //! stand-in for an Ambilight test video. A scene owns the lights while it
 //! plays and gives them back when it stops: the mode it interrupted returns
 //! with the settings as saved, and a user's mode change from anywhere ends the
 //! scene and wins.
+//!
+//! It covers everything, the app included, so it is never up without a way out
+//! that needs no other window: a press anywhere on it stops it. The bar, Escape in
+//! it, the app's card and the tray stop it as well.
 //!
 //! The window is built and shown before Ambilight starts. On macOS the capture
 //! leaves the whole app out during a session; the scene window is excepted,
@@ -19,7 +23,7 @@ use super::session::{
     PreviewSessionState, SceneSet, PREVIEW_DISPLAY_NOT_FOUND,
 };
 use super::windows::{
-    build_scene, next_scene_label, raise_over_scene, reuse_on_display, scene_window_number,
+    build_scene, next_scene_label, raise_in_order, reuse_on_display, scene_window_number,
 };
 use crate::commands::ambilight_capture;
 use crate::commands::displays::read_displays;
@@ -108,6 +112,8 @@ fn take_down_scene_blocking<R: Runtime>(app: &AppHandle<R>) -> PreviewSession {
     }
     ambilight_capture::set_capture_excepted_window(None);
     emit_session(app);
+    // Another program may be in front now that nothing holds the bar open.
+    super::bar::follow_front_later(app);
     session
 }
 
@@ -145,6 +151,99 @@ fn scene_start_failure(status: CommandStatus) -> (&'static str, &'static str, Op
     }
 }
 
+/// Another press came while this start was on its way; what it asks for is up to it.
+fn overtaken<R: Runtime>(app: &AppHandle<R>) -> PreviewSessionResult {
+    let session = app.state::<PreviewSessionState>().listeners_and_session().1;
+    answer(
+        session,
+        PREVIEW_SCENE_NOT_RUNNING,
+        "Another press came before the scene started.",
+    )
+}
+
+/// The scene's window up over the lit screen, with the twin and the bar over it.
+/// `Err` is the answer of a start that ends here. One start at a time, or two would
+/// each build a window and one of them would belong to nobody.
+async fn bring_scene_window<R: Runtime>(
+    app: &AppHandle<R>,
+    press: u64,
+) -> Result<Result<(), PreviewSessionResult>, String> {
+    let state = app.state::<PreviewSessionState>();
+    let _building = state.scene_build.lock().await;
+    if !state.is_last_press(press) {
+        return Ok(Err(overtaken(app)));
+    }
+    let Some(target) = state.scene_target()? else {
+        return Ok(Err(not_open()));
+    };
+    if let Some(label) = target.scene_label {
+        // The next one in place: whatever came up over it since goes under it again.
+        let mut order = target.over_scene;
+        order.insert(0, label);
+        let handle = app.clone();
+        if let Err(error) = app.run_on_main_thread(move || raise_in_order(&handle, &order)) {
+            log::warn!("[preview] the scene was not raised: {error}");
+        }
+        return Ok(Ok(()));
+    }
+    let displays = read_displays(app).unwrap_or_default();
+    let Some(display) = displays.into_iter().find(|d| d.id == target.display_id) else {
+        return Ok(Err(refusal(
+            target.session,
+            PREVIEW_DISPLAY_NOT_FOUND,
+            "The display the preview is on is gone.",
+            Some(target.display_id),
+        )));
+    };
+    let idle = state.take_idle_scene();
+    let reused = idle.clone();
+    let mut over_scene = target.over_scene;
+    // The kept window when it is still there; a fresh label otherwise, since
+    // a label stays reserved until its destroy completes.
+    let built = on_main(app, move |app| {
+        let built = match idle.and_then(|label| app.get_webview_window(&label)) {
+            Some(window) => reuse_on_display(&window, &display)
+                .map(|()| (window.label().to_string(), scene_window_number(&window))),
+            None => {
+                let label = next_scene_label();
+                build_scene(app, &label, &display).map(|(_, number)| (label, number))
+            }
+        };
+        if let Ok((label, _)) = &built {
+            over_scene.insert(0, label.clone());
+            raise_in_order(app, &over_scene);
+        }
+        built
+    })
+    .await
+    .and_then(|built| built);
+    let (label, number) = match built {
+        Ok(built) => built,
+        Err(reason) => {
+            if let Some(label) = reused {
+                park_scene_window(app, &state, label);
+            }
+            return Ok(Err(refusal(
+                target.session,
+                PREVIEW_SCENE_START_FAILED,
+                "The scene window could not be opened.",
+                Some(reason),
+            )));
+        }
+    };
+    if !state.adopt_scene_window(&label)? {
+        park_scene_window(app, &state, label);
+        return Ok(Err(not_open()));
+    }
+    // A stop that came meanwhile found no window to take down.
+    if !state.is_last_press(press) {
+        take_down_scene(app).await;
+        return Ok(Err(overtaken(app)));
+    }
+    except_from_exclusion(number).await;
+    Ok(Ok(()))
+}
+
 /// Play `kind`: the scene window over the captured display, then Ambilight on
 /// the user's settings for it. With a scene already playing it switches in
 /// place, keeping the mode the first one interrupted.
@@ -154,6 +253,7 @@ pub async fn start_preview_scene<R: Runtime>(
     payload: StartPreviewScenePayload,
 ) -> Result<PreviewSessionResult, String> {
     let state = app.state::<PreviewSessionState>();
+    let press = state.press_scene()?;
     let Some(target) = state.scene_target()? else {
         return Ok(not_open());
     };
@@ -165,57 +265,8 @@ pub async fn start_preview_scene<R: Runtime>(
             None,
         ));
     }
-
-    if target.scene_label.is_none() {
-        let displays = read_displays(&app).unwrap_or_default();
-        let Some(display) = displays.into_iter().find(|d| d.id == target.display_id) else {
-            return Ok(refusal(
-                target.session,
-                PREVIEW_DISPLAY_NOT_FOUND,
-                "The display the preview is on is gone.",
-                Some(target.display_id),
-            ));
-        };
-        let idle = state.take_idle_scene();
-        let reused = idle.clone();
-        let over_scene = target.over_scene.clone();
-        // The kept window when it is still there; a fresh label otherwise, since
-        // a label stays reserved until its destroy completes.
-        let built = on_main(&app, move |app| {
-            let built = match idle.and_then(|label| app.get_webview_window(&label)) {
-                Some(window) => reuse_on_display(&window, &display)
-                    .map(|()| (window.label().to_string(), scene_window_number(&window))),
-                None => {
-                    let label = next_scene_label();
-                    build_scene(app, &label, &display).map(|(_, number)| (label, number))
-                }
-            };
-            if built.is_ok() {
-                raise_over_scene(app, &over_scene);
-            }
-            built
-        })
-        .await
-        .and_then(|built| built);
-        let (label, number) = match built {
-            Ok(built) => built,
-            Err(reason) => {
-                if let Some(label) = reused {
-                    park_scene_window(&app, &state, label);
-                }
-                return Ok(refusal(
-                    target.session,
-                    PREVIEW_SCENE_START_FAILED,
-                    "The scene window could not be opened.",
-                    Some(reason),
-                ));
-            }
-        };
-        if !state.adopt_scene_window(&label)? {
-            park_scene_window(&app, &state, label);
-            return Ok(not_open());
-        }
-        except_from_exclusion(number).await;
+    if let Err(answered) = bring_scene_window(&app, press).await? {
+        return Ok(answered);
     }
 
     // Past here a window is up: no way out may leave it over the display.
@@ -236,7 +287,11 @@ pub async fn start_preview_scene<R: Runtime>(
                     emit_session(&app);
                     Ok(answer(session, PREVIEW_SCENE_STARTED, "Scene started."))
                 }
+                // Its window went while its lights came up. A mode change took both, and
+                // then there is no scene to stop; a stop of the scene can have come
+                // before the lights were there to give back.
                 SceneSet::Superseded(session) => {
+                    stop_scene_queued(app.clone()).await?;
                     emit_session(&app);
                     Ok(answer(
                         session,
@@ -274,13 +329,16 @@ pub async fn start_preview_scene<R: Runtime>(
     Ok(refusal(session, code, message, details))
 }
 
-/// Stop the scene: the mode it interrupted comes back, then its window goes.
+/// Stop the scene: its window goes at once, and the mode it interrupted comes back
+/// in its turn. The other way round, a change of the lights that waits on a slow
+/// bridge kept the picture over the screen for as long.
 #[tauri::command]
 pub async fn stop_preview_scene<R: Runtime>(
     app: AppHandle<R>,
 ) -> Result<PreviewSessionResult, String> {
-    let restore = stop_scene_queued(app.clone()).await;
+    app.state::<PreviewSessionState>().press_scene()?;
     let session = take_down_scene(&app).await;
+    let restore = stop_scene_queued(app.clone()).await;
     Ok(match restore? {
         SceneRestore::Restored => answer(session, PREVIEW_SCENE_STOPPED, "Scene stopped."),
         SceneRestore::Off(status) => refusal(

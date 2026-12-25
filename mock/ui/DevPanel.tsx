@@ -27,6 +27,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { OFFERED_CODES } from "../handlers/codes";
+import { getMockPreviewBar, setMockPreviewBar } from "../handlers/windowless";
 import {
   TWIN_FRAME_INTERVAL_MS,
   SHELL_EVENTS,
@@ -1313,6 +1314,29 @@ export function DevPanel({ onReloadApp }: PanelProps) {
               <div style={{ color: FAINT, fontSize: 9, lineHeight: 1.35, marginTop: 4 }}>
                 There is no tray in a browser tab and none of these has an `invoke` behind it, so
                 this is the only place the tray handlers can be reached outside a packaged build.
+              </div>
+            </Ctl>
+
+            <Ctl
+              label="The preview's bar"
+              keywords="preview bar small open screen drag led on screen"
+              reach="live"
+              query={q}
+            >
+              <div style={{ display: "grid", gap: 4 }}>
+                <button type="button" style={{ ...btn, width: "100%", textAlign: "left" }} onClick={() => setMockPreviewBar({ open: !getMockPreviewBar().open })}>
+                  Another program in front, or LumaSync again
+                </button>
+                <button type="button" style={{ ...btn, width: "100%", textAlign: "left" }} onClick={() => setMockPreviewBar({ opensUp: !getMockPreviewBar().opensUp })}>
+                  Other half of the screen
+                </button>
+                <button type="button" style={{ ...btn, width: "100%", textAlign: "left" }} onClick={() => setMockPreviewBar({ narrow: !getMockPreviewBar().narrow })}>
+                  Narrow screen, or wide again
+                </button>
+              </div>
+              <div style={{ color: FAINT, fontSize: 9, lineHeight: 1.35, marginTop: 4 }}>
+                Open the bar with ?window=led-control-popup-0. Rust decides these from the window in
+                front and the place it was dragged to.
               </div>
             </Ctl>
 

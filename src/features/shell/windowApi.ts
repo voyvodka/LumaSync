@@ -1,5 +1,5 @@
 /** Bridge to the Tauri window that hosts the calling webview — the main window,
- * or the LED control popup when called from there. */
+ * or the preview's bar when called from there. */
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -43,18 +43,7 @@ export function onCurrentWindowResized(handler: () => void): Promise<UnlistenFn>
   return getCurrentWindow().onResized(handler);
 }
 
-export function onCurrentWindowMoved(handler: () => void): Promise<UnlistenFn> {
-  return getCurrentWindow().onMoved(handler);
-}
-
-/** Centre of the current window in logical px, unrounded. */
-export async function readCurrentWindowLogicalCenter(): Promise<{ x: number; y: number }> {
-  const win = getCurrentWindow();
-  const scale = await win.scaleFactor();
-  const pos = await win.outerPosition();
-  const size = await win.innerSize();
-  return {
-    x: (pos.x + size.width / 2) / scale,
-    y: (pos.y + size.height / 2) / scale,
-  };
+/** Drags the calling window from a button that is still down. macOS goes through `startWindowDrag`. */
+export function dragCurrentWindow(): Promise<void> {
+  return getCurrentWindow().startDragging();
 }

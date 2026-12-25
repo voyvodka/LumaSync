@@ -1,16 +1,18 @@
-//! The preview's windows. Both load `index.html`; `src/main.tsx` routes by
+//! The preview's windows. They all load `index.html`; `src/main.tsx` routes by
 //! label. The twin learns its layout and display when it subscribes.
+//!
+//! The bar's window keeps the label `led-control-popup-`, from the days it was one.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use tauri::{
-    window::Color, AppHandle, LogicalPosition, LogicalSize, Manager, Position, Runtime, WebviewUrl,
-    WebviewWindow, WebviewWindowBuilder,
-};
+use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
+use super::bar::{self, Bar};
 use crate::commands::displays::DisplayInfoPayload;
-use crate::commands::overlay_window::{build_transparent_overlay, place_on_display};
+use crate::commands::overlay_window::{
+    build_transparent_overlay, place_on_display, Clicks, OverlaySpec,
+};
 use crate::commands::shell_state;
 use crate::commands::window_visibility::{raise_over_others, show_page_over_others};
 
@@ -68,12 +70,15 @@ pub(super) fn build_twin<R: Runtime>(
 ) -> Result<WebviewWindow<R>, String> {
     let window = build_transparent_overlay(
         app,
-        label,
-        WebviewUrl::App(PathBuf::from("index.html")),
-        "LumaSync LED Twin",
         display,
-        None,
-        !SHOW_AFTER_ELEVATING,
+        OverlaySpec {
+            label,
+            url: WebviewUrl::App(PathBuf::from("index.html")),
+            title: "LumaSync LED Twin",
+            init_script: None,
+            visible: !SHOW_AFTER_ELEVATING,
+            clicks: Clicks::PassThrough,
+        },
     )?;
     #[cfg(target_os = "macos")]
     crate::macos_window::elevate_overlay_window(&window);
@@ -101,19 +106,25 @@ pub(super) fn reuse_on_display<R: Runtime>(
         .map_err(|error| format!("could not bring {} back: {error}", window.label()))
 }
 
-/// A popup kept from an earlier session, loaded afresh: it reads the new
+/// A bar kept from an earlier session, loaded afresh: it reads the new
 /// session on mount.
-pub(super) fn reuse_popup<R: Runtime>(window: &WebviewWindow<R>) -> Result<(), String> {
+pub(super) fn reuse_popup<R: Runtime>(
+    app: &AppHandle<R>,
+    window: &WebviewWindow<R>,
+    display: &DisplayInfoPayload,
+    bar: &Bar,
+) -> Result<(), String> {
+    bar.put_on(app, window, display);
     window
         .reload()
         .and_then(|()| show_page_over_others(window))
-        .map_err(|error| format!("could not bring the control popup back: {error}"))
+        .map_err(|error| format!("could not bring the bar back: {error}"))
 }
 
-/// The scene over `display`, under the twin and the popup: click-through like
-/// the twin, its page drawing the scene opaque. Never kept out of the capture —
-/// lighting the strip from it is the point. Answers the window number the
-/// capture filter excepts it by (macOS).
+/// The scene over `display`, under the twin and the bar, its page drawing it
+/// opaque. It takes clicks, one of which ends it, and no focus. Never kept out of
+/// the capture — lighting the strip from it is the point. Answers the window
+/// number the capture filter excepts it by (macOS).
 pub(super) fn build_scene<R: Runtime>(
     app: &AppHandle<R>,
     label: &str,
@@ -121,12 +132,15 @@ pub(super) fn build_scene<R: Runtime>(
 ) -> Result<(WebviewWindow<R>, Option<u32>), String> {
     let window = build_transparent_overlay(
         app,
-        label,
-        WebviewUrl::App(PathBuf::from("index.html")),
-        "LumaSync LED Scene",
         display,
-        None,
-        !SHOW_AFTER_ELEVATING,
+        OverlaySpec {
+            label,
+            url: WebviewUrl::App(PathBuf::from("index.html")),
+            title: "LumaSync LED Scene",
+            init_script: None,
+            visible: !SHOW_AFTER_ELEVATING,
+            clicks: Clicks::Taken,
+        },
     )?;
     #[cfg(target_os = "macos")]
     crate::macos_window::elevate_overlay_window(&window);
@@ -149,9 +163,9 @@ pub(super) fn scene_window_number<R: Runtime>(window: &WebviewWindow<R>) -> Opti
     }
 }
 
-/// The twin and the popup back over the scene, which shares their level and,
-/// shown last, lies on top of them.
-pub(super) fn raise_over_scene<R: Runtime>(app: &AppHandle<R>, labels: &[String]) {
+/// The windows named, each over the one before it: a scene, then the twin and the
+/// bar, which share its level and would lie under it.
+pub(super) fn raise_in_order<R: Runtime>(app: &AppHandle<R>, labels: &[String]) {
     for label in labels {
         if let Some(window) = app.get_webview_window(label) {
             raise_over_others(&window);
@@ -226,73 +240,44 @@ pub(super) fn app_in_front() -> Option<i32> {
     None
 }
 
-const POPUP_WIDTH: f64 = 320.0;
-/// The scene tiles, the modes and the compact window's tallest stage (Effect) without scrolling.
-const POPUP_HEIGHT: f64 = 560.0;
-const POPUP_MIN_WIDTH: f64 = 300.0;
-const POPUP_MIN_HEIGHT: f64 = 480.0;
-/// Kept clear above and below the popup on a screen too short for it.
-const POPUP_SCREEN_MARGIN: f64 = 24.0;
-
-/// The popup's frame at `zoom`: its viewport times the interface size, and never
-/// taller than the screen it opens on (the primary display's work area) — a
-/// small screen at a large size scrolls the popup rather than cut it off.
-fn popup_frame<R: Runtime>(app: &AppHandle<R>, zoom: f64) -> (LogicalSize<f64>, LogicalSize<f64>) {
-    let room = app
-        .primary_monitor()
-        .ok()
-        .flatten()
-        .map(|monitor| f64::from(monitor.work_area().size.height) / monitor.scale_factor())
-        .filter(|room| room.is_finite() && *room > 0.0)
-        .map_or(f64::INFINITY, |room| room - 2.0 * POPUP_SCREEN_MARGIN);
-    let height = (POPUP_HEIGHT * zoom).min(room);
-    let min_height = (POPUP_MIN_HEIGHT * zoom).min(height);
-    (
-        LogicalSize::new(POPUP_WIDTH * zoom, height),
-        LogicalSize::new(POPUP_MIN_WIDTH * zoom, min_height),
-    )
-}
-
-/// The control popup, where the user last left it.
+/// The bar, on the lit screen where the user left it there. Transparent, for its
+/// corners alone: the window is as large as the bar, so nothing beside it is hit.
+/// It comes up without the focus and takes it with a press.
 pub(super) fn build_popup<R: Runtime>(
     app: &AppHandle<R>,
     label: &str,
+    display: &DisplayInfoPayload,
+    bar: &Bar,
 ) -> Result<WebviewWindow<R>, String> {
     let zoom = shell_state::persisted(app).map_or(1.0, |state| state.ui_zoom());
-    let (frame, min_frame) = popup_frame(app, zoom);
-    let (width, height) = (frame.width, frame.height);
+    let size = bar::first_size(bar.open);
     let builder =
         WebviewWindowBuilder::new(app, label, WebviewUrl::App(PathBuf::from("index.html")))
-            .title("LumaSync LED Controls")
-            .inner_size(width, height)
-            .min_inner_size(min_frame.width, min_frame.height)
+            .title("LumaSync")
+            .inner_size(size.width, size.height)
             .decorations(false)
             .resizable(false)
+            .maximizable(false)
+            .minimizable(false)
             .skip_taskbar(true)
             .always_on_top(true)
+            .shadow(false)
+            .transparent(true)
+            // A press on it while another program is in front is a press, not only a way here.
+            .accept_first_mouse(true)
             .focused(false)
-            .visible(!SHOW_AFTER_ELEVATING)
-            // Opaque amber-dark: the popup is a control surface, not an overlay.
-            .background_color(Color(18, 16, 14, 255));
-    // Set before the first show, unlike the twin's: the popup is opaque.
+            .visible(!SHOW_AFTER_ELEVATING);
+    // Set before the first show, unlike the twin's.
     #[cfg(target_os = "windows")]
     let builder = builder.content_protected(super::exclusion::supported());
     let window = builder
         .build()
-        .map_err(|error| format!("could not create the control popup: {error}"))?;
-
-    if let Some((cx, cy)) = shell_state::persisted(app).and_then(|state| state.popup_center()) {
-        let _ = window.set_position(Position::Logical(LogicalPosition::new(
-            cx - width / 2.0,
-            cy - height / 2.0,
-        )));
-    } else {
-        let _ = window.center();
-    }
+        .map_err(|error| format!("could not create the bar: {error}"))?;
+    bar.put_on(app, &window, display);
 
     if zoom != 1.0 {
         if let Err(error) = window.set_zoom(zoom) {
-            log::warn!("[ui-zoom] control popup zoom failed: {error}");
+            log::warn!("[ui-zoom] the preview's bar was not zoomed: {error}");
         }
     }
 
@@ -301,36 +286,19 @@ pub(super) fn build_popup<R: Runtime>(
     super::exclusion::protect(&window);
     if SHOW_AFTER_ELEVATING {
         show_page_over_others(&window)
-            .map_err(|error| format!("could not show the control popup: {error}"))?;
+            .map_err(|error| format!("could not show the bar: {error}"))?;
     }
     Ok(window)
 }
 
-/// Settings → Interface size, on the control popup: its frame grows with it so
-/// its layout keeps its 320×560 viewport. The main window zooms itself, inside
-/// the content fade that hides the reflow (`useUIMode`); zooming it from here
-/// too reflowed the visible page a moment before or after that. Off the store's
-/// lock, since a window call there would wait on the main thread while holding
+/// Settings → Interface size, on the bar: its window grows with it. The main window
+/// zooms itself, inside the content fade that hides the reflow (`useUIMode`); zooming
+/// it from here too reflowed the visible page a moment before or after that. Off the
+/// store's lock, since a window call there would wait on the main thread while holding
 /// it. The value is read when the task runs, not passed in: tasks from quick
 /// changes (⌘+ held) may run in any order, and whichever runs last applies the
 /// latest.
 pub fn apply_ui_zoom_later<R: Runtime>(app: &AppHandle<R>) {
     let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let zoom = shell_state::persisted(&app).map_or(1.0, |state| state.ui_zoom());
-        let popups = app
-            .webview_windows()
-            .into_iter()
-            .filter(|(label, _)| label.starts_with(LED_CONTROL_POPUP_LABEL_PREFIX));
-        let (frame, min_frame) = popup_frame(&app, zoom);
-        for (_, popup) in popups {
-            let resized = popup
-                .set_min_size(Some(min_frame))
-                .and_then(|()| popup.set_size(frame))
-                .and_then(|()| popup.set_zoom(zoom));
-            if let Err(error) = resized {
-                log::warn!("[ui-zoom] control popup zoom failed: {error}");
-            }
-        }
-    });
+    tauri::async_runtime::spawn(async move { bar::follow_zoom(&app) });
 }

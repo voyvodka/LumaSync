@@ -8,6 +8,7 @@ import {
   LED_TEST_STATUS,
   PREVIEW_COMMANDS,
   PREVIEW_STATUS,
+  type FitPreviewBarPayload,
   type LedTestPatternResult,
   type OpenPreviewPayload,
   type PreviewSession,
@@ -82,9 +83,9 @@ export async function stopLedTestPattern(
 // Preview session
 // ---------------------------------------------------------------------------
 
-/** Open the preview: popup and twin. Changes no light. */
+/** Open the preview: bar and twin. Changes no light. */
 export async function openPreview(
-  payload: OpenPreviewPayload = { focusPopup: false },
+  payload: OpenPreviewPayload = { focusBar: false },
   invoker: CommandInvoker = invokeCommand,
 ): Promise<PreviewSessionResult> {
   try {
@@ -111,6 +112,24 @@ export async function holdPreview(held: boolean, invoker: CommandInvoker = invok
   } catch (error) {
     console.error("[LumaSync] hold_preview failed:", error);
     return failedSessionResult(PREVIEW_STATUS.NOT_OPEN, error);
+  }
+}
+
+/** How large the bar's page drew it. Nothing to act on when it fails: the window keeps its size. */
+export async function fitPreviewBar(size: FitPreviewBarPayload, invoker: CommandInvoker = invokeCommand): Promise<void> {
+  try {
+    await invoker(PREVIEW_COMMANDS.FIT_BAR, { payload: size });
+  } catch (error) {
+    console.error("[LumaSync] fit_preview_bar failed:", error);
+  }
+}
+
+/** The small bar was pressed: Rust opens it. */
+export async function expandPreviewBar(invoker: CommandInvoker = invokeCommand): Promise<void> {
+  try {
+    await invoker(PREVIEW_COMMANDS.EXPAND_BAR);
+  } catch (error) {
+    console.error("[LumaSync] expand_preview_bar failed:", error);
   }
 }
 

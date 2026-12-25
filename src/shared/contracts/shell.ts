@@ -164,8 +164,8 @@ export const SECTION_ORDER: SectionId[] = [
  * and drops the corner shape; restore now computes the corner from the
  * saved center plus the current outer size.
  *
- * The LED preview keeps one OPTIONAL pair, `ledPreviewPopupCenterX/Y`: the
- * popup reopens where the user left it.
+ * The LED preview keeps one OPTIONAL key, `ledPreviewBar`: the bar reopens
+ * where the user left it on each screen.
  */
 /** `3 → 4` re-folds Hue zones stranded in `roomMap.hueZones` — see docs/architecture/hue.md.
  *  `4 → 5` stamps each `hueChannels` record with its entertainment area.
@@ -179,8 +179,10 @@ export const SECTION_ORDER: SectionId[] = [
  *  `9 → 10` drops `roomMapVersion`, which every room-map writer bumped and none read.
  *  `10 → 11` makes every zone span floor to ceiling, its bound lights' heights kept.
  *  `11 → 12` makes every zone a cube in metres, its bound lights kept where they are or, past what
- *  the ceiling-capped cube holds, out of the zone where they stood. */
-export const SHELL_STATE_SCHEMA_VERSION = 12 as const;
+ *  the ceiling-capped cube holds, out of the zone where they stood.
+ *  `12 → 13` drops where the LED preview's popup stood, `ledPreviewPopupCenterX/Y`, which the bar
+ *  has nothing to take from, and `hueOnboardingStep`, which nothing read. */
+export const SHELL_STATE_SCHEMA_VERSION = 13 as const;
 
 /**
  * The level of the scene the saved mode was playing at, for the next launch. An older build carries
@@ -486,14 +488,21 @@ export interface ShellState {
   // LED preview (OPTIONAL; absence degrades to the default below).
   // -------------------------------------------------------------------------
   /**
-   * Persisted control-popup window center (logical pixels, screen
-   * coordinates), unlike the physical `windowCenterX`/`windowCenterY`, whose
-   * rationale it shares: the popup re-opens where the user left it. `null` ⇒
-   * no persisted center (fresh launch / never moved); the shell uses a default
-   * placement near the main window. Absent ⇒ treated as `null`.
+   * Where the user left the preview's bar, by display id. Written by Rust alone, when it is dragged;
+   * a screen with none has it in the middle under the top edge.
    */
-  ledPreviewPopupCenterX?: number | null;
-  ledPreviewPopupCenterY?: number | null;
+  ledPreviewBar?: Record<DisplayId, LedPreviewBarPlace>;
+}
+
+/** A place on one screen, in logical pixels from the edges it is nearest to: the bar's open and small
+ * forms share that corner. */
+export interface LedPreviewBarPlace {
+  side: "left" | "center" | "right";
+  /** From `side`; 0 for `center`. */
+  x: number;
+  edge: "top" | "bottom";
+  /** From `edge`. */
+  y: number;
 }
 
 /** Default shell state for first launch */

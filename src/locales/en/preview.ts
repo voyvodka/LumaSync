@@ -1,5 +1,4 @@
 export default {
-  title: "LED preview",
   tray: {
     show: "Show LEDs on Screen",
   },
@@ -8,17 +7,19 @@ export default {
     hint: "See your LEDs on the screen, with test pictures",
     held: "LED Setup shows its own LEDs. These come back when you close it.",
   },
-  control: {
-    close: "Close",
-    closeHint: "Close the LED preview. Reopen it from Lights or the tray menu.",
-    twinHeld: "The on-screen LEDs are hidden while Ambilight captures the screen.",
-    calibrationRequired: "The LED strip isn't set up yet. Set it up in LED Setup, then pick the mode again.",
+  bar: {
+    label: "LEDs on the screen",
+    pictures: "Pictures",
+    drag: "Drag to move",
+    close: "Turn off",
+    ledsHeld: "The LEDs cannot be on screen while Ambilight runs.",
   },
   twin: {
     ariaLabel: "LED strip digital-twin overlay",
   },
-  scenes: {
-    label: "Test scenes",
+  pictures: {
+    label: "Test pictures",
+    own: "Your screen",
     names: {
       edgeTour: "Edge tour",
       spiral: "Spiral",
@@ -40,10 +41,10 @@ export default {
   status: {
     PREVIEW_CLOSE_FAILED: "A preview window could not be closed.",
     PREVIEW_SCENE_NO_OUTPUT: "Nothing to light: connect a strip or WLED panel, or start Hue first.",
-    PREVIEW_SCENE_CAPTURE_DENIED: "Screen recording is off, so Ambilight cannot see the scene.",
-    PREVIEW_SCENE_START_FAILED: "The scene could not start. Your lights are as they were.",
+    PREVIEW_SCENE_CAPTURE_DENIED: "Screen recording is off, so Ambilight cannot see the picture.",
+    PREVIEW_SCENE_START_FAILED: "The picture could not start. Your lights are as they were.",
     PREVIEW_SCENE_TEST_PATTERN_ACTIVE: "A test is running in LED Setup or Devices. Stop it first.",
-    PREVIEW_DISPLAY_NOT_FOUND: "The display the preview is on is gone.",
+    PREVIEW_DISPLAY_NOT_FOUND: "The screen the picture would be on is gone.",
     PREVIEW_RESTORE_FAILED: "Your lights could not go back to their mode.",
   },
 };

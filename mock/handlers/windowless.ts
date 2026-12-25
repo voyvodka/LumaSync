@@ -29,6 +29,7 @@ import {
 } from "../../src/shared/contracts/platform";
 import { PREVIEW_COMMANDS, PREVIEW_EVENTS, PREVIEW_STATUS } from "../../src/shared/contracts/preview";
 import type {
+  PreviewBar,
   PreviewSession,
   PreviewSessionResult,
   PreviewSessionStatusCode,
@@ -41,14 +42,30 @@ import type { TypedHandlers } from "./types";
 
 let session: PreviewSession = { state: "closed" };
 
+const USUAL_BAR: PreviewBar = { open: true, opensUp: false, side: "center", narrow: false };
+let bar = USUAL_BAR;
+
 export function resetPreviewSession(): void {
   session = { state: "closed" };
+  bar = USUAL_BAR;
+}
+
+/** What Rust makes of the window in front, the screen and a drag: there is none of them in a tab. */
+export function setMockPreviewBar(next: Partial<PreviewBar>): void {
+  bar = { ...bar, ...next };
+  if (session.state === "closed") return;
+  session = { ...session, bar: { ...bar, open: bar.open || session.state === "scene" } };
+  void emitMockEvent(PREVIEW_EVENTS.SESSION, session);
+}
+
+export function getMockPreviewBar(): PreviewBar {
+  return bar;
 }
 
 function endScene(): void {
   if (session.state !== "scene") return;
   const { displayId, ledsHeldForCapture } = session;
-  session = { state: "live", displayId, ledsHeldForCapture };
+  session = { state: "live", displayId, bar, ledsHeldForCapture };
   void emitMockEvent(PREVIEW_EVENTS.SESSION, session);
 }
 
@@ -81,6 +98,7 @@ export const windowlessHandlers = {
     session = {
       state: "live",
       displayId: previewDisplayId(),
+      bar,
       ledsHeldForCapture: false,
     };
     void emitMockEvent(PREVIEW_EVENTS.SESSION, session);
@@ -104,6 +122,12 @@ export const windowlessHandlers = {
     };
   },
   [PREVIEW_COMMANDS.GET_SESSION]: () => session,
+  /** The tab keeps its size. */
+  [PREVIEW_COMMANDS.FIT_BAR]: () => null,
+  [PREVIEW_COMMANDS.EXPAND_BAR]: () => {
+    setMockPreviewBar({ open: true });
+    return null;
+  },
   [PREVIEW_COMMANDS.HOLD_PREVIEW]: ({ payload }) => {
     if (session.state === "closed") return sessionResult(PREVIEW_STATUS.NOT_OPEN, "No preview is open.");
     if (payload.held && session.state === "scene") endScene();
@@ -116,6 +140,7 @@ export const windowlessHandlers = {
     session = {
       state: "scene",
       displayId,
+      bar: { ...bar, open: true },
       ledsHeldForCapture,
       scene: payload.kind,
       sceneBrightness: session.state === "scene" ? session.sceneBrightness : 0.8,

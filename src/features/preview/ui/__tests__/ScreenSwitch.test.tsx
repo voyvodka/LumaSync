@@ -72,7 +72,7 @@ describe("ScreenSwitch", () => {
     await user.click(button());
     expect(button()).toBeChecked();
     // Only a press from the keyboard asks for the focus.
-    expect(openPreview).toHaveBeenCalledWith({ focusPopup: false });
+    expect(openPreview).toHaveBeenCalledWith({ focusBar: false });
 
     await user.click(button());
     expect(button()).not.toBeChecked();
@@ -85,7 +85,7 @@ describe("ScreenSwitch", () => {
     await show();
     await user.tab();
     await user.keyboard("{Enter}");
-    expect(openPreview).toHaveBeenCalledWith({ focusPopup: true });
+    expect(openPreview).toHaveBeenCalledWith({ focusBar: true });
   });
 
   it("follows a session the tray or the bar changed", async () => {

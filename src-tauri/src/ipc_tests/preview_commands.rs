@@ -24,6 +24,8 @@ fn app() -> App<MockRuntime> {
         crate::commands::preview::session::close_preview,
         crate::commands::preview::session::get_preview_session,
         crate::commands::preview::session::hold_preview,
+        crate::commands::preview::bar::fit_preview_bar,
+        crate::commands::preview::bar::expand_preview_bar,
         crate::commands::preview::feed::subscribe_twin_frames,
         crate::commands::preview::scene::start_preview_scene,
         crate::commands::preview::scene::stop_preview_scene,
@@ -143,7 +145,12 @@ fn the_main_window_reads_and_ends_the_session() {
     assert_camel_case_keys(&read);
     assert_eq!(
         read,
-        json!({ "state": "live", "displayId": "display-1", "ledsHeldForCapture": false })
+        json!({
+            "state": "live",
+            "displayId": "display-1",
+            "bar": { "open": true, "opensUp": false, "side": "center", "narrow": false },
+            "ledsHeldForCapture": false
+        })
     );
 
     let closed = invoke(&main, "close_preview", json!({})).expect("close must resolve");
@@ -338,6 +345,7 @@ fn a_playing_scene_is_reported_with_its_kind_and_brightness() {
         json!({
             "state": "scene",
             "displayId": "display-1",
+            "bar": { "open": true, "opensUp": false, "side": "center", "narrow": false },
             "ledsHeldForCapture": false,
             "scene": "colorFields",
             "sceneBrightness": 0.5,
@@ -393,4 +401,43 @@ fn a_scene_during_a_test_pattern_is_refused_before_any_window() {
         .webview_windows()
         .keys()
         .all(|label| !label.starts_with("led-preview-scene-")));
+}
+
+/// The page says how large it drew the bar; a size no bar has is refused.
+#[test]
+fn the_bar_is_sized_by_its_page_within_reason() {
+    use tauri::Manager;
+
+    let app = app();
+    let bar = popup(&app);
+    let state = app.state::<crate::commands::preview::PreviewSessionState>();
+    let fit = |width: f64, height: f64| {
+        invoke(
+            &bar,
+            "fit_preview_bar",
+            json!({ "payload": { "width": width, "height": height } }),
+        )
+    };
+    assert!(fit(774.0, 80.0).is_ok(), "with no session it is dropped");
+
+    state.open_for_test("display-1", "led-twin-overlay-1", "led-control-popup-0");
+    assert!(fit(774.0, 186.0).is_ok());
+    assert!(fit(774.0, 0.0).is_err());
+    assert!(fit(99999.0, 80.0).is_err());
+}
+
+/// A press on the scene ends it, from its own window: no other one has to answer.
+#[test]
+fn the_scene_window_can_stop_its_scene() {
+    use tauri::Manager;
+
+    let app = app();
+    let scene = WebviewWindowBuilder::new(&app, "led-preview-scene-0", Default::default())
+        .build()
+        .expect("mock scene should build");
+    app.state::<crate::commands::preview::PreviewSessionState>()
+        .open_for_test("display-1", "led-twin-overlay-1", "led-control-popup-0");
+    let stopped = invoke(&scene, "stop_preview_scene", json!({})).expect("stop must resolve");
+    assert_eq!(status_code(&stopped), "PREVIEW_SCENE_NOT_RUNNING");
+    assert!(invoke(&scene, "close_preview", json!({})).is_err());
 }

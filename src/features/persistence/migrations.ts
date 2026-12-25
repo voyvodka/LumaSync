@@ -84,6 +84,14 @@ type RetiredRoomMapKeys = {
   roomMapVersion?: number;
 };
 
+/** Retired at schemaVersion 13: where the preview's popup stood, one centre for all screens, and a
+ *  step of the Hue setup nothing read. */
+type RetiredPopupKeys = {
+  ledPreviewPopupCenterX?: number | null;
+  ledPreviewPopupCenterY?: number | null;
+  hueOnboardingStep?: unknown;
+};
+
 type LegacyWindowGeometry = {
   windowX?: number | null;
   windowY?: number | null;
@@ -174,6 +182,11 @@ export function migrateShellState(state: ShellState, upTo: number = SHELL_STATE_
     next = runStep(next, 12, migrateV11ToV12);
   }
 
+  // 12 → 13: drop where the preview's popup stood
+  if ((next.schemaVersion ?? 1) < 13 && 13 <= upTo) {
+    next = runStep(next, 13, migrateV12ToV13);
+  }
+
   return next;
 }
 
@@ -192,6 +205,7 @@ export function adoptOlderBuildWrites(state: ShellState): ShellState {
     [9, migrateV8ToV9],
     [10, migrateV9ToV10],
     [12, migrateV11ToV12],
+    [13, migrateV12ToV13],
   ];
   const next = steps.reduce((at, [to, step]) => runStep(at, to, step), dropDamagedRecords(state));
   // It stores a new pairing in the clear, for the bridge it names. The marker says the keychain has
@@ -213,6 +227,21 @@ function runStep(state: ShellState, to: number, step: (state: ShellState) => She
     console.error(`[LumaSync] migration: step ${to - 1} → ${to} failed and was skipped; its data is kept as it was`, error);
     return { ...state, schemaVersion: to };
   }
+}
+
+// ---------------------------------------------------------------------------
+// 12 → 13 — the preview's popup is a bar
+// ---------------------------------------------------------------------------
+
+/** Safe to drop: the bar has another shape and stands by the edges of each screen, so the centre of
+ *  a popup says nothing about it. An older build reads both keys as absent and opens its popup in
+ *  the middle of the screen. */
+function migrateV12ToV13(state: ShellState): ShellState {
+  const next = { ...state, schemaVersion: 13 } as ShellState & RetiredPopupKeys;
+  delete next.ledPreviewPopupCenterX;
+  delete next.ledPreviewPopupCenterY;
+  delete next.hueOnboardingStep;
+  return next;
 }
 
 // ---------------------------------------------------------------------------

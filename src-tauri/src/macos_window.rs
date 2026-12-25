@@ -315,6 +315,13 @@ pub fn activate_app(pid: i32) {
     }
 }
 
+/// A mouse button is held, anywhere on the screen.
+pub fn a_button_is_down() -> bool {
+    // SAFETY: a class message with no receiver state.
+    let pressed: usize = unsafe { msg_send![objc2::class!(NSEvent), pressedMouseButtons] };
+    pressed != 0
+}
+
 /// Brings the window forward while the app is not active, which `orderFront`
 /// does not.
 pub fn order_front_regardless<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {

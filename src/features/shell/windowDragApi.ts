@@ -13,7 +13,7 @@ export function detectPlatform(): Platform {
   return "linux";
 }
 
-/** Drag the calling window from where the pointer is: the main window and the control popup. */
+/** Drag the calling window from where the pointer is: the main window and the preview's bar. */
 export function startWindowDrag(invoker: CommandInvoker = invokeCommand): Promise<null> {
   return invoker(SHELL_COMMANDS.START_WINDOW_DRAG);
 }

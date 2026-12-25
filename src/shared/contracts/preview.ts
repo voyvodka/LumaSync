@@ -2,17 +2,17 @@
  * LED preview contracts.
  *
  * - **Preview session** — the switch "Show on screen": one Rust-owned session
- *   opens the control popup and the click-through twin over the captured
- *   display and takes them away on any way out (the switch, the popup's close,
- *   the tray). Opening it changes no light and leaves the main window as it is.
+ *   opens the bar and the click-through twin over the captured display and
+ *   takes them away on any way out (the switch, the bar's ×, the tray). Opening
+ *   it changes no light and leaves the main window as it is.
  * - **Synthetic-injection test patterns** — Rust generates procedural frames
  *   and pushes them through the ambilight worker. LED Setup and Devices use
  *   them; the preview does not.
  * - **Twin feed** — the twin subscribes with a `Channel` and receives raw
  *   frames (`TWIN_FRAME`), each cut for one `TwinLayout` revision; the layout
  *   follows on `preview://twin-layout` when the running mode's changes.
- * - **Scenes** — a full-screen window under the twin and the popup plays a
- *   test scene that Ambilight captures. The scene owns the lights while it
+ * - **Scenes** — the "pictures" of the bar: a full-screen window under the twin
+ *   and the bar plays a test scene that Ambilight captures. The scene owns the lights while it
  *   plays; stopping it brings back the mode it interrupted, and a mode change
  *   from anywhere ends it.
  */
@@ -32,7 +32,7 @@ export const PREVIEW_COMMANDS = {
   START_TEST_PATTERN: "start_led_test_pattern",
   /** Stop the active synthetic test pattern and return the worker to idle/live. */
   STOP_TEST_PATTERN: "stop_led_test_pattern",
-  /** Open the preview session: popup + twin. Changes no light, and takes no focus unless asked. */
+  /** Open the preview session: bar + twin. Changes no light, and takes no focus unless asked. */
   OPEN_PREVIEW: "open_preview",
   /** End the session from any state; every window it opened goes. */
   CLOSE_PREVIEW: "close_preview",
@@ -41,11 +41,15 @@ export const PREVIEW_COMMANDS = {
   /** LED Setup is open and draws LEDs of its own: the session's windows are off the screen
    * meanwhile, and a playing scene ends. Holds a session that opens later too. */
   HOLD_PREVIEW: "hold_preview",
+  /** The bar's page says how large it drew the bar; Rust sizes and places the window. */
+  FIT_BAR: "fit_preview_bar",
+  /** The small bar was pressed. */
+  EXPAND_BAR: "expand_preview_bar",
   /** The session's twin takes its frames on a channel; answers the current layout. */
   SUBSCRIBE_TWIN_FRAMES: "subscribe_twin_frames",
   /** Play a scene, Ambilight on the user's settings for it; switches a playing one in place. */
   START_SCENE: "start_preview_scene",
-  /** Stop the scene; the mode it interrupted comes back. */
+  /** Stop the scene: its window goes at once, and the mode it interrupted comes back. */
   STOP_SCENE: "stop_preview_scene",
   /** The playing scene's brightness, live and never saved. */
   SET_SCENE_BRIGHTNESS: "set_preview_scene_brightness",
@@ -131,7 +135,7 @@ export interface LedTestPatternResult {
 // Scenes
 // ---------------------------------------------------------------------------
 
-/** The test scenes, in the order the popup offers them. */
+/** The test scenes, in the order the bar offers them. */
 export const SCENE_KINDS = ["edgeTour", "spiral", "sunset", "colorFields", "letterbox", "latency"] as const;
 
 export type SceneKind = (typeof SCENE_KINDS)[number];
@@ -140,9 +144,23 @@ export type SceneKind = (typeof SCENE_KINDS)[number];
 // Preview session
 // ---------------------------------------------------------------------------
 
+/** How the bar stands on the lit screen; Rust places it. */
+export interface PreviewBar {
+  /** Open while the main window is in front or a scene plays, and from a press on the small one;
+   * small once another program is in front. */
+  open: boolean;
+  /** It stands in the lower half of the screen: its rows open upwards, and the tiles stay put. */
+  opensUp: boolean;
+  /** Where its small form sits in the open one's place. */
+  side: "left" | "center" | "right";
+  /** The screen has no room for the seven tiles in one row. */
+  narrow: boolean;
+}
+
 interface LiveSessionFields {
   /** Display the twin covers — the one Ambilight captures. */
   displayId: DisplayId;
+  bar: PreviewBar;
   /** The twin is off screen while Ambilight captures, where nothing can keep it out of the
    * capture (Linux, Windows before 2004). */
   ledsHeldForCapture: boolean;
@@ -158,7 +176,7 @@ export type PreviewSession =
       /** The scene's own brightness, 0..1; never saved. */
       sceneBrightness: number;
       /** Whether the scene crops black bars: the Ambilight setting at its start, then the
-       * popup's switch; never saved. */
+       * bar's switch; never saved. */
       sceneBlackBorders: boolean;
     } & LiveSessionFields);
 
@@ -215,13 +233,19 @@ export const TWIN_FRAME = {
 
 /** Payload for `open_preview`; absent reads as all `false`. */
 export interface OpenPreviewPayload {
-  /** The switch was pressed from the keyboard, so the popup takes the focus. */
-  focusPopup: boolean;
+  /** The switch was pressed from the keyboard, so the bar takes the focus. */
+  focusBar: boolean;
 }
 
 /** Payload for `hold_preview`. */
 export interface HoldPreviewPayload {
   held: boolean;
+}
+
+/** Payload for `fit_preview_bar`, in the page's own pixels. */
+export interface FitPreviewBarPayload {
+  width: number;
+  height: number;
 }
 
 /** Payload for `start_preview_scene`. */
@@ -289,7 +313,7 @@ export const LED_TEST_STATUS = {
 export type LedTestStatusCode = (typeof LED_TEST_STATUS)[keyof typeof LED_TEST_STATUS];
 
 export const PREVIEW_STATUS = {
-  /** Popup and twin up. */
+  /** Bar and twin up. */
   OPENED: "PREVIEW_OPENED",
   /** A session was already open, or on its way; nothing was built. */
   ALREADY_OPEN: "PREVIEW_ALREADY_OPEN",
@@ -316,7 +340,7 @@ export const PREVIEW_STATUS = {
   /** The playing scene's brightness or black-bar switch changed (the latency scene answers it
    * with its switch still off). */
   SCENE_UPDATED: "PREVIEW_SCENE_UPDATED",
-  /** The session is open and no scene plays. */
+  /** The session is open and no scene plays, or another press came before a start was through. */
   SCENE_NOT_RUNNING: "PREVIEW_SCENE_NOT_RUNNING",
   /** Nothing to light: no strip or WLED panel, and no Hue stream already up. */
   SCENE_NO_OUTPUT: "PREVIEW_SCENE_NO_OUTPUT",
@@ -345,6 +369,8 @@ export type TwinSubscribeStatusCode = typeof PREVIEW_STATUS.TWIN_SUBSCRIBED | ty
  * `switch` on {@link PREVIEW_STATUS} will never see them. */
 export const PREVIEW_COMMAND_ERRORS = {
   SESSION_LOCK_FAILED: "PREVIEW_SESSION_LOCK_FAILED",
+  /** The bar's page measured a size no bar has; the window keeps the one it had. */
+  BAR_SIZE_INVALID: "PREVIEW_BAR_SIZE_INVALID",
 } as const;
 
 export type PreviewCommandErrorCode =
@@ -359,7 +385,7 @@ export type PreviewCommandErrorCode =
  * a close would collide on a fixed one. */
 export const LED_TWIN_OVERLAY_LABEL_PREFIX = "led-twin-overlay-" as const;
 
-/** Label prefix for the session's control popup; a counter follows, as for the twin. */
+/** Label prefix for the session's bar, from the days it was a popup; a counter follows, as for the twin. */
 export const LED_CONTROL_POPUP_LABEL_PREFIX = "led-control-popup-" as const;
 
 /** Label prefix for the scene window; a counter follows, as for the twin. */
@@ -368,13 +394,13 @@ export const LED_PREVIEW_SCENE_LABEL_PREFIX = "led-preview-scene-" as const;
 /** `TwinLayout`, to the twin, when the running mode's layout changes. */
 export const PREVIEW_TWIN_LAYOUT_EVENT = "preview://twin-layout" as const;
 
-/** `PreviewSession`, to the main window, the popup and the scene window, when it changes. */
+/** `PreviewSession`, to the main window, the bar and the scene window, when it changes. */
 export const PREVIEW_SESSION_EVENT = "preview://session" as const;
 
 /** `PreviewSessionResult`, to the main window: the tray's press opened nothing. */
 export const PREVIEW_OPEN_FAILED_EVENT = "preview://open-failed" as const;
 
-/** `LatencyResult`, to the popup, after each sample of the latency scene. */
+/** `LatencyResult`, to the bar, after each sample of the latency scene. */
 export const PREVIEW_LATENCY_EVENT = "preview://latency" as const;
 
 export const PREVIEW_EVENTS = {

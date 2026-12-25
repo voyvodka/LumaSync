@@ -1,13 +1,15 @@
-//! The LED preview: one session that owns the control popup and the twin over the
+//! The LED preview: one session that owns the bar and the twin over the
 //! captured display.
 //!
 //! - `session` — the state and its commands; every way out goes through
 //!   `end_session`.
-//! - `windows` — how the popup and the twin are built.
+//! - `windows` — how the bar, the twin and the scene are built.
+//! - `bar` — where the bar stands, and whether it is open or small.
 //! - `exclusion` — keeping them out of the live capture.
 //! - `feed` — the twin's layout and frames.
 //! - `scene` — the test scenes Ambilight captures, and the lights they borrow.
 
+pub mod bar;
 pub mod exclusion;
 pub mod feed;
 pub mod scene;

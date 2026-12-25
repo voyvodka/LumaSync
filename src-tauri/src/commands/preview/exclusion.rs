@@ -153,7 +153,7 @@ pub(super) fn sync_visibility<R: Runtime>(app: &AppHandle<R>) {
         }
         // A twin shown again came up over the popup.
         if !windows.off {
-            super::windows::raise_over_scene(&handle, &[windows.popup_label]);
+            super::windows::raise_in_order(&handle, &[windows.popup_label]);
         }
     });
     if let Err(error) = posted {

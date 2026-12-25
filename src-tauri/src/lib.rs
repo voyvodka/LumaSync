@@ -113,6 +113,7 @@ use commands::overlay_window::{
     close_display_overlay, open_display_overlay, update_display_overlay_preview, OverlayState,
 };
 use commands::platform::open_log_dir;
+use commands::preview::bar::{expand_preview_bar, fit_preview_bar};
 use commands::preview::feed::subscribe_twin_frames;
 use commands::preview::scene::{
     set_preview_scene_black_borders, set_preview_scene_brightness, start_preview_scene,
@@ -977,6 +978,9 @@ pub fn run() {
                     // minimise or restore resizes (Windows) and a window
                     // coming or going moves focus, so either re-reads it.
                     tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(_) => {
+                        if matches!(event, tauri::WindowEvent::Focused(_)) {
+                            commands::preview::bar::follow_front(window.app_handle());
+                        }
                         #[cfg(all(target_os = "macos", debug_assertions))]
                         if matches!(event, tauri::WindowEvent::Focused(true)) {
                             macos_window::hand_focus_back_after_launch();
@@ -990,8 +994,16 @@ pub fn run() {
             // The popup's close or a twin lost with its display ends the session,
             // so the other window is not stranded.
             if commands::preview::is_preview_window(label) {
-                if let tauri::WindowEvent::Destroyed = event {
-                    commands::preview::on_session_window_destroyed(window.app_handle(), label);
+                let app = window.app_handle();
+                match event {
+                    tauri::WindowEvent::Destroyed => {
+                        commands::preview::on_session_window_destroyed(app, label);
+                    }
+                    tauri::WindowEvent::Focused(_) => commands::preview::bar::follow_front(app),
+                    tauri::WindowEvent::Moved(at) => {
+                        commands::preview::bar::note_moved(app, label, (at.x, at.y));
+                    }
+                    _ => {}
                 }
             }
         })
@@ -1034,6 +1046,8 @@ pub fn run() {
             close_preview,
             get_preview_session,
             hold_preview,
+            fit_preview_bar,
+            expand_preview_bar,
             subscribe_twin_frames,
             start_preview_scene,
             stop_preview_scene,

@@ -80,6 +80,7 @@ import type {
 } from "./lightingRuntime";
 import type { NotificationPayload, NotificationResult, PLATFORM_COMMANDS } from "./platform";
 import type {
+  FitPreviewBarPayload,
   HoldPreviewPayload,
   LedTestPatternResult,
   OpenPreviewPayload,
@@ -227,6 +228,8 @@ export interface CommandMap {
   close_preview: NoArgs<PreviewSessionResult>;
   get_preview_session: NoArgs<PreviewSession>;
   hold_preview: Command<{ payload: HoldPreviewPayload }, PreviewSessionResult>;
+  fit_preview_bar: Command<{ payload: FitPreviewBarPayload }, null>;
+  expand_preview_bar: NoArgs<null>;
   start_preview_scene: Command<{ payload: StartPreviewScenePayload }, PreviewSessionResult>;
   stop_preview_scene: NoArgs<PreviewSessionResult>;
   set_preview_scene_brightness: Command<{ payload: SetPreviewSceneBrightnessPayload }, PreviewSessionResult>;

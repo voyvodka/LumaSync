@@ -1,12 +1,11 @@
 @layer components {
   /* The scene is a test picture for the capture: exact colour even under
-     forced colours, and nothing to point at — the window is click-through. */
+     forced colours. */
   .root {
     position: fixed;
     inset: 0;
     overflow: hidden;
     background: rgb(0 0 0);
-    pointer-events: none;
     forced-color-adjust: none;
   }
 

@@ -32,7 +32,7 @@ export function ScreenSwitch({ compact, held, onOpenFailed }: ScreenSwitchProps)
         adoptPreviewSession((await closePreview()).session);
         return;
       }
-      const result = await openPreview({ focusPopup: fromKeyboard });
+      const result = await openPreview({ focusBar: fromKeyboard });
       adoptPreviewSession(result.session);
       const failure = previewOpenFailure(result);
       if (failure !== null) onOpenFailed(failure);
