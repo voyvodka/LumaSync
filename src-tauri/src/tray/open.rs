@@ -12,9 +12,11 @@ pub(super) enum Heard {
     Opens,
     /// Once it has.
     Closes,
-    /// Windows made its bar anew, scales it otherwise or gave it another colour: what the icon last said may
-    /// not have reached it, or in a picture for the bar as it was.
+    /// Windows made its bar anew or scales it otherwise: what the icon last said may not have reached it, or
+    /// in a picture for the bar as it was.
     BarChanged,
+    /// A colour of Windows is another, the bar's or not. Comes several times for each change.
+    BarColoured,
 }
 
 /// Calls `heard` on the main thread.
@@ -55,7 +57,7 @@ mod windows {
         unsafe { RegisterWindowMessageW(name.as_ptr()) }
     });
 
-    /// The light or dark theme is another, the taskbar's included. Sent more than once for each change.
+    /// The light or dark theme is another, or the accent colour.
     ///
     /// # Safety
     /// `named` is the `lparam` of a `WM_SETTINGCHANGE`: nothing, or a text that ends in a zero.
@@ -74,10 +76,10 @@ mod windows {
             WM_EXITMENULOOP => Some(Heard::Closes),
             WM_DISPLAYCHANGE | WM_DPICHANGED => Some(Heard::BarChanged),
             // A contrast theme comes and goes with these two.
-            WM_SYSCOLORCHANGE => Some(Heard::BarChanged),
-            WM_SETTINGCHANGE if wparam == SPI_SETHIGHCONTRAST as WPARAM => Some(Heard::BarChanged),
+            WM_SYSCOLORCHANGE => Some(Heard::BarColoured),
+            WM_SETTINGCHANGE if wparam == SPI_SETHIGHCONTRAST as WPARAM => Some(Heard::BarColoured),
             // SAFETY: the caller's word.
-            WM_SETTINGCHANGE if unsafe { names_the_theme(lparam) } => Some(Heard::BarChanged),
+            WM_SETTINGCHANGE if unsafe { names_the_theme(lparam) } => Some(Heard::BarColoured),
             message if message == *BAR_MADE => Some(Heard::BarChanged),
             _ => None,
         }
@@ -206,7 +208,7 @@ mod windows {
                 ("no name", false, (WM_SETTINGCHANGE, 0, 0)),
             ] {
                 let expected = if heard {
-                    vec![Heard::BarChanged]
+                    vec![Heard::BarColoured]
                 } else {
                     vec![]
                 };

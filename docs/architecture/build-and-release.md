@@ -118,8 +118,9 @@ fails when a drawing, the script or a made file changed on its own.
   than the apps'. No such value, or none that can be read, is a dark taskbar. The accent colour on the taskbar
   can only be had with the dark one, and Windows writes on it in white. A contrast theme names no theme for the
   taskbar in its file, so that value can be an old one, and what counts is the background it gives windows:
-  white or black, whichever stands out more, which is over 3:1 on any colour. All of it is read when the icon
-  is drawn, and `open.rs` has it drawn again when Windows says that one of these has changed; nothing is polled.
+  white or black, whichever stands out more, which is over 3:1 on any colour. All of it is read at each draw of
+  the tray, and `open.rs` asks for one when Windows says that a colour has changed; nothing is polled. The icon is
+  handed over again only where it has a dot and the bar turned from dark to light or back.
 - The check compares digests instead of drawing again, because a newer `tauri icon` may write other bytes
   for the same picture.
 - The `Square*` and `StoreLogo` files are for the Microsoft Store, which has no build here.

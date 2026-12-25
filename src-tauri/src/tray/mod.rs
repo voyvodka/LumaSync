@@ -202,9 +202,9 @@ impl Desk {
         let before = std::mem::replace(&mut self.drawn, after);
         let mut changes = changes(&before, &self.drawn, std::mem::take(&mut self.ticks_moved));
         if std::mem::take(&mut self.bar_changed) {
-            changes.retain(|change| !matches!(change, Change::Tooltip(_) | Change::Sign(_)));
+            changes.retain(|change| !matches!(change, Change::Tooltip(_) | Change::Sign(..)));
             changes.push(Change::Tooltip(self.drawn.tooltip.clone()));
-            changes.push(Change::Sign(self.drawn.sign));
+            changes.push(Change::Sign(self.drawn.sign, self.drawn.bar));
         }
         changes
     }
@@ -421,7 +421,11 @@ fn draw<R: Runtime>(app: &AppHandle<R>) {
     let Some(tray) = app.try_state::<Tray<R>>() else {
         return;
     };
-    let changes = tray.desk().take_changes();
+    let changes = {
+        let mut desk = tray.desk();
+        desk.facts.bar = bar::shade();
+        desk.take_changes()
+    };
     for change in changes {
         if let Err(error) = tray.items.make(app, &change) {
             log::warn!("[tray] {change:?} was not drawn: {error}");
@@ -620,14 +624,17 @@ fn first_facts(saved: Option<&PersistedShellState>) -> TrayFacts {
         ),
         preview: TrayPreview::default(),
         preview_available: saved.is_some_and(|saved| has_a_strip(saved) || hue_is_paired(saved)),
+        bar: bar::shade(),
     }
 }
 
 /// Builds the icon and its menu. After the settings and the lighting runtime are managed.
 pub(crate) fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let tray = Tray::build(app)?;
-    let MenuView { tooltip, sign, .. } = tray.desk().drawn.clone();
-    let icon = with_sign(TrayIconBuilder::with_id(TRAY_ICON_ID), app, sign)
+    let MenuView {
+        tooltip, sign, bar, ..
+    } = tray.desk().drawn.clone();
+    let icon = with_sign(TrayIconBuilder::with_id(TRAY_ICON_ID), app, sign, bar)
         .menu(&tray.items.menu)
         .tooltip(tooltip)
         // On Windows a left click opens the window beside the icon, and the menu belongs to the right one.
@@ -675,6 +682,7 @@ fn hear<R: Runtime>(app: &AppHandle<R>, what: Heard) {
             draw(app);
         }
         Heard::BarChanged => update(app, |desk| desk.bar_changed = true),
+        Heard::BarColoured => draw(app),
     }
 }
 
