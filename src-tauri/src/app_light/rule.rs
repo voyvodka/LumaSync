@@ -134,6 +134,14 @@ pub struct Machine {
 }
 
 impl Machine {
+    /// For one that takes over from another. Its first decision is made on `Ready`.
+    pub fn taking_over(kept: bool) -> Self {
+        Self {
+            kept,
+            ..Self::default()
+        }
+    }
+
     pub fn on(&mut self, now: Instant, event: Event) -> Answer {
         if self.over {
             return Answer::Nothing;
@@ -228,6 +236,11 @@ impl Machine {
     /// Nobody is looked at until the user is back.
     pub fn is_away(&self) -> bool {
         self.away
+    }
+
+    /// The lighting keeps what was there before, to be given back.
+    pub fn keeps(&self) -> bool {
+        self.kept
     }
 
     /// Nothing is listed and nothing is to be given back.

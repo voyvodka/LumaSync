@@ -3,6 +3,7 @@
 //! docs/architecture/app-light.md, "What runs, and when"
 
 use std::collections::HashMap;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
@@ -72,6 +73,9 @@ struct State {
     ready: bool,
     away: bool,
     holds: Vec<Hold>,
+    /// The last thread broke off with a light from before still kept, and this many choices made by then.
+    /// After another choice there is nothing to give back.
+    owed: Option<u64>,
     over: bool,
 }
 
@@ -87,16 +91,18 @@ impl AppLights {
         }
     }
 
-    /// The rules as they are saved now. An empty list ends what listens.
+    /// The rules as they are saved now. An empty list ends what listens, and any list begins it again
+    /// where its thread broke off.
     pub fn set_rules(&self, rules: AppRules) {
         let mut state = self.shared.state();
         if state.over {
             return;
         }
-        if state.thread.is_none() && !rules.is_empty() {
-            self.shared.begin(&mut state);
+        if state.thread.is_some() {
+            state.tell(Said::Event(Event::Rules(rules)));
+        } else if !rules.is_empty() || state.owed.is_some() {
+            self.shared.begin(&mut state, rules);
         }
-        state.tell(Said::Event(Event::Rules(rules)));
     }
 
     /// The launch has put its own light on, or has none.
@@ -142,7 +148,9 @@ impl AppLights {
 
     /// The running light ended by itself, as when the last output that ran it was unplugged.
     pub fn light_ended(&self) {
-        self.shared.state().tell(Said::Event(Event::LightEnded));
+        let mut state = self.shared.state();
+        state.owed = None;
+        state.tell(Said::Event(Event::LightEnded));
     }
 
     /// Before the lights are put out for good. Nothing is answered after it.
@@ -176,31 +184,49 @@ impl Shared {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn begin(self: &Arc<Self>, state: &mut State) {
+    fn begin(self: &Arc<Self>, state: &mut State, rules: AppRules) {
         let (tell, heard) = mpsc::channel();
         let shared = Arc::clone(self);
         let from_desktop = tell.clone();
         let choices = self.choices.load(Ordering::SeqCst);
+        let mut owed = state.owed.filter(|before| *before == choices);
         let spawned = std::thread::Builder::new()
             .name("app-light".into())
-            .spawn(move || shared.run(from_desktop, &heard, choices));
+            .spawn(move || {
+                let run = || shared.run(from_desktop, &heard, choices, &mut owed);
+                if catch_unwind(AssertUnwindSafe(run)).is_err() {
+                    log::error!("[app-light] its thread broke off; the next save begins it again");
+                    let mut state = shared.state();
+                    state.thread = None;
+                    state.owed = owed;
+                }
+            });
         if let Err(error) = spawned {
             log::warn!("[app-light] could not start its thread: {error}");
             return;
         }
         state.thread = Some(tell);
-        if state.ready {
-            state.tell(Said::Event(Event::Ready));
-        }
+        state.owed = None;
+        state.tell(Said::Event(Event::Rules(rules)));
         if state.away {
             state.tell(Said::Event(Event::Away));
         }
         for hold in &state.holds {
             state.tell(Said::Event(Event::Hold(*hold)));
         }
+        // Last: it is decided on at once where a light is still owed.
+        if state.ready {
+            state.tell(Said::Event(Event::Ready));
+        }
     }
 
-    fn run(&self, tell: Sender<Said>, heard: &Receiver<Said>, choices: u64) {
+    fn run(
+        &self,
+        tell: Sender<Said>,
+        heard: &Receiver<Said>,
+        choices: u64,
+        owed: &mut Option<u64>,
+    ) {
         let mut desktop = (self.desktop)();
         let listens = desktop.listen(Box::new(move || {
             let _ = tell.send(Said::Front);
@@ -210,6 +236,7 @@ impl Shared {
             Err(error) => log::warn!("[app-light] cannot hear which app is in front: {error}"),
         }
         let mut watch = Watch::new(desktop, Arc::clone(&self.lights), &self.choices, choices);
+        watch.machine = Machine::taking_over(owed.is_some());
         'listening: loop {
             let said = match watch.next() {
                 Some(due) => heard.recv_timeout(due.saturating_duration_since(Instant::now())),
@@ -220,6 +247,7 @@ impl Shared {
                 Err(RecvTimeoutError::Timeout) => watch.wake(Instant::now()),
                 Err(RecvTimeoutError::Disconnected) => break,
             }
+            *owed = watch.owed();
             while watch.machine.is_idle() {
                 // Under the lock everything is said under, so nothing is said to a thread that is gone.
                 let mut state = self.state();
@@ -229,6 +257,7 @@ impl Shared {
                 };
                 drop(state);
                 watch.hear(Instant::now(), said);
+                *owed = watch.owed();
             }
         }
         log::info!("[app-light] listens no more");
@@ -332,6 +361,11 @@ impl<'a> Watch<'a> {
             self.windows.insert(subject, seen.window);
         }
         Some(seen)
+    }
+
+    /// See [`State::owed`].
+    fn owed(&self) -> Option<u64> {
+        self.machine.keeps().then_some(self.known_choices)
     }
 
     fn is_open(&mut self, subject: &Subject, open: &mut Option<Vec<Seen>>) -> bool {

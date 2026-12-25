@@ -82,6 +82,10 @@ it stays off the main thread.
 The one more look is for a program that comes to the front before its window shows, or that names itself
 after it is there: Windows tells of neither. Its light then starts up to four seconds after it came.
 
+**A thread that breaks off leaves the feature off until the list is set again**, and any list does that. The
+light from before is remembered as owed (`State::owed`), so the next thread gives it back or goes on from it,
+unless the user has chosen since. Which apps were quiet is not remembered.
+
 ## Private
 
 No title of a window is read. A process is opened with the right to read its name and nothing more

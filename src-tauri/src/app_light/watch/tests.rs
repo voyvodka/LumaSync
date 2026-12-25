@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::atomic::AtomicBool;
 
 use super::*;
 use crate::app_light::key::AppKey;
@@ -533,4 +534,91 @@ fn an_empty_list_has_no_thread_and_listens_to_nothing() {
     assert_eq!(next(), "gone");
     apps.set_rules(rules(&[("game", GAME)]));
     assert!(!apps.is_running(), "nothing begins after the quit");
+}
+
+/// A desktop with the game in front, that breaks when it is told to.
+struct Breaking {
+    broken: Arc<AtomicBool>,
+}
+
+impl Breaking {
+    const GAME: WindowId = WindowId {
+        handle: 1,
+        process: 7,
+    };
+}
+
+impl Desktop for Breaking {
+    fn listen(&mut self, _: Box<dyn Fn() + Send>) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn front(&mut self) -> Option<Seen> {
+        assert!(!self.broken.swap(false, Ordering::SeqCst), "it broke");
+        self.open_windows().pop()
+    }
+
+    fn open_windows(&mut self) -> Vec<Seen> {
+        vec![Seen {
+            window: Self::GAME,
+            key: AppKey::file(GAME),
+            full_screen: false,
+        }]
+    }
+
+    fn still_open(&mut self, window: WindowId) -> Option<bool> {
+        (window == Self::GAME).then_some(false)
+    }
+}
+
+fn until(what: &str, mut holds: impl FnMut() -> bool) {
+    let begin = Instant::now();
+    while !holds() {
+        assert!(begin.elapsed() < Duration::from_secs(30), "never: {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// With the thread goes what it knew: that a light is on, and what for.
+#[test]
+fn a_thread_that_broke_off_begins_again_with_the_list_and_gives_the_light_back() {
+    let broken = Arc::new(AtomicBool::new(false));
+    let lights = Arc::new(FakeLights::default());
+    let asked = |what: &str| {
+        until(what, || !lights.asked.lock().unwrap().is_empty());
+        assert_eq!(std::mem::take(&mut *lights.asked.lock().unwrap()), [what]);
+    };
+    let apps = AppLights::new(
+        Arc::clone(&lights) as Arc<dyn Lights>,
+        Box::new({
+            let broken = Arc::clone(&broken);
+            move || {
+                Box::new(Breaking {
+                    broken: Arc::clone(&broken),
+                })
+            }
+        }),
+    );
+    let breaks = || {
+        broken.store(true, Ordering::SeqCst);
+        until("the thread is gone", || !apps.is_running());
+    };
+    apps.ready();
+    apps.set_rules(rules(&[("game", GAME)]));
+    asked("game");
+    breaks();
+    apps.set_rules(AppRules::default());
+    asked("give back");
+    until("the thread is gone", || !apps.is_running());
+
+    apps.set_rules(rules(&[("game", GAME)]));
+    asked("game");
+    breaks();
+    // The user's own choice since then is what stays.
+    apps.hand_choice();
+    apps.set_rules(rules(&[("player", PLAYER)]));
+    assert!(apps.is_running());
+    apps.set_rules(AppRules::default());
+    until("the thread is gone", || !apps.is_running());
+    assert!(lights.asked.lock().unwrap().is_empty());
 }
