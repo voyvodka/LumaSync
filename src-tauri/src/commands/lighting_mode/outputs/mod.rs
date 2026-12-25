@@ -417,10 +417,14 @@ impl LightingIntent {
         true
     }
 
-    /// The selection a mode that ended keeps, for when its last output comes back.
-    fn keep_selection(&mut self, targets: OutputTargets) {
-        self.missing.retain(|target| !targets.contains(target));
-        self.targets = targets;
+    /// A mode ended with its last output: what of the selection from `before` is only missing is selected again,
+    /// for when it comes back. A light that was switched meanwhile stays as it was switched.
+    fn keep_selected(&mut self, before: &OutputTargets) {
+        for target in before {
+            if self.missing.contains(target) {
+                self.bring(*target);
+            }
+        }
     }
 }
 

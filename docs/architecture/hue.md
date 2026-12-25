@@ -801,7 +801,8 @@ stayed, a running stream kept streaming, and the next launch brought the bridge 
   its switch does (the mode lets go first, the lights go back); the mode keeps running
   on the other lights, or ends if Hue was its only one. Then, if the saved selection names `hue`,
   an `apply_outputs` user choice without it saves the rest (`lastOutputTargets`, possibly `[]`),
-  which keeps the transaction's own record of the saved selection in step. No second stop path.
+  which keeps the transaction's own record of the saved selection in step. That selection is read once
+  the stream has stopped, so a light switched in those seconds stays as it was switched. No second stop path.
 - **The saved pairing goes** — `HUE_BRIDGE_STATE_KEYS`: `lastHueBridge`, `lastHueAreaId`,
   `hueBridgeSyncedPositions`, `hueChangeableAreas`, the legacy `hueAppKey` / `hueClientKey`, `hueCredentialStatus`,
   `hueOnboardingStep`, `credentialStorageBackend` — and the health monitor is told, so it stops

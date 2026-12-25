@@ -560,7 +560,11 @@ a mode or Hue meanwhile loses nothing. A Hue left out of a start is kept there t
 it back but a press: the snapshot says both (`missingTargets`), so no window calls them switched off. A mode that also ran on Hue goes on there. One that ran on the
 strip alone ends as Off does, keeps `usb` selected and stays Off after the replug: lights coming back
 on by themselves after the user saw them stop would be the surprise. An unplug while Off changes
-nothing and says nothing. The snapshot says why `usb` is out (`usbHeldOutReason`): `unplugged` when
+nothing and says nothing. The selection is given back light by light, and only what is still missing
+(`keep_selected`): the end of a mode can take seconds behind a slow bridge or device, and written back whole it undid a
+switch pressed meanwhile, so that the next mode lit a Hue that was off. A bridge that is forgotten leaves nothing
+behind, and the outputs saved without it are read after its stream has stopped, for the same reason. The snapshot says
+why `usb` is out (`usbHeldOutReason`): `unplugged` when
 other lights carry on, `unpluggedLightsOff` when the mode ended, `portRefused`, and `deselected` when the
 port of a strip is there, at launch or on a replug, with `usb` off. The port stays closed: the listing is enough
 to tell. A WLED device that is off is not asked, so nothing is said of one. A choice clears the first three. `deselected`

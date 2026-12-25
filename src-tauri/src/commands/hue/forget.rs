@@ -89,10 +89,9 @@ pub(crate) async fn forget_hue_bridge_with<R: Runtime>(
     }
 
     // A user's choice, so the transaction saves it and keeps its own record
-    // of the saved selection in step.
-    if let Some(targets) = saved
-        .as_ref()
-        .and_then(PersistedShellState::last_output_targets)
+    // of the saved selection in step. Read again: a light can have been switched while Hue stopped.
+    if let Some(targets) = shell_state::persisted(app)
+        .and_then(|now| now.last_output_targets())
         .filter(|targets| targets.iter().any(|target| target == "hue"))
     {
         let rest: Vec<String> = targets.into_iter().filter(|t| t != "hue").collect();
@@ -159,13 +158,13 @@ pub async fn forget_hue_bridge<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use tauri::async_runtime::block_on;
+    use tauri::async_runtime::{block_on, spawn};
 
     use super::super::super::lighting_mode::outputs::{
         apply_outputs_with, ApplyOutputsRequest, LightingOrigin,
     };
     use super::super::super::lighting_mode::{
-        LightingModeConfig, LightingModeKind, Rig, RigSetup, SolidColorPayload,
+        wait_until, LightingModeConfig, LightingModeKind, Rig, RigSetup, SolidColorPayload,
     };
     use super::super::credential_store::tests::InMemoryStore;
     use super::super::credential_store::{
@@ -314,6 +313,44 @@ mod tests {
             .contains(&"hue:stop:device_surface".to_string()));
         assert_eq!(rig.saved("lastOutputTargets"), Some(json!([])));
         assert_eq!(rig.state().snapshot.read().selected_targets, vec![]);
+    }
+
+    /// The outputs were read before Hue let go, and written back after it: the strip was off again.
+    #[test]
+    fn a_strip_switched_on_while_the_bridge_is_forgotten_stays_on() {
+        let rig = rig(&["hue"]);
+        rig.save_strip_as("desk");
+        let lights = |on: bool| ApplyOutputsRequest {
+            mode: None,
+            targets: None,
+            lights: Some([("desk".to_string(), on)].into()),
+            origin: LightingOrigin::User,
+            scene: None,
+        };
+        block_on(apply_outputs_with(&rig.handle(), lights(false))).unwrap();
+        assert_eq!(rig.saved("lastOutputTargets"), Some(json!(["hue"])));
+
+        let gate = rig.hue.hold_stops();
+        let stops = rig.hue.stops_entered();
+        let app = rig.handle();
+        let forgotten = spawn(async move {
+            let store = paired_store();
+            forget_hue_bridge_with(&app, BRIDGE, &store).await
+        });
+        wait_until("Hue stops", || rig.hue.stops_entered() > stops);
+        let app = rig.handle();
+        let pressed = spawn(async move { apply_outputs_with(&app, lights(true)).await });
+        wait_until("the press waits for its turn", || {
+            rig.state().waiting_for_the_turn() > 0
+        });
+        gate.add_permits(64);
+        assert_eq!(block_on(forgotten).unwrap().code, "HUE_FORGET_OK");
+        block_on(pressed).unwrap().unwrap();
+
+        assert_eq!(rig.saved("lastOutputTargets"), Some(json!(["usb"])));
+        let shown = rig.state().snapshot.read();
+        assert_eq!(shown.selected_targets, vec![OutputTarget::Usb]);
+        assert!(shown.missing_targets.is_empty());
     }
 
     #[test]

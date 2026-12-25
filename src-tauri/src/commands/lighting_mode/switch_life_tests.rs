@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use serialport::SerialPortInfo;
@@ -858,6 +859,45 @@ fn the_last_light_forgotten_while_away_leaves_the_mode_to_the_return() {
     assert!(world.ports.lit(B));
     let kind = world.rig.saved("lightingMode").unwrap()["kind"].clone();
     assert_eq!(kind, json!("solid"));
+}
+
+/// The end of the mode wrote the selection from before it over the press, and the session had no light at all.
+#[test]
+fn a_hue_switched_on_while_the_last_strip_is_let_go_of_stays_on() {
+    let world = cables_and_devices(LightingModeKind::Solid);
+    world.press(&[("panel", true)]);
+    world.rest();
+    assert!(world.drives_device(PANEL));
+    // The device takes its time to answer that it is off.
+    let (asked, is_asked) = std::sync::mpsc::channel();
+    let (answers, answer) = std::sync::mpsc::channel::<()>();
+    let gate = Mutex::new(Some((asked, answer)));
+    world.rig.log.catch_up_with(move || {
+        if let Some((asked, answer)) = gate.lock().unwrap().take() {
+            asked.send(()).unwrap();
+            let _ = answer.recv_timeout(Duration::from_secs(20));
+        }
+    });
+    let app = world.rig.handle();
+    let forgotten = spawn(async move { forget_light(app, "panel".to_string()).await });
+    is_asked.recv_timeout(Duration::from_secs(20)).unwrap();
+    let app = world.rig.handle();
+    let pressed = switching(&[("hue", true)]);
+    let pressed = spawn(async move { apply_outputs_with(&app, pressed).await });
+    wait_until("the press never asked for its turn", || {
+        world.rig.state().waiting_for_the_turn() > 0
+    });
+    answers.send(()).unwrap();
+    assert_eq!(block_on(forgotten).unwrap().status.code, "LIGHT_FORGOTTEN");
+    block_on(pressed).unwrap().unwrap();
+    world.rest();
+
+    let shown = world.rig.state().snapshot.read();
+    assert_eq!(shown.selected_targets, [OutputTarget::Hue]);
+    assert!(shown.missing_targets.is_empty());
+    let mode = plain(LightingModeKind::Solid);
+    assert_eq!(world.choose(mode), "OUTPUTS_APPLIED");
+    assert!(world.rig.hue.streaming());
 }
 
 // ---------------------------------------------------------------------------

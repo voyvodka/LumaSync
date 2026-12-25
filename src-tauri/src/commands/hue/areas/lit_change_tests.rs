@@ -13,8 +13,8 @@ use tauri::{AppHandle, Manager};
 
 use super::super::super::lighting_mode::hue_driver::HueDriver;
 use super::super::super::lighting_mode::outputs::{
-    apply_outputs_with, dim_from_tray, release_hue_with, restart_hue_with, AppLighting,
-    ApplyOutputsRequest, LightingOrigin,
+    apply_outputs_with, dim_from_tray, release_hue_of_its_area, release_hue_with, restart_hue_with,
+    AppLighting, ApplyOutputsRequest, LightingOrigin,
 };
 use super::super::super::lighting_mode::{
     app_closes, app_starts, away_changes, choose, colour, facts, given_back, last_packet,
@@ -23,6 +23,7 @@ use super::super::super::lighting_mode::{
     LightingModeKind::{self, Ambilight, Effect, Off, Solid},
     Rig, RigSetup, YOURS,
 };
+use super::super::super::local_outputs::LocalOutputRegistry;
 use super::super::super::preview::scene::stop_preview_scene;
 use super::super::super::preview::SceneKind;
 use super::super::light_restore::HueLightsAfterStop;
@@ -714,8 +715,8 @@ fn an_apps_light_on_hue_alone_ends_with_a_hue_that_does_not_come_back() {
         Over::App("film", Off, HUE),
     ] {
         let released = set_up(over);
-        let trigger = HueRuntimeTriggerSource::DeviceSurface;
-        block_on(release_hue_with(&released.rig.handle(), trigger)).unwrap();
+        // It goes with its area, still switched on. A bridge that is forgotten leaves nothing selected.
+        block_on(release_hue_of_its_area(&released.rig.handle())).unwrap();
         let without = to_the_end(&released.rig, over, None);
         assert_eq!(without[0]["shown"]["mode"]["kind"], "off", "setup");
         assert_eq!(
@@ -811,6 +812,77 @@ fn a_hue_whose_area_was_deleted_and_made_again_lights_with_the_next_mode() {
     press_alone(&house.rig, Press::Mode(Solid));
     assert!(house.rig.hue.streaming());
     assert_eq!(house.rig.running().targets.unwrap(), ["usb", "hue"]);
+}
+
+/// The end of the mode wrote the selection from before it over a light that was switched meanwhile: the next mode
+/// lit a Hue that is switched off, and left a strip that is on dark.
+#[test]
+fn a_light_switched_while_its_area_is_deleted_ends_as_one_switched_after_it() {
+    /// What there is after the delete, and once the area is back, the strip is on and a mode is chosen.
+    fn both(house: &House, deleted: &HueAreaChangeResult, over: Over) -> Vec<Value> {
+        let mut all = to_the_end(&house.rig, over, None);
+        assert_eq!(house.undo_last(deleted).status.code, "HUE_AREA_UNDONE");
+        let desk = ApplyOutputsRequest {
+            targets: None,
+            lights: Some([(DESK.to_string(), true)].into()),
+            ..outputs(&[])
+        };
+        let outputs = house.rig.saved("lastOutputTargets").unwrap();
+        if outputs.as_array().unwrap().contains(&json!("hue")) {
+            // The window tries the light again once it has an area.
+            block_on(restart_hue_with(&house.rig.handle())).unwrap();
+        }
+        block_on(apply_outputs_with(&house.rig.handle(), desk)).unwrap();
+        wait_until("the strip is there", || {
+            let registry = house.rig.app.state::<LocalOutputRegistry>();
+            !registry.connected_serial_ports().is_empty()
+        });
+        block_on(apply_outputs_with(&house.rig.handle(), mode(Solid))).unwrap();
+        all.push(settled(&house.rig, None));
+        all
+    }
+    let mut wrong = Vec::new();
+    for over in [
+        Over::Mode(Solid, HUE),
+        Over::Mode(Solid, BOTH),
+        Over::App("campfire", Solid, HUE),
+        Over::App("campfire", Off, BOTH),
+    ] {
+        for on in [&[][..], STRIP, HUE, BOTH] {
+            let pressed = Press::Lights(on);
+            let without = {
+                let house = set_up(over);
+                let deleted = house.delete();
+                assert_eq!(deleted.status.code, "HUE_AREA_DELETED");
+                press_alone(&house.rig, pressed);
+                both(&house, &deleted, over)
+            };
+            for at in [At::LetGo, At::Write] {
+                let case = format!("over {over:?}, {pressed:?} at {at:?}");
+                let house = set_up(over);
+                let deleted = change_and_press(&house, at, pressed, deleting);
+                let beside_a_strip = matches!(over, Over::Mode(_, BOTH) | Over::App(_, _, BOTH));
+                if at == At::LetGo && beside_a_strip && on.contains(&"hue") {
+                    // The mode goes on, and asks for Hue on the area it is letting go of.
+                    assert_eq!(deleted.status.code, "HUE_AREA_STILL_LIT", "{case}");
+                    assert!(house.rig.hue.streaming(), "{case}");
+                    continue;
+                }
+                assert_eq!(deleted.status.code, "HUE_AREA_DELETED", "{case}");
+                let with = both(&house, &deleted, over);
+                assert_eq!(with.len(), without.len(), "{case}");
+                for (step, (with, without)) in with.iter().zip(&without).enumerate() {
+                    wrong.extend(differs(&format!("{case}, step {step}"), with, without));
+                }
+                let runs_on = house.rig.running().targets.unwrap_or_default();
+                let are_on = if on.contains(&"hue") { BOTH } else { STRIP };
+                if runs_on != are_on {
+                    wrong.push(format!("{case}: the next mode runs on {runs_on:?}"));
+                }
+            }
+        }
+    }
+    hold(wrong);
 }
 
 // ---------------------------------------------------------------------------

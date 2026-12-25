@@ -141,8 +141,8 @@ impl TxKind {
         }
     }
 
-    /// The selection to put back when the mode ends because its last target
-    /// went: the user did not deselect anything.
+    /// The selection from before the mode's last target went: the user did not
+    /// deselect anything.
     fn selection_to_keep(&self) -> Option<OutputTargets> {
         match self {
             Self::UsbGone { previous, .. } | Self::Release { previous, .. } => {
@@ -785,7 +785,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             if intent.targets.is_empty() && ends_a_mode {
                 self.state
                     .outputs
-                    .update_intent(|intent| intent.keep_selection(previous));
+                    .update_intent(|intent| intent.keep_selected(&previous));
             }
         }
         self.held_out = Some(None);
@@ -1400,10 +1400,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             intent.run(LightingModeKind::Off);
             intent.persist_mode = false;
         });
-        if let Some(targets) = keep {
+        if let Some(before) = keep {
             self.state
                 .outputs
-                .update_intent(|intent| intent.keep_selection(targets));
+                .update_intent(|intent| intent.keep_selected(&before));
         }
         self.held_out = Some(None);
         self.commit().await;
