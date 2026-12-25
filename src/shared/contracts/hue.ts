@@ -593,6 +593,9 @@ export interface HueEntertainmentAreaSummary {
   roomName?: string | null;
   /** Non-`Option` in Rust — always on the wire. */
   channelCount: number;
+  /** How many lights it holds. A light with several colours has a channel for each of its segments, so
+   * this is the number to show, and `channelCount` is not. */
+  lightCount: number;
   /** Non-`Option` in Rust — always on the wire. */
   activeStreamer: boolean;
 }

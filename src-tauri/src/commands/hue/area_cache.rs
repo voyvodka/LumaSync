@@ -212,6 +212,7 @@ mod tests {
             name: format!("Area {id}"),
             room_name: None,
             channel_count: 3,
+            light_count: 3,
             active_streamer,
         }
     }

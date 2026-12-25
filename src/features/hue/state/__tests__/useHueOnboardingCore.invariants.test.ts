@@ -305,6 +305,7 @@ describe("useHueOnboardingCore — an area listing that fails", () => {
     name: "Living room",
     roomName: null,
     channelCount: 2,
+    lightCount: 2,
     activeStreamer: false,
   };
 

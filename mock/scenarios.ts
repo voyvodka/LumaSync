@@ -160,8 +160,8 @@ const UNSUPPORTED_PORTS = PORTS.filter((port) => !port.supported);
 const BRIDGE = { id: "bridge-c8a76249", ip: "192.168.1.180", name: "Hue Bridge" };
 
 const AREAS: MockWorld["hue"]["areas"] = [
-  { id: "area-living", name: "Living room", channelCount: 4, roomName: "Living room", activeStreamer: false },
-  { id: "area-desk", name: "Desk", channelCount: 2, roomName: "Study", activeStreamer: false },
+  { id: "area-living", name: "Living room", channelCount: 4, lightCount: 4, roomName: "Living room", activeStreamer: false },
+  { id: "area-desk", name: "Desk", channelCount: 2, lightCount: 2, roomName: "Study", activeStreamer: false },
 ];
 
 const CHANNELS = [
@@ -459,7 +459,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       const w = furnished();
       w.hue.channels = [];
       w.hue.areas = [
-        { id: "area-living", name: "Living room", channelCount: 0, roomName: "Living room", activeStreamer: false },
+        { id: "area-living", name: "Living room", channelCount: 0, lightCount: 0, roomName: "Living room", activeStreamer: false },
       ];
       w.hue.selectedAreaId = "area-living";
       w.hue.streaming = false;

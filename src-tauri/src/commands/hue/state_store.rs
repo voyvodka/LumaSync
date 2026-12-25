@@ -976,6 +976,7 @@ mod tests {
             name: id.to_string(),
             room_name: None,
             channel_count: 2,
+            light_count: 2,
             active_streamer: true,
         };
         let store = store_with(HueRuntimeOwner {

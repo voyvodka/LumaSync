@@ -62,6 +62,7 @@ export interface MockHueArea {
   id: string;
   name: string;
   channelCount: number;
+  lightCount: number;
   roomName: string | null;
   /** Another app already owns the bridge's single entertainment slot. */
   activeStreamer: boolean;

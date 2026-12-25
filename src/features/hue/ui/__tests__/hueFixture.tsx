@@ -13,6 +13,7 @@ export const area = {
   id: "area-1",
   name: "Living Room",
   channelCount: 3,
+  lightCount: 3,
   readiness: { ready: true },
 } as UseHueOnboardingResult["selectedArea"];
 

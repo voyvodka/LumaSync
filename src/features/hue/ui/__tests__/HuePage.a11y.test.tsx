@@ -24,8 +24,8 @@ const areaGroups = [
   {
     roomName: "Living room",
     areas: [
-      { id: "free", name: "TV Area", channelCount: 3, activeStreamer: false },
-      { id: "held", name: "Desk", channelCount: 2, activeStreamer: true },
+      { id: "free", name: "TV Area", channelCount: 3, lightCount: 3, activeStreamer: false },
+      { id: "held", name: "Desk", channelCount: 2, lightCount: 2, activeStreamer: true },
     ],
   },
 ] as unknown as UseHueOnboardingResult["areaGroups"];
