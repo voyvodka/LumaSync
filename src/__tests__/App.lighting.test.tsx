@@ -16,6 +16,7 @@ import {
   hueState,
   hueStream,
   installInvokeDispatch,
+  invokeMock,
   loadShellStateMock,
   nextApplyRuns,
   publish,
@@ -48,8 +49,10 @@ vi.mock("../features/hue/hueHealthApi", async () => (await import("../features/h
 
 import App from "../App";
 import { connectionEvents, wledConnectionEvents } from "../features/device/connectionEvents";
+import { hueCredentialEvents } from "../features/hue/hueCredentialEvents";
 import { __resetHueHealthStoreForTests } from "../features/hue/state/hueHealthStore";
 import { fakeHueHealthApi, resetHealth, setHealth } from "../features/hue/__tests__/fakeHueHealth";
+import { LIGHTS_COMMANDS } from "@/shared/contracts/lights";
 import { NO_RUNTIME_HEALTH_ISSUES } from "@/shared/contracts/telemetry";
 import { __resetRuntimeHealthForTests } from "../features/telemetry/runtimeHealthSource";
 
@@ -263,6 +266,29 @@ describe("App lighting", () => {
       await waitFor(() =>
         expect(screen.getByTestId("shell-notice-slot").getAttribute("data-queue")).toContain("hue-left-out"),
       );
+    });
+
+    // Rust takes the new key before it looks at the light again, so the row can still ask for a pairing.
+    it.each(["repair", "ready"] as const)("brings a Hue into the running mode that is paired again while its row says %s", async (way) => {
+      loadShellStateMock.mockResolvedValue({ lastSection: "general", ...PAIRED, lastOutputTargets: ["usb", "hue"] });
+      env.hueWay = way;
+      nextApplyRuns({
+        mode: { kind: "solid", targets: ["usb"] },
+        active: true,
+        activeTargets: ["usb"],
+        selectedTargets: ["usb"],
+        missingTargets: ["hue"],
+        hueHeldOutReason: "auth",
+      });
+      render(<App />);
+      await bootDone();
+      await waitFor(() => expect(screen.getByTestId("active-mode")).toHaveTextContent("solid"));
+
+      act(() => hueCredentialEvents.emit({ reason: "paired" }));
+
+      const tried = () => invokeMock.mock.calls.filter(([command]) => command === LIGHTS_COMMANDS.RETRY_LIGHT).map(([, args]) => args);
+      await waitFor(() => expect(tried()).toEqual([{ id: "hue" }]));
+      expect(choices(), "its switch is on already").toEqual([{ origin: "boot" }]);
     });
   });
 

@@ -10,8 +10,9 @@ export interface FinishedHueInput {
   ready: boolean;
   /** A bridge is paired and an entertainment area chosen. */
   hueConfigured: boolean;
-  /** Its switch. */
-  hueIsOn: boolean;
+  /** Its switch as it is saved, so on for a Hue as well that the session went on without. */
+  hueSwitchedOn: boolean;
+  hueStreaming: boolean;
   switchLights: (choice: LightChoice) => Promise<void>;
 }
 
@@ -20,6 +21,8 @@ export interface FinishedHueInput {
  * (`useConnectedStripOn`): the area is switched on. Only the edge counts: a setup that was there at launch, or
  * a Hue the user switched off afterwards, is left as it is. Pairing again is an edge too, and switches on a
  * Hue that was off: a bridge whose key was lost stays configured, so re-pairing it crosses no other one.
+ * One that is switched on and was left out for want of its key or its area gets one more try, which joins it to
+ * the mode that runs. How it is does not count: Rust still says what kept it out as this is asked.
  *
  * An area that comes back is none. Opening the list on a bridge without an area clears the saved one, and
  * that must not cost the switch: it gets one more try, which does nothing while Hue is off.
@@ -44,7 +47,7 @@ export function useFinishedHueOn(input: FinishedHueInput): void {
     }
     if (was !== false || !hueConfigured) return;
     if (cameBack) tryAgain();
-    else switchOn(latest.current);
+    else bringIn(latest.current);
   }, [ready, hueConfigured]);
 
   useEffect(
@@ -52,15 +55,20 @@ export function useFinishedHueOn(input: FinishedHueInput): void {
       hueCredentialEvents.subscribe(({ reason }) => {
         if (reason !== "paired") return;
         // A first pairing has no area yet; the edge above switches Hue on once one is chosen.
-        if (wasConfigured.current === true) switchOn(latest.current);
+        if (wasConfigured.current === true) bringIn(latest.current);
         else pairedSince.current = true;
       }),
     [],
   );
 }
 
-function switchOn({ hueIsOn, switchLights }: FinishedHueInput): void {
-  if (hueIsOn) return;
+function bringIn({ hueSwitchedOn, hueStreaming, switchLights }: FinishedHueInput): void {
+  // A try opens a new stream, also in place of one that is up.
+  if (hueStreaming) return;
+  if (hueSwitchedOn) {
+    tryAgain();
+    return;
+  }
   switchLights({ [HUE_LIGHT_ID]: true }).catch((error: unknown) => {
     console.error("[LumaSync] switching Hue on after its setup failed:", error);
   });
@@ -68,6 +76,6 @@ function switchOn({ hueIsOn, switchLights }: FinishedHueInput): void {
 
 function tryAgain(): void {
   retryOneLight(HUE_LIGHT_ID).catch((error: unknown) => {
-    console.error("[LumaSync] trying Hue again on its area failed:", error);
+    console.error("[LumaSync] trying Hue again after its setup failed:", error);
   });
 }

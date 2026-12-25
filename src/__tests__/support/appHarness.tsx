@@ -389,6 +389,8 @@ export function installInvokeDispatch(serialConnected: boolean): void {
         return Promise.resolve(displaySnapshot([DISPLAY]));
       case LIGHTS_COMMANDS.GET_LIGHTS:
         return readLights();
+      case LIGHTS_COMMANDS.RETRY_LIGHT:
+        return readLights().then((snapshot) => ({ status: { code: "LIGHT_RETRYING", message: "", details: null }, snapshot }));
       default:
         return Promise.resolve({ connected: serialConnected });
     }

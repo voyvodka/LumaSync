@@ -12,7 +12,7 @@ vi.mock("@/features/lights/state/lightCommands", () => ({ retryOneLight }));
 
 function mount(initial: Partial<FinishedHueInput> = {}) {
   const switchLights = vi.fn<FinishedHueInput["switchLights"]>(async () => {});
-  const input: FinishedHueInput = { ready: true, hueConfigured: false, hueIsOn: false, switchLights, ...initial };
+  const input: FinishedHueInput = { ready: true, hueConfigured: false, hueSwitchedOn: false, hueStreaming: false, switchLights, ...initial };
   const view = renderHook((props: FinishedHueInput) => useFinishedHueOn(props), { initialProps: input });
   const set = (patch: Partial<FinishedHueInput>) => view.rerender({ ...input, ...patch });
   return { view, set, switchLights };
@@ -44,10 +44,27 @@ describe("useFinishedHueOn", () => {
     expect(switchLights).not.toHaveBeenCalled();
   });
 
-  it("has nothing to do for one that is on already", () => {
-    const { set, switchLights } = mount({ hueIsOn: true });
-    set({ hueConfigured: true, hueIsOn: true });
+  it("has nothing to do for one that streams already", () => {
+    const streams = { hueSwitchedOn: true, hueStreaming: true };
+    const { set, switchLights } = mount(streams);
+    set({ hueConfigured: true, ...streams });
     paired();
+    expect(switchLights).not.toHaveBeenCalled();
+    expect(retryOneLight, "a try would open its stream anew").not.toHaveBeenCalled();
+  });
+
+  // It stayed dark beside the mode that ran, though its switch is saved as on.
+  it("tries a Hue again that is switched on and was left out for its key", () => {
+    const { switchLights } = mount({ hueConfigured: true, hueSwitchedOn: true });
+    paired();
+    expect(retryOneLight).toHaveBeenCalledExactlyOnceWith("hue");
+    expect(switchLights).not.toHaveBeenCalled();
+  });
+
+  it("tries a Hue again that was switched on at launch without an area, once it has one", () => {
+    const { set, switchLights } = mount({ hueSwitchedOn: true });
+    set({ hueConfigured: true, hueSwitchedOn: true });
+    expect(retryOneLight).toHaveBeenCalledExactlyOnceWith("hue");
     expect(switchLights).not.toHaveBeenCalled();
   });
 

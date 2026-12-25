@@ -304,7 +304,8 @@ function Shell() {
   useFinishedHueOn({
     ready: bootstrapDone && lightingRestored,
     hueConfigured: hueStartConfig !== null,
-    hueIsOn,
+    hueSwitchedOn,
+    hueStreaming,
     switchLights,
   });
 
