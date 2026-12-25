@@ -1,12 +1,15 @@
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
-import { replaceHueChannel, stripPoints, translateStrip } from "@/shared/contracts/roomMap";
+import { replaceHueChannel, resolveRoomFootprint, stripPoints, translateStrip } from "@/shared/contracts/roomMap";
+import { coveredPieces } from "@/features/room-view/model/deskPlan";
 
 import { backlightOf } from "./backlight";
 import { listDecorLights, moveDecorLight } from "./decorLight";
 import { hueChannelZRange, hueToPlanMetres, nudgeHueChannel, resolveHueChannelWorld } from "./hueChannelPosition";
 import { scopeHueChannels } from "./hueChannelScope";
+import { stepInside } from "./insideWalls";
 import { decorLightObjectId, furnitureObjectId, hueChannelObjectId, pictureObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "./objectId";
-import { coveredHalf, keepStripInside, roomBoxOf } from "./pieceGeometry";
+import { keepStripInside, roomBoxOf } from "./pieceGeometry";
+import { boxAround, type Box } from "./roomGroups";
 import { anchorWallItem } from "./roomStructures";
 import { updateWallItem, wallItems } from "./wallItems";
 
@@ -34,8 +37,9 @@ function moversIn(cfg: RoomMapConfig, members: Members, hueAreaId: string | null
 
 /**
  * As much of a step as the whole group can take: it stops where the first of them meets a wall, or the rest came
- * nearer to that one with every step. A light in a zone stops at the zone's edge alone, and a picture only at the
- * ends of its own wall, since those are their own rules and not the room's.
+ * nearer to that one with every step. Past an inner wall it goes on along that wall. A light in a zone stops at the
+ * zone's edge alone, and a picture only at the ends of its own wall, since those are their own rules and not the
+ * room's.
  */
 export function groupStep(cfg: RoomMapConfig, members: Members, hueAreaId: string | null, dx: number, dy: number): { dx: number; dy: number } {
   const { width, depth } = roomBoxOf(cfg);
@@ -46,20 +50,26 @@ export function groupStep(cfg: RoomMapConfig, members: Members, hueAreaId: strin
     free[axis].back = Math.min(free[axis].back, Math.max(from - lo, 0));
     free[axis].on = Math.min(free[axis].on, Math.max(hi - to, 0));
   };
-  const box = (x: number, y: number, hx = 0, hy = 0) => {
-    hold("x", x - hx, x + hx, 0, width);
-    hold("y", y - hy, y + hy, 0, depth);
+  const boxes: Box[] = [];
+  const add = (...parts: Box[]) => {
+    boxes.push(...parts);
+    for (const { x0, x1, y0, y1 } of parts) {
+      hold("x", x0, x1, 0, width);
+      hold("y", y0, y1, 0, depth);
+    }
   };
-  for (const f of [...furniture, ...(tv ? [{ ...tv, rotation: 0 }] : [])]) {
-    const { hx, hy } = coveredHalf({ w: f.width, h: f.height, r: f.rotation ?? 0 });
-    box(f.x + f.width / 2, f.y + f.height / 2, hx, hy);
+  const point = ({ x, y }: { x: number; y: number }) => add({ x0: x, x1: x, y0: y, y1: y });
+  for (const f of furniture) add(...coveredPieces(f).map(boxAround));
+  if (tv) add(boxAround(tv));
+  for (const strip of strips) {
+    if (strip === behind) continue;
+    const points = stripPoints(strip);
+    add(...points.slice(1).map((b, i) => ({ x0: Math.min(points[i]!.x, b.x), x1: Math.max(points[i]!.x, b.x), y0: Math.min(points[i]!.y, b.y), y1: Math.max(points[i]!.y, b.y) })));
   }
-  for (const strip of strips) if (strip !== behind) for (const { x, y } of stripPoints(strip)) box(x, y);
-  for (const { x, y } of decor) box(x, y);
+  decor.forEach(point);
   for (const channel of lights) {
     if (hueChannelZRange(channel, cfg.zones).zone) continue;
-    const at = hueToPlanMetres(resolveHueChannelWorld(channel, cfg.zones), width, depth);
-    box(at.x, at.y);
+    point(hueToPlanMetres(resolveHueChannelWorld(channel, cfg.zones), width, depth));
   }
   for (const picture of pictures) {
     const on = anchorWallItem(picture, cfg);
@@ -70,12 +80,13 @@ export function groupStep(cfg: RoomMapConfig, members: Members, hueAreaId: strin
     const most = step < 0 ? back : on;
     return Math.abs(step) <= most ? mm(step) : Math.sign(step) * (Math.floor(most * 1000 + 1e-6) / 1000);
   };
-  return { dx: cut(dx, free.x) + 0, dy: cut(dy, free.y) + 0 };
+  const by = stepInside({ x: cut(dx, free.x), y: cut(dy, free.y) }, boxes, resolveRoomFootprint(cfg));
+  return { dx: by.x + 0, dy: by.y + 0 };
 }
 
 /**
  * A group dropped `dx`/`dy` metres away, or stepped there by a key: every one as far as the others, so what stands
- * on a desk still does, and none of them out of the room. `base` is the map the gesture began on.
+ * on a desk still does, and none of them out of the room or through an inner wall. `base` is the map the gesture began on.
  */
 export function moveGroup(
   cfg: RoomMapConfig,

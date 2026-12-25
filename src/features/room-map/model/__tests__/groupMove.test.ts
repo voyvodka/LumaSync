@@ -4,6 +4,7 @@ import { DEFAULT_ROOM_MAP, type HueZone, type RoomMapConfig } from "@/shared/con
 
 import { groupStep, moveGroup } from "../groupMove";
 import { resolveHueChannelWorld } from "../hueChannelPosition";
+import { buildFootprint } from "../roomFootprint";
 import { decorLightObjectId, furnitureObjectId, hueChannelObjectId, pictureObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId, windowObjectId } from "../objectId";
 
 const zone: HueZone = {
@@ -88,6 +89,54 @@ describe("moveGroup", () => {
     const cfg = room({ furniture: [{ ...desk, x: -0.5 }] });
     expect(groupStep(cfg, ids("desk"), null, -0.1, 0).dx).toBe(0);
     expect(moveGroup(cfg, ids("desk"), null, 0.1, 0).furniture[0]!.x).toBe(-0.4);
+  });
+
+  describe("in a room with a cut corner", () => {
+    const dimensions = { widthMeters: 5, depthMeters: 4, heightMeters: 2.5 };
+    const cut = (kind: "L" | "U") => buildFootprint(kind === "L" ? { kind, corner: "topRight", width: 2, depth: 2 } : { kind, side: "top", width: 1, depth: 2, offset: 2 }, dimensions)!;
+    const sofa = { id: "sofa", type: "sofa" as const, x: 0.8, y: 0.6, width: 2, height: 0.9 };
+    const stool = { id: "stool", type: "chair" as const, x: 0.4, y: 2.6, width: 0.6, height: 0.6 };
+    const ell = room({ dimensions, footprint: cut("L"), furniture: [sofa, stool] });
+    const both = ids("sofa", "stool");
+    const xy = (cfg: RoomMapConfig) => cfg.furniture.map(({ x, y }) => [x, y]);
+
+    // Held by the rectangle round the room alone, the sofa went through the inner wall and stood outside.
+    it("stops as a whole at the inner wall, held or in one long step", () => {
+      expect(groupStep(ell, both, null, 1, 0)).toEqual({ dx: 0.2, dy: 0 });
+      let cfg = ell;
+      for (let i = 0; i < 30; i++) cfg = { ...cfg, ...moveGroup(cfg, both, null, 0.1, 0) };
+      expect(xy(cfg)).toEqual([[1, 0.6], [0.6, 2.6]]);
+    });
+
+    it("goes along the inner wall under a hand that is past it", () => {
+      expect(groupStep(ell, both, null, 1, 0.5)).toEqual({ dx: 0.2, dy: 0.5 });
+      // Below the cut the way is free.
+      expect(groupStep(ell, ids("sofa"), null, 1.5, 1.6)).toEqual({ dx: 1.5, dy: 1.6 });
+    });
+
+    it("may be put down past a notch, and not in it", () => {
+      const cfg = room({ dimensions, footprint: cut("U"), furniture: [{ ...stool, y: 0.5 }] });
+      expect(groupStep(cfg, ids("stool"), null, 3, 0).dx).toBe(3);
+      expect(groupStep(cfg, ids("stool"), null, 1.2, 0).dx).toBe(1);
+      expect(groupStep(cfg, ids("stool"), null, 2.5, 0).dx).toBe(1);
+    });
+
+    it("lets one that stands in the cut come out, and one a centimetre into the wall go no further", () => {
+      const from = (x: number) => room({ dimensions, footprint: cut("L"), furniture: [{ ...stool, x, y: 0.5 }] });
+      expect(groupStep(from(3.5), ids("stool"), null, -1.5, 0).dx).toBe(-1.5);
+      expect(groupStep(from(2.41), ids("stool"), null, 0.1, 0).dx).toBe(0);
+      expect(groupStep(from(2.41), ids("stool"), null, -0.1, 0).dx).toBe(-0.1);
+    });
+
+    it("measures a corner desk by its two arms, and a strip by its run", () => {
+      // Round the inner corner, the wall in its open one.
+      const round = { id: "round", type: "table" as const, variant: "desk" as const, deskShape: "cornerLeft" as const, x: 2.1, y: 0.8, width: 2, height: 1.6, rotation: 270 };
+      const cfg = room({ dimensions, footprint: cut("L"), furniture: [round] });
+      expect(groupStep(cfg, ids("round"), null, 0.1, -0.1)).toEqual({ dx: 0, dy: 0 });
+      expect(groupStep(cfg, ids("round"), null, -0.1, 0.1)).toEqual({ dx: -0.1, dy: 0.1 });
+      const across = room({ dimensions, footprint: cut("U"), usbStrips: [{ stripId: "s", startX: 1, startY: 2.2, endX: 4, endY: 2.2, ledCount: 60 }] });
+      expect(groupStep(across, new Set([usbStripObjectId("s")]), null, 0, -1).dy).toBe(-0.2);
+    });
   });
 
   it("goes on past a light that has met its zone's edge", () => {
