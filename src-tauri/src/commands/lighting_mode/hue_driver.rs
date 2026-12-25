@@ -171,9 +171,7 @@ impl<R: Runtime> HueDriver for ProductionHueDriver<R> {
     }
 
     fn stream_area_id(&self) -> Option<String> {
-        let store = self.app.state::<HueRuntimeStateStore>();
-        let owner = acquire_hue_runtime(&store.runtime);
-        owner.stream_area().map(str::to_string)
+        self.app.state::<HueRuntimeStateStore>().stream_area()
     }
 }
 

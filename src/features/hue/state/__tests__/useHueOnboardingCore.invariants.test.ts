@@ -323,8 +323,8 @@ describe("useHueOnboardingCore — an area listing that fails", () => {
     });
   });
 
-  async function bootedWithSavedArea() {
-    const { result } = renderHook(() => useHueOnboardingCore());
+  async function bootedWithSavedArea(wrapper?: typeof StrictMode) {
+    const { result } = renderHook(() => useHueOnboardingCore(), { wrapper });
     await waitFor(() => expect(result.current.state.selectedAreaId).toBe("area-1"));
     await waitFor(() => expect(result.current.state.areaGroups).not.toHaveLength(0));
     shellSaveMock.mockClear();
@@ -390,12 +390,12 @@ describe("useHueOnboardingCore — an area listing that fails", () => {
     expect(result.current.state.credentialState).toBe(credentialState);
   });
 
+  // The first one listed used to be picked and saved without a word, which lit the lamps of another room.
   // StrictMode runs a state updater twice, so a write inside one is made twice.
-  it("saves and announces a listed area once", async () => {
-    shellLoadMock.mockResolvedValue({ lastHueBridge: BRIDGE, hueAppKey: "app-key", lastHueAreaId: "area-gone" });
-    const { result } = renderHook(() => useHueOnboardingCore(), { wrapper: StrictMode });
-    await waitFor(() => expect(result.current.state.areaGroups).not.toHaveLength(0));
+  it("picks no other area when the stored one is gone, and says so once", async () => {
+    const result = await bootedWithSavedArea(StrictMode);
     shellSaveMock.mockClear();
+    listAreasMock.mockResolvedValue({ status: { code: "HUE_AREA_LIST_OK", message: "ok", details: null }, areas: [{ ...AREA, id: "area-2" }] });
     const seen: string[] = [];
     const unsubscribe = hueCredentialEvents.subscribe((event) => seen.push(event.reason));
 
@@ -403,9 +403,53 @@ describe("useHueOnboardingCore — an area listing that fails", () => {
       await result.current.refreshAreas();
     });
 
-    expect(shellSaveMock.mock.calls).toEqual([[{ lastHueAreaId: "area-1" }]]);
+    expect(result.current.state.selectedAreaId).toBeNull();
+    expect(result.current.state.areaGroups.flatMap((group) => group.areas)).toHaveLength(1);
+    expect(shellSaveMock.mock.calls).toEqual([[{ lastHueAreaId: undefined }]]);
     expect(seen).toEqual(["area-selected"]);
+
+    // Nor by opening the list, which reads the areas again.
+    await act(async () => {
+      await result.current.refreshAreas();
+    });
+    expect(result.current.state.selectedAreaId).toBeNull();
+    expect(shellSaveMock).toHaveBeenCalledTimes(1);
     unsubscribe();
+  });
+
+  it("finds a stored area gone as the page opens", async () => {
+    shellLoadMock.mockResolvedValue({ lastHueBridge: BRIDGE, hueAppKey: "app-key", lastHueAreaId: "area-gone" });
+    const { result } = renderHook(() => useHueOnboardingCore(), { wrapper: StrictMode });
+    await waitFor(() => expect(result.current.state.areaGroups).not.toHaveLength(0));
+    expect(result.current.state.selectedAreaId).toBeNull();
+    expect(shellSaveMock).toHaveBeenCalledWith({ lastHueAreaId: undefined });
+    expect(shellSaveMock).not.toHaveBeenCalledWith({ lastHueAreaId: "area-1" });
+  });
+
+  // A key the bridge refuses is the usual way here, and a stream may still be on the area let go.
+  it("picks none for the same bridge paired again after its area was let go", async () => {
+    const result = await bootedWithSavedArea();
+    const [other, first] = [{ ...AREA, id: "area-2" }, { ...AREA, id: "area-3" }];
+    listAreasMock.mockResolvedValue({ status: { code: "HUE_AREA_LIST_OK", message: "ok", details: null }, areas: [other, first] });
+    await act(async () => {
+      await result.current.refreshAreas();
+    });
+    expect(result.current.state.selectedAreaId).toBeNull();
+    shellSaveMock.mockClear();
+    pairBridgeMock.mockResolvedValue({
+      status: { code: "HUE_PAIRING_OK", message: "Paired.", details: null },
+      credentials: { username: "fresh", clientKey: "psk" },
+      credentialStorageBackend: "keychain",
+    });
+
+    await act(async () => {
+      await result.current.pair();
+    });
+
+    expect(result.current.state.credentials?.username).toBe("fresh");
+    expect(result.current.state.areaGroups.flatMap((group) => group.areas)).toHaveLength(2);
+    expect(result.current.state.selectedAreaId).toBeNull();
+    expect(shellSaveMock).not.toHaveBeenCalledWith({ lastHueAreaId: "area-2" });
   });
 
   // Rust re-applies the running mode on every save that names the area.

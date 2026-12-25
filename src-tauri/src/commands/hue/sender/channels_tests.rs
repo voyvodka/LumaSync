@@ -5,7 +5,9 @@
 use serde_json::json;
 
 use super::super::super::hue_onboarding::AreaListError;
+use super::super::super::shell_state::PersistedShellState;
 use super::super::frame::{HueAreaChannel, HueScreenRegion};
+use super::super::hue_config::to_channel_placements;
 use super::super::state_store::HueChannelPlacementOverride;
 use super::super::test_bridge::{light_json, Reply, TestBridge};
 use super::super::transport::async_client_for_key;
@@ -87,6 +89,8 @@ fn placements_are_matched_by_bridge_id_not_by_list_position() {
     let mut channels = vec![bridge_channel(0), bridge_channel(2), bridge_channel(5)];
     let placements = vec![HueChannelPlacementOverride {
         channel_id: 5,
+        light_key: None,
+        standing: Default::default(),
         position_x: -0.9,
         position_y: 0.0,
         position_z: None,
@@ -99,6 +103,180 @@ fn placements_are_matched_by_bridge_id_not_by_list_position() {
     assert_eq!(channels[1].position_x, 0.0);
 }
 
+/// The channel of `light`, numbered `id`.
+fn channel_of(light: &str, id: u8) -> HueAreaChannel {
+    HueAreaChannel {
+        light_key: Some(format!("{light}:0")),
+        ..bridge_channel(id)
+    }
+}
+
+fn place_of(light: Option<&str>, id: u8, x: f32) -> HueChannelPlacementOverride {
+    HueChannelPlacementOverride {
+        channel_id: id,
+        light_key: light.map(|light| format!("{light}:0")),
+        standing: Default::default(),
+        position_x: x,
+        position_y: 0.0,
+        position_z: None,
+    }
+}
+
+fn placed_at(
+    mut channels: Vec<HueAreaChannel>,
+    places: &[HueChannelPlacementOverride],
+) -> Vec<f32> {
+    apply_channel_placements(&mut channels, places);
+    channels.iter().map(|channel| channel.position_x).collect()
+}
+
+/// The first of three was removed on the phone and no window has read the area
+/// since: by number each light would stand where the one before it stood.
+#[test]
+fn a_place_goes_to_its_light_whatever_number_the_bridge_gave_it() {
+    let rooms = [
+        place_of(Some("left"), 0, -0.8),
+        place_of(Some("right"), 1, 0.8),
+        place_of(Some("lamp"), 2, 0.1),
+    ];
+    let now = vec![channel_of("right", 0), channel_of("lamp", 1)];
+    assert_eq!(placed_at(now, &rooms), [0.8, 0.1]);
+    let again = vec![
+        channel_of("right", 0),
+        channel_of("lamp", 1),
+        channel_of("left", 2),
+    ];
+    assert_eq!(placed_at(again, &rooms), [0.8, 0.1, -0.8]);
+}
+
+/// The cases `hueLightNumbers.test.ts` holds the rooms to: a light must not
+/// stand elsewhere in the picture than it does in the room.
+#[test]
+fn every_light_stands_where_the_room_has_it() {
+    let cases: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("../fixtures/light_places.json")).unwrap();
+    assert!(cases.len() >= 20);
+    let pair = |value: &serde_json::Value| {
+        let at = |i: usize| value[i].as_f64().unwrap() as f32;
+        (at(0), at(1))
+    };
+    for case in &cases {
+        let raw = json!({ "shell-state": { "roomMap": case["roomMap"] } }).to_string();
+        let room = PersistedShellState::from_file_json(&raw)
+            .unwrap()
+            .room_placement_view();
+        let mut channels: Vec<HueAreaChannel> = case["channels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|channel| HueAreaChannel {
+                light_key: channel["lightKey"].as_str().map(str::to_string),
+                position_x: channel["x"].as_f64().unwrap() as f32,
+                position_y: channel["y"].as_f64().unwrap() as f32,
+                bridge_position: channel.get("bridge").map(pair),
+                ..bridge_channel(channel["channelId"].as_u64().unwrap() as u8)
+            })
+            .collect();
+        let places = to_channel_placements(room.as_ref(), "area-1").unwrap_or_default();
+        apply_channel_placements(&mut channels, &places);
+        // Once more, as the worker lays the room over a stream's own list.
+        for _ in 0..2 {
+            let at: Vec<f64> = channels.iter().map(|ch| f64::from(ch.position_x)).collect();
+            let want: Vec<f64> = case["expected"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|x| x.as_f64().unwrap())
+                .collect();
+            let near = at.iter().zip(&want).all(|(a, b)| (a - b).abs() < 1e-6);
+            assert!(at.len() == want.len() && near, "{}: {at:?}", case["name"]);
+            apply_channel_placements(&mut channels, &places);
+        }
+    }
+}
+
+#[test]
+fn a_placed_channel_still_says_where_the_bridge_has_it() {
+    let mut channels = vec![bridge_channel(0), bridge_channel(1)];
+    apply_channel_placements(&mut channels, &[place_of(None, 0, -0.8)]);
+    apply_channel_placements(&mut channels, &[place_of(None, 0, 0.4)]);
+    let info = super::super::frame::channels_to_info(&channels);
+    assert_eq!(info[0].position_x, 0.4);
+    assert_eq!(
+        (info[0].bridge_position_x, info[0].bridge_position_y),
+        (Some(0.0), Some(0.0))
+    );
+    let untouched = serde_json::to_string(&info[1]).unwrap();
+    assert!(!untouched.contains("bridgePosition"), "{untouched}");
+}
+
+#[test]
+fn a_place_without_a_key_goes_by_number_but_never_over_one_with() {
+    let now = || vec![channel_of("right", 0), channel_of("lamp", 1)];
+    assert_eq!(
+        placed_at(now(), &[place_of(None, 0, 0.3), place_of(None, 1, 0.4)]),
+        [0.3, 0.4]
+    );
+    assert_eq!(
+        placed_at(
+            now(),
+            &[place_of(Some("right"), 1, 0.8), place_of(None, 0, 0.3)]
+        ),
+        [0.8, 0.0]
+    );
+    // A bridge that names no light: the numbers are all there is.
+    let unnamed = vec![bridge_channel(0), bridge_channel(1)];
+    assert_eq!(
+        placed_at(unnamed, &[place_of(Some("right"), 0, 0.8)]),
+        [0.8, 0.0]
+    );
+}
+
+#[tokio::test]
+async fn a_channel_is_named_by_its_members_services_and_segments() {
+    let member = |service: &str, index: u8| json!({ "service": { "rid": service, "rtype": "entertainment" }, "index": index });
+    let channel = |id: u8, members: serde_json::Value| json!({ "channel_id": id, "position": { "x": 0.0, "y": 0.0, "z": 0.0 }, "members": members });
+    let area = json!({ "data": [{ "channels": [
+        channel(0, json!([member("ent-1", 0)])),
+        channel(1, json!([member("strip", 1)])),
+        channel(2, json!([member("ent-9", 0), member("ent-2", 0)])),
+        channel(3, json!([])),
+        channel(4, json!([member("twice", 0)])),
+        channel(5, json!([member("twice", 0)])),
+        channel(6, json!([member("ent-3", 0), { "index": 0 }])),
+    ] }] });
+    let bridge = TestBridge::start(move |_, path, _| {
+        if path.contains("entertainment_configuration") {
+            Reply::json(200, area.clone())
+        } else {
+            Reply::json(500, json!({}))
+        }
+    });
+
+    let channels = fetch_area_channels(&bridge.authority, "app-key", "area-1")
+        .await
+        .unwrap();
+
+    let keys: Vec<_> = channels.iter().map(|c| c.light_key.as_deref()).collect();
+    assert_eq!(
+        keys,
+        [
+            Some("ent-1:0"),
+            Some("strip:1"),
+            Some("ent-2:0+ent-9:0"),
+            None,
+            None,
+            None,
+            None
+        ]
+    );
+    let info = super::super::frame::channels_to_info(&channels);
+    assert_eq!(info[0].light_key.as_deref(), Some("ent-1:0"));
+    assert!(!serde_json::to_string(&info[3])
+        .unwrap()
+        .contains("lightKey"));
+}
+
 #[test]
 fn the_region_is_re_derived_from_the_placed_position() {
     // The region is never carried on the wire; carrying it is what gave the
@@ -108,6 +286,8 @@ fn the_region_is_re_derived_from_the_placed_position() {
         &mut channels,
         &[HueChannelPlacementOverride {
             channel_id: 0,
+            light_key: None,
+            standing: Default::default(),
             position_x: -0.9,
             position_y: 0.0,
             position_z: None,
@@ -124,6 +304,8 @@ fn an_unknown_channel_id_is_skipped_rather_than_failing_the_start() {
         &mut channels,
         &[HueChannelPlacementOverride {
             channel_id: 9,
+            light_key: None,
+            standing: Default::default(),
             position_x: 1.0,
             position_y: 1.0,
             position_z: None,
@@ -140,6 +322,8 @@ fn a_position_outside_the_cube_is_clamped() {
         &mut channels,
         &[HueChannelPlacementOverride {
             channel_id: 0,
+            light_key: None,
+            standing: Default::default(),
             position_x: 4.0,
             position_y: -7.5,
             position_z: None,
@@ -159,6 +343,8 @@ fn a_placed_height_changes_nothing_but_the_height() {
             &mut channels,
             &[HueChannelPlacementOverride {
                 channel_id: 0,
+                light_key: None,
+                standing: Default::default(),
                 position_x: 0.7,
                 position_y: -0.5,
                 position_z,
@@ -297,6 +483,8 @@ fn unique_light_ids_dedupes_across_channels() {
     let channels = vec![
         HueAreaChannel {
             channel_id: 0,
+            light_key: None,
+            bridge_position: None,
             light_ids: vec!["a".to_string(), "b".to_string()],
             screen_region: HueScreenRegion::Center,
             position_x: 0.0,
@@ -305,6 +493,8 @@ fn unique_light_ids_dedupes_across_channels() {
         },
         HueAreaChannel {
             channel_id: 1,
+            light_key: None,
+            bridge_position: None,
             light_ids: vec!["b".to_string(), "c".to_string()],
             screen_region: HueScreenRegion::Center,
             position_x: 0.0,

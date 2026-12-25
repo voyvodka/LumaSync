@@ -456,9 +456,10 @@ pub(super) fn restore_mode_after_test(
     stored: &StoredTuning,
     strips: &StripSet,
     load: &dyn Fn() -> Option<PersistedShellState>,
+    stream_area: Option<&str>,
 ) -> LightingModeConfig {
     let prior = prior.unwrap_or_default();
-    let mut restore = restore_payload_for(&prior, stored, load().as_ref());
+    let mut restore = restore_payload_for(&prior, stored, load().as_ref(), stream_area);
     stamp_stand_in(&mut restore, strips);
     if let Some(snapshot_calibration) = prior.led_calibration {
         maybe_hydrate_led_calibration(&mut restore, load);
@@ -539,7 +540,13 @@ pub(super) fn stop_led_test_pattern_blocking<R: Runtime>(
         (prior, owner.active_mode.clone())
     };
     let stored = runtime_state.tuning.stored();
-    let restore = restore_mode_after_test(prior, &stored, &strips, &|| shell_state::persisted(app));
+    let restore = restore_mode_after_test(
+        prior,
+        &stored,
+        &strips,
+        &|| shell_state::persisted(app),
+        hue_runtime_state.stream_area().as_deref(),
+    );
     let mut result = apply_and_broadcast(
         app,
         restore,

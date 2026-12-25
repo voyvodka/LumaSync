@@ -21,7 +21,6 @@ import { updateHueChannelPositions } from "@/features/room-map/roomMapApi";
 import {
   adoptBridgePlacement,
   resolveChannelPlacement,
-  seedChannelPlacements,
 } from "@/features/room-map/model/hueChannelSeeding";
 import {
   HUE_SYNC_STATE,
@@ -68,7 +67,7 @@ interface Props {
   channelsFromBridge?: boolean;
   /** Persisted channel placements from shellStore. Falls back to bridge positionX/Y when absent. */
   placements?: HueChannelPlacement[];
-  /** Called when any channel position changes. */
+  /** Called when the bridge's arrangement is taken. */
   onPositionChange?: (updated: HueChannelPlacement[]) => void;
   /** When true, renders an inline error under the rows. */
   persistError?: boolean;
@@ -212,19 +211,6 @@ export function HueChannels({
       channels.map((ch) => resolveChannelPlacement(ch, placementsRef.current, zonesRef.current)),
     );
   }, [channels]);
-
-  // The room map seeds itself now, but this stays: whichever surface the user
-  // opens first has to be the one that reconciles. The parent's write refreshes
-  // `placements`, so the second pass finds nothing missing.
-  useEffect(() => {
-    if (!onPositionChange || channels.length === 0) return;
-    const { resolved, needsWrite } = seedChannelPlacements(
-      channels,
-      placementsRef.current,
-      zonesRef.current,
-    );
-    if (needsWrite) onPositionChange(resolved);
-  }, [channels, onPositionChange]);
 
   const isStale = channelsStatus === HUE_AREA_CHANNELS_STATUS.UNREACHABLE;
 

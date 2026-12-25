@@ -6,6 +6,7 @@ import type { HueAreaChannelInfo } from "@/shared/contracts/hue";
 import type { HueChannelPlacement, HueZone } from "@/shared/contracts/roomMap";
 import { HUE_CHANNEL_HEIGHT_ORIGIN, findHueChannel } from "@/shared/contracts/roomMap";
 
+import { NO_LIGHTS_KEY, onlySharing } from "./hueLightKey";
 import {
   isOutsideRoom,
   moveHueChannelToWorld,
@@ -13,6 +14,15 @@ import {
   resolveHueChannelWorldZ,
   setHueChannelWorldZ,
 } from "./hueChannelPosition";
+
+/** The record of the light behind a channel: by its key, else by a lamp they share, else by its number,
+ *  unless that record is known to be another light's or none's. */
+function placementOf(ch: HueAreaChannelInfo, placements: readonly HueChannelPlacement[]): HueChannelPlacement | undefined {
+  const own = ch.lightKey ? (placements.find((light) => light.lightKey === ch.lightKey) ?? onlySharing(ch.lightKey, placements)) : undefined;
+  if (own) return own;
+  const numbered = findHueChannel(placements, ch.index);
+  return numbered?.lightKey === NO_LIGHTS_KEY || (numbered?.lightKey && ch.lightKey) ? undefined : numbered;
+}
 
 /** The saved record for a bridge channel, or a fresh one seeded from the bridge.
  *  Returning the whole record is the point — handing back a `{x,y,z}` triple is
@@ -22,7 +32,8 @@ export function resolveChannelPlacement(
   placements: readonly HueChannelPlacement[],
   zones: readonly HueZone[],
 ): HueChannelPlacement {
-  const saved = findHueChannel(placements, ch.index);
+  const saved = placementOf(ch, placements);
+  const named = ch.lightKey ? { lightKey: ch.lightKey } : {};
   // Stamped on both branches: this is the only place a placement meets the live
   // channel it belongs to, so it is the only place the bridge's own id can be
   // learned. Without it the write-back has nothing to address and refuses.
@@ -30,6 +41,7 @@ export function resolveChannelPlacement(
     return {
       channelIndex: ch.index,
       channelId: ch.channelId,
+      ...named,
       x: ch.positionX,
       y: ch.positionY,
       ...(ch.positionZ !== null
@@ -41,7 +53,9 @@ export function resolveChannelPlacement(
   // refreshed from its zone before it is shown.
   return {
     ...saved,
+    channelIndex: ch.index,
     channelId: ch.channelId,
+    ...named,
     ...(isOutsideRoom(saved, zones) ? { x: ch.positionX, y: ch.positionY } : resolveHueChannelWorld(saved, zones)),
     z: resolveHueChannelWorldZ(saved, zones),
     ...legacyHeight(saved, ch),
@@ -83,7 +97,7 @@ function legacyHeight(
 export interface ChannelSeedResult {
   resolved: HueChannelPlacement[];
   /** True when the store is behind the bridge — a channel it has never seen,
-   *  one saved before placements carried the bridge's id, one stored outside the
+   *  one saved before placements carried the bridge's id or the light's key, one stored outside the
    *  room, or one whose height provenance was just settled. */
   needsWrite: boolean;
 }
@@ -95,11 +109,13 @@ export function seedChannelPlacements(
   zones: readonly HueZone[],
 ): ChannelSeedResult {
   const resolved = channels.map((ch) => resolveChannelPlacement(ch, placements, zones));
-  const needsWrite = resolved.some((p) => {
-    const stored = findHueChannel(placements, p.channelIndex);
+  const needsWrite = resolved.some((p, i) => {
+    const stored = placementOf(channels[i]!, placements);
     return (
       !stored ||
+      stored.channelIndex !== p.channelIndex ||
       stored.channelId !== p.channelId ||
+      stored.lightKey !== p.lightKey ||
       isOutsideRoom(stored, zones) ||
       (stored.zOrigin ?? null) !== (p.zOrigin ?? null)
     );
