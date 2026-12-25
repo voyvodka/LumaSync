@@ -152,10 +152,11 @@ async function measure(program, name, strip, display) {
     await waitFor("its page was up", app, START_MS, () => log().includes(READY));
     if (load.mode !== "off") await waitFor("the strip was lit", app, START_MS, () => strip.packets() > strip.seen);
     if (needsPage(load)) await reachPort(port);
-    for (const [command, args] of load.act ?? []) {
+    for (const [command, args, window] of load.act ?? []) {
       await sleep(5_000);
-      await invoke(port, command, args);
+      await invoke(port, command, args, window);
     }
+    if (load.logs) await waitFor(`"${load.logs}" was in the log`, app, START_MS, () => log().includes(load.logs));
     if (load.press) await press(port, load.press);
     await sleep(SETTLE_MS);
     const isShown = async () => load.shows === undefined || (await finds(port, load.shows));

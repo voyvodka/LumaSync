@@ -4,10 +4,11 @@ on:
   push:
     branches:
       - main
-      - 'release/**'
   pull_request:
     branches:
       - main
+    # A draft gets no system builds; `ready_for_review` starts them once it is marked ready.
+    types: [opened, synchronize, reopened, ready_for_review]
   # GitHub drops a cache nobody read for seven days, and only main's caches reach
   # every PR. Before Dependabot's Monday run, so its PRs are the first to gain.
   schedule:
@@ -60,8 +61,51 @@ jobs:
       - name: Run frontend tests
         run: bun run test
 
+  # After a squash merge main's tree is often the very one the pull request passed on. macOS runners are
+  # the scarce ones, so they are not asked twice. docs/architecture/build-and-release.md, "Main skips macOS".
+  plan:
+    name: Does main need macOS again
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      skip-macos: ${{ steps.macos.outputs.skip }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Look for a macOS run of this tree, and for main's macOS cache
+        id: macos
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # No answer means macOS runs. A tree a fork's run vouches for does not count.
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          tested=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=macos-tested-$tree" --jq \
+            '[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id)] | length' || echo 0)
+          # The last change to what the Rust cache is keyed on. A bare version bump is not one.
+          changed=$(git log -1 --format=%ct -G'^([^v]|v[^e])' -- src-tauri/Cargo.lock ':(glob)src-tauri/**/Cargo.toml' \
+            rust-toolchain.toml .cargo .github/actions/setup-rust)
+          cached=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/heads/main&sort=created_at&direction=desc&per_page=100" --jq \
+            '[.actions_caches[] | select(.key | contains("rust-cache-macos-latest-Darwin-"))][0].created_at // empty' || true)
+          skip=false
+          if [ "$tested" -gt 0 ] && [ -n "$cached" ] && [ "$(date -d "$cached" +%s)" -gt "$changed" ]; then skip=true; fi
+          echo "tree=$tree tested=$tested changed=$changed cached=$cached skip=$skip"
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+
   verify:
     name: Build and Check (${{ matrix.os }})
+    # `plan` runs on main alone, and a job is skipped with the one it needs unless its condition says
+    # otherwise. A draft is skipped before the matrix is applied, so none of the names that branch
+    # protection requires is reported for it, as passed or otherwise.
+    needs: plan
+    if: ${{ !cancelled() && !github.event.pull_request.draft }}
     runs-on: ${{ matrix.os }}
     # The slowest cold run was 21 min (Windows, vendored openssl, cache save
     # included). One slow apt mirror took Linux to 38, and that run was green.
@@ -69,7 +113,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        os: ${{ fromJSON(needs.plan.outputs.skip-macos == 'true' && '["ubuntu-24.04","windows-latest"]' || '["ubuntu-24.04","macos-latest","windows-latest"]') }}
 
     steps:
       - name: Checkout
@@ -112,11 +156,6 @@ jobs:
 
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
-
-      # The other half of check:all; the `frontend` job runs check:frontend.
-      - name: Rust check (Linux only)
-        if: runner.os == 'Linux'
-        run: bun run check:rust
 
       # All three systems at once. The builds below make each system's own file and
       # stop on the same problems; this one also finds entries nothing needs any more.
@@ -262,84 +301,21 @@ jobs:
           cargo install --locked cargo-audit@0.23.0
           cargo audit
 
-  # WDIO e2e + the UI audit probe, on the one OS the `embedded` WebDriver
-  # provider works on at all (tauri-driver is Windows+Linux only, tauri-apps/
-  # tauri#7068 — see docs/architecture/testing-and-verification.md). Not a
-  # required status check: branch protection pins its contexts
-  # by name, and this job must never collide with one of those names
-  # (renaming a job renames its context and can deadlock every PR — see
-  # docs/architecture/build-and-release.md). Runs on a GitHub-hosted runner
-  # precisely so it never drives a machine someone is using — unlike a
-  # maintainer's desktop, this window can never be occluded by other work, and
-  # `shell-state.json` here is always the runner's own fresh file, never a
-  # shared one (docs/architecture/testing-and-verification.md).
-  e2e-macos:
-    name: E2E (macos-latest)
-    runs-on: macos-latest
-    # 11 min on a cold cache.
-    timeout-minutes: 25
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Bun and Node
-        uses: ./.github/actions/setup-js
-
-      # Own shared-key, deliberately distinct from the `verify` job's
-      # `macos-latest` key: `e2e:build` compiles with `--features e2e` (the
-      # embedded WebDriver plugin), a different artifact set from `verify`'s
-      # plain debug build. Sharing a key would race two jobs writing the same
-      # cache entry in one workflow run and buys nothing — the two builds
-      # barely overlap in object files.
-      - name: Set up Rust
-        uses: ./.github/actions/setup-rust
-        with:
-          shared-key: macos-latest-e2e
-
-      - name: Install frontend dependencies
-        run: bun install --frozen-lockfile
-
-      # Not `cargo test`, which overwrites this same binary path with a dev-cfg
-      # build that loads the Vite dev URL and comes up blank
-      # (docs/architecture/testing-and-verification.md).
-      - name: Build the e2e binary
-        run: bun run e2e:build
-
-      - name: Prepare artifact directories
-        run: mkdir -p e2e-artifacts/wdio-logs e2e-artifacts/audit
-
-      # No `shell-state.json` seed: the app already boots correctly with none
-      # at all (this is exactly what the `verify` job's launch-smoke step
-      # proves on every push) and the specs are written to read persisted
-      # state rather than assume it — see the "CI e2e job" section of
-      # docs/architecture/testing-and-verification.md for the full audit of
-      # why a fresh-runner run is safe (onboarding is a dismissible hint, not
-      # a gate; Ambilight/Solid are gated behind the app's own disabled-button
-      # check; nothing here calls the macOS screen-recording *request* path,
-      # only the non-prompting preflight).
-      - name: Run WDIO e2e suite
+      # Last, so only a tree that passed everything above gets one. `plan` looks for it by name.
+      - name: Name the tree macOS passed on
+        id: tree
+        if: runner.os == 'macOS' && github.event_name == 'pull_request'
         run: |
-          set -o pipefail
-          npx wdio run wdio.conf.ts 2>&1 | tee e2e-artifacts/wdio-logs/e2e-suite.log
+          tree=$(git rev-parse 'HEAD^{tree}')
+          echo "$tree" > "$RUNNER_TEMP/tested-tree"
+          echo "name=macos-tested-$tree" >> "$GITHUB_OUTPUT"
 
-      # Runs even if the suite above failed, so a red run still leaves behind
-      # a picture of what the window actually showed.
-      - name: Run UI audit probe
-        if: always()
-        env:
-          LUMASYNC_AUDIT_OUT: ${{ github.workspace }}/e2e-artifacts/audit
-        run: |
-          set -o pipefail
-          npx wdio run wdio.conf.ts --spec e2e/specs/ui-audit.probe.ts 2>&1 | tee e2e-artifacts/wdio-logs/ui-audit-probe.log
-
-      - name: Upload e2e artifacts
-        if: always()
+      - name: Keep that name for main
+        if: steps.tree.outputs.name != ''
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-macos-artifacts
-          path: e2e-artifacts/**
-          retention-days: 14
-          if-no-files-found: warn
+          name: ${{ steps.tree.outputs.name }}
+          path: ${{ runner.temp }}/tested-tree
+          retention-days: 30
+          overwrite: true

@@ -30,16 +30,11 @@ vi.mock("@/features/persistence/shellStore", () => ({
   },
 }));
 
-vi.mock("@/features/shell/launchApi", () => ({
-  readE2eBuild: vi.fn<typeof launchApiModule.readE2eBuild>().mockResolvedValue(false),
-}));
-
 // ---------------------------------------------------------------------------
 // Imports (after mock declarations)
 // ---------------------------------------------------------------------------
 import { listen } from "@tauri-apps/api/event";
 import { shellStore } from "@/features/persistence/shellStore";
-import { readE2eBuild } from "@/features/shell/launchApi";
 import { checkForUpdate, downloadAndInstallUpdate } from "../updaterApi";
 import { UPDATE_CHECK_INTERVAL_MS, UPDATE_CHECK_RETRY_DELAYS_MS } from "../updateCheckSchedule";
 import { useAutoUpdater } from "../useAutoUpdater";
@@ -47,7 +42,6 @@ import { useBackgroundUpdateChecks } from "../useBackgroundUpdateChecks";
 import { isUpdateModalStatus } from "../updateModalStatus";
 import { UPDATE_CHECK_FAILED_NOTICE_MS } from "../useUpdateCheckFailedNotice";
 import type * as updaterApiModule from "../updaterApi";
-import type * as launchApiModule from "@/features/shell/launchApi";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -131,7 +125,6 @@ describe("useAutoUpdater", () => {
     vi.mocked(downloadAndInstallUpdate).mockResolvedValue({
       status: status(UPDATER_STATUS.INSTALL_STARTED),
     });
-    vi.mocked(readE2eBuild).mockResolvedValue(false);
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(console, "info").mockImplementation(() => {});
@@ -594,21 +587,6 @@ describe("useAutoUpdater", () => {
 
       expect(result.current.state.status).toBe("available");
       expect(modalShown(result.current)).toBe(false);
-      expect(result.current.checkFailedNotice).toBeNull();
-    });
-
-    it("never reaches the feed in the e2e build, and turns the schedule off", async () => {
-      vi.mocked(readE2eBuild).mockResolvedValue(true);
-      const { result } = renderHook(() => useAutoUpdater());
-
-      let outcome: unknown;
-      await act(async () => {
-        outcome = await result.current.checkForUpdatesInBackground();
-      });
-
-      expect(outcome).toBe("off");
-      expect(checkForUpdate).not.toHaveBeenCalled();
-      expect(result.current.state.status).toBe("idle");
       expect(result.current.checkFailedNotice).toBeNull();
     });
 

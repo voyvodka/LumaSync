@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import { CURTAIN_STYLES, CURTAIN_TONES, type CurtainStyle, PICTURE_TONES, type PictureStructure, type WindowStructure } from "@/shared/contracts/roomMap";
+import { formatNumber } from "@/shared/lib/formatNumber";
 
 import { pictureObjectId, windowObjectId } from "../../model/objectId";
 import { pictureBottom, picturesUpTo, type WallItem, wallItemNames } from "../../model/wallItems";
@@ -39,7 +40,7 @@ function WindowCard({ item, source, children }: { item: WindowStructure; source:
       </IconMark>
     ),
     name: wallItemNames(config, t).get(item.id) ?? item.id,
-    status: { text: `${item.width.toFixed(2)} × ${item.heightMeters.toFixed(2)} m` },
+    status: { text: `${formatNumber(item.width, 2)} × ${formatNumber(item.heightMeters, 2)} m` },
     quick: [
       {
         key: "curtains",
@@ -106,7 +107,7 @@ function PictureCard({ item, source, children }: { item: PictureStructure; sourc
     mark: <PictureGlyph tone={item.tone} height={18} />,
     name: wallItemNames(config, t).get(item.id) ?? item.id,
     onRename: locked ? undefined : (label) => actions.onRename(id, label),
-    status: { text: `${item.width.toFixed(2)} × ${item.heightMeters.toFixed(2)} m` },
+    status: { text: `${formatNumber(item.width, 2)} × ${formatNumber(item.heightMeters, 2)} m` },
     main: lock.main,
     quick: [
       {

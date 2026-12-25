@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { useTranslation } from "react-i18next";
 
 import type { UpdateMetadata } from "@/shared/contracts/updater";
+import { formatNumber } from "@/shared/lib/formatNumber";
 import { clamp } from "@/shared/lib/math";
 import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
 import { useDialogFocus } from "@/shared/lib/useDialogFocus";
@@ -31,7 +32,7 @@ function formatBytes(bytes: number, lang: string): string {
   const i = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
   const value = bytes / Math.pow(1024, i);
   const digits = value >= 100 || i === 0 ? 0 : 1;
-  return `${new Intl.NumberFormat(lang, { maximumFractionDigits: digits, minimumFractionDigits: digits }).format(value)} ${units[i]}`;
+  return `${formatNumber(value, digits, { language: lang })} ${units[i]}`;
 }
 
 function formatEta(t: TFunction, seconds: number): string {

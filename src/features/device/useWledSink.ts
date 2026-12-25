@@ -1,5 +1,5 @@
 /** The WLED device the lights use and the saved one behind it, for App and the WLED strip's page. Rust binds the saved one at launch; see docs/architecture/device-output.md. */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
   WLED_DEFAULT_DDP_PORT,
@@ -13,6 +13,7 @@ import {
 import { parseCommandError } from "@/shared/contracts/status";
 import type { ShellState } from "@/shared/contracts/shell";
 import { shellStore } from "../persistence/shellStore";
+import { type WledConnectionEventBus, wledConnectionEvents } from "./connectionEvents";
 import { forgetWledDevice } from "./wledApi";
 import { wledOutput } from "./model/localOutputs";
 import { localOutputs as defaultLocalOutputs, type LocalOutputs } from "./state/localOutputsStore";
@@ -46,8 +47,7 @@ export interface UseActiveWledSinkDeps {
   releaseOthers?: (kept: DrivenOutputRef) => Promise<void>;
   loadShellState?: () => Promise<ShellState>;
   updateShellState?: ShellStateUpdater;
-  /** After the user's own connect, never the launch's bind: like pairing a strip, it is the "use it" intent. */
-  onUserConnected?: () => void;
+  connectionEvents?: WledConnectionEventBus;
 }
 
 // Stable across renders: `refresh` depends on them, and a fresh arrow per render
@@ -63,8 +63,7 @@ export function useActiveWledSink(
   const releaseOthers = deps.releaseOthers ?? releaseOthersInApp;
   const loadShellState = deps.loadShellState ?? loadShell;
   const updateShellState = deps.updateShellState ?? updateShell;
-  const onUserConnectedRef = useRef(deps.onUserConnected);
-  onUserConnectedRef.current = deps.onUserConnected;
+  const connectionEvents = deps.connectionEvents ?? wledConnectionEvents;
 
   useEffect(() => outputs.start(), [outputs]);
   const activeWledIp = useStoreSelector(outputs.store, (state) => wledOutput(state.snapshot)?.ip ?? null);
@@ -111,10 +110,10 @@ export function useActiveWledSink(
         console.error("[LumaSync] persisting the connected WLED sink failed:", err);
       }
       // Even after a failed save: the device is bound.
-      onUserConnectedRef.current?.();
+      connectionEvents.emit({ ip: device.ip });
       await refresh();
     },
-    [updateShellState, releaseOthers, refresh],
+    [updateShellState, releaseOthers, connectionEvents, refresh],
   );
 
   const forget = useCallback(

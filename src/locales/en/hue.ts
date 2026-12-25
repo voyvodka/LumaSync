@@ -29,9 +29,6 @@ export default {
   },
   pairing: {
     errors: {
-      LINK_BUTTON_NOT_PRESSED: {
-        description: "Press the button on top of the bridge, then try again within a minute.",
-      },
       DEVICETYPE_INVALID: {
         description: "The bridge rejected the format of the pairing request. Try again; if it keeps happening, please report it.",
       },

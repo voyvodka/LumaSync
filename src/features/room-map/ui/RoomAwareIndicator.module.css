@@ -1,0 +1,101 @@
+@layer components {
+  /* Room-aware indicator — a quiet state chip, deliberately not amber-filled:
+     it reports a fact, it is not a control the user is expected to act on. The
+     32 px hit area is the button; the pill inside stays small. */
+  .root {
+    position: relative;
+  }
+  .chip {
+    all: unset;
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+    cursor: pointer;
+    border-radius: 999px;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--lm-line-2);
+    background: var(--lm-panel);
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--lm-ink-dim);
+    white-space: nowrap;
+    transition: color 100ms ease, border-color 100ms ease;
+  }
+  .dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--lm-amber);
+    flex-shrink: 0;
+  }
+  /* In the room's top bar it stands in a row of 32 px capsules, so it is one of them. */
+  .root[data-room-aware="popover"] .pill {
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 8px;
+    font-size: 12px;
+  }
+  /* Paused: a hollow dot and faint ink, so it never reads as the live state. */
+  .root[data-paused] .pill {
+    color: var(--lm-ink-faint);
+    border-style: dashed;
+  }
+  .root[data-paused] .dot {
+    box-sizing: border-box;
+    background: transparent;
+    border: 1px solid var(--lm-ink-faint);
+  }
+  .chip:hover .pill,
+  .chip[aria-expanded="true"] .pill {
+    color: var(--lm-ink);
+    border-color: rgba(255, 176, 32, 0.4);
+  }
+  .chip:focus-visible {
+    outline: none;
+  }
+  .chip:focus-visible .pill {
+    box-shadow: var(--lm-focus-ring);
+    color: var(--lm-ink);
+  }
+  .panel {
+    padding: 2px 4px;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--lm-ink-dim);
+  }
+  .panel p {
+    margin: 0;
+  }
+  .panel .why {
+    margin-top: 6px;
+    color: var(--lm-ink-faint);
+  }
+  .root[data-room-aware="inline"] .panel {
+    padding: 2px 2px 4px;
+  }
+
+  :root[data-reduced-motion] .pill {
+    transition: none;
+  }
+  @media (forced-colors: active) {
+    .pill {
+      border-color: CanvasText;
+    }
+    .dot {
+      background: CanvasText;
+    }
+    .root[data-paused] .dot {
+      background: Canvas;
+      border-color: CanvasText;
+    }
+    .chip:focus-visible .pill {
+      outline: 2px solid Highlight;
+    }
+  }
+}

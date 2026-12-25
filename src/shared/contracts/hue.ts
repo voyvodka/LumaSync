@@ -2,10 +2,7 @@
  * Hue onboarding contracts for frontend <-> backend command bridge.
  */
 
-import {
-  LIGHTING_SMOOTHING_PRESET_COEFFICIENTS,
-  type LightingSmoothingPreset,
-} from "./lighting";
+import type { LightingSmoothingPreset } from "./lighting";
 import type { CommandStatusOf } from "./status";
 import type { CHANNEL_WRITEBACK_STATUS } from "./roomMap";
 
@@ -244,8 +241,6 @@ export const HUE_READINESS_REASON = {
   ACTIVE_STREAMER: "HUE_STREAM_NOT_READY_ACTIVE_STREAMER",
 } as const;
 
-export type HueReadinessReason =
-  (typeof HUE_READINESS_REASON)[keyof typeof HUE_READINESS_REASON];
 /** Why a Solid colour reached no light: the `details` of `SOLID_MODE_HUE_OUTPUT_SKIPPED`. */
 export const HUE_SOLID_SKIP_REASON = {
   NO_LIGHTS: "HUE_COLOR_APPLY_SKIPPED_NO_LIGHTS",
@@ -403,35 +398,6 @@ export type HueIdentifyWireStatusCode =
 
 export type HueIdentifyStatus = CommandStatusOf<HueIdentifyWireStatusCode>;
 
-/** Prefix families the runtime status codes fall into, for coarse-grained UI branching. */
-export const HUE_RUNTIME_STATUS_FAMILY = {
-  TRANSIENT: "TRANSIENT_*",
-  AUTH_INVALID: "AUTH_INVALID_*",
-  CONFIG_NOT_READY: "CONFIG_NOT_READY_*",
-} as const;
-
-export const HUE_FAULT_CODES = {
-  // Network/connection family (HUE-NET-xx)
-  NET_BRIDGE_UNREACHABLE: "HUE-NET-01",
-  NET_DTLS_HANDSHAKE_FAILED: "HUE-NET-02",
-  NET_DTLS_SEND_TIMEOUT: "HUE-NET-03",
-  NET_DTLS_UNEXPECTED_EXIT: "HUE-NET-04",
-  // Auth family (HUE-AUTH-xx)
-  AUTH_CREDENTIALS_INVALID: "HUE-AUTH-01",
-  AUTH_PAIRING_BROKEN: "HUE-AUTH-02",
-  AUTH_FORBIDDEN_403: "HUE-AUTH-03",
-  // Stream runtime family (HUE-STR-xx)
-  STR_AREA_NOT_FOUND: "HUE-STR-01",
-  STR_THROTTLE_DETECTED: "HUE-STR-02",
-  STR_PACKET_SEND_FAILED: "HUE-STR-03",
-  STR_SENDER_EXIT: "HUE-STR-04",
-  // Configuration family (HUE-CFG-xx)
-  CFG_NO_AREA_SELECTED: "HUE-CFG-01",
-  CFG_BRIDGE_IP_CHANGED: "HUE-CFG-02",
-} as const;
-
-export type HueFaultCode = (typeof HUE_FAULT_CODES)[keyof typeof HUE_FAULT_CODES];
-
 /**
  * The one debug-only command the frontend may name.
  *
@@ -569,15 +535,6 @@ export function resolveHueOffBehavior(saved: unknown): HueOffBehavior {
  * clean-up removes them. The two types are structurally identical.
  */
 export type HueIntensityPreset = LightingSmoothingPreset;
-
-/**
- * @deprecated Use `LIGHTING_SMOOTHING_PRESET_COEFFICIENTS` from
- * `./lighting.ts`. Same coefficient table, re-exported under the old
- * name for backward compatibility.
- */
-export const HUE_INTENSITY_PRESET_COEFFICIENTS: Readonly<
-  Record<LightingSmoothingPreset, number>
-> = LIGHTING_SMOOTHING_PRESET_COEFFICIENTS;
 
 /** Which output surface a runtime telemetry row describes. */
 export type HueRuntimeTarget = "hue" | "usb";

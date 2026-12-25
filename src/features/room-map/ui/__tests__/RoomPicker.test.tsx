@@ -93,6 +93,19 @@ describe("RoomPicker", () => {
     expect(screen.getByTestId("room-picker-list")).toBeInTheDocument();
   });
 
+  it("saves a name once when the field it closes on Enter blurs as it goes", () => {
+    const { props, openList } = renderPicker();
+    openList();
+    fireEvent.click(screen.getByTestId("room-rename-b"));
+    const input = screen.getByTestId("room-name-input-b");
+    fireEvent.change(input, { target: { value: "Ofis" } });
+    act(() => {
+      fireEvent.keyDown(input, { key: "Enter" });
+      fireEvent.blur(input);
+    });
+    expect(props.onRename).toHaveBeenCalledTimes(1);
+  });
+
   it.each(["a", "b"])("deletes room %s, the open one or another, on a second press, and never the last one", (id) => {
     const { props, openList, update } = renderPicker();
     openList();

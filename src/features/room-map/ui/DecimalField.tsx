@@ -1,6 +1,7 @@
 import { type ReactNode, useRef, useState } from "react";
 
 import { cx } from "@/shared/lib/cx";
+import { formatNumber } from "@/shared/lib/formatNumber";
 import { clamp, roundTo } from "@/shared/lib/math";
 import { prefersReducedMotion } from "@/shared/lib/motion";
 
@@ -95,7 +96,7 @@ export function DecimalField(props: DecimalFieldProps) {
     onScrubEnd,
   } = props;
   const value: number | undefined = props.value;
-  const format = (v: number | undefined) => (v === undefined ? "" : v.toFixed(decimals));
+  const format = (v: number | undefined) => (v === undefined ? "" : formatNumber(v, decimals));
   const [draft, setDraft] = useState(() => format(value));
   const [editing, setEditing] = useState(false);
   const boxRef = useRef<HTMLElement | null>(null);

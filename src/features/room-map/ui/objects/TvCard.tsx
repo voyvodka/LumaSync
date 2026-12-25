@@ -20,7 +20,7 @@ import {
   type TvAnchorPlacement,
   type UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
-import { roundTo } from "@/shared/lib/math";
+import { formatNumber } from "@/shared/lib/formatNumber";
 import { IconTv } from "@/shared/ui/icons";
 
 import { backlightCandidates, backlightOf } from "../../model/backlight";
@@ -99,14 +99,14 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
       ? { text: t("roomMap:inspector.tvAboveCeilingShort"), warn: true, title: t("roomMap:inspector.tvMountHeightAboveCeiling") }
       : outside
         ? { text: t("roomMap:inspector.outsideShape"), warn: true, title: t("roomMap:inspector.outsideShapeHint") }
-        : { text: `${roundTo(tv.width, 2).toFixed(2)} × ${roundTo(tv.width * ratio, 2).toFixed(2)} m` },
+        : { text: `${formatNumber(tv.width, 2)} × ${formatNumber(tv.width * ratio, 2)} m` },
     note: unseen ? t(STYLE_UNSEEN[unseen]) : undefined,
     main: lock.main,
     quick: [
       {
         key: "height",
         label: t("roomMap:inspector.heightLabel"),
-        hint: t(onDesk ? "roomMap:inspector.tvMountHeightDeskHint" : "roomMap:inspector.tvMountHeightHint", { metres: defaultMount.toFixed(2) }),
+        hint: t(onDesk ? "roomMap:inspector.tvMountHeightDeskHint" : "roomMap:inspector.tvMountHeightHint", { metres: formatNumber(defaultMount, 2) }),
         kind: "height",
         span: 4,
         narrow: 3,

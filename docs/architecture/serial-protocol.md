@@ -10,9 +10,6 @@ section 2 is planned for the first firmware release and nothing in it is impleme
 side. Why the link is 115 200 baud, why the port is allowlisted, and the DTR reset trap are
 decisions recorded in [`device-output.md`](device-output.md); this file only states the wire.
 
-File and line citations are against the tree this document was committed with. When one drifts,
-the symbol name is the anchor — fix the line, do not delete the citation.
-
 ## 1. Shipped — protocol v1
 
 **Neither framing changes under a flashed device.** Firmware in the field is the other half of this
@@ -46,7 +43,9 @@ any time the host opens the port, and must be ready to parse within 2 s of reset
 
 ### 1.2 Data frame (host → device)
 
-The default framing, selected by `FirmwareProfile::LumaSyncV1` (`led_output/wire.rs`). Encoded by
+LumaSync's own framing, selected by `FirmwareProfile::LumaSyncV1` (`led_output/wire.rs`), which is also what a
+strip with no saved profile reads as. A strip added now starts on what its controller answers
+([`device-output.md`](device-output.md), "A new strip's firmware"). Encoded by
 `encode_lumasync_v1_packet` (`led_output/encode.rs`) for 3-byte pixels and
 `encode_sk6812_packet` (`led_output/encode.rs`) for 4-byte pixels; every write is dispatched through
 `encode_packet_for_output` (`led_output/encode.rs`).
@@ -119,7 +118,7 @@ chip type falls back to the three-byte Adalight frame rather than dropping outpu
 
 ### 1.4 Adalight frame, for comparison
 
-Opt-in via `FirmwareProfile::Adalight`, encoded by `PacketEncoder` (`led_output/encode.rs`), as every serial frame is.
+Selected by `FirmwareProfile::Adalight`, which a new strip starts on when its controller does not answer. Encoded by `PacketEncoder` (`led_output/encode.rs`), as every serial frame is.
 It exists so LumaSync can drive firmware that already speaks Adalight; it is not LumaSync's own
 format, and the two are not interchangeable.
 

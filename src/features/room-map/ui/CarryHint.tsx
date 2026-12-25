@@ -41,7 +41,8 @@ export function CarryHint({ hint, free = false }: { hint: Hint | null; free?: bo
           ),
           rise: (
             <span className={styles.line}>
-              {key("Shift", t("roomMap:carryHint.rise"))}
+              {/* With the drag: Shift and an arrow is a longer step across the floor. */}
+              {key(`Shift + ${t("roomMap:shortcuts.keys.drag")}`, t("roomMap:carryHint.rise"))}
               {letGo}
             </span>
           ),

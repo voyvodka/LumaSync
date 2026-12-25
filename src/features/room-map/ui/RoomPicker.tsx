@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ROOM_LAYOUTS_MAX, ROOM_NAME_MAX } from "@/shared/contracts/roomLayouts";
+import { useNameDraft } from "@/shared/lib/useNameDraft";
 import { IconButton } from "@/shared/ui/IconButton/IconButton";
 import { IconCheck, IconChevronDown, IconPencil, IconPlus, IconTrash } from "@/shared/ui/icons";
 import { Popover } from "@/shared/ui/Popover/Popover";
@@ -205,12 +206,8 @@ function RoomRow({
   onDelete: () => void;
 }) {
   const { t } = useTranslation();
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState("");
+  const { editing, open, buttonRef, field } = useNameDraft(room.typed ?? "", onRename);
   const [armed, setArmed] = useState(false);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const pencilRef = useRef<HTMLButtonElement | null>(null);
-  const cancelled = useRef(false);
   const hintId = useId();
 
   useEffect(() => {
@@ -218,16 +215,6 @@ function RoomRow({
     const timer = setTimeout(() => setArmed(false), ARMED_MS);
     return () => clearTimeout(timer);
   }, [armed]);
-  useEffect(() => {
-    if (editing) inputRef.current?.select();
-  }, [editing]);
-
-  const finish = (keep: boolean) => {
-    const byKey = document.activeElement === inputRef.current;
-    setEditing(false);
-    if (byKey) requestAnimationFrame(() => pencilRef.current?.focus());
-    if (keep && draft.trim() !== (room.typed ?? "")) onRename(draft);
-  };
 
   return (
     <div className={styles.row} data-active={active || undefined} data-testid={`room-row-${room.id}`}>
@@ -236,29 +223,12 @@ function RoomRow({
       </span>
       {editing ? (
         <input
-          ref={inputRef}
+          {...field}
           className={styles.input}
-          value={draft}
           placeholder={room.name}
           maxLength={ROOM_NAME_MAX * 2}
           aria-label={t("roomMap:rooms.rename", { name: room.name })}
           aria-describedby={hintId}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              finish(true);
-            } else if (event.key === "Escape") {
-              // The popover closes on Escape too: this one only puts the name back.
-              event.preventDefault();
-              event.stopPropagation();
-              cancelled.current = true;
-              finish(false);
-            }
-          }}
-          onBlur={() => {
-            if (!cancelled.current) finish(true);
-          }}
           data-testid={`room-name-input-${room.id}`}
         />
       ) : (
@@ -281,15 +251,11 @@ function RoomRow({
       <span className={styles.actions} data-armed={armed || undefined}>
         {editing ? null : (
           <IconButton
-            ref={pencilRef}
+            ref={buttonRef}
             className={styles.action}
             label={t("roomMap:rooms.rename", { name: room.name })}
             icon={<IconPencil />}
-            onClick={() => {
-              cancelled.current = false;
-              setDraft(room.typed ?? "");
-              setEditing(true);
-            }}
+            onClick={open}
             data-testid={`room-rename-${room.id}`}
           />
         )}

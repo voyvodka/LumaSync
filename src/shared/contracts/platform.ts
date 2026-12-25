@@ -43,13 +43,6 @@ export type PlatformCommandId =
  */
 export type NotificationKind = "info" | "warn" | "error";
 
-/** Ordered list of every {@link NotificationKind}, for iterating in settings UI. */
-export const NOTIFICATION_KINDS: readonly NotificationKind[] = [
-  "info",
-  "warn",
-  "error",
-] as const;
-
 export interface NotificationPayload {
   title: string;
   body: string;

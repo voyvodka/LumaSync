@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { act, cleanup, render } from "@testing-library/react";
-import { useState } from "react";
-import { type Camera, InstancedMesh, type Material, Mesh, type Object3D, Vector3 } from "three";
+import { useMemo, useState } from "react";
+import { type BoxGeometry, type Camera, InstancedMesh, type Material, Mesh, type Object3D, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { planMetresToHue } from "@/features/room-map/model/hueChannelPosition";
@@ -13,7 +13,7 @@ import { lightHeightMetres } from "@/features/room-map/model/lightSeat";
 import { furnitureObjectId, hueChannelObjectId } from "@/features/room-map/model/objectId";
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import type { ZoneRect } from "@/features/room-map/model/zoneRect";
-import { DEFAULT_ROOM_MAP, type HueZone, type RoomMapConfig } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, type HueZone, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import type { LedStrip } from "@/shared/contracts/strips";
 
 import { VIEW_THROW_SHARE } from "../scene/beams";
@@ -1644,6 +1644,15 @@ describe("RoomView3D", () => {
       expect((onMovePiece.mock.calls[0] as unknown[])[3]).toBe(105);
     });
 
+    it("turns it by the key in R's place on a keyboard that prints no Latin letter there", async () => {
+      const { onMovePiece, at, press } = await open();
+      press("pointerdown", at(2.5, 1.8, 0.2));
+      press("pointermove", at(3.5, 1.8, 0.2));
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "к", code: "KeyR" }));
+      press("pointerup", at(3.5, 1.8, 0.2));
+      expect((onMovePiece.mock.calls[0] as unknown[])[3]).toBe(15);
+    });
+
     /** What the merged meshes hold, a lifted piece's points folded away. */
     const drawnPoints = () => {
       const points: number[] = [];
@@ -1679,6 +1688,337 @@ describe("RoomView3D", () => {
       press("pointerup", at(3.5, 1.8, 0.2));
       expect(builds.count).toBe(1);
       expect(builds.scene).not.toBe(was);
+    });
+  });
+
+  describe("a strip shaped by its squares", () => {
+    const strip: UsbStripPlacement = { stripId: "s", startX: 2, startY: 2, corners: [{ x: 3.5, y: 2 }], endX: 3.5, endY: 3, ledCount: 75, ledsPerMeter: 30, mountHeightMeters: 0.4 };
+    const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, dimensions: { widthMeters: 5.6, depthMeters: 3.6, heightMeters: 2.5 }, tvAnchor: undefined, hueChannels: [], usbStrips: [strip] };
+    type Props = Partial<React.ComponentProps<typeof RoomView3D>>;
+
+    const open = async (props: Props = {}, take = true, [w, h] = [800, 800]) => {
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, w, h));
+      const { widthMeters, depthMeters } = (props.config ?? config).dimensions;
+      const onChangeStrip = vi.fn<(strip: UsbStripPlacement) => boolean>();
+      const onPickPoint = vi.fn<(stripId: string, point: number, of: number) => void>();
+      const onPick = vi.fn<(id: string | null) => void>();
+      const onMovePiece = vi.fn<() => boolean>(() => false);
+      const Owner = (more: Props) => {
+        const [room, setRoom] = useState(props.config ?? config);
+        const [point, setPoint] = useState<number | null>(null);
+        const shaped = useMemo(() => ({ stripId: "s", point }), [point]);
+        onChangeStrip.mockImplementation((next) => {
+          if (take) setRoom({ ...room, usbStrips: [next] });
+          return true;
+        });
+        onPickPoint.mockImplementation((_, next) => setPoint(next));
+        return <RoomView3D label="Room" selectedId="usb-s" shaped={shaped} onPick={onPick} onMovePiece={onMovePiece} onChangeStrip={onChangeStrip} onPickPoint={onPickPoint} onFail={() => {}} {...props} config={room} {...more} />;
+      };
+      const { rerender } = render(<Owner />);
+      const again = (more: Props) => rerender(<Owner {...more} />);
+      await rest(200);
+      const canvas = gl.renderers[0]!.domElement;
+      const camera = gl.orbits[0]!.object as unknown as Camera;
+      const at = (x: number, y: number, height = 0.4) => {
+        camera.updateMatrixWorld();
+        const p = new Vector3(x - widthMeters / 2, height, y - depthMeters / 2).project(camera);
+        return { x: ((p.x + 1) / 2) * w, y: ((1 - p.y) / 2) * h };
+      };
+      const press = (type: string, p: { x: number; y: number }, init: PointerEventInit = {}) =>
+        act(() => {
+          canvas.dispatchEvent(new PointerEvent(type, { clientX: p.x, clientY: p.y, button: 0, pointerId: 1, bubbles: true, ...init }));
+        });
+      const drag = (from: { x: number; y: number }, to: { x: number; y: number }, init: PointerEventInit = {}) => {
+        press("pointerdown", from, init);
+        press("pointermove", { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }, init);
+        press("pointermove", to, init);
+      };
+      const orbit = gl.orbits[0]! as unknown as { enabled?: boolean; addEventListener: ReturnType<typeof vi.fn> };
+      const opened = { position: camera.position.clone(), quaternion: camera.quaternion.clone() };
+      /** The camera brought round, as a turn by hand does, or back, and the frame it asks for. */
+      const turn = async (to: { azimuth: number; polar: number } | null) => {
+        if (to) {
+          camera.position.setFromSphericalCoords(14, to.polar, to.azimuth);
+          camera.lookAt(0, 0.75, 0);
+        } else {
+          camera.position.copy(opened.position);
+          camera.quaternion.copy(opened.quaternion);
+        }
+        act(() => {
+          for (const [type, run] of orbit.addEventListener.mock.calls) if (type === "change") (run as () => void)();
+        });
+        await rest(50);
+      };
+      return { onChangeStrip, onPickPoint, onPick, onMovePiece, at, press, drag, canvas, again, orbit, turn };
+    };
+    const rest = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+    /** The squares are a picture of their own, drawn over the room's in the same frame. */
+    const shown = () => {
+      const scene = gl.renderers[0]!.render.mock.lastCall![0] as Object3D;
+      return scene === builds.scene ? 0 : (scene.children[0] as InstancedMesh).count;
+    };
+    /** What the tape is drawn as: its LEDs, and how far each leg's tape is from the last. */
+    const tapes = () => {
+      const lengths: number[] = [];
+      builds.scene!.traverseVisible((o) => {
+        if (o instanceof Mesh && !(o instanceof InstancedMesh) && (o.material as { toneMapped: boolean }).toneMapped === false && o.geometry.type === "BoxGeometry") lengths.push((o.geometry as BoxGeometry).parameters.width);
+      });
+      return lengths.map((l) => Number(l.toFixed(2)));
+    };
+
+    // Three points of two squares each, two hollow ones of three.
+    it("shows a square on each point and a hollow one on each leg, and only while the room edits", async () => {
+      await open();
+      expect(shown()).toBe(3 * 2 + 2 * 3);
+      cleanup();
+      __closeParkedRoomViewForTests();
+      gl.orbits = [];
+      gl.renderers = [];
+      await open({ shaped: null });
+      expect(shown()).toBe(0);
+    });
+
+    it("moves the point whose square is dragged, its tape drawn as it goes, and writes it once", async () => {
+      const { onChangeStrip, onPickPoint, onPick, onMovePiece, at, press, drag } = await open();
+      const count = builds.count;
+      drag(at(3.5, 3), at(4.5, 3.2), { altKey: true });
+      expect(tapes()).toEqual([1.5, 1.0]);
+      // The points' alone while one moves, under the tag that says how much tape is over.
+      await rest(50);
+      expect(shown()).toBe(6);
+      const [squares, guides] = (gl.renderers[0]!.render.mock.lastCall![0] as Object3D).children;
+      expect(guides!.name).toBe("snap-guides");
+      expect(Math.max(...guides!.children.map((o) => o.renderOrder))).toBeGreaterThan(squares!.renderOrder);
+      expect(onChangeStrip).not.toHaveBeenCalled();
+      press("pointerup", at(4.5, 3.2), { altKey: true });
+      expect(onChangeStrip).toHaveBeenCalledTimes(1);
+      expect(onChangeStrip.mock.calls[0]![0]).toMatchObject({ startX: 2, corners: [{ x: 3.5, y: 2 }], endX: expect.closeTo(4.5, 2), endY: expect.closeTo(3.2, 2), mountHeightMeters: 0.4 });
+      expect(onPickPoint).toHaveBeenLastCalledWith("s", 2, 2);
+      expect([onPick.mock.calls.length, onMovePiece.mock.calls.length]).toEqual([0, 0]);
+      // Drawn in the room as it stands; built with it once the edits rest.
+      expect(builds.count).toBe(count);
+      await rest(300);
+      expect(builds.count).toBe(count + 1);
+      expect(shown()).toBe(12);
+    });
+
+    it("draws a corner out of the middle of a leg, and raises it with ⇧ from there", async () => {
+      const { onChangeStrip, onPickPoint, at, press, drag } = await open();
+      const from = at(2.75, 2);
+      press("pointerdown", from);
+      press("pointermove", at(2.75, 1.4), { altKey: true });
+      const up = at(2.75, 1.4, 1.4);
+      press("pointermove", { x: at(2.75, 1.4).x, y: at(2.75, 1.4).y }, { shiftKey: true, altKey: true });
+      press("pointermove", up, { shiftKey: true, altKey: true });
+      press("pointerup", up, { shiftKey: true });
+      const made = onChangeStrip.mock.calls[0]![0];
+      expect(made.corners).toEqual([{ x: expect.closeTo(2.75, 2), y: expect.closeTo(1.4, 2) }, { x: 3.5, y: 2 }]);
+      expect(made.rises).toEqual([expect.closeTo(1, 1), 0, 0]);
+      expect(onPickPoint).toHaveBeenLastCalledWith("s", 1, 3);
+      await rest(300);
+      // Back down to the floor in one more drag, from where it now is.
+      drag(at(made.corners![0]!.x, made.corners![0]!.y, 0.4 + made.rises![0]!), at(made.corners![0]!.x, made.corners![0]!.y, 0.03), { shiftKey: true });
+      press("pointerup", at(made.corners![0]!.x, made.corners![0]!.y, 0.03), { shiftKey: true });
+      expect(onChangeStrip.mock.calls[1]![0].rises![0]).toBeCloseTo(-0.4, 3);
+    });
+
+    it("lands level with the point beside it and on the wall, and free of both with ⌥ or snapping off", async () => {
+      const { onChangeStrip, at, press, drag } = await open();
+      drag(at(2, 2), at(1, 2.04));
+      press("pointerup", at(1, 2.04));
+      expect(onChangeStrip.mock.lastCall![0].startY).toBe(2);
+      await rest(300);
+      drag(at(1, 2), at(0.05, 2.6));
+      press("pointerup", at(0.05, 2.6));
+      expect(onChangeStrip.mock.lastCall![0].startX).toBe(0.01);
+      await rest(300);
+      drag(at(0.01, onChangeStrip.mock.lastCall![0].startY), at(0.5, 2.03), { altKey: true });
+      press("pointerup", at(0.5, 2.03), { altKey: true });
+      expect(onChangeStrip.mock.lastCall![0].startY).not.toBe(2);
+    });
+
+    // Drawn by the camera's zoom alone, a leg turned to face the camera got no square to bend it by, and one
+    // turned end-on kept one that a press went through.
+    it("brings a leg's square out and puts it away as the room is turned", async () => {
+      const { turn } = await open();
+      expect(shown()).toBe(12);
+      await turn({ azimuth: Math.PI / 2, polar: 1.2 });
+      expect(shown()).toBe(3 * 2 + 3);
+      await turn(null);
+      expect(shown()).toBe(12);
+    });
+
+    // In the first window a board is 62 px: its two ends and its middle took every press, and the strip could
+    // not be carried off the shelf the one press had laid it along.
+    it.each([["mouse"], ["touch"]])("is carried whole by the middle of each board of a shelf in a small window, with the %s", async (pointerType) => {
+      const boards = [0.4, 0.75, 1.1, 1.45];
+      const run = boards.flatMap((z, i) => (i % 2 === 0 ? [0.62, 1.58] : [1.58, 0.62]).map((x) => ({ x, y: 0.335, z })));
+      const laid = { ...strip, startX: 0.62, startY: 0.335, corners: run.slice(1, -1).map(({ x, y }) => ({ x, y })), endX: run[run.length - 1]!.x, endY: 0.335, mountHeightMeters: 0.4, rises: run.slice(1).map((p) => p.z - 0.4) };
+      const small = { ...config, dimensions: { widthMeters: 3.4, depthMeters: 3, heightMeters: 2.6 }, usbStrips: [laid] };
+      const { onMovePiece, onChangeStrip, at, press } = await open({ config: small }, true, [900, 360]);
+      expect(Math.hypot(at(1.58, 0.335).x - at(0.62, 0.335).x, at(1.58, 0.335).y - at(0.62, 0.335).y)).toBeCloseTo(62, -1);
+      for (const [i, z] of boards.entries()) {
+        const on = at(1.1, 0.335, z);
+        press("pointerdown", on, { pointerType });
+        press("pointermove", { x: on.x + 30, y: on.y }, { pointerType });
+        press("pointerup", { x: on.x + 30, y: on.y }, { pointerType });
+        expect(onMovePiece).toHaveBeenCalledTimes(i + 1);
+      }
+      expect(onChangeStrip).not.toHaveBeenCalled();
+    });
+
+    it("says by its cursor that the hollow square makes a corner, where the tape and a point are carried", async () => {
+      const { at, press, canvas } = await open();
+      press("pointermove", at(2.75, 2));
+      expect(canvas.style.cursor).toBe("copy");
+      press("pointermove", at(2.35, 2));
+      expect(canvas.style.cursor).toBe("grab");
+      press("pointermove", at(2, 2));
+      expect(canvas.style.cursor).toBe("grab");
+    });
+
+    it("puts the strip back and frees the camera when another is picked while a square is held", async () => {
+      const { onChangeStrip, onPickPoint, at, press, drag, again, orbit } = await open();
+      const before = tapes();
+      drag(at(3.5, 3), at(3.5, 2.5));
+      expect(tapes()).not.toEqual(before);
+      expect(orbit.enabled).toBe(false);
+      again({ shaped: null, selectedId: null });
+      expect(tapes()).toEqual(before);
+      expect(orbit.enabled).toBe(true);
+      press("pointermove", at(3.5, 2.4));
+      press("pointerup", at(3.5, 2.4));
+      expect(tapes()).toEqual(before);
+      expect([onChangeStrip.mock.calls.length, onPickPoint.mock.calls.length]).toEqual([0, 0]);
+    });
+
+    it("lets a held square go when another writer changes the room, and writes nothing", async () => {
+      const { onChangeStrip, at, press, drag, again, orbit } = await open();
+      drag(at(3.5, 3), at(4.5, 3.2));
+      again({ config: { ...config, usbStrips: [{ ...strip, ledCount: 60, portName: "COM7", endY: 2.8 }] } });
+      press("pointermove", at(4.6, 3.2));
+      press("pointerup", at(4.6, 3.2));
+      await rest(300);
+      expect(onChangeStrip).not.toHaveBeenCalled();
+      expect(tapes().slice(0, 2)).toEqual([1.5, 0.5]);
+      expect((builds.last as RoomMapConfig).usbStrips[0]).toMatchObject({ ledCount: 60, endX: 3.5, endY: 2.8 });
+      expect(orbit.enabled).toBe(true);
+    });
+
+    // The room jumped as the walls were built anew to stand over a point let go at the top of a door.
+    it("lets the walls rise to a point put higher than they stand", async () => {
+      const { at, press, drag } = await open();
+      const wall = () => Math.max(...(builds.scene!.children as Mesh[]).filter((o) => o.position.y === 0 && o.scale.y !== 1).map((o) => o.scale.y));
+      const stood = wall();
+      drag(at(3.5, 3), at(3.5, 0.01), { altKey: true });
+      press("pointerup", at(3.5, 0.01), { altKey: true });
+      await rest(400);
+      drag(at(3.5, 0, 0.4), at(3.5, 0, 2.02), { shiftKey: true, altKey: true });
+      press("pointerup", at(3.5, 0, 2.02), { shiftKey: true, altKey: true });
+      const count = builds.count;
+      while (builds.count === count) await rest(10);
+      expect(wall()).toBeCloseTo(stood, 1);
+      await rest(600);
+      expect(wall()).toBeCloseTo(2.12, 1);
+    });
+
+    it("puts the strip back on Esc, and where a drag comes back to its place", async () => {
+      const { onChangeStrip, onPickPoint, at, press, drag } = await open();
+      const before = tapes();
+      drag(at(3.5, 3), at(3.5, 2.5));
+      expect(tapes()).not.toEqual(before);
+      act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true })));
+      expect(tapes()).toEqual(before);
+      press("pointerup", at(4.5, 3.2));
+      drag(at(3.5, 3), at(3.5, 2.5));
+      press("pointermove", at(3.5, 3));
+      press("pointerup", at(3.5, 3));
+      expect(tapes()).toEqual(before);
+      expect(onChangeStrip).not.toHaveBeenCalled();
+      expect(onPickPoint).not.toHaveBeenCalled();
+    });
+
+    it("puts the strip back where the map keeps it as it was", async () => {
+      const { onChangeStrip, at, press, drag } = await open({}, false);
+      const before = tapes();
+      drag(at(3.5, 3), at(3.5, 2.5));
+      const held = tapes();
+      press("pointerup", at(3.5, 2.5));
+      expect(onChangeStrip).toHaveBeenCalledTimes(1);
+      expect(held).not.toEqual(before);
+      expect(tapes()).toEqual(before);
+    });
+
+    it("picks a point with a click, and nothing with one on the middle of a leg", async () => {
+      const { onPickPoint, onPick, onChangeStrip, at, press } = await open();
+      press("pointerdown", at(3.5, 2));
+      press("pointerup", at(3.5, 2));
+      expect(onPickPoint).toHaveBeenCalledWith("s", 1, 2);
+      press("pointerdown", at(2.75, 2));
+      press("pointerup", at(2.75, 2));
+      expect(onPickPoint).toHaveBeenCalledTimes(1);
+      expect([onPick.mock.calls.length, onChangeStrip.mock.calls.length]).toEqual([0, 0]);
+    });
+
+    it("gives a finger more room than the mouse, and holds on through a second finger", async () => {
+      const { onPickPoint, onPick, onChangeStrip, at, press } = await open();
+      const [x, y] = [at(2, 2).x, at(2, 2).y - 20];
+      press("pointerdown", { x, y });
+      press("pointerup", { x, y });
+      expect(onPickPoint).not.toHaveBeenCalled();
+      expect(onPick).toHaveBeenCalledTimes(1);
+      press("pointerdown", { x, y }, { pointerType: "touch" });
+      press("pointerdown", at(4, 1), { pointerType: "touch", pointerId: 2 });
+      const before = tapes();
+      press("pointermove", at(4, 2), { pointerType: "touch", pointerId: 2 });
+      expect(tapes()).toEqual(before);
+      press("pointerup", at(4, 2), { pointerType: "touch", pointerId: 2 });
+      expect(onChangeStrip).not.toHaveBeenCalled();
+      press("pointermove", { x: x - 80, y }, { pointerType: "touch" });
+      press("pointerup", { x: x - 80, y }, { pointerType: "touch" });
+      expect(onChangeStrip).toHaveBeenCalledTimes(1);
+    });
+
+    it("carries the whole strip from its tape, its squares out of sight on the way", async () => {
+      const { onMovePiece, onChangeStrip, at, press } = await open();
+      press("pointerdown", at(2.4, 2));
+      press("pointermove", at(2.4, 1.5));
+      await rest(50);
+      expect(shown()).toBe(0);
+      press("pointerup", at(2.4, 1.5));
+      expect(onMovePiece).toHaveBeenCalledTimes(1);
+      expect(onChangeStrip).not.toHaveBeenCalled();
+      await rest(50);
+      expect(shown()).toBe(12);
+    });
+
+    // Come close to, as a lamp is, the top of the door it was to go round was off the picture.
+    it("leaves the camera where it is as the strip is picked to be shaped", async () => {
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 800));
+      const view = (selectedId: string | null, onMovePiece?: () => boolean) => <RoomView3D config={config} label="Room" selectedId={selectedId} onMovePiece={onMovePiece} onFail={() => {}} />;
+      const { rerender } = render(view(null, () => true));
+      await rest(200);
+      rerender(view("usb-s", () => true));
+      await rest(1000);
+      expect(gl.orbits[0]!.object.zoom).toBe(1);
+      // In View, where it is only looked at, the camera comes to it.
+      rerender(view(null));
+      rerender(view("usb-s"));
+      await rest(1000);
+      expect(gl.orbits[0]!.object.zoom).toBeCloseTo(1.55);
+    });
+
+    it("draws nothing while nothing moves, and one frame as the pointer comes onto a square", async () => {
+      const { at, press } = await open();
+      const render = gl.renderers[0]!.render;
+      const drawn = render.mock.calls.length;
+      await rest(2000);
+      expect(render.mock.calls.length).toBe(drawn);
+      press("pointermove", at(2, 2));
+      press("pointermove", { x: at(2, 2).x + 1, y: at(2, 2).y });
+      await rest(500);
+      // The room, then the squares over it.
+      expect(render.mock.calls.length).toBe(drawn + 2);
     });
   });
 

@@ -12,9 +12,8 @@ import type { BackgroundCheckOutcome } from "../useAutoUpdater";
 const MINUTE = 60_000;
 
 describe("nextCheckDelayMs", () => {
-  it("waits a day after an answered check and stops when checks are off", () => {
+  it("waits a day after an answered check", () => {
     expect(nextCheckDelayMs("done", 0)).toBe(UPDATE_CHECK_INTERVAL_MS);
-    expect(nextCheckDelayMs("off", 0)).toBeNull();
   });
 
   it("backs off after failures, then falls back to the daily check", () => {
@@ -77,13 +76,6 @@ describe("createUpdateCheckScheduler", () => {
     expect(check).toHaveBeenCalledTimes(2);
     await advance(5 * MINUTE);
     expect(check).toHaveBeenCalledTimes(2);
-  });
-
-  it("stops for good when checks are off (the e2e build)", async () => {
-    const { check, schedule } = scheduler(["off"]);
-    schedule.start();
-    await advance(UPDATE_CHECK_INTERVAL_MS * 2);
-    expect(check).toHaveBeenCalledTimes(1);
   });
 
   it("leaves no timer behind once stopped", async () => {

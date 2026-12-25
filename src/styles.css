@@ -27,4 +27,3 @@
 @import "./styles/base.css" layer(base);
 @import "./styles/hue-channel-map.css" layer(components);
 @import "./styles/room-map.css" layer(components);
-@import "./styles/room-map-menu.css" layer(components);

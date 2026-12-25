@@ -48,7 +48,7 @@ vi.mock("../features/settings/SettingsLayout", async () => (await import("./supp
 vi.mock("../features/hue/hueHealthApi", async () => (await import("../features/hue/__tests__/fakeHueHealth")).fakeHueHealthApi);
 
 import App from "../App";
-import { connectionEvents } from "../features/device/connectionEvents";
+import { connectionEvents, wledConnectionEvents } from "../features/device/connectionEvents";
 import { __resetHueHealthStoreForTests } from "../features/hue/state/hueHealthStore";
 import { fakeHueHealthApi, resetHealth, setHealth } from "../features/hue/__tests__/fakeHueHealth";
 import { NO_RUNTIME_HEALTH_ISSUES } from "@/shared/contracts/telemetry";
@@ -252,15 +252,16 @@ describe("App lighting", () => {
   });
 
   describe("the strip coming and going", () => {
-    it("adds a strip the user connected as a saved choice", async () => {
+    it.each([
+      ["a strip", () => connectionEvents.emit({ portName: "COM3" })],
+      ["a WLED device", () => wledConnectionEvents.emit({ ip: "192.168.1.42" })],
+    ])("adds %s the user connected as a saved choice", async (_device, connect) => {
       loadShellStateMock.mockResolvedValue({ lastSection: "general", ...PAIRED, lastOutputTargets: ["hue"] });
       nextApplyRuns({ selectedTargets: ["hue"] });
 
       render(<App />);
       await waitFor(() => expect(screen.getByTestId("output-targets")).toHaveTextContent("hue"));
-      await act(async () => {
-        connectionEvents.emit({ portName: "COM3" });
-      });
+      await act(async () => connect());
 
       await waitFor(() =>
         expect(choices()).toContainEqual({ targets: ["usb", "hue"], origin: "user" }),

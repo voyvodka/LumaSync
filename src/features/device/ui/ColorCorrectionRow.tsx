@@ -16,6 +16,7 @@ import { retuneLighting } from "@/features/mode/modeApi";
 import { createRetuneCoalescer } from "@/features/mode/state/retuneCoalescer";
 import { shellStore } from "@/features/persistence/shellStore";
 import { withColorCorrection } from "@/features/strips/model/stripWrites";
+import { formatNumber } from "@/shared/lib/formatNumber";
 import { clamp } from "@/shared/lib/math";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { RangeRow } from "@/shared/ui/RangeRow/RangeRow";
@@ -135,8 +136,8 @@ export function ColorCorrectionRow() {
         : [
             t("device:strip.color.summary", {
               kelvin: shown.kelvin,
-              gamma: GAMMAS.map((key) => shown[key].toFixed(1)).join(" / "),
-              saturation: shown.saturation.toFixed(2),
+              gamma: GAMMAS.map((key) => formatNumber(shown[key], 1)).join(" / "),
+              saturation: formatNumber(shown.saturation, 2),
             }),
             isDefault(config, "tint")
               ? null
@@ -212,7 +213,7 @@ function CorrectionControls({
                 max={GAMMA_RANGE.max}
                 step={0.1}
                 value={shown[key]}
-                valueLabel={shown[key].toFixed(1)}
+                valueLabel={formatNumber(shown[key], 1)}
                 onChange={(next) => onChange({ ...config, [key]: clamp(next, GAMMA_RANGE.min, GAMMA_RANGE.max) })}
                 testId={`strip-color-${key}`}
               />
@@ -252,7 +253,7 @@ function CorrectionControls({
               max={SATURATION_RANGE.max}
               step={0.05}
               value={shown.saturation}
-              valueLabel={`×${shown.saturation.toFixed(2)}`}
+              valueLabel={`×${formatNumber(shown.saturation, 2)}`}
               onChange={(next) =>
                 onChange({ ...config, saturation: clamp(next, SATURATION_RANGE.min, SATURATION_RANGE.max) })
               }

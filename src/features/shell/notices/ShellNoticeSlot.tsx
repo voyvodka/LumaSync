@@ -122,7 +122,7 @@ export function ShellNoticeSlot({
       aria-label={t("shell:notices.regionLabel")}
       data-testid="shell-notice-slot"
       data-variant={variant}
-      // The whole queue, including what sits behind "+N" — for tests and the e2e audit.
+      // The whole queue, including what sits behind "+N" — for tests.
       data-queue={entries.map((entry) => entry.notice.id).join(" ")}
       data-suppressed={suppressed || undefined}
       inert={suppressed || undefined}

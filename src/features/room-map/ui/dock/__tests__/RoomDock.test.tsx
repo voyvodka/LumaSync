@@ -101,6 +101,7 @@ function Harness({
       shape: { kind: "rect" },
       onShapeChange: vi.fn<RoomDockProps["room"]["onShapeChange"]>(),
       minimumSize: { widthMeters: 0, depthMeters: 0 },
+      previewing: false,
       showGrid: true,
       onShowGridChange: vi.fn<(show: boolean) => void>(),
       gridStrokeWidth: 1,
@@ -136,7 +137,9 @@ describe("RoomDock", () => {
     const select = { current: (_id: string | null) => {} };
     render(<Harness onSelectRef={select} />);
     expect(screen.getByRole("toolbar", { name: "roomMap:palette.label" })).toBeInTheDocument();
+    expect(screen.getByRole("spinbutton", { name: "roomMap:settings.roomWidth" })).toHaveValue("5.00");
     act(() => select.current("usb-a"));
+    expect(screen.queryByRole("spinbutton", { name: "roomMap:settings.roomWidth" })).toBeNull();
     expect(screen.getByRole("spinbutton", { name: "roomMap:inspector.usbLedCountLabel" })).toHaveValue("60");
   });
 

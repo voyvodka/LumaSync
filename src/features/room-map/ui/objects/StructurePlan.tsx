@@ -5,7 +5,7 @@ import { toneCss } from "@/features/room-view/model/furnitureModel";
 import { FURNITURE_TONES, type RoomMapConfig, type RoomStructure, STRUCTURE_KINDS, type WindowStructure } from "@/shared/contracts/roomMap";
 import { resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 
-import { anchorWallItem, type WallAnchor } from "../../model/roomStructures";
+import { anchorWallItem, doorSwing, type WallAnchor, wallEnds } from "../../model/roomStructures";
 
 /** In plan pixels, as the walls' own line: the plan scales them with the zoom. */
 const WALL_STROKE = 1.5;
@@ -118,16 +118,7 @@ function shapeOf(s: RoomStructure, config: Pick<RoomMapConfig, "dimensions" | "f
         );
       }
       // A door: its gap, the leaf open square to the wall, and the arc it swings through.
-      const outward = { x: outwardUnit.x, y: outwardUnit.y };
-      const left = { x: outward.y, y: -outward.x };
-      const sign = s.hinge === "left" ? 1 : -1;
-      const middle = { x: (ends[0].x + ends[1].x) / 2, y: (ends[0].y + ends[1].y) / 2 };
-      const hinge = at(middle, left, (sign * anchor.width) / 2);
-      const jamb = at(middle, left, (-sign * anchor.width) / 2);
-      const open = s.swing === "in" ? { x: -outward.x, y: -outward.y } : outward;
-      const leafEnd = at(hinge, open, anchor.width);
-      const closed = { x: jamb.x - hinge.x, y: jamb.y - hinge.y };
-      const sweep = closed.x * open.y - closed.y * open.x > 0 ? 1 : 0;
+      const { hinge, jamb, leafEnd, sweep } = doorSwing(s, anchor);
       const r = px(anchor.width);
       return (
         <>
@@ -159,20 +150,6 @@ function Curtains({ item, anchor, px }: { item: WindowStructure; anchor: WallAnc
       <path d={cloth} stroke={toneCss(item.curtainTone ?? FURNITURE_TONES.CREAM)} strokeWidth={2.5} />
     </g>
   );
-}
-
-function wallEnds(anchor: WallAnchor): [Point, Point] {
-  const lo = anchor.centre - anchor.width / 2;
-  const hi = anchor.centre + anchor.width / 2;
-  return anchor.alongX
-    ? [
-        { x: lo, y: anchor.at },
-        { x: hi, y: anchor.at },
-      ]
-    : [
-        { x: anchor.at, y: lo },
-        { x: anchor.at, y: hi },
-      ];
 }
 
 function Line({ a, b, px, stroke, width }: { a: Point; b: Point; px: (m: number) => number; stroke: string; width: number }) {

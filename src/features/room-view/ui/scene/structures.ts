@@ -7,7 +7,7 @@ import { BoxGeometry, BufferAttribute, type BufferGeometry, Color, CylinderGeome
 import { pictureObjectId, windowObjectId } from "@/features/room-map/model/objectId";
 import { decorLightHeight } from "@/features/room-map/model/decorLight";
 import { coveredHalf } from "@/features/room-map/model/pieceGeometry";
-import { anchorWallItem, type WallAnchor, wallFacing } from "@/features/room-map/model/roomStructures";
+import { anchorWallItem, DOOR_CASING_M, type WallAnchor, wallFacing } from "@/features/room-map/model/roomStructures";
 import {
   type BeamStructure,
   type ColumnStructure,
@@ -44,7 +44,6 @@ const FRAME = 0xeceae4;
 const PANE = [1, 1.04, 1.12, 1.24, 1.42, 1.2, 0.72, 0.5];
 /** Under 30° the leaf read as a shut door, and in slate it matched the pane and the niche's back. */
 const DOOR_AJAR = (30 * Math.PI) / 180;
-const CASING = 0.05;
 const CASING_PROUD = 0.02;
 const FRAME_BAR = 0.05;
 const FRAME_PROUD = 0.03;
@@ -209,11 +208,11 @@ function doorParts(p: Placed, item: DoorStructure, standing: number, paint: Wall
     parts.push(slab(p, p.along, p.width, height, lintel, -WALL_THICKNESS, WALL_THICKNESS, look.wall));
     parts.push(slab(p, p.along, p.width, standing - 0.005, 0.005, -WALL_THICKNESS, WALL_THICKNESS, look.cap));
   }
-  const side = p.width / 2 + CASING / 2;
+  const side = p.width / 2 + DOOR_CASING_M / 2;
   parts.push(
-    slab(p, p.along - side, CASING, 0, height + CASING, 0, CASING_PROUD, FRAME),
-    slab(p, p.along + side, CASING, 0, height + CASING, 0, CASING_PROUD, FRAME),
-    slab(p, p.along, p.width, height, CASING, 0, CASING_PROUD, FRAME),
+    slab(p, p.along - side, DOOR_CASING_M, 0, height + DOOR_CASING_M, 0, CASING_PROUD, FRAME),
+    slab(p, p.along + side, DOOR_CASING_M, 0, height + DOOR_CASING_M, 0, CASING_PROUD, FRAME),
+    slab(p, p.along, p.width, height, DOOR_CASING_M, 0, CASING_PROUD, FRAME),
   );
   return parts;
 }
@@ -256,8 +255,8 @@ export function wallFrames(config: RoomMapConfig): WallFrame[] {
     const wall = anchorWallItem(s, config);
     if (!wall) return [];
     const door = s.kind === STRUCTURE_KINDS.DOOR;
-    const half = wall.width / 2 + (door ? CASING : 0);
-    const [low, high] = door ? [0, s.heightMeters + CASING] : [s.sillMeters, s.sillMeters + s.heightMeters];
+    const half = wall.width / 2 + (door ? DOOR_CASING_M : 0);
+    const [low, high] = door ? [0, s.heightMeters + DOOR_CASING_M] : [s.sillMeters, s.sillMeters + s.heightMeters];
     return [{ wall, from: wall.centre - half, to: wall.centre + half, low, high, proud: door ? CASING_PROUD : FRAME_PROUD }];
   });
 }

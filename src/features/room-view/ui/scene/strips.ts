@@ -166,8 +166,15 @@ function dashes(length: number, lying: boolean): LedTape {
   };
 }
 
-/** The strip as its tape, or null with less than 5 cm of run to draw. */
-export function drawStrip(strip: UsbStripPlacement, config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel> = classifyFurniture(config)): DrawnStrip | null {
+export const stripPaint = () => new MeshBasicMaterial({ color: STRIP_GLOW, toneMapped: false });
+
+/** The strip as its tape, or null with less than 5 cm of run to draw. `lit` paints it where it is drawn anew in place of one. */
+export function drawStrip(
+  strip: UsbStripPlacement,
+  config: RoomMapConfig,
+  models: ReadonlyMap<string, FurnitureModel> = classifyFurniture(config),
+  lit = stripPaint(),
+): DrawnStrip | null {
   const dims = config.dimensions;
   const path = drawnStripPath(config, strip);
   const shaped = resolveStripRises(strip) !== null;
@@ -178,7 +185,6 @@ export function drawStrip(strip: UsbStripPlacement, config: RoomMapConfig, model
   // Away from a wall a strip lies taped flat to the floor; on one it stands flat against it.
   const lies = ({ a, b }: StripLeg) => a.z < TAPE_WIDTH && b.z < TAPE_WIDTH;
   const at = (x: number, y: number, height: number, lying: boolean) => roomToScene(x, y, lying ? TAPE_DEPTH / 2 + 0.001 : height, dims);
-  const lit = new MeshBasicMaterial({ color: STRIP_GLOW, toneMapped: false });
   const objects: Object3D[] = [];
   const tapes: LedTape[] = [];
   const walls = legs.map((leg) => wallOf(leg, config));

@@ -1,9 +1,10 @@
 # Room map
 
-A top-down editor for where the lights physically are: the room footprint, the TV, furniture, USB
-strip runs, and Hue channel dots. Most users never open it — first run reaches working ambient
-lighting without it — but everything authored here feeds the runtime sampler, so the coordinate
-rules below are load-bearing rather than cosmetic.
+Where the lights physically are: the room, the TV, furniture, USB strip runs and Hue lights, drawn in
+3D and on a plan. Most users never open it — first run reaches working ambient lighting without it.
+**The room's dimensions, the TV anchor and the Hue lights and zones feed the runtime sampler**, so the
+coordinate rules below are load-bearing for them. Everything else, strips and their heights included,
+is drawing: no serial or WLED sink reads it (`device-output.md`).
 
 The module is `src/features/room-map/`. Its entry point is `RoomMapSurface.tsx`: the room in 3D
 (View) and the editor, in 3D or on the plan (Edit, `RoomMapEditor.tsx`, one of the largest
@@ -70,7 +71,9 @@ corner and any alert that stay. A pick from the first-run templates fades the wh
 zoom and pan are kept for the session as well, for the same room size (`useRoomMapViewport`). The View | Edit switch is the surface's
 own, floating over both faces' top bars, so a keyboard switch keeps focus on it. The face is not
 stored: the map always opens on the room, and an empty map with no history opens on the templates
-before either face, until one is picked. A blank room picked there changes nothing and leaves no history;
+before either face, until one is picked. **That first pick opens in Edit, in 3D:** the lit room with its size to
+type in the dock, which is what comes next; every later visit opens in View. The keys go to the room and not
+into a number, where a stray one would change the size. Without 3D it is the plan. A blank room picked there changes nothing and leaves no history;
 its mark (`laidOut`, below) says for good that it was picked, so the map opens on it from then on. Empty means nothing the user placed or set that a template would drop: a floor plan
 laid under the room counts, and so does a size other than the default. The strip a connect on Devices links does
 not count while it lies as that connect left it, nor do the Hue channels the bridge sync seeds, since the sync lands a moment after the map opens
@@ -91,6 +94,15 @@ very object previewed, so the 3D room builds nothing twice and its morph plays o
 plan fits each previewed size and goes back to the zoom it was left at; the 3D view keeps the
 camera it had for each room size, so leaving a preview finds the room as it was being seen. The
 full-page picker is only the first run's.
+
+**The first screen shows every room without scrolling.** Six cards in three columns and the blank room in a row
+of its own, at 900 × 620 and 800 × 560 alike, with the setup bar over them and in both languages: at four cards
+in sight the blank room and two more had to be guessed at. The drawings give the height (`TemplateSelector.module.css`):
+the rows share what the page has left, so they shrink from 118 to 64 px before anything scrolls, and a longer
+text takes its line from them. No constant stands for the rest of the page: one did, and one more line on a card
+scrolled it. A window under 640 px takes two columns and scrolls. The size is not asked before the pick, only said to come after it.
+What is in a room is said by its drawing; the sentence that said it too is the card's tooltip and its description
+for a screen reader, which is a loss for someone who would rather read.
 
 In 3D each change to or from a template plays out piece by piece (`planMorph`, `scene/morph.ts`):
 the new room is built at once, then pieces of a kind are paired nearest first, both rooms measured
@@ -159,13 +171,20 @@ room's panel.
   every change to the list by `keepRoomNumbers`, only where the list alone would say another): read off the list
   each time, deleting the first of three made "Room 3" "Room 2", and a second press deleted the wrong room. The table
   is apart from the templates so the surface does not load them, and keeps the name of a template no longer
-  offered.
+  offered. The Showroom is one: a shop floor of every model is no room to start from. It is a test fixture now
+  (`fixtures/showroom.ts`), the one room that asks every model and structure what a template is asked, and the
+  timings below that name it are of that room.
 - **A change of rooms is one write.** The room's last edits, its move into the list and the room that opens
   go through a single `shellStore.update` (`changeRoom` in `useRoomMapState.ts`), so another window and Rust
   read the old pair or the new one, never half of each. If it fails the old room is still open, its edits
   still in it, and the line over the dock says so and tries again. An edit still owed to a room already left
   goes in with the next change of rooms, before the room opens: opened without it, the next save from the
-  screen took the edit away again. **A change to the list that failed is never made later on its own:** a
+  screen took the edit away again. **Closing the map does not forget one either**, nor what the open room
+  could not save: it is written once more as the map goes, then kept outside the hook (`owed` in
+  `useRoomMapState.ts`) until the next save of anything lands or the map opens again, and it goes in as
+  what it changed, over what others wrote meanwhile. If the opening map still cannot save it, the room shows
+  it with the failed-save notice and its retry; until then the shell's "settings can't be saved" says it. Only
+  quitting the app loses it. **A change to the list that failed is never made later on its own:** a
   delete the user was told had failed must not go through with some other save. It is offered again, all of
   them in one line, which goes before any other (`useRoomNotice`): the line of a copy that got through right
   after a failed name took its place, and the name was nowhere else. The other line waits behind it. A later
@@ -206,8 +225,9 @@ room's panel.
 - **A new room keeps the lights where they are.** `lightsOnSpots` (`model/hueSpots.ts`) is not called: it
   moves locked lights and takes lights out of their zones, and nobody asked for either.
 - **A blank room opens in Edit,** where there is something to do with it, and "Go back" from it returns to View
-  when that is where it was picked. A first pick undone in View shows the templates again, since View has no
-  Redo and no templates of its own; undone in Edit it keeps the editor, which has both.
+  when that is where it was picked. A first pick undone while its line offers it, or in View, shows the templates
+  again: they are where the user came from, and View has no Redo and no templates of its own. Undone in Edit
+  once something else was done, it keeps the editor, which has both.
 
 A room that opens refreshes the running mode as any `roomMap` save does. Nothing is pushed to the bridge;
 Devices compares it with the open room and may say "not saved" until the first room is open again.
@@ -228,7 +248,7 @@ Delete, ⌘Z and the arrows work, and a selected piece or light is carried and t
 there that moved the sofa while turning the room was a layout change made by accident. Carrying and
 the strength of the lights' throws are asked of the face on screen rather than fixed when the view is
 built, because a parked view changes faces. What only the plan draws stays there — the
-walls' handles, a strip's ends and corners and image layers — so picking or adding an image opens the
+walls' handles and image layers — so picking or adding an image opens the
 plan for it once the file dialog returns one, and going back to 3D closes that card. A Hue zone is
 drawn in 3D as well (`scene/zoneBoxes.ts`): the zone being edited, or else the selected light's, as
 its whole cube in its colour, every edge drawn and the sides barely filled, over a solid outline of its
@@ -298,13 +318,16 @@ lives in that model file, not in either drawing. The screen has its own, `object
 thin dark panel lit along the side it faces, a TV's case or a monitor's stand behind it, a wide
 monitor bent as the room bends it. The panel is about 3 cm deep, under two pixels on the plan, so its
 strokes are in pixels and only its length is to scale. The template cards draw their rooms with both
-(`RoomPreview`).
+(`RoomPreview`). A card also draws the room's own outline, each window as one light line over its wall and each
+door as its gap and swing: that is what people know their room by, and the six ready rooms differ in it more than
+in their sofas. A door's swing is worked out once, for the card and the plan (`doorSwing`).
 
 **Every typed number is one field.** `ui/DecimalField.tsx` is
 the room map's only number input: the cards' position, size, height and rotation, a strip's
 LED count, a zone's size and height and the room's size. In a card it is `boxed`, larger and in the
-interface face under its name; in the room panel it is a bare value beside a mark. It applies on leaving or
-Enter, takes a comma as the decimal mark (Turkish writes one), and puts the old value back for a
+interface face under its name, the room's width and depth in the dock among them; in the room panel it is a
+bare value beside a word or a mark. It applies on leaving or Enter, shows the interface language's
+decimal mark and takes either (`1,5` or `1.5`), and puts the old value back for a
 number out of range, as Esc does — the design language's rule, where the fields it replaced had
 clamped. Esc also leaves the field and gives the keys to the room, so the next one deselects; in a
 popover the popover itself takes the keys, and the next one closes it (`ui/leaveField.ts`, which the
@@ -533,7 +556,7 @@ above, chips down the left, a 300 px side dock and a coordinate readout used to 
 window and every fit's zoom with it. Now the plan fills the face; the View|Edit switch, a corner
 capsule (undo, redo, zoom, the keys) and the room-aware pill float over its top, and one 68 px dock
 floats over its foot (`ui/dock/`). While nothing is selected the dock's slot is Add,
-the templates and the Hue area's state — and Add opens the library above it: shelves of cards, each
+the templates, the room's width and depth and the Hue area's state — and Add opens the library above it: shelves of cards, each
 piece drawn as the plan draws it, at a fixed height so a change of shelf moves nothing
 and only fades the next one in. There are
 two shelves: Furniture, led by the TV, and Light, which holds the LED strip and, with a Hue side, a
@@ -554,6 +577,14 @@ dock goes back to the editor without letting go; on the canvas, and on ✕, it s
 selection — an object, then the zone it was picked over, then the palette — and a click on empty
 ground lets go of both (`clearSelection`), since `select(null)` alone left a zone selected under the
 palette.
+
+**With nothing selected the room's own size is in the dock, by name** (`dock/RoomSizeFields.tsx`): a template
+is picked by its look and is the wrong size for nearly everyone, and in the panel the three numbers stood behind
+a button, told apart by a small arrow each. They are a card's own fields, under Width and Depth, and are
+in no second place. Height, shape and the rest stay in the panel, since few change them. They stand outside the
+toolbar of buttons, whose arrow keys a number needs for itself. While a template is on show in the room's place
+they keep the saved room's numbers and take nothing. The longest Hue note leaves 79 px beside them at 800 px, in
+Turkish.
 
 **A card is one row, every value under its name.** It was two rows of frameless values marked by a
 letter or a small glyph (X, ↔, ⌀) and up to six icons in a row. Nothing told a value from an action,
@@ -739,6 +770,47 @@ at, so a pendant follows the pointer rather than the floor under it, and it land
 stays in its zone and everything stops at the walls. Only furniture turns. The TV takes its
 backlight with it (`backlightOf`, below), on the plan too, so moving the screen never leaves its
 backlight drawn as a stray line along the wall.
+
+**A picked strip is shaped in 3D by squares** (`model/stripDrag.ts`, `ui/stripShaping.ts`,
+`scene/stripHandles.ts`): one on each point, a smaller hollow one in the middle of each leg, which a corner
+is drawn out of. Every shape the plan can give a strip can be given here, by the mouse, a finger or the keys.
+
+- A square slides across the level its point stands at, and with ⇧ goes up and down along the upright plane
+  facing the camera. Either way goes on from where the other left it, so a corner is drawn out over a door's
+  foot and up to its top in one drag, which is one undo step. A point brought back where it was is none.
+- Moving one point leaves every height as it is drawn (`movePoint`). A strip with no height of its own hangs by
+  where its middle lies, skirting or floor, so one end pulled off the wall took the other down with it: where
+  that would happen the heights are written, by a drag, an arrow and the card's place fields alike.
+- It lands on a wall and level or plumb with the points beside it, within the reach a carry snaps at
+  (`snapReach`), and raised at their height or the floor. Both plan axes at once put it right over its
+  neighbour. ⌥, or snapping turned off, leaves it free. The tag beside it says its height as it rises and how
+  much of the tape is missing or over, which the card says only once it is let go.
+- **The strip is drawn as it goes, and nothing else is built.** `RoomScene.holdStrip` draws that one strip
+  anew with its pick box and its mark, over the room that stands; every edit of one strip takes the same way
+  (`redrawnStrip`), so a held arrow or a dragged height moves it at once, and the room is built when the edits
+  rest. Held, it is whole, the legs on a wall cut away too, since those are what is being shaped. The screen's
+  own strip is left out: its shape and glow are the screen's.
+- A square is 12 px in a 32 px target, 44 px for a finger, at any zoom. **Along the tape it takes no more than a
+  sixth of its leg** (`onBareTape`), so a third of every leg is left to carry the strip by: in the first window a
+  shelf's boards are 60 to 70 px, and their squares took every press. A leg under 96 px on screen has none in its
+  middle, which is asked again as the room turns as well as zooms, nor has a strip with eight corners. The
+  pointer says which is which: a copy cursor on a hollow square, a hand on the tape and a point. Of squares on one spot of the screen a press takes the picked
+  one, else the highest, and a click goes on to the next, as on the plan: looked at from right above, a door's
+  foot and top are one spot.
+- A click picks the point, for the card's height, the arrows, Page Up and Page Down, which raise and lower it as
+  the arrows move it, and Delete. One on a hollow square does nothing: a
+  corner on a straight run would change nothing to be seen. A double-click still brings the camera there.
+- The squares are a small scene of their own drawn after the glow. In the room's scene they lay under the
+  strip's own halo, and the picked one's amber came out pink beside a violet tape. While
+  one is held the others' hollow squares are away and its tag is drawn over the rest.
+- The camera stays where it is when a strip is picked to be shaped, unlike for a light: come close to, the top
+  of the door it was to go round was off the picture.
+- A locked strip, one in a group and the one behind the screen show none.
+- Another strip picked, or the room changed by another writer, while a square is held puts it back and writes
+  nothing.
+- **The walls grow to a point put over them** (`standFrom`): they stand over the highest strip on them, and the
+  room built with the point there had them taller at once, which read as the camera moving. What hangs on a wall
+  that only grows stays drawn.
 
 **In 3D nothing that may not move is lifted.** A drag on a locked selection turns the room, as one on
 anything else does, and a locked screen stays standing when its desk is carried from under it. Both
@@ -986,14 +1058,29 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
     corner out there, "Remove this corner" and Delete do. A point is picked on a strip that is picked
     already. While one is, the card's height is that point's, Delete takes the corner and leaves an end
     alone, and Escape goes back to the strip. In a group no point is picked, since the keys are the group's.
-    The arrows and the two place fields move it, exactly, where a drag snaps level with its neighbours; Enter goes into the strip and on to its next point, ⇧ back. The 3D
-    room marks no point yet, so none is picked there, and "Add a corner" is only under "More": the new corner
-    changes nothing to be seen in the room. A corner brought within 6 cm of its neighbour lands on it, or the
+    The arrows and the two place fields move it, exactly, where a drag snaps level with its neighbours; Enter goes into the strip and on to its next point, ⇧ back. All of it
+    holds in the 3D room, whose squares are above. A corner brought within 6 cm of its neighbour lands on it, or the
     run between them would lean.
   - "Add a corner" goes on from the picked point (`continueStrip`). From the end, the end becomes the corner
     and a new end runs 30 cm on inside the room's outline, or back, taken hold of: up a shelf's side and
     back along the next board has both points on one spot of the plan, where the button bent the lower run
     instead.
+  - **One press lays a strip round what it lies at** (`stripAround`): up, over and down beside a door's frame,
+    along a desk's front and back by its sides, to and fro along a bookshelf's boards. Four drags for a door
+    were too many. It is the card's main button within 40 cm of one, where "Onto the wall" would be, which then
+    waits under "More"; of several, the one the strip lies along best, never two. A strip already shaped has it
+    under "More", as has one on its wall that is not connected yet, whose main button is the connection; one laid
+    so has none. It writes ordinary points, so each can be moved after, and one undo
+    takes it back.
+    - The points come from the piece's own size as the 3D room builds it (`deskPlan`, `shelfPlan`,
+      `DOOR_CASING_M`), never from the tape: the card says what is missing or over.
+    - It starts from the end the strip's start is nearer, so the cable stays on its side.
+    - Nothing is laid outside the room or through another piece (`takenBy`): a desk's side at a wall, or with a
+      cabinet as high as its top flush beside it, is left out; a door in a corner, or with a piece close beside its
+      frame, has its tape on the frame there, and one with a piece over the frame gets no offer; nor does a shelf
+      facing a wall.
+    - A corner desk's hollow takes three points and a curved front five, 1 cm out, so the tape shows all along.
+      A shelf takes its lowest five boards, all eight corners reach.
   - The plan cuts doors and windows out of their walls over the strips, so a strip is drawn a second time
     over those gaps alone (`wallOpenings`): the run across a door is where its second corner is put.
 - **Editor shortcuts stand aside for form fields.** The editor root owns Delete/Backspace, Cmd+Z,

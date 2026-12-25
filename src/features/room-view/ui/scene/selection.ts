@@ -93,6 +93,8 @@ export interface SelectionMark {
   setPixelsPerMetre(ppm: number): void;
   /** Turns a light's ring to face the camera, so it reads as a circle from any side. */
   orient(cameraQuaternion: Quaternion): void;
+  /** Draws the mark again round a piece whose box has changed. */
+  refresh(): void;
   /** Carries the mark by `dx`, `dz` off its piece, onto or off a rug on the way. */
   shift(dx: number, dz: number): void;
 }
@@ -148,6 +150,11 @@ export function buildSelectionMark(pickables: readonly Pickable[]): SelectionMar
     orient(q) {
       halo.quaternion.copy(q);
       haloThrough.quaternion.copy(q);
+    },
+    refresh() {
+      const marked = current;
+      current = null;
+      if (marked !== null) this.select(marked);
     },
     select(objectId) {
       const own = objectId ? pickables.find((p) => p.id === objectId) : undefined;

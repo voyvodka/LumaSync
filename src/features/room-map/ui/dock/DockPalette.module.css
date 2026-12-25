@@ -59,6 +59,19 @@
     height: 16px;
   }
 
+  .actions {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 4px;
+  }
+  .size {
+    display: flex;
+    flex-shrink: 0;
+    gap: 8px;
+    margin-left: 4px;
+  }
+
   .note {
     display: flex;
     min-width: 0;

@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 
 import type { LedChipType } from "@/shared/contracts/device";
+import { formatNumber } from "@/shared/lib/formatNumber";
 import { sumSegmentCounts } from "../../model/contracts";
 import { maxTotal, minTotal, type DisplayAspect, type LayoutDraft } from "../../model/ledLayout";
 import { estimateStripPower } from "../../model/powerEstimate";
@@ -20,13 +21,13 @@ interface TotalControlProps {
 
 /** The strip's total LEDs: typing a new one shares it out over the lit edges; the canvas previews it first. */
 export function TotalControl({ draft, display, knownTotal, chipType, onDistribute, onPreview }: TotalControlProps) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const total = sumSegmentCounts(draft.counts);
   const floor = minTotal(draft);
   const ceiling = maxTotal(draft, display);
   const lengthPower = (n: number) =>
     t("calibration:setup.lengthPower", {
-      meters: new Intl.NumberFormat(i18n?.language, { maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(n / 60),
+      meters: formatNumber(n / 60, 1),
       watts: estimateStripPower(n, chipType).watts,
     });
 

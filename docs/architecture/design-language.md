@@ -136,7 +136,8 @@ sweet micro-animations, never big ones and never a loop on a button. Each one sh
 changed and is gone in about a quarter of a second. The patterns are components — reach for them
 before writing a transition by hand: `StateSwap`, `PageSwap`, `SpinSwap`, `StageSwap`, `TickWord`,
 `Popover`, `PickerList`, `Menu` and `Reveal` in `src/shared/ui/`, and LED Setup's dock parts (`NumberField`, `CommitCapsule`,
-`AsyncToggle` in `features/calibration/ui/dock/`, feature-agnostic, promoted on a second use):
+`AsyncToggle` in `features/calibration/ui/dock/`, feature-agnostic, promoted on a second use — all but
+`NumberField`, as the room's number field behaves differently):
 
 - **State swap:** both states stay mounted in a fixed-size box and crossfade with a few pixels of
   travel; nothing around them moves (the LED Setup save capsule, "Saved" ⇄ "↶ | Save").
@@ -292,7 +293,10 @@ were decorative. The mode digits match on `event.code`, because on a Turkish lay
 in `event.key`; the settings comma matches on `event.key`, because the key that prints a comma there is
 not the one `event.code` calls `Comma`. A field that takes text swallows the key, so a rename field is
 not a mode switch; a slider does not, since it keeps focus after a drag. The room-map editor's shortcut
-list is its own.
+list is its own. Its letters (`Z`, `D`, `R`) are read through `shared/lib/pressedLetter.ts`: the letter the
+key prints, since `event.code` names a place on a US keyboard, where German, French and Turkish F keep
+another letter. The place decides only on a layout that prints no Latin letter there. ⌘0 takes the key
+marked 0 with or without Shift, which French needs for a digit.
 
 **The error screen says what happened in a line and offers one thing to do.** Restart is its one
 amber; Report opens a prefilled issue in the browser with the version, the OS and the error cut

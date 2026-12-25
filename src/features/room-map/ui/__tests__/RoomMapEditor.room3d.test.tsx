@@ -167,14 +167,105 @@ describe("RoomMapEditor in 3D — the right-click menu", () => {
 });
 
 describe("RoomMapEditor in 3D — a strip's corners", () => {
-  // A new corner is marked on the plan alone: asked for by the main button here, eight were added unseen.
-  it("leaves the main button of a bent strip to its connection", async () => {
-    const bent = { stripId: "s1", startX: 1, startY: 1, corners: [{ x: 2, y: 1 }], endX: 2, endY: 2, ledCount: 60 };
-    await openEdit({ usbStrips: [bent] });
+  const bent = { stripId: "s1", startX: 1, startY: 1, corners: [{ x: 2, y: 1 }], endX: 2, endY: 2, ledCount: 60, mountHeightMeters: 0.5 };
+  const strip = () => room.props!.config.usbStrips[0]!;
+  const open = async (over = {}, map: Partial<RoomMapConfig> = {}) => {
+    const root = await openEdit({ usbStrips: [{ ...bent, ...over }], ...map });
     act(() => room.props!.onPick?.(usbStripObjectId("s1")));
-    expect(screen.queryByRole("button", { name: "roomMap:inspector.usbAddCorner" })).toBeNull();
-    await act(async () => screen.getByRole("radio", { name: "roomMap:stage.plan" }).click());
-    expect(screen.getByRole("button", { name: "roomMap:inspector.usbAddCorner" })).toBeInTheDocument();
+    return root;
+  };
+
+  it("brings out the squares of the picked strip, and none on a locked one or the one behind the screen", async () => {
+    await open();
+    expect(room.props!.shaped).toEqual({ stripId: "s1", point: null });
+    act(() => room.props!.onPick?.(null));
+    expect(room.props!.shaped).toBeNull();
+  });
+
+  it.each([
+    ["locked", { locked: true }, {}],
+    ["behind the screen", {}, { tvAnchor: { x: 1, y: 1, width: 1, height: 0.1, backlightStripId: "s1" } }],
+  ])("brings out none on one that is %s", async (_, over, map) => {
+    await open(over, map);
+    expect(room.props!.selectedId).toBe("usb-s1");
+    expect(room.props!.shaped).toBeNull();
+  });
+
+  it("takes the next corner from the main button, picked and marked", async () => {
+    await open();
+    await act(async () => screen.getByRole("button", { name: "roomMap:inspector.usbAddCorner" }).click());
+    expect(strip().corners).toHaveLength(2);
+    expect(room.props!.shaped?.point).not.toBeNull();
+  });
+
+  it("stores a strip let go in another shape as one step, its point picked", async () => {
+    const root = await open();
+    act(() => {
+      room.props!.onChangeStrip?.({ ...strip(), corners: [{ x: 3, y: 1 }], rises: [1, 0] });
+      room.props!.onPickPoint?.("s1", 1, 2);
+    });
+    expect(strip()).toMatchObject({ corners: [{ x: 3, y: 1 }], rises: [1, 0] });
+    expect(room.props!.shaped).toEqual({ stripId: "s1", point: 1 });
+    expect(screen.getByRole("spinbutton", { name: "roomMap:inspector.usbCornerHeightLabel" })).toHaveValue("1.50");
+    await press(root, "z", { code: "KeyZ", ctrlKey: true });
+    expect(strip()).toMatchObject(bent);
+    expect(strip().rises).toBeUndefined();
+  });
+
+  it("lays it round the desk it lies at with one press, taken back by one undo", async () => {
+    const flat = { startX: 1, startY: 2, corners: null, endX: 2.6, endY: 2 };
+    const root = await open(flat, { furniture: [{ id: "t", type: "table", variant: "desk", x: 1, y: 1, width: 1.6, height: 0.75 }] });
+    await act(async () => screen.getByRole("button", { name: "roomMap:inspector.usbAround.desk" }).click());
+    expect(strip()).toMatchObject({ startX: 0.99, endX: 2.61, mountHeightMeters: 0.74 });
+    expect(strip().corners).toHaveLength(2);
+    expect(room.props!.shaped).toEqual({ stripId: "s1", point: null });
+    await press(root, "z", { code: "KeyZ", ctrlKey: true });
+    expect(strip()).toMatchObject({ ...flat, mountHeightMeters: 0.5 });
+  });
+
+  // Without it a point's height was the card's alone: eleven Tabs away, for each point.
+  it("raises and lowers the picked point with Page Up and Page Down, a held key one step to undo", async () => {
+    const root = await open();
+    await press(root, "PageUp");
+    expect(strip()).toMatchObject(bent);
+    await press(root, "Enter");
+    await press(root, "Enter");
+    await press(root, "PageUp");
+    await press(root, "PageUp", { repeat: true });
+    expect(strip()).toMatchObject({ mountHeightMeters: 0.5, rises: [0.2, 0], corners: bent.corners });
+    expect(room.props!.shaped?.point).toBe(1);
+    await press(root, "z", { code: "KeyZ", ctrlKey: true });
+    expect(strip().rises).toBeUndefined();
+    await press(root, "PageDown", { shiftKey: true });
+    expect(strip().rises).toEqual([-0.5, 0]);
+  });
+
+  // Its height followed the middle of its box, and an arrow on one point dropped the whole strip.
+  it("leaves a strip with no height of its own where it hangs as an arrow takes one end off the wall", async () => {
+    const root = await open({ startX: 1, startY: 0.2, corners: null, endX: 3, endY: 0.2, mountHeightMeters: undefined });
+    await press(root, "Enter");
+    room.azimuth = 0;
+    await press(root, "ArrowDown", { shiftKey: true });
+    expect(strip()).toMatchObject({ startX: 1, startY: 1.2, endY: 0.2, mountHeightMeters: 0.08 });
+  });
+
+  it("goes along the points with Enter, moves one as the camera sees it, and takes a corner out with Delete", async () => {
+    const root = await open();
+    await press(root, "Enter");
+    await press(root, "Enter");
+    expect(room.props!.shaped?.point).toBe(1);
+    room.azimuth = (3 * Math.PI) / 4;
+    await press(root, "ArrowRight");
+    expect(strip().corners).toEqual([{ x: 2, y: 0.9 }]);
+    expect([strip().startX, strip().endY]).toEqual([1, 2]);
+    await press(root, "Delete");
+    expect(strip().corners).toBeNull();
+    // An end stays, and Escape goes back to the strip.
+    await press(root, "Enter");
+    await press(root, "Delete");
+    expect(room.props!.config.usbStrips).toHaveLength(1);
+    await press(root, "Escape");
+    expect(room.props!.shaped).toEqual({ stripId: "s1", point: null });
   });
 });
 

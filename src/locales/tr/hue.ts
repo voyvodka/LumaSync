@@ -32,9 +32,6 @@ const hue: Catalogue<typeof enHue> = {
   },
   pairing: {
     errors: {
-      LINK_BUTTON_NOT_PRESSED: {
-        description: "Hue Bridge'in üstündeki düğmeye bas, sonra bir dakika içinde tekrar dene.",
-      },
       DEVICETYPE_INVALID: {
         description: "Hue Bridge eşleştirme isteğinin biçimini reddetti. Tekrar dene; sürerse bize bildir.",
       },

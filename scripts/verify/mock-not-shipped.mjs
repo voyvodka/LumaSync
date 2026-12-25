@@ -47,8 +47,7 @@ const marker = sentinel();
 
 // (a) Nothing shippable may name the mock.
 {
-  const SHIPPABLE = ["src", "e2e"].map((d) => join(ROOT, d)).filter(existsSync);
-  const files = SHIPPABLE.flatMap((d) => walk(d)).filter((f) =>
+  const files = walk(join(ROOT, "src")).filter((f) =>
     [".ts", ".tsx", ".js", ".jsx", ".css", ".html"].includes(extname(f)),
   );
   files.push(join(ROOT, "index.html"));

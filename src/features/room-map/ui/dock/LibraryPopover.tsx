@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { type FurnitureModel, furnitureColours } from "@/features/room-view/model/furnitureModel";
 import { type FurnitureType, type RoomMapConfig, SCREEN_ASPECTS, SCREEN_KINDS, type ScreenKind } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
+import { formatNumber } from "@/shared/lib/formatNumber";
 import { IconCheck } from "@/shared/ui/icons";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { Segmented } from "@/shared/ui/Segmented/Segmented";
@@ -100,7 +101,7 @@ export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, o
       id: variant ?? type,
       name,
       label: t("roomMap:palette.add", { name }),
-      title: t("roomMap:palette.size", { name, width: piece.width.toFixed(places), depth: piece.height.toFixed(places) }),
+      title: t("roomMap:palette.size", { name, width: formatNumber(piece.width, places), depth: formatNumber(piece.height, places) }),
       glyph: <FurnitureGlyph model={model} colours={furnitureColours(piece, model)} width={piece.width} depth={piece.height} fit />,
       // Speakers are placed as a pair, which a drag of one is not.
       drag: variant === "speaker" ? undefined : { kind: "furniture", type, ...(variant ? { variant } : {}) },

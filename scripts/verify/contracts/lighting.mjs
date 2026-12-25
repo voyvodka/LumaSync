@@ -43,10 +43,9 @@ for (const code of emittedLightingCodes) {
 // The two gate codes carry an extra behavioural contract (`mode` reports the
 // running mode, not the requested one), so they must stay separately addressable.
 check(
-  lightingSource.includes("LIGHTING_MODE_GATE_STATUS")
-    && lightingSource.includes("isLightingModeGateCode"),
-  "LIGHTING_MODE_GATE_STATUS + isLightingModeGateCode exported",
-  "MISSING LIGHTING_MODE_GATE_STATUS / isLightingModeGateCode in lighting.ts"
+  lightingSource.includes("LIGHTING_MODE_GATE_STATUS"),
+  "LIGHTING_MODE_GATE_STATUS exported",
+  "MISSING LIGHTING_MODE_GATE_STATUS in lighting.ts"
 );
 
 // ---------------------------------------------------------------------------

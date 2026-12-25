@@ -85,12 +85,6 @@ export interface LaunchContext {
    * login.
    */
   startHidden: boolean;
-  /**
-   * Built with the `e2e` cargo feature (`bun run e2e:build`), which a release
-   * bundle never is. The frontend skips work there whose answer comes from
-   * outside the machine, such as the startup update check.
-   */
-  e2eBuild: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -241,7 +235,8 @@ export interface ShellState {
   trayHintShown: boolean;
   /**
    * Language code ("en", "tr"): the user's, or the one the first launch took from the system.
-   * Absent in an older install that never chose one, which stays in English (`languagePolicy.ts`).
+   * Absent where nobody chose and the system's is none of ours, and in an older install that never
+   * chose: both run in English (`languagePolicy.ts`).
    */
   language?: string;
   /**

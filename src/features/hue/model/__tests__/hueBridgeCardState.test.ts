@@ -279,7 +279,7 @@ describe("deriveHueBridgeCardState", () => {
       expect(hueStreamFailureReasonKey("TRANSIENT_RETRY_EXHAUSTED")).toBe("hue:runtime.codes.TRANSIENT_RETRY_EXHAUSTED");
       expect(hueStreamFailureReasonKey("HUE_STREAM_START_ABORTED")).toBe("hue:runtime.codes.HUE_STREAM_START_ABORTED");
       expect(hueStreamFailureReasonKey("AUTH_INVALID_CREDENTIALS")).toBe("hue:runtime.codes.AUTH_INVALID_CREDENTIALS");
-      expect(hueStreamFailureReasonKey("HUE-NET-04")).toBe("hue:runtime.failed.body");
+      expect(hueStreamFailureReasonKey("HUE_NOT_A_CODE")).toBe("hue:runtime.failed.body");
       expect(hueStreamFailureReasonKey("toString")).toBe("hue:runtime.failed.body");
       expect(hueStreamFailureReasonKey(null)).toBe("hue:runtime.failed.body");
     });

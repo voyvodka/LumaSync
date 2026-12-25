@@ -26,7 +26,7 @@ see [`serial-protocol.md`](serial-protocol.md) for the same rule applied to firm
 
 | Reference | Used for |
 |---|---|
-| [Hyperion.NG Adalight sketch](https://github.com/hyperion-project/hyperion.ng/blob/master/assets/firmware/arduino/adalight/adalight.ino) | The real `Ada` header, big-endian count and checksum the opt-in Adalight profile must match |
+| [Hyperion.NG Adalight sketch](https://github.com/hyperion-project/hyperion.ng/blob/master/assets/firmware/arduino/adalight/adalight.ino) | The real `Ada` header, big-endian count and checksum the Adalight profile must match |
 | [WLED DDP](https://kno.wled.ge/interfaces/ddp/) · [DDP spec](http://www.3waylabs.com/ddp/) (HTTP only — the HTTPS host does not answer) | The default WLED transport (`wled_sink.rs`) |
 | [WLED UDP realtime](https://kno.wled.ge/interfaces/udp-realtime/) | DRGB, and DNRGB once a frame outgrows one packet — the non-DDP option. WARLS is not used |
 | [WLED JSON API](https://kno.wled.ge/interfaces/json-api/) | `/json/info` for identify, LED count and `live` read-back; `/json/state` for power-off |

@@ -1,7 +1,7 @@
 import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { connectionEvents } from "@/features/device/connectionEvents";
+import { connectionEvents, wledConnectionEvents } from "@/features/device/connectionEvents";
 import { useUsbTargetAutoAdd, type UsbTargetAutoAddInput } from "../useUsbTargetAutoAdd";
 
 function mount(initial: Partial<UsbTargetAutoAddInput> = {}) {
@@ -11,10 +11,11 @@ function mount(initial: Partial<UsbTargetAutoAddInput> = {}) {
   return { view, input, onSelectTargets };
 }
 
-const userConnect = () => connectionEvents.emit({ portName: "COM3" });
-
-describe("useUsbTargetAutoAdd", () => {
-  it("saves usb as an output once the user connects a strip", () => {
+describe.each([
+  ["a strip", () => connectionEvents.emit({ portName: "COM3" })],
+  ["a WLED device", () => wledConnectionEvents.emit({ ip: "192.168.1.42" })],
+])("useUsbTargetAutoAdd, for %s", (_device, userConnect) => {
+  it("saves usb as an output once the user connects it", () => {
     const { onSelectTargets } = mount();
 
     userConnect();

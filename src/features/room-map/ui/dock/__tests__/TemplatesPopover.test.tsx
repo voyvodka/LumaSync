@@ -39,11 +39,11 @@ describe("TemplatesPopover", () => {
     render(<Harness onPreview={onPreview} onApply={vi.fn<Apply>()} />);
     fireEvent.pointerMove(card("tv55"));
     wait(PREVIEW_INTENT_MS / 2);
-    fireEvent.pointerMove(card("showroom"));
+    fireEvent.pointerMove(card("studio"));
     wait(PREVIEW_INTENT_MS);
     expect(onPreview).toHaveBeenCalledOnce();
-    expect(onPreview.mock.calls[0]![0]!.dimensions.widthMeters).toBe(12.5);
-    expect(card("showroom")).toHaveAttribute("data-previewing");
+    expect(onPreview.mock.calls[0]![0]!.dimensions.widthMeters).toBe(6);
+    expect(card("studio")).toHaveAttribute("data-previewing");
     expect(card("tv55")).not.toHaveAttribute("data-previewing");
     fireEvent.pointerLeave(screen.getByTestId("templates-cards"));
     wait(PREVIEW_INTENT_MS);

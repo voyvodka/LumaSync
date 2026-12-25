@@ -1,7 +1,7 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { FURNITURE_CATALOGUE, type FurnitureType, type RoomMapConfig } from "@/shared/contracts/roomMap";
+import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { ROOM_TEMPLATES } from "../../model/roomTemplates";
 import { TemplateSelector } from "../TemplateSelector";
@@ -18,6 +18,8 @@ describe("TemplateSelector", () => {
     const cards = screen.getAllByRole("button");
     expect(cards).toHaveLength(ROOM_TEMPLATES.length);
     for (const card of cards) expect(card.querySelector("svg")).not.toBeNull();
+    // Reading and Tab order alike: the ready rooms, then the blank one in its own row.
+    expect(cards.map((card) => card.getAttribute("aria-label"))).toEqual(ROOM_TEMPLATES.map((template) => template.nameKey));
     expect(screen.queryByText(/📺|🖥|🏠|✏️/u)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "roomMap:templates.fullroom.name" }));
@@ -26,45 +28,27 @@ describe("TemplateSelector", () => {
     expect(picked?.tvAnchor).toBeDefined();
   });
 
-  const pick = (name: string) => {
-    const onSelect = vi.fn<(config: RoomMapConfig) => void>();
-    render(<TemplateSelector onSelect={onSelect} />);
-    fireEvent.click(screen.getByRole("button", { name }));
-    return onSelect.mock.calls[0]![0];
-  };
-
-  it("lays out every type in every model it takes in the showroom, each inside the room and clear of the rest", () => {
-    cleanup();
-    const room = pick("roomMap:templates.showroom.name");
-    const shown = new Set(room.furniture.map((f) => `${f.type}:${f.variant ?? ""}`));
-    for (const [type, { variants }] of Object.entries(FURNITURE_CATALOGUE) as Array<[FurnitureType, { variants: readonly string[] }]>) {
-      if (variants.length === 0) expect(shown.has(`${type}:`), type).toBe(true);
-      for (const variant of variants) expect(shown.has(`${type}:${variant}`), `${type}:${variant}`).toBe(true);
-    }
-    // The dining chair and the dining table shared an id, so picking one selected both.
-    const ids = room.furniture.map((f) => f.id);
-    expect(new Set(ids).size).toBe(ids.length);
-    const { widthMeters, depthMeters } = room.dimensions;
-    const standing = room.furniture.filter((f) => f.type !== "rug");
-    for (const f of room.furniture) {
-      expect(f.x >= 0 && f.y >= 0 && f.x + f.width <= widthMeters && f.y + f.height <= depthMeters, f.id).toBe(true);
-    }
-    for (const a of standing) {
-      for (const b of standing) {
-        if (a === b) continue;
-        const apart = a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
-        expect(apart, `${a.id} overlaps ${b.id}`).toBe(true);
-      }
-    }
+  it("says what is in a room in its tooltip and to a screen reader, with its size, and not on the card", () => {
+    render(<TemplateSelector onSelect={vi.fn<(config: RoomMapConfig) => void>()} />);
+    const studio = screen.getByRole("button", { name: "roomMap:templates.studio.name" });
+    expect(studio).toHaveAttribute("title", "roomMap:templates.studio.desc");
+    expect(studio).toHaveAccessibleDescription("roomMap:templates.factsScreen roomMap:templates.studio.desc");
+    expect(screen.getByText("roomMap:templates.studio.desc")).not.toBeVisible();
   });
 
-  it("turns every showroom piece backed onto a wall to face the room", () => {
-    cleanup();
-    const room = pick("roomMap:templates.showroom.name");
-    const { depthMeters } = room.dimensions;
-    for (const f of room.furniture) {
-      if (f.y <= 0.05) expect(f.rotation, f.id).toBe(180);
-      if (f.y + f.height >= depthMeters - 0.05) expect(f.rotation ?? 0, f.id).toBe(0);
-    }
+  it("offers the blank room as a row that says what it is, with no size of its own", () => {
+    const onSelect = vi.fn<(config: RoomMapConfig) => void>();
+    render(<TemplateSelector onSelect={onSelect} />);
+    const blank = screen.getByRole("button", { name: "roomMap:templates.empty.name" });
+    expect(screen.getByText("roomMap:templates.empty.desc")).toBeVisible();
+    expect(blank).toHaveAccessibleDescription("roomMap:templates.empty.desc");
+    expect(blank).not.toHaveTextContent("roomMap:templates.facts");
+    fireEvent.click(blank);
+    expect(onSelect.mock.calls[0]?.[0].laidOut).toEqual({ template: "empty" });
+  });
+
+  it("takes the keys on the first card when asked to", () => {
+    render(<TemplateSelector onSelect={vi.fn<(config: RoomMapConfig) => void>()} focusOnMount />);
+    expect(screen.getByRole("button", { name: "roomMap:templates.tv55.name" })).toHaveFocus();
   });
 });

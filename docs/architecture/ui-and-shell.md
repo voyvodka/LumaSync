@@ -56,16 +56,20 @@ chunk: Lights is the page full mode opens on, and neither is big enough to be wo
 wait. Locale catalogues load per language (`LOCALE_LOADERS` in `i18n.ts`); a switch fetches the
 other catalogue before `changeLanguage`, so no frame renders raw keys. A TR window does not fetch
 the EN fallback — key parity is a CI gate, so the fallback is never reached. The first launch
-starts in the system's language when it is Turkish or English and saves it (`languagePolicy.ts`); an
+starts in the system's language when it is Turkish or English and saves it (`languagePolicy.ts`). On any
+other system it runs in English and saves no language: a saved `"en"` means that somebody or their system
+asked for English, so a language added later can be offered to those who never did. An
 older install with no language saved stays in the English it has been in, and nothing but the user
 moves it after that. The label switch lives
 in `main.tsx` alone, and `scripts/verify/window-grants.mjs` follows `import()` as well as static
 imports, or a lazy section would drop out of the main window's required grants. The 3D room view
 (`room-view/ui/RoomView3D`, three.js) is the heaviest chunk and follows stricter rules: it is
-fetched only when the view opens and never warmed on idle; it mounts only while the window is
-visible (`RoomView3DHost`); it draws on a change rather than every frame; and on close it disposes
-the scene, forces the WebGL context lost and shrinks the canvas to 1×1 — measured, WebKit otherwise
-kept ~120 MB in its GPU process until something else collected the canvas. Its lazy `import()` sits
+fetched only when the view opens and never warmed on idle; it draws on a change rather than every frame;
+and when it is let go it disposes the scene, forces the WebGL context lost and shrinks the canvas to
+1×1 — measured, WebKit otherwise kept ~120 MB in its GPU process until something else collected the
+canvas. That is not the moment the face closes: a view that was left, or whose window is covered, is
+kept for a while first (`room-map.md`, "The map belongs to the surface, not to a face"), so its memory
+right after a switch is not a leak. Its lazy `import()` sits
 inside `RoomView3DHost`, so neither warming the room map's chunk on idle nor its first-run templates
 fetch three.js. A failure to draw it — no context, one lost for good, or the chunk not loading — falls
 back to the plan with a line and another try (`room-map.md`), and logs, rather than reaching the
@@ -107,15 +111,25 @@ reader of it re-renders.
 component moves to `src/shared/ui/<Foo>/` — with its stylesheet and tests — when a second feature
 needs it, or when it is a primitive that knows nothing of any feature (`Toggle`, a motion swap);
 written for one feature but without importing it, the move is a folder change. `src/styles/` keeps
-only what is global: tokens, the theme mapping, element rules, the window chrome, and the feature
+only what is global: tokens, the theme mapping, element rules, and the feature
 sheets not yet moved. The rule is for the whole frontend, applied screen by screen rather than in a
 sweep: when a screen is reworked, its code comes to this shape in the same change — components split
 and kept beside their styles, a feature sheet out of `src/styles/` into modules, anything a second
 feature uses promoted to `shared/ui`, motion on the tokens. A feature has no `index.ts` barrel: callers import
 the module that owns the symbol, so a grep lands on it, and `verify:window-grants`, which follows
-imports, does not see a whole feature's commands behind one import. `stylesheetSanity.test.ts` holds both halves: no plain
-`.css` outside `src/styles/` (bar `fonts.css`), and every
-`*.module.css` wholly inside `@layer components`.
+imports, does not see a whole feature's commands behind one import. `stylesheetSanity.test.ts` holds it: no plain
+`.css` outside `src/styles/` (bar `fonts.css`), no new sheet in there and none of the room's growing, and
+every `*.module.css` wholly inside `@layer components`, or `primitives` for a shared control's.
+
+A component that needs its feature's model stays in that feature, and another feature imports it from
+there; `src/shared/` never imports a feature. `ui/` holds components and the drawing helpers only they
+use, `state/` hooks and stores, `model/` plain logic that imports neither, bar a type; the `*Api.ts` bridges sit at
+the feature's root. A hook that serves one component's DOM work may stay beside it. Components may share
+a sheet only for the classes they really share.
+
+A change that gives `RoomMapEditor` or `RoomView3D` new state takes a coherent part out in the same
+change, or its pull request says why not. Length alone is no reason to split; a part with its own state,
+or one a test can only reach by mounting the whole, is.
 
 **Stylesheet layers.** `src/styles.css` is an ordered import list over `src/styles/`: tokens and
 the element rules go into Tailwind's `base` layer, every `lm-*` feature file into `components`.
@@ -328,7 +342,7 @@ document turns visible or the window takes focus. Until Rust answers, and on any
 native half counts as visible — a missing signal falls back to the document, never to a poll stopped
 for good. The Hue health store declares `visible` to Rust's monitor from the same combined answer.
 
-**Telemetry is read only while "Show stats for nerds" is on.** The setting (`ShellState.showNerdStats`,
+**Telemetry is read only while "Live stats" is on.** The setting (`ShellState.showNerdStats`,
 absent ⇒ off) gates by *mounting*: off, the status bar leaves out the FPS pill and every item marked
 `nerdStat` (CAP), and Settings → Appearance leaves out the telemetry readout, so no subscriber of the
 shared telemetry loop exists and nothing polls. Hiding them with CSS would have kept the IPC running.
@@ -419,7 +433,7 @@ cleanup is doing. That is what guarantees no `?E` zombie process: a stuck `SCStr
 hang, but the process dies anyway. Exactly one thread ends the process; whoever loses that claim
 parks.
 
-- *Cmd+Q holds the main thread.* tao 0.35 does not register `applicationShouldTerminate:`, so Cmd+Q
+- *Cmd+Q holds the main thread.* tao does not register `applicationShouldTerminate:` (0.38 still has only `applicationWillTerminate`), so Cmd+Q
   cannot be intercepted — it arrives as `RunEvent::Exit` from inside `applicationWillTerminate`, and
   AppKit calls `exit()` the moment that callback returns. The handler used to kick the cleanup off and
   return, so the process died under the cleanup thread: the Hue step and everything after it never
@@ -548,7 +562,7 @@ leaves along, and an open strip is only ever read heading in from an end.
 the stand gap red, and a white light running in strip order over them (`TestPatternKind::Guide`,
 `test_pattern.rs`) — the start, the direction, the corners and the gap at once, which a bare chase
 showed only as the light went by. It runs on the unsaved layout and restarts with each edit, as the
-chase did. Devices' Flash and colour-order Identify stay on the same synthetic source.
+chase did. Devices' Blink and colour-order question stay on the same synthetic source.
 
 **The canvas is static.** The strip shows the guide; the canvas does not replay it, because
 re-rendering the SVG every frame replaced the element under the pointer between press and release,
@@ -736,7 +750,7 @@ agree.
 - **A popover in compact has to be portalled and placed from a measured height.** The compact layout scrolls (`overflow-y: auto` in `LightsCompact.module.css`), which clips anything anchored inside it, so the shared `Popover` renders through a portal into `document.body` at a fixed position computed from the anchor's rect. The position is set in a layout effect from the popover's measured height, before the first paint of each opening, and it stays unplaced until then so a `"fit"` popover sizes to that opening's content. An estimated height left it hanging off-screen at 320×480; one that fits on neither side takes the roomier one and scrolls inside.
 - **`RoomMapEditor` is among the largest single pieces of UI in the codebase**, at the head of a large `features/room-map/` tree, for a surface most users never open. Worth knowing before adding to it. The section itself is `RoomMapSurface`, which owns the map and shows the editor as its Edit face; it lives in its own feature module, the same way `CalibrationPage` does: `SettingsLayout` is a router, not an owner.
 - **The calibration lock needs a strip, not just a selected `usb`.** Every fresh install selects `usb`, so `canEnableLedMode` locked a Hue-only user out of every mode behind a layout for a strip they did not own, and finishing Hue setup never added `hue`. The lock now also needs a bound strip or WLED panel (`localSink`), the same condition Rust asks for a layout under, so its "finish the LED layout" copy only ever names a strip that is there. Completing Hue setup (the start config going from missing to present after launch) adds `hue` as a saved choice, mirroring the strip's auto-add below (`useHueTargetAutoAdd`). A pairing that lands while the start config is already present counts too: a bridge whose key was lost (a keychain entry gone, a debug build reading its own file) keeps its bridge and area, so re-pairing it never crossed that edge and Hue stayed out of the outputs. Pairing is the user asking for Hue, so it also adds back a Hue they had turned off, and starts it if a mode is running. Off and the output rows are never under the lock — only a transition disables them: with Hue-only Ambilight running, plugging a strip auto-added `usb`, raised the lock, and left the lights running with Off greyed out in full mode (compact never locked it).
-- **Pairing a USB strip adds it as an output target by itself.** Without that, the Lights output toggle stays off until a WebView reload even though the StatusBar USB pill has already flipped to OK — pairing is the intent, so nothing further should be asked of the user. The auto-add is a saved choice like the Lights toggle (`apply_outputs`, `origin: "user"`): Rust saves `lastOutputTargets` and, if a mode is running, starts it on the strip. It used to write the selection directly and leave the start to the next user action, because the frontend's delta path raced its own launch restore; the transaction reconciles to the newest intent, so there is no race to avoid. Connecting a WLED device on Devices is the same intent and adds `usb` the same way (`onUserConnected` in `useActiveWledSink`, answered by the Devices panel in `SettingsLayout.tsx`). Both hang on the user's connect, never on the registry's edge (`useUsbTargetAutoAdd` for a strip): one that comes back by itself leaves the outputs as they were. The strip's used to hang on the edge, so a launch or a replug turned USB back on, and saved it, for a user who had turned it off. A connect that lands before the launch restore has set the selection waits for it, so it adds to the stored choice instead of saving over it (`lighting-transaction.md`).
+- **Pairing a USB strip adds it as an output target by itself.** Without that, the Lights output toggle stays off until a WebView reload even though the StatusBar USB pill has already flipped to OK — pairing is the intent, so nothing further should be asked of the user. The auto-add is a saved choice like the Lights toggle (`apply_outputs`, `origin: "user"`): Rust saves `lastOutputTargets` and, if a mode is running, starts it on the strip. It used to write the selection directly and leave the start to the next user action, because the frontend's delta path raced its own launch restore; the transaction reconciles to the newest intent, so there is no race to avoid. Connecting a WLED device on Devices is the same intent and adds `usb` the same way (`wledConnectionEvents`). `useUsbTargetAutoAdd`, in `App`, answers both: the Devices panel once answered WLED's, and leaving the page before the launch restore lost the choice. Both hang on the user's connect, never on the registry's edge: one that comes back by itself leaves the outputs as they were. The strip's used to hang on the edge, so a launch or a replug turned USB back on, and saved it, for a user who had turned it off. A connect that lands before the launch restore has set the selection waits for it, so it adds to the stored choice instead of saving over it (`lighting-transaction.md`).
 - **Bootstrap must not strip `usb` from the output targets when nothing is connected yet.** The launch restore races the strip, which waits out the ~2 s bootloader settle before it can report anything; roughly a quarter of starts used to drop the user's persisted USB target that way. The target is kept — `modeGuard` already renders the disabled state from `isConnected`, so nothing is hidden from the user — and Rust resumes the restore when the strip connects (`lighting-transaction.md`, "The launch's wait for a strip").
 - **A saved port refused at launch drops `usb` for the session, and nothing is saved.** Which refusals count, and when, is Rust's (`lighting-transaction.md`, "A saved port refused at launch leaves this session only"). The window raises the notice from `usbHeldOutReason: "portRefused"`, from the first snapshot too since Rust can have met the port before a window was there, and picks the text by whether `hue` is in the same snapshot's selection: "switched to Hue only" is said only when it is.
 - **Removing a target from a running mode re-applies the mode on what stays; it never calls `stop_lighting` for one target.** `stop_lighting` is not a USB stop — it turns the whole backend mode Off, so removing USB from `[usb, hue]` that way took the worker feeding Hue with it while the stream stayed open, holding the bridge's one streamer slot and keep-aliving its last frame. The transaction re-applies the mode on the targets that stay (`lighting-transaction.md`, phase 2), which stops the old worker and starts one that never plans the removed output, so an unplugged port is never opened. The Outputs toggle saves the new set; an unplug does not: a cable falling out is not the user giving up the strip.

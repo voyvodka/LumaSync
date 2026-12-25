@@ -19,6 +19,7 @@ import {
   resolveFurnitureVariant,
   resolveRoomFootprint,
 } from "@/shared/contracts/roomMap";
+import { formatNumber } from "@/shared/lib/formatNumber";
 
 import { isExtra, remodelFurniture, retypeFurniture } from "../../model/furnitureKinds";
 import { furnitureName, furnitureOwnName } from "../../model/furnitureName";
@@ -81,7 +82,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
   const onFrame = loose
     ? { text: t(loose === "wing" ? "roomMap:inspector.deskWingOffWall" : "roomMap:inspector.deskOffWall"), note: t(loose === "wing" ? "roomMap:inspector.deskWingNeedsWall" : "roomMap:inspector.deskNeedsWall") }
     : least
-      ? { text: t("roomMap:inspector.deskTooSmall"), note: t("roomMap:inspector.deskNeedsSize", { width: least[0].toFixed(2), depth: least[1].toFixed(2) }) }
+      ? { text: t("roomMap:inspector.deskTooSmall"), note: t("roomMap:inspector.deskNeedsSize", { width: formatNumber(least[0], 2), depth: formatNumber(least[1], 2) }) }
       : null;
   // One an older build made too small for its shape is a straight one, and is typed as that.
   const [leastWidth, leastDepth] = desk?.look ? DESK_MIN[desk.look.shape] : [MIN_SIDE_METRES, MIN_SIDE_METRES];
@@ -128,7 +129,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
           {
             key: "top",
             label: t("roomMap:inspector.heightLabel"),
-            hint: t("roomMap:inspector.topHint", { metres: modelTop(model).toFixed(2) }),
+            hint: t("roomMap:inspector.topHint", { metres: formatNumber(modelTop(model), 2) }),
             kind: "number",
             span: 2,
             rank: lifts ? 1 : 3,
@@ -137,7 +138,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
             max: lifts ? LIFT_METRES[1] : MAX_TOP_METRES,
             optional: true,
             value: resolveFurnitureTop(item),
-            placeholder: modelTop(model).toFixed(2),
+            placeholder: formatNumber(modelTop(model), 2),
             disabled: locked,
             onCommit: (topMeters, held) => update({ topMeters }, held),
           },
@@ -173,7 +174,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
       ? { text: t("roomMap:inspector.outsideShape"), warn: true, title: t("roomMap:inspector.outsideShapeHint") }
       : onFrame
         ? { text: onFrame.text, warn: true, title: onFrame.note }
-        : { text: furnitureOwnName(item) ? typeName : `${item.width.toFixed(2)} × ${item.height.toFixed(2)} m` },
+        : { text: furnitureOwnName(item) ? typeName : `${formatNumber(item.width, 2)} × ${formatNumber(item.height, 2)} m` },
     note: onFrame?.note,
     main: lock.main,
     // A desk's shape, legs and size are changed more often than its model and its angle, which leave the bar to
