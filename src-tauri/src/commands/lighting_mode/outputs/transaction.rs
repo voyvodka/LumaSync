@@ -1715,7 +1715,8 @@ pub(super) async fn run_in_turn<R: Runtime>(
     let state = app.state::<LightingRuntimeState>();
     let _over = EndOfTurn {
         outputs: &state.outputs,
-        ticket,
+        // Another's ticket is answered by the turn of whoever took it, which may still be to come.
+        ticket: (!kind.shares_a_ticket()).then_some(ticket),
     };
     let ends_an_app_light = state.outputs.shows_an_app_light_that_is_over();
     run_transaction(app, ticket, kind, ends_an_app_light).await
@@ -1724,7 +1725,7 @@ pub(super) async fn run_in_turn<R: Runtime>(
 /// Says that the turn is over however it ends: a ticket nobody answers would be waited for without end.
 struct EndOfTurn<'a> {
     outputs: &'a OutputsState,
-    ticket: u64,
+    ticket: Option<u64>,
 }
 
 impl Drop for EndOfTurn<'_> {

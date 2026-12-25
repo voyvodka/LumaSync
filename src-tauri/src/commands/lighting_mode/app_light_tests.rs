@@ -11,7 +11,7 @@ use tauri::Manager;
 
 use super::app_light_life_tests::{
     ambilight, apps, boot, choose, closes, kind_only, request, retune, save, scenes, send, solid,
-    starts, strip_goes, with_the_rule, YOURS,
+    starts, strip_comes, strip_goes, with_the_rule, YOURS,
 };
 use super::gone_output_tests::{away_changes, light_a_test, wait_until};
 use super::led_test_pattern::stop_led_test_pattern;
@@ -178,6 +178,42 @@ fn an_apps_light_never_counts_as_ended_while_the_user_comes_back() {
         ended
     });
     assert!(!ended);
+}
+
+/// The strip's own turn runs on the newest ticket, which is the return's.
+#[test]
+fn a_strip_that_connects_ahead_of_the_return_leaves_the_apps_light_to_it() {
+    let rig = rig();
+    off(&rig, &["usb"]);
+    starts(&rig, &scene("campfire")).unwrap();
+    away_changes(&rig, true);
+    rig.wait_for_rest();
+
+    let back = prepare_away(&rig.handle(), AwayEdge::Return).expect("something to light");
+    strip_comes(&rig);
+    rig.wait_for_rest();
+    assert!(rig.state().outputs.holds_app_light());
+
+    block_on(back.run(&rig.handle())).unwrap();
+    assert_eq!(running(&rig), LightingModeKind::Solid);
+    closes(&rig);
+    assert_eq!(running(&rig), LightingModeKind::Off);
+}
+
+/// A return that comes in between would light what the app's light was before.
+#[test]
+fn an_apps_light_changed_while_away_leaves_nothing_older_to_return_to() {
+    let rig = rig();
+    off(&rig, &["usb"]);
+    starts(&rig, &scene("campfire")).unwrap();
+    away_changes(&rig, true);
+    rig.wait_for_rest();
+
+    let state = rig.state();
+    let is_away = state
+        .outputs
+        .is_away_after_a_change_for_tests(LightingModeKind::Effect);
+    assert_eq!(is_away, Some(false));
 }
 
 fn wled() -> WledSinkConfig {

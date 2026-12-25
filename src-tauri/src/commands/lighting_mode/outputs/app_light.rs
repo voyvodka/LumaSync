@@ -337,8 +337,11 @@ impl OutputsState {
         state.shown && state.run.is_none()
     }
 
-    pub(super) fn turn_is_over(&self, ticket: u64) {
-        self.last_turn.fetch_max(ticket, Ordering::SeqCst);
+    /// `ticket` is the one it answers, if it answers one.
+    pub(super) fn turn_is_over(&self, ticket: Option<u64>) {
+        if let Some(ticket) = ticket {
+            self.last_turn.fetch_max(ticket, Ordering::SeqCst);
+        }
         self.lights_changed.notify_waiters();
     }
 
@@ -382,6 +385,8 @@ impl OutputsState {
         intent.run(kind);
         intent.persist_mode = false;
         intent.switch_off = kind == LightingModeKind::Off;
+        // As for a choice: made while away, it is what the return finds.
+        locked(&self.away).take();
         Some((was, self.issue_ticket()))
     }
 }
@@ -393,6 +398,12 @@ impl OutputsState {
         self.take_ended(LightingModeKind::Off).is_some()
     }
 
+    /// Whether a return would still find something to light once the app's light has become another.
+    pub(crate) fn is_away_after_a_change_for_tests(&self, kind: LightingModeKind) -> Option<bool> {
+        self.admit_change_of_the_run(kind)?;
+        Some(self.is_away_for_tests())
+    }
+
     /// A request that has its ticket and has not reached the queue at the lights.
     pub(crate) fn request_on_its_way_for_tests(&self) -> u64 {
         let _intent = locked(&self.intent);
@@ -400,7 +411,7 @@ impl OutputsState {
     }
 
     pub(crate) fn answered_for_tests(&self, ticket: u64) {
-        self.turn_is_over(ticket);
+        self.turn_is_over(Some(ticket));
     }
 }
 
@@ -1018,8 +1029,7 @@ pub(super) async fn change_the_run<R: Runtime>(
     let Some((was, ticket)) = outputs.admit_change_of_the_run(kind) else {
         return Ok(None);
     };
-    // As for a choice: made while away, it is what the return finds, and a picture goes after the ticket.
-    locked(&outputs.away).take();
+    // As for a choice: a picture goes after the ticket.
     let picture = choice_pressed(app);
     let own_response = mode.ambilight.as_ref();
     if let Some(response) = own_response.and_then(|look| look.lighting_smoothing_preset) {
