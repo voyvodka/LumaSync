@@ -6,30 +6,7 @@
     text-align: center;
   }
 
-  /* A lit screen: the dark panel, its warm light on the wall around it. Static — nothing loops. */
-  .mark {
-    display: grid;
-    justify-items: center;
-    margin-bottom: 20px;
-  }
-  .screen {
-    width: 76px;
-    height: 46px;
-    border: 1px solid var(--lm-line-2);
-    border-radius: 6px;
-    background: linear-gradient(160deg, var(--lm-panel-2), var(--lm-bg));
-    box-shadow:
-      0 0 0 3px rgb(255 176 32 / 10%),
-      0 0 34px 6px rgb(255 176 32 / 22%),
-      0 0 70px 14px rgb(255 122 26 / 10%);
-  }
-  .stand {
-    width: 22px;
-    height: 5px;
-    margin-top: 3px;
-    border-radius: 0 0 3px 3px;
-    background: var(--lm-line-2);
-  }
+  .mark { margin-bottom: 14px; }
 
   .name {
     margin: 0;
@@ -91,7 +68,6 @@
   .links a:focus-visible { outline: none; box-shadow: var(--lm-focus-ring-soft); }
 
   @media (forced-colors: active) {
-    .screen { border-color: CanvasText; box-shadow: none; }
     .version { border: 1px solid ButtonText; }
     .links a { color: LinkText; }
     .ok { color: CanvasText; }

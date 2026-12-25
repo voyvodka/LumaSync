@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { APP_NAME, APP_VERSION } from "@/shared/constants/app";
 import { IconCheck } from "@/shared/ui/icons";
 import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
+import mark from "../../../../../src-tauri/icons/masters/app.svg";
 import { detectOsName, licenseUrl, releaseNotesUrl, REPO_URL, SITE_URL } from "../helpLinks";
 import styles from "./AboutCard.module.css";
 
@@ -20,7 +21,7 @@ function CopyGlyph() {
 }
 
 /**
- * Who the app is and what it promises, in a few words: a lit screen for the mark, the version as
+ * Who the app is and what it promises, in a few words: the app's own icon, the version as
  * the thing a bug report needs (a press copies it with the OS), the one promise that matters — it
  * stays on this computer — and where to read more.
  */
@@ -53,10 +54,7 @@ export function AboutCard() {
 
   return (
     <div className={styles.card}>
-      <div className={styles.mark} aria-hidden="true">
-        <span className={styles.screen} />
-        <span className={styles.stand} />
-      </div>
+      <img className={styles.mark} src={mark} alt="" width="80" height="80" draggable={false} />
       <h2 className={styles.name}>{APP_NAME}</h2>
       <button
         type="button"
