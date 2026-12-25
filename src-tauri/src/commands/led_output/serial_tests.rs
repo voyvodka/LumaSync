@@ -304,6 +304,9 @@ fn a_session_dropped_while_settling_lets_go_without_writing() {
     let (sender, logs) = settling_sender(FAR_OFF);
     let opened_at = Instant::now();
     sender.send("COM42", &[1, 2, 3]).expect("opens");
+    wait_until("the writer waits with it", || {
+        sender.writer_held_back("COM42") > 0
+    });
 
     sender.disconnect_session("COM42");
 
@@ -687,6 +690,9 @@ fn disconnect_interrupts_a_pacing_wait_and_closes_the_port() {
     sender
         .send("COM1", &[2])
         .expect("queued behind a wire that is not free for long");
+    wait_until("the writer waits with it", || {
+        sender.writer_held_back("COM1") > 0
+    });
 
     sender.disconnect_session("COM1");
     let log = first_log(&logs);
