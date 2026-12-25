@@ -761,6 +761,7 @@ mod tests {
     };
     use super::super::state_store::HueRuntimeStateStore;
     use super::super::test_bridge::{Reply, TestBridge};
+    use crate::test_wait::{eventually, wait_until};
 
     fn test_request() -> StartHueStreamRequest {
         StartHueStreamRequest {
@@ -1299,15 +1300,11 @@ mod tests {
             ReconnectDeps::assume_ready(build),
         );
 
-        let deadline = Instant::now() + Duration::from_secs(10);
-        loop {
+        eventually("the reconnect settles", || {
             let state = acquire_hue_runtime(&runtime).state.clone();
-            if matches!(state, HueRuntimeState::Running | HueRuntimeState::Failed) {
-                break;
-            }
-            assert!(Instant::now() < deadline, "the reconnect never settled");
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+            matches!(state, HueRuntimeState::Running | HueRuntimeState::Failed)
+        })
+        .await;
         let mut owner = acquire_hue_runtime(&runtime);
         assert_eq!(
             owner.state,
@@ -1371,13 +1368,11 @@ mod tests {
         signal_shutdown_complete(&old);
 
         // The monitor holds the runtime until it lets go.
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while Arc::strong_count(&runtime) > unwatched
-            && acquire_hue_runtime(&runtime).state == HueRuntimeState::Running
-        {
-            assert!(Instant::now() < deadline, "the monitor never let go");
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+        eventually("the monitor lets go", || {
+            Arc::strong_count(&runtime) <= unwatched
+                || acquire_hue_runtime(&runtime).state != HueRuntimeState::Running
+        })
+        .await;
 
         let owner = acquire_hue_runtime(&runtime);
         assert_eq!(owner.state, HueRuntimeState::Running);
@@ -1403,21 +1398,20 @@ mod tests {
             test_request(),
             ReconnectDeps::assume_ready(never_built()),
         );
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !acquire_hue_runtime(&runtime).is_reconnecting() {
-            assert!(Instant::now() < deadline, "the monitor never claimed it");
-            tokio::time::sleep(Duration::from_millis(2)).await;
-        }
+        eventually("the monitor claims it", || {
+            acquire_hue_runtime(&runtime).is_reconnecting()
+        })
+        .await;
 
         let _ = super::super::retry::mark_stopped(
             &mut acquire_hue_runtime(&runtime),
             HueRuntimeTriggerSource::DeviceSurface,
         );
         let fresh = begin_stream(&runtime);
-        while acquire_hue_runtime(&runtime).reconnect_claim.is_some() {
-            assert!(Instant::now() < deadline, "the monitor never let go");
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+        eventually("the monitor lets go", || {
+            acquire_hue_runtime(&runtime).reconnect_claim.is_none()
+        })
+        .await;
 
         let owner = acquire_hue_runtime(&runtime);
         let live = owner.active_stream.as_ref().expect("the new stream is up");
@@ -1461,11 +1455,10 @@ mod tests {
             request.clone(),
             ReconnectDeps::assume_ready(never_built()),
         );
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while acquire_hue_runtime(&runtime).state != HueRuntimeState::Reconnecting {
-            assert!(Instant::now() < deadline, "the old monitor never woke");
-            tokio::time::sleep(Duration::from_millis(2)).await;
-        }
+        eventually("the old monitor wakes", || {
+            acquire_hue_runtime(&runtime).state == HueRuntimeState::Reconnecting
+        })
+        .await;
 
         let _ = super::super::retry::mark_stopped(
             &mut acquire_hue_runtime(&runtime),
@@ -1499,10 +1492,7 @@ mod tests {
                 .as_ref()
                 .is_some_and(|stream| Arc::ptr_eq(&stream.shutdown_signal, &revived))
         };
-        while !live() {
-            assert!(Instant::now() < deadline, "the new stream stayed dead");
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+        eventually("the new stream lives", live).await;
 
         // The test runtime waits for the new monitor's blocking wait on drop.
         let _ = super::super::retry::mark_stopped(
@@ -1709,7 +1699,9 @@ mod tests {
     /// right after the part of the reconnect that looks like a stop.
     #[tokio::test]
     async fn a_reconnect_neither_restores_nor_resnapshots_the_lights() {
-        use super::super::light_restore::{HueLightRestore, HueLightSnapshot, HueLightState};
+        use super::super::light_restore::{
+            HueLightRestore, HueLightSnapshot, HueLightState, RestorePace,
+        };
         use super::super::state_store::test_helpers::dummy_active_stream_context;
         use super::super::test_bridge::{light_json, FakeHue, Reply};
 
@@ -1748,6 +1740,7 @@ mod tests {
                         color: None,
                     },
                 }],
+                pace: RestorePace::default(),
             });
             token
         };
@@ -1784,6 +1777,7 @@ mod tests {
         use super::super::commands::stop_hue_runtime;
         use super::super::light_restore::{
             parse_light_state, reads_as, HueLightRestore, HueLightSnapshot, HueLightsAfterStop,
+            RestorePace,
         };
         use super::super::sender::signal_shutdown_complete;
         use super::super::state_store::test_helpers::dummy_active_stream_context;
@@ -1799,8 +1793,11 @@ mod tests {
             |_| Reply::ok(),
         );
         hue.after_stop_bridge_sets(
-            Duration::from_millis(300),
-            &[("left", post_stream.clone()), ("right", post_stream)],
+            Duration::ZERO,
+            &[
+                ("left", post_stream.clone()),
+                ("right", post_stream.clone()),
+            ],
         );
         let mut request = test_request();
         request.bridge_ip = hue.bridge.authority.clone();
@@ -1833,6 +1830,7 @@ mod tests {
                         state: snapshot.clone(),
                     })
                     .collect(),
+                pace: RestorePace::WATCHING,
             });
             token
         };
@@ -1862,7 +1860,15 @@ mod tests {
         )
         .await;
         assert!(matches!(outcome, RestartOutcome::Restarted), "{outcome:?}");
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        eventually("the bridge writes after the drop", || {
+            let left = parse_light_state(&hue.light("left")).unwrap();
+            hue.is_done() && !reads_as(&snapshot, &left)
+        })
+        .await;
+        hue.after_our_restore_bridge_sets(
+            Duration::ZERO,
+            &[("left", post_stream.clone()), ("right", post_stream)],
+        );
         let drifted = parse_light_state(&hue.light("left")).unwrap();
         assert!(
             !reads_as(&snapshot, &drifted),
@@ -1884,7 +1890,7 @@ mod tests {
         })
         .await
         .unwrap();
-        tokio::time::sleep(Duration::from_millis(800)).await;
+        eventually("the bridge writes after the stop", || hue.is_done()).await;
 
         assert_eq!(stopped.status.code, "HUE_STREAM_STOPPED");
         for light in ["left", "right"] {
@@ -1907,7 +1913,7 @@ mod tests {
 
         use super::super::commands::stop_hue_runtime;
         use super::super::light_restore::{
-            parse_light_state, HueLightRestore, HueLightSnapshot, HueLightsAfterStop,
+            parse_light_state, HueLightRestore, HueLightSnapshot, HueLightsAfterStop, RestorePace,
         };
         use super::super::sender::signal_shutdown_complete;
         use super::super::test_bridge::{light_json, FakeHue};
@@ -1919,8 +1925,8 @@ mod tests {
             &[("left", before.clone()), ("right", before.clone())],
             |_| Reply::ok(),
         );
-        hue.after_stop_bridge_sets(
-            Duration::from_millis(300),
+        hue.after_our_restore_bridge_sets(
+            Duration::ZERO,
             &[("left", post_stream.clone()), ("right", post_stream)],
         );
         let mut request = test_request();
@@ -1941,6 +1947,7 @@ mod tests {
                         state: snapshot.clone(),
                     })
                     .collect(),
+                pace: RestorePace::WATCHING,
             });
             let session = owner.sessions;
             assert_eq!(
@@ -1958,6 +1965,7 @@ mod tests {
         let building = Arc::new(AtomicBool::new(false));
         let build: HueSenderBuild = {
             let building = Arc::clone(&building);
+            let overtaken = Arc::clone(&runtime);
             Arc::new(move |request, channels, _metadata, _counter| {
                 let client = blocking_client_for_key(&request.username).expect("client");
                 let area = format!(
@@ -1970,7 +1978,11 @@ mod tests {
                     .send()
                     .expect("activate");
                 building.store(true, Ordering::SeqCst);
-                std::thread::sleep(Duration::from_millis(2_000));
+                wait_until("the stop overtook the build", || {
+                    acquire_hue_runtime(&overtaken).has_ended()
+                });
+                // Long enough for a stop that does not wait to have asked for the area.
+                std::thread::sleep(Duration::from_millis(300));
 
                 let (color_sender, rx) = HueColorSender::with_mailbox(channels.len());
                 let shutdown = new_shutdown_signal();
@@ -2012,14 +2024,10 @@ mod tests {
                 .await
             })
         };
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !building.load(Ordering::SeqCst) {
-            assert!(
-                Instant::now() < deadline,
-                "the reconnect never began its build"
-            );
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        eventually("the reconnect begins its build", || {
+            building.load(Ordering::SeqCst)
+        })
+        .await;
 
         let stop_runtime = Arc::clone(&runtime);
         let stopped = tokio::task::spawn_blocking(move || {
@@ -2033,10 +2041,22 @@ mod tests {
         .await
         .unwrap();
         let outcome = reconnect.await.unwrap();
-        tokio::time::sleep(Duration::from_millis(800)).await;
+        eventually("the bridge writes after the stop", || hue.is_done()).await;
 
         assert_eq!(stopped.status.code, "HUE_STREAM_STOPPED");
         assert!(matches!(outcome, RestartOutcome::Abandoned), "{outcome:?}");
+        let mut asked = hue.bridge.requests();
+        asked.retain(|request| {
+            request
+                .path
+                .ends_with("/entertainment_configuration/living-room")
+        });
+        let taken = asked.iter().position(|r| r.body.contains("start"));
+        let next = &asked[taken.expect("the build took the area") + 1];
+        assert!(
+            next.body.contains("stop"),
+            "the stop asked for an area the reconnect still held: {next:?}"
+        );
         for light in ["left", "right"] {
             assert_eq!(
                 hue.light(light)["on"]["on"],

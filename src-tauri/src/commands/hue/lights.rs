@@ -682,6 +682,7 @@ mod tests {
     };
     use super::super::test_bridge::{light_json, FakeHue, Reply};
     use super::*;
+    use crate::test_wait::{eventually, Gate};
 
     const AREA: &str = "area-1";
 
@@ -893,14 +894,6 @@ mod tests {
         &packet[52 + index * 7..][..7]
     }
 
-    async fn eventually(what: &str, mut done: impl FnMut() -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while !done() {
-            assert!(Instant::now() < deadline, "never happened: {what}");
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    }
-
     #[tokio::test]
     async fn a_running_stream_blinks_every_channel_of_the_light_itself() {
         let hue = bridge();
@@ -968,15 +961,17 @@ mod tests {
             ("http fallback", streaming(fallback)),
             ("no reader", streaming(never_ran)),
         ] {
-            let asked = Instant::now();
             let status = identify(&hue, &runtime, &["light-1"]).await;
+            // One that is waited for reads as failed.
             assert_eq!(status.code, "HUE_IDENTIFY_BLOCKED_STREAMING", "{what}");
-            assert!(
-                asked.elapsed() < PULSE_START_TIMEOUT / 2,
-                "{what} was waited for"
-            );
         }
         assert!(hue.bridge.requests().is_empty(), "the bridge was not asked");
+    }
+
+    /// It heard from the stream, and did not wait its time out.
+    fn assert_was_told(failed: CommandStatus) {
+        let details = failed.details.unwrap_or_default();
+        assert!(details.contains("The stream ended"), "{details}");
     }
 
     struct BrokenSocket;
@@ -997,11 +992,10 @@ mod tests {
         let stream = live_stream_context(&hue.bridge.authority, &LIT, BrokenSocket);
         let runtime = streaming(stream);
 
-        let asked = Instant::now();
         let status = identify(&hue, &runtime, &["light-1"]).await;
 
         assert_eq!(status.code, "HUE_IDENTIFY_FAILED");
-        assert!(asked.elapsed() < PULSE_START_TIMEOUT / 2);
+        assert_was_told(status);
     }
 
     /// The sender started just as the wait ended: the light blinks, so that is
@@ -1059,7 +1053,6 @@ mod tests {
         });
         let runtime = streaming(stream);
 
-        let asked = Instant::now();
         let blink = identify(&hue, &runtime, &["light-1"]);
         let stop = async {
             // The blink is polled first, so it is waiting by now.
@@ -1074,11 +1067,7 @@ mod tests {
 
         assert_eq!(blink.code, "HUE_IDENTIFY_FAILED");
         assert_eq!(stop.status.code, "HUE_STREAM_STOPPED");
-        assert!(
-            asked.elapsed() < PULSE_START_TIMEOUT,
-            "{:?}",
-            asked.elapsed()
-        );
+        assert_was_told(blink);
     }
 
     /// The press found nothing streaming, and a stream came up before the
@@ -1086,7 +1075,8 @@ mod tests {
     #[tokio::test]
     async fn a_stream_that_comes_up_during_a_press_blinks_what_is_left() {
         let hue = bridge();
-        hue.answer_bulk_light_reads_after(Duration::from_millis(300));
+        let reading = Gate::default();
+        hue.answer_bulk_light_reads_behind(&reading);
         let log = PacketLog::default();
         let stream = live_stream_context(&hue.bridge.authority, &LIT, log.clone());
         stream.color_sender.try_send(200, 200, 200, 1.0);
@@ -1106,6 +1096,8 @@ mod tests {
             let mut owner = acquire_hue_runtime(&runtime.runtime);
             owner.state = HueRuntimeState::Running;
             owner.set_active_stream(Some(stream));
+            drop(owner);
+            reading.open();
         };
         let (status, ()) = tokio::join!(press, start);
 

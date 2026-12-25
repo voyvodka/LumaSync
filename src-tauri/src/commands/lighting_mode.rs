@@ -85,6 +85,11 @@ static AMBILIGHT_CAPTURE_ATTEMPTS: AtomicUsize = AtomicUsize::new(0);
 // impact.
 #[cfg(test)]
 static WORKER_TEST_GUARD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// What stops each worker started under the guard, for a test that fails and lets go of nothing.
+#[cfg(test)]
+static WORKERS_UNDER_THE_GUARD: std::sync::Mutex<
+    Vec<std::sync::Weak<std::sync::atomic::AtomicBool>>,
+> = std::sync::Mutex::new(Vec::new());
 
 #[cfg(test)]
 mod frame_pipeline_tests;
@@ -197,10 +202,10 @@ pub(crate) use gone_output_tests::{
     away_changes, choose, light_a_test, open_hue_for_a_test, unplug, wait_until,
 };
 #[cfg(test)]
-pub(crate) use picture_life_tests::{facts, last_packet};
+pub(crate) use picture_life_tests::{last_packet, settled};
 #[cfg(test)]
 pub(crate) use picture_press_tests::{
-    given_back, play, previewing, start, strip_is_dark, wait_for_rest, with_preview,
+    given_back, play, previewing, start, strip_is_dark, with_preview,
 };
 #[cfg(test)]
 pub(crate) use test_support::{

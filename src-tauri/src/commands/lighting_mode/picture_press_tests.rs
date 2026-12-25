@@ -144,22 +144,8 @@ fn press_test(rig: &Rig) -> JoinHandle<Result<LedTestPatternResult, String>> {
         },
     ));
     // Behind the picture, which has the turn while it asks the bridge.
-    wait_in_the_queue(rig, 1);
+    rig.wait_in_the_queue(1);
     pressed
-}
-
-/// `count` presses wait for the turn at the lights that somebody else has.
-pub(super) fn wait_in_the_queue(rig: &Rig, count: usize) {
-    wait_until("not all of them wait for their turn", || {
-        rig.state().waiting_for_the_turn() == count
-    });
-}
-
-/// Whatever was asked for so far has had its turn, and what goes on in the background is over.
-pub(crate) fn wait_for_rest(rig: &Rig) {
-    wait_until("something still goes on in the background", || {
-        !rig.state().has_work_under_way() && rig.state().waiting_for_the_turn() == 0
-    });
 }
 
 fn playing(rig: &Rig) -> Option<SceneKind> {
@@ -277,12 +263,12 @@ fn ends_at_once_and_leaves_the_next_one(end: impl Fn(&Rig)) {
 
     let next = spawn(start(&rig, SceneKind::Sunset));
     wait_until("the next one has no window", || picture_is_up(&rig));
-    wait_in_the_queue(&rig, 1);
+    rig.wait_in_the_queue(1);
     gate.add_permits(8);
 
     let next = block_on(next).unwrap().unwrap();
     assert_eq!(next.status.code, "PREVIEW_SCENE_STARTED", "{next:?}");
-    wait_for_rest(&rig);
+    rig.wait_for_rest();
     assert!(picture_is_up(&rig) && lit_by_a_picture(&rig));
     assert_eq!(playing(&rig), Some(SceneKind::Sunset));
     // The stream it found up when it was pressed went with the one before.
@@ -509,9 +495,9 @@ fn a_picture_pressed_after_a_mode_that_still_waits_plays_over_it() {
     let state = rig.state();
     let turn = state.hold_transition_for_tests();
     let mode = press_mode(&rig, LightingModeKind::Effect);
-    wait_in_the_queue(&rig, 1);
+    rig.wait_in_the_queue(1);
     let picture = spawn(start(&rig, SceneKind::Sunset));
-    wait_in_the_queue(&rig, 2);
+    rig.wait_in_the_queue(2);
 
     drop(turn);
 
@@ -663,7 +649,7 @@ fn a_picture_pressed_after_a_stop_that_met_a_slow_bridge_plays() {
     block_on(stop).unwrap().unwrap();
     let second = block_on(second).unwrap().unwrap();
     assert_eq!(second.status.code, "PREVIEW_SCENE_STARTED", "{second:?}");
-    wait_for_rest(&rig);
+    rig.wait_for_rest();
     assert_eq!(playing(&rig), Some(SceneKind::Sunset));
     assert!(picture_is_up(&rig) && lit_by_a_picture(&rig));
     assert!(rig.hue.streaming(), "the stop took the second one's stream");
@@ -680,16 +666,16 @@ fn a_picture_that_starts_ahead_of_the_last_ones_end_owes_its_stream() {
     let state = rig.state();
     let turn = state.hold_transition_for_tests();
     let stop = spawn(stop_preview_scene(rig.handle()));
-    wait_in_the_queue(&rig, 1);
+    rig.wait_in_the_queue(1);
     let second = spawn(start(&rig, SceneKind::Sunset));
-    wait_in_the_queue(&rig, 2);
+    rig.wait_in_the_queue(2);
 
     drop(turn);
 
     block_on(stop).unwrap().unwrap();
     let second = block_on(second).unwrap().unwrap();
     assert_eq!(second.status.code, "PREVIEW_SCENE_STARTED", "{second:?}");
-    wait_for_rest(&rig);
+    rig.wait_for_rest();
     assert!(lit_by_a_picture(&rig) && lights_hue(&rig));
     block_on(stop_preview_scene(rig.handle())).unwrap();
     assert_all_given_back(&rig);

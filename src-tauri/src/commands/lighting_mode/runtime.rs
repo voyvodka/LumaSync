@@ -393,9 +393,7 @@ pub(crate) fn later<R: Runtime>(
     work: impl Future<Output = ()> + Send + 'static,
 ) {
     #[cfg(test)]
-    let under_way = app
-        .try_state::<LightingRuntimeState>()
-        .map(|state| Counted::one_more(Arc::clone(&state.under_way)));
+    let under_way = one_more_under_way(app);
     #[cfg(not(test))]
     let _ = app;
     tauri::async_runtime::spawn(async move {
@@ -403,6 +401,13 @@ pub(crate) fn later<R: Runtime>(
         #[cfg(test)]
         drop(under_way);
     });
+}
+
+/// Work on the lights that `has_work_under_way` sees until this is dropped.
+#[cfg(test)]
+pub(super) fn one_more_under_way<R: Runtime>(app: &AppHandle<R>) -> Option<impl Send + 'static> {
+    app.try_state::<LightingRuntimeState>()
+        .map(|state| Counted::one_more(Arc::clone(&state.under_way)))
 }
 
 /// One more until it is dropped.

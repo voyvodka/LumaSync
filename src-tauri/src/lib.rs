@@ -82,6 +82,8 @@ mod network;
 // Lives in-crate rather than under `tests/` because `mod commands` is private.
 #[cfg(test)]
 mod ipc_tests;
+#[cfg(test)]
+mod test_wait;
 
 use self::lights::{blink_light, forget_light, get_lights, retry_light, update_light, LightsState};
 use app_light::{get_app_lights, hold_app_lights, list_open_apps};

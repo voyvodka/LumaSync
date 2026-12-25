@@ -4,13 +4,14 @@ use serde_json::{json, Value};
 use tauri::async_runtime::block_on;
 use tauri::Manager;
 
-use super::run_tests::{choose, says, strip, two_strips, wait_until, Ports, SECOND};
+use super::run_tests::{choose, says, strip, two_strips, Ports, SECOND};
 use super::tests::wled_at;
 use crate::commands::lighting_mode::outputs::{output_connected, ConnectedBy};
 use crate::commands::lighting_mode::{
     start_led_test_pattern, stop_led_test_pattern, LightingModeKind, Rig, TEST_PORT,
 };
 use crate::commands::local_outputs::{LocalOutputRegistry, UsbOutputPlan};
+use crate::test_wait::wait_until;
 
 const GREEN: [u8; 3] = [0, 255, 0];
 
@@ -179,7 +180,7 @@ fn a_strip_that_connects_does_not_end_a_test_of_another() {
     test(&rig, json!({ "lights": ["shelf"] }));
     let desk = UsbOutputPlan::Serial(TEST_PORT.to_string());
     output_connected(&rig.handle(), &desk, ConnectedBy::User);
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    rig.wait_for_rest();
     assert!(rig.state().test_pattern_active());
     assert!(green(&ports, SECOND) && !ports.lit(TEST_PORT));
 }

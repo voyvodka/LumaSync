@@ -16,6 +16,7 @@ use super::frame_pipeline::{
 };
 use super::live::RoomGeometryLive;
 use super::sampling::{BlackBorderCache, SampleWindow, SYNTHETIC_SAMPLE_WINDOW};
+use super::test_support::side_by_side;
 use crate::commands::ambilight_capture::{reduce_native_frame, CapturedFrame};
 use crate::commands::hue::frame::{HueAreaChannel, HueScreenRegion};
 use crate::commands::led_calibration::{
@@ -241,7 +242,11 @@ fn written(
     faded_in: f32,
 ) -> CapturedFrame {
     let ink = light_of(ink.map(f32::from));
+    let written_row = |y: usize| tops.iter().any(|&top| (top..top + rows).contains(&y));
     picture(|x, y| {
+        if !written_row(y) {
+            return under(x, y);
+        }
         let cover = tops
             .iter()
             .filter(|&&top| (top..top + rows).contains(&y))
@@ -991,9 +996,17 @@ fn a_strip_ahead_of_its_light_is_as_still() {
             .map(|_| noisy(&mut random, grey, 3.0))
             .collect::<Vec<_>>()
     };
-    for (grey, step_limit, change_limit) in [(60.0, 0.0425, 0.036), (25.0, 0.0425, 0.002)] {
-        let (late, late_changes) = unrest_on_the_wire(0, noise(grey));
-        let (step, changes) = unrest_on_the_wire(45, noise(grey));
+    // Given its light late, and ahead.
+    let both = |clip: &[CapturedFrame]| {
+        let of = side_by_side(&[0, 45], |&ahead| {
+            unrest_on_the_wire(ahead, clip.iter().cloned())
+        });
+        (of[0], of[1])
+    };
+    let limits = [(60.0, 0.0425, 0.036), (25.0, 0.0425, 0.002)];
+    let of_noise = side_by_side(&limits, |(grey, ..)| both(&noise(*grey)));
+    for ((grey, step_limit, change_limit), of) in limits.into_iter().zip(of_noise) {
+        let ((late, late_changes), (step, changes)) = of;
         println!("still noisy grey {grey}, given late: {late:.4} L*, {late_changes:.4} changes");
         at_most(
             &format!("still noisy grey {grey}, ahead, rms step in L*"),
@@ -1006,20 +1019,17 @@ fn a_strip_ahead_of_its_light_is_as_still() {
             change_limit,
         );
     }
-    let pan = || {
-        (0..120).map(|n| {
-            let shift = n as f32 * 60.0 * FRAME_MS as f32 / 1000.0;
-            let row: Vec<[u8; 3]> = (0..W)
-                .map(|x| {
-                    let at = std::f32::consts::TAU * (x as f32 + shift) / W as f32;
-                    [(90.0 + 60.0 * at.sin()) as u8; 3]
-                })
-                .collect();
-            columns(&row)
-        })
-    };
-    let (late, late_changes) = unrest_on_the_wire(0, pan());
-    let (step, changes) = unrest_on_the_wire(45, pan());
+    let pan = (0..120).map(|n| {
+        let shift = n as f32 * 60.0 * FRAME_MS as f32 / 1000.0;
+        let row: Vec<[u8; 3]> = (0..W)
+            .map(|x| {
+                let at = std::f32::consts::TAU * (x as f32 + shift) / W as f32;
+                [(90.0 + 60.0 * at.sin()) as u8; 3]
+            })
+            .collect();
+        columns(&row)
+    });
+    let ((late, late_changes), (step, changes)) = both(&pan.collect::<Vec<_>>());
     println!("slow pan, given late: {late:.4} L*, {late_changes:.4} changes");
     at_most("slow pan, ahead, rms step in L*", step, late * 1.02);
     at_most(
@@ -1476,18 +1486,23 @@ fn beside(lamp: Option<(f32, f32)>, frame: &CapturedFrame) -> Shown {
     rig.shows(frame)
 }
 
+fn on_its_head(frame: &CapturedFrame) -> CapturedFrame {
+    let rows: Vec<&[[u8; 3]]> = frame
+        .pixels_rgb
+        .chunks(frame.width as usize)
+        .rev()
+        .collect();
+    CapturedFrame::new(frame.width, frame.height, rows.concat())
+}
+
 /// The same LEDs, from the same picture stood on its head: at the top there are no letters.
 fn with_no_letters(frame: &CapturedFrame) -> Vec<f32> {
-    let pixels = (0..H)
-        .rev()
-        .flat_map(|y| frame.pixels_rgb[y * W..(y + 1) * W].iter().copied())
-        .collect();
     let mut rig = Rig::new(Setup {
         scene: false,
         smoothing: false,
         ..Setup::default()
     });
-    let shown = rig.shows(&CapturedFrame::new(W as u32, H as u32, pixels));
+    let shown = rig.shows(&on_its_head(frame));
     let strip = shown.light[..50].iter().rev();
     strip.map(|&rgb| lightness(rgb)).collect()
 }
@@ -1586,7 +1601,7 @@ fn a_white_band_with_dark_letters_is_light() {
 /// to count.
 #[test]
 fn a_subtitle_that_fades_lights_nothing_on_the_way() {
-    for under in [[12; 3], [40; 3], [60, 30, 15]] {
+    side_by_side(&[[12; 3], [40; 3], [60, 30, 15]], |&under| {
         let (clean, clean_lamp) = under_the_picture(&picture(|_, _| under));
         for tops in [&[322][..], &[310, 332][..], &[342][..]] {
             for ink in [[235; 3], [150; 3], [235, 225, 60]] {
@@ -1603,7 +1618,7 @@ fn a_subtitle_that_fades_lights_nothing_on_the_way() {
                 at_most(&format!("{what} at {}, strip", tops[0]), strip_lift, 3.1);
             }
         }
-    }
+    });
 }
 
 /// A white lamp or a moon low in the picture, a tenth of what the lamp in the room looks at, that comes
@@ -1651,13 +1666,7 @@ fn restlessness_beside(a_lamp: bool, clip: impl IntoIterator<Item = CapturedFram
     let shown: Vec<Vec<(f32, f32)>> = clip
         .into_iter()
         .map(|frame| {
-            let pixels = frame.pixels_rgb.chunks(frame.width as usize).rev();
-            let turned = CapturedFrame::new(
-                frame.width,
-                frame.height,
-                pixels.flatten().copied().collect(),
-            );
-            let (below, above) = (guarded.shows(&frame), free.shows(&turned));
+            let (below, above) = (guarded.shows(&frame), free.shows(&on_its_head(&frame)));
             let below = below.light[82..132].iter().rev().chain([&below.lamp]);
             let above = above.light[..50].iter().chain([&above.lamp]);
             below
@@ -1683,11 +1692,19 @@ fn white_thing(size: (usize, usize), x: (f32, f32), y: (f32, f32)) -> CapturedFr
         ((to.min(start + wide) - from.max(start)) / wide).clamp(0.0, 1.0)
     };
     let columns: Vec<f32> = (0..size.0).map(|col| covers(col, x)).collect();
+    let painted = |down: f32| -> Vec<[u8; 3]> {
+        let code = |across: &f32| (12.0 + 223.0 * down * across).round() as u8;
+        columns.iter().map(|across| [code(across); 3]).collect()
+    };
     let mut pixels = Vec::with_capacity(size.0 * size.1);
+    // Most rows are the one above again.
+    let mut last = (f32::NAN, Vec::new());
     for row in 0..size.1 {
         let down = covers(row, y);
-        let code = |across: &f32| (12.0 + 223.0 * down * across).round() as u8;
-        pixels.extend(columns.iter().map(|across| [code(across); 3]));
+        if down != last.0 {
+            last = (down, painted(down));
+        }
+        pixels.extend_from_slice(&last.1);
     }
     CapturedFrame::new(size.0 as u32, size.1 as u32, pixels)
 }
@@ -1701,14 +1718,15 @@ const SIZES: [(usize, usize); 2] = [(W, H), (480, 270)];
 fn a_small_white_thing_moving_along_the_bottom_does_not_blink() {
     // From frame to frame a pixel of 640, and a pixel of the screen.
     for (size, by, limit) in [(SIZES[0], 1.0, 1.1), (SIZES[1], 0.334, 0.86)] {
-        let mut worst: f32 = 0.0;
-        for wide in 6..=18 {
+        let widths: Vec<i32> = (6..=18).collect();
+        let restless = side_by_side(&widths, |&wide| {
             let clip = (0..60).map(|n| {
                 let left = 290.0 + n as f32 * by;
                 white_thing(size, (left, left + wide as f32), (340.0, 360.0))
             });
-            worst = worst.max(restlessness_of_the_guard(clip));
-        }
+            restlessness_of_the_guard(clip)
+        });
+        let worst = restless.into_iter().fold(0.0, f32::max);
         let what = format!("white thing moving in {size:?}, step beyond the picture's own in L*");
         at_most(&what, worst, limit);
     }
@@ -1743,8 +1761,9 @@ fn white_disc(size: (usize, usize), middle: (f32, f32), across: f32) -> Captured
 fn a_small_white_thing_free_of_the_edge_does_not_blink() {
     // A lamp reads every fourth pixel, on its head other ones of a thing this small.
     for (size, by, limit) in [(SIZES[0], 1.0, 1.3), (SIZES[1], 0.334, 0.12)] {
-        let (mut squares, mut discs): (f32, f32) = (0.0, 0.0);
-        for wide in (8..=26).map(|wide| wide as f32) {
+        let widths: Vec<f32> = (8..=26).map(|wide| wide as f32).collect();
+        let restless = side_by_side(&widths, |&wide| {
+            let (mut squares, mut discs): (f32, f32) = (0.0, 0.0);
             // Sideways over an even and an odd row, and on the way up.
             for (below, up) in [(2.0, 0.0), (3.0, 0.0), (1.0, by)] {
                 let places = (0..9).map(|n| {
@@ -1759,7 +1778,10 @@ fn a_small_white_thing_free_of_the_edge_does_not_blink() {
                 let disc = places.map(|(x, y)| white_disc(size, (x + half, y + half), wide));
                 discs = discs.max(restlessness_beside(false, disc));
             }
-        }
+            (squares, discs)
+        });
+        let squares = restless.iter().map(|worst| worst.0).fold(0.0, f32::max);
+        let discs = restless.iter().map(|worst| worst.1).fold(0.0, f32::max);
         for (what, worst) in [("square", squares), ("disc", discs)] {
             let what =
                 format!("small white {what} in {size:?}, step beyond the picture's own in L*");
@@ -1793,18 +1815,19 @@ fn a_white_thing_that_grows_low_in_the_picture_lights_up_evenly() {
             let top = 250.0 + n as f32 / 2.0;
             white_thing(size, (300.0, 340.0), (top, top + 8.0))
         });
-        for ((what, clip), limit) in [
+        let clips = [
             ("grows", grows.collect::<Vec<_>>()),
             ("rises", rises.collect()),
             ("enters", enters.collect()),
             ("sinks", sinks.collect()),
-        ]
-        .into_iter()
-        .zip(limits)
-        {
+        ];
+        let restless = side_by_side(&clips, |(_, clip)| {
+            restlessness_of_the_guard(clip.iter().cloned())
+        });
+        for (((what, _), restless), limit) in clips.iter().zip(restless).zip(limits) {
             let what =
                 format!("white thing that {what} in {size:?}, step beyond the picture's own in L*");
-            at_most(&what, restlessness_of_the_guard(clip), limit);
+            at_most(&what, restless, limit);
         }
     }
 }
@@ -1812,9 +1835,10 @@ fn a_white_thing_that_grows_low_in_the_picture_lights_up_evenly() {
 /// Dark letters on a white page, `cell` screen pixels a stroke, on a 1440p screen, moving up by five
 /// pixels a frame, made small as the capture does it.
 fn scrolling_paper(cell: usize) -> impl Iterator<Item = CapturedFrame> {
+    const FRAMES: usize = 48;
+    const BY: usize = 5;
     let line = cell * 12;
-    let row = move |y: usize| {
-        let (at, text) = (y % line / cell, y / line);
+    let row = |at: usize, text: usize| {
         (0..NATIVE_W).flat_map(move |x| {
             let (letter, col) = (x / (cell * 6), x / cell % 6);
             let dark = at < 7
@@ -1824,11 +1848,16 @@ fn scrolling_paper(cell: usize) -> impl Iterator<Item = CapturedFrame> {
             [if dark { 20 } else { 250 }; 4]
         })
     };
-    let mut native = Vec::with_capacity(NATIVE_W * NATIVE_H * 4);
-    (0..48).map(move |n| {
-        native.clear();
-        (0..NATIVE_H).for_each(|y| native.extend(row(y + n * 5)));
-        reduce_native_frame(&native, NATIVE_W as u32, NATIVE_H as u32)
+    // The whole page once, a row of cells at a time: every frame is a part of it.
+    let rows = NATIVE_H + FRAMES * BY;
+    let mut page = Vec::with_capacity(NATIVE_W * 4 * (rows + cell));
+    for cells in 0..rows.div_ceil(cell) {
+        let painted: Vec<u8> = row(cells % 12, cells * cell / line).collect();
+        (0..cell).for_each(|_| page.extend_from_slice(&painted));
+    }
+    (0..FRAMES).map(move |n| {
+        let shown = &page[NATIVE_W * 4 * n * BY..][..NATIVE_W * 4 * NATIVE_H];
+        reduce_native_frame(shown, NATIVE_W as u32, NATIVE_H as u32)
     })
 }
 
@@ -1836,18 +1865,19 @@ fn scrolling_paper(cell: usize) -> impl Iterator<Item = CapturedFrame> {
 /// lamp to look at, less of the picture is read.
 #[test]
 fn a_white_page_scrolling_past_the_bottom_does_not_flicker() {
-    for (cell, limit) in [(3, 1.2), (6, 2.35), (12, 2.8)] {
+    side_by_side(&[(3, 1.2), (6, 2.35), (12, 2.8)], |&(cell, limit)| {
+        let clip: Vec<CapturedFrame> = scrolling_paper(cell).collect();
+        let above: Vec<Vec<f32>> = clip.iter().map(with_no_letters).collect();
         for lamp in [None, Some((0.0, -1.0))] {
-            let (mut below, mut above) = (Vec::new(), Vec::new());
-            for frame in scrolling_paper(cell) {
-                let strip = beside(lamp, &frame).light;
+            let mut below = Vec::new();
+            for frame in &clip {
+                let strip = beside(lamp, frame).light;
                 below.push(
                     strip[82..132]
                         .iter()
                         .map(|&rgb| lightness(rgb))
                         .collect::<Vec<_>>(),
                 );
-                above.push(with_no_letters(&frame));
             }
             let steps = |shown: &[Vec<f32>]| {
                 let steps = shown.windows(2).flat_map(|w| w[0].iter().zip(&w[1]));
@@ -1865,5 +1895,5 @@ fn a_white_page_scrolling_past_the_bottom_does_not_flicker() {
             );
             at_most(&what, is, limit);
         }
-    }
+    });
 }

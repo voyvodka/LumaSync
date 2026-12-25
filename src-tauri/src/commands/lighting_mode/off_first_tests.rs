@@ -1,7 +1,7 @@
 //! An Off, a lock and a sleep win over whatever is still running, whoever ends up running them and
 //! however long the bridge takes.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::json;
 use tauri::async_runtime::{block_on, spawn, JoinHandle};
@@ -26,6 +26,7 @@ use crate::commands::led_output::{
     encode_packet_for_output, ColorCorrectionConfig, EncoderPlan, FirmwareProfile, LedChipType,
 };
 use crate::commands::local_outputs::UsbOutputPlan;
+use crate::test_wait::wait_until;
 
 type Answer = JoinHandle<Result<ApplyOutputsResult, String>>;
 
@@ -86,14 +87,6 @@ fn running(mode: LightingModeConfig, targets: &[OutputTarget]) -> Rig {
     assert_eq!(started.status.code, "OUTPUTS_APPLIED", "setup: {started:?}");
     rig.log.clear();
     rig
-}
-
-fn wait_until(what: &str, done: impl Fn() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !done() {
-        assert!(Instant::now() < deadline, "timed out: {what}");
-        std::thread::sleep(Duration::from_millis(2));
-    }
 }
 
 /// The user's Off is recorded and waits its turn.

@@ -547,6 +547,7 @@ mod leave {
     };
     use crate::commands::wled_discovery::disconnect_wled_with;
     use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
+    use crate::test_wait::{wait_until, FAR_OFF};
 
     const OTHER_PORT: &str = "COM-OTHER";
 
@@ -648,9 +649,7 @@ mod leave {
     #[test]
     fn letting_go_of_the_driven_wled_device_paints_it_black_first() {
         let device = std::net::UdpSocket::bind("127.0.0.1:0").expect("bind");
-        device
-            .set_read_timeout(Some(std::time::Duration::from_millis(500)))
-            .expect("timeout");
+        device.set_read_timeout(Some(FAR_OFF)).expect("timeout");
         let config = WledSinkConfig {
             port: device.local_addr().expect("addr").port(),
             ..wled()
@@ -671,13 +670,14 @@ mod leave {
         let result = block_on(disconnect_wled_with(&rig.handle(), "127.0.0.1"));
 
         assert_eq!(result.status.code, "WLED_DISCONNECT_OK");
-        let (len, _) = device.recv_from(&mut datagram).expect("a black frame");
-        assert_eq!(datagram[0], 2, "DRGB");
-        assert!(
-            datagram[2..len].iter().all(|byte| *byte == 0),
-            "{:?}",
-            &datagram[..len]
-        );
+        // Resends of the Solid frame may lie before it.
+        loop {
+            let (len, _) = device.recv_from(&mut datagram).expect("a black frame");
+            assert_eq!(datagram[0], 2, "DRGB");
+            if datagram[2..len].iter().all(|byte| *byte == 0) {
+                break;
+            }
+        }
     }
 
     #[test]
@@ -738,14 +738,9 @@ mod leave {
             true,
         );
 
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-        while !rig.state().drives_wled(wled().ip) {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the mode never moved onto the WLED device"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        wait_until("the mode moves onto the WLED device", || {
+            rig.state().drives_wled(wled().ip)
+        });
         assert!(rig
             .state()
             .snapshot
@@ -770,7 +765,7 @@ mod leave {
             &[OTHER_PORT.to_string()],
             true,
         );
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        rig.wait_for_rest();
 
         assert_eq!(modes_applied(&rig), applied);
         assert!(rig.state().drives_serial(PORT));

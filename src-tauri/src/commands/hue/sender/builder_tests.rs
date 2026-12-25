@@ -4,7 +4,6 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use super::super::state_store::StartHueStreamRequest;
 use super::super::test_bridge::{Reply, TestBridge};
@@ -13,6 +12,7 @@ use super::builder::{abandon_handshake, build_hue_sender, SpawnedHueSender};
 use super::dtls_loop::HueSenderTarget;
 use super::entertainment::{wait_for_shutdown, DeactivateToken};
 use super::test_support::bridge_channel;
+use crate::test_wait::{wait_until, FAR_OFF};
 
 fn build(bridge: &TestBridge, client_key: &str) -> SpawnedHueSender {
     let request = StartHueStreamRequest {
@@ -45,16 +45,11 @@ fn assert_drives_lights_over_http(bridge: &TestBridge, sender: SpawnedHueSender)
     assert!(!sender.uses_dtls);
     assert_eq!(sender.cipher_name, None);
     sender.color_sender.try_send(255, 0, 0, 1.0);
-    let give_up = Instant::now() + Duration::from_secs(5);
-    while bridge.puts_to("/clip/v2/resource/light/light-1").is_empty() {
-        assert!(Instant::now() < give_up, "no light PUT arrived");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until("a light PUT arrives", || {
+        !bridge.puts_to("/clip/v2/resource/light/light-1").is_empty()
+    });
     drop(sender.color_sender);
-    assert!(wait_for_shutdown(
-        &sender.shutdown_signal,
-        Duration::from_secs(5)
-    ));
+    assert!(wait_for_shutdown(&sender.shutdown_signal, FAR_OFF / 2));
 }
 
 #[test]

@@ -21,6 +21,7 @@ use super::dtls_loop::{
 };
 use super::entertainment::DeactivateToken;
 use super::test_support::bridge_channel;
+use crate::test_wait::{wait_until as eventually, FAR_OFF};
 
 struct RecordingSocket(Arc<Mutex<Vec<Vec<u8>>>>);
 
@@ -125,7 +126,8 @@ fn the_dtls_loop_holds_the_send_floor() {
             .run(&mut RecordingSocket(socket), rx);
         });
         let mut tick = 0u8;
-        while started.elapsed() < Duration::from_millis(500) {
+        // Until enough went out to tell, however long this machine takes over them.
+        while counter.load(AtomicOrdering::Relaxed) < 8 {
             tick = tick.wrapping_add(1);
             sender.try_send(tick, 0, 0, 1.0);
             thread::sleep(Duration::from_millis(2));
@@ -135,7 +137,6 @@ fn the_dtls_loop_holds_the_send_floor() {
 
     let sent = counter.load(AtomicOrdering::Relaxed) as u128;
     let ceiling = started.elapsed().as_millis() / min_interval.as_millis() + 1;
-    assert!(sent >= 2, "only {sent} frames went out");
     assert!(sent <= ceiling, "{sent} frames in {:?}", started.elapsed());
 }
 
@@ -541,14 +542,6 @@ fn run_loop<W: std::io::Write>(
     .run(socket, rx)
 }
 
-fn eventually(what: &str, mut done: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !done() {
-        assert!(Instant::now() < deadline, "never happened: {what}");
-        thread::sleep(Duration::from_millis(2));
-    }
-}
-
 /// A still colour sends once and then keeps alive. A blink over it has to run
 /// at the tick, and the packet the lamp is left with until the next keep-alive
 /// has to be the colour itself.
@@ -584,46 +577,17 @@ fn a_blink_over_a_still_colour_ends_on_that_colour_and_keeps_the_floor() {
 /// when no frame waits would never start.
 #[test]
 fn a_blink_starts_while_frames_keep_coming() {
-    let channels = [bridge_channel(0)];
-    let packets: Packets = Arc::default();
-    let (sender, rx) = HueColorSender::with_mailbox(1);
-
-    thread::scope(|scope| {
-        let mut socket = TimedSocket(Arc::clone(&packets));
-        let (channels, rx) = (&channels, &rx);
-        scope.spawn(move || {
-            run_loop(
-                &mut socket,
-                rx,
-                channels,
-                Duration::from_secs(60),
-                FLOOR * 60,
-            )
-        });
-
-        sender.try_send(100, 0, 0, 1.0);
-        eventually("the first packet", || !packets.lock().unwrap().is_empty());
-        let (request, mut heard) = PulseRequest::new(vec![0]);
-        assert!(sender.put_pulse(request));
-        let asked = Instant::now();
-        let mut red = 0u8;
-        let started = loop {
-            red = red.wrapping_add(1);
-            // Always one on hand when the loop looks.
-            sender.try_send(red, 0, 0, 1.0);
-            match heard.try_recv() {
-                Ok(()) => break true,
-                Err(TryRecvError::Empty) if asked.elapsed() < Duration::from_secs(5) => {}
-                Err(_) => break false,
-            }
-            thread::sleep(Duration::from_millis(2));
-        };
-        drop(sender);
-        assert!(
-            started,
-            "the blink never started under a steady run of frames"
-        );
-    });
+    let ms = Duration::from_millis;
+    // Always one on hand when the loop looks.
+    let moving: Targets = (0..400u32)
+        .map(|n| (ms(5) * n, (n % 50) as f32 / 50.0, HueMotion::Snap))
+        .collect();
+    let (request, mut heard) = PulseRequest::new(vec![0]);
+    sent_with(moving, Some((ms(500), request)), ms(1_500));
+    assert!(
+        heard.try_recv().is_ok(),
+        "the blink never started under a steady run of frames"
+    );
 }
 
 /// A blink holds no sender handle, so a stop ends the loop at once, and
@@ -653,10 +617,10 @@ fn closing_the_mailbox_ends_a_blink_and_answers_a_waiting_one() {
     let (waiting, mut unheard) = PulseRequest::new(vec![0]);
     assert!(sender.put_pulse(waiting));
 
-    let sent = packets.lock().unwrap().len();
     drop(sender);
+    let sent = packets.lock().unwrap().len();
     let (exit, _rx) = exit
-        .recv_timeout(Duration::from_secs(5))
+        .recv_timeout(FAR_OFF / 2)
         .expect("the loop outlived the last sender handle");
 
     assert_eq!(exit, DtlsLoopExit::Closed);
@@ -707,7 +671,7 @@ fn a_blink_is_reported_only_after_its_packet_is_written() {
             )
         });
         at_the_socket
-            .recv_timeout(Duration::from_secs(5))
+            .recv_timeout(FAR_OFF / 2)
             .expect("a packet reaches the socket");
         assert!(matches!(heard.try_recv(), Err(TryRecvError::Empty)));
 

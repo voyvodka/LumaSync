@@ -151,6 +151,11 @@ pub(in super::super) fn start_ambilight_worker(
     let correction_seen = live_settings.correction().generation();
     let cancel = Arc::new(AtomicBool::new(false));
     let cancel_flag = Arc::clone(&cancel);
+    #[cfg(test)]
+    crate::commands::lighting_mode::WORKERS_UNDER_THE_GUARD
+        .lock()
+        .unwrap()
+        .push(Arc::downgrade(&cancel));
 
     // Wrap the frame source in Arc<Mutex<...>> so ownership stays on the command
     // thread. The worker receives only a clone (refcount=2). When the worker loop

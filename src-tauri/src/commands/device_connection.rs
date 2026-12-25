@@ -64,12 +64,39 @@ enum Asking {
 }
 
 impl Asking {
-    fn window(self) -> Duration {
+    fn window(self, listening: Listening) -> Duration {
         match self {
-            Asking::SavedStrip => CONNECT_HANDSHAKE_TIMEOUT,
+            Asking::SavedStrip => listening.ping,
             Asking::NewStrip(window) => window,
         }
     }
+}
+
+/// How long the device behind an open port is listened to.
+#[derive(Clone, Copy, Debug)]
+pub struct Listening {
+    /// After each PING of a connect.
+    pub ping: Duration,
+    /// After the PING of a health check.
+    pub check: Duration,
+    /// For the name of an Adalight board.
+    pub name: Duration,
+}
+
+impl Listening {
+    pub const TO_A_DEVICE: Self = Self {
+        ping: CONNECT_HANDSHAKE_TIMEOUT,
+        check: HANDSHAKE_ROUND_TRIP_TIMEOUT,
+        name: LISTEN_FOR_NAME,
+    };
+
+    /// To a fake that never says a word.
+    #[cfg(test)]
+    pub const TO_NOBODY: Self = Self {
+        ping: Duration::from_millis(10),
+        check: Duration::from_millis(10),
+        name: Duration::from_millis(10),
+    };
 }
 
 /// Post-open settle delay before sending any bytes to the device — a PING
@@ -402,6 +429,9 @@ pub trait SerialPortIo: Send + Sync {
     fn open_and_settle_at(&self, port_name: &str, _baud: u32) -> serialport::Result<SettledPort> {
         self.open_and_settle(port_name)
     }
+    fn listening(&self) -> Listening {
+        Listening::TO_A_DEVICE
+    }
 }
 
 struct SystemSerialPortIo;
@@ -669,8 +699,8 @@ fn connect_serial_port_blocking(
 
     match io.open_and_settle(&port_name) {
         Ok(mut handle) => {
-            let probe =
-                probe_until_answered(handle.as_mut(), CONNECT_HANDSHAKE_TIMEOUT, asking.window());
+            let window = asking.window(io.listening());
+            let probe = probe_until_answered(handle.as_mut(), io.listening().ping, window);
             // Released before connect returns; the output path opens its own
             // handle and settles again. See docs/architecture/device-output.md.
             drop(handle);
@@ -690,7 +720,7 @@ fn connect_serial_port_blocking(
                     admitted: true,
                 };
             }
-            let (firmware, details) = connect_firmware_outcome(&port_name, &probe, asking.window());
+            let (firmware, details) = connect_firmware_outcome(&port_name, &probe, window);
 
             ConnectOutcome::Connected {
                 status: SerialConnectionStatus {
@@ -998,7 +1028,7 @@ fn run_serial_health_check_blocking(
     // which never answers a PING.
     // -----------------------------------------------------------------------
     if let Some(baud) = speed {
-        let heard = says_its_name(port_handle.as_mut(), LISTEN_FOR_NAME);
+        let heard = says_its_name(port_handle.as_mut(), io.listening().name);
         log::info!("[health-check] {port_name} at {baud} baud: heard={heard:?}");
         steps.push(speed_step(heard));
         return HealthCheckResult {
@@ -1014,7 +1044,7 @@ fn run_serial_health_check_blocking(
     // the UI can explain it without blocking the user from using the port with
     // the Adalight profile.
     // -----------------------------------------------------------------------
-    let handshake = perform_handshake(port_handle.as_mut(), HANDSHAKE_ROUND_TRIP_TIMEOUT);
+    let handshake = perform_handshake(port_handle.as_mut(), io.listening().check);
     if let Err(error) = &handshake {
         log::warn!("[health-check] no valid PONG from {port_name}: {error:?}");
     }
@@ -1555,7 +1585,11 @@ pub(crate) fn now_unix_ms() -> u128 {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
     use std::time::Duration;
+
+    use crate::test_wait::FAR_OFF;
 
     use serialport::{SerialPortInfo, SerialPortType, UsbPortInfo};
 
@@ -2230,7 +2264,9 @@ mod tests {
 
     #[test]
     fn only_the_name_of_the_board_confirms_a_speed() {
-        let hears = |chunks: &[&[u8]]| {
+        const SHORT: Duration = Duration::from_millis(20);
+        // `None`: it had all there was to hear and listened on.
+        let hears_within = |chunks: &[&[u8]], timeout: Duration| {
             struct InPieces(Vec<Vec<u8>>);
             impl SerialRoundTrip for InPieces {
                 fn write_all(&mut self, _: &[u8]) -> std::io::Result<()> {
@@ -2243,6 +2279,9 @@ mod tests {
                     timeout: Duration,
                 ) -> std::io::Result<usize> {
                     if self.0.is_empty() {
+                        if timeout > SHORT {
+                            return Err(std::io::ErrorKind::UnexpectedEof.into());
+                        }
                         std::thread::sleep(timeout);
                         return Ok(0);
                     }
@@ -2252,14 +2291,16 @@ mod tests {
                 }
             }
             let mut port = InPieces(chunks.iter().map(|piece| piece.to_vec()).collect());
-            super::says_its_name(&mut port, Duration::from_millis(200)).expect("no error")
+            super::says_its_name(&mut port, timeout).ok()
         };
+        let hears = |chunks: &[&[u8]]| hears_within(chunks, FAR_OFF) == Some(true);
         assert!(hears(&[b"Ada\n"]));
         assert!(hears(&[b"\x00\xffA", b"", b"d", b"a\n"]), "in pieces");
         assert!(hears(&[b"AdAda\n"]), "after a false start");
-        assert!(!hears(&[]), "a silent sketch");
-        assert!(!hears(&[b"\xf8\x1c\x9e", b"\x00\x81"]), "another speed");
-        assert!(!hears(&[b"Ad", b"\x00", b"a"]));
+        assert_eq!(hears_within(&[], SHORT), Some(false), "a silent sketch");
+        let another_speed: &[&[u8]] = &[b"\xf8\x1c\x9e", b"\x00\x81"];
+        assert_eq!(hears_within(another_speed, FAR_OFF), None);
+        assert_eq!(hears_within(&[b"Ad", b"\x00", b"a"], FAR_OFF), None);
     }
 
     #[test]
@@ -2315,11 +2356,14 @@ mod tests {
         ignores: usize,
         greeting: Vec<u8>,
         pings: usize,
+        /// Every ping it was ever sent, whichever open that was.
+        asked: Arc<AtomicUsize>,
     }
 
     impl SerialRoundTrip for LateBoard {
         fn write_all(&mut self, _bytes: &[u8]) -> std::io::Result<()> {
             self.pings += 1;
+            self.asked.fetch_add(1, Ordering::SeqCst);
             Ok(())
         }
 
@@ -2344,7 +2388,12 @@ mod tests {
                 ignores: self.ignores,
                 greeting: self.greeting.clone(),
                 pings: 0,
+                asked: Arc::clone(&self.asked),
             }))
+        }
+
+        fn listening(&self) -> super::Listening {
+            super::Listening::TO_NOBODY
         }
     }
 
@@ -2363,13 +2412,10 @@ mod tests {
                 ignores: 2,
                 greeting,
                 pings: 0,
+                asked: Arc::default(),
             };
             assert_eq!(
-                firmware_after_connect(
-                    &board,
-                    super::Asking::NewStrip(super::NEW_STRIP_HANDSHAKE_WINDOW)
-                )
-                .as_deref(),
+                firmware_after_connect(&board, super::Asking::NewStrip(FAR_OFF)).as_deref(),
                 Some("1.4")
             );
         }
@@ -2381,13 +2427,13 @@ mod tests {
             ignores: 1,
             greeting: Vec::new(),
             pings: 0,
+            asked: Arc::default(),
         };
-        let started = std::time::Instant::now();
         assert_eq!(
             firmware_after_connect(&board, super::Asking::SavedStrip),
             None
         );
-        assert!(started.elapsed() < Duration::from_secs(1));
+        assert_eq!(board.asked.load(Ordering::SeqCst), 1);
     }
 
     #[test]

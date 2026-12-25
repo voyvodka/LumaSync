@@ -22,7 +22,7 @@ use crate::commands::lighting_mode::outputs::{
 use crate::commands::lighting_mode::snapshot::LightingPhase;
 use crate::commands::lighting_mode::tuning::ScenePlay;
 use crate::commands::lighting_mode::{
-    blink_strip, revive_borrowed_queued, BlinkRefusal, LightingModeConfig, LightingModeKind,
+    blink_strip, later, revive_borrowed_queued, BlinkRefusal, LightingModeConfig, LightingModeKind,
     LightingRuntimeState,
 };
 use crate::commands::local_outputs::{
@@ -189,7 +189,7 @@ where
             if facts.serial.get(&port).is_some_and(|entry| entry.connected) {
                 ask_the_mode_again(app, &UsbOutputPlan::Serial(port));
             } else {
-                tauri::async_runtime::spawn(async move {
+                later(app, async move {
                     connect_port(&app_now, &port, ConnectedBy::Retry).await;
                 });
             }
@@ -203,7 +203,7 @@ where
                 }
                 let asked = facts.wled_restore.is_some_and(|told| told.status.is_none());
                 if !asked {
-                    tauri::async_runtime::spawn(async move { retry_wled(&app_now, ask).await });
+                    later(app, async move { retry_wled(&app_now, ask).await });
                 }
                 true
             }
@@ -242,8 +242,9 @@ fn worker_stopped<R: Runtime>(app: &AppHandle<R>) -> bool {
 /// picks no light: under an app's the kind is the app's, and saved it would be the user's own. The worker
 /// of a picture or a test ran no mode, and the snapshot never shows it.
 fn choose_the_mode_again<R: Runtime>(app: &AppHandle<R>) {
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
+    let of = app.clone();
+    later(app, async move {
+        let app = of;
         match revive_borrowed_queued(app.clone()).await {
             Ok(false) => {}
             Ok(true) => return,
@@ -314,9 +315,9 @@ fn retry_hue<R: Runtime>(app: &AppHandle<R>, hue: &Hue) -> bool {
     if live && worker_stopped(app) {
         choose_the_mode_again(app);
     } else if hue.has_key && hue.has_area && !live && lights.mode.kind != LightingModeKind::Off {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            if let Err(error) = restart_hue_with(&app).await {
+        let of = app.clone();
+        later(app, async move {
+            if let Err(error) = restart_hue_with(&of).await {
                 warn!("[lights] Hue did not start again: {error}");
             }
         });
