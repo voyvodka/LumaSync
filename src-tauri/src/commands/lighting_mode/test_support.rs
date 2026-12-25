@@ -6,7 +6,7 @@
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use tauri::test::MockRuntime;
@@ -21,7 +21,7 @@ use super::{
 };
 use crate::commands::ambilight_capture::scripted::ScriptedCapture;
 use crate::commands::ambilight_capture::{
-    AmbilightCaptureError, AmbilightFrameSource, CapturedFrame, LatestFrame,
+    AmbilightCaptureError, AmbilightFrameSource, CapturedFrame, LatestFrame, Seen,
 };
 use crate::commands::hue::commands::GiveUp;
 use crate::commands::hue::frame::{
@@ -39,6 +39,7 @@ use crate::commands::runtime_telemetry::RuntimeTelemetryState;
 use crate::commands::shell_state::{ShellStateStore, SHELL_STATE_CHANGED_EVENT};
 
 use super::snapshot::LIGHTING_RUNTIME_CHANGED_EVENT;
+use super::worker::{WorkerPacing, WorkerTime};
 use crate::test_wait::wait_until;
 
 pub(crate) const PORT: &str = "COM-TEST";
@@ -97,6 +98,77 @@ pub(crate) fn worker_test_guard() -> MutexGuard<'static, ()> {
     super::WORKER_TEST_GUARD
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// A worker's time on which a wait is over at once, this much later than it was asked for. It stands
+/// still from where `run_to` says on, however long the machine takes to get there and back.
+pub(super) struct SteppedTime {
+    started: Instant,
+    late: Duration,
+    now: Mutex<Duration>,
+    ends: Mutex<Duration>,
+}
+
+impl SteppedTime {
+    pub(super) fn late_by(late: Duration) -> Arc<Self> {
+        Arc::new(Self {
+            started: Instant::now(),
+            late,
+            now: Mutex::default(),
+            ends: Mutex::new(Duration::MAX),
+        })
+    }
+
+    /// Stands still until `run_to`.
+    pub(super) fn standing() -> Arc<Self> {
+        let time = Self::late_by(Duration::ZERO);
+        *time.ends.lock().unwrap() = Duration::ZERO;
+        time
+    }
+
+    /// Goes on to `ends`, and returns once the worker has done all there was to do on the way.
+    pub(super) fn run_to(&self, ends: Duration) {
+        *self.ends.lock().unwrap() = ends;
+        wait_until("the worker comes to its end", || {
+            *self.now.lock().unwrap() >= ends
+        });
+    }
+
+    pub(super) fn pacing(self: &Arc<Self>, capture_interval: Duration) -> WorkerPacing {
+        let clock = Arc::clone(self);
+        WorkerPacing {
+            clock: Arc::new(move || clock.now()),
+            time: self.clone(),
+            ..WorkerPacing::live(capture_interval)
+        }
+    }
+}
+
+impl WorkerTime for SteppedTime {
+    fn now(&self) -> Instant {
+        self.started + *self.now.lock().unwrap()
+    }
+
+    fn wait_until(&self, until: Instant, frames: Option<(&LatestFrame, Seen)>) -> bool {
+        if let Some((slot, seen)) = frames {
+            if slot.wait_beyond(seen, Duration::ZERO) {
+                return true;
+            }
+            if slot.pokes() != seen.pokes {
+                return false;
+            }
+        }
+        if *self.now.lock().unwrap() >= *self.ends.lock().unwrap() {
+            std::thread::sleep(Duration::from_millis(1));
+            return false;
+        }
+        let mut now = self.now.lock().unwrap();
+        let until = until.saturating_duration_since(self.started);
+        if until > *now {
+            *now = until + self.late;
+        }
+        false
+    }
 }
 
 /// The running worker has looked at its picture `times` more: long enough for anything it does with one

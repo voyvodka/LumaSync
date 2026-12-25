@@ -20,13 +20,13 @@ use super::sampling::{
 };
 use super::smoothing::{decay, smoothstep, Pace, TimeSmoother, SMOOTHING_REFERENCE_INTERVAL};
 use super::strip_set::StripSpec;
-use super::test_support::{PushSource, ServesOnce};
+use super::test_support::{PushSource, ServesOnce, SteppedTime};
 use super::usb_output::UsbOutputPlan;
-use super::worker::{start_ambilight_worker, WorkerPacing, WorkerTime};
+use super::worker::{start_ambilight_worker, WorkerPacing};
 use super::*;
 use crate::commands::ambilight_capture::{
     detect_black_borders, AmbilightCaptureError, AmbilightFrameSource, BlackBorderInsets,
-    CapturedFrame, LatestFrame, Seen, BLACK_BORDER_THRESHOLD,
+    CapturedFrame, LatestFrame, BLACK_BORDER_THRESHOLD,
 };
 use crate::commands::ambilight_scene::{LightSetState, LightTopology, SceneAnalyzer};
 use crate::commands::hue::frame::{HueAreaChannel, HueColorSender, HueRgb, HueScreenRegion};
@@ -46,6 +46,7 @@ use crate::commands::led_output::{
 };
 use crate::commands::runtime_telemetry::{read_runtime_telemetry, SharedRuntimeTelemetry};
 use crate::models::room_map::{RoomDimensions, RoomGeometry, RoomSampling, TvAnchorPlacement};
+use crate::test_wait::{wait_until, FAR_OFF};
 
 mod stages;
 
@@ -648,24 +649,6 @@ impl AmbilightFrameSource for ScriptedFrameSource {
     }
 }
 
-/// Real time on a machine that wakes a sleeper this much too late.
-struct LateWaits(Duration);
-
-impl WorkerTime for LateWaits {
-    fn now(&self) -> Instant {
-        Instant::now()
-    }
-
-    fn wait_until(&self, until: Instant, frames: Option<(&LatestFrame, Seen)>) -> bool {
-        assert!(frames.is_none(), "the scripted source is polled");
-        let wait = until.saturating_duration_since(Instant::now());
-        if !wait.is_zero() {
-            thread::sleep(wait + self.0);
-        }
-        false
-    }
-}
-
 /// A smoothing clock that reads one `FRAME_GAP` per frame served. Frames are
 /// polled slower than the slowest strip's send gate (SK6812, 164 LEDs: 59 ms),
 /// so most of them reach the wire. A wake some milliseconds late passes one over.
@@ -722,7 +705,7 @@ fn without_repeats<T: PartialEq>(mut items: Vec<T>) -> Vec<T> {
 fn assert_worker_matches_reference(
     profile: FirmwareProfile,
     chip_type: LedChipType,
-    time: Option<Arc<dyn WorkerTime>>,
+    late: Duration,
 ) -> usize {
     let _watchdog = Watchdog::arm("worker_output_matches_reference", Duration::from_secs(90));
     let _guard = WORKER_TEST_GUARD
@@ -742,10 +725,10 @@ fn assert_worker_matches_reference(
         color_sender,
     });
     let served = Arc::new(AtomicU32::new(0));
-    let mut pacing = scripted_clock(&served);
-    if let Some(time) = time {
-        pacing.time = time;
-    }
+    let pacing = WorkerPacing {
+        time: SteppedTime::late_by(late),
+        ..scripted_clock(&served)
+    };
     let runtime = start_ambilight_worker(
         LedOutputBridge::from_sender(sent.clone()),
         vec![StripSpec {
@@ -779,15 +762,13 @@ fn assert_worker_matches_reference(
             .collect(),
     );
     let mut hue_updates = Vec::new();
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while Instant::now() < deadline {
-        if let Ok(update) = rx.recv_timeout(Duration::from_millis(100)) {
+    wait_until("Hue is sent every frame", || {
+        while let Ok(update) = rx.try_recv() {
             hue_updates.push((update.channel_colors, update.brightness));
-            if without_repeats(hue_updates.clone()).len() >= expected_hue.len() {
-                break;
-            }
         }
-    }
+        hue_updates.dedup();
+        hue_updates.len() >= expected_hue.len()
+    });
     runtime.stop();
 
     assert_eq!(
@@ -824,13 +805,13 @@ fn assert_worker_matches_reference(
 #[test]
 fn worker_output_matches_reference_v1_sk6812() {
     let (profile, chip) = (FirmwareProfile::LumaSyncV1, LedChipType::Sk6812Rgbw);
-    assert_worker_matches_reference(profile, chip, None);
+    assert_worker_matches_reference(profile, chip, Duration::ZERO);
 }
 
 #[test]
 fn worker_output_matches_reference_adalight_ws2812b() {
     let (profile, chip) = (FirmwareProfile::Adalight, LedChipType::Ws2812bGrb);
-    assert_worker_matches_reference(profile, chip, None);
+    assert_worker_matches_reference(profile, chip, Duration::ZERO);
 }
 
 /// Frame 1 comes before the strip's turn after the warm-up, and the next wake, 60 ms late, finds frame 2
@@ -841,8 +822,8 @@ fn worker_output_matches_reference_where_frames_are_passed_over() {
         (FirmwareProfile::LumaSyncV1, LedChipType::Sk6812Rgbw),
         (FirmwareProfile::Adalight, LedChipType::Ws2812bGrb),
     ] {
-        let late = Arc::new(LateWaits(Duration::from_millis(60)));
-        let passed_over = assert_worker_matches_reference(profile, chip, Some(late));
+        let late = Duration::from_millis(60);
+        let passed_over = assert_worker_matches_reference(profile, chip, late);
         assert!(
             passed_over > 0,
             "every frame was sent, so this proves nothing"
@@ -1159,6 +1140,7 @@ fn a_frame_is_analysed_once_however_often_the_worker_looks() {
     let calls = Arc::new(AtomicUsize::new(0));
     let telemetry = SharedRuntimeTelemetry::default();
     let (color_sender, hue_updates) = HueColorSender::recording(2);
+    let time = SteppedTime::standing();
     let runtime = start_ambilight_worker(
         LedOutputBridge::from_sender(Arc::new(NullSender)),
         vec![StripSpec {
@@ -1181,19 +1163,13 @@ fn a_frame_is_analysed_once_however_often_the_worker_looks() {
         None,
         None,
         RoomGeometryLive::new(None),
-        WorkerPacing::live(Duration::from_millis(2)),
+        time.pacing(Duration::from_millis(2)),
     )
     .expect("worker starts");
 
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let flushed = loop {
-        let snapshot = read_runtime_telemetry(&telemetry).expect("telemetry");
-        if snapshot.send_fps > 0.0 {
-            break snapshot;
-        }
-        assert!(Instant::now() < deadline, "telemetry never flushed");
-        thread::sleep(Duration::from_millis(20));
-    };
+    // The first window of the telemetry, and not the second.
+    time.run_to(Duration::from_millis(1_100));
+    let flushed = read_runtime_telemetry(&telemetry).expect("telemetry");
     runtime.stop();
 
     let polled = calls.load(Ordering::SeqCst);
@@ -1227,9 +1203,9 @@ fn a_published_frame_wakes_a_waiting_reader_at_once() {
         thread::sleep(Duration::from_millis(20));
         publisher.publish(CapturedFrame::new(1, 1, vec![[9, 9, 9]]));
     });
-    assert!(latest.wait_newer(seen, Duration::from_secs(10)));
+    assert!(latest.wait_newer(seen, FAR_OFF));
     assert!(
-        started.elapsed() < Duration::from_secs(5),
+        started.elapsed() < FAR_OFF,
         "woke on the timeout, not on the publish"
     );
     handle.join().expect("publisher");
@@ -1270,6 +1246,7 @@ fn a_push_capture_that_dies_mid_run_keeps_being_reported() {
     let source = PushSource::holding(scene_frame(FRAME_W, FRAME_H, 0));
     let slot = Arc::clone(&source.slot);
     let reads = Arc::clone(&source.reads);
+    let time = SteppedTime::standing();
     let runtime = start_ambilight_worker(
         LedOutputBridge::from_sender(Arc::new(NullSender)),
         vec![StripSpec {
@@ -1286,19 +1263,18 @@ fn a_push_capture_that_dies_mid_run_keeps_being_reported() {
         None,
         None,
         RoomGeometryLive::new(None),
-        WorkerPacing::live(Duration::from_millis(33)),
+        time.pacing(Duration::from_millis(33)),
     )
     .expect("worker starts");
 
     let reads_before = reads.load(Ordering::SeqCst);
-    let failed_at = Instant::now();
     slot.fail(AmbilightCaptureError::InvalidFrame(
         "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND",
     ));
     // Longer than an error counts as ongoing after it was last recorded.
-    thread::sleep(Duration::from_millis(4_200));
+    let failed_for = Duration::from_millis(4_200);
+    time.run_to(failed_for);
     let snapshot = read_runtime_telemetry(&telemetry).expect("telemetry");
-    let failed_for = failed_at.elapsed();
     let failed_reads = reads.load(Ordering::SeqCst) - reads_before;
     runtime.stop();
 
@@ -1751,6 +1727,7 @@ fn a_strip_that_stops_taking_frames_is_reported_by_its_code() {
         .lock()
         .unwrap_or_else(|err| err.into_inner());
     let telemetry = SharedRuntimeTelemetry::default();
+    let time = SteppedTime::standing();
     let runtime = start_ambilight_worker(
         LedOutputBridge::from_sender(Arc::new(FailsAfterFirst(Default::default()))),
         vec![StripSpec {
@@ -1770,24 +1747,17 @@ fn a_strip_that_stops_taking_frames_is_reported_by_its_code() {
         None,
         None,
         RoomGeometryLive::new(None),
-        WorkerPacing::live(Duration::from_millis(2)),
+        time.pacing(Duration::from_millis(2)),
     )
     .expect("worker starts");
 
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let code = loop {
-        let snapshot = read_runtime_telemetry(&telemetry).expect("telemetry");
-        if let Some(code) = snapshot.last_output_error_code {
-            break code;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "the failing sends were never reported"
-        );
-        thread::sleep(Duration::from_millis(20));
-    };
+    time.run_to(Duration::from_millis(1_100));
+    let snapshot = read_runtime_telemetry(&telemetry).expect("telemetry");
     runtime.stop();
-    assert_eq!(code, "LED_OUTPUT_WRITE_FAILED");
+    assert_eq!(
+        snapshot.last_output_error_code.as_deref(),
+        Some("LED_OUTPUT_WRITE_FAILED")
+    );
 }
 
 struct NullSender;
@@ -2412,10 +2382,7 @@ fn a_worker_that_panics_is_counted_out_and_its_stop_returns() {
     )
     .expect("worker starts");
 
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while ACTIVE_AMBILIGHT_WORKERS.load(Ordering::SeqCst) != before && Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(10));
-    }
+    wait_until("the worker has panicked", || runtime.handle.is_finished());
     assert_eq!(ACTIVE_AMBILIGHT_WORKERS.load(Ordering::SeqCst), before);
     runtime.stop();
 }
@@ -2582,15 +2549,10 @@ fn a_strip_with_no_layout_shows_the_picture_not_its_own_spot() {
     )
     .expect("worker starts");
 
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let packet = loop {
-        if let Some(packet) = sent.packets.lock().expect("packets lock").first().cloned() {
-            break packet;
-        }
-        assert!(Instant::now() < deadline, "no packet reached the wire");
-        thread::sleep(Duration::from_millis(10));
-    };
+    let first = || sent.packets.lock().expect("packets lock").first().cloned();
+    wait_until("a packet reaches the wire", || first().is_some());
     runtime.stop();
+    let packet = first().expect("waited for");
 
     // One LED: a 5-byte header, one pixel, a checksum. Blue is the last byte in RGB and GRB alike.
     assert_eq!(packet.len(), 9, "{packet:?}");
