@@ -21,6 +21,7 @@ the same snapshot (`useLightingRuntime.ts`: seeded by `get_lighting_runtime`, ke
 |---|---|
 | Main window mode buttons, shortcuts | `apply_outputs` `{ mode: { kind, payload if it has one }, origin: "user" }` |
 | Main window Outputs toggles, connecting a strip on Devices | `apply_outputs` `{ targets, origin: "user" }` |
+| A light switched by its id | `apply_outputs` `{ lights: { id: on }, origin: "user" }`, with a mode or alone (below, "A light is switched by its id"). No window sends it yet |
 | A strip unplugged | built in Rust (the port watcher → `drop_local_output`), never through a window (below, "`usb` that is only missing") |
 | A strip or WLED device connected | built in Rust (`output_connected`): puts back a missing `usb`, then the launch's wait or the joins below |
 | The saved port refused at launch | built in Rust (`local_reconnect.rs` → `drop_local_output`, `Gone::Refused`) |
@@ -33,7 +34,7 @@ the same snapshot (`useLightingRuntime.ts`: seeded by `get_lighting_runtime`, ke
 | Devices card Stop retrying / Retry stop | `release_hue_output` |
 | Devices → Hue Start again / Reconnect | `restart_hue_output` (below, "Start again joins the running mode") |
 | Devices → Hue Forget | built in Rust (`forget_hue_bridge`): `release_hue_with`, then a `user` choice of the saved targets without `hue` (`hue.md`, "Forgetting a bridge") |
-| A WLED device let go of, or forgotten | built in Rust (`disconnect_wled_device`, `forget_light`): `drop_local_output` when that device was the last local output |
+| A WLED device let go of, or forgotten | built in Rust (`disconnect_wled_device`, `forget_light`): `drop_local_output` when that device was the last local output. A forget that leaves no strip on takes `usb` out of the session too (`follow_saved_strips`) |
 | A drag within the running kind (both windows) | `retune_lighting`, through `retuneCoalescer.ts` |
 | A saved setting the mode reads | nothing — Rust re-applies on the save (below) |
 | The computer locks, sleeps or turns its display off, and back | built in Rust (`away.rs` → `away_with`), never through a window (below, "Away is Off with nobody there") |
@@ -369,7 +370,7 @@ launch's, so it waits for a bridge or a strip that is late. A page that reloads 
 A strip needs about two seconds to settle at a login, and the device gate answers at once. A choice that comes
 before the page and is refused for a light that is only *late* is therefore kept as it was asked for
 (`keep_for_the_launch`) and no answer is published: the restore carries it on. Late is a strip that the launch
-brings back (`strips_to_bring_back`: saved and switched on) and laid out and not listed yet, a saved port that was refused where Hue stands in for it, a bridge that does
+brings back (`strips_on`: saved and switched on, with `usb` among the outputs) and laid out and not listed yet, a saved port that was refused where Hue stands in for it, a bridge that does
 not answer, an area another app holds. Only the tray's is kept: a window that chooses has a page, reads the
 refusal in its reply, and the list of lights says why from the answer that is published. A refused key, a missing layout, an area without lights or a capture
 that fails will not pass: that choice is refused, the light of last time comes up, and the page is told. It
@@ -445,7 +446,7 @@ drops from the session's selection, never from what is saved.
 
 | Origin | Targets | Mode |
 |---|---|---|
-| `user`, `tray`, `popup` | what the request changes, on arrival (`lastOutputTargets`) | saved once it runs, with the saved targets |
+| `user`, `tray`, `popup` | what the request changes, on arrival (`lastOutputTargets`; with `lights`, the strips' own switches in the same write) | saved once it runs, with the saved targets |
 | `boot` | never | never |
 | an unplug, a leave, a refused port (Rust only) | never — the selection changes for the session | never |
 | `leaseHue` | never | never touched |
@@ -462,6 +463,43 @@ request changes nothing against the session and still says something: while the 
 area, Hue is out of the session and on to the user, so the selection sent as it stands is its switch
 turned off, saved as that.
 
+**A light is switched by its id** (`lights` in the request, `outputs/switch.rs`). `targets` knows two outputs,
+and a user with two strips has three lights. A choice names the lights it switches and no other, so two windows
+that switch two lights at once both get their way. The order is what makes that hold:
+
+1. *Written first.* The strips' switches and the outputs go into one write (`contracts-and-state.md`, "Switching a
+   light"). When it fails nothing else happens and the request is refused with the store's own error. A light nobody
+   has, `lights` beside `targets`, or `lights` from anything but a choice is `OUTPUTS_INVALID_REQUEST`, with
+   nothing written.
+2. *Recorded.* The request takes its ticket, and what it says of `usb` and `hue` is read back from the file under the
+   intent's lock (`follow_lights`), never from the request: whichever of two is recorded last has both.
+3. *Connected.* A strip that came on and is not there is opened, on a task of its own. The turn waits for it only
+   while the mode has nothing else to run on, five seconds at most (`SWITCH_ON_WAIT`), and not past a newer request:
+   an Off does not wait for a board that settles. Beside other lights it joins when it is there.
+4. *Let go of.* A strip that went off is in no plan from the write on. After the turn it is painted black and its port
+   closed; a WLED device is out of the registry at once, since that holds one, and switched off after. A choice that
+   was overtaken leaves this to a task that runs behind the newer one's turn (`let_go_later`). A strip that is on
+   again by then stays.
+
+What it does to the mode, by what is there:
+
+- *A mode runs:* it goes on with the lights that are on, and ends as Off does when none is.
+- *Off:* it is saved, connected or let go of, and nothing lights.
+- *A launch or a return is on its way, or waits for a light:* the choice's own turn carries it on
+  (`Arrival::carries_on`), on what is on now, and sets the waits anew. With the waits left as they were, a launch that
+  waited for the bridge and lost its strip would have ended dark although Hue is on.
+- *A picture, a test, the light of an app, a user who is away:* as with every choice of outputs.
+
+A mode that is chosen with no light on is `OUTPUTS_NO_LIGHTS`, in a request of either form. It used to answer
+`OUTPUTS_APPLIED` and leave everything dark. An app's light with nothing to run on answers the same.
+
+`targets` still works, for the windows that have not moved. It saves what it always saved, and what it switches off is
+let go of by the same steps: a strip used to keep its last frame and its port after its output was turned off.
+
+`switch_life_tests.rs` switches one strip, two strips and Hue over everything that can run or be on its way, and holds
+each end against the same lights on from the start: the mode, what is shown and saved, the stream, the frame on each
+strip, whose port is open. Then an Off, which leaves all of them dark.
+
 **`usb` that is only missing.** When the last local output goes — unplugged, let go of, or refused at
 launch — `usb` leaves the session's selection and `LightingIntent::missing` remembers that the user
 did not turn it off. The next output to connect puts it back (`usb_came_back`); an output the user
@@ -471,9 +509,10 @@ it back but a press: the snapshot says both (`missingTargets`), so no window cal
 strip alone ends as Off does, keeps `usb` selected and stays Off after the replug: lights coming back
 on by themselves after the user saw them stop would be the surprise. An unplug while Off changes
 nothing and says nothing. The snapshot says why `usb` is out (`usbHeldOutReason`): `unplugged` when
-other lights carry on, `unpluggedLightsOff` when the mode ended, `portRefused`, and `deselected` when a
-strip or WLED device came back by itself with `usb` off. A choice clears the first three. `deselected`
-holds until `usb` is chosen or nothing is connected, since a mode picked for Hue says nothing about the
+other lights carry on, `unpluggedLightsOff` when the mode ended, `portRefused`, and `deselected` when the
+port of a strip is there, at launch or on a replug, with `usb` off. The port stays closed: the listing is enough
+to tell. A WLED device that is off is not asked, so nothing is said of one. A choice clears the first three. `deselected`
+holds until `usb` is chosen or the port is gone, since a mode picked for Hue says nothing about the
 strip. A strip the user connected is never `deselected`: that press asks for USB, and the window sends
 it as a choice (`useUsbTargetAutoAdd`).
 
@@ -581,6 +620,11 @@ written beside and counts only while that is still what is saved. The first scen
 reads the user's brightness from the file first (`recall_brightness`), or the scene's would be all there
 is to save. The snapshot says both: `brightness` is the user's, and `mode.level` with the running
 payload is what plays.
+
+**The snapshot counts the lights** (`lightsOn`, `lightsLit`): the list of lights in two numbers, for the tray and for a
+window without the list. They are counted from the same rows (`count_lights`), as a turn ends and when the list
+changes by itself, a strip that connected say, under one lock from the count to the publish: an older count would
+otherwise be able to land last. In the middle of a turn they are those of the last count.
 
 **What runs is one snapshot, never the runtime lock.** `LightingRuntimeSnapshot` carries the
 running mode, the shared brightness, the driven targets, the session's selection, the phase, the held-out reason, the
@@ -941,6 +985,10 @@ lights that is started any other way is not waited for.
 still waits included, with everything that can happen while it runs, and every way it ends. What only the app's
 light goes through, a dim say, is left out of the run without it. Where the two may differ is written there,
 each with its reason.
+
+`switch_life_tests.rs` does it with lights that are switched ("A light is switched by its id"), over ports that act as
+a system's do: a port the lighting holds cannot be opened a second time, an open restarts the board, and a strip keeps
+its last frame when its port is closed.
 
 The screen is scripted below the production capture path, not in place of it: `ScriptedCapture`
 (`ambilight_capture/scripted.rs`) is the platform the rig opens. It records the target and the interval

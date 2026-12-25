@@ -32,6 +32,8 @@ plain data, `items.rs` holds the native items, `texts.rs` the words.
   closes: Windows sends `WM_ENTERMENULOOP` and `WM_EXITMENULOOP` to the icon's hidden window (`open.rs`),
   macOS posts `NSMenuDidBeginTracking` and its end. Linux says nothing: the desktop draws the menu from what
   it is sent and follows each change at once, so there a press does what was drawn last.
+- *With two or more lights switched on the status line counts them* ("Ambilight · 2 of 3 lights"), from `lightsOn` and
+  `lightsLit` of the lighting snapshot, so it is right with no page to ask. One light is named, as the page wrote it.
 - *Only a line that reads differently is touched* (`changes`), and nothing is polled: every publish and every
   save comes by. A press ticks and unticks its own line natively whatever comes of it, so it puts every tick
   back.
@@ -344,8 +346,8 @@ surface, the tray's included. A state or a reason that Rust adds does not compil
   strip that is on its switch on Lights is held, so this is the one way to turn it on. Its row says no more than
   `off` and `retry_light` refuses it, so the page takes the reason from the registry and from its own try, and
   connects it as the user's own connect does ("One output at a time", `device-output.md`): it is turned on, and the
-  strip that was on goes off. What its try said is gone once it was connected, from this page or not. One that only
-  the outputs leave out (`enabled`, `contracts-and-state.md`) is blinked while it is there.
+  strip that was on goes off. What its try said is gone once it was connected, from this page or not.
+  One that the outputs leave out is let go of too, so its page has Connect as well.
 - A strip with a layout and no device is on Devices alone, where it is given one. It is what forgetting a
   WLED device leaves, and a user who had gone on with Hue would have read "No controller" on every page
   after each launch.

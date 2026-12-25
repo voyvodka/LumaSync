@@ -338,7 +338,7 @@ one more rule in each.
   could light counts as "strip on", since builds up to schema 6 wrote `[]` and `["hue"]` by themselves
   after a refused port; from `ledStrips` on it is the user's word. `enabled` is the strip's own half of it. The
   window goes by that for the strip a setting with no strip named applies to (`primaryStripRow`), since every
-  strip is `on: false` while the outputs leave them out, and for whether its page connects it or blinks it.
+  strip is `on: false` while the outputs leave them out.
 - **It never waits for a light.** The runtime lock is held for as long as a mode takes to start, so what a
   run came to is copied to the registry when it is known (`LastRun`, `device-output.md`).
 - **`lights://changed` carries the whole list to the main window**, at most four times a second. Whatever a
@@ -375,8 +375,26 @@ The first line that fits counts:
 `detail` carries the code itself. A port's code is text, so no compiler asks for one that is added: a test
 reads them out of the source. `lights.json` holds a case for every state and every reason; Rust makes the
 rows from what each case gives, TypeScript holds them to the contract, and a new state without a case
-fails on both sides. A strip that is switched off and lit all the same, because it is the only one
-connected, reads `lit`: `off` is only said of a light nothing is sent to.
+fails on both sides.
+
+**Switching a light** (`switch_lights`, `lights/switch.rs`) writes what an older build reads: a strip's own `enabled`,
+and `lastOutputTargets`. It is one pure function over the file and one write, so no reader finds the one half without
+the other.
+
+- *A strip is on* when it has a device, its own `enabled` is true and `usb` is among the outputs (`strips_chosen`).
+  Strips that are off with the output alone have `enabled: true` still, so a press on one of them writes the switches
+  of all: `usb` would otherwise bring back every one of them.
+- *`usb`* is among the outputs exactly while a strip is on. *`hue`* is its own output, and only a choice that names it
+  moves it.
+- *One kind at a time* (`device-output.md`): the light that comes on switches the other kind off.
+- *A light without a device,* or with one of a newer build, has no switch and stays as it is. An id no light has
+  refuses the whole choice.
+- *A choice by outputs* (`choose_outputs`) saves its `targets` as they are and leaves the switches alone, so `usb`
+  brings back the strips that were on with it. With none left on it is the first strip that has a device.
+
+`switch_tests.rs` presses every light in every combination of one to three cables, a WLED device and Hue, and holds that
+the file, read back, says of each light what was asked for. A table over older files holds that each opens with the
+lights it had.
 
 **What is remembered against Hue ends when the user answers it.** The reason a run went without Hue, a
 launch that gave the area up and a stream that failed all stay where they were noted until another choice,
@@ -416,9 +434,8 @@ made in between, could lose the other.
   new worker; one that ended under a picture of the preview starts that picture again.
 - *Forget* writes first and lets go of the device after that. The other way round, a write that failed left
   a light that was dark and still in the list. When the lighting does not let go, the row is put back. A
-  port that another row names too is kept. With no strip left switched on the first one is, since a
-  setting that names no strip needs one, and it is tried once where nobody has tried it (`device-output.md`,
-  "Only a strip that is on comes back by itself").
+  port that another row names too is kept. It switches no other strip on: with none left on, `usb` goes from the
+  outputs in the same write, and from the session.
 - *Blink* is a test that names its strip (`device-output.md`, "Blink is a short test"). The lights of Hue
   blink one by one and its bridge is forgotten on its own page, so both are `LIGHT_UNSUPPORTED` for it.
 
