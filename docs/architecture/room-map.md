@@ -242,7 +242,7 @@ they are a page's choice, and the popover keeps to what the room changes as you 
 **Edit draws the room in 3D or as the plan, and the dock is the same for both.** The editor's stage
 — 3D | Plan in its corner — swaps only what the room is drawn as: `RoomView3DHost` or
 `RoomMapCanvas` in the same slot, under the same dock, history, keys and save. So everything the dock
-does is done in 3D too: the palette adds a piece on free floor, a pick in the room opens its card,
+does is done in 3D too: the palette adds a piece where it belongs, a pick in the room opens its card,
 Delete, ⌘Z and the arrows work, and a selected piece or light is carried and turned
 (`useLandCarried`). View carries nothing: it is for looking at the room and its lights, and a drag
 there that moved the sofa while turning the room was a layout change made by accident. Carrying and
@@ -561,7 +561,10 @@ the templates, the room's width and depth and the Hue area's state — and Add o
 piece drawn as the plan draws it, at a fixed height so a change of shelf moves nothing
 and only fades the next one in. There are
 two shelves: Furniture, led by the TV, and Light, which holds the LED strip and, with a Hue side, a
-zone — a third shelf for the screen and the strip split the lights in two. Two rows of
+zone — a third shelf for the screen and the strip split the lights in two. Furniture's cards are what people
+call the things, not the stored types: a desk and a bookshelf are models of a table and of storage and have cards
+of their own, so the plain table is the dining or coffee table it reads as. TV and monitor are two cards for the
+one screen: the one the room has is ticked and selects it, the other makes it that where it stands. Two rows of
 tiles in the slot left no room for kinds the room gains, and the image, which traces the room
 rather than furnishing it, moved to the room's settings. With a selection the slot holds its card
 (below); the rail opens the objects list and the room's settings as popovers above it.
@@ -1443,6 +1446,20 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   takes in the room under it, so a ray that comes in below the top picks the computer and one through
   the top picks the desk. On the plan a computer under a desk is drawn through its top, faint in a
   broken outline.
+- **What belongs against a wall is put there** (`model/placeAtWall.ts`, in the library's chunk): a desk, a bookshelf,
+  a cabinet, a bed and a counter, their backs to the first free stretch of the TV wall, the left, the right, then
+  the back one. In the middle of the floor each had to be dragged and turned before it looked like anything. A
+  stretch is free of the doors with the way before them, on the next wall too; of a window whose sill is lower than
+  the piece, or whose curtain reaches the floor; and of whatever stands as far out as the piece is deep, the screen
+  and a lamp included. The piece stands in that stretch's corner, so the middle is left for the screen; a desk goes
+  to the TV wall's middle, or under a monitor that hangs there with none. With no such stretch it goes to the free
+  floor as everything else does, and a card dragged lands where it is dropped, unturned.
+- **A pressed monitor goes on a desk** (`placeScreen`): on the one nearest the TV wall, at its middle, and in a room
+  with none it brings one, one step to undo. Only the TV wall is asked for that one: the screen faces the room from
+  there whatever wall its desk is at. A plain table at the TV wall counts as the desk, since it reads as one the
+  moment a screen stands on it; one in the room is for dining. A TV goes on a TV unit, or hangs as it always did. A
+  new screen says its kind only where it would read as the other one (`handleAddTv`), so a TV put over a desk is a
+  TV. Made the other kind, its size follows only while it is still the one its own kind comes in.
 - **The library places a computer and speakers by the screen** (`model/placeExtras.ts`, in the library's
   own chunk). One press adds a speaker on each side of the screen, on the top the screen stands over and
   clear of the lights beside it: before a light that leaves no room next to the screen, and beside the

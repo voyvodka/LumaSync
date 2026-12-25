@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { FURNITURE_TILES, furnitureTile } from "../paletteTiles";
+import { FURNITURE_TYPES } from "@/shared/contracts/roomMap";
 
-describe("FURNITURE_TILES", () => {
+import { furnitureTile } from "../paletteTiles";
+
+describe("furnitureTile", () => {
   it("reads each type alone at its default size as the 3D room would", () => {
-    expect(FURNITURE_TILES.map((tile) => [tile.type, tile.model])).toEqual([
+    expect(Object.values(FURNITURE_TYPES).map((type) => [type, furnitureTile(type).model])).toEqual([
       ["sofa", { kind: "upholstered", seats: 3, arms: true, corner: null }],
       ["table", { kind: "diningTable" }],
       ["chair", { kind: "diningChair" }],

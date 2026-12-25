@@ -89,6 +89,7 @@ function Harness({
       onAddPieces: vi.fn<RoomDockProps["add"]["onAddPieces"]>(),
       onAddPicture: vi.fn<RoomDockProps["add"]["onAddPicture"]>(),
       onAddTv: vi.fn<() => void>(),
+      onAddScreen: vi.fn<RoomDockProps["add"]["onAddScreen"]>(),
       onSelectTv: vi.fn<() => void>(),
       onAddStrip: vi.fn<() => void>(),
       onAddImage: spies.onAddImage,

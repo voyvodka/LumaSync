@@ -33,6 +33,8 @@ export default {
     add: "Add {{name}}",
     selectTv: "Select the TV",
     selectMonitor: "Select the monitor",
+    makeTv: "Make it a TV",
+    makeMonitor: "Make it a monitor",
     strip: "LED strip",
     zone: "Zone",
     addZone: "Add Hue zone",

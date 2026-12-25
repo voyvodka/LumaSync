@@ -1,5 +1,5 @@
 import { classifyFurniture, type FurnitureModel } from "@/features/room-view/model/furnitureModel";
-import { DEFAULT_ROOM_MAP, FURNITURE_TYPES, type FurniturePlacement, type FurnitureType, type FurnitureVariant } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, type FurniturePlacement, type FurnitureType, type FurnitureVariant } from "@/shared/contracts/roomMap";
 
 import { modelSize } from "./furnitureKinds";
 
@@ -27,5 +27,3 @@ export function furnitureTile(type: FurnitureType, variant?: FurnitureVariant): 
   tiles.set(id, tile);
   return tile;
 }
-
-export const FURNITURE_TILES: readonly FurnitureTile[] = Object.values(FURNITURE_TYPES).map((type) => furnitureTile(type));

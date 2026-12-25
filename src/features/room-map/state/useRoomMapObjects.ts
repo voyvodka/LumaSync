@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { coveredPieces } from "@/features/room-view/model/deskPlan";
+import { autoScreenKind } from "@/features/room-view/model/furnitureModel";
 import type {
   FurniturePlacement,
+  FurnitureVariant,
   RoomMapConfig,
+  ScreenKind,
   TvAnchorPlacement,
   UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
-import { resolveFurnitureType, resolveRoomFootprint } from "@/shared/contracts/roomMap";
+import { resolveFurnitureType, resolveRoomFootprint, SCREEN_KINDS } from "@/shared/contracts/roomMap";
 import type { Arrow } from "../model/cameraArrows";
-import { FURNITURE_DEFAULT_SIZE, type NewPiece } from "../model/furnitureKinds";
-import { TV_DEFAULT_FOOTPRINT } from "../model/libraryDrop";
+import { modelSize, type NewPiece } from "../model/furnitureKinds";
+import { SCREEN_FOOTPRINT } from "../model/libraryDrop";
 import { freeSpotFor } from "../model/pieceGeometry";
 import { outsideOutline } from "../model/roomFootprint";
 import { furnitureObjectId, parseObjectId, pictureObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../model/objectId";
+import type { PlacedScreen } from "../model/placeAtWall";
 import { roomObjectAdapter } from "../model/roomObjectKinds";
 import type { NewPicture } from "../model/wallItems";
 import type { ApplyOptions } from "./useRoomMapState";
@@ -46,8 +50,10 @@ export interface UseRoomMapObjectsReturn {
    */
   addedId: string | null;
   /** `at` is the top-left a drop names; absent, the default place. */
-  handleAddTv: (at?: { x: number; y: number }) => void;
-  handleAddFurniture: (type: FurniturePlacement["type"], at?: { x: number; y: number }) => void;
+  handleAddTv: (at?: { x: number; y: number }, kind?: ScreenKind) => void;
+  /** A screen already placed, with the desk it comes on, or the one there is made another kind: one step. */
+  handleAddScreen: (placed: PlacedScreen) => void;
+  handleAddFurniture: (type: FurniturePlacement["type"], at?: { x: number; y: number }, variant?: FurnitureVariant) => void;
   /** Pieces already placed, as one step; the last is selected. `dropped`: put down by hand. */
   handleAddPieces: (pieces: readonly NewPiece[], dropped?: boolean) => void;
   handleAddPicture: (picture: NewPicture) => void;
@@ -80,24 +86,31 @@ export function useRoomMapObjects({
   }, [addedId]);
 
   const handleAddTv = useCallback(
-    (at?: { x: number; y: number }) => {
-      const newTv: TvAnchorPlacement = {
-        x: at?.x ?? widthMeters / 2 - TV_DEFAULT_FOOTPRINT.width / 2,
-        y: at?.y ?? 0.3,
-        width: TV_DEFAULT_FOOTPRINT.width,
-        height: TV_DEFAULT_FOOTPRINT.depth,
-      };
-      apply({ tvAnchor: newTv });
+    (at?: { x: number; y: number }, kind: ScreenKind = SCREEN_KINDS.TV) => {
+      const { width, depth } = SCREEN_FOOTPRINT[kind];
+      const newTv: TvAnchorPlacement = { x: at?.x ?? widthMeters / 2 - width / 2, y: at?.y ?? 0.3, width, height: depth };
+      // Said only where it would read as the other: over a desk a TV was drawn as a monitor.
+      const read = autoScreenKind({ ...config, tvAnchor: newTv });
+      apply({ tvAnchor: read === kind ? newTv : { ...newTv, screenKind: kind } });
       if (!at) setAddedId(TV_ANCHOR_OBJECT_ID);
       select(TV_ANCHOR_OBJECT_ID);
     },
-    [widthMeters, apply, select],
+    [widthMeters, config, apply, select],
+  );
+
+  const handleAddScreen = useCallback(
+    ({ screen, desk }: PlacedScreen) => {
+      apply({ tvAnchor: screen, ...(desk && { furniture: [...config.furniture, { ...desk, id: `furniture-${crypto.randomUUID()}` }] }) });
+      if (!config.tvAnchor) setAddedId(TV_ANCHOR_OBJECT_ID);
+      select(TV_ANCHOR_OBJECT_ID);
+    },
+    [config, apply, select],
   );
 
   const handleAddFurniture = useCallback(
-    (type: FurniturePlacement["type"], at?: { x: number; y: number }) => {
+    (type: FurniturePlacement["type"], at?: { x: number; y: number }, variant?: FurnitureVariant) => {
       const id = `furniture-${crypto.randomUUID()}`;
-      const size = FURNITURE_DEFAULT_SIZE[type];
+      const size = modelSize(type, variant);
       // The free place nearest the room's middle: a rug may go under furniture, so it keeps clear of
       // other rugs only; anything else keeps clear of every piece but the rugs, and of the TV.
       const rug = type === "rug";
@@ -119,6 +132,7 @@ export function useRoomMapObjects({
       const newItem: FurniturePlacement = {
         id,
         type,
+        ...(variant && { variant }),
         x,
         y,
         width: size.width,
@@ -263,6 +277,7 @@ export function useRoomMapObjects({
   return {
     addedId,
     handleAddTv,
+    handleAddScreen,
     handleAddFurniture,
     handleAddPieces,
     handleAddPicture,

@@ -454,6 +454,7 @@ export function RoomMapEditor({
   const {
     addedId,
     handleAddTv,
+    handleAddScreen,
     handleAddFurniture,
     handleAddPieces,
     handleAddPicture,
@@ -1451,6 +1452,7 @@ export function RoomMapEditor({
             onAddPieces: handleAddPieces,
             onAddPicture: handleAddPicture,
             onAddTv: handleAddTv,
+            onAddScreen: handleAddScreen,
             onSelectTv: handleTvSelect,
             onAddStrip: handleAddUsb,
             onAddImage: () => void handleAddImage(),

@@ -100,6 +100,19 @@ describe("useLibraryDrop", () => {
     expect(args.onAddFurniture).not.toHaveBeenCalled();
   });
 
+  it("puts a card of one model down as that, at its size and unturned", () => {
+    const { drop, args } = setup();
+    expect(drop.land({ kind: "furniture", type: "storage", variant: "bookshelf" }, ...planPoint(2, 1.5))).toBe(true);
+    expect(args.onAddFurniture).toHaveBeenCalledWith("storage", { x: expect.closeTo(1.55), y: expect.closeTo(1.34) }, "bookshelf");
+    expect(args.onAddPieces).not.toHaveBeenCalled();
+  });
+
+  it("puts a monitor down as a monitor", () => {
+    const { drop, args } = setup();
+    expect(drop.land({ kind: "monitor" }, ...planPoint(2, 1.5))).toBe(true);
+    expect(args.onAddTv).toHaveBeenCalledWith({ x: expect.closeTo(1.701), y: expect.closeTo(1.475) }, "monitor");
+  });
+
   it("drops nothing over the dock or anything else floating on the stage", () => {
     const { drop, args, ghost } = setup();
     expect(drop.hover({ kind: "furniture", type: "sofa" }, 600, 100)).toBe(false);

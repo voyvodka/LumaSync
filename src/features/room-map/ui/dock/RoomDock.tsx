@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 
-import type { FurnitureType, RoomMapConfig, ScreenKind } from "@/shared/contracts/roomMap";
+import type { FurnitureType, FurnitureVariant, RoomMapConfig, ScreenKind } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
 
 import { decorLightNames } from "../../model/decorLight";
@@ -11,6 +11,7 @@ import type { NewPiece } from "../../model/furnitureKinds";
 import { furnitureName } from "../../model/furnitureName";
 import { hueChannelName } from "../../model/hueChannelLabel";
 import type { LibraryDrop } from "../../model/libraryDrop";
+import type { PlacedScreen } from "../../model/placeAtWall";
 import { type InspectorTarget, resolveInspectorTarget } from "../../model/resolveInspectorTarget";
 import { screenName } from "../../model/screenName";
 import { type NewPicture, wallItemNames } from "../../model/wallItems";
@@ -46,10 +47,11 @@ export interface DockTemplates {
 export interface DockAdd {
   /** The screen the room has, as it is drawn; null without one. */
   screen: ScreenKind | null;
-  onAddFurniture: (type: FurnitureType) => void;
+  onAddFurniture: (type: FurnitureType, at?: undefined, variant?: FurnitureVariant) => void;
   onAddPieces: (pieces: readonly NewPiece[]) => void;
   onAddPicture: (picture: NewPicture) => void;
   onAddTv: () => void;
+  onAddScreen: (placed: PlacedScreen) => void;
   onSelectTv: () => void;
   onAddStrip: () => void;
   onAddImage: () => void;
@@ -427,8 +429,9 @@ export function RoomDock(props: RoomDockProps) {
             config={config}
             onAddPieces={(pieces, event) => fromDock(event, () => add.onAddPieces(pieces))}
             onAddPicture={(picture, event) => fromDock(event, () => add.onAddPicture(picture))}
-            onAddFurniture={(type, event) => fromDock(event, () => add.onAddFurniture(type))}
+            onAddFurniture={(type, event, variant) => fromDock(event, () => add.onAddFurniture(type, undefined, variant))}
             onAddTv={(event) => fromDock(event, add.onAddTv)}
+            onAddScreen={(placed, event) => fromDock(event, () => add.onAddScreen(placed))}
             onSelectTv={(event) => fromDock(event, add.onSelectTv)}
             onAddStrip={(event) => fromDock(event, add.onAddStrip)}
             onAddZone={(event) => fromDock(event, () => add.onAddZone(event.detail === 0))}

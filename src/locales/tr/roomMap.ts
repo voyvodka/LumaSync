@@ -36,6 +36,8 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     add: "{{name}} ekle",
     selectTv: "TV'yi seç",
     selectMonitor: "Monitörü seç",
+    makeTv: "TV yap",
+    makeMonitor: "Monitör yap",
     strip: "LED şerit",
     zone: "Bölge",
     addZone: "Hue bölgesi ekle",
