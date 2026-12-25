@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { FurnitureModel } from "@/features/room-view/model/furnitureModel";
@@ -8,6 +8,7 @@ import type { HeldShape } from "@/features/room-view/ui/RoomView3D";
 import type { FurniturePlacement, RoomMapConfig, TvAnchorPlacement } from "@/shared/contracts/roomMap";
 import { formatNumber } from "@/shared/lib/formatNumber";
 
+import { placeName } from "../../model/aboveLabels";
 import { type AboveMarks, BEHIND_PX, type StripMark, type WallMark } from "../../model/aboveMarks";
 import { furnitureObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID } from "../../model/objectId";
 import { atGap, type PieceGap, pieceGaps } from "../../model/pieceGaps";
@@ -16,7 +17,7 @@ import { coveredHalf, type PieceBox, roomBoxOf, slidInside } from "../../model/p
 import { LEAST_SIDE_M, leastSize, SIZE_STEP_M, sizedTo } from "../../model/pieceSizing";
 import { DecimalField } from "../DecimalField";
 import { SelectionFrame } from "../objects/SelectionFrame";
-import { SelectionLayerContext } from "../objects/selectionLayer";
+import { SelectionLayerContext, WordsFloorContext } from "../objects/selectionLayer";
 import { usePieceHandles } from "../objects/usePieceHandles";
 import overlay from "./AboveOverlay.module.css";
 import styles from "./AbovePicked.module.css";
@@ -53,7 +54,7 @@ export function AbovePicked(props: AbovePickedProps) {
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
   const ref = parseObjectId(selectedId);
   const furniture = ref?.kind === "furniture" ? config.furniture.find((f) => f.id === ref.furnitureId) : undefined;
-  const wall = [...marks.windows, ...marks.pictures].find((mark) => mark.id === selectedId);
+  const wall = [...marks.windows, ...marks.doors, ...marks.pictures].find((mark) => mark.id === selectedId);
   const strip = marks.strips.find((mark) => mark.id === selectedId);
   // In the hand it is on its way: its name goes along with it, but for one on a wall, which jumps from wall to wall.
   const by = held?.ids.includes(selectedId) ? held : null;
@@ -115,7 +116,8 @@ function Screen({ config, screen, name, by, hold, scale, onHold, onTvChange, onM
   });
   // A monitor is drawn at its desk's back, wherever on the desk it is stored.
   const off = hold ? hold.y - (screen.y + screen.height / 2) : 0;
-  const at = carried(box, by);
+  // Its desk may be turned: it faces the room as it did.
+  const at = carried(box, by && { ...by, dx: by.dx + (by.aside?.x ?? 0), dy: by.dy + (by.aside?.y ?? 0), turn: 0 });
   return (
     <>
       <SelectionFrame {...inPixels({ ...at, y: at.y + off }, scale)} label={`${name} · ${formatNumber(at.w, 2)} m`} editable={!plain && !screen.locked && !by} locked={screen.locked === true} zoom={1} {...sizing} />
@@ -133,13 +135,14 @@ const heldShape = (to: PieceBox, was: PieceBox, roomWidth: number, roomDepth: nu
 });
 
 const GAP_CHIP = { width: 52, height: 22 };
-/** Clear of the handles, which reach out of the piece, of the knob over it and of its name under it. */
-const CLEAR_PX = { side: 28, end: 32 };
+/** Clear of the handles, which reach out of the piece, of the knob over it and of its name; `inside`, of its own edge. */
+const CLEAR_PX = { side: 28, end: 32, named: 58, inside: 10 };
 
 function Gaps({ config, objectId, box, from, scale, still, onMove, nameOf }: { config: RoomMapConfig; objectId: string; box: PieceBox; from: { x: number; y: number }; scale: number; still: boolean } & Pick<AbovePickedProps, "onMove" | "nameOf">) {
   const { t } = useTranslation();
   const gaps = pieceGaps(config, objectId, box);
   const { hx, hy } = coveredHalf(box);
+  const floor = useContext(WordsFloorContext);
   const free = (gap: PieceGap) => {
     const across = gaps.find(({ side }) => side === { left: "right", right: "left", top: "bottom", bottom: "top" }[gap.side]);
     return gap.metres + (across?.metres ?? 0);
@@ -153,10 +156,16 @@ function Gaps({ config, objectId, box, from, scale, still, onMove, nameOf }: { c
         return { left: Math.min(left, cx - hx * scale - CLEAR_PX.side - GAP_CHIP.width), top };
       case "right":
         return { left: Math.max(left, cx + hx * scale + CLEAR_PX.side), top };
-      case "top":
-        return { left, top: Math.min(top, cy - hy * scale - CLEAR_PX.end - GAP_CHIP.height) };
-      case "bottom":
-        return { left, top: Math.max(top, cy + hy * scale + CLEAR_PX.end) };
+      case "top": {
+        const knob = objectId === TV_ANCHOR_OBJECT_ID ? null : { half: (box.h / 2) * scale, turn: box.r };
+        const { over } = placeName({ cy, halfY: hy * scale, knob }, floor);
+        return { left, top: Math.min(top, cy - hy * scale - (over ? CLEAR_PX.named : CLEAR_PX.end) - GAP_CHIP.height) };
+      }
+      case "bottom": {
+        const under = Math.max(top, cy + hy * scale + CLEAR_PX.end);
+        // With no room for it there it stands in the piece, at the edge it is measured from.
+        return { left, top: under + GAP_CHIP.height <= floor ? under : Math.max(cy + hy * scale - CLEAR_PX.inside - GAP_CHIP.height, cy - GAP_CHIP.height / 2) };
+      }
     }
   };
   return (
@@ -172,7 +181,7 @@ function Gaps({ config, objectId, box, from, scale, still, onMove, nameOf }: { c
       {gaps.map((gap) => {
         const label = gap.to === null ? t("roomMap:above.toWall") : t("roomMap:above.toPiece", { name: nameOf(gap.to) });
         return (
-          <span key={gap.side} className={styles.gap} data-gap={gap.side} style={{ ...chip(gap), width: GAP_CHIP.width, height: GAP_CHIP.height }}>
+          <span key={gap.side} className={styles.gap} data-gap={gap.side} data-still={still || undefined} data-reach={still ? undefined : "field"} style={{ ...chip(gap), width: GAP_CHIP.width, height: GAP_CHIP.height }}>
             {still ? (
               <span className={styles.gapStill}>{`${formatNumber(gap.metres, 2)} m`}</span>
             ) : (

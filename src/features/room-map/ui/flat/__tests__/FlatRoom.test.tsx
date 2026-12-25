@@ -117,6 +117,24 @@ describe("FlatRoom — a drag", () => {
     expect(frame!.held).toBeNull();
   });
 
+  // A box begun by the wall carried the window off to another one.
+  it("draws a box from the floor before a window until that is picked, and carries the window from there after", () => {
+    config = { ...config, furniture: [], structures: [{ id: "w", kind: "window", x: 2, y: 0, width: 1.2, sillMeters: 0.9, heightMeters: 1.2 }] };
+    const first = open();
+    hand.drag([1.8, 0.13], [4.5, 3]);
+    expect(first.props.onMovePiece).not.toHaveBeenCalled();
+    expect(first.props.onPick).not.toHaveBeenCalled();
+    expect(first.props.onBox).toHaveBeenCalledOnce();
+    hand.press(1.8, 0.13);
+    expect(first.props.onPick).toHaveBeenLastCalledWith("window-w", false);
+    hand.drag([1.8, -0.05], [2.8, -0.05]);
+    expect(first.props.onMovePiece).toHaveBeenLastCalledWith("window-w", expect.closeTo(0.5), expect.closeTo(-2), 0, []);
+    first.unmount();
+    const picked = open({ selectedId: "window-w" });
+    hand.drag([1.8, 0.13], [2.8, 0.13]);
+    expect(picked.props.onMovePiece).toHaveBeenLastCalledWith("window-w", expect.closeTo(0.5), expect.closeTo(-2), 0, []);
+  });
+
   it("puts it back on Escape and writes nothing", () => {
     const { props } = open();
     hand.drag([1.5, 2.5], [2.5, 3], { up: false });
@@ -144,6 +162,27 @@ describe("FlatRoom — a drag", () => {
     hand.drag([1.5, 2.5], [3.46, 2.81], { up: false, altKey: false });
     expect(frame!.held!.dx).toBeCloseTo(1.96);
     act(() => __resetPreferencesForTests());
+  });
+
+  it("holds on to what it met a little further than it takes to meet it", () => {
+    config = { ...config, furniture: [SOFA, { ...SOFA, id: "chair", x: 3, y: 0.5 }] };
+    open();
+    hand.drag([1.5, 2.5], [3.46, 2.81], { up: false, altKey: false });
+    // 8 cm off is past the 10 px it was caught within and inside the 14 px it is let go at.
+    fireEvent.pointerMove(picture(), { ...hand.at(3.42, 2.81), altKey: false });
+    expect(frame!.held!.dx).toBeCloseTo(2);
+    fireEvent.pointerMove(picture(), { ...hand.at(3.38, 2.81), altKey: false });
+    expect(frame!.held!.dx).toBeCloseTo(1.88);
+  });
+
+  it("takes a group no further than the first of it to meet a wall, and meets none of its own", () => {
+    config = { ...config, furniture: [SOFA, { ...SOFA, id: "chair", x: 3.34, y: 0.5, width: 0.3 }] };
+    open({ group: new Map([["furniture-sofa", true], ["furniture-chair", true]]) });
+    hand.drag([1.5, 2.5], [2.8, 2.5], { up: false, altKey: false });
+    // Beside where the chair stood, which goes along.
+    expect(frame!.held!.dx).toBeCloseTo(1.3);
+    fireEvent.pointerMove(picture(), { ...hand.at(3.4, 2.5), altKey: true });
+    expect(frame!.held!.dx).toBeCloseTo(1.36);
   });
 
   it("leaves what may not go where it is", () => {

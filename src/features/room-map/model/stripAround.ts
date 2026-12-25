@@ -8,6 +8,7 @@ import {
   MAX_STRIP_CORNERS,
   resolveDeskStyle,
   resolveFurnitureTop,
+  resolveRoomFootprint,
   resolveStripWrap,
   type RoomCorner,
   type RoomMapConfig,
@@ -19,6 +20,7 @@ import {
 import { resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 import { clamp } from "@/shared/lib/math";
 
+import { backlightOf } from "./backlight";
 import { insideRoom } from "./roomFootprint";
 import { anchorWallItem, DOOR_CASING_M } from "./roomStructures";
 import { ceilingOf, drawnStripPath, withHeights } from "./stripPath";
@@ -41,6 +43,8 @@ const MOST_BOARDS = MAX_STRIP_CORNERS / 2 + 1;
 /** A strip and a piece this alike lie as one. */
 const SAME_M = 0.005;
 const SAMPLE_M = 0.05;
+/** A strip this near an edge all its length is laid along it. */
+const LAID_M = 0.05;
 
 type Local = readonly [x: number, y: number];
 
@@ -145,16 +149,23 @@ const inBox = (item: FurniturePlacement, p: RoomCorner): boolean => {
   return Math.abs(dx * Math.cos(a) + dy * Math.sin(a)) <= item.width / 2 && Math.abs(dy * Math.cos(a) - dx * Math.sin(a)) <= item.height / 2;
 };
 
-/** How far the strip lies from the run on the plan: at its nearest, none over the piece itself, and over its
- *  whole length. */
-function awayFrom(strip: UsbStripPlacement, run: readonly RoomCorner[], item?: FurniturePlacement): { least: number; mean: number } {
+/** The strip's run on the plan, a point every `SAMPLE_M`. */
+function samplesOf(strip: UsbStripPlacement): RoomCorner[] {
   const points = stripPoints(strip);
-  const samples = points.slice(1).flatMap((b, i) => {
+  return points.slice(1).flatMap((b, i) => {
     const a = points[i]!;
     const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / SAMPLE_M));
     return Array.from({ length: steps + 1 }, (_, k) => ({ x: a.x + ((b.x - a.x) * k) / steps, y: a.y + ((b.y - a.y) * k) / steps }));
   });
-  const distances = samples.map((p) => Math.min(...run.slice(1).map((b, i) => apart(p, run[i]!, b))));
+}
+
+const fromRun = (p: RoomCorner, run: readonly RoomCorner[]): number => Math.min(...run.slice(1).map((b, i) => apart(p, run[i]!, b)));
+
+/** How far the strip lies from the run on the plan: at its nearest, none over the piece itself, and over its
+ *  whole length. */
+function awayFrom(strip: UsbStripPlacement, run: readonly RoomCorner[], item?: FurniturePlacement): { least: number; mean: number } {
+  const samples = samplesOf(strip);
+  const distances = samples.map((p) => fromRun(p, run));
   return { least: item && samples.some((p) => inBox(item, p)) ? 0 : Math.min(...distances), mean: distances.reduce((sum, d) => sum + d, 0) / distances.length };
 }
 
@@ -202,4 +213,27 @@ export function stripAround<T extends UsbStripPlacement>(strip: T, config: RoomM
   const from = (way: StripPoint[]) => Math.hypot(way[0]!.x - now[0]!.x, way[0]!.y - now[0]!.y, way[0]!.z - now[0]!.z);
   const [one, other] = best.ways;
   return { kind: best.kind, strip: laid(strip, from(other) < from(one) - SAME_M ? other : one), fromOther };
+}
+
+/** All round a desk's top, by its sides and back too. */
+function deskEdge(item: FurniturePlacement): RoomCorner[] {
+  const [hw, hd] = [item.width / 2, item.height / 2];
+  const front = deskFrontLine(item.width, item.height, deskPlan(item.width, item.height, resolveDeskStyle(item)?.shape));
+  return [...front, [hw, -hd] as const, [-hw, -hd] as const, front[0]!].map((p) => placed(item, p, 0));
+}
+
+/**
+ * The desk a strip is laid along, round it or by one edge, and so goes with: near the edge all its length, and no
+ * higher than the top. None for one that has another place to keep: the screen's light, one round a pole or along a
+ * wall of the room, and one that lies along two desks.
+ */
+export function deskLaidAlong(strip: UsbStripPlacement, config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>): FurniturePlacement | null {
+  if (resolveStripWrap(strip) || backlightOf(config)?.strip === strip) return null;
+  const samples = samplesOf(strip);
+  const along = (run: readonly RoomCorner[]) => samples.every((p) => fromRun(p, run) <= LAID_M);
+  const corners = resolveRoomFootprint(config);
+  if (along([...corners, corners[0]!])) return null;
+  const high = Math.max(...drawnStripPath(config, strip).map((p) => p.z));
+  const desks = config.furniture.filter((item) => models.get(item.id)?.kind === "desk" && high <= (resolveFurnitureTop(item) ?? DESK_TOP) + LAID_M && along(deskEdge(item)));
+  return desks.length === 1 ? desks[0]! : null;
 }

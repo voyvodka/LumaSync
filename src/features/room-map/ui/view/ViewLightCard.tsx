@@ -7,7 +7,7 @@ import { IconHouseLight, IconLed, IconTv } from "@/shared/ui/icons";
 
 import type { ViewLight } from "../../model/viewLights";
 import { TYPE_DOT_COLOR } from "../../model/zoneColor";
-import type { LightNow } from "../../state/useUsbStripStatus";
+import { awayWordOf, type LightNow } from "../../state/useUsbStripStatus";
 import type { Card } from "../dock/card";
 import { driveMain } from "../dock/cardFields";
 import { IconMark, Identity, MainButton } from "../dock/CardParts";
@@ -43,8 +43,8 @@ export function ViewLightCard({ light, now, level, blink, onBack, onEdit, drive 
   /** `null` until the lights are read. */
   const standing = (): string | null => {
     if (now?.status === "unknown") return null;
-    if (now?.status === "unlinked") return t("roomMap:inspector.usbNoPort");
-    if (now?.status === "disconnected") return now.word ? t(now.word) : t("roomMap:inspector.usbConnectionDisconnected");
+    const away = now && awayWordOf(now);
+    if (away) return t(away);
     if (level === null) return t("roomMap:view.hover.off");
     return now?.word ? t(now.word) : t("roomMap:view.hover.on", { percent: Math.round(level * 100) });
   };
@@ -57,7 +57,7 @@ export function ViewLightCard({ light, now, level, blink, onBack, onEdit, drive 
     // What stops it comes first, since a narrow card cuts the line's end.
     return {
       text: [standing(), light.kind === "usb" ? now?.port : facts].filter(Boolean).join(" · "),
-      tone: now === undefined || now.status === "unknown" ? undefined : now.status === "connected" ? "live" : "idle",
+      tone: now === undefined || now.status === "unknown" ? undefined : now.away ? "idle" : "live",
     };
   };
 

@@ -56,6 +56,18 @@ describe("liftPiece", () => {
     expect(riderPivot.rotation.y).toBe(0);
   });
 
+  it("sets a rider that does not turn aside, as far as that turn asks", () => {
+    const scene = new Scene();
+    const rider: Liftable = { spans: [], extras: [new Mesh()], pivot: { x: 1, z: -2 } };
+    const lifted = liftPiece(scene, { spans: [], extras: [], pivot: { x: 0, z: 0 } }, new Map([["tv", rider]]), (turned) => ({ x: turned, y: 1 }));
+    lifted.moveTo(0.5, 0.25);
+    expect(lifted.aside()).toEqual({ x: 0, y: 1 });
+    lifted.turnTo(0.5);
+    const riderPivot = rider.extras[0]!.parent!.parent!.parent!;
+    expect([riderPivot.position.x, riderPivot.position.z]).toEqual([2, -0.75]);
+    expect(lifted.aside()).toEqual({ x: 0.5, y: 1 });
+  });
+
   it("reshapes a piece about a height: across and up from its centre there, then raised", () => {
     const scene = new Scene();
     const point = new Mesh();

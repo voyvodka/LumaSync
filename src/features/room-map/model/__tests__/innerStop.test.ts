@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_ROOM_MAP, type FurniturePlacement, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, type FurniturePlacement, resolveRoomFootprint, type RoomMapConfig, stripPoints, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { carriedTo, landCarried } from "../carryLanding";
 import { furnitureEdited } from "../deskEdit";
-import { pieceStopped, pointStopped, stripStopped } from "../innerStop";
+import { pieceStopped, pointStopped, stripPointStopped, stripStopped } from "../innerStop";
+import { boxInside, runInside } from "../insideWalls";
+import { boxAround } from "../roomGroups";
 import { type NudgeDirection, roomObjectAdapter } from "../roomObjectKinds";
+import { stepPoint } from "../stripPath";
 import { parseObjectId } from "../objectId";
 import { buildFootprint } from "../roomFootprint";
 
@@ -47,6 +50,53 @@ describe("one piece at an inner wall", () => {
     const strip: UsbStripPlacement = { stripId: "u", startX: 0.5, startY: 1, endX: 2.5, endY: 1, ledCount: 60 };
     expect(stripStopped(strip, { ...strip, startX: 2, endX: 4 }, room)).toMatchObject({ startX: 1, endX: 3 });
     expect(pointStopped({ x: 2.5, y: 1 }, { x: 9, y: 1 }, room)).toEqual({ x: 3, y: 1 });
+  });
+});
+
+describe("a strip's own point at an inner wall", () => {
+  const strip: UsbStripPlacement = { stripId: "u", startX: 0.5, startY: 1, endX: 2.5, endY: 1, ledCount: 60 };
+
+  it("stops there, by a drag and by an arrow", () => {
+    expect(stripPointStopped(strip, 1, { x: 4, y: 1.2 }, room)).toEqual({ x: 3, y: 1.2 });
+    let stepped = strip;
+    for (let i = 0; i < 15; i++) stepped = stepPoint(stepped, 1, 0.1, 0, room);
+    expect(stepped).toMatchObject({ startX: 0.5, endX: 3, endY: 1 });
+  });
+
+  it("goes no further than its tape reaches it round the corner", () => {
+    // Free floor, but the run there from the other end goes through the corner.
+    const at = stripPointStopped(strip, 1, { x: 4.5, y: 2.2 }, room);
+    expect(at.x).toBeGreaterThan(2.5);
+    expect(at.x).toBeLessThan(4.5);
+    const seen = { x: 4.5, y: 3.5 };
+    expect(stripPointStopped(strip, 1, seen, room)).toEqual(seen);
+  });
+
+  it("moves one that lies past the wall already as it is asked", () => {
+    const out = { ...strip, endX: 4 };
+    expect(stripPointStopped(out, 1, { x: 4.4, y: 1.5 }, room)).toEqual({ x: 4.4, y: 1.5 });
+  });
+});
+
+describe("a copy beside an inner wall", () => {
+  const copyOf = (map: RoomMapConfig, id: string) => ({ ...map, ...roomObjectAdapter(parseObjectId(id)!).duplicate!(map, parseObjectId(id)!, 0.2)!.patch });
+
+  it("stands on the floor, off its original", () => {
+    for (const at of [{ x: 1.95, y: 0.5 }, { x: 1.95, y: 0 }, { x: 3.2, y: 2.05 }]) {
+      const map = { ...room, furniture: [{ ...sofa, ...at }] };
+      const copy = copyOf(map, "furniture-s").furniture[1]!;
+      expect(boxInside(boxAround(copy), resolveRoomFootprint(room))).toBe(true);
+      expect(Math.hypot(copy.x - at.x, copy.y - at.y)).toBeGreaterThan(0.1);
+    }
+  });
+
+  it("lies there too for a strip along the wall, and for one round a pole", () => {
+    const along: UsbStripPlacement = { stripId: "u", startX: 2.99, startY: 0.3, endX: 2.99, endY: 1.6, ledCount: 60 };
+    const copy = copyOf({ ...room, usbStrips: [along] }, "usb-u").usbStrips[1]!;
+    expect(runInside(stripPoints(copy), resolveRoomFootprint(room))).toBe(true);
+    const pole: UsbStripPlacement = { stripId: "u", startX: 2.8, startY: 1, endX: 2.8, endY: 1, ledCount: 60, ledsPerMeter: 60, wrap: { diameterMeters: 0.1, turns: 3 } };
+    const round = copyOf({ ...room, usbStrips: [pole] }, "usb-u").usbStrips[1]!;
+    expect(round.startX).toBeLessThanOrEqual(2.95);
   });
 });
 

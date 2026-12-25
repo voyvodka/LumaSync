@@ -25,7 +25,7 @@ describe("buildObjectList", () => {
     expect(buildObjectList(configWith({}), t)).toEqual([]);
   });
 
-  it("orders rows images → tv → furniture → usb → house lights → windows → hue", () => {
+  it("orders rows images → tv → furniture → usb → house lights → windows and doors → hue", () => {
     const rows = buildObjectList(
       configWith({
         imageLayers: [{ id: "i1", path: "/tmp/plan.png", label: "Plan", offsetX: 0, offsetY: 0, scale: 1 }],
@@ -37,17 +37,19 @@ describe("buildObjectList", () => {
           { id: "l1", kind: "light", x: 1, y: 1, fixture: "spot" },
           { id: "w1", kind: "window", x: 0, y: 2, width: 1, sillMeters: 0.9, heightMeters: 1.2 },
           { id: "w2", kind: "window", x: 3, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 },
+          { id: "d1", kind: "door", x: 5, y: 2, width: 0.9, heightMeters: 2, hinge: "left", swing: "in" },
         ],
       }),
       t,
     );
 
-    expect(rows.map((r) => r.type)).toEqual(["image", "tv", "furniture", "usb", "decor", "window", "window", "hue"]);
+    expect(rows.map((r) => r.type)).toEqual(["image", "tv", "furniture", "usb", "decor", "window", "window", "door", "hue"]);
     expect(rows.filter((r) => r.type === "window").map((r) => [r.id, r.label])).toEqual([
       ["window-w1", "roomMap:wallItem.window"],
       ["window-w2", "roomMap:wallItem.window 2"],
     ]);
     expect(rows.find((r) => r.type === "decor")?.id).toBe("decor-l1");
+    expect(rows.find((r) => r.type === "door")).toMatchObject({ id: "door-d1", label: "roomMap:wallItem.door" });
   });
 
   it("calls the screen a monitor where it is drawn as one, picked or standing on a desk", () => {
