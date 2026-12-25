@@ -146,6 +146,27 @@ describe("FlatRoom — a drag", () => {
     act(() => __resetPreferencesForTests());
   });
 
+  it("holds on to what it met a little further than it takes to meet it", () => {
+    config = { ...config, furniture: [SOFA, { ...SOFA, id: "chair", x: 3, y: 0.5 }] };
+    open();
+    hand.drag([1.5, 2.5], [3.46, 2.81], { up: false, altKey: false });
+    // 8 cm off is past the 10 px it was caught within and inside the 14 px it is let go at.
+    fireEvent.pointerMove(picture(), { ...hand.at(3.42, 2.81), altKey: false });
+    expect(frame!.held!.dx).toBeCloseTo(2);
+    fireEvent.pointerMove(picture(), { ...hand.at(3.38, 2.81), altKey: false });
+    expect(frame!.held!.dx).toBeCloseTo(1.88);
+  });
+
+  it("takes a group no further than the first of it to meet a wall, and meets none of its own", () => {
+    config = { ...config, furniture: [SOFA, { ...SOFA, id: "chair", x: 3.34, y: 0.5, width: 0.3 }] };
+    open({ group: new Map([["furniture-sofa", true], ["furniture-chair", true]]) });
+    hand.drag([1.5, 2.5], [2.8, 2.5], { up: false, altKey: false });
+    // Beside where the chair stood, which goes along.
+    expect(frame!.held!.dx).toBeCloseTo(1.3);
+    fireEvent.pointerMove(picture(), { ...hand.at(3.4, 2.5), altKey: true });
+    expect(frame!.held!.dx).toBeCloseTo(1.36);
+  });
+
   it("leaves what may not go where it is", () => {
     const { props } = open({ canCarry: () => false });
     hand.drag([1.5, 2.5], [2.5, 3]);

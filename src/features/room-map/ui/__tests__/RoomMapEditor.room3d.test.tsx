@@ -938,6 +938,20 @@ describe("RoomMapEditor from straight above", () => {
     expect(room.props!.onAim!({ x: 1, y: 1 }, 100)).toBeNull();
   });
 
+  it("marks every light and strip of a group, not the one picked last alone", async () => {
+    const light = (channelIndex: number, x: number) => ({ channelIndex, channelId: channelIndex, entertainmentAreaId: "area", x, y: 0, z: 0 });
+    const strip = (stripId: string, y: number) => ({ stripId, startX: 1, startY: y, endX: 3, endY: y, ledCount: 60, mountHeightMeters: 0.5 });
+    await from({ hueChannels: [light(0, -0.5), light(1, 0), light(2, 0.5)], usbStrips: [strip("a", 3), strip("b", 3.5)] });
+    act(() => room.props!.onPick?.(hueChannelObjectId(0)));
+    for (const id of [hueChannelObjectId(1), "usb-a"]) act(() => room.props!.onPick?.(id, true));
+    const picked = (id: string) => {
+      const mark = document.querySelector(`[data-above="${id}"]:not([data-ring])`)!;
+      return mark.hasAttribute("data-picked") || mark.querySelector('path[stroke-width="10"]') !== null;
+    };
+    expect([0, 1, 2].map((i) => picked(hueChannelObjectId(i)))).toEqual([true, true, false]);
+    expect(["usb-a", "usb-b"].map(picked)).toEqual([true, false]);
+  });
+
   it("sizes the picked piece in the room as its handle goes, in one step to undo", async () => {
     const root = await from({ furniture: [SOFA] });
     act(() => room.props!.onPick?.(SOFA_ID));

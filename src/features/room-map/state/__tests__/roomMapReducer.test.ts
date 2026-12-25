@@ -54,6 +54,18 @@ describe("roomMapReducer — apply", () => {
     expect(s.config.furniture[0]?.x).toBe(3);
   });
 
+  // A piece saved with no angle, turned out and back by its field, stands at 0° as it did.
+  it("leaves nothing to undo of an angle dragged out and back to none", () => {
+    const angle = (rotation: number, continued: boolean): RoomMapAction => ({
+      type: "apply",
+      patch: (cfg) => ({ furniture: cfg.furniture.map((f) => ({ ...f, rotation })) }),
+      gesture: { key: "furniture:sofa", at: 0, continued },
+    });
+    expect(run(loaded(), angle(15, false)).past).toHaveLength(1);
+    expect(run(loaded(), angle(15, false), angle(0, true)).past).toHaveLength(0);
+    expect(run(loaded(), angle(15, false), angle(1, true)).past).toHaveLength(1);
+  });
+
   // An arrow held against a wall left an undo step that did nothing, and a save.
   it("takes an edit that changes nothing as no edit at all", () => {
     const before = loaded();

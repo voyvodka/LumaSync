@@ -361,6 +361,22 @@ describe("AbovePicked", () => {
     expect(onFurnitureChange.mock.calls).toEqual([[{ ...SOFA, width: 1.5 }]]);
   });
 
+  it("turns it about where its middle was as the knob was taken, and has what stands on it go round, not as it is sized", () => {
+    pick();
+    const frame = screen.getByTestId("selection-frame");
+    const knob = screen.getByTestId("frame-rotate");
+    frame.getBoundingClientRect = () => new DOMRect(200, 200, 100, 100);
+    fireEvent.pointerDown(knob, { button: 0, clientX: 250, clientY: 180, pointerId: 1 });
+    // Beside a wall it slides off it as it turns, and its middle with it.
+    frame.getBoundingClientRect = () => new DOMRect(320, 200, 100, 100);
+    fireEvent.pointerMove(knob, { clientX: 350, clientY: 250, pointerId: 1 });
+    expect(onHold).toHaveBeenLastCalledWith("furniture-sofa", expect.objectContaining({ turn: expect.closeTo(Math.PI / 2), rides: true }));
+    fireEvent.pointerUp(knob, { clientX: 350, clientY: 250, pointerId: 1 });
+    expect(onFurnitureChange).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ rotation: 90 }));
+    drag(screen.getByTestId("frame-handle-e"), 30, 0, false);
+    expect(onHold.mock.lastCall![1]).not.toHaveProperty("rides");
+  });
+
   it("gives a locked piece neither handles nor fields, only what there is to read", () => {
     pick({ furniture: [{ ...SOFA, locked: true }] });
     expect(screen.queryByTestId("frame-handle-e")).toBeNull();

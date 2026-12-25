@@ -150,8 +150,8 @@ export function FlatRoom(props: FlatRoomProps) {
   const carry = (p: Press, at: RoomCorner, free: boolean) => {
     const id = p.id!;
     const movers = group?.has(id) ? new Set([...group].flatMap(([member, moves]) => (moves ? [member] : []))) : new Set([id]);
-    const riders = heldRef.current?.riders ?? ridersOf(config, movers, models);
-    const ids = heldRef.current?.ids ?? new Set([...movers, ...riders]);
+    const riders = ridersOf(config, movers, models);
+    const ids = new Set([...movers, ...riders]);
     const raw = { dx: at.x - p.at.x, dy: at.y - p.at.y };
     const met = free || !snaps ? { ...raw, guides: [], hold: {} } : metOnTheWay(config, id, raw, { scale: view!.scale, grid: gridStep, hold: guide.current, own: ids });
     guide.current = met.hold;
