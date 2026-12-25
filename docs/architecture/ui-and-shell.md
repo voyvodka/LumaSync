@@ -45,6 +45,9 @@ plain data, `items.rs` holds the native items, `texts.rs` the words.
   its own. The name of a colour and which scene is the running one are worked out in both languages, and a
   parity file holds each pair together (`colourName.parity.json`, `activeScene.parity.json`).
 - *The icon says the mode and the brightness on hover*, on Windows and macOS.
+- *Under the light of an app* the brackets still name the user's own colour and effect, which a press brings, the
+  percent and the ticked scene are the run's, and the status line says that it is for the open app
+  ([`app-light.md`](app-light.md), "The page").
 - *"Show LEDs on Screen" is ticked by the preview session* (`follow_preview`, from `emit_session`), and a press
   turns the preview off or on in Rust, by what its tick said. It is grey without a light, which the saved
   settings answer until the page does, and never while it is on. The session hands its state over with its own
@@ -227,6 +230,8 @@ its own copy before, and going from Devices to Settings moved the column 32 px s
 5 px up. In a `SettingRow` the name, the value and the control's words sit on one baseline although
 their sizes differ (13, 12.5 and 12 px): font metrics round to whole pixels, so centring alone put
 the name a pixel above the rest at 100 %. A control with another type size needs the same care.
+A page's own ⓘ stands beside its title (`hintKey` in `settingsRegistry.ts`). A value picked from a list is a
+`ValueList` (`shared/ui/`), a strip's colour order and an app's light alike.
 On a page with values (`.rows`) the name has a 148 px column, so the values start on one line. A value
 too long for the row is cut and says the whole of itself on hover; it is cut before the device's
 state or its buttons are, and only past an address's width does the name's column give way.

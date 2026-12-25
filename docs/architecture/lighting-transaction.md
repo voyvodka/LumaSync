@@ -742,7 +742,9 @@ ends is in [`app-light.md`](app-light.md)). It is a mode like any other to the h
 to nothing else: what the user had is kept in memory (`Before`: the mode, every look with the brightness, a
 scene's level and what rests, and a launch that still waited), and the retune store and the intent hold the
 app's in its place. Unlike a picture it is published, since the windows show what runs. It raises no
-`lastOutcome`; the rule hears why it did not start in the words a choice would have (`NotStarted`).
+`lastOutcome`; the rule hears why it did not start in the words a choice would have (`NotStarted`), also where
+nothing was asked of the lights (`NoOutput`). `forApp` in the snapshot says that what runs is an app's, compared
+by the kind that runs (`shows_for_app`): a lock, a quit or a lost strip leaves the run held and the lights off.
 
 - *Nothing of it is saved.* Not when it starts, not when it is dimmed: `persist_running_choice` returns while
   one runs, and a drag from just before it is written first. Brightness, look and response changed under it go
