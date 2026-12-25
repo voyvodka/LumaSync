@@ -8,7 +8,7 @@ const english = flattenTexts({
 const from = Object.fromEntries([...english].map(([key, text]) => [key, fingerprint(text)]));
 const read = (language, lights, translatedFrom = from) => readAddedLanguage(language, english, flattenTexts({ lights }), translatedFrom);
 
-const FRENCH = { title: "Lumières", lit: "{{name}} est <b>allumé</b>", share: "{{percent}}\u00a0%", count_one: "1 lumière", count_other: "{{count}} lumières" };
+const FRENCH = { title: "Lumières", lit: "{{name}} est <b>allumé</b>", share: "{{percent}}\u00a0%", count_one: "{{count}} lumière", count_other: "{{count}} lumières" };
 
 describe("a language beside English and Turkish", () => {
   it("has nothing to say about a complete one", () => {
@@ -36,5 +36,12 @@ describe("a language beside English and Turkish", () => {
   ])("calls %s wrong", (_name, change, said) => {
     const { problems } = read("fr", { ...FRENCH, ...change });
     expect(problems).toEqual([expect.stringContaining(said)]);
+  });
+
+  it("lets a form leave its number out only where it counts nothing but that number", () => {
+    // French counts none as one, so a typed 1 would stand for 0 as well.
+    expect(read("fr", { ...FRENCH, count_one: "1 lumière" }).problems).toEqual([expect.stringContaining("lights:count_one holds other placeholders")]);
+    expect(read("de", { ...FRENCH, count_one: "1 Licht" }).problems).toEqual([]);
+    expect(read("de", { ...FRENCH, count_other: "Lichter" }).problems).toEqual([expect.stringContaining("lights:count_other holds other placeholders")]);
   });
 });
