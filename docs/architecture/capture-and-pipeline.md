@@ -15,7 +15,7 @@ Code comments that name this file mean one of these headings; it is here or on t
 | Page | Headings |
 |---|---|
 | [`capture-source.md`](capture-source.md) — which display, starting, losing it | Capture is per-platform and native · Frames are downscaled before analysis · `macos-private-api` · The preview keeps its own windows out of the capture · The macOS screen-recording permission · The display list · The chosen display is a monitor, not a name · A missing display · Displays are looked at when the system says they changed · One source per worker · A capture comes back by itself · A display in HDR is captured in floating point · A black picture is said, once · A push source that dies · Windows' capture-control `Drop` · The yellow frame · A setting this Windows refuses is left out · The pointer · Capture failures, the stall notice and the capture-rate history in telemetry |
-| [`picture-quality.md`](picture-quality.md) — pixels to colours | One frame, a stage per strip · Every sampler crops the same black borders · A display in HDR reads as the same desktop without it · What a light samples is a mean of light · Text is not light · Strip geometry is one answer · Smoothing is time-based · A strip is given its light ahead by one packet · A screen that shows its picture late · One colour pipeline (tint, dark areas) · One rounding, at the end · Effects (drawn at each light; "A few lamps are never all dark") · Test patterns are synthetic frames · Scene-adaptive stage · Judging the picture |
+| [`picture-quality.md`](picture-quality.md) — pixels to colours | One frame, a stage per light · Every sampler crops the same black borders · A display in HDR reads as the same desktop without it · What a light samples is a mean of light · Text is not light · Strip geometry is one answer · Smoothing is time-based · A strip is given its light ahead by one packet · A screen that shows its picture late · One colour pipeline (tint, dark areas) · One rounding, at the end · Effects (drawn at each light; "A few lamps are never all dark") · Test patterns are synthetic frames · Scene-adaptive stage · Judging the picture |
 | [`output-timing.md`](output-timing.md) — when each output is sent to | Each captured frame is analysed once · Every output has its own beat · A new picture goes to WLED ahead of the beat · When and what are two files · What the worker reads wakes it · A still screen is sent twice a second · A strip is sent on its beat · Capture rate follows the output plan · Windows makes the picture small on the graphics card · A small pixel is the light of four · The latency scene · The threads that send run ahead of a busy processor |
 | This page | One capture worker drives every configured output · Measuring the frame budget · starting, retuning and stopping the worker |
 
@@ -70,6 +70,11 @@ rustc 1.94 strips proc-macro dylibs in a way macOS 27's dyld rejects ("mis-align
 pool"), and 1.98.1 no longer does. `rust-toolchain.toml` pins a newer one (1.100.1), so something is
 overriding the pin: `rustup show active-toolchain` names it.
 `CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP=none` also works around it.
+The report ends with ten lights at once, 880 zones: four strips and six lights that have their places on
+the screen. A picture takes 214 µs on the same Ryzen, 1.3 % of a 60 Hz frame, and a step between two 3.5
+(the best medians of twelve runs on a machine that was also building). The four strips are 123 of it and the
+walls of 128 and 64 zones 71. Those two took 352, and the picture 497, while the scene stage related each of
+their zones to every other. One wall of 600 zones takes 172.
 The bench (`testing-and-verification.md`) times the whole loop around the pipeline and compares two
 builds; this report is the one that splits the step into its stages.
 It is a plain test, not `criterion`: the
@@ -82,7 +87,9 @@ through one seam, `WorkerTime`, so `lighting_mode/send_timing_tests.rs` runs the
 screen brings frames and how late each wake is, and the test counts the sends of every output and how
 old a frame is when it leaves. Rules tested alone, on a clock whose every wake is on time, say nothing
 about a loop: a test of the send gate passed while the loop around it lost a third of its sends. A new
-wait or clock read in the loop goes through the seam, or the runs stop being repeatable. Three ignored
+wait or clock read in the loop goes through the seam, or the runs stop being repeatable. What each output
+is sent, and when, is kept as files beside them ([`testing-and-verification.md`](testing-and-verification.md),
+"The recording of what the lights are sent"). Three ignored
 reports print tables: `cut_lag_report`, how long a cut takes to show on a strip under each preset,
 `send_timing_report` over strip lengths and pictures, both on the test's clock, and
 `real_clock_send_report` on the machine's own, with a socket that counts what a WLED device would get

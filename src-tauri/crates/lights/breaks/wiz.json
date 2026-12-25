@@ -1,0 +1,100 @@
+[
+  {
+    "rule": "a refusal while it streams is told",
+    "file": "src/drivers/wiz.rs",
+    "find": "Some(Err(trouble)) => return News::Trouble(trouble),",
+    "put": "Some(Err(_)) => return News::Noise,",
+    "test": "wiz"
+  },
+  {
+    "rule": "the firmware that hangs never gets an off",
+    "file": "src/drivers/wiz.rs",
+    "find": "== HANGS_AFTER_OFF",
+    "put": "== \"0\"",
+    "test": "wiz"
+  },
+  {
+    "rule": "a socket gets no order",
+    "file": "src/drivers/wiz.rs",
+    "find": "if !has_colour(&system, &pilot) {",
+    "put": "if system.is_null() && !has_colour(&system, &pilot) {",
+    "test": "wiz"
+  },
+  {
+    "rule": "the light after a power cut is no person",
+    "file": "src/drivers/wiz.rs",
+    "find": "&& !away {",
+    "put": "&& (away || !away) {",
+    "test": "wiz"
+  },
+  {
+    "rule": "an Off is read back",
+    "file": "src/drivers/wiz.rs",
+    "find": "(pilot[\"state\"] == false).then_some(())",
+    "put": "Some(drop(pilot))",
+    "test": "wiz"
+  },
+  {
+    "rule": "what it reports as zero is not sent back",
+    "file": "src/drivers/wiz.rs",
+    "find": "&[\"r\", \"g\", \"b\", \"c\", \"w\"]",
+    "put": "&[\"r\", \"g\", \"b\", \"c\", \"w\", \"temp\"]",
+    "test": "wiz"
+  },
+  {
+    "rule": "a bulb that is off is switched on by name",
+    "file": "src/drivers/wiz.rs",
+    "find": "dark[\"state\"] = json!(true);",
+    "put": "dark[\"speed\"] = json!(100);",
+    "test": "wiz"
+  },
+  {
+    "rule": "a bulb on a schedule goes back to it",
+    "file": "src/drivers/wiz.rs",
+    "find": "pilot[\"schdPsetId\"].as_u64().is_some_and(|id| id > 0)",
+    "put": "pilot[\"schdPsetId\"].as_u64().is_some_and(|id| id == 0)",
+    "test": "wiz"
+  },
+  {
+    "rule": "a scene it does not take back is no locked bulb",
+    "file": "src/drivers/wiz.rs",
+    "find": "            match show(link, now, true) {\n                Err(Trouble::NeedsUser(_)) => quiet(link, ms(400))?,",
+    "put": "            match show(link, now, true) {\n                Err(Trouble::Cancelled) => quiet(link, ms(400))?,",
+    "test": "wiz"
+  },
+  {
+    "rule": "a late refusal does not refuse the next order",
+    "file": "src/driver.rs",
+    "find": "            Ok(_) => {}\n",
+    "put": "            Ok(_) => return Ok(()),\n",
+    "test": "wiz"
+  },
+  {
+    "rule": "a scene it does not take back holds up no Off",
+    "file": "src/drivers/wiz.rs",
+    "find": "        match show(link, was, false) {\n            Err(Trouble::NeedsUser(_)) => quiet(link, ms(400))?,",
+    "put": "        match show(link, was, false) {\n            Err(Trouble::Cancelled) => quiet(link, ms(400))?,",
+    "test": "wiz"
+  },
+  {
+    "rule": "no brightness under the lowest it takes",
+    "file": "src/drivers/wiz.rs",
+    "find": ".max(session.lowest);",
+    "put": ".max(1);",
+    "test": "wiz"
+  },
+  {
+    "rule": "the yes to a frame does not deny an off",
+    "file": "src/drivers/wiz.rs",
+    "find": "return News::Present;",
+    "put": "return News::Alive;",
+    "test": "wiz"
+  },
+  {
+    "rule": "a late yes to the film does not end the debt",
+    "file": "src/drivers/wiz.rs",
+    "find": "an order that got lost.\n        quiet(link, ms(400))?;",
+    "put": "an order that got lost.",
+    "test": "wiz"
+  }
+]

@@ -50,6 +50,10 @@ const CHROMA_SPATIAL_SIGMA_CHAIN: f32 = 2.5;
 const LUMA_SPATIAL_SIGMA_CHAIN: f32 = 1.5;
 const CHROMA_SPATIAL_SIGMA_POINTS: f32 = 0.6;
 const LUMA_SPATIAL_SIGMA_POINTS: f32 = 0.3;
+/// Up to this many lights at places are each related to every other. A Hue area has fewer.
+const MOST_ALL_RELATED: usize = 32;
+/// Of a larger set, each light is related to this many nearest to it.
+const NEAREST: usize = 8;
 
 /// smoothstep bounds on the change envelope that map a picture at rest to a cut. A
 /// picture one code brighter everywhere is a change of at most 0.016.
@@ -141,8 +145,60 @@ pub enum LightTopology {
     /// Lights in physical order along a strip. `closed` when the last light is
     /// physically next to the first (a full perimeter).
     Chain { closed: bool },
-    /// Free-standing lights at 2-D positions in one shared unit (Hue space).
+    /// A few free-standing lights at 2-D positions in one shared unit (Hue space).
     Points(Vec<(f32, f32)>),
+    /// Many lights at places, only those near each other related: all pairs of 600 are 180,000.
+    Near(Vec<NearPair>),
+}
+
+/// Two lights of a large set, and what each weighs for the other when they look alike.
+#[derive(Clone, Copy, Debug)]
+pub struct NearPair {
+    lights: (usize, usize),
+    wide: f32,
+    narrow: f32,
+}
+
+impl LightTopology {
+    /// Lights at places of their own. Each pair of a large set is compared once here, so not per frame.
+    pub fn at(places: Vec<(f32, f32)>) -> Self {
+        if places.len() <= MOST_ALL_RELATED {
+            return Self::Points(places);
+        }
+        let mut pairs = Vec::with_capacity(places.len() * NEAREST);
+        let mut gaps = Vec::with_capacity(places.len());
+        let mut others = Vec::with_capacity(places.len());
+        for (i, &(x, y)) in places.iter().enumerate() {
+            others.clear();
+            others.extend(places.iter().enumerate().filter(|&(j, _)| j != i).map(
+                |(j, &(other_x, other_y))| {
+                    let (dx, dy) = (x - other_x, y - other_y);
+                    (dx * dx + dy * dy, j)
+                },
+            ));
+            others.select_nth_unstable_by(NEAREST - 1, |a, b| a.0.total_cmp(&b.0));
+            let near = &others[..NEAREST];
+            gaps.push(near.iter().map(|&(gap, _)| gap).fold(f32::MAX, f32::min));
+            pairs.extend(near.iter().map(|&(gap, j)| (i.min(j), i.max(j), gap)));
+        }
+        pairs.sort_unstable_by_key(|&(i, j, _)| (i, j));
+        pairs.dedup_by_key(|&mut (i, j, _)| (i, j));
+        // Counted in lights, like a strip's: the usual gap between two is one.
+        let middle = gaps.len() / 2;
+        let one = *gaps.select_nth_unstable_by(middle, f32::total_cmp).1;
+        let one = one.max(f32::MIN_POSITIVE);
+        let pair = |(i, j, gap): (usize, usize, f32)| NearPair {
+            lights: (i, j),
+            wide: near(gap / one, CHROMA_SPATIAL_SIGMA_CHAIN),
+            narrow: near(gap / one, LUMA_SPATIAL_SIGMA_CHAIN),
+        };
+        Self::Near(pairs.into_iter().map(pair).collect())
+    }
+}
+
+/// What a light weighs for one `dist_sq` away, by distance alone.
+fn near(dist_sq: f32, sigma: f32) -> f32 {
+    decay(dist_sq / (2.0 * sigma * sigma))
 }
 
 /// Per-set state that has to survive across frames.
@@ -439,6 +495,8 @@ impl SceneAnalyzer {
         oklab_of_lights(lights, &mut self.oklab);
         let oklab = &self.oklab;
 
+        let lit = |pair: &&NearPair| pair.lights.1 < n;
+
         // Per-frame separation scale: what "unusually different" means here.
         self.adjacent.clear();
         match topology {
@@ -456,6 +514,12 @@ impl SceneAnalyzer {
                     self.adjacent
                         .extend((i + 1..placed).map(|j| difference_sq(oklab[i], oklab[j]).sqrt()));
                 }
+            }
+            LightTopology::Near(pairs) => {
+                let apart = |&NearPair { lights: (i, j), .. }: &NearPair| {
+                    difference_sq(oklab[i], oklab[j]).sqrt()
+                };
+                self.adjacent.extend(pairs.iter().filter(lit).map(apart));
             }
         }
         let median = if self.adjacent.is_empty() {
@@ -489,7 +553,6 @@ impl SceneAnalyzer {
             related[i].add(lights[j], wide * alike, narrow * alike);
             related[j].add(lights[i], wide * alike, narrow * alike);
         };
-        let near = |dist_sq: f32, sigma: f32| decay(dist_sq / (2.0 * sigma * sigma));
         match topology {
             LightTopology::Chain { closed } => {
                 let wraps = *closed && n > CHAIN_RADIUS * 2;
@@ -516,6 +579,11 @@ impl SceneAnalyzer {
                         let wide = near(dist_sq, CHROMA_SPATIAL_SIGMA_POINTS);
                         relate(i, j, wide, near(dist_sq, LUMA_SPATIAL_SIGMA_POINTS));
                     }
+                }
+            }
+            LightTopology::Near(pairs) => {
+                for pair in pairs.iter().filter(lit) {
+                    relate(pair.lights.0, pair.lights.1, pair.wide, pair.narrow);
                 }
             }
         }
@@ -1059,6 +1127,86 @@ mod tests {
             &mut state,
         );
         assert_eq!(one.len(), 1);
+    }
+
+    /// `across` by `down` places spread over the whole screen.
+    fn wall(across: usize, down: usize) -> Vec<(f32, f32)> {
+        let at = |i: usize, of: usize| (2 * i + 1) as f32 / of as f32 - 1.0;
+        (0..down)
+            .flat_map(|y| (0..across).map(move |x| (at(x, across), at(y, down))))
+            .collect()
+    }
+
+    fn related_at(places: Vec<(f32, f32)>, lights: &mut [[f32; 3]]) -> usize {
+        let mut scene = SceneAnalyzer::new();
+        let topology = LightTopology::at(places);
+        scene.process(lights, &topology, &[], &mut LightSetState::default());
+        scene.adjacent.len()
+    }
+
+    /// Every strip and Hue wait for the worker while it relates one light's zones.
+    #[test]
+    fn what_a_wall_costs_goes_with_its_zones_and_not_with_their_pairs() {
+        for (across, down) in [(16, 8), (30, 20)] {
+            let zones = across * down;
+            let pairs = related_at(wall(across, down), &mut vec![[0.2; 3]; zones]);
+            assert!(pairs <= 8 * zones, "{zones} zones: {pairs} pairs");
+        }
+    }
+
+    #[test]
+    fn the_lamps_of_a_hue_area_are_each_related_to_every_other() {
+        assert_eq!(related_at(wall(5, 4), &mut [[0.2; 3]; 20]), 190);
+    }
+
+    #[test]
+    fn a_long_row_of_places_is_related_as_a_strip_is() {
+        let lights = |i: usize| [0.3 + 0.1 * (i % 3) as f32, 0.2, i as f32 / 100.0];
+        let mut row: Vec<_> = (0..100).map(lights).collect();
+        let mut strip = row.clone();
+        related_at(wall(100, 1), &mut row);
+        SceneAnalyzer::new().process(
+            &mut strip,
+            &LightTopology::Chain { closed: false },
+            &[],
+            &mut LightSetState::default(),
+        );
+        for (i, (row, strip)) in row.iter().zip(&strip).enumerate() {
+            let apart = (0..3).map(|c| (row[c] - strip[c]).abs());
+            let apart = apart.fold(0.0, f32::max);
+            assert!(apart < 0.01, "light {i}: {row:?}, a strip's {strip:?}");
+        }
+    }
+
+    #[test]
+    fn an_edge_across_a_large_wall_stays_an_edge() {
+        let (red, blue) = ([0.5, 0.02, 0.02], [0.02, 0.02, 0.5]);
+        let mut lights: Vec<_> = (0..600)
+            .map(|i| if i % 30 < 15 { red } else { blue })
+            .collect();
+        related_at(wall(30, 20), &mut lights);
+        for row in lights.chunks(30) {
+            for (beside, far) in [(14, 0), (15, 29)] {
+                let apart = (0..3).map(|c| (row[beside][c] - row[far][c]).abs());
+                assert!(apart.fold(0.0, f32::max) < 0.01, "{row:?}");
+            }
+        }
+    }
+
+    /// All zones in one place, one zone far from the rest, and fewer lights than places.
+    #[test]
+    fn odd_places_still_give_every_zone_its_light() {
+        let mut far = wall(8, 8);
+        far[63] = (90.0, 90.0);
+        for (places, zones) in [(vec![(0.0, 0.0); 64], 64), (far, 64), (wall(8, 8), 40)] {
+            let mut lights = vec![[0.4, 0.3, 0.2]; zones];
+            assert!(related_at(places, &mut lights) > 0);
+            let first = lights[0];
+            assert!(first[0] > 0.1 && first.iter().all(|v| v.is_finite()));
+            for light in lights {
+                assert!((0..3).all(|c| (light[c] - first[c]).abs() < 1e-4));
+            }
+        }
     }
 
     #[test]

@@ -50,6 +50,9 @@ mod test_support;
 mod correction_tests;
 
 #[cfg(test)]
+mod driver_frames_tests;
+
+#[cfg(test)]
 mod encode_tests;
 
 #[cfg(test)]

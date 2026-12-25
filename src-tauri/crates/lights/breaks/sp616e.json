@@ -1,0 +1,16 @@
+[
+  {
+    "rule": "no colour ends the frame",
+    "file": "src/drivers/sp616e.rs",
+    "find": "END - 1",
+    "put": "END",
+    "test": "sp616e"
+  },
+  {
+    "rule": "a frame has an end",
+    "file": "src/drivers/sp616e.rs",
+    "find": "out.push(END);",
+    "put": "out.push(0);",
+    "test": "sp616e"
+  }
+]

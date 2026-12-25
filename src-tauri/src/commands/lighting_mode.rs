@@ -130,6 +130,9 @@ mod pacing_tests;
 mod send_timing_tests;
 
 #[cfg(test)]
+mod recording_tests;
+
+#[cfg(test)]
 mod schedule_tests;
 
 #[cfg(test)]

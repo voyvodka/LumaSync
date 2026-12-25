@@ -1,0 +1,72 @@
+[
+  {
+    "rule": "the report numbers are the device's",
+    "file": "src/drivers/lamp_array/reports.rs",
+    "find": "0x84 => globals.id = value as u8,",
+    "put": "0x84 => globals.id = value as u8 % 0x40,",
+    "test": "lamp_array"
+  },
+  {
+    "rule": "no value is higher than the lamp's own",
+    "file": "src/drivers/lamp_array.rs",
+    "find": "let intensity = if brightest > 0 { intensity } else { 0 };",
+    "put": "let intensity = if brightest > 0 { intensity.max(255) } else { 0 };",
+    "test": "lamp_array"
+  },
+  {
+    "rule": "no range ends where the sample firmware hangs",
+    "file": "src/drivers/lamp_array.rs",
+    "find": "const FARTHEST_RANGE: usize = 254;",
+    "put": "const FARTHEST_RANGE: usize = 65535;",
+    "test": "lamp_array"
+  },
+  {
+    "rule": "an answer has to name its lamp",
+    "file": "src/drivers/lamp_array.rs",
+    "find": "if response.get(&bytes, reports::LAMP_ID) == Some(lamp as u32) {",
+    "put": "if response.get(&bytes, reports::LAMP_ID).is_some() {",
+    "test": "lamp_array"
+  },
+  {
+    "rule": "a device that Windows lights is left to it",
+    "file": "src/drivers/lamp_array.rs",
+    "find": "if setup.system_lights_it {",
+    "put": "if setup.system_lights_it && setup.part > 0 {",
+    "test": "lamp_array"
+  },
+  {
+    "rule": "the first frame waits until the lamps are taken",
+    "file": "src/drivers/lamp_array.rs",
+    "find": "link.pause(self.interval)?;",
+    "put": "",
+    "test": "lamp_array"
+  },
+  {
+    "rule": "the lamps are taken again",
+    "file": "src/drivers/lamp_array.rs",
+    "find": "check: Some(secs(2)),",
+    "put": "check: None,",
+    "test": "lamp_array"
+  },
+  {
+    "rule": "a descriptor cannot ask for more memory than a report has",
+    "file": "src/drivers/lamp_array/reports.rs",
+    "find": "if end > MOST_BITS {",
+    "put": "if end > MOST_BITS << 32 {",
+    "test": "lamp_array"
+  },
+  {
+    "rule": "a device is not asked right after a write",
+    "file": "src/drivers/lamp_array.rs",
+    "find": "link.pause(USUAL)?;",
+    "put": "link.pause(ms(0))?;",
+    "test": "lamp_array"
+  },
+  {
+    "rule": "a device that is lit is not asked at the end",
+    "file": "src/drivers/lamp_array.rs",
+    "find": "Some(session) => &session.array,",
+    "put": "Some(_) => {\n                asked = Array::read(link)?;\n                &asked\n            }",
+    "test": "lamp_array"
+  }
+]

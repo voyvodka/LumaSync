@@ -1,0 +1,275 @@
+[
+  {
+    "rule": "a script's yes carries the script's own number",
+    "file": "src/drivers/lifx.rs",
+    "find": ".filter(|heard| heard.kind == ACK && heard.seq == number)",
+    "put": ".filter(|heard| heard.kind == ACK && number > 0)",
+    "test": "lifx"
+  },
+  {
+    "rule": "the yes to a frame is not the yes to an order",
+    "file": "src/drivers/lifx.rs",
+    "find": "const SCRIPTS: u32 = 3;",
+    "put": "const SCRIPTS: u32 = 2;",
+    "test": "lifx"
+  },
+  {
+    "rule": "a frame names its light",
+    "file": "src/drivers/lifx.rs",
+    "find": "let tagged = if to == ANYBODY { 0x2000 } else { 0 };",
+    "put": "let (to, tagged) = (ANYBODY, if to.len() == 6 { 0x2000 } else { 0 });",
+    "test": "lifx"
+  },
+  {
+    "rule": "an answer is read only from its light",
+    "file": "src/drivers/lifx.rs",
+    "find": "(known && ours).then_some(())?;",
+    "put": "(ours || known && ours).then_some(())?;",
+    "test": "lifx"
+  },
+  {
+    "rule": "firmware 1 is not streamed to",
+    "file": "src/drivers/lifx.rs",
+    "find": "if version.0 < 2 {",
+    "put": "if version.0 < 1 {",
+    "test": "lifx"
+  },
+  {
+    "rule": "a light on Thread is not streamed to",
+    "file": "src/drivers/lifx.rs",
+    "find": "if flags & ON_THREAD > 0 {",
+    "put": "if flags & ON_THREAD > 8 {",
+    "test": "lifx"
+  },
+  {
+    "rule": "black and grey keep the hue",
+    "file": "src/drivers/lifx.rs",
+    "find": "wire([last[0], last[1], brightness, kelvin])",
+    "put": "wire([hue, saturation, brightness, kelvin])",
+    "test": "lifx"
+  },
+  {
+    "rule": "no colour before it is dark",
+    "file": "src/drivers/lifx.rs",
+    "find": "if !self.state()?.on {",
+    "put": "if self.state().is_ok() {",
+    "test": "lifx"
+  },
+  {
+    "rule": "half a strip is stored and not shown",
+    "file": "src/drivers/lifx/zones.rs",
+    "find": "out.push(u8::from(last));",
+    "put": "out.push(u8::from(last || from == 0));",
+    "test": "lifx"
+  },
+  {
+    "rule": "only the message that shows a picture asks for a yes",
+    "file": "src/drivers/lifx.rs",
+    "find": "let flags = if last { WANTS_ACK } else { 0 };",
+    "put": "let flags = if last { WANTS_ACK } else { WANTS_ACK + 0 };",
+    "test": "lifx"
+  },
+  {
+    "rule": "a plain strip is put back with the message for the whole light",
+    "file": "src/drivers/lifx.rs",
+    "find": ".or(plain(colours(&all)))",
+    "put": ".or(plain(colours(&all[..0])))",
+    "test": "lifx"
+  },
+  {
+    "rule": "an effect is stopped only when one runs",
+    "file": "src/drivers/lifx.rs",
+    "find": "Some(effects) if now.is_some_and(|now| now.0[\"effect\"].is_string()) => {",
+    "put": "Some(effects) if now.is_some() => {",
+    "test": "lifx"
+  },
+  {
+    "rule": "an effect from before us is no person",
+    "file": "src/drivers/lifx.rs",
+    "find": "session.moves = runs && session.still;",
+    "put": "session.moves = runs;",
+    "test": "lifx"
+  },
+  {
+    "rule": "an effect somebody starts is a person",
+    "file": "src/drivers/lifx.rs",
+    "find": "session.moves = runs && session.still;",
+    "put": "session.moves = runs && !session.still;",
+    "test": "lifx"
+  },
+  {
+    "rule": "the yes that it is lit does not deny a running effect",
+    "file": "src/drivers/lifx.rs",
+    "find": "Some(false) if !session.off && !session.moves => News::Alive,",
+    "put": "Some(false) => News::Alive,",
+    "test": "lifx"
+  },
+  {
+    "rule": "a strip without the big message is refused",
+    "file": "src/drivers/lifx.rs",
+    "find": "Kind::OldStrip if version < (2, 77) => {",
+    "put": "Kind::OldStrip if version < (2, 7) => {",
+    "test": "lifx"
+  },
+  {
+    "rule": "a picture of several messages is written out of sight",
+    "file": "src/drivers/lifx/matrix.rs",
+    "find": "let buffer = if hide { HIDDEN } else { SHOWN };",
+    "put": "let buffer = if hide { SHOWN } else { HIDDEN - 1 };",
+    "test": "lifx"
+  },
+  {
+    "rule": "a second buffer is used only where there is one",
+    "file": "src/drivers/lifx/matrix.rs",
+    "find": "has_hidden: record.buffers > HIDDEN,",
+    "put": "has_hidden: record.buffers > SHOWN,",
+    "test": "lifx"
+  },
+  {
+    "rule": "two messages to one tile carry no fade",
+    "file": "src/drivers/lifx/matrix.rs",
+    "find": "let fade = if whole { fade } else { 0 };",
+    "put": "let fade = if whole { fade } else { fade / 1 };",
+    "test": "lifx"
+  },
+  {
+    "rule": "a chain is not faded",
+    "file": "src/drivers/lifx/matrix.rs",
+    "find": "let fade = if tiles.len() > 1 { 0 } else { fade };",
+    "put": "let fade = if tiles.len() > 99 { 0 } else { fade };",
+    "test": "lifx"
+  },
+  {
+    "rule": "the tip of a Candle is one zone",
+    "file": "src/drivers/lifx/matrix.rs",
+    "find": "self.cells[1] = self.cells[0];",
+    "put": "self.cells[1] = BLACK;",
+    "test": "lifx"
+  },
+  {
+    "rule": "a tile that stands is sent seldom while another moves",
+    "file": "src/drivers/lifx/matrix.rs",
+    "find": "tile.age.is_multiple_of(ONCE_IN);",
+    "put": "tile.age < u8::MAX;",
+    "test": "lifx"
+  },
+  {
+    "rule": "when all stand all are sent",
+    "file": "src/drivers/lifx/matrix.rs",
+    "find": "let is_sent = |tile: &Tile| all_stand ||",
+    "put": "let is_sent = |tile: &Tile| all_stand && tile.age.is_multiple_of(ONCE_IN) ||",
+    "test": "lifx"
+  },
+  {
+    "rule": "a cell without an LED is no zone",
+    "file": "src/drivers/lifx/matrix.rs",
+    "find": ".filter(|cell| !face.unlit.contains(cell))",
+    "put": ".filter(|cell| face.unlit.len() < 99 || *cell > 0)",
+    "test": "lifx"
+  },
+  {
+    "rule": "a tile is turned as it hangs",
+    "file": "src/drivers/lifx/matrix.rs",
+    "find": "Turns::Tile if along_x => [1, 3][usize::from(x > 0)],",
+    "put": "Turns::Tile if along_x => [3, 1][usize::from(x > 0)],",
+    "test": "lifx"
+  },
+  {
+    "rule": "a Luna has other axes",
+    "file": "src/drivers/lifx/matrix.rs",
+    "find": "Turns::Luna if along_z => [3, 1][usize::from(z > 0)],",
+    "put": "Turns::Luna if along_x && z > 0 => 1,",
+    "test": "lifx"
+  },
+  {
+    "rule": "tiles that lie on each other are laid in a row",
+    "file": "src/drivers/lifx/matrix.rs",
+    "find": "is_near(tile.place) && records[..at].iter().all(is_beside)",
+    "put": "is_near(tile.place) && (at > 99 || records[..at].iter().any(is_beside) || at == 0)",
+    "test": "lifx"
+  },
+  {
+    "rule": "a tile at no place is laid in a row",
+    "file": "src/drivers/lifx/matrix.rs",
+    "find": "is_near(tile.place) && records",
+    "put": "(is_near(tile.place) || at > 0) && records",
+    "test": "lifx"
+  },
+  {
+    "rule": "a grid larger than any is refused",
+    "file": "src/drivers/lifx/matrix.rs",
+    "find": "const MOST_CELLS: usize = 256;",
+    "put": "const MOST_CELLS: usize = 25_600;",
+    "test": "lifx"
+  },
+  {
+    "rule": "250 messages a second for all lights together",
+    "file": "src/drivers/lifx.rs",
+    "find": "apart: ms(4),",
+    "put": "apart: ms(0),",
+    "test": "lifx"
+  },
+  {
+    "rule": "a no is an answer",
+    "file": "src/drivers/lifx.rs",
+    "find": "UNHANDLED if word(heard.payload, 0)? == question =>",
+    "put": "UNHANDLED if word(heard.payload, 0)? == question && to == ANYBODY =>",
+    "test": "lifx"
+  },
+  {
+    "rule": "a wall switch is asked nothing about light",
+    "file": "src/drivers/lifx/products.rs",
+    "find": "70 | 71 | 84 | 89 | 115 | 116 | 226 => return Err(Trouble::Unsupported),",
+    "put": "70 | 71 | 84 | 89 | 115 | 116 | 226 => return Ok(None),",
+    "test": "lifx"
+  },
+  {
+    "rule": "silence beside a no is an answer that got lost",
+    "file": "src/drivers/lifx.rs",
+    "find": "if no != grid => Err(Trouble::Silent),",
+    "put": "if no != grid => Ok(Kind::Bulb),",
+    "test": "lifx"
+  },
+  {
+    "rule": "a light that knows no effects has none",
+    "file": "src/drivers/lifx.rs",
+    "find": "Err(Trouble::Unsupported) => Ok(None),",
+    "put": "Err(Trouble::Unsupported) => Err(Trouble::Unsupported),",
+    "test": "lifx"
+  },
+  {
+    "rule": "a light that hides its brightness while off is not put back black",
+    "file": "src/drivers/lifx.rs",
+    "find": "if state.on || cells",
+    "put": "if !state.on || cells",
+    "test": "lifx"
+  },
+  {
+    "rule": "a light that says nowhere how bright it was can be seen",
+    "file": "src/drivers/lifx.rs",
+    "find": "{ brightness } else { HALF };",
+    "put": "{ brightness } else { HALF * 0 };",
+    "test": "lifx"
+  },
+  {
+    "rule": "one lit zone proves the dark ones",
+    "file": "src/drivers/lifx.rs",
+    "find": "cells.iter().any(|cell| cell[4..6] != [0; 2])",
+    "put": "cells.iter().all(|cell| cell[4..6] != [0; 2])",
+    "test": "lifx"
+  },
+  {
+    "rule": "an effect is not started after an Off",
+    "file": "src/drivers/lifx.rs",
+    "find": "        if ends_dark {\n            return Ok(());",
+    "put": "        if ends_dark && before[\"effect\"].is_null() {\n            return Ok(());",
+    "test": "lifx"
+  },
+  {
+    "rule": "a light that somebody switched off comes on in its own colours",
+    "file": "src/drivers/lifx.rs",
+    "find": "if !talk.state()?.on =>",
+    "put": "if talk.state()?.on && before.is_null() =>",
+    "test": "lifx"
+  }
+]
