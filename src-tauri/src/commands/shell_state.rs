@@ -24,6 +24,7 @@ use super::led_output::{
     SERIAL_BAUD_RATES,
 };
 use super::lighting_mode::{AmbilightPayload, LightingModeConfig};
+use crate::app_light::saved::AppRules;
 use crate::models::led_strips::{self, LedStrip, StripTransport};
 use crate::models::room_map::{RoomDimensions, TvAnchorPlacement};
 
@@ -338,6 +339,12 @@ impl PersistedShellState {
     /// Settings → Lights when away. Anything but `"keep"` turns them off.
     pub fn away_lights_kept(&self) -> bool {
         self.read::<String>("awayLights").as_deref() == Some("keep")
+    }
+
+    /// `appRules` and `fullScreenRule`: the apps with a light of their own.
+    #[cfg_attr(not(test), expect(dead_code))]
+    pub fn app_rules(&self) -> AppRules {
+        AppRules::read(&self.0)
     }
 
     /// Bridge, area and pairing evidence for a Hue start. The legacy keys are

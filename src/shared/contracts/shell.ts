@@ -1,3 +1,4 @@
+import type { AppLight, StoredAppRule } from "./appLight";
 import type { ColorCorrectionConfig } from "./device";
 import type { DisplayId, SavedDisplay } from "./display";
 import type { AmbilightPayload, EffectPayload, LightingModeConfig, LightingModeKind, LitModeKind, SolidColorPayload } from "./mode";
@@ -270,11 +271,21 @@ export interface ShellState {
    */
   lightingMode?: SavedLightingMode;
   /**
-   * The user's scenes, in the order shown. Frontend-only: Rust carries it without reading. Kept out
+   * The user's scenes, in the order shown. Rust reads the ids alone, for `appRules`. Kept out
    * of `DEFAULT_SHELL_STATE` — absent reads as the seeded list, `[]` as every scene deleted.
    * Additive, no schema bump.
    */
   scenes?: StoredScene[];
+  /**
+   * The apps the user gave a light, in the order they were added. Written by the window, read by Rust.
+   * Kept out of `DEFAULT_SHELL_STATE`: absent reads as none. Additive, no schema bump.
+   */
+  appRules?: StoredAppRule[];
+  /**
+   * The light of any other app in full screen. Absent, as at first, such an app changes nothing.
+   * Additive, no schema bump.
+   */
+  fullScreenRule?: AppLight;
   /**
    * The rooms besides the one the lights follow, which stays `roomMap`. Frontend-owned; Rust reads it
    * only for the image paths its startup prune keeps. Kept out of `DEFAULT_SHELL_STATE`: absent reads

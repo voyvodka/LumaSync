@@ -13,6 +13,7 @@ console.log("\n[ Contract files — runtime import reachability ]");
 /** Contracts whose Rust half is in and whose window is not, each with what will read it. The dev mock
  *  and the shared fixture hold them to Rust until then. A line fails as soon as the app imports the file. */
 const AHEAD_OF_ITS_WINDOW = {
+  "appLight.ts": "the light of an app: its page in Settings reads it, once the lights follow the rule",
   "lights.ts": "the list of lights: the status chip, Devices and Lights read it next",
 };
 for (const file of contractModuleFiles) {

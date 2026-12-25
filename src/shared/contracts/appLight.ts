@@ -1,0 +1,50 @@
+/**
+ * The light of an app: the user lists a game or a player and gives it a light. The light starts by
+ * itself once that app has been in front for a moment, and ends when the app closes.
+ *
+ * Only what the user listed is stored, on this computer. No title of a window is ever read, and the
+ * log names no app. docs/architecture/app-light.md
+ *
+ * Rust handoff: `src-tauri/src/app_light/`.
+ */
+
+import type { LightingModeKind } from "./mode";
+
+/**
+ * What an app is known by: the first of these that Windows can tell. `appId` is the id of its window,
+ * on macOS the bundle id and on X11 the window class. `file` is the program's name and `folder` the
+ * folder it lies in, without a folder that is only a version. Compared without regard to case, and
+ * never made or changed by a window: it comes from an {@link OpenApp}.
+ */
+export type AppMatch = { appId: string } | { package: string } | { file: string; folder: string };
+
+/**
+ * One of the user's scenes, a mode as it was last set, or `off`. A scene has to be in
+ * `ShellState.scenes`: a window that offers the seeded ones saves that list in the same write.
+ */
+export type AppLight = { sceneId: string } | { kind: LightingModeKind };
+
+/**
+ * One entry of `ShellState.appRules`. An entry whose scene is gone, or whose kind this build does not
+ * know, stays in the list and does nothing until another light is picked.
+ */
+export type StoredAppRule = {
+  /** A uuid. An app that is taken out and added again is a new entry. */
+  id: string;
+  match: AppMatch;
+  /** The app's own name as the list showed it, for the window alone: Rust does not read it. */
+  name: string;
+} & AppLight;
+
+/** An app with a window open now, for the list a new entry is picked from. */
+export interface OpenApp {
+  match: AppMatch;
+  name: string;
+}
+
+export interface OpenAppList {
+  /** False where the system does not tell which app is in front, as on Wayland. */
+  supported: boolean;
+  /** Last used first. An app that cannot be told apart from others is left out, and so is LumaSync. */
+  apps: OpenApp[];
+}

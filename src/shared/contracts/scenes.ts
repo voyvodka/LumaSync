@@ -1,6 +1,6 @@
 /**
  * Scenes: whole looks the user keeps under the mode strip, one press each. Frontend-only — stored
- * in `ShellState.scenes`, which Rust carries through without reading; applying one is an ordinary
+ * in `ShellState.scenes`, of which Rust reads the ids alone (`appLight.ts`); applying one is an ordinary
  * `apply_outputs` with the scene's mode, saying that it is one (`ScenePlay`). A scene's brightness is
  * its level when the user made or changed it; a ready-made one left as it came plays at theirs.
  */

@@ -1,0 +1,87 @@
+{
+  "saved": [
+    {
+      "name": "one entry for each way an app is known and each kind of light",
+      "state": {
+        "scenes": [
+          { "id": "seed-game", "suggestedId": "game", "kind": "ambilight" },
+          { "id": "seed-movie", "suggestedId": "movie", "kind": "ambilight" }
+        ],
+        "appRules": [
+          { "id": "1", "match": { "appId": "Vendor.Player" }, "name": "Player", "sceneId": "seed-movie" },
+          { "id": "2", "match": { "package": "Vendor.Game_1a2b3c" }, "name": "Game", "kind": "ambilight" },
+          { "id": "3", "match": { "file": "game.exe", "folder": "Some Game" }, "name": "Some Game", "kind": "off" }
+        ],
+        "fullScreenRule": { "sceneId": "seed-game" }
+      },
+      "reads": {
+        "listed": [
+          { "id": "1", "match": { "appId": "Vendor.Player" }, "light": { "sceneId": "seed-movie" } },
+          { "id": "2", "match": { "package": "Vendor.Game_1a2b3c" }, "light": { "kind": "ambilight" } },
+          { "id": "3", "match": { "file": "game.exe", "folder": "Some Game" }, "light": { "kind": "off" } }
+        ],
+        "fullScreen": { "sceneId": "seed-game" }
+      }
+    },
+    {
+      "name": "nothing is saved",
+      "state": {},
+      "reads": { "listed": [], "fullScreen": null }
+    }
+  ],
+  "savedByOthers": [
+    {
+      "name": "a scene that is gone and a kind of a newer build are in the list and do nothing",
+      "state": {
+        "scenes": [{ "id": "seed-game", "suggestedId": "game", "kind": "ambilight" }],
+        "appRules": [
+          { "id": "1", "match": { "appId": "Vendor.Player" }, "name": "Player", "sceneId": "gone" },
+          { "id": "2", "match": { "appId": "Vendor.Other" }, "name": "Other", "kind": "karaoke" },
+          { "id": "3", "match": { "appId": "Vendor.Third" }, "name": "Third" }
+        ],
+        "fullScreenRule": { "sceneId": "gone" }
+      },
+      "reads": {
+        "listed": [
+          { "id": "1", "match": { "appId": "Vendor.Player" }, "light": null },
+          { "id": "2", "match": { "appId": "Vendor.Other" }, "light": null },
+          { "id": "3", "match": { "appId": "Vendor.Third" }, "light": null }
+        ],
+        "fullScreen": null
+      }
+    },
+    {
+      "name": "an entry that cannot be read costs the others nothing",
+      "state": {
+        "appRules": [
+          "not an entry",
+          { "id": "1", "match": { "window": "newer" }, "name": "Newer", "kind": "off" },
+          { "id": "", "match": { "appId": "Vendor.Player" }, "name": "Player", "kind": "off" },
+          { "match": { "appId": "Vendor.Player" }, "name": "Player", "kind": "off" },
+          { "id": "2", "match": { "file": "game.exe" }, "name": "Game", "kind": "off" },
+          { "id": "3", "match": { "appId": " " }, "name": "Blank", "kind": "off" },
+          { "id": "4", "match": { "appId": "Vendor.Player" }, "name": "Player", "kind": "solid" },
+          { "id": "4", "match": { "appId": "Vendor.Twice" }, "name": "Twice", "kind": "off" }
+        ],
+        "fullScreenRule": "not a light"
+      },
+      "reads": {
+        "listed": [{ "id": "4", "match": { "appId": "Vendor.Player" }, "light": { "kind": "solid" } }],
+        "fullScreen": null
+      }
+    },
+    {
+      "name": "a list in another shape is no list",
+      "state": { "appRules": { "1": {} }, "fullScreenRule": null },
+      "reads": { "listed": [], "fullScreen": null }
+    }
+  ],
+  "openApps": {
+    "supported": true,
+    "apps": [
+      { "match": { "file": "game.exe", "folder": "Some Game" }, "name": "Some Game" },
+      { "match": { "appId": "Vendor.Player" }, "name": "Player" },
+      { "match": { "package": "Vendor.Game_1a2b3c" }, "name": "Game" }
+    ]
+  }
+}

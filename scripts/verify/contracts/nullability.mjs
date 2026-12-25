@@ -197,7 +197,8 @@ const checkedPairs = nullabilityPairs.filter(
 // 87 → 88: `WledRestoreStatus`, the launch's bind of the saved WLED device.
 // 88 → 92: `DisplaySnapshot`, `CaptureDisplayStatus`, `ChooseCaptureDisplayResult`, `SavedDisplay`.
 // 92 → 96: `LightRow`, `LightHardware`, `LightsSnapshot`, `LightCommandResult`.
-const EXPECTED_NULLABILITY_PAIR_COUNT = 96;
+// 96 → 98: `OpenApp`, `OpenAppList`.
+const EXPECTED_NULLABILITY_PAIR_COUNT = 98;
 check(
   nullabilityPairs.length === EXPECTED_NULLABILITY_PAIR_COUNT,
   `harvested exactly ${EXPECTED_NULLABILITY_PAIR_COUNT} Rust↔contract struct pairs`,

@@ -53,6 +53,11 @@ mod commands {
 #[cfg(target_os = "macos")]
 mod macos_window;
 
+// A listed game or player and its light. Nothing starts it yet: the lighting does not hold and give
+// back what was there before.
+#[cfg_attr(not(test), expect(dead_code))]
+#[cfg_attr(test, allow(dead_code))]
+mod app_light;
 mod autostart;
 // Lights off while the user is away, and back when they return.
 mod away;
