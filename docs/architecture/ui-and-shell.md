@@ -218,6 +218,9 @@ and only the window icon chooses a window.
 - `switchUIMode("full", { errand: true })` is every way to the full window but that icon: a section, LED
   Setup, a scene link, ⌘,. `resizeToMode` then gets `remember: false` there and on the way back, so the
   saved `uiMode` stays the user's while the size and the place are saved as ever.
+- In words the way back, an update and the switch fill the bar at 800 px, in English to the last pixel. The
+  spacer between the tabs and them gives back part of the gaps beside it, which moves nothing while there is
+  room.
 - Focus goes to the page it opened (`focusOpenedPage`), since the link went with compact: Tab goes on into the
   page, and a screen reader says its name. What a page focuses itself, a new scene's name, stays.
 - Compact goes back to where it stood (`rememberedCompactPlace`). From a corner of the screen the full window has to be pushed

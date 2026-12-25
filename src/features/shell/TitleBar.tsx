@@ -138,8 +138,9 @@ export function TitleBar({ uiMode, onErrand = false, onSwitchUIMode, activeSecti
         <SectionTabs active={activeSection} onChange={onSectionChange} locked={navLocked} />
       )}
 
-      {/* Spacer — pushes right cluster to the edge. */}
-      <div data-tauri-drag-region className="min-w-0 flex-1" />
+      {/* Spacer — pushes right cluster to the edge. It gives back part of the gaps on its two sides: at
+          the smallest full size the tabs, an update, the switch and the way back fill the bar. */}
+      <div data-tauri-drag-region className="min-w-0 flex-1" style={uiMode === "full" ? { margin: "0 -8px" } : undefined} />
 
       {/* Right cluster: compact/full toggle (+ window controls on win/linux). */}
       <div className="flex shrink-0 items-center" style={{ height: "100%" }}>
