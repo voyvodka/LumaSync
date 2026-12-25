@@ -1084,21 +1084,31 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   - The plan cuts doors and windows out of their walls over the strips, so a strip is drawn a second time
     over those gaps alone (`wallOpenings`): the run across a door is where its second corner is put.
 - **A strip can be wound round a pole, `wrap`** (`model/stripWrap.ts`): the pole's size, the turns, and for a
-  tape without a density how far it climbs. Optional and drawing-only. The start point is the pole's middle and
+  tape without a density how long it is (`lengthMeters`). Optional and drawing-only. The start point is the pole's middle and
   the end is written equal to it, so no build can stretch it: one that does not know `wrap` finds a strip with no
   run, draws a point on its plan and nothing in 3D, leaves its place alone when the LEDs or density change, and
   hands `wrap` back whole when it moves the strip. An end it pulls away or a corner it adds is not read here.
   - **The contract's own readers know it**: `stripPoints` is the middle twice, `resolveStripCorners` and
     `resolveStripRises` are none. Whatever asks for corners, a run or a fit needs no case for it; what needs the
     pole's size asks `stripExtent` (inside the room, a typed size) or `poleOutline` (the drawing, the plan).
+  - **A pole stands clear of every wall**, an inner one of an L, T or U and the part cut away too (`nearestInside`):
+    held in the room's box alone, one press wound a strip on an inner wall half into it, and one let go in the cut
+    came off its pole with no length. `poleOutline` does the same for one stored there, or before the room was cut.
   - **The climb follows from the tape**: √(length² − (turns × once round)²), 3 m five times round 10 cm is
     2.56 m. The turns are held between what the tape goes round and what the ceiling allows (`turnsRange`).
     Stored ones that do not fit, after a new LED count or on a column, are kept in the file and drawn at the app's
     own pick, 20 cm between one turn and the next: held at the limit, the tape lay in a flat ring at the floor.
+  - **The tape's length is what is kept, never the climb**: with the climb stored, a strip of no density got another
+    length from each thing it was round, and 2.20 m came off its pole as 0.63. Winding writes the length it was drawn
+    at, clearing the density the one it had, and a typed climb the one that climb takes.
   - **Its middle in a column of the room is round that column**, square or round, turned as it is, and the card
     says so in place of the diameter. Read from where it stands and never stored. It is put in the column's middle
     when it lands there; an arrow takes it clear of the column in one press, since steps inside it would show
-    nothing. A typed size takes it along with its column.
+    nothing, alone or in a group. A typed size takes it along with its column. Turns the app picked are picked anew
+    for what it is round now: two round a column went up a thin pole nearly straight.
+  - **A column another strip is round already** has the next one start over that one, where the ceiling lets it, else
+    between its turns (`clearOfOthers`): two alike were drawn in one place. The height is stored as any other, and
+    goes again when the strip leaves the column (`ownHeight`).
   - A column with a strip round it stands as high as the tape goes and is not cut away before the camera. A pole of
     the strip's own reaches from the floor to just over the tape, or the tape would hang in the air.
   - "Wind round a pole" takes the column within 40 cm, else the strip's middle; it clears the corners and heights,
@@ -1109,8 +1119,10 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
     line is kept 2 px wide by laying the band again as the view zooms out, since scaled as a straight one it would
     climb further. The glow pass draws a wider copy of it from the same buffer; a morph target would need a shader
     the build leaves out of three. Its mark is a ring on the floor round the pole.
-  - Carried across the floor it is lifted as built. Over a column, or raised, it is drawn anew where it would land
-    (`ui/woundCarry.ts`): lifted, its tape was inside the column and its pole left the floor.
+  - Carried across the floor on its own pole it is lifted as built. Over a column, taken off one, or raised, it is
+    drawn anew where it would land (`ui/woundCarry.ts`), and its frame, the walls it is caught at and how high it goes
+    are that one's: lifted, its tape was inside the column, its pole left the floor, and one taken off a column hung
+    in the air as wide as that and met the wall 13 cm short.
 - **Editor shortcuts stand aside for form fields.** The editor root owns Delete/Backspace, Cmd+Z,
   arrows and the rest, and the dock's fields sit inside it: Backspace in the on-canvas LED count
   deleted the strip, and Cmd+Z in a field ran the editor's undo instead of the field's own.
