@@ -1082,6 +1082,12 @@ export function RoomMapEditor({
       ref={rootRef}
       className={cx("lm-room-editor", styles.editor)}
       onKeyDown={handleKeyDown}
+      // A button pressed by the pointer gives the keys back to the room: it kept them, and Space pressed it again. One
+      // that opens something keeps them, and so does any pressed by a key, which clicks with no count.
+      onClick={(event) => {
+        const button = event.target instanceof Element ? event.target.closest("button") : null;
+        if (event.detail > 0 && button && document.activeElement === button && !button.matches("[role], [aria-expanded], [aria-haspopup], [role=dialog] *")) focusEditor();
+      }}
       // Not :focus-visible, which WebKit sets on focus an action hands back; Tab's keyup lands here.
       onKeyUp={(event) => {
         if (event.key === "Tab" && event.target === event.currentTarget) event.currentTarget.dataset.tabbed = "";

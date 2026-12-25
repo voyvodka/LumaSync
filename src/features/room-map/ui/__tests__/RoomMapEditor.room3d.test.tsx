@@ -1021,6 +1021,34 @@ describe("RoomMapEditor from straight above", () => {
     expect(room.props!.config.footprint).toBeDefined();
   });
 
+  // The keys were dead after each of them, and Space pressed it again.
+  it.each([
+    ["the card's turn", "roomMap:contextMenu.rotate"],
+    ["undo", "roomMap:toolbar.undo"],
+    ["redo", "roomMap:toolbar.redo"],
+    ["closer", "roomMap:zoomControl.in"],
+    ["the whole room", "roomMap:view.resetCamera"],
+  ])("leaves the keys to the room after %s was pressed by the pointer, and to the button after a key", async (_, name) => {
+    const root = await from({ furniture: [SOFA] });
+    const user = userEvent.setup();
+    act(() => room.props!.onPick?.(SOFA_ID));
+    const button = screen.getAllByRole("button", { name })[0]!;
+    await user.click(button);
+    expect(document.activeElement).toBe(root);
+    act(() => button.focus());
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("keeps the focus on a button that opens something, however it is pressed", async () => {
+    await from({ furniture: [SOFA] });
+    const user = userEvent.setup();
+    act(() => room.props!.onPick?.(SOFA_ID));
+    await user.click(screen.getByTestId("dock-more"));
+    expect(screen.getByTestId("dock-more")).toHaveAttribute("aria-expanded", "true");
+    expect(document.activeElement).not.toBe(document.querySelector(".lm-room-editor"));
+  });
+
   // Every press beside a picked sofa was its handle's, and the lamp there could not be picked.
   it("gives a press where a handle only reaches to what lies there, but for what the piece stands on", async () => {
     const root = await from({ furniture: [SOFA, { id: "rug", type: "rug", x: 1, y: 1, width: 3, height: 3 }], hueChannels: [{ channelIndex: 0, x: 0, y: 0, z: 0 }] });
