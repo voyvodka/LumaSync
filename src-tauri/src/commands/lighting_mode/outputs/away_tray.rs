@@ -292,12 +292,13 @@ pub(crate) fn note_tray_press<R: Runtime>(app: &AppHandle<R>) -> TrayPress {
 }
 
 /// Plays a scene as a window does: its smoothing is saved first, since the mode reads it from there,
-/// and a choice made during that write wins over it. `None` for one that was overtaken so.
+/// and a choice made during that write wins over it. Over the mode that runs it is a retune, which
+/// leaves a wait for Hue and a sunrise's start as they are. `None` for one that was overtaken.
 pub(crate) async fn play_from_tray<R: Runtime>(
     app: &AppHandle<R>,
     press: TrayPress,
     play: TrayPlay,
-) -> Result<Option<ApplyOutputsResult>, String> {
+) -> Result<Option<CommandStatus>, String> {
     if let Some(smoothing) = play.smoothing {
         let saved = blocking(app, move |app| save_smoothing(app, smoothing)).await;
         if let Err(error) = saved {
@@ -312,13 +313,46 @@ pub(crate) async fn play_from_tray<R: Runtime>(
             return Ok(None);
         }
     }
+    let mut mode = play.mode;
+    let scene = Some(ScenePlay { level: play.level });
+    if goes_on_in(app, mode.kind).await? {
+        if let (Some(ambilight), Some(smoothing)) = (mode.ambilight.as_mut(), play.smoothing) {
+            ambilight.lighting_smoothing_preset = Some(smoothing);
+        }
+        let tuning = LightingTuning {
+            solid: mode.solid,
+            ambilight: mode.ambilight,
+            effect: mode.effect,
+            scene,
+            ..LightingTuning::default()
+        };
+        let retuned = retune_lighting(app.clone(), tuning).await?;
+        return Ok(Some(retuned.status));
+    }
     let request = ApplyOutputsRequest {
-        mode: Some(play.mode),
+        mode: Some(mode),
         targets: None,
         origin: LightingOrigin::Tray,
-        scene: Some(ScenePlay { level: play.level }),
+        scene,
     };
-    apply_outputs_with(app, request).await.map(Some)
+    let applied = apply_outputs_with(app, request).await?;
+    Ok(Some(applied.status))
+}
+
+/// `kind` runs, is meant to, and can take another look as it is: a dead worker has to be started again,
+/// and a test or a preview that has the lights is ended by a choice.
+async fn goes_on_in<R: Runtime>(
+    app: &AppHandle<R>,
+    kind: LightingModeKind,
+) -> Result<bool, String> {
+    let state = app.state::<LightingRuntimeState>();
+    if state.outputs.intent().kind != kind || state.snapshot.read().mode.kind != kind {
+        return Ok(false);
+    }
+    blocking(app, |app| {
+        Ok(!worker_dead(app)? && !preview_owns_lights(app)?)
+    })
+    .await
 }
 
 fn save_smoothing<R: Runtime>(
@@ -344,7 +378,7 @@ pub(crate) fn play_scene_from_tray<R: Runtime>(app: &AppHandle<R>, play: TrayPla
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         match play_from_tray(&app, press, play).await {
-            Ok(Some(result)) => info!("[outputs] tray scene: {}", result.status.code),
+            Ok(Some(status)) => info!("[outputs] tray scene: {}", status.code),
             Ok(None) => info!("[outputs] tray scene: overtaken by a newer choice"),
             Err(error) => warn!("[outputs] tray scene failed: {error}"),
         }

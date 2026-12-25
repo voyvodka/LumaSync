@@ -26,7 +26,7 @@ the same snapshot (`useLightingRuntime.ts`: seeded by `get_lighting_runtime`, ke
 | Launch | `apply_outputs` `{ origin: "boot" }` — Rust reads the saved mode and outputs itself |
 | LED control popup mode strip | `apply_outputs` `{ mode, origin: "popup" }` |
 | Tray: on/off, Ambilight, Solid, Effect | built in Rust (`tray_request`), never through a window; the kind alone, `origin: "tray"` |
-| Tray: a scene | built in Rust (`play_from_tray`): `apply_outputs` `{ mode, scene, origin: "tray" }`, as a window sends one |
+| Tray: a scene | built in Rust (`play_from_tray`), as a window sends one: `retune_lighting` `{ payload, scene }` over the kind that runs, else `apply_outputs` `{ mode, scene, origin: "tray" }` |
 | Tray: a brightness step | `retune_lighting` from Rust (`retune_from_tray`), the running payload at that brightness |
 | Test patterns (LED Setup) | `apply_outputs` `{ targets, origin: "leaseHue" }` around each run |
 | Devices card Stop retrying / Retry stop | `release_hue_output` |
@@ -226,9 +226,11 @@ started. Every later publish carries it along unchanged.
 - *A scene is a choice with its payload and its `ScenePlay`*, which the frontend works out and hands over
   (`TrayScene`): its level is the frontend's to say. Its smoothing is saved first, as `useScenePlayer` does,
   because the mode reads it from the settings. That write takes a moment, and whatever is chosen meanwhile, in
-  the tray or in a window, is the newer choice: the scene is dropped (`TrayPress`). A window plays a scene of
-  the running kind as a retune, since a drag comes the same way; the tray always applies it, which a running
-  worker takes in without opening its capture again, and which starts a dead one.
+  the tray or in a window, is the newer choice: the scene is dropped (`TrayPress`).
+- *A scene of the kind that runs is a retune*, in a window and in the tray (`goes_on_in`). An apply is a new
+  choice: it takes back a launch's wait for Hue, which then stays dark for the session, and starts a sunrise
+  over from dark. The tray still applies one over a dead worker, which has to be started again, and over a
+  test or a preview, which a choice ends.
 - *A brightness step is a drag's one retune.* It is the user's brightness, saved and shown in the windows as
   theirs is, and in a scene with a level of its own it dims that run alone. While Off there is nothing to dim.
 
