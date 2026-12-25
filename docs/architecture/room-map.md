@@ -1105,9 +1105,10 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
     which an undo brings back. "Take off the pole" lays a straight strip of the tape's length there, along the
     nearest wall unless only the other way has room, beside a column rather than through it, cut to the room.
   - It is never guessed as the screen's light. One the screen names comes off its pole and is seated as any other.
-  - Drawn by `scene/helixTape.ts`: one band along the outline, built when the strip changes and not per frame. Far
-    off its line is kept 2 px wide by a morph target, since scaled as a straight one it would climb further. Its
-    mark is a ring on the floor round the pole.
+  - Drawn by `scene/helixTape.ts`: one band along the outline, built when the strip changes and not per frame. Its
+    line is kept 2 px wide by laying the band again as the view zooms out, since scaled as a straight one it would
+    climb further. The glow pass draws a wider copy of it from the same buffer; a morph target would need a shader
+    the build leaves out of three. Its mark is a ring on the floor round the pole.
   - Carried across the floor it is lifted as built. Over a column, or raised, it is drawn anew where it would land
     (`ui/woundCarry.ts`): lifted, its tape was inside the column and its pole left the floor.
 - **Editor shortcuts stand aside for form fields.** The editor root owns Delete/Backspace, Cmd+Z,

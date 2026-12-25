@@ -378,7 +378,7 @@ describe("UsbStripObject — round a pole", () => {
 
   it("is a ring of the pole's size with no point to drag, carried whole", () => {
     const onChange = vi.fn<(strip: UsbStripPlacement) => void>();
-    const { container } = render(<UsbStripObject placement={wound} pxPerMeter={PX_PER_METER} selected pole={pole} room={{ width: 5, depth: 4 }} onSelect={vi.fn()} onChange={onChange} />);
+    const { container } = render(<UsbStripObject placement={wound} pxPerMeter={PX_PER_METER} selected pole={pole} room={{ width: 5, depth: 4 }} onSelect={() => {}} onChange={onChange} />);
     expect(container.querySelector("[data-strip-point]")).toBeNull();
     expect(container.querySelector("polyline")).toBeNull();
     const ring = () => container.querySelector("[data-strip-pole]")!.getAttribute("points")!;

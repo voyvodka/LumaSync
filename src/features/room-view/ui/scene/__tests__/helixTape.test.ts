@@ -1,4 +1,4 @@
-import { Box3, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Raycaster, Scene, Vector3 } from "three";
+import { Box3, type BufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Raycaster, Scene, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
@@ -93,29 +93,35 @@ describe("drawStrip — round a pole", () => {
   it("is one line from afar, as wide as a straight one there and wider in the glow, its climb untouched", () => {
     const { shown, chips, line, coil } = drawn();
     const [tape] = shown.tapes;
-    const height = () => {
-      line.geometry.computeBoundingBox();
+    /** What of the line is drawn now: how high it reaches, and how wide it is. */
+    const seen = () => {
       const position = line.geometry.getAttribute("position");
-      const wider = line.geometry.morphAttributes.position![0]!;
-      const by = line.morphTargetInfluences![0]!;
-      const ys = Array.from({ length: position.count }, (_, i) => position.getY(i) + wider.getY(i) * by);
-      return Math.max(...ys) - Math.min(...ys);
+      const { start, count } = line.geometry.drawRange;
+      const used = [...new Set(Array.from({ length: count }, (_, i) => line.geometry.index!.getX(start + i)))];
+      const ys = used.map((i) => position.getY(i));
+      const [top, bottom] = [used[0]!, used[0]! + 3].map((i) => new Vector3().fromBufferAttribute(position, i));
+      return { height: Math.max(...ys) - Math.min(...ys), wide: top!.distanceTo(bottom!) };
     };
     expect(tape!.setPixelsPerMetre(CHIP_DETAIL_PX * 60 + 1)).toBe(true);
     expect([line.visible, chips.visible]).toEqual([false, true]);
-    expect(height()).toBeCloseTo(coil.climb + TAPE_WIDTH * 0.52, 2);
+    expect(seen().height).toBeCloseTo(coil.climb + TAPE_WIDTH * 0.52, 2);
     tape!.setPixelsPerMetre(50);
     expect([line.visible, chips.visible]).toEqual([true, false]);
     // 2 px at 50 to the metre is 4 cm, more than three times the tape.
-    expect(line.morphTargetInfluences![0]! + 1).toBeCloseTo(0.04 / TAPE_WIDTH, 6);
-    expect(height()).toBeLessThan(coil.climb + 0.05);
+    expect(seen().wide).toBeCloseTo(0.04, 6);
+    expect(seen().height).toBeLessThan(coil.climb + 0.05);
+    // A turn of the view lays nothing again.
+    const positions = line.geometry.getAttribute("position") as BufferAttribute;
+    const laid = positions.version;
+    tape!.setPixelsPerMetre(50);
+    expect(positions.version).toBe(laid);
     const draw = (hook: "onBeforeRender" | "onAfterRender") => line[hook](...([] as unknown as Parameters<Mesh["onBeforeRender"]>));
     glowPass.on = true;
     draw("onBeforeRender");
-    expect(line.morphTargetInfluences![0]! + 1).toBeCloseTo((2.4 * 0.04) / TAPE_WIDTH, 6);
+    expect(seen().wide).toBeCloseTo(2.4 * 0.04, 6);
     draw("onAfterRender");
     glowPass.on = false;
-    expect(line.morphTargetInfluences![0]! + 1).toBeCloseTo(0.04 / TAPE_WIDTH, 6);
+    expect(seen().wide).toBeCloseTo(0.04, 6);
   });
 
   it("leaves out the LEDs of a tape the room is too low for", () => {

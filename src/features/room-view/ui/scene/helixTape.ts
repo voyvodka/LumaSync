@@ -70,52 +70,68 @@ function helix({ pole, turns, climb, start }: StripCoil, taped: number, dims: Ro
   return { placeAt, stops: [...stops, turns] };
 }
 
-/** The tape's face and its two edges, `deep` out of the pole. The back lies on it. Where asked it can be drawn
- *  wider by its one morph target: a wound line scaled as a straight one would climb further instead. */
-function band(places: readonly Place[], deep: number, widens: boolean): BufferGeometry {
-  const positions = new Float32Array(places.length * 12);
-  const wider = widens ? new Float32Array(places.length * 12) : null;
-  const corner = new Vector3();
-  places.forEach(({ at, up, out }, i) => {
-    [[1, 0], [1, deep], [-1, deep], [-1, 0]].forEach(([side, off], k) => {
-      const by = (side! * TAPE_WIDTH) / 2;
-      corner.copy(at).addScaledVector(up, by).addScaledVector(out, off!).toArray(positions, (i * 4 + k) * 3);
-      if (wider) corner.copy(up).multiplyScalar(by).toArray(wider, (i * 4 + k) * 3);
-    });
-  });
+const CORNERS = [[1, 0], [1, 1], [-1, 1], [-1, 0]] as const;
+
+/** The tape's face and its two edges, `deep` out of the pole, once for each of `widths` one after the other. The
+ *  back lies on it. */
+function band(places: readonly Place[], deep: number, widths: readonly number[]): BufferGeometry {
+  const positions = new BufferAttribute(new Float32Array(widths.length * places.length * 12), 3);
   const index: number[] = [];
-  for (let i = 0; i + 1 < places.length; i++) {
-    const [a, b] = [i * 4, i * 4 + 4];
-    index.push(a, b, a + 1, a + 1, b, b + 1, a + 2, a + 1, b + 2, a + 1, b + 1, b + 2, a + 3, a + 2, b + 3, a + 2, b + 2, b + 3);
-  }
+  widths.forEach((_, n) => {
+    for (let i = 0; i + 1 < places.length; i++) {
+      const a = (n * places.length + i) * 4;
+      const b = a + 4;
+      index.push(a, b, a + 1, a + 1, b, b + 1, a + 2, a + 1, b + 2, a + 1, b + 1, b + 2, a + 3, a + 2, b + 3, a + 2, b + 2, b + 3);
+    }
+  });
   const geometry = new BufferGeometry();
-  geometry.setAttribute("position", new BufferAttribute(positions, 3));
+  geometry.setAttribute("position", positions);
   geometry.setIndex(index);
-  if (wider) {
-    geometry.morphAttributes.position = [new BufferAttribute(wider, 3)];
-    geometry.morphTargetsRelative = true;
-  }
+  layBand(positions, places, deep, widths);
   return geometry;
+}
+
+/** Lays the bands at `widths` times the tape's own, up and down it: scaled as a straight line is, one would climb
+ *  further instead. */
+function layBand(positions: BufferAttribute, places: readonly Place[], deep: number, widths: readonly number[]): void {
+  const corner = new Vector3();
+  const array = positions.array as Float32Array;
+  let to = 0;
+  for (const width of widths) {
+    for (const { at, up, out } of places) {
+      for (const [side, off] of CORNERS) {
+        corner.copy(at).addScaledVector(up, (side * width * TAPE_WIDTH) / 2).addScaledVector(out, off * deep).toArray(array, to);
+        to += 3;
+      }
+    }
+  }
+  positions.needsUpdate = true;
 }
 
 /** The wound tape: one lit line from afar, its LEDs apart up close, as `ledTape` draws a straight one. */
 export function helixTape(coil: StripCoil, ledCount: number, dims: RoomDimensions, lit: Material): LedTape {
   const { placeAt, stops } = helix(coil, coil.taped, dims);
   const places = stops.map(placeAt);
-  const line = new Mesh(band(places, TAPE_DEPTH, true), lit);
+  const line = new Mesh(band(places, TAPE_DEPTH, [1, GLOW_WIDTH]), lit);
   line.layers.enable(BLOOM_LAYER);
-  let width = 1;
-  const widen = (by: number) => {
-    line.morphTargetInfluences![0] = by - 1;
-  };
+  // Two bands in one, as wide as the room sees it and as the glow pass does: each draws its own.
+  const each = line.geometry.index!.count / 2;
+  line.geometry.setDrawRange(0, each);
   line.onBeforeRender = () => {
-    if (glowPass.on) widen(width * GLOW_WIDTH);
+    if (glowPass.on) line.geometry.setDrawRange(each, each);
   };
   line.onAfterRender = () => {
-    if (glowPass.on) widen(width);
+    if (glowPass.on) line.geometry.setDrawRange(0, each);
+  };
+  let width = 1;
+  /** The bands are laid again only as the view zooms far off, never as it turns. */
+  const widen = (to: number) => {
+    if (Math.abs(to / width - 1) < 0.02) return;
+    width = to;
+    layBand(line.geometry.getAttribute("position") as BufferAttribute, places, TAPE_DEPTH, [width, width * GLOW_WIDTH]);
   };
 
-  const tape = new Mesh(band(places, TAPE_DEPTH * 0.6, false), new MeshBasicMaterial({ color: TAPE_COLOUR }));
+  const tape = new Mesh(band(places, TAPE_DEPTH * 0.6, [1]), new MeshBasicMaterial({ color: TAPE_COLOUR }));
   const count = Math.max(1, Math.round(ledCount));
   const pitch = coil.taped / count;
   const chips = new InstancedMesh(new BoxGeometry(Math.min(CHIP, pitch * 0.7), CHIP, TAPE_DEPTH), lit, count);
@@ -132,9 +148,8 @@ export function helixTape(coil: StripCoil, ledCount: number, dims: RoomDimension
   group.add(line, tape, chips);
   let detailed: boolean | null = null;
   const setPixelsPerMetre = (ppm: number) => {
-    width = ppm > 0 ? Math.max(1, LINE_MIN_PX / ppm / TAPE_WIDTH) : 1;
-    widen(width);
     const next = pitch * ppm >= CHIP_DETAIL_PX;
+    if (!next) widen(ppm > 0 ? Math.max(1, LINE_MIN_PX / ppm / TAPE_WIDTH) : 1);
     if (next === detailed) return false;
     detailed = next;
     line.visible = !next;
