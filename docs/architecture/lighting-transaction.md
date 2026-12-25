@@ -361,7 +361,9 @@ waits, the wait's end speaks, as at any launch.
 **A restore writes the saved light only where the session has none.** While a mode runs, starts or waits
 (`light_of_the_session`), a restore keeps that kind, "Lights on launch" does not turn it off, and the saved
 payloads only fill in what the session has not said (`TuningCell::fill`): a dim is written 300 ms after it
-rests, so the file can be older than the light.
+rests, so the file can be older than the light. A mode chosen by its kind alone runs at the user's saved
+brightness from its first press, and is saved with the default look it ran with, since the next launch reads the
+brightness off the last lit mode's payload.
 
 **A launch without a picture ends.** An autostarted app can be up before the monitor is, so a launch
 keeps its mode while the capture is tried. Where it has shown nothing after a minute

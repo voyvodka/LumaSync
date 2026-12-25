@@ -1404,6 +1404,24 @@ fn persist_mode<R: Runtime>(app: &AppHandle<R>, kind: &LightingModeKind, stored:
             .as_ref()
             .and_then(|e| serde_json::to_value(e).ok()),
     );
+    // Without a look of its own a mode runs at the default one, and the user's brightness is read off
+    // the look of the mode that last lit.
+    match kind {
+        LightingModeKind::Off => {}
+        LightingModeKind::Solid => {
+            mode.entry("solid").or_insert(json!(DEFAULT_SOLID));
+        }
+        LightingModeKind::Effect => {
+            mode.entry("effect").or_insert(json!(DEFAULT_EFFECT));
+        }
+        LightingModeKind::Ambilight => {
+            let full = AmbilightPayload {
+                brightness: 1.0,
+                ..AmbilightPayload::default()
+            };
+            mode.entry("ambilight").or_insert(json!(full));
+        }
+    }
     // Every payload on disk at the user's brightness, never a scene's level, those this session never
     // touched too: a build that keeps one per mode then reads the same value
     // whichever mode it starts.

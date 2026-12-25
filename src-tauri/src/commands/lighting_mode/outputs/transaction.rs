@@ -1685,7 +1685,7 @@ async fn apply_outputs_saving<R: Runtime>(
                 None if started_again => None,
                 None => Some(None),
             };
-            if request.scene.is_some() {
+            if request.scene.is_some() || (request.origin.is_choice() && brightness.is_none()) {
                 state.tuning.recall_brightness(|| {
                     persisted
                         .as_ref()

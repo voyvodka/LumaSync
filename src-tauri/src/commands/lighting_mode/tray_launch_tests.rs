@@ -396,6 +396,30 @@ fn a_dim_just_before_the_page_asks_stays() {
     });
 }
 
+/// A mode the user has never lit has no look saved. The tray sends its kind alone, before this session
+/// or the file says what it runs at.
+#[test]
+fn a_mode_first_lit_from_the_tray_runs_and_is_saved_at_the_users_brightness() {
+    for kind in [LightingModeKind::Solid, LightingModeKind::Effect] {
+        let rig = at_login(saved_ambilight(), &["usb"]);
+        send(&rig, tray_request(kind));
+        assert_eq!(levels(&rig), (Some(YOURS), None, YOURS), "{kind:?}");
+
+        send(&rig, boot());
+        assert_eq!(levels(&rig), (Some(YOURS), None, YOURS), "{kind:?}");
+
+        let saved = json!({
+            "lightingMode": rig.saved("lightingMode").unwrap(),
+            "lastLitKind": rig.saved("lastLitKind").unwrap(),
+        });
+        drop(rig);
+        let next = at_login(saved, &["usb"]);
+        send(&next, boot());
+        assert_eq!(snapshot(&next).mode.kind, kind);
+        assert_eq!(levels(&next), (Some(YOURS), None, YOURS), "{kind:?}");
+    }
+}
+
 #[test]
 fn a_page_that_reloads_while_a_carried_scene_waits_leaves_it_its_wait() {
     let _watchdog = Watchdog::arm(
