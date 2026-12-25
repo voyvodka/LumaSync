@@ -768,8 +768,8 @@ fn an_area_being_started_is_ours_from_the_start_s_first_read_to_its_stream() {
 fn a_start_waits_for_a_change_that_is_being_written() {
     let removes = |house: &House| house.save(json!({ "name": "TV", "removed": ["ent-left"] }));
     let deletes = |house: &House| house.delete();
-    let changes: [(&dyn Fn(&House) -> HueAreaChangeResult, &str); 2] =
-        [(&removes, "HUE_AREA_SAVED"), (&deletes, "HUE_AREA_DELETED")];
+    type Change = fn(&House) -> HueAreaChangeResult;
+    let changes: [(Change, &str); 2] = [(removes, "HUE_AREA_SAVED"), (deletes, "HUE_AREA_DELETED")];
     for (change, code) in changes {
         let house = House::with_salon();
         let app = house.rig.handle();

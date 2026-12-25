@@ -23,7 +23,7 @@
 //! 9. An area reads as streamed to no more once our stop has returned. Where it
 //!    still does, the delete says that Hue did not let go (`HUE_AREA_STILL_LIT`).
 //! 10. A Hue room lists its lights as devices, in `children[].rid`, and an
-//!    `entertainment` service names its device in `owner.rid`.
+//!     `entertainment` service names its device in `owner.rid`.
 
 /// The longest name, in characters and not in bytes.
 pub(super) const NAME_MAX_CHARS: usize = 32;
