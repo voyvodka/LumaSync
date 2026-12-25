@@ -233,7 +233,7 @@ export const CREATE_HUE_AREA_STATUS = {
   /** An area has appeared that `seenAreaIds` does not have. Nothing was made; `areas` has it. */
   LIST_CHANGED: "HUE_AREA_LIST_CHANGED",
   /** `details` names the field. Nothing was sent. */
-  INVALID: "HUE_AREA_INVALID",
+  INVALID: "HUE_AREA_CHANGE_INVALID",
   /** The bridge said no, or said yes and has none. `details` has its words. */
   REFUSED: "HUE_AREA_REFUSED",
   /** It holds no more areas. */
@@ -250,7 +250,7 @@ export const SAVE_HUE_AREA_STATUS = {
   IN_PART: "HUE_AREA_IN_PART",
   /** The bridge has all of it already. */
   NOTHING_TO_SAVE: "HUE_AREA_NOTHING_TO_SAVE",
-  INVALID: "HUE_AREA_INVALID",
+  INVALID: "HUE_AREA_CHANGE_INVALID",
   /** Not made here, and the user has not said yes yet. */
   ASK_FIRST: "HUE_AREA_ASK_FIRST",
   /** Its name, lights or places are not those of `revision` any more. `area` has them as they are. */
@@ -302,6 +302,7 @@ export const UNDO_HUE_AREA_STATUS = {
 
 export const ALLOW_HUE_AREA_STATUS = {
   ALLOWED: "HUE_AREA_ALLOWED",
+  /** The id is no area's, as on `update_hue_channel_positions`. */
   INVALID: "HUE_AREA_INVALID",
   NOT_KEPT: "HUE_AREA_NOT_KEPT",
 } as const;

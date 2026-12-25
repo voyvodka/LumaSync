@@ -229,7 +229,7 @@ pub(super) fn say_create(came: Came, details: Option<String>) -> CommandStatus {
             details,
         ),
         Came::Invalid => create_status(
-            "HUE_AREA_INVALID",
+            "HUE_AREA_CHANGE_INVALID",
             "The area cannot be made like this.",
             details,
         ),
@@ -280,7 +280,7 @@ pub(super) fn say_save(came: Came, details: Option<String>) -> CommandStatus {
             details,
         ),
         Came::Invalid => save_status(
-            "HUE_AREA_INVALID",
+            "HUE_AREA_CHANGE_INVALID",
             "The area cannot be changed like this.",
             details,
         ),

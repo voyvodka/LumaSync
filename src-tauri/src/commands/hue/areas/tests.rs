@@ -383,7 +383,7 @@ fn a_draft_the_bridge_could_not_take_is_never_sent() {
         let mut draft = two_plays();
         change(&mut draft);
         let result = house.create(draft, &[]);
-        assert_eq!(result.status.code, "HUE_AREA_INVALID");
+        assert_eq!(result.status.code, "HUE_AREA_CHANGE_INVALID");
         result.status.details.unwrap()
     };
     assert_eq!(refused(|d| d["name"] = json!("  ")), "name");
@@ -636,7 +636,7 @@ fn a_change_that_makes_no_area_is_never_sent() {
     let house = House::with_salon();
     let refused = |change: Value| {
         let result = house.save(change);
-        assert_eq!(result.status.code, "HUE_AREA_INVALID");
+        assert_eq!(result.status.code, "HUE_AREA_CHANGE_INVALID");
         result.status.details.unwrap()
     };
     let again = json!({ "serviceId": "ent-left", "points": [{ "x": 0, "y": 0, "z": 0 }] });
