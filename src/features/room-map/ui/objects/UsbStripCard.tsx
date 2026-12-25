@@ -179,7 +179,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
 
   if (shape && tv) {
     const leds = shape.leds.length;
-    const how = word && (now.away ? t(word) : port && shortPortName(port));
+    const how = word === null ? null : now.away ? t(word) : port && shortPortName(port);
     const place = t(BEHIND[screenKindOf(config)]);
     return children({
       id,
@@ -199,7 +199,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
   }
 
   const gap = coil ? (coil.over > 0.01 ? { run: coil.taped, missing: -coil.over } : undefined) : backlight ? undefined : stripTapeGap(config, strip);
-  const connection = word && { text: t(word), tone: now.away ? ("idle" as const) : ("live" as const) };
+  const connection = word === null ? null : { text: t(word), tone: now.away ? ("idle" as const) : ("live" as const) };
   // The bar holds how much is missing or over; "More" says the whole of it.
   const metres = gap && formatNumber(Math.abs(gap.missing), 2);
   const fit = gap && t(gap.missing > 0 ? "roomMap:inspector.usbTapeShort" : "roomMap:inspector.usbTapeOver", { metres });
