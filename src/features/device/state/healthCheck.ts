@@ -3,14 +3,16 @@ import {
   DEVICE_STATUS,
   HEALTH_CHECK_NOT_AVAILABLE,
   type HealthCheckView,
+  type SerialBaud,
 } from "@/shared/contracts/device";
 import type { FirmwareProfileEventBus } from "../firmwareProfileEvents";
 import type { ConnectionStore } from "./connectionStore";
 import type { DeviceConnectionControllerDeps } from "./connectionTypes";
+import { isSpeedUnconfirmed } from "../deviceStatusCard";
 import { parseCommandError } from "@/shared/contracts/status";
 
 export interface HealthCheck {
-  runHealthCheck(): Promise<void>;
+  runHealthCheck(madeWith: string, baudRate?: SerialBaud): Promise<void>;
 }
 
 export function createHealthCheck(
@@ -19,7 +21,7 @@ export function createHealthCheck(
   firmwareProfileEventsBus: FirmwareProfileEventBus | null,
 ): HealthCheck {
   const now = deps.now ?? (() => Date.now());
-  const runHealthCheckRequest: (portName: string) => Promise<HealthCheckView> =
+  const runHealthCheckRequest: (portName: string, baudRate?: SerialBaud) => Promise<HealthCheckView> =
     deps.runSerialHealthCheck ??
     (async () => ({
       pass: false,
@@ -38,7 +40,7 @@ export function createHealthCheck(
       ],
     }));
 
-  const runHealthCheck = async () => {
+  const runHealthCheck = async (madeWith: string, baudRate?: SerialBaud) => {
     const state = store.getState();
     if (!state.selectedPort || state.isScanning || state.isConnecting) {
       return;
@@ -62,7 +64,9 @@ export function createHealthCheck(
     // Health check runs the same DTR-reset + settle window as connect
     // (BOOTLOADER_SETTLE_DELAY_MS, device_connection.rs) — no client-side timeout.
     try {
-      const result = await runHealthCheckRequest(targetPort);
+      const result = await (baudRate === undefined
+        ? runHealthCheckRequest(targetPort)
+        : runHealthCheckRequest(targetPort, baudRate));
       if (!store.isCurrentToken(token)) {
         return;
       }
@@ -72,19 +76,25 @@ export function createHealthCheck(
       store.setState((prev) => ({
         ...prev,
         status: result.pass ? prev.status : DEVICE_STATUS.ERROR,
-        healthChecks: { ...prev.healthChecks, [targetPort]: result },
-        statusCard: result.pass
+        healthChecks: { ...prev.healthChecks, [targetPort]: { ...result, madeWith } },
+        statusCard: isSpeedUnconfirmed(result)
           ? {
-              variant: "success",
-              code: "HEALTH_CHECK_PASS",
-              message: "Health check passed.",
+              variant: "info",
+              code: "HEALTH_CHECK_UNCONFIRMED",
+              message: "Nothing was heard from the strip at this speed.",
             }
-          : {
-              variant: "error",
-              code: "HEALTH_CHECK_FAIL",
-              message: "Health check failed.",
-              details: firstFailedStep?.message,
-            },
+          : result.pass
+            ? {
+                variant: "success",
+                code: "HEALTH_CHECK_PASS",
+                message: "Health check passed.",
+              }
+            : {
+                variant: "error",
+                code: "HEALTH_CHECK_FAIL",
+                message: "Health check failed.",
+                details: firstFailedStep?.message,
+              },
       }));
 
       // Lets the strip page's firmware row read the advertised profile without

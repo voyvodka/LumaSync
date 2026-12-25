@@ -17,6 +17,9 @@ import { useTrayFailureNotification } from "./features/shell/useTrayFailureNotif
 import { useShellBootstrap } from "./features/shell/useShellBootstrap";
 import { openScreenCaptureSettings } from "./features/mode/captureApi";
 import { useCaptureStallNotice } from "./features/telemetry/hooks/useCaptureStallNotice";
+import { usePictureBlackNotice } from "./features/telemetry/hooks/usePictureBlackNotice";
+import { useMissingDisplay } from "./features/shell/notices/useMissingDisplay";
+import { chooseCaptureDisplay } from "./features/calibration/calibrationApi";
 import { useRuntimeHealth } from "./features/telemetry/runtimeHealthSource";
 import type { RuntimeHealth } from "./shared/contracts/telemetry";
 import { useHueSolidColorNotice } from "./features/mode/state/useHueSolidColorNotice";
@@ -344,6 +347,8 @@ function Shell() {
   const captureStalledNotice = useCaptureStallNotice(
     lightingMode.kind === LIGHTING_MODE_KIND.AMBILIGHT,
   );
+  const missingDisplay = useMissingDisplay(lightingMode.kind === LIGHTING_MODE_KIND.AMBILIGHT, t);
+  const pictureBlack = usePictureBlackNotice();
   // Sends failing and a stopped worker hold for any lit mode; both clear on the next start or stop.
   const outputHealth = useRuntimeHealth(selectOutputHealth, shallowEqual);
 
@@ -474,6 +479,11 @@ function Shell() {
   // just because a handler closure did.
   const noticeHandlers = useStableHandlers<ShellNoticeHandlers>({
     openCaptureSettings: () => void openScreenCaptureSettings(),
+    restartLighting: () => void handleLightingModeChange({ kind: lightingMode.kind }),
+    useDisplay: (id) =>
+      void chooseCaptureDisplay(id).catch((err) => {
+        console.error("[LumaSync] the notice could not choose the capture display:", err);
+      }),
     openDevices: (category) => void handleSectionChange(SECTION_IDS.DEVICES, category),
     openLedSetup: () => void handleOpenLedSetup(null),
     openLights: () => void handleSectionChange(SECTION_IDS.LIGHTS),
@@ -506,6 +516,8 @@ function Shell() {
           calibrationRequired: bootstrapDone && modeGuard.reason === MODE_GUARD_REASONS.CALIBRATION_REQUIRED,
           startFailure: mode.startFailedNotice,
           captureStalled: captureStalledNotice,
+          missingDisplay,
+          pictureBlack,
           outputFailing: outputHealth.outputFailureCode,
           workerStopped: outputHealth.workerStopped,
           wledLengthMismatch: mode.wledLengthMismatchNotice,
@@ -545,6 +557,8 @@ function Shell() {
       modeGuard.reason,
       mode.startFailedNotice,
       captureStalledNotice,
+      missingDisplay,
+      pictureBlack,
       outputHealth,
       mode.wledLengthMismatchNotice,
       mode.stopFailedNotice,

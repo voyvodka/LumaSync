@@ -46,11 +46,9 @@ pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Op
             // A launch restore that lit the strip first has not ended while Hue waits to join it.
             let hue_waits = outputs.hue_waits_to_join();
             let put_out = if intent.kind == LightingModeKind::Off {
-                // Off, but a launch restore would still light it once the bridge or a strip answers.
-                PutOut {
-                    kind: outputs.waiting_launch()?,
-                    launching: true,
-                }
+                // Off, but a launch restore or a return would still light it once the bridge or a strip
+                // answers.
+                outputs.waiting_mode()?
             } else {
                 PutOut {
                     kind: intent.kind,
@@ -63,6 +61,7 @@ pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Op
                 persist_mode(app, &intent.kind, &state.tuning.stored());
             }
             locked(&outputs.away).replace(put_out);
+            locked(&outputs.returned_until).take();
             let ticket = outputs.admit_mode(|intent| {
                 intent.run(LightingModeKind::Off);
                 intent.persist_mode = false;
@@ -79,6 +78,7 @@ pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Op
         AwayEdge::Return => {
             // The mode only: an output unplugged while away stays out of it.
             let back = locked(&outputs.away).take()?;
+            locked(&outputs.returned_until).replace(Instant::now() + RETURN_SINK_WAIT_WINDOW);
             if back.launching {
                 let ticket = outputs.admit_mode(|intent| intent.launch(back.kind));
                 (ticket, TxKind::Boot)
@@ -100,6 +100,20 @@ pub(crate) async fn away_with<R: Runtime>(
     match prepare_away(app, edge) {
         Some(turn) => turn.run(app).await.map(Some),
         None => Ok(None),
+    }
+}
+
+/// What `note_correction_saved` is told after a write that starts now.
+pub fn corrections_retuned<R: Runtime>(app: &AppHandle<R>) -> u64 {
+    app.try_state::<LightingRuntimeState>()
+        .map_or(0, |state| state.tuning.corrections_retuned())
+}
+
+/// A window saved the colour correction, in a write that began at `covered`
+/// (`corrections_retuned`). The re-apply is `note_settings_saved`'s.
+pub fn note_correction_saved<R: Runtime>(app: &AppHandle<R>, covered: u64) {
+    if let Some(state) = app.try_state::<LightingRuntimeState>() {
+        state.tuning.correction_saved(covered);
     }
 }
 

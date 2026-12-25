@@ -4,7 +4,8 @@
 
 - A strip whose LEDs are set one by one: WS2812B or WS2811. A strip with one colour for its whole length cannot follow the
   screen.
-- A controller with a supported USB chip (below), running **Adalight** firmware at 115200 baud.
+- A controller with a supported USB chip (below), running **Adalight** firmware. LumaSync starts at 115200 baud;
+  if your sketch was built for another speed, choose it under **Speed** on the strip's page.
 - For an SK6812 RGBW strip, Adalight is not enough: it shows wrong colours. It needs firmware you write yourself from the
   [LumaSync serial protocol](../architecture/serial-protocol.md); LumaSync has none to download yet.
 - A supply of its own for the strip. A WS2812B LED draws up to 60 mA at 5 V in full white, so 100 LEDs need 6 A. LED Setup
@@ -41,13 +42,16 @@ strip's page says so under **Firmware**, where you can change it.
 | Row | Use it when |
 |---|---|
 | Firmware | The strip stays dark although it is connected |
+| Speed | Your Adalight sketch runs at another speed than 115200 baud. **Check speed** listens whether the controller answers there |
 | LED chip | Your strip has a separate white LED: choose SK6812 RGBW. It needs LumaSync v1 firmware |
+| White LED | An SK6812 RGBW strip looks too warm or too cool in white: choose the colour of its white LED |
 | Colour order | Red shows as green or blue. **Find order** works it out in three steps |
 | Colour | The colours do not match your other lights. It applies to every light |
-| Health check | You want to know which step fails. With Adalight it checks the port alone, because Adalight does not answer |
+| Health check | You want to know which step fails. With Adalight it checks the port alone, because Adalight does not answer; at another speed than 115200 it listens for the controller too |
 
 ## Long strips
 
-USB at 115200 baud carries about 23 pictures a second to 164 LEDs, and fewer to a longer strip. For a long strip, use WLED.
+USB at 115200 baud carries about 23 pictures a second to 164 LEDs, and fewer to a longer strip. If you can set the speed in
+your Adalight sketch, build it for a faster one, such as 500000, and choose the same under **Speed**. Otherwise, use WLED.
 
 The app uses one strip at a time, USB or WLED, together with Hue.

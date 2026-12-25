@@ -233,10 +233,9 @@ export interface StartPreviewScenePayload {
 }
 
 /**
- * The latency scene's measurement, after each sample: pipeline delay, from the
- * moment a frame was captured (on macOS, when the display showed it) to the
- * moment the output carrying it was sent. The strip's and the display's own
- * delays are not in it.
+ * The latency scene's measurement, after each sample: from the moment the system
+ * composed or showed the frame to the last byte out, a USB strip's cable included.
+ * The strip's and the display's own delays are not in it.
  */
 export interface LatencyResult {
   /** The newest samples, oldest first, in milliseconds. */
@@ -309,7 +308,8 @@ export const PREVIEW_STATUS = {
   TWIN_SUBSCRIBED: "PREVIEW_TWIN_SUBSCRIBED",
   /** The displays could not be read, or a window could not be built; whatever
    * was built is destroyed again. A saved display that is gone is not a failure:
-   * the twin goes where the capture falls back to. */
+   * the twin goes where the light comes from. With no display at all the answer is
+   * `DISPLAY_NOT_FOUND`. */
   OPEN_FAILED: "PREVIEW_OPEN_FAILED",
   /** A window survived its destroy; `details` names it. The twin is click-through
    * and undecorated, so a survivor would sit over the display undismissable. */
@@ -331,7 +331,7 @@ export const PREVIEW_STATUS = {
   SCENE_START_FAILED: "PREVIEW_SCENE_START_FAILED",
   /** A LED Setup or Devices test pattern owns the lights. */
   SCENE_TEST_PATTERN_ACTIVE: "PREVIEW_SCENE_TEST_PATTERN_ACTIVE",
-  /** The display the session is on is gone. */
+  /** The display the session is on is gone, or an open found no display connected. */
   DISPLAY_NOT_FOUND: "PREVIEW_DISPLAY_NOT_FOUND",
   /** The lights did not go back to the mode the scene interrupted: its output went away and they
    * are off, or the stop itself was rejected and the scene may still be playing. */

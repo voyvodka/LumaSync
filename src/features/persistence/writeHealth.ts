@@ -1,8 +1,9 @@
 /**
- * Whether this window's last shell-state write failed. A setting that could
+ * Whether the last shell-state write this window asked for failed. A setting that could
  * not be saved used to fail in a console line only: a toggle snapped back or,
  * for the language, looked saved and reverted on the next launch. The shell
- * turns this latch into one notice; the next write that lands clears it.
+ * turns this latch into one notice; the next write that lands clears it, also
+ * one of Rust's or another window's: it is the same file.
  */
 
 import { createStore, useStoreSelector } from "@/shared/lib/store";

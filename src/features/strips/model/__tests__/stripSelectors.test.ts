@@ -6,10 +6,14 @@ import {
   primaryStripOf,
   savedSerialPort,
   savedWledSink,
+  serialBaudOf,
   stripsOf,
+  whiteToneOf,
   type StripSource,
 } from "../stripSelectors";
+import type { StripHardware } from "@/shared/contracts/strips";
 import fixture from "./fixtures/legacyStrips.parity.json";
+import hardwareFixture from "./fixtures/stripHardware.parity.json";
 
 const cases = fixture.cases as unknown as {
   name: string;
@@ -44,5 +48,13 @@ describe("stripsOf", () => {
     expect(stripsOf({ ...legacy, ledStrips: [] })).toEqual([]);
     expect(stripsOf({ ...legacy, ledStrips: null as never })[0]?.transport).toEqual({ kind: "serial", portName: "COM3" });
     expect(stripsOf(legacy)[0]?.transport).toEqual({ kind: "serial", portName: "COM3" });
+  });
+});
+
+describe("a strip's speed and white tone", () => {
+  // The same file is read by `a_strips_speed_and_white_tone_read_as_the_frontend_reads_them` in shell_state.rs.
+  it.each(hardwareFixture.cases)("reads as Rust reads it: $name", ({ hardware, serialBaud, whiteTone }) => {
+    expect(serialBaudOf(hardware as StripHardware)).toBe(serialBaud);
+    expect(whiteToneOf(hardware as StripHardware)).toBe(whiteTone);
   });
 });

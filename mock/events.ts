@@ -34,12 +34,12 @@ import {
 } from "../src/shared/contracts/preview";
 import { UPDATER_EVENTS, type UpdateDownloadProgress } from "../src/shared/contracts/updater";
 import {
-  LINK_MAX_FPS_ABSENT,
   TELEMETRY_EVENTS,
-  runtimeHealthFromSnapshot,
 } from "../src/shared/contracts/telemetry";
 import { SHELL_EVENTS, TRAY_EVENTS } from "../src/shared/contracts/shell";
 import { primaryStripOf } from "../src/features/strips/model/stripSelectors";
+import { displaySnapshot } from "./displays";
+import { runtimeHealth } from "./runtimeHealth";
 import { getWorld } from "./state";
 
 /** ~10 Hz. The real worker feeds a subscribed twin at up to 60 Hz; the mock does not need to. */
@@ -138,7 +138,7 @@ export function mockTwinLayout(): TwinLayout {
   const world = getWorld();
   const layout = primaryStripOf(world.shellState)?.layout;
   return {
-    displayId: world.displays[0]?.id ?? "display-1",
+    displayId: displaySnapshot().capture.displayId ?? "display-1",
     layoutRevision: MOCK_LAYOUT_REVISION,
     leds: layout ? { ...layout, totalLeds: calibratedLedCount() } : null,
     // The row Rust draws unplaced lamps in: centred, just above the bottom.
@@ -244,16 +244,10 @@ export function stopTwinFrameStream(): void {
 
 /**
  * The worker's push of the stall and link budget. The real one fires when they
- * change; here the panel's "Signal state" pick is the change. Uses the same
- * absent-link rule as the `get_runtime_telemetry` fixture.
+ * change; here the panel's "Signal state" pick is the change.
  */
 export async function emitRuntimeHealth(): Promise<void> {
-  const w = getWorld();
-  const usb = {
-    ...w.telemetry,
-    linkMaxFps: w.serial.connectedPort !== null ? w.telemetry.linkMaxFps : LINK_MAX_FPS_ABSENT,
-  };
-  await emitMockEvent(TELEMETRY_EVENTS.HEALTH_CHANGED, runtimeHealthFromSnapshot(usb));
+  await emitMockEvent(TELEMETRY_EVENTS.HEALTH_CHANGED, runtimeHealth());
 }
 
 /**

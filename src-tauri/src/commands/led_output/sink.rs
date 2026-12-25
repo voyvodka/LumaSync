@@ -1,11 +1,12 @@
 //! `SerialSink`: the `LedSink` the ambilight worker drives for a serial strip.
 
-#[cfg(test)]
-use super::correction::GammaLuts;
+use super::correction::oklab::Oklab;
 use super::correction::{ColorCorrectionConfig, EncoderPlan};
-use super::encode::encode_packet_for_output;
+use super::encode::PacketEncoder;
+use super::output_stage::Rounding;
 use super::serial::LedOutputBridge;
-use super::wire::{FirmwareProfile, LedChipType, LedColorOrder};
+use super::strip_wire::StripWire;
+use super::wire::LedColorOrder;
 
 // ---------------------------------------------------------------------------
 // SerialSink — `LedSink` implementation backed by `LedOutputBridge`
@@ -26,12 +27,10 @@ pub struct SerialSink {
     bridge: LedOutputBridge,
     port_name: Option<String>,
     brightness: f32,
-    profile: FirmwareProfile,
-    // Corrections never change under a running sink — a new config restarts
-    // the worker, which builds a new sink — so the plan is built exactly once.
-    // Only its colour order is patched live, via `set_color_order`.
-    plan: EncoderPlan,
-    chip_type: LedChipType,
+    baud: u32,
+    // Its plan is never built per frame. A running sink is handed a new correction as a plan
+    // already built, and its colour order is patched in place.
+    encoder: PacketEncoder,
 }
 
 impl SerialSink {
@@ -39,37 +38,49 @@ impl SerialSink {
     /// and default chip type (WS2812B GRB).
     ///
     /// Used by tests only — `#[cfg(test)]` keeps it out of the production binary.
-    /// Production code uses `with_chip_type` to pass explicit settings.
+    /// Production code uses `on_wire` to pass explicit settings.
     #[cfg(test)]
     pub fn new(bridge: LedOutputBridge, port_name: Option<String>, brightness: f32) -> Self {
-        Self {
+        Self::on_wire(
             bridge,
             port_name,
             brightness,
-            profile: FirmwareProfile::default(),
-            plan: EncoderPlan::default(),
-            chip_type: LedChipType::default(),
-        }
+            StripWire::default(),
+            &ColorCorrectionConfig::default(),
+        )
     }
 
-    /// Create a sink with an explicit firmware profile, colour correction config,
-    /// and chip type.
-    pub fn with_chip_type(
+    pub fn on_wire(
         bridge: LedOutputBridge,
         port_name: Option<String>,
         brightness: f32,
-        profile: FirmwareProfile,
-        corrections: ColorCorrectionConfig,
-        chip_type: LedChipType,
+        wire: StripWire,
+        corrections: &ColorCorrectionConfig,
     ) -> Self {
         Self {
             bridge,
             port_name,
             brightness,
-            profile,
-            plan: EncoderPlan::new(&corrections),
-            chip_type,
+            baud: wire.baud,
+            encoder: PacketEncoder::new(
+                wire.profile,
+                wire.chip,
+                EncoderPlan::new(corrections).with_white_tone(wire.white_tone),
+            ),
         }
+    }
+
+    /// How `send_light` settles what a byte cannot say. `Shared` unless told otherwise.
+    pub(crate) fn rounding(mut self, rounding: Rounding) -> Self {
+        self.encoder.stage.set_rounding(rounding);
+        self
+    }
+
+    /// It shows what was drawn for it: an effect, a test. See `EncoderPlan::for_drawn`.
+    pub(crate) fn drawn(mut self, drawn: bool) -> Self {
+        let plan = self.encoder.stage.plan_mut();
+        *plan = plan.clone().for_drawn(drawn);
+        self
     }
 
     /// Update brightness without stopping the sink.
@@ -80,38 +91,53 @@ impl SerialSink {
         self.brightness = brightness.clamp(0.0, 1.0);
     }
 
+    /// When the last byte of the newest packet is out, once the writer knows.
+    pub fn last_byte_at(&self) -> Option<std::time::Instant> {
+        self.bridge.last_byte_at(self.port_name.as_deref()?)
+    }
+
     /// Retune the colour order in place, next to `set_brightness`.
     pub fn set_color_order(&mut self, order: LedColorOrder) {
-        self.plan.set_color_order(order);
+        self.encoder.stage.plan_mut().set_color_order(order);
+    }
+
+    /// Corrects as `corrected` does from the next frame on.
+    pub fn follow(&mut self, corrected: &EncoderPlan) {
+        self.encoder.stage.plan_mut().follow(corrected);
+    }
+
+    /// One frame of a picture in strip order; `saturation` is the mode's.
+    pub(crate) fn send_light(&mut self, colours: &[Oklab], saturation: f32) -> Result<(), String> {
+        let packet = self.encoder.light(colours, saturation, self.brightness);
+        Self::write(&self.bridge, self.port_name.as_deref(), packet)
+    }
+
+    fn write(bridge: &LedOutputBridge, port: Option<&str>, packet: &[u8]) -> Result<(), String> {
+        let Some(port) = port else {
+            return Ok(());
+        };
+        bridge
+            .send_packet_to_port(port, packet)
+            .map_err(|e| e.as_reason())
     }
 
     #[cfg(test)]
-    pub(super) fn plan_luts_ptr(&self) -> *const GammaLuts {
-        self.plan.luts_ptr()
+    pub(super) fn plan(&self) -> &EncoderPlan {
+        self.encoder.stage.plan()
     }
 }
 
 impl crate::commands::led_sink::LedSink for SerialSink {
     fn start(&mut self) -> Result<(), String> {
+        if let Some(port) = self.port_name.as_deref() {
+            self.bridge.set_speed(port, self.baud);
+        }
         Ok(())
     }
 
     fn send_frame(&mut self, colors: &[[u8; 3]]) -> Result<(), String> {
-        let Some(port) = self.port_name.as_deref() else {
-            return Ok(());
-        };
-
-        let packet = encode_packet_for_output(
-            self.profile,
-            self.chip_type,
-            self.brightness,
-            colors,
-            &self.plan,
-        );
-
-        self.bridge
-            .send_packet_to_port(port, &packet)
-            .map_err(|e| e.as_reason())
+        let packet = self.encoder.drawn(colors, self.brightness);
+        Self::write(&self.bridge, self.port_name.as_deref(), packet)
     }
 
     fn stop(&mut self) -> Result<(), String> {

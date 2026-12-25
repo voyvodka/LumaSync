@@ -30,6 +30,7 @@ describe("previewOpenFailure", () => {
   it("reports a failed open and logs it", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(previewOpenFailure(answer(PREVIEW_STATUS.OPEN_FAILED))).toBe(PREVIEW_STATUS.OPEN_FAILED);
+    expect(previewOpenFailure(answer(PREVIEW_STATUS.DISPLAY_NOT_FOUND))).toBe(PREVIEW_STATUS.DISPLAY_NOT_FOUND);
     expect(error).toHaveBeenCalledOnce();
   });
 });

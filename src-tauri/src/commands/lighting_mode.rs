@@ -10,8 +10,8 @@
 //! - `transition` — `apply_mode_change` and the mode commands
 //! - `runtime`, `strip_records`, `live` — the managed state, the strips it writes and holds, and
 //!   the settings a worker re-reads
-//! - `worker`, `frame_pipeline`, `sampling`, `smoothing`, `pacing`, `usb_output`
-//!   — the ambilight worker and what it drives
+//! - `worker`, `frame_pipeline`, `sampling`, `smoothing`, `schedule`, `pacing`,
+//!   `output_profile`, `usb_output` — the ambilight worker and what it drives
 //! - `preview`, `led_test_pattern` — the twin feed and the LED test pattern
 //! - `outputs`, `snapshot`, `tuning`, `hue_driver` — the lighting transaction
 
@@ -27,12 +27,14 @@ mod hydrate;
 pub mod latency;
 pub mod led_test_pattern;
 mod live;
+pub(crate) mod output_profile;
 pub mod outputs;
 mod pacing;
 pub mod preview;
 pub mod preview_scene;
 mod runtime;
 mod sampling;
+mod schedule;
 pub(crate) mod smoothing;
 pub mod snapshot;
 mod strip_records;
@@ -98,6 +100,9 @@ mod gone_output_tests;
 mod transition_tests;
 
 #[cfg(test)]
+mod source_tests;
+
+#[cfg(test)]
 mod usb_output_tests;
 
 #[cfg(test)]
@@ -116,7 +121,19 @@ mod config_tests;
 mod live_tests;
 
 #[cfg(test)]
+mod correction_live_tests;
+
+#[cfg(test)]
 mod pacing_tests;
+
+#[cfg(test)]
+mod send_timing_tests;
+
+#[cfg(test)]
+mod schedule_tests;
+
+#[cfg(test)]
+mod picture_quality_tests;
 
 #[cfg(test)]
 mod preview_scene_tests;
@@ -131,6 +148,10 @@ mod strip_set_tests;
 
 #[cfg(test)]
 mod fan_out_tests;
+
+#[cfg(test)]
+#[path = "../bench/mod.rs"]
+mod bench;
 
 #[cfg(test)]
 mod test_support;

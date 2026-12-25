@@ -32,6 +32,8 @@ interface RangeRowProps {
   ariaLabel?: string;
   /** Read aloud instead of the raw number, when the number means nothing on its own. */
   ariaValueText?: ValueText<string>;
+  /** What the slider does, on hover; `ariaLabel` says it to a screen reader. */
+  title?: string;
   className?: string;
   /** Drag bracketing, for a caller that must not take outside updates mid-drag. */
   onDragStart?: () => void;
@@ -61,6 +63,7 @@ export function RangeRow({
   disabled = false,
   ariaLabel,
   ariaValueText,
+  title,
   className,
   onDragStart,
   onDragEnd,
@@ -168,6 +171,7 @@ export function RangeRow({
       aria-valuemax={max}
       aria-valuenow={Math.round(shown * 100) / 100}
       aria-valuetext={ariaValueText === undefined ? undefined : resolve(ariaValueText, shown)}
+      title={title}
       className={extra.className}
       style={extra.style}
       data-testid={testId}

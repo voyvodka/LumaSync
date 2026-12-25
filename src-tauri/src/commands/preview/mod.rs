@@ -15,6 +15,7 @@ pub mod session;
 pub mod windows;
 
 pub use scene::{scene_superseded, SceneKind};
+pub(crate) use session::follow_displays;
 pub use session::{end_session, on_session_window_destroyed, PreviewSessionState};
 #[cfg(test)]
 pub use windows::LED_CONTROL_POPUP_LABEL_PREFIX;

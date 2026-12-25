@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-choose-capture-display"
+description = "Enables the choose_capture_display command without any pre-configured scope."
+commands.allow = ["choose_capture_display"]
+
+[[permission]]
+identifier = "deny-choose-capture-display"
+description = "Denies the choose_capture_display command without any pre-configured scope."
+commands.deny = ["choose_capture_display"]

@@ -19,8 +19,9 @@ import type {
   SerialCommandStatusCode,
   WledProtocol,
 } from "../src/shared/contracts/device";
+import type { CaptureDisplayState } from "../src/shared/contracts/display";
 import type { LightingModeConfig } from "../src/shared/contracts/mode";
-import type { TelemetryQueueHealth } from "../src/shared/contracts/telemetry";
+import type { CaptureRecovery, TelemetryQueueHealth } from "../src/shared/contracts/telemetry";
 import type { ShellState } from "../src/shared/contracts/shell";
 import type { ScenarioId } from "./scenarios";
 
@@ -76,6 +77,8 @@ export interface MockDisplay {
   name: string;
   width: number;
   height: number;
+  /** A laptop's own panel. */
+  builtIn?: boolean;
 }
 
 export interface MockWorld {
@@ -96,6 +99,8 @@ export interface MockWorld {
     connectedFirst?: "serial" | "wled";
     /** Which health step fails, or `null` for a clean pass. */
     healthFailsAt: string | null;
+    /** Whether the strip says its name when a check listens at a speed. Unset: it stays silent. */
+    answersSpeed?: boolean;
   };
   wled: {
     devices: MockWledDevice[];
@@ -141,6 +146,11 @@ export interface MockWorld {
     activeStreamerReleasesAt: number | null;
   };
   displays: MockDisplay[];
+  /** Raised with every change of the displays or of the choice. Absent from a world saved before it
+   *  existed, which reads as the first one. */
+  displaysRevision?: number;
+  /** Forces what the snapshot says about the choice, for the states a list alone cannot produce. */
+  captureDisplayState?: CaptureDisplayState;
   capture: { permissionGranted: boolean };
   lighting: { mode: LightingModeConfig };
   /**
@@ -161,6 +171,8 @@ export interface MockWorld {
     lastOutputErrorCode: string | null;
     lastOutputErrorAtSecs: number | null;
     workerStopped: boolean;
+    captureRecovery?: CaptureRecovery | null;
+    pictureBlack?: boolean;
   };
   /** Every shell-state write fails, reproducing the persist banners. */
   persistFails: boolean;

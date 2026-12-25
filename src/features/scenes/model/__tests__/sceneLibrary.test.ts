@@ -133,7 +133,7 @@ describe("sceneFromMode", () => {
   });
 
   it("saves Ambilight with the smoothing it runs at, and without the retired fields", () => {
-    const look = sceneFromMode({ kind: "ambilight", ambilight: { brightness: 0.7, smoothingAlpha: 0.2 } }, "intense");
+    const look = sceneFromMode({ kind: "ambilight", ambilight: { brightness: 0.7, smoothingAlpha: 0.2, outputDelayMs: 120 } }, "intense");
     expect(look?.ambilight).toEqual({ brightness: 0.7, saturation: 1, blackBorderDetection: false, lightingSmoothingPreset: "intense" });
   });
 

@@ -16,6 +16,7 @@ import {
   type DisplayOverlayCommandResult,
 } from "@/shared/contracts/display";
 import { LED_TEST_STATUS, type LedTestStatusCode } from "@/shared/contracts/preview";
+import { displaySnapshot } from "@/test/displays";
 import { invokeFromCommands } from "@/test/mockCommands";
 
 import { CalibrationPage } from "../CalibrationPage";
@@ -54,7 +55,7 @@ vi.mock("@/features/mode/modeApi", async (importOriginal) => ({
 }));
 
 const DISPLAYS: DisplayInfo[] = [
-  { id: "display-1", label: "Display 1", width: 1920, height: 1080, x: 0, y: 0, scaleFactor: 1, isPrimary: true },
+  { id: "display-1", label: "Display 1", builtIn: false, width: 1920, height: 1080, x: 0, y: 0, scaleFactor: 1, isPrimary: true },
 ];
 
 const OVERLAY_OPENED: DisplayOverlayCommandResult = { ok: true, code: DISPLAY_OVERLAY_STATUS.OPENED, message: "" };
@@ -84,7 +85,7 @@ beforeEach(() => {
   saveMock.mockReset().mockResolvedValue(undefined);
   vi.mocked(invoke).mockImplementation(
     invokeFromCommands({
-      list_displays: DISPLAYS,
+      get_displays: displaySnapshot(DISPLAYS),
       open_display_overlay: OVERLAY_OPENED,
       close_display_overlay: { ...OVERLAY_OPENED, code: DISPLAY_OVERLAY_STATUS.CLOSED },
       update_display_overlay_preview: { ...OVERLAY_OPENED, code: DISPLAY_OVERLAY_STATUS.PREVIEW_SYNCED },

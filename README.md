@@ -39,7 +39,8 @@ online only for updates and to find a Hue Bridge.
 - **LED Setup:** draws your strip round the screen: how many LEDs on each edge, a gap for the stand, the first LED and the way
   it runs.
 - **Room:** an optional plan of your room that places your TV and Hue lights.
-- **Colour correction:** gamma per channel, white point and saturation, one setting for every light.
+- **Colour correction:** gamma per channel, white point, tint, saturation and how dark areas are lit, one setting for
+  every light.
 - **Stays out of the way:** lives in the tray or menu bar, as a small window or a full one, and turns the lights off when you
   lock the computer or it sleeps (Windows and macOS).
 - **Updates:** checks GitHub for new versions; only an update signed with the project's key is installed.
@@ -48,7 +49,7 @@ online only for updates and to find a Hue Bridge.
 
 | Light | What you need |
 |---|---|
-| USB strip | A WS2812B or WS2811 strip on a controller with one of the chips below, running Adalight firmware at 115200 baud. SK6812 RGBW needs LumaSync v1 firmware, which you write yourself. [More](docs/guide/usb-strip.md) |
+| USB strip | A WS2812B or WS2811 strip on a controller with one of the chips below, running Adalight firmware, at 115200 baud or the faster speed its sketch was built for. SK6812 RGBW needs LumaSync v1 firmware, which you write yourself. [More](docs/guide/usb-strip.md) |
 | WLED | Any WLED device on your network. [More](docs/guide/wled.md) |
 | Philips Hue | A square Hue Bridge or a Bridge Pro, and an entertainment area made in the Hue app. [More](docs/guide/philips-hue.md) |
 

@@ -40,12 +40,15 @@ import {
   subscribeToTwinFrameStream,
 } from "../events";
 import { dispatch } from "../dispatch";
-import { plugPort, rejectSerialPort, setSerialConnected, setWledBound } from "../hotplug";
+import { announceDisplays } from "../displayEvents";
+import { plugDisplay, plugPort, rejectSerialPort, setSerialConnected, setWledBound, unplugDisplay } from "../hotplug";
 import { ROOM_MAP_PRESETS, ROOM_MAP_PRESET_IDS, type RoomMapPresetId } from "../roomMaps";
+import { CAPTURE_DISPLAY_STATE } from "../../src/shared/contracts/display";
 import { LIGHTING_ORIGIN, LIGHTING_RUNTIME_COMMANDS } from "../../src/shared/contracts/lightingRuntime";
 import { LED_TEST_PATTERN_KIND, type LedTestPatternKind } from "../../src/shared/contracts/preview";
+import { CAPTURE_RECOVERY } from "../../src/shared/contracts/telemetry";
 import { MOCK_HAS_REAL_IPC } from "../runtime";
-import { FURNISHED_LAYOUT, SCENARIOS, SCENARIO_IDS, type ScenarioId } from "../scenarios";
+import { DISPLAYS, FURNISHED_LAYOUT, SCENARIOS, SCENARIO_IDS, type ScenarioId } from "../scenarios";
 import type { LedCalibrationConfig } from "../../src/shared/contracts/calibration";
 import type { LedStrip } from "../../src/shared/contracts/strips";
 import { primaryStripOf } from "../../src/features/strips/model/stripSelectors";
@@ -814,6 +817,18 @@ export function DevPanel({ onReloadApp }: PanelProps) {
               />
             </Ctl>
 
+            <Ctl label="Speed check" keywords="baud speed health adalight silent" reach="live" query={q}>
+              <Toggle
+                on={world.serial.answersSpeed === true}
+                label="The strip answers at a picked speed"
+                onClick={() =>
+                  mutate((w) => {
+                    w.serial.answersSpeed = w.serial.answersSpeed !== true;
+                  })
+                }
+              />
+            </Ctl>
+
             <Ctl label="WLED devices" keywords="wled ddp warls protocol port network" reach="live" query={q}>
               {world.wled.devices.map((d) => (
                 <div key={d.host} style={{ border: `1px solid ${LINE}`, padding: 5, marginBottom: 4 }}>
@@ -1049,6 +1064,34 @@ export function DevPanel({ onReloadApp }: PanelProps) {
             </Ctl>
           </Section>
 
+          <Section title={`DISPLAYS · ${world.displays.length}`} query={q}>
+            <Ctl label="Connected" keywords="display monitor screen plug unplug hotplug" reach="live" query={q}>
+              {DISPLAYS.map((display) => {
+                const plugged = world.displays.some((d) => d.id === display.id);
+                return (
+                  <Toggle
+                    key={display.id}
+                    on={plugged}
+                    label={display.name}
+                    onClick={() => (plugged ? unplugDisplay(display.id) : plugDisplay(display))}
+                  />
+                );
+              })}
+            </Ctl>
+            <Ctl label="Choice state" keywords="capture display missing waiting unsure state" reach="live" query={q}>
+              <Pick
+                value={world.captureDisplayState ?? "from the list"}
+                options={["from the list", ...Object.values(CAPTURE_DISPLAY_STATE)]}
+                onChange={(v) => {
+                  mutate((w) => {
+                    w.captureDisplayState = v === "from the list" ? undefined : v;
+                  });
+                  announceDisplays();
+                }}
+              />
+            </Ctl>
+          </Section>
+
           <Section title="SYSTEM" query={q}>
             <Ctl label="Screen recording" keywords="capture permission macos denied screen" reach="live" query={q}>
               <Toggle
@@ -1116,6 +1159,26 @@ export function DevPanel({ onReloadApp }: PanelProps) {
                     }
                   });
                   // The stall notice and the link note follow the push, not the poll.
+                  void emitRuntimeHealth();
+                }}
+              />
+              <Pick
+                value={world.telemetry.captureRecovery ?? "no recovery"}
+                options={["no recovery", ...Object.values(CAPTURE_RECOVERY)]}
+                onChange={(v) => {
+                  mutate((w) => {
+                    w.telemetry.captureRecovery = v === "no recovery" ? null : v;
+                  });
+                  void emitRuntimeHealth();
+                }}
+              />
+              <Toggle
+                on={world.telemetry.pictureBlack === true}
+                label="The picture is black"
+                onClick={() => {
+                  mutate((w) => {
+                    w.telemetry.pictureBlack = w.telemetry.pictureBlack !== true;
+                  });
                   void emitRuntimeHealth();
                 }}
               />

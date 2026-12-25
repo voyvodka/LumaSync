@@ -16,14 +16,18 @@ import type { PreviewOpenFailure } from "@/features/preview/previewOpenFailure";
 import type { DeviceCategory } from "@/features/device/model/deviceCategories";
 import type { UpdateCheckFailure } from "@/features/updater/useUpdateCheckFailedNotice";
 import {
+  AMBILIGHT_CAPTURE_REASON,
   CAPTURE_FAILURE_BUCKET,
   type CaptureFailureBucket,
   type CaptureFailureNotice,
 } from "@/shared/contracts/capture";
+import { CAPTURE_DISPLAY_STATE, type CaptureDisplayState, type DisplayId } from "@/shared/contracts/display";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import { HUE_LEFT_OUT_REASON, type HueLeftOutReason } from "@/shared/contracts/lighting";
 import { PREVIEW_STATUS } from "@/shared/contracts/preview";
 import { SECTION_IDS, type SectionId, type UIMode } from "@/shared/contracts/shell";
+import { parseCommandError } from "@/shared/contracts/status";
+import { CAPTURE_RECOVERY, type CaptureRecovery } from "@/shared/contracts/telemetry";
 
 import {
   NOTICE_SEVERITY,
@@ -33,6 +37,25 @@ import {
   SHELL_NOTICE_IDS,
   type ShellNotice,
 } from "./noticeModel";
+
+/** A running capture that stopped, and what is being done about it. */
+export interface CaptureStall extends CaptureFailureNotice {
+  /** `null` where nothing watches over it. */
+  recovery: CaptureRecovery | null;
+}
+
+/** The chosen display is not there, or cannot be told from another. */
+export interface MissingDisplay {
+  state: Exclude<CaptureDisplayState, "main" | "chosen">;
+  /** The chosen one as last seen; `null` when it was never seen or has no name. */
+  name: string | null;
+  /** The display that stands in; `null` while the lights stay dark. */
+  standIn: string | null;
+  /** The one display that is connected, where there is no other to pick. */
+  only: { id: DisplayId; name: string } | null;
+  /** The main display; `null` with none connected. */
+  main: { id: DisplayId; name: string } | null;
+}
 
 /** Everything the shell knows that a notice can be about. Pure data. */
 export interface ShellNoticeInput {
@@ -51,7 +74,11 @@ export interface ShellNoticeInput {
   calibrationRequired: boolean;
   /** A `permission`-bucket failure is the lasting condition, every other bucket an event. */
   startFailure: CaptureFailureNotice | null;
-  captureStalled: CaptureFailureNotice | null;
+  captureStalled: CaptureStall | null;
+  /** Ambilight runs and the display it should show is not there. */
+  missingDisplay: MissingDisplay | null;
+  /** The screen reads as black while something plays, and nobody was told this session. */
+  pictureBlack: boolean;
   /** A send to the strip or WLED device is failing now: its code, else `null`. */
   outputFailing: string | null;
   /** The lighting worker stopped on a panic while the mode reads as running. */
@@ -98,6 +125,9 @@ export interface ShellNoticeInput {
 
 export interface ShellNoticeHandlers {
   openCaptureSettings: () => void;
+  /** The running mode once more, as pressing its button does: a capture or worker that stopped starts. */
+  restartLighting: () => void;
+  useDisplay: (id: DisplayId) => void;
   openDevices: (category?: DeviceCategory) => void;
   openLedSetup: () => void;
   openLights: () => void;
@@ -142,9 +172,12 @@ const START_FAILED_MESSAGE: Record<Exclude<CaptureFailureBucket, "permission" | 
   [CAPTURE_FAILURE_BUCKET.TRANSIENT]: "shell:notices.messages.startFailed.transient",
   [CAPTURE_FAILURE_BUCKET.UNSUPPORTED]: "shell:notices.messages.startFailed.unsupported",
   [CAPTURE_FAILURE_BUCKET.OUTPUT]: "shell:notices.messages.startFailed.output",
+  [CAPTURE_FAILURE_BUCKET.REFUSED]: "shell:notices.messages.startFailed.refused",
+  [CAPTURE_FAILURE_BUCKET.STOPPED_BY_USER]: "shell:notices.messages.startFailed.stoppedByUser",
 };
 
 const PREVIEW_OPEN_FAILED_MESSAGE: Record<PreviewOpenFailure, TranslationKey> = {
+  [PREVIEW_STATUS.DISPLAY_NOT_FOUND]: "shell:notices.messages.previewOpenFailed.noDisplay",
   [PREVIEW_STATUS.OPEN_FAILED]: "shell:notices.messages.previewOpenFailed.failed",
 };
 
@@ -159,6 +192,13 @@ export function localOutputName(transport: LocalSink["transport"] | null, t: TFu
   return transport === "wled" ? t("common:hotplug.wledLabel") : t("common:hotplug.targetLabel.usb");
 }
 
+/** The strip is there and its start failed on the way to it. */
+const UNRESPONSIVE_OUTPUT: ReadonlySet<string | null> = new Set([
+  AMBILIGHT_CAPTURE_REASON.LED_OUTPUT_PORT_OPEN_FAILED,
+  AMBILIGHT_CAPTURE_REASON.LED_OUTPUT_WRITE_FAILED,
+  AMBILIGHT_CAPTURE_REASON.LED_OUTPUT_FLUSH_FAILED,
+]);
+
 export function startFailureMessage(failure: CaptureFailureNotice, t: TFunction): string {
   if (failure.bucket === CAPTURE_FAILURE_BUCKET.PERMISSION) return t("shell:notices.messages.capturePermission");
   if (failure.bucket === CAPTURE_FAILURE_BUCKET.INTERNAL) {
@@ -167,7 +207,57 @@ export function startFailureMessage(failure: CaptureFailureNotice, t: TFunction)
       ? t("shell:notices.messages.startFailed.internal", { reason: failure.reason })
       : t("shell:notices.messages.startFailed.internalNoReason");
   }
+  if (
+    failure.bucket === CAPTURE_FAILURE_BUCKET.OUTPUT &&
+    UNRESPONSIVE_OUTPUT.has(parseCommandError(failure.reason).code)
+  ) {
+    return t("shell:notices.messages.startFailed.outputUnresponsive");
+  }
   return t(START_FAILED_MESSAGE[failure.bucket]);
+}
+
+function stalledMessage(stall: CaptureStall, t: TFunction): string {
+  switch (stall.bucket) {
+    case CAPTURE_FAILURE_BUCKET.PERMISSION:
+      return t("shell:notices.messages.capturePermission");
+    case CAPTURE_FAILURE_BUCKET.REFUSED:
+      return t("shell:notices.messages.captureStalled.refused");
+    case CAPTURE_FAILURE_BUCKET.STOPPED_BY_USER:
+      return t("shell:notices.messages.captureStalled.stoppedByUser");
+    default:
+      break;
+  }
+  switch (stall.recovery) {
+    case CAPTURE_RECOVERY.RETRYING:
+      return t("shell:notices.messages.captureStalled.retrying");
+    case CAPTURE_RECOVERY.KEEPS_STOPPING:
+      return t("shell:notices.messages.captureStalled.keepsStopping");
+    case CAPTURE_RECOVERY.NEEDS_USER:
+      return t("shell:notices.messages.captureStalled.gaveUp");
+    default:
+      break;
+  }
+  if (stall.bucket === CAPTURE_FAILURE_BUCKET.DISPLAY) return t("shell:notices.messages.captureStalled.display");
+  return stall.reason
+    ? t("shell:notices.messages.captureStalled.generic", { reason: stall.reason })
+    : t("shell:notices.messages.captureStalled.genericNoReason");
+}
+
+/** `null` while the display is waited for: most are back before anyone needs a sentence. */
+function missingDisplayMessage(missing: MissingDisplay, t: TFunction): string | null {
+  const name = missing.name ?? t("shell:notices.messages.captureDisplay.unnamed");
+  switch (missing.state) {
+    case CAPTURE_DISPLAY_STATE.WAITING:
+      return null;
+    case CAPTURE_DISPLAY_STATE.UNSURE:
+      return t("shell:notices.messages.captureDisplay.unsure");
+    case CAPTURE_DISPLAY_STATE.EARLIER_MISSING:
+      return missing.standIn === null
+        ? t("shell:notices.messages.captureDisplay.waits", { name })
+        : t("shell:notices.messages.captureDisplay.earlier", { display: missing.standIn });
+    case CAPTURE_DISPLAY_STATE.MISSING:
+      return t("shell:notices.messages.captureDisplay.waits", { name });
+  }
 }
 
 /**
@@ -194,6 +284,20 @@ export function buildShellNotices(
     navigates: true,
   };
 
+  const captureSettingsAction = {
+    label: t("shell:notices.actions.systemSettings"),
+    onClick: handlers.openCaptureSettings,
+    navigates: true,
+    testId: "capture-permission-settings-button",
+  };
+
+  const restartAction = (testId: string) => ({
+    label: t("shell:notices.actions.restart"),
+    onClick: handlers.restartLighting,
+    pending: input.modeTransitioning,
+    testId,
+  });
+
   const permission =
     input.startFailure?.bucket === CAPTURE_FAILURE_BUCKET.PERMISSION ? input.startFailure : null;
   const startFailure = permission === null ? input.startFailure : null;
@@ -201,7 +305,13 @@ export function buildShellNotices(
   const outputFailing = input.workerStopped ? null : input.outputFailing;
   // A start failure means no worker exists, so the two can never co-fire; the
   // start notice wins to keep that invariant obvious if one ever does.
-  const stalled = input.startFailure === null ? input.captureStalled : null;
+  // A display that is not there has a line of its own.
+  const stalled =
+    input.startFailure !== null ||
+    (input.missingDisplay !== null && input.captureStalled?.bucket === CAPTURE_FAILURE_BUCKET.DISPLAY)
+      ? null
+      : input.captureStalled;
+  const missingDisplay = input.missingDisplay && missingDisplayMessage(input.missingDisplay, t);
   // No output, checking and calibration explain why the Lights mode buttons
   // are dim, so they show where those buttons are: always in compact, and on
   // the Lights section in full.
@@ -225,33 +335,74 @@ export function buildShellNotices(
       severity: NOTICE_SEVERITY.ERROR,
       kind: "condition",
       message: t("shell:notices.messages.capturePermission"),
-      action: {
-        label: t("shell:notices.actions.systemSettings"),
-        onClick: handlers.openCaptureSettings,
-        navigates: true,
-        testId: "capture-permission-settings-button",
-      },
+      action: captureSettingsAction,
       dismissible: false,
       source: permission,
       testId: "capture-start-failed-notice",
     });
   }
   if (stalled) {
+    const hasSettingsPage =
+      stalled.bucket === CAPTURE_FAILURE_BUCKET.PERMISSION || stalled.bucket === CAPTURE_FAILURE_BUCKET.REFUSED;
+    const comesBack =
+      stalled.recovery === CAPTURE_RECOVERY.RETRYING || stalled.recovery === CAPTURE_RECOVERY.KEEPS_STOPPING;
     notices.push({
       id: SHELL_NOTICE_IDS.CAPTURE_STALLED,
-      tier: NOTICE_TIER.ERROR_CONDITION,
-      severity: NOTICE_SEVERITY.ERROR,
+      tier: comesBack ? NOTICE_TIER.WARNING : NOTICE_TIER.ERROR_CONDITION,
+      severity: comesBack ? NOTICE_SEVERITY.WARNING : NOTICE_SEVERITY.ERROR,
       kind: "condition",
-      message:
-        stalled.bucket === CAPTURE_FAILURE_BUCKET.DISPLAY
-          ? t("shell:notices.messages.captureStalled.display")
-          : stalled.reason
-            ? t("shell:notices.messages.captureStalled.generic", { reason: stalled.reason })
-            : t("shell:notices.messages.captureStalled.genericNoReason"),
-      action: stalled.bucket === CAPTURE_FAILURE_BUCKET.DISPLAY ? ledSetupAction : undefined,
+      message: stalledMessage(stalled, t),
+      action: hasSettingsPage
+        ? captureSettingsAction
+        : stalled.bucket === CAPTURE_FAILURE_BUCKET.DISPLAY && stalled.recovery === null
+          ? ledSetupAction
+          : restartAction("capture-stalled-restart"),
+      secondaryAction: hasSettingsPage ? restartAction("capture-stalled-restart") : undefined,
       dismissible: false,
       source: stalled.bucket,
       testId: "capture-stalled-notice",
+      data: { "data-recovery": stalled.recovery ?? "none" },
+    });
+  }
+  if (input.missingDisplay && missingDisplay) {
+    const { state, name, only, main, standIn } = input.missingDisplay;
+    // Where the lights are dark, one press lights them; a display that stands in is no answer to take.
+    const usable = only ?? (state === CAPTURE_DISPLAY_STATE.MISSING ? main : null);
+    // Two of a model: "X isn't connected" beside "Use X" would read as a contradiction.
+    const unnamed = only === null ? t("shell:notices.actions.useMainScreen") : t("shell:notices.actions.useConnectedScreen");
+    const choose = { label: t("shell:notices.actions.chooseScreen"), onClick: handlers.openLedSetup, navigates: true };
+    notices.push({
+      id: SHELL_NOTICE_IDS.CAPTURE_DISPLAY,
+      tier: NOTICE_TIER.WARNING,
+      severity: NOTICE_SEVERITY.WARNING,
+      kind: "condition",
+      message: missingDisplay,
+      action:
+        usable === null
+          ? choose
+          : {
+              label: usable.name === name ? unnamed : t("shell:notices.actions.useScreen", { display: usable.name }),
+              onClick: () => handlers.useDisplay(usable.id),
+              testId: "capture-display-use",
+            },
+      secondaryAction: usable !== null && only === null ? choose : undefined,
+      // A choice nobody may remember; the others stay true until they are answered.
+      dismissible: state === CAPTURE_DISPLAY_STATE.EARLIER_MISSING,
+      source: `${state}:${standIn ?? ""}`,
+      testId: "capture-display-notice",
+      data: { "data-state": state },
+    });
+  }
+  if (input.pictureBlack) {
+    notices.push({
+      id: SHELL_NOTICE_IDS.PICTURE_BLACK,
+      tier: NOTICE_TIER.INFO,
+      severity: NOTICE_SEVERITY.INFO,
+      kind: "event",
+      message: t("shell:notices.messages.pictureBlack"),
+      dismissible: true,
+      source: true,
+      testId: "picture-black-notice",
     });
   }
   if (input.workerStopped) {
@@ -261,6 +412,7 @@ export function buildShellNotices(
       severity: NOTICE_SEVERITY.ERROR,
       kind: "condition",
       message: t("shell:notices.messages.workerStopped"),
+      action: restartAction("worker-stopped-restart"),
       dismissible: false,
       source: "worker-stopped",
       testId: "worker-stopped-notice",
@@ -307,7 +459,17 @@ export function buildShellNotices(
           ? ledSetupAction
           : startFailure.bucket === CAPTURE_FAILURE_BUCKET.OUTPUT
             ? devicesAction("strips")
-            : undefined,
+            : startFailure.bucket === CAPTURE_FAILURE_BUCKET.REFUSED
+              ? captureSettingsAction
+              : startFailure.bucket === CAPTURE_FAILURE_BUCKET.TRANSIENT
+                ? {
+                    label: t("shell:notices.actions.tryAgain"),
+                    onClick: handlers.turnOnAmbilight,
+                    pending: input.modeTransitioning,
+                    dismisses: true,
+                    testId: "start-failed-try-again",
+                  }
+                : undefined,
       dismissible: true,
       source: startFailure,
       testId: "capture-start-failed-notice",

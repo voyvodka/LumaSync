@@ -8,31 +8,40 @@
 //! - `correction` — correction settings, the gamma/Kelvin/saturation stages
 //!   and `EncoderPlan`
 //! - `encode` — the packet encoders
+//! - `output_stage` — from light to what one output takes
 //! - `serial` — the coded error, the writer thread, the sender and the bridge
 //! - `sink` — `SerialSink`
+//! - `strip_wire` — what one strip needs of all of these, as one value
 
-mod correction;
-mod encode;
-mod serial;
-mod sink;
-mod wire;
+pub(crate) mod correction;
+pub(crate) mod encode;
+pub(crate) mod output_stage;
+pub(crate) mod serial;
+pub(crate) mod sink;
+pub(crate) mod strip_wire;
+pub(crate) mod wire;
 
 pub use correction::{
-    apply_color_correction_rgb, apply_saturation_to_pixel, kelvin_to_rgb_multipliers,
-    scale_brightness, ColorCorrectionConfig, EncoderPlan,
+    apply_color_correction_rgb, kelvin_to_rgb_multipliers, scale_brightness, ColorCorrectionConfig,
+    EncoderPlan,
 };
 pub use encode::encode_packet_for_output;
 pub use serial::LedOutputBridge;
 pub use sink::SerialSink;
+pub use strip_wire::StripWire;
 pub use wire::{
-    derive_base_interval_ms_for, frame_wire_bytes, frame_wire_time_ms, link_max_fps,
-    FirmwareProfile, LedChipType, LedColorOrder, WirePixelLayout,
+    derive_base_interval_ms_for, frame_wire_bytes, frame_wire_time_ms, link_max_fps, link_pacing,
+    FirmwareProfile, LedChipType, LedColorOrder, LedWhiteTone, WirePixelLayout,
+    DEFAULT_SERIAL_BAUD, SERIAL_BAUD_RATES,
 };
 
 #[cfg(test)]
 pub(crate) use correction::gamma_lut_builds_on_this_thread;
+pub(crate) use serial::LedOutputError;
 #[cfg(test)]
-pub(crate) use serial::{LedOutputError, LedPacketSender};
+pub(crate) use serial::LedPacketSender;
+#[cfg(test)]
+pub(crate) use wire::{wire_duration, LED_FRAME_HEADER_BYTES};
 
 #[cfg(test)]
 mod test_support;

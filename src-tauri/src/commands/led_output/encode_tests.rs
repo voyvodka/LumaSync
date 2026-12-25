@@ -2,10 +2,10 @@
 //! colour order's slot permutation.
 
 use super::correction::{apply_color_correction_rgb, ColorCorrectionConfig, EncoderPlan};
-use super::encode::{
-    encode_adalight_packet, encode_led_packet, encode_lumasync_v1_packet, encode_packet_for_output,
-    encode_packet_for_profile, encode_sk6812_packet, extract_rgbw,
+use super::encode::by_name::{
+    encode_adalight_packet, encode_led_packet, encode_lumasync_v1_packet, encode_sk6812_packet,
 };
+use super::encode::encode_packet_for_output;
 use super::wire::{FirmwareProfile, LedChipType, LedColorOrder, WirePixelLayout};
 
 // ---------------------------------------------------------------------------
@@ -73,95 +73,21 @@ fn adalight_has_no_brightness_byte() {
     );
 }
 
-#[test]
-fn lumasync_v1_profile_dispatch_matches_direct_encoder() {
-    let frame = &[[100_u8, 150, 200]];
-    let corrections = ColorCorrectionConfig::default();
-    let direct = encode_led_packet(0.8, frame);
-    let dispatched = encode_packet_for_profile(
-        FirmwareProfile::LumaSyncV1,
-        0.8,
-        frame,
-        &EncoderPlan::new(&corrections),
-    );
-    assert_eq!(
-        direct, dispatched,
-        "LumaSyncV1 dispatch must match direct encoder"
-    );
-}
-
-#[test]
-fn adalight_profile_dispatch_matches_direct_encoder() {
-    let frame = &[[100_u8, 150, 200]];
-    let corrections = ColorCorrectionConfig::default();
-    let direct = encode_adalight_packet(0.8, frame, &EncoderPlan::new(&corrections));
-    let dispatched = encode_packet_for_profile(
-        FirmwareProfile::Adalight,
-        0.8,
-        frame,
-        &EncoderPlan::new(&corrections),
-    );
-    assert_eq!(
-        direct, dispatched,
-        "Adalight dispatch must match direct encoder"
-    );
-}
-
 // ---------------------------------------------------------------------------
 // SK6812 RGBW encoder
 // ---------------------------------------------------------------------------
 
-/// extract_rgbw: [200, 100, 50] → W = min(200,100,50) = 50
-///   R' = 200-50 = 150, G' = 100-50 = 50, B' = 50-50 = 0, W = 50
+/// The white LED takes what the three have in common: W = min(R, G, B), taken off each.
 #[test]
-fn extract_rgbw_w_equals_min_of_channels() {
-    let [r, g, b, w] = extract_rgbw([200, 100, 50]);
-    assert_eq!(w, 50, "W = min(200,100,50) = 50");
-    assert_eq!(r, 150, "R' = 200 - 50 = 150");
-    assert_eq!(g, 50, "G' = 100 - 50 = 50");
-    assert_eq!(b, 0, "B' = 50 - 50 = 0");
-}
-
-#[test]
-fn extract_rgbw_pure_white_extracts_full_w() {
-    let [r, g, b, w] = extract_rgbw([255, 255, 255]);
-    assert_eq!(w, 255, "pure white: W = 255");
-    assert_eq!(r, 0, "R' = 0 for pure white");
-    assert_eq!(g, 0, "G' = 0 for pure white");
-    assert_eq!(b, 0, "B' = 0 for pure white");
-}
-
-#[test]
-fn extract_rgbw_pure_color_has_zero_w() {
-    // Pure red: no white component
-    let [r, g, b, w] = extract_rgbw([255, 0, 0]);
-    assert_eq!(w, 0, "pure red has no white component");
-    assert_eq!(r, 255, "R' = 255 for pure red");
-    assert_eq!(g, 0);
-    assert_eq!(b, 0);
-}
-
-/// Canonical test from the task spec:
-/// Input [200, 100, 50] (R, G, B after gamma 2.2 default correction at 6500K)
-/// W = min(200,100,50) = 50
-/// Output byte sequence in packet: R'=150, G'=50, B'=0, W=50
-///
-/// With default corrections (gamma 2.2, 6500K, sat 1.0) applied first:
-///   gamma(200) = 148, gamma(100) = 36, gamma(50) = 9
-///   W = min(148, 36, 9) = 9
-///   R' = 148-9=139, G' = 36-9=27, B' = 9-9=0
-///
-/// For the raw extract_rgbw call on uncorrected input [200,100,50]:
-///   R'=150, G'=50, B'=0, W=50  (direct, no LUT applied)
-#[test]
-fn sk6812_rgbw_encoder_pixel_byte_sequence_raw_extract() {
-    // Verify extract_rgbw directly on the spec values [200, 100, 50]
-    let rgbw = extract_rgbw([200, 100, 50]);
-    assert_eq!(
-        rgbw,
-        [150, 50, 0, 50],
-        "extract_rgbw([200,100,50]) must produce [150, 50, 0, 50]"
-    );
+fn the_white_led_takes_over_what_red_green_and_blue_share() {
+    for (rgb, rgbw) in [
+        ([200, 100, 50], [150, 50, 0, 50]),
+        ([255, 255, 255], [0, 0, 0, 255]),
+        ([255, 0, 0], [255, 0, 0, 0]),
+    ] {
+        let packet = encode_sk6812_packet(1.0, &[rgb], &linear_plan());
+        assert_eq!(packet[5..9], rgbw, "{rgb:?}");
+    }
 }
 
 #[test]
@@ -210,7 +136,8 @@ fn sk6812_w_channel_bypasses_lut_corrections_are_on_rgb_only() {
         gamma_g: 1.0,
         gamma_b: 1.0,
         kelvin: 6500,    // identity
-        saturation: 1.0, // identity
+        saturation: 1.0, // identity,
+        ..ColorCorrectionConfig::default()
     };
     // With linear gamma + identity Kelvin + identity sat, corrected = input
     // W = min(100, 60, 20) = 20; R'=80, G'=40, B'=0, W=20
@@ -271,6 +198,7 @@ fn linear_plan() -> EncoderPlan {
         gamma_b: 1.0,
         kelvin: 6500,
         saturation: 1.0,
+        ..ColorCorrectionConfig::default()
     })
 }
 
@@ -279,7 +207,8 @@ fn linear_plan() -> EncoderPlan {
 #[test]
 fn default_color_order_keeps_every_encoder_byte_identical() {
     let lumasync = [0xAA, 0x55, 127, 3, 0, 149, 33, 7, 0, 1, 2, 255, 56, 0, 244];
-    let adalight = [0x41, 0x64, 0x61, 0, 2, 87, 75, 17, 4, 0, 1, 1, 128, 28, 0];
+    // Half of 32.5 steps is 16: dimmed before it is rounded, where 33 made 17.
+    let adalight = [0x41, 0x64, 0x61, 0, 2, 87, 75, 16, 4, 0, 0, 1, 128, 28, 0];
     let sk6812 = [
         0xAA, 0x55, 127, 3, 0, 142, 26, 0, 7, 0, 1, 2, 0, 255, 56, 0, 0, 212,
     ];

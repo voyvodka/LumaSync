@@ -89,18 +89,48 @@ uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-capture = "2.0.0"
-windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Power", "Win32_System_RemoteDesktop", "Win32_System_SystemServices", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_Graphics_Gdi", "Win32_System_SystemInformation", "Wdk_System_SystemServices"] }
+# The capture library's own `windows`, for what it hands out as such: the frame's texture and device.
+windows = { version = "0.62.2", features = [
+  "Graphics_Capture",
+  "Win32_Foundation",
+  "Win32_Graphics_Direct3D",
+  "Win32_Graphics_Direct3D11",
+  "Win32_Graphics_Dxgi",
+  "Win32_Graphics_Dxgi_Common",
+  "Win32_Graphics_Gdi",
+  "Win32_System_WinRT_Graphics_Capture",
+] }
+# Tauri's own `webview2-com`, for the page's visibility and memory target. Its major must match.
+webview2-com = "0.39"
+windows-sys = { version = "0.101", features = [
+  "Win32_Foundation",
+  "Win32_Devices_DeviceAndDriverInstallation",
+  "Win32_Devices_Display",
+  "Win32_Graphics_Gdi",
+  "Win32_Security",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Power",
+  "Win32_System_Registry",
+  "Win32_System_RemoteDesktop",
+  "Win32_System_SystemInformation",
+  "Win32_System_SystemServices",
+  "Win32_System_Threading",
+  "Win32_UI_WindowsAndMessaging",
+  "Wdk_System_SystemServices",
+] }
 raw-window-handle = "0.6"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 screencapturekit = "12.0.2"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSWindow", "NSControl", "NSButton", "NSView", "NSAnimationContext", "NSRunningApplication", "NSWorkspace", "libc", "objc2-core-foundation"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSWindow", "NSControl", "NSButton", "NSView", "NSAnimationContext", "NSApplication", "NSRunningApplication", "NSScreen", "NSWorkspace", "libc", "objc2-core-foundation"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSNotification", "NSDistributedNotificationCenter", "NSOperation", "NSString", "block2", "objc2-core-foundation"] }
 block2 = "0.6"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 xcap = "0.11.0"
+# In the tree through xcap. libxcb alone is linked, whatever the extensions.
+xcb = { version = "1.7.1", features = ["damage", "randr", "render", "shm", "xfixes"] }
 
 [dev-dependencies]
 # MockRuntime for the IPC tests in `src/ipc_tests/`. Dev-only is load-bearing:
@@ -109,6 +139,10 @@ xcap = "0.11.0"
 tauri = { version = "2", features = ["test"] }
 # `test-util` is `tokio::time::pause` for the boot Hue retry's 25 s window.
 tokio = { version = "1.52.3", features = ["rt", "macros", "sync", "time", "test-util"] }
+
+# What the bench alone asks Windows: a window's picture, and the memory of the page's processes.
+[target.'cfg(target_os = "windows")'.dev-dependencies]
+windows-sys = { version = "0.101", features = ["Win32_Storage_Xps", "Win32_System_ProcessStatus"] }
 
 # Debug info is most of a debug build's size. Our code keeps file and line numbers, which is what a
 # backtrace and a panic need; dependencies keep none. docs/architecture/build-and-release.md

@@ -1,0 +1,28 @@
+{
+  "dimensions": { "widthMeters": 5.5, "depthMeters": 4.6, "heightMeters": 2.7 },
+  "hueChannels": [],
+  "usbStrips": [
+    { "stripId": "usb-tv", "startX": 2.08, "startY": 0.06, "endX": 3.42, "endY": 0.06, "ledCount": 90 }
+  ],
+  "furniture": [
+    { "id": "rug-1", "type": "rug", "x": 1.45, "y": 1.4, "width": 2.6, "height": 2, "rotation": 0, "variant": "rectangle" },
+    { "id": "tv-unit", "type": "storage", "x": 1.65, "y": 0, "width": 2.2, "height": 0.45, "rotation": 180, "variant": "tvUnit" },
+    { "id": "bookshelf", "type": "storage", "x": 0.2, "y": 0, "width": 1, "height": 0.32, "rotation": 180, "variant": "bookshelf" },
+    { "id": "coffee-table", "type": "table", "x": 2.2, "y": 1.95, "width": 1.1, "height": 0.6, "rotation": 0, "variant": "coffee" },
+    { "id": "sofa-1", "type": "sofa", "x": 1.4, "y": 2.9, "width": 2.6, "height": 1.6, "rotation": 0, "variant": "cornerLeft" },
+    { "id": "armchair", "type": "chair", "x": 0.35, "y": 1.6, "width": 0.85, "height": 0.85, "rotation": 0, "variant": "armchair" },
+    { "id": "side-table", "type": "table", "x": 4.15, "y": 3.95, "width": 0.5, "height": 0.5, "rotation": 0, "variant": "side" },
+    { "id": "plant-1", "type": "plant", "x": 4.85, "y": 0.15, "width": 0.5, "height": 0.5, "rotation": 0, "variant": "topiary" },
+    { "id": "plant-2", "type": "plant", "x": 4.7, "y": 1.3, "width": 0.7, "height": 0.7, "rotation": 0, "variant": "palm" }
+  ],
+  "zones": [],
+  "imageLayers": [],
+  "tvAnchor": { "x": 2.03, "y": 0.07, "width": 1.44, "height": 0.08, "mountHeightMeters": 1.05, "screenKind": "tv", "backlightStripId": "usb-tv" },
+  "structures": [
+    { "id": "window-left", "kind": "window", "x": 0, "y": 3.2, "width": 1.6, "sillMeters": 0.9, "heightMeters": 1.3 },
+    { "id": "window-right", "kind": "window", "x": 5.5, "y": 2.8, "width": 1.4, "sillMeters": 0.9, "heightMeters": 1.3 },
+    { "id": "door-back", "kind": "door", "x": 0.75, "y": 4.6, "width": 0.9, "heightMeters": 2.05, "hinge": "left", "swing": "in" },
+    { "id": "light-ceiling", "kind": "light", "x": 2.75, "y": 2.3, "fixture": "ceiling" },
+    { "id": "light-reading", "kind": "light", "x": 0.8, "y": 2.05, "fixture": "pendant", "kelvin": 2400 }
+  ]
+}

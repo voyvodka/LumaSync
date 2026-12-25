@@ -23,9 +23,9 @@ or a version the handshake gates (1.5), never in place.
 
 | Parameter | Value | Source |
 |---|---|---|
-| Baud rate | 115 200 | `DEFAULT_CONNECT_BAUD_RATE` `commands/device_connection.rs`, `OUTPUT_BAUD_RATE` `commands/led_output/serial.rs` |
+| Baud rate | 115 200; with Adalight also the one picked for the strip | `DEFAULT_CONNECT_BAUD_RATE` `commands/device_connection.rs`; `DEFAULT_SERIAL_BAUD`, `SERIAL_BAUD_RATES`, `effective_serial_baud` `commands/led_output/wire.rs` |
 | Framing | 8 data bits, no parity, 1 stop bit, no flow control | `serialport` builder defaults — `device_connection.rs` (connect and health check), `led_output/serial.rs` |
-| Throughput | 11 520 bytes/s (10 bit-times per byte) | `SERIAL_LINK_BYTES_PER_SEC` `commands/led_output/wire.rs` |
+| Throughput | baud / 10 bytes/s (10 bit-times per byte), 11 520 at 115 200 | `wire_duration` `commands/led_output/wire.rs` |
 | Settle after open | 2 000 ms before the first byte | `BOOTLOADER_SETTLE_DELAY_MS` `device_connection.rs`, `led_output/serial.rs` |
 
 **DTR.** Opening the port asserts DTR, which auto-resets Arduino-class boards. The host therefore
@@ -98,18 +98,20 @@ channel `order[i]`, so `grb` sends G, R, B. It is *relative* — a correction ap
 whatever the firmware already does, not the strip's datasheet order — so the right value for a
 strip with red and green swapped is `grb` whatever the chip's data sheet says. `rgb` is the
 identity and every byte stays as it was before the setting existed. On RGBW only R'G'B' move; W
-stays fourth, because `W = min(R, G, B)` does not depend on order. Both framings honour it; the
+stays fourth, because it is taken out before the order is applied. Both framings honour it; the
 firmware never sees anything but three (or four) bytes per pixel. The variant order matches the
 proposed TLV `0x02` numbering in §2.1.
 
-**Pixels arrive fully corrected.** The host applies saturation, then Kelvin white balance, then a
-gamma lookup table, before packing, for every encoder (`EncoderPlan::correct`, `led_output/correction.rs`). A device must
-not apply gamma again.
+**Pixels arrive fully corrected.** For every encoder the host applies saturation, dark areas, gamma, then
+white point and tint, all in floating point (`EncoderPlan`, `led_output/correction.rs`), and decides each
+byte once at the end (`OutputStage`, `led_output/output_stage.rs`; `picture-quality.md`, "One rounding, at
+the end"). The bytes are light, so a device must not apply gamma again.
 
-**RGBW** is produced after correction by `extract_rgbw` (`led_output/encode.rs`):
-`W = min(R, G, B)`, then `R' = R − W`, `G' = G − W`, `B' = B − W`. W itself is not passed through
-the gamma table; the device drives it at the white emitter's native temperature. Pinned by
-`sk6812_w_channel_bypasses_lut_corrections_are_on_rgb_only` (`led_output/encode_tests.rs`).
+**RGBW** is split after every correction and before the rounding (`take_white`, `led_output/output_stage.rs`).
+With a neutral white LED `W = min(R, G, B)`, then `R' = R − W`, `G' = G − W`, `B' = B − W`. A strip whose
+white was set to warm or cool (`hardware.whiteTone`) has a white that is a colour `(r, g, b)` of its own:
+`W = min(R/r, G/g, B/b)`, and W times that colour comes off the three. Pinned by
+`a_white_led_takes_over_the_shared_light` and `a_white_led_of_its_own_colour_takes_over_what_it_can_make`.
 
 **RGBW exists only under LumaSync v1.** Adalight has no four-byte pixel, so Adalight with an SK6812
 chip type falls back to the three-byte Adalight frame rather than dropping output
@@ -117,7 +119,7 @@ chip type falls back to the three-byte Adalight frame rather than dropping outpu
 
 ### 1.4 Adalight frame, for comparison
 
-Opt-in via `FirmwareProfile::Adalight`, encoded by `encode_adalight_packet` (`led_output/encode.rs`).
+Opt-in via `FirmwareProfile::Adalight`, encoded by `PacketEncoder` (`led_output/encode.rs`), as every serial frame is.
 It exists so LumaSync can drive firmware that already speaks Adalight; it is not LumaSync's own
 format, and the two are not interchangeable.
 
@@ -126,7 +128,7 @@ Offset  Width   Field
 0       3       magic      = 41 64 61   ("Ada")
 3       2       count − 1  u16 big-endian
 5       1       header_chk = HIGH ^ LOW ^ 0x55   (header only)
-6       N × 3   pixels     R G B, corrected as in 1.3, then scaled by brightness
+6       N × 3   pixels     R G B, corrected as in 1.3 and dimmed by brightness
 ```
 
 | | LumaSync v1 | Adalight |
@@ -138,8 +140,9 @@ Offset  Width   Field
 | RGBW | yes | no |
 | Handshake | PING / PONG | none |
 
-Adalight has no brightness field, so the host scales the corrected pixels by brightness before
-packing them, the same way `CorrectedWledSink` does; brightness 1.0 leaves every byte unchanged.
+Adalight has no brightness field, so the host dims the corrected light before it is rounded to bytes,
+the same way `CorrectedWledSink` does: bytes scaled afterwards lost most of a dark scene. Brightness 1.0
+leaves every byte unchanged.
 Before that the brightness setting never reached an Adalight device. Pinned by
 `adalight_header_is_byte_exact` (`led_output/encode_tests.rs`), `adalight_has_no_brightness_byte`
 (`led_output/encode_tests.rs`) and `adalight_scales_brightness_into_the_corrected_pixels`
@@ -243,13 +246,13 @@ frames afterwards.
 ### 1.6 Link budget
 
 The host paces frames to what the link can carry, twice. `frame_wire_bytes`, `frame_wire_time_ms`
-and `link_max_fps` (`led_output/wire.rs`) compute it from `SERIAL_LINK_BYTES_PER_SEC`;
-`SerialSendBudget` (`commands/lighting_mode/pacing.rs`) clamps the worker's send interval to it and flags a
-strip as link-constrained below 30 fps (`LINK_CONSTRAINED_FPS`). Only a serial sink gets this
+and `link_max_fps` (`led_output/wire.rs`) compute it from the speed of the link;
+`SerialSendBudget` (`commands/lighting_mode/pacing.rs`) clamps the worker's send interval to the
+writer's pace below, rounded up to a millisecond, and flags a strip as link-constrained below 30 fps (`LINK_CONSTRAINED_FPS`). Only a serial sink gets this
 budget; WLED does not (`resolve_quality_config`).
 
 The serial writer thread then paces the bytes themselves: after starting a packet it takes no
-other for `wire_duration(len)` plus 2 % (`link_pacing`, `led_output/serial.rs`), and a packet queued
+other for `wire_duration` plus 2 %, and above 115 200 the time the board shows the frame as well (`link_pacing`, `led_output/wire.rs`, which the worker's interval comes from too), and a packet queued
 meanwhile replaces the one waiting. The OS buffer therefore never holds more than the packet in
 flight, so latency cannot grow behind a backlog, and nothing waits for the bytes to drain.
 
@@ -324,9 +327,9 @@ it has answered an INFO_REQ, and only with a verified checksum and a rate it adv
 else the bytes parse as a data frame. INFO_REQ needs no such rule — like PING, its fixed bytes read
 as an impossible LED count.
 
-**Host consequence:** the link budget in 1.6 becomes per-connection — `baud / 10` bytes/s for the
-negotiated rate — instead of the `SERIAL_LINK_BYTES_PER_SEC` constant. The Adalight profile stays at
-115 200 permanently; Adalight has no handshake to negotiate with.
+**Host consequence:** none for the link budget in 1.6, which already follows the speed of the
+connection. Adalight has no handshake to negotiate with; there the user picks the speed the sketch was
+built for ([`device-output.md`](device-output.md)).
 
 **`max_baud` is per microcontroller, not per USB bridge.** Every bridge on the allowlist goes well
 past 1 Mbps; the board's own UART is the limit. A 16 MHz ATmega328P divides exactly to 500 000 and
@@ -391,6 +394,6 @@ a sink over UDP — DDP by default, or DRGB/DNRGB (`WledProtocol`, `commands/wle
   The host-side colour order (§1.3) is serial-only and never applied to WLED output; applying both
   would correct the order twice.
 
-Over WLED the host sends RGB with brightness scaled into the pixel values, because DDP and DRGB have
+Over WLED the host sends RGB with the brightness in the pixel values, because DDP and DRGB have
 no brightness field (`CorrectedWledSink`, `wled_sink.rs`). The serial link budget does not
 apply. WLED is driven over its documented protocols only; no WLED code is used.

@@ -59,8 +59,10 @@ vi.mock("@/features/persistence/shellStore", () => ({
   },
 }));
 
+const language = vi.hoisted(() => ({ current: "en" }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
+    i18n: { language: language.current },
     t: (key: string, opts?: Record<string, unknown>) => {
       const dict: Record<string, string> = {
         "lights:mode.off.title": "Off",
@@ -72,7 +74,7 @@ vi.mock("react-i18next", () => ({
         "lights:mode.ambilight.subtitle": "Screen · {{brightness}}%",
         "lights:mode.solid.title": "Solid",
         "lights:signal.linkBudget.constrained":
-          "USB link limit — at 115,200 baud this strip carries about {{fps}} fps.",
+          "USB link limit — at {{baud}} baud this strip carries about {{fps}} fps.",
         "lights:signal.linkBudget.hint": "Shorten the strip or output over WLED.",
         "lights:dock.outputs": "Outputs",
         "lights:dock.rows.usbName": "USB",
@@ -747,7 +749,7 @@ describe("LightsPage — serial link budget note", () => {
 
   beforeEach(() => {
     telemetryMock.mockReset();
-    telemetryMock.mockResolvedValue({ usb: { ...NO_RUNTIME_HEALTH_ISSUES }, hue: null });
+    telemetryMock.mockResolvedValue({ usb: {}, hue: null, health: NO_RUNTIME_HEALTH_ISSUES });
     shellStateRef.current = {};
   });
 
@@ -762,6 +764,23 @@ describe("LightsPage — serial link budget note", () => {
       "USB link limit — at 115,200 baud this strip carries about 19 fps.",
     );
     expect(note).toHaveTextContent("Shorten the strip or output over WLED.");
+  });
+
+  // The rate and the speed are one strip's, so the speed comes with the rate rather than from a strip
+  // the page would have to guess.
+  it.each([
+    ["en", "at 500,000 baud"],
+    ["tr", "at 500.000 baud"],
+  ])("names the speed Rust sent with the rate, as %s writes it", async (lang, spoken) => {
+    language.current = lang;
+    try {
+      renderAmbilight();
+      await settle();
+      pushHealth({ linkConstrained: true, linkMaxFps: 26, linkBaud: 500000 });
+      expect(screen.getByRole("status")).toHaveTextContent(spoken);
+    } finally {
+      language.current = "en";
+    }
   });
 
   it("stays silent on a session with no serial link, whatever the flag says", async () => {
@@ -814,6 +833,7 @@ describe("LightsPage — Ambilight mode settings card", () => {
         linkConstrained: false,
         linkMaxFps: 60,
       },
+      health: NO_RUNTIME_HEALTH_ISSUES,
       hue: null,
     };
   }

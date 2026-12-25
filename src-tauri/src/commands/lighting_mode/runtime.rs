@@ -11,30 +11,36 @@ use log::{error, info};
 use super::config::LightingModeConfig;
 use super::effect_source::{create_effect_frame_source, EffectLiveSlot};
 use super::effects::EffectClockSlot;
-use super::live::{AmbilightLiveSettings, RoomGeometryLive};
+use super::live::{AmbilightLiveSettings, ColorCorrectionLive, RoomGeometryLive};
 use super::outputs;
 use super::preview::PreviewRuntime;
 use super::snapshot::LightingSnapshotCell;
 use super::strip_records::StripRecords;
 use super::tuning::TuningCell;
 use super::usb_output::{SolidHold, UsbOutputPlan};
+use crate::commands::ambilight_capture::supervised::{CaptureWatch, ForRun, StartedBy};
 use crate::commands::ambilight_capture::{
-    create_live_frame_source_at, AmbilightCaptureError, AmbilightFrameSource, LatestFrame,
+    open_live_source, platform_capture, AmbilightCaptureError, AmbilightFrameSource, CapturePlan,
+    CaptureTarget, LatestFrame, OpenCapture, SourceState, TargetCell,
 };
 use crate::commands::hue::state_store::HueSolidHold;
 use crate::commands::led_calibration::LedCalibrationConfig;
-use crate::commands::led_output::LedOutputBridge;
+use crate::commands::led_output::{ColorCorrectionConfig, LedOutputBridge};
 use crate::commands::runtime_telemetry::{clear_worker_stopped, SharedRuntimeTelemetry};
 use crate::commands::test_pattern::{
     create_synthetic_frame_source, TestPatternConfig, TestPatternLiveSlot,
 };
 
 /// Request passed to the frame-source factory on worker start.
-/// Carries both the display selection hint and the LED calibration config
+/// Carries both the display to capture and the LED calibration config
 /// so the factory signature stays stable as v1.5/v2.0 sinks add fields.
 #[derive(Clone, Debug)]
 pub struct AmbilightCaptureRequest {
-    pub display_id: Option<String>,
+    /// `LightingRuntimeOwner::capture_target`.
+    pub target: Arc<TargetCell>,
+    pub started_by: StartedBy,
+    /// `LightingRuntimeOwner::capture_watch`.
+    pub watch: Arc<CaptureWatch>,
     /// Per-LED strip calibration, read only by the synthetic test-pattern
     /// source; the live worker takes its calibration from
     /// `LightingModeConfig` directly.
@@ -49,13 +55,42 @@ pub struct AmbilightCaptureRequest {
     /// Shortest gap the OS is asked to leave between frames: `capture_interval_for`.
     pub frame_interval: Duration,
     /// The Effect mode's payload cell: when `Some`, the factory draws the
-    /// effect instead of capturing, and the display id is ignored.
+    /// effect instead of capturing, and the target is ignored.
     pub effect: Option<EffectLiveSlot>,
 }
 
 type AmbilightFrameSourceFactory = dyn Fn(AmbilightCaptureRequest) -> Result<Box<dyn AmbilightFrameSource>, AmbilightCaptureError>
     + Send
     + Sync;
+
+/// What a worker reads for each kind of request, with the screen opened by `opener`.
+pub(super) fn frame_sources_over(opener: Arc<dyn OpenCapture>) -> Arc<AmbilightFrameSourceFactory> {
+    Arc::new(move |req: AmbilightCaptureRequest| {
+        if req.effect.is_some() {
+            Ok(create_effect_frame_source())
+        } else if let Some(test) = req.test_pattern {
+            Ok(create_synthetic_frame_source(
+                test,
+                req.led_calibration,
+                req.pattern_phase,
+                req.pattern_live,
+            ))
+        } else {
+            let platform: Arc<dyn OpenCapture> = Arc::new(ForRun {
+                platform: Arc::clone(&opener),
+                started_by: req.started_by,
+                watch: req.watch,
+            });
+            open_live_source(
+                &platform,
+                &CapturePlan {
+                    target: req.target,
+                    interval: req.frame_interval,
+                },
+            )
+        }
+    })
+}
 
 pub(super) struct LightingWorkerRuntime {
     pub(super) cancel: Arc<AtomicBool>,
@@ -71,21 +106,38 @@ pub(super) struct LightingWorkerRuntime {
     /// this field (refcount → 0) from the calling thread — the Tauri command
     /// thread. This ensures `SCStream::stop_capture` is never called from the
     /// worker thread, preventing a macOS crash on rapid mode switches.
-    pub(super) _frame_source: Arc<Mutex<Box<dyn AmbilightFrameSource>>>,
+    pub(super) frame_source: Arc<Mutex<Box<dyn AmbilightFrameSource>>>,
     /// Where the worker reported a panic, cleared once it is let go.
     pub(super) telemetry: SharedRuntimeTelemetry,
 }
 
 impl LightingWorkerRuntime {
-    /// It sends the last frame at most and never will another: its capture failed, which is final, or
+    /// It has no picture to send: its capture stopped, whether or not that comes back by itself, or
     /// its thread ended on a panic.
     pub(super) fn dead(&self) -> bool {
-        self.handle.is_finished() || self.frame_signal.as_ref().is_some_and(|slot| slot.failed())
+        self.handle.is_finished()
+            || self.frame_signal.as_ref().is_some_and(|slot| slot.failed())
+            || self
+                .frame_source
+                .lock()
+                .is_ok_and(|source| source.state() != SourceState::Live)
+    }
+
+    /// A dead capture whose source brings it back itself: this worker can stay.
+    pub(super) fn retry_capture(&self) -> bool {
+        !self.handle.is_finished()
+            && self
+                .frame_source
+                .lock()
+                .is_ok_and(|source| source.retry_now())
     }
 
     pub(super) fn stop(self) {
         let t0 = std::time::Instant::now();
         self.cancel.store(true, Ordering::Relaxed);
+        if let Some(slot) = &self.frame_signal {
+            slot.poke();
+        }
         if let Err(panic) = self.handle.join() {
             let message = panic
                 .downcast_ref::<&str>()
@@ -97,9 +149,9 @@ impl LightingWorkerRuntime {
         }
         let join_ms = t0.elapsed().as_millis();
         info!("[stop-worker] join completed in {join_ms}ms");
-        // `_frame_source` drops here — from the calling (command) thread,
+        // `frame_source` drops here — from the calling (command) thread,
         // after the worker thread has already released its Arc clone.
-        // MacOSLiveFrameSource::Drop spawns a thread to call stop_capture()
+        // MacOSCaptureSession::Drop spawns a thread to call stop_capture()
         // so this drop is non-blocking.
     }
 }
@@ -110,7 +162,7 @@ pub(crate) struct LightingRuntimeOwner {
     /// which deliberately leaves the cached serial handles open — reopening a port toggles DTR and
     /// resets the MCU; `StripRecords::release_others` lets go of the ones a new run drops.
     pub(super) strips: StripRecords,
-    /// Resends a Solid colour to a WLED device while Solid runs there (`SolidHold`).
+    /// Resends a Solid colour while Solid runs on the strip (`SolidHold`).
     pub(super) solid_hold: Option<SolidHold>,
     /// The colour a Solid mode keeps on Hue across its streams.
     pub(super) hue_solid_hold: Option<HueSolidHold>,
@@ -118,6 +170,9 @@ pub(crate) struct LightingRuntimeOwner {
     /// Shared settings for the currently running ambilight worker.
     /// Updated in-place when only ambilight settings change, avoiding worker restart.
     pub(super) ambilight_live: Option<Arc<AmbilightLiveSettings>>,
+    /// The correction the running mode shows, for whatever runs: written by an apply and by a retune,
+    /// which takes no runtime lock, so `active_mode`'s copy may be older.
+    pub(super) correction: Arc<ColorCorrectionLive>,
     /// Room geometry cell of the running ambilight worker; fresh per worker.
     pub(super) room_geometry_live: Option<Arc<RoomGeometryLive>>,
     /// The running effect's payload cell, which its source re-reads per frame.
@@ -126,6 +181,12 @@ pub(crate) struct LightingRuntimeOwner {
     /// layout or output does not restart the animation.
     pub(super) effect_clock: EffectClockSlot,
     pub(super) output_bridge: LedOutputBridge,
+    /// The display every capture opens. Written by the display list alone (`displays.rs`), from the
+    /// saved choice and what is connected; no mode carries it.
+    pub(super) capture_target: Arc<TargetCell>,
+    /// Hears for every capture what no capture hears itself: that the user went or is back, and that
+    /// the displays changed.
+    pub(super) capture_watch: Arc<CaptureWatch>,
     pub(super) frame_source_factory: Arc<AmbilightFrameSourceFactory>,
     /// The LED preview: the test pattern or scene that has the lights.
     pub(super) preview: PreviewRuntime,
@@ -142,25 +203,15 @@ impl Default for LightingRuntimeOwner {
             hue_solid_hold: None,
             worker: None,
             ambilight_live: None,
+            correction: ColorCorrectionLive::new(ColorCorrectionConfig::default()),
             room_geometry_live: None,
             effect_live: None,
             effect_clock: EffectClockSlot::default(),
             output_bridge: LedOutputBridge::default(),
             preview: Default::default(),
-            frame_source_factory: Arc::new(|req: AmbilightCaptureRequest| {
-                if req.effect.is_some() {
-                    Ok(create_effect_frame_source())
-                } else if let Some(test) = req.test_pattern {
-                    Ok(create_synthetic_frame_source(
-                        test,
-                        req.led_calibration,
-                        req.pattern_phase,
-                        req.pattern_live,
-                    ))
-                } else {
-                    create_live_frame_source_at(req.display_id.as_deref(), req.frame_interval)
-                }
-            }),
+            capture_target: TargetCell::new(CaptureTarget::Saved(None)),
+            capture_watch: Arc::default(),
+            frame_source_factory: frame_sources_over(platform_capture()),
             closing: Arc::default(),
         }
     }
@@ -172,6 +223,10 @@ pub struct LightingRuntimeState {
     pub(super) runtime: Mutex<LightingRuntimeOwner>,
     /// The owner's `output_bridge`, for a caller that must not wait for `runtime`.
     serial: Mutex<LedOutputBridge>,
+    /// The owner's, for the display list, which must not wait for `runtime`.
+    pub(crate) capture_target: Arc<TargetCell>,
+    /// The owner's, for whoever must not wait for `runtime`.
+    pub(crate) capture_watch: Arc<CaptureWatch>,
     /// The mode commands' turn order — see `run_mode_transition`.
     pub(super) transitions: tokio::sync::Mutex<()>,
     /// Set first by the quit path. A mode start checks it under the runtime
@@ -195,6 +250,8 @@ impl LightingRuntimeState {
         owner.closing = Arc::clone(&closing);
         Self {
             serial: Mutex::new(owner.output_bridge.clone()),
+            capture_target: Arc::clone(&owner.capture_target),
+            capture_watch: Arc::clone(&owner.capture_watch),
             runtime: Mutex::new(owner),
             transitions: tokio::sync::Mutex::new(()),
             closing,
@@ -245,7 +302,7 @@ impl LightingRuntimeState {
             .any(|strip| matches!(&strip.plan, UsbOutputPlan::Wled(config) if config.ip == ip))
     }
 
-    /// The running mode's worker is dead and only a user's repeated choice starts it again.
+    /// The running mode's worker has nothing to show, so choosing the mode again is a restart.
     pub(super) fn worker_dead(&self) -> bool {
         self.lock_owner_recovered()
             .worker

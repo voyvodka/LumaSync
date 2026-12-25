@@ -2,7 +2,7 @@
 //! "usb" channel's sink selection, runtime exclusivity, per-LED encoding and
 //! the colour order a running worker retunes in place.
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -27,6 +27,7 @@ use crate::commands::ambilight_capture::{
 };
 use crate::commands::led_output::{
     FirmwareProfile, LedChipType, LedColorOrder, LedOutputBridge, LedOutputError, LedPacketSender,
+    LedWhiteTone, StripWire,
 };
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::runtime_quality::RuntimeQualityConfig;
@@ -114,6 +115,7 @@ fn ambilight_mode() -> LightingModeConfig {
         chip_type: None,
         color_order: None,
         room_geometry: None,
+        ..LightingModeConfig::default()
     }
 }
 
@@ -137,6 +139,7 @@ fn solid_mode() -> LightingModeConfig {
         chip_type: None,
         color_order: None,
         room_geometry: None,
+        ..LightingModeConfig::default()
     }
 }
 
@@ -204,8 +207,7 @@ fn resolve_quality_config_serial_link_gets_a_baud_budget() {
     let (_, budget) = resolve_quality_config(
         &plan,
         60,
-        FirmwareProfile::LumaSyncV1,
-        LedChipType::Ws2812bGrb,
+        StripWire::of(FirmwareProfile::LumaSyncV1, LedChipType::Ws2812bGrb),
     );
     assert!(budget.is_some(), "a serial link must report a baud budget");
 }
@@ -218,8 +220,7 @@ fn resolve_quality_config_wled_never_gets_a_serial_budget_even_when_led_count_is
     let (config, budget) = resolve_quality_config(
         &plan,
         300,
-        FirmwareProfile::LumaSyncV1,
-        LedChipType::Ws2812bGrb,
+        StripWire::of(FirmwareProfile::LumaSyncV1, LedChipType::Ws2812bGrb),
     );
     assert!(
         budget.is_none(),
@@ -239,8 +240,7 @@ fn resolve_quality_config_hue_only_reports_no_serial_budget() {
     let (config, budget) = resolve_quality_config(
         &None,
         0,
-        FirmwareProfile::LumaSyncV1,
-        LedChipType::Ws2812bGrb,
+        StripWire::of(FirmwareProfile::LumaSyncV1, LedChipType::Ws2812bGrb),
     );
     assert!(budget.is_none());
     assert_eq!(config.base_interval_ms, 40);
@@ -307,7 +307,7 @@ fn a_solid_retune_on_wled_moves_the_running_hold_to_the_new_colour() {
         kelvin: None,
     };
     solid_output_for(&owner, UsbOutputPlan::Wled(config))
-        .send(&blue)
+        .send(&blue, &Default::default())
         .expect("the retune's own frame");
 
     // DRGB: protocol byte, timeout byte, then RGB per LED.
@@ -327,6 +327,90 @@ fn a_solid_retune_on_wled_moves_the_running_hold_to_the_new_colour() {
         retuned,
         "the hold must resend the retuned colour, not the one Solid started with"
     );
+}
+
+type Packets = Arc<Mutex<Vec<Vec<u8>>>>;
+
+/// The ports of a production writer, and every packet they were given.
+#[derive(Clone, Default)]
+struct OpenedPorts {
+    opens: Arc<AtomicUsize>,
+    packets: Packets,
+}
+
+impl OpenedPorts {
+    fn bridge(&self) -> LedOutputBridge {
+        let ports = self.clone();
+        LedOutputBridge::with_serial_writer_for_tests(move |_port| {
+            ports.opens.fetch_add(1, Ordering::SeqCst);
+            Ok(Box::new(OpenedPort(Arc::clone(&ports.packets))))
+        })
+    }
+
+    fn packets(&self) -> Vec<Vec<u8>> {
+        self.packets.lock().unwrap().clone()
+    }
+
+    /// The packets once there are `count` of them.
+    fn wait_for(&self, count: usize) -> Vec<Vec<u8>> {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while self.packets().len() < count {
+            assert!(Instant::now() < deadline, "only {:?}", self.packets().len());
+            thread::sleep(Duration::from_millis(5));
+        }
+        self.packets()
+    }
+}
+
+struct OpenedPort(Packets);
+
+impl std::io::Write for OpenedPort {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().push(bytes.to_vec());
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The original Adalight sketch turns its strip off after fifteen seconds without a frame.
+#[test]
+fn a_solid_colour_on_a_serial_strip_is_repeated_over_the_open_port() {
+    let ports = OpenedPorts::default();
+    let mut owner = LightingRuntimeOwner {
+        output_bridge: ports.bridge(),
+        ..owner_with_fake_sender()
+    };
+    let plan = || UsbOutputPlan::Serial("COM7".into());
+    let result = apply_mode_change(&mut owner, ApplyRequest::on(solid_mode(), plan()));
+    assert_eq!(result.status.code, "SOLID_MODE_APPLIED");
+    let sent = ports.wait_for(3);
+    assert!(sent.iter().all(|packet| *packet == sent[0]), "{sent:?}");
+
+    let blue = SolidColorPayload {
+        r: 0,
+        g: 0,
+        b: 255,
+        brightness: 1.0,
+        kelvin: None,
+    };
+    solid_output_for(&owner, plan())
+        .send(&blue, &Default::default())
+        .expect("the retune's own frame");
+    let retuned = ports.packets().pop().expect("a packet");
+    assert_ne!(retuned, sent[0]);
+    let count = ports.packets().len();
+    assert!(ports.wait_for(count + 2)[count..]
+        .iter()
+        .all(|packet| *packet == retuned));
+    assert_eq!(ports.opens.load(Ordering::SeqCst), 1);
+
+    let count = ports.packets().len();
+    stop_previous(&mut owner, &mut None);
+    assert!(owner.solid_hold.is_none());
+    assert_eq!(ports.packets().len(), count);
 }
 
 #[test]
@@ -454,15 +538,16 @@ fn set_ambilight_stops_previous_then_starts_new_runtime() {
                 vec![StripSpec {
                     plan: Some(UsbOutputPlan::Serial("COM1".to_string())),
                     layout: None,
-                    profile: crate::commands::led_output::FirmwareProfile::default(),
-                    chip: crate::commands::led_output::LedChipType::default(),
+                    wire: StripWire::default(),
                     correction: crate::commands::led_output::ColorCorrectionConfig::default(),
                     color_order: None,
                 }],
                 AmbilightLiveSettings::new(0.8, false, 0.35, 1.0),
                 (owner.frame_source_factory)(super::runtime::AmbilightCaptureRequest {
                     effect: None,
-                    display_id: None,
+                    target: Arc::clone(&owner.capture_target),
+                    started_by: Default::default(),
+                    watch: Default::default(),
                     led_calibration: None,
                     test_pattern: None,
                     pattern_phase: None,
@@ -651,7 +736,9 @@ fn default_runtime_owner_uses_live_source_factory_contract() {
     let owner = LightingRuntimeOwner::default();
 
     let error = match (owner.frame_source_factory)(super::runtime::AmbilightCaptureRequest {
-        display_id: None,
+        target: Arc::clone(&owner.capture_target),
+        started_by: Default::default(),
+        watch: Default::default(),
         led_calibration: None,
         test_pattern: None,
     }) {
@@ -719,6 +806,7 @@ fn ambilight_mode_with_calibration(total_leds: u16) -> LightingModeConfig {
         chip_type: None,
         color_order: None,
         room_geometry: None,
+        ..LightingModeConfig::default()
     }
 }
 
@@ -1122,17 +1210,36 @@ fn a_setting_the_encoder_is_built_with_is_part_of_the_worker_identity() {
 
     assert!(changed(&|m| m.kind = LightingModeKind::Effect));
     assert!(changed(&|m| m.targets = Some(vec!["hue".into()])));
-    assert!(changed(&|m| m.display_id = Some("2".into())));
+    assert!(
+        !changed(&|m| m.display_id = Some("2".into())),
+        "the capture under the worker moves by itself"
+    );
     assert!(changed(
         &|m| m.led_calibration = Some(ambilight_calibration_with_total_leds(30))
     ));
-    assert!(changed(&|m| m.color_correction = Some(Default::default())));
     assert!(changed(&|m| m.firmware_profile = Some(Default::default())));
     assert!(changed(&|m| m.chip_type = Some(Default::default())));
+
+    let fast = |m: &mut LightingModeConfig| m.saved_hardware.serial_baud = Some(500_000);
+    let warm = |m: &mut LightingModeConfig| m.saved_hardware.white_tone = LedWhiteTone::Warm;
+    assert!(changed(&warm));
+    // The speed counts once the frames are Adalight's, and neither where no strip is driven.
+    assert!(!changed(&fast));
+    let mut adalight = running.clone();
+    adalight.firmware_profile = Some(FirmwareProfile::Adalight);
+    let mut faster = adalight.clone();
+    fast(&mut faster);
+    assert!(worker_identity(&faster) != worker_identity(&adalight));
+    for mode in [&mut adalight, &mut faster] {
+        mode.targets = Some(vec!["hue".into()]);
+    }
+    warm(&mut faster);
+    assert!(worker_identity(&faster) == worker_identity(&adalight));
 
     assert!(!changed(&|m| m.ambilight = None));
     assert!(!changed(&|m| m.effect = Some(super::config::DEFAULT_EFFECT)));
     assert!(!changed(&|m| m.color_order = Some(Default::default())));
+    assert!(!changed(&|m| m.color_correction = Some(Default::default())));
 }
 
 /// A worker that never starts names the effect, not Ambilight, and leaves no

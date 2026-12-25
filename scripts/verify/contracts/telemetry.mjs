@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { ROOT, fail, check, readOrEmpty, rustStructFields } from "./lib.mjs";
+import { ROOT, fail, check, readOrEmpty, rustEnumWireValues, rustStructFields, tsConstValues } from "./lib.mjs";
 import { hueSource, telemetrySource, rustTelemetrySource } from "./sources.mjs";
 
 // ---------------------------------------------------------------------------
@@ -15,9 +15,10 @@ const EXPECTED_TELEMETRY_FIELD_COUNTS = {
   // + lastOutputErrorCode, lastOutputErrorAtSecs, workerStopped: a failing send and a stopped worker.
   RuntimeTelemetrySnapshot: 12,
   HueTelemetrySnapshot: 11,
-  FullTelemetrySnapshot: 2,
-  // + outputFailureCode, workerStopped.
-  RuntimeHealth: 5,
+  // + health.
+  FullTelemetrySnapshot: 3,
+  // + outputFailureCode, workerStopped; + captureRecovery, pictureBlack, linkBaud.
+  RuntimeHealth: 8,
   CaptureFpsSample: 3,
   RuntimeTelemetryHistory: 1,
 };
@@ -78,18 +79,13 @@ check(
     + `vs telemetry.ts LINK_CONSTRAINED_FPS_THRESHOLD=${tsLinkThreshold ? tsLinkThreshold[1] : "?"}`
 );
 
-// A drifted "failing now" window would silence the stall notice quietly. The event name itself is
-// `verify:event-names`'s to pin.
-console.log("\n[ Runtime health push — Rust ↔ telemetry.ts parity ]");
-const rustOngoingAge = rustTelemetrySource.match(
-  /CAPTURE_FAILURE_ONGOING_MAX_AGE_SECS:\s*u64\s*=\s*([0-9]+)/
-);
-const tsOngoingAge = telemetrySource.match(/CAPTURE_FAILURE_ONGOING_MAX_AGE_SECS\s*=\s*([0-9]+)/);
+console.log("\n[ Runtime health — CaptureRecovery parity ]");
+const rustRecovery = rustEnumWireValues(rustTelemetrySource, "CaptureRecovery") ?? [];
+const tsRecovery = tsConstValues(telemetrySource, "CAPTURE_RECOVERY");
 check(
-  rustOngoingAge !== null && tsOngoingAge !== null && rustOngoingAge[1] === tsOngoingAge[1],
-  `CAPTURE_FAILURE_ONGOING_MAX_AGE_SECS matches (${rustOngoingAge ? rustOngoingAge[1] : "?"})`,
-  `THRESHOLD DRIFT: Rust CAPTURE_FAILURE_ONGOING_MAX_AGE_SECS=${rustOngoingAge ? rustOngoingAge[1] : "?"} `
-    + `vs telemetry.ts ${tsOngoingAge ? tsOngoingAge[1] : "?"}`
+  rustRecovery.length > 0 && rustRecovery.join(",") === tsRecovery.join(","),
+  `CAPTURE_RECOVERY matches Rust CaptureRecovery (${tsRecovery.join(" ")})`,
+  `CAPTURE_RECOVERY DRIFT:\n     Rust: ${rustRecovery.join(" ")}\n     TS  : ${tsRecovery.join(" ")}`
 );
 
 // How long an identified Hue light blinks: the button holds its label for as long.

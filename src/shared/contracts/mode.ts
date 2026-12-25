@@ -15,17 +15,22 @@ import {
   type PaletteId,
 } from "@/shared/contracts/effects";
 import {
+  DARK_THRESHOLD_RANGE,
   DEFAULT_COLOR_CORRECTION,
+  DEFAULT_DARK_THRESHOLD,
+  DEFAULT_TINT,
   FIRMWARE_PROFILE,
   GAMMA_RANGE,
   KELVIN_RANGE_K,
   SATURATION_RANGE,
+  TINT_RANGE,
   type ColorCorrectionConfig,
   type FirmwareProfile,
   LED_CHIP_TYPE,
   LED_COLOR_ORDER,
   type LedChipType,
   type LedColorOrder,
+  type ResolvedColorCorrection,
   type WledLiveFrameAdvisory,
 } from "@/shared/contracts/device";
 
@@ -81,7 +86,16 @@ export interface AmbilightPayload {
    * v1.5 once the backend compat shim is retired.
    */
   hueIntensityPreset?: HueIntensityPreset | null;
+  /**
+   * Holds every light back, for a screen that shows the picture late. Whole milliseconds, 0–300.
+   * Absent in a request: the running or saved value stays, so only a surface that sets it names it,
+   * and `0` turns it off. Absent in the file: 0.
+   */
+  outputDelayMs?: number | null;
 }
+
+/** `OUTPUT_DELAY_RANGE_MS` in `config.rs`. */
+export const OUTPUT_DELAY_RANGE_MS = { min: 0, max: 300 } as const;
 
 export interface EffectColor {
   r: number;
@@ -123,16 +137,14 @@ export interface LightingModeConfig {
   effect?: EffectPayload | null;
   targets?: HueRuntimeTarget[] | null;
   /**
-   * Display the ambilight worker should sample from.
-   * Absent ⇒ backend falls back to the OS primary display so existing
-   * single-monitor behaviour is unchanged. Matched platform-side against the
-   * stable `DisplayInfo.id` form returned by `list_displays`; a missing or
-   * unplugged display id reverts to primary instead of failing the command.
+   * The display the user chose, as `DisplayInfo.id`; absent while none is. Another value here
+   * restarts nothing: the capture has a target of its own, and where the light comes from is
+   * `DisplaySnapshot.capture`.
    */
   displayId?: DisplayId | null;
   /**
    * Per-channel color correction. Absent ⇒ backend uses
-   * ColorCorrectionConfig defaults (gamma 2.2 / 6500 K / saturation 1.0).
+   * ColorCorrectionConfig defaults (gamma 2.2 / 6500 K / saturation 1.0 / dark areas 4 %).
    * Applied to every output: the strip's encoder and the Hue sender alike.
    */
   colorCorrection?: ColorCorrectionConfig | null;
@@ -255,6 +267,14 @@ export function normalizeAmbilightPayload(input?: Partial<AmbilightPayload> | nu
     smoothingAlpha: clampFloat(input?.smoothingAlpha, 0.05, 1, 0.35),
     saturation: clampFloat(input?.saturation, 0.5, 2, 1),
     lightingSmoothingPreset: preset,
+    // Left out when absent: a 0 written here would erase the user's delay. Rounded as Rust rounds.
+    ...(typeof input?.outputDelayMs === "number" && Number.isFinite(input.outputDelayMs)
+      ? {
+          outputDelayMs: Math.round(
+            Math.max(OUTPUT_DELAY_RANGE_MS.min, Math.min(OUTPUT_DELAY_RANGE_MS.max, input.outputDelayMs)),
+          ),
+        }
+      : {}),
   };
 }
 
@@ -329,7 +349,14 @@ function normalizeDisplayId(value: unknown): DisplayId | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-function normalizeColorCorrection(
+/** An optional number: clamped when it is one, else no key at all. */
+function clampPresent<K extends string>(key: K, value: unknown, range: { min: number; max: number }): { [P in K]?: number } {
+  if (typeof value !== "number" || !Number.isFinite(value)) return {};
+  return { [key]: Math.max(range.min, Math.min(range.max, value)) } as { [P in K]?: number };
+}
+
+/** For the wire and the file: clamps what is there and leaves an absent `tint` or `darkThreshold` absent. */
+export function normalizeColorCorrection(
   value: unknown,
 ): ColorCorrectionConfig | undefined {
   if (!value || typeof value !== "object") return undefined;
@@ -340,6 +367,19 @@ function normalizeColorCorrection(
     gammaB: clampFloat(input.gammaB, GAMMA_RANGE.min, GAMMA_RANGE.max, DEFAULT_COLOR_CORRECTION.gammaB),
     kelvin: clampInt(input.kelvin, KELVIN_RANGE_K.min, KELVIN_RANGE_K.max, DEFAULT_COLOR_CORRECTION.kelvin),
     saturation: clampFloat(input.saturation, SATURATION_RANGE.min, SATURATION_RANGE.max, DEFAULT_COLOR_CORRECTION.saturation),
+    ...clampPresent("tint", input.tint, TINT_RANGE),
+    ...clampPresent("darkThreshold", input.darkThreshold, DARK_THRESHOLD_RANGE),
+  };
+}
+
+/** For drawing and comparing: every field filled in. Saving the result would freeze a default the
+ *  user never chose. */
+export function resolveColorCorrection(value: unknown): ResolvedColorCorrection {
+  return {
+    ...DEFAULT_COLOR_CORRECTION,
+    tint: DEFAULT_TINT,
+    darkThreshold: DEFAULT_DARK_THRESHOLD,
+    ...normalizeColorCorrection(value),
   };
 }
 

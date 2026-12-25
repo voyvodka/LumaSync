@@ -175,13 +175,16 @@ const lights: Catalogue<typeof enLights> = {
   },
   signal: {
     linkBudget: {
-      constrained: "USB bağlantı sınırı — 115.200 baud hızında bu şerit yaklaşık {{fps}} fps taşıyabiliyor.",
+      constrained: "USB bağlantı sınırı — {{baud}} baud hızında bu şerit yaklaşık {{fps}} fps taşıyabiliyor.",
       hint: "Daha akıcı bir efekt için şeridi kısalt ya da çıkışı WLED üzerinden ver.",
     },
     profile: {
       brightness: "Parlaklık",
       saturation: "Doygunluk",
       saturationNeutral: "%100'e döndür",
+      delay: "Gecikme",
+      delayHint: "Görüntüyü ışıklardan sonra gösteren TV'ler için",
+      delayValue: "{{ms}} ms",
       blackBorder: "Siyah bantları yok say",
       blackBorderTipLabel: "Siyah bantlar hakkında",
       blackBorderTip:
@@ -228,11 +231,30 @@ const lights: Catalogue<typeof enLights> = {
       saturation: "Doygunluk",
       reset: "Varsayılanlara sıfırla",
       kelvinHint: "Düşük = sıcak, yüksek = soğuk",
+      tint: "Ton",
+      tintHint: "Sola = daha yeşil, sağa = daha eflatun",
+      tintNeutral: "Tonu sıfırla",
+      tintSummary: "ton {{value}}",
+      dark: "Karanlık",
+      darkHint: "Görüntünün bundan karanlık olduğu yerde ışık söner",
+      darkKept: "Yanık kalır",
+      darkOff: "%{{percent}} altı söner",
+      darkSummary: "%{{percent}} altı söner",
+      darkKeptSummary: "karanlık yerler yanık kalır",
+      advanced: "Gelişmiş",
+      basic: "Geri",
     },
     chipType: {
       sk6812AdalightWarning: "SK6812 RGBW, Adalight profili ile desteklenmez. WS2812B kodlamasına dönülüyor.",
       firmwareExpectsRgb: "Bağlı denetleyici LED başına 3 bayt bekliyor. WS2812B'yi seç.",
       firmwareExpectsRgbw: "Bağlı denetleyici LED başına 4 bayt bekliyor. SK6812 RGBW'yi seç.",
+    },
+    whiteTone: {
+      label: "Beyaz LED",
+      hint: "Şeridin kendi beyazının rengi, satıldığı adıyla: sıcak yaklaşık 3000 K'dir. Beyazlar şu an doğru görünüyorsa nötrü seç.",
+      warm: "Sıcak",
+      neutral: "Nötr",
+      cool: "Soğuk",
     },
     colorOrder: {
       currentAria: "Geçerli renk sırası: {{order}}",

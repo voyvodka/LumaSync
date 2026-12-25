@@ -51,6 +51,13 @@ describe("classifyCaptureFailure", () => {
     }
   });
 
+  it("tells what comes back by itself from what the user has to deal with", () => {
+    expect(classifyCaptureFailure(AMBILIGHT_CAPTURE_REASON.DEVICE_LOST)).toBe(CAPTURE_FAILURE_BUCKET.TRANSIENT);
+    expect(classifyCaptureFailure(AMBILIGHT_CAPTURE_REASON.STREAM_STOPPED)).toBe(CAPTURE_FAILURE_BUCKET.TRANSIENT);
+    expect(classifyCaptureFailure(AMBILIGHT_CAPTURE_REASON.ACCESS_REFUSED)).toBe(CAPTURE_FAILURE_BUCKET.REFUSED);
+    expect(classifyCaptureFailure(AMBILIGHT_CAPTURE_REASON.STOPPED_BY_USER)).toBe(CAPTURE_FAILURE_BUCKET.STOPPED_BY_USER);
+  });
+
   it("buckets SESSION_START_FAILED as transient — restart is the only honest advice", () => {
     expect(classifyCaptureFailure(AMBILIGHT_CAPTURE_REASON.SESSION_START_FAILED)).toBe(
       CAPTURE_FAILURE_BUCKET.TRANSIENT,

@@ -25,12 +25,13 @@ import {
   type SerialPortsChangedEvent,
   type WledUdpSinkConfig,
 } from "../src/shared/contracts/device";
+import { announceDisplays } from "./displayEvents";
 import { emitMockEvent } from "./events";
 import { deviceHandlers } from "./handlers/device";
 import { dropLocalOutput, localOutputConnected, refuseLocalOutput } from "./handlers/lighting";
 import type { ShellState } from "../src/shared/contracts/shell";
 import { withSerialTransport, withoutWledDevice, withWledTransport } from "../src/features/strips/model/stripWrites";
-import { getWorld, mutate } from "./state";
+import { getWorld, mutate, type MockDisplay } from "./state";
 
 /**
  * Plug a strip in and connect it, or pull the cable.
@@ -88,6 +89,22 @@ export function rejectSerialPort(
     w.serial.idleEntry = { portName, code: reason };
   });
   if (getWorld().wled.connectedHost === null) refuseLocalOutput();
+}
+
+/** A display plugged in or switched on. The first in the world's list is the main one. */
+export function plugDisplay(display: MockDisplay): void {
+  mutate((w) => {
+    w.displays = [...w.displays.filter((d) => d.id !== display.id), display];
+  });
+  announceDisplays();
+}
+
+/** A display unplugged: the choice stays saved, as in Rust. */
+export function unplugDisplay(id: string): void {
+  mutate((w) => {
+    w.displays = w.displays.filter((d) => d.id !== id);
+  });
+  announceDisplays();
 }
 
 /** Bind or unbind the WLED panel, the way the launch's bind or a Forget does. */

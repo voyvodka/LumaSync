@@ -20,7 +20,9 @@ import {
   normalizeOutputTargets,
   resolveLitModeKind,
   normalizeSolidColorPayload,
+  type AmbilightPayload,
 } from "../mode";
+import outputDelay from "./fixtures/outputDelay.parity.json";
 
 const CALIBRATION: LedCalibrationConfig = {
   templateId: "monitor-27-16-9",
@@ -333,5 +335,15 @@ describe("resolveLitModeKind", () => {
     for (const other of ["off", undefined, null, "music", 3]) {
       expect(resolveLitModeKind(other)).toBe("ambilight");
     }
+  });
+});
+
+describe("the output delay", () => {
+  // The same file is read by `an_output_delay_reads_as_the_frontend_reads_it` in config_tests.rs.
+  it.each(outputDelay.cases)("reads as Rust reads it: $name", ({ ambilight, outputDelayMs }) => {
+    const payload = normalizeAmbilightPayload(ambilight as Partial<AmbilightPayload>);
+    expect(payload.outputDelayMs ?? null).toBe(outputDelayMs);
+    // Absent stays absent: a 0 in its place would erase the delay the user set.
+    expect("outputDelayMs" in payload).toBe(outputDelayMs !== null);
   });
 });

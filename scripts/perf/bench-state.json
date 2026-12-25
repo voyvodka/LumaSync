@@ -1,0 +1,43 @@
+{
+  "shell-state": {
+    "schemaVersion": 12,
+    "windowCenterX": null,
+    "windowCenterY": null,
+    "lastSection": "lights",
+    "trayHintShown": true,
+    "hasCompletedOnboarding": true,
+    "language": "en",
+    "uiMode": "compact",
+    "updateChannel": "stable",
+    "closeAction": "quit",
+    "notifications": "off",
+    "awayLights": "keep",
+    "lastOutputTargets": ["usb"],
+    "ledStrips": [
+      {
+        "id": "strip-1",
+        "enabled": true,
+        "transport": {
+          "kind": "wled",
+          "sink": { "ip": "127.0.0.1", "port": 4048, "ledCount": 164, "protocol": "ddp" }
+        },
+        "hardware": {},
+        "layout": {
+          "counts": { "top": 50, "right": 32, "bottom": 50, "left": 32 },
+          "bottomMissing": 0,
+          "cornerOwnership": "horizontal",
+          "visualPreset": "vivid",
+          "startAnchor": "top-start",
+          "direction": "cw",
+          "totalLeds": 164
+        }
+      }
+    ],
+    "lightingMode": {
+      "kind": "off",
+      "ambilight": { "brightness": 0.8 },
+      "solid": { "r": 255, "g": 140, "b": 40, "brightness": 0.8 },
+      "effect": { "id": "wave", "speed": 0.5, "brightness": 0.8 }
+    }
+  }
+}

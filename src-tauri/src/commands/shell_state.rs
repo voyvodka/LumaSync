@@ -14,11 +14,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
+use super::displays::SavedDisplay;
 use super::hue::hue_config::{HueStartView, PlacementRecord, RoomPlacementView, ZoneFrame};
 use super::hue::light_restore::HueLightsAfterStop;
 use super::hue_intensity::LightingSmoothingPreset;
 use super::led_calibration::LedCalibrationConfig;
-use super::led_output::{ColorCorrectionConfig, FirmwareProfile, LedChipType, LedColorOrder};
+use super::led_output::{
+    ColorCorrectionConfig, FirmwareProfile, LedChipType, LedColorOrder, LedWhiteTone,
+    SERIAL_BAUD_RATES,
+};
 use super::lighting_mode::{AmbilightPayload, LightingModeConfig};
 use crate::models::led_strips::{self, LedStrip, StripTransport};
 use crate::models::room_map::{RoomDimensions, TvAnchorPlacement};
@@ -126,6 +130,16 @@ impl PersistedShellState {
 
     pub fn selected_display_id(&self) -> Option<String> {
         self.read("selectedDisplayId")
+    }
+
+    /// The chosen display's record, while it is about the choice `selectedDisplayId` holds. Every
+    /// write of the record writes both, so where they differ an older build, which reads only the
+    /// old key, has chosen since: the record is out of date and reads as absent.
+    pub fn capture_display(&self) -> Option<SavedDisplay> {
+        self.read::<SavedDisplay>("captureDisplay")
+            .filter(|record| {
+                record.legacy_id.is_some() && record.legacy_id == self.selected_display_id()
+            })
     }
 
     pub fn update_channel(&self) -> Option<String> {
@@ -343,6 +357,22 @@ pub struct DecodedStrip {
     pub chip_type: Option<LedChipType>,
     /// Persisted as `ledColorOrder`; `colorOrder` is only the IPC field name.
     pub color_order: Option<LedColorOrder>,
+    /// One of `SERIAL_BAUD_RATES`, as saved. Not the speed to send at: `effective_serial_baud` is.
+    pub serial_baud: Option<u32>,
+    pub white_tone: Option<LedWhiteTone>,
+}
+
+/// A speed this build does not offer reads as none; it stays in the file.
+fn saved_baud(value: &Value) -> Option<u32> {
+    let known = value.as_f64().and_then(|saved| {
+        SERIAL_BAUD_RATES
+            .into_iter()
+            .find(|rate| f64::from(*rate) == saved)
+    });
+    if known.is_none() {
+        warn!("[shell-state] `serialBaud` holds {value}, which this build does not offer; ignoring it");
+    }
+    known
 }
 
 pub fn decode_strip(strip: &LedStrip) -> DecodedStrip {
@@ -366,6 +396,12 @@ pub fn decode_strip(strip: &LedStrip) -> DecodedStrip {
             .color_order
             .as_ref()
             .and_then(|v| read_value(v, "ledColorOrder")),
+        serial_baud: strip.hardware.serial_baud.as_ref().and_then(saved_baud),
+        white_tone: strip
+            .hardware
+            .white_tone
+            .as_ref()
+            .and_then(|v| read_value(v, "whiteTone")),
     }
 }
 
@@ -446,9 +482,10 @@ struct Loaded {
     /// Whether the file now on disk may be rotated into `.bak`. A file that
     /// failed to load must never be, or it would overwrite the last good copy.
     disk_is_good: bool,
-    /// Whether an earlier run stored this state. A new install's first writes carry
-    /// no version, so its first load raises one without anything being upgraded.
-    from_earlier_run: bool,
+    /// The state as an earlier run left it, until this run raises its version: Rust writes before
+    /// the window that upgrades it has loaded. `None` for what this run began, since a new install's
+    /// first writes carry no version and its first load raises one without anything being upgraded.
+    as_found: Option<StateMap>,
 }
 
 pub struct ShellStateStore {
@@ -623,14 +660,18 @@ impl ShellStateStore {
     /// never runs ahead of what the next launch will read. Returns the root
     /// the write replaced.
     fn commit(&self, loaded: &mut Loaded, root: StateMap) -> Result<StateMap, String> {
+        let raises_version = schema_version(&root) > schema_version(&loaded.root);
         if let Some(path) = &self.path {
-            if loaded.from_earlier_run && schema_version(&root) > schema_version(&loaded.root) {
-                keep_pre_upgrade_copy(path, &loaded.root);
+            if let Some(found) = loaded.as_found.as_ref().filter(|_| raises_version) {
+                keep_pre_upgrade_copy(path, found);
             }
             write_state_file(path, &root, loaded.disk_is_good).map_err(|error| {
                 error!("[shell-state] could not write {}: {error}", path.display());
                 format!("{SHELL_STATE_WRITE_FAILED}: {error}")
             })?;
+        }
+        if raises_version {
+            loaded.as_found = None;
         }
         let before = std::mem::replace(&mut loaded.root, root);
         loaded.revision += 1;
@@ -735,7 +776,7 @@ fn parse_root(bytes: &[u8]) -> Result<StateMap, String> {
 
 fn load(path: Option<&Path>) -> Loaded {
     let fresh = |root: StateMap, disk_is_good: bool| Loaded {
-        from_earlier_run: state_of(&root).is_some(),
+        as_found: state_of(&root).is_some().then(|| root.clone()),
         root,
         revision: 0,
         disk_is_good,
@@ -799,7 +840,7 @@ fn load_backup(path: &Path) -> StateMap {
     }
 }
 
-/// The settings as they were before the first upgrade, for going back to the build that wrote
+/// The settings as the older build left them, for going back to the build that wrote
 /// them: an older build opens a newer file but cannot read all of it. Written once, whole and before
 /// the upgrade itself, so a crash leaves the old file or both. The Hue keys stay out of it, since
 /// this copy is never cleaned up. A failure costs the way back, not the upgrade.
@@ -954,11 +995,13 @@ pub async fn get_shell_state(
 }
 
 /// A window's write: announced, and handed to the lighting runtime, which
-/// re-applies the running mode when a setting it reads changed.
+/// re-applies the running mode when a setting it reads changed. `retuned` is
+/// `corrections_retuned` from before the write.
 fn window_wrote<R: Runtime>(
     app: &AppHandle<R>,
     changed: &ShellStateChanged,
     transition: StateTransition<'_>,
+    retuned: u64,
 ) {
     emit_changed(app, changed);
     // A strips write is named by what it changed on the primary strip, so a
@@ -982,6 +1025,9 @@ fn window_wrote<R: Runtime>(
             .chain(changed.remove.iter().map(String::as_str))
             .chain(strip_keys.iter().copied())
     };
+    if keys().any(|key| key == "colorCorrection") {
+        super::lighting_mode::outputs::note_correction_saved(app, retuned);
+    }
     super::lighting_mode::outputs::note_settings_saved(app, keys());
     super::hue::health::note_settings_saved(app, keys());
     if changed.set.contains_key("uiZoom") || changed.remove.iter().any(|key| key == "uiZoom") {
@@ -1023,11 +1069,12 @@ pub(crate) fn patch_as_window<R: Runtime>(
     store: &ShellStateStore,
     patch: ShellStatePatchRequest,
 ) -> Result<u64, String> {
+    let retuned = super::lighting_mode::outputs::corrections_retuned(app);
     store.patch(
         patch.set,
         patch.remove,
         patch.writer_id,
-        |changed, transition| window_wrote(app, changed, transition),
+        |changed, transition| window_wrote(app, changed, transition, retuned),
     )
 }
 
@@ -1037,11 +1084,12 @@ pub async fn replace_shell_state<R: Runtime>(
     request: ShellStateReplaceRequest,
 ) -> Result<ShellStateWriteResult, String> {
     write_off_the_workers(app, move |app, store| {
+        let retuned = super::lighting_mode::outputs::corrections_retuned(app);
         store.replace(
             request.state,
             request.expected_revision,
             request.writer_id,
-            |changed, transition| window_wrote(app, changed, transition),
+            |changed, transition| window_wrote(app, changed, transition, retuned),
         )
     })
     .await
@@ -1403,6 +1451,27 @@ mod tests {
             dir.disk(&pre_upgrade_path(&dir.file())),
             serde_json::from_str::<Value>(old).unwrap()
         );
+    }
+
+    /// Rust writes as soon as it runs, and the window that raises the version loads later.
+    #[test]
+    fn what_was_written_before_the_upgrade_is_not_in_the_copy() {
+        let dir = TempDir::new();
+        let old = r#"{ "shell-state": { "schemaVersion": 3, "selectedDisplayId": "TV:3024:0" } }"#;
+        dir.write_raw(&dir.file(), old);
+        let store = dir.store();
+        patch(&store, json!({ "selectedDisplayId": "TV:1512:0" }));
+        patch(&store, json!({ "language": "tr" }));
+
+        upgrade(&store, 12);
+
+        assert_eq!(
+            dir.disk(&pre_upgrade_path(&dir.file())),
+            serde_json::from_str::<Value>(old).unwrap()
+        );
+        let saved = &dir.disk(&dir.file())[SHELL_STORE_KEY];
+        assert_eq!(saved["selectedDisplayId"], "TV:1512:0");
+        assert_eq!(saved["language"], "tr");
     }
 
     #[test]
@@ -1809,6 +1878,99 @@ mod tests {
         assert_eq!(state.color_order(), None);
     }
 
+    /// The decoded speed alone is not what a strip is sent at, so the rule over it is what is held
+    /// to the frontend's.
+    #[test]
+    fn a_strips_speed_and_white_tone_read_as_the_frontend_reads_them() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../src/features/strips/model/__tests__/fixtures/stripHardware.parity.json"
+        ))
+        .expect("fixture parses");
+        for case in fixture["cases"].as_array().expect("cases") {
+            let stored = json!([{ "id": "a", "hardware": case["hardware"] }]);
+            let strip = decode_strip(&led_strips::strips_from_stored(&stored)[0]);
+            assert_eq!(
+                super::super::led_output::wire::effective_serial_baud(
+                    strip.firmware_profile,
+                    strip.serial_baud
+                ),
+                case["serialBaud"].as_u64().unwrap() as u32,
+                "case: {}",
+                case["name"]
+            );
+            assert_eq!(
+                serde_json::to_value(strip.white_tone.unwrap_or_default()).unwrap(),
+                case["whiteTone"],
+                "case: {}",
+                case["name"]
+            );
+        }
+    }
+
+    #[test]
+    fn a_saved_correction_reads_as_the_frontend_reads_it() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../src/shared/contracts/__tests__/fixtures/colorCorrection.parity.json"
+        ))
+        .expect("fixture parses");
+        let expected = |value: &Value| {
+            serde_json::from_value::<ColorCorrectionConfig>(value.clone()).expect("a correction")
+        };
+        assert_eq!(
+            ColorCorrectionConfig::default(),
+            expected(&fixture["defaults"])
+        );
+        for case in fixture["cases"].as_array().expect("cases") {
+            let mut state = StateMap::new();
+            state.insert("colorCorrection".into(), case["stored"].clone());
+            assert_eq!(
+                PersistedShellState(state).color_correction(),
+                Some(expected(&case["resolved"])),
+                "case: {}",
+                case["name"]
+            );
+        }
+    }
+
+    #[test]
+    fn a_display_record_reads_as_the_shared_cases_say() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../src/shared/contracts/__tests__/fixtures/savedDisplay.json"
+        ))
+        .expect("fixture parses");
+        for case in fixture["cases"].as_array().expect("cases") {
+            let state = PersistedShellState(case["state"].as_object().unwrap().clone());
+            let read = state
+                .capture_display()
+                .map(|record| serde_json::to_value(record).unwrap());
+            assert_eq!(
+                read.unwrap_or(Value::Null),
+                case["reads"],
+                "case: {}",
+                case["name"]
+            );
+        }
+    }
+
+    #[test]
+    fn a_choice_and_a_patch_of_another_key_leave_the_display_record_as_it_is() {
+        let record = json!({
+            "key": "k", "legacyId": "display-1", "twin": true, "fromALaterBuild": { "deep": [1] }
+        });
+        let store = ShellStateStore::in_memory();
+        patch(
+            &store,
+            json!({ "selectedDisplayId": "display-1", "captureDisplay": record }),
+        );
+        patch(&store, json!({ "uiZoom": 110 }));
+        patch(&store, json!({ "selectedDisplayId": "display-2" }));
+
+        let state = store.persisted().unwrap();
+        assert_eq!(state.0["captureDisplay"], record);
+        assert_eq!(state.selected_display_id().as_deref(), Some("display-2"));
+        assert_eq!(state.capture_display(), None, "the older key wins");
+    }
+
     #[test]
     fn shell_reads_cover_display_channel_and_popup_centre() {
         let state = persisted(
@@ -1865,6 +2027,27 @@ mod tests {
         assert!(!read(r#""awayLights": "off""#).away_lights_kept());
         assert!(!read(r#""awayLights": true"#).away_lights_kept());
         assert!(!read("").away_lights_kept());
+    }
+
+    /// `scripts/perf/app-load.mjs` starts a measured build from this file: it has to light one WLED
+    /// strip by itself, keep it lit with nobody there, know no bridge, and close for good.
+    #[test]
+    fn the_measured_apps_settings_light_one_strip_and_name_no_bridge() {
+        let raw = include_str!("../../../scripts/perf/bench-state.json");
+        let state = persisted(raw).expect("the settings read");
+        let [strip] = &state.strips()[..] else {
+            panic!("one strip: {:?}", state.strips());
+        };
+        assert!(strip.enabled && matches!(strip.transport, Some(StripTransport::Wled { .. })));
+        assert!(state.saved_wled_ip().is_some());
+        let layout = state.led_calibration().expect("the layout decodes");
+        assert_eq!(layout.validate(), Ok(()));
+        assert_eq!(state.last_output_targets(), Some(vec!["usb".to_string()]));
+
+        let mode = state.lighting_mode().expect("the mode decodes");
+        assert!(mode.ambilight.is_some() && mode.solid.is_some() && mode.effect.is_some());
+        assert!(state.away_lights_kept() && state.close_quits() && state.notifications_off());
+        assert!(!raw.contains("Hue") && !raw.contains("hue"));
     }
 
     /// What the lighting transaction reads to restore a mode and start Hue.

@@ -31,7 +31,9 @@ import type {
   ApplyOutputsResult,
   LightingRuntimeSnapshot,
 } from "@/shared/contracts/lightingRuntime";
-import type { RuntimeHealth } from "@/shared/contracts/telemetry";
+import { DISPLAY_COMMANDS, type DisplayInfo } from "@/shared/contracts/display";
+import { NO_RUNTIME_HEALTH_ISSUES, type RuntimeHealth } from "@/shared/contracts/telemetry";
+import { displaySnapshot } from "@/test/displays";
 
 // ---------------------------------------------------------------------------
 // Per-test state. Reset by `resetAppHarness()` in every file's beforeEach.
@@ -378,15 +380,30 @@ export function installInvokeDispatch(serialConnected: boolean): void {
             captureTargetFps: 30,
           },
           hue: null,
+          health: NO_RUNTIME_HEALTH_ISSUES,
         });
       // A fresh revision per read: the registry store keeps the newest it has seen, across tests.
       case DEVICE_COMMANDS.GET_LOCAL_OUTPUTS:
         return Promise.resolve(localOutputsSnapshot(serialConnected));
+      case DISPLAY_COMMANDS.GET_DISPLAYS:
+        return Promise.resolve(displaySnapshot([DISPLAY]));
       default:
         return Promise.resolve({ connected: serialConnected });
     }
   });
 }
+
+const DISPLAY: DisplayInfo = {
+  id: "display-1",
+  label: "",
+  builtIn: false,
+  width: 1920,
+  height: 1080,
+  x: 0,
+  y: 0,
+  scaleFactor: 1,
+  isPrimary: true,
+};
 
 let localOutputsRevision = 0;
 

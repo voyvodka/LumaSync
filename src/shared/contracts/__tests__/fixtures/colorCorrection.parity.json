@@ -1,0 +1,41 @@
+{
+  "comment": "ShellState.colorCorrection as stored, and what TypeScript and Rust both make of it.",
+  "defaults": { "gammaR": 2.2, "gammaG": 2.2, "gammaB": 2.2, "kelvin": 6500, "saturation": 1, "tint": 0, "darkThreshold": 4 },
+  "cases": [
+    {
+      "name": "the five fields of a file from before the two new ones",
+      "stored": { "gammaR": 1.8, "gammaG": 2, "gammaB": 2.4, "kelvin": 5200, "saturation": 1.5 },
+      "resolved": { "gammaR": 1.8, "gammaG": 2, "gammaB": 2.4, "kelvin": 5200, "saturation": 1.5, "tint": 0, "darkThreshold": 4 }
+    },
+    {
+      "name": "both new fields",
+      "stored": { "gammaR": 1.8, "gammaG": 2, "gammaB": 2.4, "kelvin": 5200, "saturation": 1.5, "tint": -0.25, "darkThreshold": 4.5 },
+      "resolved": { "gammaR": 1.8, "gammaG": 2, "gammaB": 2.4, "kelvin": 5200, "saturation": 1.5, "tint": -0.25, "darkThreshold": 4.5 }
+    },
+    {
+      "name": "outside the range",
+      "stored": { "gammaR": 1.8, "gammaG": 2, "gammaB": 2.4, "kelvin": 5200, "saturation": 1.5, "tint": 3, "darkThreshold": -2 },
+      "resolved": { "gammaR": 1.8, "gammaG": 2, "gammaB": 2.4, "kelvin": 5200, "saturation": 1.5, "tint": 1, "darkThreshold": 0 }
+    },
+    {
+      "name": "past the other end",
+      "stored": { "gammaR": 1.8, "gammaG": 2, "gammaB": 2.4, "kelvin": 5200, "saturation": 1.5, "tint": -1.5, "darkThreshold": 100 },
+      "resolved": { "gammaR": 1.8, "gammaG": 2, "gammaB": 2.4, "kelvin": 5200, "saturation": 1.5, "tint": -1, "darkThreshold": 20 }
+    },
+    {
+      "name": "null reads as absent",
+      "stored": { "gammaR": 1.8, "gammaG": 2, "gammaB": 2.4, "kelvin": 5200, "saturation": 1.5, "tint": null, "darkThreshold": null },
+      "resolved": { "gammaR": 1.8, "gammaG": 2, "gammaB": 2.4, "kelvin": 5200, "saturation": 1.5, "tint": 0, "darkThreshold": 4 }
+    },
+    {
+      "name": "a string costs its own field alone",
+      "stored": { "gammaR": 1.8, "gammaG": 2, "gammaB": 2.4, "kelvin": 5200, "saturation": 1.5, "tint": "0.5", "darkThreshold": "4" },
+      "resolved": { "gammaR": 1.8, "gammaG": 2, "gammaB": 2.4, "kelvin": 5200, "saturation": 1.5, "tint": 0, "darkThreshold": 4 }
+    },
+    {
+      "name": "the old fields outside their ranges",
+      "stored": { "gammaR": 9, "gammaG": 0.2, "gammaB": 2.2, "kelvin": 12000, "saturation": -1 },
+      "resolved": { "gammaR": 3, "gammaG": 1, "gammaB": 2.2, "kelvin": 8000, "saturation": 0, "tint": 0, "darkThreshold": 4 }
+    }
+  ]
+}

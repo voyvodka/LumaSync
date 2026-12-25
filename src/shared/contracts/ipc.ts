@@ -30,6 +30,7 @@ import type {
   HealthCheckResult,
   LedChipType,
   LocalOutputsSnapshot,
+  SerialBaud,
   SerialConnectionStatus,
   SerialDisconnectResult,
   SerialPortListResponse,
@@ -41,9 +42,11 @@ import type {
   WledTestResponse,
 } from "./device";
 import type {
+  ChooseCaptureDisplayResult,
+  DISPLAY_COMMANDS,
   DISPLAY_OVERLAY_COMMANDS,
   DisplayId,
-  DisplayInfo,
+  DisplaySnapshot,
   DisplayOverlayCommandResult,
   OverlayPreviewPayload,
 } from "./display";
@@ -131,7 +134,9 @@ export interface CommandMap {
   // --- device: serial -----------------------------------------------------
   list_serial_ports: NoArgs<SerialPortListResponse>;
   connect_serial_port: Command<{ portName: string; chipType: LedChipType | null }, SerialConnectionStatus>;
-  run_serial_health_check: Command<{ portName: string }, HealthCheckResult>;
+  /** Without `baudRate`, the four steps at the default speed. With one it listens for the board at that
+   *  speed instead of asking it for a handshake. */
+  run_serial_health_check: Command<{ portName: string; baudRate?: SerialBaud }, HealthCheckResult>;
   get_local_outputs: NoArgs<LocalOutputsSnapshot>;
   disconnect_serial_port: Command<{ portName: string }, SerialDisconnectResult>;
 
@@ -150,7 +155,8 @@ export interface CommandMap {
   forget_wled_device: Command<{ request: { ip: string } }, WledForgetResponse>;
 
   // --- display overlay ----------------------------------------------------
-  list_displays: NoArgs<DisplayInfo[]>;
+  get_displays: NoArgs<DisplaySnapshot>;
+  choose_capture_display: Command<{ displayId: DisplayId | null }, ChooseCaptureDisplayResult>;
   open_display_overlay: Command<
     { displayId: DisplayId; preview?: OverlayPreviewPayload },
     DisplayOverlayCommandResult
@@ -274,6 +280,7 @@ type ValuesOf<T> = T[keyof T];
 export type ContractCommandName =
   | ValuesOf<typeof CAPTURE_COMMANDS>
   | ValuesOf<typeof DEVICE_COMMANDS>
+  | ValuesOf<typeof DISPLAY_COMMANDS>
   | ValuesOf<typeof DISPLAY_OVERLAY_COMMANDS>
   | ValuesOf<typeof HUE_COMMANDS>
   | ValuesOf<typeof HUE_DEBUG_COMMANDS>

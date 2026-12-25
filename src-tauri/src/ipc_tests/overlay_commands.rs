@@ -1,6 +1,6 @@
 //! Calibration overlay + Hue channel write-back over IPC.
 //!
-//! `list_displays` reaches `MockRuntime::available_monitors`, which is
+//! `read_displays` reaches `MockRuntime::available_monitors`, which is
 //! `unimplemented!()`, so `open_display_overlay` runs here on `TestDisplays`.
 //! Otherwise what is reachable is every path that answers before a monitor is
 //! needed — the no-overlay-open arms, and the two input guards on the Hue
@@ -37,16 +37,7 @@ fn an_overlay_opens_through_the_main_thread_hand_off() {
     let app = mock_app(tauri::generate_handler![
         crate::commands::overlay_window::open_display_overlay
     ]);
-    app.manage(TestDisplays(vec![DisplayInfoPayload {
-        id: "display-1".into(),
-        label: "Display 1".into(),
-        width: 1920,
-        height: 1080,
-        x: 0,
-        y: 0,
-        scale_factor: 1.0,
-        is_primary: true,
-    }]));
+    app.manage(TestDisplays::new(vec![display("display-1", true)]));
     let webview = main_webview(&app);
 
     let response = invoke(
@@ -59,47 +50,54 @@ fn an_overlay_opens_through_the_main_thread_hand_off() {
     assert_eq!(response["code"], json!("OVERLAY_OPENED"));
 }
 
-/// An open for a display that is gone lands on another one, while the page
-/// still holds the id it asked for: that id has to close the overlay.
-#[test]
-fn an_overlay_that_fell_back_to_another_display_closes_by_the_id_asked_for() {
-    use tauri::Manager;
-
-    let app = mock_app(tauri::generate_handler![
-        crate::commands::overlay_window::open_display_overlay,
-        crate::commands::overlay_window::close_display_overlay
-    ]);
-    app.manage(TestDisplays(vec![DisplayInfoPayload {
-        id: "display-1".into(),
-        label: "Display 1".into(),
+fn display(id: &str, is_primary: bool) -> DisplayInfoPayload {
+    DisplayInfoPayload {
+        id: id.into(),
+        label: id.into(),
+        built_in: false,
         width: 1920,
         height: 1080,
         x: 0,
         y: 0,
         scale_factor: 1.0,
-        is_primary: true,
-    }]));
+        is_primary,
+    }
+}
+
+#[test]
+fn an_overlay_for_a_display_that_is_gone_is_refused_and_opens_nowhere_else() {
+    use tauri::Manager;
+
+    let app = mock_app(tauri::generate_handler![
+        crate::commands::overlay_window::open_display_overlay
+    ]);
+    app.manage(TestDisplays::new(vec![display("display-1", true)]));
     let webview = main_webview(&app);
-    let gone = json!({ "displayId": "display-gone" });
+    let open = |id: &str| {
+        invoke(&webview, "open_display_overlay", json!({ "displayId": id }))
+            .expect("open_display_overlay must resolve, never reject")
+    };
+    let active = || {
+        let state = app.state::<OverlayState>();
+        let runtime = state.runtime.lock().expect("overlay state");
+        runtime.active_display_id.clone()
+    };
 
-    let opened = invoke(&webview, "open_display_overlay", gone.clone()).expect("open resolves");
-    assert_eq!(opened["code"], json!("OVERLAY_OPENED"));
-    let label = app
-        .state::<OverlayState>()
-        .runtime
-        .lock()
-        .expect("overlay state")
-        .active_overlay_label
-        .clone();
-    assert!(label.is_some(), "the overlay is recorded");
+    let refused = open("display-gone");
+    assert_eq!(refused["ok"], json!(false));
+    assert_eq!(refused["code"], json!("OVERLAY_DISPLAY_NOT_FOUND"));
+    assert_eq!(active(), None);
 
-    let closed = invoke(&webview, "close_display_overlay", gone).expect("close resolves");
-
-    assert_eq!(closed["code"], json!("OVERLAY_CLOSED"));
-    let state = app.state::<OverlayState>();
-    let runtime = state.runtime.lock().expect("overlay state");
-    assert_eq!(runtime.active_overlay_label, None);
-    assert_eq!(runtime.active_display_id, None);
+    assert_eq!(open("display-1")["code"], json!("OVERLAY_OPENED"));
+    assert_eq!(
+        open("display-gone")["code"],
+        json!("OVERLAY_DISPLAY_NOT_FOUND")
+    );
+    assert_eq!(
+        active().as_deref(),
+        Some("display-1"),
+        "it stays where it was"
+    );
 }
 
 /// Close is reached from unmount and from a display switch, neither of which

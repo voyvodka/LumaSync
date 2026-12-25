@@ -62,6 +62,7 @@ export const OFFERED_CODES = {
     "WLED_TEST_SENT_UNCONFIRMED",
     "WLED_TEST_SEND_FAILED",
   ],
+  choose_capture_display: ["CAPTURE_DISPLAY_SAVED", "CAPTURE_DISPLAY_NOT_FOUND"],
   discover_hue_bridges: ["HUE_DISCOVERY_OK", "HUE_DISCOVERY_EMPTY", "HUE_DISCOVERY_FAILED"],
   pair_hue_bridge: [
     "HUE_PAIRING_OK",

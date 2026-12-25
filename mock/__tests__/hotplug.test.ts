@@ -6,7 +6,7 @@
  * here reads what was announced.
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { emitted } = vi.hoisted(() => ({ emitted: [] as Array<{ event: string; payload: unknown }> }));
 vi.mock("../events", async (importOriginal) => ({
@@ -18,16 +18,24 @@ vi.mock("../events", async (importOriginal) => ({
 
 import { DEVICE_EVENTS, type LocalOutputsSnapshot, type SerialPortsChangedEvent } from "../../src/shared/contracts/device";
 import {
+  DISPLAY_COMMANDS,
+  DISPLAY_EVENTS,
+  type ChooseCaptureDisplayResult,
+  type DisplaySnapshot,
+} from "../../src/shared/contracts/display";
+import {
   LIGHTING_EVENTS,
   LIGHTING_RUNTIME_COMMANDS,
   type LightingRuntimeSnapshot,
 } from "../../src/shared/contracts/lightingRuntime";
 import { dispatch } from "../dispatch";
+import { followDisplays } from "../displayEvents";
 import { installLocalOutputsAnnouncer, localOutputsSnapshot } from "../localOutputs";
 
 import { savedSerialPort, savedWledSink } from "../../src/features/strips/model/stripSelectors";
 import { __resetMockLightingRuntime } from "../handlers/lighting";
-import { rejectSerialPort, setSerialConnected, setWledBound } from "../hotplug";
+import { patchShellStateAsRust } from "../handlers/shell";
+import { plugDisplay, rejectSerialPort, setSerialConnected, setWledBound, unplugDisplay } from "../hotplug";
 import { SCENARIOS } from "../scenarios";
 import { getWorld, setWorld } from "../state";
 
@@ -156,6 +164,53 @@ describe("boot-time port rejection", () => {
       expect(serialEntry(localOutputsSnapshot())).toMatchObject({ connected: false, status: { code: reason } });
     },
   );
+});
+
+describe("displays", () => {
+  const announced = () =>
+    emitted.filter((entry) => entry.event === DISPLAY_EVENTS.CHANGED).map((entry) => entry.payload as DisplaySnapshot);
+
+  const last = () => announced().slice(-1)[0];
+
+  afterEach(() => vi.useRealTimers());
+
+  it("follow the chosen one, wait for it, say that it is missing and come back to it", async () => {
+    const chosen = await dispatch<ChooseCaptureDisplayResult>(DISPLAY_COMMANDS.CHOOSE_CAPTURE_DISPLAY, { displayId: "display-2" });
+    expect(chosen.status.code).toBe("CAPTURE_DISPLAY_SAVED");
+    expect(chosen.snapshot.capture).toMatchObject({ state: "chosen", displayId: "display-2" });
+    expect(getWorld().shellState.selectedDisplayId).toBe("display-2");
+    const second = getWorld().displays[1]!;
+    vi.useFakeTimers();
+
+    unplugDisplay("display-2");
+    const seen = { name: "DELL U2723QE", width: 2560, height: 1440 };
+    expect(last()?.capture).toEqual({ state: "waiting", displayId: null, ...seen });
+    vi.advanceTimersByTime(10_000);
+    expect(last()?.capture).toEqual({ state: "missing", displayId: null, ...seen });
+    plugDisplay(second);
+
+    expect(last()?.capture).toMatchObject({ state: "chosen", displayId: "display-2" });
+    const revisions = announced().map((snapshot) => snapshot.revision);
+    expect(revisions).toEqual([...revisions].sort((a, b) => a - b));
+    expect(new Set(revisions).size).toBe(4);
+    vi.useRealTimers();
+    expect(await dispatch(DISPLAY_COMMANDS.GET_DISPLAYS)).toEqual(last());
+  });
+
+  it("say of an older version's choice only that it is gone", () => {
+    vi.useFakeTimers();
+    patchShellStateAsRust({ selectedDisplayId: "display-9" });
+    expect(followDisplays().capture.state).toBe("waiting");
+    vi.advanceTimersByTime(10_000);
+    expect(last()?.capture).toEqual({ state: "earlierMissing", displayId: "display-1", name: null, width: null, height: null });
+  });
+
+  it("refuse a choice of one that is not connected, and save nothing", async () => {
+    const refused = await dispatch<ChooseCaptureDisplayResult>(DISPLAY_COMMANDS.CHOOSE_CAPTURE_DISPLAY, { displayId: "gone" });
+    expect(refused.status.code).toBe("CAPTURE_DISPLAY_NOT_FOUND");
+    expect(getWorld().shellState.selectedDisplayId).toBeUndefined();
+    expect(announced()).toEqual([]);
+  });
 });
 
 describe("WLED binding", () => {

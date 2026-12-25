@@ -26,12 +26,15 @@ use super::snapshot::{
     LightingRuntimeSnapshot, OutputTarget, OutputTargets, UsbHeldOutReason,
 };
 use super::strip_set::strips_from;
-use super::transition::{apply_config_blocking, blank_usb_after_off, drives_strips_of};
+use super::transition::{
+    apply_config_blocking, blank_usb_after_off, drives_strips_of, worker_start_failed,
+};
 use super::tuning::{accepting_for_running, StoredTuning};
 use super::{
     stop_lighting_blocking, AmbilightPayload, LightingModeCommandResult, LightingModeConfig,
     LightingModeKind, LightingRuntimeState,
 };
+use crate::commands::ambilight_capture::supervised::StartedBy;
 use crate::commands::hue::commands::GiveUp;
 use crate::commands::hue::health::{self, BOOT_RESUME_PROBE_WINDOW};
 use crate::commands::hue::hue_config::{hue_start_request, room_sampling_from_state};
@@ -43,7 +46,7 @@ use crate::commands::shell_state::{self, PersistedShellState};
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_discovery::{power_off_wled, WledPowerOffError};
 use crate::commands::wled_sink::WledSinkConfig;
-use crate::models::led_strips::OTHER_STRIPS_CHANGED;
+use crate::models::led_strips::{OTHER_STRIPS_CHANGED, PRIMARY_HARDWARE_CHANGED};
 
 mod away_tray;
 mod boot;
@@ -76,6 +79,14 @@ pub(crate) const BOOT_HUE_RETRY_WINDOW: Duration = Duration::from_secs(25);
 /// covers a slow USB enumeration too.
 pub(crate) const BOOT_SINK_WAIT_WINDOW: Duration = Duration::from_secs(30);
 
+/// The same after a sleep, a lock or a dark display. Hubs and WLED boards can take longer to wake than
+/// a login does.
+pub(crate) const RETURN_SINK_WAIT_WINDOW: Duration = Duration::from_secs(120);
+
+/// How long a launch may hold its outputs dark without a single picture from the screen. It covers a
+/// slow login, and ends a capture that can never work here.
+pub(crate) const LAUNCH_PICTURE_WAIT: Duration = Duration::from_secs(60);
+
 /// How long a mode that went on without an output which failed to start, but is still there, waits
 /// before it asks for it once more: longer than the port watcher needs to call an unplugged one lost.
 pub(crate) const OUTPUT_RETRY_WAIT: Duration = Duration::from_secs(4);
@@ -98,6 +109,7 @@ const SETTINGS_THE_MODE_READS: &[&str] = &[
     "roomMap",
     "lastHueAreaId",
     "ledCalibration",
+    PRIMARY_HARDWARE_CHANGED,
     OTHER_STRIPS_CHANGED,
 ];
 
@@ -168,7 +180,8 @@ pub struct ApplyOutputsOutcome {
 
 /// A choice's answer as the snapshot carries it, so a surface that did not
 /// make the choice — the main window for the tray and the popup — can say
-/// what happened. Only choices publish one; a superseded one publishes none.
+/// what happened. Choices publish one, and two endings nobody waits for any more: a launch without a
+/// picture and a return whose strip never started. A superseded choice publishes none.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LightingOutcome {
@@ -195,6 +208,15 @@ fn outputs_status(code: &str, message: &str, details: Option<String>) -> Command
         message: message.to_string(),
         details,
     }
+}
+
+/// `apply` is what the mode's own start answered.
+fn start_failed_status(apply: Option<&CommandStatus>) -> CommandStatus {
+    outputs_status(
+        "OUTPUTS_START_FAILED",
+        "The lighting mode could not start, and nothing is running.",
+        apply.and_then(|status| status.details.clone()),
+    )
 }
 
 fn nothing_running_status() -> CommandStatus {
@@ -394,14 +416,18 @@ struct BootRetry {
     plan: BootRetryPlan,
 }
 
-/// A launch restore that left the local output out because no strip or WLED
+/// A launch restore, or a return, that left the local output out because no strip or WLED
 /// panel was there yet. Answered by the first one to connect before `deadline`.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct BootSinkWait {
     kind: LightingModeKind,
-    /// The ticket of the launch restore that waits.
+    /// The ticket of the launch restore or the return that waits.
     since: u64,
     deadline: Instant,
+    /// The mode ran before the user went away: it comes back as one that goes on, not as a launch.
+    returning: bool,
+    /// How the mode's start failed on an output that is listed and would not open.
+    failure: Option<CommandStatus>,
 }
 
 /// What going away put out.
@@ -425,6 +451,17 @@ pub(crate) struct OutputsState {
     hue_stop_unconfirmed: AtomicBool,
     boot_retry: Mutex<Option<BootRetry>>,
     boot_sink_wait: Mutex<Option<BootSinkWait>>,
+    /// Until then a strip that goes is one that is still waking, not one that was unplugged.
+    returned_until: Mutex<Option<Instant>>,
+    /// `None` is `LAUNCH_PICTURE_WAIT`; tests shorten it.
+    launch_picture_wait: Mutex<Option<Duration>>,
+    /// The launch that has shown no picture yet, for the one task that asks about it.
+    launch_wait: Mutex<Option<LaunchWait>>,
+    /// Another turn carries it on.
+    launch_carried_on: tokio::sync::Notify,
+    /// The tasks that wait for it.
+    #[cfg(test)]
+    launch_waits: std::sync::atomic::AtomicUsize,
     /// The launch found the saved port refused, and nothing has connected since. Every launch request
     /// of this session is answered with it, a reload's too.
     usb_refused: AtomicBool,
@@ -501,6 +538,11 @@ impl OutputsState {
         }
         change(&mut intent);
         Some(self.issue_ticket())
+    }
+
+    /// Whether a turn after `since` has said what should run.
+    fn is_said_anew(&self, since: u64) -> bool {
+        locked(&self.intent).mode_ticket > since
     }
 
     /// A request behind the launch restore that set `plan` has answered its wait already, as it
@@ -766,22 +808,59 @@ impl OutputsState {
         locked(&self.boot_retry).is_some()
     }
 
-    /// The mode of a launch restore that ended Off and still waits to run.
-    fn waiting_launch(&self) -> Option<LightingModeKind> {
+    /// The mode of a launch restore, or of a return, that ended Off and still waits to run.
+    fn waiting_mode(&self) -> Option<PutOut> {
         let resumed = |plan: BootRetryPlan| match plan {
-            BootRetryPlan::Resume { kind, .. } => Some(kind),
+            BootRetryPlan::Resume { kind, .. } => Some(PutOut {
+                kind,
+                launching: true,
+            }),
             BootRetryPlan::Rejoin { .. } => None,
         };
         let area = locked(&self.boot_retry).as_ref().map(|retry| retry.plan);
         let bridge = *locked(&self.boot_hue_parked);
-        let strip = *locked(&self.boot_sink_wait);
+        let strip = locked(&self.boot_sink_wait).clone();
         area.and_then(resumed)
             .or_else(|| bridge.and_then(resumed))
             .or_else(|| {
                 strip
                     .filter(|wait| Instant::now() < wait.deadline)
-                    .map(|wait| wait.kind)
+                    .map(|wait| PutOut {
+                        kind: wait.kind,
+                        launching: !wait.returning,
+                    })
             })
+    }
+
+    /// How long a strip that is not there is still waited for after a return; `None` past it.
+    fn return_deadline(&self) -> Option<Instant> {
+        locked(&self.returned_until).filter(|until| Instant::now() < *until)
+    }
+
+    /// The ticket of the turn that waits for a strip.
+    #[cfg(test)]
+    pub(crate) fn waits_for_a_strip_since(&self) -> Option<u64> {
+        locked(&self.boot_sink_wait).as_ref().map(|wait| wait.since)
+    }
+
+    fn launch_picture_wait(&self) -> Duration {
+        locked(&self.launch_picture_wait).unwrap_or(LAUNCH_PICTURE_WAIT)
+    }
+
+    /// The turn whose launch is asked about.
+    #[cfg(test)]
+    pub(crate) fn launch_ticket(&self) -> u64 {
+        locked(&self.launch_wait).map_or(0, |wait| wait.since)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn launch_waits(&self) -> usize {
+        self.launch_waits.load(Ordering::SeqCst)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_launch_picture_wait(&self, wait: Duration) {
+        locked(&self.launch_picture_wait).replace(wait);
     }
 
     fn cancel_boot_sink_wait(&self, reason: &str) {
@@ -1074,6 +1153,15 @@ pub(crate) fn restore_payload_for(
     mode
 }
 
+/// The chosen display as the display list names it; by its old id until a list has seen it.
+fn chosen_display_id(persisted: &PersistedShellState) -> Option<String> {
+    persisted
+        .capture_display()
+        .and_then(|record| record.key)
+        .or_else(|| persisted.selected_display_id())
+        .filter(|id| !id.is_empty())
+}
+
 /// The mode to apply: the newest payloads, stamped the way the frontend's
 /// hydration stamped them — display, smoothing preset and room geometry. The
 /// calibration and output stamps are filled by `apply_config_blocking`.
@@ -1087,9 +1175,9 @@ fn payload_for(
     let mut mode = LightingModeConfig {
         kind,
         targets: Some(target_strings(targets)),
-        display_id: persisted
-            .and_then(PersistedShellState::selected_display_id)
-            .filter(|id| !id.is_empty()),
+        display_id: persisted.and_then(chosen_display_id),
+        // Unsaved it is the newer one; else the apply fills in the saved one.
+        color_correction: stored.unsaved_correction(),
         ..LightingModeConfig::default()
     };
     match kind {

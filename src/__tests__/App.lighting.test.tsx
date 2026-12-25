@@ -51,6 +51,7 @@ import App from "../App";
 import { connectionEvents, wledConnectionEvents } from "../features/device/connectionEvents";
 import { __resetHueHealthStoreForTests } from "../features/hue/state/hueHealthStore";
 import { fakeHueHealthApi, resetHealth, setHealth } from "../features/hue/__tests__/fakeHueHealth";
+import { NO_RUNTIME_HEALTH_ISSUES } from "@/shared/contracts/telemetry";
 import { __resetRuntimeHealthForTests } from "../features/telemetry/runtimeHealthSource";
 
 beforeEach(() => {
@@ -418,7 +419,7 @@ describe("App lighting", () => {
 
       // A link budget moves the Lights note, not the shell's stall notice.
       act(() => {
-        env.pushHealth?.({ captureFailureCode: null, linkConstrained: true, linkMaxFps: 23, outputFailureCode: null, workerStopped: false });
+        env.pushHealth?.({ ...NO_RUNTIME_HEALTH_ISSUES, linkConstrained: true, linkMaxFps: 23, linkBaud: 115200 });
       });
 
       expect(env.statusBarRenders).toBe(appBefore);
@@ -443,18 +444,12 @@ describe("App lighting", () => {
       await waitFor(() => expect(telemetryPolls()).toBe(1));
 
       act(() => {
-        env.pushHealth?.({
-          captureFailureCode: "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND",
-          linkConstrained: false,
-          linkMaxFps: 0,
-          outputFailureCode: null,
-          workerStopped: false,
-        });
+        env.pushHealth?.({ ...NO_RUNTIME_HEALTH_ISSUES, captureFailureCode: "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND" });
       });
       await waitFor(() => expect(stallQueue()).toContain("capture-stalled"));
 
       act(() => {
-        env.pushHealth?.({ captureFailureCode: null, linkConstrained: false, linkMaxFps: 0, outputFailureCode: null, workerStopped: false });
+        env.pushHealth?.(NO_RUNTIME_HEALTH_ISSUES);
       });
       await waitFor(() => expect(stallQueue()).not.toContain("capture-stalled"));
 

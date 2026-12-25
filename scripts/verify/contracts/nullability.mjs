@@ -195,7 +195,8 @@ const checkedPairs = nullabilityPairs.filter(
 // 94 → 87: the zone commands left with their four requests, their result and `HueZone`, and
 // `HueChannelPlacement` is only ever read.
 // 87 → 88: `WledRestoreStatus`, the launch's bind of the saved WLED device.
-const EXPECTED_NULLABILITY_PAIR_COUNT = 88;
+// 88 → 92: `DisplaySnapshot`, `CaptureDisplayStatus`, `ChooseCaptureDisplayResult`, `SavedDisplay`.
+const EXPECTED_NULLABILITY_PAIR_COUNT = 92;
 check(
   nullabilityPairs.length === EXPECTED_NULLABILITY_PAIR_COUNT,
   `harvested exactly ${EXPECTED_NULLABILITY_PAIR_COUNT} Rust↔contract struct pairs`,

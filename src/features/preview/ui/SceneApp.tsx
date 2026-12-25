@@ -10,6 +10,9 @@ import { SCENE_RENDERERS } from "../scenes";
 import { usePreviewSession } from "../state/usePreviewSession";
 import styles from "./SceneApp.module.css";
 
+/** The capture takes no more than 30 a second, so a faster screen would only draw for itself. */
+const FRAME_MS = 1000 / 30;
+
 export function SceneApp() {
   const session = usePreviewSession();
   const scene: SceneKind | null = session?.state === "scene" ? session.scene : null;
@@ -21,9 +24,12 @@ export function SceneApp() {
     if (!canvas || !ctx) return;
     // CSS pixels, not device pixels: the capture samples a downscaled frame,
     // and a scene is smooth colour that gains nothing from more of them.
+    let drawn: number | null = null;
     const fit = () => {
       canvas.width = window.innerWidth;
       canvas.height = window.innerHeight;
+      // Emptied by its new size.
+      drawn = null;
     };
     fit();
     window.addEventListener("resize", fit);
@@ -37,7 +43,12 @@ export function SceneApp() {
     const startedAt = performance.now();
     let frame = 0;
     const draw = (now: number) => {
-      render(ctx, canvas.width, canvas.height, now - startedAt);
+      // Counted from the start and not from the last one, or a wake a hair early would skip a frame.
+      const due = Math.floor((now - startedAt) / FRAME_MS);
+      if (due !== drawn) {
+        drawn = due;
+        render(ctx, canvas.width, canvas.height, now - startedAt);
+      }
       frame = requestAnimationFrame(draw);
     };
     frame = requestAnimationFrame(draw);

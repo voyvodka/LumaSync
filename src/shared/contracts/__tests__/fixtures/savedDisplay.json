@@ -1,0 +1,61 @@
+{
+  "comment": "ShellState.captureDisplay as stored, and what Rust reads of it. `null`: reads as absent, and selectedDisplayId decides alone.",
+  "cases": [
+    {
+      "name": "a full record",
+      "state": {
+        "selectedDisplayId": "DISPLAY1:0:0",
+        "captureDisplay": { "key": "path#1", "model": "AUS2787", "unit": "0011223344556677", "twin": true, "twinKeys": ["path#2"], "name": "VG27VQ", "width": 1920, "height": 1080, "legacyId": "DISPLAY1:0:0" }
+      },
+      "reads": { "key": "path#1", "model": "AUS2787", "unit": "0011223344556677", "twin": true, "twinKeys": ["path#2"], "name": "VG27VQ", "width": 1920, "height": 1080, "legacyId": "DISPLAY1:0:0" }
+    },
+    {
+      "name": "seen by a listing without identities: no key",
+      "state": {
+        "selectedDisplayId": "DISPLAY1:0:0",
+        "captureDisplay": { "name": "VG27VQ", "width": 1920, "height": 1080, "legacyId": "DISPLAY1:0:0" }
+      },
+      "reads": { "name": "VG27VQ", "width": 1920, "height": 1080, "legacyId": "DISPLAY1:0:0" }
+    },
+    {
+      "name": "a monitor that names no serial number: no unit",
+      "state": {
+        "selectedDisplayId": "DISPLAY1:0:0",
+        "captureDisplay": { "key": "path#1", "model": "AUS2787", "legacyId": "DISPLAY1:0:0" }
+      },
+      "reads": { "key": "path#1", "model": "AUS2787", "legacyId": "DISPLAY1:0:0" }
+    },
+    {
+      "name": "a field of a later build is not in the way",
+      "state": {
+        "selectedDisplayId": "DISPLAY1:0:0",
+        "captureDisplay": { "key": "path#1", "legacyId": "DISPLAY1:0:0", "fromALaterBuild": { "deep": [1] } }
+      },
+      "reads": { "key": "path#1", "legacyId": "DISPLAY1:0:0" }
+    },
+    {
+      "name": "an older build chose since: the old key wins",
+      "state": { "selectedDisplayId": "DISPLAY2:1920:0", "captureDisplay": { "key": "path#1", "legacyId": "DISPLAY1:0:0" } },
+      "reads": null
+    },
+    {
+      "name": "the old key is gone",
+      "state": { "captureDisplay": { "key": "path#1", "legacyId": "DISPLAY1:0:0" } },
+      "reads": null
+    },
+    {
+      "name": "no legacyId: not written by this app",
+      "state": { "selectedDisplayId": "DISPLAY1:0:0", "captureDisplay": { "key": "path#1" } },
+      "reads": null
+    },
+    {
+      "name": "one field of the wrong type drops the record",
+      "state": { "selectedDisplayId": "DISPLAY1:0:0", "captureDisplay": { "key": "path#1", "width": "1920", "legacyId": "DISPLAY1:0:0" } },
+      "reads": null
+    },
+    { "name": "an empty object", "state": { "selectedDisplayId": "DISPLAY1:0:0", "captureDisplay": {} }, "reads": null },
+    { "name": "not an object", "state": { "selectedDisplayId": "DISPLAY1:0:0", "captureDisplay": "DISPLAY1:0:0" }, "reads": null },
+    { "name": "null", "state": { "selectedDisplayId": "DISPLAY1:0:0", "captureDisplay": null }, "reads": null },
+    { "name": "nothing chosen", "state": {}, "reads": null }
+  ]
+}

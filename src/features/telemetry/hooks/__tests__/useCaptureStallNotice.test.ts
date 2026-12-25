@@ -2,6 +2,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  CAPTURE_RECOVERY,
   NO_RUNTIME_HEALTH_ISSUES,
   type FullTelemetrySnapshot,
   type RuntimeHealth,
@@ -27,7 +28,10 @@ import { __resetRuntimeHealthForTests } from "../../runtimeHealthSource";
 import { useCaptureStallNotice } from "../useCaptureStallNotice";
 import type * as telemetryApiModule from "@/features/telemetry/telemetryApi";
 
-function makeSnapshot(partial?: Partial<FullTelemetrySnapshot["usb"]>): FullTelemetrySnapshot {
+function makeSnapshot(
+  partial?: Partial<FullTelemetrySnapshot["usb"]>,
+  health: RuntimeHealth = NO_RUNTIME_HEALTH_ISSUES,
+): FullTelemetrySnapshot {
   return {
     usb: {
       captureFps: 60,
@@ -45,6 +49,7 @@ function makeSnapshot(partial?: Partial<FullTelemetrySnapshot["usb"]>): FullTele
       ...partial,
     },
     hue: null,
+    health,
   };
 }
 
@@ -86,7 +91,18 @@ describe("useCaptureStallNotice", () => {
     expect(result.current).toEqual({
       bucket: "display",
       reason: "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND",
+      recovery: null,
     });
+  });
+
+  it("says what is being done about it, and hears that change", async () => {
+    const { result } = renderHook(() => useCaptureStallNotice(true));
+    await settle();
+
+    push({ ...stall("AMBILIGHT_CAPTURE_STREAM_STOPPED"), captureRecovery: CAPTURE_RECOVERY.RETRYING });
+    expect(result.current?.recovery).toBe(CAPTURE_RECOVERY.RETRYING);
+    push({ ...stall("AMBILIGHT_CAPTURE_STREAM_STOPPED"), captureRecovery: CAPTURE_RECOVERY.KEEPS_STOPPING });
+    expect(result.current?.recovery).toBe(CAPTURE_RECOVERY.KEEPS_STOPPING);
   });
 
   it("clears when the worker pushes the recovery", async () => {
@@ -110,7 +126,10 @@ describe("useCaptureStallNotice", () => {
 
   it("picks up a stall already running when the window started listening", async () => {
     getFullTelemetrySnapshotMock.mockResolvedValue(
-      makeSnapshot({ lastCaptureErrorCode: "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND", lastCaptureErrorAtSecs: 0 }),
+      makeSnapshot(
+        { lastCaptureErrorCode: "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND", lastCaptureErrorAtSecs: 0 },
+        stall("AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND"),
+      ),
     );
 
     const { result } = renderHook(() => useCaptureStallNotice(true));
@@ -119,11 +138,12 @@ describe("useCaptureStallNotice", () => {
     expect(result.current).toEqual({
       bucket: "display",
       reason: "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND",
+      recovery: null,
     });
   });
 
   it("does not seed a failure the worker already recovered from", async () => {
-    // Sticky code, stale age — the exact case a code-only read would misreport.
+    // The poll's code is sticky, and the health beside it says it is over.
     getFullTelemetrySnapshotMock.mockResolvedValue(
       makeSnapshot({ lastCaptureErrorCode: "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND", lastCaptureErrorAtSecs: 90 }),
     );

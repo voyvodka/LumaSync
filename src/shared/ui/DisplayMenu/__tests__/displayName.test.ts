@@ -9,6 +9,7 @@ const t = ((key: string, options?: { n?: number }) => (options?.n ? `${key}:${op
 const display = (id: string, label: string, x: number, isPrimary = false): DisplayInfo => ({
   id,
   label,
+  builtIn: false,
   width: 1920,
   height: 1080,
   x,
@@ -18,28 +19,37 @@ const display = (id: string, label: string, x: number, isPrimary = false): Displ
 });
 
 describe("displayName", () => {
-  it("keeps a real name", () => {
-    const d = display("a", "Built-in Retina Display", 0, true);
-    expect(displayName(d, [d], t)).toBe("Built-in Retina Display");
+  it("keeps the monitor's own name", () => {
+    const d = display("a", "VG27VQ", 0, true);
+    expect(displayName(d, [d, display("b", "MSI G241V E2", 1920)], t)).toBe("VG27VQ");
   });
 
-  it("calls a generated primary name the main display", () => {
-    const d = display("a", "Monitor #41057", 0, true);
+  it("calls a laptop's panel what it is, whatever the system calls it", () => {
+    for (const label of ["", "Built-in Retina Display"]) {
+      const d = { ...display("a", label, 0, true), builtIn: true };
+      expect(displayName(d, [d], t)).toBe("calibration:setup.displayBuiltIn");
+    }
+  });
+
+  it("numbers two monitors of one name left to right, wherever the main one is", () => {
+    const right = display("a", "VG27VQ", 1920, true);
+    const left = display("b", "VG27VQ", 0);
+    const other = display("c", "MSI G241V E2", -1920);
+    const all = [right, other, left];
+    expect(displayName(left, all, t)).toBe("VG27VQ 1");
+    expect(displayName(right, all, t)).toBe("VG27VQ 2");
+    expect(displayName(other, all, t)).toBe("MSI G241V E2");
+  });
+
+  it("calls a nameless main display that", () => {
+    const d = display("a", "", 0, true);
     expect(displayName(d, [d], t)).toBe("calibration:setup.displayMain");
   });
 
-  // Windows names every display by its GDI device path, which a person never reads.
-  it("calls a Windows device path what it is, the main display or one numbered", () => {
-    const main = display("a", String.raw`\\.\DISPLAY1`, 0, true);
-    const other = display("b", String.raw`\\.\DISPLAY2`, 1920);
-    expect(displayName(main, [main, other], t)).toBe("calibration:setup.displayMain");
-    expect(displayName(other, [main, other], t)).toBe("calibration:setup.displayN:2");
-  });
-
-  it("numbers the others from 2, left to right, the main display being 1", () => {
-    const main = display("a", "Monitor #1", 0, true);
-    const right = display("b", "Monitor #2", 1920);
-    const left = display("c", "Monitor #3", -1920);
+  it("numbers the other nameless ones from 2, left to right, the main display being 1", () => {
+    const main = display("a", "", 0, true);
+    const right = display("b", "", 1920);
+    const left = display("c", "", -1920);
     expect(displayName(left, [main, right, left], t)).toBe("calibration:setup.displayN:2");
     expect(displayName(right, [main, right, left], t)).toBe("calibration:setup.displayN:3");
   });

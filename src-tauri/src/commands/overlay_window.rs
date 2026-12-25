@@ -14,8 +14,9 @@ use tauri::{
     Runtime, Size, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
-use crate::commands::displays::{list_displays, DisplayInfoPayload};
+use crate::commands::displays::{read_displays, DisplayInfoPayload};
 use crate::commands::main_thread::on_main;
+use crate::commands::window_visibility::{hide_page, show_page};
 
 #[derive(Deserialize, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -45,6 +46,9 @@ pub struct OverlayPreviewPayload {
     pub sequence: Vec<OverlayPreviewSequenceItemPayload>,
     pub frame_ms: Option<u16>,
 }
+
+/// `DISPLAY_OVERLAY_STATUS.DISPLAY_NOT_FOUND`.
+pub(crate) const OVERLAY_DISPLAY_NOT_FOUND: &str = "OVERLAY_DISPLAY_NOT_FOUND";
 
 #[derive(Default)]
 pub struct OverlayRuntimeState {
@@ -155,6 +159,42 @@ pub(crate) fn place_on_display<R: Runtime>(
     window
         .set_size(size)
         .map_err(|error| format!("OVERLAY_WINDOW_SIZE_FAILED: {error}"))
+}
+
+/// The displays changed: the calibration overlay goes along with its own, and is off the screen while
+/// that is gone, where the system would leave it over another one.
+pub(crate) fn follow_displays<R: Runtime>(app: &AppHandle<R>, displays: &[DisplayInfoPayload]) {
+    let active = app.try_state::<OverlayState>().and_then(|state| {
+        let runtime = state.runtime.lock().ok()?;
+        Some((
+            runtime.active_overlay_label.clone()?,
+            runtime.active_display_id.clone()?,
+        ))
+    });
+    let Some((label, display_id)) = active else {
+        return;
+    };
+    let display = displays
+        .iter()
+        .find(|display| display.id == display_id)
+        .cloned();
+    let handle = app.clone();
+    let posted = app.run_on_main_thread(move || {
+        let Some(window) = handle.get_webview_window(&label) else {
+            return;
+        };
+        let followed = match display {
+            Some(display) => place_on_display(&window, &display)
+                .and_then(|()| show_page(&window).map_err(|error| error.to_string())),
+            None => hide_page(&window).map_err(|error| error.to_string()),
+        };
+        if let Err(error) = followed {
+            log::warn!("[overlay] {label} did not follow its display: {error}");
+        }
+    });
+    if let Err(error) = posted {
+        log::warn!("[overlay] the overlay cannot follow its display: {error}");
+    }
 }
 
 /// Build a transparent, click-through, always-on-top overlay window sized and
@@ -599,7 +639,8 @@ fn apply_overlay_open_transition(
 }
 
 /// Open (or move) the calibration overlay onto the requested display,
-/// closing any previously open overlay first.
+/// closing any previously open overlay first. One that is not connected is
+/// refused: a test drawn on another screen says the wrong strip is lit.
 ///
 /// Async only to hand the open to the main thread as one step (`main_thread`):
 /// a webview built from a sync command never finishes on Windows.
@@ -634,37 +675,15 @@ pub(crate) fn open_display_overlay_now<R: Runtime>(
     display_id: String,
     preview: Option<OverlayPreviewPayload>,
 ) -> Result<DisplayOverlayCommandResult, String> {
-    let displays = list_displays(app.clone())?;
-    let target_display =
-        if let Some(display) = displays.iter().find(|display| display.id == display_id) {
-            display
-        } else {
-            let available_ids = displays
-                .iter()
-                .map(|display| display.id.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
-            let reason = if available_ids.is_empty() {
-                format!("Requested display id='{display_id}' not found. No displays available.")
-            } else {
-                format!(
-                "Requested display id='{display_id}' not found. Available ids: [{available_ids}]"
-            )
-            };
-            if let Some(fallback_display) = displays
-                .iter()
-                .find(|display| display.is_primary)
-                .or_else(|| displays.first())
-            {
-                fallback_display
-            } else {
-                return Ok(overlay_error_result(
-                    "OVERLAY_OPEN_FAILED",
-                    "Could not open display overlay.",
-                    &reason,
-                ));
-            }
-        };
+    let displays = read_displays(&app)?;
+    let Some(target_display) = displays.iter().find(|display| display.id == display_id) else {
+        let known: Vec<&str> = displays.iter().map(|display| display.id.as_str()).collect();
+        return Ok(overlay_error_result(
+            OVERLAY_DISPLAY_NOT_FOUND,
+            "The display is not connected.",
+            &format!("asked for {display_id}, connected are {known:?}"),
+        ));
+    };
 
     let resolved_display_id = target_display.id.as_str();
 
@@ -716,9 +735,7 @@ pub(crate) fn open_display_overlay_now<R: Runtime>(
 
 /// Close the calibration overlay, whichever display it is on.
 ///
-/// There is only ever one, and `display_id` need not name its display: an open
-/// for a display that is gone lands on another one, and the caller keeps the
-/// id it asked for. So the id is only logged, never a condition for closing.
+/// There is only ever one, so the id is only logged, never a condition for closing.
 #[tauri::command]
 pub fn close_display_overlay<R: Runtime>(
     app: AppHandle<R>,
@@ -839,6 +856,7 @@ mod tests {
         DisplayInfoPayload {
             id: "display".to_string(),
             label: "Display".to_string(),
+            built_in: false,
             width,
             height,
             x,

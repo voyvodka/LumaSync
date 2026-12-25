@@ -172,13 +172,16 @@ export default {
   },
   signal: {
     linkBudget: {
-      constrained: "USB link limit — at 115,200 baud this strip carries about {{fps}} fps.",
+      constrained: "USB link limit — at {{baud}} baud this strip carries about {{fps}} fps.",
       hint: "Shorten the strip, or output over WLED for a smoother effect.",
     },
     profile: {
       brightness: "Brightness",
       saturation: "Saturation",
       saturationNeutral: "Back to 100%",
+      delay: "Delay",
+      delayHint: "For a TV that shows its picture later than the lights",
+      delayValue: "{{ms}} ms",
       blackBorder: "Ignore black bars",
       blackBorderTipLabel: "About black bars",
       blackBorderTip:
@@ -225,11 +228,30 @@ export default {
       saturation: "Saturation",
       reset: "Reset to defaults",
       kelvinHint: "Lower = warmer, higher = cooler",
+      tint: "Tint",
+      tintHint: "Left = greener, right = more magenta",
+      tintNeutral: "Back to no tint",
+      tintSummary: "tint {{value}}",
+      dark: "Dark areas",
+      darkHint: "Lights go out where the picture is darker than this",
+      darkKept: "Stay lit",
+      darkOff: "Off below {{percent}}%",
+      darkSummary: "off below {{percent}}%",
+      darkKeptSummary: "dark areas stay lit",
+      advanced: "Advanced",
+      basic: "Back",
     },
     chipType: {
       sk6812AdalightWarning: "SK6812 RGBW is not supported with the Adalight profile. Falling back to WS2812B encoding.",
       firmwareExpectsRgb: "The connected controller expects 3 bytes per LED. Pick WS2812B.",
       firmwareExpectsRgbw: "The connected controller expects 4 bytes per LED. Pick SK6812 RGBW.",
+    },
+    whiteTone: {
+      label: "White LED",
+      hint: "The colour of the strip's own white, as it was sold: warm is about 3000 K. Pick neutral if whites look right as they are.",
+      warm: "Warm",
+      neutral: "Neutral",
+      cool: "Cool",
     },
     colorOrder: {
       currentAria: "Current colour order: {{order}}",

@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use super::pulse::PulseRequest;
 use super::sender::HueLightMetadata;
+use crate::commands::led_output::{ColorCorrectionConfig, EncoderPlan};
 
 // ---------------------------------------------------------------------------
 // HueStream binary protocol constants (v2.0, API version 1.0)
@@ -330,6 +331,38 @@ pub struct HueColorSender {
     pub(crate) channel_count: usize,
 }
 
+/// A Solid mode's colour as the lights get it, colour correction applied.
+#[derive(Clone, Debug)]
+pub(crate) struct HueSolidColor {
+    rgb: HueRgb,
+    brightness: f32,
+}
+
+impl HueSolidColor {
+    pub(crate) fn corrected(
+        rgb: [u8; 3],
+        brightness: f32,
+        correction: &ColorCorrectionConfig,
+    ) -> Self {
+        Self {
+            rgb: EncoderPlan::new(correction).correct_precise(rgb.map(f32::from)),
+            brightness,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn plain(rgb: [u8; 3], brightness: f32) -> Self {
+        Self {
+            rgb: rgb.map(|v| f32::from(v) / 255.0),
+            brightness,
+        }
+    }
+
+    pub(super) fn send_to(&self, sender: &HueColorSender) {
+        sender.try_send_solid(self.rgb, self.brightness);
+    }
+}
+
 impl HueColorSender {
     /// A sender on a fresh mailbox, and the sender thread's end of it.
     pub(crate) fn with_mailbox(channel_count: usize) -> (Self, HueFrameRx) {
@@ -369,14 +402,19 @@ impl HueColorSender {
 
     /// Broadcast the same colour to every channel. Used by the solid-colour
     /// path. Never blocks; a frame the sender has not taken yet is replaced.
-    pub fn try_send(&self, r: u8, g: u8, b: u8, brightness: f32) {
-        let rgb = [r, g, b].map(|v| f32::from(v) / 255.0);
+    pub(crate) fn try_send_solid(&self, rgb: HueRgb, brightness: f32) {
         let channel_colors = vec![rgb; self.channel_count.max(1)];
         self.tx.put(HueColorUpdate {
             channel_colors,
             brightness,
             motion: HueMotion::Snap,
         });
+    }
+
+    /// `try_send_solid` for a colour in bytes of the wire.
+    #[cfg(test)]
+    pub fn try_send(&self, r: u8, g: u8, b: u8, brightness: f32) {
+        self.try_send_solid([r, g, b].map(|v| f32::from(v) / 255.0), brightness);
     }
 
     /// Send individual colours per channel. `colors` must be indexed the same

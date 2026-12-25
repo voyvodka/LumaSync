@@ -23,6 +23,9 @@
 //!   account = "hue-app-key"   |   "hue-client-key"
 //! ```
 //!
+//! The service is the running build's identifier, so a build with one of its own, as the load
+//! measurement's, never reads or overwrites the installed app's pair.
+//!
 //! Bridge ID is intentionally NOT part of the key. v1.4 / v1.5 LumaSync
 //! tracks a single active bridge in `lastHueBridge` — adding bridge ID to
 //! the key would force a re-pair every time the user swapped bridges,
@@ -48,8 +51,20 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
-/// Service identifier (bundle id) used as the keychain "service" field.
+/// The shipped app's service. A change would leave every paired user's credentials behind.
 pub(crate) const KEYCHAIN_SERVICE: &str = "com.lumasync.app";
+
+static SERVICE: OnceLock<String> = OnceLock::new();
+
+/// Before anything reads a credential; the first call counts.
+pub(crate) fn name_keychain_after(identifier: &str) {
+    let _ = SERVICE.set(identifier.to_string());
+}
+
+#[cfg(not(test))]
+fn keychain_service() -> &'static str {
+    SERVICE.get().map_or(KEYCHAIN_SERVICE, String::as_str)
+}
 
 /// Account identifier for the Hue application key (CLIP v2 username).
 pub(crate) const KEY_HUE_APP_KEY: &str = "hue-app-key";
@@ -187,7 +202,7 @@ impl KeychainStore {
 
     #[cfg(not(test))]
     fn entry(slot: &str) -> Result<keyring::Entry, String> {
-        keyring::Entry::new(KEYCHAIN_SERVICE, slot)
+        keyring::Entry::new(keychain_service(), slot)
             .map_err(|e| format!("KEYCHAIN_ENTRY_FAILED: {e}"))
     }
 
@@ -576,7 +591,7 @@ pub fn init_store_for_debug(app_data_dir: PathBuf) {
 /// on the legacy plaintext fallback.
 #[cfg(not(test))]
 fn platform_store() -> Box<dyn SecretStore> {
-    let probe = keyring::Entry::new(KEYCHAIN_SERVICE, "__lumasync_probe__");
+    let probe = keyring::Entry::new(keychain_service(), "__lumasync_probe__");
     match probe {
         Ok(_) => Box::new(KeychainStore::new()),
         Err(err) => {

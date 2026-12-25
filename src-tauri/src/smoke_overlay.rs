@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager, Runtime};
 
-use crate::commands::displays::list_displays;
+use crate::commands::displays::read_displays;
 use crate::commands::overlay_window::{open_display_overlay_now, OverlayState};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
@@ -89,7 +89,7 @@ pub fn spawn_trigger_watcher<R: Runtime>(app: &AppHandle<R>) {
 /// same command path the frontend uses, then logs the resulting physical rect so
 /// the external probe knows where to look.
 fn open_and_report<R: Runtime>(app: &AppHandle<R>, close_trigger: PathBuf) {
-    let displays = match list_displays(app.clone()) {
+    let displays = match read_displays(app) {
         Ok(displays) => displays,
         Err(error) => {
             log::error!("[smoke-overlay] open failed: {error}");

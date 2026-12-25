@@ -252,29 +252,32 @@ outside a given bulb's triangle is not merely inaccurate — the bridge clamps i
 unpredictable. Clip on our side so the result is deterministic.
 
 **Where a Hue colour is gamma-encoded and where it is linear.** The ambilight path, stage by stage
-(the strip shares stages 1–5 and its own copy of 6):
+(a strip shares stages 1, 3 and 4, samples in its own way, and has its own copy of 5):
 
 | # | Stage | Code | Values |
 |---|---|---|---|
 | 1 | Capture | `ambilight_capture.rs`, `CapturedFrame::pixels_rgb` | `u8`, sRGB-encoded — what the display shows |
-| 2 | Sampling | `lighting_mode/sampling.rs`, `sample_screen_position_avg` | `u8`, encoded; the box average is taken on encoded values |
-| 3 | Scene stage | `ambilight_scene.rs`, `process` | `u8`, encoded |
-| 4 | Live saturation | `frame_pipeline.rs`, `saturate` (BT.601 blend) | `u8`, encoded |
-| 5 | Smoothing | `lighting_mode/smoothing.rs`, `TimeSmoother` | `f32` 0–255, encoded |
-| 6 | Colour correction | `EncoderPlan::correct_precise`: device saturation, Kelvin, then `(v/255)^γ` per channel (γ 2.2 by default) | saturation and Kelvin act on encoded values; the gamma stage outputs `f32` 0–1, **linear light** |
+| 2 | Sampling | `lighting_mode/sampling.rs`, `FrameSampler::lamp` | `f32` 0–1, **linear light**: every pixel decoded with `code^2.2`, and the mean taken of every fourth one |
+| 3 | Scene stage | `ambilight_scene.rs`, `process` | `f32`, linear; how different two lights are is measured in Oklab |
+| 4 | Smoothing | `lighting_mode/smoothing.rs`, `TimeSmoother` | `f32`, Oklab |
+| 5 | Colour correction | `EncoderPlan::light`: saturation, the mode's and the device's as one Oklab factor, then dark areas, gamma as the difference to 2.2, white point and tint | Oklab in, `f32` 0–1 linear out |
+| 6 | Effect floor | `frame_pipeline.rs`, `hold_hue_floor` (an effect on a few lamps only) | `f32` 0–1, linear |
 | 7 | Mailbox → sender | `HueColorUpdate::channel_colors` | `f32` 0–1, linear |
 | 8 | Gamut clip | `frame.rs`, `clip_channels_to_gamut` → `linear_rgb_to_xy` / `xy_to_linear_rgb` | linear in, linear out: matrix only, no transfer function |
 | 9 | Easing | `hue/easing.rs`, `HueEasing` | `f32` 0–1, linear — a blend here is a physical mix |
 | 10 | Brightness, 16-bit | `frame.rs`, `encode_huestream_frame` | `v × brightness × 65535`, linear |
 | 11 | DTLS packet | colour-space byte `0x00` (RGB), 3 × `u16` BE per channel | the bridge converts RGB to xy + brightness per bulb |
 
-The Solid colour path joins at stage 7 with `apply_color_correction_rgb` (the same gamma, rounded
-to `u8`), so it is linear too. The HTTP fallback takes stage 7's value, rounds it to `u8`, and
-turns it into a CLIP v2 `color.xy` through `linear_rgb_to_xy`; its `dimming` is the brightness
-scalar alone, not the colour's own level.
+The Solid colour path joins at stage 7 with `EncoderPlan::correct_precise` (`HueSolidColor`): the same
+corrections without the dark areas, unrounded, so it is linear too. The HTTP fallback takes stage 7's
+value, rounds it to `u8`, and turns it into a CLIP v2 `color.xy` through `linear_rgb_to_xy`. A chromaticity holds no level, so
+`dimming` carries it: the colour's largest channel times the brightness scalar, and at 0 the light is
+told off (`{"on":{"on":false}}` alone). `dimming` used to be the scalar alone, and the xy of black is
+the white point, so a dark scene asked for full white. The largest channel rather than the luminance,
+because over DTLS a pure blue is the lamp's whole blue, not the 5 % its luminance would give.
 
 - **The clip used to linearise twice.** Until this was fixed, stage 8 ran the sRGB EOTF
-  (`((c+0.055)/1.055)^2.4`) on a value stage 6 had already decoded, and the inverse re-encoded the
+  (`((c+0.055)/1.055)^2.4`) on a value the gamma stage had already decoded, and the inverse re-encoded the
   result into the linear slot. A colour inside the bulb's triangle was left alone, so greys and
   skin tones never changed; a clipped one gained a large share of the channels it lacked — pure red
   on a gamut B bulb went out as `[62083, 16104, 0]` instead of `[57956, 3223, 0]` — and the
@@ -287,15 +290,15 @@ scalar alone, not the colour's own level.
   color consistency over various types of lamps … and/or match with RGB values of typical
   displays"; it names no transfer function. Implementations disagree: Q42's HueApi (Signify's
   own app agency) streams display RGB bytes as they are, HyperHDR sends xy+brightness from
-  encoded values and linearises only as an opt-in, and we send stage 6's linear value. So the
+  encoded values and linearises only as an opt-in, and we send stage 5's linear value. So the
   wire stays linear here, and whether a mid-grey reads as mid-grey on a lamp is a bridge check
   (grey ramp beside the screen), not something this code can settle. A ramp judged by eye on
 2026-09-25 read 128 as mid-grey beside 255. That does not settle it, and it does not point towards
-encoded: stage 6 has already put 128 on the wire as about 0.22, which a bridge taking the value as
+encoded: stage 5 has already put 128 on the wire as about 0.22, which a bridge taking the value as
 light shows as mid-grey, while a bridge decoding it again would show it clearly dim. What would
 settle it is numeric — stream a few known solid colours and read the bulb's `dimming` and
 `color.xy` back over CLIP v2, against what each reading predicts. If the bridge turns out to
-  expect encoded RGB, the fix is at stage 6 for Hue alone, or to move to colour space `0x01`
+  expect encoded RGB, the fix is after stage 5 for Hue alone, or to move to colour space `0x01`
   (xy + brightness) and own the whole conversion; the strip's bytes must not move either way.
 
 **Zones are Hue-only.** The v1.5 W4-F2 reversal collapsed a generic `Zone` discriminated by
@@ -660,7 +663,7 @@ Sync puts it back as it was, and so do we now (`commands/hue/light_restore.rs`).
     not end a mode because its Hue output ended, so a Hue-only worker would go on capturing the
     screen with nothing to send.
 - **A Solid colour is held in the live slot, because nothing re-sends it.** Solid sends once when it
-  is applied and once per retune, and no worker follows the stream for it. A new DTLS session starts
+  is applied and once per retune, one of the colour correction included, and no worker follows the stream for it. A new DTLS session starts
   from black and its keep-alive repeats that, so a reconnect or a restart used to leave the lamps
   black under a card that read Streaming. `HueOutputLive::hold_solid` keeps the colour (after colour
   correction) beside the stream's context, and `publish` hands it to every stream that comes up while
@@ -699,6 +702,14 @@ Sync puts it back as it was, and so do we now (`commands/hue/light_restore.rs`).
   the gamma stage, which leaves a dark scene only a few levels to step through. The 50 ms floor is
   untouched — easing changes what a packet carries, never how often one goes out. The HTTP fallback
   does not ease: at its ~10 requests a second per light, a glide would only spend the budget.
+- **A target that changes nothing on the wire is no reason for a packet.** The worker hands over a target
+  every 25 ms while anything may move, and each used to be sent, so a still screen cost the bridge 20
+  packets a second for as long as it stood still. The loop now compares the encoded packet with the last
+  one sent. What the lamps come to rest on goes out three times, 50 ms apart (`FINAL_REPEATS`), because
+  the stream is UDP and a lost last packet would leave them between two colours; after that only the 2 s
+  keep-alive does, which is far inside the ~10 s the bridge waits. A change at rest is sent the moment
+  it arrives. `a_still_screen_costs_the_bridge_so_many_packets` holds ten still minutes to it, on a
+  clock of the test's own (`SenderTime`).
 - **Colour mode.** CLIP v2 reports `color.xy` in both modes, so the mode is read from
   `color_temperature.mirek_valid` (`mirek` is null outside the ct spectrum). An on light gets one PUT
   with `on`, `dimming.brightness` and either `color_temperature.mirek` or `color.xy`, never both. An
@@ -864,7 +875,8 @@ while the room is open (`useHueLampFamilies`).
     request cuts the mailbox wait short, and the loop takes it on every pass: read only when no frame
     waits, it would never be seen under Ambilight. The end is decided when a packet is about to go out,
     so the last one is always the plain picture; under a Solid colour it is what the lamp keeps until
-    the keep-alive.
+    the keep-alive. A blink's packets are written where they repeat the bytes of the one before, too: the
+    first weighs nothing, and it is the one the answer waits for.
   - *Presses.* One pulse at a time in a sender. A newer request, the newest only, starts where the
     running pulse ends, so no run of presses pulses a light faster.
   - *Ending.* The request holds no sender handle, so a stop, a quit, a restart or an area move closes the

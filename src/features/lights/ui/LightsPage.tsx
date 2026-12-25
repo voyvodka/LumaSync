@@ -11,6 +11,7 @@ import { roomAwareStatus } from "@/features/room-map/model/roomAware";
 import { Scenes } from "@/features/scenes/ui/Scenes";
 import { useRuntimeHealth } from "@/features/telemetry/runtimeHealthSource";
 import type { LedCalibrationConfig } from "@/features/calibration/model/contracts";
+import { DEFAULT_SERIAL_BAUD } from "@/shared/contracts/device";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import {
   DEFAULT_SOLID_COLOR,
@@ -32,6 +33,7 @@ import styles from "./LightsPage.module.css";
 const selectLinkBudget = (health: RuntimeHealth) => ({
   linkConstrained: health.linkConstrained,
   linkMaxFps: health.linkMaxFps,
+  linkBaud: health.linkBaud,
 });
 
 export interface LightsPageProps {
@@ -84,7 +86,7 @@ export function LightsPage({
   onOutputTargetsChange,
   onAddOutput,
 }: LightsPageProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const tvAnchor = useTvAnchor();
   const lastLit = usePreference("lastLitKind");
   // Why the mode buttons are dim — calibration, no output, still checking — is said by the shell
@@ -117,7 +119,10 @@ export function LightsPage({
     outputTargets.includes("usb") &&
     hasSerialLinkBudget(linkBudget) &&
     linkBudget.linkConstrained
-      ? `${t("lights:signal.linkBudget.constrained", { fps: Math.round(linkBudget.linkMaxFps) })} ${t("lights:signal.linkBudget.hint")}`
+      ? `${t("lights:signal.linkBudget.constrained", {
+          fps: Math.round(linkBudget.linkMaxFps),
+          baud: new Intl.NumberFormat(i18n?.language).format(linkBudget.linkBaud ?? DEFAULT_SERIAL_BAUD),
+        })} ${t("lights:signal.linkBudget.hint")}`
       : null;
 
   const roomAware = roomAwareStatus(tvAnchor, outputTargets, {

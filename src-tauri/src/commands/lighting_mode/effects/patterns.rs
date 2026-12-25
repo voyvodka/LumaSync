@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 use super::catalogue::CATALOGUE;
 use super::emitters::{Bounds, Emitter};
 use super::noise::{fbm1, fbm2, hash01};
-use super::palette::{bytes_from_linear, linear_from_bytes, srgb_to_linear, Linear, Palette};
+use super::palette::{codes_from_linear, linear_from_bytes, srgb_to_linear, Linear, Palette};
 use crate::commands::led_output::kelvin_to_rgb_multipliers;
 use crate::commands::lighting_mode::config::{EffectDirection, EffectId, EffectPayload};
 
@@ -142,13 +142,13 @@ impl Frame<'_> {
 
     /// Every light in `set` (one output's lights) as sRGB bytes, into `out`,
     /// which keeps its capacity from step to step.
-    pub(crate) fn render_into(&self, set: &[Emitter], out: &mut Vec<[u8; 3]>) {
+    pub(crate) fn render_into(&self, set: &[Emitter], out: &mut Vec<[f32; 3]>) {
         out.clear();
         let sparse = is_sparse(set);
         if !sparse {
             out.extend(
                 set.iter()
-                    .map(|e| bytes_from_linear(self.at(e, set.len(), false))),
+                    .map(|e| codes_from_linear(self.at(e, set.len(), false))),
             );
             return;
         }
@@ -158,7 +158,7 @@ impl Frame<'_> {
             lit[i] = self.at(e, set.len(), true);
         }
         self.keep_one_lit(&mut lit[..set.len()], set);
-        out.extend(lit[..set.len()].iter().map(|&rgb| bytes_from_linear(rgb)));
+        out.extend(lit[..set.len()].iter().map(|&rgb| codes_from_linear(rgb)));
     }
 
     /// A few lamps are never all dark while the brightness is up: when even the brightest would

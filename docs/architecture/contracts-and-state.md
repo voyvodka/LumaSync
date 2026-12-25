@@ -221,13 +221,15 @@ starts empty and an error is logged.
 **One copy from before the first upgrade, for the way back.** An older build opens a newer file
 without complaint but reads only part of it: 1.5.4 finds no Hue pairing, takes the strip as it was on
 the day of the upgrade, and its Room tab fails on a kind of furniture it does not know. So the
-first write that raises `schemaVersion` first puts the state it replaces in
-`shell-state.before-upgrade.json` (`keep_pre_upgrade_copy`), through the same temp-and-rename step. The
+first write that raises `schemaVersion` first puts the state as this run found it on disk in
+`shell-state.before-upgrade.json` (`keep_pre_upgrade_copy`), through the same temp-and-rename step. Not
+the state it replaces: Rust writes before the window has loaded and upgraded the settings, the chosen
+display's id as it reads now among them, and 1.5.4 finds the display by no other id than its own. The
 file is written once: a later upgrade finds it there and leaves it, so it always holds what the oldest
 build wrote. `hueAppKey` and `hueClientKey` are left out, because nothing ever deletes the copy and a
 key must not outlive its move to the keychain; the bridge has to be paired again after going back. A
-new install's first writes carry no version, and raising that one is not an upgrade
-(`from_earlier_run`). To go back: quit the app, put the copy in the place of `shell-state.json`,
+new install's first writes carry no version, and raising that one is not an upgrade (`as_found` is
+empty). To go back: quit the app, put the copy in the place of `shell-state.json`,
 install the older build.
 
 **A visit to an older build is taken over on the next load.** An older build leaves `schemaVersion`
@@ -304,11 +306,51 @@ through the `PersistedShellState` accessors.
   like its layout: it survives a change of transport and a forgotten WLED device. Rust reads it and
   never writes it, and a rename is not among the fields that restart a running mode. No schema step:
   an absent field is the old meaning.
+- **A strip's saved speed is not the speed it is sent at.** `hardware.serialBaud` stays saved whatever
+  the firmware profile is and is used with Adalight alone; a LumaSync v1 firmware listens at 115,200
+  and would stay dark at any other. `effective_serial_baud` (`led_output/wire.rs`) and `serialBaudOf`
+  (`stripSelectors.ts`) are the one rule in each language, held together by
+  `stripHardware.parity.json`. The mode carries the speed and `whiteTone` of the strip it is for in
+  `saved_hardware`, stamped by `stamp_stand_in`: it is never on the wire, never saved with the mode,
+  and part of `worker_identity` only for a mode that drives `usb`. A speed or tone this build does not
+  know stays in the file and reads as the default.
 - **A `ledStrips` save is named by what it changed.** The settings refresh reads key names, and one
   key for every strip field would restart the mode on each LED Setup step. `window_wrote` compares
   the primary strip before and after the write and passes `ledCalibration`, `firmwareProfile`,
-  `selectedChipType` or `ledColorOrder` for the fields that moved (`primary_strip_changes`), so
+  `selectedChipType` or `ledColorOrder` for the fields that moved (`primary_strip_changes`), and
+  `ledStrips:hardware` for the speed and the white tone, which never had a key of their own, so
   the calibration fast path holds (`lighting-transaction.md`, "Settings refresh").
+
+**The captured display is stored under two keys.** `selectedDisplayId` is the string every build
+reads; `captureDisplay` (`SavedDisplay`) is what the chosen display looked like when it was last seen,
+so it can be known again under another name or port. Only Rust writes the record, and each write of it
+writes `selectedDisplayId` too and repeats that string as the record's `legacyId`. An older build
+writes the old key alone, so where the two differ the user has chosen since on such a build: the
+record is out of date and `capture_display()` reads it as absent. A record with a field of the wrong
+type reads as absent whole, because the old key always stands beside it. `savedDisplay.json` holds the
+cases. Finding the saved display under a new id writes both as well
+([`capture-source.md`](capture-source.md)). A window chooses through `choose_capture_display`; the picks go out one after the other
+(`calibrationApi.ts`), since two invokes from one window are not ordered and this write does not go
+through the window's queue. So the bridge itself reports a refused write to `writeHealth.ts`, which
+raises the "settings can't be saved" notice, and LED Setup goes back to the display the light still
+comes from. The notice goes with the next write that lands, whoever's it is: the change event says so.
+
+**An absent field stays absent when its default may change.** `colorCorrection.darkThreshold` is
+optional, and its default was 0 before it became 4 %. A row that fills the default in on load and saves
+what it draws writes it into the file the first time any other slider moves, and that user keeps it
+after the default has changed. So `normalizeColorCorrection` leaves an absent field out,
+`resolveColorCorrection` fills it in for drawing and comparing only, and `ColorCorrectionRow` holds the
+stored object. The default is one constant per language, compared by `verify:shell-contracts`, and
+`colorCorrection.parity.json` holds both readers to the same result. A new field of the wrong type
+falls back alone: refusing it would drop the whole correction, gamma included.
+
+**A sender that does not name the output delay keeps it.** `ambilight.outputDelayMs` belongs to a
+late screen, not to a look, so a scene, a mode button and a brightness drag leave it out, while each
+of them replaces the whole Ambilight payload. Rust therefore fills a missing delay from the payload it
+holds (`AmbilightPayload::inherit_delay`, in `TuningCell::store` and `retune`), as it does for a
+sunrise's start. The saved one is read only while the session has no payload yet: once one is stored,
+its absent delay means none, and a drag must not copy the saved state 20 times a second. `0` turns the
+delay off; the normaliser leaves an absent one absent.
 
 ## Gotchas
 

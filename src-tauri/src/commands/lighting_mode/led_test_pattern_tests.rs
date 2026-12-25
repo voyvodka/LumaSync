@@ -164,13 +164,20 @@ fn a_start_after_the_end_is_another_run() {
     assert_eq!(rig.running().kind, LightingModeKind::Solid);
 }
 
+/// The strip refuses the first frame of the next worker, and takes frames again once that start has
+/// ended the lights. A test pattern opens no capture that could fail.
+fn fail_the_next_start(rig: &Rig) {
+    rig.log.clear();
+    rig.fail_usb_writes_until("mode:off:");
+}
+
 /// The worker of the test is gone with the restart that failed; its stop still brings the mode back.
 #[test]
 fn a_test_whose_restart_fails_is_stopped_back_to_its_mode() {
     let rig = Rig::new(RigSetup::default());
     choose(&rig, LightingModeKind::Solid, &["usb"]);
     let run = light_a_test(&rig);
-    rig.fail_capture(Some("INVALID_FRAME"));
+    fail_the_next_start(&rig);
 
     let refused = send_test(&rig, 1.6);
     assert!(!refused.active);
@@ -187,9 +194,8 @@ fn a_mode_chosen_after_a_failed_restart_outlasts_the_tests_stop() {
     let rig = Rig::new(RigSetup::default());
     choose(&rig, LightingModeKind::Solid, &["usb"]);
     light_a_test(&rig);
-    rig.fail_capture(Some("INVALID_FRAME"));
+    fail_the_next_start(&rig);
     assert!(!send_test(&rig, 1.6).active);
-    rig.fail_capture(None);
 
     choose(&rig, LightingModeKind::Ambilight, &["usb"]);
     block_on(stop_led_test_pattern(rig.handle())).unwrap();

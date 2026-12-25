@@ -56,7 +56,7 @@ import { TelemetrySection } from "../TelemetrySection";
 import { __resetTelemetrySourceForTests } from "../../telemetrySource";
 import { __resetPreferencesForTests } from "@/features/persistence/preferences";
 import type * as telemetryApiModule from "@/features/telemetry/telemetryApi";
-import type { HueTelemetrySnapshot, RuntimeTelemetrySnapshot } from "@/shared/contracts/telemetry";
+import { NO_RUNTIME_HEALTH_ISSUES, type HueTelemetrySnapshot, type RuntimeTelemetrySnapshot } from "@/shared/contracts/telemetry";
 
 // Every field Rust sends; a test overrides only what it is about.
 function usbSnapshot(overrides: Partial<RuntimeTelemetrySnapshot>): RuntimeTelemetrySnapshot {
@@ -111,7 +111,7 @@ describe("TelemetrySection", () => {
     __resetTelemetrySourceForTests();
     getFullTelemetrySnapshotMock.mockResolvedValue({
       usb: usbSnapshot({ captureFps: 59.6, sendFps: 58.2, linkMaxFps: 74 }),
-      hue: null,
+      hue: null, health: NO_RUNTIME_HEALTH_ISSUES,
     });
     getRuntimeTelemetryHistoryMock.mockResolvedValue({ samples: [] });
   });
@@ -131,7 +131,7 @@ describe("TelemetrySection", () => {
     const before = rowIds();
 
     await act(async () => {
-      resolve({ usb: usbSnapshot({ captureFps: 59.6, sendFps: 58.2, linkMaxFps: 74 }), hue: null });
+      resolve({ usb: usbSnapshot({ captureFps: 59.6, sendFps: 58.2, linkMaxFps: 74 }), hue: null, health: NO_RUNTIME_HEALTH_ISSUES });
     });
 
     expect(list()).toHaveAttribute("data-ready");
@@ -143,10 +143,10 @@ describe("TelemetrySection", () => {
   });
 
   it("picks its rows from what is connected when it opens, so Hue data arriving adds none", async () => {
-    getFullTelemetrySnapshotMock.mockResolvedValueOnce({ usb: usbSnapshot({ captureFps: 60 }), hue: null });
+    getFullTelemetrySnapshotMock.mockResolvedValueOnce({ usb: usbSnapshot({ captureFps: 60 }), hue: null, health: NO_RUNTIME_HEALTH_ISSUES });
     getFullTelemetrySnapshotMock.mockResolvedValue({
       usb: usbSnapshot({ captureFps: 60 }),
-      hue: hueSnapshot({ failedReconnects: 1, totalReconnects: 3 }),
+      hue: hueSnapshot({ failedReconnects: 1, totalReconnects: 3 }), health: NO_RUNTIME_HEALTH_ISSUES,
     });
     vi.useFakeTimers();
     render(<TelemetrySection open localOutputConnected={false} hueActive />);
@@ -175,7 +175,7 @@ describe("TelemetrySection", () => {
   it("reads capture against the rate it was asked for once a worker said one", async () => {
     getFullTelemetrySnapshotMock.mockResolvedValue({
       usb: usbSnapshot({ captureFps: 15.4, captureTargetFps: 20 }),
-      hue: null,
+      hue: null, health: NO_RUNTIME_HEALTH_ISSUES,
     });
     render(<TelemetrySection open localOutputConnected />);
 
@@ -183,7 +183,7 @@ describe("TelemetrySection", () => {
   });
 
   it("reads a strip without a serial link budget as not measured, never 0 fps", async () => {
-    getFullTelemetrySnapshotMock.mockResolvedValue({ usb: usbSnapshot({ captureFps: 60 }), hue: null });
+    getFullTelemetrySnapshotMock.mockResolvedValue({ usb: usbSnapshot({ captureFps: 60 }), hue: null, health: NO_RUNTIME_HEALTH_ISSUES });
     render(<TelemetrySection open localOutputConnected />);
     await waitFor(() => expect(list()).toHaveAttribute("data-ready"));
 
@@ -307,7 +307,7 @@ describe("Settings telemetry wiring", () => {
     getRuntimeTelemetryHistoryMock.mockResolvedValue({ samples: [] });
     getFullTelemetrySnapshotMock.mockResolvedValue({
       usb: usbSnapshot({ captureFps: 60, sendFps: 58 }),
-      hue: null,
+      hue: null, health: NO_RUNTIME_HEALTH_ISSUES,
     });
   });
 
