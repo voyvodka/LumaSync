@@ -46,6 +46,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   __resetScenesForTests();
+  __resetPreferencesForTests();
 });
 
 describe("CompactScenes", () => {
@@ -67,7 +68,6 @@ describe("CompactScenes", () => {
     expect(active()).toBe("Scene game");
     setLighting({ forApp: false });
     expect(active()).toBe("Scene mine");
-    __resetPreferencesForTests();
   });
 
   it("shows six in two rows with no way to more, and plays one with its level", async () => {
