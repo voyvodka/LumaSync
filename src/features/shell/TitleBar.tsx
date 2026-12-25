@@ -3,7 +3,9 @@
  *
  * Layout per platform:
  *   macOS:       [80px traffic-light spacer] [app name] ——— [compact toggle]
- *   Windows/Linux: [icon] [app name]          ——— [compact toggle] [— □ ✕]
+ *   Windows/Linux: [app name]                 ——— [compact toggle] [— □ ✕]
+ *
+ * On an errand the toggle is "‹ Compact" in words: it leads back, it chooses nothing.
  *
  * The whole bar is a `data-tauri-drag-region`: Tauri's injected script drags
  * the window on a press and zooms/maximizes it on a double-click. Interactive
@@ -29,11 +31,14 @@ import {
 } from "./windowApi";
 import { detectPlatform, handleDragRegionPress, type Platform } from "./windowDragApi";
 import { SECTION_ORDER, type SectionId } from "@/shared/contracts/shell";
+import { cx } from "@/shared/lib/cx";
 import { moveTabFocus } from "@/shared/lib/tablistKeys";
 import styles from "./TitleBar.module.css";
 
 interface TitleBarProps {
   uiMode: "full" | "compact";
+  /** A link in compact opened this full window. */
+  onErrand?: boolean;
   onSwitchUIMode: (mode: "full" | "compact") => void;
   /** Active navigation tab — only relevant in full mode. */
   activeSection?: SectionId;
@@ -45,7 +50,7 @@ interface TitleBarProps {
    * region and holds the window controls, which is why no scrim covers it.
    */
   navLocked?: boolean;
-  /** Something to act on, ahead of the mode toggle: in compact, an update that is ready. */
+  /** Something to act on, ahead of the mode toggle: an update that is ready. */
   extra?: ReactNode;
   /** "Show on screen", in both modes; absent while there is no light to show. */
   screenSwitch?: ReactNode;
@@ -56,7 +61,7 @@ export const TITLE_BAR_HEIGHT_PX = 36;
 /** The page the section tabs switch: the tabs name it as what they control. */
 export const SECTION_PANEL_ID = "lm-section-panel";
 
-export function TitleBar({ uiMode, onSwitchUIMode, activeSection, onSectionChange, navLocked = false, extra, screenSwitch }: TitleBarProps) {
+export function TitleBar({ uiMode, onErrand = false, onSwitchUIMode, activeSection, onSectionChange, navLocked = false, extra, screenSwitch }: TitleBarProps) {
   const { t } = useTranslation();
   const [platform] = useState<Platform>(detectPlatform);
   const [isMaximized, setIsMaximized] = useState(false);
@@ -79,8 +84,9 @@ export function TitleBar({ uiMode, onSwitchUIMode, activeSection, onSectionChang
   }, [platform]);
 
   const toggleVariant = uiMode === "compact" ? "to-full" : "to-compact";
+  const leadsBack = onErrand && uiMode === "full";
   const toggleTitle = t(
-    toggleVariant === "to-full" ? "settings:nav.switchToFull" : "settings:nav.switchToCompact",
+    toggleVariant === "to-full" ? "settings:nav.switchToFull" : leadsBack ? "settings:nav.backToCompact" : "settings:nav.switchToCompact",
   );
   const handleToggle = () => void onSwitchUIMode(uiMode === "compact" ? "full" : "compact");
 
@@ -106,26 +112,18 @@ export function TitleBar({ uiMode, onSwitchUIMode, activeSection, onSectionChang
         // On win/linux the custom min/max/close buttons own the edge and should
         // sit flush against it; on mac the compact toggle needs the inset.
         paddingRight: isMac ? "10px" : "0",
+        paddingLeft: isMac ? "0" : "14px",
       }}
     >
-      {/* Left: traffic-light reservation (mac) or leading brand mark (win/linux).
-          Mac keeps a hard 80px reservation so native traffic lights never
-          collide with our drag region; win/linux gets a small amber LumaIcon
-          where the system would normally draw its own icon. */}
-      {isMac ? (
+      {/* Mac keeps a hard 80px reservation so native traffic lights never
+          collide with our drag region. */}
+      {isMac && (
         <div
           data-tauri-drag-region
           className="shrink-0"
           style={{ width: "80px", height: "100%" }}
           aria-hidden="true"
         />
-      ) : (
-        <div
-          data-tauri-drag-region
-          className="flex shrink-0 items-center pr-1 pl-3"
-        >
-          <LumaIcon />
-        </div>
       )}
 
       {/* Brand — `LUMA/SYNC` with an amber slash, IBM Plex Mono. */}
@@ -161,12 +159,20 @@ export function TitleBar({ uiMode, onSwitchUIMode, activeSection, onSectionChang
           onClick={handleToggle}
           title={toggleTitle}
           aria-label={toggleTitle}
-          className={styles.toggle}
+          className={cx(styles.toggle, leadsBack && styles.back)}
           inert={navLocked}
           data-locked={navLocked || undefined}
           data-testid="ui-mode-toggle"
         >
-          {toggleVariant === "to-full" ? <ExpandIcon /> : <CollapseIcon />}
+          {leadsBack ? (
+            <>
+              <span aria-hidden>‹</span> {t("settings:nav.compact")}
+            </>
+          ) : toggleVariant === "to-full" ? (
+            <ExpandIcon />
+          ) : (
+            <CollapseIcon />
+          )}
         </button>
 
         {!isMac && (
@@ -344,24 +350,6 @@ function CtrlButton({
 // ────────────────────────────────────────────────────────────────
 // Icons
 // ────────────────────────────────────────────────────────────────
-
-function LumaIcon() {
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      className={styles.mark}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <circle cx="8" cy="8" r="3" />
-      <path d="M8 1v2M8 13v2M1 8h2M13 8h2M3.5 3.5l1.4 1.4M11.1 11.1l1.4 1.4M3.5 12.5l1.4-1.4M11.1 4.9l1.4-1.4" />
-    </svg>
-  );
-}
 
 function ExpandIcon() {
   return (

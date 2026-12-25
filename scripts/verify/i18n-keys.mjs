@@ -199,7 +199,7 @@ const SINGLE_KEBAB_SEGMENT = /^[A-Za-z][A-Za-z0-9_]*(-[A-Za-z0-9_]+)+$/;
  * before the first `${`, trailing dot stripped).
  *
  * A lexer rather than one regex, because strings inside a template's `${…}`
- * are real references: `` `${t("shell:fpsHud.latencyUnit")}` `` hid its key
+ * are real references: `` `${t("lights:stats.latency")}` `` hid its key
  * from a regex that consumed the whole template, so live keys were counted as
  * orphans and a typo there could never be reported as missing.
  */

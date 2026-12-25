@@ -72,7 +72,8 @@
   }
   .sub b { font-weight: 500; color: var(--lm-ink-dim); }
   .row:is([data-tone="wait"], [data-tone="fault"]) .sub { color: var(--lm-amber); }
-  .row[data-state="notSetUp"] .name { color: var(--lm-ink-dim); }
+  .foot { display: flex; flex-direction: column; margin-top: auto; padding-top: 12px; }
+
   :global(:root[data-reduced-motion]) :is(.dot, .open) { transition: none; }
 
   @media (forced-colors: active) {

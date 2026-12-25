@@ -163,3 +163,27 @@ describe("TitleBar double-click in compact", () => {
     expect(seen).toEqual([1]);
   });
 });
+
+describe("TitleBar on an errand", () => {
+  const bar = (uiMode: "full" | "compact", onErrand: boolean) => {
+    const onSwitchUIMode = vi.fn<(mode: "full" | "compact") => void>();
+    render(
+      <TitleBar uiMode={uiMode} onErrand={onErrand} onSwitchUIMode={onSwitchUIMode} activeSection={SECTION_IDS.DEVICES} onSectionChange={() => {}} />,
+    );
+    return { toggle: screen.getByTestId("ui-mode-toggle"), onSwitchUIMode };
+  };
+
+  it("says where the way back leads, in words", () => {
+    const { toggle, onSwitchUIMode } = bar("full", true);
+    expect(toggle).toHaveTextContent("‹ settings:nav.compact");
+    expect(toggle).toHaveAccessibleName("settings:nav.backToCompact");
+    fireEvent.click(toggle);
+    expect(onSwitchUIMode).toHaveBeenCalledExactlyOnceWith("compact");
+  });
+
+  it("is the plain window button everywhere else", () => {
+    const { toggle } = bar("full", false);
+    expect(toggle).toHaveAccessibleName("settings:nav.switchToCompact");
+    expect(toggle.textContent).toBe("");
+  });
+});

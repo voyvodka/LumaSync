@@ -5,7 +5,10 @@ import { SECTION_IDS } from "@/shared/contracts/shell";
 import { useMirroredStore, useStoreSelector, type Store } from "@/shared/lib/store";
 
 import { LIGHT_STATE } from "../model/lightState";
-import type { Light } from "../model/lights";
+import { savedStripId, type Light } from "../model/lights";
+
+/** What `openLight` goes by. */
+type LightToOpen = Pick<Light, "id" | "kind" | "state" | "page">;
 
 const LightsContext = createContext<Store<readonly Light[]> | null>(null);
 
@@ -28,15 +31,17 @@ export function useLights(): readonly Light[] {
   return useStoreSelector(store, everyLight);
 }
 
-/** Goes where a light in trouble is put right: its layout in LED Setup, anything else on its page. */
+/** Goes where this very light is put right: its layout in LED Setup, anything else on its page. */
 export function openLight(
   { goToSection, openLedSetup }: Pick<NavigationActions, "goToSection" | "openLedSetup">,
-  light: Pick<Light, "state" | "page">,
+  light: LightToOpen,
 ): Promise<void> {
-  return light.state === LIGHT_STATE.NO_LEDS ? openLedSetup(null) : goToSection(SECTION_IDS.DEVICES, light.page);
+  const strip = savedStripId(light);
+  if (light.state === LIGHT_STATE.NO_LEDS) return openLedSetup(strip);
+  return strip === null ? goToSection(SECTION_IDS.DEVICES, light.page) : goToSection(SECTION_IDS.DEVICES, light.page, strip);
 }
 
-export function useOpenLight(): (light: Pick<Light, "state" | "page">) => void {
+export function useOpenLight(): (light: LightToOpen) => void {
   const actions = useNavigationActions();
   return useCallback((light) => void openLight(actions, light), [actions]);
 }

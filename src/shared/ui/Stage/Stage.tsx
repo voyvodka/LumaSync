@@ -54,17 +54,15 @@ export function StageRow({
   info,
   value,
   children,
-  className,
 }: {
   label: ReactNode;
   /** An `InfoTip` beside the name, outside its clipped box so its hit area and ring stay whole. */
   info?: ReactNode;
   value?: ReactNode;
   children?: ReactNode;
-  className?: string;
 }) {
   return (
-    <div className={cx(styles.row, className)}>
+    <div className={styles.row}>
       <span className={styles.rowLabel}>{label}</span>
       {info !== undefined && <span className={styles.rowInfo}>{info}</span>}
       {value !== undefined && <span className={styles.rowValue}>{value}</span>}

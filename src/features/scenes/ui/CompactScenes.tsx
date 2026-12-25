@@ -45,7 +45,7 @@ export function CompactScenes({ mode, showsMode = true, disabled, busy = false, 
   // The page is chosen first, so the full window opens on it.
   const openFull = async () => {
     await goToSection(SECTION_IDS.LIGHTS);
-    await switchUIMode("full");
+    await switchUIMode("full", { errand: true });
     focusByTestId("scene-edit-name");
   };
 

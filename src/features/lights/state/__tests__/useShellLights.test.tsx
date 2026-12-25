@@ -27,7 +27,7 @@ const input: ShellLightsInput = {
   localSink: { transport: "serial", id: "COM3" },
   localKnown: true,
   ports: [PORT],
-  laidOut: true,
+  leds: 164,
   outputFailing: false,
   selectedTargets: ["usb"],
   activeTargets: ["usb"],

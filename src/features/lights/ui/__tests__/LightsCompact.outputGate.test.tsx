@@ -85,7 +85,7 @@ describe("LightsCompact output gate", () => {
     await act(async () => {
       openLedSetup = renderWithShellStores(<SettingsLayout />, {
         navigation: { uiMode: "compact", activeSection: SECTION_IDS.LIGHTS },
-        lights: [{ id: "strip-1", kind: "usb", name: null, state: "noLeds", on: true, target: "usb", page: "strips" }],
+        lights: [{ id: "strip-1", kind: "usb", name: null, state: "noLeds", on: true, target: "usb", page: "strips", sink: null, leds: 164 }],
         lighting: {
           lightingMode: { kind: "off" },
           outputTargets: ["usb"],
@@ -98,7 +98,7 @@ describe("LightsCompact output gate", () => {
     expect(screen.getByText("lights:stage.noLeds")).toBeInTheDocument();
     expect(screen.queryByTestId("stage-turn-on")).toBeNull();
     screen.getByTestId("stage-set-up-leds").click();
-    expect(openLedSetup).toHaveBeenCalled();
+    expect(openLedSetup).toHaveBeenCalledWith("strip-1");
   });
 
   // "No lights connected yet · Add a light", to someone whose only strip was pulled out.
@@ -109,7 +109,7 @@ describe("LightsCompact output gate", () => {
         result = renderWithShellStores(<SettingsLayout />, {
           hue: { configured: false, reachable: false, probeVerdict: null },
           navigation: { uiMode: "compact", activeSection: SECTION_IDS.LIGHTS },
-          lights: [{ id: "strip-1", kind: "usb", name: null, state, on: true, target: "usb", page: "strips" }],
+          lights: [{ id: "strip-1", kind: "usb", name: null, state, on: true, target: "usb", page: "strips", sink: null, leds: 164 }],
           lighting: { lightingMode: { kind: "off" }, outputTargets: ["usb"], localSink: null, bootstrapDone: true },
         });
       });
@@ -119,7 +119,7 @@ describe("LightsCompact output gate", () => {
     expect(screen.getByText("lights:stage.trouble")).toBeInTheDocument();
     expect(screen.queryByTestId("stage-add-light")).toBeNull();
     screen.getByTestId("stage-open-light").click();
-    expect(navigationActions.goToSection).toHaveBeenCalledWith("devices", "strips");
+    expect(navigationActions.goToSection).toHaveBeenCalledWith("devices", "strips", "strip-1");
     unmount();
 
     await show("notSetUp");

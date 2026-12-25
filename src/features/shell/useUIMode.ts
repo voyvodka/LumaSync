@@ -6,6 +6,7 @@
 import { useState, useCallback, useRef } from "react";
 import type { UIMode, UiZoom } from "@/shared/contracts/shell";
 import { prefersReducedMotion } from "@/shared/lib/motion";
+import { noteErrand } from "./windowErrand";
 import { framedUiZoom, resizeToMode, windowLifecycleSettled } from "./windowLifecycle";
 import { waitForFrames } from "./frameWait";
 import { applyChromeScale } from "./useUiZoom";
@@ -23,7 +24,7 @@ export const UI_MODE_FADE_TIMING = "cubic-bezier(0.33, 1, 0.68, 1)";
 const FADE_SAFETY_TIMEOUT_MS = UI_MODE_FADE_DURATION_MS + 120;
 
 /** The window takes its new size at once with motion reduced. */
-const stillResize = () => (prefersReducedMotion() ? [{ animate: false }] : []);
+const stillResize = () => (prefersReducedMotion() ? { animate: false } : {});
 
 function waitForOpacityTransition(el: HTMLElement | null): Promise<void> {
   // Nothing fades: the content only has to be painted hidden, or shown, before the next phase.
@@ -55,6 +56,8 @@ function waitForOpacityTransition(el: HTMLElement | null): Promise<void> {
 
 export function useUIMode() {
   const [currentMode, setCurrentMode] = useState<UIMode>("compact");
+  // A link in compact opened this full window: "‹ Compact" leads back, and the saved mode is not touched.
+  const [onErrand, setOnErrand] = useState(false);
   const [isContentVisible, setIsContentVisible] = useState(true);
   const contentRef = useRef<HTMLDivElement>(null);
   const inFlightRef = useRef<Promise<void> | null>(null);
@@ -62,14 +65,22 @@ export function useUIMode() {
   const zoomPassRef = useRef<Promise<void> | null>(null);
   const currentModeRef = useRef(currentMode);
   currentModeRef.current = currentMode;
+  const onErrandRef = useRef(onErrand);
+  onErrandRef.current = onErrand;
+
+  /** The window as the page finds it at boot. */
+  const openIn = useCallback((mode: UIMode, errand: boolean) => {
+    setCurrentMode(mode);
+    setOnErrand(errand);
+  }, []);
 
   // The one owner of the window's compact/full size: every caller comes through
   // here, and a caller arriving mid-transition awaits the running one instead of
   // starting a second resize animation against it.
-  const switchUIMode = useCallback((nextMode: UIMode): Promise<void> => {
+  const switchUIMode = useCallback((nextMode: UIMode, opts?: { errand?: boolean }): Promise<void> => {
     // A zoom pass never targets a mode, so joining it would drop this one: run after it instead.
     const zoomPass = zoomPassRef.current;
-    if (zoomPass !== null) return zoomPass.then(() => switchUIModeRef.current(nextMode));
+    if (zoomPass !== null) return zoomPass.then(() => switchUIModeRef.current(nextMode, opts));
     if (inFlightRef.current !== null) return inFlightRef.current;
     if (nextMode === currentModeRef.current) return Promise.resolve();
 
@@ -81,13 +92,19 @@ export function useUIMode() {
 
         // Phase 2: resize the Tauri window while the backdrop is the only
         // thing visible, so reflow of either layout is invisible to the user.
-        await resizeToMode(nextMode, ...stillResize());
+        const errand = nextMode === "full" && opts?.errand === true;
+        // Neither the errand nor the way back chooses what the next launch opens.
+        const passing = errand || onErrandRef.current ? { remember: false } : {};
+        await resizeToMode(nextMode, { ...passing, ...stillResize() });
+        noteErrand(errand);
 
         // Phase 3: swap the mode so the new layout mounts at the final
         // window size, wait one paint cycle to ensure it renders at
         // opacity 0, then trigger the fade-in.
         currentModeRef.current = nextMode;
+        onErrandRef.current = errand;
         setCurrentMode(nextMode);
+        setOnErrand(errand);
         await waitForFrames(2);
         setIsContentVisible(true);
         await waitForOpacityTransition(contentRef.current);
@@ -136,7 +153,7 @@ export function useUIMode() {
         await resizeToMode(currentModeRef.current, {
           zoom: size / 100,
           fromZoom: from,
-          ...stillResize()[0],
+          ...stillResize(),
         });
         await waitForFrames(2);
         setIsContentVisible(true);
@@ -176,10 +193,11 @@ export function useUIMode() {
 
   return {
     currentMode,
+    onErrand,
     isContentVisible,
     contentRef,
     switchUIMode,
     applyUiZoom,
-    setCurrentMode,
+    openIn,
   } as const;
 }

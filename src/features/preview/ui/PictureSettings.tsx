@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { LatencyResult, PreviewSession } from "@/shared/contracts/preview";
-import { IconInfoAlt } from "@/shared/ui/icons";
+import { IconInfo } from "@/shared/ui/icons";
 import { RangeRow } from "@/shared/ui/RangeRow/RangeRow";
 import { TickWord } from "@/shared/ui/TickWord/TickWord";
 import { Toggle } from "@/shared/ui/Toggle/Toggle";
@@ -122,7 +122,7 @@ function Setting({ label, about, info, explained, onExplain, children }: Setting
         onClick={() => onExplain(open ? null : info)}
         data-testid="bar-info"
       >
-        <IconInfoAlt />
+        <IconInfo />
       </button>
       <span className={styles.control}>{children}</span>
     </div>

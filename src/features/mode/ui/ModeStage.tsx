@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { usePresence } from "@/shared/lib/usePresence";
@@ -27,8 +26,6 @@ interface ModeStageProps {
   dense?: boolean;
   disabled: boolean;
   linkNote?: string | null;
-  /** The row that picks the captured screen, on Ambilight's stage. */
-  screenRow?: ReactNode;
   onModeChange: (next: LightingModeConfig) => void;
   /** The mode shown, dimmed, while the lights are off: what the power button brings back. */
   lastLit: LitModeKind;
@@ -55,7 +52,6 @@ export function ModeStage({
   dense = false,
   disabled,
   linkNote = null,
-  screenRow,
   onModeChange,
   lastLit,
   onTurnOn,
@@ -81,7 +77,6 @@ export function ModeStage({
             dense={dense}
             ambilight={normalizeAmbilightPayload(mode.ambilight)}
             linkNote={linkNote}
-            screenRow={screenRow}
             onChange={(ambilight) => onModeChange({ kind: LIGHTING_MODE_KIND.AMBILIGHT, ambilight })}
           />
         );

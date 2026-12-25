@@ -16,33 +16,6 @@ export default {
     copied: "Copied",
     details: "Details",
   },
-  fpsHud: {
-    title: "FPS",
-    inactive: "Ambilight off",
-    lowFps: "Low FPS",
-    latencyUnit: "ms",
-    ariaLabel: "Rendering performance: {{fps}} frames per second, {{latency}} milliseconds of processing per frame",
-  },
-  statusBar: {
-    capture: "Capture",
-    captureReady: "Ready",
-    // What a chip that needs something says when it is pressed.
-    hint: {
-      notConnected: "The strip is not connected.",
-      openFailed: "The strip could not be opened. Another app may be using it.",
-      noLeds: "The strip is connected, but its LEDs are not set up.",
-      notReached: "The light is not reaching the strip.",
-      wledSilent: "The WLED device does not answer — it may be off or off the network.",
-      stripNone: "No strip or WLED device added yet.",
-      hueUnreachable: "The Hue Bridge does not answer.",
-      hueNone: "No Hue Bridge paired yet.",
-      repair: "The Hue Bridge no longer accepts LumaSync's key.",
-      noArea: "No entertainment area is chosen.",
-      noLights: "The entertainment area has no lights.",
-      usedElsewhere: "Another app is using the entertainment area.",
-      streamStopped: "The Hue stream stopped.",
-    },
-  },
   titleBar: {
     minimize: "Minimize",
     maximize: "Maximize",

@@ -1500,7 +1500,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   gradient, and the lamps ease over 900 ms without rebuilding the scene (`RoomScene.setMood`). The
   colours stay placeholders where the live feed is the truth (Ambilight, an effect's motion) until it
   reaches the view.
-- **How lit the unlit room is is the user's** — the sun value in the corner over the 3D room, in
+- **How lit the unlit room is is the user's** — the value beside a sun on the horizon, in the corner over the 3D room, in
   View and on Edit's 3D stage (`RoomDaylight`), night (0) to day (100); it sat in Room settings at
   first, which View cannot open, and was not found there. Stored as `roomMapAmbient`, a whole percent (default 35). An unlit room has no one right
   brightness: full night hid the room and its dark lamps, a fixed bright one made a room with its

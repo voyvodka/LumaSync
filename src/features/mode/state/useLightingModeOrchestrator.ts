@@ -132,7 +132,7 @@ export interface LightingModeOrchestrator {
   /** The last apply found the bound WLED device's LED count and the layout's apart. */
   wledLengthMismatchNotice: { panelLeds: number; frameLeds: number } | null;
   /**
-   * Why Hue is out of the running mode, for the status chip. Raised with the
+   * Why Hue is out of the running mode, for the light's word. Raised with the
    * notice but not dismissed with it: it holds until Hue joins, or the user
    * makes a mode or output choice.
    */
@@ -178,7 +178,7 @@ export function useLightingModeOrchestrator({
   reportHueSolidColorStatus,
 }: LightingModeOrchestratorInput): LightingModeOrchestrator {
   const { snapshot, adopt } = useLightingRuntime();
-  // Surfaces the targets whose stop failed, so the chip stays active instead of
+  // Surfaces the targets whose stop failed, so the light still reads as lit instead of
   // silently lying about state. Banner auto-dismisses; user can retry by toggling.
   const { notice: stopFailedNotice, set: setStopFailedNotice } =
     useExpiringNotice<HueRuntimeTarget[]>(STOP_FAILED_NOTICE_MS);

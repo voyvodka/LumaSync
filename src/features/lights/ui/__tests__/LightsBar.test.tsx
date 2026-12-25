@@ -6,7 +6,7 @@ import type * as telemetry from "@/features/telemetry/hooks/useRuntimeTelemetry"
 import { renderWithShellStores } from "@/test/shellProviders";
 
 import type { LightState } from "../../model/lightState";
-import type { Light } from "../../model/lights";
+import { UNSAVED_STRIP_ID, type Light } from "../../model/lights";
 import { LightsBar, lightsBarHeightPx } from "../LightsBar";
 
 const { useRuntimeTelemetryMock } = vi.hoisted(() => ({
@@ -33,8 +33,10 @@ const strip = (state: LightState, on = true, id = "strip-1", name: string | null
   on,
   target: "usb",
   page: "strips",
+  sink: null,
+  leds: 164,
 });
-const hue = (state: LightState, on = true): Light => ({ id: "hue", kind: "hue", name: null, state, on, target: "hue", page: "hue" });
+const hue = (state: LightState, on = true): Light => ({ id: "hue", kind: "hue", name: null, state, on, target: "hue", page: "hue", sink: null, leds: null });
 const bar = (lights: readonly Light[]) =>
   renderWithShellStores(<LightsBar />, { lights, lighting: { outputTargets: ["usb", "hue"], lightingMode: { kind: "ambilight" } } });
 
@@ -55,15 +57,22 @@ describe("LightsBar", () => {
   it("makes a light in trouble one button to its page, and holds the last one that lights", () => {
     const { navigationActions } = bar([strip("notConnected"), hue("lit")]);
     fireEvent.click(screen.getByRole("button", { name: /lights:state\.notConnected/ }));
-    expect(navigationActions.goToSection).toHaveBeenCalledWith("devices", "strips");
+    expect(navigationActions.goToSection).toHaveBeenCalledWith("devices", "strips", "strip-1");
     expect(screen.getAllByRole("switch")).toHaveLength(1);
     expect(screen.getByRole("switch", { name: "lights:light.hue" })).toBeDisabled();
   });
 
   it("opens LED Setup for a strip without a layout", () => {
-    const { navigationActions } = bar([strip("noLeds")]);
+    const { navigationActions } = bar([strip("lit", true, "tv"), strip("noLeds", true, "desk")]);
+    fireEvent.click(screen.getByTestId("light-open-desk"));
+    expect(navigationActions.openLedSetup).toHaveBeenCalledWith("desk");
+  });
+
+  // Its first layout saves it; LED Setup named after a strip nobody saved would close at once.
+  it("opens LED Setup without a name for a strip that is not saved yet", () => {
+    const { navigationActions } = bar([strip("noLeds", true, UNSAVED_STRIP_ID)]);
     fireEvent.click(screen.getByRole("button"));
-    expect(navigationActions.openLedSetup).toHaveBeenCalled();
+    expect(navigationActions.openLedSetup).toHaveBeenCalledWith(null);
   });
 
   it("gives a single light no switch: the power button is that", () => {
@@ -95,7 +104,7 @@ describe("LightsBar", () => {
     const list = within(screen.getByRole("dialog"));
     expect(list.getAllByRole("switch")).toHaveLength(2);
     await act(async () => fireEvent.click(list.getByTestId("light-open-desk")));
-    expect(navigationActions.goToSection).toHaveBeenCalledWith("devices", "strips");
+    expect(navigationActions.goToSection).toHaveBeenCalledWith("devices", "strips", "desk");
     expect(line).toHaveAttribute("aria-expanded", "false");
   });
 
@@ -165,10 +174,10 @@ describe("LightsBar", () => {
     const { setLights } = bar([strip("lit"), hue("lit")]);
     expect(useRuntimeTelemetryMock).not.toHaveBeenCalled();
     act(() => __setPreferenceForTests("showNerdStats", true));
-    expect(within(screen.getByTestId("light-strip-1")).getByTestId("lights-bar-rate")).toHaveTextContent("lights:bar.rate(30)");
-    expect(screen.getAllByTestId("lights-bar-rate")).toHaveLength(1);
+    expect(within(screen.getByTestId("light-strip-1")).getByTestId("live-stats")).toHaveTextContent("lights:stats.rate(30)");
+    expect(screen.getAllByTestId("live-stats")).toHaveLength(1);
 
     setLights([strip("off", false), hue("ready")]);
-    expect(screen.queryByTestId("lights-bar-rate")).toBeNull();
+    expect(screen.queryByTestId("live-stats")).toBeNull();
   });
 });

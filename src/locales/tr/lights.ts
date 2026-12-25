@@ -8,16 +8,13 @@ const lights: Catalogue<typeof enLights> = {
     },
     ambilight: {
       title: "Ambilight",
-      subtitle: "Ekran · %{{brightness}}",
+      subtitle: "Ekranı izler",
     },
     solid: {
       title: "Sabit",
-      subtitle: "{{hex}} · %{{brightness}}",
-      subtitleWhite: "{{kelvin}} K · %{{brightness}}",
     },
     effect: {
       title: "Efekt",
-      subtitle: "{{name}} · %{{brightness}}",
     },
   },
   stage: {
@@ -35,7 +32,12 @@ const lights: Catalogue<typeof enLights> = {
     lit: "{{count}} yanıyor",
     says: ": {{word}}",
     saysMore: ": {{word}} +{{more}}",
+  },
+  stats: {
     rate: "{{fps}} FPS",
+    rateLow: "{{fps}} FPS, düşük",
+    latency: "{{ms}} ms",
+    hint: "Saniyedeki kare sayısı ve her karenin süresi",
   },
   power: {
     label: "Işıklar",
@@ -245,7 +247,6 @@ const lights: Catalogue<typeof enLights> = {
     addAria: "Çıkış ekle",
     rows: {
       usbType: "USB",
-      hueType: "ışıkları",
       sub: "{{what}} · <b>{{word}}</b>",
       leds_one: "{{count}} LED",
       leds_other: "{{count}} LED",

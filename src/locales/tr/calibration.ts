@@ -26,7 +26,7 @@ const calibration: Catalogue<typeof enCalibration> = {
   setup: {
     testOtherStrip: "Test şu an açık olan şeridi yakar, bunu değil.",
     back: "{{name}} sayfasına dön",
-    displayLabel: "Yakalanan ekran",
+    displayLabel: "İzlenen ekran",
     displayMain: "Ana ekran",
     displayBuiltIn: "Dahili ekran",
     displayN: "Ekran {{n}}",

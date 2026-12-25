@@ -575,7 +575,7 @@ describe("useAutoUpdater", () => {
       );
     });
 
-    // Found on its own, an update is offered in the status bar, not put over the window.
+    // Found on its own, an update is offered in the title bar, not put over the window.
     it("offers an update it finds without opening the prompt", async () => {
       vi.mocked(checkForUpdate).mockResolvedValue({
         status: status(UPDATER_STATUS.UPDATE_AVAILABLE),
@@ -906,7 +906,7 @@ describe("useAutoUpdater", () => {
   });
 
   // Rust hands the update it found to one install attempt, so the offer cannot simply be put back:
-  // it left the status bar until the next daily check.
+  // it left the title bar until the next daily check.
   describe("closing an install that failed", () => {
     const shown = (current: ReturnType<typeof useAutoUpdater>) => current.isModalOpen && isUpdateModalStatus(current.state);
 

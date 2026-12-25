@@ -94,11 +94,6 @@ vi.mock("../features/device/useWledSink", () => ({
   }),
 }));
 
-vi.mock("../features/shell/StatusBar", () => ({
-  StatusBar: () => null,
-  STATUS_BAR_HEIGHT_PX: 24,
-}));
-
 const OFFLINE_TITLE = "shell:notices.messages.outputNone";
 const BRIDGE = { id: "bridge-1", ip: "192.168.1.180", name: "Hue Bridge" };
 
@@ -195,7 +190,7 @@ describe("output gate during shell boot", () => {
     },
   );
 
-  it("still tells an install with no output that there is none once boot has settled", async () => {
+  it("still tells an install with no output that there is none once boot has settled, once, on the stage", async () => {
     shellState = { trayHintShown: true, hasCompletedOnboarding: true, uiMode: "full" };
     await bootHeldAtRegistryRead("full");
 
@@ -204,8 +199,8 @@ describe("output gate during shell boot", () => {
     await act(async () => {
       releaseRegistryRead();
     });
-    expect(await screen.findByText(OFFLINE_TITLE)).toBeInTheDocument();
-    expect(screen.queryByTestId("output-checking")).not.toBeInTheDocument();
+    expect(await screen.findByTestId("stage-add-light")).toBeInTheDocument();
+    expect(screen.queryByTestId("shell-notice-slot")).not.toBeInTheDocument();
   });
 
   // The same step stood in the line and in the middle of the stage.

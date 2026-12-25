@@ -47,7 +47,7 @@ export function RoomDaylight({ buttonClassName }: { buttonClassName?: string }) 
         onClick={() => setOpen((was) => !was)}
         data-testid="room-daylight"
       >
-        <IconSun />
+        <IconDaylight />
         <span className={styles.readout}>{readout}</span>
       </button>
       <Popover open={open} onClose={() => setOpen(false)} anchorRef={anchorRef} side="below" width={260} id={id} label={t("roomMap:settings.daylight")} role="dialog">
@@ -95,11 +95,11 @@ function DaylightSlider({ valueText, readout }: { valueText: string; readout: st
   );
 }
 
-function IconSun() {
+/** A sun on the horizon: the whole sun is Solid's, whose tile stands under this button. */
+function IconDaylight() {
   return (
-    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
-      <circle cx="8" cy="8" r="2.6" />
-      <path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M3.6 12.4l1-1M11.4 4.6l1-1" />
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M1.5 12h13M4.4 12a3.6 3.6 0 0 1 7.2 0M8 3.9v2M2.8 6.8l1.4 1.4M13.2 6.8l-1.4 1.4" />
     </svg>
   );
 }

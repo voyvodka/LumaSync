@@ -32,7 +32,7 @@ import { pressedLetter } from "@/shared/lib/pressedLetter";
 import { usePresence } from "@/shared/lib/usePresence";
 import { Callout } from "@/shared/ui/Callout/Callout";
 import { IconButton } from "@/shared/ui/IconButton/IconButton";
-import { IconClose } from "@/shared/ui/icons";
+import { IconCloseSmall } from "@/shared/ui/icons";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 
 import { decorLightNames, driveDecorWithHue, listDecorLights, setDecorLightHeight, updateDecorLight } from "../model/decorLight";
@@ -1397,7 +1397,7 @@ export function RoomMapEditor({
                     </Callout>
                     <IconButton
                       label={t("roomMap:hueZones.rejected.dismiss")}
-                      icon={<IconClose />}
+                      icon={<IconCloseSmall />}
                       onClick={() => {
                         focusEditor();
                         roomFailure.onDismiss();

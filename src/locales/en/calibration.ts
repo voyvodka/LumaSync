@@ -23,7 +23,7 @@ export default {
   setup: {
     testOtherStrip: "Test lights the strip that is on now, not this one.",
     back: "Back to {{name}}",
-    displayLabel: "Captured screen",
+    displayLabel: "Followed screen",
     displayMain: "Main display",
     displayBuiltIn: "Built-in display",
     displayN: "Display {{n}}",
