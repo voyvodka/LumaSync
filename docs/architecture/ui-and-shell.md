@@ -736,7 +736,10 @@ the side of the edge the bar is near and the other rows open away from it, so th
 small form keeps the nearest corner. The window grows before the page does and shrinks after it, or a
 row would be cut for a frame. It is open while the main window is in front or a picture plays, and
 small once another program has been in front for 150 ms: focus passes between our own windows with
-nothing in front for a moment, and through the tray's menu. The bar takes no focus by itself. On Windows tao's `show()` activates a window, so the preview's are
+nothing in front for a moment, and through the tray's menu. Its place and the interface size are read
+from the settings off the main thread and kept in the session (`BarSettings`): the store's lock is held
+while a write goes to the disk, and the main thread, which places the bar, would stand still for it.
+The bar takes no focus by itself. On Windows tao's `show()` activates a window, so the preview's are
 shown, hidden, raised and placed with `SetWindowPos` and `SWP_NOACTIVATE` (`show_page_over_others`),
 never one way with tao and the other without: tao keeps its own idea of whether a window is up.
 

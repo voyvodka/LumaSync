@@ -104,6 +104,8 @@ pub(super) struct Bar {
     /// Counts the moves, so a wait begun by an earlier one ends in nothing.
     moves: u64,
     narrow: bool,
+    /// The interface size the page is drawn at.
+    zoom: f64,
 }
 
 /// A screen in logical pixels, and how much of each edge the bar keeps off.
@@ -217,6 +219,49 @@ fn zoom<R: Runtime>(app: &AppHandle<R>) -> f64 {
     shell_state::persisted(app).map_or(1.0, |state| state.ui_zoom())
 }
 
+/// What the bar takes from the settings. Kept in the session, so nothing on the main thread, and
+/// nobody with the session's lock, waits for a settings write to reach the disk.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct BarSettings {
+    place: LedPreviewBarPlace,
+    zoom: f64,
+}
+
+impl Default for BarSettings {
+    fn default() -> Self {
+        Self {
+            place: LedPreviewBarPlace::default(),
+            zoom: 1.0,
+        }
+    }
+}
+
+impl BarSettings {
+    /// For a bar on `display_id`: where the user left it there.
+    pub(super) fn of(saved: Option<&PersistedShellState>, display_id: &str) -> Self {
+        saved.map_or_else(Self::default, |saved| Self {
+            place: saved.bar_place(display_id),
+            zoom: saved.ui_zoom(),
+        })
+    }
+
+    /// For the session about to open on `display`.
+    pub(super) async fn read_awaited<R: Runtime>(
+        app: &AppHandle<R>,
+        display: Option<&DisplayInfoPayload>,
+    ) -> Self {
+        let Some(id) = display.map(|display| display.id.clone()) else {
+            return Self::default();
+        };
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            Self::of(shell_state::persisted(&app).as_ref(), &id)
+        })
+        .await
+        .unwrap_or_default()
+    }
+}
+
 /// Too narrow for the seven tiles in one row at the chosen interface size.
 fn is_narrow(display: &DisplayInfoPayload, zoom: f64) -> bool {
     let screen = Screen::of(display, exclusion::supported());
@@ -224,23 +269,15 @@ fn is_narrow(display: &DisplayInfoPayload, zoom: f64) -> bool {
 }
 
 impl Bar {
-    /// For a session on `display`: where the user left it there.
-    pub(super) fn on<R: Runtime>(
-        app: &AppHandle<R>,
-        display: &DisplayInfoPayload,
-        open: bool,
-    ) -> Self {
-        let persisted = shell_state::persisted(app);
-        let zoom = persisted.as_ref().map_or(1.0, |state| state.ui_zoom());
+    pub(super) fn on(settings: BarSettings, display: &DisplayInfoPayload, open: bool) -> Self {
         Self {
             open,
-            place: persisted
-                .map(|state| state.bar_place(&display.id))
-                .unwrap_or_default(),
+            place: settings.place,
             size: None,
             put_at: None,
             moves: 0,
-            narrow: is_narrow(display, zoom),
+            narrow: is_narrow(display, settings.zoom),
+            zoom: settings.zoom,
         }
     }
 
@@ -253,21 +290,30 @@ impl Bar {
             put_at: None,
             moves: 0,
             narrow: false,
+            zoom: 1.0,
         }
     }
 
     /// The lit screen is another one now, or of another shape.
-    pub(super) fn follow<R: Runtime>(
+    pub(super) fn follow(
         &mut self,
-        app: &AppHandle<R>,
+        saved: Option<&PersistedShellState>,
         display: &DisplayInfoPayload,
         moved: bool,
     ) {
-        let next = Self::on(app, display, self.open);
         if moved {
-            self.place = next.place;
+            self.place = BarSettings::of(saved, &display.id).place;
         }
-        self.narrow = next.narrow;
+        self.narrow = is_narrow(display, self.zoom);
+    }
+
+    fn set_zoom(&mut self, zoom: f64, display: &DisplayInfoPayload) {
+        self.zoom = zoom;
+        self.narrow = is_narrow(display, zoom);
+    }
+
+    pub(super) fn zoom(&self) -> f64 {
+        self.zoom
     }
 
     pub(super) fn wire(&self) -> PreviewBar {
@@ -302,10 +348,9 @@ impl Bar {
         Some(self.moves)
     }
 
-    fn frame<R: Runtime>(&self, app: &AppHandle<R>, display: &DisplayInfoPayload) -> Frame {
-        let zoom = zoom(app);
+    fn frame(&self, display: &DisplayInfoPayload) -> Frame {
         let (width, height) = self.size();
-        let size = (width * zoom, height * zoom);
+        let size = (width * self.zoom, height * self.zoom);
         let screen = Screen::of(display, exclusion::supported());
         Frame::on(display, corner(self.place, size, screen), size)
     }
@@ -313,11 +358,10 @@ impl Bar {
     /// For a window no session has yet.
     pub(super) fn put_on<R: Runtime>(
         &self,
-        app: &AppHandle<R>,
         window: &WebviewWindow<R>,
         display: &DisplayInfoPayload,
     ) {
-        self.frame(app, display).apply(window);
+        self.frame(display).apply(window);
     }
 
     fn size(&self) -> (f64, f64) {
@@ -337,7 +381,7 @@ pub(super) fn put_in_place<R: Runtime>(app: &AppHandle<R>) {
     let Some(window) = app.get_webview_window(&label) else {
         return;
     };
-    let frame = bar.frame(app, &display);
+    let frame = bar.frame(&display);
     // Before the move: Windows tells of it from inside the call that makes it.
     state.with_bar(|bar| bar.put_at = Some(frame.at));
     frame.apply(&window);
@@ -511,12 +555,34 @@ fn set_open<R: Runtime>(app: &AppHandle<R>, open: bool) {
     emit_session(app);
 }
 
-/// The interface size changed: the page draws at it, and the window with it.
+/// The interface size changed: the page draws at it, and the window with it. Two quick changes run
+/// side by side, so each looks again after it has set its own.
 pub(super) fn follow_zoom<R: Runtime>(app: &AppHandle<R>) {
+    let mut set = zoom(app);
+    loop {
+        apply_zoom(app, set);
+        let now = zoom(app);
+        if now == set {
+            return;
+        }
+        set = now;
+    }
+}
+
+/// A change made while the session opened found no bar to tell.
+pub(super) fn catch_up_with_zoom<R: Runtime>(app: &AppHandle<R>) {
+    let drawn_at = app
+        .try_state::<PreviewSessionState>()
+        .and_then(|state| state.with_bar(|bar| bar.zoom));
+    if drawn_at.is_some_and(|drawn_at| drawn_at != zoom(app)) {
+        follow_zoom(app);
+    }
+}
+
+fn apply_zoom<R: Runtime>(app: &AppHandle<R>, zoom: f64) {
     let Some(state) = app.try_state::<PreviewSessionState>() else {
         return;
     };
-    let zoom = zoom(app);
     let windows = app
         .webview_windows()
         .into_iter()
@@ -529,7 +595,7 @@ pub(super) fn follow_zoom<R: Runtime>(app: &AppHandle<R>) {
     let Some((.., display)) = state.bar_and_display() else {
         return;
     };
-    state.with_bar(|bar| bar.narrow = is_narrow(&display, zoom));
+    state.with_bar(|bar| bar.set_zoom(zoom, &display));
     put_in_place_later(app);
     emit_session(app);
 }
@@ -766,6 +832,94 @@ mod tests {
         let state = shell_state::persisted(app.handle()).unwrap();
         assert_eq!(state.bar_place("tv"), place);
         assert_eq!(state.bar_place("desk").side, BarSide::Left);
+    }
+
+    /// A settings write is on its way to the disk for as long as `during` runs, on its own thread; it
+    /// has to be done before that write is.
+    fn beside_a_slow_settings_write(
+        app: &tauri::App<tauri::test::MockRuntime>,
+        during: impl FnOnce(&AppHandle<tauri::test::MockRuntime>) + Send + 'static,
+    ) {
+        use std::sync::mpsc::channel;
+        let (writing, written) = channel();
+        let (finish, finished) = channel::<()>();
+        let handle = app.handle().clone();
+        let write = std::thread::spawn(move || {
+            shell_state::update_from_rust(&handle, |_| {
+                writing.send(()).unwrap();
+                let _ = finished.recv_timeout(Duration::from_secs(10));
+                false
+            })
+        });
+        written.recv().unwrap();
+        let (done, answered) = channel();
+        let handle = app.handle().clone();
+        let beside = std::thread::spawn(move || {
+            during(&handle);
+            done.send(()).unwrap();
+        });
+        let in_time = answered.recv_timeout(Duration::from_secs(2)).is_ok();
+        finish.send(()).unwrap();
+        write.join().unwrap().unwrap();
+        beside.join().unwrap();
+        assert!(in_time, "it waited for the settings write");
+    }
+
+    fn previewing() -> tauri::App<tauri::test::MockRuntime> {
+        let app = tauri::test::mock_app();
+        app.manage(shell_state::ShellStateStore::in_memory());
+        app.manage(PreviewSessionState::default());
+        tauri::WebviewWindowBuilder::new(&app, "led-control-popup-1", Default::default())
+            .build()
+            .expect("the bar");
+        app.state::<PreviewSessionState>().open_for_test(
+            "tv",
+            "led-twin-overlay-1",
+            "led-control-popup-1",
+        );
+        app
+    }
+
+    /// Both run on the main thread, which then answers nobody.
+    #[test]
+    fn the_bar_opens_and_is_placed_without_waiting_for_a_settings_write() {
+        let app = previewing();
+        let state = app.state::<PreviewSessionState>();
+        state.with_bar(|bar| bar.open = false);
+        beside_a_slow_settings_write(&app, |app| {
+            expand_preview_bar(app.clone());
+            put_in_place(app);
+        });
+        assert_eq!(state.with_bar(|bar| bar.open), Some(true));
+    }
+
+    /// The main thread takes the session's lock whenever the session is told.
+    #[test]
+    fn a_change_of_the_displays_reads_the_settings_with_the_session_free() {
+        use crate::commands::displays::{
+            CaptureDisplayState, CaptureDisplayStatus, DisplaySnapshot,
+        };
+        let app = previewing();
+        beside_a_slow_settings_write(&app, |app| {
+            let handle = app.clone();
+            std::thread::spawn(move || {
+                let seen = DisplaySnapshot {
+                    revision: 1,
+                    displays: vec![display(1280, 720, 1.0)],
+                    capture: CaptureDisplayStatus {
+                        state: CaptureDisplayState::Chosen,
+                        display_id: Some("tv".into()),
+                        name: None,
+                        width: None,
+                        height: None,
+                    },
+                    save_failed: false,
+                };
+                crate::commands::preview::follow_displays(&handle, &seen);
+            });
+            std::thread::sleep(Duration::from_millis(100));
+            let _ = app.state::<PreviewSessionState>().listeners_and_session();
+        });
     }
 
     /// Its own moves are not the user's, or every placement would be saved as one.

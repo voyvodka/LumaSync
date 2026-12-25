@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State};
 
-use super::bar::{self, Bar, PreviewBar};
+use super::bar::{self, Bar, BarSettings, PreviewBar};
 use super::exclusion;
 use super::feed::TwinFeed;
 use super::lights::PreviewLights;
@@ -27,6 +27,7 @@ use crate::commands::displays::{light_display_off_main, DisplayInfoPayload, Disp
 use crate::commands::lighting_mode::preview::TwinGate;
 use crate::commands::main_thread::on_main;
 use crate::commands::overlay_window::place_on_display;
+use crate::commands::shell_state;
 use crate::commands::status::CommandStatus;
 use crate::commands::window_visibility::hide_page_over_others;
 use crate::events::{PREVIEW_OPEN_FAILED_EVENT, PREVIEW_SESSION_EVENT};
@@ -941,7 +942,7 @@ fn reuse_idle<R: Runtime>(
     let popup = app.get_webview_window(&idle.popup_label);
     let reused = match (&twin, &popup) {
         (Some(twin), Some(popup)) => reuse_on_display(twin, display)
-            .and_then(|()| reuse_popup(app, popup, display, bar))
+            .and_then(|()| reuse_popup(popup, display, bar))
             .map_err(|reason| log::warn!("[preview] kept windows not reused: {reason}"))
             .is_ok(),
         _ => false,
@@ -1010,11 +1011,14 @@ pub async fn open_preview<R: Runtime>(
     let focus = payload.unwrap_or_default().focus_bar;
     let display = light_display_off_main(&app).await;
     let lights = super::lights::read_awaited(&app).await;
+    let shown_on = display.as_ref().ok().and_then(Option::as_ref);
+    let settings = BarSettings::read_awaited(&app, shown_on).await;
     match on_main(&app, move |app| {
         open_preview_now(
             app.clone(),
             app.state::<PreviewSessionState>(),
             display,
+            settings,
             lights,
             focus,
         )
@@ -1023,6 +1027,8 @@ pub async fn open_preview<R: Runtime>(
     {
         Ok(opened) => {
             emit_session(&app);
+            let handle = app.clone();
+            tauri::async_runtime::spawn_blocking(move || bar::catch_up_with_zoom(&handle));
             opened
         }
         Err(reason) => Ok(failure(
@@ -1033,11 +1039,13 @@ pub async fn open_preview<R: Runtime>(
     }
 }
 
-/// `display` is read before: that can write the settings, which the main thread must not wait for.
+/// `display` and `settings` are read before: the one can write the settings, the other waits for a
+/// write, and the main thread must do neither.
 fn open_preview_now<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, PreviewSessionState>,
     display: Result<Option<DisplayInfoPayload>, String>,
+    settings: BarSettings,
     lights: PreviewLights,
     focus: bool,
 ) -> Result<PreviewSessionResult, String> {
@@ -1088,7 +1096,7 @@ fn open_preview_now<R: Runtime>(
     exclusion::session_opening(&app);
     let return_to = app_in_front();
     // Opened over another program, the bar comes small.
-    let bar = Bar::on(&app, &display, bar::main_in_front(&app));
+    let bar = Bar::on(settings, &display, bar::main_in_front(&app));
     // Opened over another app the app is not active, so the switch moves no
     // one; opened from inside, it waits for `on_other_app_activated`.
     let floating = return_to.is_some();
@@ -1178,8 +1186,12 @@ fn land_open<R: Runtime>(
 /// The displays changed: the twin goes to the one the light comes from, or off the screen where there
 /// is none, and a scene ends with its display.
 pub(crate) fn follow_displays<R: Runtime>(app: &AppHandle<R>, seen: &DisplaySnapshot) {
+    // Ahead of the session's lock, which the main thread takes to tell the session.
+    let saved = shell_state::persisted(app);
     let Some(followed) = app.try_state::<PreviewSessionState>().and_then(|state| {
-        state.follow(seen, |bar, display, moved| bar.follow(app, display, moved))
+        state.follow(seen, |bar, display, moved| {
+            bar.follow(saved.as_ref(), display, moved);
+        })
     }) else {
         return;
     };
@@ -1588,6 +1600,7 @@ mod tests {
             app.handle().clone(),
             state,
             Ok(None),
+            BarSettings::default(),
             PreviewLights::default(),
             false,
         )
@@ -1611,6 +1624,7 @@ mod tests {
                 app.handle().clone(),
                 state,
                 display,
+                BarSettings::default(),
                 PreviewLights::default(),
                 false,
             )

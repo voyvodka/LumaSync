@@ -13,7 +13,6 @@ use crate::commands::displays::DisplayInfoPayload;
 use crate::commands::overlay_window::{
     build_transparent_overlay, place_on_display, Clicks, OverlaySpec,
 };
-use crate::commands::shell_state;
 use crate::commands::window_visibility::{raise_over_others, show_page_over_others};
 
 /// Mirrors `LED_TWIN_OVERLAY_LABEL_PREFIX` in `src/shared/contracts/preview.ts`.
@@ -109,12 +108,11 @@ pub(super) fn reuse_on_display<R: Runtime>(
 /// A bar kept from an earlier session, loaded afresh: it reads the new
 /// session on mount.
 pub(super) fn reuse_popup<R: Runtime>(
-    app: &AppHandle<R>,
     window: &WebviewWindow<R>,
     display: &DisplayInfoPayload,
     bar: &Bar,
 ) -> Result<(), String> {
-    bar.put_on(app, window, display);
+    bar.put_on(window, display);
     window
         .reload()
         .and_then(|()| show_page_over_others(window))
@@ -249,7 +247,7 @@ pub(super) fn build_popup<R: Runtime>(
     display: &DisplayInfoPayload,
     bar: &Bar,
 ) -> Result<WebviewWindow<R>, String> {
-    let zoom = shell_state::persisted(app).map_or(1.0, |state| state.ui_zoom());
+    let zoom = bar.zoom();
     let size = bar::first_size(bar.open);
     let builder =
         WebviewWindowBuilder::new(app, label, WebviewUrl::App(PathBuf::from("index.html")))
@@ -273,7 +271,7 @@ pub(super) fn build_popup<R: Runtime>(
     let window = builder
         .build()
         .map_err(|error| format!("could not create the bar: {error}"))?;
-    bar.put_on(app, &window, display);
+    bar.put_on(&window, display);
 
     if zoom != 1.0 {
         if let Err(error) = window.set_zoom(zoom) {
@@ -300,5 +298,5 @@ pub(super) fn build_popup<R: Runtime>(
 /// latest.
 pub fn apply_ui_zoom_later<R: Runtime>(app: &AppHandle<R>) {
     let app = app.clone();
-    tauri::async_runtime::spawn(async move { bar::follow_zoom(&app) });
+    tauri::async_runtime::spawn_blocking(move || bar::follow_zoom(&app));
 }
