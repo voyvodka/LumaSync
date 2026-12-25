@@ -37,9 +37,8 @@ import {
   isHueStreamFailed,
   useHueStreamHealth,
 } from "./features/hue/state/useHueStreamHealth";
-import { lightStateView } from "./features/lights/model/lights";
+import { isSetUp, lightStateView } from "./features/lights/model/lights";
 import { LightsProvider, openLight } from "./features/lights/state/lights";
-import { isSetUp } from "./features/lights/model/lights";
 import { LightsBar, lightsBarHeightPx } from "./features/lights/ui/LightsBar";
 import { useShellLights } from "./features/lights/state/useShellLights";
 import type { LedStrip } from "./shared/contracts/strips";
