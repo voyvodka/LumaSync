@@ -1,6 +1,16 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { LIGHT_REASON, LIGHT_STATE, LIGHTS_COMMANDS, type LightRow, type LightsSnapshot } from "../../src/shared/contracts/lights";
+import {
+  LIGHT_REASON,
+  LIGHT_STATE,
+  LIGHTS_COMMANDS,
+  type ForgetLightStatusCode,
+  type LightChange,
+  type LightCommandResult,
+  type LightRow,
+  type LightsSnapshot,
+  type UpdateLightStatusCode,
+} from "../../src/shared/contracts/lights";
 import { PREVIEW_COMMANDS, type LedTestPatternResult } from "../../src/shared/contracts/preview";
 import { dispatch } from "../dispatch";
 import { lightRows, lightsSnapshot } from "../lights";
@@ -76,6 +86,33 @@ describe("the lights of a world", () => {
     expect(await start(["attic"])).toMatchObject({ active: false, status: { details: "attic" } });
     await dispatch(PREVIEW_COMMANDS.STOP_TEST_PATTERN);
     expect(says(lightRows())).toEqual(["desk: lit", "shelf: unplugged"]);
+  });
+
+  it("changes a strip by its id, leaves what is absent and clears what is null", async () => {
+    open("two-strips");
+    const update = (id: string, change: LightChange) =>
+      dispatch<LightCommandResult<UpdateLightStatusCode>>(LIGHTS_COMMANDS.UPDATE_LIGHT, { id, change });
+    const named = await update("shelf", { brand: "adalight", hardware: { colorOrder: "bgr", chipType: "sk6812-rgbw" } });
+    expect(named.snapshot.lights[1]).toMatchObject({ name: "Shelf", brand: "adalight", hardware: { colorOrder: "bgr", chipType: "sk6812-rgbw" } });
+    const cleared = await update("shelf", { name: null, layout: null, hardware: { colorOrder: null } });
+    expect(cleared.snapshot.lights[1]).toMatchObject({ name: null, layout: null, brand: "adalight", hardware: { chipType: "sk6812-rgbw" } });
+    expect(cleared.snapshot.lights[0]).toMatchObject({ name: "Desk" });
+    expect((await update("shelf", { afterOff: "restore" })).status).toMatchObject({ code: "LIGHT_INVALID", details: "afterOff" });
+    expect((await update("attic", {})).status.code).toBe("LIGHT_NOT_FOUND");
+  });
+
+  it("tries a strip that did not start again, and forgets one", async () => {
+    open("strip-did-not-start");
+    mutate((w) => {
+      w.lightsSay = { desk: { state: "blocked", reason: "fault", detail: null } };
+    });
+    await dispatch(LIGHTS_COMMANDS.RETRY_LIGHT, { id: "desk" });
+    expect(says(lightRows())[0]).toBe("desk: lit");
+
+    const forgotten = await dispatch<LightCommandResult<ForgetLightStatusCode>>(LIGHTS_COMMANDS.FORGET_LIGHT, { id: "desk" });
+    expect(forgotten.snapshot.lights.map((row) => row.id)).toEqual(["shelf"]);
+    expect(getWorld().serial.connectedPort).toBeNull();
+    expect(getWorld().lighting.mode.kind).toBe("off");
   });
 
   it("raises the revision with a change and not without one", async () => {

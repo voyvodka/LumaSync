@@ -25,7 +25,7 @@ import type { LedStrip } from "../src/shared/contracts/strips";
 import { stripsOf } from "../src/features/strips/model/stripSelectors";
 import { emitMockEvent } from "./events";
 import { mockFirmware } from "./firmware";
-import { getWorld, subscribe, type MockLightStanding } from "./state";
+import { getWorld, mutate, subscribe, type MockLightStanding } from "./state";
 
 const HUE_LIGHT_ID = "hue";
 
@@ -159,6 +159,14 @@ export function lightsSnapshot(): LightsSnapshot {
     revision += 1;
   }
   return { revision, lights };
+}
+
+/** What the panel or a scenario said of a light no longer holds. */
+export function forgetWhatItSays(id: string): void {
+  mutate((w) => {
+    const { [id]: _said, ...rest } = w.lightsSay ?? {};
+    w.lightsSay = rest;
+  });
 }
 
 export function installLightsAnnouncer(): void {
