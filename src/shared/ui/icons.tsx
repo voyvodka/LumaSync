@@ -31,11 +31,12 @@ export function IconRefresh() {
   );
 }
 
+/** A screen with a bar of light on each side. */
 export function IconAmbilight() {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="3" y="5.5" width="18" height="12" rx="1.5" />
-      <path d="M2 9l2-2M22 9l-2-2M2 14l2 2M22 14l-2 2" />
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3.2" y="4.6" width="9.6" height="6.8" rx="1.2" />
+      <path d="M5.4 1.7h5.2M5.4 14.3h5.2M.9 6.6v2.8M15.1 6.6v2.8" />
     </svg>
   );
 }
