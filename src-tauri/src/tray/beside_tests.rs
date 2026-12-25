@@ -226,7 +226,12 @@ fn a_real_window_is_back_to_the_pixel_after_a_visit() {
         .build(tauri::test::mock_context(tauri::test::noop_assets()))
         .expect("no app");
     let blank = WebviewUrl::External("about:blank".parse().unwrap());
+    // In the build folder: this app has no name, so its profile would lie loose among the user's.
+    let profile = std::env::current_exe()
+        .expect("the test program")
+        .with_file_name("beside-page");
     let window = WebviewWindowBuilder::new(&app, MAIN_WINDOW_LABEL, blank)
+        .data_directory(profile)
         .inner_size(900.0, 620.0)
         .visible(false)
         .build()
