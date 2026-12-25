@@ -12,16 +12,29 @@ Implementation in `src-tauri/src/commands/lighting_mode/frame_pipeline.rs` and t
 
 ## Decisions
 
-**One frame, a stage per strip.** The pipeline holds one stage per strip it drives: each samples the
-frame with its own LED sequence and window, keeps its own scene-stage state (a strip's spread and
-lean are its own lights', not the room's) and its own smoother. The frame-wide parts are shared — the
-border cache, the scene stage's view of the frame and its α, Hue and an effect — so a second strip
-adds its sampling and smoothing and nothing else, and each strip runs exactly as it would alone
-(`each_strip_runs_as_it_would_alone`). The worker gives each output its own sink and send gate,
+**One frame, a stage per light.** The pipeline holds one `Stage` (`frame_pipeline/stage.rs`) per light it
+drives, whatever the light is: what it reads of the picture, its own scene-stage state (a strip's
+spread and lean are its own lights', not the room's) and its own smoother at its output's own pace. The
+frame-wide parts are shared — the border cache, the scene stage's view of the frame and its α, and an
+effect's clock — so one light more adds its sampling and smoothing and nothing else, and each runs
+exactly as it would alone (`each_light_runs_as_it_would_alone`). Kinds of light differ in one thing, what
+they read (`Reads`):
+
+- `Strip`, the edge of the picture beside each LED, or a box round it. It is read in `sample`, while
+  the worker still holds the frame source.
+- `Points`, a window at a place on the picture for each zone, with the window's size and how much of
+  the whole picture's ambience each zone takes. It is read in `analyze`. Hue is a stage of points
+  (`hue_sample_table` places them); a bulb or a wall of panels is another, and costs no new path.
+
+Hue's stage stands behind those the worker asked for and is there without a stream too, with no points:
+a stream comes and goes while the worker runs, and the lamps glide on from what they showed. Two things
+are its own: the pipeline corrects it (`hue_colors`), because Hue's sender takes corrected light, so
+`strip` never hands it out; and it is smoothed under an effect. A stage without zones is given no target.
+
+The worker gives each output its own sink and send gate,
 steps when any of them is due, counts one send per step however many strips took it (strips of different
 lengths rarely share a step, so `send_fps` reads close to their sum), and
-reports the slowest strip's cost. Until the fan-out lands the mode apply hands it one strip, so one
-strip runs byte for byte as before; an effect draws on the first stage only, and the twin shows it.
+reports the slowest strip's cost. The twin shows the first stage.
 
 **Every sampler crops the same black borders.** `BlackBorderCache` re-detects letterbox and pillarbox bars
 at most every 0.5 s, and the strip, the scene stage and Hue all sample inside those insets: `FrameSampler`
@@ -61,8 +74,8 @@ These edges are deliberate:
   Now an LED keeps its place on the screen, and one beside a bar takes the picture's nearest edge —
   the sides of a letterbox, the top and bottom of a pillarbox. Hyperion offers both and stretches by
   default; Hue lamps still spread over the picture, having a place in the room and not on the screen.
-- The setting is read after capture, so switching detection off reaches the strip one frame after
-  Hue and the scene stage.
+- The setting is read after capture, so switching detection off reaches a strip one frame after
+  the lights at points and the scene stage.
 - The worker's warm-up frame is sampled before the pipeline exists and is never cropped; the
   strip's smoother fades away from it over roughly the first second.
 - A synthetic test frame is mostly black and the detector would crop it. Test patterns stay exact
@@ -97,7 +110,7 @@ Ordinary pictures gain a little by it, white on black a lot: a tenth in white we
   bright one is the small difference of two large ones.
 - *An LED takes its whole pitch*, and at least 5 % of the edge. With a fixed window ten LEDs on a side
   left more than half of it unseen, and a small thing moving along it blinked.
-- *A Hue lamp takes 30 % of the picture each way* round its place, every fourth pixel.
+- *A Hue lamp takes 30 % of the picture each way* (`HUE_SAMPLE_WINDOW`) round its place, every fourth pixel.
 - *What is painted for the LEDs keeps the narrow box* (`SampleWindow::Box`), so a test pattern arrives
   byte for byte, and a strip without a layout the box that is the whole picture.
 
@@ -320,17 +333,24 @@ drew a screen-space frame and let the strip and Hue sample it. On Hue that faile
 channel averages a box 30% of the frame wide, a rainbow drawn around the centre averaged to grey, and
 a two-channel area showed two slow blobs. So the Effect mode's engine (`lighting_mode/effects/`)
 colours every light where it is. The pipeline's effect stage replaces the analysis for an effect —
-no sampling, no scene stage, no border crop — and writes the strip's and Hue's smoothing targets
+no sampling, no scene stage, no border crop — and writes every stage's smoothing targets
 straight from what it drew; `sample` takes nothing from the tick frame the effect's source
 (`effect_source.rs`) hands the worker so its pacing and loop run unchanged.
 
 - *Lights.* Every strip LED and Hue channel is an emitter in the room map's cube (`[-1, 1]`, y the
   depth with +1 the TV wall): strip LEDs on the screen's rectangle — the room map's TV anchor when
-  there is one, a virtual screen on the TV wall when not — and Hue channels where the room map or
-  the bridge puts them. Each has an order `u` along its output (Hue: its rank around the screen,
-  evenly spaced, so a travelling effect hops lamp to lamp without a dark gap) and a seed. Extents
-  are taken over all of them, so a wave crosses the strip and the room's lamps as one field. Nothing
+  there is one, a virtual screen on the TV wall when not — zones that read a point of the picture at
+  that point of the same rectangle, and Hue channels where the room map or
+  the bridge puts them (`Places`). Each has an order `u` along its output (Hue: its rank around the screen,
+  evenly spaced, so a travelling effect hops lamp to lamp without a dark gap) and a seed, counted on from
+  light to light so that no two flicker in step. Nothing
   derives a sampling region from a light's distance to a surface.
+- *One field.* Extents (`Bounds`) are taken over every light the effect is given, so one wave crosses the
+  strips and the room's lamps once. The price: a light looks different as soon as another is lit beside
+  it. A strip along the bottom alone shows the middle of a wave that rises, and with a strip up the
+  sides it becomes that wave's low end (`an_effect_is_one_field_over_every_light` has it worked out by
+  hand). A field of its own for each light would fit lights in different rooms. The engine draws every
+  strip it is given; the mode still gives it one (`planned_extras`).
 - *A few lamps are never all dark.* An effect drawn for many lights went fully dark for seconds on a
   two-bulb area: a scanner's head in the gap between the lamps, a chase whose gaps lined up for
   both, a twinkle round where neither lit, a sunrise's first minutes. A set of at most eight whole
@@ -445,7 +465,12 @@ things, in this order, per frame:
 
 Cost, measured with the `#[ignore]`d `cost_on_a_full_frame` test on a 640×360 frame and 200 LEDs: about 28
 µs per frame in release — three orders of magnitude under the frame budget. Each pair of neighbours is
-worked out once for both. Every threshold in the module is a tuning constant expressed in Oklab, not a
+worked out once for both. A strip's LEDs are related to five on either side, so a strip's cost goes with its
+length. Lights at points are each related to every other, which is nothing for a room's lamps and most of
+the cost of a wall: 128 zones are 8,128 pairs (the numbers are in
+[`capture-and-pipeline.md`](capture-and-pipeline.md), "Measuring the frame budget"). A light with hundreds
+of zones needs a topology that names each zone's neighbours; nothing the app drives has more than Hue's
+few channels. Every threshold in the module is a tuning constant expressed in Oklab, not a
 derived one; no published number exists for how far apart two adjacent lights may be before a wall stops
 reading as one surface, and the module header says so.
 
