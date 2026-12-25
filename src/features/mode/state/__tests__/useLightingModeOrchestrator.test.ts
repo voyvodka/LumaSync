@@ -874,6 +874,33 @@ describe("useLightingModeOrchestrator", () => {
       expect(view.result.current.startFailedNotice).toBeNull();
     });
 
+    // Rust tells the page of a press it could not answer as the launch restore arrives; the light of
+    // last time comes up after it, and answers nothing.
+    it.each<[string, Partial<ApplyOutputsOutcome>, "startFailedNotice" | "hueNotStartedNotice"]>([
+      ["OUTPUTS_START_FAILED", permissionDenied, "startFailedNotice"],
+      ["OUTPUTS_REFUSED", { hueNotStarted: "auth" }, "hueNotStartedNotice"],
+    ])("keeps what it was told of a press before the launch restore (%s)", async (code, outcome, notice) => {
+      const { view } = mount();
+      await settle(view);
+      let answer: (result: ApplyOutputsResult) => void = () => {};
+      applyOutputsMock.mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+      const restored = view.result.current.restoreAtBoot({});
+      const told = outcomeOf(5, "tray", code, outcome);
+      publish(snapshot({ lastOutcome: told }));
+      expect(view.result.current[notice]).not.toBeNull();
+
+      await act(async () => {
+        answer(reply("OUTPUTS_APPLIED", running({ kind: "solid" }, { lastOutcome: told })));
+        await restored;
+      });
+
+      expect(view.result.current[notice]).not.toBeNull();
+    });
+
     it("never moves this window to LED Setup for a tray choice that needs a layout", async () => {
       const { view, onRequireCalibration } = mount();
       await settle(view);
