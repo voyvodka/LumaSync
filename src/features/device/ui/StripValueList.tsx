@@ -1,8 +1,7 @@
 import { useId, useRef, useState } from "react";
 
 import { PickerList } from "@/shared/ui/PickerList/PickerList";
-
-import styles from "./StripPage.module.css";
+import { ValueBox } from "@/shared/ui/ValueBox/ValueBox";
 
 interface StripValueListProps<T extends string | number> {
   /** The row's name, which the open list goes by. */
@@ -34,11 +33,9 @@ export function StripValueList<T extends string | number>({
   const [picking, setPicking] = useState(false);
   return (
     <>
-      <button
+      <ValueBox
         ref={valueRef}
-        type="button"
-        className={styles.choice}
-        aria-expanded={picking}
+        open={picking}
         aria-controls={picking ? listId : undefined}
         aria-label={valueLabel}
         disabled={disabled}
@@ -46,10 +43,7 @@ export function StripValueList<T extends string | number>({
         data-testid={testId}
       >
         {text(value)}
-        <svg aria-hidden viewBox="0 0 12 12" className={styles.chevron} data-open={picking || undefined}>
-          <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </button>
+      </ValueBox>
       <PickerList
         open={picking}
         onClose={() => setPicking(false)}
