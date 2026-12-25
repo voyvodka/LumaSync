@@ -198,6 +198,7 @@ describe("where a light stands", () => {
   it("dots no spot for another light that stands as the room has it", async () => {
     await editing();
     fireEvent.click(placeBox("Play"));
+    expect(await screen.findByText("hue:channelMap.identifying")).toBeInTheDocument();
     expect(button("hue:areaEdit.spots.frontMiddle")).not.toHaveAttribute("data-taken");
   });
 
