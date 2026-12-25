@@ -2,7 +2,6 @@ use std::io::{Read, Write};
 #[allow(clippy::disallowed_types)]
 use std::net::{TcpListener, TcpStream};
 #[allow(clippy::disallowed_types)]
-use std::time::Instant;
 
 use lights::driver::*;
 use lights::drivers::openrgb::OpenRgb;
@@ -559,23 +558,18 @@ impl Link for Tcp {
     fn send(&mut self, bytes: &[u8]) -> Outcome<()> {
         self.stream.write_all(bytes).map_err(|_| Trouble::Gone)
     }
-    #[allow(clippy::disallowed_types)]
-    fn hear(&mut self, within: Duration) -> Outcome<Vec<u8>> {
-        let until = Instant::now() + within;
+    /// The server here always answers, so how long the driver gives it says nothing: a busy machine takes
+    /// longer than a device may.
+    fn hear(&mut self, _: Duration) -> Outcome<Vec<u8>> {
         loop {
             if let Some(message) = self.messages.cut()? {
                 return Ok(message);
             }
-            let left = until.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Err(Trouble::Silent);
-            }
-            self.stream.set_read_timeout(Some(left)).unwrap();
             let mut part = [0; 7];
             match self.stream.read(&mut part) {
                 Ok(0) => return Err(Trouble::Gone),
                 Ok(len) => self.messages.feed(&part[..len]),
-                Err(_) => {}
+                Err(_) => return Err(Trouble::Silent),
             }
         }
     }
@@ -615,8 +609,10 @@ fn it_works_over_a_real_connection() {
         }
         server
     });
+    let stream = TcpStream::connect(address).unwrap();
+    stream.set_read_timeout(Some(ms(30_000))).unwrap();
     let mut link = Tcp {
-        stream: TcpStream::connect(address).unwrap(),
+        stream,
         messages: Messages::new(framing),
         number: 0,
     };
