@@ -101,12 +101,15 @@ tooltip go with it.
   (`Watch::went_dark`): the last strip or Hue lost, or a screen capture nothing tries for any more. Rust sends it,
   so it comes with the page dead too, and only while the main window is not on screen. Once for each time, and
   not at all for one of several lights (the dot is enough), a screen that is off, the user's Off, a lock, an
-  app's light that is over, or a choice that failed, which has a message of its own
+  app that closed or keeps the lights off, or a choice that failed, which has a message of its own
   (`lighting-transaction.md`, "Every choice's answer rides the snapshot"). "By itself" is worked out from what
   the snapshot says: a mode that is off with no answer to anybody, and either a strip that was unplugged or
-  nobody away and no app's light before it. Nobody is told while they are away: where the lights stay on for a
+  nobody away and no app's light before it that has been let go of. Nobody is told while they are away: where the lights stay on for a
   lock, what went out behind it is told ten seconds after the return, unless it came back by then. The return
   reaches the tray on its own (`follow_away`), since no lights change with it.
+- *The light of an app is one like any other here*: what it lacks is said while it runs, and it is told when it
+  ends by itself. The app's end and the lights it keeps off are as good as the user's Off. One that did not start
+  is said in its row in Settings alone ([`app-light.md`](app-light.md), "The page").
 - *A press shows the window and sends it on* (`SHELL_EVENTS.GO_TO`, `useTrayPlace`). The page goes there as its
   own links do, so from compact it is an errand and the next launch opens what it opened before, an unsaved
   draft asks first, and a dead page still leaves a window.

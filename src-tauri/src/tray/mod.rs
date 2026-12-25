@@ -256,19 +256,20 @@ impl Desk {
         })))
     }
 
-    /// `away`: the user is. `for_an_app`: what runs is the light of one.
+    /// `away`: the user is. `held_for_an_app`: an app's light is, on or not.
     fn follow(
         &mut self,
         now: Instant,
         snapshot: &LightingRuntimeSnapshot,
         away: bool,
-        for_an_app: bool,
+        held_for_an_app: bool,
     ) {
         if snapshot.revision < self.revision {
             return;
         }
         self.revision = snapshot.revision;
-        self.trouble.heard(now, &run_of(snapshot, away, for_an_app));
+        let run = run_of(snapshot, away, held_for_an_app);
+        self.trouble.heard(now, &run);
         let mode = &snapshot.mode;
         self.facts.running = LightingModeConfig {
             kind: mode.kind,
@@ -347,7 +348,7 @@ fn answer_of(last: &LightingOutcome) -> Answer {
     }
 }
 
-fn run_of(snapshot: &LightingRuntimeSnapshot, away: bool, for_an_app: bool) -> Run {
+fn run_of(snapshot: &LightingRuntimeSnapshot, away: bool, held_for_an_app: bool) -> Run {
     Run {
         runs: snapshot.mode.kind != LightingModeKind::Off,
         idle: snapshot.phase == LightingPhase::Idle,
@@ -355,7 +356,8 @@ fn run_of(snapshot: &LightingRuntimeSnapshot, away: bool, for_an_app: bool) -> R
         unplugged: snapshot.usb_held_out_reason == Some(UsbHeldOutReason::UnpluggedLightsOff),
         launch_gave_up: snapshot.boot_hue_retry == Some(BootHueRetryState::GaveUp),
         away,
-        for_an_app,
+        for_an_app: snapshot.for_app,
+        held_for_an_app,
     }
 }
 
@@ -431,8 +433,8 @@ pub(crate) fn follow<R: Runtime>(app: &AppHandle<R>, snapshot: &LightingRuntimeS
     update(app, |desk| {
         let away = crate::away::is_away(app);
         let state = app.try_state::<LightingRuntimeState>();
-        let for_an_app = state.is_some_and(|state| state.outputs.holds_app_light());
-        desk.follow(Instant::now(), snapshot, away, for_an_app);
+        let held = state.is_some_and(|state| state.outputs.holds_app_light());
+        desk.follow(Instant::now(), snapshot, away, held);
         // Read in here: of two publishers, the one that read first must not write last.
         let looks = tray_looks(app);
         if let Some(brightness) = looks.brightness {

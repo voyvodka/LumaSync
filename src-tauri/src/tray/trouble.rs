@@ -143,8 +143,11 @@ pub(super) struct Run {
     pub(super) launch_gave_up: bool,
     /// The user is away. The lights are off for that, unless the user keeps them on.
     pub(super) away: bool,
-    /// What runs is the light of an app.
+    /// What runs is the light of an app, or an app keeps the lights off.
     pub(super) for_an_app: bool,
+    /// An app's light is held, whether or not it runs. One whose app has closed is let go of before it ends, so
+    /// one that is held and dark ended by itself.
+    pub(super) held_for_an_app: bool,
 }
 
 /// What stands beside the watch when it is asked.
@@ -172,6 +175,7 @@ enum Standing {
 #[derive(Debug, Default)]
 pub(super) struct Watch {
     standing: Standing,
+    /// What ran last did so for an app.
     for_an_app: bool,
     away: bool,
     /// When the user was last back.
@@ -218,6 +222,10 @@ impl Watch {
                 self.refused = Some(now);
             }
             self.stopped_by = answer.screen;
+        } else if run.idle && run.for_an_app && !run.runs {
+            // As good as an Off of the user's, who asked for it.
+            self.begin_anew();
+            self.standing = Standing::Rest;
         } else if run.idle {
             match (self.standing, run.runs) {
                 (Standing::Runs, true) => {}
@@ -226,7 +234,8 @@ impl Watch {
                     self.standing = Standing::Runs;
                 }
                 (Standing::Runs, false) => {
-                    let put_out = (run.away || self.for_an_app) && !run.unplugged;
+                    let app_closed = self.for_an_app && !run.held_for_an_app;
+                    let put_out = (run.away || app_closed) && !run.unplugged;
                     self.standing = if put_out {
                         self.begin_anew();
                         Standing::Rest
@@ -248,7 +257,8 @@ impl Watch {
             self.refused = Some(now);
         }
         self.gave_up = run.launch_gave_up;
-        if run.runs {
+        // Within a turn the light that is on can be an app's no more, or not yet.
+        if run.runs && run.idle {
             self.for_an_app = run.for_an_app;
         }
         if self.standing == Standing::Rest {

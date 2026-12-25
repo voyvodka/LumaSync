@@ -358,11 +358,14 @@ mod native {
     use super::super::menu::tests::scene;
     use super::super::*;
     use super::{list, strip};
+    use crate::app_light::saved::AppLight;
     use crate::commands::lighting_mode::outputs::{
         apply_outputs_with, drop_local_output, lapse_strip_wait, tray_request, ApplyOutputsRequest,
         Gone, LightingOrigin,
     };
-    use crate::commands::lighting_mode::{calibration_for_tests, Rig, RigSetup, TEST_PORT};
+    use crate::commands::lighting_mode::{
+        app_closes, app_starts, calibration_for_tests, with_the_rule, Rig, RigSetup, TEST_PORT,
+    };
     use crate::commands::local_outputs::LocalOutputRegistry;
     use crate::commands::preview::PreviewSessionState;
     use crate::commands::shell_state::ShellStateStore;
@@ -667,15 +670,19 @@ mod native {
         assert_eq!(is(&[], 3), with);
     }
 
-    /// The rig's strip and Hue, with the menu over the real transaction and the real list.
-    fn over_a_rig(lights: Value) -> Rig {
-        let mut state = json!({ "ledStrips": [{
-            "id": "desk",
+    fn strip_on(id: &str, port: &str) -> Value {
+        json!({
+            "id": id,
             "enabled": true,
-            "transport": { "kind": "serial", "portName": TEST_PORT },
+            "transport": { "kind": "serial", "portName": port },
             "hardware": {},
             "layout": calibration_for_tests(),
-        }] });
+        })
+    }
+
+    /// The rig's strip and Hue, with the menu over the real transaction and the real list.
+    fn over_a_rig(lights: Value) -> Rig {
+        let mut state = json!({ "ledStrips": [strip_on("desk", TEST_PORT)] });
         state
             .as_object_mut()
             .unwrap()
@@ -841,6 +848,66 @@ mod native {
         assert_eq!(told, None, "the lock had put the lights out");
         let tray = rig.app.state::<Tray<MockRuntime>>();
         assert!(tray.desk().facts.view().sign.dot);
+    }
+
+    /// The strip in the hall is unplugged all the while, and nothing went out by itself.
+    #[test]
+    fn an_apps_end_and_the_lights_it_keeps_off_are_nobodys_trouble() {
+        let runs = "LumaSync · Solid Colour, 100%";
+        let line = Some(format!("{PULLED} · Go to Device"));
+        let rig = over_a_rig(json!({
+            "lastOutputTargets": ["usb"],
+            "ledStrips": [strip_on("desk", TEST_PORT), strip_on("hall", "COM99")],
+        }));
+        with_the_rule(&rig);
+
+        // Over lights the user has off. While the app's is on, what it lacks is said.
+        app_starts(&rig, &AppLight::Kind(LightingModeKind::Solid)).unwrap();
+        let lacks = format!("{runs} · for the open app\n{PULLED}");
+        assert_eq!(says_after(&rig, 11), (line.clone(), lacks, None));
+        app_closes(&rig);
+        assert_eq!(says_after(&rig, 11), is_well("Lights off"));
+
+        // Over a light of the user's, which the app puts out.
+        chooses(&rig, LightingModeKind::Solid);
+        let lacks = format!("{runs}\n{PULLED}");
+        assert_eq!(says_after(&rig, 11), (line.clone(), lacks, None));
+        app_starts(&rig, &AppLight::Kind(LightingModeKind::Off)).unwrap();
+        assert_eq!(says_after(&rig, 11), is_well("Lights off"));
+        app_closes(&rig);
+        assert_eq!(says_after(&rig, 11).2, None);
+        assert_eq!(rig.running().kind, LightingModeKind::Solid);
+    }
+
+    /// Its row in Settings says why. The user asked for no light just now, and none went out.
+    #[test]
+    fn a_light_that_does_not_start_for_an_app_is_not_said_here() {
+        let rig = over_a_rig(json!({ "lastOutputTargets": ["usb"] }));
+        with_the_rule(&rig);
+        port_is(&rig, false);
+        let solid = AppLight::Kind(LightingModeKind::Solid);
+        assert!(app_starts(&rig, &solid).is_err());
+        assert_eq!(says_after(&rig, 11), is_well("Lights off"));
+        app_closes(&rig);
+        assert_eq!(says_after(&rig, 11), is_well("Lights off"));
+    }
+
+    #[test]
+    fn an_apps_light_that_goes_with_its_strip_is_told_as_any_other() {
+        let rig = over_a_rig(json!({ "lastOutputTargets": ["usb"] }));
+        with_the_rule(&rig);
+        app_starts(&rig, &AppLight::Kind(LightingModeKind::Solid)).unwrap();
+        assert_eq!(says_after(&rig, 0).0, None);
+        port_is(&rig, false);
+        block_on(drop_local_output(&rig.handle(), Gone::Unplugged)).unwrap();
+        let (said, tooltip, told) = says_after(&rig, 11);
+        assert_eq!(said, Some(format!("{PULLED} · Go to Device")));
+        assert_eq!(tooltip, format!("LumaSync · {PULLED}"));
+        assert!(told.is_some());
+
+        // The app closes later, and nothing comes back for it.
+        app_closes(&rig);
+        assert_eq!(says_after(&rig, 11).0, said);
     }
 
     /// Nothing runs on the return then, so the return itself has to reach the tray.

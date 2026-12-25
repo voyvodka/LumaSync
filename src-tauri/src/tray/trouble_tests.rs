@@ -124,6 +124,10 @@ impl Tray {
         });
     }
 
+    fn app_runs(&mut self) {
+        self.heard(|run| (run.runs, run.for_an_app, run.held_for_an_app) = (true, true, true));
+    }
+
     fn turns_off(&mut self) {
         self.answers += 1;
         let answer = Answer {
@@ -562,14 +566,20 @@ fn the_last_of_several_that_goes_is_told() {
 #[test]
 fn an_end_that_was_meant_is_no_news() {
     type End = fn(&mut Tray);
-    let ends: [(&str, End); 4] = [
+    let ends: [(&str, End); 5] = [
         ("off", |tray| tray.turns_off()),
         ("away", |tray| {
             tray.heard(|run| (run.runs, run.away) = (false, true));
         }),
         ("the app closed", |tray| {
-            tray.heard(|run| run.for_an_app = true);
-            tray.heard(|run| run.runs = false);
+            tray.app_runs();
+            // The turn that ends it has let go of it, and it is still on.
+            tray.heard(|run| (run.idle, run.held_for_an_app) = (false, false));
+            tray.heard(|run| (run.idle, run.runs, run.for_an_app) = (true, false, false));
+        }),
+        ("an app keeps them off", |tray| {
+            tray.heard(|run| run.held_for_an_app = true);
+            tray.heard(|run| (run.runs, run.for_an_app) = (false, true));
         }),
         ("a choice that failed", |tray| tray.chooses(false, false)),
     ];
@@ -586,14 +596,38 @@ fn an_end_that_was_meant_is_no_news() {
         let failed = name == "a choice that failed";
         assert_eq!(tray.line().is_some(), failed, "{name}");
     }
+}
 
-    // An app's light that ends because its strip went is as sudden as any.
+/// With its strip, or on Hue alone with a Hue that did not come back: as sudden as any.
+#[test]
+fn an_apps_light_that_ends_by_itself_is_told() {
+    for gone in [strip(LightState::Unplugged), hue(LightState::Silent)] {
+        let unplugged = gone.state == LightState::Unplugged;
+        let mut tray = Tray::running(&[light(&gone.id, gone.brand.unwrap(), LightState::Lit)]);
+        tray.app_runs();
+        tray.after(MINUTE);
+        tray.lights_are(std::slice::from_ref(&gone));
+        tray.heard(|run| (run.runs, run.for_an_app, run.unplugged) = (false, false, unplugged));
+        // Then it is let go of.
+        tray.heard(|run| run.held_for_an_app = false);
+        tray.after(9 * SECOND);
+        assert_eq!(tray.messages, 0, "{}", gone.id);
+        tray.after(SECOND);
+        assert_eq!(tray.messages, 1, "{}", gone.id);
+        assert!(tray.dot());
+    }
+}
+
+/// What went before the app puts the lights out is nobody's news once it has.
+#[test]
+fn an_app_that_keeps_the_lights_off_clears_the_line() {
     let mut tray = Tray::running(&[strip(LightState::Lit)]);
-    tray.heard(|run| run.for_an_app = true);
     tray.lights_are(&[strip(LightState::Unplugged)]);
     tray.heard(|run| (run.runs, run.unplugged) = (false, true));
-    tray.after(10 * SECOND);
-    assert_eq!(tray.messages, 1);
+    tray.after(5 * SECOND);
+    tray.heard(|run| (run.for_an_app, run.held_for_an_app) = (true, true));
+    tray.after(MINUTE);
+    assert_eq!((tray.line(), tray.messages), (None, 0));
 }
 
 /// The lights stay on for a lock where the user has it so: whoever comes back to a dark room is told then, and not before.
