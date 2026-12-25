@@ -16,8 +16,8 @@ use super::app_light_life_tests::{
 use super::gone_output_tests::{away_changes, light_a_test, wait_until};
 use super::led_test_pattern::stop_led_test_pattern;
 use super::outputs::{
-    apply_outputs_with, restart_hue_with, tray_looks, AppLighting, ApplyOutputsRequest,
-    LightingOrigin, LightingOutcome,
+    apply_outputs_with, prepare_away, restart_hue_with, tray_looks, AppLighting,
+    ApplyOutputsRequest, AwayEdge, LightingOrigin, LightingOutcome,
 };
 use super::picture_press_tests::strip_is_dark;
 use super::snapshot::HueLeftOutReason;
@@ -154,6 +154,30 @@ fn a_lock_under_an_apps_light_over_off_hands_the_lights_back_too() {
             .all(|lights| *lights == HueLightsAfterStop::Restore),
         "{stops:?}"
     );
+}
+
+/// Between the mark that the user is away and the return's ticket nothing would say that the light comes
+/// back, and it would be lit as nobody's.
+#[test]
+fn an_apps_light_never_counts_as_ended_while_the_user_comes_back() {
+    let rig = rig();
+    off(&rig, &["usb"]);
+    starts(&rig, &scene("campfire")).unwrap();
+    away_changes(&rig, true);
+    rig.wait_for_rest();
+    let state = rig.state();
+    let outputs = &state.outputs;
+    let app = rig.handle();
+
+    let ended = std::thread::scope(|scope| {
+        let held = outputs.hold_the_return_for_tests();
+        scope.spawn(move || prepare_away(&app, AwayEdge::Return));
+        wait_until("the return never began", || !outputs.is_away_for_tests());
+        let ended = outputs.takes_off_for_an_end_for_tests();
+        drop(held);
+        ended
+    });
+    assert!(!ended);
 }
 
 fn wled() -> WledSinkConfig {

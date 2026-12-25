@@ -28,6 +28,18 @@ impl AwayTurn {
     }
 }
 
+#[cfg(test)]
+impl OutputsState {
+    /// The last thing a return writes. While this is held it has its ticket and gets no further.
+    pub(crate) fn hold_the_return_for_tests(&self) -> impl Drop + '_ {
+        locked(&self.returned_until)
+    }
+
+    pub(crate) fn is_away_for_tests(&self) -> bool {
+        locked(&self.away).is_some()
+    }
+}
+
 /// Records an away edge at once, on the thread that heard it, so a quick lock
 /// and unlock take their tickets in the order they happened; only the lights
 /// wait for a turn. `None` when there is nothing to do: the setting keeps the
@@ -79,15 +91,14 @@ pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Op
         }
         AwayEdge::Return => {
             // The mode only: an output unplugged while away stays out of it.
-            let back = locked(&outputs.away).take()?;
+            let (back, ticket) = outputs.admit_return()?;
             locked(&outputs.returned_until).replace(Instant::now() + RETURN_SINK_WAIT_WINDOW);
-            if back.launching {
-                let ticket = outputs.admit_mode(|intent| intent.launch(back.kind));
-                (ticket, TxKind::Boot)
+            let kind = if back.launching {
+                TxKind::Boot
             } else {
-                let ticket = outputs.admit_mode(|intent| intent.run(back.kind));
-                (ticket, TxKind::Away { resume: true })
-            }
+                TxKind::Away { resume: true }
+            };
+            (ticket, kind)
         }
     };
     Some(AwayTurn { ticket, kind })

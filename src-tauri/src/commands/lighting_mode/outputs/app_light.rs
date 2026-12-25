@@ -388,6 +388,11 @@ impl OutputsState {
 
 #[cfg(test)]
 impl OutputsState {
+    /// Whether an app's light over which the lights are off counts as ended.
+    pub(crate) fn takes_off_for_an_end_for_tests(&self) -> bool {
+        self.take_ended(LightingModeKind::Off).is_some()
+    }
+
     /// A request that has its ticket and has not reached the queue at the lights.
     pub(crate) fn request_on_its_way_for_tests(&self) -> u64 {
         let _intent = locked(&self.intent);

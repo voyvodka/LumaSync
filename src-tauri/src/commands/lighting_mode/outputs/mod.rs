@@ -685,9 +685,27 @@ impl OutputsState {
     fn admit_mode(&self, change: impl FnOnce(&mut LightingIntent)) -> u64 {
         let mut intent = locked(&self.intent);
         change(&mut intent);
+        self.issue_mode_ticket(&mut intent)
+    }
+
+    fn issue_mode_ticket(&self, intent: &mut LightingIntent) -> u64 {
         intent.mode_ticket = self.issue_ticket();
         intent.chosen_ticket = intent.mode_ticket;
         intent.mode_ticket
+    }
+
+    /// What was put out comes back. Under one lock with its ticket: in between, an app's light that is to
+    /// come back would count as ended.
+    fn admit_return(&self) -> Option<(PutOut, u64)> {
+        let mut intent = locked(&self.intent);
+        let back = locked(&self.away).take()?;
+        if back.launching {
+            intent.launch(back.kind);
+        } else {
+            intent.run(back.kind);
+        }
+        let ticket = self.issue_mode_ticket(&mut intent);
+        Some((back, ticket))
     }
 
     /// Lets a launch wait that has its answer write the intent, unless someone has said what should
