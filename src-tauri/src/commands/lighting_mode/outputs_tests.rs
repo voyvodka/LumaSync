@@ -42,7 +42,7 @@ use super::{
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::test_helpers::dummy_active_stream_context;
 use crate::commands::hue::state_store::{
-    HueActiveOutputContext, HueRuntimeStateStore, HueRuntimeTriggerSource,
+    HueActiveOutputContext, HueActiveStreamContext, HueRuntimeStateStore, HueRuntimeTriggerSource,
 };
 use crate::commands::led_output::{
     encode_packet_for_output, ColorCorrectionConfig, EncoderPlan, FirmwareProfile, LedChipType,
@@ -3557,6 +3557,41 @@ fn a_light_moved_while_lit_stays_moved_when_the_saved_area_is_gone() {
 
     rig.seed(json!({ "lastHueAreaId": null }));
     assert_eq!(placed(), Some(0.8));
+}
+
+/// A test or a scene gives the lights back outside the transaction, so it asks the stream for its
+/// area itself.
+#[test]
+fn a_test_or_a_scene_ends_with_the_lights_where_the_room_has_them_when_the_saved_area_is_gone() {
+    let rig = Rig::new(RigSetup::default());
+    rig.seed(json!({ "roomMap": { "hueChannels": [{ "channelIndex": 0, "channelId": 0, "entertainmentAreaId": "area-1", "x": 0.8, "y": 0, "z": 0 }], "zones": [] } }));
+    running(&rig, ambilight(1.0), &[Hue]);
+    let handle = rig.handle();
+    handle
+        .state::<HueRuntimeStateStore>()
+        .runtime
+        .lock()
+        .unwrap()
+        .set_active_stream(Some(HueActiveStreamContext {
+            area_id: "area-1".to_string(),
+            ..dummy_active_stream_context()
+        }));
+    rig.seed(json!({ "lastHueAreaId": null }));
+    let placed = || {
+        let room = rig.running().room_geometry;
+        room.map(|room| room.hue_placements()[0].position_x)
+    };
+
+    start_test_on_hue(&rig);
+    assert_eq!(placed(), None, "setup: a test pattern has no room");
+    block_on(stop_led_test_pattern(rig.handle())).unwrap();
+    assert_eq!(placed(), Some(0.8), "after the test");
+
+    block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+    assert_eq!(placed(), Some(0.8), "in the scene");
+    stop_scene_lighting(&rig.handle()).unwrap();
+    assert!(rig.state().runtime.lock().unwrap().preview.scene.is_none());
+    assert_eq!(placed(), Some(0.8), "after the scene");
 }
 
 #[test]
