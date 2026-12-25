@@ -15,7 +15,7 @@ import {
   useLightingControlState,
   type LightingControlActions,
 } from "@/features/mode/state/lightingControl";
-import { useLeaveGuardRegistrar, useNavigationActions, useNavigationState } from "@/features/shell/navigationStore";
+import { useLeaveGuardRegistrar, useNavigationActions, useNavigationState, type NavigationActions } from "@/features/shell/navigationStore";
 import { useHueShellStatus } from "@/features/hue/state/hueShellStatus";
 import { useLights } from "@/features/lights/state/lights";
 import { useSetupGuideActions, type SetupGuideActions } from "@/features/onboarding/state/setupGuideControl";
@@ -57,6 +57,7 @@ export const env = {
   pushHealth: null as ((health: RuntimeHealth) => void) | null,
   lastLayoutProps: {} as Record<string, unknown>,
   lastLightingActions: null as LightingControlActions | null,
+  navigation: null as NavigationActions | null,
   /** What Settings → Help reaches to bring the first-run guide back. */
   setupGuide: null as SetupGuideActions | null,
   /** Renders of the memoised layout itself: App handing it new props. */
@@ -241,9 +242,11 @@ function LayoutProbe() {
   const navigationActions = useNavigationActions();
   const registerLeaveGuard = useLeaveGuardRegistrar();
   env.lastLightingActions = actions;
+  env.navigation = navigationActions;
   env.setupGuide = useSetupGuideActions();
   return (
-    <div>
+    // The full window's panel; its id is the title bar's `SECTION_PANEL_ID`.
+    <div id={uiMode === "full" ? "lm-section-panel" : undefined} tabIndex={-1}>
       <p data-testid="active-mode">{lighting.lightingMode.kind}</p>
       <p data-testid="active-section">{activeSection}</p>
       <p data-testid="ui-mode">{uiMode}</p>
@@ -546,6 +549,7 @@ export function resetAppHarness(): void {
   env.lastLayoutProps = {};
   env.lastLightingActions = null;
   env.setupGuide = null;
+  env.navigation = null;
   env.layoutRenders = 0;
   env.layoutProbeRenders = 0;
   env.appRenders = 0;

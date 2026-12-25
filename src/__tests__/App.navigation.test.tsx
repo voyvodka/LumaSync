@@ -179,6 +179,25 @@ describe("App navigation", () => {
       expect(screen.getByTestId("ui-mode-toggle")).toHaveAccessibleName("settings:nav.switchToCompact");
     });
 
+    // The link went with compact: the first Tab landed on nothing, and nobody heard which page opened.
+    it("puts focus on the page it opened, and leaves it where a press in the full window had it", async () => {
+      const user = userEvent.setup();
+      loadShellStateMock.mockResolvedValue(COMPACT);
+      render(<App />);
+      await bootDone();
+      act(() => (document.activeElement as HTMLElement | null)?.blur());
+
+      await act(async () => {
+        void env.navigation?.goToSection("devices", "hue");
+      });
+      await waitFor(() => expect(mode()).toBe("full"));
+      await waitFor(() => expect(document.getElementById("lm-section-panel")).toHaveFocus());
+
+      await user.click(screen.getByTestId("section-tab-system"));
+      await waitFor(() => expect(screen.getByTestId("active-section")).toHaveTextContent("system"));
+      expect(screen.getByTestId("section-tab-system")).toHaveFocus();
+    });
+
     it("is none in the full window the user chose, whose page is kept for the next time", async () => {
       const user = userEvent.setup();
       loadShellStateMock.mockResolvedValue({ ...COMPACT, uiMode: "full" });

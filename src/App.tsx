@@ -10,7 +10,7 @@
 import { useState, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { SettingsLayout } from "./features/settings/SettingsLayout";
-import { TitleBar } from "./features/shell/TitleBar";
+import { SECTION_PANEL_ID, TitleBar } from "./features/shell/TitleBar";
 import { useTrayIntegration, type TrayOutput } from "./features/shell/useTrayIntegration";
 import { useTrayFailureNotification } from "./features/shell/useTrayFailureNotification";
 import { useShellBootstrap } from "./features/shell/useShellBootstrap";
@@ -145,6 +145,13 @@ function leaveThen(navigation: NavigationStore, move: () => Promise<void>): Prom
 }
 
 function Shell() {
+/** Focus goes to the page a link in compact opened, unless something took it: a screen reader then says where it is. */
+function focusOpenedPage(): void {
+  const focused = document.activeElement;
+  if (focused !== null && focused !== document.body) return;
+  document.getElementById(SECTION_PANEL_ID)?.focus({ preventScroll: true });
+}
+
   const { t } = useTranslation();
   // Slices only: a download's progress re-renders the modal, not the shell.
   const updaterStatus = useUpdaterState(selectUpdaterStatus);
@@ -288,34 +295,41 @@ function Shell() {
   }
   if (hueSessionActive) trayOutputs.push("hue");
 
-  const runSectionChange = useCallback(async (sectionId: SectionId, deviceCategory?: DeviceCategory) => {
+  // The page is set by now. The link that asked for it goes with compact, and focus with it.
+  const openFullPage = useCallback(async () => {
+    const fromCompact = navigation.get().uiMode === "compact";
+    await switchUIMode("full", { errand: true });
+    if (fromCompact) focusOpenedPage();
+  }, [navigation, switchUIMode]);
+
+  const runSectionChange = useCallback(async (sectionId: SectionId, deviceCategory?: DeviceCategory, stripId?: string) => {
     // Only a notice names a category; every other way in keeps the one open.
     // Set before the switch so the full layout mounts on the target section;
     // CompactLayout ignores it meanwhile.
-    navigation.openSection(sectionId, deviceCategory);
+    navigation.openSection(sectionId, deviceCategory, stripId);
     // CompactLayout ignores `activeSection`, so a deep-link from the banner, a
     // CTA or the tray would set it silently and leave the user staring at the
     // LIGHTS panel. Switch to full first, or the click appears to do nothing: an errand, since
     // only the window button chooses the full window for good.
     if (sectionId !== SECTION_IDS.LIGHTS) {
-      await switchUIMode("full", { errand: true });
+      await openFullPage();
     }
     try {
       await saveShellState({ lastSection: sectionId });
     } catch (err) {
       console.error("[LumaSync] saveShellState(lastSection) failed:", err);
     }
-  }, [navigation, switchUIMode]);
+  }, [navigation, openFullPage]);
 
   // Every way off the open screen asks its leave guard first — LED Setup holds
   // an unsaved draft that would otherwise unmount without a word.
-  const handleSectionChange = useCallback((sectionId: SectionId, deviceCategory?: DeviceCategory) => {
+  const handleSectionChange = useCallback((sectionId: SectionId, deviceCategory?: DeviceCategory, stripId?: string) => {
     // A modal dialog owns the window; a move from anywhere waits until it closes.
     if (isModalOpen()) return Promise.resolve();
     const current = navigation.get();
     // The same section with LED Setup open still leaves LED Setup, and its unsaved draft asks first.
-    if (sectionId === current.activeSection && current.ledSetup === null) return runSectionChange(sectionId, deviceCategory);
-    return leaveThen(navigation, () => runSectionChange(sectionId, deviceCategory));
+    if (sectionId === current.activeSection && current.ledSetup === null) return runSectionChange(sectionId, deviceCategory, stripId);
+    return leaveThen(navigation, () => runSectionChange(sectionId, deviceCategory, stripId));
   }, [navigation, runSectionChange]);
 
   // LED Setup is a step inside Devices: a strip's layout, opened over its page.
@@ -323,14 +337,14 @@ function Shell() {
     if (isModalOpen()) return Promise.resolve();
     return leaveThen(navigation, async () => {
       navigation.openLedSetup(stripId);
-      await switchUIMode("full", { errand: true });
+      await openFullPage();
       try {
         await saveShellState({ lastSection: SECTION_IDS.DEVICES });
       } catch (err) {
         console.error("[LumaSync] saveShellState(lastSection) failed:", err);
       }
     });
-  }, [navigation, switchUIMode]);
+  }, [navigation, openFullPage]);
   openLedSetupRef.current = handleOpenLedSetup;
   const handleCloseLedSetup = useCallback(() => {
     navigation.requestLeave(() => navigation.closeLedSetup());

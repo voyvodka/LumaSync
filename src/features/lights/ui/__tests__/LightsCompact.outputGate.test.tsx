@@ -98,7 +98,7 @@ describe("LightsCompact output gate", () => {
     expect(screen.getByText("lights:stage.noLeds")).toBeInTheDocument();
     expect(screen.queryByTestId("stage-turn-on")).toBeNull();
     screen.getByTestId("stage-set-up-leds").click();
-    expect(openLedSetup).toHaveBeenCalled();
+    expect(openLedSetup).toHaveBeenCalledWith("strip-1");
   });
 
   // "No lights connected yet · Add a light", to someone whose only strip was pulled out.
@@ -119,7 +119,7 @@ describe("LightsCompact output gate", () => {
     expect(screen.getByText("lights:stage.trouble")).toBeInTheDocument();
     expect(screen.queryByTestId("stage-add-light")).toBeNull();
     screen.getByTestId("stage-open-light").click();
-    expect(navigationActions.goToSection).toHaveBeenCalledWith("devices", "strips");
+    expect(navigationActions.goToSection).toHaveBeenCalledWith("devices", "strips", "strip-1");
     unmount();
 
     await show("notSetUp");

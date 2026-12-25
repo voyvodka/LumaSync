@@ -16,6 +16,8 @@ export interface NavigationState {
    * rail owns the choice; this copy lets the shell tell which screen is up.
    */
   visibleDeviceCategory: DeviceCategory | null;
+  /** The saved strip whose page that is; `null` on any other. */
+  visibleStripId: string | null;
   /**
    * LED Setup, open over Devices on a strip; `null` while it is not. A `null` strip is the one a
    * layout with no strip named applies to — the driven strip, or the first one to be made.
@@ -32,13 +34,13 @@ export type LeaveGuard = (proceed: () => void) => boolean;
 export interface NavigationStore extends Store<NavigationState> {
   /** Every way in except a notice keeps the Devices category that is open. */
   setActiveSection: (sectionId: SectionId) => void;
-  /** Section and category in one write, so no render sees one without the other. */
-  openSection: (sectionId: SectionId, deviceCategory?: DeviceCategory) => void;
+  /** Section and category in one write, so no render sees one without the other. `stripId` names one strip of the category. */
+  openSection: (sectionId: SectionId, deviceCategory?: DeviceCategory, stripId?: string) => void;
   /** Devices with LED Setup open on `stripId`, in one write. */
   openLedSetup: (stripId: string | null) => void;
   closeLedSetup: () => void;
   setUIMode: (uiMode: UIMode) => void;
-  setVisibleDeviceCategory: (category: DeviceCategory | null) => void;
+  setVisibleDeviceCategory: (category: DeviceCategory | null, stripId?: string) => void;
   /** One guard at a time — the mounted screen with unsaved work. `null` clears it. */
   setLeaveGuard: (guard: LeaveGuard | null) => void;
   /** Runs `proceed` now, or hands it to the registered guard to hold. */
@@ -51,6 +53,7 @@ export function createNavigationStore(): NavigationStore {
     activeSection: SECTION_IDS.LIGHTS,
     deviceCategoryRequest: null,
     visibleDeviceCategory: null,
+    visibleStripId: null,
     ledSetup: null,
   });
   // Not state: nothing renders from it, and a render must not be able to see
@@ -67,12 +70,12 @@ export function createNavigationStore(): NavigationStore {
     ...store,
     // Any other way to a section leaves LED Setup: it is a step inside Devices, not a place to return to.
     setActiveSection: (activeSection) => patch({ activeSection, ledSetup: null }),
-    openSection: (activeSection, deviceCategory) =>
+    openSection: (activeSection, deviceCategory, stripId) =>
       patch({
         activeSection,
         ledSetup: null,
         deviceCategoryRequest:
-          deviceCategory === undefined ? null : { category: deviceCategory, nonce: Date.now() },
+          deviceCategory === undefined ? null : { category: deviceCategory, nonce: Date.now(), stripId },
       }),
     openLedSetup: (stripId) => {
       const open = store.get().ledSetup;
@@ -85,7 +88,7 @@ export function createNavigationStore(): NavigationStore {
     },
     closeLedSetup: () => patch({ ledSetup: null }),
     setUIMode: (uiMode) => patch({ uiMode }),
-    setVisibleDeviceCategory: (visibleDeviceCategory) => patch({ visibleDeviceCategory }),
+    setVisibleDeviceCategory: (visibleDeviceCategory, stripId) => patch({ visibleDeviceCategory, visibleStripId: stripId ?? null }),
     setLeaveGuard: (guard) => {
       leaveGuard = guard;
     },
@@ -101,7 +104,7 @@ export interface NavigationActions {
    * The one way to another section. Leaves compact for anything but Lights,
    * since compact never shows `activeSection`, and persists the choice.
    */
-  goToSection: (sectionId: SectionId, deviceCategory?: DeviceCategory) => Promise<void>;
+  goToSection: (sectionId: SectionId, deviceCategory?: DeviceCategory, stripId?: string) => Promise<void>;
   /** LED Setup on a strip, over Devices; `null` for the strip a layout with no strip named applies to. */
   openLedSetup: (stripId: string | null) => Promise<void>;
   /** Back from LED Setup to the strip's page, through its leave guard. */

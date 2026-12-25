@@ -69,8 +69,8 @@ export interface DevicesPageProps {
   onRestartHueOutput: () => Promise<LightingOutputsStatusCode | null>;
   /** Opens a category from outside, e.g. a notice's "Devices" action for Hue. */
   categoryRequest?: DeviceCategoryRequest | null;
-  /** The category on view, and `null` on unmount; the shell's notices defer to it. */
-  onVisibleCategoryChange?: (category: DeviceCategory | null) => void;
+  /** The category on view and the strip whose page it is, and `null` on unmount; the shell's notices defer to it. */
+  onVisibleCategoryChange?: (category: DeviceCategory | null, stripId?: string) => void;
   /** A bridge is paired and Hue is streaming: the bridge row's dot. */
   hueActive?: boolean;
 }
@@ -120,13 +120,17 @@ export function DevicesPage({
   // -------------------------------------------------------------------------
   // Remembered for the session, so a return opens on the rows it left instead of filling them in.
   const [strips, setStrips] = useSessionState<LedStrip[] | null>("devices.strips", null);
+  // Until this visit has read them they are the last visit's, and may miss a strip saved since.
+  const [stripsRead, setStripsRead] = useState(false);
   useEffect(() => {
     let cancelled = false;
     const read = () => {
       shellStore
         .load()
         .then((state) => {
-          if (!cancelled) setStrips(stripsOf(state));
+          if (cancelled) return;
+          setStrips(stripsOf(state));
+          setStripsRead(true);
         })
         .catch((error: unknown) => {
           console.error("[LumaSync] Devices: reading the strips failed:", error);
@@ -164,9 +168,11 @@ export function DevicesPage({
   // A deep link wins once; after that the row the user last chose stays, until a restart.
   const [storedEntry, setStoredEntry] = useSessionState<string | null>("devices.entry", null);
   const [handledRequest, setHandledRequest] = useSessionState<number | null>("devices.handledRequest", null);
-  if (entries !== null && categoryRequest !== null && categoryRequest.nonce !== handledRequest) {
+  const named = categoryRequest?.stripId;
+  const namedKnown = stripsRead || named === undefined || strips?.some((strip) => strip.id === named);
+  if (entries !== null && categoryRequest !== null && categoryRequest.nonce !== handledRequest && namedKnown) {
     setHandledRequest(categoryRequest.nonce);
-    setStoredEntry(entryForCategory(entries, categoryRequest.category));
+    setStoredEntry(entryForCategory(entries, categoryRequest.category, named));
   }
   // A row that went away (a port unplugged, a strip forgotten) falls back to the first strip; a
   // found bridge that was just paired is the Hue row now.
@@ -200,9 +206,11 @@ export function DevicesPage({
   };
 
   // Layout effects, so a notice this page already shows is gone before paint.
+  const activeStripId = activeEntry?.kind === "strip" ? activeEntry.strip.id : null;
   useLayoutEffect(() => {
-    onVisibleCategoryChange?.(activeCategory);
-  }, [activeCategory, onVisibleCategoryChange]);
+    if (activeStripId === null) onVisibleCategoryChange?.(activeCategory);
+    else onVisibleCategoryChange?.(activeCategory, activeStripId);
+  }, [activeCategory, activeStripId, onVisibleCategoryChange]);
   useLayoutEffect(() => () => onVisibleCategoryChange?.(null), [onVisibleCategoryChange]);
 
   // One scroller serves every row's page — they only toggle `hidden` — so the
@@ -243,8 +251,10 @@ export function DevicesPage({
       : ledSetup.stripId === null
         ? (primaryStrip(strips) ?? null)
         : (strips.find((strip) => strip.id === ledSetup.stripId) ?? null);
-  // Forgotten while open: not the "no strip yet" of a first layout, which would lay out another one.
-  const editedGone = ledSetup !== null && ledSetup.stripId !== null && strips !== null && editedStrip === null;
+  // Not the "no strip yet" of a first layout, which would lay out another one: forgotten while open, or
+  // saved since the last visit and not read yet.
+  const editedMissing = ledSetup !== null && ledSetup.stripId !== null && strips !== null && editedStrip === null;
+  const editedGone = editedMissing && stripsRead;
   useEffect(() => {
     if (editedGone) onLedSetupStripGone?.();
   }, [editedGone, onLedSetupStripGone]);
@@ -259,7 +269,7 @@ export function DevicesPage({
     setReturnedTo(null);
   }
   const editor =
-    ledSetup !== null && strips !== null && renderLedSetup && !editedGone
+    ledSetup !== null && strips !== null && renderLedSetup && !editedMissing
       ? renderLedSetup({
           strip: editedStrip,
           name: editedEntry?.kind === "strip" ? stripName(editedEntry, t) : t("settings:nav.sections.devices"),

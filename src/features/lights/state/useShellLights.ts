@@ -12,7 +12,7 @@ import type { HueLeftOutReason } from "@/shared/contracts/lighting";
 import { USB_HELD_OUT_REASON, type UsbHeldOutReason } from "@/shared/contracts/lightingRuntime";
 import type { LedStrip } from "@/shared/contracts/strips";
 
-import { lightsOf, type Light } from "../model/lights";
+import { UNSAVED_STRIP_ID, lightsOf, type Light } from "../model/lights";
 import { sameLights } from "./lights";
 
 export interface ShellLightsInput {
@@ -69,7 +69,7 @@ export function useShellLights(input: ShellLightsInput): readonly Light[] {
   const next = lightsOf({
     strips: [
       {
-        id: strip?.id ?? "strip",
+        id: strip?.id ?? UNSAVED_STRIP_ID,
         name: strip?.name ?? null,
         transport: strip?.transport?.kind ?? null,
         settled,

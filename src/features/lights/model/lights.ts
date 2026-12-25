@@ -20,6 +20,7 @@ export type LightKind = "usb" | "wled" | "hue";
 
 /** One light the user has: a strip, a WLED device, a Hue area. Every reader takes a list of any length. */
 export interface Light {
+  /** A strip's is its saved strip's; see `savedStripId`. */
   id: string;
   kind: LightKind;
   /** The user's own name for it; without one it is named after its kind. */
@@ -73,6 +74,14 @@ export function lightsOf({ strips, hue }: LightFacts): Light[] {
       };
     }),
   ];
+}
+
+/** A connected strip nobody saved yet: its first layout saves it, and gives it an id. */
+export const UNSAVED_STRIP_ID = "strip";
+
+/** The saved strip this light is, which Devices and LED Setup open it by; `null` for one without, and for Hue. */
+export function savedStripId(light: Pick<Light, "id" | "kind">): string | null {
+  return light.kind === "hue" || light.id === UNSAVED_STRIP_ID ? null : light.id;
 }
 
 const KIND_NAME = {
