@@ -1,0 +1,392 @@
+//! A serial port for a kit. Opened only through the kit's own USB ids, and never one that belongs to a
+//! strip: docs/architecture/light-host.md, "Who owns a port".
+
+use std::io::{Read, Write};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use lights::driver::{Card, Outcome, Request, Seek, Trouble, Usb, UsbDevice};
+use serialport::{SerialPortInfo, SerialPortType, UsbPortInfo};
+
+use tauri::{AppHandle, Manager, Runtime};
+
+use super::slot::Slot;
+use super::way::{Parts, Secret, Turns, Way};
+use crate::commands::device_connection::{is_macos_tty_path, BOOTLOADER_SETTLE_DELAY_MS};
+use crate::commands::local_outputs::LocalOutputRegistry;
+use crate::commands::local_reconnect;
+use crate::commands::port_gate::PortHold;
+
+/// A strip has the port, or another program. For the log.
+const TAKEN: i64 = -1;
+/// A board that stopped reading holds its own light's thread this long.
+const WRITE: Duration = Duration::from_secs(2);
+/// How often a cable is asked whether something came, and after how many looks without anything the
+/// line is quiet.
+const LOOK: Duration = Duration::from_millis(5);
+const QUIET_LOOKS: u32 = 3;
+
+/// The system's ports, behind a seam.
+pub(super) trait Ports: Send + Sync {
+    fn listed(&self) -> serialport::Result<Vec<SerialPortInfo>>;
+    fn open(&self, port: &str, baud: u32, dtr: bool) -> serialport::Result<Box<dyn Cable>>;
+}
+
+pub(super) trait Cable: Send {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<()>;
+    /// Returns once everything written has left.
+    fn drain(&mut self);
+    /// The end that listens. The port stays open until that is dropped too.
+    fn ear(&mut self) -> std::io::Result<Box<dyn CableEar>>;
+}
+
+pub(super) trait CableEar: Send {
+    /// What is there already; `0` without a wait. A read that waits would hold up the writes on Windows.
+    fn read_now(&mut self, bytes: &mut [u8]) -> std::io::Result<usize>;
+}
+
+struct SystemPorts;
+
+struct SystemCable(Box<dyn serialport::SerialPort>);
+
+impl Ports for SystemPorts {
+    fn listed(&self) -> serialport::Result<Vec<SerialPortInfo>> {
+        serialport::available_ports()
+    }
+
+    fn open(&self, port: &str, baud: u32, dtr: bool) -> serialport::Result<Box<dyn Cable>> {
+        let port = serialport::new(port, baud)
+            .timeout(WRITE)
+            .dtr_on_open(dtr)
+            .open()?;
+        Ok(Box::new(SystemCable(port)))
+    }
+}
+
+impl Cable for SystemCable {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        self.0.write_all(bytes)
+    }
+
+    fn drain(&mut self) {
+        if let Err(error) = self.0.flush() {
+            log::debug!("[lights] a cable was not drained: {error}");
+        }
+    }
+
+    fn ear(&mut self) -> std::io::Result<Box<dyn CableEar>> {
+        let port = self.0.try_clone().map_err(std::io::Error::from)?;
+        Ok(Box::new(SystemCable(port)))
+    }
+}
+
+impl CableEar for SystemCable {
+    fn read_now(&mut self, bytes: &mut [u8]) -> std::io::Result<usize> {
+        let waiting = self.0.bytes_to_read().map_err(std::io::Error::from)?;
+        let length = bytes.len().min(waiting as usize);
+        if length == 0 {
+            return Ok(0);
+        }
+        self.0.read(&mut bytes[..length])
+    }
+}
+
+/// Whether a strip has this port, or had it and is only unplugged.
+pub(crate) type IsAStrips = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
+/// The strips of the app: every port that is connected, whether its row was saved or not, and every
+/// one a row names. The strips' writer says for itself what it has open, by its `PortHold`.
+pub(crate) fn strips_of<R: Runtime>(app: &AppHandle<R>) -> IsAStrips {
+    let app = app.clone();
+    Arc::new(move |port| {
+        let registry = app.state::<LocalOutputRegistry>();
+        let is_connected = registry
+            .connected_serial_ports()
+            .iter()
+            .any(|on| on == port);
+        is_connected || local_reconnect::is_saved(&app, port)
+    })
+}
+
+pub(crate) struct Cables {
+    ports: Box<dyn Ports>,
+    is_a_strips: IsAStrips,
+    settle: Duration,
+}
+
+impl Cables {
+    pub(crate) fn new(is_a_strips: IsAStrips) -> Self {
+        Self {
+            ports: Box::new(SystemPorts),
+            is_a_strips,
+            settle: Duration::from_millis(BOOTLOADER_SETTLE_DELAY_MS),
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn over(ports: Box<dyn Ports>, is_a_strips: IsAStrips) -> Self {
+        Self {
+            ports,
+            is_a_strips,
+            settle: Duration::ZERO,
+        }
+    }
+
+    pub(super) fn open(
+        &self,
+        card: &'static Card,
+        port: &str,
+        baud: u32,
+        slot: &Arc<Slot>,
+    ) -> Outcome<Box<dyn Way>> {
+        let listed = self.ports.listed().map_err(|error| {
+            log::warn!("[lights] the ports could not be listed: {error}");
+            Trouble::Silent
+        })?;
+        let (usb, id) = admitted(&listed, port, card)?;
+        // First the hold and then the question, so that a strip that connects meanwhile either finds
+        // the hold or is found here.
+        let hold = PortHold::for_a_kit(port).ok_or(Trouble::Refused(TAKEN))?;
+        if (self.is_a_strips)(port) {
+            log::info!(
+                "[lights] {port} belongs to a strip; {} leaves it",
+                card.brand
+            );
+            return Err(Trouble::Refused(TAKEN));
+        }
+        let cable = self
+            .ports
+            .open(port, baud, id.dtr)
+            .map_err(|error| self.why_not(port, &error))?;
+        log::info!("[lights] {port} is open for {} at {baud} baud", card.brand);
+        let parts = Parts::of(None, vec![]);
+        parts.joins(slot);
+        Ok(Box::new(CableWay {
+            cable: Some(cable),
+            ear: None,
+            slot: Arc::clone(slot),
+            turns: Turns::new(card.apart, true),
+            parts,
+            usb,
+            settle: self.settle,
+            _hold: hold,
+        }))
+    }
+
+    /// The system says "no device" for a port that is gone and for one that another program has.
+    fn why_not(&self, port: &str, error: &serialport::Error) -> Trouble {
+        log::warn!("[lights] {port} did not open: {error}");
+        let listed = self.ports.listed();
+        let is_there = listed.map_or(true, |ports| ports.iter().any(|on| on.port_name == port));
+        if is_there {
+            Trouble::Refused(TAKEN)
+        } else {
+            Trouble::Gone
+        }
+    }
+}
+
+/// A brand opens a port only through its own ids: the same chip is in things that are no light.
+fn admitted(
+    listed: &[SerialPortInfo],
+    port: &str,
+    card: &Card,
+) -> Outcome<(UsbDevice, &'static Usb)> {
+    let Seek::Serial(ids) = card.seek else {
+        return Err(Trouble::Unsupported);
+    };
+    let found = listed.iter().find(|on| on.port_name == port);
+    let found = found.ok_or(Trouble::Gone)?;
+    let SerialPortType::UsbPort(info) = &found.port_type else {
+        return Err(Trouble::Unsupported);
+    };
+    if is_macos_tty_path(port) {
+        return Err(Trouble::Unsupported);
+    }
+    let is_it = |id: &&Usb| {
+        (id.vid, id.pid) == (info.vid, info.pid)
+            && id.product.is_none_or(|name| own_name(info) == Some(name))
+    };
+    let id = ids.iter().find(is_it).ok_or(Trouble::Unsupported)?;
+    let usb = UsbDevice {
+        vid: info.vid,
+        pid: info.pid,
+        serial: info.serial_number.clone(),
+    };
+    Ok((usb, id))
+}
+
+/// The name the device gives itself. Windows' listing has the driver's name for the port in its place,
+/// so there a brand that asks for one opens nothing.
+fn own_name(info: &UsbPortInfo) -> Option<&str> {
+    if cfg!(target_os = "windows") {
+        None
+    } else {
+        info.product.as_deref()
+    }
+}
+
+struct CableWay {
+    /// Gone once the way is dropped, before the hold is.
+    cable: Option<Box<dyn Cable>>,
+    ear: Option<Listener>,
+    slot: Arc<Slot>,
+    turns: Arc<Turns>,
+    parts: Arc<Parts>,
+    usb: UsbDevice,
+    settle: Duration,
+    /// Last: the port is another's once both its ends are closed.
+    _hold: PortHold,
+}
+
+impl Drop for CableWay {
+    fn drop(&mut self) {
+        self.ear = None;
+        self.cable = None;
+    }
+}
+
+impl Way for CableWay {
+    fn turns(&self) -> &Arc<Turns> {
+        &self.turns
+    }
+
+    fn parts(&self) -> &Arc<Parts> {
+        &self.parts
+    }
+
+    fn send(&mut self, bytes: &[u8], _: Option<u16>) -> Outcome<()> {
+        let cable = self.cable.as_mut().ok_or(Trouble::Gone)?;
+        cable.write(bytes).map_err(|error| {
+            log::warn!("[lights] a write to a cable failed: {error}");
+            if error.kind() == std::io::ErrorKind::TimedOut {
+                Trouble::TimedOut
+            } else {
+                Trouble::Gone
+            }
+        })
+    }
+
+    /// No kit has another port.
+    fn ask(&mut self, _: &Request, _: Option<&Secret>, question: u64) {
+        self.slot.answers(question, Err(Trouble::Unsupported));
+    }
+
+    fn listens(&mut self, on: bool) {
+        if self.ear.is_none() && on {
+            let ear = self.cable.as_mut().map(|cable| cable.ear());
+            self.ear = ear.and_then(|ear| {
+                ear.and_then(|ear| Listener::over(ear, &self.slot))
+                    .inspect_err(|error| log::warn!("[lights] a cable is not heard: {error}"))
+                    .ok()
+            });
+        }
+        if let Some(ear) = &self.ear {
+            ear.tell(if on { Hears::Yes } else { Hears::No });
+        }
+    }
+
+    fn usb(&self) -> Option<UsbDevice> {
+        Some(self.usb.clone())
+    }
+
+    fn settles(&self) -> Duration {
+        self.settle
+    }
+
+    fn drains(&mut self) {
+        if let Some(cable) = &mut self.cable {
+            cable.drain();
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Hears {
+    Yes,
+    No,
+    Over,
+}
+
+type Told = Arc<(Mutex<Hears>, Condvar)>;
+
+/// The thread that collects what comes over a cable, asleep while nothing is expected.
+struct Listener {
+    told: Told,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Listener {
+    fn over(ear: Box<dyn CableEar>, slot: &Arc<Slot>) -> std::io::Result<Self> {
+        let told: Told = Arc::new((Mutex::new(Hears::No), Condvar::new()));
+        let (tells, slot) = (Arc::clone(&told), Arc::clone(slot));
+        let thread = std::thread::Builder::new()
+            .name("lumasync-lights-cable".into())
+            .spawn(move || listen(ear, &tells, &slot))?;
+        Ok(Self {
+            told,
+            thread: Some(thread),
+        })
+    }
+
+    fn tell(&self, hears: Hears) {
+        let (told, moved) = &*self.told;
+        *told.lock().unwrap_or_else(PoisonError::into_inner) = hears;
+        moved.notify_all();
+    }
+}
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        self.tell(Hears::Over);
+        // It never waits for the cable, so this is short.
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+fn listen(mut ear: Box<dyn CableEar>, (told, moved): &(Mutex<Hears>, Condvar), slot: &Slot) {
+    let mut heard = Vec::new();
+    let mut quiet = 0;
+    let mut bytes = [0; 1024];
+    loop {
+        {
+            let told = told.lock().unwrap_or_else(PoisonError::into_inner);
+            let told = moved
+                .wait_while(told, |told| *told == Hears::No)
+                .unwrap_or_else(PoisonError::into_inner);
+            if *told == Hears::Over {
+                return;
+            }
+        }
+        match ear.read_now(&mut bytes) {
+            Ok(0) if heard.is_empty() => {}
+            Ok(0) => {
+                quiet += 1;
+                if quiet >= QUIET_LOOKS {
+                    slot.hear(std::mem::take(&mut heard));
+                }
+            }
+            Ok(length) => {
+                quiet = 0;
+                heard.extend_from_slice(&bytes[..length]);
+                // A board that never pauses is cut somewhere.
+                if heard.len() >= lights::driver::LONGEST_ANSWER {
+                    slot.hear(std::mem::take(&mut heard));
+                }
+                continue;
+            }
+            Err(error) => {
+                log::debug!("[lights] a cable stopped being heard: {error}");
+                slot.broke(Trouble::Gone);
+                return;
+            }
+        }
+        std::thread::sleep(LOOK);
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,7 +1,8 @@
 # Light brands
 
 The crate `src-tauri/crates/lights`: one driver per brand, the machinery they share, and the checks
-each has to pass. **The app drives no light with it yet.** USB strips, WLED and Hue still run through the code
+each has to pass. The app's side of it, the threads and the connections, is
+[`light-host.md`](../light-host.md). **The app drives no light with it yet.** USB strips, WLED and Hue still run through the code
 described in [`device-output.md`](../device-output.md) and [`hue.md`](../hue.md). Three things those take
 from here already, so that they exist once: the rounding (`src/rounding.rs`), what a cable and a board need
 for a frame, and the USB ids a serial port may have (`BOARDS`).
@@ -32,7 +33,8 @@ drivers from the code that owns the sockets. The crate is a workspace member bec
 path dependency only then; its own tests need `-p lights`.
 
 **`Lane` and `Life` are pure.** They are told the time and what arrived and say what to do. The thread
-around them does it. `sim::Host` is that thread in virtual time and shows the order of the calls.
+around them does it: `lights/host/light.rs` in the app. `sim::Host` is that thread in virtual time and shows
+the order of the calls.
 
 ## The life of a light
 

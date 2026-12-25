@@ -1,0 +1,677 @@
+//! A light's own thread. `Life` says what to do next and `Lane` what to send; this does it, one step
+//! at a time, and waits in between. docs/architecture/light-host.md, "The thread of a light".
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::time::Duration;
+
+use lights::driver::{
+    Driver, End, Heard, Link, Look, Met, News, Outcome, Setup, Trouble, Wire, REPLY,
+};
+use lights::lane::{Lane, Picture};
+use lights::life::{Life, State, Step, Want};
+use serde_json::Value;
+
+use super::journal::{Journal, Owed};
+use super::script::Script;
+use super::slot::{Drawn, Found, Slot, Wish};
+use super::time::HostTime;
+use super::way::{Not, Place, Secret, Way, Ways};
+use super::{Facts, Hosted, LightSpec, Report};
+use crate::commands::thread_priority;
+
+/// What the last black picture and its repeats may take.
+const BLACK: Duration = Duration::from_secs(2);
+/// How often in a row a light is not found where it was before it is looked for elsewhere.
+const MISSES: u32 = 3;
+const SEARCH: Duration = Duration::from_secs(1);
+/// How often the journal is told that a lit light is still ours. A light that cannot say so itself is
+/// believed to be for an hour after a crash (`Life::owing`).
+const STILL_OURS: Duration = Duration::from_secs(600);
+
+pub(super) struct Light<D: Driver> {
+    id: String,
+    hosted: Arc<Hosted>,
+    time: Arc<dyn HostTime>,
+    ways: Arc<dyn Ways>,
+    journal: Arc<Journal>,
+    place: Place,
+    identity: Option<String>,
+    secret: Option<Secret>,
+    setup: Setup,
+    life: Life,
+    /// The wish that was followed last.
+    wish: Option<Wish>,
+    way: Option<Box<dyn Way>>,
+    looked: Option<Look<D::Session>>,
+    lane: Option<Lane<D>>,
+    session: Option<D::Session>,
+    /// Frames go to this port instead of the card's.
+    port: Option<u16>,
+    /// Where the last session's count stood.
+    seq: u8,
+    /// The number of the last question.
+    number: u8,
+    owed: Option<Owed>,
+    noted_at: Duration,
+    picture: Drawn,
+    has_picture: bool,
+    is_posted: bool,
+    /// The question beside the stream, and when it is given up.
+    question: Option<(u64, Duration)>,
+    /// The number of the list of held parts the lane knows.
+    held: Option<u64>,
+    misses: u32,
+}
+
+/// Tells that the thread is gone, also when it ended on a panic.
+struct Ends {
+    hosted: Arc<Hosted>,
+    #[cfg(test)]
+    time: Arc<dyn HostTime>,
+}
+
+impl Drop for Ends {
+    fn drop(&mut self) {
+        self.hosted.tells(|report| {
+            *report = Report {
+                crashed: std::thread::panicking(),
+                met: report.met.take(),
+                ..Report::default()
+            };
+        });
+        #[cfg(test)]
+        self.time.counts(false);
+    }
+}
+
+impl<D: Driver> Light<D> {
+    pub(super) fn new(
+        spec: LightSpec,
+        hosted: Arc<Hosted>,
+        time: Arc<dyn HostTime>,
+        ways: Arc<dyn Ways>,
+        journal: Arc<Journal>,
+    ) -> Self {
+        let wire = D::CARD.wire;
+        let mut life = Life::new(wire.is_cable(), matches!(wire, Wire::Serial { .. }));
+        // What an earlier run left is this light's only where it is the same device.
+        let is_its = |owed: &Owed| {
+            let other = owed.identity.as_ref().zip(spec.identity.as_ref());
+            owed.brand == D::CARD.brand && other.is_none_or(|(then, now)| then == now)
+        };
+        let owed = journal.owed(&spec.id).filter(is_its);
+        let left_by = owed.as_ref().and_then(|owed| owed.identity.clone());
+        if let Some(owed) = &owed {
+            let age = Duration::from_secs(time.wall().saturating_sub(owed.at));
+            life = life.owing(End::PutBack, owed.before.is_some(), age, time.now());
+            if owed.darkened {
+                life = life.darkened();
+            }
+        }
+        Self {
+            id: spec.id,
+            hosted,
+            ways,
+            journal,
+            place: spec.place,
+            identity: spec.identity.or(left_by),
+            secret: spec.secret,
+            setup: spec.setup,
+            life,
+            wish: None,
+            way: None,
+            looked: None,
+            lane: None,
+            session: None,
+            port: None,
+            seq: 0,
+            number: 0,
+            owed,
+            noted_at: time.now(),
+            time,
+            picture: Drawn::default(),
+            has_picture: false,
+            is_posted: false,
+            question: None,
+            held: None,
+            misses: 0,
+        }
+    }
+
+    pub(super) fn run(mut self) {
+        thread_priority::raise();
+        let _ends = Ends {
+            hosted: Arc::clone(&self.hosted),
+            #[cfg(test)]
+            time: Arc::clone(&self.time),
+        };
+        while self.turn() {}
+        self.lets_go();
+    }
+
+    /// One step. `false`: the thread is over.
+    pub(super) fn turn(&mut self) -> bool {
+        let slot = Arc::clone(&self.hosted.slot);
+        // Before anything a ring stands for is read, so one that comes after ends the wait.
+        let rings = slot.rings();
+        let closing = slot.closing();
+        let now = self.time.now();
+        let Some(wish) = slot.wanted() else {
+            if closing.is_none() {
+                self.time.wait(&slot, rings, None);
+            }
+            return closing.is_none();
+        };
+        self.follows(wish, now);
+        // A light that is dark for a pause is left to the next run: lit again it would shine into a
+        // locked room.
+        if closing.is_some_and(|until| {
+            now >= until
+                || !self.life.owes()
+                || (self.life.is_darkened() && wish.want == Want::Paused)
+        }) {
+            return false;
+        }
+        match slot.take_found() {
+            Some(Found::At(place)) => self.moves_to(place, now),
+            Some(Found::Again) => self.life.found(now),
+            None => {}
+        }
+        if slot.take_picture(&mut self.picture) {
+            (self.has_picture, self.is_posted) = (true, false);
+        }
+        let fits = self.looked.as_ref().map(|look| look.shape.zones());
+        let has_picture =
+            self.has_picture && fits.is_none_or(|zones| zones == self.picture.light.len());
+        let done = match self.life.next(now, has_picture) {
+            Step::Open => self.opens(),
+            Step::Enter => self.enters(),
+            Step::Stream => self.streams(rings),
+            Step::Leave(end) => self.leaves(end),
+            Step::LastWord => self.says_goodbye(),
+            Step::Close => {
+                self.life.closed();
+                Ok(())
+            }
+            Step::Wait(until) => {
+                if slot.take_fault().is_some() {
+                    // Opened again when it is wanted, and not before.
+                    self.lets_go();
+                }
+                let until = [until, closing].into_iter().flatten().min();
+                self.time.wait(&slot, rings, until);
+                Ok(())
+            }
+        };
+        if let Err(trouble) = done {
+            log::debug!("[lights] {}: {trouble:?}", self.id);
+            self.life.failed(trouble, self.time.now());
+        }
+        if !self.life.is_linked() {
+            self.lets_go();
+        }
+        self.settles();
+        self.tells();
+        true
+    }
+
+    fn follows(&mut self, wish: Wish, now: Duration) {
+        let is_other = self.wish.is_none_or(|was| was.want != wish.want);
+        if is_other || wish.pressed {
+            self.life.wants(wish.want, wish.pressed, now);
+            self.settles();
+        }
+        if wish.want != Want::Lit {
+            self.has_picture = false;
+        }
+        self.wish = Some(wish);
+    }
+
+    /// What was saved is thrown away once nothing is owed.
+    fn settles(&mut self) {
+        if !self.life.owes() && self.owed.take().is_some() {
+            self.journal.settled(&self.id);
+        }
+    }
+
+    fn moves_to(&mut self, place: Place, now: Duration) {
+        if place != self.place {
+            log::info!("[lights] {} is somewhere else now", self.id);
+            self.place = place;
+            self.lets_go();
+        }
+        self.life.found(now);
+    }
+
+    /// Closes the way to the light. What was written has left before that.
+    fn lets_go(&mut self) {
+        let Some(mut way) = self.way.take() else {
+            return;
+        };
+        way.drains();
+        // Lit parts whose stream ends here get no more pictures.
+        if self.lane.is_some() {
+            way.parts().darken(self.setup.part);
+        }
+        self.question = None;
+    }
+
+    fn tells(&self) {
+        let state = self.life.state();
+        let is_open = matches!(state, State::Opening | State::Lit | State::Silent);
+        let is_open = is_open && self.life.is_linked();
+        let trouble = self.life.trouble();
+        self.hosted.tells(|report| {
+            report.state = state;
+            report.trouble = trouble;
+            if !is_open {
+                report.facts = None;
+            }
+        });
+    }
+
+    fn script<T>(&mut self, script: impl FnOnce(&mut dyn Link) -> Outcome<T>) -> Outcome<T> {
+        let (Some(way), Some(wish)) = (self.way.as_deref_mut(), self.wish) else {
+            return Err(Trouble::Gone);
+        };
+        Script {
+            card: &D::CARD,
+            ways: &*self.ways,
+            way,
+            time: &*self.time,
+            slot: &self.hosted.slot,
+            place: &self.place,
+            secret: self.secret.as_ref(),
+            want: wish.want,
+            number: &mut self.number,
+            end: Duration::MAX,
+        }
+        .run(script)
+    }
+
+    // --- Opening ---
+
+    fn opens(&mut self) -> Outcome<()> {
+        let looked = self.looks();
+        match looked {
+            Ok(()) => self.misses = 0,
+            Err(Trouble::Silent | Trouble::TimedOut) => {
+                self.misses += 1;
+                if self.misses >= MISSES {
+                    self.looks_elsewhere();
+                }
+            }
+            Err(_) => {}
+        }
+        looked
+    }
+
+    fn looks(&mut self) -> Outcome<()> {
+        self.ends_lane();
+        (self.looked, self.session) = (None, None);
+        self.connects()?;
+        self.setup.before = self.owed.as_ref().and_then(Owed::before);
+        let setup = self.setup.clone();
+        let look = self.script(|link| D::look(link, &setup)?.checked())?;
+        self.is_expected(look.met.as_ref())?;
+        if !self.life.looked(look.streaming, look.dark) && self.owed.take().is_some() {
+            self.journal.settled(&self.id);
+            self.changes_parts(None);
+        }
+        self.setup.known_zones = u16::try_from(look.shape.zones()).ok();
+        self.port = look.port;
+        let facts = Facts {
+            shape: look.shape.clone(),
+            to_scale: look.to_scale,
+            pace: look.pace,
+        };
+        self.hosted.tells(|report| {
+            // The same ones again are no news to who draws.
+            if report.facts.as_deref() != Some(&facts) {
+                report.facts = Some(Arc::new(facts));
+            }
+            report.met.clone_from(&look.met);
+            report.hint = look.hint;
+            report.counts.clone_from(&look.counts);
+            report.count_from = Some(look.count_from);
+        });
+        self.looked = Some(look);
+        Ok(())
+    }
+
+    fn connects(&mut self) -> Outcome<()> {
+        let slot = Arc::clone(&self.hosted.slot);
+        if slot.take_fault().is_some() {
+            self.lets_go();
+        }
+        if self.way.is_some() {
+            return Ok(());
+        }
+        slot.forget_connection();
+        let way = self.ways.open(&D::CARD, &self.place, &self.setup, &slot)?;
+        self.setup.usb = way.usb();
+        let settles = way.settles();
+        self.way = Some(way);
+        self.held = None;
+        if settles.is_zero() {
+            return Ok(());
+        }
+        // In here nobody else can be on it.
+        self.script(|link| link.pause(settles))
+    }
+
+    /// Somebody else at a light's address gets nothing.
+    fn is_expected(&mut self, met: Option<&Met>) -> Outcome<()> {
+        let Some(said) = met.and_then(|met| met.identity.as_ref()) else {
+            return Ok(());
+        };
+        match &self.identity {
+            None => {
+                self.identity = Some(said.clone());
+                Ok(())
+            }
+            Some(own) if own.eq_ignore_ascii_case(said) => Ok(()),
+            Some(_) => {
+                log::warn!("[lights] another light answers for {}", self.id);
+                // It is not coming back here, so nobody waits for that.
+                self.misses = MISSES;
+                Err(Trouble::Silent)
+            }
+        }
+    }
+
+    /// Taken for the light when it is the only one that says so.
+    fn looks_elsewhere(&mut self) {
+        let Some(own) = self.identity.clone() else {
+            return;
+        };
+        let (slot, until) = (&self.hosted.slot, self.time.now() + SEARCH);
+        let wanted = self.wish.map(|wish| wish.want);
+        slot.forget_heard();
+        let Ok(_searching) = self.ways.search(&D::CARD, None, slot) else {
+            return;
+        };
+        let mut found = BTreeSet::new();
+        while self.time.now() < until && slot.wants() == wanted {
+            let rings = slot.rings();
+            while let Some((from, sight)) = slot.take_sight() {
+                let met = D::met(&sight).and_then(|met| met.identity);
+                if met.is_some_and(|said| own.eq_ignore_ascii_case(&said)) {
+                    found.extend(from);
+                }
+            }
+            self.time.wait(slot, rings, Some(until));
+        }
+        let mut found = found.into_iter().map(Place::Net);
+        if let (Some(place), None) = (found.next(), found.next()) {
+            if place != self.place {
+                self.hosted
+                    .tells(|report| report.moved_to = Some(place.clone()));
+                slot.found(Found::At(place));
+            }
+        }
+    }
+
+    fn enters(&mut self) -> Outcome<()> {
+        let mut look = self.looked.take().ok_or(Trouble::Gone)?;
+        let before = self.owed.as_ref().and_then(Owed::before);
+        let before = before.or_else(|| look.before.clone());
+        self.life.entering(before.is_some() || D::KEEPS_OURS);
+        // On disk before anything changes on the light.
+        let owed = Owed {
+            brand: D::CARD.brand.to_string(),
+            identity: self.identity.clone(),
+            before: before.as_ref().map(|before| before.0.clone()),
+            darkened: false,
+            at: self.time.wall(),
+        };
+        self.journal.owes(&self.id, &owed);
+        self.owed = Some(owed);
+        self.noted_at = self.time.now();
+        self.changes_parts(Some(true));
+        self.script(|link| D::enter(link, look.before.as_ref(), &mut look.session))?;
+        self.begins_lane(look);
+        self.life.entered(self.time.now());
+        Ok(())
+    }
+
+    // --- The parts of a shared device ---
+
+    /// Lit, dark, or no longer ours.
+    fn changes_parts(&self, lit: Option<bool>) {
+        let Some(way) = &self.way else {
+            return;
+        };
+        let (parts, part) = (way.parts(), self.setup.part);
+        let held = match lit {
+            Some(true) => {
+                let before = self.owed.as_ref().and_then(Owed::before);
+                parts.hold(part, before.as_ref())
+            }
+            Some(false) => parts.darken(part),
+            None => parts.let_go(part),
+        };
+        if let Some(device) = &parts.device {
+            self.journal.holds(device, &held);
+        }
+    }
+
+    // --- The stream ---
+
+    fn begins_lane(&mut self, look: Look<D::Session>) {
+        self.lane = Some(Lane::new(look, self.seq, self.time.now()));
+        (self.is_posted, self.question, self.held) = (false, None, None);
+        // Between scripts a cable is listened to only by a light that says something.
+        let pace = self.hosted.facts().map(|facts| facts.pace);
+        let talks = pace.is_some_and(|pace| pace.check.is_some() || pace.in_flight.is_some());
+        if let Some(way) = &mut self.way {
+            way.listens(talks);
+        }
+    }
+
+    /// Whatever was running is over; its session is kept for `leave`.
+    fn ends_lane(&mut self) {
+        if let Some(lane) = self.lane.take() {
+            let (session, seq) = lane.end();
+            (self.session, self.seq) = (Some(session), seq);
+        }
+        self.question = None;
+    }
+
+    fn streams(&mut self, rings: u64) -> Outcome<()> {
+        let now = self.time.now();
+        for news in self.hears(now) {
+            self.life.heard(news, now);
+        }
+        if self.life.next(now, true) != Step::Stream {
+            return Ok(());
+        }
+        if now >= self.noted_at + STILL_OURS {
+            self.noted_at = now;
+            if let Some(owed) = &mut self.owed {
+                owed.at = self.time.wall();
+                self.journal.owes(&self.id, owed);
+            }
+        }
+        let lane = self.lane.as_mut().ok_or(Trouble::Gone)?;
+        if !self.is_posted && self.has_picture {
+            self.is_posted = true;
+            let picture = &self.picture;
+            lane.post(
+                &Picture {
+                    light: &picture.light,
+                    level: picture.level,
+                    rounding: picture.rounding,
+                    cut: picture.cut,
+                    ahead: picture.ahead,
+                },
+                now,
+            );
+        }
+        let wake = match self.sends(now, None) {
+            Ok(wake) => wake,
+            Err(Trouble::Cancelled) => return Ok(()),
+            Err(trouble) => {
+                self.life.heard(News::Trouble(trouble), self.time.now());
+                return Ok(());
+            }
+        };
+        if self.lane.as_ref().is_some_and(Lane::is_silent) {
+            self.life.silent();
+        }
+        let asked = self.question.map(|(_, until)| until);
+        let closing = self.hosted.slot.closing();
+        let until = [wake, asked, closing].into_iter().flatten().min();
+        self.time.wait(&self.hosted.slot, rings, until);
+        Ok(())
+    }
+
+    /// Everything that came since the last look, as the lane reads it.
+    fn hears(&mut self, now: Duration) -> Vec<News> {
+        let slot = Arc::clone(&self.hosted.slot);
+        let mut news = Vec::new();
+        let (Some(lane), Some(way)) = (&mut self.lane, &self.way) else {
+            return news;
+        };
+        if self.held != Some(way.parts().changes()) {
+            let (changes, held) = way.parts().held();
+            self.held = Some(changes);
+            lane.held(&held);
+        }
+        while let Some(message) = slot.take_heard() {
+            news.push(lane.heard(&Heard::Message(&message), now));
+        }
+        if let Some((_, until)) = self.question {
+            if let Some(answer) = slot.take_answer() {
+                self.question = None;
+                if let Ok((status, body)) = answer {
+                    let body = body.unwrap_or(Value::Null);
+                    news.push(lane.heard(&Heard::Reply(status, &body), now));
+                }
+            } else if now >= until {
+                self.question = None;
+            }
+        }
+        news.extend(slot.take_fault().map(News::Trouble));
+        news
+    }
+
+    /// What the lane has to send now, and when it wants to be asked again. `until`: the light is not
+    /// waited for any longer; `None` waits for as long as it is wanted.
+    fn sends(&mut self, now: Duration, until: Option<Duration>) -> Outcome<Option<Duration>> {
+        let (Some(lane), Some(way), Some(wish)) = (&mut self.lane, &mut self.way, self.wish) else {
+            return Err(Trouble::Gone);
+        };
+        let (slot, time) = (&self.hosted.slot, &*self.time);
+        let (out, wake) = lane.step(now);
+        let last = out.packets().len().checked_sub(1);
+        for (index, packet) in out.packets().iter().enumerate() {
+            waits_for_its_turn(&**way, slot, time, |now| match until {
+                Some(until) => now >= until,
+                None => slot.wants() != Some(wish.want),
+            })?;
+            let sent = way.send(packet, self.port);
+            let is_last = Some(index) == last;
+            let rests = if is_last { out.rests() } else { Duration::ZERO };
+            way.turns().ends_write(time.now(), rests);
+            sent?;
+        }
+        for request in out.requests() {
+            // One at a time: while it is open the next one is left out.
+            if self.question.is_none() {
+                let question = slot.asks();
+                self.question = Some((question, now + REPLY));
+                way.ask(request, self.secret.as_ref(), question);
+            }
+        }
+        if last.is_some() {
+            lane.wrote(time.now());
+        }
+        Ok(wake)
+    }
+
+    // --- The end ---
+
+    fn leaves(&mut self, end: End) -> Outcome<()> {
+        if let Some(look) = self.looked.take() {
+            self.begins_lane(look);
+        }
+        if end == End::Dark && self.lane.is_some() {
+            self.goes_black()?;
+        }
+        self.ends_lane();
+        let before = self.owed.as_ref().and_then(Owed::before);
+        let mut session = self.session.take();
+        let left = self.script(|link| D::leave(link, before.as_ref(), session.as_mut(), end));
+        self.session = session;
+        left?;
+        self.life.left(end);
+        self.changes_parts((end == End::Dark).then_some(false));
+        if let Some(owed) = self.owed.as_mut().filter(|_| self.life.is_darkened()) {
+            (owed.darkened, owed.at) = (true, self.time.wall());
+            self.journal.owes(&self.id, owed);
+        }
+        Ok(())
+    }
+
+    /// Black, as long as the last picture was, and its repeats.
+    fn goes_black(&mut self) -> Outcome<()> {
+        let until = self.time.now() + BLACK;
+        if let Some(lane) = &mut self.lane {
+            lane.dark(self.time.now());
+        }
+        loop {
+            let rings = self.hosted.slot.rings();
+            let now = self.time.now();
+            for news in self.hears(now) {
+                if let News::Trouble(trouble) = news {
+                    return Err(trouble);
+                }
+            }
+            if now >= until || self.lane.as_ref().is_none_or(Lane::is_done) {
+                return Ok(());
+            }
+            let wake = match self.sends(now, Some(until)) {
+                // Its turn did not come. `leave` finds out what is wrong.
+                Err(Trouble::Cancelled) => return Ok(()),
+                sent => sent?,
+            };
+            if self.lane.as_ref().is_none_or(Lane::is_done) {
+                return Ok(());
+            }
+            let wake = wake.map_or(until, |wake| wake.min(until));
+            self.time.wait(&self.hosted.slot, rings, Some(wake));
+        }
+    }
+
+    fn says_goodbye(&mut self) -> Outcome<()> {
+        self.ends_lane();
+        let before = self.owed.as_ref().and_then(Owed::before);
+        let mut session = self.session.take().ok_or(Trouble::Unsupported)?;
+        let said = self.script(|link| D::last_word(link, before.as_ref(), &mut session));
+        self.session = Some(session);
+        said?;
+        self.life.said(self.time.now());
+        self.changes_parts(None);
+        Ok(())
+    }
+}
+
+/// `Cancelled` when `is_over` says so before the turn comes.
+fn waits_for_its_turn(
+    way: &dyn Way,
+    slot: &Arc<Slot>,
+    time: &dyn HostTime,
+    is_over: impl Fn(Duration) -> bool,
+) -> Outcome<()> {
+    loop {
+        let (rings, now) = (slot.rings(), time.now());
+        match way.turns().begins_write(slot, now) {
+            Ok(()) => return Ok(()),
+            Err(_) if is_over(now) => return Err(Trouble::Cancelled),
+            Err(Not::Before(at)) => time.wait(slot, rings, Some(at)),
+            Err(Not::UntilRung) => time.wait(slot, rings, None),
+        }
+    }
+}

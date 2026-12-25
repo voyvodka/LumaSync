@@ -117,6 +117,11 @@ lighting the strip is there, as a connect would, so it joins. The start does not
 would hold the runtime lock for seconds, past what a quit allows the lights. With the strip alone the
 start fails and says so.
 
+**A port is a strip's or a kit's, never both.** `PortHold` in the same file is held from before a port is
+opened until it is closed, by connect, by the health check and by the writer's thread. A kit, a serial light
+of another brand, is let in only while no strip holds it, is connected on it or names it
+([`light-host.md`](light-host.md), "Who owns a port").
+
 **Which strips are driven is resolved once per apply: `resolve_strips` → `StripSet`
 (`lighting_mode/strip_set.rs`).** It matches the registry's connected outputs, in connect order, to
 the saved `ledStrips` — a port by name, a WLED device by its address alone, as binding the same
