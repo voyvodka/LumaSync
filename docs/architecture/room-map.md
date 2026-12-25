@@ -1126,6 +1126,13 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   - A type change is the one place that clears (`retypeFurniture`): a variant or tone the new type
     does not take goes, because `dining` means a table and a chair alike and a spread would carry it
     across silently.
+- **Each model comes in its own size, and a piece takes it only while nobody has set another** (`modelSize`,
+  `remodelFurniture`). The type's one size made a 2.4 m fridge and a 1.2 m nightstand. A size counts as untouched
+  within a centimetre of what the model it is leaving comes in, and nothing is stored to say so: a flag would have
+  had to be kept right by every handle, field and template. So a piece an older build gave its type's size under a
+  picked model keeps it, as one set by hand would be. Auto is the type's size. A side that touches a wall stays on
+  it, whichever way the piece is turned, both of them in a corner; with none its middle stays, and one that would
+  grow through a wall or into a cut corner grows the other way.
   The piece's own height is `topMeters` — `height` on this type is the footprint's depth. The TV
   card offers no field for it: it moved the screen off its wall and read as the screen's size.
   The screen is sized as it is sold, by its diagonal in inches or centimetres
