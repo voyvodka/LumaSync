@@ -3,6 +3,7 @@
 //! which of its mode buttons are disabled; everything else is read here. A press runs the lighting transaction
 //! from Rust. docs/architecture/ui-and-shell.md, "The tray menu is Rust's".
 
+mod bar;
 pub(crate) mod beside;
 mod colour_name;
 pub(crate) mod host;

@@ -8,6 +8,7 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Runtime};
 
+use super::bar;
 use super::menu::{Change, Line, MenuView, Slot, BRIGHTNESS_STEPS, LIT_MODES};
 use super::sign::{self, Sign};
 use super::TRAY_ICON_ID;
@@ -57,7 +58,7 @@ fn coloured<R: Runtime>(app: &AppHandle<R>, sign: Sign) -> Image<'static> {
     } else {
         f64::INFINITY
     };
-    sign::in_colour(sign, sign::side_at(scale))
+    sign::in_colour(sign, sign::side_at(scale), bar::shade())
 }
 
 /// The icon as it is first shown.
