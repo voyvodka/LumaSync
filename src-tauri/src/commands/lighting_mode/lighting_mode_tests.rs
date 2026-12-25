@@ -1275,7 +1275,7 @@ fn a_solid_retune_while_hue_is_down_reaches_the_next_stream() {
     );
     let tuning = TuningCell::default();
     let accepting = Accepting::Solid {
-        usb: None,
+        usb: Vec::new(),
         hue: Some(Arc::clone(&slot)),
         correction: Arc::clone(&owner.correction),
         running: super::config::DEFAULT_SOLID,

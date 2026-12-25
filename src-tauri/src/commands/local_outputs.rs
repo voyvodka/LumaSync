@@ -1,7 +1,7 @@
 //! The local outputs — USB serial strips and the bound WLED device — as one registry of hardware
 //! facts. It replaces a status that every connect attempt overwrote and a sink slot that a failed
 //! serial attempt emptied. Several can be connected at once. The mode's strip is the saved primary
-//! when it is connected, else the earliest connected, and Ambilight also drives the saved serial
+//! when it is connected, else the earliest connected, and every mode also drives the saved serial
 //! strips that may run beside it (`lighting_mode/strip_set.rs`). See
 //! docs/architecture/device-output.md.
 

@@ -131,13 +131,13 @@ setting with no strip named applies to — when it is connected, else the earlie
 setup whose primary is unplugged still lights the strip that is there — with that strip's own layout,
 profile, chip and colour order (`stand_in`, stamped by `stamp_stand_in` ahead of every hydration),
 or the primary's when it has no layout that can drive LEDs. `primary()` is that strip's output. Before, the earliest connected took the mode whatever was saved, and with two
-connected the first port in could be sent the other strip's layout. An Ambilight run also drives the
+connected the first port in could be sent the other strip's layout. Every mode also drives the
 strips `fan_out` lets beside it: saved, laid out with more than one LED, on a serial port
 like the mode's own — checked in that order and named when one is left out (`NoLayout`,
 `InvalidLayout`, `OtherTransport`); a connected port no strip names is not driven beside it. Each runs
 from its own saved layout, profile, chip and colour order, and the one top-level colour correction;
-a strip's own copy of the correction is not read yet. An effect, a test pattern, a preview scene and
-a latency run stay on the mode's strip alone, an effect until its engine draws per strip, and a WLED
+a strip's own copy of the correction is not read yet. A test pattern that names no lights, a preview scene
+and a latency run stay on the mode's strip alone, and a WLED
 device beside another waits until it can be switched off when let go. The
 runtime owner keeps one record per strip (`StripRecords`, `strip_records.rs`) that says what became
 of it: running, refused (asked for beside the mode's strip and not started), ended (the last run lit
@@ -152,11 +152,31 @@ board for nothing. Its own reconnect asks again (`StripRecords::came_back`), as 
 for. A strip that connects while the mode already writes another joins it (`output_connected`,
 `TxKind::StripJoin`): the turn re-applies the running mode when the strips it drives are not the
 ones an apply would drive now, so the ones that stay keep their sessions, and a connect that adds
-nothing restarts nothing. A run on the mode's strip alone by its kind (an effect, a test pattern, a
-scene, a latency run) paints the strips beside it black but keeps their sessions, so the Ambilight
-it hands back to finds them warm instead of reopening each port and resetting its board; a Solid
-lets them go. A strip that is switched off is let go of whatever takes its place, a WLED device or Hue alone
+nothing restarts nothing. A run on the mode's strip alone (a test pattern, a
+scene, a latency run) paints the strips beside it black but keeps their sessions, so the mode
+it hands back to finds them warm instead of reopening each port and resetting its board. A strip that is switched off is let go of whatever takes its place, a WLED device or Hue alone
 included (`lighting-transaction.md`, "A light is switched by its id").
+
+**One send to several strips (`send_all` in `usb_output.rs`, `serial/many.rs`).** A solid colour, each step of
+its drag, a black frame and a release go to all strips of the run at once. One after another, three cold ports
+took three settles under the runtime lock, and one that hung held the rest.
+
+- Every port that is open has its packet first, which waits for nobody. The others are opened beside each other,
+  each on a thread that only opens; the packet is queued once the port is there, so one that opens too late never
+  shows an old colour. Then there is one wait for all: until the last settle, the longest packet and
+  `CONFIRM_SLACK`.
+- A write that fails at once is tried again over a port opened anew, as a dead session after a replug needs. One
+  that is only late is not: its packet may still go out, and to open the port would reset the board under it. A
+  strip that was late is not waited for again until a write of its own is through (`Late::Still`). It still gets
+  the newest packet, so it shows the right colour if it wakes up.
+- Only the mode's own strip fails the mode, and the strips that had the colour by then are painted black
+  (`StripRecords::take_back`). A strip beside it that fails is refused with its code, and its row reads
+  `blocked`, `fault`; `retry_light`, its next connect or the next choice tries it again. The port of one that was
+  late at a start is closed, or the next try would find it held.
+- A release queues every black frame, waits for them together, then closes all ports with one wait for their
+  writers.
+- Each strip has a hold of its own (`SolidHold`). A hold that opens a port anew does it outside the lock a
+  retune publishes under, so a driver that hangs there keeps neither a drag nor the next mode waiting.
 
 **A new strip's firmware.** No LumaSync firmware is published, and most ready-made controllers and
 sketches run Adalight, which cannot answer the handshake. New strips used to start on LumaSync v1, so
@@ -461,11 +481,10 @@ unless its firmware blanks on its own after a quiet spell, and a Solid colour st
 indefinitely. A WLED device held the last frame until it left realtime mode (the DRGB packet asks
 for 2 s; DDP uses the device's own timeout), then went back to its own effect or preset — lit.
 Now, once the mode has stopped, `blank_usb_after_off` sends one all-black frame to every strip the
-run drove through the same Solid path (`SolidUsbOutput::blank`), each from the record the run left
+run drove through the same Solid path (`blank_all`), each from the record the run left
 (the `Ended` strips of `StripRecords`), so its own profile, chip type, colour order and length apply
 and its cached serial session is reused rather than reopened. A port let go of while lit, by a
-switch or an unplug, is blanked the same way from its record; a Solid after a run of several strips
-blanks and releases the ones beside its own. Black pixels at full brightness rather than a zero
+switch or an unplug, is blanked the same way from its record. Black pixels at full brightness rather than a zero
 brightness byte: a firmware may read brightness 0 as "unchanged", never a black pixel as anything
 but off. For WLED the black frame covers the realtime window and `power_off_wled`
 (`wled_discovery.rs`) then sends `POST /json/state {"on":false}`, so the device stays dark when

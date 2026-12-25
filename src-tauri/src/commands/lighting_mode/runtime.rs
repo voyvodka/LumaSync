@@ -168,8 +168,8 @@ pub(crate) struct LightingRuntimeOwner {
     /// which deliberately leaves the cached serial handles open — reopening a port toggles DTR and
     /// resets the MCU; `StripRecords::release_others` lets go of the ones a new run drops.
     pub(super) strips: StripRecords,
-    /// Resends a Solid colour while Solid runs on the strip (`SolidHold`).
-    pub(super) solid_hold: Option<SolidHold>,
+    /// Resend a Solid colour while Solid runs, one for each strip (`SolidHold`).
+    pub(super) solid_holds: Vec<SolidHold>,
     /// The colour a Solid mode keeps on Hue across its streams.
     pub(super) hue_solid_hold: Option<HueSolidHold>,
     pub(super) worker: Option<LightingWorkerRuntime>,
@@ -205,7 +205,7 @@ impl Default for LightingRuntimeOwner {
         Self {
             active_mode: LightingModeConfig::default(),
             strips: StripRecords::default(),
-            solid_hold: None,
+            solid_holds: Vec::new(),
             hue_solid_hold: None,
             worker: None,
             ambilight_live: None,

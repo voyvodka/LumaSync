@@ -14,6 +14,9 @@ use crate::commands::device_connection::SerialConnectionStatus;
 use crate::commands::device_connection::BOOTLOADER_SETTLE_DELAY_MS;
 use crate::commands::thread_priority;
 
+mod many;
+pub use many::{Late, NotSent, PortPacket};
+
 const OUTPUT_TIMEOUT_MS: u64 = 500;
 
 // ---------------------------------------------------------------------------
@@ -59,6 +62,21 @@ pub trait LedPacketSender: Send + Sync {
     fn send_and_wait(&self, port_name: &str, packet: &[u8]) -> Result<(), LedOutputError> {
         self.send(port_name, packet)
     }
+    /// `send_and_wait` of one packet for each port, at once: a port that is slow, or hangs, holds back no
+    /// other. An answer for each, in the order given.
+    fn send_all_and_wait(&self, sends: &[PortPacket]) -> Vec<Result<(), NotSent>> {
+        sends
+            .iter()
+            .map(|send| {
+                self.send_and_wait(&send.port, &send.packet)
+                    .map_err(NotSent::failed)
+            })
+            .collect()
+    }
+    /// Opens `port_name` unless it is open, and writes nothing. May take as long as the driver likes.
+    fn open(&self, _port_name: &str) -> Result<(), LedOutputError> {
+        Ok(())
+    }
     /// `send` for a frame the strip has had already: over a port that is open, and `false` where none is.
     fn repeat(&self, _port_name: &str, _packet: &[u8]) -> Result<bool, LedOutputError> {
         Ok(false)
@@ -81,6 +99,12 @@ pub trait LedPacketSender: Send + Sync {
     /// would reopen the port and toggle DTR — see
     /// docs/architecture/device-output.md (DTR reset).
     fn disconnect_session(&self, port_name: &str);
+    /// `disconnect_session` for several, with one wait for all of their writers.
+    fn disconnect_sessions(&self, port_names: &[&str]) {
+        for port_name in port_names {
+            self.disconnect_session(port_name);
+        }
+    }
     /// `disconnect_session` for a port that was unplugged: nothing opens it again before `port_back`.
     fn port_lost(&self, port_name: &str) {
         self.disconnect_session(port_name);
@@ -126,7 +150,7 @@ struct Link {
 /// writer is detached rather than stalling the caller.
 pub(super) const WRITER_EXIT_TIMEOUT: Duration = Duration::from_millis(OUTPUT_TIMEOUT_MS + 100);
 
-/// What `send_and_wait` allows beyond its packet's wire time: a pacing wait for
+/// What a send that waits allows beyond its packet's wire time: a pacing wait for
 /// the packet before it, then the write and the drain, each bounded by the
 /// port timeout.
 const CONFIRM_SLACK: Duration = Duration::from_millis(3 * OUTPUT_TIMEOUT_MS);
@@ -146,6 +170,8 @@ struct WriterSlot {
     failure: Option<LedOutputError>,
     closing: bool,
     exited: bool,
+    /// Somebody waited for a packet in vain, and none was written since.
+    late: bool,
     /// The writer's waits so far.
     #[cfg(test)]
     waits: usize,
@@ -165,6 +191,7 @@ impl WriterSlot {
             failure: None,
             closing: false,
             exited: false,
+            late: false,
             #[cfg(test)]
             waits: 0,
         }
@@ -188,26 +215,25 @@ impl WriterShared {
     }
 
     /// Wait until the writer has finished packet `seq` (or a newer one).
-    /// `timeout` starts once the port has settled.
-    fn wait_written(&self, seq: u64, timeout: Duration) -> Result<(), LedOutputError> {
-        let deadline = Instant::now().max(self.ready_at) + timeout;
+    fn wait_written_until(&self, seq: u64, deadline: Instant) -> Result<(), NotSent> {
         let mut slot = self.lock();
         loop {
             if let Some(failure) = &slot.failure {
-                return Err(failure.clone());
+                return Err(NotSent::failed(failure.clone()));
             }
             if slot.written >= seq {
                 return Ok(());
             }
-            let now = Instant::now();
-            if slot.exited || now >= deadline {
-                return Err(LedOutputError::new(
+            if slot.exited {
+                return Err(NotSent::failed(LedOutputError::new(
                     "LED_OUTPUT_WRITE_FAILED",
-                    Some(format!(
-                        "The serial writer did not finish the packet within {} ms.",
-                        timeout.as_millis()
-                    )),
-                ));
+                    Some("The serial writer stopped before the packet was out.".to_string()),
+                )));
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                let known = std::mem::replace(&mut slot.late, true);
+                return Err(NotSent::late("LED_OUTPUT_WRITE_FAILED", known));
             }
             slot = self
                 .changed
@@ -224,6 +250,8 @@ struct WriterSession {
     shared: Arc<WriterShared>,
     baud: u32,
     thread: Option<JoinHandle<()>>,
+    /// Until when its end is waited for, where it was told before.
+    close_by: Option<Instant>,
 }
 
 impl WriterSession {
@@ -249,6 +277,7 @@ impl WriterSession {
             shared,
             baud: link.baud,
             thread: Some(thread),
+            close_by: None,
         })
     }
 
@@ -284,16 +313,33 @@ impl WriterSession {
     #[cfg(test)]
     fn wait_idle(&self) {
         let seq = self.shared.lock().queued;
-        let _ = self.shared.wait_written(seq, Duration::from_secs(5));
+        let until = Instant::now().max(self.shared.ready_at) + Duration::from_secs(5);
+        let _ = self.shared.wait_written_until(seq, until);
     }
+}
+
+impl WriterSession {
+    fn tell_to_close(&mut self, by: Instant) {
+        self.shared.lock().closing = true;
+        self.shared.changed.notify_all();
+        self.close_by = Some(by);
+    }
+}
+
+/// Drops them with one wait for all of their writers.
+fn close_all(mut sessions: Vec<WriterSession>) {
+    let by = Instant::now() + WRITER_EXIT_TIMEOUT;
+    sessions
+        .iter_mut()
+        .for_each(|session| session.tell_to_close(by));
 }
 
 impl Drop for WriterSession {
     fn drop(&mut self) {
-        self.shared.lock().closing = true;
-        self.shared.changed.notify_all();
-
-        let deadline = Instant::now() + WRITER_EXIT_TIMEOUT;
+        if self.close_by.is_none() {
+            self.tell_to_close(Instant::now() + WRITER_EXIT_TIMEOUT);
+        }
+        let deadline = self.close_by.unwrap_or_else(Instant::now);
         let mut slot = self.shared.lock();
         while !slot.exited {
             let now = Instant::now();
@@ -398,6 +444,7 @@ fn run_writer(mut port: Box<dyn Write + Send>, shared: &WriterShared, link: Link
             drop(slot);
             break;
         }
+        slot.late = false;
         drop(slot);
         shared.changed.notify_all();
     }
@@ -419,6 +466,8 @@ struct Sessions {
     opening: HashSet<String>,
     /// Ports disconnected while their open was in flight: the open's handle is closed, not kept.
     dropped_while_opening: HashSet<String>,
+    /// Ports whose open somebody waited for in vain, until it is over. Nobody else waits for it.
+    late_opens: HashSet<String>,
     /// Ports that were unplugged and not connected since. A run that has not ended yet still writes to
     /// them, and would open one the moment it is back, exclusively, ahead of the connect that brings
     /// the strip back.
@@ -446,10 +495,12 @@ impl Sessions {
 struct Queued {
     shared: Arc<WriterShared>,
     seq: u64,
-    baud: u32,
 }
 
-pub(super) struct SerialLedPacketSender {
+pub(super) struct SerialLedPacketSender(Arc<PortWriters>);
+
+/// What the sender keeps, shared with the threads that open a port for it.
+struct PortWriters {
     sessions: Mutex<Sessions>,
     /// Woken when an open finishes, for callers waiting on the same port.
     opened: Condvar,
@@ -461,13 +512,13 @@ pub(super) struct SerialLedPacketSender {
 
 impl SerialLedPacketSender {
     fn new(port_factory: Arc<PortFactory>, settle: Duration, pacing: WriterPacing) -> Self {
-        Self {
+        Self(Arc::new(PortWriters {
             sessions: Mutex::new(Sessions::default()),
             opened: Condvar::new(),
             port_factory,
             settle,
             pacing,
-        }
+        }))
     }
 
     #[cfg(test)]
@@ -505,11 +556,13 @@ impl SerialLedPacketSender {
 
     #[cfg(test)]
     pub(super) fn writer_waits(&self, port_name: &str) -> usize {
-        let sessions = self.sessions.lock().expect("sessions lock");
+        let sessions = self.0.sessions.lock().expect("sessions lock");
         let waits = sessions.live[port_name].shared.lock().waits;
         waits
     }
+}
 
+impl PortWriters {
     fn lock_sessions(&self) -> Result<std::sync::MutexGuard<'_, Sessions>, LedOutputError> {
         self.sessions.lock().map_err(lock_failed)
     }
@@ -528,6 +581,9 @@ impl SerialLedPacketSender {
                 return Ok(sessions);
             }
             if sessions.opening.contains(port_name) {
+                if sessions.late_opens.contains(port_name) {
+                    return Err(still_opening());
+                }
                 sessions = self.opened.wait(sessions).map_err(lock_failed)?;
                 continue;
             }
@@ -547,6 +603,7 @@ impl SerialLedPacketSender {
                 .and_then(|opened| WriterSession::spawn(opened, link, self.settle));
             let mut relocked = self.lock_sessions()?;
             relocked.opening.remove(port_name);
+            relocked.late_opens.remove(port_name);
             let dropped = relocked.dropped_while_opening.remove(port_name);
             self.opened.notify_all();
             match session {
@@ -597,7 +654,6 @@ impl SerialLedPacketSender {
             Ok(seq) => Ok(Some(Queued {
                 shared: Arc::clone(&session.shared),
                 seq,
-                baud: session.baud,
             })),
             Err(error) => {
                 let dead = sessions.live.remove(port_name);
@@ -644,27 +700,41 @@ impl Default for SerialLedPacketSender {
     }
 }
 
+fn still_opening() -> LedOutputError {
+    LedOutputError::new(
+        "LED_OUTPUT_PORT_OPEN_FAILED",
+        Some("The port is still being opened.".to_string()),
+    )
+}
+
 impl LedPacketSender for SerialLedPacketSender {
     fn send(&self, port_name: &str, packet: &[u8]) -> Result<(), LedOutputError> {
-        self.queue(port_name, packet, false).map(|_| ())
+        self.0.queue(port_name, packet, false).map(|_| ())
     }
 
     fn repeat(&self, port_name: &str, packet: &[u8]) -> Result<bool, LedOutputError> {
-        Self::queue_on(self.lock_sessions()?, port_name, packet, false)
+        PortWriters::queue_on(self.0.lock_sessions()?, port_name, packet, false)
             .map(|queued| queued.is_some())
     }
 
     fn send_and_wait(&self, port_name: &str, packet: &[u8]) -> Result<(), LedOutputError> {
-        let Queued { shared, seq, baud } = self.queue(port_name, packet, true)?;
-        let result = shared.wait_written(seq, wire_duration(packet.len(), baud) + CONFIRM_SLACK);
-        if result.is_err() {
-            self.remove_if_current(port_name, &shared);
-        }
-        result
+        let (port, packet) = (port_name.to_string(), packet.to_vec());
+        let mut sent = self.send_all_and_wait(&[PortPacket { port, packet }]);
+        sent.pop()
+            .unwrap_or(Ok(()))
+            .map_err(|failure| failure.error)
+    }
+
+    fn send_all_and_wait(&self, sends: &[PortPacket]) -> Vec<Result<(), NotSent>> {
+        self.0.send_all_and_wait(sends)
+    }
+
+    fn open(&self, port_name: &str) -> Result<(), LedOutputError> {
+        self.0.ensure_open(port_name).map(|_| ())
     }
 
     fn set_speed(&self, port_name: &str, baud: u32) {
-        let removed = self.lock_sessions().ok().and_then(|mut sessions| {
+        let removed = self.0.lock_sessions().ok().and_then(|mut sessions| {
             if sessions.speed_of(port_name) == baud {
                 return None;
             }
@@ -675,7 +745,7 @@ impl LedPacketSender for SerialLedPacketSender {
     }
 
     fn last_byte_at(&self, port_name: &str) -> Option<Instant> {
-        let sessions = self.lock_sessions().ok()?;
+        let sessions = self.0.lock_sessions().ok()?;
         let session = sessions.live.get(port_name)?;
         let slot = session.shared.lock();
         slot.last_byte_at
@@ -683,7 +753,7 @@ impl LedPacketSender for SerialLedPacketSender {
 
     #[cfg(test)]
     fn wait_idle(&self, port_name: &str) {
-        let sessions = self.sessions.lock().expect("sessions lock");
+        let sessions = self.0.sessions.lock().expect("sessions lock");
         if let Some(session) = sessions.live.get(port_name) {
             session.wait_idle();
         }
@@ -691,22 +761,35 @@ impl LedPacketSender for SerialLedPacketSender {
 
     fn disconnect_session(&self, port_name: &str) {
         let removed = self
+            .0
             .lock_sessions()
             .ok()
             .and_then(|mut sessions| sessions.take_out(port_name));
         drop(removed);
     }
 
+    fn disconnect_sessions(&self, port_names: &[&str]) {
+        let removed: Vec<WriterSession> = self
+            .0
+            .lock_sessions()
+            .map(|mut sessions| {
+                let ports = port_names.iter();
+                ports.filter_map(|port| sessions.take_out(port)).collect()
+            })
+            .unwrap_or_default();
+        close_all(removed);
+    }
+
     fn port_lost(&self, port_name: &str) {
         // Before the drop, so no send in between opens it again.
-        if let Ok(mut sessions) = self.lock_sessions() {
+        if let Ok(mut sessions) = self.0.lock_sessions() {
             sessions.lost.insert(port_name.to_string());
         }
         self.disconnect_session(port_name);
     }
 
     fn port_back(&self, port_name: &str) {
-        if let Ok(mut sessions) = self.lock_sessions() {
+        if let Ok(mut sessions) = self.0.lock_sessions() {
             sessions.lost.remove(port_name);
         }
     }
@@ -777,6 +860,11 @@ impl LedOutputBridge {
         self.sender.disconnect_session(port_name);
     }
 
+    /// `disconnect_session` for several, with one wait for all of their writers.
+    pub fn disconnect_sessions(&self, port_names: &[&str]) {
+        self.sender.disconnect_sessions(port_names);
+    }
+
     /// `port_name` was unplugged: drops its handle, and refuses every write to it until `port_back`.
     pub fn port_lost(&self, port_name: &str) {
         self.sender.port_lost(port_name);
@@ -837,14 +925,15 @@ impl LedOutputBridge {
         self.sender.send(port_name, packet)
     }
 
-    /// `send_packet_to_port` for a one-shot write: returns once the packet has
-    /// left the host, with that write's own outcome.
-    pub fn send_packet_to_port_and_wait(
-        &self,
-        port_name: &str,
-        packet: &[u8],
-    ) -> Result<(), LedOutputError> {
-        self.sender.send_and_wait(port_name, packet)
+    /// One-shot writes, one for each port: returns once each packet has left the host, with an answer
+    /// for each in the order given.
+    pub fn send_all_and_wait(&self, sends: &[PortPacket]) -> Vec<Result<(), NotSent>> {
+        self.sender.send_all_and_wait(sends)
+    }
+
+    /// `LedPacketSender::open`.
+    pub fn open(&self, port_name: &str) -> Result<(), LedOutputError> {
+        self.sender.open(port_name)
     }
 }
 

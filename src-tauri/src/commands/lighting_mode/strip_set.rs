@@ -1,6 +1,6 @@
 //! Which strips the "usb" channel drives: the connected local outputs in connect order, each
 //! matched to the saved strip it is and carrying that strip's own setup. The mode is for one of
-//! them (`payload_index`, `primary`); an Ambilight run also drives the strips `fan_out` lets beside
+//! them (`payload_index`, `primary`); every mode also drives the strips `fan_out` lets beside
 //! it.
 //! docs/architecture/device-output.md ("Which strips are driven").
 

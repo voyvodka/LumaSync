@@ -297,7 +297,7 @@ fn a_solid_retune_on_wled_moves_the_running_hold_to_the_new_colour() {
         ApplyRequest::on(solid_mode(), UsbOutputPlan::Wled(config)),
     );
     assert_eq!(result.status.code, "SOLID_MODE_APPLIED");
-    assert!(owner.solid_hold.is_some(), "Solid on WLED runs a hold");
+    assert!(!owner.solid_holds.is_empty(), "Solid on WLED runs a hold");
 
     let blue = SolidColorPayload {
         r: 0,
@@ -306,7 +306,7 @@ fn a_solid_retune_on_wled_moves_the_running_hold_to_the_new_colour() {
         brightness: 1.0,
         kelvin: None,
     };
-    solid_output_for(&owner, UsbOutputPlan::Wled(config))
+    solid_output_for(&owner, owner.strips.running().next().unwrap())
         .send(&blue, &Default::default())
         .expect("the retune's own frame");
 
@@ -396,7 +396,7 @@ fn a_solid_colour_on_a_serial_strip_is_repeated_over_the_open_port() {
         brightness: 1.0,
         kelvin: None,
     };
-    solid_output_for(&owner, plan())
+    solid_output_for(&owner, owner.strips.running().next().unwrap())
         .send(&blue, &Default::default())
         .expect("the retune's own frame");
     let retuned = ports.packets().pop().expect("a packet");
@@ -409,7 +409,7 @@ fn a_solid_colour_on_a_serial_strip_is_repeated_over_the_open_port() {
 
     let count = ports.packets().len();
     stop_previous(&mut owner, &mut None);
-    assert!(owner.solid_hold.is_none());
+    assert!(owner.solid_holds.is_empty());
     assert_eq!(ports.packets().len(), count);
 }
 

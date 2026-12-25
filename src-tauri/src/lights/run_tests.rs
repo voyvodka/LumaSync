@@ -206,10 +206,12 @@ fn the_only_strip_that_fails_keeps_its_reason_under_the_off_it_left() {
 }
 
 #[test]
-fn a_solid_lights_the_modes_strip_alone() {
+fn a_solid_and_an_effect_light_every_strip() {
     let (rig, _ports) = two_strips();
-    assert_eq!(choose(&rig, LightingModeKind::Solid), "OUTPUTS_APPLIED");
-    assert_eq!(says(&rig), ["desk: lit", "shelf: ready"]);
+    for kind in [LightingModeKind::Solid, LightingModeKind::Effect] {
+        assert_eq!(choose(&rig, kind), "OUTPUTS_APPLIED");
+        assert_eq!(says(&rig), ["desk: lit", "shelf: lit"]);
+    }
 }
 
 /// For the tray, and for a window that does not have the list.
@@ -230,8 +232,10 @@ fn the_lighting_snapshot_counts_the_lights_that_are_on_and_those_that_are_lit() 
         (shown.lights_on, shown.lights_lit)
     };
     // With the answer, not a moment after it.
+    ports.dead.lock().unwrap().insert(SECOND.to_string());
     choose(&rig, LightingModeKind::Solid);
     assert_eq!(counted(), (2, 1));
+    ports.dead.lock().unwrap().clear();
     choose(&rig, LightingModeKind::Ambilight);
     assert_eq!(counted(), (2, 2));
 

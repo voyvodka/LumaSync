@@ -1,4 +1,4 @@
-//! An Ambilight run driving every strip of its set: what each strip is sent, which ports the run
+//! A run driving every strip of its set: what each strip is sent, which ports the run
 //! holds, what an Off or a Solid blanks, and when a retune keeps the run.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -279,7 +279,7 @@ fn each_port_is_told_its_own_strips_speed_before_its_first_frame() {
         ]
     );
 
-    // Solid is A's alone, and B is blanked by its own record as it is let go.
+    // A Solid says each strip its own as well.
     recorder.clear();
     let solid = LightingModeConfig {
         kind: LightingModeKind::Solid,
@@ -301,8 +301,46 @@ fn each_port_is_told_its_own_strips_speed_before_its_first_frame() {
     );
 }
 
+fn shows(packet: &[u8]) -> &[u8] {
+    &packet[5..packet.len() - 1]
+}
+
+fn is_lit(recorder: &Recorder, port: &str) -> bool {
+    let last = recorder.to(port).pop();
+    last.is_some_and(|packet| shows(&packet).iter().any(|byte| *byte != 0))
+}
+
+fn red(total: u16) -> LightingModeConfig {
+    LightingModeConfig {
+        kind: LightingModeKind::Solid,
+        solid: Some(SolidColorPayload {
+            r: 255,
+            g: 0,
+            b: 0,
+            brightness: 1.0,
+            kelvin: None,
+        }),
+        ..ambilight(total)
+    }
+}
+
+/// A strip that one of the runs below has and the next one has not.
+fn a_alone(mode: LightingModeConfig) -> ApplyRequest {
+    let mut b = saved_strip("b", "COM-B", 20, Some("rgb"));
+    b.enabled = false;
+    ApplyRequest {
+        strips: resolve_strips(
+            &[saved_strip("a", "COM-A", 30, None), b],
+            ["COM-A", "COM-B"]
+                .map(|port| UsbOutputPlan::Serial(port.into()))
+                .into(),
+        ),
+        ..ApplyRequest::unconnected(mode)
+    }
+}
+
 #[test]
-fn an_effect_lights_the_mode_s_strip_alone() {
+fn an_effect_lights_every_strip_each_at_its_own_length() {
     let _guard = WORKER_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
     let (mut owner, recorder, _) = two_strips();
     let effect = LightingModeConfig {
@@ -312,9 +350,13 @@ fn an_effect_lights_the_mode_s_strip_alone() {
     };
     let code = apply(&mut owner, effect);
     assert_eq!(code, "EFFECT_MODE_STARTED");
-    thread::sleep(Duration::from_millis(60));
-    assert!(recorder.to("COM-B").is_empty());
-    assert_eq!(owner.strips.held_ports(), vec!["COM-A".to_string()]);
+    // The worker sends each its first frame before it starts.
+    for (port, leds) in [("COM-A", 30), ("COM-B", 20)] {
+        let sent = recorder.to(port);
+        assert!(!sent.is_empty(), "{port}");
+        assert!(sent.iter().all(|p| p.len() == frame_len(leds)), "{port}");
+    }
+    assert_eq!(owner.strips.held_ports(), ["COM-A", "COM-B"]);
     stop(&mut owner);
 }
 
@@ -368,50 +410,85 @@ fn a_retune_keeps_the_run_and_a_changed_strip_beside_it_restarts_it() {
 }
 
 #[test]
-fn a_solid_after_two_strips_blanks_and_lets_go_of_the_one_beside_it() {
-    let _guard = WORKER_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+fn a_solid_colour_goes_to_every_strip_in_its_own_order_and_length() {
     let (mut owner, recorder, _) = two_strips();
-    assert_eq!(apply(&mut owner, ambilight(30)), "AMBILIGHT_MODE_STARTED");
-    thread::sleep(Duration::from_millis(40));
-    let solid = LightingModeConfig {
-        kind: LightingModeKind::Solid,
-        solid: Some(SolidColorPayload {
-            r: 255,
-            g: 0,
-            b: 0,
-            brightness: 1.0,
-            kelvin: None,
-        }),
+    let strips = [
+        saved_strip("a", "COM-A", 30, None),
+        saved_strip("b", "COM-B", 20, Some("grb")),
+    ];
+    let outputs = ["COM-A", "COM-B"].map(|port| UsbOutputPlan::Serial(port.into()));
+    let request = ApplyRequest {
+        strips: resolve_strips(&strips, outputs.into()),
+        ..ApplyRequest::unconnected(red(30))
+    };
+    let code = apply_mode_change(&mut owner, request).status.code;
+    assert_eq!(code, "SOLID_MODE_APPLIED");
+    for (port, leds, pixel) in [("COM-A", 30, [255, 0, 0]), ("COM-B", 20, [0, 255, 0])] {
+        let sent = recorder.to(port);
+        assert_eq!(sent.len(), 1, "{port}");
+        assert_eq!(shows(&sent[0]), pixel.repeat(leds), "{port}");
+    }
+    assert_eq!(owner.strips.running().count(), 2);
+    assert_eq!(owner.strips.held_ports(), ["COM-A", "COM-B"]);
+    assert_eq!(owner.solid_holds.len(), 2);
+    stop(&mut owner);
+}
+
+/// Every kind, after a run on both: the strip that is switched off by then is painted black by its own
+/// length and its port is free.
+#[test]
+fn a_run_that_has_a_strip_no_more_blanks_it_and_lets_it_go() {
+    let _guard = WORKER_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+    let effect = LightingModeConfig {
+        kind: LightingModeKind::Effect,
+        effect: Some(super::config::DEFAULT_EFFECT.clone()),
         ..ambilight(30)
     };
-    assert_eq!(apply(&mut owner, solid.clone()), "SOLID_MODE_APPLIED");
-    let last_b = recorder.to("COM-B").pop().expect("B written");
-    assert_eq!(last_b.len(), frame_len(20));
-    assert!(
-        last_b[5..last_b.len() - 1].iter().all(|&byte| byte == 0),
-        "B's last frame is black"
-    );
-    assert_eq!(
-        *recorder.disconnected.lock().unwrap(),
-        vec!["COM-B".to_string()]
-    );
-    assert_eq!(owner.strips.held_ports(), vec!["COM-A".to_string()]);
+    for mode in [red(30), ambilight(30), effect] {
+        let kind = mode.kind.clone();
+        let (mut owner, recorder, _) = two_strips();
+        apply(&mut owner, mode.clone());
+        assert!(!recorder.to("COM-B").is_empty(), "{kind:?}");
+        apply_mode_change(&mut owner, a_alone(mode));
+        let last_b = recorder.to("COM-B").pop().expect("B written");
+        assert_eq!(last_b.len(), frame_len(20), "{kind:?}");
+        assert!(!is_lit(&recorder, "COM-B"), "{kind:?}");
+        assert_eq!(*recorder.disconnected.lock().unwrap(), ["COM-B"]);
+        assert_eq!(owner.strips.held_ports(), ["COM-A"], "{kind:?}");
 
-    // An Off after it remembers the Solid's one strip, not the two before.
-    recorder.clear();
-    assert_eq!(
-        apply(&mut owner, LightingModeConfig::default()),
-        "LIGHTING_MODE_STOPPED"
-    );
-    assert_eq!(
-        owner
-            .strips
-            .in_state(StripState::Ended)
-            .map(|s| s.plan.clone())
-            .collect::<Vec<_>>(),
-        vec![UsbOutputPlan::Serial("COM-A".into())]
-    );
-    let _ = solid;
+        // An Off after it remembers the one strip, not the two before.
+        assert_eq!(
+            apply(&mut owner, LightingModeConfig::default()),
+            "LIGHTING_MODE_STOPPED"
+        );
+        let ended = owner.strips.in_state(StripState::Ended);
+        let ended: Vec<UsbOutputPlan> = ended.map(|strip| strip.plan.clone()).collect();
+        assert_eq!(ended, [UsbOutputPlan::Serial("COM-A".into())]);
+    }
+}
+
+#[test]
+fn a_solid_goes_on_without_a_strip_beside_the_mode_s_that_fails_and_ends_with_its_own() {
+    let (mut owner, recorder, _) = two_strips();
+    *recorder.failing.lock().unwrap() = Some("COM-B".into());
+    assert_eq!(apply(&mut owner, red(30)), "SOLID_MODE_APPLIED");
+    assert!(is_lit(&recorder, "COM-A"));
+    assert_eq!(owner.strips.held_ports(), ["COM-A"]);
+    let refused: Vec<_> = owner.strips.refused().collect();
+    let b = UsbOutputPlan::Serial("COM-B".into());
+    assert_eq!(refused, [(&b, "LED_OUTPUT_WRITE_FAILED")]);
+    assert_eq!(owner.solid_holds.len(), 1);
+    stop(&mut owner);
+
+    let (mut owner, recorder, _) = two_strips();
+    *recorder.failing.lock().unwrap() = Some("COM-A".into());
+    assert_eq!(apply(&mut owner, red(30)), "SOLID_MODE_APPLY_FAILED");
+    assert_eq!(recorder.to("COM-B").len(), 2, "its colour, and then black");
+    assert!(!is_lit(&recorder, "COM-B"));
+    assert_eq!(owner.strips.running().count(), 0);
+    assert!(owner.solid_holds.is_empty());
+    // Its session is known, so whoever lets go of the rest closes it.
+    assert_eq!(owner.strips.held_ports(), ["COM-B"]);
 }
 
 #[test]
@@ -449,7 +526,7 @@ fn a_strip_blanked_from_its_record_is_painted_as_the_mode_would_paint_it() {
     let bridge = LedOutputBridge::from_sender(recorder.clone());
     let mode = ambilight(30);
     let plan = UsbOutputPlan::Serial("COM-A".into());
-    SolidUsbOutput::for_mode(&bridge, plan.clone(), &mode)
+    SolidUsbOutput::for_strip(&bridge, &ActiveStrip::of_mode(plan.clone(), &mode))
         .blank()
         .unwrap();
     SolidUsbOutput::for_strip(&bridge, &ActiveStrip::of_mode(plan, &mode))
@@ -621,15 +698,15 @@ fn a_port_kept_warm_keeps_its_record_through_hand_overs() {
     let _guard = WORKER_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
     let (mut owner, _recorder, _) = two_strips();
     assert_eq!(apply(&mut owner, ambilight(30)), "AMBILIGHT_MODE_STARTED");
-    let effect = LightingModeConfig {
-        kind: LightingModeKind::Effect,
-        effect: Some(super::config::DEFAULT_EFFECT.clone()),
-        ..ambilight(30)
-    };
-    assert_eq!(apply(&mut owner, effect.clone()), "EFFECT_MODE_STARTED");
-    let mut other = effect;
-    other.led_calibration = Some(calibration(31));
-    assert_eq!(apply(&mut owner, other), "EFFECT_MODE_STARTED");
+    // Two scenes in a row, each on the mode's strip alone.
+    for total in [30, 31] {
+        let scene = ApplyRequest {
+            preview_scene: true,
+            ..on_two_strips(ambilight(total))
+        };
+        let code = apply_mode_change(&mut owner, scene).status.code;
+        assert_eq!(code, "AMBILIGHT_MODE_STARTED");
+    }
     assert_eq!(
         owner.strips.held_ports(),
         vec!["COM-A".to_string(), "COM-B".to_string()]
