@@ -25,6 +25,9 @@ vi.mock("../features/telemetry/runtimeHealthEventsApi", async () => (await impor
 vi.mock("../features/settings/SettingsLayout", async () => (await import("./support/appHarness")).mockSettingsLayout);
 vi.mock("../features/hue/hueHealthApi", async () => (await import("../features/hue/__tests__/fakeHueHealth")).fakeHueHealthApi);
 
+import type { LightRow } from "@/shared/contracts/lights";
+import { hueRow, lightsNow, stripRow } from "@/test/lights";
+
 import App from "../App";
 import { __resetHueHealthStoreForTests } from "../features/hue/state/hueHealthStore";
 import { publishHealth, resetHealth, setHealth } from "../features/hue/__tests__/fakeHueHealth";
@@ -35,6 +38,28 @@ beforeEach(() => {
   __resetHueHealthStoreForTests();
   resetHealth();
   resetAppHarness();
+});
+
+// A forgotten WLED device leaves its layout behind. The user went on with Hue alone, and each launch told
+// them of a strip with no controller.
+it("tells nobody of a strip that has no device, on Lights or beside another page", async () => {
+  env.isConnected = false;
+  loadShellStateMock.mockResolvedValue({ lastSection: "lights", uiMode: "full", hasCompletedOnboarding: true, ...PAIRED, lastOutputTargets: ["hue"] });
+  setHealth(hueStream("Running"));
+  nextApplyRuns({ mode: { kind: "ambilight", targets: ["hue"] }, active: true, activeTargets: ["hue"], selectedTargets: ["hue"] });
+  render(<App />);
+  await waitFor(() => expect(screen.getByTestId("light-state-hue")).toHaveTextContent("lit"));
+  const says = (...lights: LightRow[]) => act(() => void env.lights?.ingest(lightsNow(...lights)));
+  const left = stripRow("noController", { id: "left", brand: null, address: null, on: false });
+
+  says(left, hueRow("lit"));
+  expect(screen.queryByTestId("light-state-left")).toBeNull();
+  act(() => screen.getByTestId("section-tab-system").click());
+  await waitFor(() => expect(screen.getByTestId("active-section")).toHaveTextContent("system"));
+  // A fault that is one comes up, and by then the strip has had as long.
+  says(left, hueRow("repair"));
+  await screen.findByTestId("light-fault-notice", {}, { timeout: 3000 });
+  expect(screen.getAllByTestId("light-fault-notice").map((notice) => notice.dataset.light)).toEqual(["hue"]);
 });
 
 // Hue refused the key in the middle of a run: Settings and Room showed nothing at all.

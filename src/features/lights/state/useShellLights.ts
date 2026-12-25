@@ -4,7 +4,7 @@ import type { LocalSink } from "@/features/device/localSink";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import { LIGHT_BRAND, LIGHT_REASON, LIGHT_STATE, type LightRow } from "@/shared/contracts/lights";
 
-import { UNSAVED_STRIP_ID, lightsOf, type Light, type LightFacts } from "../model/lights";
+import { UNSAVED_STRIP_ID, hasDevice, lightsOf, type Light, type LightFacts } from "../model/lights";
 import { sameLights } from "./lights";
 import { useLightRows } from "./lightsStore";
 
@@ -34,10 +34,11 @@ function unsavedStrip(sink: LocalSink, chosen: boolean): LightFacts {
   };
 }
 
-/** The user's lights as the shell publishes them: Rust's rows, and the strip that has none yet. */
+/** The user's lights as the shell publishes them: Rust's rows, without a strip that has no device, which
+ *  Devices alone lists, and the strip that has no row yet. */
 export function useShellLights({ localSink, selectedTargets, missingTargets }: ShellLightsInput): readonly Light[] {
   const rows = useLightRows(everyRow);
-  const known = rows ?? [];
+  const known = (rows ?? []).filter(hasDevice);
   // While one is being saved, the strip it takes the place of still stands in the list: that one is told of.
   const unsaved =
     rows !== null && localSink !== null && !rows.some(({ brand }) => brand !== LIGHT_BRAND.HUE)

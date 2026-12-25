@@ -40,9 +40,15 @@ function kindOf(brand: LightRow["brand"]): LightKind {
   return brand === LIGHT_BRAND.HUE ? "hue" : brand === LIGHT_BRAND.WLED ? "wled" : "usb";
 }
 
-/** Which one of its kind each light is, in the order of the list, for a name without the user's. */
-export function ordinalsOf(rows: readonly Pick<LightRow, "id" | "brand">[]): (number | null)[] {
-  const kinds = rows.map(({ brand }) => kindOf(brand));
+/** A strip with no device is a layout that waits for one: nothing to light, and nothing that is wrong. */
+export function hasDevice({ reason }: Pick<LightRow, "reason">): boolean {
+  return reason !== LIGHT_REASON.NO_DEVICE;
+}
+
+/** Which one of its kind each light is, in the order of the list, for a name without the user's. One with
+ *  no device counts apart, since Lights leaves it out and Devices does not. */
+export function ordinalsOf(rows: readonly Pick<LightRow, "brand" | "reason">[]): (number | null)[] {
+  const kinds = rows.map((row) => (hasDevice(row) ? kindOf(row.brand) : null));
   return kinds.map((kind, at) => {
     const several = kinds.filter((other) => other === kind).length > 1;
     return several ? kinds.slice(0, at + 1).filter((other) => other === kind).length : null;

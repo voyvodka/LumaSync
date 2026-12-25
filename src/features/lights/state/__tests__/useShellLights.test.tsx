@@ -51,6 +51,17 @@ describe("useShellLights", () => {
     expect(list.current).toBe(first);
   });
 
+  // What forgetting a WLED device left behind until now: a layout nobody misses, which stood as a fault
+  // on every page of a user who had gone on with Hue alone.
+  it("leaves out a strip that has a layout and no device, and does not count it", () => {
+    const left = stripRow("noController", { id: "left", brand: null, address: null, on: false });
+    act(() => void lightsStore.ingest(lightsNow(left, hueRow("lit"))));
+    const list = lights();
+    expect(list.current.map(({ id }) => id)).toEqual(["hue"]);
+    act(() => void lightsStore.ingest(lightsNow(left, stripRow("lit"), hueRow("lit"))));
+    expect(list.current.map(({ id, ordinal }) => [id, ordinal])).toEqual([["strip-1", null], ["hue", null]]);
+  });
+
   // Its first layout saves it: until then it is in no list of Rust's.
   it("adds a connected strip nobody saved, which wants its LEDs set up", () => {
     act(() => void lightsStore.ingest(lightsNow(hueRow("lit"))));
