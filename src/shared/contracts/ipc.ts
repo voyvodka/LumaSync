@@ -78,7 +78,17 @@ import type {
   ReleaseHueTrigger,
   RetuneLightingResult,
 } from "./lightingRuntime";
-import type { LIGHTS_COMMANDS, LightsSnapshot } from "./lights";
+import type {
+  BlinkLightStatusCode,
+  ForgetLightStatusCode,
+  LIGHTS_COMMANDS,
+  LightChange,
+  LightCommandResult,
+  LightId,
+  LightsSnapshot,
+  RetryLightStatusCode,
+  UpdateLightStatusCode,
+} from "./lights";
 import type { NotificationPayload, NotificationResult, PLATFORM_COMMANDS } from "./platform";
 import type {
   LedTestPatternResult,
@@ -218,6 +228,10 @@ export interface CommandMap {
 
   // --- lights by id -------------------------------------------------------
   get_lights: NoArgs<LightsSnapshot>;
+  update_light: Command<{ id: LightId; change: LightChange }, LightCommandResult<UpdateLightStatusCode>>;
+  blink_light: Command<{ id: LightId }, LightCommandResult<BlinkLightStatusCode>>;
+  retry_light: Command<{ id: LightId }, LightCommandResult<RetryLightStatusCode>>;
+  forget_light: Command<{ id: LightId }, LightCommandResult<ForgetLightStatusCode>>;
 
   // --- platform -----------------------------------------------------------
   show_notification: Command<{ payload: NotificationPayload }, NotificationResult>;

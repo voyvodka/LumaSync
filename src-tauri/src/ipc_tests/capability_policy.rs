@@ -204,6 +204,11 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("disconnect_serial_port", MAIN_ONLY),
     // The lights by id. The popup's sentence needs only how many are on.
     ("get_lights", MAIN_ONLY),
+    ("update_light", MAIN_ONLY),
+    ("blink_light", MAIN_ONLY),
+    ("retry_light", MAIN_ONLY),
+    // Drops a light's layout and hardware for good.
+    ("forget_light", MAIN_ONLY),
 ];
 
 /// The commands a compromised overlay or popup page must never reach, named so
@@ -216,6 +221,7 @@ const MAIN_WINDOW_PRIVILEGES: &[&str] = &[
     "check_for_update",
     "replace_shell_state",
     "copy_background_image",
+    "forget_light",
 ];
 
 #[test]

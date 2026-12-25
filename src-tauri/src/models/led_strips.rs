@@ -223,6 +223,76 @@ fn rows_to_edit(state: &Map<String, Value>) -> Vec<Value> {
     }
 }
 
+fn is_strip(row: &Value, id: &str) -> bool {
+    row.get("id").and_then(Value::as_str) == Some(id)
+}
+
+/// Runs `edit` on the stored row of strip `id`. False when no strip has that id; nothing is written
+/// then, so an edit never lands on another strip or creates one.
+pub fn edit_strip(
+    state: &mut Map<String, Value>,
+    id: &str,
+    edit: impl FnOnce(&mut Map<String, Value>),
+) -> bool {
+    let mut rows = rows_to_edit(state);
+    let row = rows.iter_mut().find(|row| is_strip(row, id));
+    let Some(row) = row.and_then(Value::as_object_mut) else {
+        return false;
+    };
+    edit(row);
+    state.insert("ledStrips".into(), Value::Array(rows));
+    true
+}
+
+/// A strip that was taken out, for putting it back as it was.
+pub struct RemovedStrip {
+    at: usize,
+    row: Value,
+    /// The strip that was switched on in its place.
+    stood_in: Option<String>,
+}
+
+/// Takes strip `id` out, with its layout, hardware and name. `None` when no strip has that id. A
+/// setting with no strip named goes to the first enabled strip, so with none left enabled the first
+/// one is, as `withoutStrip` in `src/features/strips/model/stripWrites.ts` does it.
+pub fn remove_strip(state: &mut Map<String, Value>, id: &str) -> Option<RemovedStrip> {
+    let mut rows = rows_to_edit(state);
+    let at = rows.iter().position(|row| is_strip(row, id))?;
+    let row = rows.remove(at);
+    let left: Vec<LedStrip> = rows.iter().filter_map(strip_from_row).collect();
+    let stood_in = left
+        .first()
+        .filter(|_| left.iter().all(|strip| !strip.enabled))
+        .map(|strip| strip.id.clone());
+    if let Some(id) = &stood_in {
+        set_enabled(&mut rows, id, true);
+    }
+    state.insert("ledStrips".into(), Value::Array(rows));
+    Some(RemovedStrip { at, row, stood_in })
+}
+
+/// Undoes `remove_strip`, unless a strip has that id again.
+pub fn put_strip_back(state: &mut Map<String, Value>, removed: RemovedStrip) -> bool {
+    let mut rows = rows_to_edit(state);
+    let id = removed.row.get("id").and_then(Value::as_str);
+    if id.is_none_or(|id| rows.iter().any(|row| is_strip(row, id))) {
+        return false;
+    }
+    if let Some(id) = &removed.stood_in {
+        set_enabled(&mut rows, id, false);
+    }
+    rows.insert(removed.at.min(rows.len()), removed.row);
+    state.insert("ledStrips".into(), Value::Array(rows));
+    true
+}
+
+fn set_enabled(rows: &mut [Value], id: &str, enabled: bool) {
+    let row = rows.iter_mut().find(|row| is_strip(row, id));
+    if let Some(row) = row.and_then(Value::as_object_mut) {
+        row.insert("enabled".into(), Value::Bool(enabled));
+    }
+}
+
 fn transport_from_stored(value: &Value) -> Option<StripTransport> {
     let transport = value.as_object()?;
     match transport.get("kind").and_then(Value::as_str)? {

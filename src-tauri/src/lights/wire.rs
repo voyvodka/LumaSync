@@ -6,6 +6,7 @@ use serde_json::Value;
 use crate::commands::device_connection::SerialFirmwareInfo;
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::led_output::{LedChipType, LedColorOrder, LedWhiteTone};
+use crate::commands::status::CommandStatus;
 
 /// The one light that is no strip. A saved strip with this id is not listed.
 pub const HUE_LIGHT_ID: &str = "hue";
@@ -92,4 +93,13 @@ pub struct LightRow {
 pub struct LightsSnapshot {
     pub revision: u64,
     pub lights: Vec<LightRow>,
+}
+
+/// What every command of one light answers. None of them rejects.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LightCommandResult {
+    pub status: CommandStatus,
+    /// The list as it is by now.
+    pub snapshot: LightsSnapshot,
 }

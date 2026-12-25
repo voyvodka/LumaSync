@@ -60,6 +60,10 @@ const WINDOWS = [
       simulate_hue_fault: "mock/ui/DevPanel.tsx fault injection under tauri:mock",
       // The list of lights is in Rust before the pages that read it; the first bridge that does drops this.
       get_lights: "lights by id, ahead of the pages that read it",
+      update_light: "lights by id, ahead of the strip's page",
+      blink_light: "lights by id, ahead of the strip's page and the room's Blink",
+      retry_light: "lights by id, ahead of the strip's page",
+      forget_light: "lights by id, ahead of the strip's page",
     },
     withheld: {},
   },

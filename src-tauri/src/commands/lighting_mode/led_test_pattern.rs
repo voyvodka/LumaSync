@@ -210,7 +210,7 @@ pub async fn start_led_test_pattern<R: Runtime>(
     .await
 }
 
-fn start_led_test_pattern_blocking<R: Runtime>(
+pub(super) fn start_led_test_pattern_blocking<R: Runtime>(
     app: &AppHandle<R>,
     payload: StartLedTestPatternPayload,
 ) -> Result<LedTestPatternResult, String> {

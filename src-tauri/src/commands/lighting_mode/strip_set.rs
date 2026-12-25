@@ -57,6 +57,15 @@ pub(crate) struct SavedSetup {
     pub hardware: SavedHardware,
 }
 
+impl DrivenStrip {
+    /// It has a layout of its own that can drive LEDs.
+    pub fn laid_out(&self) -> bool {
+        self.saved
+            .as_ref()
+            .is_some_and(|setup| setup.usable_layout().is_some())
+    }
+}
+
 impl SavedSetup {
     fn of(strip: &LedStrip) -> Self {
         let decoded = decode_strip(strip);

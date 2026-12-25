@@ -762,13 +762,42 @@ fn sink_config_blocking(request: WledConnectRequest) -> Result<WledSinkConfig, C
     Ok(config)
 }
 
+/// The running mode stops sending to the device at `addr` and its binding goes, with whatever still
+/// tries to bind it. `Err` when the lighting still writes to it; it is bound again then.
+pub(crate) async fn let_go_of_wled<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    addr: Ipv4Addr,
+) -> Result<(), String> {
+    use tauri::Manager;
+
+    let registry = app.state::<LocalOutputRegistry>();
+    // Before the binding is looked at: a launch still asking this device must not bind it after.
+    if let Some(snapshot) = registry.wled_restore_dropped(&addr.to_string()) {
+        local_outputs::announce(app, snapshot);
+    }
+    let Some(config) = registry.wled_config().filter(|config| config.ip == addr) else {
+        return Ok(());
+    };
+    let connected_at = registry.wled_connected_at();
+    // Unbound first, so the lighting re-plans onto what remains rather than onto this device.
+    if let Some(snapshot) = registry.wled_forgotten(addr) {
+        local_outputs::announce(app, snapshot);
+    }
+    if let Err(error) = local_outputs::let_go(app, &UsbOutputPlan::Wled(config)).await {
+        log::warn!("[wled-forget] the lighting did not let go of {addr}: {error}");
+        if let Some(snapshot) = registry.restore_wled(config, connected_at) {
+            local_outputs::announce(app, snapshot);
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
 /// The body of `forget_wled_device`. Contacts nothing on the network.
 pub(crate) async fn forget_wled_with<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     ip: &str,
 ) -> WledForgetResponse {
-    use tauri::Manager;
-
     let Ok(addr) = Ipv4Addr::from_str(ip.trim()) else {
         return WledForgetResponse {
             status: CommandStatus::new(
@@ -778,34 +807,14 @@ pub(crate) async fn forget_wled_with<R: tauri::Runtime>(
             ),
         };
     };
-    // Before the binding is looked at: a launch still asking this device must not bind it after.
-    if let Some(snapshot) = app.state::<LocalOutputRegistry>().wled_restore_dropped(ip) {
-        local_outputs::announce(app, snapshot);
-    }
-    if let Some(config) = app
-        .state::<LocalOutputRegistry>()
-        .wled_config()
-        .filter(|config| config.ip == addr)
-    {
-        let registry = app.state::<LocalOutputRegistry>();
-        let connected_at = registry.wled_connected_at();
-        // Unbound first, so the lighting re-plans onto what remains rather than onto this device.
-        if let Some(snapshot) = registry.wled_forgotten(addr) {
-            local_outputs::announce(app, snapshot);
-        }
-        if let Err(error) = local_outputs::let_go(app, &UsbOutputPlan::Wled(config)).await {
-            log::warn!("[wled-forget] the lighting did not let go of {addr}: {error}");
-            if let Some(snapshot) = registry.restore_wled(config, connected_at) {
-                local_outputs::announce(app, snapshot);
-            }
-            return WledForgetResponse {
-                status: CommandStatus::new(
-                    "WLED_FORGET_FAILED",
-                    "The WLED device was not forgotten.",
-                    Some(error),
-                ),
-            };
-        }
+    if let Err(error) = let_go_of_wled(app, addr).await {
+        return WledForgetResponse {
+            status: CommandStatus::new(
+                "WLED_FORGET_FAILED",
+                "The WLED device was not forgotten.",
+                Some(error),
+            ),
+        };
     }
 
     let saved_here = super::shell_state::persisted(app)

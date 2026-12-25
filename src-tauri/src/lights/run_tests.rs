@@ -30,13 +30,17 @@ pub(super) struct Ports {
 }
 
 impl Ports {
-    /// The colours in the newest LumaSync packet `port` took.
-    pub(super) fn shown(&self, port: &str) -> Vec<u8> {
+    /// The colours in each LumaSync packet `port` took.
+    pub(super) fn taken(&self, port: &str) -> Vec<Vec<u8>> {
         let wrote = self.wrote.lock().unwrap();
-        let packet = wrote.iter().rev().find(|(to, _)| to == port);
-        packet.map_or(Vec::new(), |(_, packet)| {
-            packet[5..packet.len() - 1].to_vec()
-        })
+        let to_it = wrote.iter().filter(|(to, _)| to == port);
+        to_it
+            .map(|(_, packet)| packet[5..packet.len() - 1].to_vec())
+            .collect()
+    }
+
+    pub(super) fn shown(&self, port: &str) -> Vec<u8> {
+        self.taken(port).pop().unwrap_or_default()
     }
 
     pub(super) fn lit(&self, port: &str) -> bool {

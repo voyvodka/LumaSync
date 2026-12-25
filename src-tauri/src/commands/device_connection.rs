@@ -518,7 +518,7 @@ pub async fn connect_serial_port<R: tauri::Runtime>(
 /// Connects `port_name` in its turn, records and announces the answer, then lets the lighting react
 /// to a strip that is there. A caller that joins an attempt under way gets its answer once that is
 /// recorded.
-pub(super) async fn connect_port<R: tauri::Runtime>(
+pub(crate) async fn connect_port<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     port_name: &str,
     by: ConnectedBy,

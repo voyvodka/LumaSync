@@ -84,7 +84,7 @@ mod network;
 #[cfg(test)]
 mod ipc_tests;
 
-use self::lights::{get_lights, LightsState};
+use self::lights::{blink_light, forget_light, get_lights, retry_light, update_light, LightsState};
 use commands::device_connection::{
     connect_serial_port, list_serial_ports, run_serial_health_check, SerialPortAccess,
 };
@@ -1020,6 +1020,10 @@ pub fn run() {
             get_local_outputs,
             disconnect_serial_port,
             get_lights,
+            update_light,
+            blink_light,
+            retry_light,
+            forget_light,
         ])
         .build(context)
         .expect("error while building tauri application");

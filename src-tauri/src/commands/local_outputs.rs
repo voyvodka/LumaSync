@@ -510,6 +510,11 @@ impl LocalOutputRegistry {
         changed
     }
 
+    /// `output` counts as not asked yet. True when a run had asked it and it did not start.
+    pub fn forget_failure(&self, output: &UsbOutputPlan) -> bool {
+        self.lock().run.forget(output)
+    }
+
     pub fn facts(&self) -> LocalFacts {
         let inner = self.lock();
         LocalFacts {

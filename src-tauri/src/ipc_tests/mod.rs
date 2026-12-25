@@ -11,6 +11,7 @@ mod device_commands;
 mod display_commands;
 mod hue_commands;
 mod launch_commands;
+mod light_commands;
 mod lighting_commands;
 mod lighting_outputs_commands;
 mod notification_commands;
