@@ -90,6 +90,13 @@ tooltip go with it.
   that there is a light (`previewAvailable`) keeps the second one away.
 - *A launch that lights nothing for want of a strip says nothing here*, as it says nothing anywhere: nobody chose
   just now. One that gave Hue up, or never saw the screen, is said, since the window has a notice for it too.
+- *A room that goes dark by itself is told by the system*, when nothing came back within the same ten seconds
+  (`Watch::went_dark`): the last strip or Hue lost, or a screen capture nothing tries for any more. Rust sends it,
+  so it comes with the page dead too, and only while the main window is not on screen. Once for each time, and
+  not at all for one of several lights (the dot is enough), a screen that is off, the user's Off, a lock, an
+  app's light that is over, or a choice that failed, which has a message of its own
+  (`lighting-transaction.md`, "Every choice's answer rides the snapshot"). "By itself" is worked out from what
+  the snapshot says: a mode that is off with no answer to anybody, nobody away, and no app's light before it.
 - *A press shows the window and sends it on* (`SHELL_EVENTS.GO_TO`, `useTrayPlace`). The page goes there as its
   own links do, so from compact it is an errand and the next launch opens what it opened before, an unsaved
   draft asks first, and a dead page still leaves a window.

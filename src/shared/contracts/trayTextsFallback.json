@@ -29,6 +29,8 @@
   "toSetup": "Go to Setup",
   "chooseScreen": "Choose Screen",
   "addLight": "Add a Light",
+  "darkTitle": "The lights went out",
+  "darkBody": "{{what}}. Open the menu of LumaSync's icon to fix it.",
   "strip": "Strip",
   "wled": "WLED",
   "hue": "Hue",

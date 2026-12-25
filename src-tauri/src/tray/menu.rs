@@ -325,6 +325,16 @@ impl TrayFacts {
         }
     }
 
+    /// The system's message once the last light went out: a title and what is wrong.
+    pub(super) fn went_dark(&self) -> Option<(String, String)> {
+        let what = self.trouble_text(&self.trouble.as_ref()?.what);
+        let texts = &self.texts;
+        Some((
+            texts.dark_title.clone(),
+            fill(&texts.dark_body, "what", &what),
+        ))
+    }
+
     fn trouble_line(&self, said: &Said) -> Line {
         let texts = &self.texts;
         let way = match said.what {

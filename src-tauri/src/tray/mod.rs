@@ -36,12 +36,14 @@ use crate::commands::lighting_mode::snapshot::{
 use crate::commands::lighting_mode::{
     LightingModeConfig, LightingModeKind, LightingRuntimeState, DEFAULT_EFFECT, DEFAULT_SOLID,
 };
+use crate::commands::notifications::{self, NotificationKind, NotificationPayload};
 use crate::commands::preview::show_from_tray;
 use crate::commands::runtime_telemetry::{CaptureRecovery, RuntimeHealth};
 use crate::commands::shell_state::{
     self, lit_mode_kind, smoothing_preset, PersistedShellState, ShellStateChanged,
     LAST_LIT_KIND_KEY, SMOOTHING_KEY,
 };
+use crate::commands::window_visibility::main_window_is_on_screen;
 use crate::events::SHELL_GO_TO_EVENT;
 use crate::lights::wire::LightsSnapshot;
 use crate::{close_all_overlays, show_and_focus_settings, shutdown, MAIN_WINDOW_LABEL};
@@ -87,6 +89,8 @@ struct Desk {
     capture: Screen,
     /// When the desk looks again because of the time alone.
     looks_at: Option<Instant>,
+    /// A message to the user: its title and its body.
+    news: Option<(String, String)>,
     /// What the native menu says.
     drawn: MenuView,
     /// A press has ticked a line natively.
@@ -141,6 +145,7 @@ impl Desk {
             screen_awaited: false,
             capture: Screen::There,
             looks_at: None,
+            news: None,
             drawn: facts.view(),
             facts,
             ticks_moved: false,
@@ -164,19 +169,15 @@ impl Desk {
             self.capture
         };
         self.trouble.screen_is(now, screen);
-        let facts = &self.facts;
-        let around = Around {
-            lights: facts.lights.as_deref(),
-            from_screen: facts.running.kind == LightingModeKind::Ambilight
-                && facts.preview.picture != Picture::Plays,
-            screen,
-            has_a_light: facts.preview_available,
-            idle: facts.phase == LightingPhase::Idle,
-        };
+        let around = around(&self.facts, screen);
         let lit = self.trouble.is_lit(now, &around);
         let said = self.trouble.says(now, &around);
+        let dark = self.trouble.went_dark(now, &around);
         self.facts.lit = lit;
         self.facts.trouble = said;
+        if dark {
+            self.news = self.facts.went_dark();
+        }
     }
 
     /// When to look again, where nobody waits for that yet.
@@ -296,6 +297,17 @@ impl Desk {
     }
 }
 
+fn around(facts: &TrayFacts, screen: Screen) -> Around<'_> {
+    Around {
+        lights: facts.lights.as_deref(),
+        from_screen: facts.running.kind == LightingModeKind::Ambilight
+            && facts.preview.picture != Picture::Plays,
+        screen,
+        has_a_light: facts.preview_available,
+        idle: facts.phase == LightingPhase::Idle,
+    }
+}
+
 const DISPLAY_GONE: &str = "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND";
 
 /// What a reason a capture did not start or stopped for makes of the screen.
@@ -348,10 +360,14 @@ fn update<R: Runtime>(app: &AppHandle<R>, change: impl FnOnce(&mut Desk)) {
         return;
     };
     let now = Instant::now();
-    let (moved, looks_at) = {
+    let (moved, looks_at, news) = {
         let mut desk = tray.desk();
-        (desk.change(now, change), desk.next_look(now))
+        let moved = desk.change(now, change);
+        (moved, desk.next_look(now), desk.news.take())
     };
+    if let Some((title, body)) = news {
+        tell(app, title, body);
+    }
     if let Some(at) = looks_at {
         look_again(app, at);
     }
@@ -362,6 +378,23 @@ fn update<R: Runtime>(app: &AppHandle<R>, change: impl FnOnce(&mut Desk)) {
     if let Err(error) = app.run_on_main_thread(move || draw(&handle)) {
         log::warn!("[tray] the menu was not redrawn: {error}");
     }
+}
+
+/// By the system, to a user who has no window of ours to read it in. Off this thread: asking the window
+/// waits for the main thread, and the settings are read for the switch that silences it.
+fn tell<R: Runtime>(app: &AppHandle<R>, title: String, body: String) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if main_window_is_on_screen(&app) {
+            return;
+        }
+        let payload = NotificationPayload {
+            title,
+            body,
+            kind: NotificationKind::Warn,
+        };
+        let _ = notifications::show(&app, payload);
+    });
 }
 
 /// A line that comes or goes with the time alone.

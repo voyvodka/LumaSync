@@ -712,8 +712,8 @@ mod native {
         }
     }
 
-    /// The line and the tooltip that long from now.
-    fn says_after(rig: &Rig, wait: u64) -> (Option<String>, String) {
+    /// (line, tooltip, message) that long from now.
+    fn says_after(rig: &Rig, wait: u64) -> (Option<String>, String, Option<String>) {
         settled(rig);
         let app = rig.handle();
         let tray = app.state::<Tray<MockRuntime>>();
@@ -721,29 +721,34 @@ mod native {
         desk.change(Instant::now() + Duration::from_secs(wait), |_| {});
         let view = desk.facts.view();
         let line = view.lines.get(&Slot::Trouble);
-        (line.map(|line| line.text.clone()), view.tooltip)
+        let told = desk.news.take().map(|(_, body)| body);
+        (line.map(|line| line.text.clone()), view.tooltip, told)
     }
 
     const PULLED: &str = "Strip: not connected";
 
+    fn is_well(tooltip: &str) -> (Option<String>, String, Option<String>) {
+        (None, format!("LumaSync · {tooltip}"), None)
+    }
+
     #[test]
     fn a_strip_pulled_out_under_a_mode_is_said_and_one_under_an_off_is_not() {
+        let pull = |rig: &Rig| {
+            port_is(rig, false);
+            block_on(drop_local_output(&rig.handle(), Gone::Unplugged)).unwrap();
+        };
+        let line = || Some(format!("{PULLED} · Go to Device"));
         let rig = over_a_rig(json!({ "lastOutputTargets": ["usb"] }));
         chooses(&rig, LightingModeKind::Solid);
-        assert_eq!(
-            says_after(&rig, 11),
-            (None, "LumaSync · Solid Colour, 100%".into())
-        );
-        port_is(&rig, false);
-        block_on(drop_local_output(&rig.handle(), Gone::Unplugged)).unwrap();
+        assert_eq!(says_after(&rig, 11), is_well("Solid Colour, 100%"));
+        pull(&rig);
         assert_eq!(says_after(&rig, 0).0, None);
-        assert_eq!(
-            says_after(&rig, 11),
-            (
-                Some(format!("{PULLED} · Go to Device")),
-                format!("LumaSync · {PULLED}")
-            )
-        );
+        let (said, tooltip, told) = says_after(&rig, 11);
+        assert_eq!(said, line());
+        assert_eq!(tooltip, format!("LumaSync · {PULLED}"));
+        let told = told.expect("the room went dark by itself");
+        assert!(told.starts_with(PULLED), "{told}");
+        assert_eq!(says_after(&rig, 60).2, None, "once");
 
         // Back in: the mode stays off, and the next time nobody asked for it.
         port_is(&rig, true);
@@ -751,18 +756,15 @@ mod native {
 
         chooses(&rig, LightingModeKind::Solid);
         chooses(&rig, LightingModeKind::Off);
-        port_is(&rig, false);
-        block_on(drop_local_output(&rig.handle(), Gone::Unplugged)).unwrap();
-        assert_eq!(says_after(&rig, 11), (None, "LumaSync · Lights off".into()));
+        pull(&rig);
+        assert_eq!(says_after(&rig, 11), is_well("Lights off"));
 
         // Now somebody asks.
         chooses(&rig, LightingModeKind::Solid);
-        assert_eq!(
-            says_after(&rig, 0).0,
-            Some(format!("{PULLED} · Go to Device"))
-        );
+        assert_eq!(says_after(&rig, 0).0, line());
+        assert_eq!(says_after(&rig, 11).2, None, "the choice has its own");
         chooses(&rig, LightingModeKind::Off);
-        assert_eq!(says_after(&rig, 11).0, None);
+        assert_eq!(says_after(&rig, 11), is_well("Lights off"));
     }
 
     /// Whoever locks the computer means the dark, whatever else is wrong by then.
@@ -774,15 +776,13 @@ mod native {
         let hue = says_after(&rig, 11).0.expect("Hue was left out");
         assert!(hue.starts_with("Hue: "), "{hue}");
 
-        let locked = |on| crate::away::note(&rig.handle(), crate::away::Reason::Locked, on);
-        locked(true);
-        let off = || rig.running().kind == LightingModeKind::Off;
+        crate::away::note(&rig.handle(), crate::away::Reason::Locked, true);
         let deadline = Instant::now() + Duration::from_secs(5);
-        while !off() {
+        while rig.running().kind != LightingModeKind::Off {
             assert!(Instant::now() < deadline, "the lights stayed on");
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert_eq!(says_after(&rig, 11), (None, "LumaSync · Lights off".into()));
+        assert_eq!(says_after(&rig, 11), is_well("Lights off"));
     }
 
     /// The tick is the session's: a press ticks the line natively, before anything has opened.

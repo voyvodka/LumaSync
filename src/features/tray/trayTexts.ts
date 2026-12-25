@@ -44,6 +44,8 @@ export function trayTexts(t: TFunction): TrayTexts {
     toSetup: t("tray:trouble.to.setup"),
     chooseScreen: t("tray:trouble.to.screen"),
     addLight: t("tray:trouble.to.addLight"),
+    darkTitle: t("tray:dark.title"),
+    darkBody: t("tray:dark.body", unfilled),
     strip: t("lights:light.strip"),
     wled: t("lights:light.wled"),
     hue: t("lights:light.hue"),

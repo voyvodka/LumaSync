@@ -45,6 +45,8 @@ pub struct TrayTexts {
     pub choose_screen: String,
     pub add_light: String,
     pub tooltip_trouble: String,
+    pub dark_title: String,
+    pub dark_body: String,
     pub strip: String,
     pub wled: String,
     pub hue: String,

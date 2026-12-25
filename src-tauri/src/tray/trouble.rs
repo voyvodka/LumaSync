@@ -401,7 +401,6 @@ impl Watch {
 
     /// The room went dark by itself and nothing came back: once for each time. Not for a screen that is
     /// off, one of several lights, or a choice that failed, which has a message of its own.
-    #[cfg_attr(not(test), expect(dead_code))]
     pub(super) fn went_dark(&mut self, now: Instant, around: &Around) -> bool {
         let Some(since) = self.dark.filter(|_| !self.told && around.idle) else {
             return false;

@@ -17,6 +17,11 @@ export default {
   tooltipOff: "LumaSync · Lights off",
   tooltipPicture: "LumaSync · Test picture",
   tooltipTrouble: "LumaSync · {{what}}",
+  /** The OS notification once every light went out by itself, with the window hidden. */
+  dark: {
+    title: "The lights went out",
+    body: "{{what}}. Open the menu of LumaSync's icon to fix it.",
+  },
   /** The OS notification's title when a tray choice fell short. */
   outcome: {
     notStarted: "{{mode}} didn't start",

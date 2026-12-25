@@ -52,6 +52,9 @@ Do these with the window closed unless the line says otherwise.
       there and start again: compact opens.
 - [ ] With the mode on the strip alone, unplug it and wait: the line and the dot come, the icon is hollow, and its text
       says the strip and not "Lights off". "Turn Lights Off" from the window, or opening the strip's page, takes them away.
+- [ ] The same with the window hidden: after ten seconds one system notification says that the lights went out and which
+      light it was. None comes with the window open, with "Notifications" off, after "Turn Lights Off", after locking the
+      computer, when the TV is switched off, or while another light still shines.
 - [ ] With the lights off, unplug the strip: no line, no dot.
 - [ ] With Hue alone and the bridge without power, choose Ambilight: the line is there as soon as the choice has failed.
       Ten minutes later it is gone.

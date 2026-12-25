@@ -455,6 +455,18 @@ fn the_line_comes_and_goes_and_is_written_again_when_it_says_another_thing() {
 }
 
 #[test]
+fn the_message_of_a_dark_room_says_what_is_wrong() {
+    let mut facts = with_lights();
+    assert_eq!(facts.went_dark(), None);
+    let id = "hue".to_string();
+    let word = Word::NotConnected;
+    facts.trouble = said(What::Light { id, word }, true);
+    let (title, body) = facts.went_dark().unwrap();
+    assert_eq!(title, "The lights went out");
+    assert!(body.starts_with("Hue: not connected. "), "{body}");
+}
+
+#[test]
 fn the_first_line_says_that_there_is_an_update() {
     let mut facts = facts();
     assert_eq!(text(&facts, Slot::Open), "Open LumaSync");

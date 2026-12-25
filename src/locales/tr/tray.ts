@@ -19,6 +19,10 @@ const tray: Catalogue<typeof enTray> = {
   tooltipOff: "LumaSync · Işıklar kapalı",
   tooltipPicture: "LumaSync · Test resmi",
   tooltipTrouble: "LumaSync · {{what}}",
+  dark: {
+    title: "Işıklar kendiliğinden söndü",
+    body: "{{what}}. Düzeltmek için LumaSync simgesinin menüsünü aç.",
+  },
   outcome: {
     notStarted: "{{mode}} başlamadı",
     partial: "{{mode}} bir ışık eksik başladı",

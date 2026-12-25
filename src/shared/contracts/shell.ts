@@ -106,6 +106,9 @@ export interface TrayTexts {
   toSetup: string;
   chooseScreen: string;
   addLight: string;
+  /** The system message once the last light went out by itself: `{{what}}` in its body. */
+  darkTitle: string;
+  darkBody: string;
   /** A light without a name of its own, until the page has said what it calls it. */
   strip: string;
   wled: string;
