@@ -1616,15 +1616,26 @@ describe("RoomMapEditor — Esc in a field", () => {
     expect(screen.getByTestId("palette-add")).toBeInTheDocument();
   });
 
+  it("puts a side of the room back in the dock, and hands the keys to the room", async () => {
+    stored({ furniture: [SOFA] });
+    const { root } = await renderEditor();
+    const input = screen.getByTestId("room-depth") as HTMLInputElement;
+    typeInto(input, "7");
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(input.value).toBe("4.00");
+    expect(document.activeElement).toBe(root);
+    expect(roomMapSaves()).toHaveLength(0);
+  });
+
   it("only leaves a panel's field, and closes the panel at the next", async () => {
     stored({ furniture: [SOFA] });
     await renderEditor();
     await act(async () => fireEvent.click(screen.getByTestId("dock-room")));
-    const input = screen.getByTestId("room-width") as HTMLInputElement;
+    const input = screen.getByTestId("room-height") as HTMLInputElement;
     typeInto(input, "7");
     fireEvent.keyDown(input, { key: "Escape" });
     expect(screen.getByRole("dialog", { name: "roomMap:dock.room" })).toHaveFocus();
-    expect(input.value).toBe("5.00");
+    expect(input.value).toBe(DEFAULT_ROOM_MAP.dimensions.heightMeters.toFixed(2));
     expect(screen.getByTestId("dock-room")).toHaveAttribute("aria-expanded", "true");
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(screen.getByTestId("dock-room")).toHaveAttribute("aria-expanded", "false");

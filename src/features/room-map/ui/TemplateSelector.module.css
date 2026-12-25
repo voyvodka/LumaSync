@@ -1,42 +1,55 @@
 @layer components {
   .page {
     display: flex;
+    flex-direction: column;
     height: 100%;
     overflow-y: auto;
+    container-type: inline-size;
   }
-  /* Centred by its margins, not the page's alignment: centring a column taller than the page cut its
-     top, the Back button with it, out of scroll reach. */
   .column {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
     width: 100%;
-    max-width: 520px;
-    margin: auto;
+    max-width: 706px;
+    margin: 0 auto;
     padding: 16px;
   }
+  /* The title's and the grid's auto margins centre the lot, not the page's alignment: centring a column
+     taller than the page cut its top out of scroll reach. */
   .title {
-    margin: 0 0 4px;
+    margin: auto 0 4px;
     text-align: center;
-    font-size: 14px;
+    font-size: 16px;
     font-weight: 600;
+    line-height: 22px;
     color: var(--lm-ink);
   }
   .subtitle {
-    margin: 0 0 16px;
+    margin: 0 0 14px;
     text-align: center;
-    font-size: 11px;
+    font-size: 12px;
+    line-height: 17px;
     color: var(--lm-ink-dim);
+    text-wrap: balance;
   }
+  /* The two rows of rooms share the height the page has left, up to what their drawings can use. */
   .grid {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    flex: 1 0 auto;
+    grid-template-rows: auto auto min-content;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px;
+    max-height: 428px;
+    margin-bottom: auto;
   }
 
   /* Grey at rest; the room in it is the picture, and the card warms only under the pointer. */
   .card {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    padding: 10px 10px 12px;
+    gap: 2px;
+    padding: 10px;
     border: 1px solid var(--lm-line);
     border-radius: 10px;
     background: var(--lm-panel);
@@ -52,25 +65,43 @@
     box-shadow: var(--lm-focus-ring);
   }
 
+  /* The drawings give way first, so every room is in sight without scrolling. */
   .preview {
     display: block;
-    height: 104px;
-    margin-bottom: 4px;
+    flex: 1 0 64px;
+    min-height: 0;
+    max-height: 118px;
+    margin-bottom: 6px;
   }
   .name {
-    font-size: 12px;
+    font-size: 12.5px;
     font-weight: 600;
+    line-height: 16px;
     color: var(--lm-ink);
   }
   .facts {
-    font-size: 10.5px;
+    font-size: 11.5px;
+    line-height: 16px;
     color: var(--lm-ink-dim);
     font-variant-numeric: tabular-nums;
   }
-  .desc {
-    font-size: 10px;
-    line-height: 1.35;
-    color: var(--lm-ink-faint);
+
+  .blank {
+    flex-flow: row wrap;
+    grid-column: 1 / -1;
+    align-items: center;
+    justify-content: center;
+    gap: 2px 8px;
+    min-height: 44px;
+    padding-block: 6px;
+    border-style: dashed;
+    border-color: var(--lm-line-2);
+    color: var(--lm-ink-dim);
+  }
+
+  @container (max-width: 639px) {
+    .grid { flex: none; grid-template-rows: none; grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: none; }
+    .preview { flex: none; height: 104px; }
   }
 
   :global(:root[data-reduced-motion]) .card { transition: none; }

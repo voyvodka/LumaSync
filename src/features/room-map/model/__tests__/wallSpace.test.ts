@@ -5,8 +5,8 @@ import { DEFAULT_ROOM_MAP, type PictureStructure, type RoomMapConfig, type RoomS
 import { pictureObjectId } from "../objectId";
 import { placePicture } from "../placeExtras";
 import { ROOM_OBJECT_KINDS } from "../roomObjectKinds";
-import { ROOM_TEMPLATES } from "../roomTemplates";
 import { freeWallSpot } from "../wallSpace";
+import { EVERY_ROOM } from "./fixtures/showroom";
 
 const picture = (over: Partial<PictureStructure> = {}): PictureStructure => ({ id: "p", kind: "picture", x: 2.5, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6, ...over });
 const room = (over: Partial<RoomMapConfig> = {}): RoomMapConfig => ({ ...DEFAULT_ROOM_MAP, dimensions: { widthMeters: 5, depthMeters: 4, heightMeters: 2.5 }, ...over });
@@ -41,7 +41,7 @@ describe("freeWallSpot", () => {
 
 describe("placePicture", () => {
   it("hangs one clear of the screen in every template, and on the longest wall of an empty room", () => {
-    for (const { id, config } of ROOM_TEMPLATES) {
+    for (const { id, config } of EVERY_ROOM) {
       const map = config();
       const hung = placePicture(map);
       expect(hung, id).toMatchObject({ kind: "picture", bottomMeters: 1.2 });

@@ -244,6 +244,9 @@ export default {
     gridStrokeWidth: "Grid thickness",
     showHueZones: "Show Hue zones",
     showHueZonesHint: "Always render every Hue zone's bounds; turn off to hide non-selected zones.",
+    width: "Width",
+    depth: "Depth",
+    height: "Height",
     roomWidth: "Room width",
     roomDepth: "Room depth",
     floor: "Floor",
@@ -594,8 +597,8 @@ export default {
   templates: {
     facts: "{{w}} × {{d}} m",
     factsScreen: "{{w}} × {{d}} m · {{inch}}″",
-    title: "Choose a template",
-    subtitle: "Optional: put your TV and lights where they really are, so Hue lights follow the picture. Start from a layout or a blank room.",
+    title: "Choose your room",
+    subtitle: "Pick the closest one and type its size later. Hue lights take their colour from where they stand; the map does not change an LED strip.",
     tv55: {
       name: "TV setup",
       desc: "A living room: TV on its unit, sofa, coffee table and rug",
@@ -622,11 +625,10 @@ export default {
     },
     showroom: {
       name: "Showroom",
-      desc: "Every kind of furniture, side by side",
     },
     empty: {
       name: "Blank room",
-      desc: "Start from scratch",
+      desc: "Four walls, your size",
     },
   },
 };

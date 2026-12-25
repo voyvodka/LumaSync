@@ -7,9 +7,9 @@ import { buildFootprint } from "../roomFootprint";
 import { pieceAround, settleBodies, sizedWalls } from "../roomGroups";
 import { resizeRoom } from "../roomResize";
 import { anchorWallItem } from "../roomStructures";
-import { ROOM_TEMPLATES } from "../roomTemplates";
 import { isCubeZone, zoneEdge } from "../zoneCube";
 import { type Covered, grown, isInside, measure, piecesOf, READY_ROOMS, SIZES, wallGap } from "./fixtures/sizeMeasure";
+import { SHOWROOM } from "./fixtures/showroom";
 
 const sized = (room: RoomMapConfig, dw: number, dd: number): RoomMapConfig => ({ ...room, ...resizeRoom(room, grown(room, dw, dd), 80) });
 const over = (p: { x: number; y: number }, b: Covered) => p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1;
@@ -31,7 +31,7 @@ const NO_ROOM_LEFT: Record<string, string[]> = {
 };
 
 describe("a size typed in a ready room", () => {
-  const rooms = [...READY_ROOMS, ...ROOM_TEMPLATES.filter(({ id }) => id === "showroom")];
+  const rooms = [...READY_ROOMS, SHOWROOM];
   const cases = rooms.flatMap(({ id, config, hueSpots = [] }) =>
     SIZES.map(([dw, dd]) => {
       const plain = config();

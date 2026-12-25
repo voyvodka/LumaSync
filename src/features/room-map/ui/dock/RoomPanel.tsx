@@ -19,9 +19,7 @@ import { Popover } from "@/shared/ui/Popover/Popover";
 import { Toggle } from "@/shared/ui/Toggle/Toggle";
 
 import { DecimalField, FieldHint } from "../DecimalField";
-import { GlyphDepth, GlyphHeight, GlyphWidth } from "../objects/fieldGlyphs";
 import type { FootprintShape } from "../../model/roomFootprint";
-import { ROOM_SIDE_MAX_M, ROOM_SIDE_MIN_M } from "../../model/roomResize";
 import { DockSlider } from "./DockSlider";
 import { RoomShapeField } from "./RoomShapeField";
 import styles from "./RoomPanel.module.css";
@@ -40,6 +38,8 @@ export interface RoomSettings {
   onShapeChange: (shape: FootprintShape, held?: boolean) => void;
   /** The smallest width and depth the outline still fits. */
   minimumSize: { widthMeters: number; depthMeters: number };
+  /** A template is on show in the room's place: the dock's width and depth stay the room's, and take nothing. */
+  previewing: boolean;
   showGrid: boolean;
   onShowGridChange: (show: boolean) => void;
   gridStrokeWidth: number;
@@ -56,7 +56,7 @@ export interface RoomSettings {
   copyFull: boolean;
 }
 
-/** The room itself: its size, what the plan draws over it, and ways to another one. */
+/** The room itself: its height and shape, what the plan draws over it, and ways to another one. */
 export function RoomPanel({
   open,
   onClose,
@@ -78,37 +78,17 @@ export function RoomPanel({
   const { t } = useTranslation();
   const snapToObjects = usePreference("roomMapSnapToObjects");
   const hintId = useId();
-  const { dimensions, onDimensionsChange, minimumSize } = settings;
+  const { dimensions, onDimensionsChange } = settings;
 
   return (
     <Popover open={open} onClose={onClose} anchorRef={anchorRef} side="above" width={288} id={id} label={t("roomMap:dock.room")} role="dialog">
       <div className={styles.panel}>
-        <div className={styles.size}>
-          <DecimalField
-            label={t("roomMap:settings.roomWidth")}
-            prefix={<GlyphWidth />}
-            value={dimensions.widthMeters}
-            min={Math.max(ROOM_SIDE_MIN_M, minimumSize.widthMeters)}
-            max={ROOM_SIDE_MAX_M}
-            step={0.5}
-            unit="m"
-            testId="room-width"
-            onCommit={(widthMeters, held) => onDimensionsChange({ ...dimensions, widthMeters }, held)}
-          />
-          <DecimalField
-            label={t("roomMap:settings.roomDepth")}
-            prefix={<GlyphDepth />}
-            value={dimensions.depthMeters}
-            min={Math.max(ROOM_SIDE_MIN_M, minimumSize.depthMeters)}
-            max={ROOM_SIDE_MAX_M}
-            step={0.5}
-            unit="m"
-            testId="room-depth"
-            onCommit={(depthMeters, held) => onDimensionsChange({ ...dimensions, depthMeters }, held)}
-          />
+        <div className={styles.height}>
+          <span className={styles.heightLabel} aria-hidden="true">
+            {t("roomMap:settings.height")}
+          </span>
           <DecimalField
             label={t("roomMap:settings.roomHeight")}
-            prefix={<GlyphHeight />}
             value={dimensions.heightMeters ?? DEFAULT_ROOM_DIMENSIONS.heightMeters}
             min={ROOM_HEIGHT_MIN_M}
             max={ROOM_HEIGHT_MAX_M}

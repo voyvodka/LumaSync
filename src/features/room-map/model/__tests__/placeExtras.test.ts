@@ -7,10 +7,10 @@ import type { NewPiece } from "../furnitureKinds";
 import { hueToPlanMetres } from "../hueChannelPosition";
 import { lightsOnSpots } from "../hueSpots";
 import { placeComputer, placeSpeakers } from "../placeExtras";
-import { ROOM_TEMPLATES } from "../roomTemplates";
+import { EVERY_ROOM } from "./fixtures/showroom";
 
 const template = (id: string): RoomMapConfig => {
-  const { config, hueSpots = [] } = ROOM_TEMPLATES.find((t) => t.id === id)!;
+  const { config, hueSpots = [] } = EVERY_ROOM.find((t) => t.id === id)!;
   const hueChannels = hueSpots.map((_, channelIndex): HueChannelPlacement => ({ channelIndex, x: 0, y: 0, z: 0, entertainmentAreaId: "a" }));
   return lightsOnSpots({ ...config(), hueChannels }, hueSpots, "a");
 };
@@ -40,7 +40,7 @@ describe("placeSpeakers", () => {
 
   // In every template the first two lights flank the screen, where a speaker would have stood inside them.
   it("keeps clear of the lights beside the screen, and of every other piece", () => {
-    for (const { id } of ROOM_TEMPLATES) {
+    for (const { id } of EVERY_ROOM) {
       const config = template(id);
       for (const { item, model } of added(config, placeSpeakers(config))) {
         if (model.kind !== "speaker") throw new Error(id);

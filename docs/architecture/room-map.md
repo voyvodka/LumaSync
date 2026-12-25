@@ -70,7 +70,9 @@ corner and any alert that stay. A pick from the first-run templates fades the wh
 zoom and pan are kept for the session as well, for the same room size (`useRoomMapViewport`). The View | Edit switch is the surface's
 own, floating over both faces' top bars, so a keyboard switch keeps focus on it. The face is not
 stored: the map always opens on the room, and an empty map with no history opens on the templates
-before either face, until one is picked. A blank room picked there changes nothing and leaves no history;
+before either face, until one is picked. **That first pick opens in Edit, in 3D:** the lit room with its size to
+type in the dock, which is what comes next; every later visit opens in View. The keys go to the room and not
+into a number, where a stray one would change the size. Without 3D it is the plan. A blank room picked there changes nothing and leaves no history;
 its mark (`laidOut`, below) says for good that it was picked, so the map opens on it from then on. Empty means nothing the user placed or set that a template would drop: a floor plan
 laid under the room counts, and so does a size other than the default. The strip a connect on Devices links does
 not count while it lies as that connect left it, nor do the Hue channels the bridge sync seeds, since the sync lands a moment after the map opens
@@ -91,6 +93,15 @@ very object previewed, so the 3D room builds nothing twice and its morph plays o
 plan fits each previewed size and goes back to the zoom it was left at; the 3D view keeps the
 camera it had for each room size, so leaving a preview finds the room as it was being seen. The
 full-page picker is only the first run's.
+
+**The first screen shows every room without scrolling.** Six cards in three columns and the blank room in a row
+of its own, at 900 × 620 and 800 × 560 alike, with the setup bar over them and in both languages: at four cards
+in sight the blank room and two more had to be guessed at. The drawings give the height (`TemplateSelector.module.css`):
+the rows share what the page has left, so they shrink from 118 to 64 px before anything scrolls, and a longer
+text takes its line from them. No constant stands for the rest of the page: one did, and one more line on a card
+scrolled it. A window under 640 px takes two columns and scrolls. The size is not asked before the pick, only said to come after it.
+What is in a room is said by its drawing; the sentence that said it too is the card's tooltip and its description
+for a screen reader, which is a loss for someone who would rather read.
 
 In 3D each change to or from a template plays out piece by piece (`planMorph`, `scene/morph.ts`):
 the new room is built at once, then pieces of a kind are paired nearest first, both rooms measured
@@ -159,7 +170,9 @@ room's panel.
   every change to the list by `keepRoomNumbers`, only where the list alone would say another): read off the list
   each time, deleting the first of three made "Room 3" "Room 2", and a second press deleted the wrong room. The table
   is apart from the templates so the surface does not load them, and keeps the name of a template no longer
-  offered.
+  offered. The Showroom is one: a shop floor of every model is no room to start from. It is a test fixture now
+  (`fixtures/showroom.ts`), the one room that asks every model and structure what a template is asked, and the
+  timings below that name it are of that room.
 - **A change of rooms is one write.** The room's last edits, its move into the list and the room that opens
   go through a single `shellStore.update` (`changeRoom` in `useRoomMapState.ts`), so another window and Rust
   read the old pair or the new one, never half of each. If it fails the old room is still open, its edits
@@ -206,8 +219,9 @@ room's panel.
 - **A new room keeps the lights where they are.** `lightsOnSpots` (`model/hueSpots.ts`) is not called: it
   moves locked lights and takes lights out of their zones, and nobody asked for either.
 - **A blank room opens in Edit,** where there is something to do with it, and "Go back" from it returns to View
-  when that is where it was picked. A first pick undone in View shows the templates again, since View has no
-  Redo and no templates of its own; undone in Edit it keeps the editor, which has both.
+  when that is where it was picked. A first pick undone while its line offers it, or in View, shows the templates
+  again: they are where the user came from, and View has no Redo and no templates of its own. Undone in Edit
+  once something else was done, it keeps the editor, which has both.
 
 A room that opens refreshes the running mode as any `roomMap` save does. Nothing is pushed to the bridge;
 Devices compares it with the open room and may say "not saved" until the first room is open again.
@@ -298,12 +312,15 @@ lives in that model file, not in either drawing. The screen has its own, `object
 thin dark panel lit along the side it faces, a TV's case or a monitor's stand behind it, a wide
 monitor bent as the room bends it. The panel is about 3 cm deep, under two pixels on the plan, so its
 strokes are in pixels and only its length is to scale. The template cards draw their rooms with both
-(`RoomPreview`).
+(`RoomPreview`). A card also draws the room's own outline, each window as one light line over its wall and each
+door as its gap and swing: that is what people know their room by, and the six ready rooms differ in it more than
+in their sofas. A door's swing is worked out once, for the card and the plan (`doorSwing`).
 
 **Every typed number is one field.** `ui/DecimalField.tsx` is
 the room map's only number input: the cards' position, size, height and rotation, a strip's
 LED count, a zone's size and height and the room's size. In a card it is `boxed`, larger and in the
-interface face under its name; in the room panel it is a bare value beside a mark. It applies on leaving or
+interface face under its name, the room's width and depth in the dock among them; in the room panel it is a
+bare value beside a word or a mark. It applies on leaving or
 Enter, takes a comma as the decimal mark (Turkish writes one), and puts the old value back for a
 number out of range, as Esc does — the design language's rule, where the fields it replaced had
 clamped. Esc also leaves the field and gives the keys to the room, so the next one deselects; in a
@@ -533,7 +550,7 @@ above, chips down the left, a 300 px side dock and a coordinate readout used to 
 window and every fit's zoom with it. Now the plan fills the face; the View|Edit switch, a corner
 capsule (undo, redo, zoom, the keys) and the room-aware pill float over its top, and one 68 px dock
 floats over its foot (`ui/dock/`). While nothing is selected the dock's slot is Add,
-the templates and the Hue area's state — and Add opens the library above it: shelves of cards, each
+the templates, the room's width and depth and the Hue area's state — and Add opens the library above it: shelves of cards, each
 piece drawn as the plan draws it, at a fixed height so a change of shelf moves nothing
 and only fades the next one in. There are
 two shelves: Furniture, led by the TV, and Light, which holds the LED strip and, with a Hue side, a
@@ -554,6 +571,14 @@ dock goes back to the editor without letting go; on the canvas, and on ✕, it s
 selection — an object, then the zone it was picked over, then the palette — and a click on empty
 ground lets go of both (`clearSelection`), since `select(null)` alone left a zone selected under the
 palette.
+
+**With nothing selected the room's own size is in the dock, by name** (`dock/RoomSizeFields.tsx`): a template
+is picked by its look and is the wrong size for nearly everyone, and in the panel the three numbers stood behind
+a button, told apart by a small arrow each. They are a card's own fields, under Width and Depth, and are
+in no second place. Height, shape and the rest stay in the panel, since few change them. They stand outside the
+toolbar of buttons, whose arrow keys a number needs for itself. While a template is on show in the room's place
+they keep the saved room's numbers and take nothing. The longest Hue note leaves 79 px beside them at 800 px, in
+Turkish.
 
 **A card is one row, every value under its name.** It was two rows of frameless values marked by a
 letter or a small glyph (X, ↔, ⌀) and up to six icons in a row. Nothing told a value from an action,

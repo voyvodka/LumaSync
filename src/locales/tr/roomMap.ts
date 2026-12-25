@@ -247,6 +247,9 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     gridStrokeWidth: "Izgara kalınlığı",
     showHueZones: "Hue bölgelerini göster",
     showHueZonesHint: "Her Hue bölgesinin sınırını her zaman çiz; kapatınca yalnızca seçili bölge görünür.",
+    width: "Genişlik",
+    depth: "Derinlik",
+    height: "Yükseklik",
     roomWidth: "Oda genişliği",
     roomDepth: "Oda derinliği",
     floor: "Zemin",
@@ -596,8 +599,8 @@ const roomMap: Catalogue<typeof enRoomMap> = {
   templates: {
     facts: "{{w}} × {{d}} m",
     factsScreen: "{{w}} × {{d}} m · {{inch}}″",
-    title: "Şablon seç",
-    subtitle: "İsteğe bağlı: TV'ni ve ışıklarını gerçek yerlerine koy, Hue ışıkları görüntüyü takip etsin. Hazır bir düzenle ya da boş bir odayla başla.",
+    title: "Odanı seç",
+    subtitle: "En yakınını seç, ölçüsünü sonra yaz. Hue ışıkları odadaki yerine göre renk alır; LED şeridi haritadan etkilenmez.",
     tv55: {
       name: "TV kurulumu",
       desc: "Oturma odası: ünitesinde TV, kanepe, sehpa ve halı",
@@ -624,11 +627,10 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     },
     showroom: {
       name: "Vitrin",
-      desc: "Her eşya türü yan yana",
     },
     empty: {
       name: "Boş oda",
-      desc: "Sıfırdan başla",
+      desc: "Dört duvar, ölçüsü senden",
     },
   },
 };

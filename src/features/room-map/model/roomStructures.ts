@@ -1,6 +1,6 @@
 // Where a room's structures stand. A window, door or niche stores only a point and a width; the wall
 // it is set in is read here, at draw time, so a reshaped room keeps it on a wall.
-import { type RoomCorner, type RoomMapConfig, resolveRoomFootprint, STRUCTURE_KINDS, type WallStructure } from "@/shared/contracts/roomMap";
+import { type DoorStructure, type RoomCorner, type RoomMapConfig, resolveRoomFootprint, STRUCTURE_KINDS, type WallStructure } from "@/shared/contracts/roomMap";
 import { resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 
 export interface WallAnchor {
@@ -50,6 +50,28 @@ export function anchorWallItem(item: Pick<WallStructure, "x" | "y" | "width">, c
   const py = best.alongX ? best.at + probe : centre;
   const inward = inside(px, py, corners) ? 1 : -1;
   return { edge: best.edge, alongX: best.alongX, at: best.at, centre, width, lo: best.lo, hi: best.hi, inward };
+}
+
+/** The two ends of a wall item, along its wall. */
+export function wallEnds(anchor: WallAnchor): [RoomCorner, RoomCorner] {
+  const lo = anchor.centre - anchor.width / 2;
+  const hi = anchor.centre + anchor.width / 2;
+  return anchor.alongX
+    ? [{ x: lo, y: anchor.at }, { x: hi, y: anchor.at }]
+    : [{ x: anchor.at, y: lo }, { x: anchor.at, y: hi }];
+}
+
+/** A door from above: where its leaf hangs, where the leaf ends standing open square to the wall, and the
+ *  side of the gap it shuts against. The last field turns the arc from there to the open leaf. */
+export function doorSwing({ hinge: side, swing }: Pick<DoorStructure, "hinge" | "swing">, anchor: WallAnchor): { hinge: RoomCorner; jamb: RoomCorner; leafEnd: RoomCorner; sweep: 0 | 1 } {
+  const [lo, hi] = wallEnds(anchor);
+  // Left as someone inside sees it, facing the wall; y grows down the plan.
+  const leftIsHigh = anchor.alongX ? anchor.inward === -1 : anchor.inward === 1;
+  const [hinge, jamb] = (side === "left") === leftIsHigh ? [hi, lo] : [lo, hi];
+  const out = anchor.width * (swing === "in" ? anchor.inward : -anchor.inward);
+  const leafEnd = anchor.alongX ? { x: hinge.x, y: hinge.y + out } : { x: hinge.x + out, y: hinge.y };
+  const turn = (jamb.x - hinge.x) * (leafEnd.y - hinge.y) - (jamb.y - hinge.y) * (leafEnd.x - hinge.x);
+  return { hinge, jamb, leafEnd, sweep: turn > 0 ? 1 : 0 };
 }
 
 export interface WallOpening {

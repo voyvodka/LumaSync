@@ -1455,6 +1455,7 @@ export function RoomMapEditor({
             shape: savedShape,
             onShapeChange: handleShapeChange,
             minimumSize,
+            previewing: preview !== null,
             showGrid,
             onShowGridChange: setShowGrid,
             gridStrokeWidth,
