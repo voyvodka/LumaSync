@@ -877,7 +877,7 @@ export function RoomMapEditor({
     if (many ? groupCopies : adapter?.duplicate) {
       actions.push({
         label: t("roomMap:contextMenu.duplicate"),
-        shortcut: IS_MAC ? "⌘D" : "Ctrl+D",
+        shortcut: IS_MAC ? "⌘D" : `${t("common:keys.ctrl")}+D`,
         onClick: () => (many ? duplicate() : handleDuplicate(id)),
       });
     }
@@ -893,7 +893,7 @@ export function RoomMapEditor({
       });
       actions.push(
         turn(t("roomMap:contextMenu.rotate"), "R", TURN_DEG),
-        turn(t("roomMap:contextMenu.rotateQuarter"), IS_MAC ? "⇧R" : "Shift+R", QUARTER_TURN_DEG),
+        turn(t("roomMap:contextMenu.rotateQuarter"), IS_MAC ? "⇧R" : `${t("common:keys.shift")}+R`, QUARTER_TURN_DEG),
       );
     }
 

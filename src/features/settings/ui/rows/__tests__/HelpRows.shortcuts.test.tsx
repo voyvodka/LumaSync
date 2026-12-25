@@ -60,6 +60,6 @@ describe("ShortcutsRow", () => {
     fireEvent.click(screen.getByTestId("shortcuts-show"));
 
     expect(keysFor("shell:keybind.modeSolid")).toEqual(["Alt", "3"]);
-    expect(keysFor("settings:help.shortcuts.zoomOut")).toEqual(["Ctrl", "−"]);
+    expect(keysFor("settings:help.shortcuts.zoomOut")).toEqual(["common:keys.ctrl", "−"]);
   });
 });

@@ -2,6 +2,11 @@ export default {
   percent: "{{value}}%",
   hintFor: "About {{label}}",
   opensInBrowser: "opens in your browser",
+  // As the keyboard of the language prints them.
+  keys: {
+    ctrl: "Ctrl",
+    shift: "Shift",
+  },
   mode: {
     title: "LED mode",
     options: {

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const i18n = vi.hoisted(() => ({ language: "en" }));
@@ -10,8 +10,9 @@ vi.mock("react-i18next", () => ({
 }));
 vi.mock("@/features/i18n/i18n", () => ({
   changeLanguage,
-  I18N_SUPPORTED_LANGUAGES: ["en", "tr"],
-  I18N_LANGUAGE_NAMES: { en: "English", tr: "Türkçe" },
+  I18N_DEFAULT_LANGUAGE: "en",
+  I18N_SUPPORTED_LANGUAGES: ["de", "en", "fr", "tr"],
+  I18N_LANGUAGE_NAMES: { de: "Deutsch", en: "English", fr: "Français", tr: "Türkçe" },
 }));
 vi.mock("@/features/persistence/shellStore", () => ({ shellStore: { save } }));
 vi.mock("@/features/tray/trayController", () => ({
@@ -27,19 +28,33 @@ beforeEach(() => {
   save.mockReset().mockResolvedValue(undefined);
 });
 
+const open = () => fireEvent.click(screen.getByTestId("language-list"));
+
 describe("LanguageRow", () => {
-  it("shows both languages, each in its own words, the one in use chosen", () => {
+  it("lists every language in its own words, the one in use chosen", () => {
+    i18n.language = "fr";
     render(<LanguageRow />);
-    expect(screen.getByRole("radio", { name: "English" })).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByRole("radio", { name: "Türkçe" })).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByTestId("language-list")).toHaveTextContent("Français");
+    open();
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Deutsch", "English", "Français", "Türkçe"]);
+    expect(screen.getByRole("option", { name: "Français" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("switches and saves the choice; the language in use asks for nothing", async () => {
+  it("asks for nothing when the language in use is picked", async () => {
     render(<LanguageRow />);
-    await act(async () => fireEvent.click(screen.getByRole("radio", { name: "English" })));
+    open();
+    fireEvent.click(screen.getByRole("option", { name: "English" }));
+    // The list closes as the pick is handed on.
+    await waitFor(() => expect(screen.getByTestId("language-list")).toHaveAttribute("aria-expanded", "false"));
     expect(changeLanguage).not.toHaveBeenCalled();
-    await act(async () => fireEvent.click(screen.getByRole("radio", { name: "Türkçe" })));
-    expect(changeLanguage).toHaveBeenCalledWith("tr");
-    expect(save).toHaveBeenCalledWith({ language: "tr" });
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("switches and saves the choice", async () => {
+    render(<LanguageRow />);
+    open();
+    fireEvent.click(screen.getByRole("option", { name: "Deutsch" }));
+    await waitFor(() => expect(save).toHaveBeenCalledExactlyOnceWith({ language: "de" }));
+    expect(changeLanguage).toHaveBeenCalledExactlyOnceWith("de");
   });
 });

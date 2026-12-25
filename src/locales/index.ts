@@ -1,6 +1,8 @@
+import de from "./de";
 import en from "./en";
+import fr from "./fr";
 import tr from "./tr";
 
-export const resources = { en, tr };
+export const resources = { de, en, fr, tr };
 
-export { en, tr };
+export { de, en, fr, tr };

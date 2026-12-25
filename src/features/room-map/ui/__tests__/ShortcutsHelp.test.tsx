@@ -40,6 +40,6 @@ describe("ShortcutsHelp", () => {
 
   it("draws every key as its own cap", () => {
     const undo = within(open("above")).getByText("roomMap:shortcuts.undo").parentElement!;
-    expect(Array.from(undo.querySelectorAll("kbd"), (key) => key.textContent)).toEqual(["Ctrl", "Z"]);
+    expect(Array.from(undo.querySelectorAll("kbd"), (key) => key.textContent)).toEqual(["common:keys.ctrl", "Z"]);
   });
 });

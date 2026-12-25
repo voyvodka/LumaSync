@@ -52,6 +52,7 @@ import {
   type LedTestPatternKind,
   type PreviewSession,
 } from "../../src/shared/contracts/preview";
+import { changeLanguage, I18N_SUPPORTED_LANGUAGES, type I18nLanguage } from "../../src/features/i18n/i18n";
 import { CLOSED_TO, type CloseToTray } from "../../src/shared/contracts/shell";
 import { CAPTURE_RECOVERY } from "../../src/shared/contracts/telemetry";
 import { LIGHT_REASON, LIGHT_STATE, type LightReason, type LightState } from "../../src/shared/contracts/lights";
@@ -657,23 +658,23 @@ export function DevPanel({ onReloadApp }: PanelProps) {
 
             <Ctl
               label="Language"
-              keywords="language i18n tr en turkish locale"
+              keywords="language i18n de en fr tr german french turkish locale"
               reach="live"
               query={q}
             >
               <Pick
-                value={(world.shellState.language as string) ?? "en"}
-                options={["en", "tr"] as const}
+                value={(world.shellState.language as I18nLanguage | undefined) ?? "en"}
+                options={I18N_SUPPORTED_LANGUAGES}
                 onChange={(v) => {
                   mutate((w) => {
                     w.shellState = { ...w.shellState, language: v };
                   });
-                  // Through the app's own switch, which fetches the lazily loaded catalogue first.
-                  void import("../../src/features/i18n/i18n").then((m) => m.changeLanguage(v === "tr" ? "tr" : "en"));
+                  // The app's own switch, which fetches the lazily loaded catalogue first.
+                  void changeLanguage(v);
                 }}
               />
               <div style={{ color: FAINT, fontSize: 9, lineHeight: 1.35, marginTop: 2 }}>
-                TR strings run longer and the parity test structurally cannot
+                Other languages run longer, and the parity test structurally cannot
                 catch a hardcoded English literal — flipping while looking at a
                 screen is the only detector there is.
               </div>
