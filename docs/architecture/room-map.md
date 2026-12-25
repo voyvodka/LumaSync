@@ -611,6 +611,11 @@ own:
   number, typed or dragged across, are not: 5 cm steps would never have left the stop. A height the app picks itself (the screen's 40 %, a strip at
   the skirting) shows as a placeholder and is never written.
 - *A locked object says so by its main button*, which unlocks it, and holds everything else.
+- *Several are picked the same way everywhere*: ⇧ and a click adds one or takes it away, on the plan, in the 3D
+  room and in the objects list, where ⇧ and Enter do it by keyboard and the list stays open for the next; a plain
+  press on one of them keeps the group, one on anything else lets it go. The box on the floor is the plan's alone,
+  since in 3D a drag there turns the room. A window and a floor plan go nowhere and are picked alone. The arrows
+  move all of them (`nudgeGroup`), a held key one step to undo; R and ⌘D are still about the one last picked.
 - *Several selected are one card*: how many, which, and one bin. That bin, Delete and the menu's
   Delete are the same call (`removeGroup`), a locked piece and a Hue light staying. The card used to
   be the last-picked piece's, whose bin took that piece alone.

@@ -131,6 +131,112 @@ describe("RoomMapEditor in 3D — keys", () => {
   });
 });
 
+describe("RoomMapEditor in 3D — several pieces at once", () => {
+  const CHAIR = { id: "chair", type: "chair" as const, x: 3.5, y: 2, width: 0.6, height: 0.6 };
+  const LAMP = { channelIndex: 0, entertainmentAreaId: "area", x: 0, y: 0, z: 0 };
+  const [sofa, chair] = [furnitureObjectId("sofa"), furnitureObjectId("chair")];
+  const pick = (id: string | null, additive?: boolean) => act(() => room.props!.onPick?.(id, additive));
+  const at = () => room.props!.config.furniture.map((f) => [f.x, f.y]);
+  const open = async (map: Partial<RoomMapConfig> = {}) => {
+    const root = await openEdit({ furniture: [SOFA, CHAIR], ...map });
+    pick(sofa);
+    pick(chair, true);
+    return root;
+  };
+
+  it("adds with ⇧ and takes away, and a plain press on one of them keeps the group", async () => {
+    await open({ hueChannels: [LAMP] });
+    expect([...room.props!.group!]).toEqual([[sofa, true], [chair, true]]);
+    pick(hueChannelObjectId(0), true);
+    expect(room.props!.selectedId).toBe(hueChannelObjectId(0));
+    pick(sofa);
+    expect([room.props!.selectedId, room.props!.group!.size]).toEqual([sofa, 3]);
+    pick(sofa, true);
+    pick(chair, true);
+    expect(room.props!.group).toBeNull();
+    expect(room.props!.selectedId).toBe(hueChannelObjectId(0));
+  });
+
+  it("lets the group go with a press on another piece, on the floor, and with Escape", async () => {
+    const root = await open({ furniture: [SOFA, CHAIR, { ...SOFA, id: "bed", x: 0 }] });
+    pick(furnitureObjectId("bed"));
+    expect([room.props!.group, room.props!.selectedId]).toEqual([null, furnitureObjectId("bed")]);
+    for (const leave of [() => Promise.resolve(pick(null)), () => press(root, "Escape")]) {
+      pick(sofa);
+      pick(chair, true);
+      expect(room.props!.group!.size).toBe(2);
+      await leave();
+      expect([room.props!.group, room.props!.selectedId]).toEqual([null, null]);
+    }
+  });
+
+  it("picks a window alone, which goes nowhere with the rest", async () => {
+    await open({ structures: [{ id: "w", kind: "window", x: 3, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 }] });
+    pick("window-w", true);
+    expect([room.props!.group, room.props!.selectedId]).toEqual([null, "window-w"]);
+  });
+
+  it("is made and taken apart from the objects list with ⇧, which stays open", async () => {
+    await openEdit({ furniture: [SOFA, CHAIR] });
+    await act(async () => screen.getByTestId("dock-objects").click());
+    const row = (name: string) => screen.getByRole("button", { name });
+    await screen.findByRole("dialog", { name: "roomMap:dock.objects" });
+    const [first, second] = ["roomMap:furniture.type.sofa", "roomMap:furniture.type.chair"];
+    act(() => void fireEvent.click(row(first!), { shiftKey: true }));
+    act(() => void fireEvent.click(row(second!), { shiftKey: true }));
+    expect([...room.props!.group!.keys()]).toEqual([sofa, chair]);
+    expect(row(first!)).toHaveAttribute("aria-current", "true");
+    act(() => void fireEvent.click(row(first!), { shiftKey: true }));
+    expect([room.props!.group, room.props!.selectedId]).toEqual([null, chair]);
+  });
+
+  it("moves them all as the camera sees the arrow, stops as one at a wall, and undoes a held key at once", async () => {
+    const root = await open();
+    room.azimuth = (3 * Math.PI) / 4;
+    await press(root, "ArrowRight");
+    expect(at()).toEqual([[2, 1.9], [3.5, 1.9]]);
+    for (let i = 0; i < 4; i++) await press(root, "ArrowRight", { repeat: true });
+    await press(root, "ArrowRight", { shiftKey: true, repeat: true });
+    await press(root, "ArrowRight", { shiftKey: true, repeat: true });
+    expect(at()).toEqual([[2, 0], [3.5, 0]]);
+    expect(room.props!.group!.size).toBe(2);
+    await press(root, "z", { code: "KeyZ", ctrlKey: true });
+    expect(at()).toEqual([[2, 2], [3.5, 2]]);
+  });
+
+  it("says which of them stay, and leaves those where they are", async () => {
+    const root = await open({ furniture: [SOFA, { ...CHAIR, locked: true }] });
+    expect([...room.props!.group!]).toEqual([[sofa, true], [chair, false]]);
+    room.azimuth = Math.PI / 4;
+    await press(root, "ArrowRight");
+    expect(at()).toEqual([[2.1, 2], [3.5, 2]]);
+  });
+
+  it("lands a group carried in the room as one step, with what rode on it", async () => {
+    const root = await open({ tvAnchor: { x: 0.5, y: 0.1, width: 1, height: 0.1, screenKind: "tv" } });
+    let landed: boolean | undefined;
+    act(() => {
+      landed = room.props!.onMoveGroup?.(3, 0.5, ["tv"]);
+    });
+    expect(landed).toBe(true);
+    // The chair has 0.9 m to the wall, and none goes further.
+    expect(at()).toEqual([[2.9, 2.5], [4.4, 2.5]]);
+    expect(room.props!.config.tvAnchor).toMatchObject({ x: 1.4, y: 0.6 });
+    await press(root, "z", { code: "KeyZ", ctrlKey: true });
+    expect(at()).toEqual([[2, 2], [3.5, 2]]);
+    expect(room.props!.config.tvAnchor).toMatchObject({ x: 0.5, y: 0.1 });
+  });
+
+  // What they do to a group is not decided: each goes on doing what it did, to the one last picked.
+  it("still turns and copies the one last picked alone", async () => {
+    const root = await open();
+    await press(root, "r");
+    expect(room.props!.config.furniture.map((f) => f.rotation ?? 0)).toEqual([0, 15]);
+    await press(root, "d", { ctrlKey: true });
+    expect(room.props!.config.furniture).toHaveLength(3);
+  });
+});
+
 describe("RoomMapEditor in 3D — what may not move", () => {
   it("tells the room when the selection is locked", async () => {
     await openEdit({ furniture: [{ ...SOFA, locked: true }, { ...SOFA, id: "bed", x: 0 }] });

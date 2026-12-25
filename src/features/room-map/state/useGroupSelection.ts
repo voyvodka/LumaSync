@@ -3,18 +3,23 @@ import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { HueChannelPlacement, RoomMapConfig } from "@/shared/contracts/roomMap";
 import { stripCentre } from "@/shared/contracts/roomMap";
 
-import { moveGroup } from "../model/groupMove";
+import type { Arrow } from "../model/cameraArrows";
+import { groupStep, moveGroup } from "../model/groupMove";
 import { removeGroup } from "../model/groupRemove";
 import { hueToPlanMetres, resolveHueChannelWorld } from "../model/hueChannelPosition";
 import { furnitureObjectId, hueChannelObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../model/objectId";
+import { roomObjectAdapter, worldStep } from "../model/roomObjectKinds";
+import { anchorWallItem } from "../model/roomStructures";
+import { findWallItem } from "../model/wallItems";
 import type { RoomMapDocument } from "./useRoomMapDocument";
 
-/** What `moveGroup` moves; the rest of a group is there to be deleted with it. */
-const MOVED: ReadonlySet<string | undefined> = new Set(["furniture", "tv", "usb", "hue"]);
+/** Picked alone, never with others: a window and a floor plan stay where they are. */
+const ALONE: ReadonlySet<string | undefined> = new Set(["image", "window"]);
 
-/** Several objects at once — furniture, the TV, Hue lights, strips: ⇧-click adds or takes one away,
- *  a box on the floor takes what it covers. The one last pressed is what the inspector shows;
- *  dragging a piece or the TV moves them all, so a desk carries its monitor and its lamps. */
+/** Several objects at once — furniture, the TV, lights, strips, pictures: ⇧ and a click, in the room or
+ *  the objects list, adds or takes one away, and on the plan a box on the floor takes what it covers. The
+ *  one last pressed is what the inspector shows; a drag of a piece or the TV and the arrows move them
+ *  all, so a desk carries its monitor and its lamps. */
 export function useGroupSelection({
   config,
   docSelectedId,
@@ -74,14 +79,16 @@ export function useGroupSelection({
   }, [docSelectedId, grouped, groupSet, clearGroup]);
   const pick = useCallback(
     (objectId: string, additive: boolean) => {
-      if (additive) {
-        setGroup((current) => {
-          const base = current.length > 0 ? current : selectedId && selectedId !== objectId ? [selectedId] : [];
-          return base.includes(objectId) ? base.filter((member) => member !== objectId) : [...base, objectId];
-        });
-      } else if (!groupSet.has(objectId)) {
-        clearGroup();
+      if (additive && !ALONE.has(parseObjectId(objectId)?.kind)) {
+        const held = groupRef.current.length > 1 ? groupRef.current : selectedId && selectedId !== objectId ? [selectedId] : [];
+        const next = held.includes(objectId) ? held.filter((member) => member !== objectId) : [...held, objectId];
+        groupRef.current = next;
+        setGroup(next);
+        // The one taken away was selected all the same, which let the rest of the group go.
+        select(next[next.length - 1]!);
+        return;
       }
+      if (!groupSet.has(objectId)) clearGroup();
       select(objectId);
     },
     [select, selectedId, groupSet, clearGroup],
@@ -117,25 +124,40 @@ export function useGroupSelection({
   // their placement and rotation and costs no render per move; the drop writes them all at once.
   const followers = useCallback(
     (except: string) =>
-      group
-        .filter((id) => id !== except && MOVED.has(parseObjectId(id)?.kind))
-        .map((id) => rootRef.current?.querySelector<HTMLElement>(`[data-object-id="${CSS.escape(id)}"]`))
-        .filter((el): el is HTMLElement => !!el),
-    [group, rootRef],
+      group.flatMap((id) => {
+        const ref = parseObjectId(id);
+        const el = id === except || !ref || roomObjectAdapter(ref).isLocked(config, ref, { hueAreaId }) ? null : rootRef.current?.querySelector<HTMLElement>(`[data-object-id="${CSS.escape(id)}"]`);
+        return el ? [{ id, el }] : [];
+      }),
+    [config, group, hueAreaId, rootRef],
   );
   const handleGroupDragMove = useCallback(
     (dragger: string, dx: number, dy: number) => {
-      for (const el of followers(dragger)) el.style.translate = `${dx * pxPerMeter}px ${dy * pxPerMeter}px`;
+      const by = groupStep(config, groupSet, hueAreaId, dx, dy);
+      for (const { id, el } of followers(dragger)) {
+        const ref = parseObjectId(id);
+        const picture = ref?.kind === "picture" ? findWallItem(config, ref.structureId, "picture") : null;
+        const wall = picture && anchorWallItem(picture, config);
+        el.style.translate = `${wall && !wall.alongX ? 0 : by.dx * pxPerMeter}px ${wall?.alongX ? 0 : by.dy * pxPerMeter}px`;
+      }
     },
-    [followers, pxPerMeter],
+    [config, groupSet, hueAreaId, followers, pxPerMeter],
   );
   const handleGroupDragEnd = useCallback(
     (dragger: string, dx: number, dy: number) => {
-      for (const el of followers(dragger)) el.style.translate = "";
+      for (const { el } of followers(dragger)) el.style.translate = "";
       if (dx === 0 && dy === 0) return;
       apply((cfg) => moveGroup(cfg, groupSet, hueAreaId, dx, dy));
     },
     [apply, followers, groupSet, hueAreaId],
+  );
+  /** A key's step of them all, keyed by who they are: held it is one undo step, and another group's is its own. */
+  const nudgeGroup = useCallback(
+    (arrow: Arrow, coarse: boolean, held: boolean) => {
+      const { dx, dy } = worldStep({ ...arrow, coarse });
+      apply((cfg, base) => moveGroup(cfg, groupSet, hueAreaId, dx, dy, base), { gesture: `nudge:${[...groupSet].sort().join()}`, continued: held });
+    },
+    [apply, groupSet, hueAreaId],
   );
   const handleDeleteSelection = useCallback(() => {
     if (!grouped) {
@@ -148,5 +170,5 @@ export function useGroupSelection({
     select(null);
   }, [grouped, group, handleDelete, apply, hueAreaId, select]);
 
-  return { groupSet, grouped, pick, shiftHeld, handleMarquee, handleGroupDragMove, handleGroupDragEnd, handleDeleteSelection };
+  return { groupSet, grouped, pick, shiftHeld, nudgeGroup, handleMarquee, handleGroupDragMove, handleGroupDragEnd, handleDeleteSelection };
 }

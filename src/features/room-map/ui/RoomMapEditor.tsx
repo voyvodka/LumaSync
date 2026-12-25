@@ -11,7 +11,7 @@ import { hueFacings } from "../model/hueFacing";
 import { hueOverhead } from "../model/hueHang";
 import { seatMovedLight } from "../model/lightSeat";
 import { RoomView3DHost } from "@/features/room-view/ui/RoomView3DHost";
-import type { RoomDropTarget } from "@/features/room-view/ui/RoomView3D";
+import type { GroupMembers, RoomDropTarget } from "@/features/room-view/ui/RoomView3D";
 import type {
   FurniturePlacement,
   HueChannelPlacement,
@@ -93,6 +93,7 @@ import { deskEdited, furnitureEdited } from "../model/deskEdit";
 import { lastPoint, raisePointBy, stepPoint, stripStartHeight } from "../model/stripPath";
 import { wallOpenings } from "../model/roomStructures";
 import { gridStepMetres } from "../model/gridStep";
+import { moveGroup } from "../model/groupMove";
 import { removeGroup } from "../model/groupRemove";
 import { reshaped, resizeRoom, resizeRoomFromSide, shiftedContents } from "../model/roomResize";
 import { fieldGesture } from "../state/fieldGesture";
@@ -264,7 +265,6 @@ export function RoomMapEditor({
   }, []);
   const inRoom = room3d && stage === EDIT_STAGES.ROOM;
   const snapOn = usePreference("roomMapSnapToObjects");
-  const pieceHint = carryHint(docConfig, docSelectedId, { hueAreaId });
   // An image layer is drawn on the plan alone: a card for one opens the plan with it.
   const planFor = useCallback(
     (objectId: string | null) => {
@@ -485,17 +485,36 @@ export function RoomMapEditor({
   useEffect(() => {
     if (focusOnMount) focusEditor();
   }, []);
+  const { groupSet, grouped, pick, shiftHeld, nudgeGroup, handleMarquee, handleGroupDragMove, handleGroupDragEnd, handleDeleteSelection } =
+    useGroupSelection({ config, docSelectedId, selectedId, visibleHueChannels, hueAreaId, apply, select, handleDelete, rootRef, pxPerMeter });
   // A pick from the list leaves the zone: a zone kept active dims every light outside it.
   const selectFromList = useCallback(
-    (id: string) => {
+    (id: string, additive = false) => {
       planFor(id);
-      select(id);
+      pick(id, additive);
       selectHueZone(null);
     },
-    [planFor, select, selectHueZone],
+    [planFor, pick, selectHueZone],
   );
-  const { groupSet, grouped, pick, shiftHeld, handleMarquee, handleGroupDragMove, handleGroupDragEnd, handleDeleteSelection } =
-    useGroupSelection({ config, docSelectedId, selectedId, visibleHueChannels, hueAreaId, apply, select, handleDelete, rootRef, pxPerMeter });
+  /** The group as the 3D room marks and carries it; none over a template's preview, which has none of them. */
+  const roomGroup = useMemo<GroupMembers | null>(() => {
+    if (!grouped || selectedId === null) return null;
+    const moves = (id: string) => {
+      const ref = parseObjectId(id);
+      const adapter = ref && roomObjectAdapter(ref);
+      return adapter?.nudge != null && !adapter.isLocked(docConfig, ref!, { hueAreaId });
+    };
+    return new Map([...groupSet].map((id) => [id, moves(id)]));
+  }, [grouped, groupSet, selectedId, docConfig, hueAreaId]);
+  const handleRoomGroupMove = useCallback(
+    (dx: number, dy: number, riders: readonly string[]) => {
+      apply((cfg) => moveGroup(cfg, new Set([...groupSet, ...riders]), hueAreaId, dx, dy));
+      return true;
+    },
+    [apply, groupSet, hueAreaId],
+  );
+  // Its keys are the one piece's: a group is neither turned nor raised.
+  const pieceHint = grouped ? null : carryHint(docConfig, docSelectedId, { hueAreaId });
   const [pickedPoint, setPickedPoint] = useState<{ stripId: string; point: number; of: number } | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another pick, a group, and this one again later, start on the strip
   useEffect(() => setPickedPoint(null), [selectedId, grouped]);
@@ -531,8 +550,8 @@ export function RoomMapEditor({
   // A pick in the 3D room is a pick from the list; OrbitControls takes the press, so the root is
   // focused here for the editor's keys (Delete, ⌘Z, the arrows) to reach it.
   const handleRoomPick = useCallback(
-    (objectId: string | null) => {
-      if (objectId) selectFromList(objectId);
+    (objectId: string | null, additive?: boolean) => {
+      if (objectId) selectFromList(objectId, additive);
       else clearSelection();
       focusEditor();
     },
@@ -746,6 +765,9 @@ export function RoomMapEditor({
         nudgePoint(e.key === "PageUp" ? 1 : -1, e.shiftKey, e.repeat);
       } else if (letter === "r" && !e.metaKey && !e.ctrlKey) {
         handleRotate(e.shiftKey ? QUARTER_TURN_DEG : TURN_DEG, e.repeat);
+      } else if (grouped && ARROW_DIRECTIONS[e.key]) {
+        e.preventDefault();
+        nudgeGroup(asSeen(ARROW_DIRECTIONS[e.key]!), e.shiftKey, e.repeat);
       } else if (selectedId) {
         handleArrowNudge(e, asSeen);
       } else if (inRoom) {
@@ -756,7 +778,7 @@ export function RoomMapEditor({
         handleArrowPan(e);
       }
     },
-    [deletePicked, shapedStrip, grouped, stepStripPoint, stripPoint, nudgePoint, handleRotate, handleArrowNudge, asSeen, handleRoomArrow, handleArrowPan, handleDuplicate, undo, redo, popSelection, selectedId, fitToView, inRoom, preview, sendCamera],
+    [deletePicked, shapedStrip, grouped, stepStripPoint, stripPoint, nudgePoint, handleRotate, nudgeGroup, handleArrowNudge, asSeen, handleRoomArrow, handleArrowPan, handleDuplicate, undo, redo, popSelection, selectedId, fitToView, inRoom, preview, sendCamera],
   );
 
   const wallDragStart = useRef<{ config: typeof config; pan: { x: number; y: number } } | null>(null);
@@ -944,11 +966,11 @@ export function RoomMapEditor({
     if (!grouped) return null;
     const rows = buildObjectList(docScopedConfig, t);
     return {
+      ids: groupSet,
       names: [...groupSet].map((id) => rows.find((row) => row.id === id)?.label ?? id),
       removable: Object.keys(removeGroup(docConfig, groupSet, { hueAreaId })).length > 0,
       holdsHue: [...groupSet].some((id) => parseObjectId(id)?.kind === "hue"),
-      // The room carries one piece at a time.
-      movesTogether: !inRoom,
+      movesTogether: [...(roomGroup?.values() ?? [])].some(Boolean),
       onDelete: handleDeleteSelection,
     };
   };
@@ -1103,6 +1125,7 @@ export function RoomMapEditor({
             strips={doc.savedStrips}
             label={t("roomMap:face.editLabel")}
             selectedId={selectedId}
+            group={roomGroup}
             zones={roomZones}
             bottomInset={(preview ? ROOM_MAP_PREVIEW_INSETS : ROOM_MAP_FIT_INSETS).bottom}
             topInset={ROOM_MAP_FIT_INSETS.top}
@@ -1111,6 +1134,7 @@ export function RoomMapEditor({
             onPick={handleRoomPick}
             onHover={hover.onHover}
             onMovePiece={landCarriedPiece}
+            onMoveGroup={handleRoomGroupMove}
             selectedLocked={selectedLocked}
             onMenu={handleRoomMenu}
             onPickZone={handleRoomZonePick}

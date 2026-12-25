@@ -72,7 +72,8 @@ export interface RoomDockProps extends CardSource {
   hue: PaletteHueArea | null;
   room: RoomSettings;
   templates?: DockTemplates;
-  onSelect: (objectId: string) => void;
+  /** `additive`: added to the selection, or taken from it. */
+  onSelect: (objectId: string, additive?: boolean) => void;
   onSelectZone: (zoneId: string) => void;
   /** ✕: back one step — an object to its zone, a zone to the palette. */
   onPopSelection: () => void;
@@ -345,7 +346,10 @@ export function RoomDock(props: RoomDockProps) {
                   config={config}
                   zones={zones}
                   selectedId={selectedId}
+                  group={group?.ids}
                   activeHueZoneId={activeHueZoneId}
+                  // The list stays, for the next one.
+                  onAdd={(objectId) => props.onSelect(objectId, true)}
                   onSelect={(objectId, event) =>
                     fromDock(
                       event,
