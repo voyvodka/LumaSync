@@ -105,13 +105,15 @@ describe("FurnitureCard — colour and size", () => {
 
 describe("FurnitureCard — position and rotation", () => {
   it("takes a typed X and Y, each on its own", () => {
-    const { onUpdateFurniture } = show();
+    const { onMoveObject, onUpdateFurniture } = show();
     openMore();
     expect(field("roomMap:inspector.xLabel").value).toBe("1.00");
     type(field("roomMap:inspector.xLabel"), "2.4");
-    expect(onUpdateFurniture).toHaveBeenLastCalledWith("t", { x: 2.4 }, false);
+    expect(onMoveObject).toHaveBeenLastCalledWith("furniture-t", 2.4, table.y, false);
     type(field("roomMap:inspector.yLabel"), "0,5");
-    expect(onUpdateFurniture).toHaveBeenLastCalledWith("t", { y: 0.5 }, false);
+    expect(onMoveObject).toHaveBeenLastCalledWith("furniture-t", table.x, 0.5, false);
+    // Not an edit of the piece alone: what stands on it goes along.
+    expect(onUpdateFurniture).not.toHaveBeenCalled();
   });
 
   it("wraps a rotation typed past a full turn or below zero", () => {

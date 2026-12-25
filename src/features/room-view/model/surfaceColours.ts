@@ -1,6 +1,6 @@
 // The room's surfaces as colours: what the 3D room draws the floor and walls in, and the discs the
 // room settings offer them by. One table, so a swatch is the colour the room turns. No three.js
-// here: the plan's settings read it from the main bundle.
+// here: the room's settings read it from the main bundle.
 import type { FloorFinish, WallColor } from "@/shared/contracts/roomMap";
 
 const OAK_PLANKS = [0xa88c74, 0xa3876e, 0xac9079, 0xa0846b] as const;

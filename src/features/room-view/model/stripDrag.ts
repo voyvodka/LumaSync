@@ -69,7 +69,7 @@ function onBareTape(onScreen: readonly GripOnScreen[], { x, y }: { x: number; y:
 
 /**
  * The square a press within `reach` pixels takes: a point before the middle of a leg, the nearest one. Of
- * several on one spot the picked one, else the highest, as on the plan; `next` is the one a click goes on to.
+ * several on one spot the picked one, else the highest; `next` is the one a click goes on to.
  * None on the tape between them, which carries the whole strip.
  */
 export function gripUnder(

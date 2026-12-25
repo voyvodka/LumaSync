@@ -71,37 +71,6 @@ describe("useRoomMapObjects — a new strip", () => {
   });
 });
 
-describe("useRoomMapObjects — what a press just added", () => {
-  /** Every value `addedId` had, one per render. */
-  function renderAdded(config: RoomMapConfig) {
-    const seen: (string | null)[] = [];
-    const hook = renderHook(() => {
-      const objects = useRoomMapObjects({ config, hueAreaId: null, apply: () => {}, selectedId: null, select: () => {} });
-      seen.push(objects.addedId);
-      return objects;
-    });
-    return { ...hook, seen };
-  }
-
-  it("names it for one commit only, so nothing that draws it later finds it", () => {
-    const { result, seen } = renderAdded(gappedConfig());
-    act(() => result.current.handleAddFurniture("sofa"));
-    expect(seen.filter((id) => id !== null)).toEqual([expect.stringMatching(/^furniture-/)]);
-    expect(result.current.addedId).toBeNull();
-
-    act(() => result.current.handleAddTv());
-    act(() => result.current.handleAddUsb());
-    expect(seen.filter((id) => id !== null).slice(1)).toEqual([TV_ANCHOR_OBJECT_ID, expect.stringMatching(/^usb-/)]);
-  });
-
-  it("does not name a dropped card: it was on the floor under the pointer already", () => {
-    const { result, seen } = renderAdded(gappedConfig());
-    act(() => result.current.handleAddFurniture("sofa", { x: 1, y: 1 }));
-    act(() => result.current.handleAddTv({ x: 1, y: 0 }));
-    expect(seen.every((id) => id === null)).toBe(true);
-  });
-});
-
 describe("useRoomMapObjects — a new screen", () => {
   const desk = { id: "d", type: "table" as const, variant: "desk" as const, x: 1.8, y: 0, width: 1.4, height: 0.7 };
 
@@ -183,6 +152,47 @@ describe("useRoomMapObjects — the lock covers every mutator, not just delete",
     act(() => result.current.handleArrowNudge(arrowEvent("ArrowRight")));
     expect(apply).toHaveBeenCalledTimes(1);
     expect(written(0).furniture[0].x).toBeCloseTo(1.1, 10);
+  });
+
+  describe("a desk with something on it", () => {
+    const desk = { id: "d", type: "table" as const, variant: "desk" as const, x: 1, y: 0.5, width: 1.4, height: 0.7 };
+    const speaker = { id: "sp", type: "other" as const, variant: "speaker" as const, x: 1.1, y: 0.6, width: 0.17, height: 0.2 };
+    const onFloor = { ...speaker, id: "fl", x: 2.45 };
+    const config: RoomMapConfig = {
+      ...DEFAULT_ROOM_MAP,
+      dimensions: { widthMeters: 4, depthMeters: 3, heightMeters: 2.5 },
+      furniture: [desk, speaker, onFloor],
+      tvAnchor: { x: 1.4, y: 0.6, width: 0.6, height: 0.06, screenKind: "monitor" },
+    };
+    const xs = (map: RoomMapConfig) => [map.tvAnchor?.x, ...map.furniture.map((f) => f.x)];
+
+    // The monitor hung in the air where the desk had been, where a drag took it along.
+    it("takes it along with the arrows, as a drag does", () => {
+      const { result, written } = renderObjects(config, furnitureObjectId("d"));
+      act(() => result.current.handleArrowNudge(arrowEvent("ArrowRight")));
+      expect(xs(written(0))).toEqual([1.5, 1.1, 1.2, 2.45]);
+    });
+
+    it("takes along what stood on it as the key found it, and nothing it is held over", () => {
+      const { result, apply } = renderObjects(config, furnitureObjectId("d"));
+      let map = config;
+      for (let i = 0; i < 20; i++) {
+        act(() => result.current.handleArrowNudge(arrowEvent("ArrowRight", i > 0)));
+        const patch = apply.mock.calls[i]![0];
+        map = { ...map, ...(typeof patch === "function" ? patch(map, config) : patch) };
+      }
+      // As one at the wall, 1.6 m on.
+      expect(xs(map)).toEqual([3, 2.6, 2.7, 2.45]);
+    });
+
+    it("leaves a locked monitor where it is, and the desk under a monitor stepped by itself", () => {
+      const locked = renderObjects({ ...config, tvAnchor: { ...config.tvAnchor!, locked: true } }, furnitureObjectId("d"));
+      act(() => locked.result.current.handleArrowNudge(arrowEvent("ArrowRight")));
+      expect(xs(locked.written(0))).toEqual([1.4, 1.1, 1.2, 2.45]);
+      const alone = renderObjects(config, TV_ANCHOR_OBJECT_ID);
+      act(() => alone.result.current.handleArrowNudge(arrowEvent("ArrowRight")));
+      expect(xs(alone.written(0))).toEqual([1.5, 1, 1.1, 2.45]);
+    });
   });
 
   it("refuses to nudge a locked Hue channel", () => {

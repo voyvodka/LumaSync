@@ -224,7 +224,7 @@ function tvAnchored(): RoomMapConfig {
   };
 }
 
-/** Every kitchen, stool, beanbag and dresser kind on one map, for the plan and the 3D room. */
+/** Every kitchen, stool, beanbag and dresser kind on one map, for the room in 3D and flat. */
 function studio(): RoomMapConfig {
   const base = tvAnchored();
   const dimensions = { ...DIMENSIONS, widthMeters: 7, depthMeters: 4.6 };

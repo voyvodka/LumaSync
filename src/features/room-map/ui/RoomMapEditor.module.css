@@ -1,4 +1,27 @@
 @layer components {
+  /* It routes every shortcut, so whoever has only the keys has to be on it, and to see that they are. A ring of its own
+     over the children: a shadow on the root itself is painted under the room, which covers every edge. */
+  .editor {
+    position: relative;
+    height: 100%;
+  }
+  .editor:focus { outline: none; }
+  .editor[data-tabbed]:focus::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 60;
+    pointer-events: none;
+    box-shadow: var(--lm-focus-ring-inset);
+  }
+  @media (forced-colors: active) {
+    .editor[data-tabbed]:focus::after {
+      box-shadow: none;
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+  }
+
   .stage {
     position: relative;
     height: 100%;
@@ -7,18 +30,16 @@
   .stage[data-previewing] > :not([data-room-dock]),
   .stage[data-previewing] > [data-room-foot] > * { pointer-events: none; }
   /* The surface switched to — a new element either way — fades in under a dock, a corner and any
-     alert that stay; the corner's slot crossfades from the zoom to the camera. */
-  .stage[data-switched] > :not([data-room-dock], [data-room-corner], [data-room-foot]),
-  .stage[data-switched] :global([data-room-corner] [data-slot] > *) {
+     alert that stay. */
+  .stage[data-switched] > :not([data-room-dock], [data-room-corner], [data-room-foot]) {
     animation: stage-in var(--lm-dur-base) var(--lm-ease-out) backwards;
   }
   @keyframes stage-in { from { opacity: 0; } }
-  :global(:root[data-reduced-motion]) .stage[data-switched] > :not([data-room-dock], [data-room-corner], [data-room-foot]),
-  :global(:root[data-reduced-motion]) .stage[data-switched] :global([data-room-corner] [data-slot] > *) {
+  :global(:root[data-reduced-motion]) .stage[data-switched] > :not([data-room-dock], [data-room-corner], [data-room-foot]) {
     animation: none;
   }
 
-  /* What went wrong, just above the dock and over the plan, never pushing it. It grows up from the
+  /* What went wrong, just above the dock and over the room, never pushing it. It grows up from the
      dock and folds back to it, so the padding is the list's: a closed box has none. */
   .alerts {
     width: 100%;

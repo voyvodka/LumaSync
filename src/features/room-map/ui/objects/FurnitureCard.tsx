@@ -27,9 +27,8 @@ import { furnitureObjectId } from "../../model/objectId";
 import { furnitureTile } from "../../model/paletteTiles";
 import { outsideOutline } from "../../model/roomFootprint";
 import type { CardRender, Field } from "../dock/card";
-import { deleteVerb, duplicateVerb, lockParts, positionFields } from "../dock/cardFields";
+import { deleteVerb, duplicateVerb, lockParts, positionFields, rotateVerb } from "../dock/cardFields";
 import type { CardSource } from "../dock/DockCard";
-import { IconRotate } from "../dock/dockIcons";
 import { TonePicker } from "../dock/DockSwatches";
 import { FurnitureGlyph } from "./FurnitureGlyph";
 import { useDeskFields } from "./useDeskFields";
@@ -228,10 +227,10 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
         options: TYPES.map((tp) => ({ value: tp, label: t(`roomMap:furniture.type.${tp}`), mark: <TypeMark type={tp} /> })),
         onChange: (next) => update(retypeFurniture(item, next as FurnitureType)),
       },
-      ...positionFields(t, item, locked, update),
+      ...positionFields(t, item, locked, (to, held) => actions.onMoveObject(id, to.x ?? item.x, to.y ?? item.y, held)),
     ],
     verbs: [
-      { key: "rotate", label: t("roomMap:contextMenu.rotate"), title: `${t("roomMap:contextMenu.rotate")} (R)`, icon: <IconRotate />, disabled: locked, onPress: actions.onRotate },
+      rotateVerb(t, actions.onRotate, locked),
       duplicateVerb(t, () => actions.onDuplicate(id)),
       deleteVerb(t, () => actions.onDelete(id), locked),
     ],

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 
-import { markDragging, pastSlop, useEscapeCancels } from "./dragIntent";
+import { pastSlop, useEscapeCancels } from "./dragIntent";
 
 /** Screen pixels from the press. */
 export interface DragTravel {
@@ -19,13 +19,12 @@ export interface PointerDragHandlers<T> {
 }
 
 /**
- * One press-and-carry on the plan: `start` on pointer down, `bind` on the same element. `lift: false`
- * for a resize grip, which takes no shadow and keeps its own cursor.
+ * One press-and-carry of a mark drawn over the room: `start` on pointer down, `bind` on the same element.
  */
-export function usePointerDrag<T = void>(handlers: PointerDragHandlers<T>, { lift = true }: { lift?: boolean } = {}) {
+export function usePointerDrag<T = void>(handlers: PointerDragHandlers<T>) {
   const latest = useRef(handlers);
   latest.current = handlers;
-  const held = useRef<{ x: number; y: number; element: Element; data: T; carried: boolean } | null>(null);
+  const held = useRef<{ x: number; y: number; data: T; carried: boolean } | null>(null);
 
   const drag = useMemo(() => {
     const travel = (from: { x: number; y: number }, e: React.PointerEvent): DragTravel => ({
@@ -37,16 +36,15 @@ export function usePointerDrag<T = void>(handlers: PointerDragHandlers<T>, { lif
       const press = held.current;
       if (!press) return;
       held.current = null;
-      markDragging(press.element, false);
       if (release && press.carried) latest.current.drop(travel(press, release), press.data);
       else latest.current.cancel(press.data, press.carried);
     };
     return {
       start(e: React.PointerEvent, data: T) {
-        // The canvas takes the pointer for a wheel-button pan, so a carry armed here would never hear it end.
+        // The view takes the pointer for a wheel-button pan, so a carry armed here would never hear it end.
         if (e.button !== 0) return;
         e.currentTarget.setPointerCapture(e.pointerId);
-        held.current = { x: e.clientX, y: e.clientY, element: e.currentTarget, data, carried: false };
+        held.current = { x: e.clientX, y: e.clientY, data, carried: false };
       },
       active: () => held.current !== null,
       cancel: () => end(null),
@@ -55,7 +53,6 @@ export function usePointerDrag<T = void>(handlers: PointerDragHandlers<T>, { lif
           const press = held.current;
           if (!press || (!press.carried && !pastSlop(press.x, press.y, e.clientX, e.clientY))) return;
           press.carried = true;
-          if (lift) markDragging(press.element, true);
           latest.current.move(travel(press, e), press.data);
         },
         onPointerUp: (e: React.PointerEvent) => end(e),
@@ -63,7 +60,7 @@ export function usePointerDrag<T = void>(handlers: PointerDragHandlers<T>, { lif
         onLostPointerCapture: () => end(null),
       },
     };
-  }, [lift]);
+  }, []);
 
   useEscapeCancels(drag.active, drag.cancel);
   useEffect(() => drag.cancel, [drag]);

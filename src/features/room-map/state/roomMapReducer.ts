@@ -82,7 +82,7 @@ export type RoomMapAction =
   | { type: "redo" }
   | { type: "select"; objectId: string | null }
   | { type: "selectHueZone"; hueZoneId: string | null }
-  /** Nothing selected: a click on the empty plan. `select(null)` alone leaves a zone active. */
+  /** Nothing selected: a click on bare floor. `select(null)` alone leaves a zone active. */
   | { type: "clearSelection" };
 
 export function initialRoomMapState(): RoomMapState {
@@ -142,13 +142,16 @@ function joinsOpenGesture(
   return next.continued === true || next.at - open.at <= GESTURE_COALESCE_MS;
 }
 
+/** A piece saved without a rotation stands as one at 0° does, which is what a whole turn leaves it at. */
+const asSeen = (key: string, value: unknown) => (key === "rotation" && value === 0 ? undefined : value);
+
 /** Whether two rooms are the same to look at. Where the room came from is no part of that, or a drag
  *  given up would leave an undo step behind. */
 export function changesNothing(from: RoomMapConfig, to: RoomMapConfig): boolean {
   const keys = new Set([...Object.keys(from), ...Object.keys(to)]) as Set<keyof RoomMapConfig>;
   keys.delete("laidOut");
   for (const key of keys) {
-    if (from[key] !== to[key] && JSON.stringify(from[key]) !== JSON.stringify(to[key])) return false;
+    if (from[key] !== to[key] && JSON.stringify(from[key], asSeen) !== JSON.stringify(to[key], asSeen)) return false;
   }
   return true;
 }

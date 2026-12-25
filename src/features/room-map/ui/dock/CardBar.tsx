@@ -5,7 +5,8 @@ import { IconClose } from "@/shared/ui/icons";
 
 import type { Card } from "./card";
 import styles from "./CardParts.module.css";
-import { Cell, Identity, MainButton, MoreButton, VerbIcon } from "./CardParts";
+import { Cell, Identity, MainButton, VerbIcon } from "./CardParts";
+import { MoreMenu } from "./MoreMenu";
 import { fieldWidth, useFitting } from "./useFitting";
 
 /** The selection in one row: who it is, its values by name, one button for what to do next, and the
@@ -22,11 +23,12 @@ export function CardBar({ card, onClose }: { card: Card; onClose: () => void }) 
         ))}
       </div>
       <div className={styles.tail}>
-        {card.main && <MainButton main={card.main} />}
+        {card.main && !card.main.last && <MainButton main={card.main} />}
         {card.verbs.map((verb) => (
           <VerbIcon key={verb.key} verb={verb} />
         ))}
-        <MoreButton card={card} extra={rest} stopToo={size === "narrow"} />
+        {card.main?.last && <MainButton main={card.main} />}
+        <MoreMenu card={card} extra={rest} stopToo={size === "narrow"} />
         <IconButton className={styles.icon} label={t("roomMap:dock.close")} icon={<IconClose />} onClick={onClose} />
       </div>
     </div>

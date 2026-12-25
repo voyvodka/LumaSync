@@ -885,7 +885,9 @@ impl Rig {
 }
 
 impl Drop for Rig {
+    /// As the app quits: what a test left on its way starts nothing any more.
     fn drop(&mut self) {
+        self.state().mark_closing();
         let _ = stop_lighting_blocking(self.app.handle());
         let deadline = Instant::now() + Duration::from_secs(3);
         while ACTIVE_AMBILIGHT_WORKERS.load(Ordering::SeqCst) != 0 && Instant::now() < deadline {

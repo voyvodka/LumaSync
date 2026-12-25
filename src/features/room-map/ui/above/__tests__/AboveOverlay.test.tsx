@@ -1,0 +1,245 @@
+// What is drawn over the room from straight above, and what stands round the picked piece.
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { classifyFurniture } from "@/features/room-view/model/furnitureModel";
+import type { AboveFrame } from "@/features/room-view/ui/aboveView";
+import { DEFAULT_ROOM_MAP, type FurniturePlacement, type HueZone, type RoomMapConfig } from "@/shared/contracts/roomMap";
+
+import { aboveMarks, stripMark } from "../../../model/aboveMarks";
+import { resolveRoomFootprint } from "@/shared/contracts/roomMap";
+import type { AboveFeed } from "../../../state/useAboveFrame";
+import { AboveOverlay, type AboveOverlayProps } from "../AboveOverlay";
+import { AbovePicked, type AbovePickedProps } from "../AbovePicked";
+
+vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string, vars?: { name?: string }) => (vars?.name ? `${key} ${vars.name}` : key) }) }));
+
+const SOFA: FurniturePlacement = { id: "sofa", type: "sofa", x: 2, y: 2, width: 1, height: 1 };
+const lamp = (channelIndex: number, x: number, y: number, zoneId?: string) => ({ channelIndex, channelId: channelIndex, x, y, z: 0, zoneId });
+const room = (over: Partial<RoomMapConfig> = {}): RoomMapConfig => ({ ...DEFAULT_ROOM_MAP, dimensions: { widthMeters: 5, depthMeters: 4, heightMeters: 2.5 }, tvAnchor: undefined, furniture: [SOFA], ...over });
+const FRAME: AboveFrame = { pxPerMetre: 100, x: 40, y: 30, held: null, strip: null, squares: [] };
+
+let show: (frame: AboveFrame | null) => void;
+const feed: AboveFeed = {
+  report: () => {},
+  follow: (tell) => {
+    show = (frame) => act(() => tell(frame));
+    tell(FRAME);
+    return () => {};
+  },
+};
+
+const onHold = vi.fn<AbovePickedProps["onHold"]>();
+const onFurnitureChange = vi.fn<AbovePickedProps["onFurnitureChange"]>();
+const onTvChange = vi.fn<AbovePickedProps["onTvChange"]>();
+const onMove = vi.fn<AbovePickedProps["onMove"]>();
+
+function draw(over: Partial<RoomMapConfig> = {}, { selected = null, ...more }: Partial<AboveOverlayProps> & { selected?: string | null } = {}) {
+  const config = room(over);
+  const models = classifyFurniture(config);
+  const marks = aboveMarks(config, { models, overhead: new Set([1]), screen: null });
+  return render(
+    <AboveOverlay
+      feed={feed}
+      config={config}
+      corners={resolveRoomFootprint(config)}
+      marks={marks}
+      markStrip={(strip) => stripMark(config, strip, false)}
+      stops={[0xff0000]}
+      picked={new Set(selected === null ? [] : [selected])}
+      zone={null}
+      lost={new Set()}
+      away={new Map()}
+      grid={null}
+      onMenu={() => {}}
+      panning={false}
+      {...more}
+    >
+      {(scale, held, shaping) =>
+        selected && (
+          <AbovePicked
+            config={config}
+            selectedId={selected}
+            nameOf={(id) => id}
+            noteOf={(id) => (id.startsWith("usb") ? "COM3" : null)}
+            models={models}
+            hold={null}
+            marks={marks}
+            scale={scale}
+            held={held}
+            shaping={shaping}
+            onHold={onHold}
+            onFurnitureChange={onFurnitureChange}
+            onTvChange={onTvChange}
+            onMove={onMove}
+          />
+        )
+      }
+    </AboveOverlay>,
+  );
+}
+const mark = (id: string) => document.querySelector<HTMLElement>(`[data-above="${id}"]:not([data-ring])`)!;
+const STRIP = { stripId: "s", startX: 1, startY: 3, endX: 3, endY: 3, ledCount: 60, ledsPerMeter: 30, mountHeightMeters: 1.25 };
+const drag = (el: Element, dx: number, dy: number, up = true) => {
+  fireEvent.pointerDown(el, { button: 0, clientX: 100, clientY: 100, pointerId: 1 });
+  fireEvent.pointerMove(el, { clientX: 100 + dx, clientY: 100 + dy, pointerId: 1 });
+  if (up) fireEvent.pointerUp(el, { clientX: 100 + dx, clientY: 100 + dy, pointerId: 1 });
+};
+
+beforeEach(() => {
+  for (const spy of [onHold, onFurnitureChange, onTvChange, onMove]) spy.mockReset();
+});
+
+describe("AboveOverlay", () => {
+  it("numbers the lights where they stand, rings the one overhead, and says a strip's height", () => {
+    draw({ hueChannels: [lamp(0, 0, 0), lamp(1, 0.4, 0)], usbStrips: [STRIP] });
+    expect([mark("hue-0").textContent, mark("hue-0").style.left, mark("hue-0").style.top]).toEqual(["0", "250px", "200px"]);
+    expect([...document.querySelectorAll("[data-ring]")].map((ring) => ring.getAttribute("data-above"))).toEqual(["hue-1"]);
+    expect(document.querySelector('[data-above-height="usb-s"]')).toHaveTextContent("↕ 1.25 m");
+  });
+
+  // A strip pulled out, or on no port, read as one that shone.
+  it("says beside a strip that it is not there to be lit, the screen's own one too", () => {
+    const tv = { x: 1, y: 0.1, width: 1.2, height: 0.1, backlightStripId: "own" };
+    const own = { ...STRIP, stripId: "own", startX: 1, startY: 0.15, endX: 2.2, endY: 0.15, mountHeightMeters: undefined };
+    const said = (id: string) => document.querySelector(`[data-above-height="usb-${id}"]`)?.textContent ?? null;
+    const { unmount } = draw({ usbStrips: [STRIP, own], tvAnchor: tv });
+    expect([said("s"), said("own")]).toEqual(["↕ 1.25 m", null]);
+    unmount();
+    draw({ usbStrips: [STRIP, own], tvAnchor: tv }, { away: new Map([["usb-s", "No port"], ["usb-own", "Not connected"]]) });
+    expect([said("s"), said("own")]).toEqual(["↕ 1.25 m · No port", "Not connected"]);
+  });
+
+  it("follows the frame the view has just drawn, and is gone with it", () => {
+    draw({ hueChannels: [lamp(0, 0, 0)] });
+    show({ ...FRAME, pxPerMetre: 200, x: -10, y: 5 });
+    expect(mark("hue-0").style.left).toBe("500px");
+    expect((screen.getByTestId("room-above").firstElementChild as HTMLElement).style.transform).toBe("translate(-10px, 5px)");
+    show(null);
+    expect(screen.queryByTestId("room-above")).toBeNull();
+  });
+
+  it("takes what is in the hand along, and a strip as its square has it", () => {
+    draw({ hueChannels: [lamp(0, 0, 0), lamp(1, 0.4, 0)], usbStrips: [STRIP] });
+    show({ ...FRAME, held: { ids: ["hue-0"], dx: 0.5, dy: -0.25, turn: 0, pivot: { x: 2.5, y: 2 } } });
+    expect(mark("hue-0").style.transform).toContain("translate(50px, -25px)");
+    expect(mark("hue-1").style.transform).toBe("");
+    show({ ...FRAME, strip: { ...STRIP, mountHeightMeters: 2 }, squares: [{ x: 1, y: 3, picked: true }, { x: 2, y: 3, hollow: true }] });
+    expect(document.querySelector('[data-above-height="usb-s"]')).toHaveTextContent("↕ 2.00 m");
+    expect([...document.querySelectorAll("[data-square]")].map((s) => s.getAttribute("data-square"))).toEqual(["point", "leg"]);
+  });
+
+  // The room is built again a few times a second under a held key, and a number stood where its lamp was not yet.
+  it("keeps the marks where the room was last drawn, until it is drawn as the map has it now", () => {
+    const [was, now] = [room({ hueChannels: [lamp(0, 0, 0)] }), room({ hueChannels: [lamp(0, 0.4, 0)] })];
+    const over = (config: RoomMapConfig) => (
+      <AboveOverlay
+        feed={feed}
+        config={config}
+        corners={resolveRoomFootprint(config)}
+        marks={aboveMarks(config, { models: classifyFurniture(config), overhead: new Set(), screen: null })}
+        markStrip={(strip) => stripMark(config, strip, false)}
+        stops={[]}
+        picked={new Set()}
+        zone={null}
+        lost={new Set()}
+        away={new Map()}
+        grid={null}
+        onMenu={() => {}}
+        panning={false}
+      />
+    );
+    const { rerender } = render(over(was));
+    show({ ...FRAME, drawn: was });
+    rerender(over(now));
+    expect(mark("hue-0").style.left).toBe("250px");
+    show({ ...FRAME, drawn: now });
+    expect(mark("hue-0").style.left).toBe("350px");
+  });
+
+  it("rings the edited zone's lights in its colour, and marks one the bridge has lost", () => {
+    const zone = { id: "z" } as HueZone;
+    draw({ hueChannels: [lamp(0, 0, 0, "z"), lamp(1, 0.4, 0)] }, { zone: { id: zone.id, colour: "rebeccapurple" }, lost: new Set(["hue-1"]) });
+    expect([mark("hue-0").dataset.inZone, mark("hue-0").style.getPropertyValue("--zone")]).toEqual(["true", "rebeccapurple"]);
+    expect([mark("hue-1").dataset.inZone, mark("hue-1").dataset.lost]).toEqual([undefined, "true"]);
+  });
+
+  // In a group only the one picked last was marked.
+  it("marks every light and strip that is picked", () => {
+    draw({ hueChannels: [lamp(0, 0, 0), lamp(1, 0.4, 0)], usbStrips: [STRIP] }, { picked: new Set(["hue-0", "usb-s"]) });
+    expect([mark("hue-0").dataset.picked, mark("hue-1").dataset.picked]).toEqual(["true", undefined]);
+    expect(mark("usb-s").querySelector('[class*="picked"]')).not.toBeNull();
+  });
+
+  it("draws the grid only where it is asked for", () => {
+    const { unmount } = draw();
+    expect(screen.queryByTestId("above-grid")).toBeNull();
+    unmount();
+    draw({}, { grid: { step: 1, stroke: 1 } });
+    expect(screen.getByTestId("above-grid")).toBeInTheDocument();
+  });
+});
+
+describe("AbovePicked", () => {
+  const pick = (over: Partial<RoomMapConfig> = {}, selected = "furniture-sofa") => draw(over, { selected });
+
+  it("says a piece's name and size, and how far it is from the four walls", () => {
+    pick();
+    expect(screen.getByText("furniture-sofa · 1.00 × 1.00 m")).toBeInTheDocument();
+    expect(["left", "right", "top", "bottom"].map((side) => (screen.getByTestId(`gap-${side}`) as HTMLInputElement).value)).toEqual(["2.00", "2.00", "2.00", "1.00"]);
+  });
+
+  it("moves it by a distance typed, and names what that is to", () => {
+    pick({ furniture: [SOFA, { ...SOFA, id: "t", x: 0.5, width: 0.5 }] });
+    const field = screen.getByRole("spinbutton", { name: "roomMap:above.toPiece furniture-t" });
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: "0.4" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(onMove).toHaveBeenCalledTimes(1);
+    expect(onMove.mock.calls[0]!.slice(0, 3)).toEqual(["furniture-sofa", expect.closeTo(1.4), 2]);
+  });
+
+  it("sizes it by a handle, shown as it goes and stored once when let go", () => {
+    pick();
+    const handle = screen.getByTestId("frame-handle-e");
+    drag(handle, 50, 0, false);
+    // Its middle a quarter metre to the right of where it was, in the scene's metres.
+    expect(onHold).toHaveBeenLastCalledWith("furniture-sofa", { x: expect.closeTo(0.25), z: expect.closeTo(0.5), turn: 0, scaleX: 1.5, scaleZ: 1 });
+    expect(screen.getByText("furniture-sofa · 1.50 × 1.00 m")).toBeInTheDocument();
+    expect(onFurnitureChange).not.toHaveBeenCalled();
+    fireEvent.pointerUp(handle, { clientX: 150, clientY: 100, pointerId: 1 });
+    expect(onHold).toHaveBeenLastCalledWith("furniture-sofa", null);
+    expect(onFurnitureChange.mock.calls).toEqual([[{ ...SOFA, width: 1.5 }]]);
+  });
+
+  it("gives a locked piece neither handles nor fields, only what there is to read", () => {
+    pick({ furniture: [{ ...SOFA, locked: true }] });
+    expect(screen.queryByTestId("frame-handle-e")).toBeNull();
+    expect(screen.queryByTestId("gap-left")).toBeNull();
+    expect(document.querySelector('span[data-gap="left"]')).toHaveTextContent("2.00 m");
+  });
+
+  it("widens the screen by its ends, and turns it by nothing", () => {
+    const tv = { x: 1.5, y: 0.1, width: 1.2, height: 0.08 };
+    pick({ tvAnchor: tv }, "tv");
+    expect(screen.queryByTestId("frame-rotate")).toBeNull();
+    drag(screen.getByTestId("frame-handle-e"), 30, 0);
+    expect(onTvChange).toHaveBeenCalledTimes(1);
+    expect(onTvChange.mock.calls[0]![0]).toMatchObject({ x: 1.5, width: expect.closeTo(1.5) });
+  });
+
+  it("follows the hand with its frame and its distances, which take no typing then", () => {
+    pick();
+    show({ ...FRAME, held: { ids: ["furniture-sofa"], dx: 0.5, dy: 0, turn: 0, pivot: { x: 2.5, y: 2.5 } } });
+    expect(document.querySelector('span[data-gap="left"]')).toHaveTextContent("2.50 m");
+    expect(screen.queryByTestId("gap-left")).toBeNull();
+    expect(screen.queryByTestId("frame-handle-e")).toBeNull();
+  });
+
+  it("names a strip with its port, and leaves the words to its square while one is dragged", () => {
+    pick({ usbStrips: [STRIP] }, "usb-s");
+    expect(screen.getByTestId("above-name")).toHaveTextContent("usb-s · COM3");
+    show({ ...FRAME, strip: STRIP });
+    expect(screen.queryByTestId("above-name")).toBeNull();
+  });
+});

@@ -55,7 +55,7 @@ const r = {
   }),
 };
 
-// Rugs come first so the plan draws them under what stands on them; a piece backed onto the TV wall is
+// Rugs come first so they are drawn under what stands on them; a piece backed onto the TV wall is
 // turned to face the room.
 function livingRoom(): RoomMapConfig {
   return makeTemplate({

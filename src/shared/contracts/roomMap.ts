@@ -949,8 +949,8 @@ export interface HueZone {
    */
   channelIndices: number[];
   /**
-   * Optional UI hint for the zone outline color. Drives the dashed bounds
-   * box and the channel ring rendered by `HueChannelOverlay`. Falls back
+   * Optional UI hint for the zone outline color. Drives the zone's
+   * box and the ring round its lights. Falls back
    * to the amber Rev 07 token when absent. The runtime sampler ignores
    * this field.
    */
@@ -1109,7 +1109,7 @@ export interface RoomMapConfig {
    *  build's choice survives an edit of the other. */
   surfaces?: RoomSurfaces;
   /** The room's own build — columns, beams, windows, doors, niches and the ceiling's own lights — for
-   *  the plan and the 3D view alone; Rust carries it untouched, so nothing in it is ever streamed.
+   *  the drawn room alone; Rust carries it untouched, so nothing in it is ever streamed.
    *  Read through `resolveRoomStructures`, which skips a kind or an entry this build cannot draw and
    *  never writes back; an edit goes by id on the stored array, so those survive it. A
    *  resize moves every entry's `x`/`y` and `x1`…`y2` by name, an unknown kind's too: a kind keeps

@@ -144,7 +144,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), h
 export const armWidth = (width: number) => clamp(width * 0.085, 0.1, 0.2);
 
 /** An L needs room for its chaise beside the back run; a smaller piece is built straight, in the
- *  3D room and on the plan alike. */
+ *  3D room and in the flat picture alike. */
 export const cornerFits = (width: number, depth: number) => depth >= 1.3 && width >= 1.6;
 
 /** An L's back run's depth and its chaise's width. */
@@ -158,7 +158,7 @@ export const tvUnitBay = (width: number) => (width >= 1.1 ? width * 0.36 : 0);
 export const screenBend = (kind: ScreenKind, aspect: ScreenAspect, width: number): number | null =>
   kind === SCREEN_KINDS.MONITOR && screenHeightPerWidth(aspect) < 0.45 ? Math.max(1.8, width) : null;
 
-/** A door every half metre or so, on the plan and in the room. */
+/** A door every half metre or so, in the flat picture and in the room. */
 export const wardrobeDoors = (width: number) => clamp(Math.round(width / 0.5), 2, 12);
 
 function seating(width: number, corner: "left" | "right" | null = null): FurnitureModel {
@@ -749,7 +749,7 @@ const FABRIC_TONES: ReadonlySet<FurnitureTone> = new Set(["slate", "caramel", "s
 
 /** What a piece is made of: its upholstery (a plant's pot, a rug's weave) and its wood, and whether
  *  the wood is the user's tone rather than the default oak. The 3D room shades these into its
- *  materials and the plan fills with them, so a piece is one colour in both. */
+ *  materials and the flat picture fills with them, so a piece is one colour in both. */
 export interface FurnitureColours {
   fabric: number;
   wood: number;

@@ -210,7 +210,7 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
         // The kind's own is stored as nothing, so a room put back as it was reads as one never touched.
         onChange: (next) => update({ screenStyle: next === styles[0] ? undefined : (next as ScreenStyle) }),
       },
-      ...positionFields(t, tv, locked, update),
+      ...positionFields(t, tv, locked, (to, held) => actions.onMoveObject(TV_ANCHOR_OBJECT_ID, to.x ?? tv.x, to.y ?? tv.y, held)),
     ],
     verbs: [deleteVerb(t, () => actions.onDelete(TV_ANCHOR_OBJECT_ID), locked)],
     moreVerbs: lock.verbs,

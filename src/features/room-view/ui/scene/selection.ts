@@ -102,6 +102,7 @@ export interface SelectionMark {
 /** `strength` under 1 for the others of a group, whose cards are not the one shown. */
 export function buildSelectionMark(pickables: readonly Pickable[], strength = 1): SelectionMark {
   const group = new Group();
+  group.name = "selection";
   group.visible = false;
   const material = new MeshBasicMaterial({
     color: SELECTION_COLOUR,

@@ -1,4 +1,4 @@
-import { BufferGeometry, Float32BufferAttribute, Group, Line, LineDashedMaterial, Mesh, MeshBasicMaterial, PlaneGeometry, type Quaternion } from "three";
+import { BufferGeometry, Float32BufferAttribute, Group, Line, LineDashedMaterial, Mesh, MeshBasicMaterial, PlaneGeometry, type Quaternion, Vector3 } from "three";
 
 import type { SnapGuide } from "@/features/room-map/model/snapGeometry";
 import type { RoomDimensions } from "@/shared/contracts/roomMap";
@@ -19,8 +19,9 @@ const LINES = 4;
 
 export interface SnapGuides3D {
   group: Group;
-  /** Draws `guides` (plan metres) at height `level`, with `tag` over the point it names; empty hides them. */
-  show(guides: readonly SnapGuide[], level: number, tag?: { text: string; x: number; z: number } | null): void;
+  /** Draws `guides` (plan metres) at height `level`, with `tag` over the point it names, or from straight above
+   *  `under` it; empty hides them. */
+  show(guides: readonly SnapGuide[], level: number, tag?: { text: string; x: number; z: number; under?: boolean } | null): void;
   setPixelsPerMetre(ppm: number): void;
   orient(cameraQuaternion: Quaternion): void;
   dispose(): void;
@@ -52,6 +53,11 @@ export function buildSnapGuides(dims: RoomDimensions): SnapGuides3D {
   tag.visible = false;
   group.add(tag);
   let tagText = "";
+  const named = new Vector3();
+  const up = new Vector3(0, 1, 0);
+  let under = false;
+  let flat = false;
+  const placeTag = () => tag.position.copy(named).addScaledVector(up, (tag.userData.lift as number) * (flat && under ? -1 : 1));
   let metresPerPx = 0.01;
   const sizeTag = () => {
     const h = TAG_PX * metresPerPx;
@@ -61,7 +67,7 @@ export function buildSnapGuides(dims: RoomDimensions): SnapGuides3D {
 
   return {
     group,
-    show(guides, level, named) {
+    show(guides, level, label) {
       lines.forEach((line, i) => {
         const guide = guides[i];
         line.visible = guide !== undefined;
@@ -83,33 +89,38 @@ export function buildSnapGuides(dims: RoomDimensions): SnapGuides3D {
         line.geometry.computeBoundingSphere();
         line.computeLineDistances();
       });
-      tag.visible = !!named;
-      if (named) {
-        if (named.text !== tagText) {
-          tagText = named.text;
-          pill.set(named.text);
+      tag.visible = !!label;
+      if (label) {
+        if (label.text !== tagText) {
+          tagText = label.text;
+          pill.set(label.text);
           sizeTag();
         }
-        tag.position.set(named.x, level + (tag.userData.lift as number), named.z);
+        named.set(label.x, level, label.z);
+        under = label.under === true;
+        placeTag();
       }
-      group.visible = guides.length > 0 || !!named;
+      group.visible = guides.length > 0 || !!label;
     },
     setPixelsPerMetre(ppm) {
       if (ppm <= 0) return;
-      const lift = tag.userData.lift as number | undefined;
       metresPerPx = 1 / ppm;
       for (const line of lines) {
         line.material.dashSize = DASH_PX * metresPerPx;
         line.material.gapSize = GAP_PX * metresPerPx;
       }
       if (tagText) {
-        const before = lift ?? 0;
         sizeTag();
-        tag.position.y += (tag.userData.lift as number) - before;
+        placeTag();
       }
     },
     orient(q) {
       tag.quaternion.copy(q);
+      // Over the point on screen: from straight above, higher in the room is the same spot.
+      up.set(0, 1, 0).applyQuaternion(q);
+      flat = Math.abs(up.y) < 0.2;
+      if (!flat) up.set(0, 1, 0);
+      if (tagText) placeTag();
     },
     dispose() {
       for (const line of lines) {

@@ -11,7 +11,7 @@ import {
 export const FOOTPRINT_KINDS = ["rect", "L", "U", "T"] as const;
 export type FootprintKind = (typeof FOOTPRINT_KINDS)[number];
 
-/** The corner an L's cut is taken from, as the plan shows it (the TV wall at the top). */
+/** The corner an L's cut is taken from, looked down on (the TV wall at the top). */
 export const FOOTPRINT_CORNERS = ["topLeft", "topRight", "bottomRight", "bottomLeft"] as const;
 export type FootprintCorner = (typeof FOOTPRINT_CORNERS)[number];
 
@@ -244,31 +244,6 @@ export function footprintMinimumSize(
   return { widthMeters: round(width), depthMeters: round(depth) };
 }
 
-/** A wall of the outline the plan lets you drag: one inside the room's box, so moving it changes
- *  the shape and not the room's size. */
-export interface MovableWall {
-  index: number;
-  /** Level walls move up and down, plumb ones left and right. */
-  axis: "x" | "y";
-  a: RoomCorner;
-  b: RoomCorner;
-}
-
-/** The walls of `corners` that do not lie on the room's edges. */
-export function movableWalls(corners: readonly RoomCorner[], dims: RoomDimensions): MovableWall[] {
-  if (corners.length === 4) return [];
-  const walls: MovableWall[] = [];
-  corners.forEach((a, index) => {
-    const b = corners[(index + 1) % corners.length]!;
-    if (a.y === b.y) {
-      if (a.y !== 0 && a.y !== dims.depthMeters) walls.push({ index, axis: "y", a, b });
-    } else if (a.x !== 0 && a.x !== dims.widthMeters) {
-      walls.push({ index, axis: "x", a, b });
-    }
-  });
-  return walls;
-}
-
 /** The outline with wall `index` moved `delta` metres along its axis, to the centimetre; null when
  *  that would make an outline the contract refuses, so a drag stops at the last good place. */
 export function moveFootprintWall(
@@ -371,7 +346,7 @@ export function nearestInside(at: RoomCorner, reach: number, room: Parameters<ty
   return reach > TOUCHES_M ? nearestInside(at, reach / 2, room) : at;
 }
 
-/** Where a shape's grip sits on the plan: the middle of an L's or U's cut, the middle of a T's stem. */
+/** Where a shape's grip sits: the middle of an L's or U's cut, the middle of a T's stem. */
 export function shapeGrip(shape: FootprintShape, dims: RoomDimensions): RoomCorner | null {
   const s = clampFootprintShape(shape, dims);
   const { widthMeters: w, depthMeters: d } = dims;

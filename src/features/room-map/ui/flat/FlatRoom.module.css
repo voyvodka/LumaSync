@@ -1,0 +1,86 @@
+@layer components {
+  .room {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    background: var(--lm-room-night-edge);
+    touch-action: none;
+    user-select: none;
+  }
+  .plan {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+  }
+  .picture {
+    position: absolute;
+    top: 0;
+    left: 0;
+    overflow: visible;
+  }
+  .floor { fill: var(--lm-panel); }
+  .walls { fill: none; stroke: var(--lm-ink-faint); stroke-width: 1.5; stroke-linejoin: miter; }
+  .column { fill: var(--lm-panel-2); stroke: var(--lm-ink-dim); stroke-width: 1.5; }
+  .grouped { fill: none; stroke: var(--lm-amber); stroke-width: 1.5; stroke-dasharray: 5 4; }
+  .zone { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-opacity: 0.4; }
+  .zone[data-active] { fill: currentColor; fill-opacity: 0.07; stroke-opacity: 0.9; stroke-width: 2; }
+  .guide { fill: none; stroke: var(--lm-amber); stroke-width: 1; stroke-dasharray: 4 3; }
+
+  .box {
+    position: absolute;
+    box-sizing: border-box;
+    border: 1.5px dashed var(--lm-ink);
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--lm-amber) 14%, transparent);
+  }
+
+  /* A Tab stop for each light, over the number that is drawn there. The pointer is the picture's. */
+  .light {
+    position: absolute;
+    width: 28px;
+    height: 28px;
+    margin: -14px 0 0 -14px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    pointer-events: none;
+  }
+  .light:focus-visible {
+    outline: 2px solid transparent;
+    box-shadow: var(--lm-focus-ring);
+  }
+
+  .ghost {
+    position: absolute;
+    outline: 1.5px solid var(--lm-amber);
+    outline-offset: 2px;
+    background: color-mix(in srgb, var(--lm-amber) 14%, transparent);
+    pointer-events: none;
+  }
+  .ghost[data-refused] { outline: 1.5px dashed var(--lm-red); background: color-mix(in srgb, var(--lm-red) 14%, transparent); }
+  .screen {
+    position: absolute;
+    inset: 0;
+    border-radius: 2px;
+    background: var(--lm-ink-dim);
+  }
+
+  @media (forced-colors: active) {
+    .room { background: Canvas; }
+    .floor { fill: Canvas; }
+    .walls,
+    .column { stroke: CanvasText; }
+    .column { fill: Canvas; }
+    .grouped,
+    .guide { stroke: Highlight; }
+    .zone { stroke: CanvasText; stroke-opacity: 1; stroke-dasharray: 3 3; }
+    .zone[data-active] { fill: none; stroke: Highlight; stroke-dasharray: none; }
+    .box { border-color: Highlight; background: transparent; }
+    .light:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+    .ghost { outline-color: Highlight; background: transparent; }
+    .ghost[data-refused] { outline-color: CanvasText; }
+  }
+}

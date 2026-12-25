@@ -47,6 +47,8 @@ function settings(overrides: Partial<RoomSettings> = {}): RoomSettings {
     onShapeChange: vi.fn<RoomSettings["onShapeChange"]>(),
     minimumSize: { widthMeters: 0, depthMeters: 0 },
     previewing: false,
+    gridDrawn: true,
+    wallsPulled: true,
     showGrid: false,
     onShowGridChange: vi.fn<(show: boolean) => void>(),
     gridStrokeWidth: 1,
@@ -129,7 +131,7 @@ describe("RoomPanel — room height", () => {
   });
 });
 
-describe("RoomPanel — what the plan draws", () => {
+describe("RoomPanel — what is drawn over the room", () => {
   it("offers the grid thickness only while the grid is shown", () => {
     renderPanel(settings({ showGrid: false }));
     expect(screen.getByRole("slider", { name: "roomMap:settings.gridStrokeWidth" })).toBeDisabled();
@@ -177,11 +179,11 @@ describe("RoomPanel — the room's floor and walls", () => {
   });
 });
 
-describe("RoomPanel — on the 3D stage", () => {
+describe("RoomPanel — where the room draws no grid", () => {
   // The zones' switch was hidden with the grid's while it still changed what the 3D room drew.
-  it("hides the plan's grid switch, and keeps the zones' one, which works on both", () => {
+  it("hides the grid's switch, and keeps the zones' one, which works everywhere", () => {
     const onShowHueZonesChange = vi.fn<(show: boolean) => void>();
-    renderPanel(settings({ onPlan: false, onShowHueZonesChange }));
+    renderPanel(settings({ gridDrawn: false, onShowHueZonesChange }));
     expect(screen.queryByLabelText("roomMap:settings.showGrid")).toBeNull();
     const zones = screen.getByLabelText("roomMap:settings.showHueZones");
     fireEvent.click(zones);
@@ -193,9 +195,21 @@ describe("RoomPanel — on the 3D stage", () => {
   });
 });
 
+describe("RoomPanel — how the walls are moved", () => {
+  it("names the walls and the cut's marks where there are any to pull, and the fields where there are none", () => {
+    const L = { kind: "L", corner: "topLeft", width: 1, depth: 1 } as const;
+    const said = () => ["planHintRect", "planHintShaped", "flatHint"].filter((key) => screen.queryByText(`roomMap:shape.${key}`));
+    for (const [over, hint] of [[{}, "planHintRect"], [{ shape: L }, "planHintShaped"], [{ wallsPulled: false }, "flatHint"], [{ wallsPulled: false, shape: L }, "flatHint"]] as const) {
+      renderPanel(settings(over));
+      expect(said()).toEqual([hint]);
+      cleanup();
+    }
+  });
+});
+
 describe("RoomPanel — snapping to objects", () => {
-  it("offers it on both stages, on by default, and saves a change", async () => {
-    renderPanel(settings({ onPlan: false }));
+  it("offers it wherever the room is seen from, on by default, and saves a change", async () => {
+    renderPanel(settings({ gridDrawn: false }));
     const toggle = screen.getByRole("switch", { name: "roomMap:settings.snapToObjects" });
     expect(toggle).toHaveAttribute("aria-checked", "true");
     saves.length = 0;

@@ -12,6 +12,7 @@ import {
   type UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
 
+import { pieceStopped } from "./innerStop";
 import { keepPlacedInside, roomBoxOf } from "./pieceGeometry";
 import { NEAR_WALL_M, nearestWall } from "./stripWall";
 
@@ -34,7 +35,7 @@ export function nearScreen(strip: UsbStripPlacement, tv: TvAnchorPlacement): boo
   return Math.hypot(x - screen.x, y - screen.y) <= BACKLIGHT_REACH_M;
 }
 
-export function liesBehind(strip: UsbStripPlacement, tv: TvAnchorPlacement): boolean {
+function liesBehind(strip: UsbStripPlacement, tv: TvAnchorPlacement): boolean {
   if (resolveStripWrap(strip)) return false;
   const { y } = stripCentre(strip);
   if (y < tv.y - BEHIND_M || y > tv.y + tv.height + BEFORE_M) return false;
@@ -75,7 +76,7 @@ export function backlightCandidates(room: BacklightSource): UsbStripPlacement[] 
 
 /**
  * The strip that lights the screen from behind, and whether the screen names it or it was guessed.
- * The one rule for it: the 3D room, the plan and the cards all ask here. An id naming no strip — an
+ * The one rule for it: the 3D room, what is drawn over it and the cards all ask here. An id naming no strip — an
  * undo or a deleted strip can leave one — reads as none named; between several nothing is guessed.
  */
 export function backlightOf(room: BacklightSource): { strip: UsbStripPlacement; named: boolean } | null {
@@ -106,7 +107,8 @@ export function isBacklightStrip(strip: UsbStripPlacement, room: BacklightSource
 export function tvEdited(config: RoomMapConfig, edit: Partial<TvAnchorPlacement>): Partial<RoomMapConfig> {
   const tv = config.tvAnchor;
   if (!tv) return {};
-  const tvAnchor = keepPlacedInside({ ...tv, x: tv.x - ((edit.width ?? tv.width) - tv.width) / 2, ...edit }, roomBoxOf(config));
+  const edited = keepPlacedInside({ ...tv, x: tv.x - ((edit.width ?? tv.width) - tv.width) / 2, ...edit }, roomBoxOf(config));
+  const tvAnchor = pieceStopped(tv, edited, config);
   return { tvAnchor, usbStrips: config.usbStrips };
 }
 

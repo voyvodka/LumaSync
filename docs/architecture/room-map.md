@@ -1,14 +1,15 @@
 # Room map
 
-Where the lights physically are: the room, the TV, furniture, USB strip runs and Hue lights, drawn in
-3D and on a plan. Most users never open it — first run reaches working ambient lighting without it.
+Where the lights physically are: the room, the TV, furniture, USB strip runs and Hue lights, drawn as
+a 3D room. Most users never open it — first run reaches working ambient lighting without it.
 **The room's dimensions, the TV anchor and the Hue lights and zones feed the runtime sampler**, so the
 coordinate rules below are load-bearing for them. Everything else, strips and their heights included,
 is drawing: no serial or WLED sink reads it (`device-output.md`).
 
 The module is `src/features/room-map/`. Its entry point is `RoomMapSurface.tsx`: the room in 3D
-(View) and the editor, in 3D or on the plan (Edit, `RoomMapEditor.tsx`, one of the largest
-single pieces of UI in the codebase) over one slot.
+(View) and the editor (Edit, `RoomMapEditor.tsx`, one of the largest
+single pieces of UI in the codebase) over one slot. "The plan" in this note and in the code is the coordinate frame,
+metres from the corner where the TV wall meets the left one, and no view.
 
 ## Decisions
 
@@ -29,7 +30,7 @@ only to resolve bound lights (`hue_config.rs`). `useRoomMapHueZones` plans every
 `edit` helper, twice: on the map it holds, where a refusal is shown and nothing is written, selected
 or added to undo, and again inside `apply` on the state it lands on, so two edits in one tick both
 land and an edit from elsewhere is not written over. A refusal found only the second time is shown
-too. So a plan is a function of the map it is given, and whatever has to be the same both times — a
+too. So an edit is a function of the map it is given, and whatever has to be the same both times — a
 new zone's id — is made outside it. A shape is checked only when the edit touches it: the map is not
 checked as it loads, and a zone an older build stored past a rule has to stay renamable.
 
@@ -37,10 +38,10 @@ checked as it loads, and a zone an older build stored past a rule has to stay re
 selection and save queue, the Hue area the map is bound to, and the bridge's channel seeding — runs
 in `RoomMapSurface`, and each face reads it as a prop. So a switch between View and Edit keeps undo,
 the selection and a gesture still waiting to save, and the channels are seeded whichever face is
-open. The face left behind unmounts: the plan does not keep rendering, or taking keys, under the
-room. The room's WebGL view is not closed with it but parked for 20 s (`park` / `unpark` in
+open. The face left behind unmounts, so it takes no keys under the other. The room's WebGL view is not closed with it but parked for 20 s (`park` / `unpark` in
 `RoomView3D.tsx`): its canvas comes off the page and stops drawing, and the next 3D view to open —
-the other face, or Edit's 3D stage after the plan — adopts it with its scene and camera. A new
+the other face, or a stage of Edit's — adopts it with its scene and camera. One is kept for
+each look, the full one and the calm one from above. A new
 context, its shaders and the scene took about half a second plus the fade on every switch, a pause
 the maintainer saw each time. The park ends early when the window is hidden or the view never
 finished compiling. Hidden means put away — to the tray, or minimised — and the view goes at once.
@@ -65,15 +66,15 @@ blanks while the chunk is read.
 
 So the room holds still across View | Edit, and only the chrome arrives: the
 dock's box stays where it was while its content rises 4 px into it, and the corner drops 4 px into
-place. A stage switch fades the new surface, and the corner slot's zoom or camera, under a dock, a
+place. A stage switch fades the new surface under a dock, a
 corner and any alert that stay. A pick from the first-run templates fades the whole face in. The distances live in the keyframes, because WebKit drops a
-`var()` read inside one. The plan's
-zoom and pan are kept for the session as well, for the same room size (`useRoomMapViewport`). The View | Edit switch is the surface's
+`var()` read inside one. The flat picture's
+place is kept for the session as well, for the same room size (`useFlatView`). The View | Edit switch is the surface's
 own, floating over both faces' top bars, so a keyboard switch keeps focus on it. The face is not
 stored: the map always opens on the room, and an empty map with no history opens on the templates
 before either face, until one is picked. **That first pick opens in Edit, in 3D:** the lit room with its size to
 type in the dock, which is what comes next; every later visit opens in View. The keys go to the room and not
-into a number, where a stray one would change the size. Without 3D it is the plan. A blank room picked there changes nothing and leaves no history;
+into a number, where a stray one would change the size. Without 3D it is the flat picture. A blank room picked there changes nothing and leaves no history;
 its mark (`laidOut`, below) says for good that it was picked, so the map opens on it from then on. Empty means nothing the user placed or set that a template would drop: a floor plan
 laid under the room counts, and so does a size other than the default. The strip a connect on Devices links does
 not count while it lies as that connect left it, nor do the Hue channels the bridge sync seeds, since the sync lands a moment after the map opens
@@ -90,9 +91,8 @@ history, the selection reads as none (it may name a piece the template lacks), a
 under the drawer takes no press. A pick leaves the editor where it is; whether the template takes the
 room's place, as one undo step, or opens beside it is the next note's. One that opens beside it stays on
 show until its write settles, or the room being left flashed up in between, and the room that opens is the
-very object previewed, so the 3D room builds nothing twice and its morph plays on. The
-plan fits each previewed size and goes back to the zoom it was left at; the 3D view keeps the
-camera it had for each room size, so leaving a preview finds the room as it was being seen. The
+very object previewed, so the 3D room builds nothing twice and its morph plays on. Each
+view keeps where it was looked at from for each room size, so leaving a preview finds the room as it was being seen. The
 full-page picker is only the first run's.
 
 **The first screen shows every room without scrolling.** Six cards in three columns and the blank room in a row
@@ -112,8 +112,8 @@ grows up out of it, nearest the middle first. Every moving piece is a lifted cop
 the ones going rehomed out of the old scene before it is disposed; a press, a carry or another
 change ends it at once, and reduced motion skips it. The walls and the room's size change at once:
 a wall is not a piece that lifts. The editor marks such a change with `morphKey`, so an ordinary
-edit never morphs. Another room opening morphs too, in either face, through `roomSeq`; the plan shows it at
-once and fits it.
+edit never morphs. Another room opening morphs too, in either face, through `roomSeq`; the flat picture shows it at
+once and whole.
 
 **One line over the dock says what just happened, with at most one press.** `useRoomNotice` holds it in
 the surface and `RoomNotice` draws it in either face, where the key hints stand; while it is up the
@@ -239,25 +239,33 @@ mood follows on the next frame. A single light's colour is not offered: the runn
 output, and a per-light override would need a contract the modes do not have. Scenes stay off it;
 they are a page's choice, and the popover keeps to what the room changes as you watch.
 
-**Edit draws the room in 3D or as the plan, and the dock is the same for both.** The editor's stage
-— 3D | Plan in its corner — swaps only what the room is drawn as: `RoomView3DHost` or
-`RoomMapCanvas` in the same slot, under the same dock, history, keys and save. So everything the dock
-does is done in 3D too: the palette adds a piece where it belongs, a pick in the room opens its card,
+**There is one room, in 3D, and no 2D plan beside it.** Earlier builds drew the room a second time as a
+plan. Whatever the room gained had to be drawn twice, and the two drifted: a gesture, a snap or a mark was in
+one and not the other, and a user who had learnt one had to learn the other. What the plan was good at was
+seen from straight above, where nothing turns and distances are true, so the 3D room is looked at from there
+("From straight above" below) and does what the plan did. Six tasks were done on both before the plan went — an
+L-shaped room traced, a strip round a corner, three pieces at given distances, three lights in a zone, three
+pieces moved together, a computer picked under a desk — and gave the same rooms in as many actions or fewer.
+What was only possible because it was no 3D stays as a flat picture.
+
+**Edit draws the room in 3D, from its corner or from straight above, and the dock is the same for all.** The
+editor's stage — 3D | Top in its corner — swaps only how the room is drawn: `RoomView3DHost`
+from its corner or from above, or `FlatRoom` in the same slot, under the same dock, history, keys and save. So everything the dock
+does is done however the room is seen: the palette adds a piece where it belongs, a pick in the room opens its card,
 Delete, ⌘Z and the arrows work, and a selected piece or light is carried and turned
 (`useLandCarried`). View carries nothing: it is for looking at the room and its lights, and a drag
 there that moved the sofa while turning the room was a layout change made by accident. Carrying and
 the strength of the lights' throws are asked of the face on screen rather than fixed when the view is
-built, because a parked view changes faces. What only the plan draws stays there — the
-walls' handles and image layers — so picking or adding an image opens the
-plan for it once the file dialog returns one, and going back to 3D closes that card. A Hue zone is
-drawn in 3D as well (`scene/zoneBoxes.ts`): the zone being edited, or else the selected light's, as
+built, because a parked view changes faces. The floor plan image and the walls' handles are the view from above's, so
+picking or adding an image opens that view once the file dialog returns one, and going back to 3D closes its card. A Hue zone is
+drawn in the room (`scene/zoneBoxes.ts`): the zone being edited, or else the selected light's, as
 its whole cube in its colour, every edge drawn and the sides barely filled, over a solid outline of its
 footprint on the floor below, named over its highest corner on screen (over the top's middle the name sat on the lamp inside). A
 low wall rising from the bottom kept the furniture readable but hid the near sides, and the cube's
 height could not be read. Its base and top read in metres by its outermost upright edge on screen,
 and the room's outline is dashed at the ceiling over it: the walls stand cut away at 70% of the
 ceiling, so a cube reaching the ceiling rose past them with nothing to say where it stopped. With the zones
-toggle the area's others faintly, as the plan draws them. So a zone picked or added stays in the 3D room,
+toggle the area's others faintly. So a zone picked or added stays in the 3D room,
 and its card stays open across a stage switch. The boxes are built with the scene and only shown or
 hidden after, so picking a zone rebuilds nothing. A drawn zone is picked in 3D under everything else:
 only where the press finds nothing but its floor (`model/zoneGesture.ts`), because its box stands round
@@ -270,11 +278,11 @@ rises, held between the floor and the ceiling. While held its lights go with it,
 carried light shows, where it sits in the cube; their lamps are merged into the room's meshes and
 move when the room is built again. The cube stands a few millimetres off the floor, as the cube stands
 a centimetre off the walls: flush, its bottom face fought the planks for the pixel. One write on
-release, through the plan's own zone handlers: a live write rebuilt the room on every move. The dock
+release: a live write rebuilt the room on every move. The dock
 card's height is the base's height off the floor, since a centre's height named no place in the room,
 and its edge grows from the base as the grips do, the base giving way only once the top meets the
 ceiling. Both fields follow the same rule while dragged across: the 3D room shows the cube
-held, and release writes once. In the plan, which has no held cube,
+held, and release writes once. In the flat picture, which has no held cube,
 each step still writes. A light's card holds its X, Y and height the same way: the 3D room shows the
 carried light's amber box where the fields put it (`holdLight`), and release writes once. Its facing
 is held during a drag the same way, the box turning with the field. A release the map answers with the
@@ -282,16 +290,15 @@ same record puts the preview back (`useHeldEdit`): a light at its zone's edge, d
 its box standing. Carried or raised, only its centre is written, so a zone
 against a wall stops there instead of shrinking. They are flagged `OVERLAY` for the glow pass, which hides them: its black stand-in
 for every other mesh writes depth, and a zone's box drawn that way put out the bulbs inside it. A loose
-light let go inside a drawn zone's cube joins it, on the plan or carried in 3D, at the spot it was put
+light let go inside a drawn zone's cube joins it at the spot it was put
 down (`model/zoneDrop.ts`); the smallest zone wins where they overlap. One over a zone's floor but
 above or below its cube stays loose, since joining would cut its height to the cube's. Only a drawn zone takes it — the
 one being edited, or every zone of the area with the zones toggle — since one hidden took the light
-unseen. The light card's zone picker still assigns, at the zone's middle. The plan's own switches and keys step aside in 3D: the grid's switch is hidden (the zones' one is
-not: it changes both), ⌘0 is the camera's Whole room, and the keys list drops the pointer's panning and
+unseen. The light card's zone picker still assigns, at the zone's middle. From its corner the room has no grid, so the switch for it is hidden (the zones' one is
+not), and the keys list drops the pointer's panning and
 box selection. Edit opens on the 3D room; the stage picked
-is remembered for the session, like the face, and not stored. In 3D the camera's buttons take the
-plan's zoom slot in the same capsule, which keeps the zoom's width, so the stage switch and undo stay
-under the pointer when the stage changes. A second 3D stage instead of moving the dock into View
+is remembered for the session, like the face, and not stored. The corner's capsule is the same on every stage, so the stage
+switch and undo stay under the pointer when the stage changes. A second 3D stage instead of moving the dock into View
 was chosen because the editor's actions — some forty callbacks over the map, its zones and images —
 would otherwise be built twice.
 
@@ -307,7 +314,7 @@ catalogue, so an English name was unrecognisable in a Turkish window after a res
 the same for every type, so a "Sofa" retyped into a chair reads as a chair. The price: a user who
 names a sofa "Sofa" by hand sees it translated.
 
-**The plan draws a piece the way the 3D room builds it.** `objects/FurnitureGlyph.tsx` draws each
+**A piece drawn flat is drawn the way the 3D room builds it**, in the library, the templates and the flat picture. `objects/FurnitureGlyph.tsx` draws each
 piece from above from the same `FurnitureModel` the room reads (`useFurnitureModels`, which keeps a
 model object while the piece's reading holds, so an edit re-renders only the pieces it changed), in
 the same colours (`furnitureColours`, shared with the room's materials) and to the same rules — an
@@ -317,11 +324,11 @@ model. A size both draw by, as an L's chaise (`cornerRun`), a wardrobe's doors (
 unit's open bay (`tvUnitBay`) or a wide monitor's bend (`screenBend`),
 lives in that model file, not in either drawing. The screen has its own, `objects/ScreenGlyph.tsx`: a
 thin dark panel lit along the side it faces, a TV's case or a monitor's stand behind it, a wide
-monitor bent as the room bends it. The panel is about 3 cm deep, under two pixels on the plan, so its
+monitor bent as the room bends it. The panel is about 3 cm deep, under two pixels at a room's scale, so its
 strokes are in pixels and only its length is to scale. The template cards draw their rooms with both
 (`RoomPreview`). A card also draws the room's own outline, each window as one light line over its wall and each
 door as its gap and swing: that is what people know their room by, and the six ready rooms differ in it more than
-in their sofas. A door's swing is worked out once, for the card and the plan (`doorSwing`).
+in their sofas. A door's swing is worked out once, for the card and the mark from above (`doorSwing`).
 
 **Every typed number is one field.** `ui/DecimalField.tsx` is
 the room map's only number input: the cards' position, size, height and rotation, a strip's
@@ -335,14 +342,14 @@ popover the popover itself takes the keys, and the next one closes it (`ui/leave
 name field shares). ↑/↓ step and apply at once, so a caller that saves per commit passes a gesture key: typed
 moves go through the adapter's `moveTo` under `move:<id>`, which also writes a zone-bound Hue
 channel's live field. A field shows the map's metres whatever the kind stores: a Hue channel's cube
-position through `hueToPlanMetres`/`planMetresToHue`, an image's canvas pixels divided by
-`ROOM_MAP_PX_PER_METER`. The row of numbers under the plan that once held some of these is gone.
+position through `hueToPlanMetres`/`planMetresToHue`, an image's stored pixels divided by
+`PLAN_PX_PER_METRE`.
 
 **A typed width or depth keeps every piece on its wall and in its group.** Everything used to move by half the
 growth, which is right for the middle of a room and wrong at its walls: over the six ready rooms at seven sizes
 it took pieces off 57 of the 140 walls they stood against and put 17 pairs over each other. `resizeRoom` asks
 `sizedContents` instead, which lets go of none and leaves 7 pairs, all where 60 to 80 cm went from a full room.
-Height moves nothing, and a wall dragged on the plan keeps its own rule (`resizeRoomFromSide`): there the user
+Height moves nothing, and a wall dragged from above keeps its own rule (`resizeRoomFromSide`): there the user
 sees which wall moves, and the room stays where it is.
 
 - *Pieces under 20 cm apart go together* (`settleBodies`), the screen included, as one box. On each axis the box
@@ -392,30 +399,27 @@ are `apply` (a user edit: one undo entry, one save), `readLights` (what the brid
 may carry a gesture key: consecutive applies under the same key within `GESTURE_COALESCE_MS`, or
 flagged as a key auto-repeat or a drag still held, fold into one undo step, and their save waits until the gesture goes
 quiet (leaving the room map flushes it; a face switch need not, as the map outlives the face). Arrow nudges, the Hue zone size slider and colour picker, the channel
-height slider, the image opacity slider and wheel, the dock's number fields and the plan's walls use it.
+height slider, the image opacity slider and wheel, and the dock's number fields use it.
 A size or a place dragged across is worked out from what the drag began on, never from the last step, which the
 walls or the ceiling had already cut or moved: a room taken in and let out again kept its cut sofa. That start
 is the map as the gesture found it, which `apply` hands to a function patch, or in a card the piece itself
 (`state/useDragStart.ts`: a Hue zone, a picture, a floor plan's scale, the room's shape). So a step's patch names
 everything any step of the drag may have changed, back where it began included. A new press begins a new
 gesture, or two drags across one field were one undo step; it does so even when its first step, taken against
-a wall, changes nothing. Any other pointer
-drag does not need it: every canvas object keeps its in-flight position in local state or the DOM
-and calls back once, on release. On release the object drops that position before it calls back, and is
-drawn from the map again: the map may clamp the drop, refuse it, or find nothing changed, and an
-unchanged map sends no new placement and no new style prop to correct the drawing. A rug as wide as the
+a wall, changes nothing. A drag over the room
+does not need it: the view keeps what is held to itself and calls back once, on release. It lets go of it before it calls back, so
+what is drawn is the map again: the map may clamp the drop, refuse it, or find nothing changed, and an
+unchanged map sends nothing to correct the drawing. A rug as wide as the
 room, pulled wider, and a light dropped into a full zone stayed drawn where they were let go. Undo can remove the selected object, so the reducer drops a
 selection that no longer resolves. History is snapshots, so a step back or forward is handed the lights the
 bridge has named since and the keys they were given (`keepNamedLights`), and none is left once a light has
 another's number ("A place follows its light").
 
-**A pan moves one transform; the objects never render for it.** The canvas writes the object
-layer's `transform` straight to the DOM on every pointer move and commits the offset on release.
-The canvas objects are `memo` components and the editor hands them only stable callbacks, so that
-one commit re-renders none of them either. An inline closure in their props undoes this silently —
-`RoomMapEditor.pan.test.tsx` counts their renders. The grid is drawn a canvas-width past the view
-on each side, so the part a pan reveals before it commits is already there. Snap guides live in the
-editor, so `useSnapGuides` stores a new list only when it differs from the last one.
+**A drag draws what it changes and nothing else.** A wall pulled, a box or a new zone drawn from above lives in a store of
+its own (`SketchBook` in `useAboveGround`), which only what draws it reads: held in the editor's state, each step
+rendered the dock and every mark over the room. The flat picture moves about by one transform on its layer; its
+drawing is a `memo` that takes only what changes it (`FlatPicture`), and `FlatRoom.test.tsx` counts its renders
+through a pan.
 
 **A dragged Hue light meets the same guides as a piece, and the other lights as points.** It snaps
 to the TV, the furniture's edges and centres, the room's middle and each other light's stored
@@ -423,11 +427,10 @@ position (not where a stack fans it out to), then its zone's bounds clamp it; �
 a light takes the lights as targets: a sofa caught on every bulb would never sit where it was put.
 The guides read the shown area's lights, so another area's never pull one.
 
-**One snap model serves the plan and the 3D room, and it never pulls from far.** `computeSnap` in
-`snapGeometry.ts` works in plan metres; the plan feeds it a drag, the 3D carry its ghost converted to
-the plan. Reach is set on screen, not in metres: a target catches within `SNAP_ENGAGE_PX` (10 px) and,
+**One snap model serves the 3D room and the flat picture, and it never pulls from far.** `computeSnap` in
+`snapGeometry.ts` works in plan metres. Reach is set on screen, not in metres: a target catches within `SNAP_ENGAGE_PX` (10 px) and,
 once caught, lets go only past `SNAP_RELEASE_PX` (14 px) — a `SnapHold` handed back on each move, so a
-drag neither chatters at the edge nor is tugged across the room. The plan converts with its zoom; the
+drag neither chatters at the edge nor is tugged across the room. The flat picture converts with its zoom; the
 3D room with the floor's projected scale at the carried point. Either way a fitted-small room never
 holds past 15 cm, and catches within about 11 (`snapReach` keeps the two radii in their 10 : 14
 ratio). What each drag meets:
@@ -441,9 +444,9 @@ ratio). What each drag meets:
   up; its guide is tagged "symmetric".
 
 ⌥ held moves free for that drag (Figma and Blender suspend snapping with a held key the same way); "Snap to objects" in the room
-panel turns it off for good (`roomMapSnapToObjects`, absent ⇒ on). The plan's grid snap is separate: it
-follows "Show grid". In the 3D room the TV meets only side-to-side targets, because its scene box is the glass,
-not the footprint the plan stores, and the carry hint names ⌥ while snapping is on.
+panel turns it off for good (`roomMapSnapToObjects`, absent ⇒ on). The grid's snap is separate: it
+follows "Show grid", and the nearer of a piece's two sides takes a line (`sideToGrid`). In the 3D room the TV meets only side-to-side targets, because its scene box is the glass,
+not the footprint the map stores, and the carry hint names ⌥ while snapping is on.
 
 **A carried light stands where it will land before it is let go.** The landing seats a Hue light on
 the piece under it (`seatMovedLight`), so the 3D ghost runs the same function on every move and rises
@@ -473,7 +476,7 @@ position rather than `channelIndex` is repeating that bug.
 **LED Setup owns the strip's edge counts; the map does not propose them.** The map once measured a
 strip against the TV and handed per-edge counts to LED Setup as a draft ("LED counts from the map").
 It was removed with the canvas-first LED Setup: two places that could set the same counts meant the
-user had to reconcile them, and a strip drawn by eye on a room plan is a worse measurement than the
+user had to reconcile them, and a strip drawn by eye in a room map is a worse measurement than the
 number printed on the strip. A strip's `ledCount` on the map follows LED Setup's save
 (`syncStripLedCount`), never the other way.
 
@@ -552,7 +555,7 @@ read, by key:
 
 **The Devices channel map writes the same `hueChannels` the room map does, so it has to carry the whole record rather than flatten it.** It no longer edits positions — placement is authored here — but it still pushes and takes the bridge's arrangement. Its rebuild once emitted a bare `{channelIndex, x, y, z}` literal, dropping `label`, `locked`, `zoneId` and `zoneRelativePosition` on every save: a zone-bound channel came back detached, and with no area attribution a second entertainment area's placements overwrote the first's. `resolveChannelPlacement` returns the stored record with its world position resolved through the zone, and every position write (drag, nudge, the height inspector, "Take bridge's") goes through `model/hueChannelPosition.ts` so a bound channel's `zoneRelativePosition` moves with it — writing only the absolute pair would leave the runtime resolving the old position. Height has its own helper (`setHueChannelWorldZ`) because Rust resolves `center_z + scale_z * relative.z` too.
 
-**A position outside the room is no position.** Up to 1.5.5-rc.6 a room resize added metres to every unbound light's [-1, 1] position, so 5 × 4 m made 8 × 6 m left a light at `x 2.3`. The stream clamped it to a wall and the plan drew it off the map. Now `to_channel_placements` skips such a channel, which leaves the bridge's own position in the stream, and `resolveChannelPlacement` stores the bridge's `x`/`y` in its place, keeping the name, lock and height (`isOutsideRoom`, `outside_room`). The lights the same resize left inside the room are as wrong and look fine, so the `11 → 12` step moves them outside too: one light outside proves the resize for its area (`resizedLightsV12.ts`). Lights in a zone and lights an old region override placed keep their position. No editor writes past ±1. Until a clean read of the bridge lands, such a light has no position to show: with the bridge off, or not paired, the plan fans the area's unplaced lights out around the room's middle and the 3D room stands them there at one point (`resolveHueChannelWorld`), and nothing on screen says why. Dragging one places it for good.
+**A position outside the room is no position.** Up to 1.5.5-rc.6 a room resize added metres to every unbound light's [-1, 1] position, so 5 × 4 m made 8 × 6 m left a light at `x 2.3`. The stream clamped it to a wall and it was drawn off the map. Now `to_channel_placements` skips such a channel, which leaves the bridge's own position in the stream, and `resolveChannelPlacement` stores the bridge's `x`/`y` in its place, keeping the name, lock and height (`isOutsideRoom`, `outside_room`). The lights the same resize left inside the room are as wrong and look fine, so the `11 → 12` step moves them outside too: one light outside proves the resize for its area (`resizedLightsV12.ts`). Lights in a zone and lights an old region override placed keep their position. No editor writes past ±1. Until a clean read of the bridge lands, such a light has no position to show: with the bridge off, or not paired, the plan fans the area's unplaced lights out around the room's middle and the 3D room stands them there at one point (`resolveHueChannelWorld`), and nothing on screen says why. Dragging one places it for good.
 
 **A channel's height carries its provenance, because a stored `z = 0` does not say whether anyone measured it.** Until heights were carried end to end, seeding wrote `z: 0` for every new channel whatever the bridge reported, so a stored `0` is as likely a placeholder as a measurement. `zOrigin` (`"bridge"` | `"user"`, absent ⇒ unknown) settles it without a migration or a schema bump, since an absent field already means "unknown". A new record takes the bridge's `z` stamped `"bridge"`, or `0` with no origin when the bridge reports none. A legacy record with no origin and `z === 0`, not bound to a zone, is a seeding placeholder: it adopts the bridge's height when there is one. A legacy non-zero `z` was authored locally — the height slider, or a zone the channel has since left — so it is stamped `"user"`, and every later slider write (`setHueChannelWorldZ`) stamps `"user"` too. A zone-bound legacy record is left alone — its height is the zone's projection, not a seeded default, and adopting the bridge's would quietly detach it. The start request (`to_channel_placements` in `commands/hue/hue_config.rs`) honours an unknown origin rather than trusting the number: it omits `positionZ`, so the stream keeps the bridge's own height. The bridge write-back consults it the same way: a height of unknown origin keeps the bridge's own `z` instead of writing the placeholder (`merge_service_locations` in `room_map/save_load.rs`; the write path itself is in `hue.md`). The bridge-sync state (`hueSyncState.ts`) does: a recorded arrangement carries `positionZ` only for a height of known origin (or, for a read of the bridge, only when the bridge reported one), and height counts toward "in sync" only when both sides carry one — a snapshot written before heights were recorded compares `x`/`y` alone, so an upgrade does not turn every area "not saved to bridge". "Take bridge's" adopts the bridge's height with `zOrigin: "bridge"` through `setHueChannelWorldZ`, so a zone-bound channel's relative height moves with it (`adoptBridgePlacement` in `hueChannelSeeding.ts`); how the verdict is reached is in `hue.md`. The persisted `z` stays a plain `number`. Only room-aware sampling reads it (below), and only while a TV anchor exists; without one, region, topology and screen affinity still read `x`/`y` alone, so for that user carrying it changes no colour.
 
@@ -564,18 +567,16 @@ read, by key:
 
 **A channel placement names its entertainment area, because `channelIndex` is unique only inside one.** `HueZone` has carried `entertainmentAreaId` since v1.5 (and the since-retired `hueChannelRegionOverrides` was keyed by it); `hueChannels` was the one place that was not, so two areas' channel 0 were a single record and the second area's placements overwrote the first's. The `4 → 5` migration backfills from `lastHueAreaId` — sound because one bridge is paired at a time and, until this landed, a second area *overwrote* rather than joined. A state with no `lastHueAreaId` is left unscoped rather than bound to an invented area, and an unscoped record is adopted by whichever area is being viewed. Treat empty as unscoped rather than testing for `undefined`: the field is nullable like `zoneId` because the Rust mirror echoes `None` back as `null`, and a strict `=== undefined` hides every round-tripped record from every area.
 
-**The editor shows one area at a time, and the object-id scheme is why.** Room-map object ids are `hue-<index>` with no area (`model/objectId.ts`), so rendering two areas at once makes a selection ambiguous — every mutation matching on `channelIndex` alone would hit the same-numbered channel in the other area. `useRoomMapDocument` filters to the active `hueAreaId` and writes back through `replaceHueChannel`, which matches area *and* index against the full stored list. With a bridge and no area chosen there is no light and no zone on the plan, and the dock's note offers the choice (`lightsOnShow`): every area's at once stood over each other. After a forgotten bridge, where there is no area to choose, every area's lights are on the plan, so a drag there names its light by both too (`isSameHueChannel`). The filter has to cover every reader and writer keyed on an object id, not just the canvas: the object list, the inspector and the property bar once read the unfiltered config, and the nudge, typed-position, lock and zone-assignment paths matched on the index alone, so another area's same-numbered channel was listed, shown or moved. They all go through `model/hueChannelScope.ts` or the editor's area-scoped config now. Placing several areas independently is P3 work and needs a wider id first.
+**The editor shows one area at a time, and the object-id scheme is why.** Room-map object ids are `hue-<index>` with no area (`model/objectId.ts`), so rendering two areas at once makes a selection ambiguous — every mutation matching on `channelIndex` alone would hit the same-numbered channel in the other area. `useRoomMapDocument` filters to the active `hueAreaId` and writes back through `replaceHueChannel`, which matches area *and* index against the full stored list. With a bridge and no area chosen there is no light and no zone in the room, and the dock's note offers the choice (`lightsOnShow`): every area's at once stood over each other. After a forgotten bridge, where there is no area to choose, every area's lights are drawn, and two with the same number share an id: a pick or a drag of either is the first one's. The filter has to cover every reader and writer keyed on an object id, not just the drawing: the object list, the inspector and the property bar once read the unfiltered config, and the nudge, typed-position, lock and zone-assignment paths matched on the index alone, so another area's same-numbered channel was listed, shown or moved. They all go through `model/hueChannelScope.ts` or the editor's area-scoped config now. Placing several areas independently is P3 work and needs a wider id first.
 
 **Rust's room-map structs are read, never handed back.** `HueChannelPlacement` in `models/room_map.rs` holds only what the write-back to the bridge reads, and `hue_config.rs` deserialises its own reduced records. A command that took the channel list and returned it would erase every field its Rust struct lacks: `locked` was lost that way until zones stopped going through Rust.
 
 **An editor's output is a subset, so it is merged into `hueChannels`, never assigned over it.** The panel only ever sees the channels one bridge is currently reporting. Assigning that array onto the config deleted every placement outside the view — another area's, and all of them while the bridge was unreachable. `mergeHueChannels` keeps the untouched records, which is the same rule as "the editor never deletes a Hue channel" applied to the save path rather than to a delete button.
 
-**The one-shot fit has to read the dimensions live, not the ones present at first render.** `useRoomMapState` seeds `DEFAULT_ROOM_MAP` and swaps in the stored room a commit later, and the canvas container only mounts once loading ends — so a ref captured at first render always held the 5×4 placeholder, and *every* map was framed as if it were 5×4. A larger room then opened zoomed too far in, overflowing the canvas instead of sitting centred in it. The guard against re-fitting under a user who is editing the room size is `initialFitDone`, not a stale ref; the two were conflated, and a test had pinned the stale read as intentional with the reasoning that "a dimension change arriving before the container mounts must not become the basis of the fit" — but that change *is* the room finishing loading.
-
 **A zone is a cube in metres, so its Hue scales differ.** The Hue frame is unitless: every axis runs
 −1 to 1 and the room is stretched onto it per axis (width to x, depth to y, height to z). A zone has
 one edge in metres on all three sides, and each axis's scale is that edge over its own side of the
-room; on the plan it is a square and in 3D a cube. An earlier build made the three scales equal, the
+room; from above it is a square and in 3D a cube. An earlier build made the three scales equal, the
 shape the Hue app's editor draws, but in a real room that is a flat box (6.25 × 4 × 1.35 m in a
 12.5 × 8 × 2.7 m one), and the maintainer chose the cube the room shows. The cost is the ceiling: a
 cube cannot be taller than the room, so the edge runs from the band on the longest side (`0.05 ×`
@@ -586,10 +587,8 @@ place relative to the zone's centre, so moving or resizing the zone carries its 
 dragged bound light is held inside its zone and leaves it only through its zone picker. Loose lights
 and overlapping zones are both allowed. The dock edits the edge in metres, grown about the centre and
 capped where the far side meets a wall, the floor or the ceiling (`maxZoneEdgeAt`), and the centre's
-height; the plan draws one as a square ("Add zone" arms the draw, a click drops half the tallest
-cube) and reshapes it from eight grips on the active zone's box, which keep it square and the cube's
-bottom (`bottomKeptCenterZ`) and move the box, its centre, its name chip and every bound light in
-place before writing the zone once on release (`model/zoneRect.ts`). Every write goes through
+height; from above "Add zone" arms a draw, a square a drag pulls out, and a click drops half the tallest
+cube (`model/zoneRect.ts`). Every write goes through
 `withCubeEdge` (`model/zoneCube.ts`), which clamps the edge and the centre so `|center| + scale ≤ 1`
 on every axis, and `hueZoneRules.ts` refuses a zone that breaks the band (`ZONE_SCALE_MIN` to 1 per
 axis) or leaves the cube, whichever path wrote it. A room resize makes stored zones cubes again
@@ -610,15 +609,13 @@ scaleZ 0.5`, which held every bound light to the middle half of the room's heigh
 them floor to ceiling, keeping each light's height. Readers keep the general `center + scale ·
 relative` formula on every axis.
 
-**A large zone's centre marker stops well short of the wall it is pinned against, so the pinned edge lights up.** `|center| + scale ≤ 1` means the centre can only reach `1 - scale`, and at that point the box edge is exactly on the wall — correct, but on a 5 m zone in a 9 m room the marker parks 2.5 m away from the edge holding it, and the drag reads as broken rather than finished. `pinnedZoneEdges` names the flush walls and the drag path writes them to `data-zone-pinned`; four CSS custom-property slots compose the inset shadow so a corner lights both its edges. The cue is a `box-shadow` rather than a `border-*` override because the bounds box sets `border` inline, and it is dropped in forced-colours mode, where a real border stands in. The comparison is tolerant rather than `===`: the drag compares against the bound `clamp` just returned so it would match exactly, but a centre round-tripped through the backend carries float noise and `-1 + 0.6` is not `-0.4`.
-
-**The editor's chrome is one floating dock of fixed height, and the plan gets the rest.** A toolbar
+**The editor's chrome is one floating dock of fixed height, and the room gets the rest.** A toolbar
 above, chips down the left, a 300 px side dock and a coordinate readout used to take a quarter of the
-window and every fit's zoom with it. Now the plan fills the face; the View|Edit switch, a corner
+window and every fit's zoom with it. Now the room fills the face; the View|Edit switch, a corner
 capsule (undo, redo, zoom, the keys) and the room-aware pill float over its top, and one 68 px dock
 floats over its foot (`ui/dock/`). While nothing is selected the dock's slot is Add,
 the templates, the room's width and depth and the Hue area's state — and Add opens the library above it: shelves of cards, each
-piece drawn as the plan draws it, at a fixed height so a change of shelf moves nothing
+piece drawn from above, at a fixed height so a change of shelf moves nothing
 and only fades the next one in. There are
 two shelves: Furniture, led by the TV, and Light, which holds the LED strip and, with a Hue side, a
 zone — a third shelf for the screen and the strip split the lights in two. Furniture's cards are what people
@@ -632,12 +629,12 @@ The height never changes with what it shows, so nothing above it moves, and `ROO
 keeps a fit's room clear of both bands. The objects list is the keyboard's way to select furniture,
 the TV, strips and images at all, and the way to reach a piece the dock covers. A selection made
 from the dock lands keyboard focus on the card's first field and gives pointer focus back to
-the editor root; one made on the canvas leaves focus alone and is announced instead. A button that
+the editor root; one made in the room leaves focus alone and is announced instead. A button that
 goes with its own press (Unlock, Lock, "Straighten") would drop the keys on the page body: pressed by
 keyboard or out of the open sheet it hands them to More, otherwise to the editor. A value typed in the
 dock is saved before a press on the room or outside a popover takes its field away (`leaveFieldIn`),
 since React reports no blur for a field it unmounts. Escape in the
-dock goes back to the editor without letting go; on the canvas, and on ✕, it steps back one
+dock goes back to the editor without letting go; on the room, and on ✕, it steps back one
 selection — an object, then the zone it was picked over, then the palette — and a click on empty
 ground lets go of both (`clearSelection`), since `select(null)` alone left a zone selected under the
 palette.
@@ -666,20 +663,106 @@ own:
   the least used value first, a width with its depth; a height is wider in a wide window and drops
   its stop button in a narrow one. More is the same button on every card, and the place on the floor
   is always its last pair: it is mostly dragged, so typing it can wait a press.
+- *What is done from "More" is a plain list* (`dock/MoreMenu.tsx`), the same on every card. As buttons of different
+  widths, wrapped, no two edges lined up. One action is one 32 px row: its icon in a column of its own, its word, and
+  where it is on, a check at the end. What shapes or places the piece comes first, then what leads to another page,
+  then the lock, a thin line between them (`MenuVerb.group`). The values over them stand two to a row, a width beside
+  its depth and the place last; an odd one takes a whole row, so no box ends where nothing begins (`fieldRows`). The
+  arrows, Home and End go between the rows, Escape back to the button; opened by keyboard, it takes the focus in.
 - *A height is dragged or typed, and knows where it stops.* Within 4 cm of where the lamp hangs, or
   of the top of the piece under it, a drag of the slider or the stick is taken there. A key and the
   number, typed or dragged across, are not: 5 cm steps would never have left the stop. A height the app picks itself (the screen's 40 %, a strip at
   the skirting) shows as a placeholder and is never written.
 - *A locked object says so by its main button*, which unlocks it, and holds everything else.
-- *Several are picked the same way everywhere*: ⇧ and a click adds one or takes it away, on the plan, in the 3D
+- *Several are picked the same way everywhere*: ⇧ and a click adds one or takes it away, in the
   room and in the objects list, where ⇧ and Enter do it by keyboard and the list stays open for the next; a plain
-  press on one of them keeps the group, one on anything else lets it go. The box on the floor is the plan's alone,
-  since in 3D a drag there turns the room. A window and a floor plan go nowhere and are picked alone. The arrows
-  move all of them (`nudgeGroup`), a held key one step to undo; R and ⌘D are still about the one last picked. One that
+  press on one of them keeps the group, one on anything else lets it go, and from above carries that one alone. Looked down on, a drag of the floor is a
+  box that picks what it takes in; from its corner that drag turns the room. A window and a floor plan go nowhere and are picked alone. The arrows
+  move all of them (`nudgeGroup`), R turns them and ⌘D copies them (`useGroupKeys`), a held arrow or R one step to undo. One that
   an undo or the bridge takes away leaves the group with it, and one left alone is no group.
-- *Several selected are one card*: how many, which, and one bin. That bin, Delete and the menu's
+- *Several selected are one card*: how many, which, one bin, and the turn and copy icons a single piece has, in the same
+  places to the pixel (the bin is as wide as the bin and "More" there, `Main.last`), off where the group has nothing to turn or no copy. The bin, Delete and the menu's
   Delete are the same call (`removeGroup`), a locked piece and a Hue light staying. The card used to
   be the last-picked piece's, whose bin took that piece alone.
+
+**From straight above it is the same room, locked, calm, and marked.** T, or Top in the corner, turns the 3D
+room up until the TV wall is at the head of the screen, and back to where 3D looked from. There the camera only
+moves and zooms (`aboveView.ts`), so a drag on a piece carries it at once, with nothing picked first, and ⇧ raises
+nothing.
+
+- *A second view draws it.* The full look (glow, shadows, the lamps' light) is for looking at the light, and hid
+  what stood under it. The calm one has daylight alone, plain shading and lamps at nothing; what hangs over the
+  room keeps its press area but not its body. The full view turns first (300 ms), the calm one opens over it and
+  fades in, and the full one is parked as on any switch. One view changing its look had to build its scene twice
+  per visit. A computer that draws the lean room, or has no second context to give, does use one view for both, whichever
+  look or face it was opened for (`look: "full"` on the kept view); one opened for the calm look then draws 3D without glow and shadows.
+- *Both are kept for the 20 s.* The first way up takes about 0.8 s and a return about 0.65 s with no frame
+  over 12 ms. The second view costs about 80 MB of the graphics process and 10 MB of the page, given back after
+  the 20 s. (Headless Chrome, 1000 × 700 at 1.5×, a crowded room, 2026-12-25.)
+- *It costs what the 2D plan did.* The same day, moving the view: 6.1 ms a frame (165 Hz, the screen's own limit) in
+  the full look, the calm one and the plan there was alike, and 16.7 ms (60 Hz) with no graphics card, where the 3D room
+  from its corner takes 50 ms. The marks' own share fell from 3.5–5.2 ms of script a frame to 1.3–1.4 when only
+  their layer moves with the view (`Marks` in `AboveOverlay.tsx`): keep where the plan lies out of what they are drawn from.
+- *What a centimetre-wide thing is drawn as is a mark* (`ui/above/`, over the canvas): the bridge's own number for a
+  light, a ring for what hangs overhead, a strip six pixels wide at any zoom with its height beside it, a line for a
+  window and a picture, the swing of a door, a computer through the desk over it. They are placed from the frame the
+  view has just drawn (`onFrame`) and inside it (`flushSync`): a render later they trailed the room. They are those of the map the room was last drawn from (`AboveFrame.drawn`):
+  under a held R it is built again at most every 200 ms, and by the map of now a number stood where its lamp was not yet. But for what is
+  pulled or typed in they take no presses: the canvas has every pointer, and asks `aimAt` (`model/aboveMarks.ts`)
+  what a press is on before it asks the scene. So a lamp over the coffee table is taken by its ring, and the table inside it. Everything
+  picked is marked among them, a whole group too: the room's own mark is under a strip and a number.
+- *The picked piece has a frame*, handles and a knob (`SelectionFrame`, `usePieceHandles`), the scene
+  drawing it as they go (`holdPiece`) and one write when let go. A handle goes as far as the walls, inner ones too, let the
+  size be (`fitsSized`), the other side staying: past a wall the piece was pushed back in as it was let go. Turned beside a
+  wall it is shown where it lands. The scene's own mark stays off it, since the two
+  doubled every line. Its distances (`model/pieceGaps.ts`) are to the wall or the piece it faces on each side,
+  past rugs and what it lies over; typing one moves the piece across that way alone.
+- *The few marks that take the pointer give the room the rest of what is the room's.* The handles, the knob, the distances and
+  the notch's marks lie beside the canvas, not in it, so `AboveOverlay` hands it the wheel, opens the piece's own menu, lets
+  a drag through while Space is held, and counts as the room for a library card let go. None of them is a button:
+  one keeps the focus after a press, and R and the arrows were dead until the room was clicked.
+- *The grid is the room's own switch.* A carried side lands on a line within the reach a guide has, the lines
+  counted from the room's middle, as they are drawn.
+- *A zone is drawn over the furniture there*, without its two heights, which fell on one spot: its base is on the stick.
+- *What a press on the ground itself does is asked in one order* (`AboveGround` in `aboveView.ts`, answered by
+  `useAboveGround`): a zone being drawn and a picked floor plan image come before whatever stands there, then the view asks what
+  that is, and only for nothing at all is it a wall or the box on the floor. So a sofa against a wall is still the
+  sofa. The view keeps the pointer throughout, so Escape, a lost pointer and the slop are the ones every carry has.
+- *A wall is pulled by a line that says its length* (`model/aboveWalls.ts`, `AboveSketch`): "5.00 → 5.50 m" on an outer wall, which
+  goes in 5 cm steps, and the lengths of both its neighbours on an inner one, which goes to the centimetre. Only
+  the outline is drawn as it goes, and the map is written once, on release: a room built for each step takes 40 ms,
+  and one squeezed on the way pushed its furniture together for good. An outer wall resizes the room by
+  `resizeRoomFromSide`; the middle of the room is the scene's origin, so the view is moved by as much
+  (`stay`), or everything that had not moved jumped by half the pull, and the same for its undo. An inner wall stops at the last
+  outline the contract accepts. A double-click on a plain room's wall cuts a U notch — only there, since eight
+  corners is the most an outline may have. A cut has two marks of its own (`AboveNotch`): one that slides it along
+  the walls and one that takes it away. All of it is the pointer's alone; the Shape row and the size fields are the
+  keyboard's way to the same rooms.
+- *A floor plan image lies on the floor to place pieces by* (`scene/floorPlans.ts`), and pieces turn faint while it is picked. Its
+  place is stored in pixels of the drawing the 2D plan had, 80 to a metre. That is part of the file format now
+  (`PLAN_PX_PER_METRE` in `model/floorPlan.ts`), so an image placed in an earlier build lies where it did, and nothing was migrated. It
+  is taken with a click on bare floor once nothing else is picked, and then carried from anywhere on it, over
+  whatever stands there; four corners size it, both ways alike. In 3D from the corner it is not drawn: it
+  would be a page on the floor of a furnished room.
+
+**Where no 3D can be drawn the room is a flat picture, and it is kept small** (`ui/flat/`). It is for two people: one
+whose computer opens no WebGL, who gets it with a line and a way to try again, and one who works in the system's
+high contrast colours, for whom it is a third segment beside 3D and Top, since a lit room is the one thing those
+colours cannot reach. The lines, the numbers and the selection are drawn in them, and each light is a Tab stop
+under its name, which no light in a 3D canvas can be.
+
+- *Pieces and lights move here, and nothing else ever does* (`movesFlat`). That is the rule that keeps it from growing into a second
+  plan. It has no size handles or turn knob, no walls to pull, no notch, no strip points, no zone to draw or carry
+  and no floor plan image; each has the cards, the room's panel or the keys, and the 3D room. What the panel, the camera button
+  and a strip's card say of dragging is said for this picture where it is all there is. A strip's points are drawn only once the
+  keys are on one, as marks that take no press. A strip or a picture picked together
+  with pieces goes with them, as it does with the arrows. Something new for the room is added to the 3D room, and here only as far as
+  it must be seen.
+- *It is made of what is there.* The pieces are the library's drawings, everything over them is the marks from above
+  (`AboveLayer`, given a frame by it and not by the 3D view), a press is asked of the same `aimAt`, a drop goes
+  through `landCarried`, a library card through the same `useLibraryDrop`, and what is held is drawn where that landing would put it
+  (`landsBy`), so letting go never jumps.
+- *Its wheel is a listener of its own, not React's,* which is passive: the window zoomed under a pinch.
 
 **In 3D a light and the screen are raised by a stick beside them** (`HeightStick`), from the floor
 under the light to its ceiling, on the card's own height field, so both move as one and hold and save
@@ -699,34 +782,31 @@ that goes under the hand drops what its card only held, and one that goes with t
 keys back to the editor. It
 changes sides at the window's edge and goes while the light is carried or out of sight. It is drawn
 outside the dock through a context, not props: a card fading out keeps the props it had, and its
-stick would have stood beside the next light. A strip has none, since its height is drawing-only. It is a chunk
+stick would have stood beside the next light. A strip has none, since its height is drawing-only. From straight
+above floor and ceiling are one spot, so there it has one length and a scale of its own, its ends and the piece
+under the light named, and a zone's base has one as well. It is a chunk
 of its own, fetched with the first light picked in 3D, to keep the room map's under its budget.
 
 **A furniture or TV card dragged out of the library is the piece itself until it is let go.** Past
 the click slop the drawer closes and the card's real model floats on the 3D floor under the pointer
-(the plan draws its glyph instead), warm-tinted over an amber footprint band, so it never reads as
-a placed piece; where its middle falls outside the room the band turns red (dashed on the plan) and
+(its glyph in the flat picture), warm-tinted over an amber footprint band, so it never reads as
+a placed piece; where its middle falls outside the room the band turns red (dashed in the flat picture) and
 the cursor says no. Letting go adds it there in one history step and selects it, the 3D ghost
 sinking the last 12 cm onto it; Escape, letting go over the dock or off the room, or the window
 losing the pointer adds nothing. Nothing reaches the map, the history or the selection while it is held,
-and the view only moves a ghost (`RoomDropTarget.preview`): a build per pointer move is what the
+and the view only moves a ghost (`CardTarget.preview`): a build per pointer move is what the
 carry's lift was made to avoid. The drag listens on the window, since the card goes with the drawer;
-it eats the one click the drag ends with, which on the plan's floor would deselect what just landed,
+it eats the one click the drag ends with, which on the room's floor would deselect what just landed,
 and takes Escape in the capture phase, ahead of the editor's own. Strips and zones stay click-only:
-both are placed against a wall or a light, not on the floor. On the plan a piece added by a press or
-duplicated lands with a small scale of its drawing alone, its box, frame and handles in place from the
-first frame; `useRoomMapObjects` names it (`addedId`) for the one commit that draws it, so a load, an
-undo, a template or a stage switch draws everything at once. A dropped card does not land again, and
-in 3D an added piece is simply there: only a template raises its pieces. The drawer is its own chunk, fetched when
+both are placed against a wall or a light, not on the floor. A piece added by a press or duplicated is simply there: only a template raises its pieces. The drawer is its own chunk, fetched when
 Add is reached, to keep the room map's chunk under its budget.
 
-**The View face selects lights, not furniture, and shares the selection with the plan.** The 3D
+**The View face selects lights, not furniture, and shares the selection with Edit.** The 3D
 room is drawn as a few merged meshes, so a raycast against them cannot say which piece it hit; the
 scene hands back one oriented box per light, piece and screen (`room-view/model/picking.ts`) and a
 click tests the ray against those. A light the ray passes through wins over a nearer piece, so a
 lamp on a desk or half behind the sofa is still the one clicked, and a light is picked as if it were
-at least 32 px across at the current zoom. A press that moves more than 3 px turns the room instead,
-as on the plan. A click on furniture keeps the light that was selected — View has nothing to say
+at least 32 px across at the current zoom. A press that moves more than 3 px turns the room instead. A click on furniture keeps the light that was selected — View has nothing to say
 about a piece, and Edit is one switch away — and a furniture or image selection made in Edit is shown as nothing in
 View but left stored for the way back. The selection's mark (`scene/selection.ts`) is moved, never
 rebuilt: a floor outline under a piece, a frame in front of the screen, and for a light a ring that
@@ -742,7 +822,8 @@ bridge refuses, is said after the press, whole: beside the name in View, over th
 Identify sends an empty key, which the command resolves from the keychain, so the room never holds a
 credential; a strip, or the screen through its backlight strip, blinks as the saved light on its port, by its
 id. How each strip stands is that light's word (`useUsbStripStatus`), the one Lights has for it; of two saved
-on one port it is the first. Until the live feed reaches the view, the
+on one port it is the first. A strip that is not there to be lit says that word in Edit too (`awayWordOf`): after its height from above
+and in the flat picture, picked or not, under the pointer in 3D, and on its card; the screen under the pointer says it for the strip it lights by. Until the live feed reaches the view, the
 lamps' colours are placeholders.
 
 **A room that is not a rectangle is an outline over its dimensions, never a replacement for them.**
@@ -754,12 +835,8 @@ box and the only shape Rust sees: the Hue cube mapping, room-aware affinity and 
 it, so a lamp standing in a notch is sampled as if the room were the full rectangle. That is a
 knowing simplification; the outline decides what the room looks like, not how it is lit. A writer
 removes the key for the plain rectangle and changes it with `dimensions` in one apply, so the two
-never disagree on disk; an empty room drawn into an L is no longer offered the templates. On the
-plan, the walls inside the room's box are handles (`ui/objects/FootprintWalls.tsx`): a drag moves
-one along its normal to the centimetre and stops at the last outline the contract accepts, and a
-double-click on a plain room's wall cuts a U notch — only there, since eight corners is the most an
-outline may have. The handles sit under every object, so a piece against a wall is still the piece
-you grab; they are pointer-only, and the Shape row is the keyboard's way to the same shapes.
+never disagree on disk; an empty room drawn into an L is no longer offered the templates. Its
+walls are pulled and cut from straight above ("A wall is pulled by a line that says its length").
 
 **The room's finish is the editor's alone, and an unknown value is kept.** `roomMap.surfaces` names
 the floor (`FLOOR_FINISHES`) and the walls' paint (`WALL_COLORS`) from named lists of ten — no hex, so
@@ -786,7 +863,7 @@ costly one to build: a 10 × 8 m room is about 2,000 planks and 8 ms to lay agai
 **Background images are copied in, capped at 20 MB, and pruned only at startup.** An imported
 image is copied into `room-map-backgrounds/` in the app data dir under a UUID name, because the
 `fs:allow-read-file` capability is scoped to exactly that directory and the source may be on a
-removable disk. The canvas decodes the whole file into the webview, so `copy_background_into`
+removable disk. The room decodes the whole file into the webview, so `copy_background_into`
 (`src-tauri/src/commands/room_map/background.rs`) refuses anything past
 `MAX_BACKGROUND_IMAGE_BYTES` with `ROOM_MAP_BACKGROUND_TOO_LARGE`, checked from the metadata and
 again while copying, since a file can grow in between. `ROOM_MAP_BACKGROUND_MAX_MB` in the
@@ -804,21 +881,18 @@ is spared, because a dev and a release build share the app data dir and the othe
 middle of an import.
 
 **A press is a click until it has moved 6 px, and only then a drag; Esc puts a drag back.** One
-rule for every handle on the plan and in the 3D room (`CLICK_SLOP_PX` in `snapGeometry.ts`, read
+rule for every handle and carry, in 3D and in the flat picture (`CLICK_SLOP_PX` in `snapGeometry.ts`, read
 through `ui/objects/dragIntent.ts`). At 3 px a trackpad click's wobble moved what was only being
-selected — for a Hue light that meant a write-back to the bridge — and the strip, the zone centre,
-the frame's handles and the image layer had no threshold at all. Once a press passes the slop the
-carried element takes `data-dragging`, which the plan's stylesheet lifts with a shadow (no size
-change: nothing moves under the pointer but the piece), and it stays a drag even if it comes back
+selected — for a Hue light that meant a write-back to the bridge. Once a press passes the slop it stays a drag even if it comes back
 near its start. Esc mid-drag restores the start and writes nothing, caught on the window ahead of
 the editor's own Esc so the selection survives. A drag also stops at the room's walls, the same
 `slidInside` / `keepStripInside` that typed positions and arrow nudges go through. A move or a turn
 never resizes a piece: only an edit that changes its size is cut to the room (`keepEditedInside`),
-since a turn passes through angles where a long piece does not fit. Object drags and zone grips go
-through `objects/usePointerDrag.ts`; a strip's cancel writes back only what it had already moved.
+since a turn passes through angles where a long piece does not fit. The marks drawn over the room (a notch's grip, a
+floor plan's corners) go through `objects/usePointerDrag.ts`.
 
 **The frame's handles reach outward.** Furniture and the TV share `SelectionFrame` (the TV without
-the turn knob), and zones have their own grips. Each 10 px mark has a 32 px target that takes only
+the turn knob). Each 10 px mark has a 32 px target that takes only
 4 px of the piece, since centred targets covered a TV a few pixels deep. A middle handle narrows on a
 short side rather than cover the corners, and the front handle, under the turn knob, keeps 24 px on a
 shallow piece (`handleTargets`). A side under 24 px on screen cannot hold two marks apart, so a thin
@@ -826,8 +900,7 @@ piece — the TV, a shelf, a rug zoomed far out — has one handle at the middle
 length, and none over its body (`frameHandles`): in pairs they hid an 8 cm TV and its name. An end
 leaves the depth as it was, even under the 24 px floor a dragged side stops at. A resize keeps the
 handles it began with until it ends; a corner that vanished as it made the piece thin never let go.
-A selected TV is named under the frame, as furniture is, and drags to the same live target
-(`dragTargetOf`).
+A selected TV is named under the frame, as furniture is.
 
 **A group in 3D is marked whole, carried whole and stepped whole.** Every one of it has the selection's mark, the
 picked one's the strongest. A press on any of it that moves carries them all, where one piece alone has to be picked
@@ -836,7 +909,9 @@ rises, and meets guides without its own members among them. What rides on one of
 picked or not, whichever of the group is taken hold of and with the arrows too (`ridersOf` in `room-view/model/riders.ts`,
 the one reader of what stands on a piece): asked of the pressed piece alone, a desk carried by its chair left the
 monitor in the air. A held key reads it once, as it was pressed, or a desk held over a speaker on the floor would take
-that along. The arrows on one desk alone still leave its monitor, as its card's X and Y do. Held arrows slide each
+that along. The arrows on one desk alone take it along by the same reading, and so do a place typed for the desk, on its card or as a distance from above (`placedAt`), and a turn of it alone, by R, the menu, its
+knob or its angle (`turnedBy`, `furnitureEdited`). One rule moves what rides, in the hand as well (`takenAlong`): the speakers and the computer go
+round the desk's middle, and the monitor, which faces the room whatever its desk does, keeps its place beside it. Held arrows slide each
 piece in place (`pieceNudges`, `ui/slidPieces.ts`)
 and the room is built once they rest, or a strip among them comes onto a column or off it: built at each step, a held key stood still until it was let go. A lamp's light is
 built into the room, so on both ways its mark goes ahead and the lamp follows as the room is built. A ⇧-click brings
@@ -852,12 +927,12 @@ something nearer (the TV's backlight strip covers the TV). It is dragged across 
 at, so a pendant follows the pointer rather than the floor under it, and it lands through
 `landCarried` (`model/carryLanding.ts`), the same per-kind adapters a typed position uses: a light
 stays in its zone and everything stops at the walls. Only furniture turns. The TV takes its
-backlight with it (`backlightOf`, below), on the plan too, so moving the screen never leaves its
+backlight with it (`backlightOf`, below), so moving the screen never leaves its
 backlight drawn as a stray line along the wall.
 
 **A picked strip is shaped in 3D by squares** (`model/stripDrag.ts`, `ui/stripShaping.ts`,
 `scene/stripHandles.ts`): one on each point, a smaller hollow one in the middle of each leg, which a corner
-is drawn out of. Every shape the plan can give a strip can be given here, by the mouse, a finger or the keys.
+is drawn out of. Every shape a strip can have can be given here, by the mouse, a finger or the keys.
 
 - A square slides across the level its point stands at, and with ⇧ goes up and down along the upright plane
   facing the camera. Either way goes on from where the other left it, so a corner is drawn out over a door's
@@ -879,7 +954,7 @@ is drawn out of. Every shape the plan can give a strip can be given here, by the
   shelf's boards are 60 to 70 px, and their squares took every press. A leg under 96 px on screen has none in its
   middle, which is asked again as the room turns as well as zooms, nor has a strip with eight corners. The
   pointer says which is which: a copy cursor on a hollow square, a hand on the tape and a point. Of squares on one spot of the screen a press takes the picked
-  one, else the highest, and a click goes on to the next, as on the plan: looked at from right above, a door's
+  one, else the highest, and a click goes on to the next: looked at from right above, a door's
   foot and top are one spot.
 - A click picks the point, for the card's height, the arrows, Page Up and Page Down, which raise and lower it as
   the arrows move it, and Delete. One on a hollow square does nothing: a
@@ -907,17 +982,17 @@ old place.
 the room was turned round. `arrowOnPlan` (`model/cameraArrows.ts`) turns the key by the camera's
 quarter, so a step still runs along a wall; the opening corner stands exactly between two walls, so
 the turn leans a little and that corner keeps the plan's directions. The same goes for the zone being
-edited, which only the plan's own marker could move by keys before; each step is shown held, as a
+edited, which has no place fields of its own; each step is shown held, as a
 dragged field is, since the room is built again only once the steps rest. With nothing selected the arrows
-turn and tilt the room by 15°, where on the plan they pan. Every camera move goes round what it looks
+turn and tilt the room by 15°; looked down on, they move the view. Every camera move goes round what it looks
 at, never straight across: a held key cuts each step short, and on a straight line each cut left the
 camera nearer, until the near plane opened the room. A right-click on a piece selects it and
-opens the plan's menu; the view reports it only when the press did not move, since a right-drag moves
+opens its menu; the view reports it only when the press did not move, since a right-drag moves
 the view. A Mac's Ctrl+click is one too, though it comes as the left button.
 
-**A room that cannot be drawn becomes the plan, with one line and a way back.** No WebGL, a scene that
+**A room that cannot be drawn becomes the flat picture, with one line and a way back.** No WebGL, a scene that
 throws, the chunk not loading and a context lost for good all reach `onFail`. The surface shows the
-plan — Edit's 3D | Plan switch goes, and View stays pressable as another try — and a line over the dock
+flat picture — Edit's stage switch goes, and View stays pressable as another try — and a line over the dock
 says so, with Try again, which brings back the face that failed. Closed, the line stays closed until a
 new failure. The failure is kept for the session, since a machine with no WebGL has none a moment later
 either. A lost context is not yet a failure: the GPU resets and the machine sleeps, and the browser
@@ -959,8 +1034,8 @@ clock, so at ten frames a second a turn drifted on, and the still room kept draw
 seconds. The damping is raised to the time gone since the last frame (`DAMPING`); a display faster than
 60 Hz keeps three's own rate. A still room draws nothing: no frame is asked for unless something moved.
 
-**One rule says which strip lights the screen, `backlightOf` (`model/backlight.ts`).** The 3D room, the
-plan, the cards and the density fit all ask it. The screen can name the strip
+**One rule says which strip lights the screen, `backlightOf` (`model/backlight.ts`).** The 3D room, what
+is drawn over it, the cards and the density fit all ask it. The screen can name the strip
 (`tvAnchor.backlightStripId`), or say it has none (`null`). With neither, one is guessed from how it lies:
 a straight strip with no height of its own, along the screen, that runs behind it — up to 35 cm back,
 hardly before the glass, and sharing half of the shorter of the two widths, so 3 m behind a 27-inch
@@ -985,10 +1060,9 @@ alone decides: dragged off it stops being the light, put back it is again. A str
 down off the screen, however far and with or without a screen, is marked with `ledsPerMeter: null`
 (`placedByHand`), and so is a drawn one as a connect links it; else it would be taken for one left loose,
 now or once a screen stands near. All of it is read from the room the gesture began in, so a screen or a strip moved out and
-back leaves no undo step. On the plan a strip with a tape that is put down still behind the screen is not
-moved at all. A template or another room put in place brings strips of its own, and only one lying loose
+back leaves no undo step. A template or another room put in place brings strips of its own, and only one lying loose
 like that is moved. A locked one is never taken for loose, since no connect locks a strip. A strip that is
-the screen's follows it locked or not: the plan would draw it across the room while the 3D room still
+the screen's follows it locked or not: it would be drawn across the room while the screen still
 lit and picked it as the screen's. A strip connected now goes straight behind a screen that has no connected one
 (`newStripPlace`, which a room switch shares). An id
 naming no strip reads as absent, and deleting the strip clears it. The strip's own card says the same from
@@ -1077,9 +1151,11 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   sends the whole strip, and keying on the field's presence resized a strip it only moved. The TV's
   backlight never refits and is offered no fit — its LED count is the screen's perimeter, and the
   run grown to it carried the strip's middle off the screen, so it stopped being the backlight. A
-  fit longer than the room is not cut: `keepStripInside` only slides, so the strip starts at its near
-  wall and runs out past the far one. A point dragged or stepped on such a strip moves alone; slid whole
-  after every drag, its start sprang back from where it was put.
+  straight run a wall is in the way of, an inner one too, is slid along its own line and, with more tape than that
+  line has room for, laid from wall to wall (`fitInRoom`): it ran out through the far wall. The card then says how much
+  tape is over, and "Fit to … m" names the length it can have. An older build stored such a strip past the wall, and
+  it stays so until it is fitted; a point dragged or stepped on it moves alone, since slid whole after every drag its
+  start sprang back from where it was put.
 - **A strip bends at its `corners`, absolute room points between its start and end.** Optional,
   drawing-only and at most eight (`MAX_STRIP_CORNERS`); `resolveStripCorners` reads any bad entry as
   a straight strip rather than a half-bent one. The array is one value: a patch replaces it whole
@@ -1088,10 +1164,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   strip's corners where it had been. Versions before corners do exactly that, and draw a bent strip
   straight from start to end. The run, its centre (the middle of the box round its points) and the
   length all walk the legs: "Fit to … m" grows the last leg, or drops the corners past its new end.
-  A press on the line of a picked strip comes ahead of the wall it lies along: a double-click for a
-  corner there cut a notch into the room.
-  On the plan a double-click on a leg adds a corner there and one on a corner removes it; corners
-  snap level or plumb with their neighbours like the ends. In the 3D room each leg is its own tape
+  A corner is drawn out of the small square in the middle of a leg, and corners
+  snap level or plumb with their neighbours like the ends. Each leg is its own tape
   with the LEDs shared out by length, so the pitch holds round a corner, and the strip stays one
   pickable whose legs are what a click hits and what the selection frames. "Onto the wall" is not
   offered for a bent strip; its corners are where the user put it.
@@ -1137,13 +1211,11 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
     under the board the room, seen from above, showed none of it. No longer than the board, it goes out alone
     and the legs up the window's sides end on the board; a longer one takes the strip's other legs on that
     wall with it. A leg furniture carries is not moved.
-  - On the plan two points can fall on one spot. The spot says the height there, a press takes the highest
-    point, or the corner where both are level, and a second click the other; so a double-click takes no
-    corner out there, "Remove this corner" and Delete do. A point is picked on a strip that is picked
+  - Looked down on, two points can fall on one spot. A press takes the highest
+    point, or the corner where both are level, and a second click the other. "Remove this corner" and Delete take one out. A point is picked on a strip that is picked
     already. While one is, the card's height is that point's, Delete takes the corner and leaves an end
     alone, and Escape goes back to the strip. In a group no point is picked, since the keys are the group's.
-    The arrows and the two place fields move it, exactly, where a drag snaps level with its neighbours; Enter goes into the strip and on to its next point, ⇧ back. All of it
-    holds in the 3D room, whose squares are above. A corner brought within 6 cm of its neighbour lands on it, or the
+    The arrows and the two place fields move it, exactly, where a drag snaps level with its neighbours; Enter goes into the strip and on to its next point, ⇧ back. A corner brought within 6 cm of its neighbour lands on it, or the
     run between them would lean.
   - "Add a corner" goes on from the picked point (`continueStrip`). From the end, the end becomes the corner
     and a new end runs 30 cm on inside the room's outline, or back, taken hold of: up a shelf's side and
@@ -1152,10 +1224,12 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   - **One press lays a strip round what it lies at** (`stripAround`): up, over and down beside a door's frame,
     along a desk's front and back by its sides, to and fro along a bookshelf's boards. Four drags for a door
     were too many. It is the card's main button within 40 cm of one, where "Onto the wall" would be, which then
-    waits under "More"; of several, the one the strip lies along best, never two. A strip already shaped has it
-    under "More", as has one on its wall that is not connected yet, whose main button is the connection; one laid
-    so has none. It writes ordinary points, so each can be moved after, and one undo
-    takes it back.
+    waits under "More"; of several, the one the strip lies along best, never two. A strip laid round one piece and
+    carried whole to another has the new one as its main button, and "Add a corner" under "More": that it was is read
+    from its shape, the run round another piece of the room (`fromOther`), so nothing is stored. A strip shaped by hand
+    keeps "Add a corner" and has the offer under "More", as has one on its wall that is not connected yet, whose
+    main button is the connection; one laid so has none. It writes ordinary points, so each can be moved after, and
+    one undo takes it back.
     - The points come from the piece's own size as the 3D room builds it (`deskPlan`, `shelfPlan`,
       `DOOR_CASING_M`), never from the tape: the card says what is missing or over.
     - It starts from the end the strip's start is nearer, so the cable stays on its side.
@@ -1165,16 +1239,14 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
       facing a wall.
     - A corner desk's hollow takes three points and a curved front five, 1 cm out, so the tape shows all along.
       A shelf takes its lowest five boards, all eight corners reach.
-  - The plan cuts doors and windows out of their walls over the strips, so a strip is drawn a second time
-    over those gaps alone (`wallOpenings`): the run across a door is where its second corner is put.
 - **A strip can be wound round a pole, `wrap`** (`model/stripWrap.ts`): the pole's size, the turns, and for a
   tape without a density how long it is (`lengthMeters`). Optional and drawing-only. The start point is the pole's middle and
   the end is written equal to it, so no build can stretch it: one that does not know `wrap` finds a strip with no
-  run, draws a point on its plan and nothing in 3D, leaves its place alone when the LEDs or density change, and
+  run, draws nothing of it in 3D, leaves its place alone when the LEDs or density change, and
   hands `wrap` back whole when it moves the strip. An end it pulls away or a corner it adds is not read here.
   - **The contract's own readers know it**: `stripPoints` is the middle twice, `resolveStripCorners` and
     `resolveStripRises` are none. Whatever asks for corners, a run or a fit needs no case for it; what needs the
-    pole's size asks `stripExtent` (inside the room, a typed size) or `poleOutline` (the drawing, the plan).
+    pole's size asks `stripExtent` (inside the room, a typed size) or `poleOutline` (the drawing).
   - **A pole stands clear of every wall**, an inner one of an L, T or U and the part cut away too (`nearestInside`):
     held in the room's box alone, one press wound a strip on an inner wall half into it, and one let go in the cut
     came off its pole with no length. `poleOutline` does the same for one stored there, or before the room was cut.
@@ -1222,13 +1294,12 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
       stays, and the one that comes back starts over it.
     - Under the pointer it leaves where the pointer takes it out of the column, not with the first centimetre.
 - **Editor shortcuts stand aside for form fields.** The editor root owns Delete/Backspace, Cmd+Z,
-  arrows and the rest, and the dock's fields sit inside it: Backspace in the on-canvas LED count
+  arrows and the rest, and the dock's fields sit inside it: Backspace in a strip's LED count
   deleted the strip, and Cmd+Z in a field ran the editor's undo instead of the field's own.
   `handleKeyDown` returns early for an input, textarea, select or contenteditable target
   (`isEditableTarget` in `shared/lib/editableTarget.ts`; the global keybinds use its narrower
   `takesText`, since the arrows and Delete mean something to a slider and ⌥1 does not). Space-to-pan has one
-  owner too — `useRoomMapViewport` — with the canvas reading its `panMode` rather than keeping a
-  second window listener that swallowed a space typed into any field.
+  owner too, `useSpaceHeld`: a second window listener swallowed a space typed into any field.
 - **The 3D room reads each piece's model from its size and its neighbours.** The stored types are
   a few words (`sofa`, `table`, `chair`, `bed`, `storage`, `plant`, `rug`, `kitchen`, `other`) and
   say little on their own, so the model is read the way a person reads a floor plan: a seat grows
@@ -1256,7 +1327,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   or monitor. `FURNITURE_CATALOGUE` says which type takes which. Three rules hold them together:
   - Every reader goes through `resolveFurnitureType` / `resolveFurnitureVariant` /
     `resolveFurnitureTone`. A type from a newer build reads as `other`; read directly, it threw on
-    the plan's colour table the moment the room map opened.
+    the colour table the moment the room map opened.
   - Nothing normalises on load. The editor writes `furniture` as a whole array, so a load-time
     clean-up would delete a newer build's choice on the next edit; a value the type does not take
     reads as absent and stays stored.
@@ -1293,8 +1364,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   stay the box round both, so its handles, fields and walls work as any piece's. `coveredRects` says which parts of
   the box are desk: what stands on it or under it, where the monitor is held, the pick boxes, the contact shadow, a
   snap, a wall's free stretch and a new piece's place all read it, so the open corner is the floor's and a chair
-  there is picked as itself. `deskOutline` is the top's edge, cut from the same plan: the plan draws it, the 3D top is
-  built on it and the 3D selection follows it. The frame on the plan stays the box, since its handles resize that.
+  there is picked as itself. `deskOutline` is the top's edge, cut from the same plan: the flat drawing is it, the 3D top is
+  built on it and the 3D selection follows it. The frame from above stays the box, since its handles resize that.
   `DESK_MIN` is the least each shape is drawn at; a handle and a typed size stop there, or a corner turned into a slab
   under the pointer. The corner sofa still covers its whole box.
 - **A new shape goes on outward from who sits there** (`model/deskEdit.ts`). A wing starts 35 cm from the screen's
@@ -1367,12 +1438,9 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   half and grey-white while nothing is lit, and comes in over 120 ms. A strip
   with no shape is marked by the screen's own frame. The saved strips are read with the map
   (`useSavedStrips`), or the room was built twice as it opened.
-- **On the plan the strip behind the screen is a thin tape on the panel's back** (`BacklightBand.tsx`,
-  `model/planBacklight.ts`), with the LEDs of its top edge — else its bottom, else its sides — in the running
-  mode's colours (`stripStops`; a film's are a fixed row matched by eye to `lmPicture`). All four edges fall on
-  one line from above, so its shape is on its card and in 3D. The width is in screen pixels, since the real one is
-  under a pixel, and LEDs under 3 px apart are one line. It has no end handles and no port pill, which
-  lay over the screen; carried off, it becomes the ordinary line again. Its card shows the shape, LED Setup's
+- **From above the strip behind the screen is a short tape along its back**, beside the glass and not under it, or it could
+  not be told from it or pressed (`behind` in `model/aboveMarks.ts`). All four edges fall on
+  one line from there, so its shape is on its card (`model/backlightShape.ts`) and in 3D. The card shows LED Setup's
   count and the port, with LED Setup as its button. It has no field for the count: that would edit the
   placement's copy, which nothing about this strip reads.
 - **A screen's style is what holds it, and it never moves the screen** (`tvAnchor.screenStyle`). A TV has
@@ -1381,12 +1449,12 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   value serves both kinds and is read by the kind the screen is now (`resolveScreenStyle`), so a monitor
   carried off its desk stands on a TV's feet and has its arm again when it is put back. The mount height
   is what the stream samples, so a pick leaves it alone and `model/screenHold.ts` decides what can hold
-  the screen there: the room builds it, the plan draws it and the card reads it. A picked plate reaches
+  the screen there: the room builds it, the flat picture draws it and the card reads it. A picked plate reaches
   35 cm up, as a monitor's stand does. At its feet's 12 cm most TVs hang on the wall over their unit, in
   most templates, and the pick changed nothing. A framed TV hangs by any wall it is near. An arm
   needs a desk and then holds its monitor at any height: its post stands at the desk's edge behind the
   screen, found in the desk's own frame (`armPost`), or through the top where that edge is out of its
-  reach. The plan finds the post from where it draws the screen, not from where the room moves it to.
+  reach. The flat picture finds the post from where it draws the screen, not from where the room moves it to.
   Where the room cannot show the pick, the card says what it waits for (`screenStyleUnseen`), first under
   "More": a desk, or the screen raised from under the top it is over, or lowered to it. A frame
   stands 3.4 cm past the glass, so the light on the wall is measured from its outer edge, or the brightest
@@ -1501,10 +1569,9 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   plan's top), `FurniturePlacement.rotation`'s frame. Both are optional and absent means from the
   bridge and toward the nearest wall; both are drawing only, so neither reaches the stream or
   room-aware sampling, and both are read through `resolveHueFixture` / `resolveHueFacing`, which
-  read a newer build's value as absent and leave it stored. The plan draws a one-sided light's facing as a wedge off its dot (`model/hueFacing.ts`), so the 2D
-  and the 3D room agree on which way it points; the Edit face reads the bridge's archetypes too,
+  read a newer build's value as absent and leave it stored. The card's facing for a light that names none is worked out as the 3D room does (`model/hueFacing.ts`); the Edit face reads the bridge's archetypes too,
   for the card's "Auto · Play bar".
-- **A light set down sits on what is there.** Moved on the plan — dragged, typed, by the arrow keys or carried in 3D —
+- **A light set down sits on what is there.** Moved — carried, typed or by the arrow keys —
   a Hue light that stood on the floor or a piece (within 15 cm of its top) goes on standing on the
   new surface the same distance up, and one the new piece would swallow rises onto its top
   (`model/lightSeat.ts`); one hung above both keeps its height. The 3D room already drew a lamp on
@@ -1516,12 +1583,12 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   the stream samples the stored height, so a light set to Ceiling on the floor glowed overhead and
   was coloured as if at the floor. Choosing Ceiling or Pendant now moves it in the same undo step —
   the ceiling, or a shade 0.75 m below it — unless it hangs already or its zone stops short; a spot
-  or a bulb on nothing is offered "Hang from the ceiling", and over a piece only "Stand on {piece}". The plan rings a light that hangs
-  overhead in a dashed circle, as a reflected ceiling plan draws what is above the floor, and its
+  or a bulb on nothing is offered "Hang from the ceiling", and over a piece only "Stand on {piece}". From above a light that hangs
+  overhead is a dashed ring, as a reflected ceiling plan draws what is above the floor, and its
   name reads "— overhead".
 - **The room's own build — columns, beams, windows, doors, niches, and the house's own ceiling
   lights — is `RoomMapConfig.structures`**,
-  one list keyed on `kind` (`STRUCTURE_KINDS`), drawn in the plan and the 3D view and read by
+  one list keyed on `kind` (`STRUCTURE_KINDS`), drawn in the room and read by
   nothing else; Rust carries it through a Hue forget untouched (`forget.rs` pins it).
   `resolveRoomStructures` reads it and never writes: an unknown kind or a malformed entry is skipped
   for drawing and stays on disk, and a room resize moves every stored entry's plan points, a
@@ -1548,11 +1615,10 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   stand at the walls' height, cast no shadow (the walls cast none, and a column's was the heaviest
   shape on the floor) and are cut only in the camera's line to the room — cut for being on the near
   side, one read as a stool; a beam rests on the walls' tops and goes once every wall it rests on
-  is cut. The plan draws them as a plan does: glass across the wall line, a door's gap, leaf and
-  dashed swing, a niche dashed behind the wall, a column solid, a beam dashed overhead, a ceiling
-  light a dashed ring with a cross. A ceiling light (`kind: "light"`, `DECOR_LIGHT_FIXTURES`) is
+  is cut. From above the marks say what the room does not: a line for a window, a door's
+  dashed swing, a beam dashed overhead, a ceiling light a dashed ring. A ceiling light (`kind: "light"`, `DECOR_LIGHT_FIXTURES`) is
   one of the house's, not a Hue light: never streamed and no channel. It is an object of its own
-  (`decor-<id>`, `model/decorLight.ts`): picked and carried in Edit, on the plan and in 3D, as a Hue
+  (`decor-<id>`, `model/decorLight.ts`): picked and carried in Edit as a Hue
   light is, with a card for where it is, how it hangs (`dropMeters`) and its fixture. The card's
   "Use a Hue light" moves the chosen channel onto it — position, height and fixture through
   the channel's own helpers, out of a zone the lamp is not in — and removes it, in one patch, so one
@@ -1578,8 +1644,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   with its monitor: they turn round its middle with it, the monitor keeps facing the room, and one that
   is locked stays. One carried itself is held at the height it would be put down at. A desk's pick box
   takes in the room under it, so a ray that comes in below the top picks the computer and one through
-  the top picks the desk. On the plan a computer under a desk is drawn through its top, faint in a
-  broken outline.
+  the top picks the desk. From above a computer under a desk is a broken outline through its top.
 - **What belongs against a wall is put there** (`model/placeAtWall.ts`, in the library's chunk): a desk, a bookshelf,
   a cabinet, a bed and a counter, their backs to the first free stretch of the TV wall, the left, the right, then
   the back one. In the middle of the floor each had to be dragged and turned before it looked like anything. A
@@ -1610,8 +1675,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   pair, so their card is pressed and not dragged.
 - **A picture is a structure that is hung and carried** (`kind: "picture"`, id `picture-<id>`): three
   framed sheets as one, `bottomMeters` up its wall. As a window does, it stores a point and is read onto
-  the nearest wall, and every move ends on a wall: a drag on the
-  plan, the arrows, and a carry in 3D, where it turns to face the room as it passes a corner and ⇧ raises
+  the nearest wall, and every move ends on a wall: the arrows, and a carry in 3D, where it turns to face the room as it passes a corner and ⇧ raises
   it. A build that does not know the kind draws nothing there and keeps it stored. The library and
   Duplicate look for a free stretch of wall by one search (`model/wallSpace.ts`): the one nearest the screen
   or the original on its wall, where a copy hangs as near as it can and a new one in the stretch's middle,
@@ -1619,8 +1683,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   other two. Doors, windows with their curtains, niches, other pictures, the screen, lights and pieces
   that reach its height count as taken. The walls stand over it as they do over a window, and one
   stored higher than they can is drawn lower, whole. It has its own spans in the merged meshes, apart
-  from the rest of its wall's, so it can be lifted alone and still goes with a cut wall. On the plan
-  `WallItemObject` draws it, since it is dragged, over the piece that stands under it.
+  from the rest of its wall's, so it can be lifted alone and still goes with a cut wall. From above it is a line on its wall.
 - **What is on a wall follows that wall** (`moveStructures`). A dragged wall writes the outline, and an item's
   own point stayed behind, nearer another wall by then or past the end of its own. So every change of the
   outline or the room's size takes the wall items along, across the wall and in from its ends, from the room
@@ -1634,21 +1697,45 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   to meet a wall has left, so the distances between them hold; each held in the room by itself, the chair stopped and
   the desk went on into it. An inner wall stops them as an outer one does (`stepInside` in `insideWalls.ts`), measured by
   what each covers, so a corner desk may stand round an inner corner; under a hand past it they go on along it, and a
-  drop past a notch is taken there. One that already stands in the cut comes out as it likes. One piece alone is still
-  held by the box round the room only, and its card says Outside. What a step takes along is everything but the locked,
+  drop past a notch is taken there. One that already stands in the cut comes out as it likes. One piece alone stops there
+  too, by the arrows and carried (`model/innerStop.ts`), a strip and a light among them: it went through and its card
+  said Outside. From the corner, from above and in the flat picture alike it is shown at the wall on the way (`carriedTo`,
+  `landsBy`), which is where it lands. A place typed for it,
+  R and a typed size or angle are held there too (`pieceStopped` in `furnitureEdited` and `tvEdited`): each is taken where the
+  room has floor for it, past a corner as well, and else at the wall. What a step takes along is everything but the locked,
   a window and a floor plan. Two keep a
   rule of their own that holds nobody else up: a light in a zone stops at the zone's edge while the rest go on, and a
   picture goes along its own wall alone, a step away from the wall leaving it there. The strip behind the screen goes
   where the screen goes, and is left alone when it is picked without it. A house lamp and a picture used to stay
   behind, there to be deleted with the rest.
+- **R turns a group as one, about its middle** (`turnGroup` in `model/groupTurn.ts`). The middle is the mean of the
+  picked ones' own, not of the box round them: a turn leaves the mean where it is, where the box's middle is another
+  after each press and the group wandered off. What rides on one of them goes round too and is no part of that middle.
+  The screen's place goes round and it faces as it did, since it stores no direction; a strip turns by every point, a
+  light keeps its height and takes its stored facing along. The strip that lights the
+  screen is the one the key found there, and goes back behind it: a key held for a whole turn has it where it was, and one
+  that only lies behind the screen half way round goes on turning. A picture stays on its wall. Turned past a wall, an
+  inner one too, all of them come in by one shift (`shiftAllInside`), so the distances hold here as well; where the room
+  has no place for them turned so, nothing turns and the line over the dock says it. A held R, on a group or on one piece, is measured
+  from where it was pressed (`useHeldTurn`): stepped one from another, what a wall pushed aside on the way stayed aside, and a
+  whole turn ended up to 0.9 m off. Held on, it comes out past an angle the room has no place for. A group being carried is still not
+  turned.
+- **⌘D on a group copies it as one, onto free floor** (`copyGroup` in `model/groupCopy.ts`). One step of all the copies,
+  so a chair is still at its desk: the nearest that puts them beside the originals, 10 cm off, else the nearest free
+  place in the room. They touch none of the originals, a rug among them, and keep 5 cm off everything else on the floor,
+  the lamps standing there too; a rug's copy may go under what is not copied. The copies are picked in the originals'
+  place, to be dragged on. The screen, a Hue light and a house lamp have no copy and are left out. With nothing to copy,
+  or no free floor, the line over the dock says so, since a key that did nothing read as broken. Held, the key
+  copies a group once, also where one piece alone of it has a copy, which is no group any more. A copy of one piece
+  still lies 20 cm off its original, over it.
 - **A window is picked for its curtains alone** (`window-<id>`, `curtains` and `curtainTone` on the stored
   window, `model/wallItems.ts`). Its row in `ROOM_OBJECT_KINDS` answers no to moving, naming and deleting,
   and its card holds the curtains and, once they hang, their colour. In 3D it is a box on its wall, out
   of reach while the wall is cut (`Pickable.hidden`), and a drag on it turns the room; View reads a press
-  on one as a press on nothing. On the plan the wall under the glass keeps its drag and its double-click:
-  what takes a window's press lies on the room's side of the wall, off the wall's 12 px handle and under
-  the furniture, and the handle passes on a press that pulled nothing (`FootprintWalls`' `onPress`). The
-  plan and the room hang the cloth by one reading (`room-view/model/curtains.ts`): a rod 32 cm past the
+  on one as a press on nothing. From above the wall under the glass keeps its drag:
+  what takes a window's press lies on the room's side of the wall, and under
+  the furniture. The room hangs the cloth
+  (`room-view/model/curtains.ts`) on a rod 32 cm past the
   glass, less where the wall ends, 8.5 cm off the wall. From the corner the room opens at, a rod covers the wall
   some 12 cm under its own height, so the window's head is drawn no higher than that, under low walls
   too: over the rod it read as a loose white bar. Its sill is drawn shallower to clear the cloth, and
@@ -1730,16 +1817,16 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   has little to reflect, so every colour in shade lost its weakest channel: slate drew navy, oak
   mustard. The curve is edited in three's own shader text, so it holds with the glow and without it, and
   `bloom.test.ts` fails if three rewords that line.
-- **Bare keys belong to the canvas; modified ones to the whole editor.** Arrows, Delete/Backspace,
+- **Bare keys belong to the room; modified ones to the whole editor.** Arrows, Delete/Backspace,
   R and Escape act only when the event comes from the editor root or from inside the
-  `data-room-map-viewport` element. On a dock tile, a segmented control or a menu item an arrow moved
+  flat picture (`FLAT_ROOM_ATTR`), whose lights take focus. On a dock tile, a segmented control or a menu item an arrow moved
   the selection along with the control, and Delete removed the selected object. Cmd/Ctrl+Z, +D and
   +0 stay editor-wide. The window-wide Space listener also leaves a button, tab, radio or menu item
-  alone, because Space is how those are pressed. A right-click event opens the menu only inside the plan's
-  viewport: a popover's right-click reaches the editor root through the React tree from its portal.
+  alone, because Space is how those are pressed. The view reports a right-click, not
+  the editor's root, which a popover's right-click reaches through the React tree from its portal.
 
 - **A Hue channel carries two positions and only one is live.** Once `zoneId` is set,
-  `zoneRelativePosition` is what the canvas paints and the absolute `x`/`y` are leftovers. Three
+  `zoneRelativePosition` is what is drawn and the absolute `x`/`y` are leftovers. Three
   call sites derived that independently: the overlay correctly, keyboard nudge and the property bar
   not — so nudging a zone-bound channel wrote a field nothing reads, and the readout showed a
   coordinate the dot was not at. `model/hueChannelPosition.ts` is now the only place that resolves
@@ -1751,19 +1838,9 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
 - **The scale clamp and the bounds check are two different rules, and the zone's card only knew one.**
   Both `scale ∉ [0.05, 1.0]` and `|center| + scale > 1` are refused. Its edge field clamped the
   first, so growing a zone parked against a wall authored a state the rules refuse. The edge
-  maximum is bounded by the centre's remaining headroom; the drag path in `HueChannelOverlay` had
-  always done this, which is why only the card could produce it.
+  maximum is bounded by the centre's remaining headroom.
 - **The dock's card needs a `key` per selection or in-flight typed text leaks between objects.**
   The dispatcher returns the same component identity for two different USB strips, so React reuses
   the instance and the number field's local draft string — the value the user is mid-way through
   typing — travels to the next object. Two strips on different ports both showed whichever was
   selected last. The key is `kind:id`, so it changes even when the kind does not.
-- **A derived world position can be `NaN` and React will stamp it into `style.left`.** `pxPerMeter`
-  is briefly 0 during mount, so the projection has a real way to produce `NaN`. React warns (`setValueForStyle: NaN is invalid`)
-  and the dot leaves the canvas. Every projection falls back to 0, and the imperative drag path
-  needs the same guard as the render path — it bypasses render, so it does not inherit it.
-- **Zone drags move the DOM imperatively, not through React.** Moving a zone centre has to move the
-  dashed bounds box and every dot bound to that zone together at pointer-event rate; a re-render per
-  move is too expensive. The handler caches each node's start position and applies the delta
-  directly. The dots' persisted `zoneRelativePosition` does not change — only the world position it
-  projects to.

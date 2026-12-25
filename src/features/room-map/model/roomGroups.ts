@@ -235,6 +235,13 @@ export function goingAlong(box: Box, host: Shift | null | undefined, walls: Size
   return heldBoxes([box], by, own.touches, walls);
 }
 
+/** A run's legs, each as the box round it. */
+export const legBoxes = (points: readonly RoomCorner[]): Box[] =>
+  points.slice(1).map((b, i) => {
+    const a = points[i]!;
+    return { x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), y0: Math.min(a.y, b.y), y1: Math.max(a.y, b.y) };
+  });
+
 export const pointBox = ({ x, y }: { x: number; y: number }): Box => ({ x0: x, x1: x, y0: y, y1: y });
 
 /** The piece a point belongs to: the smallest it is over, else the nearest within `reach` of it. */

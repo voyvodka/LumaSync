@@ -1,4 +1,4 @@
-// On the plan's rectangle in metres, so a landing goes through the plan's own `rectToZone`.
+// On the plan's rectangle in metres, so a landing goes through `rectToZone`.
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import { type ZoneHandle, type ZoneRect, zoneRect } from "@/features/room-map/model/zoneRect";
 import type { HueZone, RoomDimensions } from "@/shared/contracts/roomMap";

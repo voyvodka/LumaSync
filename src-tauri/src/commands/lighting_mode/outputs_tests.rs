@@ -33,7 +33,7 @@ use super::snapshot::{
     LIGHTING_RUNTIME_CHANGED_EVENT,
 };
 use super::strip_set::StripSet;
-use super::test_support::{calibration, Rig, RigSetup, Watchdog};
+use super::test_support::{calibration, worker_test_guard, Rig, RigSetup, Watchdog};
 use super::transition::{set_lighting_mode_blocking, stop_lighting};
 use super::tuning::{retune_lighting, LightingTuning};
 use super::{
@@ -2886,6 +2886,29 @@ fn a_start_is_refused_under_the_runtime_lock_once_closing() {
         stopped.status.code, "LIGHTING_MODE_STOPPED",
         "Off still runs"
     );
+}
+
+/// A worker that came up behind its test would be counted by the ones after it.
+#[test]
+fn work_that_outlives_its_rig_lights_nothing() {
+    let rig = Rig::new(RigSetup::default());
+    let handle = rig.handle();
+    let gate = rig.hue.hold_starts();
+    let start = spawn_apply(&rig, user(Some(ambilight(1.0)), Some(&[Usb, Hue])));
+    wait_until("the start reached Hue", || rig.hue.starts_entered() == 1);
+
+    drop(rig);
+    gate.add_permits(8);
+    let _ = block_on(start);
+
+    let _guard = worker_test_guard();
+    let runs = {
+        let state = handle.state::<super::LightingRuntimeState>();
+        let owner = state.runtime.lock().unwrap();
+        owner.worker.is_some()
+    };
+    let _ = stop_lighting_blocking(&handle);
+    assert!(!runs, "a worker came up after the rig was gone");
 }
 
 #[test]
