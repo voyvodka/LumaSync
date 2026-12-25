@@ -775,8 +775,10 @@ to nothing else: what the user had is kept in memory (`Before`: the mode, every 
 scene's level and what rests, and a launch that still waited), and the retune store and the intent hold the
 app's in its place. Unlike a picture it is published, since the windows show what runs. It raises no
 `lastOutcome`; the rule hears why it did not start in the words a choice would have (`NotStarted`), also where
-nothing was asked of the lights (`NoOutput`). `forApp` in the snapshot says that what runs is an app's, compared
-by the kind that runs (`shows_for_app`): a lock, a quit or a lost strip leaves the run held and the lights off.
+nothing was asked of the lights (`NoOutput`). `forApp` in the snapshot says that what runs is an app's, by what was
+applied last and not by the kind that is asked for (`shows_for_app`). A lock, a quit or a lost strip leaves the
+run held and the lights off; a refused change leaves the app's light on, and an edit closes on a window that is
+told it is another one.
 
 - *Nothing of it is saved.* Not when it starts, not when it is dimmed: `persist_running_choice` returns while
   one runs, and a drag from just before it is written first. Brightness, look and response changed under it go

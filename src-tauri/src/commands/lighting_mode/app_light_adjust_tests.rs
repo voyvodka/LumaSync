@@ -173,6 +173,30 @@ fn the_running_mode_pressed_again_in_an_edit_keeps_its_level() {
     assert_eq!(rig.state().snapshot.read().mode.level, Some(0.4));
 }
 
+/// The way back asks the bridge once more, and a window that takes the light for another one meanwhile
+/// closes the edit.
+#[test]
+fn a_refused_step_never_shows_the_apps_light_as_another() {
+    let rig = rig();
+    choose(&rig, solid(40, YOURS), Some(&["hue"]));
+    starts(&rig, &scene("campfire")).unwrap();
+    rig.hue.stream_ends();
+    rig.hue
+        .rescript_starts(&[("AUTH_INVALID_CREDENTIALS", None); 4]);
+    let before = rig.published().len();
+
+    assert_eq!(apply(&rig, ambilight(1.0), step(0.5)), "OUTPUTS_REFUSED");
+
+    let shown = rig.published().split_off(before);
+    let mut lit = shown.iter().filter(|shown| shown["mode"]["kind"] != "off");
+    assert!(lit.clone().count() > 0);
+    assert!(
+        lit.all(|shown| shown["forApp"] == json!(true)),
+        "{shown:#?}"
+    );
+    assert_eq!(rig.running().solid.unwrap().r, 250);
+}
+
 /// The app holds the lights off, and a scene is opened to be edited over that.
 #[test]
 fn an_edit_over_lights_an_app_holds_off_can_be_taken_back() {

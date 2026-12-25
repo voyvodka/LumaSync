@@ -108,9 +108,14 @@ impl OutputsState {
     }
 
     /// What the outputs show is an app's light. Not what is left of one that was put out, by a lock, a quit
-    /// or its last output going.
+    /// or its last output going. What is lit goes by what was applied, not by the kind that is asked for: a
+    /// change of it can still be refused, and the light goes on.
     pub(crate) fn shows_for_app(&self, running: LightingModeKind) -> bool {
-        self.app_light_kind() == Some(running)
+        let state = locked(&self.app_light);
+        state.run.as_ref().is_some_and(|run| match running {
+            LightingModeKind::Off => run.kind == LightingModeKind::Off,
+            _ => state.shown,
+        })
     }
 
     /// The light the user had before an app's, while one runs.
