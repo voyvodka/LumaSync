@@ -204,6 +204,9 @@ pub(crate) struct ShutdownCoordinator {
     exit_claimed: AtomicBool,
     cleanup_done: Mutex<bool>,
     cleanup_done_changed: Condvar,
+    /// The main thread has found the cleanup still at work.
+    #[cfg(test)]
+    waits_for_cleanup: AtomicBool,
 }
 
 impl ShutdownCoordinator {
@@ -214,6 +217,8 @@ impl ShutdownCoordinator {
             exit_claimed: AtomicBool::new(false),
             cleanup_done: Mutex::new(false),
             cleanup_done_changed: Condvar::new(),
+            #[cfg(test)]
+            waits_for_cleanup: AtomicBool::new(false),
         }
     }
 
@@ -246,7 +251,11 @@ impl ShutdownCoordinator {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let (done, _) = self
             .cleanup_done_changed
-            .wait_timeout_while(done, timeout, |done| !*done)
+            .wait_timeout_while(done, timeout, |done| {
+                #[cfg(test)]
+                self.waits_for_cleanup.fetch_or(!*done, Ordering::SeqCst);
+                !*done
+            })
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         *done
     }
@@ -429,6 +438,8 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
+    use crate::test_wait::{wait_until, Gate, FAR_OFF};
+
     use super::{
         is_restart_code, relaunch_args, run_cleanup, CleanupBudget, CleanupSteps,
         ShutdownCoordinator, ShutdownTrigger,
@@ -457,10 +468,18 @@ mod tests {
             })
         }
 
-        fn cleanup(&self, takes: Duration) -> Box<dyn FnOnce() + Send> {
+        fn cleanup(&self) -> Box<dyn FnOnce() + Send> {
+            let held = Gate::default();
+            held.open();
+            self.cleanup_behind(&held)
+        }
+
+        /// One that hangs until `held` opens.
+        fn cleanup_behind(&self, held: &Gate) -> Box<dyn FnOnce() + Send> {
             let finished = Arc::clone(&self.cleanup_finished);
+            let held = held.clone();
             Box::new(move || {
-                std::thread::sleep(takes);
+                held.pass();
                 finished.store(true, Ordering::SeqCst);
             })
         }
@@ -470,46 +489,67 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_quit_cleans_up_then_exits_exactly_once() {
-        let log = ExitLog::default();
-        let coordinator = coordinator();
+    /// `left` of the two threads that can end the process have not had their turn yet: each lets go of
+    /// its exit after it.
+    fn wait_for_turns(exit: &Arc<dyn Fn(bool) + Send + Sync>, left: usize) {
+        wait_until("the cleanup and the watchdog have had their turn", || {
+            Arc::strong_count(exit) == 1 + left
+        });
+    }
 
-        assert!(coordinator.begin(
+    #[test]
+    fn a_quit_cleans_up_then_exits() {
+        let log = ExitLog::default();
+        let exit = log.action();
+
+        let begun = coordinator().begin(
             ShutdownTrigger::TrayQuit,
             false,
-            log.cleanup(50 * MS),
-            log.action(),
-            300 * MS,
-        ));
-        std::thread::sleep(500 * MS);
-
-        assert_eq!(
-            log.exits(),
-            vec![(false, true)],
-            "the watchdog must not exit a second time"
+            log.cleanup(),
+            Arc::clone(&exit),
+            FAR_OFF,
         );
+        assert!(begun);
+        wait_for_turns(&exit, 1);
+
+        assert_eq!(log.exits(), vec![(false, true)]);
+    }
+
+    /// Whichever of the two is first, the other must not exit a second time.
+    #[test]
+    fn the_cleanup_and_the_watchdog_exit_once_between_them() {
+        let log = ExitLog::default();
+        let exit = log.action();
+
+        coordinator().begin(
+            ShutdownTrigger::TrayQuit,
+            false,
+            log.cleanup(),
+            Arc::clone(&exit),
+            20 * MS,
+        );
+        wait_for_turns(&exit, 0);
+
+        assert_eq!(log.exits().len(), 1);
     }
 
     #[test]
     fn a_hung_cleanup_is_ended_by_the_watchdog() {
         let log = ExitLog::default();
-        let coordinator = coordinator();
+        let exit = log.action();
+        let hung = Gate::default();
 
-        coordinator.begin(
+        coordinator().begin(
             ShutdownTrigger::TrayQuit,
             false,
-            log.cleanup(5_000 * MS),
-            log.action(),
-            100 * MS,
+            log.cleanup_behind(&hung),
+            Arc::clone(&exit),
+            20 * MS,
         );
-        // Shorter than the cleanup, so only the watchdog can have ended it.
-        let deadline = Instant::now() + 4_000 * MS;
-        while log.exits().is_empty() && Instant::now() < deadline {
-            std::thread::sleep(5 * MS);
-        }
+        wait_for_turns(&exit, 1);
 
         assert_eq!(log.exits(), vec![(false, false)]);
+        hung.open();
     }
 
     /// Cmd+Q: returning from `RunEvent::Exit` let AppKit end the process under
@@ -518,49 +558,47 @@ mod tests {
     fn the_main_thread_holds_the_exit_until_cleanup_has_finished() {
         let log = ExitLog::default();
         let coordinator = coordinator();
-        let started = Instant::now();
+        let exit = log.action();
+        let working = Gate::default();
 
         coordinator.begin(
             ShutdownTrigger::AppExit,
             false,
-            log.cleanup(200 * MS),
-            log.action(),
-            2_000 * MS,
+            log.cleanup_behind(&working),
+            Arc::clone(&exit),
+            FAR_OFF,
         );
-        coordinator.hold_until_exit(2_000 * MS, &*log.action());
-        // The cleanup thread may win the claim and still be inside `exit` when this returns.
-        let deadline = Instant::now() + 1_000 * MS;
-        while log.exits().is_empty() && Instant::now() < deadline {
-            std::thread::sleep(5 * MS);
-        }
+        let main_exit = Arc::clone(&exit);
+        let main = std::thread::spawn(move || coordinator.hold_until_exit(FAR_OFF, &*main_exit));
+        wait_until("the main thread waits for the cleanup", || {
+            coordinator.waits_for_cleanup.load(Ordering::SeqCst)
+        });
+        assert_eq!(log.exits(), vec![], "exited before cleanup finished");
+        working.open();
+        main.join().expect("the main thread");
+        // The cleanup thread may have the exit and still be in it.
+        wait_for_turns(&exit, 1);
 
-        assert!(
-            started.elapsed() >= 200 * MS,
-            "returned after {:?}",
-            started.elapsed()
-        );
-        let exits = log.exits();
-        assert_eq!(exits.len(), 1, "{exits:?}");
-        assert_eq!(exits[0], (false, true), "exited before cleanup finished");
+        assert_eq!(log.exits(), vec![(false, true)]);
     }
 
     #[test]
     fn the_main_thread_gives_up_waiting_at_the_watchdog_deadline() {
         let log = ExitLog::default();
         let coordinator = coordinator();
-        let started = Instant::now();
+        let hung = Gate::default();
 
         coordinator.begin(
             ShutdownTrigger::AppExit,
             false,
-            log.cleanup(5_000 * MS),
+            log.cleanup_behind(&hung),
             log.action(),
-            5_000 * MS,
+            FAR_OFF,
         );
-        assert!(coordinator.hold_until_exit(150 * MS, &*log.action()));
+        assert!(coordinator.hold_until_exit(20 * MS, &*log.action()));
 
-        assert!(started.elapsed() < 1_000 * MS);
         assert_eq!(log.exits(), vec![(false, false)]);
+        hung.open();
     }
 
     /// A relaunch before `RunEvent::Exit` would find the single-instance lock
@@ -569,22 +607,22 @@ mod tests {
     fn a_restart_is_left_to_the_main_thread_after_exit() {
         let log = ExitLog::default();
         let coordinator = coordinator();
+        let exit = log.action();
 
         coordinator.begin(
             ShutdownTrigger::RestartRequested,
             true,
-            log.cleanup(20 * MS),
-            log.action(),
-            400 * MS,
+            log.cleanup(),
+            Arc::clone(&exit),
+            FAR_OFF,
         );
-        std::thread::sleep(150 * MS);
+        wait_for_turns(&exit, 1);
         assert!(
             log.exits().is_empty(),
             "the cleanup thread relaunched on its own"
         );
 
-        assert!(coordinator.hold_until_exit(1_000 * MS, &*log.action()));
-        std::thread::sleep(500 * MS);
+        assert!(coordinator.hold_until_exit(FAR_OFF, &*exit));
         assert_eq!(log.exits(), vec![(true, true)]);
     }
 
@@ -596,18 +634,18 @@ mod tests {
         assert!(coordinator.begin(
             ShutdownTrigger::RestartRequested,
             true,
-            log.cleanup(20 * MS),
+            log.cleanup(),
             log.action(),
-            5_000 * MS,
+            FAR_OFF,
         ));
         assert!(!coordinator.begin(
             ShutdownTrigger::AppExit,
             false,
-            log.cleanup(Duration::ZERO),
+            log.cleanup(),
             log.action(),
-            5_000 * MS,
+            FAR_OFF,
         ));
-        assert!(coordinator.hold_until_exit(1_000 * MS, &*log.action()));
+        assert!(coordinator.hold_until_exit(FAR_OFF, &*log.action()));
         assert_eq!(
             log.exits(),
             vec![(true, true)],
@@ -615,85 +653,103 @@ mod tests {
         );
     }
 
-    fn steps(
-        lighting_takes: Duration,
-        hue_takes: Duration,
-        order: &Arc<Mutex<Vec<&'static str>>>,
-        hue_deadline_seen: &Arc<Mutex<Option<Instant>>>,
-    ) -> CleanupSteps {
-        let lighting_order = Arc::clone(order);
-        let hue_order = Arc::clone(order);
-        let sink_order = Arc::clone(order);
-        let deadline_seen = Arc::clone(hue_deadline_seen);
-        CleanupSteps {
-            stop_lighting: Box::new(move || {
-                std::thread::sleep(lighting_takes);
-                lighting_order.lock().unwrap().push("lighting");
-                Ok(())
-            }),
-            stop_hue: Box::new(move |deadline| {
-                *deadline_seen.lock().unwrap() = Some(deadline);
-                hue_order.lock().unwrap().push("hue-start");
-                std::thread::sleep(hue_takes);
-                hue_order.lock().unwrap().push("hue-end");
-                "HUE_STREAM_STOPPED".to_string()
-            }),
-            clear_sink: Box::new(move || sink_order.lock().unwrap().push("sink")),
+    /// What a cleanup did, in order, and the deadline its Hue step was given.
+    #[derive(Clone, Default)]
+    struct Done {
+        order: Arc<Mutex<Vec<&'static str>>>,
+        hue_deadline: Arc<Mutex<Option<Instant>>>,
+    }
+
+    impl Done {
+        /// Steps that take until `lighting` and `hue` open.
+        fn steps(&self, lighting: &Gate, hue: &Gate) -> CleanupSteps {
+            let (first, second, last) = (self.clone(), self.clone(), self.clone());
+            let (lighting, hue) = (lighting.clone(), hue.clone());
+            CleanupSteps {
+                stop_lighting: Box::new(move || {
+                    lighting.pass();
+                    first.order.lock().unwrap().push("lighting");
+                    Ok(())
+                }),
+                stop_hue: Box::new(move |deadline| {
+                    *second.hue_deadline.lock().unwrap() = Some(deadline);
+                    second.order.lock().unwrap().push("hue-start");
+                    hue.pass();
+                    second.order.lock().unwrap().push("hue-end");
+                    "HUE_STREAM_STOPPED".to_string()
+                }),
+                clear_sink: Box::new(move || last.order.lock().unwrap().push("sink")),
+            }
+        }
+
+        fn order(&self) -> Vec<&'static str> {
+            self.order.lock().unwrap().clone()
         }
     }
 
-    const TEST_BUDGET: CleanupBudget = CleanupBudget {
-        lighting: Duration::from_millis(100),
-        hue_deadline: Duration::from_millis(400),
-        hue_grace: Duration::from_millis(50),
+    fn opened() -> Gate {
+        let gate = Gate::default();
+        gate.open();
+        gate
+    }
+
+    /// No step that ends is cut short by it.
+    const AMPLE: CleanupBudget = CleanupBudget {
+        lighting: FAR_OFF,
+        hue_deadline: FAR_OFF,
+        hue_grace: FAR_OFF,
     };
 
     #[test]
     fn cleanup_runs_the_steps_in_order() {
-        let order = Arc::new(Mutex::new(Vec::new()));
-        let deadline = Arc::new(Mutex::new(None));
+        let done = Done::default();
         let started = Instant::now();
 
-        run_cleanup(steps(10 * MS, 10 * MS, &order, &deadline), &TEST_BUDGET);
+        run_cleanup(done.steps(&opened(), &opened()), &AMPLE);
 
-        assert_eq!(
-            *order.lock().unwrap(),
-            ["lighting", "hue-start", "hue-end", "sink"]
-        );
-        let deadline = deadline.lock().unwrap().expect("hue step never ran");
-        assert!(deadline >= started + TEST_BUDGET.hue_deadline);
-        assert!(deadline < Instant::now() + TEST_BUDGET.hue_deadline);
+        assert_eq!(done.order(), ["lighting", "hue-start", "hue-end", "sink"]);
+        let deadline = done.hue_deadline.lock().unwrap();
+        let deadline = deadline.expect("hue step never ran");
+        assert!(deadline >= started + AMPLE.hue_deadline);
+        assert!(deadline < Instant::now() + AMPLE.hue_deadline);
     }
 
     /// A lighting stop wedged behind a mode change must not eat the Hue step's
     /// time: the bridge would stay in entertainment mode.
     #[test]
     fn a_wedged_lighting_step_is_abandoned_and_hue_still_runs() {
-        let order = Arc::new(Mutex::new(Vec::new()));
-        let deadline = Arc::new(Mutex::new(None));
-        let started = Instant::now();
+        let done = Done::default();
+        let wedged = Gate::default();
+        let budget = CleanupBudget {
+            lighting: 20 * MS,
+            ..AMPLE
+        };
 
-        run_cleanup(steps(5_000 * MS, 10 * MS, &order, &deadline), &TEST_BUDGET);
+        run_cleanup(done.steps(&wedged, &opened()), &budget);
 
-        assert!(started.elapsed() < 400 * MS, "took {:?}", started.elapsed());
-        assert_eq!(*order.lock().unwrap(), ["hue-start", "hue-end", "sink"]);
+        assert_eq!(done.order(), ["hue-start", "hue-end", "sink"]);
+        wedged.open();
     }
 
     #[test]
     fn a_wedged_hue_step_is_abandoned_at_its_deadline() {
-        let order = Arc::new(Mutex::new(Vec::new()));
-        let deadline = Arc::new(Mutex::new(None));
+        let done = Done::default();
+        let wedged = Gate::default();
+        let budget = CleanupBudget {
+            hue_deadline: 100 * MS,
+            hue_grace: 50 * MS,
+            ..AMPLE
+        };
         let started = Instant::now();
 
-        run_cleanup(steps(10 * MS, 5_000 * MS, &order, &deadline), &TEST_BUDGET);
+        run_cleanup(done.steps(&opened(), &wedged), &budget);
 
-        let elapsed = started.elapsed();
-        assert!(elapsed >= TEST_BUDGET.hue_deadline, "took {elapsed:?}");
-        assert!(
-            elapsed < TEST_BUDGET.hue_deadline + 300 * MS,
-            "took {elapsed:?}"
-        );
-        assert_eq!(*order.lock().unwrap(), ["lighting", "hue-start", "sink"]);
+        assert!(started.elapsed() >= budget.hue_deadline + budget.hue_grace);
+        let mut order = done.order();
+        // Its thread may not have come to its first line by then.
+        order.retain(|step| *step != "hue-start");
+        assert_eq!(order, ["lighting", "sink"]);
+        wedged.open();
     }
 
     #[test]
