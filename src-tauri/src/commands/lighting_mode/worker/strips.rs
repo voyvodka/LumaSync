@@ -32,6 +32,7 @@ use crate::commands::wled_sink::CorrectedWledSink;
 pub(super) struct StripOutput {
     /// The pipeline stage it sends.
     pub(super) stage: usize,
+    pub(super) plan: UsbOutputPlan,
     pub(super) leds: usize,
     pub(super) pace: StripPace,
     sink: ActiveUsbSink,
@@ -224,6 +225,7 @@ pub(super) fn open_strips(
         }
         outputs.push(StripOutput {
             stage,
+            plan: plan.clone(),
             leds,
             pace,
             sink,

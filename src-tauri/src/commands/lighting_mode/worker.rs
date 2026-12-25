@@ -588,7 +588,7 @@ impl WorkerLoop {
                     // sample after, as for capture, so a dead strip does not flood it.
                     output.pace.failed += 1;
                     self.telemetry_window
-                        .record_output_error(&e, self.time.now());
+                        .record_failed_send(&output.plan, &e, self.time.now());
                     if is_logged_failure(output.pace.failed) {
                         warn!(
                             "[ambilight-worker] strip {} send failed #{}: {e}",
