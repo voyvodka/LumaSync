@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 
 use super::credential_store::REDACTED;
 use super::frame::{HueAreaChannel, HueColorSender, HueMotion, HueRgb, HueSolidColor};
-use super::light_restore::HueLightRestore;
+use super::light_restore::{HueLightRestore, RestorePace};
 use super::sender::{is_shutdown_signaled, DeactivateToken, ShutdownSignal};
 use crate::commands::ambilight_capture::{LatestFrame, WorkerWake};
 
@@ -274,6 +274,8 @@ pub(crate) struct HueRuntimeOwner {
     /// Survives reconnects, restarts of the same area and a `Failed` runtime;
     /// only a stop (or a start onto another area) takes it. See `light_restore`.
     pub(crate) light_restore: Option<HueLightRestore>,
+    /// What a new session's restores take. Only a test changes it.
+    pub(crate) restore_pace: RestorePace,
     /// `active_stream`'s output context as the ambilight worker sees it.
     pub(crate) output_live: Arc<HueOutputLive>,
 }
@@ -532,6 +534,7 @@ impl Default for HueRuntimeOwner {
             packet_rate_sampled_at: None,
             packet_rate_last_count: 0,
             light_restore: None,
+            restore_pace: RestorePace::default(),
             output_live: HueOutputLive::new(),
         }
     }
@@ -899,6 +902,7 @@ mod tests {
             username: "secret-app-key".to_string(),
             area_id: "area".to_string(),
             lights: Vec::new(),
+            pace: RestorePace::default(),
         };
         for printed in [
             format!("{request:?}"),

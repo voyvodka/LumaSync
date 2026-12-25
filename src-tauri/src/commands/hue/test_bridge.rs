@@ -20,6 +20,7 @@ use openssl::ssl::{SslAcceptor, SslMethod, SslVersion};
 use serde_json::{json, Value};
 
 use super::bridge_identity::tests::{self_signed, TestCert};
+use crate::test_wait::{Gate, FAR_OFF};
 
 /// The bridge id every `TestBridge` presents.
 pub(crate) const TEST_BRIDGE_ID: &str = "001788fffe7e57b1";
@@ -250,7 +251,7 @@ fn serve(
     route: &Router,
 ) {
     let _ = stream.set_nonblocking(false);
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_read_timeout(Some(FAR_OFF));
     let Ok(tls) = acceptor.accept(stream) else {
         return;
     };
@@ -343,7 +344,7 @@ struct PostStream {
 
 /// How long a post-stream write held for our writes waits for them before
 /// landing anyway.
-const POST_STREAM_WAIT_FOR_OUR_WRITES: Duration = Duration::from_secs(5);
+const POST_STREAM_WAIT_FOR_OUR_WRITES: Duration = FAR_OFF;
 
 #[derive(Default)]
 struct FakeHueState {
@@ -355,8 +356,11 @@ struct FakeHueState {
     written_since_stop: HashSet<String>,
     /// Devices that answer a PUT with 404, as one removed from the bridge does.
     removed_devices: HashSet<String>,
+    /// Its own writes after a stream that are still to come.
+    post_streams_due: usize,
     /// Held before answering a read of every light at once.
     bulk_read_delay: Duration,
+    bulk_read_behind: Option<Gate>,
 }
 
 pub(crate) struct FakeHue {
@@ -446,6 +450,16 @@ impl FakeHue {
     /// answered only after `delay`.
     pub(crate) fn answer_bulk_light_reads_after(&self, delay: Duration) {
         self.state.lock().unwrap().bulk_read_delay = delay;
+    }
+
+    /// The same until `gate` opens.
+    pub(crate) fn answer_bulk_light_reads_behind(&self, gate: &Gate) {
+        self.state.lock().unwrap().bulk_read_behind = Some(gate.clone());
+    }
+
+    /// It has put its own state on the lights after every stream that ended so far.
+    pub(crate) fn is_done(&self) -> bool {
+        self.state.lock().unwrap().post_streams_due == 0
     }
 
     /// Another app streams to `area`: the area reads active and these lights
@@ -561,12 +575,16 @@ fn route(
         ("GET", "light") if id.is_empty() => {
             let held = state.lock().unwrap();
             let delay = held.bulk_read_delay;
+            let behind = held.bulk_read_behind.clone();
             let mut all: Vec<(String, Value)> = held
                 .lights
                 .iter()
                 .map(|(id, light)| (id.clone(), light.clone()))
                 .collect();
             drop(held);
+            if let Some(gate) = behind {
+                gate.pass();
+            }
             all.sort_by(|a, b| a.0.cmp(&b.0));
             let all: Vec<Value> = all
                 .into_iter()
@@ -596,6 +614,7 @@ fn route(
                     held.active.remove(id);
                     held.written_since_stop.clear();
                     if let Some(post) = held.post_stream.clone() {
+                        held.post_streams_due += 1;
                         let later = Arc::clone(state);
                         std::thread::spawn(move || {
                             std::thread::sleep(post.delay);
@@ -614,6 +633,7 @@ fn route(
                             for (light, value) in post.lights {
                                 held.lights.insert(light, value);
                             }
+                            held.post_streams_due -= 1;
                         });
                     }
                 }
