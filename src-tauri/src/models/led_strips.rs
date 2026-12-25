@@ -249,12 +249,12 @@ pub struct RemovedStrip {
     at: usize,
     row: Value,
     /// The strip that was switched on in its place.
-    stood_in: Option<String>,
+    pub stood_in: Option<String>,
 }
 
 /// Takes strip `id` out, with its layout, hardware and name. `None` when no strip has that id. A
 /// setting with no strip named goes to the first enabled strip, so with none left enabled the first
-/// one is, as `withoutStrip` in `src/features/strips/model/stripWrites.ts` does it.
+/// one is.
 pub fn remove_strip(state: &mut Map<String, Value>, id: &str) -> Option<RemovedStrip> {
     let mut rows = rows_to_edit(state);
     let at = rows.iter().position(|row| is_strip(row, id))?;
@@ -308,6 +308,16 @@ fn transport_from_stored(value: &Value) -> Option<StripTransport> {
             .map(|sink| StripTransport::Wled { sink: sink.clone() }),
         _ => None,
     }
+}
+
+/// The strips a launch and a replug bring back: those that are on. With none on, as only a file edited by
+/// hand or an older build leaves it, there is none the user chose over another, and every one is.
+pub fn strips_to_bring_back(strips: Vec<LedStrip>) -> Vec<LedStrip> {
+    let any_on = strips.iter().any(|strip| strip.enabled);
+    strips
+        .into_iter()
+        .filter(|strip| strip.enabled || !any_on)
+        .collect()
 }
 
 /// The strip a setting with no strip named applies to: the first one enabled.

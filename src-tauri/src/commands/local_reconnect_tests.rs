@@ -136,6 +136,12 @@ fn strip(id: &str, port: &str) -> Value {
     })
 }
 
+/// The same strip, switched off.
+fn off(mut strip: Value) -> Value {
+    strip["enabled"] = json!(false);
+    strip
+}
+
 /// The app as setup leaves it, on `ports`, before the window asks for the launch restore.
 fn launching(ports: &Arc<Ports>, state: Value) -> Rig {
     let hue_paired = state
@@ -255,6 +261,56 @@ fn launch_brings_back_every_saved_strip_once() {
     // It used to write the port it had just opened over the primary strip's.
     assert_eq!(rig.saved("ledStrips"), saved);
     assert!(rig.written_keys().is_empty());
+}
+
+/// One that was opened all the same took the mode when the strip that is on was slow or unplugged, and
+/// its page offered nothing that turns it on.
+#[test]
+fn launch_leaves_a_strip_that_is_off_alone() {
+    let ports = Ports::with(&[FIRST, SECOND]);
+    let rig = launching(
+        &ports,
+        json!({ "ledStrips": [strip("strip-1", FIRST), off(strip("strip-2", SECOND))] }),
+    );
+    tick(&rig, &mut SerialWatch::default());
+    wait_until("the strip is back", || connected(&rig) == [FIRST]);
+    settle();
+    assert_eq!(ports.opened(), [FIRST]);
+}
+
+#[test]
+fn the_lights_wait_for_the_only_strip_that_is_on() {
+    let ports = Ports::with(&[SECOND]);
+    let rig = launching(
+        &ports,
+        json!({ "ledStrips": [strip("strip-1", FIRST), off(strip("strip-2", SECOND))] }),
+    );
+    let mut watch = SerialWatch::default();
+    boot(&rig);
+    tick(&rig, &mut watch);
+    settle();
+    assert!(ports.opened().is_empty(), "a strip that is off was opened");
+    assert_eq!(shown(&rig).selected_targets, vec![Usb]);
+
+    ports.plug(FIRST);
+    tick(&rig, &mut watch);
+    wait_until("the mode never came back on the strip that is on", || {
+        shown(&rig).active_targets == vec![Usb] && rig.state().drives_serial(FIRST)
+    });
+    assert_eq!(ports.opened(), [FIRST]);
+}
+
+/// With none on there is no strip the user chose over another, and the one that is there lights.
+#[test]
+fn launch_brings_every_strip_back_when_all_are_off() {
+    let ports = Ports::with(&[FIRST, SECOND]);
+    let rig = launching(
+        &ports,
+        json!({ "ledStrips": [off(strip("strip-1", FIRST)), off(strip("strip-2", SECOND)), off(wled_strip())] }),
+    );
+    assert_eq!(saved_wled(&rig.handle()).unwrap().ip, WLED);
+    tick(&rig, &mut SerialWatch::default());
+    wait_until("both strips are back", || connected(&rig).len() == 2);
 }
 
 #[test]
@@ -638,6 +694,77 @@ fn a_port_that_appears_later_is_a_replug() {
     assert_eq!(ports.opened().len(), 2);
     settle();
     assert_eq!(shown(&rig).mode.kind, LightingModeKind::Off);
+}
+
+/// Plugged in while it is off: it stays closed, and no longer reads as a strip whose cable is out,
+/// which its page takes for one that comes back by itself.
+#[test]
+fn a_strip_that_is_off_is_not_opened_when_it_is_plugged_in() {
+    let ports = Ports::with(&[FIRST, SECOND]);
+    let rig = launching(
+        &ports,
+        json!({ "ledStrips": [strip("strip-1", FIRST), strip("strip-2", SECOND)] }),
+    );
+    let mut watch = SerialWatch::default();
+    tick(&rig, &mut watch);
+    wait_until("both strips are back", || connected(&rig).len() == 2);
+    let code = || registry(&rig)["outputs"][1]["status"]["code"].clone();
+
+    rig.seed(json!({ "ledStrips": [strip("strip-1", FIRST), off(strip("strip-2", SECOND))] }));
+    ports.unplug(SECOND);
+    tick(&rig, &mut watch);
+    tick(&rig, &mut watch);
+    assert_eq!(code(), json!("PORT_NOT_FOUND"));
+    ports.plug(SECOND);
+    tick(&rig, &mut watch);
+    std::thread::sleep(REPLUG_DELAY + Duration::from_millis(150));
+
+    assert_eq!(connected(&rig), [FIRST]);
+    assert_eq!(ports.opened().len(), 2, "opened again");
+    assert_eq!(code(), json!("DISCONNECTED"));
+
+    // The user's own connect is what turns it on, so it goes by what is saved alone.
+    let user = block_on(connect_serial_port(rig.handle(), SECOND.to_string(), None)).unwrap();
+    assert!(user.connected);
+    assert_eq!(connected(&rig), [FIRST, SECOND]);
+}
+
+/// Another one was connected in its place.
+fn switch_first_off(rig: &Rig) {
+    rig.seed(json!({ "ledStrips": [off(strip("strip-1", FIRST)), wled_strip()] }));
+}
+
+#[test]
+fn a_strip_switched_off_before_its_port_is_opened_stays_closed() {
+    let ports = Ports::with(&[FIRST]);
+    let rig = launching(&ports, json!({}));
+    let handle = rig.handle();
+    paused(async {
+        let switched = async {
+            tokio::time::sleep(REPLUG_DELAY / 2).await;
+            switch_first_off(&rig);
+        };
+        tokio::join!(bring_back(&handle, FIRST), switched);
+    });
+    assert!(ports.opened().is_empty());
+}
+
+#[test]
+fn a_strip_switched_off_while_its_port_opens_stays_out() {
+    let ports = Ports::with(&[FIRST]);
+    ports.hold.store(true, Ordering::SeqCst);
+    let rig = launching(&ports, json!({}));
+    tick(&rig, &mut SerialWatch::default());
+    wait_until("the launch is opening the port", || {
+        !ports.opened().is_empty()
+    });
+    switch_first_off(&rig);
+    ports.hold.store(false, Ordering::SeqCst);
+    wait_until("the attempt answered", || {
+        locked(&rig.app.state::<LocalReconnect>().launch).decided
+    });
+    settle();
+    assert!(connected(&rig).is_empty());
 }
 
 #[test]
@@ -1294,6 +1421,51 @@ fn a_saved_wled_device_is_bound_again_and_the_launch_resumes_on_it() {
         shown(&rig).active_targets == vec![Usb]
     });
     assert!(rig.written_keys().is_empty());
+}
+
+/// Bound all the same, it took the mode while the strip was still settling. Of two devices the first
+/// was bound whichever was on, which undid the user's choice at every start.
+#[test]
+fn the_launch_asks_for_the_wled_device_that_is_on() {
+    let other = || {
+        let mut other = wled_strip();
+        other["id"] = json!("strip-x");
+        other["transport"]["sink"]["ip"] = json!("192.0.2.77");
+        other
+    };
+    for (strips, asked) in [
+        (json!([strip("strip-1", FIRST), off(wled_strip())]), None),
+        (json!([off(other()), wled_strip()]), Some(WLED)),
+        (json!([wled_strip(), other()]), Some(WLED)),
+    ] {
+        let rig = launching(&Ports::with(&[]), json!({ "ledStrips": strips }));
+        let saved = saved_wled(&rig.handle());
+        assert_eq!(saved.map(|saved| saved.ip).as_deref(), asked);
+    }
+}
+
+/// The user connected a strip in its place while it was still being asked.
+#[test]
+fn a_wled_device_switched_off_while_it_is_asked_is_not_bound() {
+    let left = json!({ "ledStrips": [strip("strip-1", FIRST), off(wled_strip())] });
+    let rig = launching(&Ports::with(&[]), json!({ "ledStrips": [wled_strip()] }));
+    let handle = rig.handle();
+    let saved = saved_wled(&handle).unwrap();
+    let device = Device::answering_at(3);
+    let ask = device.ask();
+    let switching = handle.clone();
+
+    paused(bring_wled_back(&handle, saved, move |ip: &str| {
+        let store = switching.state::<shell_state::ShellStateStore>();
+        let left = left.as_object().cloned().unwrap();
+        store.patch(left, Vec::new(), None, |_, _| {}).unwrap();
+        ask(ip)
+    }));
+
+    assert_eq!(device.asked(), 1, "asked on for a device that is off");
+    let after = registry(&rig);
+    assert_eq!(after["outputs"], json!([]));
+    assert_eq!(after["wledRestore"], Value::Null);
 }
 
 #[test]

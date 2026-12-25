@@ -278,27 +278,44 @@ on the same outputs and writes nothing, so a Solid colour is sent again the same
 
 **Strips come back by themselves** (`local_reconnect.rs`), and only from Rust: a window that also
 opened the port would be a second open, and there is no window while the app sits in the tray. The
-watcher's first successful listing is the launch. Every saved strip whose port is on it gets one
-attempt with no retry, all at once; a port that is not listed is not tried. The first poll runs at
+watcher's first successful listing is the launch. Every strip that is on (below) and whose port is on it gets
+one attempt with no retry, all at once; a port that is not listed is not tried. The first poll runs at
 setup, not 1.5 s later. A port that appears after that is a replug: one attempt 0.5 s after it is
 listed, while the driver settles, and one more 2 s later on a refusal that can pass (`TRANSIENT`),
 never on `CONNECT_REPLUG_REQUIRED`, since re-opening a wedged driver is what wedges it. After that it
 is the user's Connect or the next appearance. A second appearance during the wait takes over from the
 first. Before every attempt the saved strips are read again and the attempt is dropped when the port
-is no strip's any more, when it is connected by now, or when the app is closing: a strip the user moved
-to another port or to WLED during the wait must not be taken back. They are read once more when the
-open has answered, since it takes two seconds: a strip forgotten or moved in them is not recorded as
+is no strip's any more, when its strip is off by now, when it is connected, or when the app is closing: a
+strip the user moved to another port or to WLED during the wait must not be taken back. They are read once more when the
+open has answered, since it takes two seconds: a strip forgotten, moved or switched off in them is not recorded as
 connected, nor its refusal, and a user's Connect that waited behind such an attempt opens the port for
 itself instead of taking its answer. A user's Connect or Try again on a saved strip ends with the strip
-in the same way (`must_be_saved`): a Forget pressed while the port was opening found nothing to let go of,
+in the same way (`made_for`), whose own connect alone goes on for one that is off: a Forget pressed while the port was opening found nothing to let go of,
 and the strip came on afterwards with no row in any list. It is looked at once more after the port is
 recorded, for a Forget that came in between. Every attempt goes through
 `connect_port`, the command's own path, so the allowlist, the one-attempt gate, the settle and the PING
 are the same, and a user's Connect that meets one shares it. Nothing here saves a port or lets another
 output go.
 
-The saved WLED device is asked for its `/json/info` at setup, then every 5 s for 30 s, as long as the
-launch waits for a strip: a controller on the strip's own supply can take that long to join the network
+**Only a strip that is on comes back by itself** (`strips_to_bring_back`), a WLED device like a port: the
+launch, a replug and Try again go by it, while the user's own connect goes by what is saved, since it is what
+turns a strip on. Every saved one used to come back. The launch then bound a WLED device that was off, usually before the
+strip that is on had settled; the mode's wait took what came first, and with nothing else connected the mode goes to
+the earliest strip there is, so the one the user had switched off lit, for good when the other was unplugged. Its
+page offered Blink alone, as for any strip that is there. Of two WLED devices the first in the file was bound,
+whichever was on. What follows from the rule:
+
+- *The only strip that is on is away.* The lights wait for it, and one that is off beside it stays off. It is one
+  Connect away on its page.
+- *Every strip is off.* Only a file edited by hand or written by an older build says so. There is none the user
+  chose over another, so all of them come back and the earliest one lights.
+- *One that is off is plugged in.* Its port stays closed. Its entry says `PORT_NOT_FOUND` from the unplug, which its
+  page reads as a cable that is out and offers nothing for, so it becomes `DISCONNECTED` (`port_is_there`).
+- *A forget leaves none on.* The first one left is switched on, and was never tried: it gets the launch's one
+  try then, or its row would say "opening" for good. One the user had let go of still waits for a press.
+
+The WLED device to bring back is asked for its `/json/info` at setup, then every 5 s for 30 s, as long as the
+launch waits for a strip and it is on: a controller on the strip's own supply can take that long to join the network
 after a power cut. The first answer binds it on the saved port and protocol, and saves a changed LED
 count, since the device owns that. The registry snapshot carries how it stands (`wledRestore`), so the
 strip's page shows "connecting" and then the reason. The wish to bind and the binding live under one
@@ -502,7 +519,7 @@ address.
 - **Adalight carries no brightness, so the host scales the pixels.** Third-party Adalight firmware has no brightness input, so the encoder dims the corrected light by brightness before the bytes are rounded, the same way `CorrectedWledSink` does. Only LumaSync v1 frames carry a brightness byte. The slider used to do nothing under Adalight.
 - **An absent `firmwareProfile` is LumaSync v1**, in Rust (`unwrap_or_default()`) and on the strip's page. A strip saved before new strips were started on Adalight has none and may be lit by exactly that, so nothing fills it in later ("A new strip's firmware", above). A profile that disagrees with what the controller answers is shown as a mismatch, never switched.
 - **The frame budget sizes pixels by what the encoder actually writes, not by the chip type.** `WirePixelLayout::for_output` decides both the encoder dispatch and the serial budget. SK6812 under Adalight is sent as 3-byte pixels, because Adalight has no RGBW frame, and sizing it at 4 bytes held it a quarter below the frame rate the link can carry.
-- **A saved serial strip and a saved WLED strip are mutually exclusive, and the write that binds a new one drops the other (`stripWrites.ts`).** Rust drives several strips at once, but never a WLED device beside one (`OtherTransport` above), and the user's own connect lets the other go. If both were persisted, the launch would connect both — the WLED device first, the strip after its 2 s settle (`BOOTLOADER_SETTLE_DELAY_MS`) — and the user would see a "connected" strip receiving nothing while the device lit. Keeping one of them in the persisted state is what keeps the restore honest; there is no separate "which family is active" flag to drift. Two that are saved already are the exception, from a file that held both and from a connect that went from one to the other: the one that is switched off stays, reads "Off", and gets nothing while the other is there.
+- **A saved serial strip and a saved WLED strip are mutually exclusive, and the write that binds a new one drops the other (`stripWrites.ts`).** Rust drives several strips at once, but never a WLED device beside one (`OtherTransport` above), and the user's own connect lets the other go. If both were on in the file, the launch would connect both — the WLED device first, the strip after its 2 s settle (`BOOTLOADER_SETTLE_DELAY_MS`) — and the user would see a "connected" strip receiving nothing while the device lit. Two that are saved already are the exception, from a file that held both and from a connect that went from one to the other: the one that is switched off stays, reads "Off", and is not connected until the user does it.
 - **A WLED restore probes before it connects, because `connect_wled_sink` cannot fail for an absent device.** `WledUdpSink::start()` binds a local `0.0.0.0:0` socket and never contacts the bridge, so a blind restore reports `WLED_CONNECT_OK` for a device that is powered off. `bring_wled_back` asks `/json/info` first and only registers the sink once the device has answered. `test_wled_bridge` would prove reachability too, but it sends a red-ramp frame — not something to do to someone's lights at every launch.
 - **The room map is currently Hue-only.** `src/shared/contracts/roomMap.ts` models positions and room dimensions, and `commands/hue/hue_config.rs` resolves its zones and Hue lights for the stream — but no serial or WLED sink reads any of it. Placement does not yet affect what a USB strip is sent.
 - **Every connection controller follows one registry, so a pair in one mount is never invisible to the others.** `useDeviceConnection` is instantiated separately per caller, each with its own controller; before a shared source, a pair completed in `DevicesPage.tsx` left the Lights surface believing USB was still offline until a WebView reload. The controllers now take the connected port from the local-output store (`registryFollower.ts`), which Rust's announcements keep current, so nothing has to be broadcast between them. `connectionEvents.ts` is left carrying one thing: that the user connected a strip (the LED Setup nudge, and `usb` among the outputs). Rust's own reconnects emit nothing there. The store shares *state* only, not the *work* each mount does to get there.

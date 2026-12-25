@@ -406,15 +406,16 @@ made in between, could lose the other.
   written like those stood on the page and not in the light. A name, or a layout that is the running one,
   applies nothing.
 - *Try again* starts one attempt and answers at once. A port is opened as the user's own connect opens it;
-  a WLED device is asked once; a strip that a run asked for and did not get counts as not asked, and the
+  a WLED device is asked once, the first of those that are on; a strip that a run asked for and did not get counts as not asked, and the
   running mode takes it as one that joins; Hue is probed, and started again when a mode runs without it. A
   start of Hue that is under way goes on: a second one began the wait over.
   On a light whose worker ended on a panic it chooses the running mode again, which is all that starts a
   new worker; one that ended under a picture of the preview starts that picture again.
 - *Forget* writes first and lets go of the device after that. The other way round, a write that failed left
   a light that was dark and still in the list. When the lighting does not let go, the row is put back. A
-  port that another row names too is kept. With no strip left switched on the first one is, as in the
-  window (`stripWrites.ts`), since a setting that names no strip needs one.
+  port that another row names too is kept. With no strip left switched on the first one is, since a
+  setting that names no strip needs one, and it is tried once where nobody has tried it (`device-output.md`,
+  "Only a strip that is on comes back by itself").
 - *Blink* is a test that names its strip (`device-output.md`, "Blink is a short test"). The lights of Hue
   blink one by one and its bridge is forgotten on its own page, so both are `LIGHT_UNSUPPORTED` for it.
 
