@@ -8,9 +8,14 @@ use tauri::{AppHandle, Runtime};
 
 use super::config::LightingModeConfig;
 use super::runtime::LightingRuntimeState;
+use super::sampling::strip_for_worker;
+use super::strip_set::resolve_strips;
 use crate::commands::ambilight_capture::{LatestFrame, WorkerWake};
+use crate::commands::local_outputs::UsbOutputPlan;
 use crate::commands::preview::SceneKind;
+use crate::commands::room_feed::RoomFeed;
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternLiveSlot};
+use crate::models::led_strips::LedStrip;
 use crate::models::room_map::RoomSampling;
 
 /// LED preview runtime state carried alongside the lighting worker.
@@ -101,13 +106,26 @@ impl TwinGate {
     }
 }
 
-/// Per-worker twin-feed gate: whether the worker builds a twin frame this tick.
+/// Who on the app's pages looks at what a worker makes: whether it builds a twin frame this tick,
+/// and one for the 3D room.
 #[derive(Clone)]
 pub struct PreviewEmitContext {
     gate: Arc<TwinGate>,
+    room: Option<Arc<RoomFeed>>,
 }
 
 impl PreviewEmitContext {
+    pub(super) fn with_room(self, room: Arc<RoomFeed>) -> Self {
+        Self {
+            room: Some(room),
+            ..self
+        }
+    }
+
+    pub(super) fn room(&self) -> Option<&Arc<RoomFeed>> {
+        self.room.as_ref()
+    }
+
     pub(super) fn should_enrich(&self) -> bool {
         self.gate.is_open()
     }
@@ -137,7 +155,7 @@ pub(super) fn build_twin_sink<R: Runtime>(app: &AppHandle<R>) -> TwinFrameSink {
 pub(super) fn build_preview_emit_context(
     preview_gate: Option<Arc<TwinGate>>,
 ) -> Option<PreviewEmitContext> {
-    preview_gate.map(|gate| PreviewEmitContext { gate })
+    preview_gate.map(|gate| PreviewEmitContext { gate, room: None })
 }
 
 /// What the twin needs from the running mode: the layout it runs, and the mode
@@ -152,6 +170,16 @@ pub struct TwinModeView {
     pub drives_hue: bool,
     /// What the lamps sample the picture by; `None` for a mode that shows no picture.
     pub room_geometry: Option<RoomSampling>,
+}
+
+/// What the 3D room needs from the running mode: every strip it writes, the mode's own first and in the
+/// order the worker sends them, and the mode itself when no worker runs to send frames.
+pub struct RoomModeView {
+    pub strips: Vec<(UsbOutputPlan, usize)>,
+    /// The saved light each is, by its place in `strips`.
+    pub ids: Vec<Option<String>>,
+    pub still: Option<LightingModeConfig>,
+    pub drives_hue: bool,
 }
 
 /// Where each Hue channel samples the screen, `(0, 0)` top-left, in `channels`
@@ -217,6 +245,31 @@ impl LightingRuntimeState {
             }
         }
         view
+    }
+
+    pub fn room_view(&self, saved: &[LedStrip]) -> RoomModeView {
+        let strips: Vec<(UsbOutputPlan, usize)> = {
+            let owner = self.lock_owner_recovered();
+            let running = owner.strips.running();
+            running
+                .map(|strip| {
+                    let (leds, ..) = strip_for_worker(strip.layout.as_ref(), true);
+                    (strip.plan.clone(), leds.len())
+                })
+                .collect()
+        };
+        let outputs = strips.iter().map(|(plan, _)| plan.clone()).collect();
+        let ids = resolve_strips(saved, outputs).driven;
+        // A mode change between the two looks refreshes the room again.
+        let TwinModeView {
+            still, drives_hue, ..
+        } = self.twin_view();
+        RoomModeView {
+            strips,
+            ids: ids.into_iter().map(|strip| strip.strip_id).collect(),
+            still,
+            drives_hue,
+        }
     }
 
     /// Whether a preview scene owns the lights.

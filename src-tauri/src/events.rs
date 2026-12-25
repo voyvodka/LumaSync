@@ -50,6 +50,10 @@ pub const HUE_HEALTH_CHANGED_EVENT: &str = "hue://health";
 /// from `commands::preview::feed` to the session's twin.
 pub const PREVIEW_TWIN_LAYOUT_EVENT: &str = "preview://twin-layout";
 
+/// `ROOM_LIGHTS_EVENTS.LAYOUT` in `src/shared/contracts/roomLights.ts`: whose colours the frames of
+/// the room are. Emitted from `commands::room_feed` to the main window.
+pub const ROOM_LIGHTS_LAYOUT_EVENT: &str = "room://lights-layout";
+
 /// `PREVIEW_EVENTS.SESSION` in `src/shared/contracts/preview.ts`. Emitted
 /// from `commands::preview::session` to the popup, the scene window and the main window.
 pub const PREVIEW_SESSION_EVENT: &str = "preview://session";

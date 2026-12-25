@@ -397,7 +397,7 @@ mod webview2 {
 /// Minimised counts as hidden. A failed read answers visible: the frontend
 /// still honours `document.visibilityState`, so erring that way is the
 /// behaviour before this signal existed, never a poll stopped for good.
-fn read_main_visible<R: Runtime>(app: &AppHandle<R>) -> bool {
+pub(crate) fn main_window_is_shown<R: Runtime>(app: &AppHandle<R>) -> bool {
     let Some(window) = app.get_webview_window(crate::MAIN_WINDOW_LABEL) else {
         return true;
     };
@@ -410,8 +410,11 @@ fn read_main_visible<R: Runtime>(app: &AppHandle<R>) -> bool {
 /// anything that shows, hides, minimises or restores it.
 pub(crate) fn refresh<R: Runtime>(app: &AppHandle<R>) -> MainWindowVisibility {
     let visibility = MainWindowVisibility {
-        visible: read_main_visible(app),
+        visible: main_window_is_shown(app),
     };
+    if !visibility.visible {
+        super::room_feed::page_leaves(app, "the window is not on screen");
+    }
     let changed = app
         .try_state::<MainWindowVisibilityState>()
         .is_none_or(|state| state.observe(visibility.visible));

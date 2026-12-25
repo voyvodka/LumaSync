@@ -32,6 +32,7 @@ mod commands {
     mod port_gate;
     pub mod preview;
     pub mod room_affinity;
+    pub mod room_feed;
     pub mod room_map;
     pub mod runtime_quality;
     pub mod runtime_telemetry;
@@ -128,6 +129,7 @@ use commands::preview::scene::{
 use commands::preview::session::{
     close_preview, get_preview_session, hold_preview, open_preview, PreviewSessionState,
 };
+use commands::room_feed::{subscribe_room_lights, unsubscribe_room_lights};
 use commands::room_map::save_load::{copy_background_image, update_hue_channel_positions};
 use commands::runtime_telemetry::{
     get_runtime_telemetry, get_runtime_telemetry_history, register_runtime_health_sink,
@@ -637,6 +639,7 @@ pub fn run() {
                 tauri::webview::PageLoadEvent::Started => {
                     tray::page_leaves(webview.app_handle());
                     app_light::page_leaves(webview.app_handle());
+                    commands::room_feed::page_leaves(webview.app_handle(), "the page is loaded anew");
                 }
                 tauri::webview::PageLoadEvent::Finished => startup_timing::mark_page_loaded(),
             }
@@ -768,6 +771,8 @@ pub fn run() {
             get_local_outputs,
             disconnect_serial_port,
             get_lights,
+            subscribe_room_lights,
+            unsubscribe_room_lights,
             update_light,
             blink_light,
             retry_light,

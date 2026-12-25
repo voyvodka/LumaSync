@@ -1719,6 +1719,24 @@ fn an_unchanged_twin_frame_allocates_nothing() {
     assert_eq!(allocs, 0, "an unchanged twin frame allocated");
 }
 
+/// The same for the 3D room, whose worker compares what the frame is of as well.
+#[test]
+fn an_unchanged_room_frame_allocates_nothing() {
+    use crate::commands::room_feed::{Cut, RoomFeed};
+
+    let cut = Cut {
+        strips: vec![(UsbOutputPlan::Serial(PORT.to_string()), 120)],
+        hue: Some(1),
+    };
+    let room = RoomFeed::looked_at(cut.clone(), false, |_| {});
+    let leds = vec![[1u8, 2, 3]; 120];
+    room.send(&cut, &leds, &[]);
+    room.send(&cut, &leds, &[]);
+
+    let (allocs, _) = alloc_count::measure(|| room.send(&cut, &leds, &[]));
+    assert_eq!(allocs, 0, "an unchanged room frame allocated");
+}
+
 /// An output step with no new frame encodes the strip into the packet it has.
 const ALLOCS_PER_TICK: usize = 0;
 

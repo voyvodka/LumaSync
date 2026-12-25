@@ -1,9 +1,13 @@
-//! The twin's feed: what the preview draws of the strips and the lamps.
+//! The twin's feed, what the preview draws of the strips and the lamps, and the 3D room's.
 
-use super::{OutputStep, WorkerLoop};
+use std::sync::Arc;
+use std::time::Instant;
+
+use super::{OutputStep, Turn, WorkerLoop};
 use crate::commands::led_output::scale_brightness;
 use crate::commands::light_frames::twin_colour_linear;
 use crate::commands::lighting_mode::preview::{PreviewEmitContext, TwinFrameSink};
+use crate::commands::room_feed::RoomFeed;
 
 /// The twin's feed and the buffers it reuses every twin frame rather than allocating per tick.
 pub(super) struct TwinOutput {
@@ -29,6 +33,10 @@ impl TwinOutput {
 
     pub(super) fn subscribed(&self) -> bool {
         self.preview.as_ref().is_some_and(|ctx| ctx.should_enrich())
+    }
+
+    fn room(&self) -> Option<&Arc<RoomFeed>> {
+        self.preview.as_ref().and_then(PreviewEmitContext::room)
     }
 }
 
@@ -56,5 +64,44 @@ impl WorkerLoop {
                 .map(|&linear| twin_colour_linear(scale_brightness(linear, brightness))),
         );
         sink(&twin.leds, &twin.lamps);
+    }
+
+    /// When the 3D room is to be told where the lights came to rest; `None` while nobody looks at it.
+    pub(super) fn room_due(&self) -> Option<Instant> {
+        self.twin.room()?.every()?;
+        self.schedule.room_due(|| self.time.now())
+    }
+
+    /// Gives the room a frame, when somebody looks and its turn has come: every strip the run drives,
+    /// in the light it makes, as `feed_twin` has it.
+    pub(super) fn serve_room(&mut self, now: Instant, turn: Turn) {
+        let Some((room, every)) = self
+            .twin
+            .room()
+            .and_then(|room| Some((Arc::clone(room), room.every()?)))
+        else {
+            return;
+        };
+        if !self.schedule.take_room_turn(now, turn, every) {
+            return;
+        }
+        let brightness = self.live_settings.read_brightness();
+        let pipeline = &self.pipeline;
+        let twin = &mut self.twin;
+        twin.leds.clear();
+        for output in &self.outputs {
+            twin.leds
+                .extend(pipeline.strip(output.stage).iter().map(|&colour| {
+                    twin_colour_linear(scale_brightness(pipeline.correct(colour), brightness))
+                }));
+        }
+        twin.lamps.clear();
+        let lamps = pipeline.hue_colors().unwrap_or_default();
+        twin.lamps.extend(
+            lamps
+                .iter()
+                .map(|&linear| twin_colour_linear(scale_brightness(linear, brightness))),
+        );
+        room.send(&self.room_cut, &twin.leds, &twin.lamps);
     }
 }

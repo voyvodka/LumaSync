@@ -18,6 +18,7 @@ mod lighting_outputs_commands;
 mod notification_commands;
 mod overlay_commands;
 mod preview_commands;
+mod room_lights_commands;
 mod serial_admission;
 mod serial_firmware;
 mod shell_state_commands;

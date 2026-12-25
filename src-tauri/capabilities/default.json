@@ -123,6 +123,8 @@
     "allow-test-wled-bridge",
     "allow-get-local-outputs",
     "allow-get-lights",
+    "allow-subscribe-room-lights",
+    "allow-unsubscribe-room-lights",
     "allow-update-light",
     "allow-blink-light",
     "allow-retry-light",
