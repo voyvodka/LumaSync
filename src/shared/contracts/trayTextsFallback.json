@@ -2,6 +2,7 @@
   "openSettings": "Open LumaSync",
   "statusOff": "○ Lights off",
   "statusPicture": "● Test picture",
+  "statusLights": "● {{mode}} · {{lit}} of {{total}} lights",
   "turnOff": "Turn Lights Off",
   "turnOn": "Turn Lights On",
   "ambilight": "Ambilight",

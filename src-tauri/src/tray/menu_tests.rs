@@ -9,6 +9,8 @@ pub(in crate::tray) fn facts() -> TrayFacts {
         locked: Vec::new(),
         scenes: Vec::new(),
         running: LightingModeConfig::default(),
+        lights_on: 0,
+        lights_lit: 0,
         phase: LightingPhase::Idle,
         brightness: 0.35,
         smoothing: LightingSmoothingPreset::default(),
@@ -100,6 +102,32 @@ fn what_runs_is_ticked_and_what_the_window_greys_is_grey() {
     assert!(facts.view().lines[&Slot::Power].enabled);
     facts.last_lit = LightingModeKind::Solid;
     assert!(!facts.view().lines[&Slot::Power].enabled);
+}
+
+#[test]
+fn the_status_line_counts_the_lights_where_there_are_several() {
+    let mut facts = facts();
+    facts.texts.status_lights = "● {{mode}} · {{lit}}/{{total}} ışık".into();
+    facts.status = Some("● Ambilight · USB".into());
+    facts.running.kind = LightingModeKind::Ambilight;
+    // One light reads as it did, by its name.
+    for on in [0, 1] {
+        facts.lights_on = on;
+        facts.lights_lit = on;
+        assert_eq!(text(&facts, Slot::Status), "● Ambilight · USB");
+    }
+    facts.lights_on = 3;
+    facts.lights_lit = 2;
+    assert_eq!(text(&facts, Slot::Status), "● Ambilight · 2/3 ışık");
+    // Before the page has said anything, too.
+    facts.status = None;
+    assert_eq!(text(&facts, Slot::Status), "● Ambilight · 2/3 ışık");
+
+    facts.preview.picture = Picture::Plays;
+    assert_eq!(text(&facts, Slot::Status), "● Test picture");
+    facts.preview.picture = Picture::None;
+    facts.running.kind = LightingModeKind::Off;
+    assert_eq!(text(&facts, Slot::Status), "○ Lights off");
 }
 
 /// A Hue restart against a silent bridge runs for seconds, and a start the window made locks its own

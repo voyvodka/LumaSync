@@ -180,6 +180,10 @@ export interface LightingRuntimeSnapshot {
   /** The outputs the user has on that this session went on without: a strip unplugged, a Hue left out of a
    *  start. `usb` comes back with the next strip to connect; Hue waits to be turned on. */
   missingTargets: HueRuntimeTarget[];
+  /** How many lights are switched on, and how many of those are lit: the list of lights
+   *  (`get_lights`) in two numbers, for the tray and a window without the list. */
+  lightsOn: number;
+  lightsLit: number;
   phase: LightingRuntimePhase;
   /** The transaction in flight, or the last one to finish. */
   requestId: number | null;

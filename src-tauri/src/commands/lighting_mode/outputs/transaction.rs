@@ -4,6 +4,7 @@
 use super::*;
 use crate::commands::preview::{choice_answered, choice_pressed};
 use crate::lights::switch::Switched;
+use crate::lights::{count_lights, LightCounts};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum TxKind {
@@ -1618,34 +1619,39 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                         ..
                     }
                 );
-            self.state.snapshot.publish(self.app, |snapshot| {
-                // A Hue stop after the last apply changed what is driven.
-                let mode = snapshot.mode.clone();
-                snapshot.set_running(&mode, hue_live, hue_unconfirmed);
-                // Off carries no payload: the user's value says what a lit mode would run at.
-                // Read here, or a dim since would be written over.
-                if let Some(brightness) = tuning.brightness() {
-                    snapshot.brightness = brightness;
-                }
-                snapshot.phase = LightingPhase::Idle;
-                snapshot.request_id = Some(ticket);
-                snapshot.select(&intent);
-                if let Some(held_out) = held_out {
-                    snapshot.hue_held_out_reason = held_out;
-                }
-                if ended_by_unplug {
-                    snapshot.usb_held_out_reason = Some(UsbHeldOutReason::UnpluggedLightsOff);
-                } else if mode.kind != LightingModeKind::Off
-                    && snapshot.usb_held_out_reason == Some(UsbHeldOutReason::UnpluggedLightsOff)
-                {
-                    // The launch's wait for Hue brought the mode back without the strip.
-                    snapshot.usb_held_out_reason = Some(UsbHeldOutReason::Unplugged);
-                }
-                // An older refusal is no news beside a choice that is still to come up.
-                if kept || last_outcome.is_some() {
-                    snapshot.last_outcome = last_outcome;
-                }
-            })
+            let publish = |lights: LightCounts| {
+                self.state.snapshot.publish(self.app, |snapshot| {
+                    lights.show_in(snapshot);
+                    // A Hue stop after the last apply changed what is driven.
+                    let mode = snapshot.mode.clone();
+                    snapshot.set_running(&mode, hue_live, hue_unconfirmed);
+                    // Off carries no payload: the user's value says what a lit mode would run at.
+                    // Read here, or a dim since would be written over.
+                    if let Some(brightness) = tuning.brightness() {
+                        snapshot.brightness = brightness;
+                    }
+                    snapshot.phase = LightingPhase::Idle;
+                    snapshot.request_id = Some(ticket);
+                    snapshot.select(&intent);
+                    if let Some(held_out) = held_out {
+                        snapshot.hue_held_out_reason = held_out;
+                    }
+                    if ended_by_unplug {
+                        snapshot.usb_held_out_reason = Some(UsbHeldOutReason::UnpluggedLightsOff);
+                    } else if mode.kind != LightingModeKind::Off
+                        && snapshot.usb_held_out_reason
+                            == Some(UsbHeldOutReason::UnpluggedLightsOff)
+                    {
+                        // The launch's wait for Hue brought the mode back without the strip.
+                        snapshot.usb_held_out_reason = Some(UsbHeldOutReason::Unplugged);
+                    }
+                    // An older refusal is no news beside a choice that is still to come up.
+                    if kept || last_outcome.is_some() {
+                        snapshot.last_outcome = last_outcome;
+                    }
+                })
+            };
+            count_lights(self.app, publish)
         };
         info!(
             "[outputs] #{} {} — running {:?} on {:?}",

@@ -69,6 +69,9 @@ export interface TrayTexts {
   /** The status line and the tooltip while a test picture has the lights, in the mode's place. */
   statusPicture: string;
   tooltipPicture: string;
+  /** The status line while a mode runs with more than one light switched on, in place of the page's:
+   *  `{{mode}}`, `{{lit}}`, `{{total}}`. */
+  statusLights: string;
   /** The one on/off line, by what a press does. */
   turnOff: string;
   turnOn: string;

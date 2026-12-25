@@ -26,6 +26,8 @@ export default {
     picture: "● Test picture",
     running: "● {{mode}} · {{outputs}}",
     runningNoOutputs: "● {{mode}}",
+    /** With several lights switched on, in place of their names. */
+    runningLights: "● {{mode}} · {{lit}} of {{total}} lights",
   },
   hint: {
     title: "LumaSync is still running",

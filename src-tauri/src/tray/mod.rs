@@ -196,6 +196,8 @@ impl Desk {
             level: mode.level,
             ..LightingModeConfig::default()
         };
+        self.facts.lights_on = snapshot.lights_on;
+        self.facts.lights_lit = snapshot.lights_lit;
         self.facts.phase = snapshot.phase;
     }
 }
@@ -356,6 +358,8 @@ fn first_facts(saved: Option<&PersistedShellState>) -> TrayFacts {
             .and_then(|kept| serde_json::from_value(kept.get("scenes")?.clone()).ok())
             .unwrap_or_default(),
         running: LightingModeConfig::default(),
+        lights_on: 0,
+        lights_lit: 0,
         phase: LightingPhase::Idle,
         brightness: saved.map_or(1.0, PersistedShellState::lighting_brightness),
         smoothing: saved

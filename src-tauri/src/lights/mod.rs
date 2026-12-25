@@ -23,7 +23,7 @@ mod tests;
 
 pub use commands::{blink_light, forget_light, retry_light, update_light};
 pub use list::{
-    get_lights, note_changed, note_hue_health, note_lighting, note_saved,
-    LightsState,
+    count_lights, get_lights, note_changed, note_hue_health, note_lighting, note_saved,
+    LightCounts, LightsState,
 };
 pub(crate) use saved::{address, Device};

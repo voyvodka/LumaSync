@@ -87,6 +87,8 @@ function snapshot(overrides: Partial<LightingRuntimeSnapshot> = {}): LightingRun
     activeTargets: [],
     selectedTargets: ["usb"],
     missingTargets: [],
+    lightsOn: 0,
+    lightsLit: 0,
     phase: "idle",
     requestId: null,
     hueHeldOutReason: null,

@@ -212,6 +212,55 @@ fn a_solid_lights_the_modes_strip_alone() {
     assert_eq!(says(&rig), ["desk: lit", "shelf: ready"]);
 }
 
+/// For the tray, and for a window that does not have the list.
+#[test]
+fn the_lighting_snapshot_counts_the_lights_that_are_on_and_those_that_are_lit() {
+    let mut off = strip("spare", "COM-C");
+    off["enabled"] = json!(false);
+    let mut bare = strip("wall", "");
+    bare["transport"] = Value::Null;
+    let (rig, ports) = rig_with(json!([
+        strip("desk", TEST_PORT),
+        strip("shelf", SECOND),
+        off,
+        bare
+    ]));
+    let counted = || {
+        let shown = rig.state().snapshot.read();
+        (shown.lights_on, shown.lights_lit)
+    };
+    // With the answer, not a moment after it.
+    choose(&rig, LightingModeKind::Solid);
+    assert_eq!(counted(), (2, 1));
+    choose(&rig, LightingModeKind::Ambilight);
+    assert_eq!(counted(), (2, 2));
+
+    // By itself, with no turn at the lights to say so.
+    ports.dead.lock().unwrap().insert(SECOND.to_string());
+    wait_until("the writes fail", || says(&rig)[1].contains("silent"));
+    note_changed(&rig.handle());
+    wait_until("the tray never heard of it", || counted() == (2, 1));
+    ports.dead.lock().unwrap().clear();
+    wait_until("the writes land", || says(&rig)[1].contains("lit"));
+    note_changed(&rig.handle());
+    wait_until("nor that it came back", || counted() == (2, 2));
+
+    choose(&rig, LightingModeKind::Off);
+    assert_eq!(counted(), (2, 0));
+    let request = ApplyOutputsRequest {
+        lights: Some([("shelf".to_string(), false), ("hue".to_string(), true)].into()),
+        mode: None,
+        targets: None,
+        origin: LightingOrigin::User,
+        scene: None,
+    };
+    let answer = block_on(apply_outputs_with(&rig.handle(), request)).unwrap();
+    assert_eq!(
+        (answer.snapshot.lights_on, answer.snapshot.lights_lit),
+        (2, 0)
+    );
+}
+
 /// Its port stays listed and open: only the writes say so.
 #[test]
 fn a_strip_whose_frames_stop_arriving_is_not_called_lit() {

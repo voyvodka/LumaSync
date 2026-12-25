@@ -27,6 +27,7 @@ const tray: Catalogue<typeof enTray> = {
     picture: "● Test resmi",
     running: "● {{mode}} · {{outputs}}",
     runningNoOutputs: "● {{mode}}",
+    runningLights: "● {{mode}} · {{lit}}/{{total}} ışık",
   },
   hint: {
     title: "LumaSync çalışmaya devam ediyor",

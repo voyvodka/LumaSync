@@ -17,6 +17,7 @@ export function trayTexts(t: TFunction): TrayTexts {
     openSettings: t("tray:openSettings"),
     statusOff: t("tray:status.off"),
     statusPicture: t("tray:status.picture"),
+    statusLights: t("tray:status.runningLights", unfilled),
     turnOff: t("tray:turnOff"),
     turnOn: t("tray:turnOn"),
     ambilight: t("tray:ambilight"),

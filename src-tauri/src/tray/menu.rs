@@ -173,6 +173,9 @@ pub(super) struct TrayFacts {
     pub(super) scenes: Vec<TrayScene>,
     /// What runs, or what a picture interrupted: the kind, its payload and a scene's own level.
     pub(super) running: LightingModeConfig,
+    /// How many lights are switched on, and how many of them are lit.
+    pub(super) lights_on: u32,
+    pub(super) lights_lit: u32,
     pub(super) phase: LightingPhase,
     /// The user's.
     pub(super) brightness: f32,
@@ -244,17 +247,46 @@ impl TrayFacts {
         active_scene(scenes, &self.running, self.smoothing)
     }
 
-    /// The mode's name alone: what stands in its brackets is for choosing it.
+    /// The mode's name alone: what stands in its brackets is for choosing it. `None` for Off.
+    fn running_name(&self) -> Option<&str> {
+        let texts = &self.texts;
+        Some(match self.running.kind {
+            LightingModeKind::Off => return None,
+            LightingModeKind::Ambilight => &texts.ambilight,
+            LightingModeKind::Solid => &texts.solid_color,
+            LightingModeKind::Effect => &texts.effect,
+        })
+    }
+
+    /// The page names the lights of a mode, which is as much as there is to say of one. Of several, how many
+    /// are lit is what is worth a look: the menu is opened with the window closed.
+    fn status(&self) -> String {
+        let texts = &self.texts;
+        if self.picture_plays() {
+            return texts.status_picture.clone();
+        }
+        match (self.running_name(), &self.status) {
+            (Some(mode), _) if self.lights_on > 1 => [
+                ("mode", mode.to_string()),
+                ("lit", self.lights_lit.to_string()),
+                ("total", self.lights_on.to_string()),
+            ]
+            .iter()
+            .fold(texts.status_lights.clone(), |line, (key, value)| {
+                fill(&line, key, value)
+            }),
+            (_, Some(status)) => status.clone(),
+            (_, None) => texts.status_off.clone(),
+        }
+    }
+
     fn tooltip(&self, percent: u8) -> String {
         let texts = &self.texts;
         if self.picture_plays() {
             return texts.tooltip_picture.clone();
         }
-        let mode = match self.running.kind {
-            LightingModeKind::Off => return texts.tooltip_off.clone(),
-            LightingModeKind::Ambilight => &texts.ambilight,
-            LightingModeKind::Solid => &texts.solid_color,
-            LightingModeKind::Effect => &texts.effect,
+        let Some(mode) = self.running_name() else {
+            return texts.tooltip_off.clone();
         };
         let percent = percent.to_string();
         fill(&fill(&texts.tooltip, "mode", mode), "percent", &percent)
@@ -267,14 +299,9 @@ impl TrayFacts {
         // While a picture has the lights no mode and no scene is what they show, as in the windows. A press
         // on the interrupted one brings it back.
         let pictured = self.picture_plays();
-        let status = match &self.status {
-            _ if pictured => &texts.status_picture,
-            Some(status) => status,
-            None => &texts.status_off,
-        };
         let mut lines = BTreeMap::from([
             (Slot::Open, Line::plain(&texts.open_settings)),
-            (Slot::Status, Line::plain(status).enabled(false)),
+            (Slot::Status, Line::plain(&self.status()).enabled(false)),
             (
                 Slot::Power,
                 match power {

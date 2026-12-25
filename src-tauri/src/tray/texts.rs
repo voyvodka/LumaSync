@@ -17,6 +17,7 @@ pub struct TrayTexts {
     pub open_settings: String,
     pub status_off: String,
     pub status_picture: String,
+    pub status_lights: String,
     pub turn_off: String,
     pub turn_on: String,
     pub ambilight: String,
