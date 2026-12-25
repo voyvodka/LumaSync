@@ -125,7 +125,6 @@ export interface LightingModeOrchestrator {
   /** The strip is out of the lights through no choice of the user's; the reason picks the copy. */
   usbHeldOutNotice: StripLossReason | null;
   /** The same as the snapshot says it, which holds until a choice or a connect. */
-  usbHeldOutReason: UsbHeldOutReason | null;
   /** A strip or WLED device came back by itself while `usb` is off in the outputs. */
   stripOffNotice: boolean;
   /** The last apply found the bound WLED device's LED count and the layout's apart. */
@@ -535,7 +534,6 @@ export function useLightingModeOrchestrator({
     hueNotStartedNotice,
     usbLeftOutNotice: usbLeftOutNotice !== null,
     usbHeldOutNotice,
-    usbHeldOutReason: usbHeldOutReason ?? null,
     stripOffNotice: stripOffNotice !== null,
     wledLengthMismatchNotice,
     hueHeldOutReason,

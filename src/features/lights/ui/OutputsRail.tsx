@@ -8,6 +8,7 @@ import { PREVIEW_OPEN_FAILURE_COPY, type PreviewOpenFailure } from "@/features/p
 import { RoomAwareIndicator } from "@/features/room-map/ui/RoomAwareIndicator";
 import type { RoomAwareStatus } from "@/features/room-map/model/roomAware";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
+import { LIGHT_STATE } from "@/shared/contracts/lights";
 import { LIGHTING_MODE_KIND, type LightingModeKind } from "@/shared/contracts/mode";
 import { lowerFirst } from "@/shared/lib/lowerFirst";
 import { Callout } from "@/shared/ui/Callout/Callout";
@@ -16,8 +17,8 @@ import { IconPlus } from "@/shared/ui/icons";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { TickWord } from "@/shared/ui/TickWord/TickWord";
 import { Toggle } from "@/shared/ui/Toggle/Toggle";
-import { LIGHT_STATE } from "../model/lightState";
-import { canLight, isSetUp, lightName, lightStateView, lightSwitch, targetsAfterToggle, type Light, type LightSwitch } from "../model/lights";
+import { needsLeds } from "../model/lightState";
+import { canLight, lightName, lightSwitch, targetsAfterToggle, type Light, type LightSwitch } from "../model/lights";
 import { FollowedScreen, hasScreenChoice } from "./FollowedScreen";
 import { LiveStats } from "./LiveStats";
 import styles from "./OutputsRail.module.css";
@@ -46,7 +47,7 @@ interface OutputRowProps {
 
 function OutputRow({ light, control, busy, onToggle, onOpen, children }: OutputRowProps) {
   const { t } = useTranslation();
-  const { tone } = lightStateView(light);
+  const { tone } = light;
   const leadsOn = tone === "fault" && onOpen !== undefined;
   const focus = useKeptFocus<HTMLLIElement>(`${leadsOn}:${control !== null}`);
   return (
@@ -55,7 +56,7 @@ function OutputRow({ light, control, busy, onToggle, onOpen, children }: OutputR
         <button
           type="button"
           className={styles.open}
-          title={t(light.state === LIGHT_STATE.NO_LEDS ? "shell:notices.actions.ledSetup" : "settings:nav.sections.devices")}
+          title={t(needsLeds(light) ? "shell:notices.actions.ledSetup" : "settings:nav.sections.devices")}
           onClick={onOpen}
           data-testid={`output-open-${light.id}`}
         >
@@ -80,19 +81,13 @@ function OutputRow({ light, control, busy, onToggle, onOpen, children }: OutputR
   );
 }
 
-/** What it is connected as, in the device's own words: a WLED address, or the USB product the OS reported. */
-function deviceOf({ sink }: Light): string | null {
-  if (sink === null) return null;
-  return sink.transport === "wled" ? sink.id : (sink.product ?? null);
-}
-
 /**
  * The full window's one place that says how the lights are: a row per light the user has, how it is in a
  * word, a switch to leave it out. One in trouble opens its page instead. Lights are added on Devices;
  * the followed screen and the preview are at its foot.
  */
 export function OutputsRail({
-  lights: everyLight,
+  lights,
   outputTargets,
   mode,
   roomAware,
@@ -103,7 +98,6 @@ export function OutputsRail({
 }: OutputsRailProps) {
   const { t, i18n } = useTranslation();
   const [previewFailure, setPreviewFailure] = useState<PreviewOpenFailure | null>(null);
-  const lights = everyLight.filter(isSetUp);
   const captured = useCapturedDisplays();
   const showNerdStats = usePreference("showNerdStats");
   const ambilight = mode === LIGHTING_MODE_KIND.AMBILIGHT;
@@ -113,11 +107,11 @@ export function OutputsRail({
   const rated = showNerdStats && !(ambilight && screen) ? lights.find((light) => light.state === LIGHT_STATE.LIT)?.id : undefined;
 
   const row = (light: Light) => {
-    const view = lightStateView(light);
-    const word = t(view.word);
+    const word = t(light.word);
     const inline = lowerFirst(word, i18n?.language);
-    const device = deviceOf(light);
-    const detail = device ?? (light.sink === null ? null : t("lights:dock.rows.usbType"));
+    const { device } = light;
+    // A cable the OS did not name; with none, there is nothing to say of it.
+    const detail = device ?? (light.kind === "usb" && canLight(light) ? t("lights:dock.rows.usbType") : null);
     const what = light.kind === "hue" ? t("hue:page.title") : light.leds === null ? null : t("lights:dock.rows.leds", { count: light.leds });
     return (
       <>
@@ -128,7 +122,7 @@ export function OutputsRail({
             {/* Device-supplied, so uppercased by English rules ("SERİAL" under lang="tr" otherwise). */}
             {detail === null ? null : <em lang={device === null ? undefined : "en"}> {detail}</em>}
           </span>
-          <TickWord id={light.state} className={styles.sub}>
+          <TickWord id={light.word} className={styles.sub}>
             {canLight(light) && what !== null ? (
               <Trans
                 i18nKey="lights:dock.rows.sub"

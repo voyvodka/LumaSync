@@ -1,153 +1,124 @@
-import type { LocalSink } from "@/features/device/localSink";
 import type { TranslationKey } from "@/features/i18n/catalogue";
-import type { HueProbeVerdict } from "@/features/hue/state/useHueBridgeReachability";
-import { HUE_LEFT_OUT_REASON, type HueLeftOutReason } from "@/shared/contracts/lighting";
-
-/**
- * How one light is, whatever drives it. Every surface that says it — the lights bar, Outputs and the
- * light's own page — takes its word from `LIGHT_STATE_VIEW`; the reasoning is in
- * docs/architecture/ui-and-shell.md, "One word for how a light is".
- */
-export const LIGHT_STATE = {
-  LIT: "lit",
-  READY: "ready",
-  OFF: "off",
-  CHECKING: "checking",
-  CONNECTING: "connecting",
-  WAITING: "waiting",
-  NOT_CONNECTED: "notConnected",
-  OPEN_FAILED: "openFailed",
-  NO_LEDS: "noLeds",
-  UNREACHABLE: "unreachable",
-  REPAIR: "repair",
-  NO_AREA: "noArea",
-  NO_LIGHTS: "noLights",
-  USED_ELSEWHERE: "usedElsewhere",
-  STREAM_STOPPED: "streamStopped",
-  /** Never added: nothing is wrong, there is nothing there yet. */
-  NOT_SET_UP: "notSetUp",
-} as const;
-
-export type LightState = (typeof LIGHT_STATE)[keyof typeof LIGHT_STATE];
+import {
+  LIGHT_BRAND,
+  LIGHT_REASON,
+  LIGHT_STATE,
+  type LightReason,
+  type LightRow,
+  type LightState,
+} from "@/shared/contracts/lights";
 
 /** `lit` gets light, `rest` could or was switched off, `wait` settles by itself, `fault` needs the user. */
 export type LightTone = "lit" | "rest" | "wait" | "fault";
 
-export interface LightStateView {
+export interface LightView {
   word: TranslationKey;
   tone: LightTone;
 }
 
-/** One row per state: a new one fails to compile until it has a word. */
-export const LIGHT_STATE_VIEW = {
+/**
+ * The words for how a light is. Rust works the state out (docs/architecture/contracts-and-state.md,
+ * "The list of lights"); every surface that says it takes its word from here, the light's own page
+ * too. The reasoning is in docs/architecture/ui-and-shell.md, "One word for how a light is".
+ */
+export const LIGHT_VIEW = {
   lit: { word: "lights:state.lit", tone: "lit" },
   ready: { word: "lights:state.ready", tone: "rest" },
   off: { word: "lights:state.off", tone: "rest" },
-  checking: { word: "lights:state.checking", tone: "wait" },
   connecting: { word: "lights:state.connecting", tone: "wait" },
   waiting: { word: "lights:state.waiting", tone: "wait" },
   notConnected: { word: "lights:state.notConnected", tone: "fault" },
   openFailed: { word: "lights:state.openFailed", tone: "fault" },
+  noController: { word: "lights:state.noController", tone: "fault" },
   noLeds: { word: "lights:state.noLeds", tone: "fault" },
   unreachable: { word: "lights:state.unreachable", tone: "fault" },
   repair: { word: "lights:state.repair", tone: "fault" },
-  noArea: { word: "lights:state.noArea", tone: "fault" },
   noLights: { word: "lights:state.noLights", tone: "fault" },
   usedElsewhere: { word: "lights:state.usedElsewhere", tone: "fault" },
+  needsUpdate: { word: "lights:state.needsUpdate", tone: "fault" },
+  stopped: { word: "lights:state.stopped", tone: "fault" },
   streamStopped: { word: "lights:state.streamStopped", tone: "fault" },
-  notSetUp: { word: "lights:state.notSetUp", tone: "rest" },
-} as const satisfies Record<LightState, LightStateView>;
+} as const satisfies Record<string, LightView>;
 
-/** What is known of one strip, on USB or WLED. */
-export interface StripFacts {
-  /** The saved state and the connected outputs have been read; before that nothing is known. */
-  settled: boolean;
-  /** A strip or WLED device was ever added. */
-  known: boolean;
-  /** The output it is connected on, or `null`. */
-  sink: LocalSink | null;
-  /** What the launch makes of a saved WLED device it has not bound: still trying, or refused. */
-  restoring: "trying" | "failed" | null;
-  /** Its port is there and would not open. */
-  refused: boolean;
-  /** What is sent to it now does not arrive. */
-  failing: boolean;
-  /** It has a layout to light. */
-  laidOut: boolean;
-  /** Among the chosen outputs. */
-  on: boolean;
-  /** On to the user, and out of the session through no choice of theirs. */
-  missing: boolean;
-  /** The running mode drives it. */
-  driven: boolean;
+/** One row per state: a new one fails to compile until it has a word. A blocked light has its reason's. */
+const STATE_VIEW = {
+  [LIGHT_STATE.OFF]: LIGHT_VIEW.off,
+  [LIGHT_STATE.READY]: LIGHT_VIEW.ready,
+  [LIGHT_STATE.OPENING]: LIGHT_VIEW.connecting,
+  [LIGHT_STATE.LIT]: LIGHT_VIEW.lit,
+  [LIGHT_STATE.SILENT]: LIGHT_VIEW.unreachable,
+  [LIGHT_STATE.UNPLUGGED]: LIGHT_VIEW.notConnected,
+  [LIGHT_STATE.TAKEN]: LIGHT_VIEW.usedElsewhere,
+} as const satisfies Record<Exclude<LightState, "blocked">, LightView>;
+
+const REASON_VIEW = {
+  [LIGHT_REASON.NO_ANSWER]: LIGHT_VIEW.unreachable,
+  [LIGHT_REASON.PORT_IN_USE]: LIGHT_VIEW.openFailed,
+  [LIGHT_REASON.PORT_REFUSED]: LIGHT_VIEW.openFailed,
+  [LIGHT_REASON.PERMISSION_DENIED]: LIGHT_VIEW.openFailed,
+  [LIGHT_REASON.REPLUG]: LIGHT_VIEW.openFailed,
+  [LIGHT_REASON.NO_DEVICE]: LIGHT_VIEW.noController,
+  [LIGHT_REASON.SET_ZONE_COUNT]: LIGHT_VIEW.noLeds,
+  [LIGHT_REASON.NEEDS_PAIRING]: LIGHT_VIEW.repair,
+  [LIGHT_REASON.NO_LIGHTS]: LIGHT_VIEW.noLights,
+  [LIGHT_REASON.HELD]: LIGHT_VIEW.usedElsewhere,
+  [LIGHT_REASON.OTHER_APP]: LIGHT_VIEW.usedElsewhere,
+  [LIGHT_REASON.NEWER_VERSION]: LIGHT_VIEW.needsUpdate,
+  [LIGHT_REASON.FAULT]: LIGHT_VIEW.stopped,
+} as const satisfies Record<LightReason, LightView>;
+
+type Standing = Pick<LightRow, "brand" | "on" | "state" | "reason">;
+
+/** On to the user, and let go of for this session: a switch that says on beside "Off" would be a riddle. */
+export function isLetGo({ on, state }: Pick<Standing, "on" | "state">): boolean {
+  return on && state === LIGHT_STATE.OFF;
 }
 
-export function stripLightState(facts: StripFacts): LightState {
-  if (!facts.settled) return LIGHT_STATE.CHECKING;
-  if (facts.sink === null) {
-    if (facts.refused) return LIGHT_STATE.OPEN_FAILED;
-    if (facts.restoring === "trying") return LIGHT_STATE.CONNECTING;
-    if (facts.restoring === "failed") return LIGHT_STATE.UNREACHABLE;
-    return facts.known ? LIGHT_STATE.NOT_CONNECTED : LIGHT_STATE.NOT_SET_UP;
+export function lightViewOf(light: Standing): LightView {
+  const { brand, state, reason } = light;
+  if (isLetGo(light)) return LIGHT_VIEW.notConnected;
+  const hue = brand === LIGHT_BRAND.HUE;
+  if (state === LIGHT_STATE.BLOCKED) {
+    if (reason === null) return LIGHT_VIEW.stopped;
+    return hue && reason === LIGHT_REASON.FAULT ? LIGHT_VIEW.streamStopped : REASON_VIEW[reason];
   }
-  if (facts.failing || (facts.sink.transport === "wled" && facts.sink.reachable === false)) return LIGHT_STATE.UNREACHABLE;
-  if (!facts.laidOut) return LIGHT_STATE.NO_LEDS;
-  if (facts.driven) return LIGHT_STATE.LIT;
-  return facts.on || facts.missing ? LIGHT_STATE.READY : LIGHT_STATE.OFF;
+  // The launch waits for the bridge to let go of an earlier session.
+  if (state === LIGHT_STATE.OPENING && reason === LIGHT_REASON.HELD) return LIGHT_VIEW.waiting;
+  // A stream that dropped is being got back, which can take hours: it is on its way, not lost.
+  if (hue && state === LIGHT_STATE.SILENT && reason === null) return LIGHT_VIEW.connecting;
+  return STATE_VIEW[state];
 }
 
-/** Why a mode goes on without Hue, as the state that leaves it in. */
-export const HUE_LEFT_OUT_STATE = {
-  [HUE_LEFT_OUT_REASON.UNREACHABLE]: LIGHT_STATE.UNREACHABLE,
-  [HUE_LEFT_OUT_REASON.AUTH]: LIGHT_STATE.REPAIR,
-  [HUE_LEFT_OUT_REASON.CONFIG]: LIGHT_STATE.NO_AREA,
-  [HUE_LEFT_OUT_REASON.BUSY]: LIGHT_STATE.WAITING,
-  [HUE_LEFT_OUT_REASON.BUSY_GAVE_UP]: LIGHT_STATE.USED_ELSEWHERE,
-  [HUE_LEFT_OUT_REASON.IN_USE]: LIGHT_STATE.USED_ELSEWHERE,
-  [HUE_LEFT_OUT_REASON.NO_LIGHTS]: LIGHT_STATE.NO_LIGHTS,
-} as const satisfies Record<HueLeftOutReason, LightState>;
-
-/** What is known of one Hue area on a paired bridge. */
-export interface HueFacts {
-  settled: boolean;
-  /** A bridge and its key are saved. */
-  paired: boolean;
-  /** An area is saved too, so a stream can be asked for. */
-  configured: boolean;
-  /** The last probe found the bridge, or a stream proves it. */
-  reachable: boolean;
-  /** `null` until a probe has completed. */
-  verdict: HueProbeVerdict | null;
-  on: boolean;
-  /** On to the user, and out of the session through no choice of theirs. */
-  missing: boolean;
-  streaming: boolean;
-  /** The app owns the session and Rust is trying to get it back. */
-  reconnecting: boolean;
-  streamFailed: boolean;
-  /** The stream ended because another app took the area. */
-  takenOver: boolean;
-  /** The launch waits for the bridge to let go of an earlier session. */
-  waiting: boolean;
-  /** Why the running mode goes on without it. */
-  leftOut: HueLeftOutReason | null;
+/** Nobody has said how many LEDs it has: LED Setup is where it is put right. */
+export function needsLeds({ reason }: Pick<Standing, "reason">): boolean {
+  return reason === LIGHT_REASON.SET_ZONE_COUNT;
 }
 
-export function hueLightState(facts: HueFacts): LightState {
-  if (!facts.settled) return LIGHT_STATE.CHECKING;
-  // What runs says more than what is saved.
-  if (facts.reconnecting) return LIGHT_STATE.CONNECTING;
-  if (facts.streaming) return LIGHT_STATE.LIT;
-  if (facts.waiting) return LIGHT_STATE.WAITING;
-  if (!facts.paired) return LIGHT_STATE.NOT_SET_UP;
-  if (!facts.configured) return LIGHT_STATE.NO_AREA;
-  if (facts.verdict === "credentialRejected") return LIGHT_STATE.REPAIR;
-  // The reason holds until the next choice. A bridge that answers again has outlived that one: Hue
-  // can be switched on, and is not until the user does.
-  if (facts.leftOut !== null && !(facts.leftOut === HUE_LEFT_OUT_REASON.UNREACHABLE && facts.reachable)) {
-    return HUE_LEFT_OUT_STATE[facts.leftOut];
-  }
-  if (!facts.reachable) return facts.verdict === null ? LIGHT_STATE.CHECKING : LIGHT_STATE.UNREACHABLE;
-  if (facts.streamFailed) return facts.takenOver ? LIGHT_STATE.USED_ELSEWHERE : LIGHT_STATE.STREAM_STOPPED;
-  return facts.on || facts.missing ? LIGHT_STATE.READY : LIGHT_STATE.OFF;
+/** It is connected and only waits for a mode, or for its LEDs to be set up. */
+export function isThere({ state, reason }: Pick<Standing, "state" | "reason">): boolean {
+  return state === LIGHT_STATE.LIT || state === LIGHT_STATE.READY || reason === LIGHT_REASON.SET_ZONE_COUNT;
+}
+
+const REASON_WHY = {
+  [LIGHT_REASON.NO_ANSWER]: "lights:why.noAnswer",
+  [LIGHT_REASON.PORT_IN_USE]: "lights:why.portInUse",
+  [LIGHT_REASON.PORT_REFUSED]: "lights:why.portRefused",
+  [LIGHT_REASON.PERMISSION_DENIED]: "lights:why.permissionDenied",
+  [LIGHT_REASON.REPLUG]: "lights:why.replug",
+  [LIGHT_REASON.NO_DEVICE]: "lights:why.noDevice",
+  [LIGHT_REASON.NEWER_VERSION]: "lights:why.newerVersion",
+  [LIGHT_REASON.FAULT]: "lights:why.fault",
+  // The Layout row beside it says so, with the way there.
+  [LIGHT_REASON.SET_ZONE_COUNT]: null,
+  // Hue's own page has these, and the way out of each.
+  [LIGHT_REASON.NEEDS_PAIRING]: null,
+  [LIGHT_REASON.NO_LIGHTS]: null,
+  [LIGHT_REASON.HELD]: null,
+  [LIGHT_REASON.OTHER_APP]: null,
+} as const satisfies Record<LightReason, TranslationKey | null>;
+
+/** One sentence more, for the light's own page: why it is not lit, and what to do. */
+export function lightWhyOf({ state, reason }: Pick<Standing, "state" | "reason">): TranslationKey | null {
+  if (reason !== null) return REASON_WHY[reason];
+  return state === LIGHT_STATE.SILENT ? "lights:why.silent" : null;
 }

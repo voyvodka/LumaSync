@@ -23,8 +23,8 @@ import { hasSerialLinkBudget, type RuntimeHealth } from "@/shared/contracts/tele
 import { rgbToHex } from "@/shared/lib/color";
 import { shallowEqual } from "@/shared/lib/store";
 import { ModeStage } from "@/features/mode/ui/ModeStage";
-import { LIGHT_STATE } from "../model/lightState";
-import { lightName, lightStateView, lightToFix, type Light } from "../model/lights";
+import { needsLeds } from "../model/lightState";
+import { lightName, lightToFix, type Light } from "../model/lights";
 import { useStageChange } from "../state/useStageChange";
 import { OutputsRail } from "./OutputsRail";
 import { useTvAnchor } from "./useTvAnchor";
@@ -98,7 +98,7 @@ export function LightsPage({
   const nonOffLocked = calibrationLocked || availability !== "ready";
   const fix = availability === "none" ? lightToFix(lights) : null;
   // Nothing lights until a chosen strip has its layout, so that is the one step the stage offers.
-  const unlaid = calibrationLocked && availability !== "none" ? lights.find(({ state }) => state === LIGHT_STATE.NO_LEDS) : undefined;
+  const unlaid = calibrationLocked && availability !== "none" ? lights.find(needsLeds) : undefined;
   const normalized = normalizeLightingModeConfig(mode);
   const kind = normalized.kind;
   const solid = normalized.solid ?? DEFAULT_SOLID_COLOR;
@@ -162,7 +162,7 @@ export function LightsPage({
             onAddLight={availability === "none" ? onAddOutput : undefined}
             onSetUpLeds={unlaid && onOpenLight ? () => onOpenLight(unlaid) : undefined}
             trouble={
-              fix && onOpenLight ? { name: lightName(fix, t), word: t(lightStateView(fix).word), onOpen: () => onOpenLight(fix) } : undefined
+              fix && onOpenLight ? { name: lightName(fix, t), word: t(fix.word), onOpen: () => onOpenLight(fix) } : undefined
             }
           />
         </div>

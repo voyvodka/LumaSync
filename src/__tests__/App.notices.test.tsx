@@ -4,7 +4,7 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { env, hueStream, loadShellStateMock, nextApplyRuns, PAIRED, publish, resetAppHarness } from "./support/appHarness";
+import { env, hueStream, loadShellStateMock, nextApplyRuns, PAIRED, publish, resetAppHarness, syncLights } from "./support/appHarness";
 
 // Every App.*.test.tsx registers the same mocks; see ./support/appHarness.tsx.
 vi.mock("react-i18next", async () => (await import("./support/appHarness")).mockReactI18next);
@@ -53,6 +53,8 @@ it("says a Hue whose running stream has failed on the pages without the lights",
   act(() => screen.getByTestId("section-tab-system").click());
   await waitFor(() => expect(screen.getByTestId("active-section")).toHaveTextContent("system"));
 
+  env.hueWay = "repair";
+  syncLights();
   act(() => void publishHealth({ ...hueStream("Failed"), bridge: { verdict: "credentialRejected" } }));
   const notice = await screen.findByTestId("light-fault-notice", {}, { timeout: 3000 });
   expect(notice).toHaveAttribute("data-light", "hue");

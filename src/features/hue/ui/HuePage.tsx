@@ -23,6 +23,7 @@ import { HUE_ONBOARDING_TRANSPORT_CODES } from "@/features/hue/model/onboardingS
 import type { HueBridgeSummary } from "@/features/hue/hueOnboardingApi";
 import type { UseHueOnboardingResult } from "@/features/hue/useHueOnboarding";
 import { HueChannels } from "@/features/hue/ui/HueChannels";
+import { LIGHT_VIEW, type LightView } from "@/features/lights/model/lightState";
 import { cx } from "@/shared/lib/cx";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RevealList } from "@/shared/ui/Reveal/RevealList";
@@ -64,6 +65,8 @@ export interface HuePageProps {
   lightingOff: boolean;
   /** Why the running mode goes on without Hue, if it does. */
   leftOutReason: HueLeftOutReason | null;
+  /** How Lights says the area is. */
+  light?: LightView | null;
   /** The colour correction, which drives Hue as it drives the strips. */
   colorRow?: ReactNode;
   /** What Off does to the Hue lights; `null` until the saved value is read. */
@@ -88,6 +91,7 @@ export function HuePage({
   onRestartHue,
   lightingOff,
   leftOutReason,
+  light = null,
   colorRow,
   offBehavior = null,
   onOffBehaviorChange,
@@ -186,6 +190,7 @@ export function HuePage({
     isRestarting,
     lightingOff,
     leftOutReason,
+    light,
     areaChoice,
     forget: () => void forget(),
     forgetConfirm:
@@ -244,6 +249,7 @@ export function HuePage({
   } else if (selectedBridge && view) {
     const primary = view.primary === null ? null : (resolveActions([view.primary], ctx)[0] ?? null);
     const change = view.area === "change" ? HUE_ACTIONS.changeArea(ctx) : null;
+    const word = typeof view.word === "function" ? view.word(ctx) : view.word;
     const showsArea = view.area === "change" || (view.area === "show" && selectedArea !== null);
     body = (
       <>
@@ -252,8 +258,9 @@ export function HuePage({
             <HueBridgeRow
               stateKey={state ?? "none"}
               address={selectedBridge.ip}
-          word={t(typeof view.word === "function" ? view.word(ctx) : view.word)}
-          tone={view.tone}
+          word={t(word)}
+          // Switched off, it is not waiting to run.
+          tone={word === LIGHT_VIEW.off.word ? "idle" : view.tone}
           note={view.note?.(ctx) ?? null}
           primary={primary?.id === "changeArea" ? null : primary}
           secondary={resolveActions(view.secondary, ctx)}

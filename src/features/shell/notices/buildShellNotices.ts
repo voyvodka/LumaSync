@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 
-import { HUE_LEFT_OUT_STATE, LIGHT_STATE, type LightState } from "@/features/lights/model/lightState";
-import { lightName, lightStateView, lightToFix, savedStripId, type Light } from "@/features/lights/model/lights";
+import { LIGHT_VIEW, needsLeds } from "@/features/lights/model/lightState";
+import { lightName, lightToFix, savedStripId, type Light } from "@/features/lights/model/lights";
 import type { LocalSink } from "@/features/device/localSink";
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import { USB_HELD_OUT_REASON, type BootHueRetryState } from "@/shared/contracts/lightingRuntime";
@@ -26,6 +26,7 @@ import {
 import { CAPTURE_DISPLAY_STATE, type CaptureDisplayState, type DisplayId } from "@/shared/contracts/display";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import { HUE_LEFT_OUT_REASON, type HueLeftOutReason } from "@/shared/contracts/lighting";
+import { LIGHT_REASON, LIGHT_STATE } from "@/shared/contracts/lights";
 import { PREVIEW_STATUS } from "@/shared/contracts/preview";
 import { SECTION_IDS, type SectionId, type UIMode } from "@/shared/contracts/shell";
 import { parseCommandError } from "@/shared/contracts/status";
@@ -290,7 +291,9 @@ export function buildShellNotices(
   const compact = input.uiMode === "compact";
   const localOutputLabel = localOutputName(input.localTransport, t);
   // Only a word that is there says it.
-  const says = (state: LightState) => input.lights.some((light) => light.state === state);
+  const hueInTrouble = input.lights.some((light) => light.kind === "hue" && light.tone === "fault");
+  const stripAway = input.lights.some((light) => light.target === "usb" && light.word === LIGHT_VIEW.notConnected.word);
+  const unlaid = input.lights.find(needsLeds);
   const devicesAction = (category?: DeviceCategory) => ({
     label: t("shell:notices.actions.devices"),
     onClick: () => handlers.openDevices(category),
@@ -303,7 +306,7 @@ export function buildShellNotices(
   };
 
   const lightAction = (light: Light): NoticeAction => ({
-    label: t(light.state === LIGHT_STATE.NO_LEDS ? "shell:notices.actions.ledSetup" : "shell:notices.actions.devices"),
+    label: t(needsLeds(light) ? "shell:notices.actions.ledSetup" : "shell:notices.actions.devices"),
     onClick: () => handlers.openLight(light),
     navigates: true,
   });
@@ -325,8 +328,11 @@ export function buildShellNotices(
   const permission =
     input.startFailure?.bucket === CAPTURE_FAILURE_BUCKET.PERMISSION ? input.startFailure : null;
   const startFailure = permission === null ? input.startFailure : null;
-  // A stopped worker sends nothing, so it also explains any failing output.
-  const outputFailing = input.workerStopped ? null : input.outputFailing;
+  const strips = input.lights.filter(({ target }) => target === "usb");
+  const unreached = strips.filter(({ state }) => state === LIGHT_STATE.SILENT);
+  // A stopped worker sends nothing, so it also explains any failing output. The code names no light: of
+  // several strips the one that is not reached has a line of its own, with its name.
+  const outputFailing = input.workerStopped || (strips.length > 1 && unreached.length > 0) ? null : input.outputFailing;
   // A start failure means no worker exists, so the two can never co-fire; the
   // start notice wins to keep that invariant obvious if one ever does.
   // A display that is not there has a line of its own.
@@ -563,7 +569,7 @@ export function buildShellNotices(
       dismissible: !waiting,
       source: input.hueLeftOut,
       testId: "hue-left-out-notice",
-      saidOn: opensDevices && says(HUE_LEFT_OUT_STATE[input.hueLeftOut]) ? NOTICE_SAID_ON.LIGHTS : undefined,
+      saidOn: opensDevices && hueInTrouble ? NOTICE_SAID_ON.LIGHTS : undefined,
       shownBy: NOTICE_VIEW.DEVICES_HUE,
       data: { "data-reason": input.hueLeftOut },
     });
@@ -613,7 +619,7 @@ export function buildShellNotices(
       dismissible: true,
       source: true,
       testId: "usb-left-out-notice",
-      saidOn: says(LIGHT_STATE.NOT_CONNECTED) ? NOTICE_SAID_ON.LIGHTS : undefined,
+      saidOn: stripAway ? NOTICE_SAID_ON.LIGHTS : undefined,
     });
   }
   // Only the give-up: the wait is the light's own "Waiting". Never co-fires with the left-out notice:
@@ -658,7 +664,7 @@ export function buildShellNotices(
       dismissible: true,
       source: input.usbHeldOut,
       testId: "usb-disconnect-notice",
-      saidOn: input.usbHeldOut === USB_HELD_OUT_REASON.UNPLUGGED && says(LIGHT_STATE.NOT_CONNECTED) ? NOTICE_SAID_ON.LIGHTS : undefined,
+      saidOn: input.usbHeldOut === USB_HELD_OUT_REASON.UNPLUGGED && stripAway ? NOTICE_SAID_ON.LIGHTS : undefined,
     });
   }
   if (input.stripOff) {
@@ -705,30 +711,30 @@ export function buildShellNotices(
   // A fault no choice or launch raised has no event: a key refused in the middle of a run stood on Lights
   // alone. While an event about this light is up, that one says more.
   const toldByEvent = (light: Light): boolean => {
+    if (input.workerStopped && light.reason === LIGHT_REASON.FAULT) return true;
     if (light.kind === "hue") {
       return input.hueLeftOut !== null || input.hueNotStarted !== null || input.hueBootRetry === "gaveUp";
     }
-    if (light.state === LIGHT_STATE.NO_LEDS) {
+    if (needsLeds(light)) {
       return input.ledSetupOpen || input.ledSetupNext !== null || input.onboardingStep === ONBOARDING_STEPS.LED_SETUP;
     }
-    if (light.state === LIGHT_STATE.UNREACHABLE && input.outputFailing !== null) return true;
+    if (outputFailing !== null && unreached.includes(light)) return true;
     return input.usbHeldOut !== null || input.usbLeftOut || startFailure?.bucket === CAPTURE_FAILURE_BUCKET.OUTPUT;
   };
   if (input.lightFaultsDue) {
     for (const light of input.lights) {
-      const { tone, word } = lightStateView(light);
-      if (tone !== "fault" || toldByEvent(light)) continue;
+      if (light.tone !== "fault" || toldByEvent(light)) continue;
       const strip = savedStripId(light);
       notices.push({
         id: lightFaultNoticeId(light.id),
         tier: NOTICE_TIER.WARNING,
         severity: NOTICE_SEVERITY.WARNING,
         kind: "condition",
-        message: t("lights:stage.trouble", { name: lightName(light, t), word: t(word) }),
+        message: t("lights:stage.trouble", { name: lightName(light, t), word: t(light.word) }),
         action: lightAction(light),
         // It can stand for good: a strip left at home.
         dismissible: true,
-        source: light.state,
+        source: light.word,
         testId: "light-fault-notice",
         saidOn: NOTICE_SAID_ON.LIGHTS,
         shownBy: light.kind === "hue" ? NOTICE_VIEW.DEVICES_HUE : strip === null ? undefined : stripNoticeView(strip),
@@ -752,7 +758,7 @@ export function buildShellNotices(
       message: input.hueProbeGaveUp
         ? t("shell:notices.messages.outputNoneStopped")
         : fix !== null
-          ? t("shell:notices.messages.outputNoneKnown", { name: lightName(fix, t), word: t(lightStateView(fix).word) })
+          ? t("shell:notices.messages.outputNoneKnown", { name: lightName(fix, t), word: t(fix.word) })
           : t("shell:notices.messages.outputNone"),
       // The stopped copy says the probe gave up, so checking again is the next step.
       action: offerRetry
@@ -770,7 +776,6 @@ export function buildShellNotices(
     });
   }
   if (calibrationShown) {
-    const unlaid = input.lights.find((light) => light.state === LIGHT_STATE.NO_LEDS);
     notices.push({
       id: SHELL_NOTICE_IDS.CALIBRATION_REQUIRED,
       tier: NOTICE_TIER.ERROR_CONDITION,
@@ -829,7 +834,7 @@ export function buildShellNotices(
       dismissible: true,
       source: ledSetupNext,
       testId: "led-setup-next-notice",
-      saidOn: says(LIGHT_STATE.NO_LEDS) ? NOTICE_SAID_ON.LIGHTS : undefined,
+      saidOn: unlaid !== undefined ? NOTICE_SAID_ON.LIGHTS : undefined,
     });
   }
 

@@ -202,12 +202,12 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     // The local-output registry: the main window follows it and lets a strip go.
     ("get_local_outputs", MAIN_ONLY),
     ("disconnect_serial_port", MAIN_ONLY),
-    // The lights by id, for the main window: each is granted with the page that first calls it.
-    ("get_lights", NO_WINDOW),
-    ("update_light", NO_WINDOW),
-    ("blink_light", NO_WINDOW),
-    ("retry_light", NO_WINDOW),
-    ("forget_light", NO_WINDOW),
+    // The lights by id: the main window's list, and what its pages do to one.
+    ("get_lights", MAIN_ONLY),
+    ("update_light", MAIN_ONLY),
+    ("blink_light", MAIN_ONLY),
+    ("retry_light", MAIN_ONLY),
+    ("forget_light", MAIN_ONLY),
 ];
 
 /// The commands a compromised overlay or popup page must never reach, named so
@@ -220,6 +220,7 @@ const MAIN_WINDOW_PRIVILEGES: &[&str] = &[
     "check_for_update",
     "replace_shell_state",
     "copy_background_image",
+    "forget_light",
 ];
 
 #[test]

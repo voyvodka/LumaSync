@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { __resetPreferencesForTests, __setPreferenceForTests } from "@/features/persistence/preferences";
 import type * as telemetry from "@/features/telemetry/hooks/useRuntimeTelemetry";
+import { hueLight, stripLight, type LightWay } from "@/test/lights";
 import { renderWithShellStores } from "@/test/shellProviders";
 
-import type { LightState } from "../../model/lightState";
 import { UNSAVED_STRIP_ID, type Light } from "../../model/lights";
 import { LightsBar, lightsBarHeightPx } from "../LightsBar";
 
@@ -25,18 +25,8 @@ vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: { load: () => Promise.resolve({}), save: () => Promise.resolve(), onSaved: () => () => {} },
 }));
 
-const strip = (state: LightState, on = true, id = "strip-1", name: string | null = null): Light => ({
-  id,
-  kind: "usb",
-  name,
-  state,
-  on,
-  target: "usb",
-  page: "strips",
-  sink: null,
-  leds: 164,
-});
-const hue = (state: LightState, on = true): Light => ({ id: "hue", kind: "hue", name: null, state, on, target: "hue", page: "hue", sink: null, leds: null });
+const strip = (way: LightWay, on = true, id = "strip-1", name: string | null = null): Light => stripLight(way, { on, id, name });
+const hue = (way: LightWay, on = true): Light => hueLight(way, { on });
 const bar = (lights: readonly Light[]) =>
   renderWithShellStores(<LightsBar />, { lights, lighting: { outputTargets: ["usb", "hue"], lightingMode: { kind: "ambilight" } } });
 
@@ -76,15 +66,15 @@ describe("LightsBar", () => {
   });
 
   it("gives a single light no switch: the power button is that", () => {
-    bar([strip("lit"), hue("notSetUp")]);
+    bar([strip("lit")]);
     expect(screen.queryByRole("switch")).toBeNull();
     expect(screen.queryByTestId("light-hue")).toBeNull();
   });
 
   it("is not there, and takes no height, without a light", () => {
-    bar([strip("notSetUp"), hue("notSetUp")]);
+    bar([]);
     expect(screen.queryByTestId("lights-bar")).toBeNull();
-    expect(lightsBarHeightPx([strip("notSetUp"), hue("notSetUp")])).toBe(0);
+    expect(lightsBarHeightPx([])).toBe(0);
     expect(lightsBarHeightPx([strip("notConnected")])).toBe(48);
   });
 
@@ -119,8 +109,8 @@ describe("LightsBar", () => {
     const line = screen.getByTestId("lights-bar-all");
     expect(line).toHaveTextContent("lights:light.huelights:bar.says(lights:state.connecting)");
     // The launch looks at all of them: no one of them is the news.
-    setLights([strip("checking", true, "tv"), strip("checking", false, "desk"), hue("checking")]);
-    expect(line).toHaveTextContent("lights:bar.count(3)lights:state.checking");
+    setLights([strip("connecting", true, "tv"), strip("connecting", false, "desk"), hue("connecting")]);
+    expect(line).toHaveTextContent("lights:bar.count(3)lights:state.connecting");
   });
 
   // It locks every mode while it is chosen: Hue could not be lit alone from here.
@@ -137,18 +127,11 @@ describe("LightsBar", () => {
 
   // Hue switched off, the strip forgotten: every press was refused, and nothing here turned Hue on.
   it("gives a single light found off its switch, which stays once it is used", () => {
-    const { lightingActions, setLights } = bar([strip("notSetUp"), hue("off", false)]);
+    const { lightingActions, setLights } = bar([hue("off", false)]);
     fireEvent.click(screen.getByRole("switch", { name: "lights:light.hue" }));
     expect(lightingActions.changeOutputTargets).toHaveBeenCalledWith(["usb", "hue"]);
-    setLights([strip("notSetUp"), hue("lit")]);
+    setLights([hue("lit")]);
     expect(screen.getByRole("switch", { name: "lights:light.hue" })).toBeChecked();
-  });
-
-  // The bar is there before the launch has said what is on.
-  it("gives a single light no switch for having been checked first", () => {
-    const { setLights } = bar([strip("checking", false), hue("notSetUp", false)]);
-    setLights([strip("lit"), hue("notSetUp", false)]);
-    expect(screen.queryByRole("switch")).toBeNull();
   });
 
   it("moves focus to what takes the place of a switch", () => {
@@ -161,7 +144,7 @@ describe("LightsBar", () => {
 
     // Not one the user is elsewhere from.
     act(() => screen.getByTestId("light-switch-hue").focus());
-    setLights([strip("notConnected"), hue("lit"), strip("notSetUp", false, "x")]);
+    setLights([strip("notConnected"), hue("lit"), strip("lit", true, "x")].slice(0, 2));
     expect(screen.getByTestId("light-open-strip-1")).not.toHaveFocus();
   });
 
