@@ -61,10 +61,17 @@ impl AppKey {
         }
     }
 
+    /// From the package a program came in. `None` for one that runs others' apps, as Python from the
+    /// Store does with every script, except where Windows gives each of those its own package.
+    pub fn packaged(family: &str, path: &str) -> Option<Self> {
+        let file = parts_of(path).next()?;
+        (!is_shared_host(file) || host_name(file) == "wwahost").then(|| Self::package(family))
+    }
+
     /// From the program's path. `None` for a program that runs others' apps: it says nothing of
     /// which one this is.
     pub fn file(path: &str) -> Option<Self> {
-        let mut parts = path.rsplit(['\\', '/']).filter(|part| !part.is_empty());
+        let mut parts = parts_of(path);
         let file = parts.next()?;
         if is_shared_host(file) {
             return None;
@@ -119,6 +126,11 @@ impl PartialEq for AppKey {
 
 impl Eq for AppKey {}
 
+/// The last one first.
+fn parts_of(path: &str) -> impl Iterator<Item = &str> {
+    path.rsplit(['\\', '/']).filter(|part| !part.is_empty())
+}
+
 /// Programs that show the windows of many apps.
 fn is_shared_host(file: &str) -> bool {
     const HOSTS: [&str; 17] = [
@@ -140,11 +152,15 @@ fn is_shared_host(file: &str) -> bool {
         "wscript",
         "wwahost",
     ];
+    HOSTS.contains(&host_name(file).as_str())
+}
+
+/// `python3.12.exe` and `python3` are `python`.
+fn host_name(file: &str) -> String {
     let name = file.to_lowercase();
     let name = name.strip_suffix(".exe").unwrap_or(&name);
-    // `python3.12` and `python3` as well.
-    let name = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
-    HOSTS.contains(&name)
+    name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.')
+        .to_string()
 }
 
 /// `1.0.9034`, `app-1.0.9034`, `v2.3`: numbers with a point between them, and at most a word before.

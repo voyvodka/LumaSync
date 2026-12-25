@@ -54,8 +54,10 @@ By the first of these that is there, and two apps are the same only where it is 
    and its game. A folder that is only a version is stepped over, since some updates install beside the
    old one.
 
-A program that runs others' apps (`javaw.exe`, the Store frame) with none of the first two is not offered
-in the list and starts nothing. macOS goes by the bundle id and X11 by the window class.
+A program that runs others' apps (`javaw.exe`, the Store frame) and has no id on its window is not offered
+in the list and starts nothing. Its package does not help: Python from the Store runs every script in its
+own. Only `WWAHost.exe` runs each app in that app's package. macOS goes by the bundle id and X11 by the
+window class.
 
 ## What runs, and when
 

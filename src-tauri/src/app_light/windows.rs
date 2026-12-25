@@ -294,6 +294,13 @@ impl Process {
             package,
         })
     }
+
+    fn key(&self) -> Option<AppKey> {
+        match &self.package {
+            Some((family, _)) => AppKey::packaged(family, &self.path),
+            None => AppKey::file(&self.path),
+        }
+    }
 }
 
 fn path_of(process: HANDLE) -> Option<String> {
@@ -328,11 +335,7 @@ fn key_of(window: HWND, process: Option<&Process>) -> Option<AppKey> {
     if let Some(id) = own_id {
         return Some(AppKey::app_id(id));
     }
-    let process = process?;
-    match &process.package {
-        Some((family, _)) => Some(AppKey::package(family)),
-        None => AppKey::file(&process.path),
-    }
+    process?.key()
 }
 
 fn app_id_of(window: HWND) -> Option<String> {

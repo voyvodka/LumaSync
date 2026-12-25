@@ -328,6 +328,25 @@ fn a_shared_host_never_gives_its_own_name() {
     assert_eq!(name_of(&AppKey::app_id(ID), None), ID);
 }
 
+/// Python from the Store runs every script in its own package.
+#[test]
+fn a_runtime_in_a_package_does_not_name_what_it_runs() {
+    let key = |file: &str| {
+        let process = Process {
+            path: format!(r"C:\Program Files\WindowsApps\Vendor.App_1.0_x64\{file}"),
+            package: Some(("Vendor.App_1a2b3c".into(), None)),
+        };
+        process.key()
+    };
+    let package = Some(AppKey::package("Vendor.App_1a2b3c"));
+    for runtime in ["pythonw3.12.exe", "javaw.exe", "node.exe", "dotnet.exe"] {
+        assert_eq!(key(runtime), None, "{runtime}");
+    }
+    assert_eq!(key("game.exe"), package);
+    // Each web app of the Store has a process of its own there, in its own package.
+    assert_eq!(key("WWAHost.exe"), package);
+}
+
 #[test]
 #[ignore = "opens windows on the desktop"]
 fn the_id_of_the_window_goes_before_the_file_of_the_program() {
