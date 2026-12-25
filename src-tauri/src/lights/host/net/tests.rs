@@ -6,7 +6,7 @@ use lights::driver::ms;
 use serde_json::json;
 
 use super::*;
-use crate::test_wait::wait_until;
+use crate::test_wait::{wait_until, Gate};
 
 static UDP: Card = Card {
     brand: "udp",
@@ -310,6 +310,55 @@ fn a_program_that_does_not_run_is_silent() {
     let slot = Arc::default();
     let opened = net(port).open(&TCP, &Place::Here, &Setup::default(), &slot);
     assert_eq!(opened.err(), Some(Trouble::Silent));
+}
+
+#[test]
+fn lights_of_a_program_that_does_not_answer_share_one_try_and_hear_an_off_meanwhile() {
+    use lights::driver::End;
+    use lights::life::Want;
+
+    use crate::lights::host::Wish;
+
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let gate = Gate::default();
+    let mut net = net(port);
+    net.connects = gate.clone();
+    let slots: [Arc<Slot>; 3] = Default::default();
+    let wish = |want, turn| Wish {
+        want,
+        turn,
+        source: 1,
+        pressed: false,
+    };
+    let opens = |slot: &Arc<Slot>| {
+        let opened = net.open(&TCP, &Place::Here, &Setup::default(), slot);
+        opened.err()
+    };
+    let waiting = || {
+        let lines = lock(&net.lines);
+        let line_at = lines.values().next().map(Arc::clone);
+        drop(lines);
+        let making = line_at.and_then(|at| lock(&at).making.clone());
+        making.map_or(0, |making| lock(&making.0).waiting.len())
+    };
+    std::thread::scope(|scope| {
+        let lights = slots.each_ref().map(|slot| {
+            slot.wish(wish(Want::Lit, 1));
+            scope.spawn(|| opens(slot))
+        });
+        wait_until("all of them wait", || waiting() == 3);
+        slots[1].wish(wish(Want::Left(End::Dark), 2));
+        let [one, off, other] = lights;
+        assert_eq!(off.join().unwrap(), Some(Trouble::Cancelled));
+        assert!(!gate.has_opened());
+        gate.open();
+        for light in [one, other] {
+            assert_eq!(light.join().unwrap(), Some(Trouble::Silent));
+        }
+    });
+    assert_eq!(gate.came(), 1, "each made a try of its own");
 }
 
 #[test]
