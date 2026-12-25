@@ -94,7 +94,7 @@ export const OFFERED_CODES = {
     "HUE_AREA_STILL_LIT",
     "HUE_AREA_REFUSED",
   ],
-  delete_hue_area: ["HUE_AREA_DELETED", "HUE_AREA_STILL_LIT", "HUE_AREA_REFUSED"],
+  delete_hue_area: ["HUE_AREA_DELETED", "HUE_AREA_STILL_LIT", "HUE_AREA_REFUSED", "HUE_AREA_OUTCOME_UNKNOWN"],
   undo_hue_area_change: ["HUE_AREA_UNDONE", "HUE_AREA_IN_PART", "HUE_AREA_CHANGED_ELSEWHERE", "HUE_AREA_NOT_KEPT"],
   update_hue_channel_positions: [
     "HUE_CHANNEL_POSITIONS_UPDATED",

@@ -16,12 +16,17 @@ import {
   READ_HUE_AREA_STATUS,
   SAVE_HUE_AREA_STATUS,
   UNDO_HUE_AREA_STATUS,
+  HUE_AREA_PART,
+  type HueAreaChange,
   type HueAreaChangeResult,
   type HueAreaLight,
+  type HueAreaPart,
+  type HueAreaPoint,
   type HueAreaState,
   type HueAreaStreamer,
   type HueAreaUndoOf,
 } from "../../src/shared/contracts/hueAreas";
+import { resolveHueChannelWorld } from "../../src/features/room-map/model/hueChannelPosition";
 import { LIGHTING_RUNTIME_COMMANDS } from "../../src/shared/contracts/lightingRuntime";
 import type { ShellState } from "../../src/shared/contracts/shell";
 import { channelsOf, counted, lampsOf, lightsOf, movedTo, revisionOf, spotOf } from "../hueAreas";
@@ -62,6 +67,16 @@ function stateOf(area: MockHueArea): HueAreaState {
   };
 }
 
+/** The user moved it in the room since the bridge was last told (`stands_elsewhere` in `offer.rs`). */
+function standsElsewhere(areaId: string, serviceId: string, points: readonly HueAreaPoint[]): boolean {
+  const { roomMap } = saved();
+  const records = roomMap?.hueChannels.filter((one) => one.entertainmentAreaId === areaId && one.lightKey?.startsWith(`${serviceId}:`)) ?? [];
+  if (!roomMap || records.length === 0) return false;
+  const middle = (of: readonly { x: number; y: number }[], axis: "x" | "y") => of.reduce((sum, at) => sum + at[axis], 0) / of.length;
+  const inRoom = records.map((one) => resolveHueChannelWorld(one, roomMap.zones));
+  return (["x", "y"] as const).some((axis) => Math.abs(middle(inRoom, axis) - middle(points, axis)) > 0.005);
+}
+
 function offered(area: MockHueArea | undefined): HueAreaLight[] {
   const { hue } = getWorld();
   const held = area ? lightsOf(hue, area) : [];
@@ -85,7 +100,7 @@ function offered(area: MockHueArea | undefined): HueAreaLight[] {
       canJoin: true,
       points,
       spot: spotOf(points),
-      placeFrom: own ? HUE_AREA_PLACE_FROM.BRIDGE : lamp.placeFrom,
+      placeFrom: !area || !own ? lamp.placeFrom : standsElsewhere(area.id, lamp.serviceId, points) ? HUE_AREA_PLACE_FROM.ROOM : HUE_AREA_PLACE_FROM.BRIDGE,
       suggested,
     };
   });
@@ -147,19 +162,46 @@ const allow = (id: string) => {
   if (!changeable().includes(id)) patchShellStateAsRust({ hueChangeableAreas: [...changeable(), id] });
 };
 
-/** Hue leaves the mode, no area is chosen, and the bridge has one less. */
-function remove(area: MockHueArea): boolean {
+/** Hue leaves the mode, and no area is chosen: what goes before the delete itself. */
+function letGoOf(area: MockHueArea): boolean {
   if (streamerOf(area) === HUE_AREA_STREAMER.OURS) {
     lightingRuntimeHandlers[LIGHTING_RUNTIME_COMMANDS.RELEASE_HUE_OUTPUT]();
   }
   const wasChosen = saved().lastHueAreaId === area.id;
   if (wasChosen) removeShellStateKeys(["lastHueAreaId"]);
+  return wasChosen;
+}
+
+/** The bridge has one less. */
+function remove(area: MockHueArea): boolean {
+  const wasChosen = letGoOf(area);
   patchShellStateAsRust({ hueChangeableAreas: changeable().filter((id) => id !== area.id) });
   change((areas) => areas.filter(({ id }) => id !== area.id));
   mutate((w) => {
     if (w.hue.selectedAreaId === area.id) w.hue.selectedAreaId = null;
   });
   return wasChosen;
+}
+
+/** The code the panel asks for, where it is an ending with nothing written: the rest would not fit an
+ *  area that was changed. */
+const isForced = (command: string, code: string) => getWorld().forcedCodes[command] === code;
+
+function partsOf({ name, moved, added, removed }: HueAreaChange): HueAreaPart[] {
+  return [
+    ...(name === undefined ? [] : [HUE_AREA_PART.NAME]),
+    ...(added || removed ? [HUE_AREA_PART.LIGHTS] : []),
+    ...(moved || added || removed ? [HUE_AREA_PART.PLACES] : []),
+  ];
+}
+
+/** A delete whose end nobody saw, and which came to nothing: the next change finds the area and chooses it
+ *  again (`Work::settle` in `change.rs`). */
+function settle(): void {
+  const step = getWorld().hue.areaUndo;
+  if (step?.of !== HUE_AREA_UNDO_OF.DELETE || !find(step.areaId)) return;
+  forgetUndo();
+  if (step.wasChosen && !saved().lastHueAreaId) patchShellStateAsRust({ lastHueAreaId: step.areaId });
 }
 
 /** Every record of the rooms that names its area, as `move_area` in `kept.rs`. */
@@ -201,7 +243,9 @@ export const hueAreaHandlers = {
     const name = draft.name.trim();
     if (name.length === 0 || [...name].length > HUE_AREA_NAME_MAX) return result(CREATE_HUE_AREA_STATUS.INVALID, "Invalid", { details: "name" });
     if (draft.lights.length === 0) return result(CREATE_HUE_AREA_STATUS.INVALID, "Invalid", { details: "lights" });
+    settle();
     if (getWorld().hue.areas.some(({ id }) => !seenAreaIds.includes(id))) return result(CREATE_HUE_AREA_STATUS.LIST_CHANGED, "Another area appeared");
+    if (isForced(HUE_AREA_COMMANDS.CREATE, CREATE_HUE_AREA_STATUS.REFUSED)) return result(CREATE_HUE_AREA_STATUS.REFUSED, "Refused");
     const id = `area-made-${(getWorld().hue.areaUndoCount ?? 0) + 1}`;
     const lights = draft.lights.map(({ serviceId, points, spot }) => ({ serviceId, points: spot ? movedTo(points, spot) : points }));
     change((areas) => [...areas, { id, name, roomName: null, channelCount: 0, lightCount: 0, activeStreamer: false, lights }]);
@@ -214,6 +258,7 @@ export const hueAreaHandlers = {
   [HUE_AREA_COMMANDS.SAVE]: ({ areaId, revision, change: asked }) => {
     const stopped = noBridge();
     if (stopped) return result(stopped.code, stopped.message);
+    settle();
     const { hue } = getWorld();
     const area = find(areaId);
     if (!area) return result(SAVE_HUE_AREA_STATUS.GONE, "No such area");
@@ -233,6 +278,9 @@ export const hueAreaHandlers = {
     if (lights.length === 0) return result(SAVE_HUE_AREA_STATUS.INVALID, "Invalid", { area, details: "removed" });
     const wanted: MockHueArea = { ...area, name, lights };
     if (revisionOf(hue, wanted) === revision) return result(SAVE_HUE_AREA_STATUS.NOTHING_TO_SAVE, "Nothing to save", { area });
+    if (isForced(HUE_AREA_COMMANDS.SAVE, SAVE_HUE_AREA_STATUS.REFUSED)) {
+      return { ...result(SAVE_HUE_AREA_STATUS.REFUSED, "Refused", { area }), notSaved: partsOf(asked) };
+    }
     change((areas) => areas.map((other) => (other.id === areaId ? wanted : other)));
     const now = find(areaId) as MockHueArea;
     remember(HUE_AREA_UNDO_OF.EDIT, now, { ...area, lights: lightsOf(hue, area) });
@@ -242,11 +290,18 @@ export const hueAreaHandlers = {
   [HUE_AREA_COMMANDS.DELETE]: ({ areaId, revision }) => {
     const stopped = noBridge();
     if (stopped) return result(stopped.code, stopped.message);
+    settle();
     const area = find(areaId);
     if (!area) return result(DELETE_HUE_AREA_STATUS.GONE, "No such area");
     if (streamerOf(area) === HUE_AREA_STREAMER.OTHER_APP) return result(DELETE_HUE_AREA_STATUS.IN_USE, "In use", { area });
     if (!changeable().includes(areaId)) return result(DELETE_HUE_AREA_STATUS.ASK_FIRST, "Ask first", { area });
     if (revisionOf(getWorld().hue, area) !== revision) return result(DELETE_HUE_AREA_STATUS.CHANGED_ELSEWHERE, "Changed elsewhere", { area });
+    if (isForced(HUE_AREA_COMMANDS.DELETE, DELETE_HUE_AREA_STATUS.REFUSED)) return result(DELETE_HUE_AREA_STATUS.REFUSED, "Refused", { area });
+    if (isForced(HUE_AREA_COMMANDS.DELETE, DELETE_HUE_AREA_STATUS.UNKNOWN)) {
+      const wasChosen = letGoOf(area);
+      remember(HUE_AREA_UNDO_OF.DELETE, area, area, wasChosen);
+      return { ...result(DELETE_HUE_AREA_STATUS.UNKNOWN, "Nobody saw the end"), areas: null };
+    }
     remember(HUE_AREA_UNDO_OF.DELETE, area, area, remove(area));
     return result(DELETE_HUE_AREA_STATUS.DELETED, "Deleted");
   },
@@ -266,6 +321,10 @@ export const hueAreaHandlers = {
       remove(area);
       forgetUndo();
       return result(UNDO_HUE_AREA_STATUS.UNDONE, "Taken back");
+    }
+    if (step.of === HUE_AREA_UNDO_OF.DELETE && area) {
+      settle();
+      return result(UNDO_HUE_AREA_STATUS.UNDONE, "It was never gone", { area });
     }
     const before = step.before as MockHueArea;
     if (step.of === HUE_AREA_UNDO_OF.EDIT && area) {

@@ -13,6 +13,7 @@ import {
   type HueAreaPlacedLight,
   type HueAreaReadResult,
 } from "../../src/shared/contracts/hueAreas";
+import { DEFAULT_ROOM_MAP } from "../../src/shared/contracts/roomMap";
 import type { ShellState } from "../../src/shared/contracts/shell";
 import { handlerFor } from "../handlers";
 import { movedTo } from "../hueAreas";
@@ -118,6 +119,50 @@ describe("one area, made here", () => {
     expect(kept()).toMatchObject({ lastHueAreaId: id, hueChangeableAreas: [id] });
     expect(Object.keys(kept().hueBridgeSyncedPositions ?? {})).toEqual([id]);
   });
+});
+
+describe("an ending the panel asks for", () => {
+  beforeEach(() => open("hue-one-area"));
+  const force = (command: string, code: string | null) =>
+    mutate((w) => {
+      w.forcedCodes = code === null ? {} : { [command]: code };
+    });
+
+  it("leaves the area where a delete nobody saw the end of came to nothing, and chooses it again by the next change", () => {
+    force(HUE_AREA_COMMANDS.DELETE, "HUE_AREA_OUTCOME_UNKNOWN");
+    const lost = remove("area-tv");
+    expect(lost).toMatchObject({ status: { code: "HUE_AREA_OUTCOME_UNKNOWN" }, areas: null, undo: { of: "delete" } });
+    expect(kept().lastHueAreaId).toBeUndefined();
+    expect(undo(lost)).toMatchObject({ status: { code: "HUE_AREA_UNDONE" }, area: { id: "area-tv" }, replacedAreaId: null, undo: null });
+    expect(kept().lastHueAreaId).toBe("area-tv");
+
+    remove("area-tv");
+    force(HUE_AREA_COMMANDS.DELETE, "HUE_AREA_REFUSED");
+    expect(remove("area-tv")).toMatchObject({ status: { code: "HUE_AREA_REFUSED" }, undo: null });
+    expect(kept().lastHueAreaId).toBe("area-tv");
+  });
+
+  it("writes nothing where the bridge refuses, and names what is not saved", () => {
+    const before = revision("area-tv");
+    force(HUE_AREA_COMMANDS.SAVE, "HUE_AREA_REFUSED");
+    const refused = save("area-tv", { name: "TV", moved: [{ serviceId: "entertainment-floor", spot: HUE_AREA_SPOT.MIDDLE }] });
+    expect(refused).toMatchObject({ status: { code: "HUE_AREA_REFUSED" }, notSaved: ["name", "places"], undo: null });
+    expect(revision("area-tv")).toBe(before);
+  });
+});
+
+it("says of a light the user has moved in the room that it stands as the room has it", () => {
+  open("hue-one-area");
+  const at = (x: number) =>
+    mutate((w) => {
+      const place = { channelIndex: 0, channelId: 0, lightKey: "entertainment-floor:0", entertainmentAreaId: "area-tv", x, y: 0.9, z: 0 };
+      w.shellState.roomMap = { ...DEFAULT_ROOM_MAP, hueChannels: [place] };
+    });
+  const from = () => read("area-tv").lights.find(({ serviceId }) => serviceId === "entertainment-floor")?.placeFrom;
+  at(0);
+  expect(from()).toBe("bridge");
+  at(0.5);
+  expect(from()).toBe("room");
 });
 
 describe("several areas", () => {
