@@ -7,7 +7,8 @@ Implementation lives in `src-tauri/src/commands/hue/`, the contract in
 `src/shared/contracts/hue.ts`, and the frontend state in `src/features/hue/`.
 Its `ui/` holds the bridge page the Devices rail opens (`HuePage.tsx`), and
 `HueChannels.tsx` lists the area's channels and owns the bridge sync. Neither places a
-channel; that is the room map's, and only the room map's.
+channel; that is the room map's. The one exception is the nine spots of an area being edited ("Areas are
+changed from here").
 
 ## Decisions
 
@@ -796,7 +797,7 @@ stayed, a running stream kept streaming, and the next launch brought the bridge 
   an `apply_outputs` user choice without it saves the rest (`lastOutputTargets`, possibly `[]`),
   which keeps the transaction's own record of the saved selection in step. No second stop path.
 - **The saved pairing goes** — `HUE_BRIDGE_STATE_KEYS`: `lastHueBridge`, `lastHueAreaId`,
-  `hueBridgeSyncedPositions`, the legacy `hueAppKey` / `hueClientKey`, `hueCredentialStatus`,
+  `hueBridgeSyncedPositions`, `hueChangeableAreas`, the legacy `hueAppKey` / `hueClientKey`, `hueCredentialStatus`,
   `hueOnboardingStep`, `credentialStorageBackend` — and the health monitor is told, so it stops
   probing at once. `hueOffBehavior` stays: it is a preference about Off, not about this bridge.
 - **Room-map placements stay.** `roomMap.hueChannels` and the Hue zones are the user's layout,
@@ -839,7 +840,8 @@ the answer for the session (`hueLightCache`, which the names and the 3D room's l
 nothing polls, and Revalidate drops it for both. The
 stream-start metadata fetch is per light and carries no name, so the same bulk read serves a running
 stream too. Each name carries the light's `metadata.archetype` as the bridge spells it (`null` when
-it names none): an open set, so it stays a string on the wire and Rust acts on none of it. The 3D
+it names none): an open set, so it stays a string on the wire, and Rust reads it for one thing, the place an
+area's light is guessed at (`areas/place.rs`). The 3D
 room maps it to a fixture — a Play bar, a floor or table lamp, a pendant, a lightstrip — in
 `room-view/model/lampFamily.ts`, where a word it does not know draws as a bulb, and reads it only
 while the room is open (`useHueLampFamilies`).
@@ -900,6 +902,54 @@ while the room is open (`useHueLampFamilies`).
   which the status poll takes away from a live stream. The button stays enabled and the refusal says what
   to do. A stream that comes up while a press is still on its way to the bridge blinks the lights that
   press had not reached.
+
+**Areas are changed from here.** `commands/hue/areas/` reads what an entertainment area can be made of,
+and makes, saves, deletes and undoes (`src/shared/contracts/hueAreas.ts`). No window is granted the
+commands yet: a grant comes with the page that first calls one.
+
+- **Read again before a write, and the second read believed.** A save and a delete carry the `revision`
+  of the area as it was shown, a digest of its name, its lights and their places. The area is read again
+  first: with another revision nothing is written, and the answer (`HUE_AREA_CHANGED_ELSEWHERE`) brings the
+  area as it is. After the write it is read once more, and what the command says is what stands there. A
+  bridge can answer a write "partly done" (207), or not at all and have done it, so an answer is only ever
+  the reason given for a change that is not there. A creation is found by the id in the answer or, without
+  one, as the new area of that name with those lights. It is made only if the list holds none that the page
+  had not seen (`seenAreaIds`), so an area made on the phone meanwhile is shown and gets no twin. When the
+  second read fails the answer is `HUE_AREA_OUTCOME_UNKNOWN`: the next try reads first, so it can be made.
+- **Only what differs is sent.** A name goes alone. The bridge takes no less than the whole list of lights,
+  so a moved one sends every entry as it was read, its brightness share included, with new points in its own.
+  The name and the lights are two writes: one that is refused then says nothing about the other.
+- **A place is one of nine spots, or the points as they were offered.** Rust moves a light to a spot: all its
+  points together, so a light with two ends keeps its length, its direction and its height, and stops whole at
+  a wall. The spots are the one place besides the room where a light is given a position, on purpose: someone
+  who never opens the room still needs one. They write the bridge's single record and store nothing of their
+  own; distance and height stay the room's.
+- **What is guessed** (`place.rs`, `offer.rs`). A light can join when its `entertainment` service says
+  `renderer: true`. It stands where the user has it in the room, else where a word in its name says (left,
+  right, back, ceiling, in both languages, whole words only), else where its kind does. What nothing places
+  spreads along the front beside the others of its Hue room, and is marked (`placeFrom: "spread"`). Its height
+  is its kind's. Ticked at first are the lights of one Hue room, ten at most: the room of a light that says TV
+  or Play, else the one with the most.
+- **The bridge does not say who made an area**, so the app keeps a list of those this computer may change
+  (`hueChangeableAreas`): a creation adds one, and the user's yes to the question (`allow_hue_area_change`)
+  another. Any other is answered with `HUE_AREA_ASK_FIRST`. The list goes when the bridge is forgotten.
+- **One that another app streams to is left alone** (`HUE_AREA_IN_USE`). One this app lights takes a name and
+  places without a pause. Lights that come or go need one, and it is not built: the whole save is refused
+  before anything is sent (`HUE_AREA_LIGHTS_WHILE_LIT`).
+- **A lit area is let go of before it is deleted.** `release_hue_with` takes Hue out of the running mode, as the
+  Devices card's Stop does; a strip goes on and a mode on Hue alone ends. If the stream does not confirm its
+  end, the area stays (`HUE_AREA_STILL_LIT`). The choice of the area is dropped before the delete, so that no
+  start finds it on its way out, and comes back if the bridge keeps it. No other area is chosen in its place.
+- **One step can be undone**, until the next change or the app's end (`HueAreaChanges`, in memory). An undo
+  goes by the same rules: an area changed since is left as it is. A deleted area is made again from the copy
+  read just before, with its type, a relay chosen by hand, and the brightness shares in a write of their own,
+  since a creation takes none. **It has a new id**, so everything kept under the old one moves to it in one
+  save (`move_area`): places, zones and lights set aside, in the open room and in every room kept beside it,
+  the bridge's positions as last known, the leave to change it, and the choice if nothing was chosen since.
+  Hue stays off until it is turned on.
+- **What nobody has watched a bridge do is in one file.** `areas/assumptions.rs` lists it, each documented and
+  none measured, and the scripted bridge (`test_bridge/areas.rs`) plays that same bridge. When one turns out
+  otherwise, those two change together.
 
 ## Hue state vocabulary
 

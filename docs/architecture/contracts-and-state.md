@@ -419,6 +419,12 @@ No window reads the list or calls these yet, and none is granted them: a grant c
 first calls the command, and `verify:window-grants` fails until it does. `verify:shell-contracts` names the
 contract as ahead of its page, and fails once a page reads it, until that line is gone.
 
+**A list Rust alone writes has no step.** `hueChangeableAreas` is optional and additive: absent reads as "none",
+so an older file, or one an older build has written, only means that each area is asked about once more. An
+older build carries the key along unread. An undone delete moves an area's records to a new id in one write
+(`move_area`, `hue.md`); the ids are the only thing it changes, so a record this build does not know goes with
+its area.
+
 **The captured display is stored under two keys.** `selectedDisplayId` is the string every build
 reads; `captureDisplay` (`SavedDisplay`) is what the chosen display looked like when it was last seen,
 so it can be known again under another name or port. Only Rust writes the record, and each write of it
