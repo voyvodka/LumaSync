@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { useSessionState } from "@/shared/lib/useSessionState";
 import { cx } from "@/shared/lib/cx";
+import { InfoTip } from "@/shared/ui/InfoTip/InfoTip";
 import { Rail } from "@/shared/ui/Rail/Rail";
 import pageStyles from "@/shared/ui/SettingRow/SettingPage.module.css";
 
@@ -32,7 +33,7 @@ export function SettingsPage(env: SettingsEnv) {
   // Back on the page it was left on after a visit elsewhere; a restart opens General.
   const [page, setPage] = useSessionState<SettingsPageId>("settings.page", "general");
   const headingId = useId();
-  const { labelKey, rows } = settingsPage(page);
+  const { labelKey, hintKey, rows } = settingsPage(page);
   return (
     <div className={styles.page}>
       <Rail
@@ -44,9 +45,12 @@ export function SettingsPage(env: SettingsEnv) {
       <div className={styles.scroll}>
         {/* Keyed by page: the new page's rows arrive with a small rise. */}
         <section key={page} className={cx(pageStyles.page, styles.content)} aria-labelledby={headingId}>
-          <h1 id={headingId} className={pageStyles.title}>
-            {t(labelKey)}
-          </h1>
+          <div className={styles.head}>
+            <h1 id={headingId} className={pageStyles.title}>
+              {t(labelKey)}
+            </h1>
+            {hintKey ? <InfoTip label={t("common:hintFor", { label: t(labelKey) })}>{t(hintKey)}</InfoTip> : null}
+          </div>
           {rows.map((id) => (
             <Row key={id} id={id} env={env} />
           ))}

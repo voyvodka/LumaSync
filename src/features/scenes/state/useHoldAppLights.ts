@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-import { holdAppLights } from "../appLightApi";
+import { holdAppLights } from "@/features/app-light/appLightApi";
 import { useSceneEdit } from "./scenesStore";
 
 /**

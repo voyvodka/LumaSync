@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const holdAppLights = vi.hoisted(() => vi.fn<(held: boolean) => Promise<void>>(() => Promise.resolve()));
-vi.mock("../../appLightApi", () => ({ holdAppLights }));
+vi.mock("@/features/app-light/appLightApi", () => ({ holdAppLights }));
 
 import { __resetScenesForTests, setSceneEdit } from "../scenesStore";
 import { useHoldAppLights } from "../useHoldAppLights";
