@@ -2,10 +2,12 @@ import { useTranslation } from "react-i18next";
 
 import { usePresence } from "@/shared/lib/usePresence";
 import { IconPlus, IconPower } from "@/shared/ui/icons";
+import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { StageSwap } from "@/shared/ui/StageSwap/StageSwap";
 
 import type { MissingHueArea } from "@/features/hue/state/missingHueArea";
 import type { TranslationKey } from "@/features/i18n/catalogue";
+import { useRunsForApp } from "@/features/mode/state/lightingControl";
 import { useSceneEdit } from "@/features/scenes/state/scenesStore";
 
 import { AmbilightStage } from "@/features/mode/ui/ambilight/AmbilightStage";
@@ -78,6 +80,7 @@ export function ModeStage({
   // A scene being made or edited is shaped with its settings, not its choice of effect.
   const editingScene = useSceneEdit() !== null;
   const LitIcon = modeKind(lastLit).Icon;
+  const forApp = useRunsForApp();
 
   const stage = (() => {
     switch (kind) {
@@ -113,7 +116,7 @@ export function ModeStage({
     }
   })();
 
-  return (
+  const swap = (
     <StageSwap stageKey={kind} order={MODE_KIND_ORDER.indexOf(kind)}>
       <div className={styles.holder} data-dormant={off || undefined} data-testid={off ? "off-stage" : undefined}>
         <div className={styles.stage} inert={off || undefined}>
@@ -174,5 +177,16 @@ export function ModeStage({
         ) : null}
       </div>
     </StageSwap>
+  );
+  return (
+    <div>
+      {swap}
+      {/* Not beside an edit: Save keeps what is changed there. */}
+      <Reveal open={forApp && !editingScene}>
+        <p className={styles.forApp} data-dense={dense || undefined} data-testid="stage-for-app">
+          {t("lights:stage.forApp")}
+        </p>
+      </Reveal>
+    </div>
   );
 }

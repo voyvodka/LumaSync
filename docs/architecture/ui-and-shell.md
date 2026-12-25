@@ -45,6 +45,9 @@ plain data, `items.rs` holds the native items, `texts.rs` the words.
   its own. The name of a colour and which scene is the running one are worked out in both languages, and a
   parity file holds each pair together (`colourName.parity.json`, `activeScene.parity.json`).
 - *The icon says the mode and the brightness on hover*, on Windows and macOS.
+- *Under the light of an app* the brackets still name the user's own colour and effect, which a press brings, the
+  percent and the ticked scene are the run's, and the status line says that it is for the open app
+  ([`app-light.md`](app-light.md), "The page").
 - *"Show LEDs on Screen" is ticked by the preview session* (`follow_preview`, from `emit_session`), and a press
   turns the preview off or on in Rust, by what its tick said. It is grey without a light, which the saved
   settings answer until the page does, and never while it is on. The session hands its state over with its own
@@ -228,6 +231,8 @@ its own copy before, and going from Devices to Settings moved the column 32 px s
 5 px up. In a `SettingRow` the name, the value and the control's words sit on one baseline although
 their sizes differ (13, 12.5 and 12 px): font metrics round to whole pixels, so centring alone put
 the name a pixel above the rest at 100 %. A control with another type size needs the same care.
+A page's own ⓘ stands beside its title (`hintKey` in `settingsRegistry.ts`). A value picked from a list is a
+`ValueList` (`shared/ui/`), a strip's colour order and an app's light alike.
 On a page with values (`.rows`) the name has a 148 px column, so the values start on one line. A value
 too long for the row is cut and says the whole of itself on hover; it is cut before the device's
 state or its buttons are, and only past an address's width does the name's column give way.
@@ -387,7 +392,8 @@ and inert, under one veil with "Turn on Solid" (the mode it brings back) — and
 on the mode the switch brings back,
 which Rust saves as `lastLitKind` with every lit choice (an Off leaves it), so it survives a
 relaunch. Turning on sends the kind alone, and Rust applies that mode's saved settings: the ones
-the dimmed stage shows. ⌥1 is still Off. The first version
+the dimmed stage shows, but for a scene with a level of its own, which comes back at that level
+(`lighting-transaction.md`, "A scene plays at a level without storing it"). ⌥1 is still Off. The first version
 floated a small pill over the stage, which sat half over whatever control happened to be there;
 the veil covers the whole card instead, darkest where its words are.
 
@@ -409,7 +415,8 @@ changed after a scene was chosen — nothing said that the page's controls were 
 the way to change one was never found. A duplicate set of controls in a scene editor was the other
 option; it would have been a second copy of every stage to keep in step. A brightness set on this page
 while an edit is open is the scene's, so it goes as that run's level (`useStageChange`) and the user's stays
-(`lighting-transaction.md`, "A scene plays at a level without storing it"). The edit lives in
+(`lighting-transaction.md`, "A scene plays at a level without storing it"). Under the light of an app the edit
+changes that light and nothing of the user's (`app-light.md`). The edit lives in
 `scenesStore` rather than in the row, so leaving the page and coming back finds it still open.
 While it is open the Effect stage folds its gallery into one sideways row: at the full window's
 smallest size the four rows of tiles pushed the palettes and sliders — what an edit shapes — below

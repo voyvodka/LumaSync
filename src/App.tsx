@@ -26,6 +26,7 @@ import { useHueTargetAutoAdd } from "./features/mode/state/useHueTargetAutoAdd";
 import { useUsbTargetAutoAdd } from "./features/mode/state/useUsbTargetAutoAdd";
 import { useFollowPreviewSession, usePreviewOn } from "./features/preview/state/previewSessionStore";
 import { useHoldPreview } from "./features/preview/state/useHoldPreview";
+import { useHoldAppLights } from "./features/scenes/state/useHoldAppLights";
 import { usePreviewOpenNotice } from "./features/preview/state/usePreviewOpenNotice";
 import { ScreenSwitch } from "./features/preview/ui/ScreenSwitch";
 import { useLightingModeOrchestrator } from "./features/mode/state/useLightingModeOrchestrator";
@@ -415,6 +416,7 @@ function Shell() {
         ? modeGuard.reason
         : null,
     hueHeldOutReason: mode.hueHeldOutReason,
+    forApp: mode.forApp,
     endedTestRun: mode.endedTestRun,
     calibration: savedCalibration,
     localSink,
@@ -519,7 +521,8 @@ function Shell() {
   // just because a handler closure did.
   const noticeHandlers = useStableHandlers<ShellNoticeHandlers>({
     openCaptureSettings: () => void openScreenCaptureSettings(),
-    restartLighting: () => void handleLightingModeChange({ kind: lightingMode.kind }),
+    // What runs can be an app's light: chosen, its mode would be saved as the user's.
+    restartLighting: () => void handleLightingModeChange({ kind: lightingMode.kind }, { level: null, adjusts: true }),
     useDisplay: (id) =>
       void chooseCaptureDisplay(id).catch((err) => {
         console.error("[LumaSync] the notice could not choose the capture display:", err);
@@ -546,7 +549,7 @@ function Shell() {
   const hasLight = lights.length > 0;
   // The tray's mode group greys the modes these buttons hold back.
   useTrayIntegration({
-    status: { mode: lightingMode.kind, outputs: trayOutputs },
+    status: { mode: lightingMode.kind, outputs: trayOutputs, forApp: mode.forApp },
     lockedModes: MODE_KIND_ORDER.filter(isModeKindDisabled),
     previewAvailable: hasLight,
   });
@@ -658,6 +661,7 @@ function Shell() {
   const windowVisible = useWindowVisible();
   // Closed to the tray, LED Setup is on no screen and draws nothing.
   useHoldPreview(ledSetupOpen && windowVisible);
+  useHoldAppLights(windowVisible && currentMode === "full" && activeSection === SECTION_IDS.LIGHTS);
   const noticeQueue = useShellNoticeQueue(noticeCandidates, {
     suppressed: updateModalShown || !windowVisible,
     view: noticeView,

@@ -26,6 +26,7 @@ export default {
     openLight: "Open its page",
     noLeds: "The strip's LEDs are not set up",
     setUpLeds: "Set up LEDs",
+    forApp: "This light, and any change to its look, is only for the open app",
   },
   bar: {
     title: "Lights",

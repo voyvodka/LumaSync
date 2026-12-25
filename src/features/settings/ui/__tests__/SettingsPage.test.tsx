@@ -94,6 +94,7 @@ describe("SettingsPage", () => {
       const items = SETTINGS_PAGE_IDS.map((id) => screen.getByTestId(`settings-page-${id}`));
       expect(items.map((item) => item.textContent)).toEqual([
         "settings:pages.general",
+        "settings:pages.apps",
         "settings:pages.appearance",
         "settings:pages.updates",
         "settings:pages.help",

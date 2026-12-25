@@ -13,6 +13,7 @@ import {
   applyOutputsMock,
   bootDone,
   env,
+  invokeMock,
   loadShellStateMock,
   nextApplyRuns,
   resetAppHarness,
@@ -42,6 +43,8 @@ vi.mock("../features/hue/hueHealthApi", async () => (await import("../features/h
 import App from "../App";
 import { __resetHueHealthStoreForTests } from "../features/hue/state/hueHealthStore";
 import { resetHealth } from "../features/hue/__tests__/fakeHueHealth";
+import { setSceneEdit } from "../features/scenes/state/scenesStore";
+import { SHELL_COMMANDS } from "../shared/contracts/shell";
 import { ConfirmDialog } from "../shared/ui/ConfirmDialog/ConfirmDialog";
 
 beforeEach(() => {
@@ -105,6 +108,32 @@ describe("App navigation", () => {
     expect(resizeToModeMock).not.toHaveBeenCalled();
     // Only a notice names a Devices category.
     expect(screen.getByTestId("device-category")).toHaveTextContent("");
+  });
+
+  // Left open on another page or behind compact, the edit kept every listed app's light from starting.
+  it("holds the apps' lights off for an edit only while its page is in front of the user", async () => {
+    const user = userEvent.setup();
+    loadShellStateMock.mockResolvedValue({ lastSection: "lights", uiMode: "full", ledCalibration: CALIBRATION });
+    const rest = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation((command: string) =>
+      command === SHELL_COMMANDS.GET_MAIN_WINDOW_VISIBILITY ? Promise.resolve({ visible: true }) : rest(command),
+    );
+    render(<App />);
+    await bootDone();
+    const told = () => invokeMock.mock.calls.filter(([command]) => command === "hold_app_lights").map(([, args]) => args.held);
+    expect(told()).toEqual([false]);
+
+    const before = { mode: { kind: "off" as const }, smoothing: "moderate" as const, forApp: false };
+    act(() => setSceneEdit({ sceneId: null, name: "", before }));
+    expect(told()).toEqual([false, true]);
+    await user.click(screen.getByTestId("section-tab-devices"));
+    await waitFor(() => expect(told()).toEqual([false, true, false]));
+    await user.click(screen.getByTestId("section-tab-lights"));
+    await waitFor(() => expect(told()).toEqual([false, true, false, true]));
+    act(() => screen.getByTestId("ui-mode-toggle").click());
+    await waitFor(() => expect(screen.getByTestId("ui-mode")).toHaveTextContent("compact"));
+    expect(told()).toEqual([false, true, false, true, false]);
+    act(() => setSceneEdit(null));
   });
 
   it("takes a notice's Devices link from compact to full, on the category it names", async () => {

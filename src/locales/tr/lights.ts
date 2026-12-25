@@ -28,6 +28,7 @@ const lights: Catalogue<typeof enLights> = {
     trouble: "{{name}}: {{word}}",
     openLight: "Sayfasını aç",
     noLeds: "Şeridin LED'leri kurulmadı",
+    forApp: "Bu ışık ve görünümündeki değişiklikler yalnızca açık uygulama için",
     setUpLeds: "LED'leri kur",
   },
   bar: {

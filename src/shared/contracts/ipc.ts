@@ -20,6 +20,7 @@
  * table would make every window look like it invokes every command.
  */
 
+import type { APP_LIGHT_COMMANDS, AppLightsSnapshot, OpenAppList } from "./appLight";
 import type {
   CAPTURE_COMMANDS,
   ScreenCapturePermissionResult,
@@ -265,6 +266,11 @@ export interface CommandMap {
   retry_light: Command<{ id: LightId }, LightCommandResult<RetryLightStatusCode>>;
   forget_light: Command<{ id: LightId }, LightCommandResult<ForgetLightStatusCode>>;
 
+  // --- the light of an app ------------------------------------------------
+  hold_app_lights: Command<{ held: boolean }, null>;
+  list_open_apps: NoArgs<OpenAppList>;
+  get_app_lights: NoArgs<AppLightsSnapshot>;
+
   // --- platform -----------------------------------------------------------
   show_notification: Command<{ payload: NotificationPayload }, NotificationResult>;
   request_notification_permission: NoArgs<NotificationResult>;
@@ -330,6 +336,7 @@ type ValuesOf<T> = T[keyof T];
 
 /** Every command name the `*_COMMANDS` maps declare. */
 export type ContractCommandName =
+  | ValuesOf<typeof APP_LIGHT_COMMANDS>
   | ValuesOf<typeof CAPTURE_COMMANDS>
   | ValuesOf<typeof DEVICE_COMMANDS>
   | ValuesOf<typeof DISPLAY_COMMANDS>

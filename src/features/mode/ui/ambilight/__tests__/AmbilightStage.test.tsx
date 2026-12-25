@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { LightingSmoothingPreset } from "@/shared/contracts/lighting";
 import type { AmbilightPayload } from "@/shared/contracts/mode";
 
 const setPreference = vi.hoisted(() => vi.fn<(key: string, value: unknown) => Promise<void>>(async () => {}));
@@ -8,10 +9,15 @@ vi.mock("@/features/persistence/preferences", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/features/persistence/preferences")>()),
   setPreference,
 }));
+/** As it is while the setting can be saved. */
+const saves = async (key: string, value: unknown) => {
+  if (key === "lightingIntensityPreset") act(() => __setPreferenceForTests(key, value as LightingSmoothingPreset));
+};
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+import { renderWithShellStores } from "@/test/shellProviders";
 import { __resetPreferencesForTests, __setPreferenceForTests } from "@/features/persistence/preferences";
 import { AmbilightStage } from "../AmbilightStage";
 
@@ -24,7 +30,7 @@ function renderStage(props: Partial<Parameters<typeof AmbilightStage>[0]> = {}) 
 }
 
 beforeEach(() => {
-  setPreference.mockClear();
+  setPreference.mockReset().mockImplementation(saves);
   __resetPreferencesForTests();
   __setPreferenceForTests("lightingIntensityPreset", "intense");
 });
@@ -71,6 +77,83 @@ describe("AmbilightStage", () => {
     expect(setPreference).toHaveBeenCalledWith("lightingIntensityPreset", "subtle");
     fireEvent.click(screen.getByTestId("ambilight-black-border"));
     expect(onChange).toHaveBeenLastCalledWith({ ...ambilight, blackBorderDetection: true });
+  });
+
+  describe("under the light of an app", () => {
+    const film: AmbilightPayload = { ...ambilight, lightingSmoothingPreset: "subtle" };
+    const over = (forApp: boolean) => {
+      const onChange = vi.fn<(next: AmbilightPayload) => void>();
+      const lighting = { forApp, lightingMode: { kind: "ambilight", ambilight: film } as const };
+      return { onChange, ...renderWithShellStores(<AmbilightStage ambilight={film} onChange={onChange} />, { lighting }) };
+    };
+    const response = () => screen.getAllByRole("radio").find((radio) => radio.getAttribute("aria-checked") === "true")?.dataset.testid;
+
+    it("shows the response that runs, and the saved one again once the app is closed", () => {
+      const { setLighting } = over(true);
+      expect(response()).toBe("smoothing-subtle");
+      setLighting({ forApp: false });
+      expect(response()).toBe("smoothing-intense");
+    });
+
+    it("lets go of a press once the app is closed, though the saved response is the one it was made over", async () => {
+      __setPreferenceForTests("lightingIntensityPreset", "subtle");
+      const { setLighting } = over(true);
+      await act(async () => fireEvent.click(screen.getByTestId("smoothing-intense")));
+      expect(response()).toBe("smoothing-intense");
+      // The windows are told the saved one again as the light ends.
+      act(() => __setPreferenceForTests("lightingIntensityPreset", "subtle"));
+      setLighting({ forApp: false });
+      expect(response()).toBe("smoothing-subtle");
+    });
+
+    it("follows the run after a press, back to the response it was made over too", () => {
+      const { setLighting, rerenderUi } = over(true);
+      const runsAt = (lightingSmoothingPreset: LightingSmoothingPreset) => {
+        const next = { ...film, lightingSmoothingPreset };
+        setLighting({ lightingMode: { kind: "ambilight", ambilight: next } });
+        rerenderUi(<AmbilightStage ambilight={next} onChange={() => {}} />);
+      };
+      fireEvent.click(screen.getByTestId("smoothing-intense"));
+      runsAt("intense");
+      expect(response()).toBe("smoothing-intense");
+      runsAt("subtle");
+      expect(response()).toBe("smoothing-subtle");
+    });
+
+    it("shows what runs where the press could not be kept", async () => {
+      setPreference.mockImplementation(async () => {});
+      over(true);
+      await act(async () => fireEvent.click(screen.getByTestId("smoothing-moderate")));
+      expect(response()).toBe("smoothing-subtle");
+    });
+
+    it("shows a press at once, and sends it with the next nudge", () => {
+      const { onChange } = over(true);
+      fireEvent.click(screen.getByTestId("smoothing-moderate"));
+      expect(setPreference).toHaveBeenCalledWith("lightingIntensityPreset", "moderate");
+      expect(response()).toBe("smoothing-moderate");
+      fireEvent.change(screen.getByTestId("ambilight-brightness"), { target: { value: "40" } });
+      expect(onChange).toHaveBeenLastCalledWith({ ...film, brightness: 0.4, lightingSmoothingPreset: "moderate" });
+    });
+  });
+
+  // A scene brings its response with it, and can bring back the one a press was made over.
+  it("follows the setting, whoever moves it after a press", async () => {
+    const { rerender } = render(<AmbilightStage ambilight={ambilight} onChange={() => {}} />);
+    const chosen = () => screen.getAllByRole("radio").find((radio) => radio.getAttribute("aria-checked") === "true")?.dataset.testid;
+    act(() => __setPreferenceForTests("lightingIntensityPreset", "subtle"));
+    await act(async () => fireEvent.click(screen.getByTestId("smoothing-intense")));
+    expect(chosen()).toBe("smoothing-intense");
+    act(() => __setPreferenceForTests("lightingIntensityPreset", "subtle"));
+    rerender(<AmbilightStage ambilight={ambilight} onChange={() => {}} />);
+    expect(chosen()).toBe("smoothing-subtle");
+  });
+
+  it("shows the setting that stays where a press could not be saved", async () => {
+    setPreference.mockImplementation(async () => {});
+    renderStage();
+    await act(async () => fireEvent.click(screen.getByTestId("smoothing-subtle")));
+    expect(screen.getByTestId("smoothing-intense")).toHaveAttribute("aria-checked", "true");
   });
 
   it("compact keeps brightness and smoothing only", () => {

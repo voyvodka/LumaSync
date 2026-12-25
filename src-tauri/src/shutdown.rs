@@ -90,6 +90,7 @@ pub(crate) fn app_cleanup_steps<R: Runtime>(app: &AppHandle<R>) -> CleanupSteps 
         // Closing first: a mode start already past the transition queue is
         // refused under the runtime lock rather than started after this stop.
         stop_lighting: Box::new(move || {
+            crate::app_light::quit(&lighting_app);
             lighting_app.state::<LightingRuntimeState>().mark_closing();
             stop_lighting_blocking(&lighting_app).map(|_| ())
         }),

@@ -20,6 +20,7 @@ use crate::commands::lighting_mode::outputs::{
     LightingOrigin,
 };
 use crate::commands::lighting_mode::snapshot::LightingPhase;
+use crate::commands::lighting_mode::tuning::ScenePlay;
 use crate::commands::lighting_mode::{
     blink_strip, revive_borrowed_queued, BlinkRefusal, LightingModeConfig, LightingModeKind,
     LightingRuntimeState,
@@ -237,8 +238,9 @@ fn worker_stopped<R: Runtime>(app: &AppHandle<R>) -> bool {
         .is_some_and(|telemetry| send_trouble(&telemetry.shared_snapshot()).worker_stopped)
 }
 
-/// A worker that ended on a panic is started anew by nothing but a choice of the mode it ran. The one of
-/// a picture or a test ran no mode, and the snapshot never shows it.
+/// A worker that ended on a panic is started anew by nothing but a request that names the mode it ran. It
+/// picks no light: under an app's the kind is the app's, and saved it would be the user's own. The worker
+/// of a picture or a test ran no mode, and the snapshot never shows it.
 fn choose_the_mode_again<R: Runtime>(app: &AppHandle<R>) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -260,7 +262,10 @@ fn choose_the_mode_again<R: Runtime>(app: &AppHandle<R>) {
             }),
             targets: None,
             origin: LightingOrigin::User,
-            scene: None,
+            scene: Some(ScenePlay {
+                level: None,
+                adjusts: true,
+            }),
         };
         if let Err(error) = apply_outputs_with(&app, request).await {
             warn!("[lights] the mode did not start again: {error}");

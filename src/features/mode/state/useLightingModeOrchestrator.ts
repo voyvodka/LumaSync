@@ -136,6 +136,8 @@ export interface LightingModeOrchestrator {
    * makes a mode or output choice.
    */
   hueHeldOutReason: HueLeftOutReason | null;
+  /** What runs is an app's light; `false` until the first snapshot. */
+  forApp: boolean;
   /** The newest test pattern run that has ended; 0 until the first snapshot. */
   endedTestRun: number;
   /** A boot restore is waiting for the bridge to free its area, or gave up waiting. */
@@ -231,10 +233,14 @@ export function useLightingModeOrchestrator({
   // what runs can be at another, a scene's own level.
   const yours = snapshot?.brightness;
   const runsAt = running.level ?? yours;
+  const forApp = snapshot?.forApp ?? false;
   const lightingMode = useMemo<LightingModeConfig>(() => {
-    if (running.solid) rememberedRef.current.solid = running.solid;
-    if (running.ambilight) rememberedRef.current.ambilight = running.ambilight;
-    if (running.effect) rememberedRef.current.effect = running.effect;
+    // An app's look goes with its run: the mode turned on again has the user's own.
+    if (!forApp) {
+      if (running.solid) rememberedRef.current.solid = running.solid;
+      if (running.ambilight) rememberedRef.current.ambilight = running.ambilight;
+      if (running.effect) rememberedRef.current.effect = running.effect;
+    }
     const shown = <T extends { brightness: number }>(kind: LightingModeConfig["kind"], payload: T | null | undefined) => {
       const brightness = kind === running.kind ? runsAt : yours;
       return payload && brightness !== undefined ? { ...payload, brightness } : (payload ?? undefined);
@@ -245,7 +251,7 @@ export function useLightingModeOrchestrator({
       ambilight: shown("ambilight", running.ambilight ?? rememberedRef.current.ambilight),
       effect: shown("effect", running.effect ?? rememberedRef.current.effect),
     };
-  }, [running, yours, runsAt]);
+  }, [running, yours, runsAt, forApp]);
   const lightingModeRef = useRef(lightingMode);
   lightingModeRef.current = lightingMode;
 
@@ -543,6 +549,7 @@ export function useLightingModeOrchestrator({
     stripOffNotice: stripOffNotice !== null,
     wledLengthMismatchNotice,
     hueHeldOutReason,
+    forApp,
     endedTestRun: snapshot?.endedTestRun ?? 0,
     bootHueRetryNotice,
     lastOutcome: snapshot === null ? undefined : snapshot.lastOutcome,

@@ -268,7 +268,8 @@ setup), `closeAction` (the main window's `CloseRequested` quits through the shut
 `notifications` (`show_notification` answers `suppressed`), `launchLights` (the boot restore
 starts Off, only while nothing runs, so a reload keeps lights the user has on), `awayLights`
 (`"keep"` leaves the lights on while the computer is locked, asleep or dark) and
-`lightingIntensityPreset` (Ambilight's smoothing, stamped onto the mode as it is applied). Those revert on a
+`lightingIntensityPreset` (Ambilight's smoothing, stamped onto the mode as it is applied; saved while an
+app's Ambilight runs it goes to that run and not to the file, `lighting-transaction.md`). Those revert on a
 failed save (`READ_BY_RUST`), and each has a Rust accessor in `shell_state.rs`. The way back is the
 value last known to be stored, not the one on show before the change: that one may be an unsaved
 choice or a slider's preview. For `uiZoom`,
@@ -411,8 +412,9 @@ made in between, could lose the other.
   a WLED device is asked once, the first of those that are on; a strip that a run asked for and did not get counts as not asked, and the
   running mode takes it as one that joins; Hue is probed, and started again when a mode runs without it. A
   start of Hue that is under way goes on: a second one began the wait over.
-  On a light whose worker ended on a panic it chooses the running mode again, which is all that starts a
-  new worker; one that ended under a picture of the preview starts that picture again.
+  On a light whose worker ended on a panic it names the running mode again, which is all that starts a
+  new worker, and chooses none, since that mode can be an app's (`app-light.md`); one that ended under a
+  picture of the preview starts that picture again.
 - *Forget* writes first and lets go of the device after that. The other way round, a write that failed left
   a light that was dark and still in the list. When the lighting does not let go, the row is put back. A
   port that another row names too is kept. With no strip left switched on the first one is, since a
@@ -461,7 +463,8 @@ comes from. The notice goes with the next write that lands, whoever's it is: the
 
 **`trayMenu` is a copy, and Rust's alone.** The tray keeps its words and the scenes it was handed there, for a
 start whose page has not loaded (`ui-and-shell.md`, "The tray menu is Rust's"). It is written from memory when
-they change, read once at setup, and never the source of either: `scenes` and the locale files are. A word a
+they change, read at setup and for a scene an app plays (`app_light.rs`), whose level only the page works out,
+and never the source of either: `scenes` and the locale files are. A word a
 newer build adds is read in English until the page speaks, and a file without the key only has a tray in
 English for that moment.
 
@@ -484,7 +487,7 @@ delay off; the normaliser leaves an absent one absent.
 
 **A record that must match another field holds what it was written beside.** Rust saves `lightingMode`
 over the fields it does not know, so an older build keeps a newer one's key while it changes the mode
-around it. `lightingMode.sceneLevel` (the level the running scene plays at) therefore carries the kind
+around it. `lightingMode.sceneLevel` (the level the last scene played at) therefore carries the kind
 and the whole payload it was saved with, and is ignored once either differs; without them, a level left
 by one version would dim a colour chosen in another. What it cannot tell is the same look turned off and
 on again there: that one comes back at the level. The payloads beside it hold the user's brightness, which

@@ -25,6 +25,7 @@ import type { LightRow } from "../src/shared/contracts/lights";
 import type { LightingModeConfig } from "../src/shared/contracts/mode";
 import type { CaptureRecovery, TelemetryQueueHealth } from "../src/shared/contracts/telemetry";
 import type { ShellState } from "../src/shared/contracts/shell";
+import type { MockApps } from "./apps";
 import type { ScenarioId } from "./scenarios";
 
 export interface MockSerialPort {
@@ -195,6 +196,8 @@ export interface MockWorld {
   lighting: { mode: LightingModeConfig };
   /** Light id → what the list says of it, whatever the world would make of it. */
   lightsSay?: Record<string, MockLightStanding>;
+  /** The apps open now and whose light is on. Absent, none is. */
+  apps?: MockApps;
   /** The lights a running test named; it lights these and no other. */
   testLights?: string[] | null;
   /**

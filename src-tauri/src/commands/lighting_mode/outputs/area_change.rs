@@ -101,6 +101,7 @@ async fn bring_hue_back<R: Runtime>(app: &AppHandle<R>, driver: &dyn HueDriver) 
         if let Err(error) = run_in_turn(app, newest, TxKind::AreaChange).await {
             warn!("[outputs] Hue was not brought back after its area's change: {error}");
         }
+        note_end_of_app_light(app);
         return true;
     }
     // A test or a picture goes on as it is, and a request that waits has the rest to say.

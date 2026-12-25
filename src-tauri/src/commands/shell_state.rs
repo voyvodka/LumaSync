@@ -24,6 +24,7 @@ use super::led_output::{
     SERIAL_BAUD_RATES,
 };
 use super::lighting_mode::{AmbilightPayload, LightingModeConfig, LightingModeKind};
+use crate::app_light::saved::AppRules;
 use crate::models::led_strips::{self, strips_to_bring_back, LedStrip, StripTransport};
 use crate::models::room_map::{RoomDimensions, TvAnchorPlacement};
 
@@ -105,18 +106,32 @@ pub(crate) struct SavedSceneLevel {
 }
 
 impl SavedSceneLevel {
-    /// `level` for what `mode` runs; `None` for Off.
-    pub(crate) fn beside(mode: &Map<String, Value>, level: f32) -> Option<Self> {
-        let kind = mode.get("kind")?.clone();
+    /// `level` for the look `mode` keeps of `kind`; `None` for Off, which has none.
+    pub(crate) fn beside(
+        mode: &Map<String, Value>,
+        kind: LightingModeKind,
+        level: f32,
+    ) -> Option<Self> {
+        let kind = serde_json::to_value(kind).ok()?;
         let look = mode.get(kind.as_str()?)?.clone();
         Some(Self { level, kind, look })
     }
 
-    /// The level, while `mode` is still the one it was saved with.
-    fn of_mode(self, mode: &Map<String, Value>) -> Option<f32> {
-        let now = Self::beside(mode, self.level)?;
-        (now.kind == self.kind && now.look == self.look && self.level.is_finite())
-            .then(|| self.level.clamp(0.0, 1.0))
+    /// The level and whose it is, while `mode` still has the look it was saved with.
+    fn of_look(self, mode: &Map<String, Value>) -> Option<(LightingModeKind, f32)> {
+        let kind: LightingModeKind = serde_json::from_value(self.kind).ok()?;
+        let now = mode.get(kind_key(kind)?)?;
+        (*now == self.look && self.level.is_finite()).then(|| (kind, self.level.clamp(0.0, 1.0)))
+    }
+}
+
+/// The key of a kind's look in `lightingMode`.
+fn kind_key(kind: LightingModeKind) -> Option<&'static str> {
+    match kind {
+        LightingModeKind::Off => None,
+        LightingModeKind::Ambilight => Some("ambilight"),
+        LightingModeKind::Solid => Some("solid"),
+        LightingModeKind::Effect => Some("effect"),
     }
 }
 
@@ -278,9 +293,17 @@ impl PersistedShellState {
     /// The level the scene in `lightingMode` was playing at, which its payload does not say: that holds
     /// the user's brightness.
     pub fn scene_level(&self) -> Option<f32> {
+        let (kind, level) = self.last_scene_level()?;
+        (self.lighting_mode()?.kind == kind).then_some(level)
+    }
+
+    /// The same for the last scene that lit, the lights on or switched off since, and the mode it is of.
+    pub fn last_scene_level(&self) -> Option<(LightingModeKind, f32)> {
         let mode = self.0.get("lightingMode")?.as_object()?;
         let saved: SavedSceneLevel = read_value(mode.get(SCENE_LEVEL_KEY)?, SCENE_LEVEL_KEY)?;
-        saved.of_mode(mode)
+        let (kind, level) = saved.of_look(mode)?;
+        let now = self.lighting_mode()?.kind;
+        (now == kind || now == LightingModeKind::Off).then_some((kind, level))
     }
 
     /// `lightingMode` as stored, for a write that changes some fields and
@@ -297,6 +320,15 @@ impl PersistedShellState {
     /// The tray menu as the last run left it.
     pub fn tray_menu(&self) -> Option<&Map<String, Value>> {
         self.0.get(TRAY_MENU_KEY)?.as_object()
+    }
+
+    /// The user's scene `id` as the page worked it out for the tray, whose list has every one of them.
+    pub(crate) fn tray_scene(&self, id: &str) -> Option<crate::tray::TrayScene> {
+        let scenes = self.tray_menu()?.get("scenes")?.as_array()?;
+        let scene = scenes
+            .iter()
+            .find(|scene| scene.get("id").and_then(Value::as_str) == Some(id))?;
+        read_value(scene, "trayMenu.scenes[]")
     }
 
     pub fn last_output_targets(&self) -> Option<Vec<String>> {
@@ -364,6 +396,11 @@ impl PersistedShellState {
     /// Settings → Lights when away. Anything but `"keep"` turns them off.
     pub fn away_lights_kept(&self) -> bool {
         self.read::<String>("awayLights").as_deref() == Some("keep")
+    }
+
+    /// `appRules` and `fullScreenRule`: the apps with a light of their own.
+    pub fn app_rules(&self) -> AppRules {
+        AppRules::read(&self.0)
     }
 
     /// Bridge, area and pairing evidence for a Hue start. The legacy keys are
@@ -1019,7 +1056,7 @@ pub fn patch_from_rust<R: Runtime>(app: &AppHandle<R>, set: StateMap) -> Result<
         set,
         Vec::new(),
         Some(RUST_WRITER_ID.to_string()),
-        |changed, _| emit_changed(app, changed),
+        |changed, transition| emit_changed(app, changed, transition),
     )
 }
 
@@ -1034,9 +1071,11 @@ pub fn update_from_rust<R: Runtime>(
     let Some(store) = app.try_state::<ShellStateStore>() else {
         return Err(format!("{SHELL_STATE_WRITE_FAILED}: no shell-state store"));
     };
-    store.update(Some(RUST_WRITER_ID.to_string()), edit, |changed, _| {
-        emit_changed(app, changed)
-    })
+    store.update(
+        Some(RUST_WRITER_ID.to_string()),
+        edit,
+        |changed, transition| emit_changed(app, changed, transition),
+    )
 }
 
 /// `update_from_rust` for a change the user made by hand, which has to reach the running lights as a
@@ -1065,7 +1104,7 @@ pub fn remove_from_rust<R: Runtime>(app: &AppHandle<R>, keys: &[&str]) -> Result
         StateMap::new(),
         keys.iter().map(|key| key.to_string()).collect(),
         Some(RUST_WRITER_ID.to_string()),
-        |changed, _| emit_changed(app, changed),
+        |changed, transition| emit_changed(app, changed, transition),
     )
 }
 
@@ -1081,7 +1120,47 @@ pub fn keep_tray_menu<R: Runtime>(
     .map(|_| ())
 }
 
-fn emit_changed<R: Runtime>(app: &AppHandle<R>, changed: &ShellStateChanged) {
+/// Saves how long the picture is held back and nothing else of `lightingMode`.
+pub fn keep_output_delay<R: Runtime>(app: &AppHandle<R>, delay_ms: u16) -> Result<(), String> {
+    const DELAY: &str = "outputDelayMs";
+    update_from_rust(app, |state| {
+        let mode = state
+            .entry("lightingMode")
+            .or_insert_with(|| Value::Object(Map::new()));
+        let Some(mode) = mode.as_object_mut() else {
+            return false;
+        };
+        let was = mode.get("ambilight").and_then(|look| look.get(DELAY));
+        if was.and_then(Value::as_u64).unwrap_or(0) == u64::from(delay_ms) {
+            return false;
+        }
+        let Some(look) = mode
+            .entry("ambilight")
+            .or_insert_with(|| serde_json::json!(AmbilightPayload::full()))
+            .as_object_mut()
+        else {
+            return false;
+        };
+        look.insert(DELAY.to_string(), Value::from(delay_ms));
+        let look = Value::Object(look.clone());
+        // The level a scene was left at counts only beside the look it was saved with.
+        if let Some(level) = mode
+            .get_mut(SCENE_LEVEL_KEY)
+            .filter(|level| level.get("kind").and_then(Value::as_str) == Some("ambilight"))
+            .and_then(Value::as_object_mut)
+        {
+            level.insert("look".to_string(), look);
+        }
+        true
+    })
+    .map(|_| ())
+}
+
+fn emit_changed<R: Runtime>(
+    app: &AppHandle<R>,
+    changed: &ShellStateChanged,
+    transition: StateTransition<'_>,
+) {
     crate::tray::note_saved(app, changed);
     if let Err(error) = app.emit(SHELL_STATE_CHANGED_EVENT, changed) {
         warn!(
@@ -1097,6 +1176,7 @@ fn emit_changed<R: Runtime>(app: &AppHandle<R>, changed: &ShellStateChanged) {
             .chain(&changed.remove)
             .map(String::as_str),
     );
+    crate::app_light::note_saved(app, changed, transition.after);
 }
 
 #[tauri::command]
@@ -1116,7 +1196,7 @@ fn window_wrote<R: Runtime>(
     transition: StateTransition<'_>,
     retuned: u64,
 ) {
-    emit_changed(app, changed);
+    emit_changed(app, changed, transition);
     // A strips write is named by what it changed on the primary strip, so a
     // layout-only save keeps the refresh's calibration fast path.
     let strip_keys = if changed.set.contains_key("ledStrips")
@@ -1180,8 +1260,9 @@ pub async fn patch_shell_state<R: Runtime>(
 pub(crate) fn patch_as_window<R: Runtime>(
     app: &AppHandle<R>,
     store: &ShellStateStore,
-    patch: ShellStatePatchRequest,
+    mut patch: ShellStatePatchRequest,
 ) -> Result<u64, String> {
+    super::lighting_mode::outputs::keep_response_for_the_run(app, &mut patch.set);
     let retuned = super::lighting_mode::outputs::corrections_retuned(app);
     store.patch(
         patch.set,
@@ -2247,5 +2328,37 @@ mod tests {
                 .as_deref(),
             Some("display-1")
         );
+    }
+
+    /// The level a scene was left at counts only beside the look it was saved with, so that look follows.
+    #[test]
+    fn a_delay_kept_alone_changes_nothing_else_of_the_saved_light() {
+        let app = tauri::test::mock_app();
+        app.manage(ShellStateStore::in_memory());
+        let store = app.state::<ShellStateStore>();
+        let look = json!({ "brightness": 0.5, "saturation": 1.25 });
+        patch(
+            &store,
+            json!({ "lightingMode": {
+                "kind": "off", "ambilight": look, "solid": { "r": 1, "g": 2, "b": 3, "brightness": 0.5 },
+                "sceneLevel": { "level": 0.25, "kind": "ambilight", "look": look },
+            } }),
+        );
+        let revision = store.snapshot().revision;
+
+        keep_output_delay(app.handle(), 0).unwrap();
+        assert_eq!(store.snapshot().revision, revision, "none is none");
+        keep_output_delay(app.handle(), 120).unwrap();
+
+        let saved = store.persisted().unwrap();
+        assert_eq!(
+            saved.last_scene_level(),
+            Some((LightingModeKind::Ambilight, 0.25))
+        );
+        let mode = saved.lighting_mode_object().unwrap();
+        assert_eq!(mode["ambilight"]["outputDelayMs"], 120);
+        assert_eq!(mode["ambilight"]["saturation"], 1.25);
+        assert_eq!(mode["kind"], "off");
+        assert_eq!(mode["solid"]["r"], 1);
     }
 }

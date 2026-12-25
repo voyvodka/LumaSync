@@ -97,6 +97,25 @@ describe("App lighting", () => {
       await waitFor(() => expect(choices().slice(sent)).toEqual([{ mode: { kind: "off" }, origin: "user" }]));
     });
 
+    it("restarts the light that runs without choosing it, since it can be an app's", async () => {
+      render(<App />);
+      await bootDone();
+      act(() => {
+        publish({ mode: { kind: "ambilight", ambilight: { brightness: 0.6 } }, active: true, forApp: true });
+        env.pushHealth?.({ ...NO_RUNTIME_HEALTH_ISSUES, workerStopped: true });
+      });
+      const restart = await screen.findByTestId("worker-stopped-restart");
+      const sent = choices().length;
+
+      await act(async () => restart.click());
+
+      await waitFor(() =>
+        expect(choices().slice(sent)).toEqual([
+          { mode: { kind: "ambilight" }, origin: "user", scene: { level: null, adjusts: true } },
+        ]),
+      );
+    });
+
     it("sends an output toggle as one saved choice", async () => {
       render(<App />);
       await bootDone();

@@ -19,6 +19,7 @@ import { HUE_DEBUG_COMMANDS } from "../../src/shared/contracts/hue";
 import type { ContractCommandName } from "../../src/shared/contracts/ipc";
 import { ROOM_MAP_COMMANDS } from "../../src/shared/contracts/roomMap";
 
+import { appHandlers } from "./apps";
 import { deviceHandlers } from "./device";
 import { hueHandlers } from "./hue";
 import { hueAreaHandlers } from "./hueAreas";
@@ -75,6 +76,7 @@ export type UnmappedCommandName = (typeof INTENTIONALLY_UNMAPPED)[number];
  * names the missing command.
  */
 const staticHandlers = {
+  ...appHandlers,
   ...deviceHandlers,
   ...hueHandlers,
   ...hueAreaHandlers,
