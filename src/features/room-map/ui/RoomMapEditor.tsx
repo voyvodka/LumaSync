@@ -95,7 +95,7 @@ import { lastPoint, raisePointBy, stepPoint, stripStartHeight } from "../model/s
 import { stripPoles, woundAt } from "../model/stripWrap";
 import { wallOpenings } from "../model/roomStructures";
 import { gridStepMetres } from "../model/gridStep";
-import { moveGroup } from "../model/groupMove";
+import { carryGroup } from "../model/groupMove";
 import { removeGroup } from "../model/groupRemove";
 import { reshaped, resizeRoom, resizeRoomFromSide, shiftedContents } from "../model/roomResize";
 import { fieldGesture } from "../state/fieldGesture";
@@ -511,7 +511,7 @@ export function RoomMapEditor({
   }, [grouped, groupSet, selectedId, docConfig, hueAreaId]);
   const handleRoomGroupMove = useCallback(
     (dx: number, dy: number, riders: readonly string[]) => {
-      apply((cfg) => moveGroup(cfg, new Set([...groupSet, ...riders]), hueAreaId, dx, dy));
+      apply((cfg) => carryGroup(cfg, new Set([...groupSet, ...riders]), hueAreaId, dx, dy));
       return true;
     },
     [apply, groupSet, hueAreaId],

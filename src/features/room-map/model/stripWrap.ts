@@ -73,7 +73,7 @@ const outlineOf = (column: ColumnStructure): PoleOutline => ({
 });
 
 /** How far a point is out of the outline, on the plan; 0 within it. */
-function outOf({ x, y, width, depth, rotation, round }: PoleOutline, at: RoomCorner): number {
+export function outOf({ x, y, width, depth, rotation, round }: PoleOutline, at: RoomCorner): number {
   const [c, s] = [Math.cos((rotation * Math.PI) / 180), Math.sin((rotation * Math.PI) / 180)];
   const [dx, dy] = [at.x - x, at.y - y];
   const [across, along] = [Math.abs(dx * c + dy * s), Math.abs(dy * c - dx * s)];
@@ -84,7 +84,7 @@ function outOf({ x, y, width, depth, rotation, round }: PoleOutline, at: RoomCor
 
 const columnsOf = (room: WrapRoom): PoleOutline[] => resolveRoomStructures(room).flatMap((s) => (s.kind === STRUCTURE_KINDS.COLUMN ? [outlineOf(s)] : []));
 
-function columnAt(room: WrapRoom, at: RoomCorner): PoleOutline | null {
+export function columnAt(room: WrapRoom, at: RoomCorner): PoleOutline | null {
   return columnsOf(room).find((column) => outOf(column, at) <= 1e-6) ?? null;
 }
 
@@ -378,17 +378,26 @@ function withOwnTurns<T extends UsbStripPlacement>(room: WrapRoom, strip: T, mov
   return { ...moved, wrap: { ...wrap, turns: Math.round(is.pick * 100) / 100 } };
 }
 
+/** The first place clear of a column, by steps from its middle, where a pole that thick stands; null where a wall is
+ *  in the way. */
+export function offColumn(room: WrapRoom, column: PoleOutline, diameter: number, dx: number, dy: number): RoomCorner | null {
+  const inRoom = insideRoom([column], room);
+  for (let n = 1; n <= 40; n++) {
+    const to = { x: column.x + dx * n, y: column.y + dy * n };
+    const at = spotFor(room, to, diameter);
+    // Held back by more than the last step, it is past the wall: further on is the far side of a notch.
+    if (inRoom && Math.hypot(at.x - to.x, at.y - to.y) > Math.hypot(dx, dy) + 1e-6) return null;
+    if (columnAt(room, at)?.column !== column.column && outOf(column, at) >= diameter / 2) return at;
+  }
+  return null;
+}
+
 /** A wound strip a step on: off a column it goes as many steps as take it clear of it, since the first few
  *  would show nothing; into one, to its middle. */
 function stepWound<T extends UsbStripPlacement>(room: SharedRoom, strip: T, pole: PoleOutline, dx: number, dy: number): T {
   const diameter = resolveStripWrap(strip)!.diameterMeters;
-  const to = (n: number) => spotFor(room, { x: pole.x + dx * n, y: pole.y + dy * n }, diameter);
-  if (pole.column === null) return woundAt(room, strip, to(1));
-  for (let n = 1; n <= 40; n++) {
-    const at = to(n);
-    if (columnAt(room, at)?.column !== pole.column && outOf(pole, at) >= diameter / 2) return woundAt(room, strip, at);
-  }
-  return strip;
+  const to = pole.column === null ? spotFor(room, { x: pole.x + dx, y: pole.y + dy }, diameter) : offColumn(room, pole, diameter, dx, dy);
+  return to ? woundAt(room, strip, to) : strip;
 }
 
 /** Any strip a step on, inside the room. */

@@ -274,6 +274,56 @@ describe("RoomMapEditor in 3D — several pieces at once", () => {
     });
   });
 
+  describe("with a strip round a column among them", () => {
+    const COLUMN = { id: "c", kind: "column" as const, x: 2.5, y: 1, width: 0.4, depth: 0.4 };
+    const strip = { stripId: "s1", startX: 2.5, startY: 1, endX: 2.5, endY: 1, ledCount: 180, ledsPerMeter: 60, wrap: { diameterMeters: 0.1, turns: 2 } };
+    const PLANT = { id: "plant", type: "plant" as const, x: 1, y: 2, width: 0.4, height: 0.4 };
+    const places = () => [room.props!.config.furniture[0]!.x, room.props!.config.usbStrips[0]!.startX];
+    const pickBoth = async () => {
+      const root = await openEdit({ furniture: [PLANT], usbStrips: [strip], structures: [COLUMN] });
+      pick(furnitureObjectId("plant"));
+      pick(usbStripObjectId("s1"), true);
+      room.azimuth = 0;
+      return root;
+    };
+    const hold = async (root: HTMLElement, key: string, times: number) => {
+      for (let i = 0; i < times; i++) await press(root, key, { repeat: i > 0 });
+    };
+    const undo = (root: HTMLElement) => press(root, "z", { code: "KeyZ", ctrlKey: true });
+
+    it("steps it off the column and back with held arrows, each hold one step to undo", async () => {
+      const root = await pickBoth();
+      await hold(root, "ArrowRight", 1);
+      expect(places()).toEqual([1.1, 2.8]);
+      await undo(root);
+      await hold(root, "ArrowRight", 6);
+      expect(places()).toEqual([1.6, 3.1]);
+      await press(root, "Shift");
+      await hold(root, "ArrowLeft", 6);
+      expect(places()).toEqual([1, 2.5]);
+      expect(room.props!.config.usbStrips[0]!.wrap).toEqual(strip.wrap);
+    });
+
+    it("finds its way back after an undo", async () => {
+      const root = await pickBoth();
+      await press(root, "ArrowRight", { shiftKey: true });
+      act(() => void room.props!.onMoveGroup?.(0.5, 0, []));
+      expect(places()).toEqual([2.5, 4]);
+      await undo(root);
+      expect(places()).toEqual([2, 3.5]);
+      await hold(root, "ArrowLeft", 10);
+      expect(places()).toEqual([1, 2.5]);
+    });
+
+    it("lands it where a carry let go of it, near the column on that", async () => {
+      await pickBoth();
+      act(() => void room.props!.onMoveGroup?.(0.15, 0, []));
+      expect(places()).toEqual([1.15, 2.5]);
+      act(() => void room.props!.onMoveGroup?.(0.65, 0, []));
+      expect(places()).toEqual([1.8, 3.3]);
+    });
+  });
+
   // It stayed in the count, by its id.
   it("lets go of one an undo takes away, and keeps the rest", async () => {
     const root = await openEdit({ furniture: [SOFA, CHAIR] });

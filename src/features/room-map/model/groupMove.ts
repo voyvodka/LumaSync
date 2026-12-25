@@ -1,17 +1,17 @@
-import type { RoomMapConfig } from "@/shared/contracts/roomMap";
+import type { RoomMapConfig, UsbStripPlacement } from "@/shared/contracts/roomMap";
 import { replaceHueChannel, resolveRoomFootprint, resolveStripWrap, stripPoints, translateStrip } from "@/shared/contracts/roomMap";
 import { coveredPieces } from "@/features/room-view/model/deskPlan";
 
 import { backlightOf } from "./backlight";
 import { listDecorLights, moveDecorLight } from "./decorLight";
+import { type GroupedStep, groupedBox, groupedStep } from "./groupedPole";
 import { hueChannelZRange, hueToPlanMetres, nudgeHueChannel, resolveHueChannelWorld } from "./hueChannelPosition";
 import { scopeHueChannels } from "./hueChannelScope";
 import { stepInside } from "./insideWalls";
 import { decorLightObjectId, furnitureObjectId, hueChannelObjectId, pictureObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "./objectId";
-import { keepStripInside, roomBoxOf, stripExtent } from "./pieceGeometry";
+import { keepStripInside, roomBoxOf } from "./pieceGeometry";
 import { boxAround, type Box } from "./roomGroups";
 import { anchorWallItem } from "./roomStructures";
-import { poleOutline, stepStrip } from "./stripWrap";
 import { updateWallItem, wallItems } from "./wallItems";
 
 const mm = (v: number) => Math.round(v * 1000) / 1000;
@@ -64,11 +64,9 @@ export function groupStep(cfg: RoomMapConfig, members: Members, hueAreaId: strin
   if (tv) add(boxAround(tv));
   for (const strip of strips) {
     if (strip === behind) continue;
-    const pole = poleOutline(cfg, strip);
+    const pole = groupedBox(cfg, strip);
     if (pole) {
-      // By its own pole, on a column too, which stays where it is.
-      const out = stripExtent(strip);
-      add({ x0: pole.x - out, x1: pole.x + out, y0: pole.y - out, y1: pole.y + out });
+      add(pole);
       continue;
     }
     const points = stripPoints(strip);
@@ -92,22 +90,49 @@ export function groupStep(cfg: RoomMapConfig, members: Members, hueAreaId: strin
   return { dx: by.x + 0, dy: by.y + 0 };
 }
 
+type GroupMoved = Pick<RoomMapConfig, "furniture" | "usbStrips" | "hueChannels"> & Partial<Pick<RoomMapConfig, "tvAnchor" | "structures">>;
+
 /**
- * A group dropped `dx`/`dy` metres away, or stepped there by a key: every one as far as the others, so what stands
- * on a desk still does, and none of them out of the room or through an inner wall. `base` is the map the gesture began on.
+ * A group stepped `dx`/`dy` metres by a key: every one as far as the others, so what stands on a desk still does, and
+ * none of them out of the room or through an inner wall. `base` is the map the gesture began on.
  */
-export function moveGroup(
-  cfg: RoomMapConfig,
-  members: Members,
-  hueAreaId: string | null,
-  dx: number,
-  dy: number,
-  base: RoomMapConfig = cfg,
-): Pick<RoomMapConfig, "furniture" | "usbStrips" | "hueChannels"> & Partial<Pick<RoomMapConfig, "tvAnchor" | "structures">> {
+export function moveGroup(cfg: RoomMapConfig, members: Members, hueAreaId: string | null, dx: number, dy: number, base: RoomMapConfig = cfg): GroupMoved {
+  return groupMoved(cfg, members, hueAreaId, dx, dy, base, true);
+}
+
+/** The same under the pointer, where a strip leaves its column only as the pointer takes it out of there. */
+export function carryGroup(cfg: RoomMapConfig, members: Members, hueAreaId: string | null, dx: number, dy: number): GroupMoved {
+  return groupMoved(cfg, members, hueAreaId, dx, dy, cfg, false);
+}
+
+/** The strips on poles after the step, by the strip each was; null where one of them cannot take it. */
+function polesMoved(cfg: RoomMapConfig, poles: readonly UsbStripPlacement[], step: Omit<GroupedStep, "staying">): Map<UsbStripPlacement, UsbStripPlacement> | null {
+  const staying = cfg.usbStrips.filter((strip) => !poles.includes(strip));
+  const moved = new Map<UsbStripPlacement, UsbStripPlacement>();
+  // One after the other, those still to go left out: two that come onto one column keep clear of each other there,
+  // and two that leave it together keep the heights that kept them apart.
+  for (const strip of poles) {
+    const to = groupedStep({ ...cfg, usbStrips: [...staying, ...moved.values()] }, strip, { ...step, staying });
+    if (!to) return null;
+    moved.set(strip, to);
+  }
+  return moved;
+}
+
+function groupMoved(cfg: RoomMapConfig, members: Members, hueAreaId: string | null, dx: number, dy: number, base: RoomMapConfig, stepped: boolean): GroupMoved {
   const room = roomBoxOf(cfg);
   const { widthMeters, depthMeters } = cfg.dimensions;
-  const by = groupStep(cfg, members, hueAreaId, dx, dy);
   const { tv, furniture, strips, lights, decor, pictures } = moversIn(cfg, members, hueAreaId);
+  let by = groupStep(cfg, members, hueAreaId, dx, dy);
+  const poles = strips.filter((strip) => resolveStripWrap(strip));
+  let wound = by.dx === 0 && by.dy === 0 ? null : polesMoved(cfg, poles, { ...by, stepped });
+  const others = furniture.length + strips.length - poles.length + decor.length + (tv ? 1 : 0) + lights.filter((ch) => !hueChannelZRange(ch, cfg.zones).zone).length;
+  if (stepped && others === 0 && poles.every((strip) => wound?.get(strip)?.startX === strip.startX && wound.get(strip)!.startY === strip.startY)) {
+    // Each waits beside its column for others that are not there: the key would do nothing.
+    wound = polesMoved(cfg, poles, { ...by, stepped, alone: true });
+  }
+  // A strip its wall keeps on the column stands at that wall, and stops the rest there.
+  if (!wound) by = { dx: 0, dy: 0 };
   const moved = <T extends { x: number; y: number }>(piece: T): T => ({ ...piece, x: mm(piece.x + by.dx), y: mm(piece.y + by.dy) });
 
   let hueChannels = cfg.hueChannels;
@@ -127,22 +152,15 @@ export function moveGroup(
     structures = updateWallItem({ structures }, picture, at)?.structures ?? structures;
   }
 
-  // One after the other: two that come onto one column keep clear of each other there.
-  let { usbStrips } = cfg;
-  for (const strip of cfg.usbStrips) {
-    // The screen's own strip from where the key found it, so a group stepped out and back puts it back too.
-    const to = !strips.includes(strip)
-      ? tv && (base.usbStrips.find((was) => was.stripId === strip.stripId) ?? strip)
-      : resolveStripWrap(strip)
-        ? stepStrip({ ...cfg, usbStrips }, strip, by.dx, by.dy)
-        : keepStripInside(translateStrip(strip, by.dx, by.dy), room);
-    if (to) usbStrips = usbStrips.map((s) => (s === strip ? to : s));
-  }
-
   return {
     furniture: cfg.furniture.map((f) => (furniture.includes(f) ? moved(f) : f)),
     ...(tv ? { tvAnchor: moved(tv) } : {}),
-    usbStrips,
+    // The screen's own strip from where the key found it, so a group stepped out and back puts it back too.
+    usbStrips: cfg.usbStrips.map((s) => {
+      if (poles.includes(s)) return wound?.get(s) ?? s;
+      if (strips.includes(s)) return keepStripInside(translateStrip(s, by.dx, by.dy), room);
+      return tv ? (base.usbStrips.find((was) => was.stripId === s.stripId) ?? s) : s;
+    }),
     hueChannels,
     ...(structures !== cfg.structures ? { structures } : {}),
   };

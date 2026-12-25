@@ -6,7 +6,7 @@ import { type ColumnStructure, DEFAULT_ROOM_MAP, resolveStripCorners, resolveStr
 import { initialRoomMapState, roomMapReducer, type RoomMapPatch, type RoomMapState } from "../../state/roomMapReducer";
 import { backlightOf, placedByHand } from "../backlight";
 import { landCarried } from "../carryLanding";
-import { moveGroup } from "../groupMove";
+import { carryGroup, groupStep, moveGroup } from "../groupMove";
 import { liesAsConnected, liesAsHeld } from "../newStripPlace";
 import { furnitureObjectId, usbStripObjectId } from "../objectId";
 import { keepStripInside, roomBoxOf, stripExtent } from "../pieceGeometry";
@@ -224,6 +224,130 @@ describe("the room's columns", () => {
     const from = room({ usbStrips: [{ ...pole, startX: 4.7, endX: 4.7, wrap: { diameterMeters: 0.6, turns: 1 } }] });
     const to = { ...from, ...sizedContents(from, { dimensions: { widthMeters: 6.3, depthMeters: 4, heightMeters: 2.8 } }) };
     expect(middle(own(to))).toEqual([6, 1.5]);
+  });
+});
+
+describe("a group with a strip on a pole in it", () => {
+  const plant = { id: "f", type: "plant" as const, x: 0.5, y: 0.5, width: 0.4, height: 0.4 };
+  const members = new Set([usbStripObjectId("p"), furnitureObjectId("f")]);
+  const onColumn = { ...pole, startX: 3, endX: 3, startY: 2, endY: 2, wrap: { diameterMeters: 0.1, turns: 2 } };
+  const at = (over: Partial<RoomMapConfig> = {}) => room({ structures: [column()], furniture: [plant], usbStrips: [onColumn], ...over });
+  const steps = (from: RoomMapConfig, ...by: [number, number][]) =>
+    by.reduce<RoomMapConfig[]>((made, [dx, dy]) => [...made, { ...made[made.length - 1]!, ...moveGroup(made[made.length - 1]!, members, null, dx, dy) }], [from]);
+  const after = (from: RoomMapConfig, ...by: [number, number][]) => steps(from, ...by).reduce((_, last) => last);
+  const times = (n: number, dx: number, dy = 0) => Array.from({ length: n }, (): [number, number] => [dx, dy]);
+  const plantAt = (cfg: RoomMapConfig) => cfg.furniture[0]!.x;
+  const off = (cfg: RoomMapConfig) => poleOutline(cfg, own(cfg))!.column === null;
+
+  it("stops where its pole meets a wall, not its middle, an inner wall too", () => {
+    const thick = { ...pole, wrap: { diameterMeters: 0.4, turns: 1 } };
+    const cfg = at({ structures: [], usbStrips: [thick] });
+    expect(groupStep(cfg, members, null, 4, 0)).toEqual({ dx: 2.8, dy: 0 });
+    const cut = { ...cfg, footprint: [{ x: 0, y: 0 }, { x: 2.4, y: 0 }, { x: 2.4, y: 1.8 }, { x: 5, y: 1.8 }, { x: 5, y: 4 }, { x: 0, y: 4 }] };
+    expect(groupStep(cut, members, null, 0.5, 0)).toEqual({ dx: 0.2, dy: 0 });
+    const next = { ...cut, ...moveGroup(cut, members, null, 0.5, 0) };
+    expect([plantAt(next), own(next).startX]).toEqual([0.7, 2.2]);
+  });
+
+  it("leaves the column in the first step, and from where it is clear all are as far from each other as before", () => {
+    const seen = steps(at(), ...times(6, 0.1));
+    expect(seen.map(plantAt)).toEqual([0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1]);
+    expect(seen.map(off)).toEqual([false, true, true, true, true, true, true]);
+    expect(seen.map((cfg) => own(cfg).startX)).toEqual([3, 3.3, 3.3, 3.3, 3.4, 3.5, 3.6]);
+  });
+
+  it("is home once its steps have come back, however they came", () => {
+    const wide = at({ structures: [column({ width: 0.76 })] });
+    for (const from of [at(), wide]) {
+      for (const way of [
+        [...times(1, 0.1), ...times(1, -0.1)],
+        [...times(7, 0.1), ...times(7, -0.1)],
+        // ⇧ takes ten steps at once.
+        [...times(1, 1), ...times(10, -0.1)],
+        [...times(10, 0.1), ...times(1, -1)],
+        [...times(1, 0.1), ...times(1, 0, -0.1), ...times(1, -0.1), ...times(1, 0, 0.1)],
+        [...times(2, -0.1), ...times(4, 0.1), ...times(2, -0.1)],
+      ]) {
+        const back = after(from, ...way);
+        expect(back.furniture).toEqual(from.furniture);
+        expect(back.usbStrips).toEqual(from.usbStrips);
+      }
+    }
+  });
+
+  it("comes home before the others and leaves again with the next step out", () => {
+    const seen = steps(at(), ...times(3, 0.1), ...times(1, -0.1), ...times(1, 0.1));
+    expect(seen.map(off)).toEqual([false, true, true, true, false, true]);
+  });
+
+  it("goes past a column on its way without standing still in it, and is right again beyond it", () => {
+    const seen = steps(at({ usbStrips: [{ ...pole, startX: 2.6, endX: 2.6, startY: 2, endY: 2 }] }), ...times(8, 0.1), ...times(8, -0.1));
+    const xs = seen.map((cfg) => own(cfg).startX);
+    expect(xs.slice(0, 4)).toEqual([2.6, 2.7, 3, 3.3]);
+    expect(xs.slice(7, 10)).toEqual([3.3, 3.4, 3.3]);
+    expect(xs[xs.length - 1]).toBe(2.6);
+    // Never two steps on the column.
+    expect(seen.some((cfg, i) => i > 0 && !off(cfg) && !off(seen[i - 1]!))).toBe(false);
+  });
+
+  it("stops at once where a wall leaves it no way off its column there", () => {
+    const cfg = at({ structures: [column({ x: 4.8 })], usbStrips: [{ ...onColumn, startX: 4.8, endX: 4.8 }] });
+    expect(moveGroup(cfg, members, null, 0.1, 0)).toMatchObject({ furniture: cfg.furniture, usbStrips: cfg.usbStrips });
+    const [, down] = steps(cfg, [0, 0.1]);
+    expect([down!.furniture[0]!.y, middle(own(down!))]).toEqual([0.6, [4.8, 2.2]]);
+    // Nor does it come out on the far side of a notch.
+    const notch = at({
+      footprint: [{ x: 0, y: 0 }, { x: 3.25, y: 0 }, { x: 3.25, y: 3 }, { x: 3.9, y: 3 }, { x: 3.9, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 4 }, { x: 0, y: 4 }],
+    });
+    expect(moveGroup(notch, members, null, 0.1, 0).usbStrips).toEqual(notch.usbStrips);
+  });
+
+  it("carried by the pointer leaves the column where the pointer does, and is back on it when brought back", () => {
+    const carry = (cfg: RoomMapConfig, dx: number) => ({ ...cfg, ...carryGroup(cfg, members, null, dx, 0) });
+    const near = carry(at(), 0.12);
+    expect([plantAt(near), off(near)]).toEqual([0.62, false]);
+    const away = carry(near, 0.7);
+    expect([plantAt(away), own(away).startX, off(away)]).toEqual([1.32, 3.82, true]);
+    // A hand's breadth from where it was is on the column all the same.
+    expect(middle(own(carry(away, -0.75)))).toEqual([3, 2]);
+    expect(carry(away, -0.82).usbStrips).toEqual(at().usbStrips);
+    // By the arrows from there too.
+    expect(after(carry(at(), 0.5), ...times(5, -0.1)).usbStrips).toEqual(at().usbStrips);
+  });
+
+  describe("and another strip round the same column", () => {
+    const over = { ...onColumn, stripId: "q", mountHeightMeters: 1.3 };
+    const both = new Set([...members, usbStripObjectId("q")]);
+    const starts = (cfg: RoomMapConfig) => cfg.usbStrips.map((s) => stripCoil(cfg, s)!.start);
+
+    it("keeps the two apart off it and puts both back, whichever is first in the list", () => {
+      for (const usbStrips of [[onColumn, over], [over, onColumn]]) {
+        const cfg = at({ usbStrips });
+        const away = { ...cfg, ...moveGroup(cfg, both, null, 0.5, 0) };
+        expect(away.usbStrips.map((s) => s.startX)).toEqual([3.5, 3.5]);
+        expect(new Set(starts(away)).size).toBe(2);
+        expect({ ...away, ...moveGroup(away, both, null, -0.5, 0) }.usbStrips).toEqual(usbStrips);
+      }
+    });
+
+    it("starts over one that was wound there while it was away", () => {
+      const away = { ...at(), ...moveGroup(at(), members, null, 0.5, 0) };
+      const taken = { ...away, usbStrips: [...away.usbStrips, { ...onColumn, stripId: "q" }] };
+      const [back, other] = starts({ ...taken, ...moveGroup(taken, members, null, -0.5, 0) });
+      expect(back).toBeGreaterThan(other!);
+    });
+
+    it("moves with every step when only strips on columns are picked", () => {
+      const cfg = at({ structures: [column(), column({ id: "d", x: 1 })], usbStrips: [onColumn, { ...onColumn, stripId: "q", startX: 1, endX: 1 }] });
+      const only = new Set([usbStripObjectId("p"), usbStripObjectId("q")]);
+      let [now, xs] = [cfg, [3]];
+      for (const dx of [0.1, 0.1, 0.1, -0.1, -0.1, -0.1]) {
+        now = { ...now, ...moveGroup(now, only, null, dx, 0) };
+        xs = [...xs, own(now).startX];
+      }
+      expect(xs).toEqual([3, 3.3, 3.4, 3.5, 3.4, 3.3, 3]);
+      expect(now.usbStrips.map(({ startX }) => startX)).toEqual([3, 1]);
+    });
   });
 });
 

@@ -5,7 +5,7 @@ import type { HueChannelPlacement, RoomMapConfig } from "@/shared/contracts/room
 import { stripCentre } from "@/shared/contracts/roomMap";
 
 import type { Arrow } from "../model/cameraArrows";
-import { groupStep, moveGroup } from "../model/groupMove";
+import { carryGroup, groupStep, moveGroup } from "../model/groupMove";
 import { removeGroup } from "../model/groupRemove";
 import { hueToPlanMetres, resolveHueChannelWorld } from "../model/hueChannelPosition";
 import { furnitureObjectId, hueChannelObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../model/objectId";
@@ -165,7 +165,7 @@ export function useGroupSelection({
     (dragger: string, dx: number, dy: number) => {
       for (const { el } of followers(dragger)) el.style.translate = "";
       if (dx === 0 && dy === 0) return;
-      apply((cfg) => moveGroup(cfg, goers, hueAreaId, dx, dy));
+      apply((cfg) => carryGroup(cfg, goers, hueAreaId, dx, dy));
     },
     [apply, followers, goers, hueAreaId],
   );

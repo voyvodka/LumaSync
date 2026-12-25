@@ -123,6 +123,19 @@ describe("pieceNudges", () => {
     for (const { dx, dy } of nudges) expect([dx, dy]).toEqual([expect.closeTo(0.1), expect.closeTo(0)]);
   });
 
+  it("slides a strip on its pole with the rest, by where that is drawn, and none onto a column or off it", () => {
+    const wound = { ...strip, startX: 1, endX: 1, startY: 1, endY: 1, wrap: { diameterMeters: 0.1, turns: 5 } };
+    const from = { ...room, structures: [{ id: "c", kind: "column" as const, x: 2, y: 1, width: 0.4, depth: 0.4 }] };
+    const at = (x: number, sofaX = 1): RoomMapConfig => ({ ...from, furniture: [{ ...sofa, x: sofaX }, chair], usbStrips: [{ ...wound, startX: x, endX: x }] });
+    const strips = (was: RoomMapConfig, now: RoomMapConfig) => pieceNudges(was, now)?.find((n) => n.objectId === "usb-s");
+    expect(strips(at(1), at(1.1, 1.1))).toMatchObject({ dx: expect.closeTo(0.1, 9), dy: 0 });
+    // Stored in the wall by an older build, it stands clear of it.
+    expect(strips(at(0.01), at(0.15, 1.1))).toMatchObject({ dx: expect.closeTo(0.1, 9) });
+    expect(pieceNudges(at(1), at(2, 1.1))).toBeNull();
+    expect(pieceNudges(at(2), at(2.3, 1.1))).toBeNull();
+    expect(strips(at(2), at(2, 1.1))).toMatchObject({ dx: 0, dy: 0 });
+  });
+
   it("is nothing where one of them did more than move", () => {
     const both = [{ ...sofa, x: 2 }, { ...chair, x: 4 }];
     const [light, picture, window] = room.structures as { x: number; y: number }[];
