@@ -97,6 +97,59 @@ describe("CompactScenes", () => {
     expect(navigationActions.switchUIMode).toHaveBeenCalledWith("full");
   });
 
+  // It opened the full window with an empty name and a Save that could not be pressed.
+  it("says a new scene needs a light while there is none to make it from", () => {
+    show([], { kind: "off" });
+    expect(screen.getByRole("button", { name: /lights:scenes.saveNeedsLight/ })).toBeDisabled();
+    cleanup();
+    show([], { kind: "off" }, true);
+    expect(screen.getByRole("button", { name: /lights:scenes.none/ })).toBeDisabled();
+  });
+
+  // The popover clamps the list after it is mounted: the scene that plays was scrolled to for a height
+  // the list no longer had.
+  it("keeps the scene that plays in sight as the list gets its height, until the user looks around", async () => {
+    const observers: { notify: () => void; targets: Element[]; on: boolean }[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        private readonly entry = { notify: () => {}, targets: [] as Element[], on: true };
+        constructor(notify: () => void) {
+          this.entry.notify = notify;
+          observers.push(this.entry);
+        }
+        observe(target: Element) {
+          this.entry.targets.push(target);
+        }
+        unobserve() {}
+        disconnect() {
+          this.entry.on = false;
+        }
+      },
+    );
+    const scrolled = vi.fn<Element["scrollIntoView"]>();
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrolled;
+    try {
+      show(
+        ["1", "2", "3", "4", "5", "6", "7"].map((id) => scene(id, Number(id))),
+        { kind: "solid", solid: { r: 1, g: 2, b: 7, brightness: 0.5 }, level: 0.5 },
+      );
+      await act(async () => fireEvent.click(screen.getByTestId("scenes-all")));
+      const row = screen.getByTestId("scene-entry-7");
+      const list = row.parentElement!;
+      const watch = observers.find(({ targets }) => targets.includes(list))!;
+      scrolled.mockClear();
+      watch.notify();
+      expect(scrolled.mock.contexts).toEqual([row]);
+      fireEvent.wheel(list);
+      expect(watch.on).toBe(false);
+    } finally {
+      Element.prototype.scrollIntoView = before;
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("leads back to an edit left open, without touching it", async () => {
     const { navigationActions } = show([scene("1")]);
     const edit = { sceneId: "1", name: "Half typed", before: { mode: RED, smoothing: "moderate" as const } };

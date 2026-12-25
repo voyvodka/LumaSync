@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { useNavigationActions } from "@/features/shell/navigationStore";
 import type { ScenePlay } from "@/shared/contracts/lightingRuntime";
-import type { LightingModeConfig } from "@/shared/contracts/mode";
+import { LIGHTING_MODE_KIND, type LightingModeConfig } from "@/shared/contracts/mode";
 import { SECTION_IDS } from "@/shared/contracts/shell";
 import { cx } from "@/shared/lib/cx";
 import { useRadioGroup } from "@/shared/lib/useRadioGroup";
@@ -60,11 +60,13 @@ export function CompactScenes({ mode, disabled, busy = false, onApply }: Compact
     );
   }
   if (chips.length === 0) {
+    // A scene is made from the light that runs.
+    const off = mode.kind === LIGHTING_MODE_KIND.OFF;
     return (
       <FullLink
-        text={t("lights:scenes.none")}
+        text={t(off && !disabled ? "lights:scenes.saveNeedsLight" : "lights:scenes.none")}
         action={t("lights:scenes.addScene")}
-        disabled={disabled}
+        disabled={disabled || off}
         onPress={() => {
           setSceneEdit({ sceneId: null, name: "", before: { mode, smoothing } });
           void openFull();
@@ -152,8 +154,9 @@ function SceneRows({ chips, disabled, onPick }: SceneRowsProps) {
   return (
     <div ref={boxRef} className={styles.box}>
       <div ref={rulerRef} className={styles.ruler} aria-hidden>
+        {/* With the running scene's colour, so the chips stay put when one behind it is picked. */}
         <span className={cx(chipStyles.chip, styles.all)}>
-          <span className={chipStyles.swatch} />
+          <span className={styles.dot} />
           {t("lights:scenes.all")} {count}
         </span>
         {chips.map((chip) => (
@@ -198,7 +201,7 @@ function SceneRows({ chips, disabled, onPick }: SceneRowsProps) {
                   data-testid="scenes-all"
                 >
                   {hiddenActive ? (
-                    <span className={chipStyles.swatch} style={{ background: hiddenActive.swatch }} aria-hidden />
+                    <span className={styles.dot} style={{ background: hiddenActive.swatch }} aria-hidden />
                   ) : null}
                   {t("lights:scenes.all")} {count}
                 </button>
@@ -243,9 +246,24 @@ function SceneList({ chips, disabled, onPick, onDone }: SceneRowsProps & { onDon
     isDisabled: (id) => disabled || chips.find((chip) => chip.id === id)?.unavailable === true,
   });
   useLayoutEffect(() => {
-    const start = listRef.current?.querySelector<HTMLElement>('[tabindex="0"]');
-    start?.focus({ preventScroll: true });
-    start?.scrollIntoView?.({ block: "nearest" });
+    const list = listRef.current;
+    const start = list?.querySelector<HTMLElement>('[tabindex="0"]');
+    if (!list || !start) return undefined;
+    start.focus({ preventScroll: true });
+    // The popover gives the list its height only once it has measured it, so the scene that plays is
+    // brought into view at each new height, until the user looks around.
+    const show = () => start.scrollIntoView?.({ block: "nearest" });
+    show();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(show);
+    observer.observe(list);
+    const leave = () => observer.disconnect();
+    const looks = ["wheel", "pointerdown", "keydown"] as const;
+    for (const event of looks) list.addEventListener(event, leave, { passive: true });
+    return () => {
+      leave();
+      for (const event of looks) list.removeEventListener(event, leave);
+    };
   }, []);
   return (
     <div ref={listRef} className={styles.list} role="radiogroup" aria-label={t("lights:scenes.title")}>
