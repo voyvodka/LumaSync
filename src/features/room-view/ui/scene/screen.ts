@@ -82,13 +82,14 @@ uniform vec4 lmStrip;
 uniform vec4 lmEdges;
 uniform sampler2D lmSoft;
 uniform float lmOwnPicture;
+uniform float lmFolds;
 vec3 lmPicture(vec2 p, float rim) {
   // One colour in four folds, dark to full: a white mode's plain sheet read as an empty panel. The
   // strip throws the colour whole, and none of the water's ripples: they broke its line into bars.
   float fold = p.y + 0.34 * p.x + 0.11 * sin(p.x * 4.2 + 0.6);
   vec3 folds = smoothstep(vec3(0.36, 0.68, 1.0), vec3(0.372, 0.692, 1.012), vec3(fold));
-  vec3 card = lmTone[0] * (0.13 + 0.17 * folds.x + 0.24 * folds.y + 0.3 * folds.z - 0.09 * fract((fold - 0.04) / 0.32));
-  vec3 plain = mix(card, lmTone[0], rim);
+  float shade = 0.13 + 0.17 * folds.x + 0.24 * folds.y + 0.3 * folds.z - 0.09 * fract((fold - 0.04) / 0.32);
+  vec3 plain = lmTone[0] * mix(shade, 1.0, rim);
   float s = p.x + 0.13 * sin(p.y * 5.2 + p.x * 4.0) + 0.05 * sin(p.y * 12.0 - p.x * 8.0);
   float k = clamp(s, 0.0, 1.0) * 3.0;
   vec3 waves = mix(mix(lmTone[0], lmTone[1], smoothstep(0.1, 0.9, k)), mix(lmTone[2], lmTone[3], smoothstep(2.1, 2.9, k)), smoothstep(1.1, 1.9, k));
@@ -104,7 +105,8 @@ vec3 lmPicture(vec2 p, float rim) {
   sky = mix(sky, mix(vec3(0.3, 0.1, 0.24), lmTone[0] * 0.2, q.x < 0.66 ? 0.66 - q.x : q.x - 0.66), smoothstep(0.006, -0.006, q.y - far));
   sky = mix(sky, vec3(0.03, 0.02, 0.06), smoothstep(0.006, -0.006, q.y - near));
   if (p.y < shore) sky = sky * 0.55 + vec3(1.0, 0.55, 0.3) * 0.5 * exp(-abs(p.x - 0.66) * 9.0) * (0.5 + 0.5 * sin(p.y * 190.0) * (1.0 - rim));
-  return mix(mix(mix(plain, waves, lmShow.z), sky, lmShow.y), texture2D(lmSoft, p).rgb, lmOwnPicture);
+  vec3 own = texture2D(lmSoft, p).rgb * mix(1.0, shade, lmFolds * (1.0 - rim));
+  return mix(mix(mix(plain, waves, lmShow.z), sky, lmShow.y), own, lmOwnPicture);
 }
 `;
 
@@ -337,9 +339,11 @@ export function buildScreen(
   const shape = layout && stripShape(layout, { width, height }, resolveStripDensity(lit));
   const soft = softPicture(shape?.leds ?? [], { width, height });
   const ownPicture = { value: 0 };
+  const folds = { value: 0 };
   const uniforms = {
     lmSoft: { value: soft.texture },
     lmOwnPicture: ownPicture,
+    lmFolds: folds,
     lmTone: { value: tones },
     lmShow: { value: show },
     lmRoom: { value: roomLight },
@@ -355,13 +359,16 @@ export function buildScreen(
   };
 
   // As `paint` left them, for the strip's own colours to come over.
-  const painted = { on: 0, strip: 0, plain: true };
+  const painted = { on: 0, strip: 0 };
+  let oneColour = 0;
+  // Nothing here asks which mode runs: a mode eases into the next, and what the strip shows is its own.
   const light = () => {
     const [own, gain] = [row.lmOwn.value, row.lmGain.value];
-    // Of one colour the mode's own picture says as much, and a sheet of it read as an empty panel.
-    ownPicture.value = painted.plain ? 0 : own;
-    show.x = (painted.on + (gain - painted.on) * ownPicture.value) * SCREEN_PICTURE;
-    strip.w = painted.strip + (gain - painted.strip) * ownPicture.value;
+    ownPicture.value = own;
+    // A film is never folded, a screen of one colour among it.
+    folds.value = oneColour * (1 - show.y);
+    show.x = (painted.on + (gain - painted.on) * own) * SCREEN_PICTURE;
+    strip.w = painted.strip + (gain - painted.strip) * own;
   };
   const paint: ScreenBuild["paint"] = (lampColour, level, palette, film = 0, room, stripLit = true) => {
     const on = lampColour === null ? 0 : Math.min(Math.max(level, 0), 1);
@@ -371,7 +378,6 @@ export function buildScreen(
     show.set(0, many ? 0 : film, many ? 1 : 0, 1);
     painted.on = on;
     painted.strip = stripLit ? Math.min(Math.max(level, 0), 1) : 0;
-    painted.plain = !many && film < 0.5;
     light();
     if (lampColour === null) for (const tone of tones) tone.set(STRIP_WHITE);
     if (room) roomLight.copy(room);
@@ -464,7 +470,7 @@ export function buildScreen(
   };
 
   const live: ScreenBuild["live"] = (leds) => {
-    if (leds) soft.write(leds);
+    if (leds) oneColour = soft.write(leds);
     light();
   };
 

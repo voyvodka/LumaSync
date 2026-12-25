@@ -105,14 +105,19 @@ describe("buildScreen — the picture", () => {
 
 describe("buildScreen — its strip's own colours", () => {
   const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, dimensions: dims, furniture: [], tvAnchor: { x: 1, y: 0.05, width: 1.4, height: 0.05, backlightStripId: "s" }, usbStrips: [{ stripId: "s", startX: 1, startY: 0.02, endX: 2.4, endY: 0.02, ledCount: 60 }] };
-  const RED = Uint8Array.from([255, 0, 0]);
+  const LAYOUT: LedCalibrationConfig = { counts: { top: 8, right: 4, bottom: 8, left: 4 }, bottomMissing: 0, cornerOwnership: "horizontal", visualPreset: "subtle", startAnchor: "top-start", direction: "cw", totalLeds: 24 };
+  /** Red at the level each of its LEDs has. */
+  const lit = (level: (led: number) => number) => Uint8Array.from({ length: 72 }, (_, i) => (i % 3 === 0 ? level(i / 3) : 0));
+  const RED = lit(() => 255);
   const open = () => {
     const row = createLiveColours(["s"]).row("s");
-    const built = buildScreen(config, classifyFurniture(config), undefined, undefined, row)!;
+    const built = buildScreen(config, classifyFurniture(config), undefined, () => LAYOUT, row)!;
     const shader = { uniforms: {} as Record<string, { value: unknown }>, vertexShader: "", fragmentShader: "" };
     built.panel.material.onBeforeCompile(shader as never, null as never);
     const now = () => ({
       own: shader.uniforms.lmOwnPicture!.value as number,
+      folds: shader.uniforms.lmFolds?.value as number,
+      film: (shader.uniforms.lmShow!.value as Vector4).y,
       picture: (shader.uniforms.lmShow!.value as Vector4).x,
       thrown: (shader.uniforms.lmStrip!.value as Vector4).w,
     });
@@ -134,15 +139,58 @@ describe("buildScreen — its strip's own colours", () => {
     expect(now().thrown).toBe(0.25);
   });
 
-  // Every LED has the one colour of a solid mode, and a plain sheet of it read as an empty panel.
-  it("leave the picture of a mode of one colour as it is drawn", () => {
+  // A plain sheet of one colour read as an empty panel.
+  it("keep the folds of a mode of one colour, a candle's too, whose LEDs flicker into one sheet", () => {
     const { built, row, now } = open();
-    built.paint(0xff2000, 1);
+    built.paint(0xff0000, 1);
     row.lmOwn.value = 1;
     built.live(RED);
-    expect(now().own).toBe(0);
-    built.paint(0xff2000, 1, [0xff0000, 0x0000ff]);
+    expect(now()).toMatchObject({ own: 1, folds: 1 });
+    expect([...(built.soft.image.data as Uint8Array).slice(0, 3)]).toEqual([255, 0, 0]);
+    built.live(lit((led) => 220 + 20 * (led % 2)));
+    expect(now().folds).toBeGreaterThan(0.5);
+  });
+
+  // The strip went dark with each breath behind a TV and a wall that stayed fully lit.
+  it("are the picture and the wall's light under an effect of one colour too", () => {
+    const { built, row, now } = open();
+    built.paint(0xff0000, 1);
+    row.lmOwn.value = 1;
+    built.live(lit(() => 0));
     expect(now().own).toBe(1);
+    expect(Math.max(...Array.from(built.soft.image.data as Uint8Array).filter((_, i) => i % 4 < 3))).toBe(0);
+    built.live(lit((led) => (led < 3 ? 255 : 0)));
+    expect(now()).toMatchObject({ own: 1, folds: 0 });
+  });
+
+  // At a limit they would come and go at once, over a picture that hardly moves.
+  it("lose the folds a little at a time as one side parts from the other", () => {
+    const { built, row, now } = open();
+    built.paint(0xff0000, 1);
+    row.lmOwn.value = 1;
+    const folds = [100, 104, 110, 120, 180].map((level) => {
+      built.live(lit((led) => (led < 12 ? 100 : level)));
+      return now().folds;
+    });
+    expect(folds[0]).toBe(1);
+    expect(folds[1]).toBeGreaterThan(0.7);
+    expect(folds).toEqual([...folds].sort((a, b) => b - a));
+    expect(folds[4]).toBe(0);
+  });
+
+  // Halfway from Ambilight to a solid colour the drawn sunset was on the glass and the wall for a moment.
+  it("let nothing of the film through as one mode eases into another", () => {
+    const { built, row, now } = open();
+    row.lmOwn.value = 1;
+    built.live(lit(() => 200));
+    const at = (film: number) => {
+      built.paint(0xff2000, 1, undefined, film);
+      const { own, film: shows, folds } = now();
+      return { film: shows * (1 - own), folds };
+    };
+    for (const film of [1, 0.75, 0.51, 0.49, 0.25, 0]) expect(at(film).film).toBe(0);
+    expect(at(0.51).folds - at(0.49).folds).toBeCloseTo(-0.02);
+    expect([at(1).folds, at(0).folds]).toEqual([0, 1]);
   });
 });
 

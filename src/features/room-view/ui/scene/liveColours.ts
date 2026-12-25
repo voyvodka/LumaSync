@@ -86,12 +86,16 @@ export function readsLive(material: MeshBasicMaterial, row: LiveRow): MeshBasicM
   return material;
 }
 
+/** A picture whose points lie this far apart, in bytes, is not of one colour at all. */
+const ONE_COLOUR = 32;
+
 /** Averaged as light, not as the bytes that stand for it: red beside green met in mud. */
 const LIGHT = Float32Array.from({ length: 256 }, (_, v) => (v / 255) ** 2.2);
 
 export interface SoftPicture {
   texture: DataTexture;
-  write(leds: Uint8Array): void;
+  /** How far the picture is a sheet of one colour then, 0 to 1, and little by little between the two. */
+  write(leds: Uint8Array): number;
 }
 
 /** A picture as the strip's colours make one: at each point the mean of its LEDs, the near ones first.
@@ -111,17 +115,22 @@ export function softPicture(places: readonly { x: number; y: number }[], { width
     texture,
     write(leds) {
       const count = leds.length / 3;
-      if (count < 1) return;
+      if (count < 1) return 0;
       // Which LED each place has, in a strip of another length than its layout says.
       const led = known.map((_, i) => Math.floor(((i + 0.5) / known.length) * count) * 3);
+      const [low, high] = [[255, 255, 255], [0, 0, 0]];
       shares.forEach((share, at) => {
         for (let c = 0; c < 3; c++) {
           let light = 0;
           for (let i = 0; i < led.length; i++) light += share[i]! * LIGHT[leds[led[i]! + c]!]!;
-          data[at * 4 + c] = Math.round(255 * light ** (1 / 2.2));
+          const byte = Math.round(255 * light ** (1 / 2.2));
+          data[at * 4 + c] = byte;
+          low[c] = Math.min(low[c]!, byte);
+          high[c] = Math.max(high[c]!, byte);
         }
       });
       texture.needsUpdate = true;
+      return Math.max(1 - Math.max(...high.map((most, c) => most - low[c]!)) / ONE_COLOUR, 0);
     },
   };
 }
