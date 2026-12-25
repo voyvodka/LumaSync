@@ -81,7 +81,7 @@ export interface HueChannelPlacement {
   channelId?: number | null;
   /** The light itself, as `HueAreaChannelInfo.lightKey` names it: both numbers above are handed out anew
    *  when a light leaves the area or joins it. Absent ⇒ not read since keys were kept, and matched by its
-   *  number until a clean read fills it. */
+   *  number until a clean read fills it. Empty ⇒ that read found no light for it, and none ever takes it. */
   lightKey?: string | null;
   /** Horizontal position: -1=left wall, +1=right wall */
   x: number;

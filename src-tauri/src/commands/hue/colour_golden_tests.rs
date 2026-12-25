@@ -47,6 +47,7 @@ fn channel() -> HueAreaChannel {
     HueAreaChannel {
         channel_id: 0,
         light_key: None,
+        bridge_position: None,
         light_ids: vec!["bulb".to_string()],
         screen_region: HueScreenRegion::Center,
         position_x: 0.0,

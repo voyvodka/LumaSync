@@ -381,6 +381,7 @@ impl Rig {
                 vec![HueAreaChannel {
                     channel_id: 0,
                     light_key: None,
+                    bridge_position: None,
                     light_ids: vec!["lamp".to_string()],
                     screen_region: HueScreenRegion::Center,
                     position_x: x,

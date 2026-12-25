@@ -26,6 +26,7 @@ fn hue_channel(channel_id: u8, x: f32, y: f32, z: Option<f32>) -> HueAreaChannel
     HueAreaChannel {
         channel_id,
         light_key: None,
+        bridge_position: None,
         light_ids: vec![format!("light-{channel_id}")],
         screen_region: HueScreenRegion::Center,
         position_x: x,
@@ -140,6 +141,7 @@ fn a_room_without_a_tv_draws_its_lights_where_the_map_puts_them() {
     let room = RoomSampling::PlacementsOnly(vec![HueChannelPlacementOverride {
         channel_id: 0,
         light_key: None,
+        standing: Default::default(),
         position_x: 0.95,
         position_y: -0.6,
         position_z: Some(0.7),

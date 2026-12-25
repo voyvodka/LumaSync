@@ -143,6 +143,7 @@ fn hue_channel(channel_id: u8, x: f32, y: f32, z: Option<f32>) -> HueAreaChannel
     HueAreaChannel {
         channel_id,
         light_key: None,
+        bridge_position: None,
         light_ids: vec![format!("light-{channel_id}")],
         screen_region: HueScreenRegion::Center,
         position_x: x,
@@ -162,6 +163,7 @@ fn placement(channel_id: u8, x: f32, y: f32, z: Option<f32>) -> HueChannelPlacem
     HueChannelPlacementOverride {
         channel_id,
         light_key: None,
+        standing: Default::default(),
         position_x: x,
         position_y: y,
         position_z: z,
@@ -2232,6 +2234,7 @@ fn a_few_bulbs_never_go_dark_on_the_wire() {
         .map(|(i, x)| HueAreaChannel {
             channel_id: i,
             light_key: None,
+            bridge_position: None,
             light_ids: vec![format!("light-{i}")],
             screen_region: HueScreenRegion::Center,
             position_x: x,
@@ -2305,6 +2308,7 @@ fn a_steady_effect_step_allocates_nothing() {
         .map(|i| HueAreaChannel {
             channel_id: i,
             light_key: None,
+            bridge_position: None,
             light_ids: vec![format!("light-{i}")],
             screen_region: HueScreenRegion::Center,
             position_x: -0.9 + 0.36 * f32::from(i),

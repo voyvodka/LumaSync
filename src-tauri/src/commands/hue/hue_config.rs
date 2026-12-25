@@ -4,9 +4,10 @@
 //! hueStartConfig.ts`) decides it for the windows.
 
 use serde::Deserialize;
+use serde_json::Value;
 
 use super::state_store::{
-    HueChannelPlacementOverride, HueRuntimeTriggerSource, StartHueStreamRequest,
+    HueChannelPlacementOverride, HueRuntimeTriggerSource, PlaceStanding, StartHueStreamRequest,
 };
 use crate::commands::shell_state::PersistedShellState;
 use crate::models::room_map::{
@@ -59,6 +60,38 @@ pub struct PlacementRecord {
     pub zone_id: Option<String>,
     #[serde(default)]
     pub zone_relative_position: Option<ZoneRelativePosition>,
+    // Read for whether the user gave them. Any value, so an odd one costs the light no place.
+    #[serde(default)]
+    pub label: Option<Value>,
+    #[serde(default)]
+    pub locked: Option<Value>,
+    #[serde(default)]
+    pub fixture: Option<Value>,
+    #[serde(default)]
+    pub facing: Option<Value>,
+}
+
+impl PlacementRecord {
+    /// `given` in `asTheBridgeHasIt` (`hueLightNumbers.ts`).
+    fn standing(&self) -> PlaceStanding {
+        let text = |value: &Option<Value>| {
+            value
+                .as_ref()
+                .and_then(Value::as_str)
+                .is_some_and(|text| !text.is_empty())
+        };
+        let given = text(&self.label)
+            || text(&self.fixture)
+            || self.locked == Some(Value::Bool(true))
+            || self.facing.is_some()
+            || non_empty(self.zone_id.as_deref()).is_some()
+            || self.z_origin.as_deref() == Some("user");
+        if given {
+            PlaceStanding::Given
+        } else {
+            PlaceStanding::Plain
+        }
+    }
 }
 
 /// A `HueZone`'s frame: where its relative positions land in the area.
@@ -122,22 +155,34 @@ fn resolve_world_z(channel: &PlacementRecord, zones: &[ZoneFrame]) -> Option<f64
 /// with no `channelId` is dropped rather than addressed by our ordinal, and one
 /// outside the room rather than clamped to a wall, so both keep the bridge's own
 /// position; a height rides only when its origin is known. `None` when nothing is
-/// left. A place set aside rides under its key alone, for a light added back that
-/// no window has read yet, and first, so a light's place in the room wins over it.
+/// left. A place set aside rides too, for a light added back that no window has
+/// read yet; one with no key could be any light's, and one whose key is empty is
+/// known to be none's (`NO_LIGHTS_KEY` in `hueLightKey.ts`).
 pub fn to_channel_placements(
     room: Option<&RoomPlacementView>,
     area_id: &str,
 ) -> Option<Vec<HueChannelPlacementOverride>> {
     let room = room?;
-    let placements: Vec<HueChannelPlacementOverride> = room
+    let area_of = |light: &PlacementRecord| {
+        non_empty(light.entertainment_area_id.as_deref()).map(str::to_string)
+    };
+    let aside = room
         .lights_aside
         .iter()
         .filter(|light| non_empty(light.light_key.as_deref()).is_some())
-        .chain(&room.hue_channels)
-        .filter(|channel| {
-            non_empty(channel.entertainment_area_id.as_deref()).is_none_or(|area| area == area_id)
-        })
-        .filter_map(|channel| {
+        .map(|light| (light, PlaceStanding::Waiting));
+    let mut in_room: Vec<_> = room
+        .hue_channels
+        .iter()
+        .filter(|light| light.light_key.as_deref() != Some(""))
+        .map(|light| (light, light.standing()))
+        .collect();
+    // The area's own copy of a light first, as the windows take them.
+    in_room.sort_by_key(|(light, _)| area_of(light).is_none());
+    let placements: Vec<HueChannelPlacementOverride> = aside
+        .chain(in_room)
+        .filter(|(light, _)| area_of(light).is_none_or(|area| area == area_id))
+        .filter_map(|(channel, standing)| {
             let channel_id = channel.channel_id?;
             let world @ (x, y) = resolve_world(channel, &room.zones);
             if outside_room(world) {
@@ -152,6 +197,7 @@ pub fn to_channel_placements(
                 position_y: y as f32,
                 position_z,
                 light_key: non_empty(channel.light_key.as_deref()).map(str::to_string),
+                standing,
             })
         })
         .collect();

@@ -10,7 +10,7 @@ use serde_json::Value;
 use super::super::super::hue_onboarding::AreaListError;
 use super::super::frame::{channel_position_to_screen_region, HueAreaChannel};
 use super::super::light_restore::{parse_light_state, HueLightSnapshot};
-use super::super::state_store::HueChannelPlacementOverride;
+use super::super::state_store::{HueChannelPlacementOverride, PlaceStanding};
 use super::super::transport::{async_client_for_key, clip_url, read_body, send_clip};
 
 // ---------------------------------------------------------------------------
@@ -63,6 +63,7 @@ pub(crate) async fn fetch_area_channels(
             result.push(HueAreaChannel {
                 channel_id,
                 light_key: None,
+                bridge_position: None,
                 light_ids,
                 screen_region,
                 position_x: pos_x,
@@ -99,6 +100,7 @@ pub(crate) async fn fetch_area_channels(
         result.push(HueAreaChannel {
             channel_id,
             light_key: light_key(members),
+            bridge_position: None,
             light_ids,
             screen_region,
             position_x: pos_x,
@@ -237,32 +239,23 @@ pub(crate) fn parse_channel_position(raw_channel: &serde_json::Value) -> (f32, f
     (x, y, z)
 }
 
-/// Overlay the user's own placements onto a channel list fetched from the bridge.
+/// Overlay the user's own placements onto a channel list fetched from the bridge,
+/// or onto a stream's, which has some already: a drag moves them again.
 ///
-/// Matched on the light's key, and on `channel_id` where the place or the channel
-/// has none, but never where the channel's own place is known by its key: the
-/// bridge numbers its channels anew the moment a light leaves the area, and a
-/// room no window has read since still has the old numbers. Never on position in
-/// the list. A place with no match is skipped and the start still succeeds — it
-/// means the light is gone, not that we failed.
+/// A place with no match is skipped and the start still succeeds — it means the
+/// light is gone, not that we failed.
 pub(crate) fn apply_channel_placements(
     channels: &mut [HueAreaChannel],
     placements: &[HueChannelPlacementOverride],
 ) {
-    let keyed = |channel: &HueAreaChannel| {
-        channel.light_key.is_some() && placements.iter().any(|p| p.light_key == channel.light_key)
-    };
-    let by_key: Vec<bool> = channels.iter().map(keyed).collect();
-    for placement in placements {
-        let target = channels.iter().zip(&by_key).position(|(channel, by_key)| {
-            match (&placement.light_key, &channel.light_key) {
-                (Some(place), Some(light)) => place == light,
-                _ => channel.channel_id == placement.channel_id && !by_key,
-            }
-        });
-        let Some(channel) = target.map(|at| &mut channels[at]) else {
+    let places = placed_by(channels, placements);
+    for (channel, place) in channels.iter_mut().zip(places) {
+        let Some(placement) = place else {
             continue;
         };
+        channel
+            .bridge_position
+            .get_or_insert((channel.position_x, channel.position_y));
         channel.position_x = placement.position_x.clamp(-1.0, 1.0);
         channel.position_y = placement.position_y.clamp(-1.0, 1.0);
         if let Some(z) = placement.position_z {
@@ -273,6 +266,103 @@ pub(crate) fn apply_channel_placements(
         channel.screen_region =
             channel_position_to_screen_region(channel.position_x, channel.position_y);
     }
+}
+
+/// Each channel's own place, by the rule `renumber` in `hueLightNumbers.ts`
+/// gives the room its lights by; `fixtures/light_places.json` holds both to it.
+///
+/// The bridge numbers its channels anew the moment a light leaves the area, and
+/// a room no window has read since still has the old numbers. So every light by
+/// its key first, in the room and then set aside, then a channel that lost a
+/// lamp or took one in by the lamps it kept, and only then what has no key by
+/// `channel_id`. Never on position in the list.
+fn placed_by<'p>(
+    channels: &[HueAreaChannel],
+    places: &'p [HueChannelPlacementOverride],
+) -> Vec<Option<&'p HueChannelPlacementOverride>> {
+    let mut found = vec![None; channels.len()];
+    let mut free: Vec<&HueChannelPlacementOverride> = places
+        .iter()
+        .filter(|place| place.standing != PlaceStanding::Waiting)
+        .collect();
+
+    for (channel, place) in channels.iter().zip(&mut found) {
+        if let Some(key) = &channel.light_key {
+            *place = take(&mut free, |own| own.light_key.as_ref() == Some(key));
+        }
+    }
+    for (channel, place) in unplaced(channels, &mut found) {
+        let Some(waiting) = places.iter().find(|place| {
+            place.standing == PlaceStanding::Waiting
+                && channel.light_key.is_some()
+                && place.light_key == channel.light_key
+        }) else {
+            continue;
+        };
+        // An older build seeds a light it finds again and knows nothing of the
+        // place that waits; one placed there since is the newer word.
+        let seeded = take(&mut free, |own| {
+            own.light_key.is_none() && own.channel_id == channel.channel_id
+        });
+        *place = seeded
+            .filter(|own| !as_the_bridge_has_it(own, channel))
+            .or(Some(waiting));
+    }
+    for (channel, place) in unplaced(channels, &mut found) {
+        if let Some(key) = &channel.light_key {
+            let sharing = |own: &HueChannelPlacementOverride| {
+                let lamps = own.light_key.as_deref().into_iter();
+                lamps
+                    .flat_map(|own| own.split('+'))
+                    .any(|lamp| key.split('+').any(|other| other == lamp))
+            };
+            // Several, and it is nobody's.
+            if free.iter().filter(|own| sharing(own)).count() == 1 {
+                *place = take(&mut free, sharing);
+            }
+        }
+    }
+    let listed = |key: &String| channels.iter().any(|ch| ch.light_key.as_ref() == Some(key));
+    for (channel, place) in unplaced(channels, &mut found) {
+        *place = take(&mut free, |own| {
+            let open = |key| channel.light_key.is_none() && !listed(key);
+            own.channel_id == channel.channel_id && own.light_key.as_ref().is_none_or(open)
+        });
+    }
+    found
+}
+
+fn unplaced<'c, 'f, 'p>(
+    channels: &'c [HueAreaChannel],
+    found: &'f mut [Option<&'p HueChannelPlacementOverride>],
+) -> impl Iterator<
+    Item = (
+        &'c HueAreaChannel,
+        &'f mut Option<&'p HueChannelPlacementOverride>,
+    ),
+> {
+    channels
+        .iter()
+        .zip(found)
+        .filter(|(_, place)| place.is_none())
+}
+
+fn take<'p>(
+    free: &mut Vec<&'p HueChannelPlacementOverride>,
+    fits: impl Fn(&HueChannelPlacementOverride) -> bool,
+) -> Option<&'p HueChannelPlacementOverride> {
+    let at = free.iter().position(|place| fits(place))?;
+    Some(free.remove(at))
+}
+
+/// Nobody has touched it since it was seeded from the bridge.
+fn as_the_bridge_has_it(place: &HueChannelPlacementOverride, channel: &HueAreaChannel) -> bool {
+    let (x, y) = channel
+        .bridge_position
+        .unwrap_or((channel.position_x, channel.position_y));
+    place.standing == PlaceStanding::Plain
+        && (place.position_x - x).abs() < 1e-6
+        && (place.position_y - y).abs() < 1e-6
 }
 
 // ---------------------------------------------------------------------------

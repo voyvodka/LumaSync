@@ -227,6 +227,7 @@ fn channel_with_lights(channel_id: u8, light_ids: &[&str]) -> HueAreaChannel {
     HueAreaChannel {
         channel_id,
         light_key: None,
+        bridge_position: None,
         light_ids: light_ids.iter().map(|id| (*id).to_string()).collect(),
         screen_region: HueScreenRegion::Center,
         position_x: 0.0,

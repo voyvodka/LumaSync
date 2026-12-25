@@ -13,6 +13,8 @@ import { reconcileRoomSwitch } from "../roomLayouts";
 import { mergeEditorSave } from "../roomMapMerge";
 import { resizeRoom } from "../roomResize";
 import { applyRoomTemplate } from "../roomTemplate";
+// The case file `channels_tests.rs` holds the stream's side of the rule to.
+import places from "../../../../../src-tauri/src/commands/hue/fixtures/light_places.json";
 import * as before from "./fixtures/huePlacesBeforeKeys";
 
 const AREA = "area-1";
@@ -119,6 +121,53 @@ describe("a light removed from the area on the phone", () => {
   });
 });
 
+describe("where a light stands, against the cases the stream is held to", () => {
+  interface Case {
+    name: string;
+    roomMap: Pick<RoomMapConfig, "hueChannels" | "zones" | "hueLightsAside">;
+    channels: { channelId: number; lightKey?: string; x: number; y: number; bridge?: [number, number] }[];
+    expected: number[];
+  }
+  it.each(places as unknown as Case[])("$name", ({ roomMap, channels, expected }) => {
+    const [plain] = area("any");
+    const listed = channels.map(({ channelId, lightKey, x, y, bridge }, index): HueAreaChannelInfo => {
+      const { lightKey: _any, ...ch } = plain!;
+      return { ...ch, index, channelId, positionX: x, positionY: y, ...(lightKey ? { lightKey } : {}), ...(bridge ? { bridgePositionX: bridge[0], bridgePositionY: bridge[1] } : {}) };
+    });
+    const { room: now } = readLights({ ...DEFAULT_ROOM_MAP, ...roomMap }, { areaId: AREA, channels: listed });
+    const own = now.hueChannels.filter((light) => light.entertainmentAreaId === AREA);
+    expect(listed.map((ch) => resolveHueChannelWorld(own.find((light) => light.channelIndex === ch.index)!, now.zones).x)).toEqual(expected);
+  });
+});
+
+describe("a channel with two lamps", () => {
+  const PAIR = placed("pair", 0, -0.6, { lightKey: "a:0+b:0", locked: true, ...inZone });
+  const start = room({ hueChannels: [PAIR, { ...RIGHT, channelIndex: 1 }], zones: [zone([0])] });
+  const named = (...keys: string[]) => ({ areaId: AREA, channels: area(...keys).map((ch) => ({ ...ch, lightKey: ch.lightKey!.replace("pair:0", "a:0+b:0") })) });
+
+  it("keeps everything when one leaves it, and again when it is back", () => {
+    const { room: one, moved } = readLights(start, named("a", "right"));
+    expect(one.hueChannels[0]).toEqual({ ...PAIR, lightKey: "a:0" });
+    expect(one).not.toHaveProperty("hueLightsAside");
+    expect(one.zones).toEqual(start.zones);
+    expect(moved).toBe(false);
+    expect(readLights(one, named("pair", "right")).room.hueChannels[0]).toEqual(PAIR);
+  });
+
+  it("keeps an edit of it that was under way", () => {
+    const file = readLights(start, named("right", "a")).room;
+    const next = { ...start, hueChannels: start.hueChannels.map((light) => (light.label === "pair" ? { ...light, label: "Shelf" } : light)) };
+    expect(standing(mergeEditorSave(file, start, next))).toEqual([["Shelf", -0.6, 1, 1], ["right", 0.8, 0, 0]]);
+    expect(mergeEditorSave(file, start, next).hueChannels[0]!.lightKey).toBe("a:0");
+  });
+
+  it("finds its place in a room that knew it with another", () => {
+    const { room: current } = readLights(start, named("right", "a"));
+    const opened = reconcileRoomSwitch(current, { ...start, hueChannels: [{ ...PAIR, x: 0.1, zoneId: undefined }, RIGHT] }, [], () => "new");
+    expect(standing(opened)).toEqual([["pair", 0.1, 1, 1], ["right", 0.8, 0, 0]]);
+  });
+});
+
 describe("its zone", () => {
   const start = room({ hueChannels: [{ ...LEFT, ...inZone }, { ...RIGHT, ...inZone }, LAMP], zones: [zone([0, 1])] });
 
@@ -192,8 +241,50 @@ describe("a record from before keys were kept", () => {
 
   it("the area has no light for stays, until its number is another's", () => {
     const old = withoutKey(LAMP);
-    const { room: now } = readLights(room({ hueChannels: [LEFT, RIGHT, old] }), read("left", "right"));
-    expect(now.hueChannels).toEqual([LEFT, RIGHT, old]);
+    const { room: now, moved } = readLights(room({ hueChannels: [LEFT, RIGHT, old] }), read("left", "right"));
+    expect(now.hueChannels).toEqual([LEFT, RIGHT, { ...old, lightKey: "" }]);
+    expect(moved).toBe(false);
+    expect(readLights(now, read("left", "right")).room).toBe(now);
+  });
+
+  // Every install that ever took a light out has one: the next light to join took over its place and name.
+  it("the area has no light for goes to none that joins later", () => {
+    const old = withoutKey({ ...LAMP, ...inZone });
+    const { room: read1 } = readLights(room({ hueChannels: [withoutKey(LEFT), withoutKey(RIGHT), old], zones: [zone([2])] }), read("left", "right"));
+    const { room: now, moved } = readLights(read1, read("left", "right", "floor"));
+    const floor = now.hueChannels.find((light) => light.channelIndex === 2)!;
+    expect(floor).toMatchObject({ lightKey: "floor:0", x: 0, y: 0, zOrigin: "bridge" });
+    expect(floor).not.toHaveProperty("label");
+    expect(floor).not.toHaveProperty("zoneId");
+    expect(now.zones[0]!.channelIndices).toEqual([]);
+    expect(now.hueChannels).toHaveLength(3);
+    // The number is another light's now, so no undo step may hold it.
+    expect(moved).toBe(true);
+  });
+
+  it("the area has no light for stays as it is while the area reads as empty or names not every light", () => {
+    const start = room({ hueChannels: [withoutKey(LEFT), withoutKey(RIGHT)] });
+    expect(readLights(start, read()).room).toBe(start);
+    const [left, twice] = area("left", "twice") as [HueAreaChannelInfo, HueAreaChannelInfo];
+    const { room: now } = readLights(room({ hueChannels: [LEFT, withoutKey(LAMP)] }), { areaId: AREA, channels: [left, ...unkeyed([twice])] });
+    expect(now.hueChannels).toContainEqual(withoutKey(LAMP));
+  });
+
+  it("goes without a word once its number is a known light's: nothing could bring it back", () => {
+    const start = room({ hueChannels: [LEFT, RIGHT, withoutKey(LAMP)] });
+    const { room: now } = readLights(start, read("new", "left", "right"));
+    expect(now.hueChannels.map((light) => light.lightKey)).toEqual(["new:0", "left:0", "right:0"]);
+    expect(now).not.toHaveProperty("hueLightsAside");
+    const { room: swept } = readLights({ ...start, hueLightsAside: [withoutKey(LAMP), LAMP] }, read("left", "right"));
+    expect(swept.hueLightsAside).toEqual([LAMP]);
+  });
+
+  it("in another room is known there too, and no light of this one takes it as that room opens", () => {
+    const kept = room({ hueChannels: [LEFT, withoutKey({ ...LAMP, channelIndex: 1, channelId: 1 })] });
+    const { room: b } = numberLights(kept, read("left"), true);
+    const current = room({ hueChannels: [LEFT, RIGHT] });
+    const opened = reconcileRoomSwitch(current, b, [], () => "new");
+    expect(standing(opened)).toEqual([["left", -0.8, 0, 0], ["right", 0.8, 1, 1]]);
   });
 
   it("stays as good as ever with a bridge that names no lights", () => {
@@ -242,6 +333,14 @@ describe("every room, in one write", () => {
     const again = readLightsInRooms({ ...stored, ...write }, read("right", "lamp", "left"))!;
     expect(again.roomMap!.hueChannels.find((light) => light.label === "left")!.x).toBe(-0.8);
     expect(again.roomLayouts!.rooms[1]!.config!.hueChannels.find((light) => light.label === "left")!.x).toBe(-0.2);
+  });
+
+  // The page compares each light with the bridge's place for its id.
+  it("follows the ids of what the bridge is known to hold when the order stays", () => {
+    const ids = { ...stored, roomMap: room({ hueChannels: [LEFT, RIGHT, LAMP].map((light, i) => ({ ...light, channelId: i + 1 })) }) };
+    const held = ids.roomMap.hueChannels.map(({ channelId, x }) => ({ channelId: channelId!, positionX: x, positionY: 0.5 }));
+    const write = readLightsInRooms({ ...ids, hueBridgeSyncedPositions: { [AREA]: held } }, read("left", "right", "lamp"))!;
+    expect(write.hueBridgeSyncedPositions![AREA]).toEqual(held.map((entry, channelId) => ({ ...entry, channelId })));
   });
 
   it("gives a light nobody has placed to the open room alone, and leaves an untouched one as it is", () => {
@@ -373,6 +472,16 @@ describe("a build that knows no keys, on the same file", () => {
     const { room: now } = readLights(seeded, read("right", "lamp", "left"));
     expect(now.hueChannels.find((light) => light.channelIndex === 2)).toEqual({ ...LEFT, channelIndex: 2, channelId: 2 });
     expect(now.hueChannels).toHaveLength(3);
+    expect(now.hueLightsAside).toBeUndefined();
+  });
+
+  // A running stream lists its channels where the app has put them, not where the bridge has them.
+  it("seeds a light it finds again, which goes back while Hue is lit too", () => {
+    const seeded = reads(file, area("right", "lamp", "left"));
+    const lit = read("right", "lamp", "left");
+    lit.channels[2] = { ...lit.channels[2]!, positionX: -0.8, positionY: 0.5, bridgePositionX: 0, bridgePositionY: 0 };
+    const { room: now } = readLights(seeded, lit);
+    expect(now.hueChannels.find((light) => light.channelIndex === 2)).toEqual({ ...LEFT, channelIndex: 2, channelId: 2 });
     expect(now.hueLightsAside).toBeUndefined();
   });
 

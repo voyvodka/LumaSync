@@ -308,6 +308,10 @@ export interface HueAreaChannelInfo {
   lightIds: string[];
   positionX: number;
   positionY: number;
+  /** Where the bridge has it. Only with a place of ours over it, as a running stream lists its channels:
+   * absent, the position above is the bridge's. */
+  bridgePositionX?: number;
+  bridgePositionY?: number;
   /** Height, -1 floor … +1 ceiling. `null` when the bridge reported none —
    * distinct from a real `0`. */
   positionZ: number | null;

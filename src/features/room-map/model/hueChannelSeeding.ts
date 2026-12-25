@@ -6,6 +6,7 @@ import type { HueAreaChannelInfo } from "@/shared/contracts/hue";
 import type { HueChannelPlacement, HueZone } from "@/shared/contracts/roomMap";
 import { HUE_CHANNEL_HEIGHT_ORIGIN, findHueChannel } from "@/shared/contracts/roomMap";
 
+import { NO_LIGHTS_KEY, onlySharing } from "./hueLightKey";
 import {
   isOutsideRoom,
   moveHueChannelToWorld,
@@ -14,12 +15,13 @@ import {
   setHueChannelWorldZ,
 } from "./hueChannelPosition";
 
-/** The record of the light behind a channel: by its key, else by its number, unless that record is known to
- *  be another light's. */
+/** The record of the light behind a channel: by its key, else by a lamp they share, else by its number,
+ *  unless that record is known to be another light's or none's. */
 function placementOf(ch: HueAreaChannelInfo, placements: readonly HueChannelPlacement[]): HueChannelPlacement | undefined {
-  const own = ch.lightKey ? placements.find((light) => light.lightKey === ch.lightKey) : undefined;
-  const numbered = own ?? findHueChannel(placements, ch.index);
-  return numbered?.lightKey && ch.lightKey && numbered.lightKey !== ch.lightKey ? undefined : numbered;
+  const own = ch.lightKey ? (placements.find((light) => light.lightKey === ch.lightKey) ?? onlySharing(ch.lightKey, placements)) : undefined;
+  if (own) return own;
+  const numbered = findHueChannel(placements, ch.index);
+  return numbered?.lightKey === NO_LIGHTS_KEY || (numbered?.lightKey && ch.lightKey) ? undefined : numbered;
 }
 
 /** The saved record for a bridge channel, or a fresh one seeded from the bridge.

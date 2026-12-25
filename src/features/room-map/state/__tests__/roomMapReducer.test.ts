@@ -663,6 +663,13 @@ describe("roomMapReducer — the lights the bridge names", () => {
     expect(roomMapReducer(state, { type: "redo" }).config.hueChannels).toEqual([{ ...named, x: 0.6 }]);
   });
 
+  it("are known to be no light's through an undo too, and named as they are now", () => {
+    const at = (channelIndex: number, x: number, lightKey?: string) => ({ channelIndex, channelId: channelIndex, entertainmentAreaId: "a", x, y: 0, z: 0, ...(lightKey === undefined ? {} : { lightKey }) });
+    let state = roomMapReducer(loaded({ hueChannels: [at(0, 0.3, "a:0+b:0"), at(1, 0.4)] }), { type: "apply", patch: { hueChannels: [at(0, 0.6, "a:0+b:0"), at(1, 0.4)] } });
+    state = roomMapReducer(state, bridgeNames([at(0, 0.6, "a:0"), at(1, 0.4, "")]));
+    expect(roomMapReducer(state, { type: "undo" }).config.hueChannels).toEqual([at(0, 0.3, "a:0"), at(1, 0.4, "")]);
+  });
+
   it("go back to where a move began, once each", () => {
     const at = (x: number) => ({ channelIndex: 0, entertainmentAreaId: "a", x, y: 0, z: 0 });
     let state = roomMapReducer(loaded({ hueChannels: [at(0)] }), { type: "apply", patch: { hueChannels: [at(0.6)] } });

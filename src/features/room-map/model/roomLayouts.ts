@@ -13,6 +13,7 @@ import { placementLayout } from "@/features/strips/model/placementStrip";
 
 import { heldInPlace } from "./backlight";
 import { detachHueChannel } from "./hueChannelPosition";
+import { NO_LIGHTS_KEY, onlySharing } from "./hueLightKey";
 import { newStripPlace } from "./newStripPlace";
 import { isUntouched } from "./roomTemplate";
 import { cubeZones } from "./zoneCube";
@@ -60,14 +61,17 @@ export function normalizeRoomLayouts(stored: unknown): StoredRoomLayouts {
   return { activeId, rooms: kept };
 }
 
-/** The room's own record of a light: by its key, else by the bridge's channel id where both know it, else by
- *  the ordinal, within one entertainment area and never one known to be another light's. A light stored
- *  without an area may be any area's. */
-function matchHueChannel(channel: HueChannelPlacement, candidates: readonly HueChannelPlacement[]): HueChannelPlacement | undefined {
+/** The room's own record of a light: by its key, else by a lamp the two channels share, else by the bridge's
+ *  channel id where both know it, else by the ordinal, within one entertainment area and never one known to be
+ *  another light's (`others`: their keys) or none's. A light stored without an area may be any area's. */
+function matchHueChannel(channel: HueChannelPlacement, candidates: readonly HueChannelPlacement[], others: ReadonlySet<string>): HueChannelPlacement | undefined {
   const area = channel.entertainmentAreaId ?? "";
   const pick = (all: readonly HueChannelPlacement[]) => {
-    const own = channel.lightKey ? all.find((other) => other.lightKey === channel.lightKey) : undefined;
-    const pool = all.filter((other) => !other.lightKey || !channel.lightKey);
+    const own = channel.lightKey
+      ? (all.find((other) => other.lightKey === channel.lightKey) ?? onlySharing(channel.lightKey, all.filter((other) => !others.has(other.lightKey ?? NO_LIGHTS_KEY))))
+      : undefined;
+    const isNone = (light: HueChannelPlacement) => light.lightKey === NO_LIGHTS_KEY;
+    const pool = all.filter((other) => isNone(other) === isNone(channel) && (!other.lightKey || !channel.lightKey));
     return own ?? byNumber(pool);
   };
   const byNumber = (pool: readonly HueChannelPlacement[]) =>
@@ -104,8 +108,9 @@ function reconcileLights(current: RoomMapConfig, target: RoomMapConfig): Pick<Ro
   const unmatched = new Set(target.hueChannels ?? []);
   const indexInCurrent = new Map<string, number>();
   const keyOf = (area: string | null | undefined, index: number) => `${area ?? ""}:${index}`;
+  const keys = new Set((current.hueChannels ?? []).flatMap((light) => light.lightKey ?? []));
   const lights = (current.hueChannels ?? []).map((channel) => {
-    const placed = matchHueChannel(channel, [...unmatched]);
+    const placed = matchHueChannel(channel, [...unmatched], keys);
     if (!placed) return detachHueChannel(channel, current.zones ?? []);
     unmatched.delete(placed);
     indexInCurrent.set(keyOf(placed.entertainmentAreaId, placed.channelIndex), channel.channelIndex);

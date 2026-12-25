@@ -1262,6 +1262,8 @@ mod tests {
             light_ids: vec![format!("light-{index}")],
             position_x: 0.0,
             position_y: 0.0,
+            bridge_position_x: None,
+            bridge_position_y: None,
             position_z: None,
             light_count: 1,
             auto_region: "left".to_string(),

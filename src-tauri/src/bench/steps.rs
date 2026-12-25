@@ -260,6 +260,7 @@ pub(super) fn lamps() -> Vec<HueAreaChannel> {
         .map(|(channel_id, position_x, position_y)| HueAreaChannel {
             channel_id,
             light_key: None,
+            bridge_position: None,
             light_ids: vec![format!("light-{channel_id}")],
             screen_region: HueScreenRegion::Center,
             position_x,

@@ -502,10 +502,16 @@ read, by key:
   when it opens. Whoever reads the area puts it there *before* it shows the list, since the new list against
   a room under the old numbers names every light wrong: `useHueAreaChannels` on the Hue page, `takeLights` for
   the map.
+- **A channel that lost a lamp or took one in keeps its record.** Its key changes with its members, so when
+  no record has the key, the one that shares a lamp with it is taken (`onlySharing`). When two do, the lamps
+  were put on one channel, and it is neither's: both are set aside and come back if the lamps part again.
 - **A light that left is set aside** in the room's `hueLightsAside`, whole, and comes back from there to its
   place and its zone. Its numbers in there name no light. It is resized and re-zoned with the room and
   detached when its zone goes, as if it stood there, but makes no zone larger. An area that reads as empty
-  sets all of them aside; an answer that is not a clean read says nothing about who left.
+  sets all of them aside; an answer that is not a clean read says nothing about who left. The last known bridge
+  positions go by the bridge's own ids, which can change while the order stays, so they follow those.
+- **A read the file refuses is taken again after the next save that lands** (`takeAgain`), the retry's or an
+  edit's: that save clears the error, and without it every light counted as unread until the map was reopened.
 - **The number stays the identity between reads,** so the canvas and its object ids are as they were. What
   holds a number across a read has to let go: the map drops its selection, its undo steps and an open context
   menu (`lightsSeq`), and the read waits until the pointer is up, or the drop would land on the light that has
@@ -513,17 +519,25 @@ read, by key:
 - **The file's numbers win in a save.** An edit made while a read was under way still has the old ones, so
   `mergeEditorSave` first puts both of the editor's rooms under the file's (`numberedAs`). A change of rooms
   matches by key first too.
-- **Rust matches by key when it places the stream's channels** (`apply_channel_placements`), the lights set
-  aside included, so a light is right before any window has read the area.
+- **Rust places the stream's channels by the same rule** (`placed_by`), the lights set aside included, so a
+  light is right before any window has read the area. `fixtures/light_places.json` holds both sides to it: a
+  light must not stand elsewhere in the picture than in the room.
 - **A record with no key is matched by its number, as it always was, until the first clean read fills it.** An
   area edited on the phone before that read cannot be told from one that was not. The bridge may also name no
-  member, or the same one twice (`light_key`, `drop_shared_keys`); such a channel goes by its number, and
-  nobody is set aside on its word.
+  member, or the same one twice (`light_key`, `drop_shared_keys`); such a channel goes by its number, after
+  every known light has its own, and nobody is set aside on its word.
+- **A record that read finds no light for gets an empty key** (`NO_LIGHTS_KEY`) and goes to none. Builds
+  before keys never took a record away, so every install that lost a light has one, and the next lamp to join
+  took over its place, name and lock. It stays on the map until a light has its number and then goes: with no
+  key nothing could tell its lamp coming back from a new one. An empty area marks none.
 - **An older build keeps the keys and the list and heeds neither.** It still shifts every place when a light
   goes, but only the numbers: each record says whose it is, and the next read here puts them back. A light
   it finds again it seeds from the bridge; here that one gives way to the place that waited, unless
-  somebody placed or named it there (`asTheBridgeHasIt`). `fixtures/huePlacesBeforeKeys.ts` holds that build's
-  own functions, and `hueLightNumbers.test.ts` runs the file through them.
+  somebody placed or named it there (`asTheBridgeHasIt`, `as_the_bridge_has_it`). Whether it was placed is
+  judged against the bridge's own position, which a channel keeps beside ours (`bridgePositionX`): a running
+  stream lists its lights where we have put them, and compared with that a seeded record looked placed, so the
+  place that waited was deleted when the map opened with Hue lit. `fixtures/huePlacesBeforeKeys.ts` holds that
+  build's own functions, and `hueLightNumbers.test.ts` runs the file through them.
 
 **The Devices channel map writes the same `hueChannels` the room map does, so it has to carry the whole record rather than flatten it.** It no longer edits positions — placement is authored here — but it still pushes and takes the bridge's arrangement. Its rebuild once emitted a bare `{channelIndex, x, y, z}` literal, dropping `label`, `locked`, `zoneId` and `zoneRelativePosition` on every save: a zone-bound channel came back detached, and with no area attribution a second entertainment area's placements overwrote the first's. `resolveChannelPlacement` returns the stored record with its world position resolved through the zone, and every position write (drag, nudge, the height inspector, "Take bridge's") goes through `model/hueChannelPosition.ts` so a bound channel's `zoneRelativePosition` moves with it — writing only the absolute pair would leave the runtime resolving the old position. Height has its own helper (`setHueChannelWorldZ`) because Rust resolves `center_z + scale_z * relative.z` too.
 

@@ -173,7 +173,7 @@ function keepNamedLights(before: RoomMapConfig, now: RoomMapConfig): RoomMapConf
     const is = now.hueChannels.find((other) => isSameHueChannel(other, light));
     if (!is || (is.lightKey === light.lightKey && is.channelId === light.channelId)) return light;
     unnamed = true;
-    return { ...light, channelId: is.channelId, ...(is.lightKey ? { lightKey: is.lightKey } : {}) };
+    return { ...light, channelId: is.channelId, ...(is.lightKey == null ? {} : { lightKey: is.lightKey }) };
   });
   const step = unnamed ? { ...before, hueChannels: known } : before;
   const named = now.hueChannels.filter((light) => !step.hueChannels.some((known) => isSameHueChannel(known, light) || (!known.entertainmentAreaId && known.channelIndex === light.channelIndex)));

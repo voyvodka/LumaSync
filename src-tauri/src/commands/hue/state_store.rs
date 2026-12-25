@@ -155,6 +155,22 @@ pub struct HueChannelPlacementOverride {
     /// before keys were kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub light_key: Option<String>,
+    #[serde(skip)]
+    pub standing: PlaceStanding,
+}
+
+/// Which of two places one light has: a light that left waits in the room with
+/// its place, and an older build that finds it again seeds it a second one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlaceStanding {
+    /// In the room, and the user's: named, locked, or at a height they gave.
+    #[default]
+    Given,
+    /// In the room with nothing given; the user's if it is not where the bridge
+    /// has the light.
+    Plain,
+    /// Set aside.
+    Waiting,
 }
 
 /// Evidence collected before a stream-lifecycle transition is allowed to
@@ -753,6 +769,7 @@ pub(crate) mod test_helpers {
             channels: vec![HueAreaChannel {
                 channel_id: 0,
                 light_key: None,
+                bridge_position: None,
                 light_ids: vec!["light-1".to_string()],
                 screen_region: HueScreenRegion::Center,
                 position_x: 0.0,
@@ -823,6 +840,7 @@ pub(crate) mod test_helpers {
             .map(|(index, ids)| HueAreaChannel {
                 channel_id: index as u8,
                 light_key: None,
+                bridge_position: None,
                 light_ids: ids.iter().map(|id| id.to_string()).collect(),
                 ..context.channels[0].clone()
             })

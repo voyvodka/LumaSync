@@ -70,6 +70,9 @@ pub struct HueAreaChannel {
     /// leaves the area or joins it. `None` when the bridge names no member, or
     /// the same one on two channels.
     pub light_key: Option<String>,
+    /// Where the bridge has the channel, once a place of the user's stands over
+    /// `position_x`/`position_y`. `None` while those are the bridge's own.
+    pub bridge_position: Option<(f32, f32)>,
     /// CLIP v2 light resource IDs belonging to this channel.
     pub light_ids: Vec<String>,
     /// Screen region derived from the channel's x/y position (or overridden by user).
@@ -101,6 +104,11 @@ pub struct HueAreaChannelInfo {
     pub light_ids: Vec<String>,
     pub position_x: f32,
     pub position_y: f32,
+    /// See `HueAreaChannel::bridge_position`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bridge_position_x: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bridge_position_y: Option<f32>,
     pub position_z: Option<f32>,
     pub light_count: usize,
     /// Auto-detected screen region ("left", "right", "top", "bottom", "center").
@@ -794,6 +802,8 @@ pub(crate) fn channels_to_info(channels: &[HueAreaChannel]) -> Vec<HueAreaChanne
             light_ids: ch.light_ids.clone(),
             position_x: ch.position_x,
             position_y: ch.position_y,
+            bridge_position_x: ch.bridge_position.map(|(x, _)| x),
+            bridge_position_y: ch.bridge_position.map(|(_, y)| y),
             position_z: ch.position_z,
             light_count: ch.light_ids.len(),
             auto_region: ch.screen_region.as_str().to_string(),
@@ -850,6 +860,7 @@ mod tests {
             .map(|id| HueAreaChannel {
                 channel_id: *id,
                 light_key: None,
+                bridge_position: None,
                 light_ids: vec![format!("light-{id}")],
                 screen_region: HueScreenRegion::Left,
                 position_x: 0.0,
@@ -878,6 +889,7 @@ mod tests {
             HueAreaChannel {
                 channel_id: 0,
                 light_key: None,
+                bridge_position: None,
                 light_ids: vec!["l1".to_string()],
                 screen_region: HueScreenRegion::Left,
                 position_x: -0.8,
@@ -887,6 +899,7 @@ mod tests {
             HueAreaChannel {
                 channel_id: 1,
                 light_key: None,
+                bridge_position: None,
                 light_ids: vec!["l2".to_string()],
                 screen_region: HueScreenRegion::Right,
                 position_x: 0.8,
@@ -932,6 +945,7 @@ mod tests {
         let channels = vec![HueAreaChannel {
             channel_id: 0,
             light_key: None,
+            bridge_position: None,
             light_ids: vec!["l1".to_string()],
             screen_region: HueScreenRegion::Center,
             position_x: 0.0,
@@ -1071,6 +1085,7 @@ mod tests {
         let channels = vec![HueAreaChannel {
             channel_id: 0,
             light_key: None,
+            bridge_position: None,
             light_ids: vec!["light-cyan".to_string()],
             screen_region: HueScreenRegion::Center,
             position_x: 0.0,
@@ -1151,6 +1166,7 @@ mod tests {
         let channels = vec![HueAreaChannel {
             channel_id: 0,
             light_key: None,
+            bridge_position: None,
             light_ids: vec!["light-other".to_string()],
             screen_region: HueScreenRegion::Center,
             position_x: 0.0,
@@ -1245,6 +1261,7 @@ mod tests {
         let channels = vec![HueAreaChannel {
             channel_id: 0,
             light_key: None,
+            bridge_position: None,
             light_ids: vec!["light-cyan".to_string()],
             screen_region: HueScreenRegion::Center,
             position_x: 0.0,
@@ -1301,6 +1318,7 @@ mod tests {
         let channels = vec![HueAreaChannel {
             channel_id: 0,
             light_key: None,
+            bridge_position: None,
             light_ids: vec!["light-edge".to_string()],
             screen_region: HueScreenRegion::Center,
             position_x: 0.0,
