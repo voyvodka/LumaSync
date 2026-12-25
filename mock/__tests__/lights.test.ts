@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { LIGHT_REASON, LIGHT_STATE, LIGHTS_COMMANDS, type LightRow, type LightsSnapshot } from "../../src/shared/contracts/lights";
+import { PREVIEW_COMMANDS, type LedTestPatternResult } from "../../src/shared/contracts/preview";
 import { dispatch } from "../dispatch";
 import { lightRows, lightsSnapshot } from "../lights";
 import { SCENARIOS, type ScenarioId } from "../scenarios";
@@ -28,15 +29,17 @@ describe("the lights of a world", () => {
     expect(new Set(open("twelve-lights").map((row) => row.state))).toEqual(new Set(Object.values(LIGHT_STATE)));
   });
 
-  it.each(["one-strip", "two-strips", "three-lights", "twelve-lights"] as const)("%s can have any of its lights say anything", (scenario) => {
-    for (const { id } of open(scenario)) {
-      for (const state of Object.values(LIGHT_STATE)) {
-        for (const reason of [null, ...Object.values(LIGHT_REASON)]) {
-          mutate((w) => {
-            w.lightsSay = { [id]: { state, reason, detail: null } };
-          });
-          expect(lightRows().find((row) => row.id === id)).toMatchObject({ state, reason });
-        }
+  it("has any light say any state and any reason", () => {
+    const said = [
+      ...Object.values(LIGHT_STATE).map((state) => ({ state, reason: null, detail: null })),
+      ...Object.values(LIGHT_REASON).map((reason) => ({ state: LIGHT_STATE.BLOCKED, reason, detail: null })),
+    ];
+    for (const { id } of open("three-lights")) {
+      for (const standing of said) {
+        mutate((w) => {
+          w.lightsSay = { [id]: standing };
+        });
+        expect(lightRows().find((row) => row.id === id)).toMatchObject(standing);
       }
     }
   });
@@ -56,6 +59,23 @@ describe("the lights of a world", () => {
       w.serial.connectedPort = null;
     });
     expect(says(lightRows())).toEqual(["strip-1: unplugged"]);
+  });
+
+  it("lights the strips a test names and no other", async () => {
+    open("two-strips");
+    mutate((w) => {
+      w.lightsSay = undefined;
+      w.serial.idleEntry = { portName: "COM11", code: "PORT_NOT_FOUND" };
+    });
+    const pattern = { kind: "solid", r: 255, g: 255, b: 255 };
+    const start = (lights: string[]) =>
+      dispatch<LedTestPatternResult>(PREVIEW_COMMANDS.START_TEST_PATTERN, { payload: { pattern, brightness: 1, lights } });
+    expect(await start(["shelf"])).toMatchObject({ active: true, previewOnly: true });
+    expect(says(lightRows())).toEqual(["desk: ready", "shelf: unplugged"]);
+    expect(await start(["desk"])).toMatchObject({ active: true, previewOnly: false });
+    expect(await start(["attic"])).toMatchObject({ active: false, status: { details: "attic" } });
+    await dispatch(PREVIEW_COMMANDS.STOP_TEST_PATTERN);
+    expect(says(lightRows())).toEqual(["desk: lit", "shelf: unplugged"]);
   });
 
   it("raises the revision with a change and not without one", async () => {

@@ -26,16 +26,34 @@ pub(super) const SECOND: &str = "COM-B";
 #[derive(Default)]
 pub(super) struct Ports {
     pub(super) dead: Mutex<BTreeSet<String>>,
+    wrote: Mutex<Vec<(String, Vec<u8>)>>,
+}
+
+impl Ports {
+    /// The colours in the newest LumaSync packet `port` took.
+    pub(super) fn shown(&self, port: &str) -> Vec<u8> {
+        let wrote = self.wrote.lock().unwrap();
+        let packet = wrote.iter().rev().find(|(to, _)| to == port);
+        packet.map_or(Vec::new(), |(_, packet)| {
+            packet[5..packet.len() - 1].to_vec()
+        })
+    }
+
+    pub(super) fn lit(&self, port: &str) -> bool {
+        self.shown(port).iter().any(|byte| *byte != 0)
+    }
 }
 
 impl LedPacketSender for Ports {
-    fn send(&self, port: &str, _packet: &[u8]) -> Result<(), LedOutputError> {
+    fn send(&self, port: &str, packet: &[u8]) -> Result<(), LedOutputError> {
         if self.dead.lock().unwrap().contains(port) {
             return Err(LedOutputError {
                 code: "LED_OUTPUT_WRITE_FAILED",
                 details: Some("Broken pipe".to_string()),
             });
         }
+        let sent = (port.to_string(), packet.to_vec());
+        self.wrote.lock().unwrap().push(sent);
         Ok(())
     }
 

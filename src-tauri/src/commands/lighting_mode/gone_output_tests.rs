@@ -438,6 +438,7 @@ fn press_test(rig: &Rig) -> LedTestPatternResult {
         brightness: 2.0,
         speed: None,
         targets: Some(vec!["usb".to_string()]),
+        lights: None,
         led_calibration: None,
     };
     block_on(start_led_test_pattern(rig.handle(), payload)).unwrap()

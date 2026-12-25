@@ -328,6 +328,7 @@ impl Room {
                 brightness: 0.5,
                 speed: None,
                 targets: None,
+                lights: None,
                 led_calibration: None,
             };
             let started = block_on(start_led_test_pattern(room.rig.handle(), payload)).unwrap();

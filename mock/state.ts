@@ -159,6 +159,8 @@ export interface MockWorld {
   lighting: { mode: LightingModeConfig };
   /** Light id → what the list says of it, whatever the world would make of it. */
   lightsSay?: Record<string, MockLightStanding>;
+  /** The lights a running test named; it lights these and no other. */
+  testLights?: string[] | null;
   /**
    * Driven directly so the signal readout's own states are reachable: healthy,
    * degraded, stalled, and the absent-versus-zero distinction the readout once

@@ -10,6 +10,8 @@ mod standing;
 pub mod wire;
 
 #[cfg(test)]
+mod named_test_tests;
+#[cfg(test)]
 mod run_tests;
 #[cfg(test)]
 mod tests;

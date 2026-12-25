@@ -66,8 +66,8 @@ fn push_trace(trace: &mut Option<&mut Vec<&'static str>>, step: &'static str) {
 }
 
 /// The strips an Ambilight run drives beside the mode's own, from the set the apply planned with:
-/// Ambilight on a serial strip only, and never for a test pattern, a preview scene or a latency
-/// run (`borrowed`), which are the mode's strip's alone. An effect is drawn on every strip it is given
+/// Ambilight on a serial strip only, and never for a preview scene, a latency run or a test pattern
+/// that names no strips (`borrowed`), which are the mode's strip's alone. An effect is drawn on every strip it is given
 /// and is given the mode's alone until Solid goes to all of them too, and a WLED device beside another
 /// is left for when it can be switched off.
 fn planned_extras(
@@ -77,7 +77,7 @@ fn planned_extras(
     borrowed: bool,
 ) -> Vec<ActiveStrip> {
     let fans_out = next.kind == LightingModeKind::Ambilight
-        && !borrowed
+        && (!borrowed || strips.named)
         && matches!(plan, Some(UsbOutputPlan::Serial(_)));
     if !fans_out {
         return Vec::new();
@@ -474,6 +474,7 @@ fn apply_mode_change_inner(
     let next_usb_plan = usb_plan.clone().filter(|_| needs_usb);
     // The strips the next run would drive beside the mode's; a retune keeps the running worker
     // only when they are the ones it was asked for, in the same order.
+    let named_test = is_test && strips.named;
     let borrowed = is_test || preview_scene || latency_sink.is_some();
     let next_extras = planned_extras(&strips, &normalized_next, next_usb_plan.as_ref(), borrowed);
     let worker_kind = matches!(
@@ -875,6 +876,9 @@ fn apply_mode_change_inner(
                         } else {
                             owner.strips.release_others(&owner.output_bridge, &ports);
                         }
+                    } else if named_test {
+                        // On a WLED device or on the screen alone: the strips are not its lights.
+                        owner.strips.hold_others(&owner.output_bridge, &[]);
                     }
                     let mode_strip = usb_plan_for_worker
                         .map(|plan| ActiveStrip::of_mode(plan, &owner.active_mode));

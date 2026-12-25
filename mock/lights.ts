@@ -50,7 +50,14 @@ function drives(target: "usb" | "hue"): boolean {
 
 function connectedStanding(strip: LedStrip): MockLightStanding {
   if (strip.layout === undefined) return blocked(LIGHT_REASON.SET_ZONE_COUNT);
-  return just(drives("usb") ? LIGHT_STATE.LIT : LIGHT_STATE.READY);
+  const tested = getWorld().testLights;
+  return just((tested?.includes(strip.id) ?? drives("usb")) ? LIGHT_STATE.LIT : LIGHT_STATE.READY);
+}
+
+/** Connected and nothing against it: a test or a blink reaches it. */
+export function isReachable(id: string): boolean {
+  const state = lightRows().find((row) => row.id === id)?.state;
+  return state === LIGHT_STATE.LIT || state === LIGHT_STATE.READY;
 }
 
 function stripStanding(strip: LedStrip, on: boolean): MockLightStanding {

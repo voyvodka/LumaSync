@@ -630,6 +630,11 @@ moment it was back, so every reconnect met the app's own handle, and Disconnect 
 for as long as the test lit the strip. Its end can wait for a turn a slow bridge holds, so an unplugged
 port is not opened at all until it connects (`device-output.md`).
 
+A test that names its lights (`device-output.md`, "A test can name the lights it borrows") writes to other
+strips than the mode did, and to several of them. Whoever compares the running strips with the ones the
+mode would have (`drives_strips_of`) then finds a difference, so a refresh and a strip that joins ask
+first whether a test has the lights, and leave it alone.
+
 **A test's window learns from a counter that Rust ended it.** A lock, an unplug, Disconnect or a mode
 chosen in the tray ended the test, and LED Setup went on saying that it ran, with its overlay up and a
 next press that was a stop; the colour-order question asked which colour a dark strip showed. Every
