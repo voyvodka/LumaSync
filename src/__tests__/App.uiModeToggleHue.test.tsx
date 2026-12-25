@@ -117,7 +117,7 @@ function hueIpc(command: string): unknown {
     case HUE_COMMANDS.LIST_ENTERTAINMENT_AREAS:
       return {
         status: ok("HUE_AREA_LIST_OK"),
-        areas: [{ id: AREA_ID, name: "TV", roomName: null, channelCount: 2, activeStreamer: false }],
+        areas: [{ id: AREA_ID, name: "TV", roomName: null, channelCount: 2, lightCount: 2, activeStreamer: false }],
       };
     case HUE_COMMANDS.CHECK_STREAM_READINESS:
       return { status: ok("HUE_STREAM_READY"), readiness: { ready: true, reasons: [] } };

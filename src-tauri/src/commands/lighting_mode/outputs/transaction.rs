@@ -47,6 +47,9 @@ pub(super) enum TxKind {
     /// A saved setting the running mode reads changed: re-apply what runs, on
     /// what it runs on. Changes no intent and saves nothing.
     Refresh,
+    /// Hue comes back after its area's lights were changed (`area_change.rs`). Changes no intent and saves
+    /// nothing.
+    AreaChange,
     /// The computer locked, slept or blanked its display (`resume: false`), or
     /// the user came back. Turns the lights off as Off does, saves nothing and
     /// raises no outcome: nobody was there to press anything.
@@ -93,7 +96,7 @@ impl TxKind {
     fn shares_a_ticket(&self) -> bool {
         matches!(
             self,
-            Self::SinkJoin { .. } | Self::StripJoin { .. } | Self::Refresh
+            Self::SinkJoin { .. } | Self::StripJoin { .. } | Self::Refresh | Self::AreaChange
         )
     }
 
@@ -807,11 +810,12 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         }
 
         let usb_selected = intent.targets.contains(&OutputTarget::Usb);
-        // A restart is about Hue: a strip that is not there is not its news.
         let restarting = self.kind == TxKind::HueRestart;
+        // Both are about Hue: a strip that is not there is not their news.
+        let only_hue = restarting || self.kind == TxKind::AreaChange;
         let returns = self.kind.returns_until(&self.state.outputs).is_some();
         let want_usb =
-            usb_selected && (usb_present || !(self.kind.is_boot() || returns || restarting));
+            usb_selected && (usb_present || !(self.kind.is_boot() || returns || only_hue));
         // Auto-reconnect is still settling the strip when the launch restore
         // runs, and one that slept with the computer is still waking after a return; the first local
         // sink to connect resumes it (`wait_for_local_sink`).
@@ -1632,6 +1636,16 @@ pub(super) async fn run_ticketed<R: Runtime>(
 ) -> Result<ApplyOutputsResult, String> {
     let state = app.state::<LightingRuntimeState>();
     let _turn = state.take_turn().await;
+    run_in_turn(app, ticket, kind).await
+}
+
+/// `run_ticketed`, for a caller that has the turn.
+pub(super) async fn run_in_turn<R: Runtime>(
+    app: &AppHandle<R>,
+    ticket: u64,
+    kind: TxKind,
+) -> Result<ApplyOutputsResult, String> {
+    let state = app.state::<LightingRuntimeState>();
     let mut transaction = Transaction::new(app, ticket, kind);
     if transaction.superseded() {
         return Ok(transaction.finish(Ending::Superseded));

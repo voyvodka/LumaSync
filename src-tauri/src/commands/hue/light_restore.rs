@@ -240,9 +240,16 @@ fn restore_body(state: &HueLightState) -> Value {
 /// Hold a freshly captured snapshot, unless this bridge + area already has
 /// one. An existing one is from before the *first* start of the session;
 /// anything read since shows our own stream or the bridge's post-stream
-/// "restored but on" state, which is exactly what must not be written back.
+/// "restored but on" state, which is exactly what must not be written back. An
+/// outdated one gives way: its lights are back as they were by the time these
+/// are read.
 pub(crate) fn adopt_light_snapshot(owner: &mut HueRuntimeOwner, fresh: HueLightRestore) {
-    if let Some(held) = owner.light_restore.as_mut() {
+    let is_outdated = std::mem::take(&mut owner.restore_is_outdated);
+    if is_outdated {
+        // One with no light in it only stood in for a session that had read none.
+        owner.light_restore.take_if(|held| held.lights.is_empty());
+    }
+    if let Some(held) = owner.light_restore.as_mut().filter(|_| !is_outdated) {
         if held.is_for(&fresh.bridge_ip, &fresh.area_id) {
             // Same session — keep its lights, but address the bridge with
             // the key in use now (a re-pair in between replaced it).
@@ -253,7 +260,8 @@ pub(crate) fn adopt_light_snapshot(owner: &mut HueRuntimeOwner, fresh: HueLightR
     if fresh.lights.is_empty() {
         return;
     }
-    if let Some(displaced) = owner.light_restore.replace(fresh) {
+    let displaced = owner.light_restore.replace(fresh);
+    if let Some(displaced) = displaced.filter(|_| !is_outdated) {
         // `take_light_restore_for_other_area` runs first on every start, so
         // this is only reachable if two starts interleave.
         warn!(

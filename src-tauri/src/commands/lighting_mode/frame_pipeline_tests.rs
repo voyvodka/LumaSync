@@ -1972,7 +1972,7 @@ fn steady_frame_allocations_and_lut_builds_stay_within_budget() {
         (640, 400),
         FirmwareProfile::Adalight,
         LedChipType::Ws2812bGrb,
-        RoomSampling::PlacementsOnly(placements),
+        RoomSampling::without_tv(None, placements),
     );
 }
 

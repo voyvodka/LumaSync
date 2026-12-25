@@ -13,7 +13,8 @@
 import type { LedCalibrationConfig } from "../src/shared/contracts/calibration";
 import { SHELL_STATE_SCHEMA_VERSION } from "../src/shared/contracts/shell";
 import type { LedStrip } from "../src/shared/contracts/strips";
-import type { MockDisplay, MockLightStanding, MockWorld } from "./state";
+import { areaOf, HOUSEHOLD } from "./hueAreas";
+import type { MockDisplay, MockHueArea, MockLightStanding, MockWorld } from "./state";
 
 export const SCENARIO_IDS = [
   "first-launch",
@@ -21,6 +22,9 @@ export const SCENARIO_IDS = [
   "furnished",
   "usb-only",
   "hue-only",
+  "hue-no-area",
+  "hue-one-area",
+  "hue-areas",
   "hue-area-empty",
   "hue-unreachable",
   "hue-key-expired",
@@ -160,8 +164,8 @@ const UNSUPPORTED_PORTS = PORTS.filter((port) => !port.supported);
 const BRIDGE = { id: "bridge-c8a76249", ip: "192.168.1.180", name: "Hue Bridge" };
 
 const AREAS: MockWorld["hue"]["areas"] = [
-  { id: "area-living", name: "Living room", channelCount: 4, roomName: "Living room", activeStreamer: false },
-  { id: "area-desk", name: "Desk", channelCount: 2, roomName: "Study", activeStreamer: false },
+  { id: "area-living", name: "Living room", channelCount: 4, lightCount: 4, roomName: "Living room", activeStreamer: false },
+  { id: "area-desk", name: "Desk", channelCount: 2, lightCount: 2, roomName: "Study", activeStreamer: false },
 ];
 
 const CHANNELS = [
@@ -346,6 +350,28 @@ function twelveLights(): MockWorld {
   return w;
 }
 
+/** A paired bridge with a household of its own, no strip, and these areas on it. */
+function hueAreas(
+  areas: MockHueArea[],
+  { mine = [], chosen = null, isLit = false }: { mine?: string[]; chosen?: string | null; isLit?: boolean } = {},
+): MockWorld {
+  const w = furnished();
+  w.serial = { ports: [], connectedPort: null, healthFailsAt: null };
+  w.wled = { devices: [], connectedHost: null, testOutcome: "WLED_TEST_LIVE_CONFIRMED" };
+  w.hue = { ...w.hue, lamps: HOUSEHOLD, areas, selectedAreaId: chosen, channels: [], streaming: isLit, everActive: isLit };
+  w.lighting = { mode: { kind: isLit ? "ambilight" : "off", targets: ["hue"] } };
+  const { lastHueAreaId: _, ...saved } = w.shellState;
+  w.shellState = {
+    ...saved,
+    ledStrips: [],
+    lastOutputTargets: ["hue"],
+    lightingMode: { kind: isLit ? "ambilight" : "off" },
+    ...(chosen === null ? {} : { lastHueAreaId: chosen }),
+    ...(mine.length === 0 ? {} : { hueChangeableAreas: mine }),
+  };
+  return w;
+}
+
 export const SCENARIOS: Record<ScenarioId, Scenario> = {
   "one-strip": {
     id: "one-strip",
@@ -454,6 +480,37 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       return { ...w, scenario: "hue-only" };
     },
   },
+  "hue-no-area": {
+    id: "hue-no-area",
+    label: "Hue: no area yet",
+    summary: "Paired, ten lamps in two Hue rooms, and no entertainment area on the bridge.",
+    build: () => ({ ...hueAreas([]), scenario: "hue-no-area" }),
+  },
+  "hue-one-area": {
+    id: "hue-one-area",
+    label: "Hue: one area, made here",
+    summary: "One area that may be changed without asking, chosen and dark.",
+    build: () => ({
+      ...hueAreas([areaOf("area-tv", "Oturma odası", ["play-left", "play-right", "tv-strip", "floor"])], { mine: ["area-tv"], chosen: "area-tv" }),
+      scenario: "hue-one-area",
+    }),
+  },
+  "hue-areas": {
+    id: "hue-areas",
+    label: "Hue: several areas",
+    summary: "One made here and lit, one of another app that has to be asked about, one another app streams to.",
+    build: () => ({
+      ...hueAreas(
+        [
+          areaOf("area-tv", "Oturma odası", ["play-left", "play-right", "tv-strip"]),
+          areaOf("area-music", "Müzik", ["bed-left", "bed-right"], { kind: "music" }),
+          areaOf("area-held", "Yatak odası", ["bed-ceiling", "bed-strip"], { activeStreamer: true }),
+        ],
+        { mine: ["area-tv", "area-held"], chosen: "area-tv", isLit: true },
+      ),
+      scenario: "hue-areas",
+    }),
+  },
   "hue-area-empty": {
     id: "hue-area-empty",
     label: "Hue area has no lights",
@@ -462,7 +519,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       const w = furnished();
       w.hue.channels = [];
       w.hue.areas = [
-        { id: "area-living", name: "Living room", channelCount: 0, roomName: "Living room", activeStreamer: false },
+        { id: "area-living", name: "Living room", channelCount: 0, lightCount: 0, roomName: "Living room", activeStreamer: false },
       ];
       w.hue.selectedAreaId = "area-living";
       w.hue.streaming = false;

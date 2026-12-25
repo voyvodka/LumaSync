@@ -59,6 +59,12 @@ function isInView(anchor: HTMLElement): boolean {
   return true;
 }
 
+/** `offsetWidth` is rounded, and half a pixel less than its content wrapped or cut the longest row. */
+function widthOf(pop: HTMLElement): number {
+  const exact = Number.parseFloat(getComputedStyle(pop).width);
+  return Number.isFinite(exact) ? Math.ceil(exact) : pop.offsetWidth;
+}
+
 /**
  * A small surface next to its anchor, portalled with a fixed position so no
  * scrolling parent clips it, and moved along when the anchor scrolls or the window
@@ -134,7 +140,7 @@ export function Popover({ open, onClose, anchorRef, side = "above", width = 240,
       const scroller = childScrolls ? content?.firstElementChild : content;
       const h = Math.max(pop.offsetHeight, pop.scrollHeight) + (scroller ? Math.max(0, scroller.scrollHeight - scroller.clientHeight) : 0);
       const w =
-        width === "fit" ? Math.min(Math.max(pop.offsetWidth, a.width), window.innerWidth - 16) : width;
+        width === "fit" ? Math.min(Math.max(widthOf(pop), a.width), window.innerWidth - 16) : width;
       const left = Math.max(8, Math.min(a.left + a.width / 2 - w / 2, window.innerWidth - w - 8));
       // The asked side unless the popover would run off the window there and fits on the other. When
       // it fits on neither — a long list in a short window — it takes the roomier side and scrolls.
