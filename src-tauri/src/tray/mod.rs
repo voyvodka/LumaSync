@@ -92,12 +92,18 @@ impl<R: Runtime> Tray<R> {
     }
 }
 
-/// What a press on a scene asks for.
+/// What a press on a line comes to.
 #[derive(Debug, PartialEq)]
-enum Picked {
+enum Action {
+    Open,
+    Run(LightingModeKind),
     /// It runs already.
-    Running,
+    Rerun(LightingModeKind),
     Play(Box<TrayPlay>),
+    Dim(f32),
+    ShowPreview,
+    CloseOverlays,
+    Quit,
 }
 
 impl Desk {
@@ -139,15 +145,36 @@ impl Desk {
         self.read.as_ref().unwrap_or(&self.drawn)
     }
 
+    /// What `slot` does when it is pressed now. `None` for a line that does nothing, and for a scene
+    /// that has gone since the menu opened.
+    fn action(&self, slot: Slot) -> Option<Action> {
+        let running = self.facts.running.kind;
+        Some(match slot {
+            Slot::Open => Action::Open,
+            Slot::Power => Action::Run(match self.pressed().power {
+                Power::Off => LightingModeKind::Off,
+                Power::On => self.facts.last_lit,
+            }),
+            Slot::Mode(at) if LIT_MODES[at] == running => Action::Rerun(running),
+            Slot::Mode(at) => Action::Run(LIT_MODES[at]),
+            Slot::Scene(at) => return self.scene(at),
+            Slot::Step(at) => Action::Dim(f32::from(BRIGHTNESS_STEPS[at]) / 100.0),
+            Slot::ShowPreview => Action::ShowPreview,
+            Slot::CloseOverlays => Action::CloseOverlays,
+            Slot::Quit => Action::Quit,
+            Slot::Status | Slot::Scenes | Slot::Brightness => return None,
+        })
+    }
+
     /// The scene that stood at `at` when the menu was pressed, as it is now.
-    fn scene(&self, at: usize) -> Option<Picked> {
+    fn scene(&self, at: usize) -> Option<Action> {
         let id = self.pressed().scenes.get(at)?;
         let now = self.facts.scenes.iter().position(|scene| scene.id == *id)?;
         if self.facts.active_scene() == Some(now) {
-            return Some(Picked::Running);
+            return Some(Action::Rerun(self.facts.running.kind));
         }
         let scene = &self.facts.scenes[now];
-        Some(Picked::Play(Box::new(TrayPlay {
+        Some(Action::Play(Box::new(TrayPlay {
             mode: scene.mode.clone()?,
             level: scene.level,
             smoothing: scene.smoothing,
@@ -421,52 +448,29 @@ fn press<R: Runtime>(app: &AppHandle<R>, slot: Slot) {
     let Some(tray) = app.try_state::<Tray<R>>() else {
         return;
     };
-    let (power, running, last_lit) = {
-        let desk = tray.desk();
-        let running = desk.facts.running.kind;
-        (desk.pressed().power, running, desk.facts.last_lit)
+    let action = tray.desk().action(slot);
+    if matches!(slot, Slot::Mode(_) | Slot::Scene(_) | Slot::Step(_)) {
+        untick(app);
+    }
+    let Some(action) = action else {
+        log::info!("[tray] nothing to do for {slot:?}");
+        return;
     };
-    match slot {
-        Slot::Open => show_and_focus_settings(app),
-        Slot::Power => run_tray_lighting(
-            app,
-            match power {
-                Power::Off => LightingModeKind::Off,
-                Power::On => last_lit,
-            },
-        ),
-        Slot::Mode(at) => {
-            untick(app);
-            let kind = LIT_MODES[at];
-            if kind == running {
-                rerun_tray_lighting(app, kind);
-            } else {
-                run_tray_lighting(app, kind);
-            }
-        }
-        Slot::Scene(at) => {
-            let picked = tray.desk().scene(at);
-            untick(app);
-            match picked {
-                Some(Picked::Running) => rerun_tray_lighting(app, running),
-                Some(Picked::Play(scene)) => play_scene_from_tray(app, *scene),
-                None => log::info!("[tray] the scene that was pressed is gone"),
-            }
-        }
-        Slot::Step(at) => {
-            untick(app);
-            set_tray_brightness(app, f32::from(BRIGHTNESS_STEPS[at]) / 100.0);
-        }
-        Slot::ShowPreview => {
+    match action {
+        Action::Open => show_and_focus_settings(app),
+        Action::Run(kind) => run_tray_lighting(app, kind),
+        Action::Rerun(kind) => rerun_tray_lighting(app, kind),
+        Action::Play(scene) => play_scene_from_tray(app, *scene),
+        Action::Dim(brightness) => set_tray_brightness(app, brightness),
+        Action::ShowPreview => {
             let _ = app.emit_to(
                 EventTarget::webview_window(MAIN_WINDOW_LABEL),
                 TRAY_SHOW_LED_PREVIEW_EVENT,
                 (),
             );
         }
-        Slot::CloseOverlays => close_all_overlays(app),
-        Slot::Quit => shutdown::begin(app, shutdown::ShutdownTrigger::TrayQuit, false),
-        Slot::Status | Slot::Scenes | Slot::Brightness => {}
+        Action::CloseOverlays => close_all_overlays(app),
+        Action::Quit => shutdown::begin(app, shutdown::ShutdownTrigger::TrayQuit, false),
     }
 }
 

@@ -73,7 +73,7 @@ fn a_press_on_a_scene_plays_the_one_that_stood_there() {
     });
     desk.opened();
     let level = |desk: &Desk, at| match desk.scene(at) {
-        Some(Picked::Play(play)) => play.level,
+        Some(Action::Play(play)) => play.level,
         _ => None,
     };
     assert_eq!(level(&desk, 1), Some(0.2));
@@ -90,7 +90,83 @@ fn a_press_on_a_scene_plays_the_one_that_stood_there() {
 
     let running = desk.facts.scenes[0].mode.clone().unwrap();
     drawn(&mut desk, |facts| facts.running = running);
-    assert_eq!(desk.scene(2), Some(Picked::Running));
+    assert_eq!(desk.scene(2), Some(Action::Rerun(LightingModeKind::Solid)));
+    assert_eq!(desk.action(Slot::Scene(2)), desk.scene(2));
+}
+
+/// The line said one thing as the menu opened, and the lights went the other way before the press.
+#[test]
+fn the_on_off_line_runs_what_it_said() {
+    let mut desk = Desk::new(facts());
+    drawn(&mut desk, |facts| facts.last_lit = LightingModeKind::Effect);
+    let run = |kind| Some(Action::Run(kind));
+
+    desk.opened();
+    drawn(&mut desk, |facts| {
+        facts.running.kind = LightingModeKind::Solid
+    });
+    assert_eq!(desk.action(Slot::Power), run(LightingModeKind::Effect));
+
+    desk.open = false;
+    desk.take_changes();
+    desk.opened();
+    drawn(&mut desk, |facts| {
+        facts.running.kind = LightingModeKind::Off
+    });
+    assert_eq!(desk.action(Slot::Power), run(LightingModeKind::Off));
+}
+
+#[test]
+fn a_mode_line_starts_its_mode_and_the_running_ones_only_starts_a_dead_one_again() {
+    let mut desk = Desk::new(facts());
+    let run = |kind| Some(Action::Run(kind));
+    let modes = |desk: &Desk| [0, 1, 2].map(|at| desk.action(Slot::Mode(at)));
+    assert_eq!(
+        modes(&desk),
+        [
+            run(LightingModeKind::Ambilight),
+            run(LightingModeKind::Solid),
+            run(LightingModeKind::Effect),
+        ]
+    );
+
+    drawn(&mut desk, |facts| {
+        facts.running.kind = LightingModeKind::Solid
+    });
+    assert_eq!(
+        modes(&desk),
+        [
+            run(LightingModeKind::Ambilight),
+            Some(Action::Rerun(LightingModeKind::Solid)),
+            run(LightingModeKind::Effect),
+        ]
+    );
+}
+
+#[test]
+fn a_brightness_line_sets_what_it_says() {
+    let desk = Desk::new(facts());
+    for (at, step) in [0.1, 0.25, 0.5, 0.75, 1.0].into_iter().enumerate() {
+        assert_eq!(desk.action(Slot::Step(at)), Some(Action::Dim(step)));
+        let says = &desk.pressed().lines[&Slot::Step(at)].text;
+        assert_eq!(*says, format!("{}%", (step * 100.0).round()));
+    }
+}
+
+#[test]
+fn the_other_lines_do_their_own_and_the_ones_that_only_say_something_do_nothing() {
+    let desk = Desk::new(facts());
+    for (slot, action) in [
+        (Slot::Open, Some(Action::Open)),
+        (Slot::ShowPreview, Some(Action::ShowPreview)),
+        (Slot::CloseOverlays, Some(Action::CloseOverlays)),
+        (Slot::Quit, Some(Action::Quit)),
+        (Slot::Status, None),
+        (Slot::Scenes, None),
+        (Slot::Brightness, None),
+    ] {
+        assert_eq!(desk.action(slot), action, "{slot:?}");
+    }
 }
 
 #[test]
@@ -358,6 +434,31 @@ mod native {
         assert_eq!(reads(&app)[6], "✓ Solid Colour (White)");
         untick(&handle);
         assert_eq!(reads(&app)[6], "Solid Colour (White)");
+    }
+
+    #[test]
+    fn a_menu_that_is_open_is_drawn_once_it_closes() {
+        let app = with_tray(json!({}));
+        let handle = app.handle();
+        let before = reads(&app);
+        menu_moves(handle, true);
+
+        let mut snapshot = LightingRuntimeSnapshot {
+            revision: 1,
+            ..LightingRuntimeSnapshot::default()
+        };
+        snapshot.mode.kind = LightingModeKind::Ambilight;
+        follow(handle, &snapshot);
+        assert_eq!(reads(&app), before);
+
+        menu_moves(handle, false);
+        assert_eq!(reads(&app)[4], "Turn Lights Off");
+        let tray = app.state::<Tray<MockRuntime>>();
+        // The system hands the press over after the close: it said "on" where it was pressed.
+        assert_eq!(
+            tray.desk().action(Slot::Power),
+            Some(Action::Run(LightingModeKind::Ambilight))
+        );
     }
 
     /// The mode the lights come back in is written by whichever window or press chose it.
