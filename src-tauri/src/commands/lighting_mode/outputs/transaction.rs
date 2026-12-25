@@ -1282,7 +1282,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         }
         // Once the intent is settled: a wait that is answered at once writes it anew.
         self.maybe_schedule_resume(intent, runs, had_config);
-        if running_after.kind != LightingModeKind::Off {
+        if runs != LightingModeKind::Off {
             self.keep_running_level();
         }
         if running_after.kind == LightingModeKind::Off && running.kind != LightingModeKind::Off {

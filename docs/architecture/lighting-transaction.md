@@ -531,7 +531,9 @@ where there is one. The level belongs to the run, not to the user and not to the
   preview scene's restore all rebuild the payload from the store, so they come back at the level. A
   preview scene itself borrows Ambilight as a choice of it would run, so at the user's brightness.
 - A choice the gates refuse has already ended it on arrival, while the scene it meant to replace runs
-  on: `keep_running_level` puts it back, from the snapshot, where a dim since the start shows.
+  on: `keep_running_level` puts it back, from the snapshot, where a dim since the start shows. Only where a
+  mode of the user's runs on: a picture that lights on is none, and a scene refused over it that waits keeps
+  its own level.
 - A dim that comes while a turn is finishing, say the stop of a Hue switched off, is replayed by its
   commit. The snapshot follows in that same step (`LightingRuntimeSnapshot::follow`), or the windows show
   what the apply published and send that back with the next change.
