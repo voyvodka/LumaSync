@@ -19,6 +19,7 @@ use super::preview_scene::{start_scene_queued, stop_scene_lighting};
 use super::snapshot::OutputTarget::{self, Hue, Usb};
 use super::strip_records::{StripRecords, StripState};
 use super::test_support::{PushSource, Rig, RigSetup, ServesOnce, PORT};
+use super::tuning::ScenePlay;
 use super::usb_output::ActiveStrip;
 use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload};
 use crate::commands::ambilight_capture::scripted::ScriptedCapture;
@@ -1383,7 +1384,7 @@ fn the_trays_running_mode_restarts_a_dead_capture_and_is_otherwise_no_choice() {
 }
 
 /// Ambilight whose worker is gone, over a capture that would work for the next one.
-fn running_a_worker_that_panicked(targets: &[&str]) -> Rig {
+fn running_a_worker_that_panicked(targets: &[&str], scene: Option<ScenePlay>) -> Rig {
     let rig = Rig::new(RigSetup::default());
     rig.capture_from(|| {
         Box::new(ServesOnce::new(
@@ -1391,7 +1392,15 @@ fn running_a_worker_that_panicked(targets: &[&str]) -> Rig {
             || panic!("frame source broke mid-run"),
         ))
     });
-    running(&rig, ambilight(), targets);
+    let started = apply(
+        &rig,
+        ApplyOutputsRequest {
+            scene,
+            ..request(LightingOrigin::User, Some(ambilight()), Some(targets))
+        },
+    );
+    assert_eq!(started.status.code, "OUTPUTS_APPLIED", "setup: {started:?}");
+    rig.log.clear();
     wait_until("the worker did not stop", || rig.state().worker_dead());
     rig.capture_from(|| {
         Box::new(PushSource::holding(CapturedFrame::new(
@@ -1405,7 +1414,7 @@ fn running_a_worker_that_panicked(targets: &[&str]) -> Rig {
 
 #[test]
 fn choosing_the_running_mode_again_restarts_a_worker_that_panicked() {
-    let rig = running_a_worker_that_panicked(&["usb"]);
+    let rig = running_a_worker_that_panicked(&["usb"], None);
 
     let chosen = apply(&rig, again(LightingOrigin::User));
 
@@ -1417,7 +1426,14 @@ fn choosing_the_running_mode_again_restarts_a_worker_that_panicked() {
 #[test]
 fn a_light_whose_worker_panicked_says_so_and_a_try_brings_it_back() {
     for (targets, id) in [(["usb"], "strip-1"), (["hue"], "hue")] {
-        let rig = running_a_worker_that_panicked(&targets);
+        let scene = ScenePlay { level: Some(0.25) };
+        let rig = running_a_worker_that_panicked(&targets, Some(scene));
+        let levels = || {
+            let snapshot = rig.state().snapshot.read();
+            (snapshot.mode.level, snapshot.brightness)
+        };
+        let before = levels();
+        assert_eq!(before.0, Some(0.25));
         rig.app.manage(crate::lights::LightsState::default());
         rig.seed(json!({ "lastOutputTargets": targets, "lastSuccessfulPort": PORT }));
         let says = || {
@@ -1434,6 +1450,7 @@ fn a_light_whose_worker_panicked_says_so_and_a_try_brings_it_back() {
         assert_eq!(answer.status.code, "LIGHT_RETRYING");
         wait_until("it is lit again", || says() == r#""lit" null null"#);
         assert!(!rig.state().worker_dead());
+        assert_eq!(levels(), before, "the scene's level, and the user's own");
     }
 }
 
@@ -1460,7 +1477,7 @@ fn a_hue_restart_restarts_a_dead_capture_and_leaves_a_live_one() {
 
 #[test]
 fn a_hue_restart_restarts_a_worker_that_panicked() {
-    let rig = running_a_worker_that_panicked(&["hue"]);
+    let rig = running_a_worker_that_panicked(&["hue"], None);
 
     let restarted = block_on(restart_hue_with(&rig.handle())).expect("restarts");
 

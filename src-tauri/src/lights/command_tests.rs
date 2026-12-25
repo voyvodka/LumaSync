@@ -28,7 +28,7 @@ use crate::commands::hue::state_store::{
 use crate::commands::lighting_mode::outputs::{
     apply_outputs_with, ApplyOutputsRequest, LightingOrigin, SETTINGS_REFRESH_DEBOUNCE,
 };
-use crate::commands::lighting_mode::snapshot::BootHueRetryState;
+use crate::commands::lighting_mode::snapshot::{BootHueRetryState, LightingPhase};
 use crate::commands::lighting_mode::{
     calibration_for_tests, start_led_test_pattern, LightingModeConfig, LightingModeKind,
     LightingRuntimeState, Rig, TEST_PORT,
@@ -824,6 +824,74 @@ fn a_press_ends_what_the_launch_and_an_ended_stream_left_against_hue() {
         &hue_health(false, HueBridgeVerdict::Reachable, true),
     );
     assert_eq!(hue_says(&rig), "taken otherApp");
+}
+
+fn streams(rig: &Rig, active: bool) -> String {
+    note_hue_health(
+        &rig.handle(),
+        &hue_health(false, HueBridgeVerdict::Reachable, active),
+    );
+    hue_says(rig)
+}
+
+/// A test opened its stream and ended: whatever kept the area busy is over, and no new outcome says so.
+#[test]
+fn a_stream_that_came_up_ends_what_kept_hue_out_before_it() {
+    let rig = hue_that_another_app_has();
+    assert_eq!(streams(&rig, false), "taken otherApp", "nothing streamed");
+    streams(&rig, true);
+    assert_eq!(streams(&rig, false), "ready");
+
+    in_use_once(&rig);
+    choose_hue(&rig);
+    assert_eq!(hue_says(&rig), "taken otherApp", "the next start is news");
+}
+
+#[test]
+fn a_stream_that_came_up_ends_the_wait_the_launch_gave_up() {
+    let (rig, _ports) = rig_with(json!([]));
+    rig.seed(json!({ "lastOutputTargets": ["hue"] }));
+    rig.state().snapshot.publish(&rig.handle(), |snapshot| {
+        snapshot.boot_hue_retry = Some(BootHueRetryState::GaveUp);
+    });
+    assert_eq!(hue_says(&rig), "blocked held");
+    streams(&rig, true);
+    assert_eq!(streams(&rig, false), "ready");
+}
+
+/// It began the wait again from the start, about twice as long.
+#[test]
+fn a_press_during_a_start_of_hue_does_not_start_it_over() {
+    let (rig, _ports) = two_strips();
+    rig.seed(json!({ "lastOutputTargets": ["usb", "hue"] }));
+    rig.hue.script_starts(&["TRANSIENT_RETRY_EXHAUSTED"]);
+    choose(&rig, LightingModeKind::Ambilight);
+    let owner_is = |state: HueRuntimeState| {
+        let store = rig.app.state::<HueRuntimeStateStore>();
+        acquire_hue_runtime(&store.runtime).state = state;
+    };
+    let phase_is = |phase: LightingPhase| {
+        let snapshot = &rig.state().snapshot;
+        snapshot.publish(&rig.handle(), |snapshot| snapshot.phase = phase);
+    };
+    let starts = || {
+        std::thread::sleep(Duration::from_millis(200));
+        rig.hue.starts_entered()
+    };
+    let before = starts();
+    owner_is(HueRuntimeState::Starting);
+    assert_eq!(retry(&rig, "hue"), "LIGHT_RETRYING");
+    assert_eq!(starts(), before, "the runtime was starting it");
+    owner_is(HueRuntimeState::Idle);
+    phase_is(LightingPhase::StartingHue);
+    assert_eq!(retry(&rig, "hue"), "LIGHT_RETRYING");
+    assert_eq!(starts(), before, "a turn was starting it");
+
+    phase_is(LightingPhase::Idle);
+    assert_eq!(retry(&rig, "hue"), "LIGHT_RETRYING");
+    wait_until("a press with nothing under way starts it", || {
+        rig.hue.starts_entered() == before + 1
+    });
 }
 
 // ---------------------------------------------------------------------------

@@ -59,7 +59,8 @@ export const LIGHT_STATE = {
    *  of that. LumaSync goes on trying. */
   SILENT: "silent",
   UNPLUGGED: "unplugged",
-  /** Another app has it, until the user does something about it: Try again, a pairing, another area. */
+  /** Another app has it, until the user does something about it (Try again, a pairing, another area) or it
+   *  streams again. */
   TAKEN: "taken",
   /** Nothing helps but the user; `reason` says what. */
   BLOCKED: "blocked",

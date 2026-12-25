@@ -7,7 +7,7 @@ use log::warn;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use super::saved::{self, address, Device, Hue, Saved, Strip};
-use super::standing::{of_hue, of_strip, HueFacts, Standing, StripFacts};
+use super::standing::{of_hue, of_strip, Answered, HueFacts, Standing, StripFacts};
 use super::wire::{LightBrand, LightHardware, LightRow, LightsSnapshot, HUE_LIGHT_ID};
 use crate::commands::hue::health::{HueBridgeVerdict, HueHealthMonitor, HueHealthSnapshot};
 use crate::commands::hue::state_store::{
@@ -99,8 +99,7 @@ struct Lighting {
     /// Publishers can deliver out of order.
     revision: Option<u64>,
     facts: LightingFacts,
-    /// `HueFacts::answered`.
-    hue_answered: bool,
+    answered: Answered,
     /// The bridge is being asked, or was, since Hue was last tried.
     hue_asked: bool,
 }
@@ -174,7 +173,7 @@ pub fn note_saved<'k, R: Runtime>(app: &AppHandle<R>, keys: impl Iterator<Item =
 /// remembered against it counts.
 pub(super) fn note_hue_answered<R: Runtime>(app: &AppHandle<R>) {
     if let Some(state) = app.try_state::<LightsState>() {
-        locked(&state.lighting).hue_answered = true;
+        locked(&state.lighting).answered = Answered::ALL;
     }
     note_changed(app);
 }
@@ -187,14 +186,18 @@ pub fn note_hue_health<R: Runtime>(app: &AppHandle<R>, health: &HueHealthSnapsho
     if let Some(state) = app.try_state::<LightsState>() {
         let mut lighting = locked(&state.lighting);
         if health.stream.active {
-            lighting.hue_answered = false;
+            // Whatever kept it out is over. How this stream ends is not known yet.
+            lighting.answered = Answered {
+                left_out: true,
+                failure: false,
+            };
         } else if bridge.probing {
             lighting.hue_asked = true;
         } else if std::mem::take(&mut lighting.hue_asked)
             && bridge.verdict == Some(HueBridgeVerdict::Reachable)
             && lighting.facts.left_out() == Some(HueLeftOutReason::Auth)
         {
-            lighting.hue_answered = true;
+            lighting.answered = Answered::ALL;
         }
     }
     note_changed(app);
@@ -216,7 +219,7 @@ pub fn note_lighting<R: Runtime>(app: &AppHandle<R>, snapshot: &LightingRuntimeS
             return;
         }
         if facts.has_news_of_hue(&lighting.facts) {
-            lighting.hue_answered = false;
+            lighting.answered = Answered::default();
             lighting.hue_asked = false;
         }
         lighting.facts = facts;
@@ -413,7 +416,8 @@ fn hue_facts<R: Runtime>(app: &AppHandle<R>, local: &LocalFacts, sends: &SendTro
         waiting: lighting.waiting,
         answered: app
             .try_state::<LightsState>()
-            .is_some_and(|state| locked(&state.lighting).hue_answered),
+            .map(|state| locked(&state.lighting).answered)
+            .unwrap_or_default(),
         worker_stopped: sends.worker_stopped,
     }
 }

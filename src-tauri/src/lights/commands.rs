@@ -11,11 +11,15 @@ use super::saved::{self, address, Device, Hue, Saved};
 use super::wire::{LightCommandResult, HUE_LIGHT_ID};
 use crate::commands::device_connection::connect_port;
 use crate::commands::hue::health::HueHealthMonitor;
+use crate::commands::hue::state_store::{
+    acquire_hue_runtime, HueRuntimeState, HueRuntimeStateStore,
+};
 use crate::commands::lighting_mode::hue_driver::hue_output_for;
 use crate::commands::lighting_mode::outputs::{
     apply_outputs_with, output_connected, restart_hue_with, ApplyOutputsRequest, ConnectedBy,
     LightingOrigin,
 };
+use crate::commands::lighting_mode::snapshot::LightingPhase;
 use crate::commands::lighting_mode::{
     blink_strip, BlinkRefusal, LightingModeConfig, LightingModeKind, LightingRuntimeState,
 };
@@ -296,6 +300,15 @@ fn retry_hue<R: Runtime>(app: &AppHandle<R>, hue: &Hue) -> bool {
     }
     let lights = app.state::<LightingRuntimeState>().snapshot.read();
     let live = hue_output_for(app).is_some_and(|output| output.current().is_some());
+    let runtime = app
+        .try_state::<HueRuntimeStateStore>()
+        .map(|store| acquire_hue_runtime(&store.runtime).state.clone());
+    // To start it over would begin the wait again.
+    let starting =
+        lights.phase == LightingPhase::StartingHue || runtime == Some(HueRuntimeState::Starting);
+    if starting {
+        return true;
+    }
     if live && worker_stopped(app) {
         choose_the_mode_again(app);
     } else if hue.has_key && hue.has_area && !live && lights.mode.kind != LightingModeKind::Off {

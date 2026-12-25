@@ -7,7 +7,7 @@ use serde_json::{json, Map, Value};
 
 use super::list::rows_of;
 use super::saved;
-use super::standing::{left_out_of_a_run, port_trouble, HueFacts};
+use super::standing::{left_out_of_a_run, port_trouble, Answered, HueFacts};
 use super::wire::{LightReason, LightState, LightsSnapshot};
 use crate::commands::device_connection::{
     command_status, SerialConnectionStatus, SerialFirmwareInfo, SerialPortDescriptor,
@@ -209,7 +209,10 @@ fn hue_facts(given: &Value) -> HueFacts {
             "waiting" => BootHueRetryState::Waiting,
             _ => BootHueRetryState::GaveUp,
         }),
-        answered: given["answered"] == json!(true),
+        answered: match given["answered"] == json!(true) {
+            true => Answered::ALL,
+            false => Answered::default(),
+        },
         worker_stopped: false,
     }
 }
