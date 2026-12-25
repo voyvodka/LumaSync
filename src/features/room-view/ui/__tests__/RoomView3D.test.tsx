@@ -18,10 +18,13 @@ import { DEFAULT_ROOM_MAP, type HueZone, type RoomMapConfig, type UsbStripPlacem
 import type { LedStrip } from "@/shared/contracts/strips";
 
 import { VIEW_THROW_SHARE } from "../scene/beams";
-import RoomView3D, { __closeParkedRoomViewForTests, type CameraCommand, parkedViewReady, type RoomDropTarget } from "../RoomView3D";
+import { __resetLivePaceForTests } from "../../state/livePace";
+import RoomView3D, { __closeParkedRoomViewForTests, type CameraCommand, type LiveStrips, parkedViewReady, type RoomDropTarget } from "../RoomView3D";
+import type { LiveStripColours } from "../roomScene";
 
 const gl = vi.hoisted(() => ({
   throwOnCreate: false,
+  context: undefined as unknown,
   orbits: [] as Array<{ object: { zoom: number }; target: { x: number; y: number; z: number; set: (x: number, y: number, z: number) => void } }>,
   renderers: [] as Array<{
     domElement: HTMLCanvasElement;
@@ -45,7 +48,7 @@ vi.mock("three", async (importOriginal) => {
     setPixelRatio = vi.fn<() => void>();
     setClearColor = vi.fn<() => void>();
     setSize = vi.fn<() => void>();
-    getContext = vi.fn<() => void>();
+    getContext = vi.fn<() => unknown>(() => gl.context);
     // Resolved by a timer, as a real compile is, so an unmount can land before it.
     compileAsync = vi.fn<() => Promise<void>>(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
     constructor() {
@@ -79,6 +82,7 @@ const builds = vi.hoisted(() => ({
   scene: null as Object3D | null,
   moods: [] as Array<readonly number[] | undefined>,
   throwNext: false,
+  live: [] as Array<{ ids: string[]; share: number; gain: number }>,
 }));
 vi.mock("../roomScene", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../roomScene")>();
@@ -97,6 +101,11 @@ vi.mock("../roomScene", async (importOriginal) => {
       built.setMood = (...mood: Parameters<typeof built.setMood>) => {
         builds.moods.push(mood[2]);
         return setMood(...mood);
+      };
+      const setLive = built.setLive.bind(built);
+      built.setLive = (colours, share, gain) => {
+        builds.live.push({ ids: [...(colours?.keys() ?? [])], share, gain });
+        return setLive(colours, share, gain);
       };
       return built;
     },
@@ -143,6 +152,7 @@ describe("RoomView3D", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     gl.throwOnCreate = false;
+    gl.context = undefined;
     gl.renderers = [];
     gl.orbits = [];
     realResizeObserver = globalThis.ResizeObserver;
@@ -1315,6 +1325,147 @@ describe("RoomView3D", () => {
     await settle();
     expect(camera.zoom).toBeCloseTo(framed);
     unmount();
+  });
+
+  describe("the strips' own colours", () => {
+    const strip = { stripId: "s", startX: 1, startY: 3, endX: 4, endY: 3, ledCount: 60 };
+    const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, tvAnchor: undefined, usbStrips: [strip] };
+    const lit = { level: 0.2, ambient: 1, strip: 1, daylight: 0.3, brightness: 1, lamp: 0xa99bff, sky: { top: 0, mid: 0 } };
+    const off = { ...lit, level: 0, strip: 0, brightness: 0 };
+    let send: ((colours: LiveStripColours | null) => void) | null = null;
+    const live: LiveStrips = {
+      listen(draw) {
+        send = draw;
+        return () => {
+          send = null;
+        };
+      },
+    };
+    const of = (level: number): LiveStripColours => new Map([["usb-s", new Uint8Array(180).fill(level)]]);
+    const view = (mood = lit) => <RoomView3D config={config} label="Room" mood={mood} live={live} onFail={() => {}} />;
+    const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+    const drawn = () => gl.renderers[0]!.render.mock.calls.length;
+    const last = () => builds.live[builds.live.length - 1];
+    const open = async () => {
+      sized();
+      const rendered = render(view());
+      await pass(1500);
+      builds.live = [];
+      return rendered;
+    };
+
+    beforeEach(() => {
+      builds.live = [];
+      __resetLivePaceForTests();
+      vi.spyOn(console, "info").mockImplementation(() => {});
+    });
+
+    it("come in over 200 ms with the first picture, and each after it is one frame", async () => {
+      await open();
+      const built = builds.count;
+      send!(of(10));
+      expect(last()).toEqual({ ids: ["usb-s"], share: 0, gain: 1 });
+      await pass(100);
+      expect(last()!.share).toBeGreaterThan(0.2);
+      expect(last()!.share).toBeLessThan(1);
+      await pass(300);
+      expect(last()!.share).toBe(1);
+
+      const before = drawn();
+      send!(of(20));
+      await pass(500);
+      expect(drawn()).toBe(before + 1);
+      send!(of(20));
+      await pass(500);
+      expect(drawn()).toBe(before + 1);
+      expect(builds.count).toBe(built);
+    });
+
+    it("stay up while none come, and go once it is said that none follow", async () => {
+      await open();
+      send!(of(10));
+      await pass(400);
+      const before = drawn();
+      await pass(60_000);
+      expect(drawn()).toBe(before);
+      expect(last()!.share).toBe(1);
+      send!(null);
+      await pass(400);
+      expect(last()).toEqual({ ids: [], share: 0, gain: 1 });
+    });
+
+    it("go out with the strips' light when the lights go off", async () => {
+      const { rerender } = await open();
+      send!(of(10));
+      await pass(400);
+      send!(null);
+      rerender(view(off));
+      await pass(300);
+      expect(last()).toMatchObject({ ids: ["usb-s"], share: 1 });
+      expect(last()!.gain).toBeLessThan(1);
+      await pass(1500);
+      expect(last()).toEqual({ ids: [], share: 0, gain: 0 });
+    });
+
+    it("are drawn over a room built anew, and not in the face that adopts the view", async () => {
+      const { rerender, unmount } = await open();
+      send!(of(10));
+      await pass(400);
+      builds.live = [];
+      rerender(<RoomView3D config={{ ...config, usbStrips: [strip, { ...strip, stripId: "t", startY: 2, endY: 2 }] }} label="Room" mood={lit} live={live} onFail={() => {}} />);
+      await pass(400);
+      expect(last()).toEqual({ ids: ["usb-s"], share: 1, gain: 1 });
+      unmount();
+      expect(send).toBeNull();
+      render(<RoomView3D config={config} label="Room" mood={lit} onFail={() => {}} />);
+      await pass(400);
+      expect(last()!.share).toBe(0);
+    });
+
+    /** A context whose pictures take `ms` to be done, by a GPU of its own or, `held`, by this thread. */
+    const takes = (ms: number, held = false) => {
+      const clock = performance.now.bind(performance);
+      let behind = 0;
+      vi.spyOn(performance, "now").mockImplementation(() => clock() + behind);
+      gl.context = {
+        SIGNALED: "done",
+        fenceSync: () => ({ at: performance.now() + ms }),
+        flush: () => {
+          if (held) behind += ms;
+        },
+        getSyncParameter: (sync: { at: number }) => (performance.now() >= sync.at ? "done" : "not yet"),
+        deleteSync: () => {},
+      };
+    };
+    const said = (words: string) => vi.mocked(console.info).mock.calls.filter(([line]) => String(line).includes(words)).length;
+    const play = async (pictures: number) => {
+      for (let i = 0; i < pictures; i++) {
+        send!(of(i % 200));
+        await pass(66);
+      }
+    };
+
+    // Between two pictures the page's own frames are on time, however much of the processor each picture takes.
+    it.each([["by a GPU", false], ["by the processor", true]])("get a lighter room at 5 a second where one takes too long %s, and then the still picture", async (_, held) => {
+      takes(60, held);
+      await open();
+      await play(60);
+      expect(gl.renderers).toHaveLength(2);
+      expect(gl.renderers[1]!.shadowMap.enabled).toBe(false);
+      expect(said("5 times a second")).toBe(1);
+      expect(last()).toMatchObject({ ids: ["usb-s"], share: 1 });
+      await play(80);
+      expect(gl.renderers).toHaveLength(2);
+      expect(said("still picture")).toBe(1);
+    });
+
+    it.each([2, 30])("keep the full room where one is done in %i ms, as a strong GPU half asleep has it", async (ms) => {
+      takes(ms);
+      await open();
+      await play(80);
+      expect(gl.renderers).toHaveLength(1);
+      expect(said("room 3D")).toBe(0);
+    });
   });
 
   describe("a click in the room", () => {
