@@ -5,6 +5,7 @@
 /// which is committed on purpose. docs/architecture/ui-and-shell.md, "Capabilities".
 const APP_COMMANDS: &[&str] = &[
     "update_tray_labels",
+    "update_tray_scenes",
     "list_serial_ports",
     "connect_serial_port",
     "run_serial_health_check",

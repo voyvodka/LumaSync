@@ -70,6 +70,17 @@ export function useScenes(): StoredScene[] {
   return useStoreSelector(store, (scenes) => scenes);
 }
 
+/** Tells `listener` the list shown, now and after every change, but never the seeded one standing in
+ *  for a list not read yet. */
+export function followScenes(listener: (scenes: readonly StoredScene[]) => void): () => void {
+  if (!hydrated) hydrateScenes();
+  const tell = () => {
+    if (lastStored !== null) listener(store.get());
+  };
+  tell();
+  return store.subscribe(tell);
+}
+
 export function getScenes(): StoredScene[] {
   return store.get();
 }

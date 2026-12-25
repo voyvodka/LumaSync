@@ -1,8 +1,7 @@
 /**
  * Tray Controller
  *
- * Frontend bridge for what the tray is told; its menu items all run in Rust.
- * - Label i18n: push translated strings to Rust via update_tray_labels
+ * What stands beside the tray's menu, whose lines all run in Rust.
  * - Launch at login: set via plugin-autostart (no tray checkbox)
  *
  * Tray menu ID and event-name constants are imported from shell contracts —

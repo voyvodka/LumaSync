@@ -23,13 +23,19 @@ use super::led_output::{
     ColorCorrectionConfig, FirmwareProfile, LedChipType, LedColorOrder, LedWhiteTone,
     SERIAL_BAUD_RATES,
 };
-use super::lighting_mode::{AmbilightPayload, LightingModeConfig};
+use super::lighting_mode::{AmbilightPayload, LightingModeConfig, LightingModeKind};
 use crate::models::led_strips::{self, strips_to_bring_back, LedStrip, StripTransport};
 use crate::models::room_map::{RoomDimensions, TvAnchorPlacement};
 
 pub const SHELL_STATE_FILE: &str = "shell-state.json";
 /// `SavedLightingMode.sceneLevel` in `src/shared/contracts/shell.ts`.
 pub const SCENE_LEVEL_KEY: &str = "sceneLevel";
+/// `ShellState.lastLitKind`.
+pub const LAST_LIT_KIND_KEY: &str = "lastLitKind";
+/// `ShellState.lightingIntensityPreset`: Ambilight's smoothing.
+pub const SMOOTHING_KEY: &str = "lightingIntensityPreset";
+/// `ShellState.trayMenu`: the tray's own, which no window writes.
+const TRAY_MENU_KEY: &str = "trayMenu";
 /// `SHELL_STORE_KEY` in `src/shared/contracts/shell.ts`.
 pub const SHELL_STORE_KEY: &str = "shell-state";
 /// `SHELL_EVENTS.STATE_CHANGED` in `src/shared/contracts/shell.ts`. Defined in
@@ -54,6 +60,20 @@ pub fn ui_zoom_factor(value: Option<&Value>) -> f64 {
         Some(percent @ (90 | 100 | 110 | 125)) => percent as f64 / 100.0,
         _ => 1.0,
     }
+}
+
+/// `lastLitKind`, for a value read or just written; `resolveLitModeKind` in TS.
+pub fn lit_mode_kind(value: Option<&Value>) -> LightingModeKind {
+    match value.and_then(Value::as_str) {
+        Some("solid") => LightingModeKind::Solid,
+        Some("effect") => LightingModeKind::Effect,
+        _ => LightingModeKind::Ambilight,
+    }
+}
+
+/// `lightingIntensityPreset`, for a value read or just written.
+pub fn smoothing_preset(value: Option<&Value>) -> Option<LightingSmoothingPreset> {
+    read_value(value?, SMOOTHING_KEY)
 }
 
 /// `WledUdpSinkConfig` in `src/shared/contracts/device.ts`, as far as a file from any version holds
@@ -269,6 +289,16 @@ impl PersistedShellState {
         self.0.get("lightingMode")?.as_object().cloned()
     }
 
+    /// The last mode that lit something: what turning the lights on brings back.
+    pub fn last_lit_kind(&self) -> LightingModeKind {
+        lit_mode_kind(self.0.get(LAST_LIT_KIND_KEY))
+    }
+
+    /// The tray menu as the last run left it.
+    pub fn tray_menu(&self) -> Option<&Map<String, Value>> {
+        self.0.get(TRAY_MENU_KEY)?.as_object()
+    }
+
     pub fn last_output_targets(&self) -> Option<Vec<String>> {
         self.read("lastOutputTargets")
     }
@@ -294,7 +324,7 @@ impl PersistedShellState {
     }
 
     pub fn lighting_intensity_preset(&self) -> Option<LightingSmoothingPreset> {
-        self.read("lightingIntensityPreset")
+        smoothing_preset(self.0.get(SMOOTHING_KEY))
     }
 
     /// What a user's Off does to the Hue lights. Absent — every install that
@@ -1033,7 +1063,20 @@ pub fn remove_from_rust<R: Runtime>(app: &AppHandle<R>, keys: &[&str]) -> Result
     )
 }
 
+/// Keeps the tray menu for the next start; the one already kept is not written again.
+pub fn keep_tray_menu<R: Runtime>(
+    app: &AppHandle<R>,
+    menu: Map<String, Value>,
+) -> Result<(), String> {
+    update_from_rust(app, |state| {
+        state.insert(TRAY_MENU_KEY.to_string(), Value::Object(menu));
+        true
+    })
+    .map(|_| ())
+}
+
 fn emit_changed<R: Runtime>(app: &AppHandle<R>, changed: &ShellStateChanged) {
+    crate::tray::note_saved(app, changed);
     if let Err(error) = app.emit(SHELL_STATE_CHANGED_EVENT, changed) {
         warn!(
             "[shell-state] could not announce revision {}: {error}",

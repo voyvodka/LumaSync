@@ -24,7 +24,9 @@ the same snapshot (`useLightingRuntime.ts`: seeded by `get_lighting_runtime`, ke
 | A strip or WLED device connected | built in Rust (`output_connected`): puts back a missing `usb`, then the launch's wait or the joins below |
 | The saved port refused at launch | built in Rust (`local_reconnect.rs` → `drop_local_output`, `Gone::Refused`) |
 | Launch | `apply_outputs` `{ origin: "boot" }` — Rust reads the saved mode and outputs itself |
-| Tray: the Off / Ambilight / Solid / Effect check group | built in Rust (`tray_request`), never through a window; the kind alone, `origin: "tray"` |
+| Tray: on/off, Ambilight, Solid, Effect | built in Rust (`tray_request`), never through a window; the kind alone, `origin: "tray"` |
+| Tray: a scene | built in Rust (`play_from_tray`), as a window sends one: `retune_lighting` `{ payload, scene }` over the kind that runs, else `apply_outputs` `{ mode, scene, origin: "tray" }` |
+| Tray: a brightness step | `retune_lighting` from Rust (`dim_from_tray`), the running payload at that brightness; over a test picture `apply_outputs` `{ mode, origin: "tray" }` with it |
 | Test patterns (LED Setup) | `apply_outputs` `{ targets, origin: "leaseHue" }` around each run |
 | Test pictures (the preview's bar) | built in Rust (`start_preview_scene`): `borrow_hue_for_picture` and `return_hue_from_pictures` around the scene |
 | Devices card Stop retrying / Retry stop | `release_hue_output` |
@@ -201,7 +203,9 @@ anyone could see. Each `user` and `tray` transaction that runs to an end publish
 answer with its final snapshot; a superseded one publishes none, since the newer one answers. Of the
 others two endings nobody waits for any more publish one, with origin `boot`: a launch that ran and
 never saw the screen (below, "A launch without a picture"), and a return whose strip is there and never
-started. Every later publish carries it along unchanged.
+started. A launch that carries on a choice made before the page answers for it, with that choice's origin
+(below, "A choice made before the page is there"), and so does the last wait it was left to. Every later publish
+carries it along unchanged.
 
 - The main window reads its own choices from their replies and every other origin's from
   `lastOutcome`, through the same reader (`readAnswer` in `useLightingModeOrchestrator.ts`), so the
@@ -212,27 +216,41 @@ started. Every later publish carries it along unchanged.
 - A tray answer that fell short while the main window is hidden also raises an OS notification
   (`useTrayFailureNotification.ts`), in the notices' own copy (`choiceFailureMessage.ts`). The same
   sentence within a minute is not repeated, and a tray choice that ran clears that memory. A
-  visible window's notice is enough; a choice that ran says nothing.
+  visible window's notice is enough; a choice that ran says nothing. Its title names the mode that was
+  asked for (`LightingOutcome.kind`), which the snapshot's own mode is not once that one was refused.
 - `popup` is still an origin on the wire, from when the preview had modes of its own; no window sends
   it.
 
-**The tray's mode group is a check group** (`TrayLighting`, `tray_mode_items`). Off, Ambilight,
-Solid and Effect are check items; the check follows the snapshot's running mode, redrawn on every publish
-(`sync_tray_modes` in `lib.rs`, newest revision wins). A click toggles a check item natively before
-the choice has run, so the group is redrawn at once from what runs; clicking the running mode sends
-nothing, as its button in the window does nothing. The lit modes are greyed while a transaction runs,
-and each one the main window's own mode button has disabled — no layout for a bound strip, no
-output, a choice in flight — which the window pushes as `TrayLabels.lockedModes` with the labels. Off
-is never greyed: a Hue start or restart keeps a transaction going for as long as the bridge takes, and
-Off is what ends it. The window's own Off, its button and its shortcut, is taken then too. For the same
-reason a click on Off counts while Off is still what runs, if a transaction is bringing something up
-(`is_tray_choice`).
-With no window loaded nothing is locked and the transaction's gates answer instead. The draws are
-posted to the main thread rather than waited on: a menu call from another thread blocks until the
-main thread runs it, and the quit can hold the main thread while a transaction still publishes.
-Solid sends no payload, so it shows the last colour, or `DEFAULT_SOLID` before any was chosen. The
-old "Resume last mode" item is gone: it did the same as Solid whenever Solid ran last, and there was
-no way back to Ambilight.
+**The tray sends what a window would** (`outputs/away_tray.rs`; how the menu is kept and drawn is in
+`ui-and-shell.md`, "The tray menu is Rust's"). Its lines follow the snapshot, redrawn on every publish
+(`tray::follow` from the snapshot's sink, newest revision wins).
+
+- *The modes are a check group.* Clicking the running one sends nothing, as its button in the window does
+  nothing, unless its worker is dead. The lit modes, the scenes and "turn on" are greyed while a transaction
+  runs, and so is each one the main window's own mode button has disabled — no layout for a bound strip, no
+  output, a choice in flight. "Turn off" never is: a Hue start or restart keeps a transaction going for as
+  long as the bridge takes, and Off is what ends it, as the window's own Off button and shortcut do. It is sent whatever runs by then, since a start does not
+  show yet as what runs. With no window loaded nothing is locked and the transaction's gates answer instead.
+- *Solid sends no payload*, so it shows the last colour, or `DEFAULT_SOLID` before any was chosen.
+- *A scene is a choice with its payload and its `ScenePlay`*, which the frontend works out and hands over
+  (`TrayScene`): its level is the frontend's to say. Its smoothing is saved first, as `useScenePlayer` does,
+  because the mode reads it from the settings. That write takes a moment, and whatever is chosen meanwhile, in
+  the tray or in a window, is the newer choice: the scene is dropped (`TrayPress`). A launch restore is
+  nobody's choice and drops nothing, not even one that carries an older choice on: what is compared is the
+  ticket of the last choice somebody made (`LightingIntent::chosen_ticket`), which a launch leaves alone.
+- *A scene of the kind that runs is a retune*, in a window and in the tray (`goes_on_in`). An apply is a new
+  choice: it takes back a launch's wait for Hue, which then stays dark for the session, and starts a sunrise
+  over from dark. The tray still applies one over a dead worker, which has to be started again, and over a
+  test or a picture, on its way ones included, which a choice ends.
+- *A brightness step is a drag's one retune.* It is the user's brightness, saved and shown in the windows as
+  theirs is, and in a scene with a level of its own it dims that run alone. While Off there is nothing to dim.
+- *During a test picture every line is a choice, as every press in a window is* (`picture_takes_lights`). The
+  snapshot still names the interrupted mode, so its line and its scene would send nothing and a scene or a step
+  of its kind would be a retune, which nothing takes: the picture has the lights, and the step was lost. The
+  line of the interrupted mode brings it back, a scene of its kind plays, and a brightness step does what the
+  window's slider does over a picture: it ends it, and the mode comes back at that brightness. Asked of the
+  session and of the lights, since a picture is on its way before it lights anything and off the screen before
+  it has given the lights back.
 
 **A reconnect that finds another app on the area stops under its own code.** The reconnect monitor
 re-reads readiness before each attempt and must not take over a foreign session; when the active
@@ -337,6 +355,66 @@ is unplugged, or, where it is still listed, why its start failed: another progra
 plugging the strip in again is no advice for that. Someone who never added a strip (`strip_ever_added`)
 is told of none, though `usb` is still selected as a fresh install leaves it. Anything the user chooses, and leaving again, ends
 the wait.
+
+**A choice made before the page is there is what the launch brings up.** The tray's menu works before the page
+has loaded, and a Hue start takes seconds, so the restore the page sends can find a choice still on its way
+(`LightingIntent::persist_mode`). It used to write the light of last time over it, and the user's scene
+neither came up nor was saved. Now the restore takes the turn and keeps that intent, its payload and its
+level (`Arrival::carries_choice`), whatever "Lights on launch" says. It asks every output the user has on, one
+the choice's own turn has just gone on without included (`bring_all`, `OutputsState::miss`). The turn is the
+launch's, so it waits for a bridge or a strip that is late. A page that reloads during a choice does the same.
+
+A strip needs about two seconds to settle at a login, and the device gate answers at once. A choice that comes
+before the page and is refused for a light that is only *late* is therefore kept as it was asked for
+(`keep_for_the_launch`) and no answer is published: the restore carries it on. Late is a strip that the launch
+brings back (`strips_to_bring_back`: saved and switched on) and laid out and not listed yet, a saved port that was refused where Hue stands in for it, a bridge that does
+not answer, an area another app holds. Only the tray's is kept: a window that chooses has a page, reads the
+refusal in its reply, and the list of lights says why from the answer that is published. A refused key, a missing layout, an area without lights or a capture
+that fails will not pass: that choice is refused, the light of last time comes up, and the page is told. It
+takes the first snapshot it reads for old news, so the session's first restore gives the tray's refusal its own
+ticket. The restore's own reply takes no notice down, or it would take that one.
+`tray_launch_tests.rs` walks every state of the two lights through this.
+
+The preview and its pictures work before the page is there too. A picture is nobody's choice: it lights the
+outputs that are saved (`chosen_targets`), since this session has read none yet, and stands in the way of
+nothing. The launch takes the lights from it, a kept or carried choice comes up over it, and one that is
+refused while it plays waits as it would in the dark, because what the turn reads is the mode under the picture
+(`read_users_mode`). The preview itself stays on. `launch_picture_tests.rs` holds this.
+
+A choice left to a wait is saved by the turn that sets the wait, because what the wait brings back saves
+nothing. That turn goes by having set one (`Transaction::wait_set`), not by one still being there: a bridge or
+a strip that came during the start answers its wait as it is set. A carried choice that nothing waits for is
+answered with the origin of whoever made it (`Transaction::carries`), as its own turn would have.
+
+**A tray choice left to a wait is answered where the wait ends without light.** Most ends of the launch's waits
+say nothing, or raise a notice in a window that is still in the tray, and the lights stayed dark without a word.
+`LightingIntent::chosen_from` names the choice until it is lit or answered, through a reload and a lock, which
+set its waits anew. Whatever ends one takes it from there (`take_left_choice`), so it is told once:
+
+- the turn that a wait's answer ran and that lit nothing: a bridge that answers and never streams, a strip that
+  connects and does not start (`finish`);
+- a wait on Hue that ran out, found the area no use for another reason than being held, or found no pairing left
+  (`hue_brought_nothing`). It takes the lights' turn first: the launch's turn may still be about to set the wait
+  for the strip. The launch's own "Hue wasn't available" (`gaveUp`) stays away then;
+- the launch's wait for a strip after its 30 s (`lapse_strip_wait`), whatever kept the strip away, or a saved
+  port that is refused meanwhile with no Hue to stand in for it.
+
+With two waits the last one speaks, and none does once a light brought the choice up. The answer is the one a tray
+choice gets that fails at once: the same status, details and reason, so the same sentence, as a notice or as an
+OS notification while the window is hidden. A wait that somebody takes back, by choosing what should run or by
+turning the light off, is not told: whoever did that is looking at the lights. A launch nobody pressed anything
+for ends its waits as described below, and so does a window's choice that a reload cut off.
+
+The choice stays saved after such an end, unlike one that is refused at once. Nothing was wrong with it but a light
+that was not there, and it is the user's last word: "turn on" and the next launch bring it up once the light is
+back. Taking it back would also make the file depend on whether the app was quit before or after the wait ran out.
+
+**A restore writes the saved light only where the session has none.** While a mode runs, starts or waits
+(`light_of_the_session`), a restore keeps that kind, "Lights on launch" does not turn it off, and the saved
+payloads only fill in what the session has not said (`TuningCell::fill`): a dim is written 300 ms after it
+rests, so the file can be older than the light. A mode chosen by its kind alone runs at the user's saved
+brightness from its first press, and is saved with the default look it ran with, since the next launch reads the
+brightness off the last lit mode's payload.
 
 **A launch without a picture ends.** An autostarted app can be up before the monitor is, so a launch
 keeps its mode while the capture is tried. Where it has shown nothing after a minute
@@ -478,7 +556,9 @@ where there is one. The level belongs to the run, not to the user and not to the
   preview scene's restore all rebuild the payload from the store, so they come back at the level. A
   preview scene itself borrows Ambilight as a choice of it would run, so at the user's brightness.
 - A choice the gates refuse has already ended it on arrival, while the scene it meant to replace runs
-  on: `keep_running_level` puts it back, from the snapshot, where a dim since the start shows.
+  on: `keep_running_level` puts it back, from the snapshot, where a dim since the start shows. Only where a
+  mode of the user's runs on: a picture that lights on is none, and a scene refused over it that waits keeps
+  its own level.
 - A dim that comes while a turn is finishing, say the stop of a Hue switched off, is replayed by its
   commit. The snapshot follows in that same step (`LightingRuntimeSnapshot::follow`), or the windows show
   what the apply published and send that back with the next change.
@@ -541,7 +621,8 @@ twenty calls, one at a time since 5 s is the HTTP timeout; the cadence and the r
 `hue.md` ("One probe at launch"). The pending flag drops the moment the plan runs, is cancelled or
 its window ends, and hidden traffic is zero again. A window that ends with the bridge still silent
 gives up the way the area wait does: `bootHueRetry: gaveUp` for a resume, the held-out reason
-kept for a rejoin.
+kept for a rejoin. A resume that carries a tray choice is answered instead ("A tray choice left to a wait",
+above).
 
 It fires at most once per launch. Anything that cancels the area wait cancels the
 park (a choice, a newer launch, the Devices card's stop). Forgetting the bridge cancels both waits
@@ -577,7 +658,7 @@ used to look before the wait was there, and the strip's connect a second later l
 wait also carries the ticket of its launch, and resumes nothing once somebody has said what should run
 since (`admit_resume`); the waits for the bridge follow the same two rules. A strip that connected
 while the restore was still running is caught when the wait is set up. When the Hue wait is also pending,
-the strip resume leaves Hue to it.
+the strip resume leaves Hue to it. A wait that runs out says nothing, unless a tray choice was left to it.
 
 **A strip that connects later** joins a mode that is running without it. (A second strip beside one
 the mode already writes is `StripJoin`, in `device-output.md`, "Which strips are driven".) Past the wait, a mode

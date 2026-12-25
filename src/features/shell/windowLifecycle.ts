@@ -16,6 +16,7 @@ import {
   resolveNotificationsPreference,
   resolveUiZoom,
   SHELL_EVENTS,
+  type CloseToTray,
   type ShellState,
 } from "@/shared/contracts/shell";
 import { launchPlaced, markLaunchPlaced, showAtLaunch } from "./launchShow";
@@ -49,8 +50,8 @@ export const STARTUP_READY_MARKER = "[LumaSync] [startup] shell ready";
 // Close-to-tray one-time hint
 // ---------------------------------------------------------------------------
 
-/** Callback type for the tray hint display */
-export type TrayHintCallback = () => void;
+/** Shows the tray hint, and answers whether the user saw it. */
+export type TrayHintCallback = (closed: CloseToTray) => Promise<boolean>;
 
 let unlistenCloseToTray: UnlistenFn | null = null;
 let unlistenMove: UnlistenFn | null = null;
@@ -83,8 +84,7 @@ async function initWindowGeometryPersistence(): Promise<void> {
  * Register the shell:close-to-tray event listener that shows a one-time
  * educational hint the first time the user closes the settings window.
  *
- * @param onFirstClose Called the first time the user closes to tray (hint shown).
- *                     Not called on subsequent closes.
+ * @param onFirstClose Called when the user closes to tray, until it answers that the hint was shown.
  */
 export async function initCloseToTrayHint(
   onFirstClose?: TrayHintCallback
@@ -95,7 +95,8 @@ export async function initCloseToTrayHint(
     unlistenCloseToTray = null;
   }
 
-  unlistenCloseToTray = await listen(SHELL_EVENTS.CLOSE_TO_TRAY, () => {
+  let asking = false;
+  unlistenCloseToTray = await listen<CloseToTray>(SHELL_EVENTS.CLOSE_TO_TRAY, ({ payload }) => {
     void (async () => {
       try {
         await persistWindowState();
@@ -103,9 +104,12 @@ export async function initCloseToTrayHint(
         const state = await loadShellState();
         // With notifications off the hint cannot show, so it waits for a close where it can
         // rather than being marked shown and never appearing.
-        if (!state.trayHintShown && resolveNotificationsPreference(state.notifications) === "on") {
-          await saveShellState({ trayHintShown: true });
-          onFirstClose?.();
+        if (asking || state.trayHintShown || resolveNotificationsPreference(state.notifications) !== "on") return;
+        asking = true;
+        try {
+          if (await onFirstClose?.(payload)) await saveShellState({ trayHintShown: true });
+        } finally {
+          asking = false;
         }
       } catch (err) {
         console.error("[LumaSync] close-to-tray: saving window state failed:", err);

@@ -51,6 +51,7 @@ import {
   type LedTestPatternKind,
   type PreviewSession,
 } from "../../src/shared/contracts/preview";
+import { CLOSED_TO, type CloseToTray } from "../../src/shared/contracts/shell";
 import { CAPTURE_RECOVERY } from "../../src/shared/contracts/telemetry";
 import { LIGHT_REASON, LIGHT_STATE, type LightReason, type LightState } from "../../src/shared/contracts/lights";
 import { lightRows } from "../lights";
@@ -1353,7 +1354,7 @@ export function DevPanel({ onReloadApp }: PanelProps) {
                 <button
                   type="button"
                   style={{ ...btn, width: "100%", textAlign: "left" }}
-                  onClick={() => void emitMockEvent(SHELL_EVENTS.CLOSE_TO_TRAY)}
+                  onClick={() => void emitMockEvent(SHELL_EVENTS.CLOSE_TO_TRAY, { to: CLOSED_TO.TASKBAR } satisfies CloseToTray)}
                 >
                   Window → Close to tray
                 </button>

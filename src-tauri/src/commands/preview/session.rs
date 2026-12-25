@@ -31,6 +31,7 @@ use crate::commands::shell_state;
 use crate::commands::status::CommandStatus;
 use crate::commands::window_visibility::hide_page_over_others;
 use crate::events::{PREVIEW_OPEN_FAILED_EVENT, PREVIEW_SESSION_EVENT};
+use crate::tray::{Picture, TrayPreview};
 
 const PREVIEW_OPENED: &str = "PREVIEW_OPENED";
 const PREVIEW_ALREADY_OPEN: &str = "PREVIEW_ALREADY_OPEN";
@@ -428,6 +429,19 @@ impl PreviewSessionState {
     pub(crate) fn is_on(&self) -> bool {
         let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.open.is_some() || inner.opening
+    }
+
+    pub(crate) fn for_tray(&self) -> TrayPreview {
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let picture = match inner.open.as_ref() {
+            Some(open) if open.scene.is_some() => Picture::Plays,
+            Some(_) if inner.has_scene() => Picture::Coming,
+            _ => Picture::None,
+        };
+        TrayPreview {
+            on: inner.open.is_some() || inner.opening,
+            picture,
+        }
     }
 
     /// Answers the session after it, and the scene that ends with it.
@@ -920,7 +934,7 @@ fn hand_back<R: Runtime>(app: &AppHandle<R>, return_to: Option<i32>) {
 }
 
 /// To the bar, the scene window and the main window, whose switch and card say
-/// what is on; the tray's check follows. The twin learns its layout on its own
+/// what is on; the tray follows. The twin learns its layout on its own
 /// event. Sent from the main thread with the session as it is then, not as the caller saw it: two
 /// changes on two threads can ask in either order, and the last event a window
 /// gets must be the current state.
@@ -932,7 +946,7 @@ pub(super) fn emit_session<R: Runtime>(app: &AppHandle<R>) {
         };
         let (mut labels, session) = state.listeners_and_session();
         labels.push(crate::MAIN_WINDOW_LABEL.to_string());
-        crate::sync_tray_preview(&handle, state.is_on());
+        crate::tray::follow_preview(&handle, state.for_tray());
         for label in labels {
             if let Err(error) = handle.emit_to(
                 EventTarget::webview_window(label.as_str()),
@@ -1372,11 +1386,14 @@ pub fn hold_preview<R: Runtime>(
 
 /// The tray's item, in Rust from end to end: it has to work with no page to answer.
 /// Off ends a playing scene with the session.
-pub(crate) fn toggle_from_tray<R: Runtime>(app: &AppHandle<R>) {
-    let on = app
+pub(crate) fn show_from_tray<R: Runtime>(app: &AppHandle<R>, on: bool) {
+    let is_on = app
         .try_state::<PreviewSessionState>()
         .is_some_and(|state| state.is_on());
-    if on {
+    if is_on == on {
+        return;
+    }
+    if !on {
         if let Err(error) = end_session(app) {
             log::warn!("[tray] turning the preview off failed: {error}");
         }
@@ -1394,8 +1411,6 @@ pub(crate) fn toggle_from_tray<R: Runtime>(app: &AppHandle<R>) {
             refused.status.code,
             refused.status.details
         );
-        // The press checked the item by itself.
-        emit_session(&app);
         let told = app.emit_to(
             EventTarget::webview_window(crate::MAIN_WINDOW_LABEL),
             PREVIEW_OPEN_FAILED_EVENT,
@@ -1663,7 +1678,7 @@ mod tests {
         assert_eq!(open(Err("busy".into())), PREVIEW_OPEN_FAILED);
     }
 
-    /// The Windows build pump can run the tray's Close Overlays mid-build; a
+    /// The Windows build pump can run the tray's Close Stuck Windows mid-build; a
     /// sweep there would destroy the twin the open is about to record.
     #[test]
     fn an_end_arriving_mid_open_is_left_to_the_open() {

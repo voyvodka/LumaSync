@@ -9,8 +9,8 @@ use tauri::Manager;
 use super::gone_output_tests::{away_changes, light_a_test, unplug, wait_until};
 use super::hue_driver::HueDriver;
 use super::outputs::{
-    apply_outputs_with, release_hue_with, rerun_tray_lighting, ApplyOutputsRequest, LightingOrigin,
-    TrayLighting,
+    apply_outputs_with, release_hue_with, rerun_tray_lighting, run_tray_lighting,
+    ApplyOutputsRequest, LightingOrigin,
 };
 use super::picture_press_tests::{
     choose_outputs, given_back, play, previewing, screen_goes, start, strip_is_dark, wait_for_rest,
@@ -82,7 +82,7 @@ enum End {
     SwitchOff,
     LedSetup,
     ScreenGone,
-    /// The mode that is shown as running, pressed in the tray.
+    /// The mode that is shown as running, pressed in the tray. Over Off its line is the on/off one.
     SameMode,
     Mode(LightingModeKind),
     Outputs(&'static [&'static str]),
@@ -160,11 +160,10 @@ fn end(rig: &Rig, end: End) {
             hold_preview(app, session, HoldPreviewPayload { held: true }).unwrap();
         }
         End::ScreenGone => screen_goes(rig),
-        End::SameMode => {
-            let kind = rig.state().snapshot.read().mode.kind;
-            let mut items = TrayLighting::ALL.into_iter();
-            rerun_tray_lighting(&app, items.find(|item| item.kind() == kind).unwrap());
-        }
+        End::SameMode => match rig.state().snapshot.read().mode.kind {
+            LightingModeKind::Off => run_tray_lighting(&app, LightingModeKind::Off),
+            kind => rerun_tray_lighting(&app, kind),
+        },
         End::Mode(kind) => apply(rig, kind, None, None),
         End::Outputs(targets) => choose_outputs(rig, targets),
         End::HueReleased => {

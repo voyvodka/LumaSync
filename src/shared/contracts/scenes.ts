@@ -1,6 +1,7 @@
 /**
- * Scenes: whole looks the user keeps under the mode strip, one press each. Frontend-only — stored
- * in `ShellState.scenes`, which Rust carries through without reading; applying one is an ordinary
+ * Scenes: whole looks the user keeps under the mode strip, one press each. The frontend's — stored
+ * in `ShellState.scenes`, which Rust carries through without reading (the tray is handed them ready to
+ * play, `TrayScene`); applying one is an ordinary
  * `apply_outputs` with the scene's mode, saying that it is one (`ScenePlay`). A scene's brightness is
  * its level when the user made or changed it; a ready-made one left as it came plays at theirs.
  */
@@ -49,7 +50,7 @@ export interface StoredScene {
   /** Its `lightingSmoothingPreset` is the scene's smoothing, saved to the global preference on apply. */
   /** Never holds `outputDelayMs`: a late screen is no part of a look. */
   ambilight?: AmbilightPayload;
-  /** Never carries `startedAtMs`: a sunrise scene starts over each time it is chosen. */
+  /** Never carries `startedAtMs`: a sunrise scene starts over, except over a sunrise that runs, which it goes on from. */
   effect?: EffectPayload;
 }
 
@@ -57,3 +58,23 @@ export const SCENE_LIMITS = {
   maxScenes: 24,
   nameMaxCodePoints: 40,
 } as const;
+
+/** The plain names a colour scene is suggested under, in hue order. */
+export const COLOUR_NAMES = [
+  "white",
+  "grey",
+  "red",
+  "orange",
+  "amber",
+  "yellow",
+  "lime",
+  "green",
+  "teal",
+  "cyan",
+  "blue",
+  "indigo",
+  "purple",
+  "magenta",
+  "pink",
+] as const;
+export type ColourName = (typeof COLOUR_NAMES)[number];

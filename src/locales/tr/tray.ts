@@ -3,21 +3,39 @@ import type enTray from "@/locales/en/tray";
 
 const tray: Catalogue<typeof enTray> = {
   openSettings: "LumaSync'i Aç",
-  lightsOff: "Işıklar Kapalı",
+  turnOff: "Işıkları Kapat",
+  turnOn: "Işıkları Aç",
   ambilight: "Ambilight",
   solidColor: "Sabit Renk",
   effect: "Efekt",
-  closeOverlays: "Kaplamaları Kapat",
+  named: "{{mode}} ({{name}})",
+  scenes: "Sahneler",
+  brightness: "Parlaklık (%{{percent}})",
+  percent: "%{{percent}}",
+  closeOverlays: "Takılan Pencereleri Kapat",
   quit: "LumaSync'ten Çık",
-  outcomeTitle: "Tepsiden ışık seçimi",
+  tooltip: "LumaSync · {{mode}}, %{{percent}}",
+  tooltipOff: "LumaSync · Işıklar kapalı",
+  tooltipPicture: "LumaSync · Test resmi",
+  outcome: {
+    notStarted: "{{mode}} başlamadı",
+    partial: "{{mode}} bir ışık eksik başladı",
+    notOff: "Işıkların hepsi kapanmadı",
+  },
   status: {
     off: "○ Işıklar kapalı",
+    picture: "● Test resmi",
     running: "● {{mode}} · {{outputs}}",
     runningNoOutputs: "● {{mode}}",
   },
   hint: {
-    title: "LumaSync sistem tepsisinde çalışıyor",
-    body: "Pencereyi geri açmak için sistem tepsisindeki simgeye tıkla. Bu mesaj sadece ilk kapatmada görünür.",
+    title: "LumaSync çalışmaya devam ediyor",
+    body: {
+      taskbar: "Simgesi görev çubuğunun ucunda, ^ okunun arkasında olabilir. Pencereyi geri getirmek için simgeye tıkla.",
+      menuBar: "Simgesi menü çubuğunda. Pencereyi geri getirmek için tıkla ve LumaSync'i Aç satırını seç.",
+      panel: "Simgesi panelde. Pencereyi geri getirmek için menüsünden LumaSync'i Aç satırını seç.",
+      minimized: "Bu masaüstünde tepsi yok, bu yüzden pencere küçültüldü. LumaSync'i yeniden başlatmak da pencereyi geri getirir.",
+    },
   },
 };
 

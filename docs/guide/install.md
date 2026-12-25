@@ -56,6 +56,7 @@ sudo dnf install ./LumaSync-<version>-1.x86_64.rpm
 - For a USB strip your user must be allowed to open serial ports: `sudo usermod -aG dialout $USER` (on Arch the group is
   `uucp`), then sign out and in.
 - LumaSync lives in the tray. GNOME needs an extension, such as AppIndicator Support, to show tray icons.
+  Without one, closing the window minimises it.
 - Hue keys are kept in the desktop's keyring. Without one they stay in LumaSync's settings file.
 - The lights do not react to locking the computer or putting it to sleep.
 

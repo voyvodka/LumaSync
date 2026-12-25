@@ -367,6 +367,11 @@ impl FakeHue {
             .extend(codes.iter().map(|code| (*code, None)));
     }
 
+    /// What the starts from here on answer, in place of what was still to come.
+    pub(crate) fn rescript_starts(&self, starts: &[(&'static str, Option<&'static str>)]) {
+        *self.starts.lock().unwrap() = starts.iter().copied().collect();
+    }
+
     /// A start that answers `code` with the status `details` the real start
     /// gate writes — its blocker tokens.
     pub(crate) fn script_start_with_details(&self, code: &'static str, details: &'static str) {

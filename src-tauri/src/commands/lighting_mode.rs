@@ -12,6 +12,7 @@
 //!   the settings a worker re-reads
 //! - `worker`, `frame_pipeline`, `sampling`, `smoothing`, `schedule`, `pacing`,
 //!   `output_profile`, `usb_output` — the ambilight worker and what it drives
+//! - `scene_look` — which of the user's scenes the running light is
 //! - `preview`, `led_test_pattern` — the twin feed and the LED test pattern
 //! - `outputs`, `snapshot`, `tuning`, `hue_driver` — the lighting transaction
 
@@ -35,6 +36,7 @@ pub mod preview;
 pub mod preview_scene;
 mod runtime;
 mod sampling;
+pub(crate) mod scene_look;
 mod schedule;
 pub(crate) mod smoothing;
 pub mod snapshot;
@@ -49,6 +51,7 @@ pub use config::{
     AmbilightPayload, EffectPayload, LightingModeCommandResult, LightingModeConfig,
     LightingModeKind, SolidColorPayload,
 };
+pub(crate) use config::{DEFAULT_EFFECT, DEFAULT_SOLID};
 pub use led_test_pattern::{start_led_test_pattern, stop_led_test_pattern};
 pub(crate) use runtime::later;
 pub use runtime::LightingRuntimeState;
@@ -93,7 +96,13 @@ mod callers_tests;
 mod outputs_tests;
 
 #[cfg(test)]
+mod launch_picture_tests;
+#[cfg(test)]
 mod scene_level_tests;
+#[cfg(test)]
+mod tray_launch_tests;
+#[cfg(test)]
+mod tray_wait_tests;
 
 #[cfg(test)]
 mod away_tests;
@@ -172,6 +181,8 @@ mod bench;
 
 #[cfg(test)]
 mod test_support;
+#[cfg(test)]
+pub(crate) use picture_press_tests::{given_back, play, previewing, start};
 #[cfg(test)]
 pub(crate) use test_support::{
     calibration as calibration_for_tests, EventLog, FakeHue, Rig, RigSetup, Watchdog,

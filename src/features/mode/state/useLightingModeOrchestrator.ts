@@ -309,11 +309,14 @@ export function useLightingModeOrchestrator({
         return;
       }
       if (result.outcome.stopFailed.length > 0) setStopFailedNotice(result.outcome.stopFailed);
+      // The launch restore answers no press: one the tray could not answer before this window was there
+      // is told just ahead of it, and stays.
+      const answersThePress = isOutputsApplied(result) && !options.boot;
       // Each reply answers both afresh: a later choice that ran says nothing is missing.
-      if (result.outcome.hueNotStarted !== null || isOutputsApplied(result)) {
+      if (result.outcome.hueNotStarted !== null || answersThePress) {
         setHueNotStartedNotice(result.outcome.hueNotStarted);
       }
-      if (usbLeftOut(result) || isOutputsApplied(result)) setUsbLeftOutNotice(usbLeftOut(result) || null);
+      if (usbLeftOut(result) || answersThePress) setUsbLeftOutNotice(usbLeftOut(result) || null);
       // Only an apply knows it: one that ran says afresh, a reply with no apply leaves it.
       if (result.outcome.applyStatus !== null) {
         const advisory = result.outcome.wledAdvisory;
@@ -343,7 +346,7 @@ export function useLightingModeOrchestrator({
       }
       // A start went through, so no failed one holds any more — the permission notice the advisory
       // probe raised for this very start included.
-      if (isOutputsApplied(result) && runningKind !== LIGHTING_MODE_KIND.OFF) {
+      if (answersThePress && runningKind !== LIGHTING_MODE_KIND.OFF) {
         setStartFailedNotice(null);
       }
     },
