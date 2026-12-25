@@ -151,11 +151,14 @@ function Gaps({ config, objectId, box, from, scale, still, onMove, nameOf }: { c
     const [mx, my] = [((gap.from.x + gap.until.x) / 2) * scale, ((gap.from.y + gap.until.y) / 2) * scale];
     const [left, top] = [mx - GAP_CHIP.width / 2, my - GAP_CHIP.height / 2];
     const [cx, cy] = [(box.x + box.w / 2) * scale, (box.y + box.h / 2) * scale];
+    const beside = { left: cx - hx * scale - CLEAR_PX.side - GAP_CHIP.width, right: cx + hx * scale + CLEAR_PX.side };
+    // Halfway to the wall the screen's height stick lay over it, which stands just past these.
+    const close = objectId === TV_ANCHOR_OBJECT_ID;
     switch (gap.side) {
       case "left":
-        return { left: Math.min(left, cx - hx * scale - CLEAR_PX.side - GAP_CHIP.width), top };
+        return { left: close ? beside.left : Math.min(left, beside.left), top };
       case "right":
-        return { left: Math.max(left, cx + hx * scale + CLEAR_PX.side), top };
+        return { left: close ? beside.right : Math.max(left, beside.right), top };
       case "top": {
         const knob = objectId === TV_ANCHOR_OBJECT_ID ? null : { half: (box.h / 2) * scale, turn: box.r };
         const { over } = placeName({ cy, halfY: hy * scale, knob }, floor);

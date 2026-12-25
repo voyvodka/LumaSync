@@ -729,7 +729,8 @@ nothing.
   size be (`fitsSized`), the other side staying: past a wall the piece was pushed back in as it was let go. Turned beside a
   wall it is shown where it lands. The scene's own mark stays off it, since the two
   doubled every line. Its distances (`model/pieceGaps.ts`) are to the wall or the piece it faces on each side,
-  past rugs and what it lies over; typing one moves the piece across that way alone.
+  past rugs and what it lies over; typing one moves the piece across that way alone. The screen's to its two sides stand close by it,
+  between it and its height stick.
   Words keep clear of the view's foot, where the key hint and the dock lie over the room (`ROOM_MAP_FOOT_PX`, given down as
   `WordsFloorContext`): with no room under the piece its name goes over it, past the knob, and the distance under it into it, and
   the height of a strip on the front wall stands in the room. The word of the strip behind the screen stands before the screen, or

@@ -344,6 +344,16 @@ describe("AbovePicked", () => {
     expect(["left", "right", "top", "bottom"].map((side) => (screen.getByTestId(`gap-${side}`) as HTMLInputElement).value)).toEqual(["2.00", "2.00", "2.00", "1.00"]);
   });
 
+  it("keeps the screen's distances to its sides between it and its height stick, wherever the walls are", () => {
+    pick({ furniture: [], tvAnchor: { x: 2, y: 1.5, width: 1, height: 0.1 } }, "tv");
+    const left = (side: string) => Number.parseFloat(screen.getByTestId(`gap-${side}`).closest<HTMLElement>("[data-gap]")!.style.left);
+    // The stick starts 92 px from the screen's side (`SCREEN_GAP_PX`), and the chips are 52 px wide.
+    expect(left("right")).toBeGreaterThan(300);
+    expect(left("right") + 52).toBeLessThanOrEqual(300 + 92);
+    expect(left("left")).toBeGreaterThanOrEqual(200 - 92);
+    expect(left("left") + 52).toBeLessThan(200);
+  });
+
   // At the front wall the key hint and the dock lay over both.
   it("keeps its name and the distance under it off what stands at the foot of the view", () => {
     pick();
