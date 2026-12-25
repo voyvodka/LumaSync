@@ -2,15 +2,18 @@
 import type { TFunction } from "i18next";
 
 import type { TranslationKey } from "@/features/i18n/catalogue";
-import { type DoorStructure, type PictureStructure, resolveRoomFootprint, type RoomCorner, type RoomStructure, STRUCTURE_KINDS, type WindowStructure } from "@/shared/contracts/roomMap";
+import { type DoorStructure, type PictureStructure, resolveRoomFootprint, type RoomCorner, type RoomMapConfig, type RoomStructure, STRUCTURE_KINDS, type WindowStructure } from "@/shared/contracts/roomMap";
 import { resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 
+import { roomOnShow } from "./hueChannelScope";
+import { type Aside, hungAside, NOTHING_ASIDE, openingAdded, openingEdited, openingPlaced, sinceBegun, type WallPlace } from "./makeWay";
 import { numberedNames } from "./numberedNames";
 import { doorObjectId, parseObjectId, pictureObjectId, windowObjectId } from "./objectId";
-import { type Opening, openingOn, wallOf, type Walls } from "./openings";
-import { anchorWallItem, rightOn, type WallAnchor } from "./roomStructures";
+import { type Opening, wallOf } from "./openings";
+import { anchorWallItem, pointOn, rightOn, type WallAnchor } from "./roomStructures";
 import { editStructure, type StructuresPatch } from "./storedStructures";
 
+export type { WallPlace };
 export type WallItem = WindowStructure | DoorStructure | PictureStructure;
 
 export const WALL_ITEM_LABEL = { window: "roomMap:wallItem.window", door: "roomMap:wallItem.door", picture: "roomMap:wallItem.picture" } as const satisfies Record<WallItem["kind"], TranslationKey>;
@@ -32,6 +35,18 @@ export function updateWallItem(config: StructuresPatch, item: WallItem, patch: W
   return editStructure(config, item.id, item.kind, (stored) => ({ ...stored, ...patch }) as RoomStructure);
 }
 
+/** `patch` on one as its card has it, the pictures a window or a door then covers hung elsewhere. `began` is the room the
+ *  drag of a number began in, from where each of its steps is worked out. */
+export function wallItemEdited(config: RoomMapConfig, item: WallItem, patch: WallItemPatch, began: RoomMapConfig = config): StructuresPatch | null {
+  const { config: home, shown } = sinceBegun(began, config);
+  const own = findWallItem(began, item.id, item.kind) ?? item;
+  return isOpening(own) ? openingEdited(home, own, patch as Partial<Opening>, shown) : updateWallItem(config, item, patch);
+}
+
+/** A new one in the list; a window or a door makes the pictures it covers make way. */
+export const wallItemAdded = (config: RoomMapConfig, added: WallItem): StructuresPatch =>
+  isOpening(added) ? openingAdded(config, added) : { structures: [...(Array.isArray(config.structures) ? config.structures : []), added] };
+
 export function wallItemNames(config: StructuresPatch, t: TFunction): Map<string, string> {
   return numberedNames(wallItems(config), (item) => item.label || t(WALL_ITEM_LABEL[item.kind]));
 }
@@ -52,16 +67,22 @@ export function wallItemOf(config: StructuresPatch, objectId: string): WallItem 
   return ref && "structureId" in ref && ref.kind !== "decor" ? findWallItem(config, ref.structureId, ref.kind) : null;
 }
 
+/** The room `objectId` finds its place in. What is on a wall looks for that among the lights on show, as it is carried:
+ *  one that is not there to see took the place it was shown at. Anything else goes by the whole map. */
+export function roomToPlaceIn(config: RoomMapConfig, objectId: string, areaId: string | null, bridgeConfigured: boolean): RoomMapConfig {
+  return wallItemOf(config, objectId) ? roomOnShow(config, areaId, bridgeConfigured) : config;
+}
+
 const isOpening = (item: WallItem): item is Opening => item.kind !== STRUCTURE_KINDS.PICTURE;
 
-/** On wall `edge`, its middle as near `along` as it can lie there: a window or a door beside the next one, a picture over
- *  whatever hangs there. */
-function spotOn(config: Walls, item: WallItem, edge: number, along: number): WallAnchor | null {
-  if (isOpening(item)) return openingOn(config, item, edge, along);
+/** On wall `edge`, its middle as near `along` as it can lie there: a window or a door beside the next one and with the
+ *  pictures under it sent aside, a picture over whatever hangs there. */
+function spotOn(config: RoomMapConfig, item: WallItem, edge: number, along: number, shown?: Aside): WallPlace | null {
+  if (isOpening(item)) return openingPlaced(config, item, edge, along, { shown });
   const wall = wallOf(config, edge);
   if (!wall) return null;
   const width = Math.min(item.width, wall.hi - wall.lo);
-  return { ...wall, width, centre: Math.min(Math.max(along, wall.lo + width / 2), wall.hi - width / 2) };
+  return { ...wall, aside: NOTHING_ASIDE, width, centre: Math.min(Math.max(along, wall.lo + width / 2), wall.hi - width / 2) };
 }
 
 /** Where what is on a wall was gripped: how far to the right of its middle, as seen from the room, and how far off the
@@ -70,6 +91,8 @@ export interface WallGrip {
   right: number;
   off: RoomCorner;
 }
+/** What rounding to a stored place takes off one. */
+const HALF_CM = 0.005 + 1e-6;
 const BY_ITS_MIDDLE: WallGrip = { right: 0, off: { x: 0, y: 0 } };
 
 export function gripOn(on: WallAnchor, hand: RoomCorner): WallGrip {
@@ -78,34 +101,47 @@ export function gripOn(on: WallAnchor, hand: RoomCorner): WallGrip {
 }
 
 /** Where `item` lands taken to a point: on the wall nearest the hand, whatever its middle is nearest, and along that by
- *  where it was gripped. A window or a door goes back where that wall has no room for it. */
-export function wallSpot(config: Walls, item: WallItem, x: number, y: number, { right, off }: WallGrip = BY_ITS_MIDDLE): WallAnchor | null {
+ *  where it was gripped. A window or a door goes back where that wall has no room for it. `shown`: where the pictures it
+ *  goes over were a moment ago, which they leave only for a place clearly nearer. */
+export function wallSpot(config: RoomMapConfig, item: WallItem, x: number, y: number, { right, off }: WallGrip = BY_ITS_MIDDLE, shown?: Aside): WallPlace | null {
   const on = anchorWallItem({ x: x - off.x, y: y - off.y, width: item.width }, config);
-  return on && (spotOn(config, item, on.edge, (on.alongX ? x : y) - right * rightOn(on)) ?? anchorWallItem(item, config));
+  if (!on) return null;
+  const own = anchorWallItem(item, config);
+  const along = (on.alongX ? x : y) - right * rightOn(on);
+  // Not moved, it moves nothing: what an older room has under it stays there.
+  const unmoved = (edge: number, centre: number) => isOpening(item) && edge === own?.edge && Math.abs(centre - own.centre) <= HALF_CM;
+  const spot = unmoved(on.edge, along) ? null : spotOn(config, item, on.edge, along, shown);
+  return spot && !unmoved(spot.edge, spot.centre) ? spot : own && { ...own, aside: NOTHING_ASIDE };
 }
 
-/** The point it is stored at there. */
-export function pointOn(on: Pick<WallAnchor, "alongX" | "at" | "centre">): RoomCorner {
-  const centre = Math.round(on.centre * 100) / 100;
-  return on.alongX ? { x: centre, y: on.at } : { x: on.at, y: centre };
+function put(config: RoomMapConfig, item: WallItem, spot: WallPlace, patch: WallItemPatch = {}): StructuresPatch | null {
+  const next = updateWallItem(config, item, { ...pointOn(spot), ...patch });
+  return next && hungAside(next, spot.aside);
 }
 
 /** Hung with its middle on the wall nearest the point. */
-export function moveWallItem(config: Walls, item: WallItem, x: number, y: number, patch: WallItemPatch = {}): StructuresPatch | null {
-  const on = wallSpot(config, item, x, y);
-  return on && updateWallItem(config, item, { ...pointOn(on), ...patch });
+export function moveWallItem(config: RoomMapConfig, item: WallItem, x: number, y: number, patch: WallItemPatch = {}, shown?: Aside): StructuresPatch | null {
+  const on = wallSpot(config, item, x, y, undefined, shown);
+  return on && put(config, item, on, patch);
 }
 
 /** This near the end of its wall an arrow takes it round the corner. */
 const AT_END = 0.1;
 
-/** Stepped along its wall; at the end of it, by the arrow that points along the next one, round the corner onto that. */
-export function nudgeWallItem(config: Walls, item: WallItem, dx: number, dy: number): StructuresPatch | null {
+/** Stepped along its wall; at the end of it, by the arrow that points along the next one, round the corner onto that.
+ *  `began` is the room the key was pressed in: held on past a picture, a door leaves it where it hung. */
+export function nudgeWallItem(now: RoomMapConfig, item: WallItem, dx: number, dy: number, began: RoomMapConfig = now): StructuresPatch | null {
+  const { config, shown } = isOpening(item) ? sinceBegun(began, now) : { config: now };
   const on = anchorWallItem(item, config);
   if (!on) return null;
   const [along, across] = on.alongX ? [dx, dy] : [dy, dx];
-  const put = (spot: WallAnchor | null) => spot && updateWallItem(config, item, pointOn(spot));
-  if (along !== 0) return put(spotOn(config, item, on.edge, on.centre + along));
+  const step = (edge: number, to: number) => {
+    const spot = spotOn(config, item, edge, to, shown);
+    // Against the wall's end it is where it was, and what an older room has under it stays there.
+    const still = !shown?.size && spot?.edge === on.edge && Math.abs(spot.centre - on.centre) <= HALF_CM;
+    return spot && put(config, item, still ? { ...spot, aside: NOTHING_ASIDE } : spot);
+  };
+  if (along !== 0) return step(on.edge, on.centre + along);
   const corners = resolveRoomFootprint(config);
   const n = corners.length;
   const axis = on.alongX ? "x" : "y";
@@ -118,5 +154,5 @@ export function nudgeWallItem(config: Walls, item: WallItem, dx: number, dy: num
     })
     .filter(({ way, off }) => way * across > 0 && off <= AT_END + 1e-6)
     .sort((a, b) => a.off - b.off)[0];
-  return next ? put(spotOn(config, item, next.edge, next.from)) : null;
+  return next ? step(next.edge, next.from) : null;
 }

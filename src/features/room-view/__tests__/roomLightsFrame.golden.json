@@ -1,0 +1,19 @@
+{
+  "_note": "A layout and one frame of it as Rust sends them (room_feed.rs, light_frames.rs) and the room reads them (roomLightsFrame.ts). Both tests read this file.",
+  "layout": {
+    "layoutRevision": 3,
+    "strips": [
+      { "id": "desk", "leds": 2 },
+      { "id": null, "leds": 1 }
+    ],
+    "lamps": [4]
+  },
+  "seq": 1,
+  "leds": [
+    [255, 0, 0],
+    [0, 128, 255],
+    [1, 2, 3]
+  ],
+  "lamps": [[10, 20, 30]],
+  "hex": "01000000030000000300000001000000ff00000080ff0102030a141e"
+}

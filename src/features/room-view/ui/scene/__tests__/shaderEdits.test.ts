@@ -1,4 +1,4 @@
-import { type Material, Mesh, type Object3D, ShaderChunk, ShaderLib, Texture, Vector3 } from "three";
+import { type Material, Mesh, MeshBasicMaterial, type Object3D, ShaderChunk, ShaderLib, Texture, Vector3 } from "three";
 import { describe, expect, it, vi } from "vitest";
 
 import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
@@ -8,6 +8,7 @@ import { classifyFurniture } from "../../../model/furnitureModel";
 import { buildBeams } from "../beams";
 import { type FinishKind, finishMaterial } from "../finishes";
 import { buildGlow } from "../glow";
+import { createLiveColours, readsLive } from "../liveColours";
 import { buildScreen } from "../screen";
 
 const SOURCE = { MeshStandardMaterial: ShaderLib.standard, MeshLambertMaterial: ShaderLib.lambert, MeshBasicMaterial: ShaderLib.basic } as const;
@@ -71,7 +72,8 @@ describe("the room's shader edits", () => {
     const beams = buildBeams([{ at: { x: 0, y: 1, z: 0 }, radii: [0.05, 0.05, 0.05], color: 0xffffff, beam: { aim: new Vector3(0, 0, -1), spread: 0.4 } }], { w: 4, d: 4, h: 2.5 })!;
     const cones = materialsIn(beams.group);
     expect(cones.length).toBeGreaterThan(0);
-    for (const material of [screen.panel.material, ...materialsIn(screen.spill({ width: 4, top: 2 })), ...leds, ...cones]) {
+    const strip = readsLive(new MeshBasicMaterial(), createLiveColours(["s"]).row("s"));
+    for (const material of [strip, screen.panel.material, ...materialsIn(screen.spill({ width: 4, top: 2 })), ...leds, ...cones]) {
       const { edits, lost } = missed(material);
       expect(lost).toEqual([]);
       expect(edits).toBeGreaterThan(2);

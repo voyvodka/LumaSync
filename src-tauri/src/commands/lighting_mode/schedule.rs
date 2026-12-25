@@ -29,6 +29,14 @@ pub(super) struct Turn {
     pub(super) refreshes: bool,
 }
 
+impl Turn {
+    /// Between two steps, with nothing moving.
+    pub(super) const AT_REST: Self = Self {
+        rests: true,
+        refreshes: false,
+    };
+}
+
 pub(super) struct OutputSchedule {
     /// With no strip, a Hue-only gate keeps the capture cost for the latency report.
     hue_only: Option<AmbilightWorkerQualityState>,
@@ -40,6 +48,10 @@ pub(super) struct OutputSchedule {
     /// Hue and the preview have what they rest on. Once is enough: neither can lose it on the way.
     hue_is_quiet: bool,
     twin_is_quiet: bool,
+    /// The 3D room's frames. They ask for no step of the outputs, so that a page that looks changes
+    /// nothing about when a light is sent to: the room is served by the steps there are.
+    room: SendBeat,
+    room_is_quiet: bool,
 }
 
 impl OutputSchedule {
@@ -56,6 +68,8 @@ impl OutputSchedule {
             refresh_at: None,
             hue_is_quiet: false,
             twin_is_quiet: false,
+            room: SendBeat::default(),
+            room_is_quiet: false,
         }
     }
 
@@ -64,6 +78,7 @@ impl OutputSchedule {
         strips.for_each(StripPace::stir);
         self.hue_is_quiet = false;
         self.twin_is_quiet = false;
+        self.room_is_quiet = false;
     }
 
     /// A step of the outputs begins, with every light where it will be until the next one.
@@ -181,6 +196,17 @@ impl OutputSchedule {
             turn,
             TWIN_FRAME_INTERVAL,
         ) || turn.refreshes
+    }
+
+    /// `every` is how often the room is given a frame.
+    pub(super) fn take_room_turn(&mut self, now: Instant, turn: Turn, every: Duration) -> bool {
+        take(&mut self.room, &mut self.room_is_quiet, now, turn, every) || turn.refreshes
+    }
+
+    /// When the room is to be told where the lights came to rest: the step that brought them there can
+    /// be too early for it, and the next one is half a second away. `None` while they move.
+    pub(super) fn room_due(&self, now: impl FnOnce() -> Instant) -> Option<Instant> {
+        (self.rests && !self.room_is_quiet).then(|| self.room.due(now()))
     }
 }
 

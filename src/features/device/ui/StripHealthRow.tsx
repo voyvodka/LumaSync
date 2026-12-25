@@ -36,7 +36,7 @@ export function StripHealthRow({
   notRun = null,
   onCheck,
 }: StripHealthRowProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const explained = result !== null && "note" in result ? result : null;
   const value =
     result === null
@@ -46,7 +46,7 @@ export function StripHealthRow({
         : "unconfirmed" in result
           ? result.unconfirmed
           : t(result.portOnly ? "device:strip.health.portWorks" : "device:strip.health.passed", {
-              time: new Date(result.passedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+              time: new Date(result.passedAt).toLocaleTimeString(i18n?.language, { hour: "2-digit", minute: "2-digit" }),
             });
 
   return (

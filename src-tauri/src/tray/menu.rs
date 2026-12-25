@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::bar::Shade;
 use super::colour_name::colour_name;
 use super::sign::Sign;
 use super::texts::{fill, menu_line, short_name, TrayTexts};
@@ -159,6 +160,8 @@ pub(super) struct MenuView {
     /// Over the icon, on Windows and macOS. What is wrong while a light is lit is its second line.
     pub(super) tooltip: String,
     pub(super) sign: Sign,
+    /// The bar the dot is drawn for. `None` without a dot: the rest of the icon is the same on any.
+    pub(super) bar: Option<Shade>,
     /// The id of the scene on each `Slot::Scene`.
     pub(super) scenes: Vec<String>,
 }
@@ -225,6 +228,8 @@ pub(super) struct TrayFacts {
     pub(super) preview: TrayPreview,
     /// There is a light to show on the screen.
     pub(super) preview_available: bool,
+    /// The colour of the bar the icon stands in, read at each draw.
+    pub(super) bar: Option<Shade>,
 }
 
 impl TrayFacts {
@@ -446,15 +451,14 @@ impl TrayFacts {
                     .ticked(step == percent),
             );
         }
+        let dot = self.trouble.as_ref().is_some_and(|said| said.fault);
         MenuView {
             lines,
             power,
             place: self.trouble.as_ref().map(place_of),
             tooltip: self.tooltip_with_trouble(percent),
-            sign: Sign {
-                lit: self.lit,
-                dot: self.trouble.as_ref().is_some_and(|said| said.fault),
-            },
+            sign: Sign { lit: self.lit, dot },
+            bar: self.bar.filter(|_| dot),
             preview: self.preview.on,
             scenes: self.scenes.iter().map(|scene| scene.id.clone()).collect(),
         }
@@ -468,7 +472,8 @@ pub(super) enum Change {
     Enabled(Slot, bool),
     Checked(Slot, bool),
     Tooltip(String),
-    Sign(Sign),
+    /// With `MenuView::bar`.
+    Sign(Sign, Option<Shade>),
     /// `Slot::Trouble` comes, with the rule under it, and goes.
     Shown(Line),
     Hidden,
@@ -514,8 +519,8 @@ pub(super) fn changes(before: &MenuView, after: &MenuView, ticks_moved: bool) ->
     if before.tooltip != after.tooltip {
         changes.push(Change::Tooltip(after.tooltip.clone()));
     }
-    if before.sign != after.sign {
-        changes.push(Change::Sign(after.sign));
+    if (before.sign, before.bar) != (after.sign, after.bar) {
+        changes.push(Change::Sign(after.sign, after.bar));
     }
     changes
 }

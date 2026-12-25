@@ -7,6 +7,7 @@ import { lightHeightMetres, pieceUnder, seatMovedLight, SITTING_METRES } from "@
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import { hueChannelObjectId, parseObjectId, usbStripObjectId } from "@/features/room-map/model/objectId";
 import { anchorWallItem, type WallAnchor, wallFacing } from "@/features/room-map/model/roomStructures";
+import { type Aside, NOTHING_ASIDE } from "@/features/room-map/model/makeWay";
 import { gripOn, picturesUpTo, wallItemOf, type WallGrip, wallSpot } from "@/features/room-map/model/wallItems";
 import { bottomKeptCenterZ } from "@/features/room-map/model/zoneCube";
 import { IS_MAC } from "@/features/room-map/ui/keyCaps";
@@ -49,6 +50,7 @@ import type { SavedStrip } from "@/features/strips/model/placementStrip";
 import { LAMP_COLOURS } from "../model/lampColours";
 import type { LampFamily } from "../model/lampFamily";
 import { DUSK_AT, MOOD_LEVELS as LEVELS, type RoomMood } from "../model/roomMood";
+import { stepLivePaceDown } from "../state/livePace";
 import { needsAccents } from "../model/accentNeed";
 import { CARRIED_KINDS, draggedFrom, pressStartsCarry } from "../model/carryIntent";
 import { lightPickHalf, type Pickable, type PickKind, pickObject, rayBoxDistance } from "../model/picking";
@@ -65,7 +67,8 @@ import { clamp } from "@/shared/lib/math";
 import { prefersReducedMotion } from "@/shared/lib/motion";
 import { pressedLetter } from "@/shared/lib/pressedLetter";
 
-import { buildRoomScene, disposeScene, type RoomScene } from "./roomScene";
+import { createLiveFade } from "./liveFade";
+import { buildRoomScene, disposeScene, type LiveStripColours, type RoomScene } from "./roomScene";
 import type * as Accents from "./scene/accents";
 import { type Bloom, createBloom, setRoomCurve } from "./scene/bloom";
 import { finishMaterial } from "./scene/finishes";
@@ -85,6 +88,7 @@ import { createSlidPieces } from "./slidPieces";
 import { type AboveFrame, type AboveGrab, type AboveGround, type Aimed, cameraOver, type FloorPlan, type FloorPlanPlace, planCorner, wholeRoomScale } from "./aboveView";
 import { type StandingSpot, standingSpot } from "./standingSpot";
 import { createStripShaping, type ShapedStrip } from "./stripShaping";
+import { type AsidePictures, createAsidePictures } from "./asidePictures";
 import { carryWound, carryWoundGroup, type WoundCarry, type WoundGroup } from "./woundCarry";
 
 /** How the room is drawn. Lean is for a computer that cannot turn the full one: no glow, no fallen
@@ -206,6 +210,8 @@ interface RoomView extends RoomDropTarget {
   setMood(mood: RoomMood): void;
   /** The strips that cannot be lit, by object id: drawn dark whatever runs. */
   setUnlit(ids: ReadonlySet<string>): void;
+  /** The strips' own colours by object id, for as long as they come; null once none follow. */
+  setLive(colours: LiveStripColours | null): void;
   /** Turns straight up over the room, or back to where it looked from, and says when it is there. `calm`: it draws
    *  the calm room itself, where no second view does. */
   turn(above: boolean, calm: boolean, there?: () => void): void;
@@ -264,6 +270,11 @@ const LAND_MS = 200;
  *  motion is (`--lm-dur-slow`, an ease-out); a jump read as the view breaking. */
 const CAMERA_MOVE_MS = 320;
 const MOOD_MS = 900;
+/** A picture of the strips' own colours is looked at after the first, and is slow when that look comes later than the second, or
+ *  when it is not done by the third: a strong GPU half asleep takes 20 ms for a large window. */
+const LIVE_LOOK_MS = 20;
+const LIVE_HELD_MS = 25;
+const LIVE_DONE_MS = 40;
 /** A selected strip coming through the screen. */
 const THROUGH_MS = 120;
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
@@ -432,6 +443,9 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     let shown = false;
     let lost = false;
     const watch = lean || calm ? null : createFrameWatch();
+    const liveWatch = createFrameWatch();
+    /** The next frame is one of the strips' own colours. */
+    let isLive = false;
     let slow = false;
     /** The dock's fields hold a light or a zone in this scene, which another view would know nothing of. */
     let lent = false;
@@ -450,9 +464,35 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         watch?.rest();
         lighten();
       });
+    // Drawn a few times a second, a room leaves the screen's own frames on time however long it takes, and one
+    // without a GPU had four processors at it. So what counts is when the picture begun at `from` is done.
+    const timeLive = (from: number) => {
+      const gl = renderer.getContext() as WebGL2RenderingContext | undefined;
+      const done = gl?.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (!gl || !done) return;
+      gl.flush();
+      const judge = (late: boolean) => {
+        gl.deleteSync(done);
+        if (closed || away || lost || !liveWatch.frame(late ? Number.POSITIVE_INFINITY : 0)) return;
+        if (lean) stepLivePaceDown();
+        else {
+          slow = true;
+          lighten();
+        }
+      };
+      const isDone = () => gl.getSyncParameter(done, gl.SYNC_STATUS) === gl.SIGNALED;
+      const at = (ms: number, look: () => void) => setTimeout(look, ms - (performance.now() - from));
+      at(LIVE_LOOK_MS, () => {
+        // Software holds this thread while it draws, and the look comes late.
+        if (performance.now() - from > LIVE_HELD_MS) judge(true);
+        else if (isDone()) judge(false);
+        else at(LIVE_DONE_MS, () => judge(!isDone()));
+      });
+    };
     const draw = (now: number) => {
       frame = 0;
       if (!room || lost) return;
+      const began = performance.now();
       // By the time gone, since three damps by the frame: at ten a second a turn let go drifted on for ten seconds.
       orbit.dampingFactor = 1 - (1 - DAMPING) ** Math.max(1, Math.min(now - drewAt, MAX_DAMPED_MS) / (1000 / 60));
       drewAt = now;
@@ -482,6 +522,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       }
       if (moving || room.settling()) request();
       if (watch) timeFrame(now);
+      if (isLive) timeLive(began);
+      isLive = false;
     };
     /** Where a light or the screen stands on screen; null for anything else, and for one in the hand. */
     const spotOf = (objectId: string | null) => {
@@ -525,6 +567,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
               turn: held.turn,
               pivot: sceneToPlan(held.origin.x, held.origin.z, dims),
               aside: held.lifted?.aside(),
+              pictures: held.onWall?.shown,
             },
         strip: shaping.now(),
         squares: shaping.squares().map(({ at, hollow, picked, near }) => ({ ...sceneToPlan(at.x, at.z, dims), hollow, picked, near })),
@@ -563,6 +606,19 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     let moodTarget: RoomMood | null = null;
     let paletteNow: readonly number[] | undefined;
     let unlitNow: ReadonlySet<string> = NONE_UNLIT;
+    const live = createLiveFade({
+      play: (ms, step) => play(ms, step),
+      jumps: () => !ready || prefersReducedMotion(),
+      draw(colours, share, gain) {
+        const changed = room?.setLive(colours, share, gain) ?? false;
+        if (changed) {
+          isLive = true;
+          request();
+        }
+        return changed;
+      },
+    });
+    closeHooks.push(live.stop);
     const paintMood = () => (calm ? room?.setMood(null, CALM_MOOD) : room?.setMood(moodNow.colour.getHex(), moodNow, paletteNow));
     // How far the throws are at Edit's strength; eased across a face switch as the mood is.
     let editing = handlers.carries() ? 1 : 0;
@@ -767,8 +823,9 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       /** The pointer's height over the piece's centre when ⇧ went down; null while it slides. */
       grip: number | null;
       /** What is on a wall: where along it and how far off it the hand has it, and how far over its middle;
-       *  and how far its box's middle is to the right of its own, for curtains cut short on one side. */
-      onWall: { by: WallGrip; at: WallAnchor; over: number; aside: number } | null;
+       *  how far its box's middle is to the right of its own, for curtains cut short on one side; and the pictures it
+       *  goes over, with where they would hang. */
+      onWall: { by: WallGrip; at: WallAnchor; over: number; aside: number; pictures: AsidePictures; shown: Aside } | null;
       foot: { w: number; d: number };
       guides: SnapGuides3D | null;
       hold: SnapHold;
@@ -1100,7 +1157,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
           halfY: hy,
           rise: 0,
           grip: null,
-          onWall: at && builtConfig ? { by: gripOn(at, sceneToPlan(onFloor.x, onFloor.z, builtConfig.dimensions)), at, over, aside: -(storedDx * Math.cos(item.angle) + storedDz * Math.sin(item.angle)) } : null,
+          onWall: at && builtConfig ? { pictures: createAsidePictures(room, builtConfig), shown: NOTHING_ASIDE, by: gripOn(at, sceneToPlan(onFloor.x, onFloor.z, builtConfig.dimensions)), at, over, aside: -(storedDx * Math.cos(item.angle) + storedDz * Math.sin(item.angle)) } : null,
           foot: { w: hx * 2, d: hz * 2 },
           guides,
           hold: {},
@@ -1289,9 +1346,11 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       const item = cfg && wallItemOf(cfg, c.id);
       if (!cfg || !item || !c.onWall) return;
       const hand = sceneToPlan(onFloor.x, onFloor.z, cfg.dimensions);
-      const on = wallSpot(cfg, item, hand.x, hand.y, c.onWall.by);
+      const on = wallSpot(cfg, item, hand.x, hand.y, c.onWall.by, c.onWall.shown);
       if (!on) return;
       c.onWall.at = on;
+      c.onWall.shown = on.aside;
+      c.onWall.pictures.show(on.aside);
       // Its box's middle beside its own, turned with it.
       const angle = wallFacing(on);
       const off = on.at + (on.inward * c.foot.d) / 2;
@@ -1427,8 +1486,9 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         c.moved &&
         (c.from
           ? handlers.moveGroup(c.ghost.position.x - c.from.x, c.ghost.position.z - c.from.z, riders)
-          : handlers.move(c.id, c.ghost.position.x + c.storedDx, c.ghost.position.z + c.storedDz, c.turn, riders, raised));
+          : handlers.move(c.id, c.ghost.position.x + c.storedDx, c.ghost.position.z + c.storedDz, c.turn, riders, raised, c.onWall?.shown));
       const putBack = () => {
+        c.onWall?.pictures.putBack();
         if (c.from) shiftGroup(0, 0, c.poles);
         if (!c.lifted && !c.poles && !c.wound?.drawnAnew()) return;
         c.lifted?.restore();
@@ -1770,6 +1830,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       shaping.sync();
       room.setUnlit(unlitNow);
       paintMood();
+      live.again();
       if (first) {
         const kept = sessionCamera;
         if (above) {
@@ -2037,6 +2098,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
           (m.palette ?? []).join() === (mood.palette ?? []).join();
         if (same(moodTarget)) return;
         moodTarget = mood;
+        live.lit(mood.strip > 0);
         stopMood();
         const colour0 = moodNow.colour.clone();
         const from = { ...moodNow };
@@ -2061,6 +2123,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
           moodNow.colour.copy(colour1);
           for (const key of LEVELS) moodNow[key] = mood[key];
           paletteNow = palette1;
+          if (mood.strip === 0) live.wentOut(1);
           paintMood();
           request();
         };
@@ -2077,10 +2140,12 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
           moodNow.colour.lerpColors(colour0, colour1, k);
           for (const key of LEVELS) moodNow[key] = from[key] + (mood[key] - from[key]) * k;
           paletteNow = paletteAt(k);
+          if (mood.strip === 0) live.wentOut(k);
           paintMood();
           request();
         });
       },
+      setLive: (colours) => live.colours(colours),
       turn: (up, alone, there = () => {}) => turn(up, alone, there),
       holdPiece(objectId, to) {
         if (handled && (to === null || handled.id !== objectId)) putDownPiece();
@@ -2218,6 +2283,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         host = next;
         host.appendChild(renderer.domElement);
         easeThrows();
+        live.colours(null);
         if (ready) {
           host.setAttribute("data-ready", "");
           handlers.drawn();
@@ -2248,6 +2314,8 @@ export type MovePiece = (
   turnDeg: number,
   riders: readonly string[],
   raised?: { rise: number; centreY: number },
+  /** Where the pictures a window or a door goes over were shown. */
+  pictures?: Aside,
 ) => boolean;
 
 /** The group let go `dx`, `dz` metres from where it stood, with what rode on one of it. */
@@ -2378,6 +2446,12 @@ function unpark(look: Look, host: HTMLElement, handlers: Handlers): Kept | null 
   return kept;
 }
 
+/** Hands each picture of the strips to `draw`, by object id, and null once none follow. The last one is
+ *  handed on at once. Returns how to let go. */
+export interface LiveStrips {
+  listen(draw: (colours: LiveStripColours | null) => void): () => void;
+}
+
 export interface RoomView3DProps {
   config: RoomMapConfig;
   /** Each Hue channel's fixture, by channel index; absent ones draw as bulbs. */
@@ -2416,6 +2490,8 @@ export interface RoomView3DProps {
   mood?: RoomMood;
   /** The strips that cannot be lit, by object id. */
   unlit?: ReadonlySet<string>;
+  /** The strips' own colours as they are now, for a face that shows them. */
+  live?: LiveStrips;
   /** A piece carried to a new place on the floor: its centre there, in the scene frame. False puts it
    *  back, and so does a `config` left as it was. */
   onMovePiece?: MovePiece;
@@ -2453,7 +2529,7 @@ export interface RoomView3DProps {
 }
 
 export default function RoomView3D(props: RoomView3DProps) {
-  const { config, lampFamilies = NO_FAMILIES, strips = NO_STRIPS, label, selectedId = null, group = null, zones = null, shaped = null, bottomInset = 0, topInset = 0, cameraCommand, mood, dropRef, morphKey, above = false, gridStep = 0, floorPlans = NO_PLANS, fadedForPlan = false, unlit = NONE_UNLIT } = props;
+  const { config, lampFamilies = NO_FAMILIES, strips = NO_STRIPS, label, selectedId = null, group = null, zones = null, shaped = null, bottomInset = 0, topInset = 0, cameraCommand, mood, dropRef, morphKey, above = false, gridStep = 0, floorPlans = NO_PLANS, fadedForPlan = false, unlit = NONE_UNLIT, live } = props;
   const shownMorph = useRef(morphKey);
   // Set in the same batch as the edit a landing makes, so the render that carries its room carries this.
   const [landings, setLandings] = useState(0);
@@ -2463,6 +2539,8 @@ export default function RoomView3D(props: RoomView3DProps) {
   // What the open view reads when it asks, so a new callback or value opens nothing again.
   const latest = useRef(props);
   latest.current = props;
+  /** For a view opened over this one: a still picture sends no other. */
+  const liveNow = useRef<LiveStripColours | null>(null);
   const { t } = useTranslation();
   const snapOn = usePreference("roomMapSnapToObjects");
   const snappingRef = useRef<Snapping>(NO_SNAPPING);
@@ -2519,6 +2597,7 @@ export default function RoomView3D(props: RoomView3DProps) {
       view.shape(latest.current.shaped ?? null);
       view.plans(latest.current.floorPlans ?? NO_PLANS, latest.current.fadedForPlan === true);
       view.setUnlit(latest.current.unlit ?? NONE_UNLIT);
+      if (liveNow.current) view.setLive(liveNow.current);
       if (latest.current.mood) view.setMood(latest.current.mood);
     };
     /** The same for one put in the place of the view on show. */
@@ -2560,6 +2639,7 @@ export default function RoomView3D(props: RoomView3DProps) {
     const relieve = () => {
       if (lean || leaving) return;
       lean = true;
+      stepLivePaceDown();
       console.info("[LumaSync] room 3D: too slow while moving, drawn without glow and shadows from here on");
       const old = current;
       const handlers = {
@@ -2707,6 +2787,15 @@ export default function RoomView3D(props: RoomView3DProps) {
   useEffect(() => {
     viewRef.current?.setUnlit(unlit);
   }, [unlit]);
+
+  useEffect(
+    () =>
+      live?.listen((colours) => {
+        liveNow.current = colours;
+        viewRef.current?.setLive(colours);
+      }),
+    [live],
+  );
 
   useEffect(() => {
     if (mood) viewRef.current?.setMood(mood);

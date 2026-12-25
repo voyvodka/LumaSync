@@ -15,7 +15,7 @@ describe("CarryHint", () => {
     expect(shown()).toHaveTextContent("RroomMap:carryHint.turn");
     rerender(<CarryHint hint="rise" />);
     // With the drag, not alone: Shift and an arrow moves a point across the floor.
-    expect(shown()).toHaveTextContent("Shift + roomMap:shortcuts.keys.dragroomMap:carryHint.rise");
+    expect(shown()).toHaveTextContent("common:keys.shift + roomMap:shortcuts.keys.dragroomMap:carryHint.rise");
     expect(shown()).toHaveTextContent("roomMap:carryHint.letGo");
     rerender(<CarryHint hint={null} />);
     expect(shown()).toBeEmptyDOMElement();

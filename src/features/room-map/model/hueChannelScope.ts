@@ -1,4 +1,4 @@
-import type { HueChannelPlacement, HueZone } from "@/shared/contracts/roomMap";
+import type { HueChannelPlacement, HueZone, RoomMapConfig } from "@/shared/contracts/roomMap";
 import { findHueChannel, hueChannelsForArea, replaceHueChannel } from "@/shared/contracts/roomMap";
 
 /** A `hue-<index>` object id carries no area, so every read and write keyed on
@@ -19,6 +19,12 @@ const NO_ZONES: HueZone[] = [];
  *  each other. Without a bridge there is no area to choose, and the places kept are all there is to see. */
 export function lightsOnShow(channels: HueChannelPlacement[], areaId: string | null, bridgeConfigured: boolean): HueChannelPlacement[] {
   return areaId === null && bridgeConfigured ? NO_LIGHTS : scopeHueChannels(channels, areaId);
+}
+
+/** The room with those lights alone, as it is shown. */
+export function roomOnShow(config: RoomMapConfig, areaId: string | null, bridgeConfigured: boolean): RoomMapConfig {
+  const hueChannels = lightsOnShow(config.hueChannels, areaId, bridgeConfigured);
+  return hueChannels === config.hueChannels ? config : { ...config, hueChannels };
 }
 
 /** The zones the room shows, by the same rule. */

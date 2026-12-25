@@ -60,6 +60,12 @@ export function wallEnds(anchor: WallAnchor): [RoomCorner, RoomCorner] {
     : [{ x: anchor.at, y: lo }, { x: anchor.at, y: hi }];
 }
 
+/** The point it is stored at there. */
+export function pointOn(on: Pick<WallAnchor, "alongX" | "at" | "centre">): RoomCorner {
+  const centre = Math.round(on.centre * 100) / 100;
+  return on.alongX ? { x: centre, y: on.at } : { x: on.at, y: centre };
+}
+
 /** Which way along its wall is to the right of someone in the room who faces it; y grows down the plan. */
 export const rightOn = ({ alongX, inward }: Pick<WallAnchor, "alongX" | "inward">): 1 | -1 => (alongX === inward > 0 ? 1 : -1);
 

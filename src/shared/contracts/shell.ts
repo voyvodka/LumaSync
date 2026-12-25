@@ -368,7 +368,7 @@ export interface ShellState {
   /** The tray menu's last words. Written and read by Rust alone. Additive, no schema bump. */
   trayMenu?: KeptTrayMenu;
   /**
-   * Language code ("en", "tr"): the user's, or the one the first launch took from the system.
+   * Language code ("de", "en", "fr", "tr"): the user's, or the one the first launch took from the system.
    * Absent where nobody chose and the system's is none of ours, and in an older install that never
    * chose: both run in English (`languagePolicy.ts`).
    */

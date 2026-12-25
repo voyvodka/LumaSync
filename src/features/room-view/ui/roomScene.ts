@@ -1,6 +1,6 @@
 // The 3D room's scene, built from the room map. Everything here runs only while the view is on
-// screen and is torn down with it (`disposeScene`). Lamp colours are placeholders until the live
-// feed reaches the view.
+// screen and is torn down with it (`disposeScene`). The strips can show their own colours (`setLive`);
+// the lamps' are placeholders until they do too.
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import type { ZoneRect } from "@/features/room-map/model/zoneRect";
 import { lampColour } from "../model/lampColours";
@@ -26,6 +26,7 @@ import {
   type Object3D,
   type Quaternion,
   Scene,
+  type Texture,
   Vector3,
 } from "three";
 
@@ -49,6 +50,7 @@ import type { PickLeg, Pickable } from "../model/picking";
 import { nearestWallFacing, type OutlineEdge, roomEdges } from "../model/roomOutline";
 import { hueChannelScenePoint, roomToScene, type ScenePoint, tvMountHeight } from "../model/roomSpace";
 import { monitorAside } from "../model/monitorAside";
+import { OVER_SCREEN, WALL_OPENINGS_SHARE } from "../model/pictureDrawn";
 import { ridersOf } from "../model/riders";
 import { contactShadow, FLOOR_NAME, floorFinish, floorParts, NOT_FLOOR, roomLights, WALL_THICKNESS, wallFootShade, type WallGap, wallGeometry } from "./scene/environment";
 import { baseOf, classifyFurniture, modelTop, placedSurfaceTop } from "../model/furnitureModel";
@@ -70,6 +72,7 @@ import { buildSelectionMark, type SelectionMark } from "./scene/selection";
 import { type Beams, buildBeams } from "./scene/beams";
 import { buildZoneBoxes, type ZoneLight } from "./scene/zoneBoxes";
 import type { LedTape } from "./scene/ledTape";
+import { asSeen, createLiveColours, readsLive } from "./scene/liveColours";
 import { type DrawnStrip, drawStrip, STRIP_GLOW, stripPaint, stripsTop, woundColumns } from "./scene/strips";
 
 /** Of the picked one's mark, for the rest of its group. */
@@ -111,7 +114,6 @@ const WALL_CUT_HEIGHT = 0.2;
 const CUT_EASE_MS = 70;
 /** At full height the walls hid the far half of the floor from a raised view. */
 const WALL_STANDING_SHARE = 0.7;
-const WALL_OPENINGS_SHARE = 0.85;
 const COLUMN_SIGHT = 0.3;
 /** A beam's end within this of a wall rests on it. */
 const BEAM_REST = 0.3;
@@ -171,6 +173,9 @@ function surfaceUnder(x: number, z: number, y: number, surfaces: readonly Surfac
  *  hard to click. */
 const glowHalf = ({ radii: [x, y, z] }: LampGlow): [number, number, number] => [x, Math.max(y, 0.04), z];
 
+/** A strip's colours as a screen shows them, by its object id. */
+export type LiveStripColours = ReadonlyMap<string, Uint8Array>;
+
 export interface RoomScene {
   scene: Scene;
   /** How high its walls stand where none is cut away. */
@@ -211,6 +216,9 @@ export interface RoomScene {
   setMood(lampColour: number | null, levels: MoodLevels, palette?: readonly number[]): void;
   /** Strips that cannot be lit, by object id: dark whatever runs, the one behind the screen too. */
   setUnlit(ids: ReadonlySet<string>): void;
+  /** The strips' own colours by object id, three bytes for each LED, `share` of them over what is drawn
+   *  without them and as lit as `gain`, both 0 to 1. True when that changes the picture. */
+  setLive(colours: LiveStripColours | null, share: number, gain: number): boolean;
   /** Null for a lamp: its light and glow are built into the scene. Without riders a desk leaves its
    *  monitor, as an inspector edit does; `group` rides whatever it is, on a lamp too. */
   lift(objectId: string, withRiders?: boolean, group?: readonly string[]): LiftedPiece | null;
@@ -385,7 +393,11 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     });
   }
 
-  const screen = buildScreen(config, models, options.accents, (strip) => placementLayout(strip, config.usbStrips, options.strips ?? []));
+  const live = createLiveColours(config.usbStrips.map((strip) => usbStripObjectId(strip.stripId)));
+  const backlight = backlightOf(config)?.strip;
+  const behind = backlight && usbStripObjectId(backlight.stripId);
+  const screen = buildScreen(config, models, options.accents, (strip) => placementLayout(strip, config.usbStrips, options.strips ?? []), live.row(behind ?? ""));
+  scene.userData.textures = [live.texture, ...(screen ? [screen.soft] : [])] satisfies Texture[];
   if (screen) {
     sort(screen.parts, TV_ANCHOR_OBJECT_ID);
     const { centre, width, height } = screen.layout;
@@ -402,7 +414,6 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   // a centimetre wide at its height. A strip was listed in the dock and drawn nowhere.
   const stripMaterials: MeshBasicMaterial[] = [];
   const tapes: LedTape[] = [];
-  const backlight = backlightOf(config)?.strip;
   const drawnStrips = new Map<string, { drawn: DrawnStrip; pickable: Pickable }>();
   /** What of the strips lies on each wall, by edge index. */
   const onWall = new Map<number, { objects: Object3D[]; picks: { hidden?: boolean }[] }>();
@@ -415,7 +426,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     }
     const drawn = drawStrip(strip, config, models, undefined, options.lambert);
     if (!drawn) continue;
-    stripMaterials.push(drawn.lit);
+    stripMaterials.push(readsLive(drawn.lit, live.row(id)));
     tapes.push(...drawn.tapes);
     scene.add(...drawn.objects);
     liftable(id, drawn.pivot.x, drawn.pivot.z).extras.push(...drawn.objects);
@@ -437,8 +448,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   }
 
   // Never below a mounted screen's top edge, nor so low a window's top would notch it.
-  const screenTop = screen ? screen.layout.centre.y + screen.layout.height / 2 + 0.12 : 0;
-  // Past 85% of the ceiling a window's head is cut instead: the walls would no longer read as cut away.
+  const screenTop = screen ? screen.layout.centre.y + screen.layout.height / 2 + OVER_SCREEN : 0;
   const standing = Math.min(H, Math.max(H * WALL_STANDING_SHARE, screenTop, Math.min(Math.max(openingsTop(config), stripsTop(config, backlight)), H * WALL_OPENINGS_SHARE)));
   const build = planStructures(config, edges, finish.walls, standing, options.accents);
   const doors = new Map<string, { edge: number; along: number; shut: () => Part[] }>();
@@ -654,11 +664,27 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     else outside.lerpColors(SKY_OUTSIDE.dusk, SKY_OUTSIDE.day, pastDusk(daylight));
     (materials.get("pane") as MeshBasicMaterial | undefined)?.color.copy(outside);
     // By the strip's level: Ambilight keeps the lamps at a fifth, which left the picture all but gone.
-    screen?.paint(lampColour, strip, palette, filmShare({ level, strip }), glass.copy(unlit.sky).multiplyScalar(unlit.hemi), !backlight || !dark.has(usbStripObjectId(backlight.stripId)));
+    screen?.paint(lampColour, strip, palette, filmShare({ level, strip }), glass.copy(unlit.sky).multiplyScalar(unlit.hemi), behind === undefined || !dark.has(behind));
     paintStrip = (material, i) => material.color.set(paletteColour(palette, i + 1) ?? lampColour ?? STRIP_GLOW).lerp(UNLIT_STRIP, dark.has(stripOf.get(material) ?? "") ? 1 : 1 - strip);
     stripMaterials.forEach(paintStrip);
   };
   setMood(null, { level: 1, ambient: 1, strip: 1, daylight: DUSK_AT });
+
+  let own: { of: LiveStripColours | null; share: number; gain: number } = { of: null, share: 0, gain: 1 };
+  /** A strip nobody sent colours for keeps the mode's, and one that cannot be lit stays dark. */
+  const showOwn = (next: typeof own) => {
+    own = next;
+    let changed = false;
+    for (const id of config.usbStrips.map((strip) => usbStripObjectId(strip.stripId))) {
+      const row = live.row(id);
+      const share = own.of?.has(id) && !dark.has(id) ? own.share : 0;
+      changed ||= row.lmOwn.value !== share || (share > 0 && row.lmGain.value !== own.gain);
+      row.lmOwn.value = share;
+      row.lmGain.value = own.gain;
+    }
+    if (changed) screen?.live();
+    return changed;
+  };
 
   // What each held strip was built as, and the wall of a door in the hand, out of sight but in the scene, which frees it.
   const aside = new Group();
@@ -848,8 +874,20 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       else groupMarks.get(objectId)?.shift(dx, dz);
     },
     setMood,
+    setLive(colours, share, gain) {
+      let changed = false;
+      for (const [id, sent] of colours ?? []) {
+        const leds = asSeen(sent);
+        if (!live.write(id, leds)) continue;
+        changed = true;
+        if (id === behind) screen?.live(leds);
+      }
+      if (own.share !== share || own.gain !== gain || own.of !== colours) changed = showOwn({ of: colours, share, gain }) || changed;
+      return changed;
+    },
     setUnlit(ids) {
       dark = ids;
+      showOwn(own);
       if (mood) setMood(...mood);
     },
     target: new Vector3(0, H * 0.3, 0),
@@ -927,6 +965,8 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
  *  renderer is the caller's. */
 export function disposeScene(scene: Scene): void {
   freeObjects(scene);
+  // Read by shaders alone, so no material names them.
+  for (const texture of (scene.userData.textures ?? []) as Texture[]) texture.dispose();
 }
 
 /** The same for one part of a scene, all but the materials in `kept`, which the rest of it still draws with. */

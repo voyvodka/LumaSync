@@ -63,8 +63,8 @@ export function CornerControls({
 }) {
   const { t } = useTranslation();
   const pressed = useRef(false);
-  const mod = IS_MAC ? "⌘" : "Ctrl+";
-  const shift = IS_MAC ? "⇧" : "Shift+";
+  const mod = IS_MAC ? "⌘" : `${t("common:keys.ctrl")}+`;
+  const shift = IS_MAC ? "⇧" : `${t("common:keys.shift")}+`;
   if (!history && !view && !stage && !lights && !daylight && !roomAware) return null;
   return (
     <div className={styles.corner} data-room-corner="">

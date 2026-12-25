@@ -27,12 +27,7 @@ vi.mock("../../roomMapApi", () => ({
 function renderImageLayers() {
   const apply = vi.fn();
   const select = vi.fn();
-  const hook = renderHook(() =>
-    useRoomMapImageLayers({
-      apply,
-      select,
-    }),
-  );
+  const hook = renderHook(({ roomSeq }) => useRoomMapImageLayers({ apply, select, roomSeq }), { initialProps: { roomSeq: 0 } });
   return { ...hook, apply, select };
 }
 
@@ -81,6 +76,21 @@ describe("useRoomMapImageLayers.handleAddImage", () => {
     expect(consoleError).toHaveBeenCalledWith(
       expect.stringContaining("[LumaSync] Room map image import failed: copy failed"),
     );
+    consoleError.mockRestore();
+  });
+
+  it("lets the failure go with the room it was about", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockOpen.mockResolvedValue("/tmp/huge.png");
+    mockCopyBackgroundImage.mockRejectedValue(`${ROOM_MAP_BACKGROUND_ERROR.TOO_LARGE}: too large`);
+    const { result, rerender } = renderImageLayers();
+    await act(async () => {
+      await result.current.handleAddImage();
+    });
+    rerender({ roomSeq: 0 });
+    expect(result.current.imageErrorCode).toBe(ROOM_MAP_BACKGROUND_ERROR.TOO_LARGE);
+    rerender({ roomSeq: 1 });
+    expect([result.current.imageError, result.current.imageErrorCode]).toEqual([null, null]);
     consoleError.mockRestore();
   });
 

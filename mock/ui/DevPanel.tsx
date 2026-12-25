@@ -42,6 +42,7 @@ import {
 import { dispatch } from "../dispatch";
 import { announceDisplays } from "../displayEvents";
 import { plugDisplay, plugPort, rejectSerialPort, setSerialConnected, setWledBound, unplugDisplay } from "../hotplug";
+import { holdRoomPicture, isRoomPictureHeld } from "../roomLights";
 import { ROOM_MAP_PRESETS, ROOM_MAP_PRESET_IDS, type RoomMapPresetId } from "../roomMaps";
 import { CAPTURE_DISPLAY_STATE } from "../../src/shared/contracts/display";
 import { LIGHTING_ORIGIN, LIGHTING_RUNTIME_COMMANDS } from "../../src/shared/contracts/lightingRuntime";
@@ -51,6 +52,7 @@ import {
   type LedTestPatternKind,
   type PreviewSession,
 } from "../../src/shared/contracts/preview";
+import { changeLanguage, I18N_SUPPORTED_LANGUAGES, type I18nLanguage } from "../../src/features/i18n/i18n";
 import { CLOSED_TO, type CloseToTray } from "../../src/shared/contracts/shell";
 import { CAPTURE_RECOVERY } from "../../src/shared/contracts/telemetry";
 import { LIGHT_REASON, LIGHT_STATE, type LightReason, type LightState } from "../../src/shared/contracts/lights";
@@ -656,23 +658,23 @@ export function DevPanel({ onReloadApp }: PanelProps) {
 
             <Ctl
               label="Language"
-              keywords="language i18n tr en turkish locale"
+              keywords="language i18n de en fr tr german french turkish locale"
               reach="live"
               query={q}
             >
               <Pick
-                value={(world.shellState.language as string) ?? "en"}
-                options={["en", "tr"] as const}
+                value={(world.shellState.language as I18nLanguage | undefined) ?? "en"}
+                options={I18N_SUPPORTED_LANGUAGES}
                 onChange={(v) => {
                   mutate((w) => {
                     w.shellState = { ...w.shellState, language: v };
                   });
-                  // Through the app's own switch, which fetches the lazily loaded catalogue first.
-                  void import("../../src/features/i18n/i18n").then((m) => m.changeLanguage(v === "tr" ? "tr" : "en"));
+                  // The app's own switch, which fetches the lazily loaded catalogue first.
+                  void changeLanguage(v);
                 }}
               />
               <div style={{ color: FAINT, fontSize: 9, lineHeight: 1.35, marginTop: 2 }}>
-                TR strings run longer and the parity test structurally cannot
+                Other languages run longer, and the parity test structurally cannot
                 catch a hardcoded English literal — flipping while looking at a
                 screen is the only detector there is.
               </div>
@@ -1377,6 +1379,17 @@ export function DevPanel({ onReloadApp }: PanelProps) {
                 SETUP holds. `drop` skips every Nth emission while still advancing `seq` — the
                 twin should report gaps, not renumber around them.
               </div>
+            </Ctl>
+
+            <Ctl label="Room colours" keywords="live room strips film still picture feed" reach="live" query={q}>
+              <Pick
+                value={isRoomPictureHeld() ? "still" : "moves"}
+                options={["moves", "still"] as const}
+                onChange={(v) => {
+                  holdRoomPicture(v === "still");
+                  mutate(() => {});
+                }}
+              />
             </Ctl>
 
             <Ctl

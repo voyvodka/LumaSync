@@ -424,9 +424,15 @@ pub(crate) fn main_window_is_on_screen<R: Runtime>(app: &AppHandle<R>) -> bool {
 /// Re-reads the main window and tells it when the answer changed. Call after
 /// anything that shows, hides, minimises or restores it.
 pub(crate) fn refresh<R: Runtime>(app: &AppHandle<R>) -> MainWindowVisibility {
-    let visibility = MainWindowVisibility {
-        visible: main_window_is_on_screen(app),
-    };
+    note(app, main_window_is_on_screen(app))
+}
+
+/// `refresh` once the window has answered.
+pub(super) fn note<R: Runtime>(app: &AppHandle<R>, visible: bool) -> MainWindowVisibility {
+    let visibility = MainWindowVisibility { visible };
+    if !visibility.visible {
+        super::room_feed::page_leaves(app, "the window is not on screen");
+    }
     let changed = app
         .try_state::<MainWindowVisibilityState>()
         .is_none_or(|state| state.observe(visibility.visible));

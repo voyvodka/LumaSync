@@ -67,6 +67,6 @@ see [`serial-protocol.md`](serial-protocol.md) for the same rule applied to firm
 
 | Reference | Used for |
 |---|---|
-| [i18next](https://www.i18next.com/) · [react-i18next](https://react.i18next.com/) | Catalogues under `src/locales/{en,tr}/`, `useTranslation`, `<Trans>` |
+| [i18next](https://www.i18next.com/) · [react-i18next](https://react.i18next.com/) | Catalogues under `src/locales/<lang>/`, `useTranslation`, `<Trans>` |
 | [WAI-ARIA 1.2](https://www.w3.org/TR/wai-aria-1.2/) | Roles and states for dialogs, menus and live regions |
 | [`prefers-reduced-motion`](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@media/prefers-reduced-motion) · [`forced-colors`](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@media/forced-colors) | Motion guard and Windows high-contrast support |

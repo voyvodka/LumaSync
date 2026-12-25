@@ -52,7 +52,12 @@ plain data, `items.rs` holds the native items, `texts.rs` the words, `trouble.rs
   (`follow_lights`, told where the main window is), not by the mode: a mode can run on with its last light gone,
   and a test picture lights the strip over Off. Windows makes its bar anew after Explorer broke off, and later
   than an app that starts at login; whatever was said in between never reached it, so the icon and its text
-  are said again then, and when the main display takes another scale (`Heard::BarChanged`).
+  are said again then, and when the main display takes another scale (`Heard::BarChanged`). A word on Windows'
+  colours is another matter (`Heard::BarColoured`): it comes several times for each change, and for the apps'
+  colours too, so only a dot the taskbar's colour is now wrong for is drawn again
+  ([`build-and-release.md`](build-and-release.md), "The icons are drawn per size"). These draws run inside the
+  icon's window procedure. That is safe: `Shell_NotifyIconW` handles no message another thread sends while it
+  waits for Explorer (measured on Windows 11), so no draw starts within a draw.
 - *Under the light of an app* the brackets still name the user's own colour and effect, which a press brings, the
   percent and the ticked scene are the run's, and the tooltip's first line adds "for the open app", by `forApp` in
   the snapshot. The menu has no line for it ([`app-light.md`](app-light.md), "The page").
@@ -163,8 +168,9 @@ warmed with Devices; its warm-up also reads the
 displays it opens on, so even a first visit draws the real monitor rather than filling in. `LightsPage` stays in the `App`
 chunk: it is the page full mode opens on, and a first-paint wait would show. Locale catalogues load per language (`LOCALE_LOADERS` in `i18n.ts`); a switch fetches the
 other catalogue before `changeLanguage`, so no frame renders raw keys. A TR window does not fetch
-the EN fallback — key parity is a CI gate, so the fallback is never reached. The first launch
-starts in the system's language when it is Turkish or English and saves it (`languagePolicy.ts`). On any
+the EN fallback — key parity is a CI gate, so the fallback is never reached. A German or French one
+does, since those may lack a text ([`languages.md`](languages.md)). The first launch
+starts in the system's language when it is one of ours and saves it (`languagePolicy.ts`). On any
 other system it runs in English and saves no language: a saved `"en"` means that somebody or their system
 asked for English, so a language added later can be offered to those who never did. An
 older install with no language saved stays in the English it has been in, and nothing but the user
@@ -1084,7 +1090,7 @@ inside another branch's binary that way.
 
 | Window | App commands |
 |---|---|
-| `main` | 65 of the 73: the 64 its `*Api.ts` bridges reach, and `simulate_hue_fault` for the dev mock's panel, which passes it through to Rust from this window. Not the bar's five or the twin's one below, and not the two in the last row |
+| `main` | 76 of the 84: the 75 its `*Api.ts` bridges reach, and `simulate_hue_fault` for the dev mock's panel, which passes it through to Rust from this window. Not the bar's five or the twin's one below, and not the two in the last row |
 | `led-control-popup-*` (the bar) | `get_shell_state` (the language at boot); `get_preview_session` (`usePreviewSession`), `close_preview` (× and Escape); `fit_preview_bar` (how large it drew itself) and `expand_preview_bar` (a press on the small one); `start_preview_scene`, `stop_preview_scene`, `set_preview_scene_brightness` and `set_preview_scene_black_borders` (its tiles and the row a picture has); `open_log_dir` (`GlobalErrorBoundary`'s "Show logs"); `start_window_drag` (its press on macOS). No settings write: it saves nothing |
 | `led-twin-overlay-*` | `get_shell_state` (the language at boot); `subscribe_twin_frames` (its layout and frames, `useTwinFeed`) |
 | `led-preview-scene-*` | `get_shell_state` (the language at boot); `get_preview_session` (the scene the session names, `usePreviewSession`); `stop_preview_scene` (a press on it, `sceneWayOut.ts`) |
@@ -1094,7 +1100,8 @@ inside another branch's binary that way.
 Starting a picture and shaping it are the bar's alone. Stopping one is given to every window that shows
 one — the bar, the picture itself and the main window, whose card names it — and `open_preview`,
 `close_preview` and `hold_preview` to the main window's switch and to LED Setup. `subscribe_twin_frames`
-is the twin's; Rust also refuses it to any twin but the open session's. Two withholdings are
+is the twin's; Rust also refuses it to any twin but the open session's. `subscribe_room_lights` and
+`unsubscribe_room_lights` are the main window's, the one with a 3D room. Two withholdings are
 deliberate even though the walk reaches them. `replace_shell_state` belongs to the main window: it is
 the migration write-back, which the main window runs at boot before any other window exists, and a
 refused write-back in another window is logged, not fatal. `patch_shell_state` is the main window's
@@ -1126,7 +1133,7 @@ agree.
 - **A saved port refused at launch drops `usb` for the session, and nothing is saved.** Which refusals count, and when, is Rust's (`lighting-transaction.md`, "A saved port refused at launch leaves this session only"). The window raises the notice from `usbHeldOutReason: "portRefused"`, from the first snapshot too since Rust can have met the port before a window was there, and picks the text by whether `hue` is in the same snapshot's selection: "switched to Hue only" is said only when it is.
 - **Switching a light off in a running mode re-applies the mode on what stays; it never calls `stop_lighting` for one light.** `stop_lighting` is not a USB stop — it turns the whole backend mode Off, so removing USB from `[usb, hue]` that way took the worker feeding Hue with it while the stream stayed open, holding the bridge's one streamer slot and keep-aliving its last frame. The transaction re-applies the mode on the targets that stay (`lighting-transaction.md`, phase 2), which stops the old worker and starts one that never plans the removed output, so an unplugged port is never opened. The switch is saved; an unplug saves nothing: a cable falling out is not the user giving up the strip.
 - **The window only says what an unplug did; it changes nothing.** Rust sees the port go, takes `usb` out of the session or ends the mode, and puts it back on the replug (`lighting-transaction.md`, "`usb` that is only missing"). The notice comes from `usbHeldOutReason`, one text for "the other lights carry on" and one for "lighting is off". The first snapshot is a baseline for these two: an unplug from before this window is not news.
-- **A strip that comes back while it is off gets a small notice, not light.** It stays off when it is there at launch or on a replug, and `STRIP_OFF` names it and offers "Turn on" (its switch) and "Don't show again" (`hideStripOffNotice`). It is told from the first snapshot too, and its 8 s run only while the window is on screen, since a launch often ends in the tray. An action that answers a notice for good is marked `dismisses`, or the pointer that pressed it would hold the notice up. In compact the second action waits behind the toggle, which such a notice always has, and the opened strip puts both actions under the sentence: beside it they left the sentence a column one word wide.
+- **A strip that comes back while it is off gets a small notice, not light.** It stays off when it is there at launch or on a replug, and `STRIP_OFF` names it and offers "Turn on" (its switch) and "Don't show again" (`hideStripOffNotice`); Settings → General, "Say when a strip is off", brings it back. It is told from the first snapshot too, and its 8 s run only while the window is on screen, since a launch often ends in the tray. An action that answers a notice for good is marked `dismisses`, or the pointer that pressed it would hold the notice up. In compact the second action waits behind the toggle, which such a notice always has, and the opened strip puts both actions under the sentence: beside it they left the sentence a column one word wide.
 - **A Hue left out of the mode says so for longer than its notice.** A bridge held by another session answers the reachability probe, so while the #441 busy notice said Hue was not running, its word read OK. The runtime snapshot carries the reason (`hueHeldOutReason`) until Hue joins or the user chooses again, and the light's word says it (`contracts-and-state.md`, "The list of lights"); only the notice has a timer. It yields to a live Hue session, so a stop that timed out and left Hue listed active still reads Lit beside its stop-failed toast.
 - **Removing Hue from a running mode lets the worker go of Hue before the stream stops, and Off stops the worker before Hue whatever the targets.** A stop under a worker still holding its handle on the Hue sender waited out 3 s, reported `HUE_STOP_TIMEOUT_PARTIAL`, and ran the #425 light restore with the sender alive; on the HTTP fallback the next frame painted the restored lights again. The transaction's phase 3 ("Hue down, after the worker has let go") owns this now, and the reasoning is in `hue.md`. Since the worker follows the Hue runtime's live output slot it lets go at its next frame on its own, so the sender's exit no longer depends on this order; the order stays anyway.
 - **The Devices Hue page stops Hue through the transaction, never with a bare stream stop.** Stop retrying (reconnecting) and Retry stop (partial stop) used to call `stop_hue_stream` straight from the bridge card (now `HuePage`), under whatever mode was running — the #445 hole with a different button. They are Hue's switch pressed off, saved like it: Hue leaves the running mode first, and a mode that ran on Hue alone ends the way Off does. It used to be for the session only, and the next start brought back a Hue the user had stopped. A stop the bridge did not confirm is asked for again by the same press; while the lights are off that press is the Off once more, so Hue stays switched on for the next mode. Start again and Reconnect try the light again (`retry_light`, or its switch where Hue is off): Hue joins the running mode with a fresh stream, the button is disabled with its reason while lighting is Off, and a request that breaks is said under the row (`hue-restart-failed`), never only logged. The row keeps the state whose button was pressed until the answer is in, since the runtime passes through Idle on the way.

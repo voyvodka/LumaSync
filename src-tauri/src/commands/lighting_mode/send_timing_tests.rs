@@ -36,6 +36,7 @@ use crate::commands::led_output::{
     LedOutputBridge, LedOutputError, LedPacketSender, StripWire, DEFAULT_SERIAL_BAUD,
     LED_FRAME_HEADER_BYTES,
 };
+use crate::commands::room_feed::{Cut, RoomFeed};
 use crate::commands::runtime_telemetry::{
     read_runtime_health, read_runtime_telemetry, RuntimeHealth, RuntimeTelemetrySnapshot,
     SharedRuntimeTelemetry, TelemetryQueueHealth,
@@ -211,6 +212,7 @@ struct Script {
     strip: Vec<Sent>,
     hue: Vec<Duration>,
     twin: Vec<Duration>,
+    room: Vec<Duration>,
     beside: Vec<Duration>,
     wakes: Vec<Duration>,
     longest_wait: Duration,
@@ -510,6 +512,16 @@ struct Case {
     /// `None` leaves it to the script.
     arrival_of: Option<u16>,
     change: Option<(Duration, Change, Finds)>,
+    /// The app's page has a room; `None` for a worker that knows of none.
+    room: Option<Room>,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Room {
+    Unwatched,
+    Watched,
+    /// By a computer that draws it slowly.
+    WatchedSlowly,
 }
 
 impl Case {
@@ -528,6 +540,7 @@ impl Case {
             rests: false,
             arrival_of: None,
             change: None,
+            room: None,
         }
     }
 
@@ -547,6 +560,7 @@ struct Ran {
     strip: Vec<Sent>,
     hue: Vec<Duration>,
     twin: Vec<Duration>,
+    room: Vec<Duration>,
     beside: Vec<Duration>,
     wakes: Vec<Duration>,
     pulls: usize,
@@ -639,6 +653,7 @@ fn start(case: Case, ends: Duration, held: bool) -> Running {
     );
     if case.arrival_of.is_some() {
         let held_back = AmbilightPayload {
+            brightness: 1.0,
             output_delay_ms: case.arrival_of,
             lighting_smoothing_preset: case.smoothing,
             ..Default::default()
@@ -679,6 +694,7 @@ fn start(case: Case, ends: Duration, held: bool) -> Running {
             strip: Vec::new(),
             hue: Vec::new(),
             twin: Vec::new(),
+            room: Vec::new(),
             beside: Vec::new(),
             wakes: Vec::new(),
             longest_wait: Duration::ZERO,
@@ -699,6 +715,35 @@ fn start(case: Case, ends: Duration, held: bool) -> Running {
     let twin = Arc::clone(&time);
     let clock = Arc::clone(&time);
     let popup = Arc::clone(&time);
+    let page = Arc::clone(&time);
+    let cut = Cut {
+        strips: strips
+            .iter()
+            .filter_map(|strip| {
+                Some((
+                    strip.plan.clone()?,
+                    strip.layout.as_ref()?.total_leds.into(),
+                ))
+            })
+            .collect(),
+        hue: case.hue.then(|| hue.generation()),
+    };
+    let room = case.room.map(|room| match room {
+        Room::Unwatched => Arc::default(),
+        Room::Watched | Room::WatchedSlowly => {
+            RoomFeed::looked_at(cut, matches!(room, Room::WatchedSlowly), move |_| {
+                let mut script = page.lock();
+                let now = script.now;
+                if now < script.ends {
+                    script.room.push(now);
+                }
+            })
+        }
+    });
+    let looks_at = build_preview_emit_context(Some(preview)).map(|ctx| match room {
+        Some(room) => ctx.with_room(room),
+        None => ctx,
+    });
     let worker = start_ambilight_worker(
         LedOutputBridge::from_sender(Arc::new(TestPorts(Arc::clone(&time)))),
         strips,
@@ -719,7 +764,7 @@ fn start(case: Case, ends: Duration, held: bool) -> Running {
                 }
             }) as super::preview::TwinFrameSink
         }),
-        build_preview_emit_context(Some(preview)),
+        looks_at,
         RoomGeometryLive::new(None),
         WorkerPacing {
             clock: Arc::new(move || clock.now()),
@@ -769,6 +814,7 @@ fn run_for(case: Case, lasts: Duration) -> Ran {
         strip: std::mem::take(&mut script.strip),
         hue: std::mem::take(&mut script.hue),
         twin: std::mem::take(&mut script.twin),
+        room: std::mem::take(&mut script.room),
         beside: std::mem::take(&mut script.beside),
         wakes: std::mem::take(&mut script.wakes),
         pulls: script.pulls,
@@ -982,6 +1028,83 @@ fn the_preview_gets_its_frames_whatever_it_runs_beside() {
             );
         }
     }
+}
+
+/// To the microsecond: not a wake, not a look at the clock and not a send more or at another moment.
+#[test]
+fn a_room_nobody_looks_at_costs_the_worker_nothing() {
+    for (strip, picture, rests) in [
+        (Strip::Usb(164), Picture::Every(33.3), false),
+        (Strip::Wled, Picture::Every(33.3), false),
+        (Strip::Usb(60), Picture::Still, true),
+    ] {
+        let case = Case {
+            rests,
+            ..Case::new(strip, picture, 1.0).with_hue()
+        };
+        let knows_of_none = run(case);
+        let unwatched = run(Case {
+            room: Some(Room::Unwatched),
+            ..case
+        });
+        assert_eq!(unwatched.wakes, knows_of_none.wakes, "{strip:?}");
+        assert_eq!(sent_at(&unwatched), sent_at(&knows_of_none), "{strip:?}");
+        assert_eq!(unwatched.hue, knows_of_none.hue, "{strip:?}");
+        assert!(unwatched.room.is_empty());
+    }
+}
+
+fn sent_at(ran: &Ran) -> Vec<Duration> {
+    ran.strip.iter().map(|sent| sent.at).collect()
+}
+
+/// It is served by the steps the lights have anyway.
+#[test]
+fn a_room_that_is_looked_at_gets_its_frames_and_wakes_nobody_for_them() {
+    for strip in [Strip::Usb(164), Strip::Usb(300), Strip::Wled] {
+        let case = Case::new(strip, Picture::Every(33.3), 1.0).with_hue();
+        let alone = run(case);
+        for (room, most) in [(Room::Watched, 15.2), (Room::WatchedSlowly, 5.05)] {
+            let ran = run(Case {
+                room: Some(room),
+                ..case
+            });
+            let frames = a_second(ran.room.len());
+            assert!(
+                (most * 0.95..=most).contains(&frames),
+                "{room:?} beside {strip:?}: {frames:.1} frames a second"
+            );
+            assert_eq!(ran.wakes, alone.wakes, "{room:?} beside {strip:?}");
+            assert_eq!(sent_at(&ran), sent_at(&alone), "{room:?} beside {strip:?}");
+        }
+    }
+}
+
+/// A picture that changes at once and stays comes between two of the room's turns. It is not kept for
+/// the next refresh of the lights, half a second on, and after it the room hears nothing more.
+#[test]
+fn a_room_hears_where_the_lights_come_to_rest_and_then_nothing() {
+    let case = Case {
+        rests: true,
+        arrival_of: Some(0),
+        smoothing: None,
+        ..Case::new(Strip::Wled, Picture::Twice(20.0), 0.0)
+    };
+    let alone = run(case);
+    let ran = run(Case {
+        room: Some(Room::Watched),
+        ..case
+    });
+    // At rest it does look at the clock, which takes time here.
+    assert_eq!(ran.strip.len(), alone.strip.len());
+    for (sent, alone) in ran.strip.iter().zip(&alone.strip) {
+        assert!(sent.at.abs_diff(alone.at) < ms(0.05), "{sent:?} {alone:?}");
+    }
+    let [first, last] = ran.room[..] else {
+        panic!("the room was given {:?}", ran.room)
+    };
+    let waited = last - first;
+    assert!(waited.abs_diff(ms(66.0)) < ms(1.0), "it waited {waited:?}");
 }
 
 /// A new picture goes ahead of the beat, but never sooner than the strip can take it.

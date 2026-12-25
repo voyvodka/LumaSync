@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { changeLanguage, I18N_LANGUAGE_NAMES, I18N_SUPPORTED_LANGUAGES, type I18nLanguage } from "@/features/i18n/i18n";
+import { changeLanguage, I18N_DEFAULT_LANGUAGE, I18N_LANGUAGE_NAMES, I18N_SUPPORTED_LANGUAGES, type I18nLanguage } from "@/features/i18n/i18n";
 import { shellStore } from "@/features/persistence/shellStore";
 import { getStartupEnabled, setStartup } from "@/features/tray/trayController";
-import { ChoiceStrip } from "@/shared/ui/ChoiceStrip/ChoiceStrip";
 import { Toggle, togglePillClass } from "@/shared/ui/Toggle/Toggle";
+import { ValueList } from "@/shared/ui/ValueList/ValueList";
 import { cx } from "@/shared/lib/cx";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowNote, rowStyles, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
@@ -112,12 +112,11 @@ export function LaunchAtLoginRow() {
 
 export function LanguageRow() {
   const { t, i18n } = useTranslation();
-  const current: I18nLanguage = i18n.language.toLowerCase().startsWith("tr") ? "tr" : "en";
+  const current = I18N_SUPPORTED_LANGUAGES.find((lang) => lang === i18n.language) ?? I18N_DEFAULT_LANGUAGE;
 
   // Applied for the session even when the save fails; the shell's "settings
   // can't be saved" notice says the choice will not outlive a restart.
   async function change(lang: I18nLanguage) {
-    if (lang === current) return;
     try {
       await changeLanguage(lang);
     } catch (err) {
@@ -136,13 +135,14 @@ export function LanguageRow() {
     <SettingRow
       label={label}
       control={
-        // Two languages: both on show, each named in itself, rather than behind a list.
-        <ChoiceStrip
+        <ValueList
           label={label}
+          valueLabel={`${label}: ${I18N_LANGUAGE_NAMES[current]}`}
           value={current}
-          options={I18N_SUPPORTED_LANGUAGES.map((lang) => ({ value: lang, label: I18N_LANGUAGE_NAMES[lang] }))}
-          onChange={(lang) => void change(lang as I18nLanguage)}
-          testIdPrefix="language-"
+          items={I18N_SUPPORTED_LANGUAGES}
+          render={(lang) => <span lang={lang}>{I18N_LANGUAGE_NAMES[lang]}</span>}
+          onPick={(lang) => void change(lang)}
+          testId="language-list"
         />
       }
     />

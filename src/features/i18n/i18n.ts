@@ -2,8 +2,8 @@
  * i18n.ts — i18next runtime initialisation
  *
  * Initialises i18next with:
- *  - Only the active language's catalogue; the other one is fetched when the
- *    user switches (see docs/architecture/ui-and-shell.md, "Per-window bundles")
+ *  - Only the active language's catalogue, with English beside one that may have gaps;
+ *    another is fetched when the user switches (see docs/architecture/languages.md)
  *  - English as the fallback language
  *  - No automatic language detection (first-launch language is resolved
  *    by `languagePolicy.resolveInitialLanguage()`)
@@ -18,26 +18,35 @@ import { initReactI18next } from "react-i18next";
 
 import { I18N_DEFAULT_NS, I18N_NAMESPACES } from "./namespaces";
 
-/** Languages with a shipped locale bundle. */
-export const I18N_SUPPORTED_LANGUAGES = ["en", "tr"] as const;
+/** Languages with a shipped locale bundle, in the order of the list in Settings: by their own names. */
+export const I18N_SUPPORTED_LANGUAGES = ["de", "en", "fr", "tr"] as const;
 export type I18nLanguage = (typeof I18N_SUPPORTED_LANGUAGES)[number];
 
 /** Endonyms — a language names itself, so the picker reads to its own speaker
  * whatever locale the interface is currently in. */
 export const I18N_LANGUAGE_NAMES: Record<I18nLanguage, string> = {
+  de: "Deutsch",
   en: "English",
+  fr: "Français",
   tr: "Türkçe",
 };
 
-/** The fallback language, and the first one where the system speaks neither (see `languagePolicy`). */
+/** The fallback language, and the first one where the system speaks none of them (see `languagePolicy`). */
 export const I18N_DEFAULT_LANGUAGE: I18nLanguage = "en";
 
-// One chunk per language. A TR window does not fetch the EN fallback too:
-// key parity is a CI gate, so the fallback is never reached.
+// One chunk per language.
 const LOCALE_LOADERS: Record<I18nLanguage, () => Promise<ResourceLanguage>> = {
+  de: () => import("@/locales/de").then((m) => m.default),
   en: () => import("@/locales/en").then((m) => m.default),
+  fr: () => import("@/locales/fr").then((m) => m.default),
   tr: () => import("@/locales/tr").then((m) => m.default),
 };
+
+/** Key parity between these is a CI gate, so neither needs English beside it. Any other may lack a text. */
+const COMPLETE_LANGUAGES: readonly I18nLanguage[] = ["en", "tr"];
+
+const neededFor = (language: I18nLanguage): I18nLanguage[] =>
+  COMPLETE_LANGUAGES.includes(language) ? [language] : [language, I18N_DEFAULT_LANGUAGE];
 
 function toSupportedLanguage(language: string): I18nLanguage {
   return (I18N_SUPPORTED_LANGUAGES as readonly string[]).includes(language)
@@ -46,11 +55,14 @@ function toSupportedLanguage(language: string): I18nLanguage {
 }
 
 async function ensureLanguageLoaded(language: I18nLanguage): Promise<void> {
-  if (i18next.hasResourceBundle(language, I18N_DEFAULT_NS)) return;
-  const catalogue = await LOCALE_LOADERS[language]();
-  for (const [namespace, bundle] of Object.entries(catalogue)) {
-    i18next.addResourceBundle(language, namespace, bundle, true, true);
-  }
+  const absent = neededFor(language).filter((needed) => !i18next.hasResourceBundle(needed, I18N_DEFAULT_NS));
+  await Promise.all(
+    absent.map(async (needed) => {
+      for (const [namespace, bundle] of Object.entries(await LOCALE_LOADERS[needed]())) {
+        i18next.addResourceBundle(needed, namespace, bundle, true, true);
+      }
+    }),
+  );
 }
 
 /**
@@ -64,13 +76,13 @@ export async function initI18n(language: string = I18N_DEFAULT_LANGUAGE): Promis
   if (i18next.isInitialized) return;
 
   const lng = toSupportedLanguage(language);
-  const catalogue = await LOCALE_LOADERS[lng]();
+  const catalogues = await Promise.all(neededFor(lng).map(async (needed) => [needed, await LOCALE_LOADERS[needed]()] as const));
 
   await i18next.use(initReactI18next).init({
     lng,
     fallbackLng: I18N_DEFAULT_LANGUAGE,
 
-    resources: { [lng]: catalogue },
+    resources: Object.fromEntries(catalogues),
 
     defaultNS: I18N_DEFAULT_NS,
     ns: [...I18N_NAMESPACES],

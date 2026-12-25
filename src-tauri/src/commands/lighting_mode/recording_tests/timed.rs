@@ -3,7 +3,7 @@
 //! was due, not on how many came before it. So a clock read or a wait more changes no line; only what
 //! is sent, and when, does.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::fmt::Display;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -16,6 +16,7 @@ use super::super::live::{
     retune_ambilight_live, AmbilightLiveSettings, ColorCorrectionLive, RoomGeometryLive,
 };
 use super::super::pacing::{capture_interval_for, StripRate};
+use super::super::preview::build_preview_emit_context;
 use super::super::strip_set::StripSpec;
 use super::super::test_support::{worker_test_guard, PushSource, Watchdog};
 use super::super::usb_output::UsbOutputPlan;
@@ -36,6 +37,7 @@ use crate::commands::led_output::{
     ColorCorrectionConfig, FirmwareProfile, LedChipType, LedColorOrder, LedOutputBridge,
     LedOutputError, LedPacketSender, LedWhiteTone, StripWire,
 };
+use crate::commands::room_feed::{Cut, RoomFeed};
 use crate::commands::runtime_telemetry::SharedRuntimeTelemetry;
 use crate::commands::wled_sink::WledProtocol;
 
@@ -239,7 +241,16 @@ struct Lights {
     strips: Vec<StripSpec>,
     device: Option<Arc<Device>>,
     hue: bool,
+    /// The app's page draws the room meanwhile, and gets these frames.
+    looked_at: Option<Frames>,
+    /// The packet each serial port was sent last.
+    last: Packets,
 }
+
+/// What the room was given, in the order it came.
+type Frames = Arc<Mutex<Vec<Vec<u8>>>>;
+
+type Packets = Arc<Mutex<HashMap<String, Vec<u8>>>>;
 
 fn layout(top: u16, right: u16, bottom: u16, left: u16) -> LedCalibrationConfig {
     LedCalibrationConfig {
@@ -295,6 +306,22 @@ impl Lights {
 
     fn with_hue(self) -> Self {
         Self { hue: true, ..self }
+    }
+
+    /// Somebody looks at the room of these lights, by which stream of Hue.
+    fn room(&self, hue: Option<&HueOutputLive>) -> Option<Arc<RoomFeed>> {
+        let frames = Arc::clone(self.looked_at.as_ref()?);
+        let strips = self.strips.iter().filter_map(|strip| {
+            let leds = strip.layout.as_ref()?.total_leds;
+            Some((strip.plan.clone()?, leds.into()))
+        });
+        let cut = Cut {
+            strips: strips.collect(),
+            hue: hue.map(HueOutputLive::generation),
+        };
+        Some(RoomFeed::looked_at(cut, false, move |frame| {
+            frames.lock().unwrap().push(frame);
+        }))
     }
 
     /// What the system is asked to leave between two pictures.
@@ -482,7 +509,7 @@ impl WorkerTime for Stage {
 }
 
 /// The serial ports, named as their lines are.
-struct Ports(Arc<Stage>);
+struct Ports(Arc<Stage>, Packets);
 
 impl LedPacketSender for Ports {
     fn send(&self, port_name: &str, packet: &[u8]) -> Result<(), LedOutputError> {
@@ -490,6 +517,8 @@ impl LedPacketSender for Ports {
         if !running.is_over() {
             let line = running.moment(port_name);
             running.page.sent(line, packet);
+            let mut last = self.1.lock().unwrap();
+            last.insert(port_name.to_string(), packet.to_vec());
         }
         Ok(())
     }
@@ -557,6 +586,9 @@ fn perform(page: Page, lights: &Lights, (script, shows): (Script, Shows)) -> Pag
             color_sender,
         })
     });
+    let watched = lights
+        .room(hue.as_deref())
+        .and_then(|room| Some(build_preview_emit_context(Some(Arc::default()))?.with_room(room)));
     let (finished, over) = channel();
     let stage = Arc::new(Stage {
         started,
@@ -585,14 +617,17 @@ fn perform(page: Page, lights: &Lights, (script, shows): (Script, Shows)) -> Pag
         (None, _) => Box::new(Drawn(Arc::clone(&stage))),
     };
     let worker = start_ambilight_worker(
-        LedOutputBridge::from_sender(Arc::new(Ports(Arc::clone(&stage)))),
+        LedOutputBridge::from_sender(Arc::new(Ports(
+            Arc::clone(&stage),
+            Arc::clone(&lights.last),
+        ))),
         lights.strips.clone(),
         settings,
         source,
         SharedRuntimeTelemetry::default(),
         hue,
         None,
-        None,
+        watched,
         RoomGeometryLive::new(None),
         pacing,
     )
@@ -668,17 +703,16 @@ fn hue_pages() -> impl Iterator<Item = Page> {
 
 /// One above the screen and one down both sides, each with its own wire, speed and order. A test and
 /// an effect have only the first of two strips, so the screen alone is run here.
-fn two_strips_page() -> Page {
+fn two_strips() -> Lights {
     let above = layout(60, 0, 0, 0);
     let sides = layout(0, 20, 0, 20);
-    let lights = Lights::default()
+    Lights::default()
         .usb("above", above, StripWire::of(LUMASYNC, RGB))
-        .usb("sides", sides, adalight(500_000));
-    perform(
-        Page::new("two-strips"),
-        &lights,
-        (a_screen(), Shows::Screen),
-    )
+        .usb("sides", sides, adalight(500_000))
+}
+
+fn two_strips_page(lights: &Lights) -> Page {
+    perform(Page::new("two-strips"), lights, (a_screen(), Shows::Screen))
 }
 
 /// Every effect but the one that follows the time of day, and the scene that measures the delay.
@@ -722,7 +756,7 @@ pub(super) fn pages() -> impl Iterator<Item = Page> {
     wled_pages()
         .chain(usb_pages())
         .chain(hue_pages())
-        .chain(std::iter::once_with(two_strips_page))
+        .chain(std::iter::once_with(|| two_strips_page(&two_strips())))
         .chain(std::iter::once_with(effects_page))
 }
 
@@ -743,10 +777,69 @@ fn hue_is_handed_what_was_recorded() {
 
 #[test]
 fn two_strips_are_each_sent_what_was_recorded() {
-    hold_to_the_recording([two_strips_page()]);
+    hold_to_the_recording([two_strips_page(&two_strips())]);
 }
 
 #[test]
 fn every_effect_draws_what_was_recorded() {
     hold_to_the_recording([effects_page()]);
+}
+
+/// The same pages with the room on the app's page: the lights get what they got, byte for byte and at
+/// the same moments, while they move and where they rest.
+#[test]
+fn a_room_that_is_looked_at_changes_nothing_of_what_the_lights_are_sent() {
+    let usb = |leds| Lights::default().usb("usb", around(leds), StripWire::of(LUMASYNC, RGB));
+    let seen = |lights: Lights| Lights {
+        looked_at: Some(Frames::default()),
+        ..lights
+    };
+    let beside = seen(usb(60).with_hue());
+    let device = seen(Lights::wled(WledProtocol::Ddp, 60));
+    let two = seen(two_strips());
+    let watched = [&beside, &device, &two].map(|lights| lights.looked_at.clone().unwrap());
+    let (room, sent) = (Arc::clone(&watched[2]), Arc::clone(&two.last));
+
+    hold_to_the_recording([
+        every_mode("hue-beside-usb", beside),
+        every_mode("wled-ddp-60", device),
+        two_strips_page(&two),
+    ]);
+
+    for (frames, leds) in watched.into_iter().zip([60, 60, 100]) {
+        let frames = frames.lock().unwrap();
+        assert!(frames.len() > 100, "{} frames", frames.len());
+        let count = |frame: &[u8]| u32::from_le_bytes(frame[8..12].try_into().unwrap());
+        assert!(frames.iter().all(|frame| count(frame) == leds));
+    }
+
+    let room = room.lock().unwrap();
+    shows_what_two_strips_are_sent(room.last().unwrap(), &sent.lock().unwrap());
+}
+
+/// At rest, each LED of `two_strips` as the page draws it against the light its strip was told to make: the
+/// first 60 of the strip above, the next 40 of the one down the sides, in the brightness and the colour
+/// correction the script ends with.
+fn shows_what_two_strips_are_sent(frame: &[u8], sent: &HashMap<String, Vec<u8>>) {
+    let part = |byte: u8| f32::from(byte) / 255.0;
+    // The first carries its brightness beside its pixels, and follows the colour order of the mode.
+    let above = &sent["above"];
+    let brightness = part(above[2]);
+    let above = above[5..185].as_chunks::<3>().0.iter();
+    let above = above.map(|&[g, r, b]| [r, g, b].map(|byte| part(byte) * brightness));
+    let sides = sent["sides"][6..].as_chunks::<3>().0.iter();
+    let sides = sides.map(|&[b, r, g]| [r, g, b].map(part));
+    let sent: Vec<[f32; 3]> = above.chain(sides).collect();
+    let drawn = frame[16..].as_chunks::<3>().0.iter();
+    let drawn: Vec<[f32; 3]> = drawn
+        .map(|led| led.map(|byte| part(byte).powf(2.2)))
+        .collect();
+    assert_eq!((drawn.len(), sent.len()), (100, 100));
+    let furthest = drawn
+        .iter()
+        .zip(&sent)
+        .flat_map(|(drawn, sent)| [0, 1, 2].map(|c| (drawn[c] - sent[c]).abs()))
+        .fold(0.0, f32::max);
+    // Both are whole bytes, and a strip shares out what a byte leaves over among its LEDs.
+    assert!(furthest < 2.0 / 255.0, "{furthest} apart");
 }

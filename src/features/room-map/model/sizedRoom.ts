@@ -8,6 +8,7 @@ import { keepPlacedInside, roomBoxOf } from "./pieceGeometry";
 import { areaOf, bodiesOf, type Body, goingAlong, pieceAround, pointBox, settleBodies, shared, type Shift, type SizedWalls, sizedWalls } from "./roomGroups";
 import { sizedStrip } from "./sizedStrip";
 import { sizedStructures } from "./sizedStructures";
+import { goneWithOpening } from "./stripRoundOpening";
 import { poleOutline } from "./stripWrap";
 import { cubeZones } from "./zoneCube";
 
@@ -122,6 +123,8 @@ export function sizedContents(from: RoomMapConfig, to: Pick<RoomMapConfig, "dime
     patch.usbStrips = from.usbStrips.map((strip) => {
       const by = columnShift(strip, from, patch.structures);
       if (by) return translateStrip(strip, by.x, by.y);
+      const round = goneWithOpening(strip, from, patch.structures, to);
+      if (round) return round;
       const along = pieceAlong(strip, bodies);
       return sizedStrip(strip, walls, along && shifts.get(along.id));
     });

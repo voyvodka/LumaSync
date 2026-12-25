@@ -14,10 +14,11 @@ import { parseObjectId } from "./objectId";
 import { keepStripInside, landCarriedPiece, roomBoxOf, slidInside } from "./pieceGeometry";
 import { ROOM_OBJECT_KINDS, roomObjectAdapter, type RoomObjectContext } from "./roomObjectKinds";
 import { legBoxes } from "./roomGroups";
-import { anchorWallItem } from "./roomStructures";
+import type { Aside } from "./makeWay";
+import { anchorWallItem, pointOn } from "./roomStructures";
 import { drawnStripPath, stripStartRange, withPoints } from "./stripPath";
 import { woundAt } from "./stripWrap";
-import { moveWallItem, pictureBottom, pointOn, wallItemOf } from "./wallItems";
+import { moveWallItem, pictureBottom, wallItemOf } from "./wallItems";
 
 /**
  * Where the middle of `objectId`, carried toward `to` on the plan and turned `turnDeg`, is stopped by the room's
@@ -65,7 +66,7 @@ export function carriedTo(config: RoomMapConfig, objectId: string, to: RoomCorne
  * Hue light keep their own axes. Each kind lands through the same adapter typed positions use, so it
  * stops at the walls and a zone-bound light stays in its zone. Null for what cannot move or is locked.
  * `raised` sets the TV's centre to `centreY`, or lifts a light or a strip, every point of it, by `rise`
- * from where it was drawn.
+ * from where it was drawn. `shown` is where the pictures a window or a door goes over were shown on the way.
  */
 export function landCarried(
   config: RoomMapConfig,
@@ -75,6 +76,7 @@ export function landCarried(
   turnDeg: number,
   ctx: RoomObjectContext,
   raised?: Raised,
+  shown?: Aside,
 ): Partial<RoomMapConfig> | null {
   const ref = parseObjectId(objectId);
   if (!ref) return null;
@@ -133,7 +135,7 @@ export function landCarried(
     case "picture": {
       const item = wallItemOf(config, objectId);
       if (!item || item.locked) return null;
-      return moveWallItem(config, item, cx, cy, item.kind === "picture" && raised ? { bottomMeters: pictureBottom(item, raised.centreY, config.dimensions.heightMeters) } : {});
+      return moveWallItem(config, item, cx, cy, item.kind === "picture" && raised ? { bottomMeters: pictureBottom(item, raised.centreY, config.dimensions.heightMeters) } : {}, shown);
     }
     default:
       return null;
@@ -190,8 +192,9 @@ export function landCarriedWith(
   riders: readonly string[],
   ctx: RoomObjectContext,
   raised?: Raised,
+  shown?: Aside,
 ): Partial<RoomMapConfig> | null {
-  const landed = landCarried(config, objectId, cx, cy, turnDeg, ctx, raised);
+  const landed = landCarried(config, objectId, cx, cy, turnDeg, ctx, raised, shown);
   return landed && takenAlong(config, objectId, landed, turnDeg, riders);
 }
 
