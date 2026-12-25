@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { setPreference, usePreference } from "@/features/persistence/preferences";
+import { getPreference, setPreference, usePreference } from "@/features/persistence/preferences";
 import type { LightingSmoothingPreset } from "@/shared/contracts/lighting";
 
 import { useRunsForApp } from "./lightingControl";
@@ -20,14 +20,23 @@ export function useResponse(running: LightingSmoothingPreset | undefined): {
   response: LightingSmoothingPreset;
   choose: (next: LightingSmoothingPreset) => void;
 } {
+  const forApp = useRunsForApp();
   const runs = useRunningResponse(running);
-  // A press shows at once, until the run says otherwise.
-  const [pressed, setPressed] = useState<{ next: LightingSmoothingPreset; over: LightingSmoothingPreset } | null>(null);
+  // Under an app's light a press shows at once, until the run says what it runs at. The user's own light needs
+  // none of it: the setting itself moves with the press, and back where it could not be saved.
+  const [pressed, setPressed] = useState<LightingSmoothingPreset | null>(null);
+  const [seen, setSeen] = useState({ forApp, runs });
+  if (seen.forApp !== forApp || seen.runs !== runs) {
+    setSeen({ forApp, runs });
+    setPressed(null);
+  }
   return {
-    response: pressed?.over === runs ? pressed.next : runs,
+    response: (forApp ? pressed : null) ?? runs,
     choose: (next) => {
-      setPressed({ next, over: runs });
-      void setPreference("lightingIntensityPreset", next);
+      if (forApp) setPressed(next);
+      void setPreference("lightingIntensityPreset", next).then(() => {
+        if (getPreference("lightingIntensityPreset") !== next) setPressed(null);
+      });
     },
   };
 }
