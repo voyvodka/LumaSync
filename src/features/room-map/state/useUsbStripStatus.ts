@@ -40,9 +40,15 @@ export function stripWordOf(now: LightNow): TranslationKey | null {
   return awayWordOf(now) ?? (now.status === "connected" ? (now.word ?? "lights:state.lit") : null);
 }
 
-/** Those the room draws dark whatever runs, by object id. */
+/** Those the room draws dark whatever runs, by object id: linked to a light that cannot be lit now. One linked to none
+ *  glows, since a room can be planned before its strips are there. */
 export function unlitStrips(strips: readonly UsbStripPlacement[], stripStatus: UsbStripStatus["stripStatus"]): ReadonlySet<string> {
-  return new Set(strips.filter((strip) => stripStatus(strip).away).map(({ stripId }) => usbStripObjectId(stripId)));
+  return new Set(
+    strips.flatMap((strip) => {
+      const { status, away } = stripStatus(strip);
+      return away && status !== "unlinked" ? [usbStripObjectId(strip.stripId)] : [];
+    }),
+  );
 }
 
 export interface UsbStripStatus {

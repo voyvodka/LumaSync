@@ -41,9 +41,16 @@ describe("useUsbStripStatus", () => {
     const said = drawn.map((one) => stripWordOf(result.current.stripStatus(one)));
     expect(said).toEqual(["lights:state.lit", "lights:state.ready", "lights:state.noLeds", "lights:state.notConnected", "lights:state.off", "roomMap:inspector.usbConnectionDisconnected", "roomMap:inspector.usbNoPort"]);
     expect(drawn.map((one) => awayWordOf(result.current.stripStatus(one)))).toEqual([null, null, ...said.slice(2)]);
-    expect([...unlitStrips(drawn, result.current.stripStatus)]).toEqual(["usb-2", "usb-3", "usb-4", "usb-5", "usb-6"]);
+    expect([...unlitStrips(drawn, result.current.stripStatus)]).toEqual(["usb-2", "usb-3", "usb-4", "usb-5"]);
     // It is held all the same, and a blink reaches it.
     expect(result.current.stripStatus(drawn[2]!)).toMatchObject({ status: "connected", blinks: true });
+  });
+
+  it("lets a strip linked to no light glow, since a room can be planned before its strips are there", () => {
+    listed(stripRow("notConnected"));
+    const { result } = renderHook(() => useUsbStripStatus(true));
+    const drawn = [{ ...strip, stripId: "drawn" }, { ...strip, stripId: "linked", portName: "COM3" }];
+    expect([...unlitStrips(drawn, result.current.stripStatus)]).toEqual(["usb-linked"]);
   });
 
   // Each of two drawn strips said how the one that drove the output was.

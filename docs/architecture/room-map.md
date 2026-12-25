@@ -832,7 +832,8 @@ Identify sends an empty key, which the command resolves from the keychain, so th
 credential; a strip, or the screen through its backlight strip, blinks as the saved light on its port, by its
 id. How each strip stands is that light's word (`useUsbStripStatus`), the one Lights has for it; of two saved
 on one port it is the first. A strip's card has that word for every state, and one that cannot be lit, for want of a port, an answer or its LEDs' setup, says it in Edit too (`awayWordOf`): after its height from above
-and in the flat picture, picked or not, under the pointer in 3D, and on its card; the screen under the pointer says it for the strip it lights by. The room of either face draws such a strip dark whatever runs,
+and in the flat picture, picked or not, under the pointer in 3D, and on its card; the screen under the pointer says it for the strip it lights by. The room of either face draws such a strip dark whatever runs, but for one
+linked to no port, which glows with the mode: a room can be planned before its strips are there;
 and the wall behind a screen without its strip's light (`unlitStrips`); while the lights are not read yet nothing is. Until the live feed reaches the view, the
 lamps' colours are placeholders.
 

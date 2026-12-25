@@ -625,9 +625,9 @@ describe("RoomMapEditor — a strip that is not there to be lit", () => {
   it("is drawn dark in the room of either face", async () => {
     act(() => lightsStore.ingest(now()));
     await openEdit({ usbStrips: strips });
-    expect([...room.props!.unlit!]).toEqual(["usb-out", "usb-mute", "usb-none"]);
+    expect([...room.props!.unlit!]).toEqual(["usb-out", "usb-mute"]);
     await act(async () => screen.getByRole("radio", { name: "roomMap:face.view" }).click());
-    expect([...room.props!.unlit!]).toEqual(["usb-out", "usb-mute", "usb-none"]);
+    expect([...room.props!.unlit!]).toEqual(["usb-out", "usb-mute"]);
   });
 
   it("is told by its name under the pointer in 3D, and by the screen it lights", async () => {
