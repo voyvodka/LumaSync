@@ -184,7 +184,7 @@ export interface LightingRuntimeSnapshot {
    *  start. `usb` comes back with the next strip to connect; Hue waits to be turned on. */
   missingTargets: HueRuntimeTarget[];
   /** How many lights are switched on, and how many of those are lit: the list of lights
-   *  (`get_lights`) in two numbers, for the tray and a window without the list. */
+   *  (`get_lights`) in two numbers, for a window without the list. */
   lightsOn: number;
   lightsLit: number;
   phase: LightingRuntimePhase;

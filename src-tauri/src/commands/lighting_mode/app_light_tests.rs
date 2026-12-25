@@ -15,8 +15,8 @@ use super::app_light_life_tests::{
 use super::gone_output_tests::{away_changes, light_a_test, wait_until};
 use super::led_test_pattern::stop_led_test_pattern;
 use super::outputs::{
-    apply_outputs_with, tray_looks, AppLighting, ApplyOutputsRequest, LightingOrigin,
-    LightingOutcome,
+    apply_outputs_with, restart_hue_with, tray_looks, AppLighting, ApplyOutputsRequest,
+    LightingOrigin, LightingOutcome,
 };
 use super::picture_press_tests::{strip_is_dark, wait_for_rest, wait_in_the_queue};
 use super::snapshot::HueLeftOutReason;
@@ -838,6 +838,29 @@ fn a_start_that_breaks_off_gives_the_lights_back() {
 // ---------------------------------------------------------------------------
 // What the rule hears, and what it follows
 // ---------------------------------------------------------------------------
+
+/// The rule has stopped by then, and the light went out for the quit alone.
+#[test]
+fn a_turn_that_ends_behind_the_quit_tells_no_end_of_the_apps_light() {
+    let rig = rig();
+    off(&rig, &["usb", "hue"]);
+    starts(&rig, &scene("campfire")).unwrap();
+    let entered = rig.hue.starts_entered();
+    let gate = rig.hue.hold_starts();
+    let app = rig.handle();
+    let turn = spawn(async move { restart_hue_with(&app).await });
+    wait_until("the bridge was not asked", || {
+        rig.hue.starts_entered() > entered
+    });
+    rig.state().mark_closing();
+    super::stop_lighting_blocking(&rig.handle()).unwrap();
+    let heard = apps(&rig).heard_for_tests();
+
+    gate.add_permits(8);
+    let _ = block_on(turn).unwrap();
+
+    assert_eq!(apps(&rig).heard_for_tests(), heard);
+}
 
 #[test]
 fn a_light_that_goes_with_its_strip_is_told_and_nothing_comes_back_for_it() {

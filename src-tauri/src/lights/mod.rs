@@ -27,3 +27,12 @@ pub use list::{
     LightCounts, LightsState,
 };
 pub(crate) use saved::{address, Device};
+
+// The tray's tests over a rig build native menus, which only Windows does off the main thread.
+#[cfg(test)]
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(crate) fn listed_for_tests(
+    port: &str,
+) -> crate::commands::device_connection::SerialPortDescriptor {
+    tests::listed(port, true, None)
+}

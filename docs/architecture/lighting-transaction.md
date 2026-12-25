@@ -672,7 +672,7 @@ reads the user's brightness from the file first (`recall_brightness`), or the sc
 is to save. The snapshot says both: `brightness` is the user's, and `mode.level` with the running
 payload is what plays.
 
-**The snapshot counts the lights** (`lightsOn`, `lightsLit`): the list of lights in two numbers, for the tray and for a
+**The snapshot counts the lights** (`lightsOn`, `lightsLit`): the list of lights in two numbers, for a
 window without the list. They are counted from the same rows (`count_lights`), as a turn ends and when the list
 changes by itself, a strip that connected say, under one lock from the count to the publish: an older count would
 otherwise be able to land last. In the middle of a turn they are those of the last count.

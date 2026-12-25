@@ -540,7 +540,13 @@ fn wake_capture<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// What the main window was told last; `None` until the displays could be listed.
+pub(crate) fn last_told<R: Runtime>(app: &AppHandle<R>) -> Option<DisplaySnapshot> {
+    app.try_state::<DisplayState>()?.known().told.clone()
+}
+
 fn announce<R: Runtime>(app: &AppHandle<R>, snapshot: &DisplaySnapshot) {
+    crate::tray::follow_displays(app, snapshot);
     if let Err(error) = app.emit_to(crate::MAIN_WINDOW_LABEL, DISPLAYS_CHANGED_EVENT, snapshot) {
         warn!("[displays] could not announce the change: {error}");
     }

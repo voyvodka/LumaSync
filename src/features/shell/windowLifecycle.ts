@@ -39,7 +39,7 @@ export {
   persistWindowState,
   restoreWindowState,
 } from "./windowGeometry";
-export { resizeToMode } from "./windowAnimator";
+export { compactFrame, keepFrame, lendFrame, resizeToMode, takeFrameBack, type LentFrame } from "./windowAnimator";
 
 // CI's definition of "the build launches": `scripts/verify/launch-smoke.mjs`
 // greps the app's stdout for this literal, which it reads back out of this file
@@ -169,8 +169,8 @@ export async function initWindowLifecycle(opts?: {
           markLaunchPlaced();
         }
       } finally {
-        // Geometry is restored either way, so the first tray click opens the
-        // window where it was left.
+        // Geometry is restored either way, so the tray opens the window where it
+        // was left.
         try {
           await showAtLaunch();
         } finally {

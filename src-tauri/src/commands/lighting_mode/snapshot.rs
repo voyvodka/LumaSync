@@ -141,7 +141,7 @@ pub struct LightingRuntimeSnapshot {
     /// The outputs the user has on that this session went on without: unplugged, or left out of a start.
     pub missing_targets: Vec<OutputTarget>,
     /// How many lights are switched on, and how many of those are lit: the list of lights in two numbers,
-    /// for the tray and a window that does not have it. A light on its way counts among the first alone.
+    /// for a window that does not have it. A light on its way counts among the first alone.
     pub lights_on: u32,
     pub lights_lit: u32,
     pub phase: LightingPhase,

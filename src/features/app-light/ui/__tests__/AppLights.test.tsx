@@ -5,6 +5,7 @@ import type { AppLightsSnapshot, OpenAppList, StoredAppRule } from "@/shared/con
 import type { LightingOutcome } from "@/shared/contracts/lightingRuntime";
 import type { StoredScene } from "@/shared/contracts/scenes";
 import type { ShellState } from "@/shared/contracts/shell";
+import { isWorkUnfinished } from "@/shared/lib/unfinishedWork";
 
 const api = vi.hoisted(() => ({
   list: vi.fn<() => Promise<OpenAppList>>(),
@@ -132,6 +133,14 @@ describe("the apps with a light", () => {
     api.list.mockResolvedValue(OPEN);
     await press("app-add");
     expect(screen.getAllByRole("option")).toHaveLength(2);
+  });
+
+  // The user goes to open the game and comes back by the tray icon.
+  it("is the page the tray icon brings back, not compact, for as long as it is open", async () => {
+    const view = await open();
+    expect(isWorkUnfinished()).toBe(true);
+    view.unmount();
+    expect(isWorkUnfinished()).toBe(false);
   });
 
   it("says when the open apps cannot be listed", async () => {

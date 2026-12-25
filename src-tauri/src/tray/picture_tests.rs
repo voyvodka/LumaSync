@@ -92,7 +92,7 @@ impl Menu {
         let app = self.rig.handle();
         let snapshot = self.rig.state().snapshot.read();
         self.desk.open = false;
-        self.desk.follow(&snapshot);
+        self.desk.follow(Instant::now(), &snapshot, false, false);
         self.desk.facts.brightness = tray_looks(&app).brightness.unwrap();
         self.desk.facts.preview = app.state::<PreviewSessionState>().for_tray();
         self.desk.take_changes();
@@ -130,10 +130,9 @@ fn ticked(view: &MenuView) -> Vec<Slot> {
         .collect()
 }
 
-/// (status, on/off line, tooltip, brightness line)
-fn says(view: &MenuView) -> [&str; 4] {
+/// (on/off line, tooltip, brightness line)
+fn says(view: &MenuView) -> [&str; 3] {
     [
-        &view.lines[&Slot::Status].text,
         &view.lines[&Slot::Power].text,
         &view.tooltip,
         &view.lines[&Slot::Brightness].text,
@@ -152,12 +151,7 @@ fn the_menu_says_that_a_picture_has_the_lights_and_calls_it_no_mode() {
         let view = menu.open();
         assert_eq!(
             says(&view),
-            [
-                "● Test picture",
-                "Turn Lights Off",
-                "LumaSync · Test picture",
-                &brightness
-            ],
+            ["Turn Lights Off", "LumaSync · Test picture", &brightness],
             "{over:?}"
         );
         assert_eq!(ticked(&view), [], "{over:?}");
@@ -255,7 +249,7 @@ fn a_line_pressed_while_a_picture_is_on_its_way_ends_it() {
         let picture = spawn(start(&menu.rig, SceneKind::Spiral));
         wait_until("no picture comes", || session.has_scene());
         let view = menu.open();
-        assert_eq!(says(&view)[1], "Turn Lights Off", "{over:?}");
+        assert_eq!(says(&view)[0], "Turn Lights Off", "{over:?}");
         assert_ne!(view.tooltip, "LumaSync · Test picture");
         assert_eq!(ticked(&view).contains(&Slot::Mode(1)), over == solid);
 

@@ -34,15 +34,17 @@ const PNG = {
   ...Object.fromEntries([30, 44, 71, 89, 107, 142, 150, 284, 310].map((size) => [`Square${size}x${size}Logo`, app(size)])),
   StoreLogo: app(50),
   ...Object.fromEntries(
-    ["on", "off"].flatMap((lights) => [16, 20, 24, 32].map((size) => [`tray-${lights}-${size}`, [`tray-${lights}-${size}`, size]])),
+    ["on", "off", "on-dot", "off-dot"].flatMap((sign) => [16, 20, 24, 32].map((size) => [`tray-${sign}-${size}`, [`tray-${sign}-${size}`, size]])),
   ),
   "tray-icon": ["menubar-on-22", 22],
   "tray-icon@2x": ["menubar-on-44", 44],
   "tray-icon-off": ["menubar-off-22", 22],
   "tray-icon-off@2x": ["menubar-off-44", 44],
+  "tray-icon-dot": ["menubar-on-dot-22", 22],
+  "tray-icon-dot@2x": ["menubar-on-dot-44", 44],
+  "tray-icon-off-dot": ["menubar-off-dot-22", 22],
+  "tray-icon-off-dot@2x": ["menubar-off-dot-44", 44],
 };
-/** The same picture without a PNG around it, for `Image::new`. */
-const RAW = ["tray-icon@2x", "tray-icon-off@2x"];
 
 const PNG_SIGNATURE = Buffer.from("89504e470d0a1a0a", "hex");
 
@@ -154,7 +156,6 @@ async function make() {
     "icon.ico": packIco(ICO.map((size) => picture(app(size)))),
     "icon.icns": packIcns(Object.entries(ICNS).map(([type, size]) => [type, picture(mac(size))])),
     ...Object.fromEntries(Object.entries(PNG).map(([name, use]) => [`${name}.png`, picture(use)])),
-    ...Object.fromEntries(RAW.map((name) => [`${name}.rgba`, readPng(picture(PNG[name])).rgba])),
   };
   for (const [name, data] of Object.entries(files)) writeFileSync(join(ICONS, name), data);
   const record = { from: sourceDigest(), files: Object.fromEntries(Object.entries(files).map(([name, data]) => [name, digest(data)])) };

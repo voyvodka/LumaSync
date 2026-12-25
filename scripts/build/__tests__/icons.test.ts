@@ -53,12 +53,6 @@ describe("the committed icons", () => {
       expect(alpha(0, 0) + alpha(named - 1, 0) + alpha(0, named - 1) + alpha(named - 1, named - 1)).toBe(0);
     }
   });
-
-  it("give the menu bar the same pixels raw as in the PNG", () => {
-    for (const name of ["tray-icon@2x", "tray-icon-off@2x"]) {
-      expect(icon(`${name}.rgba`).equals(readPng(icon(`${name}.png`)).rgba)).toBe(true);
-    }
-  });
 });
 
 describe("packIcns", () => {

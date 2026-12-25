@@ -11,7 +11,9 @@ import { useState, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { SettingsLayout } from "./features/settings/SettingsLayout";
 import { SECTION_PANEL_ID, TitleBar } from "./features/shell/TitleBar";
-import { useTrayIntegration, type TrayOutput } from "./features/shell/useTrayIntegration";
+import { useTrayIntegration } from "./features/shell/useTrayIntegration";
+import { lightOnScreen, useTrayPlace } from "./features/shell/useTrayPlace";
+import { useBesideIcon } from "./features/shell/useBesideIcon";
 import { useTrayFailureNotification } from "./features/shell/useTrayFailureNotification";
 import { useShellBootstrap } from "./features/shell/useShellBootstrap";
 import { openScreenCaptureSettings } from "./features/mode/captureApi";
@@ -117,6 +119,7 @@ import {
 } from "./features/shell/navigationStore";
 import { prefersReducedMotion } from "./shared/lib/motion";
 import { isModalOpen, useModalOpen } from "./shared/lib/modalOpen";
+import { isWorkUnfinished } from "./shared/lib/unfinishedWork";
 import { shallowEqual, useStoreSelector } from "./shared/lib/store";
 import { useStableHandlers } from "./shared/lib/useStableCallback";
 import {
@@ -131,7 +134,6 @@ const selectLedSetupOpen = (state: NavigationState) => state.ledSetup !== null;
 const selectNoticeView = (state: NavigationState) => currentNoticeView(state);
 const selectSaidOnView = (state: NavigationState) => saidOnView(state);
 const selectHueSwitch = (rows: readonly LightRow[] | null) => rows?.some(({ brand, on }) => brand === LIGHT_BRAND.HUE && on) ?? false;
-const TRAY_OUTPUTS: readonly TrayOutput[] = ["usb", "wled", "hue"];
 const selectUpdaterStatus = (snapshot: UpdaterSnapshot) => snapshot.state.status;
 const selectCalibration = (rows: readonly LightRow[] | null) =>
   normalizeLedCalibrationConfig(primaryStripRow(rows ?? [])?.layout ?? undefined);
@@ -182,8 +184,15 @@ function Shell() {
     switchUIMode,
     applyUiZoom,
     openIn,
+    beginVisit,
+    endVisit,
   } = useUIMode();
   const [navigation] = useState(createNavigationStore);
+  useBesideIcon({
+    holdsWork: () => isModalOpen() || navigation.get().ledSetup !== null || isWorkUnfinished(),
+    beginVisit,
+    endVisit,
+  });
   const activeSection = useStoreSelector(navigation, selectActiveSection);
   const ledSetupOpen = useStoreSelector(navigation, selectLedSetupOpen);
   const noticeView = useStoreSelector(navigation, selectNoticeView);
@@ -302,8 +311,6 @@ function Shell() {
   useHueStartConfigSync(setHueStartConfig);
   useFollowMissingHueArea();
   const missingHueArea = useMissingHueArea();
-  // One of each kind: from two lights on the tray counts them instead.
-  const trayOutputs = TRAY_OUTPUTS.filter((kind) => lights.some((light) => light.kind === kind && light.state === LIGHT_STATE.LIT));
 
   // The page is set by now. The link that asked for it goes with compact, and focus with it.
   const openFullPage = useCallback(async () => {
@@ -546,12 +553,6 @@ function Shell() {
       ? (offStrips.find(({ port }) => ports.some(({ portName }) => portName === port))?.id ?? null)
       : null;
   const hasLight = lights.length > 0;
-  // The tray's mode group greys the modes these buttons hold back.
-  useTrayIntegration({
-    status: { mode: lightingMode.kind, outputs: trayOutputs, forApp: mode.forApp },
-    lockedModes: MODE_KIND_ORDER.filter(isModeKindDisabled),
-    previewAvailable: hasLight,
-  });
   const hueReadyNotice = useHueReadyNotice({
     lights,
     leftOut: lightsOff ? null : mode.hueHeldOutReason,
@@ -665,6 +666,15 @@ function Shell() {
   // Closed to the tray, LED Setup is on no screen and draws nothing.
   useHoldPreview(ledSetupOpen && windowVisible);
   useHoldAppLights(windowVisible && currentMode === "full" && activeSection === SECTION_IDS.LIGHTS);
+  const pageOfLight = useStoreSelector(navigation, (state) => lightOnScreen(state, lights));
+  // The tray's mode group greys the modes these buttons hold back.
+  useTrayIntegration({
+    lockedModes: MODE_KIND_ORDER.filter(isModeKindDisabled),
+    previewAvailable: hasLight,
+    lights,
+    openLight: windowVisible ? pageOfLight : null,
+  });
+  useTrayPlace(navigationActions, lights);
   const noticeQueue = useShellNoticeQueue(noticeCandidates, {
     suppressed: updateModalShown || !windowVisible,
     view: noticeView,
