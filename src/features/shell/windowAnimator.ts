@@ -347,8 +347,14 @@ export async function takeFrameBack(lent: LentFrame): Promise<void> {
   const zoom = framedUiZoom();
   setBesideIcon(false);
   noteFrame(lent.mode, lent.zoom, lent.place);
-  if (zoom !== lent.zoom) await resizeToMode(lent.mode, { animate: false, zoom, fromZoom: lent.zoom });
-  else await applyModeLimits(getCurrentWindow(), lent.mode, undefined, zoom);
+  if (zoom !== lent.zoom) {
+    await resizeToMode(lent.mode, { animate: false, zoom, fromZoom: lent.zoom });
+    return;
+  }
+  const win = getCurrentWindow();
+  const [at, size, scaleFactor] = await Promise.all([win.outerPosition(), win.innerSize(), win.scaleFactor()]);
+  const frame = { x: at.x, y: at.y, width: size.width, height: size.height };
+  await applyModeLimits(win, lent.mode, await logicalWorkAreaNear(frame, scaleFactor), zoom);
 }
 
 /** The user moved the frame: it is compact's own from here on, and saved as ever. */

@@ -12,11 +12,13 @@ import { useBesideIcon } from "../useBesideIcon";
 import { useUIMode } from "../useUIMode";
 import { framedUiMode, noteFrame, persistWindowState, schedulePersistWindowState } from "../windowGeometry";
 import {
+  availableMonitorsMock,
   backend,
   innerSizeMock,
   makePersistedState,
   outerPositionMock,
   outerSizeMock,
+  scaleFactorMock,
   setMinSizeMock,
   setPositionMock,
   setSizeMock,
@@ -235,6 +237,25 @@ describe("compact beside the tray icon", () => {
     expect(page.current.onErrand).toBe(false);
     await close();
     await waitFor(() => expect(page.current).toMatchObject({ currentMode: "full", onErrand: true }));
+  });
+
+  // 1080p at 150 %: a floor above that height could never be made to fit again.
+  it("gives a full window no larger floor than its screen has room for", async () => {
+    availableMonitorsMock.mockResolvedValue([
+      {
+        position: { x: 0, y: 0 },
+        size: { width: 1920, height: 1080 },
+        workArea: { position: { x: 0, y: 0 }, size: { width: 1920, height: 1008 } },
+      },
+    ]);
+    scaleFactorMock.mockResolvedValue(1.5);
+    const page = await closedIn("full", { uiZoom: 125 });
+    noteFrame("full", 1.25);
+    await click(page);
+    setMinSizeMock.mockClear();
+
+    await close();
+    await waitFor(() => expect(setMinSizeMock.mock.lastCall?.[0]).toMatchObject({ width: 1000, height: 672 }));
   });
 
   it("fits the window it goes back to when the interface size was changed meanwhile", async () => {
