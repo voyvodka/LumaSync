@@ -359,7 +359,6 @@ struct FakeHueState {
     /// Its own writes after a stream that are still to come.
     post_streams_due: usize,
     /// Held before answering a read of every light at once.
-    bulk_read_delay: Duration,
     bulk_read_behind: Option<Gate>,
 }
 
@@ -447,12 +446,7 @@ impl FakeHue {
     }
 
     /// From now on, a read of every light at once (the restore's watch) is
-    /// answered only after `delay`.
-    pub(crate) fn answer_bulk_light_reads_after(&self, delay: Duration) {
-        self.state.lock().unwrap().bulk_read_delay = delay;
-    }
-
-    /// The same until `gate` opens.
+    /// answered only once `gate` opens.
     pub(crate) fn answer_bulk_light_reads_behind(&self, gate: &Gate) {
         self.state.lock().unwrap().bulk_read_behind = Some(gate.clone());
     }
@@ -574,7 +568,6 @@ fn route(
         })),
         ("GET", "light") if id.is_empty() => {
             let held = state.lock().unwrap();
-            let delay = held.bulk_read_delay;
             let behind = held.bulk_read_behind.clone();
             let mut all: Vec<(String, Value)> = held
                 .lights
@@ -595,7 +588,7 @@ fn route(
                     light
                 })
                 .collect();
-            Reply::json(200, json!({ "errors": [], "data": all })).after(delay)
+            Reply::json(200, json!({ "errors": [], "data": all }))
         }
         ("GET", "light") => match state.lock().unwrap().lights.get(id) {
             Some(light) => data(light.clone()),

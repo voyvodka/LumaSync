@@ -16,6 +16,7 @@ use super::http_fallback::{
     LightPutOutcome, LightPutSink, LightState, RequestPacer, HUE_HTTP_FALLBACK_MAX_INTERVAL_MS,
 };
 use crate::commands::led_output::EncoderPlan;
+use crate::test_wait::wait_until;
 
 fn put_one_light(bridge: &TestBridge) -> LightPutOutcome {
     put_light(bridge, "light-1")
@@ -133,10 +134,7 @@ fn a_dark_colour_is_dim_and_black_is_off() {
     let put = |color: HueRgb, brightness: f32| {
         let before = bridge.requests().len();
         tx.try_send_channels(vec![color], brightness, HueMotion::Snap);
-        let deadline = Instant::now() + LOAD_TEST_DEADLINE;
-        while bridge.requests().len() == before && Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(2));
-        }
+        wait_until("a PUT arrives", || bridge.requests().len() > before);
         bridge.requests().last().unwrap().json()
     };
     let off = serde_json::json!({ "on": { "on": false } });
@@ -236,25 +234,21 @@ fn channel_with_lights(channel_id: u8, light_ids: &[&str]) -> HueAreaChannel {
     }
 }
 
-/// Assert no sliding one-second window holds more than `budget` sends.
-fn assert_within_budget(timestamps: &[Instant], budget: usize) {
-    for (index, start) in timestamps.iter().enumerate() {
-        let window_end = *start + Duration::from_secs(1);
-        let count = timestamps[index..]
-            .iter()
-            .take_while(|at| **at < window_end)
-            .count();
+/// No request came ahead of its slot at `budget` a second. Counted from before the first: a busy
+/// machine notes a request late, and one noted late looks closer to the next than it was.
+fn assert_within_budget(started: Instant, timestamps: &[Instant], budget: u32) {
+    for (slot, at) in timestamps.iter().enumerate() {
+        let due = Duration::from_secs(1) / budget * slot as u32;
+        let came = at.duration_since(started);
         assert!(
-            count <= budget,
-            "window starting at index {index} held {count} requests, budget is {budget}"
+            came >= due,
+            "request {slot} came {came:?} after the start, and its slot is {due:?} after it"
         );
     }
 }
 
-/// Safety net for [`run_loop_under_load`], not a measurement window: it
-/// only decides how long a starved host is allowed to take before the
-/// test gives up and reports what it actually observed.
-const LOAD_TEST_DEADLINE: Duration = Duration::from_secs(10);
+/// How often a feeder that nobody stops offers a colour. It only ends a loop that sends nothing.
+const MOST_FEEDS: usize = 5_000;
 
 /// Drive the loop with a firehose of updates until `enough` says the sink
 /// has seen what the caller needs, then drop the sender so the loop exits.
@@ -264,24 +258,26 @@ const LOAD_TEST_DEADLINE: Duration = Duration::from_secs(10);
 /// granularity. Windows rounds both `thread::sleep` and the loop's
 /// `recv_timeout` up to the ~15.6 ms system tick, so the same code that
 /// lands sixteen requests locally lands three on the CI runner and the
-/// lower bound fails for a reason the test was never about. Upper bounds
-/// (the budget, the minimum gap) stay honest under any slowdown; lower
-/// bounds have to wait for the work rather than time-box it.
+/// lower bound fails for a reason the test was never about. So it waits for
+/// the work rather than time-boxing it. Returns a moment before the first send.
 fn run_loop_under_load(
     channels: &[HueAreaChannel],
     budget: u32,
     sink: &RecordingSink,
     enough: impl Fn(&RecordingSink) -> bool + Send,
-) {
+) -> Instant {
     let slots = flatten_light_slots(channels);
     let channel_count = channels.len();
     let (tx, rx) = HueColorSender::with_mailbox(channel_count);
+    let started = Instant::now();
 
     thread::scope(|scope| {
         scope.spawn(move || {
-            let deadline = Instant::now() + LOAD_TEST_DEADLINE;
             let mut tick: u8 = 0;
-            while Instant::now() < deadline && !enough(sink) {
+            for _ in 0..MOST_FEEDS {
+                if enough(sink) {
+                    break;
+                }
                 tick = tick.wrapping_add(7);
                 let level = f32::from(tick) / 255.0;
                 tx.try_send_channels(vec![[level; 3]; channel_count], 1.0, HueMotion::Snap);
@@ -293,6 +289,7 @@ fn run_loop_under_load(
         let mut pacer = RequestPacer::new(budget);
         run_http_fallback_loop(sink, &slots, &rx, &mut pacer);
     });
+    started
 }
 
 /// The pre-fix loop issued one PUT per light per iteration at 20 Hz —
@@ -312,7 +309,7 @@ fn http_fallback_never_exceeds_the_request_budget_in_any_one_second_window() {
     let sink = RecordingSink::default();
     // Twelve requests at a ten-per-second ceiling means the window the
     // budget is checked over spans more than a second either way.
-    run_loop_under_load(&channels, budget, &sink, |s| s.timestamps().len() >= 12);
+    let started = run_loop_under_load(&channels, budget, &sink, |s| s.timestamps().len() >= 12);
 
     let timestamps = sink.timestamps();
     assert!(
@@ -320,7 +317,7 @@ fn http_fallback_never_exceeds_the_request_budget_in_any_one_second_window() {
         "expected the loop to keep sending, got {} requests",
         timestamps.len()
     );
-    assert_within_budget(&timestamps, budget as usize);
+    assert_within_budget(started, &timestamps, budget);
 }
 
 /// Round-robin, not lowest-index-first: with a permanent firehose every
@@ -402,7 +399,7 @@ fn pacer_does_not_burst_to_catch_up_after_an_overrunning_request() {
     };
     // Five requests give four consecutive gaps to inspect, which is more
     // than enough for a catch-up burst to show up in one of them.
-    run_loop_under_load(&channels, 20, &sink, |s| s.timestamps().len() >= 5);
+    let started = run_loop_under_load(&channels, 20, &sink, |s| s.timestamps().len() >= 5);
 
     let timestamps = sink.timestamps();
     assert!(
@@ -410,13 +407,35 @@ fn pacer_does_not_burst_to_catch_up_after_an_overrunning_request() {
         "expected the loop to keep sending, got {} requests",
         timestamps.len()
     );
-    assert_within_budget(&timestamps, 20);
+    assert_within_budget(started, &timestamps, 20);
     for pair in timestamps.windows(2) {
         let gap = pair[1].saturating_duration_since(pair[0]);
         assert!(
             gap >= Duration::from_millis(110),
             "catch-up burst detected: {gap:?} between consecutive requests"
         );
+    }
+}
+
+/// On a clock of its own, where a request that overran its slot by most of a second is followed by
+/// others at once: the budget holds over every second, that one's included.
+#[test]
+fn no_second_holds_more_than_the_budget_after_an_overrun() {
+    let mut pacer = RequestPacer::new(10);
+    let mut now = Instant::now();
+    let mut sent = Vec::new();
+    for n in 0..40 {
+        now += pacer.time_until_slot(now);
+        if n == 5 {
+            now += Duration::from_millis(900);
+        }
+        pacer.consume(now);
+        sent.push(now);
+    }
+    for start in &sent {
+        let second = *start..*start + Duration::from_secs(1);
+        let held = sent.iter().filter(|at| second.contains(*at)).count();
+        assert!(held <= 10, "{held} requests in one second");
     }
 }
 
@@ -446,8 +465,10 @@ fn one_colour_over(script: Vec<LightPutOutcome>, puts: usize) -> Vec<String> {
     thread::scope(|scope| {
         let sink = &sink;
         scope.spawn(move || {
-            let deadline = Instant::now() + LOAD_TEST_DEADLINE;
-            while sink.put.lock().unwrap().len() < puts && Instant::now() < deadline {
+            for _ in 0..MOST_FEEDS {
+                if sink.put.lock().unwrap().len() >= puts {
+                    break;
+                }
                 thread::sleep(Duration::from_millis(2));
             }
             drop(tx);
@@ -541,23 +562,22 @@ fn http_fallback_slows_down_when_the_bridge_throttles() {
         ..RecordingSink::default()
     };
     let budget = 100;
-    // The gap under inspection is between requests 5 and 6, so six is the
-    // smallest run that can carry the assertion.
-    run_loop_under_load(&channels, budget, &sink, |s| s.timestamps().len() >= 6);
+    // The widest gap is between requests 5 and 6, so six is the smallest run
+    // that can carry the assertion.
+    let started = run_loop_under_load(&channels, budget, &sink, |s| s.timestamps().len() >= 6);
 
     let timestamps = sink.timestamps();
     assert!(timestamps.len() >= 6, "got {} requests", timestamps.len());
 
     let floor = RequestPacer::new(budget).floor;
-    let late_gap = timestamps[5].saturating_duration_since(timestamps[4]);
-    // 4 throttles double the interval 4 times: floor * 2^4. Require half
-    // of that — comfortably above floor-only scheduler noise, comfortably
-    // below the fully-widened interval.
-    let expected_widened = floor * (1u32 << throttle_count);
-    let min_widened_gap = expected_widened / 2;
+    let sixth = timestamps[5].duration_since(started);
+    // 4 throttles double the interval 4 times, so its last wait alone is
+    // floor * 2^4. Five waits at the floor are a third of that. Read from
+    // before the first request, which no delay can shorten.
+    let widened = floor * (1u32 << throttle_count);
     assert!(
-        late_gap >= min_widened_gap,
-        "interval did not widen under throttling: expected at least {min_widened_gap:?} \
-         (half of floor {floor:?} * 2^{throttle_count}), got {late_gap:?}"
+        sixth >= widened,
+        "interval did not widen under throttling: request 6 came after {sixth:?}, and the \
+         last wait before it is {widened:?} (floor {floor:?} * 2^{throttle_count})"
     );
 }
