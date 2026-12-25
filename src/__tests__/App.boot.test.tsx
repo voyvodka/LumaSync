@@ -78,7 +78,7 @@ describe("App boot", () => {
       expect(screen.getByTestId("active-mode")).toHaveTextContent("off");
     });
 
-    // The wait is the Hue chip's "Waiting" and its sentence; only giving up raises a notice.
+    // The wait is Hue's own word, "Waiting"; only giving up raises a notice.
     it("raises no notice while it waits for a bridge that still holds the last session", async () => {
       loadShellStateMock.mockResolvedValue({ lastSection: "general", uiMode: "full", ledCalibration: CALIBRATION });
       render(<App />);

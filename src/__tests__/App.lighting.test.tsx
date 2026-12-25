@@ -176,7 +176,7 @@ describe("App lighting", () => {
     });
   });
 
-  describe("the Hue chip reads the snapshot and the stream's health", () => {
+  describe("Hue's word reads the snapshot and the stream's health", () => {
     it("calls a driven, running stream streaming", async () => {
       loadShellStateMock.mockResolvedValue({ lastSection: "general", ...PAIRED, lastOutputTargets: ["hue"] });
       setHealth(hueStream("Running"));
@@ -225,7 +225,7 @@ describe("App lighting", () => {
       expect(choices()).toEqual([{ origin: "boot" }]);
     });
 
-    it("shows Hue held out of a running mode on the chip", async () => {
+    it("shows Hue held out of a running mode in its word", async () => {
       loadShellStateMock.mockResolvedValue({
         lastSection: "general",
         uiMode: "full",

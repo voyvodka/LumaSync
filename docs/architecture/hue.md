@@ -353,7 +353,7 @@ What it reads, and when:
   only, which is what flushes a colour the tray queued while the stream was starting.
 - **One probe at launch, whatever is visible.** The task's first pass may run the bridge probe
   with no window visible (`Inner::launch_probe`), so an app started into the tray has a bridge
-  verdict — the status chip, the tray's status line and the notices read it — before anything is
+  verdict — the light's word, the tray's status line and the notices read it — before anything is
   shown. It used to have none until the window first appeared. The first pass spends it whether or
   not it probed: nothing configured, or a stream already live, and there is no hidden probe later
   either, not even after a pairing saved while hidden. After it the visible-only cadence holds as
@@ -385,11 +385,11 @@ What it reads, and when:
 - **A live stream is proof enough on its own**, so the credential probe stops while one runs and is
   re-armed the moment it ends, and a live stream on the watched area feeds the area slice from its
   own readiness check instead of a second read.
-- **The 5 s live-stream check is load-bearing beyond the chip.** Its answer goes through
+- **The 5 s live-stream check is load-bearing beyond the light's word.** Its answer goes through
   `status_refresh_with_evidence`, which moves the runtime to `Reconnecting` on a transport fault,
   to `Failed` on a refused key, and counts a transient fault against the reconnect budget. Changing
-  the cadence changes how fast a flaky bridge exhausts that budget; 5 s is the App chip cadence it
-  replaced. A sender's death spends one slot, whoever sees it first: the 1 s dead-sender probe
+  the cadence changes how fast a flaky bridge exhausts that budget; 5 s is the cadence of the App
+  poll it replaced. A sender's death spends one slot, whoever sees it first: the 1 s dead-sender probe
   leaves a death the reconnect monitor has claimed to the monitor, and the monitor does not count
   one the probe already counted. Both used to count it, so the budget of three allowed one restart
   instead of two.

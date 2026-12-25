@@ -30,7 +30,7 @@ export interface RuntimeTelemetrySnapshot {
 /** `strained`: the link limits the effect or frames start to be overwritten; `behind`: most are. */
 export type PipelineHealth = "ok" | "strained" | "behind";
 
-const DEFAULT_POLL_INTERVAL_MS = 1000;
+const POLL_INTERVAL_MS = 1000;
 
 const INITIAL_SNAPSHOT: RuntimeTelemetrySnapshot = {
   fps: null,
@@ -65,29 +65,16 @@ function healthOf(queueHealth: FullTelemetrySnapshot["usb"]["queueHealth"], link
 /**
  * The readouts' projection of the shared telemetry loop in
  * `../telemetrySource` (cadence, visibility pausing and the in-flight guard
- * all live there). With `enabled === false` the hook holds `INITIAL_SNAPSHOT`
- * and contributes no polling — flipping it back re-subscribes.
+ * all live there). It polls while it is mounted.
  */
-export function useRuntimeTelemetry(
-  pollIntervalMs: number = DEFAULT_POLL_INTERVAL_MS,
-  enabled: boolean = true,
-): RuntimeTelemetrySnapshot {
+export function useRuntimeTelemetry(): RuntimeTelemetrySnapshot {
   const [snapshot, setSnapshot] = useState<RuntimeTelemetrySnapshot>(INITIAL_SNAPSHOT);
   const lastRef = useRef<RuntimeTelemetrySnapshot>(INITIAL_SNAPSHOT);
 
   useEffect(() => {
-    if (!enabled) {
-      // Reset to the inactive placeholder so consumers that read the
-      // snapshot after a mode-off transition do not keep stale FPS values
-      // on screen.
-      lastRef.current = INITIAL_SNAPSHOT;
-      setSnapshot(INITIAL_SNAPSHOT);
-      return;
-    }
-
-    return subscribeTelemetry(pollIntervalMs, (next) => {
+    return subscribeTelemetry(POLL_INTERVAL_MS, (next) => {
       // A failed tick keeps the previous snapshot on screen rather than
-      // flickering the pill to zero.
+      // flickering the readout to zero.
       if (!next.snapshot) return;
       const projected = projectSnapshot(next.snapshot);
       const prev = lastRef.current;
@@ -101,7 +88,7 @@ export function useRuntimeTelemetry(
       lastRef.current = projected;
       setSnapshot(projected);
     });
-  }, [pollIntervalMs, enabled]);
+  }, []);
 
   return snapshot;
 }
