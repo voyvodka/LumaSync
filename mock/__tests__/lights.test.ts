@@ -193,6 +193,7 @@ describe("the lights of a world", () => {
     const none = await choose({ shelf: false });
     expect(none.status.code).toBe("OUTPUTS_APPLIED");
     expect(none.snapshot).toMatchObject({ active: false, lightsOn: 0, lightsLit: 0 });
+    expect(getWorld().shellState.lightingMode).toMatchObject({ kind: "off" });
     expect(getWorld().shellState.lastOutputTargets).toEqual([]);
     expect((await choose(undefined, "solid")).status.code).toBe("OUTPUTS_NO_LIGHTS");
     expect((await choose({ desk: true }, "solid")).snapshot).toMatchObject({ active: true, lightsLit: 1 });

@@ -788,6 +788,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             intent.persist_mode = false;
             intent.switch_off = false;
         });
+        self.save_lights_out(intent);
         self.carried = true;
         self.commit().await;
         Ok(Ending::Applied)
@@ -958,11 +959,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                     .refuse(&attempt, running_after, "HUE_NOT_READY".to_string())
                     .await;
             }
-            let none_is_on =
-                intent.persist_mode && intent.targets.is_empty() && intent.missing.is_empty();
             let ended = self.end_mode(running, hue_ran_before).await?;
+            self.save_lights_out(intent);
             return Ok(match ended {
-                Ending::Applied if none_is_on => Ending::NoLights,
+                Ending::Applied if intent.persist_mode && intent.has_no_light() => Ending::NoLights,
                 ended => ended,
             });
         }
@@ -1395,6 +1395,25 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         self.held_out = Some(None);
         self.commit().await;
         Ok(Ending::Applied)
+    }
+
+    /// The user switched the last light off, which ends the mode for the next launch too, or that one lit by
+    /// itself what every window calls off. Only the kind is written, since what else is saved of the mode is
+    /// the user's already. For a user who is away, or an app the lights are off for, the mode ends with its return.
+    fn save_lights_out(&self, intent: &LightingIntent) {
+        let outputs = &self.state.outputs;
+        let off_for_an_app = outputs.holds_app_light() && intent.kind == LightingModeKind::Off;
+        let ends_later = off_for_an_app || locked(&outputs.away).is_some();
+        if !intent.has_no_light() || self.kind.is_boot() || ends_later {
+            return;
+        }
+        if intent.kind != LightingModeKind::Off {
+            let level = self.state.tuning.stored().level;
+            self.state
+                .tuning
+                .rest_at(level.map(|level| (intent.kind, level)));
+        }
+        persist_lights_out(self.app);
     }
 
     /// Level-triggered release: a Hue stream the running mode does not use is

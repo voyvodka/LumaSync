@@ -336,6 +336,11 @@ impl LightingIntent {
         self.kind == LightingModeKind::Off && self.switch_off
     }
 
+    /// Every light is switched off: none is selected, and none is only missing.
+    fn has_no_light(&self) -> bool {
+        self.targets.is_empty() && self.missing.is_empty()
+    }
+
     fn with_usb(&self) -> Self {
         let mut intent = self.clone();
         intent.targets.insert(OutputTarget::Usb);
@@ -944,7 +949,8 @@ impl OutputsState {
                 intent.bring(hue);
                 intent.launching = true;
             }
-            return intent.launching.then_some(PutOut {
+            // With the last light off there is nothing to bring it up on: the choice ends it.
+            return (intent.launching && !intent.has_no_light()).then_some(PutOut {
                 kind: intent.kind,
                 launching: true,
             });
@@ -1719,6 +1725,27 @@ fn persist_mode<R: Runtime>(app: &AppHandle<R>, kind: &LightingModeKind, stored:
     }
     if let Err(error) = shell_state::patch_from_rust(app, set) {
         warn!("[outputs] could not save lightingMode: {error}");
+    }
+}
+
+/// Writes Off as the kind of `lightingMode` and leaves the rest of it as it is.
+fn persist_lights_out<R: Runtime>(app: &AppHandle<R>) {
+    let off = json!(LightingModeKind::Off);
+    let written = shell_state::update_from_rust(app, |state| {
+        let mode = state.get_mut("lightingMode").and_then(Value::as_object_mut);
+        let Some(kind) = mode.and_then(|mode| mode.get_mut("kind")) else {
+            return false;
+        };
+        if *kind == off {
+            return false;
+        }
+        let lit = std::mem::replace(kind, off);
+        // A file from before the key says it with the kind alone.
+        state.entry("lastLitKind").or_insert(lit);
+        true
+    });
+    if let Err(error) = written {
+        warn!("[outputs] could not save that the lights are off: {error}");
     }
 }
 

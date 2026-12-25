@@ -405,6 +405,12 @@ export const lightingRuntimeHandlers = {
         if (ended) stopLightingMode();
         stopHueIfStreaming();
         outcome.modeEnded = ended;
+        if (choice) {
+          // `save_lights_out`: the last light off is an Off for the next launch too.
+          restsAt = sceneLevel === null ? null : { kind, level: sceneLevel };
+          const saved = (getWorld().shellState as ShellState).lightingMode;
+          if (saved) patchShellStateAsRust({ lightingMode: { ...saved, kind: "off" } });
+        }
         return reply(request.mode ? "OUTPUTS_NO_LIGHTS" : "OUTPUTS_APPLIED", outcome, null, answers);
       }
       if (run.includes("hue") && !getWorld().hue.streaming) {

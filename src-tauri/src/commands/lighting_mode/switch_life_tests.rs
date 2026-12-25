@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use serialport::{SerialPortInfo, SerialPortType, UsbPortInfo};
 use tauri::async_runtime::{block_on, spawn};
+use tauri::ipc::Channel;
 use tauri::Manager;
 
 use super::app_light_life_tests::{
@@ -24,6 +25,7 @@ use super::outputs::{apply_outputs_with, note_hue_reachable, ApplyOutputsRequest
 use super::picture_press_tests::{start, wait_for_rest, with_preview};
 use super::snapshot::OutputTarget;
 use super::test_support::{calibration, Rig, RigSetup};
+use super::tuning::ScenePlay;
 use super::{LightingModeConfig, LightingModeKind};
 use crate::app_light::saved::AppLight;
 use crate::commands::device_connection::{
@@ -34,7 +36,8 @@ use crate::commands::led_output::{LedOutputBridge, LedOutputError, LedPacketSend
 use crate::commands::lighting_mode::outputs::ConnectedBy;
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::local_reconnect::LocalReconnect;
-use crate::commands::preview::SceneKind;
+use crate::commands::preview::feed::refresh;
+use crate::commands::preview::{PreviewSessionState, SceneKind};
 use crate::commands::shell_state::ShellStateStore;
 
 const A: &str = "COM-A";
@@ -547,6 +550,13 @@ fn holds(
         &json!(to.targets()),
         &mut wrong,
     );
+    // The next launch goes by it: with the last light the user switched the lights off.
+    let next = if to.none() {
+        LightingModeKind::Off
+    } else {
+        kind
+    };
+    tell_apart("saved.mode", &is["saved"]["mode"], &json!(next), &mut wrong);
     for (port, on) in [(A, to.a), (B, to.b)] {
         if !on && world.ports.held(port) {
             wrong.push(format!("  {port} is off and still held open"));
@@ -621,6 +631,54 @@ fn a_press_over_a_picture_a_test_or_an_apps_light_leaves_the_mode_under_it() {
 #[test]
 fn a_press_for_a_user_who_is_away_shows_at_the_return() {
     hold(&[While::Away], |_| true);
+}
+
+/// Switched off with its last light and turned on again, the night light came back at the user's brightness.
+#[test]
+fn the_last_light_switched_off_rests_the_scene_as_an_off_does() {
+    let world = before(
+        on(true, false, false),
+        While::Mode(LightingModeKind::Ambilight),
+    );
+    let night = ScenePlay { level: Some(0.12) };
+    let mode = Some(solid(255, 0.12));
+    world.send(request(mode, None, LightingOrigin::User, Some(night)));
+    world.press(&[("a", false)]);
+    let saved = |key: &str| world.rig.saved("lightingMode").unwrap()[key].clone();
+    assert_eq!(saved("kind"), json!("off"));
+    assert_eq!(world.rig.saved("lastLitKind"), Some(json!("solid")));
+
+    world.press(&[("a", true)]);
+    world.rest();
+    assert_eq!(world.rig.running().kind, LightingModeKind::Off);
+    world.choose(plain(LightingModeKind::Solid));
+    assert_eq!(world.rig.running().level, Some(0.12));
+}
+
+// ---------------------------------------------------------------------------
+// The preview
+// ---------------------------------------------------------------------------
+
+/// The band around the screen went away with the strip, and with every light off nothing was drawn.
+#[test]
+fn a_strip_that_is_off_keeps_its_band_in_the_preview() {
+    for to in [on(false, false, false), on(false, false, true)] {
+        let world = before(
+            on(true, false, to.hue),
+            While::Mode(LightingModeKind::Ambilight),
+        );
+        let preview = world.rig.app.state::<PreviewSessionState>();
+        preview.subscribe_for_test("led-twin-overlay-1", Channel::new(|_| Ok(())));
+        let band = || {
+            refresh(&world.rig.handle());
+            let layout = preview.twin_layout_for_test().unwrap();
+            layout.leds.map(|leds| leds.total_leds)
+        };
+        assert_eq!(band(), Some(59), "while it is on");
+        world.press(&[("a", false)]);
+        world.rest();
+        assert_eq!(band(), Some(59), "{to:?}");
+    }
 }
 
 // ---------------------------------------------------------------------------
