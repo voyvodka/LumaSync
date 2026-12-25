@@ -3,6 +3,7 @@
 //! never waits for them.
 
 use std::future::Future;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tauri::async_runtime::{block_on, spawn, JoinHandle};
@@ -17,8 +18,10 @@ use super::outputs::{
     apply_outputs_with, release_hue_with, rerun_tray_lighting, restart_hue_with,
     ApplyOutputsRequest, ApplyOutputsResult, LightingOrigin, TrayLighting,
 };
+use super::preview_scene::SceneStartProbe;
+use super::snapshot::OutputTarget;
 use super::test_support::{Rig, RigSetup};
-use super::{LightingModeConfig, LightingModeKind};
+use super::{LightingModeConfig, LightingModeKind, LightingRuntimeState};
 use crate::commands::displays::{
     CaptureDisplayState, CaptureDisplayStatus, DisplayInfoPayload, DisplaySnapshot, TestDisplays,
 };
@@ -693,6 +696,56 @@ fn an_output_switched_under_a_picture_over_off_leaves_the_strip_dark() {
         assert_eq!(rig.running().kind, LightingModeKind::Off);
         assert!(strip_is_dark(&rig), "it holds the picture's last frame");
     }
+}
+
+/// The strip is turned off in the very turn that moves the picture to Hue as well, after that start has
+/// asked whether it is still wanted: the picture goes on to Hue alone, and what it lit before stayed lit.
+#[test]
+fn a_strip_the_picture_moves_away_from_goes_dark() {
+    let rig = previewing_with_hue_to_open();
+    let (app, state) = (rig.handle(), rig.app.handle().clone());
+    let switched = Arc::new(Mutex::new(None));
+    let chosen = Arc::clone(&switched);
+    rig.app.manage(SceneStartProbe(Box::new(move |plays| {
+        if !plays || chosen.lock().unwrap().is_some() {
+            return;
+        }
+        let app = app.clone();
+        let hue = outputs_request(&["hue"]);
+        let choice = spawn(async move { apply_outputs_with(&app, hue).await });
+        chosen.lock().unwrap().replace(choice);
+        let runtime = state.state::<LightingRuntimeState>();
+        wait_until("the choice arrived", || {
+            runtime.outputs.intent().targets == [OutputTarget::Hue].into()
+        });
+    })));
+
+    block_on(start(&rig, SceneKind::Spiral)).unwrap();
+
+    let choice = switched.lock().unwrap().take().expect("Hue joined");
+    block_on(choice).unwrap().unwrap();
+    assert_all_given_back(&rig);
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+    assert!(strip_is_dark(&rig), "it holds the picture's last frame");
+}
+
+/// Its next start had stopped what lit the strip before it failed.
+#[test]
+fn a_picture_that_cannot_go_on_leaves_the_strip_dark() {
+    let rig = previewing();
+    choose(&rig, LightingModeKind::Off, &["usb"]);
+    play(&rig, SceneKind::Spiral);
+    wait_until("the strip is lit", || {
+        !rig.log.packets().is_empty() && !strip_is_dark(&rig)
+    });
+    rig.fail_capture(Some("AMBILIGHT_CAPTURE_PERMISSION_DENIED"));
+
+    // It measures on a worker of its own, so the first one's goes.
+    let next = block_on(start(&rig, SceneKind::Latency)).unwrap();
+
+    assert_eq!(next.status.code, "PREVIEW_SCENE_CAPTURE_DENIED");
+    assert_all_given_back(&rig);
+    assert!(strip_is_dark(&rig), "it holds the picture's last frame");
 }
 
 #[test]
