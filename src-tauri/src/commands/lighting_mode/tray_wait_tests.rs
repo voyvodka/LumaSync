@@ -586,15 +586,22 @@ fn a_launch_nobody_pressed_anything_for_ends_its_waits_as_quietly_as_ever() {
 
 #[test]
 fn a_scene_that_still_waits_is_not_told() {
+    let _watchdog = Watchdog::arm(
+        "a_scene_that_still_waits_is_not_told",
+        Duration::from_secs(20),
+    );
     let rig = at_login(saved_ambilight(), &["hue"]);
     rig.hue.rescript_starts(&[(GATE, Some(TAKEN)); 4]);
-    rig.hue.script_probes(&[HueAreaVerdict::Busy; 4]);
+    rig.hue.script_probes(&[HueAreaVerdict::Busy]);
+    // The second look is never answered: the paused clock runs on while a turn waits for another thread, and
+    // the whole wait could be over by the time it is read.
+    rig.hue.hold_probes().add_permits(1);
     let handle = rig.handle();
     paused(async {
         for request in [night_from_the_tray(), boot()] {
             apply_outputs_with(&handle, request).await.unwrap();
         }
-        while rig.hue.probes_made() == 0 {
+        while snapshot(&rig).boot_hue_retry.is_none() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     });
