@@ -348,6 +348,8 @@ fn the_preview_line_does_what_its_tick_said() {
 #[cfg(target_os = "windows")]
 mod native {
 
+    use std::time::Duration;
+
     use serde_json::{json, Value};
     use tauri::async_runtime::block_on;
     use tauri::menu::MenuItemKind;
@@ -370,6 +372,7 @@ mod native {
     use crate::commands::shell_state::ShellStateStore;
     use crate::ipc_tests::{invoke, main_webview, mock_app};
     use crate::lights::wire::{LightRow, LightState};
+    use crate::test_wait::wait_until as until;
 
     fn with_tray(saved: Value) -> App<MockRuntime> {
         let app = mock_app(tauri::generate_handler![
@@ -724,17 +727,13 @@ mod native {
     /// The tray has the list as it is, once the lights are at rest.
     fn settled(rig: &Rig) {
         let app = rig.handle();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
+        until("the tray has the list", || {
             let now = crate::lights::list::snapshot(&app).lights;
             let idle = rig.state().snapshot.read().phase == LightingPhase::Idle;
             let tray = app.state::<Tray<MockRuntime>>();
-            if idle && tray.desk().facts.lights.as_ref() == Some(&now) {
-                return;
-            }
-            assert!(Instant::now() < deadline, "the tray lags behind the list");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+            let has_it = tray.desk().facts.lights.as_ref() == Some(&now);
+            idle && has_it
+        });
     }
 
     /// (line, tooltip, message) that long from now.
@@ -810,14 +809,6 @@ mod native {
 
     fn lock(rig: &Rig, locked: bool) {
         crate::away::note(&rig.handle(), crate::away::Reason::Locked, locked);
-    }
-
-    fn until(what: &str, is_so: impl Fn() -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !is_so() {
-            assert!(Instant::now() < deadline, "never: {what}");
-            std::thread::sleep(Duration::from_millis(5));
-        }
     }
 
     /// The lights are dark for want of the strip then, and not because anybody turned them off.
