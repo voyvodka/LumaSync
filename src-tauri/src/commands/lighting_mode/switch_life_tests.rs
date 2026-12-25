@@ -897,6 +897,12 @@ fn a_hue_whose_stop_did_not_confirm_is_stopped_by_the_next_press() {
     let shows = || state.snapshot.read().active_targets;
     assert_eq!(shows(), [OutputTarget::Usb, OutputTarget::Hue]);
 
+    // A press on another light does not wait for a bridge that may be gone.
+    let stops = world.rig.hue.stops_entered();
+    world.press(&[("b", true)]);
+    world.rest();
+    assert_eq!(world.rig.hue.stops_entered(), stops);
+
     assert_eq!(world.press(&[("hue", false)]), "OUTPUTS_APPLIED");
     assert_eq!(shows(), [OutputTarget::Usb]);
     assert!(world.ports.lit(A) && !world.rig.hue.streaming());

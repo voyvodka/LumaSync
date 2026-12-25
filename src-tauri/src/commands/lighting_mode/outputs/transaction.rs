@@ -11,7 +11,11 @@ pub(super) enum TxKind {
     Choice(LightingOrigin),
     /// A choice that switches lights and names no mode. A strip that is not there yet is no news of it: the
     /// light's own state says so, and it joins once it connects.
-    Lights(LightingOrigin),
+    Lights {
+        origin: LightingOrigin,
+        /// Hue is among them, and goes off.
+        hue_off: bool,
+    },
     Boot,
     /// The boot restore's one retry once a held area frees.
     BootRetry,
@@ -118,7 +122,10 @@ impl TxKind {
 
     /// Someone pressed something and reads the answer.
     fn is_a_press(&self) -> bool {
-        matches!(self, Self::Choice(_) | Self::Lights(_) | Self::HueRestart)
+        matches!(
+            self,
+            Self::Choice(_) | Self::Lights { .. } | Self::HueRestart
+        )
     }
 
     fn release_trigger(&self) -> Option<HueRuntimeTriggerSource> {
@@ -834,7 +841,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         let restarting = self.kind == TxKind::HueRestart;
         // Nor is it an app's: it stays selected, and joins once it connects.
         let for_an_app = matches!(self.kind, TxKind::AppLight | TxKind::AppLightOver);
-        let switching = matches!(self.kind, TxKind::Lights(_));
+        let switching = matches!(self.kind, TxKind::Lights { .. });
         let returns = self.kind.returns_until(&self.state.outputs).is_some();
         let want_usb = usb_selected
             && (usb_present
@@ -1397,8 +1404,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         let needed = running_targets(running_after).contains(&OutputTarget::Hue);
         let releasing = self.kind.release_trigger();
         // A stop the bridge did not confirm left no owner, and the press that asks for it once more would
-        // find nothing of its own to stop.
-        let owed = self.kind.is_a_press() && self.state.outputs.hue_stop_unconfirmed();
+        // find nothing of its own to stop. One this turn made itself was asked for just now.
+        let owed = matches!(self.kind, TxKind::Lights { hue_off: true, .. })
+            && self.state.outputs.hue_stop_unconfirmed()
+            && !self.outcome.stop_failed.contains(&OutputTarget::Hue);
         if needed || !(self.hue_live() || self.driver.runtime_active() || owed) {
             return;
         }
@@ -1591,7 +1600,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             let lit = self.state.snapshot.read().mode.kind != LightingModeKind::Off;
             let answers = match self.kind {
                 TxKind::Choice(_) if left_to_the_launch => None,
-                TxKind::Choice(origin) | TxKind::Lights(origin) => Some(origin),
+                TxKind::Choice(origin) | TxKind::Lights { origin, .. } => Some(origin),
                 TxKind::Boot if !self.wait_set => self.carries,
                 TxKind::BootRetry | TxKind::BootSinkRetry { returning: None } if !lit => {
                     match self.state.outputs.take_left_choice(ticket) {
@@ -1858,8 +1867,13 @@ async fn apply_outputs_saving<R: Runtime>(
         LightingOrigin::Boot => TxKind::Boot,
         _ if carries_on.is_some_and(|waits| waits.launching) => TxKind::Boot,
         _ if carries_on.is_some() => TxKind::Away { resume: true },
-        origin if request.lights.is_some() && request.mode.is_none() => TxKind::Lights(origin),
-        origin => TxKind::Choice(origin),
+        origin => match &request.lights {
+            Some(lights) if request.mode.is_none() => TxKind::Lights {
+                origin,
+                hue_off: lights.hue == Some(false),
+            },
+            _ => TxKind::Choice(origin),
+        },
     };
     let app_response = taken.as_ref().map(|taken| taken.response_shown);
     let running = match taken {
@@ -2023,7 +2037,7 @@ async fn apply_outputs_saving<R: Runtime>(
                 && hue_driver_for(app).output_live().current().is_some();
             on_hue || usb_available(app)
         };
-        let joins = matches!(kind, TxKind::Lights(_)) && has_a_light();
+        let joins = matches!(kind, TxKind::Lights { .. }) && has_a_light();
         if runs && !joins && carries_on.is_none() {
             wait_for_strips(app, ticket, connected).await;
         }
