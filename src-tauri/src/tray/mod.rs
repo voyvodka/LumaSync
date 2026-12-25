@@ -337,9 +337,10 @@ fn first_facts(saved: Option<&PersistedShellState>) -> TrayFacts {
 /// Builds the icon and its menu. After the settings and the lighting runtime are managed.
 pub(crate) fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let tray = Tray::build(app)?;
+    let tooltip = tray.desk().drawn.tooltip.clone();
     let icon = with_icon(TrayIconBuilder::with_id(TRAY_ICON_ID), app)
         .menu(&tray.items.menu)
-        .tooltip("LumaSync")
+        .tooltip(tooltip)
         // Left-click on tray icon → open/focus settings
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {

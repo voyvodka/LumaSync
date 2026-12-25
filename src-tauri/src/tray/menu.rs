@@ -126,6 +126,8 @@ pub(super) struct MenuView {
     pub(super) lines: BTreeMap<Slot, Line>,
     /// What `Slot::Power` says it does.
     pub(super) power: Power,
+    /// Over the icon, on Windows and macOS. Its first line; what is wrong with a light would be a second.
+    pub(super) tooltip: String,
     /// The id of the scene on each `Slot::Scene`.
     pub(super) scenes: Vec<String>,
 }
@@ -215,6 +217,19 @@ impl TrayFacts {
         active_scene(scenes, &self.running, self.smoothing)
     }
 
+    /// The mode's name alone: what stands in its brackets is for choosing it.
+    fn tooltip(&self, percent: u8) -> String {
+        let texts = &self.texts;
+        let mode = match self.running.kind {
+            LightingModeKind::Off => return texts.tooltip_off.clone(),
+            LightingModeKind::Ambilight => &texts.ambilight,
+            LightingModeKind::Solid => &texts.solid_color,
+            LightingModeKind::Effect => &texts.effect,
+        };
+        let percent = percent.to_string();
+        fill(&fill(&texts.tooltip, "mode", mode), "percent", &percent)
+    }
+
     pub(super) fn view(&self) -> MenuView {
         let texts = &self.texts;
         let power = self.power();
@@ -272,6 +287,7 @@ impl TrayFacts {
         MenuView {
             lines,
             power,
+            tooltip: self.tooltip(percent),
             scenes: self.scenes.iter().map(|scene| scene.id.clone()).collect(),
         }
     }
@@ -283,6 +299,7 @@ pub(super) enum Change {
     Text(Slot, String),
     Enabled(Slot, bool),
     Checked(Slot, bool),
+    Tooltip(String),
     /// A line at the end of the scenes.
     Added(usize, Line),
     /// The last of them.
@@ -314,6 +331,9 @@ pub(super) fn changes(before: &MenuView, after: &MenuView, ticks_moved: bool) ->
                 changes.push(Change::Checked(slot, checked));
             }
         }
+    }
+    if before.tooltip != after.tooltip {
+        changes.push(Change::Tooltip(after.tooltip.clone()));
     }
     changes
 }

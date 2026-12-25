@@ -7,6 +7,7 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Runtime};
 
 use super::menu::{Change, Line, MenuView, Slot, BRIGHTNESS_STEPS, LIT_MODES};
+use super::TRAY_ICON_ID;
 
 pub(super) struct NativeItems<R: Runtime> {
     pub(super) menu: Menu<R>,
@@ -144,6 +145,12 @@ impl<R: Runtime> NativeItems<R> {
                 Slot::Scene(at) => self.on_scene(*at, |item| item.set_checked(*checked)),
                 Slot::Step(at) => self.steps[*at].set_checked(*checked),
                 _ => Ok(()),
+            },
+            // Linux shows none.
+            Change::Tooltip(_) if cfg!(target_os = "linux") => Ok(()),
+            Change::Tooltip(text) => match app.tray_by_id(TRAY_ICON_ID) {
+                Some(icon) => icon.set_tooltip(Some(text)),
+                None => Ok(()),
             },
             Change::Added(at, line) => {
                 let item = check(app, Slot::Scene(*at), line)?;

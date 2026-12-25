@@ -28,6 +28,8 @@ export function trayTexts(t: TFunction): TrayTexts {
     showLedPreview: t("preview:tray.show"),
     closeOverlays: t("tray:closeOverlays"),
     quit: t("tray:quit"),
+    tooltip: t("tray:tooltip", unfilled),
+    tooltipOff: t("tray:tooltipOff"),
     white: t("lights:scenes.whiteName", unfilled),
     colours: wordsFor(COLOUR_NAMES, (name) => t(COLOUR_NAME_KEYS[name])),
     effects: wordsFor(Object.values(EFFECT_IDS), (id) => t(`lights:effect.names.${id}`)),

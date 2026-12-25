@@ -13,6 +13,8 @@
   "showLedPreview": "Show LEDs on Screen",
   "closeOverlays": "Close LEDs on Screen",
   "quit": "Quit LumaSync",
+  "tooltip": "LumaSync · {{mode}}, {{percent}}%",
+  "tooltipOff": "LumaSync · Lights off",
   "white": "White {{kelvin}} K",
   "colours": {
     "white": "White",

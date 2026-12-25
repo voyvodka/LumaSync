@@ -81,6 +81,9 @@ export interface TrayTexts {
   showLedPreview: string;
   closeOverlays: string;
   quit: string;
+  /** Over the icon, where the system shows one: `{{mode}}`, `{{percent}}`. */
+  tooltip: string;
+  tooltipOff: string;
   /** A white by its temperature: `{{kelvin}}`. */
   white: string;
   colours: Record<ColourName, string>;

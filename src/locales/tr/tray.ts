@@ -14,6 +14,8 @@ const tray: Catalogue<typeof enTray> = {
   percent: "%{{percent}}",
   closeOverlays: "Ekrandaki LED'leri Kapat",
   quit: "LumaSync'ten Çık",
+  tooltip: "LumaSync · {{mode}}, %{{percent}}",
+  tooltipOff: "LumaSync · Işıklar kapalı",
   outcome: {
     notStarted: "{{mode}} başlamadı",
     partial: "{{mode}} bir ışık eksik başladı",

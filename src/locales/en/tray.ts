@@ -12,6 +12,8 @@ export default {
   percent: "{{percent}}%",
   closeOverlays: "Close LEDs on Screen",
   quit: "Quit LumaSync",
+  tooltip: "LumaSync · {{mode}}, {{percent}}%",
+  tooltipOff: "LumaSync · Lights off",
   /** The OS notification's title when a tray choice fell short. */
   outcome: {
     notStarted: "{{mode}} didn't start",

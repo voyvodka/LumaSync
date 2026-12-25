@@ -23,6 +23,7 @@ describe("trayTexts", () => {
       named: "{{mode}} ({{name}})",
       brightness: "Parlaklık (%{{percent}})",
       percent: "%{{percent}}",
+      tooltip: "LumaSync · {{mode}}, %{{percent}}",
       white: "Beyaz {{kelvin}} K",
       colours: { orange: "Turuncu" },
       effects: { fireplace: "Şömine" },

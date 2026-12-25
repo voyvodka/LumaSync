@@ -28,6 +28,8 @@ pub struct TrayTexts {
     pub show_led_preview: String,
     pub close_overlays: String,
     pub quit: String,
+    pub tooltip: String,
+    pub tooltip_off: String,
     pub white: String,
     pub colours: BTreeMap<String, String>,
     pub effects: BTreeMap<String, String>,

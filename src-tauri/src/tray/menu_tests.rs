@@ -196,6 +196,23 @@ fn the_brightness_line_says_what_the_lights_are_at() {
 }
 
 #[test]
+fn the_tooltip_says_the_mode_and_how_bright() {
+    let mut facts = facts();
+    assert_eq!(facts.view().tooltip, "LumaSync · Lights off");
+    facts.texts.tooltip = "LumaSync · {{mode}}, %{{percent}}".into();
+    for (kind, tooltip) in [
+        (LightingModeKind::Ambilight, "LumaSync · Ambilight, %35"),
+        (LightingModeKind::Solid, "LumaSync · Solid Colour, %35"),
+        (LightingModeKind::Effect, "LumaSync · Effect, %35"),
+    ] {
+        facts.running.kind = kind;
+        assert_eq!(facts.view().tooltip, tooltip);
+    }
+    facts.running.level = Some(0.12);
+    assert_eq!(facts.view().tooltip, "LumaSync · Effect, %12");
+}
+
+#[test]
 fn only_what_reads_differently_is_drawn() {
     let mut facts = facts();
     facts.running.kind = LightingModeKind::Ambilight;
@@ -208,7 +225,10 @@ fn only_what_reads_differently_is_drawn() {
     facts.brightness = 0.36;
     assert_eq!(
         changes(&before, &facts.view(), false),
-        [Change::Text(Slot::Brightness, "Brightness (36%)".into())]
+        [
+            Change::Text(Slot::Brightness, "Brightness (36%)".into()),
+            Change::Tooltip("LumaSync · Ambilight, 36%".into()),
+        ]
     );
 
     let before = facts.view();
@@ -219,6 +239,7 @@ fn only_what_reads_differently_is_drawn() {
             Change::Text(Slot::Power, "Turn Lights On".into()),
             Change::Checked(Slot::Mode(0), false),
             Change::Enabled(Slot::Brightness, false),
+            Change::Tooltip("LumaSync · Lights off".into()),
         ]
     );
 }
