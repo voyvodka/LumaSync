@@ -9,7 +9,7 @@ import { HUE_RUNTIME_STATUS } from "@/shared/contracts/hue";
 import { LIGHT_VIEW, type LightView } from "@/features/lights/model/lightState";
 import type { Equals } from "@/test/typeEquals";
 
-import { HUE_ACTIONS, HUE_STATE_VIEW, type HueContext, type HueStateView } from "../hueStateView";
+import { HUE_ACTIONS, HUE_STATE_VIEW, hueWordOf, type HueContext, type HueStateView } from "../hueStateView";
 
 const STATES = [
   "stopPartial",
@@ -36,9 +36,7 @@ const STATES = [
 ] as const satisfies readonly HueBridgeCardState[];
 
 function wordOf(state: HueBridgeCardState, { light = null, code }: { light?: LightView | null; code?: string }) {
-  const { word }: HueStateView = HUE_STATE_VIEW[state];
-  if (typeof word !== "function") return word;
-  return word({ hue: { runtimeStatus: code ? { code } : null }, light } as unknown as HueContext);
+  return hueWordOf(HUE_STATE_VIEW[state], { hue: { runtimeStatus: code ? { code } : null }, light } as unknown as HueContext).word;
 }
 
 // Lights said "Left out", the status bar "Idle" and this page "Ready" for one refused Hue.
@@ -59,6 +57,25 @@ describe("the page's word beside the one on Lights", () => {
       // A fault the page has not heard of yet is not its word to take: its note would say something else.
       expect(wordOf(state, { light: LIGHT_VIEW.unreachable }), state).toBe("lights:state.ready");
       expect(wordOf(state, {}), state).toBe("lights:state.ready");
+    }
+  });
+
+  // The rail beside the page said Off, and the page Key refused.
+  it("is Off for one that is switched off, in every state Lights knows, with the reason left to the note", () => {
+    const off = (state: HueBridgeCardState) => hueWordOf(HUE_STATE_VIEW[state], { hue: { runtimeStatus: null }, light: LIGHT_VIEW.off } as unknown as HueContext);
+    const own = STATES.filter((state) => off(state).word !== "lights:state.off");
+    expect(own).toEqual([
+      // What only the page knows, a stream that is up or being got back, and the steps of setting Hue up.
+      "stopPartial", "gateBlocked", "streaming", "reconnecting", "pairingLinkButton", "pairingTimedOut", "pairingDeferred",
+      "pairingFailed", "pairing", "unpaired", "checkingCredentials", "areaSelect", "statusUnknown", "stale",
+    ]);
+    for (const state of ["authError", "offline", "streamFailed", "areaBusy"] as const) {
+      expect(off(state)).toEqual({ word: "lights:state.off", tone: "idle" });
+      expect(HUE_STATE_VIEW[state].note, state).not.toBeNull();
+      expect(HUE_STATE_VIEW[state].primary, state).not.toBeNull();
+      const { word, tone } = hueWordOf(HUE_STATE_VIEW[state], { hue: { runtimeStatus: null }, light: LIGHT_VIEW.repair } as unknown as HueContext);
+      expect(word, state).not.toBe("lights:state.off");
+      expect(tone, state).toBe(HUE_STATE_VIEW[state].tone);
     }
   });
 
