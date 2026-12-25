@@ -218,8 +218,8 @@ impl Default for HueRetryPolicy {
 pub(crate) struct HueRuntimeOwner {
     pub(crate) state: HueRuntimeState,
     pub(crate) active_stream: Option<HueActiveStreamContext>,
-    /// The area of the last stream that was up; `stream_area` says whether it still counts.
-    pub(crate) last_stream_area: Option<String>,
+    /// The area of the last session, from its start on; `stream_area` says whether it still counts.
+    pub(crate) session_area: Option<String>,
     pub(crate) reconnect_attempt: u8,
     pub(crate) user_override_pending: bool,
     /// Stops asked for so far, never the one a restart opens with. A start
@@ -302,16 +302,16 @@ impl HueRuntimeOwner {
         self.output_live
             .publish(stream.as_ref().map(HueActiveStreamContext::output_context));
         if let Some(stream) = &stream {
-            self.last_stream_area = Some(stream.area_id.clone());
+            self.session_area = Some(stream.area_id.clone());
         }
         self.active_stream = stream;
         super::health::wake();
     }
 
-    /// The area this session streams to, between two streams of it too: a reconnect goes back to the
-    /// area it was started on, whatever has been saved since.
+    /// The area this session streams to, before its first stream is up and between two streams of it
+    /// too: a reconnect goes back to the area it was started on, whatever has been saved since.
     pub(crate) fn stream_area(&self) -> Option<&str> {
-        self.last_stream_area
+        self.session_area
             .as_deref()
             .filter(|_| self.active_stream.is_some() || self.state.is_active())
     }
@@ -507,7 +507,7 @@ impl Default for HueRuntimeOwner {
         Self {
             state: HueRuntimeState::Idle,
             active_stream: None,
-            last_stream_area: None,
+            session_area: None,
             reconnect_attempt: 0,
             user_override_pending: false,
             stops: 0,
@@ -546,6 +546,25 @@ pub struct HueRuntimeStateStore {
     /// write that half-restored state back. See docs/architecture/hue.md.
     pub(crate) stop_in_flight: Arc<tokio::sync::Mutex<()>>,
     output_live: Arc<HueOutputLive>,
+    /// Held over the writes that take lights out of an area, or the area itself away.
+    area_writes: tokio::sync::Mutex<()>,
+    /// The areas starts are at work on. A session has its area only once readiness has answered.
+    opening: Mutex<Vec<String>>,
+}
+
+/// A start at work on its area, until dropped.
+pub(crate) struct OpeningArea<'a> {
+    store: &'a HueRuntimeStateStore,
+    area_id: String,
+}
+
+impl Drop for OpeningArea<'_> {
+    fn drop(&mut self) {
+        let mut opening = self.store.opening();
+        if let Some(at) = opening.iter().position(|id| *id == self.area_id) {
+            opening.swap_remove(at);
+        }
+    }
 }
 
 impl Default for HueRuntimeStateStore {
@@ -561,7 +580,34 @@ impl HueRuntimeStateStore {
             runtime: Arc::new(Mutex::new(owner)),
             stop_in_flight: Arc::new(tokio::sync::Mutex::new(())),
             output_live,
+            area_writes: tokio::sync::Mutex::default(),
+            opening: Mutex::default(),
         }
+    }
+
+    fn opening(&self) -> std::sync::MutexGuard<'_, Vec<String>> {
+        self.opening.lock().unwrap_or_else(|gone| gone.into_inner())
+    }
+
+    /// The first step of a start, before it reads the area: waits for a write that is changing or
+    /// deleting one, and lets none begin on this one until the guard goes.
+    pub(crate) async fn open_area(&self, area_id: &str) -> OpeningArea<'_> {
+        let _no_write = self.area_writes.lock().await;
+        self.opening().push(area_id.to_string());
+        OpeningArea {
+            store: self,
+            area_id: area_id.to_string(),
+        }
+    }
+
+    pub(crate) fn is_opening(&self, area_id: &str) -> bool {
+        self.opening().iter().any(|id| id == area_id)
+    }
+
+    /// While this is held no start reads its area. Whoever holds it looks first whether one is
+    /// already at work there, and never waits for the lighting's turn: a start may hold that.
+    pub(crate) async fn hold_starts_off(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.area_writes.lock().await
     }
 
     /// The slot a running ambilight worker follows, without the runtime lock.

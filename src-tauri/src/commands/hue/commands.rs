@@ -287,7 +287,7 @@ pub(crate) async fn start_hue_stream_on(
 /// that has landed since is the newer decision, and `start_with_evidence`
 /// would forget it. `readiness` is polled here, with no lock held; a test
 /// hands in its own answer.
-async fn open_stream<R, B>(
+pub(super) async fn open_stream<R, B>(
     runtime_state: &HueRuntimeStateStore,
     request: &StartHueStreamRequest,
     kind: BringUpKind,
@@ -306,6 +306,7 @@ where
         + Send
         + 'static,
 {
+    let _opening = runtime_state.open_area(&request.area_id).await;
     if give_up() {
         return make_result(&acquire_hue_runtime(&runtime_state.runtime));
     }
@@ -323,6 +324,9 @@ where
         if result.status.code == "HUE_START_NOOP_ALREADY_ACTIVE" {
             return result;
         }
+        if result.active {
+            owner.session_area = Some(request.area_id.clone());
+        }
         (result, owner.sessions)
     }; // lock released before async I/O
 
@@ -332,7 +336,7 @@ where
 
 /// Which command is bringing a stream up.
 #[derive(Clone, Copy)]
-enum BringUpKind {
+pub(super) enum BringUpKind {
     Start,
     Restart,
 }
@@ -991,6 +995,8 @@ where
         + Send
         + 'static,
 {
+    // From before the old session ends: between the two the area is no other app's.
+    let _opening = runtime_state.open_area(&request.area_id).await;
     // The quit, or the newer request, stops the stream itself, and waits for
     // its sender to exit.
     if give_up() {
@@ -2450,6 +2456,46 @@ mod light_restore_flow {
         assert_eq!(result.status.code, "HUE_STREAM_RUNNING_DTLS");
     }
 
+    /// Whoever asks what this app streams to, while the stream is being built.
+    #[tokio::test]
+    async fn a_start_names_its_own_area_before_its_stream_is_up() {
+        let hue = one_area(&[("light-1", before_stream())]);
+        for before in [None, Some("area-0")] {
+            let app = app();
+            let runtime = runtime_of(&app);
+            if let Some(area) = before {
+                let mut stream = dummy_active_stream_context();
+                stream.area_id = area.to_string();
+                let mut owner = acquire_hue_runtime(&runtime);
+                owner.set_active_stream(Some(stream));
+                let _ = mark_stopped(&mut owner, HueRuntimeTriggerSource::ModeControl);
+            }
+            let (named, asked) = (Arc::new(Mutex::new(None)), Arc::clone(&runtime));
+            let naming = Arc::clone(&named);
+
+            let result = open_stream(
+                app.state::<HueRuntimeStateStore>().inner(),
+                &request(&hue, AREA),
+                BringUpKind::Start,
+                0,
+                &not_overtaken(),
+                async { ready() },
+                move |channels, lights, counter| {
+                    let area = acquire_hue_runtime(&asked)
+                        .stream_area()
+                        .map(str::to_string);
+                    *naming.lock().unwrap() = area;
+                    fake_sender(true)(channels, lights, counter)
+                },
+            )
+            .await;
+            stop_hue_stream(None, app.state()).await.unwrap();
+
+            assert_eq!(result.status.code, "HUE_STREAM_RUNNING_DTLS");
+            assert_eq!(named.lock().unwrap().as_deref(), Some(AREA), "{before:?}");
+        }
+    }
+
     #[tokio::test]
     async fn a_quit_during_a_restarts_readiness_read_opens_nothing() {
         let hue = one_area(&[("light-1", before_stream())]);
@@ -2473,6 +2519,37 @@ mod light_restore_flow {
 
         assert!(!result.active);
         assert!(acquire_hue_runtime(&runtime).active_stream.is_none());
+    }
+
+    /// Between the old session and the new one the runtime streams to nothing, and the bridge may
+    /// still name our old stream.
+    #[tokio::test]
+    async fn a_restart_holds_its_area_from_before_the_old_stream_goes() {
+        let hue = one_area(&[("light-1", before_stream())]);
+        let app = app();
+        let runtime = runtime_of(&app);
+        start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
+        let let_go = Arc::new(AtomicBool::new(false));
+        let (seen, asked) = (Arc::clone(&let_go), app.handle().clone());
+        let watching: GiveUp = Arc::new(move || {
+            let store = asked.state::<HueRuntimeStateStore>();
+            seen.fetch_or(!store.is_opening(AREA), Ordering::SeqCst);
+            false
+        });
+
+        let store = app.state::<HueRuntimeStateStore>();
+        restart_stream(
+            store.inner(),
+            &request(&hue, AREA),
+            &watching,
+            async { ready() },
+            fake_sender(true),
+        )
+        .await;
+
+        assert!(!let_go.load(Ordering::SeqCst));
+        assert!(!store.is_opening(AREA), "the session has it now");
+        stop_hue_stream(None, app.state()).await.unwrap();
     }
 
     /// Off pressed while a restart lets the old stream go, which can take
