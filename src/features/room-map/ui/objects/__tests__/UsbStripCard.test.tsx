@@ -18,10 +18,10 @@ vi.mock("react-i18next", () => ({
 const strip: UsbStripPlacement = { stripId: "s", startX: 1, startY: 0, endX: 3, endY: 0, ledCount: 60 };
 const show = (
   over: Partial<UsbStripPlacement> = {},
-  { status = "unknown", port = null, config = {}, stripPoint = null }: { status?: UsbStripConnectionStatus; port?: string | null; config?: Partial<RoomMapConfig>; stripPoint?: number | null } = {},
+  { status = "unknown", port = null, off = false, config = {}, stripPoint = null }: { status?: UsbStripConnectionStatus; port?: string | null; off?: boolean; config?: Partial<RoomMapConfig>; stripPoint?: number | null } = {},
 ) => {
   const one = { ...strip, ...over };
-  return renderCard({ kind: "usb", strip: one }, { config: { ...ROOM, usbStrips: [one], ...config }, stripPoint, stripStatus: () => lightNow(status, port) });
+  return renderCard({ kind: "usb", strip: one }, { config: { ...ROOM, usbStrips: [one], ...config }, stripPoint, stripStatus: () => ({ ...lightNow(status, port), off }) });
 };
 const main = (name: string) => screen.queryByRole("button", { name });
 
@@ -133,6 +133,17 @@ describe("UsbStripCard", () => {
     stuck.unmount();
     show({ ...laid, portName: "COM3" }, { status: "connected", port: "COM3" });
     expect(main("roomMap:inspector.usbManage")).toBeInTheDocument();
+  });
+
+  // Its page has the switch and no Connect any more.
+  it("leads to the page of a strip that is off without asking for a connection", () => {
+    const laid = stickStripToWall(strip, ROOM) ?? {};
+    const { unmount } = show({ ...laid, portName: "COM3" }, { status: "disconnected", port: "COM3" });
+    expect(main("roomMap:inspector.usbConnect")!.className).toMatch(/accent/);
+    unmount();
+    show({ ...laid, portName: "COM3" }, { status: "disconnected", port: "COM3", off: true });
+    expect(main("roomMap:inspector.usbConnect")).toBeNull();
+    expect(main("roomMap:inspector.usbManage")!.className).not.toMatch(/accent/);
   });
 
   it("moves the strip by its start point, keeping the other axis", () => {
