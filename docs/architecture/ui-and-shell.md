@@ -288,7 +288,18 @@ surface, the tray's included. A state or a reason that Rust adds does not compil
   button beside it. Under a strip that is not lit the page adds one sentence of why (`lightWhyOf`), with the
   code behind ⓘ.
 - What is wrong is said of a light that is switched on. One that is off is "Off", whatever its bridge or its
-  cable is like: nobody asked anything of it.
+  cable is like: nobody asked anything of it. Its own page says "Off" too and keeps what it knows as the
+  note, with the button that puts it right: "Key refused" stood on the Hue page beside "Off" in the rail
+  (`offWins` in `HUE_STATE_VIEW`). A state only that page knows, and the steps of setting Hue up, keep their
+  word: a bridge that was just paired and has no area yet is not among the outputs either.
+- A strip that is off and not connected has Connect on its page and no Blink, which could only fail. Its
+  row says no more than `off` and `retry_light` refuses it, so the page takes the reason from the registry and
+  from its own try, and connects it as the user's own connect does ("One output at a time", `device-output.md`): it is turned
+  on, and the strip that was on goes off. Beside a strip that is on its switch on Lights is held, so this
+  is the one way to it.
+- A strip with a layout and no device is on Devices alone, where it is given one. It is what forgetting a
+  WLED device leaves, and a user who had gone on with Hue would have read "No controller" on every page
+  after each launch.
 - One that was let go of while it is on (Disconnect, or a WLED device beside the one that is bound) reads "Not
   connected", and its page has the way back: a switch that says on beside "Off" would be a riddle.
 - A Hue that dropped is `silent` with no reason and reads "Connecting…", since the app is getting it back; a
