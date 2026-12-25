@@ -847,8 +847,8 @@ id. How each strip stands is that light's word (`useUsbStripStatus`), the one Li
 on one port it is the first. A strip's card has that word for every state, and one that cannot be lit, switched off or for want of a port, an answer or its LEDs' setup, says it in Edit too (`awayWordOf`): after its height from above
 and in the flat picture, picked or not, under the pointer in 3D, and on its card; the screen under the pointer says it for the strip it lights by. The room of either face draws such a strip dark whatever runs, but for one
 linked to no port, which glows with the mode: a room can be planned before its strips are there;
-and the wall behind a screen without its strip's light (`unlitStrips`); while the lights are not read yet nothing is. Until the live feed reaches the view, the
-lamps' colours are placeholders.
+and the wall behind a screen without its strip's light (`unlitStrips`); while the lights are not read yet nothing is. The lamps' colours are placeholders;
+the strips have their own ("The room shows the strips' own colours", below).
 
 **A room that is not a rectangle is an outline over its dimensions, never a replacement for them.**
 `roomMap.footprint` holds 4, 6 or 8 corners of an orthogonal outline (an L, U or T) in plan metres,
@@ -1060,7 +1060,83 @@ GPU, 0.7 and 0.8 s with one.
 **A turn let go settles in the same time at any frame rate.** three damps by the frame, not by the
 clock, so at ten frames a second a turn drifted on, and the still room kept drawing, for some ten
 seconds. The damping is raised to the time gone since the last frame (`DAMPING`); a display faster than
-60 Hz keeps three's own rate. A still room draws nothing: no frame is asked for unless something moved.
+60 Hz keeps three's own rate. A still room draws nothing: no frame is asked for unless something moved,
+the strips' colours among it.
+
+**The room shows the strips' own colours.** In View, while a mode runs, each strip that is linked to a
+light has the colours that light is sent, 15 times a second: its LEDs and its line, and for the strip
+behind the screen the wall and the glass. The page asks with `subscribe_room_lights` and gets raw frames
+on a channel (`src/shared/contracts/roomLights.ts`); `RoomFeed` (`commands/room_feed.rs`) sends them. How the
+worker finds the time is in [`output-timing.md`](output-timing.md), "The 3D room has a beat of its own and
+no wake".
+
+*A layout says whose colours a frame has.* It names every strip the run drives, by its light's id and with
+its LEDs, then the lamps' channels, and carries a number that only grows. The worker of a new mode sends
+before that mode's layout is made, so each frame also carries what it was cut for (`Cut`: the outputs, their
+LEDs, the Hue stream). One that does not match goes nowhere and asks for the layout, once. The page drops a
+frame of another number, or holds it for the layout on its way: a mode without a worker (Solid) sends its one
+frame before the answer that brings the layout. A light the layout leaves out is drawn dark. An Off makes no
+layout: one that names no strip would reach the page before the mode does, and the strips would be dark at once
+instead of going out.
+
+*What the room draws while there are none.*
+
+| Case | The strips |
+|---|---|
+| Not one frame yet | The mode's still colours; the first frame fades in over 200 ms |
+| Frames stop while the mode runs | The last colours stay. A picture that does not change sends none |
+| A strip is off, unplugged or silent, or the run leaves it out | Dark, whatever comes for it |
+| A strip is linked to no light | The mode's still colour |
+| The call fails | The still colours, one line in the log, nothing on screen |
+| The lights go off | They go out with the strip's light, in their own colours; one the run left out stays dark |
+| They come on again before that is through | From the light that is left: the old colours fade at it, new ones bring the rest back over 200 ms |
+
+Which strips a run leaves out is said by the layout. Where the room asks for none (reduced motion, under the
+preview, on a computer too slow for it) it is read off the list of lights: a strip that is not lit while some light is.
+A list with nothing lit says nothing, since it and the mode reach the page one after the other, and what was known
+last holds. Edit does not ask: a strip that could be lit has the mode's colour there.
+
+*What stops it.* Leaving View, Off, a covered window (at once, while the room itself is kept 30 s), a
+hidden one, and the preview, which has the same colours over the screen (`useLiveRoom`). Rust ends it by
+itself when the main window hides, minimises or loads its page anew and when the channel is gone, so a page
+that forgot cannot keep it open. Reduced motion keeps the still colours. Edit does too: the room is arranged
+there, and a picture that moves under the hand is in the way.
+
+*A frame is one write of one small texture* (`scene/liveColours.ts`): a row for each strip, 512 places
+wide, which the strip's materials read by where along the strip a vertex or an LED is (`lmRun`). Nothing is
+built again and React renders nothing. The glass and the wall read a second one of 16 × 9 points, each the
+mean of the strip's LEDs with the near ones first, taken as light and not as bytes: red beside green met in
+mud. It is a soft picture and never the screen's: the strip has no more to say. Neither asks which mode runs, so a
+breath darkens the wall with the strip and a scanner's dot lights the part of it that it passes. Where the soft
+picture is a sheet of one colour the glass has it in the drawn picture's folds, since a plain sheet read as an
+empty panel; not under Ambilight, whose screen may well be one. The folds come with how near to one colour the
+picture is (`ONE_COLOUR`) and with the mode's ease, never at a limit: at one, the drawn film flashed up halfway
+between Ambilight and a solid colour.
+
+*A computer that draws it too slowly gets less.* One picture 15 times a second leaves the page's own frames
+on time however long each takes, so the watch above does not see it. The room asks the GPU for a fence after
+each such picture instead. It is slow when it is not done after 40 ms, or when the thread was held past 25,
+as it is where the processor draws. Eighteen of the last 24 make the room lean and the pace 5 a second; if
+that is too slow as well, the still picture stays for as long as the app runs (`livePace.ts`). 40 and not 20,
+because a strong GPU that is half asleep takes 20 ms for a large window.
+
+Measured on 2026-12-25 on the machine and in the browser of the table above, the built page, 1200 × 860. The shares
+are of one core; "page" is the time between frames of something else that moves on the page, median / 99th
+percentile in ms:
+
+| | Drawn a second | Page process | GPU process | GPU | Page |
+|---|---|---|---|---|---|
+| GPU, at rest, either room | 0 | 0.4 % | 0 % | 0 % | 6.1 / 6.2 |
+| GPU, small room, 5.2 × 4.1 m | 15 | 3.6 % | 3.7 % | 7 % | 6.1 / 6.2 |
+| GPU, Showroom | 15 | 4.1 % | 3.9 % | 9 % | 6.1 / 6.2 |
+| GPU, either room | 5 | 1.6 % | 1.5 % | 3 % | 6.1 / 6.2 |
+| No GPU, full, small room / Showroom | 15 | 9 % | 385 / 550 % | – | 16.7 / 33–50 |
+| No GPU, full, on 4 threads, small room / Showroom | 14 / 10 | 7 % | 350 % | – | 50 / 67 and 83 / 100 |
+| No GPU, lean, small room / Showroom | 5 | 2 % | 20 / 31 % | – | 16.7 / 16.8 |
+
+So a computer without a GPU is on the full room's 15 a second for the first two seconds or so of a start, and then on the
+last row, on 4 threads and on 2 alike; the Showroom on 2 threads goes on to the still picture. Over ten minutes the
+memory of the page and of the GPU process stays where it was, with 9 000 frames drawn.
 
 **One rule says which strip lights the screen, `backlightOf` (`model/backlight.ts`).** The 3D room, what
 is drawn over it, the cards and the density fit all ask it. The screen can name the strip
@@ -1817,16 +1893,15 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   stops' mean, and the dock's discs draw the palette (the mean of a rainbow is a grey that read as
   off) — one middle colour for every lamp had made Effect indistinguishable from Solid white, and
   with no effect chosen yet the room plays the default one, as the contract reads it; Ambilight dims the room to a cinema violet, its lamps low and cool — what a screen throws
-  into a dark room — until the live colours reach the view. Three levels move apart: the lamps, the
+  into a dark room. Three levels move apart: the lamps, the
   room's own light, and the strips with the screen's backlight. The room's light followed the lamps
   once, and every mode washed the whole room in its colour; now an effect lights the room at about
   half its lamps, Ambilight at a quarter, while the strips and the backlight — what carries the
   picture — stay at the brightness the user set. The backlight throws a rim around the screen, not
   a round pool. The sky is two registered custom
   properties on the stage (`--lm-room-sky-top`, `--lm-room-sky-mid`), so a change eases the CSS
-  gradient, and the lamps ease over 900 ms without rebuilding the scene (`RoomScene.setMood`). The
-  colours stay placeholders where the live feed is the truth (Ambilight, an effect's motion) until it
-  reaches the view.
+  gradient, and the lamps ease over 900 ms without rebuilding the scene (`RoomScene.setMood`). These
+  are the lamps' colours, and a strip's until its own come or where it has none.
 - **How lit the unlit room is is the user's** — the value beside a sun on the horizon, in the corner over the 3D room, in
   View and on Edit's 3D stage (`RoomDaylight`), night (0) to day (100); it sat in Room settings at
   first, which View cannot open, and was not found there. Stored as `roomMapAmbient`, a whole percent (default 35). An unlit room has no one right

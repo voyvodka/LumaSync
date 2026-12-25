@@ -31,6 +31,27 @@ const inScene = (drawn: DrawnStrip) => {
 /** Which way the LEDs of a leg look, in the room. */
 const facing = (chips: InstancedMesh) => new Vector3(0, 0, 1).transformDirection(chips.matrixWorld);
 
+/** Which part of the strip each LED drawn is, tape by tape. */
+const runs = (chips: InstancedMesh[]) => chips.map((tape) => Array.from(tape.geometry.getAttribute("lmRun").array));
+
+describe("drawStrip — whose colour each LED has", () => {
+  it("counts on round the corners, from the start to the end", () => {
+    const { chips } = inScene(drawStrip(door, ROOM)!);
+    const all = runs(chips).flat();
+    expect(all).toHaveLength(156);
+    all.forEach((run, i) => expect(run).toBeCloseTo((i + 0.5) / 156, 5));
+  });
+
+  // The rows come back from the end and go out again, so the next LED is always beside the last.
+  it("goes to and fro through what is folded beside the end", () => {
+    const { chips, leds } = inScene(drawStrip({ stripId: "s", startX: 1, startY: 1, corners: [{ x: 2, y: 1 }], endX: 2, endY: 2, mountHeightMeters: 0.5, ledCount: 180, ledsPerMeter: 60 }, ROOM)!);
+    const lit = runs(chips).flatMap((tape, t) => tape.map((run, i) => ({ run, at: leds[t]![i]! }))).sort((a, b) => a.run - b.run);
+    expect(lit).toHaveLength(180);
+    lit.forEach(({ run }, i) => expect(run).toBeCloseTo((i + 0.5) / 180, 4));
+    for (let i = 1; i < lit.length; i++) expect(lit[i]!.at.distanceTo(lit[i - 1]!.at)).toBeLessThan(0.04);
+  });
+});
+
 describe("drawStrip — heights", () => {
   it("runs up a door, over it and down, one LED every 1/30 m", () => {
     const { leds } = inScene(drawStrip(door, ROOM)!);

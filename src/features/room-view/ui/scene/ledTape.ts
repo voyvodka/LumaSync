@@ -38,6 +38,10 @@ export interface TapeOn {
   /** The least the line is wide on screen, where that is not `LINE_MIN_PX`. */
   minPx?: number;
 }
+/** Which part of its strip a tape is, from where its x begins to where it ends, over 0 to 1 of the LEDs. */
+export type TapeRun = readonly [from: number, to: number];
+const ALL: TapeRun = [0, 1];
+
 /** Straight pieces a tape on a curved panel is made of. */
 const BENT_PIECES = 16;
 
@@ -45,12 +49,15 @@ const BENT_PIECES = 16;
  * `length` along local x, centred on the origin; `lying` lays it flat on the floor, else it stands
  * flat against a wall. `lit` is the strip's glow, shared with the line so a mood paints both.
  */
-export function ledTape(length: number, ledCount: number, lying: boolean, lit: Material, on?: TapeOn): LedTape {
+export function ledTape(length: number, ledCount: number, lying: boolean, lit: Material, on?: TapeOn, [from, to]: TapeRun = ALL): LedTape {
+  /** Where in the strip a point `along` the tape is. */
+  const runAt = (along: number) => from + (to - from) * (along / length + 0.5);
   /** Along the whole run, so it takes the panel's curve and the picture beside it. */
   const whole = (deep: number): BufferGeometry => {
-    if (!on) return size(length, TAPE_WIDTH, deep);
-    const geometry = new BoxGeometry(length, TAPE_WIDTH, deep, on.bend ? BENT_PIECES : 1);
+    const geometry = on ? new BoxGeometry(length, TAPE_WIDTH, deep, on.bend ? BENT_PIECES : 1) : size(length, TAPE_WIDTH, deep);
     const at = geometry.getAttribute("position");
+    geometry.setAttribute("lmRun", new Float32BufferAttribute(Array.from({ length: at.count }, (_, i) => runAt(at.getX(i))), 1));
+    if (!on) return geometry;
     const places: number[] = [];
     for (let i = 0; i < at.count; i++) {
       places.push(...on.place(at.getX(i)));
@@ -84,6 +91,7 @@ export function ledTape(length: number, ledCount: number, lying: boolean, lit: M
   const along = (i: number) => -length / 2 + pitch * (i + 0.5);
   for (let i = 0; i < count; i++) chips.setMatrixAt(i, at.makeTranslation(along(i), 0, on?.bend?.(along(i)) ?? 0));
   if (on) chips.geometry.setAttribute("lmPlace", new InstancedBufferAttribute(Float32Array.from(Array.from({ length: count }, (_, i) => on.place(along(i))).flat()), 2));
+  chips.geometry.setAttribute("lmRun", new InstancedBufferAttribute(Float32Array.from({ length: count }, (_, i) => runAt(along(i))), 1));
   chips.instanceMatrix.needsUpdate = true;
 
   group.add(line, tape, chips);

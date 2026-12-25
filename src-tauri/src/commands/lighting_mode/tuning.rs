@@ -932,6 +932,7 @@ pub async fn retune_lighting<R: Runtime>(
                 schedule_persist(&app);
             }
             crate::commands::preview::feed::refresh(&app);
+            crate::commands::room_feed::refresh(&app);
             retune_status("RETUNE_APPLIED", "The running lighting mode was retuned.")
         }
         RetuneOutcome::Deferred => {

@@ -547,7 +547,7 @@ mod native {
         assert_eq!(app.state::<ShellStateStore>().snapshot().revision, revision);
 
         // A page that reloads takes what it had disabled with it.
-        page_leaves(app.handle());
+        crate::main_page_loads_anew(app.handle());
         assert_eq!(reads(&app)[4], "Solid Colour (White)");
     }
 

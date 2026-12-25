@@ -33,6 +33,7 @@ use crate::commands::ambilight_capture::{
 use crate::commands::hue::state_store::HueSolidHold;
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::{ColorCorrectionConfig, LedOutputBridge};
+use crate::commands::room_feed::RoomFeed;
 use crate::commands::runtime_telemetry::{clear_worker_stopped, SharedRuntimeTelemetry};
 use crate::commands::test_pattern::{
     create_synthetic_frame_source, TestPatternConfig, TestPatternLiveSlot,
@@ -196,6 +197,8 @@ pub(crate) struct LightingRuntimeOwner {
     pub(super) frame_source_factory: Arc<AmbilightFrameSourceFactory>,
     /// The LED preview: the test pattern or scene that has the lights.
     pub(super) preview: PreviewRuntime,
+    /// The colours the 3D room asks for; every worker started here reads whether anybody does.
+    pub(super) room: Arc<RoomFeed>,
     /// `LightingRuntimeState::closing`, read under the runtime lock.
     pub(super) closing: Arc<AtomicBool>,
 }
@@ -218,6 +221,7 @@ impl Default for LightingRuntimeOwner {
             capture_target: TargetCell::new(CaptureTarget::Saved(None)),
             capture_watch: Arc::default(),
             frame_source_factory: frame_sources_over(platform_capture()),
+            room: Arc::default(),
             closing: Arc::default(),
         }
     }
@@ -248,6 +252,8 @@ pub struct LightingRuntimeState {
     pub(crate) capture_target: Arc<TargetCell>,
     /// The owner's, for whoever must not wait for `runtime`.
     pub(crate) capture_watch: Arc<CaptureWatch>,
+    /// The owner's, for the page that asks for them and lets go.
+    pub(crate) room: Arc<RoomFeed>,
     /// The mode commands' turn order — see `run_mode_transition`.
     pub(super) transitions: tokio::sync::Mutex<()>,
     /// What waits for the turn, and what goes on in the background (`later`).
@@ -278,6 +284,7 @@ impl LightingRuntimeState {
             serial: Mutex::new(owner.output_bridge.clone()),
             capture_target: Arc::clone(&owner.capture_target),
             capture_watch: Arc::clone(&owner.capture_watch),
+            room: Arc::clone(&owner.room),
             runtime: Mutex::new(owner),
             transitions: tokio::sync::Mutex::new(()),
             #[cfg(test)]

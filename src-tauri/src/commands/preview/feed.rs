@@ -1,10 +1,8 @@
 //! What the twin draws, and how it gets there.
 //!
 //! The twin subscribes with a `Channel` (`subscribe_twin_frames`) and receives
-//! raw frames: a 16-byte little-endian header — seq, layout revision, LED
-//! count, lamp count, each a u32 — then packed RGB for every LED and every Hue
-//! lamp. Mirrors `TWIN_FRAME` in `src/shared/contracts/preview.ts`; the byte
-//! layout is pinned by `twinFrame.golden.json`, which both sides read.
+//! raw frames (`light_frames`); the byte layout is pinned by
+//! `twinFrame.golden.json`, which both sides read.
 //!
 //! The layout travels apart from the frames (`preview://twin-layout`, and the
 //! subscribe result), with a revision that only ever grows: a frame names the
@@ -21,7 +19,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use serde::Serialize;
-use tauri::ipc::{Channel, InvokeResponseBody};
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, WebviewWindow};
 
 use super::lamp_names::LampNames;
@@ -29,15 +27,15 @@ use super::lights::PreviewLight;
 use super::session::{PreviewSessionState, PREVIEW_NOT_OPEN};
 use crate::commands::hue::state_store::HueRuntimeStateStore;
 use crate::commands::led_calibration::LedCalibrationConfig;
-use crate::commands::led_output::{scale_brightness, EncoderPlan};
-use crate::commands::lighting_mode::{LightingModeKind, LightingRuntimeState};
+#[cfg(test)]
+use crate::commands::light_frames::twin_colour_linear;
+use crate::commands::light_frames::{static_frame, FrameStream, Sent};
+use crate::commands::lighting_mode::LightingRuntimeState;
 use crate::commands::shell_state;
 use crate::commands::status::CommandStatus;
 use crate::events::PREVIEW_TWIN_LAYOUT_EVENT;
 
 const PREVIEW_TWIN_SUBSCRIBED: &str = "PREVIEW_TWIN_SUBSCRIBED";
-
-const TWIN_FRAME_HEADER_BYTES: usize = 16;
 
 /// Never reset, not even between sessions: a frame left over from an earlier
 /// session must not match a new layout by sharing its number.
@@ -129,45 +127,17 @@ pub fn twin_colour(wire: [u8; 3]) -> [u8; 3] {
     twin_colour_linear(wire.map(|v| f32::from(v) / 255.0))
 }
 
-/// A light an output makes, 0 to 1, as the twin draws it. What a strip or a lamp
-/// is given is linear in the light it makes, while a screen's light is its value
-/// to the 2.2: drawing the wire value would show every colour darker and more
-/// saturated than the wall. The 2.2 is the screen's, not the strip's — the
-/// user's LED gamma is in the light already. Encoded from the float: rounding to
-/// a byte first leaves the dark end a handful of steps, stretched into bands.
-pub fn twin_colour_linear(linear: [f32; 3]) -> [u8; 3] {
-    linear.map(|v| (v.clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0).round() as u8)
-}
-
-fn encode_into(bytes: &mut Vec<u8>, seq: u32, revision: u32, leds: &[[u8; 3]], lamps: &[[u8; 3]]) {
-    bytes.clear();
-    bytes.reserve(TWIN_FRAME_HEADER_BYTES + (leds.len() + lamps.len()) * 3);
-    for field in [seq, revision, leds.len() as u32, lamps.len() as u32] {
-        bytes.extend_from_slice(&field.to_le_bytes());
-    }
-    for rgb in leds.iter().chain(lamps) {
-        bytes.extend_from_slice(rgb);
-    }
-}
-
 #[cfg(test)]
 fn encode_frame(seq: u32, revision: u32, leds: &[[u8; 3]], lamps: &[[u8; 3]]) -> Vec<u8> {
     let mut bytes = Vec::new();
-    encode_into(&mut bytes, seq, revision, leds, lamps);
+    crate::commands::light_frames::encode_into(&mut bytes, seq, revision, leds, lamps);
     bytes
 }
 
 #[derive(Default)]
 struct FeedInner {
-    subscriber: Option<(String, Channel)>,
+    subscriber: Option<(String, FrameStream)>,
     layout: Option<TwinLayout>,
-    /// The last frame sent, header included but seq zeroed, for the
-    /// unchanged-frame check.
-    last: Vec<u8>,
-    /// Where the next frame is encoded before the check, so an unchanged frame
-    /// costs no allocation; it swaps with `last` when one is sent.
-    scratch: Vec<u8>,
-    seq: u32,
 }
 
 /// One per session state; holds the twin's channel and what it was last sent.
@@ -198,7 +168,7 @@ impl TwinFeed {
     pub(crate) fn subscribe(&self, label: String, channel: Channel) {
         if let Ok(mut inner) = self.inner.lock() {
             *inner = FeedInner {
-                subscriber: Some((label, channel)),
+                subscriber: Some((label, FrameStream::new(channel))),
                 ..FeedInner::default()
             };
         }
@@ -264,35 +234,21 @@ impl TwinFeed {
         let Ok(mut inner) = self.inner.lock() else {
             return true;
         };
-        if inner.subscriber.is_none() {
+        let FeedInner { subscriber, layout } = &mut *inner;
+        let Some((_, stream)) = subscriber else {
             return true;
-        }
-        let revision = inner
-            .layout
-            .as_ref()
-            .map_or(0, |layout| layout.layout_revision);
-        let FeedInner { scratch, last, .. } = &mut *inner;
-        encode_into(scratch, 0, revision, leds, lamps);
+        };
+        let revision = layout.as_ref().map_or(0, |layout| layout.layout_revision);
         let forced = self.force_next.swap(false, Ordering::SeqCst);
-        if !forced && scratch == last {
-            return true;
-        }
-        std::mem::swap(scratch, last);
-        inner.seq = inner.seq.wrapping_add(1);
-        if inner.seq == 1 {
+        let sent = stream.send(revision, forced, leds, lamps);
+        if sent == Sent::Frame(1) {
             log::info!(
                 "[preview] first twin frame: {} LEDs, {} lamps, layout revision {revision}",
                 leds.len(),
                 lamps.len()
             );
         }
-        // The channel takes the body by value: the one allocation a sent frame costs.
-        let mut bytes = inner.last.clone();
-        bytes[..4].copy_from_slice(&inner.seq.to_le_bytes());
-        let Some((_, channel)) = inner.subscriber.as_ref() else {
-            return true;
-        };
-        channel.send(InvokeResponseBody::Raw(bytes)).is_ok()
+        sent != Sent::Closed
     }
 }
 
@@ -325,19 +281,6 @@ pub fn send_frame<R: Runtime>(app: &AppHandle<R>, leds: &[[u8; 3]], lamps: &[[u8
 fn lamps_outdated<R: Runtime>(app: &AppHandle<R>, feed: &TwinFeed) -> bool {
     app.try_state::<HueRuntimeStateStore>()
         .is_some_and(|store| feed.relayout_due(store.output_live().generation()))
-}
-
-/// The frame a mode with no worker shows: Solid's colour on every LED, black
-/// for Off and for a mode whose worker did not start.
-fn static_frame(mode: &crate::commands::lighting_mode::LightingModeConfig) -> [u8; 3] {
-    match (&mode.kind, &mode.solid) {
-        (LightingModeKind::Solid, Some(solid)) => {
-            let plan = EncoderPlan::new(&mode.color_correction.clone().unwrap_or_default());
-            let light = plan.correct_precise([solid.r, solid.g, solid.b].map(f32::from));
-            twin_colour_linear(scale_brightness(light, solid.brightness))
-        }
-        _ => [0, 0, 0],
-    }
 }
 
 /// One refresh at a time, from the view through the layout it stores: callers
@@ -460,7 +403,11 @@ fn not_open() -> TwinSubscribeResult {
 
 #[cfg(test)]
 mod tests {
+    use tauri::ipc::InvokeResponseBody;
+
     use super::*;
+    use crate::commands::led_output::EncoderPlan;
+    use crate::commands::lighting_mode::LightingModeKind;
     use crate::models::room_map::RoomSampling;
 
     fn lamp_channel(channel_id: u8, x: f32, y: f32) -> crate::commands::hue::frame::HueAreaChannel {

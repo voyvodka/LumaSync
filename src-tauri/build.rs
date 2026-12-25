@@ -76,6 +76,8 @@ const APP_COMMANDS: &[&str] = &[
     "get_local_outputs",
     "disconnect_serial_port",
     "get_lights",
+    "subscribe_room_lights",
+    "unsubscribe_room_lights",
     "update_light",
     "blink_light",
     "retry_light",
