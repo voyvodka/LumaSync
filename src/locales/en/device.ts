@@ -1,8 +1,4 @@
 export default {
-  status: {
-    errorTitle: "Connection attempt failed",
-    errorBody: "The connection was not completed. Try again.",
-  },
   strip: {
     color: {
       default: "Default",
@@ -43,7 +39,6 @@ export default {
       speed: "The baud rate your Adalight sketch was built with, {{usual}} in most of them. The strip stays dark at any other. If the sketch supports a faster one, the delay gets shorter, most of all on a long strip.",
       colorOrder: "Fixes a strip whose colours come out swapped, such as red showing as green. Find order works it out for you.",
       health: "Checks that the port is there, is supported and opens, then that the firmware answers. Adalight never answers, so with it the check ends at the port; at another speed than the usual one, it then listens for the controller.",
-      wledHealth: "Checks that the device's LED count matches, sends one test frame and asks the device whether it is showing it.",
     },
     layoutValue: "{{count}} LEDs · {{edges}} edges",
     layoutNone: "Not set up",
@@ -65,6 +60,7 @@ export default {
       more: "More for {{name}}",
       add: "Add",
       adding: "Adding…",
+      changeController: "Change its controller",
       forget: "Forget",
     },
     flash: {
@@ -100,7 +96,6 @@ export default {
       passed: "All steps passed · {{time}}",
       portWorks: "The port works · {{time}}",
       never: "Not run yet",
-      problem: "Found a problem",
       inUse: "The lights are using this strip. Turn them off, then check again.",
     },
     add: {
@@ -121,7 +116,20 @@ export default {
       newAddressHint: "If the router gave the device another address, type it here. The strip keeps its layout.",
       foundWled_one: "{{ip}} · 1 LED",
       foundWled_other: "{{ip}} · {{count}} LEDs",
-      replaces: "{{name}} moves here, with its layout and settings: one strip is driven at a time for now.",
+      noSearch: "Not possible on this computer",
+      changing: "Its name, layout and settings stay as they are.",
+      same: {
+        usb: "{{name}} is unplugged. Is this the same strip?",
+        wled: "{{name}} doesn't answer. Is this the same device?",
+        noController: "{{name}} has no controller. Does this one belong to it?",
+        yes: "Yes, the same",
+        no: "No, a new one",
+      },
+      already: "This light is already in your list.",
+      gone: "It isn't there any more. Plug it in or search again.",
+      tooMany: "32 lights is the most.",
+      notSaved: "The change was not saved. Nothing was changed.",
+      failed: "It could not be added. Nothing was changed.",
       otherPorts: "Other ports",
       otherPortsHint: "Serial ports that are not a supported LED controller, such as Bluetooth or debug ports. LumaSync does not open them.",
       show: "Show",
@@ -129,7 +137,7 @@ export default {
     },
     wledProtocol: "Sends {{protocol}} to port {{port}}.",
     ledCountValue: "{{count}} · from the device",
-    roomMapFailed: "Connected, but the strip could not be added to the room map. Connecting again tries once more.",
+    roomMapFailed: "The strip could not be added to the room map. “Add to room map” in its menu tries again.",
     codeTip: "Why",
     codeLabel: "Code",
     forgetConfirm: "Forget {{name}}? Its layout and settings go with it, and LumaSync no longer connects to it at launch.",

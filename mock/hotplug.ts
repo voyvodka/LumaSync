@@ -30,9 +30,9 @@ import { emitMockEvent } from "./events";
 import { deviceHandlers } from "./handlers/device";
 import { dropLocalOutput, localOutputConnected, refuseLocalOutput } from "./handlers/lighting";
 import type { ShellState } from "../src/shared/contracts/shell";
-import { withSerialTransport, withWledTransport } from "../src/features/strips/model/stripWrites";
 import { stripsOf } from "../src/features/strips/model/stripSelectors";
 import { getWorld, mutate, type MockDisplay } from "./state";
+import { withStripOn } from "./stripLinks";
 
 /**
  * Plug a strip in and connect it, or pull the cable.
@@ -50,7 +50,7 @@ export function setSerialConnected(portName: string, connected: boolean): void {
     w.serial.connectedPort = connected ? portName : null;
     w.serial.idleEntry = connected ? null : { portName, code: DEVICE_ERROR_CODES.PORT_NOT_FOUND };
     if (connected) {
-      w.shellState = { ...w.shellState, ...withSerialTransport(w.shellState as ShellState, portName) };
+      w.shellState = { ...w.shellState, ...withStripOn(w.shellState as ShellState, { kind: "serial", portName }) };
     }
   });
   announcePortsChanged(connected ? [portName] : [], connected ? [] : [portName]);
@@ -127,7 +127,7 @@ export function setWledBound(host: string, bound: boolean): void {
     w.wled.connectedHost = bound ? host : null;
     const state = w.shellState as ShellState;
     const strips = bound
-      ? withWledTransport(state, sink)
+      ? withStripOn(state, { kind: "wled", sink })
       : { ledStrips: stripsOf(state).filter(({ transport }) => transport?.kind !== "wled" || transport.sink.ip !== sink.ip) };
     w.shellState = { ...w.shellState, ...strips };
   });

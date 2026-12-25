@@ -131,8 +131,8 @@ export interface ShellNoticeInput {
   /** The Ambilight button is enabled, so the last guide step can turn it on in place. */
   ambilightReady: boolean;
   modeTransitioning: boolean;
-  /** The port a strip just connected on with no LED layout saved, or `null`. */
-  ledSetupNext: string | null;
+  /** The strip the user just added, while its LEDs are not set up, or `null`. */
+  ledSetupNext: LightId | null;
   /** A USB strip or WLED panel is bound — the only outputs calibration applies to. */
   localTargetConfigured: boolean;
   /**
@@ -778,7 +778,7 @@ export function buildShellNotices(
       return input.hueLeftOut !== null || input.hueNotStarted !== null || input.hueBootRetry === "gaveUp";
     }
     if (needsLeds(light)) {
-      return input.ledSetupOpen || input.ledSetupNext !== null || input.onboardingStep === ONBOARDING_STEPS.LED_SETUP;
+      return input.ledSetupOpen || input.ledSetupNext === light.id || input.onboardingStep === ONBOARDING_STEPS.LED_SETUP;
     }
     if (outputFailing !== null && unreached.includes(light)) return true;
     return input.usbHeldOut !== null || input.usbLeftOut || startFailure?.bucket === CAPTURE_FAILURE_BUCKET.OUTPUT;
@@ -893,12 +893,11 @@ export function buildShellNotices(
     // Calibration maps LEDs; a Hue-only setup has none to map.
     (step === ONBOARDING_STEPS.LED_SETUP && !input.localTargetConfigured);
 
-  // What the first connect used to do by switching screens: the user stays
-  // where they connected (Devices → USB), and this says what comes next.
+  // The user stays on the page of the strip they added, and this says what comes next.
   // The onboarding step and the calibration notice say the same, so either wins.
-  const ledSetupNext = input.ledSetupNext;
+  const nextLight = input.lights.find(({ id }) => id === input.ledSetupNext);
   if (
-    ledSetupNext !== null &&
+    nextLight !== undefined &&
     !input.ledSetupOpen &&
     !calibrationShown &&
     !(step === ONBOARDING_STEPS.LED_SETUP && !onboardingHidden)
@@ -909,11 +908,11 @@ export function buildShellNotices(
       severity: NOTICE_SEVERITY.INFO,
       kind: "event",
       message: t("shell:notices.messages.ledSetupNext"),
-      action: ledSetupAction,
+      action: lightAction(nextLight),
       dismissible: true,
-      source: ledSetupNext,
+      source: nextLight.id,
       testId: "led-setup-next-notice",
-      saidOn: unlaid !== undefined ? NOTICE_SAID_ON.LIGHTS : undefined,
+      saidOn: NOTICE_SAID_ON.LIGHTS,
     });
   }
 

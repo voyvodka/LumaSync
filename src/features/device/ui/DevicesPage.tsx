@@ -10,8 +10,8 @@ import { useUnfinishedWork } from "@/shared/lib/unfinishedWork";
 import { useSessionState } from "@/shared/lib/useSessionState";
 import { Rail } from "@/shared/ui/Rail/Rail";
 import { lightViewOf } from "@/features/lights/model/lightState";
-import { sameRows, useLightRows } from "@/features/lights/state/lightsStore";
-import { LIGHT_BRAND, LIGHT_REASON, type LightRow } from "@/shared/contracts/lights";
+import { lightsStore, sameRows, useFoundLights, useLightRows } from "@/features/lights/state/lightsStore";
+import { LIGHT_BRAND, LIGHT_REASON, type LightId, type LightRow } from "@/shared/contracts/lights";
 import { retryOneLight } from "@/features/lights/state/lightCommands";
 import { LIGHTING_MODE_KIND } from "@/shared/contracts/mode";
 import type { DeviceCategory, DeviceCategoryRequest } from "../model/deviceCategories";
@@ -19,17 +19,14 @@ import { portOf, primaryStripRow } from "@/features/lights/model/stripRows";
 import { categoryOfEntry, deviceRailEntries, entryForCategory, type DeviceRailEntry } from "../model/deviceRail";
 import { railItem, stripName } from "./deviceRailRows";
 import { AddStripPage, FoundPortPage } from "./AddStripPage";
-import type { AddedOutput } from "./AddStripRows";
+import type { NamedLight } from "./AddStripRows";
 import { ColorCorrectionRow } from "./ColorCorrectionRow";
 import { StripPage } from "./StripPage";
 import { UnknownStripPage } from "./UnknownStripPage";
 import { WledStripPage } from "./WledStripPage";
-import { useDeviceConnection } from "../useDeviceConnection";
-import { useActiveWledSink } from "../useWledSink";
+import { useLightAdding } from "../state/useLightAdding";
+import { useSerialPorts } from "../useSerialPorts";
 import styles from "./DevicesPage.module.css";
-
-/** How long an added strip is waited for before the page stops expecting it. */
-const ARRIVAL_WAIT_MS = 5000;
 
 /** The strip LED Setup lays out, as Devices knows it. */
 export interface LedSetupTarget {
@@ -112,13 +109,9 @@ export function DevicesPage({
   // the polling loops, so a second mount doubles the traffic to the bridge.
   const hue = useHueOnboarding();
   useUnfinishedWork(hue.isPairing);
-  const device = useDeviceConnection();
+  const serial = useSerialPorts();
 
   const { selectedAreaId } = hue;
-  // The controller scans what is plugged in as it starts, and the port watcher keeps the list in step.
-  const wled = useActiveWledSink();
-  const { activeWledIp } = wled;
-
   const huePlacements = useHuePlacements(selectedAreaId);
   const [hueOffBehavior, chooseHueOffBehavior] = useHueOffBehavior();
 
@@ -127,6 +120,7 @@ export function DevicesPage({
   // -------------------------------------------------------------------------
   // Rust's list, which the shell follows for the whole session: a return opens on the rows as they are.
   const lights = useLightRows(everyRow, sameRows);
+  const found = useFoundLights();
 
   // A bridge is the Hue row once it is paired; before that it is something found.
   const pairedBridgeId = hue.credentials !== null ? hue.selectedBridgeId : null;
@@ -135,7 +129,7 @@ export function DevicesPage({
       ? null
       : deviceRailEntries({
           lights,
-          ports: device.ports,
+          found,
           hue: {
             bridgeName: pairedBridgeId !== null ? (hue.selectedBridge?.name ?? null) : null,
             pairedBridgeId,
@@ -163,22 +157,25 @@ export function DevicesPage({
         null);
   const activeCategory: DeviceCategory = activeEntry ? categoryOfEntry(activeEntry) : "strips";
   const activeId = activeEntry?.id ?? null;
-  // What was just added opens as the strip it became, and asks whether it lit. The strip appears
-  // once the save lands, a render or two after the connect answers. A save that never lands must not
-  // leave it waiting: a later connect of the same port would jump the page and flash unasked.
-  const [arriving, setArriving] = useState<AddedOutput | null>(null);
-  const [flashFor, setFlashFor] = useState<string | null>(null);
+  // What was just added opens as the strip it became, and asks whether it lit. One that stays off has no port
+  // to blink it through.
+  const [flashFor, setFlashFor] = useState<LightId | null>(null);
   const clearFlash = useCallback(() => setFlashFor(null), []);
-  useEffect(() => {
-    if (arriving === null) return;
-    const timer = setTimeout(() => setArriving(null), ARRIVAL_WAIT_MS);
-    return () => clearTimeout(timer);
-  }, [arriving]);
+  // The strip that is being given another device, on the page that adds one.
+  const [changing, setChanging] = useState<LightId | null>(null);
+  const openAdded = useCallback(
+    (id: LightId, added: boolean) => {
+      setChanging(null);
+      setStoredEntry(`strip:${id}`);
+      if (added && lightsStore.store.get().snapshot?.lights.some((light) => light.id === id && light.on)) setFlashFor(id);
+    },
+    [setStoredEntry],
+  );
+  const adding = useLightAdding(openAdded);
   const selectEntry = (id: string) => {
-    setArriving(null);
     setStoredEntry(id);
-    const entry = entries?.find((candidate) => candidate.id === id);
-    if (entry?.kind === "port") device.selectPort(entry.port.portName);
+    setChanging(null);
+    adding.stayHere();
   };
 
   // Layout effects, so a notice this page already shows is gone before paint.
@@ -197,28 +194,12 @@ export function DevicesPage({
     const main = mainScrollRef.current;
     if (main) main.scrollTop = 0;
   }, [activeId]);
-  if (arriving !== null && entries !== null) {
-    const landed = entries.find(
-      (entry) =>
-        entry.kind === "strip" &&
-        (arriving.kind === "serial"
-          ? portOf(entry.light) === arriving.portName
-          : entry.light.brand === LIGHT_BRAND.WLED && entry.light.address === arriving.ip),
-    );
-    if (landed?.kind === "strip") {
-      setArriving(null);
-      setStoredEntry(landed.id);
-      setFlashFor(landed.light.id);
-    }
-  }
-
-  // Adding moves the strip that is driven now: one strip at a time until several can run.
   const primary = lights && primaryStripRow(lights);
-  const primaryEntry = entries?.find((entry) => entry.kind === "strip" && entry.light === primary);
-  const replaces = primaryEntry?.kind === "strip" && primaryEntry.light.address !== null ? stripName(primaryEntry, t) : null;
-  const foundPorts = entries?.flatMap((entry) => (entry.kind === "port" ? [entry.port] : [])) ?? [];
-  const otherPorts = device.ports.filter((port) => !port.isSupported);
-  const savedWledIps = lights?.flatMap(({ brand, address }) => (brand === LIGHT_BRAND.WLED && address !== null ? [address] : [])) ?? [];
+  const lightNamed = (id: LightId | null): NamedLight | null => {
+    const entry = id === null ? undefined : entries?.find((each) => each.id === `strip:${id}`);
+    return entry?.kind === "strip" ? { light: entry.light, name: stripName(entry, t) } : null;
+  };
+  const otherPorts = serial.ports.filter((port) => !port.isSupported);
   const showsHue = activeEntry?.kind === "hue" || activeEntry?.kind === "bridge";
 
   // With no strip named, the strip a layout with no strip named applies to; none before the first.
@@ -278,6 +259,23 @@ export function DevicesPage({
             const { light } = entry;
             const port = portOf(light);
             const name = stripName(entry, t);
+            // One whose controller was forgotten keeps its layout, and has nothing but one to be given.
+            const changes = changing === light.id;
+            if (changes || light.reason === LIGHT_REASON.NO_DEVICE) {
+              return (
+                <AddStripPage
+                  key={entry.id}
+                  isActive={isActive}
+                  title={name}
+                  found={found}
+                  otherPorts={otherPorts}
+                  adding={adding}
+                  into={light.id}
+                  lightNamed={lightNamed}
+                  onCancel={changes ? () => setChanging(null) : undefined}
+                />
+              );
+            }
             if (port !== null) {
               return (
                 <StripPage
@@ -286,11 +284,12 @@ export function DevicesPage({
                   light={light}
                   port={port}
                   name={name}
-                  device={device}
+                  serial={serial}
                   onSwitch={(on) => onSwitchLight(light, on)}
                   onNavigateToLedSetup={onNavigateToLedSetup && (() => onNavigateToLedSetup(light.id))}
                   capturedDisplay={capturedDisplay}
                   onNavigateToRoomMap={onNavigateToRoomMap}
+                  onChangeDevice={() => setChanging(light.id)}
                   autoFlash={flashFor === light.id}
                   onAutoFlashDone={clearFlash}
                 />
@@ -303,48 +302,23 @@ export function DevicesPage({
                   isActive={isActive}
                   light={light}
                   ip={light.address}
-                  primary={light === primary}
                   name={name}
-                  wled={wled}
+                  adding={adding}
                   onSwitch={(on) => onSwitchLight(light, on)}
                   onNavigateToLedSetup={onNavigateToLedSetup && (() => onNavigateToLedSetup(light.id))}
                   capturedDisplay={capturedDisplay}
                   onNavigateToRoomMap={onNavigateToRoomMap}
+                  onChangeDevice={() => setChanging(light.id)}
                   autoFlash={flashFor === light.id}
                   onAutoFlashDone={clearFlash}
                 />
               );
             }
-            if (light.reason === LIGHT_REASON.NEWER_VERSION) {
-              return <UnknownStripPage key={entry.id} isActive={isActive} light={light} name={name} />;
-            }
-            // A strip whose controller was forgotten keeps its layout; giving it one is adding.
-            return (
-              <AddStripPage
-                key={entry.id}
-                isActive={isActive}
-                title={name}
-                ports={foundPorts}
-                otherPorts={otherPorts}
-                device={device}
-                onWledBound={wled.markConnected}
-                boundWledIp={activeWledIp}
-                savedWledIps={savedWledIps}
-                replaces={null}
-                onAdded={setArriving}
-              />
-            );
+            return <UnknownStripPage key={entry.id} isActive={isActive} light={light} name={name} />;
           }
           if (entry.kind === "port") {
             return (
-              <FoundPortPage
-                key={entry.id}
-                isActive={isActive}
-                port={entry.port}
-                device={device}
-                replaces={replaces}
-                onAdded={setArriving}
-              />
+              <FoundPortPage key={entry.id} isActive={isActive} found={entry.found} adding={adding} lightNamed={lightNamed} />
             );
           }
           if (entry.kind === "add") {
@@ -353,14 +327,10 @@ export function DevicesPage({
                 key={entry.id}
                 isActive={isActive}
                 title={t("device:strip.add.title")}
-                ports={foundPorts}
+                found={found}
                 otherPorts={otherPorts}
-                device={device}
-                onWledBound={wled.markConnected}
-                boundWledIp={activeWledIp}
-                savedWledIps={savedWledIps}
-                replaces={replaces}
-                onAdded={setArriving}
+                adding={adding}
+                lightNamed={lightNamed}
               />
             );
           }

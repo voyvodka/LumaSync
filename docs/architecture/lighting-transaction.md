@@ -571,8 +571,7 @@ other lights carry on, `unpluggedLightsOff` when the mode ended, `portRefused`, 
 port of a strip is there, at launch or on a replug, with `usb` off. The port stays closed: the listing is enough
 to tell. A WLED device that is off is not asked, so nothing is said of one. A choice clears the first three. `deselected`
 holds until `usb` is chosen or the port is gone, since a mode picked for Hue says nothing about the
-strip. A strip the user connected is never `deselected`: that press asks for USB, and the window sends
-it as a choice (`useConnectedStripOn`).
+strip. A strip the user adds is never `deselected`: `add_light` switches it on.
 
 The main window used to do all of this, from the registry's edges. It then raced its own launch
 restore, needed a baseline of what had been connected before it looked, and did nothing while no

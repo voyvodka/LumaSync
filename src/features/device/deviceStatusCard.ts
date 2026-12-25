@@ -186,19 +186,3 @@ export function mapHealthSteps(healthCheck: HealthCheckView): DeviceStatusHealth
 export function isSpeedUnconfirmed({ pass, steps }: Pick<HealthCheckView, "pass" | "steps">): boolean {
   return pass && steps.some((step) => step.code === SERIAL_SPEED_STATUS.UNCONFIRMED);
 }
-
-export interface CodedFailureCopy {
-  titleKey: TranslationKey;
-  bodyKey: TranslationKey;
-  details?: string;
-}
-
-/** A failed connect or check in the user's language: a known code names itself, and only Rust's
- *  data (an OS error, a VID/PID) stays verbatim beneath it. */
-export function codedFailureCopy(code: string, details?: string): CodedFailureCopy {
-  const known = healthCodeCopy(code);
-  if (known) {
-    return { titleKey: known.labelKey, bodyKey: known.hintKey, details: known.showDetails ? details : undefined };
-  }
-  return { titleKey: "device:status.errorTitle", bodyKey: "device:status.errorBody", details };
-}

@@ -3,12 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BUSY_MIN_MS } from "@/shared/lib/useHeldFlag";
 
-import { WLED_STATUS, type WledCommandStatus, type WledDeviceInfo } from "@/shared/contracts/device";
+import { WLED_STATUS } from "@/shared/contracts/device";
 import type * as lightsApi from "@/features/lights/lightsApi";
 import type { LightRow } from "@/shared/contracts/lights";
 import { lightsNow, stripRow, type LightWay } from "@/test/lights";
 
-import type { WledConnectDeps } from "../../state/useWledConnect";
+import type { LightAdding } from "../../state/useLightAdding";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -33,36 +33,36 @@ import { markStripLit } from "../../state/stripFlash";
 import { WledStripPage, type WledStripPageProps } from "../WledStripPage";
 
 const IP = "192.168.1.42";
-const DEVICE: WledDeviceInfo = { ip: IP, ledCount: 120, name: "Panel" };
-const ok = (code: string): WledCommandStatus => ({ code, message: "", details: null }) as WledCommandStatus;
 
 const strip = (way: LightWay = "ready", patch: Partial<LightRow> = {}): LightRow =>
   stripRow(way, { id: "strip-2", brand: "wled", address: IP, deviceZones: 120, ...patch });
 const answer = <T extends string>(code: T) => ({ status: { code, message: "", details: null }, snapshot: lightsNow(strip()) });
 
-function wled(overrides: Partial<WledStripPageProps["wled"]> = {}): WledStripPageProps["wled"] {
-  return {
-    activeWledIp: IP,
-    savedSink: { ip: IP, port: 4048, ledCount: 120, protocol: "ddp" },
-    markConnected: vi.fn<(device: WledDeviceInfo) => Promise<void>>(async () => {}),
-    ...overrides,
-  };
-}
-
-function connectDeps(discovered: WledCommandStatus, bound = ok(WLED_STATUS.CONNECT_OK)): Required<WledConnectDeps> {
-  return {
-    discover: vi.fn<NonNullable<WledConnectDeps["discover"]>>(async () => ({
-      status: discovered,
-      devices: discovered.code === WLED_STATUS.DISCOVERY_OK ? [DEVICE] : [],
-    })),
-    connect: vi.fn<NonNullable<WledConnectDeps["connect"]>>(async () => ({ status: bound })),
-  };
-}
+const adding = (): LightAdding => ({
+  busy: null,
+  problems: {},
+  add: vi.fn<LightAdding["add"]>(),
+  move: vi.fn<LightAdding["move"]>(),
+  addAt: vi.fn<LightAdding["addAt"]>(async (_address, id) => ({ kind: "added", id: id! })),
+  forgetProblem: () => {},
+  stayHere: () => {},
+});
 
 const onSwitch = vi.fn<WledStripPageProps["onSwitch"]>(async () => {});
 
 function renderPage(props: Partial<WledStripPageProps> = {}) {
-  return render(<WledStripPage isActive light={strip()} ip={IP} primary name="WLED 192.168.1.42" wled={wled()} onSwitch={onSwitch} {...props} />);
+  return render(
+    <WledStripPage
+      isActive
+      light={strip()}
+      ip={IP}
+      name="WLED 192.168.1.42"
+      adding={adding()}
+      onSwitch={onSwitch}
+      onChangeDevice={() => {}}
+      {...props}
+    />,
+  );
 }
 
 beforeEach(() => {
@@ -96,7 +96,7 @@ describe("WledStripPage", () => {
   });
 
   it("tries a device the launch gave up once more, with what it answered under it", async () => {
-    renderPage({ light: strip("unreachable", { state: "blocked", detail: WLED_STATUS.PROTOCOL_MISMATCH }), wled: wled({ activeWledIp: null }) });
+    renderPage({ light: strip("unreachable", { state: "blocked", detail: WLED_STATUS.PROTOCOL_MISMATCH }) });
     expect(screen.getByTestId("strip-state")).toHaveTextContent("lights:state.unreachable");
     // It did answer: "it doesn't answer" would be wrong.
     expect(screen.getByTestId("strip-why")).toHaveTextContent("device:page.wled.status.protocolMismatch");
@@ -106,22 +106,19 @@ describe("WledStripPage", () => {
 
   // One device is held at a time: `retry_light` refuses the other, and the press did nothing.
   it("puts one that is on beside the device that is bound in its place, by its switch", async () => {
-    renderPage({ light: strip("off", { on: true }), wled: wled({ activeWledIp: "192.168.1.57" }) });
+    renderPage({ light: strip("off", { on: true }) });
     expect(screen.getByTestId("strip-state")).toHaveTextContent("lights:state.notConnected");
     await pressAndSettle("strip-connect");
     expect(retryLight).not.toHaveBeenCalled();
     expect(onSwitch).toHaveBeenCalledExactlyOnceWith(true);
   });
 
-  it("offers nothing but its switch on one that is off, bound or not", () => {
-    for (const activeWledIp of [IP, null]) {
-      const view = renderPage({ light: strip("off"), primary: false, wled: wled({ activeWledIp }) });
-      expect(screen.getByTestId("strip-state")).toHaveTextContent("lights:state.off");
-      for (const id of ["strip-flash", "strip-connect", "strip-why"]) expect(screen.queryByTestId(id)).toBeNull();
-      fireEvent.click(screen.getByRole("switch", { name: "WLED 192.168.1.42" }));
-      expect(onSwitch).toHaveBeenLastCalledWith(true);
-      view.unmount();
-    }
+  it("offers nothing but its switch on one that is off", () => {
+    renderPage({ light: strip("off") });
+    expect(screen.getByTestId("strip-state")).toHaveTextContent("lights:state.off");
+    for (const id of ["strip-flash", "strip-connect", "strip-why"]) expect(screen.queryByTestId(id)).toBeNull();
+    fireEvent.click(screen.getByRole("switch", { name: "WLED 192.168.1.42" }));
+    expect(onSwitch).toHaveBeenLastCalledWith(true);
   });
 
   // A router hands out new addresses; without a place to type one, the only way on was to forget it. UDP
@@ -130,28 +127,18 @@ describe("WledStripPage", () => {
     ["the launch gave up", strip("unreachable", { state: "blocked" })],
     ["stopped answering", strip("unreachable", { reason: null })],
   ])("a device that %s can be given its new address, and keeps its strip", async (_when, light) => {
-    const moved: WledDeviceInfo = { ip: "192.168.1.77", ledCount: 120, name: "Panel" };
-    const deps = connectDeps(ok(WLED_STATUS.DISCOVERY_OK));
-    vi.mocked(deps.discover).mockResolvedValue({ status: ok(WLED_STATUS.DISCOVERY_OK), devices: [moved] });
-    const sink = wled();
-    const { rerender } = renderPage({ wled: sink, connectDeps: deps });
+    const work = adding();
+    const view = renderPage({ adding: work });
     expect(screen.queryByTestId("wled-address")).toBeNull();
+    view.unmount();
 
-    const page = (primary: boolean) => (
-      <WledStripPage isActive light={light} ip={IP} primary={primary} name="Panel" wled={sink} onSwitch={onSwitch} connectDeps={deps} />
-    );
-    rerender(page(true));
+    renderPage({ light, adding: work });
     const row = screen.getByTestId("wled-address");
     expect(row).toHaveTextContent("device:strip.add.newAddress");
-    fireEvent.change(within(row).getByTestId("wled-address-input"), { target: { value: moved.ip } });
+    fireEvent.change(within(row).getByTestId("wled-address-input"), { target: { value: "192.168.1.77" } });
     fireEvent.click(within(row).getByTestId("wled-address-add"));
-    await waitFor(() => expect(sink.markConnected).toHaveBeenCalledWith(moved));
-  });
-
-  // The address is saved on the first strip that is on, and would have moved that one.
-  it("asks no new address for a device that is not the first strip", () => {
-    renderPage({ light: strip("unreachable"), primary: false });
-    expect(screen.queryByTestId("wled-address")).toBeNull();
+    // Its own, whichever strip comes first: the address was saved on that one.
+    await waitFor(() => expect(work.addAt).toHaveBeenCalledExactlyOnceWith("192.168.1.77", "strip-2"));
   });
 
   it("Forget asks first, beside the menu, and a refusal is told", async () => {
@@ -172,40 +159,6 @@ describe("WledStripPage", () => {
     renderPage({ autoFlash: true, onAutoFlashDone });
     expect(await screen.findByTestId("strip-flash-question")).toBeInTheDocument();
     expect(onAutoFlashDone).toHaveBeenCalledTimes(1);
-  });
-
-  it("Check sends one test frame to the bound device and says what it found", async () => {
-    const checkBridge = vi.fn<NonNullable<WledStripPageProps["checkBridge"]>>(async () => ({
-      status: ok(WLED_STATUS.REALTIME_PORT_MISMATCH),
-    }));
-    renderPage({ checkBridge });
-
-    expect(screen.getByTestId("strip-health-value")).toHaveTextContent("device:strip.health.never");
-    await pressAndSettle("strip-health-run");
-
-    expect(checkBridge).toHaveBeenCalledWith({ ip: IP, ledCount: 120 });
-    expect(screen.getByTestId("strip-health-failed")).toHaveTextContent(
-      "device:page.wled.status.realtimePortMismatch",
-    );
-    expect(screen.getByTestId("strip-health-value")).toHaveTextContent("device:strip.health.problem");
-  });
-
-  it("a check that rejects says why, whatever shape the rejection has", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    const checkBridge = vi.fn<NonNullable<WledStripPageProps["checkBridge"]>>(async () => Promise.reject({ message: "socket closed" }));
-    renderPage({ checkBridge });
-
-    await pressAndSettle("strip-health-run");
-    const note = screen.getByTestId("strip-health-failed");
-    fireEvent.click(within(note).getByRole("button", { name: "device:strip.codeTip" }));
-
-    expect(await screen.findByText("socket closed")).toBeInTheDocument();
-    vi.restoreAllMocks();
-  });
-
-  it("a device not bound offers no check: the test needs the sink running", () => {
-    renderPage({ wled: wled({ activeWledIp: null }) });
-    expect(screen.queryByTestId("strip-health-run")).toBeNull();
   });
 
   it("Forget is the last thing in the menu, as on the Hue page", async () => {

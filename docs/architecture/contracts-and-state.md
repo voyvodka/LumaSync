@@ -441,6 +441,7 @@ comes with two `brands`: which of them it is shows when it is added.
   A typed address is asked only inside the local network, by the rule a Hue Bridge goes by.
 - *An older file* whose saved outputs name nothing it could light has its strip on (`strips_chosen`). The first
   write of a list would turn that into a choice against it, so `edit_rows` writes the outputs down with it.
+- *On the window's side* `device/state/addLight.ts` turns each answer into the light to open or one line to say.
 
 **One light is changed by its id.** `update_light`, `blink_light`, `retry_light` and `forget_light`
 (`lights/commands.rs`) answer with a code and the list as it is by then, and none rejects. A window used to
@@ -482,9 +483,10 @@ list arrives meanwhile.
 - **The registry is still read for what is no light's state:** which output the mode gate counts as connected
   (`localSink`), whether a port is open right now for the health check and Find order, and the system's own words
   for a port that would not open.
-- **A strip that is connected and not in the file yet has no row.** The shell adds it to the list itself
-  (`UNSAVED_STRIP_ID`), and its first layout, which saves it, still goes through `withStripLayout`. The
-  other way round it leaves out a saved strip with no device, which Devices alone lists.
+- **Every light has a row.** What is plugged in and no light yet is in `found`, and `add_light` saves its row in the
+  one step that connects it, so the window makes up no light of its own. The shell leaves out a saved strip with no
+  device, which Devices alone lists. One write is left beside the commands: a layout made in LED Setup before
+  there is any strip makes the first one (`withStripLayout`).
 
 **A list Rust alone writes has no step.** `hueChangeableAreas` is optional and additive: absent reads as "none",
 so an older file, or one an older build has written, only means that each area is asked about once more. An

@@ -2,7 +2,7 @@
 
 import { lightsOf, type Light } from "@/features/lights/model/lights";
 import type { LIGHT_VIEW } from "@/features/lights/model/lightState";
-import type { LightRow, LightsSnapshot } from "@/shared/contracts/lights";
+import type { FoundLight, LightRow, LightsSnapshot } from "@/shared/contracts/lights";
 
 /** A way a light can be, by the word it has. */
 export type LightWay = keyof typeof LIGHT_VIEW;
@@ -58,8 +58,31 @@ export function hueLight(way?: LightWay, patch?: Partial<LightRow>): Light {
 
 let revision = 0;
 
+/** A controller plugged in that is no light yet. */
+export function foundUsb(port: string, patch: Partial<FoundLight> = {}): FoundLight {
+  return {
+    foundId: `usb:${port}`,
+    brands: ["lumasync", "adalight"],
+    deviceName: "CH340",
+    address: port,
+    deviceZones: null,
+    lightId: null,
+    maybeLightId: null,
+    ...patch,
+  };
+}
+
+export function foundWled(ip: string, patch: Partial<FoundLight> = {}): FoundLight {
+  return { ...foundUsb(ip), foundId: `wled:${ip}`, brands: ["wled"], deviceName: `WLED ${ip}`, deviceZones: 60, ...patch };
+}
+
 /** The list with a revision newer than any before it: the store keeps the newest it has seen, across tests. */
 export function lightsNow(...lights: LightRow[]): LightsSnapshot {
   revision += 1;
   return { revision, lights, found: [], search: "idle" };
+}
+
+/** The same with what was found beside it, as Rust sends it while the add page is open. */
+export function lightsFound(found: FoundLight[], lights: LightRow[] = [], search: LightsSnapshot["search"] = "listening"): LightsSnapshot {
+  return { ...lightsNow(...lights), found, search };
 }

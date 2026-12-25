@@ -122,9 +122,10 @@ export const deviceHandlers = {
    * it to one boolean made the health modal unable to show a stage failing, a
    * firmware version, or the profile mismatch that shipped as a bug.
    */
-  [DEVICE_COMMANDS.RUN_HEALTH_CHECK]: ({ baudRate }) => {
+  [DEVICE_COMMANDS.RUN_HEALTH_CHECK]: ({ portName, baudRate }) => {
     const { serial } = getWorld();
-    const port = serial.ports.find((p) => p.name === serial.connectedPort);
+    const connected = serial.connectedPort === portName || serial.beside?.includes(portName);
+    const port = connected ? serial.ports.find((p) => p.name === portName) : undefined;
     const silent = port !== undefined && port.firmwareProfile === null;
     const failAt = getWorld().serial.healthFailsAt ?? (silent ? DEVICE_HEALTH_STEPS.HANDSHAKE : null);
     const ORDER = [

@@ -1,4 +1,4 @@
-import type { LightRow, LightsSnapshot } from "@/shared/contracts/lights";
+import type { FoundLight, LightRow, LightSearchState, LightsSnapshot } from "@/shared/contracts/lights";
 import { createRevisionedStore, useRevisioned } from "@/shared/lib/revisionedStore";
 
 import { getLights } from "../lightsApi";
@@ -13,6 +13,17 @@ export const lightsStore = createRevisionedStore<LightsSnapshot>("the lights", {
 /** A slice of the list; `null` rows until the first answer, when nothing may be said of any light. */
 export function useLightRows<S>(selector: (rows: readonly LightRow[] | null) => S, isEqual?: (a: S, b: S) => boolean): S {
   return useRevisioned(lightsStore, ({ snapshot }) => selector(snapshot?.lights ?? null), isEqual);
+}
+
+const NOTHING_FOUND: readonly FoundLight[] = [];
+
+/** What a light can be made of, and those that are one already. */
+export function useFoundLights(): readonly FoundLight[] {
+  return useRevisioned(lightsStore, ({ snapshot }) => snapshot?.found ?? NOTHING_FOUND, sameRows);
+}
+
+export function useLightSearchState(): LightSearchState | null {
+  return useRevisioned(lightsStore, ({ snapshot }) => snapshot?.search ?? null);
 }
 
 /** Two slices that say the same: every snapshot brings new objects. */
