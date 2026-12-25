@@ -4,6 +4,7 @@ import {
   type RoomMapConfig,
   resolveStripCorners,
   resolveStripRises,
+  resolveStripWrap,
   storedStripRises,
   type StripPoint,
   stripPath,
@@ -57,11 +58,11 @@ const mm = (v: number) => Math.round(v * 1000) / 1000;
 /**
  * The strip with a corner put on leg `leg` (0 is the one from its start) at `at`, held to that leg and
  * as high as it is there; without `at`, in its middle, and without `leg` on the longest. `null` once it
- * has as many corners as it may.
+ * has as many corners as it may, and round a pole.
  */
 export function addStripCorner<T extends UsbStripPlacement>(strip: T, leg?: number, at?: RoomCorner): T | null {
   const corners = resolveStripCorners(strip);
-  if (corners.length >= MAX_STRIP_CORNERS) return null;
+  if (corners.length >= MAX_STRIP_CORNERS || resolveStripWrap(strip)) return null;
   const index = leg ?? longestLeg(strip);
   const on = stripLegs(strip)[index];
   if (!on) return null;

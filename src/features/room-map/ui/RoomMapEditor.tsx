@@ -11,7 +11,7 @@ import { hueFacings } from "../model/hueFacing";
 import { hueOverhead } from "../model/hueHang";
 import { seatMovedLight } from "../model/lightSeat";
 import { RoomView3DHost } from "@/features/room-view/ui/RoomView3DHost";
-import type { RoomDropTarget } from "@/features/room-view/ui/RoomView3D";
+import type { GroupMembers, RoomDropTarget } from "@/features/room-view/ui/RoomView3D";
 import type {
   FurniturePlacement,
   HueChannelPlacement,
@@ -24,6 +24,7 @@ import type {
 import {
   replaceHueChannel,
   resolveRoomFootprint,
+  resolveStripWrap,
   ROOM_MAP_BACKGROUND_ERROR,
   ROOM_MAP_BACKGROUND_MAX_MB,
 } from "@/shared/contracts/roomMap";
@@ -91,8 +92,10 @@ import { removeStripCorner } from "../model/stripCorners";
 import { refitRetapedStrip } from "../model/stripFit";
 import { deskEdited, furnitureEdited } from "../model/deskEdit";
 import { lastPoint, raisePointBy, stepPoint, stripStartHeight } from "../model/stripPath";
+import { stripPoles, woundAt } from "../model/stripWrap";
 import { wallOpenings } from "../model/roomStructures";
 import { gridStepMetres } from "../model/gridStep";
+import { carryGroup } from "../model/groupMove";
 import { removeGroup } from "../model/groupRemove";
 import { reshaped, resizeRoom, resizeRoomFromSide, shiftedContents } from "../model/roomResize";
 import { fieldGesture } from "../state/fieldGesture";
@@ -264,7 +267,6 @@ export function RoomMapEditor({
   }, []);
   const inRoom = room3d && stage === EDIT_STAGES.ROOM;
   const snapOn = usePreference("roomMapSnapToObjects");
-  const pieceHint = carryHint(docConfig, docSelectedId, { hueAreaId });
   // An image layer is drawn on the plan alone: a card for one opens the plan with it.
   const planFor = useCallback(
     (objectId: string | null) => {
@@ -349,6 +351,7 @@ export function RoomMapEditor({
   const backlightId = useMemo(() => backlightOf(config)?.strip.stripId, [config]);
   const behind = useMemo(() => (inRoom ? null : planBacklight(config, doc.savedStrips)), [inRoom, config, doc.savedStrips]);
   const stops = useMemo(() => stripStops(mood), [mood]);
+  const poles = useMemo(() => stripPoles(config), [config]);
   // Drawn lowest first, as seen from above: a rug stays under the sofa on it, whatever was added last.
   const furnitureByHeight = useMemo(() => {
     const top = (f: (typeof config.furniture)[number]) => {
@@ -454,6 +457,7 @@ export function RoomMapEditor({
   const {
     addedId,
     handleAddTv,
+    handleAddScreen,
     handleAddFurniture,
     handleAddPieces,
     handleAddPicture,
@@ -484,23 +488,42 @@ export function RoomMapEditor({
   useEffect(() => {
     if (focusOnMount) focusEditor();
   }, []);
+  const { groupSet, grouped, pick, shiftHeld, nudgeGroup, handleMarquee, handleGroupDragMove, handleGroupDragEnd, handleDeleteSelection } =
+    useGroupSelection({ config, docConfig, docSelectedId, selectedId, visibleHueChannels, hueAreaId, apply, select, handleDelete, rootRef, pxPerMeter });
   // A pick from the list leaves the zone: a zone kept active dims every light outside it.
   const selectFromList = useCallback(
-    (id: string) => {
+    (id: string, additive = false) => {
       planFor(id);
-      select(id);
+      pick(id, additive);
       selectHueZone(null);
     },
-    [planFor, select, selectHueZone],
+    [planFor, pick, selectHueZone],
   );
-  const { groupSet, grouped, pick, shiftHeld, handleMarquee, handleGroupDragMove, handleGroupDragEnd, handleDeleteSelection } =
-    useGroupSelection({ config, docSelectedId, selectedId, visibleHueChannels, hueAreaId, apply, select, handleDelete, rootRef, pxPerMeter });
+  /** The group as the 3D room marks and carries it; none over a template's preview, which has none of them. */
+  const roomGroup = useMemo<GroupMembers | null>(() => {
+    if (!grouped || selectedId === null) return null;
+    const moves = (id: string) => {
+      const ref = parseObjectId(id);
+      const adapter = ref && roomObjectAdapter(ref);
+      return adapter?.nudge != null && !adapter.isLocked(docConfig, ref!, { hueAreaId });
+    };
+    return new Map([...groupSet].map((id) => [id, moves(id)]));
+  }, [grouped, groupSet, selectedId, docConfig, hueAreaId]);
+  const handleRoomGroupMove = useCallback(
+    (dx: number, dy: number, riders: readonly string[]) => {
+      apply((cfg) => carryGroup(cfg, new Set([...groupSet, ...riders]), hueAreaId, dx, dy));
+      return true;
+    },
+    [apply, groupSet, hueAreaId],
+  );
+  // Its keys are the one piece's: a group is neither turned nor raised.
+  const pieceHint = grouped ? null : carryHint(docConfig, docSelectedId, { hueAreaId });
   const [pickedPoint, setPickedPoint] = useState<{ stripId: string; point: number; of: number } | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another pick, a group, and this one again later, start on the strip
   useEffect(() => setPickedPoint(null), [selectedId, grouped]);
-  // Never on the strip behind the screen, drawn there as its tape. A strip whose corners changed since
+  // Never on the strip behind the screen, drawn there as its tape, nor on one round a pole. A strip whose corners changed since
   // numbers its points anew. In a group the keys are the group's.
-  const shapedStrip = config.usbStrips.find((s) => selectedId === usbStripObjectId(s.stripId) && s.stripId !== backlightId);
+  const shapedStrip = config.usbStrips.find((s) => selectedId === usbStripObjectId(s.stripId) && s.stripId !== backlightId && !resolveStripWrap(s));
   const pointStrip = pickedPoint && shapedStrip?.stripId === pickedPoint.stripId ? shapedStrip : undefined;
   const stripPoint = !grouped && pickedPoint && pointStrip && lastPoint(pointStrip) === pickedPoint.of ? pickedPoint.point : null;
   const pickStripPoint = useCallback((stripId: string, point: number, of: number) => setPickedPoint({ stripId, point, of }), []);
@@ -530,8 +553,8 @@ export function RoomMapEditor({
   // A pick in the 3D room is a pick from the list; OrbitControls takes the press, so the root is
   // focused here for the editor's keys (Delete, ⌘Z, the arrows) to reach it.
   const handleRoomPick = useCallback(
-    (objectId: string | null) => {
-      if (objectId) selectFromList(objectId);
+    (objectId: string | null, additive?: boolean) => {
+      if (objectId) selectFromList(objectId, additive);
       else clearSelection();
       focusEditor();
     },
@@ -562,7 +585,8 @@ export function RoomMapEditor({
       if (updated.stripId === tapeId && screenPlaced && liesBehind(updated, screenPlaced)) return;
       // As it was put down, which is in the room: slid inside here as well, one point dragged of a strip
       // longer than the room took the others along.
-      apply((cfg) => ({ usbStrips: cfg.usbStrips.map((s) => (s.stripId === updated.stripId ? updated : s)) }));
+      const put = (cfg: RoomMapConfig, s: UsbStripPlacement) => (resolveStripWrap(s) ? woundAt(cfg, s, { x: updated.startX, y: updated.startY }) : updated);
+      apply((cfg) => ({ usbStrips: cfg.usbStrips.map((s) => (s.stripId === updated.stripId ? put(cfg, s) : s)) }));
     },
     [apply, tapeId, screenPlaced],
   );
@@ -745,6 +769,9 @@ export function RoomMapEditor({
         nudgePoint(e.key === "PageUp" ? 1 : -1, e.shiftKey, e.repeat);
       } else if (letter === "r" && !e.metaKey && !e.ctrlKey) {
         handleRotate(e.shiftKey ? QUARTER_TURN_DEG : TURN_DEG, e.repeat);
+      } else if (grouped && ARROW_DIRECTIONS[e.key]) {
+        e.preventDefault();
+        nudgeGroup(asSeen(ARROW_DIRECTIONS[e.key]!), e.shiftKey, e.repeat);
       } else if (selectedId) {
         handleArrowNudge(e, asSeen);
       } else if (inRoom) {
@@ -755,7 +782,7 @@ export function RoomMapEditor({
         handleArrowPan(e);
       }
     },
-    [deletePicked, shapedStrip, grouped, stepStripPoint, stripPoint, nudgePoint, handleRotate, handleArrowNudge, asSeen, handleRoomArrow, handleArrowPan, handleDuplicate, undo, redo, popSelection, selectedId, fitToView, inRoom, preview, sendCamera],
+    [deletePicked, shapedStrip, grouped, stepStripPoint, stripPoint, nudgePoint, handleRotate, nudgeGroup, handleArrowNudge, asSeen, handleRoomArrow, handleArrowPan, handleDuplicate, undo, redo, popSelection, selectedId, fitToView, inRoom, preview, sendCamera],
   );
 
   const wallDragStart = useRef<{ config: typeof config; pan: { x: number; y: number } } | null>(null);
@@ -943,11 +970,11 @@ export function RoomMapEditor({
     if (!grouped) return null;
     const rows = buildObjectList(docScopedConfig, t);
     return {
+      ids: groupSet,
       names: [...groupSet].map((id) => rows.find((row) => row.id === id)?.label ?? id),
       removable: Object.keys(removeGroup(docConfig, groupSet, { hueAreaId })).length > 0,
       holdsHue: [...groupSet].some((id) => parseObjectId(id)?.kind === "hue"),
-      // The room carries one piece at a time.
-      movesTogether: !inRoom,
+      movesTogether: [...(roomGroup?.values() ?? [])].some(Boolean),
       onDelete: handleDeleteSelection,
     };
   };
@@ -962,9 +989,9 @@ export function RoomMapEditor({
     onUpdateFurniture: (id, patch, held) => editFurniture(id, patch, fieldGesture(`furniture:${id}`, patch, held)),
     onUpdateDesk: (id, patch, beside) => apply((cfg) => deskEdited(cfg, id, patch, beside)),
     onUpdateUsbStrip: (stripId, patch, held) => {
-      // A scrubbed LED count or density refits from the strip as the scrub found it: run out to the wall
+      // A scrubbed LED count, density or pole goes from the strip as the scrub found it: run out to the wall
       // and back, its start had moved.
-      const retape = "ledCount" in patch || "ledsPerMeter" in patch;
+      const retape = "ledCount" in patch || "ledsPerMeter" in patch || "wrap" in patch;
       apply(
         (cfg, base) => ({
           usbStrips: cfg.usbStrips.map((s) => {
@@ -1102,6 +1129,7 @@ export function RoomMapEditor({
             strips={doc.savedStrips}
             label={t("roomMap:face.editLabel")}
             selectedId={selectedId}
+            group={roomGroup}
             zones={roomZones}
             bottomInset={(preview ? ROOM_MAP_PREVIEW_INSETS : ROOM_MAP_FIT_INSETS).bottom}
             topInset={ROOM_MAP_FIT_INSETS.top}
@@ -1110,6 +1138,7 @@ export function RoomMapEditor({
             onPick={handleRoomPick}
             onHover={hover.onHover}
             onMovePiece={landCarriedPiece}
+            onMoveGroup={handleRoomGroupMove}
             selectedLocked={selectedLocked}
             onMenu={handleRoomMenu}
             onPickZone={handleRoomZonePick}
@@ -1210,6 +1239,7 @@ export function RoomMapEditor({
                 room={roomBox}
                 openings={openings}
                 bendable={strip.stripId !== backlightId}
+                pole={poles.get(strip.stripId)}
                 behind={strip.stripId === behind?.stripId ? behind : null}
                 stops={stops}
                 startHeight={stripStartHeight(config, strip)}
@@ -1451,6 +1481,7 @@ export function RoomMapEditor({
             onAddPieces: handleAddPieces,
             onAddPicture: handleAddPicture,
             onAddTv: handleAddTv,
+            onAddScreen: handleAddScreen,
             onSelectTv: handleTvSelect,
             onAddStrip: handleAddUsb,
             onAddImage: () => void handleAddImage(),

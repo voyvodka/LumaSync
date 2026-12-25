@@ -1,5 +1,5 @@
 import type { HueChannelPlacement, RoomMapConfig } from "@/shared/contracts/roomMap";
-import { findHueChannel, replaceHueChannel, translateStrip } from "@/shared/contracts/roomMap";
+import { findHueChannel, replaceHueChannel, resolveStripWrap, translateStrip } from "@/shared/contracts/roomMap";
 
 import { backlightOf, tvEdited } from "./backlight";
 import { findDecorLight, moveDecorLight, removeDecorLight, updateDecorLight } from "./decorLight";
@@ -10,6 +10,7 @@ import { furnitureObjectId, pictureObjectId, usbStripObjectId, type RoomObjectKi
 import { keepStripInside, roomBoxOf, slidInside } from "./pieceGeometry";
 import type { InspectorTarget } from "./resolveInspectorTarget";
 import { editStructure } from "./storedStructures";
+import { polesMeet, stepStrip, woundAt } from "./stripWrap";
 import { findWallItem, movePicture, updateWallItem } from "./wallItems";
 import { freeWallSpot } from "./wallSpace";
 
@@ -162,6 +163,7 @@ export const ROOM_OBJECT_KINDS = {
         // Beside its original behind the screen, it left the screen with two strips and neither its light.
         (copy) =>
           backlightOf({ ...config, usbStrips: [...config.usbStrips, copy] })?.strip !== light ||
+          config.usbStrips.some((s) => polesMeet(config, s, copy)) ||
           config.usbStrips.some(
             (s) => near(s.startX, copy.startX) && near(s.startY, copy.startY) && near(s.endX, copy.endX) && near(s.endY, copy.endY),
           ),
@@ -172,17 +174,13 @@ export const ROOM_OBJECT_KINDS = {
     moveTo: (config, ref, x, y) => ({
       usbStrips: config.usbStrips.map((s) => {
         if (s.stripId !== ref.stripId) return s;
-        return keepStripInside(translateStrip(s, x - s.startX, y - s.startY), roomBoxOf(config));
+        return resolveStripWrap(s) ? woundAt(config, s, { x, y }) : keepStripInside(translateStrip(s, x - s.startX, y - s.startY), roomBoxOf(config));
       }),
     }),
     nudge: (cfg, ref, direction) => {
       const { dx, dy } = worldStep(direction);
       return {
-        usbStrips: cfg.usbStrips.map((s) =>
-          s.stripId === ref.stripId
-            ? keepStripInside(translateStrip(s, dx, dy), roomBoxOf(cfg))
-            : s,
-        ),
+        usbStrips: cfg.usbStrips.map((s) => (s.stripId === ref.stripId ? stepStrip(cfg, s, dx, dy) : s)),
       };
     },
     rotateBy: null,

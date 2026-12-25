@@ -89,6 +89,7 @@ function Harness({
       onAddPieces: vi.fn<RoomDockProps["add"]["onAddPieces"]>(),
       onAddPicture: vi.fn<RoomDockProps["add"]["onAddPicture"]>(),
       onAddTv: vi.fn<() => void>(),
+      onAddScreen: vi.fn<RoomDockProps["add"]["onAddScreen"]>(),
       onSelectTv: vi.fn<() => void>(),
       onAddStrip: vi.fn<() => void>(),
       onAddImage: spies.onAddImage,
@@ -339,6 +340,7 @@ describe("RoomDock", () => {
 
   describe("several selected", () => {
     const group = (over: Partial<GroupSelection> = {}): GroupSelection => ({
+      ids: new Set(["furniture-sofa", "furniture-armchair"]),
       names: ["Couch", "Armchair"],
       removable: true,
       holdsHue: false,
@@ -369,7 +371,7 @@ describe("RoomDock", () => {
       expect(button).toHaveAttribute("title", "roomMap:dock.deleteAllHue");
       fireEvent.click(button);
       expect(none.onDelete).not.toHaveBeenCalled();
-      // Where only one is carried at a time, it does not promise the rest.
+      // Where every one is locked, a drag moves none.
       expect(screen.queryByText("roomMap:dock.groupHint")).toBeNull();
     });
   });
@@ -402,7 +404,7 @@ describe("RoomDock", () => {
       const { unmount } = render(<Harness initial="tv" />);
       expect(screen.queryByTestId("height-stick")).toBeNull();
       unmount();
-      render(<Harness initial="tv" followSpot={follow} group={{ names: ["a", "b"], removable: true, holdsHue: false, movesTogether: false, onDelete: () => {} }} />);
+      render(<Harness initial="tv" followSpot={follow} group={{ ids: new Set(["a", "b"]), names: ["a", "b"], removable: true, holdsHue: false, movesTogether: false, onDelete: () => {} }} />);
       await act(async () => {});
       expect(screen.queryByTestId("height-stick")).toBeNull();
     });

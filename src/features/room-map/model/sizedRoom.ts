@@ -1,5 +1,6 @@
 // Everything in a room whose width or depth was typed: on its wall, and with the piece it belongs to.
-import { type HueChannelPlacement, type HueZone, type RoomMapConfig, stripPoints, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { type HueChannelPlacement, type HueZone, type RoomMapConfig, STRUCTURE_KINDS, stripPoints, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 
 import { findBoundZone, hueToMetres, hueToPlanMetres, isOutsideRoom, planMetresToHue, resolveHueChannelWorld, resolveHueChannelWorldZ } from "./hueChannelPosition";
 import { furnitureObjectId, TV_ANCHOR_OBJECT_ID } from "./objectId";
@@ -7,6 +8,7 @@ import { keepPlacedInside, roomBoxOf } from "./pieceGeometry";
 import { areaOf, bodiesOf, type Body, goingAlong, pieceAround, pointBox, settleBodies, shared, type Shift, type SizedWalls, sizedWalls } from "./roomGroups";
 import { sizedStrip } from "./sizedStrip";
 import { sizedStructures } from "./sizedStructures";
+import { poleOutline } from "./stripWrap";
 import { cubeZones } from "./zoneCube";
 
 /** A strip this near a piece all along lies on it. */
@@ -23,6 +25,13 @@ function pieceAlong(strip: UsbStripPlacement, bodies: readonly Body[]): Body | u
   return bodies
     .filter(({ rug, boxes }) => !rug && points.every((point) => boxes.some((box) => shared(point, box) > -ALONG_M)))
     .sort((a, b) => areaOf(a) - areaOf(b))[0];
+}
+
+/** How far the column a strip is wound round went, or null for a strip on none. */
+function columnShift(strip: UsbStripPlacement, from: RoomMapConfig, after: RoomMapConfig["structures"]): Shift | null {
+  const pole = poleOutline(from, strip);
+  const now = pole?.column == null ? undefined : resolveRoomStructures({ structures: after }).find(({ id }) => id === pole.column);
+  return pole && now?.kind === STRUCTURE_KINDS.COLUMN ? { x: now.x - pole.x, y: now.y - pole.y } : null;
 }
 
 type Lights = Pick<RoomMapConfig, "zones" | "hueChannels">;
@@ -102,11 +111,13 @@ export function sizedContents(from: RoomMapConfig, to: Pick<RoomMapConfig, "dime
     patch.furniture = from.furniture.map((piece) => place(piece, furnitureObjectId(piece.id)));
     if (from.tvAnchor) patch.tvAnchor = place(from.tvAnchor, TV_ANCHOR_OBJECT_ID);
     // The screen's own one among them: the reducer seats it behind the screen after any edit.
+    if (from.structures) patch.structures = sizedStructures(from.structures, walls, bodies, shifts);
     patch.usbStrips = from.usbStrips.map((strip) => {
+      const by = columnShift(strip, from, patch.structures);
+      if (by) return translateStrip(strip, by.x, by.y);
       const along = pieceAlong(strip, bodies);
       return sizedStrip(strip, walls, along && shifts.get(along.id));
     });
-    if (from.structures) patch.structures = sizedStructures(from.structures, walls, bodies, shifts);
     lights = sizedLights(from, walls, bodies, shifts);
   }
   const { zones, hueChannels } = cubeZones({ ...lights, dimensions: to.dimensions }, from.dimensions);

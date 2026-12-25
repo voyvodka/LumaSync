@@ -1,10 +1,11 @@
 import { Box3, type BufferAttribute, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_ROOM_MAP, DESK_LEGS, DESK_SHAPES, type FurniturePlacement } from "@/shared/contracts/roomMap";
+import { furnitureTile } from "@/features/room-map/model/paletteTiles";
+import { DEFAULT_ROOM_MAP, DESK_LEGS, DESK_SHAPES, FURNITURE_CATALOGUE, type FurniturePlacement, type FurnitureType, type FurnitureVariant } from "@/shared/contracts/roomMap";
 
 import { needsAccents } from "../../../model/accentNeed";
-import { classifyFurniture, FURNITURE_TONE_COLORS, type FurnitureModel } from "../../../model/furnitureModel";
+import { autoVariant, classifyFurniture, FURNITURE_TONE_COLORS, type FurnitureModel } from "../../../model/furnitureModel";
 import * as accents from "../accents";
 import { furnitureParts, groundShade } from "../furniture";
 import { PALETTE } from "../palette";
@@ -87,6 +88,26 @@ describe("furnitureParts — every model stays inside its footprint", () => {
       });
     }
   }
+});
+
+describe("furnitureParts — every model at the size it comes in", () => {
+  const all = Object.entries(FURNITURE_CATALOGUE).flatMap(([type, { variants }]) => variants.map((variant) => [type as FurnitureType, variant as FurnitureVariant] as const));
+
+  it.each(all)("draws %s %s as itself, over nearly all of its footprint and not past it", (type, variant) => {
+    const { piece, model } = furnitureTile(type, variant);
+    expect(autoVariant(model)).toBe(variant);
+    const box = new Box3();
+    for (const part of furnitureParts(piece, model, accents)) {
+      part.geometry.computeBoundingBox();
+      box.union(part.geometry.boundingBox!);
+      part.geometry.dispose();
+    }
+    const [w, d] = [box.max.x - box.min.x, box.max.z - box.min.z];
+    expect(w).toBeLessThanOrEqual(piece.width + 0.003);
+    expect(d).toBeLessThanOrEqual(piece.height + 0.003);
+    // A plant's leaves are no box; anything else drawn much smaller would stand off the wall it is put against.
+    if (type !== "plant") for (const share of [w / piece.width, d / piece.height]) expect(share).toBeGreaterThan(0.8);
+  });
 });
 
 describe("furnitureParts — every model stands on the floor", () => {

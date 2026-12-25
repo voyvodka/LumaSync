@@ -37,6 +37,14 @@ describe("RoomPreview", () => {
     expect(root.querySelector(":scope > polyline")?.getAttribute("points")).toBe("1.8,0.15 3.2,0.15");
   });
 
+  it("draws a strip round a pole as the pole's ring", () => {
+    const wound = { stripId: "s", startX: 2, startY: 1, endX: 2, endY: 1, ledCount: 60, wrap: { diameterMeters: 0.2, turns: 3 } };
+    const { container } = render(<RoomPreview config={{ ...DEFAULT_ROOM_MAP, usbStrips: [wound] }} />);
+    expect(container.querySelector("polyline")).toBeNull();
+    const ring = container.querySelector("[data-pole]")!.getAttribute("points")!.split(" ").map((p) => p.split(",").map(Number));
+    for (const [x, y] of ring) expect(Math.hypot(x! - 2, y! - 1)).toBeCloseTo(0.1, 6);
+  });
+
   const drawn = (id: string) => render(<RoomPreview config={ROOM_TEMPLATES.find((template) => template.id === id)!.config()} />).container;
 
   it("draws the room's own outline, the studio's L with its six corners", () => {

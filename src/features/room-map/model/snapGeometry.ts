@@ -1,7 +1,7 @@
 import { coveredPieces } from "@/features/room-view/model/deskPlan";
-import { type RoomMapConfig, resolveRoomFootprint } from "@/shared/contracts/roomMap";
+import { type RoomMapConfig, resolveRoomFootprint, resolveStripWrap } from "@/shared/contracts/roomMap";
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
-import { furnitureObjectId, hueChannelObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID } from "./objectId";
+import { furnitureObjectId, hueChannelObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "./objectId";
 
 export interface ObjectRect {
   id: string;
@@ -117,8 +117,9 @@ export function getObjectRects(config: RoomMapConfig, excludeId: string): Object
     }
   }
 
-  // A piece goes flush against a wall it is brought to; a light hangs where it is put.
-  if (dragged === "furniture" || excludeId === TV_ANCHOR_OBJECT_ID) {
+  // A piece goes flush against a wall it is brought to, and a pole; a light hangs where it is put.
+  const onPole = dragged === "usb" && config.usbStrips.some((s) => usbStripObjectId(s.stripId) === excludeId && resolveStripWrap(s));
+  if (dragged === "furniture" || excludeId === TV_ANCHOR_OBJECT_ID || onPole) {
     const corners = resolveRoomFootprint(config);
     corners.forEach((a, i) => {
       const b = corners[(i + 1) % corners.length]!;

@@ -36,7 +36,7 @@ const config: RoomMapConfig = {
   ],
 };
 
-function Harness(props: { selectedId?: string | null; activeHueZoneId?: string | null; empty?: boolean }) {
+function Harness(props: { selectedId?: string | null; activeHueZoneId?: string | null; empty?: boolean; group?: ReadonlySet<string> }) {
   const anchorRef = useRef<HTMLButtonElement | null>(null);
   return (
     <>
@@ -52,6 +52,8 @@ function Harness(props: { selectedId?: string | null; activeHueZoneId?: string |
         zones={props.empty ? [] : [zone]}
         selectedId={props.selectedId ?? null}
         activeHueZoneId={props.activeHueZoneId ?? null}
+        group={props.group}
+        onAdd={add}
         onSelect={select}
         onSelectZone={selectZone}
       />
@@ -60,6 +62,7 @@ function Harness(props: { selectedId?: string | null; activeHueZoneId?: string |
 }
 
 const select = vi.fn<(objectId: string) => void>();
+const add = vi.fn<(objectId: string) => void>();
 const selectZone = vi.fn<(zoneId: string) => void>();
 
 const list = () => within(screen.getByRole("dialog", { name: "roomMap:dock.objects" }));
@@ -97,6 +100,17 @@ describe("ObjectsPopover", () => {
     expect(list().getByRole("button", { name: "Floor lamp" })).toHaveFocus();
     fireEvent.keyDown(document.activeElement!, { key: "Home" });
     expect(list().getByRole("button", { name: "roomMap:objectPanel.tvLabel" })).toHaveFocus();
+  });
+
+  // The keyboard's way to a group: Enter on a row is its click, with ⇧ when that is down.
+  it("adds a row to the selection with ⇧, and marks every one of a group", () => {
+    render(<Harness selectedId="tv" group={new Set(["furniture-sofa", "tv"])} />);
+    select.mockClear();
+    fireEvent.click(list().getByRole("button", { name: "Shelf" }), { shiftKey: true });
+    expect(add).toHaveBeenLastCalledWith("hue-1");
+    expect(select).not.toHaveBeenCalled();
+    const marked = list().getAllByRole("button").filter((row) => row.hasAttribute("aria-current"));
+    expect(marked.map((row) => row.textContent)).toEqual(["roomMap:objectPanel.tvLabel", "Couch"]);
   });
 
   it("says when the room is empty", () => {
