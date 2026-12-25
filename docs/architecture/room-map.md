@@ -1111,7 +1111,8 @@ breath darkens the wall with the strip and a scanner's dot lights the part of it
 picture is a sheet of one colour the glass has it in the drawn picture's folds, since a plain sheet read as an
 empty panel; not under Ambilight, whose screen may well be one. The folds come with how near to one colour the
 picture is (`ONE_COLOUR`) and with the mode's ease, never at a limit: at one, the drawn film flashed up halfway
-between Ambilight and a solid colour.
+between Ambilight and a solid colour. A dim colour is lifted on the way in (`asSeen`), its
+hue kept: a light at 5 % is seen in a dark room, and here it read as off.
 
 *A computer that draws it too slowly gets less.* One picture 15 times a second leaves the page's own frames
 on time however long each takes, so the watch above does not see it. The room asks the GPU for a fence after

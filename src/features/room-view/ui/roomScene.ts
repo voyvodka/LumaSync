@@ -72,7 +72,7 @@ import { buildSelectionMark, type SelectionMark } from "./scene/selection";
 import { type Beams, buildBeams } from "./scene/beams";
 import { buildZoneBoxes, type ZoneLight } from "./scene/zoneBoxes";
 import type { LedTape } from "./scene/ledTape";
-import { createLiveColours, readsLive } from "./scene/liveColours";
+import { asSeen, createLiveColours, readsLive } from "./scene/liveColours";
 import { type DrawnStrip, drawStrip, STRIP_GLOW, stripPaint, stripsTop, woundColumns } from "./scene/strips";
 
 /** Of the picked one's mark, for the rest of its group. */
@@ -876,7 +876,8 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     setMood,
     setLive(colours, share, gain) {
       let changed = false;
-      for (const [id, leds] of colours ?? []) {
+      for (const [id, sent] of colours ?? []) {
+        const leds = asSeen(sent);
         if (!live.write(id, leds)) continue;
         changed = true;
         if (id === behind) screen?.live(leds);

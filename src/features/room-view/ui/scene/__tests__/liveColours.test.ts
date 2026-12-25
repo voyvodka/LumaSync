@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createLiveColours, LIVE_PLACES, softPicture } from "../liveColours";
+import { asSeen, createLiveColours, LIVE_PLACES, softPicture } from "../liveColours";
 
 const RED = [255, 0, 0];
 const BLUE = [0, 0, 255];
@@ -30,6 +30,18 @@ describe("createLiveColours", () => {
     expect(version()).toBe(drawn);
     expect(live.write("a", leds(BLUE))).toBe(true);
     expect(version()).toBe(drawn + 1);
+  });
+});
+
+describe("asSeen", () => {
+  it("lifts a dim colour with its hue kept, and leaves a full one and black as they are", () => {
+    const [full, dim] = [[255, 128, 0], [14, 7, 0]];
+    const seen = asSeen(Uint8Array.from([...full, 0, 0, 0, ...dim]));
+    expect([...seen.slice(0, 6)]).toEqual([...full, 0, 0, 0]);
+    const [red, green, blue] = seen.slice(6);
+    expect(red).toBeGreaterThan(2 * 14);
+    expect(green! / red!).toBeCloseTo(0.5, 1);
+    expect(blue).toBe(0);
   });
 });
 

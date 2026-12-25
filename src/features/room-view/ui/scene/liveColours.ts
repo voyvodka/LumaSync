@@ -11,6 +11,17 @@ const SOFT_H = 9;
 /** How near an LED has to be to count for much of a point, as a share of the screen's height. */
 const SOFT_REACH = 0.16;
 
+/** By an LED's strongest part: a light at 5 % is seen in a dark room, and as next to nothing on a page. */
+const LIFT = Float32Array.from({ length: 256 }, (_, most) => (Math.max(most, 1) / 255) ** -0.35);
+
+/** A strip's colours as the room shows them: a dim one lifted with its hue kept, a full one and black as they are. */
+export function asSeen(leds: Uint8Array): Uint8Array {
+  return leds.map((part, i) => {
+    const led = i - (i % 3);
+    return Math.round(part * LIFT[Math.max(leds[led]!, leds[led + 1]!, leds[led + 2]!)]!);
+  });
+}
+
 const colourTexture = (width: number, height: number) => {
   const texture = new DataTexture(new Uint8Array(width * height * 4).fill(255), width, height);
   texture.colorSpace = SRGBColorSpace;
