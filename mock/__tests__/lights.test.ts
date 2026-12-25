@@ -11,7 +11,13 @@ import {
   type LightsSnapshot,
   type UpdateLightStatusCode,
 } from "../../src/shared/contracts/lights";
-import { LIGHTING_RUNTIME_COMMANDS, type LightingRuntimeSnapshot } from "../../src/shared/contracts/lightingRuntime";
+import {
+  LIGHTING_RUNTIME_COMMANDS,
+  type ApplyOutputsRequest,
+  type ApplyOutputsResult,
+  type LightingRuntimeSnapshot,
+} from "../../src/shared/contracts/lightingRuntime";
+import type { LightingModeKind } from "../../src/shared/contracts/mode";
 import { PREVIEW_COMMANDS, type LedTestPatternResult } from "../../src/shared/contracts/preview";
 import { SHELL_COMMANDS } from "../../src/shared/contracts/shell";
 import type { LedStrip } from "../../src/shared/contracts/strips";
@@ -26,6 +32,13 @@ const says = (rows: readonly LightRow[]) => rows.map(({ id, state, reason }) => 
 function open(scenario: ScenarioId): LightRow[] {
   setWorld(SCENARIOS[scenario].build());
   return lightRows();
+}
+
+const switches = () => Object.fromEntries(lightRows().map(({ id, on }) => [id, on]));
+
+function choose(lights?: Record<string, boolean>, kind?: LightingModeKind): Promise<ApplyOutputsResult> {
+  const request: ApplyOutputsRequest = { origin: "user", lights, mode: kind && { kind } };
+  return dispatch<ApplyOutputsResult>(LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS, { request });
 }
 
 describe("the lights of a world", () => {
@@ -153,6 +166,62 @@ describe("the lights of a world", () => {
     expect(getWorld().lighting.mode.kind).toBe("off");
   });
 
+  it("switches no other strip on for one it forgets", async () => {
+    open("two-strips");
+    await choose({ shelf: false });
+    await dispatch(LIGHTS_COMMANDS.FORGET_LIGHT, { id: "desk" });
+    expect(switches()).toEqual({ shelf: false });
+    expect(getWorld().shellState.lastOutputTargets).toEqual([]);
+  });
+
+  it("switches the lights it is told to, each on its own", async () => {
+    open("two-strips");
+    mutate((w) => {
+      w.lightsSay = undefined;
+    });
+    const both = await choose({ shelf: true });
+    expect(says(lightRows())).toEqual(["desk: lit", "shelf: lit"]);
+    expect(both.snapshot).toMatchObject({ activeTargets: ["usb"], lightsOn: 2, lightsLit: 2 });
+
+    expect((await choose({ desk: false })).snapshot).toMatchObject({ lightsOn: 1, lightsLit: 1 });
+    expect(says(lightRows())).toEqual(["desk: off", "shelf: lit"]);
+    expect(getWorld().serial.connectedPort).toBe("COM11");
+
+    const none = await choose({ shelf: false });
+    expect(none.status.code).toBe("OUTPUTS_APPLIED");
+    expect(none.snapshot).toMatchObject({ active: false, lightsOn: 0, lightsLit: 0 });
+    expect(getWorld().shellState.lastOutputTargets).toEqual([]);
+    expect((await choose(undefined, "solid")).status.code).toBe("OUTPUTS_NO_LIGHTS");
+    expect((await choose({ desk: true }, "solid")).snapshot).toMatchObject({ active: true, lightsLit: 1 });
+  });
+
+  it("runs cables or one WLED device, and Hue beside either", async () => {
+    open("three-lights");
+    mutate((w) => {
+      w.lightsSay = undefined;
+    });
+    await choose({ desk: true });
+    expect(switches()).toEqual({ desk: true, panel: false, hue: true });
+    expect(getWorld().wled.connectedHost).toBeNull();
+    await choose({ panel: true, hue: false });
+    expect(switches()).toEqual({ desk: false, panel: true, hue: false });
+    expect(says(lightRows())).toEqual(["desk: off", "panel: lit", "hue: off"]);
+    expect(getWorld().serial.connectedPort).toBeNull();
+  });
+
+  it("refuses a light it does not have, and lights beside outputs", async () => {
+    open("three-lights");
+    const before = switches();
+    expect((await choose({ desk: false, attic: true })).status).toMatchObject({
+      code: "OUTPUTS_INVALID_REQUEST",
+      details: 'unknown light "attic"',
+    });
+    const both: ApplyOutputsRequest = { origin: "user", targets: ["usb"], lights: { hue: false } };
+    const answer = await dispatch<ApplyOutputsResult>(LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS, { request: both });
+    expect(answer.status.code).toBe("OUTPUTS_INVALID_REQUEST");
+    expect(switches()).toEqual(before);
+  });
+
   it("blinks what is connected, and nothing while a test or a scene has the lights", async () => {
     // Past the second and a half its answer is made to take.
     const blink = (id: string) => lightsHandlers[LIGHTS_COMMANDS.BLINK_LIGHT]({ id }).status.code;
@@ -163,8 +232,9 @@ describe("the lights of a world", () => {
       w.shellState.lastOutputTargets = [];
     });
     expect(says(lightRows())[0]).toBe("desk: off");
-    expect(blink("desk")).toBe("LIGHT_BLINKED");
+    expect(blink("desk")).toBe("LIGHT_NOT_REACHED");
     mutate((w) => {
+      w.shellState.lastOutputTargets = ["usb"];
       w.lightsSay = { desk: { state: "silent", reason: null, detail: null } };
     });
     expect(blink("desk")).toBe("LIGHT_NOT_REACHED");

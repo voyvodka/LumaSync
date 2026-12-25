@@ -69,12 +69,14 @@ function connectedStanding(strip: LedStrip): MockLightStanding {
 function isConnected({ transport }: LedStrip): boolean {
   const { serial, wled } = getWorld();
   if (transport === null) return false;
-  return transport.kind === "wled" ? wled.connectedHost === transport.sink.ip : serial.connectedPort === transport.portName;
+  if (transport.kind === "wled") return wled.connectedHost === transport.sink.ip;
+  return serial.connectedPort === transport.portName || (serial.beside ?? []).includes(transport.portName);
 }
 
-/** A test or a blink gets to it, switched on or not: it is connected, unless the panel says otherwise. */
+/** A test or a blink gets to it: it is switched on and connected, unless the panel says otherwise. */
 export function isReachable(id: string): boolean {
   const { shellState, lightsSay } = getWorld();
+  if (!lightRows().some((row) => row.id === id && row.on)) return false;
   const said = lightsSay?.[id];
   if (said) {
     const lights: readonly LightRow["state"][] = [LIGHT_STATE.LIT, LIGHT_STATE.READY];
@@ -123,7 +125,7 @@ function stripRow(strip: LedStrip, chosen: boolean): LightRow {
     hardware: told satisfies LightHardware,
     deviceZones: sink ? (device?.ledCount ?? sink.ledCount) : null,
     afterOff: null,
-    firmware: port !== undefined && serial.connectedPort === port.name ? (mockFirmware(port) ?? null) : null,
+    firmware: port !== undefined && isConnected(strip) ? (mockFirmware(port) ?? null) : null,
   };
 }
 
@@ -175,6 +177,12 @@ export function lightRows(): LightRow[] {
     ...(hue ? [hue] : []),
   ];
   return rows.map((row) => ({ ...row, ...lightsSay?.[row.id] }));
+}
+
+/** `lightsOn` and `lightsLit` of the lighting snapshot. */
+export function lightCounts(): { lightsOn: number; lightsLit: number } {
+  const on = lightRows().filter((row) => row.on && row.brand !== null);
+  return { lightsOn: on.length, lightsLit: on.filter((row) => row.state === LIGHT_STATE.LIT).length };
 }
 
 /** The list now. A change nobody announced yet raises the revision here, as an answer of Rust's does. */

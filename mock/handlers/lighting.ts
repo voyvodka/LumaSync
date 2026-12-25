@@ -32,8 +32,10 @@ import { OUTPUT_TARGETS, type AmbilightPayload, type LightingModeConfig, type Li
 import { LED_TEST_STATUS, PREVIEW_COMMANDS } from "../../src/shared/contracts/preview";
 import type { ShellState } from "../../src/shared/contracts/shell";
 import { emitMockEvent } from "../events";
-import { isReachable, lightRows } from "../lights";
+import { forgetWhatItSays, isReachable, lightCounts, lightRows } from "../lights";
 import { getWorld, mutate } from "../state";
+import { connect, letGo } from "../stripLinks";
+import { switchLights, type LightChoice } from "../switchLights";
 import { applyLightingMode, stopLightingMode } from "./device";
 import { activeStreamerHeld, restartHueStream, startHueStream, stopHueStream } from "./hue";
 import { patchShellStateAsRust, removeShellStateKeys, writeShellStateKey } from "./shell";
@@ -107,9 +109,10 @@ export const isTesting = (): boolean => runningTest !== null;
 
 const CHOICES: readonly LightingOrigin[] = [LIGHTING_ORIGIN.USER, LIGHTING_ORIGIN.TRAY, LIGHTING_ORIGIN.POPUP];
 
-function savedTargets(): HueRuntimeTarget[] {
+/** `exactly`: none saved is none, where the lights themselves are asked for. */
+function savedTargets(exactly = false): HueRuntimeTarget[] {
   const saved = getWorld().shellState?.lastOutputTargets;
-  return Array.isArray(saved) && saved.length > 0 ? [...saved] : ["usb"];
+  return Array.isArray(saved) && (exactly || saved.length > 0) ? [...saved] : ["usb"];
 }
 
 function snapshot(): LightingRuntimeSnapshot {
@@ -126,6 +129,7 @@ function snapshot(): LightingRuntimeSnapshot {
     activeTargets: mode.kind === "off" ? [] : targets.filter((t) => t !== "hue" || hue.streaming),
     selectedTargets: selection ?? savedTargets(),
     missingTargets: [...missing],
+    ...lightCounts(),
     phase: "idle",
     requestId: requestId || null,
     hueHeldOutReason: heldOut,
@@ -294,6 +298,31 @@ export function localOutputConnected(): void {
   publish();
 }
 
+/** `forget_strip` in `lights/switch.rs`: the last strip that was on is out of the list. */
+export function turnStripsOff(): void {
+  writeShellStateKey("lastOutputTargets", savedTargets(true).filter((target) => target !== "usb"));
+  selection = (selection ?? []).filter((target) => target !== "usb");
+  missing = missing.filter((target) => target !== "usb");
+  publish();
+}
+
+/** `switch_saved` in `outputs/switch.rs`: written, the strips that came on connected, the others let go. */
+function switchSaved(choice: LightChoice): void {
+  const before = stripsOf(getWorld().shellState as ShellState);
+  const next = switchLights(before, savedTargets(true), choice);
+  patchShellStateAsRust({ ledStrips: next.strips, lastOutputTargets: next.targets });
+  for (const strip of next.strips) {
+    if (strip.transport !== null && !strip.enabled) letGo(strip);
+    if (choice[strip.id] !== undefined) forgetWhatItSays(strip.id);
+  }
+  for (const strip of next.strips) if (strip.enabled && choice[strip.id]) connect(strip);
+  const strips = next.targets.includes("usb");
+  const hue = choice.hue ?? (selection ?? savedTargets()).includes("hue");
+  selection = [...(strips ? (["usb"] as const) : []), ...(hue ? (["hue"] as const) : [])];
+  missing = missing.filter((target) => (target === "hue" ? choice.hue === undefined : next.targets.includes("usb")));
+  if (strips) unasked = false;
+}
+
 /** `HUE_BRIDGE_STATE_KEYS` in `commands/hue/forget.rs`. */
 const HUE_BRIDGE_STATE_KEYS = [
   "lastHueBridge",
@@ -328,8 +357,17 @@ export const lightingRuntimeHandlers = {
       return reply("OUTPUTS_APPLIED", outcome);
     }
 
-    if (request.mode || request.targets) endScene();
     const choice = CHOICES.includes(request.origin);
+    const lights = request.lights && Object.keys(request.lights).length > 0 ? request.lights : null;
+    if (lights) {
+      const stranger = Object.keys(lights).find((id) => !lightRows().some((row) => row.id === id));
+      if (stranger !== undefined || request.targets || !choice) {
+        const why = stranger === undefined ? "lights beside something that rules them out" : `unknown light "${stranger}"`;
+        return reply("OUTPUTS_INVALID_REQUEST", outcome, why);
+      }
+    }
+    if (request.mode || request.targets || lights) endScene();
+    if (lights) switchSaved(lights);
     if (request.targets) {
       const before = selection ?? savedTargets();
       const next = [...request.targets];
@@ -343,7 +381,7 @@ export const lightingRuntimeHandlers = {
         writeShellStateKey("lastOutputTargets", OUTPUT_TARGETS.filter((t) => saved.includes(t) || added.includes(t)));
       }
     }
-    if (choice && (request.mode || request.targets)) {
+    if (choice && (request.mode || request.targets || lights)) {
       heldOut = null;
       usbHeldOut = null;
     }
@@ -377,7 +415,7 @@ export const lightingRuntimeHandlers = {
         if (ended) stopLightingMode();
         stopHueIfStreaming();
         outcome.modeEnded = ended;
-        return reply("OUTPUTS_APPLIED", outcome, null, answers);
+        return reply(request.mode ? "OUTPUTS_NO_LIGHTS" : "OUTPUTS_APPLIED", outcome, null, answers);
       }
       if (run.includes("hue") && !getWorld().hue.streaming) {
         outcome.hueStartCode = startHueStream().status.code;
