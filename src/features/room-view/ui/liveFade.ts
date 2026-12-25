@@ -32,21 +32,28 @@ export function createLiveFade({ play, jumps, draw }: LiveFadeBy): LiveFade {
   let isLit = true;
   let [share, gain] = [0, 1];
   let goal = 0;
+  /** What the Off that runs takes the light away from. */
+  let outFrom = 1;
   let stopPlay = () => {};
 
   const again = () => draw(shown, share, gain);
-  const fade = (to: 0 | 1) => {
-    if (goal === to) return;
+  // Coming in, they get back what an Off had taken of their light; going, they keep what it left, or a
+  // strip all but dark lit up in its old colours.
+  const run = (to: 0 | 1) => {
     stopPlay();
     goal = to;
-    const from = share;
+    const [from, dim] = [share, gain];
     const step = (t: number) => {
       share = from + (to - from) * t;
-      if (share === 0) shown = null;
+      if (to === 1 && isLit) gain = dim + (1 - dim) * t;
+      if (to === 0 && t === 1) [shown, gain] = [null, 1];
       again();
     };
     if (jumps()) step(1);
     else stopPlay = play(FADE_MS, step);
+  };
+  const fade = (to: 0 | 1) => {
+    if (goal !== to) run(to);
   };
   const drop = () => {
     stopPlay();
@@ -65,12 +72,16 @@ export function createLiveFade({ play, jumps, draw }: LiveFadeBy): LiveFade {
       else if (gain === 0) drop();
     },
     lit(on) {
+      const wasLit = isLit;
       isLit = on;
       if (on) {
-        gain = 1;
-        if (!follows && share > 0) fade(0);
+        if (wasLit) return;
+        if (share === 0) gain = 1;
+        else if (!follows) fade(0);
+        else if (gain < 1) run(1);
         return;
       }
+      outFrom = gain;
       // Let go of in the same moment, before the Off was known.
       if (!follows && goal === 0 && share > 0) {
         stopPlay();
@@ -78,7 +89,7 @@ export function createLiveFade({ play, jumps, draw }: LiveFadeBy): LiveFade {
       }
     },
     wentOut(out) {
-      gain = 1 - out;
+      gain = outFrom * (1 - out);
       if (out === 1 && !follows) drop();
       else again();
     },

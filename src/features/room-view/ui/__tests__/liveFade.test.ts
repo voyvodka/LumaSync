@@ -37,6 +37,16 @@ describe("createLiveFade", () => {
     expect(now()).toEqual({ colours: true, share: 1, gain: 1 });
   });
 
+  // A still screen sends one picture, and none would bring it back.
+  it("keeps the first colours when the fade begins in the moment they came", () => {
+    const { fade, to, now } = open();
+    fade.colours(COLOURS);
+    to(0);
+    expect(now()).toEqual({ colours: true, share: 0, gain: 1 });
+    to(1);
+    expect(now()).toEqual({ colours: true, share: 1, gain: 1 });
+  });
+
   it("goes back to the still picture once none follow, and turns round for new ones", () => {
     const { fade, to, now } = open();
     fade.colours(COLOURS);
@@ -80,10 +90,54 @@ describe("createLiveFade", () => {
     to(1);
     fade.colours(null);
     fade.lit(false);
-    fade.wentOut(0.4);
+    fade.wentOut(0.9);
+    const dim = now()!.gain;
     fade.lit(true);
+    // They were at full light again for a moment, all but gone before.
+    to(0.05);
+    expect(now()!.gain).toBe(dim);
     to(1);
     expect(now()).toEqual({ colours: false, share: 0, gain: 1 });
+  });
+
+  it.each(["have gone for the Off", "never stopped"])("brings the light back with the colours that come after an Off that was not through, when those before it %s", (what) => {
+    const { fade, to, now } = open();
+    fade.colours(COLOURS);
+    to(1);
+    fade.lit(false);
+    if (what === "have gone for the Off") fade.colours(null);
+    fade.wentOut(0.8);
+    const dim = now()!.gain;
+    fade.lit(true);
+    fade.colours(COLOURS);
+    to(0);
+    expect(now()!.gain).toBe(dim);
+    to(0.5);
+    const half = now()!.gain;
+    expect(half).toBeGreaterThan(dim);
+    expect(half).toBeLessThan(1);
+    // The next picture does not hold it up.
+    fade.colours(COLOURS);
+    to(1);
+    expect(now()).toEqual({ colours: true, share: 1, gain: 1 });
+  });
+
+  it("goes out from the light it has when an Off comes before the last one was made good", () => {
+    const { fade, to, now } = open();
+    fade.colours(COLOURS);
+    to(1);
+    fade.lit(false);
+    fade.wentOut(0.8);
+    const dim = now()!.gain;
+    fade.lit(true);
+    fade.lit(false);
+    fade.wentOut(0);
+    expect(now()!.gain).toBe(dim);
+    fade.wentOut(0.5);
+    expect(now()!.gain).toBeCloseTo(dim / 2);
+    fade.colours(null);
+    fade.wentOut(1);
+    expect(now()).toEqual({ colours: false, share: 0, gain: 0 });
   });
 
   it("is there at once where nothing may move", () => {
