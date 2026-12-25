@@ -161,6 +161,21 @@ describe("a channel with two lamps", () => {
     expect(mergeEditorSave(file, start, next).hueChannels[0]!.lightKey).toBe("a:0");
   });
 
+  // Both share a lamp with it by then, and it has one place to give.
+  it("keeps an edit of it that was under way as it parted, on the one the read gave it to", () => {
+    for (const [order, one, other] of [[["right", "a", "b"], "a:0", "b:0"], [["right", "b", "a"], "b:0", "a:0"]] as const) {
+      const file = readLights(start, named(...order)).room;
+      const next = { ...start, hueChannels: start.hueChannels.map((light) => (light.label === "pair" ? { ...light, zoneRelativePosition: { x: -0.5, y: 0, z: 0 } } : light)) };
+      const saved = mergeEditorSave(file, start, next);
+      const of = (key: string) => saved.hueChannels.find((light) => light.lightKey === key);
+      expect(of(one)).toMatchObject({ label: "pair", locked: true, channelIndex: 1, zoneRelativePosition: { x: -0.5, y: 0, z: 0 } });
+      expect(of("right:0")).toEqual(file.hueChannels.find((light) => light.lightKey === "right:0"));
+      expect(of(other)).toEqual(file.hueChannels.find((light) => light.lightKey === other));
+      expect(saved.hueChannels).toHaveLength(3);
+      expect(saved.zones[0]!.channelIndices).toEqual([1]);
+    }
+  });
+
   it("finds its place in a room that knew it with another", () => {
     const { room: current } = readLights(start, named("right", "a"));
     const opened = reconcileRoomSwitch(current, { ...start, hueChannels: [{ ...PAIR, x: 0.1, zoneId: undefined }, RIGHT] }, [], () => "new");
@@ -433,6 +448,24 @@ describe("the editor's save, with the file renumbered since", () => {
     const edited = { ...file, furniture: [{ id: "f", type: "sofa" as const, x: 1, y: 1, width: 1, height: 1 }] };
     expect(mergeEditorSave(back, file, edited).hueChannels).toHaveLength(3);
     expect(mergeEditorSave(back, file, edited).hueLightsAside).toBeUndefined();
+  });
+
+  it("puts an edit made before the first read with keys on its own light, and none on a light with its number", () => {
+    const old = room({ hueChannels: [LEFT, RIGHT, { ...LAMP, ...inZone }].map(withoutKey), zones: [zone([1, 2])] });
+    const now = readLights(old, read(["left", 0], ["lamp", 2])).room;
+    const edited = (label: string) => ({ ...old, hueChannels: old.hueChannels.map((light) => (light.label === label ? { ...light, label: "Shelf" } : light)) });
+    expect(standing(mergeEditorSave(now, old, edited("lamp")))).toEqual([["left", -0.8, 0, 0], ["Shelf", 0.1, 1, 2]]);
+    // The right one left in that read, and its number is the lamp's.
+    expect(mergeEditorSave(now, old, edited("right")).hueChannels).toEqual(now.hueChannels);
+    const zoned = { ...old, zones: [zone([1, 2], { name: "Sofa" })] };
+    expect(mergeEditorSave(now, old, zoned).zones).toEqual([zone([1], { name: "Sofa" })]);
+  });
+
+  it("puts no edit of a record that is no light's on the light that has its number by then", () => {
+    const old = room({ hueChannels: [LEFT, RIGHT, { ...LAMP, lightKey: "" }] });
+    const now = readLights(old, read("left", "right", "new")).room;
+    const next = { ...old, hueChannels: [LEFT, RIGHT, { ...LAMP, lightKey: "", x: 0.7 }] };
+    expect(mergeEditorSave(now, old, next).hueChannels).toEqual(now.hueChannels);
   });
 
   it("carries what a deleted zone did to a light set aside, and to it alone", () => {

@@ -236,33 +236,60 @@ export function readLightsInRooms(stored: StoredLights, read: HueAreaRead): Part
   return Object.keys(write).length > 0 ? write : null;
 }
 
+/** What each of the room's lights is in `file`, matched as `renumber` matched them for it. */
+function lightsInFile(lights: readonly HueChannelPlacement[], file: RoomLights, setAside: ReadonlySet<string>, waited: ReadonlySet<string>) {
+  const now = new Map<HueChannelPlacement, HueChannelPlacement>();
+  for (const areaId of new Set((file.hueChannels ?? []).map(areaOf))) {
+    const own = (all: readonly HueChannelPlacement[]) => inOrder(all, areaId).filter((light) => areaOf(light) === areaId);
+    const free = new Set(own(lights));
+    let there = own(file.hueChannels ?? []);
+    const match = (find: (is: HueChannelPlacement, among: HueChannelPlacement[]) => HueChannelPlacement | undefined) => {
+      there = there.filter((is) => {
+        const light = find(is, [...free]);
+        // One set aside still counts among those that share a lamp, as it did in that read.
+        if (!light || (light.lightKey && setAside.has(keyIn(light)))) return true;
+        now.set(light, is);
+        free.delete(light);
+        return false;
+      });
+    };
+    match((is, among) => (is.lightKey ? among.find((light) => light.lightKey === is.lightKey) : undefined));
+    // One that waited in the room took its own place back, and none of a light it shares a lamp with.
+    match((is, among) => (is.lightKey && !waited.has(keyIn(is)) ? onlySharing(is.lightKey, among) : undefined));
+    match((is, among) => byNumber(among.filter((light) => isUnread(light) || (light.lightKey === NO_LIGHTS_KEY && is.lightKey === NO_LIGHTS_KEY)), is.channelIndex, is.channelId));
+  }
+  return now;
+}
+
 /** `room` under the numbers `file` has for the same lights: an edit made while a read renumbered the file
- *  still names them by the old ones. A light the file has set aside is not in the room any more. */
+ *  still names them by the old ones. A light the file has set aside, or whose number it has given to another,
+ *  is not in the room any more. */
 export function numberedAs<T extends RoomLights>(room: T, file: RoomLights): T {
-  const inFile = new Map((file.hueChannels ?? []).flatMap((light) => (light.lightKey ? [[keyIn(light), light] as const] : [])));
-  const known = new Set((room.hueChannels ?? []).map(keyIn));
-  // Its channel took a lamp in or lost one in that read.
-  const sharing = (light: HueChannelPlacement) =>
-    onlySharing(light.lightKey ?? NO_LIGHTS_KEY, [...inFile.values()].filter((other) => areaOf(other) === areaOf(light) && !known.has(keyIn(other))));
-  const setAside = new Set(lightsSetAside(file).flatMap((light) => (light.lightKey ? [keyIn(light)] : [])));
+  const lights = room.hueChannels ?? [];
+  const aside = lightsSetAside(room);
+  const keysOf = (all: readonly HueChannelPlacement[]) => new Set(all.flatMap((light) => (light.lightKey ? [keyIn(light)] : [])));
+  const setAside = keysOf(lightsSetAside(file));
+  const inFile = lightsInFile(lights, file, setAside, keysOf(aside));
+  const taken = new Set((file.hueChannels ?? []).map((light) => `${areaOf(light)}|${light.channelIndex}`));
   const numbers = new Map<string, Map<number, number | null>>();
   const note = (light: HueChannelPlacement, now: number | null) => {
     const area = numbers.get(areaOf(light)) ?? new Map<number, number | null>();
     numbers.set(areaOf(light), area.set(light.channelIndex, now));
   };
-  const hueChannels = (room.hueChannels ?? []).flatMap((light) => {
-    if (!light.lightKey) return [light];
-    const there = inFile.get(keyIn(light)) ?? (setAside.has(keyIn(light)) ? undefined : sharing(light));
-    if (there && (there.channelIndex !== light.channelIndex || there.channelId !== light.channelId || there.lightKey !== light.lightKey)) {
-      note(light, there.channelIndex);
-      return [{ ...light, channelIndex: there.channelIndex, channelId: there.channelId, lightKey: there.lightKey }];
+  const hueChannels = lights.flatMap((light) => {
+    const there = inFile.get(light);
+    if (there) {
+      const { channelIndex, channelId, lightKey } = there;
+      if (channelIndex === light.channelIndex && channelId === light.channelId && lightKey === light.lightKey) return [light];
+      note(light, channelIndex);
+      return [{ ...light, channelIndex, channelId, ...(lightKey == null ? {} : { lightKey }) }];
     }
-    if (there || !setAside.has(keyIn(light))) return [light];
+    if (!(light.lightKey && setAside.has(keyIn(light))) && !taken.has(`${areaOf(light)}|${light.channelIndex}`)) return [light];
     note(light, null);
     return [];
   });
-  const aside = lightsSetAside(room);
-  const waiting = aside.filter((light) => !light.lightKey || !inFile.has(keyIn(light)));
+  const listed = keysOf(file.hueChannels ?? []);
+  const waiting = aside.filter((light) => !light.lightKey || !listed.has(keyIn(light)));
   if (numbers.size === 0 && waiting.length === aside.length) return room;
   let zones = room.zones ?? [];
   for (const [area, now] of numbers) zones = zonesNumbered(zones, area, now, new Set());

@@ -517,8 +517,9 @@ read, by key:
   menu (`lightsSeq`), and the read waits until the pointer is up, or the drop would land on the light that has
   the number by then.
 - **The file's numbers win in a save.** An edit made while a read was under way still has the old ones, so
-  `mergeEditorSave` first puts both of the editor's rooms under the file's (`numberedAs`). A change of rooms
-  matches by key first too.
+  `mergeEditorSave` first puts both of the editor's rooms under the file's (`numberedAs`), each light matched as
+  the read matched it: of two channels a split one became, the edit goes to the one that has its record. A
+  change of rooms matches by key first too.
 - **Rust places the stream's channels by the same rule** (`placed_by`), the lights set aside included, so a
   light is right before any window has read the area. `fixtures/light_places.json` holds both sides to it: a
   light must not stand elsewhere in the picture than in the room.
