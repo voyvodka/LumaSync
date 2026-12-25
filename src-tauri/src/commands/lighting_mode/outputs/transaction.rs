@@ -232,8 +232,8 @@ pub(super) struct Transaction<'a, R: Runtime> {
     /// Those, each with the code it failed with; `None` while the turn has asked no strip to carry a
     /// mode and ended none.
     not_started: Option<Vec<NotStarted>>,
-    /// The level what runs was at when the turn began, a dim since its start included.
-    level_before: Option<f32>,
+    /// What ran when the turn began, a dim since its start included.
+    shown_before: LightingModeConfig,
     /// The mode its request named, before a refusal settles the intent on what still runs.
     asked: LightingModeKind,
     /// What runs is an app's light that is over, so a mode that is refused does not leave it on.
@@ -243,7 +243,7 @@ pub(super) struct Transaction<'a, R: Runtime> {
 impl<'a, R: Runtime> Transaction<'a, R> {
     fn new(app: &'a AppHandle<R>, ticket: u64, kind: TxKind) -> Self {
         let state = app.state::<LightingRuntimeState>();
-        let level_before = state.snapshot.read().mode.level;
+        let shown_before = state.snapshot.read().mode;
         let intent = state.outputs.intent();
         let carries = intent
             .chosen_from
@@ -275,7 +275,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             aimed_at: None,
             failed_outputs: Vec::new(),
             not_started: None,
-            level_before,
+            shown_before,
             asked: intent.kind,
             ends_an_app_light: false,
         }
@@ -1278,7 +1278,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     /// A newer request that names a mode has said its own by now; one about the outputs has not.
     fn keep_running_level(&self) {
         if !self.state.outputs.is_said_anew(self.ticket) {
-            self.state.tuning.keep_level(self.level_before);
+            self.state.tuning.keep_level(self.shown_before.level);
         }
     }
 
@@ -1519,7 +1519,48 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         }
     }
 
+    /// What should run is dark for want of its strip, unplugged or gone at the return: a scene comes back at
+    /// its level when it is lit again, as one that was switched off does. Not where a press was refused, nor
+    /// where the user let go of the last light.
+    fn rest_what_went_with_its_strip(&self) {
+        let by_hand = self.kind.is_a_press()
+            || matches!(
+                self.kind,
+                TxKind::Release { .. }
+                    | TxKind::UsbGone {
+                        gone: Gone::Released,
+                        ..
+                    }
+            );
+        let intent = self.state.outputs.intent();
+        let on_a_strip = [&intent.targets, &intent.missing]
+            .iter()
+            .any(|outputs| outputs.contains(&OutputTarget::Usb));
+        let strip_is_gone =
+            on_a_strip && (!self.failed_outputs.is_empty() || !usb_available(self.app));
+        if by_hand
+            || self.asked == LightingModeKind::Off
+            || intent.persist_mode
+            || !strip_is_gone
+            || self.state.snapshot.read().mode.kind != LightingModeKind::Off
+        {
+            return;
+        }
+        let tuning = &self.state.tuning;
+        self.settle(|_| {
+            if self.state.outputs.rest_under_app_light() {
+                return;
+            }
+            if let Some(scene) = scene_put_out(tuning, self.asked, &self.shown_before) {
+                tuning.rest_at(Some(scene));
+            }
+        });
+    }
+
     fn finish(mut self, ending: Ending) -> ApplyOutputsResult {
+        if !matches!(ending, Ending::Superseded | Ending::ShuttingDown) {
+            self.rest_what_went_with_its_strip();
+        }
         if let Some(not_started) = self.not_started.take() {
             let registry = self.app.state::<LocalOutputRegistry>();
             if registry.turn_ended(not_started) {
@@ -1994,20 +2035,27 @@ async fn apply_outputs_saving<R: Runtime>(
     result
 }
 
-/// The user's Off: what it switches off is what comes back when the light is turned on again. `lit` ran, or
-/// was on its way; `running` still runs where that one never came up. With the lights off already
-/// nothing is said anew.
+/// The user's Off: what it switches off is what comes back when the light is turned on again. With the
+/// lights off already nothing is said anew.
 fn rest_the_scene(tuning: &TuningCell, lit: LightingModeKind, running: &LightingModeConfig) {
-    if lit == LightingModeKind::Off {
-        return;
+    if lit != LightingModeKind::Off {
+        tuning.rest_at(scene_put_out(tuning, lit, running));
     }
+}
+
+/// The scene with a level of its own that goes dark, by its mode and that level. `lit` ran, or was on its way;
+/// `running` still ran where that one never came up.
+fn scene_put_out(
+    tuning: &TuningCell,
+    lit: LightingModeKind,
+    running: &LightingModeConfig,
+) -> Option<(LightingModeKind, f32)> {
     let never_came_up = running.level.filter(|_| running.kind != lit);
-    let scene = tuning
+    tuning
         .stored()
         .level
         .map(|level| (lit, level))
-        .or(never_came_up.map(|level| (running.kind, level)));
-    tuning.rest_at(scene);
+        .or(never_came_up.map(|level| (running.kind, level)))
 }
 
 /// What a request answers of the launch's waits. `runs` says it names a mode, or is a launch.

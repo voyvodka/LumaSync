@@ -863,6 +863,38 @@ fn a_light_that_goes_with_its_strip_is_told_and_nothing_comes_back_for_it() {
     assert_eq!(rig.running().solid.unwrap().r, 40, "it kept the app's look");
 }
 
+/// The user's own scene was held under it, and is what the strip took with it. The app's own level is not.
+#[test]
+fn a_scene_held_for_an_app_whose_strip_goes_comes_back_at_its_level() {
+    let apps_lights = [scene("campfire"), AppLight::Kind(LightingModeKind::Off)];
+    for (light, night) in apps_lights
+        .iter()
+        .flat_map(|light| [(light, true), (light, false)])
+    {
+        let rig = rig();
+        choose(&rig, solid(40, YOURS), Some(&["usb"]));
+        if night {
+            let at_night = Some(ScenePlay::at(Some(0.12)));
+            let origin = LightingOrigin::User;
+            send(&rig, request(Some(solid(41, 0.12)), None, origin, at_night));
+        }
+        starts(&rig, light).unwrap();
+
+        strip_goes(&rig);
+        wait_until("the light never ended", || {
+            running(&rig) == LightingModeKind::Off
+        });
+        wait_for_rest(&rig);
+        closes(&rig);
+        rig.set_serial_connected(true);
+        choose(&rig, kind_only(LightingModeKind::Solid), None);
+
+        let own = rig.running().solid.unwrap();
+        let expected = if night { (41, 0.12) } else { (40, YOURS) };
+        assert_eq!((own.r, own.brightness), expected, "{light:?}");
+    }
+}
+
 #[test]
 fn every_choice_of_a_light_is_told_and_nothing_else_is() {
     let rig = rig();

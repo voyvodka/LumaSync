@@ -563,8 +563,10 @@ where there is one. The level belongs to the run, not to the user and not to the
   `StoredTuning.rests_at` remembers the scene that was switched off by its mode and its level, and that
   mode asked for by its kind alone while the lights are off is that scene, from the power button, the mode's
   own button, the tray and after a restart. Another light that runs ends it, and so does another look of the
-  same mode; a press that was refused does not. A mode that ended with its strip was not switched off, so it
-  comes back at the user's brightness.
+  same mode; a press that was refused does not. One that went out because its strip was unplugged is
+  remembered the same way (`rest_what_went_with_its_strip`), also where a re-apply met the dead port before the
+  watcher called it lost, where the strip was gone at a return, and where an app's light was over it. A light the
+  user let go of, on Devices or among the outputs, is not.
 - A target change, a pause while away, a settings refresh, a strip that joins, and a test pattern's or a
   preview scene's restore all rebuild the payload from the store, so they come back at the level. A
   preview scene itself borrows Ambilight as a choice of it would run, so at the user's brightness.

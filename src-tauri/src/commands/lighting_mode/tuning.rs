@@ -265,8 +265,9 @@ pub(crate) struct StoredTuning {
     /// What the scene that runs plays at, where it has a level of its own. The run's alone: the next
     /// mode or scene ends it.
     pub(crate) level: Option<f32>,
-    /// The scene that was switched off, by its mode and its level. That mode turned on again by its kind
-    /// alone is that scene. Another light that runs ends it, and so does another look of the same mode.
+    /// The scene that was switched off, or went out with its strip, by its mode and its level. That mode
+    /// turned on again by its kind alone is that scene. Another light that runs ends it, and so does another
+    /// look of the same mode.
     pub(crate) rests_at: Option<(LightingModeKind, f32)>,
     /// The response of an app's light, in place of the saved one.
     pub(crate) smoothing: Option<LightingSmoothingPreset>,

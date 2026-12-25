@@ -61,7 +61,8 @@ let lastOutcome: LightingOutcome | null = null;
 let shared: number | null = null;
 /** As Rust's `StoredTuning.level`: the running scene's own, which the user's brightness never becomes. */
 let sceneLevel: number | null = null;
-/** As Rust's `StoredTuning.rests_at`: the scene that was switched off, which its mode turned on again is. */
+/** As Rust's `StoredTuning.rests_at`: the scene that was switched off or went out with its strip, which its mode
+ *  turned on again is. */
 let restsAt: { kind: LightingModeConfig["kind"]; level: number } | null = null;
 
 function miss(target: HueRuntimeTarget): void {
@@ -355,8 +356,11 @@ export function dropLocalOutput(gone: "unplugged" | "released"): void {
   if (!run.includes("usb") || (rest.length === 0 && !running)) return;
   if (rest.length === 0) {
     // The mode ends as Off does, and the selection is kept for when the strip is back.
+    if (gone === "unplugged") {
+      restsAt = sceneLevel === null ? null : { kind: getWorld().lighting.mode.kind, level: sceneLevel };
+      usbHeldOut = USB_HELD_OUT_REASON.UNPLUGGED_LIGHTS_OFF;
+    }
     stopLightingMode();
-    if (gone === "unplugged") usbHeldOut = USB_HELD_OUT_REASON.UNPLUGGED_LIGHTS_OFF;
   } else {
     selection = rest;
     miss("usb");

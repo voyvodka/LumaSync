@@ -151,6 +151,18 @@ impl OutputsState {
         Some(taken)
     }
 
+    /// An app's light went dark with the strip, and the user's own under it did as well. `false` without one.
+    pub(super) fn rest_under_app_light(&self) -> bool {
+        let mut state = locked(&self.app_light);
+        let Some(before) = state.run.as_mut().map(|run| &mut run.before) else {
+            return false;
+        };
+        if before.kind != LightingModeKind::Off {
+            before.looks.rests_at = before.looks.level.map(|level| (before.kind, level));
+        }
+        true
+    }
+
     /// The kind an app's light runs, for a launch restore of a page that reloads.
     pub(super) fn app_light_kind(&self) -> Option<LightingModeKind> {
         locked(&self.app_light).run.as_ref().map(|run| run.kind)

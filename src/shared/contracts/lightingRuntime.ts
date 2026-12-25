@@ -133,8 +133,8 @@ export type BootHueRetryState = (typeof BOOT_HUE_RETRY_STATE)[keyof typeof BOOT_
 /**
  * The payload beside it is a scene's: the brightness in it is nobody's choice, so the user's stays as
  * it is. A level is this run's alone: a dim while it plays moves it and not the user's brightness, and
- * the next mode or scene ends it. Off does not: that mode turned on again by its kind alone is the scene at
- * its level. Rust handoff: `ScenePlay` in `tuning.rs`.
+ * the next mode or scene ends it. Off and an unplugged strip do not: that mode turned on again by its kind
+ * alone is the scene at its level. Rust handoff: `ScenePlay` in `tuning.rs`.
  */
 export interface ScenePlay {
   /** What the scene plays at, `[0, 1]`; `null` plays it at the user's brightness. */
