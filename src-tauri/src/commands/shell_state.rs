@@ -23,7 +23,7 @@ use super::led_output::{
     ColorCorrectionConfig, FirmwareProfile, LedChipType, LedColorOrder, LedWhiteTone,
     SERIAL_BAUD_RATES,
 };
-use super::lighting_mode::{AmbilightPayload, LightingModeConfig, LightingModeKind};
+use super::lighting_mode::{AmbilightPayload, LightingModeConfig};
 use crate::models::led_strips::{self, LedStrip, StripTransport};
 use crate::models::room_map::{RoomDimensions, TvAnchorPlacement};
 
