@@ -16,7 +16,7 @@
     "expected": [0.8, 0.1]
   },
   {
-    "name": "a place without a key goes by its number, gapped ids too",
+    "name": "a place without a key goes by the id, which need not be its number",
     "roomMap": {
       "hueChannels": [
         { "channelIndex": 0, "channelId": 1, "entertainmentAreaId": "area-1", "x": -0.8, "y": 0 },
@@ -30,6 +30,38 @@
       { "channelId": 7, "lightKey": "new:0", "x": 0.3, "y": 0 }
     ],
     "expected": [-0.8, 0.8, 0.3]
+  },
+  {
+    "name": "a place without a key goes by the bridge's id once a light before it is gone",
+    "roomMap": {
+      "hueChannels": [
+        { "channelIndex": 0, "channelId": 0, "entertainmentAreaId": "area-1", "x": -0.8, "y": 0 },
+        { "channelIndex": 1, "channelId": 1, "entertainmentAreaId": "area-1", "x": 0.8, "y": 0 },
+        { "channelIndex": 2, "channelId": 2, "entertainmentAreaId": "area-1", "x": 0.1, "y": 0 }
+      ],
+      "zones": []
+    },
+    "channels": [
+      { "channelId": 0, "lightKey": "left:0", "x": 0, "y": 0 },
+      { "channelId": 2, "lightKey": "lamp:0", "x": 0, "y": 0 }
+    ],
+    "expected": [-0.8, 0.1]
+  },
+  {
+    "name": "of two places with one id, the one an older build showed the light at wins over the one it left behind",
+    "roomMap": {
+      "hueChannels": [
+        { "channelIndex": 2, "channelId": 2, "entertainmentAreaId": "area-1", "x": 0.1, "y": 0 },
+        { "channelIndex": 0, "channelId": 0, "entertainmentAreaId": "area-1", "x": -0.8, "y": 0 },
+        { "channelIndex": 1, "channelId": 2, "entertainmentAreaId": "area-1", "x": 0.8, "y": 0 }
+      ],
+      "zones": []
+    },
+    "channels": [
+      { "channelId": 0, "lightKey": "left:0", "x": 0, "y": 0 },
+      { "channelId": 2, "lightKey": "lamp:0", "x": 0, "y": 0 }
+    ],
+    "expected": [-0.8, 0.8]
   },
   {
     "name": "of two copies without a key, the area's own wins over the one with no area",

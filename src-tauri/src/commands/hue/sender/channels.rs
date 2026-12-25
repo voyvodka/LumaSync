@@ -275,7 +275,7 @@ pub(crate) fn apply_channel_placements(
 /// a room no window has read since still has the old numbers. So every light by
 /// its key first, in the room and then set aside, then a channel that lost a
 /// lamp or took one in by the lamps it kept, and only then what has no key by
-/// `channel_id`. Never on position in the list.
+/// `channel_id`, the first of two with one id. Never on position in the list.
 fn placed_by<'p>(
     channels: &[HueAreaChannel],
     places: &'p [HueChannelPlacementOverride],

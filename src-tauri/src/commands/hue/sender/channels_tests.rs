@@ -155,7 +155,7 @@ fn a_place_goes_to_its_light_whatever_number_the_bridge_gave_it() {
 fn every_light_stands_where_the_room_has_it() {
     let cases: Vec<serde_json::Value> =
         serde_json::from_str(include_str!("../fixtures/light_places.json")).unwrap();
-    assert!(cases.len() >= 18);
+    assert!(cases.len() >= 20);
     let pair = |value: &serde_json::Value| {
         let at = |i: usize| value[i].as_f64().unwrap() as f32;
         (at(0), at(1))

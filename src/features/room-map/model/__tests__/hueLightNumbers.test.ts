@@ -281,7 +281,7 @@ describe("a record from before keys were kept", () => {
 
   it("in another room is known there too, and no light of this one takes it as that room opens", () => {
     const kept = room({ hueChannels: [LEFT, withoutKey({ ...LAMP, channelIndex: 1, channelId: 1 })] });
-    const { room: b } = numberLights(kept, read("left"), true);
+    const { room: b } = numberLights(kept, read("left"));
     const current = room({ hueChannels: [LEFT, RIGHT] });
     const opened = reconcileRoomSwitch(current, b, [], () => "new");
     expect(standing(opened)).toEqual([["left", -0.8, 0, 0], ["right", 0.8, 1, 1]]);
@@ -296,8 +296,40 @@ describe("a record from before keys were kept", () => {
 
   it("in a kept room is matched by the bridge's id first", () => {
     const kept = room({ hueChannels: [withoutKey(LEFT), { ...withoutKey(RIGHT), channelIndex: 1, channelId: 5 }] });
-    const { room: now } = numberLights(kept, read(["right", 5]), true);
+    const { room: now } = numberLights(kept, read(["right", 5]));
     expect(standing(now)).toEqual([["right", 0.8, 0, 5]]);
+  });
+
+  // This read comes once: matched by the number, the lamp took the right one's place, name and lock for good,
+  // and its own record was marked nobody's.
+  it("follows the bridge's id when a light before it is gone, with its zone and what the bridge holds", () => {
+    const old = room({ hueChannels: [LEFT, { ...RIGHT, locked: true }, { ...LAMP, ...inZone }].map(withoutKey), zones: [zone([1, 2])] });
+    const held = [0, 1, 2].map((channelId) => ({ channelId, positionX: channelId / 10, positionY: 0 }));
+    const area = read(["left", 0], ["lamp", 2]);
+    const write = readLightsInRooms({ roomMap: old, hueBridgeSyncedPositions: { [AREA]: held } }, area)!;
+    expect(write.roomMap!.hueChannels).toEqual([LEFT, { ...LAMP, ...inZone, channelIndex: 1 }]);
+    expect(write.roomMap!.zones[0]!.channelIndices).toEqual([1]);
+    expect(write.hueBridgeSyncedPositions![AREA]).toEqual([held[0], held[2]]);
+    expect(readLights(old, area).moved).toBe(true);
+  });
+
+  it("goes by its number when it has no id, and never when it has another", () => {
+    const { channelId: _none, ...early } = withoutKey(RIGHT);
+    expect(standing(readLights(room({ hueChannels: [early] }), read(["left", 3], ["right", 5])).room)).toContainEqual(["right", 0.8, 1, 5]);
+    const { room: now } = readLights(room({ hueChannels: [withoutKey(LEFT), withoutKey(RIGHT)] }), read(["left", 0], ["new", 2]));
+    expect(now.hueChannels.find((light) => light.lightKey === "new:0")).toMatchObject({ x: 0, y: 0, zOrigin: "bridge" });
+    expect(now.hueChannels).toHaveLength(2);
+  });
+
+  // An older build gives the light behind each number the bridge's id for it and leaves the last one's behind.
+  it("of two with one id is the one the light was last shown at, in whatever order they are on file", () => {
+    const shown = { ...withoutKey(RIGHT), channelId: 2 };
+    for (const hueChannels of [[withoutKey(LEFT), shown, withoutKey(LAMP)], [withoutKey(LAMP), withoutKey(LEFT), shown]]) {
+      const { room: now } = readLights(room({ hueChannels }), read(["left", 0], ["lamp", 2]));
+      expect(now.hueChannels.find((light) => light.lightKey === "lamp:0")).toMatchObject({ label: "right", x: 0.8, channelIndex: 1 });
+      // The other stays on the map, where the user can still see what it was.
+      expect(now.hueChannels).toContainEqual({ ...LAMP, lightKey: "" });
+    }
   });
 });
 

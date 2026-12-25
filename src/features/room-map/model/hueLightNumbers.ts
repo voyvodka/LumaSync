@@ -30,6 +30,16 @@ const areaOf = (light: HueChannelPlacement) => light.entertainmentAreaId ?? "";
 const keyIn = (light: HueChannelPlacement) => `${areaOf(light)}|${light.lightKey}`;
 const sameItems = <T,>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((item, i) => item === b[i]);
 
+/** The area's records in the order they are matched: its own before one with no area, and the lower number
+ *  first. Of two with one id an older build showed the light at the lower, and left the other behind. */
+const inOrder = (lights: readonly HueChannelPlacement[], areaId: string) =>
+  hueChannelsForArea(lights, areaId).sort((a, b) => Number(!a.entertainmentAreaId) - Number(!b.entertainmentAreaId) || a.channelIndex - b.channelIndex);
+
+/** The record of a channel by the numbers alone: the bridge's id, and ours for one that has no id. */
+const byNumber = (lights: readonly HueChannelPlacement[], index: number, id: number | null | undefined) =>
+  (id != null ? lights.find((light) => light.channelId === id) : undefined) ??
+  lights.find((light) => light.channelId == null && light.channelIndex === index);
+
 /** Nobody has touched it since it was seeded from the bridge. `positionX` alone would not say: a running
  *  stream lists a light where the app has put it. */
 function asTheBridgeHasIt(light: HueChannelPlacement, ch: HueAreaChannelInfo): boolean {
@@ -50,20 +60,19 @@ function zonesNumbered(zones: readonly HueZone[], areaId: string, numbers: Reado
 /**
  * The room's records of the area under the numbers `read` gives their lights. A light that left goes to
  * `hueLightsAside` as it stood, and comes back from there to its place and its zone. A record from before
- * keys were kept is matched by its number and has its light's key from then on, or is known to be no
- * light's. A light nobody has a record of is left to the seeding. `kept`: a room that is not open, whose old
- * records also know the bridge's id.
+ * keys were kept is matched by the bridge's id and has its light's key from then on, or is known to be no
+ * light's. A light nobody has a record of is left to the seeding.
  */
-export function numberLights<T extends RoomLights>(room: T, read: HueAreaRead, kept = false): NumberedLights<T> {
-  const { room: numbered, moved } = renumber(room, read, kept);
+export function numberLights<T extends RoomLights>(room: T, read: HueAreaRead): NumberedLights<T> {
+  const { room: numbered, moved } = renumber(room, read);
   return { room: numbered, moved };
 }
 
 /** `ids`: what each bridge id a record had is now, `null` for a light that left. */
-function renumber<T extends RoomLights>(room: T, { areaId, channels }: HueAreaRead, kept: boolean): NumberedLights<T> & { ids: ReadonlyMap<number, number | null> } {
+function renumber<T extends RoomLights>(room: T, { areaId, channels }: HueAreaRead): NumberedLights<T> & { ids: ReadonlyMap<number, number | null> } {
   const lights = room.hueChannels ?? [];
   const aside = lightsSetAside(room);
-  const free = new Set(hueChannelsForArea(lights, areaId).sort((a, b) => Number(!a.entertainmentAreaId) - Number(!b.entertainmentAreaId)));
+  const free = new Set(inOrder(lights, areaId));
   const listed = new Set(channels.flatMap((ch) => ch.lightKey ?? []));
   const taken = new Set(channels.map((ch) => ch.index));
   const recordOf = new Map<HueAreaChannelInfo, HueChannelPlacement>();
@@ -75,9 +84,6 @@ function renumber<T extends RoomLights>(room: T, { areaId, channels }: HueAreaRe
     recordOf.set(ch, light);
     free.delete(light);
   };
-  const byNumber = (ch: HueAreaChannelInfo, lights: HueChannelPlacement[]) =>
-    (kept ? lights.find((light) => light.channelId === ch.channelId) : undefined) ??
-    lights.find((light) => light.channelIndex === ch.index && !(kept && light.channelId != null));
   const unclaimed = () => channels.filter((ch) => !recordOf.has(ch));
 
   // Every light by its own key before any by less.
@@ -87,7 +93,7 @@ function renumber<T extends RoomLights>(room: T, { areaId, channels }: HueAreaRe
     if (!waiting) continue;
     // An older build seeds a light it finds again and knows nothing of the place that waits; one placed there
     // since is the newer word.
-    const seeded = byNumber(ch, [...free].filter(isUnread));
+    const seeded = byNumber([...free].filter(isUnread), ch.index, ch.channelId);
     if (seeded && !asTheBridgeHasIt(seeded, ch)) {
       claim(ch, seeded);
       continue;
@@ -103,7 +109,7 @@ function renumber<T extends RoomLights>(room: T, { areaId, channels }: HueAreaRe
   for (const ch of unclaimed()) {
     // A channel the bridge names no light of takes a known light's record too, unless that one is listed.
     const open = (key: string) => !ch.lightKey && key !== NO_LIGHTS_KEY && !listed.has(key);
-    claim(ch, byNumber(ch, [...free].filter((light) => light.lightKey == null || open(light.lightKey))));
+    claim(ch, byNumber([...free].filter((light) => light.lightKey == null || open(light.lightKey)), ch.index, ch.channelId));
   }
 
   const numbers = new Map<number, number | null>();
@@ -207,14 +213,14 @@ export function readLightsInRooms(stored: StoredLights, read: HueAreaRead): Part
   if (stored.roomLayouts && Array.isArray(rooms)) {
     const next = stored.roomLayouts.rooms.map((kept) => {
       if (!isRoom(kept?.config)) return kept;
-      const { room: config } = numberLights(kept.config, read, true);
+      const { room: config } = numberLights(kept.config, read);
       return config === kept.config ? kept : { ...kept, config };
     });
     if (!sameItems(next, stored.roomLayouts.rooms)) write.roomLayouts = { ...stored.roomLayouts, rooms: next };
   }
 
   const held = stored.hueBridgeSyncedPositions?.[read.areaId];
-  const ids = held ? renumber(before, read, false).ids : new Map<number, number | null>();
+  const ids = held ? renumber(before, read).ids : new Map<number, number | null>();
   if (held && [...ids].some(([was, is]) => was !== is)) {
     const inUse = new Set(ids.values());
     write.hueBridgeSyncedPositions = {

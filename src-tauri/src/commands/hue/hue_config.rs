@@ -46,6 +46,9 @@ pub struct RoomPlacementView {
 pub struct PlacementRecord {
     #[serde(default)]
     pub entertainment_area_id: Option<String>,
+    /// Our own ordinal, which only orders two records of one light: see `to_channel_placements`.
+    #[serde(default)]
+    pub channel_index: Option<u32>,
     #[serde(default)]
     pub channel_id: Option<u8>,
     #[serde(default)]
@@ -177,8 +180,9 @@ pub fn to_channel_placements(
         .filter(|light| light.light_key.as_deref() != Some(""))
         .map(|light| (light, light.standing()))
         .collect();
-    // The area's own copy of a light first, as the windows take them.
-    in_room.sort_by_key(|(light, _)| area_of(light).is_none());
+    // As `inOrder` in `hueLightNumbers.ts`: the area's own copy of a light first, and of two with one
+    // channel id the lower number, where an older build showed the light.
+    in_room.sort_by_key(|(light, _)| (area_of(light).is_none(), light.channel_index));
     let placements: Vec<HueChannelPlacementOverride> = aside
         .chain(in_room)
         .filter(|(light, _)| area_of(light).is_none_or(|area| area == area_id))

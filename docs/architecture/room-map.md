@@ -522,10 +522,17 @@ read, by key:
 - **Rust places the stream's channels by the same rule** (`placed_by`), the lights set aside included, so a
   light is right before any window has read the area. `fixtures/light_places.json` holds both sides to it: a
   light must not stand elsewhere in the picture than in the room.
-- **A record with no key is matched by its number, as it always was, until the first clean read fills it.** An
-  area edited on the phone before that read cannot be told from one that was not. The bridge may also name no
-  member, or the same one twice (`light_key`, `drop_shared_keys`); such a channel goes by its number, after
-  every known light has its own, and nobody is set aside on its word.
+- **A record with no key is matched by the bridge's id until the first clean read fills it,** in the open room,
+  the kept ones and the stream alike (`byNumber`), and by our number only when it has no id either: 1.5.4 and
+  older kept none, and the stream leaves such a light where the bridge has it until a window has read the area. That
+  read comes once. Matched by our number, the light after a removed one took its place, name and lock for good,
+  and its own record was marked nobody's. The id is as old as the number beside it, both stamped by the last
+  read, so an area whose ids were given out anew since cannot be told from one that was not. A build before
+  keys can also leave two records with one id: it gave each number it read the id now behind it and left the
+  numbers past the end as they were. The lower number is the one it showed the light at and any drag went to, so it
+  wins (`inOrder`), and the other stays on the map. The bridge may also name no member, or the same one twice
+  (`light_key`, `drop_shared_keys`); such a channel goes by its id too, after every known light has its own,
+  and nobody is set aside on its word.
 - **A record that read finds no light for gets an empty key** (`NO_LIGHTS_KEY`) and goes to none. Builds
   before keys never took a record away, so every install that lost a light has one, and the next lamp to join
   took over its place, name and lock. It stays on the map until a light has its number and then goes: with no
