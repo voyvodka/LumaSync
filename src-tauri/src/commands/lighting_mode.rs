@@ -17,6 +17,7 @@
 
 use std::sync::atomic::AtomicUsize;
 
+mod blink;
 mod config;
 pub(crate) mod config_check;
 mod effect_source;
@@ -51,6 +52,8 @@ pub use config::{
 pub use led_test_pattern::{start_led_test_pattern, stop_led_test_pattern};
 pub use runtime::LightingRuntimeState;
 pub use transition::stop_lighting_blocking;
+
+pub(crate) use blink::{blink_strip, BlinkRefusal};
 
 #[cfg(test)]
 pub(crate) use led_test_pattern::LedTestPatternResult;

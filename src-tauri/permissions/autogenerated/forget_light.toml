@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-forget-light"
+description = "Enables the forget_light command without any pre-configured scope."
+commands.allow = ["forget_light"]
+
+[[permission]]
+identifier = "deny-forget-light"
+description = "Denies the forget_light command without any pre-configured scope."
+commands.deny = ["forget_light"]

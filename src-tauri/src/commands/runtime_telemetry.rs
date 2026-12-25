@@ -16,6 +16,7 @@ use tauri::State;
 
 use super::ambilight_capture::supervised::{CaptureWatch, StoppedCapture};
 use super::hue::state_store::{acquire_hue_runtime, HueRuntimeStateStore};
+use super::local_outputs::UsbOutputPlan;
 
 const TELEMETRY_WINDOW: Duration = Duration::from_secs(1);
 
@@ -160,6 +161,22 @@ pub struct RuntimeHealth {
     pub link_baud: Option<u32>,
 }
 
+/// An output of the running worker whose sends fail now, by the age rule of `output_failure_code`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FailingOutput {
+    pub output: UsbOutputPlan,
+    pub code: String,
+}
+
+/// What the running worker says of its sends, output by output. The health, which the windows get, has
+/// one code for all of them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SendTrouble {
+    pub failing: Vec<FailingOutput>,
+    /// Nothing is sent to any of them.
+    pub worker_stopped: bool,
+}
+
 pub type RuntimeHealthSink = Arc<dyn Fn(&RuntimeHealth) + Send + Sync>;
 
 /// Process-wide, like the telemetry state itself: the worker is handed only the
@@ -192,6 +209,8 @@ pub struct TelemetryStore {
     /// The health last given to the sink, for a window that starts late. Written before the push, and
     /// also where no sink is registered.
     health: RuntimeHealth,
+    /// Kept with the health, and told of by the same push.
+    failing: Vec<FailingOutput>,
     /// Who looks after the capture of the worker that writes here; `None` for one that draws its
     /// picture.
     capture: Option<Arc<CaptureWatch>>,
@@ -204,6 +223,7 @@ impl Default for TelemetryStore {
             // Allocated once, so a flush never allocates.
             history: VecDeque::with_capacity(HISTORY_CAPACITY),
             health: RuntimeHealth::default(),
+            failing: Vec::new(),
             capture: None,
         }
     }
@@ -355,12 +375,26 @@ pub fn read_runtime_health(snapshot: &SharedRuntimeTelemetry) -> Result<RuntimeH
         .map_err(|error| format!("RUNTIME_TELEMETRY_STATE_LOCK_FAILED: {error}"))
 }
 
-fn keep_health(snapshot: &SharedRuntimeTelemetry, health: &RuntimeHealth) {
-    snapshot
+pub fn send_trouble(snapshot: &SharedRuntimeTelemetry) -> SendTrouble {
+    let store = snapshot
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .health
-        .clone_from(health);
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    SendTrouble {
+        failing: store.failing.clone(),
+        worker_stopped: store.snapshot.worker_stopped,
+    }
+}
+
+fn keep_health(
+    snapshot: &SharedRuntimeTelemetry,
+    health: &RuntimeHealth,
+    failing: &[FailingOutput],
+) {
+    let mut store = snapshot
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    store.health.clone_from(health);
+    store.failing = failing.to_vec();
 }
 
 pub fn read_runtime_telemetry_history(
@@ -433,6 +467,8 @@ pub struct RuntimeTelemetryWindow {
     last_capture_error: Option<(String, Instant)>,
     /// Last failed send, sticky like the capture failure.
     last_output_error: Option<(String, Instant)>,
+    /// The last failed send of each output that had one lately.
+    failed_outputs: Vec<(FailingOutput, Instant)>,
     capture_target_fps: f32,
     picture_black: bool,
     /// Off for a synthetic test pattern: it captures nothing, so its rate
@@ -441,7 +477,7 @@ pub struct RuntimeTelemetryWindow {
     health_sink: Option<RuntimeHealthSink>,
     /// `None` until this worker's first flush, so that flush always publishes
     /// and overwrites whatever the previous worker left behind.
-    published_health: Option<RuntimeHealth>,
+    published_health: Option<(RuntimeHealth, Vec<FailingOutput>)>,
     /// The snapshot this window flushes into, held so a panic can be written
     /// there as it unwinds: `Drop` is handed nothing.
     snapshot: Option<SharedRuntimeTelemetry>,
@@ -464,6 +500,7 @@ impl RuntimeTelemetryWindow {
             link_baud: None,
             last_capture_error: None,
             last_output_error: None,
+            failed_outputs: Vec::new(),
             capture_target_fps: 0.0,
             picture_black: false,
             records_history: true,
@@ -542,6 +579,31 @@ impl RuntimeTelemetryWindow {
         }
     }
 
+    /// `record_output_error`, with the output it failed on.
+    pub fn record_failed_send(&mut self, output: &UsbOutputPlan, error: &str, now: Instant) {
+        self.record_output_error(error, now);
+        let code = output_failure_code(error);
+        let known = self
+            .failed_outputs
+            .iter_mut()
+            .find(|(failed, _)| failed.output == *output);
+        match known {
+            Some((failed, at)) => {
+                *at = now;
+                if failed.code != code {
+                    failed.code = code.to_string();
+                }
+            }
+            None => {
+                let failed = FailingOutput {
+                    output: output.clone(),
+                    code: code.to_string(),
+                };
+                self.failed_outputs.push((failed, now));
+            }
+        }
+    }
+
     /// Publish accumulated counters to `snapshot` and reset the window, but
     /// only once `TELEMETRY_WINDOW` has elapsed since the last flush.
     pub fn flush_if_due(
@@ -593,6 +655,11 @@ impl RuntimeTelemetryWindow {
             }
             _ => None,
         };
+        self.failed_outputs.retain(|(_, at)| {
+            now.saturating_duration_since(*at).as_secs() <= CAPTURE_FAILURE_ONGOING_MAX_AGE_SECS
+        });
+        let failing = self.failed_outputs.iter().map(|(failed, _)| failed.clone());
+        let failing = failing.collect();
         let link_max_fps = round_two_decimals(self.link_max_fps);
         let capture_fps = round_two_decimals(self.capture_count as f32 / elapsed_secs);
         let sample = self.records_history.then(|| CaptureFpsSample {
@@ -630,6 +697,7 @@ impl RuntimeTelemetryWindow {
                 picture_black: self.picture_black,
                 link_baud: self.link_baud,
             },
+            failing,
             snapshot,
         );
 
@@ -643,15 +711,23 @@ impl RuntimeTelemetryWindow {
 
     /// At most once per flush, and only on a change — a steady worker emits
     /// once, at its first flush.
-    fn publish_health(&mut self, health: RuntimeHealth, snapshot: &SharedRuntimeTelemetry) {
-        if self.published_health.as_ref() == Some(&health) {
+    fn publish_health(
+        &mut self,
+        health: RuntimeHealth,
+        failing: Vec<FailingOutput>,
+        snapshot: &SharedRuntimeTelemetry,
+    ) {
+        let next = Some((health, failing));
+        if self.published_health == next {
             return;
         }
-        keep_health(snapshot, &health);
-        if let Some(sink) = &self.health_sink {
-            sink(&health);
+        self.published_health = next;
+        if let Some((health, failing)) = &self.published_health {
+            keep_health(snapshot, health, failing);
+            if let Some(sink) = &self.health_sink {
+                sink(health);
+            }
         }
-        self.published_health = Some(health);
     }
 }
 
@@ -672,6 +748,7 @@ impl Drop for RuntimeTelemetryWindow {
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
                 store.snapshot.worker_stopped = true;
                 store.health = stopped.clone();
+                store.failing.clear();
             }
             if let Some(sink) = &self.health_sink {
                 // A second panic escaping a destructor mid-unwind aborts the whole app.
@@ -687,12 +764,12 @@ impl Drop for RuntimeTelemetryWindow {
         let reported_something = self
             .published_health
             .as_ref()
-            .is_some_and(|health| *health != RuntimeHealth::default());
+            .is_some_and(|(health, _)| *health != RuntimeHealth::default());
         if !reported_something {
             return;
         }
         if let Some(snapshot) = &self.snapshot {
-            keep_health(snapshot, &RuntimeHealth::default());
+            keep_health(snapshot, &RuntimeHealth::default(), &[]);
         }
         if let Some(sink) = &self.health_sink {
             sink(&RuntimeHealth::default());
@@ -760,7 +837,7 @@ mod tests {
     use super::{
         queue_health_from_ratio, read_runtime_telemetry, read_runtime_telemetry_history,
         RuntimeHealth, RuntimeHealthSink, RuntimeTelemetrySnapshot, RuntimeTelemetryWindow,
-        SharedRuntimeTelemetry, TelemetryQueueHealth, HISTORY_CAPACITY,
+        SharedRuntimeTelemetry, TelemetryQueueHealth, UsbOutputPlan, HISTORY_CAPACITY,
     };
     use std::sync::{Arc, Mutex};
     use std::thread;
@@ -1444,6 +1521,38 @@ mod tests {
             Some("WLED_SEND_FAILED")
         );
         assert_eq!(health.last().unwrap().output_failure_code, None);
+    }
+
+    /// The health has one code for all of them, so a second strip that fails leaves it as it was.
+    #[test]
+    fn each_output_that_fails_is_known_and_told_of() {
+        let base = Instant::now();
+        let at = |secs| base + Duration::from_secs(secs);
+        let metrics = shared();
+        let (mut window, published) = recording_window(base);
+        window.attach(Arc::clone(&metrics));
+        let failing = || -> Vec<UsbOutputPlan> {
+            let trouble = super::send_trouble(&metrics);
+            trouble.failing.into_iter().map(|one| one.output).collect()
+        };
+        let [desk, shelf] = ["COM3", "COM4"].map(|port| UsbOutputPlan::Serial(port.to_string()));
+
+        window.record_failed_send(&desk, "LED_OUTPUT_WRITE_FAILED: gone", at(0));
+        window.flush_if_due(at(1), &metrics).expect("flush");
+        assert_eq!(failing(), std::slice::from_ref(&desk));
+
+        window.record_failed_send(&desk, "LED_OUTPUT_WRITE_FAILED: gone", at(2));
+        window.record_failed_send(&shelf, "LED_OUTPUT_WRITE_FAILED: gone", at(2));
+        window.flush_if_due(at(3), &metrics).expect("flush");
+        assert_eq!(failing(), [desk, shelf.clone()]);
+        assert_eq!(published_so_far(&published).len(), 2);
+
+        window.record_failed_send(&shelf, "LED_OUTPUT_WRITE_FAILED: gone", at(6));
+        window.flush_if_due(at(7), &metrics).expect("flush");
+        assert_eq!(failing(), [shelf]);
+
+        drop(window);
+        assert!(failing().is_empty(), "the run is over");
     }
 
     #[test]

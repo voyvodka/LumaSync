@@ -828,12 +828,12 @@ inside another branch's binary that way.
 
 | Window | App commands |
 |---|---|
-| `main` | 54 of the 65: the 53 its `*Api.ts` bridges reach, and `simulate_hue_fault` for the dev mock's panel, which passes it through to Rust from this window. Not the popup's eight or the twin's one below, and not the two in the last row |
+| `main` | 55 of the 71: the 54 its `*Api.ts` bridges reach, and `simulate_hue_fault` for the dev mock's panel, which passes it through to Rust from this window. Not the popup's eight or the twin's one below, and not the seven in the last row |
 | `led-control-popup-*` | `get_shell_state`, `patch_shell_state` (its position, the saved modes its stage shows while Off, and the stage's own saved choices); `apply_outputs`, `retune_lighting`, `get_lighting_runtime` (its mode strip, the compact window's `ModeStage`, and `useLightingRuntime`); `close_preview` (Close and Escape), `set_preview_popup_hidden` (Hide), `get_preview_session` and `set_preview_twin_hidden` (the twin switch, `usePreviewSession`); `start_preview_scene`, `stop_preview_scene`, `set_preview_scene_brightness` and `set_preview_scene_black_borders` (the scene tiles, the brightness row while a scene plays, and the black-bar switch while the letterbox plays); `open_log_dir` (`GlobalErrorBoundary`'s "Show logs"); `start_window_drag` (its header's press on macOS) |
 | `led-twin-overlay-*` | `get_shell_state` (the language at boot); `subscribe_twin_frames` (its layout and frames, `useTwinFeed`) |
 | `led-preview-scene-*` | `get_shell_state` (the language at boot); `get_preview_session` (the scene the session names, `usePreviewSession`) |
 | `calibration-overlay-*` | none |
-| no window | `request_notification_permission` — registered, but nothing in the frontend calls it. `get_hue_stream_status` — read by the health monitor in Rust; its test grants it. The bare mode and Hue commands the lighting transaction replaced ([`lighting-transaction.md`](lighting-transaction.md)) are no longer registered at all |
+| no window | `request_notification_permission` — registered, but nothing in the frontend calls it. `get_hue_stream_status` — read by the health monitor in Rust; its test grants it. `get_lights` and the four commands of one light — in Rust ahead of the pages, and granted to `main` in the change that first calls each (`contracts-and-state.md`, "The list of lights"). The bare mode and Hue commands the lighting transaction replaced ([`lighting-transaction.md`](lighting-transaction.md)) are no longer registered at all |
 
 The session commands are the popup's alone — `get_preview_session` also the scene window's, which
 draws the scene it names — and `subscribe_twin_frames`

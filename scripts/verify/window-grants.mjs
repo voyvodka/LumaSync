@@ -56,7 +56,9 @@ const WINDOWS = [
     entries: ["src/App.tsx", "src/features/shell/GlobalErrorBoundary.tsx", ...BOOTSTRAP],
     // Granted though no src/ module calls it: the dev mock's panel passes it
     // through to Rust from this window (`mock/ui/DevPanel.tsx`).
-    extraGrants: { simulate_hue_fault: "mock/ui/DevPanel.tsx fault injection under tauri:mock" },
+    extraGrants: {
+      simulate_hue_fault: "mock/ui/DevPanel.tsx fault injection under tauri:mock",
+    },
     withheld: {},
   },
   {

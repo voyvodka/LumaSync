@@ -20,6 +20,7 @@
 import type { LedCalibrationConfig } from "./calibration";
 import type { DisplayId } from "./display";
 import type { HueRuntimeTarget } from "./hue";
+import type { LightId } from "./lights";
 import type { CommandStatusOf } from "./status";
 
 // ---------------------------------------------------------------------------
@@ -105,7 +106,13 @@ export interface StartLedTestPatternPayload {
    * default (USB-first).
    */
   targets?: HueRuntimeTarget[];
-  /** Strip layout to size the pattern with; absent ⇒ backend hydrates the
+  /**
+   * The lights it borrows, by id, in place of `targets`. These are lit, switched on or not, and the
+   * other strips are held dark. One that is not connected is left out; with none left the pattern runs
+   * on the preview only. An id no light has is `LED_TEST_PATTERN_INVALID_PARAMS`.
+   */
+  lights?: LightId[];
+  /** Strip layout to size the pattern with, the first strip's when `lights` names any; absent ⇒ backend hydrates the
    * persisted one. LED Setup passes its *unsaved* editor layout so a test
    * verifies the counts being edited. */
   ledCalibration?: LedCalibrationConfig;

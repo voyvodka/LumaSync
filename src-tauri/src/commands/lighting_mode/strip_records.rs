@@ -29,6 +29,8 @@ struct StripRecord {
     state: StripState,
     /// Its port went away under the run: a black frame would open whatever is on it by then.
     unplugged: bool,
+    /// Why a refused one did not start.
+    refusal: Option<String>,
 }
 
 impl StripRecord {
@@ -82,17 +84,19 @@ impl StripRecords {
                 mode_strip: true,
                 state: StripState::Running,
                 unplugged: false,
+                refusal: None,
             })
             .collect();
         run.extend(beside.into_iter().map(|beside| StripRecord {
             strip: beside.strip,
             mode_strip: false,
-            state: if beside.started {
+            state: if beside.refusal.is_none() {
                 StripState::Running
             } else {
                 StripState::Refused
             },
             unplugged: false,
+            refusal: beside.refusal,
         }));
         self.0
             .retain(|old| run.iter().all(|new| new.strip.plan != old.strip.plan));
@@ -204,6 +208,14 @@ impl StripRecords {
             .map(|record| &record.strip)
     }
 
+    /// The strips asked for beside the mode's that did not start, each with why.
+    pub(super) fn refused(&self) -> impl Iterator<Item = (&UsbOutputPlan, &str)> {
+        self.0.iter().filter_map(|record| {
+            let refusal = record.refusal.as_deref()?;
+            (record.state == StripState::Refused).then_some((&record.strip.plan, refusal))
+        })
+    }
+
     /// The serial ports whose cached sessions the runtime holds, the mode's strip first.
     pub(super) fn held_ports(&self) -> Vec<&str> {
         self.0
@@ -243,7 +255,8 @@ impl StripRecords {
 /// A strip a run asked for beside the mode's own.
 pub(super) struct Beside {
     pub(super) strip: ActiveStrip,
-    pub(super) started: bool,
+    /// Why it did not start; `None` for one that did.
+    pub(super) refusal: Option<String>,
 }
 
 /// Paints the strip black through its cached session when the run that just ended lit it.
@@ -276,6 +289,7 @@ impl StripRecords {
                     mode_strip: index == 0,
                     state,
                     unplugged: false,
+                    refusal: None,
                 })
                 .collect(),
         )
