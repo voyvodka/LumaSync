@@ -366,6 +366,8 @@ straight from what it drew; `sample` takes nothing from the tick frame the effec
   channel is a working floor, not a measured one, and a deep colour shows dimmer than a pale one at
   it. A strip and a Hue gradient light (its segments share one light, so it is a strip of its own)
   keep the native look, as does an area of nine or more lamps. Brightness 0 is off and stays off.
+  The pipeline holds only Hue's stage to the floor, because Hue's is the only one it corrects. The first
+  single bulb whose colours are corrected elsewhere has to be held to `wire_floor` there.
 - *Patterns and palettes.* A pattern (`patterns.rs`) gives each light a palette position and a
   perceptual level; the level is applied in linear light. Palettes blend in OKLCh — lightness and
   chroma move evenly and the hue takes the short way — because a straight OKLab line between distant
@@ -466,11 +468,13 @@ things, in this order, per frame:
 Cost, measured with the `#[ignore]`d `cost_on_a_full_frame` test on a 640×360 frame and 200 LEDs: about 28
 µs per frame in release — three orders of magnitude under the frame budget. Each pair of neighbours is
 worked out once for both. A strip's LEDs are related to five on either side, so a strip's cost goes with its
-length. Lights at points are each related to every other, which is nothing for a room's lamps and most of
-the cost of a wall: 128 zones are 8,128 pairs (the numbers are in
-[`capture-and-pipeline.md`](capture-and-pipeline.md), "Measuring the frame budget"). A light with hundreds
-of zones needs a topology that names each zone's neighbours; nothing the app drives has more than Hue's
-few channels. Every threshold in the module is a tuning constant expressed in Oklab, not a
+length. Up to 32 lights at points, which takes in every Hue area, are each related to every other. In a
+larger set (`LightTopology::at`) each is related to the eight nearest to it, and the usual gap between two
+counts as one light of a strip. All pairs of a wall of 600 zones are 180,000 a picture, and every strip and
+Hue would wait for them (the numbers are in
+[`capture-and-pipeline.md`](capture-and-pipeline.md), "Measuring the frame budget"); a neighbourhood that is
+a share of the whole screen also washes the colours of a row of a hundred zones into each other. Nothing the
+app drives has that many yet, so how it looks on a real wall is still to be seen. Every threshold in the module is a tuning constant expressed in Oklab, not a
 derived one; no published number exists for how far apart two adjacent lights may be before a wall stops
 reading as one surface, and the module header says so.
 

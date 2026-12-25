@@ -71,9 +71,10 @@ pool"), and 1.98.1 no longer does. `rust-toolchain.toml` pins a newer one (1.100
 overriding the pin: `rustup show active-toolchain` names it.
 `CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP=none` also works around it.
 The report ends with ten lights at once, 880 zones: four strips and six lights that have their places on
-the screen. A picture takes 503 µs on the same Ryzen, 3 % of a 60 Hz frame, and a step between two 3.5.
-The four strips are 123 of it and the walls of 128 and 64 zones most of the rest, since the scene stage
-relates each zone at a place to every other; without those two the eight lights take 181.
+the screen. A picture takes 214 µs on the same Ryzen, 1.3 % of a 60 Hz frame, and a step between two 3.5
+(the best medians of twelve runs on a machine that was also building). The four strips are 123 of it and the
+walls of 128 and 64 zones 71. Those two took 352, and the picture 497, while the scene stage related each of
+their zones to every other. One wall of 600 zones takes 172.
 The bench (`testing-and-verification.md`) times the whole loop around the pipeline and compares two
 builds; this report is the one that splits the step into its stages.
 It is a plain test, not `criterion`: the
