@@ -192,6 +192,8 @@ mod tests {
         (0..count)
             .map(|channel_id| HueAreaChannel {
                 channel_id,
+                light_key: None,
+                bridge_position: None,
                 light_ids: vec![format!("light-{channel_id}")],
                 screen_region: HueScreenRegion::Center,
                 position_x: 0.0,

@@ -4,6 +4,7 @@ import {
   resolveStripCorners,
   resolveStripMountHeight,
   resolveStripRises,
+  resolveStripWrap,
   type RoomMapConfig,
   translateStrip,
   type UsbStripPlacement,
@@ -112,6 +113,7 @@ export function liesAsConnected(strip: UsbStripPlacement, room: Pick<RoomMapConf
  *  is and in its place, moved only by the way into the first map's size and a size typed since. */
 export function liesAsHeld(strip: UsbStripPlacement, held: UsbStripPlacement, room: Pick<RoomMapConfig, "dimensions">): boolean {
   if (!strip.portName || strip.portName !== held.portName || resolveStripMountHeight(strip) !== resolveStripMountHeight(held)) return false;
+  if (JSON.stringify(resolveStripWrap(strip)) !== JSON.stringify(resolveStripWrap(held))) return false;
   const mine = resolveStripCorners(strip);
   const [myRises, theirRises] = [resolveStripRises(strip) ?? [], resolveStripRises(held) ?? []];
   const near = (a: number, b: number) => Math.abs(a - b) <= SAME_PLACE_M;

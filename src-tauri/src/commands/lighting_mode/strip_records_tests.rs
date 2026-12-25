@@ -70,7 +70,8 @@ fn wled(leds: u16) -> ActiveStrip {
 }
 
 fn beside(strip: ActiveStrip, started: bool) -> Beside {
-    Beside { strip, started }
+    let refusal = (!started).then(|| "LED_OUTPUT_PORT_OPEN_FAILED".to_string());
+    Beside { strip, refusal }
 }
 
 /// A run on A (30 LEDs) with B (20) beside it, and C asked for but not started.

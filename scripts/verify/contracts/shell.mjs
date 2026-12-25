@@ -241,10 +241,10 @@ check(
 );
 
 console.log("\n[ ShellState v1.6 preview additions ]");
-const REQUIRED_V16_STATE_FIELDS = ["ledPreviewPopupCenterX", "ledPreviewPopupCenterY"];
-// Retired with the old preview at 8 → 9; a reader of any of them is a regression.
+const REQUIRED_V16_STATE_FIELDS = ["ledPreviewBar"];
+// Retired with the old preview at 8 → 9, and with its popup at 12 → 13; a reader of any is a regression.
 // The migration that deletes them is the one place allowed to name them.
-const RETIRED_PREVIEW_KEYS = ["ledPreviewPopupVisible", "ledTwinEnabledTest", "lastLedTestPattern", "ledPreviewHintShown"];
+const RETIRED_PREVIEW_KEYS = ["ledPreviewPopupVisible", "ledTwinEnabledTest", "lastLedTestPattern", "ledPreviewHintShown", "ledPreviewPopupCenterX", "ledPreviewPopupCenterY"];
 const retiredKeyReaders = [
   ...walkSourceFiles(resolve(ROOT, "src"), /\.tsx?$/).filter(
     (file) => !file.endsWith("/features/persistence/migrations.ts")

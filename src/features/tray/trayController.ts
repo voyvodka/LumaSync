@@ -1,8 +1,7 @@
 /**
  * Tray Controller
  *
- * Frontend bridge for tray menu actions:
- * - The preview item: opens the control popup (every other line runs in Rust, never in a window)
+ * What stands beside the tray's menu, whose lines all run in Rust.
  * - Launch at login: set via plugin-autostart (no tray checkbox)
  *
  * Tray menu ID and event-name constants are imported from shell contracts —
@@ -10,8 +9,7 @@
  */
 
 import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { TRAY_EVENTS, TRAY_MENU_IDS } from "@/shared/contracts/shell";
+import { TRAY_MENU_IDS } from "@/shared/contracts/shell";
 
 // ---------------------------------------------------------------------------
 // Startup toggle (no tray checkbox — managed in System settings only)
@@ -32,21 +30,6 @@ export async function setStartup(enabled: boolean): Promise<boolean> {
 /** Read current autostart state */
 export async function getStartupEnabled(): Promise<boolean> {
   return isEnabled();
-}
-
-// ---------------------------------------------------------------------------
-// Tray quick action event listeners
-// ---------------------------------------------------------------------------
-
-/**
- * Listen for the tray's preview item. The Rust tray handler
- * emits `tray:show-led-preview`; the app responds by opening (or focusing) the
- * control popup plus, when enabled, the digital-twin overlay.
- */
-export async function listenTrayShowLedPreview(
-  onTrigger: () => void
-): Promise<UnlistenFn> {
-  return listen(TRAY_EVENTS.SHOW_LED_PREVIEW, () => onTrigger());
 }
 
 // ---------------------------------------------------------------------------

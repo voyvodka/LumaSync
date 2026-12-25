@@ -57,8 +57,7 @@ function lastEmitted(spy: PositionSpy): HueChannelPlacement[] {
   return calls[calls.length - 1]![0];
 }
 
-/** Every channel already stored with its bridge id, so the seeding effect stays
- *  quiet and a spy sees only what the click produced. */
+/** Every channel already stored with its bridge id, where the bridge has it. */
 function storedAtBridgePositions(): HueChannelPlacement[] {
   return makeChannels().map((ch) => ({
     channelIndex: ch.index,
@@ -86,50 +85,6 @@ async function clickAndConfirm(user: User, which: "save" | "pull") {
   await user.click(bridgeAction(which));
   await answerDialog(user, true);
 }
-
-// ---------------------------------------------------------------------------
-// Seeding: the room map is bridge-blind and draws persisted placements only
-// ---------------------------------------------------------------------------
-
-describe("seeding persisted placements from the bridge list", () => {
-  it("persists a channel the store has never seen", () => {
-    const onPositionChange = vi.fn();
-    render(
-      <HueChannels {...defaultProps} placements={[]} onPositionChange={onPositionChange} />,
-    );
-    expect(onPositionChange).toHaveBeenCalledTimes(1);
-    expect(onPositionChange.mock.calls[0]![0]).toEqual([
-      expect.objectContaining({ channelIndex: 0, channelId: 0 }),
-      expect.objectContaining({ channelIndex: 1, channelId: 2 }),
-      expect.objectContaining({ channelIndex: 2, channelId: 5 }),
-    ]);
-  });
-
-  it("writes nothing when every channel is already stored with its bridge id", () => {
-    const onPositionChange = vi.fn();
-    render(
-      <HueChannels
-        {...defaultProps}
-        placements={storedAtBridgePositions()}
-        onPositionChange={onPositionChange}
-      />,
-    );
-    expect(onPositionChange).not.toHaveBeenCalled();
-  });
-
-  it("re-seeds a placement stored before bridge ids existed", () => {
-    const onPositionChange = vi.fn();
-    const placements = storedAtBridgePositions().map(({ channelId: _drop, ...rest }) => rest);
-    render(
-      <HueChannels
-        {...defaultProps}
-        placements={placements}
-        onPositionChange={onPositionChange}
-      />,
-    );
-    expect(onPositionChange).toHaveBeenCalledTimes(1);
-  });
-});
 
 // ---------------------------------------------------------------------------
 // Channel identity — the bridge's id, raw

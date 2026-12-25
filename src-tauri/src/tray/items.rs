@@ -20,7 +20,7 @@ pub(super) struct NativeItems<R: Runtime> {
     scene_items: Mutex<Vec<CheckMenuItem<R>>>,
     brightness: Submenu<R>,
     steps: Vec<CheckMenuItem<R>>,
-    show_preview: MenuItem<R>,
+    show_preview: CheckMenuItem<R>,
     close_overlays: MenuItem<R>,
     quit: MenuItem<R>,
 }
@@ -48,10 +48,11 @@ impl<R: Runtime> NativeItems<R> {
     pub(super) fn build(app: &AppHandle<R>, view: &MenuView) -> tauri::Result<Self> {
         let line = |slot: Slot| &view.lines[&slot];
         let plain = |slot| plain(app, slot, line(slot));
+        let check = |slot| check(app, slot, line(slot));
         let checks = |slots: Vec<Slot>| {
             slots
                 .into_iter()
-                .map(|slot| check(app, slot, line(slot)))
+                .map(check)
                 .collect::<tauri::Result<Vec<_>>>()
         };
         let submenu = |slot: Slot| {
@@ -68,7 +69,7 @@ impl<R: Runtime> NativeItems<R> {
             scene_items: Mutex::new(checks((0..view.scenes.len()).map(Slot::Scene).collect())?),
             brightness: submenu(Slot::Brightness)?,
             steps: checks((0..BRIGHTNESS_STEPS.len()).map(Slot::Step).collect())?,
-            show_preview: plain(Slot::ShowPreview)?,
+            show_preview: check(Slot::ShowPreview)?,
             close_overlays: plain(Slot::CloseOverlays)?,
             quit: plain(Slot::Quit)?,
         };
@@ -144,6 +145,7 @@ impl<R: Runtime> NativeItems<R> {
                 Slot::Mode(at) => self.modes[*at].set_checked(*checked),
                 Slot::Scene(at) => self.on_scene(*at, |item| item.set_checked(*checked)),
                 Slot::Step(at) => self.steps[*at].set_checked(*checked),
+                Slot::ShowPreview => self.show_preview.set_checked(*checked),
                 _ => Ok(()),
             },
             // Linux shows none.

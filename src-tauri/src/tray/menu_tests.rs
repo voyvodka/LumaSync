@@ -15,6 +15,8 @@ pub(in crate::tray) fn facts() -> TrayFacts {
         solid: DEFAULT_SOLID,
         effect: DEFAULT_EFFECT,
         last_lit: LightingModeKind::Ambilight,
+        preview: TrayPreview::default(),
+        preview_available: true,
     }
 }
 
@@ -213,6 +215,25 @@ fn the_tooltip_says_the_mode_and_how_bright() {
 }
 
 #[test]
+fn the_preview_is_grey_without_a_light_and_never_while_it_is_on() {
+    let mut facts = facts();
+    for (on, available, line) in [
+        (false, true, (true, Some(false))),
+        (false, false, (false, Some(false))),
+        (true, false, (true, Some(true))),
+        (true, true, (true, Some(true))),
+    ] {
+        facts.preview.on = on;
+        facts.preview_available = available;
+        let says = &facts.view().lines[&Slot::ShowPreview];
+        assert_eq!((says.enabled, says.checked), line, "{on} {available}");
+        // The rescue is for a preview nobody can reach any more.
+        let rescue = &facts.view().lines[&Slot::CloseOverlays];
+        assert_eq!((rescue.enabled, rescue.checked), (true, None));
+    }
+}
+
+#[test]
 fn only_what_reads_differently_is_drawn() {
     let mut facts = facts();
     facts.running.kind = LightingModeKind::Ambilight;
@@ -248,7 +269,7 @@ fn only_what_reads_differently_is_drawn() {
 fn a_press_puts_every_tick_back_and_nothing_else() {
     let view = facts().view();
     let ticks = changes(&view, &view, true);
-    assert_eq!(ticks.len(), LIT_MODES.len() + BRIGHTNESS_STEPS.len());
+    assert_eq!(ticks.len(), LIT_MODES.len() + BRIGHTNESS_STEPS.len() + 1);
     assert!(ticks
         .iter()
         .all(|change| matches!(change, Change::Checked(_, false))));

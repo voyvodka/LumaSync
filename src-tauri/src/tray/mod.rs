@@ -13,26 +13,26 @@ mod texts;
 use std::sync::{Mutex, MutexGuard};
 
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime};
+use tauri::{AppHandle, Manager, Runtime};
 
 use self::items::NativeItems;
-pub(crate) use self::menu::TrayScene;
 use self::menu::{changes, MenuView, Power, Slot, TrayFacts, BRIGHTNESS_STEPS, LIT_MODES};
+pub(crate) use self::menu::{Picture, TrayPreview, TrayScene};
 pub(crate) use self::texts::TrayTexts;
 use crate::commands::lighting_mode::outputs::{
-    play_scene_from_tray, rerun_tray_lighting, run_tray_lighting, set_tray_brightness, tray_looks,
-    TrayPlay,
+    has_a_strip, hue_is_paired, play_scene_from_tray, rerun_tray_lighting, run_tray_lighting,
+    set_tray_brightness, tray_looks, TrayPlay,
 };
 use crate::commands::lighting_mode::snapshot::{LightingPhase, LightingRuntimeSnapshot};
 use crate::commands::lighting_mode::{
     LightingModeConfig, LightingModeKind, LightingRuntimeState, DEFAULT_EFFECT, DEFAULT_SOLID,
 };
+use crate::commands::preview::show_from_tray;
 use crate::commands::shell_state::{
     self, lit_mode_kind, smoothing_preset, PersistedShellState, ShellStateChanged,
     LAST_LIT_KIND_KEY, SMOOTHING_KEY,
 };
-use crate::events::TRAY_SHOW_LED_PREVIEW_EVENT;
-use crate::{close_all_overlays, show_and_focus_settings, shutdown, MAIN_WINDOW_LABEL};
+use crate::{close_all_overlays, show_and_focus_settings, shutdown};
 
 const TRAY_ICON_ID: &str = "main-tray";
 
@@ -43,6 +43,7 @@ pub struct TrayLabels {
     pub(crate) texts: TrayTexts,
     pub(crate) status: String,
     pub(crate) locked_modes: Vec<LightingModeKind>,
+    pub(crate) preview_available: bool,
 }
 
 /// `KeptTrayMenu` in `src/shared/contracts/shell.ts`.
@@ -97,11 +98,11 @@ impl<R: Runtime> Tray<R> {
 enum Action {
     Open,
     Run(LightingModeKind),
-    /// It runs already.
+    /// It runs already, or a picture interrupted it.
     Rerun(LightingModeKind),
     Play(Box<TrayPlay>),
     Dim(f32),
-    ShowPreview,
+    ShowPreview(bool),
     CloseOverlays,
     Quit,
 }
@@ -159,7 +160,7 @@ impl Desk {
             Slot::Mode(at) => Action::Run(LIT_MODES[at]),
             Slot::Scene(at) => return self.scene(at),
             Slot::Step(at) => Action::Dim(f32::from(BRIGHTNESS_STEPS[at]) / 100.0),
-            Slot::ShowPreview => Action::ShowPreview,
+            Slot::ShowPreview => Action::ShowPreview(!self.pressed().preview),
             Slot::CloseOverlays => Action::CloseOverlays,
             Slot::Quit => Action::Quit,
             Slot::Status | Slot::Scenes | Slot::Brightness => return None,
@@ -247,6 +248,11 @@ pub(crate) fn follow<R: Runtime>(app: &AppHandle<R>, snapshot: &LightingRuntimeS
     });
 }
 
+/// Every change of the preview session lands here, with none of its locks held.
+pub(crate) fn follow_preview<R: Runtime>(app: &AppHandle<R>, preview: TrayPreview) {
+    update(app, |desk| desk.facts.preview = preview);
+}
+
 /// Every write to the settings file lands here, under its lock: nothing below may read the file.
 pub(crate) fn note_saved<R: Runtime>(app: &AppHandle<R>, changed: &ShellStateChanged) {
     // A key that was removed is back to its default.
@@ -276,6 +282,7 @@ pub fn update_tray_labels<R: Runtime>(app: AppHandle<R>, labels: TrayLabels) {
         texts,
         status,
         locked_modes,
+        preview_available,
     } = labels;
     let mut new_words = false;
     update(&app, |desk| {
@@ -283,6 +290,7 @@ pub fn update_tray_labels<R: Runtime>(app: AppHandle<R>, labels: TrayLabels) {
         desk.facts.texts = texts;
         desk.facts.status = Some(status);
         desk.facts.locked = locked_modes;
+        desk.facts.preview_available = preview_available;
     });
     if new_words {
         keep(&app);
@@ -359,6 +367,8 @@ fn first_facts(saved: Option<&PersistedShellState>) -> TrayFacts {
             LightingModeKind::Ambilight,
             PersistedShellState::last_lit_kind,
         ),
+        preview: TrayPreview::default(),
+        preview_available: saved.is_some_and(|saved| has_a_strip(saved) || hue_is_paired(saved)),
     }
 }
 
@@ -448,27 +458,29 @@ fn press<R: Runtime>(app: &AppHandle<R>, slot: Slot) {
     let Some(tray) = app.try_state::<Tray<R>>() else {
         return;
     };
+    // Let go of the desk first: what a line does comes back to it.
     let action = tray.desk().action(slot);
-    if matches!(slot, Slot::Mode(_) | Slot::Scene(_) | Slot::Step(_)) {
+    if matches!(
+        slot,
+        Slot::Mode(_) | Slot::Scene(_) | Slot::Step(_) | Slot::ShowPreview
+    ) {
         untick(app);
     }
     let Some(action) = action else {
         log::info!("[tray] nothing to do for {slot:?}");
         return;
     };
+    perform(app, action);
+}
+
+fn perform<R: Runtime>(app: &AppHandle<R>, action: Action) {
     match action {
         Action::Open => show_and_focus_settings(app),
         Action::Run(kind) => run_tray_lighting(app, kind),
         Action::Rerun(kind) => rerun_tray_lighting(app, kind),
         Action::Play(scene) => play_scene_from_tray(app, *scene),
         Action::Dim(brightness) => set_tray_brightness(app, brightness),
-        Action::ShowPreview => {
-            let _ = app.emit_to(
-                EventTarget::webview_window(MAIN_WINDOW_LABEL),
-                TRAY_SHOW_LED_PREVIEW_EVENT,
-                (),
-            );
-        }
+        Action::ShowPreview(on) => show_from_tray(app, on),
         Action::CloseOverlays => close_all_overlays(app),
         Action::Quit => shutdown::begin(app, shutdown::ShutdownTrigger::TrayQuit, false),
     }

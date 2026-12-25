@@ -56,20 +56,24 @@ const WINDOWS = [
     entries: ["src/App.tsx", "src/features/shell/GlobalErrorBoundary.tsx", ...BOOTSTRAP],
     // Granted though no src/ module calls it: the dev mock's panel passes it
     // through to Rust from this window (`mock/ui/DevPanel.tsx`).
-    extraGrants: { simulate_hue_fault: "mock/ui/DevPanel.tsx fault injection under tauri:mock" },
+    extraGrants: {
+      simulate_hue_fault: "mock/ui/DevPanel.tsx fault injection under tauri:mock",
+    },
     withheld: {},
   },
   {
     label: "led-control-popup-0",
     capability: "preview-popup.json",
-    root: "<ControlPopupApp",
+    root: "<PreviewBarApp",
     entries: [
-      "src/features/preview/ui/ControlPopupApp.tsx",
+      "src/features/preview/ui/PreviewBarApp.tsx",
       "src/features/shell/GlobalErrorBoundary.tsx",
       ...BOOTSTRAP,
     ],
     extraGrants: {},
     withheld: {
+      patch_shell_state:
+        "reached through the shared shellStore object; the bar only reads the shell state at boot, and Rust saves its place",
       replace_shell_state:
         "reached through loadShellState; the migration write-back runs in the main window first, and a refused one is logged and not fatal",
     },
@@ -97,6 +101,7 @@ const WINDOWS = [
     root: "<SceneApp",
     entries: [
       "src/features/preview/ui/SceneApp.tsx",
+      "src/features/preview/sceneWayOut.ts",
       "src/features/preview/ui/TwinErrorBoundary.tsx",
       ...BOOTSTRAP,
     ],

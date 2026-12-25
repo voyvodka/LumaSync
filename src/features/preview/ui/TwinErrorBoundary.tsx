@@ -4,7 +4,7 @@
  *
  * The twin lives in a borderless, transparent, full-display, click-through
  * webview. The shared `GlobalErrorBoundary` is the right boundary for the
- * popup / main window, but its fallback renders an OPAQUE amber card — in the
+ * bar / main window, but its fallback renders an OPAQUE amber card — in the
  * twin window that would blanket the entire display with a solid block the
  * user cannot dismiss (the overlay is click-through and has no chrome).
  *

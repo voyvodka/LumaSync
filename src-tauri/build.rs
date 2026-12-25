@@ -42,8 +42,9 @@ const APP_COMMANDS: &[&str] = &[
     "open_preview",
     "close_preview",
     "get_preview_session",
-    "set_preview_popup_hidden",
-    "set_preview_twin_hidden",
+    "hold_preview",
+    "fit_preview_bar",
+    "expand_preview_bar",
     "subscribe_twin_frames",
     "start_preview_scene",
     "stop_preview_scene",
@@ -71,6 +72,11 @@ const APP_COMMANDS: &[&str] = &[
     "forget_wled_device",
     "get_local_outputs",
     "disconnect_serial_port",
+    "get_lights",
+    "update_light",
+    "blink_light",
+    "retry_light",
+    "forget_light",
 ];
 
 /// `tauri build` writes the third-party notices before it compiles, and git does not keep them.

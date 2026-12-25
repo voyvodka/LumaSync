@@ -4,9 +4,10 @@
 //! hueStartConfig.ts`) decides it for the windows.
 
 use serde::Deserialize;
+use serde_json::Value;
 
 use super::state_store::{
-    HueChannelPlacementOverride, HueRuntimeTriggerSource, StartHueStreamRequest,
+    HueChannelPlacementOverride, HueRuntimeTriggerSource, PlaceStanding, StartHueStreamRequest,
 };
 use crate::commands::shell_state::PersistedShellState;
 use crate::models::room_map::{
@@ -32,6 +33,8 @@ pub struct HueStartView {
 #[derive(Clone, Debug, Default)]
 pub struct RoomPlacementView {
     pub hue_channels: Vec<PlacementRecord>,
+    /// Places of lights that had left their area, `roomMap.hueLightsAside`.
+    pub lights_aside: Vec<PlacementRecord>,
     pub zones: Vec<ZoneFrame>,
     pub tv_anchor: Option<TvAnchorPlacement>,
     pub dimensions: Option<RoomDimensions>,
@@ -43,8 +46,13 @@ pub struct RoomPlacementView {
 pub struct PlacementRecord {
     #[serde(default)]
     pub entertainment_area_id: Option<String>,
+    /// Our own ordinal, which only orders two records of one light: see `to_channel_placements`.
+    #[serde(default)]
+    pub channel_index: Option<u32>,
     #[serde(default)]
     pub channel_id: Option<u8>,
+    #[serde(default)]
+    pub light_key: Option<String>,
     pub x: f64,
     pub y: f64,
     #[serde(default)]
@@ -55,6 +63,38 @@ pub struct PlacementRecord {
     pub zone_id: Option<String>,
     #[serde(default)]
     pub zone_relative_position: Option<ZoneRelativePosition>,
+    // Read for whether the user gave them. Any value, so an odd one costs the light no place.
+    #[serde(default)]
+    pub label: Option<Value>,
+    #[serde(default)]
+    pub locked: Option<Value>,
+    #[serde(default)]
+    pub fixture: Option<Value>,
+    #[serde(default)]
+    pub facing: Option<Value>,
+}
+
+impl PlacementRecord {
+    /// `given` in `asTheBridgeHasIt` (`hueLightNumbers.ts`).
+    fn standing(&self) -> PlaceStanding {
+        let text = |value: &Option<Value>| {
+            value
+                .as_ref()
+                .and_then(Value::as_str)
+                .is_some_and(|text| !text.is_empty())
+        };
+        let given = text(&self.label)
+            || text(&self.fixture)
+            || self.locked == Some(Value::Bool(true))
+            || self.facing.is_some()
+            || non_empty(self.zone_id.as_deref()).is_some()
+            || self.z_origin.as_deref() == Some("user");
+        if given {
+            PlaceStanding::Given
+        } else {
+            PlaceStanding::Plain
+        }
+    }
 }
 
 /// A `HueZone`'s frame: where its relative positions land in the area.
@@ -118,19 +158,35 @@ fn resolve_world_z(channel: &PlacementRecord, zones: &[ZoneFrame]) -> Option<f64
 /// with no `channelId` is dropped rather than addressed by our ordinal, and one
 /// outside the room rather than clamped to a wall, so both keep the bridge's own
 /// position; a height rides only when its origin is known. `None` when nothing is
-/// left.
+/// left. A place set aside rides too, for a light added back that no window has
+/// read yet; one with no key could be any light's, and one whose key is empty is
+/// known to be none's (`NO_LIGHTS_KEY` in `hueLightKey.ts`).
 pub fn to_channel_placements(
     room: Option<&RoomPlacementView>,
     area_id: &str,
 ) -> Option<Vec<HueChannelPlacementOverride>> {
     let room = room?;
-    let placements: Vec<HueChannelPlacementOverride> = room
+    let area_of = |light: &PlacementRecord| {
+        non_empty(light.entertainment_area_id.as_deref()).map(str::to_string)
+    };
+    let aside = room
+        .lights_aside
+        .iter()
+        .filter(|light| non_empty(light.light_key.as_deref()).is_some())
+        .map(|light| (light, PlaceStanding::Waiting));
+    let mut in_room: Vec<_> = room
         .hue_channels
         .iter()
-        .filter(|channel| {
-            non_empty(channel.entertainment_area_id.as_deref()).is_none_or(|area| area == area_id)
-        })
-        .filter_map(|channel| {
+        .filter(|light| light.light_key.as_deref() != Some(""))
+        .map(|light| (light, light.standing()))
+        .collect();
+    // As `inOrder` in `hueLightNumbers.ts`: the area's own copy of a light first, and of two with one
+    // channel id the lower number, where an older build showed the light.
+    in_room.sort_by_key(|(light, _)| (area_of(light).is_none(), light.channel_index));
+    let placements: Vec<HueChannelPlacementOverride> = aside
+        .chain(in_room)
+        .filter(|(light, _)| area_of(light).is_none_or(|area| area == area_id))
+        .filter_map(|(channel, standing)| {
             let channel_id = channel.channel_id?;
             let world @ (x, y) = resolve_world(channel, &room.zones);
             if outside_room(world) {
@@ -144,6 +200,8 @@ pub fn to_channel_placements(
                 position_x: x as f32,
                 position_y: y as f32,
                 position_z,
+                light_key: non_empty(channel.light_key.as_deref()).map(str::to_string),
+                standing,
             })
         })
         .collect();
@@ -176,6 +234,12 @@ pub fn to_room_geometry(
     })
 }
 
+/// A key is on record: in the state file, or moved to the keychain.
+pub fn has_pairing(app_key: Option<&str>, credential_backend: Option<&str>) -> bool {
+    app_key.is_some_and(|key| !key.trim().is_empty())
+        || credential_backend == Some(KEYCHAIN_BACKEND)
+}
+
 /// `toHueStartConfig` as a start request, or `None` unless a bridge, an area
 /// and a pairing are all on record. Paired is the app key on disk *or* the
 /// keychain backend: an empty key is the "resolve from the keychain" signal the
@@ -193,9 +257,7 @@ pub fn hue_start_request(
         .as_deref()
         .map(str::trim)
         .unwrap_or_default();
-    let paired =
-        !username.is_empty() || view.credential_backend.as_deref() == Some(KEYCHAIN_BACKEND);
-    if !paired {
+    if !has_pairing(view.app_key.as_deref(), view.credential_backend.as_deref()) {
         return None;
     }
     let room = state.room_placement_view();
@@ -211,15 +273,20 @@ pub fn hue_start_request(
 
 /// What the worker places Hue channels by, from the persisted room map and area:
 /// the room geometry, or in a room with no TV the placements alone. `None` when
-/// neither says anything, so a user without Hue carries nothing.
-pub fn room_sampling_from_state(state: &PersistedShellState) -> Option<RoomSampling> {
-    let area = state.hue_start_view().area_id;
+/// neither says anything, so a user without Hue carries nothing. `stream_area` is
+/// the live stream's: with no area saved any more it runs on, and its lights
+/// stand where the room has them, not where they did as it started.
+pub fn room_sampling_from_state(
+    state: &PersistedShellState,
+    stream_area: Option<&str>,
+) -> Option<RoomSampling> {
+    let saved = state.hue_start_view().area_id;
+    let area = non_empty(saved.as_deref().map(str::trim)).or(stream_area);
     let view = state.room_placement_view()?;
-    if let Some(geometry) = to_room_geometry(Some(&view), area.as_deref()) {
+    if let Some(geometry) = to_room_geometry(Some(&view), area) {
         return Some(RoomSampling::WithScreen(geometry));
     }
-    let area = non_empty(area.as_deref().map(str::trim))?;
-    to_channel_placements(Some(&view), area).map(RoomSampling::PlacementsOnly)
+    to_channel_placements(Some(&view), area?).map(RoomSampling::PlacementsOnly)
 }
 
 #[cfg(test)]
@@ -382,21 +449,50 @@ mod tests {
             "zones": []
         });
 
-        let bare = room_sampling_from_state(&state(room.clone(), "area-1")).expect("placed");
+        let bare = room_sampling_from_state(&state(room.clone(), "area-1"), None).expect("placed");
         assert!(bare.geometry().is_none());
         assert_eq!(bare.hue_placements().len(), 1);
         assert_eq!(bare.hue_placements()[0].channel_id, 4);
         assert_eq!(bare.hue_placements()[0].position_x, 0.5);
         assert_eq!(
-            room_sampling_from_state(&state(room.clone(), "area-2")),
+            room_sampling_from_state(&state(room.clone(), "area-2"), None),
             None,
             "nothing placed in the area"
         );
+        // No area saved any more: the running stream's, and never over a saved one.
+        let on_the_stream =
+            |area: &str| room_sampling_from_state(&state(room.clone(), area), Some("area-1"));
+        assert_eq!(on_the_stream(""), Some(bare.clone()));
+        assert_eq!(on_the_stream("area-2"), None);
 
         room["tvAnchor"] = serde_json::json!({ "x": 1, "y": 0, "width": 1.2, "height": 0.1 });
-        let seen = room_sampling_from_state(&state(room, "area-1")).expect("room-aware");
+        let seen = room_sampling_from_state(&state(room, "area-1"), None).expect("room-aware");
         assert!(seen.geometry().is_some());
         assert_eq!(seen.hue_placements(), bare.hue_placements());
+    }
+
+    #[test]
+    fn a_place_set_aside_waits_for_its_light_under_its_key_alone() {
+        let light = |key: Option<&str>, id: u8, x: f64| serde_json::json!({ "channelIndex": id, "channelId": id, "lightKey": key, "entertainmentAreaId": "area-1", "x": x, "y": 0, "z": 0 });
+        let view = view_of(&serde_json::json!({
+            "hueChannels": [light(Some("right:0"), 0, 0.8), light(None, 1, 0.1)],
+            "hueLightsAside": [light(Some("left:0"), 0, -0.8), light(None, 1, 0.5)],
+            "zones": []
+        }));
+        let placements = to_channel_placements(view.as_ref(), "area-1").unwrap();
+        let named: Vec<_> = placements
+            .iter()
+            .map(|p| (p.light_key.as_deref(), p.channel_id, p.position_x))
+            .collect();
+        assert_eq!(
+            named,
+            [
+                (Some("left:0"), 0, -0.8),
+                (Some("right:0"), 0, 0.8),
+                (None, 1, 0.1)
+            ]
+        );
+        assert!(to_channel_placements(view.as_ref(), "area-2").is_none());
     }
 
     fn start_state(json: Value) -> PersistedShellState {

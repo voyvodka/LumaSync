@@ -4,10 +4,11 @@ import { resolve } from "node:path";
 
 import { act, cleanup, render } from "@testing-library/react";
 import { useMemo, useState } from "react";
-import { type BoxGeometry, type Camera, InstancedMesh, type Material, Mesh, type Object3D, Vector3 } from "three";
+import { Box3, type BoxGeometry, type BufferAttribute, type Camera, InstancedMesh, type Material, Matrix4, Mesh, type Object3D, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { planMetresToHue } from "@/features/room-map/model/hueChannelPosition";
+import { carryGroup } from "@/features/room-map/model/groupMove";
 import { landCarried } from "@/features/room-map/model/carryLanding";
 import { lightHeightMetres } from "@/features/room-map/model/lightSeat";
 import { furnitureObjectId, hueChannelObjectId } from "@/features/room-map/model/objectId";
@@ -1541,9 +1542,9 @@ describe("RoomView3D", () => {
         const p = new Vector3(x - 2.75, height, y - 1.75).project(camera);
         return { x: ((p.x + 1) / 2) * 400, y: ((1 - p.y) / 2) * 400 };
       };
-      const press = (type: string, p: { x: number; y: number }, altKey = false, button = 0) =>
+      const press = (type: string, p: { x: number; y: number }, altKey = false, button = 0, shiftKey = false) =>
         act(() => {
-          canvas.dispatchEvent(new PointerEvent(type, { clientX: p.x, clientY: p.y, button, pointerId: 1, bubbles: true, altKey }));
+          canvas.dispatchEvent(new PointerEvent(type, { clientX: p.x, clientY: p.y, button, pointerId: 1, bubbles: true, altKey, shiftKey }));
         });
       return { onMovePiece, at, press };
     };
@@ -1585,6 +1586,107 @@ describe("RoomView3D", () => {
       press("pointerup", at(3, 2.1, 0.7));
       expect(onMovePiece).toHaveBeenCalledTimes(1);
       expect((onMovePiece.mock.calls[0] as unknown[])[4]).toEqual(riders);
+    });
+
+    describe("that is a strip on a pole", () => {
+      const wound = { stripId: "w", startX: 1.5, startY: 2, endX: 1.5, endY: 2, ledCount: 180, ledsPerMeter: 60, wrap: { diameterMeters: 0.1, turns: 8 } };
+      const room: RoomMapConfig = { ...config, furniture: [], usbStrips: [wound], structures: [{ id: "c", kind: "column", x: 2.75, y: 1.2, width: 0.4, depth: 0.4 }] };
+      const openWound = (config = room) =>
+        open({ config, selectedId: "usb-w" }, (id, x, z) => ({ ...config, ...landCarried(config, id, x + 2.75, z + 1.75, 0, { hueAreaId: null }) }));
+      /** Where the strip's LEDs are drawn on the plan, and its pole. */
+      const seen = () => {
+        const [leds, poles]: [Vector3[][], Box3[]] = [[], []];
+        builds.scene!.updateMatrixWorld(true);
+        builds.scene!.traverse((node) => {
+          for (let up: Object3D | null = node; up; up = up.parent) if (!up.visible && !(up instanceof InstancedMesh)) return;
+          if (node instanceof InstancedMesh) {
+            const at = new Matrix4();
+            leds.push(Array.from({ length: node.count }, (_, i) => (node.getMatrixAt(i, at), new Vector3().setFromMatrixPosition(at.premultiply(node.matrixWorld)))));
+          } else if (node instanceof Mesh && node.geometry.type === "CylinderGeometry") poles.push(new Box3().setFromObject(node));
+        });
+        const box = new Box3().setFromPoints(leds.flat());
+        return { strips: leds.length, x: (box.min.x + box.max.x) / 2 + 2.75, wide: box.max.x - box.min.x, low: box.min.y, poles };
+      };
+
+      it("slides with its pole, and is drawn round a column of the room as soon as it is over it", async () => {
+        const { onMovePiece, at, press } = await openWound();
+        press("pointerdown", at(1.5, 2, 0.8));
+        press("pointermove", at(2.2, 1.6, 0.8), true);
+        expect(seen()).toMatchObject({ strips: 1, x: expect.closeTo(2.2, 2), wide: expect.closeTo(0.1, 1) });
+        expect(seen().poles[0]!.min.x + 2.75).toBeCloseTo(2.15, 2);
+        // With snapping on too: in line with the room's middle, it shows no line to that.
+        press("pointermove", at(2.8, 1.1, 0.8));
+        expect(builds.scene!.getObjectByName("snap-guides")?.visible).toBe(false);
+        // Its own pole is gone, and the tape goes round all of the column's 40 cm.
+        expect(seen()).toMatchObject({ strips: 1, poles: [], x: expect.closeTo(2.75, 2), wide: expect.closeTo(0.4, 1) });
+        press("pointermove", at(2.2, 1.6, 0.8), true);
+        expect(seen()).toMatchObject({ strips: 1, x: expect.closeTo(2.2, 2), wide: expect.closeTo(0.1, 1) });
+        press("pointermove", at(2.8, 1.1, 0.8), true);
+        press("pointerup", at(2.8, 1.1, 0.8), true);
+        expect(onMovePiece).toHaveBeenCalledTimes(1);
+        expect(seen()).toMatchObject({ strips: 1, x: expect.closeTo(2.75, 2) });
+        await act(async () => void (await vi.advanceTimersByTimeAsync(400)));
+        expect(seen()).toMatchObject({ strips: 1, poles: [], x: expect.closeTo(2.75, 2) });
+      });
+
+      // It was held as wide as the column, with no pole, and met the walls by that.
+      it("taken off a column is on the pole it lands on at once, marked, raised and caught at the walls by that", async () => {
+        const round = { ...room, usbStrips: [{ ...wound, startX: 2.75, endX: 2.75, startY: 1.2, endY: 1.2 }] };
+        const { onMovePiece, at, press } = await openWound(round);
+        /** The frame round what is carried: its middle and how wide and high it is. */
+        const frame = () => {
+          const boxes: { wide: number; high: number; top: number }[] = [];
+          builds.scene!.updateMatrixWorld(true);
+          builds.scene!.traverseVisible((node) => {
+            if (node.type !== "LineSegments" || node.renderOrder !== 14) return;
+            const box = new Box3().setFromBufferAttribute((node as Mesh).geometry.getAttribute("position") as BufferAttribute).applyMatrix4(node.matrixWorld);
+            boxes.push({ wide: box.max.x - box.min.x, high: box.max.y - box.min.y, top: box.max.y });
+          });
+          return boxes;
+        };
+        const from = 0.98;
+        press("pointerdown", at(2.75, 1.2, from));
+        press("pointermove", at(1.5, 2, from), true);
+        expect(seen()).toMatchObject({ strips: 1, x: expect.closeTo(1.5, 2), wide: expect.closeTo(0.1, 1) });
+        expect(seen().poles[0]!.min.x + 2.75).toBeCloseTo(1.45, 2);
+        expect(frame()).toEqual([{ wide: expect.closeTo(0.108, 2), high: expect.closeTo(1.65, 1), top: expect.closeTo(1.73, 1) }]);
+        // With snapping on, 3 cm short of the wall its own side goes to: the pole stands at it.
+        press("pointermove", at(0.08, 2, from));
+        expect(seen().poles[0]!.min.x + 2.75).toBeCloseTo(0, 2);
+        press("pointermove", at(1.5, 2, from), true);
+        // Up as far as the ceiling lets the pole's tape, not the column's.
+        press("pointermove", at(1.5, 2, from), false, 0, true);
+        press("pointermove", at(1.5, 2, from + 5), false, 0, true);
+        expect(frame()[0]!.top).toBeCloseTo(2.5, 1);
+        press("pointermove", at(1.5, 2, from), false, 0, true);
+        // The first move without ⇧ takes hold of it anew.
+        press("pointermove", at(1.5, 2, from), true);
+        press("pointermove", at(0.08, 2, from));
+        press("pointerup", at(0.08, 2, from));
+        expect(onMovePiece).toHaveBeenCalledTimes(1);
+        await act(async () => void (await vi.advanceTimersByTimeAsync(400)));
+        expect(seen()).toMatchObject({ strips: 1, wide: expect.closeTo(0.1, 1) });
+        expect(seen().poles[0]!.min.x + 2.75).toBeCloseTo(0, 2);
+      });
+
+      it("keeps its pole on the floor while it is raised, and goes back where it was on Esc", async () => {
+        const { onMovePiece, at, press } = await openWound();
+        const before = seen();
+        const parts = builds.scene!.children.length;
+        press("pointerdown", at(1.5, 2, 0.8));
+        press("pointermove", at(1.5, 2, 1), false, 0, true);
+        press("pointermove", at(1.5, 2, 1.2), false, 0, true);
+        const raised = seen();
+        expect(raised.strips).toBe(1);
+        expect(raised.low).toBeGreaterThan(before.low + 0.15);
+        expect(raised.poles[0]!.min.y).toBeCloseTo(0, 6);
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+        press("pointerup", at(1.5, 2, 1.2), false, 0, true);
+        expect(onMovePiece).not.toHaveBeenCalled();
+        expect(seen()).toEqual(before);
+        // Nothing the carry put in the scene is left there.
+        expect(builds.scene!.children.length).toBe(parts);
+      });
     });
 
     it("asks for its menu on a right-click, and not after a right-drag, which moves the view", async () => {
@@ -1688,6 +1790,246 @@ describe("RoomView3D", () => {
       press("pointerup", at(3.5, 1.8, 0.2));
       expect(builds.count).toBe(1);
       expect(builds.scene).not.toBe(was);
+    });
+  });
+
+  describe("a group", () => {
+    const sofa = { id: "s", type: "sofa" as const, x: 2, y: 1.5, width: 1, height: 0.6 };
+    const chair = { id: "c", type: "chair" as const, x: 0.6, y: 2.4, width: 0.6, height: 0.6 };
+    const config: RoomMapConfig = {
+      ...DEFAULT_ROOM_MAP,
+      dimensions: { widthMeters: 5.7, depthMeters: 3.7, heightMeters: 2.5 },
+      furniture: [sofa, chair],
+      tvAnchor: undefined,
+      hueChannels: [{ channelIndex: 0, x: 0.7, y: 0.7, z: 0 }],
+      structures: [{ id: "p", kind: "picture", x: 1.5, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 }],
+    };
+    const all = new Map([["furniture-s", true], ["furniture-c", true], ["hue-0", true], ["picture-p", true]]);
+    type Props = Partial<React.ComponentProps<typeof RoomView3D>>;
+
+    const open = async (props: Props = {}, room = config) => {
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 600));
+      const onMovePiece = vi.fn<() => boolean>(() => true);
+      const onMoveGroup = vi.fn<(dx: number, dz: number, riders: readonly string[]) => boolean>(() => true);
+      const onPick = vi.fn<(id: string | null, additive?: boolean) => void>();
+      const families = new Map();
+      const strips: LedStrip[] = [];
+      const view = (map: RoomMapConfig, more: Props = {}) => (
+        <RoomView3D label="Room" selectedId="furniture-s" group={all} lampFamilies={families} strips={strips} onPick={onPick} onMovePiece={onMovePiece} onMoveGroup={onMoveGroup} onFail={() => {}} {...props} {...more} config={map} />
+      );
+      const { rerender } = render(view(room));
+      const rest = () => act(async () => void (await vi.advanceTimersByTimeAsync(300)));
+      await rest();
+      const canvas = gl.renderers[0]!.domElement;
+      const camera = gl.orbits[0]!.object as unknown as Camera;
+      const at = (x: number, y: number, height: number) => {
+        camera.updateMatrixWorld();
+        const p = new Vector3(x - 2.85, height, y - 1.85).project(camera);
+        return { x: ((p.x + 1) / 2) * 600, y: ((1 - p.y) / 2) * 600 };
+      };
+      const press = (type: string, p: { x: number; y: number }, shiftKey = false, altKey = true) =>
+        act(() => void canvas.dispatchEvent(new PointerEvent(type, { clientX: p.x, clientY: p.y, button: 0, pointerId: 1, bubbles: true, altKey, shiftKey })));
+      return { onMovePiece, onMoveGroup, onPick, at, press, rest, show: (map: RoomMapConfig, more?: Props) => rerender(view(map, more)) };
+    };
+    const onSofa = [2.5, 1.8, 0.2] as const;
+    const onChair = [0.9, 2.7, 0.3] as const;
+    /** The floor bands round what is picked, by where each stands in the scene. */
+    const bands = () => {
+      const found: number[][] = [];
+      builds.scene!.updateMatrixWorld(true);
+      builds.scene!.traverse((node) => {
+        const mesh = node as Mesh;
+        if (mesh.geometry?.name === "floorBand" && mesh.rotation.x !== 0 && mesh.visible) found.push(mesh.getWorldPosition(new Vector3()).toArray().map((v) => Math.round(v * 100) / 100));
+      });
+      return found.map(([x, , z]) => [x, z]);
+    };
+
+    it("says ⇧ with a click on a piece, and not on the floor", async () => {
+      const { at, press, onPick } = await open({ group: null });
+      for (const type of ["pointerdown", "pointerup"]) press(type, at(...onChair), true);
+      for (const type of ["pointerdown", "pointerup"]) press(type, at(4.5, 3.4, 0), true);
+      expect(onPick.mock.calls).toEqual([["furniture-c", true], [null]]);
+    });
+
+    it("is marked whole, and no more once it is let go", async () => {
+      const { show } = await open();
+      const marks = bands();
+      expect(marks).toContainEqual([-0.35, -0.05]);
+      expect(marks).toContainEqual([-1.95, 0.85]);
+      act(() => show(config, { group: null, selectedId: null }));
+      expect(bands()).toEqual([]);
+    });
+
+    it("is carried by any of it that moves, and lands as one", async () => {
+      const { onMovePiece, onMoveGroup, at, press } = await open();
+      const [from, to] = [at(...onChair), at(onChair[0] + 0.5, onChair[1] + 0.3, onChair[2])];
+      press("pointerdown", from);
+      press("pointermove", to);
+      // The marks go along, the lamp's ahead of the lamp itself.
+      expect(bands()).toContainEqual([0.15, 0.25]);
+      press("pointerup", to);
+      expect(onMovePiece).not.toHaveBeenCalled();
+      const [dx, dz, riders] = onMoveGroup.mock.calls[0]!;
+      expect([dx, dz]).toEqual([expect.closeTo(0.5), expect.closeTo(0.3)]);
+      expect(riders).toEqual(["furniture-s"]);
+    });
+
+    // It stayed hanging where the desk had been, unless the desk itself was what was taken hold of.
+    it("takes along what rides on any of it", async () => {
+      const desk = { id: "d", type: "table" as const, variant: "desk" as const, x: 3.4, y: 0.2, width: 1.4, height: 0.7 };
+      const speaker = { id: "sp", type: "other" as const, variant: "speaker" as const, x: 3.5, y: 0.3, width: 0.17, height: 0.2 };
+      const map: RoomMapConfig = { ...config, furniture: [chair, desk, speaker], tvAnchor: { x: 3.8, y: 0.25, width: 0.6, height: 0.05, screenKind: "monitor" } };
+      const { onMoveGroup, at, press } = await open({ selectedId: "furniture-c", group: new Map([["furniture-d", true], ["furniture-c", true]]) }, map);
+      const to = at(onChair[0] + 0.5, onChair[1] + 0.3, onChair[2]);
+      press("pointerdown", at(...onChair));
+      press("pointermove", to);
+      press("pointerup", to);
+      const [dx, dz, riders] = onMoveGroup.mock.calls[0]!;
+      expect([dx, dz]).toEqual([expect.closeTo(0.5), expect.closeTo(0.3)]);
+      expect([...riders].sort()).toEqual(["furniture-d", "furniture-sp", "tv"]);
+    });
+
+    it("meets no guide where something it carries stood", async () => {
+      const desk = { id: "d", type: "table" as const, variant: "desk" as const, x: 1.7, y: 0.2, width: 1.4, height: 0.7 };
+      const map: RoomMapConfig = { ...config, furniture: [chair, desk], hueChannels: [], tvAnchor: { x: 1.9, y: 0.25, width: 0.6, height: 0.05, screenKind: "monitor" } };
+      const { onMoveGroup, at, press } = await open({ selectedId: "furniture-c", group: new Map([["furniture-d", true], ["furniture-c", true]]) }, map);
+      // Its middle 3 cm short of where the monitor's was.
+      const to = at(onChair[0] + 1.27, onChair[1], onChair[2]);
+      press("pointerdown", at(...onChair), false, false);
+      press("pointermove", to, false, false);
+      press("pointerup", to, false, false);
+      expect(onMoveGroup.mock.calls[0]![0]).toBeCloseTo(1.27);
+    });
+
+    it("stops on the way where the first of it meets a wall, and lands there", async () => {
+      const { onMoveGroup, at, press } = await open();
+      press("pointerdown", at(...onSofa));
+      const past = at(onSofa[0] - 2.4, onSofa[1], onSofa[2]);
+      press("pointermove", past);
+      // The chair, 0.6 m from the left wall, stands against it.
+      expect(bands()).toContainEqual([-2.55, 0.85]);
+      press("pointerup", past);
+      expect(onMoveGroup.mock.calls[0]!.slice(0, 2)).toEqual([expect.closeTo(-0.6), expect.closeTo(0)]);
+    });
+
+    it("is not turned by R nor raised by ⇧ on the way", async () => {
+      const { onMoveGroup, at, press } = await open();
+      press("pointerdown", at(...onSofa));
+      const to = at(onSofa[0] + 0.5, onSofa[1], onSofa[2]);
+      press("pointermove", to, true);
+      const key = new KeyboardEvent("keydown", { key: "r", bubbles: true, cancelable: true });
+      window.dispatchEvent(key);
+      // Kept from the editor too, which would turn the stored piece under the carry.
+      expect(key.defaultPrevented).toBe(true);
+      press("pointerup", to, true);
+      expect(onMoveGroup.mock.calls[0]!.slice(0, 2)).toEqual([expect.closeTo(0.5), expect.closeTo(0)]);
+    });
+
+    it("goes back with Esc, and turns the room under a press on a locked one or on another piece", async () => {
+      const locked = new Map([["furniture-s", true], ["furniture-c", false]]);
+      const { onMoveGroup, at, press } = await open({ group: locked });
+      const before = bands();
+      press("pointerdown", at(...onChair));
+      press("pointermove", at(1.5, 2.7, 0.3));
+      press("pointerup", at(1.5, 2.7, 0.3));
+      expect(onMoveGroup).not.toHaveBeenCalled();
+      press("pointerdown", at(...onSofa));
+      press("pointermove", at(3, 1.8, 0.2));
+      expect(bands()).not.toEqual(before);
+      act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+      expect(bands()).toEqual(before);
+      expect(onMoveGroup).not.toHaveBeenCalled();
+    });
+
+    // Built again only as the steps rest, the group stood still for as long as the key was held.
+    it("steps in place with a held arrow, its marks with it, and is built once the steps rest", async () => {
+      const { show, rest } = await open();
+      builds.count = 0;
+      const step = (n: number): RoomMapConfig => ({ ...config, furniture: config.furniture.map((f) => ({ ...f, x: f.x + n * 0.1 })), hueChannels: [{ ...config.hueChannels[0]!, x: 0.7 + (n * 0.2) / 5.7 }] });
+      for (let n = 1; n <= 5; n++) act(() => show(step(n)));
+      expect(builds.count).toBe(0);
+      expect(bands()).toContainEqual([0.15, -0.05]);
+      expect(bands()).toContainEqual([-1.45, 0.85]);
+      // Picked while they wait, the mark is on the piece as it is drawn.
+      act(() => show(step(5), { selectedId: "furniture-c" }));
+      expect(bands()).toContainEqual([-1.45, 0.85]);
+      await rest();
+      expect(builds.count).toBe(1);
+      expect((builds.last as RoomMapConfig).furniture[0]!.x).toBeCloseTo(2.5);
+      expect(bands()).toContainEqual([0.15, -0.05]);
+    });
+
+    describe("with a strip round a column of the room in it", () => {
+      const wound = { stripId: "w", startX: 3.6, startY: 1.2, endX: 3.6, endY: 1.2, ledCount: 180, ledsPerMeter: 60, wrap: { diameterMeters: 0.1, turns: 8 } };
+      const plant = { id: "f", type: "plant" as const, x: 1.4, y: 1.3, width: 0.45, height: 0.45 };
+      const map: RoomMapConfig = { ...config, furniture: [plant], hueChannels: [], usbStrips: [wound], structures: [{ id: "k", kind: "column", x: 3.6, y: 1.2, width: 0.4, depth: 0.4 }] };
+      const both: Props = { selectedId: "usb-w", group: new Map([["furniture-f", true], ["usb-w", true]]) };
+      const onPlant = [1.6, 1.5, 0.3] as const;
+      /** Each strip as its LEDs are drawn, by its middle and how wide it is, on the plan, and the poles there. */
+      const seen = () => {
+        const [strips, poles]: [number[][], number[]] = [[], []];
+        const box = new Box3();
+        const two = (v: number) => Math.round(v * 100) / 100;
+        builds.scene!.updateMatrixWorld(true);
+        builds.scene!.traverse((node) => {
+          // The LEDs are drawn from close by alone.
+          for (let up: Object3D | null = node; up; up = up.parent) if (!up.visible && !(up instanceof InstancedMesh)) return;
+          if (node instanceof InstancedMesh) {
+            const at = new Matrix4();
+            box.setFromPoints(Array.from({ length: node.count }, (_, i) => (node.getMatrixAt(i, at), new Vector3().setFromMatrixPosition(at.premultiply(node.matrixWorld)))));
+            strips.push([two((box.min.x + box.max.x) / 2 + 2.85), two(box.max.x - box.min.x)]);
+          } else if (node instanceof Mesh && node.geometry.type === "CylinderGeometry" && box.setFromObject(node).max.y > 1.2) poles.push(two((box.min.x + box.max.x) / 2 + 2.85));
+        });
+        return { strips, poles };
+      };
+
+      // It was carried as it was built: a coil 40 cm wide, with nothing in it.
+      it.each<[string, string, readonly [number, number, number]]>([
+        ["the plant", "furniture-f", onPlant],
+        ["the strip itself", "usb-w", [3.6, 1.2, 0.98]],
+      ])("carried by %s it stands on its own pole as soon as it is off the column, and round it again when brought back", async (_, selectedId, from) => {
+        const { onMoveGroup, at, press, show, rest } = await open({ ...both, selectedId }, map);
+        const home = seen();
+        expect(home).toEqual({ strips: [[3.6, 0.4]], poles: [] });
+        const to = (dx: number) => at(from[0] + dx, from[1], from[2]);
+        press("pointerdown", at(...from));
+        press("pointermove", to(0.8));
+        expect(seen()).toEqual({ strips: [[4.4, expect.closeTo(0.11, 1)]], poles: [4.4] });
+        // Its mark is round the pole, and the plant's went with it.
+        expect(bands().map(([x]) => x).sort()).toEqual([-0.43, 1.55].map((x) => expect.closeTo(x, 1)));
+        press("pointermove", to(0.03));
+        expect(seen()).toEqual(home);
+        press("pointermove", to(0.8));
+        const carried = seen();
+        press("pointerup", to(0.8));
+        const by = onMoveGroup.mock.calls[0]!;
+        expect(by.slice(0, 2)).toEqual([expect.closeTo(0.8), expect.closeTo(0)]);
+        // What is built is what was carried.
+        const landed = { ...map, ...carryGroup(map, new Set(["furniture-f", "usb-w"]), null, by[0], by[1]) };
+        act(() => show(landed));
+        await rest();
+        expect(seen()).toEqual(carried);
+      });
+
+      it("goes back on the column with Esc, and nothing of the carry is left", async () => {
+        const { onMoveGroup, at, press } = await open(both, map);
+        const [home, marks, parts] = [seen(), bands(), builds.scene!.children.length];
+        press("pointerdown", at(...onPlant));
+        press("pointermove", at(onPlant[0] + 0.8, onPlant[1], onPlant[2]));
+        act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+        expect([seen(), bands(), builds.scene!.children.length]).toEqual([home, marks, parts]);
+        expect(onMoveGroup).not.toHaveBeenCalled();
+      });
+
+      it("is drawn round a column it is carried over from its own pole", async () => {
+        const free = { ...map, usbStrips: [{ ...wound, startX: 2.6, endX: 2.6 }] };
+        const { at, press } = await open(both, free);
+        press("pointerdown", at(...onPlant));
+        press("pointermove", at(onPlant[0] + 0.4, onPlant[1], onPlant[2]));
+        expect(seen()).toMatchObject({ strips: [[3, expect.closeTo(0.11, 1)]], poles: [3] });
+        press("pointermove", at(onPlant[0] + 0.95, onPlant[1], onPlant[2]));
+        expect(seen()).toEqual({ strips: [[3.6, 0.4]], poles: [] });
+      });
     });
   });
 

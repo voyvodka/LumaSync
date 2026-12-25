@@ -53,6 +53,8 @@ mod autostart;
 // Lights off while the user is away, and back when they return.
 mod away;
 mod build_identity;
+// The list of lights. The drivers are the crate of the same name, `::lights`.
+mod lights;
 mod startup_timing;
 
 // Single source for every Tauri event name — see its module doc.
@@ -79,6 +81,7 @@ mod network;
 #[cfg(test)]
 mod ipc_tests;
 
+use self::lights::{blink_light, forget_light, get_lights, retry_light, update_light, LightsState};
 use commands::device_connection::{
     connect_serial_port, list_serial_ports, run_serial_health_check, SerialPortAccess,
 };
@@ -107,14 +110,14 @@ use commands::overlay_window::{
     close_display_overlay, open_display_overlay, update_display_overlay_preview, OverlayState,
 };
 use commands::platform::open_log_dir;
+use commands::preview::bar::{expand_preview_bar, fit_preview_bar};
 use commands::preview::feed::subscribe_twin_frames;
 use commands::preview::scene::{
     set_preview_scene_black_borders, set_preview_scene_brightness, start_preview_scene,
     stop_preview_scene,
 };
 use commands::preview::session::{
-    close_preview, get_preview_session, open_preview, set_preview_popup_hidden,
-    set_preview_twin_hidden, PreviewSessionState,
+    close_preview, get_preview_session, hold_preview, open_preview, PreviewSessionState,
 };
 use commands::room_map::save_load::{copy_background_image, update_hue_channel_positions};
 use commands::runtime_telemetry::{
@@ -167,11 +170,9 @@ pub(crate) fn show_and_focus_settings<R: Runtime>(app: &AppHandle<R>) {
 /// and no taskbar button to close it with. The tray belongs to the shell and
 /// cannot be covered, which makes it the one surface still reachable.
 ///
-/// Deliberately backend-only. Opening the preview goes through the webview, but
-/// a wedge is the worst moment to depend on a round trip through it — so this
-/// closes the windows directly and shows the main
-/// window unconditionally, rather than leaving it to `end_session`, which
-/// brings it back only when the session is what hid it.
+/// Deliberately backend-only: a wedge is the worst moment to depend on a round
+/// trip through a webview, so this closes the windows directly and shows the
+/// main window.
 pub(crate) fn close_all_overlays<R: Runtime>(app: &AppHandle<R>) {
     match commands::preview::end_session(app) {
         Ok(result) if result.status.details.is_some() => {
@@ -205,6 +206,7 @@ fn register_runtime_health_emitter<R: Runtime>(app: &AppHandle<R>) {
         ) {
             log::warn!("[runtime-health] emit failed: {error}");
         }
+        crate::lights::note_changed(&app);
     }));
 }
 
@@ -525,6 +527,8 @@ pub fn run() {
                 }
             }
 
+            // Before whatever says that a light changed.
+            app.manage(LightsState::default());
             app.manage(LocalOutputRegistry::default());
             app.manage(SerialPortAccess::default());
             app.manage(OverlayState::default());
@@ -645,6 +649,9 @@ pub fn run() {
                     // minimise or restore resizes (Windows) and a window
                     // coming or going moves focus, so either re-reads it.
                     tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(_) => {
+                        if matches!(event, tauri::WindowEvent::Focused(_)) {
+                            commands::preview::bar::follow_front(window.app_handle());
+                        }
                         #[cfg(all(target_os = "macos", debug_assertions))]
                         if matches!(event, tauri::WindowEvent::Focused(true)) {
                             macos_window::hand_focus_back_after_launch();
@@ -656,10 +663,18 @@ pub fn run() {
                 return;
             }
             // The popup's close or a twin lost with its display ends the session,
-            // so the other window is not stranded and the main window returns.
+            // so the other window is not stranded.
             if commands::preview::is_preview_window(label) {
-                if let tauri::WindowEvent::Destroyed = event {
-                    commands::preview::on_session_window_destroyed(window.app_handle(), label);
+                let app = window.app_handle();
+                match event {
+                    tauri::WindowEvent::Destroyed => {
+                        commands::preview::on_session_window_destroyed(app, label);
+                    }
+                    tauri::WindowEvent::Focused(_) => commands::preview::bar::follow_front(app),
+                    tauri::WindowEvent::Moved(at) => {
+                        commands::preview::bar::note_moved(app, label, (at.x, at.y));
+                    }
+                    _ => {}
                 }
             }
         })
@@ -702,8 +717,9 @@ pub fn run() {
             open_preview,
             close_preview,
             get_preview_session,
-            set_preview_popup_hidden,
-            set_preview_twin_hidden,
+            hold_preview,
+            fit_preview_bar,
+            expand_preview_bar,
             subscribe_twin_frames,
             start_preview_scene,
             stop_preview_scene,
@@ -731,6 +747,11 @@ pub fn run() {
             forget_wled_device,
             get_local_outputs,
             disconnect_serial_port,
+            get_lights,
+            update_light,
+            blink_light,
+            retry_light,
+            forget_light,
         ])
         .build(context)
         .expect("error while building tauri application");

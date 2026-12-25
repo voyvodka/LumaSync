@@ -89,38 +89,6 @@ fn a_patch_merges_removes_and_announces_itself() {
 }
 
 #[test]
-fn the_popup_and_the_main_window_patch_different_keys_and_both_survive() {
-    let app = app();
-    let main = main_webview(&app);
-    let popup = window(
-        &app,
-        &format!(
-            "{}0",
-            crate::commands::preview::LED_CONTROL_POPUP_LABEL_PREFIX
-        ),
-    );
-
-    invoke(
-        &main,
-        "patch_shell_state",
-        json!({ "patch": { "set": { "lastSection": "devices" } } }),
-    )
-    .unwrap();
-    invoke(
-        &popup,
-        "patch_shell_state",
-        json!({ "patch": { "set": { "ledPreviewPopupCenterX": 640 } } }),
-    )
-    .expect("the popup persists its own position");
-
-    let snapshot = invoke(&popup, "get_shell_state", json!({})).unwrap();
-    assert_eq!(
-        snapshot["state"],
-        json!({ "lastSection": "devices", "ledPreviewPopupCenterX": 640 })
-    );
-}
-
-#[test]
 fn a_stale_replace_is_refused_and_writes_nothing() {
     let app = app();
     let main = main_webview(&app);
@@ -206,9 +174,10 @@ fn a_stuck_write_does_not_hold_its_async_worker() {
 }
 
 /// The ACL, not the handler, is what stops these: the twin reads settings and
-/// never writes them, and only the main window runs the migration write-back.
+/// never writes them, the bar's place is Rust's to save, and only the main window
+/// writes or runs the migration write-back.
 #[test]
-fn the_overlays_cannot_write_and_the_popup_cannot_replace() {
+fn no_preview_window_writes_the_settings() {
     let app = app();
     let twin = window(&app, "led-twin-overlay-0");
     let calibration = window(&app, "calibration-overlay-00000000000000ff-0");
@@ -221,7 +190,8 @@ fn the_overlays_cannot_write_and_the_popup_cannot_replace() {
     );
 
     invoke(&twin, "get_shell_state", json!({})).expect("the twin reads its layout");
-    for webview in [&twin, &calibration] {
+    invoke(&popup, "get_shell_state", json!({})).expect("the bar reads its language");
+    for webview in [&twin, &calibration, &popup] {
         assert!(invoke(
             webview,
             "patch_shell_state",

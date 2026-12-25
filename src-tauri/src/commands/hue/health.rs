@@ -190,12 +190,14 @@ pub(crate) trait HealthSink: Send + Sync {
 
 impl<R: Runtime> HealthSink for AppHandle<R> {
     fn emit_health(&self, snapshot: &HueHealthSnapshot) {
+        crate::commands::preview::lights::outputs_changed(self);
         if let Err(error) = self.emit(HUE_HEALTH_CHANGED_EVENT, snapshot) {
             warn!(
                 "[hue-health] could not announce revision {}: {error}",
                 snapshot.revision
             );
         }
+        crate::lights::note_hue_health(self, snapshot);
     }
 }
 

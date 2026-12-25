@@ -107,7 +107,7 @@ const settings: Catalogue<typeof enSettings> = {
   },
   uiZoom: {
     label: "Arayüz boyutu",
-    hint: "Ana pencereyi ve kontrol penceresini ölçekler. Kompakt pencere onunla büyür; tam pencere yalnızca fazla küçük kalırsa. ⌘/Ctrl ile + − 0 da değiştirir.",
+    hint: "Ana pencereyi ve test resimleri çubuğunu ölçekler. Kompakt pencere onunla büyür; tam pencere yalnızca fazla küçük kalırsa. ⌘/Ctrl ile + − 0 da değiştirir.",
     p90: "%90",
     p100: "%100",
     p110: "%110",

@@ -18,10 +18,11 @@
  * which is the documented and unavoidable half.
  *
  * The preview session is tracked rather than answered with a constant, so
- * open → hide → close reads back what the caller did.
+ * open → picture → close reads back what the caller did.
  */
 
 import { DISPLAY_OVERLAY_COMMANDS, DISPLAY_OVERLAY_STATUS } from "../../src/shared/contracts/display";
+import type { HueRuntimeTarget } from "../../src/shared/contracts/hue";
 import {
   NOTIFICATION_RESULT_CODES,
   PLATFORM_COMMANDS,
@@ -29,20 +30,86 @@ import {
 } from "../../src/shared/contracts/platform";
 import { PREVIEW_COMMANDS, PREVIEW_EVENTS, PREVIEW_STATUS } from "../../src/shared/contracts/preview";
 import type {
+  PreviewBar,
+  PreviewLight,
+  PreviewLights,
   PreviewSession,
   PreviewSessionResult,
   PreviewSessionStatusCode,
 } from "../../src/shared/contracts/preview";
 import { SHELL_COMMANDS } from "../../src/shared/contracts/shell";
+import { primaryStripOf } from "../../src/features/strips/model/stripSelectors";
 import { displaySnapshot } from "../displays";
 import { attachTwinChannel, emitMockEvent, mockTwinLayout } from "../events";
-import { getWorld } from "../state";
+import { getWorld, mutate } from "../state";
 import type { TypedHandlers } from "./types";
 
 let session: PreviewSession = { state: "closed" };
 
+/** A test has the lights until a picture starts; the lighting says how it ends. */
+let makeWay = (): void => {};
+export function onSceneStart(ends: () => void): void {
+  makeWay = ends;
+}
+
+/** The lights hear of it too: a picture lights them over any mode. */
+function announce(): void {
+  void emitMockEvent(PREVIEW_EVENTS.SESSION, session);
+  mutate(() => {});
+}
+
+const USUAL_BAR: PreviewBar = { open: true, opensUp: false, side: "center", narrow: false };
+let bar = USUAL_BAR;
+
 export function resetPreviewSession(): void {
   session = { state: "closed" };
+  bar = USUAL_BAR;
+}
+
+/** What Rust makes of the window in front, the screen and a drag: there is none of them in a tab. */
+export function setMockPreviewBar(next: Partial<PreviewBar>): void {
+  bar = { ...bar, ...next };
+  if (session.state === "closed") return;
+  session = { ...session, bar: { ...bar, open: bar.open || session.state === "scene" } };
+  void emitMockEvent(PREVIEW_EVENTS.SESSION, session);
+}
+
+export function getMockPreviewBar(): PreviewBar {
+  return bar;
+}
+
+/** A stop, and whatever takes the lights from a picture: a mode, an output, a test. */
+export function endScene(): void {
+  if (session.state !== "scene") return;
+  const { displayId, ledsHeldForCapture } = session;
+  session = { state: "live", displayId, bar, ledsHeldForCapture, lights: previewLights(), sceneStarting: false };
+  announce();
+}
+
+/** As `preview/lights.rs` tells them. */
+function previewLights(): PreviewLights {
+  const { hue, lighting, serial, shellState, wled } = getWorld();
+  const runs = session.state === "scene" || lighting.mode.kind !== "off";
+  const chosen = shellState.lastOutputTargets ?? [];
+  const wanted = (target: "usb" | "hue") => chosen.length === 0 || chosen.includes(target);
+  const strip = primaryStripOf(shellState);
+  const connected = serial.connectedPort !== null || wled.connectedHost !== null;
+  const lit = (): PreviewLight => (runs ? "lit" : "ready");
+  return {
+    strip: !strip ? "notSetUp" : !wanted("usb") ? "off" : !connected ? "notConnected" : !strip.layout ? "noLeds" : lit(),
+    hue: !shellState.lastHueBridge ? "notSetUp" : !wanted("hue") ? "off" : !hue.reachable ? "notConnected" : lit(),
+  };
+}
+
+export const isScenePlaying = (): boolean => session.state === "scene";
+
+/** What a playing picture lights, whatever the mode under it does; `null` with none. */
+export function sceneTargets(): HueRuntimeTarget[] | null {
+  if (session.state !== "scene") return null;
+  const { activeStreamerElsewhere, credentialValid } = getWorld().hue;
+  const { strip, hue } = previewLights();
+  const onHue = hue === "lit" && credentialValid && !activeStreamerElsewhere;
+  return [...(strip === "lit" ? (["usb"] as const) : []), ...(onHue ? (["hue"] as const) : [])];
 }
 
 const sessionResult = (code: PreviewSessionStatusCode, message: string): PreviewSessionResult => ({
@@ -69,22 +136,23 @@ function notificationResult(): NotificationResult {
 export const windowlessHandlers = {
   [PREVIEW_COMMANDS.OPEN_PREVIEW]: () => {
     if (session.state !== "closed") {
-      session = { ...session, popupHidden: false };
-      void emitMockEvent(PREVIEW_EVENTS.SESSION, session);
       return sessionResult(PREVIEW_STATUS.ALREADY_OPEN, "The preview is already open.");
     }
     session = {
       state: "live",
       displayId: previewDisplayId(),
-      popupHidden: false,
-      twinHidden: false,
-      twinHeldForCapture: false,
+      bar,
+      ledsHeldForCapture: false,
+      lights: previewLights(),
+      sceneStarting: false,
     };
+    void emitMockEvent(PREVIEW_EVENTS.SESSION, session);
     return sessionResult(PREVIEW_STATUS.OPENED, "Preview opened (no window in a browser tab)");
   },
   [PREVIEW_COMMANDS.CLOSE_PREVIEW]: () => {
     if (session.state === "closed") return sessionResult(PREVIEW_STATUS.NOT_OPEN, "No preview is open.");
     session = { state: "closed" };
+    announce();
     return sessionResult(PREVIEW_STATUS.CLOSED, "Preview closed.");
   },
   /** Real, not plausible: the DevPanel's frame stream feeds this channel. */
@@ -98,29 +166,29 @@ export const windowlessHandlers = {
       status: { code: PREVIEW_STATUS.TWIN_SUBSCRIBED, message: "Twin frames subscribed.", details: null },
     };
   },
-  [PREVIEW_COMMANDS.SET_POPUP_HIDDEN]: ({ payload }) => {
-    if (session.state === "closed") return sessionResult(PREVIEW_STATUS.NOT_OPEN, "No preview is open.");
-    session = { ...session, popupHidden: payload.hidden };
-    void emitMockEvent(PREVIEW_EVENTS.SESSION, session);
-    return sessionResult(PREVIEW_STATUS.POPUP_UPDATED, "Preview controls updated.");
-  },
   [PREVIEW_COMMANDS.GET_SESSION]: () => session,
-  [PREVIEW_COMMANDS.SET_TWIN_HIDDEN]: ({ payload }) => {
+  /** The tab keeps its size. */
+  [PREVIEW_COMMANDS.FIT_BAR]: () => null,
+  [PREVIEW_COMMANDS.EXPAND_BAR]: () => {
+    setMockPreviewBar({ open: true });
+    return null;
+  },
+  [PREVIEW_COMMANDS.HOLD_PREVIEW]: ({ payload }) => {
     if (session.state === "closed") return sessionResult(PREVIEW_STATUS.NOT_OPEN, "No preview is open.");
-    session = { ...session, twinHidden: payload.hidden };
-    void emitMockEvent(PREVIEW_EVENTS.SESSION, session);
-    return sessionResult(PREVIEW_STATUS.TWIN_UPDATED, "LED twin updated.");
+    if (payload.held && session.state === "scene") endScene();
+    return sessionResult(PREVIEW_STATUS.HOLD_UPDATED, "The preview steps aside for LED Setup, or is back.");
   },
   /** No scene window and no capture: the session says a scene plays, which is what the popup reads. */
   [PREVIEW_COMMANDS.START_SCENE]: ({ payload }) => {
     if (session.state === "closed") return sessionResult(PREVIEW_STATUS.NOT_OPEN, "No preview is open.");
-    const { displayId, popupHidden, twinHidden, twinHeldForCapture } = session;
+    const { displayId, ledsHeldForCapture } = session;
+    makeWay();
     session = {
       state: "scene",
       displayId,
-      popupHidden,
-      twinHidden,
-      twinHeldForCapture,
+      bar: { ...bar, open: true },
+      ledsHeldForCapture,
+      lights: previewLights(),
       scene: payload.kind,
       sceneBrightness: session.state === "scene" ? session.sceneBrightness : 0.8,
       // As Rust: the switch carries from one scene to the next, but not out of the latency
@@ -130,7 +198,7 @@ export const windowlessHandlers = {
           ? session.sceneBlackBorders
           : false,
     };
-    void emitMockEvent(PREVIEW_EVENTS.SESSION, session);
+    announce();
     // No capture to measure in a tab: a plausible answer, so the row can be seen. Later than the
     // session event, which is what makes the popup listen for it.
     if (payload.kind === "latency") {
@@ -143,9 +211,7 @@ export const windowlessHandlers = {
   [PREVIEW_COMMANDS.STOP_SCENE]: () => {
     if (session.state === "closed") return sessionResult(PREVIEW_STATUS.NOT_OPEN, "No preview is open.");
     if (session.state !== "scene") return sessionResult(PREVIEW_STATUS.SCENE_NOT_RUNNING, "No scene plays.");
-    const { displayId, popupHidden, twinHidden, twinHeldForCapture } = session;
-    session = { state: "live", displayId, popupHidden, twinHidden, twinHeldForCapture };
-    void emitMockEvent(PREVIEW_EVENTS.SESSION, session);
+    endScene();
     return sessionResult(PREVIEW_STATUS.SCENE_STOPPED, "Scene stopped.");
   },
   [PREVIEW_COMMANDS.SET_SCENE_BRIGHTNESS]: ({ payload }) => {

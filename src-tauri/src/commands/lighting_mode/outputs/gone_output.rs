@@ -5,7 +5,6 @@
 use super::super::led_test_pattern::stop_led_test_pattern_blocking;
 use super::super::preview_scene::stop_scene_lighting;
 use super::super::transition::run_mode_transition;
-use super::super::usb_output::UsbOutputPlan;
 use super::*;
 
 /// Ends the test or scene that writes to an output the registry no longer holds, as its own stop
@@ -65,14 +64,21 @@ pub(crate) async fn end_borrowed_while_away<R: Runtime>(app: &AppHandle<R>) -> R
     // the test had started or not.
     let ticket = state.outputs.latest_ticket.load(Ordering::SeqCst);
     let mut outcome = ApplyOutputsOutcome::default();
-    lease_release(app, ticket, hue_driver_for(app).as_ref(), &mut outcome).await
+    lease_release(
+        app,
+        ticket,
+        hue_driver_for(app).as_ref(),
+        &mut outcome,
+        Returned::Everyone,
+    )
+    .await
 }
 
 /// Runs in the turn at the lights.
 fn end_borrowed<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
-    if app.state::<LightingRuntimeState>().scene_active() {
+    if let Some(scene) = app.state::<LightingRuntimeState>().lit_scene() {
         stop_scene_lighting(app)?;
-        crate::commands::preview::scene_superseded(app);
+        crate::commands::preview::scene_superseded(app, scene);
     } else {
         stop_led_test_pattern_blocking(app)?;
     }
@@ -99,17 +105,10 @@ fn borrowed_on_gone_output<R: Runtime>(app: &AppHandle<R>) -> Result<bool, Strin
         .connected_outputs_checked()?;
     let state = app.state::<LightingRuntimeState>();
     let owner = state.lock_owner_recovered();
-    let gone = owner
-        .strips
-        .running()
-        .any(|strip| !connected.iter().any(|left| same_output(left, &strip.plan)));
+    let gone = owner.strips.running().any(|strip| {
+        !connected
+            .iter()
+            .any(|left| left.is_same_output(&strip.plan))
+    });
     Ok(gone)
-}
-
-/// The LED count and protocol of a WLED device can change under a run; its address is what it is.
-fn same_output(left: &UsbOutputPlan, written: &UsbOutputPlan) -> bool {
-    match (left, written) {
-        (UsbOutputPlan::Wled(left), UsbOutputPlan::Wled(written)) => left.ip == written.ip,
-        _ => left == written,
-    }
 }

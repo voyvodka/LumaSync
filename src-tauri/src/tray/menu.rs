@@ -126,6 +126,8 @@ pub(super) struct MenuView {
     pub(super) lines: BTreeMap<Slot, Line>,
     /// What `Slot::Power` says it does.
     pub(super) power: Power,
+    /// `Slot::ShowPreview` is ticked, so a press turns the preview off.
+    pub(super) preview: bool,
     /// Over the icon, on Windows and macOS. Its first line; what is wrong with a light would be a second.
     pub(super) tooltip: String,
     /// The id of the scene on each `Slot::Scene`.
@@ -143,6 +145,23 @@ pub struct TrayScene {
     pub smoothing: Option<LightingSmoothingPreset>,
 }
 
+/// A test picture of the preview: it has the lights in the running mode's place, and is no mode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Picture {
+    #[default]
+    None,
+    /// Pressed, with the mode still on the lights: its Hue stream can take seconds.
+    Coming,
+    Plays,
+}
+
+/// What the menu says of the preview session.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct TrayPreview {
+    pub(crate) on: bool,
+    pub(crate) picture: Picture,
+}
+
 /// Everything a line is written from.
 #[derive(Clone, Debug)]
 pub(super) struct TrayFacts {
@@ -152,7 +171,7 @@ pub(super) struct TrayFacts {
     /// The lit modes the main window's own buttons have disabled.
     pub(super) locked: Vec<LightingModeKind>,
     pub(super) scenes: Vec<TrayScene>,
-    /// What runs: the kind, its payload and a scene's own level.
+    /// What runs, or what a picture interrupted: the kind, its payload and a scene's own level.
     pub(super) running: LightingModeConfig,
     pub(super) phase: LightingPhase,
     /// The user's.
@@ -163,17 +182,21 @@ pub(super) struct TrayFacts {
     pub(super) solid: SolidColorPayload,
     pub(super) effect: EffectPayload,
     pub(super) last_lit: LightingModeKind,
+    pub(super) preview: TrayPreview,
+    /// There is a light to show on the screen.
+    pub(super) preview_available: bool,
 }
 
 impl TrayFacts {
-    /// Off is offered as soon as something runs or starts: a start can wait many seconds on the Hue
-    /// bridge, and Off is what ends it.
+    /// Off is offered as soon as something runs or starts, a picture included: a start can wait many
+    /// seconds on the Hue bridge, and Off is what ends it.
     fn power(&self) -> Power {
         let starting = matches!(
             self.phase,
             LightingPhase::StartingHue | LightingPhase::Applying
         );
-        if self.running.kind != LightingModeKind::Off || starting {
+        let pictured = self.preview.picture != Picture::None;
+        if self.running.kind != LightingModeKind::Off || starting || pictured {
             Power::Off
         } else {
             Power::On
@@ -208,7 +231,7 @@ impl TrayFacts {
         }
     }
 
-    /// The place in the list of the scene that runs, as the windows mark it.
+    /// The place in the list of the scene that runs, or that a picture interrupted.
     pub(super) fn active_scene(&self) -> Option<usize> {
         let scenes = self
             .scenes
@@ -250,7 +273,13 @@ impl TrayFacts {
                 Line::plain(&fill(&texts.brightness, "percent", &percent.to_string()))
                     .enabled(self.running.kind != LightingModeKind::Off),
             ),
-            (Slot::ShowPreview, Line::plain(&texts.show_led_preview)),
+            (
+                Slot::ShowPreview,
+                // On, it can always be turned off, whatever became of the lights.
+                Line::plain(&texts.show_led_preview)
+                    .enabled(self.preview.on || self.preview_available)
+                    .ticked(self.preview.on),
+            ),
             (Slot::CloseOverlays, Line::plain(&texts.close_overlays)),
             (Slot::Quit, Line::plain(&texts.quit)),
         ]);
@@ -288,6 +317,7 @@ impl TrayFacts {
             lines,
             power,
             tooltip: self.tooltip(percent),
+            preview: self.preview.on,
             scenes: self.scenes.iter().map(|scene| scene.id.clone()).collect(),
         }
     }

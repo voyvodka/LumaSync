@@ -1,6 +1,6 @@
 // SceneApp — root of the `led-preview-scene` window: the test scene the
-// session names, full screen under the twin and the popup, for Ambilight to
-// capture. Black until the session names a scene, which it does only once the
+// session names, full screen under the twin and the bar, for Ambilight to
+// capture. A press on it ends it (`sceneWayOut.ts`). Black until the session names a scene, which it does only once the
 // capture can see this window.
 
 import { useEffect, useRef } from "react";

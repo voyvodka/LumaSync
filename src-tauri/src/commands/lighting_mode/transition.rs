@@ -18,6 +18,7 @@ use super::effects::EffectDraw;
 use super::hydrate::{hydrate_mode_payload, stamp_stand_in};
 use super::latency::LatencySink;
 use super::live::{retune_ambilight_live, AmbilightLiveSettings, RoomGeometryLive};
+use super::outputs::power_off_left_wled_blocking;
 use super::pacing::{capture_interval_for, StripRate};
 use super::preview::{build_preview_emit_context, build_twin_sink, TwinFrameSink, TwinGate};
 use super::runtime::{AmbilightCaptureRequest, LightingRuntimeOwner, LightingRuntimeState};
@@ -32,7 +33,7 @@ use crate::commands::displays::aim_capture;
 use crate::commands::hue::frame::HueSolidColor;
 use crate::commands::hue::state_store::{HueOutputLive, HueSolidHold, HUE_OUTPUT_CONTEXT_MISSING};
 use crate::commands::led_output::apply_color_correction_rgb;
-use crate::commands::local_outputs::LocalOutputRegistry;
+use crate::commands::local_outputs::{LocalOutputRegistry, NotStarted};
 use crate::commands::preview::PreviewSessionState;
 use crate::commands::runtime_telemetry::{
     watch_capture, RuntimeTelemetryState, SharedRuntimeTelemetry,
@@ -66,8 +67,8 @@ fn push_trace(trace: &mut Option<&mut Vec<&'static str>>, step: &'static str) {
 }
 
 /// The strips an Ambilight run drives beside the mode's own, from the set the apply planned with:
-/// Ambilight on a serial strip only, and never for a test pattern, a preview scene or a latency
-/// run (`borrowed`), which are the mode's strip's alone. An effect is drawn on every strip it is given
+/// Ambilight on a serial strip only, and never for a preview scene, a latency run or a test pattern
+/// that names no strips (`borrowed`), which are the mode's strip's alone. An effect is drawn on every strip it is given
 /// and is given the mode's alone until Solid goes to all of them too, and a WLED device beside another
 /// is left for when it can be switched off.
 fn planned_extras(
@@ -77,7 +78,7 @@ fn planned_extras(
     borrowed: bool,
 ) -> Vec<ActiveStrip> {
     let fans_out = next.kind == LightingModeKind::Ambilight
-        && !borrowed
+        && (!borrowed || strips.named)
         && matches!(plan, Some(UsbOutputPlan::Serial(_)));
     if !fans_out {
         return Vec::new();
@@ -110,7 +111,7 @@ pub(super) fn drives_strips_of(owner: &LightingRuntimeOwner, strips: &StripSet) 
     let Some(running) = owner.strips.mode_plan() else {
         return true;
     };
-    let borrowed = owner.preview.active_test_pattern.is_some() || owner.preview.scene.is_some();
+    let borrowed = owner.preview.has_the_lights();
     strips.primary() == Some(running)
         && planned_extras(strips, &owner.active_mode, Some(running), borrowed)
             .iter()
@@ -475,6 +476,7 @@ fn apply_mode_change_inner(
     let next_usb_plan = usb_plan.clone().filter(|_| needs_usb);
     // The strips the next run would drive beside the mode's; a retune keeps the running worker
     // only when they are the ones it was asked for, in the same order.
+    let named_test = is_test && strips.named;
     let borrowed = is_test || preview_scene || latency_sink.is_some();
     let next_extras = planned_extras(&strips, &normalized_next, next_usb_plan.as_ref(), borrowed);
     let worker_kind = matches!(
@@ -843,23 +845,30 @@ fn apply_mode_change_inner(
                     owner.preview.latency_worker = latency_sink.is_some();
                     // What runs is what started: a strip beside the mode's that would not open is
                     // recorded as asked for, and its port is not held.
-                    let started = owner.worker.as_ref().map(|worker| &worker.started);
+                    let left_out = owner.worker.as_ref().map(|worker| &worker.left_out);
                     let beside: Vec<Beside> = next_extras
                         .into_iter()
                         .enumerate()
-                        .map(|(index, strip)| Beside {
-                            strip,
-                            started: started.is_some_and(|places| places.contains(&(index + 1))),
+                        .map(|(index, strip)| {
+                            let refused = left_out
+                                .and_then(|out| out.iter().find(|(place, _)| *place == index + 1));
+                            Beside {
+                                strip,
+                                refusal: refused.map(|(_, reason)| reason.clone()),
+                            }
                         })
                         .collect();
                     if let Some(UsbOutputPlan::Serial(port)) = &usb_plan_for_worker {
                         let mut ports = vec![port.clone()];
-                        ports.extend(beside.iter().filter(|beside| beside.started).filter_map(
-                            |beside| match &beside.strip.plan {
-                                UsbOutputPlan::Serial(port) => Some(port.clone()),
-                                UsbOutputPlan::Wled(_) => None,
-                            },
-                        ));
+                        ports.extend(
+                            beside
+                                .iter()
+                                .filter(|beside| beside.refusal.is_none())
+                                .filter_map(|beside| match &beside.strip.plan {
+                                    UsbOutputPlan::Serial(port) => Some(port.clone()),
+                                    UsbOutputPlan::Wled(_) => None,
+                                }),
+                        );
                         let alone_by_kind = owner.active_mode.kind == LightingModeKind::Effect
                             || owner.preview.active_test_pattern.is_some()
                             || owner.preview.scene_worker
@@ -869,6 +878,9 @@ fn apply_mode_change_inner(
                         } else {
                             owner.strips.release_others(&owner.output_bridge, &ports);
                         }
+                    } else if named_test {
+                        // On a WLED device or on the screen alone: the strips are not its lights.
+                        owner.strips.hold_others(&owner.output_bridge, &[]);
                     }
                     let mode_strip = usb_plan_for_worker
                         .map(|plan| ActiveStrip::of_mode(plan, &owner.active_mode));
@@ -970,10 +982,11 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
 
     // The user's choice ends the scene and is not undone, so its worker is a
     // plain one.
-    let superseded_scene = owner.preview.scene.take().is_some();
-    if superseded_scene {
-        owner.preview.session_prior = None;
-    }
+    let borrowed = owner.preview.has_the_lights();
+    let ended = owner.active_mode.clone();
+    let scene = owner.preview.scene;
+    let interrupted = owner.preview.session_prior.take();
+    let mut superseded_scene = owner.preview.end_scene();
     let result = apply_mode_change(
         &mut owner,
         ApplyRequest {
@@ -998,12 +1011,24 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
     if owner.preview.active_test_pattern.is_none() {
         owner.preview.test_prior = None;
     }
+    // Refused before what ran was stopped, the choice leaves the scene too: its worker lights on, and
+    // without its marker nothing would end it.
+    if superseded_scene.is_some() && owner.preview.scene_worker {
+        owner.preview.scene = scene;
+        owner.preview.session_prior = interrupted;
+        superseded_scene = None;
+    }
+    let gave_way = borrowed && !owner.preview.has_the_lights();
     // Release the runtime lock before broadcasting so a re-entrant
     // listener cannot deadlock on it.
     drop(owner);
     note_applied_mode(app, &result.mode);
-    if superseded_scene {
-        crate::commands::preview::scene_superseded(app);
+    if let Some(scene) = superseded_scene {
+        crate::commands::preview::scene_superseded(app, scene);
+    }
+    if gave_way {
+        // A strip the choice does not drive is not to stay on the test's or the scene's last frame.
+        switch_off_left_strips(app, &ended);
     }
     info!(
         "[set_lighting_mode] completed in {}ms",
@@ -1021,32 +1046,64 @@ pub(crate) async fn stop_lighting<R: Runtime>(
     run_mode_transition(app, |app| stop_lighting_blocking(app)).await
 }
 
-/// Force the lighting mode to `Off`, stopping any running worker. Used by the
-/// lighting transaction and on the app shutdown path. The shutdown path calls it directly, outside the
+/// Force the lighting mode to `Off`, stopping any running worker, for the app
+/// shutdown path. It calls it directly, outside the
 /// transition queue: quit must never wait behind a queued mode change, and
 /// the runtime lock still serialises it against the one in flight.
 pub fn stop_lighting_blocking<R: Runtime>(
     app: &AppHandle<R>,
 ) -> Result<LightingModeCommandResult, String> {
+    let ended = end_lighting_blocking(app, false)?;
+    if let Some(wled) = ended.wled {
+        power_off_left_wled_blocking(app, wled.ip);
+    }
+    Ok(ended.result)
+}
+
+/// What `end_lighting_blocking` came to.
+pub(crate) struct EndedLighting {
+    pub(crate) result: LightingModeCommandResult,
+    /// Painted black and still to be switched off.
+    pub(crate) wled: Option<WledSinkConfig>,
+}
+
+/// Stops what runs. With `darken` the strips it drove are painted black, and so are those a test or a
+/// scene lit whoever ends it: its last frame was never the user's.
+pub(crate) fn end_lighting_blocking<R: Runtime>(
+    app: &AppHandle<R>,
+    darken: bool,
+) -> Result<EndedLighting, String> {
     let runtime_state = app.state::<LightingRuntimeState>();
     runtime_state.tuning.close_blocking();
-    let result = {
+    let (result, superseded_scene, ended, darken) = {
         let mut owner = runtime_state.lock_owner()?;
-        let superseded_scene = owner.preview.scene.take().is_some();
+        let darken = darken || owner.preview.has_the_lights();
+        let ended = owner.active_mode.clone();
+        let superseded_scene = owner.preview.end_scene();
         owner.preview.session_prior = None;
         let result = apply_mode_change(&mut owner, ApplyRequest::off());
         // Stopping all lighting supersedes any active test; dropped under the
         // same lock so a late Stop cannot revive the pre-test mode.
         owner.preview.test_prior = None;
-        (result, superseded_scene)
+        (result, superseded_scene, ended, darken)
     };
-    let (result, superseded_scene) = result;
     note_applied_mode(app, &result.mode);
     snapshot::publish_running(app, &result.mode);
-    if superseded_scene {
-        crate::commands::preview::scene_superseded(app);
+    if let Some(scene) = superseded_scene {
+        crate::commands::preview::scene_superseded(app, scene);
     }
-    Ok(result)
+    let off = darken.then(|| blank_usb_after_off(app, &ended)).flatten();
+    Ok(EndedLighting {
+        result,
+        wled: off.and_then(|off| off.wled),
+    })
+}
+
+/// The strips `ended` lit and what runs now does not: painted black, a WLED device switched off.
+pub(super) fn switch_off_left_strips<R: Runtime>(app: &AppHandle<R>, ended: &LightingModeConfig) {
+    if let Some(wled) = blank_usb_after_off(app, ended).and_then(|off| off.wled) {
+        power_off_left_wled_blocking(app, wled.ip);
+    }
 }
 
 /// What a user's Off did to the "usb" channel it found driven.
@@ -1176,11 +1233,40 @@ pub(super) fn note_applied_mode<R: Runtime>(app: &AppHandle<R>, mode: &LightingM
     if let Some(probe) = app.try_state::<AppliedModeProbe>() {
         (probe.0)(mode);
     }
-    #[cfg(not(test))]
-    let _ = mode;
+    note_run(app, mode);
     // Every apply passes here with the runtime lock released, which is the
     // order the feed takes its locks in.
     crate::commands::preview::feed::refresh(app);
+}
+
+/// Copies what the run writes, and what it asked for and did not get, to where a reader finds it without
+/// waiting for the runtime lock.
+fn note_run<R: Runtime>(app: &AppHandle<R>, mode: &LightingModeConfig) {
+    let (Some(state), Some(registry)) = (
+        app.try_state::<LightingRuntimeState>(),
+        app.try_state::<LocalOutputRegistry>(),
+    ) else {
+        return;
+    };
+    let drives_hue = mode.kind != LightingModeKind::Off
+        && mode.targets.iter().flatten().any(|target| target == "hue");
+    let (writes, refused) = {
+        let owner = state.lock_owner_recovered();
+        let writes = owner.strips.running().map(|strip| strip.plan.clone());
+        let refused = owner.strips.refused().map(|(output, reason)| NotStarted {
+            output: output.clone(),
+            code: code_of(reason).to_string(),
+        });
+        (writes.collect(), refused.collect())
+    };
+    if registry.run_applied(writes, drives_hue, refused) {
+        crate::lights::note_changed(app);
+    }
+}
+
+/// The code a failure's reason begins with (`LedOutputError::as_reason`).
+pub(super) fn code_of(reason: &str) -> &str {
+    reason.split(':').next().unwrap_or(reason).trim()
 }
 
 /// `Err` prefix when the blocking half of a mode command dies before answering.

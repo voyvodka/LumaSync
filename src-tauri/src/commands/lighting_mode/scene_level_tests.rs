@@ -8,8 +8,8 @@ use tauri::async_runtime::{block_on, spawn};
 
 use super::gone_output_tests::wait_until;
 use super::outputs::{
-    apply_outputs_with, away_with, drop_local_output, note_hue_reachable, note_tray_press,
-    play_from_tray, refresh_running_with, retune_from_tray, tray_request, ApplyOutputsRequest,
+    apply_outputs_with, away_with, dim_from_tray, drop_local_output, note_hue_reachable,
+    note_tray_press, play_from_tray, refresh_running_with, tray_request, ApplyOutputsRequest,
     ApplyOutputsResult, AwayEdge, Gone, LightingOrigin, TrayPlay,
 };
 use super::preview_scene::{start_scene_lighting, stop_scene_lighting, SceneLighting};
@@ -472,9 +472,9 @@ fn an_effect_scene_plays_at_its_level() {
 // ---------------------------------------------------------------------------
 
 pub(super) fn from_tray(rig: &Rig, brightness: f32) -> Option<String> {
-    block_on(retune_from_tray(&rig.handle(), brightness))
-        .expect("the retune resolves")
-        .map(|result| result.status.code)
+    block_on(dim_from_tray(&rig.handle(), brightness))
+        .expect("the step resolves")
+        .map(|status| status.code)
 }
 
 #[test]

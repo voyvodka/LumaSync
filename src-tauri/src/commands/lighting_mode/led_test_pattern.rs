@@ -11,16 +11,15 @@ use super::config::{
     AmbilightPayload, LightingModeCommandResult, LightingModeConfig, LightingModeKind,
 };
 use super::hydrate::{hydrate_mode_payload, maybe_hydrate_led_calibration, stamp_stand_in};
-use super::outputs::{
-    dark_while_away, join_local_sink, power_off_left_wled_blocking, restore_payload_for,
-};
+use super::outputs::{dark_while_away, join_local_sink, restore_payload_for};
 use super::preview::build_twin_sink;
+use super::preview_scene::stop_scene_lighting;
 use super::runtime::LightingRuntimeState;
 use super::snapshot;
 use super::strip_set::{strips_from, StripSet};
 use super::transition::{
-    apply_mode_change, blank_usb_after_off, command_status, note_applied_mode, run_mode_transition,
-    ApplyRequest,
+    apply_mode_change, command_status, note_applied_mode, run_mode_transition,
+    switch_off_left_strips, ApplyRequest,
 };
 use super::tuning::{accepting_for_running, StoredTuning};
 use crate::commands::ambilight_capture::supervised::StartedBy;
@@ -31,11 +30,12 @@ use crate::commands::led_output::LedColorOrder;
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::preview::PreviewSessionState;
 use crate::commands::runtime_telemetry::RuntimeTelemetryState;
-use crate::commands::shell_state::{self, PersistedShellState};
+use crate::commands::shell_state::{self, decode_strip, PersistedShellState};
 use crate::commands::status::CommandStatus;
 use crate::commands::test_pattern::{
     TestPatternConfig, TestPatternKind, TestPatternSpeed, DEFAULT_DISPLAY_ASPECT,
 };
+use crate::lights::wire::HUE_LIGHT_ID;
 
 const LED_TEST_PATTERN_STARTED: &str = "LED_TEST_PATTERN_STARTED";
 const LED_TEST_PATTERN_PREVIEW_ONLY: &str = "LED_TEST_PATTERN_PREVIEW_ONLY";
@@ -43,7 +43,6 @@ const LED_TEST_PATTERN_STOPPED: &str = "LED_TEST_PATTERN_STOPPED";
 const LED_TEST_PATTERN_INVALID_PARAMS: &str = "LED_TEST_PATTERN_INVALID_PARAMS";
 const LED_TEST_PATTERN_NO_CALIBRATION: &str = "LED_TEST_PATTERN_NO_CALIBRATION";
 const LED_TEST_PATTERN_RUNTIME_ERROR: &str = "LED_TEST_PATTERN_RUNTIME_ERROR";
-const LED_TEST_PATTERN_SCENE_ACTIVE: &str = "LED_TEST_PATTERN_SCENE_ACTIVE";
 
 /// Aspect (width / height) of the display the strip surrounds, used to weight
 /// the synthetic frame's perimeter. The one the light comes from, where the twin
@@ -76,18 +75,21 @@ pub(super) fn apply_and_broadcast<R: Runtime>(
     hydrate_mode_payload(&mut payload, &|| shell_state::persisted(app));
 
     let starts_a_test = test_pattern.is_some();
+    // The mode a test or a scene interrupted ran on Hue, and goes on through a reconnect as it would have:
+    // the gate would refuse the whole of it, and leave the strip dark too.
+    let waive_hue_gate = !starts_a_test && payload.kind != LightingModeKind::Off;
     if !starts_a_test && payload.kind == LightingModeKind::Ambilight {
         aim_capture(app);
     }
-    let result = {
+    let (result, borrowed_still) = {
         let mut owner = runtime_state.lock_owner()?;
-        apply_mode_change(
+        let result = apply_mode_change(
             &mut owner,
             ApplyRequest {
                 mode: payload,
                 strips: strips.clone(),
                 hue_output: Some(hue_runtime_state.output_live()),
-                waive_hue_gate: false,
+                waive_hue_gate,
                 restart_dead_worker: false,
                 // Giving the lights back to the mode a test interrupted is no choice of that mode.
                 started_by: StartedBy::Unattended,
@@ -98,14 +100,18 @@ pub(super) fn apply_and_broadcast<R: Runtime>(
                 twin_sink: Some(build_twin_sink(app)),
                 preview_gate: Some(preview_session.twin_open()),
             },
-        )
+        );
+        let preview = &owner.preview;
+        let borrowed_still = preview.active_test_pattern.is_some() || preview.scene_worker;
+        (result, borrowed_still)
     };
 
     note_applied_mode(app, &result.mode);
     // A test pattern is a preview, not the user's mode: every window's mirror
     // keeps showing the mode it interrupted, which the test's stop restores
-    // and publishes.
-    if !starts_a_test {
+    // and publishes. A restore the gate refused leaves the test or the scene running, which is no more
+    // the user's mode than before.
+    if !starts_a_test && !borrowed_still {
         snapshot::publish_running(app, &result.mode);
     }
 
@@ -138,10 +144,36 @@ pub struct StartLedTestPatternPayload {
     pub speed: Option<TestPatternSpeed>,
     #[serde(default)]
     pub targets: Option<Vec<String>>,
+    /// The lights it borrows, by id, in place of `targets`: these are lit and the other strips are held
+    /// dark. One that is not connected is left out, and a test left with none runs on the screen alone.
+    #[serde(default)]
+    pub lights: Option<Vec<String>>,
     /// Layout to size the frame with. LED Setup sends its unsaved editor
     /// state here; absent falls through to `maybe_hydrate_led_calibration`.
+    /// With `lights` it is the first strip's.
     #[serde(default)]
     pub led_calibration: Option<LedCalibrationConfig>,
+}
+
+/// The layout of the first strip named. `Err` with the id no light has, or with none when nothing was
+/// named.
+fn first_named_layout(
+    ids: &[String],
+    saved: Option<&PersistedShellState>,
+) -> Result<Option<LedCalibrationConfig>, Option<String>> {
+    if ids.is_empty() {
+        return Err(None);
+    }
+    let saved = saved.map(PersistedShellState::strips).unwrap_or_default();
+    let strips = ids
+        .iter()
+        .filter(|id| *id != HUE_LIGHT_ID)
+        .map(|id| {
+            let strip = saved.iter().find(|strip| &strip.id == id);
+            strip.ok_or_else(|| Some(id.clone()))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(strips.first().and_then(|strip| decode_strip(strip).layout))
 }
 
 /// Result of `start_led_test_pattern` / `stop_led_test_pattern` — whether the
@@ -177,13 +209,14 @@ pub async fn start_led_test_pattern<R: Runtime>(
     app: AppHandle<R>,
     payload: StartLedTestPatternPayload,
 ) -> Result<LedTestPatternResult, String> {
+    crate::commands::preview::test_pressed(&app);
     run_mode_transition(app, move |app| {
         start_led_test_pattern_blocking(app, payload)
     })
     .await
 }
 
-fn start_led_test_pattern_blocking<R: Runtime>(
+pub(super) fn start_led_test_pattern_blocking<R: Runtime>(
     app: &AppHandle<R>,
     payload: StartLedTestPatternPayload,
 ) -> Result<LedTestPatternResult, String> {
@@ -191,15 +224,6 @@ fn start_led_test_pattern_blocking<R: Runtime>(
     let hue_runtime_state = app.state::<HueRuntimeStateStore>();
     let telemetry_state = app.state::<RuntimeTelemetryState>();
     let preview_session = app.state::<PreviewSessionState>();
-    // The scene owns the lights; its stop restores the mode a test would
-    // record as its own prior.
-    if runtime_state.scene_active() {
-        return Ok(not_started(
-            LED_TEST_PATTERN_SCENE_ACTIVE,
-            "A preview scene is running; stop it first.",
-            None,
-        ));
-    }
     if dark_while_away(app) {
         return Ok(not_started(
             LED_TEST_PATTERN_RUNTIME_ERROR,
@@ -238,18 +262,49 @@ fn start_led_test_pattern_blocking<R: Runtime>(
 
     // Resolve sink availability up front to choose targets + report
     // preview-only without re-deriving it from apply_mode_change.
-    let strips = strips_from(
-        &app.state::<LocalOutputRegistry>(),
-        shell_state::persisted(app).as_ref(),
-    )?;
+    let saved = shell_state::persisted(app);
+    let mut strips = strips_from(&app.state::<LocalOutputRegistry>(), saved.as_ref())?;
+    let mut led_calibration = payload.led_calibration.clone();
+    let mut names_a_strip = false;
+    if let Some(ids) = &payload.lights {
+        let first_layout = match first_named_layout(ids, saved.as_ref()) {
+            Ok(layout) => layout,
+            Err(id) => {
+                return Ok(not_started(
+                    LED_TEST_PATTERN_INVALID_PARAMS,
+                    "The test names no light, or one that is not there.",
+                    id,
+                ))
+            }
+        };
+        strips = strips.only(ids);
+        if let Some(order) = test_pattern_color_order(&payload.pattern) {
+            strips.pin_color_order(order);
+        }
+        let first_strip = ids.iter().find(|id| *id != HUE_LIGHT_ID);
+        names_a_strip = first_strip.is_some();
+        let drawn_on = strips.driven.first().map(|strip| &strip.strip_id);
+        if drawn_on.is_some_and(|id| id.as_ref() != first_strip) {
+            led_calibration = None;
+        }
+        if strips.driven.is_empty() && led_calibration.is_none() {
+            led_calibration = first_layout;
+        }
+    }
     let hue_available = hue_runtime_state
         .output_live()
         .current()
         .is_some_and(|context| !context.channels.is_empty());
 
     let requested = payload.targets.clone().unwrap_or_default();
-    let want_usb = requested.is_empty() || requested.iter().any(|t| t == "usb");
-    let want_hue = requested.iter().any(|t| t == "hue");
+    // Named strips are all that is left of `strips`.
+    let want_usb = strips.named || requested.is_empty() || requested.iter().any(|t| t == "usb");
+    let want_hue = payload
+        .lights
+        .as_ref()
+        .unwrap_or(&requested)
+        .iter()
+        .any(|light| light == HUE_LIGHT_ID);
     // A bound WLED device IS the "usb" channel — see `UsbOutputPlan`.
     let use_usb = strips.primary().is_some() && want_usb;
     let use_hue = hue_available && want_hue;
@@ -270,7 +325,7 @@ fn start_led_test_pattern_blocking<R: Runtime>(
         effect: None,
         targets: Some(targets),
         display_id: None,
-        led_calibration: payload.led_calibration.clone(),
+        led_calibration,
         color_correction: None,
         firmware_profile: None,
         chip_type: None,
@@ -286,7 +341,11 @@ fn start_led_test_pattern_blocking<R: Runtime>(
     // preview. Route the user to the calibration flow with a coded status
     // instead. (Never throws — coded status on the Ok result.)
     stamp_stand_in(&mut config, &strips);
-    maybe_hydrate_led_calibration(&mut config, &|| shell_state::persisted(app));
+    // The saved one is the first strip's, which a test that names others is not for. Hue alone is
+    // sampled from the frame it sizes.
+    if !names_a_strip {
+        maybe_hydrate_led_calibration(&mut config, &|| shell_state::persisted(app));
+    }
     let effective_total_leds = config
         .led_calibration
         .as_ref()
@@ -299,6 +358,8 @@ fn start_led_test_pattern_blocking<R: Runtime>(
             None,
         ));
     }
+
+    make_way_for_a_test(app)?;
 
     // Capture the live mode to restore on stop — but never overwrite a real
     // prior mode with a test mode if we are already previewing.
@@ -331,6 +392,17 @@ fn start_led_test_pattern_blocking<R: Runtime>(
         &result.status,
         preview_only,
     ))
+}
+
+/// The test was pressed last, so a playing scene ends. Its mode comes back first: that is
+/// the one the test's own stop restores.
+pub(super) fn make_way_for_a_test<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    let Some(scene) = app.state::<LightingRuntimeState>().lit_scene() else {
+        return Ok(());
+    };
+    stop_scene_lighting(app)?;
+    crate::commands::preview::scene_superseded(app, scene);
+    Ok(())
 }
 
 /// What a start tells the window that asked, once the pattern was applied.
@@ -394,9 +466,10 @@ pub(super) fn restore_mode_after_test(
     stored: &StoredTuning,
     strips: &StripSet,
     load: &dyn Fn() -> Option<PersistedShellState>,
+    stream_area: Option<&str>,
 ) -> LightingModeConfig {
     let prior = prior.unwrap_or_default();
-    let mut restore = restore_payload_for(&prior, stored, load().as_ref());
+    let mut restore = restore_payload_for(&prior, stored, load().as_ref(), stream_area);
     stamp_stand_in(&mut restore, strips);
     if let Some(snapshot_calibration) = prior.led_calibration {
         maybe_hydrate_led_calibration(&mut restore, load);
@@ -419,6 +492,15 @@ pub(super) fn accept_retunes_after_restore<R: Runtime>(app: &AppHandle<R>, gener
         .commit_blocking(accepting, generation, false);
 }
 
+/// The mode a test or a scene interrupted could not come back and nothing runs: it is no longer what should
+/// run either, or the next change of the outputs would light it.
+pub(super) fn settle_after_restore<R: Runtime>(app: &AppHandle<R>, interrupted: LightingModeKind) {
+    let state = app.state::<LightingRuntimeState>();
+    if state.lock_owner_recovered().active_mode.kind == LightingModeKind::Off {
+        state.outputs.mode_did_not_come_back(interrupted);
+    }
+}
+
 /// Back at Off, the strip `ended` drove is painted black and a WLED panel switched off, as a user's Off
 /// does: the last frame of the test or scene would otherwise stay on it.
 pub(super) fn darken_after_restore<R: Runtime>(app: &AppHandle<R>, ended: &LightingModeConfig) {
@@ -427,11 +509,8 @@ pub(super) fn darken_after_restore<R: Runtime>(app: &AppHandle<R>, ended: &Light
         .runtime
         .lock()
         .is_ok_and(|owner| owner.active_mode.kind == LightingModeKind::Off);
-    if !lights_off {
-        return;
-    }
-    if let Some(wled) = blank_usb_after_off(app, ended).and_then(|off| off.wled) {
-        power_off_left_wled_blocking(app, wled.ip);
+    if lights_off {
+        switch_off_left_strips(app, ended);
     }
 }
 
@@ -476,8 +555,17 @@ pub(super) fn stop_led_test_pattern_blocking<R: Runtime>(
         }
         (prior, owner.active_mode.clone())
     };
+    let interrupted = prior
+        .as_ref()
+        .map_or(LightingModeKind::Off, |prior| prior.kind);
     let stored = runtime_state.tuning.stored();
-    let restore = restore_mode_after_test(prior, &stored, &strips, &|| shell_state::persisted(app));
+    let restore = restore_mode_after_test(
+        prior,
+        &stored,
+        &strips,
+        &|| shell_state::persisted(app),
+        hue_runtime_state.stream_area().as_deref(),
+    );
     let mut result = apply_and_broadcast(
         app,
         restore,
@@ -509,6 +597,7 @@ pub(super) fn stop_led_test_pattern_blocking<R: Runtime>(
         )?;
     }
     accept_retunes_after_restore(app, stored.generation);
+    settle_after_restore(app, interrupted);
     darken_after_restore(app, &test_mode);
     join_local_sink(app);
 

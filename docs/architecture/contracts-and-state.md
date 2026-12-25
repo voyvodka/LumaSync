@@ -137,7 +137,7 @@ type cannot see an empty string.
 
 Until this design every webview opened `shell-state.json` through `@tauri-apps/plugin-store` and
 saved with a read-modify-write of the whole blob, serialised only by a JS queue inside that one
-webview. The main window and the LED control popup could each read the same snapshot and write it
+webview. The main window and the preview's control window could each read the same snapshot and write it
 back, and the later write reverted the earlier one's fields. Rust read the file raw in five
 places, and the plugin wrote it with a plain `fs::write` — a crash mid-write left a truncated
 file, which the plugin then silently replaced with the defaults on the next save.
@@ -145,8 +145,8 @@ file, which the plugin then silently replaced with the defaults on the next save
 **One owner.** `ShellStateStore` (`src-tauri/src/commands/shell_state.rs`, managed state) loads
 the file once, lazily, and holds the parsed object in memory behind one mutex. That copy is the
 authority: every write goes through it, and every Rust reader (`lighting_mode`'s calibration,
-ambilight and output-stamp fallbacks, the display aspect, `updater`'s channel, the popup's saved
-centre) takes a typed accessor on a `PersistedShellState` snapshot instead of opening the file.
+ambilight and output-stamp fallbacks, the display aspect, `updater`'s channel, the preview bar's
+places) takes a typed accessor on a `PersistedShellState` snapshot instead of opening the file.
 The key names Rust reads are spelled once, in that module.
 
 **Three commands, declared in `SHELL_COMMANDS`.**
@@ -181,7 +181,9 @@ one out of the list and the other in, so it is one `shellStore.update` returning
 entry carries no config while it is open, and `normalizeRoomLayouts` drops one it finds there: `roomMap` is
 the truth. `roomMap.laidOut` is optional and additive, with no schema step: absent reads as a room worked
 on, and Rust passes it through (`room-map.md`, "Several rooms are kept"). So is a list entry's `number`, which
-of its name a room is: absent or unreadable, the list says it.
+of its name a room is: absent or unreadable, the list says it. So are a placement's `lightKey` and a room's
+`hueLightsAside`: without a key a light is matched by its `channelId` until the next read of its area, and an empty
+one says that read found no light for it (`room-map.md`, "A place follows its light").
 
 **`shellStore.update` is the read-modify-write for a nested key.** A patch replaces a top-level
 key whole, so load-then-save of `roomMap` reverts any field another window or Rust wrote into it
@@ -194,10 +196,11 @@ migration write-back. The Devices → USB roster writes and the Devices channel 
 or `ledStrips`.
 
 **`shell://state-changed` carries `{ set, remove, revision, writerId }` to every window.** The
-facade feeds it to `onShellStateSaved` listeners, so a save in the popup reaches the main
+facade feeds it to `onShellStateSaved` listeners, so a save by another writer reaches the main
 window's listeners too. Rust writes through the same store and the same event
 (`shell_state::patch_from_rust`, writer id `rust`, which no window holds as its own) — the
-lighting transaction saves `lastOutputTargets` and `lightingMode` that way. A window's own write is delivered in-window as soon as the patch resolves,
+lighting transaction saves `lastOutputTargets` and `lightingMode` that way, and nothing is applied for it;
+a light changed by its id is applied (`update_as_user`, "One light is changed by its id"). A window's own write is delivered in-window as soon as the patch resolves,
 as before, and its echo is dropped by `writerId`. Reads need no event: every `loadShellState`
 asks Rust, so no window holds a stale copy of the file.
 
@@ -321,6 +324,101 @@ through the `PersistedShellState` accessors.
   `ledStrips:hardware` for the speed and the white tone, which never had a key of their own, so
   the calibration fast path holds (`lighting-transaction.md`, "Settings refresh").
 
+**The list of lights.** `get_lights` (`src-tauri/src/lights/`, contract `lights.ts`) answers every light
+the app has as one row with an id, whatever drives it and whatever key it is saved under: the strips and
+WLED devices of `ledStrips`, and Hue as `"hue"`. Each row says how the light is, in one of a few states
+and, where it is not lit, one reason free of brands. The windows had each worked that out for themselves,
+from the registry, the lighting snapshot, the Hue health and the file, and a second strip would have meant
+one more rule in each.
+
+- **Nothing is stored.** The list is made from the keys there are, each time it is asked for, so an older
+  build reads the same file as before. Its switch (`on`) is a strip's `enabled` and the saved outputs
+  together (`strips_chosen`). In a file with no `ledStrips` a list of outputs that names nothing the file
+  could light counts as "strip on", since builds up to schema 6 wrote `[]` and `["hue"]` by themselves
+  after a refused port; from `ledStrips` on it is the user's word.
+- **It never waits for a light.** The runtime lock is held for as long as a mode takes to start, so what a
+  run came to is copied to the registry when it is known (`LastRun`, `device-output.md`).
+- **`lights://changed` carries the whole list to the main window**, at most four times a second. Whatever a
+  row is read from only says that something may have changed (`note_changed`); the list is then read once,
+  on another thread, and announced when it differs. The revision moves under the lock the list is read
+  under: a slow look would otherwise put back what a later one had already seen change.
+
+The first line that fits counts:
+
+| What is known | State and reason |
+|---|---|
+| no device; a transport a newer build saved | `blocked`: `noDevice`; `newerVersion` |
+| switched off, or not among the outputs, and nothing writes to it | `off` |
+| a connect is running; no port was listed yet; a listed port that nobody has tried | `opening` |
+| off the port listing, or `PORT_NOT_FOUND` | `unplugged` |
+| a port LumaSync does not open; `CONNECT_IO_ERROR`; `CONNECT_PERMISSION_DENIED`; `CONNECT_REPLUG_REQUIRED` | `blocked`: `portRefused`; `portInUse`; `permissionDenied`; `replug` |
+| any other failed connect | `blocked`, `fault` |
+| let go of (`DISCONNECTED`), or a WLED device beside the one that is bound, also once that one is forgotten | `off`, although it is switched on |
+| WLED at launch: still asked; given up | `opening`; `blocked`, `noAnswer` |
+| WLED bound and silent | `silent` |
+| no layout, or one that cannot drive LEDs | `blocked`, `setZoneCount` |
+| connected, on a port or device that an earlier row has too | `ready` |
+| connected, and a run asked for it and it did not start | `blocked`, `fault` |
+| connected, not written to | `ready` |
+| written to by a worker that ended on a panic; by one whose sends to it fail now | `blocked`, `fault`; `silent` |
+| written to | `lit` |
+| Hue: no key; no area | `blocked`: `needsPairing`; `noLights` |
+| Hue: streaming for a mode; for one whose worker ended on a panic; a start under way; reconnecting | `lit`; `blocked`, `fault`; `opening`; `silent` |
+| Hue: the launch waits for the area; gave it up | `opening`, `held`; `blocked`, `held` |
+| Hue left out of the run | by `HueLeftOutReason`, one `match` with no default |
+| Hue: key refused; no answer; the stream failed | `blocked`, `needsPairing`; `silent`, `noAnswer`; `taken`, `otherApp` or `blocked`, `fault` |
+| Hue: nothing known against it | `ready` |
+
+`detail` carries the code itself. A port's code is text, so no compiler asks for one that is added: a test
+reads them out of the source. `lights.json` holds a case for every state and every reason; Rust makes the
+rows from what each case gives, TypeScript holds them to the contract, and a new state without a case
+fails on both sides. A strip that is switched off and lit all the same, because it is the only one
+connected, reads `lit`: `off` is only said of a light nothing is sent to.
+
+**What is remembered against Hue ends when the user answers it.** The reason a run went without Hue, a
+launch that gave the area up and a stream that failed all stay where they were noted until another choice,
+which with the lights off may never come: an area another app had an hour ago read `taken` for the rest of
+the session, Try again or not. So a press on Try again, and a write of the bridge, its key or the area, end
+all three (`note_hue_answered`), and the row says what the bridge says now. A pairing counts although it
+may write the values that were there, since the key itself is in the keychain. A refused key is also over
+once the bridge takes it, but only in an answer to a probe that left after the refusal: the verdict that
+is there at a refused start can be older than that start. The next start of Hue, or something new against it,
+counts again (`has_news_of_hue`).
+
+**A run that breaks under a light is told by output.** `RuntimeHealth` has one code for every strip of the
+worker, so the telemetry also keeps which outputs fail (`FailingOutput`, by the same age rule), and the
+push that tells the window of the health has the list looked at. Solid has no worker, and a send of its
+colour that fails is only logged: a strip lost under it reads `lit` until its port is seen to go.
+
+**One light is changed by its id.** `update_light`, `blink_light`, `retry_light` and `forget_light`
+(`lights/commands.rs`) answer with a code and the list as it is by then, and none rejects. A window used to
+read `ledStrips`, change a row and send the whole array back, so two changes at once, or one that Rust
+made in between, could lose the other.
+
+- *Update* is checked whole before any of it is written (`lights/change.rs`), and merged into the row under
+  the store's lock: absent leaves a field, `null` clears it, and what this build does not know in the row
+  stays. A field the light cannot have is `LIGHT_INVALID` with its name. It writes the keys there have
+  always been, so an older build reads the result. **It ends like a window's write does**
+  (`update_as_user`): the running mode is applied again when it reads what changed. Rust's other writes do
+  not (`update_from_rust`), because the lighting transaction saves its own choices that way; a colour order
+  written like those stood on the page and not in the light. A name, or a layout that is the running one,
+  applies nothing.
+- *Try again* starts one attempt and answers at once. A port is opened as the user's own connect opens it;
+  a WLED device is asked once; a strip that a run asked for and did not get counts as not asked, and the
+  running mode takes it as one that joins; Hue is probed, and started again when a mode runs without it.
+  On a light whose worker ended on a panic it chooses the running mode again, which is all that starts a
+  new worker; one that ended under a picture of the preview starts that picture again.
+- *Forget* writes first and lets go of the device after that. The other way round, a write that failed left
+  a light that was dark and still in the list. When the lighting does not let go, the row is put back. A
+  port that another row names too is kept. With no strip left switched on the first one is, as in the
+  window (`stripWrites.ts`), since a setting that names no strip needs one.
+- *Blink* is a test that names its strip (`device-output.md`, "Blink is a short test"). The lights of Hue
+  blink one by one and its bridge is forgotten on its own page, so both are `LIGHT_UNSUPPORTED` for it.
+
+No window reads the list or calls these yet, and none is granted them: a grant comes with the page that
+first calls the command, and `verify:window-grants` fails until it does. `verify:shell-contracts` names the
+contract as ahead of its page, and fails once a page reads it, until that line is gone.
+
 **The captured display is stored under two keys.** `selectedDisplayId` is the string every build
 reads; `captureDisplay` (`SavedDisplay`) is what the chosen display looked like when it was last seen,
 so it can be known again under another name or port. Only Rust writes the record, and each write of it
@@ -381,6 +479,6 @@ stored copy as one the user changed.
 - **The `2 → 3` window-geometry migration derives a centre that sits ~14 px high on macOS, and that is accepted, not a bug.** The legacy `windowX/Y/Width/Height` fields stored the *inner* content size, but macOS adds ~28 px of title bar to the *outer* rect, and the derived centre can only use what was persisted. The bias self-corrects on the very next move or resize, because the rewritten `persistWindowState` path measures the outer size from then on. Do not "fix" the one-shot migration by reaching for a chrome height — it is platform-dependent and not knowable from persisted state alone.
 - **One damaged record does not hold back an upgrade.** `dropDamagedRecords` (`persistence/damagedRecords.ts`) runs before the first step of an older file: a list entry that is not an object goes, a list that is not a list becomes an empty one, a zone without its light list gets the lights bound to it, and the log names the place but never the contents. Without it one `null` in `roomMap.hueChannels` threw inside a step, and the file stayed at its old version at every launch. A step that still throws is skipped with an error in the log and its data left as it was. `migration.damagedRecords.test.ts` breaks every value of whole 1.5.4 and rc.6 files in turn; a new step that cannot read one of them fails there.
 - **A migration that drops records needs a reason it is safe.** The `1 → 2` step drops legacy `ZoneDefinition` records with a `console.warn` so the loss is auditable. 1.3.0 and 1.4.0 did ship an editor that wrote them, so a user who grouped channels there loses the groups. What makes it acceptable is that a logical zone has no entertainment area to become a Hue zone in. The copy from before the first upgrade still holds the records only when the file comes straight from 1.4 or older: 1.5.x ran this step itself and kept no copy, so whoever used it has lost them already. A step that drops anything the user made says so here.
-- **Retiring a stored key takes a step on both sides.** The `6 → 7` step deletes `startupEnabled`, `notificationsEnabled`, `roomMapBackgroundOpacity` and `lightingMode.targets` — safe to drop because nothing in either language read them (launch at login is the OS autostart entry's own state; the saved selection is `lastOutputTargets`). The TypeScript step alone is not enough for a nested key: Rust saves `lightingMode` as a read-modify-write that carries unknown fields through (`persist_mode` in `lighting_mode/outputs/mod.rs`), so it strips `targets` itself, or an older file's copy would outlive the migration. A top-level key is also re-added by anything that merges `DEFAULT_SHELL_STATE` before writing, which is how `startupEnabled` kept reappearing as `false`. The `8 → 9` step drops the old LED preview's `ledPreviewPopupVisible`, `ledTwinEnabledTest`, `lastLedTestPattern` and `ledPreviewHintShown` on the same grounds: the rebuilt preview reads none of them, and a v8 build reads each as absent and takes its own default. The `9 → 10` step drops `roomMapVersion`: every room-map writer bumped it and nothing compared it — the store's revision is what guards a write — and a v9 build reads it as absent and counts again from 0. A v9 build run after v10 writes it back, and it stays there unread until a later migration rewrites the file, since a state already at 10 runs no step; harmless. `verify:shell-contracts` fails if one comes back into `ShellState` or gains a reader. `hueOnboardingStep` left the contract with no step of its own: nothing read or wrote it, so a file that has it keeps it until the next schema step, which should delete it; until then forgetting the bridge still clears it (`HUE_BRIDGE_STATE_KEYS`). The verifier does not check that key.
+- **Retiring a stored key takes a step on both sides.** The `6 → 7` step deletes `startupEnabled`, `notificationsEnabled`, `roomMapBackgroundOpacity` and `lightingMode.targets` — safe to drop because nothing in either language read them (launch at login is the OS autostart entry's own state; the saved selection is `lastOutputTargets`). The TypeScript step alone is not enough for a nested key: Rust saves `lightingMode` as a read-modify-write that carries unknown fields through (`persist_mode` in `lighting_mode/outputs/mod.rs`), so it strips `targets` itself, or an older file's copy would outlive the migration. A top-level key is also re-added by anything that merges `DEFAULT_SHELL_STATE` before writing, which is how `startupEnabled` kept reappearing as `false`. The `8 → 9` step drops the old LED preview's `ledPreviewPopupVisible`, `ledTwinEnabledTest`, `lastLedTestPattern` and `ledPreviewHintShown` on the same grounds: the rebuilt preview reads none of them, and a v8 build reads each as absent and takes its own default. The `9 → 10` step drops `roomMapVersion`: every room-map writer bumped it and nothing compared it — the store's revision is what guards a write — and a v9 build reads it as absent and counts again from 0. A v9 build run after v10 writes it back, and it stays there unread until a later migration rewrites the file, since a state already at 10 runs no step; harmless. `verify:shell-contracts` fails if one comes back into `ShellState` or gains a reader. The `12 → 13` step drops `ledPreviewPopupCenterX/Y`, one centre for all displays of a window that is now a bar standing by the edges of each (`ledPreviewBar`, written by Rust alone): nothing useful carries over, and an older build opens its window in the middle of the screen. It also takes `hueOnboardingStep`, which had left the contract with nothing reading or writing it; forgetting the bridge still clears it (`HUE_BRIDGE_STATE_KEYS`) in a file no window has migrated yet.
 - **A value migration keeps what the runtime resolves.** The `10 → 11` step opens every Hue zone to the room's full height (`centerZ 0, scaleZ 1`) and first rewrites each bound light's `zoneRelativePosition.z` to `centerZ + scaleZ · z`, channel by channel through the first zone with its id, the way both resolvers find it. Rust never migrates the file and reads it raw, so the step changes nothing it computes, whichever file it reads; a zone with a non-finite height is left alone rather than repaired, since repairing it would bind lights that resolved unbound. See `room-map.md`.
 - **`generate_handler![]` in `src-tauri/src/lib.rs` is the authoritative registration list.** A `#[tauri::command]` that is not in it does not exist at runtime, and the failure is an unhelpful "command not found" at the call site.

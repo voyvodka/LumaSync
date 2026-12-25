@@ -27,10 +27,10 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { OFFERED_CODES } from "../handlers/codes";
+import { getMockPreviewBar, setMockPreviewBar } from "../handlers/windowless";
 import {
   TWIN_FRAME_INTERVAL_MS,
   SHELL_EVENTS,
-  TRAY_EVENTS,
   emitMockEvent,
   emitRuntimeHealth,
   emitUpdateDownload,
@@ -45,16 +45,23 @@ import { plugDisplay, plugPort, rejectSerialPort, setSerialConnected, setWledBou
 import { ROOM_MAP_PRESETS, ROOM_MAP_PRESET_IDS, type RoomMapPresetId } from "../roomMaps";
 import { CAPTURE_DISPLAY_STATE } from "../../src/shared/contracts/display";
 import { LIGHTING_ORIGIN, LIGHTING_RUNTIME_COMMANDS } from "../../src/shared/contracts/lightingRuntime";
-import { LED_TEST_PATTERN_KIND, type LedTestPatternKind } from "../../src/shared/contracts/preview";
+import {
+  LED_TEST_PATTERN_KIND,
+  PREVIEW_COMMANDS,
+  type LedTestPatternKind,
+  type PreviewSession,
+} from "../../src/shared/contracts/preview";
 import { CLOSED_TO, type CloseToTray } from "../../src/shared/contracts/shell";
 import { CAPTURE_RECOVERY } from "../../src/shared/contracts/telemetry";
+import { LIGHT_REASON, LIGHT_STATE, type LightReason, type LightState } from "../../src/shared/contracts/lights";
+import { lightRows } from "../lights";
 import { MOCK_HAS_REAL_IPC } from "../runtime";
 import { DISPLAYS, FURNISHED_LAYOUT, SCENARIOS, SCENARIO_IDS, type ScenarioId } from "../scenarios";
 import type { LedCalibrationConfig } from "../../src/shared/contracts/calibration";
 import type { LedStrip } from "../../src/shared/contracts/strips";
 import { primaryStripOf } from "../../src/features/strips/model/stripSelectors";
 import { clearStoredWorld, getWorld, mutate, setWorld, subscribe } from "../state";
-import type { MockWorld } from "../state";
+import type { MockLightStanding, MockWorld } from "../state";
 
 /** The synthetic patterns the twin frame stream can stand in for. */
 const STREAM_PATTERN_KINDS = LED_TEST_PATTERN_KIND.filter(
@@ -74,6 +81,12 @@ async function runTrayLighting(item: "off" | "resume" | "solid"): Promise<void> 
   await dispatch(LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS, {
     request: { mode: { kind }, origin: LIGHTING_ORIGIN.TRAY },
   });
+}
+
+/** As the tray's check item: on when the session is off, else off. */
+async function toggleTrayPreview(): Promise<void> {
+  const session = (await dispatch(PREVIEW_COMMANDS.GET_SESSION)) as PreviewSession;
+  await dispatch(session.state === "closed" ? PREVIEW_COMMANDS.OPEN_PREVIEW : PREVIEW_COMMANDS.CLOSE_PREVIEW);
 }
 
 const STRIPES = "repeating-linear-gradient(45deg, #1c1917 0 8px, #451a03 8px 16px)";
@@ -281,6 +294,49 @@ const VIEWPORTS: Record<MockWorld["shell"]["viewport"], { w: number; h: number }
   full: { w: 900, h: 620 },
   "full-min": { w: 800, h: 560 },
 };
+
+const AS_IT_IS = "as the world has it";
+const NO_REASON = "no reason";
+
+/** Sets what the list says of one light, so each state and reason can be looked at. */
+function LightsSection({ query }: { query: string }) {
+  const rows = lightRows();
+  const [picked, setPicked] = useState("");
+  const row = rows.find(({ id }) => id === picked) ?? rows[0];
+  const said = row && getWorld().lightsSay?.[row.id];
+  const say = (standing: MockLightStanding | null) => {
+    if (row === undefined) return;
+    mutate((w) => {
+      const { [row.id]: _before, ...rest } = w.lightsSay ?? {};
+      w.lightsSay = standing ? { ...rest, [row.id]: standing } : rest;
+    });
+  };
+  return (
+    <Section title={`LIGHTS · ${rows.length}`} query={query}>
+      {row === undefined ? null : (
+        <Ctl keywords="light state reason blocked silent taken lights get_lights" label="How a light is" reach="live" query={query}>
+          <Row>
+            <Pick value={row.id} options={rows.map(({ id }) => id)} onChange={setPicked} />
+          </Row>
+          <Row>
+            <Pick
+              value={said?.state ?? AS_IT_IS}
+              options={[AS_IT_IS, ...Object.values(LIGHT_STATE)]}
+              onChange={(state) => say(state === AS_IT_IS ? null : { state: state as LightState, reason: said?.reason ?? null, detail: null })}
+            />
+          </Row>
+          <Row>
+            <Pick
+              value={said?.reason ?? NO_REASON}
+              options={[NO_REASON, ...Object.values(LIGHT_REASON)]}
+              onChange={(reason) => say({ state: row.state, reason: reason === NO_REASON ? null : (reason as LightReason), detail: null })}
+            />
+          </Row>
+        </Ctl>
+      )}
+    </Section>
+  );
+}
 
 interface PanelProps {
   onReloadApp: (scenario: ScenarioId) => void;
@@ -907,6 +963,8 @@ export function DevPanel({ onReloadApp }: PanelProps) {
             </Ctl>
           </Section>
 
+          <LightsSection query={q} />
+
           <Section title={`HUE · ${world.hue.bridges.length} bridge · ${world.hue.channels.length} ch`} query={q}>
             <Ctl label="Bridges" keywords="hue bridge lastHueBridge pair ip" reach="live" query={q}>
               {world.hue.bridges.map((b) => (
@@ -1286,25 +1344,47 @@ export function DevPanel({ onReloadApp }: PanelProps) {
                     {label}
                   </button>
                 ))}
-                {(
-                  [
-                    [TRAY_EVENTS.SHOW_LED_PREVIEW, "Tray → Show LED preview"],
-                    [SHELL_EVENTS.CLOSE_TO_TRAY, "Window → Close to tray", { to: CLOSED_TO.TASKBAR } satisfies CloseToTray],
-                  ] as const
-                ).map(([event, label, payload]) => (
-                  <button
-                    key={event}
-                    type="button"
-                    style={{ ...btn, width: "100%", textAlign: "left" }}
-                    onClick={() => void emitMockEvent(event, payload)}
-                  >
-                    {label}
-                  </button>
-                ))}
+                <button
+                  type="button"
+                  style={{ ...btn, width: "100%", textAlign: "left" }}
+                  onClick={() => void toggleTrayPreview()}
+                >
+                  Tray → Show LEDs on screen
+                </button>
+                <button
+                  type="button"
+                  style={{ ...btn, width: "100%", textAlign: "left" }}
+                  onClick={() => void emitMockEvent(SHELL_EVENTS.CLOSE_TO_TRAY, { to: CLOSED_TO.TASKBAR } satisfies CloseToTray)}
+                >
+                  Window → Close to tray
+                </button>
               </div>
               <div style={{ color: FAINT, fontSize: 9, lineHeight: 1.35, marginTop: 4 }}>
                 There is no tray in a browser tab and none of these has an `invoke` behind it, so
                 this is the only place the tray handlers can be reached outside a packaged build.
+              </div>
+            </Ctl>
+
+            <Ctl
+              label="The preview's bar"
+              keywords="preview bar small open screen drag led on screen"
+              reach="live"
+              query={q}
+            >
+              <div style={{ display: "grid", gap: 4 }}>
+                <button type="button" style={{ ...btn, width: "100%", textAlign: "left" }} onClick={() => setMockPreviewBar({ open: !getMockPreviewBar().open })}>
+                  Another program in front, or LumaSync again
+                </button>
+                <button type="button" style={{ ...btn, width: "100%", textAlign: "left" }} onClick={() => setMockPreviewBar({ opensUp: !getMockPreviewBar().opensUp })}>
+                  Other half of the screen
+                </button>
+                <button type="button" style={{ ...btn, width: "100%", textAlign: "left" }} onClick={() => setMockPreviewBar({ narrow: !getMockPreviewBar().narrow })}>
+                  Narrow screen, or wide again
+                </button>
+              </div>
+              <div style={{ color: FAINT, fontSize: 9, lineHeight: 1.35, marginTop: 4 }}>
+                Open the bar with ?window=led-control-popup-0. Rust decides these from the window in
+                front and the place it was dragged to.
               </div>
             </Ctl>
 

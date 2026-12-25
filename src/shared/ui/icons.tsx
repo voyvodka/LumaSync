@@ -51,6 +51,16 @@ export function IconSolid() {
   );
 }
 
+/** A screen with LEDs around it. */
+export function IconLedScreen() {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="6.5" y="7.5" width="11" height="9" rx="1.2" />
+      <path strokeWidth="2.2" d="M7 3.6h.01M12 3.6h.01M17 3.6h.01M7 20.4h.01M12 20.4h.01M17 20.4h.01M2.8 8h.01M2.8 12h.01M2.8 16h.01M21.2 8h.01M21.2 12h.01M21.2 16h.01" />
+    </svg>
+  );
+}
+
 /** A four-point spark and a small one: something that moves by itself. */
 export function IconEffect() {
   return (

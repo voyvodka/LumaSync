@@ -197,24 +197,40 @@ pub(crate) fn follow_displays<R: Runtime>(app: &AppHandle<R>, displays: &[Displa
     }
 }
 
-/// Build a transparent, click-through, always-on-top overlay window sized and
-/// positioned to fill `target_display`. Extracted from `open_overlay_window`
+/// What a press on an overlay does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Clicks {
+    /// It reaches the window below.
+    PassThrough,
+    /// The overlay's page gets it, still without the focus.
+    Taken,
+}
+
+/// What one overlay is, beside the display it fills.
+pub struct OverlaySpec<'a> {
+    pub label: &'a str,
+    pub url: WebviewUrl,
+    pub title: &'a str,
+    /// Injected before any page script runs — the calibration overlay's
+    /// `__LUMASYNC_OVERLAY_PREVIEW__`.
+    pub init_script: Option<&'a str>,
+    /// `false` builds it hidden, for a caller that must set it up first.
+    pub visible: bool,
+    pub clicks: Clicks,
+}
+
+/// Build a transparent, always-on-top overlay window sized and
+/// positioned to fill `target_display`, click-through or not. Extracted from `open_overlay_window`
 /// so the LED-twin overlay can reuse the exact window recipe (transparent
 /// background, ignore-cursor-events, Windows child-HWND clickthrough
-/// propagation) without duplicating it. `init_script` is injected before any
-/// page script runs — the calibration overlay's `__LUMASYNC_OVERLAY_PREVIEW__`.
-/// `visible: false` builds it hidden, for a caller that must set it up first.
+/// propagation) without duplicating it.
 pub fn build_transparent_overlay<R: Runtime>(
     app: &AppHandle<R>,
-    window_label: &str,
-    url: WebviewUrl,
-    title: &str,
     target_display: &DisplayInfoPayload,
-    init_script: Option<&str>,
-    visible: bool,
+    spec: OverlaySpec<'_>,
 ) -> Result<WebviewWindow<R>, String> {
-    let mut builder = WebviewWindowBuilder::new(app, window_label, url)
-        .title(title)
+    let mut builder = WebviewWindowBuilder::new(app, spec.label, spec.url)
+        .title(spec.title)
         .decorations(false)
         .resizable(false)
         .closable(false)
@@ -230,8 +246,10 @@ pub fn build_transparent_overlay<R: Runtime>(
         // the activation chain (WS_EX_NOACTIVATE on Windows).
         // See docs/architecture/ui-and-shell.md.
         .focusable(false)
-        .visible(visible);
-    if let Some(script) = init_script {
+        // macOS gives the first press on a window behind another app to nobody else.
+        .accept_first_mouse(spec.clicks == Clicks::Taken)
+        .visible(spec.visible);
+    if let Some(script) = spec.init_script {
         builder = builder.initialization_script(script);
     }
 
@@ -240,6 +258,9 @@ pub fn build_transparent_overlay<R: Runtime>(
         .map_err(|error| format!("OVERLAY_WINDOW_OPEN_FAILED: {error}"))?;
 
     place_on_display(&window, target_display)?;
+    if spec.clicks == Clicks::Taken {
+        return Ok(window);
+    }
     window
         .set_ignore_cursor_events(true)
         .map_err(|error| format!("OVERLAY_WINDOW_CLICKTHROUGH_FAILED: {error}"))?;
@@ -267,12 +288,15 @@ fn open_overlay_window<R: Runtime>(
 
     let window = build_transparent_overlay(
         app,
-        window_label,
-        overlay_url,
-        "Calibration Overlay",
         target_display,
-        Some(preload_script.as_str()),
-        true,
+        OverlaySpec {
+            label: window_label,
+            url: overlay_url,
+            title: "Calibration Overlay",
+            init_script: Some(preload_script.as_str()),
+            visible: true,
+            clicks: Clicks::PassThrough,
+        },
     )?;
 
     let _ = window.eval(

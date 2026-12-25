@@ -24,14 +24,14 @@ use super::usb_output::UsbOutputPlan;
 use super::LightingModeKind;
 use crate::commands::ambilight_capture::CapturedFrame;
 
-const LATE: &str = "TRANSIENT_RETRY_SCHEDULED";
+pub(super) const LATE: &str = "TRANSIENT_RETRY_SCHEDULED";
 const KEY_REFUSED: &str = "AUTH_INVALID_CREDENTIALS";
 const GATE: &str = "CONFIG_NOT_READY_GATE_BLOCKED";
 const TAKEN: &str = "Missing prerequisites: ready; readiness: HUE_STREAM_NOT_READY, \
                      HUE_STREAM_NOT_READY_ACTIVE_STREAMER";
 const NO_LIGHTS: &str = "Missing prerequisites: ready; readiness: HUE_STREAM_NOT_READY";
 
-fn send(
+pub(super) fn send(
     rig: &Rig,
     request: super::outputs::ApplyOutputsRequest,
 ) -> super::outputs::ApplyOutputsResult {
@@ -39,7 +39,7 @@ fn send(
 }
 
 /// The strip is saved and laid out, and not listed yet.
-fn before_the_strip(mut saved: Value, targets: &[&str]) -> Rig {
+pub(super) fn before_the_strip(mut saved: Value, targets: &[&str]) -> Rig {
     saved["ledStrips"] = json!([{
         "id": "strip-1",
         "enabled": true,
@@ -52,22 +52,22 @@ fn before_the_strip(mut saved: Value, targets: &[&str]) -> Rig {
     rig
 }
 
-fn strip_connects(rig: &Rig) {
+pub(super) fn strip_connects(rig: &Rig) {
     rig.set_serial_connected(true);
     let strip = UsbOutputPlan::Serial(PORT.to_string());
     output_connected(&rig.handle(), &strip, ConnectedBy::Itself);
 }
 
-fn bridge_answers(rig: &Rig) {
+pub(super) fn bridge_answers(rig: &Rig) {
     note_hue_reachable(&rig.handle(), false);
     note_hue_reachable(&rig.handle(), true);
 }
 
-fn saved_kind(rig: &Rig) -> Value {
+pub(super) fn saved_kind(rig: &Rig) -> Value {
     rig.saved("lightingMode").unwrap()["kind"].clone()
 }
 
-fn the_scene_comes_up(rig: &Rig, targets: &[OutputTarget]) {
+pub(super) fn the_scene_comes_up(rig: &Rig, targets: &[OutputTarget]) {
     wait_until("the scene never came up", || {
         let snapshot = snapshot(rig);
         snapshot.active_targets == targets && snapshot.phase == LightingPhase::Idle

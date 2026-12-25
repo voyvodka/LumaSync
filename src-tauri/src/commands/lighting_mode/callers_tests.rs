@@ -1366,14 +1366,23 @@ fn a_scene_from_the_tray_starts_a_dead_capture_again() {
 /// Ambilight whose worker is gone, over a capture that would work for the next one.
 fn running_a_worker_that_panicked(targets: &[&str]) -> Rig {
     let rig = Rig::new(RigSetup::default());
+    breaks_after_the_first_frame(&rig);
+    running(&rig, ambilight(), targets);
+    wait_until("the worker did not stop", || rig.state().worker_dead());
+    has_a_still_screen(&rig);
+    rig
+}
+
+fn breaks_after_the_first_frame(rig: &Rig) {
     rig.capture_from(|| {
         Box::new(ServesOnce::new(
             CapturedFrame::new(2, 2, vec![[10, 20, 30]; 4]),
             || panic!("frame source broke mid-run"),
         ))
     });
-    running(&rig, ambilight(), targets);
-    wait_until("the worker did not stop", || rig.state().worker_dead());
+}
+
+fn has_a_still_screen(rig: &Rig) {
     rig.capture_from(|| {
         Box::new(PushSource::holding(CapturedFrame::new(
             2,
@@ -1381,7 +1390,6 @@ fn running_a_worker_that_panicked(targets: &[&str]) -> Rig {
             vec![[10, 20, 30]; 4],
         )))
     });
-    rig
 }
 
 #[test]
@@ -1392,6 +1400,58 @@ fn choosing_the_running_mode_again_restarts_a_worker_that_panicked() {
 
     assert_eq!(chosen.status.code, "OUTPUTS_APPLIED", "{chosen:?}");
     assert!(!rig.state().worker_dead());
+}
+
+/// The list says it of every light the worker wrote, and Try again on any of them is that choice.
+#[test]
+fn a_light_whose_worker_panicked_says_so_and_a_try_brings_it_back() {
+    for (targets, id) in [(["usb"], "strip-1"), (["hue"], "hue")] {
+        let rig = running_a_worker_that_panicked(&targets);
+        rig.app.manage(crate::lights::LightsState::default());
+        rig.seed(json!({ "lastOutputTargets": targets, "lastSuccessfulPort": PORT }));
+        let says = || {
+            let list = json!(crate::lights::list::snapshot(&rig.handle()));
+            let rows = list["lights"].as_array().unwrap().iter();
+            let mut row = rows.filter(|row| row["id"] == id);
+            let row = row.next().unwrap();
+            format!("{} {} {}", row["state"], row["reason"], row["detail"])
+        };
+        let stopped = r#""blocked" "fault" "LIGHTING_WORKER_STOPPED""#;
+        wait_until("the row says it", || says() == stopped);
+
+        let answer = block_on(crate::lights::retry_light(rig.handle(), id.to_string()));
+        assert_eq!(answer.status.code, "LIGHT_RETRYING");
+        wait_until("it is lit again", || says() == r#""lit" null null"#);
+        assert!(!rig.state().worker_dead());
+    }
+}
+
+/// The snapshot says Off, and a try answered that the light is tried again and did nothing.
+#[test]
+fn a_try_starts_a_picture_whose_worker_panicked_over_off_again() {
+    let rig = Rig::new(RigSetup {
+        state: json!({ "lastOutputTargets": ["usb"], "lastSuccessfulPort": PORT }),
+        ..RigSetup::default()
+    });
+    rig.app.manage(crate::lights::LightsState::default());
+    breaks_after_the_first_frame(&rig);
+    block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+    wait_until("the worker did not stop", || rig.state().worker_dead());
+    let says = || json!(crate::lights::list::snapshot(&rig.handle()))["lights"][0].clone();
+    wait_until("the row says it", || {
+        says()["detail"] == "LIGHTING_WORKER_STOPPED"
+    });
+    has_a_still_screen(&rig);
+
+    let answer = block_on(crate::lights::retry_light(
+        rig.handle(),
+        "strip-1".to_string(),
+    ));
+
+    assert_eq!(answer.status.code, "LIGHT_RETRYING");
+    wait_until("it is lit again", || says()["state"] == "lit");
+    assert!(rig.state().scene_active() && !rig.state().worker_dead());
+    assert_eq!(rig.state().snapshot.read().mode.kind, LightingModeKind::Off);
 }
 
 /// Start again and Reconnect on the Hue page: a new stream over a dead worker would stay dark.

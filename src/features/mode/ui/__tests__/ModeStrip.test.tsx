@@ -1,8 +1,8 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { LIGHTING_MODE_KIND, type LightingModeKind } from "@/shared/contracts/mode";
+import { LIGHTING_MODE_KIND } from "@/shared/contracts/mode";
 
 import { ModeStrip } from "../ModeStrip";
 
@@ -14,13 +14,6 @@ describe("ModeStrip", () => {
     expect(radios).toHaveLength(3);
     expect(radios.map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
     expect(radios.map((r) => r.tabIndex)).toEqual([0, -1, -1]);
-  });
-
-  it("keeps Off among the popup's radios", () => {
-    render(<ModeStrip variant="popup" value={LIGHTING_MODE_KIND.AMBILIGHT} onSelect={() => {}} />);
-    const radios = screen.getAllByRole("radio");
-    expect(radios).toHaveLength(4);
-    expect(radios.map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "true", "false", "false"]);
   });
 
   it("turns the lights off from a lit mode, and back on in the last lit one", async () => {
@@ -47,71 +40,12 @@ describe("ModeStrip", () => {
     expect(screen.getByRole("switch")).toBeDisabled();
   });
 
-  it("walks the popup strip with the arrow keys — the popup had radios but no arrows", async () => {
-    const onSelect = vi.fn();
-    render(<ModeStrip variant="popup" value={LIGHTING_MODE_KIND.OFF} onSelect={onSelect} />);
-    const [off, ambilight, solid] = screen.getAllByRole("radio");
-
-    off?.focus();
-    await userEvent.keyboard("{ArrowRight}");
-    expect(ambilight).toHaveFocus();
-    await userEvent.keyboard("{ArrowRight}");
-    expect(solid).toHaveFocus();
-    expect(onSelect.mock.calls).toEqual([[LIGHTING_MODE_KIND.AMBILIGHT], [LIGHTING_MODE_KIND.SOLID]]);
-  });
-
-  it("keeps a tab stop while a test pattern leaves no mode checked", () => {
-    render(<ModeStrip variant="popup" value={null} onSelect={() => {}} />);
+  it("keeps a tab stop, and the power switch on, while a test picture leaves no mode checked", () => {
+    render(<ModeStrip variant="compact" value={null} onSelect={() => {}} />);
     const radios = screen.getAllByRole("radio");
     expect(radios.every((r) => r.getAttribute("aria-checked") === "false")).toBe(true);
     expect(radios[0]).toHaveAttribute("tabindex", "0");
-  });
-
-  describe("the popup's sliding mark", () => {
-    const strip = (value: LightingModeKind | null, ready = true) => (
-      <ModeStrip variant="popup" value={value} ready={ready} onSelect={() => {}} />
-    );
-    const markIn = (container: HTMLElement) => container.querySelector<HTMLElement>("[class*=popupMark]")!;
-    const placed = (container: HTMLElement) => waitFor(() => expect(markIn(container)).toHaveAttribute("data-placed"));
-
-    it("stands on the chosen mode at once, and travels only for a choice made after", async () => {
-      const view = render(strip(LIGHTING_MODE_KIND.SOLID));
-      const mark = markIn(view.container);
-      expect(mark.style.getPropertyValue("--i")).toBe("2");
-      expect(mark).not.toHaveAttribute("data-placed");
-      await placed(view.container);
-
-      view.rerender(strip(LIGHTING_MODE_KIND.OFF));
-      // The same element: a new one would appear rather than slide.
-      expect(markIn(view.container)).toBe(mark);
-      expect(mark.style.getPropertyValue("--i")).toBe("0");
-    });
-
-    it("fades where it stood while a scene plays, and comes back in the new place without a trip", async () => {
-      const view = render(strip(LIGHTING_MODE_KIND.SOLID));
-      await placed(view.container);
-      const mark = markIn(view.container);
-
-      view.rerender(strip(null));
-      expect(mark).toHaveAttribute("data-none");
-      expect(mark.style.getPropertyValue("--i")).toBe("2");
-
-      view.rerender(strip(LIGHTING_MODE_KIND.AMBILIGHT));
-      const back = markIn(view.container);
-      expect(back).not.toBe(mark);
-      expect(back).toHaveAttribute("data-back");
-      expect(back.style.getPropertyValue("--i")).toBe("1");
-    });
-
-    it("moves for nothing until its value is known", async () => {
-      const view = render(strip(LIGHTING_MODE_KIND.OFF, false));
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-      view.rerender(strip(LIGHTING_MODE_KIND.EFFECT, true));
-      expect(markIn(view.container)).not.toHaveAttribute("data-placed");
-      await placed(view.container);
-      view.rerender(strip(LIGHTING_MODE_KIND.EFFECT, false));
-      expect(markIn(view.container)).not.toHaveAttribute("data-placed");
-    });
+    expect(screen.getByRole("switch")).toBeChecked();
   });
 
   it("skips the modes that have no output to go to", async () => {

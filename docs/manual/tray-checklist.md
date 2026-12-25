@@ -58,8 +58,10 @@ Do these with the window closed unless the line says otherwise.
 - [ ] Brightness shows what the lights are at, and is grey while they are off. A step changes the lights and the slider in
       an open window, and is still there after a restart.
 - [ ] A scene called "Film & TV" shows its "&".
-- [ ] "Show LEDs on Screen" opens the preview and brings its controls back when it is already open. When it cannot open,
-      the app says so.
+- [ ] "Show LEDs on Screen" puts the LEDs and the bar on the screen, also with the window closed, and is ticked for as
+      long as they are there. Pressed again it takes them off, with a test picture playing too. With no light set up it is
+      grey. When it cannot open, the app says so.
+- [ ] Started with `--tray`, "Show LEDs on Screen" works before the window was ever opened.
 - [ ] "Close LEDs on Screen" closes an open LED preview or LED Setup overlay.
 - [ ] Windows and macOS: resting on the icon says the mode and the brightness.
 - [ ] The menu follows the app's language when it is changed, names of ready-made scenes included.

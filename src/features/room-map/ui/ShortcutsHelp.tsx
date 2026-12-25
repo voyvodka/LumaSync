@@ -9,11 +9,11 @@ import { ShortcutList, type ShortcutItem } from "@/shared/ui/ShortcutList/Shortc
 import { IS_MAC } from "./keyCaps";
 
 // The plan's own gestures, which the 3D stage's camera takes instead.
-const PLAN_ONLY = new Set(["pan", "addToSelection", "boxSelect"]);
+const PLAN_ONLY = new Set(["pan", "boxSelect"]);
 const ROOM_ONLY = new Set(["raise", "raisePoint"]);
 
-/** Wide enough that few lines wrap: the plan's fifteen then fit the smallest window without a scroll. */
-const LIST_WIDTH = 336;
+/** Wide enough that no line wraps: fifteen then fit the smallest window without a scroll. */
+const LIST_WIDTH = 392;
 
 /** The editor's keys, behind one button; in the 3D room, only those that work there. */
 export function ShortcutsHelp({ buttonClassName, room = false }: { buttonClassName?: string; room?: boolean }) {
@@ -42,7 +42,7 @@ export function ShortcutsHelp({ buttonClassName, room = false }: { buttonClassNa
     { id: "panKeyboard", keys: [arrows], label: room ? t("roomMap:shortcuts.turnKeyboard") : t("roomMap:shortcuts.panKeyboard") },
     { id: "pan", keys: [t("roomMap:shortcuts.keys.space"), drag], label: t("roomMap:shortcuts.pan") },
     { id: "zoom", keys: [t("roomMap:shortcuts.scrollWheel")], label: t("roomMap:shortcuts.zoom") },
-    { id: "addToSelection", keys: [shift, t("roomMap:shortcuts.keys.click")], label: t("roomMap:shortcuts.addToSelection") },
+    { id: "addToSelection", keys: [shift, t("roomMap:shortcuts.keys.click")], label: t("roomMap:shortcuts.addToSelection", { keys: `${shift}${IS_MAC ? "" : "+"}${t("roomMap:shortcuts.keys.enter")}` }) },
     { id: "boxSelect", keys: [t("roomMap:shortcuts.keys.floorDrag")], label: t("roomMap:shortcuts.boxSelect") },
     { id: "freeDrag", keys: [alt, drag], label: t("roomMap:shortcuts.freeDrag") },
     { id: "raise", keys: [shift, drag], label: t("roomMap:shortcuts.raise") },

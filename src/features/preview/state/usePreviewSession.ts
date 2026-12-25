@@ -6,7 +6,7 @@ import { getPreviewSession } from "../previewApi";
 import { listenPreviewSession } from "../previewEventsApi";
 
 /**
- * The session as Rust holds it, for the popup. The listener goes up before the read, so a change
+ * The session as Rust holds it, for the bar. The listener goes up before the read, so a change
  * between the two is not missed; an event that lands first is not overwritten by the older read.
  * `null` until the first answer, and after a read that failed.
  */
@@ -34,7 +34,7 @@ export function usePreviewSession(): PreviewSession | null {
         return read();
       })
       .catch((error: unknown) => {
-        // Without the listener the popup still opens on the session as it is.
+        // Without the listener the bar still opens on the session as it is.
         console.error("[LumaSync] preview session listener failed:", error);
         return read();
       });

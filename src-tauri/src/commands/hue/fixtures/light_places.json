@@ -1,0 +1,263 @@
+[
+  {
+    "name": "a place goes to its light under whatever number it has now",
+    "roomMap": {
+      "hueChannels": [
+        { "channelIndex": 0, "channelId": 0, "lightKey": "left:0", "entertainmentAreaId": "area-1", "x": -0.8, "y": 0 },
+        { "channelIndex": 1, "channelId": 1, "lightKey": "right:0", "entertainmentAreaId": "area-1", "x": 0.8, "y": 0 },
+        { "channelIndex": 2, "channelId": 2, "lightKey": "lamp:0", "entertainmentAreaId": "area-1", "x": 0.1, "y": 0 }
+      ],
+      "zones": []
+    },
+    "channels": [
+      { "channelId": 0, "lightKey": "right:0", "x": 0, "y": 0 },
+      { "channelId": 1, "lightKey": "lamp:0", "x": 0, "y": 0 }
+    ],
+    "expected": [0.8, 0.1]
+  },
+  {
+    "name": "a place without a key goes by the id, which need not be its number",
+    "roomMap": {
+      "hueChannels": [
+        { "channelIndex": 0, "channelId": 1, "entertainmentAreaId": "area-1", "x": -0.8, "y": 0 },
+        { "channelIndex": 1, "channelId": 4, "entertainmentAreaId": "area-1", "x": 0.8, "y": 0 }
+      ],
+      "zones": []
+    },
+    "channels": [
+      { "channelId": 1, "lightKey": "left:0", "x": 0, "y": 0 },
+      { "channelId": 4, "lightKey": "right:0", "x": 0, "y": 0 },
+      { "channelId": 7, "lightKey": "new:0", "x": 0.3, "y": 0 }
+    ],
+    "expected": [-0.8, 0.8, 0.3]
+  },
+  {
+    "name": "a place without a key goes by the bridge's id once a light before it is gone",
+    "roomMap": {
+      "hueChannels": [
+        { "channelIndex": 0, "channelId": 0, "entertainmentAreaId": "area-1", "x": -0.8, "y": 0 },
+        { "channelIndex": 1, "channelId": 1, "entertainmentAreaId": "area-1", "x": 0.8, "y": 0 },
+        { "channelIndex": 2, "channelId": 2, "entertainmentAreaId": "area-1", "x": 0.1, "y": 0 }
+      ],
+      "zones": []
+    },
+    "channels": [
+      { "channelId": 0, "lightKey": "left:0", "x": 0, "y": 0 },
+      { "channelId": 2, "lightKey": "lamp:0", "x": 0, "y": 0 }
+    ],
+    "expected": [-0.8, 0.1]
+  },
+  {
+    "name": "of two places with one id, the one an older build showed the light at wins over the one it left behind",
+    "roomMap": {
+      "hueChannels": [
+        { "channelIndex": 2, "channelId": 2, "entertainmentAreaId": "area-1", "x": 0.1, "y": 0 },
+        { "channelIndex": 0, "channelId": 0, "entertainmentAreaId": "area-1", "x": -0.8, "y": 0 },
+        { "channelIndex": 1, "channelId": 2, "entertainmentAreaId": "area-1", "x": 0.8, "y": 0 }
+      ],
+      "zones": []
+    },
+    "channels": [
+      { "channelId": 0, "lightKey": "left:0", "x": 0, "y": 0 },
+      { "channelId": 2, "lightKey": "lamp:0", "x": 0, "y": 0 }
+    ],
+    "expected": [-0.8, 0.8]
+  },
+  {
+    "name": "of two copies without a key, the area's own wins over the one with no area",
+    "roomMap": {
+      "hueChannels": [
+        { "channelIndex": 0, "channelId": 0, "entertainmentAreaId": "area-1", "x": -0.3, "y": 0 },
+        { "channelIndex": 0, "channelId": 0, "entertainmentAreaId": null, "x": 0.9, "y": 0 }
+      ],
+      "zones": []
+    },
+    "channels": [{ "channelId": 0, "lightKey": "left:0", "x": 0, "y": 0 }],
+    "expected": [-0.3]
+  },
+  {
+    "name": "another area's light with the same key keeps its place to itself",
+    "roomMap": {
+      "hueChannels": [{ "channelIndex": 0, "channelId": 0, "lightKey": "left:0", "entertainmentAreaId": "area-2", "x": -0.8, "y": 0 }],
+      "zones": []
+    },
+    "channels": [{ "channelId": 0, "lightKey": "left:0", "x": 0.2, "y": 0 }],
+    "expected": [0.2]
+  },
+  {
+    "name": "a bridge that names no light goes by the numbers",
+    "roomMap": {
+      "hueChannels": [
+        { "channelIndex": 0, "channelId": 0, "lightKey": "left:0", "entertainmentAreaId": "area-1", "x": -0.8, "y": 0 },
+        { "channelIndex": 1, "channelId": 1, "entertainmentAreaId": "area-1", "x": 0.8, "y": 0 }
+      ],
+      "zones": []
+    },
+    "channels": [
+      { "channelId": 0, "x": 0, "y": 0 },
+      { "channelId": 1, "x": 0, "y": 0 }
+    ],
+    "expected": [-0.8, 0.8]
+  },
+  {
+    "name": "a light named on two channels takes no place whose own light is further down",
+    "roomMap": {
+      "hueChannels": [
+        { "channelIndex": 0, "channelId": 0, "lightKey": "a:0", "entertainmentAreaId": "area-1", "x": -0.5, "y": 0 },
+        { "channelIndex": 1, "channelId": 1, "lightKey": "b:0", "entertainmentAreaId": "area-1", "x": 0.5, "y": 0 }
+      ],
+      "zones": []
+    },
+    "channels": [
+      { "channelId": 0, "x": 0.1, "y": 0 },
+      { "channelId": 1, "x": 0.2, "y": 0 },
+      { "channelId": 2, "lightKey": "a:0", "x": 0, "y": 0 },
+      { "channelId": 3, "lightKey": "b:0", "x": 0, "y": 0 }
+    ],
+    "expected": [0.1, 0.2, -0.5, 0.5]
+  },
+  {
+    "name": "a place set aside is for its light alone, never for a channel with its old number",
+    "roomMap": {
+      "hueChannels": [],
+      "hueLightsAside": [{ "channelIndex": 0, "channelId": 0, "lightKey": "left:0", "entertainmentAreaId": "area-1", "x": -0.8, "y": 0 }],
+      "zones": []
+    },
+    "channels": [
+      { "channelId": 0, "x": 0.1, "y": 0 },
+      { "channelId": 1, "lightKey": "left:0", "x": 0, "y": 0 }
+    ],
+    "expected": [0.1, -0.8]
+  },
+  {
+    "name": "a place set aside comes before the one an older build took from the bridge",
+    "roomMap": {
+      "hueChannels": [{ "channelIndex": 0, "channelId": 0, "entertainmentAreaId": "area-1", "x": 0, "y": 0, "z": 0, "zOrigin": "bridge" }],
+      "hueLightsAside": [{ "channelIndex": 2, "channelId": 2, "lightKey": "left:0", "entertainmentAreaId": "area-1", "x": -0.8, "y": 0 }],
+      "zones": []
+    },
+    "channels": [{ "channelId": 0, "lightKey": "left:0", "x": 0, "y": 0 }],
+    "expected": [-0.8]
+  },
+  {
+    "name": "and still does in the list of a stream that has put the light there",
+    "roomMap": {
+      "hueChannels": [{ "channelIndex": 0, "channelId": 0, "entertainmentAreaId": "area-1", "x": 0, "y": 0, "z": 0, "zOrigin": "bridge" }],
+      "hueLightsAside": [{ "channelIndex": 2, "channelId": 2, "lightKey": "left:0", "entertainmentAreaId": "area-1", "x": -0.8, "y": 0 }],
+      "zones": []
+    },
+    "channels": [{ "channelId": 0, "lightKey": "left:0", "x": -0.8, "y": 0, "bridge": [0, 0] }],
+    "expected": [-0.8]
+  },
+  {
+    "name": "a place given in an older build is the newer word",
+    "roomMap": {
+      "hueChannels": [{ "channelIndex": 0, "channelId": 0, "entertainmentAreaId": "area-1", "x": -0.4, "y": 0, "z": 0, "zOrigin": "bridge" }],
+      "hueLightsAside": [{ "channelIndex": 2, "channelId": 2, "lightKey": "left:0", "entertainmentAreaId": "area-1", "x": -0.8, "y": 0 }],
+      "zones": []
+    },
+    "channels": [{ "channelId": 0, "lightKey": "left:0", "x": 0, "y": 0 }],
+    "expected": [-0.4]
+  },
+  {
+    "name": "and still is in the list of a stream",
+    "roomMap": {
+      "hueChannels": [{ "channelIndex": 0, "channelId": 0, "entertainmentAreaId": "area-1", "x": -0.4, "y": 0, "z": 0, "zOrigin": "bridge" }],
+      "hueLightsAside": [{ "channelIndex": 2, "channelId": 2, "lightKey": "left:0", "entertainmentAreaId": "area-1", "x": -0.8, "y": 0 }],
+      "zones": []
+    },
+    "channels": [{ "channelId": 0, "lightKey": "left:0", "x": -0.4, "y": 0, "bridge": [0, 0] }],
+    "expected": [-0.4]
+  },
+  {
+    "name": "a light named in an older build stays where it was named",
+    "roomMap": {
+      "hueChannels": [{ "channelIndex": 0, "channelId": 0, "entertainmentAreaId": "area-1", "x": 0, "y": 0, "z": 0, "zOrigin": "bridge", "label": "Shelf" }],
+      "hueLightsAside": [{ "channelIndex": 2, "channelId": 2, "lightKey": "left:0", "entertainmentAreaId": "area-1", "x": -0.8, "y": 0 }],
+      "zones": []
+    },
+    "channels": [{ "channelId": 0, "lightKey": "left:0", "x": 0, "y": 0 }],
+    "expected": [0]
+  },
+  {
+    "name": "a channel that lost a lamp keeps its place",
+    "roomMap": {
+      "hueChannels": [
+        { "channelIndex": 0, "channelId": 0, "lightKey": "a:0+b:0", "entertainmentAreaId": "area-1", "x": -0.6, "y": 0 },
+        { "channelIndex": 1, "channelId": 1, "lightKey": "right:0", "entertainmentAreaId": "area-1", "x": 0.8, "y": 0 }
+      ],
+      "zones": []
+    },
+    "channels": [
+      { "channelId": 0, "lightKey": "right:0", "x": 0, "y": 0 },
+      { "channelId": 1, "lightKey": "a:0", "x": 0, "y": 0 }
+    ],
+    "expected": [0.8, -0.6]
+  },
+  {
+    "name": "a channel that took a lamp in keeps its place",
+    "roomMap": {
+      "hueChannels": [{ "channelIndex": 0, "channelId": 0, "lightKey": "a:0", "entertainmentAreaId": "area-1", "x": -0.6, "y": 0 }],
+      "zones": []
+    },
+    "channels": [{ "channelId": 0, "lightKey": "a:0+b:0", "x": 0, "y": 0 }],
+    "expected": [-0.6]
+  },
+  {
+    "name": "two lamps now on one channel leave neither's place to it",
+    "roomMap": {
+      "hueChannels": [
+        { "channelIndex": 0, "channelId": 0, "lightKey": "a:0", "entertainmentAreaId": "area-1", "x": -0.6, "y": 0 },
+        { "channelIndex": 1, "channelId": 1, "lightKey": "b:0", "entertainmentAreaId": "area-1", "x": 0.6, "y": 0 }
+      ],
+      "zones": []
+    },
+    "channels": [{ "channelId": 0, "lightKey": "a:0+b:0", "x": 0.2, "y": 0 }],
+    "expected": [0.2]
+  },
+  {
+    "name": "parted again, each goes back to the place that waited",
+    "roomMap": {
+      "hueChannels": [{ "channelIndex": 0, "channelId": 0, "lightKey": "a:0+b:0", "entertainmentAreaId": "area-1", "x": 0.2, "y": 0 }],
+      "hueLightsAside": [
+        { "channelIndex": 0, "channelId": 0, "lightKey": "a:0", "entertainmentAreaId": "area-1", "x": -0.6, "y": 0 },
+        { "channelIndex": 1, "channelId": 1, "lightKey": "b:0", "entertainmentAreaId": "area-1", "x": 0.6, "y": 0 }
+      ],
+      "zones": []
+    },
+    "channels": [
+      { "channelId": 0, "lightKey": "a:0", "x": 0, "y": 0 },
+      { "channelId": 1, "lightKey": "b:0", "x": 0, "y": 0 }
+    ],
+    "expected": [-0.6, 0.6]
+  },
+  {
+    "name": "a segment is not its neighbour on the same lamp",
+    "roomMap": {
+      "hueChannels": [{ "channelIndex": 0, "channelId": 0, "lightKey": "strip:0", "entertainmentAreaId": "area-1", "x": -0.6, "y": 0 }],
+      "zones": []
+    },
+    "channels": [
+      { "channelId": 0, "lightKey": "strip:1", "x": 0.2, "y": 0 },
+      { "channelId": 1, "lightKey": "strip:10", "x": 0.3, "y": 0 }
+    ],
+    "expected": [0.2, 0.3]
+  },
+  {
+    "name": "a place known to be no light's goes to none",
+    "roomMap": {
+      "hueChannels": [
+        { "channelIndex": 0, "channelId": 0, "lightKey": "left:0", "entertainmentAreaId": "area-1", "x": -0.8, "y": 0 },
+        { "channelIndex": 1, "channelId": 1, "lightKey": "", "entertainmentAreaId": "area-1", "x": 0.9, "y": 0 },
+        { "channelIndex": 2, "channelId": 2, "lightKey": "", "entertainmentAreaId": "area-1", "x": 0.7, "y": 0 }
+      ],
+      "zones": []
+    },
+    "channels": [
+      { "channelId": 0, "lightKey": "left:0", "x": 0, "y": 0 },
+      { "channelId": 1, "lightKey": "new:0", "x": 0.1, "y": 0 },
+      { "channelId": 2, "x": 0.2, "y": 0 }
+    ],
+    "expected": [-0.8, 0.1, 0.2]
+  }
+]

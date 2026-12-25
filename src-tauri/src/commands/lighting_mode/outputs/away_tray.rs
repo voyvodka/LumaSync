@@ -2,6 +2,7 @@
 //! the tray menu and a Hue release.
 
 use super::*;
+use crate::commands::preview::{choice_answered, choice_pressed, PreviewSessionState};
 
 /// Which way the user went: away (locked, asleep, display off) or back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -258,14 +259,25 @@ pub fn run_tray_lighting<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKind)
 }
 
 /// The running mode's own item: no choice, as its button in the main window is none, unless the
-/// mode's worker is dead and this is how it is started again.
+/// mode's worker is dead and this is how it is started again, or a picture only interrupted the mode.
 pub fn rerun_tray_lighting<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKind) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if blocking(&app, worker_dead).await.unwrap_or(false) {
+        let gone = blocking(&app, |app| {
+            Ok(picture_takes_lights(app) || worker_dead(app)?)
+        });
+        if gone.await.unwrap_or(false) {
             run_tray_lighting(&app, kind);
         }
     });
+}
+
+/// A picture of the preview has the lights, is on its way to them, or is not off them yet.
+fn picture_takes_lights<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let on_screen = app
+        .try_state::<PreviewSessionState>()
+        .is_some_and(|preview| preview.has_scene());
+    on_screen || app.state::<LightingRuntimeState>().scene_active()
 }
 
 /// A scene as the tray plays it.
@@ -340,7 +352,7 @@ pub(crate) async fn play_from_tray<R: Runtime>(
 }
 
 /// `kind` runs, is meant to, and can take another look as it is: a dead worker has to be started again,
-/// and a test or a preview that has the lights is ended by a choice.
+/// and a test or a picture that has the lights, or is about to, is ended by a choice.
 async fn goes_on_in<R: Runtime>(
     app: &AppHandle<R>,
     kind: LightingModeKind,
@@ -405,17 +417,18 @@ pub(crate) fn tray_looks<R: Runtime>(app: &AppHandle<R>) -> TrayLooks {
 
 /// The slider's own way: what runs, or is coming up, at `brightness`. A scene that plays at a level of
 /// its own is dimmed for this run, and the user's brightness stays.
-pub(crate) async fn retune_from_tray<R: Runtime>(
+pub(crate) async fn dim_from_tray<R: Runtime>(
     app: &AppHandle<R>,
     brightness: f32,
-) -> Result<Option<RetuneLightingResult>, String> {
+) -> Result<Option<CommandStatus>, String> {
     let state = app.state::<LightingRuntimeState>();
     let kind = state.outputs.intent().kind;
     if kind == LightingModeKind::Off {
         return Ok(None);
     }
     let persisted = shell_state::persisted(app);
-    let mut mode = payload_for(kind, &[], &state.tuning.stored(), persisted.as_ref());
+    let stored = state.tuning.stored();
+    let mut mode = payload_for(kind, &[], &stored, persisted.as_ref(), None);
     mode.stamp_brightness(brightness);
     let tuning = LightingTuning {
         solid: mode.solid,
@@ -423,14 +436,15 @@ pub(crate) async fn retune_from_tray<R: Runtime>(
         effect: mode.effect,
         ..LightingTuning::default()
     };
-    retune_lighting(app.clone(), tuning).await.map(Some)
+    let retuned = retune_lighting(app.clone(), tuning).await?;
+    Ok(Some(retuned.status))
 }
 
 pub fn set_tray_brightness<R: Runtime>(app: &AppHandle<R>, brightness: f32) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        match retune_from_tray(&app, brightness).await {
-            Ok(Some(result)) => info!("[outputs] tray brightness: {}", result.status.code),
+        match dim_from_tray(&app, brightness).await {
+            Ok(Some(status)) => info!("[outputs] tray brightness: {}", status.code),
             Ok(None) => {}
             Err(error) => warn!("[outputs] tray brightness failed: {error}"),
         }
@@ -448,8 +462,11 @@ pub(crate) async fn release_hue_with<R: Runtime>(
         previous.clone_from(&intent.targets);
         intent.give_up(OutputTarget::Hue);
     });
+    let picture = choice_pressed(app);
     cancel_boot_retry(app, "Hue was stopped");
-    run_ticketed(app, ticket, TxKind::Release { trigger, previous }).await
+    let released = run_ticketed(app, ticket, TxKind::Release { trigger, previous }).await;
+    choice_answered(app, picture);
+    released
 }
 
 /// The body of `restart_hue_output`.
@@ -466,6 +483,7 @@ pub(crate) async fn restart_hue_with<R: Runtime>(
             outcome: ApplyOutputsOutcome::default(),
         });
     };
+    let picture = choice_pressed(app);
     cancel_boot_retry(app, "Hue was restarted");
     // The press answers "is Hue in the mode" afresh, as a choice does.
     state
@@ -476,5 +494,7 @@ pub(crate) async fn restart_hue_with<R: Runtime>(
         Ok(())
     })
     .await;
-    run_ticketed(app, ticket, TxKind::HueRestart).await
+    let restarted = run_ticketed(app, ticket, TxKind::HueRestart).await;
+    choice_answered(app, picture);
+    restarted
 }

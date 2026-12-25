@@ -367,3 +367,27 @@ describe("UsbStripObject — points with heights", () => {
     expect(onPickPoint).toHaveBeenLastCalledWith("strip-1", 1, 2);
   });
 });
+
+describe("UsbStripObject — round a pole", () => {
+  const wound: UsbStripPlacement = { ...PLACEMENT, endX: 1, endY: 1, corners: [{ x: 2, y: 2 }], wrap: { diameterMeters: 0.2, turns: 5 } };
+  const pole = { x: 1, y: 1, width: 0.2, depth: 0.2, rotation: 0, round: true, column: null };
+  const middleOf = (points: string) => {
+    const at = points.split(" ").map((p) => p.split(",").map(Number) as [number, number]);
+    return [0, 1].map((k) => (Math.min(...at.map((p) => p[k]!)) + Math.max(...at.map((p) => p[k]!))) / 2);
+  };
+
+  it("is a ring of the pole's size with no point to drag, carried whole", () => {
+    const onChange = vi.fn<(strip: UsbStripPlacement) => void>();
+    const { container } = render(<UsbStripObject placement={wound} pxPerMeter={PX_PER_METER} selected pole={pole} room={{ width: 5, depth: 4 }} onSelect={() => {}} onChange={onChange} />);
+    expect(container.querySelector("[data-strip-point]")).toBeNull();
+    expect(container.querySelector("polyline")).toBeNull();
+    const ring = () => container.querySelector("[data-strip-pole]")!.getAttribute("points")!;
+    expect(middleOf(ring())).toEqual([expect.closeTo(80, 6), expect.closeTo(80, 6)]);
+    const hit = container.querySelector('polygon[stroke="transparent"]')!;
+    fireEvent.pointerDown(hit, { button: 0, pointerId: 1, clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(hit, { button: 0, pointerId: 1, clientX: 80, clientY: 40 });
+    expect(middleOf(ring())).toEqual([expect.closeTo(160, 6), expect.closeTo(120, 6)]);
+    fireEvent.pointerUp(hit, { button: 0, pointerId: 1, clientX: 80, clientY: 40 });
+    expect(onChange).toHaveBeenCalledWith({ ...wound, startX: 2, startY: 1.5, endX: 2, endY: 1.5 });
+  });
+});

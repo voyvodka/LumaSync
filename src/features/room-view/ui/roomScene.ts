@@ -47,6 +47,7 @@ import { coveredRects, deskOutline, deskPlan } from "../model/deskPlan";
 import type { PickLeg, Pickable } from "../model/picking";
 import { nearestWallFacing, type OutlineEdge, roomEdges } from "../model/roomOutline";
 import { hueChannelScenePoint, roomToScene, type ScenePoint, tvMountHeight } from "../model/roomSpace";
+import { ridersOf } from "../model/riders";
 import { contactShadow, floorFinish, floorParts, NOT_FLOOR, roomLights, WALL_THICKNESS, wallFootShade, wallGeometry } from "./scene/environment";
 import { baseOf, classifyFurniture, modelTop, placedSurfaceTop } from "../model/furnitureModel";
 import { type LampFamily, ONE_SIDED } from "../model/lampFamily";
@@ -64,12 +65,14 @@ import { placementLayout } from "@/features/strips/model/placementStrip";
 import type { LedStrip } from "@/shared/contracts/strips";
 import type * as Accents from "./scene/accents";
 import { buildScreen } from "./scene/screen";
-import { buildSelectionMark } from "./scene/selection";
+import { buildSelectionMark, type SelectionMark } from "./scene/selection";
 import { type Beams, buildBeams } from "./scene/beams";
 import { buildZoneBoxes, type ZoneLight } from "./scene/zoneBoxes";
 import type { LedTape } from "./scene/ledTape";
-import { type DrawnStrip, drawStrip, STRIP_GLOW, stripPaint, stripsTop } from "./scene/strips";
+import { type DrawnStrip, drawStrip, STRIP_GLOW, stripPaint, stripsTop, woundColumns } from "./scene/strips";
 
+/** Of the picked one's mark, for the rest of its group. */
+const GROUP_MARK = 0.6;
 /** The carried light's amber, so a dock drag reads as the same gesture. */
 const HELD_LIGHT = 0xffb020;
 const SKY_OUTSIDE = { night: new Color(0x1a2342), dusk: new Color(0x3a4568), day: new Color(0xbcd4ee) };
@@ -180,6 +183,8 @@ export interface RoomScene {
   pickables: readonly Pickable[];
   /** Marks the object with this id, or nothing; true when the mark changed. */
   select(objectId: string | null): boolean;
+  /** Marks these besides it, fainter: the rest of its group. True when that changed. */
+  selectGroup(objectIds: readonly string[]): boolean;
   /** How far the selected strip shows through the screen it is behind, over 0 to 1; false when none does. */
   showThrough(share: number): boolean;
   /** Outlines the Hue zones being edited, or none; true when that changed. */
@@ -201,10 +206,10 @@ export interface RoomScene {
   /** `null` keeps each lamp's own colour; a palette gives lamp i stop i mod n. */
   setMood(lampColour: number | null, levels: MoodLevels, palette?: readonly number[]): void;
   /** Null for a lamp: its light and glow are built into the scene. Without riders a desk leaves its
-   *  monitor, as an inspector edit does. */
-  lift(objectId: string, withRiders?: boolean): LiftedPiece | null;
-  /** Shifts the selection's mark by this much in the scene, as a piece slid in place moves. */
-  shiftMark(dx: number, dz: number): void;
+   *  monitor, as an inspector edit does; `group` rides whatever it is, on a lamp too. */
+  lift(objectId: string, withRiders?: boolean, group?: readonly string[]): LiftedPiece | null;
+  /** Shifts the mark by this much in the scene, as a piece slid in place moves: the selection's, or that object's. */
+  shiftMark(dx: number, dz: number, objectId?: string): void;
   /** Where to aim and how far the room reaches from it. */
   target: Vector3;
   radius: number;
@@ -400,7 +405,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       pickables.push({ id, kind: "light", centre, half: [width / 2 + 0.05, height / 2 + 0.05, 0.08], angle: 0, around: TV_ANCHOR_OBJECT_ID, through: screen.rim !== null });
       continue;
     }
-    const drawn = drawStrip(strip, config, models);
+    const drawn = drawStrip(strip, config, models, undefined, options.lambert);
     if (!drawn) continue;
     stripMaterials.push(drawn.lit);
     tapes.push(...drawn.tapes);
@@ -515,17 +520,22 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     };
   });
   // A column is cut only in the camera's line to the room: cut for merely being near, it read as a stool.
+  // One with a strip round it, one carried onto it too, stands as high as that goes and is never cut: the lit
+  // tape hung in the air.
+  const wound = woundColumns(config.usbStrips.filter((strip) => strip !== backlight), config);
+  let heldRound: ReadonlyMap<string, number> = new Map();
+  const woundTo = (id: string) => Math.min(H, Math.max(wound.get(id) ?? 0, heldRound.get(id) ?? 0));
   const columns = build.columns.map((column) => {
     const mesh = new Mesh(columnGeometry(column, finish.walls), wallMaterial);
     const at = roomToScene(column.x, column.y, 0, dims);
     mesh.position.set(at.x, 0, at.z);
     mesh.rotation.y = -((column.rotation ?? 0) * Math.PI) / 180;
-    mesh.scale.y = standing;
+    mesh.scale.y = Math.max(standing, woundTo(column.id));
     // Walls cast none, so a column's 2 m shadow was the heaviest shape on the floor.
     mesh.castShadow = false;
     mesh.receiveShadow = true;
     scene.add(mesh);
-    return { mesh, reach: Math.hypot(column.width, column.depth) / 2 + COLUMN_SIGHT };
+    return { mesh, id: column.id, reach: Math.hypot(column.width, column.depth) / 2 + COLUMN_SIGHT };
   });
   const beams = build.beams.map((beam) => {
     const mesh = new Mesh(beamGeometry(beam, dims, standing, finish.walls), wallMaterial);
@@ -563,6 +573,8 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
 
   const mark = buildSelectionMark(pickables);
   scene.add(mark.group);
+  let marked: string | null = null;
+  const groupMarks = new Map<string, SelectionMark>();
   const zoneLights: ZoneLight[] = config.hueChannels.flatMap((channel) => {
     const pick = pickables.find((p) => p.id === hueChannelObjectId(channel.channelIndex));
     if (!channel.zoneId || !channel.zoneRelativePosition || !pick) return [];
@@ -631,15 +643,20 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   };
   setMood(null, { level: 1, ambient: 1, strip: 1, daylight: DUSK_AT });
 
-  // What a held strip was built as, out of sight but in the scene, which frees it.
+  // What each held strip was built as, out of sight but in the scene, which frees it.
   const aside = new Group();
   aside.visible = false;
   scene.add(aside);
-  let held: { id: string; group: Group; tapes: LedTape[]; was: Pickable | null; lit: MeshBasicMaterial } | null = null;
-  const letGo = () => {
-    if (!held) return;
-    const { id, group, was, lit } = held;
-    held = null;
+  const held = new Map<string, { strip: UsbStripPlacement; group: Group; tapes: LedTape[]; was: Pickable | null; lit: MeshBasicMaterial }>();
+  const measureHeld = () => {
+    heldRound = woundColumns([...held.values()].map(({ strip }) => strip), config);
+  };
+  const letGo = (id: string) => {
+    const own = held.get(id);
+    if (!own) return;
+    const { group, was, lit } = own;
+    held.delete(id);
+    measureHeld();
     group.removeFromParent();
     freeObjects(group, stripMaterials);
     if (!was) {
@@ -647,23 +664,43 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       lit.dispose();
     }
     const at = pickables.findIndex((p) => p.id === id);
-    if (was) Object.assign(pickables[at]!, { legs: undefined }, was);
+    if (was) Object.assign(pickables[at]!, { legs: undefined, outline: undefined }, was);
     else if (at >= 0) pickables.splice(at, 1);
-    const own = drawnStrips.get(id);
-    if (own) scene.add(...own.drawn.objects);
+    const drawn = drawnStrips.get(id)?.drawn;
+    if (drawn) scene.add(...drawn.objects);
   };
 
   return {
     scene,
     pickables,
     select(objectId) {
-      const marked = mark.select(objectId);
+      marked = objectId;
+      const changed = mark.select(objectId);
       const seen = pickables.some((p) => p.through && p.id === objectId);
       const rim = screen?.rim;
-      if (!rim || seen === rim.through.visible) return marked;
+      if (!rim || seen === rim.through.visible) return changed;
       rim.through.visible = seen;
       rim.showThrough(1);
       return true;
+    },
+    selectGroup(objectIds) {
+      let changed = false;
+      for (const [id, other] of groupMarks) {
+        if (objectIds.includes(id)) continue;
+        groupMarks.delete(id);
+        other.group.removeFromParent();
+        freeObjects(other.group);
+        changed = true;
+      }
+      for (const id of objectIds) {
+        if (groupMarks.has(id)) continue;
+        const other = buildSelectionMark(pickables, GROUP_MARK);
+        other.select(id);
+        scene.add(other.group);
+        groupMarks.set(id, other);
+        changed = true;
+      }
+      return changed;
     },
     showThrough(share) {
       if (!screen?.rim?.through.visible) return false;
@@ -694,13 +731,18 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       return true;
     },
     holdStrip(objectId, strip) {
-      if (held?.id !== objectId || strip === null) letGo();
-      if (strip === null) {
+      const remark = () => {
         mark.refresh();
+        groupMarks.get(objectId)?.refresh();
+      };
+      if (strip === null) {
+        letGo(objectId);
+        remark();
         return;
       }
       const own = drawnStrips.get(objectId);
-      if (!held) {
+      let at = held.get(objectId);
+      if (!at) {
         if (own) aside.add(...own.drawn.objects);
         // One too short to be drawn before has no colour of its own yet.
         const lit = own?.drawn.lit ?? stripPaint();
@@ -708,19 +750,22 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
           paintStrip(lit, stripMaterials.length);
           stripMaterials.push(lit);
         }
-        held = { id: objectId, group: new Group(), tapes: [], was: own ? { ...own.pickable } : null, lit };
-        scene.add(held.group);
+        at = { strip, group: new Group(), tapes: [], was: own ? { ...own.pickable } : null, lit };
+        held.set(objectId, at);
+        scene.add(at.group);
       }
-      freeObjects(held.group, stripMaterials);
-      const drawn = drawStrip(strip, config, models, held.lit);
-      held.tapes = drawn?.tapes ?? [];
+      freeObjects(at.group, stripMaterials);
+      const drawn = drawStrip(strip, config, models, at.lit, options.lambert);
+      at.strip = strip;
+      at.tapes = drawn?.tapes ?? [];
+      measureHeld();
       if (!drawn) return;
-      held.group.add(...drawn.objects);
-      const box = { legs: undefined, ...drawn.pick, hidden: false };
+      at.group.add(...drawn.objects);
+      const box = { legs: undefined, outline: undefined, ...drawn.pick, hidden: false };
       const pickable = pickables.find((p) => p.id === objectId);
       if (pickable) Object.assign(pickable, box);
       else pickables.push({ id: objectId, kind: "light", ...box, line: true, rises: true });
-      mark.refresh();
+      remark();
     },
     setThrows(editing) {
       if (!throws) {
@@ -731,28 +776,25 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       throws?.paint(...painted);
     },
     faceCamera(q, camera) {
-      mark.orient(q);
+      for (const each of [mark, ...groupMarks.values()]) each.orient(q);
       zoneBoxes.orient(q, camera);
     },
-    lift(objectId: string, withRiders = true) {
-      const piece = liftables.get(objectId);
-      if (!piece || (piece.spans.length === 0 && piece.extras.length === 0)) return null;
-      const riders = new Map<string, Liftable>();
-      const ride = (id: string, locked: boolean | undefined) => {
+    lift(objectId: string, withRiders = true, group: readonly string[] = []) {
+      const riders = new Map(group.flatMap((id) => (id !== objectId && liftables.has(id) ? [[id, liftables.get(id)!] as const] : [])));
+      const { x, z } = pickables.find((p) => p.id === objectId)?.centre ?? { x: 0, z: 0 };
+      // A lamp has nothing to lift, and still takes its group along.
+      const piece = liftables.get(objectId) ?? (riders.size > 0 ? { spans: [], extras: [], pivot: { x, z } } : null);
+      if (!piece || (piece.spans.length === 0 && piece.extras.length === 0 && riders.size === 0)) return null;
+      for (const id of withRiders ? ridersOf(config, new Set([objectId, ...group]), models) : []) {
         const rider = liftables.get(id);
-        // A locked piece is not put down with its desk, so it does not leave with it either.
-        if (rider && !locked) riders.set(id, rider);
-      };
-      if (withRiders) {
-        if (screen?.deskId != null && furnitureObjectId(screen.deskId) === objectId) ride(TV_ANCHOR_OBJECT_ID, config.tvAnchor?.locked);
-        for (const f of config.furniture) {
-          const model = models.get(f.id);
-          if (model && "base" in model && (model.on === objectId || (model.kind === "computer" && model.under === objectId))) ride(furnitureObjectId(f.id), f.locked);
-        }
+        if (rider) riders.set(id, rider);
       }
       return liftPiece(scene, piece, riders);
     },
-    shiftMark: mark.shift,
+    shiftMark(dx, dz, objectId) {
+      if (objectId === undefined || objectId === marked) mark.shift(dx, dz);
+      else groupMarks.get(objectId)?.shift(dx, dz);
+    },
     setMood,
     target: new Vector3(0, H * 0.3, 0),
     radius: Math.hypot(W, D, H) / 2,
@@ -795,10 +837,11 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
         return lowered;
       });
       const flat = Math.hypot(direction.x, direction.z) || 1;
-      for (const { mesh: column, reach } of columns) {
+      for (const { mesh: column, id, reach } of columns) {
         const toward = (column.position.x * direction.x + column.position.z * direction.z) / flat;
         const aside = Math.abs(column.position.x * direction.z - column.position.z * direction.x) / flat;
-        const height = ease(column.scale.y, toward > 0.15 && aside <= reach ? WALL_CUT_HEIGHT : standing);
+        const round = woundTo(id);
+        const height = ease(column.scale.y, round === 0 && toward > 0.15 && aside <= reach ? WALL_CUT_HEIGHT : Math.max(standing, round));
         if (column.scale.y !== height) {
           column.scale.y = height;
           changed = true;
@@ -815,10 +858,10 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       return changed;
     },
     setPixelsPerMetre(ppm: number) {
-      mark.setPixelsPerMetre(ppm);
+      for (const each of [mark, ...groupMarks.values()]) each.setPixelsPerMetre(ppm);
       zoneBoxes.setPixelsPerMetre(ppm);
       for (const tape of tapes) tape.setPixelsPerMetre(ppm);
-      for (const tape of held?.tapes ?? []) tape.setPixelsPerMetre(ppm);
+      for (const { tapes: own } of held.values()) for (const tape of own) tape.setPixelsPerMetre(ppm);
       screen?.rim?.setPixelsPerMetre(ppm);
     },
   };

@@ -78,16 +78,28 @@ import type {
   ReleaseHueTrigger,
   RetuneLightingResult,
 } from "./lightingRuntime";
+import type {
+  BlinkLightStatusCode,
+  ForgetLightStatusCode,
+  LIGHTS_COMMANDS,
+  LightChange,
+  LightCommandResult,
+  LightId,
+  LightsSnapshot,
+  RetryLightStatusCode,
+  UpdateLightStatusCode,
+} from "./lights";
 import type { NotificationPayload, NotificationResult, PLATFORM_COMMANDS } from "./platform";
 import type {
+  FitPreviewBarPayload,
+  HoldPreviewPayload,
   LedTestPatternResult,
+  OpenPreviewPayload,
   PREVIEW_COMMANDS,
   PreviewSession,
   PreviewSessionResult,
-  SetPreviewPopupHiddenPayload,
   SetPreviewSceneBlackBordersPayload,
   SetPreviewSceneBrightnessPayload,
-  SetPreviewTwinHiddenPayload,
   StartPreviewScenePayload,
   StartLedTestPatternPayload,
   TwinFrameChannel,
@@ -216,6 +228,13 @@ export interface CommandMap {
   restart_hue_output: NoArgs<ApplyOutputsResult>;
   get_lighting_runtime: NoArgs<LightingRuntimeSnapshot>;
 
+  // --- lights by id -------------------------------------------------------
+  get_lights: NoArgs<LightsSnapshot>;
+  update_light: Command<{ id: LightId; change: LightChange }, LightCommandResult<UpdateLightStatusCode>>;
+  blink_light: Command<{ id: LightId }, LightCommandResult<BlinkLightStatusCode>>;
+  retry_light: Command<{ id: LightId }, LightCommandResult<RetryLightStatusCode>>;
+  forget_light: Command<{ id: LightId }, LightCommandResult<ForgetLightStatusCode>>;
+
   // --- platform -----------------------------------------------------------
   show_notification: Command<{ payload: NotificationPayload }, NotificationResult>;
   request_notification_permission: NoArgs<NotificationResult>;
@@ -224,11 +243,12 @@ export interface CommandMap {
   // --- preview ------------------------------------------------------------
   start_led_test_pattern: Command<{ payload: StartLedTestPatternPayload }, LedTestPatternResult>;
   stop_led_test_pattern: NoArgs<LedTestPatternResult>;
-  open_preview: NoArgs<PreviewSessionResult>;
+  open_preview: Command<{ payload: OpenPreviewPayload }, PreviewSessionResult>;
   close_preview: NoArgs<PreviewSessionResult>;
-  set_preview_popup_hidden: Command<{ payload: SetPreviewPopupHiddenPayload }, PreviewSessionResult>;
   get_preview_session: NoArgs<PreviewSession>;
-  set_preview_twin_hidden: Command<{ payload: SetPreviewTwinHiddenPayload }, PreviewSessionResult>;
+  hold_preview: Command<{ payload: HoldPreviewPayload }, PreviewSessionResult>;
+  fit_preview_bar: Command<{ payload: FitPreviewBarPayload }, null>;
+  expand_preview_bar: NoArgs<null>;
   start_preview_scene: Command<{ payload: StartPreviewScenePayload }, PreviewSessionResult>;
   stop_preview_scene: NoArgs<PreviewSessionResult>;
   set_preview_scene_brightness: Command<{ payload: SetPreviewSceneBrightnessPayload }, PreviewSessionResult>;
@@ -288,6 +308,7 @@ export type ContractCommandName =
   | ValuesOf<typeof HUE_DEBUG_COMMANDS>
   | ValuesOf<typeof HUE_HEALTH_COMMANDS>
   | ValuesOf<typeof LIGHTING_RUNTIME_COMMANDS>
+  | ValuesOf<typeof LIGHTS_COMMANDS>
   | ValuesOf<typeof PLATFORM_COMMANDS>
   | ValuesOf<typeof PREVIEW_COMMANDS>
   | ValuesOf<typeof ROOM_MAP_COMMANDS>

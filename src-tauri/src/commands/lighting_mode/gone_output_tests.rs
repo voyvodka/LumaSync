@@ -440,9 +440,25 @@ fn press_test(rig: &Rig) -> LedTestPatternResult {
         brightness: 2.0,
         speed: None,
         targets: Some(vec!["usb".to_string()]),
+        lights: None,
         led_calibration: None,
     };
     block_on(start_led_test_pattern(rig.handle(), payload)).unwrap()
+}
+
+/// One that cannot start takes nothing from the scene.
+#[test]
+fn a_test_that_is_refused_leaves_the_scene_playing() {
+    let rig = Rig::new(RigSetup::default());
+    choose(&rig, LightingModeKind::Solid, &["usb"]);
+    block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+
+    assert_eq!(
+        press_test(&rig).status.code,
+        "LED_TEST_PATTERN_INVALID_PARAMS"
+    );
+
+    assert!(rig.state().scene_active());
 }
 
 /// Test pressed, and the computer locked while the start was still on its way: the lock found nothing

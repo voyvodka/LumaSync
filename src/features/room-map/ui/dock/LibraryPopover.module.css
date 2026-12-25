@@ -32,14 +32,14 @@
     box-shadow: var(--lm-focus-ring-inset);
   }
 
-  /* Sized to the fullest shelf, the furniture's three rows, so a change of shelf never moves it. */
+  /* Sized to the fullest shelf, the furniture's four rows, so a change of shelf never moves it. */
   .grid {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
     grid-auto-rows: 72px;
     align-content: start;
     gap: 4px;
-    height: calc(72px * 3 + 4px * 2);
+    height: calc(72px * 4 + 4px * 3);
   }
   .grid[data-switched] { animation: shelf-in var(--lm-dur-base) var(--lm-ease-out); }
   @keyframes shelf-in { from { opacity: 0; } }
@@ -51,7 +51,7 @@
     justify-content: center;
     gap: 6px;
     min-width: 0;
-    padding: 6px;
+    padding: 6px 3px;
     border: 0;
     border-radius: 8px;
     background: rgb(255 255 255 / 2%);

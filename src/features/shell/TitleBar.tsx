@@ -52,6 +52,8 @@ interface TitleBarProps {
   navLocked?: boolean;
   /** Something to act on, ahead of the mode toggle: an update that is ready. */
   extra?: ReactNode;
+  /** "Show on screen", in both modes; absent while there is no light to show. */
+  screenSwitch?: ReactNode;
 }
 
 export const TITLE_BAR_HEIGHT_PX = 36;
@@ -59,7 +61,7 @@ export const TITLE_BAR_HEIGHT_PX = 36;
 /** The page the section tabs switch: the tabs name it as what they control. */
 export const SECTION_PANEL_ID = "lm-section-panel";
 
-export function TitleBar({ uiMode, onErrand = false, onSwitchUIMode, activeSection, onSectionChange, navLocked = false, extra }: TitleBarProps) {
+export function TitleBar({ uiMode, onErrand = false, onSwitchUIMode, activeSection, onSectionChange, navLocked = false, extra, screenSwitch }: TitleBarProps) {
   const { t } = useTranslation();
   const [platform] = useState<Platform>(detectPlatform);
   const [isMaximized, setIsMaximized] = useState(false);
@@ -136,14 +138,20 @@ export function TitleBar({ uiMode, onErrand = false, onSwitchUIMode, activeSecti
         <SectionTabs active={activeSection} onChange={onSectionChange} locked={navLocked} />
       )}
 
-      {/* Spacer — pushes right cluster to the edge. */}
-      <div data-tauri-drag-region className="min-w-0 flex-1" />
+      {/* Spacer — pushes right cluster to the edge. It gives back part of the gaps on its two sides: at
+          the smallest full size the tabs, an update, the switch and the way back fill the bar. */}
+      <div data-tauri-drag-region className="min-w-0 flex-1" style={uiMode === "full" ? { margin: "0 -8px" } : undefined} />
 
       {/* Right cluster: compact/full toggle (+ window controls on win/linux). */}
       <div className="flex shrink-0 items-center" style={{ height: "100%" }}>
         {extra ? (
           <div className={styles.extra} inert={navLocked} data-locked={navLocked || undefined}>
             {extra}
+          </div>
+        ) : null}
+        {screenSwitch ? (
+          <div className={styles.extra} inert={navLocked} data-locked={navLocked || undefined}>
+            {screenSwitch}
           </div>
         ) : null}
         <button

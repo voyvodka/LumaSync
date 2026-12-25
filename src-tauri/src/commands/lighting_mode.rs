@@ -18,6 +18,7 @@
 
 use std::sync::atomic::AtomicUsize;
 
+mod blink;
 mod config;
 pub(crate) mod config_check;
 mod effect_source;
@@ -54,6 +55,9 @@ pub(crate) use config::{DEFAULT_EFFECT, DEFAULT_SOLID};
 pub use led_test_pattern::{start_led_test_pattern, stop_led_test_pattern};
 pub use runtime::LightingRuntimeState;
 pub use transition::stop_lighting_blocking;
+
+pub(crate) use blink::{blink_strip, BlinkRefusal};
+pub(crate) use preview_scene::revive_borrowed_queued;
 
 #[cfg(test)]
 pub(crate) use led_test_pattern::LedTestPatternResult;
@@ -150,6 +154,12 @@ mod picture_quality_tests;
 mod preview_scene_tests;
 #[cfg(test)]
 mod preview_tests;
+
+#[cfg(test)]
+mod picture_press_tests;
+
+#[cfg(test)]
+mod picture_life_tests;
 
 #[cfg(test)]
 mod led_test_pattern_tests;
