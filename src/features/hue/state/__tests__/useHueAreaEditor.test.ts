@@ -330,13 +330,46 @@ describe("saving", () => {
     expect(view.current.open?.draft?.name).toBe("Salon");
   });
 
-  it("waits for Hue only for lights that come or go while the area is lit", async () => {
+  // Hue was off the area for the write, so the bridge's no is one: nothing is kept in the room.
+  it("keeps a draft whose lights the bridge refused while Hue was let go of", async () => {
+    const { result: view } = await opened({ runtimeStatus: runtime("Running", "HUE_STREAM_RUNNING") });
+    act(() => {
+      view.current.place("play", "backRight");
+      view.current.tick("lamp", true);
+    });
+    saveMock.mockResolvedValue(result("HUE_AREA_REFUSED", { area: areaState({ streamer: "ours" }), notSaved: ["lights", "places"] }));
+    await act(async () => view.current.save());
+    expect(saved().roomMap?.hueChannels[0]).toMatchObject({ x: -0.5, y: 0.5 });
+    expect(view.current.open?.draft?.ticked.has("lamp")).toBe(true);
+    expect(view.current.message?.text).toBe("hue:areaEdit.says.refused");
+  });
+
+  it("pauses Hue only for lights that come or go while the area is lit", async () => {
     const { result: view } = await opened({ runtimeStatus: runtime("Starting", "HUE_STREAM_STARTING") });
     expect(view.current.isLit).toBe(true);
     act(() => view.current.place("play", "middle"));
-    expect(view.current.waitsForHue).toBe(false);
+    expect(view.current.pausesHue).toBe(false);
     act(() => view.current.tick("lamp", true));
-    expect(view.current.waitsForHue).toBe(true);
+    expect(view.current.pausesHue).toBe(true);
+  });
+
+  it("says that Hue pauses until the save is over, whatever the runtime reads meanwhile", async () => {
+    const lit = runtime("Running", "HUE_STREAM_RUNNING");
+    const { result: view, rerender, world } = await opened({ runtimeStatus: lit });
+    const reads = (runtimeStatus: typeof lit) => {
+      world.hue = { ...world.hue, runtimeStatus };
+      rerender();
+    };
+    act(() => view.current.tick("lamp", true));
+    expect(view.current.isPausing).toBe(false);
+    let answer: (saved: Awaited<ReturnType<typeof saveMock>>) => void = () => {};
+    saveMock.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    act(() => void view.current.save());
+    reads(runtime("Idle", "HUE_STREAM_STOPPED"));
+    expect(view.current).toMatchObject({ pausesHue: true, isPausing: true });
+    reads(lit);
+    await act(async () => answer(result("HUE_AREA_SAVED", { area: areaState({ streamer: "ours" }) })));
+    expect(view.current).toMatchObject({ open: null, pausesHue: false, isPausing: false });
   });
 });
 

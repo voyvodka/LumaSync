@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { HUE_AREA_NAME_MAX, HUE_AREA_STREAMER, HUE_AREA_UNDO_OF } from "@/shared/contracts/hueAreas";
 import { missingIn } from "@/features/hue/model/hueAreaDraft";
-import type { HueAreaMessage, HueAreaWayOut } from "@/features/hue/model/hueAreaMessage";
+import type { HueAreaMessage } from "@/features/hue/model/hueAreaMessage";
 import type { HueAreaEditor } from "@/features/hue/state/useHueAreaEditor";
 import type { UseHueOnboardingResult } from "@/features/hue/useHueOnboarding";
 import { LIGHT_VIEW } from "@/features/lights/model/lightState";
@@ -31,12 +31,11 @@ interface HueAreaRowProps {
   change: HueActionSpec | null;
   /** The page's amber action is choosing an area. */
   primary: boolean;
-  onStopHue: () => void;
 }
 
 /** The entertainment area: the one in use with a list to choose another from, or the one being made or
  *  changed, in the same place. What came of the last press stands under it. */
-export function HueAreaRow({ hue, editor, choice, change, primary, onStopHue }: HueAreaRowProps) {
+export function HueAreaRow({ hue, editor, choice, change, primary }: HueAreaRowProps) {
   const { t } = useTranslation();
   const isEditing = editor.open !== null;
 
@@ -72,7 +71,7 @@ export function HueAreaRow({ hue, editor, choice, change, primary, onStopHue }: 
         controlFills={isEditing}
         control={isEditing ? <EditedArea editor={editor} /> : change === null ? null : <ChosenArea hue={hue} editor={editor} choice={choice} change={change} primary={primary} />}
       >
-        <AreaLines hue={hue} editor={editor} onSwitch={choice.pick} onStopHue={onStopHue} />
+        <AreaLines hue={hue} editor={editor} onSwitch={choice.pick} />
       </SettingRow>
     </div>
   );
@@ -164,7 +163,7 @@ function EditedArea({ editor }: { editor: HueAreaEditor }) {
   if (open === null) return null;
   const { draft, areaId, isFirst, read } = open;
   const isNew = areaId === null;
-  const canSend = draft !== null && read !== null && missingIn(draft) === null && !editor.waitsForHue && busy === null;
+  const canSend = draft !== null && read !== null && missingIn(draft) === null && busy === null;
   const send = isNew ? editor.create : editor.save;
 
   return (
@@ -221,17 +220,17 @@ function EditedArea({ editor }: { editor: HueAreaEditor }) {
 }
 
 /** What the draft as it stands needs, before it is sent. */
-function draftMessage(editor: HueAreaEditor): (Pick<HueAreaMessage, "wayOut"> & { text: HueAreaMessage["text"] }) | null {
+function draftMessage(editor: HueAreaEditor): HueAreaMessage | null {
   const { open } = editor;
   if (!open?.read || !open.draft || open.read.lights.length === 0) return null;
-  if (editor.waitsForHue) return { text: "hue:areaEdit.says.lightsWhileLit", wayOut: "stopHue" };
   const missing = missingIn(open.draft);
   if (missing) return { text: missing === "name" ? "hue:areaEdit.needsName" : "hue:areaEdit.needsLight" };
+  if (editor.pausesHue) return { text: "hue:areaEdit.pausesHue" };
   if (open.draft.ticked.size > USUAL_LIGHT_LIMIT) return { text: "hue:areaEdit.overLimit" };
   return open.read.area?.streamer === HUE_AREA_STREAMER.OTHER_APP ? { text: "hue:areaEdit.says.inUse" } : null;
 }
 
-function AreaLines({ hue, editor, onSwitch, onStopHue }: Pick<HueAreaRowProps, "hue" | "editor" | "onStopHue"> & { onSwitch: (areaId: string) => void }) {
+function AreaLines({ hue, editor, onSwitch }: Pick<HueAreaRowProps, "hue" | "editor"> & { onSwitch: (areaId: string) => void }) {
   const { t } = useTranslation();
   const { undo, busy } = editor;
   const message: HueAreaMessage | null = editor.message ?? draftMessage(editor);
@@ -239,11 +238,6 @@ function AreaLines({ hue, editor, onSwitch, onStopHue }: Pick<HueAreaRowProps, "
   const showsUndo = undo !== null && (editor.open === null || editor.open.isFirst);
   const isListed = undo !== null && hue.areaGroups.some((group) => group.areas.some(({ id }) => id === undo.areaId));
 
-  const wayOut = (way: HueAreaWayOut) => (
-    <button type="button" className={styles.wayOut} onClick={way === "stopHue" ? onStopHue : editor.readAgain}>
-      {t(way === "stopHue" ? "hue:actions.stop" : "hue:page.retry")}
-    </button>
-  );
   return (
     <>
       <Reveal open={showsUndo}>
@@ -277,7 +271,11 @@ function AreaLines({ hue, editor, onSwitch, onStopHue }: Pick<HueAreaRowProps, "
                 </InfoTip>
               </>
             ) : null}
-            {message.wayOut ? wayOut(message.wayOut) : null}
+            {message.wayOut ? (
+              <button type="button" className={styles.wayOut} onClick={editor.readAgain}>
+                {t("hue:page.retry")}
+              </button>
+            ) : null}
           </RowNote>
         ) : null}
       </Reveal>

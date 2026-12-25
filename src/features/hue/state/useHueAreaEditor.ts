@@ -96,8 +96,10 @@ export interface HueAreaEditor {
   undo: UndoOffer | null;
   /** This app streams to the open area, or is about to. */
   isLit: boolean;
-  /** Lights come or go in it while it is lit, which the bridge is not asked for. */
-  waitsForHue: boolean;
+  /** Lights come or go in it while it is lit: Hue is let go of for the save, and brought back. */
+  pausesHue: boolean;
+  /** What is being done now may have Hue off the area for a while. */
+  isPausing: boolean;
   startNew: () => void;
   edit: (areaId: string) => void;
   close: () => void;
@@ -157,6 +159,9 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
   const isStreaming = runtimeState !== undefined && runtimeState !== HUE_RUNTIME_STATES.IDLE && runtimeState !== HUE_RUNTIME_STATES.FAILED;
   const isLit = isStreaming && open !== null && open.areaId !== null && open.areaId === selectedAreaId;
   const change = open?.read && open.draft ? changeOf(open.read, open.draft) : null;
+  const pausesHue = isLit && lightsComeOrGo(change);
+  // Said for as long as it takes, though the runtime reads idle by then.
+  const [isPausing, setIsPausing] = useState(false);
 
   /** That one and no other: with the last area gone the page has the first one open by then. */
   const closeArea = (areaId: string) => setOpen((now) => (now?.areaId === areaId ? null : now));
@@ -286,12 +291,15 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
 
   const run = async (what: HueAreaBusy, work: () => Promise<void>) => {
     if (busy !== null) return;
+    const undoesLit = undo?.of === HUE_AREA_UNDO_OF.EDIT && isStreaming && undo.areaId === selectedAreaId;
+    setIsPausing(what === "save" ? pausesHue : what === "undo" && undoesLit);
     setBusy(what);
     setMessage(null);
     try {
       await work();
     } finally {
       setBusy(null);
+      setIsPausing(false);
     }
   };
 
@@ -364,8 +372,10 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
     const { code } = result.status;
     takeAreaAnswer({ ...result.status, areas: result.areas });
 
-    // The bridge changes no places while it streams, but the lights are ours to send: they go there.
-    const isKeptHere = result.notSaved.includes(HUE_AREA_PART.PLACES) && result.area?.streamer === HUE_AREA_STREAMER.OURS;
+    // The bridge changes no places while it streams, but the lights are ours to send: they go there. With
+    // lights that come or go it was not streaming, and what it refused then is refused.
+    const isKeptHere =
+      result.notSaved.includes(HUE_AREA_PART.PLACES) && result.area?.streamer === HUE_AREA_STREAMER.OURS && !lightsComeOrGo(wanted);
     const hasLanded = code === SAVE_HUE_AREA_STATUS.SAVED || code === SAVE_HUE_AREA_STATUS.IN_PART;
     if (result.area && (hasLanded || isKeptHere)) {
       const before = await keepSaved(result.area, isKeptHere || !result.notSaved.includes(HUE_AREA_PART.PLACES) ? picked : [], isKeptHere);
@@ -511,7 +521,8 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
     asking,
     undo,
     isLit,
-    waitsForHue: isLit && lightsComeOrGo(change),
+    pausesHue: pausesHue || (isPausing && busy === "save"),
+    isPausing,
     startNew: useCallback(() => openArea(null, false), [openArea]),
     edit: useCallback((areaId: string) => openArea(areaId, false), [openArea]),
     close,

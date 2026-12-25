@@ -14,9 +14,6 @@ import {
 } from "@/shared/contracts/hueAreas";
 import { HUE_RUNTIME_STATUS, HUE_STATUS } from "@/shared/contracts/hue";
 
-/** The one thing to do about what a line says. */
-export type HueAreaWayOut = "stopHue" | "readAgain";
-
 /** What came of the last press, in a line under the area. */
 export interface HueAreaMessage {
   text: TranslationKey;
@@ -28,7 +25,8 @@ export interface HueAreaMessage {
   parts?: readonly HueAreaPart[];
   /** Behind ⓘ, for support. */
   code?: string;
-  wayOut?: HueAreaWayOut;
+  /** The one thing to do about it. */
+  wayOut?: "readAgain";
 }
 
 type Line = Omit<HueAreaMessage, "name" | "parts" | "code">;

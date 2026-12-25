@@ -11,7 +11,7 @@ import type * as areasApi from "@/features/hue/hueAreasApi";
 import type { HueAreaRow, UseHueOnboardingResult } from "@/features/hue/useHueOnboarding";
 
 import type { HuePageProps } from "../HuePage";
-import { hueState, renderPage, runtime, shownByTestId } from "./hueFixture";
+import { hueState, pageOf, renderPage, runtime, shownByTestId } from "./hueFixture";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -27,10 +27,12 @@ vi.mock("@/features/persistence/shellStore", () => ({ shellStore: { update: asyn
 
 const readMock = vi.fn<typeof areasApi.readHueArea>();
 const createMock = vi.fn<typeof areasApi.createHueArea>();
+const saveMock = vi.fn<typeof areasApi.saveHueArea>();
 const deleteMock = vi.fn<typeof areasApi.deleteHueArea>();
 vi.mock("@/features/hue/hueAreasApi", () => ({
   readHueArea: (...args: Parameters<typeof readMock>) => readMock(...args),
   createHueArea: (...args: Parameters<typeof createMock>) => createMock(...args),
+  saveHueArea: (...args: Parameters<typeof saveMock>) => saveMock(...args),
   deleteHueArea: (...args: Parameters<typeof deleteMock>) => deleteMock(...args),
 }));
 
@@ -77,9 +79,10 @@ async function firstArea(overrides: Partial<UseHueOnboardingResult> = {}) {
 }
 async function editing(overrides: Partial<UseHueOnboardingResult> = {}, props: Partial<HuePageProps> = {}) {
   readMock.mockResolvedValue(edited);
-  renderPage(hueState({ ...one, ...overrides }), props);
+  const view = renderPage(hueState({ ...one, ...overrides }), props);
   fireEvent.click(button("hue:areaEdit.edit"));
   await waitFor(() => expect(field()).toHaveValue("TV"));
+  return view;
 }
 
 beforeEach(() => {
@@ -197,16 +200,30 @@ describe("changing an area", () => {
     expect(button(/hue:page\.changeArea/)).toHaveFocus();
   });
 
-  it("leaves lights that come or go alone while Hue is on, and offers to stop it", async () => {
-    const onStopHue = vi.fn<HuePageProps["onStopHue"]>(async () => {});
-    await editing({ runtimeStatus: runtime("Running", "HUE_STREAM_RUNNING") }, { onStopHue });
+  it("says that Hue pauses once lights come or go while it is on, and for as long as the save takes", async () => {
+    const lit = runtime("Running", "HUE_STREAM_RUNNING");
+    const view = await editing({ runtimeStatus: lit });
+    fireEvent.change(field(), { target: { value: "Salon" } });
     expect(shownByTestId("hue-area-says")).toBeNull();
     fireEvent.click(screen.getByRole("checkbox", { name: "Lamp" }));
-    expect(button("hue:areaEdit.save")).toBeDisabled();
-    const line = screen.getByTestId("hue-area-says");
-    expect(line).toHaveTextContent("hue:areaEdit.says.lightsWhileLit");
-    fireEvent.click(within(line).getByRole("button", { name: "hue:actions.stop" }));
-    expect(onStopHue).toHaveBeenCalledOnce();
+    const says = () => expect(shownByTestId("hue-area-says")).toHaveTextContent("hue:areaEdit.pausesHue");
+    says();
+
+    let answer: (saved: Awaited<ReturnType<typeof saveMock>>) => void = () => {};
+    saveMock.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await act(async () => fireEvent.click(button("hue:areaEdit.save")));
+    // Hue is off the area, and the bridge is being asked: the page is still the lit one.
+    const pausing = { ...one, runtimeStatus: runtime("Idle", "HUE_STREAM_STOPPED"), bridgeUnreachable: true };
+    view.rerender(pageOf(hueState(pausing)));
+    says();
+    expect(field()).toBeInTheDocument();
+    expect(screen.getByTestId("hue-state")).toHaveTextContent("lights:state.connecting");
+
+    view.rerender(pageOf(hueState({ ...one, runtimeStatus: lit })));
+    const status = { code: "HUE_AREA_SAVED", message: "", details: null } as const;
+    await act(async () => answer({ status, area: edited.area, areas: null, notSaved: [], undo: null, replacedAreaId: null }));
+    expect(screen.getByTestId("hue-area-says")).toHaveTextContent("hue:areaEdit.done.edit(TV,");
+    expect(screen.getByTestId("hue-state")).toHaveTextContent("lights:state.lit");
   });
 
   it("asks before a delete, starting on Cancel, and says what goes with it", async () => {

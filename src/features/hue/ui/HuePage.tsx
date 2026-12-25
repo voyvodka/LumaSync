@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 
 import {
   HUE_FORGET_STATUS,
-  HUE_RUNTIME_TRIGGER_SOURCE,
   type HueChannelPlacementOverride,
   type HueForgetStatus,
   type HueOffBehavior,
@@ -152,13 +151,18 @@ export function HuePage({
   const shownRestartFailure =
     isStreaming || (restartFailure === "nothingRunning" && lightingOff) ? null : restartFailure;
 
-  const view = state ? HUE_STATE_VIEW[state] : null;
-  const areaChoice = useHueAreaChoice(hue, view?.area === "change");
+  const areaChoice = useHueAreaChoice(hue, state !== null && HUE_STATE_VIEW[state].area === "change");
   const isChoosing = state === "areaSelect";
   const editor = useHueAreaEditor({ hue, isChoosing, pick: areaChoice.pick, nameless: t("hue:areaEdit.nameless") });
+  // While Hue is off the area for a change of its lights the runtime reads idle: the page stays the lit one,
+  // and its word is that Hue is on its way back.
+  const isPausing = editor.isPausing && !isStreaming;
+  const shownState = isPausing ? "streaming" : state;
+  const view = shownState ? HUE_STATE_VIEW[shownState] : null;
   // A bridge that went silent or refuses the key has its own way back first; what was typed waits for it.
   const isEditing =
-    editor.open !== null && credentialState === "valid" && !hue.bridgeUnreachable && (isChoosing || !editor.open.isFirst);
+    editor.open !== null &&
+    (isPausing || (credentialState === "valid" && !hue.bridgeUnreachable && (isChoosing || !editor.open.isFirst)));
 
   const [isForgetting, setIsForgetting] = useState(false);
   const [forgetResult, setForgetResult] = useState<HueForgetStatus | null>(null);
@@ -257,7 +261,7 @@ export function HuePage({
   } else if (selectedBridge && view) {
     const primary = view.primary === null ? null : (resolveActions([view.primary], ctx)[0] ?? null);
     const change = view.area === "change" ? HUE_ACTIONS.changeArea(ctx) : null;
-    const { word, tone } = hueWordOf(view, ctx);
+    const { word, tone } = hueWordOf(isPausing ? HUE_STATE_VIEW.reconnecting : view, ctx);
     const showsArea = isEditing || view.area === "change" || (view.area === "show" && selectedArea !== null);
     const bridgeAction = primary?.id === "changeArea" ? null : primary;
     const beside = resolveActions(view.secondary, ctx);
@@ -266,7 +270,7 @@ export function HuePage({
         <div className={pageStyles.rows}>
           <Reveal open>
             <HueBridgeRow
-              stateKey={state ?? "none"}
+              stateKey={isPausing ? "reconnecting" : (state ?? "none")}
               address={selectedBridge.ip}
           word={t(word)}
           tone={tone}
@@ -292,12 +296,11 @@ export function HuePage({
               choice={areaChoice}
               change={change}
               primary={view.primary === "changeArea"}
-              onStopHue={() => void onStopHue(HUE_RUNTIME_TRIGGER_SOURCE.DEVICE_SURFACE)}
             />
           </Reveal>
           <Reveal open={isEditing}>{isEditing ? <HueAreaLights editor={editor} onIdentify={hue.identifyLights} /> : null}</Reveal>
-          <Reveal open={state === "offline"}>
-            {state === "offline" ? <HueAddressRow hue={hue} hint={t("hue:manualIp.movedDescription")} /> : null}
+          <Reveal open={shownState === "offline"}>
+            {shownState === "offline" ? <HueAddressRow hue={hue} hint={t("hue:manualIp.movedDescription")} /> : null}
           </Reveal>
           {colorRow ? <Reveal open={!isEditing}>{colorRow}</Reveal> : null}
           {onOffBehaviorChange ? (

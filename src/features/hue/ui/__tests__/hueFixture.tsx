@@ -80,8 +80,10 @@ export function hueState(overrides: Partial<UseHueOnboardingResult> = {}): UseHu
 
 export const noBridge = { selectedBridgeId: null, selectedBridge: null, bridges: [], credentials: null };
 
-export function renderPage(hue: UseHueOnboardingResult, props: Partial<HuePageProps> = {}) {
-  return render(
+export const renderPage = (hue: UseHueOnboardingResult, props: Partial<HuePageProps> = {}) => render(pageOf(hue, props));
+
+export function pageOf(hue: UseHueOnboardingResult, props: Partial<HuePageProps> = {}) {
+  return (
     <HuePage
       isActive
       hue={hue}
@@ -94,7 +96,7 @@ export function renderPage(hue: UseHueOnboardingResult, props: Partial<HuePagePr
       lightingOff={false}
       leftOutReason={null}
       {...props}
-    />,
+    />
   );
 }
 
