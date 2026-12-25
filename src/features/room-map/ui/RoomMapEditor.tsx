@@ -139,6 +139,7 @@ export interface RoomMapEditorProps {
   doc: RoomMapDocument;
   /** Opens Devices, where a bridge is paired, an area picked and a strip managed. */
   onNavigateToDevices?: () => void;
+  onNavigateToHue?: () => void;
   /** Opens LED Setup on a saved strip. */
   onOpenLedSetup?: (stripId: string) => void;
   /** App-level Hue reachability; `undefined` (an embed with no source of truth) shows no state. */
@@ -194,6 +195,7 @@ const inList = (target: EventTarget) => target instanceof Element && target.clos
 export function RoomMapEditor({
   doc,
   onNavigateToDevices,
+  onNavigateToHue,
   onOpenLedSetup,
   hueReachable,
   roomAware = null,
@@ -1344,7 +1346,7 @@ export function RoomMapEditor({
                   channelsStatus,
                   refreshing: isLoadingChannels,
                   onRefresh: refreshChannels,
-                  onNavigateToDevices,
+                  onNavigateToHue,
                 }
               : null
           }

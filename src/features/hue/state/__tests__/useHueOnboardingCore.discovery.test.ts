@@ -20,6 +20,7 @@ const verifyIpMock = vi.fn<typeof hueOnboardingApiModule.verifyHueBridgeIp>();
 
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {
+    onSaved: () => () => {},
     load: () => shellLoadMock(),
     save: (...args: Parameters<typeof shellSaveMock>) => shellSaveMock(...args),
   },

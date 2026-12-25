@@ -37,6 +37,16 @@
     --place-dot: var(--lm-ink-dim);
   }
 
+  /* Below a line of its own, since picking it chooses none of the rows above. */
+  .last { margin-top: 9px; }
+  .last::before {
+    content: "";
+    position: absolute;
+    inset: -5px 0 auto;
+    border-top: 1px solid var(--lm-line-2);
+  }
+  .last svg { width: 12px; height: 12px; }
+
   .option:hover,
   .option:focus-visible { background: rgb(255 255 255 / 4%); color: var(--lm-ink); --place-ring: var(--lm-amber); }
 

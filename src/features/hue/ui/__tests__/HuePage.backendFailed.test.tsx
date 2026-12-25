@@ -36,7 +36,7 @@ vi.mock("react-i18next", () => ({
 }));
 
 vi.mock("@/features/persistence/shellStore", () => ({
-  shellStore: { load: vi.fn().mockResolvedValue({}), save: vi.fn().mockResolvedValue(undefined) },
+  shellStore: { onSaved: () => () => {}, load: vi.fn().mockResolvedValue({}), save: vi.fn().mockResolvedValue(undefined) },
 }));
 
 const invokeMock = vi.fn();
@@ -83,6 +83,8 @@ function Harness() {
     bridgeUnreachable: false,
     credentials,
     areaGroups: [],
+    areasRead: true,
+    takeAreaAnswer: () => {},
     selectedAreaId: "area-1",
     selectedArea: area,
     canStartHue: true,

@@ -32,7 +32,7 @@ export interface ViewStageProps {
   hueReachable?: boolean;
   /** Opens the editor with what is selected. */
   onEdit: () => void;
-  onNavigateToDevices?: () => void;
+  onNavigateToHue?: () => void;
   onFail: (error: unknown) => void;
 }
 
@@ -44,7 +44,7 @@ export function ViewStage({
   roomAware,
   hueReachable,
   onEdit,
-  onNavigateToDevices,
+  onNavigateToHue,
   onFail,
 }: ViewStageProps) {
   const { t } = useTranslation();
@@ -156,7 +156,7 @@ export function ViewStage({
                 channelsStatus: hue.channelsStatus,
                 refreshing: hue.isLoadingChannels,
                 onRefresh: hue.refreshChannels,
-                onNavigateToDevices,
+                onNavigateToHue,
               }
             : null
         }

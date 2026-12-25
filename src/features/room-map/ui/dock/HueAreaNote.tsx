@@ -1,11 +1,27 @@
 import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useMissingHueArea, type MissingHueArea } from "@/features/hue/state/missingHueArea";
+import type { TranslationKey } from "@/features/i18n/catalogue";
 import { HUE_AREA_CHANNELS_STATUS } from "@/shared/contracts/hue";
 import { useHeldFlag } from "@/shared/lib/useHeldFlag";
 
 import type { HueAreaState } from "../../model/hueAreaState";
 import { Note } from "./DockParts";
+
+/** Whether the bridge has areas to choose from, or none yet. */
+const NO_AREA = {
+  create: {
+    title: "roomMap:hueZones.areaState.noAreaTitle",
+    hint: "roomMap:hueZones.areaState.noAreaHint",
+    cta: "roomMap:hueZones.areaState.noAreaCta",
+  },
+  choose: {
+    title: "roomMap:hueZones.areaState.notChosenTitle",
+    hint: "roomMap:hueZones.areaState.notChosenHint",
+    cta: "roomMap:hueZones.areaState.notChosenCta",
+  },
+} as const satisfies Record<MissingHueArea, Record<"title" | "hint" | "cta", TranslationKey>>;
 
 export interface PaletteHueArea {
   state: HueAreaState;
@@ -16,7 +32,7 @@ export interface PaletteHueArea {
   channelsStatus: string | null;
   refreshing: boolean;
   onRefresh?: () => void;
-  onNavigateToDevices?: () => void;
+  onNavigateToHue?: () => void;
 }
 
 /** The Hue area's state at the end of a dock row: what is missing and the way to fix it, or the
@@ -24,19 +40,20 @@ export interface PaletteHueArea {
 export function HueAreaNote({ hue, noteRef }: { hue: PaletteHueArea; noteRef: RefObject<HTMLSpanElement | null> }) {
   const { t } = useTranslation();
   const refreshing = useHeldFlag(hue.refreshing);
+  const missing = useMissingHueArea() === "create" ? NO_AREA.create : NO_AREA.choose;
   const { state } = hue;
 
   if (state.kind !== "ready") {
     const offline = state.kind === "not-configured" && state.orphanedAreaId;
     const title =
       state.kind === "no-area"
-        ? t("roomMap:hueZones.areaState.noAreaTitle")
+        ? t(missing.title)
         : offline
           ? t("roomMap:hueZones.areaState.offlineTitle")
           : t("roomMap:hueZones.areaState.notConfiguredTitle");
     const hint =
       state.kind === "no-area"
-        ? t("roomMap:hueZones.areaState.noAreaHint")
+        ? t(missing.hint)
         : offline
           ? t("roomMap:hueZones.areaState.offlineHint")
           : t("roomMap:hueZones.areaState.notConfiguredHint");
@@ -46,11 +63,11 @@ export function HueAreaNote({ hue, noteRef }: { hue: PaletteHueArea; noteRef: Re
         tone="warning"
         title={hint}
         action={
-          hue.onNavigateToDevices
+          hue.onNavigateToHue
             ? {
                 label:
-                  state.kind === "no-area" ? t("roomMap:hueZones.areaState.noAreaCta") : t("roomMap:hueZones.areaState.notConfiguredCta"),
-                onClick: hue.onNavigateToDevices,
+                  state.kind === "no-area" ? t(missing.cta) : t("roomMap:hueZones.areaState.notConfiguredCta"),
+                onClick: hue.onNavigateToHue,
               }
             : undefined
         }

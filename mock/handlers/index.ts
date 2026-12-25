@@ -21,6 +21,7 @@ import { ROOM_MAP_COMMANDS } from "../../src/shared/contracts/roomMap";
 
 import { deviceHandlers } from "./device";
 import { hueHandlers } from "./hue";
+import { hueAreaHandlers } from "./hueAreas";
 import { hueHealthHandlers } from "./hueHealth";
 import { lightingRuntimeHandlers } from "./lighting";
 import { lightsHandlers } from "./lights";
@@ -76,6 +77,7 @@ export type UnmappedCommandName = (typeof INTENTIONALLY_UNMAPPED)[number];
 const staticHandlers = {
   ...deviceHandlers,
   ...hueHandlers,
+  ...hueAreaHandlers,
   ...hueHealthHandlers,
   ...lightingRuntimeHandlers,
   ...lightsHandlers,

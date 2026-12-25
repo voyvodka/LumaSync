@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-allow-hue-area-change"
+description = "Enables the allow_hue_area_change command without any pre-configured scope."
+commands.allow = ["allow_hue_area_change"]
+
+[[permission]]
+identifier = "deny-allow-hue-area-change"
+description = "Denies the allow_hue_area_change command without any pre-configured scope."
+commands.deny = ["allow_hue_area_change"]

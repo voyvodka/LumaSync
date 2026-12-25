@@ -19,6 +19,7 @@ vi.mock("../hueHealthApi", async () => (await import("./fakeHueHealth")).fakeHue
 
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {
+    onSaved: () => () => {},
     load: vi.fn().mockResolvedValue({
       lastHueBridge: { id: "bridge-1", ip: "192.168.1.20", name: "Bridge" },
       hueAppKey: "app-user",
@@ -39,7 +40,7 @@ vi.mock("../hueOnboardingApi", () => ({
   getHueAreaChannels: (...args: Parameters<typeof getAreaChannelsMock>) => getAreaChannelsMock(...args),
   listHueEntertainmentAreas: vi.fn<typeof hueOnboardingApiModule.listHueEntertainmentAreas>().mockResolvedValue({
     status: { code: "HUE_AREA_LIST_OK", message: "ok", details: null },
-    areas: [{ id: "area-1", name: "Living Room", roomName: "Salon", channelCount: 1, activeStreamer: false }],
+    areas: [{ id: "area-1", name: "Living Room", roomName: "Salon", channelCount: 1, lightCount: 1, activeStreamer: false }],
   }),
   migrateHueCredentials: vi.fn<typeof hueOnboardingApiModule.migrateHueCredentials>().mockResolvedValue({
     status: { code: "HUE_CREDENTIAL_MIGRATION_FAILED", message: "no keychain", details: null },
