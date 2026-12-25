@@ -26,7 +26,7 @@ import {
 import { isWallStructure, resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 import { kelvinToRgb } from "@/shared/lib/color";
 
-import { type CurtainRun, curtainRun } from "../../model/curtains";
+import { clothFoot, curtainsAt } from "../../model/curtains";
 import { coveredPieces } from "../../model/deskPlan";
 import { baseOf, classifyFurniture, modelTop } from "../../model/furnitureModel";
 import type { Pickable } from "../../model/picking";
@@ -362,13 +362,6 @@ function standingBefore(p: Placed, half: number, config: RoomMapConfig): number 
   return top;
 }
 
-function hungRun(p: Placed, window: WindowStructure): CurtainRun {
-  const from = p.along - (p.alongX ? (p.e.ax + p.e.bx) / 2 : (p.e.az + p.e.bz) / 2);
-  // Seen from the room, which way along the wall is to the right.
-  const right = p.alongX === p.inward > 0 ? from : -from;
-  return curtainRun(window, p.width, p.e.length / 2 + right - p.width / 2, p.e.length / 2 - right - p.width / 2);
-}
-
 /** Where every structure goes, under walls `standing` high: the doors' gaps in their walls, what is
  *  drawn on the walls' faces, and the columns and beams to build. */
 export function planStructures(config: RoomMapConfig, edges: readonly OutlineEdge[], paint: WallColor, standing: number, accents?: typeof Accents): StructurePlan {
@@ -404,7 +397,7 @@ export function planStructures(config: RoomMapConfig, edges: readonly OutlineEdg
       continue;
     }
     if (s.kind === STRUCTURE_KINDS.WINDOW) {
-      const run = accents && s.curtains ? hungRun(p, s) : null;
+      const run = accents && s.curtains ? curtainsAt(config, s, anchorWallItem(s, config)!) : null;
       const rodY = Math.min(s.sillMeters + s.heightMeters + ROD_COVERS, standing - 0.02);
       const head = Math.min(s.sillMeters + s.heightMeters, top, run ? rodY - ROD_COVERS : top);
       const h = head - s.sillMeters;
@@ -415,15 +408,17 @@ export function planStructures(config: RoomMapConfig, edges: readonly OutlineEdg
       // As deep as what hangs before it, so the mark stands in front of the cloth.
       const reach = run ? 0.06 : 0.03;
       const out = p.inward * reach;
-      const pick: Pickable = {
-        id: windowObjectId(s.id),
-        kind: "window",
-        centre: { x: p.alongX ? x : x + out, y: s.sillMeters + h / 2, z: p.alongX ? z + out : z },
-        half: [p.width / 2, h / 2, reach],
-        angle,
-      };
+      const middle = { x: p.alongX ? x : x + out, y: s.sillMeters + h / 2, z: p.alongX ? z + out : z };
+      let pick: Pickable = { id: windowObjectId(s.id), kind: "window", centre: middle, half: [p.width / 2, h / 2, reach], angle };
       if (accents && run) {
-        const cloth = accents.curtains(KIT, s, run, rodY, standingBefore(p, run.rod.to, config));
+        const { from, to } = run.rod;
+        const foot = clothFoot(s.sillMeters, standingBefore(p, Math.max(-from, to), config));
+        // By all that hangs there: closed, the cloth is all there is to see of it. Cut short on one side, its middle is not
+        // the window's.
+        const aside = (from + to) / 2;
+        const centre = { x: middle.x + aside * Math.cos(angle), y: (foot + rodY) / 2, z: middle.z + aside * Math.sin(angle) };
+        pick = { ...pick, centre, half: [(to - from) / 2, (rodY - foot) / 2, reach], stored: { ...middle, y: centre.y } };
+        const cloth = accents.curtains(KIT, s, run, rodY, foot);
         transformParts(cloth, new Matrix4().makeTranslation(x, 0, z).multiply(new Matrix4().makeRotationY(-angle)));
         parts.push(...cloth);
       }

@@ -242,6 +242,50 @@ describe("a window's curtains", () => {
     expect(all.max.z).toBeCloseTo(-2 + 0.7 + 0.6 + 0.32 + 0.02, 1);
   });
 
+  // Its cloth hung in the doorway with the leaf through it, and two windows' ran through each other.
+  it("stops the rod short of the next opening, and shares what is between two curtained windows", () => {
+    const window2 = { ...window_, id: "o", y: 0.7, width: 1 } as RoomStructure;
+    const next: [string, RoomStructure, number][] = [
+      ["a door", { ...door, id: "o", x: 0, y: 0.85 } as RoomStructure, 1.3 + 0.05],
+      ["a niche", { id: "o", kind: "niche", x: 0, y: 1, width: 0.6, bottomMeters: 1, heightMeters: 0.8, depth: 0.2 }, 1.3 + 0.05],
+      ["a window", { ...window2, y: 0.8 } as RoomStructure, 1.3 + 0.05],
+      ["a curtained window", { ...window2, y: 0.6, curtains: "closed" } as RoomStructure, 1.25],
+    ];
+    for (const curtains of ["open", "closed"] as const) {
+      for (const [what, other, from] of next) {
+        const all = new Box3();
+        const own = hangingsOf(planStructures(room([other, { ...window_, curtains } as RoomStructure]), edges, "warmWhite", 2.25, accents)).find(({ pick }) => pick.id === "window-w")!;
+        for (const part of own.parts) all.union(boxOf(part.geometry));
+        expect(all.min.z + 2, `${curtains} by ${what}`).toBeGreaterThanOrEqual(from - 1e-6);
+        expect(all.min.z + 2, `${curtains} by ${what}`).toBeLessThan(1.4);
+        expect(all.max.z).toBeCloseTo(0.6 + 0.32 + 0.02, 1);
+      }
+    }
+  });
+
+  // Only the glass was pressed, which closed curtains hide: a drag of the cloth turned the room.
+  it("is pressed by all of what hangs there, and by the glass alone with none", () => {
+    for (const at of [{ x: 0, y: 1.2 }, { x: 5, y: 1.2 }, { x: 1.2, y: 0 }, { x: 1.2, y: 4 }]) {
+      for (const curtains of ["open", "closed", undefined] as const) {
+        const [{ pick, parts }] = hangingsOf(planStructures(room([{ ...window_, ...at, curtains } as RoomStructure, { ...door, x: at.y % 4 ? at.x : 2.55, y: at.y % 4 ? 2.55 : at.y } as RoomStructure]), edges, "warmWhite", 2.25, accents)) as [Hanging];
+        const alongX = at.y % 4 === 0;
+        const [c, half] = [pick.centre, pick.half];
+        const middle = alongX ? c.x : c.z;
+        const [stored, own] = [pick.stored ?? c, (alongX ? at.x - 2.5 : at.y - 2)];
+        expect(alongX ? stored.x : stored.z).toBeCloseTo(own, 6);
+        if (!curtains) {
+          expect([middle, half[0], half[1]]).toEqual([expect.closeTo(own), expect.closeTo(0.6), expect.closeTo(0.6)]);
+          continue;
+        }
+        const all = new Box3();
+        for (const part of parts) all.union(boxOf(part.geometry));
+        const [lo, hi] = alongX ? [all.min.x, all.max.x] : [all.min.z, all.max.z];
+        expect([middle - half[0], middle + half[0]]).toEqual([expect.closeTo(lo, 1), expect.closeTo(hi, 1)]);
+        expect([c.y - half[1], c.y + half[1]]).toEqual([expect.closeTo(all.min.y, 1), expect.closeTo(all.max.y, 1)]);
+      }
+    }
+  });
+
   it("leaves the glass clear when open and covers it when closed", () => {
     const [a, b] = cloth(hung({}).parts).sort((p, q) => p.min.z - q.min.z);
     expect(b!.min.z - a!.max.z).toBeGreaterThan(1.1);

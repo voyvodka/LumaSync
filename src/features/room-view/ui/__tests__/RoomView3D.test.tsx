@@ -2638,7 +2638,7 @@ describe("RoomView3D", () => {
     });
 
     // Gripped under its middle, it was held on the level of that, a step in front of its wall.
-    it.each([["by its lower corner", undefined as "closed" | undefined, 1.1, 1.05]])("takes a window %s to the wall under the hand", async (_how, curtains, x0, up) => {
+    it.each([["by its lower corner", undefined, 1.1, 1.05], ["by its cloth, under the glass", "closed" as const, 1.1, 0.3]])("takes a window %s to the wall under the hand", async (_how, curtains, x0, up) => {
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
       const moved = vi.fn<(id: string, x: number, z: number) => boolean>(() => true);
       const structures = [

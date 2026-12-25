@@ -1780,14 +1780,16 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   - *In 3D* each has spans of its own in the merged meshes, a window's curtains among them, so it is lifted alone and a room draws
     as many meshes as before. The cloth goes along as it was cut and is cut to its new place as it lands. On a cut wall it
     is not there to press, where a door still leaves its gap and its sill; one carried onto such a wall is seen in the hand, and as
-    its mark once it lies there. A door is pressed by its leaf as if it were shut, not by the open one. View reads
+    its mark once it lies there. A door is pressed by its leaf as if it were shut, not by the open one, and a window
+    with curtains by all that hangs there, rod to hem, and framed so: closed, the cloth is all there is to see of it. View reads
     a press on either as a press on nothing.
   - *A door in the hand is shut, on the face of the walls* (`liftDoor` in `roomScene.ts`). As it stands it is half in its gap. That
     one wall is built whole meanwhile, a few boxes, and the leaf in its casing goes along; the sill and the break in the skirting stay where they
     were until it lands and the room is built with the new gap.
 - **The room hangs a window's curtains** (`curtains` and `curtainTone` on the stored window,
   `room-view/model/curtains.ts`) on a rod 32 cm past the
-  glass, less where the wall ends, 8.5 cm off the wall. From the corner the room opens at, a rod covers the wall
+  glass, less where the wall ends or the next opening's casing or board begins, and halfway to a neighbour with curtains of its own
+  (`curtainsAt`), 8.5 cm off the wall. From the corner the room opens at, a rod covers the wall
   some 12 cm under its own height, so the window's head is drawn no higher than that, under low walls
   too: over the rod it read as a loose white bar. Its sill is drawn shallower to clear the cloth, and
   behind closed curtains the window is not drawn at all. The cloth stops 8 cm over the
