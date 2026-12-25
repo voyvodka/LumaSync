@@ -185,13 +185,85 @@ fn leaving_compact_gives_the_frame_back_first() {
     assert!(told.lock().unwrap().is_empty());
 }
 
+/// The interface size moves and sizes it too, with no button down.
 #[test]
-fn standing_where_it_was_put_is_no_move_of_the_users() {
-    let (app, told) = with(open(7));
-    moved(app.handle(), Moved::To((1556, 540)));
-    moved(app.handle(), Moved::Sized((320, 480)));
+fn only_a_drag_makes_it_an_ordinary_window() {
+    let own = || [Moved::To((1556, 540)), Moved::Sized((320, 480))];
+    let other = || [Moved::To((900, 300)), Moved::Sized((400, 600))];
+    for (name, moves, button_down, kept) in [
+        ("put there", own(), false, false),
+        ("pressed and not moved", own(), true, false),
+        ("moved by the page", other(), false, false),
+        ("dragged", other(), true, true),
+    ] {
+        for one in moves {
+            let (app, told) = with(open(7));
+            moved_with(app.handle(), one, button_down);
+            assert_eq!(stage(&app), if kept { "away" } else { "open" }, "{name}");
+            if kept {
+                // The drag goes on.
+                moved_with(app.handle(), Moved::To((901, 301)), true);
+            }
+            let news = json!({ "turn": 7, "state": "kept" });
+            let said = if kept { vec![news] } else { vec![] };
+            assert_eq!(*told.lock().unwrap(), said, "{name}");
+        }
+    }
+}
+
+/// Open for longer than a second click could still come, in an app that knows of the LEDs on screen.
+fn open_a_while(leds_on_screen: bool) -> (App<MockRuntime>, Arc<Mutex<Vec<Value>>>) {
+    let mut inner = open(7);
+    if let Stage::Open { shown, .. } = &mut inner.stage {
+        *shown -= native::double_click_time();
+    }
+    let (app, told) = with(inner);
+    if leds_on_screen {
+        app.state::<PreviewSessionState>().open_for_test(
+            "DISPLAY1",
+            "led-twin-overlay-1",
+            "led-control-popup-1",
+        );
+    }
+    (app, told)
+}
+
+#[test]
+fn a_click_elsewhere_closes_it() {
+    let (app, told) = open_a_while(false);
+    lost_focus(app.handle());
+    assert_eq!(stage(&app), "away");
+    let over = json!({ "turn": 7, "state": "over" });
+    assert_eq!(*told.lock().unwrap(), [over]);
+}
+
+/// The second press of a double click takes the focus too; nothing more is heard of it.
+#[test]
+fn a_focus_lost_as_it_came_closes_it_once_no_second_click_can_come() {
+    let (app, _) = with(open(7));
+    lost_focus(app.handle());
     assert_eq!(stage(&app), "open");
-    assert!(told.lock().unwrap().is_empty());
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while stage(&app) == "open" {
+        assert!(Instant::now() < deadline, "it was not looked at again");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// The focus went while the LEDs were on screen, and it cannot go a second time.
+#[test]
+fn it_closes_once_the_leds_it_stayed_open_for_are_off() {
+    let (app, told) = open_a_while(true);
+    assert!(!closes_now(app.handle()));
+    let preview = app.state::<PreviewSessionState>();
+    crate::tray::follow_preview(app.handle(), preview.for_tray());
+    assert_eq!(stage(&app), "open", "they are on");
+
+    preview.close_for_test();
+    crate::tray::follow_preview(app.handle(), preview.for_tray());
+    assert_eq!(stage(&app), "away");
+    let over = json!({ "turn": 7, "state": "over" });
+    assert_eq!(*told.lock().unwrap(), [over]);
 }
 
 #[test]

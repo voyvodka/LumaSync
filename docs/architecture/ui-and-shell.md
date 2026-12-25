@@ -365,7 +365,8 @@ Linux passes no click on, so both keep theirs, and nothing of this runs.
   first one opened. It also takes the focus from the window with the press itself: within the double-click time
   that closes nothing, and the second release gives the focus back. For the same reason a release does not open the
   window that its own press has just closed.
-- *While the LEDs are on screen it stays open* without the focus, since the user is looking at those.
+- *While the LEDs are on screen it stays open* without the focus, since the user is looking at those. Once they are
+  off the focus is looked at again: it is gone already, so no click elsewhere would ever close the window.
 - *Where it stands* is worked out in `place.rs` from the icon, the display that is on and its scale: on the side of
   the taskbar, clear of it when it hides itself, and clear of the list behind ^ when the icon is in that. The
   list is known by its window class: once it has closed, whatever fills the screen is under the icon's place, and

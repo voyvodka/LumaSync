@@ -447,6 +447,10 @@ fn closes_now<R: Runtime>(app: &AppHandle<R>) -> bool {
 /// The main window stands elsewhere or in another size. By the user's hand it is an ordinary window from
 /// then on; the page moves it too, when the interface size changes.
 pub(crate) fn moved<R: Runtime>(app: &AppHandle<R>, now: Moved) {
+    moved_with(app, now, a_button_is_down());
+}
+
+fn moved_with<R: Runtime>(app: &AppHandle<R>, now: Moved, button_down: bool) {
     let Some(state) = app.try_state::<Beside>() else {
         return;
     };
@@ -459,7 +463,7 @@ pub(crate) fn moved<R: Runtime>(app: &AppHandle<R>, now: Moved) {
             Moved::To(at) => at == borrowed.at,
             Moved::Sized(size) => size == borrowed.inner,
         };
-        if as_placed || !a_button_is_down() {
+        if as_placed || !button_down {
             return;
         }
         inner.stage = Stage::Away;

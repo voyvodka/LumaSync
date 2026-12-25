@@ -474,9 +474,14 @@ pub(crate) fn follow_update<R: Runtime>(app: &AppHandle<R>, available: bool) {
     update(app, |desk| desk.facts.update = available);
 }
 
-/// Every change of the preview session lands here, with none of its locks held.
+/// Every change of the preview session lands here, on the main thread and with none of its locks held.
 pub(crate) fn follow_preview<R: Runtime>(app: &AppHandle<R>, preview: TrayPreview) {
+    let on = preview.on;
     update(app, |desk| desk.facts.preview = preview);
+    if !on {
+        // Compact beside the icon stayed open without the focus while they were on, and it is not lost twice.
+        beside::lost_focus(app);
+    }
 }
 
 /// Every write to the settings file lands here, under its lock: nothing below may read the file.

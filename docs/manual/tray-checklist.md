@@ -122,7 +122,8 @@ Only a real taskbar can show these. Do them once with the icon in the taskbar an
 - [ ] Moved by its title bar it stays after a click elsewhere, and opens there the next time from the menu.
 - [ ] A light's line and the window button lead to the full window at its own place; "‹ Compact" leads back to compact at
       its own place and not beside the icon.
-- [ ] "Show LEDs on Screen" on, then a left click and a click elsewhere: compact stays.
+- [ ] "Show LEDs on Screen" on, then a left click and a click elsewhere: compact stays. Turned off from the menu or the
+      bar, compact closes with them.
 - [ ] With the taskbar on a second display of another scale, a left click there opens it on that display, sharp and in its
       right size. Then back on the first one.
 - [ ] With "Automatically hide the taskbar" on it stands clear of the taskbar. With a taskbar at the top or a side (another
