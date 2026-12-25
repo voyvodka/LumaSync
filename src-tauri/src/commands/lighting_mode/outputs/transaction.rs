@@ -493,7 +493,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         if self.state.outputs.usb_refused.load(Ordering::SeqCst) {
             return hue_is_paired(&saved);
         }
-        strip_ever_added(self.app) && saved.led_calibration().is_some()
+        let coming = strips_to_bring_back(saved.strips());
+        coming.iter().any(|strip| strip.transport.is_some()) && saved.led_calibration().is_some()
     }
 
     /// A choice made in the tray before the page was there, and refused for a light that is only late,

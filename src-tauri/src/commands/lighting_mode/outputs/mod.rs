@@ -49,7 +49,9 @@ use crate::commands::shell_state::{self, PersistedShellState, SavedSceneLevel, S
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_discovery::{power_off_wled, WledPowerOffError};
 use crate::commands::wled_sink::WledSinkConfig;
-use crate::models::led_strips::{OTHER_STRIPS_CHANGED, PRIMARY_HARDWARE_CHANGED};
+use crate::models::led_strips::{
+    strips_to_bring_back, OTHER_STRIPS_CHANGED, PRIMARY_HARDWARE_CHANGED,
+};
 
 mod away_tray;
 mod boot;

@@ -363,8 +363,8 @@ launch's, so it waits for a bridge or a strip that is late. A page that reloads 
 
 A strip needs about two seconds to settle at a login, and the device gate answers at once. A choice that comes
 before the page and is refused for a light that is only *late* is therefore kept as it was asked for
-(`keep_for_the_launch`) and no answer is published: the restore carries it on. Late is a strip that is saved
-and laid out and not listed yet, a saved port that was refused where Hue stands in for it, a bridge that does
+(`keep_for_the_launch`) and no answer is published: the restore carries it on. Late is a strip that the launch
+brings back (`strips_to_bring_back`: saved and switched on) and laid out and not listed yet, a saved port that was refused where Hue stands in for it, a bridge that does
 not answer, an area another app holds. Only the tray's is kept: a window that chooses has a page, reads the
 refusal in its reply, and the list of lights says why from the answer that is published. A refused key, a missing layout, an area without lights or a capture
 that fails will not pass: that choice is refused, the light of last time comes up, and the page is told. It
