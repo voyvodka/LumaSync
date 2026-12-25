@@ -150,7 +150,8 @@ fn the_main_window_reads_and_ends_the_session() {
             "displayId": "display-1",
             "bar": { "open": true, "opensUp": false, "side": "center", "narrow": false },
             "ledsHeldForCapture": false,
-            "lights": { "strip": "notSetUp", "hue": "notSetUp" }
+            "lights": { "strip": "notSetUp", "hue": "notSetUp" },
+            "sceneStarting": false,
         })
     );
 
