@@ -223,6 +223,18 @@ the mode was lighting it — stopping only stops writing, and a Solid colour wou
 the user let go of — then closes the writer; if the lighting would not let go, the entry is put back
 and the call reports `SERIAL_DISCONNECT_FAILED`.
 
+**The registry also holds what the list of lights reads** (`LocalFacts`; `contracts-and-state.md`, "The
+list of lights"), none of it in `get_local_outputs`. The ports a connect is opening now, from the first
+look at the inventory until the answer is recorded. The watcher's last listing with the unsupported ports
+in it, under the watcher's own rule that one listing without a port is no unplug. The code of a connect
+that ended before it could open a listed port, which gets no entry of its own. And what the newest run
+came to (`LastRun`): the outputs it writes, and the strips it asked for that did not start, with the code
+each failed with. Those are written in two places. A strip beside the mode's own comes from the run's
+records, copied after every apply with the runtime lock released (`note_run`). A strip that failed to
+carry the mode is known to the turn alone, which goes on with another one, so the turn writes it as it
+ends (`turn_ended`). A turn that applies or ends a mode replaces both, an Off included; a connect takes
+its own strip out.
+
 **The serial port watcher.** A thread in Rust (`spawn_serial_watch`, `device_connection.rs`) lists the
 serial inventory every 1.5 s — through `listed_ports`, so the macOS `cu`/`tty` filter holds, and
 without opening anything, so it never collides with a connect or its settle. It diffs the supported

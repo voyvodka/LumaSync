@@ -321,6 +321,57 @@ through the `PersistedShellState` accessors.
   `ledStrips:hardware` for the speed and the white tone, which never had a key of their own, so
   the calibration fast path holds (`lighting-transaction.md`, "Settings refresh").
 
+**The list of lights.** `get_lights` (`src-tauri/src/lights/`, contract `lights.ts`) answers every light
+the app has as one row with an id, whatever drives it and whatever key it is saved under: the strips and
+WLED devices of `ledStrips`, and Hue as `"hue"`. Each row says how the light is, in one of a few states
+and, where it is not lit, one reason free of brands. The windows had each worked that out for themselves,
+from the registry, the lighting snapshot, the Hue health and the file, and a second strip would have meant
+one more rule in each.
+
+- **Nothing is stored.** The list is made from the keys there are, each time it is asked for, so an older
+  build reads the same file as before. Its switch (`on`) is a strip's `enabled` and the saved outputs
+  together (`strips_chosen`). In a file with no `ledStrips` a list of outputs that names nothing the file
+  could light counts as "strip on", since builds up to schema 6 wrote `[]` and `["hue"]` by themselves
+  after a refused port; from `ledStrips` on it is the user's word.
+- **It never waits for a light.** The runtime lock is held for as long as a mode takes to start, so what a
+  run came to is copied to the registry when it is known (`LastRun`, `device-output.md`).
+- **`lights://changed` carries the whole list to the main window**, at most four times a second. Whatever a
+  row is read from only says that something may have changed (`note_changed`); the list is then read once,
+  on another thread, and announced when it differs. The revision moves under the lock the list is read
+  under: a slow look would otherwise put back what a later one had already seen change.
+
+The first line that fits counts:
+
+| What is known | State and reason |
+|---|---|
+| no device; a transport a newer build saved | `blocked`: `noDevice`; `newerVersion` |
+| switched off, or not among the outputs, and nothing writes to it | `off` |
+| a connect is running; no port was listed yet; a listed port that nobody has tried | `opening` |
+| off the port listing, or `PORT_NOT_FOUND` | `unplugged` |
+| a port LumaSync does not open; `CONNECT_IO_ERROR`; `CONNECT_PERMISSION_DENIED`; `CONNECT_REPLUG_REQUIRED` | `blocked`: `portRefused`; `portInUse`; `permissionDenied`; `replug` |
+| any other failed connect | `blocked`, `fault` |
+| let go of (`DISCONNECTED`), or a WLED device beside the one that is bound | `off`, although it is switched on |
+| WLED at launch: still asked; given up | `opening`; `blocked`, `noAnswer` |
+| WLED bound and silent | `silent` |
+| no layout, or one that cannot drive LEDs | `blocked`, `setZoneCount` |
+| connected, and a run asked for it and it did not start | `blocked`, `fault` |
+| connected, and written to; not written to | `lit`; `ready` |
+| Hue: no key; no area | `blocked`: `needsPairing`; `noLights` |
+| Hue: streaming for a mode; a start under way; reconnecting | `lit`; `opening`; `silent` |
+| Hue: the launch waits for the area; gave it up | `opening`, `held`; `blocked`, `held` |
+| Hue left out of the run | by `HueLeftOutReason`, one `match` with no default |
+| Hue: key refused; no answer; the stream failed | `blocked`, `needsPairing`; `silent`, `noAnswer`; `taken`, `otherApp` or `blocked`, `fault` |
+| Hue: nothing known against it | `ready` |
+
+`detail` carries the code itself. A port's code is text, so no compiler asks for one that is added: a test
+reads them out of the source. `lights.json` holds a case for every state and every reason; Rust makes the
+rows from what each case gives, TypeScript holds them to the contract, and a new state without a case
+fails on both sides. A strip that is switched off and lit all the same, because it is the only one
+connected, reads `lit`: `off` is only said of a light nothing is sent to.
+
+No window reads the list yet. `verify:window-grants` and `verify:shell-contracts` each name it as ahead of
+its page, and each fails once a page does, until that line is gone.
+
 **The captured display is stored under two keys.** `selectedDisplayId` is the string every build
 reads; `captureDisplay` (`SavedDisplay`) is what the chosen display looked like when it was last seen,
 so it can be known again under another name or port. Only Rust writes the record, and each write of it
