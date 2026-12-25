@@ -15,6 +15,8 @@ impl Private {
         Self(text.into())
     }
 
+    // Read on Windows alone, for a name to show.
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -63,6 +65,7 @@ impl AppKey {
 
     /// From the package a program came in. `None` for one that runs others' apps, as Python from the
     /// Store does with every script, except where Windows gives each of those its own package.
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     pub fn packaged(family: &str, path: &str) -> Option<Self> {
         let file = parts_of(path).next()?;
         (!is_shared_host(file) || host_name(file) == "wwahost").then(|| Self::package(family))
@@ -70,6 +73,8 @@ impl AppKey {
 
     /// From the program's path. `None` for a program that runs others' apps: it says nothing of
     /// which one this is.
+    // X11 names a window's class instead.
+    #[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
     pub fn file(path: &str) -> Option<Self> {
         let mut parts = parts_of(path);
         let file = parts.next()?;
