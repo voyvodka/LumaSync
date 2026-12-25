@@ -67,7 +67,7 @@ import { clampZoneCenter, ZONE_CENTER_KEY_STEP, ZONE_CENTER_KEY_STEP_LARGE } fro
 import { getZoneColor, zoneToken } from "../model/zoneColor";
 import { rectToZone, type ZoneRect } from "../model/zoneRect";
 import { roomObjectAdapter, worldStep } from "../model/roomObjectKinds";
-import { updateWallItem } from "../model/wallItems";
+import { updateWallItem, wallItemOf } from "../model/wallItems";
 import { useFurnitureModels } from "../state/useFurnitureModels";
 import { useHoverChip } from "../state/useHoverChip";
 import { useLandCarried } from "../state/useLandCarried";
@@ -75,7 +75,7 @@ import { useLibraryDrop } from "../state/useLibraryDrop";
 import type { RoomMapDocument } from "../state/useRoomMapDocument";
 import { useRoomMapGridSettings } from "../state/useRoomMapGridSettings";
 import { useRoomMood } from "../state/useRoomMood";
-import { awayWordOf, useUsbStripStatus } from "../state/useUsbStripStatus";
+import { awayWordOf, unlitStrips, useUsbStripStatus } from "../state/useUsbStripStatus";
 import {
   buildFootprint,
   describeFootprint,
@@ -87,6 +87,7 @@ import { keepStripInside, roomBoxOf } from "../model/pieceGeometry";
 import { removeStripCorner } from "../model/stripCorners";
 import { refitRetapedStrip } from "../model/stripFit";
 import { deskEdited, furnitureEdited } from "../model/deskEdit";
+import { pressIsFor } from "../model/pressUnder";
 import { lastPoint, raisePointBy, stepPoint } from "../model/stripPath";
 import { woundAt } from "../model/stripWrap";
 import { gridStepMetres } from "../model/gridStep";
@@ -425,7 +426,8 @@ export function RoomMapEditor({
     },
     [scopedConfig.usbStrips, stripStatus],
   );
-  /** The strips that are not there to be lit, each with the word Lights has for it. */
+  const unlit = useMemo(() => unlitStrips(scopedConfig.usbStrips, stripStatus), [scopedConfig.usbStrips, stripStatus]);
+  /** The strips that cannot be lit, each with the word Lights has for it. */
   const awayStrips = useMemo(
     () =>
       new Map(
@@ -438,12 +440,14 @@ export function RoomMapEditor({
   );
   const hoveredAway = hover.hoveredId === null ? undefined : awayStrips.get(hover.hoveredId === TV_ANCHOR_OBJECT_ID && backlightId ? usbStripObjectId(backlightId) : hover.hoveredId);
 
+  const { show: say } = notice;
+  const sayNoWall = useCallback(() => say({ text: t("roomMap:notice.noRoomOnWall") }), [say, t]);
   const {
     handleAddTv,
     handleAddScreen,
     handleAddFurniture,
     handleAddPieces,
-    handleAddPicture,
+    handleAddWallItem,
     handleAddUsb,
     deleteById,
     handleDelete,
@@ -452,7 +456,7 @@ export function RoomMapEditor({
     handleArrowNudge,
     handleUpdatePosition,
     handleRename,
-  } = useRoomMapObjects({ config: docConfig, hueAreaId, apply, selectedId: docSelectedId, select });
+  } = useRoomMapObjects({ config: docConfig, hueAreaId, apply, selectedId: docSelectedId, select, onNoWall: sayNoWall });
 
   const { handleAddImage, imageError, imageErrorCode } = useRoomMapImageLayers({ apply, select: selectImage });
 
@@ -607,7 +611,7 @@ export function RoomMapEditor({
   const canCarry = useCallback(
     (objectId: string) => {
       const ref = parseObjectId(objectId);
-      return ref !== null && ref.kind !== "window" && !roomObjectAdapter(ref).isLocked(config, ref, { hueAreaId });
+      return ref !== null && !roomObjectAdapter(ref).isLocked(config, ref, { hueAreaId });
     },
     [config, hueAreaId],
   );
@@ -619,6 +623,13 @@ export function RoomMapEditor({
     [handleAddHueZone, widthMeters, depthMeters, heightMeters],
   );
   const roomDropRef = useRef<RoomDropTarget | null>(null);
+  const underHandle = useCallback(
+    (clientX: number, clientY: number) => {
+      const id = roomDropRef.current?.pieceAt(clientX, clientY);
+      return id && selectedId !== null && id !== selectedId ? { id, takes: pressIsFor(scopedConfig, selectedId, id) } : null;
+    },
+    [selectedId, scopedConfig],
+  );
   // In 3D an arrow means what it means on screen, which turns with the camera.
   const asSeen = useCallback((arrow: Arrow) => (roomDropRef.current ? arrowOnPlan(arrow, roomDropRef.current.azimuth()) : arrow), []);
   /** Moves the picked point as an arrow says, or up (1) and down (-1). */
@@ -1076,6 +1087,12 @@ export function RoomMapEditor({
       ref={rootRef}
       className={cx("lm-room-editor", styles.editor)}
       onKeyDown={handleKeyDown}
+      // A button pressed by the pointer gives the keys back to the room: it kept them, and Space pressed it again. One
+      // that opens something keeps them, and so does any pressed by a key, which clicks with no count.
+      onClick={(event) => {
+        const button = event.target instanceof Element ? event.target.closest("button") : null;
+        if (event.detail > 0 && button && document.activeElement === button && !button.matches("[role], [aria-expanded], [aria-haspopup], [role=dialog] *")) focusEditor();
+      }}
       // Not :focus-visible, which WebKit sets on focus an action hands back; Tab's keyup lands here.
       onKeyUp={(event) => {
         if (event.key === "Tab" && event.target === event.currentTarget) event.currentTarget.dataset.tabbed = "";
@@ -1110,6 +1127,7 @@ export function RoomMapEditor({
             topInset={insets.top}
             cameraCommand={cameraCommand}
             mood={mood}
+            unlit={unlit}
             onPick={handleRoomPick}
             onHover={hover.onHover}
             onMovePiece={landCarriedPiece}
@@ -1177,6 +1195,8 @@ export function RoomMapEditor({
             feed={aboveFeed}
             panning={spaceHeld}
             onMenu={(x, y) => selectedId !== null && handleRoomMenu(selectedId, x, y)}
+            under={underHandle}
+            onPassed={focusEditor}
             {...marksOver}
           >
             {(scale, held, shaping) => (
@@ -1202,7 +1222,8 @@ export function RoomMapEditor({
         <CarryHint
           // One line at a time over the dock: what happened outranks the keys.
           hint={notice.line ? null : drawingZone ? "draw" : preview ? null : seenHint(flat && roomZones?.held ? null : roomZones?.held ? "rise" : pieceHint, above || flat)}
-          free={!drawingZone && !preview && !roomZones?.held && pieceHint !== null && snapOn}
+          // What is on a wall lies on that and is caught by nothing.
+          free={!drawingZone && !preview && !roomZones?.held && pieceHint !== null && snapOn && wallItemOf(docConfig, docSelectedId ?? "") === null}
         />
         {hoveredName && (
           <HoverChip
@@ -1302,7 +1323,7 @@ export function RoomMapEditor({
             screen: screenShown,
             onAddFurniture: handleAddFurniture,
             onAddPieces: handleAddPieces,
-            onAddPicture: handleAddPicture,
+            onAddWallItem: handleAddWallItem,
             onAddTv: handleAddTv,
             onAddScreen: handleAddScreen,
             onSelectTv: handleTvSelect,

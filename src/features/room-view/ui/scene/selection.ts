@@ -221,7 +221,7 @@ export function buildSelectionMark(pickables: readonly Pickable[], strength = 1)
       } else {
         halo.visible = false;
         haloThrough.visible = false;
-        if (item.kind === "tv" || item.kind === "window" || item.kind === "picture") {
+        if (item.kind === "tv" || item.kind === "window" || item.kind === "door" || item.kind === "picture") {
           // The screen is marked where it hangs: a frame standing just in front of the panel.
           floor = new Mesh(floorBand(hx * 2, hy * 2), material);
           const out = hz + 0.01;

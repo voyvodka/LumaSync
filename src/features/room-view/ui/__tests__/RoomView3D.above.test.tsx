@@ -1,9 +1,10 @@
 /** The room from straight above: locked, calm, a second view over the full one, everything carried at once. */
 import { act, cleanup, render } from "@testing-library/react";
 import { useState } from "react";
-import { type Camera, type Mesh, type Object3D, Vector3 } from "three";
+import { type BoxGeometry, type Camera, type Mesh, type MeshBasicMaterial, type Object3D, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { turnedBy } from "@/features/room-map/model/carryLanding";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import type { AboveFrame, AboveGrab, AboveGround } from "../aboveView";
@@ -174,6 +175,43 @@ describe("RoomView3D from straight above — the way there and back", () => {
     await set({ above: false }, 3000);
     expect(canvases(container)).toEqual([gl.renderers[0]!.domElement]);
     expect(last()).toBeNull();
+  });
+
+  // Pressed on in mid-turn, the way back was read off a camera half way down, and ended nearer the top each time.
+  describe("asked for again before it is there", () => {
+    const camera = () => gl.orbits[0]!.object as unknown as Camera;
+    it.each([[2, 100], [4, 100], [6, 150]])("comes back to the corner after %s presses, one every %s ms", async (presses, gap) => {
+      const { set } = await open();
+      const seen = camera().position.clone();
+      for (let i = 0; i < presses; i++) await set({ above: i % 2 === 0 }, gap);
+      await wait(3000);
+      expect(camera().position.distanceTo(seen)).toBeLessThan(1e-3);
+    });
+
+    it("comes back to where a turn of the room under way was going", async () => {
+      const { set } = await open();
+      await set({ cameraCommand: { kind: "right", seq: 1 } }, 1000);
+      const [there, zoom] = [camera().position.clone(), gl.orbits[0]!.object.zoom];
+      await set({ cameraCommand: { kind: "reset", seq: 2 } }, 1000);
+      await set({ cameraCommand: { kind: "right", seq: 3 } }, 30);
+      await set({ above: true });
+      await set({ above: false }, 3000);
+      expect(camera().position.distanceTo(there)).toBeLessThan(1e-3);
+      expect(gl.orbits[0]!.object.zoom).toBeCloseTo(zoom);
+    });
+
+    it.each([["up", [[true, 100]]], ["down", [[true, 1500], [false, 400]]]] as const)("stands at the corner for the next face too, taken away on its way %s", async (_, turns) => {
+      const first = await open();
+      const seen = camera().position.clone();
+      for (const [above, ms] of turns) await first.set({ above }, ms);
+      first.unmount();
+      const view = await open();
+      await wait(100);
+      view.unmount();
+      await open();
+      await wait(3000);
+      expect(camera().position.distanceTo(seen)).toBeLessThan(1e-3);
+    });
   });
 
   it("frees both once it is closed for good", async () => {
@@ -503,6 +541,41 @@ describe("RoomView3D from straight above — the hand", () => {
     expect(click(4.8, 1.2)).toBeNull();
   });
 
+  it("leaves the floor before a window to the box until that is picked, and carries the window from there after", async () => {
+    const window_ = { id: "w", kind: "window" as const, x: 2, y: 0, width: 1.2, sillMeters: 0.9, heightMeters: 1.2 };
+    for (const selectedId of [null, "window-w"]) {
+      const onMovePiece = carried();
+      const onPick = vi.fn<(id: string | null) => void>();
+      const grab = vi.fn<AboveGround["grab"]>(() => null);
+      const view = await open({
+        above: true, config: { ...room, structures: [window_] }, selectedId, onMovePiece, onPick, canCarry: () => true,
+        onAim: () => ({ id: "window-w", under: true, floor: true }), ground: { grab, hover: () => null, click: () => false, twice: () => false },
+      });
+      send("pointerdown", at(1.8, 0.2));
+      send("pointermove", at(2.8, 0.2));
+      send("pointerup", at(2.8, 0.2));
+      expect(onMovePiece).toHaveBeenCalledTimes(selectedId ? 1 : 0);
+      expect(grab.mock.calls.map(([, , , on]) => on)).toEqual(selectedId ? [undefined] : [undefined, null]);
+      send("pointerdown", at(1.8, 0.2));
+      send("pointerup", at(1.8, 0.2));
+      expect(onPick).toHaveBeenLastCalledWith("window-w");
+      view.unmount();
+      __closeParkedRoomViewForTests();
+    }
+  });
+
+  it("takes what is on a wall to the wall under the hand, gripped by its end", async () => {
+    const onMovePiece = carried();
+    const window_ = { id: "w", kind: "window" as const, x: 2.5, y: 0, width: 2.4, sillMeters: 0.9, heightMeters: 1.2 };
+    await open({ above: true, config: { ...room, furniture: [], structures: [window_] }, selectedId: "window-w", onMovePiece, canCarry: () => true, onAim: () => ({ id: "window-w" }) });
+    send("pointerdown", at(1.4, -0.05));
+    send("pointermove", at(-0.03, 0.8));
+    send("pointerup", at(-0.03, 0.8));
+    const [, x, z, turn] = onMovePiece.mock.calls[0]!;
+    expect([x, z]).toEqual([expect.closeTo(-3, 1), expect.closeTo(1.2 - 2, 2)]);
+    expect(((turn % 360) + 360) % 360).toBeCloseTo(270);
+  });
+
   it("takes a light of several on one spot from where its mark was fanned out to", async () => {
     const onMovePiece = carried();
     await open({ above: true, onMovePiece, canCarry: () => true, onAim: () => ({ id: "hue-0", from: { x: 5, y: 1.2 } }) });
@@ -591,6 +664,39 @@ describe("RoomView3D from straight above — the hand", () => {
     expect(lit()).toBe(1);
   });
 
+  it("says what a press at a point would be on, as the marks have it and then as it stands", async () => {
+    const dropRef = { current: null as RoomDropTarget | null };
+    const onAim = vi.fn<NonNullable<RoomView3DProps["onAim"]>>(() => null);
+    await open({ above: true, dropRef, onAim, config: { ...room, furniture: [SOFA] } });
+    const under = (x: number, y: number) => {
+      const { clientX, clientY } = at(x, y);
+      return dropRef.current!.pieceAt(clientX, clientY);
+    };
+    expect(under(SOFA.x + SOFA.width / 2, SOFA.y + SOFA.height / 2)).toBe("furniture-sofa");
+    expect(under(0.3, 0.3)).toBeNull();
+    onAim.mockReturnValue({ id: "hue-0" });
+    expect(under(0.3, 0.3)).toBe("hue-0");
+  });
+
+  it("keeps a strip that cannot be lit dark in a room built anew, and lights it once it can be", async () => {
+    const strip = { stripId: "s", startX: 1, startY: 3, endX: 4, endY: 3, ledCount: 90, mountHeightMeters: 0.5 };
+    const config = { ...room, usbStrips: [strip] };
+    const { set } = await open({ config, unlit: new Set(["usb-s"]) });
+    const red = () => {
+      let found = Number.NaN;
+      builds.scene!.traverse((o) => {
+        const { geometry, material } = o as Mesh<BoxGeometry, MeshBasicMaterial>;
+        if (geometry?.type === "BoxGeometry" && geometry.parameters.width >= 1 && geometry.parameters.height <= 0.02 && material.toneMapped === false) found = material.color.r;
+      });
+      return found;
+    };
+    expect(red()).toBeLessThan(0.1);
+    await set({ config: { ...config, furniture: [{ ...SOFA, rotation: 30 }] } });
+    expect(red()).toBeLessThan(0.1);
+    await set({ unlit: new Set<string>() });
+    expect(red()).toBeGreaterThan(0.5);
+  });
+
   it("says which map it is drawn from while a run of turns waits to be built", async () => {
     const turned = (rotation: number) => ({ ...room, furniture: [{ ...SOFA, rotation }] });
     const view = await open({ above: true });
@@ -608,6 +714,7 @@ describe("RoomView3D from straight above — the hand", () => {
     const planned = { ...two, imageLayers: [] };
     await view.set({ config: planned }, 50);
     expect(last()!.drawn).toBe(planned);
+    expect(last()!.height).toBe(SIZE.h);
   });
 
   it("takes what stands on a desk round with it under its knob, and says so to the marks", async () => {
@@ -628,6 +735,21 @@ describe("RoomView3D from straight above — the hand", () => {
     act(() => dropRef.current!.holdPiece("furniture-d", { ...to, turn: 0, scaleX: 1.2 }));
     await wait(50);
     expect(last()!.held).toBeNull();
+  });
+
+  it("shows a strip along a turned desk going round with it, and its monitor kept on the top, where they land", async () => {
+    const dropRef = { current: null as RoomDropTarget | null };
+    const desk = { id: "d", type: "table" as const, variant: "desk" as const, x: 1.5, y: 1.5, width: 2, height: 0.7 };
+    const strip = { stripId: "e", startX: 1.55, startY: 2.19, endX: 3.45, endY: 2.19, ledCount: 114, ledsPerMeter: 60, mountHeightMeters: 0.7 };
+    const config = { ...room, furniture: [desk], usbStrips: [strip], tvAnchor: { x: 1.55, y: 1.6, width: 0.7, height: 0.06, screenKind: "monitor" as const } };
+    await open({ above: true, dropRef, selectedId: "furniture-d", config });
+    await vi.waitFor(() => expect(last()).not.toBeNull());
+    const [x, z] = [2.5 - config.dimensions.widthMeters / 2, 1.85 - config.dimensions.depthMeters / 2];
+    act(() => dropRef.current!.holdPiece("furniture-d", { x, z, turn: Math.PI / 2, scaleX: 1, scaleZ: 1, rides: true }));
+    await wait(50);
+    const landed = turnedBy(config, "furniture-d", 90)!.tvAnchor!;
+    expect(last()!.held).toMatchObject({ ids: ["tv", "usb-e"], turn: expect.closeTo(90), aside: { x: expect.closeTo(landed.x - 1.55), y: expect.closeTo(landed.y - 1.6) } });
+    expect(landed.x).toBeCloseTo(2.15);
   });
 
   it("shows a piece at the size its handles have it without building the room, and puts it back", async () => {

@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, type DoorStructure, type NicheStructure, type PictureStructure, type RoomMapConfig, type RoomStructure, type WindowStructure } from "@/shared/contracts/roomMap";
 
 import { buildFootprint } from "../roomFootprint";
-import { ROOM_SIDE_MIN_M, resizeRoom, resizeRoomFromSide, shiftedContents } from "../roomResize";
+import { BETWEEN_OPENINGS } from "../openings";
+import { reshaped, ROOM_SIDE_MIN_M, resizeRoom, resizeRoomFromSide, shiftedContents } from "../roomResize";
+import { anchorWallItem } from "../roomStructures";
 
 const dims = { widthMeters: 5, depthMeters: 4, heightMeters: 2.5 };
 
@@ -75,5 +77,91 @@ describe("resizeRoom", () => {
     const footprint = buildFootprint({ kind: "L", corner: "bottomRight", width: 2, depth: 1.5 }, dims);
     expect(resizeRoom({ ...config, footprint }, { ...dims, widthMeters: 7 }, 100).footprint).not.toEqual(footprint);
     expect(resizeRoom({ ...config, footprint }, { ...dims, heightMeters: 3 }, 100)).not.toHaveProperty("footprint");
+  });
+});
+
+describe("a door beside a window, on a wall that changes", () => {
+  const door = (x: number, y = 4, over: Partial<DoorStructure> = {}): DoorStructure => ({ id: "d", kind: "door", x, y, width: 0.85, heightMeters: 2.05, hinge: "left", swing: "in", ...over });
+  const win = (x: number, y = 4, over: Partial<WindowStructure> = {}): WindowStructure => ({ id: "w", kind: "window", x, y, width: 1.2, sillMeters: 0.9, heightMeters: 1.2, ...over });
+  const roomOf = (structures: RoomStructure[], footprint?: RoomMapConfig["footprint"]): RoomMapConfig => ({ ...DEFAULT_ROOM_MAP, dimensions: dims, structures, footprint });
+  const pulled = (room: RoomMapConfig, side: "left" | "right", by: number): RoomMapConfig => {
+    const next = resizeRoomFromSide(room.dimensions, room.footprint, side, by)!;
+    return { ...room, dimensions: next.dimensions, footprint: next.footprint, ...shiftedContents(room, next.shift.x, next.shift.y, next, 100) };
+  };
+  const typed = (room: RoomMapConfig, widthMeters: number): RoomMapConfig => ({ ...room, ...resizeRoom(room, { ...room.dimensions, widthMeters }, 100) });
+  const on = (room: RoomMapConfig, i: number) => anchorWallItem(room.structures![i] as WindowStructure, room)!;
+  /** The wall left between two of them, less than nothing where they overlap. */
+  const between = (room: RoomMapConfig, i = 0, j = 1) => Math.abs(on(room, i).centre - on(room, j).centre) - (on(room, i).width + on(room, j).width) / 2;
+  const widths = (room: RoomMapConfig) => (room.structures as (DoorStructure | WindowStructure)[]).map((s) => s.width);
+  const clear = BETWEEN_OPENINGS - 1e-6;
+
+  // The window slid over the door: its glass hung in the open doorway.
+  it("moves the door along where a wall pulled in takes the window to it, and nothing where there is room", () => {
+    const room = roomOf([door(2.5), win(3.65)]);
+    const now = pulled(room, "right", -1.45);
+    expect(now.structures).toMatchObject([{ x: 1.825, y: 4, width: 0.85 }, { x: 2.95, y: 4, width: 1.2 }]);
+    expect(between(now)).toBeCloseTo(BETWEEN_OPENINGS);
+    expect(pulled(room, "right", -0.7).structures).toEqual(room.structures);
+    const left = pulled(roomOf([win(1.4), door(2.6)]), "left", -1.2);
+    expect(left.structures).toMatchObject([{ x: 0.6, width: 1.2 }, { x: 1.725, width: 0.85 }]);
+  });
+
+  it("keeps the frame of the one off the other's in a room typed smaller", () => {
+    for (const [room, size] of [[roomOf([door(3.4), win(1.2)]), 2.5], [roomOf([door(1.2), win(3)]), 2.2], [roomOf([win(1), door(4.2)]), 2.4]] as const) {
+      const now = typed(room, size);
+      expect(widths(now)).toEqual(widths(room));
+      expect(between(now), `${size}`).toBeGreaterThanOrEqual(clear);
+    }
+  });
+
+  it("leaves the same between them, narrower, where the wall is too short for both, the widest first", () => {
+    const room = roomOf([door(1), win(3, 4, { width: 2.4 })]);
+    for (const now of [pulled(room, "right", -2.4), typed(room, 2.6)]) {
+      expect(widths(now)).toEqual([0.85, 1.65]);
+      expect(between(now)).toBeGreaterThanOrEqual(clear);
+    }
+    const tight = pulled(room, "right", -3.5);
+    expect(widths(tight)).toEqual([0.7, 0.7]);
+    expect(between(tight)).toBeGreaterThanOrEqual(clear);
+    // One alone keeps the width it is stored with, and has it again once its wall is as long.
+    expect(widths(pulled(roomOf([win(3, 4, { width: 2.4 })]), "right", -3.5))).toEqual([2.4]);
+  });
+
+  it("holds for a wall inside the room, and for a corner cut out where the two were", () => {
+    const L = buildFootprint({ kind: "L", corner: "bottomRight", width: 2, depth: 1.5 }, dims)!;
+    const room = roomOf([door(3, 3.6, { width: 0.6 }), win(1.4), door(2.5, 4, { id: "e", width: 0.6 })], L);
+    const inner = { ...room, ...reshaped(room, buildFootprint({ kind: "L", corner: "bottomRight", width: 2.9, depth: 1.5 }, dims)) };
+    expect(between(inner, 1, 2)).toBeGreaterThanOrEqual(clear);
+    const plain = roomOf([door(3.2), win(4.4), door(5, 3.4, { id: "e" })]);
+    const cut = { ...plain, ...reshaped(plain, L) };
+    for (const [i, j] of [[0, 1], [0, 2], [1, 2]] as const) if (on(cut, i).edge === on(cut, j).edge) expect(between(cut, i, j), `${i} ${j}`).toBeGreaterThanOrEqual(clear);
+    expect(new Set([0, 1, 2].map((i) => on(cut, i).edge)).size).toBeLessThan(3);
+  });
+
+  it("holds for two that come onto one wall as a size typed loses the outline that kept them apart", () => {
+    const low = { ...dims, depthMeters: 2 };
+    const room = { ...roomOf([door(2, 0), win(2.2, 0.9)], buildFootprint({ kind: "L", corner: "bottomLeft", width: 4, depth: 1.1 }, low)), dimensions: low };
+    expect(on(room, 0).edge).not.toBe(on(room, 1).edge);
+    const now = typed(room, 3);
+    expect(now.footprint).toBeUndefined();
+    expect(on(now, 0).edge).toBe(on(now, 1).edge);
+    expect(between(now)).toBeGreaterThanOrEqual(clear);
+  });
+
+  it("counts a niche in, and lets no picture push an opening onto the next", () => {
+    const niche: NicheStructure = { id: "n", kind: "niche", x: 4.4, y: 4, width: 0.6, bottomMeters: 1, heightMeters: 0.8, depth: 0.2 };
+    expect(between(pulled(roomOf([door(3.2), niche]), "right", -1.5))).toBeGreaterThanOrEqual(clear);
+    const picture: PictureStructure = { id: "p", kind: "picture", x: 2.4, y: 4, width: 1, bottomMeters: 1.2, heightMeters: 0.6 };
+    const now = pulled(roomOf([door(1.3), win(3.7), picture]), "right", -2.6);
+    expect(widths(now)).toEqual([0.85, 1.2, 1]);
+    expect(between(now)).toBeGreaterThanOrEqual(clear);
+  });
+
+  it("leaves two an older room has over each other, or closer, as they lie", () => {
+    const over = roomOf([door(1), win(1.5)]);
+    expect(pulled(over, "right", -1).structures).toEqual(over.structures);
+    const near = roomOf([door(1), win(2.065)]);
+    expect(pulled(near, "right", -1).structures).toEqual(near.structures);
+    expect(between(pulled(near, "right", -2.6))).toBeCloseTo(between(near), 3);
   });
 });

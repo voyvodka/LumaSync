@@ -1,4 +1,5 @@
 import type {
+  DoorStructure,
   FurniturePlacement,
   HueChannelPlacement,
   HueZone,
@@ -36,6 +37,7 @@ export type InspectorTarget =
   | { kind: "decor"; light: LightStructure }
   | { kind: "window"; item: WindowStructure }
   | { kind: "picture"; item: PictureStructure }
+  | { kind: "door"; item: DoorStructure }
   | { kind: "empty" };
 
 export function resolveInspectorTarget(
