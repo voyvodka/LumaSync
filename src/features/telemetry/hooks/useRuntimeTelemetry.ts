@@ -4,11 +4,10 @@ import { TELEMETRY_QUEUE_HEALTH, type FullTelemetrySnapshot } from "@/shared/con
 import { subscribeTelemetry } from "../telemetrySource";
 
 /**
- * Snapshot shape surfaced to consumers (StatusBar FPS pill, future readouts).
+ * Snapshot shape surfaced to consumers (Lights' live stats, future readouts).
  *
- * `fps` is `null` when Ambilight is not actively pushing frames — the
- * StatusBar renders an "FPS —" placeholder in that case instead of a misleading
- * zero. Once ambilight starts, the snapshot exposes the backend capture FPS.
+ * `fps` is `null` when no frames are pushed — the readout shows nothing then
+ * instead of a misleading zero. While they are, it is the backend capture FPS.
  *
  * `latencyMs` mirrors `frameLatencyMs` from the backend telemetry contract.
  */
@@ -24,7 +23,7 @@ export interface RuntimeTelemetrySnapshot {
    */
   health: PipelineHealth | null;
   /** `performance.now()` when the values last changed — an identical tick keeps
-   *  the previous snapshot, so the status bar does not re-render each second. */
+   *  the previous snapshot, so the readout does not re-render each second. */
   timestamp: number;
 }
 
@@ -41,9 +40,9 @@ const INITIAL_SNAPSHOT: RuntimeTelemetrySnapshot = {
 };
 
 /**
- * Normalize a raw telemetry payload into the StatusBar-facing snapshot. A
+ * Normalize a raw telemetry payload into the snapshot the readouts take. A
  * `captureFps` of exactly 0 is treated as "inactive" (null) so consumers can
- * render a neutral placeholder instead of a misleading `0 FPS` chip.
+ * leave it out instead of saying a misleading `0 FPS`.
  */
 function projectSnapshot(dto: FullTelemetrySnapshot): RuntimeTelemetrySnapshot {
   const { captureFps, sendFps, queueHealth, linkConstrained } = dto.usb;
@@ -64,7 +63,7 @@ function healthOf(queueHealth: FullTelemetrySnapshot["usb"]["queueHealth"], link
 }
 
 /**
- * StatusBar-facing projection of the shared telemetry loop in
+ * The readouts' projection of the shared telemetry loop in
  * `../telemetrySource` (cadence, visibility pausing and the in-flight guard
  * all live there). With `enabled === false` the hook holds `INITIAL_SNAPSHOT`
  * and contributes no polling — flipping it back re-subscribes.

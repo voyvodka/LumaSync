@@ -33,8 +33,10 @@ const strip = (state: LightState, on = true, id = "strip-1", name: string | null
   on,
   target: "usb",
   page: "strips",
+  sink: null,
+  leds: 164,
 });
-const hue = (state: LightState, on = true): Light => ({ id: "hue", kind: "hue", name: null, state, on, target: "hue", page: "hue" });
+const hue = (state: LightState, on = true): Light => ({ id: "hue", kind: "hue", name: null, state, on, target: "hue", page: "hue", sink: null, leds: null });
 const bar = (lights: readonly Light[]) =>
   renderWithShellStores(<LightsBar />, { lights, lighting: { outputTargets: ["usb", "hue"], lightingMode: { kind: "ambilight" } } });
 
@@ -165,10 +167,10 @@ describe("LightsBar", () => {
     const { setLights } = bar([strip("lit"), hue("lit")]);
     expect(useRuntimeTelemetryMock).not.toHaveBeenCalled();
     act(() => __setPreferenceForTests("showNerdStats", true));
-    expect(within(screen.getByTestId("light-strip-1")).getByTestId("lights-bar-rate")).toHaveTextContent("lights:bar.rate(30)");
-    expect(screen.getAllByTestId("lights-bar-rate")).toHaveLength(1);
+    expect(within(screen.getByTestId("light-strip-1")).getByTestId("live-stats")).toHaveTextContent("lights:stats.rate(30)");
+    expect(screen.getAllByTestId("live-stats")).toHaveLength(1);
 
     setLights([strip("off", false), hue("ready")]);
-    expect(screen.queryByTestId("lights-bar-rate")).toBeNull();
+    expect(screen.queryByTestId("live-stats")).toBeNull();
   });
 });

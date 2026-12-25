@@ -11,7 +11,6 @@ import { useState, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { SettingsLayout } from "./features/settings/SettingsLayout";
 import { TitleBar } from "./features/shell/TitleBar";
-import { STATUS_BAR_HEIGHT_PX, StatusBar } from "./features/shell/StatusBar";
 import { useTrayIntegration, type TrayOutput } from "./features/shell/useTrayIntegration";
 import { useTrayFailureNotification } from "./features/shell/useTrayFailureNotification";
 import { useShellBootstrap } from "./features/shell/useShellBootstrap";
@@ -35,13 +34,12 @@ import {
   isHueStreamFailed,
   useHueStreamHealth,
 } from "./features/hue/state/useHueStreamHealth";
-import { buildStatusItems } from "./features/shell/statusItems";
-import { LightsProvider, openLight } from "./features/lights/state/lights";
+import { LightsProvider } from "./features/lights/state/lights";
 import { LightsBar, lightsBarHeightPx } from "./features/lights/ui/LightsBar";
 import { useShellLights } from "./features/lights/state/useShellLights";
 import type { LedStrip } from "./shared/contracts/strips";
 import { buildShellNotices, type ShellNoticeHandlers } from "./features/shell/notices/buildShellNotices";
-import { currentNoticeView } from "./features/shell/notices/noticeModel";
+import { currentNoticeView, saidOnView } from "./features/shell/notices/noticeModel";
 import { useShellNoticeQueue } from "./features/shell/notices/useShellNoticeQueue";
 import { ShellNoticeAnnouncer, ShellNoticeSlot } from "./features/shell/notices/ShellNoticeSlot";
 import { useOnboardingStep } from "./features/onboarding/state/useOnboardingStep";
@@ -124,6 +122,7 @@ import {
 const selectActiveSection = (state: NavigationState) => state.activeSection;
 const selectLedSetupOpen = (state: NavigationState) => state.ledSetup !== null;
 const selectNoticeView = (state: NavigationState) => currentNoticeView(state);
+const selectSaidOnView = (state: NavigationState) => saidOnView(state);
 const selectUpdaterStatus = (snapshot: UpdaterSnapshot) => snapshot.state.status;
 const selectOutputHealth = (health: RuntimeHealth) => ({
   outputFailureCode: health.outputFailureCode,
@@ -165,6 +164,7 @@ function Shell() {
   const activeSection = useStoreSelector(navigation, selectActiveSection);
   const ledSetupOpen = useStoreSelector(navigation, selectLedSetupOpen);
   const noticeView = useStoreSelector(navigation, selectNoticeView);
+  const saidOnScreen = useStoreSelector(navigation, selectSaidOnView);
   const { setActiveSection } = navigation;
   useLayoutEffect(() => {
     navigation.setUIMode(currentMode);
@@ -517,7 +517,7 @@ function Shell() {
     localSink,
     localKnown: localSinkSeen || Boolean(lastSuccessfulPort) || (savedWledSink ?? null) !== null,
     ports,
-    laidOut: savedCalibration !== undefined,
+    leds: savedCalibration?.totalLeds ?? null,
     outputFailing: outputHealth.outputFailureCode !== null,
     selectedTargets: selectedOutputTargets,
     activeTargets: activeOutputTargets,
@@ -629,14 +629,11 @@ function Shell() {
   const noticeQueue = useShellNoticeQueue(noticeCandidates, {
     suppressed: updateModalShown || !windowVisible,
     view: noticeView,
-    compact: currentMode === "compact",
+    said: saidOnScreen,
   });
 
-  const statusItems = buildStatusItems(
-    { ambilightActive: lightingMode.kind === LIGHTING_MODE_KIND.AMBILIGHT, lights, onOpenLight: (light) => void openLight(navigationActions, light) },
-    t,
-  );
-  const bottomBarHeight = currentMode === "compact" ? lightsBarHeightPx(lights) : STATUS_BAR_HEIGHT_PX;
+  // The full window has no bar at its foot: its pages reach the edge, and Outputs says how the lights are.
+  const bottomBarHeight = currentMode === "compact" ? lightsBarHeightPx(lights) : 0;
   // Read as the mode changes, which renders this; `useUIMode` skips its waits by the same answer.
   const stillModeSwitch = prefersReducedMotion();
 
@@ -656,13 +653,13 @@ function Shell() {
           activeSection={activeSection}
           onSectionChange={(id) => void handleSectionChange(id)}
           navLocked={modalOpen}
-          extra={currentMode === "compact" ? <UpdateStatusItem look="titleBar" /> : undefined}
+          extra={<UpdateStatusItem />}
         />
 
         {/* Persistent dark backdrop so the space between the fade-out and
             fade-in phases blends with the layout background instead of
-            revealing the desktop. Offset by the title bar at the top and the
-            bar at the bottom so neither overlaps the content slot. */}
+            revealing the desktop. Offset by the title bar at the top and
+            compact's lights bar at the bottom so neither overlaps the content slot. */}
         <div
           className="fixed right-0 left-0 overflow-hidden"
           style={{
@@ -720,15 +717,7 @@ function Shell() {
             </div>
           </div>
         </div>
-        {currentMode === "compact" ? (
-          <LightsBar />
-        ) : (
-          <StatusBar
-            items={statusItems}
-            lightingActive={lightingMode.kind !== LIGHTING_MODE_KIND.OFF}
-            trailing={<UpdateStatusItem look="statusBar" />}
-          />
-        )}
+        {currentMode === "compact" ? <LightsBar /> : null}
         <ShellNoticeAnnouncer queue={noticeQueue} />
         {/* After the notices, and above them: the modal owns the screen, and the
             queue waits under it, inert and outside its focus trap. */}

@@ -85,7 +85,7 @@ describe("LightsCompact output gate", () => {
     await act(async () => {
       openLedSetup = renderWithShellStores(<SettingsLayout />, {
         navigation: { uiMode: "compact", activeSection: SECTION_IDS.LIGHTS },
-        lights: [{ id: "strip-1", kind: "usb", name: null, state: "noLeds", on: true, target: "usb", page: "strips" }],
+        lights: [{ id: "strip-1", kind: "usb", name: null, state: "noLeds", on: true, target: "usb", page: "strips", sink: null, leds: 164 }],
         lighting: {
           lightingMode: { kind: "off" },
           outputTargets: ["usb"],
@@ -109,7 +109,7 @@ describe("LightsCompact output gate", () => {
         result = renderWithShellStores(<SettingsLayout />, {
           hue: { configured: false, reachable: false, probeVerdict: null },
           navigation: { uiMode: "compact", activeSection: SECTION_IDS.LIGHTS },
-          lights: [{ id: "strip-1", kind: "usb", name: null, state, on: true, target: "usb", page: "strips" }],
+          lights: [{ id: "strip-1", kind: "usb", name: null, state, on: true, target: "usb", page: "strips", sink: null, leds: 164 }],
           lighting: { lightingMode: { kind: "off" }, outputTargets: ["usb"], localSink: null, bootstrapDone: true },
         });
       });

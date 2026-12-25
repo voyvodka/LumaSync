@@ -28,8 +28,8 @@ function byId(overrides: Partial<ShellNoticeInput>, id: string, handlers = makeH
 const lights = (...states: LightState[]): Light[] =>
   states.map((state, i) =>
     i === 0
-      ? { id: "strip-1", kind: "usb", name: "Desk", state, on: true, target: "usb", page: "strips" }
-      : { id: "hue", kind: "hue", name: null, state, on: false, target: "hue", page: "hue" },
+      ? { id: "strip-1", kind: "usb", name: "Desk", state, on: true, target: "usb", page: "strips", sink: null, leds: 164 }
+      : { id: "hue", kind: "hue", name: null, state, on: false, target: "hue", page: "hue", sink: null, leds: null },
   );
 
 const PERMISSION = { bucket: CAPTURE_FAILURE_BUCKET.PERMISSION, reason: "AMBILIGHT_CAPTURE_PERMISSION_DENIED" };
@@ -77,9 +77,9 @@ describe("buildShellNotices", () => {
     expect(ids.indexOf(SHELL_NOTICE_IDS.START_FAILED)).toBeLessThan(ids.indexOf(SHELL_NOTICE_IDS.STOP_FAILED));
   });
 
-  describe("what the compact window says elsewhere", () => {
-    const inCompact = (overrides: Partial<ShellNoticeInput>) =>
-      build({ uiMode: "compact", ...overrides }).map((notice) => [notice.id, Boolean(notice.saidInCompact)]);
+  describe.each(["compact", "full"] as const)("what the lights say themselves, in %s", (uiMode) => {
+    const saidOn = (overrides: Partial<ShellNoticeInput>) =>
+      build({ uiMode, activeSection: SECTION_IDS.LIGHTS, ...overrides }).map((notice) => notice.saidOn);
 
     it.each<[string, Partial<ShellNoticeInput>]>([
       ["a strip unplugged while the others go on", { usbHeldOut: "unplugged", lights: lights("notConnected", "lit") }],
@@ -90,9 +90,13 @@ describe("buildShellNotices", () => {
       ["no lights in the area", { hueLeftOut: HUE_LEFT_OUT_REASON.NO_LIGHTS, lights: lights("lit", "noLights") }],
       ["no LED layout", { calibrationRequired: true, lights: lights("noLeds") }],
       ["nothing to light", { availability: "none" }],
-      ["the setup guide", { onboardingStep: ONBOARDING_STEPS.TURN_ON }],
     ])("leaves %s to the light's word or the stage", (_what, overrides) => {
-      expect(inCompact(overrides)).toEqual([[expect.any(String), true]]);
+      expect(saidOn(overrides)).toEqual(["lights"]);
+    });
+
+    // The full window has the room, and is where the guide can be skipped.
+    it("leaves the setup guide's line out of compact alone", () => {
+      expect(saidOn({ onboardingStep: ONBOARDING_STEPS.TURN_ON })).toEqual(["compact"]);
     });
 
     it.each<[string, Partial<ShellNoticeInput>]>([
@@ -108,7 +112,7 @@ describe("buildShellNotices", () => {
       ["Hue that did not start", { hueNotStarted: HUE_LEFT_OUT_REASON.UNREACHABLE }],
       ["settings that were not saved", { settingsWriteFailing: true }],
     ])("keeps the line for %s", (_what, overrides) => {
-      expect(inCompact(overrides)).toEqual([[expect.any(String), false]]);
+      expect(saidOn(overrides)).toEqual([undefined]);
     });
   });
 

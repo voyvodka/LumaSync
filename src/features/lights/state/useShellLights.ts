@@ -24,7 +24,8 @@ export interface ShellLightsInput {
   /** A strip or WLED device was ever added, or connected this session. */
   localKnown: boolean;
   ports: readonly DevicePort[];
-  laidOut: boolean;
+  /** The LEDs of the layout the strip is lit by; `null` without one. */
+  leds: number | null;
   /** What is sent to the strip does not arrive. */
   outputFailing: boolean;
   selectedTargets: readonly HueRuntimeTarget[];
@@ -77,7 +78,8 @@ export function useShellLights(input: ShellLightsInput): readonly Light[] {
         restoring: reached === "refused" ? null : reached,
         refused: reached === "refused" || input.usbHeldOut === USB_HELD_OUT_REASON.PORT_REFUSED,
         failing: input.outputFailing,
-        laidOut: input.laidOut,
+        laidOut: input.leds !== null,
+        leds: input.leds,
         on: input.selectedTargets.includes("usb"),
         missing: input.missingTargets.includes("usb"),
         driven: input.activeTargets.includes("usb"),

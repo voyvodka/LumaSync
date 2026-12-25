@@ -424,7 +424,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
         status: validation.status,
       }));
       if (stateRef.current.credentials !== credentials) return;
-      // The status bar shows the monitor's verdict, and a probe that gave up looks again only when asked.
+      // Lights shows the monitor's verdict, and a probe that gave up looks again only when asked.
       if (monitorFindsBridgeSilent() || monitorIsProbing()) retryHueHealthProbe();
 
       await shellStore.save({ hueCredentialStatus: credentialState });

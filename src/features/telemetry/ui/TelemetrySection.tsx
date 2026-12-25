@@ -140,7 +140,7 @@ interface TelemetrySectionProps {
   /** The "Show stats for nerds" switch. The readout stays mounted to leave the way it came. */
   open: boolean;
   localOutputConnected: boolean;
-  /** The app owns a Hue session. A Hue-only setup has numbers too — the status bar showed its FPS while this stayed empty. */
+  /** The app owns a Hue session. A Hue-only setup has numbers too — Lights showed its FPS while this stayed empty. */
   hueActive?: boolean;
 }
 

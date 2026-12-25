@@ -4,8 +4,8 @@ import type { HueProbeVerdict } from "@/features/hue/state/useHueBridgeReachabil
 import { HUE_LEFT_OUT_REASON, type HueLeftOutReason } from "@/shared/contracts/lighting";
 
 /**
- * How one light is, whatever drives it. Every surface that says it — the lights bar, Outputs, the
- * status bar and the light's own page — takes its word from `LIGHT_STATE_VIEW`; the reasoning is in
+ * How one light is, whatever drives it. Every surface that says it — the lights bar, Outputs and the
+ * light's own page — takes its word from `LIGHT_STATE_VIEW`; the reasoning is in
  * docs/architecture/ui-and-shell.md, "One word for how a light is".
  */
 export const LIGHT_STATE = {

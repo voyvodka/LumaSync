@@ -57,8 +57,8 @@ export const DEFAULT_HUE_STATUS: HueShellStatus = {
 
 /** The strip and the Hue area of a set-up user, both lit. */
 export const DEFAULT_LIGHTS: readonly Light[] = [
-  { id: "strip-1", kind: "usb", name: null, state: "lit", on: true, target: "usb", page: "strips" },
-  { id: "hue", kind: "hue", name: null, state: "lit", on: true, target: "hue", page: "hue" },
+  { id: "strip-1", kind: "usb", name: null, state: "lit", on: true, target: "usb", page: "strips", sink: null, leds: 164 },
+  { id: "hue", kind: "hue", name: null, state: "lit", on: true, target: "hue", page: "hue", sink: null, leds: null },
 ];
 
 export interface ShellTestOptions {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { SECTION_IDS } from "@/shared/contracts/shell";
 
-import { currentNoticeView, isShownByView, NOTICE_VIEW } from "../noticeModel";
+import { currentNoticeView, isShownByView, NOTICE_VIEW, saidOnView } from "../noticeModel";
 
 describe("currentNoticeView", () => {
   it("names Devices → Hue only while full mode shows it", () => {
@@ -25,6 +25,16 @@ describe("currentNoticeView", () => {
     expect(
       currentNoticeView({ uiMode: "compact", activeSection: SECTION_IDS.DEVICES, ledSetup: null, visibleDeviceCategory: "hue" }),
     ).toBeNull();
+  });
+});
+
+describe("saidOnView", () => {
+  it("counts on the lights' words only where the lights are listed", () => {
+    expect(saidOnView({ uiMode: "compact", activeSection: SECTION_IDS.DEVICES })).toEqual(["lights", "compact"]);
+    expect(saidOnView({ uiMode: "full", activeSection: SECTION_IDS.LIGHTS })).toEqual(["lights"]);
+    for (const activeSection of [SECTION_IDS.DEVICES, SECTION_IDS.ROOM_MAP, SECTION_IDS.SYSTEM]) {
+      expect(saidOnView({ uiMode: "full", activeSection })).toEqual([]);
+    }
   });
 });
 

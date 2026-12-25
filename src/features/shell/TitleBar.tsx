@@ -45,7 +45,7 @@ interface TitleBarProps {
    * region and holds the window controls, which is why no scrim covers it.
    */
   navLocked?: boolean;
-  /** Something to act on, ahead of the mode toggle: in compact, an update that is ready. */
+  /** Something to act on, ahead of the mode toggle: an update that is ready. */
   extra?: ReactNode;
 }
 

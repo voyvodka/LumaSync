@@ -117,7 +117,7 @@ const settings: Catalogue<typeof enSettings> = {
   },
   nerdStats: {
     label: "Canlı istatistikler",
-    description: "Durum çubuğunda kare hızını ve canlı çıkış değerlerini gösterir. Kapalıyken uygulama biraz daha az iş yapar.",
+    description: "Kare hızını ışıklarının yanında, canlı çıkış değerlerini burada gösterir. Kapalıyken uygulama biraz daha az iş yapar.",
   },
 };
 

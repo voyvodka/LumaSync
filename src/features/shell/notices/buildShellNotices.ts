@@ -32,6 +32,7 @@ import { parseCommandError } from "@/shared/contracts/status";
 import { CAPTURE_RECOVERY, type CaptureRecovery } from "@/shared/contracts/telemetry";
 
 import {
+  NOTICE_SAID_ON,
   NOTICE_SEVERITY,
   NOTICE_TIER,
   NOTICE_VIEW,
@@ -547,7 +548,7 @@ export function buildShellNotices(
       dismissible: !waiting,
       source: input.hueLeftOut,
       testId: "hue-left-out-notice",
-      saidInCompact: opensDevices && says(HUE_LEFT_OUT_STATE[input.hueLeftOut]),
+      saidOn: opensDevices && says(HUE_LEFT_OUT_STATE[input.hueLeftOut]) ? NOTICE_SAID_ON.LIGHTS : undefined,
       shownBy: NOTICE_VIEW.DEVICES_HUE,
       data: { "data-reason": input.hueLeftOut },
     });
@@ -597,11 +598,11 @@ export function buildShellNotices(
       dismissible: true,
       source: true,
       testId: "usb-left-out-notice",
-      saidInCompact: says(LIGHT_STATE.NOT_CONNECTED),
+      saidOn: says(LIGHT_STATE.NOT_CONNECTED) ? NOTICE_SAID_ON.LIGHTS : undefined,
     });
   }
-  // Only the give-up: the wait is the Hue chip's "Waiting" and its sentence. Never co-fires with the
-  // left-out notice: that one means a mode is running.
+  // Only the give-up: the wait is the light's own "Waiting". Never co-fires with the left-out notice:
+  // that one means a mode is running.
   if (input.hueBootRetry === "gaveUp") {
     notices.push({
       id: SHELL_NOTICE_IDS.HUE_BOOT_RETRY,
@@ -642,7 +643,7 @@ export function buildShellNotices(
       dismissible: true,
       source: input.usbHeldOut,
       testId: "usb-disconnect-notice",
-      saidInCompact: input.usbHeldOut === USB_HELD_OUT_REASON.UNPLUGGED && says(LIGHT_STATE.NOT_CONNECTED),
+      saidOn: input.usbHeldOut === USB_HELD_OUT_REASON.UNPLUGGED && says(LIGHT_STATE.NOT_CONNECTED) ? NOTICE_SAID_ON.LIGHTS : undefined,
     });
   }
   if (input.stripOff) {
@@ -714,7 +715,7 @@ export function buildShellNotices(
       dismissible: false,
       source: `${input.hueProbeGaveUp}:${fix?.id ?? ""}`,
       testId: "output-none-notice",
-      saidInCompact: !offerRetry,
+      saidOn: !offerRetry ? NOTICE_SAID_ON.LIGHTS : undefined,
     });
   }
   if (calibrationShown) {
@@ -728,7 +729,7 @@ export function buildShellNotices(
       dismissible: false,
       source: true,
       testId: "calibration-required-notice",
-      saidInCompact: says(LIGHT_STATE.NO_LEDS),
+      saidOn: says(LIGHT_STATE.NO_LEDS) ? NOTICE_SAID_ON.LIGHTS : undefined,
     });
   }
 
@@ -776,7 +777,7 @@ export function buildShellNotices(
       dismissible: true,
       source: ledSetupNext,
       testId: "led-setup-next-notice",
-      saidInCompact: says(LIGHT_STATE.NO_LEDS),
+      saidOn: says(LIGHT_STATE.NO_LEDS) ? NOTICE_SAID_ON.LIGHTS : undefined,
     });
   }
 
@@ -813,7 +814,7 @@ export function buildShellNotices(
       onDismiss: handlers.completeOnboarding,
       source: step,
       testId: "onboarding-notice",
-      saidInCompact: true,
+      saidOn: NOTICE_SAID_ON.COMPACT,
     });
   }
 

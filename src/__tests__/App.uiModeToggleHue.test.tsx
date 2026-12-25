@@ -100,11 +100,6 @@ vi.mock("../features/device/useWledSink", () => ({
   }),
 }));
 
-vi.mock("../features/shell/StatusBar", () => ({
-  StatusBar: () => null,
-  STATUS_BAR_HEIGHT_PX: 24,
-}));
-
 const AREA_ID = "c8a76249-6d93-4408-aba4-ec8df20d0d28";
 const BRIDGE = { id: "bridge-1", ip: "192.168.1.180", name: "Hue Bridge" };
 

@@ -104,6 +104,29 @@ export function isShownByView(notice: Pick<ShellNotice, "shownBy">, view: Notice
   return view !== null && notice.shownBy === view;
 }
 
+/**
+ * Where a notice repeats what stands there already, in the light's own word or on the stage, and leads
+ * to the same page: it gets no line there. It is still spoken, since nobody hears a word change.
+ */
+export const NOTICE_SAID_ON = {
+  /** Wherever the lights are listed with their words: compact, and Lights in the full window. */
+  LIGHTS: "lights",
+  /** Compact alone, which has no room to say it twice. */
+  COMPACT: "compact",
+} as const;
+
+export type NoticeSaidOn = (typeof NOTICE_SAID_ON)[keyof typeof NOTICE_SAID_ON];
+
+/** What the screen on view says by itself; none on the pages where no light is in sight. */
+export function saidOnView({ uiMode, activeSection }: Pick<NoticeViewInput, "uiMode" | "activeSection">): readonly NoticeSaidOn[] {
+  if (uiMode === "compact") return SAID_IN_COMPACT;
+  return activeSection === SECTION_IDS.LIGHTS ? SAID_ON_LIGHTS : SAID_NOWHERE;
+}
+
+const SAID_IN_COMPACT = [NOTICE_SAID_ON.LIGHTS, NOTICE_SAID_ON.COMPACT];
+const SAID_ON_LIGHTS = [NOTICE_SAID_ON.LIGHTS];
+const SAID_NOWHERE: readonly NoticeSaidOn[] = [];
+
 export interface NoticeAction {
   label: string;
   onClick: () => void;
@@ -153,11 +176,8 @@ export interface ShellNotice {
   data?: Record<`data-${string}`, string>;
   /** The screen that already says this; see `NOTICE_VIEW`. */
   shownBy?: NoticeView;
-  /**
-   * The compact window says it where the light is, in the light's own word or on the stage, and leads
-   * to the same page: no line there. It is still spoken, since nobody hears a word change.
-   */
-  saidInCompact?: boolean;
+  /** The screens that say it where the light is; see `NOTICE_SAID_ON`. */
+  saidOn?: NoticeSaidOn;
 }
 
 /** Tier first, then the order the builder listed them in. Stable. */

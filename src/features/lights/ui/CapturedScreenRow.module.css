@@ -1,4 +1,0 @@
-@layer components {
-  /* A display's name and size need more than one column of the stage beside the row's own name. */
-  .row { grid-column: 1 / -1; }
-}
