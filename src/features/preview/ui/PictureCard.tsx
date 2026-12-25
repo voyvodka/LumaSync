@@ -35,7 +35,7 @@ export function PictureCard({ kind, dense = false }: { kind: SceneKind; dense?: 
 
   return (
     <Stage dense={dense} testId="picture-card">
-      <div ref={cardRef} className={styles.card}>
+      <div ref={cardRef} className={styles.card} data-dense={dense || undefined}>
         <PictureSwatch kind={kind} className={styles.swatch} />
         <span className={styles.text} role="status">
           <span className={styles.name}>{t(PICTURE_NAMES[kind])}</span>

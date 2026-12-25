@@ -25,25 +25,27 @@ interface PictureSettingsProps {
 export function PictureSettings({ session, onBrightness, onBlackBars, explained, onExplain }: PictureSettingsProps) {
   const { t } = useTranslation();
   return (
-    <div className={styles.row} data-testid="bar-settings">
-      <Brightness brightness={session.sceneBrightness} onChange={onBrightness} />
-      {session.scene === "letterbox" ? (
-        <Setting
-          label={t("lights:signal.profile.blackBorder")}
-          about={t("lights:signal.profile.blackBorderTipLabel")}
-          info={t("lights:signal.profile.blackBorderTip")}
-          explained={explained}
-          onExplain={onExplain}
-        >
-          <Toggle
-            checked={session.sceneBlackBorders}
+    <div className={styles.box}>
+      <div className={styles.row} data-testid="bar-settings">
+        <Brightness brightness={session.sceneBrightness} onChange={onBrightness} />
+        {session.scene === "letterbox" ? (
+          <Setting
             label={t("lights:signal.profile.blackBorder")}
-            onChange={onBlackBars}
-            data-testid="bar-black-bars"
-          />
-        </Setting>
-      ) : null}
-      {session.scene === "latency" ? <Latency explained={explained} onExplain={onExplain} /> : null}
+            about={t("lights:signal.profile.blackBorderTipLabel")}
+            info={t("lights:signal.profile.blackBorderTip")}
+            explained={explained}
+            onExplain={onExplain}
+          >
+            <Toggle
+              checked={session.sceneBlackBorders}
+              label={t("lights:signal.profile.blackBorder")}
+              onChange={onBlackBars}
+              data-testid="bar-black-bars"
+            />
+          </Setting>
+        ) : null}
+        {session.scene === "latency" ? <Latency explained={explained} onExplain={onExplain} /> : null}
+      </div>
     </div>
   );
 }
