@@ -61,6 +61,13 @@ impl FakeDesktop {
         room.front = Some(window);
     }
 
+    /// Whatever is in front stays there.
+    fn open_behind(&self, path: &str, handle: u64) {
+        let front = self.0.borrow().front;
+        self.open(path, handle);
+        self.0.borrow_mut().front = front;
+    }
+
     fn close(&self, handle: u64) {
         let mut room = self.0.borrow_mut();
         room.windows.retain(|seen| seen.window.handle != handle);
@@ -228,6 +235,101 @@ fn an_app_that_names_itself_late_is_looked_at_a_second_time_and_no_more() {
     assert_eq!(bench.asked(), ["game"]);
 }
 
+/// A program that comes to the front before it shows its window.
+#[test]
+fn an_app_whose_window_shows_only_after_it_came_to_the_front_has_its_light() {
+    let choices = Arc::default();
+    let mut bench = Bench::new(&choices, rules(&[("game", GAME)]));
+    let window = WindowId {
+        handle: 1,
+        process: 7,
+    };
+    bench.desktop.0.borrow_mut().front = Some(window);
+    bench.say(Said::Front);
+    bench.wait(100);
+    bench.desktop.open(GAME, 1);
+    bench.wait(5_000);
+    assert_eq!(bench.asked(), ["game"]);
+}
+
+/// The list knows it by the id of its window, which it had not given yet.
+#[test]
+fn an_app_first_seen_by_its_file_is_known_by_its_id_later() {
+    let choices = Arc::default();
+    let mut listed = rules(&[("game", GAME)]);
+    listed.listed[0].key = AppKey::app_id("Vendor.Game");
+    let mut bench = Bench::new(&choices, listed);
+    bench.desktop.open(GAME, 1);
+    bench.say(Said::Front);
+    bench.wait(100);
+    bench
+        .desktop
+        .change(1, |seen| seen.key = Some(AppKey::app_id("Vendor.Game")));
+    bench.wait(5_000);
+    assert_eq!(bench.asked(), ["game"]);
+}
+
+/// One look sees it without a window, and before the next its new one is there.
+#[test]
+fn an_app_that_makes_its_window_anew_behind_another_keeps_its_light() {
+    // The next look comes by itself, or another window comes to the front before it.
+    for heard in [false, true] {
+        let choices = Arc::default();
+        let mut bench = Bench::new(&choices, rules(&[("game", GAME)]));
+        bench.desktop.open(GAME, 1);
+        bench.say(Said::Front);
+        bench.wait(5_000);
+        assert_eq!(bench.asked(), ["game"]);
+        bench.desktop.open(PLAYER, 2);
+        bench.say(Said::Front);
+        bench.desktop.close(1);
+        bench.wait(1_000);
+        bench.desktop.open_behind(GAME, 3);
+        if heard {
+            bench.now += Duration::from_millis(1_100);
+            bench.say(Said::Front);
+        }
+        bench.wait(10_000);
+        assert!(bench.asked().is_empty(), "heard: {heard}");
+        bench.desktop.close(3);
+        bench.wait(3_000);
+        assert_eq!(bench.asked(), ["give back"]);
+    }
+}
+
+#[test]
+fn an_app_that_makes_its_window_anew_behind_another_stays_quiet() {
+    // Or the user leaves just then, and is back later.
+    for leaves in [false, true] {
+        let choices = Arc::new(AtomicU64::new(0));
+        let mut bench = Bench::new(&choices, rules(&[("game", GAME)]));
+        bench.desktop.open(GAME, 1);
+        bench.say(Said::Front);
+        bench.wait(5_000);
+        choices.fetch_add(1, Ordering::SeqCst);
+        bench.say(Said::HandChoice);
+        assert_eq!(bench.asked(), ["game"]);
+        bench.desktop.open(PLAYER, 2);
+        bench.say(Said::Front);
+        bench.desktop.close(1);
+        bench.wait(1_000);
+        bench.desktop.open_behind(GAME, 3);
+        if leaves {
+            bench.say(Said::Event(Event::Away));
+            bench.wait(60_000);
+            bench.say(Said::Event(Event::Back));
+        }
+        bench.wait(10_000);
+        bench.desktop.0.borrow_mut().front = Some(WindowId {
+            handle: 3,
+            process: 7,
+        });
+        bench.say(Said::Front);
+        bench.wait(10_000);
+        assert!(bench.asked().is_empty(), "leaves: {leaves}");
+    }
+}
+
 #[test]
 fn an_app_is_open_as_long_as_any_window_of_it_is() {
     let choices = Arc::default();
@@ -343,7 +445,11 @@ fn with_a_list_and_nothing_on_only_the_app_in_front_is_heard() {
     let mut bench = Bench::new(&choices, rules(&[("game", GAME)]));
     bench.desktop.open(PLAYER, 1);
     bench.say(Said::Front);
-    assert_eq!(bench.wait(3_600_000), 0);
+    assert_eq!(
+        bench.wait(3_600_000),
+        1,
+        "one more look for each time a window comes to the front"
+    );
 }
 
 #[test]
@@ -354,6 +460,9 @@ fn nothing_is_looked_at_while_the_user_is_away() {
     bench.say(Said::Front);
     bench.wait(5_000);
     bench.say(Said::Event(Event::Away));
+    // The lock screen comes to the front.
+    bench.desktop.0.borrow_mut().front = None;
+    bench.say(Said::Front);
     assert_eq!(bench.wait(3_600_000), 0);
     bench.desktop.close(1);
     bench.say(Said::Event(Event::Back));

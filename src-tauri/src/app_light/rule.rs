@@ -50,9 +50,7 @@ pub enum Event {
     Rules(AppRules),
     /// The window in front now. `None` for LumaSync's own, the desktop and the lock screen.
     Front(Option<Seen>),
-    /// It has a window, or its window is still in full screen.
-    Open(Subject),
-    Gone(Subject),
+    Look(Look),
     /// The user chose a light, with every window that was open then.
     HandChoice(Vec<Seen>),
     /// Locked, asleep or with the display off, and back from the last of these.
@@ -65,8 +63,15 @@ pub enum Event {
     /// The light ended by itself, as when its strip is unplugged.
     LightEnded,
     Quit,
-    /// The time [`Machine::next`] named has come.
-    Tick,
+}
+
+/// Everything that counts, looked at together and decided on once. Due when [`Machine::next`] says.
+#[derive(Clone, Debug)]
+pub struct Look {
+    /// As in [`Event::Front`].
+    pub front: Option<Seen>,
+    /// Those of [`Machine::watched`] without a window, or no longer in full screen. The others have one.
+    pub gone: Vec<Subject>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -135,6 +140,7 @@ impl Machine {
         }
         let asked = self.asked.take();
         self.settled_at = self.settled_at.filter(|settled| now < *settled);
+        let looked = matches!(event, Event::Look(_));
         match event {
             Event::Ready => {
                 self.ready = true;
@@ -142,8 +148,7 @@ impl Machine {
             }
             Event::Rules(rules) => self.take_rules(now, rules),
             Event::Front(seen) => self.take_front(now, seen),
-            Event::Open(subject) => self.note_open(&subject),
-            Event::Gone(subject) => self.note_gone(now, &subject),
+            Event::Look(look) => self.take_look(now, look),
             Event::HandChoice(open) => self.hand_over(&open),
             Event::Away => self.away = true,
             Event::Back => {
@@ -167,13 +172,15 @@ impl Machine {
                 self.over = true;
                 return Answer::Nothing;
             }
-            Event::Tick => {}
         }
-        self.quiet.retain(|quiet| !is_gone(quiet.gone_since, now));
-        self.decide(now)
+        // Only a look knows that there is still no window: a new one may have come since the last.
+        if looked {
+            self.quiet.retain(|quiet| !is_gone(quiet.gone_since, now));
+        }
+        self.decide(now, looked)
     }
 
-    /// When to come back with a `Tick`, if nothing happens before.
+    /// When a [`Look`] is due, if nothing happens before.
     pub fn next(&self) -> Option<Instant> {
         if self.over || self.away {
             return None;
@@ -216,6 +223,11 @@ impl Machine {
     /// the app in front.
     pub fn watches_full_screen(&self) -> bool {
         !self.over && !self.away && self.rules.full_screen.is_some()
+    }
+
+    /// Nobody is looked at until the user is back.
+    pub fn is_away(&self) -> bool {
+        self.away
     }
 
     /// Nothing is listed and nothing is to be given back.
@@ -264,13 +276,13 @@ impl Machine {
         self.light_of(subject)
     }
 
-    fn decide(&mut self, now: Instant) -> Answer {
+    fn decide(&mut self, now: Instant, looked: bool) -> Answer {
         if !self.ready || self.away || self.holds != 0 || self.settled_at.is_some() {
             return Answer::Nothing;
         }
         if let Some(holder) = &self.holder {
             let light = self.light_of(&holder.subject).cloned();
-            match light.filter(|_| !is_gone(holder.gone_since, now)) {
+            match light.filter(|_| !looked || !is_gone(holder.gone_since, now)) {
                 Some(light) if light == holder.asked => return Answer::Nothing,
                 Some(light) => {
                     self.asked = Some(Asked::Changed);
@@ -365,17 +377,22 @@ impl Machine {
         }
     }
 
-    fn note_gone(&mut self, now: Instant, subject: &Subject) {
-        for gone_since in self.gone_marks(subject) {
-            gone_since.get_or_insert(now);
+    fn take_look(&mut self, now: Instant, look: Look) {
+        self.take_front(now, look.front);
+        for subject in self.watched() {
+            if look.gone.contains(&subject) {
+                for gone_since in self.gone_marks(&subject) {
+                    gone_since.get_or_insert(now);
+                }
+            } else {
+                self.note_open(&subject);
+            }
         }
-        if self
-            .front
-            .as_ref()
-            .is_some_and(|front| front.subject.as_ref() == Some(subject))
-        {
-            self.front = None;
-        }
+        // It went between the two halves of the look.
+        self.front.take_if(|front| {
+            let subject = front.subject.as_ref();
+            subject.is_some_and(|subject| look.gone.contains(subject))
+        });
     }
 
     fn gone_marks<'a>(

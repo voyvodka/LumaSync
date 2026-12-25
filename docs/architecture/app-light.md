@@ -19,6 +19,9 @@ profile that drops on Alt+Tab.
 
 **A gap under a second is not a close** (`GONE_FOR`). A game that changes its display mode makes its window
 anew, and some start themselves again. So the end comes one to two seconds after the last window went.
+Only a `Look` ends a light or wakes a quiet app, never another event that comes late: the new window can be
+behind another app, where nothing but a look finds it. A look asks for everything first and is decided on
+once.
 
 **A choice by hand wins and stays, also after the app closes.** Every listed app open at that moment is
 quiet until it is closed and opened again. All of them, or pressing Off in a game and then touching a
@@ -36,7 +39,9 @@ is when the app comes to the front anew, after a return, after a hold, or after 
 light that ends by itself, as when its strip is unplugged, makes its app quiet and gives nothing back.
 
 **Other apps in full screen are one more row**, off until it gets a light, in the same rule. Its end is
-leaving full screen, and minimising is that too. A listed app never counts as another one, not even when
+leaving full screen, and minimising is that too. So a game that minimises itself when it loses the front
+has given its light back by the time the user chooses another in LumaSync's window; nothing is made quiet,
+and its light starts again when the game is back. A listed app never counts as another one, not even when
 its own light is gone.
 
 **An answer can be late, so it says when it was made** (`Turn`). The rule and the user are on different
@@ -64,7 +69,7 @@ window class.
 | | What runs |
 |---|---|
 | Nothing listed | nothing: no thread, no hook |
-| Listed, no light on | a hook that hears another window come to the front, and one more look for an app that names itself late |
+| Listed, no light on | a hook that hears another window come to the front, and one more look two seconds after each that is no listed app |
 | A light on, or an app quiet | a look at that app's window every second, since nobody tells that a window closed |
 | The full-screen row has a light | a look at the front window every second, since going into full screen is no change of the app in front |
 | Away | no look |
@@ -73,6 +78,9 @@ Measured on Windows 11 with a debug build and a handful of windows open: a look 
 2 to 3 µs, the window in front 0.1 ms, every open window 0.7 ms (only once the known one is gone, or on a
 choice by hand). The list with its names takes 30 ms, nearly all of it asking the Start menu for names, so
 it stays off the main thread.
+
+The one more look is for a program that comes to the front before its window shows, or that names itself
+after it is there: Windows tells of neither. Its light then starts up to four seconds after it came.
 
 ## Private
 

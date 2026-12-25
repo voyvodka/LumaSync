@@ -9,7 +9,7 @@ use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use super::desktop::{Desktop, Seen, WindowId};
-use super::rule::{Answer, Event, Hold, Machine, Subject, IN_FRONT_FOR};
+use super::rule::{Answer, Event, Hold, Look, Machine, Subject, IN_FRONT_FOR};
 use super::saved::{AppLight, AppRules};
 
 /// How often the windows of an app whose end is waited for are looked at.
@@ -246,7 +246,8 @@ struct Watch<'a> {
     /// The window each app that is watched was last seen with.
     windows: HashMap<Subject, WindowId>,
     next_look: Option<Instant>,
-    /// Another look at an app that could not be told: some name themselves after their window is there.
+    /// One more look after a window that is no listed app came to the front: some programs do before
+    /// their window shows, or name themselves after it is there, and nobody tells of either.
     second_look: Option<Instant>,
 }
 
@@ -279,9 +280,13 @@ impl<'a> Watch<'a> {
     fn hear(&mut self, now: Instant, said: Said) {
         match said {
             Said::Front => {
-                if self.look_at_front(now) {
-                    self.second_look = Some(now + IN_FRONT_FOR);
-                }
+                let front = self.front();
+                let subject = front
+                    .as_ref()
+                    .and_then(|seen| self.machine.subject_of(seen));
+                let is_listed = matches!(subject, Some(Subject::Listed(_)));
+                self.second_look = (!is_listed).then(|| now + IN_FRONT_FOR);
+                self.pass_on(now, Event::Front(front));
             }
             Said::HandChoice => {
                 self.known_choices += 1;
@@ -291,10 +296,13 @@ impl<'a> Watch<'a> {
             Said::Event(event) => {
                 let looks = matches!(event, Event::Rules(_) | Event::Back | Event::GoOn(_));
                 self.pass_on(now, event);
-                if looks {
+                if looks && !self.machine.is_away() {
                     self.look(now);
                 }
             }
+        }
+        if self.machine.is_away() {
+            self.second_look = None;
         }
         self.plan_look(now);
     }
@@ -308,34 +316,22 @@ impl<'a> Watch<'a> {
         self.plan_look(now);
     }
 
-    /// Everything that is watched, before anything is decided on it.
     fn look(&mut self, now: Instant) {
-        self.look_at_front(now);
+        let front = self.front();
+        let mut open = None;
+        let mut gone = self.machine.watched();
+        gone.retain(|subject| !self.is_open(subject, &mut open));
+        self.pass_on(now, Event::Look(Look { front, gone }));
         let watched = self.machine.watched();
         self.windows.retain(|subject, _| watched.contains(subject));
-        let mut open = None;
-        for subject in watched {
-            let event = if self.is_open(&subject, &mut open) {
-                Event::Open(subject)
-            } else {
-                Event::Gone(subject)
-            };
-            self.pass_on(now, event);
-        }
-        self.pass_on(now, Event::Tick);
     }
 
-    /// True where the app in front cannot be told.
-    fn look_at_front(&mut self, now: Instant) -> bool {
-        let front = self.desktop.front();
-        let untold = front.as_ref().is_some_and(|seen| seen.key.is_none());
-        if let Some(seen) = &front {
-            if let Some(subject) = self.machine.subject_of(seen) {
-                self.windows.insert(subject, seen.window);
-            }
+    fn front(&mut self) -> Option<Seen> {
+        let seen = self.desktop.front()?;
+        if let Some(subject) = self.machine.subject_of(&seen) {
+            self.windows.insert(subject, seen.window);
         }
-        self.pass_on(now, Event::Front(front));
-        untold
+        Some(seen)
     }
 
     fn is_open(&mut self, subject: &Subject, open: &mut Option<Vec<Seen>>) -> bool {

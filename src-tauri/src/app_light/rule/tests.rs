@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use crate::app_light::desktop::{Seen, WindowId};
 use crate::app_light::key::AppKey;
-use crate::app_light::rule::{Answer, Event, Hold, Machine, Subject};
+use crate::app_light::rule::{Answer, Event, Hold, Look, Machine, Subject};
 use crate::app_light::saved::{AppLight, AppRule, AppRules};
 use crate::commands::lighting_mode::LightingModeKind;
 
@@ -66,6 +66,9 @@ struct Desk {
     begin: Instant,
     now: Duration,
     answers: Vec<(f64, Answer)>,
+    /// What a look finds.
+    front: Option<Seen>,
+    gone: Vec<Subject>,
 }
 
 impl Desk {
@@ -75,6 +78,8 @@ impl Desk {
             begin: Instant::now(),
             now: Duration::ZERO,
             answers: Vec::new(),
+            front: None,
+            gone: Vec::new(),
         };
         desk.hear(Event::Rules(rules));
         desk.hear(Event::Ready);
@@ -85,20 +90,47 @@ impl Desk {
         self.begin + self.now
     }
 
-    fn hear(&mut self, event: Event) -> &mut Self {
-        let at = self.at();
-        let answer = self.machine.on(at, event);
+    fn pass_on(&mut self, event: Event) {
+        let answer = self.machine.on(self.at(), event);
         if answer != Answer::Nothing {
             self.answers.push((self.now.as_secs_f64(), answer));
         }
+    }
+
+    /// With the look that `watch` takes after some of them.
+    fn hear(&mut self, event: Event) -> &mut Self {
+        let looks = matches!(event, Event::Rules(_) | Event::Back | Event::GoOn(_));
+        if let Event::Front(seen) = &event {
+            self.front.clone_from(seen);
+            let subject = seen.as_ref().and_then(|seen| self.machine.subject_of(seen));
+            self.gone.retain(|gone| Some(gone) != subject.as_ref());
+        }
+        self.pass_on(event);
+        if looks {
+            self.look();
+        }
+        self.nothing_is_due()
+    }
+
+    fn look(&mut self) -> &mut Self {
+        if !self.machine.is_away() {
+            let mut gone = self.machine.watched();
+            gone.retain(|subject| self.gone.contains(subject));
+            let front = self.front.clone();
+            self.pass_on(Event::Look(Look { front, gone }));
+        }
+        self.nothing_is_due()
+    }
+
+    fn nothing_is_due(&mut self) -> &mut Self {
         assert!(
-            self.machine.next().is_none_or(|due| due > at),
+            self.machine.next().is_none_or(|due| due > self.at()),
             "a time that has passed is due again"
         );
         self
     }
 
-    /// Lets the time pass, with a `Tick` whenever one is due.
+    /// Lets the time pass, with a look whenever one is due.
     fn wait(&mut self, seconds: f64) -> &mut Self {
         let until = self.now + Duration::from_millis((seconds * 1000.0).round() as u64);
         while let Some(due) = self.machine.next() {
@@ -107,7 +139,7 @@ impl Desk {
                 break;
             }
             self.now = due;
-            self.hear(Event::Tick);
+            self.look();
         }
         self.now = until;
         self
@@ -117,9 +149,24 @@ impl Desk {
         self.hear(Event::Front(Some(seen)))
     }
 
-    /// The app's last window is gone, and something else comes to the front.
+    /// The app's last window is gone.
     fn close(&mut self, id: &str) -> &mut Self {
-        self.hear(Event::Gone(listed(id)))
+        self.lose(listed(id))
+    }
+
+    fn lose(&mut self, subject: Subject) -> &mut Self {
+        let front = self.front.as_ref();
+        if front.and_then(|seen| self.machine.subject_of(seen)) == Some(subject.clone()) {
+            self.front = None;
+        }
+        self.gone.push(subject);
+        self.look()
+    }
+
+    /// The app has a window again, wherever it is.
+    fn open(&mut self, subject: &Subject) -> &mut Self {
+        self.gone.retain(|gone| gone != subject);
+        self.look()
     }
 
     fn choose_by_hand(&mut self, open: &[Seen]) -> &mut Self {
@@ -229,7 +276,7 @@ fn another_app_in_front_ends_nothing() {
     desk.front(window(CHAT, 2)).wait(600.0);
     desk.hear(Event::Front(None)).wait(600.0);
     // Minimised, the app still has a window.
-    desk.hear(Event::Open(listed("game"))).wait(600.0);
+    desk.look().wait(600.0);
     assert_eq!(desk.answered(), NOTHING);
 }
 
@@ -244,7 +291,7 @@ fn it_ends_when_the_app_closes_and_what_was_there_before_comes_back() {
 fn an_app_that_restarts_within_a_second_keeps_its_light() {
     let mut desk = Desk::playing(game_and_player());
     desk.close("game").wait(0.9);
-    desk.hear(Event::Open(listed("game"))).wait(60.0);
+    desk.open(&listed("game")).wait(60.0);
     // Its new window heard of as the one in front, before anybody looked.
     desk.close("game").wait(0.9);
     desk.front(window(GAME, 9)).wait(60.0);
@@ -260,6 +307,24 @@ fn an_app_that_opens_again_later_starts_anew() {
         desk.answered(),
         [(4.0, Answer::GiveBack), (6.5, start("for the game"))]
     );
+}
+
+/// Its new window may be there by now, so only the next look can tell.
+#[test]
+fn what_is_heard_after_the_second_ends_nothing_by_itself() {
+    let mut desk = Desk::playing(game_and_player());
+    desk.close("game");
+    let late = desk.at() + Duration::from_secs(5);
+    for event in [
+        Event::Front(Some(window(CHAT, 2))),
+        Event::Front(None),
+        Event::GoOn(Hold::Preview),
+    ] {
+        assert_eq!(desk.machine.on(late, event), Answer::Nothing);
+    }
+    let gone = vec![listed("game")];
+    let look = Event::Look(Look { front: None, gone });
+    assert_eq!(desk.machine.on(late, look), Answer::GiveBack);
 }
 
 // --- Two listed apps ---
@@ -458,7 +523,7 @@ fn an_app_that_came_back_during_a_hold_keeps_its_light() {
     desk.hear(Event::Hold(Hold::Preview))
         .close("game")
         .wait(10.0);
-    desk.hear(Event::Open(listed("game")))
+    desk.open(&listed("game"))
         .hear(Event::GoOn(Hold::Preview))
         .wait(10.0);
     assert_eq!(desk.answered(), NOTHING);
@@ -651,7 +716,13 @@ fn the_launch_puts_its_own_light_on_first() {
     let events = [
         (0, Event::Rules(game_and_player())),
         (0, Event::Front(Some(window(GAME, 1)))),
-        (30, Event::Tick),
+        (
+            30,
+            Event::Look(Look {
+                front: Some(window(GAME, 1)),
+                gone: Vec::new(),
+            }),
+        ),
     ];
     for (at, event) in events {
         assert_eq!(machine.on(after(at), event), Answer::Nothing);
@@ -691,7 +762,7 @@ fn another_app_in_full_screen_has_its_light_until_it_leaves_full_screen() {
     // Another app in front of it, or beside it on the second display.
     desk.front(window(GAME, 2)).wait(10.0);
     assert_eq!(desk.answered(), NOTHING);
-    desk.front(window(CHAT, 1)).hear(Event::Gone(full(1)));
+    desk.front(window(CHAT, 1)).lose(full(1));
     desk.wait(10.0);
     assert_eq!(desk.answered(), [(31.0, Answer::GiveBack)]);
 }
@@ -715,7 +786,7 @@ fn a_choice_by_hand_makes_a_full_screen_window_quiet_until_it_leaves_full_screen
     desk.front(in_full_screen(CHAT, 1)).wait(3.0);
     assert_eq!(desk.answered().len(), 1);
     desk.choose_by_hand(&[in_full_screen(CHAT, 1)]).wait(10.0);
-    desk.front(window(CHAT, 1)).hear(Event::Gone(full(1)));
+    desk.front(window(CHAT, 1)).lose(full(1));
     desk.wait(1.0).front(in_full_screen(CHAT, 1)).wait(2.0);
     assert_eq!(desk.answered(), [(16.0, start("for full screen"))]);
 }
@@ -771,29 +842,37 @@ fn in_any_order_a_light_is_given_back_only_where_one_was_started() {
         };
         let subject = [listed("game"), listed("player"), full(3)][roll(3) as usize].clone();
         let event = match roll(24) {
-            0..=6 => Event::Front(Some(seen)),
-            7 => Event::Front(None),
-            8..=10 => Event::Open(subject),
-            11..=14 => Event::Gone(subject),
-            15 => Event::HandChoice(vec![seen]),
-            16 => Event::Away,
-            17 | 18 => Event::Back,
-            19 => Event::Hold(Hold::Preview),
-            20 | 21 => Event::GoOn(Hold::Preview),
-            22 => Event::Rules(lists[roll(3) as usize].clone()),
-            _ => Event::LightEnded,
+            0..=6 => Some(Event::Front(Some(seen))),
+            7 => Some(Event::Front(None)),
+            8..=10 => {
+                desk.open(&subject);
+                None
+            }
+            11..=14 => {
+                desk.lose(subject);
+                None
+            }
+            15 => Some(Event::HandChoice(vec![seen])),
+            16 => Some(Event::Away),
+            17 | 18 => Some(Event::Back),
+            19 => Some(Event::Hold(Hold::Preview)),
+            20 | 21 => Some(Event::GoOn(Hold::Preview)),
+            22 => Some(Event::Rules(lists[roll(3) as usize].clone())),
+            _ => Some(Event::LightEnded),
         };
         match event {
-            Event::Away => away = true,
-            Event::Back => away = false,
-            Event::Hold(_) => held = true,
-            Event::GoOn(_) => held = false,
-            Event::HandChoice(_) => borrowed = false,
+            Some(Event::Away) => away = true,
+            Some(Event::Back) => away = false,
+            Some(Event::Hold(_)) => held = true,
+            Some(Event::GoOn(_)) => held = false,
+            Some(Event::HandChoice(_)) => borrowed = false,
             // Only a light of an app is the rule's to lose.
-            Event::LightEnded if desk.machine.is_holding() => borrowed = false,
+            Some(Event::LightEnded) if desk.machine.is_holding() => borrowed = false,
             _ => {}
         }
-        desk.hear(event);
+        if let Some(event) = event {
+            desk.hear(event);
+        }
         desk.wait(f64::from(roll(30)) / 10.0);
         for (_, answer) in desk.answered() {
             assert!(!away && !held, "{answer:?} while nothing is decided");
