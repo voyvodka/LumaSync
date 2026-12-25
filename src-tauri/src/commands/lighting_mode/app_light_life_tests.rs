@@ -221,6 +221,7 @@ pub(super) fn with_the_rule(rig: &Rig) {
     rig.app.manage(AppLights::new(
         lights,
         Box::new(|| panic!("no rule is set")),
+        Box::new(|_| {}),
     ));
     rig.seed(json!({ "trayMenu": scenes(1.4) }));
 }

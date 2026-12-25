@@ -15,7 +15,8 @@ use super::app_light_life_tests::{
 use super::gone_output_tests::{away_changes, light_a_test, wait_until};
 use super::led_test_pattern::stop_led_test_pattern;
 use super::outputs::{
-    apply_outputs_with, AppLighting, ApplyOutputsRequest, LightingOrigin, LightingOutcome,
+    apply_outputs_with, tray_looks, AppLighting, ApplyOutputsRequest, LightingOrigin,
+    LightingOutcome,
 };
 use super::picture_press_tests::{in_the_queue, strip_is_dark};
 use super::snapshot::HueLeftOutReason;
@@ -24,7 +25,6 @@ use super::tuning::ScenePlay;
 use super::LightingModeKind;
 use crate::app_light::desktop::{Desktop, Seen, Stands, WindowId};
 use crate::app_light::key::AppKey;
-use crate::app_light::rule::Subject;
 use crate::app_light::saved::{AppLight, AppRule, AppRules};
 use crate::app_light::watch::{AppLights, Lights, NotStarted};
 use crate::commands::hue::light_restore::HueLightsAfterStop;
@@ -316,9 +316,82 @@ fn with_no_output_nothing_is_touched_and_the_words_are_a_choices() {
     let why = why(starts(&rig, &scene("campfire")));
 
     assert_eq!(why.status.code, "OUTPUTS_REFUSED");
-    assert_eq!(why.status.details.as_deref(), Some("DEVICE_NOT_CONNECTED"));
+    let gate = why.outcome.apply_status.expect("what a choice reads");
+    assert_eq!(gate.code, "DEVICE_NOT_CONNECTED");
     assert!(rig.log.events().is_empty(), "{:?}", rig.log.events());
     assert!(rig.state().snapshot.read().last_outcome.is_none());
+}
+
+#[test]
+fn hue_alone_says_why_it_was_not_asked() {
+    let rig = rig();
+    off(&rig, &["hue"]);
+    rig.seed(json!({ "lastHueBridge": null, "lastHueAreaId": null }));
+
+    let why = why(starts(&rig, &scene("campfire")));
+
+    assert_eq!(why.status.code, "OUTPUTS_REFUSED");
+    assert_eq!(why.outcome.hue_not_started, Some(HueLeftOutReason::Config));
+    assert!(!rig.hue.streaming());
+}
+
+/// The tray's brackets are about a press, which brings the user's own look; its percent is what runs.
+#[test]
+fn under_an_apps_light_the_tray_names_the_users_own_colour_at_the_runs_brightness() {
+    let rig = rig();
+    choose(&rig, solid(40, YOURS), Some(&["usb"]));
+    choose(&rig, kind_only(LightingModeKind::Ambilight), None);
+    starts(&rig, &AppLight::Kind(LightingModeKind::Solid)).unwrap();
+    retune(&rig, solid(90, 0.6), None);
+
+    let looks = tray_looks(&rig.handle());
+
+    assert_eq!(looks.solid.unwrap().r, 40);
+    assert_eq!(looks.brightness, Some(0.6));
+}
+
+/// Lights says by it that a change lasts for that run alone.
+#[test]
+fn the_windows_are_told_whose_light_runs() {
+    let rig = rig();
+    let for_app = || rig.state().snapshot.read().for_app;
+    choose(&rig, ambilight(1.1), Some(&["usb"]));
+    assert!(!for_app());
+
+    // The same light as the one that runs.
+    starts(&rig, &AppLight::Kind(LightingModeKind::Ambilight)).unwrap();
+    assert!(for_app());
+    closes(&rig);
+    assert!(!for_app());
+
+    starts(&rig, &scene("campfire")).unwrap();
+    assert!(for_app());
+    let run = rig.state().snapshot.read();
+    choose(&rig, solid(40, YOURS), None);
+    assert!(!for_app());
+    assert!(rig.state().snapshot.read().revision > run.revision);
+
+    starts(&rig, &scene("film")).unwrap();
+    let response = rig.running().ambilight.unwrap().lighting_smoothing_preset;
+    assert_eq!(
+        rig.state()
+            .snapshot
+            .read()
+            .mode
+            .ambilight
+            .unwrap()
+            .lighting_smoothing_preset,
+        response
+    );
+    strip_goes(&rig);
+    wait_until("its strip went and the light with it", || !for_app());
+
+    // Off over lights that are off asks nothing of them.
+    let off = AppLight::Kind(LightingModeKind::Off);
+    starts(&rig, &off).unwrap();
+    assert!(for_app());
+    closes(&rig);
+    assert!(!for_app());
 }
 
 #[test]
@@ -890,6 +963,7 @@ fn a_game_in_front_has_its_light_until_it_closes_and_a_refusal_is_kept_for_the_l
     let apps = AppLights::new(
         Arc::new(AppLighting(rig.handle())),
         Box::new(move || Box::new(desktop.clone())),
+        Box::new(|_| {}),
     );
     let rules = |light: &str| AppRules {
         listed: vec![AppRule {
@@ -918,9 +992,12 @@ fn a_game_in_front_has_its_light_until_it_closes_and_a_refusal_is_kept_for_the_l
     });
     rig.fail_capture(Some("AMBILIGHT_CAPTURE_PERMISSION_DENIED"));
     apps.set_rules(rules("film"));
-    wait_until("nothing says why", || apps.refused().is_some());
-    let refused = apps.refused().unwrap();
-    assert_eq!(refused.subject, Subject::Listed("a".into()));
+    wait_until("nothing says why", || apps.shown().refused.is_some());
+    // The change was refused, so the light from before it runs on.
+    let shown = apps.shown();
+    assert_eq!(shown.on.as_deref(), Some("a"));
+    let refused = shown.refused.unwrap();
+    assert_eq!(refused.row, "a");
     assert_eq!(refused.why.kind, LightingModeKind::Ambilight);
     assert_eq!(rig.running().solid.unwrap().r, 250);
 

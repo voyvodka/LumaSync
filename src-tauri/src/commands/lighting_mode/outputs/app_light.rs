@@ -109,6 +109,12 @@ impl OutputsState {
         locked(&self.app_light).run.is_some()
     }
 
+    /// What the outputs show is an app's light. Not what is left of one that was put out, by a lock, a quit
+    /// or its last output going.
+    pub(crate) fn shows_for_app(&self, running: LightingModeKind) -> bool {
+        self.app_light_kind() == Some(running)
+    }
+
     /// The light the user had before an app's, while one runs.
     pub(super) fn before_app_light(&self) -> Option<Before> {
         let state = locked(&self.app_light);
@@ -404,13 +410,41 @@ impl<R: Runtime> Lights for AppLighting<R> {
 }
 
 /// The words of a refusal that never reached the lights.
-fn refused(kind: LightingModeKind, code: &str) -> NotStarted {
-    let status = if code == "OUTPUTS_CALIBRATION_REQUIRED" {
-        calibration_required_status()
-    } else {
-        refused_status(code.to_string())
-    };
+fn refused(kind: LightingModeKind, reason: &str) -> NotStarted {
+    let status = refused_status(reason.to_string());
     not_started(kind, status, ApplyOutputsOutcome::default(), 0)
+}
+
+/// Nothing is there for a light to start on.
+#[derive(Clone, Copy, Debug)]
+enum NoOutput {
+    NoLayout,
+    NoStrip,
+    Hue(HueLeftOutReason),
+}
+
+impl NoOutput {
+    /// In the words of a choice that met the same.
+    fn refuses(self, kind: LightingModeKind) -> NotStarted {
+        let mut outcome = ApplyOutputsOutcome::default();
+        let status = match self {
+            Self::NoLayout => calibration_required_status(),
+            Self::NoStrip => {
+                let code = "DEVICE_NOT_CONNECTED";
+                outcome.apply_status = Some(CommandStatus::new(
+                    code,
+                    "Connect a USB LED device before enabling lighting modes.",
+                    None,
+                ));
+                refused_status(code.to_string())
+            }
+            Self::Hue(reason) => {
+                outcome.hue_not_started = Some(reason);
+                refused_status("HUE_NOT_READY".to_string())
+            }
+        };
+        not_started(kind, status, outcome, 0)
+    }
 }
 
 fn not_started(
@@ -471,7 +505,7 @@ async fn nobody_may_light<R: Runtime>(app: &AppHandle<R>) -> bool {
 }
 
 /// Why `kind` cannot start on what is there, asked before anything is touched.
-fn no_output_for<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKind) -> Option<&'static str> {
+fn no_output_for<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKind) -> Option<NoOutput> {
     if kind == LightingModeKind::Off {
         return None;
     }
@@ -480,20 +514,19 @@ fn no_output_for<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKind) -> Opti
     let persisted = shell_state::persisted(app);
     if on_strip {
         let laid_out = persisted.and_then(|saved| saved.led_calibration());
-        return laid_out.is_none().then_some("OUTPUTS_CALIBRATION_REQUIRED");
+        return laid_out.is_none().then_some(NoOutput::NoLayout);
     }
-    let driver = hue_driver_for(app);
+    let paired = persisted.is_some_and(|saved| hue_is_paired(&saved));
     let on_hue = targets.contains(&OutputTarget::Hue)
-        && (driver.runtime_active()
-            || persisted.is_some_and(|saved| hue_is_paired(&saved)) && !hue_known_unreachable(app));
+        && (hue_driver_for(app).runtime_active() || paired && !hue_known_unreachable(app));
     if on_hue {
         return None;
     }
-    let names_hue = targets.contains(&OutputTarget::Hue) && !targets.contains(&OutputTarget::Usb);
-    Some(if names_hue {
-        "HUE_NOT_READY"
-    } else {
-        "DEVICE_NOT_CONNECTED"
+    let hue_alone = targets.contains(&OutputTarget::Hue) && !targets.contains(&OutputTarget::Usb);
+    Some(match (hue_alone, paired) {
+        (false, _) => NoOutput::NoStrip,
+        (true, true) => NoOutput::Hue(HueLeftOutReason::Unreachable),
+        (true, false) => NoOutput::Hue(HueLeftOutReason::Config),
     })
 }
 
@@ -508,8 +541,8 @@ async fn begin<R: Runtime>(
     let state = app.state::<LightingRuntimeState>();
     let outputs = &state.outputs;
     let kind = play.mode.kind;
-    if let Some(code) = no_output_for(app, kind) {
-        return Ok(Err(refused(kind, code)));
+    if let Some(none) = no_output_for(app, kind) {
+        return Ok(Err(none.refuses(kind)));
     }
     let intent = outputs.intent();
     let waiting = outputs.waiting_mode();
@@ -710,6 +743,7 @@ async fn bring_back<R: Runtime>(app: &AppHandle<R>, given: Option<(Before, Optio
     state.tuning.take_looks(before.looks.clone());
     tell_the_response(app, before.response_shown).await;
     let Some(ticket) = ticket else {
+        tell_whose_light(app);
         return;
     };
     if let Err(error) = run_in_turn(app, ticket, before.turn()).await {
@@ -735,6 +769,18 @@ pub(super) async fn end_left_showing<R: Runtime>(app: &AppHandle<R>, ticket: u64
     }
 }
 
+/// An app's light is over with no turn at the lights to follow, whose end would say so.
+fn tell_whose_light<R: Runtime>(app: &AppHandle<R>) {
+    let state = app.state::<LightingRuntimeState>();
+    let shown = state.snapshot.read();
+    let for_app = state.outputs.shows_for_app(shown.mode.kind);
+    if shown.for_app != for_app {
+        state
+            .snapshot
+            .publish(app, |snapshot| snapshot.for_app = for_app);
+    }
+}
+
 /// Asked once a turn, or a wait for an output, is over: an app's light that ended with its last output,
 /// say. Nothing comes back then, as after any mode that ended so, and its app is left alone.
 pub(super) fn note_end_of_app_light<R: Runtime>(app: &AppHandle<R>) {
@@ -745,6 +791,7 @@ pub(super) fn note_end_of_app_light<R: Runtime>(app: &AppHandle<R>) {
     };
     info!("[outputs] the light of an app ended by itself");
     state.tuning.take_looks(before.looks);
+    tell_whose_light(app);
     crate::app_light::light_ended(app);
     if before.response_shown {
         let app = app.clone();

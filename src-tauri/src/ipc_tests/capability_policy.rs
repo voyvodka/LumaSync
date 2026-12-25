@@ -195,6 +195,9 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("hold_preview", MAIN_ONLY),
     // An edit of a scene holds the lights of apps off.
     ("hold_app_lights", MAIN_ONLY),
+    // Settings lists the apps with a light, and offers the ones open now.
+    ("list_open_apps", MAIN_ONLY),
+    ("get_app_lights", MAIN_ONLY),
     ("start_led_test_pattern", MAIN_ONLY),
     ("stop_led_test_pattern", MAIN_ONLY),
     ("show_notification", MAIN_ONLY),

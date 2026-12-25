@@ -434,7 +434,7 @@ impl Asked {
 #[ignore = "opens windows on the desktop"]
 fn a_program_that_comes_to_the_front_starts_its_light_and_ends_it_as_it_closes() {
     let asked = Arc::new(Asked::default());
-    let apps = crate::app_light::over_this_desktop(Arc::clone(&asked) as Arc<dyn Lights>);
+    let apps = crate::app_light::over_this_desktop(Arc::clone(&asked) as Arc<dyn Lights>, |_| {});
     apps.ready();
     apps.set_rules(AppRules {
         listed: vec![AppRule {

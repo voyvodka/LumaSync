@@ -54,6 +54,8 @@ import {
 import { CLOSED_TO, type CloseToTray } from "../../src/shared/contracts/shell";
 import { CAPTURE_RECOVERY } from "../../src/shared/contracts/telemetry";
 import { LIGHT_REASON, LIGHT_STATE, type LightReason, type LightState } from "../../src/shared/contracts/lights";
+import { appRows, appsWorld } from "../apps";
+import { appCloses, appOpens } from "../handlers/lighting";
 import { lightRows } from "../lights";
 import { MOCK_HAS_REAL_IPC } from "../runtime";
 import { DISPLAYS, FURNISHED_LAYOUT, SCENARIOS, SCENARIO_IDS, type ScenarioId } from "../scenarios";
@@ -334,6 +336,23 @@ function LightsSection({ query }: { query: string }) {
           </Row>
         </Ctl>
       )}
+    </Section>
+  );
+}
+
+/** Opens and closes an app of the list, which no browser tab can. */
+function AppsSection({ query }: { query: string }) {
+  const { on } = appsWorld();
+  const rows = appRows();
+  return (
+    <Section title={`APPS · ${rows.length}`} query={query}>
+      <Ctl keywords="app light game player appRules fullScreenRule open close front" label="In front, with its light" reach="live" query={query}>
+        <Row>
+          {rows.map(({ row, name, light }) => (
+            <Toggle key={row} on={on === row} label={name} onClick={() => (on === row ? appCloses() : appOpens(row, light))} />
+          ))}
+        </Row>
+      </Ctl>
     </Section>
   );
 }
@@ -964,6 +983,7 @@ export function DevPanel({ onReloadApp }: PanelProps) {
           </Section>
 
           <LightsSection query={q} />
+          <AppsSection query={q} />
 
           <Section title={`HUE · ${world.hue.bridges.length} bridge · ${world.hue.channels.length} ch`} query={q}>
             <Ctl label="Bridges" keywords="hue bridge lastHueBridge pair ip" reach="live" query={q}>

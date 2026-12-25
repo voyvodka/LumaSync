@@ -20,7 +20,7 @@
  * table would make every window look like it invokes every command.
  */
 
-import type { APP_LIGHT_COMMANDS } from "./appLight";
+import type { APP_LIGHT_COMMANDS, AppLightsSnapshot, OpenAppList } from "./appLight";
 import type {
   CAPTURE_COMMANDS,
   ScreenCapturePermissionResult,
@@ -238,6 +238,8 @@ export interface CommandMap {
 
   // --- the light of an app ------------------------------------------------
   hold_app_lights: Command<{ held: boolean }, null>;
+  list_open_apps: NoArgs<OpenAppList>;
+  get_app_lights: NoArgs<AppLightsSnapshot>;
 
   // --- platform -----------------------------------------------------------
   show_notification: Command<{ payload: NotificationPayload }, NotificationResult>;

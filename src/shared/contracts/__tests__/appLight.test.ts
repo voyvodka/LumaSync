@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import type { AppLight, AppMatch, OpenApp, OpenAppList, StoredAppRule } from "../appLight";
+import {
+  FULL_SCREEN_ROW,
+  type AppLight,
+  type AppLightsSnapshot,
+  type AppMatch,
+  type OpenApp,
+  type OpenAppList,
+  type RefusedAppLight,
+  type StoredAppRule,
+} from "../appLight";
 import { LIGHTING_MODE_KIND } from "../mode";
 import type { ShellState } from "../shell";
 import fixture from "./fixtures/appRules.json";
@@ -12,6 +21,8 @@ const MATCH_KEYS: Record<KeysOf<AppMatch>, true> = { appId: true, package: true,
 const LIGHT_KEYS: Record<KeysOf<AppLight>, true> = { sceneId: true, kind: true };
 const RULE_KEYS: Record<KeysOf<StoredAppRule>, true> = { id: true, match: true, name: true, ...LIGHT_KEYS };
 const APP_KEYS: Record<keyof OpenApp, true> = { match: true, name: true };
+const SAID_KEYS: Record<keyof AppLightsSnapshot, true> = { revision: true, on: true, refused: true };
+const REFUSED_KEYS: Record<keyof RefusedAppLight, true> = { row: true, why: true };
 const LIST_KEYS: Record<keyof OpenAppList, true> = { supported: true, apps: true };
 
 const states = fixture.saved.map((entry) => entry.state as Partial<ShellState>);
@@ -39,6 +50,13 @@ describe("the shared rules of the light of an app", () => {
         else expect(Object.values(LIGHTING_MODE_KIND)).toContain(light.kind);
       }
     }
+  });
+
+  it("says of a row whose light is on, and names the one without an entry", () => {
+    const { refused, ...said } = fixture.appLights;
+    expect(Object.keys({ ...said, refused }).sort()).toEqual(Object.keys(SAID_KEYS).sort());
+    expect(Object.keys(refused).sort()).toEqual(Object.keys(REFUSED_KEYS).sort());
+    expect(refused.row).toBe(FULL_SCREEN_ROW);
   });
 
   it("sends every field of the list of open apps", () => {

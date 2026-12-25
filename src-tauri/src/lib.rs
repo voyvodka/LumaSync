@@ -49,10 +49,7 @@ mod commands {
 #[cfg(target_os = "macos")]
 mod macos_window;
 
-// A listed game or player and its light. No window reads yet which apps are open and why a light did not
-// start.
-#[cfg_attr(not(test), expect(dead_code))]
-#[cfg_attr(test, allow(dead_code))]
+// A listed game or player and its light.
 mod app_light;
 mod autostart;
 // Lights off while the user is away, and back when they return.
@@ -87,7 +84,7 @@ mod network;
 mod ipc_tests;
 
 use self::lights::{blink_light, forget_light, get_lights, retry_light, update_light, LightsState};
-use app_light::hold_app_lights;
+use app_light::{get_app_lights, hold_app_lights, list_open_apps};
 use commands::device_connection::{
     connect_serial_port, list_serial_ports, run_serial_health_check, SerialPortAccess,
 };
@@ -732,6 +729,8 @@ pub fn run() {
             get_preview_session,
             hold_preview,
             hold_app_lights,
+            list_open_apps,
+            get_app_lights,
             fit_preview_bar,
             expand_preview_bar,
             subscribe_twin_frames,

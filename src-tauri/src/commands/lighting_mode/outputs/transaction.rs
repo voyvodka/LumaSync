@@ -1558,6 +1558,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 // A Hue stop after the last apply changed what is driven.
                 let mode = snapshot.mode.clone();
                 snapshot.set_running(&mode, hue_live, hue_unconfirmed);
+                // Asked anew: lights that are off already are not put out again for an app.
+                snapshot.for_app = self.state.outputs.shows_for_app(mode.kind);
                 // Off carries no payload: the user's value says what a lit mode would run at.
                 // Read here, or a dim since would be written over.
                 if let Some(brightness) = tuning.brightness() {

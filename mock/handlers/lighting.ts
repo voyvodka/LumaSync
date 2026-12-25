@@ -31,12 +31,15 @@ import {
 import { OUTPUT_TARGETS, type AmbilightPayload, type LightingModeConfig, type LightingModeKind } from "../../src/shared/contracts/mode";
 import { LED_TEST_STATUS, PREVIEW_COMMANDS } from "../../src/shared/contracts/preview";
 import type { ShellState } from "../../src/shared/contracts/shell";
+import type { AppLight } from "../../src/shared/contracts/appLight";
+import { readStoredScenes, sceneLevel as levelOf, sceneSmoothing, toModeConfig } from "../../src/features/scenes/model/sceneLibrary";
+import { appRows, appsWorld, sayOfApps } from "../apps";
 import { emitMockEvent } from "../events";
 import { isReachable, lightRows } from "../lights";
-import { getWorld, mutate } from "../state";
+import { getWorld, mutate, subscribe } from "../state";
 import { applyLightingMode, stopLightingMode } from "./device";
 import { activeStreamerHeld, restartHueStream, startHueStream, stopHueStream } from "./hue";
-import { patchShellStateAsRust, removeShellStateKeys, writeShellStateKey } from "./shell";
+import { onResponseSaved, patchShellStateAsRust, removeShellStateKeys, writeShellStateKey } from "./shell";
 import { stripsOf } from "../../src/features/strips/model/stripSelectors";
 import { status } from "./status";
 import type { TypedHandlers } from "./types";
@@ -132,6 +135,7 @@ function snapshot(): LightingRuntimeSnapshot {
     usbHeldOutReason: unasked && !(selection ?? savedTargets()).includes("usb") ? USB_HELD_OUT_REASON.DESELECTED : usbHeldOut,
     bootHueRetry: null,
     lastOutcome,
+    forApp: appsWorld().on !== null,
     endedTestRun: runningTest === null ? testRun : testRun - 1,
   };
 }
@@ -236,6 +240,96 @@ function restartHue(): ApplyOutputsResult {
   return reply("OUTPUTS_APPLIED_PARTIAL", outcome);
 }
 
+/** The app of `row` came to the front: its light over what runs, which is held (`outputs/app_light.rs`). */
+export function appOpens(row: string, light: AppLight): void {
+  const { mode } = getWorld().lighting;
+  const before = appsWorld().before ?? { mode, brightness: sharedBrightness(), level: sceneLevel };
+  const scene = "sceneId" in light ? readStoredScenes(getWorld().shellState.scenes).find(({ id }) => id === light.sceneId) : undefined;
+  const config = "sceneId" in light ? scene && toModeConfig(scene) : { kind: light.kind };
+  if (!config) return;
+  const response = scene ? sceneSmoothing(scene) : getWorld().shellState.lightingIntensityPreset;
+  if (config.kind === "off") stopLightingMode();
+  else {
+    const looks = { solid: config.solid ?? mode.solid, ambilight: config.ambilight ?? mode.ambilight, effect: config.effect ?? mode.effect };
+    const applied = applyLightingMode({ kind: config.kind, ...looks, targets: selection ?? savedTargets() });
+    if (applied.mode.kind !== config.kind) {
+      const outcome = { ...emptyOutcome(), applyStatus: applied.status };
+      const refusal = status("OUTPUTS_REFUSED", "Mock lighting transaction", applied.status.code);
+      sayOfApps({ refused: { row, why: { requestId: 0, origin: LIGHTING_ORIGIN.BOOT, kind: config.kind, status: refusal, outcome } } });
+      return;
+    }
+    sceneLevel = scene ? levelOf(scene) : null;
+    const { solid, ambilight, effect } = looks;
+    mutate((w) => {
+      w.lighting.mode = {
+        ...w.lighting.mode,
+        level: sceneLevel,
+        solid: atShared(solid),
+        ambilight: { ...atShared(ambilight ?? { brightness: 1 })!, ...(response ? { lightingSmoothingPreset: response } : {}) },
+        effect: atShared(effect),
+      };
+    });
+  }
+  sayOfApps({ on: row, refused: null, before });
+  publish();
+}
+
+/** The user's own looks again, with nothing of the run left. `null` where no app had the lights. */
+function takeBeforeApp(): LightingModeConfig | null {
+  const { before } = appsWorld();
+  if (before === null) return null;
+  shared = before.brightness;
+  sceneLevel = before.level;
+  sayOfApps({ on: null, before: null });
+  return before.mode;
+}
+
+/** Its last window is gone, and what was there before comes back. */
+export function appCloses(): void {
+  const before = takeBeforeApp();
+  if (before === null) return;
+  const saved = getWorld().shellState.lightingIntensityPreset;
+  mutate((w) => {
+    w.lighting.mode = before;
+  });
+  // The windows were shown the run's response as the setting.
+  if (saved) patchShellStateAsRust({ lightingIntensityPreset: saved });
+  else removeShellStateKeys(["lightingIntensityPreset"]);
+  publish();
+}
+
+/** A change of the list reaches the light that is on, as in the rule: taken out it ends, and another light
+ *  follows at once. */
+export function installAppRules(): void {
+  const lightOn = () => {
+    const light = appRows().find(({ row }) => row === appsWorld().on)?.light;
+    return light && JSON.stringify("sceneId" in light ? light.sceneId : light.kind);
+  };
+  let held = lightOn();
+  subscribe(() => {
+    const { on } = appsWorld();
+    const now = lightOn();
+    if (on === null || now === held) {
+      held = now;
+      return;
+    }
+    held = now;
+    const row = appRows().find((entry) => entry.row === on);
+    // Outside the write that told of it.
+    queueMicrotask(() => (row ? appOpens(on, row.light) : appCloses()));
+  });
+}
+
+onResponseSaved((preset) => {
+  if (appsWorld().on === null || getWorld().lighting.mode.kind !== "ambilight") return false;
+  mutate((w) => {
+    const ambilight = w.lighting.mode.ambilight ?? { brightness: 1 };
+    w.lighting.mode = { ...w.lighting.mode, ambilight: { ...ambilight, lightingSmoothingPreset: preset as AmbilightPayload["lightingSmoothingPreset"] } };
+  });
+  publish();
+  return true;
+});
+
 /** `drop_local_output` in `outputs/transaction.rs`: the last local output is gone. */
 export function dropLocalOutput(gone: "unplugged" | "released"): void {
   const run = selection ?? savedTargets();
@@ -330,6 +424,14 @@ export const lightingRuntimeHandlers = {
 
     if (request.mode || request.targets) endScene();
     const choice = CHOICES.includes(request.origin);
+    // A light chosen by hand ends the app's, and is chosen over the user's own look.
+    const users = choice && request.mode ? takeBeforeApp() : null;
+    if (users) {
+      mutate((w) => {
+        const { solid, ambilight, effect } = users;
+        w.lighting.mode = { ...w.lighting.mode, solid, ambilight, effect };
+      });
+    }
     if (request.targets) {
       const before = selection ?? savedTargets();
       const next = [...request.targets];

@@ -163,6 +163,9 @@ export interface LightingRuntimeSnapshot {
    *  is at it, except a scene with a level of its own (`mode.level`). */
   brightness: number;
   active: boolean;
+  /** What runs is the light of an app (`appLight.ts`). Brightness, look and response changed under it are
+   *  that run's alone; a mode or a scene chosen by hand ends it. */
+  forApp: boolean;
   /** The outputs being driven, plus a Hue stream whose stop did not confirm. */
   activeTargets: HueRuntimeTarget[];
   /** The selection for this session; a left-out target drops from it, not from what is saved. */

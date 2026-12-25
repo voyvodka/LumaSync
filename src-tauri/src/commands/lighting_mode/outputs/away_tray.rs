@@ -402,8 +402,8 @@ pub(crate) fn play_scene_from_tray<R: Runtime>(app: &AppHandle<R>, play: TrayPla
     });
 }
 
-/// What the tray names beside what runs: the user's brightness, and what a press on Solid and on Effect
-/// brings back. `None` where this session has not said, before the launch restore.
+/// What the tray names beside what runs: the brightness, and what a press on Solid and on Effect brings
+/// back, which under the light of an app is the user's own still. `None` where this session has not said, before the launch restore.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct TrayLooks {
     pub(crate) brightness: Option<f32>,
@@ -412,11 +412,15 @@ pub(crate) struct TrayLooks {
 }
 
 pub(crate) fn tray_looks<R: Runtime>(app: &AppHandle<R>) -> TrayLooks {
-    let stored = app.state::<LightingRuntimeState>().tuning.stored();
+    let state = app.state::<LightingRuntimeState>();
+    let runs = state.tuning.stored();
+    let brightness = runs.brightness;
+    let users = state.outputs.before_app_light();
+    let users = users.map_or(runs, |before| before.looks);
     TrayLooks {
-        brightness: stored.brightness,
-        solid: stored.solid,
-        effect: stored.effect,
+        brightness,
+        solid: users.solid,
+        effect: users.effect,
     }
 }
 

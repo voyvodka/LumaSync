@@ -26,6 +26,10 @@ pub const DEVICE_LOCAL_OUTPUTS_CHANGED_EVENT: &str = "device://local-outputs-cha
 /// Main window only.
 pub const LIGHTS_CHANGED_EVENT: &str = "lights://changed";
 
+/// `APP_LIGHT_EVENTS.CHANGED` in `src/shared/contracts/appLight.ts`: the light of a listed app came on,
+/// ended or did not start. Main window only.
+pub const APP_LIGHTS_CHANGED_EVENT: &str = "app-light://changed";
+
 /// `DISPLAY_EVENTS.CHANGED` in `src/shared/contracts/display.ts`: the display list or the display the
 /// lights follow changed. Main window only.
 pub const DISPLAYS_CHANGED_EVENT: &str = "displays://changed";
