@@ -2,14 +2,21 @@
 
 use std::time::{Duration, Instant};
 
+use lights::driver::{Driver, Link, Outcome, Request, Setup, Trouble};
+use lights::drivers::wled::Wled;
+use lights::lane::{Lane, Picture};
+use serde_json::{json, Value};
+
 use super::pacing::{
-    capture_interval_for, AmbilightWorkerQualityState, SerialSendBudget, StripRate,
+    capture_interval_for, AmbilightWorkerQualityState, SerialSendBudget, StripPace, StripRate,
 };
+use super::usb_output::UsbOutputPlan;
 use crate::commands::ambilight_capture::DEFAULT_CAPTURE_INTERVAL;
 use crate::commands::led_output::{
     link_pacing, FirmwareProfile, LedChipType, LedWhiteTone, StripWire, SERIAL_BAUD_RATES,
 };
 use crate::commands::runtime_quality::RuntimeQualityConfig;
+use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
 
 // -----------------------------------------------------------------------
 // SerialSendBudget — the clamp to the link
@@ -356,4 +363,100 @@ fn two_strips_keep_their_own_send_gates_for_ten_minutes() {
         sends[0].len(),
         sends[1].len()
     );
+}
+
+// -----------------------------------------------------------------------
+// The driver crate's lane behind this beat
+// -----------------------------------------------------------------------
+
+/// A WLED device that says how many LEDs it has.
+struct Panel(u16);
+
+impl Link for Panel {
+    fn send(&mut self, _: &[u8]) -> Outcome<()> {
+        Ok(())
+    }
+    fn hear(&mut self, _: Duration) -> Outcome<Vec<u8>> {
+        Err(Trouble::Silent)
+    }
+    fn request(&mut self, _: Request) -> Outcome<(u16, Value)> {
+        Ok((200, json!({ "leds": { "count": self.0 } })))
+    }
+    fn pause(&mut self, _: Duration) -> Outcome<()> {
+        Ok(())
+    }
+    fn fresh(&mut self) -> u8 {
+        0
+    }
+}
+
+/// The driver crate has a beat of its own. Behind this one it must hold nothing back: what a strip's turn
+/// brings leaves then and there, ahead of the beat or on it, however late the wakes are: 17 ms is what a full
+/// processor does to a thread that is not raised (`output-timing.md`).
+#[test]
+fn a_wled_driver_sends_with_every_turn_of_its_strip() {
+    let ms = Duration::from_millis;
+    // How late each wake is: the latest, and whether it is the only one.
+    for (latest, alone) in [(3, false), (8, false), (17, false), (6, true), (10, true)] {
+        // An effect never brings a new picture ahead of its turn: 0.
+        for (leds, every) in [60u16, 300, 500, 600]
+            .into_iter()
+            .flat_map(|leds| [0u64, 33, 17, 10].map(|every| (leds, every)))
+        {
+            let look = Wled::look(&mut Panel(leds), &Setup::default()).expect("it answers");
+            let mut lane = Lane::<Wled>::new(look, 0, Duration::ZERO);
+            let device = WledSinkConfig {
+                ip: std::net::Ipv4Addr::LOCALHOST,
+                port: 4048,
+                led_count: leds,
+                protocol: WledProtocol::Ddp,
+            };
+            let mut pace = StripPace::of(&UsbOutputPlan::Wled(device), leds, StripWire::default());
+            let started = Instant::now();
+            let mut seed = 7_u32;
+            let mut wakes = 0;
+            let mut late = || {
+                wakes += 1;
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                match alone {
+                    true if wakes == 30 => latest,
+                    true => 0,
+                    false => u64::from(seed >> 16) % (latest + 1),
+                }
+            };
+            let (mut wake, mut beat, mut turns) = (ms(0), started, 0u32);
+            for at in (0..20_000).map(ms) {
+                let now = started + at;
+                if every > 0 && (at.as_millis() as u64).is_multiple_of(every) {
+                    pace.note_new_picture();
+                    wake = wake.min(at);
+                }
+                if at < wake {
+                    // The lane's own wake, for a repeat: none may leave while the strip is served.
+                    assert!(lane.step(at).0.packets().is_empty(), "{at:?}");
+                    continue;
+                }
+                if pace.take_turn(now) {
+                    let ahead = now < beat;
+                    beat = pace.due(now);
+                    turns += 1;
+                    let light = vec![[(turns % 250) as f32 / 255.0; 3]; usize::from(leds)];
+                    let picture = Picture {
+                        ahead,
+                        ..Picture::drawn(&light)
+                    };
+                    lane.post(&picture, at);
+                    let sent = !lane.step(at).0.packets().is_empty();
+                    assert!(
+                        sent,
+                        "{leds} LEDs, every {every} ms, {latest} late: held back at {at:?}"
+                    );
+                }
+                wake = pace.due(now) - started + ms(late());
+            }
+            // Late by a whole beat it misses turns.
+            let least = if latest > 8 && !alone { 800 } else { 1200 };
+            assert!(turns > least, "{turns} in 20 s, {latest} late");
+        }
+    }
 }

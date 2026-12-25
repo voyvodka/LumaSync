@@ -1,0 +1,61 @@
+# math 6f6900d9
+# a solid colour
+COM-TEST 500000 183 bbcecc90 35399
+# a drag of the colour
+COM-TEST 500000 183 2b0ed123 31983
+# goes on
+COM-TEST 500000 183 d4892352 49656
+# and ends in the dark
+COM-TEST 500000 183 accfb214 3850
+# the colour correction moves
+COM-TEST 500000 183 3707cddd 3166
+# the screen locks
+COM-TEST 500000 183 7ed411fe 1512
+# and is unlocked
+COM-TEST 500000 183 3707cddd 3166
+# a test over the solid colour
+COM-TEST 500000 183 30aa2013 31484
+# and the test ends
+COM-TEST 500000 183 3707cddd 3166
+# the screen is followed
+COM-TEST 500000 183 5b78d663 22953
+# a test over the followed screen
+COM-TEST 500000 183 30aa2013 31484
+# and the test ends
+COM-TEST 500000 183 5b78d663 22953
+# the screen locks while it is followed
+COM-TEST 500000 183 7ed411fe 1512
+# and is unlocked again
+COM-TEST 500000 183 5b78d663 22953
+# an effect
+COM-TEST 500000 183 7ed411fe 1512
+# the screen again
+COM-TEST 500000 183 5b78d663 22953
+# a solid colour after it
+COM-TEST 500000 183 16249199 23756
+# off
+COM-TEST 500000 183 7ed411fe 1512
+hue:stop:mode_control
+# off once more
+hue:stop:mode_control
+# an effect from the dark
+COM-TEST 500000 183 7ed411fe 1512
+# off from the effect
+COM-TEST 500000 183 7ed411fe 1512
+hue:stop:mode_control
+# the screen from the dark
+COM-TEST 500000 183 5b78d663 22953
+# off from the screen
+COM-TEST 500000 183 7ed411fe 1512
+hue:stop:mode_control
+# a solid colour before the end
+COM-TEST 500000 183 16249199 23756
+# the output is let go of
+COM-TEST 500000 183 7ed411fe 1512
+COM-TEST is let go of
+# another day begins
+COM-TEST 500000 183 bbcecc90 35399
+# the app quits
+# another day begins
+COM-TEST 500000 183 02319956 28779
+# the app quits

@@ -1,0 +1,45 @@
+# math 6f6900d9
+# a solid colour
+hue:start
+hue 17 16f7c9e1 1193
+# a drag of the colour
+hue 17 06431c08 990
+# goes on
+hue 17 6888cec0 1071
+# and ends in the dark
+hue 17 1e0c1d9e 848
+# the colour correction moves
+hue 17 3b883697 835
+# the screen locks
+hue:stop:mode_control
+# and is unlocked
+hue:start
+hue 17 3b883697 835
+# the screen is followed
+# the screen locks while it is followed
+hue:stop:mode_control
+# and is unlocked again
+hue:start
+# an effect
+# the screen again
+# a solid colour after it
+hue 17 111f9b95 1055
+# off
+hue:stop:mode_control
+# off once more
+hue:stop:mode_control
+# an effect from the dark
+hue:start
+# off from the effect
+hue:stop:mode_control
+# the screen from the dark
+hue:start
+# off from the screen
+hue:stop:mode_control
+# another day begins
+hue:start
+hue 17 16f7c9e1 1193
+# the app quits
+# another day begins
+hue:start
+# the app quits

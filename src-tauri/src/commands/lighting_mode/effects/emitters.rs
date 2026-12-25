@@ -77,10 +77,53 @@ pub(crate) fn screen_in_room(geometry: Option<&RoomGeometry>) -> Screen {
     }
 }
 
+/// Where the zones of one light are.
+#[derive(Clone, Copy)]
+pub(crate) enum Places<'a> {
+    /// Round the screen, in the strip's order.
+    Strip(&'a [LedSequenceItem], &'a StripShape),
+    /// On the screen: from -1 at its left and bottom edge to 1 at its right and top one.
+    Screen(&'a [(f32, f32)]),
+    /// Where the room map, or without one the bridge, has each channel.
+    Hue(&'a [HueAreaChannel]),
+}
+
+/// The emitters of a light that `before` zones of others come before: counted on, so that no two of
+/// them flicker in step.
+pub(crate) fn emitters_at(
+    places: Places,
+    before: u32,
+    room: Option<&RoomSampling>,
+    screen: &Screen,
+) -> Vec<Emitter> {
+    match places {
+        Places::Strip(sequence, shape) => strip_emitters(sequence, shape, before, screen),
+        Places::Screen(points) => screen_emitters(points, before, screen),
+        Places::Hue(channels) => hue_emitters(channels, room, screen),
+    }
+}
+
+/// The zones of a light that has its places on the screen, in its own order.
+fn screen_emitters(points: &[(f32, f32)], before: u32, screen: &Screen) -> Vec<Emitter> {
+    let last = points.len().saturating_sub(1).max(1) as f32;
+    let emitter = |(i, &(x, y)): (usize, &(f32, f32))| Emitter {
+        pos: [
+            screen.center[0] + x * screen.half_width,
+            screen.center[1],
+            screen.center[2] + y * screen.half_height,
+        ],
+        u: i as f32 / last,
+        seed: seed_of(&[3, before + i as u32]),
+        lamp: points.len() == 1,
+    };
+    points.iter().enumerate().map(emitter).collect()
+}
+
 /// The strip's LEDs around the screen, in strip order.
-pub(crate) fn strip_emitters(
+fn strip_emitters(
     sequence: &[LedSequenceItem],
     shape: &StripShape,
+    before: u32,
     screen: &Screen,
 ) -> Vec<Emitter> {
     let last = sequence.len().saturating_sub(1).max(1) as f32;
@@ -96,7 +139,7 @@ pub(crate) fn strip_emitters(
                     screen.center[2] + (1.0 - sy * 2.0) * screen.half_height,
                 ],
                 u: i as f32 / last,
-                seed: seed_of(&[1, i as u32]),
+                seed: seed_of(&[1, before + i as u32]),
                 lamp: false,
             }
         })
@@ -105,7 +148,7 @@ pub(crate) fn strip_emitters(
 
 /// Hue channels where the room map (or, without one, the bridge) puts them.
 /// A light with no height is at the screen's.
-pub(crate) fn hue_emitters(
+fn hue_emitters(
     channels: &[HueAreaChannel],
     room: Option<&RoomSampling>,
     screen: &Screen,
@@ -149,7 +192,7 @@ pub(crate) fn hue_emitters(
     emitters
 }
 
-/// Extents over every light the effect drives, so one wave crosses the strip
+/// Extents over every light the effect drives, so one wave crosses the strips
 /// and the room's lamps as one field.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Bounds {
