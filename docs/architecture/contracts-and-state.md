@@ -197,7 +197,8 @@ or `ledStrips`.
 facade feeds it to `onShellStateSaved` listeners, so a save in the popup reaches the main
 window's listeners too. Rust writes through the same store and the same event
 (`shell_state::patch_from_rust`, writer id `rust`, which no window holds as its own) — the
-lighting transaction saves `lastOutputTargets` and `lightingMode` that way. A window's own write is delivered in-window as soon as the patch resolves,
+lighting transaction saves `lastOutputTargets` and `lightingMode` that way, and nothing is applied for it;
+a light changed by its id is applied (`update_as_user`, "One light is changed by its id"). A window's own write is delivered in-window as soon as the patch resolves,
 as before, and its echo is dropped by `writerId`. Reads need no event: every `loadShellState`
 asks Rust, so no window holds a stale copy of the file.
 
@@ -369,8 +370,31 @@ rows from what each case gives, TypeScript holds them to the contract, and a new
 fails on both sides. A strip that is switched off and lit all the same, because it is the only one
 connected, reads `lit`: `off` is only said of a light nothing is sent to.
 
-No window reads the list yet. `verify:window-grants` and `verify:shell-contracts` each name it as ahead of
-its page, and each fails once a page does, until that line is gone.
+**One light is changed by its id.** `update_light`, `blink_light`, `retry_light` and `forget_light`
+(`lights/commands.rs`) answer with a code and the list as it is by then, and none rejects. A window used to
+read `ledStrips`, change a row and send the whole array back, so two changes at once, or one that Rust
+made in between, could lose the other.
+
+- *Update* is checked whole before any of it is written (`lights/change.rs`), and merged into the row under
+  the store's lock: absent leaves a field, `null` clears it, and what this build does not know in the row
+  stays. A field the light cannot have is `LIGHT_INVALID` with its name. It writes the keys there have
+  always been, so an older build reads the result. **It ends like a window's write does**
+  (`update_as_user`): the running mode is applied again when it reads what changed. Rust's other writes do
+  not (`update_from_rust`), because the lighting transaction saves its own choices that way; a colour order
+  written like those stood on the page and not in the light. A name, or a layout that is the running one,
+  applies nothing.
+- *Try again* starts one attempt and answers at once. A port is opened as the user's own connect opens it;
+  a WLED device is asked once; a strip that a run asked for and did not get counts as not asked, and the
+  running mode takes it as one that joins; Hue is probed, and started again when a mode runs without it.
+- *Forget* writes first and lets go of the device after that. The other way round, a write that failed left
+  a light that was dark and still in the list. When the lighting does not let go, the row is put back. A
+  port that another row names too is kept. With no strip left switched on the first one is, as in the
+  window (`stripWrites.ts`), since a setting that names no strip needs one.
+- *Blink* is a test that names its strip (`device-output.md`, "Blink is a short test"). The lights of Hue
+  blink one by one and its bridge is forgotten on its own page, so both are `LIGHT_UNSUPPORTED` for it.
+
+No window reads the list or calls these yet. `verify:window-grants` and `verify:shell-contracts` each name
+them as ahead of their page, and each fails once a page does, until that line is gone.
 
 **The captured display is stored under two keys.** `selectedDisplayId` is the string every build
 reads; `captureDisplay` (`SavedDisplay`) is what the chosen display looked like when it was last seen,

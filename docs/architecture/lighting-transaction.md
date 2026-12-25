@@ -587,6 +587,9 @@ on the strip that had just gone and ended there, Hue with it.
   the display is the one already saved: choosing it again is how a capture that died starts over. The
   refresh moves the capture's target; the display is no part of what tells one worker from another
   (`worker_identity`), so the worker goes on, and its source opens the new display under it.
+- `update_light` and `forget_light` are Rust's writes too, and what they change is the user's, so they end
+  as a window's write does (`shell_state::update_as_user`): the same names, the same debounce, and nothing
+  applied for a name.
 - `ledCalibration` joined the list because a layout saved while a mode ran never reached it: the
   mode kept the old layout until something else re-applied. LED Setup saves it while a test owns
   the strip, which the refresh already leaves alone, and on steps that change nothing, so a save
