@@ -9,6 +9,7 @@ import {
   PREVIEW_COMMANDS,
   PREVIEW_STATUS,
   type LedTestPatternResult,
+  type OpenPreviewPayload,
   type PreviewSession,
   type PreviewSessionResult,
   type PreviewSessionStatusCode,
@@ -81,10 +82,13 @@ export async function stopLedTestPattern(
 // Preview session
 // ---------------------------------------------------------------------------
 
-/** Open the preview: popup and twin, main window out of the way. Changes no light. */
-export async function openPreview(invoker: CommandInvoker = invokeCommand): Promise<PreviewSessionResult> {
+/** Open the preview: popup and twin. Changes no light. */
+export async function openPreview(
+  payload: OpenPreviewPayload = { focusPopup: false },
+  invoker: CommandInvoker = invokeCommand,
+): Promise<PreviewSessionResult> {
   try {
-    return await invoker(PREVIEW_COMMANDS.OPEN_PREVIEW);
+    return await invoker(PREVIEW_COMMANDS.OPEN_PREVIEW, { payload });
   } catch (error) {
     console.error("[LumaSync] open_preview failed:", error);
     return failedSessionResult(PREVIEW_STATUS.OPEN_FAILED, error);
@@ -100,14 +104,12 @@ export async function closePreview(invoker: CommandInvoker = invokeCommand): Pro
   }
 }
 
-export async function setPreviewPopupHidden(
-  hidden: boolean,
-  invoker: CommandInvoker = invokeCommand,
-): Promise<PreviewSessionResult> {
+/** LED Setup is open, or closed again: the session's windows step aside for its own LEDs. */
+export async function holdPreview(held: boolean, invoker: CommandInvoker = invokeCommand): Promise<PreviewSessionResult> {
   try {
-    return await invoker(PREVIEW_COMMANDS.SET_POPUP_HIDDEN, { payload: { hidden } });
+    return await invoker(PREVIEW_COMMANDS.HOLD_PREVIEW, { payload: { held } });
   } catch (error) {
-    console.error("[LumaSync] set_preview_popup_hidden failed:", error);
+    console.error("[LumaSync] hold_preview failed:", error);
     return failedSessionResult(PREVIEW_STATUS.NOT_OPEN, error);
   }
 }
@@ -120,18 +122,6 @@ export async function getPreviewSession(invoker: CommandInvoker = invokeCommand)
   } catch (error) {
     console.error("[LumaSync] get_preview_session failed:", error);
     return null;
-  }
-}
-
-export async function setPreviewTwinHidden(
-  hidden: boolean,
-  invoker: CommandInvoker = invokeCommand,
-): Promise<PreviewSessionResult> {
-  try {
-    return await invoker(PREVIEW_COMMANDS.SET_TWIN_HIDDEN, { payload: { hidden } });
-  } catch (error) {
-    console.error("[LumaSync] set_preview_twin_hidden failed:", error);
-    return failedSessionResult(PREVIEW_STATUS.NOT_OPEN, error);
   }
 }
 

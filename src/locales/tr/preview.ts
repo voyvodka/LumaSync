@@ -4,15 +4,16 @@ import type enPreview from "@/locales/en/preview";
 const preview: Catalogue<typeof enPreview> = {
   title: "LED önizlemesi",
   tray: {
-    show: "LED Önizlemesini Göster",
+    show: "LED'leri Ekranda Göster",
+  },
+  switch: {
+    label: "Ekranda göster",
+    hint: "LED'lerini ekranda gör, test resimlerini aç",
+    held: "LED Kurulumu kendi LED'lerini gösteriyor. Kapatınca bunlar geri gelir.",
   },
   control: {
     close: "Kapat",
     closeHint: "LED önizlemesini kapat. Işıklar'dan ya da tepsi menüsünden yeniden açabilirsin.",
-    hide: "Gizle",
-    hideHint: "Bu kontrolleri gizle, önizleme açık kalsın. Tepsi menüsünden geri getirebilirsin.",
-    twinHide: "Ekrandaki LED'leri gizle",
-    twinShow: "Ekrandaki LED'leri göster",
     twinHeld: "Ambilight ekranı yakalarken ekrandaki LED'ler gizli.",
     calibrationRequired: "LED şerit henüz kurulmadı. LED kurulumundan ayarla, sonra modu yeniden seç.",
   },
@@ -40,7 +41,6 @@ const preview: Catalogue<typeof enPreview> = {
     value: "{{ms}} ms",
   },
   status: {
-    PREVIEW_OPEN_FAILED: "Önizleme açılamadı.",
     PREVIEW_CLOSE_FAILED: "Bir önizleme penceresi kapatılamadı.",
     PREVIEW_SCENE_NO_OUTPUT: "Yakacak bir şey yok: bir şerit ya da WLED paneli bağla veya önce Hue'yu başlat.",
     PREVIEW_SCENE_CAPTURE_DENIED: "Ekran kaydı kapalı, bu yüzden Ambilight sahneyi göremiyor.",

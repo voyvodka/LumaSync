@@ -18,7 +18,7 @@
  * which is the documented and unavoidable half.
  *
  * The preview session is tracked rather than answered with a constant, so
- * open → hide → close reads back what the caller did.
+ * open → picture → close reads back what the caller did.
  */
 
 import { DISPLAY_OVERLAY_COMMANDS, DISPLAY_OVERLAY_STATUS } from "../../src/shared/contracts/display";
@@ -45,6 +45,13 @@ export function resetPreviewSession(): void {
   session = { state: "closed" };
 }
 
+function endScene(): void {
+  if (session.state !== "scene") return;
+  const { displayId, ledsHeldForCapture } = session;
+  session = { state: "live", displayId, ledsHeldForCapture };
+  void emitMockEvent(PREVIEW_EVENTS.SESSION, session);
+}
+
 const sessionResult = (code: PreviewSessionStatusCode, message: string): PreviewSessionResult => ({
   session,
   status: { code, message, details: null },
@@ -69,22 +76,20 @@ function notificationResult(): NotificationResult {
 export const windowlessHandlers = {
   [PREVIEW_COMMANDS.OPEN_PREVIEW]: () => {
     if (session.state !== "closed") {
-      session = { ...session, popupHidden: false };
-      void emitMockEvent(PREVIEW_EVENTS.SESSION, session);
       return sessionResult(PREVIEW_STATUS.ALREADY_OPEN, "The preview is already open.");
     }
     session = {
       state: "live",
       displayId: previewDisplayId(),
-      popupHidden: false,
-      twinHidden: false,
-      twinHeldForCapture: false,
+      ledsHeldForCapture: false,
     };
+    void emitMockEvent(PREVIEW_EVENTS.SESSION, session);
     return sessionResult(PREVIEW_STATUS.OPENED, "Preview opened (no window in a browser tab)");
   },
   [PREVIEW_COMMANDS.CLOSE_PREVIEW]: () => {
     if (session.state === "closed") return sessionResult(PREVIEW_STATUS.NOT_OPEN, "No preview is open.");
     session = { state: "closed" };
+    void emitMockEvent(PREVIEW_EVENTS.SESSION, session);
     return sessionResult(PREVIEW_STATUS.CLOSED, "Preview closed.");
   },
   /** Real, not plausible: the DevPanel's frame stream feeds this channel. */
@@ -98,29 +103,20 @@ export const windowlessHandlers = {
       status: { code: PREVIEW_STATUS.TWIN_SUBSCRIBED, message: "Twin frames subscribed.", details: null },
     };
   },
-  [PREVIEW_COMMANDS.SET_POPUP_HIDDEN]: ({ payload }) => {
-    if (session.state === "closed") return sessionResult(PREVIEW_STATUS.NOT_OPEN, "No preview is open.");
-    session = { ...session, popupHidden: payload.hidden };
-    void emitMockEvent(PREVIEW_EVENTS.SESSION, session);
-    return sessionResult(PREVIEW_STATUS.POPUP_UPDATED, "Preview controls updated.");
-  },
   [PREVIEW_COMMANDS.GET_SESSION]: () => session,
-  [PREVIEW_COMMANDS.SET_TWIN_HIDDEN]: ({ payload }) => {
+  [PREVIEW_COMMANDS.HOLD_PREVIEW]: ({ payload }) => {
     if (session.state === "closed") return sessionResult(PREVIEW_STATUS.NOT_OPEN, "No preview is open.");
-    session = { ...session, twinHidden: payload.hidden };
-    void emitMockEvent(PREVIEW_EVENTS.SESSION, session);
-    return sessionResult(PREVIEW_STATUS.TWIN_UPDATED, "LED twin updated.");
+    if (payload.held && session.state === "scene") endScene();
+    return sessionResult(PREVIEW_STATUS.HOLD_UPDATED, "The preview steps aside for LED Setup, or is back.");
   },
   /** No scene window and no capture: the session says a scene plays, which is what the popup reads. */
   [PREVIEW_COMMANDS.START_SCENE]: ({ payload }) => {
     if (session.state === "closed") return sessionResult(PREVIEW_STATUS.NOT_OPEN, "No preview is open.");
-    const { displayId, popupHidden, twinHidden, twinHeldForCapture } = session;
+    const { displayId, ledsHeldForCapture } = session;
     session = {
       state: "scene",
       displayId,
-      popupHidden,
-      twinHidden,
-      twinHeldForCapture,
+      ledsHeldForCapture,
       scene: payload.kind,
       sceneBrightness: session.state === "scene" ? session.sceneBrightness : 0.8,
       // As Rust: the switch carries from one scene to the next, but not out of the latency
@@ -143,9 +139,7 @@ export const windowlessHandlers = {
   [PREVIEW_COMMANDS.STOP_SCENE]: () => {
     if (session.state === "closed") return sessionResult(PREVIEW_STATUS.NOT_OPEN, "No preview is open.");
     if (session.state !== "scene") return sessionResult(PREVIEW_STATUS.SCENE_NOT_RUNNING, "No scene plays.");
-    const { displayId, popupHidden, twinHidden, twinHeldForCapture } = session;
-    session = { state: "live", displayId, popupHidden, twinHidden, twinHeldForCapture };
-    void emitMockEvent(PREVIEW_EVENTS.SESSION, session);
+    endScene();
     return sessionResult(PREVIEW_STATUS.SCENE_STOPPED, "Scene stopped.");
   },
   [PREVIEW_COMMANDS.SET_SCENE_BRIGHTNESS]: ({ payload }) => {

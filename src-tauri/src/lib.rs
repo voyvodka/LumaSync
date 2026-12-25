@@ -119,8 +119,7 @@ use commands::preview::scene::{
     stop_preview_scene,
 };
 use commands::preview::session::{
-    close_preview, get_preview_session, open_preview, set_preview_popup_hidden,
-    set_preview_twin_hidden, PreviewSessionState,
+    close_preview, get_preview_session, hold_preview, open_preview, PreviewSessionState,
 };
 use commands::room_map::save_load::{copy_background_image, update_hue_channel_positions};
 use commands::runtime_telemetry::{
@@ -142,7 +141,7 @@ use commands::wled_discovery::{
     browse_wled_devices, connect_wled_sink, discover_wled_devices, forget_wled_device,
     test_wled_bridge,
 };
-use events::{SHELL_CLOSE_TO_TRAY_EVENT, TRAY_SHOW_LED_PREVIEW_EVENT};
+use events::SHELL_CLOSE_TO_TRAY_EVENT;
 
 /// Label of the primary settings webview window. Defined in
 /// `tauri.conf.json` (`app.windows[].label = "main"`). Hot-path Rust→JS
@@ -157,9 +156,10 @@ struct TrayState<R: Runtime> {
     status: MenuItem<R>,
     /// In `TrayLighting::ALL` order.
     modes: [CheckMenuItem<R>; 4],
-    show_led_preview: MenuItem<R>,
+    show_led_preview: CheckMenuItem<R>,
     close_overlays: MenuItem<R>,
     quit: MenuItem<R>,
+    preview_view: std::sync::Mutex<TrayPreviewView>,
     mode_view: std::sync::Mutex<TrayModeView>,
 }
 
@@ -174,7 +174,42 @@ struct TrayModeView {
     shown: Option<[TrayModeItem; 4]>,
 }
 
+/// What "Show LEDs on Screen" was last drawn from.
+struct TrayPreviewView {
+    on: bool,
+    /// There is a light to show; comes with the labels.
+    available: bool,
+}
+
+impl TrayPreviewView {
+    /// On, it can always be turned off, whatever became of the lights.
+    fn enabled(&self) -> bool {
+        self.on || self.available
+    }
+}
+
 impl<R: Runtime> TrayState<R> {
+    /// Redraws the item each time: a press checks it natively, before anything has opened.
+    fn update_preview(&self, app: &AppHandle<R>, change: impl FnOnce(&mut TrayPreviewView)) {
+        let mut view = self
+            .preview_view
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        change(&mut view);
+        let (on, enabled) = (view.on, view.enabled());
+        let item = self.show_led_preview.clone();
+        if let Err(error) = app.run_on_main_thread(move || {
+            if let Err(error) = item
+                .set_checked(on)
+                .and_then(|()| item.set_enabled(enabled))
+            {
+                log::warn!("[tray] the preview item was not redrawn: {error}");
+            }
+        }) {
+            log::warn!("[tray] the preview item was not redrawn: {error}");
+        }
+    }
+
     /// Redraws the mode group when `change` moved it. Posted to the main thread
     /// rather than waited on: a menu call from another thread blocks until the
     /// main thread runs it, and a quit can hold the main thread while a
@@ -249,6 +284,13 @@ pub(crate) fn sync_tray_modes<R: Runtime>(app: &AppHandle<R>, snapshot: &Lightin
     });
 }
 
+/// The preview session opened or ended. A test app manages no tray.
+pub(crate) fn sync_tray_preview<R: Runtime>(app: &AppHandle<R>, on: bool) {
+    if let Some(tray) = app.try_state::<TrayState<R>>() {
+        tray.update_preview(app, |view| view.on = on);
+    }
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct TrayLabels {
@@ -265,8 +307,15 @@ struct TrayLabels {
     /// The modes the main window's own buttons have disabled right now.
     locked_modes: Vec<LightingModeKind>,
     show_led_preview: String,
+    /// A light is set up, so there is something to show on the screen.
+    #[serde(default = "a_light_is_set_up")]
+    preview_available: bool,
     close_overlays: String,
     quit: String,
+}
+
+fn a_light_is_set_up() -> bool {
+    true
 }
 
 fn default_effect_label() -> String {
@@ -295,11 +344,9 @@ fn show_and_focus_settings<R: Runtime>(app: &AppHandle<R>) {
 /// and no taskbar button to close it with. The tray belongs to the shell and
 /// cannot be covered, which makes it the one surface still reachable.
 ///
-/// Deliberately backend-only. Every other tray item emits to the webview and
-/// lets the frontend act, but a wedge is the worst moment to depend on a round
-/// trip through it — so this closes the windows directly and shows the main
-/// window unconditionally, rather than leaving it to `end_session`, which
-/// brings it back only when the session is what hid it.
+/// Deliberately backend-only: a wedge is the worst moment to depend on a round
+/// trip through a webview, so this closes the windows directly and shows the
+/// main window.
 pub(crate) fn close_all_overlays<R: Runtime>(app: &AppHandle<R>) {
     match commands::preview::end_session(app) {
         Ok(result) if result.status.details.is_some() => {
@@ -364,6 +411,7 @@ fn update_tray_labels(
         view.locked.clone_from(&labels.locked_modes);
         true
     });
+    tray_state.update_preview(&app, |view| view.available = labels.preview_available);
     Ok(())
 }
 
@@ -431,11 +479,13 @@ fn build_tray_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<(Menu<R>, Tr
         check(initial[3], "Effect")?,
     ];
     let separator_modes = PredefinedMenuItem::separator(app)?;
-    let show_led_preview = MenuItem::with_id(
+    // Every launch starts with it off.
+    let show_led_preview = CheckMenuItem::with_id(
         app,
         "tray-show-led-preview",
-        "LED Preview",
+        "Show LEDs on Screen",
         true,
+        false,
         None::<&str>,
     )?;
     let close_overlays = MenuItem::with_id(
@@ -474,6 +524,10 @@ fn build_tray_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<(Menu<R>, Tr
         show_led_preview,
         close_overlays,
         quit,
+        preview_view: std::sync::Mutex::new(TrayPreviewView {
+            on: false,
+            available: true,
+        }),
         mode_view: std::sync::Mutex::new(TrayModeView {
             shown: Some(initial),
             ..TrayModeView::default()
@@ -848,13 +902,7 @@ pub fn run() {
                             choose_tray_mode(app, item);
                         }
                     }
-                    "tray-show-led-preview" => {
-                        let _ = app.emit_to(
-                            EventTarget::webview_window(MAIN_WINDOW_LABEL),
-                            TRAY_SHOW_LED_PREVIEW_EVENT,
-                            (),
-                        );
-                    }
+                    "tray-show-led-preview" => commands::preview::toggle_from_tray(app),
                     "tray-close-overlays" => close_all_overlays(app),
                     "quit" => shutdown::begin(app, shutdown::ShutdownTrigger::TrayQuit, false),
                     _ => {}
@@ -940,7 +988,7 @@ pub fn run() {
                 return;
             }
             // The popup's close or a twin lost with its display ends the session,
-            // so the other window is not stranded and the main window returns.
+            // so the other window is not stranded.
             if commands::preview::is_preview_window(label) {
                 if let tauri::WindowEvent::Destroyed = event {
                     commands::preview::on_session_window_destroyed(window.app_handle(), label);
@@ -985,8 +1033,7 @@ pub fn run() {
             open_preview,
             close_preview,
             get_preview_session,
-            set_preview_popup_hidden,
-            set_preview_twin_hidden,
+            hold_preview,
             subscribe_twin_frames,
             start_preview_scene,
             stop_preview_scene,

@@ -18,7 +18,7 @@ fn labels() -> serde_json::Value {
         "ambilight": "Ambilight",
         "solidColor": "Solid Color",
         "lockedModes": ["ambilight", "solid"],
-        "showLedPreview": "LED Preview",
+        "showLedPreview": "Show LEDs on Screen",
         "closeOverlays": "Close Overlays",
         "quit": "Quit LumaSync",
     })
@@ -56,4 +56,23 @@ fn a_push_without_the_status_line_is_rejected() {
 fn a_push_without_the_effect_label_falls_back_to_english() {
     let pushed: TrayLabels = serde_json::from_value(labels()).expect("labels deserialize");
     assert_eq!(pushed.effect, "Effect");
+}
+
+/// "Show LEDs on Screen" is greyed only where the frontend says there is no light.
+#[test]
+fn the_preview_item_can_be_pressed_unless_there_is_no_light() {
+    let pushed: TrayLabels = serde_json::from_value(labels()).expect("labels deserialize");
+    assert!(pushed.preview_available);
+    let mut none = labels();
+    none["previewAvailable"] = json!(false);
+    let pushed: TrayLabels = serde_json::from_value(none).expect("labels deserialize");
+    assert!(!pushed.preview_available);
+}
+
+#[test]
+fn a_preview_that_is_on_can_be_turned_off_without_a_light() {
+    let view = |on, available| crate::TrayPreviewView { on, available }.enabled();
+    assert!(view(true, false));
+    assert!(!view(false, false));
+    assert!(view(false, true));
 }

@@ -72,7 +72,10 @@ export interface TrayLabels {
    * the same ones, and every lit mode while a transaction runs, but never Off.
    */
   lockedModes: LightingModeKind[];
+  /** "Show LEDs on Screen", a check item: Rust turns the preview on and off itself and checks it. */
   showLedPreview: string;
+  /** Whether there is a light to show; without one the item is greyed, unless it is on. */
+  previewAvailable: boolean;
   closeOverlays: string;
   quit: string;
 }
@@ -100,33 +103,12 @@ export const TRAY_MENU_IDS = {
   MODE_AMBILIGHT: "tray-mode-ambilight",
   MODE_SOLID: "tray-mode-solid",
   MODE_EFFECT: "tray-mode-effect",
-  /**
-   * Opens (or focuses) the LED preview surface: the interactive
-   * control popup plus, when enabled, the digital-twin overlay. Lets the
-   * user reach the preview/test experience without opening full settings.
-   */
+  /** Turns the preview session on and off from Rust, with no window's help. */
   SHOW_LED_PREVIEW: "tray-show-led-preview",
   QUIT: "quit",
 } as const;
 
 export type TrayMenuId = (typeof TRAY_MENU_IDS)[keyof typeof TRAY_MENU_IDS];
-
-// ---------------------------------------------------------------------------
-// Tray events — pushed from Rust, distinct from the menu-item IDs above
-// ---------------------------------------------------------------------------
-
-/**
- * Companion to `TRAY_MENU_IDS.SHOW_LED_PREVIEW`: the tray's menu-click handler
- * (`lib.rs`) emits this once it has matched the item ID, so a frontend that
- * never sees Tauri menu events still reacts to the click.
- */
-export const TRAY_SHOW_LED_PREVIEW_EVENT = "tray:show-led-preview" as const;
-
-export const TRAY_EVENTS = {
-  SHOW_LED_PREVIEW: TRAY_SHOW_LED_PREVIEW_EVENT,
-} as const;
-
-export type TrayEventName = (typeof TRAY_EVENTS)[keyof typeof TRAY_EVENTS];
 
 // ---------------------------------------------------------------------------
 // Settings Sidebar Section IDs

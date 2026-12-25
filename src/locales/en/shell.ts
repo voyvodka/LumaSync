@@ -101,8 +101,8 @@ export default {
       stopFailed: "{{targets}} didn't stop — it is still lit",
       stopFailedUsb: "{{targets}} didn't stop — switch the mode Off to stop the strip",
       previewOpenFailed: {
-        failed: "LED preview didn't open — a preview window failed",
-        noDisplay: "LED preview didn't open — no display is connected",
+        failed: "Your LEDs can't be shown on the screen — a window failed to open",
+        noDisplay: "Your LEDs can't be shown on the screen — no display is connected",
       },
       hueLeftOut: {
         unreachable: "Can't reach the Hue Bridge — running on {{output}} only",

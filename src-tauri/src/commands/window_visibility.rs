@@ -109,6 +109,107 @@ pub(crate) fn show_page<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<
     window.show()
 }
 
+/// `show_page` for a window of the preview, which comes up beside whatever the user is in: the program
+/// in front keeps the focus. Shown and hidden past the window library, whose own show activates the
+/// window on Windows, so one shown by this is hidden by `hide_page_over_others`.
+pub(crate) fn show_page_over_others<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+    if let Some(rest) = window.try_state::<PageRest>() {
+        rest.show(window.label());
+    }
+    #[cfg(windows)]
+    {
+        webview2::tell(window, webview2::Page::Awake);
+        native::show(window);
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        crate::macos_window::order_front_regardless(window);
+        Ok(())
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    window.show()
+}
+
+pub(crate) fn hide_page_over_others<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+    #[cfg(windows)]
+    {
+        native::hide(window);
+        webview2::tell(window, webview2::Page::Hidden);
+        rest_unless_shown(window);
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    hide_page(window)
+}
+
+/// Puts the window above every other one, the ones that stay on top included, and leaves the focus
+/// where it is.
+pub(crate) fn raise_over_others<R: Runtime>(window: &WebviewWindow<R>) {
+    #[cfg(windows)]
+    native::raise(window);
+    #[cfg(target_os = "macos")]
+    crate::macos_window::order_front_regardless(window);
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let _ = window
+        .set_always_on_top(false)
+        .and_then(|()| window.set_always_on_top(true));
+}
+
+#[cfg(windows)]
+mod native {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use tauri::{Runtime, WebviewWindow};
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        SWP_SHOWWINDOW, SW_HIDE,
+    };
+
+    fn handle<R: Runtime>(window: &WebviewWindow<R>) -> Option<HWND> {
+        match window.window_handle().ok()?.as_raw() {
+            RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as HWND),
+            _ => None,
+        }
+    }
+
+    fn set_topmost<R: Runtime>(window: &WebviewWindow<R>, flags: u32) {
+        let Some(hwnd) = handle(window) else {
+            return;
+        };
+        // SAFETY: a call on a window of ours; a handle that is gone makes it fail.
+        let done = unsafe {
+            SetWindowPos(
+                hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | flags,
+            )
+        };
+        if done == 0 {
+            log::warn!("[window-visibility] {} was not raised", window.label());
+        }
+    }
+
+    pub(super) fn show<R: Runtime>(window: &WebviewWindow<R>) {
+        set_topmost(window, SWP_SHOWWINDOW);
+    }
+
+    pub(super) fn raise<R: Runtime>(window: &WebviewWindow<R>) {
+        set_topmost(window, 0);
+    }
+
+    pub(super) fn hide<R: Runtime>(window: &WebviewWindow<R>) {
+        if let Some(hwnd) = handle(window) {
+            // SAFETY: as above. The answer is whether it was visible.
+            unsafe { ShowWindow(hwnd, SW_HIDE) };
+        }
+    }
+}
+
 /// The page keeps running: the update check and some notices live in it.
 pub(crate) fn hide_page<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
     window.hide()?;

@@ -29,7 +29,7 @@ const BUNDLE_WINDOWS: [bool; 5] = [true, true, true, false, true];
 const MAIN_AND_POPUP: [bool; 5] = [true, true, false, false, false];
 const MAIN_ONLY: [bool; 5] = [true, false, false, false, false];
 const POPUP_ONLY: [bool; 5] = [false, true, false, false, false];
-const POPUP_AND_SCENE: [bool; 5] = [false, true, false, false, true];
+const ALL_BUT_THE_TWIN: [bool; 5] = [true, true, false, false, true];
 const TWIN_ONLY: [bool; 5] = [false, false, true, false, false];
 const NO_WINDOW: [bool; 5] = [false; 5];
 
@@ -127,16 +127,15 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("get_lighting_runtime", MAIN_AND_POPUP),
     // GlobalErrorBoundary's "Show logs", mounted in both.
     ("open_log_dir", MAIN_AND_POPUP),
+    // The switch in the title bar and the popup's Close.
+    ("close_preview", MAIN_AND_POPUP),
     // Only the popup's own controls call these.
-    ("close_preview", POPUP_ONLY),
-    ("set_preview_popup_hidden", POPUP_ONLY),
-    ("set_preview_twin_hidden", POPUP_ONLY),
     ("start_preview_scene", POPUP_ONLY),
     ("stop_preview_scene", POPUP_ONLY),
     ("set_preview_scene_brightness", POPUP_ONLY),
     ("set_preview_scene_black_borders", POPUP_ONLY),
-    // The scene draws what the session names.
-    ("get_preview_session", POPUP_AND_SCENE),
+    // The switch says whether the session is on, the scene draws what it names.
+    ("get_preview_session", ALL_BUT_THE_TWIN),
     // The twin's one command: its frames.
     ("subscribe_twin_frames", TWIN_ONLY),
     // A macOS press on a drag region: the title bar and the popup header.
@@ -187,9 +186,10 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("connect_wled_sink", MAIN_ONLY),
     ("test_wled_bridge", MAIN_ONLY),
     ("forget_wled_device", MAIN_ONLY),
-    // Lights and the tray item open the session; LED Setup and Devices run the
-    // test patterns.
+    // The switch opens the session, LED Setup takes it off the screen, and LED
+    // Setup and Devices run the test patterns.
     ("open_preview", MAIN_ONLY),
+    ("hold_preview", MAIN_ONLY),
     ("start_led_test_pattern", MAIN_ONLY),
     ("stop_led_test_pattern", MAIN_ONLY),
     ("show_notification", MAIN_ONLY),

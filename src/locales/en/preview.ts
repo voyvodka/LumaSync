@@ -1,15 +1,16 @@
 export default {
   title: "LED preview",
   tray: {
-    show: "Show LED Preview",
+    show: "Show LEDs on Screen",
+  },
+  switch: {
+    label: "Show on screen",
+    hint: "See your LEDs on the screen, with test pictures",
+    held: "LED Setup shows its own LEDs. These come back when you close it.",
   },
   control: {
     close: "Close",
     closeHint: "Close the LED preview. Reopen it from Lights or the tray menu.",
-    hide: "Hide",
-    hideHint: "Hide these controls and keep the preview open. Bring them back from the tray menu.",
-    twinHide: "Hide the on-screen LEDs",
-    twinShow: "Show the on-screen LEDs",
     twinHeld: "The on-screen LEDs are hidden while Ambilight captures the screen.",
     calibrationRequired: "The LED strip isn't set up yet. Set it up in LED Setup, then pick the mode again.",
   },
@@ -37,7 +38,6 @@ export default {
     value: "{{ms}} ms",
   },
   status: {
-    PREVIEW_OPEN_FAILED: "The preview could not open.",
     PREVIEW_CLOSE_FAILED: "A preview window could not be closed.",
     PREVIEW_SCENE_NO_OUTPUT: "Nothing to light: connect a strip or WLED panel, or start Hue first.",
     PREVIEW_SCENE_CAPTURE_DENIED: "Screen recording is off, so Ambilight cannot see the scene.",

@@ -1,8 +1,7 @@
-//! The preview session. Opening it builds the popup and the twin and hides the
-//! main window; it changes no light. Every way out — `close_preview`, the
-//! popup or twin going away, the tray's rescue — runs `end_session`, which
-//! destroys every preview window there is and brings the main window back if
-//! the session hid it.
+//! The preview session: the switch "Show on screen". Opening it brings the popup
+//! and the twin and changes no light; the main window stays as it is. Every way
+//! out — `close_preview`, the popup or twin going away, the tray — runs
+//! `end_session`, which takes every preview window off the screen.
 //!
 //! The lock is never held across a window call: a destroy can deliver the
 //! window's `Destroyed` event before it returns, and that event runs
@@ -27,15 +26,14 @@ use crate::commands::lighting_mode::preview::TwinGate;
 use crate::commands::main_thread::on_main;
 use crate::commands::overlay_window::place_on_display;
 use crate::commands::status::CommandStatus;
-use crate::commands::window_visibility::{self, hide_page, show_page};
-use crate::events::PREVIEW_SESSION_EVENT;
+use crate::commands::window_visibility::hide_page_over_others;
+use crate::events::{PREVIEW_OPEN_FAILED_EVENT, PREVIEW_SESSION_EVENT};
 
 const PREVIEW_OPENED: &str = "PREVIEW_OPENED";
 const PREVIEW_ALREADY_OPEN: &str = "PREVIEW_ALREADY_OPEN";
 const PREVIEW_CLOSED: &str = "PREVIEW_CLOSED";
 pub(super) const PREVIEW_NOT_OPEN: &str = "PREVIEW_NOT_OPEN";
-const PREVIEW_POPUP_UPDATED: &str = "PREVIEW_POPUP_UPDATED";
-const PREVIEW_TWIN_UPDATED: &str = "PREVIEW_TWIN_UPDATED";
+const PREVIEW_HOLD_UPDATED: &str = "PREVIEW_HOLD_UPDATED";
 const PREVIEW_OPEN_FAILED: &str = "PREVIEW_OPEN_FAILED";
 const PREVIEW_CLOSE_FAILED: &str = "PREVIEW_CLOSE_FAILED";
 pub(super) const PREVIEW_DISPLAY_NOT_FOUND: &str = "PREVIEW_DISPLAY_NOT_FOUND";
@@ -48,19 +46,15 @@ pub enum PreviewSession {
     #[serde(rename_all = "camelCase")]
     Live {
         display_id: String,
-        popup_hidden: bool,
-        twin_hidden: bool,
-        /// Shown or not by the user, the twin is off screen while Ambilight
-        /// captures where nothing can keep it out of the capture.
-        twin_held_for_capture: bool,
+        /// The twin is off screen while Ambilight captures, where nothing can
+        /// keep it out of the capture.
+        leds_held_for_capture: bool,
     },
     /// Live, with a scene playing and Ambilight running for it.
     #[serde(rename_all = "camelCase")]
     Scene {
         display_id: String,
-        popup_hidden: bool,
-        twin_hidden: bool,
-        twin_held_for_capture: bool,
+        leds_held_for_capture: bool,
         scene: SceneKind,
         /// The scene's own brightness, never saved.
         scene_brightness: f32,
@@ -77,16 +71,17 @@ pub struct PreviewSessionResult {
     pub status: CommandStatus,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SetPreviewPopupHiddenPayload {
-    pub hidden: bool,
+pub struct OpenPreviewPayload {
+    /// The switch was pressed from the keyboard, so the popup takes the focus.
+    pub focus_popup: bool,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SetPreviewTwinHiddenPayload {
-    pub hidden: bool,
+pub struct HoldPreviewPayload {
+    pub held: bool,
 }
 
 struct OpenSession {
@@ -95,16 +90,9 @@ struct OpenSession {
     display_gone: bool,
     twin_label: String,
     popup_label: String,
-    popup_hidden: bool,
-    /// The user's switch; never saved, so every session opens with the twin.
-    twin_hidden: bool,
-    /// Set only when opening hid a visible main window, so a session opened
-    /// from the tray with the shell already hidden does not conjure it on the
-    /// way out.
-    main_hidden_by_session: bool,
     /// The app the user was last in: the one in front when the session opened
     /// — a full-screen film, say — or one they went to since, on this Space or
-    /// another. It gets focus back on close, so the user stays where they are.
+    /// another. It gets focus back on close, unless the main window has it.
     return_to: Option<i32>,
     /// Whether the app runs as an accessory yet (`float_over_full_screen`).
     /// Opened from inside the app it stays a Dock app until the user goes to
@@ -136,45 +124,22 @@ pub(super) struct SceneTarget {
 }
 
 impl OpenSession {
-    fn shown_labels(&self) -> Vec<String> {
-        let mut labels = Vec::new();
-        if !self.twin_hidden {
-            labels.push(self.twin_label.clone());
-        }
-        if !self.popup_hidden {
-            labels.push(self.popup_label.clone());
-        }
-        labels
-    }
-
     fn wire(&self) -> PreviewSession {
         let display_id = self.display_id.clone();
-        let twin_held_for_capture = exclusion::twin_held_for_capture();
+        let leds_held_for_capture = exclusion::twin_held_for_capture();
         match self.scene {
             Some(scene) => PreviewSession::Scene {
                 display_id,
-                popup_hidden: self.popup_hidden,
-                twin_hidden: self.twin_hidden,
-                twin_held_for_capture,
+                leds_held_for_capture,
                 scene: scene.kind,
                 scene_brightness: scene.brightness,
                 scene_black_borders: scene.black_borders,
             },
             None => PreviewSession::Live {
                 display_id,
-                popup_hidden: self.popup_hidden,
-                twin_hidden: self.twin_hidden,
-                twin_held_for_capture,
+                leds_held_for_capture,
             },
         }
-    }
-
-    /// The windows that hear `preview://session`: the popup, and the scene
-    /// window, which draws the scene the session names.
-    fn listeners(&self) -> Vec<String> {
-        let mut labels = vec![self.popup_label.clone()];
-        labels.extend(self.scene_label.clone());
-        labels
     }
 }
 
@@ -186,10 +151,23 @@ struct Inner {
     /// built, and asks only once.
     opening_twin: Option<OpeningTwin>,
     close_requested: bool,
+    /// LED Setup is open and draws LEDs of its own: the session's windows are off
+    /// the screen until it closes. Told by the main window, session or not.
+    held: bool,
     /// The last session's twin and popup, hidden for the next one to reuse.
     idle: Option<IdleWindows>,
     /// The last scene's window, hidden for the next scene to reuse.
     idle_scene: Option<String>,
+}
+
+impl Inner {
+    /// What of the open session is on the screen.
+    fn shown_labels(&self) -> Vec<String> {
+        match self.open.as_ref().filter(|_| !self.held) {
+            Some(open) => vec![open.twin_label.clone(), open.popup_label.clone()],
+            None => Vec::new(),
+        }
+    }
 }
 
 struct OpeningTwin {
@@ -207,6 +185,12 @@ impl IdleWindows {
     fn holds(&self, label: &str) -> bool {
         label == self.twin_label || label == self.popup_label
     }
+}
+
+pub(crate) struct WindowsOffScreen {
+    pub twin_label: String,
+    pub popup_label: String,
+    pub off: bool,
 }
 
 /// What an open session does about a change of the displays.
@@ -282,26 +266,46 @@ impl PreviewSessionState {
         }
     }
 
-    /// The twin's label and whether it is off the screen: the user hid it, or its display is gone.
+    /// The twin and the popup, each with whether it is off the screen: LED Setup is
+    /// open, or the display it is on is gone.
     /// Best-effort: a poisoned lock answers `None` rather than wedging a caller.
-    pub(super) fn twin_visibility(&self) -> Option<(String, bool)> {
-        self.inner.lock().ok().and_then(|inner| {
-            inner.open.as_ref().map(|open| {
-                (
-                    open.twin_label.clone(),
-                    open.twin_hidden || open.display_gone,
-                )
-            })
+    pub(crate) fn windows_off_screen(&self) -> Option<WindowsOffScreen> {
+        let inner = self.inner.lock().ok()?;
+        let open = inner.open.as_ref()?;
+        Some(WindowsOffScreen {
+            twin_label: open.twin_label.clone(),
+            popup_label: open.popup_label.clone(),
+            off: inner.held || open.display_gone,
         })
     }
 
-    /// The windows to tell, and what to tell them.
-    pub(super) fn listeners_and_session(&self) -> Option<(Vec<String>, PreviewSession)> {
-        self.inner.lock().ok().and_then(|inner| {
-            inner
-                .open
-                .as_ref()
-                .map(|open| (open.listeners(), open.wire()))
+    /// The preview windows that hear `preview://session` — the popup, and the scene
+    /// window, which draws the scene the session names — and the session.
+    pub(super) fn listeners_and_session(&self) -> (Vec<String>, PreviewSession) {
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        match inner.open.as_ref() {
+            Some(open) => {
+                let mut labels = vec![open.popup_label.clone()];
+                labels.extend(open.scene_label.clone());
+                (labels, open.wire())
+            }
+            None => (Vec::new(), PreviewSession::Closed),
+        }
+    }
+
+    /// Open, or on its way.
+    pub(crate) fn is_on(&self) -> bool {
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.open.is_some() || inner.opening
+    }
+
+    /// Answers the session after it, and the scene that ends with it.
+    fn hold(&self, held: bool) -> Result<(PreviewSession, bool), String> {
+        let mut inner = self.lock()?;
+        inner.held = held;
+        Ok(match inner.open.as_ref() {
+            Some(open) => (open.wire(), held && open.scene_label.is_some()),
+            None => (PreviewSession::Closed, false),
         })
     }
 
@@ -351,7 +355,7 @@ impl PreviewSessionState {
         Ok(inner.open.as_ref().map(|open| SceneTarget {
             display_id: open.display_id.clone(),
             scene_label: open.scene_label.clone(),
-            over_scene: open.shown_labels(),
+            over_scene: inner.shown_labels(),
             session: open.wire(),
         }))
     }
@@ -445,7 +449,7 @@ impl PreviewSessionState {
     /// Registers the twin's channel and opens the feed gate, in the same
     /// critical section that checks the caller is the twin of the session, open
     /// or being opened: an ending session cannot slip between the check and the
-    /// gate. A twin the user hid subscribes with the gate shut.
+    /// gate.
     pub(super) fn subscribe_twin(
         &self,
         label: &str,
@@ -458,8 +462,7 @@ impl PreviewSessionState {
             return Ok(false);
         }
         self.feed.subscribe(label.to_string(), channel);
-        self.twin_open
-            .set(!open.is_some_and(|open| open.twin_hidden));
+        self.twin_open.set(true);
         Ok(true)
     }
 
@@ -467,18 +470,6 @@ impl PreviewSessionState {
         let _inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         self.twin_open.set(false);
         self.feed.clear();
-    }
-
-    /// Hidden, the worker builds no twin frame; shown, the gate opens again if
-    /// the twin has subscribed. `None` with no session open.
-    fn set_twin_hidden(&self, hidden: bool) -> Result<Option<PreviewSession>, String> {
-        let mut inner = self.lock()?;
-        let Some(open) = inner.open.as_mut() else {
-            return Ok(None);
-        };
-        open.twin_hidden = hidden;
-        self.twin_open.set(!hidden && self.feed.has_subscriber());
-        Ok(Some(open.wire()))
     }
 
     /// Also answers whether an end arrived while it opened.
@@ -512,7 +503,7 @@ impl PreviewSessionState {
             return None;
         }
         open.floating = true;
-        Some(open.shown_labels())
+        Some(inner.shown_labels())
     }
 
     fn take_idle(&self) -> Option<IdleWindows> {
@@ -552,9 +543,6 @@ impl PreviewSessionState {
             display_gone: false,
             twin_label: twin_label.into(),
             popup_label: popup_label.into(),
-            popup_hidden: false,
-            twin_hidden: false,
-            main_hidden_by_session: false,
             return_to: None,
             floating: false,
             scene_label: None,
@@ -646,63 +634,37 @@ fn failure(code: &str, message: &str, details: String) -> PreviewSessionResult {
     refusal(PreviewSession::Closed, code, message, Some(details))
 }
 
-fn hide_main<R: Runtime>(app: &AppHandle<R>) -> bool {
-    let Some(main) = app.get_webview_window(crate::MAIN_WINDOW_LABEL) else {
-        return false;
-    };
-    if !matches!(main.is_visible(), Ok(true)) {
-        return false;
-    }
-    let hidden = hide_page(&main).is_ok();
-    window_visibility::refresh(app);
-    hidden
-}
-
-/// Back where it was. Opened from inside the app, the main window takes focus
-/// again; opened over another app — a full-screen film from the tray — focus
-/// goes back to that app and the main window only reappears on its own Space,
-/// so the user is not pulled away from where they were.
-fn restore_main<R: Runtime>(app: &AppHandle<R>, return_to: Option<i32>) {
-    let Some(main) = app.get_webview_window(crate::MAIN_WINDOW_LABEL) else {
-        return;
-    };
-    match return_to {
-        #[cfg(target_os = "macos")]
-        Some(_) => crate::macos_window::order_front_without_focus(&main),
-        _ => {
-            let _ = show_page(&main);
-            let _ = main.unminimize();
-            let _ = main.set_focus();
+/// Before the app turns back into a Dock app: as the active app, that turn
+/// would pull the user to the main window's Space. A user in the main window is
+/// there already, and stays.
+fn hand_back<R: Runtime>(app: &AppHandle<R>, return_to: Option<i32>) {
+    #[cfg(target_os = "macos")]
+    {
+        let in_main = app
+            .get_webview_window(crate::MAIN_WINDOW_LABEL)
+            .is_some_and(|main| main.is_focused().unwrap_or(false));
+        if let Some(pid) = return_to.filter(|_| !in_main) {
+            crate::macos_window::activate_app(pid);
         }
     }
-    window_visibility::refresh(app);
-}
-
-/// Before the app turns back into a Dock app: as the active app, that turn
-/// would pull the user to the main window's Space.
-fn hand_back(return_to: Option<i32>) {
-    #[cfg(target_os = "macos")]
-    if let Some(pid) = return_to {
-        crate::macos_window::activate_app(pid);
-    }
     #[cfg(not(target_os = "macos"))]
-    let _ = return_to;
+    let _ = (app, return_to);
 }
 
-/// To the popup only: the twin learns its layout on its own event, and the
-/// main window learns the session ended by being shown again. Sent from the
-/// main thread with the session as it is then, not as the caller saw it: two
-/// changes on two threads can ask in either order, and the last event the
-/// popup gets must be the current state.
+/// To the popup, the scene window and the main window, whose switch and card say
+/// what is on; the tray's check follows. The twin learns its layout on its own
+/// event. Sent from the main thread with the session as it is then, not as the caller saw it: two
+/// changes on two threads can ask in either order, and the last event a window
+/// gets must be the current state.
 pub(super) fn emit_session<R: Runtime>(app: &AppHandle<R>) {
     let handle = app.clone();
     let posted = app.run_on_main_thread(move || {
-        let Some((labels, session)) = handle
-            .try_state::<PreviewSessionState>()
-            .and_then(|state| state.listeners_and_session())
-        else {
+        let Some(state) = handle.try_state::<PreviewSessionState>() else {
             return;
         };
+        let (mut labels, session) = state.listeners_and_session();
+        labels.push(crate::MAIN_WINDOW_LABEL.to_string());
+        crate::sync_tray_preview(&handle, state.is_on());
         for label in labels {
             if let Err(error) = handle.emit_to(
                 EventTarget::webview_window(label.as_str()),
@@ -718,11 +680,12 @@ pub(super) fn emit_session<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-fn reveal_popup<R: Runtime>(app: &AppHandle<R>, label: &str) {
+/// Only for a switch pressed from the keyboard: the popup takes no focus by itself.
+fn focus_popup<R: Runtime>(app: &AppHandle<R>, label: &str) {
     if let Some(popup) = app.get_webview_window(label) {
-        let _ = popup.unminimize();
-        let _ = show_page(&popup);
-        let _ = popup.set_focus();
+        if let Err(error) = popup.set_focus() {
+            log::warn!("[preview] the popup did not take the focus: {error}");
+        }
     }
 }
 
@@ -753,7 +716,7 @@ fn reuse_idle<R: Runtime>(
 /// `true` once the window is off screen.
 fn hide<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
     app.get_webview_window(label)
-        .is_some_and(|window| hide_page(&window).is_ok())
+        .is_some_and(|window| hide_page_over_others(&window).is_ok())
 }
 
 fn destroy<R: Runtime>(app: &AppHandle<R>, label: &str, failures: &mut Vec<String>) {
@@ -785,31 +748,40 @@ fn destroy_preview_windows<R: Runtime>(
     (labels.len(), failures)
 }
 
-/// For an open that failed after `session_opening`: the capture, the activation
-/// policy and the main window go back to how the open found them.
-fn undo_open<R: Runtime>(app: &AppHandle<R>, return_to: Option<i32>, main_hidden: bool) {
-    exclusion::session_ended();
-    hand_back(return_to);
+/// For an open that failed after `session_opening`: the capture and the
+/// activation policy go back to how the open found them.
+fn undo_open<R: Runtime>(app: &AppHandle<R>, return_to: Option<i32>) {
+    exclusion::session_ended(app);
+    hand_back(app, return_to);
     float_over_full_screen(app, false);
-    if main_hidden {
-        restore_main(app, return_to);
-    }
 }
 
-/// Open the session: the twin over the captured display, the popup, and the
-/// main window out of the way. Already open ⇒ the popup comes back.
+/// Open the session: the twin and the popup over the captured display. The
+/// program in front keeps the focus.
 ///
 /// Async only to hand the open to the main thread as one step (`main_thread`):
 /// a twin built from a sync command never finishes on Windows.
 #[tauri::command]
-pub async fn open_preview<R: Runtime>(app: AppHandle<R>) -> Result<PreviewSessionResult, String> {
+pub async fn open_preview<R: Runtime>(
+    app: AppHandle<R>,
+    payload: Option<OpenPreviewPayload>,
+) -> Result<PreviewSessionResult, String> {
+    let focus = payload.unwrap_or_default().focus_popup;
     let display = light_display_off_main(&app).await;
     match on_main(&app, move |app| {
-        open_preview_now(app.clone(), app.state::<PreviewSessionState>(), display)
+        open_preview_now(
+            app.clone(),
+            app.state::<PreviewSessionState>(),
+            display,
+            focus,
+        )
     })
     .await
     {
-        Ok(opened) => opened,
+        Ok(opened) => {
+            emit_session(&app);
+            opened
+        }
         Err(reason) => Ok(failure(
             PREVIEW_OPEN_FAILED,
             "The main thread did not run the open.",
@@ -823,15 +795,16 @@ fn open_preview_now<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, PreviewSessionState>,
     display: Result<Option<DisplayInfoPayload>, String>,
+    focus: bool,
 ) -> Result<PreviewSessionResult, String> {
     {
         let mut inner = state.lock()?;
-        if let Some(open) = inner.open.as_mut() {
-            open.popup_hidden = false;
+        if let Some(open) = inner.open.as_ref() {
             let (label, session) = (open.popup_label.clone(), open.wire());
             drop(inner);
-            reveal_popup(&app, &label);
-            emit_session(&app);
+            if focus {
+                focus_popup(&app, &label);
+            }
             return Ok(answer(
                 session,
                 PREVIEW_ALREADY_OPEN,
@@ -867,12 +840,9 @@ fn open_preview_now<R: Runtime>(
         ));
     };
 
-    // Before any preview window exists, so none is ever in a frame; and the
-    // main window out of the way first, or the popup taking focus pulls macOS
-    // over to the main window's Space instead of the one the user is in.
-    exclusion::session_opening();
+    // Before any preview window exists, so none is ever in a frame.
+    exclusion::session_opening(&app);
     let return_to = app_in_front();
-    let main_hidden_by_session = hide_main(&app);
     // Opened over another app the app is not active, so the switch moves no
     // one; opened from inside, it waits for `on_other_app_activated`.
     let floating = return_to.is_some();
@@ -889,7 +859,7 @@ fn open_preview_now<R: Runtime>(
             let twin_label = next_twin_label();
             state.expect_twin(&twin_label, &display.id);
             if let Err(reason) = build_twin(&app, &twin_label, &display) {
-                undo_open(&app, return_to, main_hidden_by_session);
+                undo_open(&app, return_to);
                 return Ok(failure(
                     PREVIEW_OPEN_FAILED,
                     "Could not open the LED twin.",
@@ -900,7 +870,7 @@ fn open_preview_now<R: Runtime>(
             if let Err(reason) = build_popup(&app, &popup_label) {
                 let mut failures = Vec::new();
                 destroy(&app, &twin_label, &mut failures);
-                undo_open(&app, return_to, main_hidden_by_session);
+                undo_open(&app, return_to);
                 failures.insert(0, reason);
                 return Ok(failure(
                     PREVIEW_OPEN_FAILED,
@@ -920,14 +890,12 @@ fn open_preview_now<R: Runtime>(
             display_gone: false,
             twin_label,
             popup_label,
-            popup_hidden: false,
-            twin_hidden: false,
-            main_hidden_by_session,
             return_to,
             floating,
             scene_label: None,
             scene: None,
         },
+        focus,
     )
 }
 
@@ -935,20 +903,24 @@ fn land_open<R: Runtime>(
     app: &AppHandle<R>,
     state: &PreviewSessionState,
     open: OpenSession,
+    focus: bool,
 ) -> Result<PreviewSessionResult, String> {
     let (twin_label, popup_label) = (open.twin_label.clone(), open.popup_label.clone());
-    let (return_to, main_hidden) = (open.return_to, open.main_hidden_by_session);
+    let return_to = open.return_to;
     match state.commit(open) {
         Ok((_, true)) => end_session(app),
         Ok((session, false)) => {
             exclusion::session_opened(app);
+            if focus {
+                focus_popup(app, &popup_label);
+            }
             Ok(answer(session, PREVIEW_OPENED, "Preview opened."))
         }
         Err(error) => {
             let mut failures = Vec::new();
             destroy(app, &twin_label, &mut failures);
             destroy(app, &popup_label, &mut failures);
-            undo_open(app, return_to, main_hidden);
+            undo_open(app, return_to);
             Err(error)
         }
     }
@@ -985,7 +957,7 @@ pub(crate) fn follow_displays<R: Runtime>(app: &AppHandle<R>, seen: &DisplaySnap
             log::warn!("[preview] the twin cannot follow its display: {error}");
         }
     }
-    exclusion::sync_twin_visibility(app);
+    exclusion::sync_visibility(app);
     emit_session(app);
 }
 
@@ -1040,20 +1012,15 @@ pub fn end_session<R: Runtime>(app: &AppHandle<R>) -> Result<PreviewSessionResul
         state.set_idle(kept);
     }
     let return_to = open.as_ref().and_then(|open| open.return_to);
-    hand_back(return_to);
+    hand_back(app, return_to);
     if open.is_some() || swept > 0 {
         float_over_full_screen(app, false);
     }
     // A window that outlived its destroy stays out of the capture.
     if failures.is_empty() {
-        exclusion::session_ended();
+        exclusion::session_ended(app);
     }
-    if open
-        .as_ref()
-        .is_some_and(|open| open.main_hidden_by_session)
-    {
-        restore_main(app, return_to);
-    }
+    emit_session(app);
 
     if !failures.is_empty() {
         let details = failures.join("; ");
@@ -1091,56 +1058,64 @@ pub fn get_preview_session(
         .map_or(PreviewSession::Closed, OpenSession::wire))
 }
 
-/// Hide or show the twin while the session stays open. Shown again, it is
-/// sent a fresh frame at once rather than the one it last drew. Async for that
-/// refresh, which waits on the lighting lock.
+/// LED Setup draws LEDs of its own, so while it is open the session's windows are
+/// off the screen, and a scene ends. The session stays on: they come back with it.
 #[tauri::command]
-pub async fn set_preview_twin_hidden<R: Runtime>(
-    app: AppHandle<R>,
-    payload: SetPreviewTwinHiddenPayload,
-) -> Result<PreviewSessionResult, String> {
-    let updated = match app.try_state::<PreviewSessionState>() {
-        Some(state) => state.set_twin_hidden(payload.hidden)?,
-        None => None,
-    };
-    let Some(session) = updated else {
-        return Ok(not_open());
-    };
-    exclusion::sync_twin_visibility(&app);
-    emit_session(&app);
-    if !payload.hidden {
-        super::feed::refresh_awaited(&app).await?;
-    }
-    Ok(answer(session, PREVIEW_TWIN_UPDATED, "LED twin updated."))
-}
-
-#[tauri::command]
-pub fn set_preview_popup_hidden<R: Runtime>(
+pub fn hold_preview<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, PreviewSessionState>,
-    payload: SetPreviewPopupHiddenPayload,
+    payload: HoldPreviewPayload,
 ) -> Result<PreviewSessionResult, String> {
-    let (popup_label, session) = {
-        let mut inner = state.lock()?;
-        let Some(open) = inner.open.as_mut() else {
-            return Ok(not_open());
-        };
-        open.popup_hidden = payload.hidden;
-        (open.popup_label.clone(), open.wire())
-    };
-    if payload.hidden {
-        if let Some(popup) = app.get_webview_window(&popup_label) {
-            let _ = hide_page(&popup);
-        }
-    } else {
-        reveal_popup(&app, &popup_label);
+    let (session, ends_scene) = state.hold(payload.held)?;
+    if ends_scene {
+        super::scene::scene_window_lost(&app);
     }
-    emit_session(&app);
+    exclusion::sync_visibility(&app);
+    if matches!(session, PreviewSession::Closed) {
+        return Ok(not_open());
+    }
     Ok(answer(
         session,
-        PREVIEW_POPUP_UPDATED,
-        "Preview controls updated.",
+        PREVIEW_HOLD_UPDATED,
+        "The preview steps aside for LED Setup, or is back.",
     ))
+}
+
+/// The tray's item, in Rust from end to end: it has to work with no page to answer.
+/// Off ends a playing scene with the session.
+pub(crate) fn toggle_from_tray<R: Runtime>(app: &AppHandle<R>) {
+    let on = app
+        .try_state::<PreviewSessionState>()
+        .is_some_and(|state| state.is_on());
+    if on {
+        if let Err(error) = end_session(app) {
+            log::warn!("[tray] turning the preview off failed: {error}");
+        }
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let refused = match open_preview(app.clone(), None).await {
+            Ok(result) if result.status.details.is_none() => return,
+            Ok(result) => result,
+            Err(reason) => failure(PREVIEW_OPEN_FAILED, "The preview could not open.", reason),
+        };
+        log::warn!(
+            "[tray] the preview did not open: {} {:?}",
+            refused.status.code,
+            refused.status.details
+        );
+        // The press checked the item by itself.
+        emit_session(&app);
+        let told = app.emit_to(
+            EventTarget::webview_window(crate::MAIN_WINDOW_LABEL),
+            PREVIEW_OPEN_FAILED_EVENT,
+            &refused,
+        );
+        if let Err(error) = told {
+            log::warn!("[tray] the window was not told: {error}");
+        }
+    });
 }
 
 /// The user went to another app during the session — clicked it, or moved to
@@ -1173,10 +1148,9 @@ pub(super) fn on_other_app_activated<R: Runtime>(app: &AppHandle<R>, pid: i32) {
 
 /// A popup or twin that goes away on its own — the popup's close, a display
 /// unplugged under the twin — ends the session it belonged to, so the other
-/// window is not stranded and the main window comes back. Matched by label,
-/// which no second window gets, so a destroyed window from an earlier session
-/// dying late cannot end the current one. Skipped while quitting: bringing the
-/// main window back would only flash it.
+/// window is not stranded. Matched by label, which no second window gets, so a
+/// destroyed window from an earlier session dying late cannot end the current
+/// one. Skipped while quitting.
 pub fn on_session_window_destroyed<R: Runtime>(app: &AppHandle<R>, label: &str) {
     if crate::shutdown::in_progress() {
         return;
@@ -1221,10 +1195,6 @@ mod tests {
         let gate = state.twin_open();
         state.open_for_test("a", "led-twin-overlay-7", "led-control-popup-7");
         assert!(!gate.is_open(), "a window alone feeds nothing");
-        assert_eq!(
-            state.twin_visibility(),
-            Some(("led-twin-overlay-7".to_string(), false))
-        );
         state.feed.subscribe(
             "led-twin-overlay-7".into(),
             tauri::ipc::Channel::new(|_| Ok(())),
@@ -1232,22 +1202,7 @@ mod tests {
         gate.set(true);
         state.close_for_test();
         assert!(!gate.is_open());
-        assert_eq!(state.twin_visibility(), None);
-    }
-
-    /// A twin the user hid that reloads and subscribes again stays unfed.
-    #[test]
-    fn a_hidden_twin_subscribes_with_the_gate_shut() {
-        let state = PreviewSessionState::default();
-        state.open_for_test("a", "led-twin-overlay-5", "led-control-popup-5");
-        state.set_twin_hidden(true).unwrap();
-
-        let ours = state
-            .subscribe_twin("led-twin-overlay-5", tauri::ipc::Channel::new(|_| Ok(())))
-            .unwrap();
-
-        assert!(ours);
-        assert!(!state.twin_open().is_open());
+        assert!(state.windows_off_screen().is_none());
     }
 
     /// A page that loads fast asks while the popup is still being built, and never again.
@@ -1380,7 +1335,7 @@ mod tests {
         let state = app.state::<PreviewSessionState>();
         state.lock().unwrap().opening = true;
 
-        let second = open_preview_now(app.handle().clone(), state, Ok(None)).unwrap();
+        let second = open_preview_now(app.handle().clone(), state, Ok(None), false).unwrap();
 
         assert_eq!(second.status.code, PREVIEW_ALREADY_OPEN);
         assert!(app
@@ -1396,7 +1351,7 @@ mod tests {
         app.manage(PreviewSessionState::default());
         let open = |display| {
             let state = app.state::<PreviewSessionState>();
-            let opened = open_preview_now(app.handle().clone(), state, display).unwrap();
+            let opened = open_preview_now(app.handle().clone(), state, display, false).unwrap();
             opened.status.code
         };
         assert_eq!(open(Ok(None)), PREVIEW_DISPLAY_NOT_FOUND);
@@ -1430,14 +1385,12 @@ mod tests {
                 display_gone: false,
                 twin_label: "led-twin-overlay-8".into(),
                 popup_label: "led-control-popup-8".into(),
-                popup_hidden: false,
-                twin_hidden: false,
-                main_hidden_by_session: false,
                 return_to: None,
                 floating: false,
                 scene_label: None,
                 scene: None,
             },
+            false,
         )
         .unwrap();
 
@@ -1483,7 +1436,7 @@ mod tests {
         let both = [("tv", 3840), ("desk", 1920)];
         assert!(state.follow(&seen(&both, Some("tv"))).is_none(), "closed");
         state.open_for_test("tv", "led-twin-overlay-3", "led-control-popup-3");
-        let hidden = || state.twin_visibility().expect("open").1;
+        let hidden = || state.windows_off_screen().expect("open").off;
         let goes_to = |seen: DisplaySnapshot| {
             let followed = state.follow(&seen).expect("a session is open");
             followed.display.map(|display| (display.id, display.width))
@@ -1539,49 +1492,35 @@ mod tests {
         assert_eq!(open.open.as_ref().and_then(|open| open.return_to), Some(42));
     }
 
+    /// Ordering a window front on macOS shows it, so nothing off the screen is raised.
     #[test]
-    fn a_hidden_twin_stays_hidden_when_the_app_goes_accessory() {
-        let state = PreviewSessionState::default();
-        state.open_for_test("a", "led-twin-overlay-4", "led-control-popup-4");
-        state.lock().unwrap().open.as_mut().unwrap().twin_hidden = true;
-        assert_eq!(
-            state.note_front_app(7),
-            Some(vec!["led-control-popup-4".to_string()])
-        );
-    }
-
-    #[test]
-    fn a_hidden_popup_stays_hidden_when_the_app_goes_accessory() {
-        let state = PreviewSessionState::default();
-        state.open_for_test("a", "led-twin-overlay-4", "led-control-popup-4");
-        state.lock().unwrap().open.as_mut().unwrap().popup_hidden = true;
-        assert_eq!(
-            state.note_front_app(7),
-            Some(vec!["led-twin-overlay-4".to_string()])
-        );
-    }
-
-    /// Ordering a window front on macOS shows it, so the scene raises only
-    /// what the user left on screen.
-    #[test]
-    fn a_scene_raises_only_the_preview_windows_the_user_left_shown() {
+    fn what_led_setup_took_off_the_screen_is_not_raised() {
         let state = PreviewSessionState::default();
         state.open_for_test("a", "led-twin-overlay-6", "led-control-popup-6");
-        let over_scene =
-            |state: &PreviewSessionState| state.scene_target().unwrap().unwrap().over_scene;
+        let over_scene = || state.scene_target().unwrap().unwrap().over_scene;
         assert_eq!(
-            over_scene(&state),
+            over_scene(),
             vec![
                 "led-twin-overlay-6".to_string(),
                 "led-control-popup-6".to_string()
             ]
         );
+        state.hold(true).unwrap();
+        assert!(over_scene().is_empty());
+        assert_eq!(state.note_front_app(7), Some(Vec::new()));
+    }
 
-        state.set_twin_hidden(true).unwrap();
-        assert_eq!(over_scene(&state), vec!["led-control-popup-6".to_string()]);
-
-        state.lock().unwrap().open.as_mut().unwrap().popup_hidden = true;
-        assert!(over_scene(&state).is_empty());
+    /// The preview's LEDs and LED Setup's own would lie on top of each other, and a
+    /// picture would cover it.
+    #[test]
+    fn led_setup_takes_a_playing_scene_with_it() {
+        let state = PreviewSessionState::default();
+        state.open_for_test("a", "led-twin-overlay-6", "led-control-popup-6");
+        assert!(!state.hold(true).unwrap().1, "nothing plays");
+        state.hold(false).unwrap();
+        state.play_scene_for_test(SceneKind::Spiral, 1.0, false);
+        assert!(!state.hold(false).unwrap().1);
+        assert!(state.hold(true).unwrap().1);
     }
 
     #[test]
@@ -1593,17 +1532,13 @@ mod tests {
         assert_eq!(
             serde_json::to_value(PreviewSession::Live {
                 display_id: "a".into(),
-                popup_hidden: true,
-                twin_hidden: false,
-                twin_held_for_capture: false,
+                leds_held_for_capture: false,
             })
             .unwrap(),
             serde_json::json!({
                 "state": "live",
                 "displayId": "a",
-                "popupHidden": true,
-                "twinHidden": false,
-                "twinHeldForCapture": false
+                "ledsHeldForCapture": false
             })
         );
     }

@@ -31,7 +31,7 @@ use crate::commands::lighting_mode::preview_scene::{
 use crate::commands::lighting_mode::LightingRuntimeState;
 use crate::commands::main_thread::on_main;
 use crate::commands::status::CommandStatus;
-use crate::commands::window_visibility::hide_page;
+use crate::commands::window_visibility::hide_page_over_others;
 use crate::events::PREVIEW_LATENCY_EVENT;
 
 const PREVIEW_SCENE_STARTED: &str = "PREVIEW_SCENE_STARTED";
@@ -86,7 +86,7 @@ async fn except_from_exclusion(window: Option<u32>) {
 /// destroyed webview window is never freed.
 fn park_scene_window<R: Runtime>(app: &AppHandle<R>, state: &PreviewSessionState, label: String) {
     if let Some(window) = app.get_webview_window(&label) {
-        match hide_page(&window) {
+        match hide_page_over_others(&window) {
             Ok(()) => state.set_idle_scene(label),
             Err(error) => {
                 log::warn!("[preview] scene window {label} not hidden: {error}");

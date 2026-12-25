@@ -243,7 +243,6 @@ const lights: Catalogue<typeof enLights> = {
   dock: {
     outputs: "Çıkışlar",
     addAria: "Çıkış ekle",
-    preview: "LED önizlemesi",
     rows: {
       usbType: "USB",
       hueType: "ışıkları",

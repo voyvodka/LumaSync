@@ -1,7 +1,7 @@
 // ControlPopupApp — root of the `led-control-popup` webview, the preview
 // session's remote. Opening it changes no light. Its mode strip is a lighting
 // choice like the main window's: the Rust transaction runs it, on the saved
-// outputs, and saves it. Close ends the session; Hide keeps it open.
+// outputs, and saves it. Close ends the session.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -31,16 +31,13 @@ import {
 } from "@/shared/contracts/preview";
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import { IconButton } from "@/shared/ui/IconButton/IconButton";
-import { IconClose, IconEye, IconEyeOff, IconMinus } from "@/shared/ui/icons";
+import { IconClose } from "@/shared/ui/icons";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { StageSwap } from "@/shared/ui/StageSwap/StageSwap";
-import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
 import {
   closePreview,
-  setPreviewPopupHidden,
   setPreviewSceneBlackBorders,
   setPreviewSceneBrightness,
-  setPreviewTwinHidden,
   startPreviewScene,
   stopPreviewScene,
 } from "../previewApi";
@@ -194,15 +191,9 @@ export function ControlPopupApp() {
       .finally(() => setSceneBusy(false));
   };
 
-  // ── Twin, hide and close ─────────────────────────────────────────────────
-  const live = session?.state === "live" || session?.state === "scene" ? session : null;
-  const twinHidden = live?.twinHidden ?? false;
-  // Switched on but off screen: the capture holds it where nothing can keep it out of the frame.
-  const twinHeld = !twinHidden && (live?.twinHeldForCapture ?? false);
-  const twinLabel = twinHidden ? t("preview:control.twinShow") : t("preview:control.twinHide");
-  const handleTwin = () => {
-    void setPreviewTwinHidden(!twinHidden);
-  };
+  // ── Close ─────────────────────────────────────────────────
+  // Off screen: the capture holds it where nothing can keep it out of the frame.
+  const twinHeld = session !== null && session.state !== "closed" && session.ledsHeldForCapture;
 
   // Close ends the session in Rust, which hides this window and the twin for
   // the next session; only a failure leaves anything here to show.
@@ -213,10 +204,6 @@ export function ControlPopupApp() {
       }
     });
   }, [t]);
-
-  const handleHide = useCallback(() => {
-    void setPreviewPopupHidden(true);
-  }, []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -232,20 +219,6 @@ export function ControlPopupApp() {
         <span className={styles.title} data-tauri-drag-region>
           {t("preview:title")}
         </span>
-        <IconButton
-          className={styles.headerButton}
-          label={twinLabel}
-          icon={<StateSwap fit state={twinHidden || twinHeld ? "off" : "on"} faces={{ on: <IconEye />, off: <IconEyeOff /> }} />}
-          onClick={handleTwin}
-          data-testid="popup-twin"
-        />
-        <IconButton
-          className={styles.headerButton}
-          label={t("preview:control.hide")}
-          title={t("preview:control.hideHint")}
-          icon={<IconMinus />}
-          onClick={handleHide}
-        />
         <IconButton
           className={styles.headerButton}
           label={t("preview:control.close")}

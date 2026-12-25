@@ -23,8 +23,7 @@ fn app() -> App<MockRuntime> {
         crate::commands::preview::session::open_preview,
         crate::commands::preview::session::close_preview,
         crate::commands::preview::session::get_preview_session,
-        crate::commands::preview::session::set_preview_popup_hidden,
-        crate::commands::preview::session::set_preview_twin_hidden,
+        crate::commands::preview::session::hold_preview,
         crate::commands::preview::feed::subscribe_twin_frames,
         crate::commands::preview::scene::start_preview_scene,
         crate::commands::preview::scene::stop_preview_scene,
@@ -112,87 +111,91 @@ fn popup(app: &App<MockRuntime>) -> tauri::WebviewWindow<MockRuntime> {
     .expect("mock webview should build")
 }
 
-/// Close is reached from the popup's button, Escape and the tray, none of
+/// Close is reached from the popup, Escape, the title bar and the tray, none of
 /// which knows whether the session is still open. A popup with no session
 /// behind it is itself a stray, so its close clears it rather than answering
-/// that nothing was open; a hide has nothing to act on.
+/// that nothing was open.
 #[test]
-fn closing_or_hiding_with_no_session_never_rejects() {
+fn closing_with_no_session_never_rejects() {
     let app = app();
     let webview = popup(&app);
-
-    let hidden = invoke(
-        &webview,
-        "set_preview_popup_hidden",
-        json!({ "payload": { "hidden": true } }),
-    )
-    .expect("hide must resolve");
-    assert_eq!(status_code(&hidden), "PREVIEW_NOT_OPEN");
-    assert_eq!(hidden["session"], json!({ "state": "closed" }));
 
     let closed = invoke(&webview, "close_preview", json!({})).expect("close must resolve");
     assert_eq!(status_code(&closed), "PREVIEW_CLOSED");
     assert_eq!(closed["session"], json!({ "state": "closed" }));
+
+    let main = main_webview(&app);
+    let read = invoke(&main, "get_preview_session", json!({})).expect("read must resolve");
+    assert_eq!(read, json!({ "state": "closed" }));
 }
 
-/// A session reports where its twin is, tagged the way the TS union is, and
-/// closing it over IPC ends it.
+/// The switch in the title bar ends the session as the popup does.
 #[test]
-fn an_open_session_is_reported_and_closed_over_ipc() {
-    use tauri::Manager;
-
-    let app = app();
-    let webview = popup(&app);
-    app.state::<crate::commands::preview::PreviewSessionState>()
-        .open_for_test("display-1", "led-twin-overlay-1", "led-control-popup-0");
-
-    let hidden = invoke(
-        &webview,
-        "set_preview_popup_hidden",
-        json!({ "payload": { "hidden": true } }),
-    )
-    .expect("hide must resolve");
-    assert_camel_case_keys(&hidden);
-    assert_eq!(status_code(&hidden), "PREVIEW_POPUP_UPDATED");
-    assert_eq!(
-        hidden["session"],
-        json!({
-            "state": "live",
-            "displayId": "display-1",
-            "popupHidden": true,
-            "twinHidden": false,
-            "twinHeldForCapture": false
-        })
-    );
-
-    let closed = invoke(&webview, "close_preview", json!({})).expect("close must resolve");
-    assert_eq!(status_code(&closed), "PREVIEW_CLOSED");
-    assert_eq!(closed["session"], json!({ "state": "closed" }));
-}
-
-/// Lights or the tray asked again while the preview is up: the popup comes
-/// back, nothing is rebuilt, and the answer is a success the caller stays
-/// quiet on.
-#[test]
-fn opening_an_open_session_brings_its_popup_back() {
+fn the_main_window_reads_and_ends_the_session() {
     use tauri::Manager;
 
     let app = app();
     let main = main_webview(&app);
-    let popup = popup(&app);
-    let session = app.state::<crate::commands::preview::PreviewSessionState>();
-    session.open_for_test("display-1", "led-twin-overlay-1", "led-control-popup-0");
-    invoke(
-        &popup,
-        "set_preview_popup_hidden",
-        json!({ "payload": { "hidden": true } }),
-    )
-    .expect("hide must resolve");
+    app.state::<crate::commands::preview::PreviewSessionState>()
+        .open_for_test("display-1", "led-twin-overlay-1", "led-control-popup-0");
 
-    let reopened = invoke(&main, "open_preview", json!({})).expect("open must resolve");
+    let read = invoke(&main, "get_preview_session", json!({})).expect("read must resolve");
+    assert_camel_case_keys(&read);
+    assert_eq!(
+        read,
+        json!({ "state": "live", "displayId": "display-1", "ledsHeldForCapture": false })
+    );
 
-    assert_eq!(status_code(&reopened), "PREVIEW_ALREADY_OPEN");
-    assert_eq!(reopened["session"]["popupHidden"], json!(false));
+    let closed = invoke(&main, "close_preview", json!({})).expect("close must resolve");
+    assert_eq!(status_code(&closed), "PREVIEW_CLOSED");
+    assert_eq!(closed["session"], json!({ "state": "closed" }));
+}
+
+/// The switch pressed again while the preview is up, or as it opens: nothing is
+/// rebuilt, and the answer is a success the caller stays quiet on. The payload is
+/// optional, as the bench calls it with none.
+#[test]
+fn opening_an_open_session_builds_nothing() {
+    use tauri::Manager;
+
+    let app = app();
+    let main = main_webview(&app);
+    app.state::<crate::commands::preview::PreviewSessionState>()
+        .open_for_test("display-1", "led-twin-overlay-1", "led-control-popup-0");
+
+    for args in [json!({}), json!({ "payload": { "focusPopup": true } })] {
+        let reopened = invoke(&main, "open_preview", args).expect("open must resolve");
+        assert_eq!(status_code(&reopened), "PREVIEW_ALREADY_OPEN");
+    }
+}
+
+/// LED Setup is told apart from the session: opened first, it holds the session
+/// that comes after it too.
+#[test]
+fn led_setup_holds_the_session_before_and_after_it_opens() {
+    use tauri::Manager;
+
+    let app = app();
+    let main = main_webview(&app);
+    let state = app.state::<crate::commands::preview::PreviewSessionState>();
+    let hold = |held: bool| {
+        invoke(
+            &main,
+            "hold_preview",
+            json!({ "payload": { "held": held } }),
+        )
+        .expect("hold must resolve")
+    };
+
+    assert_eq!(status_code(&hold(true)), "PREVIEW_NOT_OPEN");
+    state.open_for_test("display-1", "led-twin-overlay-1", "led-control-popup-0");
+    let off = || state.windows_off_screen().expect("open").off;
+    assert!(off());
+
+    let back = hold(false);
+    assert_eq!(status_code(&back), "PREVIEW_HOLD_UPDATED");
+    assert_eq!(back["session"]["state"], json!("live"));
+    assert!(!off());
 }
 
 /// The popup reads the session on mount: a bare `PreviewSession`, no status.
@@ -210,76 +213,7 @@ fn the_popup_reads_the_session_as_it_is() {
     let live = invoke(&webview, "get_preview_session", json!({})).expect("read must resolve");
     assert_camel_case_keys(&live);
     assert_eq!(live["state"], json!("live"));
-    assert_eq!(live["twinHidden"], json!(false));
-}
-
-/// The twin switch: hidden, the worker's gate shuts; shown, it opens again
-/// for a twin that subscribed. A reopen keeps the user's choice.
-#[test]
-fn hiding_the_twin_shuts_its_feed_and_a_reopen_keeps_it_hidden() {
-    use tauri::Manager;
-
-    let app = app();
-    let main = main_webview(&app);
-    let webview = popup(&app);
-    let state = app.state::<crate::commands::preview::PreviewSessionState>();
-
-    let none = invoke(
-        &webview,
-        "set_preview_twin_hidden",
-        json!({ "payload": { "hidden": true } }),
-    )
-    .expect("hide must resolve");
-    assert_eq!(status_code(&none), "PREVIEW_NOT_OPEN");
-
-    state.open_for_test("display-1", "led-twin-overlay-1", "led-control-popup-0");
-    state.subscribe_for_test("led-twin-overlay-1", tauri::ipc::Channel::new(|_| Ok(())));
-    let gate = state.twin_open();
-    assert!(gate.is_open());
-
-    let hidden = invoke(
-        &webview,
-        "set_preview_twin_hidden",
-        json!({ "payload": { "hidden": true } }),
-    )
-    .expect("hide must resolve");
-    assert_camel_case_keys(&hidden);
-    assert_eq!(status_code(&hidden), "PREVIEW_TWIN_UPDATED");
-    assert_eq!(hidden["session"]["twinHidden"], json!(true));
-    assert!(!gate.is_open(), "a hidden twin is fed nothing");
-
-    let reopened = invoke(&main, "open_preview", json!({})).expect("open must resolve");
-    assert_eq!(status_code(&reopened), "PREVIEW_ALREADY_OPEN");
-    assert_eq!(reopened["session"]["twinHidden"], json!(true));
-
-    let shown = invoke(
-        &webview,
-        "set_preview_twin_hidden",
-        json!({ "payload": { "hidden": false } }),
-    )
-    .expect("show must resolve");
-    assert_eq!(shown["session"]["twinHidden"], json!(false));
-    assert!(gate.is_open(), "shown again, the twin is fed");
-}
-
-/// Shown before the twin subscribed, the gate stays shut: nothing would
-/// take the frames the worker built.
-#[test]
-fn showing_a_twin_that_has_not_subscribed_leaves_the_gate_shut() {
-    use tauri::Manager;
-
-    let app = app();
-    let webview = popup(&app);
-    let state = app.state::<crate::commands::preview::PreviewSessionState>();
-    state.open_for_test("display-1", "led-twin-overlay-1", "led-control-popup-0");
-
-    invoke(
-        &webview,
-        "set_preview_twin_hidden",
-        json!({ "payload": { "hidden": false } }),
-    )
-    .expect("show must resolve");
-    assert!(!state.twin_open().is_open());
+    assert_eq!(live["ledsHeldForCapture"], json!(false));
 }
 
 /// Only the open session's own twin may take the frames: the popup asking, or
@@ -404,9 +338,7 @@ fn a_playing_scene_is_reported_with_its_kind_and_brightness() {
         json!({
             "state": "scene",
             "displayId": "display-1",
-            "popupHidden": false,
-            "twinHidden": false,
-            "twinHeldForCapture": false,
+            "ledsHeldForCapture": false,
             "scene": "colorFields",
             "sceneBrightness": 0.5,
             "sceneBlackBorders": true

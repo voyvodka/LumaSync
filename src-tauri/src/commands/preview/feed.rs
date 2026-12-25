@@ -192,6 +192,7 @@ impl TwinFeed {
             .and_then(|inner| inner.layout.clone())
     }
 
+    #[cfg(test)]
     pub(super) fn has_subscriber(&self) -> bool {
         self.subscriber_label().is_some()
     }

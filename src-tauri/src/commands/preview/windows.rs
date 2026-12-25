@@ -12,7 +12,7 @@ use tauri::{
 use crate::commands::displays::DisplayInfoPayload;
 use crate::commands::overlay_window::{build_transparent_overlay, place_on_display};
 use crate::commands::shell_state;
-use crate::commands::window_visibility::show_page;
+use crate::commands::window_visibility::{raise_over_others, show_page_over_others};
 
 /// Mirrors `LED_TWIN_OVERLAY_LABEL_PREFIX` in `src/shared/contracts/preview.ts`.
 /// Both preview labels end in a counter, never given to a second window: a
@@ -79,7 +79,8 @@ pub(super) fn build_twin<R: Runtime>(
     crate::macos_window::elevate_overlay_window(&window);
     super::exclusion::protect(&window);
     if SHOW_AFTER_ELEVATING {
-        show_page(&window).map_err(|error| format!("could not show the LED twin: {error}"))?;
+        show_page_over_others(&window)
+            .map_err(|error| format!("could not show the LED twin: {error}"))?;
     }
     Ok(window)
 }
@@ -96,7 +97,7 @@ pub(super) fn reuse_on_display<R: Runtime>(
         .map_err(|error| format!("could not bring {} back: {error}", window.label()))?;
     window
         .reload()
-        .and_then(|()| show_page(window))
+        .and_then(|()| show_page_over_others(window))
         .map_err(|error| format!("could not bring {} back: {error}", window.label()))
 }
 
@@ -105,8 +106,7 @@ pub(super) fn reuse_on_display<R: Runtime>(
 pub(super) fn reuse_popup<R: Runtime>(window: &WebviewWindow<R>) -> Result<(), String> {
     window
         .reload()
-        .and_then(|()| show_page(window))
-        .and_then(|()| window.set_focus())
+        .and_then(|()| show_page_over_others(window))
         .map_err(|error| format!("could not bring the control popup back: {error}"))
 }
 
@@ -131,7 +131,8 @@ pub(super) fn build_scene<R: Runtime>(
     #[cfg(target_os = "macos")]
     crate::macos_window::elevate_overlay_window(&window);
     if SHOW_AFTER_ELEVATING {
-        show_page(&window).map_err(|error| format!("could not show the scene: {error}"))?;
+        show_page_over_others(&window)
+            .map_err(|error| format!("could not show the scene: {error}"))?;
     }
     let number = scene_window_number(&window);
     Ok((window, number))
@@ -152,15 +153,9 @@ pub(super) fn scene_window_number<R: Runtime>(window: &WebviewWindow<R>) -> Opti
 /// shown last, lies on top of them.
 pub(super) fn raise_over_scene<R: Runtime>(app: &AppHandle<R>, labels: &[String]) {
     for label in labels {
-        let Some(window) = app.get_webview_window(label) else {
-            continue;
-        };
-        #[cfg(target_os = "macos")]
-        crate::macos_window::order_front_regardless(&window);
-        #[cfg(not(target_os = "macos"))]
-        let _ = window
-            .set_always_on_top(false)
-            .and_then(|()| window.set_always_on_top(true));
+        if let Some(window) = app.get_webview_window(label) {
+            raise_over_others(&window);
+        }
     }
 }
 
@@ -275,7 +270,7 @@ pub(super) fn build_popup<R: Runtime>(
             .resizable(false)
             .skip_taskbar(true)
             .always_on_top(true)
-            .focused(!SHOW_AFTER_ELEVATING)
+            .focused(false)
             .visible(!SHOW_AFTER_ELEVATING)
             // Opaque amber-dark: the popup is a control surface, not an overlay.
             .background_color(Color(18, 16, 14, 255));
@@ -305,8 +300,7 @@ pub(super) fn build_popup<R: Runtime>(
     crate::macos_window::elevate_overlay_window(&window);
     super::exclusion::protect(&window);
     if SHOW_AFTER_ELEVATING {
-        show_page(&window)
-            .and_then(|()| window.set_focus())
+        show_page_over_others(&window)
             .map_err(|error| format!("could not show the control popup: {error}"))?;
     }
     Ok(window)

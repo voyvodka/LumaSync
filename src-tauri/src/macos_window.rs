@@ -315,27 +315,6 @@ pub fn activate_app(pid: i32) {
     }
 }
 
-/// Shows the window on its own Space without making it key or activating the
-/// app, so the user is not moved to that Space.
-pub fn order_front_without_focus<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
-    let raw = match window.ns_window() {
-        Ok(ptr) if !ptr.is_null() => ptr,
-        Ok(_) => return,
-        Err(err) => {
-            log::warn!("[macos_window] ns_window unavailable for order_front: {err}");
-            return;
-        }
-    };
-    // SAFETY: as in `elevate_overlay_window` — a retained NSWindow, borrowed
-    // for this call only.
-    unsafe {
-        let ns_window: Retained<NSWindow> =
-            Retained::retain(raw as *mut AnyObject as *mut NSWindow)
-                .expect("NSWindow pointer must be non-null");
-        ns_window.orderFront(None);
-    }
-}
-
 /// Brings the window forward while the app is not active, which `orderFront`
 /// does not.
 pub fn order_front_regardless<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {

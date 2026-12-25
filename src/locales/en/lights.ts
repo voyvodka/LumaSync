@@ -241,7 +241,6 @@ export default {
   dock: {
     outputs: "Outputs",
     addAria: "Add output",
-    preview: "LED preview",
     rows: {
       usbType: "USB",
       hueType: "lights",

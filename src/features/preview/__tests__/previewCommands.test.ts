@@ -8,9 +8,8 @@ describe("PREVIEW_COMMANDS — Rust snake_case name regression", () => {
     ["STOP_TEST_PATTERN", "stop_led_test_pattern"],
     ["OPEN_PREVIEW", "open_preview"],
     ["CLOSE_PREVIEW", "close_preview"],
-    ["SET_POPUP_HIDDEN", "set_preview_popup_hidden"],
     ["GET_SESSION", "get_preview_session"],
-    ["SET_TWIN_HIDDEN", "set_preview_twin_hidden"],
+    ["HOLD_PREVIEW", "hold_preview"],
     ["SUBSCRIBE_TWIN_FRAMES", "subscribe_twin_frames"],
     ["START_SCENE", "start_preview_scene"],
     ["STOP_SCENE", "stop_preview_scene"],
@@ -30,15 +29,15 @@ describe("preview session bridge", () => {
     errors.mockRestore();
   });
 
-  it("sends the twin switch as a payload", async () => {
-    const { setPreviewTwinHidden } = await import("../previewApi");
+  it("sends the hold for LED Setup as a payload", async () => {
+    const { holdPreview } = await import("../previewApi");
     const calls: unknown[][] = [];
     const invoker = ((...args: unknown[]) => {
       calls.push(args);
       return Promise.resolve({ session: { state: "closed" }, status: { code: "PREVIEW_NOT_OPEN", message: "", details: null } });
     }) as never;
-    await setPreviewTwinHidden(true, invoker);
-    expect(calls).toEqual([["set_preview_twin_hidden", { payload: { hidden: true } }]]);
+    await holdPreview(true, invoker);
+    expect(calls).toEqual([["hold_preview", { payload: { held: true } }]]);
   });
 
   it("sends a scene as a payload", async () => {

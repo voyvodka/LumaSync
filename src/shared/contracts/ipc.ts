@@ -80,14 +80,14 @@ import type {
 } from "./lightingRuntime";
 import type { NotificationPayload, NotificationResult, PLATFORM_COMMANDS } from "./platform";
 import type {
+  HoldPreviewPayload,
   LedTestPatternResult,
+  OpenPreviewPayload,
   PREVIEW_COMMANDS,
   PreviewSession,
   PreviewSessionResult,
-  SetPreviewPopupHiddenPayload,
   SetPreviewSceneBlackBordersPayload,
   SetPreviewSceneBrightnessPayload,
-  SetPreviewTwinHiddenPayload,
   StartPreviewScenePayload,
   StartLedTestPatternPayload,
   TwinFrameChannel,
@@ -223,11 +223,10 @@ export interface CommandMap {
   // --- preview ------------------------------------------------------------
   start_led_test_pattern: Command<{ payload: StartLedTestPatternPayload }, LedTestPatternResult>;
   stop_led_test_pattern: NoArgs<LedTestPatternResult>;
-  open_preview: NoArgs<PreviewSessionResult>;
+  open_preview: Command<{ payload: OpenPreviewPayload }, PreviewSessionResult>;
   close_preview: NoArgs<PreviewSessionResult>;
-  set_preview_popup_hidden: Command<{ payload: SetPreviewPopupHiddenPayload }, PreviewSessionResult>;
   get_preview_session: NoArgs<PreviewSession>;
-  set_preview_twin_hidden: Command<{ payload: SetPreviewTwinHiddenPayload }, PreviewSessionResult>;
+  hold_preview: Command<{ payload: HoldPreviewPayload }, PreviewSessionResult>;
   start_preview_scene: Command<{ payload: StartPreviewScenePayload }, PreviewSessionResult>;
   stop_preview_scene: NoArgs<PreviewSessionResult>;
   set_preview_scene_brightness: Command<{ payload: SetPreviewSceneBrightnessPayload }, PreviewSessionResult>;

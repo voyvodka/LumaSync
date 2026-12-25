@@ -58,16 +58,16 @@ describe("commands whose effect needs a window the browser does not have", () =>
     expect(open("gone")).toMatchObject({ ok: false, code: "OVERLAY_DISPLAY_NOT_FOUND" });
   });
 
-  it("reads back the session the caller just opened, hid and closed", () => {
+  it("reads back the session the caller just opened and closed", () => {
     expect(call(PREVIEW_COMMANDS.OPEN_PREVIEW)).toMatchObject({
-      session: { state: "live", popupHidden: false },
+      session: { state: "live" },
       status: { code: PREVIEW_STATUS.OPENED },
     });
-    expect(handlerFor(PREVIEW_COMMANDS.SET_POPUP_HIDDEN)?.({ payload: { hidden: true } })).toMatchObject({
-      session: { state: "live", popupHidden: true },
+    expect(handlerFor(PREVIEW_COMMANDS.HOLD_PREVIEW)?.({ payload: { held: true } })).toMatchObject({
+      status: { code: PREVIEW_STATUS.HOLD_UPDATED },
     });
     expect(call(PREVIEW_COMMANDS.OPEN_PREVIEW)).toMatchObject({
-      session: { popupHidden: false },
+      session: { state: "live" },
       status: { code: PREVIEW_STATUS.ALREADY_OPEN },
     });
     expect(call(PREVIEW_COMMANDS.CLOSE_PREVIEW)).toMatchObject({

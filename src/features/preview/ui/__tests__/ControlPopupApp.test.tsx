@@ -1,7 +1,6 @@
 // ControlPopupApp — the preview session's remote: opening it changes no light,
 // the mode strip runs the lighting transaction, brightness and the effect list
-// retune the running mode, the eye hides the twin, Close ends the session and
-// Hide keeps it open. A scene owns the lights while it plays.
+// retune the running mode, Close ends the session. A scene owns the lights while it plays.
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -27,8 +26,6 @@ vi.mock("react-i18next", () => ({
 }));
 
 const closePreview = vi.fn<typeof previewApiModule.closePreview>();
-const setPreviewPopupHidden = vi.fn<typeof previewApiModule.setPreviewPopupHidden>();
-const setPreviewTwinHidden = vi.fn<typeof previewApiModule.setPreviewTwinHidden>();
 const getPreviewSession = vi.fn<typeof previewApiModule.getPreviewSession>();
 const startPreviewScene = vi.fn<typeof previewApiModule.startPreviewScene>();
 const stopPreviewScene = vi.fn<typeof previewApiModule.stopPreviewScene>();
@@ -37,8 +34,6 @@ const setPreviewSceneBlackBorders = vi.fn<typeof previewApiModule.setPreviewScen
 
 vi.mock("../../previewApi", () => ({
   closePreview: (...args: Parameters<typeof closePreview>) => closePreview(...args),
-  setPreviewPopupHidden: (...args: Parameters<typeof setPreviewPopupHidden>) => setPreviewPopupHidden(...args),
-  setPreviewTwinHidden: (...args: Parameters<typeof setPreviewTwinHidden>) => setPreviewTwinHidden(...args),
   getPreviewSession: (...args: Parameters<typeof getPreviewSession>) => getPreviewSession(...args),
   startPreviewScene: (...args: Parameters<typeof startPreviewScene>) => startPreviewScene(...args),
   stopPreviewScene: (...args: Parameters<typeof stopPreviewScene>) => stopPreviewScene(...args),
@@ -65,21 +60,19 @@ vi.mock("../../previewEventsApi", () => ({
   },
 }));
 
-const LIVE: PreviewSession = {
+const LIVE = {
   state: "live",
   displayId: "display-1",
-  popupHidden: false,
-  twinHidden: false,
-  twinHeldForCapture: false,
-};
+  ledsHeldForCapture: false,
+} satisfies PreviewSession;
 
-const SPIRAL: PreviewSession = {
+const SPIRAL = {
   ...LIVE,
   state: "scene",
   scene: "spiral",
   sceneBrightness: 0.6,
   sceneBlackBorders: false,
-};
+} satisfies PreviewSession;
 
 const applyOutputs = vi.fn<typeof modeApiModule.applyOutputs>();
 const retuneLighting = vi.fn<typeof modeApiModule.retuneLighting>();
@@ -166,11 +159,9 @@ beforeEach(() => {
   sessionHandler = null;
   listenFails = false;
   getPreviewSession.mockResolvedValue(LIVE);
-  setPreviewTwinHidden.mockResolvedValue(sessionReply(PREVIEW_STATUS.TWIN_UPDATED));
   storeState = { lastOutputTargets: ["usb"] };
   storeSave.mockResolvedValue(undefined);
   closePreview.mockResolvedValue(sessionReply(PREVIEW_STATUS.CLOSED));
-  setPreviewPopupHidden.mockResolvedValue(sessionReply(PREVIEW_STATUS.POPUP_UPDATED));
   startPreviewScene.mockResolvedValue(sessionReply(PREVIEW_STATUS.SCENE_STARTED));
   stopPreviewScene.mockResolvedValue(sessionReply(PREVIEW_STATUS.SCENE_STOPPED));
   setPreviewSceneBrightness.mockResolvedValue(sessionReply(PREVIEW_STATUS.SCENE_UPDATED));
@@ -196,7 +187,7 @@ async function waitForScene() {
 /** Rendered once the session read has landed, so no update arrives after the test ends. */
 async function renderSettled() {
   render(<ControlPopupApp />);
-  await screen.findByRole("button", { name: "preview:control.twinHide" });
+  await screen.findByRole("button", { name: "preview:control.close" });
 }
 
 describe("ControlPopupApp opening", () => {
@@ -209,7 +200,7 @@ describe("ControlPopupApp opening", () => {
   });
 });
 
-describe("ControlPopupApp close and hide", () => {
+describe("ControlPopupApp close", () => {
   it("Close ends the session", async () => {
     const user = userEvent.setup();
     render(<ControlPopupApp />);
@@ -228,17 +219,6 @@ describe("ControlPopupApp close and hide", () => {
     await waitFor(() => expect(closePreview).toHaveBeenCalledTimes(1));
   });
 
-  it("Hide keeps the session and asks only for the popup to go", async () => {
-    const user = userEvent.setup();
-    render(<ControlPopupApp />);
-
-    await user.click(screen.getByRole("button", { name: "preview:control.hide" }));
-
-    expect(setPreviewPopupHidden).toHaveBeenCalledWith(true);
-    expect(closePreview).not.toHaveBeenCalled();
-  });
-
-  // A twin that outlives its close is click-through and undecorated: say so.
   it("says a window survived the close", async () => {
     closePreview.mockResolvedValue(sessionReply(PREVIEW_STATUS.CLOSE_FAILED));
     const user = userEvent.setup();
@@ -504,22 +484,10 @@ describe("ControlPopupApp stage", () => {
   });
 });
 
-describe("ControlPopupApp twin switch", () => {
-  it("hides the twin, and follows the session Rust reports", async () => {
-    const user = userEvent.setup();
-    render(<ControlPopupApp />);
-    const eye = await screen.findByRole("button", { name: "preview:control.twinHide" });
-
-    await user.click(eye);
-    expect(setPreviewTwinHidden).toHaveBeenCalledWith(true);
-
-    act(() => sessionHandler?.({ ...LIVE, twinHidden: true }));
-    expect(await screen.findByRole("button", { name: "preview:control.twinShow" })).toBeInTheDocument();
-  });
-
+describe("ControlPopupApp session", () => {
   // Linux and Windows before 2004: the twin is off screen while Ambilight captures.
   it("says why a shown twin is not on screen", async () => {
-    getPreviewSession.mockResolvedValue({ ...LIVE, twinHeldForCapture: true });
+    getPreviewSession.mockResolvedValue({ ...LIVE, ledsHeldForCapture: true });
     render(<ControlPopupApp />);
 
     expect(await screen.findByRole("status")).toHaveTextContent("preview:control.twinHeld");
@@ -527,11 +495,11 @@ describe("ControlPopupApp twin switch", () => {
 
   it("still reads the session when its listener cannot be set up", async () => {
     listenFails = true;
-    getPreviewSession.mockResolvedValue({ ...LIVE, twinHidden: true });
+    getPreviewSession.mockResolvedValue(SPIRAL);
     vi.spyOn(console, "error").mockImplementation(() => {});
     render(<ControlPopupApp />);
 
-    expect(await screen.findByRole("button", { name: "preview:control.twinShow" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("popup-scene-spiral")).toHaveAttribute("aria-pressed", "true"));
   });
 
   // An event that lands before the mount read is newer than it.
@@ -541,10 +509,10 @@ describe("ControlPopupApp twin switch", () => {
     render(<ControlPopupApp />);
     await waitFor(() => expect(sessionHandler).not.toBeNull());
 
-    act(() => sessionHandler?.({ ...LIVE, twinHidden: true }));
+    act(() => sessionHandler?.(SPIRAL));
     await act(async () => answer(LIVE));
 
-    expect(screen.getByRole("button", { name: "preview:control.twinShow" })).toBeInTheDocument();
+    expect(screen.getByTestId("popup-scene-spiral")).toHaveAttribute("aria-pressed", "true");
   });
 });
 
