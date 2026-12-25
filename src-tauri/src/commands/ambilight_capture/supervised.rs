@@ -1235,6 +1235,7 @@ mod tests {
     use super::super::start_order::{start_in_order, Refusal, Settled, StartSettings};
     use super::super::target::NativeDisplay;
     use super::*;
+    use crate::test_wait::wait_until;
 
     const INTERVAL: Duration = Duration::from_millis(33);
     const LOST: &str = "AMBILIGHT_CAPTURE_DEVICE_LOST";
@@ -1256,14 +1257,6 @@ mod tests {
         CaptureTarget::Chosen {
             key: "tv".into(),
             native: NativeDisplay::Monitor(handle),
-        }
-    }
-
-    fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while !done() {
-            assert!(Instant::now() < deadline, "{what}");
-            thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -1320,9 +1313,16 @@ mod tests {
         fn settled(&self, source: &SupervisedSource) {
             let looked = self.time.looks();
             let tended = || source.shared.care().tended;
-            wait_until("the recovery did not look", || {
-                !tended() || self.time.looks() > looked + 3
-            });
+            // One look may have begun before the clock moved; what the next one did is done once the
+            // recovery is about to sleep again.
+            let has_looked = || !tended() || self.time.looks() > looked + 3;
+            // At once as a rule: thousands of these make an hour.
+            if !(0..200).any(|_| {
+                thread::yield_now();
+                has_looked()
+            }) {
+                wait_until("the recovery did not look", has_looked);
+            }
         }
 
         /// `opens` were asked for, and the last of them has its answer.
