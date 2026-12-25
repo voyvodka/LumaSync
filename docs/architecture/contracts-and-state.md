@@ -351,14 +351,17 @@ The first line that fits counts:
 | off the port listing, or `PORT_NOT_FOUND` | `unplugged` |
 | a port LumaSync does not open; `CONNECT_IO_ERROR`; `CONNECT_PERMISSION_DENIED`; `CONNECT_REPLUG_REQUIRED` | `blocked`: `portRefused`; `portInUse`; `permissionDenied`; `replug` |
 | any other failed connect | `blocked`, `fault` |
-| let go of (`DISCONNECTED`), or a WLED device beside the one that is bound | `off`, although it is switched on |
+| let go of (`DISCONNECTED`), or a WLED device beside the one that is bound, also once that one is forgotten | `off`, although it is switched on |
 | WLED at launch: still asked; given up | `opening`; `blocked`, `noAnswer` |
 | WLED bound and silent | `silent` |
 | no layout, or one that cannot drive LEDs | `blocked`, `setZoneCount` |
+| connected, on a port or device that an earlier row has too | `ready` |
 | connected, and a run asked for it and it did not start | `blocked`, `fault` |
-| connected, and written to; not written to | `lit`; `ready` |
+| connected, not written to | `ready` |
+| written to by a worker that ended on a panic; by one whose sends to it fail now | `blocked`, `fault`; `silent` |
+| written to | `lit` |
 | Hue: no key; no area | `blocked`: `needsPairing`; `noLights` |
-| Hue: streaming for a mode; a start under way; reconnecting | `lit`; `opening`; `silent` |
+| Hue: streaming for a mode; for one whose worker ended on a panic; a start under way; reconnecting | `lit`; `blocked`, `fault`; `opening`; `silent` |
 | Hue: the launch waits for the area; gave it up | `opening`, `held`; `blocked`, `held` |
 | Hue left out of the run | by `HueLeftOutReason`, one `match` with no default |
 | Hue: key refused; no answer; the stream failed | `blocked`, `needsPairing`; `silent`, `noAnswer`; `taken`, `otherApp` or `blocked`, `fault` |
@@ -369,6 +372,21 @@ reads them out of the source. `lights.json` holds a case for every state and eve
 rows from what each case gives, TypeScript holds them to the contract, and a new state without a case
 fails on both sides. A strip that is switched off and lit all the same, because it is the only one
 connected, reads `lit`: `off` is only said of a light nothing is sent to.
+
+**What is remembered against Hue ends when the user answers it.** The reason a run went without Hue, a
+launch that gave the area up and a stream that failed all stay where they were noted until another choice,
+which with the lights off may never come: an area another app had an hour ago read `taken` for the rest of
+the session, Try again or not. So a press on Try again, and a write of the bridge, its key or the area, end
+all three (`note_hue_answered`), and the row says what the bridge says now. A pairing counts although it
+may write the values that were there, since the key itself is in the keychain. A refused key is also over
+once the bridge takes it, but only in an answer to a probe that left after the refusal: the verdict that
+is there at a refused start can be older than that start. The next start of Hue, or something new against it,
+counts again (`has_news_of_hue`).
+
+**A run that breaks under a light is told by output.** `RuntimeHealth` has one code for every strip of the
+worker, so the telemetry also keeps which outputs fail (`FailingOutput`, by the same age rule), and the
+push that tells the window of the health has the list looked at. Solid has no worker, and a send of its
+colour that fails is only logged: a strip lost under it reads `lit` until its port is seen to go.
 
 **One light is changed by its id.** `update_light`, `blink_light`, `retry_light` and `forget_light`
 (`lights/commands.rs`) answer with a code and the list as it is by then, and none rejects. A window used to
@@ -386,6 +404,8 @@ made in between, could lose the other.
 - *Try again* starts one attempt and answers at once. A port is opened as the user's own connect opens it;
   a WLED device is asked once; a strip that a run asked for and did not get counts as not asked, and the
   running mode takes it as one that joins; Hue is probed, and started again when a mode runs without it.
+  On a light whose worker ended on a panic it chooses the running mode again, which is all that starts a
+  new worker.
 - *Forget* writes first and lets go of the device after that. The other way round, a write that failed left
   a light that was dark and still in the list. When the lighting does not let go, the row is put back. A
   port that another row names too is kept. With no strip left switched on the first one is, as in the
@@ -393,8 +413,9 @@ made in between, could lose the other.
 - *Blink* is a test that names its strip (`device-output.md`, "Blink is a short test"). The lights of Hue
   blink one by one and its bridge is forgotten on its own page, so both are `LIGHT_UNSUPPORTED` for it.
 
-No window reads the list or calls these yet. `verify:window-grants` and `verify:shell-contracts` each name
-them as ahead of their page, and each fails once a page does, until that line is gone.
+No window reads the list or calls these yet, and none is granted them: a grant comes with the page that
+first calls the command, and `verify:window-grants` fails until it does. `verify:shell-contracts` names the
+contract as ahead of its page, and fails once a page reads it, until that line is gone.
 
 **The captured display is stored under two keys.** `selectedDisplayId` is the string every build
 reads; `captureDisplay` (`SavedDisplay`) is what the chosen display looked like when it was last seen,

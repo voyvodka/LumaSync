@@ -18,6 +18,7 @@ use crate::commands::hue::state_store::HueRuntimeState;
 use crate::commands::led_output::{FirmwareProfile, WirePixelLayout};
 use crate::commands::lighting_mode::snapshot::{BootHueRetryState, HueLeftOutReason};
 use crate::commands::local_outputs::{LocalFacts, LocalOutputRegistry, NotStarted, UsbOutputPlan};
+use crate::commands::runtime_telemetry::{FailingOutput, SendTrouble};
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
 
@@ -136,6 +137,10 @@ fn local_facts(given: &Value) -> LocalFacts {
             registry.wled_restore_failed(ip, CommandStatus::new(code, "test", None));
         }
     }
+    if let Some(ip) = given["wledForgotten"].as_str() {
+        registry.wled_restore_started(ip);
+        registry.wled_restore_dropped(ip);
+    }
     if let Some(wled) = given["wled"].as_object() {
         let count = wled["ledCount"].as_u64().unwrap() as u16;
         registry.wled_bound(wled_at(wled["ip"].as_str().unwrap(), count));
@@ -166,6 +171,19 @@ fn local_facts(given: &Value) -> LocalFacts {
     registry.facts()
 }
 
+fn sends(given: &Value) -> SendTrouble {
+    let failing = given["failing"].as_object().into_iter().flatten();
+    SendTrouble {
+        failing: failing
+            .map(|(name, code)| FailingOutput {
+                output: output(name),
+                code: code.as_str().unwrap().to_string(),
+            })
+            .collect(),
+        worker_stopped: given["workerStopped"] == json!(true),
+    }
+}
+
 fn hue_facts(given: &Value) -> HueFacts {
     let says = |key: &str| given[key].as_str();
     HueFacts {
@@ -191,6 +209,8 @@ fn hue_facts(given: &Value) -> HueFacts {
             "waiting" => BootHueRetryState::Waiting,
             _ => BootHueRetryState::GaveUp,
         }),
+        answered: given["answered"] == json!(true),
+        worker_stopped: false,
     }
 }
 
@@ -239,10 +259,14 @@ fn every_case_of_the_fixture_gives_exactly_its_rows() {
     for case in cases {
         let given = &case["given"];
         let saved = saved::read(given["saved"].as_object().unwrap());
-        let hue = hue_facts(&given["hue"]);
+        let sends = sends(given);
+        let hue = HueFacts {
+            worker_stopped: sends.worker_stopped,
+            ..hue_facts(&given["hue"])
+        };
         let snapshot = LightsSnapshot {
             revision: case["snapshot"]["revision"].as_u64().unwrap(),
-            lights: rows_of(&saved, &local_facts(given), Some(&hue)),
+            lights: rows_of(&saved, &local_facts(given), &sends, Some(&hue)),
         };
         assert_eq!(json!(snapshot), case["snapshot"], "{}", case["name"]);
     }
@@ -282,6 +306,7 @@ fn every_code_a_connect_can_answer_has_a_place() {
         body("fn connect_error_code("),
         body("impl PortRefusal {"),
         body("async fn attempt_connect"),
+        body("fn no_longer_saved("),
     ] {
         for text in part.split('"').skip(1).step_by(2) {
             let is_code =

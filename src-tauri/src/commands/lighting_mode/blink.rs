@@ -36,7 +36,7 @@ const UNCOUNTED_LEDS: u16 = 60;
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum BlinkRefusal {
-    /// It is not connected, or took no picture.
+    /// It is not connected, does not answer, or took no picture.
     NotReached(Option<String>),
     /// A test or a preview scene has the lights.
     Busy,
@@ -98,6 +98,10 @@ fn start<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<u64, BlinkRefusal> 
         return Err(BlinkRefusal::Busy);
     }
     let strip = driven(app, id).ok_or(BlinkRefusal::NotReached(None))?;
+    // UDP packets go out whether or not anybody is there.
+    if app.state::<LocalOutputRegistry>().is_silent(&strip.output) {
+        return Err(BlinkRefusal::NotReached(None));
+    }
     let payload = StartLedTestPatternPayload {
         pattern: WHITE,
         brightness: 0.5,

@@ -270,6 +270,201 @@
       }
     },
     {
+      "name": "three rows on one port: what is sent there is the first one's",
+      "given": {
+        "saved": {
+          "ledStrips": [
+            {"id": "desk", "enabled": true, "transport": {"kind": "serial", "portName": "COM3"}, "hardware": {}, "layout": "usual"},
+            {"id": "twin", "enabled": true, "transport": {"kind": "serial", "portName": "COM3"}, "hardware": {}, "layout": "usual"},
+            {"id": "spare", "enabled": false, "transport": {"kind": "serial", "portName": "COM3"}, "hardware": {}, "layout": "usual"}
+          ],
+          "lastOutputTargets": ["usb"]
+        },
+        "ports": {"COM3": {"supported": true, "product": "USB2.0-Serial"}},
+        "serial": [{"port": "COM3", "connected": true}],
+        "writes": ["COM3"]
+      },
+      "snapshot": {
+        "revision": 1,
+        "lights": [
+          {
+            "id": "desk",
+            "brand": "lumasync",
+            "name": null,
+            "deviceName": "USB2.0-Serial",
+            "address": "COM3",
+            "on": true,
+            "state": "lit",
+            "reason": null,
+            "detail": null,
+            "layout": "usual",
+            "hardware": {},
+            "deviceZones": null,
+            "afterOff": null,
+            "firmware": null
+          },
+          {
+            "id": "twin",
+            "brand": "lumasync",
+            "name": null,
+            "deviceName": "USB2.0-Serial",
+            "address": "COM3",
+            "on": true,
+            "state": "ready",
+            "reason": null,
+            "detail": null,
+            "layout": "usual",
+            "hardware": {},
+            "deviceZones": null,
+            "afterOff": null,
+            "firmware": null
+          },
+          {
+            "id": "spare",
+            "brand": "lumasync",
+            "name": null,
+            "deviceName": "USB2.0-Serial",
+            "address": "COM3",
+            "on": false,
+            "state": "off",
+            "reason": null,
+            "detail": null,
+            "layout": "usual",
+            "hardware": {},
+            "deviceZones": null,
+            "afterOff": null,
+            "firmware": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "two strips run, and what is sent to one of them does not arrive",
+      "given": {
+        "saved": {
+          "ledStrips": [
+            {"id": "desk", "enabled": true, "transport": {"kind": "serial", "portName": "COM3"}, "hardware": {}, "layout": "usual"},
+            {"id": "shelf", "enabled": true, "transport": {"kind": "serial", "portName": "COM4"}, "hardware": {}, "layout": "usual"}
+          ],
+          "lastOutputTargets": ["usb"]
+        },
+        "ports": {"COM3": {"supported": true, "product": "USB2.0-Serial"}, "COM4": {"supported": true, "product": "USB2.0-Serial"}},
+        "serial": [{"port": "COM3", "connected": true}, {"port": "COM4", "connected": true}],
+        "writes": ["COM3", "COM4"],
+        "failing": {"COM4": "LED_OUTPUT_WRITE_FAILED"}
+      },
+      "snapshot": {
+        "revision": 1,
+        "lights": [
+          {
+            "id": "desk",
+            "brand": "lumasync",
+            "name": null,
+            "deviceName": "USB2.0-Serial",
+            "address": "COM3",
+            "on": true,
+            "state": "lit",
+            "reason": null,
+            "detail": null,
+            "layout": "usual",
+            "hardware": {},
+            "deviceZones": null,
+            "afterOff": null,
+            "firmware": null
+          },
+          {
+            "id": "shelf",
+            "brand": "lumasync",
+            "name": null,
+            "deviceName": "USB2.0-Serial",
+            "address": "COM4",
+            "on": true,
+            "state": "silent",
+            "reason": null,
+            "detail": "LED_OUTPUT_WRITE_FAILED",
+            "layout": "usual",
+            "hardware": {},
+            "deviceZones": null,
+            "afterOff": null,
+            "firmware": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "the worker of a run has stopped, for every light it wrote",
+      "given": {
+        "saved": {
+          "ledStrips": [
+            {"id": "desk", "enabled": true, "transport": {"kind": "serial", "portName": "COM3"}, "hardware": {}, "layout": "usual"},
+            {"id": "shelf", "enabled": true, "transport": {"kind": "serial", "portName": "COM4"}, "hardware": {}, "layout": "usual"}
+          ],
+          "lastOutputTargets": ["usb", "hue"],
+          "lastHueBridge": {"id": "abc", "ip": "192.168.1.40", "name": "Hue Bridge"},
+          "lastHueAreaId": "area-1",
+          "credentialStorageBackend": "keychain"
+        },
+        "ports": {"COM3": {"supported": true, "product": "USB2.0-Serial"}, "COM4": {"supported": true, "product": "USB2.0-Serial"}},
+        "serial": [{"port": "COM3", "connected": true}, {"port": "COM4", "connected": true}],
+        "writes": ["COM3"],
+        "workerStopped": true,
+        "hue": {"streaming": true, "driven": true, "runtime": "Running"}
+      },
+      "snapshot": {
+        "revision": 1,
+        "lights": [
+          {
+            "id": "desk",
+            "brand": "lumasync",
+            "name": null,
+            "deviceName": "USB2.0-Serial",
+            "address": "COM3",
+            "on": true,
+            "state": "blocked",
+            "reason": "fault",
+            "detail": "LIGHTING_WORKER_STOPPED",
+            "layout": "usual",
+            "hardware": {},
+            "deviceZones": null,
+            "afterOff": null,
+            "firmware": null
+          },
+          {
+            "id": "shelf",
+            "brand": "lumasync",
+            "name": null,
+            "deviceName": "USB2.0-Serial",
+            "address": "COM4",
+            "on": true,
+            "state": "ready",
+            "reason": null,
+            "detail": null,
+            "layout": "usual",
+            "hardware": {},
+            "deviceZones": null,
+            "afterOff": null,
+            "firmware": null
+          },
+          {
+            "id": "hue",
+            "brand": "hue",
+            "name": null,
+            "deviceName": "Hue Bridge",
+            "address": "192.168.1.40",
+            "on": true,
+            "state": "blocked",
+            "reason": "fault",
+            "detail": "LIGHTING_WORKER_STOPPED",
+            "layout": null,
+            "hardware": {},
+            "deviceZones": null,
+            "afterOff": "turnOff",
+            "firmware": null
+          }
+        ]
+      }
+    },
+    {
       "name": "a strip that is off, and one the mode drives all the same because nothing else is connected",
       "given": {
         "saved": {
@@ -891,6 +1086,45 @@
             "layout": "usual",
             "hardware": {},
             "deviceZones": 10,
+            "afterOff": null,
+            "firmware": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "WLED: the bound one was forgotten, and nobody asks the other",
+      "given": {
+        "saved": {
+          "ledStrips": [
+            {
+              "id": "other",
+              "enabled": true,
+              "transport": {"kind": "wled", "sink": {"ip": "192.168.1.61", "port": 4048, "ledCount": 94, "protocol": "ddp"}},
+              "hardware": {},
+              "layout": "usual"
+            }
+          ],
+          "lastOutputTargets": ["usb"]
+        },
+        "wledForgotten": "192.168.1.60"
+      },
+      "snapshot": {
+        "revision": 1,
+        "lights": [
+          {
+            "id": "other",
+            "brand": "wled",
+            "name": null,
+            "deviceName": null,
+            "address": "192.168.1.61",
+            "on": true,
+            "state": "off",
+            "reason": null,
+            "detail": null,
+            "layout": "usual",
+            "hardware": {},
+            "deviceZones": 94,
             "afterOff": null,
             "firmware": null
           }
@@ -1653,6 +1887,176 @@
             "on": true,
             "state": "ready",
             "reason": null,
+            "detail": null,
+            "layout": null,
+            "hardware": {},
+            "deviceZones": null,
+            "afterOff": "turnOff",
+            "firmware": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "Hue: left out for its key, with a verdict that can be older than that",
+      "given": {
+        "saved": {
+          "ledStrips": [],
+          "lastOutputTargets": ["hue"],
+          "lastHueBridge": {"id": "abc", "ip": "192.168.1.40", "name": "Hue Bridge"},
+          "lastHueAreaId": "area-1",
+          "credentialStorageBackend": "keychain"
+        },
+        "hue": {"leftOut": "auth", "verdict": "reachable"}
+      },
+      "snapshot": {
+        "revision": 1,
+        "lights": [
+          {
+            "id": "hue",
+            "brand": "hue",
+            "name": null,
+            "deviceName": "Hue Bridge",
+            "address": "192.168.1.40",
+            "on": true,
+            "state": "blocked",
+            "reason": "needsPairing",
+            "detail": null,
+            "layout": null,
+            "hardware": {},
+            "deviceZones": null,
+            "afterOff": "turnOff",
+            "firmware": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "Hue: another app had the area, and the user pressed Try again",
+      "given": {
+        "saved": {
+          "ledStrips": [],
+          "lastOutputTargets": ["hue"],
+          "lastHueBridge": {"id": "abc", "ip": "192.168.1.40", "name": "Hue Bridge"},
+          "lastHueAreaId": "area-1",
+          "credentialStorageBackend": "keychain"
+        },
+        "hue": {"leftOut": "inUse", "answered": true, "verdict": "reachable"}
+      },
+      "snapshot": {
+        "revision": 1,
+        "lights": [
+          {
+            "id": "hue",
+            "brand": "hue",
+            "name": null,
+            "deviceName": "Hue Bridge",
+            "address": "192.168.1.40",
+            "on": true,
+            "state": "ready",
+            "reason": null,
+            "detail": null,
+            "layout": null,
+            "hardware": {},
+            "deviceZones": null,
+            "afterOff": "turnOff",
+            "firmware": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "Hue: its launch gave the area up, and the user pressed Try again",
+      "given": {
+        "saved": {
+          "ledStrips": [],
+          "lastOutputTargets": ["hue"],
+          "lastHueBridge": {"id": "abc", "ip": "192.168.1.40", "name": "Hue Bridge"},
+          "lastHueAreaId": "area-1",
+          "credentialStorageBackend": "keychain"
+        },
+        "hue": {"waiting": "gaveUp", "answered": true}
+      },
+      "snapshot": {
+        "revision": 1,
+        "lights": [
+          {
+            "id": "hue",
+            "brand": "hue",
+            "name": null,
+            "deviceName": "Hue Bridge",
+            "address": "192.168.1.40",
+            "on": true,
+            "state": "ready",
+            "reason": null,
+            "detail": null,
+            "layout": null,
+            "hardware": {},
+            "deviceZones": null,
+            "afterOff": "turnOff",
+            "firmware": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "Hue: another app took the area, and the user pressed Try again",
+      "given": {
+        "saved": {
+          "ledStrips": [],
+          "lastOutputTargets": ["hue"],
+          "lastHueBridge": {"id": "abc", "ip": "192.168.1.40", "name": "Hue Bridge"},
+          "lastHueAreaId": "area-1",
+          "credentialStorageBackend": "keychain"
+        },
+        "hue": {"runtime": "Failed", "code": "HUE_AREA_TAKEN_OVER", "answered": true}
+      },
+      "snapshot": {
+        "revision": 1,
+        "lights": [
+          {
+            "id": "hue",
+            "brand": "hue",
+            "name": null,
+            "deviceName": "Hue Bridge",
+            "address": "192.168.1.40",
+            "on": true,
+            "state": "ready",
+            "reason": null,
+            "detail": null,
+            "layout": null,
+            "hardware": {},
+            "deviceZones": null,
+            "afterOff": "turnOff",
+            "firmware": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "Hue: paired again, and the bridge refuses that key too",
+      "given": {
+        "saved": {
+          "ledStrips": [],
+          "lastOutputTargets": ["hue"],
+          "lastHueBridge": {"id": "abc", "ip": "192.168.1.40", "name": "Hue Bridge"},
+          "lastHueAreaId": "area-1",
+          "credentialStorageBackend": "keychain"
+        },
+        "hue": {"leftOut": "auth", "answered": true, "verdict": "credentialRejected"}
+      },
+      "snapshot": {
+        "revision": 1,
+        "lights": [
+          {
+            "id": "hue",
+            "brand": "hue",
+            "name": null,
+            "deviceName": "Hue Bridge",
+            "address": "192.168.1.40",
+            "on": true,
+            "state": "blocked",
+            "reason": "needsPairing",
             "detail": null,
             "layout": null,
             "hardware": {},

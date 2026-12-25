@@ -6,20 +6,24 @@ use serde_json::Value;
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::change::{update_in, Refusal};
-use super::list::{note_changed, snapshot};
+use super::list::{note_changed, note_hue_answered, snapshot};
 use super::saved::{self, address, Device, Hue, Saved};
 use super::wire::{LightCommandResult, HUE_LIGHT_ID};
 use crate::commands::device_connection::connect_port;
 use crate::commands::hue::health::HueHealthMonitor;
 use crate::commands::lighting_mode::hue_driver::hue_output_for;
-use crate::commands::lighting_mode::outputs::{output_connected, restart_hue_with, ConnectedBy};
+use crate::commands::lighting_mode::outputs::{
+    apply_outputs_with, output_connected, restart_hue_with, ApplyOutputsRequest, ConnectedBy,
+    LightingOrigin,
+};
 use crate::commands::lighting_mode::{
-    blink_strip, BlinkRefusal, LightingModeKind, LightingRuntimeState,
+    blink_strip, BlinkRefusal, LightingModeConfig, LightingModeKind, LightingRuntimeState,
 };
 use crate::commands::local_outputs::{
     self, disconnect_serial_with, LocalOutputRegistry, UsbOutputPlan,
 };
 use crate::commands::local_reconnect::{ask_wled, retry_wled};
+use crate::commands::runtime_telemetry::{send_trouble, RuntimeTelemetryState};
 use crate::commands::shell_state::{update_as_user, ShellStateStore};
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_discovery::{let_go_of_wled, WledDeviceInfo};
@@ -180,7 +184,7 @@ where
                 ask_the_mode_again(app, &UsbOutputPlan::Serial(port));
             } else {
                 tauri::async_runtime::spawn(async move {
-                    connect_port(&app_now, &port, ConnectedBy::User).await;
+                    connect_port(&app_now, &port, ConnectedBy::Retry).await;
                 });
             }
             true
@@ -219,10 +223,47 @@ where
 /// The run that asked the strip and did not get it counts as not having asked, and the running mode is
 /// applied as when a strip joins.
 fn ask_the_mode_again<R: Runtime>(app: &AppHandle<R>, output: &UsbOutputPlan) {
-    if app.state::<LocalOutputRegistry>().forget_failure(output) {
+    let registry = app.state::<LocalOutputRegistry>();
+    if registry.facts().run.writes(output) && worker_stopped(app) {
+        return choose_the_mode_again(app);
+    }
+    if registry.forget_failure(output) {
         note_changed(app);
     }
-    output_connected(app, output, ConnectedBy::User);
+    output_connected(app, output, ConnectedBy::Retry);
+}
+
+fn worker_stopped<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<RuntimeTelemetryState>()
+        .is_some_and(|telemetry| send_trouble(&telemetry.shared_snapshot()).worker_stopped)
+}
+
+/// A worker that ended on a panic is started anew by nothing but a choice of the mode it ran.
+fn choose_the_mode_again<R: Runtime>(app: &AppHandle<R>) {
+    let kind = app
+        .state::<LightingRuntimeState>()
+        .snapshot
+        .read()
+        .mode
+        .kind;
+    if kind == LightingModeKind::Off {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        // Without a payload the mode keeps its own settings.
+        let request = ApplyOutputsRequest {
+            mode: Some(LightingModeConfig {
+                kind,
+                ..LightingModeConfig::default()
+            }),
+            targets: None,
+            origin: LightingOrigin::User,
+        };
+        if let Err(error) = apply_outputs_with(&app, request).await {
+            warn!("[lights] the mode did not start again: {error}");
+        }
+    });
 }
 
 /// The bound device again, ahead of the next look at it. The mode has gone on sending to it.
@@ -242,17 +283,21 @@ where
     }
 }
 
-/// The bridge is asked at once, and a mode that runs without Hue starts its stream again.
+/// What was against it is over, the bridge is asked at once, and a mode that runs without Hue starts its
+/// stream again.
 fn retry_hue<R: Runtime>(app: &AppHandle<R>, hue: &Hue) -> bool {
     if !hue.on {
         return false;
     }
+    note_hue_answered(app);
     if let Some(monitor) = app.try_state::<HueHealthMonitor>() {
         monitor.retry();
     }
     let lights = app.state::<LightingRuntimeState>().snapshot.read();
     let live = hue_output_for(app).is_some_and(|output| output.current().is_some());
-    if hue.has_key && hue.has_area && !live && lights.mode.kind != LightingModeKind::Off {
+    if live && worker_stopped(app) {
+        choose_the_mode_again(app);
+    } else if hue.has_key && hue.has_area && !live && lights.mode.kind != LightingModeKind::Off {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             if let Err(error) = restart_hue_with(&app).await {
@@ -306,7 +351,7 @@ async fn forget_with<R: Runtime>(app: &AppHandle<R>, id: String) -> CommandStatu
                 return false;
             };
             let left = saved::read(state).strips;
-            let shared = left.iter().any(|other| same_device(&other.device, &device));
+            let shared = left.iter().any(|other| other.device.is_same(&device));
             removed = Some((strip, device, shared));
             true
         })?;
@@ -335,14 +380,6 @@ async fn forget_with<R: Runtime>(app: &AppHandle<R>, id: String) -> CommandStatu
     }
     info!("[lights] {forgotten} forgotten");
     forget_status("LIGHT_FORGOTTEN", "The light was forgotten.", None)
-}
-
-/// By its address: the LED count of a WLED device is not what it is.
-fn same_device(one: &Device, other: &Device) -> bool {
-    match (one, other) {
-        (Device::Wled { ip: one, .. }, Device::Wled { ip: other, .. }) => one == other,
-        _ => one == other,
-    }
 }
 
 /// `Err` when the lighting still writes to it.

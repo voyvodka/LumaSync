@@ -9,11 +9,14 @@ use serde_json::{json, Value};
 use tauri::async_runtime::block_on;
 use tauri::{Listener, Manager};
 
-use super::list::{note_changed, snapshot, LightsState};
+use super::list::{note_changed, note_lighting, snapshot, LightsState};
 use super::tests::{answer, listed};
 use crate::commands::led_output::{LedOutputBridge, LedOutputError, LedPacketSender};
 use crate::commands::lighting_mode::outputs::{
     apply_outputs_with, ApplyOutputsRequest, LightingOrigin,
+};
+use crate::commands::lighting_mode::snapshot::{
+    LightingPhase, LightingRuntimeSnapshot, SnapshotSink,
 };
 use crate::commands::lighting_mode::{
     calibration_for_tests, LightingModeConfig, LightingModeKind, Rig, RigSetup, TEST_PORT,
@@ -138,6 +141,13 @@ pub(super) fn wait_until(what: &str, done: impl Fn() -> bool) {
     }
 }
 
+/// A test delivers the snapshots itself.
+struct Undelivered;
+
+impl SnapshotSink for Undelivered {
+    fn emit_snapshot(&self, _: &LightingRuntimeSnapshot) {}
+}
+
 const REFUSED: &str = "blocked fault LED_OUTPUT_WRITE_FAILED";
 
 #[test]
@@ -198,6 +208,61 @@ fn a_solid_lights_the_modes_strip_alone() {
     let (rig, _ports) = two_strips();
     assert_eq!(choose(&rig, LightingModeKind::Solid), "OUTPUTS_APPLIED");
     assert_eq!(says(&rig), ["desk: lit", "shelf: ready"]);
+}
+
+/// Its port stays listed and open: only the writes say so.
+#[test]
+fn a_strip_whose_frames_stop_arriving_is_not_called_lit() {
+    let (rig, ports) = two_strips();
+    choose(&rig, LightingModeKind::Ambilight);
+    assert_eq!(says(&rig), ["desk: lit", "shelf: lit"]);
+
+    ports.dead.lock().unwrap().insert(SECOND.to_string());
+    wait_until("the row never said so", || {
+        says(&rig) == ["desk: lit", "shelf: silent LED_OUTPUT_WRITE_FAILED"]
+    });
+
+    ports.dead.lock().unwrap().clear();
+    wait_until("it goes on once they arrive again", || {
+        says(&rig) == ["desk: lit", "shelf: lit"]
+    });
+}
+
+#[test]
+fn a_snapshot_delivered_late_hides_no_later_news() {
+    let (rig, _ports) = two_strips();
+    rig.seed(json!({ "lastOutputTargets": ["usb", "hue"] }));
+    let state = rig.state();
+    let publish = |phase| {
+        state
+            .snapshot
+            .publish(&Undelivered, |snapshot| snapshot.phase = phase)
+    };
+    let heard: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let sink = Arc::clone(&heard);
+    rig.app
+        .listen_any(crate::events::LIGHTS_CHANGED_EVENT, move |event| {
+            let list: Value = serde_json::from_str(event.payload()).unwrap();
+            sink.lock()
+                .unwrap()
+                .push(list["lights"][2]["state"].clone());
+        });
+
+    let start = publish(LightingPhase::StartingHue);
+    let end = publish(LightingPhase::Idle);
+    note_lighting(&rig.handle(), &end);
+    note_lighting(&rig.handle(), &start);
+    wait_until("the list was never announced", || {
+        heard.lock().unwrap().last() == Some(&json!("ready"))
+    });
+    // Past any look that is still on its way.
+    std::thread::sleep(Duration::from_millis(600));
+
+    let start_again = publish(LightingPhase::StartingHue);
+    note_lighting(&rig.handle(), &start_again);
+    wait_until("the second start was never announced", || {
+        heard.lock().unwrap().last() == Some(&json!("opening"))
+    });
 }
 
 #[test]

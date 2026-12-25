@@ -7,6 +7,10 @@ use crate::commands::hue::health::HueBridgeVerdict;
 use crate::commands::hue::state_store::HueRuntimeState;
 use crate::commands::lighting_mode::snapshot::{BootHueRetryState, HueLeftOutReason};
 use crate::commands::local_outputs::{LocalFacts, UsbOutputPlan};
+use crate::commands::runtime_telemetry::SendTrouble;
+
+/// What `detail` says of a light whose worker ended on a panic. The mode still reads as running.
+const WORKER_STOPPED: &str = "LIGHTING_WORKER_STOPPED";
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Standing {
@@ -43,35 +47,49 @@ impl Standing {
     }
 }
 
+/// What is known of the strips now.
+pub(super) struct StripFacts<'a> {
+    pub local: &'a LocalFacts,
+    pub sends: &'a SendTrouble,
+    /// An earlier row is on the same port or device, and what is sent there is that one's.
+    pub second_on_it: bool,
+}
+
+impl StripFacts<'_> {
+    fn writes(&self, output: &UsbOutputPlan) -> bool {
+        !self.second_on_it && self.local.run.writes(output)
+    }
+}
+
 /// `off` is only said of a light nothing is sent to: a mode can still drive a strip that is switched
 /// off when it is the only one connected (`StripSet::payload_index`).
-pub(super) fn of_strip(strip: &Strip, facts: &LocalFacts) -> Standing {
+pub(super) fn of_strip(strip: &Strip, facts: &StripFacts) -> Standing {
+    let local = facts.local;
     match &strip.device {
         Device::None => Standing::blocked(LightReason::NoDevice),
         Device::Unknown(kind) => Standing::blocked(LightReason::NewerVersion).saying(kind),
         Device::Serial(port) => {
             let output = UsbOutputPlan::Serial(port.clone());
-            if !strip.on && !facts.run.writes(&output) {
+            if !strip.on && !facts.writes(&output) {
                 return Standing::just(LightState::Off);
             }
-            let connected = facts.serial.get(port).is_some_and(|entry| entry.connected);
+            let connected = local.serial.get(port).is_some_and(|entry| entry.connected);
             if connected {
                 of_connected(strip, &output, facts)
             } else {
-                of_port(port, facts)
+                of_port(port, local)
             }
         }
         Device::Wled { ip, .. } => {
-            let bound = facts.wled.filter(|config| Some(config.ip) == address(ip));
-            let written =
-                bound.is_some_and(|config| facts.run.writes(&UsbOutputPlan::Wled(config)));
+            let bound = local.wled.filter(|config| Some(config.ip) == address(ip));
+            let written = bound.is_some_and(|config| facts.writes(&UsbOutputPlan::Wled(config)));
             if !strip.on && !written {
                 return Standing::just(LightState::Off);
             }
             let Some(config) = bound else {
-                return of_unbound_wled(ip, facts);
+                return of_unbound_wled(ip, local);
             };
-            if !facts.wled_reachable {
+            if !local.wled_reachable {
                 return Standing::just(LightState::Silent);
             }
             of_connected(strip, &UsbOutputPlan::Wled(config), facts)
@@ -79,18 +97,28 @@ pub(super) fn of_strip(strip: &Strip, facts: &LocalFacts) -> Standing {
     }
 }
 
-fn of_connected(strip: &Strip, output: &UsbOutputPlan, facts: &LocalFacts) -> Standing {
+fn of_connected(strip: &Strip, output: &UsbOutputPlan, facts: &StripFacts) -> Standing {
     if !strip.laid_out {
         return Standing::blocked(LightReason::SetZoneCount);
     }
-    if let Some(code) = facts.run.failure_of(output) {
+    if facts.second_on_it {
+        return Standing::just(LightState::Ready);
+    }
+    if let Some(code) = facts.local.run.failure_of(output) {
         return Standing::blocked(LightReason::Fault).saying(code);
     }
-    Standing::just(if facts.run.writes(output) {
-        LightState::Lit
-    } else {
-        LightState::Ready
-    })
+    if !facts.writes(output) {
+        return Standing::just(LightState::Ready);
+    }
+    if facts.sends.worker_stopped {
+        return Standing::blocked(LightReason::Fault).saying(WORKER_STOPPED);
+    }
+    let mut failing = facts.sends.failing.iter();
+    match failing.find(|one| one.output.is_same_output(output)) {
+        // The worker goes on sending to it.
+        Some(failing) => Standing::just(LightState::Silent).saying(&failing.code),
+        None => Standing::just(LightState::Lit),
+    }
 }
 
 fn of_port(port: &str, facts: &LocalFacts) -> Standing {
@@ -135,7 +163,7 @@ pub(super) fn port_trouble(code: &str) -> Standing {
 }
 
 /// The launch binds one device, and the registry holds one: another that is saved beside it is let go
-/// of, as a strip is.
+/// of, as a strip is, and stays so once the first is forgotten.
 fn of_unbound_wled(ip: &str, facts: &LocalFacts) -> Standing {
     match &facts.wled_restore {
         Some(restore) if restore.ip.trim() == ip => match &restore.status {
@@ -144,7 +172,7 @@ fn of_unbound_wled(ip: &str, facts: &LocalFacts) -> Standing {
                 Standing::because(LightState::Blocked, LightReason::NoAnswer).saying(&status.code)
             }
         },
-        None if facts.wled.is_none() => Standing::just(LightState::Opening),
+        None if !facts.wled_asked => Standing::just(LightState::Opening),
         _ => Standing::just(LightState::Off),
     }
 }
@@ -164,6 +192,11 @@ pub(super) struct HueFacts {
     pub left_out: Option<HueLeftOutReason>,
     /// The launch's wait for the area.
     pub waiting: Option<BootHueRetryState>,
+    /// The user has answered what is remembered against it, and nothing was tried since: `left_out`, a
+    /// wait that gave up and a stream that failed are over.
+    pub answered: bool,
+    /// The worker that sent it its light ended on a panic.
+    pub worker_stopped: bool,
 }
 
 pub(super) fn of_hue(hue: &Hue, facts: &HueFacts) -> Standing {
@@ -176,6 +209,9 @@ pub(super) fn of_hue(hue: &Hue, facts: &HueFacts) -> Standing {
     }
     if !hue.has_area {
         return Standing::blocked(LightReason::NoLights);
+    }
+    if lit && facts.worker_stopped {
+        return Standing::blocked(LightReason::Fault).saying(WORKER_STOPPED);
     }
     if lit {
         return Standing::just(LightState::Lit);
@@ -192,15 +228,16 @@ pub(super) fn of_hue(hue: &Hue, facts: &HueFacts) -> Standing {
             return Standing::because(LightState::Opening, LightReason::Held)
         }
         // It gives up the same way on a bridge that never answered.
-        Some(BootHueRetryState::GaveUp) if !unreachable => {
+        Some(BootHueRetryState::GaveUp) if !unreachable && !facts.answered => {
             return Standing::blocked(LightReason::Held)
         }
         _ => {}
     }
-    // The reason stands until the next choice, and a bridge that answers again has outlived this one.
+    // The reason stands until it is answered, and a bridge that answers again has outlived this one.
     let answers = facts.verdict == Some(HueBridgeVerdict::Reachable);
     let left_out = facts
         .left_out
+        .filter(|_| !facts.answered)
         .filter(|reason| !(*reason == HueLeftOutReason::Unreachable && answers));
     if let Some(reason) = left_out {
         return left_out_of_a_run(reason, hue);
@@ -214,7 +251,7 @@ pub(super) fn of_hue(hue: &Hue, facts: &HueFacts) -> Standing {
         }
         Some(HueBridgeVerdict::Reachable) | None => {}
     }
-    if facts.runtime == HueRuntimeState::Failed {
+    if facts.runtime == HueRuntimeState::Failed && !facts.answered {
         return stream_failed(&facts.code);
     }
     Standing::just(LightState::Ready)

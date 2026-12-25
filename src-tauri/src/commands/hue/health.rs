@@ -196,7 +196,7 @@ impl<R: Runtime> HealthSink for AppHandle<R> {
                 snapshot.revision
             );
         }
-        crate::lights::note_changed(self);
+        crate::lights::note_hue_health(self, snapshot);
     }
 }
 

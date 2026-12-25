@@ -7,9 +7,9 @@ use log::warn;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use super::saved::{self, address, Device, Hue, Saved, Strip};
-use super::standing::{of_hue, of_strip, HueFacts, Standing};
+use super::standing::{of_hue, of_strip, HueFacts, Standing, StripFacts};
 use super::wire::{LightBrand, LightHardware, LightRow, LightsSnapshot, HUE_LIGHT_ID};
-use crate::commands::hue::health::HueHealthMonitor;
+use crate::commands::hue::health::{HueBridgeVerdict, HueHealthMonitor, HueHealthSnapshot};
 use crate::commands::hue::state_store::{
     acquire_hue_runtime, HueRuntimeState, HueRuntimeStateStore,
 };
@@ -20,6 +20,7 @@ use crate::commands::lighting_mode::snapshot::{
 };
 use crate::commands::lighting_mode::LightingRuntimeState;
 use crate::commands::local_outputs::{LocalFacts, LocalOutputRegistry};
+use crate::commands::runtime_telemetry::{send_trouble, RuntimeTelemetryState, SendTrouble};
 use crate::commands::shell_state::ShellStateStore;
 
 /// At most four events a second.
@@ -42,11 +43,22 @@ const SAVED_KEYS: &[&str] = &[
     "hueOffBehavior",
 ];
 
+/// The saved keys that say which area Hue plays on and with what key. A pairing writes them again,
+/// changed or not.
+const HUE_KEYS: &[&str] = &[
+    "lastHueBridge",
+    "lastHueAreaId",
+    "hueAppKey",
+    "credentialStorageBackend",
+];
+
 /// What the lighting snapshot says about a light. A colour drag publishes ten of those a second.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct LightingFacts {
     starting_hue: bool,
-    left_out: Option<HueLeftOutReason>,
+    held_out: Option<HueLeftOutReason>,
+    /// With the request that failed for it.
+    not_started: Option<(u64, HueLeftOutReason)>,
     waiting: Option<BootHueRetryState>,
 }
 
@@ -56,13 +68,41 @@ impl LightingFacts {
         let not_started = snapshot
             .last_outcome
             .as_ref()
-            .and_then(|last| last.outcome.hue_not_started);
+            .and_then(|last| Some((last.request_id, last.outcome.hue_not_started?)));
         Self {
             starting_hue: snapshot.phase == LightingPhase::StartingHue,
-            left_out: snapshot.hue_held_out_reason.or(not_started),
+            held_out: snapshot.hue_held_out_reason,
+            not_started,
             waiting: snapshot.boot_hue_retry,
         }
     }
+
+    fn left_out(&self) -> Option<HueLeftOutReason> {
+        self.held_out.or(self.not_started.map(|(_, reason)| reason))
+    }
+
+    /// Hue was tried again since `before`, or something new is said against it.
+    fn has_news_of_hue(&self, before: &Self) -> bool {
+        fn is_new<T: PartialEq>(now: &Option<T>, before: &Option<T>) -> bool {
+            now.is_some() && now != before
+        }
+        self.starting_hue
+            || is_new(&self.held_out, &before.held_out)
+            || is_new(&self.not_started, &before.not_started)
+            || is_new(&self.waiting, &before.waiting)
+    }
+}
+
+/// The newest lighting snapshot that was delivered, and what became of what it says against Hue.
+#[derive(Default)]
+struct Lighting {
+    /// Publishers can deliver out of order.
+    revision: Option<u64>,
+    facts: LightingFacts,
+    /// `HueFacts::answered`.
+    hue_answered: bool,
+    /// The bridge is being asked, or was, since Hue was last tried.
+    hue_asked: bool,
 }
 
 #[derive(Default)]
@@ -82,7 +122,7 @@ struct Pace {
 pub struct LightsState {
     held: Mutex<Held>,
     pace: Mutex<Pace>,
-    lighting: Mutex<Option<LightingFacts>>,
+    lighting: Mutex<Lighting>,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -117,10 +157,47 @@ pub fn note_changed<R: Runtime>(app: &AppHandle<R>) {
 }
 
 /// `note_changed` for a write of the shell state.
-pub fn note_saved<'k, R: Runtime>(app: &AppHandle<R>, mut keys: impl Iterator<Item = &'k str>) {
-    if keys.any(|key| SAVED_KEYS.contains(&key)) {
+pub fn note_saved<'k, R: Runtime>(app: &AppHandle<R>, keys: impl Iterator<Item = &'k str>) {
+    let (mut listed, mut of_hue) = (false, false);
+    keys.for_each(|key| {
+        listed |= SAVED_KEYS.contains(&key);
+        of_hue |= HUE_KEYS.contains(&key);
+    });
+    if of_hue {
+        note_hue_answered(app);
+    } else if listed {
         note_changed(app);
     }
+}
+
+/// The user did something about whatever keeps Hue out: until it is tried again, nothing that is
+/// remembered against it counts.
+pub(super) fn note_hue_answered<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(state) = app.try_state::<LightsState>() {
+        locked(&state.lighting).hue_answered = true;
+    }
+    note_changed(app);
+}
+
+/// `note_changed` for the Hue health. A key that was refused is good again once the bridge takes it, but
+/// only an answer to a question asked since then says so. A stream can also come up with no mode, which
+/// no lighting snapshot tells of.
+pub fn note_hue_health<R: Runtime>(app: &AppHandle<R>, health: &HueHealthSnapshot) {
+    let bridge = &health.bridge;
+    if let Some(state) = app.try_state::<LightsState>() {
+        let mut lighting = locked(&state.lighting);
+        if health.stream.active {
+            lighting.hue_answered = false;
+        } else if bridge.probing {
+            lighting.hue_asked = true;
+        } else if std::mem::take(&mut lighting.hue_asked)
+            && bridge.verdict == Some(HueBridgeVerdict::Reachable)
+            && lighting.facts.left_out() == Some(HueLeftOutReason::Auth)
+        {
+            lighting.hue_answered = true;
+        }
+    }
+    note_changed(app);
 }
 
 /// `note_changed` for a lighting snapshot, where it says something new about a light.
@@ -128,11 +205,23 @@ pub fn note_lighting<R: Runtime>(app: &AppHandle<R>, snapshot: &LightingRuntimeS
     let Some(state) = app.try_state::<LightsState>() else {
         return;
     };
-    let facts = Some(LightingFacts::of(snapshot));
-    let before = std::mem::replace(&mut *locked(&state.lighting), facts.clone());
-    if before != facts {
-        note_changed(app);
+    let facts = LightingFacts::of(snapshot);
+    {
+        let mut lighting = locked(&state.lighting);
+        if lighting.revision >= Some(snapshot.revision) {
+            return;
+        }
+        let first = lighting.revision.replace(snapshot.revision).is_none();
+        if !first && lighting.facts == facts {
+            return;
+        }
+        if facts.has_news_of_hue(&lighting.facts) {
+            lighting.hue_answered = false;
+            lighting.hue_asked = false;
+        }
+        lighting.facts = facts;
     }
+    note_changed(app);
 }
 
 fn announce<R: Runtime>(app: &AppHandle<R>) {
@@ -201,29 +290,44 @@ fn rows<R: Runtime>(app: &AppHandle<R>) -> Vec<LightRow> {
         .try_state::<LocalOutputRegistry>()
         .map(|registry| registry.facts())
         .unwrap_or_default();
-    let hue = saved.hue.is_some().then(|| hue_facts(app, &local));
-    rows_of(&saved, &local, hue.as_ref())
+    let sends = app
+        .try_state::<RuntimeTelemetryState>()
+        .map(|telemetry| send_trouble(&telemetry.shared_snapshot()))
+        .unwrap_or_default();
+    let hue = saved.hue.is_some();
+    let hue = hue.then(|| hue_facts(app, &local, &sends));
+    rows_of(&saved, &local, &sends, hue.as_ref())
 }
 
 /// The rows, in the order the strips are saved and Hue last: a light never moves for its state.
 pub(super) fn rows_of(
     saved: &Saved,
     local: &LocalFacts,
+    sends: &SendTrouble,
     hue_facts: Option<&HueFacts>,
 ) -> Vec<LightRow> {
-    let strips = saved.strips.iter().map(|strip| strip_row(strip, local));
+    let strips = saved.strips.iter().enumerate().map(|(at, strip)| {
+        let mut before = saved.strips[..at].iter();
+        let facts = StripFacts {
+            local,
+            sends,
+            second_on_it: before.any(|other| other.device.is_same(&strip.device)),
+        };
+        strip_row(strip, &facts)
+    });
     let hue = saved.hue.as_ref().zip(hue_facts);
     strips
         .chain(hue.map(|(hue, facts)| hue_row(hue, of_hue(hue, facts))))
         .collect()
 }
 
-fn strip_row(strip: &Strip, facts: &LocalFacts) -> LightRow {
+fn strip_row(strip: &Strip, facts: &StripFacts) -> LightRow {
     let Standing {
         state,
         reason,
         detail,
     } = of_strip(strip, facts);
+    let facts = facts.local;
     let (brand, address, device_name, device_zones, firmware) = match &strip.device {
         Device::None | Device::Unknown(_) => (None, None, None, None, None),
         Device::Serial(port) => {
@@ -284,7 +388,7 @@ fn hue_row(hue: &Hue, standing: Standing) -> LightRow {
     }
 }
 
-fn hue_facts<R: Runtime>(app: &AppHandle<R>, local: &LocalFacts) -> HueFacts {
+fn hue_facts<R: Runtime>(app: &AppHandle<R>, local: &LocalFacts, sends: &SendTrouble) -> HueFacts {
     let lighting = app
         .try_state::<LightingRuntimeState>()
         .map(|state| LightingFacts::of(&state.snapshot.read()))
@@ -305,7 +409,11 @@ fn hue_facts<R: Runtime>(app: &AppHandle<R>, local: &LocalFacts) -> HueFacts {
         verdict: app
             .try_state::<HueHealthMonitor>()
             .and_then(|monitor| monitor.snapshot().bridge.verdict),
-        left_out: lighting.left_out,
+        left_out: lighting.left_out(),
         waiting: lighting.waiting,
+        answered: app
+            .try_state::<LightsState>()
+            .is_some_and(|state| locked(&state.lighting).hue_answered),
+        worker_stopped: sends.worker_stopped,
     }
 }

@@ -315,6 +315,8 @@ impl LightingIntent {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ConnectedBy {
     User,
+    /// The user's Try again on a strip that is saved.
+    Retry,
     /// The launch, or a port that was plugged back in.
     Itself,
 }

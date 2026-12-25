@@ -53,11 +53,13 @@ export const LIGHT_STATE = {
   /** Switched on, nothing is known against it, and no mode lights it now. */
   READY: "ready",
   OPENING: "opening",
+  /** A mode lights it. Of Solid nothing tells whether its colour still arrives. */
   LIT: "lit",
-  /** It answered and has stopped. LumaSync goes on trying. */
+  /** It answered and has stopped, or what a running mode sends does not arrive; `detail` has the code
+   *  of that. LumaSync goes on trying. */
   SILENT: "silent",
   UNPLUGGED: "unplugged",
-  /** Another app has it, until a press. */
+  /** Another app has it, until the user does something about it: Try again, a pairing, another area. */
   TAKEN: "taken",
   /** Nothing helps but the user; `reason` says what. */
   BLOCKED: "blocked",
@@ -88,7 +90,8 @@ export const LIGHT_REASON = {
   OTHER_APP: "otherApp",
   /** Its device is of a kind this build does not know. */
   NEWER_VERSION: "newerVersion",
-  /** LumaSync could not open it, or a mode asked it and it did not start; the log has it. */
+  /** LumaSync could not open it, a mode asked it and it did not start, or the mode that lit it broke; the
+   *  log has it. */
   FAULT: "fault",
 } as const;
 
@@ -117,8 +120,9 @@ export interface LightRow {
   on: boolean;
   state: LightState;
   reason: LightReason | null;
-  /** The port's or the device's own code, for the "Why" line and the log. */
-  detail: string | null;
+  /** The port's, the device's or the run's own code, for the "Why" line and the log. The one that is
+   *  named is a `fault` of its own: the mode that lit it broke, and Try again starts it anew. */
+  detail: "LIGHTING_WORKER_STOPPED" | (string & {}) | null;
   layout: LedCalibrationConfig | null;
   hardware: LightHardware;
   /** How many LEDs the device says it has, now or when it was last there. WLED alone says so. */
@@ -165,7 +169,7 @@ export const UPDATE_LIGHT_STATUS = {
 
 export const BLINK_LIGHT_STATUS = {
   BLINKED: "LIGHT_BLINKED",
-  /** It is not connected, or never took the picture. What ran before goes on. */
+  /** It is not connected, does not answer, or never took the picture. What ran before goes on. */
   NOT_REACHED: "LIGHT_NOT_REACHED",
   /** A test or a preview scene has the lights. */
   BUSY: "LIGHT_BUSY",

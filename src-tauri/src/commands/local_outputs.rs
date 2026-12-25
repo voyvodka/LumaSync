@@ -167,6 +167,8 @@ pub struct LocalFacts {
     pub wled: Option<WledSinkConfig>,
     pub wled_reachable: bool,
     pub wled_restore: Option<WledRestoreStatus>,
+    /// A WLED device was asked for or bound this session: the launch has had its look.
+    pub wled_asked: bool,
     pub run: LastRun,
 }
 
@@ -205,6 +207,7 @@ struct Inner {
     /// The launch's restore, until it is over. Under this lock with the binding itself, so a forget
     /// that lands while the device is being asked keeps it from being bound.
     wled_restore: Option<WledRestoreStatus>,
+    wled_asked: bool,
     ports: Option<BTreeMap<String, ListedPort>>,
     /// Listings in a row that a port of `ports` was missing from.
     port_misses: BTreeMap<String, u8>,
@@ -242,6 +245,7 @@ impl Default for LocalOutputRegistry {
                 wled_reachable: true,
                 wled_generation: 0,
                 wled_restore: None,
+                wled_asked: false,
                 ports: None,
                 port_misses: BTreeMap::new(),
                 connecting: BTreeSet::new(),
@@ -340,6 +344,7 @@ fn bind_wled(inner: &mut Inner, config: WledSinkConfig) -> LocalOutputsSnapshot 
     }
     inner.wled = Some(config);
     inner.wled_restore = None;
+    inner.wled_asked = true;
     // Answering until the probe says otherwise: both callers read `/json/info` just before
     // binding — the add row's discover and the launch's probe.
     inner.wled_reachable = true;
@@ -525,6 +530,7 @@ impl LocalOutputRegistry {
             wled: inner.wled,
             wled_reachable: inner.wled_reachable,
             wled_restore: inner.wled_restore.clone(),
+            wled_asked: inner.wled_asked,
             run: inner.run.clone(),
         }
     }
@@ -541,6 +547,7 @@ impl LocalOutputRegistry {
         if inner.wled.is_some() {
             return None;
         }
+        inner.wled_asked = true;
         inner.wled_restore = Some(WledRestoreStatus {
             ip: ip.to_string(),
             status: None,
@@ -601,6 +608,13 @@ impl LocalOutputRegistry {
         // Nothing talked to it: what the probe last said still stands.
         inner.wled_generation += 1;
         Some(inner.changed())
+    }
+
+    /// `output` is the bound WLED device, and it has stopped answering.
+    pub fn is_silent(&self, output: &UsbOutputPlan) -> bool {
+        let inner = self.lock();
+        let bound = inner.wled.map(UsbOutputPlan::Wled);
+        !inner.wled_reachable && bound.is_some_and(|bound| bound.is_same_output(output))
     }
 
     /// The bound WLED device to probe, with the binding it belongs to.

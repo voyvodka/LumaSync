@@ -7,25 +7,36 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Map, Value};
 use serialport::{SerialPortInfo, SerialPortType, UsbPortInfo};
 use tauri::async_runtime::block_on;
-use tauri::Manager;
+use tauri::{Listener, Manager};
 
 use super::change::{update_in, Refusal};
 use super::commands::{blink_light, forget_light, retry_light, retry_with, update_light};
-use super::list::{snapshot, LightsState};
+use super::list::{note_hue_health, snapshot, LightsState};
 use super::run_tests::{choose, rig_with, says, strip, two_strips, wait_until, SECOND};
 use super::tests::{answer, listed, wled_at};
 use super::wire::LightCommandResult;
-use crate::commands::device_connection::{SerialPortAccess, SerialPortIo, SettledPort};
+use crate::commands::device_connection::{
+    connect_serial_port, SerialPortAccess, SerialPortIo, SettledPort,
+};
 use crate::commands::device_handshake::SerialRoundTrip;
-use crate::commands::lighting_mode::outputs::SETTINGS_REFRESH_DEBOUNCE;
+use crate::commands::hue::health::{
+    HueBridgeHealth, HueBridgeVerdict, HueHealthSnapshot, HueStreamHealth,
+};
+use crate::commands::hue::state_store::{
+    acquire_hue_runtime, HueRuntimeOwner, HueRuntimeState, HueRuntimeStateStore,
+};
+use crate::commands::lighting_mode::outputs::{
+    apply_outputs_with, ApplyOutputsRequest, LightingOrigin, SETTINGS_REFRESH_DEBOUNCE,
+};
+use crate::commands::lighting_mode::snapshot::BootHueRetryState;
 use crate::commands::lighting_mode::{
-    calibration_for_tests, start_led_test_pattern, LightingModeKind, LightingRuntimeState, Rig,
-    TEST_PORT,
+    calibration_for_tests, start_led_test_pattern, LightingModeConfig, LightingModeKind,
+    LightingRuntimeState, Rig, TEST_PORT,
 };
 use crate::commands::local_outputs::{LocalOutputRegistry, NotStarted, UsbOutputPlan};
 use crate::commands::local_reconnect::LocalReconnect;
 use crate::commands::preview::SceneKind;
-use crate::commands::shell_state::ShellStateStore;
+use crate::commands::shell_state::{patch_shell_state, ShellStateStore};
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_discovery::WledDeviceInfo;
 
@@ -384,6 +395,27 @@ fn a_blink_that_cannot_be_seen_says_why_and_leaves_the_mode() {
     assert_eq!(blink(&rig, "desk"), "LIGHT_BUSY");
 }
 
+/// Its packets go out all the same, and nobody would see them.
+#[test]
+fn a_wled_device_that_does_not_answer_is_not_blinked() {
+    let (rig, _ports) = rig_with(json!([
+        strip("desk", TEST_PORT),
+        wled_strip("panel", "127.0.0.1"),
+    ]));
+    let registry = rig.app.state::<LocalOutputRegistry>();
+    registry.wled_bound(wled_at("127.0.0.1", 59));
+    let (ip, generation) = registry.wled_probe_target().unwrap();
+    registry.wled_reachability(ip, generation, false);
+    choose(&rig, LightingModeKind::Ambilight);
+    rig.log.clear();
+
+    assert_eq!(blink(&rig, "panel"), "LIGHT_NOT_REACHED");
+    assert_eq!(applies(&rig), 0, "the mode was stopped for nothing");
+
+    registry.wled_reachability(ip, generation, true);
+    assert_eq!(blink(&rig, "panel"), "LIGHT_BLINKED");
+}
+
 /// The user's word wins over a blink that is still going.
 #[test]
 fn a_choice_during_a_blink_ends_it_and_stays() {
@@ -430,6 +462,8 @@ fn a_blink_neither_paints_nor_stops_a_test_that_started_over_it() {
 struct Machine {
     refuses: Mutex<BTreeMap<String, serialport::ErrorKind>>,
     opened: Mutex<Vec<String>>,
+    /// Held by a test, no open gets past its settle.
+    settle: Mutex<()>,
 }
 
 struct Silent;
@@ -463,6 +497,7 @@ impl SerialPortIo for Machine {
 
     fn open_and_settle(&self, port: &str) -> serialport::Result<SettledPort> {
         self.opened.lock().unwrap().push(port.to_string());
+        drop(self.settle.lock());
         match self.refuses.lock().unwrap().get(port) {
             Some(kind) => Err(serialport::Error::new(*kind, "refused")),
             None => Ok(Box::new(Silent)),
@@ -628,6 +663,168 @@ fn hue_left_out_of_the_mode_is_started_again() {
     assert_eq!(rig.hue.starts_entered(), started, "no mode asked for it");
 }
 
+/// `state reason` of the Hue row.
+fn hue_says(rig: &Rig) -> String {
+    let snapshot = snapshot(&rig.handle());
+    let row = json!(snapshot.lights.last().unwrap());
+    let why = row["reason"].as_str().unwrap_or_default();
+    format!("{} {why}", row["state"].as_str().unwrap())
+        .trim_end()
+        .to_string()
+}
+
+/// Hue alone, chosen while another app has the area.
+fn hue_that_another_app_has() -> Rig {
+    let (rig, _ports) = rig_with(json!([]));
+    rig.seed(json!({ "lastOutputTargets": ["hue"] }));
+    in_use_once(&rig);
+    choose_hue(&rig);
+    assert_eq!(hue_says(&rig), "taken otherApp");
+    rig
+}
+
+fn in_use_once(rig: &Rig) {
+    rig.hue.script_start_with_details(
+        "CONFIG_NOT_READY_GATE_BLOCKED",
+        "not ready; readiness: HUE_STREAM_NOT_READY, HUE_STREAM_NOT_READY_ACTIVE_STREAMER",
+    );
+}
+
+fn choose_hue(rig: &Rig) {
+    let request = ApplyOutputsRequest {
+        mode: Some(LightingModeConfig {
+            kind: LightingModeKind::Ambilight,
+            ..LightingModeConfig::default()
+        }),
+        targets: Some(vec!["hue".to_string()]),
+        origin: LightingOrigin::User,
+    };
+    block_on(apply_outputs_with(&rig.handle(), request)).unwrap();
+}
+
+/// A write of the main window's, as the Hue page sends it.
+fn window_saves(rig: &Rig, keys: Value) {
+    let request = serde_json::from_value(json!({ "set": keys, "writerId": "main" })).unwrap();
+    block_on(patch_shell_state(rig.handle(), request)).unwrap();
+}
+
+#[test]
+fn what_kept_hue_out_is_forgotten_by_a_press_and_told_again_by_the_next_start() {
+    let rig = hue_that_another_app_has();
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+
+    assert_eq!(retry(&rig, "hue"), "LIGHT_RETRYING");
+    assert_eq!(hue_says(&rig), "ready");
+
+    in_use_once(&rig);
+    choose_hue(&rig);
+    assert_eq!(hue_says(&rig), "taken otherApp");
+}
+
+/// Pairing again writes the same bridge and the same place of the key.
+#[test]
+fn what_kept_hue_out_is_forgotten_by_a_pairing_and_by_a_choice_of_the_area() {
+    for keys in [
+        json!({ "lastHueBridge": { "ip": "192.168.1.50", "id": "abc" }, "hueAppKey": "app-key" }),
+        json!({ "lastHueAreaId": "area-2" }),
+    ] {
+        let rig = hue_that_another_app_has();
+        window_saves(&rig, json!({ "hueOffBehavior": "restore" }));
+        assert_eq!(hue_says(&rig), "taken otherApp");
+        window_saves(&rig, keys);
+        assert_eq!(hue_says(&rig), "ready");
+    }
+}
+
+fn hue_health(probing: bool, verdict: HueBridgeVerdict, streams: bool) -> HueHealthSnapshot {
+    HueHealthSnapshot {
+        revision: 1,
+        configured: true,
+        bridge: HueBridgeHealth {
+            verdict: Some(verdict),
+            probing,
+            gave_up: false,
+        },
+        area: None,
+        stream: HueStreamHealth {
+            active: streams,
+            status: HueRuntimeOwner::default().last_status,
+        },
+    }
+}
+
+/// The verdict that was there when the start was refused can be older than the refusal.
+#[test]
+fn a_refused_key_is_good_again_once_the_bridge_is_asked_and_takes_it() {
+    let (rig, _ports) = rig_with(json!([]));
+    rig.hue.script_starts(&["AUTH_INVALID_CREDENTIALS"]);
+    choose_hue(&rig);
+    let bridge = |probing: bool, verdict: HueBridgeVerdict| {
+        note_hue_health(&rig.handle(), &hue_health(probing, verdict, false));
+        hue_says(&rig)
+    };
+    let refused = "blocked needsPairing";
+    assert_eq!(bridge(false, HueBridgeVerdict::Reachable), refused);
+    assert_eq!(bridge(true, HueBridgeVerdict::Reachable), refused);
+    assert_eq!(bridge(false, HueBridgeVerdict::CredentialRejected), refused);
+    assert_eq!(bridge(true, HueBridgeVerdict::CredentialRejected), refused);
+    assert_eq!(bridge(false, HueBridgeVerdict::Reachable), "ready");
+
+    // What another app has is not given back by an answer.
+    in_use_once(&rig);
+    choose_hue(&rig);
+    bridge(true, HueBridgeVerdict::Reachable);
+    assert_eq!(bridge(false, HueBridgeVerdict::Reachable), "taken otherApp");
+}
+
+#[test]
+fn an_area_chosen_after_a_start_without_one_is_no_fault() {
+    let (rig, _ports) = rig_with(json!([]));
+    rig.seed(json!({ "lastHueAreaId": null }));
+    choose_hue(&rig);
+    assert_eq!(hue_says(&rig), "blocked noLights");
+    window_saves(&rig, json!({ "lastHueAreaId": "area-1" }));
+    assert_eq!(hue_says(&rig), "ready");
+}
+
+#[test]
+fn a_press_ends_what_the_launch_and_an_ended_stream_left_against_hue() {
+    let (rig, _ports) = rig_with(json!([]));
+    rig.seed(json!({ "lastOutputTargets": ["hue"] }));
+    let gave_up = |state: Option<BootHueRetryState>| {
+        rig.state()
+            .snapshot
+            .publish(&rig.handle(), |snapshot| snapshot.boot_hue_retry = state);
+    };
+    gave_up(Some(BootHueRetryState::GaveUp));
+    assert_eq!(hue_says(&rig), "blocked held");
+    assert_eq!(retry(&rig, "hue"), "LIGHT_RETRYING");
+    assert_eq!(hue_says(&rig), "ready");
+
+    gave_up(Some(BootHueRetryState::Waiting));
+    assert_eq!(hue_says(&rig), "opening held");
+    gave_up(Some(BootHueRetryState::GaveUp));
+    assert_eq!(hue_says(&rig), "blocked held", "it is news again");
+    gave_up(None);
+
+    {
+        let store = rig.app.state::<HueRuntimeStateStore>();
+        let mut owner = acquire_hue_runtime(&store.runtime);
+        owner.state = HueRuntimeState::Failed;
+        owner.last_status.code = "HUE_AREA_TAKEN_OVER".to_string();
+    }
+    assert_eq!(hue_says(&rig), "taken otherApp");
+    assert_eq!(retry(&rig, "hue"), "LIGHT_RETRYING");
+    assert_eq!(hue_says(&rig), "ready");
+
+    // A stream that came up since, with no mode, and was taken over too.
+    note_hue_health(
+        &rig.handle(),
+        &hue_health(false, HueBridgeVerdict::Reachable, true),
+    );
+    assert_eq!(hue_says(&rig), "taken otherApp");
+}
+
 // ---------------------------------------------------------------------------
 // Forget
 // ---------------------------------------------------------------------------
@@ -655,6 +852,64 @@ fn a_forgotten_strip_is_let_go_of_and_the_other_goes_on() {
     assert_eq!(rig.saved("ledStrips").unwrap(), json!([]));
     assert_eq!(rig.running().kind, LightingModeKind::Off);
     assert_eq!(forget(&rig, "shelf"), "LIGHT_NOT_FOUND");
+}
+
+#[test]
+fn a_strip_forgotten_while_it_is_being_opened_does_not_come_back() {
+    for by_the_page in [false, true] {
+        let (rig, ports) = two_strips();
+        let machine = on_a_machine(&rig);
+        let registry = rig.app.state::<LocalOutputRegistry>();
+        registry.serial_disconnected(SECOND);
+        choose(&rig, LightingModeKind::Ambilight);
+
+        let settling = machine.settle.lock().unwrap();
+        if by_the_page {
+            let handle = rig.handle();
+            tauri::async_runtime::spawn(async move {
+                connect_serial_port(handle, SECOND.to_string(), None).await
+            });
+        } else {
+            assert_eq!(retry(&rig, "shelf"), "LIGHT_RETRYING");
+        }
+        wait_until("the open began", || {
+            !machine.opened.lock().unwrap().is_empty()
+        });
+        assert_eq!(forget(&rig, "shelf"), "LIGHT_FORGOTTEN");
+        drop(settling);
+        wait_until("the open ended", || registry.facts().connecting.is_empty());
+        std::thread::sleep(Duration::from_millis(200));
+
+        assert_eq!(registry.connected_serial_ports(), [TEST_PORT]);
+        assert!(ports.taken(SECOND).is_empty(), "a forgotten strip was lit");
+        assert_eq!(says(&rig), ["desk: lit"]);
+    }
+}
+
+/// The forget looked for something to let go of just before the port was recorded as connected.
+#[test]
+fn a_strip_forgotten_as_its_port_is_recorded_does_not_come_back() {
+    let (rig, ports) = two_strips();
+    on_a_machine(&rig);
+    let registry = rig.app.state::<LocalOutputRegistry>();
+    registry.serial_disconnected(SECOND);
+    choose(&rig, LightingModeKind::Ambilight);
+    let handle = rig.handle();
+    let recorded = crate::events::DEVICE_LOCAL_OUTPUTS_CHANGED_EVENT;
+    rig.app.listen_any(recorded, move |_| {
+        let left = json!({ "ledStrips": [strip("desk", TEST_PORT)] });
+        let store = handle.state::<ShellStateStore>();
+        let left = left.as_object().cloned().unwrap();
+        store.patch(left, Vec::new(), None, |_, _| {}).unwrap();
+    });
+
+    assert_eq!(retry(&rig, "shelf"), "LIGHT_RETRYING");
+    wait_until("it was recorded", || says(&rig).len() == 1);
+    wait_until("it was not let go of", || {
+        registry.connected_serial_ports() == [TEST_PORT]
+    });
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(ports.taken(SECOND).is_empty(), "a forgotten strip was lit");
 }
 
 /// A setting with no strip named has to find one.
@@ -689,6 +944,39 @@ fn a_forgotten_wled_device_is_unbound_and_a_launch_that_asks_for_it_is_called_of
     registry.wled_restore_started("192.168.1.60");
     assert_eq!(forget(&rig, "panel"), "LIGHT_FORGOTTEN");
     assert!(!registry.wled_restore_wanted("192.168.1.60"));
+}
+
+/// The launch asked for the first one and that is over: nobody is opening the other.
+#[test]
+fn a_wled_device_left_behind_by_a_forget_waits_for_a_press() {
+    let (rig, _ports) = rig_with(json!([
+        wled_strip("panel", "192.168.1.60"),
+        wled_strip("other", "192.168.1.61"),
+    ]));
+    on_a_machine(&rig);
+    let registry = rig.app.state::<LocalOutputRegistry>();
+    assert_eq!(says(&rig)[0], "panel: opening", "the launch asks yet");
+    registry.wled_bound(wled_at("192.168.1.60", 59));
+    assert_eq!(forget(&rig, "panel"), "LIGHT_FORGOTTEN");
+    assert_eq!(says(&rig), ["other: off"]);
+
+    let answers: Answers = Arc::new(Mutex::new(vec![true]));
+    assert_eq!(retry_wled_strip(&rig, "other", &answers), "LIGHT_RETRYING");
+    wait_until("it is bound", || says(&rig) == ["other: ready"]);
+}
+
+#[test]
+fn a_wled_device_left_behind_by_one_the_launch_gave_up_waits_for_a_press() {
+    let (rig, _ports) = rig_with(json!([
+        wled_strip("panel", "192.168.1.60"),
+        wled_strip("other", "192.168.1.61"),
+    ]));
+    let registry = rig.app.state::<LocalOutputRegistry>();
+    registry.wled_restore_started("192.168.1.60");
+    let refused = CommandStatus::new("WLED_BRIDGE_UNREACHABLE", "nobody there", None);
+    registry.wled_restore_failed("192.168.1.60", refused);
+    assert_eq!(forget(&rig, "panel"), "LIGHT_FORGOTTEN");
+    assert_eq!(says(&rig), ["other: off"]);
 }
 
 #[test]

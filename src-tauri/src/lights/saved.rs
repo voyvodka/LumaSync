@@ -27,6 +27,18 @@ pub(super) enum Device {
     },
 }
 
+impl Device {
+    /// By its address: the LED count of a WLED device is not what it is.
+    pub(super) fn is_same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Wled { ip: one, .. }, Self::Wled { ip: other, .. }) => {
+                one == other || address(one).is_some_and(|one| Some(one) == address(other))
+            }
+            _ => self == other,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Strip {
     pub id: String,
