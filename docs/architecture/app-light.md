@@ -1,0 +1,104 @@
+# The light of an app
+
+The user lists a game or a player and gives it a light. The light starts by itself when that app comes to
+the front and ends when the app closes. This note is about knowing the app and deciding; what is done to
+the lights belongs to [`lighting-transaction.md`](lighting-transaction.md).
+
+Implementation in `src-tauri/src/app_light/`: `saved.rs` reads the list, `key.rs` is what an app is known
+by, `rule.rs` decides, `watch.rs` runs it, and `windows.rs`, `macos.rs` and `x11.rs` tell what is on the
+desktop. The shapes are in `src/shared/contracts/appLight.ts`. **Nothing starts it yet:** the lighting does
+not implement `watch::Lights`, and no window has a command for the list.
+
+## Decisions
+
+**It starts after two seconds in front and ends only when the app closes** (`IN_FRONT_FOR`). Two seconds
+keep a splash screen or a pass through Alt+Tab from doing anything. Closed means that the last window is
+gone: another app in front, a second display or minimising ends nothing, and an app that goes to the tray
+has no window left and counts as closed. Forums about lights and mice that follow an app are full of the
+profile that drops on Alt+Tab.
+
+**A gap under a second is not a close** (`GONE_FOR`). A game that changes its display mode makes its window
+anew, and some start themselves again. So the end comes one to two seconds after the last window went.
+
+**A choice by hand wins and stays, also after the app closes.** Every listed app open at that moment is
+quiet until it is closed and opened again. All of them, or pressing Off in a game and then touching a
+listed player on the second display would light the room again.
+
+**The first of two listed apps keeps the light until it closes.** If another listed app is in front then,
+its light follows without the light from before in between, and that stays the one from before the first.
+
+**The lights belong to others first.** Nothing is decided before the launch has put its own light on,
+while the user is away, or during a test, a preview, LED Setup or an edit of a scene (`Hold`); what
+happened meanwhile is decided afterwards, after a return two seconds later (`SETTLES_IN`).
+
+**A light that did not start is not asked for again and again.** What ran before runs on, and the next try
+is when the app comes to the front anew, after a return, after a hold, or after a change of the list. A
+light that ends by itself, as when its strip is unplugged, makes its app quiet and gives nothing back.
+
+**Other apps in full screen are one more row**, off until it gets a light, in the same rule. Its end is
+leaving full screen, and minimising is that too. A listed app never counts as another one, not even when
+its own light is gone.
+
+**An answer can be late, so it says when it was made** (`Turn`). The rule and the user are on different
+threads, and a start that was decided just before a choice by hand could take its turn at the lights after
+it. `hand_choice` counts before it tells the rule, and `Turn::is_overtaken` compares.
+
+## How an app is known
+
+By the first of these that is there, and two apps are the same only where it is the same kind of key:
+
+1. The id its window carries (`System.AppUserModel.ID`). It tells apart what one program shows: a Store
+   app in the shared `ApplicationFrameWindow`, a web app of the browser.
+2. The package its process came in.
+3. The file's name with its folder. A whole path breaks when a library moves, a bare name fits a launcher
+   and its game. A folder that is only a version is stepped over, since some updates install beside the
+   old one.
+
+A program that runs others' apps (`javaw.exe`, the Store frame) with none of the first two is not offered
+in the list and starts nothing. macOS goes by the bundle id and X11 by the window class.
+
+## What runs, and when
+
+| | What runs |
+|---|---|
+| Nothing listed | nothing: no thread, no hook |
+| Listed, no light on | a hook that hears another window come to the front, and one more look for an app that names itself late |
+| A light on, or an app quiet | a look at that app's window every second, since nobody tells that a window closed |
+| The full-screen row has a light | a look at the front window every second, since going into full screen is no change of the app in front |
+| Away | no look |
+
+Measured on Windows 11 with a debug build and a handful of windows open: a look at the known window takes
+2 to 3 µs, the window in front 0.1 ms, every open window 0.7 ms (only once the known one is gone, or on a
+choice by hand). The list with its names takes 30 ms, nearly all of it asking the Start menu for names, so
+it stays off the main thread.
+
+## Private
+
+No title of a window is read. A process is opened with the right to read its name and nothing more
+(`PROCESS_QUERY_LIMITED_INFORMATION`), and no code enters another program: the hooks are out of context.
+What names an app is a `Private`, which prints as nothing, so a log line cannot name one by accident; people
+attach the log to bug reports. An entry that cannot be read is counted in the log, never quoted.
+
+## Gotchas
+
+- **`IsWindowVisible` is true for windows nobody sees.** Windows keeps the frame of a closed Store app,
+  cloaked. A window on another virtual desktop is cloaked the same way and is open, so a cloaked frame is
+  asked for its virtual desktop.
+- **Leave the hook on for LumaSync's own windows.** They are nobody in front, and the two seconds of an app
+  behind them must not go on.
+- **`LightingModeKind` reads an unknown kind as Off.** Here that would put the lights out for a newer build's
+  entry, so `read_light` names the kinds itself.
+- **A scene must be in the saved list.** The seeded scenes exist only in TypeScript until the first edit, so
+  a window that offers them saves `scenes` in the same write as `appRules`.
+
+## Tested, and not
+
+The window tests open windows of their own in a second process and take the front for some seconds, so they
+are ignored and run by hand: `cargo test --lib app_light::windows -- --ignored --test-threads=1`. A listener
+without administrator rights heard and named a window of an elevated program.
+
+Not tried: a real game or an anti-cheat, a Store app closing or on another virtual desktop. macOS and X11
+were compiled for their targets and never run. On a Mac, look first at whether the window list gives owner and
+bounds without the Screen Recording permission, and at apps that keep a closed window: they count as open
+until they quit, which holds the light too long rather than ending it early. Wayland tells no program which
+app is in front, so `OpenAppList.supported` is false there.

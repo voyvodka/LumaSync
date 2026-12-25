@@ -31,7 +31,7 @@ pub fn start(lights: Arc<dyn watch::Lights>) -> watch::AppLights {
     watch::AppLights::new(lights, Box::new(|| Box::new(system::SystemDesktop::new())))
 }
 
-/// The apps with a window open now, for the list a new entry is picked from. Takes milliseconds, so
+/// The apps with a window open now, for the list a new entry is picked from. Takes tens of milliseconds, so
 /// off the main thread.
 pub fn open_apps() -> desktop::OpenAppList {
     system::open_apps()
