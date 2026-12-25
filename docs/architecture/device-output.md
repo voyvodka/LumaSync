@@ -214,7 +214,7 @@ the registry holds the port connected, a failed attempt on another port leaves t
 connected, and an unplug or a replacement reaches every mount without them telling each other. A
 `DISCONNECTED` entry reads as information ("Disconnected — LumaSync no longer sends to this strip"),
 not as a failure. What a leave or a connect means for the outputs is Rust's to decide: the window
-only adds `usb` for the user's own connect, and shows the reason the lighting snapshot carries.
+only switches on the light the user connected, and shows the reason the lighting snapshot carries.
 **One kind at a time.** Cables run beside each other. A WLED device runs beside none of them: the registry holds one
 device, and a run beside it was never made. So a light that is switched on by its id switches the other kind off
 (`one_kind_at_a_time` in `lights/switch.rs`, the one function that says so; it goes when the two can run together).
