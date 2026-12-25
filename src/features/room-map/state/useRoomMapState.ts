@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { hueAreaMoves } from "@/features/hue/hueAreaMoves";
 import { shellStore } from "@/features/persistence/shellStore";
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
@@ -8,8 +9,9 @@ import { FIRST_ROOM_ID } from "@/shared/contracts/roomLayouts";
 import { parseCommandError } from "@/shared/contracts/status";
 import type { SavedStrip } from "@/features/strips/model/placementStrip";
 import { stripsOf } from "@/features/strips/model/stripSelectors";
-import { type HueAreaRead, lightReader, readLightsInRooms } from "../model/hueLightNumbers";
+import { type HueAreaRead, lightReader, type NumberedLights, readLightsInRooms } from "../model/hueLightNumbers";
 import { imageLabel } from "../model/imageLabel";
+import { underArea } from "../model/movedArea";
 import { normalizeRoomLayouts, type RoomLayoutsWrite, writeIntoRoom } from "../model/roomLayouts";
 import { mergeEditorSave } from "../model/roomMapMerge";
 import { cubeZones } from "../model/zoneCube";
@@ -415,6 +417,30 @@ export function useRoomMapState(): UseRoomMapStateReturn {
     };
   }, []);
 
+  /** The open room as the file has its lights by now, with what it was last known to hold. */
+  const showLights = useCallback(
+    (reader: (room: RoomMapConfig) => NumberedLights<RoomMapConfig>) => {
+      const open = openRoomRef.current;
+      const base = writtenRef.current.get(open);
+      if (base) writtenRef.current.set(open, reader(base).room);
+      const unsaved = unsavedRef.current;
+      if (unsaved?.base) unsavedRef.current = { ...unsaved, base: reader(unsaved.base).room };
+      dispatch({ type: "readLights", read: reader, resave: takePending() !== null });
+    },
+    [takePending],
+  );
+
+  // Rust has moved the file already; the next save from here would write the old id back.
+  useEffect(
+    () =>
+      hueAreaMoves.subscribe(({ from, to }) =>
+        enqueue(async () => {
+          if (readRef.current && isOnScreen(openRoomRef.current)) showLights((room) => underArea(room, from, to));
+        }),
+      ),
+    [showLights, isOnScreen],
+  );
+
   const takeLights = useCallback(
     (read: HueAreaRead) =>
       new Promise<boolean>((resolve) => {
@@ -423,13 +449,7 @@ export function useRoomMapState(): UseRoomMapStateReturn {
           else run();
         };
         const show = () => {
-          const reader = lightReader(read);
-          const open = openRoomRef.current;
-          const base = writtenRef.current.get(open);
-          if (base) writtenRef.current.set(open, reader(base).room);
-          const unsaved = unsavedRef.current;
-          if (unsaved?.base) unsavedRef.current = { ...unsaved, base: reader(unsaved.base).room };
-          dispatch({ type: "readLights", read: reader, resave: takePending() !== null });
+          showLights(lightReader(read));
           resolve(true);
         };
         const take = async () => {
@@ -451,7 +471,7 @@ export function useRoomMapState(): UseRoomMapStateReturn {
         };
         onceLetGo(() => enqueue(take));
       }),
-    [failedToSave, takePending],
+    [failedToSave, showLights],
   );
 
   // From the press until the room is open or the write has failed, so a second one cannot start

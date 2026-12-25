@@ -172,6 +172,13 @@ mod picture_press_tests;
 mod picture_life_tests;
 
 #[cfg(test)]
+mod app_light_adjust_tests;
+#[cfg(test)]
+mod app_light_life_tests;
+#[cfg(test)]
+mod app_light_tests;
+
+#[cfg(test)]
 mod led_test_pattern_tests;
 
 #[cfg(test)]
@@ -187,7 +194,19 @@ mod bench;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
-pub(crate) use picture_press_tests::{given_back, play, previewing, start};
+pub(crate) use app_light_life_tests::{
+    closes as app_closes, solid as colour, starts as app_starts, with_the_rule, YOURS,
+};
+#[cfg(test)]
+pub(crate) use gone_output_tests::{
+    away_changes, choose, light_a_test, open_hue_for_a_test, unplug, wait_until,
+};
+#[cfg(test)]
+pub(crate) use picture_life_tests::{facts, last_packet};
+#[cfg(test)]
+pub(crate) use picture_press_tests::{
+    given_back, play, previewing, start, strip_is_dark, with_preview,
+};
 #[cfg(test)]
 pub(crate) use test_support::{
     calibration as calibration_for_tests, EventLog, FakeHue, Rig, RigSetup, Watchdog,

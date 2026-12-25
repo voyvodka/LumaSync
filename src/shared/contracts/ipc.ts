@@ -20,6 +20,7 @@
  * table would make every window look like it invokes every command.
  */
 
+import type { APP_LIGHT_COMMANDS, AppLightsSnapshot, OpenAppList } from "./appLight";
 import type {
   CAPTURE_COMMANDS,
   ScreenCapturePermissionResult,
@@ -68,6 +69,18 @@ import type {
   HueValidateCredentialsResponse,
   HueVerifyBridgeIpResponse,
 } from "./hue";
+import type {
+  AllowHueAreaStatusCode,
+  CreateHueAreaStatusCode,
+  DeleteHueAreaStatusCode,
+  HUE_AREA_COMMANDS,
+  HueAreaChange,
+  HueAreaChangeResult,
+  HueAreaDraft,
+  HueAreaReadResult,
+  SaveHueAreaStatusCode,
+  UndoHueAreaStatusCode,
+} from "./hueAreas";
 import type { HUE_HEALTH_COMMANDS, HueHealthSnapshot, HueHealthWatch } from "./hueHealth";
 import type {
   ApplyOutputsRequest,
@@ -202,6 +215,24 @@ export interface CommandMap {
     HueIdentifyStatus
   >;
 
+  // --- hue: areas ---------------------------------------------------------
+  /** Without an area: what a new one can be made of. */
+  read_hue_area: Command<{ bridgeIp: string; username: string; areaId: string | null }, HueAreaReadResult>;
+  create_hue_area: Command<
+    { bridgeIp: string; username: string; draft: HueAreaDraft; seenAreaIds: string[] },
+    HueAreaChangeResult<CreateHueAreaStatusCode>
+  >;
+  save_hue_area: Command<
+    HueAreaArgs & { revision: string; change: HueAreaChange },
+    HueAreaChangeResult<SaveHueAreaStatusCode>
+  >;
+  delete_hue_area: Command<HueAreaArgs & { revision: string }, HueAreaChangeResult<DeleteHueAreaStatusCode>>;
+  undo_hue_area_change: Command<
+    { bridgeIp: string; username: string; undoId: number },
+    HueAreaChangeResult<UndoHueAreaStatusCode>
+  >;
+  allow_hue_area_change: Command<{ areaId: string }, CommandStatusOf<AllowHueAreaStatusCode>>;
+
   // --- hue: runtime -------------------------------------------------------
   get_hue_stream_status: NoArgs<HueRuntimeCommandResult>;
   /** Flat args — `save_load.rs` takes four positional params, not an envelope. */
@@ -234,6 +265,11 @@ export interface CommandMap {
   blink_light: Command<{ id: LightId }, LightCommandResult<BlinkLightStatusCode>>;
   retry_light: Command<{ id: LightId }, LightCommandResult<RetryLightStatusCode>>;
   forget_light: Command<{ id: LightId }, LightCommandResult<ForgetLightStatusCode>>;
+
+  // --- the light of an app ------------------------------------------------
+  hold_app_lights: Command<{ held: boolean }, null>;
+  list_open_apps: NoArgs<OpenAppList>;
+  get_app_lights: NoArgs<AppLightsSnapshot>;
 
   // --- platform -----------------------------------------------------------
   show_notification: Command<{ payload: NotificationPayload }, NotificationResult>;
@@ -300,11 +336,13 @@ type ValuesOf<T> = T[keyof T];
 
 /** Every command name the `*_COMMANDS` maps declare. */
 export type ContractCommandName =
+  | ValuesOf<typeof APP_LIGHT_COMMANDS>
   | ValuesOf<typeof CAPTURE_COMMANDS>
   | ValuesOf<typeof DEVICE_COMMANDS>
   | ValuesOf<typeof DISPLAY_COMMANDS>
   | ValuesOf<typeof DISPLAY_OVERLAY_COMMANDS>
   | ValuesOf<typeof HUE_COMMANDS>
+  | ValuesOf<typeof HUE_AREA_COMMANDS>
   | ValuesOf<typeof HUE_DEBUG_COMMANDS>
   | ValuesOf<typeof HUE_HEALTH_COMMANDS>
   | ValuesOf<typeof LIGHTING_RUNTIME_COMMANDS>

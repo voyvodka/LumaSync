@@ -1,0 +1,78 @@
+@layer components {
+  /* Beside the light rather than after the name: it is there while the pointer or the focus is on the
+     row, and its place is kept, so nothing moves under either. */
+  .remove {
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--lm-ink-faint);
+    opacity: 0;
+    transition: opacity var(--lm-dur-quick), color var(--lm-dur-quick), background var(--lm-dur-quick);
+  }
+  .app:hover .remove,
+  .app:focus-within .remove { opacity: 1; }
+  .remove:hover { color: var(--lm-ink); background: var(--lm-panel); }
+  .remove:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
+
+  /* One width for every row, so the boxes stand in a column whatever the light is called. */
+  .light { flex-shrink: 0; width: 184px; }
+  .choice { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .choice[data-none] { color: var(--lm-ink-dim); }
+  .choiceName { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The row beside the box says it already. */
+  .light .choiceNote { display: none; }
+  .choiceNote { flex-shrink: 0; font-size: 11.5px; color: var(--lm-ink-faint); }
+  .unset { color: var(--lm-amber); }
+  .swatch, .icon { flex-shrink: 0; width: 18px; height: 18px; }
+  .swatch { border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 10%); }
+  .icon { display: grid; place-items: center; color: var(--lm-ink-dim); }
+  .icon svg { width: 16px; height: 16px; }
+
+  .empty { margin: 0; padding: 10px 0 2px; font-size: 12.5px; color: var(--lm-ink-dim); }
+  .addLine {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 8px;
+    padding: 10px 0;
+  }
+  /* Its place is kept until the system has said that it can: on most it does at once. */
+  .addLine[data-waiting] > button:first-child { visibility: hidden; }
+  .add svg { width: 14px; height: 14px; }
+  .openName { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nothing { margin: 0; padding: 4px 6px; font-size: 12.5px; color: var(--lm-ink-dim); }
+  .unsupported { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--lm-ink-dim); }
+  /* On a line of its own under the button and the undo. */
+  .failed { flex-basis: 100%; order: 1; }
+
+  /* What was just taken out, and the way back, on the line of what adds. */
+  .undo {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    min-width: 0;
+  }
+  .undo:not(:empty) { animation: undo-in var(--lm-dur-base) var(--lm-ease-out); }
+  @keyframes undo-in { from { opacity: 0; transform: translateY(4px); } }
+  .undoText { min-width: 0; overflow: hidden; font-size: 12.5px; color: var(--lm-ink-dim); white-space: nowrap; text-overflow: ellipsis; }
+
+  .others { border-top: 1px solid var(--lm-line); }
+
+  /* Touch has no hover: the button stays. */
+  @media (hover: none) { .remove { opacity: 1; } }
+
+  :global(:root[data-reduced-motion]) .remove { transition: none; }
+  :global(:root[data-reduced-motion]) .undo:not(:empty) { animation: none; }
+
+  @media (forced-colors: active) {
+    .remove { opacity: 1; }
+    .remove:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+    .swatch { forced-color-adjust: none; }
+    .icon, .unset, .undoText, .empty, .unsupported { color: CanvasText; }
+  }
+}

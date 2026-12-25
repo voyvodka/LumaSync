@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { createRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -120,5 +120,35 @@ describe("PickerList", () => {
       </>,
     );
     expect(screen.getByRole("option", { name: "Top-right" })).toHaveFocus();
+  });
+
+  it("ends in a row of its own where one is given: the arrows reach it, and it is none of the items", () => {
+    const onPick = vi.fn<(i: number) => void>();
+    const onNew = vi.fn<() => void>();
+    const anchor = createRef<HTMLButtonElement>();
+    render(
+      <>
+        <button ref={anchor} type="button">anchor</button>
+        <PickerList
+          open
+          onClose={() => {}}
+          anchorRef={anchor}
+          id="list"
+          label="areas"
+          items={["TV"]}
+          itemKey={(s) => s}
+          renderItem={(s) => s}
+          selectedIndex={0}
+          onPick={onPick}
+          last={{ label: "New area", onPick: onNew }}
+        />
+      </>,
+    );
+    fireEvent.keyDown(screen.getByRole("option", { name: "TV" }), { key: "ArrowDown" });
+    const last = screen.getByRole("option", { name: "New area" });
+    expect(last).toHaveFocus();
+    fireEvent.click(last);
+    expect(onNew).toHaveBeenCalledOnce();
+    expect(onPick).not.toHaveBeenCalled();
   });
 });

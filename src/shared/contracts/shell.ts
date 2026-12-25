@@ -1,3 +1,4 @@
+import type { AppLight, StoredAppRule } from "./appLight";
 import type { ColorCorrectionConfig } from "./device";
 import type { EffectId } from "./effects";
 import type { DisplayId, SavedDisplay } from "./display";
@@ -248,7 +249,8 @@ export const SECTION_ORDER: SectionId[] = [
 export const SHELL_STATE_SCHEMA_VERSION = 13 as const;
 
 /**
- * The level of the scene the saved mode was playing at, for the next launch. An older build carries
+ * The level of the last scene that lit, for the next launch, and for turning the light on again once it was
+ * switched off. An older build carries
  * the key along while it changes the mode around it, so it holds the look it belongs to: Rust drops it
  * where `lightingMode` has another by now. Rust handoff: `SavedSceneLevel` in `shell_state.rs`.
  */
@@ -261,7 +263,8 @@ export interface SavedSceneLevel {
 
 /** `ShellState.lightingMode`. Written by Rust alone. */
 export interface SavedLightingMode extends LightingModeConfig {
-  /** Present while a scene with a level of its own runs. Additive, no schema bump. */
+  /** Present while a scene with a level of its own runs, and once it was switched off. Additive, no
+   *  schema bump. */
   sceneLevel?: SavedSceneLevel;
 }
 
@@ -319,12 +322,22 @@ export interface ShellState {
    */
   lightingMode?: SavedLightingMode;
   /**
-   * The user's scenes, in the order shown. Rust carries it without reading: what the tray plays is
-   * handed to it ready (`TrayScene`). Kept out
+   * The user's scenes, in the order shown. Rust reads the ids alone, for `appRules`: what the tray
+   * plays is handed to it ready (`TrayScene`). Kept out
    * of `DEFAULT_SHELL_STATE` — absent reads as the seeded list, `[]` as every scene deleted.
    * Additive, no schema bump.
    */
   scenes?: StoredScene[];
+  /**
+   * The apps the user gave a light, in the order they were added. Written by the window, read by Rust.
+   * Kept out of `DEFAULT_SHELL_STATE`: absent reads as none. Additive, no schema bump.
+   */
+  appRules?: StoredAppRule[];
+  /**
+   * The light of any other app in full screen. Absent, as at first, such an app changes nothing.
+   * Additive, no schema bump.
+   */
+  fullScreenRule?: AppLight;
   /**
    * The rooms besides the one the lights follow, which stays `roomMap`. Frontend-owned; Rust reads it
    * only for the image paths its startup prune keeps. Kept out of `DEFAULT_SHELL_STATE`: absent reads
@@ -358,6 +371,12 @@ export interface ShellState {
    * Last selected Hue entertainment area.
    */
   lastHueAreaId?: string;
+  /**
+   * The entertainment areas this computer may change: those made here, and each one the user said yes
+   * to. The bridge does not say who made an area. Written by Rust alone (`commands/hue/areas/`), and
+   * gone with the bridge when it is forgotten. Absent ⇒ none, so every area is asked about once.
+   */
+  hueChangeableAreas?: string[];
   /**
    * What was last written to the bridge, per entertainment area. Compared
    * against the local placements to say whether the bridge's copy is behind.

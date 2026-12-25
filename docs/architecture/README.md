@@ -25,6 +25,7 @@ in an area needs both.
 | Changing when an output is sent to, the capture rate, or the measured delay | [`output-timing.md`](output-timing.md) |
 | Changing how a mode choice reaches the outputs — order, Hue start/stop, retunes, the runtime snapshot | [`lighting-transaction.md`](lighting-transaction.md) |
 | Adding or changing a Tauri command, a status code, persisted state, or an i18n key | [`contracts-and-state.md`](contracts-and-state.md) |
+| Changing when a listed game or player starts or ends its light, or how an app is recognised | [`app-light.md`](app-light.md) |
 | Building for the first time, or changing CI or the release workflow | [`build-and-release.md`](build-and-release.md) |
 | Cutting a release, or trying its installers before a tag exists | [`release-checklist.md`](release-checklist.md) |
 | Writing a test, or trusting one, and what is left to look at by hand | [`testing-and-verification.md`](testing-and-verification.md) |

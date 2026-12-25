@@ -507,6 +507,14 @@ fn lenient_delay<'de, D: serde::Deserializer<'de>>(
 }
 
 impl AmbilightPayload {
+    /// The one that runs before any was ever set.
+    pub(crate) fn full() -> Self {
+        Self {
+            brightness: 1.0,
+            ..Self::default()
+        }
+    }
+
     /// A sender that does not name the delay does not erase it: a scene leaves it out, since a late
     /// screen is no part of a look.
     pub(crate) fn inherit_delay(&mut self, from: Option<&AmbilightPayload>) {
@@ -568,7 +576,8 @@ pub struct LightingModeConfig {
     /// who never set it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color_order: Option<LedColorOrder>,
-    /// Room-aware Hue sampling input (P3). Absent ⇒ no Hue light is placed.
+    /// Room-aware Hue sampling input (P3). Absent ⇒ the default room, with no TV
+    /// and every light where the bridge has it.
     /// Skipped without a TV anchor too, so the echoed mode stays byte-identical
     /// for a user without one.
     #[serde(default, skip_serializing_if = "without_screen")]

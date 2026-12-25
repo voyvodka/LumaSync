@@ -105,6 +105,11 @@ windows = { version = "0.62.2", features = [
   "Win32_Graphics_Dxgi_Common",
   "Win32_Graphics_Gdi",
   "Win32_System_WinRT_Graphics_Capture",
+  # COM for `app_light`, which windows-sys has no interfaces for: a window's app id, the name an app
+  # goes by in the Start menu, and whether a hidden window is on another virtual desktop.
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Variant",
+  "Win32_UI_Shell_PropertiesSystem",
 ] }
 # Tauri's own `webview2-com`, for the page's visibility and memory target. Its major must match.
 webview2-com = "0.39"
@@ -112,8 +117,13 @@ windows-sys = { version = "0.101", features = [
   "Win32_Foundation",
   "Win32_Devices_DeviceAndDriverInstallation",
   "Win32_Devices_Display",
+  # `app_light`: whether the desktop hides a window that says it is visible.
+  "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",
   "Win32_Security",
+  # `app_light`: the name a program carries, and the package of a Store app.
+  "Win32_Storage_FileSystem",
+  "Win32_Storage_Packaging_Appx",
   "Win32_System_LibraryLoader",
   "Win32_System_Power",
   "Win32_System_Registry",
@@ -121,6 +131,8 @@ windows-sys = { version = "0.101", features = [
   "Win32_System_SystemInformation",
   "Win32_System_SystemServices",
   "Win32_System_Threading",
+  # `app_light`: another window comes to the front.
+  "Win32_UI_Accessibility",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
@@ -134,6 +146,9 @@ objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSWindow", "NSControl", "NSButton", "NSView", "NSAnimationContext", "NSApplication", "NSRunningApplication", "NSScreen", "NSWorkspace", "libc", "objc2-core-foundation"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSNotification", "NSDistributedNotificationCenter", "NSOperation", "NSString", "block2", "objc2-core-foundation"] }
 block2 = "0.6"
+# In the tree through tao. The list of open windows, for `app_light`.
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFCGTypes", "CFDictionary", "CFNumber", "CFString"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGDirectDisplay", "CGError", "CGGeometry", "CGWindow"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 xcap = "0.11.0"

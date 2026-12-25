@@ -1,0 +1,317 @@
+//! The lights an area can be made of, each with the place it most likely has.
+
+use std::collections::HashMap;
+
+use serde_json::Value;
+
+use super::super::hue_config::{placed_points, RoomPlacementView};
+use super::assumptions::{
+    KEPT_WITHIN, NAME_MAX_CHARS, SEGMENTS, SEGMENTS_OF_A_PLAIN_LIGHT, TICKED_AT_FIRST,
+};
+use super::clip::{Area, Bridge, Unread};
+use super::place::{guesses, middle_of, says, spot_of, with_middle_at, Unplaced};
+use super::wire::{HueAreaLight, HueAreaPlaceFrom, HueAreaPoint};
+
+/// What the bridge says of its lights and rooms, each list in one read.
+pub(super) struct Household {
+    entertainment: Vec<Value>,
+    lights: Vec<Value>,
+    devices: Vec<Value>,
+    rooms: Vec<Value>,
+}
+
+impl Household {
+    pub(super) async fn read(bridge: &Bridge) -> Result<Self, Unread> {
+        Ok(Self {
+            entertainment: bridge.list("entertainment").await?,
+            lights: bridge.list("light").await?,
+            devices: bridge.list("device").await?,
+            rooms: bridge.list("room").await?,
+        })
+    }
+}
+
+fn text<'a>(item: Option<&'a Value>, path: &str) -> Option<&'a str> {
+    let found = item?.pointer(path)?.as_str()?.trim();
+    (!found.is_empty()).then_some(found)
+}
+
+fn by_id(items: &[Value]) -> HashMap<&str, &Value> {
+    let with_id = items
+        .iter()
+        .filter_map(|item| Some((item.get("id")?.as_str()?, item)));
+    with_id.collect()
+}
+
+/// A light as the bridge describes it, before it has a place.
+struct Candidate {
+    light: HueAreaLight,
+    is_long: bool,
+}
+
+fn candidates(household: &Household, area: Option<&Area>) -> Vec<Candidate> {
+    let lights = by_id(&household.lights);
+    let devices = by_id(&household.devices);
+    let mut room_of: HashMap<&str, &Value> = HashMap::new();
+    for room in &household.rooms {
+        let children = room.get("children").and_then(Value::as_array);
+        for child in children.into_iter().flatten() {
+            if let Some(device) = child.get("rid").and_then(Value::as_str) {
+                room_of.insert(device, room);
+            }
+        }
+    }
+    let described = |service: &Value| {
+        let service_id = service.get("id")?.as_str()?;
+        let can_join = service.get("renderer").and_then(Value::as_bool) == Some(true);
+        let in_area = area.is_some_and(|area| area.light(service_id).is_some());
+        if !can_join && !in_area {
+            return None;
+        }
+        let owner = text(Some(service), "/owner/rid");
+        let device = owner.and_then(|id| devices.get(id)).copied();
+        let light_id = text(Some(service), "/renderer_reference/rid");
+        let light = light_id.and_then(|id| lights.get(id)).copied();
+        let of_either = |path: &str| text(light, path).or_else(|| text(device, path));
+        let room = owner.and_then(|id| room_of.get(id)).copied();
+        let segments = service.pointer(SEGMENTS);
+        let segments = segments.and_then(Value::as_u64).unwrap_or(1);
+        Some(Candidate {
+            is_long: segments > SEGMENTS_OF_A_PLAIN_LIGHT,
+            light: HueAreaLight {
+                light_id: light_id.map(str::to_string),
+                name: of_either("/metadata/name").map(str::to_string),
+                archetype: of_either("/metadata/archetype").map(str::to_string),
+                room_id: text(room, "/id").map(str::to_string),
+                room_name: text(room, "/metadata/name").map(str::to_string),
+                in_area,
+                can_join,
+                ..unknown(service_id)
+            },
+        })
+    };
+    let mut found: Vec<Candidate> = household
+        .entertainment
+        .iter()
+        .filter_map(described)
+        .collect();
+    // One the bridge lists no more is still in the area until it is taken out.
+    for held in area.into_iter().flat_map(|area| &area.lights) {
+        let is_listed = |other: &Candidate| other.light.service_id == held.service_id;
+        if !found.iter().any(is_listed) {
+            found.push(Candidate {
+                is_long: held.points.len() > 1,
+                light: HueAreaLight {
+                    in_area: true,
+                    ..unknown(&held.service_id)
+                },
+            });
+        }
+    }
+    let name = |text: &Option<String>| text.as_deref().unwrap_or_default().to_lowercase();
+    found.sort_by_cached_key(|c| {
+        let light = &c.light;
+        let room = (name(&light.room_name), light.room_id.clone());
+        let order = (light.room_id.is_none(), room);
+        (order, name(&light.name), light.service_id.clone())
+    });
+    found
+}
+
+fn unknown(service_id: &str) -> HueAreaLight {
+    HueAreaLight {
+        service_id: service_id.to_string(),
+        light_id: None,
+        name: None,
+        archetype: None,
+        room_id: None,
+        room_name: None,
+        in_area: false,
+        can_join: false,
+        points: Vec::new(),
+        spot: spot_of(&[]),
+        place_from: HueAreaPlaceFrom::Spread,
+        suggested: false,
+    }
+}
+
+/// What is known of a light's place before anything is guessed.
+enum Known {
+    /// The area on the bridge has it.
+    OnBridge(Vec<HueAreaPoint>, HueAreaPlaceFrom),
+    /// The user has it in the room: a point for each segment.
+    InRoom(Vec<(f64, f64, Option<f64>)>),
+    Nowhere,
+}
+
+/// Every light that can be in `area`, or in a new one, with the place it has or
+/// most likely has. `area_ids` are the areas whose places in the room count for a
+/// light that is not in `area`, the likeliest first.
+pub(super) fn lights_for(
+    household: &Household,
+    area: Option<&Area>,
+    room: Option<&RoomPlacementView>,
+    area_ids: &[&str],
+) -> Vec<HueAreaLight> {
+    let candidates = candidates(household, area);
+    let in_room = |light: &HueAreaLight, ids: &[&str]| {
+        room.map(|room| placed_points(room, &light.service_id, ids))
+            .unwrap_or_default()
+    };
+    let known = |candidate: &Candidate| {
+        let light = &candidate.light;
+        let held = area.and_then(|area| Some((area, area.light(&light.service_id)?)));
+        if let Some((area, held)) = held {
+            let from = if stands_elsewhere(&in_room(light, &[&area.id]), &held.points) {
+                HueAreaPlaceFrom::Room
+            } else {
+                HueAreaPlaceFrom::Bridge
+            };
+            return Known::OnBridge(held.points.clone(), from);
+        }
+        match in_room(light, area_ids) {
+            places if places.is_empty() => Known::Nowhere,
+            places => Known::InRoom(places),
+        }
+    };
+    let known: Vec<Known> = candidates.iter().map(known).collect();
+
+    // What is nowhere yet spreads along the front, the lights of each Hue room on
+    // their own: those of another room are most likely not taken along.
+    let mut guessed: Vec<_> = candidates.iter().map(|_| None).collect();
+    let is_nowhere = |at: &usize| matches!(known[*at], Known::Nowhere);
+    let nowhere: Vec<usize> = (0..known.len()).filter(is_nowhere).collect();
+    let room_of = |at: &usize| candidates[*at].light.room_id.as_deref();
+    for of_one_room in nowhere.chunk_by(|a, b| room_of(a) == room_of(b)) {
+        let unplaced: Vec<Unplaced> = of_one_room
+            .iter()
+            .map(|at| candidates[*at].unplaced())
+            .collect();
+        for (at, guess) in of_one_room.iter().zip(guesses(&unplaced)) {
+            guessed[*at] = Some(guess);
+        }
+    }
+
+    let place = |((candidate, known), guess): ((Candidate, Known), Option<_>)| {
+        let (points, from) = match known {
+            Known::OnBridge(points, from) => (points, from),
+            Known::InRoom(places) => {
+                let shape = guesses(&[candidate.unplaced()]).swap_remove(0).0;
+                (as_in_the_room(&places, &shape), HueAreaPlaceFrom::Room)
+            }
+            Known::Nowhere => guess.expect("one for each that is nowhere"),
+        };
+        HueAreaLight {
+            spot: spot_of(&points),
+            points,
+            place_from: from,
+            ..candidate.light
+        }
+    };
+    let described = candidates.into_iter().zip(known);
+    described.zip(guessed).map(place).collect()
+}
+
+impl Candidate {
+    fn unplaced(&self) -> Unplaced<'_> {
+        Unplaced {
+            name: self.light.name.as_deref().unwrap_or_default(),
+            archetype: self.light.archetype.as_deref().unwrap_or_default(),
+            is_long: self.is_long,
+        }
+    }
+}
+
+/// The user moved it in the room since the bridge was last told.
+fn stands_elsewhere(in_room: &[(f64, f64, Option<f64>)], on_bridge: &[HueAreaPoint]) -> bool {
+    if in_room.is_empty() || on_bridge.is_empty() {
+        return false;
+    }
+    let count = in_room.len() as f64;
+    let x = in_room.iter().map(|(x, ..)| x).sum::<f64>() / count;
+    let y = in_room.iter().map(|(_, y, _)| y).sum::<f64>() / count;
+    let there = middle_of(on_bridge);
+    (x - there.x).abs() > KEPT_WITHIN || (y - there.y).abs() > KEPT_WITHIN
+}
+
+/// The light where the room has it: its ends at the first and the last segment, or
+/// the `shape` it would have put there whole. A height nobody measured is the
+/// shape's.
+fn as_in_the_room(places: &[(f64, f64, Option<f64>)], shape: &[HueAreaPoint]) -> Vec<HueAreaPoint> {
+    let (first, last) = (places[0], places[places.len() - 1]);
+    if shape.len() < 2 || places.len() > 1 {
+        let ends = if shape.len() < 2 {
+            vec![first]
+        } else {
+            vec![first, last]
+        };
+        let height = |at: usize| shape.get(at).map_or(0.0, |point| point.z);
+        return ends
+            .into_iter()
+            .enumerate()
+            .map(|(at, (x, y, z))| HueAreaPoint {
+                x,
+                y,
+                z: z.unwrap_or_else(|| height(at)),
+            })
+            .collect();
+    }
+    with_middle_at(shape, first.0, first.1)
+}
+
+/// Ticks the lights of one Hue room, and names the area after it. The room of a
+/// light that says TV or Play, else the one with the most lights that can join.
+pub(super) fn suggest(lights: &mut [HueAreaLight], taken: &[String]) -> Option<String> {
+    let is_by_the_screen = |light: &HueAreaLight| {
+        let says =
+            |text: &Option<String>| says(text.as_deref().unwrap_or_default(), &["tv", "play"]);
+        says(&light.name) || says(&light.archetype)
+    };
+    let mut rooms: Vec<(&str, usize, bool)> = Vec::new();
+    for light in lights.iter() {
+        let id = light.room_id.as_deref().unwrap_or_default();
+        let at = rooms.iter().position(|(known, ..)| *known == id);
+        let at = at.unwrap_or_else(|| {
+            rooms.push((id, 0, false));
+            rooms.len() - 1
+        });
+        rooms[at].1 += 1;
+        rooms[at].2 |= is_by_the_screen(light);
+    }
+    // The first of equals, so the lights' own order decides and not the bridge's.
+    let best = rooms
+        .iter()
+        .rev()
+        .max_by_key(|(id, count, screen)| (*screen, !id.is_empty(), *count))?;
+    let room_id = best.0.to_string();
+    let mut ticked: Vec<usize> = (0..lights.len())
+        .filter(|&at| lights[at].room_id.as_deref().unwrap_or_default() == room_id)
+        .collect();
+    // Of more than fit, those beside the screen first.
+    ticked.sort_by_key(|&at| !is_by_the_screen(&lights[at]));
+    ticked.truncate(TICKED_AT_FIRST);
+    for at in &ticked {
+        lights[*at].suggested = true;
+    }
+    let room_name = lights[*ticked.first()?].room_name.clone()?;
+    Some(free_name(&room_name, taken))
+}
+
+/// `name`, with a number where another area has it, within the bridge's length.
+fn free_name(name: &str, taken: &[String]) -> String {
+    let is_taken = |name: &str| taken.iter().any(|other| other.trim() == name);
+    let cut = |room_for: usize| {
+        let cut: String = name
+            .trim()
+            .chars()
+            .take(NAME_MAX_CHARS - room_for)
+            .collect();
+        cut.trim_end().to_string()
+    };
+    let numbered = (2..).map(|n| {
+        let number = format!(" {n}");
+        cut(number.len()) + &number
+    });
+    let mut names = std::iter::once(cut(0)).chain(numbered);
+    names.find(|name| !is_taken(name)).unwrap_or_default()
+}

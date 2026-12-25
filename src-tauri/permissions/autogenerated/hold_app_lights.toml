@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-hold-app-lights"
+description = "Enables the hold_app_lights command without any pre-configured scope."
+commands.allow = ["hold_app_lights"]
+
+[[permission]]
+identifier = "deny-hold-app-lights"
+description = "Denies the hold_app_lights command without any pre-configured scope."
+commands.deny = ["hold_app_lights"]

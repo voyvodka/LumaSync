@@ -33,6 +33,7 @@ import {
 } from "../model/onboardingStatusCodes";
 import {
   DEFAULT_STATE,
+  type HueAreaAnswer,
   type HueAreaReadiness,
   type HueAreaRow,
   type HueOnboardingState,
@@ -55,6 +56,7 @@ import {
   verifyHueBridgeIp,
 } from "../hueOnboardingApi";
 import { getHueHealthState, retryHueHealthProbe } from "./hueHealthStore";
+import { noteHueAreas } from "./missingHueArea";
 
 export interface UseHueOnboardingCoreResult {
   state: HueOnboardingState;
@@ -78,6 +80,7 @@ export interface UseHueOnboardingCoreResult {
   recheckBridge: () => Promise<void>;
   pair: (bridgeId?: string) => Promise<void>;
   refreshAreas: () => Promise<void>;
+  takeAreaAnswer: (answer: HueAreaAnswer) => void;
   selectArea: (areaId: string | null) => void;
   revalidateArea: () => Promise<void>;
 }
@@ -236,6 +239,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
       if (comesBack) setAsideRef.current = null;
       return {
         selectedBridgeId: bridgeId,
+        areasRead: false,
         credentials: comesBack ? setAside.credentials : null,
         credentialState: comesBack ? setAside.credentialState : HUE_CREDENTIAL_STATUS.UNKNOWN,
         bridgeUnreachable: comesBack && setAside.bridgeUnreachable,
@@ -311,8 +315,10 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
   // another room light up. Off again as soon as there has been one.
   const firstAreaRef = useRef(false);
 
+  const areaSavesRef = useRef(0);
   const saveArea = useCallback((areaId: string | null, what: string) => {
     firstAreaRef.current = false;
+    areaSavesRef.current += 1;
     // Emit only once the write has landed: the subscriber re-reads the
     // store, so firing early hands it the value this call replaced.
     void shellStore
@@ -321,8 +327,25 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
         savedAreaIdRef.current = areaId;
         hueCredentialEvents.emit({ reason: "area-selected" });
       })
-      .catch(logSaveFailure(what));
+      .catch(logSaveFailure(what))
+      .finally(() => {
+        areaSavesRef.current -= 1;
+      });
   }, []);
+
+  // Rust writes the choice too: a deleted area is none any more, and an undone delete is one again.
+  // While a choice made here is on its way to the file, that one is the newer.
+  useEffect(
+    () =>
+      shellStore.onSaved((saved) => {
+        if (!("lastHueAreaId" in saved) || areaSavesRef.current > 0) return;
+        const areaId = saved.lastHueAreaId ?? null;
+        savedAreaIdRef.current = areaId;
+        if (areaId !== null) firstAreaRef.current = false;
+        if (stateRef.current.selectedAreaId !== areaId) patchState((prev) => ({ ...prev, selectedAreaId: areaId }));
+      }),
+    [patchState],
+  );
 
   // Credentials come in as an argument because `pair()` calls this before its
   // captured `state.credentials` has caught up — still null on a first pairing,
@@ -360,6 +383,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
       patchState((prev) => ({
         ...prev,
         areaGroups: normalizedGroups,
+        areasRead: true,
         selectedAreaId: nextSelectedAreaId,
         isLoadingAreas: false,
         status: response.status,
@@ -384,6 +408,19 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
   const refreshAreas = useCallback(async () => {
     await refreshAreasWith(state.credentials);
   }, [refreshAreasWith, state.credentials]);
+
+  const areaCount = state.areasRead ? flattenAreaGroups(state.areaGroups).length : null;
+  useEffect(() => {
+    if (areaCount !== null) noteHueAreas(areaCount);
+  }, [areaCount]);
+
+  const takeAreaAnswer = useCallback(({ code, message, details, areas }: HueAreaAnswer) => {
+    if (code === HUE_RUNTIME_STATUS.AUTH_INVALID_RE_PAIR_REQUIRED) {
+      patchState((prev) => ({ ...prev, credentialState: HUE_CREDENTIAL_STATUS.NEEDS_REPAIR, status: { code, message, details } }));
+    }
+    if (areas === null) return;
+    patchState((prev) => ({ ...prev, areaGroups: normalizeAreas(areas, readinessOf(prev.areaGroups)), areasRead: true }));
+  }, [patchState]);
 
   // Asks the bridge whether the saved key still works, then lists its areas.
   // Boot runs it, and so does anything that has just learned where the
@@ -456,6 +493,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
         // A re-check must not wipe the readiness the rows already carry:
         // Start stays disabled until an area reads ready again.
         areaGroups: normalizeAreas(areas.areas, readinessOf(prev.areaGroups)),
+        areasRead: true,
         ...(areaGone ? { selectedAreaId: null } : {}),
         status: areas.status,
       }));
@@ -695,6 +733,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
       isValidatingCredential: false,
       bridgeUnreachable: false,
       areaGroups: [],
+      areasRead: false,
       selectedAreaId: null,
       isPairing: false,
       status: null,
@@ -1020,6 +1059,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
     recheckBridge,
     pair,
     refreshAreas,
+    takeAreaAnswer,
     selectArea,
     revalidateArea,
   };

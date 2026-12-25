@@ -140,8 +140,9 @@ const repairAction = ({ t, hue }: HueContext): HueActionSpec => ({
 });
 
 export const HUE_ACTIONS = {
-  changeArea: ({ t, hue, gates, areaChoice }) => ({
-    label: hue.selectedAreaId === null ? t("hue:page.chooseArea") : t("hue:page.changeArea"),
+  // The row draws it as the area itself, in a box that opens the list.
+  changeArea: ({ t, gates, areaChoice }) => ({
+    label: t("hue:areas.selectLabel"),
     onClick: areaChoice.toggle,
     disabled: gates.areasDisabled,
   }),
@@ -472,14 +473,16 @@ export const HUE_STATE_VIEW = {
     more: [],
     area: null,
   },
+  // What is missing stands in the row below, with its button: here the pairing is what is good.
   areaSelect: {
-    word: "hue:state.noArea",
-    tone: "warn",
+    word: "hue:state.paired",
+    tone: "ready",
     offWins: false,
     note: null,
     primary: "changeArea",
     secondary: [],
-    more: ["forget"],
+    // For an area made on the phone meanwhile: with none chosen the page may show no list to open.
+    more: ["refreshAreas", "forget"],
     area: "change",
   },
   areaBusy: {

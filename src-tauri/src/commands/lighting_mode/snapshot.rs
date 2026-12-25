@@ -134,6 +134,8 @@ pub struct LightingRuntimeSnapshot {
     /// runs is at it, except a scene with a level of its own (`mode.level`).
     pub brightness: f32,
     pub active: bool,
+    /// What runs is the light of an app: what is changed under it is that run's alone.
+    pub for_app: bool,
     pub active_targets: Vec<OutputTarget>,
     pub selected_targets: Vec<OutputTarget>,
     /// The outputs the user has on that this session went on without: unplugged, or left out of a start.
@@ -156,6 +158,7 @@ impl Default for LightingRuntimeSnapshot {
             mode: LightingModeConfig::default(),
             brightness: 1.0,
             active: false,
+            for_app: false,
             active_targets: Vec::new(),
             selected_targets: Vec::new(),
             missing_targets: Vec::new(),
@@ -365,6 +368,7 @@ pub(crate) fn publish_running<R: Runtime>(
     let ended_test_run = state.lock_owner_recovered().preview.ended_test_run();
     Some(state.snapshot.publish(app, |snapshot| {
         snapshot.set_running(mode, hue_live, hue_unconfirmed);
+        snapshot.for_app = state.outputs.shows_for_app(mode.kind);
         // Two publishers can get here out of order, and an end is never taken back.
         snapshot.ended_test_run = snapshot.ended_test_run.max(ended_test_run);
     }))

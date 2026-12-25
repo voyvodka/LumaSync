@@ -18,6 +18,24 @@ import {
   startFailureMessage,
 } from "./buildShellNotices";
 
+/** What kept a light from starting, or from starting whole; `null` where the answer names nothing. */
+export function choiceFailureReason(
+  answer: ChoiceAnswer,
+  t: TFunction,
+  localTransport: LocalSink["transport"] | null,
+): string | null {
+  if (needsCalibration(answer)) return t("shell:notices.messages.calibrationRequired");
+  const failure = startFailureNotice(answer);
+  if (failure) return startFailureMessage(failure, t);
+  const { outcome } = answer;
+  if (outcome.hueNotStarted) return t(HUE_NOT_STARTED_MESSAGE[outcome.hueNotStarted]);
+  if (usbLeftOut(answer)) return t("shell:notices.messages.usbLeftOut");
+  if (outcome.hueLeftOut) {
+    return t(HUE_LEFT_OUT_MESSAGE[outcome.hueLeftOut], { output: localOutputName(localTransport, t) });
+  }
+  return null;
+}
+
 /**
  * One sentence for a lighting choice that fell short, in the shell notices'
  * own copy, for a surface with room for one line: the popup's callout and the
@@ -34,15 +52,8 @@ export function choiceFailureMessage(
   if (code === LIGHTING_OUTPUTS_STATUS.OUTPUTS_SUPERSEDED || code === LIGHTING_OUTPUTS_STATUS.OUTPUTS_SHUTTING_DOWN) {
     return null;
   }
-  if (needsCalibration(answer)) return t("shell:notices.messages.calibrationRequired");
-  const failure = startFailureNotice(answer);
-  if (failure) return startFailureMessage(failure, t);
-  const { outcome } = answer;
-  if (outcome.hueNotStarted) return t(HUE_NOT_STARTED_MESSAGE[outcome.hueNotStarted]);
-  if (usbLeftOut(answer)) return t("shell:notices.messages.usbLeftOut");
-  if (outcome.hueLeftOut) {
-    return t(HUE_LEFT_OUT_MESSAGE[outcome.hueLeftOut], { output: localOutputName(localTransport, t) });
-  }
+  const reason = choiceFailureReason(answer, t, localTransport);
+  if (reason !== null) return reason;
   if (isOutputsApplied(answer)) return null;
   return code === LIGHTING_OUTPUTS_STATUS.OUTPUTS_START_FAILED
     ? t("shell:notices.messages.choiceStartFailed")

@@ -148,6 +148,7 @@ pub(super) async fn run_boot_retry<R: Runtime>(
                     });
                 }
             }
+            note_end_of_app_light(&app);
         }
         ReleaseWait::NotBusy | ReleaseWait::Unreachable => {
             let (BootRetryPlan::Resume { left_out, .. } | BootRetryPlan::Rejoin { left_out, .. }) =
@@ -165,6 +166,7 @@ pub(super) async fn run_boot_retry<R: Runtime>(
             if let (false, BootRetryPlan::Resume { kind, since, .. }) = (waits_on, plan) {
                 hue_brought_nothing(&app, since, kind, reason, None).await;
             }
+            note_end_of_app_light(&app);
         }
         ReleaseWait::Free => {
             info!("[outputs] boot Hue retry: the area is free");
@@ -257,16 +259,20 @@ pub(super) async fn resume_boot_hue<R: Runtime>(app: &AppHandle<R>, plan: BootRe
         // Only the strip's own resume runs a mode without the user
         // (every choice cancels this wait); it left Hue to this one.
         // Anything else has had its say.
-        let hue_to_add = snapshot.mode.kind == kind
+        let hue_to_add = (snapshot.mode.kind == kind || state.outputs.holds_app_light())
             && !snapshot.active_targets.contains(&OutputTarget::Hue)
             && state.outputs.intent().targets.contains(&OutputTarget::Hue);
         if !ended_off && !hue_to_add {
             return;
         }
     }
+    let lights = match plan {
+        BootRetryPlan::Resume { kind, .. } if ended_off => Some(kind),
+        _ => None,
+    };
     let admitted = state
         .outputs
-        .admit_resume(plan.since(), |intent| match plan {
+        .admit_resume(plan.since(), lights, |intent| match plan {
             BootRetryPlan::Resume { kind, .. } if ended_off => intent.launch(kind),
             BootRetryPlan::Resume { .. } => {}
             BootRetryPlan::Rejoin { .. } => {
@@ -389,13 +395,15 @@ pub(super) async fn lapse_boot_hue_park<R: Runtime>(app: &AppHandle<R>, generati
             });
         }
     }
+    note_end_of_app_light(app);
 }
 
 /// Runs a taken plan off the caller's thread — `note_hue_reachable` runs
 /// inside the monitor's publish.
 pub(super) fn fire_parked<R: Runtime>(app: &AppHandle<R>, plan: BootRetryPlan) {
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
+    let of = app.clone();
+    later(app, async move {
+        let app = of;
         health::note_boot_resume_pending(&app, false);
         if app.state::<LightingRuntimeState>().is_closing() {
             return;
@@ -491,6 +499,7 @@ pub(crate) fn lapse_strip_wait<R: Runtime>(app: &AppHandle<R>, since: u64) {
     else {
         return;
     };
+    note_end_of_app_light(app);
     if state.snapshot.read().mode.kind != LightingModeKind::Off {
         return;
     }
@@ -637,7 +646,7 @@ pub(crate) async fn launch_is_answered<R: Runtime>(
     }
     let Some(ticket) = state
         .outputs
-        .admit_resume(since, |intent| intent.run(LightingModeKind::Off))
+        .admit_resume(since, None, |intent| intent.run(LightingModeKind::Off))
     else {
         return true;
     };
@@ -658,7 +667,8 @@ fn take_boot_sink_wait(state: &LightingRuntimeState) -> Option<BootSinkWait> {
 /// the one that runs beside it.
 fn admit_strip_resume(state: &LightingRuntimeState, wait: &BootSinkWait) -> Option<u64> {
     let ended_off = state.snapshot.read().mode.kind == LightingModeKind::Off;
-    state.outputs.admit_resume(wait.since, |intent| {
+    let lights = ended_off.then_some(wait.kind);
+    state.outputs.admit_resume(wait.since, lights, |intent| {
         if ended_off && wait.returning {
             intent.run(wait.kind);
         } else if ended_off {

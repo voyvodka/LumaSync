@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useAppHasLights } from "@/features/mode/state/lightingControl";
 import { useNavigationActions } from "@/features/shell/navigationStore";
 import type { ScenePlay } from "@/shared/contracts/lightingRuntime";
 import { LIGHTING_MODE_KIND, type LightingModeConfig } from "@/shared/contracts/mode";
@@ -40,6 +41,7 @@ export function CompactScenes({ mode, showsMode = true, disabled, busy = false, 
   const { t } = useTranslation();
   const { scenes, chips, smoothing, play } = useScenePlayer(mode, onApply, showsMode);
   const edit = useSceneEdit();
+  const forApp = useAppHasLights();
   const { goToSection, switchUIMode } = useNavigationActions();
 
   // The page is chosen first, so the full window opens on it.
@@ -70,7 +72,7 @@ export function CompactScenes({ mode, showsMode = true, disabled, busy = false, 
         action={t("lights:scenes.addScene")}
         disabled={disabled || off}
         onPress={() => {
-          setSceneEdit({ sceneId: null, name: "", before: { mode, smoothing } });
+          setSceneEdit({ sceneId: null, name: "", before: { mode, smoothing, forApp } });
           void openFull();
         }}
         testId="compact-scene-add"

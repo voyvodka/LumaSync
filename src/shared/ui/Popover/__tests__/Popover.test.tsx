@@ -109,6 +109,25 @@ describe("Popover", () => {
     vi.unstubAllGlobals();
   });
 
+  // The rounded width was half a pixel under what the longest row needs, and that row wrapped.
+  it("is as wide as its content to the last part of a pixel", () => {
+    const styleOf = window.getComputedStyle.bind(window);
+    const measured = vi
+      .spyOn(window, "getComputedStyle")
+      .mockImplementation((element) => new Proxy(styleOf(element), { get: (style, key) => (key === "width" ? "227.4px" : Reflect.get(style, key, style)) }));
+    const anchor = createRef<HTMLButtonElement>();
+    render(
+      <>
+        <button ref={anchor} type="button">anchor</button>
+        <Popover open onClose={() => {}} anchorRef={anchor} width="fit" role="listbox" label="areas">
+          <span>inside</span>
+        </Popover>
+      </>,
+    );
+    expect(screen.getByRole("listbox").style.width).toBe("228px");
+    measured.mockRestore();
+  });
+
   // A long list in a short window — the effect list in the preview popup — fits on neither side:
   // it opens on the roomier one, no taller than the room there, and scrolls inside.
   it("caps a popover that fits on neither side to the roomier one", () => {

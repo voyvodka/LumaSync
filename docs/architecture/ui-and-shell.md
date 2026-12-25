@@ -45,6 +45,9 @@ plain data, `items.rs` holds the native items, `texts.rs` the words.
   its own. The name of a colour and which scene is the running one are worked out in both languages, and a
   parity file holds each pair together (`colourName.parity.json`, `activeScene.parity.json`).
 - *The icon says the mode and the brightness on hover*, on Windows and macOS.
+- *Under the light of an app* the brackets still name the user's own colour and effect, which a press brings, the
+  percent and the ticked scene are the run's, and the status line says that it is for the open app
+  ([`app-light.md`](app-light.md), "The page").
 - *"Show LEDs on Screen" is ticked by the preview session* (`follow_preview`, from `emit_session`), and a press
   turns the preview off or on in Rust, by what its tick said. It is grey without a light, which the saved
   settings answer until the page does, and never while it is on. The session hands its state over with its own
@@ -228,6 +231,8 @@ its own copy before, and going from Devices to Settings moved the column 32 px s
 5 px up. In a `SettingRow` the name, the value and the control's words sit on one baseline although
 their sizes differ (13, 12.5 and 12 px): font metrics round to whole pixels, so centring alone put
 the name a pixel above the rest at 100 %. A control with another type size needs the same care.
+A page's own ⓘ stands beside its title (`hintKey` in `settingsRegistry.ts`). A value picked from a list is a
+`ValueList` (`shared/ui/`), a strip's colour order and an app's light alike.
 On a page with values (`.rows`) the name has a 148 px column, so the values start on one line. A value
 too long for the row is cut and says the whole of itself on hover; it is cut before the device's
 state or its buttons are, and only past an address's width does the name's column give way.
@@ -340,7 +345,8 @@ surface, the tray's included. A state or a reason that Rust adds does not compil
   cable is like: nobody asked anything of it. Its own page says "Off" too and keeps what it knows as the
   note, with the button that puts it right: "Key refused" stood on the Hue page beside "Off" in the rail
   (`offWins` in `HUE_STATE_VIEW`). A state only that page knows, and the steps of setting Hue up, keep their
-  word: a bridge that was just paired and has no area yet is not among the outputs either.
+  word: a paired bridge with no area is "Paired" there, and "No area" or "No area chosen" on every other surface
+  (`lightsOf`, from what the shell found out: `hue.md`, "A bridge without an area").
 - A strip that is off by itself has Connect on its page, and no Blink, even where it is connected. Beside a
   strip that is on its switch on Lights is held, so this is the one way to turn it on. Its row says no more than
   `off` and `retry_light` refuses it, so the page takes the reason from the registry and from its own try, and
@@ -386,7 +392,8 @@ and inert, under one veil with "Turn on Solid" (the mode it brings back) — and
 on the mode the switch brings back,
 which Rust saves as `lastLitKind` with every lit choice (an Off leaves it), so it survives a
 relaunch. Turning on sends the kind alone, and Rust applies that mode's saved settings: the ones
-the dimmed stage shows. ⌥1 is still Off. The first version
+the dimmed stage shows, but for a scene with a level of its own, which comes back at that level
+(`lighting-transaction.md`, "A scene plays at a level without storing it"). ⌥1 is still Off. The first version
 floated a small pill over the stage, which sat half over whatever control happened to be there;
 the veil covers the whole card instead, darkest where its words are.
 
@@ -408,7 +415,8 @@ changed after a scene was chosen — nothing said that the page's controls were 
 the way to change one was never found. A duplicate set of controls in a scene editor was the other
 option; it would have been a second copy of every stage to keep in step. A brightness set on this page
 while an edit is open is the scene's, so it goes as that run's level (`useStageChange`) and the user's stays
-(`lighting-transaction.md`, "A scene plays at a level without storing it"). The edit lives in
+(`lighting-transaction.md`, "A scene plays at a level without storing it"). Under the light of an app the edit
+changes that light and nothing of the user's (`app-light.md`). The edit lives in
 `scenesStore` rather than in the row, so leaving the page and coming back finds it still open.
 While it is open the Effect stage folds its gallery into one sideways row: at the full window's
 smallest size the four rows of tiles pushed the palettes and sliders — what an edit shapes — below
@@ -593,7 +601,9 @@ unlocks in.** `onboardingState.ts` is a three-step hint in the notice slot. It u
 output exists — and it ended on LED setup, whose guard (a saved layout) a Hue-only user can never
 meet. Now step 1 is connecting an output (USB strip, WLED or Hue); step 2, the LED layout, applies
 only when a local output is the one connected and is walked straight past otherwise, so a Hue-only
-user goes 1/3 → 3/3; step 3 is "Turn on Ambilight", whose guard is a non-Off mode actually running,
+user goes 1/3 → 3/3; a paired bridge without an area stays on step 1, and comes back to it when the last
+area is deleted, with a sentence of its own ("now create an area", "now choose an area"), which the Hue
+page, being that step, does not repeat; step 3 is "Turn on Ambilight", whose guard is a non-Off mode actually running,
 and whose action turns it on in place when the button is available. A saved non-Off mode at launch
 counts too, so a set-up upgrader is not asked. Only `hasCompletedOnboarding` is persisted, never the
 step, so reordering needed no migration: the step is re-derived from the guards on every launch.
@@ -812,7 +822,9 @@ brings or takes away grow and shrink (`Reveal`, `grid-template-rows` 0fr↔1fr) 
 the rows below. A busy label is short ("Checking…"), since a button keeps the width of its longer
 label. The area is picked from a
 `PickerList` that floats from the area row, and picking is the choice: the card's in-place list with
-Confirm and Cancel pushed the rows below it. Start is not on the page — lighting starts from Lights —
+Confirm and Cancel pushed the rows below it. A value edited in place (the area) keeps its row: the field
+takes the value's place, the buttons the button's, and the focus goes to what took the place of the one
+pressed. Start is not on the page — lighting starts from Lights —
 and a disabled Start that no state here could enable is gone with it. A found bridge the rail opens
 gets the same row with Pair; pairing it while another is paired sets the paired bridge and its key
 aside for the run, as a typed address already did, since the key belongs to the other bridge.

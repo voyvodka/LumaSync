@@ -32,6 +32,7 @@ import type {
   HueRuntimeStatus,
   HueRuntimeWireStatusCode,
 } from "../../src/shared/contracts/hue";
+import { channelsOf } from "../hueAreas";
 import { getWorld, mutate, type MockWorld } from "../state";
 import { status } from "./status";
 import type { TypedHandlers } from "./types";
@@ -249,6 +250,7 @@ export const hueHandlers = {
         id: a.id,
         name: a.name,
         channelCount: a.channelCount,
+        lightCount: a.lightCount,
         roomName: a.roomName,
         activeStreamer: a.activeStreamer,
       })),
@@ -302,7 +304,7 @@ export const hueHandlers = {
    * agree only on a contiguous area. Addressing a light by the wrong one is a
    * bug this app has already shipped once.
    */
-  [HUE_COMMANDS.GET_AREA_CHANNELS]: () => {
+  [HUE_COMMANDS.GET_AREA_CHANNELS]: (args) => {
     const { hue } = getWorld();
     // This family carries its own three codes. Unreachable, empty and
     // key-rejected are three different answers, and collapsing any two of them
@@ -317,6 +319,25 @@ export const hueHandlers = {
       return {
         status: status(HUE_RUNTIME_STATUS.AUTH_INVALID_RE_PAIR_REQUIRED, "Key rejected"),
         channels: [],
+      };
+    }
+    // An area that was made or edited here has its own lights.
+    const edited = hue.areas.find((area) => area.id === args?.areaId && area.lights !== undefined);
+    if (edited) {
+      const channels = channelsOf(hue, edited);
+      return {
+        status: status(HUE_AREA_CHANNELS_STATUS.OK, `${channels.length} channel(s)`),
+        channels: channels.map(({ channelId, lightKey, lightId, point }) => ({
+          index: channelId,
+          channelId,
+          lightKey,
+          lightIds: lightId === null ? [] : [lightId],
+          positionX: point.x,
+          positionY: point.y,
+          positionZ: point.z,
+          lightCount: 1,
+          autoRegion: "none",
+        })),
       };
     }
     return {
@@ -342,13 +363,26 @@ export const hueHandlers = {
   },
 
   // Stores what it is sent, so the channel map's re-read after a save finds it.
-  [HUE_COMMANDS.UPDATE_CHANNEL_POSITIONS]: ({ channels }) => {
+  [HUE_COMMANDS.UPDATE_CHANNEL_POSITIONS]: ({ channels, areaId }) => {
     const { hue } = getWorld();
     if (!hue.reachable) {
       return status(CHANNEL_WRITEBACK_STATUS.NETWORK_ERROR, "Could not reach the bridge");
     }
     if (!hue.credentialValid) {
       return status(HUE_RUNTIME_STATUS.AUTH_INVALID_RE_PAIR_REQUIRED, "Key rejected");
+    }
+    const edited = hue.areas.find((area) => area.id === areaId && area.lights !== undefined);
+    if (edited) {
+      const known = channelsOf(hue, edited);
+      mutate((w) => {
+        const lights = w.hue.areas.find((area) => area.id === areaId)?.lights ?? [];
+        for (const { channelId, x, y, z, zOrigin } of channels) {
+          const key = known.find((channel) => channel.channelId === channelId)?.lightKey;
+          const light = lights.find(({ serviceId, points }) => points.length === 1 && key === `${serviceId}:0`);
+          if (light) light.points = [{ x, y, z: zOrigin ? z : (light.points[0]?.z ?? 0) }];
+        }
+      });
+      return status(HUE_RUNTIME_STATUS.CHANNEL_POSITIONS_UPDATED, "Saved to bridge");
     }
     mutate((w) => {
       for (const placement of channels) {
@@ -382,6 +416,8 @@ export const hueHandlers = {
       return { status: status(HUE_RUNTIME_STATUS.AUTH_INVALID_RE_PAIR_REQUIRED, "Key rejected"), lights: [] };
     }
     const lights = lightIds.flatMap((id) => {
+      const lamp = hue.lamps?.find((known) => known.lightId === id);
+      if (lamp) return [{ id, name: lamp.name, archetype: lamp.archetype }];
       const channel = hue.channels.find((c) => `light-${c.index}` === id);
       return channel
         ? [{ id, name: channel.name, archetype: MOCK_ARCHETYPES[channel.index % MOCK_ARCHETYPES.length] ?? null }]
@@ -393,9 +429,11 @@ export const hueHandlers = {
   /** While streaming the stream answers, for the lights it carries, without asking the bridge; the
    *  mock's stream always runs over DTLS. */
   [HUE_COMMANDS.IDENTIFY_LIGHTS]: ({ lightIds }) => {
-    const { hue } = getWorld();
+    const { hue, shellState } = getWorld();
     if (hue.streaming) {
-      const missing = lightIds.filter((id) => !hue.channels.some((c) => `light-${c.index}` === id));
+      const lit = hue.areas.find((area) => area.id === shellState?.lastHueAreaId && area.lights !== undefined);
+      const inStream = lit ? channelsOf(hue, lit).map(({ lightId }) => lightId) : hue.channels.map((c) => `light-${c.index}`);
+      const missing = lightIds.filter((id) => !inStream.includes(id));
       if (hueRuntimeFault(hue) !== null || missing.length === lightIds.length) {
         return status(HUE_IDENTIFY_STATUS.BLOCKED_STREAMING, "The Hue stream cannot blink this light now.");
       }

@@ -49,6 +49,8 @@ mod commands {
 #[cfg(target_os = "macos")]
 mod macos_window;
 
+// A listed game or player and its light.
+mod app_light;
 mod autostart;
 // Lights off while the user is away, and back when they return.
 mod away;
@@ -84,10 +86,16 @@ mod ipc_tests;
 mod test_wait;
 
 use self::lights::{blink_light, forget_light, get_lights, retry_light, update_light, LightsState};
+use app_light::{get_app_lights, hold_app_lights, list_open_apps};
 use commands::device_connection::{
     connect_serial_port, list_serial_ports, run_serial_health_check, SerialPortAccess,
 };
 use commands::displays::{choose_capture_display, get_displays, DisplayState};
+use commands::hue::areas::commands::{
+    allow_hue_area_change, create_hue_area, delete_hue_area, read_hue_area, save_hue_area,
+    undo_hue_area_change,
+};
+use commands::hue::areas::HueAreaChanges;
 use commands::hue::commands::{get_hue_area_channels, get_hue_stream_status, simulate_hue_fault};
 use commands::hue::forget::forget_hue_bridge;
 use commands::hue::health::{get_hue_health, retry_hue_health, watch_hue_health};
@@ -237,6 +245,7 @@ fn put_away<R: Runtime>(window: &tauri::Window<R>, has_tray: bool) {
         let _ = commands::window_visibility::hide_page(&page);
     }
     commands::window_visibility::refresh(window.app_handle());
+    app_light::page_leaves(window.app_handle());
     // Target the main shell webview only — overlay windows must not receive
     // tray/shell lifecycle events. The `Window` here is already the main
     // window (filtered in the on_window_event handler) so a window-scoped
@@ -537,10 +546,12 @@ pub fn run() {
             app.manage(DisplayState::default());
             app.manage(LightingRuntimeState::default());
             app.manage(away::AwayWatch::default());
+            app_light::install(app.handle());
             app.manage(PreviewSessionState::default());
             commands::preview::exclusion::install(app.handle());
             commands::preview::watch_front_app(app.handle());
             app.manage(HueRuntimeStateStore::default());
+            app.manage(HueAreaChanges::default());
             app.manage(RuntimeTelemetryState::default());
             app.manage(PendingUpdate::default());
             app.manage(MainWindowVisibilityState::default());
@@ -580,6 +591,8 @@ pub fn run() {
             smoke_bench::spawn_routes_probe();
 
             tray::install(app.handle())?;
+            // Last of all: the lights it would start read everything above.
+            app_light::begin(app.handle());
 
             // Dev-only: catch SIGINT (Ctrl+C in the terminal that ran
             // `bun run tauri dev`) and run the same orderly shutdown path
@@ -622,7 +635,10 @@ pub fn run() {
                 return;
             }
             match payload.event() {
-                tauri::webview::PageLoadEvent::Started => tray::page_leaves(webview.app_handle()),
+                tauri::webview::PageLoadEvent::Started => {
+                    tray::page_leaves(webview.app_handle());
+                    app_light::page_leaves(webview.app_handle());
+                }
                 tauri::webview::PageLoadEvent::Finished => startup_timing::mark_page_loaded(),
             }
         })
@@ -720,6 +736,9 @@ pub fn run() {
             close_preview,
             get_preview_session,
             hold_preview,
+            hold_app_lights,
+            list_open_apps,
+            get_app_lights,
             fit_preview_bar,
             expand_preview_bar,
             subscribe_twin_frames,
@@ -754,6 +773,12 @@ pub fn run() {
             blink_light,
             retry_light,
             forget_light,
+            read_hue_area,
+            create_hue_area,
+            save_hue_area,
+            delete_hue_area,
+            undo_hue_area_change,
+            allow_hue_area_change,
         ])
         .build(context)
         .expect("error while building tauri application");

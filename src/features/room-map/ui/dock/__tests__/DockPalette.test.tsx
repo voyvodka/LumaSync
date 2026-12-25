@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { __setMissingHueAreaForTests } from "@/features/hue/state/missingHueArea";
 import { DEFAULT_ROOM_MAP, type FurnitureType, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import type { LibraryDrop } from "../../../model/libraryDrop";
@@ -247,9 +248,10 @@ describe("DockPalette", () => {
   });
 
   it("sends a zone pressed with no area to the way to get one", async () => {
-    const onNavigateToDevices = vi.fn<() => void>();
+    __setMissingHueAreaForTests("create");
+    const onNavigateToHue = vi.fn<() => void>();
     const props = renderPalette({
-      hue: { state: { kind: "no-area", orphanedAreaId: false }, zoneCount: 0, lightCount: 0, channelsStatus: null, refreshing: false, onNavigateToDevices },
+      hue: { state: { kind: "no-area", orphanedAreaId: false }, zoneCount: 0, lightCount: 0, channelsStatus: null, refreshing: false, onNavigateToHue },
     });
     await shelf("light");
     const zone = tile("palette-zone");
@@ -258,6 +260,17 @@ describe("DockPalette", () => {
     expect(props.onAddZone).not.toHaveBeenCalled();
     const ctas = screen.getAllByRole("button", { name: "roomMap:hueZones.areaState.noAreaCta" });
     expect(ctas.some((cta) => cta === document.activeElement)).toBe(true);
+    fireEvent.click(document.activeElement as HTMLElement);
+    expect(onNavigateToHue).toHaveBeenCalledOnce();
+  });
+
+  it("asks for a choice, not for a new area, where the bridge has some", () => {
+    __setMissingHueAreaForTests("choose");
+    renderPalette({
+      hue: { state: { kind: "no-area", orphanedAreaId: false }, zoneCount: 0, lightCount: 0, channelsStatus: null, refreshing: false, onNavigateToHue: () => {} },
+    });
+    expect(screen.getAllByRole("button", { name: "roomMap:hueZones.areaState.notChosenCta" }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "roomMap:hueZones.areaState.noAreaCta" })).toBeNull();
   });
 
   it("closes when Tab leaves it, handing focus back to Add", async () => {
