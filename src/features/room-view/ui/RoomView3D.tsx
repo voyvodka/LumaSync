@@ -195,6 +195,7 @@ export interface Snapping {
 const NO_SNAPPING: Snapping = { on: false, symmetric: "", seat: () => "", strip: () => "" };
 /** The frame of a piece being carried: the app's amber. */
 const CARRY_COLOUR = 0xffb020;
+const carryFrame = (hx: number, hy: number, hz: number) => new EdgesGeometry(new BoxGeometry(hx * 2, Math.max(hy * 2, 0.05), hz * 2));
 const REFUSED_COLOUR = 0xff5a4f;
 // A held card floats this far off the floor, so it reads as not yet put down.
 const DROP_FLOAT_M = 0.12;
@@ -667,8 +668,23 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       else putBack();
       return z.moved;
     };
+    // Off a column a wound strip is on its own pole, over one it is as thick as that: what it is framed by, meets
+    // the walls with and is raised in goes with it.
+    const frameWound = (c: NonNullable<typeof carry>) => {
+      const box = c.wound?.box(c.ghost.position.x, c.ghost.position.z);
+      if (!box) return;
+      const [hx, hy, hz] = box.half;
+      if (c.fromY === box.y && c.halfY === hy && c.foot.w === hx * 2 && c.foot.d === hz * 2) return;
+      [c.fromY, c.halfY, c.foot] = [box.y, hy, { w: hx * 2, d: hz * 2 }];
+      c.ghost.geometry.dispose();
+      c.ghost.geometry = carryFrame(hx, hy, hz);
+      c.ghost.rotation.y = 0;
+      c.rise = heldUp(c, box.y + c.rise) - box.y;
+      standAt(c);
+    };
     const follow = (c: NonNullable<typeof carry>) => {
       if (c.wound) {
+        frameWound(c);
         c.lifted = c.wound.follow(c.lifted, c.ghost.position.x, c.ghost.position.z, c.rise);
         c.ghost.visible = !c.wound.onColumn(c.ghost.position.x, c.ghost.position.z);
       }
@@ -773,10 +789,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         floor.constant = -item.centre.y;
         if (!ray.intersectPlane(floor, onFloor)) return;
         const [hx, hy, hz] = item.half;
-        const ghost = new LineSegments(
-          new EdgesGeometry(new BoxGeometry(hx * 2, Math.max(hy * 2, 0.05), hz * 2)),
-          new LineBasicMaterial({ color: CARRY_COLOUR }),
-        );
+        const ghost = new LineSegments(carryFrame(hx, hy, hz), new LineBasicMaterial({ color: CARRY_COLOUR }));
         ghost.position.set(item.centre.x, Math.max(item.centre.y, 0.025), item.centre.z);
         ghost.rotation.y = -item.angle;
         // Over the guides, which draw through the room: the line ran straight into a light's small box.
@@ -989,6 +1002,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
         hang(c);
         return;
       }
+      frameWound(c);
       c.snapped = snapCarry(c, free);
       showCarry(c);
     };
@@ -1036,17 +1050,21 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       c.plumb.setTop(y - c.halfY);
       c.plumb.group.visible = c.rise !== 0 || y - c.halfY >= PLUMB_FROM;
     };
+    /** `y` for the piece's middle, held between the floor and the ceiling. */
+    const heldUp = (c: NonNullable<typeof carry>, y: number) => {
+      const base = c.fromY + c.seat;
+      const tall = shownConfig?.dimensions.heightMeters ?? Number.POSITIVE_INFINITY;
+      const ceiling = c.kind === "picture" ? picturesUpTo(tall) : tall;
+      // A ceiling light's lit part is built at the ceiling, whatever its height says.
+      return Math.min(Math.max(y, Math.min(c.halfY, base)), Math.max(ceiling - c.halfY, base));
+    };
     // Up and down only, along the upright plane through the piece that faces the camera.
     const raise = (c: NonNullable<typeof carry>, ray: Ray) => {
       if (!hitUpright(ray, c.ghost.position)) return false;
       // Measured from where the ghost stands, seat included, so a light lifted off a desk still stops at the ceiling.
       const base = c.fromY + c.seat;
       if (c.grip === null) c.grip = onUpright.y - (base + c.rise);
-      const tall = shownConfig?.dimensions.heightMeters ?? Number.POSITIVE_INFINITY;
-      const ceiling = c.kind === "picture" ? picturesUpTo(tall) : tall;
-      // A ceiling light's lit part is built at the ceiling, whatever its height says.
-      const y = Math.min(Math.max(onUpright.y - c.grip, Math.min(c.halfY, base)), Math.max(ceiling - c.halfY, base));
-      c.rise = y - base;
+      c.rise = heldUp(c, onUpright.y - c.grip) - base;
       floor.constant = -(c.fromY + c.rise);
       standAt(c);
       return true;

@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 
 import { act, cleanup, render } from "@testing-library/react";
 import { useMemo, useState } from "react";
-import { Box3, type BoxGeometry, type Camera, InstancedMesh, type Material, Matrix4, Mesh, type Object3D, Vector3 } from "three";
+import { Box3, type BoxGeometry, type BufferAttribute, type Camera, InstancedMesh, type Material, Matrix4, Mesh, type Object3D, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { planMetresToHue } from "@/features/room-map/model/hueChannelPosition";
@@ -1590,8 +1590,8 @@ describe("RoomView3D", () => {
     describe("that is a strip on a pole", () => {
       const wound = { stripId: "w", startX: 1.5, startY: 2, endX: 1.5, endY: 2, ledCount: 180, ledsPerMeter: 60, wrap: { diameterMeters: 0.1, turns: 8 } };
       const room: RoomMapConfig = { ...config, furniture: [], usbStrips: [wound], structures: [{ id: "c", kind: "column", x: 2.75, y: 1.2, width: 0.4, depth: 0.4 }] };
-      const openWound = () =>
-        open({ config: room, selectedId: "usb-w" }, (id, x, z) => ({ ...room, ...landCarried(room, id, x + 2.75, z + 1.75, 0, { hueAreaId: null }) }));
+      const openWound = (config = room) =>
+        open({ config, selectedId: "usb-w" }, (id, x, z) => ({ ...config, ...landCarried(config, id, x + 2.75, z + 1.75, 0, { hueAreaId: null }) }));
       /** Where the strip's LEDs are drawn on the plan, and its pole. */
       const seen = () => {
         const [leds, poles]: [Vector3[][], Box3[]] = [[], []];
@@ -1626,6 +1626,46 @@ describe("RoomView3D", () => {
         expect(seen()).toMatchObject({ strips: 1, x: expect.closeTo(2.75, 2) });
         await act(async () => void (await vi.advanceTimersByTimeAsync(400)));
         expect(seen()).toMatchObject({ strips: 1, poles: [], x: expect.closeTo(2.75, 2) });
+      });
+
+      // It was held as wide as the column, with no pole, and met the walls by that.
+      it("taken off a column is on the pole it lands on at once, marked, raised and caught at the walls by that", async () => {
+        const round = { ...room, usbStrips: [{ ...wound, startX: 2.75, endX: 2.75, startY: 1.2, endY: 1.2 }] };
+        const { onMovePiece, at, press } = await openWound(round);
+        /** The frame round what is carried: its middle and how wide and high it is. */
+        const frame = () => {
+          const boxes: { wide: number; high: number; top: number }[] = [];
+          builds.scene!.updateMatrixWorld(true);
+          builds.scene!.traverseVisible((node) => {
+            if (node.type !== "LineSegments" || node.renderOrder !== 14) return;
+            const box = new Box3().setFromBufferAttribute((node as Mesh).geometry.getAttribute("position") as BufferAttribute).applyMatrix4(node.matrixWorld);
+            boxes.push({ wide: box.max.x - box.min.x, high: box.max.y - box.min.y, top: box.max.y });
+          });
+          return boxes;
+        };
+        const from = 0.98;
+        press("pointerdown", at(2.75, 1.2, from));
+        press("pointermove", at(1.5, 2, from), true);
+        expect(seen()).toMatchObject({ strips: 1, x: expect.closeTo(1.5, 2), wide: expect.closeTo(0.1, 1) });
+        expect(seen().poles[0]!.min.x + 2.75).toBeCloseTo(1.45, 2);
+        expect(frame()).toEqual([{ wide: expect.closeTo(0.108, 2), high: expect.closeTo(1.65, 1), top: expect.closeTo(1.73, 1) }]);
+        // With snapping on, 3 cm short of the wall its own side goes to: the pole stands at it.
+        press("pointermove", at(0.08, 2, from));
+        expect(seen().poles[0]!.min.x + 2.75).toBeCloseTo(0, 2);
+        press("pointermove", at(1.5, 2, from), true);
+        // Up as far as the ceiling lets the pole's tape, not the column's.
+        press("pointermove", at(1.5, 2, from), false, 0, true);
+        press("pointermove", at(1.5, 2, from + 5), false, 0, true);
+        expect(frame()[0]!.top).toBeCloseTo(2.5, 1);
+        press("pointermove", at(1.5, 2, from), false, 0, true);
+        // The first move without ⇧ takes hold of it anew.
+        press("pointermove", at(1.5, 2, from), true);
+        press("pointermove", at(0.08, 2, from));
+        press("pointerup", at(0.08, 2, from));
+        expect(onMovePiece).toHaveBeenCalledTimes(1);
+        await act(async () => void (await vi.advanceTimersByTimeAsync(400)));
+        expect(seen()).toMatchObject({ strips: 1, wide: expect.closeTo(0.1, 1) });
+        expect(seen().poles[0]!.min.x + 2.75).toBeCloseTo(0, 2);
       });
 
       it("keeps its pole on the floor while it is raised, and goes back where it was on Esc", async () => {
