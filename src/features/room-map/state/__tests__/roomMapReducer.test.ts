@@ -4,6 +4,7 @@ import { DEFAULT_ROOM_MAP, type HueChannelPlacement, type RoomMapConfig, stripCe
 import { backlightOf, tvEdited } from "../../model/backlight";
 import { landCarried, landCarriedWith } from "../../model/carryLanding";
 import { moveGroup } from "../../model/groupMove";
+import { turnGroup } from "../../model/groupTurn";
 import { furnitureObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../../model/objectId";
 import { ROOM_OBJECT_KINDS, roomObjectAdapter } from "../../model/roomObjectKinds";
 import { ROOM_TEMPLATES } from "../../model/roomTemplates";
@@ -189,6 +190,50 @@ describe("roomMapReducer — a backlight nobody named", () => {
       gesture: { key: "nudge:tv", at },
     });
     expect(run(start, step(-1, 0), step(1, 50)).past).toHaveLength(0);
+  });
+
+  // Turned right round the screen was back where the key found it, and the strip stayed a step behind.
+  describe("a whole turn of the group in one held key", () => {
+    const chair = { id: "chair", type: "chair" as const, x: 2, y: 2.8, width: 0.6, height: 0.6, rotation: 0 };
+    const table = { ...desk, x: 1.8, y: 2, height: 0.7, rotation: 0 };
+    const monitor = { x: 2.3, y: 2.1, width: 0.6, height: 0.06 };
+    const behind = { stripId: "own", startX: 2.3, startY: 2.12, endX: 2.92, endY: 2.12, ledCount: 60 };
+    const quarter = (picked: string[], riders: string[], held: boolean): RoomMapAction => ({
+      type: "apply",
+      patch: (cfg, base) => turnGroup(cfg, new Set(picked), new Set([...picked, ...riders]), null, 90, base)!,
+      gesture: { key: "turn", at: 0, continued: held },
+    });
+    const room = (usbStrips: RoomMapConfig["usbStrips"]) =>
+      loaded({ dimensions: { widthMeters: 6, depthMeters: 5, heightMeters: 2.5 }, tvAnchor: monitor, furniture: [table, chair], usbStrips });
+    const pieces = [furnitureObjectId("desk"), furnitureObjectId("chair")];
+
+    it.each<[string, Partial<typeof behind & { portName: string }>, string[], string[]]>([
+      ["left out", {}, pieces, [TV_ANCHOR_OBJECT_ID]],
+      ["left out, on a port", { portName: "COM3" }, pieces, [TV_ANCHOR_OBJECT_ID]],
+      ["picked with the screen", {}, [...pieces, TV_ANCHOR_OBJECT_ID, usbStripObjectId("own")], []],
+      ["picked without the screen that rides along", {}, [...pieces, usbStripObjectId("own")], [TV_ANCHOR_OBJECT_ID]],
+    ])("keeps the strip behind the screen its light and puts it back: %s", (_, on, picked, riders) => {
+      const start = room([{ ...behind, ...on }]);
+      let s = start;
+      for (let i = 0; i < 4; i++) {
+        s = run(s, quarter(picked, riders, i > 0));
+        expect(light(s)).toMatchObject({ strip: { stripId: "own" }, named: false });
+      }
+      expect(s.config.usbStrips).toEqual(start.config.usbStrips);
+      expect(s.config.tvAnchor).toEqual(monitor);
+      expect(s.past).toHaveLength(0);
+    });
+
+    // Half way round it lies behind the screen, and went on with that as its light.
+    it("goes on turning a strip that comes behind the screen on the way", () => {
+      const front = { ...behind, startY: 2.4, endY: 2.4 };
+      const start = room([front]);
+      expect(light(start)).toBeNull();
+      let s = start;
+      for (let i = 0; i < 4; i++) s = run(s, quarter([...pieces, usbStripObjectId("own")], [TV_ANCHOR_OBJECT_ID], i > 0));
+      const { startX, startY, endX, endY } = s.config.usbStrips[0]!;
+      [startX, startY, endX, endY].forEach((at, i) => expect(at).toBeCloseTo([front.startX, front.startY, front.endX, front.endY][i]!, 2));
+    });
   });
 
   it("lets the strip go when it is dragged off on its own", () => {

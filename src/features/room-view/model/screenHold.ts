@@ -1,5 +1,5 @@
 // How the captured screen is held: on the wall, on what stands under it, or by its desk's edge. Free of
-// three.js, since the room builds it, the plan draws it and the card says when a picked style cannot show.
+// three.js, since the room builds it, the flat picture draws it and the card says when a picked style cannot show.
 import {
   type FurniturePlacement,
   type RoomMapConfig,

@@ -1205,3 +1205,48 @@ describe("buildRoomScene — a strip held in another shape", () => {
     disposeScene(room.scene);
   });
 });
+
+describe("buildRoomScene — the calm room, for the view from straight above", () => {
+  const over: RoomMapConfig = {
+    ...DEFAULT_ROOM_MAP,
+    furniture: [{ id: "table", type: "table", variant: "coffee", x: 2, y: 1.6, width: 1, height: 0.6 }],
+    hueChannels: [
+      { channelIndex: 0, x: 0, y: 0, z: 1, zOrigin: "user", fixture: "ceiling" },
+      { channelIndex: 1, x: -0.8, y: 0, z: -0.4, zOrigin: "user", fixture: "tableLamp" },
+    ],
+    structures: [
+      { id: "l", kind: "light", x: 1, y: 1, fixture: "pendant" },
+      { id: "b", kind: "beam", x1: 1, y1: 0, x2: 1, y2: 4, width: 0.2, dropMeters: 0.3 },
+    ],
+  };
+  const lit = (scene: Scene) => {
+    const out = { lights: 0, instanced: 0, highest: 0 };
+    scene.traverse((o) => {
+      if (o instanceof InstancedMesh) out.instanced++;
+      if ((o as { isPointLight?: boolean }).isPointLight || (o as { isSpotLight?: boolean }).isSpotLight) out.lights++;
+      if (o instanceof Mesh && !(o instanceof InstancedMesh) && (o.material as { vertexColors?: boolean }).vertexColors) out.highest = Math.max(out.highest, new Box3().setFromObject(o).max.y);
+    });
+    return out;
+  };
+
+  it("lets no lamp give light, and leaves out what hangs over the room", () => {
+    const full = buildRoomScene(over, OPTIONS);
+    const calm = buildRoomScene(over, { ...OPTIONS, calm: true });
+    expect(lit(full.scene)).toMatchObject({ lights: expect.any(Number), highest: expect.closeTo(DEFAULT_ROOM_MAP.dimensions.heightMeters, 1) });
+    expect(lit(full.scene).lights).toBeGreaterThan(0);
+    // The walls are the highest thing left.
+    expect(lit(calm.scene)).toEqual({ lights: 0, instanced: 0, highest: expect.closeTo(calm.standing, 2) });
+    disposeScene(full.scene);
+    disposeScene(calm.scene);
+  });
+
+  it("keeps a lamp that stands, and every light to be picked and carried", () => {
+    const full = buildRoomScene(over, OPTIONS);
+    const calm = buildRoomScene(over, { ...OPTIONS, calm: true });
+    expect(calm.pickables.map((p) => p.id)).toEqual(full.pickables.map((p) => p.id));
+    const drawn = (room: typeof calm) => room.scene.children.reduce((n, o) => n + (o instanceof Mesh && !(o instanceof InstancedMesh) ? o.geometry.getAttribute("position").count : 0), 0);
+    const none = buildRoomScene({ ...over, hueChannels: [] }, { ...OPTIONS, calm: true });
+    expect(drawn(calm)).toBeGreaterThan(drawn(none));
+    for (const room of [full, calm, none]) disposeScene(room.scene);
+  });
+});

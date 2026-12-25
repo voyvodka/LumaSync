@@ -39,7 +39,7 @@ interface FieldPlace {
   wide?: 5;
   /** 1 stays longest as the bar narrows; 3 is always under "More". */
   rank: 1 | 2 | 3;
-  /** Shown together or not at all. */
+  /** Shown together or not at all, and side by side under "More". */
   pair?: string;
 }
 
@@ -103,13 +103,19 @@ export type Field = NumberField | HeightField | PickField | NodeField;
 export interface Verb {
   key: string;
   label: string;
-  /** Only for a verb in the bar; under "More" each is a word. */
   icon?: ReactNode;
   danger?: boolean;
   disabled?: boolean;
-  pressed?: boolean;
   title?: string;
   onPress: () => void;
+}
+
+/** A row under "More": its icon, its word and, where it is on, a check. */
+export interface MenuVerb extends Omit<Verb, "icon" | "danger"> {
+  icon: ReactNode;
+  pressed?: boolean;
+  /** What does something to the piece (as when absent), what leads to another page, and the lock, in that order. */
+  group?: "piece" | "away" | "lock";
 }
 
 export interface Main {
@@ -123,6 +129,8 @@ export interface Main {
   busy?: boolean;
   title?: string;
   testId?: string;
+  /** After the icons, and as wide as what a single piece has there: they stay where that has them. */
+  last?: boolean;
   onPress?: () => void;
   /** Opens a list instead. */
   list?: { options: readonly DockOption<string>[]; onPick: (value: string) => void };
@@ -148,10 +156,12 @@ export interface Card {
   main?: Main;
   /** In the bar, most used first. */
   quick: readonly Field[];
+  /** For the stick from above alone, where the bar has it as a number or not at all: a zone's base. */
+  stick?: HeightField;
   /** Under "More", always. */
   more: readonly Field[];
   verbs: readonly Verb[];
-  moreVerbs: readonly Verb[];
+  moreVerbs: readonly MenuVerb[];
 }
 
 /** Each kind's card: built from the map, handed to whatever lays it out. */

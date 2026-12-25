@@ -4,9 +4,10 @@ import type { HueChannelPlacement } from "@/shared/contracts/roomMap";
 import { IconTrash } from "@/shared/ui/icons";
 
 import { hueChannelDotText, hueChannelName } from "../../model/hueChannelLabel";
-import type { Main, NumberField, Verb } from "./card";
-import { IconDuplicate } from "./dockIcons";
+import type { Main, MenuVerb, NumberField, Verb } from "./card";
+import { IconDuplicate, IconRotate } from "./dockIcons";
 import { Disc } from "./DockParts";
+import { IconLock } from "./menuIcons";
 
 /** Where it stands on the floor, the last pair under "More" on every card. */
 export function positionFields(
@@ -22,6 +23,7 @@ export function positionFields(
     kind: "number",
     span: 2,
     rank: 3,
+    pair: "place",
     unit: "m",
     min: bounds && 0,
     max: bounds?.[axis],
@@ -37,14 +39,19 @@ export function positionFields(
 }
 
 /** Locked, a card's next step is to unlock it: its button says so, and "More" has no second one. */
-export function lockParts(t: TFunction, locked: boolean, onToggle: () => void): { main?: Main; verbs: Verb[] } {
+export function lockParts(t: TFunction, locked: boolean, onToggle: () => void): { main?: Main; verbs: MenuVerb[] } {
   return locked
     ? { main: { label: t("roomMap:objectPanel.unlock"), onPress: onToggle }, verbs: [] }
-    : { verbs: [{ key: "lock", label: t("roomMap:objectPanel.lock"), onPress: onToggle }] };
+    : { verbs: [{ key: "lock", label: t("roomMap:objectPanel.lock"), icon: <IconLock />, group: "lock", onPress: onToggle }] };
 }
 
 export function deleteVerb(t: TFunction, onPress: () => void, disabled = false): Verb {
   return { key: "delete", label: t("roomMap:objectPanel.delete"), icon: <IconTrash />, danger: true, disabled, onPress };
+}
+
+/** A step of R. */
+export function rotateVerb(t: TFunction, onPress: () => void, disabled = false): Verb {
+  return { key: "rotate", label: t("roomMap:contextMenu.rotate"), title: `${t("roomMap:contextMenu.rotate")} (R)`, icon: <IconRotate />, disabled, onPress };
 }
 
 export function duplicateVerb(t: TFunction, onPress: () => void): Verb {

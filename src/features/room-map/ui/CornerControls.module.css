@@ -4,7 +4,7 @@
     top: 8px;
     right: 12px;
     z-index: 30;
-    /* Its own layer: WKWebView painted the plan's composited layer over it while the plan moved. */
+    /* Its own layer: WKWebView painted the room's composited layer over it while the room moved. */
     will-change: transform;
     display: flex;
     align-items: center;
@@ -23,15 +23,6 @@
     box-shadow: inset 0 0 0 1px var(--lm-line-2);
   }
   .group { display: flex; align-items: center; }
-  /* The plan's zoom or the 3D camera, at the zoom's width (32 + 48 + 32), so the capsule is one
-     width on both stages. */
-  .slot {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    min-width: 112px;
-  }
-
   .button {
     display: grid;
     place-items: center;
@@ -79,7 +70,7 @@
   .solo:hover:not(:disabled) { background: var(--lm-panel-2); }
 
   /* The stage shown is marked by the face switch's plate, so never by colour alone, and the plate
-     slides between the two as the face switch's does; the labels never move. */
+     slides between them as the face switch's does; the labels never move. */
   .stages {
     position: relative;
     padding: 0;
@@ -87,17 +78,18 @@
   .stageGroup {
     position: relative;
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
     height: 100%;
   }
-  .button.stage { width: 44px; }
+  .button.stage { width: 52px; }
   .button.stage[aria-checked="true"] { color: var(--lm-amber); }
   .stageMark {
     position: absolute;
     top: 0;
     bottom: 0;
     left: 0;
-    width: 44px;
+    width: 52px;
     border-radius: 8px;
     background: var(--lm-panel-2);
     box-shadow: inset 0 0 0 1px var(--lm-amber);

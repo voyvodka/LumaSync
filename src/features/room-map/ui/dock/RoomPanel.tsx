@@ -47,8 +47,10 @@ export interface RoomSettings {
   onGridStrokeWidthChange: (width: number) => void;
   showHueZones: boolean;
   onShowHueZonesChange: (show: boolean) => void;
-  /** The grid is the plan's; the 3D stage hides its switch. */
-  onPlan?: boolean;
+  /** Looked down on, where the grid is drawn; from its corner the room has none, and no switch for it. */
+  gridDrawn: boolean;
+  /** There is a view from above to pull the walls in; without 3D there is none. */
+  wallsPulled: boolean;
   /** What the room is finished in; the 3D room draws it. */
   surfaces: { value: RoomSurfaces | undefined; onChange: (patch: RoomSurfaces) => void };
   /** Opens a copy of the room beside it. */
@@ -57,7 +59,7 @@ export interface RoomSettings {
   copyFull: boolean;
 }
 
-/** The room itself: its height and shape, what the plan draws over it, and ways to another one. */
+/** The room itself: its height and shape, what is drawn over it, and ways to another one. */
 export function RoomPanel({
   open,
   onClose,
@@ -103,12 +105,12 @@ export function RoomPanel({
         <FieldHint id={`${hintId}-height`}>{t("roomMap:settings.roomHeightHint")}</FieldHint>
 
         <RoomShapeField shape={settings.shape} dimensions={dimensions} onChange={settings.onShapeChange} />
-        {/* The plan's walls are handles with no mark of their own until hovered; this is where that is said. */}
-        <FieldHint>{settings.shape.kind === "rect" ? t("roomMap:shape.planHintRect") : t("roomMap:shape.planHintShaped")}</FieldHint>
+        {/* From above the walls are handles with no mark of their own until hovered; this is where that is said. */}
+        <FieldHint>{t(!settings.wallsPulled ? "roomMap:shape.flatHint" : settings.shape.kind === "rect" ? "roomMap:shape.planHintRect" : "roomMap:shape.planHintShaped")}</FieldHint>
 
         <SurfaceFields {...settings.surfaces} />
 
-        {/* Both stages carry pieces and draw the zones, so these stay out of the plan's switches below. */}
+        {/* However the room is seen, pieces are carried and zones drawn. */}
         <label className={styles.toggle}>
           <span>{t("roomMap:settings.snapToObjects")}</span>
           <Toggle
@@ -129,7 +131,7 @@ export function RoomPanel({
         </label>
         <FieldHint id={`${hintId}-zones`}>{t("roomMap:settings.showHueZonesHint")}</FieldHint>
 
-        {settings.onPlan !== false && (
+        {settings.gridDrawn && (
           <>
             <label className={styles.toggle}>
               <span>{t("roomMap:settings.showGrid")}</span>

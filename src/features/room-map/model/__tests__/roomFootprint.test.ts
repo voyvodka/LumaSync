@@ -11,7 +11,6 @@ import {
   FOOTPRINT_SIDES,
   type FootprintShape,
   footprintMinimumSize,
-  movableWalls,
   moveFootprintWall,
   moveFootprintWallClamped,
   notchAt,
@@ -136,29 +135,21 @@ describe("footprintMinimumSize", () => {
 describe("dragging and notching the outline", () => {
   const L = buildFootprint({ kind: "L", corner: "bottomRight", width: 2, depth: 1.5 }, dims) ?? [];
 
-  it("offers only the walls inside the room's box", () => {
-    const walls = movableWalls(L, dims);
-    expect(walls.map((w) => [w.axis, w.a, w.b])).toEqual([
-      ["y", { x: 5, y: 2.5 }, { x: 3, y: 2.5 }],
-      ["x", { x: 3, y: 2.5 }, { x: 3, y: 4 }],
-    ]);
-    expect(movableWalls(resolveRoomFootprint({ dimensions: dims }), dims)).toEqual([]);
-  });
+  /** The cut's level wall, inside the room's box. */
+  const level = L.findIndex((c, i) => c.y === 2.5 && L[(i + 1) % L.length]!.y === 2.5);
 
   it("moves a wall to the centimetre, and stops where the outline would break", () => {
-    const [level] = movableWalls(L, dims);
-    expect(moveFootprintWall(L, dims, level!.index, 0.504)).toContainEqual({ x: 3, y: 3 });
+    expect(moveFootprintWall(L, dims, level, 0.504)).toContainEqual({ x: 3, y: 3 });
     // Down onto the back wall would leave a zero-length wall.
-    expect(moveFootprintWall(L, dims, level!.index, 1.5)).toBeNull();
+    expect(moveFootprintWall(L, dims, level, 1.5)).toBeNull();
   });
 
   it("lands a drag past the limit on the last good centimetre instead of freezing short of it", () => {
-    const [level] = movableWalls(L, dims);
-    const landed = moveFootprintWallClamped(L, dims, level!.index, 1.5);
+    const landed = moveFootprintWallClamped(L, dims, level, 1.5);
     const y = landed!.find((c) => c.x === 5 && c.y > 2.5 && c.y < 4)!.y;
     // A wall keeps 10 cm, so the cut's floor stops 10 cm short of the back wall.
     expect(y).toBeCloseTo(3.9, 5);
-    expect(moveFootprintWallClamped(L, dims, level!.index, 0.5)).toEqual(moveFootprintWall(L, dims, level!.index, 0.5));
+    expect(moveFootprintWallClamped(L, dims, level, 0.5)).toEqual(moveFootprintWall(L, dims, level, 0.5));
   });
 
   it("cuts a notch into a rectangle where it was double-clicked, and not into a shaped room", () => {

@@ -28,12 +28,10 @@ state (`useSolidColorDraft` carries the drag draft), not from a global variable.
 accent back is a design decision, not a refactor.
 
 **Zone colours are data, not chrome.** `--lm-zone-1..6` identify room-map zones and object types
-(`room-map/model/zoneColor.ts`); USB strips map to `--lm-zone-6`, a cyan, and `UsbStripObject`
-draws `bg-cyan-500`. Those are not a legacy palette to migrate.
+(`room-map/model/zoneColor.ts`); USB strips map to `--lm-zone-6`, a cyan. Those are not a legacy palette to migrate.
 
-**What is left of the old palette is small, and it only shrinks.** Slate is gone. Raw Tailwind
-`zinc-*` and palette colours survive in the room-map canvas objects and overlays (`room-map/ui/`). A file touched for another reason moves to the tokens in the
-same change; nothing new starts on the raw palette, and there is no third palette.
+**The old palette is gone.** Raw Tailwind `zinc-*`, slate and palette colours are in no component; nothing new
+starts on them, and there is no third palette beside the tokens and the zone colours.
 
 **No component or icon library.** Tailwind 4, the `lm-*` classes and `src/shared/ui/` only. Icons
 are hand-drawn inline SVG in `src/shared/ui/icons.tsx` (`stroke="currentColor"`, `fill="none"`); an

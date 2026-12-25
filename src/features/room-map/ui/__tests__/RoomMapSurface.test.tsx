@@ -10,7 +10,7 @@ import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
 import { furnitureObjectId, TV_ANCHOR_OBJECT_ID } from "../../model/objectId";
 import type { RoomMapDocument } from "../../state/useRoomMapDocument";
 import type { RoomFailure } from "../RoomMapEditor";
-import { __openOnPlanForTests, __preloadFacesForTests, __resetRoomViewFailure, RoomMapSurface } from "../RoomMapSurface";
+import { __openFlatForTests, __preloadFacesForTests, __resetRoomViewFailure, RoomMapSurface } from "../RoomMapSurface";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -38,23 +38,23 @@ vi.mock("@/features/persistence/shellStore", () => ({
 
 const held = vi.hoisted(() => ({ doc: null as RoomMapDocument | null }));
 
-// The plan stands in as a button that edits the map and a readout of its history, so a test can
+// The editor stands in as a button that edits the map and a readout of its history, so a test can
 // tell whether the map outlived a switch.
 vi.mock("../RoomMapEditor", () => ({
   RoomMapEditor: ({ doc, roomFailure, lampFamilies, room3d }: { room3d?: boolean; lampFamilies?: ReadonlyMap<number, string>; doc: RoomMapDocument; roomFailure?: RoomFailure | null }) => {
     held.doc = doc;
     return (
-    <div data-testid="plan" data-can-undo={String(doc.canUndo)} data-furniture={doc.config.furniture.length} data-lamps={lampFamilies?.size} data-room-failed={roomFailure ? "true" : undefined} data-room3d={room3d}>
-      <button type="button" data-testid="plan-say" onClick={() => doc.notice.show({ text: "said" })} />
-      <button type="button" data-testid="plan-retry" onClick={() => roomFailure?.onRetry()} />
+    <div data-testid="editor" data-can-undo={String(doc.canUndo)} data-furniture={doc.config.furniture.length} data-lamps={lampFamilies?.size} data-room-failed={roomFailure ? "true" : undefined} data-room3d={room3d}>
+      <button type="button" data-testid="editor-say" onClick={() => doc.notice.show({ text: "said" })} />
+      <button type="button" data-testid="editor-retry" onClick={() => roomFailure?.onRetry()} />
       <button
         type="button"
-        data-testid="plan-edit"
+        data-testid="editor-edit"
         onClick={() => doc.apply({ dimensions: { ...doc.config.dimensions, widthMeters: 6 } })}
       />
       <button
         type="button"
-        data-testid="plan-template"
+        data-testid="editor-template"
         onClick={() => void doc.rooms.onPick({ ...DEFAULT_ROOM_MAP, furniture: [{ id: "f", type: "bed", x: 0, y: 0, width: 1.6, height: 2 }] })}
       />
     </div>
@@ -127,27 +127,27 @@ afterEach(() => {
 });
 
 describe("RoomMapSurface — faces", () => {
-  it("opens on the room, and Edit swaps it for the plan", async () => {
+  it("opens on the room, and Edit swaps it for the editor", async () => {
     await renderSurface();
     expect(screen.getByTestId("room-view-3d")).toBeInTheDocument();
-    expect(screen.queryByTestId("plan")).toBeNull();
+    expect(screen.queryByTestId("editor")).toBeNull();
     expect(radio("roomMap:face.view")).toHaveAttribute("aria-checked", "true");
 
     act(() => radio("roomMap:face.edit").click());
 
-    // The face left behind unmounts: no plan rendering under the room, no WebGL context under the plan.
-    expect(screen.getByTestId("plan")).toBeInTheDocument();
+    // The face left behind unmounts.
+    expect(screen.getByTestId("editor")).toBeInTheDocument();
     expect(screen.queryByTestId("room-view-3d")).toBeNull();
 
     act(() => radio("roomMap:face.view").click());
     expect(screen.getByTestId("room-view-3d")).toBeInTheDocument();
-    expect(screen.queryByTestId("plan")).toBeNull();
+    expect(screen.queryByTestId("editor")).toBeNull();
   });
 
   it("reads the line over the dock out, and drops it with the face it was said in", async () => {
     await renderSurface();
     act(() => radio("roomMap:face.edit").click());
-    act(() => screen.getByTestId("plan-say").click());
+    act(() => screen.getByTestId("editor-say").click());
     expect(screen.getByTestId("room-said")).toHaveTextContent("said");
     act(() => radio("roomMap:face.view").click());
     expect(screen.getByTestId("room-said")).toBeEmptyDOMElement();
@@ -168,13 +168,13 @@ describe("RoomMapSurface — faces", () => {
   it("keeps the map's history across a switch, because the map is the surface's", async () => {
     await renderSurface();
     act(() => radio("roomMap:face.edit").click());
-    act(() => screen.getByTestId("plan-edit").click());
-    expect(screen.getByTestId("plan")).toHaveAttribute("data-can-undo", "true");
+    act(() => screen.getByTestId("editor-edit").click());
+    expect(screen.getByTestId("editor")).toHaveAttribute("data-can-undo", "true");
 
     act(() => radio("roomMap:face.view").click());
     act(() => radio("roomMap:face.edit").click());
 
-    expect(screen.getByTestId("plan")).toHaveAttribute("data-can-undo", "true");
+    expect(screen.getByTestId("editor")).toHaveAttribute("data-can-undo", "true");
   });
 
   // Edit needs them too: a Hue light's inspector names the model the bridge reports.
@@ -183,7 +183,7 @@ describe("RoomMapSurface — faces", () => {
     expect(viewer.props?.lampFamilies).toBe(lamps);
 
     act(() => radio("roomMap:face.edit").click());
-    expect(screen.getByTestId("plan")).toHaveAttribute("data-lamps", "1");
+    expect(screen.getByTestId("editor")).toHaveAttribute("data-lamps", "1");
   });
 
   it("keeps keyboard focus on the switch as the arrow keys change the face", async () => {
@@ -195,7 +195,7 @@ describe("RoomMapSurface — faces", () => {
       fireEvent.keyDown(view, { key: "ArrowRight" });
     });
 
-    expect(screen.getByTestId("plan")).toBeInTheDocument();
+    expect(screen.getByTestId("editor")).toBeInTheDocument();
     expect(document.activeElement).toBe(radio("roomMap:face.edit"));
   });
 
@@ -218,16 +218,16 @@ describe("RoomMapSurface — faces", () => {
     await renderSurface();
     await act(async () => fireEvent.click(screen.getByTestId("template-blank")));
     expect(screen.queryByTestId("templates")).toBeNull();
-    expect(screen.getByTestId("plan")).toHaveAttribute("data-can-undo", "false");
+    expect(screen.getByTestId("editor")).toHaveAttribute("data-can-undo", "false");
   });
 
-  it("opens a first pick on the plan where the room could not be drawn", async () => {
-    __openOnPlanForTests();
+  it("opens a first pick on the flat picture where the room could not be drawn", async () => {
+    __openFlatForTests();
     stored({});
     await renderSurface();
     await act(async () => fireEvent.click(screen.getByTestId("template-pick")));
-    expect(screen.getByTestId("plan")).toHaveAttribute("data-furniture", "1");
-    expect(screen.getByTestId("plan")).toHaveAttribute("data-room3d", "false");
+    expect(screen.getByTestId("editor")).toHaveAttribute("data-furniture", "1");
+    expect(screen.getByTestId("editor")).toHaveAttribute("data-room3d", "false");
   });
 
   it("stays in a blank room picked by hand when the tab is opened again", async () => {
@@ -261,12 +261,12 @@ describe("RoomMapSurface — faces", () => {
     act(() => radio("roomMap:face.edit").click());
     // The pick saves the map; its write settles inside act.
     await act(async () => {
-      fireEvent.click(screen.getByTestId("plan-template"));
+      fireEvent.click(screen.getByTestId("editor-template"));
     });
     expect(screen.queryByTestId("templates")).toBeNull();
-    const plan = screen.getByTestId("plan");
-    expect(plan).toHaveAttribute("data-furniture", "1");
-    expect(plan).toHaveAttribute("data-can-undo", "true");
+    const editor = screen.getByTestId("editor");
+    expect(editor).toHaveAttribute("data-furniture", "1");
+    expect(editor).toHaveAttribute("data-can-undo", "true");
     expect(store.state).not.toHaveProperty("roomLayouts");
   });
 
@@ -286,7 +286,7 @@ describe("RoomMapSurface — several rooms", () => {
       roomLayouts: { activeId: "a", rooms: [{ id: "a" }, { id: "b", config: { ...DEFAULT_ROOM_MAP, ...other } }] },
     };
   };
-  /** The View face with the document in hand, read off the plan on the way. */
+  /** The View face with the document in hand, read off the editor on the way. */
   async function inView() {
     await renderSurface();
     act(() => radio("roomMap:face.edit").click());
@@ -318,7 +318,7 @@ describe("RoomMapSurface — several rooms", () => {
     const rooms = await inView();
     await act(async () => rooms.onSwitch("b"));
     expect(screen.queryByTestId("templates")).toBeNull();
-    expect(screen.getByTestId("plan")).toHaveAttribute("data-can-undo", "false");
+    expect(screen.getByTestId("editor")).toHaveAttribute("data-can-undo", "false");
     expect(radio("roomMap:face.edit")).toHaveAttribute("aria-checked", "true");
   });
 
@@ -331,18 +331,18 @@ describe("RoomMapSurface — several rooms", () => {
 });
 
 describe("RoomMapSurface — a room that cannot open", () => {
-  it("falls back to the plan and logs, stays there on the next visit, and View tries again", async () => {
+  it("falls back to the flat picture and logs, stays there on the next visit, and View tries again", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const first = await renderSurface();
 
     act(() => viewer.fail?.(new Error("no WebGL")));
 
     expect(error).toHaveBeenCalled();
-    expect(screen.getByTestId("plan")).toHaveAttribute("data-room-failed", "true");
+    expect(screen.getByTestId("editor")).toHaveAttribute("data-room-failed", "true");
 
     first.unmount();
     await renderSurface();
-    expect(screen.getByTestId("plan")).toBeInTheDocument();
+    expect(screen.getByTestId("editor")).toBeInTheDocument();
     expect(screen.queryByTestId("room-view-3d")).toBeNull();
 
     act(() => radio("roomMap:face.viewUnavailable").click());
@@ -354,7 +354,7 @@ describe("RoomMapSurface — a room that cannot open", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     await renderSurface();
     act(() => viewer.fail?.(new Error("WebGL context lost")));
-    act(() => screen.getByTestId("plan-retry").click());
+    act(() => screen.getByTestId("editor-retry").click());
     expect(screen.getByTestId("room-view-3d")).toBeInTheDocument();
     // The line it was pressed in is gone: the keys stay on the switch.
     expect(document.activeElement).toBe(radio("roomMap:face.view"));

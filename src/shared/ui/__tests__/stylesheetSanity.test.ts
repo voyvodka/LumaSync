@@ -148,15 +148,9 @@ describe("stylesheet sanity", () => {
     expect(loose.sort()).toEqual(["fonts.css", "styles.css"]);
   });
 
-  it("lets src/styles hold what is global, and the room sheets still there only shrink", () => {
+  it("lets src/styles hold what is global, and no feature's own rules", () => {
     const onDisk = readdirSync(join(SRC, "styles")).filter((f) => f.endsWith(".css")).sort();
-    expect(onDisk).toEqual(["base.css", "hue-channel-map.css", "room-map.css", "theme.css", "tokens.css"]);
-    // Lower a limit with the rules that move out; a new rule goes into its component's module.
-    const LINES: Record<string, number> = { "hue-channel-map.css": 91, "room-map.css": 178 };
-    for (const [file, limit] of Object.entries(LINES)) {
-      const lines = readFileSync(join(SRC, "styles", file), "utf8").trimEnd().split("\n").length;
-      expect(lines, `${file} may not grow`).toBeLessThanOrEqual(limit);
-    }
+    expect(onDisk).toEqual(["base.css", "theme.css", "tokens.css"]);
   });
 
   it("has every class another file reads through an exported sheet", () => {

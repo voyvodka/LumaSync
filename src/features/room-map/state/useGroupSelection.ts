@@ -1,17 +1,15 @@
-import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ridersOf } from "@/features/room-view/model/riders";
 import type { HueChannelPlacement, RoomMapConfig } from "@/shared/contracts/roomMap";
 import { stripCentre } from "@/shared/contracts/roomMap";
 
 import type { Arrow } from "../model/cameraArrows";
-import { carryGroup, groupStep, moveGroup } from "../model/groupMove";
+import { moveGroup } from "../model/groupMove";
 import { removeGroup } from "../model/groupRemove";
 import { hueToPlanMetres, resolveHueChannelWorld } from "../model/hueChannelPosition";
 import { furnitureObjectId, hueChannelObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../model/objectId";
 import { roomObjectAdapter, worldStep } from "../model/roomObjectKinds";
-import { anchorWallItem } from "../model/roomStructures";
-import { findWallItem } from "../model/wallItems";
 import type { RoomMapDocument } from "./useRoomMapDocument";
 
 /** Picked alone, never with others: a window and a floor plan stay where they are. */
@@ -24,10 +22,11 @@ function isThere(map: RoomMapConfig, id: string): boolean {
   return ref !== null && roomObjectAdapter(ref).exists(map, ref);
 }
 
-const withRiders = (map: RoomMapConfig, members: ReadonlySet<string>): ReadonlySet<string> => new Set([...members, ...ridersOf(map, members)]);
+/** `members` with what rides on them. */
+export const withRiders = (map: RoomMapConfig, members: ReadonlySet<string>): ReadonlySet<string> => new Set([...members, ...ridersOf(map, members)]);
 
 /** Several objects at once — furniture, the TV, lights, strips, pictures: ⇧ and a click, in the room or
- *  the objects list, adds or takes one away, and on the plan a box on the floor takes what it covers. The
+ *  the objects list, adds or takes one away, and looked down on a box on the floor takes what it covers. The
  *  one last pressed is what the inspector shows; a drag of a piece or the TV and the arrows move them
  *  all, with what rides on one of them. */
 export function useGroupSelection({
@@ -40,8 +39,6 @@ export function useGroupSelection({
   apply,
   select,
   handleDelete,
-  rootRef,
-  pxPerMeter,
 }: {
   /** What is drawn: the map, or a template's preview of it. */
   config: RoomMapConfig;
@@ -55,9 +52,6 @@ export function useGroupSelection({
   apply: RoomMapDocument["apply"];
   select: RoomMapDocument["select"];
   handleDelete: () => void;
-  /** Holds the drawn objects the followers of a group drag are found in. */
-  rootRef: RefObject<HTMLElement | null>;
-  pxPerMeter: number;
 }) {
   const { widthMeters, depthMeters } = config.dimensions;
   const [picked, setGroup] = useState<readonly string[]>([]);
@@ -73,25 +67,6 @@ export function useGroupSelection({
     if (groupRef.current.length > 0) setGroup([]);
   }, []);
   const grouped = group.length > 1;
-  const goers = useMemo(() => (grouped ? withRiders(config, groupSet) : groupSet), [grouped, config, groupSet]);
-  const shiftHeld = useRef(false);
-  useEffect(() => {
-    const track = (e: KeyboardEvent) => {
-      shiftHeld.current = e.shiftKey;
-    };
-    // A key let go in another window sends no keyup here.
-    const blur = () => {
-      shiftHeld.current = false;
-    };
-    window.addEventListener("keydown", track);
-    window.addEventListener("keyup", track);
-    window.addEventListener("blur", blur);
-    return () => {
-      window.removeEventListener("keydown", track);
-      window.removeEventListener("keyup", track);
-      window.removeEventListener("blur", blur);
-    };
-  }, []);
   useEffect(() => {
     if (docSelectedId === null || (grouped && !groupSet.has(docSelectedId))) clearGroup();
   }, [docSelectedId, grouped, groupSet, clearGroup]);
@@ -110,6 +85,14 @@ export function useGroupSelection({
       select(objectId);
     },
     [select, selectedId, groupSet, clearGroup],
+  );
+  const pickAll = useCallback(
+    (ids: readonly string[]) => {
+      groupRef.current = ids;
+      setGroup(ids);
+      select(ids[ids.length - 1] ?? null);
+    },
+    [select],
   );
   const handleMarquee = useCallback(
     (box: { x0: number; y0: number; x1: number; y1: number }, additive: boolean) => {
@@ -138,37 +121,6 @@ export function useGroupSelection({
     },
     [config.furniture, config.tvAnchor, config.usbStrips, config.zones, visibleHueChannels, widthMeters, depthMeters, group, select],
   );
-  // Followers move with the drag by a CSS `translate` on their own element, which composes with
-  // their placement and rotation and costs no render per move; the drop writes them all at once.
-  const followers = useCallback(
-    (except: string) =>
-      [...goers].flatMap((id) => {
-        const ref = parseObjectId(id);
-        const el = id === except || !ref || roomObjectAdapter(ref).isLocked(config, ref, { hueAreaId }) ? null : rootRef.current?.querySelector<HTMLElement>(`[data-object-id="${CSS.escape(id)}"]`);
-        return el ? [{ id, el }] : [];
-      }),
-    [config, goers, hueAreaId, rootRef],
-  );
-  const handleGroupDragMove = useCallback(
-    (dragger: string, dx: number, dy: number) => {
-      const by = groupStep(config, goers, hueAreaId, dx, dy);
-      for (const { id, el } of followers(dragger)) {
-        const ref = parseObjectId(id);
-        const picture = ref?.kind === "picture" ? findWallItem(config, ref.structureId, "picture") : null;
-        const wall = picture && anchorWallItem(picture, config);
-        el.style.translate = `${wall && !wall.alongX ? 0 : by.dx * pxPerMeter}px ${wall?.alongX ? 0 : by.dy * pxPerMeter}px`;
-      }
-    },
-    [config, goers, hueAreaId, followers, pxPerMeter],
-  );
-  const handleGroupDragEnd = useCallback(
-    (dragger: string, dx: number, dy: number) => {
-      for (const { el } of followers(dragger)) el.style.translate = "";
-      if (dx === 0 && dy === 0) return;
-      apply((cfg) => carryGroup(cfg, goers, hueAreaId, dx, dy));
-    },
-    [apply, followers, goers, hueAreaId],
-  );
   /** A key's step of them all, keyed by who they are: held it is one undo step, and another group's is its own. What
    *  rides on them is read as the key found it, or a desk held over a speaker on the floor took that along. */
   const nudgeGroup = useCallback(
@@ -189,5 +141,5 @@ export function useGroupSelection({
     select(null);
   }, [grouped, group, handleDelete, apply, hueAreaId, select]);
 
-  return { groupSet, grouped, pick, shiftHeld, nudgeGroup, handleMarquee, handleGroupDragMove, handleGroupDragEnd, handleDeleteSelection };
+  return { groupSet, grouped, pick, pickAll, nudgeGroup, handleMarquee, handleDeleteSelection };
 }

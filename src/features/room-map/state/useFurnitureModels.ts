@@ -3,9 +3,8 @@ import { useMemo, useRef } from "react";
 import { classifyFurniture, type FurnitureModel } from "@/features/room-view/model/furnitureModel";
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 
-/** Each piece's model for the plan, as the 3D room reads it. A piece whose reading did not change
- *  keeps the same model object, so an edit to one piece re-renders only the pieces it changed —
- *  the plan's objects are memos. */
+/** Each piece's model, as the 3D room reads it. A piece whose reading did not change
+ *  keeps the same model object, so an edit to one piece re-renders only the pieces it changed. */
 export function useFurnitureModels(config: RoomMapConfig): ReadonlyMap<string, FurnitureModel> {
   const previous = useRef(new Map<string, { key: string; model: FurnitureModel }>());
   return useMemo(() => {

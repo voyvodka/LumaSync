@@ -1,4 +1,4 @@
-/** The plan and the templates are chunks of their own: what is on screen until each is in. */
+/** The editor and the templates are chunks of their own: what is on screen until each is in. */
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -65,13 +65,13 @@ function chunk(path: string, module: object): Chunk {
   return made;
 }
 
-let plan: Chunk;
+let editor: Chunk;
 let templates: Chunk;
 
 beforeEach(() => {
   // Each test reads the chunks for the first time.
   vi.resetModules();
-  plan = chunk("../RoomMapEditor", { RoomMapEditor: ({ focusOnMount }: { focusOnMount?: boolean }) => <div data-testid="plan" data-focus={focusOnMount} /> });
+  editor = chunk("../RoomMapEditor", { RoomMapEditor: ({ focusOnMount }: { focusOnMount?: boolean }) => <div data-testid="editor" data-focus={focusOnMount} /> });
   templates = chunk("../TemplateSelector", {
     TemplateSelector: ({ onSelect }: { onSelect: (config: RoomMapConfig) => void }) => <button type="button" data-testid="templates" onClick={() => onSelect(DEFAULT_ROOM_MAP)} />,
   });
@@ -93,13 +93,13 @@ describe("RoomMapSurface — a face still being read", () => {
   it("is not asked for by a room that is only looked at", async () => {
     await open(DRAWN);
     expect(screen.getByTestId("room-view-3d")).toBeInTheDocument();
-    expect([plan.asked, templates.asked]).toEqual([false, false]);
+    expect([editor.asked, templates.asked]).toEqual([false, false]);
   });
 
   it("is asked for as the switch is pointed at or focused, before the press", async () => {
     await open(DRAWN);
     fireEvent.pointerEnter(radio("roomMap:face.edit").closest('[role="radiogroup"]')!.parentElement!);
-    await vi.waitFor(() => expect(plan.asked).toBe(true));
+    await vi.waitFor(() => expect(editor.asked).toBe(true));
   });
 
   it("leaves the room up after a press on Edit, and opens on the one press", async () => {
@@ -112,8 +112,8 @@ describe("RoomMapSurface — a face still being read", () => {
     expect(screen.getByTestId("room-view-3d")).toBeInTheDocument();
     expect(screen.queryByText("roomMap:loading")).toBeNull();
 
-    await plan.arrive();
-    expect(screen.getByTestId("plan")).toBeInTheDocument();
+    await editor.arrive();
+    expect(screen.getByTestId("editor")).toBeInTheDocument();
     expect(screen.queryByTestId("room-view-3d")).toBeNull();
     expect(edit).toHaveFocus();
     expect(edit).toHaveAttribute("aria-checked", "true");
@@ -123,9 +123,9 @@ describe("RoomMapSurface — a face still being read", () => {
     await open(DRAWN);
     act(() => radio("roomMap:face.edit").click());
     act(() => radio("roomMap:face.view").click());
-    await plan.arrive();
+    await editor.arrive();
     expect(screen.getByTestId("room-view-3d")).toBeInTheDocument();
-    expect(screen.queryByTestId("plan")).toBeNull();
+    expect(screen.queryByTestId("editor")).toBeNull();
   });
 
   it("is waited for under the map's own line when the room could not be drawn", async () => {
@@ -133,14 +133,14 @@ describe("RoomMapSurface — a face still being read", () => {
     await open(DRAWN);
     act(() => viewer.fail?.(new Error("no WebGL")));
     expect(screen.getByText("roomMap:loading")).toBeVisible();
-    await plan.arrive();
-    expect(screen.getByTestId("plan")).toBeInTheDocument();
+    await editor.arrive();
+    expect(screen.getByTestId("editor")).toBeInTheDocument();
     expect(screen.queryByText("roomMap:loading")).toBeNull();
   });
 
   it("says in the editor's place that it could not be read, and reads it again on a press", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    const broken = brokenChunk("../RoomMapEditor", { RoomMapEditor: () => <div data-testid="plan" /> });
+    const broken = brokenChunk("../RoomMapEditor", { RoomMapEditor: () => <div data-testid="editor" /> });
     await open(DRAWN);
     // Pointed at first: a failed preload must not be the last word.
     fireEvent.pointerEnter(radio("roomMap:face.edit").closest('[role="radiogroup"]')!.parentElement!);
@@ -159,18 +159,18 @@ describe("RoomMapSurface — a face still being read", () => {
     const before = broken.reads;
     await act(async () => screen.getByRole("button", { name: "roomMap:persistRetry" }).click());
     await act(() => vi.dynamicImportSettled());
-    expect(screen.getByTestId("plan")).toBeInTheDocument();
+    expect(screen.getByTestId("editor")).toBeInTheDocument();
     expect(broken.reads).toBeGreaterThan(before);
     expect(before).toBeLessThan(6);
   });
 
-  it("keeps the map's own line up until an empty map's templates are in, and reads the plan behind them", async () => {
+  it("keeps the map's own line up until an empty map's templates are in, and reads the editor behind them", async () => {
     await open({});
     expect(screen.getByText("roomMap:loading")).toBeVisible();
-    expect(plan.asked).toBe(false);
+    expect(editor.asked).toBe(false);
     await templates.arrive();
     expect(screen.getByTestId("templates")).toBeInTheDocument();
     expect(screen.queryByText("roomMap:loading")).toBeNull();
-    await vi.waitFor(() => expect(plan.asked).toBe(true));
+    await vi.waitFor(() => expect(editor.asked).toBe(true));
   });
 });

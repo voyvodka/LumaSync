@@ -1,6 +1,7 @@
 import { type CSSProperties, type KeyboardEvent, type PointerEvent, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
+import { cx } from "@/shared/lib/cx";
 import { formatNumber } from "@/shared/lib/formatNumber";
 import { clamp, roundTo } from "@/shared/lib/math";
 
@@ -23,12 +24,15 @@ export function HeightStick({
   field,
   ceiling,
   follow,
+  under = null,
   onLeave,
 }: {
   id: string;
   field: HeightField;
   ceiling: number;
   follow: FollowSpot;
+  /** The top of the piece under it, named on the stick from straight above, where nothing else says how high it is. */
+  under?: { name: string; at: number } | null;
   onLeave: () => void;
 }) {
   const { t } = useTranslation();
@@ -45,6 +49,7 @@ export function HeightStick({
     "--from": field.min / ceiling,
     "--to": field.max / ceiling,
     "--stop": stop && stop.at / ceiling,
+    "--under": under && under.at / ceiling,
   } as CSSProperties;
 
   useLayoutEffect(
@@ -60,6 +65,7 @@ export function HeightStick({
         stick.style.setProperty("--low", String(place.low));
         stick.style.setProperty("--high", String(place.high));
         stick.dataset.side = place.side;
+        stick.toggleAttribute("data-above", spot?.above === true);
         stick.style.height = `${place.height}px`;
         stick.style.transform = `translate(${place.left}px, ${place.top}px)`;
       }),
@@ -183,8 +189,18 @@ export function HeightStick({
           <span className={styles.fill} />
         </span>
         {stop && <span className={styles.notch} aria-hidden="true" />}
+        {under && <span className={cx(styles.notch, styles.underNotch)} aria-hidden="true" />}
         <span className={styles.thumb} aria-hidden="true" />
       </div>
+      <span className={styles.ends} aria-hidden="true">
+        <span>{t("roomMap:above.ceiling")}</span>
+        <span>{t("roomMap:above.floor")}</span>
+      </span>
+      {under && (
+        <span className={cx(styles.stopWord, styles.underName)} data-over={under.at > field.value || undefined} aria-hidden="true">
+          {under.name}
+        </span>
+      )}
       {/* The card has the same button in its row; here it is the pointer's. */}
       {stop && !stop.on && (
         <button type="button" tabIndex={-1} aria-hidden="true" className={styles.stop} data-over={stop.at >= field.value || undefined} title={stop.title} onClick={stop.onPress}>

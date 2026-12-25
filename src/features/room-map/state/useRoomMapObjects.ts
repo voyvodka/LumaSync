@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback } from "react";
 import { coveredPieces } from "@/features/room-view/model/deskPlan";
 import { autoScreenKind } from "@/features/room-view/model/furnitureModel";
+import { ridersOf } from "@/features/room-view/model/riders";
 import type {
   FurniturePlacement,
   FurnitureVariant,
@@ -11,13 +12,16 @@ import type {
 } from "@/shared/contracts/roomMap";
 import { resolveFurnitureType, SCREEN_KINDS } from "@/shared/contracts/roomMap";
 import type { Arrow } from "../model/cameraArrows";
+import { placedAt, turnedBy } from "../model/carryLanding";
 import { floorSpot } from "../model/floorSpot";
 import { modelSize, type NewPiece } from "../model/furnitureKinds";
+import { moveGroup } from "../model/groupMove";
 import { SCREEN_FOOTPRINT } from "../model/libraryDrop";
 import { furnitureObjectId, parseObjectId, pictureObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../model/objectId";
 import type { PlacedScreen } from "../model/placeAtWall";
-import { roomObjectAdapter } from "../model/roomObjectKinds";
+import { roomObjectAdapter, worldStep } from "../model/roomObjectKinds";
 import type { NewPicture } from "../model/wallItems";
+import { useHeldTurn } from "./useHeldTurn";
 import type { ApplyOptions } from "./useRoomMapState";
 import type { RoomMapPatch } from "./roomMapReducer";
 
@@ -42,19 +46,13 @@ export interface UseRoomMapObjectsArgs {
 }
 
 export interface UseRoomMapObjectsReturn {
-  /**
-   * The object a press just added or duplicated, for the one commit that draws it: a load, an undo
-   * or a stage switch that draws it again later finds `null`. A dropped card is not one: it was
-   * already on the floor under the pointer.
-   */
-  addedId: string | null;
   /** `at` is the top-left a drop names; absent, the default place. */
   handleAddTv: (at?: { x: number; y: number }, kind?: ScreenKind) => void;
   /** A screen already placed, with the desk it comes on, or the one there is made another kind: one step. */
   handleAddScreen: (placed: PlacedScreen) => void;
   handleAddFurniture: (type: FurniturePlacement["type"], at?: { x: number; y: number }, variant?: FurnitureVariant) => void;
-  /** Pieces already placed, as one step; the last is selected. `dropped`: put down by hand. */
-  handleAddPieces: (pieces: readonly NewPiece[], dropped?: boolean) => void;
+  /** Pieces already placed, as one step; the last is selected. */
+  handleAddPieces: (pieces: readonly NewPiece[]) => void;
   handleAddPicture: (picture: NewPicture) => void;
   handleAddUsb: () => void;
   isLocked: (id: string) => boolean;
@@ -79,10 +77,6 @@ export function useRoomMapObjects({
   select,
 }: UseRoomMapObjectsArgs): UseRoomMapObjectsReturn {
   const { widthMeters } = config.dimensions;
-  const [addedId, setAddedId] = useState<string | null>(null);
-  useEffect(() => {
-    if (addedId !== null) setAddedId(null);
-  }, [addedId]);
 
   const handleAddTv = useCallback(
     (at?: { x: number; y: number }, kind: ScreenKind = SCREEN_KINDS.TV) => {
@@ -91,7 +85,6 @@ export function useRoomMapObjects({
       // Said only where it would read as the other: over a desk a TV was drawn as a monitor.
       const read = autoScreenKind({ ...config, tvAnchor: newTv });
       apply({ tvAnchor: read === kind ? newTv : { ...newTv, screenKind: kind } });
-      if (!at) setAddedId(TV_ANCHOR_OBJECT_ID);
       select(TV_ANCHOR_OBJECT_ID);
     },
     [widthMeters, config, apply, select],
@@ -100,7 +93,6 @@ export function useRoomMapObjects({
   const handleAddScreen = useCallback(
     ({ screen, desk }: PlacedScreen) => {
       apply({ tvAnchor: screen, ...(desk && { furniture: [...config.furniture, { ...desk, id: `furniture-${crypto.randomUUID()}` }] }) });
-      if (!config.tvAnchor) setAddedId(TV_ANCHOR_OBJECT_ID);
       select(TV_ANCHOR_OBJECT_ID);
     },
     [config, apply, select],
@@ -129,19 +121,17 @@ export function useRoomMapObjects({
         height: size.depth,
       };
       apply({ furniture: [...config.furniture, newItem] });
-      if (!at) setAddedId(furnitureObjectId(id));
       select(furnitureObjectId(id));
     },
     [config, apply, select],
   );
 
   const handleAddPieces = useCallback(
-    (pieces: readonly NewPiece[], dropped = false) => {
+    (pieces: readonly NewPiece[]) => {
       const added = pieces.map((piece): FurniturePlacement => ({ ...piece, id: `furniture-${crypto.randomUUID()}` }));
       const last = added[added.length - 1];
       if (!last) return;
       apply({ furniture: [...config.furniture, ...added] });
-      if (!dropped) setAddedId(furnitureObjectId(last.id));
       select(furnitureObjectId(last.id));
     },
     [config.furniture, apply, select],
@@ -151,7 +141,6 @@ export function useRoomMapObjects({
     (picture: NewPicture) => {
       const id = crypto.randomUUID();
       apply({ structures: [...(Array.isArray(config.structures) ? config.structures : []), { ...picture, id }] });
-      setAddedId(pictureObjectId(id));
       select(pictureObjectId(id));
     },
     [config.structures, apply, select],
@@ -170,7 +159,6 @@ export function useRoomMapObjects({
       ledCount: 60,
     };
     apply({ usbStrips: [...config.usbStrips, newStrip] });
-    setAddedId(usbStripObjectId(stripId));
     select(usbStripObjectId(stripId));
   }, [widthMeters, config.usbStrips, apply, select]);
 
@@ -199,18 +187,16 @@ export function useRoomMapObjects({
     deleteById(selectedId);
   }, [selectedId, deleteById]);
 
-  const turnPress = useRef(0);
+  const stepTurn = useHeldTurn();
   const handleRotate = useCallback(
     (degrees: number = TURN_DEG, held = false) => {
       if (selectedId && isLocked(selectedId)) return;
       const ref = selectedId ? parseObjectId(selectedId) : null;
-      const rotateBy = ref ? roomObjectAdapter(ref).rotateBy : null;
-      if (!ref || !rotateBy) return;
-      // Its own key each press: two quick ones stay two undo steps.
-      if (!held) turnPress.current += 1;
-      apply((cfg) => rotateBy(cfg, ref, degrees), { gesture: `turn:${selectedId}:${turnPress.current}`, continued: held });
+      if (!selectedId || !ref || !roomObjectAdapter(ref).rotateBy) return;
+      const { press, patch } = stepTurn(config, degrees, held);
+      apply(patch((map, by) => turnedBy(map, selectedId, by)), { gesture: `turn:${selectedId}:${press}`, continued: held });
     },
-    [selectedId, apply, isLocked],
+    [selectedId, config, apply, isLocked, stepTurn],
   );
 
   const handleDuplicate = useCallback(
@@ -220,7 +206,6 @@ export function useRoomMapObjects({
       const result = ref && duplicate ? duplicate(config, ref, 0.2) : null;
       if (!result) return;
       apply(result.patch);
-      setAddedId(result.objectId);
       select(result.objectId);
     },
     [config, apply, select],
@@ -237,9 +222,17 @@ export function useRoomMapObjects({
       const ref = parseObjectId(selectedId);
       const nudge = ref ? roomObjectAdapter(ref).nudge : null;
       if (!ref || !nudge) return;
+      const step = { ...direction, coarse: e.shiftKey };
+      const nudged = (cfg: RoomMapConfig, base: RoomMapConfig) => {
+        // What stands on it goes along, read as the key found it: a desk held over a speaker on the floor took that too.
+        const riders = ridersOf(base, new Set([selectedId]));
+        if (riders.length === 0) return nudge(cfg, ref, step, { hueAreaId }, base);
+        const { dx, dy } = worldStep(step);
+        return moveGroup(cfg, new Set([selectedId, ...riders]), hueAreaId, dx, dy, base);
+      };
       // Keyed per object, so a held arrow is one undo step and one save while
       // moving a second object starts a step of its own.
-      apply((cfg, base) => nudge(cfg, ref, { ...direction, coarse: e.shiftKey }, { hueAreaId }, base), {
+      apply(nudged, {
         gesture: `nudge:${selectedId}`,
         continued: e.repeat,
       });
@@ -249,8 +242,7 @@ export function useRoomMapObjects({
 
   const handleUpdatePosition = useCallback(
     (id: string, x: number, y: number, options?: ApplyOptions) => {
-      const ref = parseObjectId(id);
-      if (ref) apply((_cfg, base) => roomObjectAdapter(ref).moveTo(base, ref, x, y, { hueAreaId }) ?? {}, options);
+      apply((_cfg, base) => placedAt(base, id, x, y, { hueAreaId }) ?? {}, options);
     },
     [hueAreaId, apply],
   );
@@ -265,7 +257,6 @@ export function useRoomMapObjects({
   );
 
   return {
-    addedId,
     handleAddTv,
     handleAddScreen,
     handleAddFurniture,

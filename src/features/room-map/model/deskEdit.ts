@@ -2,6 +2,7 @@
 // with, what stands on a part that goes, and the monitor on a top that is raised.
 import { coveredPieces, coveredRects, DESK_MIN, DESK_START, deskPlan, drawnShape, type LocalRect, type Side, wingSide, wingWidth } from "@/features/room-view/model/deskPlan";
 import { classifyFurniture, DESK_TOP, monitorOnDesk } from "@/features/room-view/model/furnitureModel";
+import { ridersOf } from "@/features/room-view/model/riders";
 import { MONITOR_SETBACK } from "@/features/room-view/model/screenHold";
 import {
   DESK_SHAPES,
@@ -20,7 +21,9 @@ import {
 import { clamp, roundTo } from "@/shared/lib/math";
 
 import { tvEdited } from "./backlight";
+import { takenAlong } from "./carryLanding";
 import { fromBack, isExtra, withoutWing } from "./furnitureKinds";
+import { pieceStopped } from "./innerStop";
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
 import { lightHeightMetres, SITTING_METRES } from "./lightSeat";
 import { furnitureObjectId } from "./objectId";
@@ -329,13 +332,22 @@ export function reshapeDesk(config: RoomMapConfig, item: FurniturePlacement, sha
   return box && made(box, null);
 }
 
-/** The room with one piece changed. A desk raised takes along the monitor on it, whose height is stored from the
- *  floor and stayed there until the top reached it; a locked one stays, as it does when the desk is carried. */
+/** The room with one piece changed, and what stands on it taken round where that is its angle alone. */
 export function furnitureEdited(config: RoomMapConfig, id: string, patch: Partial<FurniturePlacement>): Partial<RoomMapConfig> {
+  const before = config.furniture.find((f) => f.id === id);
+  const edited = pieceEdited(config, id, patch);
+  if (!before || !("rotation" in patch) || (patch.width ?? before.width) !== before.width || (patch.height ?? before.height) !== before.height) return edited;
+  const objectId = furnitureObjectId(id);
+  return takenAlong(config, objectId, edited, (patch.rotation ?? 0) - (before.rotation ?? 0), ridersOf(config, new Set([objectId])));
+}
+
+/** A desk raised takes along the monitor on it, whose height is stored from the
+ *  floor and stayed there until the top reached it; a locked one stays, as it does when the desk is carried. */
+function pieceEdited(config: RoomMapConfig, id: string, patch: Partial<FurniturePlacement>): Partial<RoomMapConfig> {
   const before = config.furniture.find((f) => f.id === id);
   if (!before) return {};
   const after = { ...before, ...patch };
-  const furniture = config.furniture.map((f) => (f === before ? keepEditedInside(f, after, roomBoxOf(config)) : f));
+  const furniture = config.furniture.map((f) => (f === before ? pieceStopped(f, keepEditedInside(f, after, roomBoxOf(config)), config) : f));
   const tv = config.tvAnchor;
   const held = "topMeters" in patch && tv?.mountHeightMeters != null && !tv.locked ? monitorOnDesk(config) : null;
   if (!held || held.desk.id !== id) return { furniture };
@@ -359,7 +371,8 @@ export interface BesideDesk {
 
 /** The room with a desk edited in one step: the desk its wing took in, or gives back, and what stood on either. */
 export function deskEdited(config: RoomMapConfig, id: string, patch: Partial<FurniturePlacement>, { remove, put = [], screen }: BesideDesk = {}): Partial<RoomMapConfig> {
-  const edited = furnitureEdited(config, id, patch);
+  // Put as its sitter has it, a desk turned about says another angle and nothing on it has moved.
+  const edited = pieceEdited(config, id, patch);
   const furniture = (edited.furniture ?? config.furniture).filter((f) => f.id !== remove).map((f) => put.find((p) => p.id === f.id) ?? f);
   return { ...edited, furniture: [...furniture, ...put.filter((p) => !furniture.includes(p))], ...(screen && tvEdited({ ...config, ...edited }, screen)) };
 }

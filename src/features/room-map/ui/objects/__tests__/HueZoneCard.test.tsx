@@ -4,13 +4,14 @@
  * once the top meets the ceiling. Its colour is one of the
  * palette's six, and its lights join and leave from their chips.
  */
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { HueChannelPlacement, HueZone } from "@/shared/contracts/roomMap";
 
-import { cardActions, openMore, renderCard, ROOM } from "../../dock/__tests__/renderCard";
-import { fetchHueCards } from "../../dock/DockCard";
+import type { HeightField } from "../../dock/card";
+import { cardActions, cardSource, openMore, renderCard, ROOM } from "../../dock/__tests__/renderCard";
+import { DockCard, fetchHueCards } from "../../dock/DockCard";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -274,5 +275,37 @@ describe("HueZoneCard — name and actions", () => {
     expect(handlers.onDeleteHueZone).toHaveBeenCalledWith("zone-1");
     expect(handlers.onClose).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: "roomMap:objectPanel.lock" })).toBeNull();
+  });
+});
+
+describe("HueZoneCard — its base on the stick", () => {
+  const stickOf = (zone: HueZone, onPreviewHueZone = vi.fn<(id: string, zone: HueZone | null) => boolean>(() => true)) => {
+    const actions = { ...cardActions(), onPreviewHueZone };
+    let field: HeightField | undefined;
+    render(
+      <DockCard target={{ kind: "hueZone", zone }} group={null} source={cardSource({ zones: [zone], actions })}>
+        {(card) => {
+          field = card.stick;
+          return null;
+        }}
+      </DockCard>,
+    );
+    return { actions, stick: () => field! };
+  };
+
+  it("runs from the floor to where its top meets the ceiling, shown held and saved once", () => {
+    const { actions, stick } = stickOf(BASE_ZONE);
+    expect([stick().value, stick().min, stick().max]).toEqual([0.625, 0, 1.25]);
+    act(() => stick().onChange(0.2, { stop: false, held: true, typed: false }));
+    expect(actions.onUpdateHueZone).not.toHaveBeenCalled();
+    act(() => stick().onRelease?.());
+    // 1.25 m high on a base of 0.2: its middle at 0.825 of 2.5 m.
+    expect(actions.onUpdateHueZone).toHaveBeenCalledTimes(1);
+    expect(actions.onUpdateHueZone.mock.calls[0]![1]).toMatchObject({ centerZ: expect.closeTo(-0.34) });
+  });
+
+  it("reads zero for one on the floor, not a hair under it", () => {
+    const { stick } = stickOf({ ...BASE_ZONE, scaleZ: 0.6296296, centerZ: -0.37037041 });
+    expect(Object.is(Math.max(0, stick().value), stick().value)).toBe(true);
   });
 });
