@@ -14,7 +14,7 @@ use tauri::ipc::Channel;
 use tauri::Manager;
 
 use super::app_light_life_tests::{
-    closes, kind_only, request, save, scenes, solid, starts, with_the_rule,
+    closes, kind_only, request, save_only, scenes, solid, starts, with_the_rule,
 };
 use super::gone_output_tests::{away_changes, wait_until};
 use super::hue_driver::HueDriver;
@@ -1118,7 +1118,7 @@ fn a_setting_saved_while_the_next_strip_opens_does_not_end_the_mode() {
     });
     let state = world.rig.state();
     let turn = state.hold_transition_for_tests();
-    save(
+    save_only(
         &world.rig,
         json!({ "colorCorrection": { "saturation": 1.2 } }),
     );
