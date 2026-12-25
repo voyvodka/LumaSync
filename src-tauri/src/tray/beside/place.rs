@@ -1,6 +1,8 @@
 //! Where the compact window stands beside the tray icon. In physical pixels of the desktop, which can be
 //! negative on a second display.
 
+use tauri::LogicalSize;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Rect {
     pub(super) left: i32,
@@ -106,6 +108,19 @@ pub(super) fn beside(
     let left = left.min(work.right - gap - width).max(work.left + gap);
     let top = top.min(work.bottom - gap - height).max(work.top + gap);
     ((left, top), (width as u32, height as u32))
+}
+
+/// The window's smallest size, in logical pixels, where the screen left it only `size`: a floor above that
+/// would hold it larger than its place.
+pub(super) fn floor_within(
+    min: LogicalSize<f64>,
+    size: (u32, u32),
+    scale: f64,
+) -> LogicalSize<f64> {
+    LogicalSize::new(
+        min.width.min(f64::from(size.0) / scale),
+        min.height.min(f64::from(size.1) / scale),
+    )
 }
 
 #[cfg(test)]
@@ -225,5 +240,17 @@ mod tests {
         let ((x, y), size) = beside(rect(700, 432, 732, 480), None, &tiny, COMPACT);
         assert_eq!(size, (320, 408));
         assert_eq!((x, y), (468, 12));
+        let compact = LogicalSize::new(320.0, 460.0);
+        let floor = floor_within(compact, size, 1.0);
+        assert_eq!(floor, LogicalSize::new(320.0, 408.0));
+    }
+
+    #[test]
+    fn its_floor_is_its_own_where_there_is_room() {
+        // At 150 %.
+        let compact = LogicalSize::new(320.0, 460.0);
+        assert_eq!(floor_within(compact, (480, 720), 1.5), compact);
+        let short = floor_within(compact, (480, 600), 1.5);
+        assert_eq!(short, LogicalSize::new(320.0, 400.0));
     }
 }

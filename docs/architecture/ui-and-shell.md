@@ -367,7 +367,11 @@ Linux passes no click on, so both keep theirs, and nothing of this runs.
   window that its own press has just closed.
 - *While the LEDs are on screen it stays open* without the focus, since the user is looking at those.
 - *Where it stands* is worked out in `place.rs` from the icon, the display that is on and its scale: on the side of
-  the taskbar, clear of it when it hides itself, and clear of the list behind ^ when the icon is in that.
+  the taskbar, clear of it when it hides itself, and clear of the list behind ^ when the icon is in that. The
+  list is known by its window class: once it has closed, whatever fills the screen is under the icon's place, and
+  the desktop and the folder windows belong to the list's own process.
+- *No floor is larger than the screen*, compact's beside the icon and the full window's once it is back
+  (`floor_within`, `takeFrameBack`): Windows refuses every size below it, so the window could never be made to fit.
 
 **Brightness is the first line of every stage.** It is the setting changed most, and it moved with the
 mode: third in compact's Solid, last in its Effect, under the wheel and under four rows of tiles in the

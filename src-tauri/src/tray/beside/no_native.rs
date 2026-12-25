@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use tauri::{Runtime, WebviewWindow};
 
-use super::place::{Rect, Screen};
+use super::place::Rect;
 
 /// There never is one.
 pub(super) enum Before {}
@@ -24,7 +24,7 @@ pub(super) fn place<R: Runtime>(
     at
 }
 
-pub(super) fn flyout_over(_icon: (i32, i32), _screen: &Screen) -> Option<Rect> {
+pub(super) fn flyout_over(_icon: (i32, i32)) -> Option<Rect> {
     None
 }
 

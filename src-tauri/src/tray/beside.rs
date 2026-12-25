@@ -18,7 +18,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
 use tauri::{AppHandle, Emitter, EventTarget, LogicalSize, Manager, Runtime, WebviewWindow};
 
 use self::click::{closes_for_lost_focus, looks_again_at, Act, Clicks, Heard, Window};
-use self::place::{beside, Rect, Screen};
+use self::place::{beside, floor_within, Rect, Screen};
 use crate::commands::preview::PreviewSessionState;
 use crate::commands::window_visibility::{
     a_button_is_down, hide_page, in_front, let_page_rest, refresh, wake_page,
@@ -307,10 +307,11 @@ fn borrow<R: Runtime>(
     min: LogicalSize<f64>,
 ) -> Option<Borrowed> {
     let screen = screen_of(window, icon)?;
-    let flyout = native::flyout_over(icon.centre(), &screen);
+    let flyout = native::flyout_over(icon.centre());
     let physical = |length: f64| (length * screen.scale).round() as u32;
     let size = (physical(size.0), physical(size.1));
     let (at, size) = beside(icon, flyout, &screen, size);
+    let min = floor_within(min, size, screen.scale);
 
     let before = native::before(window);
     // First: a full window's floor would hold it at that size.

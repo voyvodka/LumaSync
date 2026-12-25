@@ -10,7 +10,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WindowFromPoint, GA_ROOT, SW_HIDE, SW_SHOWNOACTIVATE, WINDOWPLACEMENT,
 };
 
-use super::place::{Rect, Screen};
+use super::place::Rect;
 use crate::commands::window_visibility::{handle, place_in_one_step};
 
 /// Where and how the window was, a maximized one with the size under that.
@@ -97,19 +97,15 @@ pub(super) fn place<R: Runtime>(
     outer
 }
 
-/// The list behind the taskbar's ^, where the icon is in it: whatever window of the shell is under the icon
-/// and is no taskbar.
-pub(super) fn flyout_over(icon: (i32, i32), screen: &Screen) -> Option<Rect> {
-    if !screen.work.holds(icon) {
-        return None;
-    }
+/// The list behind the taskbar's ^, where the icon is in it and it is still open.
+pub(super) fn flyout_over(icon: (i32, i32)) -> Option<Rect> {
     let point = POINT {
         x: icon.0,
         y: icon.1,
     };
     // SAFETY: takes a point by value; null where nothing is there.
     let root = unsafe { GetAncestor(WindowFromPoint(point), GA_ROOT) };
-    if root.is_null() || is_a_taskbar(root) {
+    if root.is_null() || !is_the_list(&class_of(root)) {
         return None;
     }
     let mut rect = RECT::default();
@@ -131,16 +127,46 @@ pub(super) fn flyout_over(icon: (i32, i32), screen: &Screen) -> Option<Rect> {
     })
 }
 
-/// One that hides itself is over the work area.
-fn is_a_taskbar(window: HWND) -> bool {
+fn class_of(window: HWND) -> String {
     let mut name = [0u16; 64];
     // SAFETY: the buffer's own length.
     let length = unsafe { GetClassNameW(window, name.as_mut_ptr(), name.len() as i32) };
-    let name = String::from_utf16_lossy(&name[..length.max(0) as usize]);
-    ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"].contains(&name.as_str())
+    String::from_utf16_lossy(&name[..length.max(0) as usize])
+}
+
+/// Windows 11's and Windows 10's. By name: the desktop and the folder windows, which can be under the icon's
+/// place once the list has closed, belong to the same process as it.
+fn is_the_list(class: &str) -> bool {
+    [
+        "TopLevelWindowForOverflowXamlIsland",
+        "NotifyIconOverflowWindow",
+    ]
+    .contains(&class)
 }
 
 pub(super) fn double_click_time() -> Duration {
     // SAFETY: takes nothing.
     Duration::from_millis(u64::from(unsafe { GetDoubleClickTime() }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A window that fills the screen would send compact to the far edge of it.
+    #[test]
+    fn only_the_list_itself_is_stood_clear_of() {
+        for (class, is) in [
+            ("TopLevelWindowForOverflowXamlIsland", true),
+            ("NotifyIconOverflowWindow", true),
+            ("Shell_TrayWnd", false),
+            ("Shell_SecondaryTrayWnd", false),
+            ("Chrome_WidgetWin_1", false),
+            ("CabinetWClass", false),
+            ("Progman", false),
+            ("", false),
+        ] {
+            assert_eq!(is_the_list(class), is, "{class}");
+        }
+    }
 }
