@@ -3,7 +3,7 @@
  *
  * Layout per platform:
  *   macOS:       [80px traffic-light spacer] [app name] ——— [compact toggle]
- *   Windows/Linux: [icon] [app name]          ——— [compact toggle] [— □ ✕]
+ *   Windows/Linux: [app name]                 ——— [compact toggle] [— □ ✕]
  *
  * On an errand the toggle is "‹ Compact" in words: it leads back, it chooses nothing.
  *
@@ -110,26 +110,18 @@ export function TitleBar({ uiMode, onErrand = false, onSwitchUIMode, activeSecti
         // On win/linux the custom min/max/close buttons own the edge and should
         // sit flush against it; on mac the compact toggle needs the inset.
         paddingRight: isMac ? "10px" : "0",
+        paddingLeft: isMac ? "0" : "14px",
       }}
     >
-      {/* Left: traffic-light reservation (mac) or leading brand mark (win/linux).
-          Mac keeps a hard 80px reservation so native traffic lights never
-          collide with our drag region; win/linux gets a small amber LumaIcon
-          where the system would normally draw its own icon. */}
-      {isMac ? (
+      {/* Mac keeps a hard 80px reservation so native traffic lights never
+          collide with our drag region. */}
+      {isMac && (
         <div
           data-tauri-drag-region
           className="shrink-0"
           style={{ width: "80px", height: "100%" }}
           aria-hidden="true"
         />
-      ) : (
-        <div
-          data-tauri-drag-region
-          className="flex shrink-0 items-center pr-1 pl-3"
-        >
-          <LumaIcon />
-        </div>
       )}
 
       {/* Brand — `LUMA/SYNC` with an amber slash, IBM Plex Mono. */}
@@ -351,24 +343,6 @@ function CtrlButton({
 // ────────────────────────────────────────────────────────────────
 // Icons
 // ────────────────────────────────────────────────────────────────
-
-function LumaIcon() {
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      className={styles.mark}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <circle cx="8" cy="8" r="3" />
-      <path d="M8 1v2M8 13v2M1 8h2M13 8h2M3.5 3.5l1.4 1.4M11.1 11.1l1.4 1.4M3.5 12.5l1.4-1.4M11.1 4.9l1.4-1.4" />
-    </svg>
-  );
-}
 
 function ExpandIcon() {
   return (
