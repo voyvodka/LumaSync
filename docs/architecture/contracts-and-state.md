@@ -413,7 +413,8 @@ made in between, could lose the other.
   running mode takes it as one that joins; Hue is probed, and started again when a mode runs without it. A
   start of Hue that is under way goes on: a second one began the wait over.
   On a light whose worker ended on a panic it names the running mode again, which is all that starts a
-  new worker, and chooses none, since that mode can be an app's (`app-light.md`); one that ended under a picture of the preview starts that picture again.
+  new worker, and chooses none, since that mode can be an app's (`app-light.md`); one that ended under a
+  picture of the preview starts that picture again.
 - *Forget* writes first and lets go of the device after that. The other way round, a write that failed left
   a light that was dark and still in the list. When the lighting does not let go, the row is put back. A
   port that another row names too is kept. With no strip left switched on the first one is, since a

@@ -93,9 +93,10 @@ what the outputs show is an app's light, and false for what a lock or an unplug 
 an app's Ambilight is in its payload and not in the settings, so the response, the running scene and a scene
 made from the light read it there (`useRunningResponse`, `app_smoothing` in the tray). One line under the
 stage says that the light and a change of its look are for the open app only, but not while a scene is edited,
-since Save keeps that one, and the tray's status line says the same; the name of the app stands on the page alone. What a press on another mode brings is still the
-user's own, so the tray's brackets and Lights' tiles never keep an app's colour. The scene an app plays is
-ticked, and pressed it is chosen, in the tray as in the window: it stays once the app has closed.
+since Save keeps that one, and the tray's status line says the same; the name of the app stands on the page
+alone. What a press on another mode brings is still the user's own, so the tray's brackets and Lights' tiles
+never keep an app's colour. The scene an app plays is ticked, and pressed it is chosen, in the tray as in the
+window: it stays once the app has closed.
 
 ## How an app is known
 
