@@ -772,11 +772,11 @@ high contrast colours, for whom it is a third segment beside 3D and Top, since a
 colours cannot reach. The lines, the numbers and the selection are drawn in them, and each light is a Tab stop
 under its name, which no light in a 3D canvas can be.
 
-- *Pieces, lights, windows and doors move here, and nothing else ever does* (`movesFlat`). That is the rule that keeps it from growing into a second
+- *Pieces, lights, windows, doors and pictures move here, and nothing else ever does* (`movesFlat`). That is the rule that keeps it from growing into a second
   plan. It has no size handles or turn knob, no walls to pull, no notch, no strip points, no zone to draw or carry
   and no floor plan image; each has the cards, the room's panel or the keys, and the 3D room. What the panel, the camera button
   and a strip's card say of dragging is said for this picture where it is all there is. A strip's points are drawn only once the
-  keys are on one, as marks that take no press. A strip or a picture picked together
+  keys are on one, as marks that take no press. A strip picked together
   with pieces goes with them, as it does with the arrows. Something new for the room is added to the 3D room, and here only as far as
   it must be seen.
 - *It is made of what is there.* The pieces are the library's drawings, everything over them is the marks from above

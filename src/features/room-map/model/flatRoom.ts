@@ -70,9 +70,9 @@ export function pieceAt(lowestFirst: readonly FurniturePlacement[], at: RoomCorn
   return [...lowestFirst].reverse().find(covers) ?? null;
 }
 
-/** Pieces, lights, windows and doors move here, and nothing else ever does: walls, strips, pictures, zones and sizes have
- *  the 3D room, and their cards. */
-const MOVES: ReadonlySet<RoomObjectKind> = new Set<RoomObjectKind>(["furniture", "tv", "hue", "decor", "window", "door"]);
+/** Pieces, lights and what is on a wall move here, and nothing else ever does: walls, strips, zones and sizes have the
+ *  3D room, and their cards. */
+const MOVES: ReadonlySet<RoomObjectKind> = new Set<RoomObjectKind>(["furniture", "tv", "hue", "decor", "window", "door", "picture"]);
 export const movesFlat = (objectId: string): boolean => MOVES.has(parseObjectId(objectId)?.kind as RoomObjectKind);
 
 export interface FlatMeeting {
