@@ -161,38 +161,3 @@ export function withWledTransport(state: ShellState, sink: WledUdpSinkConfig): S
     ),
   };
 }
-
-/**
- * The WLED device at `ip` dropped from the strips, as `forget_wled_in` does in Rust: the primary
- * strip keeps its layout and hardware with no transport, and goes once it describes nothing; any
- * other strip on that device goes.
- */
-export function withoutWledDevice(state: ShellState, ip: string): StripsPatch | null {
-  const strips = stripsOf(state);
-  const primary = strips.findIndex((strip) => strip.enabled);
-  const onDevice = (strip: LedStrip) => isOnWled(strip, ip);
-  if (!strips.some(onDevice)) return null;
-  const next: LedStrip[] = [];
-  strips.forEach((strip, at) => {
-    if (!onDevice(strip)) return next.push(strip);
-    if (at !== primary) return;
-    const kept = { ...strip, transport: null };
-    if (kept.layout !== undefined || Object.values(kept.hardware).some((value) => value != null)) next.push(kept);
-  });
-  return { ledStrips: next };
-}
-
-/** The strips on the WLED device at `ip` that are switched off, each with its place in the list. */
-export function offStripsOnWled(state: ShellState, ip: string): { strip: LedStrip; at: number }[] {
-  return stripsOf(state).flatMap((strip, at) =>
-    !strip.enabled && isOnWled(strip, ip) ? [{ strip, at }] : [],
-  );
-}
-
-/** The state with those strips in their places again, where they are gone. */
-export function withStripsBack(state: ShellState, kept: readonly { strip: LedStrip; at: number }[]): StripsPatch | null {
-  const strips = [...stripsOf(state)];
-  const gone = kept.filter(({ strip }) => strips.every(({ id }) => id !== strip.id));
-  for (const { strip, at } of gone) strips.splice(at, 0, strip);
-  return gone.length === 0 ? null : { ledStrips: strips };
-}

@@ -215,14 +215,14 @@ not as a failure. What a leave or a connect means for the outputs is Rust's to d
 only adds `usb` for the user's own connect, and shows the reason the lighting snapshot carries.
 **One output at a time, as the user sees it.** After the user's own connect — a strip's Connect, or a
 WLED device's — and once it is saved, every other connected local output is let go of through Rust
-(`disconnect_serial_port` for a strip, `forget_wled_device` for a device; `state/releaseOthers.ts`).
+(`disconnect_serial_port` for a strip, `disconnect_wled_device` for a device; `state/releaseOthers.ts`).
 A launch or replug reconnect lets nothing go: the user chose nothing.
 A connect of a port or device that a saved strip is on already turns that strip on and the others off
 (`withTransport` in `stripWrites.ts`); each keeps its name and layout, and Connect on its page goes back to
 it. It used to rewrite the strip that was on, so one device had two strips and the other's port none. Of two WLED
-strips that are both on, the one not connected goes off as well, since a launch takes the first that is on. Rust
-forgets a WLED device to let it go, which takes its strip out of the file, so one that was only switched off
-is put back (`letWledGo`).
+strips that are both on, the one not connected goes off as well, since a launch takes the first that is on.
+Letting go writes nothing to the file. A WLED device was let go of by forgetting it, which took its strip out, and
+a second write put one that was only switched off back: a quit in between, or a write that failed, lost it.
 `disconnect_serial_port` marks the entry first (so no mode applied meanwhile plans the port again),
 takes `usb` out of a running mode the way an unplug does (session only), paints the strip black if
 the mode was lighting it — stopping only stops writing, and a Solid colour would stay lit on a strip
@@ -494,16 +494,15 @@ device reverts within its timeout, as it does after streaming.
 **Forgetting a WLED device is an unplug that also forgets.** There was no way to let go of a WLED
 device at all, and once the discovery list was gone the page showed only the launch's restore note.
 A saved device keeps its page, with Forget behind a confirmation there; it goes by the light's id
-(`forget_light`, `contracts-and-state.md`), as a strip does. `forget_wled_device` (`wled_discovery.rs`) is what
-a strip added in a device's place lets go of it with. When that device is the bound "usb" sink,
-the transaction takes `usb` out of the session's selection (`drop_local_output`) — the mode
-keeps running on Hue, or ends if the device was its only output — and only then is the registry
-cleared, unless a strip replaced it meanwhile. The saved WLED strip goes too — the primary one keeps its layout
-with no transport — so the next launch binds nothing. `lastOutputTargets` keeps `usb` on purpose: that entry means "the local
+(`forget_light`, `contracts-and-state.md`), as a strip does. `disconnect_wled_device` (`wled_discovery.rs`) is what
+a strip connected in a device's place lets go of it with, and leaves the file alone; both end in
+`let_go_of_wled`. When that device is the bound "usb" sink, the binding goes first and the mode moves onto what
+is left; with nothing left the transaction takes `usb` out of the session's selection (`drop_local_output`) —
+the mode keeps running on Hue, or ends if the device was its only output. One the lighting will not let go of is
+bound again. `lastOutputTargets` keeps `usb` on purpose: that entry means "the local
 channel", which a strip or another WLED device serves just as well, and dropping it would leave the
-next device undriven until the user re-selects it. The command contacts nothing on the network — no
-power-off, the device leaves realtime mode on its own — which is also why its tests can use any
-address.
+next device undriven until the user re-selects it. A device no mode lights is asked nothing; one that was lit
+is painted black and switched off, as after any leave.
 
 ## Gotchas
 

@@ -24,10 +24,8 @@
 //!   WLED_BROWSE_UNSUPPORTED    -- No mDNS on this machine; the address path still works.
 //!   WLED_BROWSE_FAILED         -- The browse could not start.
 //!   WLED_BROWSE_WORKER_FAILED  -- The browse's worker died.
-//!   WLED_FORGET_OK             -- Device forgotten: not driven, not bound, not saved.
-//!   WLED_FORGET_FAILED         -- Not forgotten. If the lighting would not let go, nothing
-//!                                 changed; if only the save failed, it is already let go
-//!                                 and still saved, and Forget again finishes it.
+//!   WLED_DISCONNECT_OK         -- Let go of: not driven, not bound. Its strip stays saved.
+//!   WLED_DISCONNECT_FAILED     -- The lighting would not let go of it. Nothing changed.
 use std::io::Read;
 use std::net::Ipv4Addr;
 use std::str::FromStr;
@@ -144,16 +142,16 @@ impl WledTestResponse {
     }
 }
 
-/// Request payload for `forget_wled_device`.
+/// Request payload for `disconnect_wled_device`.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WledForgetRequest {
+pub struct WledDisconnectRequest {
     pub ip: String,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WledForgetResponse {
+pub struct WledDisconnectResponse {
     pub status: CommandStatus,
 }
 
@@ -784,7 +782,7 @@ pub(crate) async fn let_go_of_wled<R: tauri::Runtime>(
         local_outputs::announce(app, snapshot);
     }
     if let Err(error) = local_outputs::let_go(app, &UsbOutputPlan::Wled(config)).await {
-        log::warn!("[wled-forget] the lighting did not let go of {addr}: {error}");
+        log::warn!("[wled] the lighting did not let go of {addr}: {error}");
         if let Some(snapshot) = registry.restore_wled(config, connected_at) {
             local_outputs::announce(app, snapshot);
         }
@@ -793,62 +791,40 @@ pub(crate) async fn let_go_of_wled<R: tauri::Runtime>(
     Ok(())
 }
 
-/// The body of `forget_wled_device`. Contacts nothing on the network.
-pub(crate) async fn forget_wled_with<R: tauri::Runtime>(
+/// The body of `disconnect_wled_device`.
+pub(crate) async fn disconnect_wled_with<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     ip: &str,
-) -> WledForgetResponse {
-    let Ok(addr) = Ipv4Addr::from_str(ip.trim()) else {
-        return WledForgetResponse {
-            status: CommandStatus::new(
-                "WLED_INVALID_IP",
-                "Not a WLED device address.",
-                Some(format!("'{ip}' is not a valid IPv4 address")),
-            ),
-        };
-    };
-    if let Err(error) = let_go_of_wled(app, addr).await {
-        return WledForgetResponse {
-            status: CommandStatus::new(
-                "WLED_FORGET_FAILED",
-                "The WLED device was not forgotten.",
+) -> WledDisconnectResponse {
+    let status = match Ipv4Addr::from_str(ip.trim()) {
+        Err(_) => CommandStatus::new(
+            "WLED_INVALID_IP",
+            "Not a WLED device address.",
+            Some(format!("'{ip}' is not a valid IPv4 address")),
+        ),
+        Ok(addr) => match let_go_of_wled(app, addr).await {
+            Ok(()) => {
+                log::info!("[wled] {addr} let go of");
+                CommandStatus::ok("WLED_DISCONNECT_OK", "The WLED device was let go of.")
+            }
+            Err(error) => CommandStatus::new(
+                "WLED_DISCONNECT_FAILED",
+                "The WLED device was not let go of.",
                 Some(error),
             ),
-        };
-    }
-
-    let saved_here = super::shell_state::persisted(app)
-        .and_then(|state| state.saved_wled_ip())
-        .is_some_and(|saved| saved.trim() == ip.trim());
-    if saved_here {
-        let forgotten = super::shell_state::update_from_rust(app, |state| {
-            crate::models::led_strips::forget_wled_in(state, ip)
-        });
-        if let Err(error) = forgotten {
-            return WledForgetResponse {
-                status: CommandStatus::new(
-                    "WLED_FORGET_FAILED",
-                    "The WLED device was not forgotten.",
-                    Some(error),
-                ),
-            };
-        }
-    }
-    log::info!("[wled-forget] {addr} forgotten");
-    WledForgetResponse {
-        status: CommandStatus::ok("WLED_FORGET_OK", "The WLED device was forgotten."),
-    }
+        },
+    };
+    WledDisconnectResponse { status }
 }
 
-/// Forget a WLED device: the running mode stops sending to it (and ends when
-/// it was the only output), the sink registration goes, and so does the saved
-/// device a launch would bind again.
+/// Let go of a WLED device: the running mode stops sending to it (and ends when it was the only
+/// output), and its registration goes. What is saved is left as it is; `forget_light` takes a strip out.
 #[tauri::command]
-pub async fn forget_wled_device<R: tauri::Runtime>(
+pub async fn disconnect_wled_device<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
-    request: WledForgetRequest,
-) -> WledForgetResponse {
-    forget_wled_with(&app, &request.ip).await
+    request: WledDisconnectRequest,
+) -> WledDisconnectResponse {
+    disconnect_wled_with(&app, &request.ip).await
 }
 
 /// Send a one-off red-ramp test frame to a WLED device without registering
@@ -1329,7 +1305,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod forget_tests {
+mod disconnect_tests {
     use serde_json::json;
     use tauri::async_runtime::block_on;
     use tauri::Manager;
@@ -1342,7 +1318,7 @@ mod forget_tests {
     };
     use super::super::local_outputs::LocalOutputRegistry;
     use super::super::wled_sink::{WledProtocol, WledSinkConfig};
-    use super::forget_wled_with;
+    use super::disconnect_wled_with;
 
     // Loopback, with a receiver bound below: a test never sends to the LAN.
     const IP: &str = "127.0.0.1";
@@ -1396,13 +1372,13 @@ mod forget_tests {
     }
 
     #[test]
-    fn forgetting_the_driven_device_ends_its_mode_and_unbinds_it() {
+    fn letting_go_of_the_driven_device_ends_its_mode_and_unbinds_it() {
         let (rig, _receiver) = rig_with_wled(true);
         solid_on_usb(&rig);
 
-        let response = block_on(forget_wled_with(&rig.handle(), IP));
+        let response = block_on(disconnect_wled_with(&rig.handle(), IP));
 
-        assert_eq!(response.status.code, "WLED_FORGET_OK");
+        assert_eq!(response.status.code, "WLED_DISCONNECT_OK");
         let snapshot = rig.state().snapshot.read();
         assert_eq!(snapshot.mode.kind, LightingModeKind::Off);
         assert!(snapshot.active_targets.is_empty());
@@ -1412,7 +1388,7 @@ mod forget_tests {
             .state::<LocalOutputRegistry>()
             .wled_config()
             .is_none());
-        assert_eq!(rig.saved_wled_ip(), None);
+        assert!(!rig.written_keys().contains(&"ledStrips".to_string()));
         assert_eq!(
             rig.saved("lastOutputTargets"),
             Some(json!(["usb"])),
@@ -1420,35 +1396,49 @@ mod forget_tests {
         );
     }
 
+    /// A strip was turned on in its place. The device was let go of by a forget, and its strip, with its
+    /// name and layout, was only put back by a second write.
     #[test]
-    fn a_device_that_is_only_saved_is_dropped_without_touching_the_lighting() {
+    fn letting_go_of_a_device_leaves_its_strip_in_the_file() {
+        let (rig, _receiver) = rig_with_wled(true);
+        let strips = json!([
+            { "id": "desk", "enabled": true, "transport": null, "hardware": {} },
+            { "id": "panel", "enabled": false, "name": "Panel", "hardware": {},
+              "transport": { "kind": "wled", "sink": { "ip": IP, "port": 9, "ledCount": 59 } } }
+        ]);
+        rig.seed(json!({ "ledStrips": strips }));
+
+        let response = block_on(disconnect_wled_with(&rig.handle(), IP));
+
+        assert_eq!(response.status.code, "WLED_DISCONNECT_OK");
+        let registry = rig.app.state::<LocalOutputRegistry>();
+        assert!(registry.wled_config().is_none());
+        assert_eq!(rig.saved("ledStrips"), Some(strips));
+        assert!(rig.written_keys().is_empty(), "{:?}", rig.written_keys());
+    }
+
+    #[test]
+    fn a_device_that_is_only_saved_is_let_go_of_without_touching_the_lighting() {
         let (rig, _receiver) = rig_with_wled(false);
 
-        let response = block_on(forget_wled_with(&rig.handle(), IP));
+        let response = block_on(disconnect_wled_with(&rig.handle(), IP));
 
-        assert_eq!(response.status.code, "WLED_FORGET_OK");
+        assert_eq!(response.status.code, "WLED_DISCONNECT_OK");
         assert!(rig.log.events().is_empty(), "{:?}", rig.log.events());
-        assert_eq!(rig.saved_wled_ip(), None);
-        assert!(
-            rig.saved("lastWledSink").is_some(),
-            "the legacy key stays frozen for a downgrade"
-        );
     }
 
     #[test]
     fn another_bound_device_is_left_bound() {
         let (rig, _receiver) = rig_with_wled(true);
 
-        let response = block_on(forget_wled_with(&rig.handle(), "127.0.0.2"));
+        let response = block_on(disconnect_wled_with(&rig.handle(), "127.0.0.2"));
 
-        assert_eq!(response.status.code, "WLED_FORGET_OK");
+        assert_eq!(response.status.code, "WLED_DISCONNECT_OK");
         assert!(rig
             .app
             .state::<LocalOutputRegistry>()
             .wled_config()
             .is_some());
-        assert_eq!(rig.saved_wled_ip().as_deref(), Some(IP));
-        assert_eq!(rig.saved("ledStrips"), None, "nothing was written");
     }
 }
 

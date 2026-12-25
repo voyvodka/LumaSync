@@ -32,7 +32,7 @@ use crate::commands::lighting_mode::{
     calibration_for_tests, LightingModeConfig, LightingModeKind, Rig, RigSetup,
 };
 use crate::commands::local_outputs::disconnect_serial_with;
-use crate::commands::wled_discovery::forget_wled_with;
+use crate::commands::wled_discovery::disconnect_wled_with;
 
 const FIRST: &str = "COM3";
 const SECOND: &str = "COM4";
@@ -1519,24 +1519,24 @@ fn a_wled_device_that_never_answers_is_given_up_and_said() {
     assert_eq!(shown(&rig).usb_held_out_reason, None);
 }
 
-/// The answer lands after the Forget.
+/// The answer lands after the device was let go of. Its strip stays in the file.
 #[test]
-fn a_forget_during_the_launch_probe_wins() {
+fn letting_go_during_the_launch_probe_wins() {
     let rig = launching(&Ports::with(&[]), json!({ "ledStrips": [wled_strip()] }));
     let handle = rig.handle();
     let saved = saved_wled(&handle).unwrap();
-    let forgetting = handle.clone();
+    let letting_go = handle.clone();
 
     paused(bring_wled_back(&handle, saved, move |_ip: &str| {
-        let forgotten = block_on(forget_wled_with(&forgetting, WLED));
-        assert_eq!(forgotten.status.code, "WLED_FORGET_OK");
+        let let_go = block_on(disconnect_wled_with(&letting_go, WLED));
+        assert_eq!(let_go.status.code, "WLED_DISCONNECT_OK");
         Ok(device(60))
     }));
 
     let after = registry(&rig);
     assert_eq!(after["outputs"], json!([]));
     assert_eq!(after["wledRestore"], Value::Null);
-    assert_eq!(saved_wled(&handle), None);
+    assert!(rig.written_keys().is_empty());
 }
 
 /// The check of the saved strips and the binding are two steps; a forget between them still wins.

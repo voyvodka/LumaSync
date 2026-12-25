@@ -284,15 +284,13 @@ impl PersistedShellState {
     /// The WLED device a launch binds again: the first of the strips it brings
     /// back that is on one, whether or not that strip is the primary one.
     pub fn wled_sink_to_bring_back(&self) -> Option<SavedWledSink> {
-        let sink = first_wled_sink(strips_to_bring_back(self.strips()))?;
+        let sink = strips_to_bring_back(self.strips())
+            .into_iter()
+            .find_map(|strip| match strip.transport {
+                Some(StripTransport::Wled { sink }) => Some(sink),
+                _ => None,
+            })?;
         read_value(&sink, "lastWledSink")
-    }
-
-    pub fn saved_wled_ip(&self) -> Option<String> {
-        read_value(
-            first_wled_sink(self.strips())?.get("ip")?,
-            "lastWledSink.ip",
-        )
     }
 
     pub fn lighting_intensity_preset(&self) -> Option<LightingSmoothingPreset> {
@@ -394,13 +392,6 @@ pub struct DecodedStrip {
     /// One of `SERIAL_BAUD_RATES`, as saved. Not the speed to send at: `effective_serial_baud` is.
     pub serial_baud: Option<u32>,
     pub white_tone: Option<LedWhiteTone>,
-}
-
-fn first_wled_sink(strips: Vec<LedStrip>) -> Option<Value> {
-    strips.into_iter().find_map(|strip| match strip.transport {
-        Some(StripTransport::Wled { sink }) => Some(sink),
-        _ => None,
-    })
 }
 
 /// A speed this build does not offer reads as none; it stays in the file.
@@ -2103,7 +2094,7 @@ mod tests {
             panic!("one strip: {:?}", state.strips());
         };
         assert!(strip.enabled && matches!(strip.transport, Some(StripTransport::Wled { .. })));
-        assert!(state.saved_wled_ip().is_some());
+        assert!(state.wled_sink_to_bring_back().is_some());
         let layout = state.led_calibration().expect("the layout decodes");
         assert_eq!(layout.validate(), Ok(()));
         assert_eq!(state.last_output_targets(), Some(vec!["usb".to_string()]));

@@ -121,7 +121,7 @@
     "allow-retry-light",
     "allow-forget-light",
     "allow-disconnect-serial-port",
-    "allow-forget-wled-device",
+    "allow-disconnect-wled-device",
     "allow-start-led-test-pattern",
     "allow-stop-led-test-pattern",
     "allow-open-preview",

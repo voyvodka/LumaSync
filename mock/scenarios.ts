@@ -180,7 +180,7 @@ function furnished(): MockWorld {
       // Not added: the add page's browse offers it.
       { host: "192.168.1.57", name: "Shelf", ledCount: 60, port: 4048, protocol: "ddp" },
     ],
-    connectedHost: "192.168.1.42",
+    connectedHost: null,
     testOutcome: "WLED_TEST_LIVE_CONFIRMED",
   };
   w.hue = {
@@ -217,8 +217,8 @@ function furnished(): MockWorld {
   };
   w.shellState = {
     ...w.shellState,
-    // The USB strip drives; the WLED panel waits as a second, disabled strip — what a file
-    // holding both a port and a WLED device migrates to.
+    // The USB strip drives; the WLED panel is a second strip that is off, so the launch left it alone — what
+    // a file holding both a port and a WLED device migrates to.
     ledStrips: [
       {
         id: "strip-1",

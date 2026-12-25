@@ -232,6 +232,7 @@ describe("WLED binding", () => {
   });
 
   it("ignores a host that is not in the world", () => {
+    setWledBound(WLED_HOST, true);
     emitted.length = 0;
     setWledBound("10.0.0.1", true);
     expect(getWorld().wled.connectedHost).toBe(WLED_HOST);

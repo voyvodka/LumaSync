@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_COLOR_CORRECTION, type WledUdpSinkConfig } from "@/shared/contracts/device";
 import { DEFAULT_SHELL_STATE, type ShellState } from "@/shared/contracts/shell";
 import type { LedStrip } from "@/shared/contracts/strips";
-import { awaitsSerialFirmware, withColorCorrection, withoutWledDevice, withSerialTransport, withStripLayout, withWledTransport } from "../stripWrites";
+import { awaitsSerialFirmware, withColorCorrection, withSerialTransport, withStripLayout, withWledTransport } from "../stripWrites";
 
 const SINK: WledUdpSinkConfig = { ip: "10.0.0.5", port: 4048, ledCount: 60, protocol: "ddp" };
 const LAYOUT = { totalLeds: 60 } as never;
@@ -146,24 +146,5 @@ describe("transports", () => {
     for (const before of [strip("a"), strip("a", { transport: wled })]) {
       expect(withWledTransport(state({ ledStrips: [before] }), SINK).ledStrips).toEqual([strip("a", { transport: wled })]);
     }
-  });
-});
-
-// Mirrors `forget_wled_in` in Rust (`led_strips.rs`).
-describe("withoutWledDevice", () => {
-  it("keeps the primary strip's layout with no transport", () => {
-    const current = state({ ledStrips: [strip("a", { transport: { kind: "wled", sink: SINK }, layout: LAYOUT })] });
-    expect(withoutWledDevice(current, " 10.0.0.5 ")?.ledStrips).toEqual([strip("a", { layout: LAYOUT })]);
-  });
-
-  it("drops a waiting strip on the device and a primary one left describing nothing", () => {
-    const current = state({
-      ledStrips: [
-        strip("a", { transport: { kind: "wled", sink: SINK } }),
-        strip("b", { enabled: false, transport: { kind: "wled", sink: SINK } }),
-      ],
-    });
-    expect(withoutWledDevice(current, "10.0.0.5")?.ledStrips).toEqual([]);
-    expect(withoutWledDevice(current, "10.0.0.6")).toBeNull();
   });
 });

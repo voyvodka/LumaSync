@@ -187,7 +187,7 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("browse_wled_devices", MAIN_ONLY),
     ("connect_wled_sink", MAIN_ONLY),
     ("test_wled_bridge", MAIN_ONLY),
-    ("forget_wled_device", MAIN_ONLY),
+    ("disconnect_wled_device", MAIN_ONLY),
     // The switch opens the session, LED Setup takes it off the screen, and LED
     // Setup and Devices run the test patterns.
     ("open_preview", MAIN_ONLY),
