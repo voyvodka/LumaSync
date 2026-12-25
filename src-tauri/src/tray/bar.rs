@@ -8,7 +8,7 @@ pub(super) enum Shade {
     Light,
 }
 
-/// Read when the icon is drawn: `Heard::BarChanged` has it drawn again.
+/// Read at each draw: `Heard::BarColoured` asks for one.
 #[cfg(target_os = "windows")]
 pub(super) fn shade() -> Option<Shade> {
     let contrast_theme = windows::contrast_theme_background();
@@ -61,21 +61,23 @@ mod windows {
     use windows_sys::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
     use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETHIGHCONTRAST};
 
-    /// The taskbar's theme. `AppsUseLightTheme` beside it is the windows', and can be the other one.
     pub(super) fn light_theme() -> Option<u32> {
-        personalize(w!("SystemUsesLightTheme"))
+        light_theme_in(w!(
+            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+        ))
     }
 
-    /// `name` ends in a zero, as `w!` makes it.
-    fn personalize(name: PCWSTR) -> Option<u32> {
+    /// The taskbar's theme. `AppsUseLightTheme` beside it is the windows', and can be the other one.
+    /// `key` ends in a zero, as `w!` makes it.
+    fn light_theme_in(key: PCWSTR) -> Option<u32> {
         let mut value = 0u32;
         let mut bytes = size_of::<u32>() as u32;
         // SAFETY: both names end in a zero, and `bytes` is the size of `value`.
         let read = unsafe {
             RegGetValueW(
                 HKEY_CURRENT_USER,
-                w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
-                name,
+                key,
+                w!("SystemUsesLightTheme"),
                 RRF_RT_REG_DWORD,
                 std::ptr::null_mut(),
                 (&raw mut value).cast(),
@@ -110,11 +112,81 @@ mod windows {
 
     #[cfg(test)]
     mod tests {
+        use windows_sys::Win32::System::Registry::{
+            RegCloseKey, RegCreateKeyExW, RegDeleteKeyW, RegSetKeyValueW, HKEY, KEY_WRITE,
+            REG_DWORD, REG_OPTION_VOLATILE,
+        };
+
         use super::*;
 
+        /// A key of the test's own, gone with it or with the login at the latest.
+        struct Key {
+            path: Vec<u16>,
+            handle: HKEY,
+        }
+
+        impl Key {
+            fn new() -> Self {
+                let path = format!("Software\\LumaSyncTest-{}\0", std::process::id());
+                let path: Vec<u16> = path.encode_utf16().collect();
+                let mut handle: HKEY = std::ptr::null_mut();
+                // SAFETY: the path ends in a zero, and `handle` outlives the call.
+                let made = unsafe {
+                    RegCreateKeyExW(
+                        HKEY_CURRENT_USER,
+                        path.as_ptr(),
+                        0,
+                        std::ptr::null(),
+                        REG_OPTION_VOLATILE,
+                        KEY_WRITE,
+                        std::ptr::null(),
+                        &mut handle,
+                        std::ptr::null_mut(),
+                    )
+                };
+                assert_eq!(made, ERROR_SUCCESS);
+                Self { path, handle }
+            }
+
+            /// `name` ends in a zero, as `w!` makes it.
+            fn set(&self, name: PCWSTR, value: u32) {
+                let bytes = size_of::<u32>() as u32;
+                // SAFETY: the key is open, and `bytes` is the size of `value`.
+                let written = unsafe {
+                    RegSetKeyValueW(
+                        self.handle,
+                        std::ptr::null(),
+                        name,
+                        REG_DWORD,
+                        (&raw const value).cast(),
+                        bytes,
+                    )
+                };
+                assert_eq!(written, ERROR_SUCCESS);
+            }
+        }
+
+        impl Drop for Key {
+            fn drop(&mut self) {
+                // SAFETY: the key and its path are this test's.
+                unsafe {
+                    RegCloseKey(self.handle);
+                    RegDeleteKeyW(HKEY_CURRENT_USER, self.path.as_ptr());
+                }
+            }
+        }
+
         #[test]
-        fn a_word_that_is_not_there_is_none() {
-            assert_eq!(personalize(w!("LumaSyncHasNoSuchValue")), None);
+        fn the_taskbars_theme_is_read_and_not_the_apps() {
+            let key = Key::new();
+            let read = || light_theme_in(key.path.as_ptr());
+            key.set(w!("AppsUseLightTheme"), 1);
+            assert_eq!(read(), None);
+            for theme in [0, 1] {
+                key.set(w!("SystemUsesLightTheme"), theme);
+                key.set(w!("AppsUseLightTheme"), 1 - theme);
+                assert_eq!(read(), Some(theme));
+            }
         }
     }
 }
