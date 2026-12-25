@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { hueLight, hueRow, stripLight, stripRow } from "@/test/lights";
 
-import { UNSAVED_STRIP_ID, lightName, lightSwitch, lightToFix, lightsOf, noneIsOn } from "../lights";
+import { lightName, lightSwitch, lightToFix, lightsOf, noneIsOn } from "../lights";
 
 const strip = stripLight("lit");
 const hue = hueLight("lit");
@@ -40,11 +40,6 @@ describe("lightSwitch", () => {
     const bare = stripLight("noLeds");
     expect(lightSwitch(bare, [bare, hue])).toBe(true);
     expect(lightSwitch(bare, [bare])).toBeNull();
-  });
-
-  it("is not there for a strip nobody saved, which has no id to switch it by", () => {
-    const unsaved = stripLight("ready", { id: UNSAVED_STRIP_ID });
-    expect(lightSwitch(unsaved, [unsaved, hue])).toBeNull();
   });
 });
 

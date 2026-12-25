@@ -1,9 +1,8 @@
 import { bridgeDisplayName } from "@/features/hue/model/bridgeIdentity";
 import type { HueBridgeSummary } from "@/shared/contracts/hue";
 import { ordinalsOf } from "@/features/lights/model/lights";
-import { portOf, stripRows } from "@/features/lights/model/stripRows";
-import { LIGHT_BRAND, type LightRow } from "@/shared/contracts/lights";
-import type { DevicePort } from "../types";
+import { stripRows } from "@/features/lights/model/stripRows";
+import { LIGHT_BRAND, type FoundLight, type LightRow } from "@/shared/contracts/lights";
 import type { DeviceCategory } from "./deviceCategories";
 
 /** One row of the Devices rail: the page it opens is that device's own. */
@@ -16,8 +15,8 @@ export type DeviceRailEntry =
        *  holds still whether the controller is plugged in or not, until the user gives it one. */
       ordinal: number | null;
     }
-  /** A supported port plugged in that no strip is bound to yet. */
-  | { kind: "port"; id: `port:${string}`; port: DevicePort }
+  /** A controller plugged in that is no light yet. `sameNameAsAnother` found one: name it by its port. */
+  | { kind: "port"; id: `port:${string}`; found: FoundLight; sameNameAsAnother: boolean }
   /** A bridge found on the network and not paired. `sameNameAs` another found one: name it by address. */
   | { kind: "bridge"; id: `bridge:${string}`; bridge: HueBridgeSummary; sameNameAsAnother: boolean }
   /** `light` is the area's row; `null` before a bridge is paired. */
@@ -29,7 +28,8 @@ export type DeviceRailEntryId = DeviceRailEntry["id"];
 export interface DeviceRailInput {
   /** Rust's rows, Hue's among them. */
   lights: readonly LightRow[];
-  ports: readonly DevicePort[];
+  /** Rust's too: what is on the network stands on the add page alone, since it is there only while that searches. */
+  found: readonly FoundLight[];
   /** `bridgeName` is the paired bridge's; `found` every bridge discovery answered with. */
   hue: { bridgeName: string | null; pairedBridgeId: string | null; found: readonly HueBridgeSummary[] };
 }
@@ -39,7 +39,6 @@ export interface DeviceRailInput {
  *  sit last: a row arriving never moves one above it. */
 export function deviceRailEntries(input: DeviceRailInput): DeviceRailEntry[] {
   const rows = stripRows(input.lights);
-  const bound = new Set(rows.map(portOf));
   const ordinals = ordinalsOf(rows);
   const strips: DeviceRailEntry[] = rows.map((light, index) => ({
     kind: "strip",
@@ -47,9 +46,13 @@ export function deviceRailEntries(input: DeviceRailInput): DeviceRailEntry[] {
     light,
     ordinal: ordinals[index] ?? null,
   }));
-  const found: DeviceRailEntry[] = input.ports
-    .filter((port) => port.isSupported && !bound.has(port.portName))
-    .map((port) => ({ kind: "port", id: `port:${port.portName}`, port }));
+  const plugged = input.found.filter((each) => each.lightId === null && isUsbFound(each));
+  const found: DeviceRailEntry[] = plugged.map((each) => ({
+    kind: "port",
+    id: `port:${each.foundId}`,
+    found: each,
+    sameNameAsAnother: plugged.some((other) => other !== each && other.deviceName === each.deviceName),
+  }));
   const unpaired = input.hue.found.filter((bridge) => bridge.id !== input.hue.pairedBridgeId);
   const bridges: DeviceRailEntry[] = unpaired.map((bridge) => ({
     kind: "bridge",
@@ -66,6 +69,11 @@ export function deviceRailEntries(input: DeviceRailInput): DeviceRailEntry[] {
     ...found,
     ...bridges,
   ];
+}
+
+/** On a cable rather than on the network. */
+export function isUsbFound({ brands }: Pick<FoundLight, "brands">): boolean {
+  return !brands.includes(LIGHT_BRAND.WLED);
 }
 
 /** The last path segment of a port, for a strip whose controller reports no product name. */

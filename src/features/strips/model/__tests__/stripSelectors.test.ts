@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import type { LegacyStripSource } from "../legacyStrips";
 import {
   primaryStripOf,
-  savedSerialPort,
   savedWledSink,
   serialBaudOf,
   stripsOf,
@@ -35,10 +34,8 @@ describe("selectors", () => {
     expect(primaryStripOf({ ledStrips: [{ ...off, id: "a" }, { ...off, id: "b", enabled: true }] })?.id).toBe("b");
   });
 
-  it("finds each saved transport whether or not its strip is the primary one", () => {
-    expect(savedSerialPort(both)).toBe("COM3");
+  it("finds the saved WLED device whether or not its strip is the primary one", () => {
     expect(savedWledSink(both)?.ip).toBe("10.0.0.5");
-    expect(savedSerialPort({})).toBeUndefined();
     expect(savedWledSink({})).toBeUndefined();
   });
 });

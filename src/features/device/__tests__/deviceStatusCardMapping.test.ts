@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { codedFailureCopy, mapHealthSteps } from "../deviceStatusCard";
+import { mapHealthSteps } from "../deviceStatusCard";
 import type { HealthCheckView } from "@/shared/contracts/device";
 
 function check(steps: HealthCheckView["steps"]): HealthCheckView {
@@ -85,31 +85,7 @@ describe("health step mapping", () => {
   });
 });
 
-// A failed connect used to read "Connection attempt failed" whatever Rust
-// said, with Rust's English appended; the catalogue already had the words.
-describe("connect failures in the user's language", () => {
-  it.each([
-    "PORT_UNSUPPORTED",
-    "CONNECT_PERMISSION_DENIED",
-    "CONNECT_IO_ERROR",
-    "CONNECT_TIMEOUT",
-  ] as const)("names %s from the catalogue", (code) => {
-    expect(codedFailureCopy(code, "os error 16")).toEqual({
-      titleKey: `device:healthCheck.serialHealthCodes.${code}.label`,
-      bodyKey: `device:healthCheck.serialHealthCodes.${code}.hint`,
-      // The OS error is data and stays; Rust's sentence never reaches the card.
-      details: "os error 16",
-    });
-  });
-
-  it("keeps the generic copy and Rust's text for a code it does not know", () => {
-    expect(codedFailureCopy("CONNECT_SOMETHING_NEW", "raw")).toEqual({
-      titleKey: "device:status.errorTitle",
-      bodyKey: "device:status.errorBody",
-      details: "raw",
-    });
-  });
-
+describe("a check that fails on the way, in the user's language", () => {
   it("says the connection was lost when the port fails mid-handshake, with the port's error", () => {
     const [mapped] = mapHealthSteps(
       check([

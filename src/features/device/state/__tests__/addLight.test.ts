@@ -1,0 +1,163 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type * as lightsApi from "@/features/lights/lightsApi";
+import { lightAdded, type LightAdded } from "@/features/lights/state/lightAdded";
+import { lightsStore } from "@/features/lights/state/lightsStore";
+import type { AddLightStatusCode, FindLightStatusCode, LightDeviceResult, LightRow, LightsSnapshot, ReplaceLightStatusCode } from "@/shared/contracts/lights";
+import { foundWled, lightsFound, lightsNow, stripRow } from "@/test/lights";
+
+import type * as roster from "../../model/usbStripRoster";
+import { addAt, addFound, moveOnto } from "../addLight";
+import { firmwareAssumed } from "../assumedFirmware";
+
+const mocks = vi.hoisted(() => ({
+  getLights: vi.fn<typeof lightsApi.getLights>(),
+  addLight: vi.fn<typeof lightsApi.addLight>(),
+  replaceLight: vi.fn<typeof lightsApi.replaceLight>(),
+  findLightAt: vi.fn<typeof lightsApi.findLightAt>(),
+  retryLight: vi.fn<typeof lightsApi.retryLight>(),
+  ensure: vi.fn<typeof roster.ensureStripForPort>(async () => []),
+  move: vi.fn<typeof roster.moveStripToPort>(async () => {}),
+}));
+vi.mock("@/features/lights/lightsApi", () => mocks);
+vi.mock("../../model/usbStripRoster", () => ({ ensureStripForPort: mocks.ensure, moveStripToPort: mocks.move }));
+
+const desk = stripRow("lit", { id: "desk", address: "COM3" });
+const shelf = stripRow("noLeds", { id: "shelf", address: "COM4", brand: "adalight" });
+
+const answer = <T extends string>(code: T, snapshot: LightsSnapshot, rest: Partial<LightDeviceResult<T>> = {}): LightDeviceResult<T> => ({
+  status: { code, message: "", details: null },
+  lightId: null,
+  reason: null,
+  snapshot,
+  ...rest,
+});
+const added = (light: LightRow) => answer<AddLightStatusCode>("LIGHT_ADDED", lightsNow(desk, light), { lightId: light.id });
+const found = (code: FindLightStatusCode, snapshot: LightsSnapshot, foundId: string | null = null) => ({
+  status: { code, message: "", details: null },
+  foundId,
+  snapshot,
+});
+
+const heard: LightAdded[] = [];
+lightAdded.subscribe((event) => heard.push(event));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  heard.length = 0;
+  lightsStore.ingest(lightsNow(desk));
+});
+
+describe("adding what was found", () => {
+  it("makes a second strip beside the first, puts it in the room, and tells who listens what was there before", async () => {
+    mocks.addLight.mockResolvedValue(added(shelf));
+    expect(await addFound("usb:COM4")).toEqual({ kind: "added", id: "shelf" });
+    expect(mocks.addLight).toHaveBeenCalledExactlyOnceWith("usb:COM4");
+    // A placement without a port belongs to the strip that was there first.
+    expect(mocks.ensure).toHaveBeenCalledExactlyOnceWith("COM4", "COM3");
+    expect(heard).toEqual([{ id: "shelf", before: [desk] }]);
+    expect(lightsStore.store.get().snapshot?.lights.map(({ id }) => id)).toEqual(["desk", "shelf"]);
+  });
+
+  it("says a silent controller was taken for Adalight, and not one that answered", async () => {
+    mocks.addLight.mockResolvedValue(added(shelf));
+    await addFound("usb:COM4");
+    expect(firmwareAssumed("COM4")).toBe(true);
+    const firmware = { version: "1.4", versionRaw: 0x0104, profile: "adalight", pixelLayout: "rgb" } as const;
+    mocks.addLight.mockResolvedValue(added({ ...shelf, firmware }));
+    await addFound("usb:COM4");
+    expect(firmwareAssumed("COM4")).toBe(false);
+  });
+
+  it("opens the light it is already", async () => {
+    mocks.addLight.mockResolvedValue(answer("LIGHT_ALREADY_ADDED", lightsNow(desk), { lightId: "desk" }));
+    expect(await addFound("usb:COM3")).toEqual({ kind: "opened", id: "desk" });
+    expect(heard).toEqual([]);
+  });
+
+  it.each([
+    ["LIGHT_GONE", null, null, "device:strip.add.gone", "LIGHT_GONE"],
+    ["LIGHT_LIMIT_REACHED", null, null, "device:strip.add.tooMany", "LIGHT_LIMIT_REACHED"],
+    ["LIGHT_NOT_SAVED", null, "disk full", "device:strip.add.notSaved", "LIGHT_NOT_SAVED"],
+    ["LIGHT_NOT_OPENED", "portInUse", "CONNECT_IO_ERROR", "lights:why.portInUse", "CONNECT_IO_ERROR"],
+    ["LIGHT_NOT_OPENED", "permissionDenied", null, "lights:why.permissionDenied", "LIGHT_NOT_OPENED"],
+  ] as const)("says why with %s (%s), and touches nothing", async (code, reason, details, message, shown) => {
+    mocks.addLight.mockResolvedValue({ ...answer<AddLightStatusCode>(code, lightsNow(desk), { reason }), status: { code, message: "", details } });
+    expect(await addFound("usb:COM4")).toEqual({ kind: "problem", problem: { message, code: shown } });
+    expect(mocks.ensure).not.toHaveBeenCalled();
+    expect(heard).toEqual([]);
+  });
+
+  it("comes back with a line when the call itself breaks", async () => {
+    vi.spyOn(console, "error").mockImplementationOnce(() => {});
+    mocks.addLight.mockRejectedValue(new Error("IPC dropped"));
+    expect(await addFound("usb:COM4")).toMatchObject({ kind: "problem", problem: { message: "device:strip.add.failed" } });
+  });
+});
+
+describe("giving a light another device", () => {
+  it("moves its place in the room to the new port", async () => {
+    mocks.replaceLight.mockResolvedValue(
+      answer<ReplaceLightStatusCode>("LIGHT_REPLACED", lightsNow({ ...desk, address: "COM9" }), { lightId: "desk" }),
+    );
+    expect(await moveOnto("desk", "usb:COM9")).toEqual({ kind: "added", id: "desk" });
+    expect(mocks.replaceLight).toHaveBeenCalledExactlyOnceWith("desk", "usb:COM9");
+    expect(mocks.move).toHaveBeenCalledExactlyOnceWith("COM3", "COM9");
+    expect(mocks.ensure).not.toHaveBeenCalled();
+  });
+
+  it("leaves the room alone for a WLED device, and for one that would not open", async () => {
+    mocks.replaceLight.mockResolvedValueOnce(
+      answer<ReplaceLightStatusCode>("LIGHT_REPLACED", lightsNow({ ...desk, brand: "wled", address: "10.0.0.7" }), { lightId: "desk" }),
+    );
+    await moveOnto("desk", "wled:10.0.0.7");
+    mocks.replaceLight.mockResolvedValueOnce(answer<ReplaceLightStatusCode>("LIGHT_NOT_OPENED", lightsNow(desk), { reason: "noAnswer" }));
+    expect(await moveOnto("desk", "wled:10.0.0.7")).toMatchObject({ problem: { message: "lights:why.noAnswer" } });
+    expect(mocks.move).not.toHaveBeenCalled();
+  });
+});
+
+describe("a typed address", () => {
+  const panel = foundWled("10.0.0.7");
+
+  it("adds what answers there, or gives it to the light it was typed for", async () => {
+    mocks.findLightAt.mockResolvedValue(found("LIGHT_FOUND", lightsFound([panel], [desk]), panel.foundId));
+    mocks.addLight.mockResolvedValue(added(shelf));
+    await addAt("10.0.0.7", null);
+    expect(mocks.findLightAt).toHaveBeenCalledWith("wled", "10.0.0.7");
+    expect(mocks.addLight).toHaveBeenCalledExactlyOnceWith(panel.foundId);
+
+    mocks.findLightAt.mockResolvedValue(found("LIGHT_FOUND", lightsFound([panel], [desk]), panel.foundId));
+    mocks.replaceLight.mockResolvedValue(answer<ReplaceLightStatusCode>("LIGHT_REPLACED", lightsNow(desk), { lightId: "desk" }));
+    await addAt("10.0.0.7", "desk");
+    expect(mocks.replaceLight).toHaveBeenCalledExactlyOnceWith("desk", panel.foundId);
+  });
+
+  it("adds nothing while it may be the one that is missing: its row asks", async () => {
+    const maybe = { ...panel, maybeLightId: "shelf" };
+    mocks.findLightAt.mockResolvedValue(found("LIGHT_FOUND", lightsFound([maybe], [desk]), panel.foundId));
+    expect(await addAt("10.0.0.7", null)).toEqual({ kind: "asked" });
+    expect(mocks.addLight).not.toHaveBeenCalled();
+  });
+
+  // Typing the address of a device that is there made a second strip of it.
+  it("opens the light it is already, and refuses it to another one", async () => {
+    const own = { ...panel, lightId: "shelf" };
+    mocks.findLightAt.mockImplementation(async () => found("LIGHT_FOUND", lightsFound([own], [desk, shelf]), panel.foundId));
+    mocks.retryLight.mockImplementation(async () => ({ status: { code: "LIGHT_RETRYING", message: "", details: null }, snapshot: lightsNow(desk, shelf) }));
+    expect(await addAt("10.0.0.7", null)).toEqual({ kind: "opened", id: "shelf" });
+    expect(await addAt("10.0.0.7", "shelf")).toEqual({ kind: "opened", id: "shelf" });
+    expect(await addAt("10.0.0.7", "desk")).toMatchObject({ problem: { message: "device:strip.add.already" } });
+    expect(mocks.addLight).not.toHaveBeenCalled();
+    expect(mocks.replaceLight).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["LIGHT_ADDRESS_INVALID", "device:page.wled.status.invalidIp"],
+    ["LIGHT_NO_ANSWER", "device:page.wled.status.discoveryTimeout"],
+    ["LIGHT_OTHER_DEVICE", "device:page.wled.status.protocolMismatch"],
+  ] as const)("says what %s means", async (code, message) => {
+    mocks.findLightAt.mockResolvedValue(found(code, lightsNow(desk)));
+    expect(await addAt("10.0.0.7", null)).toEqual({ kind: "problem", problem: { message, code } });
+  });
+});

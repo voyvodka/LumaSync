@@ -40,19 +40,6 @@ export const DEVICE_COMMANDS = {
   DISCONNECT_SERIAL_PORT: "disconnect_serial_port",
 } as const;
 
-export const DEVICE_STATUS = {
-  IDLE: "idle",
-  SCANNING: "scanning",
-  READY: "ready",
-  CONNECTING: "connecting",
-  CONNECTED: "connected",
-  DISCONNECTED: "disconnected",
-  HEALTH_CHECKING: "health_checking",
-  ERROR: "error",
-} as const;
-
-export type DeviceStatus = (typeof DEVICE_STATUS)[keyof typeof DEVICE_STATUS];
-
 /** VID:PID pairs of the supported USB-serial controller chips (allowlist). */
 export const SUPPORTED_CONTROLLER_IDS = [
   "1A86:7523", // CH340
@@ -141,15 +128,6 @@ export type SerialCommandStatusCode =
 
 export type SerialCommandStatus = CommandStatusOf<SerialCommandStatusCode>;
 
-/** In-flight device operation kind, used to gate concurrent UI actions. */
-export const DEVICE_OPERATION = {
-  IDLE: "idle",
-  MANUAL_CONNECT: "manual_connect",
-  HEALTH_CHECK: "health_check",
-} as const;
-
-export type DeviceOperation = (typeof DEVICE_OPERATION)[keyof typeof DEVICE_OPERATION];
-
 /** Ordered stages of the serial health-check flow. `HANDSHAKE` has no
  * underscore, so the verifier's code harvest cannot see it — the pinned
  * `step:` harvest is the only thing keeping it declared. */
@@ -183,7 +161,7 @@ export type DeviceHealthStep = (typeof DEVICE_HEALTH_STEPS)[keyof typeof DEVICE_
  *
  * Stored as the strip's `hardware.firmwareProfile`. Absent ⇒ `LUMASYNC_V1`, in Rust and here. A new
  * strip whose controller does not answer the handshake is saved with `ADALIGHT`
- * (`outputChannelPersistence.ts`); a strip that is set up is never switched.
+ * (`add_light`); a strip that is set up is never switched.
  */
 export const FIRMWARE_PROFILE = {
   ADALIGHT: "adalight",

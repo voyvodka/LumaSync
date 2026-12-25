@@ -4,7 +4,7 @@ import { heldInPlace } from "@/features/room-map/model/backlight";
 import { stripForCalibration } from "@/features/room-map/model/calibrationStrip";
 import { newStripPlace } from "@/features/room-map/model/newStripPlace";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
-import { primaryStripOf } from "@/features/strips/model/stripSelectors";
+import { stripsOf, type StripSource } from "@/features/strips/model/stripSelectors";
 
 /** LED count for a strip added before LED Setup has run. */
 export const FALLBACK_STRIP_LED_COUNT = 60;
@@ -57,8 +57,8 @@ export function withStripForPort(
 }
 
 /**
- * Makes sure the strip on `portName` is in the roster after a user-initiated
- * connect, writing only when something changes. Resolves with the roster as
+ * Makes sure the strip on `portName` is in the roster after the user added it,
+ * writing only when something changes. Resolves with the roster as
  * stored. Output never reads `roomMap.usbStrips` — see
  * docs/architecture/ui-and-shell.md, "Devices → USB has one add path".
  *
@@ -77,7 +77,7 @@ export async function ensureStripForPort(
     const next = withStripForPort(
       roomMap,
       portName,
-      stripLedCount(primaryStripOf(current)?.layout),
+      stripLedCount(layoutOn(current, portName)),
       () => newStripId,
       previousPort,
     );
@@ -86,6 +86,30 @@ export async function ensureStripForPort(
     return { roomMap: next.roomMap };
   });
   return roster;
+}
+
+function layoutOn(state: StripSource, portName: string): LedCalibrationConfig | undefined {
+  return stripsOf(state).find(({ transport }) => transport?.kind === "serial" && transport.portName === portName)?.layout;
+}
+
+/**
+ * The strip on `from` is on `to` now: its place in the room goes with it. One that has none there gets one, as
+ * a strip that was added does.
+ */
+export async function moveStripToPort(from: string | null, to: string): Promise<void> {
+  let moved = false;
+  await shellStore.update((current) => {
+    const strips = current.roomMap?.usbStrips ?? [];
+    moved = from !== null && strips.some(({ portName }) => portName === from) && !strips.some(({ portName }) => portName === to);
+    if (!moved) return null;
+    return {
+      roomMap: {
+        ...current.roomMap!,
+        usbStrips: strips.map((strip) => (strip.portName === from ? { ...strip, portName: to } : strip)),
+      },
+    };
+  });
+  if (!moved) await ensureStripForPort(to, from);
 }
 
 /** The room map with that strip's LED count set to `totalLeds`, or the same map. */

@@ -7,6 +7,7 @@ import { outputsResult } from "@/test/lightingRuntime";
 import { lightsNow, stripRow } from "@/test/lights";
 
 import type * as lightsApi from "../../lightsApi";
+import { lightAdded } from "../lightAdded";
 import { lightsStore } from "../lightsStore";
 import { useLightSwitches, type LightChoice } from "../useLightSwitches";
 
@@ -86,4 +87,18 @@ describe("useLightSwitches", () => {
       expect(view.result.current.notSaved).toBe(false);
     },
   );
+
+  // A WLED device that is added comes on, and the strips that cannot run beside it go off.
+  it("says what went off beside a light that was added, and nothing beside one that goes with the others", async () => {
+    const { view } = mount(async () => outputsResult());
+    const before = [desk(true)];
+    event(desk(false), panel(true));
+    act(() => lightAdded.emit({ id: "panel", before }));
+    expect(view.result.current.switchedOff).toEqual({ ids: ["desk"], why: "usbOrWled" });
+
+    const shelf = stripRow("lit", { id: "shelf", address: "COM4" });
+    event(desk(true), shelf);
+    act(() => lightAdded.emit({ id: "shelf", before: [desk(true)] }));
+    expect(view.result.current.switchedOff).toBeNull();
+  });
 });

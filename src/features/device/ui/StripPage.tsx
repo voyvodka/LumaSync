@@ -29,12 +29,12 @@ import { shortPortName } from "../model/deviceRail";
 import { hardwareOf } from "../model/lightHardware";
 import { serialEntry } from "../model/localOutputs";
 import { STRIP_PAGE_VIEW, stripViewOf } from "../model/stripState";
-import { addToRoomMap, useRosterFailed } from "../state/connectAsUser";
+import { addToRoomMap, useRosterFailed } from "../state/roomRoster";
 import { markFirmwareAssumed, useFirmwareAssumed } from "../state/assumedFirmware";
 import { useLocalOutputs } from "../state/localOutputsStore";
 import { FLASH_PROBLEM_KEYS, useStripUnlit, type FlashOutcome } from "../state/stripFlash";
 import { useAdvertisedFirmware } from "../useAdvertisedFirmware";
-import type { UseDeviceConnectionResult } from "../useDeviceConnection";
+import type { SerialPorts } from "../useSerialPorts";
 import { ChipRow, ColorOrderRow, FirmwareRow, saveHardware } from "./StripHardwareRows";
 import { ColorCorrectionRow } from "./ColorCorrectionRow";
 import { StripFlash } from "./StripFlash";
@@ -57,12 +57,14 @@ export interface StripPageProps {
   port: string;
   /** The name as shown: the user's, or the device's. */
   name: string;
-  device: UseDeviceConnectionResult;
+  serial: SerialPorts;
   onSwitch: (on: boolean) => Promise<void>;
   onNavigateToLedSetup?: () => void;
   /** The captured display, named when there is more than one; for the Layout row. */
   capturedDisplay?: string | null;
   onNavigateToRoomMap?: () => void;
+  /** Opens the page that gives the strip another device. */
+  onChangeDevice: () => void;
   /** The strip was just added: flash it and ask as soon as it is connected. */
   autoFlash?: boolean;
   onAutoFlashDone?: () => void;
@@ -81,11 +83,12 @@ export function StripPage({
   light,
   port,
   name,
-  device,
+  serial,
   onSwitch,
   onNavigateToLedSetup,
   capturedDisplay = null,
   onNavigateToRoomMap,
+  onChangeDevice,
   autoFlash = false,
   onAutoFlashDone,
 }: StripPageProps) {
@@ -107,7 +110,7 @@ export function StripPage({
   const chip = hardware.chipType ?? LED_CHIP_TYPE.WS2812B_GRB;
   const order: LedColorOrder = normalizeColorOrder(hardware.colorOrder) ?? DEFAULT_LED_COLOR_ORDER;
 
-  const plugged = device.ports.find((candidate) => candidate.portName === port);
+  const plugged = serial.ports.find((candidate) => candidate.portName === port);
   const product = plugged?.product ?? null;
   const usbId =
     plugged?.vid !== undefined && plugged.pid !== undefined
@@ -204,9 +207,9 @@ export function StripPage({
   const baud = serialBaudOf(hardware);
   // A check speaks for the firmware and the speed it was made with, and for no other.
   const setup = checkSetupOf(hardware);
-  const lastCheck = device.healthChecks[port] ?? null;
+  const lastCheck = serial.healthChecks[port] ?? null;
   const health = lastCheck?.madeWith === setup ? lastCheck : null;
-  const checking = useHeldFlag(device.healthCheckingPort === port);
+  const checking = useHeldFlag(serial.checkingPort === port);
   // The check has to open the port itself, so on a strip the lights are using it could only fail.
   const inUse = useOptionalLightingState(selectModeRuns) && light.on && connected;
   const [askedInUse, setAskedInUse] = useState(false);
@@ -217,8 +220,7 @@ export function StripPage({
       setAskedInUse(true);
       return;
     }
-    device.selectPort(port);
-    void device.runHealthCheck(setup, baudRate);
+    void serial.runHealthCheck(port, setup, baudRate);
   };
   const failedStep = health ? mapHealthSteps(health).find((step) => !step.pass) : undefined;
   // Adalight has no answer to give: its silence, or the greeting some sketches repeat, is no fault.
@@ -256,6 +258,7 @@ export function StripPage({
       ? [{ id: "place", label: t("device:strip.action.addToMap"), onSelect: () => void addToRoomMap(port) }]
       : []),
     ...(onNavigateToRoomMap ? [{ id: "map", label: t("device:strip.action.openInMap"), onSelect: onNavigateToRoomMap }] : []),
+    { id: "change", label: t("device:strip.action.changeController"), onSelect: onChangeDevice },
     forget.item,
   ];
 
@@ -354,7 +357,7 @@ export function StripPage({
             result={healthResult}
             checking={checking}
             canCheck={connected}
-            blocked={device.isHealthChecking}
+            blocked={serial.checkingPort !== null}
             notRun={
               askedInUse ? (
                 <RowNote tone="status" testId="strip-health-in-use">

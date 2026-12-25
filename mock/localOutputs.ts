@@ -31,10 +31,11 @@ function key(): string {
 export function localOutputsSnapshot(): LocalOutputsSnapshot {
   const { serial, wled } = getWorld();
   const port = serial.ports.find((p) => p.name === serial.connectedPort);
+  const connected = serial.ports.filter((p) => p === port || serial.beside?.includes(p.name));
   const device = wled.devices.find((d) => d.host === wled.connectedHost);
   const outputs: LocalOutputStatus[] = [];
   const idle = serial.idleEntry;
-  if (idle && idle.portName !== port?.name) {
+  if (idle && !connected.some(({ name }) => name === idle.portName)) {
     outputs.push({
       kind: "serial",
       portName: idle.portName,
@@ -44,13 +45,13 @@ export function localOutputsSnapshot(): LocalOutputsSnapshot {
       updatedAtUnixMs: Date.now(),
     });
   }
-  if (port !== undefined) {
+  for (const open of connected) {
     outputs.push({
       kind: "serial",
-      portName: port.name,
+      portName: open.name,
       connected: true,
       status: status(SERIAL_CONNECT_STATUS.OK, "Connected"),
-      firmware: mockFirmware(port) ?? null,
+      firmware: mockFirmware(open) ?? null,
       updatedAtUnixMs: Date.now(),
     });
   }

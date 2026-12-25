@@ -1,24 +1,24 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { WledDeviceInfo } from "@/shared/contracts/device";
-import { useHeldFlag, useHeldValue } from "@/shared/lib/useHeldFlag";
+import type { TranslationKey } from "@/features/i18n/catalogue";
+import { LIGHT_BRAND, type FoundLight, type LightId, type LightRow } from "@/shared/contracts/lights";
+import { useHeldValue } from "@/shared/lib/useHeldFlag";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowButton, RowNote, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
 import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
 
-import { shortPortName } from "../model/deviceRail";
+import { isUsbFound, shortPortName } from "../model/deviceRail";
 import { wledAddressError } from "../model/wledStatus";
-import { connectAsUser } from "../state/connectAsUser";
-import { useWledAdd } from "../state/useWledAdd";
-import type { WledConnectDeps } from "../state/useWledConnect";
-import type { DevicePort } from "../types";
-import type { UseDeviceConnectionResult } from "../useDeviceConnection";
-import { CodedNote, WledCodedNote, connectFailedOn } from "./StripNotes";
+import { ADDRESS_ROW, type LightAdding } from "../state/useLightAdding";
+import { LightWhyNote } from "./StripNotes";
 import pageStyles from "@/shared/ui/SettingRow/SettingPage.module.css";
 
-/** What was just added, so the page it became can open and ask whether it lit. */
-export type AddedOutput = { kind: "serial"; portName: string } | { kind: "wled"; ip: string };
+/** A light with the name the rail gives it. */
+export interface NamedLight {
+  light: LightRow;
+  name: string;
+}
 
 /** The Add button: its busy label keeps the wider label's width, so nothing beside it moves. */
 function AddButton({
@@ -62,151 +62,135 @@ function AddButton({
   );
 }
 
-interface FoundPortRowProps {
-  port: DevicePort;
-  device: UseDeviceConnectionResult;
-  /** The row's name; the port's product when omitted. */
-  label?: string;
-  primary: boolean;
-  /** Under the row, before any failure: what adding it changes. */
-  note?: ReactNode;
-  /** Another add on the page is running: two at once would race for the one driven strip. */
-  blocked?: boolean;
-  onAdded: (added: AddedOutput) => void;
+/** What is asked of the one light whose device is not there, by what it lacks. */
+function questionOf({ brand }: LightRow): { question: TranslationKey; yes: TranslationKey } {
+  if (brand === null) return { question: "device:strip.add.same.noController", yes: "device:strip.flash.yes" };
+  return {
+    question: brand === LIGHT_BRAND.WLED ? "device:strip.add.same.wled" : "device:strip.add.same.usb",
+    yes: "device:strip.add.same.yes",
+  };
 }
 
-/** A supported controller plugged in and not a strip yet: Add connects it. */
-export function FoundPortRow({ port, device, label, primary, note, blocked = false, onAdded }: FoundPortRowProps) {
-  const { t } = useTranslation();
-  const name = port.product ?? shortPortName(port.portName);
-  const adding = useHeldFlag(device.isConnecting && device.selectedPort === port.portName);
-  const failure = useHeldValue(connectFailedOn(device, port.portName) ? device.statusCard : null, adding);
+interface FoundLightRowProps {
+  found: FoundLight;
+  adding: LightAdding;
+  /** The row's name; the device's when omitted. */
+  label?: string;
+  primary: boolean;
+  /** The light it is given to; without one it becomes a light of its own. */
+  into?: LightId;
+  /** The one light whose device is missing: the row asks whether this is it. */
+  maybe?: NamedLight | null;
+}
 
-  const add = async () => {
-    if (await connectAsUser(device, port.portName)) onAdded({ kind: "serial", portName: port.portName });
+/** A device that is there and no light yet: Add makes it one, or it is the missing one of a light that is. */
+export function FoundLightRow({ found, adding, label, primary, into, maybe = null }: FoundLightRowProps) {
+  const { t } = useTranslation();
+  const { foundId, deviceName, address, deviceZones } = found;
+  const usb = isUsbFound(found);
+  const where = usb ? shortPortName(address) : address;
+  const name = deviceName || (usb ? where : "WLED");
+  const [pressed, setPressed] = useState<"new" | "same">("new");
+  const busy = adding.busy === foundId;
+  const blocked = adding.busy !== null && !busy;
+  const problem = useHeldValue(adding.problems[foundId] ?? null, busy);
+  const asked = into === undefined && maybe !== null ? { ...maybe, ...questionOf(maybe.light) } : null;
+
+  const add = () => {
+    setPressed("new");
+    void (into === undefined ? adding.add(foundId) : adding.move(into, foundId));
   };
+  const same = () => {
+    if (asked === null) return;
+    setPressed("same");
+    void adding.move(asked.light.id, foundId);
+  };
+  const facts = usb ? where : t("device:strip.add.foundWled", { ip: address, count: deviceZones ?? 0 });
 
   return (
     <SettingRow
       label={label ?? name}
-      value={label === undefined ? shortPortName(port.portName) : `${name} · ${shortPortName(port.portName)}`}
-      testId="found-port"
+      value={label === undefined ? facts : `${name} · ${facts}`}
+      testId={usb ? "found-port" : "found-wled"}
       control={
-        <AddButton
-          busy={adding}
-          primary={primary}
-          disabled={blocked || (device.isConnecting && !adding)}
-          label={t("device:strip.add.addNamed", { name })}
-          onClick={() => void add()}
-          testId="found-port-add"
-        />
+        asked === null ? (
+          <AddButton
+            busy={busy}
+            primary={primary}
+            disabled={blocked}
+            label={into === undefined ? t("device:strip.add.addNamed", { name }) : undefined}
+            onClick={add}
+            testId={usb ? "found-port-add" : "found-wled-add"}
+          />
+        ) : (
+          <>
+            <RowButton disabled={adding.busy !== null} aria-busy={(busy && pressed === "new") || undefined} onClick={add} data-testid="found-new">
+              <StateSwap
+                fit
+                state={busy && pressed === "new" ? "busy" : "idle"}
+                faces={{ idle: t("device:strip.add.same.no"), busy: t("device:strip.action.adding") }}
+              />
+            </RowButton>
+            <RowButton
+              primary={primary}
+              disabled={adding.busy !== null}
+              aria-busy={(busy && pressed === "same") || undefined}
+              onClick={same}
+              data-testid="found-same"
+            >
+              <StateSwap
+                fit
+                state={busy && pressed === "same" ? "busy" : "idle"}
+                faces={{ idle: t(asked.yes), busy: t("device:strip.state.connecting") }}
+              />
+            </RowButton>
+          </>
+        )
       }
     >
-      <Reveal open={note !== undefined && note !== null}>{note}</Reveal>
-      <Reveal open={failure !== null}>
-        {failure ? <CodedNote failure={failure} testId="strip-connect-error" /> : null}
+      <Reveal open={asked !== null}>
+        {asked === null ? null : (
+          <RowNote tone="status" testId="found-question">
+            {t(asked.question, { name: asked.name })}
+          </RowNote>
+        )}
       </Reveal>
-    </SettingRow>
-  );
-}
-
-interface FoundWledRowProps {
-  found: WledDeviceInfo;
-  onBound: (device: WledDeviceInfo) => Promise<void>;
-  onAdded: (added: AddedOutput) => void;
-  primary: boolean;
-  /** Another add on the page is running: two at once would race for the one driven strip. */
-  blocked?: boolean;
-  onBusyChange?: (busy: boolean) => void;
-  deps?: WledConnectDeps;
-}
-
-/** A WLED device the browse found: Add asks it again what it is and binds it. */
-export function FoundWledRow({ found, onBound, onAdded, primary, blocked = false, onBusyChange, deps }: FoundWledRowProps) {
-  const { t } = useTranslation();
-  const { adding, failure, add } = useWledAdd({
-    onBound,
-    onAdded: (ip) => onAdded({ kind: "wled", ip }),
-    onBusyChange,
-    deps,
-  });
-  const name = found.name || "WLED";
-
-  return (
-    <SettingRow
-      label={name}
-      value={t("device:strip.add.foundWled", { ip: found.ip, count: found.ledCount })}
-      testId="found-wled"
-      control={
-        <AddButton
-          busy={adding}
-          primary={primary}
-          disabled={blocked}
-          label={t("device:strip.add.addNamed", { name })}
-          onClick={() => void add(found.ip)}
-          testId="found-wled-add"
-        />
-      }
-    >
-      <Reveal open={failure !== null}>
-        {failure ? <WledCodedNote status={failure} testId="found-wled-failed" /> : null}
+      <Reveal open={problem !== null}>
+        {problem ? <LightWhyNote why={problem.message} code={problem.code} testId="found-failed" /> : null}
       </Reveal>
     </SettingRow>
   );
 }
 
 interface WledAddressRowProps {
-  /** Records a bound device: the saved strip, and the switch away from the other outputs. */
-  onBound: (device: WledDeviceInfo) => Promise<void>;
-  onAdded?: (added: AddedOutput) => void;
+  adding: LightAdding;
   primary: boolean;
-  /** Another add on the page is running: two at once would race for the one driven strip. */
-  blocked?: boolean;
-  /** Told when this row's add starts and ends, so the page can hold the others. */
-  onBusyChange?: (busy: boolean) => void;
-  /** The device already bound: its address opens its strip instead of binding it a second time. */
-  boundIp?: string | null;
-  /** The address is a saved strip's new one, not a new strip's. */
+  /** The light the device is for; without one it becomes a light of its own. */
+  into?: LightId;
+  /** The address is the light's new one, not another device's. */
   moves?: boolean;
-  deps?: WledConnectDeps;
+  /** Something else is at work on the light. */
+  blocked?: boolean;
 }
 
-/** A WLED device by the address WLED shows: Add asks it what it is and binds it. */
-export function WledAddressRow({
-  onBound,
-  onAdded,
-  primary,
-  blocked = false,
-  onBusyChange,
-  boundIp = null,
-  moves = false,
-  deps,
-}: WledAddressRowProps) {
+/** A WLED device by the address WLED shows: Add asks it what it is and makes it a light. */
+export function WledAddressRow({ adding, primary, into, moves = false, blocked = false }: WledAddressRowProps) {
   const { t } = useTranslation();
   const errorId = useId();
   const [address, setAddress] = useState("");
   const [invalid, setInvalid] = useState<ReturnType<typeof wledAddressError>>(null);
-  const { adding, failure, add, clearFailure } = useWledAdd({
-    onBound,
-    onAdded: (ip) => onAdded?.({ kind: "wled", ip }),
-    onBusyChange,
-    deps,
-  });
+  const busy = adding.busy === ADDRESS_ROW;
+  const held = blocked || (adding.busy !== null && !busy);
+  const problem = useHeldValue(adding.problems[ADDRESS_ROW] ?? null, busy);
 
   const submit = async () => {
     const error = wledAddressError(address);
     setInvalid(error);
-    if (error) {
-      clearFailure();
-      return;
-    }
-    const ip = address.trim();
-    if (ip === boundIp) {
-      clearFailure();
-      onAdded?.({ kind: "wled", ip });
-      return;
-    }
-    await add(ip);
+    adding.forgetProblem(ADDRESS_ROW);
+    if (error) return;
+    const outcome = await adding.addAt(address.trim(), into ?? null);
+    // What was found has a row of its own now, which asks what it is.
+    if (outcome !== null && outcome.kind !== "problem") setAddress("");
   };
 
   return (
@@ -224,7 +208,7 @@ export function WledAddressRow({
               setInvalid(null);
             }}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !adding && !blocked) {
+              if (event.key === "Enter" && !busy && !held) {
                 event.preventDefault();
                 void submit();
               }
@@ -239,9 +223,9 @@ export function WledAddressRow({
             data-testid="wled-address-input"
           />
           <AddButton
-            busy={adding}
+            busy={busy}
             primary={primary && address.trim() !== ""}
-            disabled={blocked || address.trim() === ""}
+            disabled={held || address.trim() === ""}
             connects={moves}
             onClick={() => void submit()}
             testId="wled-address-add"
@@ -256,8 +240,8 @@ export function WledAddressRow({
           </RowNote>
         ) : null}
       </Reveal>
-      <Reveal open={failure !== null}>
-        {failure ? <WledCodedNote status={failure} testId="wled-address-failed" /> : null}
+      <Reveal open={problem !== null}>
+        {problem ? <LightWhyNote why={problem.message} code={problem.code} testId="wled-address-failed" /> : null}
       </Reveal>
     </SettingRow>
   );

@@ -167,7 +167,7 @@ describe("buildShellNotices", () => {
       ["failing sends", { outputFailing: "WLED_SEND_FAILED", lights: lights("unreachable") }],
       ["a stopped worker", { workerStopped: true, outputFailing: "WLED_SEND_FAILED", lights: lights("stopped", "streamStopped") }],
       ["a start the output refused", { startFailure: { bucket: CAPTURE_FAILURE_BUCKET.OUTPUT, reason: "" }, lights: lights("notConnected") }],
-      ["the next step after a connect", { ledSetupNext: "COM3", lights: lights("noLeds") }],
+      ["the next step after a connect", { ledSetupNext: "strip-1", lights: lights("noLeds") }],
       ["the setup guide's LED step", { onboardingStep: ONBOARDING_STEPS.LED_SETUP, lights: lights("noLeds") }],
       ["LED Setup itself", { ledSetupOpen: true, lights: lights("noLeds") }],
     ])("leaves it to what says more: %s", (_what, overrides) => {
@@ -907,10 +907,10 @@ describe("buildShellNotices", () => {
     });
   });
 
-  // The first connect used to switch to LED Setup; it now says so from where
+  // Adding a strip used to switch to LED Setup; it now says so from where
   // the user is.
-  describe("LED Setup after the first connect", () => {
-    const next = { ledSetupNext: "/dev/cu.usbserial-1420", uiMode: "full" as const };
+  describe("LED Setup after a strip was added", () => {
+    const next = { ledSetupNext: "strip-1", lights: lights("noLeds"), uiMode: "full" as const };
 
     it("points at LED Setup from Devices, as a dismissible hint", () => {
       const handlers = makeHandlers();
@@ -922,7 +922,9 @@ describe("buildShellNotices", () => {
       });
       expect(notice.action?.navigates).toBe(true);
       notice.action?.onClick();
-      expect(handlers.openLedSetup).toHaveBeenCalledOnce();
+      // That very strip's, and not the first one's.
+      expect(handlers.openLight).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "strip-1" }));
+      expect(handlers.openLedSetup).not.toHaveBeenCalled();
     });
 
     it("is gone on LED Setup itself", () => {
