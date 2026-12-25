@@ -5,6 +5,8 @@
 use tauri::tray::TrayIcon;
 use tauri::Runtime;
 
+// macOS tells of the menu alone, Linux of nothing.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Heard {
     Opens,
@@ -12,7 +14,6 @@ pub(super) enum Heard {
     Closes,
     /// Windows made its bar anew or scales it otherwise: what the icon last said may not have reached it,
     /// or in a picture of another size.
-    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     BarChanged,
 }
 

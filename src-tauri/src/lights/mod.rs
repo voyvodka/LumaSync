@@ -23,7 +23,9 @@ mod tests;
 pub use commands::{blink_light, forget_light, retry_light, update_light};
 pub use list::{get_lights, note_changed, note_hue_health, note_lighting, note_saved, LightsState};
 
+// The tray's tests over a rig build native menus, which only Windows does off the main thread.
 #[cfg(test)]
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub(crate) fn listed_for_tests(
     port: &str,
 ) -> crate::commands::device_connection::SerialPortDescriptor {
