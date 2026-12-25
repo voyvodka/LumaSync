@@ -77,6 +77,17 @@ describe("a settings file from a released build", () => {
     expect([...versions].sort()).toEqual([3, 6]);
   });
 
+  it("keeps a second monitor, the screen's name, and what a later build said of either", async () => {
+    const before = wholeFile("v1.5.5-rc.6/upgraded-full-room");
+    const monitor = { id: "furniture-2", type: "other", variant: "monitor", x: 2.1, y: 0.14, width: 0.598, height: 0.2, rotation: 200, screenAspect: "9:16", screenStyle: "arm" };
+    const later = { ...monitor, id: "furniture-3", variant: "hologram", screenAspect: "1:1", screenStyle: "rail" };
+    const room = { ...before.roomMap!, furniture: [...before.roomMap!.furniture, monitor, later], tvAnchor: { x: 1.5, y: 0.1, width: 0.6, height: 0.05, label: "Main" } };
+    const stored = await upgrade({ ...before, roomMap: room } as StoredState);
+    expect(stored.roomMap!.furniture.slice(-2)).toEqual([monitor, later]);
+    expect(stored.roomMap!.tvAnchor).toEqual(room.tvAnchor);
+    expect(stored.schemaVersion).toBe(SHELL_STATE_SCHEMA_VERSION);
+  });
+
   it.each(WHOLE_FILES)("%s keeps every setting", async (_name, before) => {
     const after = await upgrade(structuredClone(before));
 

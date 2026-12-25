@@ -212,6 +212,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
       fridge: "Buzdolabı",
       computer: "PC kasası",
       speaker: "Hoparlör",
+      monitor: "Monitör",
     },
     piece: {
       straightSofa: "Düz kanepe",

@@ -212,6 +212,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
       fridge: "Réfrigérateur",
       computer: "Boîtier PC",
       speaker: "Enceinte",
+      monitor: "Moniteur",
     },
     piece: {
       straightSofa: "Canapé droit",

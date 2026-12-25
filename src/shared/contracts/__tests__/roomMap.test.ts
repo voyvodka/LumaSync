@@ -25,8 +25,10 @@ import {
   resolveFurnitureVariant,
   resolveRoomFootprint,
   type RoomMapConfig,
+  resolveScreenAspect,
   resolveScreenKind,
   resolveScreenStyle,
+  screenHeightPerWidth,
   type HueChannelPlacement,
 } from "@/shared/contracts/roomMap";
 
@@ -252,6 +254,12 @@ describe("height and screen kind resolvers", () => {
     expect(resolveScreenStyle("arm", "monitor")).toBe("arm");
     for (const stored of [undefined, "arm", "hologram", 3, null]) expect(resolveScreenStyle(stored, "tv")).toBe("feet");
     expect(resolveScreenStyle("frame", "monitor")).toBe("column");
+  });
+
+  it("knows an upright screen, and reads a shape it does not know as 16:9", () => {
+    expect(resolveScreenAspect("9:16")).toBe("9:16");
+    expect(screenHeightPerWidth("9:16")).toBeCloseTo(16 / 9);
+    for (const stored of [undefined, null, "1:1", 9 / 16]) expect(resolveScreenAspect(stored)).toBe("16:9");
   });
 });
 

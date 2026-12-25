@@ -209,6 +209,7 @@ export default {
       fridge: "Fridge",
       computer: "PC case",
       speaker: "Speaker",
+      monitor: "Monitor",
     },
     piece: {
       straightSofa: "Straight sofa",
