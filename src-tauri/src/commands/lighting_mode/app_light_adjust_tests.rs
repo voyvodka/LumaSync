@@ -7,11 +7,11 @@ use serde_json::{json, Value};
 use tauri::async_runtime::block_on;
 
 use super::app_light_life_tests::{
-    ambilight, apps, choose, closes, kind_only, request, retune, save, solid, starts,
+    ambilight, apps, choose, closes, kind_only, request, retune, save, solid, starts, strip_goes,
     with_the_rule, YOURS,
 };
 use super::gone_output_tests::wait_until;
-use super::outputs::{dim_from_tray, LightingOrigin};
+use super::outputs::{dim_from_tray, tray_looks, LightingOrigin};
 use super::picture_press_tests::{play, previewing};
 use super::test_support::Rig;
 use super::tuning::ScenePlay;
@@ -279,5 +279,29 @@ fn a_dim_while_a_picture_plays_over_an_apps_light_is_that_runs() {
                 assert_eq!(shown.level, level.map(|_| 0.9));
             });
         }
+    }
+}
+
+/// The lights are off then, and turning them on again brings the user's own brightness.
+#[test]
+fn a_light_that_goes_with_its_strip_leaves_the_users_brightness_shown() {
+    for off in [false, true] {
+        let rig = over(off);
+        starts(&rig, &scene("film")).unwrap();
+        retune(&rig, ambilight(1.0), None);
+        assert_eq!(rig.state().snapshot.read().brightness, 0.8);
+
+        strip_goes(&rig);
+        wait_until("the light never ended", || {
+            !rig.state().outputs.holds_app_light()
+        });
+
+        // Told after it is written, so the snapshot itself can be ahead of the windows.
+        wait_until("the windows show the run's brightness", || {
+            let told = rig.published().last().unwrap()["brightness"].as_f64();
+            told.map(|told| told as f32) == Some(YOURS)
+        });
+        assert_eq!(rig.state().snapshot.read().brightness, YOURS);
+        assert_eq!(tray_looks(&rig.handle()).brightness, Some(YOURS));
     }
 }

@@ -790,15 +790,18 @@ pub(super) async fn end_left_showing<R: Runtime>(app: &AppHandle<R>, ticket: u64
     }
 }
 
-/// An app's light is over with no turn at the lights to follow, whose end would say so.
+/// An app's light is over with no turn at the lights to follow, whose end would say so and would show the
+/// user's brightness again.
 fn tell_whose_light<R: Runtime>(app: &AppHandle<R>) {
     let state = app.state::<LightingRuntimeState>();
     let shown = state.snapshot.read();
     let for_app = state.outputs.shows_for_app(shown.mode.kind);
-    if shown.for_app != for_app {
-        state
-            .snapshot
-            .publish(app, |snapshot| snapshot.for_app = for_app);
+    let brightness = state.tuning.brightness().unwrap_or(shown.brightness);
+    if shown.for_app != for_app || shown.brightness != brightness {
+        state.snapshot.publish(app, |snapshot| {
+            snapshot.for_app = for_app;
+            snapshot.brightness = brightness;
+        });
     }
 }
 
@@ -935,9 +938,6 @@ pub(crate) async fn play_scene_as_it_is_now<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// A scene played over an app's light of the same kind. In a window that is a retune, which would dress up
-/// the app's light and be gone with it, and the user has chosen. `false` where it did not start.
-pub(crate) async fn choose_scene_over_app<R: Runtime>(
 /// Whether `request` changes the look that runs and picks no light: a step of an edit, or a slider moved while
 /// a picture has the lights, which no retune reaches. Asks for no lock of the lighting, since the request
 /// has no ticket yet and one pressed after it would go first.
@@ -1023,6 +1023,9 @@ pub(super) async fn change_the_run<R: Runtime>(
     Ok(Some(result))
 }
 
+/// A scene played over an app's light of the same kind. In a window that is a retune, which would dress up
+/// the app's light and be gone with it, and the user has chosen. `false` where it did not start.
+pub(crate) async fn choose_scene_over_app<R: Runtime>(
     app: &AppHandle<R>,
     tuning: LightingTuning,
 ) -> Result<bool, String> {
