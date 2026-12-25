@@ -12,6 +12,7 @@ import { HUE_LEFT_OUT_REASON, LIGHTING_MODE_STATUS, type HueLeftOutReason } from
 import {
   BOOT_HUE_RETRY_STATE,
   LIGHTING_ORIGIN,
+  LIGHTING_RUNTIME_PHASE,
   USB_HELD_OUT_REASON,
   type ApplyOutputsRequest,
   type ApplyOutputsResult,
@@ -19,6 +20,7 @@ import {
   type LightingOrigin,
   type LightingOutcome,
   type LightingOutputsStatusCode,
+  type ScenePlay,
   type UsbHeldOutReason,
 } from "@/shared/contracts/lightingRuntime";
 import {
@@ -105,7 +107,11 @@ export interface LightingModeOrchestrator {
   lightingMode: LightingModeConfig;
   selectedOutputTargets: HueRuntimeTarget[];
   activeOutputTargets: HueRuntimeTarget[];
+  /** On to the user, and out of this session through no choice of theirs. */
+  missingOutputTargets: HueRuntimeTarget[];
   isModeTransitioning: boolean;
+  /** Any change is on its way, a launch's or another window's too. */
+  isChanging: boolean;
   stopFailedNotice: HueRuntimeTarget[] | null;
   startFailedNotice: CaptureFailureNotice | null;
   /** The permission came back: the permission notice, a condition, is no longer true. */
@@ -118,6 +124,8 @@ export interface LightingModeOrchestrator {
   usbLeftOutNotice: boolean;
   /** The strip is out of the lights through no choice of the user's; the reason picks the copy. */
   usbHeldOutNotice: StripLossReason | null;
+  /** The same as the snapshot says it, which holds until a choice or a connect. */
+  usbHeldOutReason: UsbHeldOutReason | null;
   /** A strip or WLED device came back by itself while `usb` is off in the outputs. */
   stripOffNotice: boolean;
   /** The last apply found the bound WLED device's LED count and the layout's apart. */
@@ -134,7 +142,8 @@ export interface LightingModeOrchestrator {
   bootHueRetryNotice: BootHueRetryState | null;
   /** The newest choice's answer, whichever surface made it; `undefined` until the first snapshot. */
   lastOutcome: LightingOutcome | null | undefined;
-  handleLightingModeChange: (mode: LightingModeConfig) => Promise<void>;
+  /** `scene` says the mode is a scene's look, whose brightness is not the user's. */
+  handleLightingModeChange: (mode: LightingModeConfig, scene?: ScenePlay) => Promise<void>;
   /** A choice of outputs — the Lights toggles, pairing a strip, the unsupported-port fallback. */
   handleOutputTargetsChange: (targets: HueRuntimeTarget[]) => Promise<void>;
   /** A Hue stop from outside the mode controls: a running mode lets go of Hue first. */
@@ -218,26 +227,31 @@ export function useLightingModeOrchestrator({
     effect?: EffectPayload;
   }>({});
   const running = snapshot?.mode ?? OFF;
-  // One brightness for every mode: a remembered payload shows the shared value, not the one it ran at.
-  const brightness = snapshot?.brightness;
+  // One brightness for every mode: a remembered payload shows the user's, not the one it ran at. Only
+  // what runs can be at another, a scene's own level.
+  const yours = snapshot?.brightness;
+  const runsAt = running.level ?? yours;
   const lightingMode = useMemo<LightingModeConfig>(() => {
     if (running.solid) rememberedRef.current.solid = running.solid;
     if (running.ambilight) rememberedRef.current.ambilight = running.ambilight;
     if (running.effect) rememberedRef.current.effect = running.effect;
-    const shared = <T extends { brightness: number }>(payload: T | null | undefined) =>
-      payload && brightness !== undefined ? { ...payload, brightness } : (payload ?? undefined);
+    const shown = <T extends { brightness: number }>(kind: LightingModeConfig["kind"], payload: T | null | undefined) => {
+      const brightness = kind === running.kind ? runsAt : yours;
+      return payload && brightness !== undefined ? { ...payload, brightness } : (payload ?? undefined);
+    };
     return {
       ...running,
-      solid: shared(running.solid ?? rememberedRef.current.solid),
-      ambilight: shared(running.ambilight ?? rememberedRef.current.ambilight),
-      effect: shared(running.effect ?? rememberedRef.current.effect),
+      solid: shown("solid", running.solid ?? rememberedRef.current.solid),
+      ambilight: shown("ambilight", running.ambilight ?? rememberedRef.current.ambilight),
+      effect: shown("effect", running.effect ?? rememberedRef.current.effect),
     };
-  }, [running, brightness]);
+  }, [running, yours, runsAt]);
   const lightingModeRef = useRef(lightingMode);
   lightingModeRef.current = lightingMode;
 
   const selectedOutputTargets = useMemo(() => snapshot?.selectedTargets ?? [], [snapshot?.selectedTargets]);
   const activeOutputTargets = useMemo(() => snapshot?.activeTargets ?? [], [snapshot?.activeTargets]);
+  const missingOutputTargets = useMemo(() => snapshot?.missingTargets ?? [], [snapshot?.missingTargets]);
 
   const hueHeldOutReason = snapshot?.hueHeldOutReason ?? null;
   const bootHueRetry = snapshot?.bootHueRetry ?? null;
@@ -390,14 +404,14 @@ export function useLightingModeOrchestrator({
   );
 
   const handleLightingModeChange = useCallback(
-    async (next: LightingModeConfig) => {
+    async (next: LightingModeConfig, scene?: ScenePlay) => {
       const currentKind = requestedKindRef.current ?? lightingModeRef.current.kind;
       // A nudge within the running kind never waits for a transition, and a
       // drag commits many of them: they go through the coalescer as retunes.
       if (next.kind === currentKind && next.kind !== LIGHTING_MODE_KIND.OFF) {
         const tuning = tuningOf(next);
         if (tuning) {
-          retunes.push(tuning);
+          retunes.push(scene ? { ...tuning, scene } : tuning);
           return;
         }
         // The mode pressed again: nothing to do while it runs, and how the user restarts one whose
@@ -428,7 +442,10 @@ export function useLightingModeOrchestrator({
             if (choiceSeqRef.current !== seq) return;
           }
         }
-        await send({ mode: choiceOf(next), origin: LIGHTING_ORIGIN.USER }, { probeNotice });
+        await send(
+          { mode: choiceOf(next), origin: LIGHTING_ORIGIN.USER, ...(scene ? { scene } : {}) },
+          { probeNotice },
+        );
       } finally {
         if (choiceSeqRef.current === seq) requestedKindRef.current = null;
         setPendingChoices((n) => n - 1);
@@ -506,9 +523,11 @@ export function useLightingModeOrchestrator({
     lightingMode,
     selectedOutputTargets,
     activeOutputTargets,
+    missingOutputTargets,
     // This window's own choices only. The snapshot's phase also moves for a
     // settings refresh, and disabling the sliders for one would drop a drag.
     isModeTransitioning: pendingChoices > 0,
+    isChanging: snapshot !== null && snapshot.phase !== LIGHTING_RUNTIME_PHASE.IDLE,
     stopFailedNotice,
     startFailedNotice,
     clearCapturePermissionNotice,
@@ -516,6 +535,7 @@ export function useLightingModeOrchestrator({
     hueNotStartedNotice,
     usbLeftOutNotice: usbLeftOutNotice !== null,
     usbHeldOutNotice,
+    usbHeldOutReason: usbHeldOutReason ?? null,
     stripOffNotice: stripOffNotice !== null,
     wledLengthMismatchNotice,
     hueHeldOutReason,

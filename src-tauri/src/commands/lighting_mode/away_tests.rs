@@ -50,6 +50,7 @@ fn choose(
         mode: Some(mode),
         targets: targets.map(|targets| targets.iter().map(|t| t.as_str().to_string()).collect()),
         origin: LightingOrigin::User,
+        scene: None,
     };
     let result = block_on(apply_outputs_with(&rig.handle(), request)).expect("apply resolves");
     assert_eq!(result.status.code, "OUTPUTS_APPLIED", "{result:?}");
@@ -203,6 +204,7 @@ fn a_launch_restore_while_away_keeps_the_lights_off_until_the_return() {
         mode: None,
         targets: None,
         origin: LightingOrigin::Boot,
+        scene: None,
     };
     block_on(apply_outputs_with(&rig.handle(), request)).expect("the restore resolves");
     assert_eq!(rig.running().kind, LightingModeKind::Off);
@@ -222,6 +224,7 @@ fn a_choice_still_starting_when_the_user_leaves_is_saved() {
         mode: Some(ambilight()),
         targets: Some(vec!["usb".to_string(), "hue".to_string()]),
         origin: LightingOrigin::User,
+        scene: None,
     };
     let handle = rig.handle();
     let starting =
@@ -419,6 +422,7 @@ fn a_strip_nobody_ever_added_is_not_called_unplugged_after_a_return() {
         mode: None,
         targets: None,
         origin: LightingOrigin::Boot,
+        scene: None,
     };
     block_on(apply_outputs_with(&rig.handle(), launch)).expect("the launch resolves");
     assert_eq!(rig.running().kind, LightingModeKind::Solid);

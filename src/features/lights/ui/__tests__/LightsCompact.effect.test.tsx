@@ -1,4 +1,4 @@
-// Effect ran in compact with nothing under the mode strip: no name, no speed, no brightness.
+// Effect ran in compact with nothing under the mode strip: no name, no brightness.
 
 import { act, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -21,7 +21,7 @@ vi.mock("@/features/persistence/shellStore", () => ({
 }));
 
 describe("LightsCompact — Effect", () => {
-  it("shows the running effect, its palettes, speed and brightness", async () => {
+  it("shows the running effect, its palettes and brightness; its speed is in the full window", async () => {
     await act(async () => {
       renderWithShellStores(<SettingsLayout />, {
         hue: { configured: true, reachable: true, probeVerdict: "reachable" },
@@ -37,7 +37,7 @@ describe("LightsCompact — Effect", () => {
 
     expect(screen.getByTestId("effect-picker")).toHaveTextContent("lights:effect.names.candle");
     expect(screen.getByTestId("palette-custom")).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByTestId("effect-speed")).toHaveValue("40");
+    expect(screen.queryByTestId("effect-speed")).toBeNull();
     expect(screen.getByTestId("effect-brightness")).toHaveValue("70");
   });
 });

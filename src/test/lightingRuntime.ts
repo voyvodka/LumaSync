@@ -14,6 +14,7 @@ export function runtimeSnapshot(overrides: Partial<LightingRuntimeSnapshot> = {}
     active: false,
     activeTargets: [],
     selectedTargets: ["usb"],
+    missingTargets: [],
     phase: "idle",
     requestId: null,
     hueHeldOutReason: null,

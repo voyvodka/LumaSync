@@ -4,7 +4,7 @@ import type { LedCalibrationConfig } from "@/features/calibration/model/contract
 import type { LocalSink } from "@/features/device/localSink";
 import type { HueRuntimeTarget, HueRuntimeTriggerSource } from "@/shared/contracts/hue";
 import type { HueLeftOutReason } from "@/shared/contracts/lighting";
-import type { LightingOutputsStatusCode } from "@/shared/contracts/lightingRuntime";
+import type { LightingOutputsStatusCode, ScenePlay } from "@/shared/contracts/lightingRuntime";
 import type { LightingModeConfig } from "@/shared/contracts/mode";
 import { useMirroredStore, useStoreSelector, type Store } from "@/shared/lib/store";
 import { useStableHandlers } from "@/shared/lib/useStableCallback";
@@ -40,8 +40,9 @@ export interface LightingControlState {
 
 /** Apply, retune and release all go through the orchestrator's transaction. */
 export interface LightingControlActions {
-  /** A kind change is one `apply_outputs`; a nudge within the running kind is a coalesced retune. */
-  changeMode: (next: LightingModeConfig) => void;
+  /** A kind change is one `apply_outputs`; a nudge within the running kind is a coalesced retune.
+   *  `scene` says `next` is a scene's look, whose brightness is not the user's. */
+  changeMode: (next: LightingModeConfig, scene?: ScenePlay) => void;
   changeOutputTargets: (targets: HueRuntimeTarget[]) => void;
   /** The Devices Hue card's stop, routed through the mode orchestrator. */
   stopHueOutput: (triggerSource: HueRuntimeTriggerSource) => Promise<void>;

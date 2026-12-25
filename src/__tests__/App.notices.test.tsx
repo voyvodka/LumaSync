@@ -4,7 +4,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { env, loadShellStateMock, resetAppHarness } from "./support/appHarness";
+import { env, loadShellStateMock, publish, resetAppHarness } from "./support/appHarness";
 
 // Every App.*.test.tsx registers the same mocks; see ./support/appHarness.tsx.
 vi.mock("react-i18next", async () => (await import("./support/appHarness")).mockReactI18next);
@@ -55,6 +55,8 @@ it.each(["compact", "full"] as const)(
     render(<App />);
 
     const dialog = await screen.findByRole("dialog");
+    // One both windows have a line for: compact says "nothing to light" on its stage.
+    publish({ usbHeldOutReason: "portRefused" });
     await waitFor(() => {
       expect(screen.getByTestId("shell-notice-slot").getAttribute("data-queue")).not.toBe("");
     });
@@ -76,6 +78,8 @@ it.each(["compact", "full"] as const)("gives the %s notice slot its own row inst
   loadShellStateMock.mockResolvedValue({ lastSection: "lights", uiMode });
 
   render(<App />);
+  await waitFor(() => expect(screen.getByTestId("ui-mode")).toHaveTextContent(uiMode));
+  publish({ usbHeldOutReason: "portRefused" });
 
   await waitFor(() => {
     expect(screen.queryByTestId("shell-notice-slot")).not.toBeNull();

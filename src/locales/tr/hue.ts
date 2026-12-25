@@ -7,9 +7,6 @@ const hue: Catalogue<typeof enHue> = {
     refreshAreas: "Alanları yenile",
     stop: "Hue'yu durdur",
   },
-  bridge: {
-    unreachable: "Ulaşılamıyor",
-  },
   manualIp: {
     description: "Otomatik keşif Hue Bridge'ini bulamadıysa IP adresini elle gir.",
     inputLabel: "Hue Bridge IP adresi",
@@ -227,12 +224,8 @@ const hue: Catalogue<typeof enHue> = {
     stopFirst: "Önce Hue'yu durdur; o Hue Bridge'de çalışıyor.",
   },
   state: {
-    streaming: "Yayında",
-    idle: "Hazır",
     statusUnknown: "Durum okunamadı",
     stale: "Doğrulanmalı",
-    reconnecting: "Yeniden bağlanıyor…",
-    streamFailed: "Durdu",
     stopPartial: "Tam durmadı",
     gateBlocked: "Başlatılamadı",
     authError: "Anahtar geçersiz",
@@ -241,10 +234,7 @@ const hue: Catalogue<typeof enHue> = {
     pairingLinkButton: "Düğmeye bas",
     pairingTimedOut: "Süre doldu",
     pairingDeferred: "Biraz sonra dene",
-    areaSelect: "Eşleşti",
-    areaBusy: "Alan kullanımda",
     unpaired: "Eşleşmedi",
-    checkingCredentials: "Kontrol ediliyor…",
     offlineNote: "Ağda yanıt vermiyor; adresi değişmiş olabilir.",
     searching: "Aranıyor…",
     searchFailed: "Arama başarısız",

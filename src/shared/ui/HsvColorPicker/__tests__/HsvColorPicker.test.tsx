@@ -179,6 +179,33 @@ describe("HsvColorPicker drag throttle", () => {
   });
 });
 
+// White is where every Solid starts, and a press on its ring did nothing one could see.
+describe("HsvColorPicker ring from a colour without a hue", () => {
+  const ring = (container: HTMLElement) => container.querySelectorAll("svg > g")[0] as SVGGElement;
+
+  it.each(["#ffffff", "#808080", "#000000"])("takes the hue pressed from %s", (value) => {
+    const onChange = vi.fn<(hex: string) => void>();
+    const { container } = render(<HsvColorPicker value={value} onChange={onChange} hideRecent hideHex />);
+    // Three o'clock is red, six o'clock 90° round.
+    fireEvent(ring(container), pointerEvent("pointerdown", 185, 100));
+    expect(onChange).toHaveBeenLastCalledWith(value === "#808080" ? "#800000" : "#ff0000");
+  });
+
+  it("turns with the arrow keys from white too", () => {
+    const onChange = vi.fn<(hex: string) => void>();
+    const { container } = render(<HsvColorPicker value="#ffffff" onChange={onChange} hideRecent hideHex />);
+    fireEvent.keyDown(container.querySelector("circle[role='slider']")!, { key: "ArrowRight" });
+    expect(onChange).toHaveBeenLastCalledWith("#ff1500");
+  });
+
+  it("keeps how strong a colour is once it has one", () => {
+    const onChange = vi.fn<(hex: string) => void>();
+    const { container } = render(<HsvColorPicker value="#80ff80" onChange={onChange} hideRecent hideHex />);
+    fireEvent(ring(container), pointerEvent("pointerdown", 185, 100));
+    expect(onChange).toHaveBeenLastCalledWith("#ff8080");
+  });
+});
+
 describe("sanitizeHexInput", () => {
   it("caps at six digits", () => {
     expect(sanitizeHexInput("1A2B3C4D5E")).toBe("1A2B3C");

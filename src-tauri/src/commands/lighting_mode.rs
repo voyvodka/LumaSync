@@ -88,6 +88,9 @@ mod callers_tests;
 mod outputs_tests;
 
 #[cfg(test)]
+mod scene_level_tests;
+
+#[cfg(test)]
 mod away_tests;
 
 #[cfg(test)]

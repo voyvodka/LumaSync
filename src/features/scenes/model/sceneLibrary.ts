@@ -8,6 +8,7 @@ import {
   normalizeAmbilightPayload,
   normalizeEffectPayload,
   normalizeSolidColorPayload,
+  runBrightness,
   type AmbilightPayload,
   type EffectPayload,
   type LightingModeConfig,
@@ -66,6 +67,12 @@ export const SUGGESTED_SCENES = {
   [SUGGESTED_SCENE_IDS.WAKE_UP]: effect({ id: EFFECT_IDS.SUNRISE, durationMinutes: 30, brightness: 1 }),
   [SUGGESTED_SCENE_IDS.DAYLIGHT]: effect({ id: EFFECT_IDS.NATURAL_LIGHT, brightness: 1 }),
 } satisfies Record<SuggestedSceneId, SceneLook>;
+
+/** The ready-made scenes that are nothing without their own level. The others play at the user's. */
+const SCENES_WITH_A_LEVEL: ReadonlySet<SuggestedSceneId> = new Set([
+  SUGGESTED_SCENE_IDS.NIGHT_LIGHT,
+  SUGGESTED_SCENE_IDS.WAKE_UP,
+]);
 
 /** The library's order, as its popover lists it. */
 export const SUGGESTED_SCENE_ORDER = Object.values(SUGGESTED_SCENE_IDS) as readonly SuggestedSceneId[];
@@ -167,7 +174,6 @@ function ambilightLook(input: AmbilightPayload | null | undefined, smoothing?: L
 const near = (a: number | null | undefined, b: number | null | undefined) => Math.abs((a ?? 0) - (b ?? 0)) < 0.005;
 
 function solidMatches(scene: SolidColorPayload, running: SolidColorPayload): boolean {
-  if (!near(scene.brightness, running.brightness)) return false;
   // White is its temperature: the r/g/b beside it are only what Rust derives.
   if (scene.kelvin != null) return running.kelvin === scene.kelvin;
   return running.kelvin == null && scene.r === running.r && scene.g === running.g && scene.b === running.b;
@@ -183,7 +189,7 @@ const PARAM_DEFAULTS = {
 
 /** Compared on what the effect uses: a setting it does not declare cannot tell two runs apart. */
 function effectMatches(scene: EffectPayload, running: EffectPayload): boolean {
-  if (scene.id !== running.id || !near(scene.brightness, running.brightness)) return false;
+  if (scene.id !== running.id) return false;
   const spec = EFFECT_CATALOGUE[scene.id];
   for (const param of spec.params) {
     const a = PARAM_DEFAULTS[param](scene);
@@ -198,8 +204,8 @@ function effectMatches(scene: EffectPayload, running: EffectPayload): boolean {
   return own === customColorsOf(running).map(rgbToHex).join();
 }
 
-/** Whether the running mode is this scene — a sunrise's start time aside. */
-export function sceneMatches(scene: StoredScene, mode: LightingModeConfig, smoothing: LightingSmoothingPreset): boolean {
+/** Whether `mode` shows what the scene does, however bright. A sunrise's start time is no part of it. */
+function looksAlike(scene: StoredScene, mode: LightingModeConfig, smoothing: LightingSmoothingPreset): boolean {
   if (!isSceneAvailable(scene) || scene.kind !== mode.kind) return false;
   switch (scene.kind) {
     case LIGHTING_MODE_KIND.SOLID:
@@ -208,7 +214,6 @@ export function sceneMatches(scene: StoredScene, mode: LightingModeConfig, smoot
       const own = ambilightLook(scene.ambilight);
       const running = normalizeAmbilightPayload(mode.ambilight);
       return (
-        near(own.brightness, running.brightness) &&
         near(own.saturation, running.saturation) &&
         own.blackBorderDetection === running.blackBorderDetection &&
         (own.lightingSmoothingPreset ?? DEFAULT_LIGHTING_SMOOTHING_PRESET) === smoothing
@@ -217,6 +222,52 @@ export function sceneMatches(scene: StoredScene, mode: LightingModeConfig, smoot
     case LIGHTING_MODE_KIND.EFFECT:
       return effectMatches(normalizeEffectPayload(scene.effect), normalizeEffectPayload(mode.effect));
   }
+}
+
+/**
+ * The level a scene plays at: its own for one the user made or changed, and for the ready-made ones
+ * that are nothing without it. `null` plays at the user's brightness. What says a ready-made scene was
+ * changed is that it is no longer the library's copy, so another brightness in `SUGGESTED_SCENES` would
+ * read every stored copy as changed.
+ */
+export function sceneLevel(scene: StoredScene): number | null {
+  const config = toModeConfig(scene);
+  const level = config ? runBrightness(config) : undefined;
+  if (level === undefined) return null;
+  const suggestedId = scene.suggestedId;
+  if (suggestedId && SUGGESTED_ID_VALUES.has(suggestedId) && !SCENES_WITH_A_LEVEL.has(suggestedId)) {
+    const library = suggestedScene(suggestedId, scene.id);
+    const copy = library[library.kind];
+    const smoothing = sceneSmoothing(library) ?? DEFAULT_LIGHTING_SMOOTHING_PRESET;
+    if (near(copy?.brightness, level) && looksAlike(scene, library, smoothing)) return null;
+  }
+  return level;
+}
+
+/** Whether the running mode is this scene. Its brightness counts only for a scene that has a level. */
+export function sceneMatches(scene: StoredScene, mode: LightingModeConfig, smoothing: LightingSmoothingPreset): boolean {
+  if (!looksAlike(scene, mode, smoothing)) return false;
+  const level = sceneLevel(scene);
+  return level === null || near(level, runBrightness(mode));
+}
+
+/**
+ * The scene that runs. Two can share a look and stand at the same brightness, one at the user's and one
+ * at its own level: the run says which was played.
+ */
+export function activeScene(
+  scenes: readonly StoredScene[],
+  mode: LightingModeConfig,
+  smoothing: LightingSmoothingPreset,
+): StoredScene | undefined {
+  const matching = scenes.filter((scene) => sceneMatches(scene, mode, smoothing));
+  const atItsLevel = mode.level != null;
+  return matching.find((scene) => (sceneLevel(scene) !== null) === atItsLevel) ?? matching[0];
+}
+
+/** The light is the ready-made scene as it came, still at the user's brightness. */
+export function isLibraryLook(id: SuggestedSceneId, mode: LightingModeConfig, smoothing: LightingSmoothingPreset): boolean {
+  return mode.level == null && !SCENES_WITH_A_LEVEL.has(id) && looksAlike(suggestedScene(id, id), mode, smoothing);
 }
 
 /** The running light as a scene to save; Off is none. A sunrise saves without its start. */

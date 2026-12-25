@@ -16,8 +16,6 @@ export default {
       connected: "Connected",
       unlit: "Didn't light",
       reconnecting: "Unplugged",
-      disconnected: "Not connected",
-      busy: "Busy",
       replug: "Replug the cable",
       firmwareMismatch: "Firmware mismatch",
     },

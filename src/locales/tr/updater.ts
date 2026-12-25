@@ -39,7 +39,6 @@ const updater: Catalogue<typeof enUpdater> = {
   },
   statusItem: {
     label: "Güncelleme {{version}}",
-    short: "Güncelleme",
     aria: "LumaSync {{version}} hazır — güncellemeyi göster",
   },
   checkAction: "Kontrol et",

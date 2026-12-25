@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type RefObject } from "react";
 
 import { isShownByView, orderNotices, type NoticeView, type ShellNotice } from "./noticeModel";
 
@@ -38,6 +38,8 @@ export interface ShellNoticeQueue {
   releaseHold: () => void;
   /** The newest top notice the live region should speak. */
   announced: QueuedNotice | null;
+  /** The same for a notice the compact window gives no line. */
+  announcedUnseen: QueuedNotice | null;
 }
 
 const sourceIds = new WeakMap<object, number>();
@@ -69,6 +71,7 @@ function noticeSignature(notice: ShellNotice): string {
     notice.secondaryAction?.label ?? "",
     notice.secondaryAction?.pending ? "1" : "0",
     notice.dismissible ? "1" : "0",
+    notice.saidInCompact ? "1" : "0",
     sourceToken(notice.source),
   ].join("\u0001");
 }
@@ -81,6 +84,8 @@ export interface ShellNoticeQueueOptions {
    * but keeps its occurrence, so a × or a retained event outlasts the visit.
    */
   view?: NoticeView | null;
+  /** The compact window: a notice it says elsewhere (`saidInCompact`) is spoken and has no line. */
+  compact?: boolean;
 }
 
 /**
@@ -90,7 +95,7 @@ export interface ShellNoticeQueueOptions {
  */
 export function useShellNoticeQueue(
   candidates: ShellNotice[],
-  { suppressed, view = null }: ShellNoticeQueueOptions,
+  { suppressed, view = null, compact = false }: ShellNoticeQueueOptions,
 ): ShellNoticeQueue {
   const occurrencesRef = useRef(new Map<string, { n: number; source: unknown; present: boolean }>());
 
@@ -199,7 +204,7 @@ export function useShellNoticeQueue(
     return () => window.clearTimeout(timerId);
   }, [holding, retained]);
 
-  const entries = useMemo(() => {
+  const current = useMemo(() => {
     const visible = (entry: QueuedNotice) => !dismissed.has(entry.key) && !isShownByView(entry.notice, view);
     const shown = live.filter(visible);
     for (const kept of currentRetained.values()) {
@@ -208,6 +213,10 @@ export function useShellNoticeQueue(
     // Stable, so a kept event sorts after the live ones of its own tier.
     return orderNotices(shown.map((entry) => ({ entry, tier: entry.notice.tier }))).map(({ entry }) => entry);
   }, [live, currentRetained, dismissed, view]);
+  const entries = useMemo(
+    () => (compact ? current.filter((entry) => !entry.notice.saidInCompact) : current),
+    [current, compact],
+  );
 
   useEffect(() => {
     if (suppressed) return;
@@ -250,19 +259,11 @@ export function useShellNoticeQueue(
     [],
   );
 
-  // Spoken once per occurrence, and only when it reaches the top unhindered.
   const announcedKeysRef = useRef(new Set<string>());
-  const [announced, setAnnounced] = useState<QueuedNotice | null>(null);
-  const top = entries[0] ?? null;
-  useEffect(() => {
-    if (suppressed || top === null || announcedKeysRef.current.has(top.key)) return;
-    announcedKeysRef.current.add(top.key);
-    setAnnounced(top);
-  }, [top, suppressed]);
-
-  // A live region keeps its last text, so a notice that has left would still be
-  // what a screen reader finds there — "Checking outputs…" long after the check.
-  const announcedStillShown = announced !== null && entries.some((entry) => entry.key === announced.key);
+  const announced = useAnnounced(entries, announcedKeysRef, suppressed);
+  // A region of its own: beside the line's, or whichever came second would take the other's place.
+  const unseen = useMemo(() => current.filter((entry) => !entries.includes(entry)), [current, entries]);
+  const announcedUnseen = useAnnounced(unseen, announcedKeysRef, suppressed);
 
   return {
     entries,
@@ -271,6 +272,26 @@ export function useShellNoticeQueue(
     dismiss,
     holdProps,
     releaseHold,
-    announced: announcedStillShown ? announced : null,
+    announced,
+    announcedUnseen,
   };
+}
+
+/** The top of `entries`, spoken once per occurrence and only when it gets there unhindered. */
+function useAnnounced(
+  entries: readonly QueuedNotice[],
+  spokenRef: RefObject<Set<string>>,
+  suppressed: boolean,
+): QueuedNotice | null {
+  const [announced, setAnnounced] = useState<QueuedNotice | null>(null);
+  const top = entries[0] ?? null;
+  useEffect(() => {
+    if (suppressed || top === null || spokenRef.current.has(top.key)) return;
+    spokenRef.current.add(top.key);
+    setAnnounced(top);
+  }, [top, suppressed, spokenRef]);
+
+  // A live region keeps its last text, so a notice that has left would still be
+  // what a screen reader finds there — "Checking outputs…" long after the check.
+  return announced !== null && entries.some((entry) => entry.key === announced.key) ? announced : null;
 }

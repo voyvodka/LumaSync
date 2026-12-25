@@ -287,13 +287,13 @@ fn a_save_during_a_start_leaves_the_commit_its_correction_once() {
 
     cell.correction_saved(cell.corrections_retuned());
     assert_eq!(cell.stored().unsaved_correction(), None);
-    block_on(cell.commit(accepting(), read_by_the_start, true));
+    block_on(cell.commit(accepting(), read_by_the_start, true, |_, _| {}));
     assert_eq!(shown.snapshot().1, warm());
 
     // A later start owes it nothing: the file is what counts by now.
     shown.publish(cold());
     block_on(cell.close(Some(LightingModeKind::Ambilight)));
-    block_on(cell.commit(accepting(), 0, false));
+    block_on(cell.commit(accepting(), 0, false, |_, _| {}));
     assert_eq!(shown.snapshot().1, cold());
 }
 

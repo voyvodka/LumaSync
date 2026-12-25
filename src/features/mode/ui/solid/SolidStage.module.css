@@ -1,10 +1,8 @@
 @layer components {
-  .tone { align-self: flex-start; min-width: 176px; }
+  .tone { min-width: 176px; }
+  /* On the middle of the brightness beside it. */
+  .beside { display: flex; align-self: center; }
   .colour { display: flex; justify-content: center; }
-  /* The wheel spans the two lines beside it, which meet at its middle. */
-  .wheel { grid-row: span 2; }
-  .hexRow { align-self: end; }
-  .beside { align-self: start; }
   .hexField { width: 120px; }
   /* Its height is animated: clipped while it changes, with room kept for the focus rings. */
   .body { margin: -12px; padding: 12px; overflow: hidden; }
@@ -12,6 +10,14 @@
   .toneBody[data-entering] { animation: tone-in var(--lm-dur-base) var(--lm-ease-out) var(--lm-dur-follow) backwards; }
   @keyframes tone-in { from { opacity: 0; transform: translateY(4px); } }
   :global(:root[data-reduced-motion]) .toneBody[data-entering] { animation: none; }
+
+  /* Compact: the choice and its colour on one line; a language with longer words sends the colour under. */
+  /* A slider's hit area leaves 14 px of nothing over and under its track; taken back here, White fits
+     the smallest window without scrolling. */
+  .pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: -8px; }
+  .pick .tone { flex: 1 1 140px; min-width: 0; }
+  .pick[data-tone="white"] { margin-bottom: -6px; }
+  .pick[data-tone="white"] > * { flex-basis: 100%; }
 
   .swatch {
     display: flex;

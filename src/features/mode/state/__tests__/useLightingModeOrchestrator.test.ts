@@ -73,6 +73,7 @@ function snapshot(overrides: Partial<LightingRuntimeSnapshot> = {}): LightingRun
     active: false,
     activeTargets: [],
     selectedTargets: ["usb"],
+    missingTargets: [],
     phase: "idle",
     requestId: null,
     hueHeldOutReason: null,
@@ -145,6 +146,39 @@ describe("useLightingModeOrchestrator", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  describe("a scene", () => {
+    const night: LightingModeConfig = { kind: "solid", solid: { r: 255, g: 110, b: 20, brightness: 0.12 } };
+
+    it("shows its level on what runs, and the user's brightness on every other mode", async () => {
+      const { view } = mount();
+      await settle(view);
+      publish(running({ kind: "ambilight", ambilight: { brightness: 0.35 } }));
+      publish(running({ ...night, level: 0.12 }, { brightness: 0.35 }));
+
+      const { lightingMode } = view.result.current;
+      expect(lightingMode.level).toBe(0.12);
+      expect(lightingMode.solid?.brightness).toBe(0.12);
+      expect(lightingMode.ambilight?.brightness).toBe(0.35);
+
+      publish(snapshot({ brightness: 0.35 }));
+      expect(view.result.current.lightingMode.solid?.brightness).toBe(0.35);
+    });
+
+    it("says it is one, as a choice and as a retune", async () => {
+      const { view } = mount();
+      await settle(view);
+      await act(() => view.result.current.handleLightingModeChange(night, { level: 0.12 }));
+      expect(applyOutputsMock).toHaveBeenLastCalledWith(expect.objectContaining({ scene: { level: 0.12 } }));
+
+      publish(running(night));
+      await act(() => view.result.current.handleLightingModeChange(night, { level: null }));
+      expect(retuneLightingMock).toHaveBeenLastCalledWith(expect.objectContaining({ scene: { level: null } }));
+
+      await act(() => view.result.current.handleLightingModeChange({ kind: "ambilight" }));
+      expect(applyOutputsMock.mock.lastCall?.[0]).not.toHaveProperty("scene");
+    });
   });
 
   describe("the mirror", () => {

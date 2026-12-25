@@ -1,5 +1,5 @@
 /**
- * StatusBar — the fixed bottom row: each output in a word beside a dot, and with stats for nerds on,
+ * StatusBar — the full window's fixed bottom row (compact has `LightsBar` there): each output in a word beside a dot, and with stats for nerds on,
  * capture and the frame rate. A chip about something to deal with is a button: pressed, it says
  * what in one sentence beside it and offers the page where it is dealt with, instead of taking the
  * window there. Keyboard shortcuts live in Settings → Help and the version in About.
@@ -16,12 +16,7 @@ import { useRuntimeTelemetry, type PipelineHealth } from "../telemetry/hooks/use
 import { usePreference } from "../persistence/preferences";
 import styles from "./StatusBar.module.css";
 
-export const STATUS_BAR_HEIGHT_FULL_PX = 24;
-export const STATUS_BAR_HEIGHT_COMPACT_PX = 22;
-
-export function statusBarHeightPx(uiMode: "full" | "compact"): number {
-  return uiMode === "compact" ? STATUS_BAR_HEIGHT_COMPACT_PX : STATUS_BAR_HEIGHT_FULL_PX;
-}
+export const STATUS_BAR_HEIGHT_PX = 24;
 
 export type StatusKind = "ok" | "active" | "idle" | "off" | "error";
 
@@ -34,11 +29,13 @@ export interface StatusAttention {
 }
 
 export interface StatusItem {
+  /** Tells two lights of one kind apart. */
+  key: string;
   /** Names the chip in its test id; the label is translated, so it cannot. */
   id: "cap" | "usb" | "wled" | "hue";
-  /** Short name, e.g. "USB", "Hue". */
+  /** Short name, e.g. "Strip", "Hue". */
   label: string;
-  /** One word, e.g. "Ready", "Streaming". */
+  /** One word, e.g. "Ready", "Lit". */
   state: string;
   /** Drives the dot and the word's colour. */
   kind: StatusKind;
@@ -50,7 +47,6 @@ export interface StatusItem {
 
 interface StatusBarProps {
   items: StatusItem[];
-  uiMode: "full" | "compact";
   /**
    * Whether lighting is on. With it off the FPS pill holds its placeholder and polls nothing.
    * Defaults to `true` for consumers that have not wired the signal.
@@ -60,23 +56,22 @@ interface StatusBarProps {
   trailing?: ReactNode;
 }
 
-export function StatusBar({ items, uiMode, lightingActive = true, trailing }: StatusBarProps) {
-  const isCompact = uiMode === "compact";
+export function StatusBar({ items, lightingActive = true, trailing }: StatusBarProps) {
   const showNerdStats = usePreference("showNerdStats");
   const shownItems = showNerdStats ? items : items.filter((item) => item.nerdStat !== true);
 
   return (
     <div
-      className={isCompact ? `${styles.bar} ${styles.compact}` : styles.bar}
-      style={{ height: `${statusBarHeightPx(uiMode)}px` }}
+      className={styles.bar}
+      style={{ height: `${STATUS_BAR_HEIGHT_PX}px` }}
       data-testid="status-bar"
       data-popover-floor=""
       data-nerd-stats={showNerdStats ? "on" : "off"}
     >
       {shownItems.map((item) => (
-        <StatusChip key={item.label} item={item} />
+        <StatusChip key={item.key} item={item} />
       ))}
-      {showNerdStats && <FpsPill isCompact={isCompact} enabled={lightingActive} />}
+      {showNerdStats && <FpsPill enabled={lightingActive} />}
       <div className={styles.spacer} />
       {trailing}
     </div>
@@ -174,15 +169,10 @@ function StatusChip({ item }: { item: StatusItem }) {
  * frames and aims at 20–30 fps, so fixed 45/25 thresholds read a Hue session, or a still screen,
  * as failing. `ok` is green, `strained` amber, `behind` red
  * plus the "Low FPS" words, so the state is never expressed by colour alone (a11y).
- *
- * Compact mode renders only the numeric FPS value (space budget inside the
- * 320 px tray window); full mode also tacks on the latency in `N · Xms`
- * form, fed by the shared latency unit key.
  */
 const FPS_KIND = { ok: "ok", strained: "active", behind: "low" } as const satisfies Record<PipelineHealth, string>;
 
 interface FpsPillProps {
-  isCompact: boolean;
   /**
    * `false` when lighting is OFF — the underlying hook then suspends its
    * 1 Hz poll and the pill renders the inactive `—` placeholder. As soon
@@ -192,7 +182,7 @@ interface FpsPillProps {
   enabled: boolean;
 }
 
-function FpsPill({ isCompact, enabled }: FpsPillProps) {
+function FpsPill({ enabled }: FpsPillProps) {
   const { t } = useTranslation();
   const snapshot = useRuntimeTelemetry(undefined, enabled);
 
@@ -209,14 +199,13 @@ function FpsPill({ isCompact, enabled }: FpsPillProps) {
   // Numeric core — either "—" (inactive) or the rounded FPS integer.
   const fpsDisplay = isActive ? `${fpsRounded}` : "—";
 
-  // Low-FPS text label (color-only state is an a11y violation). Rendered
-  // inline only in full mode so compact stays within its tight budget.
+  // Low-FPS text label (color-only state is an a11y violation).
   const lowFpsLabel = kind === "low" ? t("shell:fpsHud.lowFps") : null;
 
-  // Full-mode latency suffix, skipped until the first sample lands. The "·"
+  // Latency suffix, skipped until the first sample lands. The "·"
   // rides inside the string so the suffix fits one reserved-width box.
   const latencySuffix =
-    !isCompact && latencyRounded !== null
+    latencyRounded !== null
       ? `· ${latencyRounded}${t("shell:fpsHud.latencyUnit")}`
       : "";
 

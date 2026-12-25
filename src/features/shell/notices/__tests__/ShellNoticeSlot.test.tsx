@@ -235,12 +235,14 @@ describe("ShellNoticeSlot", () => {
     expect(arrow).toHaveAttribute("aria-hidden", "true");
   });
 
-  it("speaks through one persistent live region, and no card is a live region", () => {
+  it("speaks through its two persistent live regions, and no card is a live region", () => {
     render(<Harness input={THREE} variant="compact" />);
 
     const live = document.querySelectorAll("[aria-live]");
-    expect(live).toHaveLength(1);
-    expect(live[0]).toBe(screen.getByTestId("shell-notice-announcer"));
+    expect([...live]).toEqual([
+      screen.getByTestId("shell-notice-announcer"),
+      screen.getByTestId("shell-notice-announcer-unseen"),
+    ]);
     expect(live[0]).toHaveTextContent("shell:notices.severity.error: shell:notices.messages.capturePermission");
     expect(within(screen.getByTestId("shell-notice-slot")).queryByRole("status")).toBeNull();
   });

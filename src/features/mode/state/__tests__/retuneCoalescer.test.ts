@@ -46,6 +46,25 @@ describe("createRetuneCoalescer", () => {
     expect(send).toHaveBeenCalledTimes(2);
   });
 
+  // Pressed and then dimmed while an earlier value was on its way: without the press, the dim would
+  // have been the user's brightness instead of the scene's.
+  it("sends a scene that waits before the value that came after it", async () => {
+    const { send, answerNext } = heldBackend();
+    const retunes = createRetuneCoalescer(send);
+    const scene = { ...brightness(0.12), scene: { level: 0.12 } };
+
+    retunes.push(brightness(0.35));
+    retunes.push(brightness(0.3));
+    retunes.push(scene);
+    retunes.push(brightness(0.1));
+    retunes.push(brightness(0.35));
+    await answerNext();
+    await answerNext();
+    await answerNext();
+
+    expect(send.mock.calls.map(([tuning]) => tuning)).toEqual([brightness(0.35), scene, brightness(0.35)]);
+  });
+
   it("does not send a value equal to the last one, whatever its key order", async () => {
     const send = vi.fn<Send>().mockResolvedValue(APPLIED);
     const retunes = createRetuneCoalescer(send);
