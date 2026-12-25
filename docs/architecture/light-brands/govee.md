@@ -131,5 +131,5 @@ Facts only; no code was taken.
 - A capture of the vendor's program with an H619A in
   [diyhue_test_files](https://github.com/hendriksen-mark/diyhue_test_files), without a licence.
 
-Bytes in the test: one frame of that capture, and published examples whose sums were worked out again:
+Bytes in the test: a frame worked out from the layout, and published examples whose sums were worked out again:
 red and blue is `BB 00 08 B0 00 02 FF 00 00 00 00 FF`, where the two `FF` cancel and the rest gives `01`.

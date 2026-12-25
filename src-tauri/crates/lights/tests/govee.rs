@@ -452,25 +452,15 @@ fn frames_are_the_published_bytes() {
     assert!(long.starts_with("uwEBsABV/wAA"), "the length's high byte");
 }
 
-/// One frame of the vendor's own program to an H619A, from a capture in
-/// hendriksen-mark/diyhue_test_files.
+/// Ten colours, blended, worked out by hand: `BB`, the length, `B0`, the flag, the count, the colours
+/// and the XOR of all bytes before.
 #[test]
-fn a_frame_is_what_the_vendors_program_sent() {
-    let colours = [
-        [0x04, 0x08, 0x0e],
-        [0x01, 0x06, 0x0f],
-        [0x01, 0x04, 0x0f],
-        [0x04, 0x06, 0x0c],
-        [0x05, 0x08, 0x0c],
-        [0x05, 0x08, 0x0c],
-        [0x05, 0x08, 0x0c],
-        [0x05, 0x08, 0x0c],
-        [0x04, 0x07, 0x0b],
-        [0x05, 0x08, 0x0b],
-    ];
+fn a_blended_frame_of_ten_colours_is_laid_out_as_documented() {
+    let colours: [[u8; 3]; 10] =
+        std::array::from_fn(|i| [255 - 25 * i as u8, 20 * i as u8, 7 * i as u8 + 3]);
     assert_eq!(
         frame(&colours, true).0,
-        "uwAgsAEKBAgOAQYPAQQPBAYMBQgMBQgMBQgMBQgMBAcLBQgLIA=="
+        "uwAgsAEK/wAD5hQKzSgRtDwYm1AfgmQmaXgtUIw0N6A7HrRCxA=="
     );
 }
 

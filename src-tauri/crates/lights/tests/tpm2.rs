@@ -69,23 +69,23 @@ fn it_conforms() {
     conform::<Serial<Tpm2>, _>(|| Strip::new(100, true), &setup(100));
 }
 
-/// Red, blue; and 300 LEDs in green, red, blue from the tests of Ulukun.
+/// Red, blue; and 290 LEDs in green, red, blue, whose 870 bytes need the length's high byte.
 #[test]
-fn frames_are_the_published_ones() {
+fn frames_are_laid_out_as_the_protocol_says() {
     let two = first(2, &[[255, 0, 0], [0, 0, 255]]);
     assert_eq!(two, [0xC9, 0xDA, 0, 6, 255, 0, 0, 0, 0, 255, 0x36]);
 
-    let mut colours = [[0; 3]; 300];
-    (colours[0], colours[299]) = ([1, 2, 3], [4, 5, 6]);
+    let mut colours = [[0; 3]; 290];
+    (colours[0], colours[289]) = ([10, 20, 30], [40, 50, 60]);
     let grb = Setup {
         order: Some([1, 0, 2]),
-        ..setup(300)
+        ..setup(290)
     };
     let strip = Strip::new(0, false);
     let sent = first_frame::<Serial<Tpm2>, _>(strip, &grb, &colours, 1.0).remove(0);
-    let mut expected = vec![0xC9, 0xDA, 0x03, 0x84, 2, 1, 3];
-    expected.resize(4 + 897, 0);
-    expected.extend([5, 4, 6, 0x36]);
+    let mut expected = vec![0xC9, 0xDA, 0x03, 0x66, 20, 10, 30];
+    expected.resize(4 + 867, 0);
+    expected.extend([50, 40, 60, 0x36]);
     assert_eq!(sent, expected);
 }
 
