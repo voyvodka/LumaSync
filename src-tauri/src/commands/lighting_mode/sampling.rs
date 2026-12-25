@@ -465,7 +465,7 @@ pub(super) fn hue_topology_and_affinity(
     channels: &[crate::commands::hue::frame::HueAreaChannel],
 ) -> (LightTopology, Vec<f32>) {
     (
-        LightTopology::Points(
+        LightTopology::at(
             channels
                 .iter()
                 .map(|ch| (ch.position_x, ch.position_y))

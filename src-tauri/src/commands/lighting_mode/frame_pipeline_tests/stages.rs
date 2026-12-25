@@ -12,7 +12,7 @@ fn panels(across: u16, down: u16) -> StageConfig {
         .flat_map(|y| (0..across).map(move |x| (at(x, across), at(y, down))))
         .collect();
     StageConfig {
-        topology: LightTopology::Points(points.clone()),
+        topology: LightTopology::at(points.clone()),
         reads: Reads::Points {
             affinity: vec![1.0; points.len()],
             points,
@@ -282,6 +282,7 @@ pub(super) fn report_ten_lights() {
         ("the four strips alone", ten_lights().drain(..4).collect()),
         ("the walls of 128 and 64 alone", big_walls),
         ("the eight others", others),
+        ("one wall of 600 alone", vec![panels(30, 20)]),
     ] {
         let mut run = pipeline(lights, None);
         let timing = time_calls(2000, |i| {
