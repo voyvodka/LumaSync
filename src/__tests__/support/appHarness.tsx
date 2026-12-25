@@ -47,6 +47,7 @@ interface SavedState {
   ledCalibration?: LedCalibrationConfig;
   lastHueBridge?: { ip: string; name: string };
   lastHueAreaId?: string;
+  hueAppKey?: string;
 }
 
 export const env = {
@@ -445,7 +446,7 @@ const HUE_LEFT_OUT_WAY: Partial<Record<NonNullable<LightingRuntimeSnapshot["hueH
 /** The lights as `env` and the runtime say they are now. */
 function lightRows(): LightRow[] {
   const { activeTargets, selectedTargets, hueHeldOutReason, bootHueRetry } = env.runtime;
-  const { ledCalibration: layout = null, lastHueBridge, lastHueAreaId } = env.saved;
+  const { ledCalibration: layout = null, lastHueBridge, lastHueAreaId, hueAppKey } = env.saved;
   const wled = env.activeWledIp !== null;
   const connected = env.isConnected || wled;
   if (connected) env.stripSaved = true;
@@ -465,7 +466,8 @@ function lightRows(): LightRow[] {
             : "ready";
     strips.push(stripRow(way, { on, layout, brand: wled ? "wled" : "lumasync", address: env.activeWledIp ?? TEST_PORT }));
   }
-  if (lastHueBridge === undefined || lastHueAreaId === undefined) return strips;
+  // As Rust has it, a bridge that is paired is a light with or without an area.
+  if (lastHueBridge === undefined || (lastHueAreaId === undefined && hueAppKey === undefined)) return strips;
   const hue: LightWay =
     env.hueWay ??
     (bootHueRetry === "waiting"

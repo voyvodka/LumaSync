@@ -11,7 +11,7 @@ import { useShellLights, type ShellLightsInput } from "../useShellLights";
 vi.mock("../../lightsApi", () => ({ getLights: () => new Promise(() => {}) }));
 vi.mock("../../lightsEventsApi", () => ({ listenLightsChanged: () => new Promise(() => {}) }));
 
-const input: ShellLightsInput = { localSink: null, missingTargets: [] };
+const input: ShellLightsInput = { localSink: null, missingTargets: [], hueConfigured: true };
 const lights = (patch: Partial<ShellLightsInput> = {}) => renderHook(() => useShellLights({ ...input, ...patch })).result;
 
 beforeEach(() => act(() => lightsStore.store.set({ snapshot: null })));
@@ -27,6 +27,12 @@ describe("useShellLights", () => {
     ]);
     act(() => void lightsStore.ingest(lightsNow(stripRow("ready"))));
     expect(list.current.map(({ word }) => word)).toEqual(["lights:state.ready"]);
+  });
+
+  it("tells a Hue with no area from one that is only switched off", () => {
+    act(() => void lightsStore.ingest(lightsNow(hueRow("off"))));
+    expect(lights({ hueConfigured: false }).current[0]).toMatchObject({ word: "lights:state.off", unfinished: true });
+    expect(lights().current[0]).toMatchObject({ word: "lights:state.off", unfinished: false });
   });
 
   it("says nothing before the first answer, not even that a connected strip is new", () => {

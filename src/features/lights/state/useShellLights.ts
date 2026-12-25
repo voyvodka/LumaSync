@@ -13,6 +13,8 @@ export interface ShellLightsInput {
   /** The strip or WLED device that is connected and driven. */
   localSink: LocalSink | null;
   missingTargets: readonly HueRuntimeTarget[];
+  /** A bridge is paired and an entertainment area chosen. */
+  hueConfigured: boolean;
 }
 
 const everyRow = (rows: readonly LightRow[] | null) => rows;
@@ -38,7 +40,7 @@ function unsavedStrip(sink: LocalSink, layout: LightRow["layout"]): LightFacts {
 
 /** The user's lights as the shell publishes them: Rust's rows, without a strip that has no device, which
  *  Devices alone lists, and the strip that has no row yet. */
-export function useShellLights({ localSink, missingTargets }: ShellLightsInput): readonly Light[] {
+export function useShellLights({ localSink, missingTargets, hueConfigured }: ShellLightsInput): readonly Light[] {
   const rows = useLightRows(everyRow);
   const known = (rows ?? []).filter(hasDevice);
   // While one is being saved, the strip it takes the place of still stands in the list: that one is told of.
@@ -46,7 +48,7 @@ export function useShellLights({ localSink, missingTargets }: ShellLightsInput):
     rows !== null && localSink !== null && !known.some(({ brand }) => brand !== LIGHT_BRAND.HUE)
       ? [unsavedStrip(localSink, primaryStripRow(rows)?.layout ?? null)]
       : [];
-  const next = lightsOf([...unsaved, ...known], missingTargets);
+  const next = lightsOf([...unsaved, ...known], missingTargets, hueConfigured);
   // The same list while nothing in it changed, so a memo on it holds.
   const held = useRef(next);
   if (!sameLights(held.current, next)) held.current = next;

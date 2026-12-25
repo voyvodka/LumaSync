@@ -5,7 +5,7 @@ import type { DeviceCategory } from "@/features/device/model/deviceCategories";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import { LIGHT_BRAND, LIGHT_REASON, type LightReason, type LightRow, type LightState } from "@/shared/contracts/lights";
 
-import { lightViewOf, needsLeds, type LightTone } from "./lightState";
+import { NOT_SET_UP, lightViewOf, needsLeds, type LightTone } from "./lightState";
 
 export type LightKind = "usb" | "wled" | "hue";
 
@@ -25,6 +25,8 @@ export interface Light {
   tone: LightTone;
   /** Its switch, and not out of the session through no choice of the user's. */
   on: boolean;
+  /** A Hue that is off and has no area or no key yet: its switch alone would light nothing. */
+  unfinished: boolean;
   /** Its page on Devices. */
   page: DeviceCategory;
   /** What it is connected as, in the device's own words: a WLED address, or the USB product the OS reported. */
@@ -58,14 +60,15 @@ export type LightFacts = Pick<LightRow, "id" | "brand" | "name" | "deviceName" |
 /**
  * The rows as the pages read them. `missing` are the outputs the session lost through no choice of the
  * user's: nothing puts one back by itself, so a light that could be lit there has its switch off, one
- * press from joining.
+ * press from joining. `hueConfigured`: a bridge is paired and an area chosen, which a row that is off
+ * does not say.
  */
-export function lightsOf(rows: readonly LightFacts[], missing: readonly HueRuntimeTarget[] = []): Light[] {
+export function lightsOf(rows: readonly LightFacts[], missing: readonly HueRuntimeTarget[] = [], hueConfigured = true): Light[] {
   const ordinals = ordinalsOf(rows);
-  return rows.map((row, at) => lightOf(row, ordinals[at] ?? null, missing));
+  return rows.map((row, at) => lightOf(row, ordinals[at] ?? null, missing, hueConfigured));
 }
 
-function lightOf(row: LightFacts, ordinal: number | null, missing: readonly HueRuntimeTarget[]): Light {
+function lightOf(row: LightFacts, ordinal: number | null, missing: readonly HueRuntimeTarget[], hueConfigured: boolean): Light {
   const kind = kindOf(row.brand);
   const output = kind === "hue" ? "hue" : "usb";
   const view = lightViewOf(row);
@@ -79,6 +82,7 @@ function lightOf(row: LightFacts, ordinal: number | null, missing: readonly HueR
     word: view.word,
     tone: view.tone,
     on: row.on && !(view.tone === "rest" && missing.includes(output)),
+    unfinished: kind === "hue" && !row.on && !hueConfigured,
     page: kind === "hue" ? "hue" : "strips",
     device: kind === "wled" ? row.address : kind === "usb" ? row.deviceName : null,
     leds: row.layout?.totalLeds ?? null,
@@ -121,17 +125,27 @@ export function lightSwitch(light: Light, lights: readonly Light[]): boolean | n
   return light.tone === "fault" ? null : light.on;
 }
 
-/** The user has lights and every one of them is switched off: there is nothing to light, and nothing wrong. */
-export function noneIsOn(lights: readonly Pick<Light, "on">[]): boolean {
-  return lights.length > 0 && !lights.some(({ on }) => on);
+/** The user has lights and every one of them is switched off: there is nothing to light, and nothing wrong. One
+ *  whose setup is not finished is none yet. */
+export function noneIsOn(lights: readonly Pick<Light, "on" | "unfinished">[]): boolean {
+  return lights.some(({ unfinished }) => !unfinished) && !lights.some(({ on }) => on);
+}
+
+/** A strip or a WLED device that is on and still on its way. Hue is not asked here: its probe answers for it. */
+export function isStripOnItsWay(lights: readonly Pick<Light, "kind" | "on" | "tone">[]): boolean {
+  return lights.some(({ kind, on, tone }) => kind !== "hue" && on && tone === "wait");
 }
 
 export function isHueOn(lights: readonly Pick<Light, "kind" | "on">[]): boolean {
   return lights.some(({ kind, on }) => kind === "hue" && on);
 }
 
-/** With nothing to light, the one of the user's own lights to put right. */
+/** With nothing to light, the one of the user's own lights to put right. A Hue whose setup is not finished says
+ *  that here, in place of "Off". */
 export function lightToFix(lights: readonly Light[]): Light | null {
   const broken = lights.filter(({ tone }) => tone === "fault");
-  return broken.find(({ on }) => on) ?? broken[0] ?? null;
+  const fix = broken.find(({ on }) => on) ?? broken[0];
+  if (fix) return fix;
+  const unfinished = lights.find((light) => light.unfinished);
+  return unfinished ? { ...unfinished, ...NOT_SET_UP } : null;
 }

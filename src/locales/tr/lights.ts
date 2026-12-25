@@ -242,6 +242,7 @@ const lights: Catalogue<typeof enLights> = {
     needsUpdate: "Güncelleme gerekir",
     stopped: "Durdu",
     streamStopped: "Yayın durdu",
+    notSetUp: "Kurulmadı",
   },
   why: {
     noAnswer: "Yanıt vermiyor. Açık ve bu ağda olduğunu kontrol et.",

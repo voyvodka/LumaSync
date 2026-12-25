@@ -205,6 +205,22 @@ describe("App boot", () => {
       expect(screen.getByTestId("onboarding-notice")).toHaveTextContent("1/3");
     });
 
+    // It is in the list and off, so the guide took it for a light and went on to "turn on Ambilight".
+    it("stays at step 1 with a paired bridge that has no area yet", async () => {
+      env.isConnected = false;
+      installInvokeDispatch(false);
+      loadShellStateMock.mockResolvedValue({
+        lastSection: "general",
+        uiMode: "full",
+        lastHueBridge: { ip: "10.0.0.2", name: "Hue Bridge" },
+        hueAppKey: "key",
+      });
+
+      render(<App />);
+      await bootDone();
+      expect(await screen.findByTestId("onboarding-notice")).toHaveTextContent("1/3");
+    });
+
     it("skips the guide for good from its own named action", async () => {
       env.isConnected = false;
       installInvokeDispatch(false);

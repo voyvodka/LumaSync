@@ -240,6 +240,7 @@ export default {
     needsUpdate: "Needs an update",
     stopped: "Stopped",
     streamStopped: "Stream stopped",
+    notSetUp: "Not set up",
   },
   // Why it is that, on the light's own page.
   why: {

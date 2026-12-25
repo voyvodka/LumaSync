@@ -56,6 +56,15 @@ describe("noneIsOn", () => {
     expect(noneIsOn([stripLight("notConnected"), hueLight("off")])).toBe(false);
     expect(noneIsOn([])).toBe(false);
   });
+
+  // A bridge that was just paired: the guide went on to "turn on Ambilight", which no switch makes work.
+  it("does not count a Hue whose setup is not finished", () => {
+    const [bridge] = lightsOf([hueRow("off")], [], false);
+    expect(noneIsOn([bridge!])).toBe(false);
+    expect(noneIsOn([bridge!, stripLight("off")])).toBe(true);
+    // Switched on, its own word says what is missing.
+    expect(lightsOf([hueRow("noLights")], [], false)[0]).toMatchObject({ unfinished: false, tone: "fault" });
+  });
 });
 
 describe("lightsOf", () => {
@@ -90,6 +99,14 @@ describe("lightToFix", () => {
     expect(lightToFix([gone, hueLight("off")])).toBe(gone);
     expect(lightToFix([stripLight("off")])).toBeNull();
     expect(lightToFix([])).toBeNull();
+  });
+
+  it("is a Hue whose setup is not finished, where no light is in trouble", () => {
+    const [desk, bridge] = lightsOf([stripRow("off"), hueRow("off")], [], false);
+    expect(lightToFix([desk!, bridge!])).toMatchObject({ id: "hue", page: "hue", word: "lights:state.notSetUp" });
+    expect(bridge).toMatchObject({ word: "lights:state.off", tone: "rest" });
+    const gone = stripLight("notConnected");
+    expect(lightToFix([gone, bridge!])).toBe(gone);
   });
 });
 

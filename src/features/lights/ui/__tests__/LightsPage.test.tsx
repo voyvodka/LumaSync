@@ -14,7 +14,7 @@ import { __resetScenesForTests } from "@/features/scenes/state/scenesStore";
 import { __resetRuntimeHealthForTests } from "@/features/telemetry/runtimeHealthSource";
 import { hueRow, stripRow, type LightWay } from "@/test/lights";
 import { NO_RUNTIME_HEALTH_ISSUES, type RuntimeHealth } from "@/shared/contracts/telemetry";
-import { lightsOf } from "../../model/lights";
+import { lightsOf, type Light } from "../../model/lights";
 import { LightsPage as Page, type LightsPageProps } from "../LightsPage";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 
@@ -591,6 +591,48 @@ describe("LightsPage — the local output row names what is actually bound", () 
     expect(screen.getByTestId("stage-turn-on")).toBeDisabled();
     expect(screen.getByTestId("mode-button-ambilight")).toBeDisabled();
     for (const each of screen.getAllByRole("switch", { name: /Strip|HUE/ })) expect(each).toBeEnabled();
+  });
+
+  it("goes on saying that the lights are off while the only strip opens again", async () => {
+    const [opening] = lightsOf([stripRow("connecting")]);
+    render(
+      <Page
+        mode={{ kind: "off" }}
+        lights={[opening!]}
+        localOutputConnected={false}
+        hueConfigured={false}
+        modeLockReason={null}
+        onModeChange={vi.fn<(next: LightingModeConfig) => void>()}
+        onSwitchLight={vi.fn<LightsPageProps["onSwitchLight"]>()}
+        onAddOutput={vi.fn<() => void>()}
+      />,
+    );
+    await act(async () => {});
+    expect(screen.getByTestId("off-stage")).toHaveTextContent("lights:stage.dormant");
+    expect(screen.queryByTestId("stage-add-light")).toBeNull();
+    expect(screen.getByTestId("stage-turn-on")).toBeDisabled();
+  });
+
+  it("leads to the Hue page while its setup is not finished", async () => {
+    const onOpenLight = vi.fn<(light: Light) => void>();
+    const [bridge] = lightsOf([hueRow("off")], [], false);
+    render(
+      <Page
+        mode={{ kind: "off" }}
+        lights={[bridge!]}
+        localOutputConnected={false}
+        hueConfigured={false}
+        modeLockReason={null}
+        onModeChange={vi.fn<(next: LightingModeConfig) => void>()}
+        onSwitchLight={vi.fn<LightsPageProps["onSwitchLight"]>()}
+        onAddOutput={vi.fn<() => void>()}
+        onOpenLight={onOpenLight}
+      />,
+    );
+    await act(async () => {});
+    expect(screen.getByTestId("off-stage")).toHaveTextContent("lights:stage.trouble");
+    await userEvent.setup().click(screen.getByTestId("stage-open-light"));
+    expect(onOpenLight).toHaveBeenCalledWith(expect.objectContaining({ page: "hue" }));
   });
 
   // Adalight frames carry no brightness byte, so Rust scales the pixels: the slider works there too.

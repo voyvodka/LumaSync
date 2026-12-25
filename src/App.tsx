@@ -41,7 +41,7 @@ import {
 import { LightsProvider, openLight } from "./features/lights/state/lights";
 import { LightsBar, lightsBarHeightPx } from "./features/lights/ui/LightsBar";
 import { isThere } from "./features/lights/model/lightState";
-import { isHueOn, noneIsOn, type Light } from "./features/lights/model/lights";
+import { isHueOn, isStripOnItsWay, noneIsOn, type Light } from "./features/lights/model/lights";
 import { portOf, primaryStripRow, stripRows } from "./features/lights/model/stripRows";
 import { useLightSwitches } from "./features/lights/state/useLightSwitches";
 import { useShellLights } from "./features/lights/state/useShellLights";
@@ -241,7 +241,7 @@ function Shell() {
   } = mode;
   const { switchLights, switchedOff, notSaved: switchNotSaved } = useLightSwitches(mode.chooseLights);
 
-  const lights = useShellLights({ localSink, missingTargets: missingOutputTargets });
+  const lights = useShellLights({ localSink, missingTargets: missingOutputTargets, hueConfigured: hueStartConfig !== null });
   const hueIsOn = isHueOn(lights);
   // What the light's own switch says; `hueIsOn` is false as well for a Hue the session went on without.
   const hueSwitchedOn = useLightRows(selectHueSwitch);
@@ -476,7 +476,8 @@ function Shell() {
     hueProbeVerdict: hueProbe.verdict,
     bootstrapDone,
   });
-  const outputCheckingDue = useLateFlag(availability === "checking", 800);
+  // A strip that opens says so in its own row, and is there before a line about it could be read.
+  const outputCheckingDue = useLateFlag(availability === "checking" && !isStripOnItsWay(lights), 800);
 
   // Global keyboard shortcuts — the behaviour behind every `<kbd>` badge in
   // `KEYBIND_REGISTRY`. The hook is disabled during a UI-mode fade: firing
