@@ -119,6 +119,15 @@ export function IconLed() {
   );
 }
 
+/** A house light, where the room's lights are listed; the plan has its own ceiling sign (`DecorGlyph`). */
+export function IconHouseLight() {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6.1 11.2V10.6a4 4 0 1 1 3.8 0v.6zM6.6 13.8h2.8" />
+    </svg>
+  );
+}
+
 export function IconImage() {
   return (
     <svg viewBox="0 0 20 20" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
