@@ -134,7 +134,7 @@ fn ports_to_bring_back<R: Runtime>(app: &AppHandle<R>) -> BTreeSet<String> {
 }
 
 /// A saved strip is on `port`, switched on or not.
-pub(super) fn is_saved<R: Runtime>(app: &AppHandle<R>, port: &str) -> bool {
+pub(crate) fn is_saved<R: Runtime>(app: &AppHandle<R>, port: &str) -> bool {
     let saved = shell_state::persisted(app);
     ports_of(saved.map(|state| state.strips()).unwrap_or_default()).contains(port)
 }

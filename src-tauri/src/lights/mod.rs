@@ -6,6 +6,9 @@
 
 mod change;
 pub(crate) mod commands;
+// No light of the list is driven by it yet. The attribute goes with the first one.
+#[cfg_attr(not(test), allow(dead_code, unused_imports))]
+pub(crate) mod host;
 pub(crate) mod list;
 mod saved;
 mod standing;

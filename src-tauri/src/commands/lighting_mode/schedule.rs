@@ -89,6 +89,15 @@ impl OutputSchedule {
         Turn { rests, refreshes }
     }
 
+    /// A step at rest that none of these outputs is due for, but a light with a thread of its own. It
+    /// does not put off their refresh: a strip that is sent nothing for long goes dark by itself.
+    pub(super) fn passes(&self) -> Turn {
+        Turn {
+            rests: true,
+            refreshes: false,
+        }
+    }
+
     /// `due`, or for an output with nothing left to be told the refresh.
     fn due_or_refresh(&self, is_quiet: bool, due: Instant) -> Instant {
         self.refresh_at

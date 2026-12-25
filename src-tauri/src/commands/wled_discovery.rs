@@ -343,7 +343,7 @@ fn fetch_wled_info(ip: &str) -> Result<WledInfoResponse, CommandStatus> {
 /// The one WLED HTTP client. Redirects are never followed: `parse_ipv4`
 /// vets only the address the user typed, so a device answering with a
 /// redirect could otherwise send the request to loopback or anywhere else.
-fn wled_http_client() -> Result<reqwest::blocking::Client, CommandStatus> {
+pub(crate) fn wled_http_client() -> Result<reqwest::blocking::Client, CommandStatus> {
     reqwest::blocking::Client::builder()
         .timeout(WLED_HTTP_TIMEOUT)
         .no_proxy()

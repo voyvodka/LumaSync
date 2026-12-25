@@ -5,6 +5,7 @@
 //! gives each byte a weight by its place, so it moves a little when a byte is a step off, and far when
 //! colours, places or lengths change.
 
+use std::collections::BTreeMap;
 use std::fmt::Display;
 use std::hint::black_box;
 use std::path::PathBuf;
@@ -16,6 +17,39 @@ use std::path::PathBuf;
 const NEAR: u64 = 4 * 7;
 
 const MATH: &str = "# math ";
+
+/// One packet of a page.
+struct Sent {
+    at: f64,
+    length: u64,
+    weight: u64,
+}
+
+fn by_output(lines: &[String]) -> BTreeMap<&str, Vec<Sent>> {
+    let mut outputs: BTreeMap<&str, Vec<Sent>> = BTreeMap::new();
+    // Each part of a page has a clock of its own, which starts again.
+    let mut part = 0.0;
+    let mut last = 0.0;
+    for line in lines.iter().filter(|line| !line.starts_with('#')) {
+        let words: Vec<&str> = line.split(' ').collect();
+        let [at, to, length, _, weight] = words[..] else {
+            panic!("no packet: {line}");
+        };
+        let at: f64 = at.parse().expect("a time");
+        if at < last {
+            part += 1e6;
+        }
+        last = at;
+        let weight = weight.parse().expect("a sum");
+        let sent = Sent {
+            at: part + at,
+            length: length.parse().expect("a length"),
+            weight,
+        };
+        outputs.entry(to).or_default().push(sent);
+    }
+    outputs
+}
 
 pub(super) struct Page {
     name: &'static str,
@@ -60,6 +94,49 @@ impl Page {
 
     pub(super) fn write(&self) {
         std::fs::write(self.file(), self.lines.join("\n") + "\n").expect("the page is written");
+    }
+
+    /// Fails unless `other` is what the same outputs are sent on the same script by a loop that wakes more
+    /// often: each as many packets, at its own beat, and at the same moment the same light.
+    pub(super) fn is_kept_by(&self, other: &Self) {
+        let (own, other) = (by_output(&self.lines), by_output(&other.lines));
+        assert_eq!(own.len(), other.len(), "the outputs");
+        for (to, own) in own {
+            let other = &other[to];
+            let counts = own.len().abs_diff(other.len());
+            assert!(
+                counts <= 1,
+                "{to}: {} packets, {} beside",
+                own.len(),
+                other.len()
+            );
+            let shortest = |sent: &[Sent]| {
+                let gaps = sent.windows(2).map(|pair| pair[1].at - pair[0].at);
+                gaps.fold(f64::MAX, f64::min)
+            };
+            let (gap, beside) = (shortest(&own), shortest(other));
+            assert!(beside >= gap - 2.0, "{to}: {beside} ms apart, {gap} before");
+            let mut same = 0;
+            let pairs = own.iter().zip(other);
+            for (sent, beside) in pairs.filter(|(sent, beside)| sent.at == beside.at) {
+                same += 1;
+                let off = sent.weight.abs_diff(beside.weight);
+                // Half a step a byte, whose weight is 4 in the middle: a glide begins when its picture is
+                // read, and a late wake puts that off by up to 1 ms.
+                assert!(
+                    off <= 2 * sent.length,
+                    "{to} at {} ms: off by {off}",
+                    sent.at
+                );
+            }
+            assert!(
+                same * 2 > own.len(),
+                "{to}: {same} of {} compared",
+                own.len()
+            );
+            let last = |sent: &[Sent]| sent.last().map(|sent| sent.weight);
+            assert_eq!(last(&own), last(other), "{to}: what it rests on");
+        }
     }
 
     /// What differs from the recording, `None` where nothing does. The page as it is now is then left

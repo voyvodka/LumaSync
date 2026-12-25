@@ -12,6 +12,7 @@ use super::wire::{deaf_for, link_pacing, wire_duration, DEFAULT_SERIAL_BAUD};
 #[cfg(test)]
 use crate::commands::device_connection::SerialConnectionStatus;
 use crate::commands::device_connection::BOOTLOADER_SETTLE_DELAY_MS;
+use crate::commands::port_gate::{PortHold, HELD_BY_A_KIT};
 use crate::commands::thread_priority;
 
 const OUTPUT_TIMEOUT_MS: u64 = 500;
@@ -233,6 +234,7 @@ struct WriterSession {
 impl WriterSession {
     fn spawn(
         port: Box<dyn Write + Send>,
+        hold: PortHold,
         link: Link,
         settle: Duration,
     ) -> Result<Self, LedOutputError> {
@@ -245,7 +247,7 @@ impl WriterSession {
         let for_thread = Arc::clone(&shared);
         let thread = std::thread::Builder::new()
             .name("lumasync-serial-writer".into())
-            .spawn(move || run_writer(port, &for_thread, link))
+            .spawn(move || run_writer(port, hold, &for_thread, link))
             .map_err(|error| {
                 LedOutputError::new("LED_OUTPUT_PORT_UNAVAILABLE", Some(error.to_string()))
             })?;
@@ -330,7 +332,7 @@ impl Drop for WriterSession {
 /// The writer thread: takes the newest packet, writes it, then waits out its
 /// wire time before taking another, so the OS buffer never holds a backlog.
 /// The first write also waits for the settle; a close cuts that wait short.
-fn run_writer(mut port: Box<dyn Write + Send>, shared: &WriterShared, link: Link) {
+fn run_writer(mut port: Box<dyn Write + Send>, hold: PortHold, shared: &WriterShared, link: Link) {
     thread_priority::raise();
     let Link { baud, pacing } = link;
     let mut packet = Vec::new();
@@ -410,6 +412,7 @@ fn run_writer(mut port: Box<dyn Write + Send>, shared: &WriterShared, link: Link
     // Closed before `exited` is published, so a reopen right after a
     // disconnect does not find the port still held.
     drop(port);
+    drop(hold);
     let mut slot = shared.lock();
     slot.exited = true;
     drop(slot);
@@ -562,8 +565,13 @@ impl SerialLedPacketSender {
                 pacing: self.pacing,
             };
             drop(sessions);
-            let session = (self.port_factory)(port_name, link.baud)
-                .and_then(|opened| WriterSession::spawn(opened, link, self.settle));
+            let session = PortHold::for_a_strip(port_name)
+                .ok_or_else(|| {
+                    let why = Some(HELD_BY_A_KIT.to_string());
+                    LedOutputError::new("LED_OUTPUT_PORT_OPEN_FAILED", why)
+                })
+                .and_then(|hold| Ok((hold, (self.port_factory)(port_name, link.baud)?)))
+                .and_then(|(hold, opened)| WriterSession::spawn(opened, hold, link, self.settle));
             let mut relocked = self.lock_sessions()?;
             relocked.opening.remove(port_name);
             let dropped = relocked.dropped_while_opening.remove(port_name);

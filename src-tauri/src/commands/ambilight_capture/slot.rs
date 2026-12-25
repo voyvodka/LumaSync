@@ -15,8 +15,10 @@ pub struct LatestFrame {
     ready: Condvar,
     /// Beside `ready`, so a wait that no frame ends sleeps through every frame.
     poked: Condvar,
-    /// Raised by `poke`, under the slot's lock.
+    /// Raised by `poke` and `wake`, under the slot's lock.
     pokes: AtomicU64,
+    /// Those that change what every output is sent.
+    changes: AtomicU64,
 }
 
 /// The failure and the frame are two facts: a held frame is handed out while the failure stays set.
@@ -126,6 +128,13 @@ impl LatestFrame {
     /// Ends the wait of the worker on this slot, or the next one it makes if it is not waiting yet:
     /// something it reads besides frames has changed.
     pub fn poke(&self) {
+        // Before the poke, so whoever has heard that one finds it.
+        self.changes.fetch_add(1, Ordering::Release);
+        self.wake();
+    }
+
+    /// `poke` for something that changes nothing for the outputs there are.
+    pub fn wake(&self) {
         let slot = self.lock();
         self.pokes.fetch_add(1, Ordering::Release);
         drop(slot);
@@ -137,6 +146,11 @@ impl LatestFrame {
     /// that then ends the wait, where a bare notify would have gone by unheard.
     pub fn pokes(&self) -> u64 {
         self.pokes.load(Ordering::Acquire)
+    }
+
+    /// How many of the pokes stand for a change of what every output is sent. Read it after `pokes`.
+    pub fn changes(&self) -> u64 {
+        self.changes.load(Ordering::Acquire)
     }
 
     /// Waits at most `timeout` for a frame newer than `seen` or a poke after it. `true` for the
@@ -260,14 +274,21 @@ impl WorkerWake {
     }
 
     pub fn poke(&self) {
-        let slot = self
-            .0
-            .lock()
-            .unwrap_or_else(|err| err.into_inner())
-            .upgrade();
-        if let Some(slot) = slot {
+        if let Some(slot) = self.slot() {
             slot.poke();
         }
+    }
+
+    /// `LatestFrame::wake`.
+    pub fn wake(&self) {
+        if let Some(slot) = self.slot() {
+            slot.wake();
+        }
+    }
+
+    fn slot(&self) -> Option<Arc<LatestFrame>> {
+        let slot = self.0.lock().unwrap_or_else(|err| err.into_inner());
+        slot.upgrade()
     }
 }
 

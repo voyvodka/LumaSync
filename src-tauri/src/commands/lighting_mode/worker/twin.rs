@@ -54,7 +54,12 @@ impl WorkerLoop {
         // arrives corrected already, so it takes brightness only.
         twin.leds.clear();
         // The first strip, until the twin draws every strip.
-        twin.leds.extend(pipeline.strip(0).iter().map(|&colour| {
+        let strip = if self.strips > 0 {
+            pipeline.strip(0)
+        } else {
+            &[]
+        };
+        twin.leds.extend(strip.iter().map(|&colour| {
             twin_colour_linear(scale_brightness(pipeline.correct(colour), brightness))
         }));
         twin.lamps.clear();

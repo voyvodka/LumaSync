@@ -60,6 +60,9 @@ wire is free, so a turn may come up to 3 ms closer after a late wake and wait th
 A frame drawn by the app (an effect, a test pattern) is drawn when a strip is due, so it leaves in the
 step that made it.
 
+A light with a thread of its own has its beat here too, from the pace it reported
+([`light-host.md`](light-host.md), "What the worker gives a light").
+
 **A new picture goes to WLED ahead of the beat.** It waits only until the last send is 8 ms back, or
 until the strip can have shown it (30 µs an LED, 9 ms for 300), and the beat goes on from there
 (`StripPace::note_new_picture`). The longest wait of a new frame falls from a whole beat to 10 ms at the
@@ -119,7 +122,8 @@ its live mode without packets, and the original Adalight sketch turns its strip 
 The worker used to wake 62 times a second for a WLED strip that showed the same picture, 100 with Hue
 beside it, and send at every beat; it is 2 and 2, over ten still minutes on the test clock
 (`a_still_screen_costs_no_more_than_its_budget`). A new frame, a frame analysed again and every poke put
-all outputs back on their beat (`WorkerLoop::stir`), without asking what changed, so a setting that moves
+all outputs back on their beat (`WorkerLoop::stir`; a `wake`, for a light with a thread of its own that comes
+or goes, does not), without asking what changed, so a setting that moves
 no light but what is sent, as the brightness does, shows within one beat. A change that forgot to poke is
 half a second late and never lost. A source that draws is never at rest, and one that is fetched (X11)
 brings a new frame at every fetch, so its outputs keep their beat.

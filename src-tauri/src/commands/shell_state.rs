@@ -1037,7 +1037,7 @@ fn write_state_file(path: &Path, root: &StateMap, rotate_backup: bool) -> std::i
 }
 
 /// Temp file, fsync, rename: a crash leaves the old file or the new one, never half of either.
-fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let temp = sibling(path, &format!(".{}.tmp", std::process::id()));
     let written = (|| {
         let mut file = fs::File::create(&temp)?;
