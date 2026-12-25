@@ -5,6 +5,7 @@ import type { TranslationKey } from "@/features/i18n/catalogue";
 import { type DoorStructure, type PictureStructure, resolveRoomFootprint, type RoomCorner, type RoomMapConfig, type RoomStructure, STRUCTURE_KINDS, type WindowStructure } from "@/shared/contracts/roomMap";
 import { resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 
+import { roomOnShow } from "./hueChannelScope";
 import { type Aside, hungAside, NOTHING_ASIDE, openingAdded, openingEdited, openingPlaced, sinceBegun, type WallPlace } from "./makeWay";
 import { numberedNames } from "./numberedNames";
 import { doorObjectId, parseObjectId, pictureObjectId, windowObjectId } from "./objectId";
@@ -64,6 +65,12 @@ export type NewPicture = New<PictureStructure>;
 export function wallItemOf(config: StructuresPatch, objectId: string): WallItem | null {
   const ref = parseObjectId(objectId);
   return ref && "structureId" in ref && ref.kind !== "decor" ? findWallItem(config, ref.structureId, ref.kind) : null;
+}
+
+/** The room `objectId` finds its place in. What is on a wall looks for that among the lights on show, as it is carried:
+ *  one that is not there to see took the place it was shown at. Anything else goes by the whole map. */
+export function roomToPlaceIn(config: RoomMapConfig, objectId: string, areaId: string | null, bridgeConfigured: boolean): RoomMapConfig {
+  return wallItemOf(config, objectId) ? roomOnShow(config, areaId, bridgeConfigured) : config;
 }
 
 const isOpening = (item: WallItem): item is Opening => item.kind !== STRUCTURE_KINDS.PICTURE;

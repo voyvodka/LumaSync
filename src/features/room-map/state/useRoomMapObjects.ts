@@ -16,6 +16,7 @@ import { placedAt, turnedBy } from "../model/carryLanding";
 import { floorSpot } from "../model/floorSpot";
 import { modelSize, type NewPiece } from "../model/furnitureKinds";
 import { moveGroup } from "../model/groupMove";
+import { roomOnShow } from "../model/hueChannelScope";
 import { shiftInside } from "../model/insideWalls";
 import { SCREEN_FOOTPRINT } from "../model/libraryDrop";
 import { openRun } from "../model/newStripPlace";
@@ -23,7 +24,7 @@ import { furnitureObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId
 import type { PlacedScreen } from "../model/placeAtWall";
 import { boxAround } from "../model/roomGroups";
 import { roomObjectAdapter, worldStep } from "../model/roomObjectKinds";
-import { type NewWallItem, type WallItem, wallItemAdded, wallItemObjectId, wallItemOf } from "../model/wallItems";
+import { type NewWallItem, roomToPlaceIn, type WallItem, wallItemAdded, wallItemObjectId, wallItemOf } from "../model/wallItems";
 import { useHeldTurn } from "./useHeldTurn";
 import type { ApplyOptions } from "./useRoomMapState";
 import type { RoomMapPatch } from "./roomMapReducer";
@@ -43,6 +44,7 @@ export interface UseRoomMapObjectsArgs {
   config: RoomMapConfig;
   /** The entertainment area the editor shows; Hue channel ids resolve inside it. */
   hueAreaId: string | null;
+  hueBridgeConfigured: boolean;
   apply: (patch: RoomMapPatch, options?: ApplyOptions) => void;
   selectedId: string | null;
   select: (objectId: string | null) => void;
@@ -78,12 +80,14 @@ export interface UseRoomMapObjectsReturn {
 export function useRoomMapObjects({
   config,
   hueAreaId,
+  hueBridgeConfigured,
   apply,
   selectedId,
   select,
   onNoWall,
 }: UseRoomMapObjectsArgs): UseRoomMapObjectsReturn {
   const { widthMeters } = config.dimensions;
+  const roomFor = useCallback((map: RoomMapConfig, id: string) => roomToPlaceIn(map, id, hueAreaId, hueBridgeConfigured), [hueAreaId, hueBridgeConfigured]);
 
   const handleAddTv = useCallback(
     (at?: { x: number; y: number }, kind: ScreenKind = SCREEN_KINDS.TV) => {
@@ -153,10 +157,10 @@ export function useRoomMapObjects({
         return;
       }
       const added: WallItem = { ...item, id: crypto.randomUUID() };
-      apply(wallItemAdded(config, added));
+      apply(wallItemAdded(roomOnShow(config, hueAreaId, hueBridgeConfigured), added));
       select(wallItemObjectId(added));
     },
-    [config, apply, select, onNoWall],
+    [config, hueAreaId, hueBridgeConfigured, apply, select, onNoWall],
   );
 
   const handleAddUsb = useCallback(() => {
@@ -207,7 +211,7 @@ export function useRoomMapObjects({
     (id: string) => {
       const ref = parseObjectId(id);
       const duplicate = ref ? roomObjectAdapter(ref).duplicate : null;
-      const result = ref && duplicate ? duplicate(config, ref, 0.2) : null;
+      const result = ref && duplicate ? duplicate(roomFor(config, id), ref, 0.2) : null;
       if (!result) {
         if (wallItemOf(config, id)) onNoWall();
         return;
@@ -215,7 +219,7 @@ export function useRoomMapObjects({
       apply(result.patch);
       select(result.objectId);
     },
-    [config, apply, select, onNoWall],
+    [config, roomFor, apply, select, onNoWall],
   );
 
   const handleArrowNudge = useCallback(
@@ -233,7 +237,7 @@ export function useRoomMapObjects({
       const nudged = (cfg: RoomMapConfig, base: RoomMapConfig) => {
         // What stands on it goes along, read as the key found it: a desk held over a speaker on the floor took that too.
         const riders = ridersOf(base, new Set([selectedId]));
-        if (riders.length === 0) return nudge(cfg, ref, step, { hueAreaId }, base);
+        if (riders.length === 0) return nudge(roomFor(cfg, selectedId), ref, step, { hueAreaId }, roomFor(base, selectedId));
         const { dx, dy } = worldStep(step);
         return moveGroup(cfg, new Set([selectedId, ...riders]), hueAreaId, dx, dy, base);
       };
@@ -244,14 +248,14 @@ export function useRoomMapObjects({
         continued: e.repeat,
       });
     },
-    [selectedId, hueAreaId, apply, isLocked],
+    [selectedId, hueAreaId, roomFor, apply, isLocked],
   );
 
   const handleUpdatePosition = useCallback(
     (id: string, x: number, y: number, options?: ApplyOptions) => {
-      apply((_cfg, base) => placedAt(base, id, x, y, { hueAreaId }) ?? {}, options);
+      apply((_cfg, base) => placedAt(roomFor(base, id), id, x, y, { hueAreaId }) ?? {}, options);
     },
-    [hueAreaId, apply],
+    [hueAreaId, roomFor, apply],
   );
 
   const handleRename = useCallback(

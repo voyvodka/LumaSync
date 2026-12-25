@@ -40,7 +40,7 @@ import { useForcedColors } from "@/shared/lib/useForcedColors";
 
 import { driveDecorWithHue, setDecorLightHeight, updateDecorLight } from "../model/decorLight";
 import { deriveHueAreaState } from "../model/hueAreaState";
-import { zonesOnShow } from "../model/hueChannelScope";
+import { roomOnShow, zonesOnShow } from "../model/hueChannelScope";
 import { planMetresToHue, setHueChannelWorldZ } from "../model/hueChannelPosition";
 import { onPlan, PLAN_PX_PER_METRE, planPatch, type PlanRect } from "../model/floorPlan";
 import { movedLights } from "../model/movedLights";
@@ -456,7 +456,7 @@ export function RoomMapEditor({
     handleArrowNudge,
     handleUpdatePosition,
     handleRename,
-  } = useRoomMapObjects({ config: docConfig, hueAreaId, apply, selectedId: docSelectedId, select, onNoWall: sayNoWall });
+  } = useRoomMapObjects({ config: docConfig, hueAreaId, hueBridgeConfigured, apply, selectedId: docSelectedId, select, onNoWall: sayNoWall });
 
   const { handleAddImage, imageError, imageErrorCode } = useRoomMapImageLayers({ apply, select: selectImage });
 
@@ -984,7 +984,8 @@ export function RoomMapEditor({
       if (next) apply(next, fieldGesture(`decor:${structureId}`, patch));
     },
     onUpdateWallItem: (item, patch, held) => {
-      apply((cfg, base) => wallItemEdited(cfg, item, patch, base) ?? {}, fieldGesture(`wall:${item.id}`, patch, held));
+      const shown = (map: RoomMapConfig) => roomOnShow(map, hueAreaId, hueBridgeConfigured);
+      apply((cfg, base) => wallItemEdited(shown(cfg), item, patch, shown(base)) ?? {}, fieldGesture(`wall:${item.id}`, patch, held));
     },
     onDecorLightHeightChange: (structureId, height, held) => {
       const next =
