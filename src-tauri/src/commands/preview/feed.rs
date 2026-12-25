@@ -54,8 +54,8 @@ pub struct TwinLayout {
 }
 
 /// `TwinLamp` in `src/shared/contracts/preview.ts`: where the twin draws one
-/// Hue lamp, `(0, 0)` top-left — where it samples the screen when the room map
-/// places it, else in a row along the bottom.
+/// Hue lamp, `(0, 0)` top-left — where it samples the screen, or in a row along
+/// the bottom in a mode that shows no picture.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TwinLamp {
@@ -71,10 +71,9 @@ const LAMP_ROW_STEP: f32 = 0.035;
 
 fn twin_lamps(
     channels: &[crate::commands::hue::frame::HueAreaChannel],
-    geometry: Option<&crate::models::room_map::RoomGeometry>,
+    room: Option<&crate::models::room_map::RoomSampling>,
 ) -> Vec<TwinLamp> {
-    let placed =
-        crate::commands::lighting_mode::preview::hue_lamp_screen_points(channels, geometry);
+    let placed = crate::commands::lighting_mode::preview::hue_lamp_screen_points(channels, room);
     let middle = (channels.len().saturating_sub(1)) as f32 / 2.0;
     channels
         .iter()
@@ -414,6 +413,7 @@ fn not_open() -> TwinSubscribeResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::room_map::RoomSampling;
 
     fn lamp_channel(channel_id: u8, x: f32, y: f32) -> crate::commands::hue::frame::HueAreaChannel {
         crate::commands::hue::frame::HueAreaChannel {
@@ -428,7 +428,7 @@ mod tests {
         }
     }
 
-    /// Without a room map the lamps line up along the bottom, in frame order.
+    /// In a mode that shows no picture the lamps line up along the bottom, in frame order.
     #[test]
     fn unplaced_lamps_line_up_in_frame_order_along_the_bottom() {
         let lamps = twin_lamps(
@@ -462,11 +462,22 @@ mod tests {
         };
         let lamps = twin_lamps(
             &[lamp_channel(0, -0.9, 0.9), lamp_channel(1, 0.9, 0.9)],
-            Some(&geometry),
+            Some(&RoomSampling::WithScreen(geometry)),
         );
         assert!(lamps[0].x < 0.3, "{lamps:?}");
         assert!(lamps[1].x > 0.7, "{lamps:?}");
         assert!(lamps.iter().all(|l| (0.0..=1.0).contains(&l.y)));
+    }
+
+    /// With no TV the lamps go beside the screen the worker takes the room to have.
+    #[test]
+    fn lamps_in_a_room_without_a_tv_go_where_they_sample() {
+        let lamps = twin_lamps(
+            &[lamp_channel(0, -0.8, 0.9), lamp_channel(1, 0.8, 0.9)],
+            Some(&RoomSampling::without_tv(None, Vec::new())),
+        );
+        assert_eq!((lamps[0].x, lamps[1].x), (0.0, 1.0));
+        assert!(lamps.iter().all(|l| l.y < 0.5), "{lamps:?}");
     }
 
     #[derive(serde::Deserialize)]

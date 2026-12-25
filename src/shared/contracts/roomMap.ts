@@ -885,7 +885,8 @@ export function resolveRoomFootprint(config: Pick<RoomMapConfig, "footprint" | "
 
 /** What the ambilight worker needs to sample by room position. A wire projection
  * derived from `RoomMapConfig` at dispatch time and never persisted; present only
- * while a TV anchor exists, which is the room-aware gate. `dimensions` and `tv`
+ * while a TV anchor exists. Without one Rust takes the screen to stand at the middle
+ * of the front wall (`RoomSampling::without_tv`) and says nothing here. `dimensions` and `tv`
  * are in the room-metre frame documented on `TvAnchorPlacement`. */
 export interface RoomGeometry {
   dimensions: RoomDimensions;
@@ -1320,7 +1321,8 @@ export type WallStructure = WindowStructure | DoorStructure | NicheStructure | P
 // Defaults
 // ---------------------------------------------------------------------------
 
-/** Fallback room dimensions used before the user customises them. */
+/** Fallback room dimensions used before the user customises them. Rust samples Hue by the same ones
+ * (`DEFAULT_ROOM_*_METERS` in `models/room_map.rs`); `verify:shell-contracts` compares them. */
 export const DEFAULT_ROOM_DIMENSIONS: RoomDimensions = {
   widthMeters: 5,
   depthMeters: 4,

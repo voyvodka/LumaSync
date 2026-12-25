@@ -59,3 +59,19 @@ check(
   `MOUNT FRACTION DRIFT: Rust=${rustMountFraction ? rustMountFraction[1] : "?"} `
     + `vs roomMap.ts=${tsMountFraction ? tsMountFraction[1] : "?"}`
 );
+
+// ---------------------------------------------------------------------------
+// The default room. The map draws an untouched room at this size, and Rust
+// samples the Hue lights of someone without one by it.
+// ---------------------------------------------------------------------------
+const rustRoomModel = readOrEmpty(resolve(ROOT, "src-tauri/src/models/room_map.rs"), "rust models/room_map");
+const tsDefaultRoom = roomMapSource.match(/DEFAULT_ROOM_DIMENSIONS: RoomDimensions = \{([^}]*)\}/)?.[1] ?? "";
+for (const side of ["width", "depth", "height"]) {
+  const rust = rustRoomModel.match(new RegExp(`DEFAULT_ROOM_${side.toUpperCase()}_METERS: f64 = ([0-9.]+);`))?.[1];
+  const ts = tsDefaultRoom.match(new RegExp(`${side}Meters: ([0-9.]+)`))?.[1];
+  check(
+    rust !== undefined && ts !== undefined && Number(rust) === Number(ts),
+    `the default room's ${side} matches Rust (${ts})`,
+    `DEFAULT ROOM DRIFT: ${side} is ${rust ?? "missing"} in models/room_map.rs and ${ts ?? "missing"} in roomMap.ts`
+  );
+}

@@ -11,6 +11,7 @@ use super::runtime::LightingRuntimeState;
 use crate::commands::ambilight_capture::{LatestFrame, WorkerWake};
 use crate::commands::preview::SceneKind;
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternLiveSlot};
+use crate::models::room_map::RoomSampling;
 
 /// LED preview runtime state carried alongside the lighting worker.
 #[derive(Default)]
@@ -128,17 +129,19 @@ pub struct TwinModeView {
     pub still: Option<LightingModeConfig>,
     /// The running mode drives Hue, so the twin has lamps to place.
     pub drives_hue: bool,
-    pub room_geometry: Option<crate::models::room_map::RoomGeometry>,
+    /// What the lamps sample the picture by; `None` for a mode that shows no picture.
+    pub room_geometry: Option<RoomSampling>,
 }
 
 /// Where each Hue channel samples the screen, `(0, 0)` top-left, in `channels`
-/// order — the room map's placements over the stream's channels, as the
-/// worker's sample table puts them. `None` without a room map that places them.
+/// order — the room map's placements over the stream's channels, round the TV or
+/// the screen assumed for want of one, as the worker's sample table puts them.
+/// `None` where they sample none, or the room cannot be read.
 pub fn hue_lamp_screen_points(
     channels: &[crate::commands::hue::frame::HueAreaChannel],
-    geometry: Option<&crate::models::room_map::RoomGeometry>,
+    room: Option<&RoomSampling>,
 ) -> Option<Vec<(f32, f32)>> {
-    let geometry = geometry?;
+    let geometry = room?.sampled_by();
     let mut placed = channels.to_vec();
     crate::commands::hue::sender::apply_channel_placements(&mut placed, &geometry.hue_placements);
     let samples = crate::commands::room_affinity::room_aware_hue_samples(geometry, &placed)?;
@@ -160,6 +163,10 @@ impl LightingRuntimeState {
         let mut view = {
             let owner = self.lock_owner_recovered();
             let targets = owner.active_mode.targets.as_deref().unwrap_or_default();
+            let shows_a_picture = matches!(
+                owner.active_mode.kind,
+                super::LightingModeKind::Ambilight | super::LightingModeKind::Effect
+            );
             TwinModeView {
                 layout: owner.active_mode.led_calibration.clone(),
                 still: owner.worker.is_none().then(|| LightingModeConfig {
@@ -168,11 +175,10 @@ impl LightingRuntimeState {
                 }),
                 drives_hue: owner.active_mode.kind != super::LightingModeKind::Off
                     && targets.iter().any(|t| t == "hue"),
-                room_geometry: owner
-                    .active_mode
-                    .room_geometry
-                    .as_ref()
-                    .and_then(|room| room.geometry().cloned()),
+                room_geometry: shows_a_picture.then(|| {
+                    let room = owner.active_mode.room_geometry.clone();
+                    room.unwrap_or_else(|| RoomSampling::without_tv(None, Vec::new()))
+                }),
             }
         };
         // A Solid retune reaches the outputs and the store, never the running
