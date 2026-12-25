@@ -1,5 +1,5 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SECTION_IDS } from "@/shared/contracts/shell";
 import { SettingsLayout } from "@/features/settings/SettingsLayout";
@@ -299,6 +299,9 @@ const SYSTEM_SECTION = {
 };
 
 describe("Settings telemetry wiring", () => {
+  // The page is a chunk of its own, and a busy machine takes longer to load it than a query waits.
+  beforeAll(() => import("@/features/settings/ui/SettingsPage"));
+
   beforeEach(() => {
     vi.clearAllMocks();
     __resetTelemetrySourceForTests();
