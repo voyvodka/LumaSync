@@ -67,6 +67,40 @@ describe("buildShellNotices", () => {
     expect(ids.indexOf(SHELL_NOTICE_IDS.START_FAILED)).toBeLessThan(ids.indexOf(SHELL_NOTICE_IDS.STOP_FAILED));
   });
 
+  describe("what the compact window says elsewhere", () => {
+    const inCompact = (overrides: Partial<ShellNoticeInput>) =>
+      build({ uiMode: "compact", ...overrides }).map((notice) => [notice.id, Boolean(notice.saidInCompact)]);
+
+    it.each<[string, Partial<ShellNoticeInput>]>([
+      ["a strip unplugged while the others go on", { usbHeldOut: "unplugged", lightStates: ["notConnected", "lit"] }],
+      ["a choice that ran without the strip", { usbLeftOut: true, lightStates: ["notConnected", "lit"] }],
+      ["an unreachable bridge", { hueLeftOut: HUE_LEFT_OUT_REASON.UNREACHABLE, lightStates: ["lit", "unreachable"] }],
+      ["a refused key", { hueLeftOut: HUE_LEFT_OUT_REASON.AUTH, lightStates: ["lit", "repair"] }],
+      ["no area", { hueLeftOut: HUE_LEFT_OUT_REASON.CONFIG, lightStates: ["lit", "noArea"] }],
+      ["no lights in the area", { hueLeftOut: HUE_LEFT_OUT_REASON.NO_LIGHTS, lightStates: ["lit", "noLights"] }],
+      ["no LED layout", { calibrationRequired: true, lightStates: ["noLeds"] }],
+      ["nothing to light", { availability: "none" }],
+      ["the setup guide", { onboardingStep: ONBOARDING_STEPS.TURN_ON }],
+    ])("leaves %s to the light's word or the stage", (_what, overrides) => {
+      expect(inCompact(overrides)).toEqual([[expect.any(String), true]]);
+    });
+
+    it.each<[string, Partial<ShellNoticeInput>]>([
+      ["Hue left out of a bridge that answers again", { hueLeftOut: HUE_LEFT_OUT_REASON.UNREACHABLE, lightStates: ["lit", "ready"] }],
+      ["why everything went dark", { usbHeldOut: "unpluggedLightsOff", lightStates: ["notConnected"] }],
+      ["a strip that would not open", { usbHeldOut: "portRefused" }],
+      ["an area that will be joined", { hueLeftOut: HUE_LEFT_OUT_REASON.BUSY }],
+      ["an area another app has", { hueLeftOut: HUE_LEFT_OUT_REASON.IN_USE }],
+      ["a bridge that stayed busy", { hueLeftOut: HUE_LEFT_OUT_REASON.BUSY_GAVE_UP }],
+      ["a search that can be tried again", { availability: "none", hueProbeGaveUp: true }],
+      ["a denied screen", { startFailure: PERMISSION }],
+      ["Hue that did not start", { hueNotStarted: HUE_LEFT_OUT_REASON.UNREACHABLE }],
+      ["settings that were not saved", { settingsWriteFailing: true }],
+    ])("keeps the line for %s", (_what, overrides) => {
+      expect(inCompact(overrides)).toEqual([[expect.any(String), false]]);
+    });
+  });
+
   describe("capture", () => {
     it("treats a denied permission as a lasting condition with the settings deep link", () => {
       const handlers = makeHandlers();

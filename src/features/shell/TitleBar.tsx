@@ -18,7 +18,7 @@
  * component draws custom minimize / maximize-toggle / close buttons.
  */
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   closeCurrentWindow,
@@ -45,6 +45,8 @@ interface TitleBarProps {
    * region and holds the window controls, which is why no scrim covers it.
    */
   navLocked?: boolean;
+  /** Something to act on, ahead of the mode toggle: in compact, an update that is ready. */
+  extra?: ReactNode;
 }
 
 export const TITLE_BAR_HEIGHT_PX = 36;
@@ -52,7 +54,7 @@ export const TITLE_BAR_HEIGHT_PX = 36;
 /** The page the section tabs switch: the tabs name it as what they control. */
 export const SECTION_PANEL_ID = "lm-section-panel";
 
-export function TitleBar({ uiMode, onSwitchUIMode, activeSection, onSectionChange, navLocked = false }: TitleBarProps) {
+export function TitleBar({ uiMode, onSwitchUIMode, activeSection, onSectionChange, navLocked = false, extra }: TitleBarProps) {
   const { t } = useTranslation();
   const [platform] = useState<Platform>(detectPlatform);
   const [isMaximized, setIsMaximized] = useState(false);
@@ -97,7 +99,8 @@ export function TitleBar({ uiMode, onSwitchUIMode, activeSection, onSectionChang
       className={`${styles.bar} fixed top-0 right-0 left-0 z-40 flex items-center select-none`}
       style={{
         height: `${TITLE_BAR_HEIGHT_PX}px`,
-        gap: "20px",
+        // At 320 px the update arrow has no room beside the window controls with the full one.
+        gap: uiMode === "compact" ? "10px" : "20px",
         // On win/linux the custom min/max/close buttons own the edge and should
         // sit flush against it; on mac the compact toggle needs the inset.
         paddingRight: isMac ? "10px" : "0",
@@ -140,6 +143,11 @@ export function TitleBar({ uiMode, onSwitchUIMode, activeSection, onSectionChang
 
       {/* Right cluster: compact/full toggle (+ window controls on win/linux). */}
       <div className="flex shrink-0 items-center" style={{ height: "100%" }}>
+        {extra ? (
+          <div className={styles.extra} inert={navLocked} data-locked={navLocked || undefined}>
+            {extra}
+          </div>
+        ) : null}
         <button
           type="button"
           data-tauri-drag-region="false"

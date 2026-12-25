@@ -12,7 +12,7 @@ import { MODE_GUARD_REASONS } from "@/features/mode/state/modeGuard";
 import { ModeStrip } from "@/features/mode/ui/ModeStrip";
 import { usePreference } from "@/features/persistence/preferences";
 import { useNavigationActions } from "@/features/shell/navigationStore";
-import { Scenes } from "@/features/scenes/ui/Scenes";
+import { CompactScenes } from "@/features/scenes/ui/CompactScenes";
 import type { ScenePlay } from "@/shared/contracts/lightingRuntime";
 import { SECTION_IDS } from "@/shared/contracts/shell";
 import {
@@ -23,6 +23,8 @@ import {
 } from "@/shared/contracts/mode";
 import { shallowEqual } from "@/shared/lib/store";
 import { ModeStage } from "@/features/mode/ui/ModeStage";
+import { LIGHT_STATE } from "../model/lightState";
+import { useLights, useOpenLight } from "../state/lights";
 import { useStageChange } from "../state/useStageChange";
 
 const selectCompactHue = (status: HueShellStatus) => ({
@@ -64,6 +66,10 @@ export const QuickLights = memo(function QuickLights({ scenes = true }: { scenes
   const calibrationLocked = modeLockReason === MODE_GUARD_REASONS.CALIBRATION_REQUIRED;
   // A choice in flight is not a lock: the strip and scenes ignore presses then, without dimming.
   const nonOffLocked = availability !== "ready" || calibrationLocked;
+  // Nothing lights until a chosen strip has its layout, so that is the one step the stage offers.
+  const lights = useLights();
+  const openLight = useOpenLight();
+  const unlaid = calibrationLocked && availability !== "none" ? lights.find(({ state }) => state === LIGHT_STATE.NO_LEDS) : undefined;
   const mode = normalizeLightingModeConfig(lightingMode);
 
   // The kind alone: Rust keeps each mode's last settings, and a payload here would be taken as a
@@ -92,7 +98,7 @@ export const QuickLights = memo(function QuickLights({ scenes = true }: { scenes
         lastLit={lastLit}
         onSelect={pickMode}
       />
-      {scenes && <Scenes mode={mode} disabled={nonOffLocked} busy={isModeTransitioning} onApply={change} />}
+      {scenes && <CompactScenes mode={mode} disabled={nonOffLocked} busy={isModeTransitioning} onApply={change} />}
       <ModeStage
         dense
         mode={mode}
@@ -101,6 +107,7 @@ export const QuickLights = memo(function QuickLights({ scenes = true }: { scenes
         lastLit={lastLit}
         onTurnOn={nonOffLocked || isModeTransitioning ? undefined : () => change({ kind: lastLit })}
         onAddLight={availability === "none" ? addLight : undefined}
+        onSetUpLeds={unlaid ? () => openLight(unlaid) : undefined}
       />
     </>
   );

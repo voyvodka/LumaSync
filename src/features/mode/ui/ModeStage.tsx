@@ -39,6 +39,8 @@ interface ModeStageProps {
    * cannot, which on a fresh install was an amber button that did nothing.
    */
   onAddLight?: () => void;
+  /** A strip has no layout and holds every mode back: laying it out is offered instead of a turn-on. */
+  onSetUpLeds?: () => void;
 }
 
 /**
@@ -56,6 +58,7 @@ export function ModeStage({
   lastLit,
   onTurnOn,
   onAddLight,
+  onSetUpLeds,
 }: ModeStageProps) {
   const { t } = useTranslation();
   const off = mode.kind === LIGHTING_MODE_KIND.OFF;
@@ -119,33 +122,37 @@ export function ModeStage({
                 <IconPower />
               </span>
               <span className={styles.dormantText}>
-                {t(onAddLight ? "lights:stage.noLights" : "lights:stage.dormant")}
+                {t(onAddLight ? "lights:stage.noLights" : onSetUpLeds ? "lights:stage.noLeds" : "lights:stage.dormant")}
               </span>
               {onAddLight ? (
                 <button type="button" className={styles.turnOn} onClick={onAddLight} data-testid="stage-add-light">
                   <IconPlus />
                   {t("lights:stage.addLight")}
                 </button>
+              ) : onSetUpLeds ? (
+                <button type="button" className={styles.turnOn} data-plain="" onClick={onSetUpLeds} data-testid="stage-set-up-leds">
+                  {t("lights:stage.setUpLeds")}
+                </button>
               ) : (
-              /* Always there, disabled while it cannot: a button that went away mid-press read as a
-                  stall and moved what was under the pointer. */
-              <button
-                type="button"
-                className={styles.turnOn}
-                disabled={!onTurnOn}
-                onClick={(event) => {
-                  // The veil goes with the dimming: focus moves to the power switch, which now says on.
-                  event.currentTarget
-                    .closest("[data-lights]")
-                    ?.querySelector<HTMLElement>("[data-power]")
-                    ?.focus({ preventScroll: true });
-                  onTurnOn?.();
-                }}
-                data-testid="stage-turn-on"
-              >
-                <LitIcon />
-                {t("lights:power.turnOn", { mode: t(modeKind(lastLit).labelKey) })}
-              </button>
+                /* Always there, disabled while it cannot: a button that went away mid-press read as a
+                   stall and moved what was under the pointer. */
+                <button
+                  type="button"
+                  className={styles.turnOn}
+                  disabled={!onTurnOn}
+                  onClick={(event) => {
+                    // The veil goes with the dimming: focus moves to the power switch, which now says on.
+                    event.currentTarget
+                      .closest("[data-lights]")
+                      ?.querySelector<HTMLElement>("[data-power]")
+                      ?.focus({ preventScroll: true });
+                    onTurnOn?.();
+                  }}
+                  data-testid="stage-turn-on"
+                >
+                  <LitIcon />
+                  {t("lights:power.turnOn", { mode: t(modeKind(lastLit).labelKey) })}
+                </button>
               )}
             </div>
           </div>

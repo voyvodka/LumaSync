@@ -41,6 +41,7 @@ export const QUIET_INPUT: ShellNoticeInput = {
   hueSelected: true,
   stripOff: false,
   hueColorNotice: null,
+  lightStates: [],
   onboardingStep: null,
   onboardingPending: false,
   ambilightReady: true,

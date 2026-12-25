@@ -731,13 +731,14 @@ export const UI_MODE_SIZES: Readonly<Record<UIMode, { width: number; height: num
  * `resizeToMode` runs so each mode enforces a floor that keeps its own layout
  * readable at every resolution.
  *
- * - Compact min (300×420): tight but keeps tray-style controls usable.
+ * - Compact min (320×460): two rows of scenes, the tallest stage and the lights bar, with nothing to
+ *   scroll in English or Turkish. The window config's `minWidth`/`minHeight` say the same.
  * - Full min (800×560): derived from the Lights mode-strip container-query
  *   breakpoints — at ≥800px the strip is ≥460px wide, so mode title + subtitle
  *   stay visible (only the decorative ⌥1-3 kb pill sheds below 580px mstrip).
  */
 export const UI_MODE_MIN_SIZES: Readonly<Record<UIMode, { width: number; height: number }>> = {
-  compact: { width: 300, height: 420 },
+  compact: { width: 320, height: 460 },
   full: { width: 800, height: 560 },
 };
 

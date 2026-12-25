@@ -12,9 +12,11 @@
   :global(:root[data-reduced-motion]) .toneBody[data-entering] { animation: none; }
 
   /* Compact: the choice and its colour on one line; a language with longer words sends the colour under. */
-  .pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  /* A slider's hit area leaves 14 px of nothing over and under its track; taken back here, White fits
+     the smallest window without scrolling. */
+  .pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: -8px; }
   .pick .tone { flex: 1 1 140px; min-width: 0; }
-  .pick[data-tone="white"] { gap: 14px; }
+  .pick[data-tone="white"] { margin-bottom: -6px; }
   .pick[data-tone="white"] > * { flex-basis: 100%; }
 
   .swatch {

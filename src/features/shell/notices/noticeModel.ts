@@ -152,6 +152,11 @@ export interface ShellNotice {
   data?: Record<`data-${string}`, string>;
   /** The screen that already says this; see `NOTICE_VIEW`. */
   shownBy?: NoticeView;
+  /**
+   * The compact window says it where the light is, in the light's own word or on the stage, and leads
+   * to the same page: no line there. It is still spoken, since nobody hears a word change.
+   */
+  saidInCompact?: boolean;
 }
 
 /** Tier first, then the order the builder listed them in. Stable. */

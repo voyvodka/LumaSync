@@ -11,7 +11,7 @@ import { useState, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { SettingsLayout } from "./features/settings/SettingsLayout";
 import { TitleBar } from "./features/shell/TitleBar";
-import { StatusBar, statusBarHeightPx } from "./features/shell/StatusBar";
+import { STATUS_BAR_HEIGHT_PX, StatusBar } from "./features/shell/StatusBar";
 import { useTrayIntegration, type TrayOutput } from "./features/shell/useTrayIntegration";
 import { useTrayFailureNotification } from "./features/shell/useTrayFailureNotification";
 import { useShellBootstrap } from "./features/shell/useShellBootstrap";
@@ -37,6 +37,7 @@ import {
 } from "./features/hue/state/useHueStreamHealth";
 import { buildStatusItems } from "./features/shell/statusItems";
 import { LightsProvider, openLight } from "./features/lights/state/lights";
+import { LightsBar, lightsBarHeightPx } from "./features/lights/ui/LightsBar";
 import { useShellLights } from "./features/lights/state/useShellLights";
 import type { LedStrip } from "./shared/contracts/strips";
 import { buildShellNotices, type ShellNoticeHandlers } from "./features/shell/notices/buildShellNotices";
@@ -506,6 +507,26 @@ function Shell() {
   const localTransport = localSink?.transport ?? null;
   const settingsWriteFailing = useShellStateWriteFailing();
   const stripOffHidden = usePreference("hideStripOffNotice");
+  const lights = useShellLights({
+    bootstrapDone,
+    strips,
+    localSink,
+    localKnown: localSinkSeen || Boolean(lastSuccessfulPort) || (savedWledSink ?? null) !== null,
+    ports,
+    laidOut: savedCalibration !== undefined,
+    outputFailing: outputHealth.outputFailureCode !== null,
+    selectedTargets: selectedOutputTargets,
+    activeTargets: activeOutputTargets,
+    usbHeldOut: mode.usbHeldOutReason,
+    hue: hueShellStatus,
+    huePaired,
+    hueStreamCode,
+    hueWaiting: !hueSessionActive && mode.bootHueRetryNotice === "waiting",
+    hueLeftOut: lightingMode.kind === LIGHTING_MODE_KIND.OFF ? null : mode.hueHeldOutReason,
+  });
+  const lightWords = lights.map(({ state }) => state).join();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the list is a new one on every render, its words are not
+  const lightStates = useMemo(() => lights.map(({ state }) => state), [lightWords]);
   const noticeCandidates = useMemo(
     () =>
       buildShellNotices(
@@ -536,6 +557,7 @@ function Shell() {
           stripOff: mode.stripOffNotice && !stripOffHidden,
           hueSelected: selectedOutputTargets.includes("hue"),
           hueColorNotice,
+          lightStates,
           onboardingStep: onboarding.step,
           onboardingPending: onboarding.pending,
           ambilightReady: !ambilightDisabled,
@@ -577,6 +599,7 @@ function Shell() {
       stripOffHidden,
       selectedOutputTargets,
       hueColorNotice,
+      lightStates,
       onboarding.step,
       onboarding.pending,
       ambilightDisabled,
@@ -597,30 +620,14 @@ function Shell() {
   const noticeQueue = useShellNoticeQueue(noticeCandidates, {
     suppressed: updateModalShown || !windowVisible,
     view: noticeView,
+    compact: currentMode === "compact",
   });
 
-  const lights = useShellLights({
-    bootstrapDone,
-    strips,
-    localSink,
-    localKnown: localSinkSeen || Boolean(lastSuccessfulPort) || (savedWledSink ?? null) !== null,
-    ports,
-    laidOut: savedCalibration !== undefined,
-    outputFailing: outputHealth.outputFailureCode !== null,
-    selectedTargets: selectedOutputTargets,
-    activeTargets: activeOutputTargets,
-    usbHeldOut: mode.usbHeldOutReason,
-    hue: hueShellStatus,
-    huePaired,
-    hueStreamCode,
-    hueWaiting: !hueSessionActive && mode.bootHueRetryNotice === "waiting",
-    hueLeftOut: lightingMode.kind === LIGHTING_MODE_KIND.OFF ? null : mode.hueHeldOutReason,
-  });
   const statusItems = buildStatusItems(
     { ambilightActive: lightingMode.kind === LIGHTING_MODE_KIND.AMBILIGHT, lights, onOpenLight: (light) => void openLight(navigationActions, light) },
     t,
   );
-  const statusBarHeight = statusBarHeightPx(currentMode);
+  const bottomBarHeight = currentMode === "compact" ? lightsBarHeightPx(lights) : STATUS_BAR_HEIGHT_PX;
   // Read as the mode changes, which renders this; `useUIMode` skips its waits by the same answer.
   const stillModeSwitch = prefersReducedMotion();
 
@@ -640,17 +647,18 @@ function Shell() {
           activeSection={activeSection}
           onSectionChange={(id) => void handleSectionChange(id)}
           navLocked={modalOpen}
+          extra={currentMode === "compact" ? <UpdateStatusItem look="titleBar" /> : undefined}
         />
 
         {/* Persistent dark backdrop so the space between the fade-out and
             fade-in phases blends with the layout background instead of
             revealing the desktop. Offset by the title bar at the top and the
-            status bar at the bottom so neither overlaps the content slot. */}
+            bar at the bottom so neither overlaps the content slot. */}
         <div
           className="fixed right-0 left-0 overflow-hidden"
           style={{
             top: "var(--lm-titlebar-h)",
-            bottom: `${statusBarHeight}px`,
+            bottom: `${bottomBarHeight}px`,
             background: "var(--lm-bg)",
           }}
         >
@@ -703,12 +711,15 @@ function Shell() {
             </div>
           </div>
         </div>
-        <StatusBar
-          items={statusItems}
-          uiMode={currentMode}
-          lightingActive={lightingMode.kind !== LIGHTING_MODE_KIND.OFF}
-          trailing={<UpdateStatusItem compact={currentMode === "compact"} />}
-        />
+        {currentMode === "compact" ? (
+          <LightsBar />
+        ) : (
+          <StatusBar
+            items={statusItems}
+            lightingActive={lightingMode.kind !== LIGHTING_MODE_KIND.OFF}
+            trailing={<UpdateStatusItem look="statusBar" />}
+          />
+        )}
         <ShellNoticeAnnouncer queue={noticeQueue} />
         {/* After the notices, and above them: the modal owns the screen, and the
             queue waits under it, inert and outside its focus trap. */}

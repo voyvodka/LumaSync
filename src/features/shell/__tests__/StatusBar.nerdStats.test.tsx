@@ -64,7 +64,7 @@ const SNAPSHOT: FullTelemetrySnapshot = {
 };
 
 function renderBar() {
-  return render(<StatusBar items={ITEMS} uiMode="full" lightingActive />);
+  return render(<StatusBar items={ITEMS} lightingActive />);
 }
 
 async function advance(ms: number) {

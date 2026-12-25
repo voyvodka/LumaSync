@@ -77,7 +77,7 @@ type SettingId = "brightness" | EffectParam;
 
 const GROUPS = {
   full: { lead: ["brightness", "speed", "durationMinutes"], more: ["size", "intensity", "direction"] },
-  compact: { lead: ["brightness"], more: ["speed", "durationMinutes"] },
+  compact: { lead: ["brightness"], more: [] },
 } as const satisfies Record<"full" | "compact", Record<EffectParamGroup, readonly SettingId[]>>;
 
 /**

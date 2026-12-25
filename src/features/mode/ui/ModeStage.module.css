@@ -38,7 +38,7 @@
     color: var(--lm-ink-faint);
   }
   .powerMark svg { width: 14px; height: 14px; }
-  .dormantText { color: var(--lm-ink-dim); font-size: 13px; font-weight: 500; }
+  .dormantText { max-width: 200px; color: var(--lm-ink-dim); font-size: 13px; font-weight: 500; text-align: center; text-wrap: balance; }
   .turnOn {
     display: inline-flex;
     align-items: center;
@@ -54,6 +54,7 @@
     white-space: nowrap;
     transition: background var(--lm-dur-quick), border-color var(--lm-dur-quick);
   }
+  .turnOn[data-plain] { padding: 0 14px; }
   .turnOn svg { width: 14px; height: 14px; }
   .turnOn:hover:not(:disabled) {
     border-color: var(--lm-amber);

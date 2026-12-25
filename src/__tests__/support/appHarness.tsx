@@ -237,9 +237,7 @@ export const mockStatusBar = {
       </ul>
     );
   },
-  statusBarHeightPx: () => 24,
-  STATUS_BAR_HEIGHT_FULL_PX: 24,
-  STATUS_BAR_HEIGHT_COMPACT_PX: 22,
+  STATUS_BAR_HEIGHT_PX: 24,
 };
 
 const selectEverything = <T,>(state: T) => state;

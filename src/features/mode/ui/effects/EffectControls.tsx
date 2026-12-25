@@ -13,7 +13,7 @@ import styles from "./EffectControls.module.css";
 
 interface EffectControlsProps {
   effect: EffectPayload;
-  /** Full: every setting and the gallery. Compact: brightness, a picker, the palettes and speed. */
+  /** Full: every setting and the gallery. Compact: brightness, a picker and the palettes. */
   variant: "full" | "compact";
   disabled?: boolean;
   /** Every change, drags included: the running effect retunes in place. */

@@ -16,6 +16,7 @@ const BAR = '[data-testid="status-bar"]';
 const FPS = '[data-testid="status-fps"]';
 const FPS_VALUE = '[data-testid="status-fps-value"]';
 const CAP = '[data-testid="status-chip-CAP"]';
+const LIGHTS_BAR_RATE = '[data-testid="lights-bar-rate"]';
 const HUE = '[data-testid="status-chip-HUE"]';
 /** The local-output chip names the bound transport: USB, or WLED when one is bound. */
 const LOCAL = '[data-testid="status-chip-USB"], [data-testid="status-chip-WLED"]';
@@ -160,11 +161,12 @@ describe("stats for nerds", () => {
 
   it("keeps the choice across a compact ↔ full round trip", async () => {
     await setNerdStats(true);
+    // Compact has no status bar: its lights bar shows the rate, and only beside a light that is lit.
     await switchUiMode("compact");
-    await waitForBar(true, "compact, on");
-    expect(await exists(FPS)).toBe(true);
+    expect(await exists(BAR)).toBe(false);
     await switchUiMode("full");
     await waitForBar(true, "full, on");
+    expect(await exists(FPS)).toBe(true);
   });
 
   it("hides the metrics again when turned off, and stays off across a mode switch", async () => {
@@ -172,8 +174,7 @@ describe("stats for nerds", () => {
     await expectChipsOnly("turned off");
 
     await switchUiMode("compact");
-    await waitForBar(false, "compact, off");
-    await expectChipsOnly("compact, off");
+    if (await exists(LIGHTS_BAR_RATE)) throw new Error("compact, off: the lights bar shows a rate with stats for nerds off");
 
     await switchUiMode("full");
     await waitForBar(false, "full, off");

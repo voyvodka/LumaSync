@@ -157,12 +157,11 @@ describe("EffectControls — a palette change", () => {
 });
 
 describe("EffectControls — compact", () => {
-  it("picks from a list instead of a gallery, with speed and brightness only", () => {
+  it("picks from a list instead of a gallery, with the brightness as its only slider", () => {
     render(<EffectControls variant="compact" effect={wave} onChange={() => {}} />);
     expect(screen.getByTestId("effect-picker")).toHaveTextContent("lights:effect.names.wave");
     expect(screen.queryByTestId("effect-candle")).toBeNull();
-    expect(screen.getByTestId("effect-speed")).toBeInTheDocument();
-    expect(screen.getByTestId("effect-brightness")).toBeInTheDocument();
+    expect(screen.getAllByRole("slider")).toEqual([screen.getByTestId("effect-brightness")]);
     expect(screen.queryByText("lights:effect.sizeFor.wave")).toBeNull();
   });
 });

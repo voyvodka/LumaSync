@@ -81,6 +81,7 @@ describe("App boot", () => {
 
     // The wait is the Hue chip's "Waiting" and its sentence; only giving up raises a notice.
     it("raises no notice while it waits for a bridge that still holds the last session", async () => {
+      loadShellStateMock.mockResolvedValue({ lastSection: "general", uiMode: "full", ledCalibration: CALIBRATION });
       render(<App />);
       await bootDone();
 
@@ -188,7 +189,7 @@ describe("App boot", () => {
     it("still greets a fresh install at step 1", async () => {
       env.isConnected = false;
       installInvokeDispatch(false);
-      loadShellStateMock.mockResolvedValue({ lastSection: "general" });
+      loadShellStateMock.mockResolvedValue({ lastSection: "general", uiMode: "full" });
 
       render(<App />);
 
@@ -206,7 +207,7 @@ describe("App boot", () => {
     it("skips the guide for good from its own named action", async () => {
       env.isConnected = false;
       installInvokeDispatch(false);
-      loadShellStateMock.mockResolvedValue({ lastSection: "general" });
+      loadShellStateMock.mockResolvedValue({ lastSection: "general", uiMode: "full" });
 
       render(<App />);
 
@@ -224,7 +225,7 @@ describe("App boot", () => {
     it("brings a skipped guide back at its first unmet step and clears the flag", async () => {
       env.isConnected = false;
       installInvokeDispatch(false);
-      loadShellStateMock.mockResolvedValue({ lastSection: "general", hasCompletedOnboarding: true });
+      loadShellStateMock.mockResolvedValue({ lastSection: "general", uiMode: "full", hasCompletedOnboarding: true });
 
       render(<App />);
       await bootDone();

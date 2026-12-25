@@ -79,6 +79,28 @@ describe("LightsCompact output gate", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
+  // A red line on top and a button in the middle that could not be pressed.
+  it("offers the layout in the middle when a strip without one holds the modes back", async () => {
+    let openLedSetup: ReturnType<typeof renderWithShellStores>["navigationActions"]["openLedSetup"] | undefined;
+    await act(async () => {
+      openLedSetup = renderWithShellStores(<SettingsLayout />, {
+        navigation: { uiMode: "compact", activeSection: SECTION_IDS.LIGHTS },
+        lights: [{ id: "strip-1", kind: "usb", name: null, state: "noLeds", on: true, target: "usb", page: "strips" }],
+        lighting: {
+          lightingMode: { kind: "off" },
+          outputTargets: ["usb"],
+          localSink: { transport: "serial", id: "COM-TEST" },
+          bootstrapDone: true,
+          modeLockReason: "CALIBRATION_REQUIRED",
+        },
+      }).navigationActions.openLedSetup;
+    });
+    expect(screen.getByText("lights:stage.noLeds")).toBeInTheDocument();
+    expect(screen.queryByTestId("stage-turn-on")).toBeNull();
+    screen.getByTestId("stage-set-up-leds").click();
+    expect(openLedSetup).toHaveBeenCalled();
+  });
+
   it("enables the modes once the bridge answers", async () => {
     await renderCompact({ configured: true, reachable: true, verdict: "reachable" });
 

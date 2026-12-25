@@ -61,6 +61,23 @@ describe("useShellNoticeQueue", () => {
     expect(ids(result.current.entries)).toEqual(["capture-permission"]);
   });
 
+  // The compact window says it in the light's own word, and nobody hears a word change.
+  it("gives compact no line for what it says elsewhere, speaks it, and keeps the line in full", () => {
+    const { result, rerender } = renderHook(
+      ({ compact }) =>
+        useShellNoticeQueue([notice("usb-disconnected", { saidInCompact: true }), notice("start-failed")], { suppressed: false, compact }),
+      { initialProps: { compact: true } },
+    );
+    expect(ids(result.current.entries)).toEqual(["start-failed"]);
+    expect(result.current.announced?.notice.id).toBe("start-failed");
+    expect(result.current.announcedUnseen?.notice.id).toBe("usb-disconnected");
+
+    rerender({ compact: false });
+    expect(ids(result.current.entries)).toEqual(["usb-disconnected", "start-failed"]);
+    expect(result.current.announcedUnseen).toBeNull();
+    expect(result.current.announced?.notice.id).toBe("start-failed");
+  });
+
   it("lets an event go when its source does, if nobody is reading it", () => {
     const { result, rerender } = setup([notice("usb-disconnected")]);
     rerender({ candidates: [], suppressed: false });

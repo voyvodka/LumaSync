@@ -172,12 +172,18 @@ export function ShellNoticeSlot({
  * The shell's single live region. Mounted once, outside the slot, so a
  * compact↔full switch or an empty queue never tears it down mid-sentence.
  */
-export function ShellNoticeAnnouncer({ queue }: { queue: Pick<ShellNoticeQueue, "announced"> }) {
+export function ShellNoticeAnnouncer({ queue }: { queue: Pick<ShellNoticeQueue, "announced" | "announcedUnseen"> }) {
   const { t } = useTranslation();
-  const notice = queue.announced?.notice;
+  const say = (entry: QueuedNotice | null) =>
+    entry ? `${t(NOTICE_SEVERITY_LABEL[entry.notice.severity])}: ${entry.notice.message}` : "";
   return (
-    <div className="sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="shell-notice-announcer">
-      {notice ? `${t(NOTICE_SEVERITY_LABEL[notice.severity])}: ${notice.message}` : ""}
-    </div>
+    <>
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="shell-notice-announcer">
+        {say(queue.announced)}
+      </div>
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="shell-notice-announcer-unseen">
+        {say(queue.announcedUnseen)}
+      </div>
+    </>
   );
 }

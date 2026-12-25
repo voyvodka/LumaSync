@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 
+import { HUE_LEFT_OUT_STATE, LIGHT_STATE, type LightState } from "@/features/lights/model/lightState";
 import type { LocalSink } from "@/features/device/localSink";
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import { USB_HELD_OUT_REASON, type BootHueRetryState } from "@/shared/contracts/lightingRuntime";
@@ -100,6 +101,8 @@ export interface ShellNoticeInput {
   /** Hue is among the session's outputs. */
   hueSelected: boolean;
   hueColorNotice: HueSolidColorStatusCode | null;
+  /** How each light is, as its own word says it. */
+  lightStates: readonly LightState[];
   /** The step the onboarding flow would show now, or `null`. */
   onboardingStep: OnboardingStep | null;
   /** A guide step exists but is held back until the guards settle. */
@@ -273,6 +276,8 @@ export function buildShellNotices(
   const notices: ShellNotice[] = [];
   const compact = input.uiMode === "compact";
   const localOutputLabel = localOutputName(input.localTransport, t);
+  // Only a word that is there says it: a bridge that answers again reads "Ready" while Hue is still out.
+  const says = (state: LightState) => input.lightStates.includes(state);
   const devicesAction = (category?: DeviceCategory) => ({
     label: t("shell:notices.actions.devices"),
     onClick: () => handlers.openDevices(category),
@@ -533,6 +538,7 @@ export function buildShellNotices(
       dismissible: !waiting,
       source: input.hueLeftOut,
       testId: "hue-left-out-notice",
+      saidInCompact: opensDevices && says(HUE_LEFT_OUT_STATE[input.hueLeftOut]),
       shownBy: NOTICE_VIEW.DEVICES_HUE,
       data: { "data-reason": input.hueLeftOut },
     });
@@ -563,6 +569,7 @@ export function buildShellNotices(
       dismissible: true,
       source: true,
       testId: "usb-left-out-notice",
+      saidInCompact: says(LIGHT_STATE.NOT_CONNECTED),
     });
   }
   // Only the give-up: the wait is the Hue chip's "Waiting" and its sentence. Never co-fires with the
@@ -607,6 +614,7 @@ export function buildShellNotices(
       dismissible: true,
       source: input.usbHeldOut,
       testId: "usb-disconnect-notice",
+      saidInCompact: input.usbHeldOut === USB_HELD_OUT_REASON.UNPLUGGED && says(LIGHT_STATE.NOT_CONNECTED),
     });
   }
   if (input.stripOff) {
@@ -674,6 +682,7 @@ export function buildShellNotices(
       dismissible: false,
       source: input.hueProbeGaveUp,
       testId: "output-none-notice",
+      saidInCompact: !offerRetry,
     });
   }
   if (calibrationShown) {
@@ -687,6 +696,7 @@ export function buildShellNotices(
       dismissible: false,
       source: true,
       testId: "calibration-required-notice",
+      saidInCompact: says(LIGHT_STATE.NO_LEDS),
     });
   }
 
@@ -734,6 +744,7 @@ export function buildShellNotices(
       dismissible: true,
       source: ledSetupNext,
       testId: "led-setup-next-notice",
+      saidInCompact: says(LIGHT_STATE.NO_LEDS),
     });
   }
 
@@ -770,6 +781,7 @@ export function buildShellNotices(
       onDismiss: handlers.completeOnboarding,
       source: step,
       testId: "onboarding-notice",
+      saidInCompact: true,
     });
   }
 

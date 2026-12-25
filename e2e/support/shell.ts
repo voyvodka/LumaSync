@@ -287,15 +287,18 @@ export async function activeSectionTab(): Promise<SectionId | null> {
 }
 
 /**
- * True only when the StatusBar's HUE chip (`statusItems.ts`, always mounted
- * regardless of section or UI mode) shows a state word rather than "—" — i.e. a
- * bridge is paired, whether or not it is currently reachable.
+ * True only when a bridge is paired, whether or not it is currently reachable: the full window's
+ * HUE chip (`statusItems.ts`) then shows a state word rather than "—", and the compact window's
+ * lights bar has a Hue light, which it leaves out while there is none.
  *
  * `status-chip-HUE` is keyed by the chip's id, not its translated label, and
  * "—" is the same in every locale.
  */
 export async function hueConfigured(): Promise<boolean> {
   return browser.execute(() => {
+    if (document.querySelector('[data-testid="compact-layout"]') !== null) {
+      return document.querySelector('[data-testid="light-hue"]') !== null;
+    }
     const value = document.querySelector('[data-testid="status-chip-HUE"] [data-kind]');
     return value !== null && value.textContent?.trim() !== "—";
   });

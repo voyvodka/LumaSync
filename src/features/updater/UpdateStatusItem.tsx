@@ -1,7 +1,9 @@
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 
+import { cx } from "@/shared/lib/cx";
 import { usePresence } from "@/shared/lib/usePresence";
+import { IconDownload } from "@/shared/ui/icons";
 import { useUpdaterActions, useUpdaterState, type UpdaterSnapshot } from "./UpdaterProvider";
 import styles from "./UpdateStatusItem.module.css";
 
@@ -11,9 +13,10 @@ const selectOffered = (snapshot: UpdaterSnapshot) =>
 
 /**
  * An update that is ready but not on screen — found in the background, or put off with "Later".
- * A quiet item in the status bar instead of a prompt over the window; pressing it opens the prompt.
+ * A quiet item instead of a prompt over the window; pressing it opens the prompt. It says so in the
+ * full window's status bar; compact has none, so there it is an arrow in the title bar.
  */
-export function UpdateStatusItem({ compact }: { compact: boolean }) {
+export function UpdateStatusItem({ look }: { look: "statusBar" | "titleBar" }) {
   const { t } = useTranslation();
   const version = useUpdaterState(selectOffered);
   const { showUpdate } = useUpdaterActions();
@@ -26,14 +29,21 @@ export function UpdateStatusItem({ compact }: { compact: boolean }) {
   return (
     <button
       type="button"
-      className={leaving ? `${styles.item} ${styles.leaving}` : styles.item}
+      className={cx(styles.item, look === "titleBar" && styles.arrow, leaving && styles.leaving)}
+      data-tauri-drag-region="false"
       onClick={showUpdate}
       aria-label={t("updater:statusItem.aria", { version: shown })}
       title={t("updater:statusItem.aria", { version: shown })}
       data-testid="update-status-item"
     >
-      <span aria-hidden="true">●</span>
-      {compact ? t("updater:statusItem.short") : t("updater:statusItem.label", { version: shown })}
+      {look === "titleBar" ? (
+        <IconDownload />
+      ) : (
+        <>
+          <span aria-hidden="true">●</span>
+          {t("updater:statusItem.label", { version: shown })}
+        </>
+      )}
     </button>
   );
 }

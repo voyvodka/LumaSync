@@ -15,7 +15,6 @@
     color: var(--lm-ink-faint);
     user-select: none;
   }
-  .compact { gap: 8px; padding: 0 8px; font-size: 11px; }
   .spacer { flex: 1; }
 
   /* An output in a word beside a dot. */
@@ -52,7 +51,7 @@
   .dot:is(.error, .low) { background: var(--lm-red); }
 
   /* A chip about something to deal with opens its sentence beside it. The glyph stays inside a
-     22 px bar; the hit area reaches the 32 px floor over the body's bottom padding. */
+     24 px bar; the hit area reaches the 32 px floor over the body's bottom padding. */
   .button { position: relative; transition: background var(--lm-dur-quick); }
   .button::after { content: ""; position: absolute; inset: -6px -2px; }
   .button:hover,
