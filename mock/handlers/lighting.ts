@@ -292,6 +292,7 @@ const HUE_BRIDGE_STATE_KEYS = [
   "lastHueBridge",
   "lastHueAreaId",
   "hueBridgeSyncedPositions",
+  "hueChangeableAreas",
   "hueAppKey",
   "hueClientKey",
   "hueCredentialStatus",
@@ -574,6 +575,7 @@ export const lightingRuntimeHandlers = {
       w.hue.appKey = null;
       w.hue.selectedBridgeId = null;
       w.hue.selectedAreaId = null;
+      w.hue.areaUndo = null;
     });
     publish();
     return status(HUE_FORGET_STATUS.OK, "The Hue bridge was forgotten.");
