@@ -28,7 +28,7 @@ Bridge not found? Type its address under **Address**. The Hue app shows it in th
   puts them back; after a crash, or with a bridge that answers slowly, some can keep the colour LumaSync gave them.
 - **Colour** on the bridge's page evens out the lights against each other. It is one setting for Hue and strips alike;
   **Adjust → Reset to defaults** takes an old one away.
-- With more than one screen, choose the one to follow under **Captured screen**, in Ambilight's settings on the Lights page.
+- With more than one screen, choose the one to follow under **Followed screen**, at the foot of Outputs on the Lights page.
 - One app at a time can use an entertainment area. Stop Hue Sync or a game that uses it.
 - Place your lights in **Room** if they should follow the part of the picture they stand next to.
 - LumaSync keeps the bridge's keys in the system keychain. To take them away, press **…** beside the bridge, then

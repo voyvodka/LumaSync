@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { shellStore } from "@/features/persistence/shellStore";
 
 import { hueCredentialEvents } from "../hueCredentialEvents";
-import { toHueStartConfig, type HueStartConfig } from "../model/hueStartConfig";
+import { isHuePaired, toHueStartConfig, type HueStartConfig } from "../model/hueStartConfig";
 
 /** Re-projects the persisted pairing whenever it changes. Without this the
  *  mirror only moved on boot and on a mode change, so pairing a bridge left
@@ -11,6 +11,7 @@ import { toHueStartConfig, type HueStartConfig } from "../model/hueStartConfig";
  *  until the user happened to switch modes. */
 export function useHueStartConfigSync(
   setHueStartConfig: (config: HueStartConfig | null) => void,
+  setHuePaired: (paired: boolean) => void,
 ): void {
   useEffect(() => {
     // Unsubscribing cannot cancel a load already in flight, so the flag is what
@@ -23,6 +24,7 @@ export function useHueStartConfigSync(
         .then((state) => {
           if (cancelled) return;
           setHueStartConfig(toHueStartConfig(state));
+          setHuePaired(isHuePaired(state));
         })
         .catch((error) => {
           console.error("[LumaSync] Hue start-config re-projection failed:", error);
@@ -33,5 +35,5 @@ export function useHueStartConfigSync(
       cancelled = true;
       unsubscribe();
     };
-  }, [setHueStartConfig]);
+  }, [setHueStartConfig, setHuePaired]);
 }

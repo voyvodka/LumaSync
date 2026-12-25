@@ -5,6 +5,7 @@ import {
   resolveStripDensity,
   resolveStripMountHeight,
   resolveStripRises,
+  resolveStripWrap,
   storedStripRises,
   type StripPoint,
   stripPath,
@@ -174,10 +175,10 @@ export function layTape(legs: readonly StripLeg[], ledCount: number, density: nu
 }
 
 /** How long the drawn run is and how much of it the tape misses, or less than 0 for tape over; none
- *  without a density or where the two agree. */
+ *  without a density or where the two agree, and none round a pole (`stripCoil`). */
 export function stripTapeGap(room: HeightRoom, strip: UsbStripPlacement): { run: number; missing: number } | undefined {
   const density = resolveStripDensity(strip);
-  if (density === undefined) return undefined;
+  if (density === undefined || resolveStripWrap(strip)) return undefined;
   const run = legsThrough(drawnStripPath(room, strip)).reduce((sum, leg) => sum + leg.length, 0);
   const missing = run - strip.ledCount / density;
   return Math.abs(missing) <= SAME_LENGTH_M ? undefined : { run, missing };

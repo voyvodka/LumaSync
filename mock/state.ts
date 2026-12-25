@@ -217,7 +217,7 @@ export interface MockWorld {
    * `lastHueBridge` be written as `{ internalipaddress }` — the Hue *discovery
    * endpoint's* field name — while `HueBridgeSummary` declares `ip`, so
    * `toHueStartConfig` returned null and every scenario built on `furnished`
-   * rendered Hue as "Not configured" while the status bar said STREAMING. A
+   * rendered Hue as "Not configured" while the stream ran. A
    * comment in `handlers/hue.ts` warns about that exact confusion; the comment
    * did not stop it, and the type does.
    *

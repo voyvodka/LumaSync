@@ -20,6 +20,7 @@ import {
 } from "@/shared/contracts/shell";
 import { launchPlaced, markLaunchPlaced, showAtLaunch } from "./launchShow";
 import { applyModeLimits, resizeToMode } from "./windowAnimator";
+import { noteErrand, openingMode } from "./windowErrand";
 import { noteFrame, persistWindowState, restoreWindowState, schedulePersistWindowState } from "./windowGeometry";
 import { loadShellState, saveShellState } from "../persistence/windowShellState";
 
@@ -154,11 +155,14 @@ export async function initWindowLifecycle(opts?: {
           // A page reload of a window that is already up (Vite in dev, the error boundary's
           // fallback): it keeps its size, place and visibility. Restoring and showing it again
           // moved it and took focus from whatever the user was doing on every reload.
-          const { uiMode, uiZoom } = await loadShellState();
-          const zoom = resolveUiZoom(uiZoom) / 100;
-          noteFrame(uiMode ?? "compact", zoom);
-          await applyModeLimits(win, uiMode ?? "compact", undefined, zoom);
+          const state = await loadShellState();
+          const { mode } = openingMode(state);
+          const zoom = resolveUiZoom(state.uiZoom) / 100;
+          noteFrame(mode, zoom);
+          await applyModeLimits(win, mode, undefined, zoom);
         } else {
+          // The window takes the saved mode here, so one noted before is over.
+          noteErrand(false);
           await placeAtLaunch(win, opts?.state ?? (await loadShellState()));
           markLaunchPlaced();
         }

@@ -1,4 +1,4 @@
-import { stripPoints, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { resolveStripWrap, stripPoints, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import type { SnapResult } from "./snapGeometry";
 
@@ -175,13 +175,17 @@ export function keepPlacedInside<T extends { x: number; y: number; width: number
     : next;
 }
 
-/** A strip slid, whole, so its ends and corners are inside the room; one longer than the room
- *  starts at its near wall. */
+/** How far a strip reaches out of the points of its run: half its pole, and nothing for one on none. */
+export const stripExtent = (strip: UsbStripPlacement): number => (resolveStripWrap(strip)?.diameterMeters ?? 0) / 2;
+
+/** A strip slid, whole, so its ends and corners are inside the room, and all of its pole; one longer than
+ *  the room starts at its near wall. */
 export function keepStripInside<T extends UsbStripPlacement>(strip: T, room: RoomBox): T {
   const points = stripPoints(strip);
+  const out = stripExtent(strip);
   const shift = (values: number[], span: number) => {
-    const lo = Math.min(...values);
-    const hi = Math.max(...values);
+    const lo = Math.min(...values) - out;
+    const hi = Math.max(...values) + out;
     if (lo < 0 || hi - lo > span) return -lo;
     return hi > span ? span - hi : 0;
   };
@@ -204,7 +208,7 @@ const STEP_M = 0.1;
 
 /**
  * The top-left for a new `w` × `h` piece nearest the room's middle where it covers nothing in
- * `around` and lies inside the outline (`inside` says whether a point is in the room); `null` when
+ * `around` and `fits` says it may stand, by the box it covers; `null` when
  * the room has no such place. A new plant used to land on the coffee table, over its lights.
  */
 export function freeSpotFor(
@@ -212,7 +216,7 @@ export function freeSpotFor(
   h: number,
   room: RoomBox,
   around: readonly Footprint[],
-  inside: (x: number, y: number) => boolean = () => true,
+  fits: (box: { x0: number; x1: number; y0: number; y1: number }) => boolean = () => true,
 ): { x: number; y: number } | null {
   const boxes = around.map((p) => {
     const { hx, hy } = coveredHalf({ w: p.width, h: p.height, r: p.rotation ?? 0 });
@@ -234,7 +238,7 @@ export function freeSpotFor(
       (b) => Math.abs(cx - b.cx) >= w / 2 + b.hx + GAP_M || Math.abs(cy - b.cy) >= h / 2 + b.hy + GAP_M,
     );
     if (!clear) continue;
-    if (![c.x, c.x + w].every((px) => [c.y, c.y + h].every((py) => inside(px, py)))) continue;
+    if (!fits({ x0: c.x, x1: c.x + w, y0: c.y, y1: c.y + h })) continue;
     return { x: Math.round(c.x * 100) / 100, y: Math.round(c.y * 100) / 100 };
   }
   return null;

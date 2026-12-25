@@ -18,8 +18,6 @@ const device: Catalogue<typeof enDevice> = {
       connected: "Bağlı",
       unlit: "Yanmıyor",
       reconnecting: "Çıkarıldı",
-      disconnected: "Bağlı değil",
-      busy: "Meşgul",
       replug: "Kabloyu çıkarıp tak",
       firmwareMismatch: "Uyumsuz bellenim",
     },

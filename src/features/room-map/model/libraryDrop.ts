@@ -1,11 +1,18 @@
-import type { FurnitureType } from "@/shared/contracts/roomMap";
+import { type FurnitureType, type FurnitureVariant, SCREEN_ASPECTS, type ScreenKind, screenHeightPerWidth } from "@/shared/contracts/roomMap";
 import { clamp } from "@/shared/lib/math";
 
-import { type Extra, EXTRA_SIZE, FURNITURE_DEFAULT_SIZE } from "./furnitureKinds";
+import { modelSize } from "./furnitureKinds";
+import { widthForDiagonal } from "./screenSize";
 
-export type LibraryCard = { kind: "furniture"; type: FurnitureType; variant?: Extra } | { kind: "tv" };
+export type LibraryCard = { kind: "furniture"; type: FurnitureType; variant?: FurnitureVariant } | { kind: ScreenKind };
 
 export const TV_DEFAULT_FOOTPRINT = { width: 1.0, depth: 0.1 } as const;
+
+/** What a new screen of each kind covers; a monitor is a 27" one. */
+export const SCREEN_FOOTPRINT = {
+  tv: TV_DEFAULT_FOOTPRINT,
+  monitor: { width: Math.round(widthForDiagonal(27, screenHeightPerWidth(SCREEN_ASPECTS.R16_9), "inch") * 1000) / 1000, depth: 0.05 },
+} as const satisfies Record<ScreenKind, { width: number; depth: number }>;
 
 export interface DropRect {
   /** Top-left, in plan metres. */
@@ -16,7 +23,7 @@ export interface DropRect {
 }
 
 export function cardFootprint(card: LibraryCard): { width: number; depth: number } {
-  return card.kind === "tv" ? TV_DEFAULT_FOOTPRINT : card.variant ? EXTRA_SIZE[card.variant] : FURNITURE_DEFAULT_SIZE[card.type];
+  return card.kind === "furniture" ? modelSize(card.type, card.variant) : SCREEN_FOOTPRINT[card.kind];
 }
 
 /** The card's piece centred on `centre`, held inside the room's box as a carried piece lands. */

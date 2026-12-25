@@ -1229,7 +1229,7 @@ fn a_solid_retune_while_hue_is_down_reaches_the_next_stream() {
         correction: Arc::clone(&owner.correction),
         running: super::config::DEFAULT_SOLID,
     };
-    block_on(tuning.commit(Some(accepting), 0, true));
+    block_on(tuning.commit(Some(accepting), 0, true, |_, _| {}));
 
     slot.publish(None);
     let outcome = block_on(tuning.retune(LightingTuning {

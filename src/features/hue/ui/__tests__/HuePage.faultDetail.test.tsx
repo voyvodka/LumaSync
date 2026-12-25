@@ -133,7 +133,7 @@ describe("HuePage — raw codes are a detail in every state that shows one", () 
 
   it("shows no code on a healthy bridge", () => {
     renderCard(hueState({ runtimeStatus: runtime("Idle", "HUE_STREAM_IDLE") }));
-    expect(screen.getByTestId("hue-state")).toHaveTextContent("hue:state.idle");
+    expect(screen.getByTestId("hue-state")).toHaveTextContent("lights:state.ready");
     expect(screen.queryByRole("button", { name: "hue:page.codeTip" })).toBeNull();
   });
 });

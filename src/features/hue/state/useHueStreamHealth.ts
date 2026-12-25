@@ -1,6 +1,6 @@
 import { HUE_RUNTIME_STATES, type HueRuntimeState } from "@/shared/contracts/hue";
 
-import { selectHueStreamState, useHueHealth } from "./useHueHealth";
+import { selectHueStreamCode, selectHueStreamState, useHueHealth } from "./useHueHealth";
 
 export interface HueStreamHealthInput {
   /** The only input, deliberately a boolean rather than the target array. */
@@ -11,6 +11,8 @@ export interface HueStreamHealth {
   /** Last state the backend reported; `null` until the first answer, and
    * whenever Hue is not a selected output. */
   runtimeState: HueRuntimeState | null;
+  /** The code beside it, which says why a stream ended. */
+  code: string | null;
 }
 
 /**
@@ -34,14 +36,14 @@ export function isHueStreamFailed(runtimeState: HueRuntimeState | null): boolean
 
 /**
  * Whether the backend reports no live stream: failed, or idle. The snapshot
- * keeps "hue" driven until a stop confirms, so the chip reads this beside it.
+ * keeps "hue" driven until a stop confirms, so the light's word reads this beside it.
  */
 export function isHueStreamDead(runtimeState: HueRuntimeState | null): boolean {
   return runtimeState === HUE_RUNTIME_STATES.FAILED || runtimeState === HUE_RUNTIME_STATES.IDLE;
 }
 
 /**
- * The Hue stream's health for the status chip, read from the health
+ * The Hue stream's health for the light's word, read from the health
  * monitor's snapshot. Read-only: the running worker follows the live stream
  * slot through every reconnect, so a stream that comes back needs no re-apply
  * (docs/architecture/hue.md), and what is driven is the runtime snapshot's to
@@ -50,5 +52,6 @@ export function isHueStreamDead(runtimeState: HueRuntimeState | null): boolean {
  */
 export function useHueStreamHealth({ hueTargetSelected }: HueStreamHealthInput): HueStreamHealth {
   const runtimeState = useHueHealth(selectHueStreamState);
-  return { runtimeState: hueTargetSelected ? runtimeState : null };
+  const code = useHueHealth(selectHueStreamCode);
+  return hueTargetSelected ? { runtimeState, code } : { runtimeState: null, code: null };
 }

@@ -104,8 +104,8 @@ function Harness() {
 }
 
 function expectNotReady() {
-  expect(screen.getByTestId("hue-state")).not.toHaveTextContent("hue:state.idle");
-  expect(screen.getByTestId("hue-state")).not.toHaveTextContent("hue:state.streaming");
+  expect(screen.getByTestId("hue-state")).not.toHaveTextContent("lights:state.ready");
+  expect(screen.getByTestId("hue-state")).not.toHaveTextContent("lights:state.lit");
   expect(screen.getByTestId("hue-status-unavailable")).toHaveTextContent("hue:runtime.statusUnavailable.body");
   expect(screen.getAllByText("hue:state.statusUnknown").length).toBeGreaterThan(0);
 }
@@ -145,7 +145,7 @@ describe("HuePage — a rejected runtime-status read", () => {
 
     await flush(runtimeStatusRetryDelayMs(3));
     expect(reads()).toBe(4);
-    expect(screen.getByTestId("hue-state")).toHaveTextContent("hue:state.streaming");
+    expect(screen.getByTestId("hue-state")).toHaveTextContent("lights:state.lit");
     expect(shownByTestId("hue-status-unavailable")).toBeNull();
 
     // Nothing polls once a read has landed: Rust publishes what changes.
@@ -163,7 +163,7 @@ describe("HuePage — a rejected runtime-status read", () => {
 
     await flush(runtimeStatusRetryDelayMs(1));
     expect(reads()).toBe(2);
-    expect(screen.getAllByText("hue:state.idle").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("lights:state.ready").length).toBeGreaterThan(0);
     expect(shownByTestId("hue-status-unavailable")).toBeNull();
   });
 });

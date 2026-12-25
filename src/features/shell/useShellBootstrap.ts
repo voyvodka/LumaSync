@@ -6,7 +6,7 @@ import {
   type LedCalibrationConfig,
 } from "@/features/calibration/model/contracts";
 import { localOutputs } from "@/features/device/state/localOutputsStore";
-import { toHueStartConfig, type HueStartConfig } from "@/features/hue/model/hueStartConfig";
+import { isHuePaired, toHueStartConfig, type HueStartConfig } from "@/features/hue/model/hueStartConfig";
 import type { BootLightingInput } from "@/features/mode/state/useLightingModeOrchestrator";
 import {
   onboardingBootFacts,
@@ -18,8 +18,10 @@ import { SECTION_IDS, type SectionId, type UIMode } from "@/shared/contracts/she
 
 import { pushTrayLabels } from "./useTrayIntegration";
 import { showAtLaunch } from "./launchShow";
+import { openingMode } from "./windowErrand";
 import { framedUiMode, initWindowLifecycle, loadShellState, onShellStateSaved } from "./windowLifecycle";
-import { primaryStripOf } from "@/features/strips/model/stripSelectors";
+import { primaryStripOf, stripsOf } from "@/features/strips/model/stripSelectors";
+import type { LedStrip } from "@/shared/contracts/strips";
 
 /**
  * Every slice bootstrap writes. Passed as one bag so the ordering spine stays
@@ -27,12 +29,17 @@ import { primaryStripOf } from "@/features/strips/model/stripSelectors";
  */
 export interface ShellBootstrapSink {
   t: TFunction;
-  setUIMode: (mode: UIMode) => void;
+  /** `errand`: a reload found the full window a link in compact had opened. */
+  setUIMode: (mode: UIMode, errand: boolean) => void;
   setActiveSection: (sectionId: SectionId) => void;
   setSavedCalibration: (calibration: LedCalibrationConfig | undefined) => void;
   setHasCompletedOnboarding: (completed: boolean) => void;
   setOnboardingBootFacts: (facts: OnboardingBootFacts) => void;
   setHueStartConfig: (config: HueStartConfig | null) => void;
+  /** A bridge is paired, with or without an area. */
+  setHuePaired: (paired: boolean) => void;
+  /** The saved strips, at boot and after every save of them. */
+  setStrips: (strips: readonly LedStrip[]) => void;
   /**
    * The launch restore. Rust reads the saved mode and outputs itself, waits
    * out a held Hue area once, and leaves the saved choice alone whatever runs.
@@ -73,7 +80,8 @@ export function useShellBootstrap(sink: ShellBootstrapSink): ShellBootstrapState
         markStartup("shell mounted");
         const state = await loadShellState();
         saved.lightingMode = state.lightingMode;
-        sink.setUIMode(state.uiMode ?? "compact");
+        const { mode, errand } = openingMode(state);
+        sink.setUIMode(mode, errand);
 
         // What the first frame shows comes from the stored state, set before the window is shown:
         // set after, the first frames drew the defaults and then settled.
@@ -116,6 +124,8 @@ export function useShellBootstrap(sink: ShellBootstrapSink): ShellBootstrapState
         const hueStartConfig = toHueStartConfig(state);
         sink.setOnboardingBootFacts(onboardingBootFacts(state, hueStartConfig !== null));
         sink.setHueStartConfig(hueStartConfig);
+        sink.setHuePaired(isHuePaired(state));
+        sink.setStrips(stripsOf(state));
 
         // Restore window geometry immediately — before any heavy async work —
         // so the window settles into its saved position without a visible jump.
@@ -149,7 +159,7 @@ export function useShellBootstrap(sink: ShellBootstrapSink): ShellBootstrapState
         console.warn("[LumaSync] Shell lifecycle bootstrap error:", err);
         // Hidden, the app looks as if it never started; and a saved full layout must not be drawn
         // in a frame that was never grown for it.
-        sink.setUIMode(framedUiMode());
+        sink.setUIMode(framedUiMode(), false);
         await showAtLaunch().catch((showErr: unknown) => {
           console.error("[LumaSync] showing the window after a failed launch failed too:", showErr);
         });
@@ -197,6 +207,7 @@ export function useShellBootstrap(sink: ShellBootstrapSink): ShellBootstrapState
       onShellStateSaved((saved) => {
         if (!("ledStrips" in saved)) return;
         sinkRef.current.setSavedCalibration(normalizeLedCalibrationConfig(primaryStripOf(saved)?.layout));
+        sinkRef.current.setStrips(stripsOf(saved));
       }),
     [],
   );

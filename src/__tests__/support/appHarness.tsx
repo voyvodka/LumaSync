@@ -15,8 +15,9 @@ import {
   useLightingControlState,
   type LightingControlActions,
 } from "@/features/mode/state/lightingControl";
-import { useLeaveGuardRegistrar, useNavigationActions, useNavigationState } from "@/features/shell/navigationStore";
+import { useLeaveGuardRegistrar, useNavigationActions, useNavigationState, type NavigationActions } from "@/features/shell/navigationStore";
 import { useHueShellStatus } from "@/features/hue/state/hueShellStatus";
+import { useLights } from "@/features/lights/state/lights";
 import { useSetupGuideActions, type SetupGuideActions } from "@/features/onboarding/state/setupGuideControl";
 import { runtimeStatus } from "@/features/hue/__tests__/fakeHueHealth";
 import {
@@ -56,14 +57,15 @@ export const env = {
   pushHealth: null as ((health: RuntimeHealth) => void) | null,
   lastLayoutProps: {} as Record<string, unknown>,
   lastLightingActions: null as LightingControlActions | null,
+  navigation: null as NavigationActions | null,
   /** What Settings → Help reaches to bring the first-run guide back. */
   setupGuide: null as SetupGuideActions | null,
   /** Renders of the memoised layout itself: App handing it new props. */
   layoutRenders: 0,
   /** Renders of the store subscriber inside it. */
   layoutProbeRenders: 0,
-  /** The status bar gets a fresh `items` array every App render, so this counts App renders. */
-  statusBarRenders: 0,
+  /** Renders of the shell: it works the mode guard out in every one. */
+  appRenders: 0,
   revision: 0,
   runtime: null as unknown as LightingRuntimeSnapshot,
   /** A move the probe's leave guard is holding, as LED Setup holds one over an unsaved draft. */
@@ -193,7 +195,10 @@ export const mockModeGuard = {
   MODE_GUARD_REASONS: {
     CALIBRATION_REQUIRED: "CALIBRATION_REQUIRED",
   },
-  canEnableLedMode: () => ({ canEnable: true, reason: null }),
+  canEnableLedMode: () => {
+    env.appRenders += 1;
+    return { canEnable: true, reason: null };
+  },
 };
 
 export const mockModeApi = {
@@ -220,34 +225,13 @@ export const mockRuntimeHealthEvents = {
   },
 };
 
-// StatusBar renders useRuntimeTelemetry which polls `get_runtime_telemetry`
-// via invokeMock. Stubbing the entire StatusBar component is the cleanest
-// isolation boundary. The stub still renders each chip's value, which App
-// derives and which is under test here; the telemetry-polling FPS pill is not.
-export const mockStatusBar = {
-  StatusBar: ({ items }: { items: Array<{ id: string; state: string }> }) => {
-    env.statusBarRenders += 1;
-    return (
-      <ul>
-        {items.map((item) => (
-          <li key={item.id} data-testid={`status-chip-${item.id.toUpperCase()}`}>
-            {item.state}
-          </li>
-        ))}
-      </ul>
-    );
-  },
-  statusBarHeightPx: () => 24,
-  STATUS_BAR_HEIGHT_FULL_PX: 24,
-  STATUS_BAR_HEIGHT_COMPACT_PX: 22,
-};
-
 const selectEverything = <T,>(state: T) => state;
 
 /** Reads the stores as the real sections do, and exposes the actions as buttons. */
 function LayoutProbe() {
   env.layoutProbeRenders += 1;
   const lighting = useLightingControlState(selectEverything);
+  const hueLight = useLights().find((light) => light.kind === "hue");
   const hueStreaming = useHueShellStatus((status) => status.streaming);
   const hueReconnecting = useHueShellStatus((status) => status.reconnecting);
   const actions = useLightingActions();
@@ -258,9 +242,11 @@ function LayoutProbe() {
   const navigationActions = useNavigationActions();
   const registerLeaveGuard = useLeaveGuardRegistrar();
   env.lastLightingActions = actions;
+  env.navigation = navigationActions;
   env.setupGuide = useSetupGuideActions();
   return (
-    <div>
+    // The full window's panel; its id is the title bar's `SECTION_PANEL_ID`.
+    <div id={uiMode === "full" ? "lm-section-panel" : undefined} tabIndex={-1}>
       <p data-testid="active-mode">{lighting.lightingMode.kind}</p>
       <p data-testid="active-section">{activeSection}</p>
       <p data-testid="ui-mode">{uiMode}</p>
@@ -273,6 +259,7 @@ function LayoutProbe() {
       <button type="button" onClick={() => navigationActions.closeLedSetup()}>
         close-led-setup
       </button>
+      <p data-testid="light-state-hue">{hueLight?.state}</p>
       <p data-testid="hue-shown-state">
         {hueReconnecting ? "reconnecting" : hueStreaming ? "streaming" : "none"}
       </p>
@@ -451,6 +438,7 @@ export function snapshot(overrides: Partial<LightingRuntimeSnapshot> = {}): Ligh
     active: false,
     activeTargets: [],
     selectedTargets: ["usb"],
+    missingTargets: [],
     phase: "idle",
     requestId: null,
     hueHeldOutReason: null,
@@ -510,7 +498,7 @@ export function nextApplyRuns(
 export const choices = () => applyOutputsMock.mock.calls.map(([request]) => request as ApplyOutputsRequest);
 export const telemetryPolls = () =>
   invokeMock.mock.calls.filter(([command]) => command === DEVICE_COMMANDS.GET_RUNTIME_TELEMETRY).length;
-export const hueChip = () => screen.getByTestId("status-chip-HUE");
+export const hueState = () => screen.getByTestId("light-state-hue");
 export const bootDone = () =>
   waitFor(() => expect(choices().some((request) => request.origin === "boot")).toBe(true));
 
@@ -547,6 +535,7 @@ export const hueStream = (state: "Running" | "Reconnecting" | "Failed" | "Idle")
 
 /** The shared beforeEach, after `vi.clearAllMocks()`. */
 export function resetAppHarness(): void {
+  sessionStorage.removeItem("lumasync:errand");
   vi.useRealTimers();
   env.isConnected = true;
   env.activeWledIp = null;
@@ -560,9 +549,10 @@ export function resetAppHarness(): void {
   env.lastLayoutProps = {};
   env.lastLightingActions = null;
   env.setupGuide = null;
+  env.navigation = null;
   env.layoutRenders = 0;
   env.layoutProbeRenders = 0;
-  env.statusBarRenders = 0;
+  env.appRenders = 0;
   env.revision = 0;
   env.heldLeave = null;
   env.runtime = snapshot();

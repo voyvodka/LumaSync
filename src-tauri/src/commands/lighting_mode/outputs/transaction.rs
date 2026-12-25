@@ -215,13 +215,17 @@ pub(super) struct Transaction<'a, R: Runtime> {
     /// Those, each with the code it failed with; `None` while the turn has asked no strip to carry a
     /// mode and ended none.
     not_started: Option<Vec<NotStarted>>,
+    /// The level what runs was at when the turn began, a dim since its start included.
+    level_before: Option<f32>,
 }
 
 impl<'a, R: Runtime> Transaction<'a, R> {
     fn new(app: &'a AppHandle<R>, ticket: u64, kind: TxKind) -> Self {
+        let state = app.state::<LightingRuntimeState>();
+        let level_before = state.snapshot.read().mode.level;
         Self {
             app,
-            state: app.state::<LightingRuntimeState>(),
+            state,
             driver: hue_driver_for(app),
             ticket,
             kind,
@@ -236,6 +240,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             aimed_at: None,
             failed_outputs: Vec::new(),
             not_started: None,
+            level_before,
         }
     }
 
@@ -683,6 +688,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             && usb_present
         {
             self.settle_kind(running.kind);
+            self.keep_running_level();
             return Ok(Ending::CalibrationRequired);
         }
 
@@ -860,7 +866,9 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                     self.drop_target(OutputTarget::Usb);
                 } else {
                     // `usb` is only a fresh install's default then: no strip is missing.
-                    self.state.outputs.update_intent(LightingIntent::miss_usb);
+                    self.state
+                        .outputs
+                        .update_intent(|intent| intent.miss(OutputTarget::Usb));
                 }
                 if !gate_absorbed {
                     if self.superseded() {
@@ -1126,12 +1134,17 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     /// `target` did not run: it leaves this session's selection, never the saved one.
     fn drop_target(&mut self, target: OutputTarget) {
         self.outcome.dropped_targets.push(target);
-        self.state.outputs.update_intent(|intent| match target {
-            OutputTarget::Usb => intent.miss_usb(),
-            OutputTarget::Hue => {
-                intent.targets.remove(&target);
-            }
-        });
+        self.state
+            .outputs
+            .update_intent(|intent| intent.miss(target));
+    }
+
+    /// A refused choice ended the level on arrival, and what it would have replaced still runs at it.
+    /// A newer request that names a mode has said its own by now; one about the outputs has not.
+    fn keep_running_level(&self) {
+        if !self.state.outputs.is_said_anew(self.ticket) {
+            self.state.tuning.keep_level(self.level_before);
+        }
     }
 
     /// The mode did not run. What was running still runs — unless it drives a
@@ -1166,6 +1179,9 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         self.hue_down(&running_after, hue_ran_before).await;
         self.maybe_schedule_resume(intent, &running_after, had_config);
         self.settle_kind(running_after.kind);
+        if running_after.kind != LightingModeKind::Off {
+            self.keep_running_level();
+        }
         if running_after.kind == LightingModeKind::Off && running.kind != LightingModeKind::Off {
             self.outcome.mode_ended = true;
             self.held_out = Some(None);
@@ -1245,9 +1261,14 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         })
         .await
         .unwrap_or(None);
+        let landed = |stored: &StoredTuning, replay: Option<&LightingTuning>| {
+            self.state
+                .snapshot
+                .amend(|snapshot| snapshot.follow(stored, replay));
+        };
         self.state
             .tuning
-            .commit(accepting, self.applied_generation, self.carried)
+            .commit(accepting, self.applied_generation, self.carried, landed)
             .await;
     }
 
@@ -1403,7 +1424,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 status: status.clone(),
                 outcome: self.outcome.clone(),
             });
-            let shared_brightness = self.state.tuning.brightness();
+            let tuning = &self.state.tuning;
             let ended_by_unplug = self.outcome.mode_ended
                 && !self.waits_for_sink
                 && matches!(
@@ -1417,13 +1438,14 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 // A Hue stop after the last apply changed what is driven.
                 let mode = snapshot.mode.clone();
                 snapshot.set_running(&mode, hue_live, hue_unconfirmed);
-                // Off carries no payload: the shared value says what a lit mode would run at.
-                if let Some(brightness) = shared_brightness {
+                // Off carries no payload: the user's value says what a lit mode would run at.
+                // Read here, or a dim since would be written over.
+                if let Some(brightness) = tuning.brightness() {
                     snapshot.brightness = brightness;
                 }
                 snapshot.phase = LightingPhase::Idle;
                 snapshot.request_id = Some(ticket);
-                snapshot.selected_targets = intent.targets.iter().copied().collect();
+                snapshot.select(&intent);
                 if let Some(held_out) = held_out {
                     snapshot.hue_held_out_reason = held_out;
                 }
@@ -1520,6 +1542,7 @@ pub(crate) async fn choose_targets_outright<R: Runtime>(
         mode: None,
         targets: Some(targets),
         origin: LightingOrigin::User,
+        scene: None,
     };
     apply_outputs_saving(app, request, SaveTargets::Outright).await
 }
@@ -1537,6 +1560,7 @@ async fn apply_outputs_saving<R: Runtime>(
         mode: request.mode,
         targets,
         origin: request.origin,
+        scene: request.scene,
     };
     if request.origin == LightingOrigin::LeaseHue {
         return lease_hue(app, request).await;
@@ -1554,10 +1578,13 @@ async fn apply_outputs_saving<R: Runtime>(
 
     let persisted = shell_state::persisted(app);
     let running_kind = state.snapshot.read().mode.kind;
-    let (ticket, targets_to_save) =
-        state
-            .outputs
-            .record_arrival(&request, running_kind, persisted.as_ref(), save);
+    let Arrival {
+        ticket,
+        to_save,
+        runs_already,
+    } = state
+        .outputs
+        .record_arrival(&request, running_kind, persisted.as_ref(), save);
     // After the ticket: a launch restore still running sets its wait, then looks for a newer one.
     answer_boot_waits(
         app,
@@ -1574,13 +1601,29 @@ async fn apply_outputs_saving<R: Runtime>(
                     persisted.as_ref().and_then(PersistedShellState::ambilight)
                 });
             }
-            // A payload of the chosen kind chose the brightness too; the kind
-            // alone keeps the shared one.
+            // A payload of the chosen kind chose the brightness too, unless it is a scene's; the kind
+            // alone keeps the user's.
+            let brightness = mode.chosen_brightness();
+            let started_again = brightness.is_none() && runs_already;
+            let level = match request.scene {
+                Some(scene) => Some(scene.level()),
+                // The running mode asked for once more, after its capture or worker died.
+                None if started_again => None,
+                None => Some(None),
+            };
+            if request.scene.is_some() {
+                state.tuning.recall_brightness(|| {
+                    persisted
+                        .as_ref()
+                        .map(PersistedShellState::lighting_brightness)
+                });
+            }
             state.tuning.store(
                 mode.solid.as_ref(),
                 ambilight.as_ref(),
                 effect.as_ref(),
-                mode.chosen_brightness(),
+                brightness.filter(|_| request.scene.is_none()),
+                level,
             );
             if request.origin.is_choice()
                 && mode.kind == LightingModeKind::Effect
@@ -1601,6 +1644,7 @@ async fn apply_outputs_saving<R: Runtime>(
                     mode.as_ref().and_then(|mode| mode.ambilight.as_ref()),
                     mode.as_ref().and_then(|mode| mode.effect.as_ref()),
                     Some(persisted.lighting_brightness()),
+                    Some(persisted.scene_level()),
                 );
             }
         }
@@ -1608,10 +1652,13 @@ async fn apply_outputs_saving<R: Runtime>(
     }
     if request.origin == LightingOrigin::Boot {
         // The launch's answer about the strip, whichever of the two came first.
-        let refused =
-            state.outputs.usb_refused.load(Ordering::SeqCst) && state.outputs.intent().usb_missing;
+        let refused = state.outputs.usb_refused.load(Ordering::SeqCst)
+            && state.outputs.intent().missing.contains(&OutputTarget::Usb);
         let unasked = state.outputs.unasked_output();
+        let intent = state.outputs.intent();
         state.snapshot.publish(app, |snapshot| {
+            // Before the bridge is waited for: a switch sends what is selected here, one light changed.
+            snapshot.select(&intent);
             snapshot.usb_held_out_reason =
                 refused.then_some(UsbHeldOutReason::PortRefused).or(unasked);
         });
@@ -1620,12 +1667,14 @@ async fn apply_outputs_saving<R: Runtime>(
         // A new choice answers "is Hue in the mode" afresh, and "is the strip". A mode picked for the
         // other lights says nothing about a strip that waits with `usb` off.
         let unasked = state.outputs.unasked_output();
+        let intent = state.outputs.intent();
         state.snapshot.publish(app, |snapshot| {
+            snapshot.select(&intent);
             snapshot.hue_held_out_reason = None;
             snapshot.usb_held_out_reason = unasked;
         });
     }
-    if let Some(targets) = targets_to_save {
+    if let Some(targets) = to_save {
         let _ = blocking(app, move |app| {
             persist_targets(app, &targets);
             Ok(())
@@ -1687,7 +1736,7 @@ async fn take_out_local_output<R: Runtime>(
     let Some((ticket, previous)) = state.outputs.admit_drop(&running, hue_to_join) else {
         // A re-apply can meet the dead port first and take `usb` out itself; the reason comes here.
         let out_already = running.mode.kind != LightingModeKind::Off
-            && state.outputs.intent().usb_missing
+            && state.outputs.intent().missing.contains(&OutputTarget::Usb)
             && running.usb_held_out_reason.is_none();
         if gone == Gone::Unplugged && out_already {
             state.snapshot.publish(app, |snapshot| {

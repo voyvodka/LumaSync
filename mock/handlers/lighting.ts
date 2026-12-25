@@ -48,14 +48,20 @@ let requestId = 0;
 let selection: HueRuntimeTarget[] | null = null;
 let heldOut: HueLeftOutReason | null = null;
 let usbHeldOut: UsbHeldOutReason | null = null;
-/** `LightingIntent::usb_missing`: `usb` left the session with its output, not by a choice. */
-let usbMissing = false;
+/** `LightingIntent::missing`: left the session through no choice of the user's. */
+let missing: HueRuntimeTarget[] = [];
 /** `OutputsState::unasked_output`: a local output came back by itself, with `usb` not chosen since. */
 let unasked = false;
 /** The newest choice's answer, which every later snapshot carries. */
 let lastOutcome: LightingOutcome | null = null;
-/** As Rust's `StoredTuning.brightness`: one for every mode; `null` until a choice or retune sets it. */
+/** As Rust's `StoredTuning.brightness`: the user's, for every mode; `null` until a choice or retune sets it. */
 let shared: number | null = null;
+/** As Rust's `StoredTuning.level`: the running scene's own, which the user's brightness never becomes. */
+let sceneLevel: number | null = null;
+
+function miss(target: HueRuntimeTarget): void {
+  if (!missing.includes(target)) missing = OUTPUT_TARGETS.filter((each) => each === target || missing.includes(each));
+}
 
 /** The brightness `mode` chose: its own kind's payload, when it carries one. */
 function chosenBrightness(mode: LightingModeConfig | null | undefined): number | undefined {
@@ -70,7 +76,7 @@ function sharedBrightness(): number {
 }
 
 function atShared<T extends { brightness: number }>(payload: T | null | undefined): T | undefined {
-  return payload ? { ...payload, brightness: sharedBrightness() } : undefined;
+  return payload ? { ...payload, brightness: sceneLevel ?? sharedBrightness() } : undefined;
 }
 
 /** `PreviewRuntime::test_run`: the newest test's number, which a change to a running one keeps. */
@@ -106,11 +112,13 @@ function snapshot(): LightingRuntimeSnapshot {
   revision += 1;
   return {
     revision,
-    mode,
+    // Off has none to run at.
+    mode: { ...mode, level: mode.kind === "off" ? null : sceneLevel },
     brightness: sharedBrightness(),
     active: mode.kind !== "off",
     activeTargets: mode.kind === "off" ? [] : targets.filter((t) => t !== "hue" || hue.streaming),
     selectedTargets: selection ?? savedTargets(),
+    missingTargets: [...missing],
     phase: "idle",
     requestId: requestId || null,
     hueHeldOutReason: heldOut,
@@ -178,6 +186,15 @@ function releaseHue(): ApplyOutputsResult {
   return reply("OUTPUTS_APPLIED", outcome);
 }
 
+/** `hue_refusal_reason` in `outputs/transaction.rs`: what the start answered, as the reason Hue stays out. */
+function hueRefusal(): HueLeftOutReason {
+  const { hue } = getWorld();
+  if (!hue.credentialValid) return HUE_LEFT_OUT_REASON.AUTH;
+  if (!hue.reachable) return HUE_LEFT_OUT_REASON.UNREACHABLE;
+  if (activeStreamerHeld(hue)) return HUE_LEFT_OUT_REASON.IN_USE;
+  return HUE_LEFT_OUT_REASON.UNREACHABLE;
+}
+
 /** `restart_hue_with` in `outputs/away_tray.rs`: a fresh stream, with Hue in the running mode. */
 function restartHue(): ApplyOutputsResult {
   const outcome = emptyOutcome();
@@ -186,6 +203,7 @@ function restartHue(): ApplyOutputsResult {
 
   const chosen = selection ?? savedTargets();
   selection = chosen.includes("hue") ? chosen : [...chosen, "hue"];
+  missing = missing.filter((target) => target !== "hue");
   const saved = savedTargets();
   if (!saved.includes("hue")) writeShellStateKey("lastOutputTargets", [...saved, "hue"]);
   heldOut = null;
@@ -196,12 +214,7 @@ function restartHue(): ApplyOutputsResult {
     applyLightingMode({ ...running, targets: selection });
     return reply("OUTPUTS_APPLIED", outcome);
   }
-  const { hue } = getWorld();
-  const reason = !hue.credentialValid
-    ? HUE_LEFT_OUT_REASON.AUTH
-    : hue.reachable && activeStreamerHeld(hue)
-      ? HUE_LEFT_OUT_REASON.IN_USE
-      : HUE_LEFT_OUT_REASON.UNREACHABLE;
+  const reason = hueRefusal();
   if (!selection.includes("usb")) {
     // On Hue alone the mode keeps running, for the next try to join.
     outcome.hueNotStarted = reason;
@@ -211,6 +224,7 @@ function restartHue(): ApplyOutputsResult {
   outcome.hueLeftOut = reason;
   outcome.droppedTargets = ["hue"];
   selection = ["usb"];
+  miss("hue");
   applyLightingMode({ ...running, targets: selection });
   return reply("OUTPUTS_APPLIED_PARTIAL", outcome);
 }
@@ -232,7 +246,7 @@ export function dropLocalOutput(gone: "unplugged" | "released"): void {
     if (gone === "unplugged") usbHeldOut = USB_HELD_OUT_REASON.UNPLUGGED_LIGHTS_OFF;
   } else {
     selection = rest;
-    usbMissing = true;
+    miss("usb");
     if (running) {
       mutate((w) => {
         w.lighting.mode = { ...w.lighting.mode, targets: rest };
@@ -247,7 +261,7 @@ export function dropLocalOutput(gone: "unplugged" | "released"): void {
 export function refuseLocalOutput(): void {
   const run = selection ?? savedTargets();
   if (!run.includes("usb") && run.length > 0) return;
-  usbMissing = true;
+  miss("usb");
   usbHeldOut = USB_HELD_OUT_REASON.PORT_REFUSED;
   const rest = run.filter((target) => target !== "usb");
   selection = rest.length === 0 && getWorld().shellState?.lastHueAreaId ? ["hue"] : rest;
@@ -259,8 +273,8 @@ export function refuseLocalOutput(): void {
 export function localOutputConnected(): void {
   usbHeldOut = null;
   unasked = true;
-  if (usbMissing) {
-    usbMissing = false;
+  if (missing.includes("usb")) {
+    missing = missing.filter((target) => target !== "usb");
     selection = OUTPUT_TARGETS.filter((target) => target === "usb" || selection?.includes(target));
     const run = selection;
     if (getWorld().lighting.mode.kind !== "off") {
@@ -313,7 +327,7 @@ export const lightingRuntimeHandlers = {
       const before = selection ?? savedTargets();
       const next = [...request.targets];
       selection = next;
-      if (next.includes("usb") !== before.includes("usb")) usbMissing = false;
+      missing = missing.filter((target) => next.includes(target) === before.includes(target));
       if (next.includes("usb")) unasked = false;
       if (choice) {
         // Only what the request changes against the session is the user's (`SaveTargets::Changes`).
@@ -330,7 +344,11 @@ export const lightingRuntimeHandlers = {
     const current = getWorld().lighting.mode;
     const kind = request.mode?.kind ?? current.kind;
     // A payload of the chosen kind chose the brightness too; the kind alone keeps the shared one.
-    shared = chosenBrightness(request.mode) ?? sharedBrightness();
+    // A scene chose neither: it plays at the user's, or at a level that is this run's alone.
+    shared = (request.scene ? undefined : chosenBrightness(request.mode)) ?? sharedBrightness();
+    const startedAgain = kind === current.kind && chosenBrightness(request.mode) === undefined;
+    if (request.scene) sceneLevel = request.scene.level;
+    else if (request.mode && !startedAgain) sceneLevel = null;
     const solid = atShared(request.mode?.solid ?? current.solid);
     const ambilight = atShared(withKeptDelay(request.mode?.ambilight, current.ambilight) ?? current.ambilight);
     const effect = atShared(request.mode?.effect ?? current.effect);
@@ -352,22 +370,30 @@ export const lightingRuntimeHandlers = {
       if (run.includes("hue") && !getWorld().hue.streaming) {
         outcome.hueStartCode = startHueStream().status.code;
       }
-      const payload = (targets: HueRuntimeTarget[]): LightingModeConfig => ({ kind, solid, ambilight, effect, targets });
+      const payload = (targets: HueRuntimeTarget[]): LightingModeConfig => ({
+        kind,
+        ...(sceneLevel === null ? {} : { level: sceneLevel }),
+        solid,
+        ambilight,
+        effect,
+        targets,
+      });
       let applied = applyLightingMode(payload(run));
       if (applied.status.code === "HUE_NOT_READY" && run.includes("usb") && run.length > 1) {
         if (outcome.hueStartCode === HUE_RUNTIME_STATUS.TRANSIENT_RETRY_SCHEDULED) stopHueIfStreaming();
         run = ["usb"];
-        heldOut = HUE_LEFT_OUT_REASON.UNREACHABLE;
+        heldOut = hueRefusal();
         outcome.hueLeftOut = heldOut;
         outcome.droppedTargets = ["hue"];
         selection = run;
+        miss("hue");
         applied = applyLightingMode(payload(run));
       }
       // As Rust's device gate: the mode runs on Hue, and only a strip that was ever added is missing.
       if (applied.status.code === "DEVICE_NOT_CONNECTED" && run.includes("hue") && run.length > 1) {
         run = ["hue"];
         selection = run;
-        usbMissing = true;
+        miss("usb");
         if (stripsOf(getWorld().shellState as ShellState).some((strip) => strip.transport !== null)) {
           outcome.droppedTargets = ["usb"];
         }
@@ -375,7 +401,7 @@ export const lightingRuntimeHandlers = {
       }
       outcome.applyStatus = applied.status;
       if (applied.status.code === "HUE_NOT_READY" && choice && run.length === 1 && run[0] === "hue") {
-        outcome.hueNotStarted = HUE_LEFT_OUT_REASON.UNREACHABLE;
+        outcome.hueNotStarted = hueRefusal();
       }
       // A gate refuses before the test's worker is stopped; a start that fails is after it.
       if (applied.status.code === "AMBILIGHT_MODE_START_FAILED") endTest();
@@ -390,12 +416,23 @@ export const lightingRuntimeHandlers = {
       }
       endTest();
       mutate((w) => {
-        w.lighting.mode = { ...w.lighting.mode, solid, ambilight, effect };
+        w.lighting.mode = { ...w.lighting.mode, solid, ambilight, effect, level: sceneLevel };
       });
     }
 
     if (choice && request.mode) {
-      writeShellStateKey("lightingMode", { kind, solid, ambilight, effect, targets: savedTargets() });
+      const yours = <T extends { brightness: number }>(payload: T | undefined) =>
+        payload && { ...payload, brightness: sharedBrightness() };
+      writeShellStateKey("lightingMode", {
+        kind,
+        solid: yours(solid),
+        ambilight: yours(ambilight),
+        effect: yours(effect),
+        targets: savedTargets(),
+        ...(sceneLevel === null || kind === "off"
+          ? {}
+          : { sceneLevel: { level: sceneLevel, kind, look: yours({ solid, ambilight, effect }[kind]) } }),
+      });
       // As Rust's persist_mode: a lit choice is also the one the power button brings back.
       if (kind !== "off") patchShellStateAsRust({ lastLitKind: kind });
     }
@@ -421,13 +458,19 @@ export const lightingRuntimeHandlers = {
     if (kind === null ? correction === null || mode.kind === "off" : mode.kind !== kind) {
       return { status: status("RETUNE_NOT_RUNNING", "Nothing of that kind is running") };
     }
-    shared = (args.tuning.solid ?? args.tuning.ambilight ?? args.tuning.effect)?.brightness ?? shared;
+    const nudged = (args.tuning.solid ?? args.tuning.ambilight ?? args.tuning.effect)?.brightness;
+    if (args.tuning.scene) {
+      shared = sharedBrightness();
+      sceneLevel = args.tuning.scene.level;
+    } else if (sceneLevel !== null) sceneLevel = nudged ?? sceneLevel;
+    else shared = nudged ?? shared;
     mutate((w) => {
       w.lighting.mode = {
         ...w.lighting.mode,
-        solid: args.tuning.solid ?? w.lighting.mode.solid,
-        ambilight: withKeptDelay(args.tuning.ambilight, w.lighting.mode.ambilight) ?? w.lighting.mode.ambilight,
-        effect: args.tuning.effect ?? w.lighting.mode.effect,
+        level: sceneLevel,
+        solid: atShared(args.tuning.solid) ?? w.lighting.mode.solid,
+        ambilight: atShared(withKeptDelay(args.tuning.ambilight, w.lighting.mode.ambilight)) ?? w.lighting.mode.ambilight,
+        effect: atShared(args.tuning.effect) ?? w.lighting.mode.effect,
         colorCorrection: correction ?? w.lighting.mode.colorCorrection,
       };
     });
@@ -559,9 +602,11 @@ export function __resetMockLightingRuntime(): void {
   selection = null;
   heldOut = null;
   usbHeldOut = null;
-  usbMissing = false;
+  missing = [];
   unasked = false;
   lastOutcome = null;
   testRun = 0;
   runningTest = null;
+  shared = null;
+  sceneLevel = null;
 }

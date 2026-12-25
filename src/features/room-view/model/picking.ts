@@ -24,7 +24,8 @@ export interface Pickable {
   /** A bent strip's straight runs, picked and marked one by one, or a corner desk's run and wing; the box
    *  above is round them all. */
   legs?: readonly PickLeg[];
-  /** The edge of a piece that is not its box, in its own frame: marked along that. */
+  /** The edge of a piece that is not its box, in its own frame: marked along that, on the floor. A strip's is
+   *  its pole's. */
   outline?: ReadonlyArray<readonly [number, number]>;
   /** A backlight's box round the screen: the screen is picked where the ray meets both, the strip on its rim. */
   around?: string;

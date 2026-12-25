@@ -56,6 +56,7 @@ export const SHELL_NOTICE_IDS = {
   STOP_FAILED: "stop-failed",
   PREVIEW_OPEN_FAILED: "preview-open-failed",
   HUE_LEFT_OUT: "hue-left-out",
+  HUE_READY: "hue-ready",
   HUE_NOT_STARTED: "hue-not-started",
   USB_LEFT_OUT: "usb-left-out",
   HUE_BOOT_RETRY: "hue-boot-retry",
@@ -70,7 +71,14 @@ export const SHELL_NOTICE_IDS = {
   SETTINGS_NOT_SAVED: "settings-not-saved",
 } as const;
 
-export type ShellNoticeId = (typeof SHELL_NOTICE_IDS)[keyof typeof SHELL_NOTICE_IDS];
+/** One light in trouble: each has a line and an occurrence of its own. */
+export type LightFaultNoticeId = `light-fault:${string}`;
+
+export function lightFaultNoticeId(lightId: string): LightFaultNoticeId {
+  return `light-fault:${lightId}`;
+}
+
+export type ShellNoticeId = (typeof SHELL_NOTICE_IDS)[keyof typeof SHELL_NOTICE_IDS] | LightFaultNoticeId;
 
 /**
  * A screen that shows a condition on its own surface. A notice that names one
@@ -82,7 +90,12 @@ export const NOTICE_VIEW = {
   DEVICES_HUE: "devices/hue",
 } as const;
 
-export type NoticeView = (typeof NOTICE_VIEW)[keyof typeof NOTICE_VIEW];
+export type NoticeView = (typeof NOTICE_VIEW)[keyof typeof NOTICE_VIEW] | `devices/strip:${string}`;
+
+/** Full mode, Devices → that strip's own page. */
+export function stripNoticeView(stripId: string): NoticeView {
+  return `devices/strip:${stripId}`;
+}
 
 export interface NoticeViewInput {
   uiMode: UIMode;
@@ -91,17 +104,43 @@ export interface NoticeViewInput {
   ledSetup: { stripId: string | null } | null;
   /** The category the mounted Devices page shows, or `null` when it is not mounted. */
   visibleDeviceCategory: DeviceCategory | null;
+  /** The saved strip whose page that is, or `null`. */
+  visibleStripId: string | null;
 }
 
 /** The screen on view, if it is one a notice can defer to. Compact has none. */
-export function currentNoticeView({ uiMode, activeSection, ledSetup, visibleDeviceCategory }: NoticeViewInput): NoticeView | null {
+export function currentNoticeView({ uiMode, activeSection, ledSetup, visibleDeviceCategory, visibleStripId }: NoticeViewInput): NoticeView | null {
   if (uiMode !== "full" || activeSection !== SECTION_IDS.DEVICES || ledSetup !== null) return null;
-  return visibleDeviceCategory === "hue" ? NOTICE_VIEW.DEVICES_HUE : null;
+  if (visibleDeviceCategory === "hue") return NOTICE_VIEW.DEVICES_HUE;
+  return visibleStripId === null ? null : stripNoticeView(visibleStripId);
 }
 
 export function isShownByView(notice: Pick<ShellNotice, "shownBy">, view: NoticeView | null): boolean {
   return view !== null && notice.shownBy === view;
 }
+
+/**
+ * Where a notice repeats what stands there already, in the light's own word or on the stage, and leads
+ * to the same page: it gets no line there. It is still spoken, since nobody hears a word change.
+ */
+export const NOTICE_SAID_ON = {
+  /** Wherever the lights are listed with their words: compact, and Lights in the full window. */
+  LIGHTS: "lights",
+  /** Compact alone, which has no room to say it twice. */
+  COMPACT: "compact",
+} as const;
+
+export type NoticeSaidOn = (typeof NOTICE_SAID_ON)[keyof typeof NOTICE_SAID_ON];
+
+/** What the screen on view says by itself; none on the pages where no light is in sight. */
+export function saidOnView({ uiMode, activeSection }: Pick<NoticeViewInput, "uiMode" | "activeSection">): readonly NoticeSaidOn[] {
+  if (uiMode === "compact") return SAID_IN_COMPACT;
+  return activeSection === SECTION_IDS.LIGHTS ? SAID_ON_LIGHTS : SAID_NOWHERE;
+}
+
+const SAID_IN_COMPACT = [NOTICE_SAID_ON.LIGHTS, NOTICE_SAID_ON.COMPACT];
+const SAID_ON_LIGHTS = [NOTICE_SAID_ON.LIGHTS];
+const SAID_NOWHERE: readonly NoticeSaidOn[] = [];
 
 export interface NoticeAction {
   label: string;
@@ -133,7 +172,7 @@ export interface ShellNotice {
    * expanded compact slot — never the compact line, which has room for one.
    */
   secondaryAction?: NoticeAction;
-  /** Shows a ×. Events always have one; of the conditions, only onboarding and the failed settings save. */
+  /** Shows a ×. Events always have one; of the conditions, onboarding, the failed settings save and a light in trouble. */
   dismissible: boolean;
   /**
    * Names a dismiss that does more than hide this occurrence. In full mode it
@@ -152,6 +191,8 @@ export interface ShellNotice {
   data?: Record<`data-${string}`, string>;
   /** The screen that already says this; see `NOTICE_VIEW`. */
   shownBy?: NoticeView;
+  /** The screens that say it where the light is; see `NOTICE_SAID_ON`. */
+  saidOn?: NoticeSaidOn;
 }
 
 /** Tier first, then the order the builder listed them in. Stable. */

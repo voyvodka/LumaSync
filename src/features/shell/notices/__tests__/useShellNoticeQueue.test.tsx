@@ -3,15 +3,20 @@ import type { FocusEvent } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { vi } from "vitest";
 
+import { SECTION_IDS, type SectionId } from "@/shared/contracts/shell";
+
 import {
   NOTICE_SEVERITY,
   NOTICE_TIER,
   NOTICE_VIEW,
+  saidOnView,
   type NoticeView,
   type ShellNotice,
   type ShellNoticeId,
 } from "../noticeModel";
 import { NOTICE_MIN_VISIBLE_MS, NOTICE_RELEASE_GRACE_MS, useShellNoticeQueue } from "../useShellNoticeQueue";
+
+const LIGHTS_SAY = saidOnView({ uiMode: "compact", activeSection: SECTION_IDS.LIGHTS });
 
 function notice(id: ShellNoticeId, overrides: Partial<ShellNotice> = {}): ShellNotice {
   return {
@@ -59,6 +64,37 @@ describe("useShellNoticeQueue", () => {
       vi.advanceTimersByTime(10 * 60_000);
     });
     expect(ids(result.current.entries)).toEqual(["capture-permission"]);
+  });
+
+  // The page says it in the light's own word, and nobody hears a word change.
+  it("gives no line to what the screen on view says itself, speaks it, and keeps the line elsewhere", () => {
+    const { result, rerender } = renderHook(
+      ({ activeSection }) =>
+        useShellNoticeQueue([notice("usb-disconnected", { saidOn: "lights" }), notice("start-failed")], {
+          suppressed: false,
+          said: saidOnView({ uiMode: "full", activeSection }),
+        }),
+      { initialProps: { activeSection: SECTION_IDS.LIGHTS as SectionId } },
+    );
+    expect(ids(result.current.entries)).toEqual(["start-failed"]);
+    expect(result.current.announced?.notice.id).toBe("start-failed");
+    expect(result.current.announcedUnseen?.notice.id).toBe("usb-disconnected");
+
+    rerender({ activeSection: SECTION_IDS.DEVICES });
+    expect(ids(result.current.entries)).toEqual(["usb-disconnected", "start-failed"]);
+    expect(result.current.announcedUnseen).toBeNull();
+    expect(result.current.announced?.notice.id).toBe("start-failed");
+  });
+
+  // The word it was said by can change under it.
+  it("gives a notice its line once the page no longer says it", () => {
+    const { result, rerender } = renderHook(
+      ({ said }) => useShellNoticeQueue([notice("hue-left-out", { saidOn: said ? "lights" : undefined })], { suppressed: false, said: LIGHTS_SAY }),
+      { initialProps: { said: true } },
+    );
+    expect(result.current.entries).toEqual([]);
+    rerender({ said: false });
+    expect(ids(result.current.entries)).toEqual(["hue-left-out"]);
   });
 
   it("lets an event go when its source does, if nobody is reading it", () => {

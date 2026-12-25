@@ -98,6 +98,7 @@ fn request(
         mode,
         targets: targets.map(|targets| targets.iter().map(|t| t.as_str().to_string()).collect()),
         origin,
+        scene: None,
     }
 }
 
@@ -3661,19 +3662,87 @@ fn a_hue_only_choice_without_a_bridge_says_not_set_up() {
     );
 }
 
+/// What the start gate answers when another app streams the area.
+const BRIDGE_IN_USE: &str = "Missing prerequisites: ready; readiness: HUE_STREAM_NOT_READY, \
+     HUE_STREAM_NOT_READY_ACTIVE_STREAMER";
+
 #[test]
 fn an_area_another_app_holds_is_named_when_hue_is_left_out() {
     let rig = Rig::new(RigSetup::default());
-    rig.hue.script_start_with_details(
-        "CONFIG_NOT_READY_GATE_BLOCKED",
-        "Missing prerequisites: ready; readiness: HUE_STREAM_NOT_READY, HUE_STREAM_NOT_READY_ACTIVE_STREAMER",
-    );
+    rig.hue
+        .script_start_with_details("CONFIG_NOT_READY_GATE_BLOCKED", BRIDGE_IN_USE);
 
     let result = apply(&rig, user(Some(ambilight(1.0)), Some(&[Usb, Hue])));
 
     assert_eq!(result.snapshot.active_targets, vec![Usb]);
     assert_eq!(result.outcome.hue_left_out, Some(HueLeftOutReason::InUse));
     assert_eq!(result.outcome.hue_not_started, None);
+}
+
+/// The reason goes with the next choice, and the user never turned Hue off: the windows would say so.
+#[test]
+fn a_hue_left_out_stays_named_as_missing_until_the_user_says_otherwise() {
+    let rig = Rig::new(RigSetup::default());
+    rig.hue
+        .script_start_with_details("CONFIG_NOT_READY_GATE_BLOCKED", BRIDGE_IN_USE);
+    let left_out = apply(&rig, user(Some(ambilight(1.0)), Some(&[Usb, Hue])));
+    assert_eq!(left_out.snapshot.selected_targets, vec![Usb]);
+    assert_eq!(left_out.snapshot.missing_targets, vec![Hue]);
+
+    for next in [solid(1), off()] {
+        let snapshot = apply(&rig, user(Some(next), None)).snapshot;
+        assert_eq!(snapshot.hue_held_out_reason, None);
+        assert_eq!(snapshot.missing_targets, vec![Hue]);
+    }
+
+    let joined = apply(&rig, user(None, Some(&[Usb, Hue])));
+    assert!(joined.snapshot.missing_targets.is_empty());
+    let switched_off = apply(&rig, user(None, Some(&[Usb])));
+    assert!(switched_off.snapshot.missing_targets.is_empty());
+}
+
+#[test]
+fn a_strip_pulled_out_is_missing_until_it_is_back() {
+    let rig = running_on_both();
+    assert_eq!(
+        unplug(&rig).unwrap().snapshot.missing_targets,
+        vec![Usb],
+        "the unplug's own answer"
+    );
+
+    plug_in(&rig);
+
+    assert!(rig.state().snapshot.read().missing_targets.is_empty());
+}
+
+/// Hue is out of the session while its area is waited for, and on to the user. Its switch sends what
+/// the session has, which changed nothing: Hue joined at the next launch again.
+#[test]
+fn a_hue_switched_off_while_its_area_is_waited_for_is_off() {
+    let rig = restoring_on(json!(["usb", "hue"]), true);
+    rig.hue.script_starts(&["CONFIG_NOT_READY_GATE_BLOCKED"]);
+    rig.hue.script_probes(&[HueAreaVerdict::Busy; 20]);
+    let probes = rig.hue.hold_probes();
+    let handle = rig.handle();
+
+    paused_runtime().block_on(async {
+        let restore = apply_outputs_with(&handle, request(LightingOrigin::Boot, None, None))
+            .await
+            .unwrap();
+        assert_eq!(restore.snapshot.missing_targets, vec![Hue]);
+        while rig.hue.probes_made() == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let switched_off = apply_outputs_with(&handle, user(None, Some(&[Usb])))
+            .await
+            .unwrap();
+        probes.add_permits(20);
+        tokio::time::sleep(BOOT_HUE_RETRY_WINDOW).await;
+
+        assert!(switched_off.snapshot.missing_targets.is_empty());
+        assert_eq!(rig.hue.probes_made(), 1, "the wait went on");
+    });
+    assert_eq!(rig.saved("lastOutputTargets"), Some(json!(["usb"])));
 }
 
 // ---------------------------------------------------------------------------

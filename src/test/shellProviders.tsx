@@ -10,6 +10,8 @@ import {
   HueShellStatusProvider,
   type HueShellStatus,
 } from "@/features/hue/state/hueShellStatus";
+import { LightsProvider } from "@/features/lights/state/lights";
+import type { Light } from "@/features/lights/model/lights";
 import {
   LightingControlProvider,
   type LightingControlActions,
@@ -53,10 +55,17 @@ export const DEFAULT_HUE_STATUS: HueShellStatus = {
   streamFailed: false,
 };
 
+/** The strip and the Hue area of a set-up user, both lit. */
+export const DEFAULT_LIGHTS: readonly Light[] = [
+  { id: "strip-1", kind: "usb", name: null, state: "lit", on: true, target: "usb", page: "strips", sink: null, leds: 164 },
+  { id: "hue", kind: "hue", name: null, state: "lit", on: true, target: "hue", page: "hue", sink: null, leds: null },
+];
+
 export interface ShellTestOptions {
   navigation?: Partial<NavigationState>;
   lighting?: Partial<LightingControlState>;
   hue?: Partial<HueShellStatus>;
+  lights?: readonly Light[];
   lightingActions?: Partial<LightingControlActions>;
   navigationActions?: Partial<NavigationActions>;
   updater?: Partial<UpdaterSnapshot>;
@@ -73,6 +82,7 @@ export interface ShellTestControls {
   setLighting: (patch: Partial<LightingControlState>) => void;
   /** A new Hue status, as App publishes one after a health snapshot. */
   setHue: (patch: Partial<HueShellStatus>) => void;
+  setLights: (lights: readonly Light[]) => void;
   /** New props for the tree under the stores, as App re-rendering it would pass. */
   rerenderUi: (ui: ReactElement) => void;
 }
@@ -117,6 +127,7 @@ export function renderWithShellStores(
   };
 
   let setLightingState: (next: (prev: LightingControlState) => LightingControlState) => void = () => {};
+  let setLightsState: (next: readonly Light[]) => void = () => {};
   let setHueState: (next: (prev: HueShellStatus) => HueShellStatus) => void = () => {};
 
   // `children` is created once, outside this component, so a harness render
@@ -129,11 +140,15 @@ export function renderWithShellStores(
     setLightingState = setLighting;
     const [hue, setHue] = useState<HueShellStatus>({ ...DEFAULT_HUE_STATUS, ...options.hue });
     setHueState = setHue;
+    const [lights, setLights] = useState(options.lights ?? DEFAULT_LIGHTS);
+    setLightsState = setLights;
     return (
       <UpdaterStoreProvider store={updater} actions={updaterActions}>
         <NavigationProvider store={navigation} actions={navigationActions}>
           <LightingControlProvider state={lighting} actions={lightingActions}>
-            <HueShellStatusProvider status={hue}>{children}</HueShellStatusProvider>
+            <HueShellStatusProvider status={hue}>
+              <LightsProvider lights={lights}>{children}</LightsProvider>
+            </HueShellStatusProvider>
           </LightingControlProvider>
         </NavigationProvider>
       </UpdaterStoreProvider>
@@ -153,6 +168,9 @@ export function renderWithShellStores(
     },
     setHue: (patch) => {
       act(() => setHueState((prev) => ({ ...prev, ...patch })));
+    },
+    setLights: (next) => {
+      act(() => setLightsState(next));
     },
     rerenderUi: (next) => {
       result.rerender(<Harness>{next}</Harness>);

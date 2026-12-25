@@ -303,6 +303,69 @@ describe("a page reload of the same window", () => {
   });
 });
 
+describe("an errand in the full window", () => {
+  /** A launch into the saved compact window, then a link in it that opened the full one. */
+  async function onErrand() {
+    readStartHiddenMock.mockResolvedValue(false);
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    setupPersistedState(makePersistedState({ uiMode: "compact", lastFullSize: { width: 1280, height: 800 } }));
+    vi.resetModules();
+    const lifecycle = await import("../windowLifecycle");
+    await lifecycle.initWindowLifecycle();
+    await lifecycle.resizeToMode("full", { animate: false, remember: false });
+    (await import("../windowErrand")).noteErrand(true);
+    return lifecycle;
+  }
+
+  it("is still the full window after a reload of the page", async () => {
+    await onErrand();
+    setMinSizeMock.mockClear();
+
+    vi.resetModules();
+    const reloaded = await import("../windowLifecycle");
+    await reloaded.initWindowLifecycle();
+
+    expect(reloaded.framedUiMode()).toBe("full");
+    expect(setMinSizeMock).toHaveBeenLastCalledWith(expect.objectContaining({ width: 800, height: 560 }));
+  });
+
+  // Closing to the tray and quitting both end in this save.
+  it("saves its place and size when it is closed, never the mode", async () => {
+    const lifecycle = await onErrand();
+    innerSizeMock.mockResolvedValue({ width: 1000, height: 700 });
+
+    await lifecycle.persistWindowState();
+
+    expect(backend.state()).toMatchObject({ uiMode: "compact", lastFullSize: { width: 1000, height: 700 } });
+  });
+
+  it("is over at the next launch, which opens the saved window", async () => {
+    await onErrand();
+    // A new process: the session is gone, and with it what the page noted.
+    sessionStorage.clear();
+    setSizeMock.mockClear();
+
+    vi.resetModules();
+    const launched = await import("../windowLifecycle");
+    await launched.initWindowLifecycle();
+
+    expect(setSizeMock).not.toHaveBeenCalled();
+    expect(launched.framedUiMode()).toBe("compact");
+  });
+
+  it("is forgotten when a launch that failed places the window after all", async () => {
+    sessionStorage.setItem("lumasync:errand", "1");
+    readStartHiddenMock.mockResolvedValue(false);
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    setupPersistedState(makePersistedState({ uiMode: "compact" }));
+    vi.resetModules();
+    await (await import("../windowLifecycle")).initWindowLifecycle();
+
+    vi.resetModules();
+    expect((await import("../windowErrand")).openingMode({ uiMode: "compact" })).toEqual({ mode: "compact", errand: false });
+  });
+});
+
 // ---------------------------------------------------------------------------
 // A launch reads the state once, and rewrites none of it
 // ---------------------------------------------------------------------------

@@ -51,6 +51,7 @@ fn request(
         mode,
         targets: targets.map(|names| names.iter().map(|n| n.to_string()).collect()),
         origin,
+        scene: None,
     }
 }
 
@@ -1739,7 +1740,7 @@ fn the_saved_output_delay_is_asked_for_only_while_nothing_is_stored() {
     cell.recall_delay(&mut first, || Some(named()));
     assert_eq!(first.output_delay_ms, Some(90));
 
-    cell.store(None, Some(&AmbilightPayload::default()), None, None);
+    cell.store(None, Some(&AmbilightPayload::default()), None, None, None);
     let mut second = AmbilightPayload::default();
     cell.recall_delay(&mut second, || panic!("the saved state was read"));
     assert_eq!(second.output_delay_ms, None);

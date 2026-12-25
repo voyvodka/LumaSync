@@ -46,6 +46,7 @@ pub(super) fn choose(rig: &Rig, kind: LightingModeKind, targets: &[&str]) {
         }),
         targets: Some(targets.iter().map(|name| name.to_string()).collect()),
         origin: LightingOrigin::User,
+        scene: None,
     };
     let result = block_on(apply_outputs_with(&rig.handle(), request)).unwrap();
     assert_eq!(result.status.code, "OUTPUTS_APPLIED", "setup: {result:?}");
@@ -370,6 +371,7 @@ fn open_hue_for_a_test(rig: &Rig) {
         mode: None,
         targets: Some(vec!["usb".to_string(), "hue".to_string()]),
         origin: LightingOrigin::LeaseHue,
+        scene: None,
     };
     block_on(apply_outputs_with(&rig.handle(), lease)).unwrap();
     assert!(rig.hue.streaming());

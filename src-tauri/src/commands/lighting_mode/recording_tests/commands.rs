@@ -301,6 +301,7 @@ impl Room {
                 mode: Some(mode(kind)),
                 targets: Some(room.targets.iter().map(ToString::to_string).collect()),
                 origin: LightingOrigin::User,
+                scene: None,
             };
             let result = block_on(apply_outputs_with(&room.rig.handle(), request)).unwrap();
             assert_eq!(result.status.code, "OUTPUTS_APPLIED", "{result:?}");

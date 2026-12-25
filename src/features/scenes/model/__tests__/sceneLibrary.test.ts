@@ -10,7 +10,10 @@ import {
   SUGGESTED_SCENE_ORDER,
   isSceneAvailable,
   readStoredScenes,
+  activeScene,
+  isLibraryLook,
   sceneFromMode,
+  sceneLevel,
   sceneMatches,
   sceneName,
   sceneSmoothing,
@@ -86,9 +89,16 @@ describe("sceneMatches", () => {
     expect(sceneMatches(colour, { kind: "solid", solid: { ...colour.solid! } }, "moderate")).toBe(true);
   });
 
-  it("holds a brightness that took a round trip through a slider", () => {
-    expect(sceneMatches(white, { kind: "solid", solid: { ...white.solid!, brightness: 0.5500001 } }, "moderate")).toBe(true);
-    expect(sceneMatches(white, { kind: "solid", solid: { ...white.solid!, brightness: 0.56 } }, "moderate")).toBe(false);
+  it("holds a level that took a round trip through a slider", () => {
+    const mine = { ...white, solid: { ...white.solid!, brightness: 0.6 } };
+    expect(sceneMatches(mine, { kind: "solid", solid: { ...mine.solid, brightness: 0.6000001 } }, "moderate")).toBe(true);
+    expect(sceneMatches(mine, { kind: "solid", solid: { ...mine.solid, brightness: 0.61 } }, "moderate")).toBe(false);
+  });
+
+  it("does not compare the brightness of a scene that has no level", () => {
+    for (const brightness of [0.05, 0.35, 1]) {
+      expect(sceneMatches(white, { kind: "solid", solid: { ...white.solid!, brightness } }, "moderate")).toBe(true);
+    }
   });
 
   it("ignores a sunrise's start, and settings the effect does not use", () => {
@@ -122,6 +132,62 @@ describe("sceneMatches", () => {
 
   it("never matches while the lights are off", () => {
     expect(sceneMatches(white, { kind: "off", solid: white.solid }, "moderate")).toBe(false);
+  });
+});
+
+describe("sceneLevel", () => {
+  it("is none for the library's scenes, but for the two that are nothing without it", () => {
+    const own = SUGGESTED_SCENE_ORDER.filter((id) => sceneLevel(suggestedScene(id, id)) !== null);
+    expect(own).toEqual(["nightLight", "wakeUp"]);
+    expect(sceneLevel(suggestedScene("nightLight", "n"))).toBe(0.12);
+  });
+
+  it("is a scene's own brightness once the user made it or changed it, in a list stored before levels too", () => {
+    expect(sceneLevel(scene("mine"))).toBe(0.5);
+    const sunset = suggestedScene("sunset", "s");
+    expect(sceneLevel({ ...sunset, name: "Dusk" })).toBeNull();
+    expect(sceneLevel({ ...sunset, solid: { ...sunset.solid!, brightness: 0.4 } })).toBe(0.4);
+    expect(sceneLevel({ ...sunset, solid: { ...sunset.solid!, r: 10 } })).toBe(0.85);
+    const movie = suggestedScene("movie", "m");
+    expect(sceneLevel({ ...movie, ambilight: { ...movie.ambilight!, lightingSmoothingPreset: "intense" } })).toBe(0.8);
+  });
+
+  it("is none for a scene this build cannot play", () => {
+    expect(sceneLevel(scene("u", { kind: "music" as never }))).toBeNull();
+  });
+});
+
+describe("activeScene", () => {
+  const sunset = suggestedScene("sunset", "s");
+  const dim: StoredScene = { id: "dim", kind: "solid", solid: { ...sunset.solid!, brightness: 0.2 } };
+  const bright: StoredScene = { id: "bright", kind: "solid", solid: { ...sunset.solid!, brightness: 0.9 } };
+  const at = (brightness: number, level?: number): LightingModeConfig => ({
+    kind: "solid",
+    solid: { ...sunset.solid!, brightness },
+    level,
+  });
+
+  it("tells two scenes apart that differ only in their level", () => {
+    expect(activeScene([dim, bright], at(0.2, 0.2), "moderate")).toBe(dim);
+    expect(activeScene([dim, bright], at(0.9, 0.9), "moderate")).toBe(bright);
+    expect(activeScene([dim, bright], at(0.5, 0.5), "moderate")).toBeUndefined();
+  });
+
+  it("goes by how the light was started where a scene with a level and one without look the same", () => {
+    for (const list of [[dim, sunset], [sunset, dim]]) {
+      expect(activeScene(list, at(0.2), "moderate")).toBe(sunset);
+      expect(activeScene(list, at(0.2, 0.2), "moderate")).toBe(dim);
+    }
+  });
+});
+
+describe("isLibraryLook", () => {
+  it("holds until the look or the level is the user's own", () => {
+    const { solid } = suggestedScene("sunset", "s");
+    const running: LightingModeConfig = { kind: "solid", solid: { ...solid!, brightness: 0.35 } };
+    expect(isLibraryLook("sunset", running, "moderate")).toBe(true);
+    expect(isLibraryLook("sunset", { ...running, level: 0.35 }, "moderate")).toBe(false);
+    expect(isLibraryLook("sunset", { kind: "solid", solid: { ...solid!, g: 0 } }, "moderate")).toBe(false);
   });
 });
 

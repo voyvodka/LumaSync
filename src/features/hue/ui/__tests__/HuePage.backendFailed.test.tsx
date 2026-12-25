@@ -146,10 +146,10 @@ function commandResult(status: BackendStatus) {
 
 function expectStreamFailed(reasonKey: string) {
   expect(screen.getByTestId("hue-stream-failed")).toHaveTextContent(reasonKey);
-  expect(screen.getByTestId("hue-state")).toHaveTextContent("hue:state.streamFailed");
-  expect(screen.getByTestId("hue-state")).not.toHaveTextContent("hue:state.idle");
-  expect(screen.getByTestId("hue-state")).not.toHaveTextContent("hue:state.streaming");
-  expect(screen.getByTestId("hue-state")).not.toHaveTextContent("hue:state.reconnecting");
+  expect(screen.getByTestId("hue-state")).toHaveTextContent("lights:state.streamStopped");
+  expect(screen.getByTestId("hue-state")).not.toHaveTextContent("lights:state.ready");
+  expect(screen.getByTestId("hue-state")).not.toHaveTextContent("lights:state.lit");
+  expect(screen.getByTestId("hue-state")).not.toHaveTextContent("lights:state.connecting");
   expect(shownByTestId("hue-status-unavailable")).toBeNull();
 }
 
@@ -180,7 +180,7 @@ describe("HuePage — a Failed stream the backend reported", () => {
   it("says the stream stopped once retries run out, and Start Again brings it back", async () => {
     render(<Harness />);
     await flush(0);
-    expect(screen.getByTestId("hue-state")).toHaveTextContent("hue:state.streaming");
+    expect(screen.getByTestId("hue-state")).toHaveTextContent("lights:state.lit");
 
     act(() => {
       publishHealth(backendIs({ state: "Failed", code: "TRANSIENT_RETRY_EXHAUSTED", actionHint: "retry" }));
@@ -195,7 +195,7 @@ describe("HuePage — a Failed stream the backend reported", () => {
     fireEvent.click(screen.getByText("hue:page.startAgain"));
     await flush(0);
     expect(invokeMock).toHaveBeenCalledWith(LIGHTING_RUNTIME_COMMANDS.RESTART_HUE_OUTPUT, undefined);
-    expect(screen.getByTestId("hue-state")).toHaveTextContent("hue:state.streaming");
+    expect(screen.getByTestId("hue-state")).toHaveTextContent("lights:state.lit");
     expect(shownByTestId("hue-stream-failed")).toBeNull();
   });
 

@@ -34,6 +34,7 @@ export const QUIET_INPUT: ShellNoticeInput = {
   stopFailedTargets: null,
   previewOpenFailure: null,
   hueLeftOut: null,
+  hueReady: false,
   hueNotStarted: null,
   usbLeftOut: false,
   hueBootRetry: null,
@@ -41,6 +42,9 @@ export const QUIET_INPUT: ShellNoticeInput = {
   hueSelected: true,
   stripOff: false,
   hueColorNotice: null,
+  lights: [],
+  lightFaultsDue: false,
+  lightsOff: true,
   onboardingStep: null,
   onboardingPending: false,
   ambilightReady: true,
@@ -59,6 +63,7 @@ export function makeHandlers(): { [K in keyof Required<ShellNoticeHandlers>]: Mo
     restartLighting: vi.fn<ShellNoticeHandlers["restartLighting"]>(),
     useDisplay: vi.fn<ShellNoticeHandlers["useDisplay"]>(),
     openDevices: vi.fn(),
+    openLight: vi.fn<ShellNoticeHandlers["openLight"]>(),
     openLedSetup: vi.fn(),
     openLights: vi.fn(),
     retryHueProbe: vi.fn(),
@@ -67,6 +72,7 @@ export function makeHandlers(): { [K in keyof Required<ShellNoticeHandlers>]: Mo
     turnOnAmbilight: vi.fn<ShellNoticeHandlers["turnOnAmbilight"]>(),
     retryUpdateCheck: vi.fn(),
     turnOnStrip: vi.fn<ShellNoticeHandlers["turnOnStrip"]>(),
+    turnOnHue: vi.fn<ShellNoticeHandlers["turnOnHue"]>(),
     hideStripOffNotice: vi.fn<ShellNoticeHandlers["hideStripOffNotice"]>(),
   };
 }

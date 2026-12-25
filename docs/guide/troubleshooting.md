@@ -31,8 +31,8 @@ Then check that the light is switched on under **Outputs** on the Lights page.
   picture.
 - **A notice says that your screen isn't connected:** the lights stay dark until it is back, then return by themselves. To
   follow another screen instead, press **Use …** in the notice.
-- **Wrong screen:** choose it under **Captured screen**, in Ambilight's settings on the Lights page. The row is there when
-  more than one screen is connected.
+- **Wrong screen:** choose it under **Followed screen**, at the foot of Outputs on the Lights page. It is there with more
+  than one screen, in Ambilight and while the lights are off.
 
 ## Colours or places are wrong
 
@@ -48,7 +48,7 @@ Then check that the light is switched on under **Outputs** on the Lights page.
 - A long USB strip gets fewer pictures a second. Give it a faster **Speed**, which its sketch must be
   built for, or use WLED. [More](usb-strip.md#long-strips)
 - **Response** in Ambilight's settings: **Intense** is the fastest.
-- Turn on **Settings → Appearance → Live stats** to see the frame rate in the status bar.
+- Turn on **Settings → Appearance → Live stats** to see the frame rate beside your lights on the Lights page.
 
 ## An on-screen overlay will not go away
 

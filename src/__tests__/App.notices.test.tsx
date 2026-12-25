@@ -1,10 +1,10 @@
 // Where the shell's notice slot sits: a row of its own above the layout, and
 // inert under the update prompt.
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { env, loadShellStateMock, resetAppHarness } from "./support/appHarness";
+import { env, hueStream, loadShellStateMock, nextApplyRuns, PAIRED, publish, resetAppHarness } from "./support/appHarness";
 
 // Every App.*.test.tsx registers the same mocks; see ./support/appHarness.tsx.
 vi.mock("react-i18next", async () => (await import("./support/appHarness")).mockReactI18next);
@@ -22,13 +22,12 @@ vi.mock("../features/mode/state/modeGuard", async () => (await import("./support
 vi.mock("../features/mode/modeApi", async () => (await import("./support/appHarness")).mockModeApi);
 vi.mock("../features/mode/lightingRuntimeEventsApi", async () => (await import("./support/appHarness")).mockLightingRuntimeEvents);
 vi.mock("../features/telemetry/runtimeHealthEventsApi", async () => (await import("./support/appHarness")).mockRuntimeHealthEvents);
-vi.mock("../features/shell/StatusBar", async () => (await import("./support/appHarness")).mockStatusBar);
 vi.mock("../features/settings/SettingsLayout", async () => (await import("./support/appHarness")).mockSettingsLayout);
 vi.mock("../features/hue/hueHealthApi", async () => (await import("../features/hue/__tests__/fakeHueHealth")).fakeHueHealthApi);
 
 import App from "../App";
 import { __resetHueHealthStoreForTests } from "../features/hue/state/hueHealthStore";
-import { resetHealth } from "../features/hue/__tests__/fakeHueHealth";
+import { publishHealth, resetHealth, setHealth } from "../features/hue/__tests__/fakeHueHealth";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -36,6 +35,34 @@ beforeEach(() => {
   __resetHueHealthStoreForTests();
   resetHealth();
   resetAppHarness();
+});
+
+// Hue refused the key in the middle of a run: Settings and Room showed nothing at all.
+it("says a Hue whose running stream has failed on the pages without the lights", async () => {
+  env.isConnected = false;
+  loadShellStateMock.mockResolvedValue({ lastSection: "lights", uiMode: "full", hasCompletedOnboarding: true, ...PAIRED, lastOutputTargets: ["hue"] });
+  setHealth(hueStream("Running"));
+  nextApplyRuns({
+    mode: { kind: "ambilight", targets: ["hue"] },
+    active: true,
+    activeTargets: ["hue"],
+    selectedTargets: ["hue"],
+  });
+  render(<App />);
+  await waitFor(() => expect(screen.getByTestId("light-state-hue")).toHaveTextContent("lit"));
+  act(() => screen.getByTestId("section-tab-system").click());
+  await waitFor(() => expect(screen.getByTestId("active-section")).toHaveTextContent("system"));
+
+  act(() => void publishHealth({ ...hueStream("Failed"), bridge: { verdict: "credentialRejected" } }));
+  const notice = await screen.findByTestId("light-fault-notice", {}, { timeout: 3000 });
+  expect(notice).toHaveAttribute("data-light", "hue");
+
+  // On its own page and on Lights the light says it itself.
+  act(() => screen.getByRole("button", { name: /shell:notices\.actions\.devices/ }).click());
+  await waitFor(() => expect(screen.getByTestId("active-section")).toHaveTextContent("devices"));
+  expect(screen.getByTestId("device-category")).toHaveTextContent("hue");
+  act(() => screen.getByTestId("section-tab-lights").click());
+  await waitFor(() => expect(screen.queryByTestId("light-fault-notice")).toBeNull());
 });
 
 // No layout engine here, so only the structure is assertable, not the heights
@@ -55,6 +82,8 @@ it.each(["compact", "full"] as const)(
     render(<App />);
 
     const dialog = await screen.findByRole("dialog");
+    // One both windows have a line for: compact says "nothing to light" on its stage.
+    publish({ usbHeldOutReason: "portRefused" });
     await waitFor(() => {
       expect(screen.getByTestId("shell-notice-slot").getAttribute("data-queue")).not.toBe("");
     });
@@ -76,6 +105,8 @@ it.each(["compact", "full"] as const)("gives the %s notice slot its own row inst
   loadShellStateMock.mockResolvedValue({ lastSection: "lights", uiMode });
 
   render(<App />);
+  await waitFor(() => expect(screen.getByTestId("ui-mode")).toHaveTextContent(uiMode));
+  publish({ usbHeldOutReason: "portRefused" });
 
   await waitFor(() => {
     expect(screen.queryByTestId("shell-notice-slot")).not.toBeNull();

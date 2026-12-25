@@ -2,17 +2,18 @@ import { type MouseEvent, type ReactNode, type RefObject, useEffect, useRef, use
 import { useTranslation } from "react-i18next";
 
 import { type FurnitureModel, furnitureColours } from "@/features/room-view/model/furnitureModel";
-import { type FurnitureType, type RoomMapConfig, SCREEN_ASPECTS, SCREEN_KINDS, type ScreenKind } from "@/shared/contracts/roomMap";
+import { type FurnitureType, type FurnitureVariant, type RoomMapConfig, SCREEN_ASPECTS, SCREEN_KINDS, type ScreenKind } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
 import { formatNumber } from "@/shared/lib/formatNumber";
 import { IconCheck } from "@/shared/ui/icons";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { Segmented } from "@/shared/ui/Segmented/Segmented";
 
-import { EXTRAS, type Extra, type NewPiece } from "../../model/furnitureKinds";
+import { EXTRAS, isExtra, type NewPiece } from "../../model/furnitureKinds";
 import type { LibraryCard, LibraryDrop } from "../../model/libraryDrop";
 import { furnitureName } from "../../model/furnitureName";
-import { FURNITURE_TILES, type FurnitureTile, furnitureTile } from "../../model/paletteTiles";
+import { furnitureTile } from "../../model/paletteTiles";
+import { type PlacedScreen, placeAtWall, placeDesk, placeScreen, screenAs } from "../../model/placeAtWall";
 import { placeComputer, placePicture, placeSpeakers } from "../../model/placeExtras";
 import { screenKindName } from "../../model/screenName";
 import type { NewPicture } from "../../model/wallItems";
@@ -45,8 +46,9 @@ export interface LibraryPopoverProps {
   onAddPieces: (pieces: readonly NewPiece[], event: MouseEvent<HTMLButtonElement>) => void;
   /** The screen the room has, as it is drawn; null without one. */
   screen: ScreenKind | null;
-  onAddFurniture: (type: FurnitureType, event: MouseEvent<HTMLButtonElement>) => void;
+  onAddFurniture: (type: FurnitureType, event: MouseEvent<HTMLButtonElement>, variant?: FurnitureVariant) => void;
   onAddTv: Press;
+  onAddScreen: (placed: PlacedScreen, event: MouseEvent<HTMLButtonElement>) => void;
   onSelectTv: Press;
   onAddStrip: Press;
   onAddZone: Press;
@@ -67,7 +69,7 @@ interface Card {
   onClick: Press;
 }
 
-export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, onAddPicture, onAddPieces, onAddFurniture, onAddTv, onSelectTv, onAddStrip, onAddZone, hue, drop }: LibraryPopoverProps) {
+export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, onAddPicture, onAddPieces, onAddFurniture, onAddTv, onAddScreen, onSelectTv, onAddStrip, onAddZone, hue, drop }: LibraryPopoverProps) {
   const { t } = useTranslation();
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const noteRef = useRef<HTMLSpanElement | null>(null);
@@ -82,38 +84,79 @@ export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, o
   const zoneReady = hue?.state.kind === "ready";
   const drag = useCardDrag(drop, { onStart: onClose, onAbandon: () => anchorRef.current?.focus({ preventScroll: true }) });
 
-  const tv: Card = {
-    id: "tv",
-    name: screenKindName(screen ?? SCREEN_KINDS.TV, t),
-    label:
-      screen === null
-        ? t("roomMap:palette.add", { name: t("roomMap:objectPanel.tvLabel") })
-        : t(screen === SCREEN_KINDS.MONITOR ? "roomMap:palette.selectMonitor" : "roomMap:palette.selectTv"),
-    glyph: <ScreenTile kind={screen ?? SCREEN_KINDS.TV} placed={screen !== null} />,
-    drag: screen === null ? { kind: "tv" } : undefined,
-    onClick: screen === null ? onAddTv : onSelectTv,
+  // Two cards for the one screen a room has: the other one makes it that, where it stands. A locked one stays.
+  const screenCard = (kind: ScreenKind): Card => {
+    const name = screenKindName(kind, t);
+    const card = { id: kind, name, glyph: <ScreenTile kind={kind} placed={screen === kind} /> };
+    if (screen === null) {
+      return {
+        ...card,
+        label: t("roomMap:palette.add", { name }),
+        drag: { kind },
+        onClick: (event) => {
+          const placed = placeScreen(config, kind);
+          if (placed) onAddScreen(placed, event);
+          else onAddTv(event);
+        },
+      };
+    }
+    if (screen === kind || config.tvAnchor?.locked) {
+      return { ...card, label: t(screen === SCREEN_KINDS.MONITOR ? "roomMap:palette.selectMonitor" : "roomMap:palette.selectTv"), onClick: onSelectTv };
+    }
+    return {
+      ...card,
+      label: t(kind === SCREEN_KINDS.MONITOR ? "roomMap:palette.makeMonitor" : "roomMap:palette.makeTv"),
+      onClick: (event) => {
+        const changed = screenAs(config, kind);
+        if (changed) onAddScreen({ screen: changed }, event);
+      },
+    };
   };
-  const furnitureCard = ({ type, piece, model }: FurnitureTile, variant?: Extra): Card => {
+  const furnitureCard = (type: FurnitureType, variant?: FurnitureVariant, place?: () => readonly NewPiece[] | null): Card => {
+    const { piece, model: read } = furnitureTile(type, variant);
+    // With a keyboard on it, or a desk's bare top was a cupboard's.
+    const model: FurnitureModel = variant === "desk" ? { kind: "desk", screenX: 0 } : read;
     const name = furnitureName(piece, t);
     // To the centimetre where a tenth would say little of the piece.
     const places = variant ? 2 : 1;
     return {
-      id: variant ?? type,
+      id: variant && !isExtra(variant) ? `${type}-${variant}` : (variant ?? type),
       name,
       label: t("roomMap:palette.add", { name }),
       title: t("roomMap:palette.size", { name, width: formatNumber(piece.width, places), depth: formatNumber(piece.height, places) }),
       glyph: <FurnitureGlyph model={model} colours={furnitureColours(piece, model)} width={piece.width} depth={piece.height} fit />,
       // Speakers are placed as a pair, which a drag of one is not.
       drag: variant === "speaker" ? undefined : { kind: "furniture", type, ...(variant ? { variant } : {}) },
-      onClick: (event) => (variant ? onAddPieces(variant === "speaker" ? placeSpeakers(config) : [placeComputer(config)], event) : onAddFurniture(type, event)),
+      onClick: (event) => {
+        const placed = place?.();
+        if (placed) onAddPieces(placed, event);
+        else if (variant) onAddFurniture(type, event, variant);
+        else onAddFurniture(type, event);
+      },
     };
   };
+  // Its back to a wall; with no free stretch of one, on the free floor as any other piece.
+  const wallCard = (type: FurnitureType, variant?: FurnitureVariant) =>
+    furnitureCard(type, variant, () => {
+      const placed = variant === "desk" ? placeDesk(config) : placeAtWall(config, type, variant);
+      return placed && [placed];
+    });
   const cards: Card[] =
     shown === LIBRARY_TABS.FURNITURE
       ? [
-          tv,
-          ...FURNITURE_TILES.filter((tile) => tile.type !== "other").map((tile) => furnitureCard(tile)),
-          ...EXTRAS.map((variant) => furnitureCard(furnitureTile("other", variant), variant)),
+          screenCard(SCREEN_KINDS.TV),
+          screenCard(SCREEN_KINDS.MONITOR),
+          furnitureCard("sofa"),
+          furnitureCard("table"),
+          wallCard("table", "desk"),
+          furnitureCard("chair"),
+          wallCard("bed"),
+          wallCard("storage"),
+          wallCard("storage", "bookshelf"),
+          furnitureCard("plant"),
+          furnitureCard("rug"),
+          wallCard("kitchen"),
+          ...EXTRAS.map((variant) => furnitureCard("other", variant, () => (variant === "speaker" ? placeSpeakers(config) : [placeComputer(config)]))),
           {
             id: "picture",
             name: t("roomMap:wallItem.picture"),
@@ -121,7 +164,7 @@ export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, o
             glyph: <PictureGlyph />,
             onClick: (event) => onAddPicture(placePicture(config), event),
           },
-          furnitureCard(furnitureTile("other")),
+          furnitureCard("other"),
         ]
       : [
           {

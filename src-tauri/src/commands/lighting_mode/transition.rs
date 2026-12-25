@@ -140,8 +140,9 @@ pub(super) fn worker_identity(mode: &LightingModeConfig) -> impl PartialEq + '_ 
         color_order: _,
         // The worker re-reads it when its cell moves: a tint cannot be judged through restarts.
         color_correction: _,
-        // No worker reads it.
+        // No worker reads them; the payload carries the level already.
         solid: _,
+        level: _,
     } = mode;
     // Only a mode that drives the strip reads its hardware: a strip plugged in beside a mode on Hue
     // alone must not restart it. The speed is the one sent at, not the one saved.

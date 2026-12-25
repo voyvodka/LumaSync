@@ -13,7 +13,7 @@ import {
   bootDone,
   choices,
   env,
-  hueChip,
+  hueState,
   hueStream,
   installInvokeDispatch,
   loadShellStateMock,
@@ -43,7 +43,6 @@ vi.mock("../features/mode/state/modeGuard", async () => (await import("./support
 vi.mock("../features/mode/modeApi", async () => (await import("./support/appHarness")).mockModeApi);
 vi.mock("../features/mode/lightingRuntimeEventsApi", async () => (await import("./support/appHarness")).mockLightingRuntimeEvents);
 vi.mock("../features/telemetry/runtimeHealthEventsApi", async () => (await import("./support/appHarness")).mockRuntimeHealthEvents);
-vi.mock("../features/shell/StatusBar", async () => (await import("./support/appHarness")).mockStatusBar);
 vi.mock("../features/settings/SettingsLayout", async () => (await import("./support/appHarness")).mockSettingsLayout);
 vi.mock("../features/hue/hueHealthApi", async () => (await import("../features/hue/__tests__/fakeHueHealth")).fakeHueHealthApi);
 
@@ -177,7 +176,7 @@ describe("App lighting", () => {
     });
   });
 
-  describe("the Hue chip reads the snapshot and the stream's health", () => {
+  describe("Hue's word reads the snapshot and the stream's health", () => {
     it("calls a driven, running stream streaming", async () => {
       loadShellStateMock.mockResolvedValue({ lastSection: "general", ...PAIRED, lastOutputTargets: ["hue"] });
       setHealth(hueStream("Running"));
@@ -226,9 +225,10 @@ describe("App lighting", () => {
       expect(choices()).toEqual([{ origin: "boot" }]);
     });
 
-    it("shows Hue held out of a running mode on the chip", async () => {
+    it("shows Hue held out of a running mode in its word", async () => {
       loadShellStateMock.mockResolvedValue({
         lastSection: "general",
+        uiMode: "full",
         ledCalibration: CALIBRATION,
         ...PAIRED,
         lastOutputTargets: ["usb", "hue"],
@@ -244,7 +244,7 @@ describe("App lighting", () => {
       render(<App />);
 
       await waitFor(() => expect(screen.getByTestId("active-mode")).toHaveTextContent("ambilight"));
-      expect(hueChip().textContent).not.toBe("");
+      expect(hueState().textContent).not.toBe("");
       await waitFor(() =>
         expect(screen.getByTestId("shell-notice-slot").getAttribute("data-queue")).toContain("hue-left-out"),
       );
@@ -302,7 +302,7 @@ describe("App lighting", () => {
 
     // Rust drops and restores the strip itself: two sides acting on one cable is one too many.
     it("asks nothing of a strip that comes or goes by itself, and says what Rust did", async () => {
-      loadShellStateMock.mockResolvedValue({ lastSection: "general", ...PAIRED, lastOutputTargets: ["usb", "hue"] });
+      loadShellStateMock.mockResolvedValue({ lastSection: "general", uiMode: "full", ...PAIRED, lastOutputTargets: ["usb", "hue"] });
       nextApplyRuns({ selectedTargets: ["usb", "hue"] });
       render(<App />);
       await waitFor(() => expect(screen.getByTestId("output-targets")).toHaveTextContent("usb,hue"));
@@ -313,6 +313,9 @@ describe("App lighting", () => {
         await syncLocalOutputs();
         publish({ selectedTargets: ["hue"], usbHeldOutReason: "unplugged" });
       });
+      // Outputs says it on Lights; on a page without the lights the line does.
+      expect(screen.queryByTestId("shell-notice-slot")).toBeNull();
+      act(() => screen.getByTestId("section-tab-system").click());
       await waitFor(() =>
         expect(screen.getByTestId("shell-notice-slot").getAttribute("data-queue")).toContain("usb-disconnected"),
       );
@@ -383,6 +386,7 @@ describe("App lighting", () => {
         active: true,
         activeTargets: ["usb"],
       });
+      loadShellStateMock.mockResolvedValue({ lastSection: "general", uiMode: "full" });
       render(<App />);
       await waitFor(() => expect(screen.getByTestId("active-mode")).toHaveTextContent("solid"));
       // Let boot's own renders settle before counting.
@@ -391,13 +395,13 @@ describe("App lighting", () => {
       });
       const layoutBefore = env.layoutRenders;
       const probeBefore = env.layoutProbeRenders;
-      const appBefore = env.statusBarRenders;
+      const appBefore = env.appRenders;
 
       publish({ mode: { kind: "ambilight", ambilight: { brightness: 0.6 } }, active: true });
 
       await waitFor(() => expect(screen.getByTestId("active-mode")).toHaveTextContent("ambilight"));
-      // App itself re-renders (the status bar reads the kind)…
-      expect(env.statusBarRenders).toBeGreaterThan(appBefore);
+      // App itself re-renders…
+      expect(env.appRenders).toBeGreaterThan(appBefore);
       // …the store subscriber sees it…
       expect(env.layoutProbeRenders).toBeGreaterThan(probeBefore);
       // …and the layout, which takes no props, is not re-rendered.
@@ -413,7 +417,7 @@ describe("App lighting", () => {
       render(<App />);
       await waitFor(() => expect(screen.getByTestId("active-mode")).toHaveTextContent("ambilight"));
       await waitFor(() => expect(env.pushHealth).not.toBeNull());
-      const appBefore = env.statusBarRenders;
+      const appBefore = env.appRenders;
       const layoutBefore = env.layoutRenders;
       const probeBefore = env.layoutProbeRenders;
 
@@ -422,7 +426,7 @@ describe("App lighting", () => {
         env.pushHealth?.({ ...NO_RUNTIME_HEALTH_ISSUES, linkConstrained: true, linkMaxFps: 23, linkBaud: 115200 });
       });
 
-      expect(env.statusBarRenders).toBe(appBefore);
+      expect(env.appRenders).toBe(appBefore);
       expect(env.layoutRenders).toBe(layoutBefore);
       expect(env.layoutProbeRenders).toBe(probeBefore);
     });

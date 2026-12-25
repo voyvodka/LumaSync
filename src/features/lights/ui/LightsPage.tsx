@@ -1,6 +1,5 @@
 import { useTranslation } from "react-i18next";
 
-import type { LocalSink } from "@/features/device/localSink";
 import type { HueProbeVerdict } from "@/features/hue/state/useHueBridgeReachability";
 import { MODE_KINDS } from "@/features/mode/model/modeKinds";
 import { usePreference } from "@/features/persistence/preferences";
@@ -10,13 +9,12 @@ import { ModeStrip } from "@/features/mode/ui/ModeStrip";
 import { roomAwareStatus } from "@/features/room-map/model/roomAware";
 import { Scenes } from "@/features/scenes/ui/Scenes";
 import { useRuntimeHealth } from "@/features/telemetry/runtimeHealthSource";
-import type { LedCalibrationConfig } from "@/features/calibration/model/contracts";
 import { DEFAULT_SERIAL_BAUD } from "@/shared/contracts/device";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
+import type { ScenePlay } from "@/shared/contracts/lightingRuntime";
 import {
   DEFAULT_SOLID_COLOR,
   LIGHTING_MODE_KIND,
-  normalizeAmbilightPayload,
   normalizeEffectPayload,
   normalizeLightingModeConfig,
   type LightingModeConfig,
@@ -25,7 +23,9 @@ import { hasSerialLinkBudget, type RuntimeHealth } from "@/shared/contracts/tele
 import { rgbToHex } from "@/shared/lib/color";
 import { shallowEqual } from "@/shared/lib/store";
 import { ModeStage } from "@/features/mode/ui/ModeStage";
-import { CapturedScreenRow } from "./CapturedScreenRow";
+import { LIGHT_STATE } from "../model/lightState";
+import { lightName, lightStateView, lightToFix, type Light } from "../model/lights";
+import { useStageChange } from "../state/useStageChange";
 import { OutputsRail } from "./OutputsRail";
 import { useTvAnchor } from "./useTvAnchor";
 import styles from "./LightsPage.module.css";
@@ -38,29 +38,24 @@ const selectLinkBudget = (health: RuntimeHealth) => ({
 
 export interface LightsPageProps {
   mode: LightingModeConfig;
+  /** The user's lights and how each is; the outputs column shows them. */
+  lights: readonly Light[];
   outputTargets: HueRuntimeTarget[];
   /** Any local output — serial strip or WLED panel — is bound. */
   localOutputConnected: boolean;
-  /** Which one, so the row can name it rather than always saying USB. */
-  localSink: LocalSink | null;
   hueConfigured: boolean;
   /** The shell boot has settled; until then `hueConfigured: false` is not yet known. */
   bootstrapDone?: boolean;
   hueReachable?: boolean;
   /** What the last bridge probe found; picks the unavailable row's wording. */
   hueProbeVerdict?: HueProbeVerdict | null;
-  hueStreaming: boolean;
-  /** Hue session owned but the backend is retrying the bridge; overrides `hueStreaming`. */
-  hueReconnecting?: boolean;
-  /** The backend reports the Hue stream Failed: the retries are over. */
-  hueStreamFailed?: boolean;
-  calibration?: LedCalibrationConfig;
   modeLockReason: ModeGuardReason | null;
   isModeTransitioning?: boolean;
-  onModeChange: (nextMode: LightingModeConfig) => void;
+  onModeChange: (nextMode: LightingModeConfig, scene?: ScenePlay) => void;
   onOutputTargetsChange: (targets: HueRuntimeTarget[]) => void;
-  /** The rail's "+": outputs are added on Devices. */
+  /** The rail's "+": lights are added on Devices. */
   onAddOutput?: () => void;
+  onOpenLight?: (light: Light) => void;
 }
 
 /**
@@ -69,25 +64,23 @@ export interface LightsPageProps {
  */
 export function LightsPage({
   mode,
+  lights,
   outputTargets,
   localOutputConnected,
-  localSink,
   hueConfigured,
   bootstrapDone = true,
   hueReachable = true,
   hueProbeVerdict = null,
-  hueStreaming,
-  hueReconnecting = false,
-  hueStreamFailed = false,
-  calibration,
   modeLockReason,
   isModeTransitioning = false,
   onModeChange,
   onOutputTargetsChange,
   onAddOutput,
+  onOpenLight,
 }: LightsPageProps) {
   const { t, i18n } = useTranslation();
   const tvAnchor = useTvAnchor();
+  const changeStage = useStageChange(onModeChange);
   const lastLit = usePreference("lastLitKind");
   // Why the mode buttons are dim — calibration, no output, still checking — is said by the shell
   // notice queue, not here (docs/architecture/ui-and-shell.md).
@@ -103,13 +96,13 @@ export function LightsPage({
   });
   // A choice in flight is not a lock: the strip and scenes ignore presses then, without dimming.
   const nonOffLocked = calibrationLocked || availability !== "ready";
+  const fix = availability === "none" ? lightToFix(lights) : null;
+  // Nothing lights until a chosen strip has its layout, so that is the one step the stage offers.
+  const unlaid = calibrationLocked && availability !== "none" ? lights.find(({ state }) => state === LIGHT_STATE.NO_LEDS) : undefined;
   const normalized = normalizeLightingModeConfig(mode);
   const kind = normalized.kind;
   const solid = normalized.solid ?? DEFAULT_SOLID_COLOR;
   const effect = normalizeEffectPayload(normalized.effect);
-  const ambilight = normalizeAmbilightPayload(normalized.ambilight);
-  const brightnessPct = (v: number) => Math.round(v * 100);
-  const totalLeds = calibration?.totalLeds;
 
   // Pushed by the worker, not polled. Gated on the flag, never on `linkMaxFps < 30`: the 0
   // sentinel means "no serial link this session".
@@ -147,33 +140,12 @@ export function LightsPage({
             busy={isModeTransitioning}
             lastLit={lastLit}
             subtitles={{
-              [LIGHTING_MODE_KIND.AMBILIGHT]: {
-                key: "screen",
-                text: t("lights:mode.ambilight.subtitle", { brightness: brightnessPct(ambilight.brightness) }),
-              },
+              [LIGHTING_MODE_KIND.AMBILIGHT]: { key: "screen", text: t("lights:mode.ambilight.subtitle") },
               [LIGHTING_MODE_KIND.SOLID]:
                 solid.kelvin != null
-                  ? {
-                      key: "white",
-                      text: t("lights:mode.solid.subtitleWhite", {
-                        kelvin: solid.kelvin,
-                        brightness: brightnessPct(solid.brightness),
-                      }),
-                    }
-                  : {
-                      key: "colour",
-                      text: t("lights:mode.solid.subtitle", {
-                        hex: rgbToHex(solid).toUpperCase(),
-                        brightness: brightnessPct(solid.brightness),
-                      }),
-                    },
-              [LIGHTING_MODE_KIND.EFFECT]: {
-                key: effect.id,
-                text: t("lights:mode.effect.subtitle", {
-                  name: t(`lights:effect.names.${effect.id}`),
-                  brightness: brightnessPct(effect.brightness),
-                }),
-              },
+                  ? { key: "white", text: t("lights:solid.kelvinValue", { kelvin: solid.kelvin }) }
+                  : { key: "colour", text: rgbToHex(solid).toUpperCase() },
+              [LIGHTING_MODE_KIND.EFFECT]: { key: effect.id, text: t(`lights:effect.names.${effect.id}`) },
             }}
             // The kind alone: Rust keeps each mode's last settings.
             onSelect={(next) => onModeChange(MODE_KINDS[next].config({}))}
@@ -183,30 +155,26 @@ export function LightsPage({
             mode={normalized}
             disabled={calibrationLocked}
             linkNote={linkNote}
-            screenRow={<CapturedScreenRow />}
-            onModeChange={onModeChange}
+            onModeChange={changeStage}
             lastLit={lastLit}
             // Kind only: Rust brings back that mode's saved settings, the ones the dimmed stage shows.
             onTurnOn={nonOffLocked || isModeTransitioning ? undefined : () => onModeChange({ kind: lastLit })}
             onAddLight={availability === "none" ? onAddOutput : undefined}
+            onSetUpLeds={unlaid && onOpenLight ? () => onOpenLight(unlaid) : undefined}
+            trouble={
+              fix && onOpenLight ? { name: lightName(fix, t), word: t(lightStateView(fix).word), onOpen: () => onOpenLight(fix) } : undefined
+            }
           />
         </div>
       </div>
       <OutputsRail
+        lights={lights}
         outputTargets={outputTargets}
-        localOutputConnected={localOutputConnected}
-        localSink={localSink}
-        totalLeds={totalLeds}
-        hueConfigured={hueConfigured}
-        hueReachable={hueReachable}
-        hueProbeVerdict={hueProbeVerdict}
-        bootstrapDone={bootstrapDone}
-        hueStreaming={hueStreaming}
-        hueReconnecting={hueReconnecting}
-        hueStreamFailed={hueStreamFailed}
+        mode={kind}
         roomAware={roomAware}
         isModeTransitioning={isModeTransitioning}
         onOutputTargetsChange={onOutputTargetsChange}
+        onOpenLight={onOpenLight}
         onAddOutput={onAddOutput}
       />
     </div>

@@ -4,6 +4,7 @@ import { resolveRoomFootprint, resolveScreenAspect, type RoomMapConfig, STRUCTUR
 import { resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 import { cx } from "@/shared/lib/cx";
 
+import { polePoints, stripPoles } from "../model/stripWrap";
 import { anchorWallItem, doorSwing, wallEnds } from "../model/roomStructures";
 import { FurnitureGlyph } from "./objects/FurnitureGlyph";
 import { ScreenGlyph } from "./objects/ScreenGlyph";
@@ -17,6 +18,7 @@ export function RoomPreview({ config, className }: { config: RoomMapConfig; clas
   const pad = Math.max(w, d) * 0.04;
   const tv = config.tvAnchor;
   const outline = resolveRoomFootprint(config);
+  const poles = stripPoles(config);
   return (
     <svg
       className={cx(styles.preview, className)}
@@ -41,16 +43,21 @@ export function RoomPreview({ config, className }: { config: RoomMapConfig; clas
           </g>
         );
       })}
-      {config.usbStrips.map((strip) => (
-        <polyline
-          key={strip.stripId}
-          className={styles.strip}
-          fill="none"
-          points={stripPoints(strip)
-            .map((p) => `${p.x},${p.y}`)
-            .join(" ")}
-        />
-      ))}
+      {config.usbStrips.map((strip) => {
+        const pole = poles.get(strip.stripId);
+        return pole ? (
+          <polygon key={strip.stripId} className={styles.strip} fill="none" points={polePoints(pole)} data-pole="" />
+        ) : (
+          <polyline
+            key={strip.stripId}
+            className={styles.strip}
+            fill="none"
+            points={stripPoints(strip)
+              .map((p) => `${p.x},${p.y}`)
+              .join(" ")}
+          />
+        );
+      })}
       {tv && (
         <svg x={tv.x} y={tv.y} width={tv.width} height={tv.height} overflow="visible">
           <ScreenGlyph width={tv.width} depth={tv.height} kind={screenKindOf(config)} aspect={resolveScreenAspect(tv.screenAspect)} hold={screenHold(config, models)} middle={tv.y + tv.height / 2} />

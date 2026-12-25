@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { FURNITURE_TYPES, type FurniturePlacement } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, FURNITURE_CATALOGUE, FURNITURE_TYPES, type FurniturePlacement, type FurnitureType, type FurnitureVariant } from "@/shared/contracts/roomMap";
 
-import { FURNITURE_DEFAULT_SIZE, remodelFurniture, retypeFurniture } from "../furnitureKinds";
+import { FURNITURE_DEFAULT_SIZE, modelSize, remodelFurniture as remodelIn, retypeFurniture } from "../furnitureKinds";
+import { buildFootprint } from "../roomFootprint";
+import { boxAround } from "../roomGroups";
+
+const room = { ...DEFAULT_ROOM_MAP, dimensions: { widthMeters: 5, depthMeters: 4, heightMeters: 2.5 } };
+const remodelFurniture = (item: FurniturePlacement, variant: FurnitureVariant | undefined, walls: Parameters<typeof remodelIn>[2] = room) => remodelIn(item, variant, walls);
 
 const table: FurniturePlacement = { id: "t", type: "table", x: 0, y: 0, width: 1, height: 0.6, variant: "dining", tone: "oak" };
 
@@ -41,6 +46,67 @@ describe("a desk that becomes something else", () => {
   it("changes nothing else of a table with none of them, or of one read again", () => {
     expect(remodelFurniture(table, "coffee")).toEqual({ variant: "coffee" });
     expect(remodelFurniture(corner, undefined)).toEqual({ variant: undefined });
+  });
+});
+
+describe("a piece that takes another model", () => {
+  const box = (item: FurniturePlacement) => {
+    const { x0, x1, y0, y1 } = boxAround(item);
+    return [x0, x1, y0, y1].map((v) => Math.round(v * 1000) / 1000 + 0);
+  };
+  const counter: FurniturePlacement = { id: "k", type: "kitchen", variant: "counter", x: 1, y: 1.5, width: 2.4, height: 0.62 };
+
+  // A fridge picked from a counter was 2.4 m wide.
+  it("takes that one's size about its middle, and its first size back with its first model", () => {
+    const fridge = { ...counter, ...remodelFurniture(counter, "fridge") };
+    expect(fridge).toMatchObject({ variant: "fridge", width: 0.7, height: 0.68, x: 1.85, y: 1.47 });
+    expect({ ...fridge, ...remodelFurniture(fridge, "counter") }).toEqual(counter);
+    expect({ ...fridge, ...remodelFurniture(fridge, undefined) }).toMatchObject({ variant: undefined, width: 2.4, height: 0.62 });
+  });
+
+  it("keeps a size the user set, however little it differs past a centimetre", () => {
+    expect(remodelFurniture({ ...counter, width: 2.42 }, "fridge")).toEqual({ variant: "fridge" });
+    expect(remodelFurniture({ ...counter, height: 0.6 }, "island")).toEqual({ variant: "island" });
+    expect(remodelFurniture({ ...counter, width: 2.409 }, "fridge")).toMatchObject({ width: 0.7 });
+  });
+
+  const chest: FurniturePlacement = { id: "c", type: "storage", variant: "sideboard", x: 1, y: 0, width: 1.6, height: 0.45 };
+  it.each([
+    ["the TV wall", { x: 1, y: 0, rotation: 180 }, [1.35, 2.25, 0, 0.32]],
+    ["the back wall", { x: 1, y: 3.55, rotation: 0 }, [1.35, 2.25, 3.68, 4]],
+    ["the left wall", { x: -0.575, y: 1.275, rotation: 90 }, [0, 0.32, 1.05, 1.95]],
+    ["the right wall", { x: 3.975, y: 1.275, rotation: 270 }, [4.68, 5, 1.05, 1.95]],
+    // Its side to the corner too: both stay.
+    ["a corner", { x: 0, y: 0, rotation: 180 }, [0, 0.9, 0, 0.32]],
+  ])("keeps its back on %s", (_, at, now) => {
+    const item = { ...chest, ...at };
+    expect(box({ ...item, ...remodelFurniture(item, "bookshelf") })).toEqual(now);
+  });
+
+  it("is held out of the walls and a room's cut corner as it grows", () => {
+    const shelf: FurniturePlacement = { ...chest, variant: "nightstand", x: 0.1, y: 1, width: 0.45, height: 0.4 };
+    expect(box({ ...shelf, ...remodelFurniture(shelf, "tvUnit") }).slice(0, 2)).toEqual([0.1, 1.9]);
+    const L = { ...room, footprint: buildFootprint({ kind: "L", corner: "topRight", width: 2, depth: 2 }, room.dimensions) };
+    const beside: FurniturePlacement = { ...shelf, x: 2.3, y: 1 };
+    expect(box({ ...beside, ...remodelFurniture(beside, "tvUnit", L) }).slice(0, 2)).toEqual([0.95, 2.75]);
+  });
+
+  it("gives up a wing and takes its new size in the same step", () => {
+    const desk: FurniturePlacement = { id: "d", type: "table", variant: "desk", x: 1.8, y: 0, width: 1.4, height: 0.7, deskLegs: "wood" };
+    expect(remodelFurniture(desk, "dining")).toEqual({ variant: "dining", deskLegs: undefined, x: 1.7, y: 0, width: 1.6, height: 0.9 });
+  });
+});
+
+describe("modelSize", () => {
+  const all = Object.entries(FURNITURE_CATALOGUE).flatMap(([type, { variants }]) => variants.map((variant) => [type as FurnitureType, variant as FurnitureVariant] as const));
+
+  it.each(all)("has a real one for %s %s", (type, variant) => {
+    const { width, depth } = modelSize(type, variant);
+    for (const side of [width, depth]) expect(side >= 0.15 && side <= 2.6).toBe(true);
+  });
+
+  it("gives a type with no model picked its own", () => {
+    for (const type of Object.values(FURNITURE_TYPES)) expect(modelSize(type)).toBe(FURNITURE_DEFAULT_SIZE[type]);
   });
 });
 

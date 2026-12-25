@@ -48,6 +48,7 @@ fn try_mode(rig: &Rig, kind: LightingModeKind) -> String {
         }),
         targets: None,
         origin: LightingOrigin::Tray,
+        scene: None,
     };
     let result = block_on(apply_outputs_with(&rig.handle(), request)).unwrap();
     result.status.code

@@ -22,6 +22,13 @@ function furniture(
 }
 
 describe("getObjectRects", () => {
+  it("offers the walls to a strip on a pole, which stands against one, and not to one that lies", () => {
+    const strip = { stripId: "s", startX: 1, startY: 1, endX: 2, endY: 1, ledCount: 60 };
+    const walls = (over: object) => getObjectRects(configWith({ usbStrips: [{ ...strip, ...over }] }), "usb-s").filter((r) => r.axis).length;
+    expect(walls({})).toBe(0);
+    expect(walls({ wrap: { diameterMeters: 0.1, turns: 5 } })).toBe(4);
+  });
+
   it("always contributes the room centre as a zero-size origin rect", () => {
     const rects = getObjectRects(
       configWith({

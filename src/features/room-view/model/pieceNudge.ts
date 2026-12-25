@@ -1,5 +1,7 @@
-import { furnitureObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "@/features/room-map/model/objectId";
-import type { RoomMapConfig, TvAnchorPlacement } from "@/shared/contracts/roomMap";
+import { hueToPlanMetres, resolveHueChannelWorld } from "@/features/room-map/model/hueChannelPosition";
+import { decorLightObjectId, furnitureObjectId, hueChannelObjectId, pictureObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "@/features/room-map/model/objectId";
+import { poleOutline } from "@/features/room-map/model/stripWrap";
+import { type FurniturePlacement, type HueChannelPlacement, resolveStripDensity, type RoomMapConfig, type RoomStructure, stripPoints, type TvAnchorPlacement, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { tvMountHeight } from "./roomSpace";
 
@@ -56,15 +58,16 @@ export function pieceNudge(built: RoomMapConfig, next: RoomMapConfig): PieceNudg
     return was.id === now.id ? nudge(furnitureObjectId(now.id), shiftOf(was, now, [["x", "y"]])) : null;
   }
   const [was, now] = [built.usbStrips[i]!, next.usbStrips[i]!];
-  return was.stripId === now.stripId
-    ? nudge(
-        usbStripObjectId(now.stripId),
-        shiftOf(was, now, [
-          ["startX", "startY"],
-          ["endX", "endY"],
-        ]),
-      )
-    : null;
+  if (was.stripId !== now.stripId) return null;
+  const [from, to] = [poleOutline(built, was), poleOutline(built, now)];
+  // Onto a column or off it a wound strip is another shape.
+  if (from?.column != null || to?.column != null) return null;
+  const slid = shiftOf(was, now, [
+    ["startX", "startY"],
+    ["endX", "endY"],
+  ]);
+  // A pole goes from where it is drawn: one stored in a wall stands clear of it.
+  return nudge(usbStripObjectId(now.stripId), slid && from && to ? { dx: to.x - from.x, dy: to.y - from.y } : slid);
 }
 
 function tvNudge(built: RoomMapConfig, was: TvAnchorPlacement, now: TvAnchorPlacement): PieceNudge | null {
@@ -81,4 +84,67 @@ function tvNudge(built: RoomMapConfig, was: TvAnchorPlacement, now: TvAnchorPlac
   if (!Number.isFinite(raise) || Math.abs(raise) > RAISE_REACH_M || Math.abs(scale - 1) > RESHAPE_REACH) return null;
   const reshaped = scale !== 1 || raise !== 0;
   return { objectId: TV_ANCHOR_OBJECT_ID, dx, dy, ...(reshaped ? { reshape: { scaleX: scale, scaleY: scale, aboutY, raise } } : {}) };
+}
+
+const GROUP_KEYS = new Set<keyof RoomMapConfig>(["furniture", "tvAnchor", "usbStrips", "hueChannels", "structures"]);
+
+/** What of a list changed, each as `read` says it was slid; null where one was not, or the list is another. */
+function slidIn<T extends object>(before: readonly T[], after: readonly T[], read: (was: T, now: T) => PieceNudge | null): PieceNudge[] | null {
+  if (before.length !== after.length) return null;
+  const nudges = after.flatMap((now, i) => (now === before[i] ? [] : [read(before[i]!, now)]));
+  return nudges.every((nudge) => nudge !== null) ? nudges : null;
+}
+
+function pieceSlid(was: FurniturePlacement, now: FurniturePlacement): PieceNudge | null {
+  const shift = was.id === now.id ? shiftOf(was, now, [["x", "y"]]) : null;
+  return shift && { objectId: furnitureObjectId(now.id), ...shift };
+}
+
+/** A bent one too, all its points by the same; put down off the screen it says so, which draws nothing. */
+function stripSlid(built: RoomMapConfig, was: UsbStripPlacement, now: UsbStripPlacement): PieceNudge | null {
+  const [pole, onto] = [poleOutline(built, was), poleOutline(built, now)];
+  // Onto a column or off it a wound strip is another shape.
+  if (pole?.column !== onto?.column) return null;
+  const [from, to] = [stripPoints(was), stripPoints(now)];
+  const [dx, dy] = [to[0]!.x - from[0]!.x, to[0]!.y - from[0]!.y];
+  if (was.stripId !== now.stripId || from.length !== to.length || resolveStripDensity(was) !== resolveStripDensity(now)) return null;
+  if (!to.every((p, i) => Math.abs(p.x - from[i]!.x - dx) < 2e-3 && Math.abs(p.y - from[i]!.y - dy) < 2e-3)) return null;
+  const moved = { ...now, startX: was.startX, startY: was.startY, endX: was.endX, endY: was.endY, corners: was.corners, ledsPerMeter: was.ledsPerMeter };
+  return shiftOf(was, moved, [["startX", "startY"]]) && { objectId: usbStripObjectId(now.stripId), ...(pole && onto ? { dx: onto.x - pole.x, dy: onto.y - pole.y } : { dx, dy }) };
+}
+
+function lightSlid(built: RoomMapConfig, was: HueChannelPlacement, now: HueChannelPlacement): PieceNudge | null {
+  const { widthMeters, depthMeters } = built.dimensions;
+  const rel = (c: HueChannelPlacement) => c.zoneRelativePosition?.z;
+  if (rel(was) !== rel(now) || !shiftOf({ ...was, zoneRelativePosition: null }, { ...now, zoneRelativePosition: null }, [["x", "y"]])) return null;
+  const [from, to] = [was, now].map((c) => hueToPlanMetres(resolveHueChannelWorld(c, built.zones), widthMeters, depthMeters));
+  return { objectId: hueChannelObjectId(now.channelIndex), dx: to!.x - from!.x, dy: to!.y - from!.y };
+}
+
+function structureSlid(was: RoomStructure, now: RoomStructure): PieceNudge | null {
+  if (was.id !== now.id || was.kind !== now.kind || (now.kind !== "light" && now.kind !== "picture")) return null;
+  const shift = shiftOf(was as typeof now, now, [["x", "y"]]);
+  // A picture that went to another wall hangs the other way round there.
+  if (!shift || (now.kind === "picture" && shift.dx !== 0 && shift.dy !== 0)) return null;
+  return { objectId: now.kind === "light" ? decorLightObjectId(now.id) : pictureObjectId(now.id), ...shift };
+}
+
+/** `next` as pieces of `built` slid across the floor, one or a group of them; else null. */
+export function pieceNudges(built: RoomMapConfig, next: RoomMapConfig): PieceNudge[] | null {
+  const one = pieceNudge(built, next);
+  if (one) return [one];
+  // Where the room came from is drawn nowhere, and a first edit of a template changes it.
+  const keys = new Set([...Object.keys(built), ...Object.keys(next)] as (keyof RoomMapConfig)[]);
+  if (![...keys].every((key) => key === "laidOut" || built[key] === next[key] || GROUP_KEYS.has(key))) return null;
+  const [was, now] = [built.tvAnchor, next.tvAnchor];
+  const screen = was && now && was !== now ? tvNudge(built, was, now) : null;
+  const lists = [
+    slidIn(built.furniture, next.furniture, pieceSlid),
+    was === now ? [] : screen && [screen],
+    slidIn(built.usbStrips, next.usbStrips, (a, b) => stripSlid(built, a, b)),
+    slidIn(built.hueChannels, next.hueChannels, (a, b) => lightSlid(built, a, b)),
+    slidIn(built.structures ?? [], next.structures ?? [], structureSlid),
+  ];
+  const nudges = lists.every((list) => list !== null) ? lists.flat() : [];
+  return nudges.length > 1 ? nudges : null;
 }

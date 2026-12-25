@@ -38,6 +38,7 @@ fn running(rig: &Rig, mode: LightingModeConfig) {
             mode: Some(mode),
             targets: Some(vec!["usb".to_string()]),
             origin: LightingOrigin::User,
+            scene: None,
         },
     ))
     .expect("apply_outputs resolves");

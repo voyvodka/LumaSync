@@ -1,0 +1,60 @@
+@layer components {
+  .bar {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 40;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    background: var(--lm-bg);
+    border-top: 1px solid var(--lm-line);
+    user-select: none;
+  }
+  /* A long word beside a way on and a switch needs more than half: the other light gives it room. */
+  .bar:has(> .leads > [role="switch"]) { grid-auto-columns: minmax(0, auto); }
+  .cell {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 0 14px;
+    text-align: left;
+  }
+  .bar > .cell + .cell { border-left: 1px solid var(--lm-line); }
+  .leads { gap: 0; padding: 0; }
+  .leads > .press { flex: 1; align-self: stretch; }
+  .leads > [role="switch"] { margin-right: 14px; }
+  .leads > .press:not(:last-child) { padding-right: 8px; }
+  .press { transition: background var(--lm-dur-quick); }
+  .press:hover { background: var(--lm-panel); }
+  .press:focus-visible { outline: none; box-shadow: var(--lm-focus-ring-inset); }
+
+  .text { display: grid; flex: 1; min-width: 0; line-height: 1.3; }
+  .name,
+  .word { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .name { font-size: 12.5px; font-weight: 500; color: var(--lm-ink); }
+  .word { font-size: 11.5px; color: var(--lm-ink-dim); }
+  .word[data-tone="lit"] { color: var(--lm-green); }
+  .word:is([data-tone="wait"], [data-tone="fault"]) { color: var(--lm-amber); }
+  .summary { display: flex; }
+  .who { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .says { flex: none; white-space: pre; }
+  .go { flex: none; color: var(--lm-ink-dim); font-size: 15px; }
+  .chevron { display: grid; flex: none; place-items: center; color: var(--lm-ink-dim); transform: rotate(180deg); transition: transform var(--lm-dur-base) var(--lm-ease-out); }
+  .chevron svg { width: 12px; height: 12px; }
+  .press[aria-expanded="true"] .chevron { transform: none; }
+
+  .list { display: grid; }
+  .list .cell { min-height: 46px; padding: 0 6px 0 8px; border-radius: 8px; }
+  .list .leads { padding: 0; }
+  .list .leads > [role="switch"] { margin-right: 6px; }
+
+  :global(:root[data-reduced-motion]) :is(.press, .chevron) { transition: none; }
+
+  @media (forced-colors: active) {
+    .bar { border-top-color: CanvasText; }
+    .press:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+  }
+}
