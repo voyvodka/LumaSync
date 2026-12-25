@@ -7,7 +7,7 @@ use tauri::{AppHandle, Manager, Runtime};
 use super::session::{emit_session, PreviewSessionState};
 use crate::commands::hue::hue_config::hue_start_request;
 use crate::commands::hue::state_store::HueRuntimeTriggerSource;
-use crate::commands::lighting_mode::outputs::hue_known_unreachable;
+use crate::commands::lighting_mode::outputs::{chosen_targets, hue_known_unreachable};
 use crate::commands::lighting_mode::preview::TwinModeView;
 use crate::commands::lighting_mode::preview_scene::hue_streams;
 use crate::commands::lighting_mode::snapshot::OutputTarget;
@@ -91,7 +91,7 @@ pub(super) fn read<R: Runtime>(
     let saved = shell_state::persisted(app);
     let chosen = app
         .try_state::<LightingRuntimeState>()
-        .map(|runtime| runtime.outputs.intent().targets)
+        .map(|_| chosen_targets(app))
         .unwrap_or_default();
     let wanted = |target: OutputTarget| chosen.is_empty() || chosen.contains(&target);
     let strip = StripFacts {

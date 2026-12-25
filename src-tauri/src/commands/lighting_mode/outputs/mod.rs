@@ -1318,6 +1318,21 @@ fn strip_ever_added<R: Runtime>(app: &AppHandle<R>) -> bool {
     shell_state::persisted(app).is_some_and(|state| has_a_strip(&state))
 }
 
+/// The outputs the user lights; what is saved, until the launch or a choice has said it for this
+/// session. Empty where nobody ever chose.
+pub(crate) fn chosen_targets<R: Runtime>(app: &AppHandle<R>) -> OutputTargets {
+    let intent = app.state::<LightingRuntimeState>().outputs.intent();
+    if intent.known {
+        return intent.targets;
+    }
+    let saved = shell_state::persisted(app).and_then(|state| state.last_output_targets());
+    let names = saved.unwrap_or_default();
+    names
+        .iter()
+        .filter_map(|n| OutputTarget::parse(n))
+        .collect()
+}
+
 fn usb_available<R: Runtime>(app: &AppHandle<R>) -> bool {
     app.state::<LocalOutputRegistry>().driven().is_some()
 }

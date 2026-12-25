@@ -16,7 +16,9 @@ use super::led_test_pattern::{
     restore_mode_after_test, settle_after_restore, stop_led_test_pattern_blocking,
 };
 use super::live::retune_ambilight_live;
-use super::outputs::{ambilight_payload_for, dark_while_away, join_local_sink, latest_choice};
+use super::outputs::{
+    ambilight_payload_for, chosen_targets, dark_while_away, join_local_sink, latest_choice,
+};
 use super::preview::build_twin_sink;
 use super::runtime::LightingRuntimeState;
 use super::snapshot::{OutputTarget, OutputTargets};
@@ -83,7 +85,7 @@ fn scene_targets(chosen: &OutputTargets, usb: bool, hue: bool) -> Vec<OutputTarg
 
 /// The user lights Hue and it is set up, so a scene opens its stream too.
 pub fn scene_wants_hue<R: Runtime>(app: &AppHandle<R>) -> bool {
-    let chosen = app.state::<LightingRuntimeState>().outputs.intent().targets;
+    let chosen = chosen_targets(app);
     (chosen.is_empty() || chosen.contains(&OutputTarget::Hue))
         && shell_state::persisted(app).is_some_and(|saved| {
             hue_start_request(&saved, HueRuntimeTriggerSource::System).is_some()
@@ -129,7 +131,7 @@ fn light_scene<R: Runtime>(
     let strips = strips_from(&app.state::<LocalOutputRegistry>(), persisted.as_ref())?;
     let hue_runtime_state = app.state::<HueRuntimeStateStore>();
     let targets = scene_targets(
-        &runtime_state.outputs.intent().targets,
+        &chosen_targets(app),
         strips.primary().is_some(),
         hue_streams(app),
     );
