@@ -118,7 +118,7 @@ export function sizedContents(from: RoomMapConfig, to: Pick<RoomMapConfig, "dime
     patch.furniture = from.furniture.map((piece) => place(piece, furnitureObjectId(piece.id)));
     if (from.tvAnchor) patch.tvAnchor = place(from.tvAnchor, TV_ANCHOR_OBJECT_ID);
     // The screen's own one among them: the reducer seats it behind the screen after any edit.
-    if (from.structures) patch.structures = sizedStructures(from.structures, walls, bodies, shifts);
+    if (from.structures) patch.structures = sizedStructures(from.structures, from, walls, bodies, shifts);
     patch.usbStrips = from.usbStrips.map((strip) => {
       const by = columnShift(strip, from, patch.structures);
       if (by) return translateStrip(strip, by.x, by.y);

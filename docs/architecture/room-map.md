@@ -375,7 +375,7 @@ sees which wall moves, and the room stays where it is.
   its share already; only beside an inner wall is its share another. A zone goes with the lights in
   it that follow a piece, or with the piece its middle is over, and takes its other lights along.
 - *What is built in goes by its own wall* (`sizedStructures`): a window, door, niche or picture by its share along
-  it, two that were clear of each other pushed clear again where the wall has room for both; a column by its
+  it, those that were clear of each other laid clear again (`wallRow.ts`, below); a column by its
   share; a beam's ends each to their own wall, so one from wall to wall still is.
 - *A lock is against a hand,* so a locked piece moves like the rest: left behind, a wardrobe would end outside.
 - *The reader of what a piece covers is one function* (`coveredBoxes` in `roomGroups.ts`), a list of boxes, so a
@@ -1761,6 +1761,11 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
     middle of that goes to its other side; where the wall under the pointer has no stretch as wide, it is shown back at its own place and
     lands there. A width typed stops there too (`widenedOpening`). One an older room has over another stays as it is until it is moved. A
     picture may still hang over anything.
+  - *A wall that changes keeps them apart* (`laidOnWalls` in `wallRow.ts`), pulled, typed or given another outline: each stays
+    where it was, and makes way for the next only as far as it must, by what lay between the two and 10 cm at the most. On a wall too
+    short for them all the widest is made narrower first, and stored so: held at its width, a window's glass hung in the open
+    doorway. One alone on a wall keeps the width it is stored with and is drawn as wide as the wall. A picture makes
+    way where there is room, and takes none from a door.
   - *It is picked and carried alone.* It is built into its wall, so a sofa moved with it would take it nowhere, and
     a group stepped along a wall would push it into the next one.
   - *Its place in the wall is its own from above*: a press there takes it, and the wall is pulled beside it or by its outer
