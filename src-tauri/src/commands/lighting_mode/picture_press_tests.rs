@@ -15,8 +15,8 @@ use super::led_test_pattern::{
 };
 use super::outputs::{
     apply_outputs_with, borrow_hue_for_picture, latest_choice, release_hue_with,
-    rerun_tray_lighting, restart_hue_with, return_hue_from_pictures, ApplyOutputsRequest,
-    ApplyOutputsResult, LightingOrigin, TrayLighting,
+    rerun_tray_lighting, restart_hue_with, return_hue_from_pictures, run_tray_lighting,
+    ApplyOutputsRequest, ApplyOutputsResult, LightingOrigin,
 };
 use super::preview_scene::SceneStartProbe;
 use super::snapshot::OutputTarget;
@@ -64,12 +64,15 @@ fn outputs_request(targets: &[&str]) -> ApplyOutputsRequest {
 }
 
 /// The preview is on over the first of two screens, and nothing is lit.
-pub(super) fn previewing() -> Rig {
+pub(crate) fn previewing() -> Rig {
     previewing_on(RigSetup::default())
 }
 
 fn previewing_on(setup: RigSetup) -> Rig {
-    let rig = Rig::new(setup);
+    with_preview(Rig::new(setup))
+}
+
+pub(super) fn with_preview(rig: Rig) -> Rig {
     rig.handle()
         .manage(TestDisplays::new(vec![display(TV, 0), display(DESK, 1920)]));
     preview(&rig).open_for_test(TV, "led-twin-overlay-1", "led-control-popup-1");
@@ -90,14 +93,14 @@ fn preview(rig: &Rig) -> tauri::State<'_, PreviewSessionState> {
     rig.app.state::<PreviewSessionState>()
 }
 
-pub(super) fn start(
+pub(crate) fn start(
     rig: &Rig,
     kind: SceneKind,
 ) -> impl Future<Output = Result<PreviewSessionResult, String>> + Send + 'static {
     start_preview_scene(rig.handle(), StartPreviewScenePayload { kind })
 }
 
-pub(super) fn play(rig: &Rig, kind: SceneKind) {
+pub(crate) fn play(rig: &Rig, kind: SceneKind) {
     let played = block_on(start(rig, kind)).unwrap();
     assert_eq!(played.status.code, "PREVIEW_SCENE_STARTED", "{played:?}");
 }
@@ -197,7 +200,7 @@ pub(super) fn screen_goes(rig: &Rig) {
 }
 
 /// No picture in the lights or on the screen, and none that holds the stream.
-pub(super) fn given_back(rig: &Rig) -> bool {
+pub(crate) fn given_back(rig: &Rig) -> bool {
     !lit_by_a_picture(rig)
         && !picture_is_up(rig)
         && playing(rig).is_none()
@@ -214,25 +217,20 @@ fn assert_all_given_back(rig: &Rig) {
 }
 
 // ---------------------------------------------------------------------------
-// The tray's item of the mode that runs
+// The tray's lines
 // ---------------------------------------------------------------------------
 
-/// The snapshot shows the interrupted mode, so for the tray its item is the one that runs.
+/// The snapshot shows the interrupted mode, so for the tray its line is the one that runs.
 #[test]
-fn the_trays_item_of_the_interrupted_mode_ends_a_picture() {
-    for (interrupted, item) in [
-        (LightingModeKind::Off, TrayLighting::Off),
-        (LightingModeKind::Ambilight, TrayLighting::Ambilight),
-    ] {
-        let rig = previewing();
-        choose(&rig, interrupted, &["usb"]);
-        play(&rig, SceneKind::Spiral);
+fn the_trays_line_of_the_interrupted_mode_ends_a_picture() {
+    let rig = previewing();
+    choose(&rig, LightingModeKind::Ambilight, &["usb"]);
+    play(&rig, SceneKind::Spiral);
 
-        rerun_tray_lighting(&rig.handle(), item);
+    rerun_tray_lighting(&rig.handle(), LightingModeKind::Ambilight);
 
-        assert_all_given_back(&rig);
-        assert_eq!(rig.running().kind, interrupted);
-    }
+    assert_all_given_back(&rig);
+    assert_eq!(rig.running().kind, LightingModeKind::Ambilight);
 }
 
 /// With Hue alone nothing is lit yet, and the picture is over the screen already.
@@ -248,7 +246,7 @@ fn the_trays_off_ends_a_picture_that_still_waits_for_the_bridge() {
         rig.hue.starts_entered() > opened
     });
 
-    rerun_tray_lighting(&rig.handle(), TrayLighting::Off);
+    run_tray_lighting(&rig.handle(), LightingModeKind::Off);
 
     wait_until("Hue is still wanted", || rig.hue.start_unwanted());
     gate.add_permits(1);
@@ -441,7 +439,7 @@ fn a_picture_is_said_from_its_press_to_its_end() {
     let picture = spawn(start(&rig, SceneKind::Spiral));
     wait_until("nothing says that a picture comes", starting);
 
-    rerun_tray_lighting(&rig.handle(), TrayLighting::Solid);
+    rerun_tray_lighting(&rig.handle(), LightingModeKind::Solid);
 
     wait_until("the tray's item ended nothing", || !starting());
     drop(building);

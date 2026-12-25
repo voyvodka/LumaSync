@@ -23,7 +23,7 @@ pub mod windows;
 pub(crate) use scene::{choice_answered, choice_pressed, test_pressed};
 pub use scene::{scene_superseded, SceneKind};
 pub use session::{end_session, on_session_window_destroyed, PreviewSessionState};
-pub(crate) use session::{follow_displays, toggle_from_tray};
+pub(crate) use session::{follow_displays, show_from_tray};
 #[cfg(test)]
 pub use windows::LED_CONTROL_POPUP_LABEL_PREFIX;
 pub use windows::{apply_ui_zoom_later, is_preview_window, watch_front_app};

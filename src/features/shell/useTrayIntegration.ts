@@ -4,7 +4,11 @@ import type { TFunction } from "i18next";
 import { i18next } from "@/features/i18n/i18n";
 import { modeKind } from "@/features/mode/model/modeKinds";
 import { LIGHTING_MODE_KIND, type LightingModeKind } from "@/shared/contracts/mode";
-import { updateTrayLabels } from "@/features/tray/trayApi";
+import type { StoredScene } from "@/shared/contracts/scenes";
+import { followScenes } from "@/features/scenes/state/scenesStore";
+import { updateTrayLabels, updateTrayScenes } from "@/features/tray/trayApi";
+import { trayScene } from "@/features/tray/trayScenes";
+import { trayTexts } from "@/features/tray/trayTexts";
 
 /** An output as the tray names it: the `usb` target is WLED when a panel drives it. */
 export type TrayOutput = "usb" | "wled" | "hue";
@@ -48,25 +52,25 @@ let trayPreviewAvailable = true;
 function pushTrayLabels() {
   const t = i18next.t.bind(i18next) as TFunction;
   updateTrayLabels({
-    openSettings: t("tray:openSettings"),
+    texts: trayTexts(t),
     status: trayStatusLabel(trayStatus, t),
-    lightsOff: t("tray:lightsOff"),
-    ambilight: t("tray:ambilight"),
-    solidColor: t("tray:solidColor"),
-    effect: t("tray:effect"),
     lockedModes: trayLockedModes,
-    showLedPreview: t("preview:tray.show"),
     previewAvailable: trayPreviewAvailable,
-    closeOverlays: t("tray:closeOverlays"),
-    quit: t("tray:quit"),
   }).catch((err: unknown) => {
     console.error("[LumaSync] pushing the tray labels failed:", err);
   });
 }
 
+function pushTrayScenes(scenes: readonly StoredScene[]) {
+  const t = i18next.t.bind(i18next) as TFunction;
+  updateTrayScenes(scenes.map((scene) => trayScene(scene, t))).catch((err: unknown) => {
+    console.error("[LumaSync] pushing the scenes to the tray failed:", err);
+  });
+}
+
 /**
- * The tray's labels. Its items run in Rust and never reach a window, so they
- * work with the window unloaded; Rust checks the running mode and the preview
+ * The tray's words, its scenes and its status line. Rust owns the menu: every line runs there and never
+ * reaches a window, so the menu works with this one unloaded; Rust reads what runs and the preview
  * itself, and greys what this window says it has locked.
  */
 export function useTrayIntegration({ status, lockedModes, previewAvailable }: TrayIntegrationInput): void {
@@ -88,11 +92,22 @@ export function useTrayIntegration({ status, lockedModes, previewAvailable }: Tr
     pushTrayLabels();
   }, [statusMode, statusOutputs, locked, previewAvailable]);
 
-  // Register i18n languageChanged hook to re-push tray labels
+  // Every edit, new order and deletion, and all of it again in another language.
   useEffect(() => {
-    const handler = () => pushTrayLabels();
-    i18next.on("languageChanged", handler);
-    return () => { i18next.off("languageChanged", handler); };
+    let scenes: readonly StoredScene[] | null = null;
+    const stopFollowing = followScenes((next) => {
+      scenes = next;
+      pushTrayScenes(next);
+    });
+    const inAnotherLanguage = () => {
+      pushTrayLabels();
+      if (scenes) pushTrayScenes(scenes);
+    };
+    i18next.on("languageChanged", inAnotherLanguage);
+    return () => {
+      stopFollowing();
+      i18next.off("languageChanged", inAnotherLanguage);
+    };
   }, []);
 }
 

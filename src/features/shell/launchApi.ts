@@ -5,18 +5,21 @@ import { invokeCommand, type CommandInvoker } from "@/shared/ipcApi";
 // read must survive it. Each export names the command itself, so
 // scripts/verify/window-grants.mjs attributes it to the export that invokes it.
 
+/** Where a launch puts the window: `tray` leaves it hidden, `minimized` is the same with no tray to hide in. */
+export type LaunchPlace = "window" | "tray" | "minimized";
+
 /**
- * Whether autostart launched the app to the tray. A failed read shows the
- * window: an app that silently never appears is worse than one that opens at
- * login.
+ * Where this launch puts the window; autostart asks for the tray. A failed read shows it: an app that
+ * silently never appears is worse than one that opens at login.
  */
-export async function readStartHidden(invoker: CommandInvoker = invokeCommand): Promise<boolean> {
+export async function readLaunchPlace(invoker: CommandInvoker = invokeCommand): Promise<LaunchPlace> {
   try {
     const context: LaunchContext | undefined = await invoker(SHELL_COMMANDS.GET_LAUNCH_CONTEXT);
-    return context?.startHidden === true;
+    if (context?.startHidden === true) return "tray";
+    return context?.startMinimized === true ? "minimized" : "window";
   } catch (err) {
     console.warn("[LumaSync] [startup] launch context unavailable; showing the window:", err);
-    return false;
+    return "window";
   }
 }
 

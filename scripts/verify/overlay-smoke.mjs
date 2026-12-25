@@ -34,7 +34,7 @@ const BASELINE_SETTLE_MS = 1_500;
 const MODES = new Set(["default", "transparent", "transparent+layered", "off"]);
 const OPENED_RE =
   /\[smoke-overlay\] opened label=(\S+) display=(.*?) outer=(-?\d+),(-?\d+) (\d+)x(\d+) scale=([0-9.]+)/;
-// The tray "Close Overlays" rescue, measured after the probe has taken its
+// The tray "Close Stuck Windows" rescue, measured after the probe has taken its
 // evidence — an overlay that cannot be torn down is the half of R29 the pixel
 // diff says nothing about. `--gate` covers this too: it fails unless the
 // teardown left nothing visible and put the main window back.

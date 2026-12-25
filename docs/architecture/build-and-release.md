@@ -645,7 +645,7 @@ buys nothing and risks that.
 The pixel diff says whether the overlay drew itself correctly. It says nothing about
 whether it can be *taken down* — and that is the other half of R29, because the
 overlays are `closable(false)`, `skip_taskbar(true)` and undecorated, so the tray's
-**Close Overlays** item is the only surface left when one misbehaves.
+**Close Stuck Windows** item is the only surface left when one misbehaves.
 
 After the probe, the driver touches a second file, `<trigger>.close`. The same
 debug-only watcher calls `close_all_overlays` — the exact function the tray item

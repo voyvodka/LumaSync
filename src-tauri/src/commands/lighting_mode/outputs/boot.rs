@@ -1,6 +1,7 @@
 //! The launch restore's waits: the boot Hue retry, the parked resume the
 //! health monitor answers, and the wait for a strip to connect.
 
+use super::super::runtime::later;
 use super::*;
 use crate::commands::displays::waits_for_the_chosen;
 
@@ -136,28 +137,34 @@ pub(super) async fn run_boot_retry<R: Runtime>(
         ReleaseWait::Cancelled => {}
         ReleaseWait::Timeout => {
             warn!("[outputs] boot Hue retry: the area stayed held for the whole wait");
-            state.snapshot.publish(&app, |snapshot| {
-                notice(
-                    snapshot,
-                    Some(BootHueRetryState::GaveUp),
-                    Some(HueLeftOutReason::BusyGaveUp),
-                )
-            });
+            match plan {
+                BootRetryPlan::Resume { kind, since, .. } => {
+                    let gave_up = Some(BootHueRetryState::GaveUp);
+                    hue_brought_nothing(&app, since, kind, HueLeftOutReason::InUse, gave_up).await;
+                }
+                BootRetryPlan::Rejoin { .. } => {
+                    state.snapshot.publish(&app, |snapshot| {
+                        snapshot.hue_held_out_reason = Some(HueLeftOutReason::BusyGaveUp)
+                    });
+                }
+            }
         }
         ReleaseWait::NotBusy | ReleaseWait::Unreachable => {
-            let left_out = match plan {
-                BootRetryPlan::Rejoin { left_out, .. } => Some(left_out),
-                BootRetryPlan::Resume { .. } => None,
-            };
-            if outcome == ReleaseWait::Unreachable {
+            let (BootRetryPlan::Resume { left_out, .. } | BootRetryPlan::Rejoin { left_out, .. }) =
+                plan;
+            let (waits_on, reason) = if outcome == ReleaseWait::Unreachable {
                 info!("[outputs] boot Hue retry: the bridge did not answer");
-                park_boot_hue(&app, plan);
+                (park_boot_hue(&app, plan), HueLeftOutReason::Unreachable)
             } else {
                 warn!("[outputs] boot Hue retry: the refusal was not a busy area; not retrying");
-            }
+                (false, left_out)
+            };
             state
                 .snapshot
-                .publish(&app, |snapshot| notice(snapshot, None, left_out));
+                .publish(&app, |snapshot| notice(snapshot, None, Some(left_out)));
+            if let (false, BootRetryPlan::Resume { kind, since, .. }) = (waits_on, plan) {
+                hue_brought_nothing(&app, since, kind, reason, None).await;
+            }
         }
         ReleaseWait::Free => {
             info!("[outputs] boot Hue retry: the area is free");
@@ -166,6 +173,77 @@ pub(super) async fn run_boot_retry<R: Runtime>(
                 .publish(&app, |snapshot| notice(snapshot, None, None));
             resume_boot_hue(&app, plan).await;
         }
+    }
+}
+
+/// A wait of the launch that ended without light: tells the choice left to it, if this was the last
+/// one that could bring it up, as its own turn would have told it. It stays saved: it is the user's last
+/// word, only its light was not there, and the next launch or "turn on" brings it up.
+fn answer_left_choice<R: Runtime>(
+    app: &AppHandle<R>,
+    since: u64,
+    kind: LightingModeKind,
+    status: CommandStatus,
+    outcome: ApplyOutputsOutcome,
+) -> LeftChoice {
+    let state = app.state::<LightingRuntimeState>();
+    let left = state.outputs.take_left_choice(since);
+    if let LeftChoice::Unanswered(origin) = left {
+        warn!(
+            "[outputs] nothing came to bring the chosen {kind:?} up on: {:?}",
+            status.details
+        );
+        // Newer than every answer so far, or the page takes it for old news.
+        let request_id = state.outputs.lease_id();
+        state.snapshot.publish(app, |snapshot| {
+            snapshot.boot_hue_retry = None;
+            snapshot.last_outcome = Some(LightingOutcome {
+                request_id,
+                origin,
+                kind,
+                status,
+                outcome,
+            });
+        });
+    }
+    left
+}
+
+/// A resume's wait on Hue is over and brought nothing. The launch's own light shows `quiet` for it; a
+/// choice that was left to the wait is told, or left to the wait for a strip.
+async fn hue_brought_nothing<R: Runtime>(
+    app: &AppHandle<R>,
+    since: u64,
+    kind: LightingModeKind,
+    reason: HueLeftOutReason,
+    quiet: Option<BootHueRetryState>,
+) {
+    let state = app.state::<LightingRuntimeState>();
+    let show = |notice| {
+        if state.snapshot.read().boot_hue_retry != notice {
+            state
+                .snapshot
+                .publish(app, |snapshot| snapshot.boot_hue_retry = notice);
+        }
+    };
+    if state.outputs.intent().chosen_from.is_none() {
+        return show(quiet);
+    }
+    // The turn that set this wait may be about to set one for a strip, and a strip's own can be lighting
+    // the choice, or telling it.
+    let turn = state.take_turn().await;
+    let outcome = ApplyOutputsOutcome {
+        hue_not_started: Some(reason),
+        ..ApplyOutputsOutcome::default()
+    };
+    let status = refused_status("HUE_NOT_READY".to_string());
+    let left = answer_left_choice(app, since, kind, status, outcome);
+    drop(turn);
+    let lit = state.snapshot.read().mode.kind != LightingModeKind::Off;
+    match left {
+        LeftChoice::Unanswered(_) => {}
+        LeftChoice::Nobody if lit => show(quiet),
+        LeftChoice::Nobody | LeftChoice::StillWaits => show(None),
     }
 }
 
@@ -261,11 +339,13 @@ pub(crate) fn note_hue_reachable<R: Runtime>(app: &AppHandle<R>, reachable: bool
 /// Parks a launch restore's Hue plan until the bridge answers. While it
 /// waits the health monitor probes the bridge even with no window shown, on
 /// a bounded schedule; the wait ends when the plan fires, is cancelled, or
-/// its window runs out. See docs/architecture/lighting-transaction.md.
-pub(super) fn park_boot_hue<R: Runtime>(app: &AppHandle<R>, plan: BootRetryPlan) {
+/// its window runs out. `false` when nothing waits and nothing resumes. See
+/// docs/architecture/lighting-transaction.md.
+pub(super) fn park_boot_hue<R: Runtime>(app: &AppHandle<R>, plan: BootRetryPlan) -> bool {
     let state = app.state::<LightingRuntimeState>();
     match state.outputs.park_boot_hue(plan) {
-        Parked::Spent => {}
+        Parked::Spent => return false,
+        Parked::Taken => {}
         Parked::FireNow(plan) => {
             info!("[outputs] the bridge already answers; resuming the launch restore now");
             fire_parked(app, plan);
@@ -276,31 +356,39 @@ pub(super) fn park_boot_hue<R: Runtime>(app: &AppHandle<R>, plan: BootRetryPlan)
             // the hidden probing again.
             if !state.outputs.boot_hue_parked() {
                 health::note_boot_resume_pending(app, false);
-                return;
+                return true;
             }
             let window = state.outputs.boot_hue_park_window();
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(window).await;
-                lapse_boot_hue_park(&app, generation);
+                lapse_boot_hue_park(&app, generation).await;
             });
         }
     }
+    true
 }
 
 /// The bridge never answered within the park's window: stop probing and say
 /// so the way the area wait's end does.
-pub(super) fn lapse_boot_hue_park<R: Runtime>(app: &AppHandle<R>, generation: u64) {
+pub(super) async fn lapse_boot_hue_park<R: Runtime>(app: &AppHandle<R>, generation: u64) {
     let state = app.state::<LightingRuntimeState>();
     let Some(plan) = state.outputs.lapse_boot_hue_park(generation) else {
         return;
     };
     warn!("[outputs] the bridge never answered while the launch restore waited; giving up");
     health::note_boot_resume_pending(app, false);
-    state.snapshot.publish(app, |snapshot| match plan {
-        BootRetryPlan::Resume { .. } => snapshot.boot_hue_retry = Some(BootHueRetryState::GaveUp),
-        BootRetryPlan::Rejoin { left_out, .. } => snapshot.hue_held_out_reason = Some(left_out),
-    });
+    match plan {
+        BootRetryPlan::Resume { kind, since, .. } => {
+            let gave_up = Some(BootHueRetryState::GaveUp);
+            hue_brought_nothing(app, since, kind, HueLeftOutReason::Unreachable, gave_up).await;
+        }
+        BootRetryPlan::Rejoin { left_out, .. } => {
+            state.snapshot.publish(app, |snapshot| {
+                snapshot.hue_held_out_reason = Some(left_out)
+            });
+        }
+    }
 }
 
 /// Runs a taken plan off the caller's thread — `note_hue_reachable` runs
@@ -314,6 +402,9 @@ pub(super) fn fire_parked<R: Runtime>(app: &AppHandle<R>, plan: BootRetryPlan) {
         }
         if !hue_paired(&app) {
             info!("[outputs] the bridge answers, but it is no longer paired; not resuming");
+            if let BootRetryPlan::Resume { kind, since, .. } = plan {
+                hue_brought_nothing(&app, since, kind, HueLeftOutReason::Config, None).await;
+            }
             return;
         }
         info!("[outputs] the bridge answers; resuming the launch restore on Hue ({plan:?})");
@@ -342,14 +433,15 @@ pub(super) enum Listed {
 
 /// Called by a launch restore, or a return, that left the local output out because no strip
 /// or WLED panel was bound yet. See docs/architecture/lighting-transaction.md
-/// ("The launch's wait for a strip").
+/// ("The launch's wait for a strip"). `false` when a newer request took the wait back; one that is
+/// answered as it is set was still set.
 pub(super) fn wait_for_local_sink<R: Runtime>(
     app: &AppHandle<R>,
     since: u64,
     kind: LightingModeKind,
     returning: Option<Instant>,
     listed: Listed,
-) {
+) -> bool {
     let state = app.state::<LightingRuntimeState>();
     let deadline = returning.unwrap_or_else(|| Instant::now() + BOOT_SINK_WAIT_WINDOW);
     locked(&state.outputs.boot_sink_wait).replace(BootSinkWait {
@@ -368,12 +460,10 @@ pub(super) fn wait_for_local_sink<R: Runtime>(
         state
             .outputs
             .cancel_boot_sink_wait("a newer request came first");
-        return;
+        return false;
     }
     info!("[outputs] no strip or WLED panel yet; waiting for one to connect");
-    if returning.is_some() {
-        end_return_wait_at(app, since, deadline);
-    }
+    end_strip_wait_at(app, since, deadline);
     match listed {
         // One that connected while the restore ran found no wait to answer.
         Listed::Answers if usb_available(app) => {
@@ -382,25 +472,36 @@ pub(super) fn wait_for_local_sink<R: Runtime>(
         Listed::Failed(_) => ask_waiting_output_again(app, since),
         Listed::Answers | Listed::FailedAgain(_) => {}
     }
+    true
 }
 
-/// The wait that `since` set after a return is over: a mode that ended for want of the strip says so
-/// now.
-fn end_return_wait_at<R: Runtime>(app: &AppHandle<R>, since: u64, deadline: Instant) {
+/// The wait that `since` set is over: a mode that a return ended for want of the strip says so now, and
+/// a choice left to the launch.
+fn end_strip_wait_at<R: Runtime>(app: &AppHandle<R>, since: u64, deadline: Instant) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(deadline.saturating_duration_since(Instant::now())).await;
-        lapse_return_wait(&app, since);
+        lapse_strip_wait(&app, since);
     });
 }
 
-pub(crate) fn lapse_return_wait<R: Runtime>(app: &AppHandle<R>, since: u64) {
+pub(crate) fn lapse_strip_wait<R: Runtime>(app: &AppHandle<R>, since: u64) {
     let state = app.state::<LightingRuntimeState>();
     let Some(wait) = locked(&state.outputs.boot_sink_wait).take_if(|wait| wait.since == since)
     else {
         return;
     };
     if state.snapshot.read().mode.kind != LightingModeKind::Off {
+        return;
+    }
+    if !wait.returning {
+        let gate = no_device_status();
+        let status = refused_status(gate.code.clone());
+        let outcome = ApplyOutputsOutcome {
+            apply_status: Some(gate),
+            ..ApplyOutputsOutcome::default()
+        };
+        answer_left_choice(app, since, wait.kind, status, outcome);
         return;
     }
     // Still listed: plugging it in again is no advice for a port that would not open.
@@ -410,6 +511,7 @@ pub(crate) fn lapse_return_wait<R: Runtime>(app: &AppHandle<R>, since: u64) {
             snapshot.last_outcome = Some(LightingOutcome {
                 request_id: since,
                 origin: LightingOrigin::Boot,
+                kind: wait.kind,
                 status: start_failed_status(Some(&failure)),
                 outcome: ApplyOutputsOutcome {
                     apply_status: Some(failure),
@@ -547,11 +649,9 @@ pub(crate) async fn launch_is_answered<R: Runtime>(
 }
 
 /// The launch's wait for a local output, taken: nothing else answers it. `None` once its window has
-/// passed.
+/// passed, whose end is `lapse_strip_wait`'s to say.
 fn take_boot_sink_wait(state: &LightingRuntimeState) -> Option<BootSinkWait> {
-    locked(&state.outputs.boot_sink_wait)
-        .take()
-        .filter(|wait| Instant::now() < wait.deadline)
+    locked(&state.outputs.boot_sink_wait).take_if(|wait| Instant::now() < wait.deadline)
 }
 
 /// The turn that resumes a launch restore which waited for a strip: the mode it ended without, or
@@ -586,6 +686,11 @@ pub(super) async fn refuse_local_output<R: Runtime>(
     let Some(wait) = take_boot_sink_wait(&state) else {
         return Ok(None);
     };
+    if selected.is_empty() && !wait.returning {
+        // Nothing is left to bring the launch up on.
+        let (status, outcome) = (start_failed_status(None), ApplyOutputsOutcome::default());
+        answer_left_choice(app, wait.since, wait.kind, status, outcome);
+    }
     // Hue has a wait of its own, which resumes the launch once the bridge is ready.
     if selected.is_empty() || state.outputs.hue_waits_to_join() {
         return Ok(None);
@@ -604,8 +709,9 @@ fn answer_boot_sink_wait<R: Runtime>(app: &AppHandle<R>) -> bool {
         return false;
     };
     let seen = state.outputs.latest_ticket.load(Ordering::SeqCst);
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
+    let of = app.clone();
+    later(app, async move {
+        let app = of;
         let state = app.state::<LightingRuntimeState>();
         // A request since the connect has had its say.
         if state.outputs.latest_ticket.load(Ordering::SeqCst) != seen {
@@ -687,8 +793,9 @@ pub(crate) fn output_connected<R: Runtime>(
     }
     let resumed = answer_boot_sink_wait(app);
     let output = output.clone();
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
+    let of = app.clone();
+    later(app, async move {
+        let app = of;
         let lost_colour = blocking(&app, move |app| {
             let state = app.state::<LightingRuntimeState>();
             let mut owner = state.lock_owner_recovered();
@@ -738,8 +845,9 @@ pub(crate) fn join_local_sink<R: Runtime>(app: &AppHandle<R>) {
     {
         return;
     }
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
+    let of = app.clone();
+    later(app, async move {
+        let app = of;
         let state = app.state::<LightingRuntimeState>();
         // The newest ticket, not a new one: a choice in flight is never
         // superseded by this, and one made after it supersedes it.

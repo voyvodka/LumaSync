@@ -2,14 +2,20 @@ import { renderHook, waitFor } from "@testing-library/react";
 import type { TFunction } from "i18next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { TrayLabels } from "@/shared/contracts/shell";
+import { i18next } from "@/features/i18n/i18n";
+import { shellStore } from "@/features/persistence/shellStore";
+import { suggestedScene, withoutScene, withSceneMovedTo } from "@/features/scenes/model/sceneLibrary";
+import { __resetScenesForTests, editScenes } from "@/features/scenes/state/scenesStore";
+import type { ShellState, TrayLabels, TrayScene } from "@/shared/contracts/shell";
 
 import { trayStatusLabel, useTrayIntegration } from "../useTrayIntegration";
 
 const updateTrayLabelsMock = vi.fn<(labels: TrayLabels) => Promise<void>>();
+const updateTrayScenesMock = vi.fn<(scenes: readonly TrayScene[]) => Promise<void>>();
 
 vi.mock("@/features/tray/trayApi", () => ({
   updateTrayLabels: (labels: TrayLabels) => updateTrayLabelsMock(labels),
+  updateTrayScenes: (scenes: readonly TrayScene[]) => updateTrayScenesMock(scenes),
 }));
 
 const keyT = ((key: string, options?: Record<string, unknown>) =>
@@ -24,6 +30,8 @@ describe("useTrayIntegration", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     updateTrayLabelsMock.mockResolvedValue(undefined);
+    updateTrayScenesMock.mockResolvedValue(undefined);
+    __resetScenesForTests();
   });
 
   // The line used to read a hardcoded, untranslated "● Idle" whatever ran.
@@ -53,11 +61,57 @@ describe("useTrayIntegration", () => {
     await waitFor(() => expect(updateTrayLabelsMock).toHaveBeenCalledTimes(1));
     const first = updateTrayLabelsMock.mock.calls[0][0];
     expect(first.lockedModes).toEqual(["ambilight", "solid"]);
-    expect(Object.keys(first)).toEqual(expect.arrayContaining(["lightsOff", "ambilight", "solidColor"]));
+    expect(Object.keys(first.texts)).toEqual(expect.arrayContaining(["turnOff", "turnOn", "ambilight", "solidColor"]));
 
     view.rerender({ status: { mode: "off", outputs: [] }, lockedModes: [] });
     await waitFor(() => expect(updateTrayLabelsMock).toHaveBeenCalledTimes(2));
     expect(updateTrayLabelsMock.mock.calls[1][0].lockedModes).toEqual([]);
+  });
+
+  const pushedNames = () => updateTrayScenesMock.mock.lastCall?.[0].map(({ id }) => id);
+
+  it("hands the tray every edit, new order and deletion of the scenes", async () => {
+    __resetScenesForTests([suggestedScene("movie", "a"), suggestedScene("ocean", "b")]);
+    const view = renderHook(() => useTrayIntegration({}));
+    expect(pushedNames()).toEqual(["a", "b"]);
+
+    void editScenes((scenes) => withSceneMovedTo(scenes, "b", 0)).catch(() => {});
+    expect(pushedNames()).toEqual(["b", "a"]);
+    void editScenes((scenes) => withoutScene(scenes, "a")).catch(() => {});
+    expect(pushedNames()).toEqual(["b"]);
+
+    view.unmount();
+    const pushes = updateTrayScenesMock.mock.calls.length;
+    __resetScenesForTests([suggestedScene("movie", "a")]);
+    expect(updateTrayScenesMock).toHaveBeenCalledTimes(pushes);
+  });
+
+  // The list a fresh install starts with stands in until the stored one is read: pushed, it would
+  // have taken the place of the scenes the tray had kept.
+  it("says nothing of the scenes before the stored ones are read", async () => {
+    let answer: (state: Partial<ShellState>) => void = () => {};
+    vi.spyOn(shellStore, "load").mockReturnValue(
+      new Promise((resolve) => {
+        answer = (state) => resolve(state as ShellState);
+      }),
+    );
+    renderHook(() => useTrayIntegration({}));
+    expect(updateTrayScenesMock).not.toHaveBeenCalled();
+
+    answer({ scenes: [suggestedScene("ocean", "own")] });
+    await waitFor(() => expect(pushedNames()).toEqual(["own"]));
+    expect(updateTrayScenesMock).toHaveBeenCalledOnce();
+  });
+
+  it("hands over the words and the names again in another language", async () => {
+    __resetScenesForTests([suggestedScene("movie", "a")]);
+    renderHook(() => useTrayIntegration({ status: { mode: "off", outputs: [] } }));
+    const [labels, scenes] = [updateTrayLabelsMock.mock.calls.length, updateTrayScenesMock.mock.calls.length];
+
+    i18next.emit("languageChanged", "tr");
+
+    expect(updateTrayLabelsMock).toHaveBeenCalledTimes(labels + 1);
+    expect(updateTrayScenesMock).toHaveBeenCalledTimes(scenes + 1);
   });
 
   it("logs a push the tray refused instead of leaving it unhandled", async () => {

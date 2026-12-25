@@ -4,8 +4,8 @@
  */
 
 import { markStartup } from "@/shared/lib/startupTiming";
-import { readStartHidden } from "./launchApi";
-import { focusCurrentWindow, showCurrentWindow, unminimizeCurrentWindow } from "./windowApi";
+import { readLaunchPlace } from "./launchApi";
+import { focusCurrentWindow, minimizeCurrentWindow, showCurrentWindow, unminimizeCurrentWindow } from "./windowApi";
 
 /** Set once per webview: a page reload keeps it, a new launch starts without it. */
 function launchMark(key: string) {
@@ -52,9 +52,23 @@ export function showAtLaunch(): Promise<void> {
 }
 
 async function show(): Promise<void> {
-  if (await readStartHidden()) {
+  const place = await readLaunchPlace();
+  if (place === "tray") {
     console.info("[LumaSync] [startup] launched with --tray; staying in the tray");
     shown.set();
+    return;
+  }
+  if (place === "minimized") {
+    console.info("[LumaSync] [startup] launched with --tray on a desktop without one; starting minimised");
+    // First, so an X window comes up minimised; and again, since a Wayland one can only be once it is up.
+    const minimise = () =>
+      minimizeCurrentWindow().catch((err: unknown) => {
+        console.warn("[LumaSync] [startup] the window was not minimised:", err);
+      });
+    await minimise();
+    await showCurrentWindow();
+    shown.set();
+    await minimise();
     return;
   }
   await showCurrentWindow();

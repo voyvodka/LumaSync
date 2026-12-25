@@ -122,6 +122,7 @@ windows-sys = { version = "0.101", features = [
   "Win32_System_SystemServices",
   "Win32_System_Threading",
   "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
   "Wdk_System_SystemServices",
 ] }
@@ -138,6 +139,8 @@ block2 = "0.6"
 xcap = "0.11.0"
 # In the tree through xcap. libxcb alone is linked, whatever the extensions.
 xcb = { version = "1.7.1", features = ["damage", "randr", "render", "shm", "xfixes"] }
+# In the tree through the single-instance and notification plugins. Asks the desktop for its tray.
+zbus = "5.9"
 
 [dev-dependencies]
 # MockRuntime for the IPC tests in `src/ipc_tests/`. Dev-only is load-bearing:

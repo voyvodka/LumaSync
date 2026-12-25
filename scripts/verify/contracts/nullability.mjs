@@ -199,7 +199,8 @@ const checkedPairs = nullabilityPairs.filter(
 // 92 → 94: `PreviewBar`, `LedPreviewBarPlace`.
 // 94 → 95: `PreviewLights`.
 // 95 → 99: `LightRow`, `LightHardware`, `LightsSnapshot`, `LightCommandResult`.
-const EXPECTED_NULLABILITY_PAIR_COUNT = 99;
+// 99 → 103: `CloseToTray`, `TrayTexts`, `KeptTrayMenu`, `TrayScene`.
+const EXPECTED_NULLABILITY_PAIR_COUNT = 103;
 check(
   nullabilityPairs.length === EXPECTED_NULLABILITY_PAIR_COUNT,
   `harvested exactly ${EXPECTED_NULLABILITY_PAIR_COUNT} Rust↔contract struct pairs`,

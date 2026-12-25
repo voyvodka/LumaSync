@@ -20,6 +20,7 @@ import {
   DEFAULT_SHELL_STATE,
   type ShellState,
 } from "@/shared/contracts/shell";
+import type { LaunchPlace } from "../../launchApi";
 import { createFakeShellStateBackend, type FakeShellStateBackend } from "@/test/fakeShellStateBackend";
 
 // ---------------------------------------------------------------------------
@@ -68,6 +69,7 @@ export const centerMock = vi.fn(() => Promise.resolve<void>(undefined));
 export const setMinSizeMock = vi.fn((_arg: unknown) => Promise.resolve<void>(undefined));
 export const showMock = vi.fn(() => Promise.resolve<void>(undefined));
 export const unminimizeMock = vi.fn(() => Promise.resolve<void>(undefined));
+export const minimizeMock = vi.fn(() => Promise.resolve<void>(undefined));
 export const setFocusMock = vi.fn(() => Promise.resolve<void>(undefined));
 export const isMaximizedMock = vi.fn(() => Promise.resolve(false));
 export const isMinimizedMock = vi.fn(() => Promise.resolve(false));
@@ -103,6 +105,7 @@ export const tauriWindowModule = {
     center: () => centerMock(),
     setMinSize: (arg: unknown) => setMinSizeMock(arg),
     show: () => showMock(),
+    minimize: () => minimizeMock(),
     unminimize: () => unminimizeMock(),
     setFocus: () => setFocusMock(),
     isMaximized: () => isMaximizedMock(),
@@ -145,9 +148,9 @@ export const tauriEventModule = {
   listen: vi.fn().mockReturnValue(Promise.resolve(() => {})),
 };
 
-export const readStartHiddenMock = vi.fn(() => Promise.resolve(false));
+export const readLaunchPlaceMock = vi.fn<() => Promise<LaunchPlace>>(() => Promise.resolve("window"));
 export const launchApiModule = {
-  readStartHidden: () => readStartHiddenMock(),
+  readLaunchPlace: () => readLaunchPlaceMock(),
 };
 
 // ---------------------------------------------------------------------------

@@ -18,12 +18,16 @@ single-instance plugin. The app names below are the English ones.
 
 Settings → General → "Close button" is on "Keep running".
 
-- [ ] The first close hides the window, the icon stays, and one system notification says that LumaSync is running in the tray.
+- [ ] The first close hides the window, the icon stays, and one system notification says where the icon is: at the end of
+      the taskbar, maybe behind ^ (Windows), in the menu bar (macOS), in the panel (Linux).
+- [ ] With the system's notifications blocked at that first close and allowed again, the next close says it.
 - [ ] Later closes show no notification.
 - [ ] A running mode goes on while the window is closed.
 - [ ] With "Close button" on "Quit", closing ends the app and the lights go out.
 - [ ] macOS: enter full screen, close, reopen from the tray, three times. No black screen stays behind, and it is the same
       window each time.
+- [ ] Linux without a tray (plain GNOME, no extension): closing minimises the window and says so, a start with `--tray`
+      comes up minimised, and with the extension on again closing hides it.
 
 ## 3. Size and place
 
@@ -35,15 +39,39 @@ Settings → General → "Close button" is on "Keep running".
 
 ## 4. The tray menu
 
+Do these with the window closed unless the line says otherwise.
+
 - [ ] A left click on the icon opens the window or brings it to the front, never a second one.
 - [ ] "Open LumaSync" does the same.
-- [ ] The line under it names the running mode and its outputs, or says that the lights are off.
-- [ ] Lights Off, Ambilight, Solid Colour and Effect start that mode with the window closed, and the running one is ticked.
-- [ ] A mode that cannot start says why in a system notification.
-- [ ] "Show LEDs on Screen" puts the LEDs and the bar on the screen, also with the window closed, and is checked for as long as they are there. Pressed again it takes them off, with a test picture playing too. With no display or no light set up it cannot be pressed.
-      When it cannot open, the app says so.
-- [ ] "Close Overlays" closes an open LED preview or LED Setup overlay.
-- [ ] The menu follows the app's language when it is changed.
+- [ ] The grey line under it names the running mode and its outputs, or says that the lights are off.
+- [ ] "Turn Lights Off" switches them off and then reads "Turn Lights On", which brings the last mode back.
+- [ ] With a mode on the strip alone, open the menu and unplug the strip while it stays open: no line changes in the
+      open menu, and "Turn Lights Off" still switches off. Opened again, it says "Turn Lights On".
+- [ ] While a Hue start hangs (bridge unplugged) the line says "Turn Lights Off" and ends it.
+- [ ] Ambilight, Solid Colour and Effect start that mode, and the running one is ticked. The brackets name the colour
+      and the effect it comes with, also after another one was chosen in the window.
+- [ ] A mode that cannot start says so in a system notification titled with its name ("Ambilight didn't start").
+- [ ] Scenes lists the compact window's scenes in its order, the running one ticked. Rename, move, add and delete one in
+      the window: the list follows.
+- [ ] A ready-made scene plays at the brightness the lights had. The night light plays at its own, and the next mode is
+      back at yours.
+- [ ] Brightness shows what the lights are at, and is grey while they are off. A step changes the lights and the slider in
+      an open window, and is still there after a restart.
+- [ ] A scene called "Film & TV" shows its "&".
+- [ ] "Show LEDs on Screen" puts the LEDs and the bar on the screen, also with the window closed, and is ticked for as
+      long as they are there. Pressed again it takes them off, with a test picture playing too. With no light set up it is
+      grey. When it cannot open, the app says so.
+- [ ] Started with `--tray`, "Show LEDs on Screen" works before the window was ever opened.
+- [ ] Started with `--tray` and the only light not there, a strip unplugged or a bridge without power: a mode or scene
+      chosen at once from the menu stays dark, and one notification says why when the wait is over, after half a minute
+      for the strip and about three for the bridge. Started the same way with nothing chosen, no notification comes.
+- [ ] With a test picture playing, over a mode and over lights that are off: the grey line and the icon say "Test
+      picture", no mode and no scene is ticked, and the on/off line says "Turn Lights Off". That line, a mode, a scene and a
+      brightness step each end the picture at once and do what they say; a step brings the mode back at that brightness.
+- [ ] "Close Stuck Windows" closes an open LED preview or LED Setup overlay.
+- [ ] Windows and macOS: resting on the icon says the mode and the brightness.
+- [ ] The menu follows the app's language when it is changed, names of ready-made scenes included.
+- [ ] Set to Turkish and started with `--tray`: the menu is Turkish the first time it is opened, however soon.
 - [ ] "Quit LumaSync" with a mode running: the strip goes dark, Hue lights go back to how they were, and the log ends in
       `cleanup complete, exiting`.
 

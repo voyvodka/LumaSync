@@ -5,11 +5,7 @@
 // matters (single-instance first). Shutdown triggers all converge on
 // `shutdown::begin` — see docs/architecture/ui-and-shell.md.
 
-use tauri::{
-    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, EventTarget, Manager, RunEvent, Runtime, State,
-};
+use tauri::{AppHandle, Emitter, EventTarget, Manager, RunEvent, Runtime};
 
 mod commands {
     pub mod ambilight_capture;
@@ -65,6 +61,7 @@ mod startup_timing;
 mod events;
 mod panic_log;
 mod shutdown;
+mod tray;
 
 // Evidence-gathering hooks for the CI platform bench; never in a release bin.
 #[cfg(debug_assertions)]
@@ -100,12 +97,9 @@ use commands::hue_onboarding::{
 };
 use commands::launch::{get_launch_context, launched_to_tray, AUTOSTART_TRAY_ARG};
 use commands::lighting_mode::outputs::{
-    apply_outputs, get_lighting_runtime, is_tray_choice, release_hue_output, rerun_tray_lighting,
-    restart_hue_output, run_tray_lighting, tray_mode_items, TrayLighting, TrayModeItem,
+    apply_outputs, get_lighting_runtime, release_hue_output, restart_hue_output,
 };
-use commands::lighting_mode::snapshot::{LightingPhase, LightingRuntimeSnapshot};
 use commands::lighting_mode::tuning::retune_lighting;
-use commands::lighting_mode::LightingModeKind;
 use commands::lighting_mode::{
     start_led_test_pattern, stop_led_test_pattern, LightingRuntimeState,
 };
@@ -146,6 +140,7 @@ use commands::wled_discovery::{
     test_wled_bridge,
 };
 use events::SHELL_CLOSE_TO_TRAY_EVENT;
+use tray::{update_tray_labels, update_tray_scenes};
 
 /// Label of the primary settings webview window. Defined in
 /// `tauri.conf.json` (`app.windows[].label = "main"`). Hot-path Rust→JS
@@ -153,183 +148,10 @@ use events::SHELL_CLOSE_TO_TRAY_EVENT;
 /// to avoid waking calibration-overlay webviews on every frame.
 pub const MAIN_WINDOW_LABEL: &str = "main";
 
-const TRAY_ICON_ID: &str = "main-tray";
-
-struct TrayState<R: Runtime> {
-    open_settings: MenuItem<R>,
-    status: MenuItem<R>,
-    /// In `TrayLighting::ALL` order.
-    modes: [CheckMenuItem<R>; 4],
-    show_led_preview: CheckMenuItem<R>,
-    close_overlays: MenuItem<R>,
-    quit: MenuItem<R>,
-    preview_view: std::sync::Mutex<TrayPreviewView>,
-    mode_view: std::sync::Mutex<TrayModeView>,
-}
-
-/// What the mode group was last drawn from. The checks follow the lighting
-/// snapshot, published from any thread; the locks come with the labels.
-#[derive(Default)]
-struct TrayModeView {
-    revision: u64,
-    running: LightingModeKind,
-    transitioning: bool,
-    locked: Vec<LightingModeKind>,
-    shown: Option<[TrayModeItem; 4]>,
-}
-
-/// What "Show LEDs on Screen" was last drawn from.
-struct TrayPreviewView {
-    on: bool,
-    /// There is a light to show; comes with the labels.
-    available: bool,
-}
-
-impl TrayPreviewView {
-    /// On, it can always be turned off, whatever became of the lights.
-    fn enabled(&self) -> bool {
-        self.on || self.available
-    }
-}
-
-impl<R: Runtime> TrayState<R> {
-    /// Redraws the item each time: a press checks it natively, before anything has opened.
-    fn update_preview(&self, app: &AppHandle<R>, change: impl FnOnce(&mut TrayPreviewView)) {
-        let mut view = self
-            .preview_view
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        change(&mut view);
-        let (on, enabled) = (view.on, view.enabled());
-        let item = self.show_led_preview.clone();
-        if let Err(error) = app.run_on_main_thread(move || {
-            if let Err(error) = item
-                .set_checked(on)
-                .and_then(|()| item.set_enabled(enabled))
-            {
-                log::warn!("[tray] the preview item was not redrawn: {error}");
-            }
-        }) {
-            log::warn!("[tray] the preview item was not redrawn: {error}");
-        }
-    }
-
-    /// Redraws the mode group when `change` moved it. Posted to the main thread
-    /// rather than waited on: a menu call from another thread blocks until the
-    /// main thread runs it, and a quit can hold the main thread while a
-    /// transaction still publishes. Posted under the view lock, so the draws
-    /// land in the order the views were taken.
-    fn update_modes(
-        &self,
-        app: &AppHandle<R>,
-        force: bool,
-        change: impl FnOnce(&mut TrayModeView) -> bool,
-    ) {
-        let mut view = self
-            .mode_view
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if !change(&mut view) {
-            return;
-        }
-        let items = tray_mode_items(view.running, view.transitioning, &view.locked);
-        if !force && view.shown == Some(items) {
-            return;
-        }
-        view.shown = Some(items);
-        let modes = self.modes.clone();
-        if let Err(error) = app.run_on_main_thread(move || {
-            for (menu_item, item) in modes.iter().zip(items) {
-                if let Err(error) = menu_item
-                    .set_checked(item.checked)
-                    .and_then(|()| menu_item.set_enabled(item.enabled))
-                {
-                    log::warn!("[tray] the {:?} item was not redrawn: {error}", item.item);
-                }
-            }
-        }) {
-            log::warn!("[tray] the mode group was not redrawn: {error}");
-        }
-    }
-}
-
-/// A click toggles a check item natively, before the choice has run, so the
-/// group is redrawn from what runs at once; the transaction's own publishes
-/// move the check.
-fn choose_tray_mode<R: Runtime>(app: &AppHandle<R>, item: TrayLighting) {
-    let mut choice = true;
-    if let Some(tray) = app.try_state::<TrayState<R>>() {
-        tray.update_modes(app, true, |view| {
-            choice = is_tray_choice(item, view.running, view.transitioning);
-            true
-        });
-    }
-    if choice {
-        run_tray_lighting(app, item);
-    } else {
-        rerun_tray_lighting(app, item);
-    }
-}
-
-/// Every snapshot publish lands here. A test app manages no tray.
-pub(crate) fn sync_tray_modes<R: Runtime>(app: &AppHandle<R>, snapshot: &LightingRuntimeSnapshot) {
-    let Some(tray) = app.try_state::<TrayState<R>>() else {
-        return;
-    };
-    tray.update_modes(app, false, |view| {
-        // Publishers emit outside the snapshot lock, so an older one can arrive last.
-        if snapshot.revision < view.revision {
-            return false;
-        }
-        view.revision = snapshot.revision;
-        view.running = snapshot.mode.kind;
-        view.transitioning = snapshot.phase != LightingPhase::Idle;
-        true
-    });
-}
-
-/// The preview session opened or ended. A test app manages no tray.
-pub(crate) fn sync_tray_preview<R: Runtime>(app: &AppHandle<R>, on: bool) {
-    if let Some(tray) = app.try_state::<TrayState<R>>() {
-        tray.update_preview(app, |view| view.on = on);
-    }
-}
-
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct TrayLabels {
-    open_settings: String,
-    /// The disabled line under "Open LumaSync": the running mode and outputs,
-    /// localized by the frontend, which is where the mode is known.
-    status: String,
-    lights_off: String,
-    ambilight: String,
-    solid_color: String,
-    /// Absent from a frontend older than the Effect mode, which pushes three labels.
-    #[serde(default = "default_effect_label")]
-    effect: String,
-    /// The modes the main window's own buttons have disabled right now.
-    locked_modes: Vec<LightingModeKind>,
-    show_led_preview: String,
-    /// A light is set up, so there is something to show on the screen.
-    #[serde(default = "a_light_is_set_up")]
-    preview_available: bool,
-    close_overlays: String,
-    quit: String,
-}
-
-fn a_light_is_set_up() -> bool {
-    true
-}
-
-fn default_effect_label() -> String {
-    "Effect".to_string()
-}
-
 // ---------------------------------------------------------------------------
 // Helper: show-and-focus the main settings window
 // ---------------------------------------------------------------------------
-fn show_and_focus_settings<R: Runtime>(app: &AppHandle<R>) {
+pub(crate) fn show_and_focus_settings<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = commands::window_visibility::show_page(&window);
@@ -388,8 +210,28 @@ fn register_runtime_health_emitter<R: Runtime>(app: &AppHandle<R>) {
     }));
 }
 
+/// The main window was closed and the app goes on.
 fn hide_to_tray<R: Runtime>(window: &tauri::Window<R>) {
-    if let Some(page) = window.get_webview_window(window.label()) {
+    if !cfg!(target_os = "linux") {
+        put_away(window, true);
+        return;
+    }
+    // Only Linux can be without a tray, and its desktop is asked off this thread.
+    let window = window.clone();
+    std::thread::spawn(move || {
+        let has_tray = tray::host::shows_icons();
+        let app = window.app_handle().clone();
+        if let Err(error) = app.run_on_main_thread(move || put_away(&window, has_tray)) {
+            log::warn!("[shell] the closed window was not put away: {error}");
+        }
+    });
+}
+
+/// Hides the window behind its tray icon, or minimises it where there is none to bring it back.
+fn put_away<R: Runtime>(window: &tauri::Window<R>, has_tray: bool) {
+    if !has_tray {
+        let _ = window.minimize();
+    } else if let Some(page) = window.get_webview_window(window.label()) {
         let _ = commands::window_visibility::hide_page(&page);
     }
     commands::window_visibility::refresh(window.app_handle());
@@ -401,145 +243,41 @@ fn hide_to_tray<R: Runtime>(window: &tauri::Window<R>) {
     let _ = window.emit_to(
         EventTarget::webview_window(MAIN_WINDOW_LABEL),
         SHELL_CLOSE_TO_TRAY_EVENT,
-        (),
+        CloseToTray {
+            to: if has_tray {
+                ClosedTo::THIS_SYSTEM
+            } else {
+                ClosedTo::Minimized
+            },
+        },
     );
 }
 
-#[tauri::command]
-fn update_tray_labels(
-    app: AppHandle<tauri::Wry>,
-    tray_state: State<'_, TrayState<tauri::Wry>>,
-    labels: TrayLabels,
-) -> Result<(), String> {
-    apply_tray_labels(&tray_state, &labels)?;
-    tray_state.update_modes(&app, false, |view| {
-        view.locked.clone_from(&labels.locked_modes);
-        true
-    });
-    tray_state.update_preview(&app, |view| view.available = labels.preview_available);
-    Ok(())
+/// `CLOSED_TO` in `src/shared/contracts/shell.ts`: where the closed window is found again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ClosedTo {
+    Taskbar,
+    MenuBar,
+    Panel,
+    Minimized,
 }
 
-fn apply_tray_labels<R: Runtime>(
-    tray_state: &TrayState<R>,
-    labels: &TrayLabels,
-) -> Result<(), String> {
-    tray_state
-        .open_settings
-        .set_text(&labels.open_settings)
-        .map_err(|e| e.to_string())?;
-    tray_state
-        .status
-        .set_text(&labels.status)
-        .map_err(|e| e.to_string())?;
-    let mode_labels = [
-        &labels.lights_off,
-        &labels.ambilight,
-        &labels.solid_color,
-        &labels.effect,
-    ];
-    for (item, label) in tray_state.modes.iter().zip(mode_labels) {
-        item.set_text(label).map_err(|e| e.to_string())?;
-    }
-    tray_state
-        .show_led_preview
-        .set_text(&labels.show_led_preview)
-        .map_err(|e| e.to_string())?;
-    tray_state
-        .close_overlays
-        .set_text(&labels.close_overlays)
-        .map_err(|e| e.to_string())?;
-    tray_state
-        .quit
-        .set_text(&labels.quit)
-        .map_err(|e| e.to_string())?;
-    Ok(())
+impl ClosedTo {
+    const THIS_SYSTEM: Self = if cfg!(target_os = "windows") {
+        Self::Taskbar
+    } else if cfg!(target_os = "macos") {
+        Self::MenuBar
+    } else {
+        Self::Panel
+    };
 }
 
-// ---------------------------------------------------------------------------
-// Build tray menu
-// ---------------------------------------------------------------------------
-fn build_tray_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<(Menu<R>, TrayState<R>)> {
-    let open = MenuItem::with_id(app, "open-settings", "Open LumaSync", true, None::<&str>)?;
-    let separator1 = PredefinedMenuItem::separator(app)?;
-    // Neutral until the frontend pushes the real, localized line.
-    let status = MenuItem::with_id(app, "status-indicator", "LumaSync", false, None::<&str>)?;
-    let separator2 = PredefinedMenuItem::separator(app)?;
-    // Nothing runs before the launch restore; the first snapshot redraws it.
-    let initial = tray_mode_items(LightingModeKind::Off, false, &[]);
-    let check = |item: TrayModeItem, label: &str| {
-        CheckMenuItem::with_id(
-            app,
-            item.item.menu_id(),
-            label,
-            item.enabled,
-            item.checked,
-            None::<&str>,
-        )
-    };
-    let modes = [
-        check(initial[0], "Lights Off")?,
-        check(initial[1], "Ambilight")?,
-        check(initial[2], "Solid Color")?,
-        check(initial[3], "Effect")?,
-    ];
-    let separator_modes = PredefinedMenuItem::separator(app)?;
-    // Every launch starts with it off.
-    let show_led_preview = CheckMenuItem::with_id(
-        app,
-        "tray-show-led-preview",
-        "Show LEDs on Screen",
-        true,
-        false,
-        None::<&str>,
-    )?;
-    let close_overlays = MenuItem::with_id(
-        app,
-        "tray-close-overlays",
-        "Close Overlays",
-        true,
-        None::<&str>,
-    )?;
-    let separator3 = PredefinedMenuItem::separator(app)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit LumaSync", true, None::<&str>)?;
-
-    let menu = Menu::with_items(
-        app,
-        &[
-            &open,
-            &separator1,
-            &status,
-            &separator2,
-            &modes[0],
-            &modes[1],
-            &modes[2],
-            &modes[3],
-            &separator_modes,
-            &show_led_preview,
-            &close_overlays,
-            &separator3,
-            &quit,
-        ],
-    )?;
-
-    let tray_state = TrayState {
-        open_settings: open,
-        status,
-        modes,
-        show_led_preview,
-        close_overlays,
-        quit,
-        preview_view: std::sync::Mutex::new(TrayPreviewView {
-            on: false,
-            available: true,
-        }),
-        mode_view: std::sync::Mutex::new(TrayModeView {
-            shown: Some(initial),
-            ..TrayModeView::default()
-        }),
-    };
-
-    Ok((menu, tray_state))
+/// The payload of `SHELL_CLOSE_TO_TRAY_EVENT`.
+#[derive(Clone, Copy, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloseToTray {
+    to: ClosedTo,
 }
 
 /// Wraps `generate_context!` in a function because the macro embeds
@@ -759,10 +497,6 @@ pub fn run() {
 
             autostart::follow_this_program(app.handle());
 
-            // Build tray menu
-            let (menu, tray_state) = build_tray_menu(app.handle())?;
-            let app_handle = app.handle().clone();
-
             // On non-macOS platforms, disable native window decorations so the
             // custom React <TitleBar /> can render icon+name+window controls
             // consistently. macOS keeps native traffic lights via the
@@ -793,7 +527,6 @@ pub fn run() {
                 }
             }
 
-            app.manage(tray_state);
             // Before whatever says that a light changed.
             app.manage(LightsState::default());
             app.manage(LocalOutputRegistry::default());
@@ -844,77 +577,7 @@ pub fn run() {
             #[cfg(all(debug_assertions, target_os = "windows"))]
             smoke_bench::spawn_routes_probe();
 
-            // Build tray icon.
-            //
-            // macOS sizing, spacing & silhouette: NSStatusItem expects a
-            // ~22pt template image. The default window icon is the
-            // bundle's full-colour rounded-square (opaque dark background
-            // + yellow slash); under template-image masking only its
-            // alpha channel matters, so it would render as a solid white
-            // square in the menu bar. We instead embed a dedicated
-            // pre-built monochrome silhouette of the slash glyph at 44x44
-            // (Retina-friendly; AppKit downscales to 22pt on non-Retina)
-            // and hand it over with `icon_templated` so AppKit treats the
-            // alpha as a mask and auto-tints for light/dark menu bar.
-            //
-            // The asset is `include_bytes!`'d at compile time so the
-            // tray works whether or not the running binary can resolve
-            // its bundle resources directory at runtime.
-            //
-            // Linux & Windows are intentionally untouched: both expect a
-            // full-colour tray icon and the template flag is macOS-only.
-            let tray_builder = {
-                let base = TrayIconBuilder::with_id(TRAY_ICON_ID)
-                    .icon(app.default_window_icon().unwrap().clone())
-                    .menu(&menu)
-                    .tooltip("LumaSync");
-
-                #[cfg(target_os = "macos")]
-                {
-                    // Pre-decoded RGBA bytes for `tray-icon@2x.png` (44x44).
-                    // The companion PNG lives at `icons/tray-icon@2x.png`; the
-                    // raw RGBA copy is generated from it via:
-                    //   magick tray-icon@2x.png -depth 8 RGBA:tray-icon@2x.rgba
-                    // We embed the raw form so we can hand it directly to
-                    // `Image::new` without dragging in a PNG decoder at runtime.
-                    const TRAY_ICON_RGBA: &[u8] = include_bytes!("../icons/tray-icon@2x.rgba");
-                    const TRAY_ICON_DIM: u32 = 44;
-                    base.icon_templated(tauri::image::Image::new(
-                        TRAY_ICON_RGBA,
-                        TRAY_ICON_DIM,
-                        TRAY_ICON_DIM,
-                    ))
-                }
-
-                #[cfg(not(target_os = "macos"))]
-                base
-            };
-            tray_builder
-                // Left-click on tray icon → open/focus settings
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        show_and_focus_settings(tray.app_handle());
-                    }
-                })
-                // Menu item actions
-                .on_menu_event(move |app, event| match event.id.as_ref() {
-                    "open-settings" => show_and_focus_settings(app),
-                    id if TrayLighting::from_menu_id(id).is_some() => {
-                        if let Some(item) = TrayLighting::from_menu_id(id) {
-                            choose_tray_mode(app, item);
-                        }
-                    }
-                    "tray-show-led-preview" => commands::preview::toggle_from_tray(app),
-                    "tray-close-overlays" => close_all_overlays(app),
-                    "quit" => shutdown::begin(app, shutdown::ShutdownTrigger::TrayQuit, false),
-                    _ => {}
-                })
-                .build(&app_handle)?;
+            tray::install(app.handle())?;
 
             // Dev-only: catch SIGINT (Ctrl+C in the terminal that ran
             // `bun run tauri dev`) and run the same orderly shutdown path
@@ -953,10 +616,12 @@ pub fn run() {
         // process dies via the .run() callback's RunEvent::Exit branch; the
         // coordinator takes whichever trigger arrives first.
         .on_page_load(|webview, payload| {
-            if webview.label() == MAIN_WINDOW_LABEL
-                && payload.event() == tauri::webview::PageLoadEvent::Finished
-            {
-                startup_timing::mark_page_loaded();
+            if webview.label() != MAIN_WINDOW_LABEL {
+                return;
+            }
+            match payload.event() {
+                tauri::webview::PageLoadEvent::Started => tray::page_leaves(webview.app_handle()),
+                tauri::webview::PageLoadEvent::Finished => startup_timing::mark_page_loaded(),
             }
         })
         .on_window_event(|window, event| {
@@ -1015,6 +680,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             update_tray_labels,
+            update_tray_scenes,
             list_serial_ports,
             connect_serial_port,
             run_serial_health_check,

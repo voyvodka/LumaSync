@@ -6,8 +6,54 @@ framework default, and several things that look like oversights are the decision
 ## Decisions
 
 **Tray-first.** The window is a place you visit, not where the app lives. Closing it hides to the
-tray rather than quitting; day-to-day operation is switching mode and scene from the tray menu.
-A change that assumes the window is always open is working against this.
+tray rather than quitting; day-to-day operation is switching mode, scene and brightness from the tray
+menu. A change that assumes the window is always open is working against this.
+
+**The tray menu is Rust's** (`src-tauri/src/tray/`). It has to be right with the window hidden, before the
+page has loaded, after a reload and while the page is dead, so Rust writes its lines itself, from what it
+knows: the lighting snapshot, the retune store (`tray_looks`), and the two settings it follows as they are
+saved (`note_saved`: `lastLitKind`, `lightingIntensityPreset`). `menu.rs` turns those facts into lines and is
+plain data, `items.rs` holds the native items, `texts.rs` the words.
+
+- *The page hands over what only it knows*: the words (`update_tray_labels`, with `{{…}}` left in for Rust
+  to fill), the grey status line, the modes its own buttons have disabled, whether there is a light to show on
+  the screen, and the scenes, ready to play (`update_tray_scenes`). The languages stay the frontend's: Rust has no list of its own but
+  `trayTextsFallback.json`, for the first start of all, which a test holds to the English catalogue.
+- *The last words and scenes are kept* in `ShellState.trayMenu`, so a login start, which shows no window,
+  speaks the user's language and has their scenes at once. Written only when they change.
+- *A page that reloads takes its disabled modes with it* (`page_leaves`); until the next one speaks, the
+  transaction's gates answer. The scenes are pushed only once the stored list is read, or the seeded one
+  standing in for it would take the place of the kept one.
+- *One line turns the lights off or on, and does what stood there when the menu opened.* It says "off" as
+  soon as something runs or is starting, since Off is what ends a start that waits on the bridge; "on"
+  brings back `lastLitKind`, as Lights' power button does. The state can turn while the menu is open, so a
+  menu that is open is not redrawn, and a press is read against the menu as it opened (`Desk::pressed`), the
+  scenes in it too: they are pressed by their place and looked up by id. The system says when it opens and
+  closes: Windows sends `WM_ENTERMENULOOP` and `WM_EXITMENULOOP` to the icon's hidden window (`open.rs`),
+  macOS posts `NSMenuDidBeginTracking` and its end. Linux says nothing: the desktop draws the menu from what
+  it is sent and follows each change at once, so there a press does what was drawn last.
+- *Only a line that reads differently is touched* (`changes`), and nothing is polled: every publish and every
+  save comes by. A press ticks and unticks its own line natively whatever comes of it, so it puts every tick
+  back.
+- *`muda` belongs to the main thread.* A menu call from another thread blocks until the main thread runs it,
+  and a quit can hold that thread while a transaction still publishes. So a change is noted under a lock and
+  the draw is posted, never waited on; a draw takes the newest facts, so their order does not matter.
+- *A name cannot break its line* (`menu_line`): `&` would underline the next letter and is doubled, a tab
+  would start the shortcut column, and a line break or a change of writing direction runs into the
+  neighbours. A name is cut at 40 letters.
+- *The brackets say what a press brings*: Solid's colour by the name a scene of it would have, the effect by
+  its own. The name of a colour and which scene is the running one are worked out in both languages, and a
+  parity file holds each pair together (`colourName.parity.json`, `activeScene.parity.json`).
+- *The icon says the mode and the brightness on hover*, on Windows and macOS.
+- *"Show LEDs on Screen" is ticked by the preview session* (`follow_preview`, from `emit_session`), and a press
+  turns the preview off or on in Rust, by what its tick said. It is grey without a light, which the saved
+  settings answer until the page does, and never while it is on. The session hands its state over with its own
+  lock free, the desk's lock is held only while a fact is written, and a press lets go of it before it acts.
+- *A test picture is said as what it is, and no mode is ticked*, as in the windows: the lights show the picture
+  and not the mode under it. The status line and the tooltip read "Test picture", over Off too, where "lights
+  off" would be false, and the on/off line says "off", which ends it. While it is still on its way the mode
+  under it runs and is said, but "off" is offered already. The brightness line keeps the mode's value, which is
+  what a step changes.
 
 **Two window modes with their own sizes.** `UI_MODE_SIZES` and `UI_MODE_MIN_SIZES` in
 `src/shared/contracts/shell.ts`: full 900×620 (minimum 800×560), compact 320×480 (minimum
@@ -607,6 +653,18 @@ tools switch it off with a line inside (`Hidden=true`, `X-GNOME-Autostart-enable
 is left alone. On macOS a Dock-icon click (`RunEvent::Reopen`) shows and focuses the main window, like the
 tray's Open LumaSync.
 
+**A Linux desktop without a tray gets a minimised window, not a hidden one.** A plain GNOME shows no tray
+icons: a closed window was gone, with the lights on and no way back that the user could see. The desktop is
+asked (`tray/host.rs`) at each close and at a login launch, never in between: whether a status notifier host
+is registered on the session bus, then, outside Wayland, whether the X server has a system tray, which the
+icon falls back to. With neither, or no answer within a second, closing minimises, and `--tray` comes up
+minimised (`LaunchContext.startMinimized`). The questions wait for another process, so they are asked off the
+main thread. A second start brings the window back there as everywhere.
+
+**The first close says where the icon is**, by system (`CloseToTray.to`), and is marked as said
+(`trayHintShown`) only once the system has shown it. It was marked before it was sent, so a notification that
+was refused was never tried again.
+
 **A hard exit bypasses Tauri's plugin `destroy()`, which leaks the single-instance socket.** Every
 shutdown path here ends in `std::process::exit`, including the watchdog's forced one, so the
 single-instance plugin's `/tmp/com_lumasync_app_si.sock` is never cleaned up by the plugin itself.
@@ -904,7 +962,7 @@ inside another branch's binary that way.
 
 | Window | App commands |
 |---|---|
-| `main` | 64 of the 72: the 63 its `*Api.ts` bridges reach, and `simulate_hue_fault` for the dev mock's panel, which passes it through to Rust from this window. Not the bar's five or the twin's one below, and not the two in the last row |
+| `main` | 65 of the 73: the 64 its `*Api.ts` bridges reach, and `simulate_hue_fault` for the dev mock's panel, which passes it through to Rust from this window. Not the bar's five or the twin's one below, and not the two in the last row |
 | `led-control-popup-*` (the bar) | `get_shell_state` (the language at boot); `get_preview_session` (`usePreviewSession`), `close_preview` (× and Escape); `fit_preview_bar` (how large it drew itself) and `expand_preview_bar` (a press on the small one); `start_preview_scene`, `stop_preview_scene`, `set_preview_scene_brightness` and `set_preview_scene_black_borders` (its tiles and the row a picture has); `open_log_dir` (`GlobalErrorBoundary`'s "Show logs"); `start_window_drag` (its press on macOS). No settings write: it saves nothing |
 | `led-twin-overlay-*` | `get_shell_state` (the language at boot); `subscribe_twin_frames` (its layout and frames, `useTwinFeed`) |
 | `led-preview-scene-*` | `get_shell_state` (the language at boot); `get_preview_session` (the scene the session names, `usePreviewSession`); `stop_preview_scene` (a press on it, `sceneWayOut.ts`) |
@@ -969,9 +1027,9 @@ agree.
 - **On macOS only the preview's windows show over another app's fullscreen Space, and that takes three things.** `elevate_overlay_window` (`macos_window.rs`, called from `preview/windows.rs`) gives them `CanJoinAllSpaces | FullScreenAuxiliary` and `NSStatusWindowLevel`, because the preview is used against a fullscreen game or video. AppKit lets a `FullScreenAuxiliary` window into *another* app's fullscreen Space only when the private `_allowedInOtherAppsFullScreenSpaceWithCollectionBehavior:` says yes, and NSWindow says yes only for a non-activating `NSPanel`: a preview opened on the desktop stayed there when the user moved to a fullscreen app, whatever the activation policy, and neither `orderOut` nor a fresh `orderFrontRegardless` moved it. tao's `TaoWindow` answers that query itself — yes for a window `elevate_overlay_window` marked (an associated object), NSWindow's own answer for every other. Turning the windows into panels with `object_setClass` did the same but cannot stay: AppKit registers a key-value observer on every window (`_windowLayerContext`) and removes it in `-[NSWindow dealloc]`, and removed under a class other than the one it was added under it throws `NSRangeException` and aborts the app, measured in a bare AppKit harness. The selector is private; on a macOS without it a warning is logged and the windows stay on the Space they were shown on. That alone was not enough, found in the real window: (1) a window takes its Space when it is first shown, so both are built hidden and shown once elevated; (2) a regular Dock app's windows are not put over another app's fullscreen Space, and activating it pulls the user to its main window's Space, so the app runs as an accessory (`ActivationPolicy::Accessory`, no Dock icon) while a session is open. The main window used to be hidden for that time, so that no activation of ours led to its Space; it stays now, and a press on the bar over a full-screen film may do that again: not tried. Turning an *active* app into an accessory deactivates it, though, and macOS hands focus to the next app in line — a fullscreen one pulled the user to its Space the moment the preview opened from inside the app. So a session opened from inside the app stays a Dock app until the user goes to another app (`NSWorkspaceDidActivateApplicationNotification`, `watch_front_app`): the switch is made then, while the app is not active, and the preview windows are ordered onto that Space; (3) on close the app the user went to last — the one in front at open, or one they moved to since, on this Space or another — gets focus back before the app turns regular again, unless the user is in the main window by then. Handing focus to the app in front at open instead pulled a user who had moved Spaces back to it. The calibration overlay (`overlay_window.rs`) is only `always_on_top`, which does not reach a fullscreen Space. A new overlay that has to show over fullscreen content needs the same treatment.
 - **A command that builds a window is async and hands the build to the main thread.** On Windows a webview built from a sync command never finished (Tauri documents the deadlock on `WebviewWindowBuilder::build`): the LED preview's twin stayed a black 800×600 window with no controls, nothing logged, and the app had to be killed. `open_preview` and `open_display_overlay` are async and run their whole open through `main_thread::on_main` (`run_on_main_thread`, awaited), the path `start_preview_scene` already took. Moving the open to a worker thread instead also fixed the hang but broke ordering: the twin could ask for frames before the session recorded it and stay blank, and a close could overtake the open and leave an overlay nobody recorded. Once it runs, each open is still one main-thread step that no close lands inside, the nested pump below being the one way in; a close sent before the open reached the main thread runs first, so the calibration page waits for an open in flight before it closes (`closeActiveDisplay`).
 - **On Windows an overlay is placed in the display's physical pixels**, because a logical position is converted with the scale of the monitor the window is still on. The build and the reuse path share `place_on_display`.
-- **The `OverlayState` lock must not span `build()`.** `open_display_overlay` reads the previous label and computes the next one under the lock, releases it, does the window work, then re-locks to commit — hence the split between `run_overlay_open_transition` (sequencing, pure) and `apply_overlay_open_transition` (bookkeeping, pure). Holding the guard across `WebviewWindowBuilder::build()` deadlocks the main thread on Windows: wry/webview2-com runs a nested message pump inside `build()` (`wait_with_pump`), which dispatches queued tray-menu and IPC messages re-entrantly, and `std::sync::Mutex` is not reentrant. The tray's Close Overlays rescue cannot recover from that, because it needs the same main thread.
+- **The `OverlayState` lock must not span `build()`.** `open_display_overlay` reads the previous label and computes the next one under the lock, releases it, does the window work, then re-locks to commit — hence the split between `run_overlay_open_transition` (sequencing, pure) and `apply_overlay_open_transition` (bookkeeping, pure). Holding the guard across `WebviewWindowBuilder::build()` deadlocks the main thread on Windows: wry/webview2-com runs a nested message pump inside `build()` (`wait_with_pump`), which dispatches queued tray-menu and IPC messages re-entrantly, and `std::sync::Mutex` is not reentrant. The tray's Close Stuck Windows rescue cannot recover from that, because it needs the same main thread.
 - **Windows overlay behaviour is unverifiable anywhere but Windows.** Nothing in CI or on the other two platforms enters these code paths, and the Rust cross-check dies in `aws-lc-sys` on macOS, so the first compile of a change here is the `windows-latest` CI job. The bench recipe, in order: **T0** — an external HWND probe over the overlay's tree, dumping the ex-style in hex plus `GetLayeredWindowAttributes` for the top-level and every child, and `WindowFromPoint` over the overlay area. **T2** — three runs with `LUMASYNC_WIN_OVERLAY_SWEEP` set to `off`, `transparent`, `transparent+layered`, comparing whether the overlay paints and whether clicks reach the desktop underneath. **T3** — the calibration overlay against the LED preview's twin; both leave the shell on screen. **T4** — while wedged, does the tray menu open at all? If it does not, the main thread is blocked and the fault is the lock, not input routing. T0 and T2 no longer need a human: the `windows-latest` CI job runs them and gates on the result, keeping the `overlay-smoke-windows` artefact — see [`build-and-release.md`](build-and-release.md#the-windows-overlay-probe).
-- **The tray's Close Overlays item is a backend-only rescue, and that is the point.** The overlays are `closable(false)`, `skip_taskbar(true)` and undecorated, so one that captures input rather than passing it through leaves no title bar, no taskbar button, and nothing clickable underneath. Every other tray item emits an event and lets the frontend act; `close_all_overlays` instead ends the preview session and closes the calibration overlay from Rust, then shows the main window unconditionally — not leaving it to `end_session`, which by design brings it back only when the session is what hid it. Depending on a round trip through the webview is exactly the assumption a wedge invalidates.
+- **The tray's Close Stuck Windows is a backend-only rescue, and that is the point.** The overlays are `closable(false)`, `skip_taskbar(true)` and undecorated, so one that captures input rather than passing it through leaves no title bar, no taskbar button, and nothing clickable underneath. `close_all_overlays` ends the preview session and closes the calibration overlay from Rust, then shows the main window. It is a line of its own beside the tick of "Show LEDs on Screen", which turns the preview off as well: the tick follows the session, and the rescue is for a window the session no longer knows. It is named for those: as "close" beside that tick it read as the other half of it. Depending on a round trip through the webview is exactly the assumption a wedge invalidates.
 - **Only a user-driven resize records the window size, and it records the *inner* rect.** `persistWindowState` saved nothing but the centre, and `lastFullSize` was written in exactly one place — `resizeToMode`, when *leaving* full. So dragging the window edge was never persisted: a reload restored the size from the last compact↔full toggle and the window snapped back. The debounced `onResized` path now captures it, but `resizeToMode` passes `captureSize: false`, because at boot it runs while the window is still at its created compact size and capturing there wrote 320×452 over the size it was in the middle of restoring — the existing "re-entering full does not overwrite the remembered full size" case catches exactly that, and did. The stored value is logical **inner** px to match what `resizeToMode` reads back; persisting the outer rect would restore a window one title bar taller each cycle. Compact is deliberately not recorded — it is a fixed tray popup, and `UI_MODE_SIZES.compact` stays its size.
 - **A minimized window records nothing, and a centre recorded from one is no saved place.** Windows reports a minimized window's frame as 160×28 at (-32000, -32000), and the debounced `onMoved` persist wrote it. A launch after a shutdown, crash or update that found the window minimized clamped that centre into the corner of the nearest screen and grew `lastFullSize` (144×19) to the full floor. `persistWindowState` now skips a minimized window as it skips a zoomed one, and older state heals itself: `restoreWindowState` reads a centre past -30000 on both axes as no saved centre, and `resizeToMode` ignores a remembered full size below the compact floor and uses the first-run size instead.
 - **Compact cannot be zoomed, and leaving a zoomed full window unzooms it first.** Zoomed, compact's fixed 320 px layout stretched across the screen, and its title bar had no room for three window controls — the close button was clipped. `applyModeLimits` sets the window maximizable only in full, which on Windows and macOS also stops the drag region's double-click (Tauri checks the same flag); tao ignores the flag on Linux and answers it with true, so the title bar stops a compact double-click before Tauri's script sees it. The Windows/Linux title bar draws no zoom button in compact. `resizeToMode` reads the rect it leaves full from, so a zoomed window gave it the screen's size; that became `lastFullSize` and came back as an ordinary window over the screen's edge. It unzooms before the read, only on leaving full, so an Interface size change in a zoomed window stays zoomed, and waits until the window reports the unzoom, since GTK's goes through the window manager. macOS is left zoomed: AppKit runs the unzoom as an animation that ends long after `unmaximize` returns, its zoom is only a frame the mode resize replaces, and the size remembered before the zoom stays.

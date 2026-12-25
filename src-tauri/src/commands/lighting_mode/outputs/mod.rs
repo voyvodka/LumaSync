@@ -27,12 +27,15 @@ use super::snapshot::{
 };
 use super::strip_set::strips_from;
 use super::transition::{
-    apply_config_blocking, code_of, drives_strips_of, end_lighting_blocking, worker_start_failed,
+    apply_config_blocking, code_of, drives_strips_of, end_lighting_blocking, no_device_status,
+    worker_start_failed,
 };
-use super::tuning::{accepting_for_running, LightingTuning, ScenePlay, StoredTuning};
+use super::tuning::{
+    accepting_for_running, retune_lighting, LightingTuning, ScenePlay, StoredTuning,
+};
 use super::{
-    AmbilightPayload, LightingModeCommandResult, LightingModeConfig, LightingModeKind,
-    LightingRuntimeState,
+    AmbilightPayload, EffectPayload, LightingModeCommandResult, LightingModeConfig,
+    LightingModeKind, LightingRuntimeState, SolidColorPayload,
 };
 use crate::commands::ambilight_capture::supervised::StartedBy;
 use crate::commands::hue::commands::GiveUp;
@@ -40,18 +43,23 @@ use crate::commands::hue::health::{self, BOOT_RESUME_PROBE_WINDOW};
 use crate::commands::hue::hue_config::{hue_start_request, room_sampling_from_state};
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::{HueRuntimeTriggerSource, StartHueStreamRequest};
+use crate::commands::hue_intensity::LightingSmoothingPreset;
 use crate::commands::hue_onboarding::ACTIVE_STREAMER_REASON;
 use crate::commands::local_outputs::{LocalOutputRegistry, NotStarted, UsbOutputPlan};
 use crate::commands::shell_state::{self, PersistedShellState, SavedSceneLevel, SCENE_LEVEL_KEY};
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_discovery::{power_off_wled, WledPowerOffError};
 use crate::commands::wled_sink::WledSinkConfig;
-use crate::models::led_strips::{OTHER_STRIPS_CHANGED, PRIMARY_HARDWARE_CHANGED};
+use crate::models::led_strips::{
+    strips_to_bring_back, OTHER_STRIPS_CHANGED, PRIMARY_HARDWARE_CHANGED,
+};
 
 mod away_tray;
 mod boot;
 mod bridge_wait;
 mod gone_output;
+#[cfg(test)]
+mod launch_tests;
 mod lease;
 #[cfg(test)]
 mod park_tests;
@@ -189,12 +197,15 @@ pub struct ApplyOutputsOutcome {
 /// A choice's answer as the snapshot carries it, so a surface that did not
 /// make the choice — the main window for the tray and the popup — can say
 /// what happened. Choices publish one, and two endings nobody waits for any more: a launch without a
-/// picture and a return whose strip never started. A superseded choice publishes none.
+/// picture and a return whose strip never started. A superseded choice publishes none. One left to a
+/// wait of the launch publishes where the last wait ends without light, after its own turn.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LightingOutcome {
     pub request_id: u64,
     pub origin: LightingOrigin,
+    /// The mode that was asked for; the snapshot's own is what runs.
+    pub kind: LightingModeKind,
     pub status: CommandStatus,
     pub outcome: ApplyOutputsOutcome,
 }
@@ -206,6 +217,15 @@ pub struct ApplyOutputsResult {
     pub request_id: u64,
     pub snapshot: LightingRuntimeSnapshot,
     pub outcome: ApplyOutputsOutcome,
+}
+
+/// `reason` is the code of the gate that refused the choice.
+fn refused_status(reason: String) -> CommandStatus {
+    outputs_status(
+        "OUTPUTS_REFUSED",
+        "The lighting change was refused; what was running still runs.",
+        Some(reason),
+    )
 }
 
 /// Sole constructor for the transaction's status, so the contract verifier
@@ -250,6 +270,9 @@ pub(crate) struct LightingIntent {
     /// edge: a choice superseded by an unplug is saved by whichever
     /// transaction runs it.
     persist_mode: bool,
+    /// Who made the choice of `kind` that nobody has answered yet: the launch that carries it on
+    /// answers for it, or the last of the waits it is left to. `None` for a launch's own light.
+    chosen_from: Option<LightingOrigin>,
     /// The user pressed Off, or went away, and nothing has run it yet. Level, as `persist_mode` is:
     /// whichever transaction ends the mode switches the lights off rather than letting them go back.
     switch_off: bool,
@@ -258,6 +281,8 @@ pub(crate) struct LightingIntent {
     launching: bool,
     /// The ticket of the request that last said what should run.
     mode_ticket: u64,
+    /// The same of the last one somebody made: a launch restore says it for nobody.
+    chosen_ticket: u64,
     /// What the user has on and left `targets` only because it went away or would not start. The next
     /// strip to connect puts `usb` back; Hue waits to be turned on again. Never an output the user
     /// turned off.
@@ -299,6 +324,12 @@ impl LightingIntent {
     fn bring(&mut self, target: OutputTarget) {
         self.missing.remove(&target);
         self.targets.insert(target);
+    }
+
+    /// A launch asks every output the user has on, whatever this session went on without.
+    fn bring_all(&mut self) {
+        let missing = std::mem::take(&mut self.missing);
+        self.targets.extend(missing);
     }
 
     /// The user let go of `target`.
@@ -368,6 +399,12 @@ struct Arrival {
     to_save: Option<OutputTargets>,
     /// It names the mode that runs, and no other choice is on its way.
     runs_already: bool,
+    /// It is a launch restore, and carries on the choice that was still on its way.
+    carries_choice: bool,
+    /// It is a launch restore, and this session has a light already, newer than the saved one.
+    goes_on: bool,
+    /// It is the session's first launch restore: the page is there from here on.
+    first_launch: bool,
 }
 
 /// Who opened the Hue stream, which decides who may stop it.
@@ -447,6 +484,8 @@ impl Lease {
 enum BootRetryPlan {
     Resume {
         kind: LightingModeKind,
+        /// Why the start that is waited for was refused.
+        left_out: HueLeftOutReason,
         since: u64,
     },
     Rejoin {
@@ -464,10 +503,23 @@ impl BootRetryPlan {
     }
 }
 
+/// What a wait of the launch that brought no light up owes the choice left to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LeftChoice {
+    /// Nobody chose, someone has chosen since, or a turn is on its way that answers by itself.
+    Nobody,
+    /// Another wait can still bring it up, and answers when it ends.
+    StillWaits,
+    /// It is over: whoever takes this tells it.
+    Unanswered(LightingOrigin),
+}
+
 /// What parking a launch restore's Hue plan came to.
 enum Parked {
-    /// This launch already resumed once, or the bridge's answer took the plan as it was parked.
+    /// This launch already resumed once: nothing waits.
     Spent,
+    /// The bridge's answer took the plan as it was parked, and resumes it.
+    Taken,
     /// The monitor already has the bridge answering.
     FireNow(BootRetryPlan),
     /// Waiting, under this generation, for the bridge to answer.
@@ -523,6 +575,10 @@ struct PutOut {
 pub(crate) struct OutputsState {
     next_ticket: AtomicU64,
     latest_ticket: AtomicU64,
+    /// Presses on the tray that say what should run; the newest one counts.
+    tray_presses: AtomicU64,
+    /// The page has sent its launch restore. Written with the intent locked.
+    launch_asked: AtomicBool,
     /// Woken by every ticket, for a turn waiting on the bridge (`wait_on_bridge`).
     arrived: tokio::sync::Notify,
     intent: Mutex<LightingIntent>,
@@ -606,6 +662,7 @@ impl OutputsState {
         let mut intent = locked(&self.intent);
         change(&mut intent);
         intent.mode_ticket = self.issue_ticket();
+        intent.chosen_ticket = intent.mode_ticket;
         intent.mode_ticket
     }
 
@@ -623,6 +680,66 @@ impl OutputsState {
     /// Whether a turn after `since` has said what should run.
     fn is_said_anew(&self, since: u64) -> bool {
         locked(&self.intent).mode_ticket > since
+    }
+
+    /// `is_said_anew`, by someone.
+    fn is_chosen_anew(&self, since: u64) -> bool {
+        locked(&self.intent).chosen_ticket > since
+    }
+
+    /// Takes the choice left to the waits of the launch, for the end of one that lit nothing. `since`
+    /// is the ticket of the turn that waited, or that a wait's answer ran.
+    fn take_left_choice(&self, since: u64) -> LeftChoice {
+        let mut intent = locked(&self.intent);
+        let on_its_way = intent.launching && intent.kind != LightingModeKind::Off;
+        let Some(origin) = intent.chosen_from else {
+            return LeftChoice::Nobody;
+        };
+        if intent.mode_ticket > since || on_its_way {
+            return LeftChoice::Nobody;
+        }
+        if self.waiting_mode().is_some() {
+            return LeftChoice::StillWaits;
+        }
+        intent.chosen_from = None;
+        LeftChoice::Unanswered(origin)
+    }
+
+    /// A launch behind the turn that holds `ticket` carries that turn's choice on, and answers for it.
+    fn is_carried_on(&self, ticket: u64) -> bool {
+        let intent = locked(&self.intent);
+        intent.mode_ticket > ticket && intent.launching && intent.persist_mode
+    }
+
+    /// Leaves a choice that came before the page as it was asked for: the launch still to come brings
+    /// it up. `false` once the page has asked.
+    fn keep_for_the_launch(&self) -> bool {
+        let mut intent = locked(&self.intent);
+        if !intent.persist_mode || self.launch_asked.load(Ordering::SeqCst) {
+            return false;
+        }
+        intent.launching = true;
+        true
+    }
+
+    /// The light this session already has: it runs, starts, or waits for an output.
+    fn light_of_the_session(
+        &self,
+        intent: &LightingIntent,
+        running_kind: LightingModeKind,
+    ) -> Option<LightingModeKind> {
+        [intent.kind, running_kind]
+            .into_iter()
+            .find(|kind| *kind != LightingModeKind::Off)
+            .or_else(|| self.waiting_mode().map(|waiting| waiting.kind))
+    }
+
+    /// `target` did not run for the turn that holds `ticket`. A launch behind it asks every output anew.
+    fn miss(&self, ticket: u64, target: OutputTarget) {
+        let mut intent = locked(&self.intent);
+        if intent.mode_ticket <= ticket || !intent.launching {
+            intent.miss(target);
+        }
     }
 
     /// A request behind the launch restore that set `plan` has answered its wait already, as it
@@ -701,14 +818,25 @@ impl OutputsState {
         let runs_already = running_kind != LightingModeKind::Off
             && request.mode.as_ref().map(|mode| mode.kind) == Some(running_kind)
             && (!intent.known || intent.kind == running_kind);
+        let is_launch = request.origin == LightingOrigin::Boot;
+        let carries_choice = is_launch && intent.persist_mode;
+        let first_launch = is_launch && !self.launch_asked.swap(true, Ordering::SeqCst);
+        let goes_on = is_launch
+            && (carries_choice || self.light_of_the_session(&intent, running_kind).is_some());
         let to_save = self.write_intent(&mut intent, request, running_kind, persisted, save);
-        if request.mode.is_some() || request.origin == LightingOrigin::Boot {
+        if request.mode.is_some() || is_launch {
             intent.mode_ticket = ticket;
+        }
+        if request.mode.is_some() && !is_launch {
+            intent.chosen_ticket = ticket;
         }
         Arrival {
             ticket,
             to_save,
             runs_already,
+            carries_choice,
+            goes_on,
+            first_launch,
         }
     }
 
@@ -749,32 +877,42 @@ impl OutputsState {
                 .unwrap_or_else(|| OutputTargets::from([OutputTarget::Usb]))
         };
         if request.origin == LightingOrigin::Boot {
-            let mode = request
+            let light = self.light_of_the_session(intent, running_kind);
+            let kind = request
                 .mode
-                .clone()
-                .or_else(|| persisted.and_then(PersistedShellState::lighting_mode))
+                .as_ref()
+                .map(|mode| mode.kind)
+                .or(light)
+                .or_else(|| Some(persisted?.lighting_mode()?.kind))
                 .unwrap_or_default();
-            // Only while nothing runs: a webview reload restores too, and must
+            // Only while nothing runs or is to run: a webview reload restores too, and must
             // not turn off lights the user has on.
             // Nor light a locked screen: a restore while away (a reload, a
             // crashed webview) waits for the return like everything else.
-            let stay_off = (running_kind == LightingModeKind::Off
+            let stay_off = (light.is_none()
                 && persisted.is_some_and(PersistedShellState::launch_lights_off))
                 || locked(&self.away).is_some();
-            intent.clone_from(&LightingIntent {
-                known: true,
-                kind: if stay_off {
-                    LightingModeKind::Off
-                } else {
-                    mode.kind
-                },
-                targets: request.targets.clone().unwrap_or_else(saved),
-                persist_mode: false,
-                switch_off: false,
-                launching: true,
-                mode_ticket: 0,
-                missing: OutputTargets::new(),
-            });
+            if intent.persist_mode {
+                // The tray is there before the page is: what was chosen in it and is still on its way
+                // is what the launch brings up, not the light of last time.
+                intent.launching = true;
+                intent.bring_all();
+            } else {
+                intent.clone_from(&LightingIntent {
+                    known: true,
+                    kind: if stay_off {
+                        LightingModeKind::Off
+                    } else {
+                        kind
+                    },
+                    targets: request.targets.clone().unwrap_or_else(saved),
+                    launching: true,
+                    // Left to a wait that this launch sets anew, or to a return.
+                    chosen_from: intent.chosen_from,
+                    chosen_ticket: intent.chosen_ticket,
+                    ..LightingIntent::default()
+                });
+            }
             if self.usb_refused.load(Ordering::SeqCst) {
                 intent.refuse_usb(persisted.is_some_and(hue_is_paired));
             }
@@ -785,16 +923,13 @@ impl OutputsState {
                 known: true,
                 kind: running_kind,
                 targets: saved(),
-                persist_mode: false,
-                switch_off: false,
-                launching: false,
-                mode_ticket: 0,
-                missing: OutputTargets::new(),
+                ..LightingIntent::default()
             });
         }
         if let Some(mode) = &request.mode {
             intent.run(mode.kind);
             intent.persist_mode = request.origin.is_choice();
+            intent.chosen_from = Some(request.origin);
             intent.switch_off = intent.persist_mode && mode.kind == LightingModeKind::Off;
         }
         let targets = request.targets.clone()?;
@@ -1025,7 +1160,7 @@ impl OutputsState {
         // there: an answer is noted first and takes the plan after, so one of the two sees the other.
         if self.hue_reachable.load(Ordering::SeqCst) {
             let Some(plan) = locked(&self.boot_hue_parked).take() else {
-                return Parked::Spent;
+                return Parked::Taken;
             };
             self.boot_hue_park_spent.store(true, Ordering::SeqCst);
             return Parked::FireNow(plan);
@@ -1218,14 +1353,33 @@ fn is_gate_code(code: &str) -> bool {
 }
 
 /// A bridge and an area to stream to are saved.
-fn hue_is_paired(persisted: &PersistedShellState) -> bool {
+pub(crate) fn hue_is_paired(persisted: &PersistedShellState) -> bool {
     hue_start_request(persisted, HueRuntimeTriggerSource::ModeControl).is_some()
 }
 
 /// A strip or a WLED device is saved: one that is not there is missing, rather than never there.
+pub(crate) fn has_a_strip(persisted: &PersistedShellState) -> bool {
+    let strips = persisted.strips();
+    strips.iter().any(|strip| strip.transport.is_some())
+}
+
 fn strip_ever_added<R: Runtime>(app: &AppHandle<R>) -> bool {
-    shell_state::persisted(app)
-        .is_some_and(|state| state.strips().iter().any(|strip| strip.transport.is_some()))
+    shell_state::persisted(app).is_some_and(|state| has_a_strip(&state))
+}
+
+/// The outputs the user lights; what is saved, until the launch or a choice has said it for this
+/// session. Empty where nobody ever chose.
+pub(crate) fn chosen_targets<R: Runtime>(app: &AppHandle<R>) -> OutputTargets {
+    let intent = app.state::<LightingRuntimeState>().outputs.intent();
+    if intent.known {
+        return intent.targets;
+    }
+    let saved = shell_state::persisted(app).and_then(|state| state.last_output_targets());
+    let names = saved.unwrap_or_default();
+    names
+        .iter()
+        .filter_map(|n| OutputTarget::parse(n))
+        .collect()
 }
 
 fn usb_available<R: Runtime>(app: &AppHandle<R>) -> bool {
@@ -1401,6 +1555,24 @@ fn persist_mode<R: Runtime>(app: &AppHandle<R>, kind: &LightingModeKind, stored:
             .as_ref()
             .and_then(|e| serde_json::to_value(e).ok()),
     );
+    // Without a look of its own a mode runs at the default one, and the user's brightness is read off
+    // the look of the mode that last lit.
+    match kind {
+        LightingModeKind::Off => {}
+        LightingModeKind::Solid => {
+            mode.entry("solid").or_insert(json!(DEFAULT_SOLID));
+        }
+        LightingModeKind::Effect => {
+            mode.entry("effect").or_insert(json!(DEFAULT_EFFECT));
+        }
+        LightingModeKind::Ambilight => {
+            let full = AmbilightPayload {
+                brightness: 1.0,
+                ..AmbilightPayload::default()
+            };
+            mode.entry("ambilight").or_insert(json!(full));
+        }
+    }
     // Every payload on disk at the user's brightness, never a scene's level, those this session never
     // touched too: a build that keeps one per mode then reads the same value
     // whichever mode it starts.

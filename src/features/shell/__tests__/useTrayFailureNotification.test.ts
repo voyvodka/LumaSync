@@ -2,6 +2,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ApplyOutputsOutcome, LightingOrigin, LightingOutcome } from "@/shared/contracts/lightingRuntime";
+import type { LightingModeKind } from "@/shared/contracts/mode";
 import type { NotificationPayload, NotificationResult } from "@/shared/contracts/platform";
 import { outputsResult } from "@/test/lightingRuntime";
 
@@ -17,7 +18,10 @@ vi.mock("../windowVisibility", () => ({
 }));
 
 vi.mock("@/features/i18n/i18n", () => ({
-  i18next: { t: (key: string, options?: { output?: string }) => (options?.output ? `${key}[${options.output}]` : key) },
+  i18next: {
+    t: (key: string, options?: { output?: string; mode?: string }) =>
+      options?.output || options?.mode ? `${key}[${options.output ?? options.mode}]` : key,
+  },
 }));
 
 const { TRAY_FAILURE_COALESCE_MS, useTrayFailureNotification } = await import("../useTrayFailureNotification");
@@ -31,9 +35,10 @@ function outcome(
   code: Parameters<typeof outputsResult>[0] = "OUTPUTS_START_FAILED",
   extra: Partial<ApplyOutputsOutcome> = permissionDenied,
   origin: LightingOrigin = "tray",
+  kind: LightingModeKind = "ambilight",
 ): LightingOutcome {
   const answer = outputsResult(code, undefined, extra);
-  return { requestId, origin, status: answer.status, outcome: answer.outcome };
+  return { requestId, origin, kind, status: answer.status, outcome: answer.outcome };
 }
 
 type Props = { last: LightingOutcome | null | undefined };
@@ -62,10 +67,21 @@ describe("useTrayFailureNotification", () => {
 
     await waitFor(() => expect(showNotificationMock).toHaveBeenCalledOnce());
     expect(showNotificationMock).toHaveBeenCalledWith({
-      title: "tray:outcomeTitle",
+      title: "tray:outcome.notStarted[tray:ambilight]",
       body: "shell:notices.messages.capturePermission",
       kind: "error",
     });
+  });
+
+  // It read "Lighting from the tray" whatever had been chosen.
+  it("names in its title the mode that was chosen, not the one that still runs", () => {
+    const view = mount();
+
+    view.rerender({ last: outcome(1, "OUTPUTS_REFUSED", {}, "tray", "solid") });
+
+    expect(showNotificationMock).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "tray:outcome.notStarted[tray:solidColor]" }),
+    );
   });
 
   it("coalesces the same failure repeated, and says it again once the window has passed", async () => {
@@ -104,7 +120,7 @@ describe("useTrayFailureNotification", () => {
     view.rerender({ last: outcome(1, "OUTPUTS_APPLIED_PARTIAL", { hueLeftOut: "unreachable" }) });
 
     expect(showNotificationMock).toHaveBeenCalledWith({
-      title: "tray:outcomeTitle",
+      title: "tray:outcome.partial[tray:ambilight]",
       body: "shell:notices.messages.hueLeftOut.unreachable[common:hotplug.wledLabel]",
       kind: "warn",
     });

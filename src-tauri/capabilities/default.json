@@ -73,6 +73,7 @@
     "notification:allow-is-permission-granted",
     "process:allow-restart",
     "allow-update-tray-labels",
+    "allow-update-tray-scenes",
     "allow-list-serial-ports",
     "allow-connect-serial-port",
     "allow-run-serial-health-check",

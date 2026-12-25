@@ -3,6 +3,7 @@
 use std::hint::spin_loop;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use super::super::snapshot::HueLeftOutReason;
 use super::super::LightingModeKind;
 use super::{BootRetryPlan, OutputsState, Parked};
 
@@ -12,6 +13,7 @@ use super::{BootRetryPlan, OutputsState, Parked};
 fn an_answer_that_lands_while_the_restore_parks_is_not_lost() {
     let plan = BootRetryPlan::Resume {
         kind: LightingModeKind::Solid,
+        left_out: HueLeftOutReason::Unreachable,
         since: 0,
     };
     for round in 0..20_000 {
