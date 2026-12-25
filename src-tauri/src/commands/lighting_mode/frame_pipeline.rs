@@ -359,6 +359,31 @@ impl AmbilightFramePipeline {
         self.show_due(now);
     }
 
+    /// The frame analysed last, for a stage that was not there then. The others go on as they were. Not
+    /// under an effect, which draws every light anew on its next frame.
+    pub(super) fn read_for(&mut self, stage: usize, frame: &CapturedFrame) {
+        if self.effect.is_some() {
+            return;
+        }
+        let insets = self.border_cache.insets();
+        let content = insets.content_bounds(frame.width as usize, frame.height as usize);
+        let stage = &mut self.stages[stage];
+        let sampler = &mut self.sampler;
+        sampler.read(frame, &content, self.painted, stage.has_points(), |edge| {
+            stage.reads_edge(edge)
+        });
+        stage.read(sampler, frame, insets);
+        stage.take(sampler, frame, &content);
+        stage.relate(self.scene_enabled.then_some(&mut self.scene));
+        let how = (self.pace, 0.0, Duration::ZERO);
+        aim(
+            &mut stage.smoother,
+            &stage.related,
+            stage.send_interval,
+            how,
+        );
+    }
+
     /// Every light's target from what was sampled of the last frame, and what the scene stage makes
     /// of it now.
     fn relate(&mut self) {

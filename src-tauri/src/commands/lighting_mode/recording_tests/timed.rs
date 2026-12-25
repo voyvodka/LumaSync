@@ -54,6 +54,8 @@ enum Act {
     Correct(ColorCorrectionConfig),
     Order(LedColorOrder),
     Play(EffectPayload),
+    /// The lights with a thread of their own come or go.
+    Host(bool),
 }
 
 #[derive(Clone)]
@@ -178,6 +180,21 @@ fn a_screen() -> Script {
         .rolls(Picture::Day, 30, 24)
         .part("a still picture, until the lights rest")
         .wait(5_000)
+}
+
+/// One that answers and then fails is opened again and again, over a picture that stands still.
+fn a_light_that_comes_and_goes() -> Script {
+    let still = Script::default()
+        .part("a still picture, until the lights rest")
+        .wait(6_000)
+        .part("a light that comes and goes");
+    (0..4).fold(still, |script, _| {
+        script
+            .act(Act::Host(false))
+            .wait(700)
+            .act(Act::Host(true))
+            .wait(700)
+    })
 }
 
 fn effect(id: EffectId) -> EffectPayload {
@@ -368,6 +385,7 @@ struct Levers {
     settings: Arc<AmbilightLiveSettings>,
     effect: Option<EffectLiveSlot>,
     screen: Option<Arc<LatestFrame>>,
+    hosted: Vec<(Arc<Hosted>, Option<Arc<Facts>>)>,
 }
 
 struct Running {
@@ -438,6 +456,7 @@ impl Stage {
                 settings,
                 effect,
                 screen,
+                hosted,
             } = &self.levers;
             match cue.act {
                 None => {}
@@ -449,6 +468,12 @@ impl Stage {
                 Some(Act::Tune(payload)) => retune_ambilight_live(settings, &payload),
                 Some(Act::Correct(correction)) => settings.correction().publish(correction),
                 Some(Act::Order(order)) => settings.store_color_order(order),
+                Some(Act::Host(there)) => {
+                    for (light, facts) in hosted {
+                        let facts = facts.as_deref().filter(|_| there);
+                        light.comes(facts.cloned());
+                    }
+                }
                 // What `retune_lighting` does to a running effect.
                 Some(Act::Play(payload)) => {
                     retune_ambilight_live(settings, &effect_ambilight(&payload));
@@ -606,6 +631,11 @@ fn perform(page: Page, lights: &Lights, (script, shows): (Script, Shows)) -> Pag
             settings: Arc::clone(&settings),
             effect: pacing.effect.as_ref().map(|draw| Arc::clone(&draw.live)),
             screen: screen.as_ref().map(|source| Arc::clone(&source.slot)),
+            hosted: lights
+                .hosted
+                .iter()
+                .map(|light| (Arc::clone(light), light.facts()))
+                .collect(),
         },
         device: lights.device.clone(),
         targets: Mutex::new(targets),
@@ -812,6 +842,27 @@ fn a_light_with_a_thread_of_its_own_takes_nothing_from_the_others() {
     for lights in [&beside as &dyn Fn() -> Lights, &wled] {
         let with = lights().with_hosted();
         parts(&lights()).is_kept_by(&parts(&with));
+        for light in with.hosted {
+            assert!(light.given().is_some(), "it was given nothing");
+        }
+    }
+}
+
+#[test]
+fn a_light_that_comes_and_goes_over_a_still_picture_has_nothing_sent_to_the_others() {
+    let beside = || {
+        Lights::default()
+            .usb("usb", around(60), StripWire::of(LUMASYNC, RGB))
+            .with_hue()
+    };
+    let wled = || Lights::wled(WledProtocol::Drgb, 60);
+    let page = |lights: &Lights| {
+        let part = (a_light_that_comes_and_goes(), Shows::Screen);
+        perform(Page::new("comes and goes"), lights, part)
+    };
+    for lights in [&beside as &dyn Fn() -> Lights, &wled] {
+        let with = lights().with_hosted();
+        page(&lights()).is_kept_by(&page(&with));
         for light in with.hosted {
             assert!(light.given().is_some(), "it was given nothing");
         }

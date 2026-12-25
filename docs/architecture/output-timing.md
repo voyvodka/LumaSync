@@ -111,7 +111,8 @@ its live mode without packets, and the original Adalight sketch turns its strip 
 The worker used to wake 62 times a second for a WLED strip that showed the same picture, 100 with Hue
 beside it, and send at every beat; it is 2 and 2, over ten still minutes on the test clock
 (`a_still_screen_costs_no_more_than_its_budget`). A new frame, a frame analysed again and every poke put
-all outputs back on their beat (`WorkerLoop::stir`), without asking what changed, so a setting that moves
+all outputs back on their beat (`WorkerLoop::stir`; a `wake`, for a light with a thread of its own that comes
+or goes, does not), without asking what changed, so a setting that moves
 no light but what is sent, as the brightness does, shows within one beat. A change that forgot to poke is
 half a second late and never lost. A source that draws is never at rest, and one that is fetched (X11)
 brings a new frame at every fetch, so its outputs keep their beat.

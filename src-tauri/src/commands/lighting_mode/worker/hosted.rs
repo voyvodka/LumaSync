@@ -120,6 +120,8 @@ pub(super) struct HostedOutput {
     seen: Option<u64>,
     /// `None` while the light is not there: it reads nothing then and costs nothing.
     open: Option<Open>,
+    /// It came after the frame on hand was analysed, and a still screen brings no other for it.
+    is_new: bool,
     picture: Drawn,
 }
 
@@ -242,6 +244,7 @@ pub(super) fn beside(
             spec,
             seen: None,
             open: None,
+            is_new: false,
             picture: Drawn::default(),
         }
     });
@@ -272,9 +275,25 @@ impl WorkerLoop {
                 neighbours: facts.shape.zones() > 1,
                 jumped: false,
             });
-            // A still screen brings no frame for it.
-            self.reanalyze |= output.open.is_some();
+            output.is_new = output.open.is_some();
         }
+    }
+
+    /// Reads the frame on hand for the lights that came since it was analysed, and for them alone: a
+    /// light that comes and goes must not have the strips and Hue sent anything for it. `analysed`: it
+    /// was just done for all of them. `true` when there was such a light.
+    pub(super) fn read_for_new_hosted(&mut self, analysed: bool) -> bool {
+        let Some(frame) = &self.last_frame else {
+            return false;
+        };
+        let mut any = false;
+        for output in &mut self.hosted {
+            if std::mem::take(&mut output.is_new) && !analysed {
+                self.pipeline.read_for(output.stage, frame);
+                any = true;
+            }
+        }
+        any
     }
 
     pub(super) fn stir_hosted(&mut self) {

@@ -134,7 +134,7 @@ impl Hosted {
         }
         drop(report);
         if is_news {
-            self.wake.poke();
+            self.wake.wake();
         }
     }
 }
