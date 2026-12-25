@@ -413,6 +413,7 @@ function Shell() {
         ? modeGuard.reason
         : null,
     hueHeldOutReason: mode.hueHeldOutReason,
+    forApp: mode.forApp,
     endedTestRun: mode.endedTestRun,
     calibration: savedCalibration,
     localSink,
@@ -544,7 +545,7 @@ function Shell() {
   const hasLight = lights.length > 0;
   // The tray's mode group greys the modes these buttons hold back.
   useTrayIntegration({
-    status: { mode: lightingMode.kind, outputs: trayOutputs },
+    status: { mode: lightingMode.kind, outputs: trayOutputs, forApp: mode.forApp },
     lockedModes: MODE_KIND_ORDER.filter(isModeKindDisabled),
     previewAvailable: hasLight,
   });

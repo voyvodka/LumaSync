@@ -26,6 +26,8 @@ export interface LightingControlState {
   modeLockReason: ModeGuardReason | null;
   /** Why the running mode goes on without Hue; `null` while Hue is in it, was not asked for, or Off. */
   hueHeldOutReason: HueLeftOutReason | null;
+  /** What runs is an app's light, so what is changed under it lasts for that run alone. */
+  forApp: boolean;
   /** Every test pattern run up to and including this one has ended; see `useEndedTestRun`. */
   endedTestRun: number;
   calibration: LedCalibrationConfig | undefined;
@@ -88,6 +90,7 @@ export function useLightingControlState<S>(
 }
 
 const NO_STORE: Store<LightingControlState | null> = { get: () => null, set: () => {}, subscribe: () => () => {} };
+const litForApp = (state: LightingControlState | null) => state !== null && state.forApp && state.lightingMode.kind !== "off";
 const runningMode = (state: LightingControlState | null) => state?.lightingMode ?? null;
 
 /** For a leaf that also renders outside the provider, where the other hooks throw: the state is `null` there. */
@@ -103,6 +106,11 @@ const endedTestRun = (state: LightingControlState | null) => state?.endedTestRun
 /** The newest test pattern run Rust has ended. A surface whose own `runId` it reaches lights nothing any more. */
 export function useEndedTestRun(): number {
   return useOptionalLightingState(endedTestRun);
+}
+
+/** Whether what is lit is the light of an app. */
+export function useRunsForApp(): boolean {
+  return useOptionalLightingState(litForApp);
 }
 
 export function useRunningLightingMode(): LightingModeConfig | null {

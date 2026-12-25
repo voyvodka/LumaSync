@@ -12,6 +12,7 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+import { renderWithShellStores } from "@/test/shellProviders";
 import { __resetPreferencesForTests, __setPreferenceForTests } from "@/features/persistence/preferences";
 import { AmbilightStage } from "../AmbilightStage";
 
@@ -71,6 +72,32 @@ describe("AmbilightStage", () => {
     expect(setPreference).toHaveBeenCalledWith("lightingIntensityPreset", "subtle");
     fireEvent.click(screen.getByTestId("ambilight-black-border"));
     expect(onChange).toHaveBeenLastCalledWith({ ...ambilight, blackBorderDetection: true });
+  });
+
+  describe("under the light of an app", () => {
+    const film: AmbilightPayload = { ...ambilight, lightingSmoothingPreset: "subtle" };
+    const over = (forApp: boolean) => {
+      const onChange = vi.fn<(next: AmbilightPayload) => void>();
+      const lighting = { forApp, lightingMode: { kind: "ambilight", ambilight: film } as const };
+      return { onChange, ...renderWithShellStores(<AmbilightStage ambilight={film} onChange={onChange} />, { lighting }) };
+    };
+    const response = () => screen.getAllByRole("radio").find((radio) => radio.getAttribute("aria-checked") === "true")?.dataset.testid;
+
+    it("shows the response that runs, and the saved one again once the app is closed", () => {
+      const { setLighting } = over(true);
+      expect(response()).toBe("smoothing-subtle");
+      setLighting({ forApp: false });
+      expect(response()).toBe("smoothing-intense");
+    });
+
+    it("shows a press at once, and sends it with the next nudge", () => {
+      const { onChange } = over(true);
+      fireEvent.click(screen.getByTestId("smoothing-moderate"));
+      expect(setPreference).toHaveBeenCalledWith("lightingIntensityPreset", "moderate");
+      expect(response()).toBe("smoothing-moderate");
+      fireEvent.change(screen.getByTestId("ambilight-brightness"), { target: { value: "40" } });
+      expect(onChange).toHaveBeenLastCalledWith({ ...film, brightness: 0.4, lightingSmoothingPreset: "moderate" });
+    });
   });
 
   it("compact keeps brightness and smoothing only", () => {

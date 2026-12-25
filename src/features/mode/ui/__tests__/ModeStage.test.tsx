@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { setSceneEdit } from "@/features/scenes/state/scenesStore";
 import type { LightingModeConfig } from "@/shared/contracts/mode";
 
+import { renderWithShellStores } from "@/test/shellProviders";
+
 import { ModeStage } from "../ModeStage";
 
 vi.mock("react-i18next", () => ({
@@ -46,5 +48,26 @@ describe("ModeStage while a scene is edited", () => {
     renderStage(true);
     expect(screen.getByTestId("effect-picker")).toBeInTheDocument();
     expect(screen.queryByTestId("effect-wave")).toBeNull();
+  });
+});
+
+describe("ModeStage under the light of an app", () => {
+  it.each([false, true])("says that the light and its changes are for the app alone (compact: %s)", (dense) => {
+    const { setLighting } = renderWithShellStores(
+      <ModeStage mode={WAVE} dense={dense} disabled={false} onModeChange={() => {}} lastLit="effect" />,
+      { lighting: { lightingMode: WAVE, forApp: true } },
+    );
+    expect(screen.getByTestId("stage-for-app").closest("[inert]")).toBeNull();
+    setLighting({ forApp: false });
+    expect(screen.getByTestId("stage-for-app").closest("[inert]")).not.toBeNull();
+  });
+
+  it("says nothing where the app's light is no light", () => {
+    const off: LightingModeConfig = { kind: "off" };
+    renderWithShellStores(
+      <ModeStage mode={off} disabled={false} onModeChange={() => {}} lastLit="effect" />,
+      { lighting: { lightingMode: off, forApp: true } },
+    );
+    expect(screen.queryByTestId("stage-for-app")).toBeNull();
   });
 });
