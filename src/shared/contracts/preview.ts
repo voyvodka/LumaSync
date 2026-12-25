@@ -112,7 +112,7 @@ export interface StartLedTestPatternPayload {
    * on the preview only. An id no light has is `LED_TEST_PATTERN_INVALID_PARAMS`.
    */
   lights?: LightId[];
-  /** Strip layout to size the pattern with, the first light's when `lights` names any; absent ⇒ backend hydrates the
+  /** Strip layout to size the pattern with, the first strip's when `lights` names any; absent ⇒ backend hydrates the
    * persisted one. LED Setup passes its *unsaved* editor layout so a test
    * verifies the counts being edited. */
   ledCalibration?: LedCalibrationConfig;

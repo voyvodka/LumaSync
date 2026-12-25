@@ -145,7 +145,7 @@ pub struct StartLedTestPatternPayload {
     pub lights: Option<Vec<String>>,
     /// Layout to size the frame with. LED Setup sends its unsaved editor
     /// state here; absent falls through to `maybe_hydrate_led_calibration`.
-    /// With `lights` it is the first one's.
+    /// With `lights` it is the first strip's.
     #[serde(default)]
     pub led_calibration: Option<LedCalibrationConfig>,
 }
@@ -268,6 +268,7 @@ pub(super) fn start_led_test_pattern_blocking<R: Runtime>(
     let saved = shell_state::persisted(app);
     let mut strips = strips_from(&app.state::<LocalOutputRegistry>(), saved.as_ref())?;
     let mut led_calibration = payload.led_calibration.clone();
+    let mut names_a_strip = false;
     if let Some(ids) = &payload.lights {
         let first_layout = match first_named_layout(ids, saved.as_ref()) {
             Ok(layout) => layout,
@@ -283,8 +284,10 @@ pub(super) fn start_led_test_pattern_blocking<R: Runtime>(
         if let Some(order) = test_pattern_color_order(&payload.pattern) {
             strips.pin_color_order(order);
         }
+        let first_strip = ids.iter().find(|id| *id != HUE_LIGHT_ID);
+        names_a_strip = first_strip.is_some();
         let drawn_on = strips.driven.first().map(|strip| &strip.strip_id);
-        if drawn_on.is_some_and(|id| id.as_ref() != ids.first()) {
+        if drawn_on.is_some_and(|id| id.as_ref() != first_strip) {
             led_calibration = None;
         }
         if strips.driven.is_empty() && led_calibration.is_none() {
@@ -341,8 +344,9 @@ pub(super) fn start_led_test_pattern_blocking<R: Runtime>(
     // preview. Route the user to the calibration flow with a coded status
     // instead. (Never throws — coded status on the Ok result.)
     stamp_stand_in(&mut config, &strips);
-    // The saved one is the first strip's, which a test that names others is not for.
-    if !strips.named {
+    // The saved one is the first strip's, which a test that names others is not for. Hue alone is
+    // sampled from the frame it sizes.
+    if !names_a_strip {
         maybe_hydrate_led_calibration(&mut config, &|| shell_state::persisted(app));
     }
     let effective_total_leds = config

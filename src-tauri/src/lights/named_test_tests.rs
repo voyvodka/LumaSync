@@ -184,6 +184,28 @@ fn a_strip_that_connects_does_not_end_a_test_of_another() {
     assert!(green(&ports, SECOND) && !ports.lit(TEST_PORT));
 }
 
+/// Hue's channels are sampled from the frame the saved layout sizes, as in a test of the `hue` output.
+#[test]
+fn a_test_of_hue_alone_is_sized_by_the_saved_layout() {
+    let (rig, ports) = two_strips();
+    let of_the_output = test(&rig, json!({ "targets": ["hue"] }));
+    stop(&rig);
+    assert_eq!(test(&rig, json!({ "lights": ["hue"] })), of_the_output);
+    assert_eq!(of_the_output, "LED_TEST_PATTERN_PREVIEW_ONLY");
+    assert!(!ports.lit(TEST_PORT) && !ports.lit(SECOND));
+}
+
+/// It was dropped, and the saved one tested, when Hue was named first.
+#[test]
+fn an_unsaved_layout_is_the_first_strips_wherever_hue_is_named() {
+    for lights in [json!(["hue", "desk"]), json!(["desk", "hue"])] {
+        let (rig, ports) = two_strips();
+        let drawn = json!({ "lights": lights, "ledCalibration": layout(12) });
+        assert_eq!(test(&rig, drawn), "LED_TEST_PATTERN_STARTED");
+        assert_eq!(ports.shown(TEST_PORT).len(), 12 * 3, "{lights}");
+    }
+}
+
 /// The probe asks which colour the first slot is, whatever order is saved.
 #[test]
 fn a_channel_probe_reorders_no_named_strip() {
