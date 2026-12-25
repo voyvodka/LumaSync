@@ -2,25 +2,41 @@ import type { Catalogue } from "@/features/i18n/catalogue";
 import type enPreview from "@/locales/en/preview";
 
 const preview: Catalogue<typeof enPreview> = {
-  title: "LED önizlemesi",
   tray: {
-    show: "LED Önizlemesini Göster",
+    show: "LED'leri Ekranda Göster",
   },
-  control: {
+  switch: {
+    label: "Ekranda göster",
+    hint: "LED'lerini ekranda gör, test resimlerini aç",
+    held: "LED Kurulumu kendi LED'lerini gösteriyor. Kapatınca bunlar geri gelir.",
+  },
+  bar: {
+    label: "Ekrandaki LED'ler",
+    pictures: "Resimler",
+    drag: "Taşımak için sürükle",
     close: "Kapat",
-    closeHint: "LED önizlemesini kapat. Işıklar'dan ya da tepsi menüsünden yeniden açabilirsin.",
-    hide: "Gizle",
-    hideHint: "Bu kontrolleri gizle, önizleme açık kalsın. Tepsi menüsünden geri getirebilirsin.",
-    twinHide: "Ekrandaki LED'leri gizle",
-    twinShow: "Ekrandaki LED'leri göster",
-    twinHeld: "Ambilight ekranı yakalarken ekrandaki LED'ler gizli.",
-    calibrationRequired: "LED şerit henüz kurulmadı. LED kurulumundan ayarla, sonra modu yeniden seç.",
+    ledsHeld: "LED'ler Ambilight açıkken ekranda gösterilemiyor.",
+  },
+  lights: {
+    off: "Işıklar kapalı",
+    strip: {
+      notConnected: "Şerit bağlı değil",
+      noLeds: "Şeridin LED'leri kurulmamış",
+      leftOut: "Şerit yanmıyor",
+      lit: "Şerit yanıyor",
+    },
+    hue: {
+      notConnected: "Hue bağlı değil",
+      leftOut: "Hue yanmıyor",
+      lit: "Hue yanıyor",
+    },
   },
   twin: {
     ariaLabel: "LED şerit dijital ikiz kaplaması",
   },
-  scenes: {
-    label: "Test sahneleri",
+  pictures: {
+    label: "Test resimleri",
+    own: "Kendi ekranın",
     names: {
       edgeTour: "Kenar turu",
       spiral: "Spiral",
@@ -29,7 +45,9 @@ const preview: Catalogue<typeof enPreview> = {
       letterbox: "Sinema bantları",
       latency: "Gecikme",
     },
-    stop: "{{name}} sahnesini durdur",
+    stop: "{{name}} resmini durdur",
+    playing: "Işıklar bunu gösteriyor",
+    stopPlaying: "Durdur",
   },
   latency: {
     label: "İşlem gecikmesi",
@@ -40,13 +58,11 @@ const preview: Catalogue<typeof enPreview> = {
     value: "{{ms}} ms",
   },
   status: {
-    PREVIEW_OPEN_FAILED: "Önizleme açılamadı.",
     PREVIEW_CLOSE_FAILED: "Bir önizleme penceresi kapatılamadı.",
-    PREVIEW_SCENE_NO_OUTPUT: "Yakacak bir şey yok: bir şerit ya da WLED paneli bağla veya önce Hue'yu başlat.",
-    PREVIEW_SCENE_CAPTURE_DENIED: "Ekran kaydı kapalı, bu yüzden Ambilight sahneyi göremiyor.",
-    PREVIEW_SCENE_START_FAILED: "Sahne başlatılamadı. Işıkların olduğu gibi.",
-    PREVIEW_SCENE_TEST_PATTERN_ACTIVE: "LED Kurulumu'nda ya da Cihazlar'da bir test çalışıyor. Önce onu durdur.",
-    PREVIEW_DISPLAY_NOT_FOUND: "Önizlemenin açık olduğu ekran artık yok.",
+    PREVIEW_SCENE_NO_OUTPUT: "Resmi gösterecek ışık yok. Şeridin ya da Hue köprüsünün bağlantısına bak.",
+    PREVIEW_SCENE_CAPTURE_DENIED: "Ekran kaydı kapalı, bu yüzden Ambilight resmi göremiyor.",
+    PREVIEW_SCENE_START_FAILED: "Resim başlatılamadı. Işıkların olduğu gibi.",
+    PREVIEW_DISPLAY_NOT_FOUND: "Resmin açılacağı ekran artık yok.",
     PREVIEW_RESTORE_FAILED: "Işıkların önceki moduna dönemedi.",
   },
 };

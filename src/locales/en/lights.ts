@@ -243,7 +243,6 @@ export default {
   dock: {
     outputs: "Outputs",
     addAria: "Add output",
-    preview: "LED preview",
     rows: {
       usbType: "USB",
       sub: "{{what}} · <b>{{word}}</b>",
@@ -311,7 +310,6 @@ export default {
         errors: {
           notSending: "The test only reached the preview, not a strip. Connect the strip and try again.",
           noCalibration: "Set up your LEDs in LED Setup first, then try again.",
-          sceneActive: "An LED preview scene is playing. Stop it in the LED preview, then try again.",
           ended: "The test ended before you finished. Nothing was changed.",
           startFailed: "The test could not start. Nothing was changed.",
           saveFailed: "The colour order could not be saved. Nothing was changed.",

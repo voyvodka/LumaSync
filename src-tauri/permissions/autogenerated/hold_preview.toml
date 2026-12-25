@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-hold-preview"
+description = "Enables the hold_preview command without any pre-configured scope."
+commands.allow = ["hold_preview"]
+
+[[permission]]
+identifier = "deny-hold-preview"
+description = "Denies the hold_preview command without any pre-configured scope."
+commands.deny = ["hold_preview"]

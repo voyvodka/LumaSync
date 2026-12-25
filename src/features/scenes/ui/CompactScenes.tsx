@@ -23,6 +23,8 @@ const GAP = 6;
 
 interface CompactScenesProps {
   mode: LightingModeConfig;
+  /** False while a test picture has the lights: no scene is the one on. */
+  showsMode?: boolean;
   /** No output to light, or a lock: the scenes cannot be played. */
   disabled: boolean;
   /** A choice is in flight: a press waits for it, and nothing dims meanwhile. */
@@ -34,9 +36,9 @@ interface CompactScenesProps {
  * The compact window's scenes: two rows of whole chips and, behind "All", the rest. Playing one is all
  * that happens here; making, editing and sorting them is the full window's, one press away.
  */
-export function CompactScenes({ mode, disabled, busy = false, onApply }: CompactScenesProps) {
+export function CompactScenes({ mode, showsMode = true, disabled, busy = false, onApply }: CompactScenesProps) {
   const { t } = useTranslation();
-  const { scenes, chips, smoothing, play } = useScenePlayer(mode, onApply);
+  const { scenes, chips, smoothing, play } = useScenePlayer(mode, onApply, showsMode);
   const edit = useSceneEdit();
   const { goToSection, switchUIMode } = useNavigationActions();
 

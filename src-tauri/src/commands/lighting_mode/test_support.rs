@@ -434,6 +434,12 @@ impl FakeHue {
         self.live.publish(None);
     }
 
+    /// The stream is over for good, and the runtime with it.
+    pub(crate) fn stream_ends(&self) {
+        self.live.publish(None);
+        self.active.store(false, Ordering::SeqCst);
+    }
+
     pub(crate) fn streaming(&self) -> bool {
         self.live.current().is_some()
     }
@@ -685,7 +691,7 @@ impl Rig {
             wled_log.record(format!("wled:off:{ip}"));
             Ok(())
         })));
-        app.manage(HueRuntimeStateStore::default());
+        app.manage(HueRuntimeStateStore::streaming_into(hue.output_live()));
         app.manage(LocalOutputRegistry::default());
         app.manage(PreviewSessionState::default());
         app.manage(crate::commands::displays::DisplayState::default());

@@ -1,12 +1,23 @@
 /** Subscriptions to the Rust-emitted events the preview surfaces render from. */
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-import { PREVIEW_EVENTS, type LatencyResult, type PreviewSession, type TwinLayout } from "@/shared/contracts/preview";
+import {
+  PREVIEW_EVENTS,
+  type LatencyResult,
+  type PreviewSession,
+  type PreviewSessionResult,
+  type TwinLayout,
+} from "@/shared/contracts/preview";
 
 export type { UnlistenFn };
 
 export function listenPreviewSession(handler: (session: PreviewSession) => void): Promise<UnlistenFn> {
   return listen<PreviewSession>(PREVIEW_EVENTS.SESSION, (event) => handler(event.payload));
+}
+
+/** The tray's press opened nothing. */
+export function listenPreviewOpenFailed(handler: (result: PreviewSessionResult) => void): Promise<UnlistenFn> {
+  return listen<PreviewSessionResult>(PREVIEW_EVENTS.OPEN_FAILED, (event) => handler(event.payload));
 }
 
 export function listenTwinLayout(handler: (layout: TwinLayout) => void): Promise<UnlistenFn> {

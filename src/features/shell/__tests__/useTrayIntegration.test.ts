@@ -8,20 +8,6 @@ import { trayStatusLabel, useTrayIntegration } from "../useTrayIntegration";
 
 const updateTrayLabelsMock = vi.fn<(labels: TrayLabels) => Promise<void>>();
 
-type Listener = () => void;
-let previewListener: Listener | undefined;
-const unlisten = vi.fn();
-const listenTrayShowLedPreview = vi.fn((cb: Listener) => {
-  previewListener = cb;
-  return Promise.resolve(unlisten);
-});
-
-// Only the preview item is a window event. The mode items (off, Ambilight,
-// solid) run the transaction in Rust, so no window listens for them.
-vi.mock("@/features/tray/trayController", () => ({
-  listenTrayShowLedPreview: (cb: Listener) => listenTrayShowLedPreview(cb),
-}));
-
 vi.mock("@/features/tray/trayApi", () => ({
   updateTrayLabels: (labels: TrayLabels) => updateTrayLabelsMock(labels),
 }));
@@ -34,22 +20,10 @@ vi.mock("../windowLifecycle", () => ({
   saveShellState: () => Promise.resolve(),
 }));
 
-vi.mock("@/features/preview/previewApi", () => ({
-  openPreview: () => Promise.resolve({ session: { state: "closed" }, status: { code: "PREVIEW_OPENED", message: "", details: null } }),
-}));
-
 describe("useTrayIntegration", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     updateTrayLabelsMock.mockResolvedValue(undefined);
-    previewListener = undefined;
-  });
-
-  it("listens for the preview item and nothing else", async () => {
-    renderHook(() => useTrayIntegration({}));
-
-    await waitFor(() => expect(previewListener).toBeDefined());
-    expect(listenTrayShowLedPreview).toHaveBeenCalledOnce();
   });
 
   // The line used to read a hardcoded, untranslated "● Idle" whatever ran.
@@ -96,12 +70,17 @@ describe("useTrayIntegration", () => {
     consoleError.mockRestore();
   });
 
-  it("removes its listener on unmount", async () => {
-    const view = renderHook(() => useTrayIntegration({}));
-    await waitFor(() => expect(previewListener).toBeDefined());
+  // "Show LEDs on Screen" runs in Rust; the window only says whether there is a light for it.
+  it("says whether there is a light to show, and again when that changes", async () => {
+    const view = renderHook((props: Parameters<typeof useTrayIntegration>[0]) => useTrayIntegration(props), {
+      initialProps: { status: { mode: "off", outputs: [] }, previewAvailable: false } as Parameters<typeof useTrayIntegration>[0],
+    });
+    await waitFor(() => expect(updateTrayLabelsMock).toHaveBeenCalledTimes(1));
+    expect(updateTrayLabelsMock.mock.calls[0][0].previewAvailable).toBe(false);
 
-    view.unmount();
-    expect(unlisten).toHaveBeenCalledOnce();
+    view.rerender({ status: { mode: "off", outputs: [] }, previewAvailable: true });
+    await waitFor(() => expect(updateTrayLabelsMock).toHaveBeenCalledTimes(2));
+    expect(updateTrayLabelsMock.mock.calls[1][0].previewAvailable).toBe(true);
   });
 });
 

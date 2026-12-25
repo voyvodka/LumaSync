@@ -36,7 +36,7 @@ import { UPDATER_EVENTS, type UpdateDownloadProgress } from "../src/shared/contr
 import {
   TELEMETRY_EVENTS,
 } from "../src/shared/contracts/telemetry";
-import { SHELL_EVENTS, TRAY_EVENTS } from "../src/shared/contracts/shell";
+import { SHELL_EVENTS } from "../src/shared/contracts/shell";
 import { primaryStripOf } from "../src/features/strips/model/stripSelectors";
 import { displaySnapshot } from "./displays";
 import { runtimeHealth } from "./runtimeHealth";
@@ -48,17 +48,11 @@ export const TWIN_FRAME_INTERVAL_MS = 100;
 type Rgb = [number, number, number];
 
 /**
- * The tray's preview item, the window close intercept, and the startup-state
- * echo — re-exported so `DevPanel.tsx` has one import path for every event it
- * can fire, `SHELL_EVENTS`/`TRAY_EVENTS` from `src/shared/contracts/shell`
- * included.
- *
- * These have no `invoke` at all — the tray lives in Rust and there is no tray
- * in a browser tab, so before this list they had no reachable trigger anywhere
- * in the mock. The tray's three lighting items are not events: Rust runs them
- * itself, and the panel sends the request they make.
+ * The window close intercept, re-exported so `DevPanel.tsx` has one import path
+ * for every event it can fire. It has no `invoke` at all. The tray's items are
+ * not events: Rust runs them itself, and the panel sends the request they make.
  */
-export { SHELL_EVENTS, TRAY_EVENTS };
+export { SHELL_EVENTS };
 
 function reportEmitFailure(event: string, err: unknown): void {
   console.error(
@@ -144,8 +138,9 @@ export function mockTwinLayout(): TwinLayout {
     // The row Rust draws unplaced lamps in: centred, just above the bottom.
     lamps: world.hue.channels.map((channel, i) => ({
       id: channel.index,
-      x: 0.5 + (i - (world.hue.channels.length - 1) / 2) * 0.035,
+      x: 0.5 + (i - (world.hue.channels.length - 1) / 2) * (layout ? 0.035 : 0.06),
       y: 0.9,
+      name: layout ? null : `Lamp ${i + 1}`,
     })),
   };
 }

@@ -104,7 +104,7 @@ export default {
   },
   uiZoom: {
     label: "Interface size",
-    hint: "Scales the main window and the control popup. The compact window grows with it; the full window only when it would be too small. ⌘/Ctrl and + − 0 change it too.",
+    hint: "Scales the main window and the test picture bar. The compact window grows with it; the full window only when it would be too small. ⌘/Ctrl and + − 0 change it too.",
     p90: "90%",
     p100: "100%",
     p110: "110%",

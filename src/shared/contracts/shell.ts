@@ -72,7 +72,10 @@ export interface TrayLabels {
    * the same ones, and every lit mode while a transaction runs, but never Off.
    */
   lockedModes: LightingModeKind[];
+  /** "Show LEDs on Screen", a check item: Rust turns the preview on and off itself and checks it. */
   showLedPreview: string;
+  /** Whether there is a light to show; without one the item is greyed, unless it is on. */
+  previewAvailable: boolean;
   closeOverlays: string;
   quit: string;
 }
@@ -100,33 +103,12 @@ export const TRAY_MENU_IDS = {
   MODE_AMBILIGHT: "tray-mode-ambilight",
   MODE_SOLID: "tray-mode-solid",
   MODE_EFFECT: "tray-mode-effect",
-  /**
-   * Opens (or focuses) the LED preview surface: the interactive
-   * control popup plus, when enabled, the digital-twin overlay. Lets the
-   * user reach the preview/test experience without opening full settings.
-   */
+  /** Turns the preview session on and off from Rust, with no window's help. */
   SHOW_LED_PREVIEW: "tray-show-led-preview",
   QUIT: "quit",
 } as const;
 
 export type TrayMenuId = (typeof TRAY_MENU_IDS)[keyof typeof TRAY_MENU_IDS];
-
-// ---------------------------------------------------------------------------
-// Tray events — pushed from Rust, distinct from the menu-item IDs above
-// ---------------------------------------------------------------------------
-
-/**
- * Companion to `TRAY_MENU_IDS.SHOW_LED_PREVIEW`: the tray's menu-click handler
- * (`lib.rs`) emits this once it has matched the item ID, so a frontend that
- * never sees Tauri menu events still reacts to the click.
- */
-export const TRAY_SHOW_LED_PREVIEW_EVENT = "tray:show-led-preview" as const;
-
-export const TRAY_EVENTS = {
-  SHOW_LED_PREVIEW: TRAY_SHOW_LED_PREVIEW_EVENT,
-} as const;
-
-export type TrayEventName = (typeof TRAY_EVENTS)[keyof typeof TRAY_EVENTS];
 
 // ---------------------------------------------------------------------------
 // Settings Sidebar Section IDs
@@ -182,8 +164,8 @@ export const SECTION_ORDER: SectionId[] = [
  * and drops the corner shape; restore now computes the corner from the
  * saved center plus the current outer size.
  *
- * The LED preview keeps one OPTIONAL pair, `ledPreviewPopupCenterX/Y`: the
- * popup reopens where the user left it.
+ * The LED preview keeps one OPTIONAL key, `ledPreviewBar`: the bar reopens
+ * where the user left it on each screen.
  */
 /** `3 → 4` re-folds Hue zones stranded in `roomMap.hueZones` — see docs/architecture/hue.md.
  *  `4 → 5` stamps each `hueChannels` record with its entertainment area.
@@ -197,8 +179,10 @@ export const SECTION_ORDER: SectionId[] = [
  *  `9 → 10` drops `roomMapVersion`, which every room-map writer bumped and none read.
  *  `10 → 11` makes every zone span floor to ceiling, its bound lights' heights kept.
  *  `11 → 12` makes every zone a cube in metres, its bound lights kept where they are or, past what
- *  the ceiling-capped cube holds, out of the zone where they stood. */
-export const SHELL_STATE_SCHEMA_VERSION = 12 as const;
+ *  the ceiling-capped cube holds, out of the zone where they stood.
+ *  `12 → 13` drops where the LED preview's popup stood, `ledPreviewPopupCenterX/Y`, which the bar
+ *  has nothing to take from, and `hueOnboardingStep`, which nothing read. */
+export const SHELL_STATE_SCHEMA_VERSION = 13 as const;
 
 /**
  * The level of the scene the saved mode was playing at, for the next launch. An older build carries
@@ -451,7 +435,7 @@ export interface ShellState {
   motion?: MotionPreference;
   /**
    * Settings → Appearance "Interface size", in percent. The main window and the
-   * control popup scale their webview by it and grow their frames by the same
+   * preview's bar scale their webview by it and grow their frames by the same
    * factor, so every layout still sees its design viewport. Anything but a
    * listed step reads as 100. Additive, no schema bump.
    */
@@ -504,14 +488,21 @@ export interface ShellState {
   // LED preview (OPTIONAL; absence degrades to the default below).
   // -------------------------------------------------------------------------
   /**
-   * Persisted control-popup window center (logical pixels, screen
-   * coordinates), unlike the physical `windowCenterX`/`windowCenterY`, whose
-   * rationale it shares: the popup re-opens where the user left it. `null` ⇒
-   * no persisted center (fresh launch / never moved); the shell uses a default
-   * placement near the main window. Absent ⇒ treated as `null`.
+   * Where the user left the preview's bar, by display id. Written by Rust alone, when it is dragged;
+   * a screen with none has it in the middle under the top edge.
    */
-  ledPreviewPopupCenterX?: number | null;
-  ledPreviewPopupCenterY?: number | null;
+  ledPreviewBar?: Record<DisplayId, LedPreviewBarPlace>;
+}
+
+/** A place on one screen, in logical pixels from the edges it is nearest to: the bar's open and small
+ * forms share that corner. */
+export interface LedPreviewBarPlace {
+  side: "left" | "center" | "right";
+  /** From `side`; 0 for `center`. */
+  x: number;
+  edge: "top" | "bottom";
+  /** From `edge`. */
+  y: number;
 }
 
 /** Default shell state for first launch */

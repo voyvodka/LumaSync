@@ -27,12 +27,12 @@ use super::snapshot::{
 };
 use super::strip_set::strips_from;
 use super::transition::{
-    apply_config_blocking, blank_usb_after_off, code_of, drives_strips_of, worker_start_failed,
+    apply_config_blocking, code_of, drives_strips_of, end_lighting_blocking, worker_start_failed,
 };
 use super::tuning::{accepting_for_running, LightingTuning, ScenePlay, StoredTuning};
 use super::{
-    stop_lighting_blocking, AmbilightPayload, LightingModeCommandResult, LightingModeConfig,
-    LightingModeKind, LightingRuntimeState,
+    AmbilightPayload, LightingModeCommandResult, LightingModeConfig, LightingModeKind,
+    LightingRuntimeState,
 };
 use crate::commands::ambilight_capture::supervised::StartedBy;
 use crate::commands::hue::commands::GiveUp;
@@ -64,6 +64,10 @@ pub use boot::*;
 use bridge_wait::*;
 pub(crate) use gone_output::*;
 use lease::*;
+pub(crate) use lease::{
+    borrow_hue_for_picture, hue_known_unreachable, latest_choice, return_hue_from_pictures,
+    wake_bridge_waits, PictureHue,
+};
 pub(crate) use transaction::*;
 pub(crate) use wled_off::*;
 
@@ -378,14 +382,65 @@ enum HueOwner {
     Lease,
 }
 
+/// Who borrows the stream (`lease.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HueHolder {
+    /// A test pattern: LED Setup, or an Identify in Devices.
+    Test,
+    /// A test picture of the preview, by the number of its press.
+    Picture(u64),
+}
+
+impl std::fmt::Display for HueHolder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Test => "test",
+            Self::Picture(_) => "picture",
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Returned {
+    Test,
+    PicturesUpTo(u64),
+    /// The user is away: no window can hand anything back.
+    Everyone,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum LeaseState {
-    #[default]
-    Idle,
-    /// The lease opened the stream, so it owes it a stop.
-    Held,
-    /// It was streaming already, or refused: hands off.
-    NotOurs,
+struct Lease {
+    test: bool,
+    picture: Option<u64>,
+    /// The lease opened the stream, so the last holder owes it a stop. Not when it was streaming
+    /// already, or refused: hands off then.
+    opened: bool,
+}
+
+impl Lease {
+    /// `false` when the test holds it already; another picture takes the one before's place.
+    fn take_up(&mut self, holder: HueHolder) -> bool {
+        match holder {
+            HueHolder::Test => !std::mem::replace(&mut self.test, true),
+            HueHolder::Picture(press) => {
+                self.picture = Some(press);
+                true
+            }
+        }
+    }
+
+    /// Whether the stream is to be stopped now: the lease opened it and nobody holds it any more.
+    fn give_back(&mut self, returned: Returned) -> bool {
+        if matches!(returned, Returned::Test | Returned::Everyone) {
+            self.test = false;
+        }
+        self.picture = self.picture.filter(|&press| match returned {
+            Returned::Test => true,
+            Returned::PicturesUpTo(last) => press > last,
+            Returned::Everyone => false,
+        });
+        !self.test && self.picture.is_none() && std::mem::take(&mut self.opened)
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -472,7 +527,7 @@ pub(crate) struct OutputsState {
     arrived: tokio::sync::Notify,
     intent: Mutex<LightingIntent>,
     hue_owner: Mutex<HueOwner>,
-    lease: Mutex<LeaseState>,
+    lease: Mutex<Lease>,
     hue_stop_unconfirmed: AtomicBool,
     boot_retry: Mutex<Option<BootRetry>>,
     boot_sink_wait: Mutex<Option<BootSinkWait>>,
@@ -595,6 +650,11 @@ impl OutputsState {
                 || !intent.targets.contains(&OutputTarget::Hue))
     }
 
+    /// What arrived behind the turn that holds `ticket` runs on Hue.
+    fn hue_wanted_behind(&self, ticket: u64) -> bool {
+        self.is_superseded(ticket) && !self.hue_unwanted_behind(ticket)
+    }
+
     /// An id for a lease operation: unique, but never the newest ticket, so a
     /// test pattern borrowing Hue supersedes no mode change.
     fn lease_id(&self) -> u64 {
@@ -621,12 +681,8 @@ impl OutputsState {
         locked(&self.hue_owner).clone_from(&owner);
     }
 
-    fn lease(&self) -> LeaseState {
-        locked(&self.lease).to_owned()
-    }
-
-    fn set_lease(&self, lease: LeaseState) {
-        locked(&self.lease).clone_from(&lease);
+    fn with_lease<T>(&self, change: impl FnOnce(&mut Lease) -> T) -> T {
+        change(&mut locked(&self.lease))
     }
 
     /// Writes the request into the intent and takes its ticket, under one
@@ -829,6 +885,15 @@ impl OutputsState {
         self.unasked_output
             .load(Ordering::SeqCst)
             .then_some(UsbHeldOutReason::Deselected)
+    }
+
+    /// `kind` was interrupted and nothing runs now. A choice that waits for its turn is left to it.
+    pub(super) fn mode_did_not_come_back(&self, kind: LightingModeKind) {
+        self.update_intent(|intent| {
+            if intent.kind == kind && !intent.persist_mode {
+                intent.run(LightingModeKind::Off);
+            }
+        });
     }
 
     fn update_intent(&self, change: impl FnOnce(&mut LightingIntent)) {
@@ -1437,6 +1502,13 @@ fn read_running<R: Runtime>(app: &AppHandle<R>) -> Result<LightingModeConfig, St
     Ok(owner.active_mode.clone())
 }
 
+/// `LightingRuntimeOwner::users_mode`.
+fn read_users_mode<R: Runtime>(app: &AppHandle<R>) -> Result<LightingModeConfig, String> {
+    let state = app.state::<LightingRuntimeState>();
+    let owner = state.lock_owner_recovered();
+    Ok(owner.users_mode().clone())
+}
+
 fn worker_dead<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
     Ok(app.state::<LightingRuntimeState>().worker_dead())
 }
@@ -1446,7 +1518,7 @@ fn worker_dead<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
 fn preview_owns_lights<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
     let state = app.state::<LightingRuntimeState>();
     let owner = state.lock_owner_recovered();
-    Ok(owner.preview.active_test_pattern.is_some() || owner.preview.scene.is_some())
+    Ok(owner.preview.has_the_lights())
 }
 
 // ---------------------------------------------------------------------------

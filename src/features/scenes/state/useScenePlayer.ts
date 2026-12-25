@@ -38,15 +38,17 @@ export interface ScenePlayer {
   play: (scene: StoredScene, wanted?: () => boolean) => Promise<void>;
 }
 
-/** The user's scenes against the light that runs, and playing one: the same in both windows. */
+/** The user's scenes against the light that runs, and playing one: the same in both windows. While
+ *  the lights show something else than `mode`, none of them is the one on. */
 export function useScenePlayer(
   mode: LightingModeConfig,
   onApply: (next: LightingModeConfig, scene: ScenePlay) => void,
+  showsMode = true,
 ): ScenePlayer {
   const { t } = useTranslation();
   const scenes = useScenes();
   const smoothing = usePreference("lightingIntensityPreset");
-  const activeId = activeScene(scenes, mode, smoothing)?.id;
+  const activeId = showsMode ? activeScene(scenes, mode, smoothing)?.id : undefined;
   const play = useCallback(
     async (scene: StoredScene, wanted: () => boolean = () => true) => {
       const config = toModeConfig(scene);
