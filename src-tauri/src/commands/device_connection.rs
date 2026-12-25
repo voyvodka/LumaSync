@@ -557,6 +557,8 @@ async fn attempt_connect<R: tauri::Runtime>(
     } else {
         Asking::NewStrip(port_access.new_strip_window)
     };
+    let connecting = registry.connect_started(port_name);
+    crate::lights::note_changed(app);
     let port_name_for_blocking = port_name.to_string();
     let outcome = tokio::task::spawn_blocking(move || {
         connect_serial_port_blocking(io.as_ref(), port_name_for_blocking, asking)
@@ -574,6 +576,8 @@ async fn attempt_connect<R: tauri::Runtime>(
 
     // The open and its settle take two seconds, in which the strip can be forgotten or moved.
     if by == ConnectedBy::Itself && !local_reconnect::is_saved(app, port_name) {
+        drop(connecting);
+        crate::lights::note_changed(app);
         return Attempted::Dropped(failed_connect_status(
             port_name,
             "DISCONNECTED",
@@ -589,6 +593,9 @@ async fn attempt_connect<R: tauri::Runtime>(
         }
         ConnectOutcome::Failed { status, admitted } => {
             let admitted_port = admitted.then_some(port_name);
+            if !admitted {
+                registry.connect_refused(port_name, &status.status.code);
+            }
             let snapshot = registry.serial_failed(admitted_port, status.clone());
             (status, snapshot)
         }
@@ -1268,7 +1275,7 @@ pub struct SerialPortsChangedEvent {
 
 pub const SERIAL_WATCH_INTERVAL: Duration = Duration::from_millis(1_500);
 /// One listing that misses a port is not an unplug.
-const MISSES_BEFORE_LOST: u8 = 2;
+pub(crate) const MISSES_BEFORE_LOST: u8 = 2;
 
 /// What one poll decided: the event to announce, the ports whose cached writers to drop, the
 /// connected ports that were missing for less than an unplug, and the registry after any port it
@@ -1437,6 +1444,12 @@ pub(crate) fn serial_watch_tick<R: tauri::Runtime>(
     };
     if changed {
         log::info!("[serial-watch] the port listing works again");
+    }
+    if app
+        .state::<LocalOutputRegistry>()
+        .ports_listed(&listing.ports)
+    {
+        crate::lights::note_changed(app);
     }
     if watch.present.is_none() {
         local_reconnect::ports_listed(app, &listing.ports);

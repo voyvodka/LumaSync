@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-lights"
+description = "Enables the get_lights command without any pre-configured scope."
+commands.allow = ["get_lights"]
+
+[[permission]]
+identifier = "deny-get-lights"
+description = "Denies the get_lights command without any pre-configured scope."
+commands.deny = ["get_lights"]

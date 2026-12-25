@@ -202,6 +202,8 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     // The local-output registry: the main window follows it and lets a strip go.
     ("get_local_outputs", MAIN_ONLY),
     ("disconnect_serial_port", MAIN_ONLY),
+    // The lights by id. The popup's sentence needs only how many are on.
+    ("get_lights", MAIN_ONLY),
 ];
 
 /// The commands a compromised overlay or popup page must never reach, named so

@@ -546,6 +546,12 @@ impl ShellStateStore {
         })
     }
 
+    /// `read` over the state object, `None` when nothing is stored. Under the lock and without the copy
+    /// `persisted` makes; it must not touch the store.
+    pub fn with_state<T>(&self, read: impl FnOnce(Option<&StateMap>) -> T) -> T {
+        self.with_loaded(|loaded| read(state_of(&loaded.root)))
+    }
+
     pub fn persisted(&self) -> Option<PersistedShellState> {
         self.with_loaded(|loaded| state_of(&loaded.root).cloned().map(PersistedShellState))
     }
@@ -985,6 +991,14 @@ fn emit_changed<R: Runtime>(app: &AppHandle<R>, changed: &ShellStateChanged) {
             changed.revision
         );
     }
+    crate::lights::note_saved(
+        app,
+        changed
+            .set
+            .keys()
+            .chain(&changed.remove)
+            .map(String::as_str),
+    );
 }
 
 #[tauri::command]

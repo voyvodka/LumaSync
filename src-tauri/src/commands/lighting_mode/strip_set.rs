@@ -78,11 +78,8 @@ impl SavedSetup {
             .with_saved(self.hardware.serial_baud, self.hardware.white_tone)
     }
 
-    /// A layout that can drive LEDs: more than one of them, and nothing `validate` refuses.
     fn usable_layout(&self) -> Option<&LedCalibrationConfig> {
-        self.layout
-            .as_ref()
-            .filter(|layout| layout.total_leds > 1 && layout.validate().is_ok())
+        self.layout.as_ref().filter(|layout| layout.drives_leds())
     }
 }
 

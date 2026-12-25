@@ -78,6 +78,7 @@ import type {
   ReleaseHueTrigger,
   RetuneLightingResult,
 } from "./lightingRuntime";
+import type { LIGHTS_COMMANDS, LightsSnapshot } from "./lights";
 import type { NotificationPayload, NotificationResult, PLATFORM_COMMANDS } from "./platform";
 import type {
   LedTestPatternResult,
@@ -215,6 +216,9 @@ export interface CommandMap {
   restart_hue_output: NoArgs<ApplyOutputsResult>;
   get_lighting_runtime: NoArgs<LightingRuntimeSnapshot>;
 
+  // --- lights by id -------------------------------------------------------
+  get_lights: NoArgs<LightsSnapshot>;
+
   // --- platform -----------------------------------------------------------
   show_notification: Command<{ payload: NotificationPayload }, NotificationResult>;
   request_notification_permission: NoArgs<NotificationResult>;
@@ -286,6 +290,7 @@ export type ContractCommandName =
   | ValuesOf<typeof HUE_DEBUG_COMMANDS>
   | ValuesOf<typeof HUE_HEALTH_COMMANDS>
   | ValuesOf<typeof LIGHTING_RUNTIME_COMMANDS>
+  | ValuesOf<typeof LIGHTS_COMMANDS>
   | ValuesOf<typeof PLATFORM_COMMANDS>
   | ValuesOf<typeof PREVIEW_COMMANDS>
   | ValuesOf<typeof ROOM_MAP_COMMANDS>

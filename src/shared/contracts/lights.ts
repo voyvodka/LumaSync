@@ -1,0 +1,127 @@
+/**
+ * Lights by id. A light is one row of one list: a USB strip, a WLED device, the Hue entertainment area.
+ * The list says how each one is, whatever drives it and whatever key it is saved under, so a window
+ * needs no rule of its own for that.
+ *
+ * Rust alone makes the list, from the saved strips, the saved outputs and what is connected now
+ * (docs/architecture/contracts-and-state.md, "The list of lights").
+ *
+ * Rust handoff: `src-tauri/src/lights/`.
+ */
+
+import type { LedCalibrationConfig } from "./calibration";
+import type { LedChipType, LedColorOrder, LedWhiteTone, SerialBaud, SerialFirmwareInfo } from "./device";
+import type { HueOffBehavior } from "./hue";
+
+export const LIGHTS_COMMANDS = {
+  /** The list with each light's state. Never waits for a light or a mode change, never rejects. */
+  GET_LIGHTS: "get_lights",
+} as const;
+
+export const LIGHTS_EVENTS = {
+  /** The payload is a {@link LightsSnapshot}. Sent to the main window when it changes, at most four
+   *  times a second. */
+  CHANGED: "lights://changed",
+} as const;
+
+/** Opaque and stable. The Hue area is `"hue"`; tell it by its brand, not by this. */
+export type LightId = string;
+
+/** The brands a saved light can be of today. All but Hue have these names in the driver crate too. */
+export const LIGHT_BRAND = {
+  LUMASYNC: "lumasync",
+  ADALIGHT: "adalight",
+  WLED: "wled",
+  HUE: "hue",
+} as const;
+
+export type LightBrand = (typeof LIGHT_BRAND)[keyof typeof LIGHT_BRAND];
+
+export const LIGHT_STATE = {
+  /** Switched off, or let go of for this session, and nothing is sent to it. */
+  OFF: "off",
+  /** Switched on, nothing is known against it, and no mode lights it now. */
+  READY: "ready",
+  OPENING: "opening",
+  LIT: "lit",
+  /** It answered and has stopped. LumaSync goes on trying. */
+  SILENT: "silent",
+  UNPLUGGED: "unplugged",
+  /** Another app has it, until a press. */
+  TAKEN: "taken",
+  /** Nothing helps but the user; `reason` says what. */
+  BLOCKED: "blocked",
+} as const;
+
+export type LightState = (typeof LIGHT_STATE)[keyof typeof LIGHT_STATE];
+
+/** Why it is not lit. Free of brands: one sentence each, for every light. */
+export const LIGHT_REASON = {
+  /** Not one answer yet, or none any more from a bridge. */
+  NO_ANSWER: "noAnswer",
+  /** Another program has the port. */
+  PORT_IN_USE: "portInUse",
+  /** Not a USB adapter LumaSync opens. */
+  PORT_REFUSED: "portRefused",
+  PERMISSION_DENIED: "permissionDenied",
+  REPLUG: "replug",
+  /** It has a layout and no device: forgotten, or never saved by the build that wrote the file. */
+  NO_DEVICE: "noDevice",
+  /** Nobody has said how many LEDs it has. */
+  SET_ZONE_COUNT: "setZoneCount",
+  /** There is no key for it, or it is refused. */
+  NEEDS_PAIRING: "needsPairing",
+  /** The entertainment area is gone, empty or not chosen. */
+  NO_LIGHTS: "noLights",
+  /** An earlier session still holds the bridge. */
+  HELD: "held",
+  OTHER_APP: "otherApp",
+  /** Its device is of a kind this build does not know. */
+  NEWER_VERSION: "newerVersion",
+  /** LumaSync could not open it, or a mode asked it and it did not start; the log has it. */
+  FAULT: "fault",
+} as const;
+
+export type LightReason = (typeof LIGHT_REASON)[keyof typeof LIGHT_REASON];
+
+/** What a strip's controller has to be told. A value this build cannot read is left out. */
+export interface LightHardware {
+  chipType?: LedChipType;
+  colorOrder?: LedColorOrder;
+  /** Kept whatever the brand is, and used with Adalight alone. */
+  serialBaud?: SerialBaud;
+  whiteTone?: LedWhiteTone;
+}
+
+export interface LightRow {
+  id: LightId;
+  /** `null`: it has no device, or one a newer build knows. `reason` says which. */
+  brand: LightBrand | null;
+  /** The user's name. `null`: named after its device. */
+  name: string | null;
+  /** What the USB adapter or the Hue Bridge calls itself, while that is known. */
+  deviceName: string | null;
+  /** The port or the IP address. */
+  address: string | null;
+  /** Its switch, as it is saved. */
+  on: boolean;
+  state: LightState;
+  reason: LightReason | null;
+  /** The port's or the device's own code, for the "Why" line and the log. */
+  detail: string | null;
+  layout: LedCalibrationConfig | null;
+  hardware: LightHardware;
+  /** How many LEDs the device says it has, now or when it was last there. WLED alone says so. */
+  deviceZones: number | null;
+  /** What an Off does to it. Hue alone; `null` for a light that has nothing to go back to. */
+  afterOff: HueOffBehavior | null;
+  /** What a LumaSync firmware said of itself at the last connect. */
+  firmware: SerialFirmwareInfo | null;
+}
+
+export interface LightsSnapshot {
+  /** Strictly increasing. Events are sent outside the lock, so a reader drops an older one. */
+  revision: number;
+  /** In the order they were added, Hue last. A light never moves for its state. */
+  lights: LightRow[];
+}

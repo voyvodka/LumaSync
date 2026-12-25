@@ -40,6 +40,7 @@ mod twin;
 pub(super) use hue_push::HueOutputFollower;
 use source_watch::{SourceWatch, FAILED_CAPTURE_INTERVAL};
 pub(super) use start::start_ambilight_worker;
+pub(super) use strips::LeftOut;
 use strips::StripOutput;
 use twin::TwinOutput;
 

@@ -100,7 +100,12 @@ pub(super) struct OpenedStrips {
     pub(super) stages: Vec<StageConfig>,
     pub(super) warm_up: WarmUp,
     pub(super) outputs: Vec<StripOutput>,
+    pub(super) left_out: Vec<LeftOut>,
 }
+
+/// A strip beside the mode's that did not start, by its place in the strips the worker was given, and
+/// why.
+pub(in super::super) type LeftOut = (usize, String);
 
 /// A test pattern and the latency scene: they reach the strip byte for byte as painted.
 fn is_painted(pacing: &WorkerPacing) -> bool {
@@ -134,6 +139,7 @@ pub(super) fn open_strips(
     let mut stages = Vec::with_capacity(strips.len());
     let mut initial_sampled = Vec::with_capacity(strips.len());
     let mut outputs: Vec<StripOutput> = Vec::new();
+    let mut left_out = Vec::new();
     // No border detection for the initial warmup frame — detection runs in the worker loop.
     let whole = BlackBorderInsets::default();
     let mut sampler = FrameSampler::default();
@@ -213,6 +219,7 @@ pub(super) fn open_strips(
                 return Err(reason);
             }
             warn!("[start_ambilight_worker] strip {stage} left out — its output did not start: {reason}");
+            left_out.push((stage, reason));
             continue;
         }
         outputs.push(StripOutput {
@@ -227,6 +234,7 @@ pub(super) fn open_strips(
         stages,
         warm_up: WarmUp(initial_sampled),
         outputs,
+        left_out,
     })
 }
 
@@ -267,10 +275,11 @@ pub(super) fn build_pipeline(
     })
 }
 
-/// Sends every strip its warm-up colours and drops the ones that refuse them. `true` when any
-/// strip took its frame.
+/// Sends every strip its warm-up colours and moves the ones that refuse them to `left_out`. `true`
+/// when any strip took its frame.
 pub(super) fn send_first_frame(
     outputs: &mut Vec<StripOutput>,
+    left_out: &mut Vec<LeftOut>,
     warm_up: &WarmUp,
     live_settings: &AmbilightLiveSettings,
     now: Instant,
@@ -290,6 +299,7 @@ pub(super) fn send_first_frame(
                         "[start_ambilight_worker] strip {} left out — its first frame failed: {reason}",
                         output.stage
                     );
+                    left_out.push((output.stage, reason));
                     first_frame_failed.push(index);
                 }
             }

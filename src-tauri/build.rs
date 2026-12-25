@@ -70,6 +70,7 @@ const APP_COMMANDS: &[&str] = &[
     "forget_wled_device",
     "get_local_outputs",
     "disconnect_serial_port",
+    "get_lights",
 ];
 
 /// `tauri build` writes the third-party notices before it compiles, and git does not keep them.
