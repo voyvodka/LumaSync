@@ -604,8 +604,8 @@ evidence through typed `shell_state.rs` accessors — paired is a legacy key on 
 backend, as the frontend decides it — and leaves an empty key for the start path to resolve from
 the keychain. The channel placements and the room geometry are projected there and nowhere else;
 `commands/hue/fixtures/channel_placements.json` holds their cases. The frontend had both projections
-too, for the starts it made itself. A room with no TV has no geometry and the mode carries its
-placements alone, never on the wire.
+too, for the starts it made itself. In a room with no TV the mode carries
+it round a screen taken to stand at the front wall, never on the wire.
 
 **Settings refresh.** A window's write to the shell state that names a key the running mode reads
 (`selectedDisplayId`, `lightingIntensityPreset`, `colorCorrection`, `firmwareProfile`,

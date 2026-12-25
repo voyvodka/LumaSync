@@ -438,8 +438,8 @@ things, in this order, per frame:
    channel placed away from the TV wall. A bulb behind the viewer therefore shows mostly the room's
    colour with a hint of its side of the screen, instead of a hard sample of the bottom of the
    frame; that is the "defensible colour for a light with no screen region" the product bar asks
-   for. Without a TV anchor, affinity for Hue comes from the bridge's own `y`; with one, the room map
-   supplies a metre-based value through the same per-light `f32` (`room-map.md`).
+   for. For Hue it is measured in metres from the screen, the TV of the room map or the one a room
+   without a TV is taken to have, through the same per-light `f32` (`room-map.md`).
 
    The ambience colour is the frame's chroma-weighted mean held at the plain mean's luminance: in the same
    stride-8 pass each sample counts `1 + 2·(max − min)/255`, the weighted mean gives the hue, and it is
