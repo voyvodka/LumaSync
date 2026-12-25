@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { LightRow } from "@/shared/contracts/lights";
 import { hueRow, lightsNow, stripRow } from "@/test/lights";
 
 import { UNSAVED_STRIP_ID } from "../../model/lights";
@@ -70,5 +71,17 @@ describe("useShellLights", () => {
     expect(list.current).toHaveLength(2);
     act(() => void lightsStore.ingest(lightsNow(stripRow("noLeds"), hueRow("lit"))));
     expect(list.current.map(({ id }) => id)).toEqual(["strip-1", "hue"]);
+  });
+
+  // Its save moves the strip that lost its controller onto it. One that failed left nothing in the list
+  // while the strip was connected, and lit with that strip's layout.
+  it("adds it beside a strip that has a layout and no device, with that layout", () => {
+    const layout = { totalLeds: 60 } as LightRow["layout"];
+    const left = stripRow("noController", { id: "left", brand: null, address: null, on: false, layout });
+    act(() => void lightsStore.ingest(lightsNow(left)));
+    const list = lights({ localSink: { transport: "serial", id: "COM3", product: "CH340" } });
+    expect(list.current).toEqual([expect.objectContaining({ id: UNSAVED_STRIP_ID, device: "CH340", state: "ready", reason: null, leds: 60 })]);
+    act(() => void lightsStore.ingest(lightsNow({ ...left, layout: null })));
+    expect(list.current).toEqual([expect.objectContaining({ id: UNSAVED_STRIP_ID, reason: "setZoneCount" })]);
   });
 });
