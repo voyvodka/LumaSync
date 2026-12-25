@@ -167,9 +167,9 @@ pub(crate) fn show_and_focus_settings<R: Runtime>(app: &AppHandle<R>) {
 /// and no taskbar button to close it with. The tray belongs to the shell and
 /// cannot be covered, which makes it the one surface still reachable.
 ///
-/// Deliberately backend-only. Every other tray item emits to the webview and
-/// lets the frontend act, but a wedge is the worst moment to depend on a round
-/// trip through it — so this closes the windows directly and shows the main
+/// Deliberately backend-only. Opening the preview goes through the webview, but
+/// a wedge is the worst moment to depend on a round trip through it — so this
+/// closes the windows directly and shows the main
 /// window unconditionally, rather than leaving it to `end_session`, which
 /// brings it back only when the session is what hid it.
 pub(crate) fn close_all_overlays<R: Runtime>(app: &AppHandle<R>) {
@@ -208,8 +208,28 @@ fn register_runtime_health_emitter<R: Runtime>(app: &AppHandle<R>) {
     }));
 }
 
+/// The main window was closed and the app goes on.
 fn hide_to_tray<R: Runtime>(window: &tauri::Window<R>) {
-    if let Some(page) = window.get_webview_window(window.label()) {
+    if !cfg!(target_os = "linux") {
+        put_away(window, true);
+        return;
+    }
+    // Only Linux can be without a tray, and its desktop is asked off this thread.
+    let window = window.clone();
+    std::thread::spawn(move || {
+        let has_tray = tray::host::shows_icons();
+        let app = window.app_handle().clone();
+        if let Err(error) = app.run_on_main_thread(move || put_away(&window, has_tray)) {
+            log::warn!("[shell] the closed window was not put away: {error}");
+        }
+    });
+}
+
+/// Hides the window behind its tray icon, or minimises it where there is none to bring it back.
+fn put_away<R: Runtime>(window: &tauri::Window<R>, has_tray: bool) {
+    if !has_tray {
+        let _ = window.minimize();
+    } else if let Some(page) = window.get_webview_window(window.label()) {
         let _ = commands::window_visibility::hide_page(&page);
     }
     commands::window_visibility::refresh(window.app_handle());
@@ -222,7 +242,11 @@ fn hide_to_tray<R: Runtime>(window: &tauri::Window<R>) {
         EventTarget::webview_window(MAIN_WINDOW_LABEL),
         SHELL_CLOSE_TO_TRAY_EVENT,
         CloseToTray {
-            to: ClosedTo::THIS_SYSTEM,
+            to: if has_tray {
+                ClosedTo::THIS_SYSTEM
+            } else {
+                ClosedTo::Minimized
+            },
         },
     );
 }
@@ -230,11 +254,11 @@ fn hide_to_tray<R: Runtime>(window: &tauri::Window<R>) {
 /// `CLOSED_TO` in `src/shared/contracts/shell.ts`: where the closed window is found again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(not(test), allow(dead_code))]
 pub enum ClosedTo {
     Taskbar,
     MenuBar,
     Panel,
+    Minimized,
 }
 
 impl ClosedTo {

@@ -13,9 +13,10 @@ import {
   innerSizeMock,
   makePersistedState,
   onMovedMock,
+  minimizeMock,
   onResizedMock,
   outerPositionMock,
-  readStartHiddenMock,
+  readLaunchPlaceMock,
   setFocusMock,
   setMinSizeMock,
   setPositionMock,
@@ -59,7 +60,7 @@ describe("Scenario 17 — an autostart launch stays in the tray", () => {
   }
 
   it("restores the geometry but never shows or focuses the window", async () => {
-    readStartHiddenMock.mockResolvedValue(true);
+    readLaunchPlaceMock.mockResolvedValue("tray");
     setupPersistedState(makePersistedState({ windowCenterX: 960, windowCenterY: 540 }));
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
 
@@ -73,9 +74,22 @@ describe("Scenario 17 — an autostart launch stays in the tray", () => {
     expect(info).toHaveBeenCalledWith(STARTUP_READY_MARKER);
   });
 
+  // Hidden, it could not be brought back: this desktop has no icon to do it with.
+  it("starts minimised where the desktop has no tray", async () => {
+    readLaunchPlaceMock.mockResolvedValue("minimized");
+    vi.spyOn(console, "info").mockImplementation(() => {});
+
+    await freshInit();
+
+    expect(showMock).toHaveBeenCalledTimes(1);
+    expect(minimizeMock.mock.invocationCallOrder[1]).toBeGreaterThan(showMock.mock.invocationCallOrder[0]!);
+    expect(unminimizeMock).not.toHaveBeenCalled();
+    expect(setFocusMock).not.toHaveBeenCalled();
+  });
+
   it("shows and focuses the window on an ordinary launch", async () => {
     vi.stubEnv("DEV", false);
-    readStartHiddenMock.mockResolvedValue(false);
+    readLaunchPlaceMock.mockResolvedValue("window");
     vi.spyOn(console, "info").mockImplementation(() => {});
 
     await freshInit();
@@ -88,7 +102,7 @@ describe("Scenario 17 — an autostart launch stays in the tray", () => {
   // whatever they were typing in. Rust hands activation back on macOS.
   it("shows a dev build's window without taking focus", async () => {
     vi.stubEnv("DEV", true);
-    readStartHiddenMock.mockResolvedValue(false);
+    readLaunchPlaceMock.mockResolvedValue("window");
     vi.spyOn(console, "info").mockImplementation(() => {});
 
     await freshInit();
@@ -109,7 +123,7 @@ describe("a launch that fails before the show", () => {
   }
 
   beforeEach(() => {
-    readStartHiddenMock.mockResolvedValue(false);
+    readLaunchPlaceMock.mockResolvedValue("window");
     vi.spyOn(console, "info").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
@@ -164,7 +178,7 @@ describe("a launch that fails before the show", () => {
   });
 
   it("stays in the tray after a failure on a --tray launch", async () => {
-    readStartHiddenMock.mockResolvedValue(true);
+    readLaunchPlaceMock.mockResolvedValue("tray");
     setMinSizeMock.mockRejectedValueOnce(new Error("refused"));
 
     await expect(init(makePersistedState({}))).rejects.toThrow("refused");
@@ -204,7 +218,7 @@ describe("a launch that fails before the show", () => {
 
 describe("showAtLaunch", () => {
   beforeEach(() => {
-    readStartHiddenMock.mockResolvedValue(false);
+    readLaunchPlaceMock.mockResolvedValue("window");
     vi.spyOn(console, "info").mockImplementation(() => {});
   });
 
@@ -217,9 +231,9 @@ describe("showAtLaunch", () => {
 
   it("does nothing once the launch has shown the window or left it in the tray", async () => {
     vi.resetModules();
-    readStartHiddenMock.mockResolvedValue(true);
+    readLaunchPlaceMock.mockResolvedValue("tray");
     await (await import("../windowLifecycle")).initWindowLifecycle();
-    readStartHiddenMock.mockResolvedValue(false);
+    readLaunchPlaceMock.mockResolvedValue("window");
     await (await import("../launchShow")).showAtLaunch();
 
     // The same after a reload of the page, which starts the modules afresh.
@@ -249,7 +263,7 @@ describe("showAtLaunch", () => {
 describe("a page reload of the same window", () => {
   it("leaves the window where it is and never takes focus", async () => {
     vi.stubEnv("DEV", false);
-    readStartHiddenMock.mockResolvedValue(false);
+    readLaunchPlaceMock.mockResolvedValue("window");
     setupPersistedState(makePersistedState({ windowCenterX: 960, windowCenterY: 540 }));
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
 
@@ -285,7 +299,7 @@ describe("a page reload of the same window", () => {
       },
     ],
   ])("places the window after %s, without showing it again", async (_name, firstLoad) => {
-    readStartHiddenMock.mockResolvedValue(false);
+    readLaunchPlaceMock.mockResolvedValue("window");
     setupPersistedState(makePersistedState({ uiMode: "full", lastFullSize: { width: 1280, height: 800 } }));
     vi.spyOn(console, "info").mockImplementation(() => {});
     vi.resetModules();
@@ -306,7 +320,7 @@ describe("a page reload of the same window", () => {
 describe("an errand in the full window", () => {
   /** A launch into the saved compact window, then a link in it that opened the full one. */
   async function onErrand() {
-    readStartHiddenMock.mockResolvedValue(false);
+    readLaunchPlaceMock.mockResolvedValue("window");
     vi.spyOn(console, "info").mockImplementation(() => {});
     setupPersistedState(makePersistedState({ uiMode: "compact", lastFullSize: { width: 1280, height: 800 } }));
     vi.resetModules();
@@ -355,7 +369,7 @@ describe("an errand in the full window", () => {
 
   it("is forgotten when a launch that failed places the window after all", async () => {
     sessionStorage.setItem("lumasync:errand", "1");
-    readStartHiddenMock.mockResolvedValue(false);
+    readLaunchPlaceMock.mockResolvedValue("window");
     vi.spyOn(console, "info").mockImplementation(() => {});
     setupPersistedState(makePersistedState({ uiMode: "compact" }));
     vi.resetModules();
@@ -376,7 +390,7 @@ describe("a launch into full mode", () => {
   it("grows to full from the state it is given, reading and writing nothing before it shows", async () => {
     const state = makePersistedState({ uiMode: "full", windowCenterX: 960, windowCenterY: 540 });
     setupPersistedState(state);
-    readStartHiddenMock.mockResolvedValue(false);
+    readLaunchPlaceMock.mockResolvedValue("window");
     vi.spyOn(console, "info").mockImplementation(() => {});
     const invoke = vi.spyOn(backend, "invoke");
 

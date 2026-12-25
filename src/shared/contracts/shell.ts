@@ -134,6 +134,9 @@ export interface LaunchContext {
    * login.
    */
   startHidden: boolean;
+  /** The same on a desktop without a tray, where a hidden window could not be brought back: it comes up
+   *  minimised instead. Never together with `startHidden`. */
+  startMinimized: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -621,6 +624,8 @@ export const CLOSED_TO = {
   MENU_BAR: "menuBar",
   /** Linux: the panel, where only the icon's menu opens the window. */
   PANEL: "panel",
+  /** Linux with no tray to put an icon in: the window was minimised, not hidden. */
+  MINIMIZED: "minimized",
 } as const;
 
 export type ClosedTo = (typeof CLOSED_TO)[keyof typeof CLOSED_TO];

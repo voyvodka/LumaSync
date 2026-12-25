@@ -93,6 +93,19 @@ fn a_press_on_a_scene_plays_the_one_that_stood_there() {
     assert_eq!(desk.scene(2), Some(Picked::Running));
 }
 
+#[test]
+fn where_a_closed_window_went_is_said_in_the_contracts_words() {
+    use crate::ClosedTo::{MenuBar, Minimized, Panel, Taskbar};
+
+    let contract = include_str!("../../../src/shared/contracts/shell.ts");
+    let (_, table) = contract.split_once("export const CLOSED_TO").unwrap();
+    let (table, _) = table.split_once("as const").unwrap();
+    for to in [Taskbar, MenuBar, Panel, Minimized] {
+        let word = serde_json::to_string(&to).unwrap();
+        assert!(table.contains(&word), "{word} is not in CLOSED_TO");
+    }
+}
+
 /// `muda` builds menus on the main thread alone, which a test thread is on Windows and is not on
 /// macOS; on Linux it needs a display.
 #[cfg(target_os = "windows")]

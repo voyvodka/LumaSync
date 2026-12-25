@@ -11,7 +11,7 @@ const stored = vi.hoisted(() => ({ state: {} as Partial<ShellState> }));
 const saveMock = vi.hoisted(() => vi.fn<(patch: Partial<ShellState>) => Promise<void>>(() => Promise.resolve()));
 
 vi.mock("@tauri-apps/api/event", () => ({ listen: listenMock }));
-vi.mock("../launchApi", () => ({ readStartHidden: () => Promise.resolve(false) }));
+vi.mock("../launchApi", () => ({ readLaunchPlace: () => Promise.resolve("window") }));
 vi.mock("../windowGeometry", () => ({
   persistWindowState: () => Promise.resolve(),
   restoreWindowState: () => Promise.resolve(),

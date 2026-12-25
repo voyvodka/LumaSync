@@ -32,6 +32,7 @@ export default {
       taskbar: "Its icon is at the end of the taskbar, maybe behind the ^ arrow. Click it to bring the window back.",
       menuBar: "Its icon is in the menu bar. Click it and choose Open LumaSync to bring the window back.",
       panel: "Its icon is in the panel. Choose Open LumaSync in its menu to bring the window back.",
+      minimized: "This desktop has no tray, so the window was minimised. Starting LumaSync again also brings it back.",
     },
   },
 };

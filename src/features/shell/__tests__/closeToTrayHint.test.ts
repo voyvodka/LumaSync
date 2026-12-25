@@ -18,7 +18,7 @@ vi.mock("@tauri-apps/api/window", () => ({
     outerPosition: () => Promise.resolve({ x: 0, y: 0 }),
   }),
 }));
-vi.mock("../launchApi", () => ({ readStartHidden: () => Promise.resolve(false) }));
+vi.mock("../launchApi", () => ({ readLaunchPlace: () => Promise.resolve("window") }));
 
 import { initCloseToTrayHint } from "../windowLifecycle";
 

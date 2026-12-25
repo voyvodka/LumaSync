@@ -32,6 +32,7 @@ const tray: Catalogue<typeof enTray> = {
       taskbar: "Simgesi görev çubuğunun ucunda, ^ okunun arkasında olabilir. Pencereyi geri getirmek için simgeye tıkla.",
       menuBar: "Simgesi menü çubuğunda. Pencereyi geri getirmek için tıkla ve LumaSync'i Aç satırını seç.",
       panel: "Simgesi panelde. Pencereyi geri getirmek için menüsünden LumaSync'i Aç satırını seç.",
+      minimized: "Bu masaüstünde tepsi yok, bu yüzden pencere küçültüldü. LumaSync'i yeniden başlatmak da pencereyi geri getirir.",
     },
   },
 };

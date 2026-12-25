@@ -4,6 +4,7 @@
 //! from Rust. docs/architecture/ui-and-shell.md, "The tray menu is Rust's".
 
 mod colour_name;
+pub(crate) mod host;
 mod items;
 mod menu;
 mod open;

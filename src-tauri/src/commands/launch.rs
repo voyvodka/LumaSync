@@ -6,6 +6,8 @@ use std::ffi::OsStr;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime};
 
+use crate::tray::host::shows_icons;
+
 /// Passed by the autostart entry (`tauri_plugin_autostart::init` in `lib.rs`).
 /// A login launch stays in the tray instead of opening a window over whatever
 /// the user is doing.
@@ -15,6 +17,18 @@ pub const AUTOSTART_TRAY_ARG: &str = "--tray";
 #[serde(rename_all = "camelCase")]
 pub struct LaunchContext {
     pub start_hidden: bool,
+    pub start_minimized: bool,
+}
+
+impl LaunchContext {
+    /// Hidden needs an icon to come back from. The desktop is asked only at a login launch.
+    fn of(to_tray: bool, has_tray: impl FnOnce() -> bool) -> Self {
+        let start_hidden = to_tray && has_tray();
+        Self {
+            start_hidden,
+            start_minimized: to_tray && !start_hidden,
+        }
+    }
 }
 
 /// `args` is a full argv, program name first.
@@ -30,15 +44,32 @@ where
 
 /// Read by `showAtLaunch` before the launch's one `show()`.
 #[tauri::command]
-pub fn get_launch_context<R: Runtime>(app: AppHandle<R>) -> LaunchContext {
-    LaunchContext {
-        start_hidden: launched_to_tray(&app.env().args_os),
-    }
+pub async fn get_launch_context<R: Runtime>(app: AppHandle<R>) -> Result<LaunchContext, String> {
+    let to_tray = launched_to_tray(&app.env().args_os);
+    tauri::async_runtime::spawn_blocking(move || LaunchContext::of(to_tray, shows_icons))
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::launched_to_tray;
+    use super::{launched_to_tray, LaunchContext};
+
+    /// On a desktop without a tray a hidden window could never be opened again.
+    #[test]
+    fn a_login_launch_hides_only_where_an_icon_brings_the_window_back() {
+        let start = |to_tray, has_tray| {
+            let context = LaunchContext::of(to_tray, || has_tray);
+            (context.start_hidden, context.start_minimized)
+        };
+        assert_eq!(start(true, true), (true, false));
+        assert_eq!(start(true, false), (false, true));
+        assert_eq!(start(false, true), (false, false));
+        assert_eq!(start(false, false), (false, false));
+        LaunchContext::of(false, || {
+            panic!("an ordinary launch asks the desktop nothing")
+        });
+    }
 
     #[test]
     fn the_autostart_flag_starts_hidden() {

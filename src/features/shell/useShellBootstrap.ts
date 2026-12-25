@@ -28,6 +28,7 @@ const TRAY_HINT_BODY = {
   taskbar: "tray:hint.body.taskbar",
   menuBar: "tray:hint.body.menuBar",
   panel: "tray:hint.body.panel",
+  minimized: "tray:hint.body.minimized",
 } as const satisfies Record<ClosedTo, string>;
 
 /**
