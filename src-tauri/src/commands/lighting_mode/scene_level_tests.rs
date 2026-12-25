@@ -22,10 +22,10 @@ use super::{
 use crate::commands::hue_intensity::LightingSmoothingPreset;
 use crate::commands::preview::SceneKind;
 
-const YOURS: f32 = 0.35;
-const NIGHT: f32 = 0.12;
+pub(super) const YOURS: f32 = 0.35;
+pub(super) const NIGHT: f32 = 0.12;
 
-fn colour(brightness: f32) -> SolidColorPayload {
+pub(super) fn colour(brightness: f32) -> SolidColorPayload {
     SolidColorPayload {
         r: 255,
         g: 110,
@@ -107,12 +107,12 @@ fn retune(rig: &Rig, brightness: f32, scene: Option<ScenePlay>) -> String {
         .code
 }
 
-fn snapshot(rig: &Rig) -> LightingRuntimeSnapshot {
+pub(super) fn snapshot(rig: &Rig) -> LightingRuntimeSnapshot {
     rig.state().snapshot.read()
 }
 
 /// (what runs, the run's own level, the user's brightness)
-fn levels(rig: &Rig) -> (Option<f32>, Option<f32>, f32) {
+pub(super) fn levels(rig: &Rig) -> (Option<f32>, Option<f32>, f32) {
     let snapshot = snapshot(rig);
     (
         snapshot.mode.chosen_brightness(),
@@ -471,7 +471,7 @@ fn an_effect_scene_plays_at_its_level() {
 // The tray's brightness: the slider's own way, without a window
 // ---------------------------------------------------------------------------
 
-fn from_tray(rig: &Rig, brightness: f32) -> Option<String> {
+pub(super) fn from_tray(rig: &Rig, brightness: f32) -> Option<String> {
     block_on(retune_from_tray(&rig.handle(), brightness))
         .expect("the retune resolves")
         .map(|result| result.status.code)
@@ -645,7 +645,7 @@ fn a_scene_from_the_tray_gives_way_to_what_was_chosen_while_it_was_getting_ready
     }
 }
 
-fn boot() -> ApplyOutputsRequest {
+pub(super) fn boot() -> ApplyOutputsRequest {
     ApplyOutputsRequest {
         mode: None,
         targets: None,
@@ -655,7 +655,7 @@ fn boot() -> ApplyOutputsRequest {
 }
 
 /// A login with the user's saved light on `targets`, before the page has asked for anything.
-fn at_login(mut saved: Value, targets: &[&str]) -> Rig {
+pub(super) fn at_login(mut saved: Value, targets: &[&str]) -> Rig {
     saved["lastOutputTargets"] = json!(targets);
     Rig::new(RigSetup {
         state: saved,
@@ -663,7 +663,7 @@ fn at_login(mut saved: Value, targets: &[&str]) -> Rig {
     })
 }
 
-fn saved_ambilight() -> Value {
+pub(super) fn saved_ambilight() -> Value {
     json!({ "lightingMode": { "kind": "ambilight", "ambilight": { "brightness": YOURS } } })
 }
 
@@ -749,7 +749,7 @@ fn a_scene_of_the_running_kind_from_the_tray_ends_a_preview() {
 // ---------------------------------------------------------------------------
 
 /// `chosen` is still starting Hue when the page asks for the light of last time.
-fn overtaken_by_the_launch(rig: &Rig, chosen: ApplyOutputsRequest) {
+pub(super) fn overtaken_by_the_launch(rig: &Rig, chosen: ApplyOutputsRequest) {
     let gate = rig.hue.hold_starts();
     let handle = rig.handle();
     let chosen = spawn(async move { apply_outputs_with(&handle, chosen).await });
@@ -767,7 +767,7 @@ fn overtaken_by_the_launch(rig: &Rig, chosen: ApplyOutputsRequest) {
     block_on(launch).unwrap().unwrap();
 }
 
-fn night_from_the_tray() -> ApplyOutputsRequest {
+pub(super) fn night_from_the_tray() -> ApplyOutputsRequest {
     ApplyOutputsRequest {
         mode: Some(solid(NIGHT)),
         scene: at(NIGHT),

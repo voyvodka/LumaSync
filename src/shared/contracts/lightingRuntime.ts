@@ -214,6 +214,8 @@ export interface ApplyOutputsOutcome {
  * fails while it is hidden. Only `user`, `popup` and `tray` requests publish
  * one, beside the two `boot` ends that `lastOutcome` names; a superseded request publishes none, since the newer one answers.
  * `requestId` only grows, so a surface that handled one never raises it again.
+ * A tray choice made before the page was there is answered by the launch restore, under the restore's
+ * `requestId`: when the restore carried it on and nothing waits for it, or when it had been refused by then.
  */
 export interface LightingOutcome {
   requestId: number;

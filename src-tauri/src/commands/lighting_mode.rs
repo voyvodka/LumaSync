@@ -92,6 +92,8 @@ mod outputs_tests;
 
 #[cfg(test)]
 mod scene_level_tests;
+#[cfg(test)]
+mod tray_launch_tests;
 
 #[cfg(test)]
 mod away_tests;

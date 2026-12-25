@@ -197,7 +197,8 @@ anyone could see. Each `user`, `popup` and `tray` transaction that runs to an en
 answer with its final snapshot; a superseded one publishes none, since the newer one answers. Of the
 others two endings nobody waits for any more publish one, with origin `boot`: a launch that ran and
 never saw the screen (below, "A launch without a picture"), and a return whose strip is there and never
-started. Every later publish carries it along unchanged.
+started. A launch that carries on a choice made before the page answers for it, with that choice's origin
+(below, "A choice made before the page is there"). Every later publish carries it along unchanged.
 
 - The main window reads its own choices from their replies and every other origin's from
   `lastOutcome`, through the same reader (`readAnswer` in `useLightingModeOrchestrator.ts`), so the
@@ -337,10 +338,30 @@ the wait.
 has loaded, and a Hue start takes seconds, so the restore the page sends can find a choice still on its way
 (`LightingIntent::persist_mode`). It used to write the light of last time over it, and the user's scene
 neither came up nor was saved. Now the restore takes the turn and keeps that intent, its payload and its
-level (`Arrival::carries_choice`), whatever "Lights on launch" says; the saved payloads only fill in what
-the session has not said (`TuningCell::fill`). The turn is the launch's, so it waits for a bridge or a strip
-that is late. A choice left to such a wait is saved as the wait is set, because what the wait brings back
-saves nothing. A page that reloads during a choice does the same.
+level (`Arrival::carries_choice`), whatever "Lights on launch" says. It asks every output the user has on, one
+the choice's own turn has just gone on without included (`bring_all`, `OutputsState::miss`). The turn is the
+launch's, so it waits for a bridge or a strip that is late. A page that reloads during a choice does the same.
+
+A strip needs about two seconds to settle at a login, and the device gate answers at once. A choice that comes
+before the page and is refused for a light that is only *late* is therefore kept as it was asked for
+(`keep_for_the_launch`) and no answer is published: the restore carries it on. Late is a strip that is saved
+and laid out and not listed yet, a saved port that was refused where Hue stands in for it, a bridge that does
+not answer, an area another app holds. A refused key, a missing layout, an area without lights or a capture
+that fails will not pass: that choice is refused, the light of last time comes up, and the page is told. It
+takes the first snapshot it reads for old news, so the session's first restore gives the tray's refusal its own
+ticket. The restore's own reply takes no notice down, or it would take that one.
+`tray_launch_tests.rs` walks every state of the two lights through this.
+
+A choice left to a wait is saved by the turn that sets the wait, because what the wait brings back saves
+nothing. That turn goes by having set one (`Transaction::wait_set`), not by one still being there: a bridge or
+a strip that came during the start answers its wait as it is set. A carried choice that nothing waits for is
+answered with the origin of whoever made it (`Transaction::carries`), as its own turn would have; for one that
+waits, the wait's end speaks, as at any launch.
+
+**A restore writes the saved light only where the session has none.** While a mode runs, starts or waits
+(`light_of_the_session`), a restore keeps that kind, "Lights on launch" does not turn it off, and the saved
+payloads only fill in what the session has not said (`TuningCell::fill`): a dim is written 300 ms after it
+rests, so the file can be older than the light.
 
 **A launch without a picture ends.** An autostarted app can be up before the monitor is, so a launch
 keeps its mode while the capture is tried. Where it has shown nothing after a minute
