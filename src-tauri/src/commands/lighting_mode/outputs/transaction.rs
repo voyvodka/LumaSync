@@ -928,7 +928,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         };
 
         if run_on.is_empty() {
-            if want_hue {
+            // Nobody starts Hue again for an app's light, so it ends as with any last output that goes.
+            let ends_with_hue =
+                self.kind == TxKind::AreaChange && self.state.outputs.holds_app_light();
+            if want_hue && !ends_with_hue {
                 // Hue alone, and Hue did not come up: nothing to run it on.
                 self.note_hue_not_started(had_config);
                 let mut running_after = running.clone();

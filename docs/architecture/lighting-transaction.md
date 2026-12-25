@@ -193,13 +193,19 @@ never been tried.
   leaves what a refused Start again leaves: beside a strip the mode goes on without Hue and says why; on Hue alone it
   keeps running without a stream. Under a test or a picture, or with a request waiting, only the stream is opened,
   since the mode is theirs to say.
+- *Under the light of an app it is that light that goes on*, and the user's own is still there once the app has
+  closed. On Hue alone, a Hue that is refused then ends an app's light, as its last output going does ("The light of
+  an app"): a mode of the user's waits there for Start again, which nobody presses for an app. Deleting the lit area
+  leaves of the user's own what it leaves of a light of theirs, so `hue` is out of the session's selection also where
+  their lights were off.
 - *An area somebody deleted meanwhile* leaves nothing to come back to. Hue leaves the mode, as when the area is
   deleted here (`release_hue_with`).
 - *It holds two locks in one order*, the lighting's turn and then `hold_starts_off`. A start holds the turn while it
   waits for the other, so the other way round would lock both for good.
 
 `hue/areas/lit_change_tests.rs` holds this as a table: everything Hue can be lit by, against everything the bridge
-can do about the write and everything that can be pressed at each step of it.
+can do about the write and everything that can be pressed at each step of it. An app's light is looked at twice, while
+it is on and after the app has closed.
 
 **A refused choice says why.** Every refusal used to reach the main window as a status code it did
 not read, so a press that changed nothing changed nothing on screen either:
