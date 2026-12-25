@@ -119,8 +119,10 @@ impl SerialPortIo for Ports {
     fn open_and_settle(&self, port_name: &str) -> serialport::Result<SettledPort> {
         locked(&self.opened).push(port_name.to_string());
         // Bounded, so a test that fails while it holds an open does not leave the run waiting.
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while self.hold.load(Ordering::SeqCst) && Instant::now() < deadline {
+        for _ in 0..5_000 {
+            if !self.hold.load(Ordering::SeqCst) {
+                break;
+            }
             std::thread::sleep(Duration::from_millis(2));
         }
         match locked(&self.refusals).pop_front() {

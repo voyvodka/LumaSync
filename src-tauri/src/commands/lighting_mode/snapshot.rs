@@ -376,6 +376,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
+    use crate::test_wait::wait_until;
 
     #[derive(Default)]
     pub(crate) struct Recorder {
@@ -469,7 +470,11 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         let burst = started.elapsed();
-        std::thread::sleep(RETUNE_PUBLISH_INTERVAL * 2);
+        wait_until("the last value is announced", || {
+            let last = sink.1.lock().unwrap();
+            let shown = last.as_ref().and_then(|last| last.mode.solid.as_ref());
+            shown.is_some_and(|solid| solid.r == 39)
+        });
 
         let emitted = sink.0.load(Ordering::SeqCst);
         // One per interval over the burst, the first at once and one trailing.
@@ -480,11 +485,6 @@ mod tests {
             "{emitted} emits for a {burst:?} burst (ceiling {ceiling})"
         );
         let last = sink.1.lock().unwrap().clone().unwrap();
-        assert_eq!(
-            last.mode.solid.map(|s| s.r),
-            Some(39),
-            "the last value was never announced"
-        );
         assert_eq!(last.revision, cell.read().revision);
     }
 

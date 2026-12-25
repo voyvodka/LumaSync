@@ -210,7 +210,6 @@ fn the_preview_line_does_what_its_tick_said() {
 /// macOS; on Linux it needs a display.
 #[cfg(target_os = "windows")]
 mod native {
-    use std::time::{Duration, Instant};
 
     use serde_json::{json, Value};
     use tauri::menu::MenuItemKind;
@@ -389,11 +388,7 @@ mod native {
                 .state
                 .and_then(|state| state.get("trayMenu").cloned())
         };
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while kept().is_none() {
-            assert!(Instant::now() < deadline, "the words were not kept");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        crate::test_wait::wait_until("the words are kept", || kept().is_some());
         assert_eq!(kept().unwrap()["texts"], turkish());
 
         // The same words again are not written again.

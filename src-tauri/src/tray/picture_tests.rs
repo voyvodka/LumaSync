@@ -1,8 +1,6 @@
 //! The menu while a test picture of the preview has the lights, or is about to: what it says, and what
 //! each line that can be pressed comes to, over the real session and the real transaction.
 
-use std::time::{Duration, Instant};
-
 use serde_json::json;
 use tauri::async_runtime::{block_on, spawn};
 use tauri::Manager;
@@ -16,6 +14,7 @@ use crate::commands::lighting_mode::tuning::ScenePlay;
 use crate::commands::lighting_mode::{given_back, play, previewing, start, Rig};
 use crate::commands::preview::scene::stop_preview_scene;
 use crate::commands::preview::{PreviewSessionState, SceneKind};
+use crate::test_wait::wait_until;
 
 const NIGHT: f32 = 0.12;
 const YOURS: f32 = 0.35;
@@ -35,14 +34,6 @@ const OVERS: [Over; 5] = [
     Over::Mode(LightingModeKind::Effect),
     Over::Night,
 ];
-
-fn wait_until(what: &str, done: impl Fn() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !done() {
-        assert!(Instant::now() < deadline, "timed out: {what}");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
 
 fn choose(rig: &Rig, mode: LightingModeConfig, level: Option<f32>) {
     let request = ApplyOutputsRequest {
@@ -283,7 +274,9 @@ fn a_step_pressed_before_the_picture_is_off_the_lights_is_not_lost() {
     });
 
     menu.press(Slot::Step(3));
-    std::thread::sleep(Duration::from_millis(50));
+    wait_until("the step comes for the turn", || {
+        state.waiting_for_the_turn() == 2
+    });
     drop(turn);
 
     block_on(stopped).unwrap().unwrap();

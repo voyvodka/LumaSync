@@ -82,7 +82,6 @@ mod transitions {
     use std::net::UdpSocket;
     use std::sync::mpsc;
     use std::sync::{Arc, Mutex};
-    use std::time::Duration;
 
     use serde_json::{json, Value};
     use tauri::test::MockRuntime;
@@ -94,6 +93,7 @@ mod transitions {
     };
     use crate::commands::local_outputs::LocalOutputRegistry;
     use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
+    use crate::test_wait::{wait_until, FAR_OFF};
 
     /// A mode app whose "usb" channel is a WLED sink on a loopback socket
     /// nobody reads, so a solid mode really applies and nothing leaves the
@@ -155,15 +155,18 @@ mod transitions {
         let turn = state.hold_transition_for_tests();
         let pending = in_background(&app, |app| apply_mode(app, solid(200)));
 
+        wait_until("the apply waits for the turn", || {
+            state.waiting_for_the_turn() == 1
+        });
         assert!(
-            pending.recv_timeout(Duration::from_millis(300)).is_err(),
+            pending.try_recv().is_err(),
             "a mode apply ran while another transition held the turn"
         );
         assert!(seen.lock().unwrap().is_empty(), "applied outside its turn");
 
         drop(turn);
         let response = pending
-            .recv_timeout(Duration::from_secs(5))
+            .recv_timeout(FAR_OFF / 2)
             .expect("the queued command must run once the turn is released");
         assert_eq!(
             status_code(&response),
@@ -184,17 +187,22 @@ mod transitions {
         let state = app.state::<LightingRuntimeState>();
         let turn = state.hold_transition_for_tests();
         let mut pending = Vec::new();
+        let queued = |count| {
+            wait_until("it takes its place behind the others", || {
+                state.waiting_for_the_turn() == count
+            });
+        };
         for r in [10u8, 20, 30, 40, 50] {
             pending.push(in_background(&app, move |app| apply_mode(app, solid(r))));
-            std::thread::sleep(Duration::from_millis(100));
+            queued(pending.len());
         }
         pending.push(in_background(&app, stop_mode));
-        std::thread::sleep(Duration::from_millis(100));
+        queued(pending.len());
         drop(turn);
 
         for response in pending {
             response
-                .recv_timeout(Duration::from_secs(5))
+                .recv_timeout(FAR_OFF / 2)
                 .expect("every queued command must answer");
         }
         assert_eq!(
@@ -219,7 +227,7 @@ mod transitions {
         });
 
         let code = rx
-            .recv_timeout(Duration::from_secs(2))
+            .recv_timeout(FAR_OFF / 2)
             .expect("the shutdown stop waited behind the transition queue")
             .expect("stop must resolve");
         assert_eq!(code, "LIGHTING_MODE_STOPPED");

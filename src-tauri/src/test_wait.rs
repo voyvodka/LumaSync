@@ -33,6 +33,19 @@ pub(crate) async fn eventually(what: &str, mut done: impl FnMut() -> bool) {
     panic!("never came true: {what}");
 }
 
+/// `eventually` on a paused clock, which goes on by `step` a look.
+pub(crate) async fn eventually_by(step: Duration, what: &str, mut done: impl FnMut() -> bool) {
+    for _ in 0..LOOKS {
+        if done() {
+            return;
+        }
+        tokio::time::sleep(step).await;
+        // For what runs on a thread the paused clock knows nothing of.
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    panic!("never came true: {what}");
+}
+
 /// Holds a fake up until the test opens it: "it did not wait for that" is then an order, not a time.
 #[derive(Clone, Default)]
 pub(crate) struct Gate(Arc<(Mutex<Door>, Condvar)>);

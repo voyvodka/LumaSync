@@ -1,8 +1,8 @@
 //! The lighting transaction's commands over IPC, through the main window's
 //! real grants.
 
+use crate::test_wait::FAR_OFF;
 use std::sync::{mpsc, Arc};
-use std::time::Duration;
 
 use serde_json::{json, Value};
 use tauri::test::MockRuntime;
@@ -174,7 +174,7 @@ fn answers_while_the_runtime_is_locked(command: &'static str) {
         let _ = tx.send(invoke(&webview, command, json!({})));
     });
     let answered = rx
-        .recv_timeout(Duration::from_millis(500))
+        .recv_timeout(FAR_OFF / 2)
         .unwrap_or_else(|_| panic!("{command} waited on the runtime lock"));
 
     let value = answered.expect("the read resolves");

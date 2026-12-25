@@ -55,7 +55,7 @@ use crate::commands::runtime_telemetry::RuntimeTelemetryState;
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternKind, TestPatternSpeed};
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
 use crate::shutdown::{app_cleanup_steps, run_cleanup, CleanupBudget};
-use crate::test_wait::{wait_until, FAR_OFF};
+use crate::test_wait::{eventually_by, wait_until, FAR_OFF};
 
 use OutputTarget::{Hue, Usb};
 
@@ -3037,15 +3037,10 @@ fn a_boot_restore_waits_out_a_held_area_and_resumes_once() {
         assert_eq!(restore.status.code, "OUTPUTS_REFUSED");
         assert_eq!(restore.snapshot.mode.kind, LightingModeKind::Off);
 
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while rig.running().kind != LightingModeKind::Ambilight {
-            assert!(
-                Instant::now() < deadline,
-                "the restore never resumed: {:?}",
-                events(&rig)
-            );
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
+        eventually_by(Duration::from_millis(100), "the restore resumes", || {
+            rig.running().kind == LightingModeKind::Ambilight
+        })
+        .await;
     });
 
     assert_eq!(rig.hue.probes_made(), 3);
@@ -3084,19 +3079,11 @@ fn a_boot_restore_left_on_usb_adds_hue_back_once_the_area_frees() {
             Some(HueLeftOutReason::Unreachable)
         );
 
-        let deadline = Instant::now() + Duration::from_secs(10);
-        loop {
+        eventually_by(Duration::from_millis(100), "Hue joins", || {
             let snapshot = rig.state().snapshot.read();
-            if snapshot.active_targets.contains(&Hue) && snapshot.phase == LightingPhase::Idle {
-                break;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "Hue never joined: {:?}",
-                events(&rig)
-            );
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
+            snapshot.active_targets.contains(&Hue) && snapshot.phase == LightingPhase::Idle
+        })
+        .await;
     });
 
     let busy_seen = rig
@@ -3174,11 +3161,10 @@ fn a_user_choice_after_the_wait_gave_up_takes_its_notice_down() {
             .await
             .unwrap();
         tokio::time::sleep(BOOT_HUE_RETRY_WINDOW + BOOT_HUE_RETRY_POLL).await;
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while rig.state().snapshot.read().boot_hue_retry != Some(BootHueRetryState::GaveUp) {
-            assert!(Instant::now() < deadline, "the wait never gave up");
-            tokio::time::sleep(Duration::from_millis(500)).await;
-        }
+        eventually_by(Duration::from_millis(500), "the wait gives up", || {
+            rig.state().snapshot.read().boot_hue_retry == Some(BootHueRetryState::GaveUp)
+        })
+        .await;
 
         apply_outputs_with(&handle, user(Some(off()), None))
             .await
@@ -3204,11 +3190,10 @@ fn a_boot_wait_that_times_out_says_so() {
         apply_outputs_with(&handle, request(LightingOrigin::Boot, None, None))
             .await
             .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while rig.state().snapshot.read().boot_hue_retry != Some(BootHueRetryState::GaveUp) {
-            assert!(Instant::now() < deadline, "the wait never gave up");
-            tokio::time::sleep(Duration::from_millis(500)).await;
-        }
+        eventually_by(Duration::from_millis(500), "the wait gives up", || {
+            rig.state().snapshot.read().boot_hue_retry == Some(BootHueRetryState::GaveUp)
+        })
+        .await;
     });
     assert_eq!(rig.running().kind, LightingModeKind::Off);
 }

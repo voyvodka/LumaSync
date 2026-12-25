@@ -2,7 +2,7 @@
 //! ends without light the user hears it once, in the words a tray choice that failed at once has; a
 //! launch nobody pressed anything for stays as quiet as it was.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use tauri::async_runtime::block_on;
@@ -23,6 +23,7 @@ use super::tray_launch_tests::{
 };
 use super::LightingModeKind;
 use crate::commands::hue::state_store::HueRuntimeTriggerSource;
+use crate::test_wait::eventually_by;
 
 const KEY_REFUSED: &str = "AUTH_INVALID_CREDENTIALS";
 
@@ -171,11 +172,10 @@ fn a_scene_whose_area_stays_held_is_told_in_place_of_the_launchs_notice() {
         for request in [night_from_the_tray(), boot()] {
             apply_outputs_with(&handle, request).await.unwrap();
         }
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while snapshot(&rig).last_outcome.is_none() {
-            assert!(Instant::now() < deadline, "nobody said it");
-            tokio::time::sleep(Duration::from_millis(500)).await;
-        }
+        eventually_by(Duration::from_millis(500), "somebody says it", || {
+            snapshot(&rig).last_outcome.is_some()
+        })
+        .await;
     });
 
     hue_did_not_start(&rig, HueLeftOutReason::InUse);
