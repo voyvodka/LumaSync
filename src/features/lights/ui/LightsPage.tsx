@@ -8,6 +8,7 @@ import { MODE_GUARD_REASONS, type ModeGuardReason } from "@/features/mode/state/
 import { ModeStrip } from "@/features/mode/ui/ModeStrip";
 import { usePlayingPicture } from "@/features/preview/state/previewSessionStore";
 import { PictureCard } from "@/features/preview/ui/PictureCard";
+import { useMissingHueArea } from "@/features/hue/state/missingHueArea";
 import { roomAwareStatus } from "@/features/room-map/model/roomAware";
 import { Scenes } from "@/features/scenes/ui/Scenes";
 import { useRuntimeHealth } from "@/features/telemetry/runtimeHealthSource";
@@ -25,7 +26,7 @@ import { rgbToHex } from "@/shared/lib/color";
 import { shallowEqual } from "@/shared/lib/store";
 import { ModeStage } from "@/features/mode/ui/ModeStage";
 import { needsLeds } from "../model/lightState";
-import { isHueOn, lightName, lightToFix, type Light } from "../model/lights";
+import { isHueOn, isWithoutArea, lightName, lightToFix, type Light } from "../model/lights";
 import { useStageChange } from "../state/useStageChange";
 import { OutputsRail } from "./OutputsRail";
 import { useTvAnchor } from "./useTvAnchor";
@@ -55,6 +56,8 @@ export interface LightsPageProps {
   onSwitchLight: (light: Light, on: boolean) => void;
   /** The rail's "+": lights are added on Devices. */
   onAddOutput?: () => void;
+  /** The Hue page, where the area a paired bridge lacks is made or chosen. */
+  onOpenHue?: () => void;
   onOpenLight?: (light: Light) => void;
 }
 
@@ -75,11 +78,12 @@ export function LightsPage({
   onModeChange,
   onSwitchLight,
   onAddOutput,
+  onOpenHue,
   onOpenLight,
 }: LightsPageProps) {
   const { t, i18n } = useTranslation();
   const tvAnchor = useTvAnchor();
-  const changeStage = useStageChange(onModeChange);
+  const changeStage = useStageChange(onModeChange, mode.kind !== LIGHTING_MODE_KIND.OFF);
   const lastLit = usePreference("lastLitKind");
   const picture = usePlayingPicture();
   // Why the mode buttons are dim — calibration, no output, still checking — is said by the shell
@@ -98,6 +102,7 @@ export function LightsPage({
   // A choice in flight is not a lock: the strip and scenes ignore presses then, without dimming.
   const nonOffLocked = calibrationLocked || availability !== "ready";
   const fix = availability === "none" ? lightToFix(lights) : null;
+  const missingArea = useMissingHueArea();
   // Nothing lights until a chosen strip has its layout, so that is the one step the stage offers.
   const unlaid = calibrationLocked && availability !== "none" ? lights.find(needsLeds) : undefined;
   const normalized = normalizeLightingModeConfig(mode);
@@ -149,7 +154,7 @@ export function LightsPage({
               [LIGHTING_MODE_KIND.EFFECT]: { key: effect.id, text: t(`lights:effect.names.${effect.id}`) },
             }}
             // The kind alone: Rust keeps each mode's last settings.
-            onSelect={(next) => onModeChange(MODE_KINDS[next].config({}))}
+            onSelect={(next) => changeStage(MODE_KINDS[next].config({}))}
           />
           <Scenes mode={normalized} showsMode={picture === null} disabled={nonOffLocked} busy={isModeTransitioning} onApply={onModeChange} />
           {picture !== null ? (
@@ -163,11 +168,12 @@ export function LightsPage({
               lastLit={lastLit}
               // Kind only: Rust brings back that mode's saved settings, the ones the dimmed stage shows.
               onTurnOn={nonOffLocked || isModeTransitioning ? undefined : () => onModeChange({ kind: lastLit })}
-              onAddLight={availability === "none" ? onAddOutput : undefined}
+              onAddLight={availability === "none" ? (missingArea === null ? onAddOutput : onOpenHue) : undefined}
+              missingArea={missingArea}
               noneIsOn={availability === "off"}
               onSetUpLeds={unlaid && onOpenLight ? () => onOpenLight(unlaid) : undefined}
               trouble={
-                fix && onOpenLight ? { name: lightName(fix, t), word: t(fix.word), onOpen: () => onOpenLight(fix) } : undefined
+                fix && !isWithoutArea(fix) && onOpenLight ? { name: lightName(fix, t), word: t(fix.word), onOpen: () => onOpenLight(fix) } : undefined
               }
             />
           )}

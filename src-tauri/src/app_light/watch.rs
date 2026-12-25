@@ -9,6 +9,8 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use serde::Serialize;
+
 use super::desktop::{Desktop, Seen, Stands, WindowId};
 use super::rule::{Answer, Event, Hold, Look, Machine, Subject, IN_FRONT_FOR};
 use super::saved::{AppLight, AppRules};
@@ -49,6 +51,39 @@ impl Turn {
 /// Makes the desktop on the thread that uses it.
 type MakeDesktop = Box<dyn Fn() -> Box<dyn Desktop> + Send + Sync>;
 
+/// Hears what the list says beside its rows, with no lock of the rule held. Two can come out of order.
+type Announce = Box<dyn Fn(AppLightsSnapshot) + Send + Sync>;
+
+/// `FULL_SCREEN_ROW` in `src/shared/contracts/appLight.ts`: no entry has it for an id.
+const FULL_SCREEN_ROW: &str = "fullScreen";
+
+/// `AppLightsSnapshot` in the same contract.
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppLightsSnapshot {
+    pub revision: u64,
+    /// The row whose light is on.
+    pub on: Option<String>,
+    /// The row whose light was asked for last and did not start, and why. Until another light starts,
+    /// or the list is another.
+    pub refused: Option<RefusedAppLight>,
+}
+
+/// `RefusedAppLight` in the same contract.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefusedAppLight {
+    pub row: String,
+    pub why: Box<LightingOutcome>,
+}
+
+fn row_of(subject: &Subject) -> String {
+    match subject {
+        Subject::Listed(id) => id.clone(),
+        Subject::FullScreen(_) => FULL_SCREEN_ROW.to_string(),
+    }
+}
+
 enum Said {
     Event(Event),
     /// Another app may be in front.
@@ -64,6 +99,7 @@ pub struct AppLights {
 struct Shared {
     lights: Arc<dyn Lights>,
     desktop: MakeDesktop,
+    announce: Announce,
     choices: Arc<AtomicU64>,
     state: Mutex<State>,
 }
@@ -81,28 +117,21 @@ struct State {
     /// The last thread broke off with a light from before still kept, and this many choices made by then.
     /// After another choice there is nothing to give back.
     owed: Option<u64>,
-    /// The entry whose light was asked for last and did not start, and why. Until another light starts,
-    /// or the list is another.
-    refused: Option<Refused>,
+    /// What the list says beside its rows.
+    shown: AppLightsSnapshot,
     over: bool,
     /// Everything that was told, thread or not.
     #[cfg(test)]
     heard: Vec<String>,
 }
 
-/// An entry of the list whose light did not start.
-#[derive(Clone, Debug)]
-pub struct Refused {
-    pub subject: Subject,
-    pub why: Box<LightingOutcome>,
-}
-
 impl AppLights {
-    pub fn new(lights: Arc<dyn Lights>, desktop: MakeDesktop) -> Self {
+    pub fn new(lights: Arc<dyn Lights>, desktop: MakeDesktop, announce: Announce) -> Self {
         Self {
             shared: Arc::new(Shared {
                 lights,
                 desktop,
+                announce,
                 choices: Arc::default(),
                 state: Mutex::default(),
             }),
@@ -117,8 +146,9 @@ impl AppLights {
             return;
         }
         // Whether the entry is still there, and with that light, is for the next try to find out.
+        let mut news = None;
         if state.rules != rules {
-            state.refused = None;
+            news = state.show(|shown| shown.refused.take().is_some());
             state.rules.clone_from(&rules);
         }
         if state.thread.is_some() {
@@ -126,6 +156,8 @@ impl AppLights {
         } else if !rules.is_empty() || state.owed.is_some() {
             self.shared.begin(&mut state, rules);
         }
+        drop(state);
+        self.shared.announce(news);
     }
 
     /// `set_rules` after a write that left the list as it was: a thread that broke off begins again.
@@ -180,9 +212,9 @@ impl AppLights {
         state.tell(Said::Event(Event::GoOn(hold)));
     }
 
-    /// What the list says beside an entry whose light could not start.
-    pub fn refused(&self) -> Option<Refused> {
-        self.shared.state().refused.clone()
+    /// What the list says beside its rows.
+    pub fn shown(&self) -> AppLightsSnapshot {
+        self.shared.state().shown.clone()
     }
 
     /// The running light ended by itself, as when the last output that ran it was unplugged.
@@ -234,6 +266,17 @@ impl State {
             let _ = thread.send(said);
         }
     }
+
+    /// `change` says whether it changed anything. What is to be announced then, once the lock is free.
+    fn show(
+        &mut self,
+        change: impl FnOnce(&mut AppLightsSnapshot) -> bool,
+    ) -> Option<AppLightsSnapshot> {
+        change(&mut self.shown).then(|| {
+            self.shown.revision += 1;
+            self.shown.clone()
+        })
+    }
 }
 
 impl Shared {
@@ -241,6 +284,32 @@ impl Shared {
         self.state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn announce(&self, news: Option<AppLightsSnapshot>) {
+        if let Some(shown) = news {
+            (self.announce)(shown);
+        }
+    }
+
+    /// Says which light is on, once the lights are through with what was decided.
+    fn show_on(&self, subject: Option<&Subject>) {
+        let on = subject.map(row_of);
+        let news = self.state().show(|shown| {
+            let changes = shown.on != on;
+            shown.on = on;
+            changes
+        });
+        self.announce(news);
+    }
+
+    fn show_refused(&self, refused: Option<RefusedAppLight>) {
+        let news = self.state().show(|shown| {
+            let changes = shown.refused.is_some() || refused.is_some();
+            shown.refused = refused;
+            changes
+        });
+        self.announce(news);
     }
 
     fn begin(self: &Arc<Self>, state: &mut State, rules: AppRules) {
@@ -295,7 +364,7 @@ impl Shared {
             Err(error) => log::warn!("[app-light] cannot hear which app is in front: {error}"),
         }
         let mut watch = Watch::new(desktop, Arc::clone(&self.lights), &self.choices, choices);
-        watch.tell = Box::new(|refused| self.state().refused = refused);
+        watch.tell = Box::new(|refused| self.show_refused(refused));
         watch.machine = Machine::taking_over(owed.is_some());
         'listening: loop {
             let said = match watch.next() {
@@ -307,6 +376,7 @@ impl Shared {
                 Err(RecvTimeoutError::Timeout) => watch.wake(Instant::now()),
                 Err(RecvTimeoutError::Disconnected) => break,
             }
+            self.show_on(watch.machine.holds().as_ref());
             *owed = watch.owed();
             while watch.machine.is_idle() {
                 // Under the lock everything is said under, so nothing is said to a thread that is gone.
@@ -317,6 +387,7 @@ impl Shared {
                 };
                 drop(state);
                 watch.hear(Instant::now(), said);
+                self.show_on(watch.machine.holds().as_ref());
                 *owed = watch.owed();
             }
         }
@@ -339,7 +410,7 @@ struct Watch<'a> {
     /// their window shows, or name themselves after it is there, and nobody tells of either.
     second_look: Option<Instant>,
     /// Hears of each light that was asked for whether it was refused.
-    tell: Box<dyn Fn(Option<Refused>) + 'a>,
+    tell: Box<dyn Fn(Option<RefusedAppLight>) + 'a>,
 }
 
 impl<'a> Watch<'a> {
@@ -477,8 +548,8 @@ impl<'a> Watch<'a> {
                     let refused = match &started {
                         Ok(()) => None,
                         Err(NotStarted(why)) => why.clone().and_then(|why| {
-                            Some(Refused {
-                                subject: subject?,
+                            Some(RefusedAppLight {
+                                row: row_of(&subject?),
                                 why,
                             })
                         }),

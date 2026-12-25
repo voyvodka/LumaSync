@@ -430,8 +430,9 @@ made in between, could lose the other.
   a WLED device is asked once, the first of those that are on; a strip that a run asked for and did not get counts as not asked, and the
   running mode takes it as one that joins; Hue is probed, and the mode that runs gets a fresh stream, also in
   place of one that is up, whose lamps can be dark. A start of Hue that is under way goes on: a second one began the wait over.
-  On a light whose worker ended on a panic it chooses the running mode again, which is all that starts a
-  new worker; one that ended under a picture of the preview starts that picture again.
+  On a light whose worker ended on a panic it names the running mode again, which is all that starts a
+  new worker, and chooses none, since that mode can be an app's (`app-light.md`); one that ended under a
+  picture of the preview starts that picture again.
 - *Forget* writes first and lets go of the device after that. The other way round, a write that failed left
   a light that was dark and still in the list. When the lighting does not let go, the row is put back. A
   port that another row names too is kept. It switches no other strip on: with none left on, `usb` goes from the
@@ -455,6 +456,12 @@ list arrives meanwhile.
 - **A strip that is connected and not in the file yet has no row.** The shell adds it to the list itself
   (`UNSAVED_STRIP_ID`), and its first layout, which saves it, still goes through `withStripLayout`. The
   other way round it leaves out a saved strip with no device, which Devices alone lists.
+
+**A list Rust alone writes has no step.** `hueChangeableAreas` is optional and additive: absent reads as "none",
+so an older file, or one an older build has written, only means that each area is asked about once more. An
+older build carries the key along unread. An undone delete moves an area's records to a new id in one write
+(`move_area`, `hue.md`); the ids are the only thing it changes, so a record this build does not know goes with
+its area.
 
 **The captured display is stored under two keys.** `selectedDisplayId` is the string every build
 reads; `captureDisplay` (`SavedDisplay`) is what the chosen display looked like when it was last seen,

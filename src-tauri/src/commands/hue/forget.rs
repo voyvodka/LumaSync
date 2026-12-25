@@ -4,7 +4,7 @@
 //! ("Forgetting a bridge").
 
 use log::{info, warn};
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Manager, Runtime};
 
 use super::super::lighting_mode::outputs::{
     cancel_boot_hue_waits, choose_targets_outright, release_hue_with,
@@ -12,6 +12,7 @@ use super::super::lighting_mode::outputs::{
 use super::super::lighting_mode::snapshot::OutputTarget;
 use super::super::shell_state::{self, PersistedShellState};
 use super::super::status::CommandStatus;
+use super::areas::HueAreaChanges;
 use super::bridge_identity::normalize_bridge_id;
 use super::credential_store::{default_store, forget_pair_for_bridge, PairForget, SecretStore};
 use super::health;
@@ -24,6 +25,7 @@ pub(crate) const HUE_BRIDGE_STATE_KEYS: &[&str] = &[
     "lastHueBridge",
     "lastHueAreaId",
     "hueBridgeSyncedPositions",
+    "hueChangeableAreas",
     "hueAppKey",
     "hueClientKey",
     "hueCredentialStatus",
@@ -112,6 +114,9 @@ pub(crate) async fn forget_hue_bridge_with<R: Runtime>(
         );
     }
     health::note_settings_saved(app, HUE_BRIDGE_STATE_KEYS.iter().copied());
+    if let Some(changes) = app.try_state::<HueAreaChanges>() {
+        changes.forget();
+    }
 
     match forget_pair_for_bridge(store, bridge_id) {
         PairForget::Failed(reason) => notes.push(format!(
@@ -190,6 +195,7 @@ mod tests {
                 "credentialStorageBackend": "keychain",
                 "hueCredentialStatus": "valid",
                 "hueOnboardingStep": "ready",
+                "hueChangeableAreas": ["area-1"],
                 "hueBridgeSyncedPositions": { "area-1": [{ "channelId": 0, "positionX": 0.1, "positionY": 0.8 }] },
                 "hueOffBehavior": "restore",
                 "roomMap": {

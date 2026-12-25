@@ -50,7 +50,7 @@ fn choose(rig: &Rig, mode: LightingModeConfig, level: Option<f32>) {
         targets: Some(vec!["usb".into()]),
         lights: None,
         origin: LightingOrigin::User,
-        scene: level.map(|level| ScenePlay { level: Some(level) }),
+        scene: level.map(|level| ScenePlay::at(Some(level))),
     };
     let chosen = block_on(apply_outputs_with(&rig.handle(), request)).unwrap();
     assert_eq!(chosen.status.code, "OUTPUTS_APPLIED", "setup: {chosen:?}");

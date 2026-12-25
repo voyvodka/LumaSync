@@ -615,7 +615,7 @@ describe("LightsPage — the local output row names what is actually bound", () 
 
   it("leads to the Hue page while its setup is not finished", async () => {
     const onOpenLight = vi.fn<(light: Light) => void>();
-    const [bridge] = lightsOf([hueRow("off")], [], false);
+    const [bridge] = lightsOf([hueRow("off")], [], null, false);
     render(
       <Page
         mode={{ kind: "off" }}

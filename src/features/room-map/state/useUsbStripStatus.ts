@@ -25,6 +25,12 @@ export interface LightNow {
   off: boolean;
 }
 
+/** What is said of one that is not there to be lit; null where it is, or nothing is known yet. */
+export function awayWordOf({ status, word }: LightNow): TranslationKey | null {
+  if (status === "unlinked") return "roomMap:inspector.usbNoPort";
+  return status === "disconnected" ? (word ?? "roomMap:inspector.usbConnectionDisconnected") : null;
+}
+
 export interface UsbStripStatus {
   /** A drawn strip, by the port it is on; two saved on one port are the first of them. */
   stripStatus: (strip: UsbStripPlacement) => LightNow;

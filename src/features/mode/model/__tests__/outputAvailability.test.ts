@@ -47,7 +47,7 @@ describe("outputAvailability", () => {
   });
 
   it("says of a paired bridge with no area that nothing is there, not that it is off", () => {
-    const [unfinished] = lightsOf([hueRow("off")], [], false);
+    const [unfinished] = lightsOf([hueRow("off")], [], null, false);
     expect(says({ lights: [unfinished!] })).toBe("none");
     expect(says({ lights: [strip(false), unfinished!] })).toBe("off");
   });

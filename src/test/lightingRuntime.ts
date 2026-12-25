@@ -12,6 +12,7 @@ export function runtimeSnapshot(overrides: Partial<LightingRuntimeSnapshot> = {}
     mode: { kind: "off" },
     brightness: 1,
     active: false,
+    forApp: false,
     activeTargets: [],
     selectedTargets: ["usb"],
     missingTargets: [],

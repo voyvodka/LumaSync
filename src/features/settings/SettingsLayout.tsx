@@ -89,6 +89,7 @@ const LightsPanel = memo(function LightsPanel() {
   const openLight = useOpenLight();
   const { goToSection } = useNavigationActions();
   const openDevices = useCallback(() => void goToSection(SECTION_IDS.DEVICES), [goToSection]);
+  const openHue = useCallback(() => void goToSection(SECTION_IDS.DEVICES, "hue"), [goToSection]);
   return (
     <div className="h-full overflow-hidden">
       <LightsPage
@@ -104,6 +105,7 @@ const LightsPanel = memo(function LightsPanel() {
         onModeChange={changeMode}
         onSwitchLight={switchLight}
         onAddOutput={openDevices}
+        onOpenHue={openHue}
         onOpenLight={openLight}
       />
     </div>
@@ -209,11 +211,13 @@ const RoomMapPanel = memo(function RoomMapPanel() {
   const hue = useHueShellStatus(selectRoomMapHue, shallowEqual);
   const { goToSection, openLedSetup } = useNavigationActions();
   const openDevices = useCallback(() => void goToSection(SECTION_IDS.DEVICES), [goToSection]);
+  const openHue = useCallback(() => void goToSection(SECTION_IDS.DEVICES, "hue"), [goToSection]);
   const openStripLayout = useCallback((stripId: string) => void openLedSetup(stripId), [openLedSetup]);
   return (
     <div className="h-full overflow-hidden">
       <RoomMapSurface.Component
         onNavigateToDevices={openDevices}
+        onNavigateToHue={openHue}
         onOpenLedSetup={openStripLayout}
         hueReachable={hue.reachable}
         hueIsOn={hueIsOn}

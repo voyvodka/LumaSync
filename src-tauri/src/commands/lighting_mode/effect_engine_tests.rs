@@ -170,14 +170,15 @@ fn a_room_without_a_tv_draws_its_lights_where_the_map_puts_them() {
         hue_channel(0, 0.95, -0.6, Some(0.7)),
         hue_channel(1, 0.8, 0.9, None),
     ];
-    let room = RoomSampling::PlacementsOnly(vec![HueChannelPlacementOverride {
+    let placed = HueChannelPlacementOverride {
         channel_id: 0,
         light_key: None,
         standing: Default::default(),
         position_x: 0.95,
         position_y: -0.6,
         position_z: Some(0.7),
-    }]);
+    };
+    let room = RoomSampling::without_tv(None, vec![placed]);
     let (seq, counts) = strip(0);
     let now = Instant::now();
     let drawn = |channels: &[HueAreaChannel], room: Option<&RoomSampling>| {

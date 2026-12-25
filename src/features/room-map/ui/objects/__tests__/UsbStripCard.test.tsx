@@ -256,6 +256,20 @@ describe("UsbStripCard — one press round a piece", () => {
     expect(offers()).toEqual([]);
   });
 
+  it("is the main button again for one laid round another piece and carried here, its next corner under More", () => {
+    const other: FurniturePlacement = { ...desk, id: "u", x: 3.2, y: 2.8 };
+    // As laid round the first, 2.1 m right and 1.7 m down of it.
+    const at = { startX: 3.09, startY: 2.71, corners: [{ x: 3.09, y: 3.46 }, { x: 4.71, y: 3.46 }], endX: 4.71, endY: 2.71, mountHeightMeters: 0.74 };
+    const { actions } = show(at, { config: { furniture: [desk, other] } });
+    expect(main("roomMap:inspector.usbAround.desk")).not.toBeNull();
+    openMore();
+    expect(offers()).toEqual(["roomMap:inspector.usbAround.desk"]);
+    expect(screen.getByRole("button", { name: "roomMap:inspector.usbAddCorner" })).toHaveAttribute("data-more-row");
+    expect(screen.getByRole("button", { name: "roomMap:inspector.usbConnect" })).toHaveAttribute("data-more-row");
+    fireEvent.click(main("roomMap:inspector.usbAround.desk")!);
+    expect(actions.onUpdateUsbStrip.mock.lastCall?.[1]).toMatchObject({ startX: 3.19, startY: 2.81, endX: 4.81, endY: 2.81 });
+  });
+
   it("offers a locked strip and the screen's light nothing", () => {
     const at = { startX: 1, startY: 2, endX: 2.6, endY: 2 };
     const { unmount } = show({ ...at, locked: true }, { config: { furniture: [desk] } });

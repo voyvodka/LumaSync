@@ -118,6 +118,7 @@ export default {
       usbUnsupportedNoFallback: "The USB strip could not be opened, and no other light is set up",
       hueColorNoLights: "Hue colour not applied — no addressable lights in the entertainment area",
       outputNone: "No lights connected — add a USB strip, WLED or Hue",
+      outputNoArea: "Hue is paired, but it has no area to light",
       outputNoneKnown: "No light to use — {{name}}: {{word}}",
       outputNoneStopped: "The Hue Bridge didn't answer on this network — stopped looking for it",
       outputChecking: "Looking for your lights…",
@@ -125,6 +126,8 @@ export default {
       ledSetupNext: "Strip connected — next, tell LumaSync how many LEDs sit on each screen edge",
       onboarding: {
         devices: "Welcome — add a light to start",
+        createArea: "Hue is paired — now create an area",
+        chooseArea: "Hue is paired — now choose an area",
         ledSetup: "Tell LumaSync how many LEDs sit on each screen edge",
         turnOn: "Last step — turn on Ambilight to mirror your screen",
       },

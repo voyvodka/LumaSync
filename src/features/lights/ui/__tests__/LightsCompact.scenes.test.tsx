@@ -72,7 +72,7 @@ describe("LightsCompact scenes", () => {
   // The edit's bar is in the full window: here the slider looks like the user's own, and it is.
   it("dims the user's brightness while an edit is left open in the full window", async () => {
     const mode: LightingModeConfig = { kind: "ambilight", ambilight: { brightness: 0.35 } };
-    act(() => setSceneEdit({ sceneId: null, name: "", before: { mode, smoothing: "moderate" } }));
+    act(() => setSceneEdit({ sceneId: null, name: "", before: { mode, smoothing: "moderate", forApp: false } }));
     const changeMode = await renderCompact(mode);
     fireEvent.change(screen.getByRole("slider"), { target: { value: "15" } });
     expect(changeMode).toHaveBeenCalled();

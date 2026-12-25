@@ -28,6 +28,8 @@ const tray: Catalogue<typeof enTray> = {
     running: "● {{mode}} · {{outputs}}",
     runningNoOutputs: "● {{mode}}",
     runningLights: "● {{mode}} · {{lit}}/{{total}} ışık",
+    forApp: "● {{mode}} · {{outputs}} · açık uygulama için",
+    forAppNoOutputs: "● {{mode}} · açık uygulama için",
   },
   hint: {
     title: "LumaSync çalışmaya devam ediyor",

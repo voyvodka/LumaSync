@@ -100,6 +100,13 @@ function announceShellStateChange(changed: ShellStateChanged): void {
   void emitMockEvent(SHELL_EVENTS.STATE_CHANGED, changed);
 }
 
+/** `keep_response_for_the_run` in `outputs/app_light.rs`, which the lighting fixtures answer: `true` where
+ *  an app's light took the response, so it is no setting. */
+let takesResponse: (preset: unknown) => boolean = () => false;
+export function onResponseSaved(takes: typeof takesResponse): void {
+  takesResponse = takes;
+}
+
 export const shellHandlers = {
   [DISPLAY_COMMANDS.GET_DISPLAYS]: () => followDisplays(),
   [DISPLAY_COMMANDS.CHOOSE_CAPTURE_DISPLAY]: ({ displayId }) => {
@@ -159,11 +166,13 @@ export const shellHandlers = {
   [SHELL_COMMANDS.PATCH_SHELL_STATE]: ({ patch }) => {
     refuseWriteIfScenarioSaysSo();
     ensureSeeded();
-    const next: Record<string, unknown> = { ...shellStateBacking, ...patch.set };
+    const { lightingIntensityPreset, ...others } = patch.set;
+    const set = lightingIntensityPreset !== undefined && takesResponse(lightingIntensityPreset) ? others : patch.set;
+    const next: Record<string, unknown> = { ...shellStateBacking, ...set };
     for (const key of patch.remove) delete next[key];
     commit(next);
     announceShellStateChange({
-      set: patch.set,
+      set,
       remove: [...patch.remove],
       revision: shellStateRevision,
       writerId: patch.writerId ?? null,

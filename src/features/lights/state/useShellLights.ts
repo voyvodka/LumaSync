@@ -1,6 +1,7 @@
 import { useRef } from "react";
 
 import type { LocalSink } from "@/features/device/localSink";
+import { useMissingHueArea } from "@/features/hue/state/missingHueArea";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import { LIGHT_BRAND, LIGHT_REASON, LIGHT_STATE, type LightRow } from "@/shared/contracts/lights";
 
@@ -42,13 +43,14 @@ function unsavedStrip(sink: LocalSink, layout: LightRow["layout"]): LightFacts {
  *  Devices alone lists, and the strip that has no row yet. */
 export function useShellLights({ localSink, missingTargets, hueConfigured }: ShellLightsInput): readonly Light[] {
   const rows = useLightRows(everyRow);
+  const missingArea = useMissingHueArea();
   const known = (rows ?? []).filter(hasDevice);
   // While one is being saved, the strip it takes the place of still stands in the list: that one is told of.
   const unsaved =
     rows !== null && localSink !== null && !known.some(({ brand }) => brand !== LIGHT_BRAND.HUE)
       ? [unsavedStrip(localSink, primaryStripRow(rows)?.layout ?? null)]
       : [];
-  const next = lightsOf([...unsaved, ...known], missingTargets, hueConfigured);
+  const next = lightsOf([...unsaved, ...known], missingTargets, missingArea, hueConfigured);
   // The same list while nothing in it changed, so a memo on it holds.
   const held = useRef(next);
   if (!sameLights(held.current, next)) held.current = next;

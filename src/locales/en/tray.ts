@@ -28,6 +28,9 @@ export default {
     runningNoOutputs: "● {{mode}}",
     /** With several lights switched on, in place of their names. */
     runningLights: "● {{mode}} · {{lit}} of {{total}} lights",
+    /** An app's light runs, and what is changed under it is that run's alone. */
+    forApp: "● {{mode}} · {{outputs}} · for the open app",
+    forAppNoOutputs: "● {{mode}} · for the open app",
   },
   hint: {
     title: "LumaSync is still running",

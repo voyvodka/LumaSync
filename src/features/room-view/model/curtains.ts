@@ -1,4 +1,4 @@
-// Where a window's curtains hang, along its wall from the window's middle. One reading for the plan and the
+// Where a window's curtains hang, along its wall from the window's middle. One reading for what is drawn from above and the
 // 3D room.
 import { CURTAIN_STYLES, type WindowStructure } from "@/shared/contracts/roomMap";
 

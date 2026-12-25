@@ -90,6 +90,27 @@ app vanishing from the tray. `panic_log.rs` routes every panic — thread, locat
 the log file, chained to the default hook; a released Windows GUI process has no stderr, so a panic
 there used to leave no trace at all.
 
+**The icons are drawn per size, and one command makes them.** `src-tauri/icons/masters/` holds the
+drawings; `bun run icons` makes every other file in `src-tauri/icons/` from them, and `verify:icons`
+fails when a drawing, the script or a made file changed on its own.
+
+- **A small size has its own drawing** (`app-16` to `app-64`, `mac-16` to `mac-64`): the edge on a whole
+  pixel, the grey rim one pixel wide, the slash a little heavier. From 128 px up all come from `app` and
+  `mac`, whose body is 824 of 1024 as Apple's grid asks. `tauri icon` on one picture would replace the
+  small ones with shrunken copies, so the script only lets it draw, one SVG at one size, and packs the
+  `.ico` and `.icns` itself.
+- **30 and 36 px are in the `.ico`** because the taskbar asks for them at 125 and 150 % scaling.
+- **`32x32.png` stays first in `bundle.icon`**: on Linux the first PNG is the window's and the tray's
+  icon. The other PNGs there are what a Linux desktop picks from.
+- **The tray has two pictures, one for lights on and one for lights off**, for dark and light bars alike:
+  `tray-on-*` and `tray-off-*` in colour, `tray-icon*` (on) and `tray-icon-off*` in one colour for the
+  Mac's menu bar, where the 16 pt box stands in a 22 pt picture. Only `tray-icon@2x.rgba` is used so far;
+  Windows and Linux show the app's icon in the tray. `tauri::include_image!` reads the PNGs at compile
+  time, so a new one needs no `.rgba`.
+- The check compares digests instead of drawing again, because a newer `tauri icon` may write other bytes
+  for the same picture.
+- The `Square*` and `StoreLogo` files are for the Microsoft Store, which has no build here.
+
 **`Info.plist` carries the macOS usage strings**, merged into the bundle by
 `bundle.macOS.infoPlist`: screen recording, and `NSLocalNetworkUsageDescription`, without which
 macOS 15 shows the local-network prompt (Hue bridge discovery and streaming, WLED) with no

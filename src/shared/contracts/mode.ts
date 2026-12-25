@@ -180,8 +180,8 @@ export interface LightingModeConfig {
    */
   ledCalibration?: LedCalibrationConfig | null;
   /**
-   * Room-aware sampling input (P3). Absent ⇒ no TV anchor, and the worker runs
-   * exactly as before. Like `ledCalibration`, it is stamped onto outgoing
+   * Room-aware sampling input (P3). Absent ⇒ no TV anchor: the worker samples round
+   * a screen it takes to stand at the front wall. Like `ledCalibration`, it is stamped onto outgoing
    * payloads from the persisted room map and must never be persisted inside
    * `LightingModeConfig` — `normalizeLightingModeConfig` deliberately does not
    * round-trip it, or a stale geometry would outlive the room map it came from.

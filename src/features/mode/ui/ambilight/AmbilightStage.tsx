@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 
-import { setPreference, usePreference } from "@/features/persistence/preferences";
+import { useResponse } from "@/features/mode/state/useResponse";
 import type { LightingSmoothingPreset } from "@/shared/contracts/lighting";
 import { OUTPUT_DELAY_RANGE_MS, type AmbilightPayload } from "@/shared/contracts/mode";
 import { Callout } from "@/shared/ui/Callout/Callout";
@@ -32,15 +32,16 @@ const pct = (v: number | null | undefined, fallback: number) => Math.round((v ??
 /** Ambilight's stage: how bright and how vivid the screen's colours land, how fast they follow, and how
  *  much later, for a screen that shows its picture late. */
 export function AmbilightStage({
-  ambilight,
+  ambilight: payload,
   dense = false,
   disabled = false,
   linkNote = null,
   onChange,
 }: AmbilightStageProps) {
   const { t } = useTranslation();
-  // Read at boot with the other preferences, so the stage opens on the stored choice.
-  const smoothing = usePreference("lightingIntensityPreset");
+  const { response, choose } = useResponse(payload.lightingSmoothingPreset ?? undefined);
+  // Under an app's light a nudge carries the response too, and what runs can be a press behind.
+  const ambilight = payload.lightingSmoothingPreset ? { ...payload, lightingSmoothingPreset: response } : payload;
   const brightness = pct(ambilight.brightness, 1);
   const saturation = pct(ambilight.saturation, 1);
   const blackBorder = ambilight.blackBorderDetection ?? false;
@@ -77,9 +78,9 @@ export function AmbilightStage({
           <ChoiceStrip
             look="stage"
             label={t("lights:signal.smoothing.title")}
-            value={smoothing}
+            value={response}
             disabled={disabled}
-            onChange={(next) => void setPreference("lightingIntensityPreset", next)}
+            onChange={choose}
             options={SMOOTHING_ORDER.map((preset) => ({
               value: preset,
               label: t(SMOOTHING_LABEL[preset]),

@@ -5,10 +5,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
-use serialport::{SerialPortInfo, SerialPortType, UsbPortInfo};
+use serialport::SerialPortInfo;
 use tauri::async_runtime::{block_on, spawn};
 use tauri::ipc::Channel;
 use tauri::Manager;
@@ -22,16 +21,15 @@ use super::led_test_pattern::{
     start_led_test_pattern, stop_led_test_pattern, StartLedTestPatternPayload,
 };
 use super::outputs::{apply_outputs_with, note_hue_reachable, ApplyOutputsRequest, LightingOrigin};
-use super::picture_press_tests::{start, wait_for_rest, with_preview};
+use super::picture_press_tests::{start, wait_for_rest, wait_in_the_queue, with_preview};
 use super::snapshot::OutputTarget;
-use super::test_support::{calibration, Rig, RigSetup};
+use super::test_support::{calibration, listed_port, Rig, RigSetup, SilentBoard};
 use super::tuning::ScenePlay;
 use super::{LightingModeConfig, LightingModeKind};
 use crate::app_light::saved::AppLight;
 use crate::commands::device_connection::{
     connect_port, SerialPortAccess, SerialPortIo, SettledPort,
 };
-use crate::commands::device_handshake::SerialRoundTrip;
 use crate::commands::led_output::{LedOutputBridge, LedOutputError, LedPacketSender};
 use crate::commands::lighting_mode::outputs::ConnectedBy;
 use crate::commands::local_outputs::LocalOutputRegistry;
@@ -109,32 +107,10 @@ impl LedPacketSender for Ports {
     }
 }
 
-struct Silent;
-
-impl SerialRoundTrip for Silent {
-    fn write_all(&mut self, _bytes: &[u8]) -> std::io::Result<()> {
-        Ok(())
-    }
-
-    fn read_with_timeout(&mut self, _buf: &mut [u8], _timeout: Duration) -> std::io::Result<usize> {
-        Ok(0)
-    }
-}
-
 impl SerialPortIo for Ports {
     fn available_ports(&self) -> serialport::Result<Vec<SerialPortInfo>> {
         let there = self.0.lock().unwrap().there.clone();
-        let port = |port_name| SerialPortInfo {
-            port_name,
-            port_type: SerialPortType::UsbPort(UsbPortInfo {
-                vid: 0x1A86,
-                pid: 0x7523,
-                serial_number: None,
-                manufacturer: None,
-                product: None,
-            }),
-        };
-        Ok(there.into_iter().map(port).collect())
+        Ok(there.into_iter().map(listed_port).collect())
     }
 
     fn open_and_settle(&self, port: &str) -> serialport::Result<SettledPort> {
@@ -146,7 +122,7 @@ impl SerialPortIo for Ports {
             return Err(serialport::Error::new(kind, "the app holds it itself"));
         }
         plugs.shows.remove(port);
-        Ok(Box::new(Silent))
+        Ok(Box::new(SilentBoard))
     }
 }
 
@@ -463,17 +439,13 @@ fn pressed(world: &World, during: While, press: Press) {
                 rig.hue.starts_entered() > entered
             });
             let of = app.clone();
-            let arrived = rig.saved("lastOutputTargets");
-            let strips = rig.saved("ledStrips");
             let press_made = spawn(async move { apply_outputs_with(&of, switching(press)).await });
-            // A press that changes nothing leaves nothing to see it by; it goes before the bridge or after.
-            let deadline = Instant::now() + Duration::from_millis(300);
-            while rig.saved("lastOutputTargets") == arrived
-                && rig.saved("ledStrips") == strips
-                && Instant::now() < deadline
-            {
-                std::thread::sleep(Duration::from_millis(2));
-            }
+            // What was asked first gives up for it, or it waits behind that.
+            wait_until("the press never asked for its turn", || {
+                rig.state().waiting_for_the_turn() > 0
+                    || rig.hue.starts_entered() > entered + 1
+                    || press_made.inner().is_finished()
+            });
             gate.add_permits(64);
             block_on(asked).unwrap().unwrap();
             block_on(press_made).unwrap().unwrap();
@@ -640,7 +612,7 @@ fn the_last_light_switched_off_rests_the_scene_as_an_off_does() {
         on(true, false, false),
         While::Mode(LightingModeKind::Ambilight),
     );
-    let night = ScenePlay { level: Some(0.12) };
+    let night = ScenePlay::at(Some(0.12));
     let mode = Some(solid(255, 0.12));
     world.send(request(mode, None, LightingOrigin::User, Some(night)));
     world.press(&[("a", false)]);
@@ -653,6 +625,58 @@ fn the_last_light_switched_off_rests_the_scene_as_an_off_does() {
     assert_eq!(world.rig.running().kind, LightingModeKind::Off);
     world.choose(plain(LightingModeKind::Solid));
     assert_eq!(world.rig.running().level, Some(0.12));
+}
+
+/// The last light goes off under the light of an app. The look and the level of that light were kept as the
+/// user's own, or the night light came back bright.
+#[test]
+fn the_last_light_switched_off_under_an_apps_light_rests_the_users_own_scene() {
+    let world = before(
+        on(true, false, true),
+        While::Mode(LightingModeKind::Ambilight),
+    );
+    let night = Some(solid(255, 0.12));
+    let level = Some(ScenePlay::at(Some(0.12)));
+    world.send(request(night, None, LightingOrigin::User, level));
+    let users = world.rig.saved("lightingMode").unwrap();
+    starts(&world.rig, &AppLight::Scene("campfire".to_string())).unwrap();
+
+    // One light less is no end of it.
+    world.press(&[("hue", false)]);
+    world.rest();
+    let outputs = &world.rig.state().outputs;
+    assert!(outputs.holds_app_light() && world.rig.state().snapshot.read().for_app);
+    assert_eq!(world.rig.saved("lastOutputTargets"), Some(json!(["usb"])));
+
+    world.press(&[("a", false)]);
+    world.rest();
+    assert!(!outputs.holds_app_light());
+    let mut wanted = users.clone();
+    wanted["kind"] = json!("off");
+    assert_eq!(world.rig.saved("lightingMode"), Some(wanted));
+    closes(&world.rig);
+    world.press(&[("a", true)]);
+    world.rest();
+    assert_eq!(world.rig.running().kind, LightingModeKind::Off);
+
+    world.choose(plain(LightingModeKind::Solid));
+    let running = world.rig.running();
+    assert_eq!(running.level, Some(0.12));
+    assert_eq!(running.solid.unwrap().r, 255);
+    assert_eq!(world.rig.saved("lightingMode"), Some(users));
+}
+
+/// The app opens with no light on: that is said, as to a choice, and nothing of the user's is touched.
+#[test]
+fn an_app_that_opens_with_every_light_off_is_told_so() {
+    let world = before(on(true, false, false), While::Mode(LightingModeKind::Solid));
+    world.press(&[("a", false)]);
+    world.rest();
+    let users = world.facts();
+    let refused = starts(&world.rig, &AppLight::Scene("party".to_string())).unwrap_err();
+    let why = refused.0.expect("what the list says");
+    assert_eq!(why.status.code, "OUTPUTS_NO_LIGHTS");
+    assert_eq!(world.facts(), users);
 }
 
 // ---------------------------------------------------------------------------
@@ -836,11 +860,17 @@ fn a_setting_saved_while_the_next_strip_opens_does_not_end_the_mode() {
     wait_until("the port was not asked for", || {
         world.registry().facts().connecting.contains(B)
     });
+    let state = world.rig.state();
+    let turn = state.hold_transition_for_tests();
     save(
         &world.rig,
         json!({ "colorCorrection": { "saturation": 1.2 } }),
     );
-    std::thread::sleep(super::outputs::SETTINGS_REFRESH_DEBOUNCE * 2);
+    wait_in_the_queue(&world.rig, 1);
+    drop(turn);
+    wait_in_the_queue(&world.rig, 0);
+    // The save has had its turn once this one is given.
+    drop(state.hold_transition_for_tests());
     assert_eq!(world.rig.running().kind, LightingModeKind::Solid);
     drop(held);
 

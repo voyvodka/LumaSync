@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
+use serialport::{SerialPortInfo, SerialPortType, UsbPortInfo};
 use tauri::test::MockRuntime;
 use tauri::{App, AppHandle, Listener, Manager};
 
@@ -22,6 +23,8 @@ use crate::commands::ambilight_capture::scripted::ScriptedCapture;
 use crate::commands::ambilight_capture::{
     AmbilightCaptureError, AmbilightFrameSource, CapturedFrame, LatestFrame,
 };
+use crate::commands::device_connection::{SerialPortAccess, SerialPortIo, SettledPort};
+use crate::commands::device_handshake::SerialRoundTrip;
 use crate::commands::hue::commands::GiveUp;
 use crate::commands::hue::frame::{
     HueAreaChannel, HueColorSender, HueColorUpdate, HueFrameRx, HueScreenRegion,
@@ -43,6 +46,45 @@ use crate::commands::wled_discovery::WledDeviceInfo;
 use super::snapshot::LIGHTING_RUNTIME_CHANGED_EVENT;
 
 pub(crate) const PORT: &str = "COM-TEST";
+
+/// A board that answers nothing it is asked.
+pub(crate) struct SilentBoard;
+
+impl SerialRoundTrip for SilentBoard {
+    fn write_all(&mut self, _bytes: &[u8]) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    fn read_with_timeout(&mut self, _buf: &mut [u8], _timeout: Duration) -> std::io::Result<usize> {
+        Ok(0)
+    }
+}
+
+pub(crate) fn listed_port(port_name: String) -> SerialPortInfo {
+    SerialPortInfo {
+        port_name,
+        port_type: SerialPortType::UsbPort(UsbPortInfo {
+            vid: 0x1A86,
+            pid: 0x7523,
+            serial_number: None,
+            manufacturer: None,
+            product: None,
+        }),
+    }
+}
+
+/// `PORT` is plugged in and opens whenever it is asked for.
+struct PluggedIn;
+
+impl SerialPortIo for PluggedIn {
+    fn available_ports(&self) -> serialport::Result<Vec<SerialPortInfo>> {
+        Ok(vec![listed_port(PORT.to_string())])
+    }
+
+    fn open_and_settle(&self, _port: &str) -> serialport::Result<SettledPort> {
+        Ok(Box::new(SilentBoard))
+    }
+}
 
 /// Aborts the test binary when the test holding it outlives `limit`. A worker
 /// join, a sender wait or a drop that never returns otherwise holds `cargo
@@ -303,6 +345,8 @@ pub(crate) struct FakeHue {
     log: Arc<EventLog>,
     live: Arc<HueOutputLive>,
     active: AtomicBool,
+    /// Let go of, with the lights still to be put back.
+    owed: AtomicBool,
     /// Bringing the session back by itself: a start finds it, whatever is scripted.
     reconnecting: AtomicBool,
     starts: Mutex<VecDeque<(&'static str, Option<&'static str>)>>,
@@ -317,6 +361,8 @@ pub(crate) struct FakeHue {
     probe_gate: Mutex<Option<Arc<tokio::sync::Semaphore>>>,
     entered: AtomicUsize,
     stops_entered: AtomicUsize,
+    let_go_answers: Mutex<VecDeque<&'static str>>,
+    let_go_entered: AtomicUsize,
     probed: AtomicUsize,
     receivers: Mutex<Vec<HueFrameRx>>,
     /// What each stop was told to do to the lights, in order.
@@ -331,6 +377,7 @@ impl FakeHue {
             log,
             live: HueOutputLive::new(),
             active: AtomicBool::new(false),
+            owed: AtomicBool::new(false),
             reconnecting: AtomicBool::new(false),
             starts: Mutex::default(),
             start_areas: Mutex::default(),
@@ -342,6 +389,8 @@ impl FakeHue {
             probe_gate: Mutex::default(),
             entered: AtomicUsize::new(0),
             stops_entered: AtomicUsize::new(0),
+            let_go_answers: Mutex::default(),
+            let_go_entered: AtomicUsize::new(0),
             probed: AtomicUsize::new(0),
             receivers: Mutex::default(),
             stop_lights: Mutex::default(),
@@ -393,6 +442,15 @@ impl FakeHue {
 
     pub(crate) fn script_stops(&self, codes: &[&'static str]) {
         self.stops.lock().unwrap().extend(codes);
+    }
+
+    /// What the times the stream is let go of answer, in order.
+    pub(crate) fn script_let_go(&self, codes: &[&'static str]) {
+        self.let_go_answers.lock().unwrap().extend(codes);
+    }
+
+    pub(crate) fn let_go_entered(&self) -> usize {
+        self.let_go_entered.load(Ordering::SeqCst)
     }
 
     pub(crate) fn script_probes(&self, verdicts: &[HueAreaVerdict]) {
@@ -504,7 +562,10 @@ impl FakeHue {
             "AUTH_INVALID_CREDENTIALS" => (HueRuntimeState::Failed, false),
             _ => (HueRuntimeState::Idle, false),
         };
-        self.active.store(active, Ordering::SeqCst);
+        // A start that did not come up leaves what was owed before it.
+        let owed = !active && self.owed.load(Ordering::SeqCst);
+        self.owed.store(owed, Ordering::SeqCst);
+        self.active.store(active || owed, Ordering::SeqCst);
         Self::result(state, code, details, active)
     }
 
@@ -607,8 +668,29 @@ impl HueDriver for FakeHue {
                 .unwrap_or("HUE_STREAM_STOPPED");
             self.reconnecting.store(false, Ordering::SeqCst);
             self.live.publish(None);
+            self.live.release_solid();
             self.live_area.lock().unwrap().take();
+            self.owed.store(false, Ordering::SeqCst);
             self.active.store(false, Ordering::SeqCst);
+            Self::result(HueRuntimeState::Idle, code, None, false)
+        })
+    }
+
+    /// The lights stay owed, and a Solid colour held.
+    fn let_go(&self) -> HueFuture<'_, HueRuntimeCommandResult> {
+        Box::pin(async move {
+            self.log.record("hue:let-go");
+            self.let_go_entered.fetch_add(1, Ordering::SeqCst);
+            let gate = self.stop_gate.lock().unwrap().clone();
+            if let Some(gate) = gate {
+                gate.acquire().await.expect("gate open").forget();
+            }
+            let code = self.let_go_answers.lock().unwrap().pop_front();
+            self.live.publish(None);
+            self.live_area.lock().unwrap().take();
+            self.owed.store(true, Ordering::SeqCst);
+            self.active.store(true, Ordering::SeqCst);
+            let code = code.unwrap_or("HUE_STREAM_STOPPED");
             Self::result(HueRuntimeState::Idle, code, None, false)
         })
     }
@@ -840,6 +922,17 @@ impl Rig {
         self.snapshots.lock().unwrap().clone()
     }
 
+    /// The strip is saved as the light `id`, on, and its port can be opened again once it was let go of: it
+    /// has a switch of its own.
+    pub(crate) fn save_strip_as(&self, id: &str) {
+        self.app
+            .manage(SerialPortAccess::from_io(Arc::new(PluggedIn)));
+        self.seed(json!({ "ledStrips": [{
+            "id": id, "enabled": true, "hardware": {}, "layout": calibration(),
+            "transport": { "kind": "serial", "portName": PORT },
+        }] }));
+    }
+
     pub(crate) fn set_serial_connected(&self, connected: bool) {
         let registry = self.app.state::<LocalOutputRegistry>();
         if connected {
@@ -905,7 +998,9 @@ impl Rig {
 }
 
 impl Drop for Rig {
+    /// As the app quits: what a test left on its way starts nothing any more.
     fn drop(&mut self) {
+        self.state().mark_closing();
         let _ = stop_lighting_blocking(self.app.handle());
         let deadline = Instant::now() + Duration::from_secs(3);
         while ACTIVE_AMBILIGHT_WORKERS.load(Ordering::SeqCst) != 0 && Instant::now() < deadline {

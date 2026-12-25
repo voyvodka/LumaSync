@@ -2,6 +2,7 @@ import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useHueShellStatus, type HueShellStatus } from "@/features/hue/state/hueShellStatus";
+import { useMissingHueArea } from "@/features/hue/state/missingHueArea";
 import { modeKind } from "@/features/mode/model/modeKinds";
 import { outputAvailability } from "@/features/mode/model/outputAvailability";
 import {
@@ -25,7 +26,7 @@ import {
 import { shallowEqual } from "@/shared/lib/store";
 import { ModeStage } from "@/features/mode/ui/ModeStage";
 import { needsLeds } from "../model/lightState";
-import { lightName, lightToFix } from "../model/lights";
+import { isWithoutArea, lightName, lightToFix } from "../model/lights";
 import { useLights, useOpenLight } from "../state/lights";
 
 const selectCompactHue = (status: HueShellStatus) => ({
@@ -54,7 +55,11 @@ export const QuickLights = memo(function QuickLights({ scenes = true }: { scenes
   const picture = usePlayingPicture();
   const { goToSection } = useNavigationActions();
   // Devices is a full-window section: going there opens the full window.
-  const addLight = useCallback(() => void goToSection(SECTION_IDS.DEVICES), [goToSection]);
+  const missingArea = useMissingHueArea();
+  const addLight = useCallback(
+    () => void goToSection(SECTION_IDS.DEVICES, missingArea === null ? undefined : "hue"),
+    [goToSection, missingArea],
+  );
 
   // Without this gate the worker starts with nowhere to send frames. A bridge still being checked
   // blocks activation too, but is not reported as missing.
@@ -104,7 +109,8 @@ export const QuickLights = memo(function QuickLights({ scenes = true }: { scenes
           onTurnOn={nonOffLocked || isModeTransitioning ? undefined : () => changeMode({ kind: lastLit })}
           noneIsOn={availability === "off"}
           onAddLight={availability === "none" ? addLight : undefined}
-          trouble={fix ? { name: lightName(fix, t), word: t(fix.word), onOpen: () => openLight(fix) } : undefined}
+          missingArea={missingArea}
+          trouble={fix && !isWithoutArea(fix) ? { name: lightName(fix, t), word: t(fix.word), onOpen: () => openLight(fix) } : undefined}
           onSetUpLeds={unlaid ? () => openLight(unlaid) : undefined}
         />
       )}

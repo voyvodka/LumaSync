@@ -7,8 +7,8 @@ import { serialBaudOf } from "@/features/strips/model/stripSelectors";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowButton, RowNote, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
 import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
+import { ValueList } from "@/shared/ui/ValueList/ValueList";
 
-import { StripValueList } from "./StripValueList";
 
 export interface StripSpeedRowProps {
   hardware: StripHardware;
@@ -56,12 +56,12 @@ export function StripSpeedRow({ hardware, connected, inUse, checking, onChange, 
                 />
               </RowButton>
             ) : null}
-            <StripValueList
+            <ValueList
               label={label}
               valueLabel={t("device:strip.speed.current", { speed: number.format(baud) })}
               value={baud}
               items={SERIAL_BAUD_RATES}
-              text={(speed) => number.format(speed)}
+              render={(speed) => number.format(speed)}
               disabled={checking}
               onPick={(serialBaud) => onChange({ serialBaud })}
               testId="strip-speed-value"

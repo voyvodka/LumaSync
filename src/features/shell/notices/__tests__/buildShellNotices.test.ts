@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { Light } from "@/features/lights/model/lights";
+import { lightsOf, type Light } from "@/features/lights/model/lights";
 import type { SwitchedOff } from "@/features/lights/model/switchedOff";
 import { ONBOARDING_STEPS } from "@/features/onboarding/state/onboardingState";
 import { CAPTURE_FAILURE_BUCKET } from "@/shared/contracts/capture";
@@ -9,7 +9,7 @@ import { CAPTURE_RECOVERY } from "@/shared/contracts/telemetry";
 import { HUE_SOLID_COLOR_STATUS } from "@/features/mode/model/hueSolidColorStatus";
 import { HUE_LEFT_OUT_REASON } from "@/shared/contracts/lighting";
 import { SECTION_IDS } from "@/shared/contracts/shell";
-import { hueLight, stripLight, type LightWay } from "@/test/lights";
+import { hueLight, hueRow, stripLight, type LightWay } from "@/test/lights";
 
 import { buildShellNotices, type MissingDisplay, type ShellNoticeInput } from "../buildShellNotices";
 import { NOTICE_SEVERITY, NOTICE_TIER, NOTICE_VIEW, SHELL_NOTICE_IDS, stripNoticeView } from "../noticeModel";
@@ -774,6 +774,44 @@ describe("buildShellNotices", () => {
       expect(notice.action?.label).toBe("shell:notices.actions.ledSetup");
       notice.action?.onClick();
       expect(handlers.openLedSetup).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe("a paired bridge with no area to light", () => {
+    const dark = { availability: "none", missingHueArea: "create" } as const;
+
+    it("has the guide ask for the area, on the Hue page, and not for a light", () => {
+      const handlers = makeHandlers();
+      const notice = byId({ ...dark, onboardingStep: ONBOARDING_STEPS.DEVICES }, SHELL_NOTICE_IDS.ONBOARDING, handlers);
+      expect(notice.message).toBe("shell:notices.messages.onboarding.createArea");
+      expect(notice.shownBy).toBe(NOTICE_VIEW.DEVICES_HUE);
+      expect(notice.step).toBe("1/3");
+      notice.action?.onClick();
+      expect(handlers.openDevices).toHaveBeenCalledWith("hue");
+    });
+
+    // The guide never goes back a step by itself: the last area deleted, it went on asking for Ambilight.
+    it("has the guide ask for it again after its last step was reached", () => {
+      const notice = byId({ ...dark, missingHueArea: "choose", onboardingStep: ONBOARDING_STEPS.TURN_ON }, SHELL_NOTICE_IDS.ONBOARDING);
+      expect(notice.message).toBe("shell:notices.messages.onboarding.chooseArea");
+      expect(notice.step).toBe("1/3");
+    });
+
+    it("is said in place of the light that is not connected", () => {
+      const notice = byId(dark, SHELL_NOTICE_IDS.OUTPUT_NONE);
+      expect(notice.message).toBe("shell:notices.messages.outputNoArea");
+    });
+
+    it("is said once: by the guide, or by the notice, never as a light in trouble beside them", () => {
+      const said = (overrides: Partial<ShellNoticeInput>) =>
+        build({ ...dark, lights: lightsOf([hueRow("noLights")], [], "create"), lightFaultsDue: true, ...overrides });
+      expect(said({ onboardingStep: ONBOARDING_STEPS.TURN_ON, uiMode: "full", activeSection: SECTION_IDS.ROOM_MAP }).map(({ id }) => id)).toEqual([SHELL_NOTICE_IDS.ONBOARDING]);
+      expect(said({}).find(({ id }) => id === SHELL_NOTICE_IDS.OUTPUT_NONE)?.message).toBe("shell:notices.messages.outputNoArea");
+    });
+
+    it("is nothing to say beside a strip that can light", () => {
+      const notice = byId({ missingHueArea: "create", onboardingStep: ONBOARDING_STEPS.TURN_ON }, SHELL_NOTICE_IDS.ONBOARDING);
+      expect(notice.message).toBe("shell:notices.messages.onboarding.turnOn");
     });
   });
 

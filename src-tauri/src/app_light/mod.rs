@@ -20,11 +20,12 @@ mod x11;
 use std::sync::Arc;
 
 use serde_json::{Map, Value};
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 
+use self::desktop::OpenAppList;
 use self::rule::Hold;
 use self::saved::AppRules;
-use self::watch::AppLights;
+use self::watch::{AppLights, AppLightsSnapshot};
 use crate::commands::lighting_mode::outputs::{follow_app_scene, wake_app_light, AppLighting};
 use crate::commands::shell_state::{self, ShellStateChanged};
 
@@ -38,7 +39,20 @@ use self::x11 as system;
 /// Over this system's desktop, with nothing listed yet. Early, since a page that is quick with its launch
 /// restore must not go unheard.
 pub fn install<R: Runtime>(app: &AppHandle<R>) {
-    app.manage(over_this_desktop(Arc::new(AppLighting(app.clone()))));
+    let to_the_list = app.clone();
+    app.manage(over_this_desktop(
+        Arc::new(AppLighting(app.clone())),
+        move |shown| {
+            let said = to_the_list.emit_to(
+                crate::MAIN_WINDOW_LABEL,
+                crate::events::APP_LIGHTS_CHANGED_EVENT,
+                shown,
+            );
+            if let Err(error) = said {
+                log::warn!("[app-light] could not tell the list of a light: {error}");
+            }
+        },
+    ));
 }
 
 /// Runs the saved rules, once everything the lighting reads is managed. No light starts before `ready`.
@@ -47,8 +61,15 @@ pub fn begin<R: Runtime>(app: &AppHandle<R>) {
     told(app, |apps| apps.set_rules(rules.unwrap_or_default()));
 }
 
-fn over_this_desktop(lights: Arc<dyn watch::Lights>) -> AppLights {
-    AppLights::new(lights, Box::new(|| Box::new(system::SystemDesktop::new())))
+fn over_this_desktop(
+    lights: Arc<dyn watch::Lights>,
+    announce: impl Fn(AppLightsSnapshot) + Send + Sync + 'static,
+) -> AppLights {
+    AppLights::new(
+        lights,
+        Box::new(|| Box::new(system::SystemDesktop::new())),
+        Box::new(announce),
+    )
 }
 
 // Each of these returns at once, whatever locks its caller holds, and does nothing in an app without the
@@ -138,8 +159,19 @@ pub fn note_saved<R: Runtime>(
     }
 }
 
-/// The apps with a window open now, for the list a new entry is picked from. Takes tens of
-/// milliseconds, so off the main thread.
-pub fn open_apps() -> desktop::OpenAppList {
-    system::open_apps()
+/// The apps with a window open now, for the list a new entry is picked from. Nothing of it is kept.
+#[tauri::command]
+pub async fn list_open_apps() -> Result<OpenAppList, String> {
+    // Tens of milliseconds, nearly all of it for the names.
+    tauri::async_runtime::spawn_blocking(system::open_apps)
+        .await
+        .map_err(|error| format!("the open apps could not be listed: {error}"))
+}
+
+/// What the list says beside its rows.
+#[tauri::command]
+pub fn get_app_lights<R: Runtime>(app: AppHandle<R>) -> AppLightsSnapshot {
+    app.try_state::<AppLights>()
+        .map(|apps| apps.shown())
+        .unwrap_or_default()
 }

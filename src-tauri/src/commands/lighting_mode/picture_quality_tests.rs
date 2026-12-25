@@ -27,6 +27,8 @@ use crate::commands::led_output::{
     ColorCorrectionConfig, FirmwareProfile, LedChipType, LedOutputBridge, LedOutputError,
     LedPacketSender, SerialSink, StripWire,
 };
+use crate::commands::room_affinity::DEFAULT_TV_MOUNT_HEIGHT_FRACTION;
+use crate::models::room_map::{ASSUMED_SCREEN_WIDTH_METERS, DEFAULT_ROOM_WIDTH_METERS};
 
 const W: usize = 640;
 const H: usize = 360;
@@ -336,6 +338,28 @@ struct Shown {
     lamp: [f32; 3],
 }
 
+/// A lamp in the default room that reads the picture at `(x, y)`, the lower the
+/// further back it stands.
+fn lamp_reading((x, y): (f32, f32)) -> HueAreaChannel {
+    let (screen_width, room_width) = (ASSUMED_SCREEN_WIDTH_METERS, DEFAULT_ROOM_WIDTH_METERS);
+    let screen_height = DEFAULT_TV_MOUNT_HEIGHT_FRACTION as f32;
+    let height = if y < 0.0 {
+        screen_height * (1.0 + y)
+    } else {
+        screen_height + (1.0 - screen_height) * y
+    };
+    HueAreaChannel {
+        channel_id: 0,
+        light_key: None,
+        bridge_position: None,
+        light_ids: vec!["lamp".to_string()],
+        screen_region: HueScreenRegion::Center,
+        position_x: x * (screen_width / room_width) as f32,
+        position_y: y,
+        position_z: Some(height * 2.0 - 1.0),
+    }
+}
+
 struct Rig {
     pipeline: AmbilightFramePipeline,
     sink: SerialSink,
@@ -379,18 +403,7 @@ impl Rig {
                 send_interval: setup.send_interval,
             }],
             scene_enabled: setup.scene,
-            hue_channels: setup.lamp.map(|(x, y)| {
-                vec![HueAreaChannel {
-                    channel_id: 0,
-                    light_key: None,
-                    bridge_position: None,
-                    light_ids: vec!["lamp".to_string()],
-                    screen_region: HueScreenRegion::Center,
-                    position_x: x,
-                    position_y: y,
-                    position_z: None,
-                }]
-            }),
+            hue_channels: setup.lamp.map(|place| vec![lamp_reading(place)]),
             room_geometry: RoomGeometryLive::new(None),
             black_border_detection: false,
             color_correction: correction,

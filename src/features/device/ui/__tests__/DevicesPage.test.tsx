@@ -185,6 +185,8 @@ function createHueHookState(overrides: Record<string, unknown> = {}) {
     manualIpError: null,
     credentialState: "valid",
     areaGroups: [],
+    areasRead: true,
+    takeAreaAnswer: () => {},
     selectedAreaId: "test-area",
     selectedArea: { id: "test-area", name: "Test Area", readiness: { ready: true } },
     canStartHue: true,

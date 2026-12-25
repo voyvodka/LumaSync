@@ -56,6 +56,7 @@ use crate::lights::wire::HUE_LIGHT_ID;
 use crate::models::led_strips::{LedStrip, OTHER_STRIPS_CHANGED, PRIMARY_HARDWARE_CHANGED};
 
 mod app_light;
+mod area_change;
 mod away_tray;
 mod boot;
 mod bridge_wait;
@@ -71,6 +72,7 @@ mod wled_off;
 
 // Every item keeps its `outputs::` path: the callers and the tests name them there.
 pub(crate) use app_light::*;
+pub(crate) use area_change::change_area_with_hue_let_go;
 pub use away_tray::*;
 pub use boot::*;
 use bridge_wait::*;
@@ -1143,10 +1145,13 @@ impl OutputsState {
             .then_some(UsbHeldOutReason::Deselected)
     }
 
-    /// `kind` was interrupted and nothing runs now. A choice that waits for its turn is left to it.
+    /// `kind` was interrupted and nothing runs now. A request that waits for its turn is left to it: a strip
+    /// that was switched off is gone from here on, and its turn runs the mode on the lights that are on.
     pub(super) fn mode_did_not_come_back(&self, kind: LightingModeKind) {
         self.update_intent(|intent| {
-            if intent.kind == kind && !intent.persist_mode {
+            let request_waits =
+                self.latest_ticket.load(Ordering::SeqCst) > self.last_turn.load(Ordering::SeqCst);
+            if intent.kind == kind && !intent.persist_mode && !request_waits {
                 intent.run(LightingModeKind::Off);
             }
         });

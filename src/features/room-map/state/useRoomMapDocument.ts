@@ -12,7 +12,7 @@ import { type RoomNoticeControls, useRoomNotice } from "./useRoomNotice";
 import { useSavedStrips } from "./useSavedStrips";
 
 /** The room map both faces read: one config, history, selection and save queue, and the Hue area
- *  it is bound to. The surface owns it, so moving between the plan and the 3D room keeps undo,
+ *  it is bound to. The surface owns it, so moving between View and Edit keeps undo,
  *  the selection and a gesture still waiting to save, and the bridge's channels are seeded
  *  whichever face is open. */
 export interface RoomMapDocument extends UseRoomMapStateReturn, RoomMapHueArea {

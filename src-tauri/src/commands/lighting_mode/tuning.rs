@@ -43,9 +43,21 @@ pub struct ScenePlay {
     /// What this run plays at. `None` plays at the user's brightness.
     #[serde(default)]
     pub level: Option<f32>,
+    /// It changes the look that runs and picks no light: a step of an edit, a dim, or the running kind named
+    /// alone to start one that died again. What an app's light is changed to so is that run's.
+    #[serde(default)]
+    pub adjusts: bool,
 }
 
 impl ScenePlay {
+    /// A scene that was picked.
+    pub(crate) fn at(level: Option<f32>) -> Self {
+        Self {
+            level,
+            adjusts: false,
+        }
+    }
+
     pub(crate) fn level(self) -> Option<f32> {
         self.level
             .filter(|level| level.is_finite())
@@ -253,8 +265,9 @@ pub(crate) struct StoredTuning {
     /// What the scene that runs plays at, where it has a level of its own. The run's alone: the next
     /// mode or scene ends it.
     pub(crate) level: Option<f32>,
-    /// The scene that was switched off, by its mode and its level. That mode turned on again by its kind
-    /// alone is that scene. Another light that runs ends it, and so does another look of the same mode.
+    /// The scene that was switched off, or went out with its strip, by its mode and its level. That mode
+    /// turned on again by its kind alone is that scene. Another light that runs ends it, and so does another
+    /// look of the same mode.
     pub(crate) rests_at: Option<(LightingModeKind, f32)>,
     /// The response of an app's light, in place of the saved one.
     pub(crate) smoothing: Option<LightingSmoothingPreset>,
@@ -868,7 +881,7 @@ pub async fn retune_lighting<R: Runtime>(
 ) -> Result<RetuneLightingResult, String> {
     let state = app.state::<LightingRuntimeState>();
     let mut tuning = tuning;
-    if tuning.scene.is_some() {
+    if tuning.scene.is_some_and(|scene| !scene.adjusts) {
         if state.outputs.holds_app_light() {
             return Ok(RetuneLightingResult {
                 status: if super::outputs::choose_scene_over_app(&app, tuning).await? {

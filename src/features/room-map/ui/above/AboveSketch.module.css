@@ -1,0 +1,43 @@
+@layer components {
+  .box,
+  .zone {
+    position: absolute;
+    box-sizing: border-box;
+    border-radius: 3px;
+  }
+  .box {
+    border: 1.5px dashed rgb(255 255 255 / 85%);
+    background: color-mix(in srgb, var(--lm-amber) 16%, transparent);
+    outline: 1px solid rgb(20 20 26 / 55%);
+  }
+  .zone {
+    display: grid;
+    place-items: center;
+    border: 1.5px dashed var(--draw);
+    background: color-mix(in srgb, var(--draw) 18%, transparent);
+  }
+  .wall { fill: none; stroke: var(--lm-amber); stroke-width: 6; stroke-linecap: round; }
+  .outline { fill: none; stroke: var(--lm-amber); stroke-width: 1.75; stroke-dasharray: 7 5; }
+  .outlineUnder { fill: none; stroke: rgb(20 20 26 / 55%); stroke-width: 3.5; }
+  .length {
+    position: absolute;
+    z-index: 1;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--lm-bg);
+    box-shadow: inset 0 0 0 1px var(--lm-amber);
+    color: var(--lm-ink);
+    font: 600 11px/16px var(--lm-sans);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  @media (forced-colors: active) {
+    .box,
+    .zone { border-color: Highlight; background: transparent; }
+    .wall,
+    .outline { stroke: Highlight; }
+    .outlineUnder { stroke: Canvas; }
+    .length { border: 1px solid Highlight; background: Canvas; }
+  }
+}

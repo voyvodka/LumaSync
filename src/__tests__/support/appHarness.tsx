@@ -526,6 +526,7 @@ export function snapshot(overrides: Partial<LightingRuntimeSnapshot> = {}): Ligh
     usbHeldOutReason: null,
     bootHueRetry: null,
     lastOutcome: null,
+    forApp: false,
     endedTestRun: 0,
     ...overrides,
     revision: env.revision,

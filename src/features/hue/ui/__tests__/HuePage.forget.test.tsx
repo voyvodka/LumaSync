@@ -41,6 +41,8 @@ function hueState(overrides: Partial<UseHueOnboardingResult>): UseHueOnboardingR
     bridgeUnreachable: false,
     credentials: { username: "", clientKey: "" },
     areaGroups: [],
+    areasRead: true,
+    takeAreaAnswer: () => {},
     selectedAreaId: "area-1",
     selectedArea: area,
     canStartHue: true,

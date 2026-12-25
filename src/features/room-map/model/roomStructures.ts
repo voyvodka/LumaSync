@@ -1,7 +1,6 @@
 // Where a room's structures stand. A window, door or niche stores only a point and a width; the wall
 // it is set in is read here, at draw time, so a reshaped room keeps it on a wall.
 import { type DoorStructure, type RoomCorner, type RoomMapConfig, resolveRoomFootprint, STRUCTURE_KINDS, type WallStructure } from "@/shared/contracts/roomMap";
-import { resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 
 export interface WallAnchor {
   /** The outline's edge, corner `edge` to the next. */
@@ -72,27 +71,6 @@ export function doorSwing({ hinge: side, swing }: Pick<DoorStructure, "hinge" | 
   const leafEnd = anchor.alongX ? { x: hinge.x, y: hinge.y + out } : { x: hinge.x + out, y: hinge.y };
   const turn = (jamb.x - hinge.x) * (leafEnd.y - hinge.y) - (jamb.y - hinge.y) * (leafEnd.x - hinge.x);
   return { hinge, jamb, leafEnd, sweep: turn > 0 ? 1 : 0 };
-}
-
-export interface WallOpening {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-/** To each side of the wall's line: past the gap cut out of it and the glass drawn in one. */
-const OPENING_REACH_M = 0.05;
-
-/** The doors and windows as the plan cuts them out of their walls. */
-export function wallOpenings(config: Pick<RoomMapConfig, "structures" | "footprint" | "dimensions">): WallOpening[] {
-  return resolveRoomStructures(config).flatMap((s) => {
-    const anchor = s.kind === STRUCTURE_KINDS.DOOR || s.kind === STRUCTURE_KINDS.WINDOW ? anchorWallItem(s, config) : null;
-    if (!anchor) return [];
-    const [along, across] = [anchor.centre - anchor.width / 2, anchor.at - OPENING_REACH_M];
-    const deep = 2 * OPENING_REACH_M;
-    return [anchor.alongX ? { x: along, y: across, width: anchor.width, height: deep } : { x: across, y: along, width: deep, height: anchor.width }];
-  });
 }
 
 /** How wide the frame round a door is, outside its opening. */

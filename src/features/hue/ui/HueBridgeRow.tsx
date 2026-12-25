@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useId, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useHeldFlag } from "@/shared/lib/useHeldFlag";
@@ -87,16 +87,22 @@ export function HueActionButton({
   action,
   primary = false,
   describedBy,
+  className,
+  ref,
 }: {
   action: ResolvedAction;
   primary?: boolean;
   describedBy?: string;
+  className?: string;
+  ref?: Ref<HTMLButtonElement>;
 }) {
   // Held: a check that answers in a few ms flashed its busy label and back.
   const busy = useHeldFlag(action.busy ?? false);
   return (
     <RowButton
+      ref={ref}
       primary={primary}
+      className={className}
       onClick={action.onClick}
       disabled={action.disabled || busy}
       aria-busy={busy || undefined}

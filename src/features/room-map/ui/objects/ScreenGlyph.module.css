@@ -13,22 +13,6 @@
   .glass { stroke-width: 2px; stroke-linecap: round; }
   .foot { stroke-width: 3px; stroke-linecap: round; stroke-linejoin: round; }
 
-  /* Under the screen, in its light, and read over a wooden top as over the bare floor. */
-  .name {
-    position: absolute;
-    left: 50%;
-    top: 100%;
-    margin-top: 6px;
-    transform: translateX(-50%);
-    font-size: 11px;
-    font-weight: 600;
-    line-height: 1;
-    color: var(--lm-ink);
-    text-shadow: 0 0 3px var(--lm-bg), 0 0 3px var(--lm-bg);
-    pointer-events: none;
-    user-select: none;
-  }
-
   @media (forced-colors: active) {
     .screen { color: Highlight; }
     .panel { stroke: CanvasText; }

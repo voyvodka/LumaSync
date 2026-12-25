@@ -9,6 +9,7 @@ mod capability_policy;
 mod command_status_wire;
 mod device_commands;
 mod display_commands;
+mod hue_area_commands;
 mod hue_commands;
 mod launch_commands;
 mod light_commands;

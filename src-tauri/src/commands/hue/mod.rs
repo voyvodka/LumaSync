@@ -19,6 +19,7 @@
 //! - `commands` — the six `#[tauri::command]` entry points
 //! - `hue_config` — the start request and room geometry read from the
 //!   persisted state, mirroring the frontend's own derivation
+//! - `areas` — entertainment areas made, changed and deleted from the app
 //! - `area_cache` — single-flight, generation-invalidated cache for the
 //!   entertainment-area snapshot both readiness callers depend on
 //! - `health` — the one background task that owns bridge reachability,
@@ -39,6 +40,7 @@
 //!   credentials off the plaintext shellStore fields.
 
 pub mod area_cache;
+pub mod areas;
 pub mod bridge_identity;
 #[cfg(test)]
 mod colour_golden_tests;

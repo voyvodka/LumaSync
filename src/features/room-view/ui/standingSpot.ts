@@ -14,13 +14,15 @@ export interface StandingSpot {
   ceilingY: number;
   stageWidth: number;
   stageHeight: number;
+  /** Seen from straight above, where its floor and its ceiling are one spot. */
+  above?: boolean;
 }
 
 const at = new Vector3();
 
 /** `item`'s box as `camera` shows it; `dx`/`dz` where it was slid since the room was built. */
 export function standingSpot(
-  item: Pickable,
+  item: Pick<Pickable, "id" | "centre" | "half" | "angle">,
   camera: Camera,
   stage: { width: number; height: number },
   roomHeight: number,

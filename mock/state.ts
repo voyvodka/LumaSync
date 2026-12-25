@@ -20,10 +20,12 @@ import type {
   WledProtocol,
 } from "../src/shared/contracts/device";
 import type { CaptureDisplayState } from "../src/shared/contracts/display";
+import type { HueAreaPlaceFrom, HueAreaPoint, HueAreaUndoOf } from "../src/shared/contracts/hueAreas";
 import type { LightRow } from "../src/shared/contracts/lights";
 import type { LightingModeConfig } from "../src/shared/contracts/mode";
 import type { CaptureRecovery, TelemetryQueueHealth } from "../src/shared/contracts/telemetry";
 import type { ShellState } from "../src/shared/contracts/shell";
+import type { MockApps } from "./apps";
 import type { ScenarioId } from "./scenarios";
 
 export interface MockSerialPort {
@@ -62,9 +64,39 @@ export interface MockHueArea {
   id: string;
   name: string;
   channelCount: number;
+  lightCount: number;
   roomName: string | null;
   /** Another app already owns the bridge's single entertainment slot. */
   activeStreamer: boolean;
+  /** The bridge's `configuration_type`. Absent ⇒ `screen`. */
+  kind?: string;
+  /** Absent ⇒ the bridge's channels, a light each. */
+  lights?: MockHueAreaLight[];
+}
+
+export interface MockHueAreaLight {
+  serviceId: string;
+  points: HueAreaPoint[];
+}
+
+/** A lamp that can join an area, with the place it would be guessed at. */
+export interface MockHueLamp extends MockHueAreaLight {
+  lightId: string;
+  name: string;
+  archetype: string;
+  /** Its Hue room's name, `""` in none. */
+  room: string;
+  placeFrom: HueAreaPlaceFrom;
+}
+
+/** The last change to an area, with what it was before. */
+export interface MockHueAreaUndo {
+  id: number;
+  of: HueAreaUndoOf;
+  areaId: string;
+  areaName: string;
+  before: MockHueArea | null;
+  wasChosen: boolean;
 }
 
 export interface MockHueBridge {
@@ -128,6 +160,11 @@ export interface MockWorld {
     areas: MockHueArea[];
     selectedAreaId: string | null;
     channels: MockHueChannel[];
+    /** Every lamp the bridge has, for a world whose areas can be edited. Absent ⇒ one for each channel. */
+    lamps?: MockHueLamp[];
+    areaUndo?: MockHueAreaUndo | null;
+    /** How many changes were made to areas, which numbers the next. */
+    areaUndoCount?: number;
     streaming: boolean;
     /** Counts down on each pairing poll, reproducing the link-button wait. */
     linkButtonPressesRemaining: number;
@@ -161,6 +198,8 @@ export interface MockWorld {
   lighting: { mode: LightingModeConfig };
   /** Light id → what the list says of it, whatever the world would make of it. */
   lightsSay?: Record<string, MockLightStanding>;
+  /** The apps open now and whose light is on. Absent, none is. */
+  apps?: MockApps;
   /** The lights a running test named; it lights these and no other. */
   testLights?: string[] | null;
   /**

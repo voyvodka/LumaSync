@@ -225,7 +225,7 @@ export interface TwinLayout {
 }
 
 /** Where the twin draws one Hue lamp, `(0, 0)` top-left: where it samples the
- *  screen when the room map places it, else in a row along the bottom. */
+ *  screen, or in a row along the bottom in a mode that shows no picture. */
 export interface TwinLamp {
   /** Entertainment channel. */
   id: number;

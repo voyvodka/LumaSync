@@ -5,7 +5,7 @@ import type { Box, Shift, SizedWalls } from "./roomGroups";
 import { inside } from "./roomStructures";
 
 /** As far as a box may reach into a wall. */
-const INTO_WALL_M = 0.02;
+export const INTO_WALL_M = 0.02;
 /** On a wall is inside, and a millimetre of rounding past it. */
 const ON_WALL_M = 0.002;
 
@@ -58,6 +58,20 @@ function nearestStep(by: Shift, lo: Shift, hi: Shift, barred: readonly Box[]): S
   );
 }
 
+/** The same without an end at the room's box: past its edge there is no floor either, and a lamp on the outer wall
+ *  of a cut read as beside it. */
+function openCuts(corners: readonly RoomCorner[]): Box[] {
+  const [w, d] = [Math.max(...corners.map(({ x }) => x)), Math.max(...corners.map(({ y }) => y))];
+  return cutsOf(corners).map(({ x0, x1, y0, y1 }) => ({ x0: x0 <= 0 ? -Infinity : x0, x1: x1 >= w ? Infinity : x1, y0: y0 <= 0 ? -Infinity : y0, y1: y1 >= d ? Infinity : y1 }));
+}
+
+/** Everything round the room that is no floor: what its outline leaves out, and what lies past each side of its box. */
+export function wallsOf(corners: readonly RoomCorner[]): Box[] {
+  const [w, d] = [Math.max(...corners.map(({ x }) => x)), Math.max(...corners.map(({ y }) => y))];
+  const all = { x0: -Infinity, x1: Infinity, y0: -Infinity, y1: Infinity };
+  return [...openCuts(corners), { ...all, x1: 0 }, { ...all, x0: w }, { ...all, y1: 0 }, { ...all, y0: d }];
+}
+
 /** Every step that would put `box` in `cut`. */
 const stepsInto = (box: Box, cut: Box): Box => ({ x0: cut.x0 - box.x1, x1: cut.x1 - box.x0, y0: cut.y0 - box.y1, y1: cut.y1 - box.y0 });
 
@@ -67,7 +81,7 @@ const stepsInto = (box: Box, cut: Box): Box => ({ x0: cut.x0 - box.x1, x1: cut.x
  * deeper. The walls of the box round the room are the caller's.
  */
 export function stepInside(by: Shift, boxes: readonly Box[], corners: readonly RoomCorner[]): Shift {
-  const barred = cutsOf(corners).flatMap((cut) =>
+  const barred = openCuts(corners).flatMap((cut) =>
     boxes.flatMap((box) => {
       const no = stepsInto(box, cut);
       const deep = Math.min(-no.x0, no.x1, -no.y0, no.y1);
@@ -80,14 +94,21 @@ export function stepInside(by: Shift, boxes: readonly Box[], corners: readonly R
   return barred.length === 0 ? by : (nearestStep(by, between(Math.min), between(Math.max), barred) ?? { x: 0, y: 0 });
 }
 
-/** The shortest way for a box to stand in the room whole, or null where the room has no place for it. */
-export function shiftInside(box: Box, corners: readonly RoomCorner[]): Shift | null {
+/** The shortest way for all of these to stand in the room whole as they are to each other, or null where it has no
+ *  place for them. */
+export function shiftAllInside(boxes: readonly Box[], corners: readonly RoomCorner[]): Shift | null {
   const [w, d] = [Math.max(...corners.map(({ x }) => x)), Math.max(...corners.map(({ y }) => y))];
-  const [lo, hi] = [{ x: -box.x0, y: -box.y0 }, { x: w - box.x1, y: d - box.y1 }];
+  // Down to the millimetre, inward.
+  const least = (v: number) => Math.ceil(v * 1000 - EDGE_M) / 1000 + 0;
+  const lo = { x: least(Math.max(...boxes.map(({ x0 }) => -x0))), y: least(Math.max(...boxes.map(({ y0 }) => -y0))) };
+  const hi = { x: -least(Math.max(...boxes.map(({ x1 }) => x1 - w))), y: -least(Math.max(...boxes.map(({ y1 }) => y1 - d))) };
   if (lo.x > hi.x + EDGE_M || lo.y > hi.y + EDGE_M) return null;
   const by = { x: Math.min(Math.max(0, lo.x), hi.x), y: Math.min(Math.max(0, lo.y), hi.y) };
-  return nearestStep(by, lo, hi, cutsOf(corners).map((cut) => stepsInto(box, cut)));
+  return nearestStep(by, lo, hi, openCuts(corners).flatMap((cut) => boxes.map((box) => stepsInto(box, cut))));
 }
+
+/** The same for one. */
+export const shiftInside = (box: Box, corners: readonly RoomCorner[]): Shift | null => shiftAllInside([box], corners);
 
 /** Whether a run through these points passes no wall. */
 export function runInside(points: readonly RoomCorner[], corners: readonly RoomCorner[]): boolean {

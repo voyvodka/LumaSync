@@ -73,7 +73,7 @@ fn previewing_on(setup: RigSetup) -> Rig {
     with_preview(Rig::new(setup))
 }
 
-pub(super) fn with_preview(rig: Rig) -> Rig {
+pub(crate) fn with_preview(rig: Rig) -> Rig {
     rig.handle()
         .manage(TestDisplays::new(vec![display(TV, 0), display(DESK, 1920)]));
     preview(&rig).open_for_test(TV, "led-twin-overlay-1", "led-control-popup-1");
@@ -158,7 +158,7 @@ pub(super) fn wait_in_the_queue(rig: &Rig, count: usize) {
 }
 
 /// Whatever was asked for so far has had its turn, and what goes on in the background is over.
-pub(super) fn wait_for_rest(rig: &Rig) {
+pub(crate) fn wait_for_rest(rig: &Rig) {
     wait_until("something still goes on in the background", || {
         !rig.state().has_work_under_way() && rig.state().waiting_for_the_turn() == 0
     });
@@ -707,7 +707,7 @@ pub(super) fn choose_outputs(rig: &Rig, targets: &[&str]) {
     assert_eq!(chosen.status.code, "OUTPUTS_APPLIED", "{chosen:?}");
 }
 
-pub(super) fn strip_is_dark(rig: &Rig) -> bool {
+pub(crate) fn strip_is_dark(rig: &Rig) -> bool {
     rig.log
         .packets()
         .last()

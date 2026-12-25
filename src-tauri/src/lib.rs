@@ -49,10 +49,7 @@ mod commands {
 #[cfg(target_os = "macos")]
 mod macos_window;
 
-// A listed game or player and its light. No window reads yet which apps are open and why a light did not
-// start.
-#[cfg_attr(not(test), expect(dead_code))]
-#[cfg_attr(test, allow(dead_code))]
+// A listed game or player and its light.
 mod app_light;
 mod autostart;
 // Lights off while the user is away, and back when they return.
@@ -87,11 +84,16 @@ mod network;
 mod ipc_tests;
 
 use self::lights::{blink_light, forget_light, get_lights, retry_light, update_light, LightsState};
-use app_light::hold_app_lights;
+use app_light::{get_app_lights, hold_app_lights, list_open_apps};
 use commands::device_connection::{
     connect_serial_port, list_serial_ports, run_serial_health_check, SerialPortAccess,
 };
 use commands::displays::{choose_capture_display, get_displays, DisplayState};
+use commands::hue::areas::commands::{
+    allow_hue_area_change, create_hue_area, delete_hue_area, read_hue_area, save_hue_area,
+    undo_hue_area_change,
+};
+use commands::hue::areas::HueAreaChanges;
 use commands::hue::commands::{get_hue_area_channels, get_hue_stream_status, simulate_hue_fault};
 use commands::hue::forget::forget_hue_bridge;
 use commands::hue::health::{get_hue_health, retry_hue_health, watch_hue_health};
@@ -545,6 +547,7 @@ pub fn run() {
             commands::preview::exclusion::install(app.handle());
             commands::preview::watch_front_app(app.handle());
             app.manage(HueRuntimeStateStore::default());
+            app.manage(HueAreaChanges::default());
             app.manage(RuntimeTelemetryState::default());
             app.manage(PendingUpdate::default());
             app.manage(MainWindowVisibilityState::default());
@@ -730,6 +733,8 @@ pub fn run() {
             get_preview_session,
             hold_preview,
             hold_app_lights,
+            list_open_apps,
+            get_app_lights,
             fit_preview_bar,
             expand_preview_bar,
             subscribe_twin_frames,
@@ -762,6 +767,12 @@ pub fn run() {
             blink_light,
             retry_light,
             forget_light,
+            read_hue_area,
+            create_hue_area,
+            save_hue_area,
+            delete_hue_area,
+            undo_hue_area_change,
+            allow_hue_area_change,
         ])
         .build(context)
         .expect("error while building tauri application");

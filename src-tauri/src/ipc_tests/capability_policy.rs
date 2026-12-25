@@ -190,6 +190,9 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("hold_preview", MAIN_ONLY),
     // An edit of a scene holds the lights of apps off.
     ("hold_app_lights", MAIN_ONLY),
+    // Settings lists the apps with a light, and offers the ones open now.
+    ("list_open_apps", MAIN_ONLY),
+    ("get_app_lights", MAIN_ONLY),
     ("start_led_test_pattern", MAIN_ONLY),
     ("stop_led_test_pattern", MAIN_ONLY),
     ("show_notification", MAIN_ONLY),
@@ -208,6 +211,13 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("blink_light", MAIN_ONLY),
     ("retry_light", MAIN_ONLY),
     ("forget_light", MAIN_ONLY),
+    // Devices → Hue: an entertainment area made, changed and deleted.
+    ("read_hue_area", MAIN_ONLY),
+    ("create_hue_area", MAIN_ONLY),
+    ("save_hue_area", MAIN_ONLY),
+    ("delete_hue_area", MAIN_ONLY),
+    ("undo_hue_area_change", MAIN_ONLY),
+    ("allow_hue_area_change", MAIN_ONLY),
 ];
 
 /// The commands a compromised overlay or popup page must never reach, named so

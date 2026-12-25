@@ -54,6 +54,8 @@ import {
 import { CLOSED_TO, type CloseToTray } from "../../src/shared/contracts/shell";
 import { CAPTURE_RECOVERY } from "../../src/shared/contracts/telemetry";
 import { LIGHT_REASON, LIGHT_STATE, type LightReason, type LightState } from "../../src/shared/contracts/lights";
+import { appRows, appsWorld } from "../apps";
+import { appCloses, appOpens } from "../handlers/lighting";
 import { lightRows } from "../lights";
 import { MOCK_HAS_REAL_IPC } from "../runtime";
 import { DISPLAYS, FURNISHED_LAYOUT, SCENARIOS, SCENARIO_IDS, type ScenarioId } from "../scenarios";
@@ -61,12 +63,20 @@ import type { LedCalibrationConfig } from "../../src/shared/contracts/calibratio
 import type { LedStrip } from "../../src/shared/contracts/strips";
 import { primaryStripOf } from "../../src/features/strips/model/stripSelectors";
 import { clearStoredWorld, getWorld, mutate, setWorld, subscribe } from "../state";
-import type { MockLightStanding, MockWorld } from "../state";
+import type { MockHueArea, MockLightStanding, MockWorld } from "../state";
+import { areaOf } from "../hueAreas";
 
 /** The synthetic patterns the twin frame stream can stand in for. */
 const STREAM_PATTERN_KINDS = LED_TEST_PATTERN_KIND.filter(
   (kind): kind is Exclude<LedTestPatternKind, "channelProbe"> => kind !== "channelProbe",
 );
+
+/** What somebody else does to an area on the bridge; `null` deletes it. */
+function editArea(id: string, edit: (area: MockHueArea) => MockHueArea | null): void {
+  mutate((w) => {
+    w.hue.areas = w.hue.areas.flatMap((area) => (area.id === id ? (edit(area) ?? []) : area));
+  });
+}
 
 /**
  * The tray's lighting items run the transaction in Rust and never reach a
@@ -334,6 +344,23 @@ function LightsSection({ query }: { query: string }) {
           </Row>
         </Ctl>
       )}
+    </Section>
+  );
+}
+
+/** Opens and closes an app of the list, which no browser tab can. */
+function AppsSection({ query }: { query: string }) {
+  const { on } = appsWorld();
+  const rows = appRows();
+  return (
+    <Section title={`APPS · ${rows.length}`} query={query}>
+      <Ctl keywords="app light game player appRules fullScreenRule open close front" label="In front, with its light" reach="live" query={query}>
+        <Row>
+          {rows.map(({ row, name, light }) => (
+            <Toggle key={row} on={on === row} label={name} onClick={() => (on === row ? appCloses() : appOpens(row, light))} />
+          ))}
+        </Row>
+      </Ctl>
     </Section>
   );
 }
@@ -964,6 +991,7 @@ export function DevPanel({ onReloadApp }: PanelProps) {
           </Section>
 
           <LightsSection query={q} />
+          <AppsSection query={q} />
 
           <Section title={`HUE · ${world.hue.bridges.length} bridge · ${world.hue.channels.length} ch`} query={q}>
             <Ctl label="Bridges" keywords="hue bridge lastHueBridge pair ip" reach="live" query={q}>
@@ -1078,6 +1106,36 @@ export function DevPanel({ onReloadApp }: PanelProps) {
                 }
                 style={{ ...btn, width: "100%", cursor: "text" }}
               />
+            </Ctl>
+
+            <Ctl label="Areas, by somebody else" keywords="hue area entertainment phone changed use" reach="live" query={q}>
+              {world.hue.areas.map((area) => (
+                <Row key={area.id}>
+                  <span style={{ flex: 1 }}>{area.name}</span>
+                  <Toggle
+                    on={area.activeStreamer}
+                    label="in use"
+                    onClick={() => editArea(area.id, (it) => ({ ...it, activeStreamer: !it.activeStreamer }))}
+                  />
+                  <button type="button" style={btn} onClick={() => editArea(area.id, (it) => ({ ...it, name: `${it.name}*` }))}>
+                    rename
+                  </button>
+                  <button type="button" style={btn} onClick={() => editArea(area.id, () => null)}>
+                    ×
+                  </button>
+                </Row>
+              ))}
+              <button
+                type="button"
+                style={{ ...btn, width: "100%" }}
+                onClick={() =>
+                  mutate((w) => {
+                    w.hue.areas.push(areaOf(`area-phone-${w.hue.areas.length + 1}`, "Phone", ["hall", "spare"]));
+                  })
+                }
+              >
+                + One appears
+              </button>
             </Ctl>
 
             <Ctl label="Channels" keywords="hue channel light area entertainment" reach="live" query={q}>

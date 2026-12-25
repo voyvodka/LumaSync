@@ -4,7 +4,8 @@ import { isBacklightStrip } from "./backlight";
 import { parseObjectId } from "./objectId";
 import { ROOM_OBJECT_KINDS, type RoomObjectContext } from "./roomObjectKinds";
 
-export type CarryHint = "turn" | "rise" | "draw";
+/** `move`: seen from straight above, where nothing is raised by a drag. */
+export type CarryHint = "turn" | "rise" | "move" | "draw";
 
 export function carryHint(config: RoomMapConfig, selectedId: string | null, ctx: RoomObjectContext): CarryHint | null {
   const ref = selectedId ? parseObjectId(selectedId) : null;

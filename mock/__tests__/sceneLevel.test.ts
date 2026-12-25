@@ -8,7 +8,7 @@ import {
 } from "../../src/shared/contracts/lightingRuntime";
 import type { LightingModeConfig } from "../../src/shared/contracts/mode";
 import { dispatch } from "../dispatch";
-import { __resetMockLightingRuntime } from "../handlers/lighting";
+import { __resetMockLightingRuntime, dropLocalOutput } from "../handlers/lighting";
 import { SCENARIOS } from "../scenarios";
 import { getWorld, mutate, setWorld } from "../state";
 
@@ -64,6 +64,17 @@ describe("a scene in the mock", () => {
     await apply({ kind: "off" });
     await apply({ kind: "ambilight" });
     await apply({ kind: "off" });
+    expect((await apply({ kind: "solid" })).mode).toMatchObject({ level: null, solid: { brightness: 0.35 } });
+  });
+
+  it("comes back at its level after it went out with its strip", async () => {
+    await dispatch(LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS, { request: { targets: ["usb"], origin: "user" } });
+    await apply(night, { level: 0.12 });
+    dropLocalOutput("unplugged");
+    expect(getWorld().lighting.mode.kind).toBe("off");
+    expect((await apply({ kind: "solid" })).mode).toMatchObject({ level: 0.12, solid: { brightness: 0.12 } });
+
+    dropLocalOutput("released");
     expect((await apply({ kind: "solid" })).mode).toMatchObject({ level: null, solid: { brightness: 0.35 } });
   });
 });

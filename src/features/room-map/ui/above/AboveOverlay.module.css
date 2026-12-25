@@ -1,0 +1,121 @@
+@layer components {
+  /* Over the 3D room and under everything of the app's own; a press goes through to the room, which asks the
+     marks what it is on (`aimAt`). */
+  .overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    overflow: hidden;
+    pointer-events: none;
+    animation: overlay-in var(--lm-dur-base) var(--lm-ease-out);
+  }
+  .overlay[data-panning] * { pointer-events: none; }
+  @keyframes overlay-in { from { opacity: 0; } }
+  .plan {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+  }
+  .drawing {
+    position: absolute;
+    top: 0;
+    left: 0;
+    overflow: visible;
+  }
+  .grid { stroke: rgb(255 255 255 / 20%); }
+  .cross { stroke: rgb(255 255 255 / 45%); stroke-dasharray: 4 3; }
+
+  /* White on dark, or the light floors took the one and the dark ones the other. */
+  .under { fill: none; stroke: rgb(20 20 26 / 55%); }
+  .line { fill: none; stroke: rgb(255 255 255 / 85%); }
+  .dashed { stroke-dasharray: 5 4; }
+
+  .glass { stroke: color-mix(in srgb, var(--lm-zone-1) 60%, var(--lm-ink)); }
+  .edge { fill: none; stroke: var(--lm-bg); }
+  .tape { fill: none; stroke: var(--lm-zone-6); }
+  .leds { fill: none; stroke: rgb(255 255 255 / 85%); stroke-dasharray: 0 7; }
+  .pole { fill: var(--lm-zone-6); fill-opacity: 0.35; stroke: var(--lm-zone-6); }
+  .picked { stroke: var(--lm-amber); }
+
+  .square { fill: var(--lm-ink); stroke: var(--lm-bg); stroke-width: 2; }
+  .square[data-square="leg"] { fill: var(--lm-bg); stroke: var(--lm-ink); stroke-width: 1.5; }
+  .square[data-picked] { fill: var(--lm-amber); }
+
+  .number {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    margin: -10px 0 0 -10px;
+    border: 1.5px solid var(--lm-bg);
+    border-radius: 50%;
+    background: var(--lm-ink);
+    color: var(--lm-bg);
+    font: 700 10.5px/1 var(--lm-sans);
+    font-variant-numeric: tabular-nums;
+  }
+  /* The lights in the zone being edited. */
+  .number[data-in-zone] { box-shadow: 0 0 0 2.5px var(--zone); }
+  .number[data-picked] { background: var(--lm-amber); }
+  .number[data-lost] { border-style: dashed; opacity: 0.6; }
+
+  .chip {
+    position: absolute;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: rgb(14 14 20 / 88%);
+    box-shadow: inset 0 0 0 1px var(--lm-line-2);
+    color: var(--lm-ink);
+    font: 600 11px/16px var(--lm-sans);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  /* On a ground of its own, since a floor plan under it is mostly white. */
+  .wallName {
+    position: absolute;
+    margin-left: -6px;
+    padding: 0 6px;
+    border-radius: 4px;
+    background: rgb(14 14 20 / 72%);
+    color: var(--lm-ink-dim);
+    font: 500 11px/14px var(--lm-sans);
+    white-space: nowrap;
+  }
+  .name {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    transform: translate(-50%, 0);
+  }
+
+  :global(:root[data-reduced-motion]) .overlay { animation: none; }
+
+  @media (forced-colors: active) {
+    .grid,
+    .cross { stroke: GrayText; }
+    .under,
+    .edge { stroke: Canvas; }
+    .line,
+    .glass { stroke: CanvasText; }
+    .tape,
+    .pole { stroke: LinkText; }
+    .pole { fill: Canvas; }
+    .leds { stroke: Canvas; }
+    .picked { stroke: Highlight; }
+    .square { fill: Canvas; stroke: CanvasText; }
+    .square[data-picked] { fill: Highlight; }
+    .number {
+      border-color: Canvas;
+      background: CanvasText;
+      color: Canvas;
+      forced-color-adjust: none;
+    }
+    .number[data-picked] { background: Highlight; color: HighlightText; }
+    .chip { border: 1px solid CanvasText; background: Canvas; }
+    .wallName { background: Canvas; color: CanvasText; }
+  }
+}

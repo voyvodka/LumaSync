@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useAppHasLights } from "@/features/mode/state/lightingControl";
 import { getPreference, setPreference } from "@/features/persistence/preferences";
 import type { ScenePlay } from "@/shared/contracts/lightingRuntime";
 import type { LightingModeConfig } from "@/shared/contracts/mode";
@@ -27,7 +28,7 @@ import {
   type SceneLook,
 } from "../model/sceneLibrary";
 import { editScenes, getSceneEdit, setSceneEdit, useSceneEdit } from "../state/scenesStore";
-import { useScenePlayer } from "../state/useScenePlayer";
+import { useScenePlayer, withResponse } from "../state/useScenePlayer";
 import { focusByTestId } from "./focusByTestId";
 import chipStyles from "./SceneChip.module.css";
 import { SceneEditBar } from "./SceneEditBar";
@@ -53,8 +54,9 @@ interface ScenesProps {
  */
 export function Scenes({ mode, showsMode = true, disabled, busy = false, onApply }: ScenesProps) {
   const { t } = useTranslation();
-  const { scenes, chips, activeId, smoothing, play } = useScenePlayer(mode, onApply, showsMode);
+  const { scenes, chips, activeId, smoothing, play, show } = useScenePlayer(mode, onApply, showsMode);
   const edit = useSceneEdit();
+  const forApp = useAppHasLights();
   const [libraryOpen, setLibraryOpen] = useState(false);
   // Keyed, so the same words said twice are announced twice.
   const [announce, setAnnounce] = useState({ text: "", key: 0 });
@@ -68,9 +70,13 @@ export function Scenes({ mode, showsMode = true, disabled, busy = false, onApply
   const editedScene = edit?.sceneId ? scenes.find((scene) => scene.id === edit.sceneId) : undefined;
   // The scene went while it was open — deleted from another window: nothing is left to write into.
   const orphaned = Boolean(edit?.sceneId && !editedScene);
+  // An app's light came over the one that was edited, or went with it, while the page was out of sight. What
+  // runs now is another light, and Save would write that one.
+  const strayed = edit !== null && mode.kind !== "off" && edit.before.forApp !== forApp;
+  const over = orphaned || strayed;
   useEffect(() => {
-    if (orphaned) setSceneEdit(null);
-  }, [orphaned]);
+    if (over) setSceneEdit(null);
+  }, [over]);
 
   // The scene an edit opened on is played as it opens; a Cancel before that lands must stop it
   // landing, or the scene stayed applied with Cancel believing nothing had moved.
@@ -88,11 +94,11 @@ export function Scenes({ mode, showsMode = true, disabled, busy = false, onApply
     const scene = sceneId ? scenes.find((s) => s.id === sceneId) : undefined;
     if (sceneId && (!scene || !isSceneAvailable(scene))) return;
     setSaveFailed(false);
-    setSceneEdit({ sceneId, name: scene?.name ?? "", before: { mode, smoothing } });
+    setSceneEdit({ sceneId, name: scene?.name ?? "", before: { mode, smoothing, forApp } });
     focusByTestId("scene-edit-name");
     if (scene && scene.id !== activeId) {
       const token = ++playToken.current;
-      opening.current = play(scene, () => token === playToken.current).catch((error: unknown) => console.error("[LumaSync] applying the scene failed:", error));
+      opening.current = show(scene, () => token === playToken.current).catch((error: unknown) => console.error("[LumaSync] applying the scene failed:", error));
     }
   };
 
@@ -143,6 +149,11 @@ export function Scenes({ mode, showsMode = true, disabled, busy = false, onApply
     if (mode.kind === "off") return;
     const moved = JSON.stringify(before.mode) !== JSON.stringify(mode);
     if (!moved && before.smoothing === smoothing && !pending) return;
+    if (forApp) {
+      // Its response is its own, and nothing of the edit was saved.
+      onApply(withResponse(before.mode, before.smoothing), { level: before.mode.level ?? null, adjusts: true });
+      return;
+    }
     void (async () => {
       // The opening play may still be writing the scene's smoothing; it lands first, then goes back.
       if (pending !== null) await pending;
@@ -154,18 +165,18 @@ export function Scenes({ mode, showsMode = true, disabled, busy = false, onApply
       }
       if (moved || before.smoothing !== smoothing) {
         // As it was, the user's brightness left alone: what the edit was dimmed to was the scene's.
-        onApply(before.mode, { level: before.mode.level ?? null });
+        onApply(before.mode, { level: before.mode.level ?? null, adjusts: true });
       }
     })().catch((error: unknown) => console.error("[LumaSync] putting the light back failed:", error));
   };
 
-  const editing = edit !== null && !orphaned;
+  const editing = edit !== null && !over;
   // Where Reset goes: a library scene's own look, else the scene as saved. A new scene has none.
   const suggestedId = SUGGESTED_SCENE_ORDER.find((id) => id === editedScene?.suggestedId);
   const resetTo = editedScene && suggestedId ? suggestedScene(suggestedId, editedScene.id) : editedScene;
   const reset = () => {
     if (!resetTo || busy) return;
-    void play(resetTo).catch((error: unknown) => console.error("[LumaSync] resetting the scene failed:", error));
+    void show(resetTo).catch((error: unknown) => console.error("[LumaSync] resetting the scene failed:", error));
   };
 
   return (

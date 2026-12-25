@@ -31,14 +31,17 @@ import {
 import type { AmbilightPayload, LightingModeConfig, LightingModeKind } from "../../src/shared/contracts/mode";
 import { LED_TEST_STATUS, PREVIEW_COMMANDS } from "../../src/shared/contracts/preview";
 import type { ShellState } from "../../src/shared/contracts/shell";
+import type { AppLight } from "../../src/shared/contracts/appLight";
+import { readStoredScenes, sceneLevel as levelOf, sceneSmoothing, toModeConfig } from "../../src/features/scenes/model/sceneLibrary";
+import { appRows, appsWorld, sayOfApps } from "../apps";
 import { emitMockEvent } from "../events";
 import { forgetWhatItSays, isReachable, lightCounts, lightRows } from "../lights";
-import { getWorld, mutate } from "../state";
+import { getWorld, mutate, subscribe } from "../state";
 import { connect, letGo } from "../stripLinks";
 import { switchLights, type LightChoice } from "../switchLights";
 import { applyLightingMode, stopLightingMode } from "./device";
 import { activeStreamerHeld, restartHueStream, startHueStream, stopHueStream } from "./hue";
-import { patchShellStateAsRust, removeShellStateKeys, writeShellStateKey } from "./shell";
+import { onResponseSaved, patchShellStateAsRust, removeShellStateKeys, writeShellStateKey } from "./shell";
 import { stripsOf } from "../../src/features/strips/model/stripSelectors";
 import { status } from "./status";
 import type { TypedHandlers } from "./types";
@@ -63,7 +66,8 @@ let lastOutcome: LightingOutcome | null = null;
 let shared: number | null = null;
 /** As Rust's `StoredTuning.level`: the running scene's own, which the user's brightness never becomes. */
 let sceneLevel: number | null = null;
-/** As Rust's `StoredTuning.rests_at`: the scene that was switched off, which its mode turned on again is. */
+/** As Rust's `StoredTuning.rests_at`: the scene that was switched off or went out with its strip, which its mode
+ *  turned on again is. */
 let restsAt: { kind: LightingModeConfig["kind"]; level: number } | null = null;
 
 function miss(target: HueRuntimeTarget): void {
@@ -139,6 +143,7 @@ function snapshot(): LightingRuntimeSnapshot {
     usbHeldOutReason: unasked && !(selection ?? savedTargets()).includes("usb") ? USB_HELD_OUT_REASON.DESELECTED : usbHeldOut,
     bootHueRetry: null,
     lastOutcome,
+    forApp: appsWorld().on !== null,
     endedTestRun: runningTest === null ? testRun : testRun - 1,
   };
 }
@@ -185,7 +190,8 @@ function stopHueIfStreaming(): void {
   if (getWorld().hue.streaming) stopHueStream();
 }
 
-function releaseHue(): ApplyOutputsResult {
+/** `release_hue_with` in `outputs/away_tray.rs`: Hue leaves the running mode, with its bridge or its area. */
+export function releaseHue(): ApplyOutputsResult {
   const outcome = emptyOutcome();
   mutate((w) => {
     w.hue.streaming = false;
@@ -230,6 +236,108 @@ export function restartHue(): void {
   publish();
 }
 
+/** The app of `row` came to the front: its light over what runs, which is held (`outputs/app_light.rs`). */
+export function appOpens(row: string, light: AppLight): void {
+  const { mode } = getWorld().lighting;
+  const before = appsWorld().before ?? { mode, brightness: sharedBrightness(), level: sceneLevel };
+  const scene = "sceneId" in light ? readStoredScenes(getWorld().shellState.scenes).find(({ id }) => id === light.sceneId) : undefined;
+  const config = "sceneId" in light ? scene && toModeConfig(scene) : { kind: light.kind };
+  if (!config) return;
+  const response = scene ? sceneSmoothing(scene) : getWorld().shellState.lightingIntensityPreset;
+  const refuse = (code: LightingOutputsStatusCode, reason: string | null, outcome: ApplyOutputsOutcome) => {
+    const refusal = status(code, "Mock lighting transaction", reason);
+    sayOfApps({ refused: { row, why: { requestId: 0, origin: LIGHTING_ORIGIN.BOOT, kind: config.kind, status: refusal, outcome } } });
+  };
+  if (config.kind === "off") stopLightingMode();
+  else if ((selection ?? savedTargets(true)).length === 0) return refuse("OUTPUTS_NO_LIGHTS", null, emptyOutcome());
+  else {
+    const looks = { solid: config.solid ?? mode.solid, ambilight: config.ambilight ?? mode.ambilight, effect: config.effect ?? mode.effect };
+    const applied = applyLightingMode({ kind: config.kind, ...looks, targets: selection ?? savedTargets() });
+    if (applied.mode.kind !== config.kind) {
+      return refuse("OUTPUTS_REFUSED", applied.status.code, { ...emptyOutcome(), applyStatus: applied.status });
+    }
+    sceneLevel = scene ? levelOf(scene) : null;
+    const { solid, ambilight, effect } = looks;
+    mutate((w) => {
+      w.lighting.mode = {
+        ...w.lighting.mode,
+        level: sceneLevel,
+        solid: atShared(solid),
+        ambilight: { ...atShared(ambilight ?? { brightness: 1 })!, ...(response ? { lightingSmoothingPreset: response } : {}) },
+        effect: atShared(effect),
+      };
+    });
+  }
+  sayOfApps({ on: row, refused: null, before });
+  publish();
+}
+
+/** The user's own looks again, with nothing of the run left. `null` where no app had the lights. */
+function takeBeforeApp(): LightingModeConfig | null {
+  const { before } = appsWorld();
+  if (before === null) return null;
+  shared = before.brightness;
+  sceneLevel = before.level;
+  sayOfApps({ on: null, before: null });
+  return before.mode;
+}
+
+/** A light chosen by hand ends the app's, and is chosen over the user's own look. */
+function chooseOverApp(): void {
+  const users = takeBeforeApp();
+  if (users === null) return;
+  mutate((w) => {
+    const { solid, ambilight, effect } = users;
+    w.lighting.mode = { ...w.lighting.mode, solid, ambilight, effect };
+  });
+}
+
+/** Its last window is gone, and what was there before comes back. */
+export function appCloses(): void {
+  const before = takeBeforeApp();
+  if (before === null) return;
+  const saved = getWorld().shellState.lightingIntensityPreset;
+  mutate((w) => {
+    w.lighting.mode = before;
+  });
+  // The windows were shown the run's response as the setting.
+  if (saved) patchShellStateAsRust({ lightingIntensityPreset: saved });
+  else removeShellStateKeys(["lightingIntensityPreset"]);
+  publish();
+}
+
+/** A change of the list reaches the light that is on, as in the rule: taken out it ends, and another light
+ *  follows at once. */
+export function installAppRules(): void {
+  const lightOn = () => {
+    const light = appRows().find(({ row }) => row === appsWorld().on)?.light;
+    return light && JSON.stringify("sceneId" in light ? light.sceneId : light.kind);
+  };
+  let held = lightOn();
+  subscribe(() => {
+    const { on } = appsWorld();
+    const now = lightOn();
+    if (on === null || now === held) {
+      held = now;
+      return;
+    }
+    held = now;
+    const row = appRows().find((entry) => entry.row === on);
+    // Outside the write that told of it.
+    queueMicrotask(() => (row ? appOpens(on, row.light) : appCloses()));
+  });
+}
+
+onResponseSaved((preset) => {
+  if (appsWorld().on === null || getWorld().lighting.mode.kind !== "ambilight") return false;
+  mutate((w) => {
+    const ambilight = w.lighting.mode.ambilight ?? { brightness: 1 };
+    w.lighting.mode = { ...w.lighting.mode, ambilight: { ...ambilight, lightingSmoothingPreset: preset as AmbilightPayload["lightingSmoothingPreset"] } };
+  });
+  publish();
+  return true;
+});
+
 /** `drop_local_output` in `outputs/transaction.rs`: the last local output is gone. */
 export function dropLocalOutput(gone: "unplugged" | "released"): void {
   const run = selection ?? savedTargets();
@@ -243,8 +351,11 @@ export function dropLocalOutput(gone: "unplugged" | "released"): void {
   if (!run.includes("usb") || (rest.length === 0 && !running)) return;
   if (rest.length === 0) {
     // The mode ends as Off does, and the selection is kept for when the strip is back.
+    if (gone === "unplugged") {
+      restsAt = sceneLevel === null ? null : { kind: getWorld().lighting.mode.kind, level: sceneLevel };
+      usbHeldOut = USB_HELD_OUT_REASON.UNPLUGGED_LIGHTS_OFF;
+    }
     stopLightingMode();
-    if (gone === "unplugged") usbHeldOut = USB_HELD_OUT_REASON.UNPLUGGED_LIGHTS_OFF;
   } else {
     selection = rest;
     miss("usb");
@@ -318,6 +429,7 @@ const HUE_BRIDGE_STATE_KEYS = [
   "lastHueBridge",
   "lastHueAreaId",
   "hueBridgeSyncedPositions",
+  "hueChangeableAreas",
   "hueAppKey",
   "hueClientKey",
   "hueCredentialStatus",
@@ -347,7 +459,9 @@ export const lightingRuntimeHandlers = {
       return reply("OUTPUTS_APPLIED", outcome);
     }
 
-    const choice = CHOICES.includes(request.origin);
+    // A step of an edit under an app's light is that run's: `change_the_run` in `outputs/app_light.rs`.
+    const adjustsApp = request.scene?.adjusts === true && appsWorld().before !== null;
+    const choice = CHOICES.includes(request.origin) && !adjustsApp;
     const lights = request.lights && Object.keys(request.lights).length > 0 ? request.lights : null;
     if (lights) {
       const stranger = Object.keys(lights).find((id) => !lightRows().some((row) => row.id === id));
@@ -358,6 +472,7 @@ export const lightingRuntimeHandlers = {
     }
     if (request.mode || request.targets || lights) endScene();
     if (lights) switchSaved(lights);
+    if (choice && request.mode) chooseOverApp();
     if (request.targets) {
       const before = selection ?? savedTargets();
       const next = [...request.targets];
@@ -387,8 +502,9 @@ export const lightingRuntimeHandlers = {
       restsAt = sceneLevel === null ? null : { kind: current.kind, level: sceneLevel };
     }
     const turnedOn = current.kind === "off" && chosenBrightness(request.mode) === undefined;
-    if (request.scene) sceneLevel = request.scene.level;
-    else if (request.mode && !startedAgain) sceneLevel = turnedOn && restsAt?.kind === kind ? restsAt.level : null;
+    if (request.mode && !startedAgain) {
+      sceneLevel = request.scene ? request.scene.level : turnedOn && restsAt?.kind === kind ? restsAt.level : null;
+    }
     const solid = atShared(request.mode?.solid ?? current.solid);
     const ambilight = atShared(withKeptDelay(request.mode?.ambilight, current.ambilight) ?? current.ambilight);
     const effect = atShared(request.mode?.effect ?? current.effect);
@@ -406,8 +522,16 @@ export const lightingRuntimeHandlers = {
         stopHueIfStreaming();
         outcome.modeEnded = ended;
         if (choice && (ended || !request.mode)) {
-          // `save_lights_out`: the last light off is an Off for the next launch too.
-          restsAt = sceneLevel === null ? null : { kind, level: sceneLevel };
+          // `save_lights_out`: the last light off is an Off for the next launch too. An app's light goes out with
+          // it, and the user's own is what rests.
+          const users = takeBeforeApp();
+          if (users) {
+            mutate((w) => {
+              w.lighting.mode = { ...users, kind: "off" };
+            });
+          }
+          const rests = users?.kind ?? kind;
+          if (rests !== "off") restsAt = sceneLevel === null ? null : { kind: rests, level: sceneLevel };
           const saved = (getWorld().shellState as ShellState).lightingMode;
           if (saved) patchShellStateAsRust({ lightingMode: { ...saved, kind: "off" } });
         }
@@ -505,6 +629,13 @@ export const lightingRuntimeHandlers = {
     const correction = args.tuning.colorCorrection ?? null;
     if (kind === null ? correction === null || mode.kind === "off" : mode.kind !== kind) {
       return { status: status("RETUNE_NOT_RUNNING", "Nothing of that kind is running") };
+    }
+    // A scene that is picked, not a step of an edit: `choose_scene_over_app`. Its response is the user's then.
+    const picks = args.tuning.scene && !args.tuning.scene.adjusts;
+    if (picks && appsWorld().before !== null) {
+      chooseOverApp();
+      const response = args.tuning.ambilight?.lightingSmoothingPreset;
+      if (response) patchShellStateAsRust({ lightingIntensityPreset: response });
     }
     const nudged = (args.tuning.solid ?? args.tuning.ambilight ?? args.tuning.effect)?.brightness;
     if (args.tuning.scene) {
@@ -620,6 +751,7 @@ export const lightingRuntimeHandlers = {
       w.hue.appKey = null;
       w.hue.selectedBridgeId = null;
       w.hue.selectedAreaId = null;
+      w.hue.areaUndo = null;
     });
     publish();
     return status(HUE_FORGET_STATUS.OK, "The Hue bridge was forgotten.");

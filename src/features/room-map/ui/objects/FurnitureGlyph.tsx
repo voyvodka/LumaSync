@@ -1,5 +1,5 @@
 // A piece drawn from above, the way the 3D room builds it: the same model, the same parts in the
-// same places and the same colours, so the plan and the room read as one. Unrotated, a seat faces
+// same places and the same colours, so the two read as one. Unrotated, a seat faces
 // the TV wall (the top), and a bed's head and a cabinet's back are at the bottom.
 import type { ReactElement } from "react";
 
@@ -50,7 +50,7 @@ function shade(colour: number, factor: number): number {
   return channel(16) | channel(8) | channel(0);
 }
 
-/** A black piece takes a lighter outline: a darker one was lost on the plan's own ground. */
+/** A black piece takes a lighter outline: a darker one was lost on the ground it is drawn on. */
 const edgeOf = (fill: number): number | undefined => (fill === FURNITURE_TONE_COLORS.black ? METAL_SOFT : undefined);
 
 interface Shape {
@@ -468,7 +468,7 @@ function worktop(pen: Pen, w: number, d: number, island: boolean) {
 }
 
 /**
- * One piece from above, in a box of its own width and depth (metres). On the plan it fills the
+ * One piece from above, in a box of its own width and depth (metres). In the flat picture it fills the
  * piece's rectangle; `fit` keeps its proportions inside any box, for a tile or a preview.
  */
 export function FurnitureGlyph({

@@ -22,7 +22,7 @@ describe("furnitureName", () => {
     expect(furnitureName({ type: "sofa" }, t)).toBe("Kanepe");
   });
 
-  // "Straight" and "Side" stood alone in the objects list and on the plan, a name of nothing.
+  // "Straight" and "Side" stood alone in the objects list and over the room, a name of nothing.
   it("gives every model a name of its own, whatever its category, in both languages", () => {
     for (const locale of [en, tr]) {
       const say = ((key: string) =>

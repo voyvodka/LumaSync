@@ -181,6 +181,10 @@ pub(super) struct TrayFacts {
     pub(super) brightness: f32,
     /// The smoothing Ambilight runs at.
     pub(super) smoothing: LightingSmoothingPreset,
+    /// An app's Ambilight has its own, which is not saved.
+    pub(super) app_smoothing: Option<LightingSmoothingPreset>,
+    /// What runs is an app's light.
+    pub(super) for_app: bool,
     /// What a press on Solid and on Effect brings.
     pub(super) solid: SolidColorPayload,
     pub(super) effect: EffectPayload,
@@ -244,7 +248,8 @@ impl TrayFacts {
             .scenes
             .iter()
             .map(|scene| scene.mode.as_ref().map(|mode| (mode, scene.level)));
-        active_scene(scenes, &self.running, self.smoothing)
+        let smoothing = self.app_smoothing.unwrap_or(self.smoothing);
+        active_scene(scenes, &self.running, smoothing)
     }
 
     /// The mode's name alone: what stands in its brackets is for choosing it. `None` for Off.
@@ -266,7 +271,7 @@ impl TrayFacts {
             return texts.status_picture.clone();
         }
         match (self.running_name(), &self.status) {
-            (Some(mode), _) if self.lights_on > 1 => [
+            (Some(mode), _) if self.lights_on > 1 && !self.for_app => [
                 ("mode", mode.to_string()),
                 ("lit", self.lights_lit.to_string()),
                 ("total", self.lights_on.to_string()),

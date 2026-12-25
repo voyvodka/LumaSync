@@ -1,4 +1,4 @@
-/** A ceiling plan's light, as the plan draws a house light: the shape tells it apart, not a colour. */
+/** A house light, as a ceiling plan draws one: the shape tells it apart, not a colour. */
 export function DecorGlyph({ size = 16 }: { size?: number }) {
   const c = size / 2;
   const r = c - 1.5;
