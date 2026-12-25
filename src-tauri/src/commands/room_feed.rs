@@ -22,7 +22,7 @@ use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, WebviewWindow};
 
 use super::hue::state_store::HueRuntimeStateStore;
 use super::light_frames::{static_frame, FrameStream, Sent};
-use super::lighting_mode::LightingRuntimeState;
+use super::lighting_mode::{LightingModeConfig, LightingModeKind, LightingRuntimeState};
 use super::local_outputs::UsbOutputPlan;
 use super::shell_state;
 use super::status::CommandStatus;
@@ -158,6 +158,12 @@ impl RoomFeed {
         self.lock().stream.is_some()
     }
 
+    /// Nothing runs: no worker is asked, and the layout stands for the page to go out by.
+    fn rest(&self) {
+        let _inner = self.lock();
+        self.every_ms.store(0, Ordering::SeqCst);
+    }
+
     /// Takes over what the lights are now. The layout, and whether it is another one; `None` with
     /// nobody there. The room draws the strips alone so far, so a run without one makes no frame.
     pub(super) fn set_layout(
@@ -251,6 +257,13 @@ pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
     room.relayout_pending.store(false, Ordering::SeqCst);
     let saved = shell_state::persisted(app).map(|state| state.strips());
     let view = runtime.room_view(&saved.unwrap_or_default());
+    let is_off = |mode: &LightingModeConfig| mode.kind == LightingModeKind::Off;
+    if view.still.as_ref().is_some_and(is_off) {
+        // The page lets the strips go out by the mode. A layout that names none comes to it first, and
+        // would have them dark at once.
+        room.rest();
+        return;
+    }
     let hue = app
         .try_state::<HueRuntimeStateStore>()
         .filter(|_| view.drives_hue)

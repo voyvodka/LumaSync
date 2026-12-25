@@ -1075,7 +1075,9 @@ its LEDs, then the lamps' channels, and carries a number that only grows. The wo
 before that mode's layout is made, so each frame also carries what it was cut for (`Cut`: the outputs, their
 LEDs, the Hue stream). One that does not match goes nowhere and asks for the layout, once. The page drops a
 frame of another number, or holds it for the layout on its way: a mode without a worker (Solid) sends its one
-frame before the answer that brings the layout. A light the layout leaves out is drawn dark.
+frame before the answer that brings the layout. A light the layout leaves out is drawn dark. An Off makes no
+layout: one that names no strip would reach the page before the mode does, and the strips would be dark at once
+instead of going out.
 
 *What the room draws while there are none.*
 

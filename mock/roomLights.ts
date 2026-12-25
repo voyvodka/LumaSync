@@ -30,8 +30,8 @@ let seq = 0;
 let lastSent = "";
 let isStill = new URLSearchParams(globalThis.location?.search ?? "").get("picture") === "still";
 
-/** What a scenario says of a light holds under an Off too, which lights none. */
-const lit = () => getWorld().lighting.mode.kind === LIGHTING_MODE_KIND.OFF ? [] : lightRows().filter((row) => row.brand !== LIGHT_BRAND.HUE && row.state === LIGHT_STATE.LIT && row.layout);
+const isOff = () => getWorld().lighting.mode.kind === LIGHTING_MODE_KIND.OFF;
+const lit = () => lightRows().filter((row) => row.brand !== LIGHT_BRAND.HUE && row.state === LIGHT_STATE.LIT && row.layout);
 
 function layoutNow(): RoomLightsLayout {
   const strips = lit().map((row) => ({ id: row.id, leds: row.layout!.totalLeds }));
@@ -88,7 +88,7 @@ export function roomColours(seconds: number): Rgb[] {
 }
 
 function send(): void {
-  if (!feed) return;
+  if (!feed || isOff()) return;
   const now = layoutNow();
   if (now.strips.length === 0) return;
   const leds = roomColours(isStill ? 0 : performance.now() / 1000);
@@ -116,6 +116,7 @@ export function openRoomLights(channel: Pick<RoomLightsChannel, "onmessage">, sl
     channel,
     timer: setInterval(send, slow ? SLOW_ROOM_FRAME_MS : ROOM_FRAME_MS),
     stop: subscribe(() => {
+      if (isOff()) return;
       const next = layoutNow();
       if (next.layoutRevision === told) return;
       told = next.layoutRevision;

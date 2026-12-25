@@ -32,8 +32,8 @@ export const ROOM_LIGHTS_EVENTS = {
 export interface RoomLightsLayout {
   /** Grows with every new layout and never resets; a frame names the one it was cut for. */
   layoutRevision: number;
-  /** In frame order, the strip the mode is for first. Empty while nothing lights a strip; no frame is
-   *  sent then. */
+  /** In frame order, the strip the mode is for first. Empty for a run on Hue alone, which sends no frame. An
+   *  Off sends no layout: the page knows it by the mode. */
   strips: RoomLightsStrip[];
   /** The Hue entertainment channels in frame order, after the strips' LEDs. The room does not draw
    *  them live yet. */

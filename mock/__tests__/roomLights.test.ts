@@ -55,7 +55,7 @@ describe("the strips' own colours", () => {
     expect(frames).toHaveLength(2);
   });
 
-  it("tells of a strip that goes out before a frame without it, and sends none once all are", () => {
+  it("tells of a strip that goes out before a frame without it, and says and sends nothing for an Off", () => {
     const told: RoomLightsLayout[] = [];
     vi.spyOn(events, "emitMockEvent").mockImplementation((name, payload) => {
       if (name === ROOM_LIGHTS_EVENTS.LAYOUT) told.push(payload as RoomLightsLayout);
@@ -73,7 +73,7 @@ describe("the strips' own colours", () => {
     const sent = frames.length;
     run({ kind: "off" });
     vi.advanceTimersByTime(1000);
-    expect(told[told.length - 1]!.strips).toEqual([]);
+    expect(told).toHaveLength(1);
     expect(frames).toHaveLength(sent);
   });
 

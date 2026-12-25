@@ -24,10 +24,8 @@ fn the_room_asks_and_lets_go() {
 
     assert_camel_case_keys(&asked);
     assert_eq!(status_code(&asked), "ROOM_LIGHTS_SUBSCRIBED");
-    // Nothing runs, so nothing is lit.
-    assert_eq!(asked["layout"]["strips"], json!([]));
-    assert_eq!(asked["layout"]["lamps"], json!([]));
-    assert!(asked["layout"]["layoutRevision"].as_u64().unwrap() > 0);
+    // Nothing runs; the layout comes with the mode.
+    assert_eq!(asked["layout"], json!(null));
 
     let runtime = app.state::<LightingRuntimeState>();
     assert!(runtime.room.is_watched());

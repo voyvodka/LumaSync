@@ -142,13 +142,13 @@ fn light(id: &str) -> (Option<String>, usize) {
 }
 
 /// Every strip by its id in the order its colours come; a mode that lights the first alone names it
-/// alone, and an Off none.
+/// alone. An Off tells of none: that came ahead of the mode, and the strips were dark at once.
 #[test]
 fn the_layout_names_the_strips_the_run_drives() {
     let rig = two_strips();
     let page = Page::default();
     look(&rig, &page);
-    assert_eq!(named(&rig), []);
+    assert!(rig.state().room.lock().layout.is_none(), "nothing runs");
 
     choose(&rig, mode(LightingModeKind::Ambilight));
     assert_eq!(named(&rig), [light("desk"), light("shelf")]);
@@ -170,8 +170,9 @@ fn the_layout_names_the_strips_the_run_drives() {
     );
     assert_eq!(named(&rig), [light("desk")]);
 
+    let told = layout(&rig);
     choose(&rig, mode(LightingModeKind::Off));
-    assert_eq!(named(&rig), []);
+    assert_eq!(layout(&rig), told);
     assert_eq!(rig.state().room.every(), None, "no strip is lit");
 }
 
