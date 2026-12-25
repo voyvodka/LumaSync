@@ -18,6 +18,8 @@ vi.mock("react-i18next", () => ({
 // Stubbed so nothing here can reach the Tauri transport.
 vi.mock("@/features/mode/modeApi", () => ({}));
 vi.mock("@/features/hue/ui/HueChannels", () => ({ HueChannels: () => null }));
+// With no area on the bridge the page is a new one, and waits for its lights here.
+vi.mock("@/features/hue/hueAreasApi", () => ({ readHueArea: () => new Promise(() => {}) }));
 
 const renderCard = (hue: UseHueOnboardingResult) => renderPage(hue);
 

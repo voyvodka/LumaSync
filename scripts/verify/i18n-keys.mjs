@@ -32,6 +32,10 @@ const CONTRACTS_DIR = resolve(ROOT, "src/shared/contracts");
 // A source is "<file> <NAME>" (a const object/array or a string-literal type),
 // "<file> <CONST>.<MEMBER>" (one const member), or "<file> <Interface>.<field>".
 const DYNAMIC_PREFIX_DOMAINS = {
+  "hue:areaEdit.done": { sources: ["hueAreas.ts HUE_AREA_UNDO_OF"] },
+  "hue:areaEdit.parts": { sources: ["hueAreas.ts HUE_AREA_PART"] },
+  "hue:areaEdit.spots": { sources: ["hueAreas.ts HUE_AREA_SPOT"] },
+  "hue:areaEdit.undone": { sources: ["hueAreas.ts HUE_AREA_UNDO_OF"] },
   "hue:runtime.codes": {
     sources: ["hue.ts HUE_RUNTIME_STATUS"],
     // An absent wire field interpolates as "undefined"; so for the next two.

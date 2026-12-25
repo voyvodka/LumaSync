@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import {
   HUE_FORGET_STATUS,
+  HUE_RUNTIME_TRIGGER_SOURCE,
   type HueChannelPlacementOverride,
   type HueForgetStatus,
   type HueOffBehavior,
@@ -21,6 +22,7 @@ import {
 import { buildHueRuntimeStatusCard } from "@/features/hue/model/hueRuntimeStatusCard";
 import { HUE_ONBOARDING_TRANSPORT_CODES } from "@/features/hue/model/onboardingStatusCodes";
 import type { HueBridgeSummary } from "@/features/hue/hueOnboardingApi";
+import { useHueAreaEditor } from "@/features/hue/state/useHueAreaEditor";
 import type { UseHueOnboardingResult } from "@/features/hue/useHueOnboarding";
 import { HueChannels } from "@/features/hue/ui/HueChannels";
 import type { LightView } from "@/features/lights/model/lightState";
@@ -30,6 +32,7 @@ import { RevealList } from "@/shared/ui/Reveal/RevealList";
 import { RowButton, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
 
 import { HueAddressRow } from "./HueAddressRow";
+import { HueAreaLights } from "./HueAreaLights";
 import { HueAreaRow } from "./HueAreaRow";
 import { HueBridgeRow, HueNoteLine } from "./HueBridgeRow";
 import { HueOffBehaviorRow } from "./HueOffBehaviorRow";
@@ -151,6 +154,11 @@ export function HuePage({
 
   const view = state ? HUE_STATE_VIEW[state] : null;
   const areaChoice = useHueAreaChoice(hue, view?.area === "change");
+  const isChoosing = state === "areaSelect";
+  const editor = useHueAreaEditor({ hue, isChoosing, pick: areaChoice.pick, nameless: t("hue:areaEdit.nameless") });
+  // A bridge that went silent or refuses the key has its own way back first; what was typed waits for it.
+  const isEditing =
+    editor.open !== null && credentialState === "valid" && !hue.bridgeUnreachable && (isChoosing || !editor.open.isFirst);
 
   const [isForgetting, setIsForgetting] = useState(false);
   const [forgetResult, setForgetResult] = useState<HueForgetStatus | null>(null);
@@ -250,7 +258,9 @@ export function HuePage({
     const primary = view.primary === null ? null : (resolveActions([view.primary], ctx)[0] ?? null);
     const change = view.area === "change" ? HUE_ACTIONS.changeArea(ctx) : null;
     const { word, tone } = hueWordOf(view, ctx);
-    const showsArea = view.area === "change" || (view.area === "show" && selectedArea !== null);
+    const showsArea = isEditing || view.area === "change" || (view.area === "show" && selectedArea !== null);
+    const bridgeAction = primary?.id === "changeArea" ? null : primary;
+    const beside = resolveActions(view.secondary, ctx);
     body = (
       <>
         <div className={pageStyles.rows}>
@@ -261,8 +271,9 @@ export function HuePage({
           word={t(word)}
           tone={tone}
           note={view.note?.(ctx) ?? null}
-          primary={primary?.id === "changeArea" ? null : primary}
-          secondary={resolveActions(view.secondary, ctx)}
+          // One amber action on the page, and an open area has it.
+          primary={isEditing ? null : bridgeAction}
+          secondary={isEditing && bridgeAction ? [...beside, bridgeAction] : beside}
           more={resolveActions(view.more, ctx)}
               moreLabel={t("hue:page.more", { name: title })}
             >
@@ -277,24 +288,26 @@ export function HuePage({
           <Reveal open={showsArea}>
             <HueAreaRow
               hue={hue}
+              editor={editor}
               choice={areaChoice}
               change={change}
-              refresh={{ id: "refreshAreas", ...HUE_ACTIONS.refreshAreas(ctx) }}
               primary={view.primary === "changeArea"}
+              onStopHue={() => void onStopHue(HUE_RUNTIME_TRIGGER_SOURCE.DEVICE_SURFACE)}
             />
           </Reveal>
+          <Reveal open={isEditing}>{isEditing ? <HueAreaLights editor={editor} onIdentify={hue.identifyLights} /> : null}</Reveal>
           <Reveal open={state === "offline"}>
             {state === "offline" ? <HueAddressRow hue={hue} hint={t("hue:manualIp.movedDescription")} /> : null}
           </Reveal>
-          {colorRow ? <Reveal open>{colorRow}</Reveal> : null}
+          {colorRow ? <Reveal open={!isEditing}>{colorRow}</Reveal> : null}
           {onOffBehaviorChange ? (
-            <Reveal open>
+            <Reveal open={!isEditing}>
               <HueOffBehaviorRow value={offBehavior} onChange={onOffBehaviorChange} />
             </Reveal>
           ) : null}
         </div>
 
-        {selectedAreaId && credentialState === "valid" ? (
+        {selectedAreaId && credentialState === "valid" && !isEditing ? (
           <HueChannels
             channels={hue.areaChannels}
             isLoading={hue.isLoadingChannels}

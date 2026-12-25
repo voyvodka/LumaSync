@@ -3,25 +3,12 @@
  * area of a scenario from before areas could be edited, and holds the bridge's channels.
  */
 
-import { HUE_AREA_PLACE_FROM, HUE_AREA_SPOT, type HueAreaPoint, type HueAreaSpot } from "../src/shared/contracts/hueAreas";
+import { HUE_AREA_PLACE_FROM, HUE_AREA_SPOT, HUE_AREA_SPOT_AT, type HueAreaPoint, type HueAreaSpot } from "../src/shared/contracts/hueAreas";
 import type { MockHueArea, MockHueAreaLight, MockHueLamp, MockWorld } from "./state";
 
 type MockHue = MockWorld["hue"];
 
 const at = (x: number, y: number, z: number): HueAreaPoint => ({ x, y, z });
-
-/** `SPOTS` in `commands/hue/areas/place.rs`. */
-export const SPOT_AT: Record<HueAreaSpot, readonly [number, number]> = {
-  [HUE_AREA_SPOT.FRONT_LEFT]: [-0.8, 0.9],
-  [HUE_AREA_SPOT.FRONT_MIDDLE]: [0, 0.9],
-  [HUE_AREA_SPOT.FRONT_RIGHT]: [0.8, 0.9],
-  [HUE_AREA_SPOT.MIDDLE_LEFT]: [-0.8, 0],
-  [HUE_AREA_SPOT.MIDDLE]: [0, 0],
-  [HUE_AREA_SPOT.MIDDLE_RIGHT]: [0.8, 0],
-  [HUE_AREA_SPOT.BACK_LEFT]: [-0.8, -0.8],
-  [HUE_AREA_SPOT.BACK_MIDDLE]: [0, -0.8],
-  [HUE_AREA_SPOT.BACK_RIGHT]: [0.8, -0.8],
-};
 
 const middleOf = (points: readonly HueAreaPoint[], axis: "x" | "y"): number =>
   points.reduce((sum, point) => sum + point[axis], 0) / Math.max(points.length, 1);
@@ -29,7 +16,7 @@ const middleOf = (points: readonly HueAreaPoint[], axis: "x" | "y"): number =>
 export function spotOf(points: readonly HueAreaPoint[]): HueAreaSpot {
   const away = ([x, y]: readonly [number, number]) => (x - middleOf(points, "x")) ** 2 + (y - middleOf(points, "y")) ** 2;
   const spots = Object.values(HUE_AREA_SPOT);
-  return spots.reduce((best, spot) => (away(SPOT_AT[spot]) < away(SPOT_AT[best]) ? spot : best));
+  return spots.reduce((best, spot) => (away(HUE_AREA_SPOT_AT[spot]) < away(HUE_AREA_SPOT_AT[best]) ? spot : best));
 }
 
 /** The light whole, with its middle at the spot, as far as the walls let it. */
@@ -39,7 +26,7 @@ export function movedTo(points: readonly HueAreaPoint[], spot: HueAreaSpot): Hue
     const wanted = to - middleOf(points, axis);
     return Math.min(Math.max(wanted, -1 - Math.min(...along)), 1 - Math.max(...along));
   };
-  const [dx, dy] = [step("x", SPOT_AT[spot][0]), step("y", SPOT_AT[spot][1])];
+  const [dx, dy] = [step("x", HUE_AREA_SPOT_AT[spot][0]), step("y", HUE_AREA_SPOT_AT[spot][1])];
   const kept = (value: number) => Math.round(value * 100_000) / 100_000;
   return points.map((point) => at(kept(point.x + dx), kept(point.y + dy), point.z));
 }

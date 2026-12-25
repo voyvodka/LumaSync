@@ -42,6 +42,20 @@ export const HUE_AREA_SPOT = {
 
 export type HueAreaSpot = (typeof HUE_AREA_SPOT)[keyof typeof HUE_AREA_SPOT];
 
+/** Where each is, across and in depth: `SPOTS` in `commands/hue/areas/place.rs`, which moves a light there.
+ *  A place the bridge did not take while it streamed is kept in the room from these. */
+export const HUE_AREA_SPOT_AT = {
+  [HUE_AREA_SPOT.FRONT_LEFT]: [-0.8, 0.9],
+  [HUE_AREA_SPOT.FRONT_MIDDLE]: [0, 0.9],
+  [HUE_AREA_SPOT.FRONT_RIGHT]: [0.8, 0.9],
+  [HUE_AREA_SPOT.MIDDLE_LEFT]: [-0.8, 0],
+  [HUE_AREA_SPOT.MIDDLE]: [0, 0],
+  [HUE_AREA_SPOT.MIDDLE_RIGHT]: [0.8, 0],
+  [HUE_AREA_SPOT.BACK_LEFT]: [-0.8, -0.8],
+  [HUE_AREA_SPOT.BACK_MIDDLE]: [0, -0.8],
+  [HUE_AREA_SPOT.BACK_RIGHT]: [0.8, -0.8],
+} as const satisfies Record<HueAreaSpot, readonly [x: number, y: number]>;
+
 /** A point in the Hue cube, `[-1, 1]` each: x left to right, y +1 at the screen's wall, z floor to ceiling. */
 export interface HueAreaPoint {
   x: number;

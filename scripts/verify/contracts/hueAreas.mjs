@@ -50,3 +50,22 @@ check(
   `an area's name is as long in both (${tsNameMax})`,
   `NAME LENGTH DRIFT: ${rustNameMax ?? "missing"} in assumptions.rs, ${tsNameMax ?? "missing"} in hueAreas.ts`
 );
+
+// The nine places, which the page keeps in the room where the bridge did not take one.
+const rustPlaces = rust("place.rs");
+const lengths = Object.fromEntries([...rustPlaces.matchAll(/const ([A-Z]+): f64 = (-?[0-9.]+);/g)].map((m) => [m[1], Number(m[2])]));
+const lengthOf = (word) => (/^-?[0-9.]+$/.test(word) ? Number(word) : word.startsWith("-") ? -lengths[word.slice(1)] : lengths[word]);
+const rustSpots = [...rustPlaces.matchAll(/\(HueAreaSpot::([A-Za-z]+),\s*(-?[\w.]+),\s*(-?[\w.]+)\)/g)].map(
+  ([, spot, x, y]) => `${spot[0].toLowerCase()}${spot.slice(1)} ${lengthOf(x)} ${lengthOf(y)}`
+);
+const spotNames = Object.fromEntries(
+  [...(areasSource.match(/HUE_AREA_SPOT = \{([\s\S]*?)\} as const/)?.[1] ?? "").matchAll(/([A-Z_]+): "([A-Za-z]+)"/g)].map((m) => [m[1], m[2]])
+);
+const tsSpots = [...areasSource.matchAll(/\[HUE_AREA_SPOT\.([A-Z_]+)\]: \[(-?[0-9.]+), (-?[0-9.]+)\]/g)].map(
+  ([, key, x, y]) => `${spotNames[key]} ${Number(x)} ${Number(y)}`
+);
+check(
+  rustSpots.length === 9 && [...rustSpots].sort().join() === [...tsSpots].sort().join(),
+  "the nine places are the same in both",
+  `SPOT DRIFT: place.rs [${rustSpots.join("; ")}] vs HUE_AREA_SPOT_AT [${tsSpots.join("; ")}]`
+);

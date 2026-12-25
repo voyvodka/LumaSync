@@ -72,7 +72,3 @@ device.ts WLED_DEFAULT_REALTIME_PORT
 
 # The Rust-side threshold is pinned by this script; no UI reads the TS copy.
 telemetry.ts LINK_CONSTRAINED_FPS_THRESHOLD
-
-# Declared ahead of its consumer: Hue's areas are read and changed by Rust, and the Hue Bridge
-# page, which calls these next, takes the line out.
-hueAreas.ts HUE_AREA_COMMANDS

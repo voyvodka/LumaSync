@@ -56,7 +56,7 @@ const changeButton = () => screen.getByRole("button", { name: "hue:page.changeAr
 describe("HuePage — Change area", () => {
   it("shows the area in use as the row's value", () => {
     renderPage(withAreas());
-    expect(screen.getByTestId("hue-area-row")).toHaveTextContent("TV Area · hue:areas.channels:3");
+    expect(screen.getByTestId("hue-area-row")).toHaveTextContent("TV Area · hue:areas.lights:3");
   });
 
   it("opens the list with the area in use marked and focused, and re-reads the bridge's areas", () => {
@@ -127,7 +127,7 @@ describe("HuePage — Change area", () => {
 
   it("makes choosing the area the one amber action while none is chosen", () => {
     renderPage(withAreas({ selectedAreaId: null, selectedArea: null }));
-    const choose = screen.getByRole("button", { name: "hue:page.chooseArea" });
+    const choose = screen.getByRole("button", { name: "hue:page.changeArea" });
     expect(choose.className).toMatch(/primary/);
     expect(screen.getByTestId("hue-area-row")).toHaveTextContent("hue:page.noArea");
   });
@@ -144,7 +144,7 @@ describe("HuePage — an area the state only shows", () => {
       }),
     );
     expect(shownByTestId("hue-area-row")).toBeNull();
-    expect(screen.queryByText("hue:areas.empty")).toBeNull();
+    expect(screen.queryByTestId("hue-area-lights")).toBeNull();
   });
 
   it("shows the area without a way to change it", () => {

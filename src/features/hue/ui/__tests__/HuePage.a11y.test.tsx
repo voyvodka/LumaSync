@@ -52,7 +52,7 @@ describe("manual bridge IP field", () => {
 describe("entertainment-area list", () => {
   it("opens from the area row as a named list, with each area's choice state in ARIA", () => {
     renderPage(hueState(choosing));
-    const choose = screen.getByRole("button", { name: "hue:page.chooseArea" });
+    const choose = screen.getByRole("button", { name: "hue:page.changeArea" });
     expect(choose).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(choose);
     expect(choose).toHaveAttribute("aria-expanded", "true");
@@ -63,16 +63,16 @@ describe("entertainment-area list", () => {
 
     expect(free).toHaveAttribute("aria-selected", "false");
     expect(free).not.toHaveAttribute("aria-disabled");
-    expect(free).toHaveTextContent("hue:areas.channels:3");
+    expect(free).toHaveTextContent("hue:areas.lights:3");
 
     expect(held).toHaveAttribute("aria-disabled", "true");
-    expect(held).toHaveTextContent("hue:areas.activeStreamer");
+    expect(held).toHaveTextContent("lights:state.usedElsewhere");
   });
 
   it("ignores an area another app holds and takes a free one as the choice", async () => {
     const selectArea = vi.fn<UseHueOnboardingResult["selectArea"]>();
     renderPage(hueState({ ...choosing, selectArea }));
-    fireEvent.click(screen.getByRole("button", { name: "hue:page.chooseArea" }));
+    fireEvent.click(screen.getByRole("button", { name: "hue:page.changeArea" }));
 
     fireEvent.click(screen.getByRole("option", { name: /Desk/ }));
     fireEvent.click(screen.getByRole("option", { name: /TV Area/ }));
