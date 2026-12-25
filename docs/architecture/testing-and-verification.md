@@ -64,9 +64,8 @@ bursts, and it fails once the line it guards is taken out. An assertion that not
 nothing where the test does not know that it could have come.
 
 Tests run one at a time, so one that only computes shares its cases out over the cores
-(`side_by_side`). The crate is not optimised for tests: `opt-level = 1` ran the picture tests in a
-quarter of the time and made every fresh build more than twice as long, which on CI took back most of
-what it saved.
+(`side_by_side`). The crate is not optimised for tests: with `opt-level = 1` the picture tests took a
+quarter of the time, and a fresh build of the tests, which every CI run makes, 172 seconds instead of 75.
 
 ## The recording of what the lights are sent
 
