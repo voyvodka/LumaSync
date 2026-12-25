@@ -106,6 +106,10 @@ const settings: Catalogue<typeof enSettings> = {
     label: "Bildirimler",
     hint: "Sistem bildirimleri; örneğin pencere gizliyken simge menüsünden yapılan bir seçim başarısız olduğunda.",
   },
+  stripOffNotice: {
+    label: "Şerit kapalıysa haber ver",
+    hint: "Şerit ya da WLED cihazı, çıkışı kapalıyken bağlanınca kısa bir uyarı.",
+  },
   apps: {
     hint: "Uygulama öne gelince seçtiğin ışık başlar. Uygulama kapanınca önceki ışık, kendi parlaklığı ve görünümüyle geri gelir. Yalnızca bu listedeki uygulamalar saklanır, bu bilgisayarda; hiçbir yere bir şey gönderilmez.",
     empty: "Oyunu ya da oynatıcıyı aç, sonra buradan ekle.",

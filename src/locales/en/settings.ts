@@ -103,6 +103,10 @@ export default {
     label: "Notifications",
     hint: "System notifications, such as a choice from the icon's menu that failed while the window was hidden.",
   },
+  stripOffNotice: {
+    label: "Say when a strip is off",
+    hint: "A short notice when a strip or WLED device connects while its output is off.",
+  },
   apps: {
     hint: "The light you pick starts when the app comes to the front. When the app closes, the light from before comes back at its own brightness and look. Only the apps in this list are stored, on this computer, and nothing is sent anywhere.",
     empty: "Open the game or player, then add it here.",
