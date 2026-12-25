@@ -6,7 +6,8 @@ import { type FurnitureModel, furnitureColours } from "@/features/room-view/mode
 import { ridersOf } from "@/features/room-view/model/riders";
 import type { ScreenHold } from "@/features/room-view/model/screenHold";
 import { zoneAtFloor } from "@/features/room-view/model/zoneGesture";
-import type { AboveFrame } from "@/features/room-view/ui/aboveView";
+import { draggedFrom } from "@/features/room-view/model/carryIntent";
+import type { AboveFrame, Aimed } from "@/features/room-view/ui/aboveView";
 import type { CameraCommand, CardTarget, DropGhost, GroupMembers, MoveGroup, MovePiece } from "@/features/room-view/ui/RoomView3D";
 import type { ShapedStrip } from "@/features/room-view/ui/stripShaping";
 import { type RoomCorner, type RoomMapConfig, stripPath } from "@/shared/contracts/roomMap";
@@ -123,11 +124,11 @@ export function FlatRoom(props: FlatRoomProps) {
     return host && view ? { x: (clientX - host.left - view.x) / view.scale, y: (clientY - host.top - view.y) / view.scale } : null;
   };
   /** As from above: a mark, else the piece there. */
-  const pickAt = (at: RoomCorner): string | null => {
+  const pickAt = (at: RoomCorner): Aimed | null => {
     const aimed = view && aimAt(marks, at, view.scale);
-    if (aimed && !aimed.under) return aimed.id;
+    if (aimed && !aimed.under) return aimed;
     const piece = pieceAt(pieces, at);
-    return piece ? furnitureObjectId(piece.id) : (aimed?.id ?? null);
+    return piece ? { id: furnitureObjectId(piece.id) } : aimed;
   };
   const carries = (id: string): boolean => movesFlat(id) && (group?.has(id) ? group.get(id) === true : props.canCarry(id));
 
@@ -158,7 +159,7 @@ export function FlatRoom(props: FlatRoomProps) {
     const raw = { dx: at.x - p.at.x, dy: at.y - p.at.y };
     const met = free || !snaps ? { ...raw, guides: [], hold: {} } : metOnTheWay(config, id, raw, { scale: view!.scale, grid: gridStep, hold: guide.current, own: ids });
     guide.current = met.hold;
-    const by = movers.size > 1 ? groupStep(config, ids, null, met.dx, met.dy) : landsBy(config, id, met, riders);
+    const by = movers.size > 1 ? groupStep(config, ids, null, met.dx, met.dy) : landsBy(config, id, met, riders, p.at);
     setHeld({ id, ids, riders, turn: 0, ...by, guides: met.guides });
   };
 
@@ -167,7 +168,9 @@ export function FlatRoom(props: FlatRoomProps) {
     if (press.current || !at) return;
     const aside = event.button === 2 || (IS_MAC && event.button === 0 && event.ctrlKey);
     const hand = aside || event.button === 1 || panning;
-    const id = hand && !aside ? null : pickAt(at);
+    const aimed = hand && !aside ? null : pickAt(at);
+    const id = aimed?.id ?? null;
+    const taken = draggedFrom(aimed, selectedId);
     event.currentTarget.setPointerCapture?.(event.pointerId);
     props.onHover(null, 0, 0);
     press.current = {
@@ -178,7 +181,7 @@ export function FlatRoom(props: FlatRoomProps) {
       additive: event.shiftKey,
       id,
       aside,
-      kind: hand ? "view" : id === null ? "box" : carries(id) ? "piece" : "still",
+      kind: hand ? "view" : taken === null ? "box" : carries(taken) ? "piece" : "still",
       moved: false,
     };
   };
@@ -188,9 +191,10 @@ export function FlatRoom(props: FlatRoomProps) {
     if (!at) return;
     const p = press.current;
     if (!p) {
-      const id = pickAt(at);
-      props.onHover(id, event.clientX, event.clientY);
-      setCursor(panning || (id && carries(id)) ? "grab" : "");
+      const aimed = pickAt(at);
+      const taken = draggedFrom(aimed, selectedId);
+      props.onHover(aimed?.id ?? null, event.clientX, event.clientY);
+      setCursor(panning || (taken && carries(taken)) ? "grab" : "");
       return;
     }
     if (!p.moved && !pastSlop(p.clientX, p.clientY, event.clientX, event.clientY)) return;

@@ -6,8 +6,8 @@ import { hueToMetres, metresToHue, moveHueChannelToWorld, planMetresToHue } from
 import { lightHeightMetres, pieceUnder, seatMovedLight, SITTING_METRES } from "@/features/room-map/model/lightSeat";
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import { hueChannelObjectId, parseObjectId, usbStripObjectId } from "@/features/room-map/model/objectId";
-import { wallFacing } from "@/features/room-map/model/roomStructures";
-import { picturesUpTo, wallItemOf, wallSpot } from "@/features/room-map/model/wallItems";
+import { anchorWallItem, type WallAnchor, wallFacing } from "@/features/room-map/model/roomStructures";
+import { gripOn, picturesUpTo, wallItemOf, type WallGrip, wallSpot } from "@/features/room-map/model/wallItems";
 import { bottomKeptCenterZ } from "@/features/room-map/model/zoneCube";
 import { IS_MAC } from "@/features/room-map/ui/keyCaps";
 import { wheelGesture } from "@/features/room-map/model/wheelGesture";
@@ -50,8 +50,8 @@ import { LAMP_COLOURS } from "../model/lampColours";
 import type { LampFamily } from "../model/lampFamily";
 import { DUSK_AT, MOOD_LEVELS as LEVELS, type RoomMood } from "../model/roomMood";
 import { needsAccents } from "../model/accentNeed";
-import { CARRIED_KINDS, pressStartsCarry } from "../model/carryIntent";
-import { lightPickHalf, type Pickable, type PickKind, pickObject } from "../model/picking";
+import { CARRIED_KINDS, draggedFrom, pressStartsCarry } from "../model/carryIntent";
+import { lightPickHalf, type Pickable, type PickKind, pickObject, rayBoxDistance } from "../model/picking";
 import { classifyFurniture, type FurnitureModel } from "../model/furnitureModel";
 import { pieceNudges } from "../model/pieceNudge";
 import { hueChannelScenePoint, roomToScene, tvMountHeight, zoneSceneBox } from "../model/roomSpace";
@@ -766,6 +766,9 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       rise: number;
       /** The pointer's height over the piece's centre when ⇧ went down; null while it slides. */
       grip: number | null;
+      /** What is on a wall: where along it and how far off it the hand has it, and how far over its middle;
+       *  and how far its box's middle is to the right of its own, for curtains cut short on one side. */
+      onWall: { by: WallGrip; at: WallAnchor; over: number; aside: number } | null;
       foot: { w: number; d: number };
       guides: SnapGuides3D | null;
       hold: SnapHold;
@@ -785,13 +788,14 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       const piece = pickObject(ray, room.pickables.filter((p) => p.kind === "furniture" || p.kind === "tv"));
       return piece === null ? (aimed ?? null) : { id: piece };
     };
+    const draggedAt = (ray: Ray) => draggedFrom(aimAbove(ray), selected);
     const pickAt = (ray: Ray): string | null => (above ? (aimAbove(ray)?.id ?? null) : room ? pickObject(ray, room.pickables, lightPickHalf(pixelsPerMetre)) : null);
     /** What a press there would carry: the picked one, even behind something nearer; or any of its group that shows.
      *  From above, where no press turns the room, whatever may move. */
     const carriedAt = (ray: Ray): Pickable | undefined => {
       if (!room || !handlers.carries()) return undefined;
       if (above) {
-        const hit = aimAbove(ray)?.id;
+        const hit = draggedAt(ray);
         const item = room.pickables.find((p) => p.id === hit && CARRIED_KINDS.has(p.kind));
         if (item && group?.has(item.id)) return group.get(item.id) && item.kind !== "picture" ? item : undefined;
         return item && handlers.movable(item.id) ? item : undefined;
@@ -1036,13 +1040,19 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         // the TV's backlight strip covers the TV and took every press on it.
         const item = carriedAt(ray);
         if (!item) {
-          if (above) take(pickAt(ray));
+          if (above) take(draggedAt(ray));
           return;
         }
         const mark = above ? aimAbove(ray)?.from : undefined;
         const id = item.id;
         // Dragged across the level it stands at, so a pendant follows the pointer, not the floor below it.
-        floor.constant = -item.centre.y;
+        const hung = builtConfig && ON_A_WALL.has(item.kind) ? wallItemOf(builtConfig, id) : null;
+        const at = hung && builtConfig && anchorWallItem(hung, builtConfig);
+        // What is on a wall, across the level it is gripped at: across its middle's, one gripped lower went along a step
+        // in front of its wall.
+        const met = at && !above ? rayBoxDistance(ray, item) : null;
+        const over = met === null ? 0 : ray.origin.y + ray.direction.y * met - item.centre.y;
+        floor.constant = -(item.centre.y + over);
         if (!ray.intersectPlane(floor, onFloor)) return;
         const [hx, hy, hz] = item.half;
         const ghost = new LineSegments(carryFrame(hx, hy, hz), new LineBasicMaterial({ color: CARRY_COLOUR }));
@@ -1090,6 +1100,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
           halfY: hy,
           rise: 0,
           grip: null,
+          onWall: at && builtConfig ? { by: gripOn(at, sceneToPlan(onFloor.x, onFloor.z, builtConfig.dimensions)), at, over, aside: -(storedDx * Math.cos(item.angle) + storedDz * Math.sin(item.angle)) } : null,
           foot: { w: hx * 2, d: hz * 2 },
           guides,
           hold: {},
@@ -1137,7 +1148,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
           const ground = above ? groundAt(ray) : null;
           const over = (on?: string | null) => (ground && handlers.ground()?.hover(ground, pixelsPerMetre, on)) || null;
           const first = over();
-          const last = first ?? over(there);
+          const last = first ?? over(above ? draggedAt(ray) : null);
           const zone = !first && zoneMarks?.held ? zoneUnder(event.clientX, event.clientY) : null;
           canvas.style.cursor = first ?? (zone ? (zone.handle ? GRIP_CURSOR[zone.handle] : "grab") : carriedAt(ray) ? "grab" : (last ?? ""));
           return;
@@ -1194,6 +1205,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
             carry.grip = null;
             carry.dx = carry.ghost.position.x - onFloor.x;
             carry.dz = carry.ghost.position.z - onFloor.z;
+            if (carry.onWall && builtConfig) carry.onWall.by = gripOn(carry.onWall.at, sceneToPlan(onFloor.x, onFloor.z, builtConfig.dimensions));
           }
           carry.ghost.position.x = onFloor.x + carry.dx;
           carry.ghost.position.z = onFloor.z + carry.dz;
@@ -1271,17 +1283,23 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       if (result.snapY === null && c.kind !== "tv") c.ghost.position.z += sideToGrid(dragged.y - d / 2, dragged.h, grid, reach);
       return { guides, mirror: guides.some((g) => g.kind === "mirror") };
     };
-    // What is on a wall stays on one, the nearest to where the pointer has it, where the map would put it.
+    // What is on a wall stays on one, the nearest to the pointer, where the map would put it.
     const hang = (c: NonNullable<typeof carry>) => {
       const cfg = builtConfig;
-      const { x, z } = c.ghost.position;
       const item = cfg && wallItemOf(cfg, c.id);
-      const on = item && wallSpot(cfg, item, x + cfg.dimensions.widthMeters / 2, z + cfg.dimensions.depthMeters / 2);
-      if (!cfg || !on) return;
+      if (!cfg || !item || !c.onWall) return;
+      const hand = sceneToPlan(onFloor.x, onFloor.z, cfg.dimensions);
+      const on = wallSpot(cfg, item, hand.x, hand.y, c.onWall.by);
+      if (!on) return;
+      c.onWall.at = on;
+      // Its box's middle beside its own, turned with it.
       const angle = wallFacing(on);
       const off = on.at + (on.inward * c.foot.d) / 2;
-      c.ghost.position.x = (on.alongX ? on.centre : off) - cfg.dimensions.widthMeters / 2;
-      c.ghost.position.z = (on.alongX ? off : on.centre) - cfg.dimensions.depthMeters / 2;
+      const { aside } = c.onWall;
+      c.storedDx = -aside * Math.cos(angle);
+      c.storedDz = -aside * Math.sin(angle);
+      c.ghost.position.x = (on.alongX ? on.centre : off) - cfg.dimensions.widthMeters / 2 - c.storedDx;
+      c.ghost.position.z = (on.alongX ? off : on.centre) - cfg.dimensions.depthMeters / 2 - c.storedDz;
       c.ghost.rotation.y = -angle;
       c.turn = ((angle - c.angle) * 180) / Math.PI;
     };
@@ -1366,7 +1384,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       const base = c.fromY + c.seat;
       if (c.grip === null) c.grip = onUpright.y - (base + c.rise);
       c.rise = heldUp(c, onUpright.y - c.grip) - base;
-      floor.constant = -(c.fromY + c.rise);
+      floor.constant = -(c.fromY + c.rise + (c.onWall?.over ?? 0));
       standAt(c);
       return true;
     };

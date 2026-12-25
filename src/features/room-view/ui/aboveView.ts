@@ -46,6 +46,8 @@ export interface Aimed {
   from?: PlanPoint;
   /** Only where no piece was pressed. */
   under?: boolean;
+  /** On the floor before it: a click there is on it, a drag only once it is picked. */
+  floor?: boolean;
 }
 
 /** Something other than a piece, held from above: each step of the pointer, and how it ends. */

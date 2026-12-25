@@ -1766,11 +1766,17 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
     short for them all the widest is made narrower first, and stored so: held at its width, a window's glass hung in the open
     doorway. One alone on a wall keeps the width it is stored with and is drawn as wide as the wall. A picture makes
     way where there is room, and takes none from a door.
+  - *The wall under the pointer is the one it goes to* (`wallSpot`, `gripOn`), whatever its middle is nearest, and the
+    spot it was gripped at stays under the hand, as seen from the room. By its middle, a wide window taken by the
+    end near a corner stayed on its old wall with the pointer on the next. In 3D the pointer is read at the
+    height of the grip.
   - *It is picked and carried alone.* It is built into its wall, so a sofa moved with it would take it nowhere, and
     a group stepped along a wall would push it into the next one.
-  - *Its place in the wall is its own from above*: a press there takes it, and the wall is pulled beside it or by its outer
-    edge. Kept for the wall, a drag of the line a window is drawn as made the room larger. What takes its press into the
-    room lies under the furniture, and a door's swing takes none: it lies over what stands there.
+  - *Its place in the wall is its own from above*: a press there takes it, past a strip or a picture on the wall's face, which keep
+    the room's side of that, and the wall is pulled beside it or by its outer edge. Kept for the wall, a drag of the line a window is drawn as made the room larger. What takes its press into the
+    room lies under the furniture, and a door's swing takes none: it lies over what stands there. Further out than the
+    board under a window (`BOARD_M`) that is a click alone: a drag from there is one of bare floor until the
+    window or door is picked (`draggedFrom`), or a box begun along the wall carried the window off.
   - *In 3D* each has spans of its own in the merged meshes, a window's curtains among them, so it is lifted alone and a room draws
     as many meshes as before. The cloth goes along as it was cut and is cut to its new place as it lands. On a cut wall it
     is not there to press, where a door still leaves its gap and its sill; one carried onto such a wall is seen in the hand, and as

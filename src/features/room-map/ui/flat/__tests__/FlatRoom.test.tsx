@@ -117,6 +117,24 @@ describe("FlatRoom — a drag", () => {
     expect(frame!.held).toBeNull();
   });
 
+  // A box begun by the wall carried the window off to another one.
+  it("draws a box from the floor before a window until that is picked, and carries the window from there after", () => {
+    config = { ...config, furniture: [], structures: [{ id: "w", kind: "window", x: 2, y: 0, width: 1.2, sillMeters: 0.9, heightMeters: 1.2 }] };
+    const first = open();
+    hand.drag([1.8, 0.13], [4.5, 3]);
+    expect(first.props.onMovePiece).not.toHaveBeenCalled();
+    expect(first.props.onPick).not.toHaveBeenCalled();
+    expect(first.props.onBox).toHaveBeenCalledOnce();
+    hand.press(1.8, 0.13);
+    expect(first.props.onPick).toHaveBeenLastCalledWith("window-w", false);
+    hand.drag([1.8, -0.05], [2.8, -0.05]);
+    expect(first.props.onMovePiece).toHaveBeenLastCalledWith("window-w", expect.closeTo(0.5), expect.closeTo(-2), 0, []);
+    first.unmount();
+    const picked = open({ selectedId: "window-w" });
+    hand.drag([1.8, 0.13], [2.8, 0.13]);
+    expect(picked.props.onMovePiece).toHaveBeenLastCalledWith("window-w", expect.closeTo(0.5), expect.closeTo(-2), 0, []);
+  });
+
   it("puts it back on Escape and writes nothing", () => {
     const { props } = open();
     hand.drag([1.5, 2.5], [2.5, 3], { up: false });

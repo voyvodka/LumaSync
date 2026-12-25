@@ -8,7 +8,8 @@ import { doorObjectId, windowObjectId } from "../objectId";
 import { widenedOpening, widestOpening } from "../openings";
 import { placeDoor, placeWindow } from "../placeExtras";
 import { ROOM_OBJECT_KINDS } from "../roomObjectKinds";
-import { nudgeWallItem, wallSpot } from "../wallItems";
+import { anchorWallItem } from "../roomStructures";
+import { gripOn, nudgeWallItem, wallSpot } from "../wallItems";
 
 const win = (over: Partial<WindowStructure> = {}): WindowStructure => ({ id: "w", kind: "window", x: 2.5, y: 0, width: 1.2, sillMeters: 0.9, heightMeters: 1.2, ...over });
 const room = (structures: RoomStructure[], over: Partial<RoomMapConfig> = {}): RoomMapConfig => ({ ...DEFAULT_ROOM_MAP, dimensions: { widthMeters: 5, depthMeters: 4, heightMeters: 2.5 }, structures, ...over });
@@ -61,6 +62,29 @@ describe("a window taken along the walls", () => {
     }
     // From the TV wall onto the left one it faces the room from there.
     expect((landsBy(map, windowObjectId("w"), { dx: -1, dy: 2 }, []).turn! + 360) % 360).toBe(270);
+  });
+
+  // Its middle, still as far from the hand as it was gripped, was nearer the wall it came from.
+  it("goes to the wall under the hand, wherever along it was gripped", () => {
+    const wide = win({ width: 2.4 });
+    const taken = (item: WindowStructure, from: readonly [number, number], to: readonly [number, number], over: Partial<RoomMapConfig> = {}) => {
+      const map = room([item], over);
+      const hand = { x: from[0], y: from[1] };
+      const on = wallSpot(map, item, to[0], to[1], gripOn(anchorWallItem(item, map)!, hand))!;
+      const by = landsBy(map, windowObjectId("w"), { dx: to[0] - from[0], dy: to[1] - from[1] }, [], hand);
+      const spot = on.alongX ? [on.centre, on.at] : [on.at, on.centre];
+      expect([item.x + by.dx, item.y + by.dy]).toEqual(spot.map((v) => expect.closeTo(v!)));
+      return spot;
+    };
+    expect(taken(wide, [1.4, -0.05], [-0.03, 0.8])).toEqual([0, 1.2]);
+    expect(taken(win(), [1.95, -0.05], [-0.03, 0.4])).toEqual([0, 0.6]);
+    // Along a wall the end that was gripped stays under the hand, as seen from the room.
+    expect(taken(win(), [1.95, 0], [2.95, 0.3])).toEqual([expect.closeTo(3.5), 0]);
+    expect(taken(win(), [1.95, 0], [0.1, 3])).toEqual([0, expect.closeTo(2.45)]);
+    expect(taken(win(), [1.95, 0], [4.9, 2])).toEqual([5, expect.closeTo(2.55)]);
+    expect(taken(win(), [1.95, 0], [2, 3.9])).toEqual([expect.closeTo(1.45), 4]);
+    // Gripped a little into the room by a corner, it does not jump to the next wall at the first step.
+    expect(taken(win({ x: 0.6 }), [0.1, 0.25], [0.15, 0.25])).toEqual([expect.closeTo(0.65), 0]);
   });
 
   it("goes nowhere while it is locked", () => {

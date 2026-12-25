@@ -8,7 +8,7 @@ import { resolveRoomStructures } from "@/shared/contracts/roomStructureResolver"
 import { numberedNames } from "./numberedNames";
 import { doorObjectId, parseObjectId, pictureObjectId, windowObjectId } from "./objectId";
 import { type Opening, openingOn, wallOf, type Walls } from "./openings";
-import { anchorWallItem, type WallAnchor } from "./roomStructures";
+import { anchorWallItem, rightOn, type WallAnchor } from "./roomStructures";
 import { editStructure, type StructuresPatch } from "./storedStructures";
 
 export type WallItem = WindowStructure | DoorStructure | PictureStructure;
@@ -64,12 +64,24 @@ function spotOn(config: Walls, item: WallItem, edge: number, along: number): Wal
   return { ...wall, width, centre: Math.min(Math.max(along, wall.lo + width / 2), wall.hi - width / 2) };
 }
 
-/** Where `item` lands taken to a point: on the wall nearest that. A window or a door goes back
- *  where that wall has no room for it. */
-export function wallSpot(config: Walls, item: WallItem, x: number, y: number): WallAnchor | null {
-  const on = anchorWallItem({ x, y, width: item.width }, config);
-  if (!on || !isOpening(item)) return on;
-  return openingOn(config, item, on.edge, on.alongX ? x : y) ?? anchorWallItem(item, config);
+/** Where what is on a wall was gripped: how far to the right of its middle, as seen from the room, and how far off the
+ *  wall's face. */
+export interface WallGrip {
+  right: number;
+  off: RoomCorner;
+}
+const BY_ITS_MIDDLE: WallGrip = { right: 0, off: { x: 0, y: 0 } };
+
+export function gripOn(on: WallAnchor, hand: RoomCorner): WallGrip {
+  const [along, off] = on.alongX ? [hand.x, { x: 0, y: hand.y - on.at }] : [hand.y, { x: hand.x - on.at, y: 0 }];
+  return { right: (along - on.centre) * rightOn(on), off };
+}
+
+/** Where `item` lands taken to a point: on the wall nearest the hand, whatever its middle is nearest, and along that by
+ *  where it was gripped. A window or a door goes back where that wall has no room for it. */
+export function wallSpot(config: Walls, item: WallItem, x: number, y: number, { right, off }: WallGrip = BY_ITS_MIDDLE): WallAnchor | null {
+  const on = anchorWallItem({ x: x - off.x, y: y - off.y, width: item.width }, config);
+  return on && (spotOn(config, item, on.edge, (on.alongX ? x : y) - right * rightOn(on)) ?? anchorWallItem(item, config));
 }
 
 /** The point it is stored at there. */

@@ -107,7 +107,8 @@ describe("aimAt", () => {
     });
     const [window, picture] = [marks.windows[0]!, marks.pictures[0]!];
     expect(aim(marks, window.on.centre, -0.05)).toEqual({ id: window.id });
-    expect(aim(marks, window.on.centre, px(20))).toEqual({ id: window.id, under: true });
+    expect(aim(marks, window.on.centre, px(8))).toEqual({ id: window.id, under: true });
+    expect(aim(marks, window.on.centre, px(20))).toEqual({ id: window.id, under: true, floor: true });
     expect(aim(marks, window.on.centre, px(30))).toBeNull();
     expect(aim(marks, px(12), picture.on.centre)).toEqual({ id: picture.id });
     expect(aim(marks, px(16), picture.on.centre)).toBeNull();
@@ -116,9 +117,29 @@ describe("aimAt", () => {
   it("takes a door by its gap and just before it, not by the swing over what stands there", () => {
     const marks = marksOf({ structures: [{ id: "d", kind: "door", x: 1.5, y: 4, width: 0.9, heightMeters: 2, hinge: "left", swing: "in" }] });
     expect(aim(marks, 1.5, 4.05)).toEqual({ id: "door-d" });
-    expect(aim(marks, 1.5, 4 - px(20))).toEqual({ id: "door-d", under: true });
+    expect(aim(marks, 1.5, 4 - px(20))).toEqual({ id: "door-d", under: true, floor: true });
     expect(aim(marks, 1.5, 4 - px(30))).toBeNull();
     expect(aim(marks, 2.1, 4.05)).toBeNull();
+  });
+
+  // A strip along the wall took the whole line its window is drawn as, and came off the wall in the window's place.
+  it("takes a window or a door by the wall it is in, past a strip or a picture on its face, which keep the room's side", () => {
+    for (const over of [{ kind: "window" as const, sillMeters: 0.9, heightMeters: 1.2 }, { kind: "door" as const, heightMeters: 2, hinge: "left" as const, swing: "in" as const }]) {
+      const marks = marksOf({
+        usbStrips: [strip({ startX: 0.01, startY: 0.5, endX: 0.01, endY: 3.5, mountHeightMeters: 2.4 })],
+        structures: [
+          { id: "o", x: 0, y: 2, width: 1.2, ...over },
+          { id: "p", kind: "picture", x: 2, y: 0, width: 1, bottomMeters: 1.2, heightMeters: 0.6 },
+          { id: "q", x: 2.2, y: 0, width: 1, ...over },
+        ],
+      });
+      expect(aim(marks, -0.05, 2.3)).toEqual({ id: `${over.kind}-o` });
+      expect(aim(marks, 0.02, 2.3)).toEqual({ id: "usb-s" });
+      expect(aim(marks, -0.05, 3)).toEqual({ id: "usb-s" });
+      expect(aim(marks, 2.2, -0.05)).toEqual({ id: `${over.kind}-q` });
+      expect(aim(marks, 2.2, 0.04)).toEqual({ id: "picture-p" });
+      expect(aim(marks, 1.6, -0.05)).toEqual({ id: "picture-p" });
+    }
   });
 
   it("takes a computer through the desk over it, turned as it stands", () => {

@@ -541,6 +541,41 @@ describe("RoomView3D from straight above — the hand", () => {
     expect(click(4.8, 1.2)).toBeNull();
   });
 
+  it("leaves the floor before a window to the box until that is picked, and carries the window from there after", async () => {
+    const window_ = { id: "w", kind: "window" as const, x: 2, y: 0, width: 1.2, sillMeters: 0.9, heightMeters: 1.2 };
+    for (const selectedId of [null, "window-w"]) {
+      const onMovePiece = carried();
+      const onPick = vi.fn<(id: string | null) => void>();
+      const grab = vi.fn<AboveGround["grab"]>(() => null);
+      const view = await open({
+        above: true, config: { ...room, structures: [window_] }, selectedId, onMovePiece, onPick, canCarry: () => true,
+        onAim: () => ({ id: "window-w", under: true, floor: true }), ground: { grab, hover: () => null, click: () => false, twice: () => false },
+      });
+      send("pointerdown", at(1.8, 0.2));
+      send("pointermove", at(2.8, 0.2));
+      send("pointerup", at(2.8, 0.2));
+      expect(onMovePiece).toHaveBeenCalledTimes(selectedId ? 1 : 0);
+      expect(grab.mock.calls.map(([, , , on]) => on)).toEqual(selectedId ? [undefined] : [undefined, null]);
+      send("pointerdown", at(1.8, 0.2));
+      send("pointerup", at(1.8, 0.2));
+      expect(onPick).toHaveBeenLastCalledWith("window-w");
+      view.unmount();
+      __closeParkedRoomViewForTests();
+    }
+  });
+
+  it("takes what is on a wall to the wall under the hand, gripped by its end", async () => {
+    const onMovePiece = carried();
+    const window_ = { id: "w", kind: "window" as const, x: 2.5, y: 0, width: 2.4, sillMeters: 0.9, heightMeters: 1.2 };
+    await open({ above: true, config: { ...room, furniture: [], structures: [window_] }, selectedId: "window-w", onMovePiece, canCarry: () => true, onAim: () => ({ id: "window-w" }) });
+    send("pointerdown", at(1.4, -0.05));
+    send("pointermove", at(-0.03, 0.8));
+    send("pointerup", at(-0.03, 0.8));
+    const [, x, z, turn] = onMovePiece.mock.calls[0]!;
+    expect([x, z]).toEqual([expect.closeTo(-3, 1), expect.closeTo(1.2 - 2, 2)]);
+    expect(((turn % 360) + 360) % 360).toBeCloseTo(270);
+  });
+
   it("takes a light of several on one spot from where its mark was fanned out to", async () => {
     const onMovePiece = carried();
     await open({ above: true, onMovePiece, canCarry: () => true, onAim: () => ({ id: "hue-0", from: { x: 5, y: 1.2 } }) });

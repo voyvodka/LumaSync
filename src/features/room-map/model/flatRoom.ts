@@ -10,7 +10,7 @@ import { parseObjectId, type RoomObjectKind } from "./objectId";
 import { sideToGrid } from "./pieceGeometry";
 import { anchorWallItem, wallFacing } from "./roomStructures";
 import { computeSnap, getObjectRects, SNAP_ENGAGE_PX, SNAP_RELEASE_PX, type SnapGuide, type SnapHold, snapReach } from "./snapGeometry";
-import { wallItemOf } from "./wallItems";
+import { gripOn, pointOn, wallItemOf, wallSpot } from "./wallItems";
 
 /** Pixels a metre, and where the plan's corner stands in the view. */
 export interface FlatView {
@@ -108,10 +108,14 @@ export function metOnTheWay(
 }
 
 /** How far it would be from where it stands once let go there, and turned how far for one gone round a corner of the
- *  room: the landing's own answer, so letting go never jumps. */
-export function landsBy(config: RoomMapConfig, objectId: string, by: { dx: number; dy: number }, riders: readonly string[]): { dx: number; dy: number; turn?: number } {
+ *  room: the landing's own answer, so letting go never jumps. `hand` is where it was taken, for what is on a wall. */
+export function landsBy(config: RoomMapConfig, objectId: string, by: { dx: number; dy: number }, riders: readonly string[], hand?: RoomCorner): { dx: number; dy: number; turn?: number } {
   const from = middleOf(config, objectId);
-  const landed = from && landCarriedWith(config, objectId, from.x + by.dx, from.y + by.dy, 0, riders, { hueAreaId: null });
+  const onWall = hand && wallItemOf(config, objectId);
+  const own = onWall && anchorWallItem(onWall, config);
+  const spot = own && wallSpot(config, onWall, hand.x + by.dx, hand.y + by.dy, gripOn(own, hand));
+  const at = spot ? pointOn(spot) : from && { x: from.x + by.dx, y: from.y + by.dy };
+  const landed = at && landCarriedWith(config, objectId, at.x, at.y, 0, riders, { hueAreaId: null });
   const next = { ...config, ...landed };
   const to = landed && middleOf(next, objectId);
   if (!from || !to) return { dx: 0, dy: 0 };

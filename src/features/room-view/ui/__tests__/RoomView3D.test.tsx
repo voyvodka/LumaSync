@@ -2637,6 +2637,43 @@ describe("RoomView3D", () => {
       expect(((turn % 360) + 360) % 360).toBeCloseTo(270);
     });
 
+    // Gripped under its middle, it was held on the level of that, a step in front of its wall.
+    it.each([["by its lower corner", undefined as "closed" | undefined, 1.1, 1.05]])("takes a window %s to the wall under the hand", async (_how, curtains, x0, up) => {
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+      const moved = vi.fn<(id: string, x: number, z: number) => boolean>(() => true);
+      const structures = [
+        { id: "w", kind: "window" as const, x: 1.5, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2, ...(curtains && { curtains }) },
+        // Its rod is cut short on the door's side, so the cloth's middle is not the window's.
+        { id: "d", kind: "door" as const, x: 2.55, y: 0, width: 0.9, heightMeters: 2, hinge: "left" as const, swing: "in" as const },
+      ];
+      render(<RoomView3D config={{ ...config, hueChannels: [], furniture: [], structures }} label="Room" selectedId="window-w" onPick={() => {}} onMovePiece={moved} onFail={() => {}} />);
+      await act(async () => {
+        await vi.dynamicImportSettled();
+        await vi.advanceTimersByTimeAsync(400);
+      });
+      const canvas = gl.renderers[0]?.domElement as HTMLCanvasElement;
+      const camera = gl.orbits[0]!.object as unknown as Camera;
+      const at = (x: number, y: number) => {
+        camera.updateMatrixWorld();
+        const p = new Vector3(x - 2.75, up, y - 1.75).project(camera);
+        return { clientX: ((p.x + 1) / 2) * 400, clientY: ((1 - p.y) / 2) * 400, button: 0, pointerId: 1, bubbles: true };
+      };
+      const out = curtains ? 0.12 : 0.06;
+      const carry = (from: [number, number], to: [number, number]) => {
+        act(() => {
+          canvas.dispatchEvent(new PointerEvent("pointerdown", at(...from)));
+          canvas.dispatchEvent(new PointerEvent("pointermove", at(...to)));
+          canvas.dispatchEvent(new PointerEvent("pointerup", at(...to)));
+        });
+        const [, x, z] = moved.mock.lastCall!;
+        moved.mockReturnValue(false);
+        return [x + 2.75, z + 1.75];
+      };
+      expect(carry([x0, out], [x0 - 0.3, out])).toEqual([expect.closeTo(1.2, 2), expect.closeTo(0, 0)]);
+      expect(carry([x0, out], [out, 0.7])).toEqual([expect.closeTo(0, 0), expect.closeTo(0.5, 2)]);
+      expect(carry([x0, out], [out, 1.6])).toEqual([expect.closeTo(0, 0), expect.closeTo(1.2, 2)]);
+    });
+
     it.each([
       { id: "w", kind: "window" as const, x: 1.5, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 },
       { id: "w", kind: "door" as const, x: 1.5, y: 0, width: 1, heightMeters: 2, hinge: "left" as const, swing: "in" as const },

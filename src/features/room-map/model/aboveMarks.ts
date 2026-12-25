@@ -149,6 +149,10 @@ const SCREEN_PX = 8;
 /** Into the room from the wall's face: a picture less, since it hangs over what stands under it. */
 const PICTURE_PX = 14;
 const OPENING_PX = 24;
+/** As far as the board under a window stands out, and past where the wall itself is taken (`INTO_PX`): further into the
+ *  room is the floor before it. */
+const BOARD_M = 0.09;
+const BOARD_LEAST_PX = 6;
 const WALL_M = 0.1;
 const UNDER_LEAST_PX = 10;
 
@@ -189,13 +193,24 @@ export function aimAt(marks: AboveMarks, p: RoomCorner, pxPerMetre: number): Aim
     .sort((a, b) => a.d - b.d)[0];
   if (ring && ring.d <= RING_PX * px) return { id: ring.id };
 
+  let opening: { id: string; into: number } | null = null;
+  for (const mark of [...marks.windows, ...marks.doors]) {
+    const into = onWall(p, mark, OPENING_PX * px);
+    if (into === null) continue;
+    opening = { id: mark.id, into };
+    break;
+  }
+  // In the wall it is the window or the door that is drawn there, whatever lies on its face; the wall is pulled beside it.
+  const inWall: Aimed | null = opening && opening.into < 0 ? { id: opening.id } : null;
+
   // The strip behind the screen lies along it, so of the two the nearer is meant.
   const { screen } = marks;
   const toScreen = (off: number) =>
     screen ? toSegment(p, { x: screen.x - screen.width / 2, y: screen.y - off }, { x: screen.x + screen.width / 2, y: screen.y - off }) : Number.POSITIVE_INFINITY;
-  const strip = marks.strips.map((mark) => ({ id: mark.id, d: mark.behind && screen ? toScreen(BEHIND_PX * px) : toStrip(p, mark) })).sort((a, b) => a.d - b.d)[0];
-  if (strip && strip.d <= STRIP_PX * px && strip.d < toScreen(0)) return { id: strip.id };
+  const strip = marks.strips.map((mark) => ({ id: mark.id, behind: mark.behind, d: mark.behind && screen ? toScreen(BEHIND_PX * px) : toStrip(p, mark) })).sort((a, b) => a.d - b.d)[0];
+  if (strip && strip.d <= STRIP_PX * px && strip.d < toScreen(0)) return inWall && !strip.behind ? inWall : { id: strip.id };
   if (toScreen(0) <= SCREEN_PX * px) return { id: TV_ANCHOR_OBJECT_ID };
+  if (inWall) return inWall;
 
   const picture = marks.pictures.find((mark) => onWall(p, mark, PICTURE_PX * px) !== null);
   if (picture) return { id: picture.id };
@@ -205,11 +220,6 @@ export function aimAt(marks: AboveMarks, p: RoomCorner, pxPerMetre: number): Aim
     return Math.abs(dx * c + dy * s) <= Math.max(width / 2, UNDER_LEAST_PX * px) && Math.abs(dy * c - dx * s) <= Math.max(depth / 2, UNDER_LEAST_PX * px);
   });
   if (beneath) return { id: beneath.id };
-  for (const mark of [...marks.windows, ...marks.doors]) {
-    const into = onWall(p, mark, OPENING_PX * px);
-    // In the wall it is the window or the door, and the wall is pulled beside it; before it, only where nothing stands. A
-    // door's swing is no part of it, which would cover what stands there.
-    if (into !== null) return { id: mark.id, ...(into > 0 && { under: true }) };
-  }
-  return null;
+  // Before it, only where nothing stands. A door's swing is no part of it, which would cover what stands there.
+  return opening && { id: opening.id, under: true, ...(opening.into > Math.max(BOARD_M, BOARD_LEAST_PX * px) && { floor: true }) };
 }
