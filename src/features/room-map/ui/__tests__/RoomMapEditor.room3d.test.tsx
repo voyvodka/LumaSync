@@ -1,5 +1,5 @@
 /** Edit's 3D stage on the editor's real state path: the room stands in as the props it is given. */
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RoomDropTarget, RoomView3DProps } from "@/features/room-view/ui/RoomView3D";
@@ -225,6 +225,67 @@ describe("RoomMapEditor in 3D — several pieces at once", () => {
     await press(root, "z", { code: "KeyZ", ctrlKey: true });
     expect(at()).toEqual([[2, 2], [3.5, 2]]);
     expect(room.props!.config.tvAnchor).toMatchObject({ x: 0.5, y: 0.1 });
+  });
+
+  describe("with a desk among them", () => {
+    const DESK = { id: "desk", type: "table" as const, variant: "desk" as const, x: 1.8, y: 0, width: 1.4, height: 0.7 };
+    const SPEAKER = { id: "sp", type: "other" as const, variant: "speaker" as const, x: 1.9, y: 0.1, width: 0.17, height: 0.2 };
+    const tvAnchor = { x: 2.2, y: 0.115, width: 0.598, height: 0.05, screenKind: "monitor" as const };
+    const desk = furnitureObjectId("desk");
+    const down = async (root: HTMLElement, times: number) => {
+      room.azimuth = 0;
+      for (let i = 0; i < times; i++) await press(root, "ArrowDown", { repeat: i > 0 });
+    };
+
+    // The desk left and they stayed, the monitor in the air.
+    it("steps what stands on the desk along, picked or not, and puts all of it back at once", async () => {
+      const root = await openEdit({ furniture: [DESK, CHAIR, SPEAKER], tvAnchor });
+      pick(desk);
+      pick(chair, true);
+      await down(root, 5);
+      expect(at()).toEqual([[1.8, 0.5], [3.5, 2.5], [1.9, 0.6]]);
+      expect(room.props!.config.tvAnchor).toMatchObject({ x: 2.2, y: 0.615 });
+      await press(root, "z", { code: "KeyZ", ctrlKey: true });
+      expect(at()).toEqual([[1.8, 0], [3.5, 2], [1.9, 0.1]]);
+      expect(room.props!.config.tvAnchor).toMatchObject({ x: 2.2, y: 0.115 });
+    });
+
+    it("leaves a locked one where it is, and all of them where the desk is locked", async () => {
+      const root = await openEdit({ furniture: [DESK, CHAIR, { ...SPEAKER, locked: true }], tvAnchor });
+      pick(desk);
+      pick(chair, true);
+      await down(root, 1);
+      expect(at()).toEqual([[1.8, 0.1], [3.5, 2.1], [1.9, 0.1]]);
+      cleanup();
+      const other = await openEdit({ furniture: [{ ...DESK, locked: true }, CHAIR, SPEAKER], tvAnchor });
+      pick(desk);
+      pick(chair, true);
+      await down(other, 1);
+      expect(at()).toEqual([[1.8, 0], [3.5, 2.1], [1.9, 0.1]]);
+      expect(room.props!.config.tvAnchor).toMatchObject({ y: 0.115 });
+    });
+
+    it("does not pick up on the way what the desk is held over", async () => {
+      const root = await openEdit({ furniture: [DESK, CHAIR, { ...SPEAKER, y: 0.9 }] });
+      pick(desk);
+      pick(chair, true);
+      await down(root, 8);
+      expect(at()).toEqual([[1.8, 0.8], [3.5, 2.8], [1.9, 0.9]]);
+    });
+  });
+
+  // It stayed in the count, by its id.
+  it("lets go of one an undo takes away, and keeps the rest", async () => {
+    const root = await openEdit({ furniture: [SOFA, CHAIR] });
+    pick(sofa);
+    await press(root, "d", { ctrlKey: true });
+    expect(room.props!.selectedId).toBe(furnitureObjectId(room.props!.config.furniture[2]!.id));
+    pick(sofa, true);
+    pick(chair, true);
+    expect(room.props!.group!.size).toBe(3);
+    await press(root, "z", { code: "KeyZ", ctrlKey: true });
+    expect([...room.props!.group!.keys()]).toEqual([sofa, chair]);
+    expect(room.props!.selectedId).toBe(chair);
   });
 
   // What they do to a group is not decided: each goes on doing what it did, to the one last picked.

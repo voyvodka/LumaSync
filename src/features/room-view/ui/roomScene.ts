@@ -47,6 +47,7 @@ import { coveredRects, deskOutline, deskPlan } from "../model/deskPlan";
 import type { PickLeg, Pickable } from "../model/picking";
 import { nearestWallFacing, type OutlineEdge, roomEdges } from "../model/roomOutline";
 import { hueChannelScenePoint, roomToScene, type ScenePoint, tvMountHeight } from "../model/roomSpace";
+import { ridersOf } from "../model/riders";
 import { contactShadow, floorFinish, floorParts, NOT_FLOOR, roomLights, WALL_THICKNESS, wallFootShade, wallGeometry } from "./scene/environment";
 import { baseOf, classifyFurniture, modelTop, placedSurfaceTop } from "../model/furnitureModel";
 import { type LampFamily, ONE_SIDED } from "../model/lampFamily";
@@ -766,17 +767,9 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       // A lamp has nothing to lift, and still takes its group along.
       const piece = liftables.get(objectId) ?? (riders.size > 0 ? { spans: [], extras: [], pivot: { x, z } } : null);
       if (!piece || (piece.spans.length === 0 && piece.extras.length === 0 && riders.size === 0)) return null;
-      const ride = (id: string, locked: boolean | undefined) => {
+      for (const id of withRiders ? ridersOf(config, new Set([objectId, ...group]), models) : []) {
         const rider = liftables.get(id);
-        // A locked piece is not put down with its desk, so it does not leave with it either.
-        if (rider && !locked) riders.set(id, rider);
-      };
-      if (withRiders) {
-        if (screen?.deskId != null && furnitureObjectId(screen.deskId) === objectId) ride(TV_ANCHOR_OBJECT_ID, config.tvAnchor?.locked);
-        for (const f of config.furniture) {
-          const model = models.get(f.id);
-          if (model && "base" in model && (model.on === objectId || (model.kind === "computer" && model.under === objectId))) ride(furnitureObjectId(f.id), f.locked);
-        }
+        if (rider) riders.set(id, rider);
       }
       return liftPiece(scene, piece, riders);
     },

@@ -486,7 +486,7 @@ export function RoomMapEditor({
     if (focusOnMount) focusEditor();
   }, []);
   const { groupSet, grouped, pick, shiftHeld, nudgeGroup, handleMarquee, handleGroupDragMove, handleGroupDragEnd, handleDeleteSelection } =
-    useGroupSelection({ config, docSelectedId, selectedId, visibleHueChannels, hueAreaId, apply, select, handleDelete, rootRef, pxPerMeter });
+    useGroupSelection({ config, docConfig, docSelectedId, selectedId, visibleHueChannels, hueAreaId, apply, select, handleDelete, rootRef, pxPerMeter });
   // A pick from the list leaves the zone: a zone kept active dims every light outside it.
   const selectFromList = useCallback(
     (id: string, additive = false) => {

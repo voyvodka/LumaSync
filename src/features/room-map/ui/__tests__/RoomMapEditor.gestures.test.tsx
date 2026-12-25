@@ -821,6 +821,25 @@ describe("RoomMapEditor — several pieces at once", () => {
     expect((last.structures![0] as { x: number }).x).toBeCloseTo(2 + moved);
   });
 
+  it("takes what stands on a desk along, on the way and as it lands", async () => {
+    const DESK = { id: "desk", type: "table" as const, variant: "desk" as const, x: 1.8, y: 0, width: 1.4, height: 0.7 };
+    stored({ furniture: [DESK, CHAIR], tvAnchor: { x: 2.2, y: 0.115, width: 0.598, height: 0.05, screenKind: "monitor" } });
+    await renderEditor();
+    press("desk");
+    press("chair", true);
+    await flush();
+    const screenThere = document.querySelector<HTMLElement>('[data-object-id="tv"]')!;
+    fireEvent.pointerDown(piece("chair"), { clientX: 100, clientY: 100, pointerId: 4 });
+    fireEvent.pointerMove(piece("chair"), { clientX: 180, clientY: 100, pointerId: 4, altKey: true });
+    expect(piece("desk").style.translate).not.toBe("");
+    expect(screenThere.style.translate).toBe(piece("desk").style.translate);
+    fireEvent.pointerUp(piece("chair"), { clientX: 180, clientY: 100, pointerId: 4, altKey: true });
+    await flush();
+    const last = roomMapSaves()[roomMapSaves().length - 1]!;
+    expect(last.furniture[0]!.x).toBeGreaterThan(DESK.x);
+    expect(last.tvAnchor!.x - 2.2).toBeCloseTo(last.furniture[0]!.x - DESK.x);
+  });
+
   it("keeps a locked one still while the rest are dragged", async () => {
     stored({ furniture: [SOFA, CHAIR, { ...CHAIR, id: "stool", x: 4, locked: true }] });
     await renderEditor();

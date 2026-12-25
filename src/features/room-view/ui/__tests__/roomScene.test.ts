@@ -831,7 +831,7 @@ describe("buildRoomScene — lifting a carried piece", () => {
     expect(lifted.riders).toEqual([sofa, TV_ANCHOR_OBJECT_ID]);
     lifted.restore();
     const byLamp = room.lift(lamp, true, group)!;
-    expect(byLamp.riders).toEqual([sofa, furnitureObjectId("desk")]);
+    expect(byLamp.riders).toEqual([sofa, furnitureObjectId("desk"), TV_ANCHOR_OBJECT_ID]);
     byLamp.moveTo(byLamp.pivot.x + 1, byLamp.pivot.z);
     expect(drawn()).not.toEqual(before);
     byLamp.restore();

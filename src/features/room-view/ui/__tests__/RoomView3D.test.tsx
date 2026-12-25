@@ -1725,8 +1725,8 @@ describe("RoomView3D", () => {
         const p = new Vector3(x - 2.85, height, y - 1.85).project(camera);
         return { x: ((p.x + 1) / 2) * 600, y: ((1 - p.y) / 2) * 600 };
       };
-      const press = (type: string, p: { x: number; y: number }, shiftKey = false) =>
-        act(() => void canvas.dispatchEvent(new PointerEvent(type, { clientX: p.x, clientY: p.y, button: 0, pointerId: 1, bubbles: true, altKey: true, shiftKey })));
+      const press = (type: string, p: { x: number; y: number }, shiftKey = false, altKey = true) =>
+        act(() => void canvas.dispatchEvent(new PointerEvent(type, { clientX: p.x, clientY: p.y, button: 0, pointerId: 1, bubbles: true, altKey, shiftKey })));
       return { onMovePiece, onMoveGroup, onPick, at, press, rest, show: (map: RoomMapConfig, more?: Props) => rerender(view(map, more)) };
     };
     const onSofa = [2.5, 1.8, 0.2] as const;
@@ -1770,6 +1770,33 @@ describe("RoomView3D", () => {
       const [dx, dz, riders] = onMoveGroup.mock.calls[0]!;
       expect([dx, dz]).toEqual([expect.closeTo(0.5), expect.closeTo(0.3)]);
       expect(riders).toEqual(["furniture-s"]);
+    });
+
+    // It stayed hanging where the desk had been, unless the desk itself was what was taken hold of.
+    it("takes along what rides on any of it", async () => {
+      const desk = { id: "d", type: "table" as const, variant: "desk" as const, x: 3.4, y: 0.2, width: 1.4, height: 0.7 };
+      const speaker = { id: "sp", type: "other" as const, variant: "speaker" as const, x: 3.5, y: 0.3, width: 0.17, height: 0.2 };
+      const map: RoomMapConfig = { ...config, furniture: [chair, desk, speaker], tvAnchor: { x: 3.8, y: 0.25, width: 0.6, height: 0.05, screenKind: "monitor" } };
+      const { onMoveGroup, at, press } = await open({ selectedId: "furniture-c", group: new Map([["furniture-d", true], ["furniture-c", true]]) }, map);
+      const to = at(onChair[0] + 0.5, onChair[1] + 0.3, onChair[2]);
+      press("pointerdown", at(...onChair));
+      press("pointermove", to);
+      press("pointerup", to);
+      const [dx, dz, riders] = onMoveGroup.mock.calls[0]!;
+      expect([dx, dz]).toEqual([expect.closeTo(0.5), expect.closeTo(0.3)]);
+      expect([...riders].sort()).toEqual(["furniture-d", "furniture-sp", "tv"]);
+    });
+
+    it("meets no guide where something it carries stood", async () => {
+      const desk = { id: "d", type: "table" as const, variant: "desk" as const, x: 1.7, y: 0.2, width: 1.4, height: 0.7 };
+      const map: RoomMapConfig = { ...config, furniture: [chair, desk], hueChannels: [], tvAnchor: { x: 1.9, y: 0.25, width: 0.6, height: 0.05, screenKind: "monitor" } };
+      const { onMoveGroup, at, press } = await open({ selectedId: "furniture-c", group: new Map([["furniture-d", true], ["furniture-c", true]]) }, map);
+      // Its middle 3 cm short of where the monitor's was.
+      const to = at(onChair[0] + 1.27, onChair[1], onChair[2]);
+      press("pointerdown", at(...onChair), false, false);
+      press("pointermove", to, false, false);
+      press("pointerup", to, false, false);
+      expect(onMoveGroup.mock.calls[0]![0]).toBeCloseTo(1.27);
     });
 
     it("stops on the way where the first of it meets a wall, and lands there", async () => {

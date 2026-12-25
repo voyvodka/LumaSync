@@ -630,6 +630,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     };
     /** What of the group is taken along: a picture leaves its wall for none of them, and goes along it as they land. */
     const taken = () => [...(group ?? [])].flatMap(([id, moves]) => (moves && room?.pickables.find((p) => p.id === id)?.kind !== "picture" ? [id] : []));
+    /** All of it that goes, with what rides on any of it. */
+    const goers = () => new Set([...(group ?? [])].flatMap(([id, moves]) => (moves ? [id] : [])).concat(carry?.lifted?.riders ?? []));
     const shiftGroup = (dx: number, dz: number) => {
       for (const id of taken()) room?.shiftMark(dx, dz, id);
     };
@@ -918,6 +920,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
           }
           carry.ghost.position.x = onFloor.x + carry.dx;
           carry.ghost.position.z = onFloor.z + carry.dz;
+          // Before it is placed: a group stops by what rides on it too, and meets no guide of theirs.
+          if (!carry.tried) lift(carry);
           placeCarry(carry, event.altKey);
         }
         if (!carry.tried) lift(carry);
@@ -974,7 +978,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
           ? { id: c.id, x: px, y: py, w: 0, h: 0 }
           : { id: c.id, x: px - c.foot.w / 2, y: py - c.foot.d / 2, w: c.foot.w, h: c.foot.d, ...(turned ? { r: turned } : {}) };
       const mpp = metresPerPxAt(c.ghost.position);
-      const result = computeSnap(dragged, getObjectRects(cfg, c.id).filter(({ id }) => !c.from || !group?.get(id.split("~")[0]!)), snapReach(SNAP_ENGAGE_PX, mpp), {
+      const own = c.from ? goers() : null;
+      const result = computeSnap(dragged, getObjectRects(cfg, c.id).filter(({ id }) => !own?.has(id.split("~")[0]!)), snapReach(SNAP_ENGAGE_PX, mpp), {
         release: snapReach(SNAP_RELEASE_PX, mpp),
         hold: c.hold,
       });
@@ -1006,9 +1011,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       c.snapped = snapCarry(c, free);
       if (c.from && builtConfig) {
         // As far as they can all go, which is where they land: let go past a wall, the whole group jumped back.
-        const members = new Set([...(group ?? [])].flatMap(([id, moves]) => (moves ? [id] : [])).concat(c.lifted?.riders ?? []));
         const { x, z } = c.ghost.position;
-        const by = groupStep(builtConfig, members, null, x - c.from.x, z - c.from.z);
+        const by = groupStep(builtConfig, goers(), null, x - c.from.x, z - c.from.z);
         c.ghost.position.x = c.from.x + by.dx;
         c.ghost.position.z = c.from.z + by.dy;
       }
