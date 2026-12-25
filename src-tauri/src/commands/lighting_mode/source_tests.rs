@@ -1199,6 +1199,7 @@ fn a_launch_that_is_carried_on_is_asked_about_by_one_task() {
             mode: None,
             targets: Some(targets.iter().map(|name| name.to_string()).collect()),
             origin: LightingOrigin::User,
+            scene: None,
         };
         let turn = block_on(apply_outputs_with(&rig.handle(), request)).expect("a turn");
         assert_eq!(turn.status.code, "OUTPUTS_APPLIED");
