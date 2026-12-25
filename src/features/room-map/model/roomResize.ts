@@ -4,6 +4,7 @@ import { moveStructures } from "./movedStructures";
 import { keepPlacedInside, keepStripInside, roomBoxOf } from "./pieceGeometry";
 import { type FootprintSide, resizeFootprint } from "./roomFootprint";
 import { sizedContents } from "./sizedRoom";
+import { goneWithOpening } from "./stripRoundOpening";
 import { cubeZones } from "./zoneCube";
 
 /** The smallest and largest a room's side can be: a cupboard and a hall. */
@@ -67,13 +68,13 @@ export function shiftedContents(
   const room = roomBoxOf(to);
   if (from.tvAnchor) patch.tvAnchor = keepPlacedInside({ ...from.tvAnchor, x: from.tvAnchor.x + dxM, y: from.tvAnchor.y + dyM }, room);
   if (from.furniture.length > 0) patch.furniture = from.furniture.map((f) => keepPlacedInside({ ...f, x: f.x + dxM, y: f.y + dyM }, room));
+  const structures = moveStructures(from.structures, { x: dxM, y: dyM }, from, to);
   if (from.usbStrips.length > 0) {
-    patch.usbStrips = from.usbStrips.map((s) => keepStripInside(translateStrip(s, dxM, dyM), room));
+    patch.usbStrips = from.usbStrips.map((s) => goneWithOpening(s, from, structures, to) ?? keepStripInside(translateStrip(s, dxM, dyM), room));
   }
   if (from.imageLayers.length > 0) {
     patch.imageLayers = from.imageLayers.map((l) => ({ ...l, offsetX: l.offsetX + dxM * pxPerMeter, offsetY: l.offsetY + dyM * pxPerMeter }));
   }
-  const structures = moveStructures(from.structures, { x: dxM, y: dyM }, from, to);
   if (structures && structures.length > 0) patch.structures = structures as typeof from.structures;
   if (from.zones.length > 0) {
     // Unchanged ones too: a drag that comes back merges this over the map its last step left.
@@ -86,8 +87,14 @@ export function shiftedContents(
 
 /** The patch for another outline in the same box; what hangs on its walls goes with them. */
 export function reshaped(from: RoomMapConfig, footprint: RoomCorner[] | undefined): Partial<RoomMapConfig> {
-  const structures = moveStructures(from.structures, { x: 0, y: 0 }, from, { ...from, footprint });
-  return { footprint, ...(structures?.length ? { structures: structures as typeof from.structures } : {}) };
+  const to = { dimensions: from.dimensions, footprint };
+  const structures = moveStructures(from.structures, { x: 0, y: 0 }, from, to);
+  if (!structures?.length) return { footprint };
+  return {
+    footprint,
+    structures: structures as typeof from.structures,
+    ...(from.usbStrips.length > 0 ? { usbStrips: from.usbStrips.map((s) => goneWithOpening(s, from, structures, to) ?? s) } : {}),
+  };
 }
 
 /** The patch for the room's size typed in the dock: every piece keeps its walls and its group (`sizedContents`),
