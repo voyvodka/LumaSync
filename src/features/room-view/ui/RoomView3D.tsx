@@ -40,7 +40,7 @@ import {
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 import { type FurniturePlacement, type HueChannelPlacement, type HueZone, type RoomMapConfig, resolveHueFacing, type UsbStripPlacement } from "@/shared/contracts/roomMap";
-import type { LedStrip } from "@/shared/contracts/strips";
+import type { SavedStrip } from "@/features/strips/model/placementStrip";
 
 import { LAMP_COLOURS } from "../model/lampColours";
 import type { LampFamily } from "../model/lampFamily";
@@ -144,7 +144,7 @@ export interface RoomDropTarget {
 /** What the room is drawn by beside its map. */
 interface DrawnBy {
   lampFamilies: ReadonlyMap<number, LampFamily>;
-  strips: readonly LedStrip[];
+  strips: readonly SavedStrip[];
 }
 
 /** Everything selected when it is more than one, each with whether it moves with the rest. */
@@ -1798,7 +1798,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
 }
 
 const NO_FAMILIES: ReadonlyMap<number, LampFamily> = new Map();
-const NO_STRIPS: readonly LedStrip[] = [];
+const NO_STRIPS: readonly SavedStrip[] = [];
 
 /** `raised`: ⇧ took the piece up or down by `rise` metres, its centre then `centreY` high. */
 export type MovePiece = (
@@ -1921,7 +1921,7 @@ export interface RoomView3DProps {
   /** Each Hue channel's fixture, by channel index; absent ones draw as bulbs. */
   lampFamilies?: ReadonlyMap<number, LampFamily>;
   /** The saved strips: LED Setup's layout gives the one behind the screen its shape. */
-  strips?: readonly LedStrip[];
+  strips?: readonly SavedStrip[];
   label: string;
   /** The room map's selection, marked in the room. */
   selectedId?: string | null;

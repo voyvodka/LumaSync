@@ -8,8 +8,7 @@ import {
 } from "@/shared/contracts/roomLayouts";
 import { DEFAULT_ROOM_MAP, resolveLaidOut, type HueChannelPlacement, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import type { ShellState } from "@/shared/contracts/shell";
-import type { LedStrip } from "@/shared/contracts/strips";
-import { placementLayout } from "@/features/strips/model/placementStrip";
+import { type SavedStrip, placementLayout } from "@/features/strips/model/placementStrip";
 
 import { heldInPlace } from "./backlight";
 import { detachHueChannel } from "./hueChannelPosition";
@@ -147,7 +146,7 @@ function onDevice(placement: UsbStripPlacement, device: UsbStripPlacement): UsbS
 function reconcileStrips(
   current: RoomMapConfig,
   target: RoomMapConfig,
-  saved: readonly LedStrip[],
+  saved: readonly SavedStrip[],
   newStripId: () => string,
 ): Pick<RoomMapConfig, "usbStrips" | "tvAnchor"> {
   const linked = (current.usbStrips ?? []).filter((strip) => Boolean(strip.portName));
@@ -208,7 +207,7 @@ function reconcileStrips(
 export function reconcileRoomSwitch(
   current: RoomMapConfig,
   target: RoomMapConfig,
-  saved: readonly LedStrip[],
+  saved: readonly SavedStrip[],
   newStripId: () => string,
 ): RoomMapConfig {
   // A kept room an older build wrote can hold zones that are not cubes.
@@ -225,7 +224,7 @@ export function switchRoom(
   layouts: StoredRoomLayouts,
   current: RoomMapConfig,
   targetId: string,
-  saved: readonly LedStrip[],
+  saved: readonly SavedStrip[],
   newStripId: () => string,
 ): RoomLayoutsWrite | null {
   const target = layouts.rooms.find((room) => room.id === targetId);
@@ -262,7 +261,7 @@ export function goBack(
   layouts: StoredRoomLayouts,
   current: RoomMapConfig,
   toId: string,
-  saved: readonly LedStrip[],
+  saved: readonly SavedStrip[],
   newStripId: () => string,
 ): RoomLayoutsWrite | null {
   const write = switchRoom(layouts, current, toId, saved, newStripId);
@@ -278,7 +277,7 @@ const without = (layouts: StoredRoomLayouts, id: string): StoredRoomLayouts => (
 export function deleteOpenRoom(
   layouts: StoredRoomLayouts,
   current: RoomMapConfig,
-  saved: readonly LedStrip[],
+  saved: readonly SavedStrip[],
   newStripId: () => string,
 ): RoomLayoutsWrite | null {
   const at = layouts.rooms.findIndex((room) => room.id === layouts.activeId);

@@ -1,13 +1,12 @@
 import { screenBend, screenKindOf } from "@/features/room-view/model/furnitureModel";
-import { placementLayout } from "@/features/strips/model/placementStrip";
+import { type SavedStrip, placementLayout } from "@/features/strips/model/placementStrip";
 import { type StripShape, stripShape } from "@/features/strips/model/stripShape";
 import { type RoomMapConfig, resolveScreenAspect, resolveStripDensity, screenHeightPerWidth, type UsbStripPlacement } from "@/shared/contracts/roomMap";
-import type { LedStrip } from "@/shared/contracts/strips";
 
 import { backlightOf } from "./backlight";
 
 /** The strip behind the screen with its shape, or null when none is there or no layout says it. */
-export function backlightShape(config: RoomMapConfig, strips: readonly LedStrip[]): { strip: UsbStripPlacement; shape: StripShape } | null {
+export function backlightShape(config: RoomMapConfig, strips: readonly SavedStrip[]): { strip: UsbStripPlacement; shape: StripShape } | null {
   const tv = config.tvAnchor;
   const strip = backlightOf(config)?.strip;
   const layout = strip && placementLayout(strip, config.usbStrips, strips);
@@ -32,7 +31,7 @@ export interface PlanBacklight {
 const SIDE_M = 0.012;
 
 /** From above all four edges fall on one line: the top's LEDs, else the bottom's, else where the sides are. */
-export function planBacklight(config: RoomMapConfig, strips: readonly LedStrip[]): PlanBacklight | null {
+export function planBacklight(config: RoomMapConfig, strips: readonly SavedStrip[]): PlanBacklight | null {
   const tv = config.tvAnchor;
   const own = backlightShape(config, strips);
   if (!tv || !own) return null;

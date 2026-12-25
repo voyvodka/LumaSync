@@ -3,6 +3,7 @@ import { vi } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
+import type { LightNow } from "../../../state/useUsbStripStatus";
 import type { Blink } from "../../view/hueBlink";
 import { CardBar } from "../CardBar";
 import { type CardActions, type CardSource, type CardTarget, DockCard } from "../DockCard";
@@ -40,13 +41,23 @@ export const cardActions = () => ({
   onOpenLedSetup: vi.fn<NonNullable<CardActions["onOpenLedSetup"]>>(),
 });
 
+/** How a drawn strip reads, by its status alone. */
+export const lightNow = (status: LightNow["status"], port: string | null): LightNow => ({
+  status,
+  port,
+  id: port === null ? null : "own",
+  lit: false,
+  word: status === "disconnected" ? "lights:state.notConnected" : null,
+  blinks: status === "connected",
+});
+
 export const cardSource = (over: Partial<CardSource> = {}): CardSource => ({
   config: ROOM,
   zones: [],
   channels: [],
   areaChannels: [],
   liveChannelIds: null,
-  stripStatus: () => ({ status: "unknown", port: null }),
+  stripStatus: () => lightNow("unknown", null),
   hueBridgeStatus: "unknown",
   savedStrips: [],
   lampFamilies: new Map(),
