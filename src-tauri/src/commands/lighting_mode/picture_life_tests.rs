@@ -276,6 +276,9 @@ pub(crate) fn last_packet(rig: &Rig) -> Option<Vec<u8>> {
 /// The facts once nothing can change them any more.
 pub(crate) fn settled(rig: &Rig) -> Value {
     rig.wait_for_rest();
+    // A setting saved a moment ago is still applied anew, and that turn is not read halfway.
+    let state = rig.state();
+    let _turn = state.hold_transition_for_tests();
     facts(rig)
 }
 
