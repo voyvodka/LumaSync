@@ -1,8 +1,12 @@
 //! The changes against a scripted bridge (`test_bridge/areas.rs`), through a real lighting
 //! transaction and a settings file in memory.
 
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
+use std::time::Duration;
+
 use serde_json::{json, Value};
-use tauri::async_runtime::block_on;
+use tauri::async_runtime::{block_on, JoinHandle};
 use tauri::Manager;
 
 use super::super::super::lighting_mode::outputs::{
@@ -11,8 +15,12 @@ use super::super::super::lighting_mode::outputs::{
 use super::super::super::lighting_mode::{
     LightingModeConfig, LightingModeKind, Rig, RigSetup, SolidColorPayload,
 };
-use super::super::state_store::{HueRuntimeState, HueRuntimeStateStore};
+use super::super::commands::{open_stream, BringUpKind};
+use super::super::sender::SpawnedHueSender;
+use super::super::state_store::test_helpers::{readiness, stream_request};
+use super::super::state_store::HueRuntimeStateStore;
 use super::super::test_bridge::areas::{area, held, AreaBridge, Lamp, Meets};
+use super::super::test_bridge::{light_json, FakeHue, Reply};
 use super::change::{HueAreaChanges, Work};
 use super::clip::Bridge;
 use super::commands::{answer, read_with, say_create, say_delete, say_save, say_undo};
@@ -154,6 +162,65 @@ impl House {
     }
 }
 
+/// A real start on `area-1`, on a bridge of its own. It says each time it is at a
+/// step, and goes on when told to: the readiness read, then the build.
+struct RealStart {
+    _hue: FakeHue,
+    at: Receiver<()>,
+    go_on: Sender<()>,
+    running: JoinHandle<()>,
+}
+
+impl RealStart {
+    fn begin(app: tauri::AppHandle<tauri::test::MockRuntime>) -> Self {
+        let lit = light_json(true, 30.0, Some(367), (0.45, 0.41));
+        let hue = FakeHue::start(&[("area-1", &["light-1"])], &[("light-1", lit)], |_| {
+            Reply::ok()
+        });
+        let request = stream_request(&hue.bridge.authority, "area-1");
+        let (says, at) = channel();
+        let (go_on, told) = channel();
+        let running = tauri::async_runtime::spawn(async move {
+            let step = Arc::new(std::sync::Mutex::new((says, told)));
+            let wait = |step: &std::sync::Mutex<(Sender<()>, Receiver<()>)>| {
+                let step = step.lock().unwrap();
+                let _ = step.0.send(());
+                let _ = step.1.recv_timeout(Duration::from_secs(60));
+            };
+            let reading = Arc::clone(&step);
+            let read = async move {
+                let held = tauri::async_runtime::spawn_blocking(move || wait(&reading));
+                held.await.unwrap();
+                readiness("HUE_STREAM_READY", true, &[])
+            };
+            let build = move |_: Vec<_>, _, _| {
+                wait(&step);
+                SpawnedHueSender::inert()
+            };
+            let store = app.state::<HueRuntimeStateStore>();
+            let kind = BringUpKind::Start;
+            let wanted = Arc::new(|| false) as _;
+            open_stream(store.inner(), &request, kind, 0, &wanted, read, build).await;
+        });
+        Self {
+            _hue: hue,
+            at,
+            go_on,
+            running,
+        }
+    }
+
+    fn reaches_a_step(&self) {
+        self.at
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the start goes on");
+    }
+
+    fn goes_on(&self) {
+        self.go_on.send(()).unwrap();
+    }
+}
+
 fn two_plays() -> Value {
     json!({
         "name": " Salon 2 ",
@@ -291,12 +358,6 @@ fn an_area_says_who_streams_to_it_and_whether_it_may_be_changed() {
     assert_eq!(state.channels[1].light_key.as_deref(), Some("ent-right:0"));
 
     let streamer = || house.read(Some("area-1")).area.unwrap().streamer;
-    let runtime = house.rig.app.state::<HueRuntimeStateStore>();
-    let set = |state| runtime.runtime.lock().unwrap().state = state;
-    set(HueRuntimeState::Starting);
-    assert_eq!(streamer(), HueAreaStreamer::Ours, "a first start");
-    set(HueRuntimeState::Idle);
-    assert_eq!(streamer(), HueAreaStreamer::OtherApp);
     house.light(&["hue"]);
     assert_eq!(streamer(), HueAreaStreamer::Ours);
     assert_eq!(house.read(Some("gone")).status.code, "HUE_AREA_GONE");
@@ -682,6 +743,56 @@ fn while_lit_a_name_and_a_place_are_saved_and_lights_wait() {
     assert!(house.rig.hue.streaming());
 }
 
+/// The start takes seconds, and the bridge says nothing of it before the end.
+#[test]
+fn an_area_being_started_is_ours_from_the_start_s_first_read_to_its_stream() {
+    let house = House::with_salon();
+    let start = RealStart::begin(house.rig.handle());
+    for step in ["its readiness read", "its build"] {
+        start.reaches_a_step();
+        let state = house.read(Some("area-1")).area.unwrap();
+        assert_eq!(state.streamer, HueAreaStreamer::Ours, "{step}");
+        let saved = house.save(json!({ "name": "TV", "removed": ["ent-left"] }));
+        assert_eq!(saved.status.code, "HUE_AREA_LIGHTS_WHILE_LIT", "{step}");
+        // The rig's Hue stops; this start, which does not hear of it, is still there.
+        assert_eq!(house.delete().status.code, "HUE_AREA_STILL_LIT", "{step}");
+        assert!(house.hue.writes().is_empty(), "{step}");
+        start.goes_on();
+    }
+    block_on(start.running).unwrap();
+}
+
+/// A start that begins while the lights are being written, or the area deleted,
+/// reads the area only once that is done.
+#[test]
+fn a_start_waits_for_a_change_that_is_being_written() {
+    let removes = |house: &House| house.save(json!({ "name": "TV", "removed": ["ent-left"] }));
+    let deletes = |house: &House| house.delete();
+    let changes: [(&dyn Fn(&House) -> HueAreaChangeResult, &str); 2] =
+        [(&removes, "HUE_AREA_SAVED"), (&deletes, "HUE_AREA_DELETED")];
+    for (change, code) in changes {
+        let house = House::with_salon();
+        let app = house.rig.handle();
+        let (says, begun) = channel();
+        house.hue.next_writes(vec![Meets::Then(Box::new(move |_| {
+            let start = RealStart::begin(app);
+            let went_ahead = start.at.recv_timeout(Duration::from_millis(400)).is_ok();
+            says.send((start, went_ahead)).unwrap();
+        }))]);
+
+        let result = change(&house);
+
+        let (start, went_ahead) = begun.recv().unwrap();
+        assert!(!went_ahead, "the start read the area while it was written");
+        assert_eq!(result.status.code, code);
+        start.reaches_a_step();
+        start.goes_on();
+        start.reaches_a_step();
+        start.goes_on();
+        block_on(start.running).unwrap();
+    }
+}
+
 #[test]
 fn what_a_save_came_to_is_what_the_bridge_then_has() {
     let both = || json!({ "name": "TV", "moved": [{ "serviceId": "ent-left", "spot": "middle" }] });
@@ -813,6 +924,87 @@ fn an_area_hue_does_not_let_go_of_stays() {
     assert_eq!(house.rig.saved("lastHueAreaId"), Some(json!("area-1")));
 }
 
+/// Our own stream, which the bridge still names after our stop.
+#[test]
+fn an_area_the_bridge_still_streams_to_after_our_stop_is_no_other_app_s() {
+    let house = House::with_salon();
+    house.light(&["hue"]);
+    house
+        .hue
+        .behind_our_back(|areas| areas[0]["status"] = json!("active"));
+    let kept = house.delete();
+    assert_eq!(kept.status.code, "HUE_AREA_STILL_LIT", "{:?}", kept.status);
+    assert!(kept.area.is_some() && kept.areas.is_some());
+    assert!(house.hue.writes().is_empty());
+    assert_eq!(house.rig.saved("lastHueAreaId"), Some(json!("area-1")));
+}
+
+/// Deleted, and nobody saw it: the copy is all there is of the area.
+#[test]
+fn a_delete_nobody_saw_the_end_of_can_be_taken_back_once_the_area_is_gone() {
+    let house = House::with_salon();
+    house.hue.goes_deaf_after_the_next_write();
+    let deleted = house.delete();
+    assert_eq!(deleted.status.code, "HUE_AREA_OUTCOME_UNKNOWN");
+    let undo = deleted.undo.expect("the copy is kept");
+    assert_eq!(undo.of, HueAreaUndoOf::Delete);
+    house.hue.hears_again();
+    let gone = house.save_as("any", json!({ "name": "TV" }));
+    assert_eq!(gone.status.code, "HUE_AREA_GONE");
+    assert_eq!(
+        gone.undo.as_ref(),
+        Some(&undo),
+        "learning it takes nothing away"
+    );
+
+    let undone = house.undo(undo.id);
+
+    assert_eq!(undone.status.code, "HUE_AREA_UNDONE", "{:?}", undone.status);
+    let new = undone.area.unwrap().id;
+    assert_eq!(undone.replaced_area_id.as_deref(), Some("area-1"));
+    assert_eq!(house.hue.areas().len(), 1);
+    assert_eq!(house.rig.saved("lastHueAreaId"), Some(json!(new)));
+    assert_eq!(house.rig.saved("hueChangeableAreas"), Some(json!([new])));
+}
+
+/// Not deleted, and nobody saw that either. Whatever reads the list next finds it
+/// there and chooses it again.
+#[test]
+fn an_area_that_outlived_a_delete_nobody_saw_the_end_of_is_chosen_again() {
+    let after = |next: &dyn Fn(&House, u64)| {
+        let house = House::with_salon();
+        house.hue.next_writes(vec![Meets::EmptyYes]);
+        house.hue.goes_deaf_after_the_next_write();
+        let kept = house.delete();
+        assert_eq!(kept.status.code, "HUE_AREA_OUTCOME_UNKNOWN");
+        assert_eq!(house.rig.saved("lastHueAreaId"), None);
+        house.hue.hears_again();
+        next(&house, kept.undo.expect("the copy is kept").id);
+    };
+    let chosen = |house: &House| house.rig.saved("lastHueAreaId");
+
+    after(&|house, id| {
+        let undone = house.undo(id);
+        assert_eq!(undone.status.code, "HUE_AREA_UNDONE");
+        assert_eq!(undone.area.unwrap().id, "area-1");
+        assert!(undone.replaced_area_id.is_none() && undone.undo.is_none());
+        assert_eq!(house.hue.writes().len(), 1, "it is there: none is made");
+        assert_eq!(chosen(house), Some(json!("area-1")));
+    });
+    after(&|house, _| {
+        let saved = house.save(json!({ "name": "TV" }));
+        assert_eq!(saved.status.code, "HUE_AREA_SAVED");
+        assert_eq!(chosen(house), Some(json!("area-1")));
+    });
+    after(&|house, _| {
+        let deleted = house.delete();
+        assert_eq!(deleted.status.code, "HUE_AREA_DELETED");
+        assert_eq!(chosen(house), None);
+        let new = house.undo_last(&deleted).area.unwrap().id;
+        assert_eq!(chosen(house), Some(json!(new)), "it was the chosen one");
+    });
+}
+
 #[test]
 fn an_area_the_bridge_keeps_is_chosen_again() {
     for (meets, code) in [
@@ -881,6 +1073,63 @@ fn an_undo_stops_where_somebody_changed_the_area_since() {
     assert_eq!(stopped.status.code, "HUE_AREA_CHANGED_ELSEWHERE");
     assert_eq!(house.hue.area("area-1")["metadata"]["name"], "TV");
     assert!(stopped.undo.is_none(), "the undo is over");
+}
+
+/// Somebody was at the area between our write and the read after it.
+#[test]
+fn an_undo_leaves_alone_what_somebody_else_changed_as_we_saved() {
+    let undone = |change: Value, meanwhile: fn(&mut Vec<Value>)| {
+        let house = House::with_salon();
+        house
+            .hue
+            .next_writes(vec![Meets::Then(Box::new(meanwhile))]);
+        let saved = house.save(change);
+        let undone = saved.undo.map(|undo| house.undo(undo.id).status.code);
+        let area = house.hue.area("area-1");
+        let lights = area["locations"]["service_locations"].clone();
+        (undone, area["metadata"]["name"].clone(), lights)
+    };
+    let done = Some("HUE_AREA_UNDONE".to_string());
+    let moved = json!({ "moved": [{ "serviceId": "ent-left", "spot": "middle" }] });
+    let renames: fn(&mut Vec<Value>) = |areas| areas[0]["metadata"]["name"] = json!("Phone");
+    let moves: fn(&mut Vec<Value>) = |areas| {
+        areas[0]["locations"]["service_locations"][1]["positions"][0]["x"] = json!(0.1);
+    };
+    let before = salon()["locations"]["service_locations"].clone();
+
+    let (code, name, lights) = undone(moved.clone(), renames);
+    assert_eq!((code, name), (done.clone(), json!("Phone")));
+    assert_eq!(lights, before, "ours goes back");
+
+    let (code, name, lights) = undone(json!({ "name": "TV" }), moves);
+    assert_eq!((code, name), (done, json!("Salon")));
+    assert_eq!(lights[1]["positions"][0]["x"], 0.1);
+
+    // The list goes to the bridge whole, so there is no way back beside theirs.
+    let (code, _, lights) = undone(moved, moves);
+    assert_eq!(code, None);
+    assert_eq!(lights[0]["positions"][0]["x"], 0.0);
+}
+
+/// Only a part of our own change came: nobody else is in it, and it goes back.
+#[test]
+fn half_a_change_of_ours_can_be_taken_back() {
+    let house = House::with_salon();
+    let without_the_new_one = |area: &mut Value| {
+        let lights = area["locations"]["service_locations"].as_array_mut();
+        lights.unwrap().pop();
+    };
+    house
+        .hue
+        .next_writes(vec![Meets::InPart(without_the_new_one)]);
+    let saved = house.save(json!({
+        "removed": ["ent-left"],
+        "added": [{ "serviceId": "ent-floor", "points": [{ "x": 0, "y": 0.5, "z": 0 }] }],
+    }));
+    assert_eq!(saved.status.code, "HUE_AREA_IN_PART");
+    assert_eq!(house.undo_last(&saved).status.code, "HUE_AREA_UNDONE");
+    let lights = &house.hue.area("area-1")["locations"]["service_locations"];
+    assert_eq!(lights, &salon()["locations"]["service_locations"]);
 }
 
 #[test]
@@ -988,6 +1237,38 @@ fn an_undone_delete_makes_the_area_again_with_all_that_was_kept_for_it() {
     );
 }
 
+/// The first try made the area, and nobody saw it. One like it that was there
+/// before is somebody else's.
+#[test]
+fn an_undone_delete_tried_twice_makes_one_area() {
+    let house = House::with_salon();
+    let deleted = house.delete();
+    house.hue.behind_our_back(|areas| {
+        let mut twin = salon();
+        twin["id"] = json!("theirs");
+        areas.push(twin);
+    });
+    house.hue.goes_deaf_after_the_next_write();
+    let lost = house.undo_last(&deleted);
+    assert_eq!(lost.status.code, "HUE_AREA_OUTCOME_UNKNOWN");
+    assert_eq!(lost.undo, deleted.undo);
+    house.hue.hears_again();
+
+    let undone = house.undo_last(&deleted);
+
+    assert_eq!(undone.status.code, "HUE_AREA_UNDONE", "{:?}", undone.status);
+    let writes = house.kinds_written().into_iter();
+    let posts = writes.filter(|(method, _)| method == "POST").count();
+    assert_eq!(posts, 1);
+    assert_eq!(house.hue.areas().len(), 2);
+    let new = undone.area.unwrap().id;
+    assert_ne!(new, "theirs");
+    assert_eq!(undone.replaced_area_id.as_deref(), Some("area-1"));
+    let left = &house.hue.area(&new)["locations"]["service_locations"][0];
+    assert_eq!(left["equalization_factor"], 0.5, "its share comes too");
+    assert_eq!(house.rig.saved("lastHueAreaId"), Some(json!(new)));
+}
+
 #[test]
 fn an_undone_delete_never_takes_the_choice_from_another_area() {
     let house = House::with_salon();
@@ -1033,6 +1314,41 @@ fn an_undone_delete_says_what_of_the_area_did_not_come_back() {
     assert_eq!(undone.status.code, "HUE_AREA_IN_PART");
     assert_eq!(undone.not_saved, [HueAreaPart::Balance]);
     assert!(undone.replaced_area_id.is_some() && undone.undo.is_none());
+}
+
+/// Whatever word the bridge has for a relay the user chose, it goes back or is named.
+#[test]
+fn an_undone_delete_says_so_when_the_chosen_relay_did_not_come_back() {
+    // With a share of the brightness to give back in a write of its own, and without.
+    for (mode, share) in [("manual", 0.5), ("by_hand", 1.0)] {
+        let relay =
+            json!({ "mode": mode, "node": { "rid": "ent-left", "rtype": "entertainment" } });
+        let undone = |meets: Vec<Meets>| {
+            let mut salon = salon();
+            salon["stream_proxy"] = relay.clone();
+            salon["locations"]["service_locations"][0]["equalization_factor"] = json!(share);
+            let house = House::new(vec![salon], json!({ "hueChangeableAreas": ["area-1"] }));
+            let deleted = house.delete();
+            house.hue.next_writes(meets);
+            let undone = house.undo_last(&deleted);
+            let made = house.hue.area(&undone.area.unwrap().id);
+            (
+                undone.status.code,
+                undone.not_saved,
+                made["stream_proxy"].clone(),
+            )
+        };
+        let (code, missing, there) = undone(Vec::new());
+        assert_eq!((code.as_str(), missing), ("HUE_AREA_UNDONE", Vec::new()));
+        assert_eq!(there, relay);
+
+        let picks_its_own = |area: &mut Value| {
+            area["stream_proxy"] = json!({ "mode": "auto", "node": { "rid": "ent-relay" } });
+        };
+        let (code, missing, _) = undone(vec![Meets::InPart(picks_its_own)]);
+        assert_eq!(code, "HUE_AREA_IN_PART", "{mode}");
+        assert_eq!(missing, [HueAreaPart::Relay], "{mode}");
+    }
 }
 
 #[test]

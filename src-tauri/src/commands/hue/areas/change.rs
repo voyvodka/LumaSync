@@ -12,9 +12,7 @@ use super::super::super::lighting_mode::hue_driver::hue_driver_for;
 use super::super::super::lighting_mode::outputs::{cancel_boot_hue_waits, release_hue_with};
 use super::super::super::lighting_mode::snapshot::OutputTarget;
 use super::super::super::shell_state::{self, ShellStateStore};
-use super::super::state_store::{
-    acquire_hue_runtime, HueRuntimeState, HueRuntimeStateStore, HueRuntimeTriggerSource,
-};
+use super::super::state_store::{HueRuntimeStateStore, HueRuntimeTriggerSource};
 use super::clip::{ids_of, Answer, Area, Bridge, Held, Unread};
 use super::edit::Wanted;
 use super::kept::{
@@ -58,6 +56,8 @@ pub(super) struct Report {
     pub areas: Option<Vec<Value>>,
     pub not_saved: Vec<HueAreaPart>,
     pub replaced: Option<String>,
+    /// What was sent may be done all the same, or be done yet.
+    is_open: bool,
 }
 
 impl Report {
@@ -69,6 +69,7 @@ impl Report {
             areas,
             not_saved: Vec::new(),
             replaced: None,
+            is_open: false,
         }
     }
 
@@ -98,9 +99,22 @@ impl Report {
 /// How to take the last change back.
 #[derive(Clone, Debug)]
 enum Undoing {
-    Create { made: Area },
-    Edit { before: Area, after: Area },
-    Delete { copy: Area, was_chosen: bool },
+    Create {
+        made: Area,
+    },
+    /// `back` is the area as it was, but for what somebody else changed as we saved.
+    Edit {
+        back: Area,
+        after: Area,
+    },
+    /// The delete was seen, or may have come through unseen: the undo looks first.
+    Delete {
+        copy: Area,
+        was_chosen: bool,
+        /// The areas there were when it was first sent to be made again, if nobody saw
+        /// what came of that.
+        tried_beside: Option<Vec<String>>,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -111,17 +125,29 @@ struct Step {
     undoing: Undoing,
 }
 
+/// A delete that was sent, and nobody saw the end of.
+struct Unseen {
+    bridge: Option<String>,
+    area_id: String,
+    was_chosen: bool,
+}
+
 /// The changes made to areas in this session: one at a time, and the last of them.
 #[derive(Default)]
 pub struct HueAreaChanges {
     turn: tokio::sync::Mutex<()>,
     last: Mutex<Option<Step>>,
+    unseen: Mutex<Option<Unseen>>,
     made: AtomicU64,
 }
 
 impl HueAreaChanges {
     fn last(&self) -> MutexGuard<'_, Option<Step>> {
         self.last.lock().unwrap_or_else(|gone| gone.into_inner())
+    }
+
+    fn unseen(&self) -> MutexGuard<'_, Option<Unseen>> {
+        self.unseen.lock().unwrap_or_else(|gone| gone.into_inner())
     }
 
     fn remember<R: Runtime>(&self, app: &AppHandle<R>, undoing: Undoing) {
@@ -143,6 +169,7 @@ impl HueAreaChanges {
     /// The bridge is forgotten, and what was changed on it with it.
     pub fn forget(&self) {
         self.last().take();
+        self.unseen().take();
     }
 
     pub(super) fn on_offer<R: Runtime>(&self, app: &AppHandle<R>) -> Option<HueAreaUndo> {
@@ -166,15 +193,10 @@ fn paired_bridge<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
     Some(id.to_ascii_lowercase())
 }
 
-/// This app streams to the area, starts to, or is bringing its stream back. A first
-/// start has no stream to name its area by: it is the chosen one.
+/// This app streams to the area, starts to, or is bringing its stream back.
 pub(super) fn is_ours<R: Runtime>(app: &AppHandle<R>, area_id: &str) -> bool {
-    let is_starting = || {
-        let store = app.state::<HueRuntimeStateStore>();
-        let state = acquire_hue_runtime(&store.runtime).state.clone();
-        state == HueRuntimeState::Starting && chosen_is(app, area_id)
-    };
-    hue_driver_for(app).stream_area_id().as_deref() == Some(area_id) || is_starting()
+    hue_driver_for(app).stream_area_id().as_deref() == Some(area_id)
+        || app.state::<HueRuntimeStateStore>().is_opening(area_id)
 }
 
 fn chosen_is<R: Runtime>(app: &AppHandle<R>, area_id: &str) -> bool {
@@ -204,16 +226,17 @@ fn came_to_nothing(answers: Vec<Answer>) -> (Came, Option<String>) {
 
 /// The bridge could not be read after a write. A clear no needs no second word.
 fn unread_after(answers: Vec<Answer>, why: Unread) -> Report {
-    let was_refused = answers
-        .iter()
-        .all(|answer| matches!(answer, Answer::Refused(_) | Answer::Full | Answer::Auth));
-    if was_refused {
+    if answers.iter().all(Answer::is_a_no) {
         let (came, details) = came_to_nothing(answers);
         return Report::new(came, None).saying(details);
     }
-    match why {
+    let report = match why {
         Unread::Auth => Report::new(Came::Auth, None),
         Unread::Silent(reason) => Report::new(Came::Unknown, None).saying(reason),
+    };
+    Report {
+        is_open: true,
+        ..report
     }
 }
 
@@ -238,6 +261,30 @@ impl<R: Runtime> Work<'_, R> {
         kept
     }
 
+    /// The list before a change.
+    async fn list(&self) -> Result<Vec<Value>, Report> {
+        let areas = self.bridge.areas().await.map_err(Report::unread)?;
+        self.settle(&areas).await;
+        Ok(areas)
+    }
+
+    /// What became of a delete nobody saw the end of, by a list read since.
+    async fn settle(&self, areas: &[Value]) {
+        let Some(unseen) = self.changes().unseen().take() else {
+            return;
+        };
+        if unseen.bridge != paired_bridge(self.app) {
+            return;
+        }
+        if Area::find(areas, &unseen.area_id).is_some() {
+            self.keep_chosen(&unseen.area_id, unseen.was_chosen).await;
+        } else {
+            let _ = self
+                .keep(move |state| drop_area(state, &unseen.area_id))
+                .await;
+        }
+    }
+
     // -----------------------------------------------------------------------
     // Create
     // -----------------------------------------------------------------------
@@ -249,9 +296,9 @@ impl<R: Runtime> Work<'_, R> {
         };
         let changes = self.changes();
         let _turn = changes.turn.lock().await;
-        let before = match self.bridge.areas().await {
+        let before = match self.list().await {
             Ok(areas) => areas,
-            Err(why) => return Report::unread(why),
+            Err(report) => return report,
         };
         if ids_of(&before).iter().any(|id| !seen.contains(id)) {
             return Report::new(Came::ListChanged, Some(before));
@@ -291,16 +338,24 @@ impl<R: Runtime> Work<'_, R> {
                 like_it.next()
             });
         let Some(made) = made else {
+            let is_open = matches!(answer, Answer::Silent(_));
             let (came, details) = came_to_nothing(vec![answer]);
-            return Report::new(came, Some(after)).saying(details);
+            return Report {
+                is_open,
+                ..Report::new(came, Some(after)).saying(details)
+            };
         };
-        let not_saved = wanted.missing_in(&made, &[Name, Lights, Places]);
+        info!("[hue-areas] made {}", made.id);
+        Self::report_made(wanted, made, after)
+    }
+
+    fn report_made(wanted: &Wanted, made: Area, after: Vec<Value>) -> Report {
+        let not_saved = wanted.missing_in(&made, &[Name, Lights, Places, Relay]);
         let came = if not_saved.is_empty() {
             Came::Done
         } else {
             Came::InPart
         };
-        info!("[hue-areas] made {} ({came:?})", made.id);
         Report {
             not_saved,
             ..Report::new(came, Some(after)).with(made)
@@ -333,13 +388,21 @@ impl<R: Runtime> Work<'_, R> {
         };
         let report = self.write_edit(&area, &wanted, areas).await;
         if let (true, Some(after)) = (report.has_landed(), report.area.clone()) {
-            changes.remember(
-                self.app,
-                Undoing::Edit {
-                    before: area,
-                    after: *after,
-                },
-            );
+            let (name, lights) = wanted.traces_in(&area, &after);
+            let mut back = area;
+            if name.is_foreign {
+                back.name = after.name.clone();
+            }
+            // The list goes whole: there is no taking ours back beside theirs.
+            if lights.is_foreign {
+                back.lights = after.lights.clone();
+            }
+            if name.is_ours || (lights.is_ours && !lights.is_foreign) {
+                let after = *after;
+                changes.remember(self.app, Undoing::Edit { back, after });
+            } else {
+                changes.last().take();
+            }
         }
         report
     }
@@ -351,7 +414,7 @@ impl<R: Runtime> Work<'_, R> {
         revision: &str,
         asks: bool,
     ) -> Result<(Vec<Value>, Area), Report> {
-        let areas = self.bridge.areas().await.map_err(Report::unread)?;
+        let areas = self.list().await?;
         let Some(area) = Area::find(&areas, area_id) else {
             let id = area_id.to_string();
             let _ = self.keep(move |state| drop_area(state, &id)).await;
@@ -375,7 +438,11 @@ impl<R: Runtime> Work<'_, R> {
         if asked.is_empty() {
             return Report::new(Came::NothingToDo, Some(areas)).with(area.clone());
         }
+        let store = self.app.state::<HueRuntimeStateStore>();
+        let mut starts_wait = None;
         if asked.contains(&Lights) {
+            // Over both writes, so that no start takes the area between them.
+            starts_wait = Some(store.hold_starts_off().await);
             if is_ours(self.app, &area.id) {
                 return Report::new(Came::LightsWhileLit, Some(areas)).with(area.clone());
             }
@@ -396,6 +463,7 @@ impl<R: Runtime> Work<'_, R> {
                     .await,
             );
         }
+        drop(starts_wait);
         let after = match self.bridge.areas().await {
             Ok(areas) => areas,
             Err(why) => return unread_after(answers, why),
@@ -408,12 +476,9 @@ impl<R: Runtime> Work<'_, R> {
             (Came::Done, None)
         } else {
             let (came, details) = came_to_nothing(answers);
-            // An added light that did not come has no place to compare, so `Lights`
-            // missing is enough for nothing of the second write to be there.
-            let is_all = asked.iter().all(|part| {
-                not_saved.contains(part) || (*part == Places && not_saved.contains(&Lights))
-            });
-            (if is_all { came } else { Came::InPart }, details)
+            let (name, lights) = wanted.traces_in(area, &now);
+            let is_nothing = !name.is_ours && !lights.is_ours;
+            (if is_nothing { came } else { Came::InPart }, details)
         };
         info!("[hue-areas] saved {} ({came:?}, {asked:?})", area.id);
         Report {
@@ -431,29 +496,48 @@ impl<R: Runtime> Work<'_, R> {
         let _turn = changes.turn.lock().await;
         let (report, deleted) = self.remove(area_id, revision, true).await;
         if let Some((copy, was_chosen)) = deleted {
-            changes.remember(self.app, Undoing::Delete { copy, was_chosen });
+            let tried_beside = None;
+            changes.remember(
+                self.app,
+                Undoing::Delete {
+                    copy,
+                    was_chosen,
+                    tried_beside,
+                },
+            );
         }
         report
     }
 
-    /// The area as it was, once it is gone, and whether it was the chosen one.
+    /// The area as it was, once it is gone or may be, and whether it was the chosen one.
     async fn remove(
         &self,
         area_id: &str,
         revision: &str,
         asks: bool,
     ) -> (Report, Option<(Area, bool)>) {
-        let area = match self.read_for_change(area_id, revision, asks).await {
+        let mut copy = match self.read_for_change(area_id, revision, asks).await {
             Ok((_, area)) => area,
             Err(report) => return (report, None),
         };
-        let copy = if is_ours(self.app, area_id) {
-            match self.let_go_of(area_id, revision).await {
+        let store = self.app.state::<HueRuntimeStateStore>();
+        let mut has_let_go = false;
+        let starts_wait = loop {
+            let starts_wait = store.hold_starts_off().await;
+            if !is_ours(self.app, area_id) {
+                break starts_wait;
+            }
+            // The release waits for the lighting's turn, which a start may hold.
+            drop(starts_wait);
+            if has_let_go {
+                let why = "Hue was started again meanwhile.".to_string();
+                return (Report::new(Came::StillLit, None).saying(why), None);
+            }
+            copy = match self.let_go_of(area_id, revision).await {
                 Ok(copy) => copy,
                 Err(report) => return (report, None),
-            }
-        } else {
-            area
+            };
+            has_let_go = true;
         };
         let was_chosen = chosen_is(self.app, area_id);
         if was_chosen {
@@ -463,14 +547,21 @@ impl<R: Runtime> Work<'_, R> {
             let _ = self.keep(move |state| unchoose(state, &id)).await;
         }
         let answer = self.bridge.delete_area(area_id).await;
+        drop(starts_wait);
         let after = match self.bridge.areas().await {
             Ok(areas) => areas,
             Err(why) => {
                 let report = unread_after(vec![answer], why);
-                if report.came != Came::Unknown {
+                if !report.is_open {
                     self.keep_chosen(area_id, was_chosen).await;
+                    return (report, None);
                 }
-                return (report, None);
+                *self.changes().unseen() = Some(Unseen {
+                    bridge: paired_bridge(self.app),
+                    area_id: area_id.to_string(),
+                    was_chosen,
+                });
+                return (report, Some((copy, was_chosen)));
             }
         };
         if let Some(still) = Area::find(&after, area_id) {
@@ -508,18 +599,18 @@ impl<R: Runtime> Work<'_, R> {
                     "The stream did not confirm its end.".into(),
                 ));
             }
-            Ok(_) if is_ours(self.app, area_id) => {
-                return Err(still_lit(None, "Hue was started again meanwhile.".into()));
-            }
             Ok(_) => {}
             Err(error) => return Err(still_lit(None, error)),
         }
-        let (areas, area) = self.read_for_change(area_id, revision, false).await?;
-        if area.is_streamed {
-            let why = "The bridge still reports a stream.".into();
-            return Err(still_lit(Some(areas), why).with(area));
+        match self.read_for_change(area_id, revision, false).await {
+            Ok((_, area)) => Ok(area),
+            // Ours, a moment ago: the bridge did not hear the stop, or not yet.
+            Err(report) if report.came == Came::InUse => Err(Report {
+                came: Came::StillLit,
+                ..report.saying("The bridge still reports a stream.".to_string())
+            }),
+            Err(report) => Err(report),
         }
-        Ok(area)
     }
 
     // -----------------------------------------------------------------------
@@ -535,8 +626,22 @@ impl<R: Runtime> Work<'_, R> {
         };
         let report = match step.undoing {
             Undoing::Create { made } => self.remove(&made.id, &made.revision(), false).await.0,
-            Undoing::Edit { before, after } => self.put_back(&before, &after).await,
-            Undoing::Delete { copy, was_chosen } => self.make_again(copy, was_chosen).await,
+            Undoing::Edit { back, after } => self.put_back(&back, &after).await,
+            Undoing::Delete {
+                copy,
+                was_chosen,
+                mut tried_beside,
+            } => {
+                let report = self.make_again(&copy, was_chosen, &mut tried_beside).await;
+                if let Some(step) = changes.last().as_mut() {
+                    step.undoing = Undoing::Delete {
+                        copy,
+                        was_chosen,
+                        tried_beside,
+                    };
+                }
+                report
+            }
         };
         let is_over = report.has_landed()
             || matches!(
@@ -549,32 +654,57 @@ impl<R: Runtime> Work<'_, R> {
         report
     }
 
-    async fn put_back(&self, before: &Area, after: &Area) -> Report {
+    async fn put_back(&self, back: &Area, after: &Area) -> Report {
         let found = self
             .read_for_change(&after.id, &after.revision(), false)
             .await;
         match found {
             Ok((areas, now)) => {
-                let wanted = Wanted::back_to(before, &now);
+                let wanted = Wanted::back_to(back, &now);
                 self.write_edit(&now, &wanted, areas).await
             }
             Err(report) => report,
         }
     }
 
-    async fn make_again(&self, copy: Area, was_chosen: bool) -> Report {
-        let before = match self.bridge.areas().await {
+    async fn make_again(
+        &self,
+        copy: &Area,
+        was_chosen: bool,
+        tried_beside: &mut Option<Vec<String>>,
+    ) -> Report {
+        let before = match self.list().await {
             Ok(areas) => areas,
-            Err(why) => return Report::unread(why),
+            Err(report) => return report,
         };
-        let wanted = Wanted::like(&copy);
-        let mut report = self.make(&wanted, &before).await;
+        // The delete never came through, and `list` has chosen it again.
+        if let Some(area) = Area::find(&before, &copy.id) {
+            return Report::new(Came::Done, Some(before)).with(area);
+        }
+        let wanted = Wanted::like(copy);
+        // An earlier try whose end nobody saw may have made it.
+        let made_before = tried_beside.as_ref().and_then(|known| {
+            let mut areas = before.iter().map(Area::read);
+            areas.find(|area| {
+                !known.contains(&area.id) && wanted.missing_in(area, &[Name, Lights]).is_empty()
+            })
+        });
+        let mut report = match made_before {
+            Some(made) => Self::report_made(&wanted, made, before),
+            None => {
+                let report = self.make(&wanted, &before).await;
+                if report.is_open {
+                    tried_beside.get_or_insert_with(|| ids_of(&before));
+                }
+                report
+            }
+        };
         let Some(made) = report.area.clone() else {
             return report;
         };
         let (old, new) = (copy.id.clone(), made.id.clone());
         if copy.lights.iter().any(|light| light.balance().is_some()) {
-            self.give_balance_back(&copy, &made, &wanted, &mut report)
+            self.give_balance_back(copy, &made, &wanted, &mut report)
                 .await;
         }
         let ids = (old.clone(), new.clone());
@@ -623,7 +753,7 @@ impl<R: Runtime> Work<'_, R> {
             report.came = Came::InPart;
             return;
         };
-        let missing = wanted.missing_in(&now, &[Name, Lights, Places, Balance]);
+        let missing = wanted.missing_in(&now, &[Name, Lights, Places, Balance, Relay]);
         if missing.contains(&Balance) {
             report.details = came_to_nothing(vec![answer]).1;
         }

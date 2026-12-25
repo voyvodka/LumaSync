@@ -11,7 +11,7 @@ use super::super::sender::{light_key, parse_channel_position};
 use super::super::transport::{
     async_client_for_key, clip_errors, clip_url, read_body, send_clip, send_error_text, ClipFailure,
 };
-use super::assumptions::FULL_STATUS;
+use super::assumptions::{FULL_STATUS, RELAY_BY_ITSELF, RELAY_LAMP, RELAY_MODE};
 use super::wire::{HueAreaChannelPlace, HueAreaPoint};
 
 /// Why a list could not be read.
@@ -37,6 +37,12 @@ pub(super) enum Answer {
     Auth,
     /// None came: the write may have been done all the same.
     Silent(String),
+}
+
+impl Answer {
+    pub(super) fn is_a_no(&self) -> bool {
+        matches!(self, Self::Refused(_) | Self::Full | Self::Auth)
+    }
 }
 
 pub(super) struct Bridge {
@@ -181,8 +187,9 @@ pub(super) struct Area {
     /// Somebody streams to it, this app or another.
     pub is_streamed: bool,
     pub channels: Vec<HueAreaChannelPlace>,
-    /// The lamp that passes the stream on, where it was chosen by hand.
+    /// The lamp that passes the stream on, where it was chosen by hand, and its id.
     pub chosen_relay: Option<Value>,
+    pub relay_lamp: Option<String>,
 }
 
 fn text(item: &Value, path: &str) -> String {
@@ -225,7 +232,8 @@ impl Area {
                 position_z,
             })
         };
-        let relay = item.get("stream_proxy");
+        let is_chosen = !matches!(text(item, RELAY_MODE).as_str(), "" | RELAY_BY_ITSELF);
+        let relay = item.get("stream_proxy").filter(|_| is_chosen);
         Self {
             id: text(item, "/id"),
             name: text(item, "/metadata/name"),
@@ -242,9 +250,8 @@ impl Area {
                 .iter()
                 .filter_map(channel)
                 .collect(),
-            chosen_relay: relay
-                .filter(|relay| relay.get("mode").and_then(Value::as_str) == Some("manual"))
-                .cloned(),
+            relay_lamp: relay.map(|_| text(item, RELAY_LAMP)),
+            chosen_relay: relay.cloned(),
         }
     }
 

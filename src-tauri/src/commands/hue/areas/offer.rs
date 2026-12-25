@@ -5,7 +5,9 @@ use std::collections::HashMap;
 use serde_json::Value;
 
 use super::super::hue_config::{placed_points, RoomPlacementView};
-use super::assumptions::{KEPT_WITHIN, NAME_MAX_CHARS, SEGMENTS_OF_A_PLAIN_LIGHT, TICKED_AT_FIRST};
+use super::assumptions::{
+    KEPT_WITHIN, NAME_MAX_CHARS, SEGMENTS, SEGMENTS_OF_A_PLAIN_LIGHT, TICKED_AT_FIRST,
+};
 use super::clip::{Area, Bridge, Unread};
 use super::place::{guesses, middle_of, says, spot_of, with_middle_at, Unplaced};
 use super::wire::{HueAreaLight, HueAreaPlaceFrom, HueAreaPoint};
@@ -72,7 +74,7 @@ fn candidates(household: &Household, area: Option<&Area>) -> Vec<Candidate> {
         let light = light_id.and_then(|id| lights.get(id)).copied();
         let of_either = |path: &str| text(light, path).or_else(|| text(device, path));
         let room = owner.and_then(|id| room_of.get(id)).copied();
-        let segments = service.pointer("/segments/max_segments");
+        let segments = service.pointer(SEGMENTS);
         let segments = segments.and_then(Value::as_u64).unwrap_or(1);
         Some(Candidate {
             is_long: segments > SEGMENTS_OF_A_PLAIN_LIGHT,

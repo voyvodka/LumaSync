@@ -914,8 +914,12 @@ commands yet: a grant comes with the page that first calls one.
   bridge can answer a write "partly done" (207), or not at all and have done it, so an answer is only ever
   the reason given for a change that is not there. A creation is found by the id in the answer or, without
   one, as the new area of that name with those lights. It is made only if the list holds none that the page
-  had not seen (`seenAreaIds`), so an area made on the phone meanwhile is shown and gets no twin. When the
-  second read fails the answer is `HUE_AREA_OUTCOME_UNKNOWN`: the next try reads first, so it can be made.
+  had not seen (`seenAreaIds`), so an area made on the phone meanwhile is shown and gets no twin.
+- **When the second read fails nobody knows what was done** (`HUE_AREA_OUTCOME_UNKNOWN`), and the next change
+  settles it by the list it reads first (`Work::list`). A creation then shows as an area not seen before. A
+  delete keeps its copy and offers the undo at once, the copy being all there is of the area: found gone, it is
+  made again; found there, it is chosen again, and none is made. An undone delete whose own end nobody saw
+  looks on the next try for an area like the copy that was not there before the first, and takes that one over.
 - **Only what differs is sent.** A name goes alone. The bridge takes no less than the whole list of lights,
   so a moved one sends every entry as it was read, its brightness share included, with new points in its own.
   The name and the lights are two writes: one that is refused then says nothing about the other.
@@ -936,19 +940,29 @@ commands yet: a grant comes with the page that first calls one.
 - **One that another app streams to is left alone** (`HUE_AREA_IN_USE`). One this app lights takes a name and
   places without a pause. Lights that come or go need one, and it is not built: the whole save is refused
   before anything is sent (`HUE_AREA_LIGHTS_WHILE_LIT`).
+- **An area is ours from a start's first step.** The start takes seconds before the bridge says anything of it, so
+  it names its area before it reads readiness (`open_area`), and the session keeps the name (`session_area`),
+  never the last stream's. A write that takes lights out, or the area away, holds starts off while it is sent
+  (`hold_starts_off`) and looks inside that whether one is at work; a start that comes meanwhile waits, and reads
+  the area as it then is. The release of a lit area is not under that hold: it waits for the lighting's turn,
+  which the waiting start may have.
 - **A lit area is let go of before it is deleted.** `release_hue_with` takes Hue out of the running mode, as the
   Devices card's Stop does; a strip goes on and a mode on Hue alone ends. If the stream does not confirm its
-  end, the area stays (`HUE_AREA_STILL_LIT`). The choice of the area is dropped before the delete, so that no
-  start finds it on its way out, and comes back if the bridge keeps it. No other area is chosen in its place.
+  end, or the bridge still reports a stream right after it, the area stays (`HUE_AREA_STILL_LIT`). A delete
+  pressed again while the bridge still does reads as another app's: nothing of ours is left to tell them apart
+  by. The choice of the area is dropped before the delete, so that no start finds it on its way out, and comes
+  back if the bridge keeps it. No other area is chosen in its place.
 - **A list that comes with an error is not read.** An area it lacks would count as deleted, and the choice of it
   would go.
-- **One step can be undone**, until the next change, another bridge or the app's end (`HueAreaChanges`, in memory). An undo
-  goes by the same rules: an area changed since is left as it is. A deleted area is made again from the copy
-  read just before, with its type, a relay chosen by hand, and the brightness shares in a write of their own,
-  since a creation takes none. **It has a new id**, so everything kept under the old one moves to it in one
-  save (`move_area`): places, zones and lights set aside, in the open room and in every room kept beside it,
-  the bridge's positions as last known, the leave to change it, and the choice if nothing was chosen since.
-  Hue stays off until it is turned on.
+- **One step can be undone**, until the next change, another bridge or the app's end (`HueAreaChanges`, in
+  memory). An undo goes by the same rules: an area changed since is left as it is, and what somebody else
+  changed while we saved is no part of it (`traces_in`). Theirs among the lights takes all of the lights out of
+  the undo, the list being written whole. A deleted area is made again from the copy read just before, with its
+  type, a relay chosen by hand, and the brightness shares in a write of their own, since a creation takes none;
+  a relay or a share that did not come back is named in `notSaved`. **It has a new id**, so everything kept
+  under the old one moves to it in one save (`move_area`): places, zones and lights set aside, in the open room
+  and in every room kept beside it, the bridge's positions as last known, the leave to change it, and the choice
+  if nothing was chosen since. Hue stays off until it is turned on.
 - **What nobody has watched a bridge do is in one file.** `areas/assumptions.rs` lists it, each documented and
   none measured, and the scripted bridge (`test_bridge/areas.rs`) plays that same bridge. When one turns out
   otherwise, those two change together.

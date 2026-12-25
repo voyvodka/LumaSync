@@ -48,6 +48,7 @@ pub enum HueAreaPart {
     Lights,
     Places,
     Balance,
+    Relay,
 }
 
 /// `HUE_AREA_UNDO_OF`.

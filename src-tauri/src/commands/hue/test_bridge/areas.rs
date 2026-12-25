@@ -206,6 +206,13 @@ impl AreaBridge {
         self.state.lock().unwrap().deaf_after_write = true;
     }
 
+    /// It answers again.
+    pub(crate) fn hears_again(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.deaf_after_write = false;
+        state.is_deaf = false;
+    }
+
     pub(crate) fn is_troubled(&self, is_troubled: bool) {
         self.state.lock().unwrap().is_troubled = is_troubled;
     }

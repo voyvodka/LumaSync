@@ -15,6 +15,23 @@ pub(super) struct Wanted {
     pub kind: String,
     pub lights: Vec<Held>,
     pub chosen_relay: Option<Value>,
+    pub relay_lamp: Option<String>,
+}
+
+/// What the bridge has of a change, held against what it had before.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Trace {
+    /// Some of it is as it was asked for.
+    pub is_ours: bool,
+    /// Some of it is neither that nor as before: somebody else was at it.
+    pub is_foreign: bool,
+}
+
+impl Trace {
+    fn mark(&mut self, is_as_before: bool, is_as_asked: bool) {
+        self.is_ours |= is_as_asked && !is_as_before;
+        self.is_foreign |= !is_as_asked && !is_as_before;
+    }
 }
 
 fn checked_name(name: &str) -> Result<String, String> {
@@ -69,6 +86,7 @@ impl Wanted {
             kind: NEW_AREA_KIND.to_string(),
             lights,
             chosen_relay: None,
+            relay_lamp: None,
         })
     }
 
@@ -78,6 +96,7 @@ impl Wanted {
             kind: area.kind.clone(),
             lights: area.lights.clone(),
             chosen_relay: area.chosen_relay.clone(),
+            relay_lamp: area.relay_lamp.clone(),
         }
     }
 
@@ -136,14 +155,10 @@ impl Wanted {
                         .iter()
                         .all(|light| now.light(&light.service_id).is_some())
             }
-            HueAreaPart::Places => self.of_both(now, |ours, theirs| {
-                ours.points.len() == theirs.points.len()
-                    && ours
-                        .points
-                        .iter()
-                        .zip(&theirs.points)
-                        .all(|(a, b)| is_kept(a, b))
-            }),
+            HueAreaPart::Places => {
+                self.of_both(now, |ours, theirs| are_kept(&ours.points, &theirs.points))
+            }
+            HueAreaPart::Relay => self.relay_lamp.is_none() || now.relay_lamp == self.relay_lamp,
             HueAreaPart::Balance => self.of_both(now, |ours, theirs| {
                 let [ours, theirs] = [ours, theirs].map(|light| light.balance().unwrap_or(1.0));
                 (ours - theirs).abs() <= KEPT_WITHIN
@@ -154,6 +169,24 @@ impl Wanted {
             .filter(|part| !is_there(part))
             .copied()
             .collect()
+    }
+
+    /// What `now` has of this change to `before`: of the name, and of the lights with
+    /// their places.
+    pub(super) fn traces_in(&self, before: &Area, now: &Area) -> (Trace, Trace) {
+        let mut name = Trace::default();
+        name.mark(now.name == before.name, now.name == self.name);
+        let mut lights = Trace::default();
+        for light in before.lights.iter().chain(&self.lights).chain(&now.lights) {
+            let id = &light.service_id;
+            let asked = self.lights.iter().find(|light| light.service_id == *id);
+            let there = now.light(id);
+            lights.mark(
+                stands_alike(there, before.light(id)),
+                stands_alike(there, asked),
+            );
+        }
+        (name, lights)
     }
 
     /// The lights that stand in both; one that is missing is `Lights`' to report.
@@ -189,6 +222,18 @@ impl Wanted {
             body["stream_proxy"] = relay.clone();
         }
         body
+    }
+}
+
+fn are_kept(a: &[HueAreaPoint], b: &[HueAreaPoint]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| is_kept(a, b))
+}
+
+/// In neither, or in both at the same place.
+fn stands_alike(a: Option<&Held>, b: Option<&Held>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => are_kept(&a.points, &b.points),
+        (a, b) => a.is_none() && b.is_none(),
     }
 }
 

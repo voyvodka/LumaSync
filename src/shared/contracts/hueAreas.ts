@@ -172,6 +172,8 @@ export const HUE_AREA_PART = {
   PLACES: "places",
   /** Each light's share of the brightness, which only an undone delete writes. */
   BALANCE: "balance",
+  /** The lamp chosen by hand to pass the stream on. Only an undone delete writes it. */
+  RELAY: "relay",
 } as const;
 
 export type HueAreaPart = (typeof HUE_AREA_PART)[keyof typeof HUE_AREA_PART];
@@ -184,7 +186,8 @@ export const HUE_AREA_UNDO_OF = {
 
 export type HueAreaUndoOf = (typeof HUE_AREA_UNDO_OF)[keyof typeof HUE_AREA_UNDO_OF];
 
-/** The one change that can be taken back, until the next one or until the app closes. */
+/** The one change that can be taken back, until the next one or until the app closes. An edit goes back
+ *  without what somebody else changed on the bridge while it was saved. */
 export interface HueAreaUndo {
   id: number;
   of: HueAreaUndoOf;
@@ -271,12 +274,15 @@ export const DELETE_HUE_AREA_STATUS = {
   ASK_FIRST: "HUE_AREA_ASK_FIRST",
   CHANGED_ELSEWHERE: "HUE_AREA_CHANGED_ELSEWHERE",
   IN_USE: "HUE_AREA_IN_USE",
-  /** Hue would not leave the running mode, or its stream did not end. The area stands. */
+  /** Hue would not leave the running mode, its stream did not end, or the bridge still reports one after
+   *  our stop. The area stands. */
   STILL_LIT: "HUE_AREA_STILL_LIT",
   /** It was gone already. If it was the chosen one, none is chosen now. */
   GONE: "HUE_AREA_GONE",
   REFUSED: "HUE_AREA_REFUSED",
   NOT_REACHED: "HUE_AREA_NOT_REACHED",
+  /** Sent, and the bridge could not be read afterwards. `undo` is on offer: it makes the area again, or,
+   *  where the bridge still has it, chooses it again if it was the chosen one. */
   UNKNOWN: "HUE_AREA_OUTCOME_UNKNOWN",
 } as const;
 
