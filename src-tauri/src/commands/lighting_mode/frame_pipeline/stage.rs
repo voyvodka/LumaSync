@@ -1,6 +1,7 @@
 //! One light's share of the pipeline, whatever the light is: a strip round the screen, the channels of
-//! a Hue area, a bulb, a wall of panels. What it reads of the picture tells them apart, and nothing
-//! after that does.
+//! a Hue area, a bulb, a wall of panels. In here only what it reads of the picture tells them apart. The
+//! pipeline knows Hue's by its place, the last: it corrects that one itself, holds it to an effect's floor
+//! and smooths it under an effect.
 
 use std::time::Duration;
 

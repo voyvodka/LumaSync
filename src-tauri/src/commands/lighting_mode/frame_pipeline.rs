@@ -270,7 +270,7 @@ impl AmbilightFramePipeline {
             return;
         }
         // The setting is read after capture, so a toggle reaches the strip at
-        // the next `sample_strip`. Switching off clears the insets here, which
+        // the next `sample`. Switching off clears the insets here, which
         // lets the lights at points and the scene stage drop the crop one frame before the strip.
         self.border_cache
             .set_enabled(settings.black_border_detection);
