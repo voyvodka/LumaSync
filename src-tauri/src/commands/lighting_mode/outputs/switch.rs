@@ -273,11 +273,13 @@ pub(super) fn lights_one_that_is_off<R: Runtime>(app: &AppHandle<R>) -> Result<b
 }
 
 /// Something else than a transaction switched the last strip off: a light that was forgotten, say. The
-/// session's `usb` goes with it.
-pub(crate) fn follow_saved_strips<R: Runtime>(app: &AppHandle<R>) {
+/// session's `usb` goes with it, and with no light left the lights are saved as off.
+pub(crate) async fn follow_saved_strips<R: Runtime>(app: &AppHandle<R>) {
     let Some(state) = app.try_state::<LightingRuntimeState>() else {
         return;
     };
+    // Every mode is saved inside a turn, so none that comes up meanwhile is written over.
+    let _turn = state.take_turn().await;
     if shell_state::persisted(app).is_none_or(|saved| !saved.strips_on().is_empty()) {
         return;
     }
@@ -294,6 +296,17 @@ pub(crate) fn follow_saved_strips<R: Runtime>(app: &AppHandle<R>) {
     state
         .snapshot
         .publish(app, |snapshot| snapshot.select(&intent));
+    if !intent.has_no_light() {
+        return;
+    }
+    state
+        .outputs
+        .cancel_boot_sink_wait("the last light was forgotten");
+    // A mode that is still to run has a turn of its own to answer.
+    let nothing_to_run = intent.kind == LightingModeKind::Off;
+    if nothing_to_run && !state.outputs.ends_with_its_return() && !state.is_closing() {
+        persist_lights_out(app);
+    }
 }
 
 /// A window saved the strips, one that came on among them: a mode that runs without `usb` takes it. The

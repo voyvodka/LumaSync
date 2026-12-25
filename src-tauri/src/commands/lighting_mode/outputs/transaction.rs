@@ -1417,8 +1417,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     /// that is let go of with its area or its bridge was not switched off.
     fn save_lights_out(&self, intent: &LightingIntent) {
         let outputs = &self.state.outputs;
-        let off_for_an_app = outputs.holds_app_light() && intent.kind == LightingModeKind::Off;
-        let ends_later = off_for_an_app || locked(&outputs.away).is_some();
+        let ends_later = outputs.ends_with_its_return();
         let refused = matches!(self.kind, TxKind::Choice(_))
             && intent.persist_mode
             && !self.outcome.mode_ended;

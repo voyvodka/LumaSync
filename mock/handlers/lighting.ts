@@ -70,6 +70,18 @@ let sceneLevel: number | null = null;
  *  turned on again is. */
 let restsAt: { kind: LightingModeConfig["kind"]; level: number } | null = null;
 
+/** Selects again what the session went on without and the user has on. */
+function bringMissing(): void {
+  const on = savedTargets(true);
+  selection = OUTPUT_TARGETS.filter((target) => selection?.includes(target) || (missing.includes(target) && on.includes(target)));
+  missing = missing.filter((target) => !selection?.includes(target));
+}
+
+function saveLightsOut(): void {
+  const saved = (getWorld().shellState as ShellState).lightingMode;
+  if (saved) patchShellStateAsRust({ lightingMode: { ...saved, kind: "off" } });
+}
+
 function miss(target: HueRuntimeTarget): void {
   if (!missing.includes(target)) missing = OUTPUT_TARGETS.filter((each) => each === target || missing.includes(each));
 }
@@ -404,6 +416,7 @@ export function turnStripsOff(): void {
   writeShellStateKey("lastOutputTargets", savedTargets(true).filter((target) => target !== "usb"));
   selection = (selection ?? []).filter((target) => target !== "usb");
   missing = missing.filter((target) => target !== "usb");
+  if (selection.length === 0 && getWorld().lighting.mode.kind === "off") saveLightsOut();
   publish();
 }
 
@@ -486,6 +499,7 @@ export const lightingRuntimeHandlers = {
         writeShellStateKey("lastOutputTargets", OUTPUT_TARGETS.filter((t) => saved.includes(t) || added.includes(t)));
       }
     }
+    if (choice && request.mode && request.mode.kind !== "off" && (selection ?? savedTargets()).length === 0) bringMissing();
     if (choice && (request.mode || request.targets || lights)) {
       heldOut = null;
       usbHeldOut = null;
@@ -532,8 +546,7 @@ export const lightingRuntimeHandlers = {
           }
           const rests = users?.kind ?? kind;
           if (rests !== "off") restsAt = sceneLevel === null ? null : { kind: rests, level: sceneLevel };
-          const saved = (getWorld().shellState as ShellState).lightingMode;
-          if (saved) patchShellStateAsRust({ lightingMode: { ...saved, kind: "off" } });
+          saveLightsOut();
         }
         return reply(request.mode ? "OUTPUTS_NO_LIGHTS" : "OUTPUTS_APPLIED", outcome, null, answers);
       }

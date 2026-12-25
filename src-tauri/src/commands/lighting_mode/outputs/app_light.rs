@@ -551,12 +551,12 @@ fn no_output_for<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKind) -> Opti
         return None;
     }
     let intent = app.state::<LightingRuntimeState>().outputs.intent();
+    let persisted = shell_state::persisted(app);
     if intent.has_no_light() {
-        return Some(NoOutput::NoneOn);
+        return Some(no_light_for(app, &intent, persisted.as_ref()));
     }
     let targets = intent.targets;
     let on_strip = targets.contains(&OutputTarget::Usb) && usb_available(app);
-    let persisted = shell_state::persisted(app);
     if on_strip {
         let laid_out = persisted.and_then(|saved| saved.led_calibration());
         return laid_out.is_none().then_some(NoOutput::NoLayout);
@@ -573,6 +573,29 @@ fn no_output_for<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKind) -> Opti
         (true, true) => NoOutput::Hue(HueLeftOutReason::Unreachable),
         (true, false) => NoOutput::Hue(HueLeftOutReason::Config),
     })
+}
+
+/// Why no light is on, in what the windows say of the lights: one the session went on without is named while
+/// something keeps it, and a Hue that could light again has its switch off there.
+fn no_light_for<R: Runtime>(
+    app: &AppHandle<R>,
+    intent: &LightingIntent,
+    saved: Option<&PersistedShellState>,
+) -> NoOutput {
+    let went_without = intent.went_without(saved);
+    if went_without.contains(&OutputTarget::Usb) {
+        return NoOutput::NoStrip;
+    }
+    if !went_without.contains(&OutputTarget::Hue) {
+        return NoOutput::NoneOn;
+    }
+    if !saved.is_some_and(hue_is_paired) {
+        return NoOutput::Hue(HueLeftOutReason::Config);
+    }
+    if hue_known_unreachable(app) {
+        return NoOutput::Hue(HueLeftOutReason::Unreachable);
+    }
+    NoOutput::NoneOn
 }
 
 /// Starts `play` over what runs, inside the turn at the lights. What ran before is back where it does not

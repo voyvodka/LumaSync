@@ -395,7 +395,7 @@ async fn forget_with<R: Runtime>(app: &AppHandle<R>, id: String) -> CommandStatu
         }
         return not_saved(error);
     }
-    follow_saved_strips(app);
+    follow_saved_strips(app).await;
     info!("[lights] {forgotten} forgotten");
     forget_status("LIGHT_FORGOTTEN", "The light was forgotten.", None)
 }

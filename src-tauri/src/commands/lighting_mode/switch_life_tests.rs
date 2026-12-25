@@ -37,6 +37,7 @@ use crate::commands::local_reconnect::LocalReconnect;
 use crate::commands::preview::feed::refresh;
 use crate::commands::preview::{PreviewSessionState, SceneKind};
 use crate::commands::shell_state::ShellStateStore;
+use crate::lights::commands::forget_light;
 
 const A: &str = "COM-A";
 const B: &str = "COM-B";
@@ -677,6 +678,186 @@ fn an_app_that_opens_with_every_light_off_is_told_so() {
     let why = refused.0.expect("what the list says");
     assert_eq!(why.status.code, "OUTPUTS_NO_LIGHTS");
     assert_eq!(world.facts(), users);
+}
+
+/// The bridge did not answer as the mode started, so it runs on the strip and Hue is only missing. It answers
+/// again since.
+fn hue_left_out() -> World {
+    let world = World::new(on(true, false, true), LightingModeKind::Off, true);
+    world.boot();
+    world.rig.hue.script_starts(&["HUE_BRIDGE_UNREACHABLE"]);
+    let solid = plain(LightingModeKind::Solid);
+    assert_eq!(world.choose(solid), "OUTPUTS_APPLIED_PARTIAL");
+    world.rest();
+    world
+}
+
+/// Every window had its switches off and said so, and the next launch lit Hue by itself.
+#[test]
+fn the_last_light_switched_off_beside_a_hue_that_was_left_out_is_an_off() {
+    let world = hue_left_out();
+    world.press(&[("a", false)]);
+    let ended = world.facts();
+    assert_eq!(ended["runs"], json!("off"));
+    assert_eq!(ended["shown"]["missing"], json!(["hue"]), "still its own");
+    assert_eq!(ended["saved"]["outputs"], json!(["hue"]));
+    assert_eq!(ended["saved"]["mode"], json!("off"));
+    assert!(!world.rig.hue.streaming() && !world.ports.lit(A));
+
+    // The next launch, on what is saved.
+    let saved = world
+        .rig
+        .app
+        .state::<ShellStateStore>()
+        .snapshot()
+        .state
+        .unwrap();
+    drop(world);
+    let next = World::new(on(false, false, true), LightingModeKind::Off, true);
+    next.rig.seed(Value::Object(saved));
+    next.boot();
+    next.rest();
+    assert_eq!(next.rig.running().kind, LightingModeKind::Off);
+    assert!(!next.rig.hue.streaming());
+}
+
+/// It spoke of a strip that is not connected, where the strip is only switched off.
+#[test]
+fn an_app_that_opens_with_only_a_left_out_hue_on_is_told_what_the_windows_say() {
+    let party = || AppLight::Scene("party".to_string());
+    let world = hue_left_out();
+    world.press(&[("a", false)]);
+    world.rest();
+    let users = world.facts();
+    let why = starts(&world.rig, &party()).unwrap_err().0.expect("a word");
+    assert_eq!(why.status.code, "OUTPUTS_NO_LIGHTS");
+    assert_eq!(world.facts(), users);
+
+    // Its area is gone, which is what its row says too.
+    world.rig.seed(json!({ "lastHueAreaId": null }));
+    let why = starts(&world.rig, &party()).unwrap_err().0.expect("a word");
+    assert_eq!(why.status.code, "OUTPUTS_REFUSED");
+    assert_eq!(json!(why.outcome.hue_not_started), json!("config"));
+    assert!(why.outcome.apply_status.is_none());
+}
+
+/// It answered that it had been applied, and everything stayed dark.
+#[test]
+fn a_mode_chosen_with_only_a_left_out_hue_on_asks_hue() {
+    let solid = || plain(LightingModeKind::Solid);
+    let as_if = as_if_they_had_been(on(false, false, true), LightingModeKind::Solid);
+    let world = hue_left_out();
+    world.press(&[("a", false)]);
+    world.rest();
+    world.rig.hue.script_starts(&["HUE_BRIDGE_UNREACHABLE"]);
+    assert_eq!(world.choose(solid()), "OUTPUTS_REFUSED");
+    let told = world.rig.state().snapshot.read().last_outcome.unwrap();
+    assert_eq!(json!(told.outcome.hue_not_started), json!("unreachable"));
+    assert_eq!(world.rig.running().kind, LightingModeKind::Off);
+
+    assert_eq!(world.choose(solid()), "OUTPUTS_APPLIED");
+    world.rest();
+    assert!(world.rig.hue.streaming() && !world.ports.lit(A));
+    assert_eq!(world.rig.running().targets.unwrap(), ["hue"]);
+    let facts = world.facts();
+    for name in ["runs", "on", "shown", "wanted", "a", "b", "hue"] {
+        assert_eq!(facts[name], as_if[name], "{name}");
+    }
+}
+
+/// `usb` stands for the strip still to come on a machine that never had one, and that is no light of the user's.
+#[test]
+fn hue_switched_off_where_there_never_was_a_strip_is_an_off() {
+    let world = World::new(on(false, false, true), LightingModeKind::Off, true);
+    world
+        .rig
+        .seed(json!({ "ledStrips": [], "lastOutputTargets": ["usb", "hue"] }));
+    world.boot();
+    assert_eq!(
+        world.choose(plain(LightingModeKind::Solid)),
+        "OUTPUTS_APPLIED"
+    );
+    world.rest();
+    world.press(&[("hue", false)]);
+    let ended = world.facts();
+    assert_eq!(ended["runs"], json!("off"));
+    assert_eq!(ended["saved"]["mode"], json!("off"));
+    assert_eq!(
+        world.choose(plain(LightingModeKind::Solid)),
+        "OUTPUTS_NO_LIGHTS"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// A strip that is forgotten
+// ---------------------------------------------------------------------------
+
+/// The lights went off with it, and the next launch turned the old mode on by itself on whatever was switched on
+/// since.
+#[test]
+fn the_last_light_forgotten_is_an_off_as_one_switched_off_is() {
+    let world = before(on(true, false, false), While::Mode(LightingModeKind::Solid));
+    let forget = |id: &str| {
+        let id = id.to_string();
+        block_on(forget_light(world.rig.handle(), id)).status.code
+    };
+    assert_eq!(forget("a"), "LIGHT_FORGOTTEN");
+    world.rest();
+    let mode = || world.rig.saved("lightingMode").unwrap()["kind"].clone();
+    assert_eq!(world.rig.running().kind, LightingModeKind::Off);
+    assert_eq!(mode(), json!("off"));
+    assert_eq!(world.rig.saved("lastLitKind"), Some(json!("solid")));
+
+    world.press(&[("b", true)]);
+    world.rest();
+    assert_eq!(world.rig.running().kind, LightingModeKind::Off);
+    assert_eq!(mode(), json!("off"), "what a launch would bring up");
+}
+
+/// One with another light beside it ends nothing, and one that is off switches nothing off.
+#[test]
+fn a_light_forgotten_beside_another_that_is_on_is_no_off() {
+    for (from, forgotten) in [
+        (on(true, true, false), "a"),
+        (on(true, false, true), "a"),
+        (on(false, false, true), "a"),
+        (on(true, false, false), "b"),
+    ] {
+        let world = before(from, While::Mode(LightingModeKind::Solid));
+        block_on(forget_light(world.rig.handle(), forgotten.to_string()));
+        world.rest();
+        let kind = world.rig.saved("lightingMode").unwrap()["kind"].clone();
+        assert_eq!(kind, json!("solid"), "{from:?}, {forgotten} forgotten");
+        assert_eq!(world.rig.running().kind, LightingModeKind::Solid);
+    }
+}
+
+/// A launch that waited for it has nothing left to wait for.
+#[test]
+fn a_strip_forgotten_while_a_launch_waits_for_it_ends_the_launch() {
+    let world = before(on(true, false, false), While::StripsLate);
+    assert!(world.rig.state().outputs.waits_for_a_strip());
+    block_on(forget_light(world.rig.handle(), "a".to_string()));
+    assert!(!world.rig.state().outputs.waits_for_a_strip());
+    world.press(&[("b", true)]);
+    world.plug_in();
+    assert_eq!(world.rig.running().kind, LightingModeKind::Off);
+    let kind = world.rig.saved("lightingMode").unwrap()["kind"].clone();
+    assert_eq!(kind, json!("off"));
+}
+
+/// The user is away, or an app has the lights off: what they had comes back, on a light switched on meanwhile.
+#[test]
+fn the_last_light_forgotten_while_away_leaves_the_mode_to_the_return() {
+    let world = before(on(true, false, false), While::Away);
+    block_on(forget_light(world.rig.handle(), "a".to_string()));
+    world.press(&[("b", true)]);
+    away_changes(&world.rig, false);
+    world.rest();
+    assert_eq!(world.rig.running().kind, LightingModeKind::Solid);
+    assert!(world.ports.lit(B));
+    let kind = world.rig.saved("lightingMode").unwrap()["kind"].clone();
+    assert_eq!(kind, json!("solid"));
 }
 
 // ---------------------------------------------------------------------------

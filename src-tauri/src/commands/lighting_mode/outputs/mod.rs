@@ -338,9 +338,16 @@ impl LightingIntent {
         self.kind == LightingModeKind::Off && self.switch_off
     }
 
-    /// Every light is switched off: none is selected, and none is only missing.
+    /// No light is on, as every window has it: a missing Hue that could light has its switch off there.
     fn has_no_light(&self) -> bool {
-        self.targets.is_empty() && self.missing.is_empty()
+        self.targets.is_empty()
+    }
+
+    /// What the session went on without and the user has on. A missing `usb` can also stand for a strip that
+    /// never was.
+    fn went_without(&self, saved: Option<&PersistedShellState>) -> OutputTargets {
+        let on = saved.and_then(saved_targets).unwrap_or_default();
+        self.missing.intersection(&on).copied().collect()
     }
 
     fn with_usb(&self) -> Self {
@@ -888,7 +895,7 @@ impl OutputsState {
         running_kind: LightingModeKind,
         persisted: Option<&PersistedShellState>,
         save: SaveTargets,
-        saved_now: impl FnOnce() -> Option<PersistedShellState>,
+        saved_now: impl Fn() -> Option<PersistedShellState>,
     ) -> Arrival {
         let mut intent = locked(&self.intent);
         let ticket = self.issue_ticket();
@@ -916,6 +923,12 @@ impl OutputsState {
         let to_save = self.write_intent(&mut intent, request, running_kind, persisted, save);
         if let Some(lights) = request.lights {
             intent.follow_lights(lights, saved_now().as_ref());
+        }
+        if chooses && intent.has_no_light() && intent.kind != LightingModeKind::Off {
+            // Its lights are those the session went on without: they light, or say what keeps them.
+            for target in intent.went_without(saved_now().as_ref()) {
+                intent.bring(target);
+            }
         }
         let carries_on = (request.lights.is_some() && request.mode.is_none())
             .then(|| self.carry_on(&mut intent))
@@ -1174,6 +1187,13 @@ impl OutputsState {
         if intent.mode_ticket <= ticket {
             change(&mut intent);
         }
+    }
+
+    /// What the user had is held for a user who is away, or under an app that has the lights off. Not under a
+    /// light of an app that has just gone out with its last output: nothing comes back after that one.
+    fn ends_with_its_return(&self) -> bool {
+        let off_for_an_app = self.app_light_kind() == Some(LightingModeKind::Off);
+        off_for_an_app || locked(&self.away).is_some()
     }
 
     fn take_boot_retry(&self) -> Option<BootRetry> {

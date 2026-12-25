@@ -521,7 +521,12 @@ What it does to the mode, by what is there:
   (`save_lights_out`), as Off is: with only the switches saved, a strip switched off and on again stayed dark under "The
   lights are off", and the next start lit it by itself. Only the kind is written; a scene keeps its level for when
   it is turned on again. A launch that finds no light on saves nothing, nor does a mode that is refused for it, nor a
-  Hue that is let go of with its area, which is still switched on.
+  Hue that is let go of with its area, which is still switched on. A strip that is forgotten is not: with no other
+  light on, the lights are saved as off once it is out of the list (`follow_saved_strips`).
+- *A Hue that is only missing is no light that is on.* Left out of a start and ready again, its switch stands off in
+  every window, so the strip switched off beside it was the last light: the mode ends as an Off, saved, and Hue stays
+  dark. Counted as a light, the end was not saved, and the next launch lit Hue by itself. The light of an app is told
+  the same, "No light is switched on", or what keeps Hue where it is still at fault (`no_light_for`).
 - *Off:* it is saved, connected or let go of, and nothing lights.
 - *A launch or a return is on its way, or waits for a light:* the choice's own turn carries it on
   (`Arrival::carries_on`), on what is on now, and sets the waits anew. With the waits left as they were, a launch that
@@ -536,7 +541,9 @@ A Hue whose stop the bridge did not confirm stays listed as shown, and nobody ow
 
 A mode that is chosen with no light on is `OUTPUTS_NO_LIGHTS`, in a request of either form. It used to answer
 `OUTPUTS_APPLIED` and leave everything dark. An app's light answers the same (`NoOutput::NoneOn`), with the lights as
-they were.
+they were. Where the session went on without a light that is switched on, a mode that is chosen with no other one asks
+that light (`went_without`): it runs there, or is refused with what keeps it. An app's light, which nobody pressed for,
+does not.
 
 `targets` still works, for the Hue lease and until the outputs leave the request. It saves what it always saved, and what it switches off is
 let go of by the same steps: a strip used to keep its last frame and its port after its output was turned off.
