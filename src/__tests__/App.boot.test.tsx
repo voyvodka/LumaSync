@@ -9,7 +9,7 @@ import { DEVICE_COMMANDS } from "@/shared/contracts/device";
 
 import {
   bootDone,
-  hueChip,
+  hueState,
   CALIBRATION,
   choices,
   env,
@@ -38,7 +38,6 @@ vi.mock("../features/mode/state/modeGuard", async () => (await import("./support
 vi.mock("../features/mode/modeApi", async () => (await import("./support/appHarness")).mockModeApi);
 vi.mock("../features/mode/lightingRuntimeEventsApi", async () => (await import("./support/appHarness")).mockLightingRuntimeEvents);
 vi.mock("../features/telemetry/runtimeHealthEventsApi", async () => (await import("./support/appHarness")).mockRuntimeHealthEvents);
-vi.mock("../features/shell/StatusBar", async () => (await import("./support/appHarness")).mockStatusBar);
 vi.mock("../features/settings/SettingsLayout", async () => (await import("./support/appHarness")).mockSettingsLayout);
 vi.mock("../features/hue/hueHealthApi", async () => (await import("../features/hue/__tests__/fakeHueHealth")).fakeHueHealthApi);
 
@@ -79,14 +78,14 @@ describe("App boot", () => {
       expect(screen.getByTestId("active-mode")).toHaveTextContent("off");
     });
 
-    // The wait is the Hue chip's "Waiting" and its sentence; only giving up raises a notice.
+    // The wait is Hue's own word, "Waiting"; only giving up raises a notice.
     it("raises no notice while it waits for a bridge that still holds the last session", async () => {
       loadShellStateMock.mockResolvedValue({ lastSection: "general", uiMode: "full", ledCalibration: CALIBRATION });
       render(<App />);
       await bootDone();
 
       publish({ bootHueRetry: "waiting" });
-      await waitFor(() => expect(hueChip()).toHaveTextContent("lights:state.waiting"));
+      await waitFor(() => expect(hueState()).toHaveTextContent("waiting"));
       expect(screen.queryByTestId("shell-notice-slot")?.getAttribute("data-queue") ?? "").not.toContain(
         "hue-boot-retry",
       );
@@ -217,7 +216,8 @@ describe("App boot", () => {
       });
 
       await waitFor(completed);
-      expect(screen.queryByTestId("onboarding-notice")).not.toBeInTheDocument();
+      // Nothing stands behind it on Lights, so the line leaves with its motion.
+      await waitFor(() => expect(screen.queryByTestId("onboarding-notice")).not.toBeInTheDocument());
     });
   });
 

@@ -15,7 +15,9 @@ vi.mock("../windowLifecycle", () => ({
   },
 }));
 const showAtLaunchMock = vi.hoisted(() => vi.fn<() => Promise<void>>(() => Promise.resolve()));
-vi.mock("../launchShow", () => ({ showAtLaunch: showAtLaunchMock }));
+/** A page reload finds the window placed; a launch does not. */
+const launchPlacedMock = vi.hoisted(() => vi.fn<() => boolean>(() => false));
+vi.mock("../launchShow", () => ({ showAtLaunch: showAtLaunchMock, launchPlaced: launchPlacedMock }));
 vi.mock("../useTrayIntegration", () => ({ pushTrayLabels: vi.fn() }));
 vi.mock("@/features/platform/platformApi", () => ({ showNotification: vi.fn() }));
 
@@ -190,9 +192,21 @@ describe("useShellBootstrap", () => {
       const bag = sink();
 
       await expectShownAndLit(bag);
-      expect(bag.setUIMode).toHaveBeenLastCalledWith("compact");
+      expect(bag.setUIMode).toHaveBeenLastCalledWith("compact", false);
       expect(bag.restoreLighting).toHaveBeenCalledWith({ lightingMode: { kind: "solid" } });
     });
+  });
+
+  // The saved mode is compact all through an errand: read alone, a reload drew the compact layout in a
+  // full-sized window.
+  it("draws the full window again after a reload during an errand", async () => {
+    launchPlacedMock.mockReturnValue(true);
+    sessionStorage.setItem("lumasync:errand", "1");
+    const bag = sink();
+    renderHook(() => useShellBootstrap(bag));
+    await vi.waitFor(() => expect(bag.setUIMode).toHaveBeenCalledExactlyOnceWith("full", true));
+    launchPlacedMock.mockReturnValue(false);
+    sessionStorage.removeItem("lumasync:errand");
   });
 
   it("runs once under StrictMode's double mount", async () => {

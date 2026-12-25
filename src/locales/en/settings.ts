@@ -67,6 +67,8 @@ export default {
   },
   nav: {
     switchToCompact: "Compact window",
+    compact: "Compact",
+    backToCompact: "Back to the Compact window",
     switchToFull: "Full window",
     sections: {
       lights: "Lights",
@@ -114,6 +116,6 @@ export default {
   },
   nerdStats: {
     label: "Live stats",
-    description: "Show frame rate and live output numbers in the status bar. Off saves a little work.",
+    description: "Show the frame rate beside your lights, and live output numbers here. Off saves a little work.",
   },
 };

@@ -32,6 +32,7 @@ import { OUTPUT_TARGETS, type AmbilightPayload, type LightingModeConfig } from "
 import { LED_TEST_STATUS, PREVIEW_COMMANDS } from "../../src/shared/contracts/preview";
 import type { ShellState } from "../../src/shared/contracts/shell";
 import { emitMockEvent } from "../events";
+import { isReachable, lightRows } from "../lights";
 import { getWorld, mutate } from "../state";
 import { applyLightingMode, stopLightingMode } from "./device";
 import { activeStreamerHeld, restartHueStream, startHueStream, stopHueStream } from "./hue";
@@ -86,8 +87,16 @@ let runningTest: { usb: boolean } | null = null;
 function endTest(): boolean {
   const ended = runningTest !== null;
   runningTest = null;
+  if (getWorld().testLights) {
+    mutate((w) => {
+      w.testLights = null;
+    });
+  }
   return ended;
 }
+
+/** A test pattern has the lights, whether or not it named any. */
+export const isTesting = (): boolean => runningTest !== null;
 
 const CHOICES: readonly LightingOrigin[] = [LIGHTING_ORIGIN.USER, LIGHTING_ORIGIN.TRAY, LIGHTING_ORIGIN.POPUP];
 
@@ -485,14 +494,29 @@ export const lightingRuntimeHandlers = {
   // `device.ts`'s `SET_LIGHTING_MODE` handler.
   [PREVIEW_COMMANDS.START_TEST_PATTERN]: (args) => {
     const w = getWorld();
+    const named = args.payload.lights;
+    const stranger = named?.find((id) => id !== "hue" && !lightRows().some((row) => row.id === id));
+    if (stranger !== undefined || named?.length === 0) {
+      return {
+        active: false,
+        previewOnly: false,
+        runId: null,
+        status: status(LED_TEST_STATUS.PATTERN_INVALID_PARAMS, "The test names no light, or one that is not there.", stranger),
+      };
+    }
     const requested = args.payload.targets ?? [];
     const wantUsb = requested.length === 0 || requested.includes("usb");
-    const wantHue = requested.includes("hue");
-    const useUsb = (w.serial.connectedPort !== null || w.wled.connectedHost !== null) && wantUsb;
+    const wantHue = (named ?? requested).includes("hue");
+    const useUsb = named
+      ? named.some((id) => id !== "hue" && isReachable(id))
+      : (w.serial.connectedPort !== null || w.wled.connectedHost !== null) && wantUsb;
     const useHue = w.hue.streaming && w.hue.channels.length > 0 && wantHue;
     const previewOnly = !useUsb && !useHue;
     if (runningTest === null) testRun += 1;
     runningTest = { usb: useUsb };
+    mutate((draft) => {
+      draft.testLights = named ?? null;
+    });
     return {
       active: true,
       previewOnly,

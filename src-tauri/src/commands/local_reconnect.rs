@@ -273,7 +273,7 @@ fn saved_wled<R: Runtime>(app: &AppHandle<R>) -> Option<SavedWledSink> {
 
 /// What the device says of itself. Asked first because UDP answers nothing: binding a device that is
 /// not there succeeds, and the frames go nowhere.
-fn ask_wled(ip: &str) -> Result<WledDeviceInfo, CommandStatus> {
+pub(crate) fn ask_wled(ip: &str) -> Result<WledDeviceInfo, CommandStatus> {
     let mut found = discover_wled_devices_blocking(WledDiscoveryRequest { ip: ip.to_string() });
     found.devices.pop().ok_or(found.status)
 }
@@ -291,7 +291,9 @@ where
     let started = tokio::time::Instant::now();
     let mut first = true;
     loop {
-        let refused = try_wled(app, &saved, ask.clone()).await.err();
+        let refused = try_wled(app, &saved, ask.clone(), ConnectedBy::Itself)
+            .await
+            .err();
         if std::mem::take(&mut first) {
             launch_answered(app, false).await;
         }
@@ -316,11 +318,34 @@ where
     }
 }
 
+/// The user asked for the saved device again: one try, told of as the launch's are. Does nothing while
+/// a device is bound.
+pub(crate) async fn retry_wled<R, Ask>(app: &AppHandle<R>, ask: Ask)
+where
+    R: Runtime,
+    Ask: Fn(&str) -> Result<WledDeviceInfo, CommandStatus> + Send + 'static,
+{
+    let registry = app.state::<LocalOutputRegistry>();
+    let Some(saved) = saved_wled(app) else {
+        return;
+    };
+    let Some(snapshot) = registry.wled_restore_started(&saved.ip) else {
+        return;
+    };
+    local_outputs::announce(app, snapshot);
+    if let Err(status) = try_wled(app, &saved, ask, ConnectedBy::User).await {
+        if let Some(snapshot) = registry.wled_restore_failed(&saved.ip, status) {
+            local_outputs::announce(app, snapshot);
+        }
+    }
+}
+
 /// One try. `Ok` when the device was bound, and when it is not wanted any more.
 async fn try_wled<R, Ask>(
     app: &AppHandle<R>,
     saved: &SavedWledSink,
     ask: Ask,
+    by: ConnectedBy,
 ) -> Result<(), CommandStatus>
 where
     R: Runtime,
@@ -359,7 +384,7 @@ where
         return Ok(());
     };
     log::info!("[reconnect] WLED {ip} is back with {led_count} LEDs");
-    wled_connected(app, snapshot, config, ConnectedBy::Itself);
+    wled_connected(app, snapshot, config, by);
     // The device owns its LED count: one trimmed in WLED since heals here.
     if saved.led_count != Some(led_count) {
         let update = shell_state::update_from_rust(app, |state| {

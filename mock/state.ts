@@ -20,6 +20,7 @@ import type {
   WledProtocol,
 } from "../src/shared/contracts/device";
 import type { CaptureDisplayState } from "../src/shared/contracts/display";
+import type { LightRow } from "../src/shared/contracts/lights";
 import type { LightingModeConfig } from "../src/shared/contracts/mode";
 import type { CaptureRecovery, TelemetryQueueHealth } from "../src/shared/contracts/telemetry";
 import type { ShellState } from "../src/shared/contracts/shell";
@@ -80,6 +81,9 @@ export interface MockDisplay {
   /** A laptop's own panel. */
   builtIn?: boolean;
 }
+
+/** How a light is, for a state the rest of the world cannot produce. */
+export type MockLightStanding = Pick<LightRow, "state" | "reason" | "detail">;
 
 export interface MockWorld {
   scenario: ScenarioId;
@@ -153,6 +157,10 @@ export interface MockWorld {
   captureDisplayState?: CaptureDisplayState;
   capture: { permissionGranted: boolean };
   lighting: { mode: LightingModeConfig };
+  /** Light id → what the list says of it, whatever the world would make of it. */
+  lightsSay?: Record<string, MockLightStanding>;
+  /** The lights a running test named; it lights these and no other. */
+  testLights?: string[] | null;
   /**
    * Driven directly so the signal readout's own states are reachable: healthy,
    * degraded, stalled, and the absent-versus-zero distinction the readout once
@@ -209,7 +217,7 @@ export interface MockWorld {
    * `lastHueBridge` be written as `{ internalipaddress }` — the Hue *discovery
    * endpoint's* field name — while `HueBridgeSummary` declares `ip`, so
    * `toHueStartConfig` returned null and every scenario built on `furnished`
-   * rendered Hue as "Not configured" while the status bar said STREAMING. A
+   * rendered Hue as "Not configured" while the stream ran. A
    * comment in `handlers/hue.ts` warns about that exact confusion; the comment
    * did not stop it, and the type does.
    *

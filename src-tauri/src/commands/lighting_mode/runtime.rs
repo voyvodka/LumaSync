@@ -18,6 +18,7 @@ use super::snapshot::LightingSnapshotCell;
 use super::strip_records::StripRecords;
 use super::tuning::TuningCell;
 use super::usb_output::{SolidHold, UsbOutputPlan};
+use super::worker::LeftOut;
 use crate::commands::ambilight_capture::supervised::{CaptureWatch, ForRun, StartedBy};
 use crate::commands::ambilight_capture::{
     open_live_source, platform_capture, AmbilightCaptureError, AmbilightFrameSource, CapturePlan,
@@ -97,8 +98,7 @@ pub(super) struct LightingWorkerRuntime {
     pub(super) handle: JoinHandle<()>,
     /// The frame source's slot, when the OS pushes frames into it.
     pub(super) frame_signal: Option<Arc<LatestFrame>>,
-    /// The strips whose outputs started, by their place in the strips the worker was given.
-    pub(super) started: Vec<usize>,
+    pub(super) left_out: Vec<LeftOut>,
     /// Holds the frame source alongside the worker thread.
     ///
     /// The worker thread captures a clone of this Arc. When the thread exits it

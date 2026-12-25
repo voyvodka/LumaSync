@@ -47,13 +47,15 @@ import { CAPTURE_DISPLAY_STATE } from "../../src/shared/contracts/display";
 import { LIGHTING_ORIGIN, LIGHTING_RUNTIME_COMMANDS } from "../../src/shared/contracts/lightingRuntime";
 import { LED_TEST_PATTERN_KIND, type LedTestPatternKind } from "../../src/shared/contracts/preview";
 import { CAPTURE_RECOVERY } from "../../src/shared/contracts/telemetry";
+import { LIGHT_REASON, LIGHT_STATE, type LightReason, type LightState } from "../../src/shared/contracts/lights";
+import { lightRows } from "../lights";
 import { MOCK_HAS_REAL_IPC } from "../runtime";
 import { DISPLAYS, FURNISHED_LAYOUT, SCENARIOS, SCENARIO_IDS, type ScenarioId } from "../scenarios";
 import type { LedCalibrationConfig } from "../../src/shared/contracts/calibration";
 import type { LedStrip } from "../../src/shared/contracts/strips";
 import { primaryStripOf } from "../../src/features/strips/model/stripSelectors";
 import { clearStoredWorld, getWorld, mutate, setWorld, subscribe } from "../state";
-import type { MockWorld } from "../state";
+import type { MockLightStanding, MockWorld } from "../state";
 
 /** The synthetic patterns the twin frame stream can stand in for. */
 const STREAM_PATTERN_KINDS = LED_TEST_PATTERN_KIND.filter(
@@ -84,7 +86,7 @@ const LINE = "#292524";
 
 /** `Ctrl+Shift+M`, matched on `code` so a TR layout behaves the same. It is
  *  deliberately not in `KEYBIND_REGISTRY` — that contract is rendered as
- *  badges in the status bar, and a dev action there is a false promise. */
+ *  badges on the mode strip, and a dev action there is a false promise. */
 const SUMMON_CODE = "KeyM";
 
 const OPEN_SECTIONS_KEY = "lumasync.mock.openSections";
@@ -281,6 +283,49 @@ const VIEWPORTS: Record<MockWorld["shell"]["viewport"], { w: number; h: number }
   "full-min": { w: 800, h: 560 },
 };
 
+const AS_IT_IS = "as the world has it";
+const NO_REASON = "no reason";
+
+/** Sets what the list says of one light, so each state and reason can be looked at. */
+function LightsSection({ query }: { query: string }) {
+  const rows = lightRows();
+  const [picked, setPicked] = useState("");
+  const row = rows.find(({ id }) => id === picked) ?? rows[0];
+  const said = row && getWorld().lightsSay?.[row.id];
+  const say = (standing: MockLightStanding | null) => {
+    if (row === undefined) return;
+    mutate((w) => {
+      const { [row.id]: _before, ...rest } = w.lightsSay ?? {};
+      w.lightsSay = standing ? { ...rest, [row.id]: standing } : rest;
+    });
+  };
+  return (
+    <Section title={`LIGHTS · ${rows.length}`} query={query}>
+      {row === undefined ? null : (
+        <Ctl keywords="light state reason blocked silent taken lights get_lights" label="How a light is" reach="live" query={query}>
+          <Row>
+            <Pick value={row.id} options={rows.map(({ id }) => id)} onChange={setPicked} />
+          </Row>
+          <Row>
+            <Pick
+              value={said?.state ?? AS_IT_IS}
+              options={[AS_IT_IS, ...Object.values(LIGHT_STATE)]}
+              onChange={(state) => say(state === AS_IT_IS ? null : { state: state as LightState, reason: said?.reason ?? null, detail: null })}
+            />
+          </Row>
+          <Row>
+            <Pick
+              value={said?.reason ?? NO_REASON}
+              options={[NO_REASON, ...Object.values(LIGHT_REASON)]}
+              onChange={(reason) => say({ state: row.state, reason: reason === NO_REASON ? null : (reason as LightReason), detail: null })}
+            />
+          </Row>
+        </Ctl>
+      )}
+    </Section>
+  );
+}
+
 interface PanelProps {
   onReloadApp: (scenario: ScenarioId) => void;
 }
@@ -338,7 +383,7 @@ export function DevPanel({ onReloadApp }: PanelProps) {
     root.style.height = `${size.h}px`;
     root.style.outline = "1px solid #78350f";
     root.style.overflow = "hidden";
-    // Sizing the root is not enough on its own: the title bar and status bar
+    // Sizing the root is not enough on its own: the title bar and the lights bar
     // are `position: fixed` with `left-0 right-0`, so they span the viewport
     // and the clamp looks applied while the app still renders full width. A
     // transform makes the root the containing block for fixed descendants,
@@ -905,6 +950,8 @@ export function DevPanel({ onReloadApp }: PanelProps) {
               />
             </Ctl>
           </Section>
+
+          <LightsSection query={q} />
 
           <Section title={`HUE · ${world.hue.bridges.length} bridge · ${world.hue.channels.length} ch`} query={q}>
             <Ctl label="Bridges" keywords="hue bridge lastHueBridge pair ip" reach="live" query={q}>

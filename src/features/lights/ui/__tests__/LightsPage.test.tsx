@@ -72,7 +72,7 @@ vi.mock("react-i18next", () => ({
         "common:mode.options.solid": "Solid",
         "common:mode.options.effect": "Effect",
         "lights:mode.ambilight.title": "Ambilight",
-        "lights:mode.ambilight.subtitle": "Screen · {{brightness}}%",
+        "lights:mode.ambilight.subtitle": "Follows the screen",
         "lights:mode.solid.title": "Solid",
         "lights:signal.linkBudget.constrained":
           "USB link limit — at {{baud}} baud this strip carries about {{fps}} fps.",
@@ -85,7 +85,6 @@ vi.mock("react-i18next", () => ({
         "lights:state.ready": "Ready",
         "lights:state.notConnected": "Not connected",
         "lights:dock.rows.usbType": "CH340",
-        "lights:dock.rows.hueType": "ENTERTAINMENT",
         "lights:dock.addAria": "Add Hue zone",
         "roomMap:hueZones.defaultName": "Zone {{N}}",
         "lights:scenes.suggested.movie": "Movie",
@@ -117,14 +116,16 @@ vi.mock("react-i18next", () => ({
 }));
 
 type Facts = Omit<LightsPageProps, "lights"> & {
+  /** What the strip is connected on. */
+  localSink: LocalSink | null;
   hueStreaming: boolean;
   hueReconnecting?: boolean;
   hueStreamFailed?: boolean;
 };
 
 /** The page on the lights the shell would make of the same facts. */
-function LightsPage({ hueStreaming, hueReconnecting = false, hueStreamFailed = false, ...props }: Facts) {
-  const { outputTargets, localSink, hueConfigured, hueProbeVerdict = null, modeLockReason } = props;
+function LightsPage({ localSink, hueStreaming, hueReconnecting = false, hueStreamFailed = false, ...props }: Facts) {
+  const { outputTargets, hueConfigured, hueProbeVerdict = null, modeLockReason } = props;
   const settled = props.bootstrapDone ?? true;
   const strip: StripFacts = {
     settled,
@@ -154,7 +155,7 @@ function LightsPage({ hueStreaming, hueReconnecting = false, hueStreamFailed = f
     leftOut: null,
   };
   const lights = lightsOf({
-    strips: [{ id: "strip-1", name: null, transport: null, ...strip }],
+    strips: [{ id: "strip-1", name: null, transport: null, leds: 164, ...strip }],
     hue: [{ id: "hue", name: null, ...hue }],
   });
   return <Page {...props} lights={lights} />;
@@ -322,6 +323,28 @@ describe("LightsPage", () => {
 
   // The reason and its "Open setup" live in the shell notice queue; the page
   // only disables what the lock covers.
+  // The queue gives this page no line for it: without the button nothing here said why the modes are dim.
+  it("offers the layout on the stage while a strip without one holds the modes back", () => {
+    const onOpenLight = vi.fn<NonNullable<LightsPageProps["onOpenLight"]>>();
+    render(
+      <LightsPage
+        mode={{ kind: "off" }}
+        outputTargets={["usb"]}
+        localOutputConnected={true}
+        localSink={{ transport: "serial", id: "COM-TEST" }}
+        hueConfigured={false}
+        hueStreaming={false}
+        modeLockReason={MODE_GUARD_REASONS.CALIBRATION_REQUIRED}
+        onModeChange={vi.fn<LightsPageProps["onModeChange"]>()}
+        onOutputTargetsChange={vi.fn<LightsPageProps["onOutputTargetsChange"]>()}
+        onOpenLight={onOpenLight}
+      />,
+    );
+    expect(screen.queryByTestId("stage-turn-on")).toBeNull();
+    fireEvent.click(screen.getByTestId("stage-set-up-leds"));
+    expect(onOpenLight).toHaveBeenCalledWith(expect.objectContaining({ id: "strip-1", state: "noLeds" }));
+  });
+
   it("keeps controls disabled when lock reason is CALIBRATION_REQUIRED, and leaves the explanation to the notice queue", () => {
     const onModeChange = vi.fn();
 
@@ -424,10 +447,9 @@ describe("LightsPage — the local output row names what is actually bound", () 
         onOutputTargetsChange={vi.fn()}
       />,
     );
-    // Asserted against the row itself rather than the document: "USB" also
-    // appears in the status bar, so a loose text query passes even when the
-    // dock is wrong — which is exactly how this defect stayed invisible.
-    const row = view.container.querySelector('[data-testid="output-row-usb"]');
+    // Asserted against the row itself rather than the document: a loose text query passed on a
+    // word elsewhere while the row was wrong, which is how this defect stayed invisible.
+    const row = view.container.querySelector('[data-testid="output-row-strip-1"]');
     return { view, row, text: (row?.textContent ?? "").replace(/\s+/g, " ").trim() };
   }
 
@@ -484,8 +506,8 @@ describe("LightsPage — the local output row names what is actually bound", () 
     expect(row).toHaveAttribute("data-state", "notConnected");
   });
 
-  // The toggles read ON beside "Not connected" / "Not set up". The
-  // saved selection still holds both; only what is shown follows availability.
+  // The toggle read ON beside "Not connected", and a Hue nobody added had a row of its own. The
+  // saved selection still holds both; only what is shown follows what there is.
   it("never shows an unavailable output as on while it stays selected", async () => {
     const onOutputTargetsChange = vi.fn<(targets: HueRuntimeTarget[]) => void>();
     const view = render(
@@ -503,17 +525,13 @@ describe("LightsPage — the local output row names what is actually bound", () 
     );
     await act(async () => {});
     const rows = view.container.querySelectorAll('[data-testid^="output-row-"]');
-    expect(rows).toHaveLength(2);
-    expect([...rows].map((row) => row.getAttribute("data-state"))).toEqual(["notConnected", "notSetUp"]);
-    // The strip's page is its way on; nobody added a Hue to switch.
-    const toggles = [...rows].flatMap((row) => within(row as HTMLElement).queryAllByRole("switch"));
-    expect(toggles).toHaveLength(1);
-    expect(toggles[0]).toHaveAttribute("aria-checked", "false");
-    await userEvent.setup().click(toggles[0]!);
+    expect([...rows].map((row) => row.getAttribute("data-state"))).toEqual(["notConnected"]);
+    // The strip's page is its way on.
+    expect(within(rows[0] as HTMLElement).queryAllByRole("switch")).toEqual([]);
     expect(onOutputTargetsChange).not.toHaveBeenCalled();
   });
 
-  // The row said the trouble and could not be pressed; the way to it was a notice or the status bar.
+  // The row said the trouble and could not be pressed; the way to it was somewhere else on the page.
   it("opens the page of a light in trouble from its row, in place of a switch that cannot work", async () => {
     const onOpenLight = vi.fn<NonNullable<LightsPageProps["onOpenLight"]>>();
     render(
@@ -917,6 +935,17 @@ describe("LightsPage — Ambilight mode settings card", () => {
   beforeEach(() => {
     telemetryMock.mockReset();
     shellStateRef.current = {};
+  });
+
+  // One brightness for every mode, said three times above its own slider.
+  it("says what each mode does, and its brightness only at the slider", async () => {
+    telemetryMock.mockResolvedValue(usbSnapshot());
+    renderAmbilight(["usb"]);
+    await screen.findByTestId("ambilight-stage");
+    expect(screen.getByTestId("mode-button-ambilight")).toHaveTextContent("Follows the screen");
+    for (const tile of screen.getAllByRole("radio", { name: /Ambilight|Solid|Effect/ })) {
+      expect(tile).not.toHaveTextContent(/%|brightness/);
+    }
   });
 
   it("keeps the tuning controls and shows no live capture readout", async () => {

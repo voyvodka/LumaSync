@@ -238,6 +238,7 @@ impl<R: Runtime> SnapshotSink for AppHandle<R> {
             );
         }
         crate::sync_tray_modes(self, snapshot);
+        crate::lights::note_lighting(self, snapshot);
     }
 }
 

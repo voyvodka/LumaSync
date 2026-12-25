@@ -1,0 +1,5 @@
+@layer components {
+  .stats { white-space: pre-wrap; font-variant-numeric: tabular-nums; }
+  .stats[data-health="strained"] { color: var(--lm-amber); }
+  .stats[data-health="behind"] { color: var(--lm-red); }
+}

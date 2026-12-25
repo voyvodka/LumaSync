@@ -234,6 +234,12 @@ pub fn to_room_geometry(
     })
 }
 
+/// A key is on record: in the state file, or moved to the keychain.
+pub fn has_pairing(app_key: Option<&str>, credential_backend: Option<&str>) -> bool {
+    app_key.is_some_and(|key| !key.trim().is_empty())
+        || credential_backend == Some(KEYCHAIN_BACKEND)
+}
+
 /// `toHueStartConfig` as a start request, or `None` unless a bridge, an area
 /// and a pairing are all on record. Paired is the app key on disk *or* the
 /// keychain backend: an empty key is the "resolve from the keychain" signal the
@@ -251,9 +257,7 @@ pub fn hue_start_request(
         .as_deref()
         .map(str::trim)
         .unwrap_or_default();
-    let paired =
-        !username.is_empty() || view.credential_backend.as_deref() == Some(KEYCHAIN_BACKEND);
-    if !paired {
+    if !has_pairing(view.app_key.as_deref(), view.credential_backend.as_deref()) {
         return None;
     }
     let room = state.room_placement_view();

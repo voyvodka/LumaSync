@@ -27,7 +27,7 @@ use super::snapshot::{
 };
 use super::strip_set::strips_from;
 use super::transition::{
-    apply_config_blocking, blank_usb_after_off, drives_strips_of, worker_start_failed,
+    apply_config_blocking, blank_usb_after_off, code_of, drives_strips_of, worker_start_failed,
 };
 use super::tuning::{accepting_for_running, LightingTuning, ScenePlay, StoredTuning};
 use super::{
@@ -41,7 +41,7 @@ use crate::commands::hue::hue_config::{hue_start_request, room_sampling_from_sta
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::{HueRuntimeTriggerSource, StartHueStreamRequest};
 use crate::commands::hue_onboarding::ACTIVE_STREAMER_REASON;
-use crate::commands::local_outputs::{LocalOutputRegistry, UsbOutputPlan};
+use crate::commands::local_outputs::{LocalOutputRegistry, NotStarted, UsbOutputPlan};
 use crate::commands::shell_state::{self, PersistedShellState, SavedSceneLevel, SCENE_LEVEL_KEY};
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_discovery::{power_off_wled, WledPowerOffError};
@@ -329,6 +329,8 @@ impl LightingIntent {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ConnectedBy {
     User,
+    /// The user's Try again on a strip that is saved.
+    Retry,
     /// The launch, or a port that was plugged back in.
     Itself,
 }

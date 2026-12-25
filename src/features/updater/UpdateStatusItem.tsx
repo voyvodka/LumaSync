@@ -13,10 +13,9 @@ const selectOffered = (snapshot: UpdaterSnapshot) =>
 
 /**
  * An update that is ready but not on screen — found in the background, or put off with "Later".
- * A quiet item instead of a prompt over the window; pressing it opens the prompt. It says so in the
- * full window's status bar; compact has none, so there it is an arrow in the title bar.
+ * A quiet arrow in the title bar instead of a prompt over the window; pressing it opens the prompt.
  */
-export function UpdateStatusItem({ look }: { look: "statusBar" | "titleBar" }) {
+export function UpdateStatusItem() {
   const { t } = useTranslation();
   const version = useUpdaterState(selectOffered);
   const { showUpdate } = useUpdaterActions();
@@ -29,21 +28,14 @@ export function UpdateStatusItem({ look }: { look: "statusBar" | "titleBar" }) {
   return (
     <button
       type="button"
-      className={cx(styles.item, look === "titleBar" && styles.arrow, leaving && styles.leaving)}
+      className={cx(styles.item, leaving && styles.leaving)}
       data-tauri-drag-region="false"
       onClick={showUpdate}
       aria-label={t("updater:statusItem.aria", { version: shown })}
       title={t("updater:statusItem.aria", { version: shown })}
       data-testid="update-status-item"
     >
-      {look === "titleBar" ? (
-        <IconDownload />
-      ) : (
-        <>
-          <span aria-hidden="true">●</span>
-          {t("updater:statusItem.label", { version: shown })}
-        </>
-      )}
+      <IconDownload />
     </button>
   );
 }

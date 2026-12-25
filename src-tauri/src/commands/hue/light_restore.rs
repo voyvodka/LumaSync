@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use log::{info, warn};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::super::hue_http::HueHttpFault;
@@ -158,7 +158,7 @@ impl HueLightRestore {
 /// `ShellState.hueOffBehavior` in `src/shared/contracts/shell.ts` for the
 /// persisted choice; every stop but a user's Off restores.
 /// docs/architecture/hue.md ("Off turns the lights off").
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum HueLightsAfterStop {
     /// Put back what the lights were before the session first streamed.

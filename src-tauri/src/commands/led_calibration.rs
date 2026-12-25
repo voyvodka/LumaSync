@@ -84,6 +84,11 @@ const START_ANCHORS: &[&str] = &[
 const DIRECTIONS: &[&str] = &["cw", "ccw"];
 
 impl LedCalibrationConfig {
+    /// It says how to light more than one LED, in counts that `validate` lets through.
+    pub fn drives_leds(&self) -> bool {
+        self.total_leds > 1 && self.validate().is_ok()
+    }
+
     /// The shape every consumer assumes. The frontend normalises what it saves
     /// to this; a config that fails it came from somewhere else — a hand-edited
     /// file, an old build, a caller that skipped the normaliser — and is refused

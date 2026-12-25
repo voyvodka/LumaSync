@@ -146,37 +146,151 @@ pub fn strips_of(state: &Map<String, Value>) -> Vec<LedStrip> {
 /// that is not an object or has no string `id` is skipped; the rest of a row
 /// falls back field by field rather than taking the strip down with it.
 pub fn strips_from_stored(stored: &Value) -> Vec<LedStrip> {
-    let Some(rows) = stored.as_array() else {
-        return Vec::new();
-    };
-    rows.iter()
-        .filter_map(Value::as_object)
-        .filter_map(|row| {
-            let id = row.get("id").and_then(Value::as_str)?.to_owned();
-            let hardware = row.get("hardware").and_then(Value::as_object);
-            let hardware_field = |key: &str| hardware.and_then(|map| present(map, key)).cloned();
-            Some(LedStrip {
-                id,
-                // Kept as written: only a blank or non-string value reads as no name.
-                name: row
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .filter(|name| !name.trim().is_empty())
-                    .map(str::to_owned),
-                enabled: row.get("enabled").and_then(Value::as_bool).unwrap_or(true),
-                transport: row.get("transport").and_then(transport_from_stored),
-                hardware: StripHardware {
-                    firmware_profile: hardware_field("firmwareProfile"),
-                    chip_type: hardware_field("chipType"),
-                    color_order: hardware_field("colorOrder"),
-                    serial_baud: hardware_field("serialBaud"),
-                    white_tone: hardware_field("whiteTone"),
-                },
-                layout: present(row, "layout").cloned(),
-                color_correction: present(row, "colorCorrection").cloned(),
-            })
-        })
+    stored
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(strip_from_row)
         .collect()
+}
+
+fn strip_from_row(row: &Value) -> Option<LedStrip> {
+    let row = row.as_object()?;
+    let id = row.get("id").and_then(Value::as_str)?.to_owned();
+    let hardware = row.get("hardware").and_then(Value::as_object);
+    let hardware_field = |key: &str| hardware.and_then(|map| present(map, key)).cloned();
+    Some(LedStrip {
+        id,
+        // Kept as written: only a blank or non-string value reads as no name.
+        name: row
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|name| !name.trim().is_empty())
+            .map(str::to_owned),
+        enabled: row.get("enabled").and_then(Value::as_bool).unwrap_or(true),
+        transport: row.get("transport").and_then(transport_from_stored),
+        hardware: StripHardware {
+            firmware_profile: hardware_field("firmwareProfile"),
+            chip_type: hardware_field("chipType"),
+            color_order: hardware_field("colorOrder"),
+            serial_baud: hardware_field("serialBaud"),
+            white_tone: hardware_field("whiteTone"),
+        },
+        layout: present(row, "layout").cloned(),
+        color_correction: present(row, "colorCorrection").cloned(),
+    })
+}
+
+/// A saved strip, and the kind of its transport where this build has no name for that kind: to every
+/// other reader such a strip looks like one without a device.
+pub struct SavedStrip {
+    pub strip: LedStrip,
+    pub unknown_kind: Option<String>,
+}
+
+/// `strips_of`, for a reader that tells a device a newer build added from no device at all.
+pub fn strips_with_unknown_kinds(state: &Map<String, Value>) -> Vec<SavedStrip> {
+    let Some(stored) = present(state, "ledStrips") else {
+        return strips_from_legacy(state)
+            .into_iter()
+            .map(|strip| SavedStrip {
+                strip,
+                unknown_kind: None,
+            })
+            .collect();
+    };
+    let rows = stored.as_array().into_iter().flatten();
+    rows.filter_map(|row| {
+        Some(SavedStrip {
+            strip: strip_from_row(row)?,
+            unknown_kind: row
+                .get("transport")
+                .and_then(|transport| transport.get("kind"))
+                .and_then(Value::as_str)
+                .filter(|kind| !matches!(*kind, "serial" | "wled"))
+                .map(str::to_owned),
+        })
+    })
+    .collect()
+}
+
+/// The rows an edit of `ledStrips` starts from, as they are stored, so what this build does not know
+/// survives it. A file never migrated gives the derived ones, as the frontend's migration writes them.
+fn rows_to_edit(state: &Map<String, Value>) -> Vec<Value> {
+    match present(state, "ledStrips") {
+        Some(stored) => stored.as_array().cloned().unwrap_or_default(),
+        None => strips_from_legacy(state).iter().map(strip_json).collect(),
+    }
+}
+
+fn is_strip(row: &Value, id: &str) -> bool {
+    row.get("id").and_then(Value::as_str) == Some(id)
+}
+
+/// Runs `edit` on the stored row of strip `id`. False when no strip has that id; nothing is written
+/// then, so an edit never lands on another strip or creates one.
+pub fn edit_strip(
+    state: &mut Map<String, Value>,
+    id: &str,
+    edit: impl FnOnce(&mut Map<String, Value>),
+) -> bool {
+    let mut rows = rows_to_edit(state);
+    let row = rows.iter_mut().find(|row| is_strip(row, id));
+    let Some(row) = row.and_then(Value::as_object_mut) else {
+        return false;
+    };
+    edit(row);
+    state.insert("ledStrips".into(), Value::Array(rows));
+    true
+}
+
+/// A strip that was taken out, for putting it back as it was.
+pub struct RemovedStrip {
+    at: usize,
+    row: Value,
+    /// The strip that was switched on in its place.
+    stood_in: Option<String>,
+}
+
+/// Takes strip `id` out, with its layout, hardware and name. `None` when no strip has that id. A
+/// setting with no strip named goes to the first enabled strip, so with none left enabled the first
+/// one is, as `withoutStrip` in `src/features/strips/model/stripWrites.ts` does it.
+pub fn remove_strip(state: &mut Map<String, Value>, id: &str) -> Option<RemovedStrip> {
+    let mut rows = rows_to_edit(state);
+    let at = rows.iter().position(|row| is_strip(row, id))?;
+    let row = rows.remove(at);
+    let left: Vec<LedStrip> = rows.iter().filter_map(strip_from_row).collect();
+    let stood_in = left
+        .first()
+        .filter(|_| left.iter().all(|strip| !strip.enabled))
+        .map(|strip| strip.id.clone());
+    if let Some(id) = &stood_in {
+        set_enabled(&mut rows, id, true);
+    }
+    state.insert("ledStrips".into(), Value::Array(rows));
+    Some(RemovedStrip { at, row, stood_in })
+}
+
+/// Undoes `remove_strip`, unless a strip has that id again.
+pub fn put_strip_back(state: &mut Map<String, Value>, removed: RemovedStrip) -> bool {
+    let mut rows = rows_to_edit(state);
+    let id = removed.row.get("id").and_then(Value::as_str);
+    if id.is_none_or(|id| rows.iter().any(|row| is_strip(row, id))) {
+        return false;
+    }
+    if let Some(id) = &removed.stood_in {
+        set_enabled(&mut rows, id, false);
+    }
+    rows.insert(removed.at.min(rows.len()), removed.row);
+    state.insert("ledStrips".into(), Value::Array(rows));
+    true
+}
+
+fn set_enabled(rows: &mut [Value], id: &str, enabled: bool) {
+    let row = rows.iter_mut().find(|row| is_strip(row, id));
+    if let Some(row) = row.and_then(Value::as_object_mut) {
+        row.insert("enabled".into(), Value::Bool(enabled));
+    }
 }
 
 fn transport_from_stored(value: &Value) -> Option<StripTransport> {
@@ -208,10 +322,7 @@ pub fn primary_strip(strips: Vec<LedStrip>) -> Option<LedStrip> {
 /// none. A file never migrated gets `ledStrips` written from the derivation
 /// first, the way the frontend's migration would. Returns whether it changed.
 pub fn forget_wled_in(state: &mut Map<String, Value>, ip: &str) -> bool {
-    let mut rows: Vec<Value> = match present(state, "ledStrips") {
-        Some(stored) => stored.as_array().cloned().unwrap_or_default(),
-        None => strips_from_legacy(state).iter().map(strip_json).collect(),
-    };
+    let mut rows = rows_to_edit(state);
     let primary = rows.iter().position(|row| {
         row.get("id").is_some_and(Value::is_string)
             && row.get("enabled").and_then(Value::as_bool).unwrap_or(true)

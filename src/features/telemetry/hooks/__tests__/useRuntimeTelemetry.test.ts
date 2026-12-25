@@ -81,7 +81,7 @@ describe("useRuntimeTelemetry", () => {
     let renders = 0;
     const { result } = renderHook(() => {
       renders += 1;
-      return useRuntimeTelemetry(1000);
+      return useRuntimeTelemetry();
     });
     await act(async () => {
       await flushMicrotasks();
@@ -101,7 +101,7 @@ describe("useRuntimeTelemetry", () => {
 
   it("pauses polling while visibilityState is 'hidden' and resumes on visibilitychange", async () => {
     vi.useFakeTimers();
-    renderHook(() => useRuntimeTelemetry(1000));
+    renderHook(() => useRuntimeTelemetry());
 
     // First tick happens immediately after mount.
     await act(async () => {
@@ -149,7 +149,7 @@ describe("useRuntimeTelemetry", () => {
   it("clears the pending setTimeout and does not poll after unmount", async () => {
     vi.useFakeTimers();
     const clearTimeoutSpy = vi.spyOn(globalThis, "clearTimeout");
-    const { unmount } = renderHook(() => useRuntimeTelemetry(1000));
+    const { unmount } = renderHook(() => useRuntimeTelemetry());
 
     await act(async () => {
       await flushMicrotasks();
@@ -168,43 +168,6 @@ describe("useRuntimeTelemetry", () => {
     expect(getFullTelemetrySnapshotMock).toHaveBeenCalledTimes(1);
 
     clearTimeoutSpy.mockRestore();
-  });
-
-  it("does not invoke the backend while enabled is false and resumes when flipped to true", async () => {
-    vi.useFakeTimers();
-    const { rerender, result } = renderHook(
-      ({ enabled }: { enabled: boolean }) => useRuntimeTelemetry(1000, enabled),
-      { initialProps: { enabled: false } },
-    );
-
-    // Disabled mount: the effect short-circuits before scheduling a tick.
-    await act(async () => {
-      await flushMicrotasks();
-      await vi.advanceTimersByTimeAsync(2000);
-      await flushMicrotasks();
-    });
-    expect(getFullTelemetrySnapshotMock).not.toHaveBeenCalled();
-    expect(result.current.fps).toBeNull();
-
-    // Flip to enabled — the effect remounts, fires an immediate tick, and
-    // surfaces the projected snapshot to consumers.
-    rerender({ enabled: true });
-    await act(async () => {
-      await flushMicrotasks();
-    });
-    expect(getFullTelemetrySnapshotMock).toHaveBeenCalledTimes(1);
-    expect(result.current.fps).toBe(60);
-
-    // Flip back to disabled — the snapshot resets to the inactive
-    // placeholder and the loop stops issuing further invokes.
-    rerender({ enabled: false });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(3000);
-      await flushMicrotasks();
-    });
-    expect(getFullTelemetrySnapshotMock).toHaveBeenCalledTimes(1);
-    expect(result.current.fps).toBeNull();
-    expect(result.current.health).toBeNull();
   });
 
   // Capture counts distinct frames: a still screen, or Hue alone at 20 fps, is low with nothing wrong.

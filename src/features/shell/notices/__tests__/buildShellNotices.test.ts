@@ -11,7 +11,7 @@ import { HUE_LEFT_OUT_REASON } from "@/shared/contracts/lighting";
 import { SECTION_IDS } from "@/shared/contracts/shell";
 
 import { buildShellNotices, type MissingDisplay, type ShellNoticeInput } from "../buildShellNotices";
-import { NOTICE_SEVERITY, NOTICE_TIER, NOTICE_VIEW, SHELL_NOTICE_IDS } from "../noticeModel";
+import { NOTICE_SEVERITY, NOTICE_TIER, NOTICE_VIEW, SHELL_NOTICE_IDS, stripNoticeView } from "../noticeModel";
 import { keyT, makeHandlers, QUIET_INPUT } from "./noticeFixtures";
 
 function build(overrides: Partial<ShellNoticeInput> = {}, handlers = makeHandlers()) {
@@ -28,8 +28,8 @@ function byId(overrides: Partial<ShellNoticeInput>, id: string, handlers = makeH
 const lights = (...states: LightState[]): Light[] =>
   states.map((state, i) =>
     i === 0
-      ? { id: "strip-1", kind: "usb", name: "Desk", state, on: true, target: "usb", page: "strips" }
-      : { id: "hue", kind: "hue", name: null, state, on: false, target: "hue", page: "hue" },
+      ? { id: "strip-1", kind: "usb", name: "Desk", state, on: true, target: "usb", page: "strips", sink: null, leds: 164 }
+      : { id: "hue", kind: "hue", name: null, state, on: false, target: "hue", page: "hue", sink: null, leds: null },
   );
 
 const PERMISSION = { bucket: CAPTURE_FAILURE_BUCKET.PERMISSION, reason: "AMBILIGHT_CAPTURE_PERMISSION_DENIED" };
@@ -77,9 +77,9 @@ describe("buildShellNotices", () => {
     expect(ids.indexOf(SHELL_NOTICE_IDS.START_FAILED)).toBeLessThan(ids.indexOf(SHELL_NOTICE_IDS.STOP_FAILED));
   });
 
-  describe("what the compact window says elsewhere", () => {
-    const inCompact = (overrides: Partial<ShellNoticeInput>) =>
-      build({ uiMode: "compact", ...overrides }).map((notice) => [notice.id, Boolean(notice.saidInCompact)]);
+  describe.each(["compact", "full"] as const)("what the lights say themselves, in %s", (uiMode) => {
+    const saidOn = (overrides: Partial<ShellNoticeInput>) =>
+      build({ uiMode, activeSection: SECTION_IDS.LIGHTS, ...overrides }).map((notice) => notice.saidOn);
 
     it.each<[string, Partial<ShellNoticeInput>]>([
       ["a strip unplugged while the others go on", { usbHeldOut: "unplugged", lights: lights("notConnected", "lit") }],
@@ -90,9 +90,13 @@ describe("buildShellNotices", () => {
       ["no lights in the area", { hueLeftOut: HUE_LEFT_OUT_REASON.NO_LIGHTS, lights: lights("lit", "noLights") }],
       ["no LED layout", { calibrationRequired: true, lights: lights("noLeds") }],
       ["nothing to light", { availability: "none" }],
-      ["the setup guide", { onboardingStep: ONBOARDING_STEPS.TURN_ON }],
     ])("leaves %s to the light's word or the stage", (_what, overrides) => {
-      expect(inCompact(overrides)).toEqual([[expect.any(String), true]]);
+      expect(saidOn(overrides)).toEqual(["lights"]);
+    });
+
+    // The full window has the room, and is where the guide can be skipped.
+    it("leaves the setup guide's line out of compact alone", () => {
+      expect(saidOn({ onboardingStep: ONBOARDING_STEPS.TURN_ON })).toEqual(["compact"]);
     });
 
     it.each<[string, Partial<ShellNoticeInput>]>([
@@ -104,11 +108,78 @@ describe("buildShellNotices", () => {
       ["an area another app has", { hueLeftOut: HUE_LEFT_OUT_REASON.IN_USE }],
       ["a bridge that stayed busy", { hueLeftOut: HUE_LEFT_OUT_REASON.BUSY_GAVE_UP }],
       ["a search that can be tried again", { availability: "none", hueProbeGaveUp: true }],
+      // The stage has its button only while the lights are off: lit, every control was dead with no word of why.
+      ["no LED layout while a mode runs", { calibrationRequired: true, lightsOff: false, lights: lights("noLeds", "lit") }],
+      ["nothing to light while a mode is set", { availability: "none", lightsOff: false, lights: lights("notSetUp", "repair") }],
       ["a denied screen", { startFailure: PERMISSION }],
       ["Hue that did not start", { hueNotStarted: HUE_LEFT_OUT_REASON.UNREACHABLE }],
       ["settings that were not saved", { settingsWriteFailing: true }],
     ])("keeps the line for %s", (_what, overrides) => {
-      expect(inCompact(overrides)).toEqual([[expect.any(String), false]]);
+      expect(saidOn(overrides)).toEqual([undefined]);
+    });
+  });
+
+  // A bridge that refused the key while it streamed was said on Lights alone: no event raises it.
+  describe("a light in trouble that no event is about", () => {
+    const FAULT = "light-fault-notice";
+    const faults = (overrides: Partial<ShellNoticeInput>) =>
+      build({ uiMode: "full", activeSection: SECTION_IDS.SYSTEM, lightFaultsDue: true, ...overrides }).filter(({ testId }) => testId === FAULT);
+
+    it.each(["notConnected", "openFailed", "unreachable", "repair", "noArea", "noLights", "usedElsewhere", "streamStopped"] as const)(
+      "is said by name and word: %s",
+      (state) => {
+        const [notice, ...more] = faults({ lights: lights("lit", state) });
+        expect(more).toEqual([]);
+        expect(notice).toMatchObject({
+          message: `lights:stage.trouble[name=lights:light.hue,word=lights:state.${state}]`,
+          kind: "condition",
+          severity: NOTICE_SEVERITY.WARNING,
+          dismissible: true,
+          saidOn: "lights",
+          shownBy: NOTICE_VIEW.DEVICES_HUE,
+        });
+      },
+    );
+
+    it.each(["lit", "ready", "off", "checking", "connecting", "waiting", "notSetUp"] as const)("is none while the light reads %s", (state) => {
+      expect(faults({ lights: lights("lit", state) })).toEqual([]);
+    });
+
+    it("has a line for each of many, which opens that very light and gives way to its own page", () => {
+      const handlers = makeHandlers();
+      const [desk] = lights("noLeds");
+      const shelf: Light = { ...desk!, id: "strip-2", name: "Shelf", state: "notConnected" };
+      const notices = build({ uiMode: "full", activeSection: SECTION_IDS.ROOM_MAP, lightFaultsDue: true, lights: [desk!, shelf] }, handlers);
+      expect(new Set(notices.map(({ id }) => id)).size).toBe(2);
+      expect(notices.map(({ shownBy }) => shownBy)).toEqual([stripNoticeView("strip-1"), stripNoticeView("strip-2")]);
+      expect(notices.map(({ action }) => action?.label)).toEqual(["shell:notices.actions.ledSetup", "shell:notices.actions.devices"]);
+      notices[1]?.action?.onClick();
+      expect(handlers.openLight).toHaveBeenCalledWith(shelf);
+    });
+
+    it("waits until it has stood for a moment", () => {
+      expect(faults({ lightFaultsDue: false, lights: lights("notConnected") })).toEqual([]);
+    });
+
+    it.each<[string, Partial<ShellNoticeInput>]>([
+      ["Hue left out", { hueLeftOut: HUE_LEFT_OUT_REASON.AUTH, lights: lights("lit", "repair") }],
+      ["Hue not started", { hueNotStarted: HUE_LEFT_OUT_REASON.AUTH, lights: lights("lit", "repair") }],
+      ["a wait given up", { hueBootRetry: "gaveUp", lights: lights("lit", "usedElsewhere") }],
+      ["an unplugged strip", { usbHeldOut: "unplugged", lights: lights("notConnected", "lit") }],
+      ["a strip a choice ran without", { usbLeftOut: true, lights: lights("notConnected", "lit") }],
+      ["failing sends", { outputFailing: "WLED_SEND_FAILED", lights: lights("unreachable") }],
+      ["a stopped worker", { workerStopped: true, outputFailing: "WLED_SEND_FAILED", lights: lights("unreachable") }],
+      ["a start the output refused", { startFailure: { bucket: CAPTURE_FAILURE_BUCKET.OUTPUT, reason: "" }, lights: lights("notConnected") }],
+      ["the next step after a connect", { ledSetupNext: "COM3", lights: lights("noLeds") }],
+      ["the setup guide's LED step", { onboardingStep: ONBOARDING_STEPS.LED_SETUP, lights: lights("noLeds") }],
+      ["LED Setup itself", { ledSetupOpen: true, lights: lights("noLeds") }],
+    ])("leaves it to what says more: %s", (_what, overrides) => {
+      expect(faults(overrides)).toEqual([]);
+    });
+
+    it("still says the other light beside one an event is about", () => {
+      const said = faults({ usbHeldOut: "unplugged", lights: lights("notConnected", "repair") });
+      expect(said.map(({ data }) => data)).toEqual([{ "data-light": "hue" }]);
     });
   });
 
@@ -474,7 +545,7 @@ describe("buildShellNotices", () => {
       expect(byId(input, id).shownBy).toBe(NOTICE_VIEW.DEVICES_HUE);
     });
 
-    // The Hue chip already says "Waiting" and why; a notice beside it repeated the same fact.
+    // Hue's own word is "Waiting" already; a notice beside it repeated the same fact.
     it("raises nothing while the launch waits for a held bridge, only when it gives up", () => {
       expect(build({ hueBootRetry: "waiting" }).map((notice) => notice.id)).not.toContain(SHELL_NOTICE_IDS.HUE_BOOT_RETRY);
       expect(byId({ hueBootRetry: "gaveUp" }, SHELL_NOTICE_IDS.HUE_BOOT_RETRY).kind).toBe("event");
@@ -605,7 +676,16 @@ describe("buildShellNotices", () => {
       const notice = byId({ availability: "none", uiMode: "full", lights: lights("notConnected", "unreachable") }, SHELL_NOTICE_IDS.OUTPUT_NONE, handlers);
       expect(notice.message).toBe("shell:notices.messages.outputNoneKnown[name=Desk,word=lights:state.notConnected]");
       notice.action?.onClick();
-      expect(handlers.openDevices).toHaveBeenCalledWith("strips");
+      expect(handlers.openLight).toHaveBeenCalledWith(expect.objectContaining({ id: "strip-1" }));
+    });
+
+    // LED Setup without a strip named opens the first one, whichever is in the way.
+    it("opens the layout of the strip that has none", () => {
+      const handlers = makeHandlers();
+      const [desk] = lights("lit");
+      const shelf: Light = { ...desk!, id: "strip-2", state: "noLeds" };
+      byId({ calibrationRequired: true, lights: [desk!, shelf] }, SHELL_NOTICE_IDS.CALIBRATION_REQUIRED, handlers).action?.onClick();
+      expect(handlers.openLight).toHaveBeenCalledWith(shelf);
     });
 
     it("offers a retry once the bridge probe gave up, and shows it pending while it runs", () => {

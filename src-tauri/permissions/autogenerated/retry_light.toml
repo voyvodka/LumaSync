@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-retry-light"
+description = "Enables the retry_light command without any pre-configured scope."
+commands.allow = ["retry_light"]
+
+[[permission]]
+identifier = "deny-retry-light"
+description = "Denies the retry_light command without any pre-configured scope."
+commands.deny = ["retry_light"]

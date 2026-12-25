@@ -12,7 +12,8 @@
 
 import type { LedCalibrationConfig } from "../src/shared/contracts/calibration";
 import { SHELL_STATE_SCHEMA_VERSION } from "../src/shared/contracts/shell";
-import type { MockDisplay, MockWorld } from "./state";
+import type { LedStrip } from "../src/shared/contracts/strips";
+import type { MockDisplay, MockLightStanding, MockWorld } from "./state";
 
 export const SCENARIO_IDS = [
   "first-launch",
@@ -30,6 +31,11 @@ export const SCENARIO_IDS = [
   "usb-unsupported-only",
   "capture-denied",
   "persist-failing",
+  "one-strip",
+  "two-strips",
+  "strip-did-not-start",
+  "three-lights",
+  "twelve-lights",
 ] as const;
 
 export type ScenarioId = (typeof SCENARIO_IDS)[number];
@@ -243,7 +249,145 @@ function furnished(): MockWorld {
   return w;
 }
 
+const usbPort = (name: string): MockWorld["serial"]["ports"][number] => ({ ...PORTS[0], name });
+
+function usbStrip(id: string, portName: string, name?: string): LedStrip {
+  return {
+    id,
+    ...(name ? { name } : {}),
+    enabled: true,
+    transport: { kind: "serial", portName },
+    hardware: {},
+    layout: FURNISHED_LAYOUT,
+  };
+}
+
+function wledStrip(id: string, ip: string, name?: string): LedStrip {
+  const sink = { ip, port: 4048, ledCount: 120, protocol: "ddp" } as const;
+  return { ...usbStrip(id, "", name), transport: { kind: "wled", sink } };
+}
+
+/** Ambilight on these strips. The mock holds one port open; the others say what `lightsSay` has them say. */
+function strips(ledStrips: LedStrip[], lightsSay: Record<string, MockLightStanding> = {}): MockWorld {
+  const w = base();
+  const names = ledStrips.flatMap(({ transport }) => (transport?.kind === "serial" ? [transport.portName] : []));
+  w.serial = { ports: names.map(usbPort), connectedPort: names[0] ?? null, healthFailsAt: null };
+  w.lighting = { mode: { kind: "ambilight", targets: ["usb"] } };
+  w.lightsSay = lightsSay;
+  w.shellState = {
+    ...w.shellState,
+    ledStrips,
+    lastOutputTargets: ["usb"],
+    lightingMode: { kind: "ambilight" },
+  };
+  return w;
+}
+
+/** The furnished world's bridge, streaming, beside what `w` has. */
+function withHue(w: MockWorld): MockWorld {
+  const { hue, shellState } = furnished();
+  const { lastHueBridge, lastHueAreaId, hueAppKey, hueClientKey, hueCredentialStatus, credentialStorageBackend } = shellState;
+  return {
+    ...w,
+    hue,
+    lighting: { mode: { kind: "ambilight", targets: ["usb", "hue"] } },
+    shellState: {
+      ...w.shellState,
+      lastHueBridge,
+      lastHueAreaId,
+      hueAppKey,
+      hueClientKey,
+      hueCredentialStatus,
+      credentialStorageBackend,
+      lastOutputTargets: ["usb", "hue"],
+    },
+  };
+}
+
+const LIT: MockLightStanding = { state: "lit", reason: null, detail: null };
+const blockedFor = (reason: MockLightStanding["reason"], detail: string | null = null): MockLightStanding => ({
+  state: "blocked",
+  reason,
+  detail,
+});
+
+/** Every state a light can have, once at least, in one list. */
+function twelveLights(): MockWorld {
+  const { layout: _layout, ...unmeasured } = usbStrip("stairs", "COM17", "Stairs");
+  return withHue(
+    strips(
+      [
+        usbStrip("desk", "COM10", "Desk"),
+        wledStrip("tv", "192.168.1.42", "TV"),
+        usbStrip("shelf", "COM11", "Shelf"),
+        { ...usbStrip("bed", "COM12", "Bed"), enabled: false },
+        usbStrip("window", "COM13", "Window"),
+        wledStrip("door", "192.168.1.57", "Door"),
+        usbStrip("sofa", "COM14", "Sofa"),
+        usbStrip("ceiling", "COM15", "Ceiling"),
+        usbStrip("mirror", "COM16", "Mirror"),
+        unmeasured,
+        { ...usbStrip("wall", "", "Wall"), transport: null },
+      ],
+      {
+        tv: LIT,
+        shelf: { state: "ready", reason: null, detail: null },
+        door: { state: "silent", reason: null, detail: null },
+        sofa: { state: "unplugged", reason: null, detail: "PORT_NOT_FOUND" },
+        ceiling: blockedFor("portInUse", "CONNECT_IO_ERROR"),
+        mirror: blockedFor("fault", "LED_OUTPUT_WRITE_FAILED"),
+        stairs: blockedFor("setZoneCount"),
+        hue: { state: "taken", reason: "otherApp", detail: null },
+      },
+    ),
+  );
+}
+
 export const SCENARIOS: Record<ScenarioId, Scenario> = {
+  "one-strip": {
+    id: "one-strip",
+    label: "Lights: one strip",
+    summary: "One USB strip in the list, lit. What most users have.",
+    build: () => ({ ...strips([usbStrip("strip-1", "COM10")]), scenario: "one-strip" }),
+  },
+  "two-strips": {
+    id: "two-strips",
+    label: "Lights: two strips",
+    summary: "Two USB strips, one of them unplugged.",
+    build: () => ({
+      ...strips([usbStrip("desk", "COM10", "Desk"), usbStrip("shelf", "COM11", "Shelf")], {
+        shelf: { state: "unplugged", reason: null, detail: "PORT_NOT_FOUND" },
+      }),
+      scenario: "two-strips",
+    }),
+  },
+  "strip-did-not-start": {
+    id: "strip-did-not-start",
+    label: "Lights: a strip did not start",
+    summary: "Two USB strips, both connected. The mode asked for both and one refused its first frame.",
+    build: () => ({
+      ...strips([usbStrip("desk", "COM10", "Desk"), usbStrip("shelf", "COM11", "Shelf")], {
+        shelf: blockedFor("fault", "LED_OUTPUT_WRITE_FAILED"),
+      }),
+      scenario: "strip-did-not-start",
+    }),
+  },
+  "three-lights": {
+    id: "three-lights",
+    label: "Lights: strip, WLED and Hue",
+    summary: "One light of each kind, all lit.",
+    build: () => {
+      const w = withHue(strips([usbStrip("desk", "COM10", "Desk"), wledStrip("panel", "192.168.1.42")], { panel: LIT }));
+      w.wled = { ...furnished().wled, connectedHost: "192.168.1.42" };
+      return { ...w, scenario: "three-lights" };
+    },
+  },
+  "twelve-lights": {
+    id: "twelve-lights",
+    label: "Lights: twelve, in every state",
+    summary: "Eleven strips and Hue, each state at least once. The panel sets any other.",
+    build: () => ({ ...twelveLights(), scenario: "twelve-lights" }),
+  },
   "first-launch": {
     id: "first-launch",
     label: "Very first launch",
@@ -388,7 +532,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     summary: "The same relaunch with a strip plugged in: USB runs at once, Hue joins when the bridge lets go after 12 s.",
     build: () => {
       const w = furnished();
-      // The serial strip alone, so the status bar names USB rather than WLED.
+      // The serial strip alone, so Outputs names USB rather than WLED.
       w.wled = { devices: [], connectedHost: null, testOutcome: "WLED_TEST_LIVE_CONFIRMED" };
       w.hue.streaming = false;
       w.hue.everActive = false;

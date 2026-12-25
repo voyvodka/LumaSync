@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 
 import { useLightingActions, useLightingControlState, type LightingControlState } from "@/features/mode/state/lightingControl";
 import { usePreference } from "@/features/persistence/preferences";
-import { useRuntimeTelemetry } from "@/features/telemetry/hooks/useRuntimeTelemetry";
 import { cx } from "@/shared/lib/cx";
 import { shallowEqual } from "@/shared/lib/store";
 import { IconChevronDown } from "@/shared/ui/icons";
@@ -16,6 +15,7 @@ import { LIGHT_STATE, type LightTone } from "../model/lightState";
 import { isSetUp, lightName, lightStateView, lightSwitch, targetsAfterToggle, type Light } from "../model/lights";
 import { useLights, useOpenLight } from "../state/lights";
 import styles from "./LightsBar.module.css";
+import { LiveStats } from "./LiveStats";
 import { useKeptFocus } from "./useKeptFocus";
 
 /** One more and their names no longer fit beside each other at the compact window's width. */
@@ -159,7 +159,7 @@ function LightCell({ light, lights, rated, onLeave }: LightCellProps) {
       <span className={styles.name}>{lightName(light, t)}</span>
       <span className={styles.word} data-tone={view.tone}>
         <TickWord id={light.state}>{t(view.word)}</TickWord>
-        {rated && showNerdStats ? <Rate /> : null}
+        {rated && showNerdStats ? <LiveStats /> : null}
       </span>
     </span>
   );
@@ -194,18 +194,5 @@ function LightCell({ light, lights, rated, onLeave }: LightCellProps) {
         />
       ) : null}
     </div>
-  );
-}
-
-/** Mounted only while it is asked for and a light gets frames: that is what stops the poll. */
-function Rate() {
-  const { t } = useTranslation();
-  const { fps } = useRuntimeTelemetry();
-  if (fps === null) return null;
-  return (
-    <span className={styles.rate} data-testid="lights-bar-rate">
-      {" · "}
-      {t("lights:bar.rate", { fps: Math.round(fps) })}
-    </span>
   );
 }
