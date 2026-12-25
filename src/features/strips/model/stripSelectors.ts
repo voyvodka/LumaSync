@@ -21,9 +21,11 @@ export function stripsOf(state: StripSource): LedStrip[] {
   return state.ledStrips != null ? readStoredStrips(state.ledStrips) : legacyStripsOf(state);
 }
 
-/** The strip a setting with no strip named applies to: the first one enabled. */
+/** The strip a setting with no strip named applies to: the first one enabled, else the first, as `primary_strip`
+ *  picks it in Rust. */
 export function primaryStripOf(state: StripSource): LedStrip | undefined {
-  return stripsOf(state).find((strip) => strip.enabled);
+  const strips = stripsOf(state);
+  return strips.find((strip) => strip.enabled) ?? strips[0];
 }
 
 /** The first saved port, whether or not its strip is on. */

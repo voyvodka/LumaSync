@@ -131,8 +131,7 @@ pub(crate) struct StripSet {
     /// Earliest connected first.
     pub driven: Vec<DrivenStrip>,
     pub left_out: Vec<LeftOutStrip>,
-    /// The saved strip a setting with no strip named applies to (`primary_strip`), whether or not
-    /// it is connected.
+    /// The first saved strip that is on, whether or not it is connected.
     pub primary_saved: Option<String>,
     /// A test asked for these strips by id (`only`).
     pub named: bool,
@@ -382,7 +381,7 @@ pub(crate) fn resolve_strips(saved: &[LedStrip], connected: Vec<UsbOutputPlan>) 
     StripSet {
         driven,
         left_out,
-        // `primary_strip`'s rule: the first enabled strip in the saved order.
+        // `primary_strip`'s rule, but no strip that is off: those are not driven.
         primary_saved: saved
             .iter()
             .find(|strip| strip.enabled)
