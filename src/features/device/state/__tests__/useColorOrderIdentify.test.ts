@@ -18,6 +18,7 @@ const STOP_FAILED = result(LED_TEST_STATUS.PATTERN_RUNTIME_ERROR, true);
 
 function setup(start: () => Promise<LedTestPatternResult>, stop: () => Promise<LedTestPatternResult> = async () => STOPPED) {
   const deps = {
+    stripId: "desk",
     start: vi.fn(start),
     stop: vi.fn(stop),
     save: vi.fn<(order: LedColorOrder) => Promise<void>>(async () => {}),

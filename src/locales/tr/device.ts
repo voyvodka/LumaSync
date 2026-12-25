@@ -73,9 +73,9 @@ const device: Catalogue<typeof enDevice> = {
       question: "Şerit yanıp söndü mü?",
       yes: "Evet",
       no: "Hayır",
-      notSent: "Yanıp söndürme şeride değil, yalnızca önizlemeye gitti. Şeridi bağlayıp tekrar dene.",
+      notSent: "Yanıp söndürme şeride ulaşmadı. Bağlı olduğunu kontrol edip tekrar dene.",
+      busy: "Işıkları bir test ya da LED önizleme sahnesi kullanıyor. Onu durdurup tekrar dene.",
       failed: "Yanıp söndürme başlayamadı. Hiçbir şey değişmedi.",
-      stopFailed: "Yanıp söndürme durdurulamadı; şerit hâlâ yanıyor olabilir. Durdurmak için modu Kapalı'ya al.",
       help: {
         title: "Kontrol edilecekler, en olasıdan başlayarak:",
         ground: "Şeridin kendi 5 V güç kaynağı var ve bu kaynağın eksisi denetleyicinin eksisine bağlı.",
@@ -137,6 +137,7 @@ const device: Catalogue<typeof enDevice> = {
     forgetConfirm: "{{name}} unutulsun mu? Düzeni ve ayarları da gider; LumaSync açılışta ona bir daha bağlanmaz.",
     forgetFailed: "Şerit unutulmadı. Hiçbir şey değişmedi.",
     hardwareFailed: "Değişiklik kaydedilmedi; şerit önceki ayarında kalıyor.",
+    oneWled: "Şimdilik yalnızca bir WLED cihazı çalışabiliyor. Bunu kullanmak için diğerini unut.",
     disconnectFailed: "Şeridin bağlantısı kesilmedi: çalışan mod onu bırakmadı.",
   },
   healthCheck: {
@@ -242,22 +243,12 @@ const device: Catalogue<typeof enDevice> = {
       pairBridge: "{{name}} · Eşleştir",
       addBridge: "Hue Bridge ekle",
       addStrip: "Şerit ekle",
-      on: "bağlı",
-      off: "bağlı değil",
     },
     wled: {
       manualIp: "WLED IP",
       manualIpPlaceholder: "örn. 192.168.1.50",
       invalidIp: "192.168.1.42 gibi bir IPv4 adresi gir.",
       ipRequired: "Cihazı bulmak için WLED cihazının IP adresini gir.",
-      forgetConfirm: {
-        body: "LumaSync {{ip}} adresine göndermeyi bırakır ve açılışta artık ona bağlanmaz. Aydınlatma diğer çıkışlarında sürer; tek çıkış buysa durur.",
-        confirm: "Cihazı unut",
-        cancel: "İptal",
-      },
-      restore: {
-        failed: "{{ip}} adresindeki kayıtlı WLED cihazına yeniden bağlanılamadı.",
-      },
       status: {
         discoveryOk: "Tarama tamamlandı.",
         discoveryTimeout: "Bu adreste yanıt veren olmadı. Cihazın açık ve aynı ağda olduğunu kontrol et.",

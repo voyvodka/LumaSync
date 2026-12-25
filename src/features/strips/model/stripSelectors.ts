@@ -22,12 +22,8 @@ export function stripsOf(state: StripSource): LedStrip[] {
 }
 
 /** The strip a setting with no strip named applies to: the first one enabled. */
-export function primaryStrip(strips: readonly LedStrip[]): LedStrip | undefined {
-  return strips.find((strip) => strip.enabled);
-}
-
 export function primaryStripOf(state: StripSource): LedStrip | undefined {
-  return primaryStrip(stripsOf(state));
+  return stripsOf(state).find((strip) => strip.enabled);
 }
 
 /** The port a launch reconnects, whether or not its strip is the primary one. */

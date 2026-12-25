@@ -2,16 +2,18 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { WLED_STATUS, type WledCommandStatus, type WledDeviceInfo } from "@/shared/contracts/device";
+import { LIGHT_REASON, LIGHT_STATE, RETRY_LIGHT_STATUS, type LightRow } from "@/shared/contracts/lights";
 import { parseCommandError } from "@/shared/contracts/status";
-import type { LedStrip, StripTransport } from "@/shared/contracts/strips";
+import { isLetGo, lightWhyOf } from "@/features/lights/model/lightState";
+import { retryOneLight } from "@/features/lights/state/lightCommands";
 import { useHeldFlag, useHeldValue } from "@/shared/lib/useHeldFlag";
 import { DeviceStateRow } from "@/shared/ui/DeviceStateRow/DeviceStateRow";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowButton, RowNote, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
 
-import { STRIP_STATE_VIEW, wledStripState } from "../model/stripState";
+import { STRIP_PAGE_VIEW, stripViewOf } from "../model/stripState";
 import { FLASH_PROBLEM_KEYS, useStripUnlit, type FlashOutcome } from "../state/stripFlash";
-import { useWledConnect, type WledConnectDeps } from "../state/useWledConnect";
+import type { WledConnectDeps } from "../state/useWledConnect";
 import type { ActiveWledSink } from "../useWledSink";
 import { testWledBridge } from "../wledApi";
 import { WledAddressRow } from "./AddStripRows";
@@ -20,16 +22,20 @@ import { StripHealthRow, type HealthResult } from "./StripHealthRow";
 import { ColorCorrectionRow } from "./ColorCorrectionRow";
 import { StripLayoutRow } from "./StripLayoutRow";
 import { StripName } from "./StripName";
-import { UnlitHelp, WledCodedNote } from "./StripNotes";
+import { useStripForget } from "./useStripForget";
+import { LightWhyNote, UnlitHelp, WledCodedNote } from "./StripNotes";
 import pageStyles from "@/shared/ui/SettingRow/SettingPage.module.css";
-
-type WledTransport = Extract<StripTransport, { kind: "wled" }>;
 
 export interface WledStripPageProps {
   isActive: boolean;
-  strip: LedStrip & { transport: WledTransport };
+  /** The row of a WLED device. */
+  light: LightRow;
+  /** Its address. */
+  ip: string;
+  /** A write with no strip named, as a new address is, lands on this one. */
+  primary: boolean;
   name: string;
-  wled: Pick<ActiveWledSink, "activeWledIp" | "activeWledReachable" | "restore" | "markConnected" | "forget">;
+  wled: Pick<ActiveWledSink, "activeWledIp" | "savedSink" | "markConnected">;
   onNavigateToLedSetup?: () => void;
   /** The captured display, named when there is more than one; for the Layout row. */
   capturedDisplay?: string | null;
@@ -46,7 +52,9 @@ export interface WledStripPageProps {
  */
 export function WledStripPage({
   isActive,
-  strip,
+  light,
+  ip,
+  primary,
   name,
   wled,
   onNavigateToLedSetup,
@@ -59,32 +67,27 @@ export function WledStripPage({
 }: WledStripPageProps) {
   const { t } = useTranslation();
   const headingId = useId();
-  const { ip, ledCount } = strip.transport.sink;
-  const connector = useWledConnect(connectDeps);
-  const unlit = useStripUnlit(strip.id);
-  const restore = wled.restore?.ip === ip ? wled.restore : null;
-  const restoring = restore !== null && restore.status === null;
+  const ledCount = light.deviceZones;
+  const sink = wled.savedSink?.ip === ip ? wled.savedSink : null;
+  const unlit = useStripUnlit(light.id);
   const bound = wled.activeWledIp === ip;
-  const connecting = useHeldFlag(connector.connecting === ip || restoring);
-  const [failure, setFailure] = useState<WledCommandStatus | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const trying = useHeldFlag(retrying || light.state === LIGHT_STATE.OPENING);
   const [flashProblem, setFlashProblem] = useState<Exclude<FlashOutcome, "lit"> | null>(null);
-  const [forgetFailed, setForgetFailed] = useState<WledCommandStatus | null>(null);
-  // A failed launch reconnect is said once, until this page tries again.
-  const restoreFailure = !bound && failure === null ? (restore?.status ?? null) : null;
-  // Bound and not answering, or the launch could not reach it.
-  const state = wledStripState({ connecting, bound, silent: bound ? !wled.activeWledReachable : restoreFailure !== null, unlit });
-  const view = STRIP_STATE_VIEW[state];
-  const shownFailure = useHeldValue(failure ?? restoreFailure, connecting);
+  const view = stripViewOf(light, { trying, unlit, firmwareMismatch: false });
+  const isUnlit = view === STRIP_PAGE_VIEW.unlit;
+  const why = useHeldValue(lightWhyOf(light), trying);
+  const whyCode = useHeldValue(light.detail, trying);
 
-  // The device may be on under another address. Recorded on the strip a write with no strip named
-  // lands on, which is this one while it is enabled.
-  const asksAddress = strip.enabled && (bound ? !wled.activeWledReachable : shownFailure !== null);
+  // The device may be on under another address. It stays put through a try, as the note does.
+  const silent = light.reason === LIGHT_REASON.NO_ANSWER || light.state === LIGHT_STATE.SILENT;
+  const asksAddress = useHeldValue(primary && silent, trying);
 
   const [check, setCheck] = useState<{ status: WledCommandStatus; at: number } | null>(null);
   const [checkRunning, setChecking] = useState(false);
   const checking = useHeldFlag(checkRunning);
   const runCheck = async () => {
-    const device: WledDeviceInfo = { ip, ledCount };
+    const device: WledDeviceInfo = { ip, ledCount: ledCount ?? 0 };
     setChecking(true);
     try {
       setCheck({ status: (await checkBridge(device)).status, at: Date.now() });
@@ -106,31 +109,36 @@ export function WledStripPage({
             note: <WledCodedNote status={check.status} testId="strip-health-failed" />,
           };
 
-  // The last failure stays up through the retry and is replaced by its answer, so the note does not blink.
-  const connect = async () => {
-    const status = await connector.connect(ip, wled.markConnected);
-    setFailure(status.code === WLED_STATUS.CONNECT_OK ? null : status);
+  // One device is bound at a time: beside it there is nothing to try.
+  const [askedBeside, setAskedBeside] = useState(false);
+  const beside = askedBeside && isLetGo(light);
+  // Answers before the try is over: the row says what comes of it.
+  const retry = async () => {
+    setAskedBeside(false);
+    setRetrying(true);
+    try {
+      setAskedBeside((await retryOneLight(light.id)) === RETRY_LIGHT_STATUS.SWITCHED_OFF);
+    } catch (error) {
+      console.error("[LumaSync] trying the WLED device again failed:", error);
+    } finally {
+      setRetrying(false);
+    }
   };
 
-  const forget = async () => {
-    setForgetFailed(null);
-    const status = await wled.forget(ip);
-    if (status.code !== WLED_STATUS.FORGET_OK) setForgetFailed(status);
-  };
+  const forget = useStripForget(light.id, name);
 
   const action =
-    view.action === "flash" || state === "unlit" ? (
+    view.action === "flash" ? (
       <StripFlash
-        stripId={strip.id}
-        layout={strip.layout}
-        label={state === "unlit" ? "retry" : "flash"}
-        primary={state === "unlit"}
+        stripId={light.id}
+        label={isUnlit ? "retry" : "flash"}
+        primary={isUnlit}
         onProblem={setFlashProblem}
         auto={autoFlash}
         onAutoDone={onAutoFlashDone}
       />
     ) : view.action === "connect" || view.action === "retry" ? (
-      <RowButton primary onClick={() => void connect()} data-testid="strip-connect">
+      <RowButton primary onClick={() => void retry()} data-testid="strip-connect">
         {t(view.action === "retry" ? "device:strip.action.retry" : "device:strip.action.connect")}
       </RowButton>
     ) : null;
@@ -138,47 +146,28 @@ export function WledStripPage({
   // The letting-go action last, as on the Hue page.
   const menuItems = [
     ...(onNavigateToRoomMap ? [{ id: "map", label: t("device:strip.action.openInMap"), onSelect: onNavigateToRoomMap }] : []),
-    {
-      id: "forget",
-      label: t("device:strip.action.forget"),
-      danger: true,
-      onSelect: () => void forget(),
-      confirm: {
-        text: t("device:page.wled.forgetConfirm.body", { ip }),
-        confirmLabel: t("device:page.wled.forgetConfirm.confirm"),
-        cancelLabel: t("device:page.wled.forgetConfirm.cancel"),
-        testId: "wled-forget-confirm",
-        confirmTestId: "wled-forget-confirm-yes",
-      },
-    },
+    forget.item,
   ];
 
   return (
     <section className={pageStyles.page} hidden={!isActive} aria-labelledby={headingId} data-testid="wled-strip-page">
-      <StripName stripId={strip.id} name={name} renamed={strip.name !== undefined} headingId={headingId} />
+      <StripName stripId={light.id} name={name} renamed={light.name !== null} headingId={headingId} />
       <div className={pageStyles.rows}>
         <Reveal open>
           <DeviceStateRow
             label={t("device:strip.row.device")}
-            hint={t("device:strip.wledProtocol", { protocol: strip.transport.sink.protocol.toUpperCase(), port: strip.transport.sink.port })}
+            hint={sink ? t("device:strip.wledProtocol", { protocol: sink.protocol.toUpperCase(), port: sink.port }) : undefined}
             value={ip}
             testId="strip-controller"
-            stateKey={state}
+            stateKey={view.word}
             word={t(view.word)}
             tone={view.tone}
             stateTestId="strip-state"
             actions={action}
             menu={{ label: t("device:strip.action.more", { name }), items: menuItems, testId: "strip-more" }}
           >
-            <Reveal open={shownFailure !== null}>
-              {shownFailure ? (
-                <WledCodedNote
-                  status={shownFailure}
-                  prefix={restoreFailure ? t("device:page.wled.restore.failed", { ip }) : undefined}
-                  testId="wled-connect-failed"
-                />
-              ) : null}
-            </Reveal>
+            <Reveal open={why !== null}>{why ? <LightWhyNote why={why} code={whyCode} /> : null}</Reveal>
+            <Reveal open={beside}>{beside ? <RowNote tone="status" testId="wled-beside">{t("device:strip.oneWled")}</RowNote> : null}</Reveal>
             <Reveal open={flashProblem !== null}>
               {flashProblem ? (
                 <RowNote tone="error" testId="strip-flash-problem">
@@ -186,14 +175,8 @@ export function WledStripPage({
                 </RowNote>
               ) : null}
             </Reveal>
-            <Reveal open={forgetFailed !== null}>
-              {forgetFailed ? (
-                <RowNote tone="error" testId="wled-forget-failed">
-                  {t("device:page.wled.status.forgetFailed")}
-                </RowNote>
-              ) : null}
-            </Reveal>
-            <Reveal open={state === "unlit"}>
+            {forget.note}
+            <Reveal open={isUnlit}>
               <UnlitHelp />
             </Reveal>
           </DeviceStateRow>
@@ -205,8 +188,7 @@ export function WledStripPage({
               moves
               primary={false}
               onBound={wled.markConnected}
-              onAdded={() => setFailure(null)}
-              blocked={connecting}
+              blocked={trying}
               deps={connectDeps}
             />
           ) : null}
@@ -215,14 +197,14 @@ export function WledStripPage({
         <Reveal open>
           <SettingRow
             label={t("device:strip.row.ledCount")}
-            value={t("device:strip.ledCountValue", { count: ledCount })}
+            value={ledCount === null ? undefined : t("device:strip.ledCountValue", { count: ledCount })}
             testId="strip-led-count"
           />
         </Reveal>
 
         <Reveal open>
           <StripLayoutRow
-            strip={strip}
+            layout={light.layout}
             primary={view.action === "flash"}
             display={capturedDisplay}
             onOpen={onNavigateToLedSetup}

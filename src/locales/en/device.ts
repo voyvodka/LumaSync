@@ -71,9 +71,9 @@ export default {
       question: "Did the strip blink?",
       yes: "Yes",
       no: "No",
-      notSent: "The blink reached only the preview, not the strip. Connect it and try again.",
+      notSent: "The blink didn't reach the strip. Check that it is connected and try again.",
+      busy: "A test or an LED preview scene is using the lights. Stop it, then try again.",
       failed: "The blink could not start. Nothing was changed.",
-      stopFailed: "The blink could not be stopped; the strip may still be lit. Switch the mode Off to stop it.",
       help: {
         title: "Things to check, most likely first:",
         ground: "The strip has its own 5 V supply, and that supply's ground is wired to the controller's ground.",
@@ -135,6 +135,7 @@ export default {
     forgetConfirm: "Forget {{name}}? Its layout and settings go with it, and LumaSync no longer connects to it at launch.",
     forgetFailed: "The strip was not forgotten. Nothing was changed.",
     hardwareFailed: "The change was not saved; the strip keeps its previous setting.",
+    oneWled: "Only one WLED device can run for now. Forget the other one to use this one.",
     disconnectFailed: "The strip was not disconnected: the running mode would not let go of it.",
   },
   healthCheck: {
@@ -240,22 +241,12 @@ export default {
       pairBridge: "{{name}} · Pair",
       addBridge: "Add a bridge",
       addStrip: "Add a strip",
-      on: "connected",
-      off: "not connected",
     },
     wled: {
       manualIp: "WLED IP",
       manualIpPlaceholder: "e.g. 192.168.1.50",
       invalidIp: "Enter an IPv4 address, such as 192.168.1.42.",
       ipRequired: "Enter your WLED device's IP address to discover it.",
-      forgetConfirm: {
-        body: "LumaSync stops sending to {{ip}} and no longer connects to it at launch. Lighting keeps running on your other outputs, or stops if this was the only one.",
-        confirm: "Forget device",
-        cancel: "Cancel",
-      },
-      restore: {
-        failed: "Could not reconnect to the saved WLED device at {{ip}}.",
-      },
       status: {
         discoveryOk: "Discovery completed.",
         discoveryTimeout: "Nothing answered at this address. Check that the device is on and on the same network.",

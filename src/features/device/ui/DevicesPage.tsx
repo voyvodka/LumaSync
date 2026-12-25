@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { useTranslation } from "react-i18next";
 
 import type { HueRuntimeTriggerSource } from "@/shared/contracts/hue";
-import { shellStore } from "@/features/persistence/shellStore";
 import { useHueOffBehavior } from "@/features/hue/state/useHueOffBehavior";
 import { useHuePlacements } from "@/features/hue/state/useHuePlacements";
 import { useHueOnboarding } from "@/features/hue/useHueOnboarding";
@@ -10,22 +9,20 @@ import { HuePage, type HuePageProps } from "@/features/hue/ui/HuePage";
 import { useOptionalLightingState, type LightingControlState } from "@/features/mode/state/lightingControl";
 import { useSessionState } from "@/shared/lib/useSessionState";
 import { Rail } from "@/shared/ui/Rail/Rail";
-import { primaryStrip, stripsOf } from "@/features/strips/model/stripSelectors";
+import { lightViewOf } from "@/features/lights/model/lightState";
+import { sameRows, useLightRows } from "@/features/lights/state/lightsStore";
+import { LIGHT_BRAND, LIGHT_REASON, type LightRow } from "@/shared/contracts/lights";
 import type { LightingOutputsStatusCode } from "@/shared/contracts/lightingRuntime";
 import { LIGHTING_MODE_KIND } from "@/shared/contracts/mode";
-import type { LedStrip } from "@/shared/contracts/strips";
 import type { DeviceCategory, DeviceCategoryRequest } from "../model/deviceCategories";
-import {
-  categoryOfEntry,
-  deviceRailEntries,
-  entryForCategory,
-  type DeviceRailEntry,
-} from "../model/deviceRail";
+import { portOf, primaryStripRow } from "@/features/lights/model/stripRows";
+import { categoryOfEntry, deviceRailEntries, entryForCategory, type DeviceRailEntry } from "../model/deviceRail";
 import { railItem, stripName } from "./deviceRailRows";
 import { AddStripPage, FoundPortPage } from "./AddStripPage";
 import type { AddedOutput } from "./AddStripRows";
 import { ColorCorrectionRow } from "./ColorCorrectionRow";
 import { StripPage } from "./StripPage";
+import { UnknownStripPage } from "./UnknownStripPage";
 import { WledStripPage } from "./WledStripPage";
 import { useDeviceConnection } from "../useDeviceConnection";
 import { useActiveWledSink } from "../useWledSink";
@@ -37,10 +34,10 @@ const ARRIVAL_WAIT_MS = 5000;
 /** The strip LED Setup lays out, as Devices knows it. */
 export interface LedSetupTarget {
   /** `null` with no strip saved yet: the first layout makes one. */
-  strip: LedStrip | null;
+  strip: LightRow | null;
   /** Its name on the rail, for the way back. */
   name: string;
-  /** The strip a layout with no strip named applies to — the one the lighting reads. */
+  /** The strip a setting with no strip named applies to. */
   primary: boolean;
   /** Its serial port, when it has one. */
   port: string | null;
@@ -71,19 +68,23 @@ export interface DevicesPageProps {
   categoryRequest?: DeviceCategoryRequest | null;
   /** The category on view and the strip whose page it is, and `null` on unmount; the shell's notices defer to it. */
   onVisibleCategoryChange?: (category: DeviceCategory | null, stripId?: string) => void;
-  /** A bridge is paired and Hue is streaming: the bridge row's dot. */
-  hueActive?: boolean;
 }
 
 const selectLightingOff = (state: LightingControlState | null) => state?.lightingMode.kind === LIGHTING_MODE_KIND.OFF;
 const selectHueLeftOut = (state: LightingControlState | null) => state?.hueHeldOutReason ?? null;
+const everyRow = (rows: readonly LightRow[] | null) => rows;
+const selectHueView = (rows: readonly LightRow[] | null) => {
+  const hue = rows?.find(({ brand }) => brand === LIGHT_BRAND.HUE);
+  return hue ? lightViewOf(hue) : null;
+};
 
 /** The Hue page beside the running mode, read here so a mode change re-renders this page and not the rail
  *  or an open LED Setup. */
-function LitHuePage(props: Omit<HuePageProps, "lightingOff" | "leftOutReason">) {
+function LitHuePage(props: Omit<HuePageProps, "lightingOff" | "leftOutReason" | "light">) {
   const lightingOff = useOptionalLightingState(selectLightingOff);
   const leftOutReason = useOptionalLightingState(selectHueLeftOut);
-  return <HuePage {...props} lightingOff={lightingOff} leftOutReason={leftOutReason} />;
+  const light = useLightRows(selectHueView);
+  return <HuePage {...props} lightingOff={lightingOff} leftOutReason={leftOutReason} light={light} />;
 }
 
 export function DevicesPage({
@@ -97,7 +98,6 @@ export function DevicesPage({
   onRestartHueOutput,
   categoryRequest = null,
   onVisibleCategoryChange,
-  hueActive = false,
 }: DevicesPageProps) {
   const { t } = useTranslation();
 
@@ -108,7 +108,6 @@ export function DevicesPage({
 
   const { selectedAreaId } = hue;
   // The controller scans what is plugged in as it starts, and the port watcher keeps the list in step.
-  const { connectedPort } = device;
   const wled = useActiveWledSink();
   const { activeWledIp } = wled;
 
@@ -118,49 +117,20 @@ export function DevicesPage({
   // -------------------------------------------------------------------------
   // The rail: one row per device
   // -------------------------------------------------------------------------
-  // Remembered for the session, so a return opens on the rows it left instead of filling them in.
-  const [strips, setStrips] = useSessionState<LedStrip[] | null>("devices.strips", null);
-  // Until this visit has read them they are the last visit's, and may miss a strip saved since.
-  const [stripsRead, setStripsRead] = useState(false);
-  useEffect(() => {
-    let cancelled = false;
-    const read = () => {
-      shellStore
-        .load()
-        .then((state) => {
-          if (cancelled) return;
-          setStrips(stripsOf(state));
-          setStripsRead(true);
-        })
-        .catch((error: unknown) => {
-          console.error("[LumaSync] Devices: reading the strips failed:", error);
-        });
-    };
-    read();
-    // A connect, a WLED bind or a forget rewrites the strips from elsewhere.
-    const stop = shellStore.onSaved((saved) => {
-      if ("ledStrips" in saved) read();
-    });
-    return () => {
-      cancelled = true;
-      stop();
-    };
-  }, [setStrips]);
+  // Rust's list, which the shell follows for the whole session: a return opens on the rows as they are.
+  const lights = useLightRows(everyRow, sameRows);
 
   // A bridge is the Hue row once it is paired; before that it is something found.
   const pairedBridgeId = hue.credentials !== null ? hue.selectedBridgeId : null;
   const entries: DeviceRailEntry[] | null =
-    strips === null
+    lights === null
       ? null
       : deviceRailEntries({
-          strips,
+          lights,
           ports: device.ports,
-          connectedPort,
-          activeWledIp,
           hue: {
             bridgeName: pairedBridgeId !== null ? (hue.selectedBridge?.name ?? null) : null,
             pairedBridgeId,
-            streaming: hueActive,
             found: hue.bridges,
           },
         });
@@ -168,11 +138,9 @@ export function DevicesPage({
   // A deep link wins once; after that the row the user last chose stays, until a restart.
   const [storedEntry, setStoredEntry] = useSessionState<string | null>("devices.entry", null);
   const [handledRequest, setHandledRequest] = useSessionState<number | null>("devices.handledRequest", null);
-  const named = categoryRequest?.stripId;
-  const namedKnown = stripsRead || named === undefined || strips?.some((strip) => strip.id === named);
-  if (entries !== null && categoryRequest !== null && categoryRequest.nonce !== handledRequest && namedKnown) {
+  if (entries !== null && categoryRequest !== null && categoryRequest.nonce !== handledRequest) {
     setHandledRequest(categoryRequest.nonce);
-    setStoredEntry(entryForCategory(entries, categoryRequest.category, named));
+    setStoredEntry(entryForCategory(entries, categoryRequest.category, categoryRequest.stripId));
   }
   // A row that went away (a port unplugged, a strip forgotten) falls back to the first strip; a
   // found bridge that was just paired is the Hue row now.
@@ -206,7 +174,7 @@ export function DevicesPage({
   };
 
   // Layout effects, so a notice this page already shows is gone before paint.
-  const activeStripId = activeEntry?.kind === "strip" ? activeEntry.strip.id : null;
+  const activeStripId = activeEntry?.kind === "strip" ? activeEntry.light.id : null;
   useLayoutEffect(() => {
     if (activeStripId === null) onVisibleCategoryChange?.(activeCategory);
     else onVisibleCategoryChange?.(activeCategory, activeStripId);
@@ -226,39 +194,37 @@ export function DevicesPage({
       (entry) =>
         entry.kind === "strip" &&
         (arriving.kind === "serial"
-          ? entry.strip.transport?.kind === "serial" && entry.strip.transport.portName === arriving.portName
-          : entry.strip.transport?.kind === "wled" && entry.strip.transport.sink.ip === arriving.ip),
+          ? portOf(entry.light) === arriving.portName
+          : entry.light.brand === LIGHT_BRAND.WLED && entry.light.address === arriving.ip),
     );
     if (landed?.kind === "strip") {
       setArriving(null);
       setStoredEntry(landed.id);
-      setFlashFor(landed.strip.id);
+      setFlashFor(landed.light.id);
     }
   }
 
   // Adding moves the strip that is driven now: one strip at a time until several can run.
-  const driven = strips?.find((strip) => strip.enabled && strip.transport !== null) ?? null;
-  const drivenEntry = entries?.find((entry) => entry.kind === "strip" && entry.strip === driven);
-  const replaces = drivenEntry?.kind === "strip" ? stripName(drivenEntry, t) : null;
+  const primary = lights && primaryStripRow(lights);
+  const primaryEntry = entries?.find((entry) => entry.kind === "strip" && entry.light === primary);
+  const replaces = primaryEntry?.kind === "strip" && primaryEntry.light.address !== null ? stripName(primaryEntry, t) : null;
   const foundPorts = entries?.flatMap((entry) => (entry.kind === "port" ? [entry.port] : [])) ?? [];
   const otherPorts = device.ports.filter((port) => !port.isSupported);
   const showsHue = activeEntry?.kind === "hue" || activeEntry?.kind === "bridge";
 
   // With no strip named, the strip a layout with no strip named applies to; none before the first.
   const editedStrip =
-    ledSetup === null || strips === null
+    ledSetup === null || lights === null
       ? null
       : ledSetup.stripId === null
-        ? (primaryStrip(strips) ?? null)
-        : (strips.find((strip) => strip.id === ledSetup.stripId) ?? null);
-  // Not the "no strip yet" of a first layout, which would lay out another one: forgotten while open, or
-  // saved since the last visit and not read yet.
-  const editedMissing = ledSetup !== null && ledSetup.stripId !== null && strips !== null && editedStrip === null;
-  const editedGone = editedMissing && stripsRead;
+        ? primary
+        : (lights.find((light) => light.id === ledSetup.stripId) ?? null);
+  // Not the "no strip yet" of a first layout, which would lay out another one: forgotten while open.
+  const editedGone = ledSetup !== null && ledSetup.stripId !== null && lights !== null && editedStrip === null;
   useEffect(() => {
     if (editedGone) onLedSetupStripGone?.();
   }, [editedGone, onLedSetupStripGone]);
-  const editedEntry = entries?.find((entry) => entry.kind === "strip" && entry.strip.id === editedStrip?.id);
+  const editedEntry = entries?.find((entry) => entry.kind === "strip" && entry.light.id === editedStrip?.id);
   // Back from LED Setup lands on the strip it laid out.
   const editedEntryId = editedEntry?.id ?? null;
   const [returnedTo, setReturnedTo] = useState<string | null>(null);
@@ -269,12 +235,12 @@ export function DevicesPage({
     setReturnedTo(null);
   }
   const editor =
-    ledSetup !== null && strips !== null && renderLedSetup && !editedMissing
+    ledSetup !== null && lights !== null && renderLedSetup && !editedGone
       ? renderLedSetup({
           strip: editedStrip,
           name: editedEntry?.kind === "strip" ? stripName(editedEntry, t) : t("settings:nav.sections.devices"),
-          primary: editedStrip === null || editedStrip.id === primaryStrip(strips)?.id,
-          port: editedStrip?.transport?.kind === "serial" ? editedStrip.transport.portName : null,
+          primary: editedStrip === null || editedStrip === primary,
+          port: editedStrip && portOf(editedStrip),
         })
       : null;
 
@@ -283,7 +249,7 @@ export function DevicesPage({
     {editor !== null ? <div className={styles.editor}>{editor}</div> : null}
     <div className={styles.page} hidden={editor !== null}>
       {entries === null || activeId === null ? (
-        // The strips are read from the saved state; the rail keeps its place empty until they are known.
+        // The rail keeps its place empty until the lights are known.
         <nav className={styles.railPlaceholder} aria-label={t("device:page.rail.label")} />
       ) : (
         <Rail
@@ -300,39 +266,46 @@ export function DevicesPage({
         {entries?.map((entry) => {
           const isActive = entry.id === activeId;
           if (entry.kind === "strip") {
-            const transport = entry.strip.transport;
+            const { light } = entry;
+            const port = portOf(light);
             const name = stripName(entry, t);
-            if (transport?.kind === "serial") {
+            if (port !== null) {
               return (
                 <StripPage
                   key={entry.id}
                   isActive={isActive}
-                  strip={{ ...entry.strip, transport }}
+                  light={light}
+                  port={port}
                   name={name}
                   device={device}
-                  onNavigateToLedSetup={onNavigateToLedSetup && (() => onNavigateToLedSetup(entry.strip.id))}
+                  onNavigateToLedSetup={onNavigateToLedSetup && (() => onNavigateToLedSetup(light.id))}
                   capturedDisplay={capturedDisplay}
                   onNavigateToRoomMap={onNavigateToRoomMap}
-                  autoFlash={flashFor === entry.strip.id}
+                  autoFlash={flashFor === light.id}
                   onAutoFlashDone={clearFlash}
                 />
               );
             }
-            if (transport?.kind === "wled") {
+            if (light.brand === LIGHT_BRAND.WLED && light.address !== null) {
               return (
                 <WledStripPage
                   key={entry.id}
                   isActive={isActive}
-                  strip={{ ...entry.strip, transport }}
+                  light={light}
+                  ip={light.address}
+                  primary={light === primary}
                   name={name}
                   wled={wled}
-                  onNavigateToLedSetup={onNavigateToLedSetup && (() => onNavigateToLedSetup(entry.strip.id))}
+                  onNavigateToLedSetup={onNavigateToLedSetup && (() => onNavigateToLedSetup(light.id))}
                   capturedDisplay={capturedDisplay}
                   onNavigateToRoomMap={onNavigateToRoomMap}
-                  autoFlash={flashFor === entry.strip.id}
+                  autoFlash={flashFor === light.id}
                   onAutoFlashDone={clearFlash}
                 />
               );
+            }
+            if (light.reason === LIGHT_REASON.NEWER_VERSION) {
+              return <UnknownStripPage key={entry.id} isActive={isActive} light={light} name={name} />;
             }
             // A strip whose controller was forgotten keeps its layout; giving it one is adding.
             return (
