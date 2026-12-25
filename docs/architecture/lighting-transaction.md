@@ -523,9 +523,15 @@ brightness; which scenes have one is the frontend's to say (`sceneLevel` in `sce
 where there is one. The level belongs to the run, not to the user and not to the scene:
 
 - A brightness retuned while one holds moves the level and leaves `brightness` alone.
-- A choice of a mode ends it, a tray choice and the power button included, since they send the kind
-  alone. The running kind asked for again keeps it: that is how a dead capture is started again. Not
-  while another choice is on its way, whose level it would take over (`Arrival::runs_already`).
+- A choice of a mode ends it, a tray choice included, since it sends the kind alone. The running kind
+  asked for again keeps it: that is how a dead capture is started again. Not while another choice is on
+  its way, whose level it would take over (`Arrival::runs_already`).
+- An Off is a break, not an end: the night light switched off and on again came back at the user's 70 %.
+  `StoredTuning.rests_at` remembers the scene that was switched off by its mode and its level, and that
+  mode asked for by its kind alone while the lights are off is that scene, from the power button, the mode's
+  own button, the tray and after a restart. Another light that runs ends it, and so does another look of the
+  same mode; a press that was refused does not. A mode that ended with its strip was not switched off, so it
+  comes back at the user's brightness.
 - A target change, a pause while away, a settings refresh, a strip that joins, and a test pattern's or a
   preview scene's restore all rebuild the payload from the store, so they come back at the level. A
   preview scene itself borrows Ambilight as a choice of it would run, so at the user's brightness.
@@ -537,7 +543,8 @@ where there is one. The level belongs to the run, not to the user and not to the
 
 On disk every payload keeps the user's brightness and `lightingMode.sceneLevel` holds the level apart, so
 a crash mid-scene can lose the level and never the brightness. It is written with the mode, in one
-write, and removed with it; only the launch restore reads it back. A build without levels plays the
+write, stays through an Off and goes with the next light; the launch restore reads it back, and a choice made
+before the page is there. A build without levels plays the
 scene at the user's brightness and carries the key along unread, so the record holds the look it was
 written beside and counts only while that is still what is saved. The first scene of a session
 reads the user's brightness from the file first (`recall_brightness`), or the scene's would be all there

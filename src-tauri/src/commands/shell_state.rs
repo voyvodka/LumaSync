@@ -106,18 +106,32 @@ pub(crate) struct SavedSceneLevel {
 }
 
 impl SavedSceneLevel {
-    /// `level` for what `mode` runs; `None` for Off.
-    pub(crate) fn beside(mode: &Map<String, Value>, level: f32) -> Option<Self> {
-        let kind = mode.get("kind")?.clone();
+    /// `level` for the look `mode` keeps of `kind`; `None` for Off, which has none.
+    pub(crate) fn beside(
+        mode: &Map<String, Value>,
+        kind: LightingModeKind,
+        level: f32,
+    ) -> Option<Self> {
+        let kind = serde_json::to_value(kind).ok()?;
         let look = mode.get(kind.as_str()?)?.clone();
         Some(Self { level, kind, look })
     }
 
-    /// The level, while `mode` is still the one it was saved with.
-    fn of_mode(self, mode: &Map<String, Value>) -> Option<f32> {
-        let now = Self::beside(mode, self.level)?;
-        (now.kind == self.kind && now.look == self.look && self.level.is_finite())
-            .then(|| self.level.clamp(0.0, 1.0))
+    /// The level and whose it is, while `mode` still has the look it was saved with.
+    fn of_look(self, mode: &Map<String, Value>) -> Option<(LightingModeKind, f32)> {
+        let kind: LightingModeKind = serde_json::from_value(self.kind).ok()?;
+        let now = mode.get(kind_key(kind)?)?;
+        (*now == self.look && self.level.is_finite()).then(|| (kind, self.level.clamp(0.0, 1.0)))
+    }
+}
+
+/// The key of a kind's look in `lightingMode`.
+fn kind_key(kind: LightingModeKind) -> Option<&'static str> {
+    match kind {
+        LightingModeKind::Off => None,
+        LightingModeKind::Ambilight => Some("ambilight"),
+        LightingModeKind::Solid => Some("solid"),
+        LightingModeKind::Effect => Some("effect"),
     }
 }
 
@@ -279,9 +293,17 @@ impl PersistedShellState {
     /// The level the scene in `lightingMode` was playing at, which its payload does not say: that holds
     /// the user's brightness.
     pub fn scene_level(&self) -> Option<f32> {
+        let (kind, level) = self.last_scene_level()?;
+        (self.lighting_mode()?.kind == kind).then_some(level)
+    }
+
+    /// The same for the last scene that lit, the lights on or switched off since, and the mode it is of.
+    pub fn last_scene_level(&self) -> Option<(LightingModeKind, f32)> {
         let mode = self.0.get("lightingMode")?.as_object()?;
         let saved: SavedSceneLevel = read_value(mode.get(SCENE_LEVEL_KEY)?, SCENE_LEVEL_KEY)?;
-        saved.of_mode(mode)
+        let (kind, level) = saved.of_look(mode)?;
+        let now = self.lighting_mode()?.kind;
+        (now == kind || now == LightingModeKind::Off).then_some((kind, level))
     }
 
     /// `lightingMode` as stored, for a write that changes some fields and

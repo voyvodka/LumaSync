@@ -252,6 +252,9 @@ pub(crate) struct StoredTuning {
     /// What the scene that runs plays at, where it has a level of its own. The run's alone: the next
     /// mode or scene ends it.
     pub(crate) level: Option<f32>,
+    /// The scene that was switched off, by its mode and its level. That mode turned on again by its kind
+    /// alone is that scene. Another light that runs ends it, and so does another look of the same mode.
+    pub(crate) rests_at: Option<(LightingModeKind, f32)>,
     /// The newest correction a retune carried, until a save takes it over.
     color_correction: Option<ColorCorrectionConfig>,
     /// The file holds a correction at least as new, so only the replay of a commit still wants ours.
@@ -363,6 +366,19 @@ impl TuningCell {
         self.lock().stored.level = level;
     }
 
+    /// See `StoredTuning::rests_at`.
+    pub(crate) fn rest_at(&self, scene: Option<(LightingModeKind, f32)>) {
+        self.lock().stored.rests_at = scene;
+    }
+
+    /// The level `kind` comes back at when it is turned on again.
+    pub(crate) fn level_at_rest(&self, kind: LightingModeKind) -> Option<f32> {
+        let rests_at = self.lock().stored.rests_at;
+        rests_at
+            .filter(|(of, _)| *of == kind)
+            .map(|(_, level)| level)
+    }
+
     /// The running mode already carries the newest payloads.
     pub(crate) fn is_current(&self) -> bool {
         let inner = self.lock();
@@ -396,6 +412,12 @@ impl TuningCell {
         if let Some(brightness) = brightness {
             inner.stored.brightness = Some(brightness);
         }
+        inner.stored.rests_at.take_if(|(kind, _)| match kind {
+            LightingModeKind::Off => true,
+            LightingModeKind::Solid => solid.is_some(),
+            LightingModeKind::Ambilight => ambilight.is_some(),
+            LightingModeKind::Effect => effect.is_some(),
+        });
         if let Some(solid) = solid {
             inner.stored.solid = Some(solid.clone());
         }

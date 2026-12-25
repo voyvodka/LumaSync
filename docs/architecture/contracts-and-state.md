@@ -478,7 +478,7 @@ delay off; the normaliser leaves an absent one absent.
 
 **A record that must match another field holds what it was written beside.** Rust saves `lightingMode`
 over the fields it does not know, so an older build keeps a newer one's key while it changes the mode
-around it. `lightingMode.sceneLevel` (the level the running scene plays at) therefore carries the kind
+around it. `lightingMode.sceneLevel` (the level the last scene played at) therefore carries the kind
 and the whole payload it was saved with, and is ignored once either differs; without them, a level left
 by one version would dim a colour chosen in another. What it cannot tell is the same look turned off and
 on again there: that one comes back at the level. The payloads beside it hold the user's brightness, which

@@ -50,4 +50,20 @@ describe("a scene in the mock", () => {
     expect(getWorld().lighting.mode).toMatchObject({ level: 0.2, solid: { brightness: 0.2 } });
     expect((await apply({ kind: "ambilight" })).mode.ambilight?.brightness).toBe(0.35);
   });
+
+  it("comes back at its level when the lights are turned on again, until another light ran", async () => {
+    await apply(night, { level: 0.12 });
+    const off = await apply({ kind: "off" });
+    expect(off.mode.level).toBeNull();
+    expect(getWorld().shellState?.lightingMode).toMatchObject({ kind: "off", sceneLevel: { level: 0.12, kind: "solid" } });
+
+    const on = await apply({ kind: "solid" });
+    expect(on.mode).toMatchObject({ level: 0.12, solid: { brightness: 0.12 } });
+    expect(on.brightness).toBe(0.35);
+
+    await apply({ kind: "off" });
+    await apply({ kind: "ambilight" });
+    await apply({ kind: "off" });
+    expect((await apply({ kind: "solid" })).mode).toMatchObject({ level: null, solid: { brightness: 0.35 } });
+  });
 });

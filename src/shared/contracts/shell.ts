@@ -249,7 +249,8 @@ export const SECTION_ORDER: SectionId[] = [
 export const SHELL_STATE_SCHEMA_VERSION = 13 as const;
 
 /**
- * The level of the scene the saved mode was playing at, for the next launch. An older build carries
+ * The level of the last scene that lit, for the next launch, and for turning the light on again once it was
+ * switched off. An older build carries
  * the key along while it changes the mode around it, so it holds the look it belongs to: Rust drops it
  * where `lightingMode` has another by now. Rust handoff: `SavedSceneLevel` in `shell_state.rs`.
  */
@@ -262,7 +263,8 @@ export interface SavedSceneLevel {
 
 /** `ShellState.lightingMode`. Written by Rust alone. */
 export interface SavedLightingMode extends LightingModeConfig {
-  /** Present while a scene with a level of its own runs. Additive, no schema bump. */
+  /** Present while a scene with a level of its own runs, and once it was switched off. Additive, no
+   *  schema bump. */
   sceneLevel?: SavedSceneLevel;
 }
 

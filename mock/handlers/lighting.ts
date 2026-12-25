@@ -58,6 +58,8 @@ let lastOutcome: LightingOutcome | null = null;
 let shared: number | null = null;
 /** As Rust's `StoredTuning.level`: the running scene's own, which the user's brightness never becomes. */
 let sceneLevel: number | null = null;
+/** As Rust's `StoredTuning.rests_at`: the scene that was switched off, which its mode turned on again is. */
+let restsAt: { kind: LightingModeConfig["kind"]; level: number } | null = null;
 
 function miss(target: HueRuntimeTarget): void {
   if (!missing.includes(target)) missing = OUTPUT_TARGETS.filter((each) => each === target || missing.includes(each));
@@ -353,8 +355,12 @@ export const lightingRuntimeHandlers = {
     // A scene chose neither: it plays at the user's, or at a level that is this run's alone.
     shared = (request.scene ? undefined : chosenBrightness(request.mode)) ?? sharedBrightness();
     const startedAgain = kind === current.kind && chosenBrightness(request.mode) === undefined;
+    if (kind === "off" && current.kind !== "off") {
+      restsAt = sceneLevel === null ? null : { kind: current.kind, level: sceneLevel };
+    }
+    const turnedOn = current.kind === "off" && chosenBrightness(request.mode) === undefined;
     if (request.scene) sceneLevel = request.scene.level;
-    else if (request.mode && !startedAgain) sceneLevel = null;
+    else if (request.mode && !startedAgain) sceneLevel = turnedOn && restsAt?.kind === kind ? restsAt.level : null;
     const solid = atShared(request.mode?.solid ?? current.solid);
     const ambilight = atShared(withKeptDelay(request.mode?.ambilight, current.ambilight) ?? current.ambilight);
     const effect = atShared(request.mode?.effect ?? current.effect);
@@ -421,12 +427,14 @@ export const lightingRuntimeHandlers = {
         );
       }
       endTest();
+      restsAt = null;
       mutate((w) => {
         w.lighting.mode = { ...w.lighting.mode, solid, ambilight, effect, level: sceneLevel };
       });
     }
 
     if (choice && request.mode) {
+      const level = kind === "off" ? restsAt : sceneLevel === null ? null : { kind, level: sceneLevel };
       const yours = <T extends { brightness: number }>(payload: T | undefined) =>
         payload && { ...payload, brightness: sharedBrightness() };
       writeShellStateKey("lightingMode", {
@@ -435,9 +443,9 @@ export const lightingRuntimeHandlers = {
         ambilight: yours(ambilight),
         effect: yours(effect),
         targets: savedTargets(),
-        ...(sceneLevel === null || kind === "off"
+        ...(level === null || level.kind === "off"
           ? {}
-          : { sceneLevel: { level: sceneLevel, kind, look: yours({ solid, ambilight, effect }[kind]) } }),
+          : { sceneLevel: { ...level, look: yours({ solid, ambilight, effect }[level.kind]) } }),
       });
       // As Rust's persist_mode: a lit choice is also the one the power button brings back.
       if (kind !== "off") patchShellStateAsRust({ lastLitKind: kind });
@@ -614,4 +622,5 @@ export function __resetMockLightingRuntime(): void {
   runningTest = null;
   shared = null;
   sceneLevel = null;
+  restsAt = null;
 }

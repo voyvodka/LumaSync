@@ -1,5 +1,5 @@
 //! A scene plays at the user's brightness, or at a level of its own that is this run's alone: never
-//! saved as the user's, back after a restart or a pause, and gone with the next mode or scene.
+//! saved as the user's, back after a restart, a pause or an Off, and gone with the next mode or scene.
 
 use std::time::Duration;
 
@@ -188,15 +188,195 @@ fn a_mode_pressed_after_a_scene_with_a_level_runs_at_the_users_brightness() {
     }
 }
 
-#[test]
-fn turned_off_and_on_again_the_light_is_at_the_users_brightness() {
-    let rig = night();
+/// The power button, the button of the mode and the tray's line send the kind alone.
+fn turn_on(rig: &Rig, origin: LightingOrigin) -> ApplyOutputsResult {
+    let kind = rig.saved("lastLitKind").expect("a mode was lit");
+    let request = ApplyOutputsRequest {
+        mode: Some(kind_only(serde_json::from_value(kind).unwrap())),
+        targets: None,
+        origin,
+        scene: None,
+    };
+    block_on(apply_outputs_with(&rig.handle(), request)).unwrap()
+}
 
-    send(&rig, Some(kind_only(LightingModeKind::Off)), None);
+fn turn_off(rig: &Rig) {
+    send(rig, Some(kind_only(LightingModeKind::Off)), None);
+    assert_eq!(levels(rig), (None, None, YOURS));
+}
+
+#[test]
+fn a_scene_with_a_level_switched_off_and_on_again_comes_back_at_it() {
+    for origin in [LightingOrigin::User, LightingOrigin::Tray] {
+        let rig = night();
+        for _ in 0..2 {
+            turn_off(&rig);
+            turn_on(&rig, origin);
+            assert_eq!(levels(&rig), (Some(NIGHT), Some(NIGHT), YOURS));
+            assert_eq!(snapshot(&rig).mode.solid, Some(colour(NIGHT)));
+        }
+        let saved = rig.saved("lightingMode").unwrap();
+        assert_eq!(saved["sceneLevel"]["level"], json!(NIGHT), "{saved}");
+        assert_eq!(saved["solid"]["brightness"], json!(YOURS), "{saved}");
+    }
+}
+
+#[test]
+fn a_scene_dimmed_before_it_was_switched_off_comes_back_dimmed() {
+    let rig = night();
+    retune(&rig, 0.2, None);
+
+    turn_off(&rig);
+    turn_on(&rig, LightingOrigin::User);
+
+    assert_eq!(levels(&rig), (Some(0.2), Some(0.2), YOURS));
+}
+
+#[test]
+fn a_scene_switched_off_comes_back_at_its_level_after_a_restart() {
+    let rig = night();
+    turn_off(&rig);
+
+    let rig = relaunched(rig, |_| {});
     assert_eq!(levels(&rig), (None, None, YOURS));
+    turn_on(&rig, LightingOrigin::Tray);
+
+    assert_eq!(levels(&rig), (Some(NIGHT), Some(NIGHT), YOURS));
+}
+
+/// "Lights on launch" is off, so the light that was left on is there to be turned on.
+#[test]
+fn a_scene_the_launch_leaves_off_comes_back_at_its_level() {
+    let rig = night();
+    let state = json!({
+        "lightingMode": rig.saved("lightingMode"),
+        "lastLitKind": "solid",
+        "launchLights": "off",
+    });
+    drop(rig);
+    let rig = Rig::new(RigSetup {
+        state,
+        ..RigSetup::default()
+    });
+    block_on(apply_outputs_with(&rig.handle(), boot())).unwrap();
+    assert_eq!(levels(&rig), (None, None, YOURS));
+
+    turn_on(&rig, LightingOrigin::User);
+
+    assert_eq!(levels(&rig), (Some(NIGHT), Some(NIGHT), YOURS));
+}
+
+/// The tray turns the lights on or off before the page has sent its launch restore.
+#[test]
+fn a_scene_comes_back_at_its_level_before_the_page_is_there() {
+    for left_on in [true, false] {
+        let rig = night();
+        if !left_on {
+            turn_off(&rig);
+        }
+        let saved = json!({
+            "lightingMode": rig.saved("lightingMode"),
+            "lastLitKind": "solid",
+        });
+        drop(rig);
+        let rig = at_login(saved, &["usb"]);
+        if left_on {
+            block_on(apply_outputs_with(
+                &rig.handle(),
+                tray_request(LightingModeKind::Off),
+            ))
+            .unwrap();
+            block_on(apply_outputs_with(&rig.handle(), boot())).unwrap();
+        }
+
+        turn_on(&rig, LightingOrigin::Tray);
+
+        let after = (left_on, levels(&rig));
+        assert_eq!(after, (left_on, (Some(NIGHT), Some(NIGHT), YOURS)));
+    }
+}
+
+/// The level went with the scene when another light ran.
+#[test]
+fn another_light_in_between_ends_the_level_of_the_one_switched_off() {
+    let rig = night();
+    turn_off(&rig);
+    send(&rig, Some(kind_only(LightingModeKind::Ambilight)), None);
+    assert_eq!(levels(&rig), (Some(YOURS), None, YOURS));
+    turn_off(&rig);
     assert_eq!(rig.saved("lightingMode").unwrap().get("sceneLevel"), None);
 
     send(&rig, Some(kind_only(LightingModeKind::Solid)), None);
+    assert_eq!(levels(&rig), (Some(YOURS), None, YOURS));
+
+    // A scene without a level, over the one that was switched off.
+    send(&rig, Some(solid(NIGHT)), at(NIGHT));
+    turn_off(&rig);
+    send(&rig, Some(solid(0.55)), AT_YOURS);
+    turn_off(&rig);
+    turn_on(&rig, LightingOrigin::User);
+    assert_eq!(levels(&rig), (Some(YOURS), None, YOURS));
+}
+
+/// Its strip is not there at the first press.
+#[test]
+fn a_scene_that_could_not_be_turned_on_keeps_its_level_for_the_next_press() {
+    let rig = night();
+    turn_off(&rig);
+    rig.set_serial_connected(false);
+    let refused = turn_on(&rig, LightingOrigin::User);
+    assert_eq!(refused.status.code, "OUTPUTS_REFUSED");
+
+    rig.set_serial_connected(true);
+    turn_on(&rig, LightingOrigin::User);
+
+    assert_eq!(levels(&rig), (Some(NIGHT), Some(NIGHT), YOURS));
+}
+
+/// The scene still ran when the lights were switched off: the mode chosen before that never came up.
+#[test]
+fn switched_off_behind_a_choice_still_on_its_way_it_is_the_scene_that_comes_back() {
+    let _watchdog = Watchdog::arm(
+        "switched_off_behind_a_choice_still_on_its_way_it_is_the_scene_that_comes_back",
+        Duration::from_secs(20),
+    );
+    let rig = night();
+    let gate = rig.hue.hold_starts();
+    let handle = rig.handle();
+    let ambilight = ApplyOutputsRequest {
+        mode: Some(kind_only(LightingModeKind::Ambilight)),
+        ..outputs(&["usb", "hue"])
+    };
+    let ambilight = spawn(async move { apply_outputs_with(&handle, ambilight).await });
+    wait_until("the choice never asked Hue", || {
+        rig.hue.starts_entered() > 0
+    });
+    let handle = rig.handle();
+    let off =
+        spawn(
+            async move { apply_outputs_with(&handle, tray_request(LightingModeKind::Off)).await },
+        );
+    wait_until("the lights did not go out", || {
+        rig.running().kind == LightingModeKind::Off
+    });
+    gate.add_permits(4);
+    block_on(ambilight).unwrap().unwrap();
+    block_on(off).unwrap().unwrap();
+
+    turn_on(&rig, LightingOrigin::User);
+
+    assert_eq!(levels(&rig), (Some(NIGHT), Some(NIGHT), YOURS));
+}
+
+/// An older build changed the look the level was saved with while the lights were off.
+#[test]
+fn a_level_switched_off_counts_for_no_other_look() {
+    let rig = night();
+    turn_off(&rig);
+
+    let rig = relaunched(rig, |mode| mode["solid"]["g"] = json!(200));
+    turn_on(&rig, LightingOrigin::User);
+
     assert_eq!(levels(&rig), (Some(YOURS), None, YOURS));
 }
 

@@ -30,7 +30,7 @@ use super::transition::{
     apply_config_blocking, code_of, drives_strips_of, end_lighting_blocking, worker_start_failed,
 };
 use super::tuning::{
-    accepting_for_running, retune_lighting, LightingTuning, ScenePlay, StoredTuning,
+    accepting_for_running, retune_lighting, LightingTuning, ScenePlay, StoredTuning, TuningCell,
 };
 use super::{
     AmbilightPayload, EffectPayload, LightingModeCommandResult, LightingModeConfig,
@@ -385,6 +385,8 @@ struct Arrival {
     to_save: Option<OutputTargets>,
     /// It names the mode that runs, and no other choice is on its way.
     runs_already: bool,
+    /// What ran, or was on its way, until then. `None` where nobody has said yet in this session.
+    before: Option<LightingModeKind>,
     /// It is a launch restore, and carries on the choice that was still on its way.
     carries_choice: bool,
     /// It is a launch restore, and this session has a light already, newer than the saved one.
@@ -774,6 +776,7 @@ impl OutputsState {
         let runs_already = running_kind != LightingModeKind::Off
             && request.mode.as_ref().map(|mode| mode.kind) == Some(running_kind)
             && (!intent.known || intent.kind == running_kind);
+        let before = intent.known.then_some(intent.kind);
         let is_launch = request.origin == LightingOrigin::Boot;
         let carries_choice = is_launch && intent.persist_mode;
         let first_launch = is_launch && !self.launch_asked.swap(true, Ordering::SeqCst);
@@ -788,6 +791,7 @@ impl OutputsState {
             ticket,
             to_save,
             runs_already,
+            before,
             carries_choice,
             goes_on,
             first_launch,
@@ -1534,8 +1538,12 @@ fn persist_mode<R: Runtime>(app: &AppHandle<R>, kind: &LightingModeKind, stored:
             }
         }
     }
-    let level = stored.level.filter(|_| *kind != LightingModeKind::Off);
-    match level.and_then(|level| SavedSceneLevel::beside(&mode, level)) {
+    // Switched off, the scene keeps its level there for when it is turned on again.
+    let level = match kind {
+        LightingModeKind::Off => stored.rests_at,
+        lit => stored.level.map(|level| (*lit, level)),
+    };
+    match level.and_then(|(kind, level)| SavedSceneLevel::beside(&mode, kind, level)) {
         Some(saved) => {
             mode.insert(SCENE_LEVEL_KEY.to_string(), json!(saved));
         }

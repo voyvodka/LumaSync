@@ -385,7 +385,8 @@ and inert, under one veil with "Turn on Solid" (the mode it brings back) — and
 on the mode the switch brings back,
 which Rust saves as `lastLitKind` with every lit choice (an Off leaves it), so it survives a
 relaunch. Turning on sends the kind alone, and Rust applies that mode's saved settings: the ones
-the dimmed stage shows. ⌥1 is still Off. The first version
+the dimmed stage shows, but for a scene with a level of its own, which comes back at that level
+(`lighting-transaction.md`, "A scene plays at a level without storing it"). ⌥1 is still Off. The first version
 floated a small pill over the stage, which sat half over whatever control happened to be there;
 the veil covers the whole card instead, darkest where its words are.
 

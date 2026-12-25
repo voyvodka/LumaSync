@@ -1031,6 +1031,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         self.hue_down(&running_after, hue_ran_before).await;
         self.carried = true;
         self.commit().await;
+        self.settle(|_| self.state.tuning.rest_at(None));
         if intent.persist_mode {
             // An Off that came during a slow Hue stop is dark, and saved, by now.
             if !self.state.outputs.off_waits_behind(self.ticket) {
@@ -1687,16 +1688,20 @@ async fn apply_outputs_saving<R: Runtime>(
     };
 
     // A mode chosen while away is what runs on return.
-    if request.mode.is_some() && request.origin.is_choice() {
-        locked(&state.outputs.away).take();
-    }
+    let put_out = if request.mode.is_some() && request.origin.is_choice() {
+        locked(&state.outputs.away).take()
+    } else {
+        None
+    };
 
     let persisted = shell_state::persisted(app);
-    let running_kind = state.snapshot.read().mode.kind;
+    let running = state.snapshot.read().mode;
+    let running_kind = running.kind;
     let Arrival {
         ticket,
         to_save,
         runs_already,
+        before,
         carries_choice,
         goes_on,
         first_launch,
@@ -1728,10 +1733,27 @@ async fn apply_outputs_saving<R: Runtime>(
             // alone keeps the user's.
             let brightness = mode.chosen_brightness();
             let started_again = brightness.is_none() && runs_already;
+            if before.is_none() && running_kind == LightingModeKind::Off {
+                // The light of last time, on or off then: what the tray turns on or off before the page is
+                // there.
+                let last = persisted
+                    .as_ref()
+                    .and_then(PersistedShellState::last_scene_level);
+                state.tuning.rest_at(last);
+            }
+            let before = before.unwrap_or(running_kind);
+            if mode.kind == LightingModeKind::Off {
+                let lit = put_out.map_or(before, |put_out| put_out.kind);
+                rest_the_scene(&state.tuning, lit, &running);
+            }
             let level = match request.scene {
                 Some(scene) => Some(scene.level()),
                 // The running mode asked for once more, after its capture or worker died.
                 None if started_again => None,
+                // The lights turned on again.
+                None if brightness.is_none() && before == LightingModeKind::Off => {
+                    Some(state.tuning.level_at_rest(mode.kind))
+                }
                 None => Some(None),
             };
             if request.scene.is_some() || (request.origin.is_choice() && brightness.is_none()) {
@@ -1773,6 +1795,7 @@ async fn apply_outputs_saving<R: Runtime>(
                         Some(persisted.lighting_brightness()),
                         Some(persisted.scene_level()),
                     );
+                    state.tuning.rest_at(persisted.last_scene_level());
                 }
             }
         }
@@ -1823,6 +1846,22 @@ async fn apply_outputs_saving<R: Runtime>(
     let result = run_ticketed(app, ticket, kind).await;
     choice_answered(app, picture);
     result
+}
+
+/// The user's Off: what it switches off is what comes back when the light is turned on again. `lit` ran, or
+/// was on its way; `running` still runs where that one never came up. With the lights off already
+/// nothing is said anew.
+fn rest_the_scene(tuning: &TuningCell, lit: LightingModeKind, running: &LightingModeConfig) {
+    if lit == LightingModeKind::Off {
+        return;
+    }
+    let never_came_up = running.level.filter(|_| running.kind != lit);
+    let scene = tuning
+        .stored()
+        .level
+        .map(|level| (lit, level))
+        .or(never_came_up.map(|level| (running.kind, level)));
+    tuning.rest_at(scene);
 }
 
 /// What a request answers of the launch's waits. `runs` says it names a mode, or is a launch.
