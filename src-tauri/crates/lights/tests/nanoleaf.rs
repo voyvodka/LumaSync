@@ -1,5 +1,6 @@
 use lights::driver::*;
 use lights::drivers::nanoleaf::Nanoleaf;
+use lights::lane::Picture;
 use lights::life::{State, Want};
 use lights::shape::{CountFrom, Shape};
 use lights::sim::*;
@@ -534,7 +535,7 @@ fn a_string_is_named_by_number_from_zero() {
     // 0x80 as light.
     light[282] = [0.215_861, 1.0, 0.0];
     let mut lane = lights::lane::Lane::<Nanoleaf>::new(look.unwrap(), 0, ms(0));
-    lane.post(&light, 1.0, false, ms(0));
+    lane.post(&Picture::drawn(&light), ms(0));
     let sent = lane.step(ms(0)).0.packets().to_vec();
     let lit: Vec<&[u8]> = sent
         .iter()
@@ -713,7 +714,13 @@ fn the_first_panels_fade_except_over_a_cut() {
     assert_eq!(look.pace.gap, ms(100));
     let mut lane = lights::lane::Lane::<Nanoleaf>::new(look, 0, ms(0));
     let mut fade = |light: f32, cut: bool, at: Duration| {
-        lane.post(&[[light; 3]], 1.0, cut, at);
+        lane.post(
+            &Picture {
+                cut,
+                ..Picture::drawn(&[[light; 3]])
+            },
+            at,
+        );
         lane.step(at).0.packets()[0][9]
     };
     assert_eq!(fade(1.0, false, secs(1)), 1);

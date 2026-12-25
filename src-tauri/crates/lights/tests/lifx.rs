@@ -2,6 +2,7 @@ use std::cell::Cell;
 
 use lights::driver::*;
 use lights::drivers::lifx::Lifx;
+use lights::lane::Picture;
 use lights::shape::Shape;
 use lights::sim::*;
 
@@ -511,7 +512,13 @@ fn a_light_on_thread_is_refused() {
 #[test]
 fn a_jump_is_not_faded() {
     let (world, mut opened) = opened(Lamp::new());
-    opened.lane.post(&[[1.0; 3]], 1.0, true, world.now);
+    opened.lane.post(
+        &Picture {
+            cut: true,
+            ..Picture::drawn(&[[1.0; 3]])
+        },
+        world.now,
+    );
     let packet = opened.lane.step(world.now).0.packets()[0].clone();
     assert_eq!(packet[45..], [0; 4]);
 }

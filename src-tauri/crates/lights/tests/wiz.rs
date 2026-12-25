@@ -1,7 +1,8 @@
 use lights::driver::*;
 use lights::drivers::wiz::Wiz;
 use lights::life::{State, Want};
-use lights::light::{Light, Profile, Rgb8};
+use lights::light::{Profile, Rgb8, Row};
+use lights::rounding::Rounding;
 use lights::sim::*;
 use serde_json::{json, Value};
 
@@ -285,12 +286,11 @@ fn a_scene_it_does_not_take_back_does_not_lock_it() {
 }
 
 fn sent(bulb: Bulb, rgb: [u8; 3]) -> Value {
-    let light = [Rgb8::of(
-        rgb.map(|v| f32::from(v) / 255.0),
-        &Profile::LINEAR,
-    )];
+    let mut row: Row<Rgb8> = Row::new(1, &Profile::LINEAR);
+    let light = [rgb.map(|v| f32::from(v) / 255.0)];
+    row.settle(&light, 1.0, &Profile::LINEAR, Rounding::Drawn);
     let frame = Frame {
-        light: &light,
+        light: row.values(),
         level: 1.0,
         seq: 0,
         cut: false,

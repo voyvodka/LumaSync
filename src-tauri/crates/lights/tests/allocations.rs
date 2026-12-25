@@ -6,6 +6,8 @@ use lights::driver::*;
 use lights::drivers::lumasync::LumaSync;
 use lights::drivers::wled::Wled;
 use lights::kit::Serial;
+use lights::lane::Picture;
+use lights::rounding::NEUTRAL;
 use lights::sim::*;
 use serde_json::{json, Value};
 
@@ -47,7 +49,7 @@ impl Fake for Quiet {
 fn allocations<D: Driver>(zones: u16) -> usize {
     let setup = Setup {
         zones: Some(zones),
-        white: true,
+        white: Some(NEUTRAL),
         ..Setup::default()
     };
     let mut opened = open::<D, _>(&mut World::new(Quiet), &setup).unwrap();
@@ -60,7 +62,7 @@ fn allocations<D: Driver>(zones: u16) -> usize {
             COUNT.with(|count| count.set(0));
         }
         now += ms(200);
-        opened.lane.post(picture, 1.0, false, now);
+        opened.lane.post(&Picture::drawn(picture), now);
         opened.lane.step(now);
     }
     COUNT.with(Cell::get)

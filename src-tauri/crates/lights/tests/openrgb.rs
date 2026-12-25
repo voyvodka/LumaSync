@@ -7,6 +7,7 @@ use std::time::Instant;
 use lights::driver::*;
 use lights::drivers::openrgb::OpenRgb;
 use lights::framing::Messages;
+use lights::lane::Picture;
 use lights::life::{State, Want};
 use lights::shape::Shape;
 use lights::sim::*;
@@ -521,7 +522,7 @@ fn a_slow_controller_is_sent_no_more_than_it_shows() {
     for now in (0..10_000).map(ms) {
         if now.as_millis() % 33 == 0 {
             let light = picture(8, now.as_millis() as usize / 33).0;
-            lane.post(&light, 1.0, false, now);
+            lane.post(&Picture::drawn(&light), now);
         }
         for packet in lane.step(now).0.packets() {
             asked += usize::from(packet[8..10] == 1050_u16.to_le_bytes());
@@ -623,7 +624,7 @@ fn it_works_over_a_real_connection() {
     let before = look.before.clone();
     OpenRgb::enter(&mut link, None, &mut look.session).unwrap();
     let mut lane = lights::lane::Lane::<OpenRgb>::new(look, 0, ms(0));
-    lane.post(&[[1.0, 0.0, 0.0]; 8], 1.0, false, ms(0));
+    lane.post(&Picture::drawn(&[[1.0, 0.0, 0.0]; 8]), ms(0));
     for packet in lane.step(ms(0)).0.packets() {
         link.send(packet).unwrap();
     }

@@ -78,9 +78,9 @@ impl<K: Kit> Driver for Serial<K> {
             },
             None => (setup.zones_by_hand()?, CountFrom::User),
         };
-        let white_led = K::WHITE && setup.white;
+        let white_led = setup.white.filter(|_| K::WHITE);
         let mut packet = Vec::new();
-        let dark = vec![Rgbx8::dark(white_led); usize::from(zones)];
+        let dark = vec![Rgbx8::dark(white_led.is_some()); usize::from(zones)];
         K::pack(&dark, 1.0, &mut packet);
         Ok(Look {
             met: said.map(|said| Met {

@@ -100,7 +100,7 @@ impl Driver for Sacn {
 
     fn look(_: &mut dyn Link, setup: &Setup) -> Outcome<Look<Session>> {
         let zones = setup.zones_by_hand()?;
-        let channels = if setup.white { 4 } else { 3 };
+        let channels = if setup.white.is_some() { 4 } else { 3 };
         let mut session = Session {
             me: setup.me,
             first: setup.universe.unwrap_or(1),

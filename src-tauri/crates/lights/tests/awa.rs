@@ -1,6 +1,7 @@
 use lights::driver::*;
 use lights::drivers::awa::Awa;
 use lights::kit::Serial;
+use lights::rounding::NEUTRAL;
 use lights::sim::*;
 
 const HELLO: [u8; 14] = [
@@ -151,7 +152,7 @@ fn a_long_strip_is_taken() {
 #[test]
 fn a_strip_with_white_leds_gets_three_bytes() {
     let white = Setup {
-        white: true,
+        white: Some(NEUTRAL),
         ..setup(2)
     };
     let colours = [[200, 100, 50], [255; 3]];

@@ -2,7 +2,8 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use lights::driver::*;
 use lights::drivers::twinkly::Twinkly;
 use lights::life::{State, Want};
-use lights::light::{Light, Profile, Rgbx8};
+use lights::light::{Profile, Rgbx8, Row};
+use lights::rounding::{Rounding, NEUTRAL};
 use lights::shape::{CountFrom, Shape};
 use lights::sim::*;
 use serde_json::{json, Value};
@@ -298,14 +299,18 @@ fn look(lights: Lights, setup: &Setup) -> Outcome<Look<<Twinkly as Driver>::Sess
 /// The first frame, in bytes as they are given: nothing here is corrected.
 fn packets(lights: Lights, colours: &[[u8; 3]]) -> Vec<Vec<u8>> {
     let profile = Profile {
-        white_led: lights.white,
+        white_led: lights.white.then_some(NEUTRAL),
         ..Profile::LINEAR
     };
     let mut session = look(lights, &Setup::default()).unwrap().session;
-    let linear = |rgb: &[u8; 3]| Rgbx8::of(rgb.map(|v| f32::from(v) / 255.0), &profile);
-    let light: Vec<Rgbx8> = colours.iter().map(linear).collect();
+    let light: Vec<[f32; 3]> = colours
+        .iter()
+        .map(|rgb| rgb.map(|v| f32::from(v) / 255.0))
+        .collect();
+    let mut row: Row<Rgbx8> = Row::new(light.len(), &profile);
+    row.settle(&light, 1.0, &profile, Rounding::Drawn);
     let frame = Frame {
-        light: &light,
+        light: row.values(),
         level: 1.0,
         seq: 0,
         cut: false,

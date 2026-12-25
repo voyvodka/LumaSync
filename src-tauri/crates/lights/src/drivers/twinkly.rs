@@ -6,6 +6,7 @@ use crate::driver::{
     Out, Outcome, Pace, Request, Seek, Setup, To, Trouble, Wire,
 };
 use crate::light::{Profile, Rgbx8};
+use crate::rounding::NEUTRAL;
 use crate::shape::{CountFrom, Shape};
 
 mod about;
@@ -281,7 +282,7 @@ impl Driver for Twinkly {
                 name: about["device_name"].as_str().map(str::to_owned),
             }),
             profile: Profile {
-                white_led: kind.white,
+                white_led: kind.white.then_some(NEUTRAL),
                 ..Profile::SRGB
             },
             pace: Pace {

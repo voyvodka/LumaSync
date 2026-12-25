@@ -284,7 +284,9 @@ two lights look is a distance in Oklab* (`led_output/correction/oklab.rs`).
   goes out as a retune (`ColorCorrectionRow`, one in flight and the newest waiting) and the running outputs take
   it over with their next step; only what it comes to rest on is saved, and the save restarts nothing.
 
-**One rounding, at the end.** `led_output/output_stage.rs`. A strip's byte is linear in light and the eye
+**One rounding, at the end.** `led_output/output_stage.rs` corrects and `crates/lights/src/rounding.rs`
+rounds, there because every light of the driver crate is rounded by it too. It is generic over the light it
+gets, so the compiler builds both as one loop over eight LEDs. A strip's byte is linear in light and the eye
 is not: 8 bits leave five levels between black and code 40, and rounding each channel by itself makes
 near-black grey green. Everything up to the byte is floating point, and the byte is decided once, in
 `OutputStage`, from three rules:

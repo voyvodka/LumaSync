@@ -93,7 +93,8 @@ impl Driver for Ddp {
             Some(Variant::Drgb) => Format::Realtime,
         };
         // ESPHome has no format with a start index and white: a longer strip mixes its white.
-        let white = setup.white && (format == Format::Ddp || usize::from(zones) <= DRGBW_MOST);
+        let fits = format == Format::Ddp || usize::from(zones) <= DRGBW_MOST;
+        let white = setup.white.filter(|_| fits);
         let profile = match format {
             Format::Ddp => Profile::LINEAR,
             // What it does with a value unless told not to.
@@ -105,7 +106,7 @@ impl Driver for Ddp {
         let session = Session {
             format,
             zones: usize::from(zones),
-            channels: if white { 4 } else { 3 },
+            channels: if white.is_some() { 4 } else { 3 },
             number: 0,
         };
         Ok(Look {

@@ -1,5 +1,6 @@
 use lights::driver::*;
 use lights::drivers::nanoleaf_usb::NanoleafUsb;
+use lights::lane::Picture;
 use lights::life::{State, Want};
 use lights::shape::Shape;
 use lights::sim::*;
@@ -192,7 +193,7 @@ fn the_docks_frame_is_the_published_one() {
     light[0] = [0.005_605, 0.015_996, 0.033_105];
     let look = NanoleafUsb::look(&mut World::new(Device::dock()), &Setup::default()).unwrap();
     let mut lane = lights::lane::Lane::<NanoleafUsb>::new(look, 0, ms(0));
-    lane.post(&light, 1.0, false, ms(0));
+    lane.post(&Picture::drawn(&light), ms(0));
     let mut expected = vec![0x02, 0x00, 0xC0, 0x22, 0x11, 0x33];
     expected.resize(195, 0);
     assert_eq!(lane.step(ms(0)).0.packets(), reports(&expected));
@@ -224,7 +225,7 @@ fn a_report_ends_inside_a_colour() {
     light.push([0.005_182, 0.014_444, 0.029_557]);
     let look = NanoleafUsb::look(&mut World::new(Device::strip(22)), &Setup::default()).unwrap();
     let mut lane = lights::lane::Lane::<NanoleafUsb>::new(look, 0, ms(0));
-    lane.post(&light, 1.0, false, ms(0));
+    lane.post(&Picture::drawn(&light), ms(0));
     let sent = lane.step(ms(0)).0.packets();
     assert_eq!(sent[0][58..], [2, 1, 3, 2, 1, 3, 2]);
     assert_eq!(sent[1][..7], [0, 1, 3, 0x20, 0x10, 0x30, 0]);

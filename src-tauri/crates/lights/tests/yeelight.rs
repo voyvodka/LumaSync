@@ -1,5 +1,6 @@
 use lights::driver::*;
 use lights::drivers::yeelight::Yeelight;
+use lights::lane::Picture;
 use lights::life::{State, Want};
 use lights::sim::*;
 use serde_json::{json, Value};
@@ -339,7 +340,9 @@ fn it_is_known_by_its_id() {
 fn a_frame_is_the_documented_message() {
     let mut world = World::new(Lamp::new(FRONT));
     let mut opened = open::<Yeelight, _>(&mut world, &Setup::default()).unwrap();
-    opened.lane.post(&[[1.0, 0.0, 0.0]], 1.0, false, world.now);
+    opened
+        .lane
+        .post(&Picture::drawn(&[[1.0, 0.0, 0.0]]), world.now);
     let packet = opened.lane.step(world.now).0.packets()[0].clone();
     assert!(packet.ends_with(b"\r\n"));
     let sent: Value = serde_json::from_slice(&packet).unwrap();

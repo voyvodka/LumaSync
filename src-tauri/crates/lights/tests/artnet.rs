@@ -1,5 +1,6 @@
 use lights::driver::*;
 use lights::drivers::artnet::ArtNet;
+use lights::rounding::NEUTRAL;
 use lights::sim::*;
 
 /// 0x123: net 1, sub-net 2, universe 3.
@@ -127,7 +128,7 @@ fn setup(zones: u16) -> Setup {
 
 fn with_white() -> Setup {
     Setup {
-        white: true,
+        white: Some(NEUTRAL),
         ..setup(200)
     }
 }

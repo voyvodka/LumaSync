@@ -1,6 +1,7 @@
 use lights::driver::*;
 use lights::drivers::ddp::Ddp;
 use lights::light::Curve;
+use lights::rounding::NEUTRAL;
 use lights::sim::*;
 
 /// A controller as the protocol describes it: it fills its buffer and shows it at the push flag. It
@@ -147,7 +148,7 @@ fn esphome(zones: u16) -> Setup {
 
 fn with_white(setup: Setup) -> Setup {
     Setup {
-        white: true,
+        white: Some(NEUTRAL),
         ..setup
     }
 }

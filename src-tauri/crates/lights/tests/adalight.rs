@@ -3,6 +3,7 @@ mod today;
 use lights::driver::*;
 use lights::drivers::adalight::Adalight;
 use lights::kit::Serial;
+use lights::rounding::NEUTRAL;
 use lights::sim::*;
 
 struct Strip(Vec<[u8; 3]>);
@@ -30,7 +31,7 @@ fn setup(count: usize) -> Setup {
     Setup {
         zones: Some(count as u16),
         // Its frame has no fourth byte: a strip with a white LED gets three all the same.
-        white: true,
+        white: Some(NEUTRAL),
         ..Setup::default()
     }
 }

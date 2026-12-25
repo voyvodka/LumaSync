@@ -3,6 +3,8 @@ mod today;
 use lights::driver::*;
 use lights::drivers::lumasync::LumaSync;
 use lights::kit::{wire_time, Serial};
+use lights::lane::Picture;
+use lights::rounding::NEUTRAL;
 use lights::sim::*;
 
 /// Shows whole frames and drops everything else.
@@ -54,9 +56,9 @@ fn its_bytes_are_the_ones_of_today() {
     for count in [1, 2, 60, 164, 300] {
         for order in [[0, 1, 2], [1, 0, 2], [2, 1, 0], [1, 2, 0]] {
             for level in [0.0, 0.1, 0.5, 1.0] {
-                let sent = |white| {
+                let sent = |white: bool| {
                     let setup = Setup {
-                        white,
+                        white: white.then_some(NEUTRAL),
                         order: Some(order),
                         ..setup(count)
                     };
@@ -128,9 +130,7 @@ fn a_moving_picture_on_a_cable_is_not_late() {
             next = frame * 50 + frame * 7 % 5;
             posted = Some(now);
             lane.post(
-                &[[(frame % 200) as f32 / 255.0; 3]; 164],
-                1.0,
-                false,
+                &Picture::drawn(&[[(frame % 200) as f32 / 255.0; 3]; 164]),
                 ms(now),
             );
         }

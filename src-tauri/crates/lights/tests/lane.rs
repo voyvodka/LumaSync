@@ -1,5 +1,5 @@
 use lights::driver::*;
-use lights::lane::Lane;
+use lights::lane::{Lane, Picture};
 use lights::light::{Profile, Rgb8};
 use lights::shape::{CountFrom, Shape};
 
@@ -83,20 +83,26 @@ fn frames(lane: &mut Lane<Echo>, now: Duration) -> Vec<Vec<u8>> {
 #[test]
 fn the_newest_picture_wins_and_a_skipped_jump_is_kept() {
     let mut lane = slow(|_| {});
-    lane.post(&grey(1), 1.0, false, ms(0));
+    lane.post(&Picture::drawn(&grey(1)), ms(0));
     assert_eq!(frames(&mut lane, ms(0)), [[1, 1, 0]]);
-    lane.post(&grey(2), 1.0, true, ms(5));
+    lane.post(
+        &Picture {
+            cut: true,
+            ..Picture::drawn(&grey(2))
+        },
+        ms(5),
+    );
     let (out, wake) = lane.step(ms(10));
     assert!(out.packets().is_empty());
     assert_eq!(wake, Some(ms(50)));
-    lane.post(&grey(3), 1.0, false, ms(12));
+    lane.post(&Picture::drawn(&grey(3)), ms(12));
     assert_eq!(frames(&mut lane, ms(50)), [[2, 3, 1]]);
 }
 
 #[test]
 fn a_changed_picture_goes_three_times_and_then_rests() {
     let mut lane = slow(|_| {});
-    lane.post(&grey(9), 1.0, false, ms(0));
+    lane.post(&Picture::drawn(&grey(9)), ms(0));
     let sent: Vec<u64> = (0..3200)
         .filter(|now| !frames(&mut lane, ms(*now)).is_empty())
         .collect();
@@ -107,10 +113,10 @@ fn a_changed_picture_goes_three_times_and_then_rests() {
 fn a_newer_answer_settles_the_older_ones_and_the_waiting_picture_goes_at_once() {
     let mut lane = slow(|pace| pace.in_flight = Some((2, ms(400))));
     for (now, value) in [(0, 1), (50, 2)] {
-        lane.post(&grey(value), 1.0, false, ms(now));
+        lane.post(&Picture::drawn(&grey(value)), ms(now));
         assert_eq!(frames(&mut lane, ms(now)).len(), 1);
     }
-    lane.post(&grey(3), 1.0, false, ms(100));
+    lane.post(&Picture::drawn(&grey(3)), ms(100));
     let (out, wake) = lane.step(ms(100));
     assert!(out.packets().is_empty());
     assert_eq!(wake, Some(ms(400)), "until the older one stops counting");
@@ -132,7 +138,7 @@ fn a_newer_answer_settles_older_ones_when_the_number_goes_round() {
     let mut now = ms(0);
     let mut send = |lane: &mut Lane<Echo>, value: u8| {
         now += ms(50);
-        lane.post(&grey(value), 1.0, false, now);
+        lane.post(&Picture::drawn(&grey(value)), now);
         frames(lane, now).first().map(|packet| packet[0])
     };
     assert_eq!(send(&mut lane, 1), Some(254));
@@ -151,7 +157,7 @@ fn a_silent_light_gets_one_picture_a_second_until_it_answers() {
     lane.heard(&Heard::Message(&[1]), ms(0));
     let mut sent = 0;
     for now in 0..23_000 {
-        lane.post(&grey((now / 50) as u8), 1.0, false, ms(now));
+        lane.post(&Picture::drawn(&grey((now / 50) as u8)), ms(now));
         let frames = frames(&mut lane, ms(now)).len();
         match now {
             11_000 => assert!(!lane.is_silent(), "three misses are no silence"),
@@ -168,7 +174,7 @@ fn a_silent_light_gets_one_picture_a_second_until_it_answers() {
 #[test]
 fn a_light_that_never_answered_is_not_silent() {
     let mut lane = slow(|pace| pace.check = Some(secs(1)));
-    lane.post(&grey(1), 1.0, false, ms(0));
+    lane.post(&Picture::drawn(&grey(1)), ms(0));
     lane.step(secs(60));
     assert!(!lane.is_silent() && !lane.is_confirmed());
 }
@@ -176,17 +182,17 @@ fn a_light_that_never_answered_is_not_silent() {
 #[test]
 fn a_picture_of_another_length_is_not_for_this_light() {
     let mut lane = slow(|_| {});
-    lane.post(&[[1.0; 3]; 2], 1.0, false, ms(0));
+    lane.post(&Picture::drawn(&[[1.0; 3]; 2]), ms(0));
     assert!(frames(&mut lane, ms(0)).is_empty());
 }
 
 #[test]
 fn a_write_that_hung_is_followed_by_a_whole_gap() {
     let mut lane = slow(|_| {});
-    lane.post(&grey(1), 1.0, false, ms(0));
+    lane.post(&Picture::drawn(&grey(1)), ms(0));
     assert_eq!(frames(&mut lane, ms(0)).len(), 1);
     lane.wrote(ms(1500));
-    lane.post(&grey(2), 1.0, false, ms(1500));
+    lane.post(&Picture::drawn(&grey(2)), ms(1500));
     assert!(frames(&mut lane, ms(1549)).is_empty());
     assert_eq!(frames(&mut lane, ms(1550)).len(), 1);
 }
@@ -198,7 +204,7 @@ fn a_write_a_little_longer_than_the_wire_keeps_the_pace() {
     let mut lane = slow(|pace| (pace.gap, pace.hard) = (ms(44), true));
     let (mut now, mut sent) = (ms(0), 0);
     while now < secs(10) {
-        lane.post(&grey((now.as_millis() % 251) as u8), 1.0, false, now);
+        lane.post(&Picture::drawn(&grey((now.as_millis() % 251) as u8)), now);
         if frames(&mut lane, now).is_empty() {
             now += ms(1);
         } else {
@@ -314,7 +320,7 @@ fn a_wire_for_one_message_at_a_time_gets_no_two() {
         (pace.gap, pace.check, pace.in_flight) = (ms(30), Some(secs(1)), Some((1, ms(250))));
     };
     let mut lane = slow(one);
-    lane.post(&grey(1), 1.0, false, ms(990));
+    lane.post(&Picture::drawn(&grey(1)), ms(990));
     assert_eq!(lane.step(ms(990)).0.packets(), [[1, 1, 0]]);
     let (out, wake) = lane.step(ms(1000));
     assert!(out.packets().is_empty(), "a question beside a frame");
@@ -324,7 +330,7 @@ fn a_wire_for_one_message_at_a_time_gets_no_two() {
     assert_eq!(wake, Some(ms(1240)), "until the frame stops counting");
     lane.heard(&Heard::Message(&[1, 1]), ms(1030));
     assert_eq!(lane.step(ms(1030)).0.packets(), [[0]]);
-    lane.post(&grey(2), 1.0, false, ms(1050));
+    lane.post(&Picture::drawn(&grey(2)), ms(1050));
     let (out, wake) = lane.step(ms(1050));
     assert!(out.packets().is_empty(), "a frame beside a question");
     assert_eq!(wake, Some(ms(1280)));
@@ -335,7 +341,7 @@ fn a_wire_for_one_message_at_a_time_gets_no_two() {
     let mut lane = slow(one);
     let (mut under_way, mut asked) = (None, 0);
     for now in 0..10_000 {
-        lane.post(&grey((now % 251) as u8), 1.0, false, ms(now));
+        lane.post(&Picture::drawn(&grey((now % 251) as u8)), ms(now));
         if let Some((_, answer)) = under_way.take_if(|(at, _): &mut (u64, Vec<u8>)| *at == now) {
             lane.heard(&Heard::Message(&answer), ms(now));
         }
@@ -369,7 +375,7 @@ fn no_picture_leaves_while_the_device_is_busy_with_a_question() {
     let mut wake = Some(ms(0));
     for now in 0..350 {
         if now % 10 == 0 {
-            lane.post(&grey((now / 10) as u8), 1.0, false, ms(now));
+            lane.post(&Picture::drawn(&grey((now / 10) as u8)), ms(now));
         }
         if now % 10 > 0 && wake.is_none_or(|wake| ms(now) < wake) {
             continue;
@@ -396,7 +402,13 @@ fn a_supply_dims_the_whole_picture_and_nothing_below_it() {
     };
     let sent = |value: u8, level: f32| {
         let mut lane = lane(pace(ms(50)), profile);
-        lane.post(&grey(value), level, false, ms(0));
+        lane.post(
+            &Picture {
+                level,
+                ..Picture::drawn(&grey(value))
+            },
+            ms(0),
+        );
         frames(&mut lane, ms(0))[0][1]
     };
     assert_eq!(sent(255, 1.0), 128);
@@ -414,7 +426,7 @@ fn wait_of_a_new_picture(gap: u64, every: u64) -> (f64, u64) {
             n += 1;
             next = n * every + n * 7 % 5;
             posted = now;
-            lane.post(&grey((n % 250) as u8 + 1), 1.0, false, ms(now));
+            lane.post(&Picture::drawn(&grey((n % 250) as u8 + 1)), ms(now));
         }
         if let Some(packet) = frames(&mut lane, ms(now)).first() {
             if packet[1] != last {
@@ -454,7 +466,7 @@ fn with_late_wakes(gap: u64, every: f64) -> (f64, u64) {
         if now >= (f64::from(n) * every) as u64 {
             n += 1;
             posted = now;
-            lane.post(&grey((n % 250) as u8 + 1), 1.0, false, ms(now));
+            lane.post(&Picture::drawn(&grey((n % 250) as u8 + 1)), ms(now));
             wake = wake.min(ms(now) + late());
         }
         if ms(now) >= wake {

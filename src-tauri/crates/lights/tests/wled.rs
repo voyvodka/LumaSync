@@ -4,7 +4,7 @@ use std::sync::atomic::AtomicU8;
 
 use lights::driver::*;
 use lights::drivers::wled::Wled;
-use lights::lane::Lane;
+use lights::lane::{Lane, Picture};
 use lights::shape::CountFrom;
 use lights::sim::*;
 use serde_json::{json, Value};
@@ -137,7 +137,7 @@ fn its_bytes_are_the_ones_of_today() {
                     .map(|rgb| rgb.map(|v| f32::from(v) / 255.0))
                     .collect();
                 let now = secs(frame as u64);
-                lane.post(&light, 1.0, false, now);
+                lane.post(&Picture::drawn(&light), now);
                 let sent = lane.step(now).0.packets();
                 assert_eq!(sent, expected, "{count} LEDs, realtime {realtime}");
             }

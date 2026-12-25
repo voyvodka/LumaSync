@@ -1,4 +1,5 @@
 //! From light to the wire values a driver gets. The only place that makes them.
+use crate::rounding::{take_white, Lanes, Rounded, Rounding, HOLD, LANES};
 
 /// How the device turns a value into light.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,8 +28,9 @@ pub struct Profile {
     pub curve: Curve,
     /// Brightness travels beside the colours, as in LumaSync v1's header, and is left out of them.
     pub level_apart: bool,
-    /// One white LED per pixel: what red, green and blue share goes to it. [`Rgbx8`] only.
-    pub white_led: bool,
+    /// One white LED per pixel, and the light it makes at full, its brightest channel at 1: as much of
+    /// that as a colour holds goes to it. [`Rgbx8`] only.
+    pub white_led: Option<[f32; 3]>,
     /// Which channel goes first on the wire. [`Rgb8`] and [`Rgbx8`].
     pub order: [usize; 3],
     /// The highest byte the wire can carry. [`Rgb8`] and [`Rgbx8`].
@@ -42,7 +44,7 @@ impl Profile {
     pub const LINEAR: Self = Self {
         curve: Curve::Linear,
         level_apart: false,
-        white_led: false,
+        white_led: None,
         order: [0, 1, 2],
         top: 255,
         supply: None,
@@ -57,9 +59,10 @@ impl Profile {
     pub fn header_supply(leds: u16) -> Option<f32> {
         let leds = f32::from(leds);
         let most = (2500.0 - leds) / (60.0 * leds);
-        // A long strip has a handful of steps left, and rounded up they would be too many.
-        let half_a_step = 0.5 / 255.0;
-        (most < 1.0).then_some((most - half_a_step).max(0.0))
+        // A long strip has a handful of steps left, and rounded up they would be too many: half a step
+        // over eight neighbours, and what a byte is held past its own.
+        let rounded_up = (0.5 + HOLD) / 255.0;
+        (most < 1.0).then_some((most - rounded_up).max(0.0))
     }
 }
 
@@ -73,7 +76,108 @@ mod sealed {
 /// A wire colour. Sealed: a driver picks one. It cannot build one from raw light, so no colour is
 /// corrected twice.
 pub trait Light: Copy + Send + PartialEq + std::fmt::Debug + sealed::Sealed + 'static {
-    fn of(linear: [f32; 3], profile: &Profile) -> Self;
+    /// [`Row::settle`].
+    fn settle(
+        row: &mut Row<Self>,
+        light: &[[f32; 3]],
+        dim: f32,
+        profile: &Profile,
+        rounding: Rounding,
+    ) -> bool;
+}
+
+/// The colours of one light as they go on its wire, and what the next picture needs of them.
+pub struct Row<L> {
+    values: Vec<L>,
+    rounded: Rounded,
+}
+
+impl<L: Light> Row<L> {
+    /// Dark.
+    pub fn new(zones: usize, profile: &Profile) -> Self {
+        let mut row = Self {
+            values: Vec::with_capacity(zones),
+            rounded: Rounded::default(),
+        };
+        row.settle(&vec![[0.0; 3]; zones], 1.0, profile, Rounding::Drawn);
+        row
+    }
+
+    pub fn values(&self) -> &[L] {
+        &self.values
+    }
+
+    /// Takes over `light`, 0 to 1 and times `dim`. `false`: the wire's values stay as they were.
+    pub fn settle(
+        &mut self,
+        light: &[[f32; 3]],
+        dim: f32,
+        profile: &Profile,
+        rounding: Rounding,
+    ) -> bool {
+        L::settle(self, light, dim, profile, rounding)
+    }
+
+    fn put(values: &mut Vec<L>, new: impl ExactSizeIterator<Item = L>) -> bool {
+        if values.len() != new.len() {
+            values.clear();
+            values.extend(new);
+            return true;
+        }
+        let mut changed = false;
+        for (value, new) in values.iter_mut().zip(new) {
+            changed |= *value != new;
+            *value = new;
+        }
+        changed
+    }
+}
+
+/// Red, green, blue and white bytes of `light`, in that order.
+fn round<'a>(
+    rounded: &'a mut Rounded,
+    light: &[[f32; 3]],
+    dim: f32,
+    profile: &Profile,
+    rounding: Rounding,
+) -> &'a [[u8; 4]] {
+    let white = profile.white_led;
+    let dimmed = |rgb: &[f32; 3]| rgb.map(|v| (v * dim).clamp(0.0, 1.0));
+    // The light corrects each of the four by itself, so white is taken out before the curve.
+    let encoded = |v: f32| profile.curve.encode(v) * 255.0;
+    match (rounding, profile.curve) {
+        (Rounding::Drawn, Curve::Linear) => rounded.draw(light.iter().map(dimmed), white),
+        (Rounding::Drawn, _) => rounded.put(light.iter().map(|rgb| {
+            let light = dimmed(rgb);
+            let ([r, g, b], w) = white.map_or((light, 0.0), |tone| take_white(light, tone));
+            [r, g, b, w].map(|v| encoded(v).round() as u8)
+        })),
+        (_, Curve::Linear) => {
+            // In one factor and in this order, as the app's own strips are rounded.
+            let scale = dim * 255.0;
+            let steps = |light: &[_]| lanes(light, |v| (v * scale).clamp(0.0, 255.0));
+            rounded.settle(light, rounding, white, steps, |_| {});
+        }
+        _ => {
+            let dimmed = |light: &[_]| lanes(light, |v| (v * dim).clamp(0.0, 1.0));
+            rounded.settle(light, rounding, white, dimmed, |four| {
+                *four = four.map(|channel| channel.map(encoded));
+            });
+        }
+    }
+    rounded.bytes()
+}
+
+/// Up to eight lights, each channel by itself and through `each`.
+#[inline(always)]
+fn lanes(light: &[[f32; 3]], each: impl Fn(f32) -> f32) -> Lanes<3> {
+    let mut lanes = [[0.0; LANES]; 3];
+    for (i, rgb) in light.iter().enumerate() {
+        for c in 0..3 {
+            lanes[c][i] = each(rgb[c]);
+        }
+    }
+    lanes
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,10 +189,27 @@ impl Rgb8 {
     }
 }
 
+/// Three bytes in the wire's order.
+fn ordered(rgbw: &[u8; 4], profile: &Profile) -> [u8; 3] {
+    profile.order.map(|channel| rgbw[channel].min(profile.top))
+}
+
 impl Light for Rgb8 {
-    fn of(linear: [f32; 3], profile: &Profile) -> Self {
-        let rgb = linear.map(|v| (profile.curve.encode(v) * 255.0).round() as u8);
-        Self(profile.order.map(|channel| rgb[channel].min(profile.top)))
+    fn settle(
+        row: &mut Row<Self>,
+        light: &[[f32; 3]],
+        dim: f32,
+        profile: &Profile,
+        rounding: Rounding,
+    ) -> bool {
+        // It has no fourth byte for a white LED.
+        let profile = Profile {
+            white_led: None,
+            ..*profile
+        };
+        let bytes = round(&mut row.rounded, light, dim, &profile, rounding);
+        let values = bytes.iter().map(|rgbw| Self(ordered(rgbw, &profile)));
+        Row::put(&mut row.values, values)
     }
 }
 
@@ -113,29 +234,26 @@ impl Rgbx8 {
 }
 
 impl Light for Rgbx8 {
-    fn of(linear: [f32; 3], profile: &Profile) -> Self {
-        let white = profile.white_led;
-        // The light corrects each of the four by itself, so white is taken out before the curve. Without
-        // a curve it is taken out of the bytes: rounded once, they add up exactly.
-        let linear = linear.map(|v| v.clamp(0.0, 1.0));
-        let shared = if white && profile.curve != Curve::Linear {
-            linear.into_iter().fold(1.0, f32::min)
-        } else {
-            0.0
-        };
-        let [r, g, b] = Rgb8::of(linear.map(|v| v - shared), profile).bytes();
-        let rgbw = match profile.curve {
-            Curve::Linear if white => {
-                let w = r.min(g).min(b);
-                [r - w, g - w, b - w, w]
-            }
-            _ => [r, g, b, Rgb8::of([shared; 3], profile).bytes()[0]],
-        };
-        Self { rgbw, white }
+    fn settle(
+        row: &mut Row<Self>,
+        light: &[[f32; 3]],
+        dim: f32,
+        profile: &Profile,
+        rounding: Rounding,
+    ) -> bool {
+        let white = profile.white_led.is_some();
+        let bytes = round(&mut row.rounded, light, dim, profile, rounding);
+        let values = bytes.iter().map(|rgbw| {
+            let [r, g, b] = ordered(rgbw, profile);
+            let rgbw = [r, g, b, rgbw[3].min(profile.top)];
+            Self { rgbw, white }
+        });
+        Row::put(&mut row.values, values)
     }
 }
 
-/// Hue, saturation, brightness and kelvin, 16 bits each, as LIFX takes them.
+/// Hue, saturation, brightness and kelvin, 16 bits each, as LIFX takes them: fine enough that nothing
+/// has to be shared or held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hsbk([u16; 4]);
 
@@ -143,9 +261,7 @@ impl Hsbk {
     pub fn values(self) -> [u16; 4] {
         self.0
     }
-}
 
-impl Light for Hsbk {
     fn of(linear: [f32; 3], profile: &Profile) -> Self {
         let [r, g, b] = linear.map(|v| profile.curve.encode(v));
         let most = r.max(g).max(b);
@@ -163,5 +279,20 @@ impl Light for Hsbk {
         let hue = (sixth / 6.0 * 65_536.0).round() as u32 % 65_536;
         let saturation = if most > 0.0 { whole(span / most) } else { 0 };
         Self([hue as u16, saturation, whole(most), 6500])
+    }
+}
+
+impl Light for Hsbk {
+    fn settle(
+        row: &mut Row<Self>,
+        light: &[[f32; 3]],
+        dim: f32,
+        profile: &Profile,
+        _: Rounding,
+    ) -> bool {
+        let values = light
+            .iter()
+            .map(|rgb| Self::of(rgb.map(|v| v * dim), profile));
+        Row::put(&mut row.values, values)
     }
 }

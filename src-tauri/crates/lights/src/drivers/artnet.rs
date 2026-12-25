@@ -144,7 +144,7 @@ impl Driver for ArtNet {
         let mut session = Session {
             first: setup.universe.unwrap_or(1),
             zones: usize::from(zones),
-            channels: if setup.white { 4 } else { 3 },
+            channels: if setup.white.is_some() { 4 } else { 3 },
             number: 0,
             opening: OPENING.into_iter(),
             answers: false,

@@ -58,14 +58,14 @@
   {
     "rule": "a jump survives the picture that carried it",
     "file": "src/lane.rs",
-    "find": "self.cut |= cut;",
-    "put": "self.cut = cut;",
+    "find": "self.cut |= picture.cut;",
+    "put": "self.cut = picture.cut;",
     "test": "lane"
   },
   {
     "rule": "a picture of another length is not sent",
     "file": "src/lane.rs",
-    "find": "if linear.len() != self.light.len() {",
+    "find": "if linear.len() != self.row.values().len() {",
     "put": "if linear.is_empty() {",
     "test": "lane"
   },

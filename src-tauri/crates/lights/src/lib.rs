@@ -23,6 +23,7 @@ pub mod kit;
 pub mod lane;
 pub mod life;
 pub mod light;
+pub mod rounding;
 pub mod shape;
 #[cfg(feature = "sim")]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

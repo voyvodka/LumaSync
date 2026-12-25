@@ -4,7 +4,8 @@
 use std::collections::VecDeque;
 
 use crate::driver::{ms, secs, Driver, Duration, Frame, Heard, Held, Look, News, Out, Pace, REPLY};
-use crate::light::{Light, Profile};
+use crate::light::{Profile, Row};
+use crate::rounding::Rounding;
 
 /// The last picture goes out this many times more: one lost datagram must not leave a wrong colour.
 const REPEATS: u8 = 2;
@@ -21,11 +22,34 @@ const DOUBT_AGAIN: Duration = secs(1);
 /// Longer than all tries of one question: what the opening scripts asked is answered by then.
 const SETTLED_AFTER: Duration = ms(1500);
 
+/// One picture for a light, corrected already.
+#[derive(Clone, Copy, Debug)]
+pub struct Picture<'a> {
+    /// One for each zone, 0 to 1.
+    pub light: &'a [[f32; 3]],
+    pub level: f32,
+    pub rounding: Rounding,
+    /// It jumped: no fade.
+    pub cut: bool,
+}
+
+impl<'a> Picture<'a> {
+    /// One that was drawn: it arrives as it is.
+    pub fn drawn(light: &'a [[f32; 3]]) -> Self {
+        Self {
+            light,
+            level: 1.0,
+            rounding: Rounding::Drawn,
+            cut: false,
+        }
+    }
+}
+
 pub struct Lane<D: Driver> {
     session: D::Session,
     profile: Profile,
     pace: Pace,
-    light: Vec<D::Light>,
+    row: Row<D::Light>,
     level: f32,
     out: Out,
     began: Duration,
@@ -62,9 +86,8 @@ impl<D: Driver> Lane<D> {
     /// `seq` is where the last session's count stood: a late answer to it must not settle a frame of
     /// this one.
     pub fn new(look: Look<D::Session>, seq: u8, now: Duration) -> Self {
-        let dark = D::Light::of([0.0; 3], &look.profile);
         Self {
-            light: vec![dark; look.shape.zones()],
+            row: Row::new(look.shape.zones(), &look.profile),
             level: 1.0,
             session: look.session,
             profile: look.profile,
@@ -90,8 +113,13 @@ impl<D: Driver> Lane<D> {
 
     /// The newest picture. One it replaces unsent is gone; a jump that one carried is not. A picture
     /// of another length is not for this light.
-    pub fn post(&mut self, linear: &[[f32; 3]], level: f32, cut: bool, now: Duration) {
-        if linear.len() != self.light.len() {
+    pub fn post(&mut self, picture: &Picture, now: Duration) {
+        let Picture {
+            light: linear,
+            level,
+            ..
+        } = *picture;
+        if linear.len() != self.row.values().len() {
             return;
         }
         let (mut inside, apart) = if self.profile.level_apart {
@@ -108,12 +136,10 @@ impl<D: Driver> Lane<D> {
         }
         let mut changed = self.sent_at.is_none() || self.level != apart;
         self.level = apart;
-        for (light, linear) in self.light.iter_mut().zip(linear) {
-            let next = D::Light::of(linear.map(|v| v * inside), &self.profile);
-            changed |= *light != next;
-            *light = next;
-        }
-        self.cut |= cut;
+        changed |= self
+            .row
+            .settle(linear, inside, &self.profile, picture.rounding);
+        self.cut |= picture.cut;
         if changed {
             self.fresh = true;
             self.repeats = REPEATS;
@@ -123,8 +149,12 @@ impl<D: Driver> Lane<D> {
 
     /// The end: black, as long as the last picture was, whatever the layout says by now.
     pub fn dark(&mut self, now: Duration) {
-        let black = vec![[0.0; 3]; self.light.len()];
-        self.post(&black, 1.0, true, now);
+        let black = vec![[0.0; 3]; self.row.values().len()];
+        let black = Picture {
+            cut: true,
+            ..Picture::drawn(&black)
+        };
+        self.post(&black, now);
         self.fresh = true;
         self.repeats = REPEATS;
     }
@@ -269,7 +299,7 @@ impl<D: Driver> Lane<D> {
     fn send(&mut self, now: Duration, gap: Duration) {
         self.seq = self.seq.wrapping_add(1);
         let frame = Frame {
-            light: &self.light,
+            light: self.row.values(),
             level: self.level,
             seq: self.seq,
             cut: self.cut,

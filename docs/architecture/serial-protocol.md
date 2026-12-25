@@ -107,7 +107,7 @@ white point and tint, all in floating point (`EncoderPlan`, `led_output/correcti
 byte once at the end (`OutputStage`, `led_output/output_stage.rs`; `picture-quality.md`, "One rounding, at
 the end"). The bytes are light, so a device must not apply gamma again.
 
-**RGBW** is split after every correction and before the rounding (`take_white`, `led_output/output_stage.rs`).
+**RGBW** is split after every correction and before the rounding (`take_white`, `crates/lights/src/rounding.rs`).
 With a neutral white LED `W = min(R, G, B)`, then `R' = R − W`, `G' = G − W`, `B' = B − W`. A strip whose
 white was set to warm or cool (`hardware.whiteTone`) has a white that is a colour `(r, g, b)` of its own:
 `W = min(R/r, G/g, B/b)`, and W times that colour comes off the three. Pinned by

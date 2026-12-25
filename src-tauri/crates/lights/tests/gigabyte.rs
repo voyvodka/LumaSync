@@ -1,5 +1,6 @@
 use lights::driver::*;
 use lights::drivers::gigabyte::Gigabyte;
+use lights::rounding::NEUTRAL;
 use lights::sim::*;
 
 /// A strip that wants green, red, blue on every header; each effect is one colour.
@@ -269,7 +270,7 @@ fn a_strip_with_white_leds_takes_four_bytes() {
     let mut board = Board::new();
     (board.white, board.leds) = (true, 50);
     let setup = Setup {
-        white: true,
+        white: Some(NEUTRAL),
         ..header(1, 50)
     };
     let mut world = World::new(board);
@@ -280,7 +281,7 @@ fn a_strip_with_white_leds_takes_four_bytes() {
     assert_eq!(world.fake.shows(), bytes);
 
     let most = Setup {
-        white: true,
+        white: Some(NEUTRAL),
         ..header(1, 769)
     };
     let look = Gigabyte::look(&mut world, &most);

@@ -1,5 +1,6 @@
 use lights::driver::*;
 use lights::drivers::sacn::Sacn;
+use lights::rounding::NEUTRAL;
 use lights::sim::*;
 
 const FIRST: u16 = 7;
@@ -82,7 +83,7 @@ fn setup(zones: u16, universe: Option<u16>) -> Setup {
 
 fn with_white() -> Setup {
     Setup {
-        white: true,
+        white: Some(NEUTRAL),
         ..setup(200, Some(FIRST))
     }
 }
@@ -192,7 +193,7 @@ fn a_full_universe_is_the_packet_of_another_project() {
     example[111] = 1; // the first packet
 
     let setup = Setup {
-        white: true,
+        white: Some(NEUTRAL),
         me: sender,
         ..setup(128, None)
     };

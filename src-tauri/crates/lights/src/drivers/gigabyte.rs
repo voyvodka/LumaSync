@@ -223,7 +223,7 @@ impl Driver for Gigabyte {
 
     fn look(link: &mut dyn Link, setup: &Setup) -> Outcome<Look<Session>> {
         let zones = setup.zones_by_hand()?;
-        let bytes = usize::from(zones) * if setup.white { 4 } else { 3 };
+        let bytes = usize::from(zones) * if setup.white.is_some() { 4 } else { 3 };
         let length = length_for(bytes);
         if usize::from(length) == LENGTHS.len() {
             return Err(Trouble::NeedsUser(UserStep::SetZoneCount));

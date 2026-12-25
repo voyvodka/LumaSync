@@ -359,8 +359,9 @@ pub struct Setup {
     pub variant: Option<Variant>,
     pub universe: Option<u16>,
     pub baud: Option<u32>,
-    /// The strip has a white LED per pixel.
-    pub white: bool,
+    /// The strip has a white LED per pixel, which makes this light at full:
+    /// [`NEUTRAL`](crate::rounding::NEUTRAL) or a tone of its own.
+    pub white: Option<[f32; 3]>,
     /// Which channel the strip wants first.
     pub order: Option<[usize; 3]>,
     /// This installation, for protocols that name the sender.

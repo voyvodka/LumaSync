@@ -8,7 +8,7 @@ use crate::driver::{
     ms, secs, Before, Driver, Duration, End, Heard, Held, Link, Look, News, Outcome, Pace, Request,
     Setup, Trouble, Wire, LONGEST_ANSWER, REPLY, SCRIPT,
 };
-use crate::lane::Lane;
+use crate::lane::{Lane, Picture};
 use crate::life::{Life, Step, Want};
 use crate::shape::{CountFrom, Shape};
 
@@ -218,7 +218,7 @@ impl<F: Fake> World<F> {
             if self.now >= due {
                 due = self.now + ms(8);
                 if let Some(picture) = picture(self.now) {
-                    lane.post(&picture, 1.0, false, self.now);
+                    lane.post(&Picture::drawn(&picture), self.now);
                     self.wake = None;
                 }
             }
@@ -247,7 +247,7 @@ impl<F: Fake> World<F> {
                 if is_due {
                     light
                         .lane
-                        .post(&picture(at, self.now), 1.0, false, self.now);
+                        .post(&Picture::drawn(&picture(at, self.now)), self.now);
                     wakes[at] = None;
                 }
                 self.wake = wakes[at];
@@ -589,7 +589,13 @@ pub fn first_frame<D: Driver, F: Fake>(
         .map(|rgb| rgb.map(|v| f32::from(v) / 255.0))
         .collect();
     let mut lane = Lane::<D>::new(look, 0, Duration::ZERO);
-    lane.post(&light, level, false, Duration::ZERO);
+    lane.post(
+        &Picture {
+            level,
+            ..Picture::drawn(&light)
+        },
+        Duration::ZERO,
+    );
     lane.step(Duration::ZERO).0.packets().to_vec()
 }
 
@@ -745,9 +751,9 @@ impl<D: Driver, F: Fake> Host<D, F> {
         if let Some(picture) = picture.filter(|_| self.world.now >= self.post_at) {
             if self.film {
                 let picture = film(picture.len(), self.world.now);
-                lane.post(&picture, 1.0, false, self.world.now);
+                lane.post(&Picture::drawn(&picture), self.world.now);
             } else {
-                lane.post(picture, 1.0, false, self.world.now);
+                lane.post(&Picture::drawn(picture), self.world.now);
             }
             self.post_at = self.world.now + ms(8);
         }

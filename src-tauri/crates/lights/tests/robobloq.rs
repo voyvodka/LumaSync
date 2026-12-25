@@ -1,5 +1,6 @@
 use lights::driver::*;
 use lights::drivers::robobloq::Robobloq;
+use lights::lane::Picture;
 use lights::life::{State, Want};
 use lights::sim::*;
 
@@ -131,7 +132,7 @@ fn a_frame_is_the_published_one() {
     let look = Robobloq::look(&mut World::new(Strip::new(3)), &Setup::default()).unwrap();
     let mut lane = lights::lane::Lane::<Robobloq>::new(look, 0, ms(0));
     let light = colours.map(|rgb: [u8; 3]| rgb.map(|v| f32::from(v) / 255.0));
-    lane.post(&light, 1.0, false, ms(0));
+    lane.post(&Picture::drawn(&light), ms(0));
     // The example is message 6.
     let sixth = (0..6)
         .map(|frame| lane.step(secs(frame)).0.packets().to_vec())
