@@ -5,10 +5,11 @@ export function stripRows(lights: readonly LightRow[]): LightRow[] {
   return lights.filter(({ brand }) => brand !== LIGHT_BRAND.HUE);
 }
 
-/** The strip a setting that names none applies to: the first one switched on, else the first. */
+/** The strip a setting that names none applies to, as `primary_strip` picks it in Rust: the first one that is
+ *  on by itself, whatever the outputs are, else the first. */
 export function primaryStripRow(lights: readonly LightRow[]): LightRow | null {
   const rows = stripRows(lights);
-  return rows.find(({ on }) => on) ?? rows[0] ?? null;
+  return rows.find(({ enabled }) => enabled) ?? rows[0] ?? null;
 }
 
 /** The port of a strip on a USB cable. */

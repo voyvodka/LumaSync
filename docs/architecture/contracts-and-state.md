@@ -335,7 +335,9 @@ one more rule in each.
   build reads the same file as before. Its switch (`on`) is a strip's `enabled` and the saved outputs
   together (`strips_chosen`). In a file with no `ledStrips` a list of outputs that names nothing the file
   could light counts as "strip on", since builds up to schema 6 wrote `[]` and `["hue"]` by themselves
-  after a refused port; from `ledStrips` on it is the user's word.
+  after a refused port; from `ledStrips` on it is the user's word. `enabled` is the strip's own half of it. The
+  window goes by that for the strip a setting with no strip named applies to (`primaryStripRow`), since every
+  strip is `on: false` while the outputs leave them out, and for whether its page connects it or blinks it.
 - **It never waits for a light.** The runtime lock is held for as long as a mode takes to start, so what a
   run came to is copied to the registry when it is known (`LastRun`, `device-output.md`).
 - **`lights://changed` carries the whole list to the main window**, at most four times a second. Whatever a

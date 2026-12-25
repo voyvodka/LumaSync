@@ -13,6 +13,7 @@ const KEYS: Record<keyof LightRow, true> = {
   deviceName: true,
   address: true,
   on: true,
+  enabled: true,
   state: true,
   reason: true,
   detail: true,

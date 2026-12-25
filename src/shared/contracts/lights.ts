@@ -117,8 +117,12 @@ export interface LightRow {
   deviceName: string | null;
   /** The port or the IP address. */
   address: string | null;
-  /** Its switch, as it is saved. */
+  /** Its switch, as it is saved: `enabled`, and its output among the saved ones. */
   on: boolean;
+  /** Its own half of that, whatever the outputs are. The first strip that has it is the one a setting
+   *  with no strip named applies to, and one without it is connected by the user alone. Always true for
+   *  Hue, whose output is its own. */
+  enabled: boolean;
   state: LightState;
   reason: LightReason | null;
   /** The port's, the device's or the run's own code, for the "Why" line and the log. The one that is

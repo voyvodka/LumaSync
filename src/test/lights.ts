@@ -31,6 +31,7 @@ const EMPTY: Omit<LightRow, "id" | "brand" | "on" | "state" | "reason"> = {
   deviceName: null,
   address: null,
   detail: null,
+  enabled: true,
   layout: null,
   hardware: {},
   deviceZones: null,
@@ -38,7 +39,7 @@ const EMPTY: Omit<LightRow, "id" | "brand" | "on" | "state" | "reason"> = {
   firmware: null,
 };
 
-/** A strip on `COM3`, unless the patch says otherwise. */
+/** A strip on `COM3`, unless the patch says otherwise. One that is `off` is so by the outputs, not by itself. */
 export function stripRow(way: LightWay = "lit", patch: Partial<LightRow> = {}): LightRow {
   return { ...EMPTY, id: "strip-1", brand: "lumasync", address: "COM3", on: way !== "off", ...WAYS[way], ...patch };
 }
