@@ -6,7 +6,8 @@ use tauri::{Runtime, WebviewWindow};
 
 use super::place::{Rect, Screen};
 
-pub(super) struct Before;
+/// There never is one.
+pub(super) enum Before {}
 
 pub(super) fn before<R: Runtime>(_window: &WebviewWindow<R>) -> Option<Before> {
     None

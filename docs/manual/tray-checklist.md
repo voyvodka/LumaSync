@@ -107,6 +107,8 @@ Only a real taskbar can show these. Do them once with the icon in the taskbar an
 - [ ] A left click opens compact next to the icon, at once and without the full window showing first, and no menu. A
       right click opens the menu, and compact closes.
 - [ ] A click on the desktop closes it, and so do a second click on the icon and its own ×. None of them opens it again.
+- [ ] Its minimise button closes it to the tray too, and "Open LumaSync" then opens the user's own window, not an icon in
+      the taskbar.
 - [ ] A double click leaves it open, in front, and Tab goes on into it.
 - [ ] A click elsewhere right after it opened closes it as well.
 - [ ] Left in the full window, moved, sized and maximized in turn: after a visit "Open LumaSync" opens that window at the
