@@ -1258,6 +1258,7 @@ mod tests {
         HueAreaChannelInfo {
             index,
             channel_id: index as u8,
+            light_key: None,
             light_ids: vec![format!("light-{index}")],
             position_x: 0.0,
             position_y: 0.0,

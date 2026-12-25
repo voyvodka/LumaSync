@@ -418,6 +418,7 @@ mod tests {
     fn lamp_channel(channel_id: u8, x: f32, y: f32) -> crate::commands::hue::frame::HueAreaChannel {
         crate::commands::hue::frame::HueAreaChannel {
             channel_id,
+            light_key: None,
             light_ids: vec![format!("light-{channel_id}")],
             screen_region: crate::commands::hue::frame::HueScreenRegion::Center,
             position_x: x,

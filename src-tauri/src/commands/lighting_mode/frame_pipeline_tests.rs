@@ -142,6 +142,7 @@ fn scene_frames(width: u32, height: u32, count: u32) -> Vec<Arc<CapturedFrame>> 
 fn hue_channel(channel_id: u8, x: f32, y: f32, z: Option<f32>) -> HueAreaChannel {
     HueAreaChannel {
         channel_id,
+        light_key: None,
         light_ids: vec![format!("light-{channel_id}")],
         screen_region: HueScreenRegion::Center,
         position_x: x,
@@ -160,6 +161,7 @@ fn hue_channels() -> Vec<HueAreaChannel> {
 fn placement(channel_id: u8, x: f32, y: f32, z: Option<f32>) -> HueChannelPlacementOverride {
     HueChannelPlacementOverride {
         channel_id,
+        light_key: None,
         position_x: x,
         position_y: y,
         position_z: z,
@@ -2229,6 +2231,7 @@ fn a_few_bulbs_never_go_dark_on_the_wire() {
         .into_iter()
         .map(|(i, x)| HueAreaChannel {
             channel_id: i,
+            light_key: None,
             light_ids: vec![format!("light-{i}")],
             screen_region: HueScreenRegion::Center,
             position_x: x,
@@ -2301,6 +2304,7 @@ fn a_steady_effect_step_allocates_nothing() {
     let channels: Vec<HueAreaChannel> = (0..6)
         .map(|i| HueAreaChannel {
             channel_id: i,
+            light_key: None,
             light_ids: vec![format!("light-{i}")],
             screen_region: HueScreenRegion::Center,
             position_x: -0.9 + 0.36 * f32::from(i),

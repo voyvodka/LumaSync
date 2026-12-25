@@ -62,6 +62,7 @@ pub(crate) async fn fetch_area_channels(
         let Some(members) = raw_ch.get("members").and_then(|value| value.as_array()) else {
             result.push(HueAreaChannel {
                 channel_id,
+                light_key: None,
                 light_ids,
                 screen_region,
                 position_x: pos_x,
@@ -97,6 +98,7 @@ pub(crate) async fn fetch_area_channels(
 
         result.push(HueAreaChannel {
             channel_id,
+            light_key: light_key(members),
             light_ids,
             screen_region,
             position_x: pos_x,
@@ -105,7 +107,40 @@ pub(crate) async fn fetch_area_channels(
         });
     }
 
+    drop_shared_keys(&mut result);
     Ok(result)
+}
+
+/// The channel's light by what the bridge does not renumber: each member's
+/// service and its segment of it, in an order of their own. `None` with a
+/// member it cannot name, whose channel could be any other.
+fn light_key(members: &[Value]) -> Option<String> {
+    let mut parts = members
+        .iter()
+        .map(|member| {
+            let rid = member.get("service")?.get("rid")?.as_str()?;
+            let segment = member.get("index").and_then(Value::as_u64).unwrap_or(0);
+            Some(format!("{rid}:{segment}"))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    parts.sort();
+    (!parts.is_empty()).then(|| parts.join("+"))
+}
+
+/// A key two channels share names neither.
+fn drop_shared_keys(channels: &mut [HueAreaChannel]) {
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    for key in channels
+        .iter()
+        .filter_map(|channel| channel.light_key.clone())
+    {
+        *seen.entry(key).or_default() += 1;
+    }
+    for channel in channels {
+        if channel.light_key.as_ref().is_some_and(|key| seen[key] > 1) {
+            channel.light_key = None;
+        }
+    }
 }
 
 fn push_unique(target: &mut Vec<String>, id: &str) {
@@ -204,18 +239,28 @@ pub(crate) fn parse_channel_position(raw_channel: &serde_json::Value) -> (f32, f
 
 /// Overlay the user's own placements onto a channel list fetched from the bridge.
 ///
-/// Matched on `channel_id`, never on position in the list: an ordinal shifts the
-/// moment a light leaves the area. A `channel_id` with no match is skipped and
-/// the start still succeeds — it means the light is gone, not that we failed.
+/// Matched on the light's key, and on `channel_id` where the place or the channel
+/// has none, but never where the channel's own place is known by its key: the
+/// bridge numbers its channels anew the moment a light leaves the area, and a
+/// room no window has read since still has the old numbers. Never on position in
+/// the list. A place with no match is skipped and the start still succeeds — it
+/// means the light is gone, not that we failed.
 pub(crate) fn apply_channel_placements(
     channels: &mut [HueAreaChannel],
     placements: &[HueChannelPlacementOverride],
 ) {
+    let keyed = |channel: &HueAreaChannel| {
+        channel.light_key.is_some() && placements.iter().any(|p| p.light_key == channel.light_key)
+    };
+    let by_key: Vec<bool> = channels.iter().map(keyed).collect();
     for placement in placements {
-        let Some(channel) = channels
-            .iter_mut()
-            .find(|c| c.channel_id == placement.channel_id)
-        else {
+        let target = channels.iter().zip(&by_key).position(|(channel, by_key)| {
+            match (&placement.light_key, &channel.light_key) {
+                (Some(place), Some(light)) => place == light,
+                _ => channel.channel_id == placement.channel_id && !by_key,
+            }
+        });
+        let Some(channel) = target.map(|at| &mut channels[at]) else {
             continue;
         };
         channel.position_x = placement.position_x.clamp(-1.0, 1.0);

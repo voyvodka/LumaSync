@@ -289,6 +289,9 @@ export interface HueChannelPlacementOverride {
    * absent ⇒ the stream keeps the bridge's own height. Optional so snapshots
    * written before height was carried stay valid. */
   positionZ?: number;
+  /** Whose place it is, matched before `channelId`: the bridge numbers its channels anew when a light
+   * leaves the area or joins it. Absent ⇒ saved before keys were kept. */
+  lightKey?: string;
 }
 
 export interface HueAreaChannelInfo {
@@ -298,6 +301,9 @@ export interface HueAreaChannelInfo {
   index: number;
   /** The bridge's own identity. 0-based, so `#0` is a legitimate label. */
   channelId: number;
+  /** The light behind the channel: each member's entertainment service and segment, sorted. It stays
+   * when the numbers change. Absent when the bridge names no member, or names the same one twice. */
+  lightKey?: string;
   /** CLIP v2 resource ids. For counting and matching — never shown to a user. */
   lightIds: string[];
   positionX: number;

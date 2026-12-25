@@ -32,6 +32,8 @@ pub struct HueStartView {
 #[derive(Clone, Debug, Default)]
 pub struct RoomPlacementView {
     pub hue_channels: Vec<PlacementRecord>,
+    /// Places of lights that had left their area, `roomMap.hueLightsAside`.
+    pub lights_aside: Vec<PlacementRecord>,
     pub zones: Vec<ZoneFrame>,
     pub tv_anchor: Option<TvAnchorPlacement>,
     pub dimensions: Option<RoomDimensions>,
@@ -45,6 +47,8 @@ pub struct PlacementRecord {
     pub entertainment_area_id: Option<String>,
     #[serde(default)]
     pub channel_id: Option<u8>,
+    #[serde(default)]
+    pub light_key: Option<String>,
     pub x: f64,
     pub y: f64,
     #[serde(default)]
@@ -118,15 +122,18 @@ fn resolve_world_z(channel: &PlacementRecord, zones: &[ZoneFrame]) -> Option<f64
 /// with no `channelId` is dropped rather than addressed by our ordinal, and one
 /// outside the room rather than clamped to a wall, so both keep the bridge's own
 /// position; a height rides only when its origin is known. `None` when nothing is
-/// left.
+/// left. A place set aside rides under its key alone, for a light added back that
+/// no window has read yet, and first, so a light's place in the room wins over it.
 pub fn to_channel_placements(
     room: Option<&RoomPlacementView>,
     area_id: &str,
 ) -> Option<Vec<HueChannelPlacementOverride>> {
     let room = room?;
     let placements: Vec<HueChannelPlacementOverride> = room
-        .hue_channels
+        .lights_aside
         .iter()
+        .filter(|light| non_empty(light.light_key.as_deref()).is_some())
+        .chain(&room.hue_channels)
         .filter(|channel| {
             non_empty(channel.entertainment_area_id.as_deref()).is_none_or(|area| area == area_id)
         })
@@ -144,6 +151,7 @@ pub fn to_channel_placements(
                 position_x: x as f32,
                 position_y: y as f32,
                 position_z,
+                light_key: non_empty(channel.light_key.as_deref()).map(str::to_string),
             })
         })
         .collect();
@@ -397,6 +405,30 @@ mod tests {
         let seen = room_sampling_from_state(&state(room, "area-1")).expect("room-aware");
         assert!(seen.geometry().is_some());
         assert_eq!(seen.hue_placements(), bare.hue_placements());
+    }
+
+    #[test]
+    fn a_place_set_aside_waits_for_its_light_under_its_key_alone() {
+        let light = |key: Option<&str>, id: u8, x: f64| serde_json::json!({ "channelIndex": id, "channelId": id, "lightKey": key, "entertainmentAreaId": "area-1", "x": x, "y": 0, "z": 0 });
+        let view = view_of(&serde_json::json!({
+            "hueChannels": [light(Some("right:0"), 0, 0.8), light(None, 1, 0.1)],
+            "hueLightsAside": [light(Some("left:0"), 0, -0.8), light(None, 1, 0.5)],
+            "zones": []
+        }));
+        let placements = to_channel_placements(view.as_ref(), "area-1").unwrap();
+        let named: Vec<_> = placements
+            .iter()
+            .map(|p| (p.light_key.as_deref(), p.channel_id, p.position_x))
+            .collect();
+        assert_eq!(
+            named,
+            [
+                (Some("left:0"), 0, -0.8),
+                (Some("right:0"), 0, 0.8),
+                (None, 1, 0.1)
+            ]
+        );
+        assert!(to_channel_placements(view.as_ref(), "area-2").is_none());
     }
 
     fn start_state(json: Value) -> PersistedShellState {

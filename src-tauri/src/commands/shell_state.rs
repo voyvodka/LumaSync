@@ -328,11 +328,15 @@ impl PersistedShellState {
                 .map(|items| items.iter().collect())
                 .unwrap_or_default()
         };
-        Some(RoomPlacementView {
-            hue_channels: records("hueChannels")
+        let lights = |key: &str, name: &str| -> Vec<PlacementRecord> {
+            records(key)
                 .into_iter()
-                .filter_map(|record| read_value::<PlacementRecord>(record, "roomMap.hueChannels[]"))
-                .collect(),
+                .filter_map(|record| read_value::<PlacementRecord>(record, name))
+                .collect()
+        };
+        Some(RoomPlacementView {
+            hue_channels: lights("hueChannels", "roomMap.hueChannels[]"),
+            lights_aside: lights("hueLightsAside", "roomMap.hueLightsAside[]"),
             zones: records("zones")
                 .into_iter()
                 .filter_map(|record| read_value::<ZoneFrame>(record, "roomMap.zones[]"))

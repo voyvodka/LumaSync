@@ -151,6 +151,10 @@ pub struct HueChannelPlacementOverride {
     /// `z` is kept then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub position_z: Option<f32>,
+    /// Whose place it is, matched before `channel_id`. Absent on a place saved
+    /// before keys were kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub light_key: Option<String>,
 }
 
 /// Evidence collected before a stream-lifecycle transition is allowed to
@@ -742,6 +746,7 @@ pub(crate) mod test_helpers {
             area_id: "area".to_string(),
             channels: vec![HueAreaChannel {
                 channel_id: 0,
+                light_key: None,
                 light_ids: vec!["light-1".to_string()],
                 screen_region: HueScreenRegion::Center,
                 position_x: 0.0,
@@ -811,6 +816,7 @@ pub(crate) mod test_helpers {
             .enumerate()
             .map(|(index, ids)| HueAreaChannel {
                 channel_id: index as u8,
+                light_key: None,
                 light_ids: ids.iter().map(|id| id.to_string()).collect(),
                 ..context.channels[0].clone()
             })
