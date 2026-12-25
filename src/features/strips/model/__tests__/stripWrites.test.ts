@@ -129,14 +129,20 @@ describe("transports", () => {
     expect(withSerialTransport(state({ ledStrips: [desk, shelf] }), "COM4").ledStrips).toEqual([desk, shelf]);
   });
 
-  // One device is bound at a time, and a launch takes the first that is on: it brought the other one back.
-  it("switches the other WLED strip off for one, on already or not", () => {
+  // A mode drives a WLED device beside no other strip, and a launch takes the first that is on: it brought
+  // the other one back.
+  it("leaves nothing on beside a WLED strip, on already or not", () => {
     const [desk, panel, shelf] = [
       strip("a", { transport: { kind: "serial", portName: "COM3" } }),
       strip("b", { transport: { kind: "wled", sink: { ...SINK, ip: "10.0.0.6" } } }),
       strip("c", { transport: { kind: "wled", sink: SINK } }),
     ];
-    expect(withWledTransport(state({ ledStrips: [desk, panel, shelf] }), SINK).ledStrips).toEqual([desk, { ...panel, enabled: false }, shelf]);
+    expect(withWledTransport(state({ ledStrips: [desk, panel, shelf] }), SINK).ledStrips).toEqual([
+      { ...desk, enabled: false },
+      { ...panel, enabled: false },
+      shelf,
+    ]);
+    expect(withSerialTransport(state({ ledStrips: [panel, desk] }), "COM3").ledStrips).toEqual([{ ...panel, enabled: false }, desk]);
   });
 
   it("names LumaSync v1 only for a strip that leaves a port with no profile", () => {

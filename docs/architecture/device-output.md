@@ -219,8 +219,9 @@ WLED device's — and once it is saved, every other connected local output is le
 A launch or replug reconnect lets nothing go: the user chose nothing.
 A connect of a port or device that a saved strip is on already turns that strip on and the others off
 (`withTransport` in `stripWrites.ts`); each keeps its name and layout, and Connect on its page goes back to
-it. It used to rewrite the strip that was on, so one device had two strips and the other's port none. Of two WLED
-strips that are both on, the one not connected goes off as well, since a launch takes the first that is on.
+it. It used to rewrite the strip that was on, so one device had two strips and the other's port none. A USB strip
+that is on already leaves the other USB strips on, since a mode can drive them together. Nothing stays on beside a
+WLED device: a mode drives none beside it, and the launch would go back to the first one that is on.
 Letting go writes nothing to the file. A WLED device was let go of by forgetting it, which took its strip out, and
 a second write put one that was only switched off back: a quit in between, or a write that failed, lost it.
 `disconnect_serial_port` marks the entry first (so no mode applied meanwhile plans the port again),
