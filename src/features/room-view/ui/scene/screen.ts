@@ -1,7 +1,7 @@
 // The captured screen: a TV on its wall mount, its feet or a unit, or a monitor on its stand, the
 // picture it shows and the light it throws. Picture and glow are one drawing in the shader, so the
 // wall takes its colours from the edge of the picture beside it, as the strip behind a screen does.
-import { AdditiveBlending, BufferAttribute, type BufferGeometry, Color, Mesh, MeshBasicMaterial, PlaneGeometry, Vector2, Vector4 } from "three";
+import { AdditiveBlending, BufferAttribute, type BufferGeometry, Color, type DataTexture, Mesh, MeshBasicMaterial, PlaneGeometry, Vector2, Vector4 } from "three";
 
 import { backlightOf } from "@/features/room-map/model/backlight";
 import { type StripShape, stripShape, TAPE_INSET_M } from "@/features/strips/model/stripShape";
@@ -26,6 +26,7 @@ import { BLOOM_LAYER, glowPass, OVERLAY } from "./bloom";
 import { furnitureParts } from "./furniture";
 import { PALETTE } from "./palette";
 import { bar, block, joined, type Part, rounded, strap } from "./parts";
+import { createLiveColours, type LiveRow, softPicture } from "./liveColours";
 import { type RimTape, rimTape } from "./rimTape";
 
 /** How far a running mode's picture shows over the dark glass: a full one outshone the room's lights. */
@@ -59,6 +60,11 @@ export interface ScreenBuild {
    *  far the picture is a film's, which Ambilight takes the lights from, 0 to 1; `room` is the light
    *  the glass has to reflect. `stripLit` false: its strip cannot be lit, and stays dark behind it. */
   paint(lampColour: number | null, level: number, palette?: readonly number[], film?: number, room?: Color, stripLit?: boolean): void;
+  /** The colours its strip has now, on the picture and the wall. How far they lie over what `paint` drew is
+   *  `lmOwn` of the strip's row, read again here. */
+  live(leds?: Uint8Array): void;
+  /** Read by its shaders alone, so whoever frees the scene has to be told of it. */
+  soft: DataTexture;
   /** Footprints (centre and half sizes in the scene) that shade the floor. */
   footprints: Array<{ x: number; z: number; hw: number; hd: number; shade: number }>;
   /** The backlight's tape on the panel's back; null with no strip there, or before LED Setup has its layout. */
@@ -74,6 +80,8 @@ uniform vec3 lmRoom;
 uniform vec2 lmSize;
 uniform vec4 lmStrip;
 uniform vec4 lmEdges;
+uniform sampler2D lmSoft;
+uniform float lmOwnPicture;
 vec3 lmPicture(vec2 p, float rim) {
   // One colour in four folds, dark to full: a white mode's plain sheet read as an empty panel. The
   // strip throws the colour whole, and none of the water's ripples: they broke its line into bars.
@@ -96,7 +104,7 @@ vec3 lmPicture(vec2 p, float rim) {
   sky = mix(sky, mix(vec3(0.3, 0.1, 0.24), lmTone[0] * 0.2, q.x < 0.66 ? 0.66 - q.x : q.x - 0.66), smoothstep(0.006, -0.006, q.y - far));
   sky = mix(sky, vec3(0.03, 0.02, 0.06), smoothstep(0.006, -0.006, q.y - near));
   if (p.y < shore) sky = sky * 0.55 + vec3(1.0, 0.55, 0.3) * 0.5 * exp(-abs(p.x - 0.66) * 9.0) * (0.5 + 0.5 * sin(p.y * 190.0) * (1.0 - rim));
-  return mix(mix(plain, waves, lmShow.z), sky, lmShow.y);
+  return mix(mix(mix(plain, waves, lmShow.z), sky, lmShow.y), texture2D(lmSoft, p).rgb, lmOwnPicture);
 }
 `;
 
@@ -167,7 +175,8 @@ const LED = /* glsl */ `
 {
   vec3 light = lmPicture(lmAt, 1.0);
   light *= max(1.0, 0.85 / max(max(light.r, light.g), max(light.b, 0.001)));
-  diffuseColor.rgb = mix(vec3(lmLed.y), light * lmLed.x, lmStrip.w);
+  vec3 own = max(texture2D(lmLive, vec2(lmRunAt, lmRow)).rgb * lmGain * lmLed.x, vec3(lmLed.y));
+  diffuseColor.rgb = mix(mix(vec3(lmLed.y), light * lmLed.x, lmStrip.w), own, lmOwn);
 }
 `;
 
@@ -175,7 +184,7 @@ const LED = /* glsl */ `
 // white: the picture beside it has its colours, and blue on blue did not read as picked.
 const LED_THROUGH = /* glsl */ `
 {
-  vec3 light = lmPicture(lmAt, 1.0);
+  vec3 light = mix(lmPicture(lmAt, 1.0), texture2D(lmLive, vec2(lmRunAt, lmRow)).rgb, lmOwn);
   light *= max(1.0, 0.95 / max(max(light.r, light.g), max(light.b, 0.001)));
   light = mix(light, vec3(1.0), 0.5) * max(lmStrip.w, 0.5);
   diffuseColor.rgb = mix(vec3(0.7), light, smoothstep(0.0, 0.12, lmStrip.w));
@@ -187,9 +196,9 @@ function ledMaterial(uniforms: Record<string, { value: unknown }>, through = fal
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute vec2 lmPlace;\nvarying vec2 lmAt;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nlmAt = lmPlace;");
-    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>\nuniform vec2 lmLed;\nvarying vec2 lmAt;${PICTURE}`).replace("#include <color_fragment>", through ? LED_THROUGH : LED);
+      .replace("#include <common>", "#include <common>\nattribute vec2 lmPlace;\nattribute float lmRun;\nvarying vec2 lmAt;\nvarying float lmRunAt;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nlmAt = lmPlace;\nlmRunAt = lmRun;");
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>\nuniform vec2 lmLed;\nuniform sampler2D lmLive;\nuniform float lmRow;\nuniform float lmOwn;\nuniform float lmGain;\nvarying vec2 lmAt;\nvarying float lmRunAt;${PICTURE}`).replace("#include <color_fragment>", through ? LED_THROUGH : LED);
   };
   material.customProgramCacheKey = () => `lm-led-${through}`;
   return material;
@@ -204,6 +213,7 @@ export function buildScreen(
   models: ReadonlyMap<string, FurnitureModel>,
   accents?: typeof Accents,
   layoutOf: (strip: UsbStripPlacement) => LedCalibrationConfig | undefined = () => undefined,
+  row: LiveRow = UNREAD,
 ): ScreenBuild | null {
   const tv = config.tvAnchor;
   const hold = screenHold(config, models, !accents);
@@ -322,7 +332,14 @@ export function buildScreen(
   const strip = new Vector4(0, 1, 0, 0);
   const edges = new Vector4(1, 1, 1, 1);
   const roomLight = new Color(0x8088a0);
+  const lit = backlightOf(config)?.strip;
+  const layout = lit && layoutOf(lit);
+  const shape = layout && stripShape(layout, { width, height }, resolveStripDensity(lit));
+  const soft = softPicture(shape?.leds ?? [], { width, height });
+  const ownPicture = { value: 0 };
   const uniforms = {
+    lmSoft: { value: soft.texture },
+    lmOwnPicture: ownPicture,
     lmTone: { value: tones },
     lmShow: { value: show },
     lmRoom: { value: roomLight },
@@ -337,20 +354,29 @@ export function buildScreen(
     show.w = glowPass.on ? 0.16 * show.x : 1;
   };
 
+  // As `paint` left them, for the strip's own colours to come over.
+  const painted = { on: 0, strip: 0, plain: true };
+  const light = () => {
+    const [own, gain] = [row.lmOwn.value, row.lmGain.value];
+    // Of one colour the mode's own picture says as much, and a sheet of it read as an empty panel.
+    ownPicture.value = painted.plain ? 0 : own;
+    show.x = (painted.on + (gain - painted.on) * ownPicture.value) * SCREEN_PICTURE;
+    strip.w = painted.strip + (gain - painted.strip) * ownPicture.value;
+  };
   const paint: ScreenBuild["paint"] = (lampColour, level, palette, film = 0, room, stripLit = true) => {
     const on = lampColour === null ? 0 : Math.min(Math.max(level, 0), 1);
     const many = palette !== undefined && palette.length > 1;
     // Four stops spread over the palette, whatever its length.
     tones.forEach((tone, i) => tone.set((many ? paletteColour(palette, Math.round((i * (palette.length - 1)) / 3)) : undefined) ?? lampColour ?? 0));
-    show.set(on * SCREEN_PICTURE, many ? 0 : film, many ? 1 : 0, 1);
-    strip.w = stripLit ? Math.min(Math.max(level, 0), 1) : 0;
+    show.set(0, many ? 0 : film, many ? 1 : 0, 1);
+    painted.on = on;
+    painted.strip = stripLit ? Math.min(Math.max(level, 0), 1) : 0;
+    painted.plain = !many && film < 0.5;
+    light();
     if (lampColour === null) for (const tone of tones) tone.set(STRIP_WHITE);
     if (room) roomLight.copy(room);
   };
 
-  const lit = backlightOf(config)?.strip;
-  const layout = lit && layoutOf(lit);
-  const shape = layout && stripShape(layout, { width, height }, resolveStripDensity(lit));
   const wallZ = centre.z - toWall;
   const backlight: ScreenLayout["backlight"] =
     lit && toWall <= SPILL_WALL_MAX
@@ -377,7 +403,7 @@ export function buildScreen(
     },
   };
   const rim: RimTape | null = shape
-    ? rimTape(shape, { width, height, bend: curve === null ? null : (x) => bend(x, curve) }, ledMaterial({ ...uniforms, lmLed }), ledMaterial({ ...uniforms, lmLed }, true))
+    ? rimTape(shape, { width, height, bend: curve === null ? null : (x) => bend(x, curve) }, ledMaterial({ ...uniforms, ...row, lmLed }), ledMaterial({ ...uniforms, ...row, lmLed }, true))
     : null;
   for (const part of rim ? [rim.group, rim.through] : []) part.position.set(centre.x, mount, centre.z + back);
 
@@ -437,11 +463,19 @@ export function buildScreen(
     return mesh;
   };
 
-  return { layout: { centre, width, height, backlight }, parts, panel, spill, paint, footprints, rim };
+  const live: ScreenBuild["live"] = (leds) => {
+    if (leds) soft.write(leds);
+    light();
+  };
+
+  return { layout: { centre, width, height, backlight }, parts, panel, spill, paint, live, soft: soft.texture, footprints, rim };
 }
 
 /** A strip with no mode running keeps this white on the wall. */
 const STRIP_WHITE = 0xffc46b;
+
+/** For a drawing nobody hands colours. */
+const UNREAD: LiveRow = createLiveColours([]).row("");
 
 const EDGES = ["top", "right", "bottom", "left"] as const satisfies readonly LedSegmentKey[];
 

@@ -766,6 +766,78 @@ describe("buildRoomScene — mood", () => {
   });
 });
 
+describe("buildRoomScene — the strips' own colours", () => {
+  const strip: UsbStripPlacement = { stripId: "a", startX: 0.5, startY: 3.5, endX: 3.5, endY: 3.5, ledCount: 60 };
+  const config: RoomMapConfig = {
+    ...DEFAULT_ROOM_MAP,
+    tvAnchor: { x: 1, y: 0, width: 1.4, height: 0.05, backlightStripId: "tv" },
+    usbStrips: [strip, { ...strip, stripId: "b", startY: 2, endY: 2 }, { stripId: "tv", startX: 1, startY: 0.02, endX: 2.4, endY: 0.02, ledCount: 60 }],
+  };
+  const red = Uint8Array.from([255, 0, 0]);
+  const blue = Uint8Array.from([0, 0, 255]);
+  type Read = Record<string, { value: number }>;
+  /** What each strip's paint reads its own colours by, in the room's order. */
+  const reads = (room: ReturnType<typeof buildRoomScene>) => {
+    const found = new Map<number, Read>();
+    room.scene.traverse((o) => {
+      const material = o instanceof Mesh ? ([o.material].flat()[0] as Material) : null;
+      if (!material || material.customProgramCacheKey() !== "lm-live") return;
+      const shader = { uniforms: {} as Read, vertexShader: "", fragmentShader: "" };
+      material.onBeforeCompile(shader as never, null as never);
+      found.set(shader.uniforms.lmRow!.value, shader.uniforms);
+    });
+    return [...found.entries()].sort(([a], [b]) => a - b).map(([, uniforms]) => ({ own: uniforms.lmOwn!.value, gain: uniforms.lmGain!.value }));
+  };
+
+  it("draws each strip that has them in its own, and leaves the others the mode's", () => {
+    const room = buildRoomScene(config, OPTIONS);
+    expect(reads(room).map(({ own }) => own)).toEqual([0, 0]);
+    expect(room.setLive(new Map([["usb-b", red]]), 0.4, 1)).toBe(true);
+    expect(reads(room)).toEqual([{ own: 0, gain: 1 }, { own: 0.4, gain: 1 }]);
+    room.setLive(new Map([["usb-b", red]]), 1, 0.5);
+    expect(reads(room)[1]).toEqual({ own: 1, gain: 0.5 });
+    disposeScene(room.scene);
+  });
+
+  it("says a picture that repeats itself changes nothing, and builds nothing for one that does not", () => {
+    const room = buildRoomScene(config, OPTIONS);
+    const parts = () => {
+      const found: unknown[] = [];
+      room.scene.traverse((o) => found.push(o, (o as Mesh).geometry, (o as Mesh).material));
+      return found;
+    };
+    const before = parts();
+    room.setLive(new Map([["usb-a", red], ["usb-tv", red]]), 1, 1);
+    expect(room.setLive(new Map([["usb-a", red.slice()], ["usb-tv", red.slice()]]), 1, 1)).toBe(false);
+    expect(room.setLive(new Map([["usb-a", blue], ["usb-tv", red]]), 1, 1)).toBe(true);
+    expect(room.setLive(new Map([["usb-a", blue], ["usb-tv", blue]]), 1, 1)).toBe(true);
+    expect(parts()).toEqual(before);
+    disposeScene(room.scene);
+  });
+
+  it("leaves a strip that cannot be lit dark, whatever comes for it", () => {
+    const room = buildRoomScene(config, OPTIONS);
+    room.setLive(new Map([["usb-a", red], ["usb-b", red]]), 1, 1);
+    room.setUnlit(new Set(["usb-a"]));
+    expect(reads(room).map(({ own }) => own)).toEqual([0, 1]);
+    room.setLive(new Map([["usb-a", blue], ["usb-b", blue]]), 1, 1);
+    expect(reads(room).map(({ own }) => own)).toEqual([0, 1]);
+    room.setUnlit(new Set());
+    expect(reads(room).map(({ own }) => own)).toEqual([1, 1]);
+    disposeScene(room.scene);
+  });
+
+  // They are read by shaders alone, so nothing that walks the materials finds them.
+  it("frees the pictures it read them from", () => {
+    const room = buildRoomScene(config, OPTIONS);
+    const textures = room.scene.userData.textures as Texture[];
+    expect(textures).toHaveLength(2);
+    const spies = textures.map((texture) => vi.spyOn(texture, "dispose"));
+    disposeScene(room.scene);
+    for (const spy of spies) expect(spy).toHaveBeenCalledOnce();
+  });
+});
+
 describe("buildRoomScene — bent strips", () => {
   // A strip folded round a desk corner was drawn straight from its start to its end.
   it("draws a tape per leg with the LEDs shared out by length, and picks it as one strip on its legs", () => {

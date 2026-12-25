@@ -124,6 +124,14 @@ describe("drawStrip — round a pole", () => {
     expect(seen().wide).toBeCloseTo(0.04, 6);
   });
 
+  // The picture of a strip says which LED each place of it has, off the tape too.
+  it("counts its LEDs over the whole strip, those the room is too low for among them", () => {
+    const runs = (strip = pole) => Array.from(drawn(strip).chips.geometry.getAttribute("lmRun").array);
+    runs().forEach((run, i) => expect(run).toBeCloseTo((i + 0.5) / 180, 5));
+    const long = runs({ ...pole, ledCount: 1000, ledsPerMeter: 20, wrap: { diameterMeters: 0.05, turns: 100 } });
+    long.forEach((run, i) => expect(run).toBeCloseTo((i + 0.5) / 1000, 5));
+  });
+
   it("leaves out the LEDs of a tape the room is too low for", () => {
     const long = { ...pole, ledCount: 1000, ledsPerMeter: 20, wrap: { diameterMeters: 0.05, turns: 100 } };
     const { chips, coil } = drawn(long);

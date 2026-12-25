@@ -6,6 +6,7 @@ import {
   CylinderGeometry,
   Float32BufferAttribute,
   Group,
+  InstancedBufferAttribute,
   InstancedMesh,
   type Material,
   Matrix4,
@@ -108,12 +109,15 @@ function layBand(positions: BufferAttribute, places: readonly Place[], deep: num
   positions.needsUpdate = true;
 }
 
-/** The wound tape: one lit line from afar, its LEDs apart up close, as `ledTape` draws a straight one. */
-export function helixTape(coil: StripCoil, ledCount: number, dims: RoomDimensions, lit: Material): LedTape {
+/** The wound tape: one lit line from afar, its LEDs apart up close, as `ledTape` draws a straight one. `part`:
+ *  how much of the strip it is, where the rest of it goes round no more. */
+export function helixTape(coil: StripCoil, ledCount: number, dims: RoomDimensions, lit: Material, part = 1): LedTape {
   const { placeAt, stops } = helix(coil, coil.taped, dims);
   const places = stops.map(placeAt);
   const line = new Mesh(band(places, TAPE_DEPTH, [1, GLOW_WIDTH]), lit);
   line.layers.enable(BLOOM_LAYER);
+  const runs = stops.flatMap((turn) => CORNERS.map(() => (part * turn) / coil.turns));
+  line.geometry.setAttribute("lmRun", new Float32BufferAttribute([...runs, ...runs], 1));
   // Two bands in one, as wide as the room sees it and as the glow pass does: each draws its own.
   const each = line.geometry.index!.count / 2;
   line.geometry.setDrawRange(0, each);
@@ -142,6 +146,7 @@ export function helixTape(coil: StripCoil, ledCount: number, dims: RoomDimension
     at.makeBasis(place.way, place.up, place.out.clone().negate()).setPosition(place.at.addScaledVector(place.out, TAPE_DEPTH / 2));
     chips.setMatrixAt(i, at);
   }
+  chips.geometry.setAttribute("lmRun", new InstancedBufferAttribute(Float32Array.from({ length: count }, (_, i) => (part * (i + 0.5)) / count), 1));
   chips.instanceMatrix.needsUpdate = true;
 
   const group = new Group();
@@ -196,7 +201,7 @@ export function drawCoil(coil: StripCoil, ledCount: number, dims: RoomDimensions
   const centre = roomToScene(pole.x, pole.y, y, dims);
   const own: PoleOutline = { ...pole, x: 0, y: 0, rotation: 0 };
   return {
-    tape: helixTape(coil, leds, dims, lit),
+    tape: helixTape(coil, leds, dims, lit, leds / ledCount),
     pole: pole.column === null ? poleOf(coil, dims, lambert) : [],
     pick: {
       centre,

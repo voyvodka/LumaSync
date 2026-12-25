@@ -6,6 +6,7 @@ import { DEFAULT_ROOM_MAP, type RoomMapConfig, type TvAnchorPlacement } from "@/
 
 import { classifyFurniture, DESK_TOP } from "../../../model/furnitureModel";
 import * as accents from "../accents";
+import { createLiveColours } from "../liveColours";
 import { buildScreen } from "../screen";
 
 const dims = { widthMeters: 4, depthMeters: 4, heightMeters: 2.7 };
@@ -99,6 +100,49 @@ describe("buildScreen — the picture", () => {
     expect(drawn(built)).toMatchObject({ film: 1, waves: 0 });
     built.paint(0xa99bff, 1, [0xff0000, 0x0000ff], 1);
     expect(drawn(built)).toMatchObject({ film: 0, waves: 1 });
+  });
+});
+
+describe("buildScreen — its strip's own colours", () => {
+  const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, dimensions: dims, furniture: [], tvAnchor: { x: 1, y: 0.05, width: 1.4, height: 0.05, backlightStripId: "s" }, usbStrips: [{ stripId: "s", startX: 1, startY: 0.02, endX: 2.4, endY: 0.02, ledCount: 60 }] };
+  const RED = Uint8Array.from([255, 0, 0]);
+  const open = () => {
+    const row = createLiveColours(["s"]).row("s");
+    const built = buildScreen(config, classifyFurniture(config), undefined, undefined, row)!;
+    const shader = { uniforms: {} as Record<string, { value: unknown }>, vertexShader: "", fragmentShader: "" };
+    built.panel.material.onBeforeCompile(shader as never, null as never);
+    const now = () => ({
+      own: shader.uniforms.lmOwnPicture!.value as number,
+      picture: (shader.uniforms.lmShow!.value as Vector4).x,
+      thrown: (shader.uniforms.lmStrip!.value as Vector4).w,
+    });
+    return { built, row, now };
+  };
+
+  it("are the picture and the wall's light as far as they are in, over the film", () => {
+    const { built, row, now } = open();
+    built.paint(0xa99bff, 1, undefined, 1);
+    const film = now();
+    expect(film.own).toBe(0);
+    row.lmOwn.value = 1;
+    built.live(RED);
+    expect(now()).toEqual({ ...film, own: 1 });
+    expect([...(built.soft.image.data as Uint8Array).slice(0, 3)]).toEqual([255, 0, 0]);
+    row.lmGain.value = 0.25;
+    built.live();
+    expect(now().picture).toBeCloseTo(film.picture / 4);
+    expect(now().thrown).toBe(0.25);
+  });
+
+  // Every LED has the one colour of a solid mode, and a plain sheet of it read as an empty panel.
+  it("leave the picture of a mode of one colour as it is drawn", () => {
+    const { built, row, now } = open();
+    built.paint(0xff2000, 1);
+    row.lmOwn.value = 1;
+    built.live(RED);
+    expect(now().own).toBe(0);
+    built.paint(0xff2000, 1, [0xff0000, 0x0000ff]);
+    expect(now().own).toBe(1);
   });
 });
 
