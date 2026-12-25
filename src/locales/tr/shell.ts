@@ -97,6 +97,7 @@ const shell: Catalogue<typeof enShell> = {
         noLights: "Hue başlamadı — eğlence alanında ışık yok",
       },
       usbLeftOut: "USB şerit bağlı değil — yalnızca Hue ile çalışıyor",
+      noLightOn: "Açık ışık yok",
       choiceRefused: "Bu ışık değişikliği uygulanmadı — önceki mod çalışmaya devam ediyor",
       choiceStartFailed: "Bu ışık modu başlatılamadı, ışıklar kapalı",
       hueBootRetryGaveUp: "Hue açılışta hazır değildi, aydınlatma kapalı — Hue Bridge geri gelince yeniden aç",

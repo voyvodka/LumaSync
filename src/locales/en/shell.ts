@@ -95,6 +95,7 @@ export default {
         noLights: "Hue didn't start — the entertainment area has no lights",
       },
       usbLeftOut: "The USB strip isn't connected — running on Hue only",
+      noLightOn: "No light is switched on",
       choiceRefused: "That lighting change didn't go through — what was running still runs",
       choiceStartFailed: "That lighting mode couldn't start, so the lights are off",
       hueBootRetryGaveUp: "Hue wasn't available at launch, so lighting is off — turn it on again once the bridge is back",
