@@ -10,7 +10,7 @@ const read = (path: string) => readFileSync(resolve(process.cwd(), path), "utf8"
 const stripCss = read("src/features/device/ui/StripPage.module.css");
 // The typed field is the device pages' shared one.
 const pageCss = read("src/shared/ui/SettingRow/SettingPage.module.css");
-const valueCss = read("src/shared/ui/ValueList/ValueList.module.css");
+const boxCss = read("src/shared/ui/ValueBox/ValueBox.module.css");
 
 function px(selector: string, property: "width" | "height", css = stripCss): number {
   const block = css.match(new RegExp(`\\n  \\.${selector} \\{([^}]*)\\}`))?.[1] ?? "";
@@ -27,8 +27,8 @@ describe("strip page tap targets", () => {
     expect(px(selector, property)).toBeGreaterThanOrEqual(32);
   });
 
-  it("the shared box a value is picked from is at least 32 px tall", () => {
-    expect(px("value", "height", valueCss)).toBeGreaterThanOrEqual(32);
+  it("the shared value box is at least 32 px tall", () => {
+    expect(px("box", "height", boxCss)).toBeGreaterThanOrEqual(32);
   });
 
   it("the shared address field is at least 32 px tall", () => {

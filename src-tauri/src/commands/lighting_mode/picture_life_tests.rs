@@ -244,7 +244,7 @@ fn picture(
 }
 
 /// All there is to tell a picture by once it is over.
-pub(super) fn facts(rig: &Rig) -> Value {
+pub(crate) fn facts(rig: &Rig) -> Value {
     let mut snapshot = json!(rig.state().snapshot.read());
     for counted in ["revision", "requestId", "lastOutcome", "endedTestRun"] {
         snapshot.as_object_mut().unwrap().remove(counted);

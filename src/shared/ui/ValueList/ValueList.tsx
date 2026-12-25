@@ -1,8 +1,7 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 
-import { cx } from "@/shared/lib/cx";
 import { PickerList } from "@/shared/ui/PickerList/PickerList";
-import styles from "./ValueList.module.css";
+import { ValueBox } from "@/shared/ui/ValueBox/ValueBox";
 
 interface ValueListProps<T> {
   /** The row's name, which the open list goes by. */
@@ -49,12 +48,11 @@ export function ValueList<T>({
   const selected = value === null ? -1 : items.findIndex((item) => itemKey(item) === itemKey(value));
   return (
     <>
-      <button
+      <ValueBox
         ref={valueRef}
-        type="button"
-        className={cx(styles.value, className)}
+        open={picking}
+        className={className}
         aria-haspopup="listbox"
-        aria-expanded={picking}
         aria-controls={picking ? listId : undefined}
         aria-label={valueLabel}
         disabled={disabled}
@@ -62,10 +60,7 @@ export function ValueList<T>({
         data-testid={testId}
       >
         {value === null ? placeholder : render(value)}
-        <svg aria-hidden viewBox="0 0 12 12" className={styles.chevron} data-open={picking || undefined}>
-          <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </button>
+      </ValueBox>
       <PickerList
         open={picking}
         onClose={() => setPicking(false)}

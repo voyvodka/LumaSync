@@ -372,6 +372,12 @@ export interface ShellState {
    */
   lastHueAreaId?: string;
   /**
+   * The entertainment areas this computer may change: those made here, and each one the user said yes
+   * to. The bridge does not say who made an area. Written by Rust alone (`commands/hue/areas/`), and
+   * gone with the bridge when it is forgotten. Absent ⇒ none, so every area is asked about once.
+   */
+  hueChangeableAreas?: string[];
+  /**
    * What was last written to the bridge, per entertainment area. Compared
    * against the local placements to say whether the bridge's copy is behind.
    *

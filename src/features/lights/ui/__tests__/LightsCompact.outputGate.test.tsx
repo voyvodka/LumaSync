@@ -9,11 +9,12 @@
 import { act, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { __setMissingHueAreaForTests } from "@/features/hue/state/missingHueArea";
 import type { HueProbeVerdict } from "@/features/hue/state/useHueBridgeReachability";
 import { SECTION_IDS } from "@/shared/contracts/shell";
 import { SettingsLayout } from "@/features/settings/SettingsLayout";
-import type { Light } from "@/features/lights/model/lights";
-import { stripLight } from "@/test/lights";
+import { lightsOf, type Light } from "@/features/lights/model/lights";
+import { hueRow, stripLight } from "@/test/lights";
 import { renderWithShellStores } from "@/test/shellProviders";
 
 vi.mock("react-i18next", () => ({
@@ -49,6 +50,7 @@ async function renderCompact(
 describe("LightsCompact output gate", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    __setMissingHueAreaForTests(null);
   });
 
   it("holds the gate while the bridge's first probe runs", async () => {
@@ -127,6 +129,29 @@ describe("LightsCompact output gate", () => {
     await show([]);
     expect(screen.getByText("lights:stage.noLights")).toBeInTheDocument();
     expect(screen.getByTestId("stage-add-light")).toBeInTheDocument();
+  });
+
+  // It said that no light is connected, to someone whose Hue Bridge had just been paired.
+  it.each([
+    ["compact", "create", "noArea", "createArea"],
+    ["compact", "choose", "noAreaChosen", "chooseArea"],
+    ["full", "create", "noArea", "createArea"],
+  ] as const)("says in the %s window that a paired bridge lacks an area, and leads to it (%s)", async (uiMode, missing, text, button) => {
+    __setMissingHueAreaForTests(missing);
+    let goToSection: ReturnType<typeof renderWithShellStores>["navigationActions"]["goToSection"] | undefined;
+    await act(async () => {
+      goToSection = renderWithShellStores(<SettingsLayout />, {
+        hue: { configured: false, reachable: false, probeVerdict: null },
+        navigation: { uiMode, activeSection: SECTION_IDS.LIGHTS },
+        lights: lightsOf([hueRow("noLights")], [], missing),
+        lighting: { lightingMode: { kind: "off" }, outputTargets: ["hue"], localSink: null, bootstrapDone: true },
+      }).navigationActions.goToSection;
+    });
+    expect(screen.getByText(`lights:stage.${text}`)).toBeInTheDocument();
+    const press = screen.getByTestId("stage-add-light");
+    expect(press).toHaveTextContent(`lights:stage.${button}`);
+    press.click();
+    expect(goToSection).toHaveBeenCalledWith("devices", "hue");
   });
 
   it("enables the modes once the bridge answers", async () => {

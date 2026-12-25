@@ -37,6 +37,10 @@ const SLOW_COMMANDS: Record<string, number> = {
   run_serial_health_check: 800,
   test_wled_bridge: 1500,
   pair_hue_bridge: 400,
+  create_hue_area: 600,
+  save_hue_area: 600,
+  delete_hue_area: 600,
+  undo_hue_area_change: 600,
   blink_light: 1500,
 };
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 
 import { prefersReducedMotion } from "@/shared/lib/motion";
 import { cx } from "@/shared/lib/cx";
@@ -22,6 +22,8 @@ interface PickerListProps<T> {
   isDisabled?: (item: T) => boolean;
   /** Called once the tint has landed on the picked row; the caller commits and closes. */
   onPick: (index: number) => void;
+  /** A last row that is no item: something new instead of one of them. Runs at once. */
+  last?: { label: ReactNode; onPick: () => void; testId?: string };
   /** A long list scrolls past this height instead of running off a small window. */
   maxHeight?: number;
 }
@@ -44,6 +46,7 @@ export function PickerList<T>({
   selectedIndex,
   isDisabled,
   onPick,
+  last,
   maxHeight,
 }: PickerListProps<T>) {
   const [picked, setPicked] = useState<number | null>(null);
@@ -86,6 +89,13 @@ export function PickerList<T>({
     );
   };
 
+  const stepOnArrow = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const sib = e.key === "ArrowDown" ? e.currentTarget.nextElementSibling : e.currentTarget.previousElementSibling;
+    (sib as HTMLElement | null)?.focus();
+  };
+
   return (
     <Popover open={open} onClose={onClose} anchorRef={anchorRef} side={side} id={id} role="listbox" label={label} width={width}>
       <div className={cx(styles.list, maxHeight !== undefined && styles.scrolls)} style={{ maxHeight }} ref={listRef}>
@@ -109,18 +119,26 @@ export function PickerList<T>({
               onClick={() => {
                 if (!disabled) pick(i);
               }}
-              onKeyDown={(e) => {
-                if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-                e.preventDefault();
-                const sib = e.key === "ArrowDown" ? e.currentTarget.nextElementSibling : e.currentTarget.previousElementSibling;
-                (sib as HTMLElement | null)?.focus();
-              }}
+              onKeyDown={stepOnArrow}
               className={styles.option}
             >
               {renderItem(item, selected)}
             </button>
           );
         })}
+        {last && (
+          <button
+            type="button"
+            role="option"
+            aria-selected={false}
+            onClick={last.onPick}
+            onKeyDown={stepOnArrow}
+            className={cx(styles.option, styles.last)}
+            data-testid={last.testId}
+          >
+            {last.label}
+          </button>
+        )}
       </div>
     </Popover>
   );

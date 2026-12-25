@@ -189,7 +189,15 @@ mod bench;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
-pub(crate) use picture_press_tests::{given_back, play, previewing, start};
+pub(crate) use gone_output_tests::{
+    away_changes, choose, light_a_test, open_hue_for_a_test, unplug, wait_until,
+};
+#[cfg(test)]
+pub(crate) use picture_life_tests::facts;
+#[cfg(test)]
+pub(crate) use picture_press_tests::{
+    given_back, play, previewing, start, strip_is_dark, wait_for_rest, with_preview,
+};
 #[cfg(test)]
 pub(crate) use test_support::{
     calibration as calibration_for_tests, EventLog, FakeHue, Rig, RigSetup, Watchdog,

@@ -3,7 +3,7 @@
   @keyframes arrive { from { opacity: 0; transform: translateY(4px); } }
   :global(:root[data-reduced-motion]) .arrive { animation: none; }
 
-  .optionMeta { margin-left: auto; padding-left: 16px; color: var(--lm-ink-faint); }
+  .optionMeta { flex: none; margin-left: auto; padding-left: 16px; color: var(--lm-ink-faint); }
 
   .channels { margin-top: 18px; }
   /* A channel sits under "Channels": indented, a step quieter than a row of its own,

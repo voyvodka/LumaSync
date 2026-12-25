@@ -404,49 +404,54 @@ impl HueSampleTable {
     }
 }
 
-/// No room, or geometry that fails validation, is exactly the legacy table.
-/// With a room, the room map's placements are overlaid onto the
-/// stream's channels by `channel_id` first, because the stream's copy is fixed
-/// at stream start and the room map's is the one a drag moves. A room with no
-/// TV has nothing to be aware of: it is the legacy table over the overlaid
-/// channels.
+/// The room map's placements are overlaid onto the stream's channels by
+/// `channel_id` first, because the stream's copy is fixed at stream start and the
+/// room map's is the one a drag moves. With no TV placed, and with no room at
+/// all, the lights stand round an assumed screen (`RoomSampling::without_tv`).
+/// Only geometry that fails validation is still the legacy table.
 pub(super) fn hue_sample_table(
     channels: &[crate::commands::hue::frame::HueAreaChannel],
     room: Option<&RoomSampling>,
 ) -> HueSampleTable {
-    if let Some(room) = room {
-        let mut placed = channels.to_vec();
-        crate::commands::hue::sender::apply_channel_placements(&mut placed, room.hue_placements());
-        let Some(geometry) = room.geometry() else {
-            info!(
-                "[room-geometry] no TV — channels={} placements={}",
-                placed.len(),
-                room.hue_placements().len()
-            );
-            return legacy_sample_table(&placed);
-        };
-        if let Some(samples) = room_aware_hue_samples(geometry, &placed) {
-            info!(
-                "[room-geometry] applied — channels={} placements={}",
-                placed.len(),
-                geometry.hue_placements.len()
-            );
-            let (topology, _) = hue_topology_and_affinity(&placed);
-            return HueSampleTable {
-                topology,
-                affinity: samples.iter().map(|s| s.affinity).collect(),
-                sample_points: samples.iter().map(|s| (s.sample_x, s.sample_y)).collect(),
-            };
+    let nothing_drawn;
+    let room = match room {
+        Some(room) => room,
+        None => {
+            nothing_drawn = RoomSampling::without_tv(None, Vec::new());
+            &nothing_drawn
         }
-        warn!(
-            "[room-geometry] rejected — {}; sampling by the bridge positions instead",
-            room_geometry_rejection(geometry).unwrap_or("invalid geometry")
+    };
+    let geometry = room.sampled_by();
+    let mut placed = channels.to_vec();
+    crate::commands::hue::sender::apply_channel_placements(&mut placed, &geometry.hue_placements);
+    if let Some(samples) = room_aware_hue_samples(geometry, &placed) {
+        info!(
+            "[room-geometry] applied — channels={} placements={} screen={}",
+            placed.len(),
+            geometry.hue_placements.len(),
+            if room.geometry().is_some() {
+                "placed"
+            } else {
+                "assumed"
+            }
         );
+        let (topology, _) = hue_topology_and_affinity(&placed);
+        return HueSampleTable {
+            topology,
+            affinity: samples.iter().map(|s| s.affinity).collect(),
+            sample_points: samples.iter().map(|s| (s.sample_x, s.sample_y)).collect(),
+        };
     }
+    warn!(
+        "[room-geometry] rejected — {}; sampling by the bridge positions instead",
+        room_geometry_rejection(geometry).unwrap_or("invalid geometry")
+    );
     legacy_sample_table(channels)
 }
 
-fn legacy_sample_table(channels: &[crate::commands::hue::frame::HueAreaChannel]) -> HueSampleTable {
+pub(super) fn legacy_sample_table(
+    channels: &[crate::commands::hue::frame::HueAreaChannel],
+) -> HueSampleTable {
     let (topology, affinity) = hue_topology_and_affinity(channels);
     HueSampleTable {
         topology,
@@ -459,8 +464,8 @@ fn legacy_sample_table(channels: &[crate::commands::hue::frame::HueAreaChannel])
 }
 
 /// Legacy scene-stage inputs for the Hue set, from `x`/`y` alone: depth stands
-/// in for screen vertical and a channel's height is not read. The room-aware
-/// path (`hue_sample_table` with geometry) is the only reader of height.
+/// in for screen vertical and a channel's height is not read. `hue_sample_table`
+/// takes the topology from here and the rest from the room.
 pub(super) fn hue_topology_and_affinity(
     channels: &[crate::commands::hue::frame::HueAreaChannel],
 ) -> (LightTopology, Vec<f32>) {

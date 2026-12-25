@@ -279,7 +279,7 @@ fn live(context: HueActiveOutputContext) -> Option<Arc<HueOutputLive>> {
 }
 
 #[test]
-fn a_channel_height_does_not_reach_the_scene_stage() {
+fn a_channel_height_does_not_move_the_scene_stages_topology() {
     let at_height = |position_z: Option<f32>| {
         vec![
             HueAreaChannel {
@@ -315,12 +315,15 @@ fn a_channel_height_does_not_reach_the_scene_stage() {
         let (topology, affinity) = super::sampling::hue_topology_and_affinity(&at_height(z));
         assert_eq!(points(topology), points(flat_topology.clone()));
         assert_eq!(affinity, flat_affinity);
-        // What the worker actually calls: without geometry it is the legacy
-        // table, sampling at the bridge's (x, y) whatever the height.
-        let table = super::sampling::hue_sample_table(&at_height(z), None);
+        // The table for geometry that cannot be used samples at the bridge's
+        // (x, y) whatever the height.
+        let table = super::sampling::legacy_sample_table(&at_height(z));
         assert_eq!(points(table.topology), points(flat_topology.clone()));
         assert_eq!(table.affinity, flat_affinity);
         assert_eq!(table.sample_points, vec![(-0.7, 0.4), (0.1, -0.9)]);
+        // How the scene stage relates the lights does not move with height either.
+        let worker = super::sampling::hue_sample_table(&at_height(z), None);
+        assert_eq!(points(worker.topology), points(flat_topology.clone()));
     }
     assert_eq!(points(flat_topology), vec![(-0.7, 0.4), (0.1, -0.9)]);
 }
@@ -399,7 +402,7 @@ fn a_channel_height_reaches_the_scene_stage_with_room_geometry() {
 
     // Depth no longer drives vertical: the legacy table put a TV-wall light
     // at the top row whatever its height.
-    let legacy = super::sampling::hue_sample_table(&[channel(0, 0.0, 1.0, Some(-1.0))], None);
+    let legacy = super::sampling::legacy_sample_table(&[channel(0, 0.0, 1.0, Some(-1.0))]);
     assert_eq!(legacy.sample_points[0], (0.0, 1.0));
 }
 
@@ -434,42 +437,80 @@ fn invalid_room_geometry_falls_back_to_the_legacy_table() {
     broken.dimensions.width_meters = 0.0;
     let broken = RoomSampling::WithScreen(broken);
     let table = super::sampling::hue_sample_table(&channels, Some(&broken));
-    let legacy = super::sampling::hue_sample_table(&channels, None);
+    let legacy = super::sampling::legacy_sample_table(&channels);
     assert_eq!(table.sample_points, legacy.sample_points);
     assert_eq!(table.affinity, legacy.affinity);
 }
 
+fn close_to(got: (f32, f32), want: (f32, f32)) -> bool {
+    (got.0 - want.0).abs() < 1e-5 && (got.1 - want.1).abs() < 1e-5
+}
+
+/// Two Plays at the front, a floor lamp at the back right and a ceiling lamp, in
+/// the room of someone who has drawn none: 5 x 4 x 2.5 m.
 #[test]
-fn without_a_tv_the_placements_move_the_legacy_table() {
+fn with_no_tv_lights_read_the_picture_round_a_screen_at_the_front_walls_middle() {
+    let lamps = [
+        channel(0, -0.8, 0.9, Some(-0.2)),
+        channel(1, 0.8, 0.9, Some(-0.2)),
+        channel(2, 0.8, -0.8, Some(0.0)),
+        channel(3, 0.0, 0.0, Some(1.0)),
+    ];
+    let before = super::sampling::legacy_sample_table(&lamps);
+    let table = super::sampling::hue_sample_table(&lamps, None);
+
+    // By depth, both Plays read the top edge and the floor lamp the bottom one.
+    assert_eq!(before.sample_points[0], (-0.8, 0.9));
+    assert_eq!(before.sample_points[2], (0.8, -0.8));
+    let middle_height = 0.2 / 1.2;
+    let now = [(-1.0, 0.0), (1.0, 0.0), (1.0, middle_height), (0.0, 1.0)];
+    for (got, want) in table.sample_points.iter().zip(now) {
+        assert!(close_to(*got, want), "{got:?} for {want:?}");
+    }
+
+    let share = |of: f32| (of * 100.0).round() / 100.0;
+    let shares: Vec<_> = before.affinity.iter().map(|a| share(*a)).collect();
+    assert_eq!(shares, [0.95, 0.95, 0.1, 0.5]);
+    let shares: Vec<_> = table.affinity.iter().map(|a| share(*a)).collect();
+    assert_eq!(shares, [0.7, 0.7, 0.37, 0.62]);
+}
+
+#[test]
+fn a_room_without_a_tv_reads_the_picture_by_its_own_size_and_places() {
     let channels = [
-        channel(0, -0.7, 0.4, Some(1.0)),
+        channel(0, 0.1, 1.0, Some(-0.2)),
         channel(3, 0.1, -0.9, None),
     ];
-    let table = super::sampling::hue_sample_table(
-        &channels,
-        Some(&RoomSampling::PlacementsOnly(vec![placement(
-            3,
-            0.6,
-            0.8,
-            Some(-1.0),
-        )])),
-    );
-    let there = [
-        channel(0, -0.7, 0.4, Some(1.0)),
-        channel(3, 0.6, 0.8, Some(-1.0)),
-    ];
-    let legacy = super::sampling::hue_sample_table(&there, None);
-    assert_eq!(table.sample_points, vec![(-0.7, 0.4), (0.6, 0.8)]);
-    assert_eq!(table.sample_points, legacy.sample_points);
-    assert_eq!(table.affinity, legacy.affinity);
+    let sized = |width_meters, height_meters| {
+        let dimensions = RoomDimensions {
+            width_meters,
+            depth_meters: 4.0,
+            height_meters,
+        };
+        let placed = vec![placement(3, 0.6, 0.8, Some(-1.0))];
+        let room = RoomSampling::without_tv(Some(dimensions), placed);
+        super::sampling::hue_sample_table(&channels, Some(&room)).sample_points
+    };
+    // 0.1 of half the room's width, over half the screen's.
+    let at = |width: f32| 0.1 * width / 1.22;
+    assert!(close_to(sized(6.1, 2.5)[0], (at(6.1), 0.0)));
+    assert!(close_to(sized(12.2, 2.5)[0], (at(12.2), 0.0)));
+    // The placed one stands at the floor on the right, whatever the bridge says.
+    assert!(close_to(sized(6.1, 2.5)[1], (1.0, -1.0)));
+    // The screen's height follows the room's.
+    assert!(close_to(sized(6.1, 3.5)[0], (at(6.1), 0.0)));
+    // A size that is no room's reads as the default room.
+    assert!(close_to(sized(0.0, 2.5)[0], (at(5.0), 0.0)));
+    assert!(close_to(sized(f64::NAN, 2.5)[0], (at(5.0), 0.0)));
 }
 
 #[test]
 fn a_room_without_a_tv_stays_off_the_wire() {
     let mode = LightingModeConfig {
-        room_geometry: Some(RoomSampling::PlacementsOnly(vec![placement(
-            0, 0.1, 0.2, None,
-        )])),
+        room_geometry: Some(RoomSampling::without_tv(
+            None,
+            vec![placement(0, 0.1, 0.2, None)],
+        )),
         ..ambilight_with_payload(AmbilightPayload {
             brightness: 1.0,
             ..Default::default()
@@ -1090,9 +1131,9 @@ fn a_live_room_geometry_update_reaches_hue_sampling() {
 /// A light dragged where the map has no TV.
 #[test]
 fn a_live_move_in_a_room_without_a_tv_reaches_hue_sampling() {
-    // By depth, as the legacy table reads it; at the far wall a light takes the ambience alone.
+    // By height, round the screen it is taken to have.
     a_live_move_crosses_the_picture(|up| {
-        RoomSampling::PlacementsOnly(vec![placement(0, 0.0, up * 0.4, None)])
+        RoomSampling::without_tv(None, vec![placement(0, 0.0, 1.0, Some(up))])
     });
 }
 

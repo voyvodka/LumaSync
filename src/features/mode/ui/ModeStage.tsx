@@ -5,6 +5,8 @@ import { IconPlus, IconPower } from "@/shared/ui/icons";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { StageSwap } from "@/shared/ui/StageSwap/StageSwap";
 
+import type { MissingHueArea } from "@/features/hue/state/missingHueArea";
+import type { TranslationKey } from "@/features/i18n/catalogue";
 import { useRunsForApp } from "@/features/mode/state/lightingControl";
 import { useSceneEdit } from "@/features/scenes/state/scenesStore";
 
@@ -22,6 +24,12 @@ import {
 } from "@/shared/contracts/mode";
 import styles from "./ModeStage.module.css";
 
+const NOTHING_TO_LIGHT = {
+  none: { text: "lights:stage.noLights", button: "lights:stage.addLight" },
+  create: { text: "lights:stage.noArea", button: "lights:stage.createArea" },
+  choose: { text: "lights:stage.noAreaChosen", button: "lights:stage.chooseArea" },
+} as const satisfies Record<MissingHueArea | "none", { text: TranslationKey; button: TranslationKey }>;
+
 interface ModeStageProps {
   mode: LightingModeConfig;
   /** The compact window's stages: fewer settings, a denser surface. */
@@ -38,6 +46,8 @@ interface ModeStageProps {
    * cannot, which on a fresh install was an amber button that did nothing.
    */
   onAddLight?: () => void;
+  /** A Hue Bridge is paired and has no area to light: that is said, and made or chosen by the same button. */
+  missingArea?: MissingHueArea | null;
   /** Nothing is connected to light and one of the user's lights is why: it is named, and opened. */
   trouble?: { name: string; word: string; onOpen: () => void };
   /** A strip has no layout and holds every mode back: laying it out is offered instead of a turn-on. */
@@ -58,6 +68,7 @@ export function ModeStage({
   lastLit,
   onTurnOn,
   onAddLight,
+  missingArea = null,
   trouble,
   onSetUpLeds,
 }: ModeStageProps) {
@@ -125,16 +136,16 @@ export function ModeStage({
               <span className={styles.dormantText}>
                 {trouble
                   ? t("lights:stage.trouble", { name: trouble.name, word: trouble.word })
-                  : t(onAddLight ? "lights:stage.noLights" : onSetUpLeds ? "lights:stage.noLeds" : "lights:stage.dormant")}
+                  : t(onAddLight ? NOTHING_TO_LIGHT[missingArea ?? "none"].text : onSetUpLeds ? "lights:stage.noLeds" : "lights:stage.dormant")}
               </span>
               {trouble ? (
                 <button type="button" className={styles.turnOn} data-plain="" onClick={trouble.onOpen} data-testid="stage-open-light">
                   {t("lights:stage.openLight")}
                 </button>
               ) : onAddLight ? (
-                <button type="button" className={styles.turnOn} onClick={onAddLight} data-testid="stage-add-light">
-                  <IconPlus />
-                  {t("lights:stage.addLight")}
+                <button type="button" className={styles.turnOn} onClick={onAddLight} data-plain={missingArea === "choose" ? "" : undefined} data-testid="stage-add-light">
+                  {missingArea !== "choose" && <IconPlus />}
+                  {t(NOTHING_TO_LIGHT[missingArea ?? "none"].button)}
                 </button>
               ) : onSetUpLeds ? (
                 <button type="button" className={styles.turnOn} data-plain="" onClick={onSetUpLeds} data-testid="stage-set-up-leds">

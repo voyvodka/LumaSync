@@ -20,6 +20,7 @@ vi.mock("../hueHealthApi", async () => (await import("./fakeHueHealth")).fakeHue
 
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {
+    onSaved: () => () => {},
     load: () => shellLoadMock(),
     save: (...args: Parameters<typeof shellSaveMock>) => shellSaveMock(...args),
   },
@@ -62,7 +63,7 @@ describe("useHueOnboarding — pairing lists areas with the key it just received
     });
     listAreasMock.mockResolvedValue({
       status: { code: "HUE_AREA_LIST_OK", message: "ok", details: null },
-      areas: [{ id: "area-1", name: "Living Room", roomName: "Salon", channelCount: 3, activeStreamer: false }],
+      areas: [{ id: "area-1", name: "Living Room", roomName: "Salon", channelCount: 3, lightCount: 3, activeStreamer: false }],
     });
     migrateCredentialsMock.mockResolvedValue({
       status: { code: "HUE_CREDENTIAL_MIGRATION_FAILED", message: "no keychain", details: null },

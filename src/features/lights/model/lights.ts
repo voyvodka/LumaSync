@@ -2,11 +2,12 @@ import type { TFunction } from "i18next";
 
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import type { DeviceCategory } from "@/features/device/model/deviceCategories";
+import type { MissingHueArea } from "@/features/hue/state/missingHueArea";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import { LIGHT_BRAND, LIGHT_REASON, LIGHT_STATE, type LightReason, type LightRow, type LightState } from "@/shared/contracts/lights";
 import { OUTPUT_TARGETS } from "@/shared/contracts/mode";
 
-import { lightViewOf, needsLeds, type LightTone } from "./lightState";
+import { lightViewOf, needsLeds, type LightTone, type LightView } from "./lightState";
 
 export type LightKind = "usb" | "wled" | "hue";
 
@@ -55,6 +56,17 @@ export function ordinalsOf(rows: readonly Pick<LightRow, "brand" | "reason">[]):
   });
 }
 
+/** Rust gives a bridge without an area the reason of an empty one; the two are said apart. */
+const WITHOUT_AREA = {
+  create: { word: "lights:state.noArea", tone: "fault" },
+  choose: { word: "lights:state.noAreaChosen", tone: "fault" },
+} as const satisfies Record<MissingHueArea, LightView>;
+
+function viewOf(row: LightFacts, missingArea: MissingHueArea | null): LightView {
+  const lacksIt = missingArea !== null && row.brand === LIGHT_BRAND.HUE && row.reason === LIGHT_REASON.NO_LIGHTS;
+  return lacksIt ? WITHOUT_AREA[missingArea] : lightViewOf(row);
+}
+
 /** The parts of a row a `Light` is made of. */
 export type LightFacts = Pick<LightRow, "id" | "brand" | "name" | "deviceName" | "address" | "on" | "state" | "reason" | "layout">;
 
@@ -63,15 +75,15 @@ export type LightFacts = Pick<LightRow, "id" | "brand" | "name" | "deviceName" |
  * user's: nothing puts one back by itself, so a light that could be lit there has its switch off, one
  * press from joining.
  */
-export function lightsOf(rows: readonly LightFacts[], missing: readonly HueRuntimeTarget[] = []): Light[] {
+export function lightsOf(rows: readonly LightFacts[], missing: readonly HueRuntimeTarget[] = [], missingArea: MissingHueArea | null = null): Light[] {
   const ordinals = ordinalsOf(rows);
-  return rows.map((row, at) => lightOf(row, ordinals[at] ?? null, missing));
+  return rows.map((row, at) => lightOf(row, ordinals[at] ?? null, missing, missingArea));
 }
 
-function lightOf(row: LightFacts, ordinal: number | null, missing: readonly HueRuntimeTarget[]): Light {
+function lightOf(row: LightFacts, ordinal: number | null, missing: readonly HueRuntimeTarget[], missingArea: MissingHueArea | null): Light {
   const kind = kindOf(row.brand);
   const target = kind === "hue" ? "hue" : "usb";
-  const view = lightViewOf(row);
+  const view = viewOf(row, missingArea);
   return {
     id: row.id,
     kind,
@@ -143,6 +155,11 @@ export function targetsAfterToggle(light: Light, lights: readonly Light[], targe
   // One about to join is on and not among the outputs yet.
   const on = (target: HueRuntimeTarget) => targets.includes(target) || lights.some((other) => other.on && other.target === target);
   return OUTPUT_TARGETS.filter((target) => (target === light.target ? !light.on : on(target)));
+}
+
+/** A paired bridge that has no area to light: said on its own, with the way to one. */
+export function isWithoutArea({ word }: Pick<Light, "word">): boolean {
+  return word === WITHOUT_AREA.create.word || word === WITHOUT_AREA.choose.word;
 }
 
 /** With nothing to light, the one of the user's own lights to put right. */

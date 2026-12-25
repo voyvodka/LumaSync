@@ -22,6 +22,7 @@ import { ROOM_MAP_COMMANDS } from "../../src/shared/contracts/roomMap";
 import { appHandlers } from "./apps";
 import { deviceHandlers } from "./device";
 import { hueHandlers } from "./hue";
+import { hueAreaHandlers } from "./hueAreas";
 import { hueHealthHandlers } from "./hueHealth";
 import { lightingRuntimeHandlers } from "./lighting";
 import { lightsHandlers } from "./lights";
@@ -78,6 +79,7 @@ const staticHandlers = {
   ...appHandlers,
   ...deviceHandlers,
   ...hueHandlers,
+  ...hueAreaHandlers,
   ...hueHealthHandlers,
   ...lightingRuntimeHandlers,
   ...lightsHandlers,

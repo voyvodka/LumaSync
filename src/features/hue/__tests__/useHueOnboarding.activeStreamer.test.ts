@@ -15,6 +15,7 @@ vi.mock("../hueHealthApi", async () => (await import("./fakeHueHealth")).fakeHue
 
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {
+    onSaved: () => () => {},
     load: () => shellLoadMock(),
     save: vi.fn().mockResolvedValue(undefined),
   },
@@ -76,7 +77,7 @@ describe("useHueOnboarding — A3.1 active-streamer banner auto-clear", () => {
     // Initial area listing reports a foreign streamer attached.
     listAreasMock.mockResolvedValue({
       status: { code: "HUE_AREA_LIST_OK", message: "ok", details: null },
-      areas: [{ id: "area-1", name: "Living Room", roomName: "Salon", channelCount: 3, activeStreamer: true }],
+      areas: [{ id: "area-1", name: "Living Room", roomName: "Salon", channelCount: 3, lightCount: 3, activeStreamer: true }],
     });
   });
 

@@ -216,6 +216,13 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("blink_light", MAIN_ONLY),
     ("retry_light", MAIN_ONLY),
     ("forget_light", MAIN_ONLY),
+    // Devices → Hue: an entertainment area made, changed and deleted.
+    ("read_hue_area", MAIN_ONLY),
+    ("create_hue_area", MAIN_ONLY),
+    ("save_hue_area", MAIN_ONLY),
+    ("delete_hue_area", MAIN_ONLY),
+    ("undo_hue_area_change", MAIN_ONLY),
+    ("allow_hue_area_change", MAIN_ONLY),
 ];
 
 /// The commands a compromised overlay or popup page must never reach, named so
