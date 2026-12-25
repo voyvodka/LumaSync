@@ -9,6 +9,9 @@
   }
 
   .scroll { min-height: 0; padding: 22px 32px 32px; overflow-y: auto; }
+  /* The gap under the name belongs to the line, or its ⓘ would stand lower than its words. */
+  .head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .head > h1 { margin-bottom: 0; }
   .content { animation: enter var(--lm-dur-base) var(--lm-ease-out); }
 
   @keyframes enter { from { opacity: 0; transform: translateY(4px); } }

@@ -25,6 +25,8 @@ pub struct HueEntertainmentArea {
     pub name: String,
     pub room_name: Option<String>,
     pub channel_count: usize,
+    /// Its entries in `locations.service_locations`, one for each light.
+    pub light_count: usize,
     pub active_streamer: bool,
 }
 
@@ -419,6 +421,11 @@ pub fn parse_area_list_payload(payload: &str) -> Result<Vec<HueEntertainmentArea
         .and_then(|value| value.as_array())
         .ok_or_else(|| "Missing data array in area list payload".to_string())?;
 
+    Ok(areas_in(data))
+}
+
+/// The areas of a bridge's list, by name.
+pub(crate) fn areas_in(data: &[Value]) -> Vec<HueEntertainmentArea> {
     let mut areas = data
         .iter()
         .map(|area| {
@@ -438,6 +445,10 @@ pub fn parse_area_list_payload(payload: &str) -> Result<Vec<HueEntertainmentArea
                 .and_then(|value| value.as_array())
                 .map(|channels| channels.len())
                 .unwrap_or(0);
+            let light_count = area
+                .pointer("/locations/service_locations")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len);
             let active_streamer = area
                 .get("active_streamer")
                 .is_some_and(|active| !active.is_null());
@@ -447,11 +458,12 @@ pub fn parse_area_list_payload(payload: &str) -> Result<Vec<HueEntertainmentArea
                 name,
                 room_name: None,
                 channel_count,
+                light_count,
                 active_streamer,
             }
         })
         .collect::<Vec<_>>();
 
     areas.sort_by_key(|area| area.name.to_lowercase());
-    Ok(areas)
+    areas
 }

@@ -6,7 +6,7 @@ the order they move in. Implementation in `src-tauri/src/commands/lighting_mode/
 away edges, settings saves and the tray; `lease.rs` the Hue lease of tests and pictures; `boot.rs` the launch
 restore's waits and a strip's later join; `bridge_wait.rs` an Off behind a slow bridge call;
 `wled_off.rs` a WLED switch-off; `gone_output.rs` the end of a test or scene whose output went; `app_light.rs`
-the light of an app over the user's own), `snapshot.rs` (what runs), `tuning.rs` (retunes), `hue_driver.rs` (Hue start and
+the light of an app over the user's own; `area_change.rs` Hue's pause while its area's lights change), `snapshot.rs` (what runs), `tuning.rs` (retunes), `hue_driver.rs` (Hue start and
 stop), `config_check.rs` (what a mode must pass before it starts) — and
 `commands/hue/hue_config.rs` (the Hue start request from saved state). Contract in
 `src/shared/contracts/lightingRuntime.ts`.
@@ -33,6 +33,7 @@ the same snapshot (`useLightingRuntime.ts`: seeded by `get_lighting_runtime`, ke
 | Devices card Stop retrying / Retry stop | `release_hue_output` |
 | Devices → Hue Start again / Reconnect | `restart_hue_output` (below, "Start again joins the running mode") |
 | Devices → Hue Forget | built in Rust (`forget_hue_bridge`): `release_hue_with`, then a `user` choice of the saved targets without `hue` (`hue.md`, "Forgetting a bridge") |
+| An area deleted while it is lit | built in Rust (`delete_hue_area`, and an undone creation): `release_hue_with` before the delete (`hue.md`, "Areas are changed from here") |
 | A WLED device let go of, or forgotten | built in Rust (`disconnect_wled_device`, `forget_light`): `drop_local_output` when that device was the last local output |
 | A drag within the running kind (both windows) | `retune_lighting`, through `retuneCoalescer.ts` |
 | A saved setting the mode reads | nothing — Rust re-applies on the save (below) |
@@ -174,6 +175,38 @@ stream, and the strip is not touched.
   the button that tries again is disabled.
 - A choice it overtook runs in its turn and is saved, as one an unplug overtook is.
 
+**Hue pauses while its area's lights change** (`outputs/area_change.rs`, `TxKind::AreaChange`). A save that adds
+or removes lights of the lit area (`hue.md`, "Areas are changed from here") hands its writes to
+`change_area_with_hue_let_go`, which takes one turn: Hue is let go of (`HueDriver::let_go`), the writes run, and
+Hue is brought back. Whatever happens in between, the lights end as if the change had been made with Hue off, or had
+never been tried.
+
+- *It takes no ticket and changes no intent.* It says nothing about what should run, so it supersedes no choice
+  and is superseded by none. What is pressed meanwhile waits behind it. An Off darkens the strip at once, as behind
+  any other call to the bridge, and a picture that ends gives the strip back.
+- *Letting go is no stop.* What the lamps were stays owed and a Solid colour stays held, so the mode is not applied
+  again and the strip never blinks. An Off behind the turn finds the lamps owed and switches them off, where a full stop
+  would have put them back on by then.
+- *Hue comes back only for somebody*: the mode that should run, a test, or a picture still on the screen, asked when
+  the change is done. With an Off or a release waiting, the stream stays down and that request ends the rest.
+- *With nothing waiting, the mode's own turn runs* as after Start again (`run_in_turn`). A start that is refused then
+  leaves what a refused Start again leaves: beside a strip the mode goes on without Hue and says why; on Hue alone it
+  keeps running without a stream. Under a test or a picture, or with a request waiting, only the stream is opened,
+  since the mode is theirs to say.
+- *Under the light of an app it is that light that goes on*, and the user's own is still there once the app has
+  closed. On Hue alone, a Hue that is refused then ends an app's light, as its last output going does ("The light of
+  an app"): a mode of the user's waits there for Start again, which nobody presses for an app. Deleting the lit area
+  leaves of the user's own what it leaves of a light of theirs, so `hue` is out of the session's selection also where
+  their lights were off.
+- *An area somebody deleted meanwhile* leaves nothing to come back to. Hue leaves the mode, as when the area is
+  deleted here (`release_hue_with`).
+- *It holds two locks in one order*, the lighting's turn and then `hold_starts_off`. A start holds the turn while it
+  waits for the other, so the other way round would lock both for good.
+
+`hue/areas/lit_change_tests.rs` holds this as a table: everything Hue can be lit by, against everything the bridge
+can do about the write and everything that can be pressed at each step of it. An app's light is looked at twice, while
+it is on and after the app has closed.
+
 **A refused choice says why.** Every refusal used to reach the main window as a status code it did
 not read, so a press that changed nothing changed nothing on screen either:
 
@@ -250,7 +283,8 @@ carries it along unchanged.
   snapshot still names the interrupted mode, so its line and its scene would send nothing and a scene or a step
   of its kind would be a retune, which nothing takes: the picture has the lights, and the step was lost. The
   line of the interrupted mode brings it back, a scene of its kind plays, and a brightness step does what the
-  window's slider does over a picture: it ends it, and the mode comes back at that brightness. Asked of the
+  window's slider does over a picture: it ends it, and the mode comes back at that brightness. That is a dim
+  still, and no choice of a light. Asked of the
   session and of the lights, since a picture is on its way before it lights anything and off the screen before
   it has given the lights back.
 
@@ -288,7 +322,7 @@ than letting go and leaving them as the last frame or the device's own state had
   What Hue does with it is in `hue.md` ("Off turns the lights off").
 
 Every other way output ends puts the lights back or leaves them: Hue taken out of a running mode,
-the Devices card's stop (`release_hue_output`), every output deselected, a strip unplugged, the
+the Devices card's stop (`release_hue_output`), a change of the area's lights, every output deselected, a strip unplugged, the
 test lease giving back what it opened, a boot restore that is refused, and the quit — none of them
 is pressing Off. One thing never stays: what a test or a picture of the preview showed. It was no mode of
 the user's, so whatever ends it, an output that is switched, a mode on another output or the quit, the
@@ -552,6 +586,9 @@ brightness; which scenes have one is the frontend's to say (`sceneLevel` in `sce
 where there is one. The level belongs to the run, not to the user and not to the scene:
 
 - A brightness retuned while one holds moves the level and leaves `brightness` alone.
+- `adjusts` beside it says that no scene was picked: a step of an edit, its first look and Cancel included, or
+  the running kind alone to start one that died again. It runs and is saved as a scene's look is, and is no
+  choice to the rule for apps (`app-light.md`).
 - A choice of a mode ends it, a tray choice included, since it sends the kind alone. The running kind
   asked for again keeps it: that is how a dead capture is started again. Not while another choice is on
   its way, whose level it would take over (`Arrival::runs_already`).
@@ -559,8 +596,10 @@ where there is one. The level belongs to the run, not to the user and not to the
   `StoredTuning.rests_at` remembers the scene that was switched off by its mode and its level, and that
   mode asked for by its kind alone while the lights are off is that scene, from the power button, the mode's
   own button, the tray and after a restart. Another light that runs ends it, and so does another look of the
-  same mode; a press that was refused does not. A mode that ended with its strip was not switched off, so it
-  comes back at the user's brightness.
+  same mode; a press that was refused does not. One that went out because its strip was unplugged is
+  remembered the same way (`rest_what_went_with_its_strip`), also where a re-apply met the dead port before the
+  watcher called it lost, where the strip was gone at a return, and where an app's light was over it. A light the
+  user let go of, on Devices or among the outputs, is not.
 - A target change, a pause while away, a settings refresh, a strip that joins, and a test pattern's or a
   preview scene's restore all rebuild the payload from the store, so they come back at the level. A
   preview scene itself borrows Ambilight as a choice of it would run, so at the user's brightness.
@@ -718,8 +757,8 @@ evidence through typed `shell_state.rs` accessors — paired is a legacy key on 
 backend, as the frontend decides it — and leaves an empty key for the start path to resolve from
 the keychain. The channel placements and the room geometry are projected there and nowhere else;
 `commands/hue/fixtures/channel_placements.json` holds their cases. The frontend had both projections
-too, for the starts it made itself. A room with no TV has no geometry and the mode carries its
-placements alone, never on the wire.
+too, for the starts it made itself. In a room with no TV the mode carries
+it round a screen taken to stand at the front wall, never on the wire.
 
 **Settings refresh.** A window's write to the shell state that names a key the running mode reads
 (`selectedDisplayId`, `lightingIntensityPreset`, `colorCorrection`, `firmwareProfile`,
@@ -771,11 +810,16 @@ ends is in [`app-light.md`](app-light.md)). It is a mode like any other to the h
 to nothing else: what the user had is kept in memory (`Before`: the mode, every look with the brightness, a
 scene's level and what rests, and a launch that still waited), and the retune store and the intent hold the
 app's in its place. Unlike a picture it is published, since the windows show what runs. It raises no
-`lastOutcome`; the rule hears why it did not start in the words a choice would have (`NotStarted`).
+`lastOutcome`; the rule hears why it did not start in the words a choice would have (`NotStarted`), also where
+nothing was asked of the lights (`NoOutput`). `forApp` in the snapshot says that what runs is an app's, by what was
+applied last and not by the kind that is asked for (`shows_for_app`). A lock, a quit or a lost strip leaves the
+run held and the lights off; a refused change leaves the app's light on, and an edit closes on a window that is
+told it is another one.
 
 - *Nothing of it is saved.* Not when it starts, not when it is dimmed: `persist_running_choice` returns while
   one runs, and a drag from just before it is written first. Brightness, look and response changed under it go
-  with it. A window saves the response as a setting, so that key is taken out of its write and given to the
+  with it, also where it ends without a turn, with its strip: the snapshot is given the user's brightness back
+  then (`tell_whose_light`). A window saves the response as a setting, so that key is taken out of its write and given to the
   run (`keep_response_for_the_run`), and the windows are told the saved one again afterwards. The output delay
   and the colour correction are settings of the screen and the lights, no part of a look, and stay.
 - *Over lights that were off they are handed back, not switched off.* LumaSync's Off is not always what was
@@ -790,6 +834,14 @@ app's in its place. Unlike a picture it is published, since the windows show wha
   (`choose_scene_over_app`), as a retune where that is of its kind, which leaves a wait for Hue alone. A choice
   that is refused has ended the app's light all the same, and what was there before comes back in its turn
   (`end_left_showing`).
+- *A change of its look is no choice, also where no retune can carry it* (`change_the_run`): another mode in an
+  edit of a scene (`ScenePlay.adjusts`), and a dim while a picture has the lights, from the tray or the window
+  (`adjusts_what_runs`), which used to save the app's look as the user's own. It takes a ticket and a turn like
+  any request, ends the picture, tells the rule nothing and saves nothing; one that does not start leaves the
+  app's light as it was. The run then has another mode than the light in the list (`AppRun::kind`). The running
+  kind named alone starts a capture or a worker that died again and keeps the look and the level
+  (`TxKind::AppLight { named_again }`). A capture that still cannot start is waited for as before, since a light
+  that ends by itself gives nothing back.
 - *It never takes a turn from anybody.* A start or an end waits until no other request is out
   (`may_begin`: a ticket newer than the last turn that is over), and asks again in its turn whether the user
   has chosen since (`Turn::is_overtaken`), with the intent locked, which every choice takes too. A request that
@@ -799,7 +851,9 @@ app's in its place. Unlike a picture it is published, since the windows show wha
 - *What the launch still waits for keeps waiting.* With a mode on, a late Hue or strip joins the app's light,
   and the user's after it. A launch that had nothing on yet is held with its mode, its waits are taken back
   while the app has the lights, and it is a launch again afterwards. An app's light that went with its strip
-  after a return leaves its wait to the user's light (`wait_for`).
+  after a return leaves its wait to the user's light (`wait_for`), as a launch's where that was one. A tray
+  choice left to those waits is held with them (`Before::chosen_from`): the app's light is no answer to it, and
+  it is still told once.
 - *A start that failed after it stopped what ran puts that back*, where a choice leaves the lights off. An
   output the app's light had to leave out is selected again at its end (`left_out`).
 - *One that ends by itself, with its last output, gives nothing back* (`note_end_of_app_light`), as after any

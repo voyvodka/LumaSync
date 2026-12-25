@@ -138,7 +138,7 @@ fn set_up(over: Over) -> Rig {
         }
         Over::Mode(kind, targets) => apply(&rig, kind, Some(targets), None),
         Over::Level => {
-            let level = Some(ScenePlay { level: Some(0.35) });
+            let level = Some(ScenePlay::at(Some(0.35)));
             apply(&rig, LightingModeKind::Solid, Some(STRIP), level);
         }
         Over::Test | Over::Picture => apply(&rig, LightingModeKind::Off, Some(BOTH), None),
@@ -244,7 +244,7 @@ fn picture(
 }
 
 /// All there is to tell a picture by once it is over.
-pub(super) fn facts(rig: &Rig) -> Value {
+pub(crate) fn facts(rig: &Rig) -> Value {
     let mut snapshot = json!(rig.state().snapshot.read());
     for counted in ["revision", "requestId", "lastOutcome", "endedTestRun"] {
         snapshot.as_object_mut().unwrap().remove(counted);
@@ -270,7 +270,7 @@ pub(super) fn facts(rig: &Rig) -> Value {
     })
 }
 
-pub(super) fn last_packet(rig: &Rig) -> Option<Vec<u8>> {
+pub(crate) fn last_packet(rig: &Rig) -> Option<Vec<u8>> {
     rig.log.packets().pop().map(|(_, packet)| packet)
 }
 

@@ -16,6 +16,7 @@
     --per: calc(100% / (var(--high, 1) - var(--low, 0)));
     --at-y: clamp(0%, (var(--high, 1) - var(--at)) * var(--per), 100%);
     --stop-y: clamp(0%, (var(--high, 1) - var(--stop, 0)) * var(--per), 100%);
+    --under-y: clamp(0%, (var(--high, 1) - var(--under, 0)) * var(--per), 100%);
     --from-y: clamp(0%, (var(--high, 1) - var(--from)) * var(--per), 100%);
     --to-y: clamp(0%, (var(--high, 1) - var(--to)) * var(--per), 100%);
   }
@@ -129,6 +130,44 @@
   .stop:hover .stopWord { color: var(--lm-ink); }
   .stick[data-side="left"] :is(.value, .stop) { right: 34px; left: auto; }
 
+  /* From straight above it is on a scale of its own, over whatever stands beside the light: on a plate, with its
+     ends and the piece under the light named. */
+  .ends,
+  .underNotch,
+  .underName { display: none; }
+  .stick[data-above]::before {
+    content: "";
+    position: absolute;
+    inset: -23px -8px;
+    border-radius: 10px;
+    background: rgb(14 14 20 / 82%);
+  }
+  .stick[data-above] .ends {
+    position: absolute;
+    inset: -19px -8px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--lm-ink-dim);
+    font: 500 11px/14px var(--lm-sans);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .stick[data-above] .underNotch { display: block; top: var(--under-y); width: 10px; left: 11px; }
+  .stick[data-above] .underName {
+    position: absolute;
+    /* Clear of the value's own label, as the stop's word is. */
+    top: max(var(--under-y), var(--at-y) + 24px);
+    left: 34px;
+    display: block;
+    max-width: 104px;
+    pointer-events: none;
+    transform: translateY(-50%);
+  }
+  .stick[data-above] .underName[data-over] { top: min(var(--under-y), var(--at-y) - 24px); }
+  .stick[data-above][data-side="left"] .underName { right: 34px; left: auto; }
+
   :global(:root[data-reduced-motion]) .stick { animation: none; }
   :global(:root[data-reduced-motion]) .stopWord { transition: none; }
 
@@ -138,6 +177,7 @@
     .fill { background: Highlight; }
     .notch { background: CanvasText; }
     .thumb { border-color: Canvas; background: Highlight; }
+    .stick[data-above]::before { border: 1px solid CanvasText; background: Canvas; }
     .track:focus-visible { outline: 2px solid Highlight; }
     .value { border: 1px solid CanvasText; background: Canvas; }
     .stopWord { border: 1px solid ButtonBorder; }

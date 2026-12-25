@@ -82,8 +82,8 @@ export function renderCard(target: CardTarget, over: Partial<CardSource> = {}) {
   return { ...view, actions, onClose, store };
 }
 
-/** Opens what the bar has no place for. */
-export const openMore = () => fireEvent.click(screen.getByTestId("dock-more"));
+/** Opens what the bar has no place for, by pointer: by keyboard the focus goes in with it. */
+export const openMore = () => fireEvent.click(screen.getByTestId("dock-more"), { detail: 1 });
 
 export const field = (name: string) => screen.getByRole("spinbutton", { name }) as HTMLInputElement;
 

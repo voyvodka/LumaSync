@@ -13,6 +13,7 @@ export const area = {
   id: "area-1",
   name: "Living Room",
   channelCount: 3,
+  lightCount: 3,
   readiness: { ready: true },
 } as UseHueOnboardingResult["selectedArea"];
 
@@ -41,6 +42,7 @@ export function hueState(overrides: Partial<UseHueOnboardingResult> = {}): UseHu
     bridgeUnreachable: false,
     credentials: { username: "app-user", clientKey: "AABBCCDD" },
     areaGroups: [],
+    areasRead: true,
     selectedAreaId: "area-1",
     selectedArea: area,
     canStartHue: true,
@@ -65,6 +67,7 @@ export function hueState(overrides: Partial<UseHueOnboardingResult> = {}): UseHu
     recheckBridge: noop,
     pair: noop,
     refreshAreas: noop,
+    takeAreaAnswer: () => {},
     selectArea: () => {},
     revalidateArea: noop,
     refreshRuntimeStatus: async () => {},
@@ -77,8 +80,10 @@ export function hueState(overrides: Partial<UseHueOnboardingResult> = {}): UseHu
 
 export const noBridge = { selectedBridgeId: null, selectedBridge: null, bridges: [], credentials: null };
 
-export function renderPage(hue: UseHueOnboardingResult, props: Partial<HuePageProps> = {}) {
-  return render(
+export const renderPage = (hue: UseHueOnboardingResult, props: Partial<HuePageProps> = {}) => render(pageOf(hue, props));
+
+export function pageOf(hue: UseHueOnboardingResult, props: Partial<HuePageProps> = {}) {
+  return (
     <HuePage
       isActive
       hue={hue}
@@ -91,7 +96,7 @@ export function renderPage(hue: UseHueOnboardingResult, props: Partial<HuePagePr
       lightingOff={false}
       leftOutReason={null}
       {...props}
-    />,
+    />
   );
 }
 

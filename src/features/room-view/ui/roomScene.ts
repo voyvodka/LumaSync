@@ -31,6 +31,7 @@ import {
 
 import { decorLightObjectId, furnitureObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "@/features/room-map/model/objectId";
 import { backlightOf } from "@/features/room-map/model/backlight";
+import { isOverhead } from "@/features/room-map/model/hueHang";
 import { outsideOutline } from "@/features/room-map/model/roomFootprint";
 import {
   type RoomMapConfig,
@@ -48,7 +49,7 @@ import type { PickLeg, Pickable } from "../model/picking";
 import { nearestWallFacing, type OutlineEdge, roomEdges } from "../model/roomOutline";
 import { hueChannelScenePoint, roomToScene, type ScenePoint, tvMountHeight } from "../model/roomSpace";
 import { ridersOf } from "../model/riders";
-import { contactShadow, floorFinish, floorParts, NOT_FLOOR, roomLights, WALL_THICKNESS, wallFootShade, wallGeometry } from "./scene/environment";
+import { contactShadow, FLOOR_NAME, floorFinish, floorParts, NOT_FLOOR, roomLights, WALL_THICKNESS, wallFootShade, wallGeometry } from "./scene/environment";
 import { baseOf, classifyFurniture, modelTop, placedSurfaceTop } from "../model/furnitureModel";
 import { type LampFamily, ONE_SIDED } from "../model/lampFamily";
 import { DUSK_AT, filmShare, type MoodLevels, paletteColour, pastDusk } from "../model/roomMood";
@@ -131,6 +132,9 @@ export interface RoomSceneOptions {
   lambert: boolean;
   /** Each Hue channel's fixture by channel index; one not listed draws as a bulb. */
   lampFamilies?: ReadonlyMap<number, LampFamily>;
+  /** To place things by, seen from straight above: the lamps give no light, and what hangs overhead is left
+   *  out, since it hid what stands under it. Whoever draws over it says where those are. */
+  calm?: boolean;
   /** The models `needsAccents` asks for; without them the room is drawn as if it held none. */
   accents?: typeof Accents;
   /** The saved strips, whose layouts give the one behind the screen its shape. */
@@ -242,6 +246,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   const { kind: floorKind, seam } = floorFinish(finish.floor);
   const floor = mergeParts(laidFloor, finishMaterial(floorKind, { lambert: options.lambert, seam }), false);
   if (floor) {
+    floor.name = FLOOR_NAME;
     floor.castShadow = false;
     scene.add(floor);
   }
@@ -321,6 +326,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     fixtures.set(id, build);
     return build(point, facing);
   };
+  const overhead = (family: LampFamily, height: number) => options.calm === true && isOverhead(family, height, H);
   const lamps: Lamp[] = config.hueChannels.map((channel, i) => {
     const point = hueChannelScenePoint(channel, config.zones, dims, mount);
     const family = resolveHueFixture(channel) ?? options.lampFamilies?.get(channel.channelIndex) ?? "bulb";
@@ -328,7 +334,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     const facing = !ONE_SIDED.has(family) ? 0 : stored !== undefined ? (stored * Math.PI) / 180 : nearestWallFacing(point.x, point.z, edges);
     const id = hueChannelObjectId(channel.channelIndex);
     const fixture = stand(id, family, point, facing);
-    sort([...fixture.body, frostedShade(fixture.glow)]);
+    if (!overhead(family, point.y)) sort([...fixture.body, frostedShade(fixture.glow)]);
     pickables.push({
       id,
       kind: "light",
@@ -355,7 +361,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     const point = roomToScene(light.x, light.y, light.height, dims);
     const id = decorLightObjectId(light.id);
     const fixture = stand(id, light.fixture, point, 0);
-    sort([...fixture.body, frostedShade(fixture.glow)]);
+    if (!overhead(light.fixture, light.height)) sort([...fixture.body, frostedShade(fixture.glow)]);
     pickables.push({
       id,
       kind: "light",
@@ -536,7 +542,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     scene.add(mesh);
     return { mesh, id: column.id, reach: Math.hypot(column.width, column.depth) / 2 + COLUMN_SIGHT };
   });
-  const beams = build.beams.map((beam) => {
+  const beams = (options.calm ? [] : build.beams).map((beam) => {
     const mesh = new Mesh(beamGeometry(beam, dims, standing, finish.walls), wallMaterial);
     mesh.receiveShadow = true;
     scene.add(mesh);
@@ -553,18 +559,18 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   }));
 
   // Only the Hue lights get the few real lights and set the rig; the house's own are a glow.
-  const lampLit = lamps.slice(0, hueLamps).some((lamp) => !lamp.outside);
+  const lampLit = !options.calm && lamps.slice(0, hueLamps).some((lamp) => !lamp.outside);
   const real = lampLit ? lampLights(lamps.slice(0, hueLamps), Math.max(W, D) * 1.1, options.shadows, planes) : null;
   if (real) scene.add(...real.objects);
 
   const surface = poolTexture(128);
-  const glow = buildGlow(lamps, planes, H, surface, standing);
+  const glow = options.calm ? null : buildGlow(lamps, planes, H, surface, standing);
   let throws: Beams | null = null;
   let painted: Parameters<Beams["paint"]> = [null, 1, undefined, 0];
   if (glow) scene.add(...glow.objects);
   else surface.dispose();
 
-  if (screen) {
+  if (screen && !options.calm) {
     const spill = screen.spill({ width: W, top: standing, hung: build.hung });
     scene.add(spill);
     liftables.get(TV_ANCHOR_OBJECT_ID)?.extras.push(spill);
@@ -580,7 +586,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     const { half, angle } = pick;
     return [{ zoneId: channel.zoneId, rel: channel.zoneRelativePosition, half, angle, standAt: (at) => fixtures.get(pick.id)!(at, angle).glow.at }];
   });
-  const zoneBoxes = buildZoneBoxes(config.zones, dims, { lights: zoneLights, outline: corners });
+  const zoneBoxes = buildZoneBoxes(config.zones, dims, { lights: zoneLights, outline: corners, above: options.calm });
   scene.add(zoneBoxes.group);
   const heldLight = new LineSegments(new EdgesGeometry(new BoxGeometry(1, 1, 1)), new LineBasicMaterial({ color: HELD_LIGHT }));
   heldLight.visible = false;
@@ -767,6 +773,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       remark();
     },
     setThrows(editing) {
+      if (options.calm) return;
       if (!throws) {
         throws = buildBeams(lamps.slice(0, hueLamps), { w: W, d: D, h: H });
         if (throws) scene.add(throws.group);

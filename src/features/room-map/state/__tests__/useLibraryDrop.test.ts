@@ -1,55 +1,47 @@
 import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { RoomDropTarget } from "@/features/room-view/ui/RoomView3D";
+import type { CardTarget } from "@/features/room-view/ui/RoomView3D";
 import { DEFAULT_ROOM_MAP, type RoomCorner, type RoomMapConfig, resolveRoomFootprint } from "@/shared/contracts/roomMap";
 
 import { FURNITURE_DEFAULT_SIZE } from "../../model/furnitureKinds";
 import { TV_DEFAULT_FOOTPRINT } from "../../model/libraryDrop";
-import type { PlanDropGhostHandle } from "../../ui/drop/PlanDropGhost";
 import { type LibraryDropArgs, useLibraryDrop } from "../useLibraryDrop";
 
 const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, dimensions: { ...DEFAULT_ROOM_MAP.dimensions, widthMeters: 4, depthMeters: 3 } };
 const sofa = FURNITURE_DEFAULT_SIZE.sofa;
 
-function rectOf(el: HTMLElement, left: number, top: number) {
-  el.getBoundingClientRect = () => ({ left, top, x: left, y: top, width: 800, height: 600, right: left + 800, bottom: top + 600, toJSON: () => ({}) });
-}
-
-/** An editor root holding a stage at (10, 20) and, in it, the plan's viewport at (10, 60) or the 3D view. */
-function stage(inRoom: boolean) {
+/** An editor root holding the room as it is drawn, in 3D or flat. */
+function stage(surfaceId: string) {
   const root = document.createElement("div");
   const stageEl = document.createElement("div");
   stageEl.dataset.testid = "room-map-stage";
   const surface = document.createElement("div");
-  if (inRoom) surface.dataset.testid = "room-view-3d";
-  else surface.setAttribute("data-room-map-viewport", "");
+  surface.dataset.testid = surfaceId;
   const dock = document.createElement("div");
   stageEl.append(surface, dock);
   root.append(stageEl);
   document.body.append(root);
-  rectOf(stageEl, 10, 20);
-  rectOf(surface, 10, 60);
   // Left of x=500 is the surface; anything right of it is the dock floating over it.
   Object.defineProperty(document, "elementFromPoint", { configurable: true, value: (x: number) => (x < 500 ? surface : dock) });
   return root;
 }
 
-function setup(overrides: Partial<LibraryDropArgs> & { inRoom?: boolean; outline?: readonly RoomCorner[] } = {}) {
-  const inRoom = overrides.inRoom ?? false;
-  const root = stage(inRoom);
-  const ghost: PlanDropGhostHandle = { show: vi.fn<PlanDropGhostHandle["show"]>() };
-  const room: RoomDropTarget = { floorAt: vi.fn<RoomDropTarget["floorAt"]>(() => ({ x: 0.5, z: -0.5 })), preview: vi.fn<RoomDropTarget["preview"]>(), settle: vi.fn<() => void>(), holdZone: vi.fn<RoomDropTarget["holdZone"]>(), holdLight: vi.fn<RoomDropTarget["holdLight"]>(), raiseLight: vi.fn<RoomDropTarget["raiseLight"]>(), azimuth: () => 0 };
+/** A plan point as pixels of the page, 40 to the metre. */
+const planPoint = (x: number, y: number) => [40 + x * 40, 70 + y * 40] as const;
+
+function setup({ surface = "room-view-3d", ...overrides }: Partial<LibraryDropArgs> & { surface?: string; outline?: readonly RoomCorner[] } = {}) {
+  const target: CardTarget = {
+    // The scene counts from the middle of the 4 × 3 room.
+    floorAt: vi.fn<CardTarget["floorAt"]>((x, y) => ({ x: (x - 40) / 40 - 2, z: (y - 70) / 40 - 1.5 })),
+    preview: vi.fn<CardTarget["preview"]>(),
+    settle: vi.fn<() => void>(),
+  };
   const args: LibraryDropArgs = {
-    rootRef: { current: root },
-    inRoom,
+    rootRef: { current: stage(surface) },
     config,
     outline: resolveRoomFootprint(config),
-    pxPerMeter: 80,
-    zoom: 0.5,
-    panOffset: { x: 30, y: 10 },
-    roomDropRef: { current: room },
-    ghostRef: { current: ghost },
+    targetRef: { current: target },
     onAddFurniture: vi.fn<LibraryDropArgs["onAddFurniture"]>(),
     onAddPieces: vi.fn<LibraryDropArgs["onAddPieces"]>(),
     onAddTv: vi.fn<LibraryDropArgs["onAddTv"]>(),
@@ -57,7 +49,7 @@ function setup(overrides: Partial<LibraryDropArgs> & { inRoom?: boolean; outline
     ...overrides,
   };
   const { result } = renderHook(() => useLibraryDrop(args));
-  return { drop: result.current, args, ghost, room };
+  return { drop: result.current, args, target };
 }
 
 afterEach(() => {
@@ -65,18 +57,12 @@ afterEach(() => {
 });
 
 describe("useLibraryDrop", () => {
-  // Plan metres at zoom 0.5: 40 px each, from the viewport's corner (10, 60) plus the pan (30, 10).
-  const planPoint = (x: number, y: number) => [10 + 30 + x * 40, 60 + 10 + y * 40] as const;
-
-  it("shows the plan's ghost centred under the pointer and adds nothing while held", () => {
-    const { drop, args, ghost } = setup();
-    expect(drop.hover({ kind: "furniture", type: "sofa" }, ...planPoint(2, 1.5))).toBe(true);
-    expect(ghost.show).toHaveBeenCalledWith({
-      card: { kind: "furniture", type: "sofa" },
-      left: 30 + (2 - sofa.width / 2) * 40,
-      top: 40 + 10 + (1.5 - sofa.depth / 2) * 40,
-      width: sofa.width * 40,
-      height: sofa.depth * 40,
+  it.each(["room-view-3d", "room-above", "room-flat"])("shows the card on the floor of %s under the pointer, and adds nothing while held", (surface) => {
+    const { drop, args, target } = setup({ surface });
+    expect(drop.hover({ kind: "furniture", type: "sofa" }, ...planPoint(2.5, 1))).toBe(true);
+    expect(target.preview).toHaveBeenCalledWith({
+      piece: expect.objectContaining({ type: "sofa", x: expect.closeTo(2.5 - sofa.width / 2), y: expect.closeTo(1 - sofa.depth / 2), width: sofa.width, height: sofa.depth }),
+      model: expect.objectContaining({ kind: expect.any(String) }),
       valid: true,
     });
     expect(args.onAddFurniture).not.toHaveBeenCalled();
@@ -84,19 +70,25 @@ describe("useLibraryDrop", () => {
   });
 
   it("adds the piece where it was dropped, once, and hands the keys back", () => {
-    const { drop, args, ghost } = setup();
+    const { drop, args, target } = setup();
     expect(drop.land({ kind: "furniture", type: "sofa" }, ...planPoint(2, 1.5))).toBe(true);
     expect(args.onAddFurniture).toHaveBeenCalledOnce();
     expect(args.onAddFurniture).toHaveBeenCalledWith("sofa", { x: 2 - sofa.width / 2, y: 1.5 - sofa.depth / 2 });
     expect(args.onLanded).toHaveBeenCalledOnce();
-    expect(ghost.show).toHaveBeenLastCalledWith(null);
+    expect(target.settle).toHaveBeenCalledOnce();
+  });
+
+  it("puts a TV down where it was dropped", () => {
+    const { drop, args } = setup();
+    expect(drop.land({ kind: "tv" }, ...planPoint(2.5, 1))).toBe(true);
+    expect(args.onAddTv).toHaveBeenCalledWith({ x: expect.closeTo(2.5 - TV_DEFAULT_FOOTPRINT.width / 2), y: expect.closeTo(1 - TV_DEFAULT_FOOTPRINT.depth / 2) });
   });
 
   it("puts a computer down at its own size, facing the room", () => {
     const { drop, args } = setup();
     expect(drop.land({ kind: "furniture", type: "other", variant: "computer" }, ...planPoint(2, 1.5))).toBe(true);
     const placed = { type: "other", variant: "computer", x: expect.closeTo(1.89), y: expect.closeTo(1.275), width: 0.22, height: 0.45, rotation: 180 };
-    expect(args.onAddPieces).toHaveBeenCalledWith([placed], true);
+    expect(args.onAddPieces).toHaveBeenCalledWith([placed]);
     expect(args.onAddFurniture).not.toHaveBeenCalled();
   });
 
@@ -114,9 +106,9 @@ describe("useLibraryDrop", () => {
   });
 
   it("drops nothing over the dock or anything else floating on the stage", () => {
-    const { drop, args, ghost } = setup();
+    const { drop, args, target } = setup();
     expect(drop.hover({ kind: "furniture", type: "sofa" }, 600, 100)).toBe(false);
-    expect(ghost.show).toHaveBeenLastCalledWith(null);
+    expect(target.preview).toHaveBeenLastCalledWith(null);
     expect(drop.land({ kind: "furniture", type: "sofa" }, 600, 100)).toBe(false);
     expect(args.onAddFurniture).not.toHaveBeenCalled();
     expect(args.onLanded).not.toHaveBeenCalled();
@@ -132,33 +124,17 @@ describe("useLibraryDrop", () => {
       { x: 4, y: 3 },
       { x: 0, y: 3 },
     ];
-    const { drop, args, ghost } = setup({ outline });
+    const { drop, args, target } = setup({ outline });
     expect(drop.hover({ kind: "furniture", type: "chair" }, ...planPoint(3, 0.5))).toBe(false);
-    expect(ghost.show).toHaveBeenLastCalledWith(expect.objectContaining({ valid: false }));
+    expect(target.preview).toHaveBeenLastCalledWith(expect.objectContaining({ valid: false }));
     expect(drop.land({ kind: "furniture", type: "chair" }, ...planPoint(3, 0.5))).toBe(false);
     expect(args.onAddFurniture).not.toHaveBeenCalled();
   });
 
-  it("in 3D, floats the card's model on the floor the pointer is over and lands a TV there", () => {
-    const { drop, args, room } = setup({ inRoom: true });
-    expect(drop.hover({ kind: "furniture", type: "sofa" }, 100, 100)).toBe(true);
-    expect(room.floorAt).toHaveBeenCalledWith(100, 100);
-    // The scene's (0.5, -0.5) is the plan's (2.5, 1) in a 4 × 3 room.
-    expect(room.preview).toHaveBeenCalledWith({
-      piece: expect.objectContaining({ type: "sofa", x: 2.5 - sofa.width / 2, y: 1 - sofa.depth / 2, width: sofa.width, height: sofa.depth }),
-      model: expect.objectContaining({ kind: expect.any(String) }),
-      valid: true,
-    });
-    expect(drop.land({ kind: "tv" }, 100, 100)).toBe(true);
-    expect(args.onAddTv).toHaveBeenCalledWith({ x: 2.5 - TV_DEFAULT_FOOTPRINT.width / 2, y: 1 - TV_DEFAULT_FOOTPRINT.depth / 2 });
-    expect(room.settle).toHaveBeenCalledOnce();
-  });
-
   it("clears the ghost on cancel", () => {
-    const { drop, room, ghost } = setup();
+    const { drop, target } = setup();
     drop.hover({ kind: "furniture", type: "sofa" }, ...planPoint(2, 1.5));
     drop.cancel();
-    expect(ghost.show).toHaveBeenLastCalledWith(null);
-    expect(room.preview).toHaveBeenLastCalledWith(null);
+    expect(target.preview).toHaveBeenLastCalledWith(null);
   });
 });

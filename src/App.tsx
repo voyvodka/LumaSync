@@ -97,6 +97,7 @@ import {
 import { setPreference, usePreference } from "./features/persistence/preferences";
 import { useStableHueStartConfig } from "./features/hue/state/useStableHueStartConfig";
 import { useHueReadyNotice } from "@/features/hue/state/useHueReadyNotice";
+import { useFollowMissingHueArea, useMissingHueArea } from "./features/hue/state/missingHueArea";
 import { useHueStartConfigSync } from "./features/hue/state/useHueStartConfigSync";
 import { saveShellState } from "./features/shell/windowLifecycle";
 import {
@@ -316,6 +317,8 @@ function Shell() {
   });
 
   useHueStartConfigSync(setHueStartConfig);
+  useFollowMissingHueArea();
+  const missingHueArea = useMissingHueArea();
 
   // The page is set by now. The link that asked for it goes with compact, and focus with it.
   const openFullPage = useCallback(async () => {
@@ -418,6 +421,7 @@ function Shell() {
         ? modeGuard.reason
         : null,
     hueHeldOutReason: mode.hueHeldOutReason,
+    forApp: mode.forApp,
     endedTestRun: mode.endedTestRun,
     calibration: savedCalibration,
     localSink,
@@ -522,7 +526,8 @@ function Shell() {
   // just because a handler closure did.
   const noticeHandlers = useStableHandlers<ShellNoticeHandlers>({
     openCaptureSettings: () => void openScreenCaptureSettings(),
-    restartLighting: () => void handleLightingModeChange({ kind: lightingMode.kind }),
+    // What runs can be an app's light: chosen, its mode would be saved as the user's.
+    restartLighting: () => void handleLightingModeChange({ kind: lightingMode.kind }, { level: null, adjusts: true }),
     useDisplay: (id) =>
       void chooseCaptureDisplay(id).catch((err) => {
         console.error("[LumaSync] the notice could not choose the capture display:", err);
@@ -589,6 +594,7 @@ function Shell() {
           lights,
           lightFaultsDue,
           lightsOff,
+          missingHueArea,
           onboardingStep: onboarding.step,
           onboardingPending: onboarding.pending,
           ambilightReady: !ambilightDisabled,
@@ -634,6 +640,7 @@ function Shell() {
       lights,
       lightFaultsDue,
       lightsOff,
+      missingHueArea,
       onboarding.step,
       onboarding.pending,
       ambilightDisabled,
@@ -653,7 +660,7 @@ function Shell() {
   const windowVisible = useWindowVisible();
   // Closed to the tray, LED Setup is on no screen and draws nothing.
   useHoldPreview(ledSetupOpen && windowVisible);
-  useHoldAppLights(windowVisible);
+  useHoldAppLights(windowVisible && currentMode === "full" && activeSection === SECTION_IDS.LIGHTS);
   const pageOfLight = useStoreSelector(navigation, (state) => lightOnScreen(state, lights));
   // The tray's mode group greys the modes these buttons hold back.
   useTrayIntegration({

@@ -38,6 +38,15 @@ export interface HueAreaGroup {
   areas: HueAreaRow[];
 }
 
+/** What a command on an area says besides its own outcome. */
+export interface HueAreaAnswer {
+  code: string;
+  message: string;
+  details: string | null;
+  /** `null` ⇒ the list was not read. */
+  areas: HueEntertainmentAreaSummary[] | null;
+}
+
 /** One settled channel read. */
 export interface HueAreaChannelsRead {
   status: string;
@@ -59,6 +68,8 @@ export interface UseHueOnboardingResult {
   bridgeUnreachable: boolean;
   credentials: HuePairingCredentials | null;
   areaGroups: HueAreaGroup[];
+  /** The bridge on show has said which areas it has: an empty list is none, not an unread one. */
+  areasRead: boolean;
   selectedAreaId: string | null;
   selectedArea: HueAreaRow | null;
   canStartHue: boolean;
@@ -96,6 +107,8 @@ export interface UseHueOnboardingResult {
    *  while the bridge waits for its link button, for a bounded window. */
   pair: (bridgeId?: string) => Promise<void>;
   refreshAreas: () => Promise<void>;
+  /** The list and the state of the key as a change to an area was answered. */
+  takeAreaAnswer: (answer: HueAreaAnswer) => void;
   selectArea: (areaId: string | null) => void;
   revalidateArea: () => Promise<void>;
   /** Reads the runtime's state afresh, after a change this window made to it. */
@@ -119,6 +132,7 @@ export interface HueOnboardingState {
   bridgeUnreachable: boolean;
   credentials: HuePairingCredentials | null;
   areaGroups: HueAreaGroup[];
+  areasRead: boolean;
   selectedAreaId: string | null;
   isDiscovering: boolean;
   isPairing: boolean;
@@ -137,6 +151,7 @@ export const DEFAULT_STATE: HueOnboardingState = {
   bridgeUnreachable: false,
   credentials: null,
   areaGroups: [],
+  areasRead: false,
   selectedAreaId: null,
   isDiscovering: false,
   isPairing: false,

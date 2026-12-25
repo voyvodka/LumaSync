@@ -5,7 +5,7 @@ import { type OrthographicCamera, Quaternion, type Ray, Vector3, type WebGLRende
 import { usbStripObjectId } from "@/features/room-map/model/objectId";
 import { SNAP_ENGAGE_PX, snapReach } from "@/features/room-map/model/snapGeometry";
 import { lastPoint, stripTapeGap } from "@/features/room-map/model/stripPath";
-import type { RoomMapConfig, StripPoint, UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { type RoomMapConfig, stripCentre, type StripPoint, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { roomToScene } from "../model/roomSpace";
 import { type GripOnScreen, gripped, gripUnder, type PointMove, raisePoint, sameRun, slidePoint, type StripGrip, stripGrips } from "../model/stripDrag";
@@ -79,10 +79,14 @@ export interface StripShaping {
   /** Draws the strip as the room has it again. */
   putBack(): void;
   held(): boolean;
+  /** The strip as the square in the hand has it. */
+  now(): UsbStripPlacement | null;
   /** What faces the camera in the room, before it is drawn. */
   frame(pixelsPerMetre: number): void;
-  /** The squares, over the drawn room. */
-  drawOver(renderer: WebGLRenderer): void;
+  /** The squares, over the drawn room; not themselves where the view hands them on instead. */
+  drawOver(renderer: WebGLRenderer, squares: boolean): void;
+  /** Them as they are out now, the one on top last. */
+  squares(): readonly HandleMark[];
   dispose(): void;
 }
 
@@ -95,6 +99,11 @@ export function createStripShaping(deps: Deps): StripShaping {
   let ppm = 0;
   const seenFrom = new Quaternion();
   const spot = new Vector3();
+  let out: readonly HandleMark[] = [];
+  const bringOut = (marks: readonly HandleMark[]) => {
+    out = marks;
+    handles.show(marks);
+  };
   const keyOf = (grip: StripGrip) => `${grip.kind}${grip.index}`;
 
   const stripNow = (): UsbStripPlacement | undefined => (shaped ? deps.config()?.usbStrips.find((s) => s.stripId === shaped?.stripId) : undefined);
@@ -119,7 +128,7 @@ export function createStripShaping(deps: Deps): StripShaping {
     const config = deps.config();
     const strip = held?.now?.strip ?? stripNow();
     if (!config || !strip) {
-      handles.show([]);
+      bringOut([]);
       return;
     }
     // A square pressed is picked at once; the middle of a leg only once a corner has come out of it.
@@ -136,7 +145,7 @@ export function createStripShaping(deps: Deps): StripShaping {
         order: grip.kind === "leg" ? 0 : isPicked ? 2 : 1,
       };
     });
-    handles.show(marks.sort((a, b) => a.order - b.order));
+    bringOut(marks.sort((a, b) => a.order - b.order));
   };
 
   const scenePoint = ({ x, y, z }: StripPoint, config: RoomMapConfig) => {
@@ -170,7 +179,7 @@ export function createStripShaping(deps: Deps): StripShaping {
     sync() {
       if (!held) draw();
     },
-    hide: () => handles.show([]),
+    hide: () => bringOut([]),
     press(at, ray, touch) {
       const config = deps.config();
       const room = deps.room();
@@ -236,7 +245,7 @@ export function createStripShaping(deps: Deps): StripShaping {
       const gap = stripTapeGap(config, strip);
       const text = deps.tag(rising ? placed.z : null, gap?.missing ?? null);
       const seat = roomToScene(placed.x, placed.y, placed.z, config.dimensions);
-      held.guides.show(guides, placed.z, text ? { text, x: seat.x, z: seat.z } : null);
+      held.guides.show(guides, placed.z, text ? { text, x: seat.x, z: seat.z, under: stripCentre(strip).y < placed.y } : null);
       draw();
     },
     drop(commit) {
@@ -257,6 +266,7 @@ export function createStripShaping(deps: Deps): StripShaping {
     },
     putBack,
     held: () => held !== null,
+    now: () => held?.now?.strip ?? null,
     frame(pixelsPerMetre) {
       held?.guides.setPixelsPerMetre(pixelsPerMetre);
       held?.guides.orient(camera.quaternion);
@@ -267,7 +277,8 @@ export function createStripShaping(deps: Deps): StripShaping {
         if (handles.shown()) draw();
       }
     },
-    drawOver: (renderer) => handles.draw(renderer, camera, ppm),
+    drawOver: (renderer, own) => handles.draw(renderer, camera, ppm, own),
+    squares: () => out,
     dispose() {
       if (held) held = endHeld(held);
       handles.dispose();

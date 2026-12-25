@@ -26,7 +26,7 @@ const follow: FollowSpot = (next) => {
 };
 
 /** A 2.5 m room, whose stick is 300 px long: 1 cm is 1.2 px. */
-function Harness({ from = 1, stop, onRestore, min = 0, max = 2.5 }: { onRestore?: (held?: boolean) => void; from?: number; stop?: HeightField["stop"]; min?: number; max?: number }) {
+function Harness({ from = 1, stop, onRestore, min = 0, max = 2.5, under }: { under?: { name: string; at: number }; onRestore?: (held?: boolean) => void; from?: number; stop?: HeightField["stop"]; min?: number; max?: number }) {
   renders++;
   const [value, setValue] = useState(from);
   // With `onRestore`, the app's own height until one is given.
@@ -57,7 +57,7 @@ function Harness({ from = 1, stop, onRestore, min = 0, max = 2.5 }: { onRestore?
     onRelease,
     onCancel,
   };
-  return <HeightStick id="hue-0" field={field} ceiling={2.5} follow={follow} onLeave={onLeave} />;
+  return <HeightStick id="hue-0" field={field} ceiling={2.5} follow={follow} under={under} onLeave={onLeave} />;
 }
 
 const slider = () => screen.getByRole("slider");
@@ -84,6 +84,15 @@ describe("HeightStick", () => {
     render(<Harness stop={{ label: "Corner sofa, left", title: "On the sofa", at: 1, on: true, onPress: () => {} }} />);
     expect(screen.getByText("1.00 m")).toBeInTheDocument();
     expect(screen.getByText("· Corner sofa, left")).toBeInTheDocument();
+  });
+
+  it("says from straight above that it is seen so, and names the piece under the light", () => {
+    render(<Harness under={{ name: "Side table", at: 0.5 }} />);
+    expect(stick()).not.toHaveAttribute("data-above");
+    act(() => place({ ...SPOT, above: true }));
+    expect(stick()).toHaveAttribute("data-above");
+    expect(screen.getByText("Side table")).toBeInTheDocument();
+    expect(stick().style.getPropertyValue("--under")).toBe("0.2");
   });
 
   describe("by keyboard", () => {
@@ -239,7 +248,7 @@ describe("HeightStick", () => {
       expect(onLeave).not.toHaveBeenCalled();
     });
 
-    // The 3D room can go to the plan under the hand, and the card stays with what it held.
+    // The 3D room can go away under the hand, and the card stays with what it held.
     it("is dropped when the stick goes away under the hand, its saved steps left as they are", () => {
       onCancel.mockReturnValue(false);
       const { unmount } = render(<Harness />);

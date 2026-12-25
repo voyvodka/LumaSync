@@ -105,6 +105,15 @@ describe("buildZoneBoxes", () => {
     expect([reach.visible, ceiling.visible]).toEqual([false, false]);
   });
 
+  // From above both heights fell on one spot, and the sofa hid half the edge.
+  it("is drawn over the furniture from straight above, with no heights and no ceiling", () => {
+    const boxes = buildZoneBoxes([zone("a")], dims, { above: true });
+    boxes.mark({ active: "a", held: null, others: [] });
+    const { fill, edges, foot } = parts(boxes, 0);
+    expect([fill, edges, foot].map((part) => (part.material as MeshBasicMaterial).depthTest)).toEqual([false, false, false]);
+    expect(["zone-reach", "zone-ceiling"].map((name) => boxes.group.getObjectByName(name)!.visible)).toEqual([false, false]);
+  });
+
   it("carries the held zone's lights with it, where each sits in the cube", () => {
     const light = { zoneId: "a", rel: { x: 0.5, y: 0.5, z: -1 }, half: [0.1, 0.1, 0.1] as const, standAt: ({ x, y, z }: ScenePoint) => ({ x, y: y + 0.05, z }) };
     const boxes = buildZoneBoxes([zone("a"), zone("b")], dims, { lights: [light, { ...light, zoneId: "b" }] });

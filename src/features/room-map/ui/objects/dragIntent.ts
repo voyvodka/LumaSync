@@ -7,11 +7,6 @@ export function pastSlop(startX: number, startY: number, x: number, y: number): 
   return !isClick(startX, startY, x, y);
 }
 
-/** Marks what is being carried, for the lift the plan's stylesheet draws on `[data-dragging]`. */
-export function markDragging(element: Element | null | undefined, on: boolean) {
-  element?.toggleAttribute("data-dragging", on);
-}
-
 /**
  * Esc while `active()` says a drag is under way calls `cancel`, which puts the piece back. Caught on
  * the window before the editor's own Esc, which would otherwise also drop the selection.

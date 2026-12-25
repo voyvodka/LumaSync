@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LightingModeConfig } from "@/shared/contracts/mode";
 import type { ScenePlay } from "@/shared/contracts/lightingRuntime";
 import type { StoredScene } from "@/shared/contracts/scenes";
+import { __resetPreferencesForTests, __setPreferenceForTests } from "@/features/persistence/preferences";
 import { renderWithShellStores } from "@/test/shellProviders";
 
 import { __resetScenesForTests, getSceneEdit, setSceneEdit } from "../../state/scenesStore";
@@ -45,9 +46,30 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   __resetScenesForTests();
+  __resetPreferencesForTests();
 });
 
 describe("CompactScenes", () => {
+  // The saved response stays the user's while an app's scene runs at its own.
+  it("marks the scene an app plays by the response that runs", () => {
+    const film = (id: string, response: "subtle" | "intense"): StoredScene => ({
+      id,
+      kind: "ambilight",
+      name: `Scene ${id}`,
+      ambilight: { brightness: 1, saturation: 1, lightingSmoothingPreset: response },
+    });
+    __resetScenesForTests([film("mine", "subtle"), film("game", "intense")]);
+    __setPreferenceForTests("lightingIntensityPreset", "subtle");
+    const mode: LightingModeConfig = { kind: "ambilight", level: 1, ambilight: { brightness: 1, saturation: 1, lightingSmoothingPreset: "intense" } };
+    const { setLighting } = renderWithShellStores(<CompactScenes mode={mode} disabled={false} onApply={() => {}} />, {
+      lighting: { lightingMode: mode, forApp: true },
+    });
+    const active = () => screen.getByRole("radio", { checked: true }).textContent;
+    expect(active()).toBe("Scene game");
+    setLighting({ forApp: false });
+    expect(active()).toBe("Scene mine");
+  });
+
   it("shows six in two rows with no way to more, and plays one with its level", async () => {
     const { onApply } = show(["1", "2", "3", "4", "5", "6"].map((id) => scene(id, Number(id))));
     expect(chips()).toHaveLength(6);
@@ -152,7 +174,7 @@ describe("CompactScenes", () => {
 
   it("leads back to an edit left open, without touching it", async () => {
     const { navigationActions } = show([scene("1")]);
-    const edit = { sceneId: "1", name: "Half typed", before: { mode: RED, smoothing: "moderate" as const } };
+    const edit = { sceneId: "1", name: "Half typed", before: { mode: RED, smoothing: "moderate" as const, forApp: false } };
     act(() => setSceneEdit(edit));
     expect(screen.getByText("lights:scenes.editingQuoted(Scene 1)")).toBeInTheDocument();
     expect(screen.queryByRole("radio")).toBeNull();

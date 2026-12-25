@@ -133,12 +133,16 @@ export type BootHueRetryState = (typeof BOOT_HUE_RETRY_STATE)[keyof typeof BOOT_
 /**
  * The payload beside it is a scene's: the brightness in it is nobody's choice, so the user's stays as
  * it is. A level is this run's alone: a dim while it plays moves it and not the user's brightness, and
- * the next mode or scene ends it. Off does not: that mode turned on again by its kind alone is the scene at
- * its level. Rust handoff: `ScenePlay` in `tuning.rs`.
+ * the next mode or scene ends it. Off and an unplugged strip do not: that mode turned on again by its kind
+ * alone is the scene at its level. Rust handoff: `ScenePlay` in `tuning.rs`.
  */
 export interface ScenePlay {
   /** What the scene plays at, `[0, 1]`; `null` plays it at the user's brightness. */
   level: number | null;
+  /** `true` changes the look that runs and picks no light: a step of an edit, or the running kind alone to
+   *  start one that died again, which keeps its level. An app's light goes on with it, for that run alone and
+   *  unsaved, and no listed app is quiet for it. Absent, a scene was picked. */
+  adjusts?: boolean;
 }
 
 export interface ApplyOutputsRequest {
@@ -163,6 +167,9 @@ export interface LightingRuntimeSnapshot {
    *  is at it, except a scene with a level of its own (`mode.level`). */
   brightness: number;
   active: boolean;
+  /** What runs is the light of an app (`appLight.ts`). Brightness, look and response changed under it are
+   *  that run's alone; a mode or a scene chosen by hand ends it. */
+  forApp: boolean;
   /** The outputs being driven, plus a Hue stream whose stop did not confirm. */
   activeTargets: HueRuntimeTarget[];
   /** The selection for this session; a left-out target drops from it, not from what is saved. */

@@ -53,7 +53,7 @@ describe("where a light stands, against the cases the Rust side is held to", () 
       );
     }
 
-    // On purpose not the same: the stream leaves such a light to the bridge, the plan draws it in the middle.
+    // On purpose not the same: the stream leaves such a light to the bridge, the room draws it in the middle.
     for (const channel of addressed.filter((c) => !placed.includes(c))) {
       expect(resolveHueChannelWorld(channel, zones)).toEqual({ x: 0, y: 0 });
     }

@@ -6,6 +6,7 @@ import { findDecorLight, moveDecorLight, removeDecorLight, updateDecorLight } fr
 import { moveHueChannelToWorld, nudgeHueChannel, resolveHueChannelWorld } from "./hueChannelPosition";
 import { seatMovedLight } from "./lightSeat";
 import { findScopedHueChannel, updateScopedHueChannel } from "./hueChannelScope";
+import { lightStopped, pieceStopped, pointStopped, stripStopped } from "./innerStop";
 import { furnitureObjectId, pictureObjectId, usbStripObjectId, type RoomObjectKind, type RoomObjectRef } from "./objectId";
 import { keepStripInside, roomBoxOf, slidInside } from "./pieceGeometry";
 import type { InspectorTarget } from "./resolveInspectorTarget";
@@ -90,9 +91,11 @@ export const ROOM_OBJECT_KINDS = {
     duplicate: null,
     moveTo: (config, _ref, x, y) => (config.tvAnchor ? tvEdited(config, { x, y }) : null),
     // The strips as the key found them: stepped out and back, the screen puts its backlight back too.
-    nudge: (cfg, _ref, direction, _ctx?: RoomObjectContext, base = cfg) => {
+    nudge: (cfg, _ref, direction, _ctx?: RoomObjectContext, base = cfg): Patch => {
       const { dx, dy } = worldStep(direction);
-      return cfg.tvAnchor ? tvEdited({ ...cfg, usbStrips: base.usbStrips }, { x: cfg.tvAnchor.x + dx, y: cfg.tvAnchor.y + dy }) : {};
+      const tv = cfg.tvAnchor;
+      if (!tv) return {};
+      return tvEdited({ ...cfg, usbStrips: base.usbStrips }, { x: tv.x + dx, y: tv.y + dy });
     },
     rotateBy: null,
     rename: null,
@@ -117,19 +120,19 @@ export const ROOM_OBJECT_KINDS = {
       return { patch: { furniture: [...config.furniture, dup] }, objectId: furnitureObjectId(dup.id) };
     },
     moveTo: (config, ref, x, y) => ({
-      furniture: config.furniture.map((f) => (f.id === ref.furnitureId ? slidInside({ ...f, x, y }, roomBoxOf(config)) : f)),
+      furniture: config.furniture.map((f) => (f.id === ref.furnitureId ? pieceStopped(f, slidInside({ ...f, x, y }, roomBoxOf(config)), config) : f)),
     }),
     nudge: (cfg, ref, direction) => {
       const { dx, dy } = worldStep(direction);
       return {
         furniture: cfg.furniture.map((f) =>
-          f.id === ref.furnitureId ? slidInside({ ...f, x: f.x + dx, y: f.y + dy }, roomBoxOf(cfg)) : f,
+          f.id === ref.furnitureId ? pieceStopped(f, slidInside({ ...f, x: f.x + dx, y: f.y + dy }, roomBoxOf(cfg)), cfg) : f,
         ),
       };
     },
     rotateBy: (config, ref, degrees) => ({
       furniture: config.furniture.map((f) =>
-        f.id === ref.furnitureId ? slidInside({ ...f, rotation: ((f.rotation ?? 0) + degrees) % 360 }, roomBoxOf(config)) : f,
+        f.id === ref.furnitureId ? pieceStopped(f, slidInside({ ...f, rotation: ((f.rotation ?? 0) + degrees) % 360 }, roomBoxOf(config)), config) : f,
       ),
     }),
     rename: (config, ref, label) => ({
@@ -174,13 +177,13 @@ export const ROOM_OBJECT_KINDS = {
     moveTo: (config, ref, x, y) => ({
       usbStrips: config.usbStrips.map((s) => {
         if (s.stripId !== ref.stripId) return s;
-        return resolveStripWrap(s) ? woundAt(config, s, { x, y }) : keepStripInside(translateStrip(s, x - s.startX, y - s.startY), roomBoxOf(config));
+        return resolveStripWrap(s) ? woundAt(config, s, { x, y }) : stripStopped(s, keepStripInside(translateStrip(s, x - s.startX, y - s.startY), roomBoxOf(config)), config);
       }),
     }),
     nudge: (cfg, ref, direction) => {
       const { dx, dy } = worldStep(direction);
       return {
-        usbStrips: cfg.usbStrips.map((s) => (s.stripId === ref.stripId ? stepStrip(cfg, s, dx, dy) : s)),
+        usbStrips: cfg.usbStrips.map((s) => (s.stripId === ref.stripId ? stripStopped(s, stepStrip(cfg, s, dx, dy), cfg) : s)),
       };
     },
     rotateBy: null,
@@ -203,16 +206,18 @@ export const ROOM_OBJECT_KINDS = {
     remove: null,
     duplicate: null,
     moveTo: (config, ref, x, y, { hueAreaId }) => ({
-      hueChannels: updateScopedHueChannel(config.hueChannels, hueAreaId, ref.channelIndex, (ch) =>
-        seatMovedLight(ch, moveHueChannelToWorld(ch, config.zones, x, y), config),
-      ),
+      hueChannels: updateScopedHueChannel(config.hueChannels, hueAreaId, ref.channelIndex, (ch) => {
+        const at = lightStopped(ch, { x, y }, config);
+        return seatMovedLight(ch, moveHueChannelToWorld(ch, config.zones, at.x, at.y), config);
+      }),
     }),
     // Hue ignores Shift: its space is [-1, 1], where a metre-sized step would leave the room.
     // Seated from the height the key found it at: held across a desk, a light hung lower came down to the floor.
     nudge: (cfg, ref, { x, y }, { hueAreaId }, base = cfg) => ({
       hueChannels: updateScopedHueChannel(base.hueChannels, hueAreaId, ref.channelIndex, (was) => {
         const now = findScopedHueChannel(cfg.hueChannels, hueAreaId, ref.channelIndex) ?? was;
-        const at = resolveHueChannelWorld(nudgeHueChannel(now, cfg.zones, x * HUE_NUDGE_STEP, -y * HUE_NUDGE_STEP), cfg.zones);
+        const to = resolveHueChannelWorld(nudgeHueChannel(now, cfg.zones, x * HUE_NUDGE_STEP, -y * HUE_NUDGE_STEP), cfg.zones);
+        const at = lightStopped(now, to, cfg);
         return seatMovedLight(was, moveHueChannelToWorld(was, cfg.zones, at.x, at.y), cfg);
       }),
     }),
@@ -235,11 +240,17 @@ export const ROOM_OBJECT_KINDS = {
     },
     remove: (config, ref) => removeDecorLight(config, ref.structureId) ?? {},
     duplicate: null,
-    moveTo: (config, ref, x, y) => moveDecorLight(config, ref.structureId, x, y),
+    moveTo: (config, ref, x, y) => {
+      const light = findDecorLight(config, ref.structureId);
+      const at = light && pointStopped(light, { x, y }, config);
+      return at && moveDecorLight(config, ref.structureId, at.x, at.y);
+    },
     nudge: (cfg, ref, direction) => {
       const light = findDecorLight(cfg, ref.structureId);
       const { dx, dy } = worldStep(direction);
-      return (light && moveDecorLight(cfg, ref.structureId, light.x + dx, light.y + dy)) ?? {};
+      if (!light) return {};
+      const at = pointStopped(light, { x: light.x + dx, y: light.y + dy }, cfg);
+      return moveDecorLight(cfg, ref.structureId, at.x, at.y) ?? {};
     },
     rotateBy: null,
     rename: (config, ref, label) => updateDecorLight(config, ref.structureId, { label }) ?? {},

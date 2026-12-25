@@ -29,6 +29,7 @@ pub struct TrayTexts {
     pub close_overlays: String,
     pub quit: String,
     pub tooltip: String,
+    pub tooltip_for_app: String,
     pub tooltip_off: String,
     pub tooltip_picture: String,
     /// The line that says what is wrong, and where a press on it leads.

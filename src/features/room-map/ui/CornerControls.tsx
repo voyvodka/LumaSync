@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { type CSSProperties, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { cx } from "@/shared/lib/cx";
@@ -6,6 +6,7 @@ import { IconButton } from "@/shared/ui/IconButton/IconButton";
 import { Segmented } from "@/shared/ui/Segmented/Segmented";
 import { IconRedo, IconUndo } from "@/shared/ui/icons";
 
+import { EDIT_STAGES, type EditStage } from "../model/editStage";
 import type { RoomAwareStatus } from "../model/roomAware";
 import styles from "./CornerControls.module.css";
 import { IS_MAC } from "./keyCaps";
@@ -13,34 +14,23 @@ import { RoomAwareIndicator } from "./RoomAwareIndicator";
 import { RoomDaylight } from "./RoomDaylight";
 import { ShortcutsHelp } from "./ShortcutsHelp";
 import { RoomLights } from "./view/RoomLights";
-import { ZoomControl } from "./ZoomControl";
 
-export interface CornerEditControls {
+export interface CornerHistoryControls {
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
   onRedo: () => void;
-  zoom: number;
-  canvasSize: { w: number; h: number };
-  panOffset: { x: number; y: number };
-  /** The middle of what the chrome leaves free, which a zoom step keeps still. */
-  anchor: { x: number; y: number };
-  onZoomChange: (zoom: number) => void;
-  onPanChange: (pan: { x: number; y: number }) => void;
-  onFitToView: () => void;
 }
 
-/** The editor's history alone, for the 3D stage, where the plan's zoom means nothing. */
-export type CornerHistoryControls = Pick<CornerEditControls, "canUndo" | "canRedo" | "onUndo" | "onRedo">;
-
-export const EDIT_STAGES = { ROOM: "room", PLAN: "plan" } as const;
-export type EditStage = (typeof EDIT_STAGES)[keyof typeof EDIT_STAGES];
-
-/** What the editor draws the room as: the 3D room or the plan. */
+/** What the editor draws the room as: the 3D room, the same from straight above, or a flat picture. */
 export interface CornerStageControls {
   value: EditStage;
-  onChange: (stage: EditStage) => void;
+  /** Whether the flat picture is one of the ways. */
+  flat: boolean;
+  /** `pressed` by a pointer rather than chosen by a key. */
+  onChange: (stage: EditStage, pressed: boolean) => void;
 }
+const STAGE_ORDER: readonly EditStage[] = [EDIT_STAGES.ROOM, EDIT_STAGES.ABOVE, EDIT_STAGES.FLAT];
 
 /** The 3D view's camera: closer, further, and back to the whole room. */
 export interface CornerViewControls {
@@ -48,15 +38,15 @@ export interface CornerViewControls {
   onZoomOut: () => void;
   onReset: () => void;
   carries?: boolean;
+  /** How Edit has it drawn: looked down on, it moves and zooms, and never turns. */
+  from?: EditStage;
 }
 
 /** The top-right corner over either face: in Edit, the stage, then history, zoom and the keys in
  *  one capsule; in View, the camera's; the room-aware pill at the end in both, so it stays put
- *  across a switch. Editing in 3D puts the camera in the zoom's slot, which keeps one width, so the
- *  stage switch and undo stay under the pointer when the stage changes. */
+ *  across a switch. */
 export function CornerControls({
   roomAware,
-  edit,
   history,
   view,
   stage,
@@ -64,7 +54,6 @@ export function CornerControls({
   daylight = false,
 }: {
   roomAware: RoomAwareStatus | null;
-  edit?: CornerEditControls;
   history?: CornerHistoryControls;
   view?: CornerViewControls;
   stage?: CornerStageControls;
@@ -73,88 +62,83 @@ export function CornerControls({
   daylight?: boolean;
 }) {
   const { t } = useTranslation();
+  const pressed = useRef(false);
   const mod = IS_MAC ? "⌘" : "Ctrl+";
   const shift = IS_MAC ? "⇧" : "Shift+";
-  if (!edit && !history && !view && !stage && !lights && !daylight && !roomAware) return null;
-  const steps = edit ?? history;
+  if (!history && !view && !stage && !lights && !daylight && !roomAware) return null;
   return (
     <div className={styles.corner} data-room-corner="">
       {daylight && <RoomDaylight buttonClassName={cx(styles.capsule, styles.button, styles.solo)} />}
       {stage && (
-        <div className={cx(styles.capsule, styles.stages)} style={{ "--i": stage.value === EDIT_STAGES.ROOM ? 0 : 1 } as CSSProperties}>
+        <div className={cx(styles.capsule, styles.stages)} style={{ "--i": STAGE_ORDER.indexOf(stage.value) } as CSSProperties}
+          onPointerDownCapture={() => {
+            pressed.current = true;
+          }}
+          onKeyDownCapture={() => {
+            pressed.current = false;
+          }}
+        >
           <span className={styles.stageMark} aria-hidden="true" />
           <Segmented
             className={styles.stageGroup}
             itemClassName={cx(styles.button, styles.stage)}
             ariaLabel={t("roomMap:stage.label")}
             value={stage.value}
-            onChange={stage.onChange}
+            onChange={(next) => stage.onChange(next, pressed.current)}
             options={[
               { value: EDIT_STAGES.ROOM, label: t("roomMap:stage.room"), testId: "room-edit-stage-room" },
-              { value: EDIT_STAGES.PLAN, label: t("roomMap:stage.plan"), testId: "room-edit-stage-plan" },
+              { value: EDIT_STAGES.ABOVE, label: t("roomMap:stage.above"), title: t("roomMap:stage.aboveHint"), testId: "room-edit-stage-above" },
+              ...(stage.flat ? [{ value: EDIT_STAGES.FLAT, label: t("roomMap:stage.flat"), title: t("roomMap:stage.flatHint"), testId: "room-edit-stage-flat" }] : []),
             ]}
           />
         </div>
       )}
       {lights && <RoomLights buttonClassName={cx(styles.capsule, styles.button, styles.solo)} />}
-      {view && !steps && (
+      {view && !history && (
         <div className={styles.capsule}>
           <CameraButtons view={view} />
         </div>
       )}
-      {steps && (
+      {history && (
         <div className={styles.capsule}>
           <IconButton
             className={styles.button}
-            aria-disabled={!steps.canUndo}
-            onClick={steps.canUndo ? steps.onUndo : undefined}
+            aria-disabled={!history.canUndo}
+            onClick={history.canUndo ? history.onUndo : undefined}
             label={t("roomMap:toolbar.undo")}
             title={`${t("roomMap:toolbar.undo")} (${mod}Z)`}
             icon={<IconUndo />}
           />
           <IconButton
             className={styles.button}
-            aria-disabled={!steps.canRedo}
-            onClick={steps.canRedo ? steps.onRedo : undefined}
+            aria-disabled={!history.canRedo}
+            onClick={history.canRedo ? history.onRedo : undefined}
             label={t("roomMap:toolbar.redo")}
             title={`${t("roomMap:toolbar.redo")} (${mod}${shift}Z)`}
             icon={<IconRedo />}
           />
           <span className={styles.rule} aria-hidden="true" />
-          {(edit || view) && (
+          {view && (
             <>
-              <div className={styles.slot} data-slot="">
-                {edit ? (
-                  <ZoomControl
-                    className={styles.group}
-                    buttonClassName={styles.button}
-                    zoom={edit.zoom}
-                    canvasSize={edit.canvasSize}
-                    panOffset={edit.panOffset}
-                    anchor={edit.anchor}
-                    onZoomChange={edit.onZoomChange}
-                    onPanChange={edit.onPanChange}
-                    onFitToView={edit.onFitToView}
-                    isMac={IS_MAC}
-                  />
-                ) : (
-                  view && (
-                    <div className={styles.group}>
-                      <CameraButtons view={view} />
-                    </div>
-                  )
-                )}
+              <div className={styles.group}>
+                <CameraButtons view={view} />
               </div>
               <span className={styles.rule} aria-hidden="true" />
             </>
           )}
-          <ShortcutsHelp buttonClassName={styles.button} room={!edit} />
+          <ShortcutsHelp buttonClassName={styles.button} from={view?.from} />
         </div>
       )}
       {roomAware && <RoomAwareIndicator variant="popover" status={roomAware} />}
     </div>
   );
 }
+
+const CAMERA_HINT = {
+  room: "roomMap:view.cameraCarryHint",
+  above: "roomMap:view.cameraAboveHint",
+  flat: "roomMap:view.cameraFlatHint",
+} as const satisfies Record<EditStage, string>;
 
 function CameraButtons({ view }: { view: CornerViewControls }) {
   const { t } = useTranslation();
@@ -166,7 +150,7 @@ function CameraButtons({ view }: { view: CornerViewControls }) {
       <IconButton
         className={styles.button}
         label={t("roomMap:view.resetCamera")}
-        title={t(view.carries ? "roomMap:view.cameraCarryHint" : "roomMap:view.cameraHint")}
+        title={t(view.carries ? CAMERA_HINT[view.from ?? EDIT_STAGES.ROOM] : "roomMap:view.cameraHint")}
         icon={<IconResetView />}
         onClick={view.onReset}
         data-testid="view-reset-camera"

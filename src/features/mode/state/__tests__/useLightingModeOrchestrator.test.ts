@@ -93,6 +93,7 @@ function snapshot(overrides: Partial<LightingRuntimeSnapshot> = {}): LightingRun
     usbHeldOutReason: null,
     bootHueRetry: null,
     lastOutcome: null,
+    forApp: false,
     endedTestRun: 0,
     ...overrides,
   };
@@ -229,6 +230,23 @@ describe("useLightingModeOrchestrator", () => {
       expect(view.result.current.lightingMode.kind).toBe("ambilight");
       // One brightness for every mode: the effect comes back at the one Ambilight runs at.
       expect(view.result.current.lightingMode.effect).toEqual({ ...breathe, brightness: 1 });
+    });
+
+    // Solid's tile names the colour a press brings, and that is never the app's.
+    it("forgets an app's colour with the app", async () => {
+      const mine = { r: 9, g: 8, b: 7, brightness: 0.5 };
+      const { view } = mount();
+      await settle(view);
+      publish(running({ kind: "solid", solid: mine }));
+      publish(running({ kind: "ambilight", ambilight: { brightness: 0.5 } }));
+
+      publish(running({ kind: "solid", solid: { r: 250, g: 0, b: 0, brightness: 0.5 } }, { forApp: true }));
+      expect(view.result.current.forApp).toBe(true);
+      expect(view.result.current.lightingMode.solid?.r).toBe(250);
+
+      publish(running({ kind: "ambilight", ambilight: { brightness: 0.5 } }));
+      expect(view.result.current.forApp).toBe(false);
+      expect(view.result.current.lightingMode.solid).toEqual(mine);
     });
   });
 

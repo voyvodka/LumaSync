@@ -6,9 +6,10 @@
     position: absolute;
     inset: 0;
     opacity: 0;
-    transition: opacity var(--lm-dur-slow) var(--lm-ease-out);
   }
-  .host[data-ready] > canvas { opacity: 1; }
+  /* `data-coming`: the other look, out of sight at once until it has drawn, then fading in over the one on show. */
+  .host > canvas:not([data-coming]) { transition: opacity var(--lm-dur-slow) var(--lm-ease-out); }
+  .host[data-ready] > canvas:not([data-coming]) { opacity: 1; }
 
-  :global(:root[data-reduced-motion]) .host > canvas { transition: none; }
+  :global(:root[data-reduced-motion]) .host > canvas:not([data-coming]) { transition: none; }
 }

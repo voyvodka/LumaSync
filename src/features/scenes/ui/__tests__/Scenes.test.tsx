@@ -2,12 +2,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { useRunningLightingMode } from "@/features/mode/state/lightingControl";
 import { __resetPreferencesForTests, __setPreferenceForTests, getPreference } from "@/features/persistence/preferences";
 import { normalizeEffectPayload, type LightingModeConfig } from "@/shared/contracts/mode";
 import type { ScenePlay } from "@/shared/contracts/lightingRuntime";
 import type { StoredScene } from "@/shared/contracts/scenes";
 import type { ShellState } from "@/shared/contracts/shell";
 
+import { renderWithShellStores } from "@/test/shellProviders";
 import { suggestedScene, toModeConfig } from "../../model/sceneLibrary";
 import { __resetScenesForTests, editScenes, getScenes } from "../../state/scenesStore";
 import { Scenes } from "../Scenes";
@@ -533,6 +535,64 @@ describe("making and editing a scene", () => {
     expect(onApply).not.toHaveBeenCalled();
     // "+" cannot take focus with the lights off: the library button does.
     await focused(() => screen.getByTestId("scene-library-open"));
+  });
+
+  describe("under the light of an app", () => {
+    const film: LightingModeConfig = {
+      kind: "ambilight",
+      ambilight: { brightness: 0.35, saturation: 1.4, lightingSmoothingPreset: "intense" },
+    };
+    const movie: StoredScene = { id: "m", kind: "ambilight", name: "Movie", ambilight: { brightness: 0.8, lightingSmoothingPreset: "subtle" } };
+
+    function underAnApp(initial: LightingModeConfig, forApp = true) {
+      const steps: [LightingModeConfig, ScenePlay | undefined][] = [];
+      // The mode and whose it is come from one snapshot, as on the page.
+      const Lights = () => <Scenes mode={useRunningLightingMode()!} disabled={false} onApply={(next, scene) => steps.push([next, scene])} />;
+      const { setLighting } = renderWithShellStores(<Lights />, { lighting: { forApp, lightingMode: initial } });
+      const runs = (mode: LightingModeConfig, whose = true) => setLighting({ forApp: whose, lightingMode: mode });
+      return { steps, runs };
+    }
+
+    // Each was sent as a scene that is picked: the app's light ended, and its look was saved as the user's.
+    it("opens, resets and cancels an edit as steps of it, with the response beside them and no setting saved", async () => {
+      seed([movie]);
+      const { steps, runs } = underAnApp(film);
+      await editFromLibrary("m");
+      expect(steps).toEqual([[toModeConfig(movie), { level: 0.8, adjusts: true }]]);
+      runs({ kind: "ambilight", level: 0.4, ambilight: { ...movie.ambilight!, brightness: 0.4 } });
+
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "lights:scenes.resetSaved" })));
+      expect(steps[1]).toEqual(steps[0]);
+      await act(async () => fireEvent.click(screen.getByTestId("scene-edit-cancel")));
+      expect(steps[2]).toEqual([film, { level: null, adjusts: true }]);
+      expect(getPreference("lightingIntensityPreset")).toBe("moderate");
+      expect(disk.state.lightingIntensityPreset).toBeUndefined();
+    });
+
+    it("picks a scene that is pressed, as over any light", async () => {
+      seed([mine("a", "Blue")]);
+      const { steps } = underAnApp(film);
+      await act(async () => fireEvent.click(screen.getByRole("radio", { name: "Blue" })));
+      expect(steps).toEqual([[blue(1), { level: 1 }]]);
+    });
+
+    // Put aside on another page, the edit holds no app's light back. Save would write that light into the scene.
+    it.each([
+      ["came over the one that was edited", false],
+      ["went while its scene was edited", true],
+    ])("closes the edit where an app's light %s", async (_, forApp) => {
+      seed([mine("a", "Blue")]);
+      const { runs, steps } = underAnApp(blue(1), forApp);
+      await editFromLibrary("a");
+      expect(bar()).toBeInTheDocument();
+      // A lock puts the light out for a while, and it comes back.
+      runs(OFF, false);
+      expect(bar()).toBeInTheDocument();
+      runs(film, !forApp);
+      expect(bar()).not.toBeInTheDocument();
+      expect(getScenes()).toEqual([mine("a", "Blue")]);
+      expect(steps).toEqual([]);
+    });
   });
 
   it("opens no edit while the scenes are locked", async () => {

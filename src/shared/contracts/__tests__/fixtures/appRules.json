@@ -76,6 +76,7 @@
       "reads": { "listed": [], "fullScreen": null }
     }
   ],
+  "appLights": { "revision": 7, "on": "1", "refused": { "row": "fullScreen", "why": "a LightingOutcome" } },
   "openApps": {
     "supported": true,
     "apps": [

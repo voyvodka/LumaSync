@@ -18,6 +18,7 @@ vi.mock("react-i18next", () => ({
 
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {
+    onSaved: () => () => {},
     load: vi.fn().mockResolvedValue({}),
     save: vi.fn().mockResolvedValue(undefined),
   },
@@ -67,6 +68,7 @@ function Harness() {
     recheckBridge: hook.recheckBridge,
     pair: hook.pair,
     refreshAreas: hook.refreshAreas,
+    takeAreaAnswer: hook.takeAreaAnswer,
     selectArea: hook.selectArea,
     revalidateArea: hook.revalidateArea,
     refreshRuntimeStatus: async () => {},

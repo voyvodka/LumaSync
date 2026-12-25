@@ -8,6 +8,7 @@
  * Rust handoff: `src-tauri/src/app_light/`.
  */
 
+import type { LightingOutcome } from "./lightingRuntime";
 import type { LightingModeKind } from "./mode";
 
 export const APP_LIGHT_COMMANDS = {
@@ -16,7 +17,18 @@ export const APP_LIGHT_COMMANDS = {
    * ends. Rust lets go by itself when the page goes or its window is put away.
    */
   HOLD_APP_LIGHTS: "hold_app_lights",
+  /** The apps with a window open now. Tens of milliseconds, off the main thread; nothing of it is kept. */
+  LIST_OPEN_APPS: "list_open_apps",
+  GET_APP_LIGHTS: "get_app_lights",
 } as const;
+
+export const APP_LIGHT_EVENTS = {
+  /** The payload is an {@link AppLightsSnapshot}. Sent to the main window when it changes. */
+  CHANGED: "app-light://changed",
+} as const;
+
+/** {@link AppLightsSnapshot} names the row for other full-screen apps by this; no entry has it for an id. */
+export const FULL_SCREEN_ROW = "fullScreen";
 
 /**
  * What an app is known by: the first of these that Windows can tell. `appId` is the id of its window,
@@ -43,6 +55,29 @@ export type StoredAppRule = {
   /** The app's own name as the list showed it, for the window alone: Rust does not read it. */
   name: string;
 } & AppLight;
+
+/** `status.details` of {@link RefusedAppLight.why} where the user has every output switched off. Nothing is
+ *  missing then, and a choice by hand has no word for it. From `NoOutput` in `outputs/app_light.rs`. */
+export const APP_LIGHT_NO_OUTPUT_ON = "NO_OUTPUT_ON";
+
+/** What the list says beside its rows. A row is the id of an entry, or {@link FULL_SCREEN_ROW}. */
+export interface AppLightsSnapshot {
+  /** Strictly increasing; a listener drops anything older than what it holds. */
+  revision: number;
+  /** The row whose light is on. */
+  on: string | null;
+  refused: RefusedAppLight | null;
+}
+
+/**
+ * The light that was asked for last and did not start. It holds until another light starts or the list
+ * changes, so it can still be read once the app is closed. What ran before goes on.
+ */
+export interface RefusedAppLight {
+  row: string;
+  /** In the words of a choice by hand, though none was made: `requestId` answers nothing. */
+  why: LightingOutcome;
+}
 
 /** An app with a window open now, for the list a new entry is picked from. */
 export interface OpenApp {

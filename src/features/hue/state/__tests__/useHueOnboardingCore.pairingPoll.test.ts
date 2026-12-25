@@ -20,6 +20,7 @@ const listAreasMock = vi.fn<typeof hueOnboardingApiModule.listHueEntertainmentAr
 
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {
+    onSaved: () => () => {},
     load: () => shellLoadMock(),
     save: (...args: Parameters<typeof shellSaveMock>) => shellSaveMock(...args),
   },

@@ -67,7 +67,7 @@ export function handleTargets(width: number, height: number, turns: boolean): Re
 }
 
 interface SelectionFrameProps {
-  /** The piece's box on the plan, in object-layer pixels, before its rotation. */
+  /** The piece's box on the plan, in the layer's pixels, before its rotation. */
   left: number;
   top: number;
   width: number;
@@ -76,7 +76,9 @@ interface SelectionFrameProps {
   /** What the frame names, upright whatever the piece's rotation. */
   label?: string;
   editable: boolean;
-  /** The plan's zoom: the handles keep their size on screen. */
+  /** Said by its colour; without it, one that is not `editable` reads as locked. */
+  locked?: boolean;
+  /** The layer's own scale: the handles keep their size on screen. */
   zoom: number;
   onResizeStart: (handle: FrameHandle) => void;
   /** The pointer's travel since the press, in screen pixels. */
@@ -91,7 +93,7 @@ interface SelectionFrameProps {
 }
 
 /**
- * The selected piece's frame, drawn in the plan's top layer so a rug under a sofa keeps its handles:
+ * The selected piece's frame, drawn in a layer over the room so a rug under a sofa keeps its handles:
  * handles that grow it from a side or a corner, and for a piece that turns a knob at its front that
  * does so in 15° steps (⇧ for any angle) and says which way it faces.
  */
@@ -103,6 +105,7 @@ export function SelectionFrame({
   rotation,
   label,
   editable,
+  locked = !editable,
   zoom,
   onResizeStart,
   onResizeMove,
@@ -115,7 +118,7 @@ export function SelectionFrame({
   const { t } = useTranslation();
   const layer = useSelectionLayer();
   const frameRef = useRef<HTMLDivElement | null>(null);
-  const press = useRef<{ kind: "resize" | "rotate"; handle?: FrameHandle; x: number; y: number; moved: boolean } | null>(null);
+  const press = useRef<{ kind: "resize" | "rotate"; handle?: FrameHandle; x: number; y: number; middle: { x: number; y: number }; moved: boolean } | null>(null);
   // The handles a resize began with stay until it ends: one that made the piece thin took its own away.
   const [held, setHeld] = useState<readonly FrameHandle[] | null>(null);
   const cancelRef = useRef(onCancel);
@@ -136,7 +139,10 @@ export function SelectionFrame({
     if (event.button !== 0) return;
     event.stopPropagation();
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    press.current = { kind, handle, x: event.clientX, y: event.clientY, moved: false };
+    // Its middle as it was taken: turned beside a wall it slides off it, and the angle would change with that.
+    const rect = frameRef.current?.getBoundingClientRect();
+    const middle = rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : { x: event.clientX, y: event.clientY };
+    press.current = { kind, handle, x: event.clientX, y: event.clientY, middle, moved: false };
     setHeld(handles);
     if (kind === "resize" && handle) onResizeStart(handle);
     else onRotateStart?.();
@@ -151,9 +157,7 @@ export function SelectionFrame({
       onResizeMove(p.handle, event.clientX - p.x, event.clientY - p.y, event.shiftKey);
       return;
     }
-    const rect = frameRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    onRotateMove?.(rotationToward(event.clientX - (rect.left + rect.width / 2), event.clientY - (rect.top + rect.height / 2), event.shiftKey));
+    onRotateMove?.(rotationToward(event.clientX - p.middle.x, event.clientY - p.middle.y, event.shiftKey));
   };
   const end = () => {
     const p = press.current;
@@ -174,7 +178,7 @@ export function SelectionFrame({
     <>
       <div
         ref={frameRef}
-        className={cx(styles.frame, !editable && styles.locked)}
+        className={cx(styles.frame, locked && styles.locked)}
         style={{
           left,
           top,
@@ -191,9 +195,8 @@ export function SelectionFrame({
             {onRotateMove ? (
               <>
                 <span className={styles.stem} aria-hidden="true" />
-                <button
-                  type="button"
-                  tabIndex={-1}
+                {/* No button, which keeps the focus after a press: the keys are the room's. */}
+                <span
                   aria-hidden="true"
                   className={styles.knob}
                   title={t("roomMap:frame.rotate")}
@@ -207,7 +210,7 @@ export function SelectionFrame({
                   <svg viewBox="0 0 12 12" aria-hidden="true">
                     <path d="M6 2.5 9 6.5H3Z" fill="currentColor" />
                   </svg>
-                </button>
+                </span>
               </>
             ) : null}
             {handles.map((handle) => (

@@ -17,6 +17,7 @@ const validateCredentialsMock = vi.fn<typeof hueOnboardingApiModule.validateHueC
 
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {
+    onSaved: () => () => {},
     load: () => shellLoadMock(),
     save: (...args: Parameters<typeof shellSaveMock>) => shellSaveMock(...args),
   },
@@ -305,6 +306,7 @@ describe("useHueOnboardingCore — an area listing that fails", () => {
     name: "Living room",
     roomName: null,
     channelCount: 2,
+    lightCount: 2,
     activeStreamer: false,
   };
 

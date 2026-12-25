@@ -7,9 +7,7 @@ the lights belongs to [`lighting-transaction.md`](lighting-transaction.md).
 Implementation in `src-tauri/src/app_light/`: `saved.rs` reads the list, `key.rs` is what an app is known
 by, `rule.rs` decides, `watch.rs` runs it, and `windows.rs`, `macos.rs` and `x11.rs` tell what is on the
 desktop. The shapes are in `src/shared/contracts/appLight.ts`. What it asks for is done in
-`commands/lighting_mode/outputs/app_light.rs`. **No window has the list yet**, so no light starts until
-something writes `appRules`; `open_apps` and `AppLights::refused`, why an entry's light did not start, wait
-there for a command.
+`commands/lighting_mode/outputs/app_light.rs`. The list is a page of Settings, in `src/features/app-light/`.
 
 ## Decisions
 
@@ -37,8 +35,18 @@ while the user is away, or during a test, a picture of the preview, LED Setup or
 what happened meanwhile is decided afterwards, after a return two seconds later (`SETTLES_IN`). The preview's
 switch alone holds nothing, since it changes no light and can stay on all day. LED Setup and the edit are
 held by the main window's page (`hold_preview`, `hold_app_lights`), which can go without a word: a page that
-loads anew and a window that is put away let go of both (`page_leaves`), or an edit left open in the tray
-would silence the rule for good.
+loads anew and a window that is put away let go of both (`page_leaves`). An edit is kept when its page is left,
+so it holds only while that page is in front of the user (`useHoldAppLights`): on another page, in compact or
+in the tray it would silence the rule for good, with nothing on the screen that says why.
+
+**An edit of a scene goes on in the app's light and picks none** (`ScenePlay.adjusts`). Opening it, every
+slider and mode set on its page, Reset and Cancel change the light that runs, for that run alone, and no app is
+quiet for them; a scene or a mode pressed with no edit open is a choice. Sent as choices, the first move of a
+slider ended the game's light and saved its look as the user's own. The Restart of a notice and a light's Try
+again are sent as such a step too: they name the kind that runs, to start a capture or a worker that died, and
+under an app's light that kind is the app's. An edit begun over one light is closed
+where it finds another on its page again, an app's come or gone meanwhile (`strayed` in `Scenes.tsx`): Save
+writes what runs.
 
 **A light that did not start is not asked for again and again.** What ran before runs on, and the next try
 is when the app comes to the front anew, after a return, after a hold, or after a change of the list. A
@@ -53,6 +61,42 @@ counts as another one, not even when its own light is gone.
 **An answer can be late, so it says when it was made** (`Turn`). The rule and the user are on different
 threads, and a start that was decided just before a choice by hand could take its turn at the lights after
 it. `hand_choice` counts before it tells the rule, and `Turn::is_overtaken` compares.
+
+## The page
+
+Settings, Apps: a row for each app with the light it has, "Add app" with the apps open now, and the row for
+other full-screen apps. It is a page of Settings since it is set up once and names are long; Lights keeps its
+room, and compact leads there through the full window.
+
+- **The window alone writes the list** (`appRulesStore.ts`, a read-modify-write like the scenes'), read with
+  the boot read, so the page opens on it. What this build cannot read stays in the file where it is, and an
+  entry that has a light without a name is shown by what it is known by, since Rust runs it.
+- **The open apps are asked for at each press** (`list_open_apps`), as the user opens the game and comes back.
+  Nothing of that list is kept. Asked once as the page first opens, it also says whether the system can do
+  this at all (`supported`); until then the button's place is empty.
+- **An app is added with Ambilight**, the one light everybody has, and the focus goes on to its light. The
+  list offers modes as they were last set and scenes; Solid and Effect are offered through their scenes only,
+  though an entry may have them.
+- **× asks nothing and "Undo" puts the same entry back** where it stood, also by Ctrl+Z, until the next
+  change of the list. The entry keeps its id. What it was quiet for is not kept: the next time that app comes
+  to the front it has its light.
+- **A row says what Rust says of it** (`AppLightsSnapshot`, `get_app_lights` and `app-light://changed`): that
+  its light is on, or why it did not start, by the reader of a refused choice (`choiceFailureReason`). Where
+  that names nothing, the row has its own words, since a choice's "what was running still runs" and "the
+  lights are off" are both guesses here. That the user has every output switched off is the page's own word too
+  (`APP_LIGHT_NO_OUTPUT_ON`): nothing is missing then, and a choice says nothing of it. A scene that is gone or a newer build's says so itself. The reason
+  stays after the app closed, which is when the user reads it. No system message is raised for it.
+- **What is stored and that nothing is sent is said on the page**, behind the ⓘ beside its name.
+
+**Lights, compact and the tray say what runs, and for whom.** `forApp` in the lighting snapshot is true while
+what the outputs show is an app's light, and false for what a lock or an unplug left of one. The response of
+an app's Ambilight is in its payload and not in the settings, so the response, the running scene and a scene
+made from the light read it there (`useRunningResponse`, `app_smoothing` in the tray). One line under the
+stage says that the light and a change of its look are for the open app only, but not while a scene is edited,
+since Save keeps that one, and the first line of the tray icon's tooltip says the same, which Rust writes from
+`forApp`; the name of the app stands on the page alone. What a press on another mode brings is still the user's own, so the tray's brackets and Lights' tiles
+never keep an app's colour. The scene an app plays is ticked, and pressed it is chosen, in the tray as in the
+window: it stays once the app has closed.
 
 ## How an app is known
 

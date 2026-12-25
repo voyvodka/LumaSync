@@ -249,7 +249,7 @@ const SCREEN_TILE = {
   monitor: { type: "table", model: { kind: "desk", screenX: 0 }, width: 1.2, depth: 0.7, screen: 0.7, turn: 0 },
 } as const satisfies Record<ScreenKind, { type: FurnitureType; model: FurnitureModel; width: number; depth: number; screen: number; turn: number }>;
 
-/** The screen from above on what it stands on, as the plan draws the two: alone, a panel three
+/** The screen from above on what it stands on, as the flat picture draws the two: alone, a panel three
  *  centimetres deep was a line on the card. */
 function ScreenTile({ kind, placed }: { kind: ScreenKind; placed: boolean }) {
   const { type, model, width, depth, screen, turn } = SCREEN_TILE[kind];

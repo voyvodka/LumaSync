@@ -22,6 +22,8 @@ const PLANK_WIDTH = 0.19;
 const PLANK_MIN = 0.9;
 const PLANK_SPREAD = 1.3;
 export const WALL_THICKNESS = 0.1;
+/** What lies on it asks for it by name, everything else standing on it. */
+export const FLOOR_NAME = "floor";
 export const SKIRTING_HEIGHT = 0.07;
 export const SKIRTING_PROUD = 0.014;
 

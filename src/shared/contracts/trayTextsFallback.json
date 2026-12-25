@@ -14,6 +14,7 @@
   "closeOverlays": "Close Stuck Windows",
   "quit": "Quit LumaSync",
   "tooltip": "LumaSync · {{mode}}, {{percent}}%",
+  "tooltipForApp": "LumaSync · {{mode}}, {{percent}}% · for the open app",
   "tooltipOff": "LumaSync · Lights off",
   "tooltipPicture": "LumaSync · Test picture",
   "tooltipTrouble": "LumaSync · {{what}}",

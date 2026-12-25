@@ -39,8 +39,9 @@ export interface StripHandles {
   shown(): boolean;
   /** Later ones are drawn over earlier ones. */
   show(marks: readonly HandleMark[]): void;
-  /** Draws them over what is on the canvas, sized and turned for the view. */
-  draw(renderer: WebGLRenderer, camera: Camera, pixelsPerMetre: number): void;
+  /** Draws them over what is on the canvas, sized and turned for the view; without `squares`, only what goes
+   *  with them, where they are drawn over the view instead. */
+  draw(renderer: WebGLRenderer, camera: Camera, pixelsPerMetre: number, squares: boolean): void;
   dispose(): void;
 }
 
@@ -81,8 +82,9 @@ export function buildStripHandles(): StripHandles {
       if (squares.instanceColor) squares.instanceColor.needsUpdate = true;
       place();
     },
-    draw(renderer, camera, pixelsPerMetre) {
+    draw(renderer, camera, pixelsPerMetre, own) {
       if (layers.length === 0) return;
+      squares.visible = own;
       if (pixelsPerMetre !== drawnAt || !turned.equals(camera.quaternion)) {
         drawnAt = pixelsPerMetre;
         turned.copy(camera.quaternion);

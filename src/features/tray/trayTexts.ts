@@ -29,6 +29,7 @@ export function trayTexts(t: TFunction): TrayTexts {
     closeOverlays: t("tray:closeOverlays"),
     quit: t("tray:quit"),
     tooltip: t("tray:tooltip", unfilled),
+    tooltipForApp: t("tray:tooltipForApp", unfilled),
     tooltipOff: t("tray:tooltipOff"),
     tooltipPicture: t("tray:tooltipPicture"),
     tooltipTrouble: t("tray:tooltipTrouble", unfilled),

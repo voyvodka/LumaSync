@@ -90,10 +90,13 @@ fn choose_outputs(rig: &Rig, targets: &[&str]) {
 }
 
 fn at(level: f32) -> Option<ScenePlay> {
-    Some(ScenePlay { level: Some(level) })
+    Some(ScenePlay::at(Some(level)))
 }
 
-const AT_YOURS: Option<ScenePlay> = Some(ScenePlay { level: None });
+const AT_YOURS: Option<ScenePlay> = Some(ScenePlay {
+    level: None,
+    adjusts: false,
+});
 
 fn retune(rig: &Rig, brightness: f32, scene: Option<ScenePlay>) -> String {
     let tuning = LightingTuning {
@@ -541,17 +544,79 @@ fn a_refused_choice_leaves_the_level_of_what_runs() {
     assert_eq!(rig.state().tuning.stored().level, Some(0.2));
 }
 
-/// A strip pulled out ends the mode without a choice: the next press is at the user's brightness.
-#[test]
-fn a_mode_that_ended_with_its_strip_leaves_the_users_brightness() {
-    let rig = night();
+fn strip_goes(rig: &Rig) {
+    strip_is(rig, Gone::Unplugged);
+}
+
+fn strip_is(rig: &Rig, gone: Gone) {
     rig.set_serial_connected(false);
-    block_on(drop_local_output(&rig.handle(), Gone::Unplugged)).unwrap();
-    assert_eq!(levels(&rig), (None, None, YOURS));
+    block_on(drop_local_output(&rig.handle(), gone)).unwrap();
+}
+
+/// A strip pulled out puts the night light out without a choice, and it comes back as one switched off.
+#[test]
+fn a_scene_that_went_out_with_its_strip_comes_back_at_its_level() {
+    // Dimmed since, and met by a re-apply before the port watcher had called the strip lost.
+    for (dims, met_first) in [(false, false), (true, false), (false, true)] {
+        let rig = night();
+        let level = if dims { 0.2 } else { NIGHT };
+        if dims {
+            retune(&rig, level, None);
+        }
+        if met_first {
+            rig.fail_usb_writes(usize::MAX);
+            block_on(super::outputs::refresh_running_with(&rig.handle())).unwrap();
+            rig.fail_usb_writes(0);
+        }
+        strip_goes(&rig);
+        assert_eq!(levels(&rig), (None, None, YOURS));
+
+        rig.set_serial_connected(true);
+        turn_on(&rig, LightingOrigin::User);
+        assert_eq!(levels(&rig), (Some(level), Some(level), YOURS));
+    }
+}
+
+/// Not one without a level, nor another light than the one that went, nor for a strip the user let go of.
+#[test]
+fn only_the_scene_that_went_out_with_its_strip_comes_back_at_its_level() {
+    let rig = night();
+    strip_goes(&rig);
+    rig.set_serial_connected(true);
+    send(&rig, Some(kind_only(LightingModeKind::Ambilight)), None);
+    assert_eq!(levels(&rig), (Some(YOURS), None, YOURS));
+
+    strip_goes(&rig);
+    rig.set_serial_connected(true);
+    for kind in [LightingModeKind::Ambilight, LightingModeKind::Solid] {
+        send(&rig, Some(kind_only(kind)), None);
+        assert_eq!(levels(&rig), (Some(YOURS), None, YOURS), "{kind:?}");
+    }
+    drop(rig);
+
+    let rig = night();
+    strip_is(&rig, Gone::Released);
+    rig.set_serial_connected(true);
+    turn_on(&rig, LightingOrigin::User);
+    assert_eq!(levels(&rig), (Some(YOURS), None, YOURS));
+}
+
+/// Unplugged while the user was away: the return waits for the strip, and then nobody does.
+#[test]
+fn a_scene_whose_strip_was_gone_at_the_return_comes_back_at_its_level() {
+    use super::outputs::{away_with, lapse_strip_wait, AwayEdge};
+    let rig = night();
+    let away = |edge| block_on(away_with(&rig.handle(), edge)).unwrap();
+    away(AwayEdge::Leave);
+    rig.set_serial_connected(false);
+    away(AwayEdge::Return);
+    let since = rig.state().outputs.waits_for_a_strip_since().unwrap();
+    lapse_strip_wait(&rig.handle(), since);
 
     rig.set_serial_connected(true);
-    send(&rig, Some(kind_only(LightingModeKind::Solid)), None);
-    assert_eq!(levels(&rig), (Some(YOURS), None, YOURS));
+    turn_on(&rig, LightingOrigin::User);
+
+    assert_eq!(levels(&rig), (Some(NIGHT), Some(NIGHT), YOURS));
 }
 
 /// The stop of a Hue switched off can take seconds, and the sliders stay live meanwhile.

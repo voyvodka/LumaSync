@@ -103,6 +103,8 @@ function Harness({
       onShapeChange: vi.fn<RoomDockProps["room"]["onShapeChange"]>(),
       minimumSize: { widthMeters: 0, depthMeters: 0 },
       previewing: false,
+      gridDrawn: false,
+      wallsPulled: true,
       showGrid: true,
       onShowGridChange: vi.fn<(show: boolean) => void>(),
       gridStrokeWidth: 1,
@@ -338,17 +340,21 @@ describe("RoomDock", () => {
     expect(field("roomMap:inspector.usbLedCountLabel")).toBeInTheDocument();
   });
 
-  describe("several selected", () => {
-    const group = (over: Partial<GroupSelection> = {}): GroupSelection => ({
-      ids: new Set(["furniture-sofa", "furniture-armchair"]),
-      names: ["Couch", "Armchair"],
-      removable: true,
-      holdsHue: false,
-      movesTogether: true,
-      onDelete: vi.fn<() => void>(),
-      ...over,
-    });
+  const group = (over: Partial<GroupSelection> = {}): GroupSelection => ({
+    ids: new Set(["furniture-sofa", "furniture-armchair"]),
+    names: ["Couch", "Armchair"],
+    removable: true,
+    holdsHue: false,
+    movesTogether: true,
+    turns: true,
+    copies: true,
+    onRotate: vi.fn<() => void>(),
+    onDuplicate: vi.fn<() => void>(),
+    onDelete: vi.fn<() => void>(),
+    ...over,
+  });
 
+  describe("several selected", () => {
     it("says how many and which, not the last one's values", () => {
       render(<Harness initial="furniture-sofa" group={group()} />);
       expect(screen.getByTestId("dock-card-name")).toHaveTextContent('roomMap:dock.groupSelected {"count":2}');
@@ -356,6 +362,26 @@ describe("RoomDock", () => {
       expect(screen.getByText("roomMap:dock.groupHint")).toBeInTheDocument();
       expect(screen.queryByRole("spinbutton")).toBeNull();
       expect(screen.queryByTestId("dock-more")).toBeNull();
+    });
+
+    it("turns and copies them by the icons a single piece has, side by side in the same order", () => {
+      const icons = () => ["roomMap:contextMenu.rotate", "roomMap:contextMenu.duplicate"].map((name) => screen.getByRole("button", { name }));
+      const { unmount } = render(<Harness initial="furniture-sofa" />);
+      expect(icons()[0]!.nextElementSibling).toBe(icons()[1]);
+      unmount();
+      const all = group();
+      const { unmount: close } = render(<Harness initial="furniture-sofa" group={all} />);
+      const [turn, copy] = icons();
+      expect(turn!.nextElementSibling).toBe(copy);
+      // The bin comes after them, as it does there.
+      expect(copy!.nextElementSibling).toBe(screen.getByTestId("dock-delete-all"));
+      fireEvent.click(turn!);
+      fireEvent.click(copy!);
+      expect([all.onRotate, all.onDuplicate].map((done) => vi.mocked(done).mock.calls.length)).toEqual([1, 1]);
+      close();
+      const none = group({ turns: false, copies: false });
+      render(<Harness initial="furniture-sofa" group={none} />);
+      for (const icon of icons()) expect(icon).toBeDisabled();
     });
 
     it("deletes them all, or says by being off that none of them can go", () => {
@@ -400,11 +426,11 @@ describe("RoomDock", () => {
       expect(screen.queryByTestId("height-stick")).toBeNull();
     });
 
-    it("is not there on the plan, for a locked screen, or for several", async () => {
+    it("is not there in the flat picture, for a locked screen, or for several", async () => {
       const { unmount } = render(<Harness initial="tv" />);
       expect(screen.queryByTestId("height-stick")).toBeNull();
       unmount();
-      render(<Harness initial="tv" followSpot={follow} group={{ ids: new Set(["a", "b"]), names: ["a", "b"], removable: true, holdsHue: false, movesTogether: false, onDelete: () => {} }} />);
+      render(<Harness initial="tv" followSpot={follow} group={group()} />);
       await act(async () => {});
       expect(screen.queryByTestId("height-stick")).toBeNull();
     });
@@ -424,7 +450,7 @@ describe("RoomDock", () => {
       expect(spies.onFocusEditor).toHaveBeenCalledTimes(1);
     });
 
-    it("hands the keys back too when the 3D room gives way to the plan", async () => {
+    it("hands the keys back too when the 3D room gives way to the flat picture", async () => {
       const { rerender } = render(<Harness initial="tv" followSpot={follow} />);
       act(() => within(screen.getByTestId("height-stick")).getByRole("slider").focus());
       rerender(<Harness initial="tv" />);

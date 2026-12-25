@@ -22,7 +22,7 @@ import { ViewStage } from "./view/ViewStage";
 export const ROOM_FACES = { VIEW: "view", EDIT: "edit" } as const;
 export type RoomFace = (typeof ROOM_FACES)[keyof typeof ROOM_FACES];
 
-// The map opens on the room, so the plan and its tools are read as Edit is reached, and the templates
+// The map opens on the room, so the editor is read as Edit is reached, and the templates
 // by a map with nothing in it.
 const { Component: RoomMapEditor, preload: preloadEditor } = preloadableComponent(
   "RoomMapEditor",
@@ -50,15 +50,15 @@ function PartUnloaded({ onRetry }: UnloadedProps) {
 }
 
 // Kept for the session: a machine with no WebGL has none a moment later either, so the map opens on
-// the plan until the user asks for the room again. `from` is the face to bring back.
+// the flat picture until the user asks for the room again. `from` is the face to bring back.
 let failure: { from: RoomFace; dismissed: boolean } | null = null;
 
 /** Test seams — the failure is remembered for the session. */
 export function __resetRoomViewFailure(): void {
   failure = null;
 }
-/** The surface as a machine with no WebGL opens it: on the plan, its notice already closed. */
-export function __openOnPlanForTests(): void {
+/** The surface as a machine with no WebGL opens it: on the flat picture, its notice already closed. */
+export function __openFlatForTests(): void {
   failure = { from: ROOM_FACES.VIEW, dismissed: true };
 }
 
@@ -69,8 +69,9 @@ export function __preloadFacesForTests(): void {
 }
 
 export interface RoomMapSurfaceProps {
-  /** Opens Devices, where a bridge is paired and an area picked. */
   onNavigateToDevices?: () => void;
+  /** Opens Devices on the Hue Bridge, where it is paired and an area made or chosen. */
+  onNavigateToHue?: () => void;
   /** Opens LED Setup on a saved strip. */
   onOpenLedSetup?: (stripId: string) => void;
   /** App-level Hue reachability; `undefined` renders no connection chips. */
@@ -84,13 +85,13 @@ export interface RoomMapSurfaceProps {
 }
 
 /**
- * The room map: the room in 3D (View) and its plan (Edit) over one slot, switched from the same
+ * The room map: the room to look at (View) and to change (Edit) over one slot, switched from the same
  * spot in both. The map, its history and its Hue area live here, so a switch keeps undo, the
- * selection and a pending save, while the face left behind unmounts — the plan does not keep
- * rendering under the room, and the room hands its WebGL context back.
+ * selection and a pending save, while the face left behind unmounts and hands its WebGL context back.
  */
 export function RoomMapSurface({
   onNavigateToDevices,
+  onNavigateToHue,
   onOpenLedSetup,
   hueReachable,
   outputTargets = [],
@@ -160,7 +161,7 @@ export function RoomMapSurface({
         if (next === ROOM_FACES.VIEW) noteFailure(null);
         setFace(next);
       };
-      // The room stays up while the plan's chunk is read, instead of giving way to a loading line.
+      // The room stays up while the editor's chunk is read, instead of giving way to a loading line.
       if (next === ROOM_FACES.EDIT) startTransition(swap);
       else swap();
     },
@@ -369,13 +370,14 @@ export function RoomMapSurface({
                   handleFace(ROOM_FACES.EDIT);
                   setEditTakesFocus(true);
                 }}
-                onNavigateToDevices={onNavigateToDevices}
+                onNavigateToHue={onNavigateToHue}
                 onFail={handleViewFail}
               />
             ) : (
               <RoomMapEditor
                 doc={doc}
                 onNavigateToDevices={onNavigateToDevices}
+                onNavigateToHue={onNavigateToHue}
                 onOpenLedSetup={onOpenLedSetup}
                 hueReachable={hueReachable}
                 roomAware={roomAware}

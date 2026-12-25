@@ -47,12 +47,15 @@ plain data, `items.rs` holds the native items, `texts.rs` the words, `trouble.rs
   its own. The name of a colour and which scene is the running one are worked out in both languages, and a
   parity file holds each pair together (`colourName.parity.json`, `activeScene.parity.json`).
 - *The icon says the mode and the brightness on hover*, on Windows and macOS. "Lights off" is only said of
-  lights the user turned off: after a fault it says the fault.
+  lights the user turned off, or an app keeps off: after a fault it says the fault.
 - *The icon is filled while a light gets light and hollow while none does.* It goes by the list of lights
   (`follow_lights`, told where the main window is), not by the mode: a mode can run on with its last light gone,
   and a test picture lights the strip over Off. Windows makes its bar anew after Explorer broke off, and later
   than an app that starts at login; whatever was said in between never reached it, so the icon and its text
   are said again then, and when the main display takes another scale (`Heard::BarChanged`).
+- *Under the light of an app* the brackets still name the user's own colour and effect, which a press brings, the
+  percent and the ticked scene are the run's, and the tooltip's first line adds "for the open app", by `forApp` in
+  the snapshot. The menu has no line for it ([`app-light.md`](app-light.md), "The page").
 - *"Show LEDs on Screen" is ticked by the preview session* (`follow_preview`, from `emit_session`), and a press
   turns the preview off or on in Rust, by what its tick said. It is grey without a light, which the saved
   settings answer until the page does, and never while it is on. The session hands its state over with its own
@@ -145,7 +148,7 @@ after the other. Inside the main window, the full-only sections — `Calibration
 `SettingsPage` — are split out through `preloadableComponent` (`src/shared/lib/`). Compact mode
 never renders them, so it never fetches them; full mode warms them all on idle after it paints, so
 a tab switch rarely meets the blank `SectionPlaceholder`. The map opens on the room, so its
-Edit face (`RoomMapEditor`, the plan, the dock and the cards) is a chunk of its own, read as the
+Edit face (`RoomMapEditor`, the marks over the room, the flat picture, the dock and the cards) is a chunk of its own, read as the
 View | Edit switch is pointed at or focused, and never on idle; a press that comes first keeps the
 room up until it is in. The first-run templates are another, read by a map with nothing in it under the
 line the map itself was read under. LED Setup opens inside Devices, so it is
@@ -170,7 +173,7 @@ kept for a while first (`room-map.md`, "The map belongs to the surface, not to a
 right after a switch is not a leak. Its lazy `import()` sits
 inside `RoomView3DHost`, so neither warming the room map's chunk on idle nor its first-run templates
 fetch three.js. A failure to draw it — no context, one lost for good, or the chunk not loading — falls
-back to the plan with a line and another try (`room-map.md`), and logs, rather than reaching the
+back to a flat picture with a line and another try (`room-map.md`), and logs, rather than reaching the
 window's error boundary. An editor or template chunk that
 cannot be read says so in its own place, with a retry, and leaves the switch above it: the window's
 error boundary would take the room down with it.
@@ -209,14 +212,14 @@ reader of it re-renders.
 component moves to `src/shared/ui/<Foo>/` — with its stylesheet and tests — when a second feature
 needs it, or when it is a primitive that knows nothing of any feature (`Toggle`, a motion swap);
 written for one feature but without importing it, the move is a folder change. `src/styles/` keeps
-only what is global: tokens, the theme mapping, element rules, and the feature
-sheets not yet moved. The rule is for the whole frontend, applied screen by screen rather than in a
-sweep: when a screen is reworked, its code comes to this shape in the same change — components split
-and kept beside their styles, a feature sheet out of `src/styles/` into modules, anything a second
+only what is global: tokens, the theme mapping and
+element rules. The rule is for the whole frontend, applied screen by screen rather than in a
+sweep: when a screen is reworked, its code comes to this shape in the same change — components split and kept beside
+their styles, anything a second
 feature uses promoted to `shared/ui`, motion on the tokens. A feature has no `index.ts` barrel: callers import
 the module that owns the symbol, so a grep lands on it, and `verify:window-grants`, which follows
 imports, does not see a whole feature's commands behind one import. `stylesheetSanity.test.ts` holds it: no plain
-`.css` outside `src/styles/` (bar `fonts.css`), no new sheet in there and none of the room's growing, and
+`.css` outside `src/styles/` (bar `fonts.css`), no feature's sheet in there, and
 every `*.module.css` wholly inside `@layer components`, or `primitives` for a shared control's.
 
 A component that needs its feature's model stays in that feature, and another feature imports it from
@@ -230,7 +233,8 @@ change, or its pull request says why not. Length alone is no reason to split; a 
 or one a test can only reach by mounting the whole, is.
 
 **Stylesheet layers.** `src/styles.css` is an ordered import list over `src/styles/`: tokens and
-the element rules go into Tailwind's `base` layer, every `lm-*` feature file into `components`.
+the element rules go into Tailwind's
+`base` layer.
 A CSS Module wraps its whole file in `@layer components { … }` itself, since its component, not
 the list, loads it; its class names are scoped, so its place in the source order cannot tie with
 another sheet's. The exception is a shared control whose element a caller also classes — the
@@ -280,6 +284,8 @@ its own copy before, and going from Devices to Settings moved the column 32 px s
 5 px up. In a `SettingRow` the name, the value and the control's words sit on one baseline although
 their sizes differ (13, 12.5 and 12 px): font metrics round to whole pixels, so centring alone put
 the name a pixel above the rest at 100 %. A control with another type size needs the same care.
+A page's own ⓘ stands beside its title (`hintKey` in `settingsRegistry.ts`). A value picked from a list is a
+`ValueList` (`shared/ui/`), a strip's colour order and an app's light alike.
 On a page with values (`.rows`) the name has a 148 px column, so the values start on one line. A value
 too long for the row is cut and says the whole of itself on hover; it is cut before the device's
 state or its buttons are, and only past an address's width does the name's column give way.
@@ -429,7 +435,8 @@ surface, the tray's included. A state or a reason that Rust adds does not compil
   cable is like: nobody asked anything of it. Its own page says "Off" too and keeps what it knows as the
   note, with the button that puts it right: "Key refused" stood on the Hue page beside "Off" in the rail
   (`offWins` in `HUE_STATE_VIEW`). A state only that page knows, and the steps of setting Hue up, keep their
-  word: a bridge that was just paired and has no area yet is not among the outputs either.
+  word: a paired bridge with no area is "Paired" there, and "No area" or "No area chosen" on every other surface
+  (`lightsOf`, from what the shell found out: `hue.md`, "A bridge without an area").
 - A strip that is off by itself has Connect on its page, and no Blink, even where it is connected. Beside a
   strip that is on its switch on Lights is held, so this is the one way to turn it on. Its row says no more than
   `off` and `retry_light` refuses it, so the page takes the reason from the registry and from its own try, and
@@ -498,7 +505,8 @@ changed after a scene was chosen — nothing said that the page's controls were 
 the way to change one was never found. A duplicate set of controls in a scene editor was the other
 option; it would have been a second copy of every stage to keep in step. A brightness set on this page
 while an edit is open is the scene's, so it goes as that run's level (`useStageChange`) and the user's stays
-(`lighting-transaction.md`, "A scene plays at a level without storing it"). The edit lives in
+(`lighting-transaction.md`, "A scene plays at a level without storing it"). Under the light of an app the edit
+changes that light and nothing of the user's (`app-light.md`). The edit lives in
 `scenesStore` rather than in the row, so leaving the page and coming back finds it still open.
 While it is open the Effect stage folds its gallery into one sideways row: at the full window's
 smallest size the four rows of tiles pushed the palettes and sliders — what an edit shapes — below
@@ -683,7 +691,9 @@ unlocks in.** `onboardingState.ts` is a three-step hint in the notice slot. It u
 output exists — and it ended on LED setup, whose guard (a saved layout) a Hue-only user can never
 meet. Now step 1 is connecting an output (USB strip, WLED or Hue); step 2, the LED layout, applies
 only when a local output is the one connected and is walked straight past otherwise, so a Hue-only
-user goes 1/3 → 3/3; step 3 is "Turn on Ambilight", whose guard is a non-Off mode actually running,
+user goes 1/3 → 3/3; a paired bridge without an area stays on step 1, and comes back to it when the last
+area is deleted, with a sentence of its own ("now create an area", "now choose an area"), which the Hue
+page, being that step, does not repeat; step 3 is "Turn on Ambilight", whose guard is a non-Off mode actually running,
 and whose action turns it on in place when the button is available. A saved non-Off mode at launch
 counts too, so a set-up upgrader is not asked. Only `hasCompletedOnboarding` is persisted, never the
 step, so reordering needed no migration: the step is re-derived from the guards on every launch.
@@ -902,7 +912,9 @@ brings or takes away grow and shrink (`Reveal`, `grid-template-rows` 0fr↔1fr) 
 the rows below. A busy label is short ("Checking…"), since a button keeps the width of its longer
 label. The area is picked from a
 `PickerList` that floats from the area row, and picking is the choice: the card's in-place list with
-Confirm and Cancel pushed the rows below it. Start is not on the page — lighting starts from Lights —
+Confirm and Cancel pushed the rows below it. A value edited in place (the area) keeps its row: the field
+takes the value's place, the buttons the button's, and the focus goes to what took the place of the one
+pressed. Start is not on the page — lighting starts from Lights —
 and a disabled Start that no state here could enable is gone with it. A found bridge the rail opens
 gets the same row with Pair; pairing it while another is paired sets the paired bridge and its key
 aside for the run, as a typed address already did, since the key belongs to the other bridge.

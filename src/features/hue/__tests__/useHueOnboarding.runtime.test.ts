@@ -50,6 +50,7 @@ describe("useHueOnboarding runtime wiring", () => {
           name: "Living Room",
           roomName: "Salon",
           channelCount: 3,
+          lightCount: 3,
           activeStreamer: false,
         },
       ],

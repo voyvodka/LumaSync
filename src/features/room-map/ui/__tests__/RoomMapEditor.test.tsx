@@ -1,7 +1,6 @@
 /**
- * RoomMapEditor — the plan face: keys, the dock stand-in, room resizing and what an edit saves.
+ * RoomMapEditor — keys, the dock stand-in, room resizing and what an edit saves.
  */
-import type React from "react";
 import { render, act, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 
@@ -12,12 +11,13 @@ import { isCubeZone, zoneEdge } from "../../model/zoneCube";
 import type { RoomMapPatch } from "../../state/roomMapReducer";
 import type { RoomChange } from "../../state/useRoomMapState";
 
+import type { FlatRoomProps } from "../flat/FlatRoom";
 import { __resetEditStage } from "../RoomMapEditor";
-import { __openOnPlanForTests, __preloadFacesForTests, __resetRoomViewFailure, RoomMapSurface, type RoomMapSurfaceProps } from "../RoomMapSurface";
+import { __openFlatForTests, __preloadFacesForTests, __resetRoomViewFailure, RoomMapSurface, type RoomMapSurfaceProps } from "../RoomMapSurface";
 
 // The editor on the surface that owns its map; the 3D face and its switch are RoomMapSurface's tests.
 const RoomMapEditor = (props: RoomMapSurfaceProps) => {
-  __openOnPlanForTests();
+  __openFlatForTests();
   return <RoomMapSurface {...props} />;
 };
 
@@ -50,10 +50,8 @@ vi.mock("@/features/persistence/shellStore", () => ({
   },
 }));
 
-vi.mock("@/features/device/state/localOutputsStore", () => ({
-  // Not read yet: the strips' chips read "unknown".
-  useLocalOutputs: <S,>(select: (state: { snapshot: null }) => S) => select({ snapshot: null }),
-}));
+vi.mock("@/features/lights/lightsApi", () => ({ getLights: () => new Promise(() => {}) }));
+vi.mock("@/features/lights/lightsEventsApi", () => ({ listenLightsChanged: async () => () => {} }));
 
 // Read already, as the map itself is here.
 vi.mock("../../state/useSavedStrips", () => {
@@ -101,7 +99,7 @@ vi.mock("../../state/useRoomMapState", async () => {
       const config = {
         dimensions: { widthMeters: 5, depthMeters: 4 },
         furniture: [],
-        // tvAnchor non-null so isEmpty = false → main canvas div renders
+        // Something in it, or the start list is shown in its place.
         tvAnchor: { x: 0, y: 0, widthMeters: 1, depthMeters: 0.1, label: "TV" },
         usbStrips: [],
         hueChannels: [],
@@ -149,49 +147,18 @@ vi.mock("../../state/useRoomMapState", async () => {
   };
 });
 
-vi.mock("../RoomMapCanvas", () => ({
-  RoomMapCanvas: ({
-    children,
-    panOffset,
-    panMode,
-    onCanvasClick,
-  }: {
-    children?: React.ReactNode;
-    panOffset: { x: number; y: number };
-    panMode?: boolean;
-    onCanvasClick: () => void;
-  }) => (
-    <div
-      data-testid="room-map-canvas"
-      data-room-map-viewport=""
-      data-pan-x={panOffset.x}
-      data-pan-y={panOffset.y}
-      data-pan-mode={String(Boolean(panMode))}
-    >
-      <button type="button" data-testid="empty-ground" onClick={onCanvasClick} />
-      {children}
+// The flat picture as what it hands the editor: the pick, and what it is told.
+vi.mock("../flat/FlatRoom", () => ({
+  FLAT_ROOM_ATTR: "data-flat-room",
+  FlatRoom: ({ config, command, panning, group, onPick }: Pick<FlatRoomProps, "config" | "command" | "panning" | "group" | "onPick">) => (
+    <div data-testid="room-flat" data-flat-room="" data-command={command?.kind} data-panning={String(panning)}>
+      <button type="button" data-testid="select-tv" onClick={() => onPick("tv")} />
+      <button type="button" data-testid="empty-ground" onClick={() => onPick(null)} />
+      {config.furniture.map((piece) => (
+        <i key={piece.id} data-testid="flat-piece" data-piece={piece.id} data-grouped={group?.has(`furniture-${piece.id}`) || undefined} onClick={() => onPick(`furniture-${piece.id}`, true)} />
+      ))}
     </div>
   ),
-}));
-
-vi.mock("../objects/FurnitureObject", () => ({
-  FurnitureObject: ({ placement, grouped, onSelect }: { placement: { id: string }; grouped: boolean; onSelect: (id: string, additive: boolean) => void }) => (
-    <i data-testid="plan-piece" data-piece={placement.id} data-grouped={grouped || undefined} onClick={() => onSelect(placement.id, true)} />
-  ),
-}));
-
-vi.mock("../objects/TvAnchorObject", () => ({
-  TvAnchorObject: ({ onSelect }: { onSelect: () => void }) => (
-    <button type="button" data-testid="select-tv" onClick={onSelect} />
-  ),
-}));
-
-vi.mock("../objects/UsbStripObject", () => ({
-  UsbStripObject: () => null,
-}));
-
-vi.mock("../HueChannelOverlay", () => ({
-  HueChannelOverlay: () => null,
 }));
 
 vi.mock("../dock/RoomDock", () => ({
@@ -210,7 +177,7 @@ vi.mock("../dock/RoomDock", () => ({
   }: {
     templates?: { onPreview: (template: unknown) => void; onApply: (template: unknown) => void };
     onSelect: (id: string) => void;
-    add: { onAddZone: (keyboard: boolean) => void };
+    add: { onAddZone: (keyboard: boolean) => void; onSelectTv: () => void };
     selectedId: string | null;
     activeHueZoneId: string | null;
     onSelectZone: (zoneId: string) => void;
@@ -235,6 +202,7 @@ vi.mock("../dock/RoomDock", () => ({
       <button type="button" data-testid="pick-zone" onClick={() => onSelectZone("zone-1")} />
       <button type="button" data-testid="add-zone" onClick={() => add.onAddZone(false)} />
       <button type="button" data-testid="add-zone-key" onClick={() => add.onAddZone(true)} />
+      <button type="button" data-testid="card-tv" onClick={() => add.onSelectTv()} />
       <button type="button" data-testid="pick-image" onClick={() => onSelect("img-layer-1")} />
       <input data-testid="dock-field" type="text" defaultValue={60} />
       <button
@@ -252,18 +220,6 @@ vi.mock("../dock/RoomDock", () => ({
       />
     </section>
   ),
-}));
-
-vi.mock("../../state/useSnapGuides", () => ({
-  useSnapGuides: () => [],
-}));
-
-vi.mock("../SnapGuideOverlay", () => ({
-  SnapGuideOverlay: () => null,
-}));
-
-vi.mock("../OriginMarker", () => ({
-  OriginMarker: () => null,
 }));
 
 vi.mock("../ContextMenu", () => ({
@@ -319,62 +275,7 @@ beforeAll(async () => {
   await vi.dynamicImportSettled();
 });
 
-// ---------------------------------------------------------------------------
-// Fit-to-view wiring
-// ---------------------------------------------------------------------------
-
-describe("RoomMapEditor — canvas container observation", () => {
-  // happy-dom has no layout engine, so the observer is stubbed; this proves the
-  // element is handed over, not that a real measurement arrives.
-  class StubResizeObserver {
-    static observed: Element[] = [];
-    constructor(_cb: ResizeObserverCallback) {}
-    observe(el: Element) {
-      StubResizeObserver.observed.push(el);
-    }
-    unobserve() {}
-    disconnect() {}
-  }
-
-  let realResizeObserver: typeof globalThis.ResizeObserver;
-
-  beforeEach(() => {
-    StubResizeObserver.observed = [];
-    realResizeObserver = globalThis.ResizeObserver;
-    globalThis.ResizeObserver = StubResizeObserver as unknown as typeof globalThis.ResizeObserver;
-  });
-
-  afterEach(() => {
-    globalThis.ResizeObserver = realResizeObserver;
-    persistState.loading = false;
-  });
-
-  it("observes the canvas container that appears once the stored map has loaded", async () => {
-    persistState.loading = true;
-    const { rerender, container } = render(<RoomMapEditor />);
-
-    expect(StubResizeObserver.observed).toHaveLength(0);
-
-    persistState.loading = false;
-    await act(async () => {
-      rerender(<RoomMapEditor />);
-    });
-
-    const canvasContainer = container.querySelector('[data-testid="room-map-stage"]');
-    expect(canvasContainer).not.toBeNull();
-    expect(StubResizeObserver.observed).toContain(canvasContainer);
-  });
-});
-
-// Placeholder stubs resolved where the decisions are actually made: ROOM-01 by
-// `computeFit` (useRoomMapViewport.test.ts). ROOM-06 went with "LED counts from
-// the map", ROOM-08 with `backgroundImagePath` in v1.5.x.
-
-// ---------------------------------------------------------------------------
-// Arrow-key viewport panning
-// ---------------------------------------------------------------------------
-
-describe("RoomMapEditor — arrow keys route to pan or nudge by selection", () => {
+describe("RoomMapEditor — arrow keys move the view, or what is picked", () => {
   class StubResizeObserver {
     constructor(_cb: ResizeObserverCallback) {}
     observe() {}
@@ -395,53 +296,30 @@ describe("RoomMapEditor — arrow keys route to pan or nudge by selection", () =
 
   /** The editor root owns `onKeyDown`; it is the outermost div React renders. */
   function renderEditor() {
-    const { container } = render(<RoomMapEditor />);
+    const { container, getByTestId } = render(<RoomMapEditor />);
     const root = container.querySelector(".lm-room-editor") as HTMLElement;
-    const canvas = () => container.querySelector('[data-testid="room-map-canvas"]') as HTMLElement;
-    return { container, root, canvas };
+    return { container, root, command: () => getByTestId("room-flat").dataset.command };
   }
 
-  it("pans the viewport when nothing is selected", () => {
-    const { root, canvas } = renderEditor();
-    const before = Number(canvas().dataset.panX);
-
-    act(() => {
-      fireEvent.keyDown(root, { key: "ArrowRight" });
-    });
-
-    expect(Number(canvas().dataset.panX)).toBeLessThan(before);
+  it.each([
+    ["ArrowRight", "right"],
+    ["ArrowDown", "down"],
+  ])("moves the view with %s when nothing is selected", (key, command) => {
+    const { root, command: sent } = renderEditor();
+    act(() => void fireEvent.keyDown(root, { key }));
+    expect(sent()).toBe(command);
   });
 
-  it("pans vertically too, so every direction has a keyboard path", () => {
-    const { root, canvas } = renderEditor();
-    const before = Number(canvas().dataset.panY);
-
-    act(() => {
-      fireEvent.keyDown(root, { key: "ArrowDown" });
-    });
-
-    expect(Number(canvas().dataset.panY)).toBeLessThan(before);
-  });
-
-  it("nudges the selected object instead of panning, so selection still wins", () => {
-    const { root, canvas, container } = renderEditor();
-
-    act(() => {
-      (container.querySelector('[data-testid="select-tv"]') as HTMLElement).click();
-    });
-
-    const before = Number(canvas().dataset.panX);
-    act(() => {
-      fireEvent.keyDown(root, { key: "ArrowRight" });
-    });
-
-    expect(Number(canvas().dataset.panX)).toBe(before);
+  it("nudges the selected object instead, so selection still wins", () => {
+    const { root, command, container } = renderEditor();
+    act(() => (container.querySelector('[data-testid="select-tv"]') as HTMLElement).click());
+    act(() => void fireEvent.keyDown(root, { key: "ArrowRight" }));
+    expect(command()).toBeUndefined();
   });
 
   it("says when it has the keys, instead of suppressing the ring and stopping there", () => {
-    // The root routes every shortcut, and since arrows started panning the
-    // viewport it is also what a keyboard user must be on for panning to work
-    // at all. It shipped with `outline: none` and nothing in its place.
+    // The root routes every shortcut, so it is what a keyboard user must be on
+    // for the arrows to move anything at all. It shipped with `outline: none` and nothing in its place.
     const { root } = renderEditor();
 
     expect(root).toHaveClass("lm-room-editor");
@@ -541,7 +419,7 @@ describe("RoomMapEditor — editor shortcuts stand aside for form fields", () =>
       notPrevented = fireEvent.keyDown(field, { key: " " });
     });
 
-    expect(getByTestId("room-map-canvas").dataset.panMode).toBe("false");
+    expect(getByTestId("room-flat").dataset.panning).toBe("false");
     expect(notPrevented).toBe(true);
   });
 
@@ -552,7 +430,7 @@ describe("RoomMapEditor — editor shortcuts stand aside for form fields", () =>
       fireEvent.keyDown(root, { key: " " });
     });
 
-    expect(getByTestId("room-map-canvas").dataset.panMode).toBe("true");
+    expect(getByTestId("room-flat").dataset.panning).toBe("true");
     act(() => {
       fireEvent.keyUp(root, { key: " " });
     });
@@ -560,10 +438,10 @@ describe("RoomMapEditor — editor shortcuts stand aside for form fields", () =>
 });
 
 // ---------------------------------------------------------------------------
-// Bare keys belong to the canvas, not to a control that has focus
+// Bare keys belong to the room, not to a control that has focus
 // ---------------------------------------------------------------------------
 
-describe("RoomMapEditor — bare keys stay on the canvas", () => {
+describe("RoomMapEditor — bare keys stay on the room", () => {
   let realResizeObserver: typeof globalThis.ResizeObserver;
 
   beforeEach(() => {
@@ -583,15 +461,14 @@ describe("RoomMapEditor — bare keys stay on the canvas", () => {
     return view;
   }
 
-  it("does not pan the map for an arrow on a dock control", async () => {
+  it("does not move the view for an arrow on a dock control", async () => {
     const { getByTestId } = await renderEditor();
-    const before = getByTestId("room-map-canvas").dataset.panX;
 
     act(() => {
       fireEvent.keyDown(getByTestId("dock-tab"), { key: "ArrowRight" });
     });
 
-    expect(getByTestId("room-map-canvas").dataset.panX).toBe(before);
+    expect(getByTestId("room-flat").dataset.command).toBeUndefined();
   });
 
   it("does not delete the selected object for Delete on a dock control", async () => {
@@ -607,7 +484,7 @@ describe("RoomMapEditor — bare keys stay on the canvas", () => {
     expect(persistState.apply).not.toHaveBeenCalledWith({ tvAnchor: undefined });
   });
 
-  it("still deletes for Delete on an object inside the canvas", async () => {
+  it("still deletes for Delete on a light inside the picture", async () => {
     const { getByTestId } = await renderEditor();
     act(() => {
       getByTestId("select-tv").click();
@@ -638,7 +515,7 @@ describe("RoomMapEditor — bare keys stay on the canvas", () => {
       notPrevented = fireEvent.keyDown(getByTestId("dock-tab"), { key: " " });
     });
 
-    expect(getByTestId("room-map-canvas").dataset.panMode).toBe("false");
+    expect(getByTestId("room-flat").dataset.panning).toBe("false");
     expect(notPrevented).toBe(true);
   });
 });
@@ -746,7 +623,8 @@ describe("RoomMapEditor — letting go of a selection", () => {
   function renderWithZoneAndTv() {
     const view = render(<RoomMapEditor />);
     act(() => view.getByTestId("pick-zone").click());
-    act(() => view.getByTestId("select-tv").click());
+    // The library's TV, which is in the room already: the zone stays the one a light goes into.
+    act(() => view.getByTestId("card-tv").click());
     const dock = view.getByTestId("room-dock");
     expect(dock.dataset.selected).toBe("tv");
     expect(dock.dataset.zone).toBe("zone-1");
@@ -774,11 +652,10 @@ describe("RoomMapEditor — letting go of a selection", () => {
     expect(dock.dataset.zone).toBe("");
   });
 
-  it("opens no plan menu for a right-click in the dock", () => {
+  it("leaves a right-click in the dock alone", () => {
     const { getByTestId } = renderWithZoneAndTv();
-    // Not prevented: the plan's menu is the canvas's, and a popover's right-click bubbles here too.
+    // The menu is the room's, and a popover's right-click bubbles here too.
     expect(fireEvent.contextMenu(getByTestId("dock-tab"))).toBe(true);
-    expect(fireEvent.contextMenu(getByTestId("select-tv"))).toBe(false);
   });
 });
 
@@ -805,27 +682,65 @@ describe("RoomMapEditor — the 3D room as the editing stage", () => {
     room3d.camera = undefined;
   });
 
-  // The maintainer wants the room laid out in 3D: Edit opened on the plan alone.
-  it("opens Edit on the 3D room with the dock, and the plan a switch away that the next Edit remembers", async () => {
+  it("opens Edit on the 3D room with the dock, and the view from above a switch away that the next Edit remembers", async () => {
     const view = await openEdit();
     expect(view.getByTestId("room-view-3d")).toBeInTheDocument();
-    expect(view.queryByTestId("room-map-canvas")).toBeNull();
+    expect(view.queryByTestId("room-flat")).toBeNull();
     expect(view.getByTestId("room-dock")).toBeInTheDocument();
     expect(stageRadio(view, "roomMap:stage.room")).toHaveAttribute("aria-checked", "true");
+    // The flat picture is for a computer with no 3D and for high contrast colours, and neither is so.
+    expect(view.queryByRole("radio", { name: "roomMap:stage.flat" })).toBeNull();
     // The stage it opens on is there at once; only a switch fades the next one in.
     const stage = view.getByTestId("room-map-stage");
     expect(stage).toHaveAttribute("data-stage", "room");
     expect(stage).not.toHaveAttribute("data-switched");
 
-    await act(async () => stageRadio(view, "roomMap:stage.plan").click());
-    expect(view.getByTestId("room-map-canvas")).toBeInTheDocument();
-    expect(view.queryByTestId("room-view-3d")).toBeNull();
-    expect(stage).toHaveAttribute("data-stage", "plan");
+    await act(async () => stageRadio(view, "roomMap:stage.above").click());
+    expect(view.getByTestId("room-view-3d")).toBeInTheDocument();
+    expect(stage).toHaveAttribute("data-stage", "above");
     expect(stage).toHaveAttribute("data-switched");
 
     view.unmount();
     const again = await openEdit();
-    expect(again.getByTestId("room-map-canvas")).toBeInTheDocument();
+    expect(again.getByTestId("room-map-stage")).toHaveAttribute("data-stage", "above");
+  });
+
+  describe("in high contrast colours", () => {
+    let tell: () => void;
+    let forced: boolean;
+    beforeEach(() => {
+      forced = true;
+      vi.spyOn(window, "matchMedia").mockImplementation(
+        (query) =>
+          ({
+            get matches() {
+              return forced && query === "(forced-colors: active)";
+            },
+            addEventListener: (_: string, listener: () => void) => {
+              if (query === "(forced-colors: active)") tell = listener;
+            },
+            removeEventListener: () => {},
+          }) as unknown as MediaQueryList,
+      );
+    });
+    afterEach(() => void vi.mocked(window.matchMedia).mockRestore());
+
+    it("opens on the 3D room still, with the flat picture one more way to work", async () => {
+      const view = await openEdit();
+      expect(view.getByTestId("room-view-3d")).toBeInTheDocument();
+      await act(async () => stageRadio(view, "roomMap:stage.flat").click());
+      expect(view.getByTestId("room-flat")).toBeInTheDocument();
+      expect(view.queryByTestId("room-view-3d")).toBeNull();
+    });
+
+    it("goes back to the 3D room when the colours do", async () => {
+      const view = await openEdit();
+      await act(async () => stageRadio(view, "roomMap:stage.flat").click());
+      forced = false;
+      act(() => tell());
+      expect(view.getByTestId("room-view-3d")).toBeInTheDocument();
+      expect(view.queryByRole("radio", { name: "roomMap:stage.flat" })).toBeNull();
+    });
   });
 
   it("selects what is picked in the room for the dock's card, and lets go on empty floor", async () => {
@@ -842,7 +757,7 @@ describe("RoomMapEditor — the 3D room as the editing stage", () => {
     expect(view.getByTestId("room-view-3d")).toBeInTheDocument();
     expect(view.getByTestId("room-dock")).toHaveAttribute("data-zone", "zone-1");
     expect(room3d.zones?.active).toBe("zone-1");
-    await act(async () => stageRadio(view, "roomMap:stage.plan").click());
+    await act(async () => stageRadio(view, "roomMap:stage.above").click());
     await act(async () => stageRadio(view, "roomMap:stage.room").click());
     expect(view.getByTestId("room-dock")).toHaveAttribute("data-zone", "zone-1");
   });
@@ -861,52 +776,45 @@ describe("RoomMapEditor — the 3D room as the editing stage", () => {
     expect(view.getByTestId("room-view-3d")).toBeInTheDocument();
   });
 
-  it("arms a draw on the plan instead of adding a zone, and Escape or the 3D room disarms it", async () => {
+  const drawing = (view: ReturnType<typeof render>) => view.getByTestId("carry-hint").dataset.hint === "draw";
+
+  it("arms a draw from above instead of adding a zone, and Escape or the 3D room disarms it", async () => {
     const view = await openEdit();
-    await act(async () => stageRadio(view, "roomMap:stage.plan").click());
+    await act(async () => stageRadio(view, "roomMap:stage.above").click());
     persistState.apply.mockClear();
     await act(async () => view.getByTestId("add-zone").click());
-    expect(view.getByTestId("zone-draw-layer")).toBeInTheDocument();
-    expect(view.getByTestId("carry-hint")).toHaveAttribute("data-hint", "draw");
+    expect(drawing(view)).toBe(true);
     expect(persistState.apply).not.toHaveBeenCalled();
     await act(async () => fireEvent.keyDown(window, { key: "Escape" }));
-    expect(view.queryByTestId("zone-draw-layer")).toBeNull();
+    expect(drawing(view)).toBe(false);
     await act(async () => view.getByTestId("add-zone").click());
     await act(async () => stageRadio(view, "roomMap:stage.room").click());
-    await act(async () => stageRadio(view, "roomMap:stage.plan").click());
-    expect(view.queryByTestId("zone-draw-layer")).toBeNull();
+    await act(async () => stageRadio(view, "roomMap:stage.above").click());
+    expect(drawing(view)).toBe(false);
   });
 
-  it("adds a zone at once from the keyboard, which cannot drag one, and ends a draw on a pick", async () => {
+  it("adds a zone at once from the keyboard, which cannot drag one, and ends a draw on a pick or a template", async () => {
     const view = await openEdit();
-    await act(async () => stageRadio(view, "roomMap:stage.plan").click());
+    await act(async () => stageRadio(view, "roomMap:stage.above").click());
     await act(async () => view.getByTestId("add-zone-key").click());
-    expect(view.queryByTestId("zone-draw-layer")).toBeNull();
-    await act(async () => view.getByTestId("add-zone").click());
-    expect(view.getByTestId("zone-draw-layer")).toBeInTheDocument();
-    await act(async () => view.getByTestId("pick-zone").click());
-    expect(view.queryByTestId("zone-draw-layer")).toBeNull();
+    expect(drawing(view)).toBe(false);
+    for (const other of ["pick-zone", "preview-template"]) {
+      await act(async () => view.getByTestId("add-zone").click());
+      expect(drawing(view)).toBe(true);
+      await act(async () => view.getByTestId(other).click());
+      expect(drawing(view)).toBe(false);
+    }
   });
 
-  it("ends a draw when a template is shown, so the drawn zone never lands on it", async () => {
-    const view = await openEdit();
-    await act(async () => stageRadio(view, "roomMap:stage.plan").click());
-    await act(async () => view.getByTestId("add-zone").click());
-    expect(view.getByTestId("zone-draw-layer")).toBeInTheDocument();
-    await act(async () => view.getByTestId("preview-template").click());
-    expect(view.queryByTestId("zone-draw-layer")).toBeNull();
-  });
-
-  it("opens the plan for an image picked from the list, and closes its card going back to 3D", async () => {
+  it("goes up over the room for an image picked from the list, and closes its card going back to 3D", async () => {
     const view = await openEdit();
     await act(async () => view.getByTestId("pick-image").click());
-    expect(view.getByTestId("room-map-canvas")).toBeInTheDocument();
+    expect(view.getByTestId("room-map-stage")).toHaveAttribute("data-stage", "above");
     expect(view.getByTestId("room-dock")).toHaveAttribute("data-selected", "img-layer-1");
     await act(async () => stageRadio(view, "roomMap:stage.room").click());
     expect(view.getByTestId("room-dock")).toHaveAttribute("data-selected", "");
   });
 
-  // ⌘0 fitted the hidden plan: in 3D it is the camera's "Whole room".
   it("sends ⌘0 to the camera in the 3D room", async () => {
     const view = await openEdit();
     const root = view.container.querySelector(".lm-room-editor") as HTMLElement;
@@ -914,31 +822,16 @@ describe("RoomMapEditor — the 3D room as the editing stage", () => {
     expect(room3d.camera).toMatchObject({ kind: "reset" });
   });
 
-  it("falls back to the plan with no stage switch when the 3D room cannot open", async () => {
+  it("falls back to the flat picture with no stage switch when the 3D room cannot open", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const view = await openEdit();
     await act(async () => room3d.fail?.(new Error("no WebGL")));
-    expect(view.getByTestId("room-map-canvas")).toBeInTheDocument();
-    expect(view.queryByRole("radio", { name: "roomMap:stage.plan" })).toBeNull();
+    expect(view.getByTestId("room-flat")).toBeInTheDocument();
+    expect(view.queryByRole("radio", { name: "roomMap:stage.above" })).toBeNull();
   });
 
-  // A drawer closed with nothing previewed left the plan following templates: the next resize refitted it.
-  it("leaves a later room resize unfitted after a drawer closed without a preview", async () => {
+  it("drops the template on show as another room opens", async () => {
     const view = await openEdit();
-    await act(async () => stageRadio(view, "roomMap:stage.plan").click());
-    await act(async () => view.getByTestId("leave-template").click());
-    const canvas = view.getByTestId("room-map-canvas");
-    const pan = [canvas.dataset.panX, canvas.dataset.panY];
-    persistState.configOverride = { dimensions: { widthMeters: 9, depthMeters: 7 } };
-    view.rerender(<RoomMapSurface />);
-    await act(async () => {});
-    expect([canvas.dataset.panX, canvas.dataset.panY]).toEqual(pan);
-    persistState.configOverride = {};
-  });
-
-  it("drops the template on show and fits the plan as another room opens", async () => {
-    const view = await openEdit();
-    await act(async () => stageRadio(view, "roomMap:stage.plan").click());
     await act(async () => view.getByTestId("preview-template").click());
     const stage = view.getByTestId("room-map-stage");
     expect(stage).toHaveAttribute("data-previewing");
@@ -947,11 +840,6 @@ describe("RoomMapEditor — the 3D room as the editing stage", () => {
     view.rerender(<RoomMapSurface />);
     await act(async () => {});
     expect(stage).not.toHaveAttribute("data-previewing");
-    const canvas = view.getByTestId("room-map-canvas");
-    const pan = [canvas.dataset.panX, canvas.dataset.panY];
-    // Already fitted: the fit key finds nothing to move.
-    await act(async () => fireEvent.keyDown(view.container.querySelector(".lm-room-editor")!, { key: "0", code: "Digit0", ctrlKey: true }));
-    expect(Number(canvas.dataset.panX)).toBeCloseTo(Number(pan[0]), 0);
     persistState.roomSeq = 0;
     persistState.configOverride = {};
   });
@@ -978,8 +866,8 @@ describe("RoomMapEditor — the 3D room as the editing stage", () => {
         { id: "m2", type: "chair", x: 2, y: 1, width: 0.5, height: 0.5 },
       ],
     };
-    const view = await openEdit();
-    await act(async () => stageRadio(view, "roomMap:stage.plan").click());
+    const view = render(<RoomMapEditor />);
+    await act(async () => {});
     const piece = (id: string) => view.container.querySelector(`[data-piece="${id}"]`) as HTMLElement;
     await act(async () => piece("m1").click());
     await act(async () => piece("m2").click());
@@ -1048,15 +936,15 @@ describe("RoomMapEditor — the 3D room as the editing stage", () => {
     persistState.apply.mockClear();
     persistState.replace.mockClear();
     persistState.configOverride = { laidOut: { template: "tv55" }, furniture: [{ id: "mine", type: "chair", x: 1, y: 1, width: 0.5, height: 0.5 }] };
-    const view = await openEdit();
+    const view = render(<RoomMapEditor />);
+    await act(async () => {});
     const stage = view.getByTestId("room-map-stage");
-    await act(async () => stageRadio(view, "roomMap:stage.plan").click());
     await act(async () => view.getByTestId("preview-template").click());
-    expect(view.getAllByTestId("plan-piece")).toHaveLength(2);
+    expect(view.getAllByTestId("flat-piece")).toHaveLength(2);
     expect(view.getByTestId("room-dock")).toHaveAttribute("data-furniture", "1");
     expect(stage).toHaveAttribute("data-previewing");
     await act(async () => view.getByTestId("leave-template").click());
-    expect(view.getAllByTestId("plan-piece")).toHaveLength(1);
+    expect(view.getAllByTestId("flat-piece")).toHaveLength(1);
     expect(stage).not.toHaveAttribute("data-previewing");
     expect(persistState.apply).not.toHaveBeenCalled();
     expect(persistState.replace).not.toHaveBeenCalled();

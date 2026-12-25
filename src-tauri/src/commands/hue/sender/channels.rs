@@ -116,7 +116,7 @@ pub(crate) async fn fetch_area_channels(
 /// The channel's light by what the bridge does not renumber: each member's
 /// service and its segment of it, in an order of their own. `None` with a
 /// member it cannot name, whose channel could be any other.
-fn light_key(members: &[Value]) -> Option<String> {
+pub(crate) fn light_key(members: &[Value]) -> Option<String> {
     let mut parts = members
         .iter()
         .map(|member| {

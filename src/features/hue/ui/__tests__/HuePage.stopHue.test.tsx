@@ -39,6 +39,8 @@ function hueState(runtimeStatus: HueRuntimeStatusView): UseHueOnboardingResult {
     bridgeUnreachable: false,
     credentials: { username: "app-user", clientKey: "AABBCCDD" },
     areaGroups: [],
+    areasRead: true,
+    takeAreaAnswer: () => {},
     selectedAreaId: "area-1",
     selectedArea: area,
     canStartHue: true,

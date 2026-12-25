@@ -14,6 +14,8 @@ export default {
   closeOverlays: "Close Stuck Windows",
   quit: "Quit LumaSync",
   tooltip: "LumaSync · {{mode}}, {{percent}}%",
+  /** An app's light runs, and what is changed under it is that run's alone. */
+  tooltipForApp: "LumaSync · {{mode}}, {{percent}}% · for the open app",
   tooltipOff: "LumaSync · Lights off",
   tooltipPicture: "LumaSync · Test picture",
   tooltipTrouble: "LumaSync · {{what}}",

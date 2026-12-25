@@ -98,6 +98,29 @@ fn a_press_on_a_scene_plays_the_one_that_stood_there() {
     assert_eq!(desk.action(Slot::Scene(2)), desk.scene(2));
 }
 
+/// As its chip does in the window: the scene stays then, after the app has closed too.
+#[test]
+fn a_press_on_the_scene_an_app_plays_chooses_it() {
+    let mut desk = Desk::new(facts());
+    desk.facts.scenes = vec![scene("a", 0.1)];
+    let mut snapshot = LightingRuntimeSnapshot {
+        revision: 1,
+        for_app: true,
+        ..LightingRuntimeSnapshot::default()
+    };
+    snapshot.mode = desk.facts.scenes[0].mode.clone().unwrap();
+    snapshot.mode.level = Some(0.1);
+    desk.follow(Instant::now(), &snapshot, false, true);
+    desk.take_changes();
+    assert_eq!(desk.pressed().lines[&Slot::Scene(0)].checked, Some(true));
+
+    assert!(matches!(desk.scene(0), Some(Action::Play(_))));
+
+    snapshot.for_app = false;
+    desk.follow(Instant::now(), &snapshot, false, true);
+    assert_eq!(desk.scene(0), Some(Action::Rerun(LightingModeKind::Solid)));
+}
+
 /// The line said one thing as the menu opened, and the lights went the other way before the press.
 #[test]
 fn the_on_off_line_runs_what_it_said() {

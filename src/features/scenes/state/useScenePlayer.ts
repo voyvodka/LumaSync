@@ -1,6 +1,8 @@
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useAppHasLights } from "@/features/mode/state/lightingControl";
+import { useRunningResponse } from "@/features/mode/state/useResponse";
 import { setPreference, usePreference } from "@/features/persistence/preferences";
 import type { LightingSmoothingPreset } from "@/shared/contracts/lighting";
 import type { ScenePlay } from "@/shared/contracts/lightingRuntime";
@@ -32,10 +34,18 @@ export interface ScenePlayer {
   scenes: readonly StoredScene[];
   chips: SceneChipData[];
   activeId: string | undefined;
+  /** The response that runs: the saved one, but for an app's light. */
   smoothing: LightingSmoothingPreset;
-  /** Rust reads Ambilight's smoothing from the preference, so that lands first; `wanted` is asked again
-   *  after it, and one that is not any more changes no light. */
-  play: (scene: StoredScene, wanted?: () => boolean) => Promise<void>;
+  /** Rust reads Ambilight's smoothing from the preference, so that lands first. */
+  play: (scene: StoredScene) => Promise<void>;
+  /** The same for an edit of `scene`, which picks no light. `wanted` is asked again once the smoothing has
+   *  landed, and one that is not any more changes no light. */
+  show: (scene: StoredScene, wanted?: () => boolean) => Promise<void>;
+}
+
+/** `mode` with its response beside it, for the light of an app: that one is its own and no setting. */
+export function withResponse(mode: LightingModeConfig, response: LightingSmoothingPreset | undefined): LightingModeConfig {
+  return mode.ambilight && response ? { ...mode, ambilight: { ...mode.ambilight, lightingSmoothingPreset: response } } : mode;
 }
 
 /** The user's scenes against the light that runs, and playing one: the same in both windows. While
@@ -47,17 +57,29 @@ export function useScenePlayer(
 ): ScenePlayer {
   const { t } = useTranslation();
   const scenes = useScenes();
-  const smoothing = usePreference("lightingIntensityPreset");
+  const saved = usePreference("lightingIntensityPreset");
+  const smoothing = useRunningResponse(mode.ambilight?.lightingSmoothingPreset ?? undefined);
   const activeId = showsMode ? activeScene(scenes, mode, smoothing)?.id : undefined;
+  const forApp = useAppHasLights();
   const play = useCallback(
+    async (scene: StoredScene) => {
+      const config = toModeConfig(scene);
+      if (!config) return;
+      const preset = sceneSmoothing(scene);
+      if (preset && preset !== saved) await setPreference("lightingIntensityPreset", preset);
+      onApply(config, { level: sceneLevel(scene) });
+    },
+    [onApply, saved],
+  );
+  const show = useCallback(
     async (scene: StoredScene, wanted: () => boolean = () => true) => {
       const config = toModeConfig(scene);
       if (!config) return;
       const preset = sceneSmoothing(scene);
-      if (preset && preset !== smoothing) await setPreference("lightingIntensityPreset", preset);
-      if (wanted()) onApply(config, { level: sceneLevel(scene) });
+      if (!forApp && preset && preset !== saved) await setPreference("lightingIntensityPreset", preset);
+      if (wanted()) onApply(withResponse(config, preset), { level: sceneLevel(scene), adjusts: true });
     },
-    [onApply, smoothing],
+    [onApply, saved, forApp],
   );
   return {
     scenes,
@@ -71,5 +93,6 @@ export function useScenePlayer(
     activeId,
     smoothing,
     play,
+    show,
   };
 }

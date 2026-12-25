@@ -18,7 +18,7 @@
     mask-image: linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent);
   }
 
-  /* A light as the plan draws it: its id in a disc. In the zone, the zone's ring. */
+  /* A light as it is drawn from above: its id in a disc. In the zone, the zone's ring. */
   .chip {
     position: relative;
     display: grid;

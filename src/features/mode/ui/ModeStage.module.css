@@ -1,5 +1,8 @@
 @layer components {
   .holder { position: relative; }
+  /* Under the stage and not in it: it is about the light, and no setting of it. */
+  .forApp { margin: 0; padding: 10px 20px 0; font-size: 12px; line-height: 1.4; color: var(--lm-ink-faint); }
+  .forApp[data-dense] { padding: 8px 14px 0; }
   .stage { transition: opacity var(--lm-dur-base) var(--lm-ease-out); }
   /* Off: the last lit mode's stage stays where it was, faded and out of reach. Faint enough that
      its labels and values no longer compete with the words on the veil. */

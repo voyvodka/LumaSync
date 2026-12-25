@@ -16,6 +16,7 @@ const tray: Catalogue<typeof enTray> = {
   closeOverlays: "Takılan Pencereleri Kapat",
   quit: "LumaSync'ten Çık",
   tooltip: "LumaSync · {{mode}}, %{{percent}}",
+  tooltipForApp: "LumaSync · {{mode}}, %{{percent}} · açık uygulama için",
   tooltipOff: "LumaSync · Işıklar kapalı",
   tooltipPicture: "LumaSync · Test resmi",
   tooltipTrouble: "LumaSync · {{what}}",

@@ -21,7 +21,6 @@
  * open → picture → close reads back what the caller did.
  */
 
-import { APP_LIGHT_COMMANDS } from "../../src/shared/contracts/appLight";
 import { DISPLAY_OVERLAY_COMMANDS, DISPLAY_OVERLAY_STATUS } from "../../src/shared/contracts/display";
 import type { HueRuntimeTarget } from "../../src/shared/contracts/hue";
 import {
@@ -271,7 +270,5 @@ export const windowlessHandlers = {
   // A browser tab has no icon to stand beside, and shows the page all the same.
   [SHELL_COMMANDS.ANSWER_BESIDE]: () => true,
   [SHELL_COMMANDS.LEAVE_BESIDE]: () => true,
-  // The mock knows no apps, so no light of one is to be held off.
-  [APP_LIGHT_COMMANDS.HOLD_APP_LIGHTS]: () => null,
   [SHELL_COMMANDS.START_WINDOW_DRAG]: () => null,
 } satisfies TypedHandlers;

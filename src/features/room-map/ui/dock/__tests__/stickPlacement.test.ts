@@ -66,4 +66,26 @@ describe("placeStick", () => {
     expect(placeStick(spot({ ceilingY: 620, floorY: 900 }), INSETS)).toBeNull();
     expect(placeStick(spot({ stageHeight: 240 }), INSETS)).toBeNull();
   });
+
+  describe("from straight above, where floor and ceiling are one spot", () => {
+    const above = (over: Partial<StandingSpot> = {}) => placeStick(spot({ above: true, floorY: 230, ceilingY: 230, ...over }), INSETS)!;
+
+    it("is a scale of its own, level with the light, toward the nearer end of the room", () => {
+      expect(above({ left: 300, right: 340 })).toMatchObject({ side: "left", low: 0, high: 1, height: 128, top: 166 });
+      expect(above({ left: 700, right: 740 }).side).toBe("right");
+      expect(above({ left: 60, right: 100 }).side).toBe("right");
+    });
+
+    it("keeps its ends' words clear of the top row and of what the keys do over the dock", () => {
+      expect(above({ top: 60, bottom: 80 }).top).toBe(68);
+      const low = above({ top: 590, bottom: 610 });
+      expect(low.top + low.height).toBeLessThanOrEqual(700 - 88 - 34);
+    });
+
+    it("stands clear of a screen's own distances", () => {
+      const light = above({ left: 600, right: 700 });
+      const screen = above({ id: "tv", left: 600, right: 700 });
+      expect(screen.left - light.left).toBeGreaterThan(60);
+    });
+  });
 });

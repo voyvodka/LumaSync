@@ -1,4 +1,4 @@
-//! The rule at work on a desktop and lights the test makes up. Only the last test runs the thread.
+//! The rule at work on a desktop and lights the test makes up. Only the last tests run the thread.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -7,6 +7,9 @@ use std::sync::atomic::AtomicBool;
 use super::*;
 use crate::app_light::key::AppKey;
 use crate::app_light::saved::AppRule;
+use crate::commands::lighting_mode::outputs::{ApplyOutputsOutcome, LightingOrigin};
+use crate::commands::lighting_mode::LightingModeKind;
+use crate::commands::status::CommandStatus;
 
 const GAME: &str = r"D:\Games\Game\game.exe";
 const PLAYER: &str = r"C:\Player\player.exe";
@@ -115,6 +118,7 @@ impl FakeDesktop {
 struct FakeLights {
     asked: Mutex<Vec<String>>,
     refuses: Mutex<bool>,
+    why: Mutex<Option<LightingOutcome>>,
 }
 
 impl Lights for FakeLights {
@@ -128,7 +132,7 @@ impl Lights for FakeLights {
         }
         self.asked.lock().unwrap().push(id.clone());
         if *self.refuses.lock().unwrap() {
-            Err(NotStarted::default())
+            Err(NotStarted(self.why.lock().unwrap().clone().map(Box::new)))
         } else {
             Ok(())
         }
@@ -590,6 +594,7 @@ fn an_empty_list_has_no_thread_and_listens_to_nothing() {
     let apps = AppLights::new(
         Arc::new(FakeLights::default()),
         Box::new(move || Box::new(Telling(tell.lock().unwrap().clone()))),
+        Box::new(|_| {}),
     );
     let next = || told.recv_timeout(Duration::from_secs(30)).unwrap();
 
@@ -680,6 +685,7 @@ fn a_thread_that_broke_off_begins_again_with_the_list_and_gives_the_light_back()
                 })
             }
         }),
+        Box::new(|_| {}),
     );
     let breaks = || {
         broken.store(true, Ordering::SeqCst);
@@ -703,4 +709,139 @@ fn a_thread_that_broke_off_begins_again_with_the_list_and_gives_the_light_back()
     apps.set_rules(AppRules::default());
     until("the thread is gone", || !apps.is_running());
     assert!(lights.asked.lock().unwrap().is_empty());
+}
+
+/// Windows the test opens and closes under a rule on its own thread.
+#[derive(Clone, Default)]
+struct Shelf(Arc<Mutex<Vec<Seen>>>);
+
+impl Shelf {
+    fn put(&self, handle: u64, path: &str, full_screen: bool) {
+        self.0.lock().unwrap().push(Seen {
+            window: WindowId { handle, process: 7 },
+            key: AppKey::file(path),
+            full_screen,
+        });
+    }
+}
+
+impl Desktop for Shelf {
+    fn listen(&mut self, _: Box<dyn Fn() + Send>) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn front(&mut self) -> Option<Seen> {
+        self.0.lock().unwrap().last().cloned()
+    }
+
+    fn open_windows(&mut self) -> Vec<Seen> {
+        self.0.lock().unwrap().clone()
+    }
+
+    fn still_open(&mut self, window: WindowId) -> Option<Stands> {
+        let shelf = self.0.lock().unwrap();
+        let seen = shelf.iter().find(|seen| seen.window == window)?;
+        Some(if seen.full_screen {
+            Stands::FullScreen
+        } else {
+            Stands::Normal
+        })
+    }
+}
+
+fn no_strip() -> LightingOutcome {
+    LightingOutcome {
+        request_id: 0,
+        origin: LightingOrigin::Boot,
+        kind: LightingModeKind::Solid,
+        status: CommandStatus::new("OUTPUTS_REFUSED", "", None),
+        outcome: ApplyOutputsOutcome::default(),
+    }
+}
+
+#[test]
+fn the_list_is_told_whose_light_is_on_and_whose_did_not_start() {
+    let shelf = Shelf::default();
+    let lights = Arc::new(FakeLights::default());
+    let told = Arc::new(Mutex::new(Vec::<AppLightsSnapshot>::new()));
+    let apps = AppLights::new(
+        Arc::clone(&lights) as Arc<dyn Lights>,
+        Box::new({
+            let shelf = shelf.clone();
+            move || Box::new(shelf.clone())
+        }),
+        Box::new({
+            let told = Arc::clone(&told);
+            move |shown| told.lock().unwrap().push(shown)
+        }),
+    );
+    let on = |row: Option<&str>| {
+        until("the light in the list", || {
+            apps.shown().on.as_deref() == row
+        });
+    };
+    let mut list = rules(&[("game", GAME), ("player", PLAYER)]);
+    list.full_screen = Some(AppLight::Scene("film".into()));
+    apps.ready();
+    apps.set_rules(list.clone());
+    assert_eq!(apps.shown().on, None);
+
+    shelf.put(1, GAME, false);
+    on(Some("game"));
+    shelf.0.lock().unwrap().clear();
+    on(None);
+    shelf.put(2, r"C:\Other\other.exe", true);
+    on(Some(FULL_SCREEN_ROW));
+    shelf.0.lock().unwrap().clear();
+    on(None);
+
+    *lights.refuses.lock().unwrap() = true;
+    *lights.why.lock().unwrap() = Some(no_strip());
+    shelf.put(3, PLAYER, false);
+    until("why it did not start", || apps.shown().refused.is_some());
+    let shown = apps.shown();
+    assert_eq!(shown.on, None);
+    let refused = shown.refused.expect("a reason");
+    assert_eq!(refused.row, "player");
+    assert_eq!(refused.why.status.code, "OUTPUTS_REFUSED");
+
+    // Any other list, and the reason is an old one.
+    list.listed.pop();
+    apps.set_rules(list.clone());
+    assert!(apps.shown().refused.is_none());
+    let revision = apps.shown().revision;
+    apps.set_rules(list);
+    assert_eq!(apps.shown().revision, revision, "the same list is no news");
+
+    let told = told.lock().unwrap();
+    let revisions: Vec<u64> = told.iter().map(|shown| shown.revision).collect();
+    assert_eq!(revisions, (1..=revision).collect::<Vec<_>>());
+    let last = told.last().expect("something was told");
+    assert!(last.on.is_none() && last.refused.is_none());
+    drop(told);
+    apps.quit();
+}
+
+/// The fixture `appLight.test.ts` reads as well. Why it was refused is a lighting outcome, held to its
+/// contract elsewhere.
+#[test]
+fn what_the_list_says_is_sent_as_the_contract_names_it() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../src/shared/contracts/__tests__/fixtures/appRules.json"
+    ))
+    .expect("the fixture parses");
+    let shown = AppLightsSnapshot {
+        revision: 7,
+        on: Some("1".into()),
+        refused: Some(RefusedAppLight {
+            row: FULL_SCREEN_ROW.into(),
+            why: Box::new(no_strip()),
+        }),
+    };
+    let mut sent = serde_json::to_value(&shown).unwrap();
+    assert_eq!(sent["refused"]["why"]["status"]["code"], "OUTPUTS_REFUSED");
+    sent["refused"]["why"] = "a LightingOutcome".into();
+    assert_eq!(sent, fixture["appLights"]);
+    let nothing = serde_json::to_value(AppLightsSnapshot::default()).unwrap();
+    assert!(nothing["on"].is_null() && nothing["refused"].is_null());
 }

@@ -76,7 +76,7 @@ describe("useHeldEdit", () => {
     expect(commit).not.toHaveBeenCalled();
   });
 
-  // The 3D room gave way to the plan mid-drag: the steps after it are saved as they come, and the one
+  // The 3D room gave way to the flat picture mid-drag: the steps after it are saved as they come, and the one
   // held before them, saved last, put an older height over them.
   it("forgets what it held once a later step cannot be shown", () => {
     const { result, preview, commit } = renderHeld();

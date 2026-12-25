@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { __setMissingHueAreaForTests } from "@/features/hue/state/missingHueArea";
 import type { LightRow } from "@/shared/contracts/lights";
 import { hueRow, lightsNow, stripRow } from "@/test/lights";
 
@@ -14,7 +15,12 @@ vi.mock("../../lightsEventsApi", () => ({ listenLightsChanged: () => new Promise
 const input: ShellLightsInput = { localSink: null, selectedTargets: ["usb"], missingTargets: [] };
 const lights = (patch: Partial<ShellLightsInput> = {}) => renderHook(() => useShellLights({ ...input, ...patch })).result;
 
-beforeEach(() => act(() => lightsStore.store.set({ snapshot: null })));
+beforeEach(() =>
+  act(() => {
+    lightsStore.store.set({ snapshot: null });
+    __setMissingHueAreaForTests(null);
+  }),
+);
 
 describe("useShellLights", () => {
   it("is Rust's list, and follows it", () => {
@@ -27,6 +33,17 @@ describe("useShellLights", () => {
     ]);
     act(() => void lightsStore.ingest(lightsNow(stripRow("ready"))));
     expect(list.current.map(({ word }) => word)).toEqual(["lights:state.ready"]);
+  });
+
+  // "No lights" is an area without any, not a bridge without an area.
+  it.each([
+    ["create", "lights:state.noArea"],
+    ["choose", "lights:state.noAreaChosen"],
+    [null, "lights:state.noLights"],
+  ] as const)("says what a paired bridge lacks: %s", (missing, word) => {
+    __setMissingHueAreaForTests(missing);
+    act(() => void lightsStore.ingest(lightsNow(hueRow("noLights"), stripRow("lit"))));
+    expect(lights().current.map((light) => light.word)).toEqual([word, "lights:state.lit"]);
   });
 
   it("says nothing before the first answer, not even that a connected strip is new", () => {

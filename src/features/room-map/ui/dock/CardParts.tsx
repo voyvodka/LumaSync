@@ -6,7 +6,6 @@ import { formatNumber } from "@/shared/lib/formatNumber";
 import { IconButton } from "@/shared/ui/IconButton/IconButton";
 import { InfoTip } from "@/shared/ui/InfoTip/InfoTip";
 import { PickerList } from "@/shared/ui/PickerList/PickerList";
-import { Popover } from "@/shared/ui/Popover/Popover";
 
 import { DecimalField } from "../DecimalField";
 import type { Card, Field, HeightField, Main, Verb } from "./card";
@@ -158,17 +157,18 @@ function Control({ field, compact, describedBy }: { field: Field; compact: boole
   }
 }
 
-/** A value under its name. `width` fixes it to the bar's grid; without one it fills its cell. */
-export function Cell({ field, width, compact = false, tip = false }: { field: Field; width?: number; compact?: boolean; tip?: boolean }) {
+/** A value under its name. `width` fixes it to the bar's grid; in the sheet under "More" it fills half a row or the
+ *  whole of one, and says its hint behind an ⓘ. */
+export function Cell({ field, width, compact = false, sheet }: { field: Field; width?: number; compact?: boolean; sheet?: "half" | "whole" }) {
   const { t } = useTranslation();
   const hintId = useId();
   const described = field.hint ? hintId : undefined;
   return (
-    <span className={cx(styles.cell, field.span === 1 && styles.tight, tip && field.key === "x" && styles.newLine)} style={{ width }} title={tip ? undefined : field.hint}>
+    <span className={cx(styles.cell, sheet ? styles.inSheet : field.span === 1 && styles.tight, sheet === "whole" && styles.whole)} style={{ width }} title={sheet ? undefined : field.hint}>
       {field.label && (
         <span className={styles.label}>
           <span className={styles.labelText}>{field.caption ?? field.label}</span>
-          {tip && field.hint && (
+          {sheet && field.hint && (
             <span className={styles.tip}>
               <InfoTip label={t("common:hintFor", { label: field.label })}>{field.hint}</InfoTip>
             </span>
@@ -232,7 +232,7 @@ export function MainButton({ main }: { main: Main }) {
       <button
         ref={ref}
         type="button"
-        className={cx(styles.button, styles.main, main.accent && styles.accent)}
+        className={cx(styles.button, styles.main, main.last && styles.last, main.accent && styles.accent)}
         // Not `disabled`: the reason is its tooltip, which a disabled button does not show everywhere.
         aria-disabled={main.disabled || undefined}
         aria-busy={main.busy || undefined}
@@ -294,68 +294,5 @@ export function VerbIcon({ verb }: { verb: Verb }) {
       disabled={verb.disabled}
       onClick={verb.onPress}
     />
-  );
-}
-
-/** Everything the bar has no place for, each named; the same button on every card. */
-export function MoreButton({ card, extra, stopToo }: { card: Card; extra: readonly Field[]; stopToo: boolean }) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLButtonElement | null>(null);
-  const id = useId();
-  const fields = [...extra, ...card.more];
-  // A narrow bar has no room for the height's stop, so its words are here.
-  const height = stopToo ? card.quick.find((field) => field.kind === "height") : undefined;
-  const stop: Verb[] = height?.stop && !height.stop.on ? [{ key: "stop", label: height.stop.title, disabled: height.disabled, onPress: height.stop.onPress }] : [];
-  const verbs = [...stop, ...card.moreVerbs];
-  if (fields.length === 0 && verbs.length === 0) return null;
-  return (
-    <>
-      <button
-        ref={ref}
-        type="button"
-        className={cx(styles.button, styles.more, open && styles.buttonOpen)}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        data-dock-more=""
-        data-testid="dock-more"
-        onClick={() => setOpen((was) => !was)}
-      >
-        {t("roomMap:dock.more")}
-        <span className={cx(styles.chevron, open && styles.chevronOpen)}>
-          <IconChevronUp />
-        </span>
-      </button>
-      <Popover open={open} onClose={() => setOpen(false)} anchorRef={ref} side="above" width={296} id={id} label={t("roomMap:dock.more")} role="dialog">
-        <div className={styles.sheet}>
-          {card.note && <p className={styles.note}>{card.note}</p>}
-          {fields.length > 0 && (
-            <div className={styles.grid}>
-              {fields.map((field) => (
-                <Cell key={field.key} field={field} tip />
-              ))}
-            </div>
-          )}
-          {verbs.length > 0 && (
-            <div className={styles.verbs}>
-              {verbs.map((verb) => (
-                <button
-                  key={verb.key}
-                  type="button"
-                  className={styles.verb}
-                  title={verb.title}
-                  disabled={verb.disabled}
-                  aria-pressed={verb.pressed}
-                  onClick={verb.onPress}
-                >
-                  {verb.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      </Popover>
-    </>
   );
 }

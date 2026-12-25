@@ -6,6 +6,7 @@ use super::super::runtime::later;
 use super::*;
 use crate::app_light::saved::AppLight;
 use crate::app_light::watch::{Lights, NotStarted, Turn};
+use crate::commands::preview::{choice_answered, choice_pressed, PreviewSessionState};
 
 /// The lights, as the rule for apps asks for them.
 pub(crate) struct AppLighting<R: Runtime>(pub(crate) AppHandle<R>);
@@ -61,6 +62,8 @@ pub(super) struct Before {
     pub(super) looks: StoredTuning,
     /// Selected then, and out of the session because the app's light could not start on them.
     left_out: OutputTargets,
+    /// Who made the choice of `kind` that the launch's waits still owe an answer. The app's light is none.
+    chosen_from: Option<LightingOrigin>,
     /// A window changed the response, which was kept out of the file: the windows show it as the setting.
     response_shown: bool,
 }
@@ -70,13 +73,9 @@ pub(super) struct Before {
 struct AppRun {
     light: AppLight,
     play: AppPlay,
+    /// What it runs as. Another mode than the light's own once an edit has changed it.
+    kind: LightingModeKind,
     before: Before,
-}
-
-impl AppRun {
-    fn kind(&self) -> LightingModeKind {
-        self.play.mode.kind
-    }
 }
 
 #[derive(Default)]
@@ -110,6 +109,17 @@ impl OutputsState {
         locked(&self.app_light).run.is_some()
     }
 
+    /// What the outputs show is an app's light. Not what is left of one that was put out, by a lock, a quit
+    /// or its last output going. What is lit goes by what was applied, not by the kind that is asked for: a
+    /// change of it can still be refused, and the light goes on.
+    pub(crate) fn shows_for_app(&self, running: LightingModeKind) -> bool {
+        let state = locked(&self.app_light);
+        state.run.as_ref().is_some_and(|run| match running {
+            LightingModeKind::Off => run.kind == LightingModeKind::Off,
+            _ => state.shown,
+        })
+    }
+
     /// The light the user had before an app's, while one runs.
     pub(super) fn before_app_light(&self) -> Option<Before> {
         let state = locked(&self.app_light);
@@ -141,9 +151,21 @@ impl OutputsState {
         Some(taken)
     }
 
+    /// An app's light went dark with the strip, and the user's own under it did as well. `false` without one.
+    pub(super) fn rest_under_app_light(&self) -> bool {
+        let mut state = locked(&self.app_light);
+        let Some(before) = state.run.as_mut().map(|run| &mut run.before) else {
+            return false;
+        };
+        if before.kind != LightingModeKind::Off {
+            before.looks.rests_at = before.looks.level.map(|level| (before.kind, level));
+        }
+        true
+    }
+
     /// The kind an app's light runs, for a launch restore of a page that reloads.
     pub(super) fn app_light_kind(&self) -> Option<LightingModeKind> {
-        locked(&self.app_light).run.as_ref().map(AppRun::kind)
+        locked(&self.app_light).run.as_ref().map(|run| run.kind)
     }
 
     /// An output that went is no longer one the app's light left out.
@@ -203,6 +225,7 @@ impl OutputsState {
             Some(run) => {
                 run.light = light.clone();
                 run.play = play.clone();
+                run.kind = play.mode.kind;
             }
             // Only the light that runs is changed in place, and it is gone.
             None if turn.is_none() => return Err(NotNow::Overtaken),
@@ -210,7 +233,11 @@ impl OutputsState {
                 state.run = Some(AppRun {
                     light: light.clone(),
                     play: play.clone(),
-                    before: held,
+                    kind: play.mode.kind,
+                    before: Before {
+                        chosen_from: intent.chosen_from.take(),
+                        ..held
+                    },
                 });
             }
         }
@@ -240,7 +267,8 @@ impl OutputsState {
         self.may_begin(turn)?;
         let mut state = locked(&self.app_light);
         let before = Self::let_go(&mut intent, &mut state).ok_or(NotNow::Overtaken)?;
-        if nothing_runs && before.kind != LightingModeKind::Off && self.wait_for(before.kind) {
+        if nothing_runs && before.kind != LightingModeKind::Off && self.wait_for(&before) {
+            intent.chosen_from = before.chosen_from;
             return Ok((before, None));
         }
         // Nothing is lit for a user who is away: it is what the return brings back.
@@ -252,8 +280,9 @@ impl OutputsState {
     }
 
     /// What waits for an output that went under the app's light, or is still waking after a return, brings
-    /// `kind` up in its place. `false` where nothing waits.
-    fn wait_for(&self, kind: LightingModeKind) -> bool {
+    /// the user's light up in its place, as a launch where it was one. `false` where nothing waits.
+    fn wait_for(&self, before: &Before) -> bool {
+        let kind = before.kind;
         let mut waits = false;
         let mut plan_for = |plan: &mut BootRetryPlan| {
             if let BootRetryPlan::Resume { kind: waiting, .. } = plan {
@@ -269,6 +298,7 @@ impl OutputsState {
         }
         if let Some(wait) = locked(&self.boot_sink_wait).as_mut() {
             wait.kind = kind;
+            wait.returning &= !before.launching;
             waits = true;
         }
         waits
@@ -283,6 +313,7 @@ impl OutputsState {
         if before.hue_waited {
             intent.bring(OutputTarget::Hue);
         }
+        intent.chosen_from = before.chosen_from;
         let mut away = locked(&self.away);
         if away.is_some() {
             *away = before.put_out();
@@ -323,7 +354,7 @@ impl OutputsState {
     fn take_ended(&self, running: LightingModeKind) -> Option<Before> {
         let mut intent = locked(&self.intent);
         let mut state = locked(&self.app_light);
-        let kind = state.run.as_ref()?.kind();
+        let kind = state.run.as_ref()?.kind;
         let goes_on = kind == LightingModeKind::Off
             || running == kind
             || self.latest_ticket.load(Ordering::SeqCst) > self.last_turn.load(Ordering::SeqCst)
@@ -335,11 +366,23 @@ impl OutputsState {
         Self::let_go(&mut intent, &mut state)
     }
 
-    /// The run of `light`, as it plays now.
-    fn plays(&self) -> Option<(AppLight, AppPlay)> {
-        let state = locked(&self.app_light);
-        let run = state.run.as_ref()?;
-        Some((run.light.clone(), run.play.clone()))
+    /// What an app's light runs as.
+    fn runs_for_app(&self) -> Option<AppRun> {
+        locked(&self.app_light).run.clone()
+    }
+
+    /// Writes another mode into the run of an app's light, which goes on. What it was, with the ticket; none
+    /// without such a light.
+    fn admit_change_of_the_run(&self, kind: LightingModeKind) -> Option<(AppRun, u64)> {
+        let mut intent = locked(&self.intent);
+        let mut state = locked(&self.app_light);
+        let run = state.run.as_mut()?;
+        let was = run.clone();
+        run.kind = kind;
+        intent.run(kind);
+        intent.persist_mode = false;
+        intent.switch_off = kind == LightingModeKind::Off;
+        Some((was, self.issue_ticket()))
     }
 }
 
@@ -405,13 +448,45 @@ impl<R: Runtime> Lights for AppLighting<R> {
 }
 
 /// The words of a refusal that never reached the lights.
-fn refused(kind: LightingModeKind, code: &str) -> NotStarted {
-    let status = if code == "OUTPUTS_CALIBRATION_REQUIRED" {
-        calibration_required_status()
-    } else {
-        refused_status(code.to_string())
-    };
+fn refused(kind: LightingModeKind, reason: &str) -> NotStarted {
+    let status = refused_status(reason.to_string());
     not_started(kind, status, ApplyOutputsOutcome::default(), 0)
+}
+
+/// Nothing is there for a light to start on.
+#[derive(Clone, Copy, Debug)]
+enum NoOutput {
+    /// The user has every one switched off.
+    NoneOn,
+    NoLayout,
+    NoStrip,
+    Hue(HueLeftOutReason),
+}
+
+impl NoOutput {
+    /// In the words of a choice that met the same.
+    fn refuses(self, kind: LightingModeKind) -> NotStarted {
+        let mut outcome = ApplyOutputsOutcome::default();
+        let status = match self {
+            // `APP_LIGHT_NO_OUTPUT_ON` in `src/shared/contracts/appLight.ts`. A choice says nothing of it.
+            Self::NoneOn => refused_status("NO_OUTPUT_ON".to_string()),
+            Self::NoLayout => calibration_required_status(),
+            Self::NoStrip => {
+                let code = "DEVICE_NOT_CONNECTED";
+                outcome.apply_status = Some(CommandStatus::new(
+                    code,
+                    "Connect a USB LED device before enabling lighting modes.",
+                    None,
+                ));
+                refused_status(code.to_string())
+            }
+            Self::Hue(reason) => {
+                outcome.hue_not_started = Some(reason);
+                refused_status("HUE_NOT_READY".to_string())
+            }
+        };
+        not_started(kind, status, outcome, 0)
+    }
 }
 
 fn not_started(
@@ -472,29 +547,31 @@ async fn nobody_may_light<R: Runtime>(app: &AppHandle<R>) -> bool {
 }
 
 /// Why `kind` cannot start on what is there, asked before anything is touched.
-fn no_output_for<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKind) -> Option<&'static str> {
+fn no_output_for<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKind) -> Option<NoOutput> {
     if kind == LightingModeKind::Off {
         return None;
     }
     let targets = app.state::<LightingRuntimeState>().outputs.intent().targets;
+    if targets.is_empty() {
+        return Some(NoOutput::NoneOn);
+    }
     let on_strip = targets.contains(&OutputTarget::Usb) && usb_available(app);
     let persisted = shell_state::persisted(app);
     if on_strip {
         let laid_out = persisted.and_then(|saved| saved.led_calibration());
-        return laid_out.is_none().then_some("OUTPUTS_CALIBRATION_REQUIRED");
+        return laid_out.is_none().then_some(NoOutput::NoLayout);
     }
-    let driver = hue_driver_for(app);
+    let paired = persisted.is_some_and(|saved| hue_is_paired(&saved));
     let on_hue = targets.contains(&OutputTarget::Hue)
-        && (driver.runtime_active()
-            || persisted.is_some_and(|saved| hue_is_paired(&saved)) && !hue_known_unreachable(app));
+        && (hue_driver_for(app).runtime_active() || paired && !hue_known_unreachable(app));
     if on_hue {
         return None;
     }
-    let names_hue = targets.contains(&OutputTarget::Hue) && !targets.contains(&OutputTarget::Usb);
-    Some(if names_hue {
-        "HUE_NOT_READY"
-    } else {
-        "DEVICE_NOT_CONNECTED"
+    let hue_alone = targets.contains(&OutputTarget::Hue) && !targets.contains(&OutputTarget::Usb);
+    Some(match (hue_alone, paired) {
+        (false, _) => NoOutput::NoStrip,
+        (true, true) => NoOutput::Hue(HueLeftOutReason::Unreachable),
+        (true, false) => NoOutput::Hue(HueLeftOutReason::Config),
     })
 }
 
@@ -509,13 +586,13 @@ async fn begin<R: Runtime>(
     let state = app.state::<LightingRuntimeState>();
     let outputs = &state.outputs;
     let kind = play.mode.kind;
-    if let Some(code) = no_output_for(app, kind) {
-        return Ok(Err(refused(kind, code)));
+    if let Some(none) = no_output_for(app, kind) {
+        return Ok(Err(none.refuses(kind)));
     }
     let intent = outputs.intent();
     let waiting = outputs.waiting_mode();
     let hue_waits = outputs.hue_waits_to_join();
-    let earlier = outputs.plays();
+    let earlier = outputs.runs_for_app();
     let looks = state.tuning.stored();
     if earlier.is_none() {
         // From here on nothing that runs is saved.
@@ -542,6 +619,7 @@ async fn begin<R: Runtime>(
         dark: !lit,
         looks: looks.clone(),
         left_out: OutputTargets::new(),
+        chosen_from: None,
         response_shown: false,
     };
     let ticket = outputs.admit_app_light(turn, light, play, held.clone())?;
@@ -553,24 +631,32 @@ async fn begin<R: Runtime>(
     }
     let users = outputs.before_app_light().map(|before| before.looks);
     let saved = shell_state::persisted(app);
+    // Its own from the start, so that one an edit brings is kept when the light is applied again.
+    let response = || {
+        saved
+            .as_ref()
+            .and_then(PersistedShellState::lighting_intensity_preset)
+            .unwrap_or_default()
+    };
     let look = RunLook {
         mode: &play.mode,
         level: play.level,
-        smoothing: play.smoothing,
+        smoothing: (kind == LightingModeKind::Ambilight)
+            .then(|| play.smoothing.unwrap_or_else(response)),
         begins: turn.is_some(),
     };
     let delay = saved.as_ref().and_then(PersistedShellState::ambilight);
     state
         .tuning
         .play(users.unwrap_or(held.looks), look, delay.as_ref());
-    let result = run_for_an_app(app, ticket).await;
+    let result = run_for_an_app(app, ticket, false).await;
     let answer = settle_start(app, ticket, &intent, kind, result);
     let failed = match answer {
         Ok(()) => return Ok(Ok(())),
         Err(failed) => failed,
     };
     match earlier {
-        Some((light, play)) => go_back_to(app, ticket, light, play, looks).await,
+        Some(run) => go_back_to(app, ticket, run, looks).await,
         None => bring_back(app, outputs.admit_before(ticket)).await,
     }
     Ok(Err(failed))
@@ -579,10 +665,11 @@ async fn begin<R: Runtime>(
 async fn run_for_an_app<R: Runtime>(
     app: &AppHandle<R>,
     ticket: u64,
+    named_again: bool,
 ) -> Result<ApplyOutputsResult, String> {
     let app_light = &app.state::<LightingRuntimeState>().outputs.app_light;
     locked(app_light).starting = true;
-    let result = run_in_turn(app, ticket, TxKind::AppLight).await;
+    let result = run_in_turn(app, ticket, TxKind::AppLight { named_again }).await;
     locked(app_light).starting = false;
     result
 }
@@ -618,24 +705,19 @@ fn settle_start<R: Runtime>(
 }
 
 /// Another light for the app, or another app's, did not start: the one before it runs on.
-async fn go_back_to<R: Runtime>(
-    app: &AppHandle<R>,
-    ticket: u64,
-    light: AppLight,
-    play: AppPlay,
-    looks: StoredTuning,
-) {
+async fn go_back_to<R: Runtime>(app: &AppHandle<R>, ticket: u64, was: AppRun, looks: StoredTuning) {
     let state = app.state::<LightingRuntimeState>();
     let outputs = &state.outputs;
-    let kind = play.mode.kind;
+    let kind = was.kind;
     let next = {
         let mut intent = locked(&outputs.intent);
         let mut app_light = locked(&outputs.app_light);
         let Some(run) = app_light.run.as_mut() else {
             return;
         };
-        run.light = light;
-        run.play = play;
+        run.light = was.light;
+        run.play = was.play;
+        run.kind = kind;
         if outputs.is_superseded(ticket) {
             None
         } else {
@@ -647,7 +729,7 @@ async fn go_back_to<R: Runtime>(
     let Some(ticket) = next else {
         return;
     };
-    let again = run_for_an_app(app, ticket).await;
+    let again = run_for_an_app(app, ticket, false).await;
     let runs = again.is_ok_and(|result| result.snapshot.mode.kind == kind);
     if !runs && !outputs.is_superseded(ticket) {
         // The rule still has it on, and hears that it ended.
@@ -711,6 +793,7 @@ async fn bring_back<R: Runtime>(app: &AppHandle<R>, given: Option<(Before, Optio
     state.tuning.take_looks(before.looks.clone());
     tell_the_response(app, before.response_shown).await;
     let Some(ticket) = ticket else {
+        tell_whose_light(app);
         return;
     };
     if let Err(error) = run_in_turn(app, ticket, before.turn()).await {
@@ -736,6 +819,21 @@ pub(super) async fn end_left_showing<R: Runtime>(app: &AppHandle<R>, ticket: u64
     }
 }
 
+/// An app's light is over with no turn at the lights to follow, whose end would say so and would show the
+/// user's brightness again.
+fn tell_whose_light<R: Runtime>(app: &AppHandle<R>) {
+    let state = app.state::<LightingRuntimeState>();
+    let shown = state.snapshot.read();
+    let for_app = state.outputs.shows_for_app(shown.mode.kind);
+    let brightness = state.tuning.brightness().unwrap_or(shown.brightness);
+    if shown.for_app != for_app || shown.brightness != brightness {
+        state.snapshot.publish(app, |snapshot| {
+            snapshot.for_app = for_app;
+            snapshot.brightness = brightness;
+        });
+    }
+}
+
 /// Asked once a turn, or a wait for an output, is over: an app's light that ended with its last output,
 /// say. Nothing comes back then, as after any mode that ended so, and its app is left alone.
 pub(super) fn note_end_of_app_light<R: Runtime>(app: &AppHandle<R>) {
@@ -746,6 +844,7 @@ pub(super) fn note_end_of_app_light<R: Runtime>(app: &AppHandle<R>) {
     };
     info!("[outputs] the light of an app ended by itself");
     state.tuning.take_looks(before.looks);
+    tell_whose_light(app);
     crate::app_light::light_ended(app);
     if before.response_shown {
         let of = app.clone();
@@ -809,7 +908,7 @@ pub(crate) fn keep_response_for_the_run<R: Runtime>(
         let Some(run) = app_light.run.as_mut() else {
             return;
         };
-        if run.kind() != LightingModeKind::Ambilight {
+        if run.kind != LightingModeKind::Ambilight {
             return;
         }
         run.before.response_shown = true;
@@ -839,7 +938,10 @@ pub(crate) async fn play_scene_as_it_is_now<R: Runtime>(app: &AppHandle<R>) {
         changed.as_mut().enable();
         {
             let _turn = state.take_turn().await;
-            let Some((light, plays)) = state.outputs.plays() else {
+            let Some(AppRun {
+                light, play: plays, ..
+            }) = state.outputs.runs_for_app()
+            else {
                 return;
             };
             // Without the scene the rule ends the light itself.
@@ -863,6 +965,92 @@ pub(crate) async fn play_scene_as_it_is_now<R: Runtime>(app: &AppHandle<R>) {
         }
         changed.await;
     }
+}
+
+/// Whether `request` changes the look that runs and picks no light: a step of an edit, or a slider moved while
+/// a picture has the lights, which no retune reaches. Asks for no lock of the lighting, since the request
+/// has no ticket yet and one pressed after it would go first.
+pub(super) fn adjusts_what_runs<R: Runtime>(
+    app: &AppHandle<R>,
+    request: &ApplyOutputsRequest,
+) -> bool {
+    let Some(mode) = &request.mode else {
+        return false;
+    };
+    if !request.origin.is_choice() {
+        return false;
+    }
+    match request.scene {
+        Some(scene) => scene.adjusts,
+        // A mode that is pressed names its kind alone.
+        None => {
+            mode.chosen_brightness().is_some()
+                && mode.kind == app.state::<LightingRuntimeState>().outputs.intent().kind
+                && app
+                    .try_state::<PreviewSessionState>()
+                    .is_some_and(|preview| preview.has_scene())
+        }
+    }
+}
+
+/// Changes an app's light in a turn of its own, for what a retune cannot do: another mode, and any look while
+/// a picture has the lights. It is that run's, so the rule hears of no choice and nothing is saved. `None`
+/// where no app's light runs.
+pub(super) async fn change_the_run<R: Runtime>(
+    app: &AppHandle<R>,
+    mode: &LightingModeConfig,
+    scene: Option<ScenePlay>,
+) -> Result<Option<ApplyOutputsResult>, String> {
+    let state = app.state::<LightingRuntimeState>();
+    let outputs = &state.outputs;
+    let kind = mode.kind;
+    let looks = state.tuning.stored();
+    let intent = outputs.intent();
+    let Some((was, ticket)) = outputs.admit_change_of_the_run(kind) else {
+        return Ok(None);
+    };
+    // As for a choice: made while away, it is what the return finds, and a picture goes after the ticket.
+    locked(&outputs.away).take();
+    let picture = choice_pressed(app);
+    let own_response = mode.ambilight.as_ref();
+    if let Some(response) = own_response.and_then(|look| look.lighting_smoothing_preset) {
+        state.tuning.smooth_run(response);
+    }
+    // Started once more, after its capture or worker died.
+    let named_again = was.kind == kind && mode.chosen_brightness().is_none();
+    let (brightness, level) = match (scene, mode.chosen_brightness()) {
+        _ if named_again => (None, None),
+        (Some(scene), _) => (None, Some(scene.level())),
+        // As a retune dims: a scene at a level of its own is moved there.
+        (None, dimmed) if looks.level.is_some() => (None, dimmed.map(Some)),
+        (None, dimmed) => (dimmed, None),
+    };
+    state.tuning.store(
+        mode.solid.as_ref(),
+        mode.ambilight.as_ref(),
+        mode.effect.clone().map(normalize_effect).as_ref(),
+        brightness,
+        level,
+    );
+    if kind == LightingModeKind::Effect && was.kind != kind {
+        let saved = shell_state::persisted(app)
+            .and_then(|saved| saved.lighting_mode())
+            .and_then(|saved| saved.effect);
+        state.tuning.restart_sunrise(saved.as_ref());
+    }
+    let result = {
+        let _turn = state.take_turn().await;
+        let result = run_for_an_app(app, ticket, named_again).await;
+        if settle_start(app, ticket, &intent, kind, result.clone()).is_err() {
+            go_back_to(app, ticket, was, looks).await;
+        }
+        note_end_of_app_light(app);
+        result
+    };
+    choice_answered(app, picture);
+    let mut result = result?;
+    result.snapshot = state.snapshot.read();
+    Ok(Some(result))
 }
 
 /// A scene played over an app's light of the same kind. In a window that is a retune, which would dress up
