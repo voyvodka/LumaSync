@@ -924,7 +924,7 @@ calls them, and the main window alone is granted them ("The page that edits an a
 - **When the second read fails nobody knows what was done** (`HUE_AREA_OUTCOME_UNKNOWN`), and the next change
   settles it by the list it reads first (`Work::list`). A creation then shows as an area not seen before. A
   delete keeps its copy and offers the undo at once, the copy being all there is of the area: found gone, it is
-  made again; found there, it is chosen again, and none is made. An undone delete whose own end nobody saw
+  made again; found there, it is chosen again, none is made, and the undo is over. An undone delete whose own end nobody saw
   looks on the next try for an area like the copy that was not there before the first, and takes that one over.
 - **Only what differs is sent.** A name goes alone. The bridge takes no less than the whole list of lights,
   so a moved one sends every entry as it was read, its brightness share included, with new points in its own.
@@ -987,10 +987,12 @@ while it does.
   makes it. It opens only where the bridge itself said that it has none and none is chosen; a list that was not
   read opens nothing. Any other new area starts at the end of the list of areas.
 - **What can be undone is said with its undo, in one line**, until the next change, the undo itself, or a reload.
-  A press that did nothing gets the other line under it, with the code behind ⓘ. Every code of every command has
+  A press that did nothing gets the other line under it, with the code behind ⓘ. It is answered with the step
+  before it, which keeps what the page knows of that step: the area chosen before, the places in the room. Every code of every command has
   its sentence in `model/hueAreaMessage.ts`; a code added to the contract does not compile without one.
 - **A delete whose end nobody saw is looked up by the page itself.** It lists the areas once: without the area it was
-  deleted, with it nothing was and it is chosen again. Only a list that fails too leaves "not known", with the undo.
+  deleted, with it nothing was, and it is chosen again unless another one is by then. Rust offers the undo until it has
+  read a list of its own; the page drops it at once. Only a list that fails too leaves "not known", with the undo.
 - **Hue's pause is said before it happens.** Once lights come or go while the area is lit, the line under the name says
   that Hue stops for a few seconds, until the save is over. The runtime reads idle meanwhile; the page stays the lit
   one and its word is Connecting.
@@ -1001,7 +1003,10 @@ while it does.
 - **A picked place reaches the room.** The stream and the room read the room's records, not the bridge's, so the
   page writes each picked place into `roomMap.hueChannels` by the light's key (`model/hueAreaPlaces.ts`) and an undo
   puts the record back as it was. The light leaves the zone it was in when the place is outside it. While Hue is on
-  the bridge can refuse the places alone; they are kept in the room all the same, and the line says so.
+  the bridge can refuse the places; they are kept in the room all the same, and the line says so. A name it refused
+  with them stays in the open field. A pick reaches the room also where the bridge has the light at that spot already
+  (`HUE_AREA_NOTHING_TO_SAVE`): the room can have it elsewhere. Such a light reads "As in the room", and the picker
+  marks no spot for it.
 - **An open room follows.** An undone delete brings an area back under another id, and Rust moves the file; the room
   held in memory is moved by `hueAreaMoves`, or its next save would write the old id beside the new one.
 - **What is chosen is what the file says.** Rust chooses the area that was made and lets a deleted one go, so the page,
