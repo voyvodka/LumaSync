@@ -791,10 +791,14 @@ pub async fn retune_lighting<R: Runtime>(
                 "Stored; the lighting change in progress applies it when it lands.",
             )
         }
-        RetuneOutcome::NotRunning => retune_status(
-            "RETUNE_NOT_RUNNING",
-            "Stored for the next start; nothing of that kind is running.",
-        ),
+        RetuneOutcome::NotRunning => {
+            // Nothing is published, and the tray names what the next start brings.
+            crate::tray::follow(&app, &state.snapshot.read());
+            retune_status(
+                "RETUNE_NOT_RUNNING",
+                "Stored for the next start; nothing of that kind is running.",
+            )
+        }
     };
     Ok(RetuneLightingResult { status })
 }

@@ -1,0 +1,412 @@
+//! The tray: its icon and its menu. Rust owns both, so the menu is right with the window hidden, before
+//! the page has loaded and after it reloads. The page hands over its words, its status line and which of
+//! its mode buttons are disabled; everything else is read here. A press runs the lighting transaction
+//! from Rust. docs/architecture/ui-and-shell.md, "The tray menu is Rust's".
+
+mod colour_name;
+mod items;
+mod menu;
+mod open;
+mod texts;
+
+use std::sync::{Mutex, MutexGuard};
+
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime};
+
+use self::items::NativeItems;
+use self::menu::{changes, MenuView, Power, Slot, TrayFacts, BRIGHTNESS_STEPS, LIT_MODES};
+pub(crate) use self::texts::TrayTexts;
+use crate::commands::lighting_mode::outputs::{
+    rerun_tray_lighting, run_tray_lighting, set_tray_brightness, tray_looks,
+};
+use crate::commands::lighting_mode::snapshot::{LightingPhase, LightingRuntimeSnapshot};
+use crate::commands::lighting_mode::{LightingModeKind, LightingRuntimeState};
+use crate::commands::lighting_mode::{DEFAULT_EFFECT, DEFAULT_SOLID};
+use crate::commands::shell_state::{
+    self, lit_mode_kind, PersistedShellState, ShellStateChanged, LAST_LIT_KIND_KEY,
+};
+use crate::events::TRAY_SHOW_LED_PREVIEW_EVENT;
+use crate::{close_all_overlays, show_and_focus_settings, shutdown, MAIN_WINDOW_LABEL};
+
+const TRAY_ICON_ID: &str = "main-tray";
+
+/// `TrayLabels` in `src/shared/contracts/shell.ts`.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrayLabels {
+    pub(crate) texts: TrayTexts,
+    pub(crate) status: String,
+    pub(crate) locked_modes: Vec<LightingModeKind>,
+}
+
+/// `KeptTrayMenu` in `src/shared/contracts/shell.ts`.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeptTrayMenu {
+    texts: TrayTexts,
+}
+
+struct Tray<R: Runtime> {
+    items: NativeItems<R>,
+    desk: Mutex<Desk>,
+    /// Held while the menu is written to the settings file, so the newest one is written last.
+    keeping: Mutex<()>,
+}
+
+struct Desk {
+    facts: TrayFacts,
+    /// The snapshot `facts` follow; publishers can deliver an older one last.
+    revision: u64,
+    /// What the native menu says.
+    drawn: MenuView,
+    /// A press has ticked a line natively.
+    ticks_moved: bool,
+    open: bool,
+    /// The menu as it read when it last opened: a press does what stood there. `None` where the
+    /// system does not say that it opens.
+    read: Option<MenuView>,
+}
+
+impl<R: Runtime> Tray<R> {
+    /// The menu as an earlier run left it, with the lights off.
+    fn build(app: &AppHandle<R>) -> tauri::Result<Self> {
+        let desk = Desk::new(first_facts(shell_state::persisted(app).as_ref()));
+        Ok(Self {
+            items: NativeItems::build(app, &desk.drawn)?,
+            desk: Mutex::new(desk),
+            keeping: Mutex::new(()),
+        })
+    }
+
+    fn desk(&self) -> MutexGuard<'_, Desk> {
+        self.desk
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+impl Desk {
+    fn new(facts: TrayFacts) -> Self {
+        Self {
+            revision: 0,
+            drawn: facts.view(),
+            facts,
+            ticks_moved: false,
+            open: false,
+            read: None,
+        }
+    }
+
+    /// Whether the menu has to be drawn once `change` is made.
+    fn change(&mut self, change: impl FnOnce(&mut Self)) -> bool {
+        change(self);
+        self.ticks_moved || self.facts.view() != self.drawn
+    }
+
+    /// What to change natively now. Nothing while the menu is open: a line that turned into its
+    /// opposite under the pointer would be pressed for what it said before.
+    fn take_changes(&mut self) -> Vec<menu::Change> {
+        if self.open {
+            return Vec::new();
+        }
+        let after = self.facts.view();
+        let before = std::mem::replace(&mut self.drawn, after);
+        changes(&before, &self.drawn, std::mem::take(&mut self.ticks_moved))
+    }
+
+    fn opened(&mut self) {
+        self.open = true;
+        self.read = Some(self.drawn.clone());
+    }
+
+    /// The menu a press was made on.
+    fn pressed(&self) -> &MenuView {
+        self.read.as_ref().unwrap_or(&self.drawn)
+    }
+
+    fn follow(&mut self, snapshot: &LightingRuntimeSnapshot) {
+        if snapshot.revision < self.revision {
+            return;
+        }
+        self.revision = snapshot.revision;
+        self.facts.running = snapshot.mode.kind;
+        self.facts.phase = snapshot.phase;
+        self.facts.level = snapshot.mode.level;
+    }
+}
+
+/// Runs `change` and, where it changed a line, draws the menu. Posted rather than waited on: a quit can
+/// hold the main thread while a transaction still publishes. Each draw takes the newest state, so the
+/// order they run in does not matter.
+fn update<R: Runtime>(app: &AppHandle<R>, change: impl FnOnce(&mut Desk)) {
+    let Some(tray) = app.try_state::<Tray<R>>() else {
+        return;
+    };
+    let moved = tray.desk().change(change);
+    if !moved {
+        return;
+    }
+    let handle = app.clone();
+    if let Err(error) = app.run_on_main_thread(move || draw(&handle)) {
+        log::warn!("[tray] the menu was not redrawn: {error}");
+    }
+}
+
+/// On the main thread.
+fn draw<R: Runtime>(app: &AppHandle<R>) {
+    let Some(tray) = app.try_state::<Tray<R>>() else {
+        return;
+    };
+    let changes = tray.desk().take_changes();
+    for change in changes {
+        if let Err(error) = tray.items.make(&change) {
+            log::warn!("[tray] {change:?} was not drawn: {error}");
+        }
+    }
+}
+
+/// Every snapshot publish lands here, on whatever thread it was made. A test app has no tray.
+pub(crate) fn follow<R: Runtime>(app: &AppHandle<R>, snapshot: &LightingRuntimeSnapshot) {
+    if app.try_state::<Tray<R>>().is_none() {
+        return;
+    }
+    let looks = tray_looks(app);
+    update(app, |desk| {
+        desk.follow(snapshot);
+        if let Some(brightness) = looks.brightness {
+            desk.facts.brightness = brightness;
+        }
+        if let Some(solid) = looks.solid {
+            desk.facts.solid = solid;
+        }
+        if let Some(effect) = looks.effect {
+            desk.facts.effect = effect;
+        }
+    });
+}
+
+/// Every write to the settings file lands here, under its lock: nothing below may read the file.
+pub(crate) fn note_saved<R: Runtime>(app: &AppHandle<R>, changed: &ShellStateChanged) {
+    // A key that was removed is back to its default.
+    let named = |key: &str| {
+        changed.set.contains_key(key) || changed.remove.iter().any(|removed| removed == key)
+    };
+    if named(LAST_LIT_KIND_KEY) {
+        let kind = lit_mode_kind(changed.set.get(LAST_LIT_KIND_KEY));
+        update(app, |desk| desk.facts.last_lit = kind);
+    }
+}
+
+/// The main window's page is going, and what it had disabled goes with it: until the next one speaks,
+/// the transaction's own gates answer.
+pub(crate) fn page_leaves<R: Runtime>(app: &AppHandle<R>) {
+    update(app, |desk| desk.facts.locked.clear());
+}
+
+/// Sync, so one push is never overtaken by the one before it.
+#[tauri::command]
+pub fn update_tray_labels<R: Runtime>(app: AppHandle<R>, labels: TrayLabels) {
+    let TrayLabels {
+        texts,
+        status,
+        locked_modes,
+    } = labels;
+    let mut new_words = false;
+    update(&app, |desk| {
+        new_words = desk.facts.texts != texts;
+        desk.facts.texts = texts;
+        desk.facts.status = Some(status);
+        desk.facts.locked = locked_modes;
+    });
+    if new_words {
+        keep(&app);
+    }
+}
+
+/// Keeps the menu for the next start, off this thread: the write waits for the disk.
+fn keep<R: Runtime>(app: &AppHandle<R>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(tray) = app.try_state::<Tray<R>>() else {
+            return;
+        };
+        let _turn = tray
+            .keeping
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let kept = KeptTrayMenu {
+            texts: tray.desk().facts.texts.clone(),
+        };
+        let written = match serde_json::to_value(kept) {
+            Ok(serde_json::Value::Object(menu)) => shell_state::keep_tray_menu(&app, menu),
+            Ok(_) => return,
+            Err(error) => Err(error.to_string()),
+        };
+        if let Err(error) = written {
+            log::warn!("[tray] the menu was not kept for the next start: {error}");
+        }
+    });
+}
+
+/// What the menu says before anything has run and before any page has spoken.
+fn first_facts(saved: Option<&PersistedShellState>) -> TrayFacts {
+    let mode = saved.and_then(PersistedShellState::lighting_mode);
+    let (solid, effect) = mode
+        .map(|mode| (mode.solid, mode.effect))
+        .unwrap_or_default();
+    TrayFacts {
+        texts: saved
+            .and_then(PersistedShellState::tray_menu)
+            .and_then(|kept| TrayTexts::from_kept(kept.get("texts")?.as_object()?))
+            .unwrap_or_default(),
+        status: None,
+        locked: Vec::new(),
+        running: LightingModeKind::Off,
+        phase: LightingPhase::Idle,
+        brightness: saved.map_or(1.0, PersistedShellState::lighting_brightness),
+        level: None,
+        solid: solid.unwrap_or(DEFAULT_SOLID),
+        effect: effect.unwrap_or(DEFAULT_EFFECT),
+        last_lit: saved.map_or(
+            LightingModeKind::Ambilight,
+            PersistedShellState::last_lit_kind,
+        ),
+    }
+}
+
+/// Builds the icon and its menu. After the settings and the lighting runtime are managed.
+pub(crate) fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    let tray = Tray::build(app)?;
+    let icon = with_icon(TrayIconBuilder::with_id(TRAY_ICON_ID), app)
+        .menu(&tray.items.menu)
+        .tooltip("LumaSync")
+        // Left-click on tray icon → open/focus settings
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_and_focus_settings(tray.app_handle());
+            }
+        })
+        .on_menu_event(|app, event| {
+            if let Some(slot) = Slot::from_id(event.id.as_ref()) {
+                press(app, slot);
+            }
+        })
+        .build(app)?;
+    let app_heard = app.clone();
+    open::watch(&icon, move |open| menu_moves(&app_heard, open));
+    app.manage(tray);
+    // What was published while there was no tray to hear it.
+    if let Some(state) = app.try_state::<LightingRuntimeState>() {
+        follow(app, &state.snapshot.read());
+    }
+    Ok(())
+}
+
+/// macOS sizing, spacing & silhouette: NSStatusItem expects a ~22pt template image. The default window
+/// icon is the bundle's full-colour rounded-square (opaque dark background + yellow slash); under
+/// template-image masking only its alpha channel matters, so it would render as a solid white square in
+/// the menu bar. We instead embed a dedicated pre-built monochrome silhouette of the slash glyph at
+/// 44x44 (Retina-friendly; AppKit downscales to 22pt on non-Retina) and hand it over with
+/// `icon_templated` so AppKit treats the alpha as a mask and auto-tints for light/dark menu bar.
+///
+/// The asset is `include_bytes!`'d at compile time so the tray works whether or not the running binary
+/// can resolve its bundle resources directory at runtime.
+#[cfg(target_os = "macos")]
+fn with_icon<R: Runtime>(tray: TrayIconBuilder<R>, _app: &AppHandle<R>) -> TrayIconBuilder<R> {
+    // Pre-decoded RGBA bytes for `tray-icon@2x.png` (44x44).
+    // The companion PNG lives at `icons/tray-icon@2x.png`; the
+    // raw RGBA copy is generated from it via:
+    //   magick tray-icon@2x.png -depth 8 RGBA:tray-icon@2x.rgba
+    // We embed the raw form so we can hand it directly to
+    // `Image::new` without dragging in a PNG decoder at runtime.
+    const TRAY_ICON_RGBA: &[u8] = include_bytes!("../../icons/tray-icon@2x.rgba");
+    const TRAY_ICON_DIM: u32 = 44;
+    tray.icon_templated(tauri::image::Image::new(
+        TRAY_ICON_RGBA,
+        TRAY_ICON_DIM,
+        TRAY_ICON_DIM,
+    ))
+}
+
+/// Linux and Windows expect a full-colour tray icon.
+#[cfg(not(target_os = "macos"))]
+fn with_icon<R: Runtime>(tray: TrayIconBuilder<R>, app: &AppHandle<R>) -> TrayIconBuilder<R> {
+    match app.default_window_icon() {
+        Some(icon) => tray.icon(icon.clone()),
+        None => tray,
+    }
+}
+
+fn menu_moves<R: Runtime>(app: &AppHandle<R>, open: bool) {
+    let Some(tray) = app.try_state::<Tray<R>>() else {
+        return;
+    };
+    if open {
+        tray.desk().opened();
+    } else {
+        tray.desk().open = false;
+        draw(app);
+    }
+}
+
+/// A press on a line, on the main thread.
+fn press<R: Runtime>(app: &AppHandle<R>, slot: Slot) {
+    let Some(tray) = app.try_state::<Tray<R>>() else {
+        return;
+    };
+    let (power, running, last_lit) = {
+        let desk = tray.desk();
+        (
+            desk.pressed().power,
+            desk.facts.running,
+            desk.facts.last_lit,
+        )
+    };
+    match slot {
+        Slot::Open => show_and_focus_settings(app),
+        Slot::Power => run_tray_lighting(
+            app,
+            match power {
+                Power::Off => LightingModeKind::Off,
+                Power::On => last_lit,
+            },
+        ),
+        Slot::Mode(at) => {
+            untick(app);
+            let kind = LIT_MODES[at];
+            if kind == running {
+                rerun_tray_lighting(app, kind);
+            } else {
+                run_tray_lighting(app, kind);
+            }
+        }
+        Slot::Step(at) => {
+            untick(app);
+            set_tray_brightness(app, f32::from(BRIGHTNESS_STEPS[at]) / 100.0);
+        }
+        Slot::ShowPreview => {
+            let _ = app.emit_to(
+                EventTarget::webview_window(MAIN_WINDOW_LABEL),
+                TRAY_SHOW_LED_PREVIEW_EVENT,
+                (),
+            );
+        }
+        Slot::CloseOverlays => close_all_overlays(app),
+        Slot::Quit => shutdown::begin(app, shutdown::ShutdownTrigger::TrayQuit, false),
+        Slot::Status | Slot::Brightness => {}
+    }
+}
+
+/// A press ticks its line natively before the choice has run; what runs says which one is.
+fn untick<R: Runtime>(app: &AppHandle<R>) {
+    update(app, |desk| desk.ticks_moved = true);
+}
+
+#[cfg(test)]
+mod tests;

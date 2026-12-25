@@ -2,9 +2,7 @@
  * Tray Controller
  *
  * Frontend bridge for tray menu actions:
- * - Show LED Preview: opens the control popup (the lighting items — off,
- *   resume, solid — run the lighting transaction in Rust, never in a window)
- * - Label i18n: push translated strings to Rust via update_tray_labels
+ * - The preview item: opens the control popup (every other line runs in Rust, never in a window)
  * - Launch at login: set via plugin-autostart (no tray checkbox)
  *
  * Tray menu ID and event-name constants are imported from shell contracts —
@@ -41,7 +39,7 @@ export async function getStartupEnabled(): Promise<boolean> {
 // ---------------------------------------------------------------------------
 
 /**
- * Listen for the "Show LED Preview" tray action. The Rust tray handler
+ * Listen for the tray's preview item. The Rust tray handler
  * emits `tray:show-led-preview`; the app responds by opening (or focusing) the
  * control popup plus, when enabled, the digital-twin overlay.
  */

@@ -237,7 +237,7 @@ impl<R: Runtime> SnapshotSink for AppHandle<R> {
                 snapshot.revision
             );
         }
-        crate::sync_tray_modes(self, snapshot);
+        crate::tray::follow(self, snapshot);
     }
 }
 

@@ -6,9 +6,10 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tauri::async_runtime::{block_on, spawn};
 
+use super::gone_output_tests::wait_until;
 use super::outputs::{
-    apply_outputs_with, away_with, drop_local_output, refresh_running_with, tray_request,
-    ApplyOutputsRequest, ApplyOutputsResult, AwayEdge, Gone, LightingOrigin, TrayLighting,
+    apply_outputs_with, away_with, drop_local_output, refresh_running_with, retune_from_tray,
+    tray_request, ApplyOutputsRequest, ApplyOutputsResult, AwayEdge, Gone, LightingOrigin,
 };
 use super::preview_scene::{start_scene_lighting, stop_scene_lighting, SceneLighting};
 use super::snapshot::{LightingRuntimeSnapshot, OutputTarget};
@@ -177,7 +178,7 @@ fn a_mode_pressed_after_a_scene_with_a_level_runs_at_the_users_brightness() {
             origin: LightingOrigin::User,
             scene: None,
         },
-        tray_request(TrayLighting::Ambilight),
+        tray_request(LightingModeKind::Ambilight),
     ] {
         let rig = night();
         block_on(apply_outputs_with(&rig.handle(), request)).unwrap();
@@ -432,7 +433,7 @@ fn the_running_mode_asked_for_over_a_scene_still_on_its_way_is_at_the_users_brig
     }
     let handle = rig.handle();
     let back = spawn(async move {
-        let request = tray_request(TrayLighting::Ambilight);
+        let request = tray_request(LightingModeKind::Ambilight);
         apply_outputs_with(&handle, request).await
     });
     std::thread::sleep(Duration::from_millis(50));
@@ -462,4 +463,83 @@ fn an_effect_scene_plays_at_its_level() {
     send(&rig, Some(sunrise), at(1.0));
 
     assert_eq!(levels(&rig), (Some(1.0), Some(1.0), YOURS));
+}
+
+// ---------------------------------------------------------------------------
+// The tray's brightness: the slider's own way, without a window
+// ---------------------------------------------------------------------------
+
+fn from_tray(rig: &Rig, brightness: f32) -> Option<String> {
+    block_on(retune_from_tray(&rig.handle(), brightness))
+        .expect("the retune resolves")
+        .map(|result| result.status.code)
+}
+
+#[test]
+fn a_brightness_from_the_tray_is_the_users_and_keeps_the_look() {
+    let rig = dimmed();
+    send(&rig, Some(solid(0.55)), AT_YOURS);
+
+    assert_eq!(from_tray(&rig, 0.75).as_deref(), Some("RETUNE_APPLIED"));
+
+    assert_eq!(levels(&rig), (Some(0.75), None, 0.75));
+    let running = snapshot(&rig).mode.solid.unwrap();
+    assert_eq!((running.r, running.g, running.b), (255, 110, 20));
+    // Shown in the open windows, which follow the snapshot, and saved as their slider's is.
+    assert_eq!(rig.published().last().unwrap()["brightness"], json!(0.75));
+    wait_until("the brightness was not saved", || {
+        rig.saved("lightingMode")
+            .is_some_and(|saved| saved["ambilight"]["brightness"] == json!(0.75))
+    });
+}
+
+#[test]
+fn a_brightness_from_the_tray_dims_a_scene_with_a_level_for_this_run_alone() {
+    let rig = night();
+
+    assert_eq!(from_tray(&rig, 0.25).as_deref(), Some("RETUNE_APPLIED"));
+
+    assert_eq!(levels(&rig), (Some(0.25), Some(0.25), YOURS));
+    wait_until("the level was not saved", || {
+        rig.saved("lightingMode")
+            .is_some_and(|saved| saved["sceneLevel"]["level"] == json!(0.25))
+    });
+    let saved = rig.saved("lightingMode").unwrap();
+    assert_eq!(saved["solid"]["brightness"], json!(YOURS), "{saved}");
+}
+
+#[test]
+fn a_brightness_from_the_tray_does_nothing_while_the_lights_are_off() {
+    let rig = dimmed();
+    send(&rig, Some(kind_only(LightingModeKind::Off)), None);
+
+    assert_eq!(from_tray(&rig, 1.0), None);
+
+    assert_eq!(levels(&rig), (None, None, YOURS));
+}
+
+/// A press while the lights are still coming up: the start it waits for lands at it.
+#[test]
+fn a_brightness_from_the_tray_during_a_start_lands_with_it() {
+    let _watchdog = Watchdog::arm(
+        "a_brightness_from_the_tray_during_a_start_lands_with_it",
+        Duration::from_secs(20),
+    );
+    let rig = dimmed();
+    let gate = rig.hue.hold_starts();
+    let handle = rig.handle();
+    let start = ApplyOutputsRequest {
+        mode: Some(kind_only(LightingModeKind::Solid)),
+        ..outputs(&["usb", "hue"])
+    };
+    let start = spawn(async move { apply_outputs_with(&handle, start).await });
+    while rig.hue.starts_entered() == 0 {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let code = from_tray(&rig, 0.5);
+    gate.add_permits(4);
+    block_on(start).unwrap().unwrap();
+
+    assert_eq!(snapshot(&rig).mode.kind, LightingModeKind::Solid);
+    assert_eq!(levels(&rig), (Some(0.5), None, 0.5), "{code:?}");
 }

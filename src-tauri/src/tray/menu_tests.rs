@@ -1,0 +1,230 @@
+use super::*;
+use crate::commands::lighting_mode::{DEFAULT_EFFECT, DEFAULT_SOLID};
+
+/// The words of `trayTextsFallback.json`, with nothing running.
+pub(in crate::tray) fn facts() -> TrayFacts {
+    TrayFacts {
+        texts: TrayTexts::default(),
+        status: None,
+        locked: Vec::new(),
+        running: LightingModeKind::Off,
+        phase: LightingPhase::Idle,
+        brightness: 0.35,
+        level: None,
+        solid: DEFAULT_SOLID,
+        effect: DEFAULT_EFFECT,
+        last_lit: LightingModeKind::Ambilight,
+    }
+}
+
+fn turkish() -> TrayTexts {
+    let mut texts = TrayTexts::default();
+    for (word, turkish) in [
+        (&mut texts.solid_color, "Sabit Renk"),
+        (&mut texts.effect, "Efekt"),
+        (&mut texts.brightness, "Parlaklık (%{{percent}})"),
+        (&mut texts.percent, "%{{percent}}"),
+        (&mut texts.white, "Beyaz {{kelvin}} K"),
+    ] {
+        *word = turkish.into();
+    }
+    texts.colours.insert("orange".into(), "Turuncu".into());
+    texts.effects.insert("fireplace".into(), "Şömine".into());
+    texts
+}
+
+fn text(facts: &TrayFacts, slot: Slot) -> String {
+    facts.view().lines[&slot].text.clone()
+}
+
+/// (ticked, enabled) of the three modes.
+fn modes(facts: &TrayFacts) -> [(bool, bool); 3] {
+    let view = facts.view();
+    std::array::from_fn(|at| {
+        let line = &view.lines[&Slot::Mode(at)];
+        (line.checked.expect("a mode is ticked or not"), line.enabled)
+    })
+}
+
+#[test]
+fn what_runs_is_ticked_and_what_the_window_greys_is_grey() {
+    let mut facts = facts();
+    assert_eq!(modes(&facts), [(false, true); 3]);
+
+    facts.running = LightingModeKind::Ambilight;
+    assert_eq!(modes(&facts), [(true, true), (false, true), (false, true)]);
+
+    facts.phase = LightingPhase::Applying;
+    assert_eq!(
+        modes(&facts),
+        [(true, false), (false, false), (false, false)],
+        "a transaction greys every lit mode"
+    );
+
+    // No layout for a bound strip: the window greys every lit mode, and what would turn one on.
+    facts.phase = LightingPhase::Idle;
+    facts.running = LightingModeKind::Off;
+    facts.locked = LIT_MODES.to_vec();
+    assert_eq!(modes(&facts), [(false, false); 3]);
+    assert!(!facts.view().lines[&Slot::Power].enabled);
+
+    facts.locked = vec![LightingModeKind::Solid];
+    assert_eq!(
+        modes(&facts),
+        [(false, true), (false, false), (false, true)]
+    );
+    assert!(facts.view().lines[&Slot::Power].enabled);
+    facts.last_lit = LightingModeKind::Solid;
+    assert!(!facts.view().lines[&Slot::Power].enabled);
+}
+
+/// A Hue restart against a silent bridge runs for seconds, and a start the window made locks its own
+/// modes too. The line that ends either is there, and never grey.
+#[test]
+fn turning_off_is_offered_as_soon_as_something_runs_or_starts() {
+    let mut facts = facts();
+    facts.locked = LIT_MODES.to_vec();
+    for (running, phase) in [
+        (LightingModeKind::Off, LightingPhase::StartingHue),
+        (LightingModeKind::Off, LightingPhase::Applying),
+        (LightingModeKind::Solid, LightingPhase::Idle),
+        (LightingModeKind::Solid, LightingPhase::StartingHue),
+        (LightingModeKind::Effect, LightingPhase::Stopping),
+    ] {
+        facts.running = running;
+        facts.phase = phase;
+        let view = facts.view();
+        assert_eq!(view.power, Power::Off, "{running:?} {phase:?}");
+        let line = &view.lines[&Slot::Power];
+        assert_eq!(
+            (line.text.as_str(), line.enabled),
+            ("Turn Lights Off", true)
+        );
+    }
+
+    // The slow end of an Off: the lights are out already.
+    facts.running = LightingModeKind::Off;
+    facts.phase = LightingPhase::Stopping;
+    assert_eq!(facts.view().power, Power::On);
+    assert_eq!(text(&facts, Slot::Power), "Turn Lights On");
+}
+
+#[test]
+fn the_brackets_say_what_a_press_brings() {
+    let mut facts = facts();
+    assert_eq!(text(&facts, Slot::Mode(0)), "Ambilight");
+    assert_eq!(text(&facts, Slot::Mode(1)), "Solid Colour (White)");
+    assert_eq!(text(&facts, Slot::Mode(2)), "Effect (Wave)");
+
+    facts.texts = turkish();
+    (facts.solid.r, facts.solid.g, facts.solid.b) = (255, 110, 20);
+    facts.effect = serde_json::from_str(r#"{ "id": "fireplace" }"#).unwrap();
+    assert_eq!(text(&facts, Slot::Mode(1)), "Sabit Renk (Turuncu)");
+    assert_eq!(text(&facts, Slot::Mode(2)), "Efekt (Şömine)");
+    facts.solid.kelvin = Some(2700);
+    assert_eq!(text(&facts, Slot::Mode(1)), "Sabit Renk (Beyaz 2700 K)");
+
+    // Words from a page that does not know the colour or the effect yet.
+    facts.texts.effects.clear();
+    assert_eq!(text(&facts, Slot::Mode(2)), "Efekt");
+}
+
+#[test]
+fn every_colour_and_effect_has_a_word_to_stand_in_the_brackets() {
+    let texts = TrayTexts::default();
+    for r in (0..=255).step_by(51) {
+        for g in (0..=255).step_by(51) {
+            for b in (0..=255).step_by(51) {
+                assert!(texts.colours.contains_key(colour_name(r, g, b)));
+            }
+        }
+    }
+    let catalogue: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../src/shared/contracts/effectCatalogue.json"
+    ))
+    .unwrap();
+    let effects: Vec<_> = catalogue["effects"].as_object().unwrap().keys().collect();
+    assert_eq!(texts.effects.keys().collect::<Vec<_>>(), effects);
+}
+
+#[test]
+fn the_brightness_line_says_what_the_lights_are_at() {
+    let mut facts = facts();
+    facts.texts = turkish();
+    let view = facts.view();
+    assert_eq!(view.lines[&Slot::Brightness].text, "Parlaklık (%35)");
+    assert!(!view.lines[&Slot::Brightness].enabled, "nothing to dim");
+    assert!((0..5).all(|at| view.lines[&Slot::Step(at)].checked == Some(false)));
+
+    facts.running = LightingModeKind::Solid;
+    facts.brightness = 0.5;
+    let view = facts.view();
+    assert_eq!(view.lines[&Slot::Brightness].text, "Parlaklık (%50)");
+    assert!(view.lines[&Slot::Brightness].enabled);
+    let ticks: Vec<_> = (0..5)
+        .map(|at| view.lines[&Slot::Step(at)].clone())
+        .filter(|line| line.checked == Some(true))
+        .collect();
+    assert_eq!(ticks.len(), 1);
+    assert_eq!(ticks[0].text, "%50");
+
+    // A scene at a level of its own.
+    facts.level = Some(0.12);
+    assert_eq!(text(&facts, Slot::Brightness), "Parlaklık (%12)");
+}
+
+#[test]
+fn only_what_reads_differently_is_drawn() {
+    let mut facts = facts();
+    facts.running = LightingModeKind::Ambilight;
+    let before = facts.view();
+    assert_eq!(changes(&before, &facts.view(), false), []);
+
+    facts.brightness = 0.352;
+    assert_eq!(changes(&before, &facts.view(), false), [], "still 35 %");
+
+    facts.brightness = 0.36;
+    assert_eq!(
+        changes(&before, &facts.view(), false),
+        [Change::Text(Slot::Brightness, "Brightness (36%)".into())]
+    );
+
+    let before = facts.view();
+    facts.running = LightingModeKind::Off;
+    assert_eq!(
+        changes(&before, &facts.view(), false),
+        [
+            Change::Text(Slot::Power, "Turn Lights On".into()),
+            Change::Checked(Slot::Mode(0), false),
+            Change::Enabled(Slot::Brightness, false),
+        ]
+    );
+}
+
+#[test]
+fn a_press_puts_every_tick_back_and_nothing_else() {
+    let view = facts().view();
+    let ticks = changes(&view, &view, true);
+    assert_eq!(ticks.len(), LIT_MODES.len() + BRIGHTNESS_STEPS.len());
+    assert!(ticks
+        .iter()
+        .all(|change| matches!(change, Change::Checked(_, false))));
+}
+
+#[test]
+fn the_ids_are_the_contracts() {
+    let contract = include_str!("../../../src/shared/contracts/shell.ts");
+    let view = facts().view();
+    for slot in view.lines.keys() {
+        assert_eq!(Slot::from_id(&slot.id()), Some(*slot));
+        let id = match slot {
+            Slot::Step(_) => STEP_ID.to_string(),
+            slot => slot.id(),
+        };
+        assert!(
+            contract.contains(&format!("\"{id}\"")),
+            "{id} is not in TRAY_MENU_IDS"
+        );
+    }
+    assert_eq!(Slot::from_id("tray-mode-off"), None);
+}

@@ -1,24 +1,5 @@
 import type { TranslationKey } from "@/features/i18n/catalogue";
-
-/** The plain names a colour scene is suggested under, in hue order. */
-export const COLOUR_NAMES = [
-  "white",
-  "grey",
-  "red",
-  "orange",
-  "amber",
-  "yellow",
-  "lime",
-  "green",
-  "teal",
-  "cyan",
-  "blue",
-  "indigo",
-  "purple",
-  "magenta",
-  "pink",
-] as const;
-export type ColourName = (typeof COLOUR_NAMES)[number];
+import type { ColourName } from "@/shared/contracts/scenes";
 
 /** Where each hue name starts, in degrees; red wraps past 345°. */
 const HUES: readonly [number, ColourName][] = [
@@ -40,7 +21,8 @@ const HUES: readonly [number, ColourName][] = [
 
 /**
  * The word a person would use for a colour: a new scene offered "#FF0010" as its name. Pale or
- * washed-out colours are white or grey; the rest are named by their hue.
+ * washed-out colours are white or grey; the rest are named by their hue. The tray names Solid's colour
+ * the same way (`tray/colour_name.rs`), held to this by `colourName.parity.json`.
  */
 export function colourName(r: number, g: number, b: number): ColourName {
   const max = Math.max(r, g, b) / 255;

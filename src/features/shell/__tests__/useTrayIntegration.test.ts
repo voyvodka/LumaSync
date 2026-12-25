@@ -79,7 +79,7 @@ describe("useTrayIntegration", () => {
     await waitFor(() => expect(updateTrayLabelsMock).toHaveBeenCalledTimes(1));
     const first = updateTrayLabelsMock.mock.calls[0][0];
     expect(first.lockedModes).toEqual(["ambilight", "solid"]);
-    expect(Object.keys(first)).toEqual(expect.arrayContaining(["lightsOff", "ambilight", "solidColor"]));
+    expect(Object.keys(first.texts)).toEqual(expect.arrayContaining(["turnOff", "turnOn", "ambilight", "solidColor"]));
 
     view.rerender({ status: { mode: "off", outputs: [] }, lockedModes: [] });
     await waitFor(() => expect(updateTrayLabelsMock).toHaveBeenCalledTimes(2));

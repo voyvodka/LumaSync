@@ -7,9 +7,13 @@ import { source, calibrationSource, platformSource } from "./sources.mjs";
 const REQUIRED_TRAY_IDS = [
   "open-settings",
   "status-indicator",
-  "tray-mode-off",
+  "tray-power",
   "tray-mode-ambilight",
   "tray-mode-solid",
+  "tray-mode-effect",
+  "tray-brightness",
+  "tray-brightness-",
+  "tray-close-overlays",
   "quit",
 ];
 
@@ -72,6 +76,8 @@ const REQUIRED_V15_STATE_FIELDS = [
   "hideStripOffNotice",
   // Room layouts; additive, absent ⇒ one implicit room, the stored `roomMap`.
   "roomLayouts",
+  // The tray menu's last words; additive, absent ⇒ English until the page speaks.
+  "trayMenu",
   // The chosen display's record; additive, absent ⇒ `selectedDisplayId` alone.
   "captureDisplay",
 ];

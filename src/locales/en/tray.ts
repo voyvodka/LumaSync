@@ -1,9 +1,14 @@
 export default {
   openSettings: "Open LumaSync",
-  lightsOff: "Lights Off",
+  turnOff: "Turn Lights Off",
+  turnOn: "Turn Lights On",
   ambilight: "Ambilight",
   solidColor: "Solid Colour",
   effect: "Effect",
+  /** A mode and what it brings back: "Solid Colour (Orange)". */
+  named: "{{mode}} ({{name}})",
+  brightness: "Brightness ({{percent}}%)",
+  percent: "{{percent}}%",
   closeOverlays: "Close LEDs on Screen",
   quit: "Quit LumaSync",
   /** The OS notification's title when a tray choice fell short. */

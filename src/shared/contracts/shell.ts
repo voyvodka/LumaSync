@@ -1,4 +1,5 @@
 import type { ColorCorrectionConfig } from "./device";
+import type { EffectId } from "./effects";
 import type { DisplayId, SavedDisplay } from "./display";
 import type { AmbilightPayload, EffectPayload, LightingModeConfig, LightingModeKind, LitModeKind, SolidColorPayload } from "./mode";
 import type {
@@ -12,7 +13,7 @@ import type {
 } from "./hue";
 import type { RoomMapConfig } from "./roomMap";
 import type { StoredRoomLayouts } from "./roomLayouts";
-import type { StoredScene } from "./scenes";
+import type { ColourName, StoredScene } from "./scenes";
 import type { LedStrip } from "./strips";
 
 /**
@@ -54,27 +55,52 @@ export const SHELL_COMMANDS = {
 
 export type ShellCommand = (typeof SHELL_COMMANDS)[keyof typeof SHELL_COMMANDS];
 
-/** `update_tray_labels` — the current locale's tray menu labels. Every field is
- * required: Rust's `TrayLabels` has no serde defaults, so a missing key fails
- * the whole call. */
-export interface TrayLabels {
+/**
+ * The words of the tray menu in one language. Rust writes the lines from them, so they are right with
+ * no page to ask: `{{…}}` stays in for it to fill. It keeps the last ones (`KeptTrayMenu`).
+ */
+export interface TrayTexts {
   openSettings: string;
-  /** The disabled status line under it — the running mode and its outputs. */
-  status: string;
-  /** The mode items, a check group: Rust checks the one that runs. */
-  lightsOff: string;
+  /** The status line while nothing runs, for a menu opened before the page has said another. */
+  statusOff: string;
+  /** The one on/off line, by what a press does. */
+  turnOff: string;
+  turnOn: string;
   ambilight: string;
   solidColor: string;
   effect: string;
+  /** A mode and what it brings back: `{{mode}}`, `{{name}}`. */
+  named: string;
+  /** `{{percent}}`. */
+  brightness: string;
+  /** One step of it: `{{percent}}`. */
+  percent: string;
+  showLedPreview: string;
+  closeOverlays: string;
+  quit: string;
+  /** A white by its temperature: `{{kelvin}}`. */
+  white: string;
+  colours: Record<ColourName, string>;
+  effects: Record<EffectId, string>;
+}
+
+/** `update_tray_labels` — what the main window has to say about the tray menu. Rust knows the rest. */
+export interface TrayLabels {
+  texts: TrayTexts;
+  /** The disabled status line — the running mode and its outputs. */
+  status: string;
   /**
    * The modes the main window's own mode buttons have disabled right now — no
    * layout for a bound strip, no output, a choice in flight. The tray greys
    * the same ones, and every lit mode while a transaction runs, but never Off.
    */
   lockedModes: LightingModeKind[];
-  showLedPreview: string;
-  closeOverlays: string;
-  quit: string;
+}
+
+/** `ShellState.trayMenu`: the tray menu as the last page left it, for a start whose page is not there
+ *  yet. Written by Rust alone. */
+export interface KeptTrayMenu {
+  texts: TrayTexts;
 }
 
 /** Response from `get_launch_context`. A plain read that cannot fail, so no status. */
@@ -95,19 +121,26 @@ export interface LaunchContext {
 export const TRAY_MENU_IDS = {
   OPEN_SETTINGS: "open-settings",
   STATUS_INDICATOR: "status-indicator",
+  /** Off, or the last mode back on: whichever it said when the menu opened. */
+  POWER: "tray-power",
   /** The mode check group. Each runs the lighting transaction with origin `tray`. */
-  MODE_OFF: "tray-mode-off",
   MODE_AMBILIGHT: "tray-mode-ambilight",
   MODE_SOLID: "tray-mode-solid",
   MODE_EFFECT: "tray-mode-effect",
+  BRIGHTNESS: "tray-brightness",
+  /** Followed by the percent: 10, 25, 50, 75 or 100. A native menu has no slider. */
+  BRIGHTNESS_STEP: "tray-brightness-",
   /**
    * Opens (or focuses) the LED preview surface: the interactive
    * control popup plus, when enabled, the digital-twin overlay. Lets the
    * user reach the preview/test experience without opening full settings.
    */
   SHOW_LED_PREVIEW: "tray-show-led-preview",
+  /** The rescue: Rust alone, whatever the page is doing. */
+  CLOSE_OVERLAYS: "tray-close-overlays",
   QUIT: "quit",
 } as const;
+
 
 export type TrayMenuId = (typeof TRAY_MENU_IDS)[keyof typeof TRAY_MENU_IDS];
 
@@ -117,7 +150,7 @@ export type TrayMenuId = (typeof TRAY_MENU_IDS)[keyof typeof TRAY_MENU_IDS];
 
 /**
  * Companion to `TRAY_MENU_IDS.SHOW_LED_PREVIEW`: the tray's menu-click handler
- * (`lib.rs`) emits this once it has matched the item ID, so a frontend that
+ * (`tray/mod.rs`) emits this once it has matched the item ID, so a frontend that
  * never sees Tauri menu events still reacts to the click.
  */
 export const TRAY_SHOW_LED_PREVIEW_EVENT = "tray:show-led-preview" as const;
@@ -251,6 +284,8 @@ export interface ShellState {
   lastSection: SectionId;
   /** Whether the user has already seen the "minimized to tray" one-time hint */
   trayHintShown: boolean;
+  /** The tray menu's last words. Written and read by Rust alone. Additive, no schema bump. */
+  trayMenu?: KeptTrayMenu;
   /**
    * Language code ("en", "tr"): the user's, or the one the first launch took from the system.
    * Absent where nobody chose and the system's is none of ours, and in an older install that never

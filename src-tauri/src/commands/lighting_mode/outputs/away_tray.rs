@@ -229,80 +229,13 @@ pub(super) fn strips_are_current<R: Runtime>(app: &AppHandle<R>) -> Result<bool,
     Ok(drives_strips_of(&owner, &strips))
 }
 
-/// The tray's mode check group. It runs the transaction from Rust, so it works
-/// whether or not a window is loaded.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TrayLighting {
-    Off,
-    Ambilight,
-    Solid,
-    Effect,
-}
-
-impl TrayLighting {
-    pub const ALL: [Self; 4] = [Self::Off, Self::Ambilight, Self::Solid, Self::Effect];
-
-    pub fn kind(self) -> LightingModeKind {
-        match self {
-            Self::Off => LightingModeKind::Off,
-            Self::Ambilight => LightingModeKind::Ambilight,
-            Self::Solid => LightingModeKind::Solid,
-            Self::Effect => LightingModeKind::Effect,
-        }
-    }
-
-    /// `TRAY_MENU_IDS.MODE_*` in `src/shared/contracts/shell.ts`.
-    pub fn menu_id(self) -> &'static str {
-        match self {
-            Self::Off => "tray-mode-off",
-            Self::Ambilight => "tray-mode-ambilight",
-            Self::Solid => "tray-mode-solid",
-            Self::Effect => "tray-mode-effect",
-        }
-    }
-
-    pub fn from_menu_id(id: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|item| item.menu_id() == id)
-    }
-}
-
-/// One item of the tray's mode group as it should read now.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TrayModeItem {
-    pub item: TrayLighting,
-    pub checked: bool,
-    pub enabled: bool,
-}
-
-/// The mode group for what runs. `locked` is what the main window's own mode
-/// buttons have disabled (`TrayLabels.lockedModes`); a transaction in flight
-/// greys every lit mode, as a choice in flight does there. Never Off: a Hue
-/// start or restart can wait many seconds on the bridge, and Off is what ends it.
-pub fn tray_mode_items(
-    running: LightingModeKind,
-    transitioning: bool,
-    locked: &[LightingModeKind],
-) -> [TrayModeItem; 4] {
-    TrayLighting::ALL.map(|item| TrayModeItem {
-        item,
-        checked: item.kind() == running,
-        enabled: item == TrayLighting::Off || (!transitioning && !locked.contains(&item.kind())),
-    })
-}
-
-/// A click on `item` asks for something. The mode that runs is no choice, but Off is one while a
-/// transaction runs: what it brings up does not show yet.
-pub fn is_tray_choice(item: TrayLighting, running: LightingModeKind, transitioning: bool) -> bool {
-    item.kind() != running || (item == TrayLighting::Off && transitioning)
-}
-
-/// The request a tray item sends. The payloads are left out on purpose: the
+/// The request a tray mode sends. The payload is left out on purpose: the
 /// transaction keeps the last colour — `DEFAULT_SOLID` before any — the last
 /// Ambilight settings, and the last effect.
-pub(crate) fn tray_request(item: TrayLighting) -> ApplyOutputsRequest {
+pub(crate) fn tray_request(kind: LightingModeKind) -> ApplyOutputsRequest {
     ApplyOutputsRequest {
         mode: Some(LightingModeConfig {
-            kind: item.kind(),
+            kind,
             ..LightingModeConfig::default()
         }),
         targets: None,
@@ -313,23 +246,75 @@ pub(crate) fn tray_request(item: TrayLighting) -> ApplyOutputsRequest {
 
 /// The answer is published as the snapshot's `lastOutcome`: the tray has no
 /// window to read a reply, so the main window raises it.
-pub fn run_tray_lighting<R: Runtime>(app: &AppHandle<R>, item: TrayLighting) {
+pub fn run_tray_lighting<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKind) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        match apply_outputs_with(&app, tray_request(item)).await {
-            Ok(result) => info!("[outputs] tray {item:?}: {}", result.status.code),
-            Err(error) => warn!("[outputs] tray {item:?} failed: {error}"),
+        match apply_outputs_with(&app, tray_request(kind)).await {
+            Ok(result) => info!("[outputs] tray {kind:?}: {}", result.status.code),
+            Err(error) => warn!("[outputs] tray {kind:?} failed: {error}"),
         }
     });
 }
 
 /// The running mode's own item: no choice, as its button in the main window is none, unless the
 /// mode's worker is dead and this is how it is started again.
-pub fn rerun_tray_lighting<R: Runtime>(app: &AppHandle<R>, item: TrayLighting) {
+pub fn rerun_tray_lighting<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKind) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         if blocking(&app, worker_dead).await.unwrap_or(false) {
-            run_tray_lighting(&app, item);
+            run_tray_lighting(&app, kind);
+        }
+    });
+}
+
+/// What the tray names beside what runs: the user's brightness, and what a press on Solid and on Effect
+/// brings back. `None` where this session has not said, before the launch restore.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct TrayLooks {
+    pub(crate) brightness: Option<f32>,
+    pub(crate) solid: Option<SolidColorPayload>,
+    pub(crate) effect: Option<EffectPayload>,
+}
+
+pub(crate) fn tray_looks<R: Runtime>(app: &AppHandle<R>) -> TrayLooks {
+    let stored = app.state::<LightingRuntimeState>().tuning.stored();
+    TrayLooks {
+        brightness: stored.brightness,
+        solid: stored.solid,
+        effect: stored.effect,
+    }
+}
+
+/// The slider's own way: what runs, or is coming up, at `brightness`. A scene that plays at a level of
+/// its own is dimmed for this run, and the user's brightness stays.
+pub(crate) async fn retune_from_tray<R: Runtime>(
+    app: &AppHandle<R>,
+    brightness: f32,
+) -> Result<Option<RetuneLightingResult>, String> {
+    let state = app.state::<LightingRuntimeState>();
+    let kind = state.outputs.intent().kind;
+    if kind == LightingModeKind::Off {
+        return Ok(None);
+    }
+    let persisted = shell_state::persisted(app);
+    let mut mode = payload_for(kind, &[], &state.tuning.stored(), persisted.as_ref());
+    mode.stamp_brightness(brightness);
+    let tuning = LightingTuning {
+        solid: mode.solid,
+        ambilight: mode.ambilight,
+        effect: mode.effect,
+        ..LightingTuning::default()
+    };
+    retune_lighting(app.clone(), tuning).await.map(Some)
+}
+
+pub fn set_tray_brightness<R: Runtime>(app: &AppHandle<R>, brightness: f32) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        match retune_from_tray(&app, brightness).await {
+            Ok(Some(result)) => info!("[outputs] tray brightness: {}", result.status.code),
+            Ok(None) => {}
+            Err(error) => warn!("[outputs] tray brightness failed: {error}"),
         }
     });
 }

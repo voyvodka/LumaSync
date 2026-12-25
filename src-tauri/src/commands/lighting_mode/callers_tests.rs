@@ -10,10 +10,9 @@ use tauri::async_runtime::block_on;
 
 use super::led_test_pattern::stop_led_test_pattern;
 use super::outputs::{
-    apply_outputs_with, drop_local_output, is_tray_choice, note_settings_saved, output_connected,
-    refresh_running_with, rerun_tray_lighting, restart_hue_with, tray_mode_items, tray_request,
-    ApplyOutputsRequest, ApplyOutputsResult, ConnectedBy, Gone, LightingOrigin, TrayLighting,
-    SETTINGS_REFRESH_DEBOUNCE,
+    apply_outputs_with, drop_local_output, note_settings_saved, output_connected,
+    refresh_running_with, rerun_tray_lighting, restart_hue_with, tray_request, ApplyOutputsRequest,
+    ApplyOutputsResult, ConnectedBy, Gone, LightingOrigin, SETTINGS_REFRESH_DEBOUNCE,
 };
 use super::preview_scene::{start_scene_queued, stop_scene_lighting};
 use super::snapshot::OutputTarget::{self, Hue, Usb};
@@ -231,16 +230,17 @@ fn a_kind_only_choice_keeps_the_last_colour() {
 
 #[test]
 fn the_tray_mode_items_are_choices_without_a_payload() {
-    for (item, kind) in [
-        (TrayLighting::Off, LightingModeKind::Off),
-        (TrayLighting::Ambilight, LightingModeKind::Ambilight),
-        (TrayLighting::Solid, LightingModeKind::Solid),
+    for kind in [
+        LightingModeKind::Off,
+        LightingModeKind::Ambilight,
+        LightingModeKind::Solid,
+        LightingModeKind::Effect,
     ] {
-        let request = tray_request(item);
+        let request = tray_request(kind);
         assert_eq!(request.origin, LightingOrigin::Tray);
         let mode = request.mode.unwrap();
         assert_eq!(mode.kind, kind);
-        assert!(mode.solid.is_none() && mode.ambilight.is_none());
+        assert!(mode.solid.is_none() && mode.ambilight.is_none() && mode.effect.is_none());
         assert!(request.targets.is_none());
     }
 }
@@ -252,7 +252,7 @@ fn the_tray_brings_ambilight_back_after_solid() {
     let rig = Rig::new(RigSetup::default());
     running(&rig, solid(7), &["usb"]);
 
-    let result = apply(&rig, tray_request(TrayLighting::Ambilight));
+    let result = apply(&rig, tray_request(LightingModeKind::Ambilight));
 
     assert_eq!(result.status.code, "OUTPUTS_APPLIED");
     assert_eq!(result.snapshot.mode.kind, LightingModeKind::Ambilight);
@@ -268,7 +268,7 @@ fn a_tray_solid_shows_the_last_colour_or_the_default() {
     {
         // One rig at a time: each holds the process-wide worker guard.
         let fresh = Rig::new(RigSetup::default());
-        let result = apply(&fresh, tray_request(TrayLighting::Solid));
+        let result = apply(&fresh, tray_request(LightingModeKind::Solid));
         assert_eq!(
             result.snapshot.mode.solid,
             Some(super::config::DEFAULT_SOLID)
@@ -277,75 +277,9 @@ fn a_tray_solid_shows_the_last_colour_or_the_default() {
 
     let used = Rig::new(RigSetup::default());
     running(&used, solid(42), &["usb"]);
-    apply(&used, tray_request(TrayLighting::Off));
-    let result = apply(&used, tray_request(TrayLighting::Solid));
+    apply(&used, tray_request(LightingModeKind::Off));
+    let result = apply(&used, tray_request(LightingModeKind::Solid));
     assert_eq!(result.snapshot.mode.solid.map(|s| s.r), Some(42));
-}
-
-#[test]
-fn the_tray_mode_group_checks_what_runs_and_greys_what_the_window_greys() {
-    let items = tray_mode_items(LightingModeKind::Ambilight, false, &[]);
-    assert_eq!(
-        items.map(|i| (i.item, i.checked, i.enabled)),
-        [
-            (TrayLighting::Off, false, true),
-            (TrayLighting::Ambilight, true, true),
-            (TrayLighting::Solid, false, true),
-            (TrayLighting::Effect, false, true),
-        ]
-    );
-
-    // No layout for a bound strip: the window greys every lit mode, never Off.
-    let locked = [
-        LightingModeKind::Ambilight,
-        LightingModeKind::Solid,
-        LightingModeKind::Effect,
-    ];
-    let items = tray_mode_items(LightingModeKind::Off, false, &locked);
-    assert_eq!(
-        items.map(|i| (i.checked, i.enabled)),
-        [(true, true), (false, false), (false, false), (false, false)]
-    );
-
-    let items = tray_mode_items(LightingModeKind::Solid, true, &[]);
-    assert_eq!(
-        items.map(|i| (i.checked, i.enabled)),
-        [(false, true), (false, false), (true, false), (false, false)],
-        "a transaction greys every lit mode, and never Off"
-    );
-}
-
-/// A Hue restart against a silent bridge runs for seconds, and a start the window made locks its own
-/// Off too. The tray's Off is what stops either.
-#[test]
-fn the_trays_off_is_there_and_works_whatever_is_under_way() {
-    let every = TrayLighting::ALL.map(TrayLighting::kind);
-    for transitioning in [false, true] {
-        let items = tray_mode_items(LightingModeKind::Ambilight, transitioning, &every);
-        assert!(items[0].enabled);
-        assert!(items[1..].iter().all(|item| !item.enabled));
-    }
-
-    let (off, solid) = (LightingModeKind::Off, LightingModeKind::Solid);
-    // A launch or a first start still reads Off: pressing Off is what cancels it.
-    assert!(is_tray_choice(TrayLighting::Off, off, true));
-    assert!(!is_tray_choice(TrayLighting::Off, off, false));
-    assert!(is_tray_choice(TrayLighting::Off, solid, true));
-    assert!(!is_tray_choice(TrayLighting::Solid, solid, true));
-}
-
-#[test]
-fn the_tray_menu_ids_are_the_contracts() {
-    let contract = include_str!("../../../../src/shared/contracts/shell.ts");
-    for item in TrayLighting::ALL {
-        assert!(
-            contract.contains(&format!("\"{}\"", item.menu_id())),
-            "{} is not in TRAY_MENU_IDS",
-            item.menu_id()
-        );
-        assert_eq!(TrayLighting::from_menu_id(item.menu_id()), Some(item));
-    }
-    assert_eq!(TrayLighting::from_menu_id("tray-resume-last-mode"), None);
 }
 
 // ---------------------------------------------------------------------------
@@ -366,7 +300,7 @@ fn a_tray_choice_that_fails_publishes_its_outcome() {
     let rig = Rig::new(RigSetup::default());
     rig.fail_capture(Some("AMBILIGHT_CAPTURE_PERMISSION_DENIED"));
 
-    let result = apply(&rig, tray_request(TrayLighting::Ambilight));
+    let result = apply(&rig, tray_request(LightingModeKind::Ambilight));
 
     assert_eq!(result.status.code, "OUTPUTS_START_FAILED");
     let outcome = last_outcome(&rig);
@@ -394,7 +328,7 @@ fn a_tray_solid_without_a_layout_publishes_the_calibration_refusal() {
         ..RigSetup::default()
     });
 
-    let result = apply(&rig, tray_request(TrayLighting::Solid));
+    let result = apply(&rig, tray_request(LightingModeKind::Solid));
 
     assert_eq!(result.status.code, "OUTPUTS_CALIBRATION_REQUIRED");
     let outcome = last_outcome(&rig);
@@ -412,7 +346,7 @@ fn an_answer_names_the_mode_that_was_asked_for() {
     running(&rig, ambilight(), &["usb"]);
     rig.seed(json!({ "ledCalibration": null }));
 
-    let result = apply(&rig, tray_request(TrayLighting::Solid));
+    let result = apply(&rig, tray_request(LightingModeKind::Solid));
 
     assert_eq!(result.status.code, "OUTPUTS_CALIBRATION_REQUIRED");
     assert_eq!(result.snapshot.mode.kind, LightingModeKind::Ambilight);
@@ -1072,8 +1006,8 @@ fn an_effect_is_saved_and_the_tray_brings_the_same_one_back() {
     assert_eq!(saved["kind"], json!("effect"));
     assert_eq!(saved["effect"]["id"], json!("breathe"));
 
-    apply(&rig, tray_request(TrayLighting::Off));
-    let result = apply(&rig, tray_request(TrayLighting::Effect));
+    apply(&rig, tray_request(LightingModeKind::Off));
+    let result = apply(&rig, tray_request(LightingModeKind::Effect));
     assert_eq!(result.snapshot.mode.kind, LightingModeKind::Effect);
     assert_eq!(result.snapshot.mode.effect, Some(breathe));
 }
@@ -1108,10 +1042,10 @@ fn choosing_a_sunrise_again_starts_it_over() {
     let rig = Rig::new(RigSetup::default());
     let an_hour_ago = super::config::unix_ms_now() - 3_600_000;
     running(&rig, sunrise_started(an_hour_ago), &["usb"]);
-    apply(&rig, tray_request(TrayLighting::Off));
+    apply(&rig, tray_request(LightingModeKind::Off));
 
     let before = super::config::unix_ms_now();
-    let again = apply(&rig, tray_request(TrayLighting::Effect));
+    let again = apply(&rig, tray_request(LightingModeKind::Effect));
     assert!(running_start(&again) >= before, "{again:?}");
     let saved = rig.saved("lightingMode").expect("saved");
     assert_eq!(saved["effect"]["startedAtMs"], json!(running_start(&again)));
@@ -1173,7 +1107,7 @@ fn a_saved_sunrise_the_tray_brings_back_starts_over() {
     rig.seed(json!({ "lightingMode": saved }));
 
     let before = super::config::unix_ms_now();
-    let chosen = apply(&rig, tray_request(TrayLighting::Effect));
+    let chosen = apply(&rig, tray_request(LightingModeKind::Effect));
     assert_eq!(
         chosen.snapshot.mode.kind,
         LightingModeKind::Effect,
@@ -1386,12 +1320,12 @@ fn choose_display(rig: &Rig, id: Option<&str>) {
 #[test]
 fn the_trays_running_mode_restarts_a_dead_capture_and_is_otherwise_no_choice() {
     let (rig, opened) = running_on_pushed_capture();
-    rerun_tray_lighting(&rig.handle(), TrayLighting::Ambilight);
+    rerun_tray_lighting(&rig.handle(), LightingModeKind::Ambilight);
     std::thread::sleep(Duration::from_millis(100));
     assert!(rig.state().snapshot.read().last_outcome.unwrap().origin == LightingOrigin::User);
 
     fail_last(&opened);
-    rerun_tray_lighting(&rig.handle(), TrayLighting::Ambilight);
+    rerun_tray_lighting(&rig.handle(), LightingModeKind::Ambilight);
     wait_until("the capture was not reopened", || {
         opened.lock().unwrap().len() == 2
     });

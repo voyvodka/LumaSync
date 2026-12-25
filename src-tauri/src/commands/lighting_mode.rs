@@ -48,6 +48,7 @@ pub use config::{
     AmbilightPayload, EffectPayload, LightingModeCommandResult, LightingModeConfig,
     LightingModeKind, SolidColorPayload,
 };
+pub(crate) use config::{DEFAULT_EFFECT, DEFAULT_SOLID};
 pub use led_test_pattern::{start_led_test_pattern, stop_led_test_pattern};
 pub use runtime::LightingRuntimeState;
 pub use transition::stop_lighting_blocking;

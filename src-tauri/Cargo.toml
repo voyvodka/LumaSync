@@ -121,6 +121,7 @@ windows-sys = { version = "0.101", features = [
   "Win32_System_SystemInformation",
   "Win32_System_SystemServices",
   "Win32_System_Threading",
+  "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
   "Wdk_System_SystemServices",
 ] }

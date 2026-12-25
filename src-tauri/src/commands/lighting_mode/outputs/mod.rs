@@ -29,10 +29,13 @@ use super::strip_set::strips_from;
 use super::transition::{
     apply_config_blocking, blank_usb_after_off, drives_strips_of, worker_start_failed,
 };
-use super::tuning::{accepting_for_running, LightingTuning, ScenePlay, StoredTuning};
+use super::tuning::{
+    accepting_for_running, retune_lighting, LightingTuning, RetuneLightingResult, ScenePlay,
+    StoredTuning,
+};
 use super::{
-    stop_lighting_blocking, AmbilightPayload, LightingModeCommandResult, LightingModeConfig,
-    LightingModeKind, LightingRuntimeState,
+    stop_lighting_blocking, AmbilightPayload, EffectPayload, LightingModeCommandResult,
+    LightingModeConfig, LightingModeKind, LightingRuntimeState, SolidColorPayload,
 };
 use crate::commands::ambilight_capture::supervised::StartedBy;
 use crate::commands::hue::commands::GiveUp;

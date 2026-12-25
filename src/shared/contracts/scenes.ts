@@ -57,3 +57,23 @@ export const SCENE_LIMITS = {
   maxScenes: 24,
   nameMaxCodePoints: 40,
 } as const;
+
+/** The plain names a colour scene is suggested under, in hue order. */
+export const COLOUR_NAMES = [
+  "white",
+  "grey",
+  "red",
+  "orange",
+  "amber",
+  "yellow",
+  "lime",
+  "green",
+  "teal",
+  "cyan",
+  "blue",
+  "indigo",
+  "purple",
+  "magenta",
+  "pink",
+] as const;
+export type ColourName = (typeof COLOUR_NAMES)[number];

@@ -8,6 +8,7 @@ import { openLedPreview } from "@/features/preview/openLedPreview";
 import type { PreviewOpenFailure } from "@/features/preview/previewOpenFailure";
 import { listenTrayShowLedPreview } from "@/features/tray/trayController";
 import { updateTrayLabels } from "@/features/tray/trayApi";
+import { trayTexts } from "@/features/tray/trayTexts";
 
 /** An output as the tray names it: the `usb` target is WLED when a panel drives it. */
 export type TrayOutput = "usb" | "wled" | "hue";
@@ -50,26 +51,18 @@ let trayLockedModes: LightingModeKind[] = [];
 function pushTrayLabels() {
   const t = i18next.t.bind(i18next) as TFunction;
   updateTrayLabels({
-    openSettings: t("tray:openSettings"),
+    texts: trayTexts(t),
     status: trayStatusLabel(trayStatus, t),
-    lightsOff: t("tray:lightsOff"),
-    ambilight: t("tray:ambilight"),
-    solidColor: t("tray:solidColor"),
-    effect: t("tray:effect"),
     lockedModes: trayLockedModes,
-    showLedPreview: t("preview:tray.show"),
-    closeOverlays: t("tray:closeOverlays"),
-    quit: t("tray:quit"),
   }).catch((err: unknown) => {
     console.error("[LumaSync] pushing the tray labels failed:", err);
   });
 }
 
 /**
- * The tray's labels and its "Show LED Preview" item. The mode check group
- * (off, Ambilight, solid) runs the lighting transaction in Rust and never
- * reaches a window, so it works with the window unloaded; Rust checks the
- * running mode itself, and greys what this window says it has locked.
+ * The tray's words, its status line and its preview item. Rust owns the menu: every other line runs
+ * there and never reaches a window, so the menu works with this one unloaded; Rust reads what runs
+ * itself, and greys what this window says it has locked.
  */
 export function useTrayIntegration({ onPreviewOpenFailed, status, lockedModes }: TrayIntegrationInput): void {
   const previewOpenFailedRef = useRef(onPreviewOpenFailed);
@@ -99,7 +92,7 @@ export function useTrayIntegration({ onPreviewOpenFailed, status, lockedModes }:
     return () => { i18next.off("languageChanged", handler); };
   }, []);
 
-  // The tray's "Show LED Preview" opens the preview session, or brings its
+  // The tray's preview item opens the preview session, or brings its
   // popup back. Registered once.
   useEffect(() => {
     let alive = true;
