@@ -28,17 +28,22 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::System::Registry::{RegCloseKey, RegQueryValueExW, KEY_READ};
 
 use super::identity::{DisplayIdentity, Edid};
-use super::listing::{Described, Placed};
+use super::listing::{Described, Failure, Placed};
 use crate::commands::ambilight_capture::target::NativeDisplay;
+
+/// Why the monitors could not be told.
+static UNTOLD: Failure<u32> = Failure::new();
 
 /// Joined by the GDI name, `\\.\DISPLAY1`: Tauri's name for a monitor. A remote session refuses the
 /// question about identities, and is answered with the handles alone.
 pub(super) fn describe(monitors: &[Placed<'_>]) -> Vec<Option<Described>> {
     let handles = monitor_handles();
-    let targets = active_targets().unwrap_or_else(|error| {
+    let targets = active_targets();
+    let error = targets.as_ref().err().copied();
+    if let Some(error) = error.filter(|_| UNTOLD.is_news(error)) {
         log::warn!("[displays] Windows did not say which monitors these are: error {error}");
-        Vec::new()
-    });
+    }
+    let targets = targets.unwrap_or_default();
     monitors
         .iter()
         .map(|monitor| {

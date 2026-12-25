@@ -3,16 +3,22 @@
 use xcb::{randr, x, Xid};
 
 use super::identity::{DisplayIdentity, Edid};
-use super::listing::{Described, Placed};
+use super::listing::{Described, Failure, Placed};
 use crate::commands::ambilight_capture::target::NativeDisplay;
+
+/// Why the monitors could not be told.
+static UNTOLD: Failure<String> = Failure::new();
 
 /// Joined by the output's name, which GTK reports as the monitor's model. A monitor made of two
 /// outputs goes by another name and a Wayland session by others altogether: both stay unknown.
 pub(super) fn describe(monitors: &[Placed<'_>]) -> Vec<Option<Described>> {
-    let outputs = connected_outputs().unwrap_or_else(|error| {
+    let outputs = connected_outputs();
+    let error = outputs.as_ref().err().map(ToString::to_string);
+    if UNTOLD.is_news(error.clone()) {
+        let error = error.unwrap_or_default();
         log::warn!("[displays] X11 did not say which monitors these are: {error}");
-        Vec::new()
-    });
+    }
+    let outputs = outputs.unwrap_or_default();
     monitors
         .iter()
         .map(|monitor| {

@@ -58,6 +58,25 @@ pub(super) struct Described {
     pub native: NativeDisplay,
 }
 
+/// A failure that every look may meet again: said when it begins or changes.
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+pub(super) struct Failure<E>(std::sync::Mutex<Option<E>>);
+
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+impl<E: PartialEq> Failure<E> {
+    pub(super) const fn new() -> Self {
+        Self(std::sync::Mutex::new(None))
+    }
+
+    /// Whether `error`, `None` where all went well, is to be said.
+    pub(super) fn is_news(&self, error: Option<E>) -> bool {
+        let mut last = self.0.lock().unwrap_or_else(|err| err.into_inner());
+        let news = error.is_some() && *last != error;
+        *last = error;
+        news
+    }
+}
+
 /// The display origin in LOGICAL units, which is what macOS measures displays in.
 ///
 /// `tao` builds `Monitor::position()` by multiplying `CGDisplayBounds`' origin — which CoreGraphics
@@ -256,6 +275,16 @@ mod tests {
             }],
             native: NativeDisplay::Output(key.into()),
         })
+    }
+
+    #[test]
+    fn a_failure_is_news_until_it_was_said_and_again_after_it_was_over() {
+        let failure = Failure::new();
+        let news: Vec<bool> = [Some(5), Some(5), Some(87), None, None, Some(87), Some(87)]
+            .into_iter()
+            .map(|error| failure.is_news(error))
+            .collect();
+        assert_eq!(news, [true, false, true, false, false, true, false]);
     }
 
     #[test]

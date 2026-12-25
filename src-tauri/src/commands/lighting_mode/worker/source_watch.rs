@@ -22,6 +22,8 @@ pub(super) struct SourceWatch {
     failed_at: Option<Instant>,
     looked_at: Instant,
     state: SourceState,
+    /// The same, as the last read that brought no picture of its own found it.
+    at_read: SourceState,
     picture: PictureBlack,
 }
 
@@ -32,6 +34,7 @@ impl SourceWatch {
             failed_at: None,
             looked_at: now,
             state: SourceState::default(),
+            at_read: SourceState::default(),
             picture: PictureBlack::default(),
         }
     }
@@ -39,6 +42,22 @@ impl SourceWatch {
     /// Every new frame, right after it is read.
     pub(super) fn saw(&mut self, frame: &CapturedFrame) {
         self.picture.saw(frame);
+    }
+
+    /// Every read, with the state of a source that had nothing of its own to give.
+    pub(super) fn read(&mut self, state: SourceState) {
+        self.at_read = state;
+    }
+
+    /// Its display is not there. That can be for a whole night, and is no failure: nothing is told or
+    /// logged of it.
+    fn waits(&self) -> bool {
+        matches!(self.at_read, SourceState::WaitsForDisplay { .. })
+    }
+
+    /// Nothing it can give is worth asking for at the capture's rate.
+    pub(super) fn rests(&self) -> bool {
+        self.at_read == SourceState::WaitsForDisplay { dark: true }
     }
 }
 
@@ -56,7 +75,12 @@ impl WorkerLoop {
         source.tick();
         let state = source.state();
         if state != watch.state {
-            info!("[ambilight-worker] capture {:?} -> {state:?}", watch.state);
+            // The recovery says when such a wait begins and ends.
+            let waits = |state| matches!(state, SourceState::WaitsForDisplay { .. });
+            let of_a_wait = waits(state) || (waits(watch.state) && state == SourceState::Live);
+            if !of_a_wait {
+                info!("[ambilight-worker] capture {:?} -> {state:?}", watch.state);
+            }
             watch.state = state;
         }
         let captures =
@@ -83,6 +107,9 @@ impl WorkerLoop {
     }
 
     pub(super) fn report_capture_failure(&mut self, reason: &str) {
+        if self.source_watch.waits() {
+            return;
+        }
         self.source_watch.failed_at = Some(self.time.now());
         self.source_watch.failures += 1;
         let count = self.source_watch.failures;

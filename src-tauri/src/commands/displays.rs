@@ -36,7 +36,7 @@ pub(crate) use identity::DisplayIdentity;
 pub(crate) use listing::ConnectedDisplay;
 #[cfg(test)]
 pub(crate) use listing::TestDisplays;
-use watch::Seen;
+use watch::{Look, Seen};
 
 /// Metadata for one enumerated display, used to size and position the
 /// calibration and LED-twin overlay windows.
@@ -112,6 +112,9 @@ pub struct SavedDisplay {
     pub unit: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub twin: Option<bool>,
+    /// Where the ones that cannot be told from it stood when they were last seen beside it, sorted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub twin_keys: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -135,6 +138,8 @@ pub struct DisplayState {
     changed: AtomicBool,
     /// Where `watch` hears of a change.
     changes: OnceLock<UnboundedSender<watch::Heard>>,
+    /// The last look could not read them. Said once, not at every look.
+    unreadable: AtomicBool,
     /// `settle_after` is on its way.
     timed: AtomicBool,
     known: Mutex<Known>,
@@ -154,8 +159,25 @@ struct Known {
     /// How an old id is matched. `None` is `moved_id::BY_NAME`; a test sets its own, so that what macOS
     /// does is run everywhere.
     by_name: Option<bool>,
+    /// What the last look said of the chosen display.
+    answer: Answer,
+    /// The last list named no monitor and was not taken over. Said once, not at every look.
+    named_nothing: bool,
+    /// No look has named a monitor, and waiting for one is over.
+    names_given_up: bool,
     /// The last `heal` could not write.
     save_failed: bool,
+}
+
+/// What a list says of the display the lights should follow.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Answer {
+    There,
+    /// It is not there, or cannot be told from another.
+    Lacking,
+    /// Nothing: the list could not be read, or names no monitor.
+    #[default]
+    Nameless,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -166,14 +188,25 @@ struct Missing {
 }
 
 /// One look at the displays, and its number.
-type Look = (u64, Vec<ConnectedDisplay>);
+type Listed = (u64, Vec<ConnectedDisplay>);
 
 impl DisplayState {
     /// Holds nothing while it looks: that can wait for the main thread, which may wait for `known`.
-    fn look<R: Runtime>(&self, app: &AppHandle<R>) -> Result<Look, String> {
+    fn look<R: Runtime>(&self, app: &AppHandle<R>) -> Result<Listed, String> {
         self.changed.store(false, Ordering::SeqCst);
         let look = self.looks.fetch_add(1, Ordering::SeqCst) + 1;
-        listing::look(app).map(|displays| (look, displays))
+        match listing::look(app) {
+            Ok(displays) => {
+                self.unreadable.store(false, Ordering::SeqCst);
+                Ok((look, displays))
+            }
+            Err(error) => {
+                if !self.unreadable.swap(true, Ordering::SeqCst) {
+                    warn!("[displays] {error}");
+                }
+                Err(error)
+            }
+        }
     }
 
     fn outdated(&self) {
@@ -205,7 +238,7 @@ impl Known {
 
     /// Takes over a look, unless a newer one was, or this one cannot tell where the chosen display is
     /// and an earlier one could: then everything stays as it was.
-    fn take(&mut self, (look, displays): Look, saved: Option<&SavedChoice>) {
+    fn take(&mut self, (look, displays): Listed, saved: Option<&SavedChoice>) {
         if look < self.look {
             return;
         }
@@ -214,12 +247,17 @@ impl Known {
         let could_tell = self
             .displays
             .as_ref()
-            .is_some_and(|before| !is_blind(before));
-        if cannot_tell && could_tell {
+            .is_some_and(|before| !before.is_empty() && !is_blind(before));
+        let named_nothing = cannot_tell && could_tell;
+        if named_nothing && !self.named_nothing {
             info!("[displays] the system names no monitor just now; keeping the last list");
+        }
+        self.named_nothing = named_nothing;
+        if named_nothing {
             return;
         }
         self.look = look;
+        self.names_given_up &= is_blind(&displays);
         self.displays = Some(displays);
     }
 
@@ -275,13 +313,29 @@ fn main_of(displays: &[ConnectedDisplay]) -> Option<&ConnectedDisplay> {
 
 /// Where the light comes from and what the capture is told to open, for one list and one choice.
 struct Verdict {
+    answer: Answer,
     capture: CaptureDisplayStatus,
     target: CaptureTarget,
     /// The record as it should be saved, where it is another one than was.
     healed: Option<SavedDisplay>,
 }
 
-fn judge(displays: &[ConnectedDisplay], saved: Option<&SavedChoice>, by_name: bool) -> Verdict {
+/// What a capture is told where the displays say nothing. Only a choice that no list has named yet, or
+/// one that waited long enough, goes by its old name: the platform takes the main display where nothing
+/// has that.
+fn by_old_name(saved: Option<&SavedChoice>, names_given_up: bool) -> CaptureTarget {
+    match saved {
+        Some(saved) if saved.key().is_some() && !names_given_up => CaptureTarget::Waiting,
+        saved => CaptureTarget::Saved(saved.map(|saved| saved.old_id.clone())),
+    }
+}
+
+fn judge(
+    displays: &[ConnectedDisplay],
+    saved: Option<&SavedChoice>,
+    by_name: bool,
+    names_given_up: bool,
+) -> Verdict {
     let record = saved.and_then(|saved| saved.record.as_ref());
     let last_seen = |state, display: Option<&ConnectedDisplay>| CaptureDisplayStatus {
         state,
@@ -292,6 +346,7 @@ fn judge(displays: &[ConnectedDisplay], saved: Option<&SavedChoice>, by_name: bo
     };
     let Some(main) = main_of(displays) else {
         return Verdict {
+            answer: Answer::Lacking,
             capture: last_seen(CaptureDisplayState::Waiting, None),
             target: CaptureTarget::Waiting,
             healed: None,
@@ -299,6 +354,7 @@ fn judge(displays: &[ConnectedDisplay], saved: Option<&SavedChoice>, by_name: bo
     };
     let Some(saved) = saved else {
         return Verdict {
+            answer: Answer::There,
             capture: last_seen(CaptureDisplayState::Main, Some(main)),
             target: match &main.native {
                 Some(native) => CaptureTarget::FollowMain(native.clone()),
@@ -312,6 +368,7 @@ fn judge(displays: &[ConnectedDisplay], saved: Option<&SavedChoice>, by_name: bo
             let display = &displays[found.display];
             let seen = record_of(found, displays, record);
             return Verdict {
+                answer: Answer::There,
                 capture: CaptureDisplayStatus {
                     state: CaptureDisplayState::Chosen,
                     display_id: Some(display.info.id.clone()),
@@ -329,17 +386,18 @@ fn judge(displays: &[ConnectedDisplay], saved: Option<&SavedChoice>, by_name: bo
                 healed: (found.identity.is_some() && record != Some(&seen)).then_some(seen),
             };
         }
-        // Whatever the capture finds under that name is what it always opened.
         Match::Unknown => {
             return Verdict {
+                answer: Answer::Nameless,
                 capture: last_seen(CaptureDisplayState::Waiting, None),
-                target: CaptureTarget::Saved(Some(saved.old_id.clone())),
+                target: by_old_name(Some(saved), names_given_up),
                 healed: None,
             }
         }
-        // Known, and known to be gone: another screen's light is not what was asked for.
-        Match::Missing if record.is_some() => {
+        // Told apart once, and known to be gone: another screen's light is not what was asked for.
+        Match::Missing if saved.key().is_some() => {
             return Verdict {
+                answer: Answer::Lacking,
                 capture: last_seen(CaptureDisplayState::Missing, None),
                 target: CaptureTarget::Waiting,
                 healed: None,
@@ -351,6 +409,7 @@ fn judge(displays: &[ConnectedDisplay], saved: Option<&SavedChoice>, by_name: bo
         Match::Missing => CaptureDisplayState::EarlierMissing,
     };
     Verdict {
+        answer: Answer::Lacking,
         capture: last_seen(state, Some(main)),
         target: match &main.native {
             Some(native) => CaptureTarget::StandIn {
@@ -399,8 +458,15 @@ pub(crate) fn read_displays<R: Runtime>(
 ///
 /// The choice is read under the lock, so an answer made from an older one never gets a newer
 /// revision. Writes the settings, so never on the main thread.
-fn settle<R: Runtime>(app: &AppHandle<R>, look: Option<Look>) -> Option<DisplaySnapshot> {
-    settle_heard(app, look, false)
+fn settle<R: Runtime>(app: &AppHandle<R>, look: Option<Listed>) -> Option<DisplaySnapshot> {
+    let state = app.state::<DisplayState>();
+    let was_there = state.known().answer == Answer::There;
+    let snapshot = settle_heard(app, look, false);
+    if was_there && state.known().answer == Answer::Lacking {
+        // Nothing was reported, so the listener does not know that there is something to look for.
+        watch::look(app);
+    }
+    snapshot
 }
 
 /// `settle`, after the system `reported` a change or not. One that ends in the list from before, as
@@ -408,7 +474,7 @@ fn settle<R: Runtime>(app: &AppHandle<R>, look: Option<Look>) -> Option<DisplayS
 /// capture that failed.
 fn settle_heard<R: Runtime>(
     app: &AppHandle<R>,
-    look: Option<Look>,
+    look: Option<Listed>,
     reported: bool,
 ) -> Option<DisplaySnapshot> {
     let state = app.state::<DisplayState>();
@@ -420,17 +486,23 @@ fn settle_heard<R: Runtime>(
             known.take(look, saved.as_ref());
         }
         let Some(displays) = known.displays.as_deref() else {
-            aim(app, CaptureTarget::Saved(saved.map(|saved| saved.old_id)));
-            if reported {
+            let moved = aim(app, by_old_name(saved.as_ref(), known.names_given_up));
+            if moved || reported {
                 wake_capture(app);
             }
             return None;
         };
-        let mut verdict = judge(displays, saved.as_ref(), known.by_name());
+        let mut verdict = judge(
+            displays,
+            saved.as_ref(),
+            known.by_name(),
+            known.names_given_up,
+        );
         let shown = displays
             .iter()
             .map(|display| display.info.clone())
             .collect();
+        known.answer = verdict.answer;
         let wait = known.waits_for(verdict.is_without_the_chosen(), away);
         if wait.is_some() {
             verdict = verdict.still_waiting();
@@ -575,35 +647,40 @@ fn put(state: &mut Map<String, Value>, record: SavedDisplay) -> bool {
 fn refresh<R: Runtime>(app: &AppHandle<R>) -> Result<DisplaySnapshot, String> {
     let look = app.state::<DisplayState>().look(app);
     let failed = look.as_ref().err().cloned();
-    if let Some(error) = &failed {
-        warn!("[displays] {error}");
-    }
     settle(app, look.ok())
         .ok_or_else(|| failed.unwrap_or_else(|| "DISPLAY_LIST_FAILED: no list".to_string()))
 }
 
 /// `refresh` for the watch: whether another look is worth it with nothing heard of.
-fn look_again<R: Runtime>(app: &AppHandle<R>, reported: bool) -> Seen {
-    let look = app.state::<DisplayState>().look(app);
-    let whole = match &look {
-        Ok((_, displays)) => !is_blind(displays),
-        Err(error) => {
-            warn!("[displays] {error}");
-            false
+fn look_again<R: Runtime>(app: &AppHandle<R>, Look { reported, last }: Look) -> Seen {
+    let state = app.state::<DisplayState>();
+    let look = state.look(app);
+    let whole = look.as_ref().is_ok_and(|(_, displays)| !is_blind(displays));
+    settle_heard(app, look.ok(), reported);
+    let answer = state.known().answer;
+    match answer {
+        Answer::There if whole => Seen::Whole,
+        Answer::There => Seen::Partly,
+        Answer::Nameless => {
+            // A remote session may never name one, and it is no reason to stay dark for good.
+            let over = last && !std::mem::replace(&mut state.known().names_given_up, true);
+            if over {
+                settle(app, None);
+            }
+            Seen::Partly
         }
-    };
-    // Given up for now or not, it can still join without a word.
-    let without = settle_heard(app, look.ok(), reported).is_some_and(|snapshot| {
-        !matches!(
-            snapshot.capture.state,
-            CaptureDisplayState::Main | CaptureDisplayState::Chosen
-        )
-    });
-    match (whole, without) {
-        (false, _) => Seen::Partly,
-        (true, true) => Seen::WithoutTheChosen,
-        (true, false) => Seen::Whole,
+        // Given up for now or not, whole list or not, it can still join without a word.
+        Answer::Lacking if is_dark_for_it(app) => Seen::Awaited,
+        Answer::Lacking => Seen::WithoutTheChosen,
     }
+}
+
+/// A mode runs and shows nothing for want of the display, and somebody is there to see it.
+fn is_dark_for_it<R: Runtime>(app: &AppHandle<R>) -> bool {
+    !crate::away::is_away(app)
+        && app
+            .try_state::<LightingRuntimeState>()
+            .is_some_and(|lighting| lighting.capture_watch.waits_for_display())
 }
 
 /// `watch::start` on the clock of the test that waits for it. Has no end.
@@ -611,24 +688,32 @@ fn look_again<R: Runtime>(app: &AppHandle<R>, reported: bool) -> Seen {
 pub(crate) async fn watching<R: Runtime>(app: AppHandle<R>) {
     let (report, changes) = tokio::sync::mpsc::unbounded_channel();
     assert!(app.state::<DisplayState>().changes.set(report).is_ok());
-    watch::listen(changes, |reported| {
-        std::future::ready(look_again(&app, reported))
-    })
-    .await;
+    watch::listen(changes, |look| std::future::ready(look_again(&app, look))).await;
+}
+
+/// Whether the displays are looked at again and again as things are now.
+#[cfg(test)]
+pub(crate) fn keeps_looking<R: Runtime>(app: &AppHandle<R>) -> bool {
+    look_again(app, Look::default()) == Seen::Awaited
 }
 
 /// Before a capture starts: what it is told to open follows the choice as saved now, on a list no
-/// older than the last change heard of.
+/// older than the last change heard of. One that lacks the chosen display is no answer to a start: its
+/// return may have gone unreported.
 pub(crate) fn aim_capture<R: Runtime>(app: &AppHandle<R>) {
     let Some(state) = app.try_state::<DisplayState>() else {
         return;
     };
-    let current = state.known().displays.is_some() && !state.changed.load(Ordering::SeqCst);
-    if current {
+    let there = || state.known().answer == Answer::There;
+    if there() && !state.changed.load(Ordering::SeqCst) {
         settle(app, None);
     } else {
-        // An error is logged, and the capture finds the display by its old id.
+        // An error is logged, and the capture is told what is known without a list.
         let _ = refresh(app);
+        if !there() {
+            // For the mode that starts now.
+            watch::look(app);
+        }
     }
 }
 
@@ -1020,6 +1105,229 @@ mod tests {
         desk.connect(vec![monitor("D1", "p1", "same", 1)]);
         assert_eq!(desk.look().state, CaptureDisplayState::Missing);
         assert_eq!(desk.target(), CaptureTarget::Waiting);
+
+        // On a port neither of them had: it is one of the two, and nothing tells which.
+        desk.connect(vec![monitor("D1", "p9", "same", 9)]);
+        assert_eq!(desk.look().state, CaptureDisplayState::Unsure);
+        assert_eq!(desk.target(), stand_in("p2", 9));
+    }
+
+    /// Picked in a remote session, which says of no monitor who it is. At the desk nothing tells whether
+    /// the picked one is there.
+    #[test]
+    fn a_choice_that_was_never_told_apart_is_not_a_missing_one() {
+        let desk = Desk::new(
+            json!({}),
+            vec![unidentified("D1", 1), unidentified("D2", 2)],
+        );
+        desk.choose("unidentified:D2");
+        desk.connect(vec![
+            monitor("D1", "p1", "a", 1),
+            monitor("D3", "p3", "c", 3),
+        ]);
+        let status = desk.look();
+        assert_eq!(status.state, CaptureDisplayState::EarlierMissing);
+        assert_eq!(status.display_id.as_deref(), Some("p1"));
+        assert_eq!(desk.target(), stand_in("D2:0:0", 1));
+    }
+
+    /// The TV is on again and nothing reported it: Off and on is what anyone tries.
+    #[test]
+    fn a_start_finds_a_display_that_came_back_unreported() {
+        let two = || vec![monitor("D1", "p1", "a", 1), monitor("D2", "p2", "b", 2)];
+        let desk = Desk::new(json!({}), two());
+        desk.choose("p2");
+        for wait in [LONG, Duration::ZERO] {
+            desk.waits(wait);
+            desk.connect(vec![monitor("D1", "p1", "a", 1)]);
+            desk.look();
+            assert_eq!(desk.target(), CaptureTarget::Waiting);
+            desk.connect(two());
+            aim_capture(desk.app.handle());
+            assert_eq!(desk.target(), chosen("p2", 2));
+        }
+        desk.connect(Vec::new());
+        desk.look();
+        desk.connect(two());
+        aim_capture(desk.app.handle());
+        assert_eq!(desk.target(), chosen("p2", 2));
+    }
+
+    /// The chosen display saved as seen at the desk.
+    fn known_choice() -> Value {
+        json!({
+            "selectedDisplayId": "D2:0:0",
+            "captureDisplay": {
+                "key": "p2", "model": "LMA1A2B", "unit": "b", "name": "Monitor p2", "legacyId": "D2:0:0"
+            }
+        })
+    }
+
+    /// The app starts before the system can say which monitor is which, or in a remote session, where it
+    /// never will. A capture sent by the old name alone opens the main display when nothing has it.
+    #[tokio::test(start_paused = true)]
+    async fn a_known_choice_waits_until_the_displays_are_named_and_not_for_ever() {
+        type Lists = fn(&Desk);
+        let lists: [Lists; 2] = [
+            |desk| desk.cannot_be_asked(),
+            |desk| desk.connect(vec![unidentified("D1", 1)]),
+        ];
+        for says_nothing in lists {
+            let desk = Desk::new(known_choice(), Vec::new());
+            says_nothing(&desk);
+            aim_capture(desk.app.handle());
+            assert_eq!(desk.target(), CaptureTarget::Waiting);
+            let (report, changes) = tokio::sync::mpsc::unbounded_channel();
+            let handle = desk.app.handle();
+            let looking =
+                watch::listen(changes, |look| std::future::ready(look_again(handle, look)));
+            let user = async {
+                tokio::time::sleep(Duration::from_secs(7)).await;
+                assert_eq!(desk.target(), CaptureTarget::Waiting);
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                let by_name = CaptureTarget::Saved(Some("D2:0:0".into()));
+                assert_eq!(desk.target(), by_name, "it waits for ever");
+                // A start is no reason to wait again.
+                aim_capture(handle);
+                assert_eq!(desk.target(), by_name);
+
+                desk.connect(vec![
+                    monitor("D1", "p1", "a", 1),
+                    monitor("D2", "p2", "b", 2),
+                ]);
+                report.send(watch::Heard::Change).unwrap();
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                assert_eq!(desk.target(), chosen("p2", 2));
+                drop(report);
+            };
+            tokio::join!(looking, user);
+        }
+    }
+
+    /// No display at all told nothing of the choice either.
+    #[tokio::test(start_paused = true)]
+    async fn a_known_choice_waits_no_longer_for_names_after_an_empty_list() {
+        let desk = Desk::new(known_choice(), Vec::new());
+        let (report, changes) = tokio::sync::mpsc::unbounded_channel();
+        let handle = desk.app.handle();
+        let looking = watch::listen(changes, |look| std::future::ready(look_again(handle, look)));
+        let user = async {
+            tokio::time::sleep(Duration::from_secs(100)).await;
+            assert_eq!(desk.target(), CaptureTarget::Waiting);
+            desk.connect(vec![unidentified("D1", 1)]);
+            report.send(watch::Heard::Change).unwrap();
+            tokio::time::sleep(Duration::from_secs(10)).await;
+            assert_eq!(
+                desk.target(),
+                CaptureTarget::Saved(Some("D2:0:0".into())),
+                "it waits for ever"
+            );
+            drop(report);
+        };
+        tokio::join!(looking, user);
+    }
+
+    /// A window that asks can be the first to find the display gone, and a start can find it still gone:
+    /// the looks that follow are the listener's.
+    #[test]
+    fn whoever_finds_the_display_gone_wakes_the_listener() {
+        let two = || vec![monitor("D1", "p1", "a", 1), monitor("D2", "p2", "b", 2)];
+        let desk = Desk::new(json!({}), two());
+        desk.choose("p2");
+        let (report, mut changes) = tokio::sync::mpsc::unbounded_channel();
+        assert!(desk.app.state::<DisplayState>().changes.set(report).is_ok());
+        let mut heard = || std::iter::from_fn(|| changes.try_recv().ok()).count();
+        desk.look();
+        aim_capture(desk.app.handle());
+        assert_eq!(heard(), 0, "it is there");
+
+        desk.connect(vec![monitor("D1", "p1", "a", 1)]);
+        desk.look();
+        assert_eq!(heard(), 1, "a window found it gone");
+        desk.look();
+        desk.look();
+        assert_eq!(heard(), 0, "that is no news");
+
+        aim_capture(desk.app.handle());
+        assert_eq!(heard(), 1, "a mode starts in the dark");
+    }
+
+    /// What the thread of a test logs.
+    struct Lines;
+
+    std::thread_local! {
+        static LINES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    impl log::Log for Lines {
+        fn enabled(&self, _: &log::Metadata<'_>) -> bool {
+            true
+        }
+
+        fn log(&self, record: &log::Record<'_>) {
+            LINES.with_borrow_mut(|lines| lines.push(record.args().to_string()));
+        }
+
+        fn flush(&self) {}
+    }
+
+    /// A remote session for a night, looked at once a minute.
+    #[test]
+    fn a_list_that_names_nothing_is_said_once_until_one_does() {
+        // Only this test sets one.
+        log::set_logger(&Lines).expect("no other logger");
+        log::set_max_level(log::LevelFilter::Info);
+        let two = || vec![monitor("D1", "p1", "a", 1), monitor("D2", "p2", "b", 2)];
+        let desk = Desk::new(json!({}), two());
+        desk.choose("p2");
+        LINES.with_borrow_mut(Vec::clear);
+        for nights in 1..=2 {
+            for _ in 0..5 {
+                desk.connect(vec![unidentified("D1", 1)]);
+                desk.look();
+            }
+            let said = LINES.with_borrow(|lines| {
+                let names = |line: &&String| line.contains("names no monitor");
+                lines.iter().filter(names).count()
+            });
+            assert_eq!(said, nights);
+            desk.connect(two());
+            desk.look();
+        }
+        log::set_max_level(log::LevelFilter::Off);
+    }
+
+    /// The lists between a monitor's going and its return say nothing for a while. It is as missing as
+    /// before, and is looked for as long.
+    #[tokio::test(start_paused = true)]
+    async fn a_missing_display_is_looked_for_through_lists_that_say_nothing() {
+        type Lists = fn(&Desk);
+        let lists: [Lists; 2] = [
+            |desk| desk.cannot_be_asked(),
+            |desk| desk.connect(vec![unidentified("D1", 1)]),
+        ];
+        for says_nothing in lists {
+            let two = || vec![monitor("D1", "p1", "a", 1), monitor("D2", "p2", "b", 2)];
+            let desk = Desk::new(json!({}), two());
+            desk.choose("p2");
+            desk.connect(vec![monitor("D1", "p1", "a", 1)]);
+            desk.look();
+            let (report, changes) = tokio::sync::mpsc::unbounded_channel();
+            let handle = desk.app.handle();
+            let looking =
+                watch::listen(changes, |look| std::future::ready(look_again(handle, look)));
+            let user = async {
+                says_nothing(&desk);
+                tokio::time::sleep(Duration::from_secs(20)).await;
+                assert_eq!(desk.told().state, CaptureDisplayState::Missing);
+                assert_eq!(desk.target(), CaptureTarget::Waiting);
+                desk.connect(two());
+                tokio::time::sleep(Duration::from_secs(40)).await;
+                assert_eq!(desk.target(), chosen("p2", 2));
+                drop(report);
+            };
+            tokio::join!(looking, user);
+        }
     }
 
     const LONG: Duration = Duration::from_secs(3600);
@@ -1082,9 +1390,7 @@ mod tests {
         desk.connect(vec![main()]);
         let (report, changes) = tokio::sync::mpsc::unbounded_channel();
         let handle = desk.app.handle();
-        let looking = watch::listen(changes, |reported| {
-            std::future::ready(look_again(handle, reported))
-        });
+        let looking = watch::listen(changes, |look| std::future::ready(look_again(handle, look)));
         let joins = async {
             tokio::time::sleep(Duration::from_secs(20)).await;
             assert_eq!(desk.told().state, CaptureDisplayState::Missing);

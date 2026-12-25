@@ -158,6 +158,8 @@ const shell: Catalogue<typeof enShell> = {
       tryAgain: "Tekrar dene",
       chooseScreen: "Ekran seç",
       useScreen: "{{display}} kullan",
+      useConnectedScreen: "Bağlı ekranı kullan",
+      useMainScreen: "Ana ekranı kullan",
       checkAgain: "Tekrar kontrol et",
       checking: "Kontrol ediliyor…",
       turnOnAmbilight: "Ambilight'ı aç",

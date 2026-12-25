@@ -478,6 +478,13 @@ pub(crate) struct OutputsState {
     returned_until: Mutex<Option<Instant>>,
     /// `None` is `LAUNCH_PICTURE_WAIT`; tests shorten it.
     launch_picture_wait: Mutex<Option<Duration>>,
+    /// The launch that has shown no picture yet, for the one task that asks about it.
+    launch_wait: Mutex<Option<LaunchWait>>,
+    /// Another turn carries it on.
+    launch_carried_on: tokio::sync::Notify,
+    /// The tasks that wait for it.
+    #[cfg(test)]
+    launch_waits: std::sync::atomic::AtomicUsize,
     /// The launch found the saved port refused, and nothing has connected since. Every launch request
     /// of this session is answered with it, a reload's too.
     usb_refused: AtomicBool,
@@ -880,6 +887,17 @@ impl OutputsState {
 
     fn launch_picture_wait(&self) -> Duration {
         locked(&self.launch_picture_wait).unwrap_or(LAUNCH_PICTURE_WAIT)
+    }
+
+    /// The turn whose launch is asked about.
+    #[cfg(test)]
+    pub(crate) fn launch_ticket(&self) -> u64 {
+        locked(&self.launch_wait).map_or(0, |wait| wait.since)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn launch_waits(&self) -> usize {
+        self.launch_waits.load(Ordering::SeqCst)
     }
 
     #[cfg(test)]

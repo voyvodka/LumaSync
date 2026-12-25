@@ -323,7 +323,8 @@ the wait.
 
 **A launch without a picture ends.** An autostarted app can be up before the monitor is, so a launch
 keeps its mode while the capture is tried. Where it has shown nothing after a minute
-(`LAUNCH_PICTURE_WAIT`, counted anew by every turn that carries it on, a lock and an unlock among them),
+(`LAUNCH_PICTURE_WAIT`, counted anew by every turn that carries it on, a lock and an unlock among them,
+in the one task there is for it),
 or is waiting for the user, the mode ends as a start that failed would have (`TxKind::NoPicture`), but
 not while an LED test has the lights, which needs no screen: the mode it gives back is asked about a
 minute later. Nor does it end while the chosen display alone is missing and others are connected

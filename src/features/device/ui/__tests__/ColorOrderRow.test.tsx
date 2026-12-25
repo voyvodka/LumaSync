@@ -253,6 +253,15 @@ describe("ColorOrderRow surface", () => {
     expect(screen.getByTestId("strip-color-order-value")).toHaveTextContent("RGB");
   });
 
+  it("a pick from the list gives the focus back to the value", async () => {
+    renderControl();
+    fireEvent.click(screen.getByTestId("strip-color-order-value"));
+    fireEvent.click(await screen.findByRole("option", { name: "BGR" }));
+    // The list hands the pick over once its tint has landed.
+    await waitFor(() => expect(onColorOrderChange).toHaveBeenCalledWith("bgr"));
+    expect(screen.getByTestId("strip-color-order-value")).toHaveFocus();
+  });
+
   it("the list saves before it retunes", async () => {
     renderControl();
     fireEvent.click(screen.getByTestId("strip-color-order-value"));

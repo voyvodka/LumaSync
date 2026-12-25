@@ -136,6 +136,11 @@ pub enum SourceState {
     Live,
     /// Its capture stopped and it is trying to bring it back.
     Retrying,
+    /// The display it was told to show is not there. No failure: nothing is opened until it is back.
+    WaitsForDisplay {
+        /// The last picture has faded by now.
+        dark: bool,
+    },
     /// Only the user can bring it back.
     NeedsUser,
 }

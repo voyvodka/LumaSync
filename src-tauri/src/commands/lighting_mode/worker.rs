@@ -22,7 +22,9 @@ use super::live::AmbilightLiveSettings;
 use super::pacing::StripPace;
 use super::schedule::{OutputSchedule, Turn};
 use super::AMBILIGHT_CAPTURE_ATTEMPTS;
-use crate::commands::ambilight_capture::{AmbilightFrameSource, CapturedFrame, LatestFrame, Seen};
+use crate::commands::ambilight_capture::{
+    AmbilightFrameSource, CapturedFrame, LatestFrame, Seen, SourceState,
+};
 use crate::commands::hue::frame::HueMotion;
 use crate::commands::led_output::EncoderPlan;
 use crate::commands::runtime_quality::SendBeat;
@@ -384,6 +386,8 @@ impl WorkerLoop {
                 let poll_due = self.last_poll.map_or(now, |at| {
                     if self.pacing.synthetic {
                         self.schedule.frame_due(self.paces(), now)
+                    } else if self.source_watch.rests() {
+                        at + FAILED_CAPTURE_INTERVAL.max(self.pacing.capture_interval)
                     } else {
                         at + self.pacing.capture_interval
                     }
@@ -403,7 +407,14 @@ impl WorkerLoop {
         let captured = match self.frame_source.lock() {
             Ok(mut src) => {
                 AMBILIGHT_CAPTURE_ATTEMPTS.fetch_add(1, Ordering::SeqCst);
-                src.capture_frame().map_err(|e| e.as_reason()).map(|frame| {
+                let read = src.capture_frame();
+                self.source_watch
+                    .read(if read.as_ref().is_ok_and(|frame| !frame.held) {
+                        SourceState::Live
+                    } else {
+                        src.state()
+                    });
+                read.map_err(|e| e.as_reason()).map(|frame| {
                     let held = frame.held;
                     // A frame already analysed is not sampled again.
                     let new = (frame.seq != self.seen_seq).then(|| {

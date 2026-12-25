@@ -64,6 +64,7 @@ export function StripValueList<T extends string | number>({
         selectedIndex={items.indexOf(value)}
         onPick={(index) => {
           setPicking(false);
+          valueRef.current?.focus();
           const next = items[index];
           if (next !== undefined && next !== value) onPick(next);
         }}

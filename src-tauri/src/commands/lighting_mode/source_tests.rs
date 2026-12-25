@@ -2,44 +2,49 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Sender};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use tauri::async_runtime::block_on;
 use tauri::test::MockRuntime;
 use tauri::{AppHandle, Manager};
 
-use super::gone_output_tests::{choose, light_a_test, wait_until};
+use super::gone_output_tests::{choose, light_a_test, unplug, wait_until};
 use super::led_test_pattern::stop_led_test_pattern;
 use super::live::{AmbilightLiveSettings, RoomGeometryLive};
 use super::outputs::{
-    apply_outputs_with, away_with, launch_is_answered, ApplyOutputsRequest, ApplyOutputsResult,
-    AwayEdge, LightingOrigin,
+    apply_outputs_with, away_with, launch_is_answered, output_connected, ApplyOutputsRequest,
+    ApplyOutputsResult, AwayEdge, ConnectedBy, LightingOrigin,
 };
 use super::runtime::{frame_sources_over, LightingWorkerRuntime};
 use super::strip_set::StripSpec;
 use super::test_support::{worker_test_guard, PushSource, Rig, RigSetup, StillFrame, Watchdog};
 use super::tuning::{retune_lighting, LightingTuning};
 use super::worker::{start_ambilight_worker, WorkerPacing, WorkerTime};
-use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, LightingRuntimeState};
+use super::{
+    AmbilightPayload, LightingModeConfig, LightingModeKind, LightingRuntimeState, TEST_PORT,
+};
 use crate::away::{note, AwayWatch, Reason};
 use crate::commands::ambilight_capture::scripted::{ManualTime, ScriptedCapture};
 use crate::commands::ambilight_capture::target::NativeDisplay;
 use crate::commands::ambilight_capture::{
-    AmbilightCaptureError, CaptureTarget, CapturedFrame, LatestFrame, Seen, SourceState,
+    AmbilightCaptureError, AmbilightFrameSource, CaptureTarget, CapturedFrame, LatestFrame, Seen,
+    SourceState,
 };
 use crate::commands::displays::{
-    get_displays, watch, CaptureDisplayState, ConnectedDisplay, DisplayIdentity,
+    get_displays, keeps_looking, watch, CaptureDisplayState, ConnectedDisplay, DisplayIdentity,
     DisplayInfoPayload, DisplayState, TestDisplays,
 };
+use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::led_output::{
     ColorCorrectionConfig, FirmwareProfile, LedChipType, LedOutputBridge, StripWire,
     LED_FRAME_HEADER_BYTES,
 };
+use crate::commands::local_outputs::UsbOutputPlan;
 use crate::commands::preview::PreviewSessionState;
 use crate::commands::runtime_telemetry::{
     read_runtime_health, read_runtime_telemetry, CaptureRecovery, RuntimeHealth,
-    RuntimeTelemetryState,
+    RuntimeTelemetryState, SharedRuntimeTelemetry,
 };
 
 const GONE: &str = "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND";
@@ -325,6 +330,14 @@ impl WorkerTime for RestlessTime {
 
 /// A worker over `source` that lives on `time`, with no output to serve.
 fn worker_on(source: PushSource, time: Arc<dyn WorkerTime>) -> LightingWorkerRuntime {
+    worker_told(Box::new(source), time, Default::default())
+}
+
+fn worker_told(
+    source: Box<dyn AmbilightFrameSource>,
+    time: Arc<dyn WorkerTime>,
+    telemetry: SharedRuntimeTelemetry,
+) -> LightingWorkerRuntime {
     start_ambilight_worker(
         LedOutputBridge::default(),
         vec![StripSpec {
@@ -335,8 +348,8 @@ fn worker_on(source: PushSource, time: Arc<dyn WorkerTime>) -> LightingWorkerRun
             color_order: None,
         }],
         AmbilightLiveSettings::new(1.0, false, 0.35, 1.0),
-        Box::new(source),
-        Default::default(),
+        source,
+        telemetry,
         None,
         None,
         None,
@@ -347,6 +360,104 @@ fn worker_on(source: PushSource, time: Arc<dyn WorkerTime>) -> LightingWorkerRun
         },
     )
     .expect("worker starts")
+}
+
+/// Every wait lasts as long as it may, in no time at all, up to an hour.
+struct LeapingTime {
+    now: Mutex<Instant>,
+    ends: Instant,
+    over: Sender<()>,
+}
+
+impl WorkerTime for LeapingTime {
+    fn now(&self) -> Instant {
+        *self.now.lock().unwrap()
+    }
+
+    fn wait_until(&self, until: Instant, _frames: Option<(&LatestFrame, Seen)>) -> bool {
+        let mut now = self.now.lock().unwrap();
+        *now = until.max(*now);
+        if *now >= self.ends {
+            let _ = self.over.send(());
+            std::thread::yield_now();
+        }
+        false
+    }
+}
+
+/// The display went after one picture, which has faded: a pushed capture's slot holds black, and one
+/// that is fetched from has nothing to give.
+struct Absent {
+    slot: Option<Arc<LatestFrame>>,
+    first: Option<Arc<CapturedFrame>>,
+    time: Arc<LeapingTime>,
+    reads: Arc<Mutex<Vec<Instant>>>,
+}
+
+impl AmbilightFrameSource for Absent {
+    fn capture_frame(&mut self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError> {
+        if let Some(first) = self.first.take() {
+            return Ok(first);
+        }
+        self.reads.lock().unwrap().push(self.time.now());
+        match &self.slot {
+            Some(slot) => slot.latest(),
+            None => Err(AmbilightCaptureError::InvalidFrame(GONE)),
+        }
+    }
+
+    fn frame_signal(&self) -> Option<Arc<LatestFrame>> {
+        self.slot.clone()
+    }
+
+    fn state(&self) -> SourceState {
+        SourceState::WaitsForDisplay { dark: true }
+    }
+}
+
+/// It can be the whole night: nothing is told or logged for it, and a source that is fetched from is not
+/// asked thirty times a second.
+#[test]
+fn a_wait_for_a_display_is_quiet() {
+    let _watchdog = Watchdog::arm("a_wait_for_a_display_is_quiet", Duration::from_secs(120));
+    let _guard = worker_test_guard();
+    for pushed in [true, false] {
+        let slot = pushed.then(|| {
+            let slot = LatestFrame::new();
+            slot.publish(picture(200));
+            slot.fail(AmbilightCaptureError::InvalidFrame(GONE));
+            assert!(slot.hold(picture(0)));
+            slot
+        });
+        let began = Instant::now();
+        let (over, waits) = channel();
+        let time = Arc::new(LeapingTime {
+            now: Mutex::new(began),
+            ends: began + Duration::from_secs(3600),
+            over,
+        });
+        let reads: Arc<Mutex<Vec<Instant>>> = Arc::default();
+        let source = Absent {
+            slot,
+            first: Some(Arc::new(picture(200))),
+            time: Arc::clone(&time),
+            reads: Arc::clone(&reads),
+        };
+        let telemetry = SharedRuntimeTelemetry::default();
+        let worker = worker_told(Box::new(source), time, telemetry.clone());
+        waits.recv().expect("an hour passes");
+        worker.stop();
+
+        let told = read_runtime_telemetry(&telemetry).unwrap();
+        assert_eq!(told.last_capture_error_code, None, "pushed: {pushed}");
+        let reads = reads.lock().unwrap();
+        assert!(reads.len() > 1000, "it is not asked any more");
+        let shortest = reads.windows(2).map(|two| two[1] - two[0]).min();
+        assert!(
+            shortest >= Some(Duration::from_millis(500)),
+            "pushed: {pushed}, {shortest:?}"
+        );
+    }
 }
 
 #[test]
@@ -519,6 +630,13 @@ impl Stage {
         wait_until("nobody looks at the clock", || {
             self.time.looks() > looked + 3
         });
+    }
+
+    fn connect(&self, displays: Vec<ConnectedDisplay>) -> CaptureDisplayState {
+        let list = self.rig.app.state::<TestDisplays>();
+        list.answer_with(Ok(displays));
+        let seen = block_on(get_displays(self.rig.handle())).expect("a list");
+        seen.capture.state
     }
 
     fn source_state(&self) -> SourceState {
@@ -1067,6 +1185,184 @@ fn a_launch_that_waits_for_its_display_is_asked_about_by_one_turn_alone() {
     assert!(ends(launched.request_id));
     assert!(!ends(back.request_id));
     assert_eq!(stage.rig.running().kind, LightingModeKind::Ambilight);
+}
+
+/// Each turn that carries the launch on begins its time anew, a night's worth of them too.
+#[test]
+fn a_launch_that_is_carried_on_is_asked_about_by_one_task() {
+    let stage = launch_for_the_second_monitor(vec![monitor("DISPLAY1", "port-1", "a", 1)]);
+    let rig = &stage.rig;
+    launch(rig);
+    let first = rig.state().outputs.launch_ticket();
+    for targets in [&["hue"][..], &["usb"], &["usb", "hue"]] {
+        let request = ApplyOutputsRequest {
+            mode: None,
+            targets: Some(targets.iter().map(|name| name.to_string()).collect()),
+            origin: LightingOrigin::User,
+        };
+        let turn = block_on(apply_outputs_with(&rig.handle(), request)).expect("a turn");
+        assert_eq!(turn.status.code, "OUTPUTS_APPLIED");
+        assert_eq!(rig.state().outputs.launch_waits(), 1);
+    }
+    assert!(
+        rig.state().outputs.launch_ticket() > first,
+        "it asks for a turn that is over"
+    );
+    assert_eq!(rig.running().kind, LightingModeKind::Ambilight);
+}
+
+/// Ambilight on both lights, dark for the monitor on "port-2", which was there when it began.
+fn waiting_in_the_dark(state: serde_json::Value) -> Stage {
+    let mut saved = serde_json::json!({ "selectedDisplayId": "DISPLAY2:0:0" });
+    let set = saved.as_object_mut().unwrap();
+    set.extend(state.as_object().unwrap().clone());
+    let stage = Stage::set(|rig| rig.push_frames(|| picture(200)), saved);
+    let displays = TestDisplays::new(Vec::new());
+    displays.answer_with(Ok(both_monitors()));
+    stage.rig.app.manage(displays);
+    stage
+        .rig
+        .app
+        .state::<DisplayState>()
+        .wait_for_missing(Duration::ZERO);
+    stage.light();
+    let missing = stage.connect(vec![both_monitors().remove(0)]);
+    assert_eq!(missing, CaptureDisplayState::Missing);
+    wait_until("the capture was kept", || {
+        stage.source_state() != SourceState::Live
+    });
+    stage.later(Duration::from_secs(12));
+    stage.dark("the lights did not go dark");
+    stage.rig.log.clear();
+    stage
+}
+
+fn both_monitors() -> Vec<ConnectedDisplay> {
+    vec![
+        monitor("DISPLAY1", "port-1", "a", 1),
+        monitor("DISPLAY2", "port-2", "b", 2),
+    ]
+}
+
+/// The lamps are the user's again, as they were before the mode: a dark stream is still a stream.
+#[test]
+fn off_during_the_wait_gives_the_lamps_back() {
+    let stage = waiting_in_the_dark(serde_json::json!({ "hueOffBehavior": "restore" }));
+    choose(&stage.rig, LightingModeKind::Off, &["usb", "hue"]);
+    assert!(!stage.rig.hue.streaming() && !stage.rig.worker_running());
+    assert_eq!(stage.rig.hue.stop_lights(), [HueLightsAfterStop::Restore]);
+    stage.connect(both_monitors());
+    assert_eq!(stage.opens(), 1, "nothing is captured for an Off");
+}
+
+#[test]
+fn a_mode_that_needs_no_screen_takes_over_during_the_wait() {
+    let stage = waiting_in_the_dark(serde_json::json!({}));
+    choose(&stage.rig, LightingModeKind::Solid, &["usb", "hue"]);
+    assert!(stage.rig.hue.streaming());
+    assert!(stage.rig.hue.stop_lights().is_empty());
+    stage.lit("the colour did not light the strip");
+
+    choose(&stage.rig, LightingModeKind::Effect, &["usb"]);
+    assert_eq!(stage.rig.hue.stop_lights(), [HueLightsAfterStop::Restore]);
+    stage.connect(both_monitors());
+    assert_eq!(stage.opens(), 1, "no screen is captured for an effect");
+}
+
+#[test]
+fn a_strip_that_joins_during_the_wait_is_dark_and_lights_with_the_display() {
+    let stage = waiting_in_the_dark(serde_json::json!({}));
+    let rig = &stage.rig;
+    let targets = |names: &[&str]| {
+        let names = names.iter().map(|name| name.to_string()).collect();
+        wait_until("the outputs did not follow", || {
+            rig.running().targets.as_ref() == Some(&names)
+        });
+    };
+    unplug(rig);
+    targets(&["hue"]);
+    rig.set_serial_connected(true);
+    output_connected(
+        &rig.handle(),
+        &UsbOutputPlan::Serial(TEST_PORT.to_string()),
+        ConnectedBy::Itself,
+    );
+    targets(&["usb", "hue"]);
+    stage.dark("the strip did not join in the dark");
+    assert_eq!(stage.opens(), 1, "no other display is captured");
+    assert!(rig.hue.streaming() && rig.hue.stop_lights().is_empty());
+
+    stage.connect(both_monitors());
+    stage.lit("the strip did not light");
+}
+
+#[test]
+fn a_hue_stream_that_reconnects_during_the_wait_lights_with_the_display() {
+    let stage = waiting_in_the_dark(serde_json::json!({}));
+    let hue = &stage.rig.hue;
+    let brightest = || {
+        let sent = hue.newest_target()?;
+        sent.rgb8()
+            .into_iter()
+            .map(|(r, g, b)| r.max(g).max(b))
+            .max()
+    };
+    hue.stream_drops();
+    hue.stream_up();
+    wait_until("the new stream is handed nothing", || {
+        brightest() == Some(0)
+    });
+    assert!(hue.stop_lights().is_empty());
+
+    stage.connect(both_monitors());
+    wait_until("the lamps did not light", || {
+        brightest().is_some_and(|level| level > 100)
+    });
+    assert_eq!(stage.opens(), 2);
+}
+
+/// The TV is on again, and neither the system nor a window said so.
+#[test]
+fn a_press_during_the_wait_finds_a_display_nobody_reported() {
+    for off_first in [true, false] {
+        let stage = waiting_in_the_dark(serde_json::json!({}));
+        let list = stage.rig.app.state::<TestDisplays>();
+        list.answer_with(Ok(both_monitors()));
+        if off_first {
+            choose(&stage.rig, LightingModeKind::Off, &["usb", "hue"]);
+        }
+        choose(&stage.rig, LightingModeKind::Ambilight, &["usb", "hue"]);
+        stage.lit("the press did not light the strip");
+        assert_eq!(stage.opens(), 2);
+    }
+}
+
+/// The looks go on for a mode that is dark, and for nobody else.
+#[test]
+fn the_displays_are_looked_at_again_only_for_a_mode_that_waits() {
+    let stage = waiting_in_the_dark(serde_json::json!({}));
+    let rig = &stage.rig;
+    rig.app.manage(AwayWatch::default());
+    let looks = || keeps_looking(&rig.handle());
+    assert!(looks());
+    choose(rig, LightingModeKind::Solid, &["usb", "hue"]);
+    assert!(!looks(), "a colour needs no display");
+    choose(rig, LightingModeKind::Ambilight, &["usb", "hue"]);
+    assert!(looks(), "a mode that starts in the dark waits too");
+
+    note(&rig.handle(), Reason::Locked, true);
+    assert!(!looks(), "nobody is there");
+    wait_until("the lights stay on", || {
+        rig.running().kind == LightingModeKind::Off
+    });
+    note(&rig.handle(), Reason::Locked, false);
+    wait_until("the mode did not come back", || {
+        rig.running().kind == LightingModeKind::Ambilight
+    });
+    assert!(looks());
+
+    stage.connect(both_monitors());
+    assert!(!looks(), "it is there");
 }
 
 #[test]

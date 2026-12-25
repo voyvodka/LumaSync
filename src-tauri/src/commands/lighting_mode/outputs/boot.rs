@@ -447,18 +447,63 @@ fn ask_waiting_output_again<R: Runtime>(app: &AppHandle<R>, since: u64) {
     });
 }
 
+/// A launch that has shown no picture, and since when it has had to.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct LaunchWait {
+    /// The newest turn that carries it on.
+    pub(super) since: u64,
+    began: tokio::time::Instant,
+    /// The capture target's revision then.
+    aimed: u64,
+}
+
 /// A launch that runs without ever having shown a picture ends after a while, as one that failed at
-/// once does: held for good it would keep the Hue area, and its lamps dark, from login on.
+/// once does: held for good it would keep the Hue area, and its lamps dark, from login on. Every turn that
+/// carries it on begins its time anew, for the one task that waits.
 pub(super) fn end_a_launch_without_a_picture<R: Runtime>(app: &AppHandle<R>, since: u64) {
+    let state = app.state::<LightingRuntimeState>();
+    let begins = |since| LaunchWait {
+        since,
+        began: tokio::time::Instant::now(),
+        aimed: state.capture_target.revision(),
+    };
+    let waits = locked(&state.outputs.launch_wait).replace(begins(since));
+    if waits.is_some() {
+        state.outputs.launch_carried_on.notify_one();
+        return;
+    }
+    #[cfg(test)]
+    state.outputs.launch_waits.fetch_add(1, Ordering::SeqCst);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let state = app.state::<LightingRuntimeState>();
+        let outputs = &state.outputs;
         loop {
-            let aimed = state.capture_target.revision();
-            tokio::time::sleep(state.outputs.launch_picture_wait()).await;
-            if launch_is_answered(&app, since, aimed).await {
+            let Some(wait) = *locked(&outputs.launch_wait) else {
+                return;
+            };
+            let over = tokio::time::sleep_until(wait.began + outputs.launch_picture_wait());
+            tokio::select! {
+                () = over => {}
+                () = outputs.launch_carried_on.notified() => continue,
+            }
+            let answered = launch_is_answered(&app, wait.since, wait.aimed).await;
+            let mut waits = locked(&outputs.launch_wait);
+            if waits.is_none_or(|newest| newest.since != wait.since) {
+                continue;
+            }
+            // Under one lock with the end of the task, so the next launch starts one of its own.
+            if answered {
+                *waits = None;
+                #[cfg(test)]
+                outputs.launch_waits.fetch_sub(1, Ordering::SeqCst);
                 return;
             }
+            *waits = Some(LaunchWait {
+                began: tokio::time::Instant::now(),
+                aimed: state.capture_target.revision(),
+                ..wait
+            });
         }
     });
 }
