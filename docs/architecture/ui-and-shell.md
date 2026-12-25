@@ -658,7 +658,7 @@ number sits beside it, quiet until the pointer is on the number or on that edge'
 edge (with its linked partner) lights, the rest steps back, and − + ⛓ × open around the number
 (type, or ↑/↓). × puts an edge out and a dashed + brings it back with its old count. The stand is
 drawn only when the strip has a gap for it, so the bottom number never sits on it, and adding one is
-a + that shows while the pointer is over the stage. A linked pair edits as one; its chain splits it. Only a changed total typed into the dock shares the LEDs out again, over the edges that are lit;
+"+ Stand gap" in words, shown while the pointer is over the stage: a drawing of a stand said nothing at 14 px. A linked pair edits as one; its chain splits it. Only a changed total typed into the dock shares the LEDs out again, over the edges that are lit;
 the same number confirmed again leaves counts set edge by edge alone. Links are not saved; they are derived from equal counts
 whenever the saved layout moves under the page. A save keeps the page open.
 

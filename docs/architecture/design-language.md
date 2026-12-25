@@ -38,6 +38,14 @@ same change; nothing new starts on the raw palette, and there is no third palett
 **No component or icon library.** Tailwind 4, the `lm-*` classes and `src/shared/ui/` only. Icons
 are hand-drawn inline SVG in `src/shared/ui/icons.tsx` (`stroke="currentColor"`, `fill="none"`); an
 icon used in more than one place goes there, a single-use one may stay inline beside its caller.
+Four rules for a drawing:
+
+1. Draw on a 16 grid; a mark of 12 px or less, on a 12 grid.
+2. Icons side by side have the same line weight on screen: about 1.2 to 1.4 px at 14 to 16 px.
+3. One drawing, one meaning on a screen. The sun is Solid's, so daylight in the room is a sun on the
+   horizon and the title bar carries only the wordmark. An explanation is always ⓘ (`IconInfo`).
+4. A character the app's font lacks is drawn, not typed: each system lends its own (`IconOpenExternal`).
+   A typed `›` after a word is text and is fine.
 
 **Compact is a separate layout, not a narrow full.** `SettingsLayout` renders `LightsCompact`
 (`features/lights/ui/`) in compact mode, so a control added only to a full-mode section does
