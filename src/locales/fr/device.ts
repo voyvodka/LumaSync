@@ -24,7 +24,7 @@ const device: AddedCatalogue<typeof enDevice> = {
     },
     name: {
       rename: "Renommer {{name}}",
-      renameHint: "Saisissez un nom ; Entrée le garde, Échap l’annule. Vide, le nom de l’appareil revient.",
+      renameHint: "Saisissez un nom ; Entrée le garde, Échap l’annule. Si le champ est vide, le nom de l’appareil revient.",
       saveFailed: "Le nom n’a pas pu être enregistré.",
     },
     row: {
@@ -122,7 +122,7 @@ const device: AddedCatalogue<typeof enDevice> = {
       searchAgain: "Rechercher à nouveau",
       newAddress: "Nouvelle adresse",
       newAddressHint: "Si le routeur a donné une autre adresse à l’appareil, saisissez-la ici. Le ruban garde sa disposition.",
-      foundWled_one: "{{ip}} · 1 LED",
+      foundWled_one: "{{ip}} · {{count}} LED",
       foundWled_other: "{{ip}} · {{count}} LED",
       replaces: "{{name}} passe ici, avec sa disposition et ses réglages : un seul ruban est piloté à la fois pour l’instant.",
       otherPorts: "Autres ports",

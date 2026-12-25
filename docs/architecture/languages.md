@@ -21,7 +21,8 @@ text is written, and what each thing is called.
 
 Another language is a folder under `src/locales/`, a line in each of the three lists in `i18n.ts`, and a line in
 `src/locales/index.ts`. Its plural forms may be more than English's two; the check asks for those the language
-uses, and i18next picks them (French counts none as one: "0 lampe"). Cyrillic, Greek, Chinese, Japanese and Korean
+uses, and i18next picks them. A form for 1 alone may type the number in ("1 LED"); French counts none as one
+("0 lampe"), so there `{{count}}` stays, and the check says so. Cyrillic, Greek, Chinese, Japanese and Korean
 also need a font the package does not load.
 
 ## What the user meets
@@ -47,6 +48,10 @@ also need a font the package does not load.
   « … », apostrophes ’, a dash is – with spaces.
 - **A German word for a light's state begins with no noun** (`lights:state`): `lowerFirst` puts it inside a line, where a
   noun keeps its capital.
+- **What an empty field or a switched-off setting does is a whole clause**: "Bleibt das Feld leer, …", "Ist dies aus, …";
+  "Si le champ est vide, …", "Si l’option est désactivée, …". A bare "Leer" or "Vide" goes to the subject after it: "Leer
+  steht er auf dem Tisch" has the screen empty. A test refuses it.
+- **A name put into a sentence gets no verb where it may be two** ("USB, Hue"): "{{targets}}: Stoppen fehlgeschlagen".
 - **A word too long for its place is replaced by a shorter one**, never set smaller. The narrow places: the notice
   line and the word beside a switch in compact, the rail and the first column in Devices, the labels over the
   room dock's fields, and the room's list of shortcuts, whose lines may not wrap.
@@ -62,6 +67,8 @@ those of Philips' own help pages. WLED's interface is English, so "Info" and "Sy
 |---|---|---|
 | light, lights (whatever shines) | Licht, Lichter | lumière |
 | light, a single Hue lamp | Lampe | lampe |
+| a Hue bulb, by its shape | Leuchtmittel | ampoule |
+| house light (one LumaSync does not drive) | normale Lampe | lampe ordinaire |
 | strip | Streifen | ruban |
 | Hue Bridge, the bridge | Hue Bridge, die Bridge | Hue Bridge, le Bridge |
 | entertainment area, area | Entertainment-Bereich, Bereich | espace de loisirs, espace |
@@ -70,6 +77,7 @@ those of Philips' own help pages. WLED's interface is English, so "Info" and "Sy
 | Off, Ambilight, Solid, Effect | Aus, Ambilight, Farbe, Effekt | Éteint, Ambilight, Fixe, Effet |
 | solid colour | feste Farbe | couleur fixe |
 | scene | Szene | scène |
+| Go back (Hue, when off) | Wie vorher | Comme avant |
 | brightness, saturation, response | Helligkeit, Sättigung, Reaktion | luminosité, saturation, réaction |
 | Blink | Blinken lassen | Faire clignoter |
 | Find order | Reihenfolge finden | Trouver l’ordre |
@@ -90,6 +98,7 @@ those of Philips' own help pages. WLED's interface is English, so "Info" and "Sy
 | Try again, Check again | Erneut versuchen, Erneut prüfen | Réessayer, Revérifier |
 | Forget (a strip, a bridge) | Entfernen | Oublier |
 | Delete, Remove | Löschen, Entfernen | Supprimer, Retirer |
+| sleep (of the computer) | Standby | veille |
 | notification area, menu bar | Infobereich, Menüleiste | zone de notification, barre des menus |
 | log | Protokoll | journal |
 

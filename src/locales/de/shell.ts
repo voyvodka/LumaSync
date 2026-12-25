@@ -74,8 +74,8 @@ const shell: AddedCatalogue<typeof enShell> = {
         internal: "Beleuchtung nicht gestartet – die Bildschirmaufnahme schlug fehl ({{reason}})",
         internalNoReason: "Beleuchtung nicht gestartet – die Bildschirmaufnahme schlug fehl",
       },
-      stopFailed: "{{targets}} hat nicht gestoppt und leuchtet noch",
-      stopFailedUsb: "{{targets}} hat nicht gestoppt – Modus „Aus“ wählen, um den Streifen zu stoppen",
+      stopFailed: "{{targets}}: Stoppen fehlgeschlagen, das Licht ist noch an",
+      stopFailedUsb: "{{targets}}: Stoppen fehlgeschlagen – Modus „Aus“ wählen, um den Streifen zu stoppen",
       previewOpenFailed: {
         failed: "Die LEDs können nicht auf dem Bildschirm erscheinen – ein Fenster ließ sich nicht öffnen",
         noDisplay: "Die LEDs können nicht auf dem Bildschirm erscheinen – kein Bildschirm ist verbunden",

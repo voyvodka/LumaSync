@@ -24,7 +24,7 @@ const device: AddedCatalogue<typeof enDevice> = {
     },
     name: {
       rename: "{{name}} umbenennen",
-      renameHint: "Namen eingeben; Eingabe übernimmt ihn, Esc verwirft ihn. Leer gilt wieder der Name des Geräts.",
+      renameHint: "Namen eingeben; Eingabe übernimmt ihn, Esc verwirft ihn. Bleibt das Feld leer, gilt wieder der Name des Geräts.",
       saveFailed: "Der Name ließ sich nicht speichern.",
     },
     row: {
@@ -44,7 +44,7 @@ const device: AddedCatalogue<typeof enDevice> = {
       chip: "SK6812 RGBW nur für Streifen mit eigener weißer LED wählen. Für WS2812B, WS2811 und andere dreifarbige Streifen gilt WS2812B.",
       speed: "Die Baudrate, mit der der Adalight-Sketch erstellt wurde, meist {{usual}}. Bei jeder anderen bleibt der Streifen dunkel. Unterstützt der Sketch eine höhere, sinkt die Verzögerung, vor allem bei langen Streifen.",
       colorOrder: "Für Streifen mit vertauschten Farben, etwa wenn Rot grün erscheint. „Reihenfolge finden“ ermittelt sie.",
-      health: "Prüft, ob der Anschluss da ist, unterstützt wird und sich öffnen lässt, dann, ob die Firmware antwortet. Adalight antwortet nie, daher endet die Prüfung dort am Anschluss; bei einer anderen als der üblichen Geschwindigkeit wird danach auf den Controller gehört.",
+      health: "Prüft, ob der Anschluss da ist, unterstützt wird und sich öffnen lässt, dann, ob die Firmware antwortet. Adalight antwortet nie, daher endet die Prüfung dort am Anschluss; bei einer anderen als der üblichen Geschwindigkeit wartet sie danach noch auf Daten vom Controller.",
       wledHealth: "Prüft, ob die LED-Anzahl des Geräts stimmt, sendet ein Testbild und fragt das Gerät, ob es das Bild zeigt.",
     },
     layoutValue: "{{count}} LEDs · {{edges}} Kanten",

@@ -140,11 +140,11 @@ const settings: AddedCatalogue<typeof enSettings> = {
   },
   motion: {
     label: "Réduire les animations",
-    hint: "Réduit les animations dans toutes les fenêtres de LumaSync. Désactivé, le réglage du système s’applique.",
+    hint: "Réduit les animations dans toutes les fenêtres de LumaSync. Si l’option est désactivée, le réglage du système s’applique.",
   },
   nerdStats: {
     label: "Valeurs en direct",
-    description: "Affiche la fréquence d’images près de vos lumières et, ici, les valeurs de sortie. Désactivé, LumaSync travaille un peu moins.",
+    description: "Affiche la fréquence d’images près de vos lumières et, ici, les valeurs de sortie. Si l’option est désactivée, LumaSync travaille un peu moins.",
   },
 };
 

@@ -15,10 +15,10 @@ const hue: AddedCatalogue<typeof enHue> = {
     movedDescription: "Hat die Bridge eine neue Adresse, hier eingeben. Die Kopplung bleibt erhalten.",
   },
   offBehavior: {
-    title: "Beim Ausschalten sollen Hue-Lampen",
-    turnOff: "Ausgehen",
-    restore: "Zurückkehren",
-    description: "„Zurückkehren“ stellt den Zustand von vor dem Start der Beleuchtung wieder her. Beim Beenden von LumaSync geschieht das immer.",
+    title: "Hue-Lampen beim Ausschalten",
+    turnOff: "Ausschalten",
+    restore: "Wie vorher",
+    description: "„Wie vorher“ stellt den Zustand von vor dem Start der Beleuchtung wieder her. Beim Beenden von LumaSync geschieht das immer.",
   },
   pair: {
     linkButtonHint: "Die Taste oben auf der Hue Bridge drücken. LumaSync wartet darauf, mehr ist nicht nötig.",

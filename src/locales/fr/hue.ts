@@ -15,10 +15,10 @@ const hue: AddedCatalogue<typeof enHue> = {
     movedDescription: "Si le Bridge a une nouvelle adresse, saisissez-la ici. L’association est conservée.",
   },
   offBehavior: {
-    title: "À l’extinction, les lampes Hue",
-    turnOff: "S’éteignent",
-    restore: "Reviennent",
-    description: "« Reviennent » les remet comme avant le démarrage de l’éclairage. C’est toujours le cas quand vous quittez LumaSync.",
+    title: "Les lampes Hue à l’extinction",
+    turnOff: "Éteindre",
+    restore: "Comme avant",
+    description: "« Comme avant » remet les lampes dans leur état d’avant le démarrage de l’éclairage. C’est toujours le cas quand vous quittez LumaSync.",
   },
   pair: {
     linkButtonHint: "Appuyez sur le bouton du Hue Bridge. LumaSync l’attend : il n’y a rien d’autre à cliquer.",

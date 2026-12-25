@@ -301,7 +301,7 @@ const lights: AddedCatalogue<typeof enLights> = {
     },
     whiteTone: {
       label: "LED blanche",
-      hint: "La couleur du blanc du ruban, telle qu’il a été vendu : chaud correspond à environ 3000 K. Choisissez neutre si les blancs vous conviennent déjà.",
+      hint: "La teinte de la LED blanche du ruban, telle qu’annoncée à la vente : chaud correspond à environ 3000 K. Choisissez neutre si les blancs vous conviennent déjà.",
       warm: "Chaud",
       neutral: "Neutre",
       cool: "Froid",

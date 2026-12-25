@@ -61,7 +61,7 @@ const settings: AddedCatalogue<typeof enSettings> = {
   },
   about: {
     tagline: "Umgebungslicht im Takt des Bildschirms",
-    local: "Der Bildschirm wird auf diesem Computer verarbeitet und nie hochgeladen. LumaSync geht nur für Updates und zum Finden einer Hue Bridge ins Internet. Es wird nicht von Signify, dem Hersteller von Philips Hue, gemacht oder geprüft.",
+    local: "Der Bildschirm wird auf diesem Computer verarbeitet und nie hochgeladen. LumaSync geht nur für Updates und zum Finden einer Hue Bridge ins Internet. LumaSync wurde von Signify, dem Hersteller von Philips Hue, weder entwickelt noch genehmigt.",
     copyVersion: "Version kopieren",
     copied: "Kopiert",
     site: "Website",
@@ -93,8 +93,8 @@ const settings: AddedCatalogue<typeof enSettings> = {
     off: "Lichter aus",
   },
   awayLights: {
-    label: "Aus bei Sperre und Energiesparen",
-    hint: "Beim Sperren des Computers, im Energiesparmodus oder bei ausgeschaltetem Bildschirm gehen die Lichter aus; danach kommt zurück, was vorher lief. macOS und Windows.",
+    label: "Aus bei Sperre und Standby",
+    hint: "Beim Sperren des Computers, im Standby oder bei ausgeschaltetem Bildschirm gehen die Lichter aus; danach kommt zurück, was vorher lief. macOS und Windows.",
   },
   closeAction: {
     label: "Schließen-Schaltfläche",
@@ -140,11 +140,11 @@ const settings: AddedCatalogue<typeof enSettings> = {
   },
   motion: {
     label: "Bewegung reduzieren",
-    hint: "Reduziert Animationen in allen Fenstern von LumaSync. Ausgeschaltet gilt die Einstellung des Systems.",
+    hint: "Reduziert Animationen in allen Fenstern von LumaSync. Ist dies aus, gilt die Einstellung des Systems.",
   },
   nerdStats: {
     label: "Live-Werte",
-    description: "Zeigt die Bildrate neben den Lichtern und hier die Werte der Ausgabe. Ausgeschaltet spart es etwas Rechenarbeit.",
+    description: "Zeigt die Bildrate neben den Lichtern und hier die Werte der Ausgabe. Ist dies aus, spart das etwas Rechenarbeit.",
   },
 };
 

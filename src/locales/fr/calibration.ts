@@ -6,7 +6,7 @@ const calibration: AddedCatalogue<typeof enCalibration> = {
     testKeepsLastValid: "Le test en cours garde la dernière disposition valide jusqu’à ce que les nombres soient de nouveau corrects.",
     totalStep: {
       question: "Combien de LED votre ruban a-t-il ?",
-      fromWled_one: "Votre appareil WLED annonce 1 LED.",
+      fromWled_one: "Votre appareil WLED annonce {{count}} LED.",
       fromWled_other: "Votre appareil WLED annonce {{count}} LED.",
     },
     validation: {
@@ -123,9 +123,9 @@ const calibration: AddedCatalogue<typeof enCalibration> = {
       saveFailed: "La disposition n’a pas pu être enregistrée. Vos modifications sont toujours là.",
     },
     unsavedTitle: "Modifications non enregistrées",
-    unsavedDescription: "La configuration des LED contient des modifications non enregistrées. Les abandonner et quitter ?",
-    keepEditing: "Continuer",
-    discard: "Abandonner",
+    unsavedDescription: "La configuration des LED contient des modifications non enregistrées. La quitter sans les enregistrer ?",
+    keepEditing: "Poursuivre la modification",
+    discard: "Ne pas enregistrer",
   },
 };
 

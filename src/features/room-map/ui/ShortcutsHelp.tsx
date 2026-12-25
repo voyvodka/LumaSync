@@ -18,7 +18,7 @@ const NOT_FROM: Record<EditStage, ReadonlySet<string>> = {
 };
 
 /** Wide enough that no line wraps: fifteen then fit the smallest window without a scroll. */
-const LIST_WIDTH = 392;
+const LIST_WIDTH = 428;
 
 /** The editor's keys, behind one button: those that work as the room is drawn now. */
 export function ShortcutsHelp({ buttonClassName, from = EDIT_STAGES.ROOM }: { buttonClassName?: string; from?: EditStage }) {
