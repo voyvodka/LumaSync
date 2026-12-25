@@ -74,7 +74,7 @@ const device: Catalogue<typeof enDevice> = {
       yes: "Evet",
       no: "Hayır",
       notSent: "Yanıp söndürme şeride ulaşmadı. Bağlı olduğunu kontrol edip tekrar dene.",
-      busy: "Işıkları bir test ya da LED önizleme sahnesi kullanıyor. Onu durdurup tekrar dene.",
+      busy: "Işıkları bir test ya da test resmi kullanıyor. Onu durdurup tekrar dene.",
       failed: "Yanıp söndürme başlayamadı. Hiçbir şey değişmedi.",
       help: {
         title: "Kontrol edilecekler, en olasıdan başlayarak:",

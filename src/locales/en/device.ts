@@ -72,7 +72,7 @@ export default {
       yes: "Yes",
       no: "No",
       notSent: "The blink didn't reach the strip. Check that it is connected and try again.",
-      busy: "A test or an LED preview scene is using the lights. Stop it, then try again.",
+      busy: "A test or a test picture is using the lights. Stop it, then try again.",
       failed: "The blink could not start. Nothing was changed.",
       help: {
         title: "Things to check, most likely first:",
