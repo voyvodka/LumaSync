@@ -95,6 +95,8 @@ mod callers_tests;
 mod outputs_tests;
 
 #[cfg(test)]
+mod launch_picture_tests;
+#[cfg(test)]
 mod scene_level_tests;
 #[cfg(test)]
 mod tray_launch_tests;
@@ -176,6 +178,8 @@ mod bench;
 
 #[cfg(test)]
 mod test_support;
+#[cfg(test)]
+pub(crate) use picture_press_tests::{given_back, play, previewing, start};
 #[cfg(test)]
 pub(crate) use test_support::{
     calibration as calibration_for_tests, EventLog, FakeHue, Rig, RigSetup, Watchdog,

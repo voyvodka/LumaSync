@@ -492,4 +492,6 @@ fn untick<R: Runtime>(app: &AppHandle<R>) {
 }
 
 #[cfg(test)]
+mod picture_tests;
+#[cfg(test)]
 mod tests;
