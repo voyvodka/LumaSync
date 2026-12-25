@@ -114,6 +114,7 @@ const shell: Catalogue<typeof enShell> = {
         inUse: "Hue eğlence alanını başka bir uygulama kullanıyor — yalnızca {{output}} ile çalışıyor",
         noLights: "Hue eğlence alanında yayın yapılacak ışık yok — yalnızca {{output}} ile çalışıyor",
       },
+      hueReady: "Hue yeniden hazır",
       hueNotStarted: {
         unreachable: "Hue başlamadı — Hue Bridge'e ulaşılamıyor",
         auth: "Hue başlamadı — Hue Bridge yeniden eşleştirilmeli",
@@ -135,6 +136,7 @@ const shell: Catalogue<typeof enShell> = {
       usbUnsupportedNoFallback: "USB şerit açılamadı ve kurulu başka ışık yok",
       hueColorNoLights: "Hue rengi uygulanmadı — eğlence alanında adreslenebilir ışık yok",
       outputNone: "Bağlı ışık yok — USB şerit, WLED ya da Hue ekle",
+      outputNoneKnown: "Kullanılacak ışık yok — {{name}}: {{word}}",
       outputNoneStopped: "Hue Bridge bu ağda yanıt vermedi — arama durduruldu",
       outputChecking: "Işıkların aranıyor…",
       calibrationRequired: "LED kurulumu gerekli — bu mod için LED'lerin nasıl dizildiğini bildir",
@@ -159,6 +161,7 @@ const shell: Catalogue<typeof enShell> = {
       checkAgain: "Tekrar kontrol et",
       checking: "Kontrol ediliyor…",
       turnOnAmbilight: "Ambilight'ı aç",
+      turnOnHue: "Hue'yu aç",
       turnOnUsb: "USB'yi aç",
       turnOnWled: "WLED'i aç",
       dontShowAgain: "Bir daha gösterme",

@@ -27,7 +27,7 @@ import { rgbToHex } from "@/shared/lib/color";
 import { shallowEqual } from "@/shared/lib/store";
 import { ModeStage } from "@/features/mode/ui/ModeStage";
 import { CapturedScreenRow } from "./CapturedScreenRow";
-import type { Light } from "../model/lights";
+import { lightName, lightStateView, lightToFix, type Light } from "../model/lights";
 import { useStageChange } from "../state/useStageChange";
 import { OutputsRail } from "./OutputsRail";
 import { useTvAnchor } from "./useTvAnchor";
@@ -104,6 +104,7 @@ export function LightsPage({
   });
   // A choice in flight is not a lock: the strip and scenes ignore presses then, without dimming.
   const nonOffLocked = calibrationLocked || availability !== "ready";
+  const fix = availability === "none" ? lightToFix(lights) : null;
   const normalized = normalizeLightingModeConfig(mode);
   const kind = normalized.kind;
   const solid = normalized.solid ?? DEFAULT_SOLID_COLOR;
@@ -190,6 +191,9 @@ export function LightsPage({
             // Kind only: Rust brings back that mode's saved settings, the ones the dimmed stage shows.
             onTurnOn={nonOffLocked || isModeTransitioning ? undefined : () => onModeChange({ kind: lastLit })}
             onAddLight={availability === "none" ? onAddOutput : undefined}
+            trouble={
+              fix && onOpenLight ? { name: lightName(fix, t), word: t(lightStateView(fix).word), onOpen: () => onOpenLight(fix) } : undefined
+            }
           />
         </div>
       </div>

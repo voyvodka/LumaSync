@@ -113,6 +113,7 @@ export default {
         inUse: "Another app is using the Hue entertainment area — running on {{output}} only",
         noLights: "The Hue entertainment area has no lights to stream to — running on {{output}} only",
       },
+      hueReady: "Hue is ready again",
       hueNotStarted: {
         unreachable: "Hue didn't start — the bridge can't be reached",
         auth: "Hue didn't start — the bridge needs pairing again",
@@ -134,6 +135,7 @@ export default {
       usbUnsupportedNoFallback: "The USB strip could not be opened, and no other light is set up",
       hueColorNoLights: "Hue colour not applied — no addressable lights in the entertainment area",
       outputNone: "No lights connected — add a USB strip, WLED or Hue",
+      outputNoneKnown: "No light to use — {{name}}: {{word}}",
       outputNoneStopped: "The Hue Bridge didn't answer on this network — stopped looking for it",
       outputChecking: "Looking for your lights…",
       calibrationRequired: "LED setup needed — say how your LEDs run to use this mode",
@@ -158,6 +160,7 @@ export default {
       checkAgain: "Check again",
       checking: "Checking…",
       turnOnAmbilight: "Turn on Ambilight",
+      turnOnHue: "Turn on Hue",
       turnOnUsb: "Turn on USB",
       turnOnWled: "Turn on WLED",
       dontShowAgain: "Don't show again",

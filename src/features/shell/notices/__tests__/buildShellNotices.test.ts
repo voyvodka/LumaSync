@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import type { LightState } from "@/features/lights/model/lightState";
+import type { Light } from "@/features/lights/model/lights";
 import { ONBOARDING_STEPS } from "@/features/onboarding/state/onboardingState";
 import { CAPTURE_FAILURE_BUCKET } from "@/shared/contracts/capture";
 import { CAPTURE_DISPLAY_STATE } from "@/shared/contracts/display";
@@ -21,6 +23,14 @@ function byId(overrides: Partial<ShellNoticeInput>, id: string, handlers = makeH
   if (!notice) throw new Error(`no ${id} notice`);
   return notice;
 }
+
+/** A strip, then Hue: as the shell lists them. */
+const lights = (...states: LightState[]): Light[] =>
+  states.map((state, i) =>
+    i === 0
+      ? { id: "strip-1", kind: "usb", name: "Desk", state, on: true, target: "usb", page: "strips" }
+      : { id: "hue", kind: "hue", name: null, state, on: false, target: "hue", page: "hue" },
+  );
 
 const PERMISSION = { bucket: CAPTURE_FAILURE_BUCKET.PERMISSION, reason: "AMBILIGHT_CAPTURE_PERMISSION_DENIED" };
 
@@ -72,13 +82,13 @@ describe("buildShellNotices", () => {
       build({ uiMode: "compact", ...overrides }).map((notice) => [notice.id, Boolean(notice.saidInCompact)]);
 
     it.each<[string, Partial<ShellNoticeInput>]>([
-      ["a strip unplugged while the others go on", { usbHeldOut: "unplugged", lightStates: ["notConnected", "lit"] }],
-      ["a choice that ran without the strip", { usbLeftOut: true, lightStates: ["notConnected", "lit"] }],
-      ["an unreachable bridge", { hueLeftOut: HUE_LEFT_OUT_REASON.UNREACHABLE, lightStates: ["lit", "unreachable"] }],
-      ["a refused key", { hueLeftOut: HUE_LEFT_OUT_REASON.AUTH, lightStates: ["lit", "repair"] }],
-      ["no area", { hueLeftOut: HUE_LEFT_OUT_REASON.CONFIG, lightStates: ["lit", "noArea"] }],
-      ["no lights in the area", { hueLeftOut: HUE_LEFT_OUT_REASON.NO_LIGHTS, lightStates: ["lit", "noLights"] }],
-      ["no LED layout", { calibrationRequired: true, lightStates: ["noLeds"] }],
+      ["a strip unplugged while the others go on", { usbHeldOut: "unplugged", lights: lights("notConnected", "lit") }],
+      ["a choice that ran without the strip", { usbLeftOut: true, lights: lights("notConnected", "lit") }],
+      ["an unreachable bridge", { hueLeftOut: HUE_LEFT_OUT_REASON.UNREACHABLE, lights: lights("lit", "unreachable") }],
+      ["a refused key", { hueLeftOut: HUE_LEFT_OUT_REASON.AUTH, lights: lights("lit", "repair") }],
+      ["no area", { hueLeftOut: HUE_LEFT_OUT_REASON.CONFIG, lights: lights("lit", "noArea") }],
+      ["no lights in the area", { hueLeftOut: HUE_LEFT_OUT_REASON.NO_LIGHTS, lights: lights("lit", "noLights") }],
+      ["no LED layout", { calibrationRequired: true, lights: lights("noLeds") }],
       ["nothing to light", { availability: "none" }],
       ["the setup guide", { onboardingStep: ONBOARDING_STEPS.TURN_ON }],
     ])("leaves %s to the light's word or the stage", (_what, overrides) => {
@@ -86,8 +96,9 @@ describe("buildShellNotices", () => {
     });
 
     it.each<[string, Partial<ShellNoticeInput>]>([
-      ["Hue left out of a bridge that answers again", { hueLeftOut: HUE_LEFT_OUT_REASON.UNREACHABLE, lightStates: ["lit", "ready"] }],
-      ["why everything went dark", { usbHeldOut: "unpluggedLightsOff", lightStates: ["notConnected"] }],
+      ["Hue left out of a bridge that is looked for again", { hueLeftOut: HUE_LEFT_OUT_REASON.UNREACHABLE, lights: lights("lit", "checking") }],
+      ["a bridge that answers again", { hueReady: true, lights: lights("lit", "ready") }],
+      ["why everything went dark", { usbHeldOut: "unpluggedLightsOff", lights: lights("notConnected") }],
       ["a strip that would not open", { usbHeldOut: "portRefused" }],
       ["an area that will be joined", { hueLeftOut: HUE_LEFT_OUT_REASON.BUSY }],
       ["an area another app has", { hueLeftOut: HUE_LEFT_OUT_REASON.IN_USE }],
@@ -99,6 +110,17 @@ describe("buildShellNotices", () => {
     ])("keeps the line for %s", (_what, overrides) => {
       expect(inCompact(overrides)).toEqual([[expect.any(String), false]]);
     });
+  });
+
+  // The bar said "Ready" with the switch off, and nothing said that Hue stayed out.
+  it("asks for a Hue whose bridge answers again, and drops the sentence that it does not", () => {
+    const handlers = makeHandlers();
+    const back = { hueLeftOut: HUE_LEFT_OUT_REASON.UNREACHABLE, hueReady: true, lights: lights("lit", "ready") };
+    expect(build(back).map((n) => n.id)).toEqual([SHELL_NOTICE_IDS.HUE_READY]);
+    const notice = byId(back, SHELL_NOTICE_IDS.HUE_READY, handlers);
+    expect(notice).toMatchObject({ message: "shell:notices.messages.hueReady", kind: "event", dismissible: true });
+    notice.action?.onClick();
+    expect(handlers.turnOnHue).toHaveBeenCalledOnce();
   });
 
   describe("capture", () => {
@@ -563,6 +585,15 @@ describe("buildShellNotices", () => {
       notice.action?.onClick();
       expect(handlers.openDevices).toHaveBeenCalledOnce();
       expect(handlers.retryHueProbe).not.toHaveBeenCalled();
+    });
+
+    // "Add a light" to someone whose strip was pulled out, above the row of that strip.
+    it("names a light the user has, and opens its page", () => {
+      const handlers = makeHandlers();
+      const notice = byId({ availability: "none", uiMode: "full", lights: lights("notConnected", "unreachable") }, SHELL_NOTICE_IDS.OUTPUT_NONE, handlers);
+      expect(notice.message).toBe("shell:notices.messages.outputNoneKnown[name=Desk,word=lights:state.notConnected]");
+      notice.action?.onClick();
+      expect(handlers.openDevices).toHaveBeenCalledWith("strips");
     });
 
     it("offers a retry once the bridge probe gave up, and shows it pending while it runs", () => {

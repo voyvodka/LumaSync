@@ -185,22 +185,31 @@ which come and go with it.
 
 **Compact is the daily remote: modes, scenes, brightness, and each light with its switch.** It holds what
 is reached for every day, in the full window's order, and sends the rest there: making, editing and
-sorting scenes, an effect's speed. At its smallest size nothing scrolls in English or Turkish.
+sorting scenes, an effect's speed. At its smallest size nothing scrolls in English or Turkish, a notice's
+line included: the spaces between the blocks give way first.
 
 - **Two rows of whole scene chips (`CompactScenes`).** One sideways row showed two and a half scenes and
   no way to see how many there were. `packChips` fills two rows from the chips' own widths, measured on
   copies out of sight because the shown ones are stretched to the edge; what does not fit is behind
-  "All", which takes the running scene's colour and mark while that one is out of sight. Chips shorten a
+  "All", which takes the running scene's colour and mark while that one is out of sight. "All" is always
+  measured with that colour, a small dot, so picking a scene from the list moves no chip. Chips shorten a
   long name, the list has it whole. A longer language only packs fewer.
 - **The lights bar takes the status bar's place (`LightsBar`).** Each light by name, its word
   (`LIGHT_STATE_VIEW`) and its switch; one in trouble is a single button to where it is put right, so
   the word and the way out are one press. A single light has no switch, since the power button is that,
-  and without any light there is no bar. From three on they no longer fit beside each other: one line
-  names the first in trouble and opens the list. Stats for nerds put the rate beside the first lit one.
+  unless it is found switched off: then its switch is the only way to light it from here. Without any
+  light there is no bar. From three on they no longer fit beside each other: one line names the first in
+  trouble, else a chosen one still on its way, and opens the list; a long name gives way there, never the
+  word. Stats for nerds put the rate beside the first lit one.
+- **With nothing to light, the stage names the user's own light** (`lightToFix`) and opens its page, in
+  both windows. "No lights connected yet · Add a light" is for a user without any: it was said to one
+  whose only strip had been pulled out, and it stayed after the notice that explained the dark had gone.
 - **What the bar or the stage says gets no notice line** (`saidInCompact` on the notice, below).
 - **An update is an arrow in the title bar**, since there is no status bar to hold it.
 - **An edit left open in the full window is one line in the scenes' place** that leads back to it; so is
-  an empty list, which opens the full window with a new scene started.
+  an empty list, which opens the full window with a new scene started, and asks for the lights while they
+  are off. A brightness set in compact meanwhile is the user's: the edit's bar is not in sight there, and
+  taken as the scene's it lasted as long as the edit was left open.
 
 **The effect gallery has 4 or 6 columns, never as many as fit.** Sixteen effects make four full rows
 at 4; at 6 they take three, the last holding four tiles, which keeps the sliders in view at the
@@ -217,13 +226,22 @@ their words from it, and so must every later surface, the tray's included.
 - A light's own page may know more (pairing, a cable that waits) and has words for that, but where it
   shows a state Lights knows it uses the same key (`HUE_STATE_VIEW`, `STRIP_STATE_VIEW`), so the two
   cannot disagree. "Key refused" stays on the Hue page because "Re-pair" is the button beside it.
-- A fault beats Off. A light that cannot light has no working switch, so its row is one press to where it
-  is put right (`openLight`): LED Setup for a strip with no layout, its page for the rest. That one
-  strip keeps its switch too while another light can light, since a chosen strip without a layout locks
-  every mode and letting go of it is the way on.
+- A fault beats Off. A light in trouble has no switch (`lightSwitch` answers `null`), so its row is one
+  press to where it is put right (`openLight`): LED Setup for a strip with no layout, its page for the
+  rest. That one strip keeps its switch too while another light can light, since a chosen strip without a
+  layout locks every mode and letting go of it is the way on. Focus on a control that goes this way moves
+  to what takes its place (`useKeptFocus`).
+- A light still on its way keeps the switch as the user left it. A Hue the app is getting back can take
+  hours, and it read off and could not be left out; one whose area the launch waits for is out of the
+  session's outputs, so `on` counts it in. The last light a mode can go on with stays on: a Hue being got
+  back is one, a strip still to connect and an area still held are not.
 - A light that left the session's outputs through no choice of the user's (unplugged, left out) is never
-  "Off". What a start was refused for is dropped once a later probe says otherwise: a refused key wins
-  over it, and a bridge that answers again reads Ready.
+  "Off". Its reason goes with the next choice, so the snapshot names such outputs apart (`missingTargets`):
+  it reads Ready, with its switch off, since nothing but the user puts Hue back. What a start was refused
+  for is dropped once a later probe says otherwise: a refused key wins over it, and a bridge that answers
+  again reads Ready.
+- A port that would not open is read from the registry, by the rule its page uses (`serialRefusal`). The
+  snapshot's own reason goes with the next choice, and then the port of another app read as unplugged.
 - `Light` is a list entry, not a pair of fields. The shell fills one strip and one Hue area because one
   of each is driven today; nothing that reads the list counts them. Two lights on one output share its
   switch until a strip has one of its own.
@@ -260,8 +278,8 @@ the light (and Ambilight's smoothing) as it was when the edit opened. The first 
 running light at once with no name, and an update button appeared beside "+" once the light
 changed after a scene was chosen — nothing said that the page's controls were editing a scene, so
 the way to change one was never found. A duplicate set of controls in a scene editor was the other
-option; it would have been a second copy of every stage to keep in step. A brightness set while an
-edit is open is the scene's, so it goes as that run's level (`useStageChange`) and the user's stays
+option; it would have been a second copy of every stage to keep in step. A brightness set on this page
+while an edit is open is the scene's, so it goes as that run's level (`useStageChange`) and the user's stays
 (`lighting-transaction.md`, "A scene plays at a level without storing it"). The edit lives in
 `scenesStore` rather than in the row, so leaving the page and coming back finds it still open.
 While it is open the Effect stage folds its gallery into one sideways row: at the full window's
@@ -829,7 +847,8 @@ agree.
   - *Duplicates are dropped, not stacked.* Onboarding step 1 and the no-output notice say the same thing, and the step wins: on a fresh install the error used to lead in red with the welcome behind "+1". The error also waits while a step is still held back, so it does not flash first. Only once the bridge probe has given up does the no-output notice win, because its retry is something the step cannot offer. The LED step is hidden while the calibration notice says the same, and shows only when a strip or WLED panel is bound, since a Hue-only setup has no LEDs to calibrate and every fresh install starts with `usb` selected; the calibration notice waits while there is no output at all; and the last step, when the Ambilight button is locked, offers "Lights" only where the user is not already looking at the notice that explains the lock.
   - *A page that shows the condition itself wins.* On Devices → Hue the bridge card's state already says what every Hue notice says — left out (auth, unreachable, config, busy), the boot retry, a Hue-only stop failure, the colour that could not reach the stream — so the strip said everything twice and its "Devices →" pointed at the page already open. A notice now names that screen in `shownBy` (`NOTICE_VIEW`), and `useShellNoticeQueue` leaves it out of `entries` while `currentNoticeView` returns it: full mode, Devices, with the mounted page reporting `hue` as its rail choice (`visibleDeviceCategory` in the navigation store). The filter sits after the occurrence tracking, not in the builder, so the notice keeps its occurrence while hidden: a × given before the visit still holds after it, and nothing is re-announced. A stop failure that also names the strip stays up, since the card knows nothing about the strip. Compact has no Devices page and hides nothing. The StatusBar HUE chip stays; it is one word of global state, not a message. Where the chip already says the whole of it, the notice goes: the launch waiting for a bridge an earlier session holds is the chip's "Waiting", so only giving up raises the boot-retry notice. The notice and the card's partial-stop state also share one label, `hue:actions.stop`, since the same stop under two names read as two actions.
   - *No output, checking and calibration follow the Lights mode buttons.* They explain why those buttons are dim, so they show where the buttons are: in compact (where the stage says all but the check and its retry), and on the Lights section in full. Full mode used to draw its own copies inline on the Lights page (`OnboardingBanner`, `OutputCheckingNote`), in a second visual language, beside the queue's card for the same state. Only the queue says them now, and the page just disables what they cover. The full banner's two buttons survive as the notice's `action` and `secondaryAction`: once the bridge probe has given up, "Check again" leads and "Open devices" sits beside it. The second action shows on the full line and in an expanded compact strip, never on the compact line, which has room for one.
-  - *Compact gives no line to what it says where the light is.* A notice with `saidInCompact` repeats a light's own word, or the stage's one button, and leads to the same page: a strip unplugged while others go on, an unreachable bridge, a refused key, no area, no lights in it, no LED layout, nothing to light, the setup guide. The line pushed the page down to say it twice, cut in half. What the word cannot say keeps its line: why everything went dark, a bridge that will be joined by itself, an app that holds the area, everything about the capture. Which is which is decided in `buildShellNotices`, beside the notice, and against the words that stand there now: a bridge that answers again reads "Ready" while Hue is still out of the mode, so that notice keeps its line.
+  - *Compact gives no line to what it says where the light is.* A notice with `saidInCompact` repeats a light's own word, or the stage's one button, and leads to the same page: a strip unplugged while others go on, an unreachable bridge, a refused key, no area, no lights in it, no LED layout, nothing to light, the setup guide. The line pushed the page down to say it twice, cut in half. What the word cannot say keeps its line: why everything went dark, a bridge that will be joined by itself, an app that holds the area, everything about the capture. Which is which is decided in `buildShellNotices`, beside the notice, and against the words that stand there now.
+  - *A bridge that answers again gets a notice of its own.* Nothing puts Hue back into a mode that went on without it, and the sentence that it cannot be reached had gone, or was no longer true. `HUE_READY` says so once, with "Turn on Hue", as a strip that comes back with USB off is told of (`useHueReadyNotice`). It waits a second first: a launch takes such a bridge back by itself.
   - *Full mode puts the slot on top, not bottom right.* It was a bottom-right stack while it held only events. Once it held conditions that can last a whole session, a floating card there covered the bottom right of the page at every scroll position, the end of the Lights column included, and put "no reachable output" about 400 px away from the dim mode buttons it explains. In flow at the top it sits directly above those buttons and covers nothing. The cost is that an event (a USB unplug) moves the page down by one card while it is up, as it already did in compact; only one card is ever in flow unless the user expands "+N".
   - *Spoken once, from outside the slot.* `ShellNoticeAnnouncer` is mounted once and speaks each occurrence once, when it first reaches the top — never while the prompt is open. A notice compact gives no line is spoken all the same, since nobody hears a word change, from a second region: in one, whichever came second would have taken the other's place. Cards carry no `aria-live`, and the StatusBar is no longer one: its FPS pill changed every second.
   - *Under the update prompt.* The slot renders before `UpdateModal` in the DOM, at z-index 45 against the prompt's 50, and is `inert` while the prompt shows. The prompt itself fits 320×480: its body scrolls and its actions stay pinned, and the card keeps clear of the bar at the bottom while the scrim still covers it.

@@ -89,6 +89,7 @@ import {
 } from "@/shared/contracts/mode";
 import { setPreference, usePreference } from "./features/persistence/preferences";
 import { useStableHueStartConfig } from "./features/hue/state/useStableHueStartConfig";
+import { useHueReadyNotice } from "@/features/hue/state/useHueReadyNotice";
 import { useHueStartConfigSync } from "./features/hue/state/useHueStartConfigSync";
 import type { LedCalibrationConfig } from "./features/calibration/model/contracts";
 import { saveShellState } from "./features/shell/windowLifecycle";
@@ -501,6 +502,7 @@ function Shell() {
     turnOnAmbilight: () => lightingControlActions.changeMode(modeKind(LIGHTING_MODE_KIND.AMBILIGHT).config({})),
     retryUpdateCheck: () => void checkForUpdates(),
     turnOnStrip: () => void handleOutputTargetsChange(normalizeOutputTargets([...selectedOutputTargets, "usb"])),
+    turnOnHue: () => void handleOutputTargetsChange(normalizeOutputTargets([...selectedOutputTargets, "hue"])),
     hideStripOffNotice: () => void setPreference("hideStripOffNotice", true),
   });
   // Bound, not merely selected: every fresh install starts with `usb` selected.
@@ -526,9 +528,11 @@ function Shell() {
     hueWaiting: !hueSessionActive && mode.bootHueRetryNotice === "waiting",
     hueLeftOut: lightingMode.kind === LIGHTING_MODE_KIND.OFF ? null : mode.hueHeldOutReason,
   });
-  const lightWords = lights.map(({ state }) => state).join();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the list is a new one on every render, its words are not
-  const lightStates = useMemo(() => lights.map(({ state }) => state), [lightWords]);
+  const hueReadyNotice = useHueReadyNotice({
+    lights,
+    leftOut: lightingMode.kind === LIGHTING_MODE_KIND.OFF ? null : mode.hueHeldOutReason,
+    changing: mode.isChanging,
+  });
   const noticeCandidates = useMemo(
     () =>
       buildShellNotices(
@@ -552,6 +556,7 @@ function Shell() {
           stopFailedTargets: mode.stopFailedNotice,
           previewOpenFailure: previewOpenNotice,
           hueLeftOut: mode.hueLeftOutNotice,
+          hueReady: hueReadyNotice,
           hueNotStarted: mode.hueNotStartedNotice,
           usbLeftOut: mode.usbLeftOutNotice,
           hueBootRetry: mode.bootHueRetryNotice,
@@ -559,7 +564,7 @@ function Shell() {
           stripOff: mode.stripOffNotice && !stripOffHidden,
           hueSelected: selectedOutputTargets.includes("hue"),
           hueColorNotice,
-          lightStates,
+          lights,
           onboardingStep: onboarding.step,
           onboardingPending: onboarding.pending,
           ambilightReady: !ambilightDisabled,
@@ -593,6 +598,7 @@ function Shell() {
       mode.stopFailedNotice,
       previewOpenNotice,
       mode.hueLeftOutNotice,
+      hueReadyNotice,
       mode.hueNotStartedNotice,
       mode.usbLeftOutNotice,
       mode.bootHueRetryNotice,
@@ -601,7 +607,7 @@ function Shell() {
       stripOffHidden,
       selectedOutputTargets,
       hueColorNotice,
-      lightStates,
+      lights,
       onboarding.step,
       onboarding.pending,
       ambilightDisabled,

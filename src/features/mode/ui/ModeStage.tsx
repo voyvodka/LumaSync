@@ -39,6 +39,8 @@ interface ModeStageProps {
    * cannot, which on a fresh install was an amber button that did nothing.
    */
   onAddLight?: () => void;
+  /** Nothing is connected to light and one of the user's lights is why: it is named, and opened. */
+  trouble?: { name: string; word: string; onOpen: () => void };
   /** A strip has no layout and holds every mode back: laying it out is offered instead of a turn-on. */
   onSetUpLeds?: () => void;
 }
@@ -58,6 +60,7 @@ export function ModeStage({
   lastLit,
   onTurnOn,
   onAddLight,
+  trouble,
   onSetUpLeds,
 }: ModeStageProps) {
   const { t } = useTranslation();
@@ -122,9 +125,15 @@ export function ModeStage({
                 <IconPower />
               </span>
               <span className={styles.dormantText}>
-                {t(onAddLight ? "lights:stage.noLights" : onSetUpLeds ? "lights:stage.noLeds" : "lights:stage.dormant")}
+                {trouble
+                  ? t("lights:stage.trouble", { name: trouble.name, word: trouble.word })
+                  : t(onAddLight ? "lights:stage.noLights" : onSetUpLeds ? "lights:stage.noLeds" : "lights:stage.dormant")}
               </span>
-              {onAddLight ? (
+              {trouble ? (
+                <button type="button" className={styles.turnOn} data-plain="" onClick={trouble.onOpen} data-testid="stage-open-light">
+                  {t("lights:stage.openLight")}
+                </button>
+              ) : onAddLight ? (
                 <button type="button" className={styles.turnOn} onClick={onAddLight} data-testid="stage-add-light">
                   <IconPlus />
                   {t("lights:stage.addLight")}

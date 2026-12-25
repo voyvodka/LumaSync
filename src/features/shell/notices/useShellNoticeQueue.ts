@@ -71,6 +71,7 @@ function noticeSignature(notice: ShellNotice): string {
     notice.secondaryAction?.label ?? "",
     notice.secondaryAction?.pending ? "1" : "0",
     notice.dismissible ? "1" : "0",
+    notice.saidInCompact ? "1" : "0",
     sourceToken(notice.source),
   ].join("\u0001");
 }

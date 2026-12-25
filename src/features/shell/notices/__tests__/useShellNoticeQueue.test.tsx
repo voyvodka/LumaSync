@@ -78,6 +78,17 @@ describe("useShellNoticeQueue", () => {
     expect(result.current.announced?.notice.id).toBe("start-failed");
   });
 
+  // The word it was said by can change under it.
+  it("gives a notice its line once compact no longer says it elsewhere", () => {
+    const { result, rerender } = renderHook(
+      ({ said }) => useShellNoticeQueue([notice("hue-left-out", { saidInCompact: said })], { suppressed: false, compact: true }),
+      { initialProps: { said: true } },
+    );
+    expect(result.current.entries).toEqual([]);
+    rerender({ said: false });
+    expect(ids(result.current.entries)).toEqual(["hue-left-out"]);
+  });
+
   it("lets an event go when its source does, if nobody is reading it", () => {
     const { result, rerender } = setup([notice("usb-disconnected")]);
     rerender({ candidates: [], suppressed: false });

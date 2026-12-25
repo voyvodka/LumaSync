@@ -1,4 +1,5 @@
 import { memo, useCallback } from "react";
+import { useTranslation } from "react-i18next";
 
 import { useHueShellStatus, type HueShellStatus } from "@/features/hue/state/hueShellStatus";
 import { modeKind } from "@/features/mode/model/modeKinds";
@@ -24,8 +25,8 @@ import {
 import { shallowEqual } from "@/shared/lib/store";
 import { ModeStage } from "@/features/mode/ui/ModeStage";
 import { LIGHT_STATE } from "../model/lightState";
+import { lightName, lightStateView, lightToFix } from "../model/lights";
 import { useLights, useOpenLight } from "../state/lights";
-import { useStageChange } from "../state/useStageChange";
 
 const selectCompactHue = (status: HueShellStatus) => ({
   hueConfigured: status.configured,
@@ -45,6 +46,7 @@ const selectCompactLighting = (state: LightingControlState) => ({
 
 /** A fragment, so the tray window and the 3D room's popover each lay it out in their own column. */
 export const QuickLights = memo(function QuickLights({ scenes = true }: { scenes?: boolean }) {
+  const { t } = useTranslation();
   const { hueConfigured, hueReachable, hueProbeVerdict } = useHueShellStatus(selectCompactHue, shallowEqual);
   const { lightingMode, outputTargets, localOutputConnected, bootstrapDone, isModeTransitioning, modeLockReason } =
     useLightingControlState(selectCompactLighting, shallowEqual);
@@ -86,7 +88,7 @@ export const QuickLights = memo(function QuickLights({ scenes = true }: { scenes
       changeMode(next.kind === LIGHTING_MODE_KIND.SOLID ? { ...next, targets: outputTargets } : next, scene),
     [changeMode, outputTargets],
   );
-  const changeStage = useStageChange(change);
+  const fix = availability === "none" ? lightToFix(lights) : null;
 
   return (
     <>
@@ -103,10 +105,12 @@ export const QuickLights = memo(function QuickLights({ scenes = true }: { scenes
         dense
         mode={mode}
         disabled={nonOffLocked}
-        onModeChange={changeStage}
+        // Always the user's: an edit left open in the full window is out of sight here, and its bar with it.
+        onModeChange={change}
         lastLit={lastLit}
         onTurnOn={nonOffLocked || isModeTransitioning ? undefined : () => change({ kind: lastLit })}
         onAddLight={availability === "none" ? addLight : undefined}
+        trouble={fix ? { name: lightName(fix, t), word: t(lightStateView(fix).word), onOpen: () => openLight(fix) } : undefined}
         onSetUpLeds={unlaid ? () => openLight(unlaid) : undefined}
       />
     </>

@@ -4,7 +4,7 @@
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { __resetScenesForTests } from "@/features/scenes/state/scenesStore";
+import { __resetScenesForTests, setSceneEdit } from "@/features/scenes/state/scenesStore";
 import type { LightingModeConfig } from "@/shared/contracts/mode";
 import { SECTION_IDS } from "@/shared/contracts/shell";
 import { SettingsLayout } from "@/features/settings/SettingsLayout";
@@ -68,6 +68,16 @@ describe("LightsCompact scenes", () => {
       solid: expect.objectContaining({ kelvin: 2700, brightness: 0.55 }),
       targets: ["hue"],
     }, { level: null });
+  });
+
+  // The edit's bar is in the full window: here the slider looks like the user's own, and it is.
+  it("dims the user's brightness while an edit is left open in the full window", async () => {
+    const mode: LightingModeConfig = { kind: "ambilight", ambilight: { brightness: 0.35 } };
+    act(() => setSceneEdit({ sceneId: null, name: "", before: { mode, smoothing: "moderate" } }));
+    const changeMode = await renderCompact(mode);
+    fireEvent.change(screen.getByRole("slider"), { target: { value: "15" } });
+    expect(changeMode).toHaveBeenCalled();
+    expect(changeMode.mock.lastCall).toEqual([expect.objectContaining({ kind: "ambilight", ambilight: expect.objectContaining({ brightness: 0.15 }) }), undefined]);
   });
 
   // A mode press is the kind alone: Rust keeps each mode's last settings. The scene above is a
