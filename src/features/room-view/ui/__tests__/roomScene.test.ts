@@ -817,6 +817,48 @@ describe("buildRoomScene — lifting a carried piece", () => {
     expect(ridersOf({ tvAnchor: { ...config.tvAnchor!, locked: true }, furniture: [desk, { ...speaker, locked: true }, pc] })).toEqual(["furniture-pc"]);
   });
 
+  it("carries a group with whichever of it is taken, a lamp that has nothing to lift included", () => {
+    const desk = { id: "desk", type: "table" as const, variant: "desk" as const, x: 1, y: 0, width: 1.6, height: 0.7 };
+    const config: RoomMapConfig = { ...furnished, furniture: [...furnished.furniture, desk], tvAnchor: { x: 1.5, y: 0.2, width: 0.6, height: 0.05 } };
+    const room = buildRoomScene(config, OPTIONS);
+    // The screen's own meshes go back in at the end of the scene, so in no order.
+    const drawn = () => positions(room.scene).map((points) => points.join()).sort();
+    const before = drawn();
+    const [sofa, lamp] = [furnitureObjectId("sofa"), hueChannelObjectId(0)];
+    const group = [sofa, furnitureObjectId("desk"), lamp];
+    const lifted = room.lift(furnitureObjectId("desk"), true, group)!;
+    // What rides on the desk goes too, in the group or not.
+    expect(lifted.riders).toEqual([sofa, TV_ANCHOR_OBJECT_ID]);
+    lifted.restore();
+    const byLamp = room.lift(lamp, true, group)!;
+    expect(byLamp.riders).toEqual([sofa, furnitureObjectId("desk")]);
+    byLamp.moveTo(byLamp.pivot.x + 1, byLamp.pivot.z);
+    expect(drawn()).not.toEqual(before);
+    byLamp.restore();
+    expect(drawn()).toEqual(before);
+    expect(room.lift(lamp, true, [lamp])).toBeNull();
+    disposeScene(room.scene);
+  });
+
+  it("marks the rest of a group besides the picked one, each where it is slid to", () => {
+    const room = buildRoomScene(furnished, OPTIONS);
+    const count = room.scene.children.length;
+    const [sofa, lamp] = [furnitureObjectId("sofa"), hueChannelObjectId(0)];
+    room.select(TV_ANCHOR_OBJECT_ID);
+    expect(room.selectGroup([sofa, lamp])).toBe(true);
+    expect(room.selectGroup([sofa, lamp])).toBe(false);
+    expect(room.scene.children).toHaveLength(count + 2);
+    const mark = room.scene.children[count]!;
+    room.shiftMark(0.5, -0.2, sofa);
+    expect([mark.position.x, mark.position.z]).toEqual([0.5, -0.2]);
+    expect(room.scene.children[count + 1]!.position.x).toBe(0);
+    room.selectGroup([lamp]);
+    expect(mark.parent).toBeNull();
+    room.selectGroup([]);
+    expect(room.scene.children).toHaveLength(count);
+    disposeScene(room.scene);
+  });
+
   it("stands a speaker on the desk, its shade and its mark with it", () => {
     const desk = { id: "desk", type: "table" as const, variant: "desk" as const, x: 1, y: 0, width: 1.6, height: 0.7 };
     const speaker = { id: "sp", type: "other" as const, variant: "speaker" as const, x: 1.05, y: 0.1, width: 0.17, height: 0.2 };

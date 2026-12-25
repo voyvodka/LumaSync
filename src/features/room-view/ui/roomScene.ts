@@ -64,12 +64,14 @@ import { placementLayout } from "@/features/strips/model/placementStrip";
 import type { LedStrip } from "@/shared/contracts/strips";
 import type * as Accents from "./scene/accents";
 import { buildScreen } from "./scene/screen";
-import { buildSelectionMark } from "./scene/selection";
+import { buildSelectionMark, type SelectionMark } from "./scene/selection";
 import { type Beams, buildBeams } from "./scene/beams";
 import { buildZoneBoxes, type ZoneLight } from "./scene/zoneBoxes";
 import type { LedTape } from "./scene/ledTape";
 import { type DrawnStrip, drawStrip, STRIP_GLOW, stripPaint, stripsTop } from "./scene/strips";
 
+/** Of the picked one's mark, for the rest of its group. */
+const GROUP_MARK = 0.6;
 /** The carried light's amber, so a dock drag reads as the same gesture. */
 const HELD_LIGHT = 0xffb020;
 const SKY_OUTSIDE = { night: new Color(0x1a2342), dusk: new Color(0x3a4568), day: new Color(0xbcd4ee) };
@@ -180,6 +182,8 @@ export interface RoomScene {
   pickables: readonly Pickable[];
   /** Marks the object with this id, or nothing; true when the mark changed. */
   select(objectId: string | null): boolean;
+  /** Marks these besides it, fainter: the rest of its group. True when that changed. */
+  selectGroup(objectIds: readonly string[]): boolean;
   /** How far the selected strip shows through the screen it is behind, over 0 to 1; false when none does. */
   showThrough(share: number): boolean;
   /** Outlines the Hue zones being edited, or none; true when that changed. */
@@ -201,10 +205,10 @@ export interface RoomScene {
   /** `null` keeps each lamp's own colour; a palette gives lamp i stop i mod n. */
   setMood(lampColour: number | null, levels: MoodLevels, palette?: readonly number[]): void;
   /** Null for a lamp: its light and glow are built into the scene. Without riders a desk leaves its
-   *  monitor, as an inspector edit does. */
-  lift(objectId: string, withRiders?: boolean): LiftedPiece | null;
-  /** Shifts the selection's mark by this much in the scene, as a piece slid in place moves. */
-  shiftMark(dx: number, dz: number): void;
+   *  monitor, as an inspector edit does; `group` rides whatever it is, on a lamp too. */
+  lift(objectId: string, withRiders?: boolean, group?: readonly string[]): LiftedPiece | null;
+  /** Shifts the mark by this much in the scene, as a piece slid in place moves: the selection's, or that object's. */
+  shiftMark(dx: number, dz: number, objectId?: string): void;
   /** Where to aim and how far the room reaches from it. */
   target: Vector3;
   radius: number;
@@ -563,6 +567,8 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
 
   const mark = buildSelectionMark(pickables);
   scene.add(mark.group);
+  let marked: string | null = null;
+  const groupMarks = new Map<string, SelectionMark>();
   const zoneLights: ZoneLight[] = config.hueChannels.flatMap((channel) => {
     const pick = pickables.find((p) => p.id === hueChannelObjectId(channel.channelIndex));
     if (!channel.zoneId || !channel.zoneRelativePosition || !pick) return [];
@@ -657,13 +663,33 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     scene,
     pickables,
     select(objectId) {
-      const marked = mark.select(objectId);
+      marked = objectId;
+      const changed = mark.select(objectId);
       const seen = pickables.some((p) => p.through && p.id === objectId);
       const rim = screen?.rim;
-      if (!rim || seen === rim.through.visible) return marked;
+      if (!rim || seen === rim.through.visible) return changed;
       rim.through.visible = seen;
       rim.showThrough(1);
       return true;
+    },
+    selectGroup(objectIds) {
+      let changed = false;
+      for (const [id, other] of groupMarks) {
+        if (objectIds.includes(id)) continue;
+        groupMarks.delete(id);
+        other.group.removeFromParent();
+        freeObjects(other.group);
+        changed = true;
+      }
+      for (const id of objectIds) {
+        if (groupMarks.has(id)) continue;
+        const other = buildSelectionMark(pickables, GROUP_MARK);
+        other.select(id);
+        scene.add(other.group);
+        groupMarks.set(id, other);
+        changed = true;
+      }
+      return changed;
     },
     showThrough(share) {
       if (!screen?.rim?.through.visible) return false;
@@ -731,13 +757,15 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       throws?.paint(...painted);
     },
     faceCamera(q, camera) {
-      mark.orient(q);
+      for (const each of [mark, ...groupMarks.values()]) each.orient(q);
       zoneBoxes.orient(q, camera);
     },
-    lift(objectId: string, withRiders = true) {
-      const piece = liftables.get(objectId);
-      if (!piece || (piece.spans.length === 0 && piece.extras.length === 0)) return null;
-      const riders = new Map<string, Liftable>();
+    lift(objectId: string, withRiders = true, group: readonly string[] = []) {
+      const riders = new Map(group.flatMap((id) => (id !== objectId && liftables.has(id) ? [[id, liftables.get(id)!] as const] : [])));
+      const { x, z } = pickables.find((p) => p.id === objectId)?.centre ?? { x: 0, z: 0 };
+      // A lamp has nothing to lift, and still takes its group along.
+      const piece = liftables.get(objectId) ?? (riders.size > 0 ? { spans: [], extras: [], pivot: { x, z } } : null);
+      if (!piece || (piece.spans.length === 0 && piece.extras.length === 0 && riders.size === 0)) return null;
       const ride = (id: string, locked: boolean | undefined) => {
         const rider = liftables.get(id);
         // A locked piece is not put down with its desk, so it does not leave with it either.
@@ -752,7 +780,10 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       }
       return liftPiece(scene, piece, riders);
     },
-    shiftMark: mark.shift,
+    shiftMark(dx, dz, objectId) {
+      if (objectId === undefined || objectId === marked) mark.shift(dx, dz);
+      else groupMarks.get(objectId)?.shift(dx, dz);
+    },
     setMood,
     target: new Vector3(0, H * 0.3, 0),
     radius: Math.hypot(W, D, H) / 2,
@@ -815,7 +846,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       return changed;
     },
     setPixelsPerMetre(ppm: number) {
-      mark.setPixelsPerMetre(ppm);
+      for (const each of [mark, ...groupMarks.values()]) each.setPixelsPerMetre(ppm);
       zoneBoxes.setPixelsPerMetre(ppm);
       for (const tape of tapes) tape.setPixelsPerMetre(ppm);
       for (const tape of held?.tapes ?? []) tape.setPixelsPerMetre(ppm);

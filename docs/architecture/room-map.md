@@ -762,6 +762,15 @@ handles it began with until it ends; a corner that vanished as it made the piece
 A selected TV is named under the frame, as furniture is, and drags to the same live target
 (`dragTargetOf`).
 
+**A group in 3D is marked whole, carried whole and stepped whole.** Every one of it has the selection's mark, the
+picked one's the strongest. A press on any of it that moves carries them all, where one piece alone has to be picked
+first: a group was already picked. It stops on the way where it will land, by the same `groupStep`, neither turns nor
+rises, and meets guides without its own members among them. What rides on one of it, a desk's monitor say, goes along
+picked or not, as it does on the desk alone. Held arrows slide each piece in place (`pieceNudges`, `ui/slidPieces.ts`)
+and the room is built once they rest: built at each step, a held key stood still until it was let go. A lamp's light is
+built into the room, so on both ways its mark goes ahead and the lamp follows as the room is built. A ⇧-click brings
+the camera to no light, since what is looked at then is the group.
+
 In Edit's 3D room only the selected object is carried (`pressStartsCarry` in
 `room-view/model/carryIntent.ts`); a drag that starts on anything else turns the room. Carrying from
 any press made turning the room from over the sofa move the sofa — most of the view is furniture.

@@ -1691,6 +1691,146 @@ describe("RoomView3D", () => {
     });
   });
 
+  describe("a group", () => {
+    const sofa = { id: "s", type: "sofa" as const, x: 2, y: 1.5, width: 1, height: 0.6 };
+    const chair = { id: "c", type: "chair" as const, x: 0.6, y: 2.4, width: 0.6, height: 0.6 };
+    const config: RoomMapConfig = {
+      ...DEFAULT_ROOM_MAP,
+      dimensions: { widthMeters: 5.7, depthMeters: 3.7, heightMeters: 2.5 },
+      furniture: [sofa, chair],
+      tvAnchor: undefined,
+      hueChannels: [{ channelIndex: 0, x: 0.7, y: 0.7, z: 0 }],
+      structures: [{ id: "p", kind: "picture", x: 1.5, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 }],
+    };
+    const all = new Map([["furniture-s", true], ["furniture-c", true], ["hue-0", true], ["picture-p", true]]);
+    type Props = Partial<React.ComponentProps<typeof RoomView3D>>;
+
+    const open = async (props: Props = {}, room = config) => {
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 600));
+      const onMovePiece = vi.fn<() => boolean>(() => true);
+      const onMoveGroup = vi.fn<(dx: number, dz: number, riders: readonly string[]) => boolean>(() => true);
+      const onPick = vi.fn<(id: string | null, additive?: boolean) => void>();
+      const families = new Map();
+      const strips: LedStrip[] = [];
+      const view = (map: RoomMapConfig, more: Props = {}) => (
+        <RoomView3D label="Room" selectedId="furniture-s" group={all} lampFamilies={families} strips={strips} onPick={onPick} onMovePiece={onMovePiece} onMoveGroup={onMoveGroup} onFail={() => {}} {...props} {...more} config={map} />
+      );
+      const { rerender } = render(view(room));
+      const rest = () => act(async () => void (await vi.advanceTimersByTimeAsync(300)));
+      await rest();
+      const canvas = gl.renderers[0]!.domElement;
+      const camera = gl.orbits[0]!.object as unknown as Camera;
+      const at = (x: number, y: number, height: number) => {
+        camera.updateMatrixWorld();
+        const p = new Vector3(x - 2.85, height, y - 1.85).project(camera);
+        return { x: ((p.x + 1) / 2) * 600, y: ((1 - p.y) / 2) * 600 };
+      };
+      const press = (type: string, p: { x: number; y: number }, shiftKey = false) =>
+        act(() => void canvas.dispatchEvent(new PointerEvent(type, { clientX: p.x, clientY: p.y, button: 0, pointerId: 1, bubbles: true, altKey: true, shiftKey })));
+      return { onMovePiece, onMoveGroup, onPick, at, press, rest, show: (map: RoomMapConfig, more?: Props) => rerender(view(map, more)) };
+    };
+    const onSofa = [2.5, 1.8, 0.2] as const;
+    const onChair = [0.9, 2.7, 0.3] as const;
+    /** The floor bands round what is picked, by where each stands in the scene. */
+    const bands = () => {
+      const found: number[][] = [];
+      builds.scene!.updateMatrixWorld(true);
+      builds.scene!.traverse((node) => {
+        const mesh = node as Mesh;
+        if (mesh.geometry?.name === "floorBand" && mesh.rotation.x !== 0 && mesh.visible) found.push(mesh.getWorldPosition(new Vector3()).toArray().map((v) => Math.round(v * 100) / 100));
+      });
+      return found.map(([x, , z]) => [x, z]);
+    };
+
+    it("says ⇧ with a click on a piece, and not on the floor", async () => {
+      const { at, press, onPick } = await open({ group: null });
+      for (const type of ["pointerdown", "pointerup"]) press(type, at(...onChair), true);
+      for (const type of ["pointerdown", "pointerup"]) press(type, at(4.5, 3.4, 0), true);
+      expect(onPick.mock.calls).toEqual([["furniture-c", true], [null]]);
+    });
+
+    it("is marked whole, and no more once it is let go", async () => {
+      const { show } = await open();
+      const marks = bands();
+      expect(marks).toContainEqual([-0.35, -0.05]);
+      expect(marks).toContainEqual([-1.95, 0.85]);
+      act(() => show(config, { group: null, selectedId: null }));
+      expect(bands()).toEqual([]);
+    });
+
+    it("is carried by any of it that moves, and lands as one", async () => {
+      const { onMovePiece, onMoveGroup, at, press } = await open();
+      const [from, to] = [at(...onChair), at(onChair[0] + 0.5, onChair[1] + 0.3, onChair[2])];
+      press("pointerdown", from);
+      press("pointermove", to);
+      // The marks go along, the lamp's ahead of the lamp itself.
+      expect(bands()).toContainEqual([0.15, 0.25]);
+      press("pointerup", to);
+      expect(onMovePiece).not.toHaveBeenCalled();
+      const [dx, dz, riders] = onMoveGroup.mock.calls[0]!;
+      expect([dx, dz]).toEqual([expect.closeTo(0.5), expect.closeTo(0.3)]);
+      expect(riders).toEqual(["furniture-s"]);
+    });
+
+    it("stops on the way where the first of it meets a wall, and lands there", async () => {
+      const { onMoveGroup, at, press } = await open();
+      press("pointerdown", at(...onSofa));
+      const past = at(onSofa[0] - 2.4, onSofa[1], onSofa[2]);
+      press("pointermove", past);
+      // The chair, 0.6 m from the left wall, stands against it.
+      expect(bands()).toContainEqual([-2.55, 0.85]);
+      press("pointerup", past);
+      expect(onMoveGroup.mock.calls[0]!.slice(0, 2)).toEqual([expect.closeTo(-0.6), expect.closeTo(0)]);
+    });
+
+    it("is not turned by R nor raised by ⇧ on the way", async () => {
+      const { onMoveGroup, at, press } = await open();
+      press("pointerdown", at(...onSofa));
+      const to = at(onSofa[0] + 0.5, onSofa[1], onSofa[2]);
+      press("pointermove", to, true);
+      const key = new KeyboardEvent("keydown", { key: "r", bubbles: true, cancelable: true });
+      window.dispatchEvent(key);
+      // Kept from the editor too, which would turn the stored piece under the carry.
+      expect(key.defaultPrevented).toBe(true);
+      press("pointerup", to, true);
+      expect(onMoveGroup.mock.calls[0]!.slice(0, 2)).toEqual([expect.closeTo(0.5), expect.closeTo(0)]);
+    });
+
+    it("goes back with Esc, and turns the room under a press on a locked one or on another piece", async () => {
+      const locked = new Map([["furniture-s", true], ["furniture-c", false]]);
+      const { onMoveGroup, at, press } = await open({ group: locked });
+      const before = bands();
+      press("pointerdown", at(...onChair));
+      press("pointermove", at(1.5, 2.7, 0.3));
+      press("pointerup", at(1.5, 2.7, 0.3));
+      expect(onMoveGroup).not.toHaveBeenCalled();
+      press("pointerdown", at(...onSofa));
+      press("pointermove", at(3, 1.8, 0.2));
+      expect(bands()).not.toEqual(before);
+      act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+      expect(bands()).toEqual(before);
+      expect(onMoveGroup).not.toHaveBeenCalled();
+    });
+
+    // Built again only as the steps rest, the group stood still for as long as the key was held.
+    it("steps in place with a held arrow, its marks with it, and is built once the steps rest", async () => {
+      const { show, rest } = await open();
+      builds.count = 0;
+      const step = (n: number): RoomMapConfig => ({ ...config, furniture: config.furniture.map((f) => ({ ...f, x: f.x + n * 0.1 })), hueChannels: [{ ...config.hueChannels[0]!, x: 0.7 + (n * 0.2) / 5.7 }] });
+      for (let n = 1; n <= 5; n++) act(() => show(step(n)));
+      expect(builds.count).toBe(0);
+      expect(bands()).toContainEqual([0.15, -0.05]);
+      expect(bands()).toContainEqual([-1.45, 0.85]);
+      // Picked while they wait, the mark is on the piece as it is drawn.
+      act(() => show(step(5), { selectedId: "furniture-c" }));
+      expect(bands()).toContainEqual([-1.45, 0.85]);
+      await rest();
+      expect(builds.count).toBe(1);
+      expect((builds.last as RoomMapConfig).furniture[0]!.x).toBeCloseTo(2.5);
+      expect(bands()).toContainEqual([0.15, -0.05]);
+    });
+  });
+
   describe("a strip shaped by its squares", () => {
     const strip: UsbStripPlacement = { stripId: "s", startX: 2, startY: 2, corners: [{ x: 3.5, y: 2 }], endX: 3.5, endY: 3, ledCount: 75, ledsPerMeter: 30, mountHeightMeters: 0.4 };
     const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, dimensions: { widthMeters: 5.6, depthMeters: 3.6, heightMeters: 2.5 }, tvAnchor: undefined, hueChannels: [], usbStrips: [strip] };

@@ -99,13 +99,14 @@ export interface SelectionMark {
   shift(dx: number, dz: number): void;
 }
 
-export function buildSelectionMark(pickables: readonly Pickable[]): SelectionMark {
+/** `strength` under 1 for the others of a group, whose cards are not the one shown. */
+export function buildSelectionMark(pickables: readonly Pickable[], strength = 1): SelectionMark {
   const group = new Group();
   group.visible = false;
   const material = new MeshBasicMaterial({
     color: SELECTION_COLOUR,
     transparent: true,
-    opacity: 0.95,
+    opacity: 0.95 * strength,
     depthWrite: false,
     toneMapped: false,
     side: DoubleSide,
@@ -116,7 +117,7 @@ export function buildSelectionMark(pickables: readonly Pickable[]): SelectionMar
   // which one is picked.
   const through = material.clone();
   through.depthTest = false;
-  through.opacity = 0.35;
+  through.opacity = 0.35 * strength;
 
   let floor: Object3D | null = null;
   const plumb = plumbGuide(1, SELECTION_COLOUR);

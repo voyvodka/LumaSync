@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
-import { pieceNudge } from "../pieceNudge";
+import { pieceNudge, pieceNudges } from "../pieceNudge";
 
 const sofa = { id: "sofa", type: "sofa" as const, x: 1, y: 2, width: 2, height: 0.9 };
 const chair = { id: "chair", type: "chair" as const, x: 3, y: 1, width: 0.5, height: 0.5 };
@@ -71,5 +71,60 @@ describe("pieceNudge", () => {
 
   it("reads a piece stepped back to where the room was built as a nudge of nothing", () => {
     expect(pieceNudge(built, { ...built, furniture: [{ ...sofa }, chair] })).toEqual({ objectId: "furniture-sofa", dx: 0, dy: 0 });
+  });
+});
+
+describe("pieceNudges", () => {
+  const lamp = { channelIndex: 0, x: 0, y: 0, z: 0.2 };
+  const room: RoomMapConfig = {
+    ...built,
+    dimensions: { widthMeters: 5, depthMeters: 4, heightMeters: 2.5 },
+    hueChannels: [lamp],
+    structures: [
+      { id: "l", kind: "light", x: 2, y: 2, fixture: "spot" },
+      { id: "p", kind: "picture", x: 1, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 },
+      { id: "w", kind: "window", x: 3, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 },
+    ],
+  };
+  const bent = { ...strip, corners: [{ x: 0, y: 2 }] };
+
+  it("reads one piece as pieceNudge does, and nothing where nothing moved", () => {
+    expect(pieceNudges(room, { ...room, furniture: [{ ...sofa, x: 2 }, chair] })).toEqual([{ objectId: "furniture-sofa", dx: 1, dy: 0 }]);
+    expect(pieceNudges(room, room)).toBeNull();
+    expect(pieceNudges(room, { ...room, hueChannels: [{ ...lamp, x: 0.2 }] })).toBeNull();
+  });
+
+  // A held arrow on a group stood still until the key was let go.
+  it("reads a group of every kind stepped together", () => {
+    const from = { ...room, usbStrips: [bent] };
+    const [light, picture, window] = room.structures as { x: number }[];
+    const next = {
+      ...from,
+      laidOut: { template: "tv55", edited: true as const },
+      furniture: [{ ...sofa, x: 1.1 }, { ...chair, x: 3.1 }],
+      tvAnchor: { ...built.tvAnchor!, x: 1.6 },
+      usbStrips: [{ ...bent, startX: 0.1, endX: 0.1, corners: [{ x: 0.1, y: 2 }], ledsPerMeter: null }],
+      hueChannels: [{ ...lamp, x: 0.04 }],
+      structures: [{ ...light, x: 2.1 }, { ...picture, x: 1.1 }, window] as RoomMapConfig["structures"],
+    };
+    const nudges = pieceNudges(from, next)!;
+    expect(nudges.map((n) => n.objectId)).toEqual(["furniture-sofa", "furniture-chair", "tv", "usb-s", "hue-0", "decor-l", "picture-p"]);
+    for (const { dx, dy } of nudges) expect([dx, dy]).toEqual([expect.closeTo(0.1), expect.closeTo(0)]);
+  });
+
+  it("is nothing where one of them did more than move", () => {
+    const both = [{ ...sofa, x: 2 }, { ...chair, x: 4 }];
+    const [light, picture, window] = room.structures as { x: number; y: number }[];
+    for (const change of [
+      { furniture: [both[0]!, { ...both[1]!, rotation: 15 }] },
+      { furniture: both, dimensions: { ...room.dimensions } },
+      { furniture: both, hueChannels: [{ ...lamp, x: 0.1, z: 0.4 }] },
+      { furniture: both, usbStrips: [{ ...strip, startY: 1.5 }] },
+      { furniture: both, usbStrips: [{ ...strip, startX: 1, endX: 1, ledsPerMeter: 30 }] },
+      { furniture: both, tvAnchor: undefined },
+      // Round a corner onto the next wall, it hangs turned.
+      { furniture: both, structures: [light, { ...picture, x: 0, y: 1 }, window] as RoomMapConfig["structures"] },
+      { furniture: both, structures: [light, picture, { ...window, x: 2 }] as RoomMapConfig["structures"] },
+    ]) expect(pieceNudges(room, { ...room, ...change })).toBeNull();
   });
 });
