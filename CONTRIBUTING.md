@@ -49,16 +49,28 @@ Frontend tests (targeted):
 bun run test src/features/<feature>
 ```
 
-Rust checks (if Rust/Tauri touched):
+Rust checks (if Rust/Tauri touched), in `src-tauri/`. CI fails a pull request on any of them:
 
 ```bash
-bun run check:rust
+cargo fmt --all -- --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test --all-features -- --test-threads=1
 ```
+
+The tests share process-wide state, so they need the one thread.
 
 Contract checks (if shell/contracts touched):
 
 ```bash
 bun run verify:shell-contracts
+```
+
+What CI's `Frontend checks` job runs (types, lint, contracts, translations, budgets, then every frontend test), before
+you open the pull request:
+
+```bash
+bun run check:frontend
+bun run test
 ```
 
 Integration confidence:

@@ -1,9 +1,10 @@
 # Room map
 
-A top-down editor for where the lights physically are: the room footprint, the TV, furniture, USB
-strip runs, and Hue channel dots. Most users never open it — first run reaches working ambient
-lighting without it — but everything authored here feeds the runtime sampler, so the coordinate
-rules below are load-bearing rather than cosmetic.
+Where the lights physically are: the room, the TV, furniture, USB strip runs and Hue lights, drawn in
+3D and on a plan. Most users never open it — first run reaches working ambient lighting without it.
+**The room's dimensions, the TV anchor and the Hue lights and zones feed the runtime sampler**, so the
+coordinate rules below are load-bearing for them. Everything else, strips and their heights included,
+is drawing: no serial or WLED sink reads it (`device-output.md`).
 
 The module is `src/features/room-map/`. Its entry point is `RoomMapSurface.tsx`: the room in 3D
 (View) and the editor, in 3D or on the plan (Edit, `RoomMapEditor.tsx`, one of the largest

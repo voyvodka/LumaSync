@@ -64,10 +64,12 @@ moves it after that. The label switch lives
 in `main.tsx` alone, and `scripts/verify/window-grants.mjs` follows `import()` as well as static
 imports, or a lazy section would drop out of the main window's required grants. The 3D room view
 (`room-view/ui/RoomView3D`, three.js) is the heaviest chunk and follows stricter rules: it is
-fetched only when the view opens and never warmed on idle; it mounts only while the window is
-visible (`RoomView3DHost`); it draws on a change rather than every frame; and on close it disposes
-the scene, forces the WebGL context lost and shrinks the canvas to 1×1 — measured, WebKit otherwise
-kept ~120 MB in its GPU process until something else collected the canvas. Its lazy `import()` sits
+fetched only when the view opens and never warmed on idle; it draws on a change rather than every frame;
+and when it is let go it disposes the scene, forces the WebGL context lost and shrinks the canvas to
+1×1 — measured, WebKit otherwise kept ~120 MB in its GPU process until something else collected the
+canvas. That is not the moment the face closes: a view that was left, or whose window is covered, is
+kept for a while first (`room-map.md`, "The map belongs to the surface, not to a face"), so its memory
+right after a switch is not a leak. Its lazy `import()` sits
 inside `RoomView3DHost`, so neither warming the room map's chunk on idle nor its first-run templates
 fetch three.js. A failure to draw it — no context, one lost for good, or the chunk not loading — falls
 back to the plan with a line and another try (`room-map.md`), and logs, rather than reaching the
@@ -340,7 +342,7 @@ document turns visible or the window takes focus. Until Rust answers, and on any
 native half counts as visible — a missing signal falls back to the document, never to a poll stopped
 for good. The Hue health store declares `visible` to Rust's monitor from the same combined answer.
 
-**Telemetry is read only while "Show stats for nerds" is on.** The setting (`ShellState.showNerdStats`,
+**Telemetry is read only while "Live stats" is on.** The setting (`ShellState.showNerdStats`,
 absent ⇒ off) gates by *mounting*: off, the status bar leaves out the FPS pill and every item marked
 `nerdStat` (CAP), and Settings → Appearance leaves out the telemetry readout, so no subscriber of the
 shared telemetry loop exists and nothing polls. Hiding them with CSS would have kept the IPC running.
@@ -431,7 +433,7 @@ cleanup is doing. That is what guarantees no `?E` zombie process: a stuck `SCStr
 hang, but the process dies anyway. Exactly one thread ends the process; whoever loses that claim
 parks.
 
-- *Cmd+Q holds the main thread.* tao 0.35 does not register `applicationShouldTerminate:`, so Cmd+Q
+- *Cmd+Q holds the main thread.* tao does not register `applicationShouldTerminate:` (0.38 still has only `applicationWillTerminate`), so Cmd+Q
   cannot be intercepted — it arrives as `RunEvent::Exit` from inside `applicationWillTerminate`, and
   AppKit calls `exit()` the moment that callback returns. The handler used to kick the cleanup off and
   return, so the process died under the cleanup thread: the Hue step and everything after it never
@@ -560,7 +562,7 @@ leaves along, and an open strip is only ever read heading in from an end.
 the stand gap red, and a white light running in strip order over them (`TestPatternKind::Guide`,
 `test_pattern.rs`) — the start, the direction, the corners and the gap at once, which a bare chase
 showed only as the light went by. It runs on the unsaved layout and restarts with each edit, as the
-chase did. Devices' Flash and colour-order Identify stay on the same synthetic source.
+chase did. Devices' Blink and colour-order question stay on the same synthetic source.
 
 **The canvas is static.** The strip shows the guide; the canvas does not replay it, because
 re-rendering the SVG every frame replaced the element under the pointer between press and release,
