@@ -138,8 +138,9 @@ export function mockTwinLayout(): TwinLayout {
     // The row Rust draws unplaced lamps in: centred, just above the bottom.
     lamps: world.hue.channels.map((channel, i) => ({
       id: channel.index,
-      x: 0.5 + (i - (world.hue.channels.length - 1) / 2) * 0.035,
+      x: 0.5 + (i - (world.hue.channels.length - 1) / 2) * (layout ? 0.035 : 0.06),
       y: 0.9,
+      name: layout ? null : `Lamp ${i + 1}`,
     })),
   };
 }

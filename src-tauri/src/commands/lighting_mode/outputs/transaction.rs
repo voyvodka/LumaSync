@@ -652,8 +652,14 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     /// to that window.
     async fn hand_back_the_test_stream(&mut self) {
         let driver = Arc::clone(&self.driver);
-        let released =
-            lease_release(self.app, self.ticket, driver.as_ref(), &mut self.outcome).await;
+        let released = lease_release(
+            self.app,
+            self.ticket,
+            driver.as_ref(),
+            &mut self.outcome,
+            Returned::Everyone,
+        )
+        .await;
         if let Err(error) = released {
             warn!("[outputs] the stream a test opened was not handed back: {error}");
         }

@@ -149,7 +149,8 @@ fn the_main_window_reads_and_ends_the_session() {
             "state": "live",
             "displayId": "display-1",
             "bar": { "open": true, "opensUp": false, "side": "center", "narrow": false },
-            "ledsHeldForCapture": false
+            "ledsHeldForCapture": false,
+            "lights": { "strip": "notSetUp", "hue": "notSetUp" }
         })
     );
 
@@ -170,7 +171,7 @@ fn opening_an_open_session_builds_nothing() {
     app.state::<crate::commands::preview::PreviewSessionState>()
         .open_for_test("display-1", "led-twin-overlay-1", "led-control-popup-0");
 
-    for args in [json!({}), json!({ "payload": { "focusPopup": true } })] {
+    for args in [json!({}), json!({ "payload": { "focusBar": true } })] {
         let reopened = invoke(&main, "open_preview", args).expect("open must resolve");
         assert_eq!(status_code(&reopened), "PREVIEW_ALREADY_OPEN");
     }
@@ -347,6 +348,7 @@ fn a_playing_scene_is_reported_with_its_kind_and_brightness() {
             "displayId": "display-1",
             "bar": { "open": true, "opensUp": false, "side": "center", "narrow": false },
             "ledsHeldForCapture": false,
+            "lights": { "strip": "notSetUp", "hue": "notSetUp" },
             "scene": "colorFields",
             "sceneBrightness": 0.5,
             "sceneBlackBorders": true

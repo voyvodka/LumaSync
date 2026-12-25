@@ -65,7 +65,14 @@ pub(crate) async fn end_borrowed_while_away<R: Runtime>(app: &AppHandle<R>) -> R
     // the test had started or not.
     let ticket = state.outputs.latest_ticket.load(Ordering::SeqCst);
     let mut outcome = ApplyOutputsOutcome::default();
-    lease_release(app, ticket, hue_driver_for(app).as_ref(), &mut outcome).await
+    lease_release(
+        app,
+        ticket,
+        hue_driver_for(app).as_ref(),
+        &mut outcome,
+        Returned::Everyone,
+    )
+    .await
 }
 
 /// Runs in the turn at the lights.

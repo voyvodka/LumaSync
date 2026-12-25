@@ -126,6 +126,9 @@ pub(super) fn build_preview_emit_context(
 pub struct TwinModeView {
     pub layout: Option<crate::commands::led_calibration::LedCalibrationConfig>,
     pub still: Option<LightingModeConfig>,
+    /// A mode, a test or a scene runs.
+    pub runs: bool,
+    pub drives_strip: bool,
     /// The running mode drives Hue, so the twin has lamps to place.
     pub drives_hue: bool,
     pub room_geometry: Option<crate::models::room_map::RoomGeometry>,
@@ -160,14 +163,17 @@ impl LightingRuntimeState {
         let mut view = {
             let owner = self.lock_owner_recovered();
             let targets = owner.active_mode.targets.as_deref().unwrap_or_default();
+            let runs = owner.active_mode.kind != super::LightingModeKind::Off;
+            let drives = |name: &str| runs && targets.iter().any(|target| target == name);
             TwinModeView {
                 layout: owner.active_mode.led_calibration.clone(),
                 still: owner.worker.is_none().then(|| LightingModeConfig {
                     color_correction: Some(owner.correction.snapshot().1),
                     ..owner.active_mode.clone()
                 }),
-                drives_hue: owner.active_mode.kind != super::LightingModeKind::Off
-                    && targets.iter().any(|t| t == "hue"),
+                runs,
+                drives_strip: drives("usb"),
+                drives_hue: drives("hue"),
                 room_geometry: owner
                     .active_mode
                     .room_geometry

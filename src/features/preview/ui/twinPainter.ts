@@ -1,6 +1,6 @@
 /**
  * The twin's two canvases and what is on them: the band, painted again only when the screen
- * changes, and the dots over it, painted per frame. React hands over the canvases and stays out of
+ * changes or a strip is set up, and the dots over it, painted per frame. React hands over the canvases and stays out of
  * a frame's way, which comes up to 60 times a second.
  */
 
@@ -48,16 +48,17 @@ export class TwinPainter {
   /** The screen as it is now, painted anew: a canvas that changed its size is empty. */
   fit(): void {
     this.viewport = readViewport();
-    const band = prepare(this.band, this.viewport);
-    if (band) paintBand(band, this.viewport.width, this.viewport.height);
+    this.paintBand();
     this.place();
   }
 
   /** Every LED dark in its place, until a frame lights it. */
   layout({ leds }: TwinLayout): void {
     const calibration = leds ? normalizeLedCalibrationConfig(leds) : null;
+    const hadLeds = this.positions.length > 0;
     this.positions = calibration ? computeTwinLedPositions(calibration) : [];
     this.packed = EMPTY_PACKED_BUFFER;
+    if (hadLeds !== this.positions.length > 0) this.paintBand();
     this.place();
   }
 
@@ -67,6 +68,14 @@ export class TwinPainter {
     if (packed === this.packed) return;
     this.packed = packed;
     this.paint();
+  }
+
+  /** The LEDs' own background: none without a strip, whose user has only the lamps. */
+  private paintBand(): void {
+    const band = prepare(this.band, this.viewport);
+    if (!band) return;
+    band.clearRect(0, 0, this.viewport.width, this.viewport.height);
+    if (this.positions.length > 0) paintBand(band, this.viewport.width, this.viewport.height);
   }
 
   private place(): void {

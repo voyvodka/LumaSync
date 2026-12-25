@@ -64,6 +64,10 @@ pub use boot::*;
 use bridge_wait::*;
 pub(crate) use gone_output::*;
 use lease::*;
+pub(crate) use lease::{
+    borrow_hue_for_picture, hue_known_unreachable, latest_choice, return_hue_from_pictures,
+    PictureHue,
+};
 pub(crate) use transaction::*;
 pub(crate) use wled_off::*;
 
@@ -376,14 +380,65 @@ enum HueOwner {
     Lease,
 }
 
+/// Who borrows the stream (`lease.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HueHolder {
+    /// A test pattern: LED Setup, or an Identify in Devices.
+    Test,
+    /// A test picture of the preview, by the number of its press.
+    Picture(u64),
+}
+
+impl std::fmt::Display for HueHolder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Test => "test",
+            Self::Picture(_) => "picture",
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Returned {
+    Test,
+    PicturesUpTo(u64),
+    /// The user is away: no window can hand anything back.
+    Everyone,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum LeaseState {
-    #[default]
-    Idle,
-    /// The lease opened the stream, so it owes it a stop.
-    Held,
-    /// It was streaming already, or refused: hands off.
-    NotOurs,
+struct Lease {
+    test: bool,
+    picture: Option<u64>,
+    /// The lease opened the stream, so the last holder owes it a stop. Not when it was streaming
+    /// already, or refused: hands off then.
+    opened: bool,
+}
+
+impl Lease {
+    /// `false` when the test holds it already; another picture takes the one before's place.
+    fn take_up(&mut self, holder: HueHolder) -> bool {
+        match holder {
+            HueHolder::Test => !std::mem::replace(&mut self.test, true),
+            HueHolder::Picture(press) => {
+                self.picture = Some(press);
+                true
+            }
+        }
+    }
+
+    /// Whether the stream is to be stopped now: the lease opened it and nobody holds it any more.
+    fn give_back(&mut self, returned: Returned) -> bool {
+        if matches!(returned, Returned::Test | Returned::Everyone) {
+            self.test = false;
+        }
+        self.picture = self.picture.filter(|&press| match returned {
+            Returned::Test => true,
+            Returned::PicturesUpTo(last) => press > last,
+            Returned::Everyone => false,
+        });
+        !self.test && self.picture.is_none() && std::mem::take(&mut self.opened)
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -470,7 +525,7 @@ pub(crate) struct OutputsState {
     arrived: tokio::sync::Notify,
     intent: Mutex<LightingIntent>,
     hue_owner: Mutex<HueOwner>,
-    lease: Mutex<LeaseState>,
+    lease: Mutex<Lease>,
     hue_stop_unconfirmed: AtomicBool,
     boot_retry: Mutex<Option<BootRetry>>,
     boot_sink_wait: Mutex<Option<BootSinkWait>>,
@@ -619,12 +674,8 @@ impl OutputsState {
         locked(&self.hue_owner).clone_from(&owner);
     }
 
-    fn lease(&self) -> LeaseState {
-        locked(&self.lease).to_owned()
-    }
-
-    fn set_lease(&self, lease: LeaseState) {
-        locked(&self.lease).clone_from(&lease);
+    fn with_lease<T>(&self, change: impl FnOnce(&mut Lease) -> T) -> T {
+        change(&mut locked(&self.lease))
     }
 
     /// Writes the request into the intent and takes its ticket, under one

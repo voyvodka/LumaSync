@@ -157,6 +157,25 @@ export interface PreviewBar {
   narrow: boolean;
 }
 
+/** One of the user's lights, and why it gets nothing. */
+export type PreviewLight =
+  | "notSetUp"
+  | "lit"
+  /** Among the outputs, with nothing running. */
+  | "ready"
+  /** The user does not light it. */
+  | "off"
+  | "notConnected"
+  /** A strip with no layout. */
+  | "noLeds"
+  /** A mode or a picture runs, and not on it. */
+  | "leftOut";
+
+export interface PreviewLights {
+  strip: PreviewLight;
+  hue: PreviewLight;
+}
+
 interface LiveSessionFields {
   /** Display the twin covers — the one Ambilight captures. */
   displayId: DisplayId;
@@ -164,6 +183,7 @@ interface LiveSessionFields {
   /** The twin is off screen while Ambilight captures, where nothing can keep it out of the
    * capture (Linux, Windows before 2004). */
   ledsHeldForCapture: boolean;
+  lights: PreviewLights;
 }
 
 /** The session as Rust holds it. Never persisted: nothing starts on its own. */
@@ -199,6 +219,8 @@ export interface TwinLamp {
   id: number;
   x: number;
   y: number;
+  /** Its name in the Hue app, drawn under it. Only with no strip set up, and once it is read. */
+  name: string | null;
 }
 
 /** What the twin passes to `subscribe_twin_frames`: a Tauri `Channel` of raw
@@ -340,7 +362,7 @@ export const PREVIEW_STATUS = {
   SCENE_UPDATED: "PREVIEW_SCENE_UPDATED",
   /** The session is open and no scene plays, or another press came before a start was through. */
   SCENE_NOT_RUNNING: "PREVIEW_SCENE_NOT_RUNNING",
-  /** Nothing to light: no strip or WLED panel, and no Hue stream already up. */
+  /** Nothing to light: no strip or WLED panel, and Hue not chosen or its stream did not start. */
   SCENE_NO_OUTPUT: "PREVIEW_SCENE_NO_OUTPUT",
   /** Screen recording is not allowed, so Ambilight cannot see the scene. */
   SCENE_CAPTURE_DENIED: "PREVIEW_SCENE_CAPTURE_DENIED",

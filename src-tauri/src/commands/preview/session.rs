@@ -17,6 +17,7 @@ use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State};
 use super::bar::{self, Bar, PreviewBar};
 use super::exclusion;
 use super::feed::TwinFeed;
+use super::lights::PreviewLights;
 use super::scene::SceneKind;
 use super::windows::{
     app_in_front, build_popup, build_twin, float_over_full_screen, is_preview_window,
@@ -51,6 +52,7 @@ pub enum PreviewSession {
         /// The twin is off screen while Ambilight captures, where nothing can
         /// keep it out of the capture.
         leds_held_for_capture: bool,
+        lights: PreviewLights,
     },
     /// Live, with a scene playing and Ambilight running for it.
     #[serde(rename_all = "camelCase")]
@@ -58,6 +60,7 @@ pub enum PreviewSession {
         display_id: String,
         bar: PreviewBar,
         leds_held_for_capture: bool,
+        lights: PreviewLights,
         scene: SceneKind,
         /// The scene's own brightness, never saved.
         scene_brightness: f32,
@@ -77,8 +80,8 @@ pub struct PreviewSessionResult {
 #[derive(Clone, Copy, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenPreviewPayload {
-    /// The switch was pressed from the keyboard, so the popup takes the focus.
-    pub focus_popup: bool,
+    /// The switch was pressed from the keyboard, so the bar takes the focus.
+    pub focus_bar: bool,
 }
 
 #[derive(Deserialize)]
@@ -110,6 +113,7 @@ struct OpenSession {
     scene_label: Option<String>,
     /// What plays once Ambilight runs for it.
     scene: Option<PlayingScene>,
+    lights: PreviewLights,
 }
 
 #[derive(Clone, Copy)]
@@ -133,11 +137,13 @@ impl OpenSession {
         let display_id = self.display.id.clone();
         let bar = self.bar.wire();
         let leds_held_for_capture = exclusion::twin_held_for_capture();
+        let lights = self.lights;
         match self.scene {
             Some(scene) => PreviewSession::Scene {
                 display_id,
                 bar,
                 leds_held_for_capture,
+                lights,
                 scene: scene.kind,
                 scene_brightness: scene.brightness,
                 scene_black_borders: scene.black_borders,
@@ -146,6 +152,7 @@ impl OpenSession {
                 display_id,
                 bar,
                 leds_held_for_capture,
+                lights,
             },
         }
     }
@@ -169,6 +176,10 @@ struct Inner {
     /// Counts the presses that start or stop a scene: the last one wins, also over a
     /// start that is still waiting for its lights.
     scene_presses: u64,
+    /// As last read, for the next session to open with.
+    lights: PreviewLights,
+    /// The Hue stream is being opened for a scene.
+    hue_opening: bool,
 }
 
 impl Inner {
@@ -338,6 +349,28 @@ impl PreviewSessionState {
             .flatten()
     }
 
+    /// Whether one changed for the open session.
+    pub(super) fn set_lights(&self, lights: PreviewLights) -> bool {
+        self.inner.lock().is_ok_and(|mut inner| {
+            inner.lights = lights;
+            inner
+                .open
+                .as_mut()
+                .is_some_and(|open| std::mem::replace(&mut open.lights, lights) != lights)
+        })
+    }
+
+    pub(super) fn hue_opening(&self) -> bool {
+        self.inner.lock().is_ok_and(|inner| inner.hue_opening)
+    }
+
+    pub(super) fn set_hue_opening(&self, opening: bool) {
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .hue_opening = opening;
+    }
+
     /// Open, or on its way.
     pub(crate) fn is_on(&self) -> bool {
         let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -422,6 +455,15 @@ impl PreviewSessionState {
         self.inner
             .lock()
             .is_ok_and(|inner| inner.scene_presses == press)
+    }
+
+    pub(super) fn has_scene_window(&self) -> bool {
+        self.inner.lock().is_ok_and(|inner| {
+            inner
+                .open
+                .as_ref()
+                .is_some_and(|open| open.scene_label.is_some())
+        })
     }
 
     /// Records the scene window just built. `false` when the session ended
@@ -613,6 +655,7 @@ impl PreviewSessionState {
             floating: false,
             scene_label: None,
             scene: None,
+            lights: PreviewLights::default(),
         });
     }
 
@@ -848,13 +891,15 @@ pub async fn open_preview<R: Runtime>(
     app: AppHandle<R>,
     payload: Option<OpenPreviewPayload>,
 ) -> Result<PreviewSessionResult, String> {
-    let focus = payload.unwrap_or_default().focus_popup;
+    let focus = payload.unwrap_or_default().focus_bar;
     let display = light_display_off_main(&app).await;
+    let lights = super::lights::read_awaited(&app).await;
     match on_main(&app, move |app| {
         open_preview_now(
             app.clone(),
             app.state::<PreviewSessionState>(),
             display,
+            lights,
             focus,
         )
     })
@@ -877,6 +922,7 @@ fn open_preview_now<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, PreviewSessionState>,
     display: Result<Option<DisplayInfoPayload>, String>,
+    lights: PreviewLights,
     focus: bool,
 ) -> Result<PreviewSessionResult, String> {
     {
@@ -979,6 +1025,7 @@ fn open_preview_now<R: Runtime>(
             floating,
             scene_label: None,
             scene: None,
+            lights,
         },
         focus,
     )
@@ -1421,7 +1468,14 @@ mod tests {
         let state = app.state::<PreviewSessionState>();
         state.lock().unwrap().opening = true;
 
-        let second = open_preview_now(app.handle().clone(), state, Ok(None), false).unwrap();
+        let second = open_preview_now(
+            app.handle().clone(),
+            state,
+            Ok(None),
+            PreviewLights::default(),
+            false,
+        )
+        .unwrap();
 
         assert_eq!(second.status.code, PREVIEW_ALREADY_OPEN);
         assert!(app
@@ -1437,7 +1491,14 @@ mod tests {
         app.manage(PreviewSessionState::default());
         let open = |display| {
             let state = app.state::<PreviewSessionState>();
-            let opened = open_preview_now(app.handle().clone(), state, display, false).unwrap();
+            let opened = open_preview_now(
+                app.handle().clone(),
+                state,
+                display,
+                PreviewLights::default(),
+                false,
+            )
+            .unwrap();
             opened.status.code
         };
         assert_eq!(open(Ok(None)), PREVIEW_DISPLAY_NOT_FOUND);
@@ -1476,6 +1537,7 @@ mod tests {
                 floating: false,
                 scene_label: None,
                 scene: None,
+                lights: PreviewLights::default(),
             },
             false,
         )
@@ -1668,13 +1730,15 @@ mod tests {
                 display_id: "a".into(),
                 bar: Bar::for_test().wire(),
                 leds_held_for_capture: false,
+                lights: PreviewLights::default(),
             })
             .unwrap(),
             serde_json::json!({
                 "state": "live",
                 "displayId": "a",
                 "bar": { "open": true, "opensUp": false, "side": "center", "narrow": false },
-                "ledsHeldForCapture": false
+                "ledsHeldForCapture": false,
+                "lights": { "strip": "notSetUp", "hue": "notSetUp" }
             })
         );
     }

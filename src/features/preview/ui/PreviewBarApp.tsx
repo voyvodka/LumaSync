@@ -18,6 +18,7 @@ import {
   setPreviewSceneBlackBorders,
   setPreviewSceneBrightness,
 } from "../previewApi";
+import { lightsLine } from "../lightsLine";
 import { createLatestSender } from "../state/latestSender";
 import { usePicturePress } from "../state/usePicturePress";
 import { usePreviewSession } from "../state/usePreviewSession";
@@ -31,6 +32,8 @@ type OpenSession = Exclude<PreviewSession, { state: "closed" }>;
 /** What the bar's last line says; `quiet` is no trouble. */
 interface BarLine {
   text: string;
+  /** What of it the small bar has room for. */
+  short?: string;
   tone: "quiet" | "trouble";
 }
 
@@ -98,15 +101,22 @@ function Bar({ session }: { session: OpenSession }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [playing, pending, pick, close]);
 
+  const lights = lightsLine(session.lights);
+  const lightsSay: BarLine | null = lights && {
+    text: lights.words.map((word) => t(word)).join(" · "),
+    short: t(lights.words[0]!),
+    tone: lights.tone,
+  };
+
   const line: BarLine | null = closeFailed
     ? { text: t("preview:status.PREVIEW_CLOSE_FAILED"), tone: "trouble" }
     : failure !== null
       ? { text: t(failure), tone: "trouble" }
       : explained !== null
         ? { text: explained, tone: "quiet" }
-        : session.ledsHeldForCapture
+        : session.ledsHeldForCapture && lights?.tone !== "trouble"
           ? { text: t("preview:bar.ledsHeld"), tone: "quiet" }
-          : null;
+          : lightsSay;
 
   return (
     <div className={styles.window} data-up={bar.opensUp || undefined} data-side={bar.side}>
@@ -131,7 +141,7 @@ function Bar({ session }: { session: OpenSession }) {
           }
         />
       ) : (
-        <SmallBar line={line?.tone === "trouble" ? line.text : null} />
+        <SmallBar line={line?.tone === "trouble" ? (line.short ?? line.text) : null} />
       )}
     </div>
   );

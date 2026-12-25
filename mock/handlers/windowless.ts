@@ -30,11 +30,14 @@ import {
 import { PREVIEW_COMMANDS, PREVIEW_EVENTS, PREVIEW_STATUS } from "../../src/shared/contracts/preview";
 import type {
   PreviewBar,
+  PreviewLight,
+  PreviewLights,
   PreviewSession,
   PreviewSessionResult,
   PreviewSessionStatusCode,
 } from "../../src/shared/contracts/preview";
 import { SHELL_COMMANDS } from "../../src/shared/contracts/shell";
+import { primaryStripOf } from "../../src/features/strips/model/stripSelectors";
 import { displaySnapshot } from "../displays";
 import { attachTwinChannel, emitMockEvent, mockTwinLayout } from "../events";
 import { getWorld } from "../state";
@@ -65,8 +68,23 @@ export function getMockPreviewBar(): PreviewBar {
 function endScene(): void {
   if (session.state !== "scene") return;
   const { displayId, ledsHeldForCapture } = session;
-  session = { state: "live", displayId, bar, ledsHeldForCapture };
+  session = { state: "live", displayId, bar, ledsHeldForCapture, lights: previewLights() };
   void emitMockEvent(PREVIEW_EVENTS.SESSION, session);
+}
+
+/** As `preview/lights.rs` tells them. */
+function previewLights(): PreviewLights {
+  const { hue, lighting, serial, shellState, wled } = getWorld();
+  const runs = session.state === "scene" || lighting.mode.kind !== "off";
+  const chosen = shellState.lastOutputTargets ?? [];
+  const wanted = (target: "usb" | "hue") => chosen.length === 0 || chosen.includes(target);
+  const strip = primaryStripOf(shellState);
+  const connected = serial.connectedPort !== null || wled.connectedHost !== null;
+  const lit = (): PreviewLight => (runs ? "lit" : "ready");
+  return {
+    strip: !strip ? "notSetUp" : !wanted("usb") ? "off" : !connected ? "notConnected" : !strip.layout ? "noLeds" : lit(),
+    hue: !shellState.lastHueBridge ? "notSetUp" : !wanted("hue") ? "off" : !hue.reachable ? "notConnected" : lit(),
+  };
 }
 
 const sessionResult = (code: PreviewSessionStatusCode, message: string): PreviewSessionResult => ({
@@ -100,6 +118,7 @@ export const windowlessHandlers = {
       displayId: previewDisplayId(),
       bar,
       ledsHeldForCapture: false,
+      lights: previewLights(),
     };
     void emitMockEvent(PREVIEW_EVENTS.SESSION, session);
     return sessionResult(PREVIEW_STATUS.OPENED, "Preview opened (no window in a browser tab)");
@@ -142,6 +161,7 @@ export const windowlessHandlers = {
       displayId,
       bar: { ...bar, open: true },
       ledsHeldForCapture,
+      lights: previewLights(),
       scene: payload.kind,
       sceneBrightness: session.state === "scene" ? session.sceneBrightness : 0.8,
       // As Rust: the switch carries from one scene to the next, but not out of the latency

@@ -14,6 +14,20 @@ export default {
     close: "Turn off",
     ledsHeld: "The LEDs cannot be on screen while Ambilight runs.",
   },
+  lights: {
+    off: "Lights are off",
+    strip: {
+      notConnected: "Strip not connected",
+      noLeds: "The strip has no LEDs set up",
+      leftOut: "Strip is not lit",
+      lit: "Strip is lit",
+    },
+    hue: {
+      notConnected: "Hue not connected",
+      leftOut: "Hue is not lit",
+      lit: "Hue is lit",
+    },
+  },
   twin: {
     ariaLabel: "LED strip digital-twin overlay",
   },
@@ -42,7 +56,7 @@ export default {
   },
   status: {
     PREVIEW_CLOSE_FAILED: "A preview window could not be closed.",
-    PREVIEW_SCENE_NO_OUTPUT: "Nothing to light: connect a strip or WLED panel, or start Hue first.",
+    PREVIEW_SCENE_NO_OUTPUT: "No light to show it on. Check the strip's or the Hue bridge's connection.",
     PREVIEW_SCENE_CAPTURE_DENIED: "Screen recording is off, so Ambilight cannot see the picture.",
     PREVIEW_SCENE_START_FAILED: "The picture could not start. Your lights are as they were.",
     PREVIEW_DISPLAY_NOT_FOUND: "The screen the picture would be on is gone.",

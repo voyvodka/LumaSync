@@ -1,4 +1,6 @@
-//! The Hue test lease — a test pattern borrowing the stream.
+//! The Hue lease — a test pattern, or a test picture of the preview, borrowing the stream.
+//! Each is a holder of its own: a test can start while a picture holds the stream and the
+//! other way round, and the one that ends must not take it from the one that lights with it.
 
 use super::*;
 
@@ -23,9 +25,9 @@ pub(super) async fn lease_hue<R: Runtime>(
         .is_some_and(|targets| targets.contains(&OutputTarget::Hue));
 
     let refused = if acquire {
-        lease_acquire(app, ticket, driver.as_ref(), &mut outcome).await
+        lease_acquire(app, ticket, driver.as_ref(), &mut outcome, HueHolder::Test).await
     } else {
-        lease_release(app, ticket, driver.as_ref(), &mut outcome).await?;
+        lease_release(app, ticket, driver.as_ref(), &mut outcome, Returned::Test).await?;
         false
     };
     let status = if refused {
@@ -57,28 +59,26 @@ pub(super) async fn lease_acquire<R: Runtime>(
     ticket: u64,
     driver: &dyn HueDriver,
     outcome: &mut ApplyOutputsOutcome,
+    holder: HueHolder,
 ) -> bool {
     let state = app.state::<LightingRuntimeState>();
-    if state.outputs.lease() != LeaseState::Idle {
+    if !state.outputs.with_lease(|lease| lease.take_up(holder)) {
         return false;
     }
     if driver.output_live().current().is_some() {
-        state.outputs.set_lease(LeaseState::NotOurs);
         return false;
     }
     let Some(request) = shell_state::persisted(app)
         .and_then(|persisted| hue_start_request(&persisted, HueRuntimeTriggerSource::ModeControl))
     else {
-        state.outputs.set_lease(LeaseState::NotOurs);
         outcome.hue_left_out = Some(HueLeftOutReason::Config);
         return true;
     };
     // The start would sit out its HTTP timeouts (~7 s) against a bridge the
     // monitor already found silent, and the pattern — and its Stop — wait on it.
     if hue_known_unreachable(app) {
-        state.outputs.set_lease(LeaseState::NotOurs);
         outcome.hue_left_out = Some(HueLeftOutReason::Unreachable);
-        warn!("[outputs] the bridge is known unreachable; the test runs without Hue");
+        warn!("[outputs] the bridge is known unreachable; the {holder} runs without Hue");
         return true;
     }
     let start = driver.start(request, hue_unwanted(app, ticket));
@@ -87,20 +87,19 @@ pub(super) async fn lease_acquire<R: Runtime>(
     let opened = is_hue_start_ok(&code) && code != "HUE_START_NOOP_ALREADY_ACTIVE";
     if opened {
         state.outputs.set_owner(HueOwner::Lease);
-        state.outputs.set_lease(LeaseState::Held);
+        state.outputs.with_lease(|lease| lease.opened = true);
     } else {
-        state.outputs.set_lease(LeaseState::NotOurs);
         owe_what_a_cut_short_start_left(&state, ticket, driver);
     }
     if !is_hue_start_ok(&code) {
-        warn!("[outputs] Hue lease start refused ({code}); the test runs without Hue");
+        warn!("[outputs] Hue lease start refused ({code}); the {holder} runs without Hue");
         return true;
     }
     false
 }
 
 /// Only a settled verdict counts: a probe in flight still carries the last one.
-pub(super) fn hue_known_unreachable<R: Runtime>(app: &AppHandle<R>) -> bool {
+pub(crate) fn hue_known_unreachable<R: Runtime>(app: &AppHandle<R>) -> bool {
     let Some(monitor) = app.try_state::<health::HueHealthMonitor>() else {
         return false;
     };
@@ -114,11 +113,11 @@ pub(super) async fn lease_release<R: Runtime>(
     ticket: u64,
     driver: &dyn HueDriver,
     outcome: &mut ApplyOutputsOutcome,
+    returned: Returned,
 ) -> Result<(), String> {
     let state = app.state::<LightingRuntimeState>();
-    let held = state.outputs.lease() == LeaseState::Held;
-    state.outputs.set_lease(LeaseState::Idle);
-    if !held {
+    // What is still held stays up, and its holder owes the stop from here on.
+    if !state.outputs.with_lease(|lease| lease.give_back(returned)) {
         return Ok(());
     }
     let running = blocking(app, read_running).await?;
@@ -147,4 +146,69 @@ pub(super) async fn lease_release<R: Runtime>(
         snapshot.set_running(&mode, hue_live, hue_unconfirmed);
     });
     Ok(())
+}
+
+/// What a picture that wants Hue comes to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PictureHue {
+    /// The stream is up, opened for the picture or already there.
+    Up,
+    /// The bridge does not answer, the area is taken: the picture goes on without Hue.
+    Without,
+    /// A choice, or another press, came meanwhile and has the lights.
+    Overtaken,
+}
+
+/// The newest choice, for `borrow_hue_for_picture` to see one that came after it.
+pub(crate) fn latest_choice<R: Runtime>(app: &AppHandle<R>) -> u64 {
+    app.state::<LightingRuntimeState>()
+        .outputs
+        .latest_ticket
+        .load(Ordering::SeqCst)
+}
+
+/// Bring Hue up for the picture of press `picture`, as a test does for itself. Asked again in
+/// the turn whether it is still wanted: whoever ended it has given back what was held by then.
+pub(crate) async fn borrow_hue_for_picture<R: Runtime>(
+    app: &AppHandle<R>,
+    picture: u64,
+    choice: u64,
+    wanted: impl Fn() -> bool,
+) -> PictureHue {
+    let state = app.state::<LightingRuntimeState>();
+    let _turn = state.transitions.lock().await;
+    let overtaken = || latest_choice(app) != choice || !wanted();
+    if overtaken() {
+        return PictureHue::Overtaken;
+    }
+    let refused = lease_acquire(
+        app,
+        choice,
+        hue_driver_for(app).as_ref(),
+        &mut ApplyOutputsOutcome::default(),
+        HueHolder::Picture(picture),
+    )
+    .await;
+    match (overtaken(), refused) {
+        (true, _) => PictureHue::Overtaken,
+        (false, true) => PictureHue::Without,
+        (false, false) => PictureHue::Up,
+    }
+}
+
+/// Every picture up to press `picture` is over; one pressed after it keeps the stream.
+pub(crate) async fn return_hue_from_pictures<R: Runtime>(app: &AppHandle<R>, picture: u64) {
+    let state = app.state::<LightingRuntimeState>();
+    let _turn = state.transitions.lock().await;
+    let returned = lease_release(
+        app,
+        latest_choice(app),
+        hue_driver_for(app).as_ref(),
+        &mut ApplyOutputsOutcome::default(),
+        Returned::PicturesUpTo(picture),
+    )
+    .await;
+    if let Err(error) = returned {
+        warn!("[outputs] the picture's Hue stream was not handed back: {error}");
+    }
 }

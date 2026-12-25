@@ -17,6 +17,20 @@ const preview: Catalogue<typeof enPreview> = {
     close: "Kapat",
     ledsHeld: "LED'ler Ambilight açıkken ekranda gösterilemiyor.",
   },
+  lights: {
+    off: "Işıklar kapalı",
+    strip: {
+      notConnected: "Şerit bağlı değil",
+      noLeds: "Şeridin LED'leri kurulmamış",
+      leftOut: "Şerit yanmıyor",
+      lit: "Şerit yanıyor",
+    },
+    hue: {
+      notConnected: "Hue bağlı değil",
+      leftOut: "Hue yanmıyor",
+      lit: "Hue yanıyor",
+    },
+  },
   twin: {
     ariaLabel: "LED şerit dijital ikiz kaplaması",
   },
@@ -45,7 +59,7 @@ const preview: Catalogue<typeof enPreview> = {
   },
   status: {
     PREVIEW_CLOSE_FAILED: "Bir önizleme penceresi kapatılamadı.",
-    PREVIEW_SCENE_NO_OUTPUT: "Yakacak bir şey yok: bir şerit ya da WLED paneli bağla veya önce Hue'yu başlat.",
+    PREVIEW_SCENE_NO_OUTPUT: "Resmi gösterecek ışık yok. Şeridin ya da Hue köprüsünün bağlantısına bak.",
     PREVIEW_SCENE_CAPTURE_DENIED: "Ekran kaydı kapalı, bu yüzden Ambilight resmi göremiyor.",
     PREVIEW_SCENE_START_FAILED: "Resim başlatılamadı. Işıkların olduğu gibi.",
     PREVIEW_DISPLAY_NOT_FOUND: "Resmin açılacağı ekran artık yok.",

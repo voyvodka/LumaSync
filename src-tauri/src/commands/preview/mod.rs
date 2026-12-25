@@ -7,11 +7,15 @@
 //! - `bar` — where the bar stands, and whether it is open or small.
 //! - `exclusion` — keeping them out of the live capture.
 //! - `feed` — the twin's layout and frames.
+//! - `lights` — what the bar says about the strip and Hue.
+//! - `lamp_names` — the Hue lamps' names, for a twin with no strip.
 //! - `scene` — the test scenes Ambilight captures, and the lights they borrow.
 
 pub mod bar;
 pub mod exclusion;
 pub mod feed;
+mod lamp_names;
+pub mod lights;
 pub mod scene;
 pub mod session;
 pub mod windows;

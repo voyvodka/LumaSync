@@ -601,6 +601,7 @@ impl LocalOutputRegistry {
 /// Announces the registry to the main window after a change.
 pub fn announce<R: tauri::Runtime>(app: &tauri::AppHandle<R>, snapshot: LocalOutputsSnapshot) {
     use tauri::Emitter;
+    crate::commands::preview::lights::outputs_changed(app);
     if let Err(error) = app.emit_to(
         crate::MAIN_WINDOW_LABEL,
         crate::events::DEVICE_LOCAL_OUTPUTS_CHANGED_EVENT,

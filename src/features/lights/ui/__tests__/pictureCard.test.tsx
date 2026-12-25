@@ -33,6 +33,7 @@ const SPIRAL: PreviewSession = {
   displayId: "display-1",
   bar: { open: true, opensUp: false, side: "center", narrow: false },
   ledsHeldForCapture: false,
+  lights: { strip: "lit", hue: "lit" },
   scene: "spiral",
   sceneBrightness: 0.6,
   sceneBlackBorders: false,

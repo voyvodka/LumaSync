@@ -65,6 +65,7 @@ const LIVE = {
   displayId: "display-1",
   bar: { open: true, opensUp: false, side: "center", narrow: false },
   ledsHeldForCapture: false,
+  lights: { strip: "lit", hue: "lit" },
 } satisfies PreviewSession;
 const SPIRAL = {
   ...LIVE,
@@ -336,6 +337,21 @@ describe("the session", () => {
   it("says why the LEDs are not on screen", async () => {
     await show({ ...LIVE, ledsHeldForCapture: true });
     expect(screen.getByRole("status")).toHaveTextContent("preview:bar.ledsHeld");
+  });
+
+  it("says which light gets nothing, and names it on the small bar too", async () => {
+    const trouble = { strip: "notConnected", hue: "lit" } as const;
+    await show({ ...LIVE, lights: trouble });
+    expect(screen.getByRole("alert")).toHaveTextContent("preview:lights.strip.notConnected · preview:lights.hue.lit");
+    act(() => tell?.({ ...SMALL, lights: trouble }));
+    expect(screen.getByTestId("bar-small")).toHaveTextContent("preview:lights.strip.notConnected");
+    act(() => tell?.({ ...SMALL, lights: { strip: "ready", hue: "ready" } }));
+    expect(screen.getByTestId("bar-small")).toHaveTextContent("preview:bar.pictures");
+  });
+
+  it("says quietly that the lights are off", async () => {
+    await show({ ...LIVE, lights: { strip: "ready", hue: "off" } });
+    expect(screen.getByRole("status")).toHaveTextContent("preview:lights.off");
   });
 
   it("opens its rows upwards in the lower half of the screen", async () => {

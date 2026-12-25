@@ -24,7 +24,8 @@ use super::strip_set::{strips_from, StripSet};
 use super::transition::{apply_mode_change, note_applied_mode, run_mode_transition, ApplyRequest};
 use crate::commands::ambilight_capture::supervised::StartedBy;
 use crate::commands::displays::aim_capture;
-use crate::commands::hue::state_store::HueRuntimeStateStore;
+use crate::commands::hue::hue_config::hue_start_request;
+use crate::commands::hue::state_store::{HueRuntimeStateStore, HueRuntimeTriggerSource};
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::preview::{PreviewSessionState, SceneKind};
 use crate::commands::runtime_telemetry::RuntimeTelemetryState;
@@ -63,7 +64,7 @@ fn latency_sink<R: Runtime>(app: &AppHandle<R>) -> LatencySink {
 
 /// The outputs a scene lights: those the user chose that can be driven now, or
 /// every one that can when nothing was chosen. Hue only with its stream already
-/// up: starting it belongs to the lighting transaction, as for a test pattern.
+/// up: the preview borrows one first (`borrow_hue_for_picture`), as a test pattern does.
 fn scene_targets(chosen: &OutputTargets, usb: bool, hue: bool) -> Vec<OutputTarget> {
     let wants = |target: OutputTarget| chosen.is_empty() || chosen.contains(&target);
     let mut targets = Vec::new();
@@ -74,6 +75,22 @@ fn scene_targets(chosen: &OutputTargets, usb: bool, hue: bool) -> Vec<OutputTarg
         targets.push(OutputTarget::Hue);
     }
     targets
+}
+
+/// The user lights Hue and it is set up, so a scene opens its stream too.
+pub fn scene_wants_hue<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let chosen = app.state::<LightingRuntimeState>().outputs.intent().targets;
+    (chosen.is_empty() || chosen.contains(&OutputTarget::Hue))
+        && shell_state::persisted(app).is_some_and(|saved| {
+            hue_start_request(&saved, HueRuntimeTriggerSource::System).is_some()
+        })
+}
+
+pub fn hue_streams<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.state::<HueRuntimeStateStore>()
+        .output_live()
+        .current()
+        .is_some_and(|context| !context.channels.is_empty())
 }
 
 /// Starts Ambilight for `kind`, or moves a running scene to it in place.
@@ -89,14 +106,10 @@ pub fn start_scene_lighting<R: Runtime>(
     let persisted = shell_state::persisted(app);
     let strips = strips_from(&app.state::<LocalOutputRegistry>(), persisted.as_ref())?;
     let hue_runtime_state = app.state::<HueRuntimeStateStore>();
-    let hue_up = hue_runtime_state
-        .output_live()
-        .current()
-        .is_some_and(|context| !context.channels.is_empty());
     let targets = scene_targets(
         &runtime_state.outputs.intent().targets,
         strips.primary().is_some(),
-        hue_up,
+        hue_streams(app),
     );
     if targets.is_empty() {
         return Ok(SceneLighting::NoOutput);
