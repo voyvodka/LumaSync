@@ -144,7 +144,9 @@ async function loadWindowRoot(kind: WindowKind): Promise<ComponentType> {
       };
     }
     case WINDOW_KIND.MAIN: {
-      const { default: App } = await import("./App");
+      // Read beside the shell: named here, the light controls both faces of the window show are a chunk
+      // of their own, with a size of their own (docs/architecture/build-and-release.md).
+      const [{ default: App }] = await Promise.all([import("./App"), import("./features/lights/ui/QuickLights")]);
       return function MainRoot() {
         return <App />;
       };
