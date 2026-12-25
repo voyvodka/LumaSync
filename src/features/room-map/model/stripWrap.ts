@@ -333,3 +333,25 @@ export function polesMeet(room: WrapRoom, a: UsbStripPlacement, b: UsbStripPlace
   if (p.column !== null || q.column !== null) return p.column === q.column;
   return Math.hypot(p.x - q.x, p.y - q.y) < (p.width + q.width) / 2;
 }
+
+/** A wound strip put down with its middle at `to`, `rise` metres over where it was drawn: inside the room, in
+ *  the middle of a column it is over, and no higher than its top fits under the ceiling. */
+export function woundAt<T extends UsbStripPlacement>(room: WrapRoom, strip: T, to: RoomCorner, rise = 0): T {
+  const placed = seatedOnColumn(room, keepStripInside(middleAt(strip, to), roomBoxOf(room)));
+  const [was, is] = [stripCoil(room, strip), stripCoil(room, placed)];
+  if (rise === 0 || !was || !is) return placed;
+  return { ...placed, mountHeightMeters: clamp(Math.round((was.start + rise) * 100) / 100, is.startRange.min, is.startRange.max) };
+}
+
+/** What each wound strip is drawn round, by its id. */
+export const stripPoles = (room: Pick<RoomMapConfig, "usbStrips"> & WrapRoom): Map<string, PoleOutline> =>
+  new Map(room.usbStrips.flatMap((strip): [string, PoleOutline][] => {
+    const pole = poleOutline(room, strip);
+    return pole ? [[strip.stripId, pole]] : [];
+  }));
+
+/** The outline as an SVG polygon's points, `scale` px to the metre. */
+export const polePoints = (pole: PoleOutline, scale = 1, off = 0): string =>
+  outlinePoints(pole, off)
+    .map(({ x, y }) => `${x * scale},${y * scale}`)
+    .join(" ");

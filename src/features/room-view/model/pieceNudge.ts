@@ -1,4 +1,5 @@
 import { furnitureObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "@/features/room-map/model/objectId";
+import { poleOutline } from "@/features/room-map/model/stripWrap";
 import type { RoomMapConfig, TvAnchorPlacement } from "@/shared/contracts/roomMap";
 
 import { tvMountHeight } from "./roomSpace";
@@ -56,6 +57,8 @@ export function pieceNudge(built: RoomMapConfig, next: RoomMapConfig): PieceNudg
     return was.id === now.id ? nudge(furnitureObjectId(now.id), shiftOf(was, now, [["x", "y"]])) : null;
   }
   const [was, now] = [built.usbStrips[i]!, next.usbStrips[i]!];
+  // Onto a column or off it a wound strip is another shape.
+  if ([was, now].some((strip) => poleOutline(built, strip)?.column != null)) return null;
   return was.stripId === now.stripId
     ? nudge(
         usbStripObjectId(now.stripId),

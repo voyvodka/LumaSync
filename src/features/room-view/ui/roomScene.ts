@@ -68,7 +68,7 @@ import { buildSelectionMark } from "./scene/selection";
 import { type Beams, buildBeams } from "./scene/beams";
 import { buildZoneBoxes, type ZoneLight } from "./scene/zoneBoxes";
 import type { LedTape } from "./scene/ledTape";
-import { type DrawnStrip, drawStrip, STRIP_GLOW, stripPaint, stripsTop } from "./scene/strips";
+import { type DrawnStrip, drawStrip, STRIP_GLOW, stripPaint, stripsTop, woundColumns } from "./scene/strips";
 
 /** The carried light's amber, so a dock drag reads as the same gesture. */
 const HELD_LIGHT = 0xffb020;
@@ -400,7 +400,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       pickables.push({ id, kind: "light", centre, half: [width / 2 + 0.05, height / 2 + 0.05, 0.08], angle: 0, around: TV_ANCHOR_OBJECT_ID, through: screen.rim !== null });
       continue;
     }
-    const drawn = drawStrip(strip, config, models);
+    const drawn = drawStrip(strip, config, models, undefined, options.lambert);
     if (!drawn) continue;
     stripMaterials.push(drawn.lit);
     tapes.push(...drawn.tapes);
@@ -515,17 +515,22 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     };
   });
   // A column is cut only in the camera's line to the room: cut for merely being near, it read as a stool.
+  // One with a strip round it, one carried onto it too, stands as high as that goes and is never cut: the lit
+  // tape hung in the air.
+  const wound = woundColumns(config.usbStrips.filter((strip) => strip !== backlight), config);
+  let heldRound: ReadonlyMap<string, number> = new Map();
+  const woundTo = (id: string) => Math.min(H, Math.max(wound.get(id) ?? 0, heldRound.get(id) ?? 0));
   const columns = build.columns.map((column) => {
     const mesh = new Mesh(columnGeometry(column, finish.walls), wallMaterial);
     const at = roomToScene(column.x, column.y, 0, dims);
     mesh.position.set(at.x, 0, at.z);
     mesh.rotation.y = -((column.rotation ?? 0) * Math.PI) / 180;
-    mesh.scale.y = standing;
+    mesh.scale.y = Math.max(standing, woundTo(column.id));
     // Walls cast none, so a column's 2 m shadow was the heaviest shape on the floor.
     mesh.castShadow = false;
     mesh.receiveShadow = true;
     scene.add(mesh);
-    return { mesh, reach: Math.hypot(column.width, column.depth) / 2 + COLUMN_SIGHT };
+    return { mesh, id: column.id, reach: Math.hypot(column.width, column.depth) / 2 + COLUMN_SIGHT };
   });
   const beams = build.beams.map((beam) => {
     const mesh = new Mesh(beamGeometry(beam, dims, standing, finish.walls), wallMaterial);
@@ -640,6 +645,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     if (!held) return;
     const { id, group, was, lit } = held;
     held = null;
+    heldRound = new Map();
     group.removeFromParent();
     freeObjects(group, stripMaterials);
     if (!was) {
@@ -647,7 +653,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       lit.dispose();
     }
     const at = pickables.findIndex((p) => p.id === id);
-    if (was) Object.assign(pickables[at]!, { legs: undefined }, was);
+    if (was) Object.assign(pickables[at]!, { legs: undefined, outline: undefined }, was);
     else if (at >= 0) pickables.splice(at, 1);
     const own = drawnStrips.get(id);
     if (own) scene.add(...own.drawn.objects);
@@ -712,11 +718,12 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
         scene.add(held.group);
       }
       freeObjects(held.group, stripMaterials);
-      const drawn = drawStrip(strip, config, models, held.lit);
+      const drawn = drawStrip(strip, config, models, held.lit, options.lambert);
       held.tapes = drawn?.tapes ?? [];
+      heldRound = woundColumns([strip], config);
       if (!drawn) return;
       held.group.add(...drawn.objects);
-      const box = { legs: undefined, ...drawn.pick, hidden: false };
+      const box = { legs: undefined, outline: undefined, ...drawn.pick, hidden: false };
       const pickable = pickables.find((p) => p.id === objectId);
       if (pickable) Object.assign(pickable, box);
       else pickables.push({ id: objectId, kind: "light", ...box, line: true, rises: true });
@@ -795,10 +802,11 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
         return lowered;
       });
       const flat = Math.hypot(direction.x, direction.z) || 1;
-      for (const { mesh: column, reach } of columns) {
+      for (const { mesh: column, id, reach } of columns) {
         const toward = (column.position.x * direction.x + column.position.z * direction.z) / flat;
         const aside = Math.abs(column.position.x * direction.z - column.position.z * direction.x) / flat;
-        const height = ease(column.scale.y, toward > 0.15 && aside <= reach ? WALL_CUT_HEIGHT : standing);
+        const round = woundTo(id);
+        const height = ease(column.scale.y, round === 0 && toward > 0.15 && aside <= reach ? WALL_CUT_HEIGHT : Math.max(standing, round));
         if (column.scale.y !== height) {
           column.scale.y = height;
           changed = true;

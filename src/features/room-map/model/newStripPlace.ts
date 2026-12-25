@@ -103,7 +103,7 @@ function sizedSince<T extends UsbStripPlacement>(strip: T, { dimensions }: Pick<
  * too many, the other way round a strip's place.
  */
 export function liesAsConnected(strip: UsbStripPlacement, room: Pick<RoomMapConfig, "dimensions" | "footprint" | "usbStrips">): boolean {
-  if (strip.locked || strip.ledsPerMeter === null || resolveStripWrap(strip) || resolveStripCorners(strip).length > 0 || resolveStripRises(strip) || resolveStripMountHeight(strip) !== undefined) return false;
+  if (strip.locked || strip.ledsPerMeter === null || resolveStripCorners(strip).length > 0 || resolveStripRises(strip) || resolveStripMountHeight(strip) !== undefined) return false;
   const connects = room.usbStrips.length + 1;
   const first = connectPlaces({ dimensions: DEFAULT_ROOM_DIMENSIONS }, connects);
   return [...connectPlaces(room, connects), ...first, ...first.flatMap((place) => sizedSince(place, room))].some((place) => sameRun(place, strip));

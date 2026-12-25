@@ -1,10 +1,10 @@
 // A strip round a pole: how it climbs, what it is wound round, and what the room and an older build do to it.
 import { describe, expect, it } from "vitest";
 
-import { type ColumnStructure, DEFAULT_ROOM_MAP, resolveStripWrap, type RoomMapConfig, stripCentre, stripRunLength, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { type ColumnStructure, DEFAULT_ROOM_MAP, resolveStripCorners, resolveStripWrap, type RoomMapConfig, stripCentre, stripRunLength, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { initialRoomMapState, roomMapReducer, type RoomMapPatch, type RoomMapState } from "../../state/roomMapReducer";
-import { backlightOf } from "../backlight";
+import { backlightOf, placedByHand } from "../backlight";
 import { landCarried } from "../carryLanding";
 import { moveGroup } from "../groupMove";
 import { liesAsConnected, liesAsHeld } from "../newStripPlace";
@@ -142,6 +142,12 @@ describe("the room's columns", () => {
     expect(middle(own(to))).toEqual([6.1, 0.15]);
     expect(poleOutline(to, own(to))!.column).toBe("c");
   });
+
+  it("are not needed for a pole to keep to its wall in a room of another size", () => {
+    const from = room({ usbStrips: [{ ...pole, startX: 4.7, endX: 4.7, wrap: { diameterMeters: 0.6, turns: 1 } }] });
+    const to = { ...from, ...sizedContents(from, { dimensions: { widthMeters: 6.3, depthMeters: 4, heightMeters: 2.8 } }) };
+    expect(middle(own(to))).toEqual([6, 1.5]);
+  });
 });
 
 describe("on the pole and off it", () => {
@@ -248,6 +254,16 @@ describe("a wound strip in the room", () => {
     expect(edit(loose, (cfg) => ({ usbStrips: cfg.usbStrips.map((s) => wound(cfg, s)) })).config.usbStrips[0]).toMatchObject({ ledsPerMeter: null });
   });
 
+  // Unmarked, it was taken for one its connect left before the screen as soon as it came off the pole.
+  it("on a port is the user's word on where it is, behind the screen too and for its turns alone", () => {
+    const loose = { ...pole, ledsPerMeter: undefined };
+    const tv = { x: 1.4, y: 1.6, width: 1.2, height: 0.1 };
+    const from = room({ tvAnchor: tv, usbStrips: [{ ...loose, startX: 1.9 }] });
+    expect(placedByHand(room({ tvAnchor: tv, usbStrips: [loose] }), from)![0]!.ledsPerMeter).toBeNull();
+    const turned = { ...loose, wrap: { diameterMeters: 0.1, turns: 6 } };
+    expect(placedByHand(room({ usbStrips: [turned] }), room({ usbStrips: [loose] }))![0]!.ledsPerMeter).toBeNull();
+  });
+
   it("is never guessed as the screen's light, and one the screen names comes off its pole behind it", () => {
     const tv = { x: 1.4, y: 1.6, width: 1.2, height: 0.1 };
     expect(backlightOf(room({ tvAnchor: tv }))).toBeNull();
@@ -298,6 +314,7 @@ describe("a build that knows no pole", () => {
     const pulled: UsbStripPlacement = { ...pole, endX: 4, endY: 3, corners: [{ x: 3, y: 1 }], rises: [1, 1] };
     expect(before.stripRunLength(pulled)).toBeGreaterThan(2);
     expect(stripCentre(pulled)).toEqual({ x: 2, y: 1.5 });
+    expect(resolveStripCorners(pulled)).toEqual([]);
     expect(stripCoil(room(), pulled)).toEqual(stripCoil(room(), pole));
     expect(translateStrip(pulled, 0.5, 0)).toMatchObject({ startX: 2.5, endX: 2.5, endY: 1.5 });
     expect(unwound(room(), pulled)).toMatchObject({ corners: null, rises: null });
