@@ -276,10 +276,12 @@ pub(super) fn report_ten_lights() {
         run.advance(now);
     });
     print_timing("a step between two", &step);
+    let mut others = ten_lights();
+    let big_walls: Vec<_> = others.drain(4..6).collect();
     for (what, lights) in [
         ("the four strips alone", ten_lights().drain(..4).collect()),
-        ("the six on the screen alone", ten_lights().split_off(4)),
-        ("a wall of 128 alone", vec![panels(16, 8)]),
+        ("the walls of 128 and 64 alone", big_walls),
+        ("the eight others", others),
     ] {
         let mut run = pipeline(lights, None);
         let timing = time_calls(2000, |i| {
