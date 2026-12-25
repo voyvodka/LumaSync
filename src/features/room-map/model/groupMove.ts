@@ -18,7 +18,7 @@ const mm = (v: number) => Math.round(v * 1000) / 1000;
 
 export type Members = Pick<ReadonlySet<string>, "has">;
 
-/** The members a step takes along: a locked one stays, and so do a window and a floor plan. */
+/** The members a step takes along: a locked one stays, and so does a floor plan. */
 export function moversIn(cfg: RoomMapConfig, members: Members, hueAreaId: string | null) {
   const tv = cfg.tvAnchor;
   const tvMoves = tv !== undefined && members.has(TV_ANCHOR_OBJECT_ID) && !tv.locked;

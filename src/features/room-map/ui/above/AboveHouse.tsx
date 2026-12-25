@@ -1,11 +1,11 @@
 import { memo } from "react";
 
-import { type RoomCorner, type RoomMapConfig, type RoomStructure, STRUCTURE_KINDS } from "@/shared/contracts/roomMap";
+import { type DoorStructure, type RoomCorner, type RoomMapConfig, type RoomStructure, STRUCTURE_KINDS } from "@/shared/contracts/roomMap";
 import { resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 import { cx } from "@/shared/lib/cx";
 
 import type { WallMark } from "../../model/aboveMarks";
-import { anchorWallItem, doorSwing, wallEnds } from "../../model/roomStructures";
+import { anchorWallItem, doorSwing, type WallAnchor, wallEnds } from "../../model/roomStructures";
 import styles from "./AboveOverlay.module.css";
 
 /** Drawn twice, white over a dark edge, so it reads on any floor. */
@@ -39,14 +39,9 @@ function shapeOf(s: RoomStructure, config: Pick<RoomMapConfig, "dimensions" | "f
     const [ax, ay] = [(-(s.y2 - s.y1) / length) * (s.width / 2), ((s.x2 - s.x1) / length) * (s.width / 2)];
     return <Outlined d={path([{ x: s.x1 + ax, y: s.y1 + ay }, { x: s.x2 + ax, y: s.y2 + ay }, { x: s.x2 - ax, y: s.y2 - ay }, { x: s.x1 - ax, y: s.y1 - ay }], scale, true)} dashed width={1} />;
   }
-  if (s.kind !== STRUCTURE_KINDS.DOOR && s.kind !== STRUCTURE_KINDS.NICHE) return null;
+  if (s.kind !== STRUCTURE_KINDS.NICHE) return null;
   const on = anchorWallItem(s, config);
   if (!on) return null;
-  if (s.kind === STRUCTURE_KINDS.DOOR) {
-    const { hinge, jamb, leafEnd, sweep } = doorSwing(s, on);
-    const r = on.width * scale;
-    return <Outlined d={`M${jamb.x * scale} ${jamb.y * scale}A${r} ${r} 0 0 ${sweep} ${leafEnd.x * scale} ${leafEnd.y * scale}L${hinge.x * scale} ${hinge.y * scale}`} dashed width={1.25} />;
-  }
   const [a, b] = wallEnds(on);
   const out = (p: RoomCorner) => (on.alongX ? { x: p.x, y: p.y - on.inward * s.depth } : { x: p.x - on.inward * s.depth, y: p.y });
   return <Outlined d={path([a, out(a), out(b), b], scale)} dashed width={1} />;
@@ -56,15 +51,38 @@ function shapeOf(s: RoomStructure, config: Pick<RoomMapConfig, "dimensions" | "f
 const GLASS_M = 0.05;
 const FRAME_PX = 3.5;
 
+/** Along what is on a wall, `into` pixels into the room from the wall's face. */
+function inWall(on: WallAnchor, scale: number, into: number): string {
+  const off = on.inward * into;
+  const [a, b] = wallEnds(on).map((p) => ({ x: p.x * scale + (on.alongX ? 0 : off), y: p.y * scale + (on.alongX ? off : 0) })) as [RoomCorner, RoomCorner];
+  return `M${a.x} ${a.y}L${b.x} ${b.y}`;
+}
+
 /** A window or a picture along its wall, a few pixels deep: from above each is an edge. */
 export function WallBar({ mark: { on }, scale, colour, picked }: { mark: WallMark; scale: number; colour: string | null; picked: boolean }) {
-  const off = colour === null ? (-on.inward * GLASS_M) * scale : on.inward * FRAME_PX;
-  const [a, b] = wallEnds(on).map((p) => ({ x: p.x * scale + (on.alongX ? 0 : off), y: p.y * scale + (on.alongX ? off : 0) })) as [RoomCorner, RoomCorner];
-  const line = `M${a.x} ${a.y}L${b.x} ${b.y}`;
+  const line = inWall(on, scale, colour === null ? -GLASS_M * scale : FRAME_PX);
   return (
     <>
       <path d={line} className={cx(styles.edge, picked && styles.picked)} strokeWidth={picked ? 9 : 7} strokeLinecap="round" />
       <path d={line} fill="none" className={colour === null ? styles.glass : undefined} stroke={colour ?? undefined} strokeWidth={4} strokeLinecap="round" />
+    </>
+  );
+}
+
+/** A door's swing, its leaf open; picked, its gap in the wall is marked as a window is. */
+export function DoorMark({ door, on, scale, picked }: { door: DoorStructure; on: WallAnchor; scale: number; picked: boolean }) {
+  const { hinge, jamb, leafEnd, sweep } = doorSwing(door, on);
+  const r = on.width * scale;
+  const gap = inWall(on, scale, -GLASS_M * scale);
+  return (
+    <>
+      <Outlined d={`M${jamb.x * scale} ${jamb.y * scale}A${r} ${r} 0 0 ${sweep} ${leafEnd.x * scale} ${leafEnd.y * scale}L${hinge.x * scale} ${hinge.y * scale}`} dashed width={1.25} />
+      {picked && (
+        <g strokeLinecap="round">
+          <path d={gap} className={styles.picked} strokeWidth={9} />
+          <path d={gap} className={styles.line} strokeWidth={4} />
+        </g>
+      )}
     </>
   );
 }

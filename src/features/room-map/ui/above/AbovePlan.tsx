@@ -55,6 +55,8 @@ export function AbovePlan({
             key={corner}
             className={styles.corner}
             data-corner={corner}
+            data-reach="handle"
+            data-mark-px={10}
             data-testid={`above-plan-${corner}`}
             onPointerDown={(event) => {
               from.current = plan;

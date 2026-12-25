@@ -60,12 +60,14 @@ export function wallEnds(anchor: WallAnchor): [RoomCorner, RoomCorner] {
     : [{ x: anchor.at, y: lo }, { x: anchor.at, y: hi }];
 }
 
+/** Which way along its wall is to the right of someone in the room who faces it; y grows down the plan. */
+export const rightOn = ({ alongX, inward }: Pick<WallAnchor, "alongX" | "inward">): 1 | -1 => (alongX === inward > 0 ? 1 : -1);
+
 /** A door from above: where its leaf hangs, where the leaf ends standing open square to the wall, and the
  *  side of the gap it shuts against. The last field turns the arc from there to the open leaf. */
 export function doorSwing({ hinge: side, swing }: Pick<DoorStructure, "hinge" | "swing">, anchor: WallAnchor): { hinge: RoomCorner; jamb: RoomCorner; leafEnd: RoomCorner; sweep: 0 | 1 } {
   const [lo, hi] = wallEnds(anchor);
-  // Left as someone inside sees it, facing the wall; y grows down the plan.
-  const leftIsHigh = anchor.alongX ? anchor.inward === -1 : anchor.inward === 1;
+  const leftIsHigh = rightOn(anchor) < 0;
   const [hinge, jamb] = (side === "left") === leftIsHigh ? [hi, lo] : [lo, hi];
   const out = anchor.width * (swing === "in" ? anchor.inward : -anchor.inward);
   const leafEnd = anchor.alongX ? { x: hinge.x, y: hinge.y + out } : { x: hinge.x + out, y: hinge.y };
@@ -89,10 +91,7 @@ export function inside(x: number, y: number, corners: readonly RoomCorner[]): bo
   return within;
 }
 
-const SHIFTED_KEYS = ["x", "y", "x1", "y1", "x2", "y2"] as const;
 export const WALL_KINDS: ReadonlySet<unknown> = new Set([STRUCTURE_KINDS.WINDOW, STRUCTURE_KINDS.DOOR, STRUCTURE_KINDS.NICHE, STRUCTURE_KINDS.PICTURE]);
-
-type Outline = Pick<RoomMapConfig, "footprint" | "dimensions">;
 
 const heading = (corners: readonly RoomCorner[], i: number) => {
   const [a, b] = [corners[i]!, corners[(i + 1) % corners.length]!];
@@ -101,35 +100,3 @@ const heading = (corners: readonly RoomCorner[], i: number) => {
 
 /** Whether the walls run the same ways in the same order, so wall `i` of one is wall `i` of the other. */
 export const sameWalls = (from: readonly RoomCorner[], to: readonly RoomCorner[]): boolean => from.length === to.length && from.every((_, i) => heading(from, i) === heading(to, i));
-
-/** A wall item goes back on its own wall: shifted alone, a moved wall left it nearer another, and past the
- *  end of one pulled in under it as near the next. An outline whose walls run other ways has others. */
-export function moveStructures(stored: unknown, shift: { x: number; y: number }, from: Outline, to: Outline): unknown[] | undefined {
-  if (!Array.isArray(stored)) return undefined;
-  const before = resolveRoomFootprint(from);
-  const after = resolveRoomFootprint(to);
-  const same = sameWalls(before, after);
-  return stored.map((entry: unknown) => {
-    if (typeof entry !== "object" || entry === null) return entry;
-    const was = entry as Record<string, unknown>;
-    const next: Record<string, unknown> = { ...was };
-    for (const key of SHIFTED_KEYS) {
-      const value = next[key];
-      if (typeof value === "number" && Number.isFinite(value)) next[key] = value + (key.startsWith("x") ? shift.x : shift.y);
-    }
-    const { x, y, width } = was;
-    if (!WALL_KINDS.has(was.kind) || !finite(x) || !finite(y) || !finite(width) || width <= 0 || !same) return next;
-    const anchor = anchorWallItem({ x, y, width }, from);
-    if (!anchor) return next;
-    const a = after[anchor.edge]!;
-    const b = after[(anchor.edge + 1) % after.length]!;
-    const [axis, across] = anchor.alongX ? (["x", "y"] as const) : (["y", "x"] as const);
-    const [lo, hi] = [Math.min(a[axis], b[axis]), Math.max(a[axis], b[axis])];
-    const half = Math.min(width, hi - lo) / 2;
-    next[axis] = Math.min(Math.max(next[axis] as number, lo + half), hi - half);
-    next[across] = a[across];
-    return next;
-  });
-}
-
-const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);

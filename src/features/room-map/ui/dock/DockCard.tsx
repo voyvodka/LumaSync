@@ -47,7 +47,7 @@ export const fetchHueCards = () => Promise.all([fetchChannelCard(), fetchZoneCar
 const houseCards = () => import("../objects/HouseCards");
 const { card: DecorLightCard, fetch: fetchLampCard } = fetchedCard(houseCards, (m) => m.DecorLightCard);
 const { card: WallItemCard, fetch: fetchWallCard } = fetchedCard(houseCards, (m) => m.WallItemCard);
-/** The same for one with windows, pictures or lamps of its own. */
+/** The same for one with windows, doors, pictures or lamps of its own. */
 export const fetchHouseCards = () => Promise.all([fetchLampCard(), fetchWallCard()]);
 
 const ImageLayerCard = lazy(() => import("../objects/ImageLayerCard").then((m) => ({ default: m.ImageLayerCard })));
@@ -139,6 +139,7 @@ export function cardKey(target: CardTarget): string {
     case "decor":
       return `decor:${target.light.id}`;
     case "window":
+    case "door":
     case "picture":
       return `${target.kind}:${target.item.id}`;
   }
@@ -150,6 +151,7 @@ export function cardLocked(target: CardTarget): boolean {
       return target.tv.locked ?? false;
     case "furniture":
     case "window":
+    case "door":
     case "picture":
       return target.item.locked ?? false;
     case "usb":
@@ -195,6 +197,7 @@ export function DockCard({ target, group, source, children }: { target: CardTarg
         </Suspense>
       );
     case "window":
+    case "door":
     case "picture":
       return (
         <Suspense fallback={null}>

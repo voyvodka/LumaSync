@@ -144,6 +144,42 @@ describe("RoomMapEditor — a drag is one undo step and one save", () => {
     expect(roomMapSaves()).toHaveLength(2);
   });
 
+  // A key pressed in mid-drag wrote a step of its own under it: two to undo, and the piece past where it was let go.
+  it("leaves the keys be while a piece is in the hand, but for Esc", async () => {
+    stored({ furniture: [{ ...SOFA, rotation: 0 }] });
+    const { root } = await renderEditor();
+    hand.drag([1.5, 2.5], [3.5, 2.5], { up: false });
+    for (const key of ["r", "ArrowLeft", "Delete", "d"]) fireEvent.keyDown(root, { key, code: key === "r" ? "KeyR" : key === "d" ? "KeyD" : key, ctrlKey: key === "d" });
+    await flush();
+    expect(roomMapSaves()).toHaveLength(0);
+    fireEvent.pointerUp(picture(), { ...hand.at(3.5, 2.5), pointerId: 1 });
+    await flush();
+    expect(roomMapSaves()).toHaveLength(1);
+    expect(roomMapSaves()[0]!.furniture).toEqual([expect.objectContaining({ x: 3, y: 2, rotation: 0 })]);
+    fireEvent.keyDown(root, { key: "z", code: "KeyZ", ctrlKey: true });
+    await flush();
+    expect(roomMapSaves()[1]!.furniture[0]).toMatchObject({ x: 1, y: 2 });
+    hand.drag([1.5, 2.5], [3.5, 2.5], { up: false });
+    fireEvent.keyDown(root, { key: "Escape" });
+    const saved = roomMapSaves().length;
+    fireEvent.pointerUp(picture(), { ...hand.at(3.5, 2.5), pointerId: 1 });
+    await flush();
+    expect(roomMapSaves()).toHaveLength(saved);
+  });
+
+  it("shows a piece on the way where it will land: at an inner wall, not past it", async () => {
+    const dimensions = { widthMeters: 5, depthMeters: 4, heightMeters: 2.5 };
+    // No floor right of 3 m along the TV wall, down to 2 m.
+    stored({ dimensions, footprint: buildFootprint({ kind: "L", corner: "topRight", width: 2, depth: 2 }, dimensions), furniture: [{ ...SOFA, x: 1, y: 0.5 }] });
+    await renderEditor();
+    hand.drag([1.5, 1], [4.5, 1], { up: false });
+    const [from, to] = [hand.at(1, 1).clientX, hand.at(2, 1).clientX];
+    expect(Number(/translate\(([\d.]+)px/.exec(drawn("furniture-sofa")!.style.transform)![1])).toBeCloseTo(to - from, 0);
+    fireEvent.pointerUp(picture(), { ...hand.at(4.5, 1), pointerId: 1, altKey: true });
+    await flush();
+    expect(roomMapSaves()[0]!.furniture[0]).toMatchObject({ x: 2, y: 0.5 });
+  });
+
   // With ⇧ the key reads "Z", so a match on "z" never redid on Windows or Linux.
   it("redoes on ⇧ with the capital the key reports", async () => {
     stored({ furniture: [SOFA] });
@@ -239,12 +275,12 @@ describe("RoomMapEditor — a press that is not the left button", () => {
   });
 });
 
-/** Pieces and lights move in the flat picture, and nothing else ever does. */
+/** Pieces, lights, windows and doors move in the flat picture, and nothing else ever does. */
 describe("RoomMapEditor — what the flat picture leaves where it is", () => {
   it.each([
     ["a strip", { usbStrips: [{ stripId: "s1", startX: 1, startY: 1, endX: 3, endY: 1, ledCount: 60 }] }, "usb-s1"],
     ["a picture", { structures: [{ id: "p", kind: "picture" as const, x: 3, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 }] }, "picture-p"],
-    ["a window", { structures: [{ id: "w", kind: "window" as const, x: 3, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 }] }, "window-w"],
+    ["a locked window", { structures: [{ ...{ id: "w", kind: "window" as const, x: 3, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 }, locked: true }] }, "window-w"],
     ["a locked piece", { furniture: [{ ...SOFA, locked: true }] }, "furniture-sofa"],
   ])("picks %s on a press, and a drag of it does nothing", async (_what, map, id) => {
     stored({ furniture: [SOFA], ...map });
@@ -256,6 +292,38 @@ describe("RoomMapEditor — what the flat picture leaves where it is", () => {
     hand.press(x, y);
     expect(screen.getByTestId("dock-card")).toBeInTheDocument();
     expect(roomMapSaves()).toEqual([]);
+  });
+
+  it("slides a window along its wall and round a corner, and stops it at the next one", async () => {
+    const window_ = { id: "w", kind: "window" as const, x: 3, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 };
+    stored({ structures: [window_, { ...window_, id: "o", x: 1 }] });
+    await renderEditor();
+    const spot = () => lastSave()!.structures![0];
+    hand.drag([3, 0], [3.6, 0.8], { up: false });
+    // Shown where it would land, on its wall.
+    expect(drawn("window-w")!.style.transform).toMatch(/^translate\([\d.]+px, 0px\)/);
+    fireEvent.pointerUp(picture(), { ...hand.at(3.6, 0.8), pointerId: 1, button: 0 });
+    await flush();
+    expect(spot()).toMatchObject({ x: 3.6, y: 0 });
+    hand.drag([3.6, 0], [1.4, 0]);
+    await flush();
+    expect(spot()).toMatchObject({ x: 2.1, y: 0 });
+    hand.drag([2.1, 0], [4.9, 2], { up: false });
+    expect(drawn("window-w")!.style.transform).toContain("rotate(90deg)");
+    fireEvent.pointerUp(picture(), { ...hand.at(4.9, 2), pointerId: 1, button: 0 });
+    await flush();
+    expect(spot()).toMatchObject({ x: 5, y: 2 });
+    expect(roomMapSaves()).toHaveLength(3);
+  });
+
+  it("slides a door as it does a window, its swing with it", async () => {
+    stored({ structures: [{ id: "d", kind: "door", x: 3, y: 0, width: 0.9, heightMeters: 2, hinge: "left", swing: "in" }] });
+    await renderEditor();
+    hand.drag([3, 0], [2, 3.9], { up: false });
+    expect(drawn("door-d")!.style.transform).toContain("rotate(180deg)");
+    fireEvent.pointerUp(picture(), { ...hand.at(2, 3.9), pointerId: 1, button: 0 });
+    await flush();
+    expect(lastSave()!.structures).toEqual([{ id: "d", kind: "door", x: 2, y: 4, width: 0.9, heightMeters: 2, hinge: "left", swing: "in" }]);
   });
 
   it("has no handle on a picked piece, no walls to pull and no notch to cut", async () => {

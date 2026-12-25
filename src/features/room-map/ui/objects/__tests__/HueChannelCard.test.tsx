@@ -382,6 +382,18 @@ describe("HueChannelCard — standing on a piece", () => {
 });
 
 describe("HueChannelCard — a drag across its values", () => {
+  it("shows the light at an inner wall while its number goes on past it, where it lands", () => {
+    const actions = held();
+    // No floor right of 3 m along the TV wall, down to 2 m.
+    const footprint = [{ x: 0, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 2 }, { x: 5, y: 2 }, { x: 5, y: 4 }, { x: 0, y: 4 }];
+    show({ y: 0.5 }, { config: { footprint }, actions });
+    openMore();
+    const box = drag(field("roomMap:inspector.xLabel"), 80, false);
+    expect(actions.onPreviewHueChannel).toHaveBeenLastCalledWith(0, expect.objectContaining({ x: expect.closeTo(0.2, 5), y: expect.closeTo(0.5, 5) }));
+    fireEvent.pointerUp(box, { pointerId: 1 });
+    expect(actions.onMoveObject.mock.calls[0]![1]).toBeCloseTo(0.2, 5);
+  });
+
   it("shows the light where X has put it while held, and moves it once, when let go", () => {
     const actions = held();
     show({}, { actions });

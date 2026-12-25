@@ -2,60 +2,26 @@
 import { type LightStructure, type RoomMapConfig, STRUCTURE_KINDS } from "@/shared/contracts/roomMap";
 
 import { type Body, boxAround, goingAlong, pieceAround, placeBox, pointBox, type Shift, type SizedWalls, TOUCH_M } from "./roomGroups";
-import { anchorWallItem, WALL_KINDS } from "./roomStructures";
+import { type Going, type Laid, laidOnWalls, onWalls, wallSpan } from "./wallRow";
 
+type Outline = Pick<RoomMapConfig, "footprint" | "dimensions">;
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const mm = (v: number) => Math.round(v * 1000) / 1000;
-type Point = { x: number; y: number };
 
-interface Hung {
-  index: number;
-  edge: number;
-  alongX: boolean;
-  was: number;
-  start: number;
-  width: number;
-}
-
-/** Each wall item's new middle: its share along its wall, or off a corner by as much as it was. Two that lay
- *  clear of each other still do where the wall has room for both: a door drawn through a window is a hole
- *  through a hole. */
-function alongWalls(stored: readonly unknown[], { before, to }: SizedWalls): Map<number, Point> {
-  const span = (edge: number, alongX: boolean) => {
-    const [a, b] = [to[edge]!, to[(edge + 1) % to.length]!];
-    return alongX ? [Math.min(a.x, b.x), Math.max(a.x, b.x)] as const : [Math.min(a.y, b.y), Math.max(a.y, b.y)] as const;
-  };
-  const hung: Hung[] = [];
-  stored.forEach((entry, index) => {
-    const { kind, x, y, width: stated } = (entry ?? {}) as Record<string, unknown>;
-    if (!WALL_KINDS.has(kind) || !finite(x) || !finite(y) || !finite(stated) || stated <= 0) return;
-    const on = anchorWallItem({ x, y, width: stated }, before);
-    if (!on) return;
-    const [lo, hi] = span(on.edge, on.alongX);
+/** Each wall item's new place: its share along its wall, or off a corner by as much as it was. */
+function alongWalls(stored: readonly unknown[], room: Outline, { before, to }: SizedWalls): Map<number, Laid> {
+  // Which wall it was on is the room's own to say, where the new size loses the outline and `before` is its box.
+  const own = onWalls(stored, room);
+  const going = onWalls(stored, before).map(({ was, ...item }, i): Going => {
+    const { stated } = item;
+    const { lo, hi } = wallSpan(to, was.edge);
     const width = Math.min(stated, hi - lo);
     const free = hi - lo - width;
-    const [was, after] = [on.centre - on.width / 2 - on.lo, on.hi - on.centre - on.width / 2];
-    const off = was < TOUCH_M ? was : after < TOUCH_M ? free - after : (was / (was + after)) * free;
-    hung.push({ index, edge: on.edge, alongX: on.alongX, was, start: lo + Math.min(Math.max(off, 0), free), width });
+    const [low, high] = [was.centre - was.width / 2 - was.lo, was.hi - was.centre - was.width / 2];
+    const off = low < TOUCH_M ? low : high < TOUCH_M ? free - high : (low / (low + high)) * free;
+    return { ...item, was: own[i]!.was, edge: was.edge, centre: lo + Math.min(Math.max(off, 0), free) + width / 2 };
   });
-  const middles = new Map<number, Point>();
-  for (const edge of new Set(hung.map((h) => h.edge))) {
-    const row = hung.filter((h) => h.edge === edge).sort((a, b) => a.was - b.was);
-    const { alongX } = row[0]!;
-    const [lo, hi] = span(edge, alongX);
-    const clear = (a: Hung, b: Hung) => a.was + a.width <= b.was + 1e-6;
-    row.forEach((h, i) => {
-      h.start = Math.max(h.start, ...row.slice(0, i).filter((p) => clear(p, h)).map((p) => p.start + p.width));
-    });
-    for (let i = row.length - 1; i >= 0; i--) {
-      const h = row[i]!;
-      const end = Math.min(hi, ...row.slice(i + 1).filter((n) => clear(h, n)).map((n) => n.start));
-      h.start = Math.max(lo, Math.min(h.start, end - h.width));
-      const middle = mm(h.start + h.width / 2);
-      middles.set(h.index, alongX ? { x: middle, y: to[edge]!.y } : { x: to[edge]!.x, y: middle });
-    }
-  }
-  return middles;
+  return laidOnWalls(going, to);
 }
 
 /** A beam's ends each keep to their own wall, so one from wall to wall still is; a level one stays level. */
@@ -67,15 +33,15 @@ function beamMoved({ x1, y1, x2, y2 }: { x1: number; y1: number; x2: number; y2:
 }
 
 /** Every entry by the points it is stored under, a kind this build cannot draw too. */
-export function sizedStructures(stored: unknown, walls: SizedWalls, bodies: readonly Body[], shifts: ReadonlyMap<string, Shift>): RoomMapConfig["structures"] {
+export function sizedStructures(stored: unknown, room: Outline, walls: SizedWalls, bodies: readonly Body[], shifts: ReadonlyMap<string, Shift>): RoomMapConfig["structures"] {
   if (!Array.isArray(stored)) return undefined;
-  const middles = alongWalls(stored, walls);
+  const laid = alongWalls(stored, room, walls);
   const { widthMeters, depthMeters } = walls.after.dimensions;
   return stored.map((entry: unknown, index) => {
     if (typeof entry !== "object" || entry === null) return entry;
     const was = entry as Record<string, unknown>;
-    const middle = middles.get(index);
-    if (middle) return { ...was, ...middle };
+    const spot = laid.get(index);
+    if (spot) return { ...was, ...spot };
     const next = { ...was };
     const { x, y, x1, y1, x2, y2, width, depth, rotation } = was;
     if (finite(x) && finite(y)) {

@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
+import { ridersOf } from "@/features/room-view/model/riders";
+import { DEFAULT_ROOM_MAP, type RoomMapConfig, stripPoints, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
-import { landCarried, landCarriedWith, placedAt } from "../carryLanding";
+import { landCarried, landCarriedWith, placedAt, turnedBy } from "../carryLanding";
+import { furnitureEdited } from "../deskEdit";
 import { furnitureObjectId } from "../objectId";
+import { stripAround } from "../stripAround";
 
 const ctx = { hueAreaId: null };
 const base: RoomMapConfig = {
@@ -154,5 +157,81 @@ describe("placedAt", () => {
   it("names what rides on it at the place it has too, for a number that comes back to it", () => {
     expect(at(placedAt(room, "furniture-d", 1, 0.5, ctx))).toEqual([[1.4, 0.6], [1, 0.5], [1.105, 0.6], [3, 0.6]]);
     expect(placedAt(room, "window-w", 1, 1, ctx)).toBeNull();
+  });
+});
+
+describe("a desk with a strip laid along it", () => {
+  const desk = { id: "d", type: "table" as const, variant: "desk" as const, x: 1.5, y: 1.5, width: 2, height: 0.7 };
+  const strip = (over: Partial<UsbStripPlacement> = {}): UsbStripPlacement => ({ stripId: "e", startX: 1.55, startY: 2.19, endX: 3.45, endY: 2.19, ledCount: 114, ledsPerMeter: 60, mountHeightMeters: 0.7, ...over });
+  const room = (usbStrips: UsbStripPlacement[], over: Partial<RoomMapConfig> = {}): RoomMapConfig => ({ ...base, hueChannels: [], tvAnchor: undefined, furniture: [desk], usbStrips, ...over });
+  const id = furnitureObjectId("d");
+  const rides = (map: RoomMapConfig) => ridersOf(map, new Set([id]));
+  const points = (map: Partial<RoomMapConfig> | null) => stripPoints(map!.usbStrips![0]!).map(({ x, y }) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100]);
+
+  it("takes it along and round, by a carry, R, a typed angle and a typed place", () => {
+    const map = room([strip()]);
+    const riders = rides(map);
+    expect(riders).toEqual(["usb-e"]);
+    // The desk's middle is at (2.5, 1.85): a quarter turn puts its front to the left.
+    const turned = [[2.16, 0.9], [2.16, 2.8]];
+    expect(points(turnedBy(map, id, 90))).toEqual(turned);
+    expect(points(furnitureEdited(map, "d", { rotation: 90 }))).toEqual(turned);
+    expect(points(landCarriedWith(map, id, 2.7, 2.05, 90, riders, ctx))).toEqual([[2.36, 1.1], [2.36, 3]]);
+    expect(points(placedAt(map, id, 1.5, 2, ctx))).toEqual([[1.55, 2.69], [3.45, 2.69]]);
+    // Named where nothing moved too, for a number that comes back.
+    expect(points(placedAt(map, id, 1.5, 1.5, ctx))).toEqual([[1.55, 2.19], [3.45, 2.19]]);
+  });
+
+  it("takes along one laid round it, on a corner desk and a turned one too", () => {
+    for (const over of [{}, { deskShape: "cornerRight" as const, height: 1.5, y: 1 }, { rotation: 30 }]) {
+      const plain = room([strip()], { furniture: [{ ...desk, ...over }] });
+      const map = { ...plain, usbStrips: [stripAround(strip(), plain)!.strip] };
+      expect(rides(map)).toEqual(["usb-e"]);
+    }
+  });
+
+  it("leaves one that only passes near, runs on past it, crosses it, or hangs over it", () => {
+    for (const over of [{ startY: 2.3, endY: 2.3 }, { endX: 3.8 }, { startX: 2.5, endX: 2.5, startY: 1.2, endY: 2.5 }, { startY: 2.19, endY: 2.6 }, { mountHeightMeters: 1.4 }]) expect(rides(room([strip(over)]))).toEqual([]);
+  });
+
+  it("leaves one that is a wall's, a pole's, the screen's or another desk's as well, and a locked one", () => {
+    const atWall = { ...desk, y: 0.02 };
+    expect(rides(room([strip({ startY: 0.01, endY: 0.01 })], { furniture: [atWall] }))).toEqual([]);
+    expect(rides(room([strip({ startX: 2, endX: 2, wrap: { diameterMeters: 0.1, turns: 3 } })]))).toEqual([]);
+    expect(rides(room([strip()], { tvAnchor: { x: 2, y: 2.16, width: 1, height: 0.06, screenKind: "tv", backlightStripId: "e" } }))).toEqual([]);
+    expect(rides(room([strip()], { furniture: [desk, { ...desk, id: "d2", y: 2.2 }] }))).toEqual([]);
+    expect(rides(room([strip({ locked: true })]))).toEqual([]);
+  });
+
+  it("brings it in where its turned desk stands against a wall", () => {
+    const map = room([strip({ startX: 0.05, endX: 1.95, startY: 2.21, endY: 2.21 })], { furniture: [{ ...desk, x: 0 }] });
+    const landed = landCarriedWith(map, id, 0.35, 1.85, 90, rides(map), ctx)!;
+    expect(landed.furniture![0]).toMatchObject({ x: -0.65 });
+    for (const [x] of points(landed)) expect(x).toBe(0);
+  });
+});
+
+describe("a monitor on a turned desk", () => {
+  const desk = { id: "d", type: "table" as const, variant: "desk" as const, x: 1.5, y: 1.5, width: 2, height: 0.7 };
+  const monitor = { x: 1.55, y: 1.6, width: 0.7, height: 0.06, screenKind: "monitor" as const };
+  const map: RoomMapConfig = { ...base, hueChannels: [], usbStrips: [], furniture: [desk], tvAnchor: monitor };
+  const box = (landed: Partial<RoomMapConfig> | null) => {
+    const { x, y, width, height } = landed!.tvAnchor!;
+    return [x, y, x + width, y + height];
+  };
+
+  it("stays on its top, moved no further than it has to be", () => {
+    const landed = turnedBy(map, "furniture-d", 90);
+    // The top now runs from 2.15 to 2.85 across.
+    const [x0, y0, x1] = box(landed);
+    expect(x0).toBeCloseTo(2.15);
+    expect(x1).toBeCloseTo(2.85);
+    expect(y0).toBeCloseTo(1.6);
+    expect(landed!.tvAnchor).toMatchObject({ width: 0.7, height: 0.06 });
+  });
+
+  it("keeps its place beside the middle wherever the top is under it still", () => {
+    expect(box(turnedBy({ ...map, tvAnchor: { ...monitor, x: 2.2 } }, "furniture-d", 90))[0]).toBeCloseTo(2.2);
+    expect(box(turnedBy(map, "furniture-d", 15))[0]).toBeCloseTo(1.55);
   });
 });

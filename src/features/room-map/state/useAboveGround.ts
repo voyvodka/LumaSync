@@ -96,9 +96,6 @@ export function useAboveGround(args: AboveGroundArgs): { ground: AboveGround; sk
       const { config } = latest.current;
       return wallAt(roomWalls(resolveRoomFootprint(config), config.dimensions), at, pxPerMetre);
     };
-    // A window lies in its wall and goes nowhere, so there a click is its and a drag the wall's.
-    const wallsOwn = (on: string | null | undefined) => on === null || on?.startsWith("window-") === true;
-
     const dragWall = (wall: RoomWall, from: RoomCorner): AboveGrab => {
       const { config } = latest.current;
       let pull: WallPull | null = null;
@@ -140,14 +137,14 @@ export function useAboveGround(args: AboveGroundArgs): { ground: AboveGround; sk
       grab(at, pxPerMetre, additive, on) {
         if (latest.current.drawing) return on === undefined ? drawZone(at) : null;
         if (on === undefined) return dragPlan(at);
-        const wall = wallsOwn(on) ? wallUnder(at, pxPerMetre) : null;
+        const wall = on === null ? wallUnder(at, pxPerMetre) : null;
         if (wall) return dragWall(wall, at);
         return on === null ? dragBox(at, additive) : null;
       },
       hover(at, pxPerMetre, on) {
         if (at && latest.current.drawing) return "crosshair";
         if (at && on === undefined) return latest.current.plan && onPlan(latest.current.plan.rect, at) ? "grab" : null;
-        const wall = at && wallsOwn(on) ? wallUnder(at, pxPerMetre) : null;
+        const wall = at && on === null ? wallUnder(at, pxPerMetre) : null;
         const shown = drawn?.kind === "walls" ? drawn.wall : null;
         if (!wall) draw(null);
         else if (shown?.a !== wall.a) draw({ kind: "walls", wall, outline: null, lengths: [] });
@@ -155,7 +152,7 @@ export function useAboveGround(args: AboveGroundArgs): { ground: AboveGround; sk
       },
       click: (at) => latest.current.onFloor(at),
       twice(at, pxPerMetre, on) {
-        const wall = wallsOwn(on) ? wallUnder(at, pxPerMetre) : null;
+        const wall = on === null ? wallUnder(at, pxPerMetre) : null;
         if (!wall) return false;
         const { dimensions } = latest.current.config;
         // Only a plain room's: eight corners is the most an outline may have.

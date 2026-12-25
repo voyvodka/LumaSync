@@ -30,7 +30,7 @@ export function useAboveFeed(): AboveFeed {
 }
 
 const same = (a: AboveFrame | null, b: AboveFrame | null): boolean =>
-  a === b || (a !== null && b !== null && a.pxPerMetre === b.pxPerMetre && a.x === b.x && a.y === b.y && a.drawn === b.drawn && !a.held && !b.held && a.strip === b.strip && a.squares.length === 0 && b.squares.length === 0);
+  a === b || (a !== null && b !== null && a.pxPerMetre === b.pxPerMetre && a.x === b.x && a.y === b.y && a.height === b.height && a.drawn === b.drawn && !a.held && !b.held && a.strip === b.strip && a.squares.length === 0 && b.squares.length === 0);
 
 /** The frame just drawn, in time to be painted with it: a render later, the marks trailed the room as it moved. */
 export function useAboveFrame({ follow }: AboveFeed): AboveFrame | null {
