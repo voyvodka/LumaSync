@@ -8,27 +8,27 @@ import {
   onboardingRevealDelayMs,
   stepIndex,
 } from "../onboardingState";
-import type { LedStrip } from "@/shared/contracts/strips";
+import { hueRow, stripRow } from "@/test/lights";
 
 describe("onboardingBootFacts", () => {
   it("remembers an output from a port, a WLED panel or a paired bridge", () => {
-    expect(onboardingBootFacts({}, false).outputRemembered).toBe(false);
-    const strip = (transport: LedStrip["transport"]): LedStrip[] => [{ id: "strip-1", enabled: true, transport, hardware: {} }];
-    expect(onboardingBootFacts({ ledStrips: strip({ kind: "serial", portName: "COM3" }) }, false).outputRemembered).toBe(true);
-    expect(
-      onboardingBootFacts({ ledStrips: strip({ kind: "wled", sink: { ip: "192.168.1.40" } as never }) }, false)
-        .outputRemembered,
-    ).toBe(true);
-    expect(onboardingBootFacts({ ledStrips: strip(null) }, false).outputRemembered).toBe(false);
-    expect(onboardingBootFacts({}, true).outputRemembered).toBe(true);
+    const remembered = (...lights: Parameters<typeof onboardingBootFacts>[1]) => onboardingBootFacts({}, lights, false).outputRemembered;
+    expect(remembered()).toBe(false);
+    expect(remembered(stripRow("notConnected"))).toBe(true);
+    expect(remembered(stripRow("unreachable", { brand: "wled", address: "192.168.1.40" }))).toBe(true);
+    // Laid out before a controller was chosen.
+    expect(remembered(stripRow("noController", { address: null }))).toBe(false);
+    // An area with no key has nothing to come back.
+    expect(remembered(hueRow("repair"))).toBe(false);
+    expect(onboardingBootFacts({}, [], true).outputRemembered).toBe(true);
   });
 
   // The guide's last step asks for a mode that runs; Off never did.
   it("counts a saved mode as lighting that ran unless it is Off", () => {
-    expect(onboardingBootFacts({}, false).hasRunLighting).toBe(false);
-    expect(onboardingBootFacts({ lightingMode: { kind: "off" } }, false).hasRunLighting).toBe(false);
-    expect(onboardingBootFacts({ lightingMode: { kind: "ambilight" } }, false).hasRunLighting).toBe(true);
-    expect(onboardingBootFacts({ lightingMode: { kind: "solid" } }, false).hasRunLighting).toBe(true);
+    expect(onboardingBootFacts({}, [], false).hasRunLighting).toBe(false);
+    expect(onboardingBootFacts({ lightingMode: { kind: "off" } }, [], false).hasRunLighting).toBe(false);
+    expect(onboardingBootFacts({ lightingMode: { kind: "ambilight" } }, [], false).hasRunLighting).toBe(true);
+    expect(onboardingBootFacts({ lightingMode: { kind: "solid" } }, [], false).hasRunLighting).toBe(true);
   });
 });
 

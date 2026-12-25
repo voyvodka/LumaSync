@@ -19,8 +19,6 @@ const PAIRED = {
   lastHueAreaId: "area-1",
 };
 
-const setPaired = vi.fn<(paired: boolean) => void>();
-
 describe("useHueStartConfigSync", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -29,7 +27,7 @@ describe("useHueStartConfigSync", () => {
 
   it("re-projects the stored pairing when one is announced", async () => {
     const setConfig = vi.fn();
-    renderHook(() => useHueStartConfigSync(setConfig, setPaired));
+    renderHook(() => useHueStartConfigSync(setConfig));
 
     act(() => hueCredentialEvents.emit({ reason: "paired" }));
 
@@ -46,18 +44,16 @@ describe("useHueStartConfigSync", () => {
   it("projects null when the area selection is cleared", async () => {
     loadMock.mockResolvedValue({ ...PAIRED, lastHueAreaId: undefined });
     const setConfig = vi.fn();
-    renderHook(() => useHueStartConfigSync(setConfig, setPaired));
+    renderHook(() => useHueStartConfigSync(setConfig));
 
     act(() => hueCredentialEvents.emit({ reason: "area-selected" }));
 
     await waitFor(() => expect(setConfig).toHaveBeenCalledWith(null));
-    // Still paired: what is missing is the area, and that is what the light says.
-    expect(setPaired).toHaveBeenLastCalledWith(true);
   });
 
   it("stops listening once unmounted", async () => {
     const setConfig = vi.fn();
-    const { unmount } = renderHook(() => useHueStartConfigSync(setConfig, setPaired));
+    const { unmount } = renderHook(() => useHueStartConfigSync(setConfig));
     unmount();
 
     act(() => hueCredentialEvents.emit({ reason: "paired" }));
@@ -70,7 +66,7 @@ describe("useHueStartConfigSync", () => {
     loadMock.mockRejectedValueOnce(new Error("store unavailable"));
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const setConfig = vi.fn();
-    renderHook(() => useHueStartConfigSync(setConfig, setPaired));
+    renderHook(() => useHueStartConfigSync(setConfig));
 
     act(() => hueCredentialEvents.emit({ reason: "paired" }));
     await waitFor(() => expect(errorSpy).toHaveBeenCalled());

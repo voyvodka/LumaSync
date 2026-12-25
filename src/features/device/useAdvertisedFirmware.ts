@@ -1,13 +1,11 @@
 import { useEffect, useState } from "react";
 
-import type { FirmwarePixelLayout, FirmwareProfile } from "@/shared/contracts/device";
+import type { FirmwarePixelLayout, FirmwareProfile, SerialFirmwareInfo } from "@/shared/contracts/device";
 import {
   firmwareProfileEvents as defaultFirmwareProfileEvents,
   type FirmwareProfileEvent,
   type FirmwareProfileEventBus,
 } from "./firmwareProfileEvents";
-import { serialEntry } from "./model/localOutputs";
-import { useLocalOutputs } from "./state/localOutputsStore";
 
 export interface AdvertisedFirmware {
   /** `undefined` for a device that answered nothing: unknown firmware, never a guess. */
@@ -16,31 +14,31 @@ export interface AdvertisedFirmware {
 }
 
 /**
- * What the controller on `portName` last said it runs: the answer to its connect, whoever made it, as
- * the registry holds it, until a health check since asks again.
+ * What the controller on `portName` last said it runs: the answer to its connect (`connected`, the row's
+ * `firmware`), whoever made it, until a health check since asks again.
  */
 export function useAdvertisedFirmware(
   portName: string,
+  connected: { firmware: SerialFirmwareInfo | null; at: number | null },
   bus: FirmwareProfileEventBus = defaultFirmwareProfileEvents,
 ): AdvertisedFirmware {
-  const entry = useLocalOutputs(({ snapshot }) => serialEntry(snapshot, portName));
-  const connectedAt = entry?.updatedAtUnixMs ?? null;
-  const [checked, setChecked] = useState<{ answer: FirmwareProfileEvent; connectedAt: number | null } | null>(null);
+  const { firmware, at } = connected;
+  const [checked, setChecked] = useState<{ answer: FirmwareProfileEvent; at: number | null } | null>(null);
 
   useEffect(
     () =>
       bus.subscribe((answer) => {
-        if (answer.portName === portName) setChecked({ answer, connectedAt });
+        if (answer.portName === portName) setChecked({ answer, at });
       }),
-    [bus, portName, connectedAt],
+    [bus, portName, at],
   );
 
   // The port too: a strip that moves to another one keeps its page.
-  if (checked !== null && checked.answer.portName === portName && checked.connectedAt === connectedAt) {
+  if (checked !== null && checked.answer.portName === portName && checked.at === at) {
     return {
       profile: checked.answer.advertisedFirmwareProfile,
       pixelLayout: checked.answer.advertisedPixelLayout,
     };
   }
-  return { profile: entry?.firmware?.profile, pixelLayout: entry?.firmware?.pixelLayout };
+  return { profile: firmware?.profile, pixelLayout: firmware?.pixelLayout };
 }

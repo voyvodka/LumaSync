@@ -1,64 +1,41 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { StartLedTestPatternPayload } from "@/shared/contracts/preview";
+import type * as lightsApi from "@/features/lights/lightsApi";
+import { lightsStore } from "@/features/lights/state/lightsStore";
+import type { BlinkLightStatusCode } from "@/shared/contracts/lights";
+import { lightsNow, stripRow } from "@/test/lights";
 
-vi.mock("@/features/preview/previewApi", () => ({ startLedTestPattern: async () => ({}), stopLedTestPattern: async () => ({}) }));
+const blinkLight = vi.hoisted(() => vi.fn<typeof lightsApi.blinkLight>());
+vi.mock("@/features/lights/lightsApi", () => ({ getLights: () => new Promise(() => {}), blinkLight }));
 
-import { FLASH_FALLBACK_LAYOUT, FLASH_MS, flashStrip, markStripLit, useStripUnlit, type FlashDeps } from "../stripFlash";
+import { flashStrip, markStripLit, useStripUnlit } from "../stripFlash";
 
-function deps(started: { active: boolean; previewOnly?: boolean }) {
-  const calls: string[] = [];
-  const payloads: StartLedTestPatternPayload[] = [];
-  const d = {
-    start: vi.fn<FlashDeps["start"]>(async (payload: StartLedTestPatternPayload) => {
-      calls.push("start");
-      payloads.push(payload);
-      return { active: started.active, previewOnly: started.previewOnly ?? false } as never;
-    }),
-    stop: vi.fn<FlashDeps["stop"]>(async () => {
-      calls.push("stop");
-      return { status: { code: "LED_TEST_PATTERN_STOPPED" } } as never;
-    }),
-    wait: vi.fn<FlashDeps["wait"]>(async (ms: number) => {
-      calls.push(`wait ${ms}`);
-    }),
-  } satisfies FlashDeps;
-  return { d, calls, payloads };
-}
+const answers = (code: BlinkLightStatusCode) =>
+  blinkLight.mockResolvedValueOnce({ status: { code, message: "", details: null }, snapshot: lightsNow(stripRow("ready")) });
 
 describe("flashStrip", () => {
-  it("lights the strip white on USB, holds, lets go, and says it lit", async () => {
-    const { d, calls, payloads } = deps({ active: true });
-    const layout = { ...FLASH_FALLBACK_LAYOUT, totalLeds: 90 };
-    expect(await flashStrip(layout, d)).toBe("lit");
-    expect(calls).toEqual(["start", `wait ${FLASH_MS}`, "stop"]);
-    expect(payloads[0]).toMatchObject({ pattern: { kind: "solid", r: 255, g: 255, b: 255 }, targets: ["usb"], ledCalibration: layout });
+  it.each([
+    ["LIGHT_BLINKED", "lit"],
+    ["LIGHT_NOT_REACHED", "notSent"],
+    ["LIGHT_BUSY", "busy"],
+    ["LIGHT_NOT_FOUND", "failed"],
+  ] as const)("blinks that strip alone: %s is %s", async (code, outcome) => {
+    answers(code);
+    expect(await flashStrip("desk")).toBe(outcome);
+    expect(blinkLight).toHaveBeenLastCalledWith("desk");
   });
 
-  // Without a layout the pattern runs on the preview only, and the strip never lights.
-  it("a strip with no layout flashes sixty LEDs along one edge", async () => {
-    const { d, payloads } = deps({ active: true });
-    await flashStrip(undefined, d);
-    expect(payloads[0]?.ledCalibration).toBe(FLASH_FALLBACK_LAYOUT);
-  });
+  it("takes the list the answer brings, and says a call that failed", async () => {
+    answers("LIGHT_BLINKED");
+    await flashStrip("desk");
+    expect(lightsStore.store.get().snapshot?.lights[0]?.state).toBe("ready");
 
-  it("a flash that reached only the preview is not asked about", async () => {
-    const { d, calls } = deps({ active: true, previewOnly: true });
-    expect(await flashStrip(undefined, d)).toBe("notSent");
-    expect(calls).toContain("stop");
-  });
-
-  it("a stop that failed is not asked about: the strip may still be lit", async () => {
-    const { d } = deps({ active: true });
-    d.stop.mockResolvedValue({ status: { code: "LED_TEST_PATTERN_RUNTIME_ERROR" } } as never);
-    expect(await flashStrip(undefined, d)).toBe("stopFailed");
-  });
-
-  it("a flash that could not start changes nothing and has nothing to stop", async () => {
-    const { d, calls } = deps({ active: false });
-    expect(await flashStrip(undefined, d)).toBe("failed");
-    expect(calls).toEqual(["start"]);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    blinkLight.mockRejectedValueOnce(new Error("not allowed"));
+    expect(await flashStrip("desk")).toBe("failed");
+    expect(error).toHaveBeenCalledOnce();
+    error.mockRestore();
   });
 });
 

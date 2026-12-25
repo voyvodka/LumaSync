@@ -7,7 +7,9 @@ import {
   type StartLedTestPatternPayload,
 } from "@/shared/contracts/preview";
 import type { LedColorOrder } from "@/shared/contracts/device";
+import type { LightChange } from "@/shared/contracts/lights";
 
+import { lightsNow, stripRow } from "@/test/lights";
 import { renderWithShellStores } from "@/test/shellProviders";
 import { ColorOrderRow } from "../StripHardwareRows";
 
@@ -26,15 +28,11 @@ const mockSave = vi.fn(async (hardware: Record<string, unknown>) => {
   calls.push(`save:${String(hardware.colorOrder)}`);
 });
 
-vi.mock("@/features/persistence/shellStore", () => ({
-  shellStore: {
-    // A write lands on the strip the row belongs to; the assertions read that strip's hardware.
-    update: async (fn: (current: Record<string, unknown>) => Record<string, unknown> | null) => {
-      const partial = fn({ ledStrips: [{ id: "strip-1", enabled: true, transport: null, hardware: {} }] }) ?? {};
-      const strips = partial.ledStrips as { hardware: Record<string, unknown> }[] | undefined;
-      await mockSave(strips?.[0]?.hardware ?? {});
-      return partial;
-    },
+vi.mock("@/features/lights/lightsApi", () => ({
+  getLights: () => new Promise(() => {}),
+  updateLight: async (id: string, { hardware }: LightChange) => {
+    await mockSave({ ...hardware });
+    return { status: { code: "LIGHT_UPDATED", message: "", details: null }, snapshot: lightsNow(stripRow("ready", { id })) };
   },
 }));
 
@@ -107,7 +105,7 @@ describe("ColorOrderRow identify flow", () => {
     await waitFor(() => expect(onColorOrderChange).toHaveBeenCalledWith("grb"));
     expect(mockSave).toHaveBeenCalledWith({ colorOrder: "grb" });
     expect(calls).toEqual(["start:0", "start:1", "start:2", "save:grb", "stop", "apply:grb"]);
-    expect(start.mock.calls.map(([p]) => p.targets)).toEqual([["usb"], ["usb"], ["usb"]]);
+    expect(start.mock.calls.map(([p]) => p.lights)).toEqual([["strip-1"], ["strip-1"], ["strip-1"]]);
     expect(await screen.findByText(new RegExp(`^${K}.verify\\|`))).toBeInTheDocument();
   });
 

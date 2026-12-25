@@ -40,7 +40,7 @@ async function renderPage(
   otherPorts: DevicePort[],
   replaces: string | null = null,
   dev = device,
-  boundWledIp: string | null = null,
+  savedWledIps: readonly string[] = [],
 ) {
   await act(async () => {
     render(
@@ -51,7 +51,8 @@ async function renderPage(
         otherPorts={otherPorts}
         device={dev}
         onWledBound={async () => {}}
-        boundWledIp={boundWledIp}
+        boundWledIp={null}
+        savedWledIps={savedWledIps}
         replaces={replaces}
         onAdded={() => {}}
       />,
@@ -111,7 +112,7 @@ describe("AddStripPage", () => {
   it("looks for WLED devices on opening and offers each one found, but not the one already added", async () => {
     let answer: (found: WledDiscoveryResponse) => void = () => {};
     browse.mockReturnValue(new Promise((resolve) => (answer = resolve)));
-    await renderPage([], [], null, device, "10.0.0.7");
+    await renderPage([], [], null, device, ["10.0.0.7"]);
     expect(browse).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("wled-browse")).toHaveTextContent("device:strip.add.searching");
 
@@ -176,6 +177,13 @@ describe("AddStripPage", () => {
     expect(screen.getByTestId("wled-address-add")).toBeDisabled();
   });
 
+  // One that is off is not bound: it stood here as a new device, under a note of a strip that moves.
+  it("offers no device a strip is saved on, connected or not", async () => {
+    browse.mockResolvedValue(browsed("10.0.0.5", "10.0.0.6"));
+    await renderPage([], [], null, device, ["10.0.0.5"]);
+    expect((await screen.findAllByTestId("found-wled")).map((row) => row.textContent)).toEqual([expect.stringContaining("10.0.0.6")]);
+  });
+
   it("a found row that goes while it is adding lets the other Adds go again", async () => {
     browse.mockResolvedValue(browsed("10.0.0.5"));
     const page = (boundWledIp: string | null) => (
@@ -187,6 +195,7 @@ describe("AddStripPage", () => {
         device={device}
         onWledBound={async () => {}}
         boundWledIp={boundWledIp}
+        savedWledIps={[]}
         replaces={null}
         onAdded={() => {}}
       />

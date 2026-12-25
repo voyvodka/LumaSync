@@ -8,6 +8,7 @@ import type { ViewLight } from "../../../model/viewLights";
 import type { HueIdentify } from "../../../state/useHueIdentify";
 import type { StripBlink } from "../../../state/useStripBlink";
 import type { UsbStripConnectionStatus } from "../../../state/useUsbStripStatus";
+import { lightNow } from "../../dock/__tests__/renderCard";
 import { RoomViewDock } from "../RoomViewDock";
 import { ViewLightRow } from "../ViewLightRow";
 
@@ -85,8 +86,8 @@ function Harness({
       selected={LIGHTS.find((l) => l.id === selectedId) ?? null}
       strips={STRIPS}
       backlight={backlight}
-      stripStatus={() => ({ status: strip, port: "COM3" })}
-      hueBridgeStatus="connected"
+      stripStatus={() => lightNow(strip, "COM3")}
+      hueNow={lightNow("connected", null)}
       identify={hueIdentify}
       blink={blink}
       level={level}
@@ -209,18 +210,18 @@ describe("RoomViewDock", () => {
     unmount();
     render(<Harness initial="tv" strip="disconnected" />);
     // What stops it comes first: a narrow card cuts the end.
-    expect(screen.getByText("roomMap:inspector.usbConnectionDisconnected · roomMap:view.tvBacklight")).toBeTruthy();
+    expect(screen.getByText("lights:state.notConnected · roomMap:view.tvBacklight")).toBeTruthy();
   });
 
-  it("blinks a strip, and a screen through its backlight, on the strip's port", () => {
+  it("blinks a strip, and a screen through its backlight, as the saved strip it is", () => {
     const blink = stripBlink();
     const { unmount } = render(<Harness initial="usb-s1" blink={blink} />);
     fireEvent.click(liveButton("dock-blink"));
-    expect(blink.blink).toHaveBeenCalledWith("usb-s1", "COM3");
+    expect(blink.blink).toHaveBeenCalledWith("usb-s1", "own");
     unmount();
     render(<Harness initial="tv" blink={blink} />);
     fireEvent.click(liveButton("dock-blink"));
-    expect(blink.blink).toHaveBeenLastCalledWith("tv", "COM3");
+    expect(blink.blink).toHaveBeenLastCalledWith("tv", "own");
   });
 
   it("offers no blink for a strip offline or a screen with no backlight, and says why", () => {
@@ -274,8 +275,8 @@ describe("RoomViewDock — a house light", () => {
         selected={selected}
         strips={STRIPS}
         backlight={STRIPS[0]!}
-        stripStatus={() => ({ status: "connected", port: "COM3" })}
-        hueBridgeStatus="connected"
+        stripStatus={() => lightNow("connected", "COM3")}
+        hueNow={lightNow("connected", null)}
         identify={identify()}
         blink={stripBlink()}
         level={0.8}

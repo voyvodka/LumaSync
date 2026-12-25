@@ -7,7 +7,7 @@ import type { HueChannelPlacement, UsbStripPlacement } from "@/shared/contracts/
 import type { ViewLight } from "../../model/viewLights";
 import type { HueIdentify } from "../../state/useHueIdentify";
 import type { StripBlink } from "../../state/useStripBlink";
-import type { UsbStripConnectionStatus, UsbStripStatus } from "../../state/useUsbStripStatus";
+import type { LightNow, UsbStripStatus } from "../../state/useUsbStripStatus";
 import { DockFrame } from "../dock/DockFrame";
 import type { PaletteHueArea } from "../dock/HueAreaNote";
 import { type Blink, hueBlink } from "./hueBlink";
@@ -26,7 +26,8 @@ export interface RoomViewDockProps {
   /** The strip behind the screen, which the screen blinks through. */
   backlight: UsbStripPlacement | null;
   stripStatus: UsbStripStatus["stripStatus"];
-  hueBridgeStatus: UsbStripConnectionStatus;
+  /** How the Hue area is. */
+  hueNow: LightNow;
   identify: HueIdentify;
   blink: StripBlink;
   canIdentify: boolean;
@@ -54,7 +55,7 @@ export function RoomViewDock({
   strips,
   backlight,
   stripStatus,
-  hueBridgeStatus,
+  hueNow,
   identify,
   blink,
   canIdentify,
@@ -139,9 +140,9 @@ export function RoomViewDock({
     if (light.kind === "hue") return hueBlink(identify, light, canIdentify, t);
     return {
       busy: blink.busyId === light.id,
-      blocked: !strip ? t("roomMap:view.blinkNoBacklight") : stripNow?.status === "connected" ? null : t("roomMap:view.blinkOffline"),
+      blocked: !strip ? t("roomMap:view.blinkNoBacklight") : stripNow?.blinks ? null : t("roomMap:view.blinkOffline"),
       failure: stripFailure === null ? null : t(FLASH_PROBLEM_KEYS[stripFailure]),
-      onPress: () => void blink.blink(light.id, stripNow?.port ?? null),
+      onPress: () => void blink.blink(light.id, stripNow?.id ?? null),
     };
   };
 
@@ -163,9 +164,8 @@ export function RoomViewDock({
         <ViewLightCard
           key={selected.id}
           light={selected}
-          port={stripNow?.port}
+          now={selected.kind === "hue" ? hueNow : stripNow}
           level={level}
-          connection={selected.kind === "hue" ? hueBridgeStatus : stripNow?.status}
           blink={blinkFor(selected)}
           onBack={(event) => back(event.detail === 0)}
           onEdit={() => onEdit(selected.id)}

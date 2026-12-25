@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { LED_COLOR_ORDER, type LedColorOrder } from "@/shared/contracts/device";
+import type { LightId } from "@/shared/contracts/lights";
 import { LED_TEST_STATUS, type LedTestPatternResult } from "@/shared/contracts/preview";
 import { startLedTestPattern, stopLedTestPattern } from "@/features/preview/previewApi";
 import { parseCommandError } from "@/shared/contracts/status";
@@ -55,6 +56,8 @@ export function colorOrderFromAnswers(answers: readonly ProbeColor[]): LedColorO
 }
 
 export interface ColorOrderIdentifyDeps {
+  /** The strip the colours are shown on; it runs with its own saved layout. */
+  stripId: LightId;
   start?: typeof startLedTestPattern;
   stop?: typeof stopLedTestPattern;
   /** Persist `ledColorOrder`. Must reject on failure. */
@@ -108,6 +111,7 @@ function startThrew(error: unknown): LedTestPatternResult {
 }
 
 export function useColorOrderIdentify({
+  stripId,
   start = startLedTestPattern,
   stop = stopLedTestPattern,
   save,
@@ -128,10 +132,10 @@ export function useColorOrderIdentify({
   const runIdRef = useRef<number | null>(null);
   const inFlightRef = useRef<Promise<LedTestPatternResult> | null>(null);
 
-  const depsRef = useRef({ start, stop, save, onApplied, current });
+  const depsRef = useRef({ stripId, start, stop, save, onApplied, current });
   useEffect(() => {
-    depsRef.current = { start, stop, save, onApplied, current };
-  }, [start, stop, save, onApplied, current]);
+    depsRef.current = { stripId, start, stop, save, onApplied, current };
+  }, [stripId, start, stop, save, onApplied, current]);
 
   // Shared, because a cancel landing during apply's stop would otherwise send
   // a second stop after the first had already restored the mode.
@@ -172,7 +176,7 @@ export function useColorOrderIdentify({
         .start({
           pattern: { kind: "channelProbe", slot },
           brightness: PROBE_BRIGHTNESS,
-          targets: ["usb"],
+          lights: [depsRef.current.stripId],
         })
         .catch((error: unknown) => {
           console.error("[LumaSync] colour-order probe start threw:", error);

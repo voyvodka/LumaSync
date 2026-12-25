@@ -12,6 +12,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { HueProbeVerdict } from "@/features/hue/state/useHueBridgeReachability";
 import { SECTION_IDS } from "@/shared/contracts/shell";
 import { SettingsLayout } from "@/features/settings/SettingsLayout";
+import type { Light } from "@/features/lights/model/lights";
+import { stripLight } from "@/test/lights";
 import { renderWithShellStores } from "@/test/shellProviders";
 
 vi.mock("react-i18next", () => ({
@@ -85,7 +87,7 @@ describe("LightsCompact output gate", () => {
     await act(async () => {
       openLedSetup = renderWithShellStores(<SettingsLayout />, {
         navigation: { uiMode: "compact", activeSection: SECTION_IDS.LIGHTS },
-        lights: [{ id: "strip-1", kind: "usb", name: null, state: "noLeds", on: true, target: "usb", page: "strips", sink: null, leds: 164 }],
+        lights: [stripLight("noLeds")],
         lighting: {
           lightingMode: { kind: "off" },
           outputTargets: ["usb"],
@@ -103,26 +105,26 @@ describe("LightsCompact output gate", () => {
 
   // "No lights connected yet · Add a light", to someone whose only strip was pulled out.
   it("names the user's own light in trouble, and offers a light only to one without any", async () => {
-    const show = async (state: "notConnected" | "notSetUp") => {
+    const show = async (lights: readonly Light[]) => {
       let result: ReturnType<typeof renderWithShellStores> | undefined;
       await act(async () => {
         result = renderWithShellStores(<SettingsLayout />, {
           hue: { configured: false, reachable: false, probeVerdict: null },
           navigation: { uiMode: "compact", activeSection: SECTION_IDS.LIGHTS },
-          lights: [{ id: "strip-1", kind: "usb", name: null, state, on: true, target: "usb", page: "strips", sink: null, leds: 164 }],
+          lights,
           lighting: { lightingMode: { kind: "off" }, outputTargets: ["usb"], localSink: null, bootstrapDone: true },
         });
       });
       return result!;
     };
-    const { navigationActions, unmount } = await show("notConnected");
+    const { navigationActions, unmount } = await show([stripLight("notConnected")]);
     expect(screen.getByText("lights:stage.trouble")).toBeInTheDocument();
     expect(screen.queryByTestId("stage-add-light")).toBeNull();
     screen.getByTestId("stage-open-light").click();
     expect(navigationActions.goToSection).toHaveBeenCalledWith("devices", "strips", "strip-1");
     unmount();
 
-    await show("notSetUp");
+    await show([]);
     expect(screen.getByText("lights:stage.noLights")).toBeInTheDocument();
     expect(screen.getByTestId("stage-add-light")).toBeInTheDocument();
   });

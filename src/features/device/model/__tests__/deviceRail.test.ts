@@ -1,21 +1,20 @@
 import { describe, expect, it } from "vitest";
 
+import { hueRow, stripRow } from "@/test/lights";
+
 import { deviceRailEntries } from "../deviceRail";
 
 const hue = (found: { id: string; name: string; ip: string }[], pairedBridgeId: string | null = null) => ({
   bridgeName: pairedBridgeId ? "Salon" : null,
   pairedBridgeId,
-  streaming: false,
   found,
 });
 
 describe("deviceRailEntries", () => {
   it("puts what was found last, so a cable or a scan never moves a row above it", () => {
     const entries = deviceRailEntries({
-      strips: [],
+      lights: [],
       ports: [{ portName: "COM3", isSupported: true, sortKey: "COM3" }],
-      connectedPort: null,
-      activeWledIp: null,
       hue: hue([{ id: "b1", name: "Salon", ip: "10.0.0.2" }, { id: "b2", name: "Hue Bridge (10.0.0.3)", ip: "10.0.0.3" }], "b1"),
     });
 
@@ -24,10 +23,8 @@ describe("deviceRailEntries", () => {
 
   it("names two found bridges by address when they would read the same", () => {
     const entries = deviceRailEntries({
-      strips: [],
+      lights: [],
       ports: [],
-      connectedPort: null,
-      activeWledIp: null,
       hue: hue([
         { id: "b2", name: "Hue Bridge (10.0.0.3)", ip: "10.0.0.3" },
         { id: "b3", name: "Hue Bridge (10.0.0.4)", ip: "10.0.0.4" },
@@ -37,5 +34,14 @@ describe("deviceRailEntries", () => {
 
     const bridges = entries.flatMap((entry) => (entry.kind === "bridge" ? [entry.sameNameAsAnother] : []));
     expect(bridges).toEqual([true, true, false]);
+  });
+
+  it("has a row per saved strip, numbered among its kind, and none for a port that is one of them", () => {
+    const lights = [stripRow("lit", { id: "a" }), stripRow("ready", { id: "b", address: "COM4" }), stripRow("lit", { id: "c", brand: "wled", address: "10.0.0.9" }), hueRow()];
+    const ports = ["COM3", "COM4", "COM5"].map((portName) => ({ portName, isSupported: true, sortKey: portName }));
+    const entries = deviceRailEntries({ lights, ports, hue: hue([], "b1") });
+    expect(entries.map(({ id }) => id)).toEqual(["strip:a", "strip:b", "strip:c", "add", "hue", "port:COM5"]);
+    expect(entries.flatMap((entry) => (entry.kind === "strip" ? [entry.ordinal] : []))).toEqual([1, 2, null]);
+    expect(entries.find((entry) => entry.kind === "hue")).toMatchObject({ light: { id: "hue" } });
   });
 });

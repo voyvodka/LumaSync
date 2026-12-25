@@ -9,7 +9,11 @@ import type {
   LightingTuning,
   RetuneLightingResult,
 } from "@/shared/contracts/lightingRuntime";
+import type * as lightsApi from "@/features/lights/lightsApi";
+import { lightsStore } from "@/features/lights/state/lightsStore";
+import type { LightRow } from "@/shared/contracts/lights";
 import type { ShellState } from "@/shared/contracts/shell";
+import { hueRow, lightsNow, stripRow } from "@/test/lights";
 import { shellStore } from "@/features/persistence/shellStore";
 import { DevicesPage } from "../DevicesPage";
 import type * as wledApiModule from "@/features/device/wledApi";
@@ -82,12 +86,8 @@ vi.mock("@/features/device/useWledSink", () => ({
   useActiveWledSink: () => {
     return {
       activeWledIp: activeWledIpMock,
-      activeWledReachable: true,
       savedSink: null,
-      restore: null,
-      ready: true,
       markConnected: async () => undefined,
-      forget: async () => ({ code: "WLED_FORGET_OK", message: "", details: null }),
     };
   },
 }));
@@ -96,7 +96,9 @@ vi.mock("@/features/hue/useHueOnboarding", () => ({
   useHueOnboarding: () => useHueOnboardingMock(),
 }));
 
-const savedListeners = vi.hoisted(() => new Set<(saved: Record<string, unknown>) => void>());
+const updateLight = vi.hoisted(() => vi.fn<typeof lightsApi.updateLight>());
+vi.mock("@/features/lights/lightsApi", () => ({ getLights: () => new Promise(() => {}), updateLight }));
+vi.mock("@/features/lights/lightsEventsApi", () => ({ listenLightsChanged: () => new Promise(() => {}) }));
 
 // The flash's own timing and IPC are covered in stripFlash.test.ts; here it only has to light.
 vi.mock("@/features/device/state/stripFlash", async (importActual) => ({
@@ -107,10 +109,7 @@ vi.mock("@/features/device/state/stripFlash", async (importActual) => ({
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {
     load: vi.fn().mockResolvedValue({ roomMap: null }),
-    onSaved: (listener: (saved: Record<string, unknown>) => void) => {
-      savedListeners.add(listener);
-      return () => savedListeners.delete(listener);
-    },
+    onSaved: () => () => {},
     save: vi.fn().mockResolvedValue(undefined),
     update: vi.fn(async (update: (current: object) => object | null) => update({ roomMap: null })),
   },
@@ -147,6 +146,14 @@ vi.mock("@/features/hue/ui/HueChannels", () => ({
     </div>
   ),
 }));
+
+const SERIAL_STRIP = stripRow("ready", { address: "/dev/cu.usbserial-1420" });
+const WLED_STRIP = stripRow("unreachable", { id: "strip-2", brand: "wled", address: "192.168.1.42", deviceZones: 60 });
+const PAIRED = hueRow("ready");
+
+/** What Rust lists; the page is told of it as an event would. */
+const listed = (...lights: LightRow[]) => act(() => void lightsStore.ingest(lightsNow(...lights)));
+beforeEach(() => listed(PAIRED));
 
 function defaultDeviceConnectionState() {
   return {
@@ -478,15 +485,14 @@ const SUPPORTED_PORT = { portName: "COM3", product: "CH340", manufacturer: "WCH"
 describe("DevicesPage — adding a controller that is plugged in", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    savedListeners.clear();
   });
 
   it("Add connects it, puts it in the room map, then opens its page and asks whether it lit", async () => {
-    await withStrips([]);
+    listed();
     const selectPort = vi.fn<(portName: string | null) => void>();
     const connectSelectedPort = vi.fn<() => Promise<boolean>>().mockImplementation(async () => {
-      // The connect saves the strip on its port, as the lifecycle does; the page re-reads on save.
-      await withStrips([{ ...SERIAL_STRIP, transport: { kind: "serial", portName: "COM3" } }]);
+      // The connect saves the strip on its port, as the lifecycle does.
+      listed({ ...SERIAL_STRIP, address: "COM3" });
       drivenMock = { kind: "serial", portName: "COM3" };
       return true;
     });
@@ -507,10 +513,6 @@ describe("DevicesPage — adding a controller that is plugged in", () => {
     expect(connectSelectedPort).toHaveBeenCalledTimes(1);
     // The roster write is the room map's; it goes through a guarded update, never a blind save.
     expect(vi.mocked(shellStore.update)).toHaveBeenCalled();
-    await act(async () => {
-      for (const listener of savedListeners) listener({ ledStrips: [] });
-    });
-
     expect(await screen.findByTestId("strip-flash-question")).toBeInTheDocument();
     expect(screen.getByTestId("strip-page")).toBeVisible();
     drivenMock = null;
@@ -519,7 +521,7 @@ describe("DevicesPage — adding a controller that is plugged in", () => {
   // A save that never lands must not leave the page waiting: a later connect of the same port
   // would otherwise jump the page to it and flash the strip unasked.
   it("stops waiting for a strip whose save never landed", async () => {
-    await withStrips([]);
+    listed();
     const connectSelectedPort = vi.fn<() => Promise<boolean>>().mockResolvedValue(true);
     useDeviceConnectionMock.mockReturnValue({
       ...defaultDeviceConnectionState(),
@@ -538,11 +540,8 @@ describe("DevicesPage — adding a controller that is plugged in", () => {
         vi.advanceTimersByTime(5000);
       });
       // Long after, the same port lands through some other connect.
-      await withStrips([{ ...SERIAL_STRIP, transport: { kind: "serial", portName: "COM3" } }]);
+      listed({ ...SERIAL_STRIP, address: "COM3" });
       drivenMock = { kind: "serial", portName: "COM3" };
-      await act(async () => {
-        for (const listener of savedListeners) listener({ ledStrips: [] });
-      });
       await act(async () => {});
       expect(screen.queryByTestId("strip-flash-question")).toBeNull();
     } finally {
@@ -552,7 +551,7 @@ describe("DevicesPage — adding a controller that is plugged in", () => {
   });
 
   it("says which strip moves when one is already driven", async () => {
-    await withStrips([SERIAL_STRIP]);
+    listed(SERIAL_STRIP);
     useDeviceConnectionMock.mockReturnValue({
       ...defaultDeviceConnectionState(),
       ports: [SUPPORTED_PORT, { portName: "/dev/cu.usbserial-1420", isSupported: true, product: "USB Serial" }],
@@ -647,29 +646,29 @@ describe("DevicesPage — what Off does to the Hue lights", () => {
   });
 
   it("shows a saved choice to put them back", async () => {
-    vi.mocked(shellStore.load).mockResolvedValue({ roomMap: null, hueOffBehavior: "restore" } as never);
-    try {
-      await renderHueTab(createHueHookState());
+    listed({ ...PAIRED, afterOff: "restore" });
+    await renderHueTab(createHueHookState());
 
-      await waitFor(() => {
-        expect(screen.getByRole("radio", { name: "hue:offBehavior.restore" })).toHaveAttribute(
-          "aria-checked",
-          "true",
-        );
-      });
-    } finally {
-      vi.mocked(shellStore.load).mockResolvedValue({ roomMap: null } as never);
-    }
+    await waitFor(() => {
+      expect(screen.getByRole("radio", { name: "hue:offBehavior.restore" })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+    });
   });
 
   // Rust reads the saved value when an Off runs: the save is all it takes.
   it("saves the pick", async () => {
+    updateLight.mockImplementation(async () => ({
+      status: { code: "LIGHT_UPDATED", message: "", details: null },
+      snapshot: lightsNow({ ...PAIRED, afterOff: "restore" }),
+    }));
     const user = userEvent.setup();
     await renderHueTab(createHueHookState());
 
     await user.click(await screen.findByRole("radio", { name: "hue:offBehavior.restore" }));
 
-    expect(shellStore.save).toHaveBeenCalledWith({ hueOffBehavior: "restore" });
+    expect(updateLight).toHaveBeenCalledWith("hue", { afterOff: "restore" });
     expect(screen.getByRole("radio", { name: "hue:offBehavior.restore" })).toHaveAttribute(
       "aria-checked",
       "true",
@@ -677,7 +676,7 @@ describe("DevicesPage — what Off does to the Hue lights", () => {
   });
 
   it("goes back to the saved choice when the save fails", async () => {
-    vi.mocked(shellStore.save).mockRejectedValue(new Error("SHELL_STATE_WRITE_FAILED"));
+    updateLight.mockRejectedValue(new Error("SHELL_STATE_WRITE_FAILED"));
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     const user = userEvent.setup();
     await renderHueTab(createHueHookState());
@@ -694,24 +693,7 @@ describe("DevicesPage — what Off does to the Hue lights", () => {
   });
 });
 
-const SERIAL_STRIP = {
-  id: "strip-1",
-  enabled: true,
-  transport: { kind: "serial", portName: "/dev/cu.usbserial-1420" },
-  hardware: {},
-};
-const WLED_STRIP = {
-  id: "strip-2",
-  enabled: true,
-  transport: { kind: "wled", sink: { ip: "192.168.1.42", port: 21324, ledCount: 60, protocol: "drgb" } },
-  hardware: {},
-};
-
-async function withStrips(strips: unknown[]) {
-  vi.mocked(shellStore.load).mockResolvedValue({ roomMap: null, ledStrips: strips } as never);
-}
-
-// The page reads the strips from the store on mount; settling it inside act keeps those updates
+// The page reads the room map from the store on mount; settling it inside act keeps those updates
 // from landing after the assertion.
 async function renderSettled(props: Partial<React.ComponentProps<typeof DevicesPage>> = {}) {
   const view = render(<DevicesPage {...hueProps} {...props} />);
@@ -729,10 +711,11 @@ describe("DevicesPage — the rail lists the devices", () => {
     activeWledIpMock = null;
     useDeviceConnectionMock.mockReturnValue(defaultDeviceConnectionState());
     useHueOnboardingMock.mockReturnValue(createHueHookState());
-    await withStrips([]);
+    listed(PAIRED);
   });
 
   it("with nothing added, offers a bridge and a strip to add", async () => {
+    listed();
     useHueOnboardingMock.mockReturnValue(
       createHueHookState({ bridges: [], selectedBridge: null, selectedBridgeId: null, credentials: null }),
     );
@@ -744,50 +727,48 @@ describe("DevicesPage — the rail lists the devices", () => {
 
   // The name holds still whether the controller is plugged in or not; a bridge that reports no name
   // is shown without the address Rust appends to it.
-  it("names a USB strip plainly, a WLED strip by its address, and dots the connected one", async () => {
-    await withStrips([SERIAL_STRIP, WLED_STRIP]);
+  it("names a USB strip plainly, a WLED strip by its address, and says how each is in the word Lights has", async () => {
+    listed(SERIAL_STRIP, WLED_STRIP, PAIRED);
     useHueOnboardingMock.mockReturnValue(
       createHueHookState({ selectedBridge: { id: "test-bridge", name: "Hue Bridge (192.168.1.100)", ip: "192.168.1.100" } }),
     );
     useDeviceConnectionMock.mockReturnValue({
       ...defaultDeviceConnectionState(),
       ports: [{ portName: "/dev/cu.usbserial-1420", isSupported: true, product: "USB Serial" }],
-      connectedPort: "/dev/cu.usbserial-1420",
-      isConnected: true,
     });
     await renderSettled();
 
     expect(rowLabels()).toEqual([
-      "device:page.rail.usbStrip, device:page.rail.on",
-      "device:page.rail.wledStrip, device:page.rail.off",
+      "device:page.rail.usbStrip, lights:state.ready",
+      "device:page.rail.wledStrip, lights:state.unreachable",
       "device:page.rail.addStrip",
-      "Hue Bridge, device:page.rail.off",
+      "Hue Bridge, lights:state.ready",
     ]);
     // The first strip is where the page opens.
     expect(screen.getAllByTestId("device-entry-strip")[0]).toHaveAttribute("aria-current", "page");
   });
 
   it("numbers strips of the same kind", async () => {
-    await withStrips([SERIAL_STRIP, { ...SERIAL_STRIP, id: "strip-3", transport: { kind: "serial", portName: "COM4" } }]);
+    listed(SERIAL_STRIP, { ...SERIAL_STRIP, id: "strip-3", address: "COM4" });
     await renderSettled();
 
     expect(rowLabels().slice(0, 2)).toEqual([
-      "device:page.rail.usbStrip 1, device:page.rail.off",
-      "device:page.rail.usbStrip 2, device:page.rail.off",
+      "device:page.rail.usbStrip 1, lights:state.ready",
+      "device:page.rail.usbStrip 2, lights:state.ready",
     ]);
   });
 
   it("a strip the user named is listed and headed by that name", async () => {
-    await withStrips([{ ...SERIAL_STRIP, name: "Desk" }]);
+    listed({ ...SERIAL_STRIP, name: "Desk" });
     await renderSettled();
 
-    expect(rowLabels()[0]).toBe("Desk, device:page.rail.off");
+    expect(rowLabels()[0]).toBe("Desk, lights:state.ready");
     expect(screen.getByRole("heading", { level: 1, name: "Desk" })).toBeInTheDocument();
   });
 
   // Each USB strip has a page of its own; a found port and "add a strip" keep the old pane for now.
   it("a USB strip opens its own page, and only the chosen one shows", async () => {
-    await withStrips([SERIAL_STRIP, { ...SERIAL_STRIP, id: "strip-3", transport: { kind: "serial", portName: "COM4" } }]);
+    listed(SERIAL_STRIP, { ...SERIAL_STRIP, id: "strip-3", address: "COM4" });
     await renderSettled();
 
     const pages = screen.getAllByTestId("strip-page");
@@ -801,8 +782,8 @@ describe("DevicesPage — the rail lists the devices", () => {
   // LED Setup is a strip's layout, opened over its page: the strip is the one named, the page stays
   // mounted under it, and back finds the rail on that strip.
   it("LED Setup opens over the page on the strip asked for, and back lands on it", async () => {
-    const second = { ...SERIAL_STRIP, id: "strip-3", enabled: false, transport: { kind: "serial", portName: "COM4" } };
-    await withStrips([SERIAL_STRIP, second]);
+    const second = { ...SERIAL_STRIP, id: "strip-3", address: "COM4" };
+    listed(SERIAL_STRIP, second);
     const renderLedSetup = vi.fn<NonNullable<React.ComponentProps<typeof DevicesPage>["renderLedSetup"]>>(() => (
       <p data-testid="led-setup-editor" />
     ));
@@ -824,7 +805,7 @@ describe("DevicesPage — the rail lists the devices", () => {
 
   // Not the "no strip yet" of a first layout: that would lay out another strip with this draft.
   it("a strip forgotten while LED Setup is open on it closes LED Setup", async () => {
-    await withStrips([SERIAL_STRIP]);
+    listed(SERIAL_STRIP);
     const renderLedSetup = vi.fn<NonNullable<React.ComponentProps<typeof DevicesPage>["renderLedSetup"]>>(() => null);
     const onLedSetupStripGone = vi.fn<() => void>();
     await renderSettled({ ledSetup: { stripId: "gone" }, renderLedSetup, onLedSetupStripGone });
@@ -834,7 +815,7 @@ describe("DevicesPage — the rail lists the devices", () => {
   });
 
   it("with no strip named, LED Setup lays out the strip the lighting reads", async () => {
-    await withStrips([SERIAL_STRIP]);
+    listed(SERIAL_STRIP);
     const renderLedSetup = vi.fn<NonNullable<React.ComponentProps<typeof DevicesPage>["renderLedSetup"]>>(() => null);
     await renderSettled({ ledSetup: { stripId: null }, renderLedSetup });
 
@@ -857,7 +838,7 @@ describe("DevicesPage — the rail lists the devices", () => {
     await renderSettled();
 
     // Last, in its own group: a cable plugged in never moves a row above it.
-    expect(rowLabels()).toEqual(["device:page.rail.addStrip", "Test Bridge, device:page.rail.off", "device:page.rail.addPort"]);
+    expect(rowLabels()).toEqual(["device:page.rail.addStrip", "Test Bridge, lights:state.ready", "device:page.rail.addPort"]);
     expect(screen.getByRole("group", { name: "device:page.rail.found" })).toContainElement(
       screen.getByTestId("device-entry-port"),
     );
@@ -881,7 +862,7 @@ describe("DevicesPage — the rail lists the devices", () => {
 
     const found = screen.getByRole("group", { name: "device:page.rail.found" });
     expect(within(found).getAllByRole("button")).toHaveLength(2);
-    expect(rowLabels()).toContain("Test Bridge, device:page.rail.off");
+    expect(rowLabels()).toContain("Test Bridge, lights:state.ready");
     await userEvent.setup().click(within(found).getAllByRole("button")[0]!);
     expect(onVisibleCategoryChange).toHaveBeenLastCalledWith("hue");
   });
@@ -912,12 +893,12 @@ describe("DevicesPage — the rail lists the devices", () => {
   });
 
   it("dots the bridge while it streams", async () => {
-    const { unmount } = await renderSettled();
-    expect(screen.getByTestId("device-entry-hue")).toHaveTextContent("device:page.rail.off");
-    unmount();
-
-    await renderSettled({ hueActive: true });
-    expect(screen.getByTestId("device-entry-hue")).toHaveTextContent("device:page.rail.on");
+    await renderSettled();
+    const dotted = () => screen.getByTestId("device-entry-hue").querySelector("[class*=dotOn]") !== null;
+    expect(dotted()).toBe(false);
+    listed(hueRow("lit"));
+    expect(screen.getByTestId("device-entry-hue")).toHaveTextContent("lights:state.lit");
+    expect(dotted()).toBe(true);
   });
 
   // Rows only toggle `hidden`, so they share the page's one scroller, beside the rail.
@@ -936,7 +917,7 @@ describe("DevicesPage — the rail lists the devices", () => {
   });
 
   it("opens on the row left open when the section comes back, until a new deep link", async () => {
-    await withStrips([SERIAL_STRIP]);
+    listed(SERIAL_STRIP);
     const user = userEvent.setup();
     const first = await renderSettled();
     await user.click(screen.getByTestId("device-entry-hue"));
@@ -959,32 +940,71 @@ describe("DevicesPage — the rail lists the devices", () => {
 
   // "Desk · Not connected ›" opened whichever strip came first.
   it("lands on the very strip a link names", async () => {
-    const second = { ...SERIAL_STRIP, id: "strip-3", enabled: false, transport: { kind: "serial", portName: "COM4" } };
-    await withStrips([SERIAL_STRIP, second]);
+    const second = { ...SERIAL_STRIP, id: "strip-3", address: "COM4" };
+    listed(SERIAL_STRIP, second);
     const onVisibleCategoryChange = vi.fn<(category: string | null, stripId?: string) => void>();
     await renderSettled({ categoryRequest: { category: "strips", nonce: 7, stripId: "strip-3" }, onVisibleCategoryChange });
     expect(screen.getAllByTestId("device-entry-strip")[1]).toHaveAttribute("aria-current", "page");
     expect(onVisibleCategoryChange).toHaveBeenLastCalledWith("strips", "strip-3");
   });
 
-  // The page opens on the strips of its last visit; one saved since is not among them until it has read again.
-  it("waits for a strip saved since the last visit, for its page and for its layout", async () => {
-    await withStrips([SERIAL_STRIP]);
+  // The list is held for the session, so a strip saved elsewhere since the last visit is in it.
+  it("opens on a strip saved since the last visit, for its page and for its layout", async () => {
+    listed(SERIAL_STRIP);
     (await renderSettled()).unmount();
-    const second = { ...SERIAL_STRIP, id: "strip-3", enabled: false, transport: { kind: "serial", portName: "COM4" } };
-    await withStrips([SERIAL_STRIP, second]);
-
+    listed(SERIAL_STRIP, { ...SERIAL_STRIP, id: "strip-3", address: "COM4" });
     const page = await renderSettled({ categoryRequest: { category: "strips", nonce: 8, stripId: "strip-3" } });
     expect(screen.getAllByTestId("device-entry-strip")[1]).toHaveAttribute("aria-current", "page");
     page.unmount();
 
-    const third = { ...SERIAL_STRIP, id: "strip-4", enabled: false, transport: { kind: "serial", portName: "COM5" } };
-    await withStrips([SERIAL_STRIP, second, third]);
     const renderLedSetup = vi.fn<NonNullable<React.ComponentProps<typeof DevicesPage>["renderLedSetup"]>>(() => null);
     const onLedSetupStripGone = vi.fn<() => void>();
-    await renderSettled({ ledSetup: { stripId: "strip-4" }, renderLedSetup, onLedSetupStripGone });
+    await renderSettled({ ledSetup: { stripId: "strip-3" }, renderLedSetup, onLedSetupStripGone });
     expect(onLedSetupStripGone).not.toHaveBeenCalled();
-    expect(renderLedSetup).toHaveBeenLastCalledWith(expect.objectContaining({ strip: expect.objectContaining({ id: "strip-4" }) }));
+    expect(renderLedSetup).toHaveBeenLastCalledWith(expect.objectContaining({ strip: expect.objectContaining({ id: "strip-3" }) }));
+  });
+
+  // "Add a strip" under its name would have been wrong: it has a controller, and this build cannot say which.
+  it("says that a strip of a newer build needs an update, and lets it be forgotten", async () => {
+    listed(stripRow("needsUpdate", { brand: null, address: null, name: "Porch", detail: "artnet" }));
+    await renderSettled();
+    const page = within(screen.getByTestId("unknown-strip-page"));
+    expect(page.getByTestId("strip-state")).toHaveTextContent("lights:state.needsUpdate");
+    expect(page.getByTestId("strip-why")).toHaveTextContent("lights:why.newerVersion");
+    expect(page.queryByTestId("strip-connect")).toBeNull();
+    fireEvent.click(page.getByTestId("strip-more"));
+    expect(await screen.findByRole("button", { name: "device:strip.action.forget" })).toBeInTheDocument();
+  });
+
+  it("shows a rename made on the strip's page in the rail at once, and one made elsewhere on both", async () => {
+    listed(SERIAL_STRIP);
+    updateLight.mockImplementation(async (_id, { name }) => ({
+      status: { code: "LIGHT_UPDATED", message: "", details: null },
+      snapshot: lightsNow({ ...SERIAL_STRIP, name: name ?? null }),
+    }));
+    await renderSettled();
+    fireEvent.click(screen.getByTestId("strip-rename"));
+    const field = screen.getByTestId("strip-name-input");
+    fireEvent.change(field, { target: { value: "Desk" } });
+    await act(async () => void fireEvent.keyDown(field, { key: "Enter" }));
+    expect(rowLabels()[0]).toBe("Desk, lights:state.ready");
+
+    listed({ ...SERIAL_STRIP, name: "Shelf" });
+    expect(rowLabels()[0]).toBe("Shelf, lights:state.ready");
+    expect(screen.getByRole("heading", { level: 1, name: "Shelf" })).toBeInTheDocument();
+  });
+
+  // Rust sends the list again whenever a light changes: what is typed and not kept yet must stand.
+  it("keeps a name being typed through a new list, and drops an older one", async () => {
+    listed(SERIAL_STRIP);
+    await renderSettled();
+    const late = lightsNow({ ...SERIAL_STRIP, name: "Old" });
+    fireEvent.click(screen.getByTestId("strip-rename"));
+    fireEvent.change(screen.getByTestId("strip-name-input"), { target: { value: "Des" } });
+    listed({ ...SERIAL_STRIP, state: "lit" });
+    act(() => void lightsStore.ingest(late));
+    expect(screen.getByTestId("strip-name-input")).toHaveValue("Des");
+    expect(rowLabels()[0]).toBe("device:page.rail.usbStrip, lights:state.lit");
   });
 
   // The shell hides the Hue notices only while this page says they are up.
@@ -1008,7 +1028,7 @@ describe("DevicesPage — a failed store read is logged", () => {
     useHueOnboardingMock.mockReturnValue(createHueHookState());
   });
 
-  it("logs both shellStore reads when the store rejects", async () => {
+  it("logs the room map's read when the store rejects", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(shellStore.load).mockRejectedValue(new Error("store unreadable"));
     try {
@@ -1018,7 +1038,6 @@ describe("DevicesPage — a failed store read is logged", () => {
           "[LumaSync] Devices: loading room-map placements failed:",
           expect.any(Error),
         );
-        expect(errorSpy).toHaveBeenCalledWith("[LumaSync] Devices: reading the strips failed:", expect.any(Error));
       });
     } finally {
       vi.mocked(shellStore.load).mockResolvedValue({ roomMap: null } as never);

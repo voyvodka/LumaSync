@@ -10,7 +10,9 @@ use tauri::async_runtime::block_on;
 use tauri::{Listener, Manager};
 
 use super::change::{update_in, Refusal};
-use super::commands::{blink_light, forget_light, retry_light, retry_with, update_light};
+use super::commands::{
+    blink_light, forget_light, forget_with, retry_light, retry_with, update_light,
+};
 use super::list::{note_hue_health, snapshot, LightsState};
 use super::run_tests::{choose, rig_with, says, strip, two_strips, wait_until, SECOND};
 use super::tests::{answer, listed, wled_at};
@@ -29,7 +31,7 @@ use crate::commands::hue::state_store::{
 use crate::commands::lighting_mode::outputs::{
     apply_outputs_with, ApplyOutputsRequest, LightingOrigin, SETTINGS_REFRESH_DEBOUNCE,
 };
-use crate::commands::lighting_mode::snapshot::BootHueRetryState;
+use crate::commands::lighting_mode::snapshot::{BootHueRetryState, LightingPhase};
 use crate::commands::lighting_mode::{
     calibration_for_tests, start_led_test_pattern, LightingModeConfig, LightingModeKind,
     LightingRuntimeState, Rig, TEST_PORT,
@@ -652,9 +654,9 @@ fn wled_strip(id: &str, ip: &str) -> Value {
 type Answers = Arc<Mutex<Vec<bool>>>;
 
 /// Asks a device that answers as `answers` has it, the last of them first.
-fn retry_wled_strip(rig: &Rig, id: &str, answers: &Answers) -> String {
+fn asks(answers: &Answers) -> impl Fn(&str) -> Result<WledDeviceInfo, CommandStatus> + Send {
     let answers = Arc::clone(answers);
-    let ask = move |ip: &str| {
+    move |ip: &str| {
         if !answers.lock().unwrap().pop().expect("asked too often") {
             let refused = "WLED_BRIDGE_UNREACHABLE";
             return Err(CommandStatus::new(refused, "nobody there", None));
@@ -663,8 +665,11 @@ fn retry_wled_strip(rig: &Rig, id: &str, answers: &Answers) -> String {
             "ip": ip, "mac": null, "ledCount": 59, "name": "Panel", "version": null,
         }))
         .unwrap())
-    };
-    retry_with(&rig.handle(), id, ask).code
+    }
+}
+
+fn retry_wled_strip(rig: &Rig, id: &str, answers: &Answers) -> String {
+    retry_with(&rig.handle(), id, asks(answers)).code
 }
 
 #[test]
@@ -696,6 +701,24 @@ fn a_wled_device_is_asked_once_a_press() {
     answers.lock().unwrap().push(true);
     assert_eq!(retry_wled_strip(&rig, "panel", &answers), "LIGHT_RETRYING");
     wait_until("it answers again", || says(&rig)[0] == "panel: ready");
+}
+
+/// The first of the two was the only one a press could ask for, on or not.
+#[test]
+fn the_wled_device_that_is_on_is_asked_after_one_that_is_off() {
+    let mut off = wled_strip("other", "192.168.1.61");
+    off["enabled"] = json!(false);
+    let (rig, _ports) = rig_with(json!([off, wled_strip("panel", "192.168.1.60")]));
+    on_a_machine(&rig);
+    let answers: Answers = Arc::new(Mutex::new(vec![true]));
+    assert_eq!(
+        retry_wled_strip(&rig, "other", &answers),
+        "LIGHT_SWITCHED_OFF"
+    );
+    assert_eq!(retry_wled_strip(&rig, "panel", &answers), "LIGHT_RETRYING");
+    wait_until("it is bound", || {
+        says(&rig) == ["other: off", "panel: ready"]
+    });
 }
 
 #[test]
@@ -881,6 +904,74 @@ fn a_press_ends_what_the_launch_and_an_ended_stream_left_against_hue() {
     assert_eq!(hue_says(&rig), "taken otherApp");
 }
 
+fn streams(rig: &Rig, active: bool) -> String {
+    note_hue_health(
+        &rig.handle(),
+        &hue_health(false, HueBridgeVerdict::Reachable, active),
+    );
+    hue_says(rig)
+}
+
+/// A test opened its stream and ended: whatever kept the area busy is over, and no new outcome says so.
+#[test]
+fn a_stream_that_came_up_ends_what_kept_hue_out_before_it() {
+    let rig = hue_that_another_app_has();
+    assert_eq!(streams(&rig, false), "taken otherApp", "nothing streamed");
+    streams(&rig, true);
+    assert_eq!(streams(&rig, false), "ready");
+
+    in_use_once(&rig);
+    choose_hue(&rig);
+    assert_eq!(hue_says(&rig), "taken otherApp", "the next start is news");
+}
+
+#[test]
+fn a_stream_that_came_up_ends_the_wait_the_launch_gave_up() {
+    let (rig, _ports) = rig_with(json!([]));
+    rig.seed(json!({ "lastOutputTargets": ["hue"] }));
+    rig.state().snapshot.publish(&rig.handle(), |snapshot| {
+        snapshot.boot_hue_retry = Some(BootHueRetryState::GaveUp);
+    });
+    assert_eq!(hue_says(&rig), "blocked held");
+    streams(&rig, true);
+    assert_eq!(streams(&rig, false), "ready");
+}
+
+/// It began the wait again from the start, about twice as long.
+#[test]
+fn a_press_during_a_start_of_hue_does_not_start_it_over() {
+    let (rig, _ports) = two_strips();
+    rig.seed(json!({ "lastOutputTargets": ["usb", "hue"] }));
+    rig.hue.script_starts(&["TRANSIENT_RETRY_EXHAUSTED"]);
+    choose(&rig, LightingModeKind::Ambilight);
+    let owner_is = |state: HueRuntimeState| {
+        let store = rig.app.state::<HueRuntimeStateStore>();
+        acquire_hue_runtime(&store.runtime).state = state;
+    };
+    let phase_is = |phase: LightingPhase| {
+        let snapshot = &rig.state().snapshot;
+        snapshot.publish(&rig.handle(), |snapshot| snapshot.phase = phase);
+    };
+    let starts = || {
+        std::thread::sleep(Duration::from_millis(200));
+        rig.hue.starts_entered()
+    };
+    let before = starts();
+    owner_is(HueRuntimeState::Starting);
+    assert_eq!(retry(&rig, "hue"), "LIGHT_RETRYING");
+    assert_eq!(starts(), before, "the runtime was starting it");
+    owner_is(HueRuntimeState::Idle);
+    phase_is(LightingPhase::StartingHue);
+    assert_eq!(retry(&rig, "hue"), "LIGHT_RETRYING");
+    assert_eq!(starts(), before, "a turn was starting it");
+
+    phase_is(LightingPhase::Idle);
+    assert_eq!(retry(&rig, "hue"), "LIGHT_RETRYING");
+    wait_until("a press with nothing under way starts it", || {
+        rig.hue.starts_entered() == before + 1
+    });
+}
+
 // ---------------------------------------------------------------------------
 // Forget
 // ---------------------------------------------------------------------------
@@ -976,6 +1067,47 @@ fn the_last_strip_that_was_on_leaves_the_next_one_on() {
     let (rig, _ports) = rig_with(json!([strip("desk", TEST_PORT), off]));
     assert_eq!(forget(&rig, "desk"), "LIGHT_FORGOTTEN");
     assert_eq!(rig.saved("ledStrips").unwrap()[0]["enabled"], true);
+}
+
+/// The launch left it alone while it was off, so nobody has tried it: it read "opening" for good.
+#[test]
+fn a_strip_a_forget_switches_on_is_tried_as_at_a_launch() {
+    let mut off = strip("shelf", SECOND);
+    off["enabled"] = json!(false);
+    let (rig, _ports) = rig_with(json!([strip("desk", TEST_PORT), off]));
+    let machine = on_a_machine(&rig);
+    let registry = rig.app.state::<LocalOutputRegistry>();
+    registry.forget_serial_for_tests(SECOND);
+    assert_eq!(forget(&rig, "desk"), "LIGHT_FORGOTTEN");
+    wait_until("it is connected", || says(&rig) == ["shelf: ready"]);
+    assert_eq!(*machine.opened.lock().unwrap(), [SECOND]);
+}
+
+#[test]
+fn a_wled_device_a_forget_switches_on_is_tried_as_at_a_launch() {
+    let mut off = wled_strip("panel", "192.168.1.60");
+    off["enabled"] = json!(false);
+    let (rig, _ports) = rig_with(json!([strip("desk", TEST_PORT), off]));
+    on_a_machine(&rig);
+    let answers: Answers = Arc::new(Mutex::new(vec![true]));
+    let handle = rig.handle();
+    let forgotten = forget_with(&handle, "desk".to_string(), asks(&answers));
+    assert_eq!(block_on(forgotten).code, "LIGHT_FORGOTTEN");
+    wait_until("it is bound", || says(&rig) == ["panel: ready"]);
+}
+
+#[test]
+fn a_strip_a_forget_switches_on_after_the_user_let_go_of_it_waits_for_a_press() {
+    let mut off = strip("shelf", SECOND);
+    off["enabled"] = json!(false);
+    let (rig, _ports) = rig_with(json!([strip("desk", TEST_PORT), off]));
+    let machine = on_a_machine(&rig);
+    let registry = rig.app.state::<LocalOutputRegistry>();
+    registry.serial_disconnected(SECOND);
+    assert_eq!(forget(&rig, "desk"), "LIGHT_FORGOTTEN");
+    std::thread::sleep(Duration::from_millis(150));
+    assert_eq!(says(&rig), ["shelf: off DISCONNECTED"]);
+    assert!(machine.opened.lock().unwrap().is_empty());
 }
 
 #[test]

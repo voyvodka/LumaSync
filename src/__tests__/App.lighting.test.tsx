@@ -144,7 +144,6 @@ describe("App lighting", () => {
         "changeMode",
         "changeOutputTargets",
         "restartHueOutput",
-        "saveCalibration",
         "stopHueOutput",
       ]);
     });

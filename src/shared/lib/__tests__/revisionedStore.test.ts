@@ -1,4 +1,4 @@
-// Rust sends the registry's events outside its lock, so they can arrive out of order: a reader
+// Rust sends the events of what it numbers outside its lock, so they can arrive out of order: a reader
 // keeps the newest it has seen. And the listener goes up before the first read, so a change landing
 // between the two is never lost.
 
@@ -6,7 +6,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { LocalOutputsSnapshot } from "@/shared/contracts/device";
 
-import { createLocalOutputs, type LocalOutputsDeps } from "../localOutputsStore";
+import { createRevisionedStore, type RevisionedDeps } from "../revisionedStore";
+
+const createLocalOutputs = (deps: RevisionedDeps<LocalOutputsSnapshot>) => createRevisionedStore("the local outputs", deps);
 
 const snap = (revision: number, ip: string | null = null): LocalOutputsSnapshot => ({
   revision,
@@ -23,7 +25,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-describe("localOutputs store", () => {
+describe("a store of what Rust numbers", () => {
   it("drops a snapshot that is not newer than the one held", () => {
     const outputs = createLocalOutputs({ read: async () => snap(0), listen: async () => () => {} });
     expect(outputs.ingest(snap(5, "10.0.0.5"))).toBe(true);
@@ -69,7 +71,7 @@ describe("localOutputs store", () => {
 
   it("shares one listener between holders and stops it with the last", async () => {
     const stop = vi.fn<() => void>();
-    const listen = vi.fn<LocalOutputsDeps["listen"]>(async () => stop);
+    const listen = vi.fn<RevisionedDeps<LocalOutputsSnapshot>["listen"]>(async () => stop);
     const outputs = createLocalOutputs({ read: async () => snap(1), listen });
 
     const first = outputs.start();
@@ -95,7 +97,7 @@ describe("localOutputs store", () => {
   });
 
   it("follows again after the last holder stopped and a new one starts", async () => {
-    const listen = vi.fn<LocalOutputsDeps["listen"]>(async () => () => {});
+    const listen = vi.fn<RevisionedDeps<LocalOutputsSnapshot>["listen"]>(async () => () => {});
     const read = vi.fn<() => Promise<LocalOutputsSnapshot>>(async () => snap(1));
     const outputs = createLocalOutputs({ read, listen });
 

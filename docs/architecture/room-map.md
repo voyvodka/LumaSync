@@ -740,8 +740,9 @@ light blinks, as on the Devices page: two at once would not tell which is which.
 have been read it says that instead of calling the light unmatched. What a stream cannot reach, or a key the
 bridge refuses, is said after the press, whole: beside the name in View, over the dock in Edit.
 Identify sends an empty key, which the command resolves from the keychain, so the room never holds a
-credential; a strip, or the screen through its backlight strip, blinks through the Devices page's
-flash instead, sized by the layout of the strip on its port. Until the live feed reaches the view, the
+credential; a strip, or the screen through its backlight strip, blinks as the saved light on its port, by its
+id. How each strip stands is that light's word (`useUsbStripStatus`), the one Lights has for it; of two saved
+on one port it is the first. Until the live feed reaches the view, the
 lamps' colours are placeholders.
 
 **A room that is not a rectangle is an outline over its dimensions, never a replacement for them.**

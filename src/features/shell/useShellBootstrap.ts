@@ -1,12 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 
-import {
-  normalizeLedCalibrationConfig,
-  type LedCalibrationConfig,
-} from "@/features/calibration/model/contracts";
 import { localOutputs } from "@/features/device/state/localOutputsStore";
-import { isHuePaired, toHueStartConfig, type HueStartConfig } from "@/features/hue/model/hueStartConfig";
+import { toHueStartConfig, type HueStartConfig } from "@/features/hue/model/hueStartConfig";
+import { lightsStore } from "@/features/lights/state/lightsStore";
 import type { BootLightingInput } from "@/features/mode/state/useLightingModeOrchestrator";
 import {
   onboardingBootFacts,
@@ -19,9 +16,7 @@ import { SECTION_IDS, type SectionId, type UIMode } from "@/shared/contracts/she
 import { pushTrayLabels } from "./useTrayIntegration";
 import { showAtLaunch } from "./launchShow";
 import { openingMode } from "./windowErrand";
-import { framedUiMode, initWindowLifecycle, loadShellState, onShellStateSaved } from "./windowLifecycle";
-import { primaryStripOf, stripsOf } from "@/features/strips/model/stripSelectors";
-import type { LedStrip } from "@/shared/contracts/strips";
+import { framedUiMode, initWindowLifecycle, loadShellState } from "./windowLifecycle";
 
 /**
  * Every slice bootstrap writes. Passed as one bag so the ordering spine stays
@@ -32,14 +27,9 @@ export interface ShellBootstrapSink {
   /** `errand`: a reload found the full window a link in compact had opened. */
   setUIMode: (mode: UIMode, errand: boolean) => void;
   setActiveSection: (sectionId: SectionId) => void;
-  setSavedCalibration: (calibration: LedCalibrationConfig | undefined) => void;
   setHasCompletedOnboarding: (completed: boolean) => void;
   setOnboardingBootFacts: (facts: OnboardingBootFacts) => void;
   setHueStartConfig: (config: HueStartConfig | null) => void;
-  /** A bridge is paired, with or without an area. */
-  setHuePaired: (paired: boolean) => void;
-  /** The saved strips, at boot and after every save of them. */
-  setStrips: (strips: readonly LedStrip[]) => void;
   /**
    * The launch restore. Rust reads the saved mode and outputs itself, waits
    * out a held Hue area once, and leaves the saved choice alone whatever runs.
@@ -78,7 +68,9 @@ export function useShellBootstrap(sink: ShellBootstrapSink): ShellBootstrapState
         // Before the window is sized and shown, or it appears at full size
         // still rendering the compact layout.
         markStartup("shell mounted");
-        const state = await loadShellState();
+        // With the lights, which Rust answers at once: the first frame says how they are, or it would
+        // say there are none.
+        const [state, lights] = await Promise.all([loadShellState(), lightsStore.refresh()]);
         saved.lightingMode = state.lightingMode;
         const { mode, errand } = openingMode(state);
         sink.setUIMode(mode, errand);
@@ -115,17 +107,13 @@ export function useShellBootstrap(sink: ShellBootstrapSink): ShellBootstrapState
           const mappedSection = sectionMap[state.lastSection] ?? SECTION_IDS.LIGHTS;
           sink.setActiveSection(mappedSection);
         }
-        const hydratedCalibration = normalizeLedCalibrationConfig(primaryStripOf(state)?.layout);
-        sink.setSavedCalibration(hydratedCalibration);
         // Fresh installs land on `undefined`; treat that as "never completed" so
         // the banner mounts once for upgraders too — no destructive migration.
         sink.setHasCompletedOnboarding(state.hasCompletedOnboarding === true);
 
         const hueStartConfig = toHueStartConfig(state);
-        sink.setOnboardingBootFacts(onboardingBootFacts(state, hueStartConfig !== null));
+        sink.setOnboardingBootFacts(onboardingBootFacts(state, lights?.lights ?? [], hueStartConfig !== null));
         sink.setHueStartConfig(hueStartConfig);
-        sink.setHuePaired(isHuePaired(state));
-        sink.setStrips(stripsOf(state));
 
         // Restore window geometry immediately — before any heavy async work —
         // so the window settles into its saved position without a visible jump.
@@ -197,20 +185,6 @@ export function useShellBootstrap(sink: ShellBootstrapSink): ShellBootstrapState
 
     void bootstrap();
   }, []);
-
-  // The layout the lighting reads is the primary strip's. A strip forgotten, or the primary laid out
-  // from its own page, moves it; the mode gate follows instead of keeping the one read at boot.
-  const sinkRef = useRef(sink);
-  sinkRef.current = sink;
-  useEffect(
-    () =>
-      onShellStateSaved((saved) => {
-        if (!("ledStrips" in saved)) return;
-        sinkRef.current.setSavedCalibration(normalizeLedCalibrationConfig(primaryStripOf(saved)?.layout));
-        sinkRef.current.setStrips(stripsOf(saved));
-      }),
-    [],
-  );
 
   return { bootstrapDone, lightingRestored };
 }

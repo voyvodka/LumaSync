@@ -42,7 +42,7 @@ describe("output-channel persistence is mutually exclusive", () => {
       ],
     });
 
-    const sink = await persistWledSink(store.update, () => SINK);
+    const sink = await persistWledSink(store.update, SINK.ip, () => SINK);
 
     expect(sink).toEqual(SINK);
     expect(store.current().ledStrips).toEqual([
@@ -112,7 +112,7 @@ describe("output-channel persistence is mutually exclusive", () => {
       ledStrips: [{ id: "strip-1", enabled: true, transport: { kind: "serial", portName: "COM6" }, hardware: {} }],
     });
 
-    await persistWledSink(store.update, () => SINK);
+    await persistWledSink(store.update, SINK.ip, () => SINK);
     await persistSerialPort(store.update, "COM6", undefined);
 
     expect(store.current().ledStrips?.[0]).toMatchObject({
@@ -122,14 +122,20 @@ describe("output-channel persistence is mutually exclusive", () => {
     expect(firmwareAssumed("COM6")).toBe(false);
   });
 
-  it("hands the WLED sink builder the device saved before", async () => {
+  // Its port and protocol are kept. The first device of the file was handed over whichever was connected, and
+  // the second one lost its own.
+  it("hands the WLED sink builder the device as it was saved before", async () => {
+    const first: WledUdpSinkConfig = { ...SINK, ip: "192.168.1.57", port: 21324, protocol: "drgb" };
     const store = storeWith({
       ...DEFAULT_SHELL_STATE,
-      ledStrips: [{ id: "strip-1", enabled: true, transport: { kind: "wled", sink: SINK }, hardware: {} }],
+      ledStrips: [
+        { id: "strip-1", enabled: false, transport: { kind: "wled", sink: first }, hardware: {} },
+        { id: "strip-2", enabled: true, transport: { kind: "wled", sink: SINK }, hardware: {} },
+      ],
     });
     let seen: WledUdpSinkConfig | undefined;
 
-    await persistWledSink(store.update, (previous) => {
+    await persistWledSink(store.update, SINK.ip, (previous) => {
       seen = previous;
       return { ...SINK, ledCount: 90 };
     });

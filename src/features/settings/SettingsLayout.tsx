@@ -112,11 +112,9 @@ const LightsPanel = memo(function LightsPanel() {
 
 const selectDeviceCategoryRequest = (state: NavigationState) => state.deviceCategoryRequest;
 const selectLedSetup = (state: NavigationState) => state.ledSetup;
-const selectHueActive = (status: HueShellStatus) => status.configured && status.streaming;
 
 const DevicesPanel = memo(function DevicesPanel() {
   const categoryRequest = useNavigationState(selectDeviceCategoryRequest);
-  const hueActive = useHueShellStatus(selectHueActive);
   const reportVisibleCategory = useVisibleDeviceCategoryReporter();
   const { goToSection, openLedSetup, closeLedSetup } = useNavigationActions();
   const { stopHueOutput, restartHueOutput } = useLightingActions();
@@ -142,7 +140,6 @@ const DevicesPanel = memo(function DevicesPanel() {
         onRestartHueOutput={restartHueOutput}
         categoryRequest={categoryRequest}
         onVisibleCategoryChange={reportVisibleCategory}
-        hueActive={hueActive}
       />
     </div>
   );

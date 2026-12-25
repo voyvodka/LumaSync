@@ -68,7 +68,7 @@ const APP_COMMANDS: &[&str] = &[
     "forget_hue_bridge",
     "get_hue_light_names",
     "identify_hue_lights",
-    "forget_wled_device",
+    "disconnect_wled_device",
     "get_local_outputs",
     "disconnect_serial_port",
     "get_lights",

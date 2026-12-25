@@ -774,13 +774,6 @@ impl Rig {
             .expect("seed the shell state");
     }
 
-    pub(crate) fn saved_wled_ip(&self) -> Option<String> {
-        self.app
-            .state::<ShellStateStore>()
-            .persisted()
-            .and_then(|state| state.saved_wled_ip())
-    }
-
     pub(crate) fn saved(&self, key: &str) -> Option<Value> {
         self.app
             .state::<ShellStateStore>()

@@ -302,7 +302,7 @@ through the `PersistedShellState` accessors.
   a Hue-only install has none.
 - **A strip's `name` is the user's, and optional.** Absent, the UI names the strip after its device
   (the port's product name, "USB strip", "WLED <ip>"), so the name follows a controller swap until
-  the user picks one. `withStripName` finds the strip by id and writes nothing when none has it — a
+  the user picks one. `update_light` finds the strip by id and writes nothing when none has it — a
   rename never lands on the primary strip or creates one — trims, caps at 40 code points, and a
   blank rename deletes the field. Readers keep a stored name as written and drop only a blank or
   non-string one, on both sides (the parity fixture pins it). The name belongs to the run of LEDs,
@@ -335,7 +335,9 @@ one more rule in each.
   build reads the same file as before. Its switch (`on`) is a strip's `enabled` and the saved outputs
   together (`strips_chosen`). In a file with no `ledStrips` a list of outputs that names nothing the file
   could light counts as "strip on", since builds up to schema 6 wrote `[]` and `["hue"]` by themselves
-  after a refused port; from `ledStrips` on it is the user's word.
+  after a refused port; from `ledStrips` on it is the user's word. `enabled` is the strip's own half of it. The
+  window goes by that for the strip a setting with no strip named applies to (`primaryStripRow`), since every
+  strip is `on: false` while the outputs leave them out, and for whether its page connects it or blinks it.
 - **It never waits for a light.** The runtime lock is held for as long as a mode takes to start, so what a
   run came to is copied to the registry when it is known (`LastRun`, `device-output.md`).
 - **`lights://changed` carries the whole list to the main window**, at most four times a second. Whatever a
@@ -382,7 +384,9 @@ the session, Try again or not. So a press on Try again, and a write of the bridg
 all three (`note_hue_answered`), and the row says what the bridge says now. A pairing counts although it
 may write the values that were there, since the key itself is in the keychain. A refused key is also over
 once the bridge takes it, but only in an answer to a probe that left after the refusal: the verdict that
-is there at a refused start can be older than that start. The next start of Hue, or something new against it,
+is there at a refused start can be older than that start. A stream that came up, a test's too, ends the first
+two (`Answered`): the area was free, and a test publishes no outcome that would say so. How that stream ends is
+still to come, so a failure counts. The next start of Hue, or something new against it,
 counts again (`has_news_of_hue`).
 
 **A run that breaks under a light is told by output.** `RuntimeHealth` has one code for every strip of the
@@ -404,20 +408,36 @@ made in between, could lose the other.
   written like those stood on the page and not in the light. A name, or a layout that is the running one,
   applies nothing.
 - *Try again* starts one attempt and answers at once. A port is opened as the user's own connect opens it;
-  a WLED device is asked once; a strip that a run asked for and did not get counts as not asked, and the
-  running mode takes it as one that joins; Hue is probed, and started again when a mode runs without it.
+  a WLED device is asked once, the first of those that are on; a strip that a run asked for and did not get counts as not asked, and the
+  running mode takes it as one that joins; Hue is probed, and started again when a mode runs without it. A
+  start of Hue that is under way goes on: a second one began the wait over.
   On a light whose worker ended on a panic it chooses the running mode again, which is all that starts a
   new worker; one that ended under a picture of the preview starts that picture again.
 - *Forget* writes first and lets go of the device after that. The other way round, a write that failed left
   a light that was dark and still in the list. When the lighting does not let go, the row is put back. A
-  port that another row names too is kept. With no strip left switched on the first one is, as in the
-  window (`stripWrites.ts`), since a setting that names no strip needs one.
+  port that another row names too is kept. With no strip left switched on the first one is, since a
+  setting that names no strip needs one, and it is tried once where nobody has tried it (`device-output.md`,
+  "Only a strip that is on comes back by itself").
 - *Blink* is a test that names its strip (`device-output.md`, "Blink is a short test"). The lights of Hue
   blink one by one and its bridge is forgotten on its own page, so both are `LIGHT_UNSUPPORTED` for it.
 
-No window reads the list or calls these yet, and none is granted them: a grant comes with the page that
-first calls the command, and `verify:window-grants` fails until it does. `verify:shell-contracts` names the
-contract as ahead of its page, and fails once a page reads it, until that line is gone.
+**The main window has one copy of the list** (`features/lights/state/lightsStore.ts`), and every page reads
+that. It listens before its first read and drops a list whose revision is not newer than the one it has, so
+a late or repeated one changes nothing (`shared/lib/revisionedStore.ts`, which the local outputs use too).
+Every command's answer brings the list, and it goes the same way (`lightCommands.ts`): what one page changed
+stands on the others at once. The shell reads the list before it shows the window, so no first frame says
+that there are no lights. What a user is typing or laying out is the page's own until it is saved, whatever
+list arrives meanwhile.
+
+- **The window works nothing out.** Lights, Devices, the room map, LED Setup, first run and the notices take
+  `state` and `reason` from the row; the words are in `ui-and-shell.md`, "One word for how a light is".
+- **The registry is still read for what is no light's state:** which output the mode gate counts as connected
+  (`localSink`), whether a port is open right now for the health check, Find order and Disconnect, the
+  system's own words for a port that would not open, and why a strip that is switched off is out, of which its
+  row says only `off`.
+- **A strip that is connected and not in the file yet has no row.** The shell adds it to the list itself
+  (`UNSAVED_STRIP_ID`), and its first layout, which saves it, still goes through `withStripLayout`. The
+  other way round it leaves out a saved strip with no device, which Devices alone lists.
 
 **The captured display is stored under two keys.** `selectedDisplayId` is the string every build
 reads; `captureDisplay` (`SavedDisplay`) is what the chosen display looked like when it was last seen,
