@@ -538,8 +538,8 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
       }
       if (code === UNDO_HUE_AREA_STATUS.UNDONE) setMessage({ text: `hue:areaEdit.undone.${of}`, name: areaName, isGood: true });
       else if (code === UNDO_HUE_AREA_STATUS.IN_PART) {
-        const kind = of === HUE_AREA_UNDO_OF.EDIT ? of : HUE_AREA_UNDO_OF.DELETE;
-        setMessage({ text: `hue:areaEdit.says.undoneInPart.${kind}`, name: areaName, parts: result.notSaved, code });
+        const text = of === HUE_AREA_UNDO_OF.EDIT ? "hue:areaEdit.says.undoneInPart.edit" : "hue:areaEdit.says.undoneInPart.delete";
+        setMessage({ text, name: areaName, parts: result.notSaved, code });
       } else setMessage(saysOf(UNDO_SAYS, code, { name: areaName }));
     }),
   );
