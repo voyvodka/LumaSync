@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 
 import { act, cleanup, render } from "@testing-library/react";
 import { useMemo, useState } from "react";
-import { Box3, type BoxGeometry, type BufferAttribute, type Camera, InstancedMesh, type Material, Matrix4, Mesh, type Object3D, Vector3 } from "three";
+import { Box3, type BoxGeometry, type BufferAttribute, type Camera, InstancedMesh, type Material, Matrix4, Mesh, type MeshBasicMaterial, type Object3D, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { planMetresToHue } from "@/features/room-map/model/hueChannelPosition";
@@ -734,6 +734,24 @@ describe("RoomView3D", () => {
       move(60);
       await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
       expect(gl.renderers).toHaveLength(2);
+    });
+
+    it("keeps a strip that cannot be lit dark in the lighter room too", async () => {
+      vi.spyOn(console, "info").mockImplementation(() => {});
+      sized();
+      const config = { ...DEFAULT_ROOM_MAP, usbStrips: [{ stripId: "s", startX: 1, startY: 3, endX: 4, endY: 3, ledCount: 90, mountHeightMeters: 0.5 }] };
+      render(<RoomView3D config={config} label="Room" onFail={() => {}} unlit={new Set(["usb-s"])} />);
+      await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+      drain();
+      frameMs = 100;
+      move(60);
+      expect(gl.renderers).toHaveLength(2);
+      const reds: number[] = [];
+      builds.scene!.traverse((o) => {
+        const { geometry, material } = o as Mesh<BoxGeometry, MeshBasicMaterial>;
+        if (geometry?.type === "BoxGeometry" && geometry.parameters.width >= 1 && geometry.parameters.height <= 0.02 && material.toneMapped === false) reds.push(material.color.r);
+      });
+      expect(reds).toEqual([expect.closeTo(0.02, 1)]);
     });
 
     // It lay below the first one, off the stage, and the old canvas had stopped answering: for a second a click picked
@@ -2617,6 +2635,82 @@ describe("RoomView3D", () => {
       expect(z).toBeCloseTo(2 - 1.75, 1);
       // From facing down the plan to facing right.
       expect(((turn % 360) + 360) % 360).toBeCloseTo(270);
+    });
+
+    // Gripped under its middle, it was held on the level of that, a step in front of its wall.
+    it.each([["by its lower corner", undefined, 1.1, 1.05], ["by its cloth, under the glass", "closed" as const, 1.1, 0.3]])("takes a window %s to the wall under the hand", async (_how, curtains, x0, up) => {
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+      const moved = vi.fn<(id: string, x: number, z: number) => boolean>(() => true);
+      const structures = [
+        { id: "w", kind: "window" as const, x: 1.5, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2, ...(curtains && { curtains }) },
+        // Its rod is cut short on the door's side, so the cloth's middle is not the window's.
+        { id: "d", kind: "door" as const, x: 2.55, y: 0, width: 0.9, heightMeters: 2, hinge: "left" as const, swing: "in" as const },
+      ];
+      render(<RoomView3D config={{ ...config, hueChannels: [], furniture: [], structures }} label="Room" selectedId="window-w" onPick={() => {}} onMovePiece={moved} onFail={() => {}} />);
+      await act(async () => {
+        await vi.dynamicImportSettled();
+        await vi.advanceTimersByTimeAsync(400);
+      });
+      const canvas = gl.renderers[0]?.domElement as HTMLCanvasElement;
+      const camera = gl.orbits[0]!.object as unknown as Camera;
+      const at = (x: number, y: number) => {
+        camera.updateMatrixWorld();
+        const p = new Vector3(x - 2.75, up, y - 1.75).project(camera);
+        return { clientX: ((p.x + 1) / 2) * 400, clientY: ((1 - p.y) / 2) * 400, button: 0, pointerId: 1, bubbles: true };
+      };
+      const out = curtains ? 0.12 : 0.06;
+      const carry = (from: [number, number], to: [number, number]) => {
+        act(() => {
+          canvas.dispatchEvent(new PointerEvent("pointerdown", at(...from)));
+          canvas.dispatchEvent(new PointerEvent("pointermove", at(...to)));
+          canvas.dispatchEvent(new PointerEvent("pointerup", at(...to)));
+        });
+        const [, x, z] = moved.mock.lastCall!;
+        moved.mockReturnValue(false);
+        return [x + 2.75, z + 1.75];
+      };
+      expect(carry([x0, out], [x0 - 0.3, out])).toEqual([expect.closeTo(1.2, 2), expect.closeTo(0, 0)]);
+      expect(carry([x0, out], [out, 0.7])).toEqual([expect.closeTo(0, 0), expect.closeTo(0.5, 2)]);
+      expect(carry([x0, out], [out, 1.6])).toEqual([expect.closeTo(0, 0), expect.closeTo(1.2, 2)]);
+    });
+
+    it.each([
+      { id: "w", kind: "window" as const, x: 1.5, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 },
+      { id: "w", kind: "door" as const, x: 1.5, y: 0, width: 1, heightMeters: 2, hinge: "left" as const, swing: "in" as const },
+    ])("holds a carried $kind off the next opening, and back at its own place where a wall has no room for it", async (carried) => {
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+      const moved = vi.fn<(id: string, x: number, z: number, turn: number, riders: readonly string[], raised?: object) => boolean>(() => true);
+      const window_ = { id: "w", kind: "window" as const, x: 1.5, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 };
+      const structures = [carried, { ...window_, id: "o", x: 4 }, { ...window_, id: "full", x: 0, y: 1.75, width: 2 }];
+      render(<RoomView3D config={{ ...config, hueChannels: [], furniture: [], structures }} label="Room" selectedId={`${carried.kind}-w`} onPick={() => {}} onMovePiece={moved} onFail={() => {}} />);
+      await act(async () => void (await vi.advanceTimersByTimeAsync(400)));
+      const canvas = gl.renderers[0]?.domElement as HTMLCanvasElement;
+      const camera = gl.orbits[0]!.object as unknown as Camera;
+      const at = (x: number, y: number) => {
+        camera.updateMatrixWorld();
+        const p = new Vector3(x - 2.75, 1.5, y - 1.75).project(camera);
+        return { clientX: ((p.x + 1) / 2) * 400, clientY: ((1 - p.y) / 2) * 400, button: 0, pointerId: 1, bubbles: true };
+      };
+      const carry = (x: number, y: number, shiftKey = false) => {
+        act(() => {
+          canvas.dispatchEvent(new PointerEvent("pointerdown", at(1.5, 0.03)));
+          canvas.dispatchEvent(new PointerEvent("pointermove", { ...at(x, y), shiftKey }));
+          canvas.dispatchEvent(new PointerEvent("pointerup", { ...at(x, y), shiftKey }));
+        });
+        return moved.mock.lastCall!;
+      };
+      // Its height is its card's, so ⇧ slides it as well.
+      for (const shiftKey of [false, true]) {
+        const [id, x, z, , , raised] = carry(3.4, 0.3, shiftKey);
+        expect(id).toBe(`${carried.kind}-w`);
+        expect(x).toBeCloseTo(2.9 - 2.75, 1);
+        expect(z).toBeCloseTo(-1.75, 1);
+        expect(raised).toBeUndefined();
+        moved.mockReturnValue(false);
+      }
+      const [, x, z] = carry(0.1, 1.75);
+      expect(x).toBeCloseTo(1.5 - 2.75, 1);
+      expect(z).toBeCloseTo(-1.75, 1);
     });
   });
 });

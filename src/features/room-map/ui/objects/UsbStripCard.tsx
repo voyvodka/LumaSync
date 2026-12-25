@@ -17,7 +17,7 @@ import { fitInRoom, stripFitOffer } from "../../model/stripFit";
 import { ceilingOf, stepPoint, straightened, stripPlacePatch, stripShapePatch, stripStartHeight, stripStartRange, stripTapeGap, withPointHeight } from "../../model/stripPath";
 import { stickStripToWall } from "../../model/stripWall";
 import { keptLength, stripCoil, unwound, wound } from "../../model/stripWrap";
-import { awayWordOf } from "../../state/useUsbStripStatus";
+import { stripWordOf } from "../../state/useUsbStripStatus";
 import { TYPE_DOT_COLOR } from "../../model/zoneColor";
 import type { CardRender, Field, Main, MenuVerb } from "../dock/card";
 import { deleteVerb, duplicateVerb, lockParts, positionFields } from "../dock/cardFields";
@@ -59,7 +59,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
   const locked = !!strip.locked;
   const now = stripStatus(strip);
   const { status, port, off } = now;
-  const awayWord = awayWordOf(now);
+  const word = stripWordOf(now);
   const online = status === "connected";
   // Behind the screen a strip is drawn as its backlight, at the screen and by no height of its own.
   const { tvAnchor: tv } = config;
@@ -180,7 +180,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
 
   if (shape && tv) {
     const leds = shape.leds.length;
-    const how = status === "unknown" ? null : online ? port && shortPortName(port) : awayWord && t(awayWord);
+    const how = word === null ? null : now.away ? t(word) : port && shortPortName(port);
     const place = t(BEHIND[screenKindOf(config)]);
     return children({
       id,
@@ -189,7 +189,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
       name: density
         ? t("roomMap:inspector.usbLedsLength", { count: leds, metres: formatNumber(leds / density, 2) })
         : t("roomMap:inspector.usbLeds", { count: leds }),
-      status: { text: [place, how].filter(Boolean).join(" · "), short: place, ...(status === "unknown" ? {} : { tone: online ? "live" : "idle" }), title: port ?? undefined },
+      status: { text: [place, how].filter(Boolean).join(" · "), short: place, ...(status === "unknown" ? {} : { tone: now.away ? "idle" : "live" }), title: port ?? undefined },
       roomy: true,
       main,
       quick: [],
@@ -200,12 +200,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
   }
 
   const gap = coil ? (coil.over > 0.01 ? { run: coil.taped, missing: -coil.over } : undefined) : backlight ? undefined : stripTapeGap(config, strip);
-  const connection =
-    status === "unknown"
-      ? null
-      : online
-        ? { text: t("roomMap:inspector.usbConnectedFallback"), tone: "live" as const }
-        : { text: awayWord ? t(awayWord) : "", tone: "idle" as const };
+  const connection = word === null ? null : { text: t(word), tone: now.away ? ("idle" as const) : ("live" as const) };
   // The bar holds how much is missing or over; "More" says the whole of it.
   const metres = gap && formatNumber(Math.abs(gap.missing), 2);
   const fit = gap && t(gap.missing > 0 ? "roomMap:inspector.usbTapeShort" : "roomMap:inspector.usbTapeOver", { metres });
@@ -227,7 +222,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
       ? { text: fit, warn: gap.missing > 0, title: [note, connection?.text, port].filter(Boolean).join(" · ") }
       : connection && {
           ...connection,
-          ...(online && { text: [connection.text, port && shortPortName(port)].filter(Boolean).join(" · "), short: connection.text }),
+          ...(!now.away && { text: [connection.text, port && shortPortName(port)].filter(Boolean).join(" · "), short: connection.text }),
           title: port ?? undefined,
         },
     note,

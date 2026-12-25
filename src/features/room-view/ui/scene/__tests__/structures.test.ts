@@ -1,4 +1,4 @@
-import { Box3, type BufferAttribute, type BufferGeometry } from "three";
+import { Box3, type BufferAttribute, type BufferGeometry, type Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type RoomStructure } from "@/shared/contracts/roomMap";
@@ -9,10 +9,13 @@ import * as accents from "../accents";
 import { floorParts, openRuns, wallFootShade } from "../environment";
 import { PALETTE } from "../palette";
 import type { Part } from "../parts";
-import { decorLights, doorGaps, gappedWallGeometry, openingsTop, planStructures, thresholds } from "../structures";
+import { decorLights, doorGaps, gappedWallGeometry, type Hanging, openingsTop, planStructures, thresholds } from "../structures";
 
 const room = (structures: RoomStructure[]): RoomMapConfig => ({ ...DEFAULT_ROOM_MAP, structures });
 const edges = roomEdges(5, 4, null);
+/** What hangs on the walls, each with its box to be picked by. */
+const hangingsOf = (plan: ReturnType<typeof planStructures>) => [...plan.hangings.values()].flat();
+const partsOf = (plan: ReturnType<typeof planStructures>) => hangingsOf(plan).flatMap(({ parts }) => parts);
 const door: RoomStructure = { id: "d", kind: "door", x: 2.5, y: 0, width: 0.9, heightMeters: 2.05, hinge: "left", swing: "in" };
 const window_: RoomStructure = { id: "w", kind: "window", x: 0, y: 2, width: 1.2, sillMeters: 0.9, heightMeters: 1.2 };
 
@@ -23,7 +26,7 @@ describe("planStructures", () => {
     expect([...plan.gaps.keys()]).toEqual([tvWall]);
     expect(plan.gaps.get(tvWall)![0]!.from).toBeCloseTo(-0.45);
     expect(plan.gaps.get(tvWall)![0]!.to).toBeCloseTo(0.45);
-    expect(plan.wallParts.get(tvWall)?.length).toBeGreaterThan(0);
+    expect(plan.hangings.get(tvWall)![0]!.parts.length).toBeGreaterThan(0);
   });
 
   it("draws a window on its wall's inner face, under the walls' top, and cuts no gap for it", () => {
@@ -31,7 +34,7 @@ describe("planStructures", () => {
     const left = edges.findIndex((e) => e.outwardX < 0);
     expect(plan.gaps.size).toBe(0);
     const box = new Box3();
-    for (const part of plan.wallParts.get(left)!) {
+    for (const part of plan.hangings.get(left)!.flatMap(({ parts }) => parts)) {
       part.geometry.computeBoundingBox();
       box.union(part.geometry.boundingBox!);
     }
@@ -43,7 +46,7 @@ describe("planStructures", () => {
   // Painted a tone a board, the sky read as a blind.
   it("draws a window's sky as one pane whose tones run into each other", () => {
     const plan = planStructures(room([window_]), edges, "warmWhite", 2.25);
-    const panes = [...plan.wallParts.values()].flat().filter((part) => part.finish === "pane");
+    const panes = partsOf(plan).filter((part) => part.finish === "pane");
     expect(panes).toHaveLength(1);
     const { geometry } = panes[0]!;
     const [position, tone] = [geometry.getAttribute("position"), geometry.getAttribute("color")];
@@ -78,6 +81,38 @@ describe("planStructures", () => {
     expect(plan.columns.map((c) => c.id)).toEqual(["c"]);
     expect(plan.beams.map((b) => b.id)).toEqual(["b"]);
     expect(plan.wallParts.size).toBe(0);
+  });
+});
+
+describe("a door in the hand", () => {
+  // As it stands it is half in its gap, which stays behind.
+  it("is a leaf in its casing, shut on the inner face of whichever wall it is on, its handle across from its hinge", () => {
+    for (const at of [{ x: 0, y: 2 }, { x: 5, y: 2 }, { x: 2.5, y: 0 }, { x: 2.5, y: 4 }]) {
+      const handles = (["left", "right"] as const).map((hinge) => {
+        const [{ pick, parts, shut }] = hangingsOf(planStructures(room([{ ...door, ...at, hinge } as RoomStructure]), edges, "warmWhite", 2.2)) as [Hanging];
+        const boxes = shut!().map((part) => new Box3().setFromBufferAttribute(part.geometry.getAttribute("position") as BufferAttribute));
+        const all = boxes.reduce((sum, box) => sum.union(box), new Box3());
+        expect(all.min.x).toBeGreaterThanOrEqual(-2.5 - 1e-6);
+        expect(all.max.x).toBeLessThanOrEqual(2.5 + 1e-6);
+        expect(all.min.z).toBeGreaterThanOrEqual(-2 - 1e-6);
+        expect(all.max.z).toBeLessThanOrEqual(2 + 1e-6);
+        const [wide, deep] = [all.max.x - all.min.x, all.max.z - all.min.z].sort((a, b) => b - a) as [number, number];
+        expect(wide).toBeCloseTo(1);
+        expect(deep).toBeLessThan(0.07);
+        expect(all.max.y).toBeCloseTo(2.1);
+        // The box it is picked by is that leaf.
+        expect(Math.max(...pick.half) * 2).toBeCloseTo(2.05);
+        expect(all.distanceToPoint(pick.centre as Vector3)).toBe(0);
+        // The knob is on the side the open leaf's is, seen from the room.
+        const swung = parts.map((part) => new Box3().setFromBufferAttribute(part.geometry.getAttribute("position") as BufferAttribute)).filter((box) => box.max.y - box.min.y < 0.03 && box.min.y > 0.9 && box.min.y < 1.1);
+        const axis = at.y === 2 ? "z" : "x";
+        const own = boxes.filter((box) => box.max.y - box.min.y < 0.03 && box.min.y > 0.9 && box.min.y < 1.1)[0]!;
+        const side = Math.sign((own.min[axis] + own.max[axis]) / 2 - pick.centre[axis]);
+        expect(Math.sign((swung[0]!.min[axis] + swung[0]!.max[axis]) / 2 - pick.centre[axis])).toBe(side);
+        return side;
+      });
+      expect(handles[0]).toBe(-handles[1]!);
+    }
   });
 });
 
@@ -151,7 +186,7 @@ describe("a window's curtains", () => {
   const boxOf = (geometry: BufferGeometry) => new Box3().setFromBufferAttribute(geometry.getAttribute("position") as BufferAttribute);
   const hung = (over: Partial<Extract<RoomStructure, { kind: "window" }>>, config: Partial<RoomMapConfig> = {}, standing = 2.25) => {
     const item = { ...window_, curtains: "open" as const, ...over } as RoomStructure;
-    const plan = (s: RoomStructure) => [...planStructures({ ...room([s]), ...config }, edges, "warmWhite", standing, accents).wallParts.values()].flat();
+    const plan = (s: RoomStructure) => partsOf(planStructures({ ...room([s]), ...config }, edges, "warmWhite", standing, accents));
     const bare = plan({ ...item, curtains: undefined } as RoomStructure);
     // Closed, they are all there is to see of the window.
     return { bare, parts: plan(item).slice(over.curtains === "closed" ? 0 : bare.length) };
@@ -163,7 +198,7 @@ describe("a window's curtains", () => {
   it("leaves nothing of the window in sight over the rod, under low walls as well", () => {
     for (const curtains of ["open", "closed"] as const) {
       for (const standing of [2.25, 2.21, 2.05]) {
-        const all = [...planStructures(room([{ ...window_, curtains } as RoomStructure]), edges, "warmWhite", standing, accents).wallParts.values()].flat();
+        const all = partsOf(planStructures(room([{ ...window_, curtains } as RoomStructure]), edges, "warmWhite", standing, accents));
         const rod = all.map((part) => (part.finish === "metal" ? boxOf(part.geometry) : null)).find((box) => box && box.max.z - box.min.z > 1)!;
         const hidden = (((rod.min.x + rod.max.x) / 2 + 2.5) * Math.SQRT2) / Math.tan(0.8);
         const own = all.filter((part) => part.finish === undefined || part.finish === "pane").map((part) => boxOf(part.geometry));
@@ -179,7 +214,7 @@ describe("a window's curtains", () => {
 
   it("adds them after the window's own parts", () => {
     const { bare, parts } = hung({});
-    const alone = [...planStructures(room([window_]), edges, "warmWhite", 2.25).wallParts.values()].flat();
+    const alone = partsOf(planStructures(room([window_]), edges, "warmWhite", 2.25));
     expect(bare.map((part) => part.geometry.getAttribute("position").count)).toEqual(alone.map((part) => part.geometry.getAttribute("position").count));
     expect(cloth(parts)).toHaveLength(2);
   });
@@ -207,6 +242,50 @@ describe("a window's curtains", () => {
     expect(all.max.z).toBeCloseTo(-2 + 0.7 + 0.6 + 0.32 + 0.02, 1);
   });
 
+  // Its cloth hung in the doorway with the leaf through it, and two windows' ran through each other.
+  it("stops the rod short of the next opening, and shares what is between two curtained windows", () => {
+    const window2 = { ...window_, id: "o", y: 0.7, width: 1 } as RoomStructure;
+    const next: [string, RoomStructure, number][] = [
+      ["a door", { ...door, id: "o", x: 0, y: 0.85 } as RoomStructure, 1.3 + 0.05],
+      ["a niche", { id: "o", kind: "niche", x: 0, y: 1, width: 0.6, bottomMeters: 1, heightMeters: 0.8, depth: 0.2 }, 1.3 + 0.05],
+      ["a window", { ...window2, y: 0.8 } as RoomStructure, 1.3 + 0.05],
+      ["a curtained window", { ...window2, y: 0.6, curtains: "closed" } as RoomStructure, 1.25],
+    ];
+    for (const curtains of ["open", "closed"] as const) {
+      for (const [what, other, from] of next) {
+        const all = new Box3();
+        const own = hangingsOf(planStructures(room([other, { ...window_, curtains } as RoomStructure]), edges, "warmWhite", 2.25, accents)).find(({ pick }) => pick.id === "window-w")!;
+        for (const part of own.parts) all.union(boxOf(part.geometry));
+        expect(all.min.z + 2, `${curtains} by ${what}`).toBeGreaterThanOrEqual(from - 1e-6);
+        expect(all.min.z + 2, `${curtains} by ${what}`).toBeLessThan(1.4);
+        expect(all.max.z).toBeCloseTo(0.6 + 0.32 + 0.02, 1);
+      }
+    }
+  });
+
+  // Only the glass was pressed, which closed curtains hide: a drag of the cloth turned the room.
+  it("is pressed by all of what hangs there, and by the glass alone with none", () => {
+    for (const at of [{ x: 0, y: 1.2 }, { x: 5, y: 1.2 }, { x: 1.2, y: 0 }, { x: 1.2, y: 4 }]) {
+      for (const curtains of ["open", "closed", undefined] as const) {
+        const [{ pick, parts }] = hangingsOf(planStructures(room([{ ...window_, ...at, curtains } as RoomStructure, { ...door, x: at.y % 4 ? at.x : 2.55, y: at.y % 4 ? 2.55 : at.y } as RoomStructure]), edges, "warmWhite", 2.25, accents)) as [Hanging];
+        const alongX = at.y % 4 === 0;
+        const [c, half] = [pick.centre, pick.half];
+        const middle = alongX ? c.x : c.z;
+        const [stored, own] = [pick.stored ?? c, (alongX ? at.x - 2.5 : at.y - 2)];
+        expect(alongX ? stored.x : stored.z).toBeCloseTo(own, 6);
+        if (!curtains) {
+          expect([middle, half[0], half[1]]).toEqual([expect.closeTo(own), expect.closeTo(0.6), expect.closeTo(0.6)]);
+          continue;
+        }
+        const all = new Box3();
+        for (const part of parts) all.union(boxOf(part.geometry));
+        const [lo, hi] = alongX ? [all.min.x, all.max.x] : [all.min.z, all.max.z];
+        expect([middle - half[0], middle + half[0]]).toEqual([expect.closeTo(lo, 1), expect.closeTo(hi, 1)]);
+        expect([c.y - half[1], c.y + half[1]]).toEqual([expect.closeTo(all.min.y, 1), expect.closeTo(all.max.y, 1)]);
+      }
+    }
+  });
+
   it("leaves the glass clear when open and covers it when closed", () => {
     const [a, b] = cloth(hung({}).parts).sort((p, q) => p.min.z - q.min.z);
     expect(b!.min.z - a!.max.z).toBeGreaterThan(1.1);
@@ -228,7 +307,7 @@ describe("a window's curtains", () => {
 describe("a picture", () => {
   const picture = (over: object = {}): RoomStructure => ({ id: "p", kind: "picture", x: 2.5, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6, ...over }) as RoomStructure;
   const hung = (over: object = {}, standing = 1.95) => {
-    const [[, [one]]] = [...planStructures(room([picture(over)]), edges, "warmWhite", standing, accents).pictures] as [[number, [{ pick: Pickable; parts: Part[] }]]];
+    const [[, [one]]] = [...planStructures(room([picture(over)]), edges, "warmWhite", standing, accents).hangings] as [[number, [{ pick: Pickable; parts: Part[] }]]];
     const box = new Box3();
     for (const part of one.parts) box.union(new Box3().setFromBufferAttribute(part.geometry.getAttribute("position") as BufferAttribute));
     return { ...one, box };
@@ -257,6 +336,6 @@ describe("a picture", () => {
   });
 
   it("is not there to pick while its model has not been read", () => {
-    expect(planStructures(room([picture()]), edges, "warmWhite", 2).pictures.size).toBe(0);
+    expect(planStructures(room([picture()]), edges, "warmWhite", 2).hangings.size).toBe(0);
   });
 });

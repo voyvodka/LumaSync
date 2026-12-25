@@ -29,8 +29,9 @@ const BESIDE_M = 0.3;
 const sameRun = (a: StripRun, b: StripRun) => (["startX", "startY", "endX", "endY"] as const).every((key) => Math.abs(a[key] - b[key]) <= SAME_PLACE_M);
 
 /** The longest stretch of the line at `y` that is in the room, wall to wall. */
-function stretchAt(room: Room, y: number, width: number): { from: number; to: number } {
+function stretchAt(room: Pick<Room, "dimensions" | "footprint">, y: number, width: number): { from: number; to: number } {
   const outline = resolveRoomFootprint(room);
+  if (outline.length === 4) return { from: 0, to: width };
   let best = { from: 0, to: 0 };
   let from: number | null = null;
   const steps = Math.round(width / STEP_M);
@@ -45,6 +46,16 @@ function stretchAt(room: Room, y: number, width: number): { from: number; to: nu
     }
   }
   return best;
+}
+
+/** A run along the TV wall, `y` off it or in the first line further in with room for one: a metre off the walls at
+ *  its ends, or a third of the way in where there is no room for that. */
+export function openRun(room: Pick<Room, "dimensions" | "footprint">, y: number): StripRun {
+  const { widthMeters, depthMeters } = room.dimensions;
+  const lines = [y, depthMeters / 2, depthMeters - FROM_WALL_M].filter((at) => at > 0 && at < depthMeters).map((at) => ({ at, ...stretchAt(room, at, widthMeters) }));
+  const line = lines.find((l) => l.to - l.from >= 2) ?? lines.sort((a, b) => b.to - b.from - (a.to - a.from))[0]!;
+  const inset = Math.min(FROM_WALL_M, (line.to - line.from) / 3);
+  return { startX: line.from + inset, startY: line.at, endX: line.to - inset, endY: line.at };
 }
 
 /**
@@ -70,14 +81,11 @@ export function newStripPlace(room: Room): StripRun {
   let y = FROM_WALL_M;
   while (!free(y) && y + BESIDE_M < depth) y += BESIDE_M;
   if (!free(y)) y = FROM_WALL_M;
-  if (resolveRoomFootprint({ dimensions: { widthMeters: width, depthMeters: depth, heightMeters: 0 }, footprint: room.footprint }).length === 4) {
+  const walls = { dimensions: { widthMeters: width, depthMeters: depth, heightMeters: 0 }, footprint: room.footprint };
+  if (resolveRoomFootprint(walls).length === 4) {
     return inBox({ startX: FROM_WALL_M, startY: y, endX: Math.max(2, width - FROM_WALL_M), endY: y });
   }
-  const lines = [y, depth / 2, depth - FROM_WALL_M].filter((at) => at > 0 && at < depth).map((at) => ({ at, ...stretchAt(room, at, width) }));
-  const line = lines.find((l) => l.to - l.from >= 2) ?? lines.sort((a, b) => b.to - b.from - (a.to - a.from))[0];
-  if (!line) return inBox({ startX: 0, startY: y, endX: 1, endY: y });
-  const inset = Math.min(FROM_WALL_M, (line.to - line.from) / 3);
-  return { startX: line.from + inset, startY: line.at, endX: line.to - inset, endY: line.at };
+  return openRun(walls, y);
 }
 
 /** Where `count` connects in a row lay their strips in a room without a screen. */

@@ -48,6 +48,7 @@ export const lightNow = (status: LightNow["status"], port: string | null): Light
   id: port === null ? null : "own",
   lit: false,
   word: status === "disconnected" ? "lights:state.notConnected" : null,
+  away: status === "disconnected" || status === "unlinked",
   off: false,
 });
 

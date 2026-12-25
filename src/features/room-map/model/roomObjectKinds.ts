@@ -7,13 +7,13 @@ import { moveHueChannelToWorld, nudgeHueChannel, resolveHueChannelWorld } from "
 import { seatMovedLight } from "./lightSeat";
 import { findScopedHueChannel, updateScopedHueChannel } from "./hueChannelScope";
 import { lightStopped, pieceStopped, pointStopped, stripStopped } from "./innerStop";
-import { furnitureObjectId, pictureObjectId, usbStripObjectId, type RoomObjectKind, type RoomObjectRef } from "./objectId";
+import { furnitureObjectId, usbStripObjectId, type RoomObjectKind, type RoomObjectRef } from "./objectId";
 import { keepStripInside, roomBoxOf, slidInside } from "./pieceGeometry";
 import type { InspectorTarget } from "./resolveInspectorTarget";
 import { editStructure } from "./storedStructures";
 import { polesMeet, stepStrip, woundAt } from "./stripWrap";
-import { findWallItem, movePicture, updateWallItem } from "./wallItems";
-import { freeWallSpot } from "./wallSpace";
+import { findWallItem, moveWallItem, nudgeWallItem, updateWallItem, type WallItem, wallItemObjectId } from "./wallItems";
+import { copySpot } from "./wallSpace";
 
 type Patch = Partial<RoomMapConfig>;
 
@@ -77,6 +77,45 @@ export const worldStep = ({ x, y, coarse }: NudgeDirection) => {
 /** Hue channels live in [-1, 1] with y towards the front, so screen-up is +y. */
 const HUE_NUDGE_STEP = 0.05;
 
+/** What is on a wall: one row for all of it, since it moves, is copied and goes alike. */
+type OnWall = WallItem["kind"];
+const wallItem = (config: RoomMapConfig, ref: RoomObjectRef<OnWall>) => findWallItem(config, ref.structureId, ref.kind);
+const ON_A_WALL = {
+  exists: (config, ref) => wallItem(config, ref) !== null,
+  isLocked: (config, ref) => !!wallItem(config, ref)?.locked,
+  toggleLock: (config, ref) => {
+    const item = wallItem(config, ref);
+    return item && updateWallItem(config, item, { locked: !item.locked });
+  },
+  remove: (config, ref) => editStructure(config, ref.structureId, ref.kind, () => null) ?? {},
+  // On the free stretch of wall nearest it; a step down and right of it is off its wall.
+  duplicate: (config, ref) => {
+    const item = wallItem(config, ref);
+    const spot = item && copySpot(config, item);
+    if (!spot) return null;
+    const copy = { ...item, ...spot, id: crypto.randomUUID() };
+    return { patch: { structures: [...(config.structures ?? []), copy] }, objectId: wallItemObjectId(copy) };
+  },
+  moveTo: (config, ref, x, y) => {
+    const item = wallItem(config, ref);
+    return item && moveWallItem(config, item, x, y);
+  },
+  nudge: (cfg, ref, direction) => {
+    const item = wallItem(cfg, ref);
+    const { dx, dy } = worldStep(direction);
+    return (item && nudgeWallItem(cfg, item, dx, dy)) ?? {};
+  },
+  rotateBy: null,
+  rename: (config, ref, label) => {
+    const item = wallItem(config, ref);
+    return (item && updateWallItem(config, item, { label })) ?? {};
+  },
+  inspect: (config, ref) => {
+    const item = wallItem(config, ref);
+    return item && ({ kind: item.kind, item } as InspectorTarget);
+  },
+} satisfies RoomObjectAdapter<OnWall>;
+
 /**
  * Every room-map object kind, one row each. A new kind fails to compile here
  * until each of the editor's operations has an answer for it.
@@ -113,7 +152,7 @@ export const ROOM_OBJECT_KINDS = {
       if (!src) return null;
       const id = crypto.randomUUID();
       const dup = besideOriginal(
-        (step) => slidInside({ ...src, id, x: src.x + step, y: src.y + step }, roomBoxOf(config)),
+        (step) => pieceStopped(src, slidInside({ ...src, id, x: src.x + step, y: src.y + step }, roomBoxOf(config)), config),
         offset,
         (copy) => config.furniture.some((f) => near(f.x, copy.x) && near(f.y, copy.y)),
       );
@@ -161,7 +200,10 @@ export const ROOM_OBJECT_KINDS = {
       const stripId = crypto.randomUUID();
       const light = backlightOf(config)?.strip;
       const dup = besideOriginal(
-        (step) => keepStripInside({ ...translateStrip(drawn, step, step), stripId }, roomBoxOf(config)),
+        (step) => {
+          const copy = keepStripInside({ ...translateStrip(drawn, step, step), stripId }, roomBoxOf(config));
+          return resolveStripWrap(copy) ? woundAt(config, copy, { x: copy.startX, y: copy.startY }) : stripStopped({ ...drawn, stripId }, copy, config);
+        },
         offset,
         // Beside its original behind the screen, it left the screen with two strips and neither its light.
         (copy) =>
@@ -259,57 +301,9 @@ export const ROOM_OBJECT_KINDS = {
       return light ? { kind: "decor", light } : null;
     },
   },
-  // Picked for its curtains alone: a room's windows come with its template, and nothing moves one.
-  window: {
-    exists: (config, ref) => findWallItem(config, ref.structureId, "window") !== null,
-    isLocked: () => false,
-    toggleLock: () => null,
-    remove: null,
-    duplicate: null,
-    moveTo: () => null,
-    nudge: null,
-    rotateBy: null,
-    rename: null,
-    inspect: (config, ref) => {
-      const item = findWallItem(config, ref.structureId, "window");
-      return item ? { kind: "window", item } : null;
-    },
-  },
-  picture: {
-    exists: (config, ref) => findWallItem(config, ref.structureId, "picture") !== null,
-    isLocked: (config, ref) => !!findWallItem(config, ref.structureId, "picture")?.locked,
-    toggleLock: (config, ref) => {
-      const item = findWallItem(config, ref.structureId, "picture");
-      return item && updateWallItem(config, item, { locked: !item.locked });
-    },
-    remove: (config, ref) => editStructure(config, ref.structureId, "picture", () => null) ?? {},
-    // On the free stretch of wall nearest it; a step down and right of it is off its wall.
-    duplicate: (config, ref) => {
-      const item = findWallItem(config, ref.structureId, "picture");
-      if (!item) return null;
-      const id = crypto.randomUUID();
-      const spot = freeWallSpot(config, item, item) ?? { x: item.x, y: item.y };
-      return { patch: { structures: [...(config.structures ?? []), { ...item, ...spot, id }] }, objectId: pictureObjectId(id) };
-    },
-    moveTo: (config, ref, x, y) => {
-      const item = findWallItem(config, ref.structureId, "picture");
-      return item && movePicture(config, item, x, y);
-    },
-    nudge: (cfg, ref, direction) => {
-      const item = findWallItem(cfg, ref.structureId, "picture");
-      const { dx, dy } = worldStep(direction);
-      return (item && movePicture(cfg, item, item.x + dx, item.y + dy)) ?? {};
-    },
-    rotateBy: null,
-    rename: (config, ref, label) => {
-      const item = findWallItem(config, ref.structureId, "picture");
-      return (item && updateWallItem(config, item, { label })) ?? {};
-    },
-    inspect: (config, ref) => {
-      const item = findWallItem(config, ref.structureId, "picture");
-      return item ? { kind: "picture", item } : null;
-    },
-  },
+  window: ON_A_WALL,
+  picture: ON_A_WALL,
+  door: ON_A_WALL,
   image: {
     exists: (config, ref) => config.imageLayers.some((l) => l.id === ref.layerId),
     isLocked: (config, ref) => !!config.imageLayers.find((l) => l.id === ref.layerId)?.locked,

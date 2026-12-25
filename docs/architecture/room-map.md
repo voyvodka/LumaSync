@@ -375,7 +375,7 @@ sees which wall moves, and the room stays where it is.
   its share already; only beside an inner wall is its share another. A zone goes with the lights in
   it that follow a piece, or with the piece its middle is over, and takes its other lights along.
 - *What is built in goes by its own wall* (`sizedStructures`): a window, door, niche or picture by its share along
-  it, two that were clear of each other pushed clear again where the wall has room for both; a column by its
+  it, those that were clear of each other laid clear again (`wallRow.ts`, below); a column by its
   share; a beam's ends each to their own wall, so one from wall to wall still is.
 - *A lock is against a hand,* so a locked piece moves like the rest: left behind, a wardrobe would end outside.
 - *The reader of what a piece covers is one function* (`coveredBoxes` in `roomGroups.ts`), a list of boxes, so a
@@ -399,7 +399,7 @@ are `apply` (a user edit: one undo entry, one save), `readLights` (what the brid
 may carry a gesture key: consecutive applies under the same key within `GESTURE_COALESCE_MS`, or
 flagged as a key auto-repeat or a drag still held, fold into one undo step, and their save waits until the gesture goes
 quiet (leaving the room map flushes it; a face switch need not, as the map outlives the face). Arrow nudges, the Hue zone size slider and colour picker, the channel
-height slider, the image opacity slider and wheel, and the dock's number fields use it.
+height slider, the image opacity slider, and the dock's number fields use it.
 A size or a place dragged across is worked out from what the drag began on, never from the last step, which the
 walls or the ceiling had already cut or moved: a room taken in and let out again kept its cut sofa. That start
 is the map as the gesture found it, which `apply` hands to a function patch, or in a card the piece itself
@@ -690,7 +690,7 @@ own:
 - *Several are picked the same way everywhere*: ⇧ and a click adds one or takes it away, in the
   room and in the objects list, where ⇧ and Enter do it by keyboard and the list stays open for the next; a plain
   press on one of them keeps the group, one on anything else lets it go, and from above carries that one alone. Looked down on, a drag of the floor is a
-  box that picks what it takes in; from its corner that drag turns the room. A window and a floor plan go nowhere and are picked alone. The arrows
+  box that picks what it takes in; from its corner that drag turns the room. A window and a door, built into their walls, and a floor plan are picked alone. The arrows
   move all of them (`nudgeGroup`), R turns them and ⌘D copies them (`useGroupKeys`), a held arrow or R one step to undo. One that
   an undo or the bridge takes away leaves the group with it, and one left alone is no group.
 - *Several selected are one card*: how many, which, one bin, and the turn and copy icons a single piece has, in the same
@@ -730,10 +730,18 @@ nothing.
   wall it is shown where it lands. The scene's own mark stays off it, since the two
   doubled every line. Its distances (`model/pieceGaps.ts`) are to the wall or the piece it faces on each side,
   past rugs and what it lies over; typing one moves the piece across that way alone.
+  Words keep clear of the view's foot, where the key hint and the dock lie over the room (`ROOM_MAP_FOOT_PX`, given down as
+  `WordsFloorContext`): with no room under the piece its name goes over it, past the knob, and the distance under it into it, and
+  the height of a strip on the front wall stands in the room. The room itself is fitted as before: smaller, it would lose a
+  seventh of its size to a line that is there while something is picked.
 - *The few marks that take the pointer give the room the rest of what is the room's.* The handles, the knob, the distances and
   the notch's marks lie beside the canvas, not in it, so `AboveOverlay` hands it the wheel, opens the piece's own menu, lets
   a drag through while Space is held, and counts as the room for a library card let go. None of them is a button:
   one keeps the focus after a press, and R and the arrows were dead until the room was clicked.
+  A handle and a distance are taken from further than they are drawn, so off the drawn mark a press is what lies there
+  (`passPress`): a lamp, a strip or a piece beside the picked one or on it, but not what that stands on, nor a rug, which lie
+  under all its handles (`pressIsFor`). A press on a handle that never moved goes on to the room as a click, with Shift too; on the
+  drawn mark only where something else lies under it, since the floor's would let go of the piece.
 - *The grid is the room's own switch.* A carried side lands on a line within the reach a guide has, the lines
   counted from the room's middle, as they are drawn.
 - *A zone is drawn over the furniture there*, without its two heights, which fell on one spot: its base is on the stick.
@@ -764,7 +772,7 @@ high contrast colours, for whom it is a third segment beside 3D and Top, since a
 colours cannot reach. The lines, the numbers and the selection are drawn in them, and each light is a Tab stop
 under its name, which no light in a 3D canvas can be.
 
-- *Pieces and lights move here, and nothing else ever does* (`movesFlat`). That is the rule that keeps it from growing into a second
+- *Pieces, lights, windows and doors move here, and nothing else ever does* (`movesFlat`). That is the rule that keeps it from growing into a second
   plan. It has no size handles or turn knob, no walls to pull, no notch, no strip points, no zone to draw or carry
   and no floor plan image; each has the cards, the room's panel or the keys, and the 3D room. What the panel, the camera button
   and a strip's card say of dragging is said for this picture where it is all there is. A strip's points are drawn only once the
@@ -774,7 +782,8 @@ under its name, which no light in a 3D canvas can be.
 - *It is made of what is there.* The pieces are the library's drawings, everything over them is the marks from above
   (`AboveLayer`, given a frame by it and not by the 3D view), a press is asked of the same `aimAt`, a drop goes
   through `landCarried`, a library card through the same `useLibraryDrop`, and what is held is drawn where that landing would put it
-  (`landsBy`), so letting go never jumps.
+  (`landsBy`), so letting go never jumps. With a piece in the hand the other keys wait, but for Esc: nothing here is turned in the
+  hand, and a key that turned or stepped it wrote a change of its own under the drag.
 - *Its wheel is a listener of its own, not React's,* which is passive: the window zoomed under a pinch.
 
 **In 3D a light and the screen are raised by a stick beside them** (`HeightStick`), from the floor
@@ -835,8 +844,10 @@ bridge refuses, is said after the press, whole: beside the name in View, over th
 Identify sends an empty key, which the command resolves from the keychain, so the room never holds a
 credential; a strip, or the screen through its backlight strip, blinks as the saved light on its port, by its
 id. How each strip stands is that light's word (`useUsbStripStatus`), the one Lights has for it; of two saved
-on one port it is the first. A strip that is not there to be lit says that word in Edit too (`awayWordOf`): after its height from above
-and in the flat picture, picked or not, under the pointer in 3D, and on its card; the screen under the pointer says it for the strip it lights by. Until the live feed reaches the view, the
+on one port it is the first. A strip's card has that word for every state, and one that cannot be lit, switched off or for want of a port, an answer or its LEDs' setup, says it in Edit too (`awayWordOf`): after its height from above
+and in the flat picture, picked or not, under the pointer in 3D, and on its card; the screen under the pointer says it for the strip it lights by. The room of either face draws such a strip dark whatever runs, but for one
+linked to no port, which glows with the mode: a room can be planned before its strips are there;
+and the wall behind a screen without its strip's light (`unlitStrips`); while the lights are not read yet nothing is. Until the live feed reaches the view, the
 lamps' colours are placeholders.
 
 **A room that is not a rectangle is an outline over its dimensions, never a replacement for them.**
@@ -924,7 +935,11 @@ the one reader of what stands on a piece): asked of the pressed piece alone, a d
 monitor in the air. A held key reads it once, as it was pressed, or a desk held over a speaker on the floor would take
 that along. The arrows on one desk alone take it along by the same reading, and so do a place typed for the desk, on its card or as a distance from above (`placedAt`), and a turn of it alone, by R, the menu, its
 knob or its angle (`turnedBy`, `furnitureEdited`). One rule moves what rides, in the hand as well (`takenAlong`): the speakers and the computer go
-round the desk's middle, and the monitor, which faces the room whatever its desk does, keeps its place beside it. Held arrows slide each
+round the desk's middle, and the monitor, which faces the room whatever its desk does, keeps its place beside it as long as its foot is on
+the top, else the nearest place there (`monitorAside`, for the landing and the room on the way alike): one left of the middle of a long desk
+ended beside it. A strip laid along a desk, round it or by one edge, goes and turns with it too (`deskLaidAlong`): within 5 cm of the edge
+all its length and no higher than the top. One that has another place to keep stays there: the screen's light, one round a pole, one along
+a wall of the room, one along two desks, a locked one. From above the marks go with them, and the screen's own strip as the screen does, unturned. Held arrows slide each
 piece in place (`pieceNudges`, `ui/slidPieces.ts`)
 and the room is built once they rest, or a strip among them comes onto a column or off it: built at each step, a held key stood still until it was let go. A lamp's light is
 built into the room, so on both ways its mark goes ahead and the lamp follows as the room is built. A ⇧-click brings
@@ -1095,7 +1110,7 @@ cabinet carried out past its own corner is clamped to where it stood, no new roo
 outside the walls. The view finds that out from the render that follows the landing (`landed` in
 `RoomView3D`), not from the caller, so a zone let go takes the same path. A wheel turn before the first move lifts the piece too. A desk
 carries the monitor standing on it: the screen rides along without turning and lands by as far as
-the desk did (`landCarriedWith`), in one undo step. Left behind, the screen hung in the air and then
+the desk did, or as far aside as keeps it on the top (`landCarriedWith`), in one undo step. Left behind, the screen hung in the air and then
 stood on nothing. A lamp on a piece does not ride. A Hue lamp is not lifted at all, because its
 light and glow are built into the scene, so it moves as the amber frame alone.
 
@@ -1611,7 +1626,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   stands in front of, else the nearest by its ends, moved in so its width fits), so a reshaped room
   keeps it on a wall. A resize puts it back on the wall it was on: shifted with the room alone, an
   item on a wall pulled 3 m out was nearer the TV wall and jumped to it. A template lays out its own structures and a blank room has none, and a room with one
-  is no longer empty. Of these a window can be picked, for its curtains; nothing adds or moves one yet. In 3D, after
+  is no longer empty. In 3D, after
   the reference: a door is a real gap in its wall, with a lintel to the wall's top, a casing and a
   wooden leaf 30° open — at 12° and in slate it read as a shut door, the same dark as a pane — and
   the skirting and the foot shade stop at its jambs, a sill across it staying when the wall is cut;
@@ -1715,8 +1730,11 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   said Outside. From the corner, from above and in the flat picture alike it is shown at the wall on the way (`carriedTo`,
   `landsBy`), which is where it lands. A place typed for it,
   R and a typed size or angle are held there too (`pieceStopped` in `furnitureEdited` and `tvEdited`): each is taken where the
-  room has floor for it, past a corner as well, and else at the wall. What a step takes along is everything but the locked,
-  a window and a floor plan. Two keep a
+  room has floor for it, past a corner as well, and else at the wall. A copy of one is held by the same rule from where its original is,
+  and a strip's own point too, by the pointer, an arrow or a number (`stripPointStopped`): no further than the runs beside
+  it go clear of the walls, since free floor round a corner is no place its tape reaches. An added strip runs along the first
+  line with room for one (`openRun`), and an added TV is brought onto the floor beside the cut. What a step takes along is everything but the locked
+  and a floor plan; a window and a door are never in one. Two keep a
   rule of their own that holds nobody else up: a light in a zone stops at the zone's edge while the rest go on, and a
   picture goes along its own wall alone, a step away from the wall leaving it there. The strip behind the screen goes
   where the screen goes, and is left alone when it is picked without it. A house lamp and a picture used to stay
@@ -1741,19 +1759,54 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   or no free floor, the line over the dock says so, since a key that did nothing read as broken. Held, the key
   copies a group once, also where one piece alone of it has a copy, which is no group any more. A copy of one piece
   still lies 20 cm off its original, over it.
-- **A window is picked for its curtains alone** (`window-<id>`, `curtains` and `curtainTone` on the stored
-  window, `model/wallItems.ts`). Its row in `ROOM_OBJECT_KINDS` answers no to moving, naming and deleting,
-  and its card holds the curtains and, once they hang, their colour. In 3D it is a box on its wall, out
-  of reach while the wall is cut (`Pickable.hidden`), and a drag on it turns the room; View reads a press
-  on one as a press on nothing. From above the wall under the glass keeps its drag:
-  what takes a window's press lies on the room's side of the wall, and under
-  the furniture. The room hangs the cloth
-  (`room-view/model/curtains.ts`) on a rod 32 cm past the
-  glass, less where the wall ends, 8.5 cm off the wall. From the corner the room opens at, a rod covers the wall
+- **A window and a door are added, moved, copied and taken away as a picture is** (`window-<id>`, `door-<id>`,
+  `model/openings.ts`, `model/wallItems.ts`).
+  Until then a room had those its template gave it. The library sets a window of 1.20 × 1.30 m, 0.90 m up, in the middle of the
+  left wall, and a door of 0.85 × 2.05 m in the middle of the back one, across from the screen, or on the next wall round that has a stretch
+  clear of what reaches its height; a door's is as clear as it is wide before it, to be opened and walked through. Where furniture stands at them
+  all it goes in the longest stretch there is, narrower where it must, since it comes picked and can be moved. It goes along its wall and
+  round the corners by the pointer, in 3D, from above and in the flat picture, and by the arrows: at the end of a wall
+  (`AT_END`) the arrow that points along the next wall takes it there. ⇧ raises none: how high a window is set is a number, and
+  a door stands on the floor. Which way a door opens is one choice of four, by the side its hinge is on as seen from the room, so it
+  holds on whichever wall the door is put.
+  - *Two openings never share a stretch of wall*, whatever their heights, nor one with a niche: 10 cm are left between, for
+    a door's casing and the board under a window (`openingOn`). Under the pointer it stops at its neighbour, and past the
+    middle of that goes to its other side; where the wall under the pointer has no stretch as wide, it is shown back at its own place and
+    lands there. A width typed stops there too (`widenedOpening`). One an older room has over another stays as it is until it is moved. A
+    picture may still hang over anything.
+  - *A wall that changes keeps them apart* (`laidOnWalls` in `wallRow.ts`), pulled, typed or given another outline: each stays
+    where it was, and makes way for the next only as far as it must, by what lay between the two and 10 cm at the most. On a wall too
+    short for them all the widest is made narrower first, and stored so: held at its width, a window's glass hung in the open
+    doorway. One alone on a wall keeps the width it is stored with and is drawn as wide as the wall. A picture makes
+    way where there is room, and takes none from a door.
+  - *The wall under the pointer is the one it goes to* (`wallSpot`, `gripOn`), whatever its middle is nearest, and the
+    spot it was gripped at stays under the hand, as seen from the room. By its middle, a wide window taken by the
+    end near a corner stayed on its old wall with the pointer on the next. In 3D the pointer is read at the
+    height of the grip.
+  - *It is picked and carried alone.* It is built into its wall, so a sofa moved with it would take it nowhere, and
+    a group stepped along a wall would push it into the next one.
+  - *Its place in the wall is its own from above*: a press there takes it, past a strip or a picture on the wall's face, which keep
+    the room's side of that, and the wall is pulled beside it or by its outer edge. Kept for the wall, a drag of the line a window is drawn as made the room larger. What takes its press into the
+    room lies under the furniture, and a door's swing takes none: it lies over what stands there. Further out than the
+    board under a window (`BOARD_M`) that is a click alone: a drag from there is one of bare floor until the
+    window or door is picked (`draggedFrom`), or a box begun along the wall carried the window off.
+  - *In 3D* each has spans of its own in the merged meshes, a window's curtains among them, so it is lifted alone and a room draws
+    as many meshes as before. The cloth goes along as it was cut and is cut to its new place as it lands. On a cut wall it
+    is not there to press, where a door still leaves its gap and its sill; one carried onto such a wall is seen in the hand, and as
+    its mark once it lies there. A door is pressed by its leaf as if it were shut, not by the open one, and a window
+    with curtains by all that hangs there, rod to hem, and framed so: closed, the cloth is all there is to see of it. View reads
+    a press on either as a press on nothing.
+  - *A door in the hand is shut, on the face of the walls* (`liftDoor` in `roomScene.ts`). As it stands it is half in its gap. That
+    one wall is built whole meanwhile, a few boxes, and the leaf in its casing goes along; the sill and the break in the skirting stay where they
+    were until it lands and the room is built with the new gap.
+- **The room hangs a window's curtains** (`curtains` and `curtainTone` on the stored window,
+  `room-view/model/curtains.ts`) on a rod 32 cm past the
+  glass, less where the wall ends or the next opening's casing or board begins, and halfway to a neighbour with curtains of its own
+  (`curtainsAt`), 8.5 cm off the wall. From the corner the room opens at, a rod covers the wall
   some 12 cm under its own height, so the window's head is drawn no higher than that, under low walls
   too: over the rod it read as a loose white bar. Its sill is drawn shallower to clear the cloth, and
   behind closed curtains the window is not drawn at all. The cloth stops 8 cm over the
-  floor, or over a piece standing before the window. Its parts join the window's in the wall's own list, so they go with a cut wall. They
+  floor, or over a piece standing before the window. They
   cast no shadow, since a two metre band along a wall laid a bar on the floor, and the folds are shaded
   point by point instead.
 - **The running mode sets the room's mood.** `roomMood` (`room-view/model/roomMood.ts`) reads what

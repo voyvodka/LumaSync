@@ -177,7 +177,14 @@ describe("UsbStripCard", () => {
     expect(screen.queryByText(/usbConnectedFallback|usbConnectionDisconnected|usbNoPort/)).toBeNull();
     unmount();
     show({ portName: "COM3" }, { status: "connected", port: "COM3" });
-    expect(screen.getByText("roomMap:inspector.usbConnectedFallback · COM3")).toBeInTheDocument();
+    expect(screen.getByText("lights:state.lit · COM3")).toBeInTheDocument();
+  });
+
+  it("says of one whose LEDs are not set up what Lights says of it", () => {
+    const one = { ...strip, portName: "COM3" };
+    renderCard({ kind: "usb", strip: one }, { config: { ...ROOM, usbStrips: [one] }, stripStatus: () => ({ ...lightNow("connected", "COM3"), away: true, word: "lights:state.noLeds" }) });
+    expect(screen.getByText("lights:state.noLeds")).toBeInTheDocument();
+    expect(screen.queryByText(/usbConnectedFallback/)).toBeNull();
   });
 
   it("duplicates, deletes and closes from its row", () => {

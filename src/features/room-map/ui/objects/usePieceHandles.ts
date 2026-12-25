@@ -43,7 +43,6 @@ export function usePieceHandles(
   return {
     box,
     held,
-    setHeld,
     sizing: {
       onResizeStart: () => {
         start.current = box;
