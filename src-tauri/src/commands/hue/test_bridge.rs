@@ -21,6 +21,8 @@ use serde_json::{json, Value};
 
 use super::bridge_identity::tests::{self_signed, TestCert};
 
+pub(crate) mod areas;
+
 /// The bridge id every `TestBridge` presents.
 pub(crate) const TEST_BRIDGE_ID: &str = "001788fffe7e57b1";
 

@@ -18,13 +18,13 @@ pub use pairing::{
     migrate_hue_credentials, pair_hue_bridge, validate_hue_credentials,
     HueValidateCredentialsResponse,
 };
+pub(crate) use readiness::{
+    areas_in, check_hue_stream_readiness_with_freshness, ActiveStreamerView, AreaListError,
+    ACTIVE_STREAMER_REASON,
+};
 pub use readiness::{
     check_hue_stream_readiness, list_hue_entertainment_areas, HueEntertainmentArea,
     HueStreamReadiness, HueStreamReadinessResponse,
-};
-pub(crate) use readiness::{
-    check_hue_stream_readiness_with_freshness, ActiveStreamerView, AreaListError,
-    ACTIVE_STREAMER_REASON,
 };
 
 // For tests elsewhere in `hue/`: the modules above are private.

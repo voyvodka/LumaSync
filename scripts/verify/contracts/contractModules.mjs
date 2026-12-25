@@ -14,6 +14,7 @@ console.log("\n[ Contract files — runtime import reachability ]");
  *  and the shared fixture hold them to Rust until then. A line fails as soon as the app imports the file. */
 const AHEAD_OF_ITS_WINDOW = {
   "lights.ts": "the list of lights: the status chip, Devices and Lights read it next",
+  "hueAreas.ts": "Hue's areas: the Hue Bridge page makes and edits them next",
 };
 for (const file of contractModuleFiles) {
   const name = file.split("/").pop();

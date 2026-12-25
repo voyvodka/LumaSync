@@ -77,3 +77,6 @@ telemetry.ts LINK_CONSTRAINED_FPS_THRESHOLD
 # announced by Rust, and the first page that reads it takes these lines out.
 lights.ts LIGHTS_COMMANDS
 lights.ts LIGHTS_EVENTS
+
+# The same for Hue's areas: the Hue Bridge page calls these next, and takes the line out.
+hueAreas.ts HUE_AREA_COMMANDS

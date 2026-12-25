@@ -176,7 +176,11 @@ export const HUE_AREA_PART = {
 
 export type HueAreaPart = (typeof HUE_AREA_PART)[keyof typeof HUE_AREA_PART];
 
-export const HUE_AREA_UNDO_OF = { CREATE: "create", EDIT: "edit", DELETE: "delete" } as const;
+export const HUE_AREA_UNDO_OF = {
+  CREATE: "create",
+  EDIT: "edit",
+  DELETE: "delete",
+} as const;
 
 export type HueAreaUndoOf = (typeof HUE_AREA_UNDO_OF)[keyof typeof HUE_AREA_UNDO_OF];
 

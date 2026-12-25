@@ -75,6 +75,12 @@ const APP_COMMANDS: &[&str] = &[
     "blink_light",
     "retry_light",
     "forget_light",
+    "read_hue_area",
+    "create_hue_area",
+    "save_hue_area",
+    "delete_hue_area",
+    "undo_hue_area_change",
+    "allow_hue_area_change",
 ];
 
 /// `tauri build` writes the third-party notices before it compiles, and git does not keep them.

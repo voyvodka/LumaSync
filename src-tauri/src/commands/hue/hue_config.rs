@@ -208,6 +208,43 @@ pub fn to_channel_placements(
     (!placements.is_empty()).then_some(placements)
 }
 
+/// Where the user has the light of an entertainment service: a point for each of
+/// its segments, in their order, from the first of `area_ids` that places it. A
+/// height nobody measured is `None`.
+pub(crate) fn placed_points(
+    room: &RoomPlacementView,
+    service_id: &str,
+    area_ids: &[&str],
+) -> Vec<(f64, f64, Option<f64>)> {
+    let segment_of = |record: &PlacementRecord| {
+        let lamps = record.light_key.as_deref()?.split('+');
+        let ours = lamps
+            .filter_map(|lamp| lamp.rsplit_once(':'))
+            .find(|(service, _)| *service == service_id)?;
+        ours.1.parse::<u32>().ok()
+    };
+    let in_area = |area_id: &str| {
+        let mut places: Vec<_> = room
+            .hue_channels
+            .iter()
+            .filter(|record| record.entertainment_area_id.as_deref() == Some(area_id))
+            .filter_map(|record| {
+                let segment = segment_of(record)?;
+                let world @ (x, y) = resolve_world(record, &room.zones);
+                let z = non_empty(record.z_origin.as_deref())
+                    .and_then(|_| resolve_world_z(record, &room.zones));
+                (!outside_room(world)).then_some((segment, (x, y, z)))
+            })
+            .collect();
+        places.sort_by_key(|(segment, _)| *segment);
+        places
+    };
+    let found = area_ids.iter().map(|id| in_area(id));
+    let first = found.into_iter().find(|places| !places.is_empty());
+    let points = first.unwrap_or_default();
+    points.into_iter().map(|(_, point)| point).collect()
+}
+
 /// The ambilight worker's room input: present only while a TV anchor exists, which is the gate
 /// that keeps a screen we made up off the wire.
 pub fn to_room_geometry(

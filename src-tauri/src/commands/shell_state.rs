@@ -284,6 +284,12 @@ impl PersistedShellState {
             .and_then(|id| read_value(id, "lastHueBridge.id"))
     }
 
+    /// The entertainment areas this computer may change: made here, or allowed by
+    /// the user. `commands::hue::areas` alone writes them.
+    pub fn hue_changeable_areas(&self) -> Vec<String> {
+        self.read("hueChangeableAreas").unwrap_or_default()
+    }
+
     /// The WLED device a launch binds again, whether or not its strip is the
     /// primary one.
     pub fn saved_wled_sink(&self) -> Option<SavedWledSink> {
