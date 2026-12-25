@@ -22,8 +22,10 @@
 
   /* Held while a prompt owns the window: still there, plainly not for now. */
   .tabs,
+  .extra,
   .toggle { transition: opacity var(--lm-dur-base) var(--lm-ease-out); }
   .tabs[data-locked],
+  .extra[data-locked],
   .toggle[data-locked] { opacity: 0.35; }
 
   .tabs {
@@ -100,7 +102,7 @@
   .ctrl.danger:hover { background: var(--lm-red); color: var(--lm-on-red); }
   .ctrl:focus-visible { outline: none; box-shadow: var(--lm-focus-ring-inset); }
 
-  :global(:root[data-reduced-motion]) :is(.tabs, .toggle, .tab, .indicator, .ctrl) { transition: none; }
+  :global(:root[data-reduced-motion]) :is(.tabs, .extra, .toggle, .tab, .indicator, .ctrl) { transition: none; }
 
   @media (forced-colors: active) {
     .bar { border-bottom-color: CanvasText; color: CanvasText; }

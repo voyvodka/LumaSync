@@ -63,6 +63,7 @@ fn user(mode: Option<LightingModeConfig>, targets: Option<&[OutputTarget]>) -> A
         mode,
         targets: targets.map(|targets| targets.iter().map(|t| t.as_str().to_string()).collect()),
         origin: LightingOrigin::User,
+        scene: None,
     }
 }
 
@@ -269,6 +270,45 @@ fn an_off_darkens_the_strip_while_a_hue_start_waits_on_the_bridge() {
     assert_eq!(code(adding), "OUTPUTS_SUPERSEDED");
     assert_eq!(code(stop), "OUTPUTS_APPLIED");
     assert_off_ran(&rig);
+}
+
+/// A switch pressed meanwhile sends what the window reads here with one light changed: an empty list, or
+/// the one from before, saved the other light as off.
+#[test]
+fn the_outputs_a_request_asks_for_are_told_before_the_bridge_answers() {
+    let rig = Rig::new(RigSetup {
+        state: json!({
+            "lightingMode": { "kind": "ambilight" },
+            "lastOutputTargets": ["usb", "hue"]
+        }),
+        ..RigSetup::default()
+    });
+    let selected = || rig.state().snapshot.read().selected_targets;
+    let gate = rig.hue.hold_starts();
+    let launch = send(
+        &rig,
+        ApplyOutputsRequest {
+            mode: None,
+            targets: None,
+            origin: LightingOrigin::Boot,
+            scene: None,
+        },
+    );
+    wait_until("the start reached the bridge", || {
+        rig.hue.starts_entered() == 1
+    });
+    assert_eq!(selected(), [Usb, Hue], "at the launch");
+    gate.add_permits(1);
+    assert_eq!(code(launch), "OUTPUTS_APPLIED");
+
+    let gate = rig.hue.hold_stops();
+    let leaving = send(&rig, user(None, Some(&[Usb])));
+    wait_until("the stop reached the bridge", || {
+        rig.hue.stops_entered() == 1
+    });
+    assert_eq!(selected(), [Usb], "while Hue is let go of");
+    gate.add_permits(1);
+    assert_eq!(code(leaving), "OUTPUTS_APPLIED");
 }
 
 /// Hue taken out of the mode: the old stream's stop holds the turn. The transaction then goes on to

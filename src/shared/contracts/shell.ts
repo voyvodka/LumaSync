@@ -1,6 +1,6 @@
 import type { ColorCorrectionConfig } from "./device";
 import type { DisplayId, SavedDisplay } from "./display";
-import type { LightingModeConfig, LightingModeKind, LitModeKind } from "./mode";
+import type { AmbilightPayload, EffectPayload, LightingModeConfig, LightingModeKind, LitModeKind, SolidColorPayload } from "./mode";
 import type {
   HueBridgeSummary,
   HueChannelPlacementOverride,
@@ -200,6 +200,24 @@ export const SECTION_ORDER: SectionId[] = [
  *  the ceiling-capped cube holds, out of the zone where they stood. */
 export const SHELL_STATE_SCHEMA_VERSION = 12 as const;
 
+/**
+ * The level of the scene the saved mode was playing at, for the next launch. An older build carries
+ * the key along while it changes the mode around it, so it holds the look it belongs to: Rust drops it
+ * where `lightingMode` has another by now. Rust handoff: `SavedSceneLevel` in `shell_state.rs`.
+ */
+export interface SavedSceneLevel {
+  level: number;
+  kind: LitModeKind;
+  /** That kind's payload, as saved beside it. */
+  look: SolidColorPayload | AmbilightPayload | EffectPayload;
+}
+
+/** `ShellState.lightingMode`. Written by Rust alone. */
+export interface SavedLightingMode extends LightingModeConfig {
+  /** Present while a scene with a level of its own runs. Additive, no schema bump. */
+  sceneLevel?: SavedSceneLevel;
+}
+
 /** Shape of shell state persisted to `shell-state.json` */
 export interface ShellState {
   /**
@@ -246,11 +264,11 @@ export interface ShellState {
    */
   ledStrips?: LedStrip[];
   /**
-   * Last selected LED lighting mode state: the kind and both payloads. Its
+   * Last selected LED lighting mode state: the kind and its payloads, each at the user's brightness. Its
    * `targets` is never stored — `lastOutputTargets` is the saved selection.
    * Absent until user explicitly changes mode settings.
    */
-  lightingMode?: LightingModeConfig;
+  lightingMode?: SavedLightingMode;
   /**
    * The user's scenes, in the order shown. Frontend-only: Rust carries it without reading. Kept out
    * of `DEFAULT_SHELL_STATE` — absent reads as the seeded list, `[]` as every scene deleted.
@@ -708,13 +726,14 @@ export const UI_MODE_SIZES: Readonly<Record<UIMode, { width: number; height: num
  * `resizeToMode` runs so each mode enforces a floor that keeps its own layout
  * readable at every resolution.
  *
- * - Compact min (300×420): tight but keeps tray-style controls usable.
+ * - Compact min (320×460): two rows of scenes, the tallest stage and the lights bar, with nothing to
+ *   scroll in English or Turkish. The window config's `minWidth`/`minHeight` say the same.
  * - Full min (800×560): derived from the Lights mode-strip container-query
  *   breakpoints — at ≥800px the strip is ≥460px wide, so mode title + subtitle
  *   stay visible (only the decorative ⌥1-3 kb pill sheds below 580px mstrip).
  */
 export const UI_MODE_MIN_SIZES: Readonly<Record<UIMode, { width: number; height: number }>> = {
-  compact: { width: 300, height: 420 },
+  compact: { width: 320, height: 460 },
   full: { width: 800, height: 560 },
 };
 

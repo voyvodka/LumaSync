@@ -66,14 +66,14 @@ export function WledStripPage({
   const restoring = restore !== null && restore.status === null;
   const bound = wled.activeWledIp === ip;
   const connecting = useHeldFlag(connector.connecting === ip || restoring);
-  const state = wledStripState({ connecting, bound, unlit });
-  const view = STRIP_STATE_VIEW[state];
-
   const [failure, setFailure] = useState<WledCommandStatus | null>(null);
   const [flashProblem, setFlashProblem] = useState<Exclude<FlashOutcome, "lit"> | null>(null);
   const [forgetFailed, setForgetFailed] = useState<WledCommandStatus | null>(null);
   // A failed launch reconnect is said once, until this page tries again.
   const restoreFailure = !bound && failure === null ? (restore?.status ?? null) : null;
+  // Bound and not answering, or the launch could not reach it.
+  const state = wledStripState({ connecting, bound, silent: bound ? !wled.activeWledReachable : restoreFailure !== null, unlit });
+  const view = STRIP_STATE_VIEW[state];
   const shownFailure = useHeldValue(failure ?? restoreFailure, connecting);
 
   // The device may be on under another address. Recorded on the strip a write with no strip named
@@ -118,7 +118,6 @@ export function WledStripPage({
     if (status.code !== WLED_STATUS.FORGET_OK) setForgetFailed(status);
   };
 
-  const connectPrimary = view.action === "connect";
   const action =
     view.action === "flash" || state === "unlit" ? (
       <StripFlash
@@ -130,9 +129,9 @@ export function WledStripPage({
         auto={autoFlash}
         onAutoDone={onAutoFlashDone}
       />
-    ) : view.action === "connect" ? (
+    ) : view.action === "connect" || view.action === "retry" ? (
       <RowButton primary onClick={() => void connect()} data-testid="strip-connect">
-        {t("device:strip.action.connect")}
+        {t(view.action === "retry" ? "device:strip.action.retry" : "device:strip.action.connect")}
       </RowButton>
     ) : null;
 
@@ -224,7 +223,7 @@ export function WledStripPage({
         <Reveal open>
           <StripLayoutRow
             strip={strip}
-            primary={!connectPrimary && state !== "unlit"}
+            primary={view.action === "flash"}
             display={capturedDisplay}
             onOpen={onNavigateToLedSetup}
           />

@@ -68,7 +68,7 @@ pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Op
                 intent.switch_off = true;
                 if hue_waits {
                     // Left out of the session for as long as it waited.
-                    intent.targets.insert(OutputTarget::Hue);
+                    intent.bring(OutputTarget::Hue);
                 }
             });
             cancel_boot_retry(app, "the user went away");
@@ -307,6 +307,7 @@ pub(crate) fn tray_request(item: TrayLighting) -> ApplyOutputsRequest {
         }),
         targets: None,
         origin: LightingOrigin::Tray,
+        scene: None,
     }
 }
 
@@ -342,7 +343,7 @@ pub(crate) async fn release_hue_with<R: Runtime>(
     let mut previous = OutputTargets::new();
     let ticket = state.outputs.admit(|intent| {
         previous.clone_from(&intent.targets);
-        intent.targets.remove(&OutputTarget::Hue);
+        intent.give_up(OutputTarget::Hue);
     });
     cancel_boot_retry(app, "Hue was stopped");
     run_ticketed(app, ticket, TxKind::Release { trigger, previous }).await

@@ -905,7 +905,8 @@ while the room is open (`useHueLampFamilies`).
 
 One name per state on every surface — the bridge row's state word, the status bar chip, the Lights
 row and any notice. The state comes from `deriveHueBridgeCardState`; its row in `HUE_STATE_VIEW`
-(`features/hue/ui/hueStateView.ts`) picks the word, the dot, the note and the one amber action. Words the table does not use (TR "Entertainment alanı", "kimlik", "hazırlık",
+(`features/hue/ui/hueStateView.ts`) picks the word, the dot, the note and the one amber action. A state Lights
+knows too takes its word from there (`LIGHT_STATE_VIEW`; `ui-and-shell.md`, "One word for how a light is"). Words the table does not use (TR "Entertainment alanı", "kimlik", "hazırlık",
 "akış", abbreviations such as "KİM. HATASI") are retired; the area is an **Eğlence alanı** in
 Turkish and the pairing secret is the **key / anahtar**, never "credentials". Turkish copy is
 informal (**sen**) throughout.
@@ -913,7 +914,7 @@ informal (**sen**) throughout.
 | State | Word (EN / TR) | Means |
 |---|---|---|
 | `unpaired` | Not paired / Eşleşmedi | A bridge is selected and no key exists for it yet. Never "credentials expired". |
-| `checkingCredentials` | Checking… / Kontrol ediliyor… | A saved key the bridge has not answered about yet. |
+| `checkingCredentials` | Checking… / Bakılıyor… | A saved key the bridge has not answered about yet. |
 | `pairing` | Pairing… / Eşleştiriliyor… | A pairing run has started. |
 | `pairingLinkButton` | Press the button / Düğmeye bas | A pairing run, waiting for the link button. |
 | `pairingTimedOut` | Timed out / Süre doldu | The link-button window ran out. |
@@ -921,16 +922,16 @@ informal (**sen**) throughout.
 | `pairingFailed` | Pairing failed / Eşleşme başarısız | The pairing request was refused. |
 | `authError` | Key refused / Anahtar geçersiz | A saved key the bridge refuses (the 401/403 re-pair rule). |
 | `offline` | Unreachable / Ulaşılamıyor | The bridge does not answer. Outranks every state but a running stream, including a gate-blocked start. |
-| `areaSelect` | Paired / Eşleşti | Paired, no entertainment area chosen. |
-| `areaBusy` | Area in use / Alan kullanımda | Another app streams to the area (`HUE_STREAM_NOT_READY_ACTIVE_STREAMER` in the readiness reasons). |
+| `areaSelect` | No area chosen / Alan seçilmedi | Paired, no entertainment area chosen. |
+| `areaBusy` | Used elsewhere / Başka uygulamada | Another app streams to the area (`HUE_STREAM_NOT_READY_ACTIVE_STREAMER` in the readiness reasons). |
 | `gateBlocked` | Couldn't start / Başlatılamadı | A start the readiness gate refused for a reachable, free area. |
 | `gateCleared` | Ready / Hazır | A refused start with a readiness check passed since; its one action is Start again. The refusal stays the runtime's last status until the next start or stop, so without it Revalidate passed and nothing on the page could bring Hue back. After a launch resume that lapsed lighting is Off: the action is disabled and its reason points at Lights, where choosing a mode starts Hue too. |
-| `leftOut` | Ready / Hazır | The running mode goes on without Hue (`hueHeldOutReason`), and nothing else is wrong: the reason, and Start again. A start refused beside a strip ends in a stop that puts the lights back, so the runtime itself reads "stopped". Not shown for `busy`, where the launch's own wait brings Hue back. |
+| `leftOut` | the reason's own: Used elsewhere, No lights in area, Re-pair; Ready / Hazır once a bridge that did not answer does | The running mode goes on without Hue (`hueHeldOutReason`), and nothing else is wrong: the reason, and Start again. A start refused beside a strip ends in a stop that puts the lights back, so the runtime itself reads "stopped". Not shown for `busy`, where the launch's own wait brings Hue back. |
 | `stale` | Needs a check / Doğrulanmalı | The last readiness check is too old to start on. |
 | `idle` | Ready / Hazır | Paired, area chosen, free, readiness current. |
-| `streaming` | Streaming / Yayında | Our stream runs. |
-| `reconnecting` | Reconnecting… / Yeniden bağlanıyor… | Our stream dropped and the runtime is retrying. |
-| `streamFailed` | Stopped / Durdu | The runtime gave up. |
+| `streaming` | Lit / Yanıyor | Our stream runs. |
+| `reconnecting` | Connecting… / Bağlanıyor… | Our stream dropped and the runtime is retrying. |
+| `streamFailed` | Stream stopped / Yayın durdu | The runtime gave up; Used elsewhere / Başka uygulamada when another app took the area. |
 | `stopPartial` | Didn't fully stop / Tam durmadı | A stop timed out. |
 | `statusUnknown` | Status unknown / Durum okunamadı | The runtime status read itself failed. |
 

@@ -1379,6 +1379,7 @@ mod forget_tests {
                 }),
                 targets: Some(vec!["usb".to_string()]),
                 origin: LightingOrigin::User,
+                scene: None,
             },
         ))
         .expect("apply resolves");

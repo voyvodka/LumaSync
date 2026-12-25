@@ -1,11 +1,12 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ScenesRow, type SceneChip } from "../ScenesRow";
+import type { SceneChipData } from "../../state/useScenePlayer";
+import { ScenesRow } from "../ScenesRow";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
-const chips: SceneChip[] = ["a", "b", "c", "d"].map((id) => ({ id, name: id, swatch: "red", active: false }));
+const chips: SceneChipData[] = ["a", "b", "c", "d"].map((id) => ({ id, name: id, swatch: "red", active: false }));
 
 /** The list is 200 px wide with 500 px of chips: it scrolls. */
 function overflowing() {

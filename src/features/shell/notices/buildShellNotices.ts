@@ -1,5 +1,7 @@
 import type { TFunction } from "i18next";
 
+import { HUE_LEFT_OUT_STATE, LIGHT_STATE, type LightState } from "@/features/lights/model/lightState";
+import { lightName, lightStateView, lightToFix, type Light } from "@/features/lights/model/lights";
 import type { LocalSink } from "@/features/device/localSink";
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import { USB_HELD_OUT_REASON, type BootHueRetryState } from "@/shared/contracts/lightingRuntime";
@@ -88,6 +90,8 @@ export interface ShellNoticeInput {
   stopFailedTargets: HueRuntimeTarget[] | null;
   previewOpenFailure: PreviewOpenFailure | null;
   hueLeftOut: HueLeftOutReason | null;
+  /** The bridge a mode went on without answers again, and Hue waits to be turned on. */
+  hueReady: boolean;
   /** A Hue-only choice did not start, so what ran before still runs. */
   hueNotStarted: HueLeftOutReason | null;
   /** A choice runs on Hue without the strip it named, which is not connected. */
@@ -100,6 +104,7 @@ export interface ShellNoticeInput {
   /** Hue is among the session's outputs. */
   hueSelected: boolean;
   hueColorNotice: HueSolidColorStatusCode | null;
+  lights: readonly Light[];
   /** The step the onboarding flow would show now, or `null`. */
   onboardingStep: OnboardingStep | null;
   /** A guide step exists but is held back until the guards settle. */
@@ -137,6 +142,7 @@ export interface ShellNoticeHandlers {
   turnOnAmbilight: () => void;
   retryUpdateCheck: () => void;
   turnOnStrip: () => void;
+  turnOnHue: () => void;
   hideStripOffNotice: () => void;
 }
 
@@ -273,6 +279,8 @@ export function buildShellNotices(
   const notices: ShellNotice[] = [];
   const compact = input.uiMode === "compact";
   const localOutputLabel = localOutputName(input.localTransport, t);
+  // Only a word that is there says it.
+  const says = (state: LightState) => input.lights.some((light) => light.state === state);
   const devicesAction = (category?: DeviceCategory) => ({
     label: t("shell:notices.actions.devices"),
     onClick: () => handlers.openDevices(category),
@@ -517,7 +525,11 @@ export function buildShellNotices(
   // ── Hue and USB ──────────────────────────────────────────────────────
   // Each Hue notice here is also the state of the Devices → Hue card, so the
   // strip defers to that page while it is open (`shownBy`).
-  if (input.hueLeftOut) {
+  // A bridge that answers again: `hueReady` says that, and this one would no longer be true.
+  const answersAgain =
+    input.hueLeftOut === HUE_LEFT_OUT_REASON.UNREACHABLE &&
+    input.lights.some((light) => light.kind === "hue" && light.state === LIGHT_STATE.READY);
+  if (input.hueLeftOut && !answersAgain) {
     // Busy describes a wait still under way, which the retry replaces or clears.
     const waiting = input.hueLeftOut === HUE_LEFT_OUT_REASON.BUSY;
     const opensDevices =
@@ -535,8 +547,28 @@ export function buildShellNotices(
       dismissible: !waiting,
       source: input.hueLeftOut,
       testId: "hue-left-out-notice",
+      saidInCompact: opensDevices && says(HUE_LEFT_OUT_STATE[input.hueLeftOut]),
       shownBy: NOTICE_VIEW.DEVICES_HUE,
       data: { "data-reason": input.hueLeftOut },
+    });
+  }
+  if (input.hueReady) {
+    notices.push({
+      id: SHELL_NOTICE_IDS.HUE_READY,
+      tier: NOTICE_TIER.INFO,
+      severity: NOTICE_SEVERITY.INFO,
+      kind: "event",
+      message: t("shell:notices.messages.hueReady"),
+      action: {
+        label: t("shell:notices.actions.turnOnHue"),
+        onClick: handlers.turnOnHue,
+        dismisses: true,
+        testId: "hue-ready-turn-on",
+      },
+      dismissible: true,
+      source: true,
+      testId: "hue-ready-notice",
+      shownBy: NOTICE_VIEW.DEVICES_HUE,
     });
   }
   if (input.hueNotStarted) {
@@ -565,6 +597,7 @@ export function buildShellNotices(
       dismissible: true,
       source: true,
       testId: "usb-left-out-notice",
+      saidInCompact: says(LIGHT_STATE.NOT_CONNECTED),
     });
   }
   // Only the give-up: the wait is the Hue chip's "Waiting" and its sentence. Never co-fires with the
@@ -609,6 +642,7 @@ export function buildShellNotices(
       dismissible: true,
       source: input.usbHeldOut,
       testId: "usb-disconnect-notice",
+      saidInCompact: input.usbHeldOut === USB_HELD_OUT_REASON.UNPLUGGED && says(LIGHT_STATE.NOT_CONNECTED),
     });
   }
   if (input.stripOff) {
@@ -654,7 +688,9 @@ export function buildShellNotices(
   // ── Outputs and calibration ──────────────────────────────────────────
   if (outputNoneShown) {
     const offerRetry = input.hueProbeGaveUp && handlers.retryHueProbe !== undefined;
-    const openDevices = devicesAction();
+    // A light the user has is put right; only without one is adding the next step.
+    const fix = lightToFix(input.lights);
+    const openDevices = devicesAction(fix?.page);
     notices.push({
       id: SHELL_NOTICE_IDS.OUTPUT_NONE,
       tier: NOTICE_TIER.ERROR_CONDITION,
@@ -663,7 +699,9 @@ export function buildShellNotices(
       kind: "condition",
       message: input.hueProbeGaveUp
         ? t("shell:notices.messages.outputNoneStopped")
-        : t("shell:notices.messages.outputNone"),
+        : fix !== null
+          ? t("shell:notices.messages.outputNoneKnown", { name: lightName(fix, t), word: t(lightStateView(fix).word) })
+          : t("shell:notices.messages.outputNone"),
       // The stopped copy says the probe gave up, so checking again is the next step.
       action: offerRetry
         ? {
@@ -674,8 +712,9 @@ export function buildShellNotices(
         : openDevices,
       secondaryAction: offerRetry ? openDevices : undefined,
       dismissible: false,
-      source: input.hueProbeGaveUp,
+      source: `${input.hueProbeGaveUp}:${fix?.id ?? ""}`,
       testId: "output-none-notice",
+      saidInCompact: !offerRetry,
     });
   }
   if (calibrationShown) {
@@ -689,6 +728,7 @@ export function buildShellNotices(
       dismissible: false,
       source: true,
       testId: "calibration-required-notice",
+      saidInCompact: says(LIGHT_STATE.NO_LEDS),
     });
   }
 
@@ -736,6 +776,7 @@ export function buildShellNotices(
       dismissible: true,
       source: ledSetupNext,
       testId: "led-setup-next-notice",
+      saidInCompact: says(LIGHT_STATE.NO_LEDS),
     });
   }
 
@@ -772,6 +813,7 @@ export function buildShellNotices(
       onDismiss: handlers.completeOnboarding,
       source: step,
       testId: "onboarding-notice",
+      saidInCompact: true,
     });
   }
 

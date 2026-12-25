@@ -135,6 +135,11 @@ export interface LightingModeConfig {
   solid?: SolidColorPayload | null;
   ambilight?: AmbilightPayload | null;
   effect?: EffectPayload | null;
+  /**
+   * The level of the scene that runs, where it has one of its own; the user's brightness is then
+   * another (`LightingRuntimeSnapshot.brightness`). Said by the snapshot: a request says it in `scene`.
+   */
+  level?: number | null;
   targets?: HueRuntimeTarget[] | null;
   /**
    * The display the user chose, as `DisplayInfo.id`; absent while none is. Another value here
@@ -406,6 +411,12 @@ export function normalizeColorOrder(value: unknown): LedColorOrder | undefined {
     : undefined;
 }
 
+/** What a lit mode runs at; `undefined` for Off, or without the payload of its own kind. */
+export function runBrightness(mode: LightingModeConfig): number | undefined {
+  if (mode.kind === LIGHTING_MODE_KIND.OFF) return undefined;
+  return mode[mode.kind]?.brightness;
+}
+
 export function normalizeLightingModeConfig(input?: Partial<LightingModeConfig>): LightingModeConfig {
   const kind = isLightingModeKind(input?.kind) ? input.kind : LIGHTING_MODE_KIND.OFF;
   const normalizedSolid = input?.solid ? normalizeSolidColorPayload(input.solid) : undefined;
@@ -417,9 +428,13 @@ export function normalizeLightingModeConfig(input?: Partial<LightingModeConfig>)
   const normalizedChipType = normalizeChipType(input?.chipType);
   const normalizedColorOrder = normalizeColorOrder(input?.colorOrder);
 
+  // Absent rather than `undefined`: most modes have none, and are compared whole.
+  const level = typeof input?.level === "number" ? { level: input.level } : {};
+
   if (kind === LIGHTING_MODE_KIND.SOLID) {
     return {
       kind,
+      ...level,
       solid: normalizedSolid ?? normalizeSolidColorPayload(),
       ambilight: normalizedAmbilight,
       effect: normalizedEffect,
@@ -435,6 +450,7 @@ export function normalizeLightingModeConfig(input?: Partial<LightingModeConfig>)
   if (kind === LIGHTING_MODE_KIND.EFFECT) {
     return {
       kind,
+      ...level,
       effect: normalizedEffect ?? normalizeEffectPayload(),
       solid: normalizedSolid,
       ambilight: normalizedAmbilight,
@@ -449,6 +465,7 @@ export function normalizeLightingModeConfig(input?: Partial<LightingModeConfig>)
   if (kind === LIGHTING_MODE_KIND.AMBILIGHT) {
     return {
       kind,
+      ...level,
       ambilight: normalizedAmbilight ?? normalizeAmbilightPayload(),
       solid: normalizedSolid,
       effect: normalizedEffect,

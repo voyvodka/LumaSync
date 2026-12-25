@@ -1,16 +1,20 @@
 @layer components {
+  /* The rows between are the spaces, which give way before the column scrolls: in the smallest window
+     a notice's line took what the last control stood on. */
   .compact {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
+    display: grid;
+    grid-template-rows: minmax(5px, 14px) auto minmax(6px, 12px) auto minmax(6px, 12px) auto minmax(5px, 16px);
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
     height: 100%;
     min-height: 0;
-    padding: 14px 12px 16px;
+    padding: 0 12px;
     /* Never sideways: a stage passes in from 14 px, past the padding, and flashed a scrollbar. */
     overflow: hidden auto;
     background: var(--lm-bg);
     color: var(--lm-ink);
   }
-  /* The column scrolls when the window is short; a child that shrank instead slid under the next. */
-  .compact > * { flex-shrink: 0; }
+  .compact > :nth-child(1) { grid-row: 2; }
+  .compact > :nth-child(2) { grid-row: 4; }
+  .compact > :nth-child(3) { grid-row: 6; }
 }

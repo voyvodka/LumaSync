@@ -466,6 +466,7 @@ mod disconnect {
                 }),
                 targets: Some(targets.iter().map(|t| t.to_string()).collect()),
                 origin: LightingOrigin::User,
+                scene: None,
             },
         ))
         .expect("apply resolves");
@@ -576,6 +577,7 @@ mod leave {
                 }),
                 targets: Some(vec!["usb".to_string()]),
                 origin: LightingOrigin::User,
+                scene: None,
             },
         ))
         .expect("apply resolves");

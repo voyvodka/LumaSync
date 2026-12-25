@@ -36,7 +36,6 @@ export default {
   },
   statusItem: {
     label: "Update {{version}}",
-    short: "Update",
     aria: "LumaSync {{version}} is ready — show the update",
   },
   checkAction: "Check now",

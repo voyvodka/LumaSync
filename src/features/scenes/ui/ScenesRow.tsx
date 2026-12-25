@@ -6,20 +6,12 @@ import { useFlip } from "@/shared/lib/useFlip";
 import { useRadioGroup } from "@/shared/lib/useRadioGroup";
 import { useSideScroll } from "@/shared/lib/useSideScroll";
 
+import type { SceneChipData } from "../state/useScenePlayer";
+import { SceneChip } from "./SceneChip";
 import styles from "./ScenesRow.module.css";
 
-export interface SceneChip {
-  id: string;
-  name: string;
-  /** A CSS background: the scene's own light. */
-  swatch: string;
-  active: boolean;
-  /** A scene this build cannot play (saved by a newer one). */
-  unavailable?: boolean;
-}
-
 interface ScenesRowProps {
-  scenes: readonly SceneChip[];
+  scenes: readonly SceneChipData[];
   disabled?: boolean;
   onPick: (id: string) => void;
   /** Controls at the row's end: save, the library. */
@@ -70,25 +62,18 @@ export function ScenesRow({ scenes, disabled = false, onPick, trailing, placehol
           data-more={more}
         >
           {scenes.map((scene) => (
-            <button
+            <SceneChip
               key={scene.id}
-              type="button"
-              {...itemProps(scene.id)}
-              aria-checked={scene.active}
-              className={styles.chip}
-              disabled={disabled || scene.unavailable}
-              title={scene.unavailable ? t("lights:scenes.unavailable") : scene.name}
+              scene={scene}
+              item={itemProps(scene.id)}
+              disabled={disabled}
               data-arrived={arrived.has(scene.id) || undefined}
               data-picked={picked === scene.id || undefined}
               data-flip-id={scene.id}
               onAnimationEnd={(event) => {
                 if (event.target === event.currentTarget) settled(scene.id);
               }}
-              data-testid={`scene-${scene.id}`}
-            >
-              <span className={styles.swatch} style={{ background: scene.swatch }} aria-hidden />
-              <span className={styles.name}>{scene.name}</span>
-            </button>
+            />
           ))}
         </div>
       )}

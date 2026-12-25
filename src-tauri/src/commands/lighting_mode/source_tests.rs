@@ -932,6 +932,7 @@ fn off_does_not_wait_for_a_press_that_hangs() {
             }),
             targets: None,
             origin: LightingOrigin::User,
+            scene: None,
         };
         block_on(apply_outputs_with(handle, request)).expect("the press resolves");
     });
@@ -981,6 +982,7 @@ fn launch(rig: &Rig) -> ApplyOutputsResult {
         mode: None,
         targets: None,
         origin: LightingOrigin::Boot,
+        scene: None,
     };
     block_on(apply_outputs_with(&rig.handle(), request)).expect("the restore resolves")
 }
@@ -1197,6 +1199,7 @@ fn a_launch_that_is_carried_on_is_asked_about_by_one_task() {
             mode: None,
             targets: Some(targets.iter().map(|name| name.to_string()).collect()),
             origin: LightingOrigin::User,
+            scene: None,
         };
         let turn = block_on(apply_outputs_with(&rig.handle(), request)).expect("a turn");
         assert_eq!(turn.status.code, "OUTPUTS_APPLIED");

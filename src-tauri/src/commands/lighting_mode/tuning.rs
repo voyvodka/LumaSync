@@ -21,7 +21,8 @@ use super::runtime::LightingRuntimeOwner;
 use super::snapshot::SnapshotSink;
 use super::usb_output::{SolidHold, SolidUsbOutput, UsbOutputPlan};
 use super::{
-    AmbilightPayload, EffectPayload, LightingModeKind, LightingRuntimeState, SolidColorPayload,
+    AmbilightPayload, EffectPayload, LightingModeConfig, LightingModeKind, LightingRuntimeState,
+    SolidColorPayload,
 };
 use crate::commands::hue::frame::HueSolidColor;
 use crate::commands::hue::state_store::{HueOutputLive, HUE_OUTPUT_CONTEXT_MISSING};
@@ -32,6 +33,24 @@ use crate::commands::status::CommandStatus;
 
 /// A retune's persisted write waits this long for the drag to settle.
 const RETUNE_PERSIST_DEBOUNCE: Duration = Duration::from_millis(300);
+
+/// `ScenePlay` in `src/shared/contracts/lightingRuntime.ts`: the payload beside it is a scene's, so the
+/// brightness in it is nobody's choice.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScenePlay {
+    /// What this run plays at. `None` plays at the user's brightness.
+    #[serde(default)]
+    pub level: Option<f32>,
+}
+
+impl ScenePlay {
+    pub(crate) fn level(self) -> Option<f32> {
+        self.level
+            .filter(|level| level.is_finite())
+            .map(|level| level.clamp(0.0, 1.0))
+    }
+}
 
 /// `LightingTuning` in `src/shared/contracts/lightingRuntime.ts`.
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -47,6 +66,9 @@ pub struct LightingTuning {
     /// that payload's kind.
     #[serde(default)]
     pub color_correction: Option<ColorCorrectionConfig>,
+    /// The payload is a scene played over the same kind.
+    #[serde(default)]
+    pub scene: Option<ScenePlay>,
 }
 
 impl LightingTuning {
@@ -58,6 +80,38 @@ impl LightingTuning {
             ambilight: self.ambilight,
             effect: self.effect.map(normalize_effect),
             color_correction: self.color_correction.map(clamp_color_correction),
+            scene: self.scene,
+        }
+    }
+
+    /// Its payload at what the mode runs at.
+    fn stamp_brightness(&mut self, brightness: Option<f32>) {
+        let Some(brightness) = brightness else {
+            return;
+        };
+        if let Some(solid) = self.solid.as_mut() {
+            solid.brightness = brightness;
+        }
+        if let Some(ambilight) = self.ambilight.as_mut() {
+            ambilight.brightness = brightness;
+        }
+        if let Some(effect) = self.effect.as_mut() {
+            effect.brightness = brightness;
+        }
+    }
+
+    /// The payload of `mode`'s own kind, in place of the one it was published with.
+    pub(super) fn show_in(&self, mode: &mut LightingModeConfig) {
+        match mode.kind {
+            LightingModeKind::Solid if self.solid.is_some() => mode.solid = self.solid.clone(),
+            LightingModeKind::Ambilight if self.ambilight.is_some() => {
+                mode.ambilight = self.ambilight.clone();
+            }
+            LightingModeKind::Effect if self.effect.is_some() => mode.effect = self.effect.clone(),
+            _ => {}
+        }
+        if self.color_correction.is_some() {
+            mode.color_correction = self.color_correction.clone();
         }
     }
 
@@ -192,9 +246,12 @@ pub(crate) struct StoredTuning {
     pub(crate) solid: Option<SolidColorPayload>,
     pub(crate) ambilight: Option<AmbilightPayload>,
     pub(crate) effect: Option<EffectPayload>,
-    /// The one brightness every mode runs at. A payload's own field is the
-    /// value it was chosen with; this is what wins (`stamped`).
+    /// The user's one brightness. A payload's own field is the value it was
+    /// chosen with; this is what wins (`stamped`), unless `level` does.
     pub(crate) brightness: Option<f32>,
+    /// What the scene that runs plays at, where it has a level of its own. The run's alone: the next
+    /// mode or scene ends it.
+    pub(crate) level: Option<f32>,
     /// The newest correction a retune carried, until a save takes it over.
     color_correction: Option<ColorCorrectionConfig>,
     /// The file holds a correction at least as new, so only the replay of a commit still wants ours.
@@ -203,9 +260,14 @@ pub(crate) struct StoredTuning {
 }
 
 impl StoredTuning {
-    /// Every payload at the shared brightness.
+    /// What the mode runs at.
+    pub(crate) fn run_brightness(&self) -> Option<f32> {
+        self.level.or(self.brightness)
+    }
+
+    /// Every payload at what the mode runs at.
     pub(crate) fn stamped(mut self) -> Self {
-        if let Some(brightness) = self.brightness {
+        if let Some(brightness) = self.run_brightness() {
             if let Some(solid) = self.solid.as_mut() {
                 solid.brightness = brightness;
             }
@@ -233,6 +295,7 @@ impl StoredTuning {
             ambilight: self.ambilight,
             effect: self.effect,
             color_correction: self.color_correction,
+            scene: None,
         }
     }
 }
@@ -276,7 +339,7 @@ impl TuningCell {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// The newest payloads, at the shared brightness.
+    /// The newest payloads, at what the mode runs at.
     pub(crate) fn stored(&self) -> StoredTuning {
         self.lock().stored.clone().stamped()
     }
@@ -285,25 +348,51 @@ impl TuningCell {
         self.lock().stored.brightness
     }
 
+    /// The user's brightness has to be known before a scene plays at another: the scene's own would
+    /// otherwise be all there is to save. `saved` is asked only while the session has none.
+    pub(crate) fn recall_brightness(&self, saved: impl FnOnce() -> Option<f32>) {
+        if self.brightness().is_some() {
+            return;
+        }
+        let brightness = saved().unwrap_or(1.0);
+        self.lock().stored.brightness.get_or_insert(brightness);
+    }
+
+    /// A refused choice leaves the mode before it running, at the level that one had.
+    pub(crate) fn keep_level(&self, level: Option<f32>) {
+        self.lock().stored.level = level;
+    }
+
     /// The running mode already carries the newest payloads.
     pub(crate) fn is_current(&self) -> bool {
         let inner = self.lock();
         inner.applied == Some(inner.stored.generation)
     }
 
-    /// Records a request's payloads as the newest, without applying them, and
-    /// `brightness` as the shared one when the request chose it.
+    /// Records a request's payloads as the newest, without applying them,
+    /// `brightness` as the user's when the request chose it, and `level` as the
+    /// run's; `None` leaves the one that runs.
     pub(crate) fn store(
         &self,
         solid: Option<&SolidColorPayload>,
         ambilight: Option<&AmbilightPayload>,
         effect: Option<&EffectPayload>,
         brightness: Option<f32>,
+        level: Option<Option<f32>>,
     ) {
-        if solid.is_none() && ambilight.is_none() && effect.is_none() && brightness.is_none() {
+        let mut inner = self.lock();
+        let level = level.filter(|level| *level != inner.stored.level);
+        if solid.is_none()
+            && ambilight.is_none()
+            && effect.is_none()
+            && brightness.is_none()
+            && level.is_none()
+        {
             return;
         }
-        let mut inner = self.lock();
+        if let Some(level) = level {
+            inner.stored.level = level;
+        }
         if let Some(brightness) = brightness {
             inner.stored.brightness = Some(brightness);
         }
@@ -419,18 +508,22 @@ impl TuningCell {
 
     /// Installs what runs now, and applies a tuning that arrived after the
     /// transaction read `applied_generation`, so a drag during a start lands.
-    /// `carried` says the transaction's own apply ran.
+    /// `carried` says the transaction's own apply ran. `landed` hears what the store holds and what is
+    /// replayed, still in this turn: a retune after it says its own.
     pub(crate) async fn commit(
         &self,
         accepting: Option<Accepting>,
         applied_generation: u64,
         carried: bool,
+        landed: impl FnOnce(&StoredTuning, Option<&LightingTuning>),
     ) {
         let turn = Arc::clone(&self.turn).lock_owned().await;
-        if let Some((accepting, stored)) = self.install(accepting, applied_generation, carried) {
+        let (stored, replay) = self.install(accepting, applied_generation, carried);
+        landed(&stored, replay.as_ref().map(|(_, tuning)| tuning));
+        if let Some((accepting, tuning)) = replay {
             let _ = tauri::async_runtime::spawn_blocking(move || {
                 let _turn = turn;
-                accepting.apply(&stored);
+                accepting.apply(&tuning);
             })
             .await;
         }
@@ -445,18 +538,19 @@ impl TuningCell {
         carried: bool,
     ) {
         let _turn = self.turn.blocking_lock();
-        if let Some((accepting, stored)) = self.install(accepting, applied_generation, carried) {
-            accepting.apply(&stored);
+        let (_, replay) = self.install(accepting, applied_generation, carried);
+        if let Some((accepting, tuning)) = replay {
+            accepting.apply(&tuning);
         }
     }
 
-    /// Under the turn: what a commit installs, and the replay it owes.
+    /// Under the turn: what a commit installs. The store as it leaves it, and the replay it owes.
     fn install(
         &self,
         accepting: Option<Accepting>,
         applied_generation: u64,
         carried: bool,
-    ) -> Option<(Arc<Accepting>, LightingTuning)> {
+    ) -> (StoredTuning, Option<(Arc<Accepting>, LightingTuning)>) {
         let mut inner = self.lock();
         inner.awaiting = None;
         inner.accepting = accepting.map(Arc::new);
@@ -470,12 +564,15 @@ impl TuningCell {
             inner.stored.color_correction = None;
             inner.stored.correction_saved = false;
         }
-        let accepting = inner
+        let owes = moved || owed.is_some();
+        stored.solid = stored.solid.or(owed);
+        let stored = stored.stamped();
+        let replay = inner
             .accepting
             .clone()
-            .filter(|_| moved || owed.is_some())?;
-        stored.solid = stored.solid.or(owed);
-        Some((accepting, stored.stamped().into_tuning()))
+            .filter(|_| owes)
+            .map(|accepting| (accepting, stored.clone().into_tuning()));
+        (stored, replay)
     }
 
     /// Writes the Solid colour once more, for a strip that came back dark; `running` is what runs
@@ -529,7 +626,7 @@ impl TuningCell {
                 inner.stored.correction_saved = false;
                 inner.corrections += 1;
             }
-            // The shared brightness moves for a retune that reaches the mode or
+            // The user's brightness moves for a retune that reaches the mode or
             // the one coming up, never for another kind — and with the
             // generation, so a transaction reading the store between the two
             // cannot record this generation at the old brightness.
@@ -539,7 +636,17 @@ impl TuningCell {
             };
             let reaches = lit.is_some_and(|lit| kind.is_none_or(|kind| kind == lit));
             if reaches {
-                inner.stored.brightness = brightness.or(inner.stored.brightness);
+                match (tuning.scene, brightness) {
+                    (Some(scene), _) => inner.stored.level = scene.level(),
+                    // Dimming a scene that plays at its own level is this run's, not the user's.
+                    (None, Some(brightness)) if inner.stored.level.is_some() => {
+                        inner.stored.level = Some(brightness);
+                    }
+                    (None, brightness) => {
+                        inner.stored.brightness = brightness.or(inner.stored.brightness);
+                    }
+                }
+                tuning.stamp_brightness(inner.stored.run_brightness());
             }
             inner.stored.generation += 1;
             if kind.is_none() && lit == Some(LightingModeKind::Solid) {
@@ -645,32 +752,29 @@ pub async fn retune_lighting<R: Runtime>(
             shell_state::persisted(&app).and_then(|saved| saved.ambilight())
         });
     }
+    if tuning.scene.is_some() {
+        state.tuning.recall_brightness(|| {
+            shell_state::persisted(&app).map(|saved| saved.lighting_brightness())
+        });
+    }
     let mut tuning = tuning.normalized();
     // The correction is a setting: the page that moves it saves it, and nothing here does.
     let chose_a_look = tuning.kind().is_some();
     let outcome = state.tuning.retune(tuning.clone()).await;
     let status = match outcome {
         RetuneOutcome::Applied => {
+            let stored = state.tuning.stored();
             if let Some(ambilight) = tuning.ambilight.as_mut() {
-                ambilight.inherit_delay(state.tuning.stored().ambilight.as_ref());
+                ambilight.inherit_delay(stored.ambilight.as_ref());
             }
+            tuning.stamp_brightness(stored.run_brightness());
             let sink: Arc<dyn SnapshotSink> = Arc::new(app.clone());
             state.snapshot.publish_coalesced(sink, |snapshot| {
-                if let Some(brightness) = tuning.brightness() {
-                    snapshot.brightness = brightness;
+                if chose_a_look && snapshot.mode.kind != LightingModeKind::Off {
+                    snapshot.brightness = stored.brightness.unwrap_or(snapshot.brightness);
+                    snapshot.mode.level = stored.level;
                 }
-                if tuning.solid.is_some() && snapshot.mode.kind == LightingModeKind::Solid {
-                    snapshot.mode.solid = tuning.solid.clone();
-                }
-                if tuning.ambilight.is_some() && snapshot.mode.kind == LightingModeKind::Ambilight {
-                    snapshot.mode.ambilight = tuning.ambilight.clone();
-                }
-                if tuning.effect.is_some() && snapshot.mode.kind == LightingModeKind::Effect {
-                    snapshot.mode.effect = tuning.effect.clone();
-                }
-                if tuning.color_correction.is_some() {
-                    snapshot.mode.color_correction = tuning.color_correction.clone();
-                }
+                tuning.show_in(&mut snapshot.mode);
             });
             if chose_a_look {
                 schedule_persist(&app);

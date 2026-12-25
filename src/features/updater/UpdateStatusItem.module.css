@@ -17,8 +17,11 @@
   }
   .item:hover { background: color-mix(in srgb, var(--lm-amber) 10%, transparent); }
   .item:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
-  /* The bar is 22–24 px tall; the hit area meets the 32 px floor. */
+  /* The bar is 24 px tall; the hit area meets the 32 px floor. */
   .item::after { content: ""; position: absolute; inset: -5px 0; }
+  .arrow { justify-content: center; width: 32px; height: 32px; margin-right: 0; padding: 0; border-radius: 8px; }
+  .arrow::after { content: none; }
+  .arrow svg { width: 14px; height: 14px; }
   .leaving { pointer-events: none; animation: item-out var(--lm-dur-base) var(--lm-ease-leave) forwards; }
 
   @keyframes item-in { from { opacity: 0; } }

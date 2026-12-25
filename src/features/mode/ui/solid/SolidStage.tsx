@@ -1,8 +1,7 @@
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { SolidColorPayload } from "@/shared/contracts/mode";
-import { cx } from "@/shared/lib/cx";
 import { parseHex, rgbToHex } from "@/shared/lib/color";
 import { useArrivals } from "@/shared/lib/useArrivals";
 import { useFlip } from "@/shared/lib/useFlip";
@@ -25,7 +24,7 @@ interface SolidStageProps {
   onCommit: (solid: SolidDraft) => void;
 }
 
-/** Solid's stage: a colour or a white, and how bright it is. */
+/** Solid's stage: how bright, then a colour or a white. */
 export function SolidStage({
   solid,
   dense = false,
@@ -42,87 +41,108 @@ export function SolidStage({
   const lastColor = useRef({ r: draft.r, g: draft.g, b: draft.b });
   if (tone === "colour") lastColor.current = { r: draft.r, g: draft.g, b: draft.b };
 
-  // Colour and White differ in height: the stage follows to the new one, brightness slides to its
-  // new place and the new control fades in, rather than the page jumping.
+  // Colour and White differ in height: the stage follows to the new one and the new control fades in,
+  // rather than the page jumping.
   const bodyRef = useRef<HTMLDivElement | null>(null);
   useFlip(bodyRef, [tone], { resize: true });
   const { arrived, settled } = useArrivals([tone]);
 
   const hex = rgbToHex(draft);
-  const brightness = Math.round(draft.brightness * 100);
   const pickColour = (next: string) => {
     const rgb = parseHex(next);
     if (rgb) setColor(rgb);
   };
   const [, rememberColour] = useRecentColors();
   const hexId = useId();
-  // The wheel with its hex and brightness beside it, rather than the hex alone on a line under it.
-  const wheel = tone === "colour" && !dense;
+
+  const brightness = (
+    <RangeRow
+      label={t("common:mode.brightness")}
+      valueLabel={(v) => t("common:percent", { value: Math.round(v) })}
+      min={0}
+      max={100}
+      step={1}
+      value={Math.round(draft.brightness * 100)}
+      disabled={disabled}
+      onChange={(v) => setBrightness(v / 100)}
+      testId="solid-brightness"
+    />
+  );
+  const tones = (
+    <ChoiceStrip
+      look="stage"
+      className={styles.tone}
+      label={t("lights:solid.tone")}
+      value={tone}
+      disabled={disabled}
+      onChange={(next) => (next === "white" ? setKelvin(lastKelvin.current) : setColor(lastColor.current))}
+      options={[
+        { value: "colour", label: t("lights:solid.colour"), testId: "solid-tone-colour" },
+        { value: "white", label: t("lights:solid.white"), testId: "solid-tone-white" },
+      ]}
+    />
+  );
+  const kelvin = <KelvinSlider kelvin={draft.kelvin ?? lastKelvin.current} disabled={disabled} onChange={setKelvin} />;
+  const toneBody = (children: ReactNode) => (
+    <div
+      key={tone}
+      className={styles.toneBody}
+      data-entering={arrived.has(tone) || undefined}
+      onAnimationEnd={(event) => {
+        if (event.target === event.currentTarget) settled(tone);
+      }}
+      data-testid="solid-tone-body"
+    >
+      {children}
+    </div>
+  );
+
+  if (dense) {
+    return (
+      <Stage dense testId="solid-stage">
+        {brightness}
+        {/* The choice stays mounted beside what it changes, so it keeps the focus. */}
+        <div ref={bodyRef} className={styles.body}>
+          <div className={styles.pick} data-tone={tone}>
+            {tones}
+            {toneBody(tone === "white" ? kelvin : <SwatchPicker hex={hex} disabled={disabled} onChange={pickColour} />)}
+          </div>
+        </div>
+      </Stage>
+    );
+  }
 
   return (
-    <Stage dense={dense} testId="solid-stage">
-      <ChoiceStrip
-        look="stage"
-        className={styles.tone}
-        label={t("lights:solid.tone")}
-        value={tone}
-        disabled={disabled}
-        onChange={(next) => (next === "white" ? setKelvin(lastKelvin.current) : setColor(lastColor.current))}
-        options={[
-          { value: "colour", label: t("lights:solid.colour"), testId: "solid-tone-colour" },
-          { value: "white", label: t("lights:solid.white"), testId: "solid-tone-white" },
-        ]}
-      />
-      <div ref={bodyRef} className={styles.body}>
-      <StageGrid lead={wheel}>
-        <div
-          key={tone}
-          className={cx(styles.toneBody, wheel && styles.wheel)}
-          data-entering={arrived.has(tone) || undefined}
-          onAnimationEnd={(event) => {
-            if (event.target === event.currentTarget) settled(tone);
-          }}
-        >
-          {tone === "white" ? (
-            <KelvinSlider kelvin={draft.kelvin ?? lastKelvin.current} disabled={disabled} onChange={setKelvin} />
-          ) : dense ? (
-            <SwatchPicker hex={hex} disabled={disabled} onChange={pickColour} />
-          ) : (
-            <div className={styles.colour}>
-              <HsvColorPicker hideHex value={hex} onChange={pickColour} disabled={disabled} ariaLabel={t("common:mode.solidColor")} />
-            </div>
-          )}
-        </div>
-        {wheel ? (
-          <div className={cx(styles.toneBody, styles.hexRow)} data-entering={arrived.has(tone) || undefined}>
-            <StageRow label={<label htmlFor={hexId}>{t("common:ui.colorPicker.hexLabel")}</label>}>
-              <HexField
-                id={hexId}
-                value={hex}
-                disabled={disabled}
-                className={styles.hexField}
-                onCommit={(next) => {
-                  rememberColour(next);
-                  pickColour(next);
-                }}
-              />
-            </StageRow>
-          </div>
-        ) : null}
-        <div data-flip-id="brightness" className={cx(wheel && styles.beside)}>
-        <RangeRow
-          label={t("common:mode.brightness")}
-          valueLabel={(v) => t("common:percent", { value: Math.round(v) })}
-          min={0}
-          max={100}
-          step={1}
-          value={brightness}
-          disabled={disabled}
-          onChange={(v) => setBrightness(v / 100)}
-          testId="solid-brightness"
-        />
-        </div>
+    <Stage testId="solid-stage">
+      <StageGrid>
+        {brightness}
+        <div className={styles.beside}>{tones}</div>
       </StageGrid>
+      <div ref={bodyRef} className={styles.body}>
+        {toneBody(
+          tone === "white" ? (
+            <StageGrid>{kelvin}</StageGrid>
+          ) : (
+            // The wheel with its hex beside it, rather than the hex alone on a line under it.
+            <StageGrid lead>
+              <div className={styles.colour}>
+                <HsvColorPicker hideHex value={hex} onChange={pickColour} disabled={disabled} ariaLabel={t("common:mode.solidColor")} />
+              </div>
+              <StageRow label={<label htmlFor={hexId}>{t("common:ui.colorPicker.hexLabel")}</label>}>
+                <HexField
+                  id={hexId}
+                  value={hex}
+                  disabled={disabled}
+                  className={styles.hexField}
+                  onCommit={(next) => {
+                    rememberColour(next);
+                    pickColour(next);
+                  }}
+                />
+              </StageRow>
+            </StageGrid>
+          ),
+        )}
       </div>
     </Stage>
   );
