@@ -2121,6 +2121,7 @@ fn restored_after_test(prior: LightingModeConfig, shell_state: String) -> Lighti
         &super::tuning::StoredTuning::default(),
         &super::strip_set::StripSet::default(),
         &load,
+        None,
     );
     super::hydrate::hydrate_mode_payload(&mut restore, &load);
     restore

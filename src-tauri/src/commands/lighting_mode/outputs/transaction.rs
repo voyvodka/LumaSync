@@ -276,7 +276,13 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     ) -> Result<LightingModeCommandResult, String> {
         let stored = self.state.tuning.stored();
         self.applied_generation = stored.generation;
-        let payload = payload_for(*kind, targets, &stored, self.persisted().as_ref());
+        let payload = payload_for(
+            *kind,
+            targets,
+            &stored,
+            self.persisted().as_ref(),
+            self.driver.stream_area_id().as_deref(),
+        );
         let hue_output = self.driver.output_live();
         info!(
             "[outputs] #{} apply {:?} on {:?}",

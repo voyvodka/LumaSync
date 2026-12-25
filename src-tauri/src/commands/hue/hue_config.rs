@@ -219,15 +219,20 @@ pub fn hue_start_request(
 
 /// What the worker places Hue channels by, from the persisted room map and area:
 /// the room geometry, or in a room with no TV the placements alone. `None` when
-/// neither says anything, so a user without Hue carries nothing.
-pub fn room_sampling_from_state(state: &PersistedShellState) -> Option<RoomSampling> {
-    let area = state.hue_start_view().area_id;
+/// neither says anything, so a user without Hue carries nothing. `stream_area` is
+/// the live stream's: with no area saved any more it runs on, and its lights
+/// stand where the room has them, not where they did as it started.
+pub fn room_sampling_from_state(
+    state: &PersistedShellState,
+    stream_area: Option<&str>,
+) -> Option<RoomSampling> {
+    let saved = state.hue_start_view().area_id;
+    let area = non_empty(saved.as_deref().map(str::trim)).or(stream_area);
     let view = state.room_placement_view()?;
-    if let Some(geometry) = to_room_geometry(Some(&view), area.as_deref()) {
+    if let Some(geometry) = to_room_geometry(Some(&view), area) {
         return Some(RoomSampling::WithScreen(geometry));
     }
-    let area = non_empty(area.as_deref().map(str::trim))?;
-    to_channel_placements(Some(&view), area).map(RoomSampling::PlacementsOnly)
+    to_channel_placements(Some(&view), area?).map(RoomSampling::PlacementsOnly)
 }
 
 #[cfg(test)]
@@ -390,19 +395,24 @@ mod tests {
             "zones": []
         });
 
-        let bare = room_sampling_from_state(&state(room.clone(), "area-1")).expect("placed");
+        let bare = room_sampling_from_state(&state(room.clone(), "area-1"), None).expect("placed");
         assert!(bare.geometry().is_none());
         assert_eq!(bare.hue_placements().len(), 1);
         assert_eq!(bare.hue_placements()[0].channel_id, 4);
         assert_eq!(bare.hue_placements()[0].position_x, 0.5);
         assert_eq!(
-            room_sampling_from_state(&state(room.clone(), "area-2")),
+            room_sampling_from_state(&state(room.clone(), "area-2"), None),
             None,
             "nothing placed in the area"
         );
+        // No area saved any more: the running stream's, and never over a saved one.
+        let on_the_stream =
+            |area: &str| room_sampling_from_state(&state(room.clone(), area), Some("area-1"));
+        assert_eq!(on_the_stream(""), Some(bare.clone()));
+        assert_eq!(on_the_stream("area-2"), None);
 
         room["tvAnchor"] = serde_json::json!({ "x": 1, "y": 0, "width": 1.2, "height": 0.1 });
-        let seen = room_sampling_from_state(&state(room, "area-1")).expect("room-aware");
+        let seen = room_sampling_from_state(&state(room, "area-1"), None).expect("room-aware");
         assert!(seen.geometry().is_some());
         assert_eq!(seen.hue_placements(), bare.hue_placements());
     }

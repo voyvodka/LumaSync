@@ -3538,6 +3538,26 @@ fn a_saved_area_that_is_gone_leaves_the_running_stream_where_it_is() {
     assert_eq!(result.snapshot.active_targets, vec![Usb, Hue]);
 }
 
+/// The stream's own list has its lights where they stood as it started, so
+/// without the room's the light went back to the colours of its old place.
+#[test]
+fn a_light_moved_while_lit_stays_moved_when_the_saved_area_is_gone() {
+    let light_at = |x: f64| json!({ "hueChannels": [{ "channelIndex": 0, "channelId": 0, "entertainmentAreaId": "area-1", "x": x, "y": 0, "z": 0 }], "zones": [] });
+    let rig = Rig::new(RigSetup::default());
+    rig.seed(json!({ "roomMap": light_at(-0.8) }));
+    running(&rig, ambilight(1.0), &[Usb, Hue]);
+    let placed = || {
+        block_on(refresh_running_with(&rig.handle())).unwrap();
+        let room = rig.running().room_geometry;
+        room.map(|room| room.hue_placements()[0].position_x)
+    };
+    rig.seed(json!({ "roomMap": light_at(0.8) }));
+    assert_eq!(placed(), Some(0.8));
+
+    rig.seed(json!({ "lastHueAreaId": null }));
+    assert_eq!(placed(), Some(0.8));
+}
+
 #[test]
 fn a_mode_choice_runs_on_the_saved_area_not_the_live_one() {
     let rig = Rig::new(RigSetup::default());

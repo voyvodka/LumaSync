@@ -553,6 +553,12 @@ impl HueRuntimeStateStore {
         Arc::clone(&self.output_live)
     }
 
+    /// `HueRuntimeOwner::stream_area`.
+    pub(crate) fn stream_area(&self) -> Option<String> {
+        let owner = acquire_hue_runtime(&self.runtime);
+        owner.stream_area().map(str::to_string)
+    }
+
     /// Clone the shared runtime handle for use outside the Tauri `State<>`
     /// extractor (e.g. background tasks like the reconnect monitor).
     pub fn runtime_arc(&self) -> Arc<Mutex<HueRuntimeOwner>> {
