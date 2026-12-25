@@ -21,7 +21,7 @@ import type {
 } from "../src/shared/contracts/device";
 import type { CaptureDisplayState } from "../src/shared/contracts/display";
 import type { HueAreaPlaceFrom, HueAreaPoint, HueAreaUndoOf } from "../src/shared/contracts/hueAreas";
-import type { LightRow } from "../src/shared/contracts/lights";
+import type { LightRow, LightSearchState } from "../src/shared/contracts/lights";
 import type { LightingModeConfig } from "../src/shared/contracts/mode";
 import type { CaptureRecovery, TelemetryQueueHealth } from "../src/shared/contracts/telemetry";
 import type { ShellState } from "../src/shared/contracts/shell";
@@ -143,6 +143,8 @@ export interface MockWorld {
   wled: {
     devices: MockWledDevice[];
     connectedHost: string | null;
+    /** Hosts that turn up in a search and do not answer when they are added. */
+    silent?: string[];
     /** `test_wled_bridge` has three live outcomes, and only one means the
      *  device echoed `live: true` back. Conflating them is the worst lie the
      *  fixtures could tell, because it is the code the UI trusts most. */
@@ -198,6 +200,12 @@ export interface MockWorld {
   lighting: { mode: LightingModeConfig };
   /** Light id → what the list says of it, whatever the world would make of it. */
   lightsSay?: Record<string, MockLightStanding>;
+  /** The search on the add page. Absent, none runs. */
+  lightSearch?: LightSearchState;
+  /** Hosts a typed address found, listed until the search ends. */
+  foundAt?: string[];
+  /** What a search comes to instead of answers. */
+  searchComesTo?: "unsupported" | "failed";
   /** The apps open now and whose light is on. Absent, none is. */
   apps?: MockApps;
   /** The lights a running test named; it lights these and no other. */

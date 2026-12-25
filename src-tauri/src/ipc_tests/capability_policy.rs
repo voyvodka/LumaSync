@@ -209,6 +209,11 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("disconnect_serial_port", MAIN_ONLY),
     // The lights by id: the main window's list, and what its pages do to one.
     ("get_lights", MAIN_ONLY),
+    ("start_light_search", MAIN_ONLY),
+    ("stop_light_search", MAIN_ONLY),
+    ("find_light_at", MAIN_ONLY),
+    ("add_light", MAIN_ONLY),
+    ("replace_light", MAIN_ONLY),
     ("update_light", MAIN_ONLY),
     ("blink_light", MAIN_ONLY),
     ("retry_light", MAIN_ONLY),
@@ -232,6 +237,10 @@ const MAIN_WINDOW_PRIVILEGES: &[&str] = &[
     "check_for_update",
     "replace_shell_state",
     "copy_background_image",
+    // They reach an address, open a port, or take a setup away.
+    "find_light_at",
+    "add_light",
+    "replace_light",
     "forget_light",
 ];
 

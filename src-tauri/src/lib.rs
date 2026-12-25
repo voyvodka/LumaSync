@@ -83,7 +83,10 @@ mod network;
 #[cfg(test)]
 mod ipc_tests;
 
-use self::lights::{blink_light, forget_light, get_lights, retry_light, update_light, LightsState};
+use self::lights::{
+    add_light, blink_light, find_light_at, forget_light, get_lights, replace_light, retry_light,
+    start_light_search, stop_light_search, update_light, LightsState,
+};
 use app_light::{get_app_lights, hold_app_lights, list_open_apps};
 use commands::device_connection::{
     connect_serial_port, list_serial_ports, run_serial_health_check, SerialPortAccess,
@@ -789,6 +792,11 @@ pub fn run() {
             get_local_outputs,
             disconnect_serial_port,
             get_lights,
+            start_light_search,
+            stop_light_search,
+            find_light_at,
+            add_light,
+            replace_light,
             update_light,
             blink_light,
             retry_light,

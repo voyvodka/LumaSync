@@ -413,6 +413,14 @@ worker, so the telemetry also keeps which outputs fail (`FailingOutput`, by the 
 push that tells the window of the health has the list looked at. Solid has no worker, and a send of its
 colour that fails is only logged: a strip lost under it reads `lit` until its port is seen to go.
 
+**A light is added from what was found.** The list carries `found` beside its rows: every USB adapter of the
+allowlist that is plugged in, and what answered on the network, a typed address among it (`find_light_at`),
+until the search ends. `add_light` makes a found device a light of its own and `replace_light` gives it to one
+that is there; both take its `foundId` and nothing else about the device, so a window cannot name a port or
+an address that Rust did not list. No port is opened to find out what is on it, which is why a USB device
+comes with two `brands`: which of them it is shows when it is added. `lights/adding.rs` has what each command
+can come to, with its code; the work behind them is not built, and until it is they answer `LIGHT_NOT_BUILT`.
+
 **One light is changed by its id.** `update_light`, `blink_light`, `retry_light` and `forget_light`
 (`lights/commands.rs`) answer with a code and the list as it is by then, and none rejects. A window used to
 read `ledStrips`, change a row and send the whole array back, so two changes at once, or one that Rust

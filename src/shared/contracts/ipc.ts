@@ -91,15 +91,21 @@ import type {
   RetuneLightingResult,
 } from "./lightingRuntime";
 import type {
+  AddLightStatusCode,
   BlinkLightStatusCode,
+  FindLightResult,
   ForgetLightStatusCode,
   LIGHTS_COMMANDS,
   LightChange,
   LightCommandResult,
+  LightDeviceResult,
   LightId,
   LightsSnapshot,
+  NetworkLightBrand,
+  ReplaceLightStatusCode,
   RetryLightStatusCode,
   UpdateLightStatusCode,
+  UsbLightBrand,
 } from "./lights";
 import type { NotificationPayload, NotificationResult, PLATFORM_COMMANDS } from "./platform";
 import type {
@@ -259,6 +265,16 @@ export interface CommandMap {
 
   // --- lights by id -------------------------------------------------------
   get_lights: NoArgs<LightsSnapshot>;
+  start_light_search: NoArgs<LightsSnapshot>;
+  stop_light_search: NoArgs<LightsSnapshot>;
+  find_light_at: Command<{ brand: NetworkLightBrand; address: string }, FindLightResult>;
+  /** `brand`: the user's word for a USB device. Without it, what the controller answers, else Adalight. */
+  add_light: Command<{ foundId: string; brand?: UsbLightBrand }, LightDeviceResult<AddLightStatusCode>>;
+  /** `brand` as in `add_light`; a controller that says nothing keeps the one the light has or had. */
+  replace_light: Command<
+    { id: LightId; foundId: string; brand?: UsbLightBrand },
+    LightDeviceResult<ReplaceLightStatusCode>
+  >;
   update_light: Command<{ id: LightId; change: LightChange }, LightCommandResult<UpdateLightStatusCode>>;
   blink_light: Command<{ id: LightId }, LightCommandResult<BlinkLightStatusCode>>;
   retry_light: Command<{ id: LightId }, LightCommandResult<RetryLightStatusCode>>;

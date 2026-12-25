@@ -1,6 +1,6 @@
 //! What crosses to the window: `src/shared/contracts/lights.ts`.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::commands::device_connection::SerialFirmwareInfo;
@@ -19,6 +19,21 @@ pub enum LightBrand {
     Adalight,
     Wled,
     Hue,
+}
+
+/// The brands of a USB strip, as a window names one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UsbLightBrand {
+    LumaSync,
+    Adalight,
+}
+
+/// The brands a typed address can be asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NetworkLightBrand {
+    Wled,
 }
 
 /// `LIGHT_STATE`.
@@ -90,11 +105,39 @@ pub struct LightRow {
     pub firmware: Option<SerialFirmwareInfo>,
 }
 
+/// A device a light can be made of.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundLight {
+    pub found_id: String,
+    pub brands: Vec<LightBrand>,
+    pub device_name: Option<String>,
+    pub address: String,
+    pub device_zones: Option<u32>,
+    pub light_id: Option<String>,
+    pub maybe_light_id: Option<String>,
+}
+
+/// `LIGHT_SEARCH_STATE`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(not(test), expect(dead_code, reason = "no search runs yet"))]
+#[serde(rename_all = "camelCase")]
+pub enum LightSearchState {
+    #[default]
+    Idle,
+    Searching,
+    Listening,
+    Unsupported,
+    Failed,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LightsSnapshot {
     pub revision: u64,
     pub lights: Vec<LightRow>,
+    pub found: Vec<FoundLight>,
+    pub search: LightSearchState,
 }
 
 /// What every command of one light answers. None of them rejects.
@@ -103,5 +146,24 @@ pub struct LightsSnapshot {
 pub struct LightCommandResult {
     pub status: CommandStatus,
     /// The list as it is by now.
+    pub snapshot: LightsSnapshot,
+}
+
+/// `find_light_at`.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FindLightResult {
+    pub status: CommandStatus,
+    pub found_id: Option<String>,
+    pub snapshot: LightsSnapshot,
+}
+
+/// `add_light` and `replace_light`.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LightDeviceResult {
+    pub status: CommandStatus,
+    pub light_id: Option<String>,
+    pub reason: Option<LightReason>,
     pub snapshot: LightsSnapshot,
 }

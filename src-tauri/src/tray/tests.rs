@@ -200,6 +200,7 @@ fn list(revision: u64, lights: &[LightRow]) -> LightsSnapshot {
     LightsSnapshot {
         revision,
         lights: lights.to_vec(),
+        ..LightsSnapshot::default()
     }
 }
 

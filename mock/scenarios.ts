@@ -47,6 +47,11 @@ export const SCENARIO_IDS = [
   "all-off",
   "usb-or-wled",
   "twelve-lights",
+  "three-strips",
+  "second-strip-found",
+  "same-strip-asked",
+  "port-busy",
+  "nothing-found",
   "apps",
   "apps-in-trouble",
   "apps-unsupported",
@@ -339,6 +344,14 @@ function deskShelfAndHue(...off: string[]): MockWorld {
   return { ...w, hue: { ...w.hue, streaming: false, everActive: false }, lighting: { mode }, shellState: { ...w.shellState, lightingMode: mode } };
 }
 
+/** One strip that is lit, with these controllers plugged in and not added. */
+function besideDesk(...controllers: Partial<MockWorld["serial"]["ports"][number]>[]): MockWorld {
+  const w = strips([usbStrip("desk", "COM10", "Desk")]);
+  const plugged = controllers.map((port, at) => ({ ...usbPort(`COM${11 + at}`), ...port }));
+  w.serial = { ...w.serial, ports: [...w.serial.ports, ...plugged] };
+  return w;
+}
+
 /** Every state a light can have, once at least, in one list. */
 function twelveLights(): MockWorld {
   const { layout: _layout, ...unmeasured } = usbStrip("stairs", "COM17", "Stairs");
@@ -542,6 +555,45 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     label: "Lights: twelve, in every state",
     summary: "Eleven strips and Hue, each state at least once. The panel sets any other.",
     build: () => ({ ...twelveLights(), scenario: "twelve-lights" }),
+  },
+  "three-strips": {
+    id: "three-strips",
+    label: "Lights: three strips",
+    summary: "Three USB strips, all connected and lit.",
+    build: () => {
+      const w = strips([usbStrip("desk", "COM10", "Desk"), usbStrip("shelf", "COM11", "Shelf"), usbStrip("bed", "COM12")]);
+      return { ...w, serial: { ...w.serial, beside: ["COM11", "COM12"] }, scenario: "three-strips" };
+    },
+  },
+  "second-strip-found": {
+    id: "second-strip-found",
+    label: "Adding: a second strip found",
+    summary: "One strip is lit. A second controller is plugged in, and a search finds a WLED device.",
+    build: () => ({ ...besideDesk({}), wled: { ...furnished().wled, connectedHost: null }, scenario: "second-strip-found" }),
+  },
+  "same-strip-asked": {
+    id: "same-strip-asked",
+    label: "Adding: is this the same strip?",
+    summary: "One strip is lit, the other is unplugged, and a controller turned up on another port.",
+    build: () => {
+      const w = strips([usbStrip("desk", "COM10", "Desk"), usbStrip("shelf", "COM11", "Shelf")]);
+      return { ...w, serial: { ...w.serial, ports: ["COM10", "COM12"].map(usbPort) }, scenario: "same-strip-asked" };
+    },
+  },
+  "port-busy": {
+    id: "port-busy",
+    label: "Adding: port busy, port refused",
+    summary: "Another app has the port of the first controller, and this account may not open the second.",
+    build: () => ({
+      ...besideDesk({ connectOutcome: "IO_ERROR" }, { connectOutcome: "PERMISSION_DENIED" }),
+      scenario: "port-busy",
+    }),
+  },
+  "nothing-found": {
+    id: "nothing-found",
+    label: "Adding: nothing found",
+    summary: "One strip is lit, nothing else is plugged in, and a search ends with no answer.",
+    build: () => ({ ...besideDesk(), scenario: "nothing-found" }),
   },
   "first-launch": {
     id: "first-launch",

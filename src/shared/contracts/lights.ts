@@ -17,6 +17,19 @@ import type { CommandStatusOf } from "./status";
 export const LIGHTS_COMMANDS = {
   /** The list with each light's state. Never waits for a light or a mode change, never rejects. */
   GET_LIGHTS: "get_lights",
+  /** Look for lights on the network while the add page is open. Asked again every 20 s: Rust stops by itself
+   *  30 s after the last time, and when the main window hides or reloads. USB devices are listed without it. */
+  START_LIGHT_SEARCH: "start_light_search",
+  STOP_LIGHT_SEARCH: "stop_light_search",
+  /** Ask the one address the user typed. What answers joins `found`. */
+  FIND_LIGHT_AT: "find_light_at",
+  /** Make a found device a light of its own, switched on. The others keep their rows; what cannot run
+   *  beside it is switched off. */
+  ADD_LIGHT: "add_light",
+  /** Give a light another device: a new controller, port or address. It keeps its id, name, layout and
+   *  hardware, and its USB brand when the new controller says nothing of itself. One without a device is
+   *  switched on by it. */
+  REPLACE_LIGHT: "replace_light",
   /** Everything the user sets on a light, except whether it is on: that is `apply_outputs`. */
   UPDATE_LIGHT: "update_light",
   /** Three beats of white on this light alone, over whatever runs. Answers once they are over. */
@@ -50,6 +63,12 @@ export const LIGHT_BRAND = {
 } as const;
 
 export type LightBrand = (typeof LIGHT_BRAND)[keyof typeof LIGHT_BRAND];
+
+/** The two framings of a USB strip. */
+export type UsbLightBrand = typeof LIGHT_BRAND.LUMASYNC | typeof LIGHT_BRAND.ADALIGHT;
+
+/** The brands a typed address can be asked for. */
+export type NetworkLightBrand = typeof LIGHT_BRAND.WLED;
 
 export const LIGHT_STATE = {
   /** Switched off, or let go of for this session, and nothing is sent to it. */
@@ -141,11 +160,44 @@ export interface LightRow {
   firmware: SerialFirmwareInfo | null;
 }
 
+/** A device a light can be made of: a USB adapter LumaSync opens, or what answered on the network. */
+export interface FoundLight {
+  /** Opaque, and the same for the same device while it is there. */
+  foundId: string;
+  /** What it can be. Two brands share a USB adapter, and nothing opens a port to find out before it is added. */
+  brands: LightBrand[];
+  deviceName: string | null;
+  /** The port or the IP address. */
+  address: string;
+  /** How many LEDs it says it has. WLED alone says so. */
+  deviceZones: number | null;
+  /** The light this is already, switched on or not. */
+  lightId: LightId | null;
+  /** The one light of its kind whose device is not there: the page asks whether this is it. */
+  maybeLightId: LightId | null;
+}
+
+export const LIGHT_SEARCH_STATE = {
+  IDLE: "idle",
+  SEARCHING: "searching",
+  /** The first round is over; what turns up later still joins. */
+  LISTENING: "listening",
+  /** No search on this computer: lights are added by address. */
+  UNSUPPORTED: "unsupported",
+  FAILED: "failed",
+} as const;
+
+export type LightSearchState = (typeof LIGHT_SEARCH_STATE)[keyof typeof LIGHT_SEARCH_STATE];
+
 export interface LightsSnapshot {
   /** Strictly increasing. Events are sent outside the lock, so a reader drops an older one. */
   revision: number;
   /** In the order they were added, Hue last. A light never moves for its state. */
   lights: LightRow[];
+  /** USB devices whenever they are plugged in; network ones, a typed address among them, until the search
+   *  ends. */
+  found: FoundLight[];
+  search: LightSearchState;
 }
 
 type Clearable<T> = { [K in keyof T]?: T[K] | null };
@@ -160,12 +212,54 @@ export interface LightChange {
   name?: string | null;
   layout?: LedCalibrationConfig | null;
   /** Between the two framings of a USB strip, and nothing else. */
-  brand?: typeof LIGHT_BRAND.LUMASYNC | typeof LIGHT_BRAND.ADALIGHT;
+  brand?: UsbLightBrand;
   hardware?: Clearable<LightHardware>;
   afterOff?: HueOffBehavior | null;
 }
 
 // One union per command, each exactly what its Rust constructor puts on `status.code`.
+
+export const FIND_LIGHT_STATUS = {
+  FOUND: "LIGHT_FOUND",
+  /** Not an address, or not one in the local network. */
+  ADDRESS_INVALID: "LIGHT_ADDRESS_INVALID",
+  NO_ANSWER: "LIGHT_NO_ANSWER",
+  /** Something answered, and it is not this brand. */
+  OTHER_DEVICE: "LIGHT_OTHER_DEVICE",
+  /** This build cannot do it yet. Goes with the code that does. */
+  NOT_BUILT: "LIGHT_NOT_BUILT",
+} as const;
+
+export const ADD_LIGHT_STATUS = {
+  ADDED: "LIGHT_ADDED",
+  /** `lightId` says which light it is. */
+  ALREADY_ADDED: "LIGHT_ALREADY_ADDED",
+  /** Unplugged, or no longer among the search's answers. */
+  GONE: "LIGHT_GONE",
+  /** It is there and could not be opened: `reason`, with the port's or the device's own code in `details`.
+   *  Nothing was saved. */
+  NOT_OPENED: "LIGHT_NOT_OPENED",
+  /** 32 lights is the most. */
+  LIMIT_REACHED: "LIGHT_LIMIT_REACHED",
+  NOT_SAVED: "LIGHT_NOT_SAVED",
+  /** As in {@link FIND_LIGHT_STATUS}. */
+  NOT_BUILT: "LIGHT_NOT_BUILT",
+} as const;
+
+export const REPLACE_LIGHT_STATUS = {
+  REPLACED: "LIGHT_REPLACED",
+  /** The device is a light already; `lightId` says which. */
+  ALREADY_ADDED: "LIGHT_ALREADY_ADDED",
+  GONE: "LIGHT_GONE",
+  /** As for an add. The light keeps the device it had. */
+  NOT_OPENED: "LIGHT_NOT_OPENED",
+  NOT_FOUND: "LIGHT_NOT_FOUND",
+  /** The Hue area: its bridge page pairs and forgets. */
+  UNSUPPORTED: "LIGHT_UNSUPPORTED",
+  NOT_SAVED: "LIGHT_NOT_SAVED",
+  /** As in {@link FIND_LIGHT_STATUS}. */
+  NOT_BUILT: "LIGHT_NOT_BUILT",
+} as const;
 
 export const UPDATE_LIGHT_STATUS = {
   UPDATED: "LIGHT_UPDATED",
@@ -204,6 +298,9 @@ export const FORGET_LIGHT_STATUS = {
 } as const;
 
 type Code<T> = T[keyof T];
+export type FindLightStatusCode = Code<typeof FIND_LIGHT_STATUS>;
+export type AddLightStatusCode = Code<typeof ADD_LIGHT_STATUS>;
+export type ReplaceLightStatusCode = Code<typeof REPLACE_LIGHT_STATUS>;
 export type UpdateLightStatusCode = Code<typeof UPDATE_LIGHT_STATUS>;
 export type BlinkLightStatusCode = Code<typeof BLINK_LIGHT_STATUS>;
 export type RetryLightStatusCode = Code<typeof RETRY_LIGHT_STATUS>;
@@ -213,5 +310,23 @@ export type ForgetLightStatusCode = Code<typeof FORGET_LIGHT_STATUS>;
 export interface LightCommandResult<TCode extends string> {
   status: CommandStatusOf<TCode>;
   /** The list as it is by then, so the window need not wait for the event. */
+  snapshot: LightsSnapshot;
+}
+
+/** `find_light_at`. */
+export interface FindLightResult {
+  status: CommandStatusOf<FindLightStatusCode>;
+  /** What to hand to `add_light` or `replace_light`; `null` unless one was found. */
+  foundId: string | null;
+  snapshot: LightsSnapshot;
+}
+
+/** `add_light` and `replace_light`. */
+export interface LightDeviceResult<TCode extends string> {
+  status: CommandStatusOf<TCode>;
+  /** The light it became, or already is. */
+  lightId: LightId | null;
+  /** With `LIGHT_NOT_OPENED` alone. */
+  reason: LightReason | null;
   snapshot: LightsSnapshot;
 }

@@ -61,5 +61,5 @@ let revision = 0;
 /** The list with a revision newer than any before it: the store keeps the newest it has seen, across tests. */
 export function lightsNow(...lights: LightRow[]): LightsSnapshot {
   revision += 1;
-  return { revision, lights };
+  return { revision, lights, found: [], search: "idle" };
 }

@@ -8,7 +8,9 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use super::saved::{self, address, Device, Hue, Saved, Strip};
 use super::standing::{of_hue, of_strip, Answered, HueFacts, Standing, StripFacts};
-use super::wire::{LightBrand, LightHardware, LightRow, LightState, LightsSnapshot, HUE_LIGHT_ID};
+use super::wire::{
+    LightBrand, LightHardware, LightRow, LightSearchState, LightState, LightsSnapshot, HUE_LIGHT_ID,
+};
 use crate::commands::hue::health::{HueBridgeVerdict, HueHealthMonitor, HueHealthSnapshot};
 use crate::commands::hue::state_store::{
     acquire_hue_runtime, HueRuntimeState, HueRuntimeStateStore,
@@ -324,6 +326,21 @@ fn look<R: Runtime>(app: &AppHandle<R>, held: &mut Held) {
         held.snapshot.revision += 1;
         held.snapshot.lights = lights;
     }
+}
+
+/// How the search is from now on.
+pub(super) fn note_search<R: Runtime>(app: &AppHandle<R>, search: LightSearchState) {
+    let Some(state) = app.try_state::<LightsState>() else {
+        return;
+    };
+    let mut held = locked(&state.held);
+    if held.snapshot.search == search {
+        return;
+    }
+    held.snapshot.search = search;
+    held.snapshot.revision += 1;
+    drop(held);
+    note_changed(app);
 }
 
 /// The list as it is now. An answer that is news to the event's listeners is still announced.

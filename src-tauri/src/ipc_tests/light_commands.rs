@@ -73,3 +73,40 @@ fn a_change_tells_an_absent_field_from_a_cleared_one_and_every_answer_brings_the
     let refused = call("update_light", json!({ "id": "desk", "change": 3 }));
     assert_eq!(status_code(&refused), "LIGHT_INVALID");
 }
+
+#[test]
+fn the_commands_that_add_a_light_answer_with_a_code_and_the_list() {
+    let app = mock_app(tauri::generate_handler![
+        crate::lights::adding::start_light_search,
+        crate::lights::adding::stop_light_search,
+        crate::lights::adding::find_light_at,
+        crate::lights::adding::add_light,
+        crate::lights::adding::replace_light
+    ]);
+    app.manage(LightsState::default());
+    let webview = main_webview(&app);
+    let call = |command: &str, args: Value| {
+        invoke(&webview, command, args).expect("the commands of a light never reject")
+    };
+
+    let found = json!({ "foundId": "usb:COM11" });
+    let named = json!({ "foundId": "usb:COM11", "brand": "adalight" });
+    let replaced = json!({ "id": "desk", "foundId": "usb:COM11" });
+    let address = json!({ "brand": "wled", "address": "192.168.1.42" });
+    for (command, args) in [
+        ("add_light", found),
+        ("add_light", named),
+        ("replace_light", replaced),
+        ("find_light_at", address),
+    ] {
+        let answer = call(command, args);
+        assert_eq!(status_code(&answer), "LIGHT_NOT_BUILT", "{command}");
+        assert_eq!(answer["snapshot"]["found"], json!([]));
+    }
+
+    let failed = call("start_light_search", json!({}));
+    assert_eq!(failed["search"], "failed");
+    let stopped = call("stop_light_search", json!({}));
+    assert_eq!(stopped["search"], "idle");
+    assert!(stopped["revision"].as_u64() > failed["revision"].as_u64());
+}

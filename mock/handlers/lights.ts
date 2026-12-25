@@ -3,24 +3,42 @@
  * it comes: what Rust refuses of one is in its own tests.
  */
 import { FIRMWARE_PROFILE } from "../../src/shared/contracts/device";
+import { LIGHTING_ORIGIN, LIGHTING_RUNTIME_COMMANDS } from "../../src/shared/contracts/lightingRuntime";
 import {
+  ADD_LIGHT_STATUS,
   BLINK_LIGHT_STATUS,
+  FIND_LIGHT_STATUS,
   FORGET_LIGHT_STATUS,
   LIGHT_BRAND,
+  LIGHT_SEARCH_STATE,
   LIGHT_STATE,
   LIGHTS_COMMANDS,
+  REPLACE_LIGHT_STATUS,
   RETRY_LIGHT_STATUS,
   UPDATE_LIGHT_STATUS,
   type LightChange,
   type LightCommandResult,
+  type LightDeviceResult,
+  type LightReason,
   type LightRow,
+  type LightSearchState,
+  type UsbLightBrand,
 } from "../../src/shared/contracts/lights";
 import type { ShellState } from "../../src/shared/contracts/shell";
 import type { LedStrip } from "../../src/shared/contracts/strips";
+import { wledAddressError } from "../../src/features/device/model/wledStatus";
 import { stripsOf } from "../../src/features/strips/model/stripSelectors";
+import { foundById, foundLights, movedOnto, searchEnd, searchState, troubleOf } from "../found";
 import { forgetWhatItSays, isReachable, lightRows, lightsSnapshot } from "../lights";
 import { getWorld, mutate } from "../state";
-import { dropLocalOutput, isTesting, localOutputConnected, restartHue, turnStripsOff } from "./lighting";
+import {
+  dropLocalOutput,
+  isTesting,
+  lightingRuntimeHandlers,
+  localOutputConnected,
+  restartHue,
+  turnStripsOff,
+} from "./lighting";
 import { connect, letGo } from "../stripLinks";
 import { patchShellStateAsRust, removeShellStateKeys } from "./shell";
 import { status } from "./status";
@@ -53,9 +71,134 @@ function changed(strip: LedStrip, change: LightChange): LedStrip {
 
 const strips = () => stripsOf(getWorld().shellState as ShellState);
 
+/** The most lights there can be. */
+const MOST_LIGHTS = 32;
+/** The first round of a search. */
+const FIRST_ROUND_MS = 1500;
+
+/** Switched on through the lighting, so that one kind runs at a time and a running mode takes it in. */
+function switchOn(id: string): void {
+  const request = { origin: LIGHTING_ORIGIN.USER, lights: { [id]: true } };
+  lightingRuntimeHandlers[LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS]({ request });
+}
+
+/** The code the panel forces on `command`, for which nothing may have happened. */
+function forcedRefusal(command: string, done: string): boolean {
+  const code = getWorld().forcedCodes[command];
+  return code !== undefined && code !== done;
+}
+
+const deviceAnswer = <T extends string>(
+  code: T,
+  message: string,
+  { lightId = null, reason = null, details = null }: { lightId?: string | null; reason?: LightReason | null; details?: string | null } = {},
+): LightDeviceResult<T> => ({ ...answer(code, message, details), lightId, reason });
+
+/** What stands between a found device and a light, the same for both commands. */
+function refusalOf(foundId: string) {
+  const found = foundById(foundId);
+  if (found === undefined) return deviceAnswer(ADD_LIGHT_STATUS.GONE, "The device is not there any more.");
+  const lightId = foundLights().find((each) => each.foundId === foundId)?.lightId ?? null;
+  if (lightId !== null) return deviceAnswer(ADD_LIGHT_STATUS.ALREADY_ADDED, "The device is a light already.", { lightId });
+  const trouble = troubleOf(found);
+  if (trouble !== null) {
+    const { reason, detail: details } = trouble;
+    return deviceAnswer(ADD_LIGHT_STATUS.NOT_OPENED, "The device could not be opened.", { reason, details });
+  }
+  if (getWorld().persistFails) return deviceAnswer(ADD_LIGHT_STATUS.NOT_SAVED, "The change was not saved.");
+  return found;
+}
+
+function newStripId(): string {
+  let number = strips().length + 1;
+  while (strips().some(({ id }) => id === `strip-${number}`)) number += 1;
+  return `strip-${number}`;
+}
+
+function add(foundId: string, brand?: UsbLightBrand) {
+  if (forcedRefusal(LIGHTS_COMMANDS.ADD_LIGHT, ADD_LIGHT_STATUS.ADDED)) {
+    return deviceAnswer(ADD_LIGHT_STATUS.GONE, "Forced by the panel.");
+  }
+  const found = refusalOf(foundId);
+  if ("status" in found) return found;
+  if (lightRows().length >= MOST_LIGHTS) return deviceAnswer(ADD_LIGHT_STATUS.LIMIT_REACHED, "There are too many lights.");
+  const lightId = newStripId();
+  // Off until it is switched on, which is what switches the other kind off.
+  const strip = movedOnto({ id: lightId, enabled: false, transport: null, hardware: {} }, found, brand);
+  patchShellStateAsRust({ ledStrips: [...strips(), strip] });
+  switchOn(lightId);
+  return deviceAnswer(ADD_LIGHT_STATUS.ADDED, "The light was added.", { lightId });
+}
+
+function replace(id: string, foundId: string, brand?: UsbLightBrand) {
+  if (forcedRefusal(LIGHTS_COMMANDS.REPLACE_LIGHT, REPLACE_LIGHT_STATUS.REPLACED)) {
+    return deviceAnswer(REPLACE_LIGHT_STATUS.GONE, "Forced by the panel.");
+  }
+  const light = row(id);
+  if (light === undefined) return deviceAnswer(REPLACE_LIGHT_STATUS.NOT_FOUND, "There is no such light.");
+  const strip = strips().find((saved) => saved.id === id);
+  if (strip === undefined) return deviceAnswer(REPLACE_LIGHT_STATUS.UNSUPPORTED, "The Hue Bridge is paired on its own page.");
+  const found = refusalOf(foundId);
+  if ("status" in found) return found;
+  letGo(strip);
+  const moved = movedOnto(strip, found, brand);
+  patchShellStateAsRust({ ledStrips: strips().map((saved) => (saved.id === id ? moved : saved)) });
+  forgetWhatItSays(id);
+  // One that is off stays off; one without a device had no switch.
+  if (light.on || strip.transport === null) switchOn(id);
+  return deviceAnswer(REPLACE_LIGHT_STATUS.REPLACED, "The light has the new device.", { lightId: id });
+}
 
 export const lightsHandlers = {
   [LIGHTS_COMMANDS.GET_LIGHTS]: () => lightsSnapshot(),
+
+  [LIGHTS_COMMANDS.START_LIGHT_SEARCH]: () => {
+    const settled: readonly LightSearchState[] = [LIGHT_SEARCH_STATE.LISTENING, LIGHT_SEARCH_STATE.UNSUPPORTED];
+    if (!settled.includes(searchState())) {
+      mutate((w) => {
+        w.lightSearch = LIGHT_SEARCH_STATE.SEARCHING;
+      });
+      const { generation } = getWorld();
+      setTimeout(() => {
+        if (getWorld().generation !== generation || searchState() !== LIGHT_SEARCH_STATE.SEARCHING) return;
+        mutate((w) => {
+          w.lightSearch = searchEnd(w);
+        });
+      }, FIRST_ROUND_MS);
+    }
+    return lightsSnapshot();
+  },
+
+  [LIGHTS_COMMANDS.STOP_LIGHT_SEARCH]: () => {
+    mutate((w) => {
+      w.lightSearch = LIGHT_SEARCH_STATE.IDLE;
+      w.foundAt = [];
+    });
+    return lightsSnapshot();
+  },
+
+  [LIGHTS_COMMANDS.FIND_LIGHT_AT]: ({ address }) => {
+    const host = address.trim();
+    const { wled, hue } = getWorld();
+    if (wledAddressError(host) !== null) {
+      return { ...answer(FIND_LIGHT_STATUS.ADDRESS_INVALID, "This is no address in the local network."), foundId: null };
+    }
+    if (hue.bridges.some(({ ip }) => ip === host)) {
+      return { ...answer(FIND_LIGHT_STATUS.OTHER_DEVICE, "What answered is no light of this brand."), foundId: null };
+    }
+    const forced = forcedRefusal(LIGHTS_COMMANDS.FIND_LIGHT_AT, FIND_LIGHT_STATUS.FOUND);
+    if (forced || wled.silent?.includes(host) || !wled.devices.some((device) => device.host === host)) {
+      return { ...answer(FIND_LIGHT_STATUS.NO_ANSWER, "Nothing answered at the address."), foundId: null };
+    }
+    mutate((w) => {
+      w.foundAt = [...new Set([...(w.foundAt ?? []), host])];
+    });
+    return { ...answer(FIND_LIGHT_STATUS.FOUND, "There is a light at the address."), foundId: `wled:${host}` };
+  },
+
+  [LIGHTS_COMMANDS.ADD_LIGHT]: ({ foundId, brand }) => add(foundId, brand),
+
+  [LIGHTS_COMMANDS.REPLACE_LIGHT]: ({ id, foundId, brand }) => replace(id, foundId, brand),
 
   [LIGHTS_COMMANDS.UPDATE_LIGHT]: ({ id, change }) => {
     const light = row(id);
