@@ -11,7 +11,7 @@ use tauri::{AppHandle, Manager, Runtime};
 use super::super::super::lighting_mode::hue_driver::hue_driver_for;
 use super::super::super::lighting_mode::outputs::{cancel_boot_hue_waits, release_hue_with};
 use super::super::super::lighting_mode::snapshot::OutputTarget;
-use super::super::super::shell_state::ShellStateStore;
+use super::super::super::shell_state::{self, ShellStateStore};
 use super::super::state_store::{
     acquire_hue_runtime, HueRuntimeState, HueRuntimeStateStore, HueRuntimeTriggerSource,
 };
@@ -106,6 +106,8 @@ enum Undoing {
 #[derive(Clone, Debug)]
 struct Step {
     id: u64,
+    /// The bridge it was made on: a deleted area must not come back on another.
+    bridge: Option<String>,
     undoing: Undoing,
 }
 
@@ -122,9 +124,20 @@ impl HueAreaChanges {
         self.last.lock().unwrap_or_else(|gone| gone.into_inner())
     }
 
-    fn remember(&self, undoing: Undoing) {
+    fn remember<R: Runtime>(&self, app: &AppHandle<R>, undoing: Undoing) {
         let id = self.made.fetch_add(1, Ordering::Relaxed) + 1;
-        *self.last() = Some(Step { id, undoing });
+        let bridge = paired_bridge(app);
+        *self.last() = Some(Step {
+            id,
+            bridge,
+            undoing,
+        });
+    }
+
+    /// The last change, while the bridge it was made on is the paired one.
+    fn step<R: Runtime>(&self, app: &AppHandle<R>) -> Option<Step> {
+        let step = self.last().clone()?;
+        (step.bridge == paired_bridge(app)).then_some(step)
     }
 
     /// The bridge is forgotten, and what was changed on it with it.
@@ -132,9 +145,8 @@ impl HueAreaChanges {
         self.last().take();
     }
 
-    pub(super) fn on_offer(&self) -> Option<HueAreaUndo> {
-        let last = self.last();
-        let step = last.as_ref()?;
+    pub(super) fn on_offer<R: Runtime>(&self, app: &AppHandle<R>) -> Option<HueAreaUndo> {
+        let step = self.step(app)?;
         let (of, area) = match &step.undoing {
             Undoing::Create { made } => (HueAreaUndoOf::Create, made),
             Undoing::Edit { after, .. } => (HueAreaUndoOf::Edit, after),
@@ -147,6 +159,11 @@ impl HueAreaChanges {
             area_name: area.name.clone(),
         })
     }
+}
+
+fn paired_bridge<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
+    let id = shell_state::persisted(app)?.saved_hue_bridge_id()?;
+    Some(id.to_ascii_lowercase())
 }
 
 /// This app streams to the area, starts to, or is bringing its stream back. A first
@@ -243,7 +260,7 @@ impl<R: Runtime> Work<'_, R> {
         if let Some(made) = report.area.clone() {
             let id = made.id.clone();
             let _ = self.keep(move |state| allow(state, &id)).await;
-            changes.remember(Undoing::Create { made: *made });
+            changes.remember(self.app, Undoing::Create { made: *made });
         }
         report
     }
@@ -316,10 +333,13 @@ impl<R: Runtime> Work<'_, R> {
         };
         let report = self.write_edit(&area, &wanted, areas).await;
         if let (true, Some(after)) = (report.has_landed(), report.area.clone()) {
-            changes.remember(Undoing::Edit {
-                before: area,
-                after: *after,
-            });
+            changes.remember(
+                self.app,
+                Undoing::Edit {
+                    before: area,
+                    after: *after,
+                },
+            );
         }
         report
     }
@@ -411,7 +431,7 @@ impl<R: Runtime> Work<'_, R> {
         let _turn = changes.turn.lock().await;
         let (report, deleted) = self.remove(area_id, revision, true).await;
         if let Some((copy, was_chosen)) = deleted {
-            changes.remember(Undoing::Delete { copy, was_chosen });
+            changes.remember(self.app, Undoing::Delete { copy, was_chosen });
         }
         report
     }
@@ -509,7 +529,7 @@ impl<R: Runtime> Work<'_, R> {
     pub(super) async fn undo(&self, id: u64) -> Report {
         let changes = self.changes();
         let _turn = changes.turn.lock().await;
-        let step = changes.last().clone().filter(|step| step.id == id);
+        let step = changes.step(self.app).filter(|step| step.id == id);
         let Some(step) = step else {
             return Report::new(Came::Expired, None);
         };

@@ -613,6 +613,24 @@ fn an_area_that_is_gone_is_chosen_no_more() {
     assert_eq!(house.rig.saved("hueChangeableAreas"), Some(json!([])));
 }
 
+/// A list that came with an error lacks areas that are there.
+#[test]
+fn a_bridge_in_trouble_has_lost_no_area() {
+    let house = House::with_salon();
+    let seen = house.revision();
+    house.hue.is_troubled(true);
+    let stopped = house.save_as(&seen, json!({ "name": "TV" }));
+    assert_eq!(stopped.status.code, "HUE_AREA_NOT_REACHED");
+    assert_eq!(stopped.status.details.as_deref(), Some("internal error"));
+    assert_eq!(house.read(None).status.code, "HUE_AREA_NOT_REACHED");
+    assert_eq!(
+        house.create(two_plays(), &[]).status.code,
+        "HUE_AREA_NOT_REACHED"
+    );
+    assert!(house.hue.writes().is_empty());
+    assert_eq!(house.rig.saved("lastHueAreaId"), Some(json!("area-1")));
+}
+
 #[test]
 fn a_change_that_makes_no_area_is_never_sent() {
     let house = House::with_salon();
@@ -984,6 +1002,27 @@ fn an_undone_delete_never_takes_the_choice_from_another_area() {
 }
 
 #[test]
+fn a_change_is_not_taken_back_on_another_bridge() {
+    let house = House::with_salon();
+    let deleted = house.delete();
+    let pair = |id: &str| {
+        let bridge = json!({ "ip": "192.168.1.51", "id": id });
+        let change = move |state: &mut serde_json::Map<String, Value>| {
+            state.insert("lastHueBridge".into(), bridge);
+            true
+        };
+        block_on(keep(&house.rig.handle(), change)).unwrap();
+    };
+    pair("another");
+    let kept = house.undo_last(&deleted);
+    assert_eq!(kept.status.code, "HUE_AREA_UNDO_EXPIRED");
+    assert!(kept.undo.is_none() && house.hue.areas().is_empty());
+    // The same one at a new address is the same bridge.
+    pair("ABC");
+    assert_eq!(house.undo_last(&deleted).status.code, "HUE_AREA_UNDONE");
+}
+
+#[test]
 fn an_undone_delete_says_what_of_the_area_did_not_come_back() {
     let house = House::with_salon();
     let deleted = house.delete();
@@ -1004,7 +1043,12 @@ fn forgetting_the_bridge_ends_the_undo_and_the_list() {
     let app = house.rig.handle();
     let forgotten = super::super::forget::forget_hue_bridge_with(&app, "abc", &store);
     assert_eq!(block_on(forgotten).code, "HUE_FORGET_OK");
-    assert!(house.rig.app.state::<HueAreaChanges>().on_offer().is_none());
+    assert!(house
+        .rig
+        .app
+        .state::<HueAreaChanges>()
+        .on_offer(&house.rig.handle())
+        .is_none());
     assert_eq!(house.rig.saved("hueChangeableAreas"), None);
 }
 

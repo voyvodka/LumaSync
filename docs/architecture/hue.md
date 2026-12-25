@@ -940,7 +940,9 @@ commands yet: a grant comes with the page that first calls one.
   Devices card's Stop does; a strip goes on and a mode on Hue alone ends. If the stream does not confirm its
   end, the area stays (`HUE_AREA_STILL_LIT`). The choice of the area is dropped before the delete, so that no
   start finds it on its way out, and comes back if the bridge keeps it. No other area is chosen in its place.
-- **One step can be undone**, until the next change or the app's end (`HueAreaChanges`, in memory). An undo
+- **A list that comes with an error is not read.** An area it lacks would count as deleted, and the choice of it
+  would go.
+- **One step can be undone**, until the next change, another bridge or the app's end (`HueAreaChanges`, in memory). An undo
   goes by the same rules: an area changed since is left as it is. A deleted area is made again from the copy
   read just before, with its type, a relay chosen by hand, and the brightness shares in a write of their own,
   since a creation takes none. **It has a new id**, so everything kept under the old one moves to it in one

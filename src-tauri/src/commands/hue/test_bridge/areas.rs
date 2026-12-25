@@ -40,6 +40,8 @@ struct State {
     /// Reads of the list of areas that are not answered from here on.
     deaf_after_write: bool,
     is_deaf: bool,
+    /// Every list comes empty, with an error beside it.
+    is_troubled: bool,
 }
 
 pub(crate) struct AreaBridge {
@@ -204,6 +206,10 @@ impl AreaBridge {
         self.state.lock().unwrap().deaf_after_write = true;
     }
 
+    pub(crate) fn is_troubled(&self, is_troubled: bool) {
+        self.state.lock().unwrap().is_troubled = is_troubled;
+    }
+
     /// Somebody else changes something on the bridge.
     pub(crate) fn behind_our_back(&self, change: impl FnOnce(&mut Vec<Value>)) {
         let mut state = self.state.lock().unwrap();
@@ -248,6 +254,9 @@ fn answer(state: &Mutex<State>, method: &str, path: &str, body: &str) -> Reply {
     if method == "GET" {
         if state.is_deaf {
             return refused(200, "too late").after(SILENCE);
+        }
+        if state.is_troubled {
+            return refused(200, "internal error");
         }
         let list = match rtype {
             "entertainment_configuration" => &state.areas,

@@ -205,7 +205,7 @@ pub(super) fn answer<R: Runtime>(
         area: report.area.map(|area| state_of(app, &area)),
         areas,
         not_saved: report.not_saved,
-        undo: app.state::<HueAreaChanges>().on_offer(),
+        undo: app.state::<HueAreaChanges>().on_offer(app),
         replaced_area_id: report.replaced,
     }
 }

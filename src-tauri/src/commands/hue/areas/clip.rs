@@ -73,11 +73,13 @@ impl Bridge {
         let body = read_body(response).await.map_err(Unread::Silent)?;
         let body: Value =
             serde_json::from_str(&body).map_err(|error| Unread::Silent(error.to_string()))?;
+        // A list with an error beside it may lack what is there, and an area it lacks
+        // would read as deleted.
+        if let Some(words) = words_of(&body) {
+            return Err(Unread::Silent(words));
+        }
         let data = body.get("data").and_then(Value::as_array).cloned();
-        data.ok_or_else(|| {
-            let words = words_of(&body).unwrap_or_else(|| format!("no list of {rtype}"));
-            Unread::Silent(words)
-        })
+        data.ok_or_else(|| Unread::Silent(format!("no list of {rtype}")))
     }
 
     pub(super) async fn areas(&self) -> Result<Vec<Value>, Unread> {
