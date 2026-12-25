@@ -275,9 +275,10 @@ describe("a group with a strip on a pole in it", () => {
     }
   });
 
-  it("comes home before the others and leaves again with the next step out", () => {
-    const seen = steps(at(), ...times(3, 0.1), ...times(1, -0.1), ...times(1, 0.1));
-    expect(seen.map(off)).toEqual([false, true, true, true, false, true]);
+  it("comes home before the others and stays, and leaves again with the next step out", () => {
+    const back = steps(at(), ...times(3, 0.1), ...times(3, -0.1));
+    expect(back.map(off)).toEqual([false, true, true, true, false, false, false]);
+    expect(off(after(back[4]!, [0.1, 0]))).toBe(true);
   });
 
   it("goes past a column on its way without standing still in it, and is right again beyond it", () => {
@@ -302,6 +303,23 @@ describe("a group with a strip on a pole in it", () => {
     expect(moveGroup(notch, members, null, 0.1, 0).usbStrips).toEqual(notch.usbStrips);
   });
 
+  // Its thin pole would stand 5 cm into the wall there, and so held nothing up at that wall.
+  it("is held by the walls from a column nearer to one than its own pole can be", () => {
+    const thick = { ...onColumn, startX: 0.1, endX: 0.1, wrap: { diameterMeters: 0.3, turns: 2 } };
+    const cfg = at({ structures: [column({ x: 0.1, width: 0.2 })], usbStrips: [thick] });
+    expect(groupStep(cfg, members, null, -0.1, 0).dx).toBe(0);
+    const [, out, back] = steps(cfg, [0.3, 0], [-0.3, 0]);
+    expect([plantAt(out!), own(out!).startX]).toEqual([0.8, 0.45]);
+    expect([plantAt(back!), back!.usbStrips]).toEqual([0.5, cfg.usbStrips]);
+  });
+
+  it("leaves to the side where the wall shuts the way its group has come", () => {
+    const cfg = at({ structures: [column({ y: 0.2 })], usbStrips: [{ ...onColumn, startY: 0.2, endY: 0.2 }] });
+    const aside = after({ ...cfg, ...carryGroup(cfg, members, null, 0.1, 0) }, [0, -0.1]);
+    expect(aside.furniture[0]).toMatchObject({ x: 0.6, y: 0.4 });
+    expect(own(aside).startX).toBeGreaterThan(3.2);
+  });
+
   it("carried by the pointer leaves the column where the pointer does, and is back on it when brought back", () => {
     const carry = (cfg: RoomMapConfig, dx: number) => ({ ...cfg, ...carryGroup(cfg, members, null, dx, 0) });
     const near = carry(at(), 0.12);
@@ -316,11 +334,14 @@ describe("a group with a strip on a pole in it", () => {
   });
 
   describe("and another strip round the same column", () => {
-    const over = { ...onColumn, stripId: "q", mountHeightMeters: 1.3 };
+    const under = at({ usbStrips: [onColumn, { ...onColumn, stripId: "q", startX: 1, endX: 1 }] });
+    /** Started over the other by the app, whose height goes again once it is off the column alone. */
+    const over = { ...under, ...landCarried(under, usbStripObjectId("q"), 3, 2, 0, ctx) }.usbStrips[1]!;
     const both = new Set([...members, usbStripObjectId("q")]);
     const starts = (cfg: RoomMapConfig) => cfg.usbStrips.map((s) => stripCoil(cfg, s)!.start);
 
     it("keeps the two apart off it and puts both back, whichever is first in the list", () => {
+      expect(over.mountHeightMeters).toBeGreaterThan(0.5);
       for (const usbStrips of [[onColumn, over], [over, onColumn]]) {
         const cfg = at({ usbStrips });
         const away = { ...cfg, ...moveGroup(cfg, both, null, 0.5, 0) };

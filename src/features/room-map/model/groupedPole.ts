@@ -3,6 +3,7 @@
 import { resolveStripWrap, type RoomCorner, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { stripExtent } from "./pieceGeometry";
+import { nearestInside } from "./roomFootprint";
 import type { Box } from "./roomGroups";
 import { columnAt, offColumn, outOf, type PoleOutline, poleOutline, woundAt } from "./stripWrap";
 
@@ -42,12 +43,19 @@ const LEAVE_M = 0.1;
 const besideOn = (room: Room, column: string | null, staying: readonly UsbStripPlacement[]) =>
   column === null ? "" : staying.flatMap((strip) => (poleOutline(room, strip)?.column === column ? [strip.stripId] : [])).join();
 
+/** Where its own pole would stand for it: a column may be nearer to a wall than that pole can be. */
+const ownPlace = (room: Room, strip: UsbStripPlacement, now: PoleOutline): RoomCorner => {
+  const { x, y } = now.column === null ? now : nearestInside(now, stripExtent(strip), room);
+  return { x, y };
+};
+
 function courseOf(room: Room, strip: UsbStripPlacement, now: PoleOutline, staying: readonly UsbStripPlacement[]): Course {
   const kept = courses.get(strip);
-  const from = kept && poleOutline(room, kept.was);
+  const home = kept && poleOutline(room, kept.was);
   // A column put elsewhere since is another place to come back to.
-  if (kept && from && between(from, kept.from) < SAME_M) return kept;
-  return { was: strip, beside: besideOn(room, now.column, staying), from: { x: now.x, y: now.y }, at: { x: now.x, y: now.y } };
+  if (kept && home && between(ownPlace(room, kept.was, home), kept.from) < SAME_M) return kept;
+  const from = ownPlace(room, strip, now);
+  return { was: strip, beside: besideOn(room, now.column, staying), from, at: from };
 }
 
 /** What a strip on a pole takes of the floor as one of a group: its own pole where the group has it, on a column
@@ -78,6 +86,7 @@ export function groupedStep<T extends UsbStripPlacement>(room: Room, strip: T, s
 
 function steppedTo<T extends UsbStripPlacement>(room: Room, strip: T, now: PoleOutline, home: PoleOutline, course: Course, at: RoomCorner, { dx, dy }: GroupedStep): T | null {
   const { diameterMeters } = resolveStripWrap(strip)!;
+  // Any way it can: at a wall the one it is taken may be shut and the one beside it open.
   const leave = (column: PoleOutline, ...ways: RoomCorner[]): T | null => {
     for (const { x, y } of ways) {
       const far = Math.hypot(x, y);
@@ -92,11 +101,13 @@ function steppedTo<T extends UsbStripPlacement>(room: Room, strip: T, now: PoleO
   const on = now.column === column.column;
   if (own) {
     // Out it goes ahead of the others and waits for them; back it is home before them.
-    const away = between(at, home) > between(course.at, home) + 1e-6;
-    if (on) return away ? leave(home, { x: at.x - home.x, y: at.y - home.y }, { x: dx, y: dy }) : strip;
-    return away ? strip : woundAt(room, strip, at);
+    const away = between(at, course.from) > between(course.at, course.from) + 1e-6;
+    const [x, y] = [at.x - course.from.x, at.y - course.from.y];
+    if (on) return away ? leave(home, { x, y }, { x: dx, y: dy }, { x, y: 0 }, { x: 0, y }) : strip;
+    if (away) return now.column === null ? strip : leave(now, { x: dx, y: dy }, { x, y });
+    return woundAt(room, strip, at);
   }
-  if (on) return leave(column, { x: dx, y: dy });
+  if (on) return leave(column, { x: dx, y: dy }, { x: at.x - column.x, y: 0 }, { x: 0, y: at.y - column.y });
   // Put clear of it already, or only now come to it.
   return between(now, course.at) > SAME_M ? strip : woundAt(room, strip, at);
 }

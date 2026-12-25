@@ -1984,11 +1984,11 @@ describe("RoomView3D", () => {
       };
 
       // It was carried as it was built: a coil 40 cm wide, with nothing in it.
-      it.each<[string, readonly [number, number, number]]>([
-        ["the plant", onPlant],
-        ["the strip itself", [3.6, 1.2, 0.98]],
-      ])("carried by %s it stands on its own pole as soon as it is off the column, and round it again when brought back", async (_, from) => {
-        const { onMoveGroup, at, press, show, rest } = await open(both, map);
+      it.each<[string, string, readonly [number, number, number]]>([
+        ["the plant", "furniture-f", onPlant],
+        ["the strip itself", "usb-w", [3.6, 1.2, 0.98]],
+      ])("carried by %s it stands on its own pole as soon as it is off the column, and round it again when brought back", async (_, selectedId, from) => {
+        const { onMoveGroup, at, press, show, rest } = await open({ ...both, selectedId }, map);
         const home = seen();
         expect(home).toEqual({ strips: [[3.6, 0.4]], poles: [] });
         const to = (dx: number) => at(from[0] + dx, from[1], from[2]);
