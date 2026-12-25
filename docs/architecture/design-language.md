@@ -255,7 +255,8 @@ either locale, so the parity test and `check:i18n` both pass while a Turkish use
 inside Turkish chrome — the room-map rename dialog and the status-bar key hints shipped that way.
 Catching it is review's job; no gate can.
 
-**One word per thing, in both languages.** A first-time audit found the same act called Flash,
+**One word per thing, in every language.** The German and French words are in
+[`languages.md`](languages.md). A first-time audit found the same act called Flash,
 Identify, Tanıt and Tanımla on four screens, and "output", "calibration" and "frames" in sentences
 a user reads. The words, settled 2026-10:
 

@@ -161,8 +161,9 @@ warmed with Devices; its warm-up also reads the
 displays it opens on, so even a first visit draws the real monitor rather than filling in. `LightsPage` stays in the `App`
 chunk: it is the page full mode opens on, and a first-paint wait would show. Locale catalogues load per language (`LOCALE_LOADERS` in `i18n.ts`); a switch fetches the
 other catalogue before `changeLanguage`, so no frame renders raw keys. A TR window does not fetch
-the EN fallback — key parity is a CI gate, so the fallback is never reached. The first launch
-starts in the system's language when it is Turkish or English and saves it (`languagePolicy.ts`). On any
+the EN fallback — key parity is a CI gate, so the fallback is never reached. A German or French one
+does, since those may lack a text ([`languages.md`](languages.md)). The first launch
+starts in the system's language when it is one of ours and saves it (`languagePolicy.ts`). On any
 other system it runs in English and saves no language: a saved `"en"` means that somebody or their system
 asked for English, so a language added later can be offered to those who never did. An
 older install with no language saved stays in the English it has been in, and nothing but the user
