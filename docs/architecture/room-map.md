@@ -777,7 +777,7 @@ the one reader of what stands on a piece): asked of the pressed piece alone, a d
 monitor in the air. A held key reads it once, as it was pressed, or a desk held over a speaker on the floor would take
 that along. The arrows on one desk alone still leave its monitor, as its card's X and Y do. Held arrows slide each
 piece in place (`pieceNudges`, `ui/slidPieces.ts`)
-and the room is built once they rest: built at each step, a held key stood still until it was let go. A lamp's light is
+and the room is built once they rest, or a strip among them comes onto a column or off it: built at each step, a held key stood still until it was let go. A lamp's light is
 built into the room, so on both ways its mark goes ahead and the lamp follows as the room is built. A ⇧-click brings
 the camera to no light, since what is looked at then is the group.
 
@@ -1127,7 +1127,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   - **Its middle in a column of the room is round that column**, square or round, turned as it is, and the card
     says so in place of the diameter. Read from where it stands and never stored. It is put in the column's middle
     when it lands there; an arrow takes it clear of the column in one press, since steps inside it would show
-    nothing, alone or in a group. A typed size takes it along with its column. Turns the app picked are picked anew
+    nothing, alone or in a group (`offColumn`). A typed size takes it along with its column. Turns the app picked are picked anew
     for what it is round now: two round a column went up a thin pole nearly straight.
   - **A column another strip is round already** has the next one start over that one, where the ceiling lets it, else
     between its turns (`clearOfOthers`): two alike were drawn in one place. The height is stored as any other, and
@@ -1145,7 +1145,21 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   - Carried across the floor on its own pole it is lifted as built. Over a column, taken off one, or raised, it is
     drawn anew where it would land (`ui/woundCarry.ts`), and its frame, the walls it is caught at and how high it goes
     are that one's: lifted, its tape was inside the column, its pole left the floor, and one taken off a column hung
-    in the air as wide as that and met the wall 13 cm short.
+    in the air as wide as that and met the wall 13 cm short. In a group each such strip is lifted by itself and drawn
+    as `carryGroup` would land it (`carryWoundGroup`), so the scene can hold several strips at once.
+  - **In a group it keeps its distance from the others, and a column on the way is what makes it late or early**
+    (`model/groupedPole.ts`). It counts for the walls with its own pole's size. A 10 cm step cannot take it off a column 40 cm
+    wide, so the first press puts it clear of the column and the others follow at their own pace; it stands there until they have
+    come as far, then goes with them. Coming back it is home first, and once the steps add up to nothing it is
+    exactly as it was, turns and height too, whether they were short, long or round a corner. Going a step ahead for
+    good instead, the group came home with its strip on the far side of the column.
+    - Where its group has taken it is remembered by the strip the step made, in memory alone: any other edit makes a
+      strip without it, and an undo finds that of the one it brings back.
+    - Where a wall leaves it no way off its column, the group stops there as at a wall. With nothing but strips on
+      columns picked there is nobody to wait for, and each goes on with every press.
+    - Two round one column that leave it together keep the heights that kept them apart. One wound there meanwhile
+      stays, and the one that comes back starts over it.
+    - Under the pointer it leaves where the pointer takes it out of the column, not with the first centimetre.
 - **Editor shortcuts stand aside for form fields.** The editor root owns Delete/Backspace, Cmd+Z,
   arrows and the rest, and the dock's fields sit inside it: Backspace in the on-canvas LED count
   deleted the strip, and Cmd+Z in a field ran the editor's undo instead of the field's own.
