@@ -12,7 +12,7 @@ const tray: Catalogue<typeof enTray> = {
   scenes: "Sahneler",
   brightness: "Parlaklık (%{{percent}})",
   percent: "%{{percent}}",
-  closeOverlays: "Ekrandaki LED'leri Kapat",
+  closeOverlays: "Takılan Pencereleri Kapat",
   quit: "LumaSync'ten Çık",
   tooltip: "LumaSync · {{mode}}, %{{percent}}",
   tooltipOff: "LumaSync · Işıklar kapalı",

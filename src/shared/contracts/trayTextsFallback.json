@@ -12,7 +12,7 @@
   "brightness": "Brightness ({{percent}}%)",
   "percent": "{{percent}}%",
   "showLedPreview": "Show LEDs on Screen",
-  "closeOverlays": "Close LEDs on Screen",
+  "closeOverlays": "Close Stuck Windows",
   "quit": "Quit LumaSync",
   "tooltip": "LumaSync · {{mode}}, {{percent}}%",
   "tooltipOff": "LumaSync · Lights off",

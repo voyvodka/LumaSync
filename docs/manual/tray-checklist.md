@@ -65,7 +65,7 @@ Do these with the window closed unless the line says otherwise.
 - [ ] With a test picture playing, over a mode and over lights that are off: the grey line and the icon say "Test
       picture", no mode and no scene is ticked, and the on/off line says "Turn Lights Off". That line, a mode, a scene and a
       brightness step each end the picture at once and do what they say; a step brings the mode back at that brightness.
-- [ ] "Close LEDs on Screen" closes an open LED preview or LED Setup overlay.
+- [ ] "Close Stuck Windows" closes an open LED preview or LED Setup overlay.
 - [ ] Windows and macOS: resting on the icon says the mode and the brightness.
 - [ ] The menu follows the app's language when it is changed, names of ready-made scenes included.
 - [ ] Set to Turkish and started with `--tray`: the menu is Turkish the first time it is opened, however soon.
