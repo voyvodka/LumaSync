@@ -49,6 +49,9 @@ describe("the lights of a world", () => {
     expect(says(open("two-strips"))).toEqual(["desk: lit", "shelf: unplugged"]);
     expect(says(open("strip-did-not-start"))).toEqual(["desk: lit", "shelf: blocked fault"]);
     expect(says(open("three-lights"))).toEqual(["desk: lit", "panel: lit", "hue: lit"]);
+    expect(says(open("light-off"))).toEqual(["desk: lit", "shelf: off", "hue: lit"]);
+    expect(says(open("all-off"))).toEqual(["desk: off", "shelf: off", "hue: off"]);
+    expect(says(open("usb-or-wled"))).toEqual(["desk: lit", "panel: off"]);
     expect(open("twelve-lights")).toHaveLength(12);
   });
 
