@@ -1197,8 +1197,9 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             }
         }
         self.hue_down(&running_after, hue_ran_before).await;
-        self.maybe_schedule_resume(intent, &running_after, had_config);
         self.settle_on_users_mode().await?;
+        // Once the intent is settled: a wait that is answered at once writes it anew.
+        self.maybe_schedule_resume(intent, &running_after, had_config);
         if running_after.kind != LightingModeKind::Off {
             self.keep_running_level();
         }
