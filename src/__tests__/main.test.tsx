@@ -26,8 +26,8 @@ vi.mock("../App", () => ({
     throw new Error("the shell broke on its first render");
   },
 }));
-vi.mock("../features/preview/ui/ControlPopupApp", () => ({
-  ControlPopupApp: () => {
+vi.mock("../features/preview/ui/PreviewBarApp", () => ({
+  PreviewBarApp: () => {
     throw new Error("the popup broke");
   },
 }));
@@ -56,7 +56,7 @@ describe("a window whose root breaks on its first render", () => {
     expect(showAtLaunchMock).toHaveBeenCalled();
   });
 
-  it("leaves the popup's visibility to the preview session", async () => {
+  it("leaves the bar's visibility to the preview session", async () => {
     await start("led-control-popup-0");
     expect(showAtLaunchMock).not.toHaveBeenCalled();
   });

@@ -38,10 +38,6 @@ pub const SHELL_STATE_CHANGED_EVENT: &str = "shell://state-changed";
 /// from `lib.rs` when the main window is hidden to the tray instead of closed.
 pub const SHELL_CLOSE_TO_TRAY_EVENT: &str = "shell:close-to-tray";
 
-/// `TRAY_EVENTS.SHOW_LED_PREVIEW` in `src/shared/contracts/shell.ts`. Emitted
-/// from the tray menu handler in `lib.rs`.
-pub const TRAY_SHOW_LED_PREVIEW_EVENT: &str = "tray:show-led-preview";
-
 /// `HUE_EVENTS.HEALTH_CHANGED` in `src/shared/contracts/hueHealth.ts`.
 /// Re-exported from `commands::hue::health`.
 pub const HUE_HEALTH_CHANGED_EVENT: &str = "hue://health";
@@ -51,8 +47,12 @@ pub const HUE_HEALTH_CHANGED_EVENT: &str = "hue://health";
 pub const PREVIEW_TWIN_LAYOUT_EVENT: &str = "preview://twin-layout";
 
 /// `PREVIEW_EVENTS.SESSION` in `src/shared/contracts/preview.ts`. Emitted
-/// from `commands::preview::session` to the session's popup.
+/// from `commands::preview::session` to the popup, the scene window and the main window.
 pub const PREVIEW_SESSION_EVENT: &str = "preview://session";
+
+/// `PREVIEW_EVENTS.OPEN_FAILED` in `src/shared/contracts/preview.ts`: the tray's press opened
+/// nothing. To the main window, which says so once it is on screen.
+pub const PREVIEW_OPEN_FAILED_EVENT: &str = "preview://open-failed";
 
 /// `LatencyResult`, to the popup, after each sample of the latency scene.
 pub const PREVIEW_LATENCY_EVENT: &str = "preview://latency";

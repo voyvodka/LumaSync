@@ -76,8 +76,8 @@ const shell: Catalogue<typeof enShell> = {
       stopFailed: "{{targets}} durmadı — hâlâ yanıyor",
       stopFailedUsb: "{{targets}} durmadı — şeridi durdurmak için modu Kapalı'ya al",
       previewOpenFailed: {
-        failed: "LED önizlemesi açılmadı — bir önizleme penceresi açılamadı",
-        noDisplay: "LED önizlemesi açılmadı — bağlı ekran yok",
+        failed: "LED'lerin ekranda gösterilemiyor — bir pencere açılamadı",
+        noDisplay: "LED'lerin ekranda gösterilemiyor — bağlı ekran yok",
       },
       hueLeftOut: {
         unreachable: "Hue Bridge'e ulaşılamıyor — yalnızca {{output}} ile çalışıyor",

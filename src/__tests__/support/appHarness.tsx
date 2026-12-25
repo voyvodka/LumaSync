@@ -135,7 +135,6 @@ export const mockTauriWindow = {
 };
 
 export const mockTrayController = {
-  listenTrayShowLedPreview: () => Promise.resolve(() => {}),
 };
 
 export const mockTrayApi = {

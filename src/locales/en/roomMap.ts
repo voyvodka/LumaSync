@@ -291,7 +291,7 @@ export default {
       notConfiguredHint: "Pair a Hue Bridge in Devices to author zones.",
       notConfiguredCta: "Pair bridge",
       noAreaTitle: "Bridge ready · No area",
-      noAreaHint: "Pick an entertainment area in Devices to start authoring zones.",
+      noAreaHint: "Pick an entertainment area in Devices to see its lights here.",
       noAreaCta: "Choose area",
       ready_one: "Hue · {{count}} light",
       ready_other: "Hue · {{count}} lights",

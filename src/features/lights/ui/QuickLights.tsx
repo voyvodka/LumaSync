@@ -11,6 +11,8 @@ import {
 } from "@/features/mode/state/lightingControl";
 import { MODE_GUARD_REASONS } from "@/features/mode/state/modeGuard";
 import { ModeStrip } from "@/features/mode/ui/ModeStrip";
+import { usePlayingPicture } from "@/features/preview/state/previewSessionStore";
+import { PictureCard } from "@/features/preview/ui/PictureCard";
 import { usePreference } from "@/features/persistence/preferences";
 import { useNavigationActions } from "@/features/shell/navigationStore";
 import { CompactScenes } from "@/features/scenes/ui/CompactScenes";
@@ -52,6 +54,7 @@ export const QuickLights = memo(function QuickLights({ scenes = true }: { scenes
     useLightingControlState(selectCompactLighting, shallowEqual);
   const { changeMode } = useLightingActions();
   const lastLit = usePreference("lastLitKind");
+  const picture = usePlayingPicture();
   const { goToSection } = useNavigationActions();
   // Devices is a full-window section: going there opens the full window.
   const addLight = useCallback(() => void goToSection(SECTION_IDS.DEVICES), [goToSection]);
@@ -94,25 +97,29 @@ export const QuickLights = memo(function QuickLights({ scenes = true }: { scenes
     <>
       <ModeStrip
         variant="compact"
-        value={mode.kind}
+        value={picture === null ? mode.kind : null}
         isDisabled={(kind) => kind !== LIGHTING_MODE_KIND.OFF && nonOffLocked}
         busy={isModeTransitioning}
         lastLit={lastLit}
         onSelect={pickMode}
       />
-      {scenes && <CompactScenes mode={mode} disabled={nonOffLocked} busy={isModeTransitioning} onApply={change} />}
-      <ModeStage
-        dense
-        mode={mode}
-        disabled={nonOffLocked}
-        // Always the user's: an edit left open in the full window is out of sight here, and its bar with it.
-        onModeChange={change}
-        lastLit={lastLit}
-        onTurnOn={nonOffLocked || isModeTransitioning ? undefined : () => change({ kind: lastLit })}
-        onAddLight={availability === "none" ? addLight : undefined}
-        trouble={fix ? { name: lightName(fix, t), word: t(fix.word), onOpen: () => openLight(fix) } : undefined}
-        onSetUpLeds={unlaid ? () => openLight(unlaid) : undefined}
-      />
+      {scenes && <CompactScenes mode={mode} showsMode={picture === null} disabled={nonOffLocked} busy={isModeTransitioning} onApply={change} />}
+      {picture !== null ? (
+        <PictureCard dense kind={picture} />
+      ) : (
+        <ModeStage
+          dense
+          mode={mode}
+          disabled={nonOffLocked}
+          // Always the user's: an edit left open in the full window is out of sight here, and its bar with it.
+          onModeChange={change}
+          lastLit={lastLit}
+          onTurnOn={nonOffLocked || isModeTransitioning ? undefined : () => change({ kind: lastLit })}
+          onAddLight={availability === "none" ? addLight : undefined}
+          trouble={fix ? { name: lightName(fix, t), word: t(fix.word), onOpen: () => openLight(fix) } : undefined}
+          onSetUpLeds={unlaid ? () => openLight(unlaid) : undefined}
+        />
+      )}
     </>
   );
 });

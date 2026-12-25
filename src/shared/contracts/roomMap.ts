@@ -67,7 +67,8 @@ export type HueChannelHeightOrigin =
 /** Persisted position of a Hue channel; when `zoneId` is set, `zoneRelativePosition`
  * is authoritative and absolute `x/y/z` are derived from the zone at runtime. */
 export interface HueChannelPlacement {
-  /** Channel index within the entertainment area (0-based) */
+  /** Channel index within the entertainment area (0-based), as of its last read: `hueLightNumbers.ts`
+   *  renumbers every room when the bridge has. */
   channelIndex: number;
   /** Parent entertainment area — `channelIndex` is unique only *within* one, so
    *  without this two areas' channel 0 are a single record. Nullable like
@@ -78,6 +79,10 @@ export interface HueChannelPlacement {
    * only on a contiguous area. Absent ⇒ unresolved, and the write-back refuses
    * rather than substituting the ordinal. Nullable: Rust echoes `None` as `null`. */
   channelId?: number | null;
+  /** The light itself, as `HueAreaChannelInfo.lightKey` names it: both numbers above are handed out anew
+   *  when a light leaves the area or joins it. Absent ⇒ not read since keys were kept, and matched by
+   *  `channelId` until a clean read fills it. Empty ⇒ that read found no light for it, and none ever takes it. */
+  lightKey?: string | null;
   /** Horizontal position: -1=left wall, +1=right wall */
   x: number;
   /** Vertical position (depth/front-back): -1=back wall, +1=front (TV wall) */
@@ -164,6 +169,12 @@ export function replaceHueChannel(
   updated: HueChannelPlacement,
 ): HueChannelPlacement[] {
   return channels.map((channel) => (isSameHueChannel(channel, updated) ? updated : channel));
+}
+
+/** The lights set aside in a room; a list this build cannot read is none. */
+export function lightsSetAside(room: Pick<RoomMapConfig, "hueLightsAside">): readonly HueChannelPlacement[] {
+  const stored: unknown = room.hueLightsAside;
+  return Array.isArray(stored) ? (stored as HueChannelPlacement[]).filter((light) => typeof light === "object" && light !== null) : [];
 }
 
 /** The one light, across areas: an index names another in each. */
@@ -1068,6 +1079,10 @@ export interface RoomMapConfig {
    * stored here and will land later in their own arrays.
    */
   zones: HueZone[];
+  /** Lights that left their area, each as it stood here, so one added again goes back to its place. The
+   *  numbers in them are the ones they had and name no light now; `lightKey` does. Read through
+   *  `lightsSetAside`. */
+  hueLightsAside?: HueChannelPlacement[];
   /**
    * @deprecated Read-only fallback during the migration shim window. The
    * `1 → 2` migration converts these into `zones[]: HueZone[]`

@@ -1,7 +1,7 @@
 import { type Ref, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { IconChevronDown, IconClose } from "@/shared/ui/icons";
+import { IconChevronDown, IconCloseSmall } from "@/shared/ui/icons";
 
 import { NOTICE_SEVERITY_LABEL, type NoticeAction } from "./noticeModel";
 import styles from "./Notices.module.css";
@@ -147,7 +147,7 @@ export function NoticeRow({
             title={notice.dismissLabel ?? t("shell:notices.dismiss")}
             data-testid="notice-dismiss"
           >
-            <IconClose />
+            <IconCloseSmall />
           </button>
         ))}
       {toggle && (

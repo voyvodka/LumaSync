@@ -1,20 +1,16 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
 import { useCapturedDisplays } from "@/features/calibration/state/useCapturedDisplays";
 import { usePreference } from "@/features/persistence/preferences";
-import { openLedPreview } from "@/features/preview/openLedPreview";
-import { PREVIEW_OPEN_FAILURE_COPY, type PreviewOpenFailure } from "@/features/preview/previewOpenFailure";
 import { RoomAwareIndicator } from "@/features/room-map/ui/RoomAwareIndicator";
 import type { RoomAwareStatus } from "@/features/room-map/model/roomAware";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import { LIGHT_STATE } from "@/shared/contracts/lights";
 import { LIGHTING_MODE_KIND, type LightingModeKind } from "@/shared/contracts/mode";
 import { lowerFirst } from "@/shared/lib/lowerFirst";
-import { Callout } from "@/shared/ui/Callout/Callout";
 import { IconButton } from "@/shared/ui/IconButton/IconButton";
 import { IconPlus } from "@/shared/ui/icons";
-import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { TickWord } from "@/shared/ui/TickWord/TickWord";
 import { Toggle } from "@/shared/ui/Toggle/Toggle";
 import { needsLeds } from "../model/lightState";
@@ -84,7 +80,7 @@ function OutputRow({ light, control, busy, onToggle, onOpen, children }: OutputR
 /**
  * The full window's one place that says how the lights are: a row per light the user has, how it is in a
  * word, a switch to leave it out. One in trouble opens its page instead. Lights are added on Devices;
- * the followed screen and the preview are at its foot.
+ * the followed screen is at its foot.
  */
 export function OutputsRail({
   lights,
@@ -97,7 +93,6 @@ export function OutputsRail({
   onAddOutput,
 }: OutputsRailProps) {
   const { t, i18n } = useTranslation();
-  const [previewFailure, setPreviewFailure] = useState<PreviewOpenFailure | null>(null);
   const captured = useCapturedDisplays();
   const showNerdStats = usePreference("showNerdStats");
   const ambilight = mode === LIGHTING_MODE_KIND.AMBILIGHT;
@@ -166,29 +161,11 @@ export function OutputsRail({
         ))}
       </ul>
       {roomAware && <RoomAwareIndicator variant="inline" status={roomAware} />}
-      <div className={styles.foot}>
-        {screen && <FollowedScreen captured={screen} stats={ambilight && showNerdStats ? <LiveStats full /> : undefined} />}
-        <button
-          type="button"
-          className={styles.preview}
-          onClick={() => {
-            setPreviewFailure(null);
-            void openLedPreview().then(setPreviewFailure, (error: unknown) => {
-              console.error("[LumaSync] opening the LED preview from Lights failed:", error);
-            });
-          }}
-          data-testid="lights-open-preview"
-        >
-          {t("lights:dock.preview")}
-        </button>
-        <Reveal open={previewFailure !== null}>
-          {previewFailure ? (
-            <Callout tone="error" className={styles.failure}>
-              {t(PREVIEW_OPEN_FAILURE_COPY[previewFailure])}
-            </Callout>
-          ) : null}
-        </Reveal>
-      </div>
+      {screen && (
+        <div className={styles.foot}>
+          <FollowedScreen captured={screen} stats={ambilight && showNerdStats ? <LiveStats full /> : undefined} />
+        </div>
+      )}
     </aside>
   );
 }

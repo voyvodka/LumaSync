@@ -37,6 +37,8 @@ import styles from "./ScenesRow.module.css";
 
 interface ScenesProps {
   mode: LightingModeConfig;
+  /** False while a test picture has the lights: no scene is the one on. */
+  showsMode?: boolean;
   /** No output to light, or a lock: the scenes cannot be played. */
   disabled: boolean;
   /** A choice is in flight: a press waits for it, and nothing dims meanwhile. */
@@ -49,9 +51,9 @@ interface ScenesProps {
  * is made or edited with the page's own controls: the row gives way, in place, to a bar naming it,
  * the light previews every change, and Save writes it while Cancel puts the light back as it was.
  */
-export function Scenes({ mode, disabled, busy = false, onApply }: ScenesProps) {
+export function Scenes({ mode, showsMode = true, disabled, busy = false, onApply }: ScenesProps) {
   const { t } = useTranslation();
-  const { scenes, chips, activeId, smoothing, play } = useScenePlayer(mode, onApply);
+  const { scenes, chips, activeId, smoothing, play } = useScenePlayer(mode, onApply, showsMode);
   const edit = useSceneEdit();
   const [libraryOpen, setLibraryOpen] = useState(false);
   // Keyed, so the same words said twice are announced twice.

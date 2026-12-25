@@ -5,6 +5,8 @@
 use serde_json::json;
 use tauri::async_runtime::block_on;
 
+use super::gone_output_tests::light_a_test;
+use super::led_test_pattern::{make_way_for_a_test, stop_led_test_pattern};
 use super::outputs::{
     apply_outputs_with, refresh_running_with, ApplyOutputsRequest, LightingOrigin,
 };
@@ -116,6 +118,44 @@ fn stopping_the_scene_brings_back_the_mode_it_interrupted() {
     assert_eq!(rig.running().solid.map(|s| s.r), Some(5));
     assert_eq!(scene(&rig), None);
     assert_eq!(prior_kind(&rig), None);
+}
+
+/// The last thing pressed wins, and either one's stop goes back to the user's own mode.
+#[test]
+fn a_test_ends_the_scene_and_inherits_the_mode_it_interrupted() {
+    let rig = Rig::new(RigSetup::default());
+    running(&rig, solid(5));
+    start(&rig, SceneKind::Spiral);
+
+    make_way_for_a_test(&rig.handle()).unwrap();
+
+    assert_eq!(scene(&rig), None);
+    assert_eq!(rig.running().solid.map(|s| s.r), Some(5));
+    light_a_test(&rig);
+    block_on(stop_led_test_pattern(rig.handle())).unwrap();
+    assert_eq!(rig.running().solid.map(|s| s.r), Some(5));
+}
+
+#[test]
+fn a_scene_ends_the_test_and_inherits_the_mode_it_interrupted() {
+    let rig = Rig::new(RigSetup::default());
+    running(&rig, solid(5));
+    let run = light_a_test(&rig);
+
+    start(&rig, SceneKind::Spiral);
+
+    assert!(!rig.state().test_pattern_active());
+    assert!(
+        rig.state().snapshot.read().ended_test_run >= run,
+        "the test's window hears that it ended"
+    );
+    assert_eq!(scene(&rig), Some(SceneKind::Spiral));
+    assert_eq!(prior_kind(&rig), Some(LightingModeKind::Solid));
+    // The stop its window still sends takes nothing from the scene.
+    block_on(stop_led_test_pattern(rig.handle())).unwrap();
+    assert_eq!(scene(&rig), Some(SceneKind::Spiral));
+    stop_scene_lighting(&rig.handle()).unwrap();
+    assert_eq!(rig.running().solid.map(|s| s.r), Some(5));
 }
 
 fn retune_ambilight(rig: &Rig, brightness: f32) -> String {

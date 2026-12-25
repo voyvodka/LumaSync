@@ -1,0 +1,73 @@
+@layer components {
+  .tiles {
+    display: grid;
+    flex: 1;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 6px;
+    min-width: 0;
+  }
+  .tiles[data-narrow] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+  .tile {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+    padding: 5px 5px 6px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--lm-ink-dim);
+    font: inherit;
+    cursor: pointer;
+    transition: color var(--lm-dur-quick) var(--lm-ease-out), border-color var(--lm-dur-quick) var(--lm-ease-out);
+  }
+  .tile:hover { color: var(--lm-ink); }
+  .tile:focus-visible { outline: 2px solid transparent; box-shadow: var(--lm-focus-ring); }
+  .tile[aria-pressed="true"] {
+    color: var(--lm-ink);
+    border-color: color-mix(in srgb, var(--lm-amber) 60%, transparent);
+  }
+  /* Pressed, and not on the screen yet: a Hue bridge can take seconds. */
+  .tile[data-pending] { color: var(--lm-ink); border-color: var(--lm-line-2); }
+
+  .swatch { height: 34px; }
+  .own {
+    display: grid;
+    place-items: center;
+    border-radius: 5px;
+    background: var(--lm-panel);
+    color: var(--lm-ink-faint);
+  }
+  .own svg { width: 20px; height: 20px; }
+  .tile[aria-pressed="true"] .own { color: var(--lm-amber); }
+
+  /* The playing tile's swatch carries a stop square, ringed so it reads on black and on white. */
+  .tile[aria-pressed="true"] .swatch:not(.own)::after {
+    content: "";
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: 18px;
+    height: 18px;
+    margin: -9px 0 0 -9px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1.5px var(--lm-ink), 0 0 0 3px rgb(0 0 0 / 0.7);
+    background: rgb(0 0 0 / 0.75) linear-gradient(var(--lm-ink) 0 0) center / 7px 7px no-repeat;
+  }
+
+  .name {
+    overflow: hidden;
+    font-size: 11.5px;
+    line-height: 1.25;
+    text-align: center;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  :global(:root[data-reduced-motion]) .tile { transition: none; }
+
+  @media (forced-colors: active) {
+    .tile[aria-pressed="true"] { border-color: Highlight; }
+    .tile:focus-visible { outline-color: Highlight; outline-offset: 2px; }
+  }
+}

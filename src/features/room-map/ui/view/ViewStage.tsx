@@ -7,6 +7,7 @@ import { hexCss } from "@/features/room-view/model/roomMood";
 
 import { backlightOf } from "../../model/backlight";
 import { deriveHueAreaState } from "../../model/hueAreaState";
+import { zonesOnShow } from "../../model/hueChannelScope";
 import { driveDecorWithHue } from "../../model/decorLight";
 import { hueChannelObjectId, parseObjectId } from "../../model/objectId";
 import type { RoomAwareStatus } from "../../model/roomAware";
@@ -63,8 +64,8 @@ export function ViewStage({
   }, [mood]);
 
   const zones = useMemo(
-    () => (hueAreaId ? scopedConfig.zones.filter((zone) => zone.entertainmentAreaId === hueAreaId) : scopedConfig.zones),
-    [scopedConfig.zones, hueAreaId],
+    () => zonesOnShow(scopedConfig.zones, hueAreaId, hueBridgeConfigured),
+    [scopedConfig.zones, hueAreaId, hueBridgeConfigured],
   );
   const lights = useMemo(
     () =>

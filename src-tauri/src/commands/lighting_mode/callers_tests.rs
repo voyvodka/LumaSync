@@ -1386,12 +1386,7 @@ fn the_trays_running_mode_restarts_a_dead_capture_and_is_otherwise_no_choice() {
 /// Ambilight whose worker is gone, over a capture that would work for the next one.
 fn running_a_worker_that_panicked(targets: &[&str], scene: Option<ScenePlay>) -> Rig {
     let rig = Rig::new(RigSetup::default());
-    rig.capture_from(|| {
-        Box::new(ServesOnce::new(
-            CapturedFrame::new(2, 2, vec![[10, 20, 30]; 4]),
-            || panic!("frame source broke mid-run"),
-        ))
-    });
+    breaks_after_the_first_frame(&rig);
     let started = apply(
         &rig,
         ApplyOutputsRequest {
@@ -1402,6 +1397,20 @@ fn running_a_worker_that_panicked(targets: &[&str], scene: Option<ScenePlay>) ->
     assert_eq!(started.status.code, "OUTPUTS_APPLIED", "setup: {started:?}");
     rig.log.clear();
     wait_until("the worker did not stop", || rig.state().worker_dead());
+    has_a_still_screen(&rig);
+    rig
+}
+
+fn breaks_after_the_first_frame(rig: &Rig) {
+    rig.capture_from(|| {
+        Box::new(ServesOnce::new(
+            CapturedFrame::new(2, 2, vec![[10, 20, 30]; 4]),
+            || panic!("frame source broke mid-run"),
+        ))
+    });
+}
+
+fn has_a_still_screen(rig: &Rig) {
     rig.capture_from(|| {
         Box::new(PushSource::holding(CapturedFrame::new(
             2,
@@ -1409,7 +1418,6 @@ fn running_a_worker_that_panicked(targets: &[&str], scene: Option<ScenePlay>) ->
             vec![[10, 20, 30]; 4],
         )))
     });
-    rig
 }
 
 #[test]
@@ -1452,6 +1460,34 @@ fn a_light_whose_worker_panicked_says_so_and_a_try_brings_it_back() {
         assert!(!rig.state().worker_dead());
         assert_eq!(levels(), before, "the scene's level, and the user's own");
     }
+}
+
+/// The snapshot says Off, and a try answered that the light is tried again and did nothing.
+#[test]
+fn a_try_starts_a_picture_whose_worker_panicked_over_off_again() {
+    let rig = Rig::new(RigSetup {
+        state: json!({ "lastOutputTargets": ["usb"], "lastSuccessfulPort": PORT }),
+        ..RigSetup::default()
+    });
+    rig.app.manage(crate::lights::LightsState::default());
+    breaks_after_the_first_frame(&rig);
+    block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+    wait_until("the worker did not stop", || rig.state().worker_dead());
+    let says = || json!(crate::lights::list::snapshot(&rig.handle()))["lights"][0].clone();
+    wait_until("the row says it", || {
+        says()["detail"] == "LIGHTING_WORKER_STOPPED"
+    });
+    has_a_still_screen(&rig);
+
+    let answer = block_on(crate::lights::retry_light(
+        rig.handle(),
+        "strip-1".to_string(),
+    ));
+
+    assert_eq!(answer.status.code, "LIGHT_RETRYING");
+    wait_until("it is lit again", || says()["state"] == "lit");
+    assert!(rig.state().scene_active() && !rig.state().worker_dead());
+    assert_eq!(rig.state().snapshot.read().mode.kind, LightingModeKind::Off);
 }
 
 /// Start again and Reconnect on the Hue page: a new stream over a dead worker would stay dark.

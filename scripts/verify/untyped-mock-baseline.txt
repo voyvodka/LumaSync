@@ -1,1 +1,5 @@
-256
+# Ratchet, not a target — it may only SHRINK. Read by untyped-mock-ratchet.mjs.
+#
+# The number of bare `vi.fn()` test doubles (comments excluded) under src/
+# and mock/. Was 665 before the typed IPC layer typed the boundary ones.
+245

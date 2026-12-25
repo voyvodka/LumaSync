@@ -20,10 +20,11 @@ use tauri::{Listener, Manager};
 use super::hue_driver::HueAreaVerdict;
 use super::led_test_pattern::{apply_and_broadcast, stop_led_test_pattern};
 use super::outputs::{
-    apply_outputs_with, drop_local_output, listen_hue_health, note_hue_reachable,
-    note_settings_saved, output_connected, refresh_running_with, release_hue_with,
-    restart_hue_with, wait_for_area_release, ApplyOutputsRequest, ApplyOutputsResult, CancelToken,
-    ConnectedBy, Gone, LightingOrigin, ReleaseWait, StripsCheckProbe, BOOT_HUE_RETRY_POLL,
+    apply_outputs_with, borrow_hue_for_picture, drop_local_output, latest_choice,
+    listen_hue_health, note_hue_reachable, note_settings_saved, output_connected,
+    refresh_running_with, release_hue_with, restart_hue_with, return_hue_from_pictures,
+    wait_for_area_release, ApplyOutputsRequest, ApplyOutputsResult, CancelToken, ConnectedBy, Gone,
+    LightingOrigin, PictureHue, ReleaseWait, StripsCheckProbe, BOOT_HUE_RETRY_POLL,
     BOOT_HUE_RETRY_WINDOW,
 };
 use super::preview_scene::{start_scene_queued, stop_scene_lighting};
@@ -42,7 +43,7 @@ use super::{
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::test_helpers::dummy_active_stream_context;
 use crate::commands::hue::state_store::{
-    HueActiveOutputContext, HueRuntimeStateStore, HueRuntimeTriggerSource,
+    HueActiveOutputContext, HueActiveStreamContext, HueRuntimeStateStore, HueRuntimeTriggerSource,
 };
 use crate::commands::led_output::{
     encode_packet_for_output, ColorCorrectionConfig, EncoderPlan, FirmwareProfile, LedChipType,
@@ -2278,6 +2279,118 @@ fn a_mode_started_during_a_lease_adopts_its_stream() {
     assert!(rig.hue.streaming());
 }
 
+/// A picture of the preview borrows the stream as a test does.
+fn picture(rig: &Rig, press: u64) -> PictureHue {
+    let app = rig.handle();
+    block_on(borrow_hue_for_picture(
+        &app,
+        press,
+        latest_choice(&app),
+        || true,
+    ))
+}
+
+fn picture_over(rig: &Rig, press: u64) {
+    block_on(return_hue_from_pictures(&rig.handle(), press));
+}
+
+#[test]
+fn a_picture_gives_back_only_what_it_opened() {
+    let rig = Rig::new(RigSetup::default());
+    assert_eq!(picture(&rig, 1), PictureHue::Up);
+    picture_over(&rig, 2);
+    assert_eq!(events(&rig), vec!["hue:start", "hue:stop:mode_control"]);
+
+    rig.log.clear();
+    rig.hue.stream_up();
+    assert_eq!(picture(&rig, 3), PictureHue::Up);
+    picture_over(&rig, 4);
+    assert!(events(&rig).is_empty(), "{:?}", events(&rig));
+}
+
+/// Every one of these ends late: the next one is already lighting Hue with the same stream.
+#[test]
+fn the_stream_stays_up_for_the_one_that_came_after() {
+    let rig = Rig::new(RigSetup::default());
+    // From picture to picture.
+    picture(&rig, 1);
+    picture(&rig, 3);
+    picture_over(&rig, 2);
+    assert!(rig.hue.streaming(), "the second picture");
+    // A test over a picture, whose window asks for Hue before the test ends the picture.
+    apply(&rig, request(LightingOrigin::LeaseHue, None, Some(&[Hue])));
+    picture_over(&rig, 4);
+    assert!(rig.hue.streaming(), "the test");
+    // A picture over a test, whose window hands Hue back once it hears.
+    picture(&rig, 5);
+    apply(&rig, request(LightingOrigin::LeaseHue, None, Some(&[])));
+    assert!(rig.hue.streaming(), "the third picture");
+
+    picture_over(&rig, 6);
+    assert_eq!(events(&rig), vec!["hue:start", "hue:stop:mode_control"]);
+}
+
+#[test]
+fn a_mode_chosen_during_a_picture_keeps_or_loses_its_stream_as_it_needs() {
+    for (targets, stays) in [(&[Hue][..], true), (&[Usb][..], false)] {
+        let rig = Rig::new(RigSetup::default());
+        picture(&rig, 1);
+        running(&rig, ambilight(1.0), targets);
+        assert!(
+            rig.hue.streaming(),
+            "a borrowed stream is its borrower's to stop"
+        );
+        picture_over(&rig, 2);
+        assert_eq!(rig.hue.streaming(), stays, "{targets:?}");
+    }
+}
+
+#[test]
+fn a_picture_that_is_over_or_overtaken_opens_nothing() {
+    let rig = Rig::new(RigSetup::default());
+    let app = rig.handle();
+    let before = latest_choice(&app);
+    let over = block_on(borrow_hue_for_picture(&app, 1, before, || false));
+    assert_eq!(over, PictureHue::Overtaken);
+    running(&rig, solid(1), &[Usb]);
+    let late = block_on(borrow_hue_for_picture(&app, 2, before, || true));
+    assert_eq!(late, PictureHue::Overtaken);
+    assert!(!has(&rig, "hue:start"), "{:?}", events(&rig));
+}
+
+/// Pressed while the bridge is still answering: the choice does not wait for the picture.
+#[test]
+fn a_choice_cuts_a_pictures_hue_start_short() {
+    let rig = Rig::new(RigSetup::default());
+    let gate = rig.hue.hold_starts();
+    let app = rig.handle();
+    let choice = latest_choice(&app);
+    let borrowing = tauri::async_runtime::spawn(async move {
+        borrow_hue_for_picture(&app, 1, choice, || true).await
+    });
+    wait_until("the start reached Hue", || rig.hue.starts_entered() == 1);
+    let chosen = spawn_apply(&rig, user(Some(solid(1)), Some(&[Usb])));
+    std::thread::sleep(Duration::from_millis(50));
+    gate.add_permits(1);
+
+    assert_eq!(block_on(borrowing).unwrap(), PictureHue::Overtaken);
+    assert_eq!(
+        block_on(chosen).unwrap().unwrap().status.code,
+        "OUTPUTS_APPLIED"
+    );
+    picture_over(&rig, 1);
+    wait_until("the stream went back", || !rig.hue.streaming());
+}
+
+#[test]
+fn a_picture_goes_on_without_a_bridge_that_does_not_answer() {
+    let rig = Rig::new(RigSetup::default());
+    rig.hue.script_starts(&["AUTH_INVALID_CREDENTIALS"]);
+    assert_eq!(picture(&rig, 1), PictureHue::Without);
+    picture_over(&rig, 2);
+    assert!(!has(&rig, "hue:stop:mode_control"), "{:?}", events(&rig));
+}
+
 #[test]
 fn a_lease_never_supersedes_a_mode_change() {
     let rig = Rig::new(RigSetup::default());
@@ -2440,6 +2553,49 @@ fn a_solid_retune_reaches_the_twin() {
     frames.lock().unwrap().clear();
     crate::commands::preview::feed::refresh(&rig.handle());
     assert_eq!(first_led("the refresh sent the twin a frame"), expected);
+}
+
+/// The strip is there and laid out, and the mode does not light it: its LEDs are dark.
+#[test]
+fn a_strip_the_mode_leaves_out_is_dark_in_the_twin() {
+    use crate::commands::preview::PreviewSessionState;
+    use tauri::ipc::{Channel, InvokeResponseBody};
+
+    let rig = Rig::new(RigSetup::default());
+    rig.hue.stream_up();
+    let stream = dummy_active_stream_context();
+    let store = rig.app.state::<HueRuntimeStateStore>();
+    store.output_live().publish(Some(HueActiveOutputContext {
+        channels: stream.channels.clone(),
+        color_sender: stream.color_sender.clone(),
+    }));
+    let last: Arc<Mutex<Vec<u8>>> = Arc::default();
+    let sink = Arc::clone(&last);
+    let session = rig.app.state::<PreviewSessionState>();
+    session.open_for_test("display-1", "led-twin-overlay-1", "led-control-popup-1");
+    session.subscribe_for_test(
+        "led-twin-overlay-1",
+        Channel::new(move |body| {
+            if let InvokeResponseBody::Raw(bytes) = body {
+                *sink.lock().unwrap() = bytes;
+            }
+            Ok(())
+        }),
+    );
+    let colours = || {
+        let frame = last.lock().unwrap().clone();
+        let count = |at: usize| u32::from_le_bytes(frame[at..at + 4].try_into().unwrap()) as usize;
+        let (leds, lamps) = (count(8), count(12));
+        assert!(leds > 1 && lamps > 0, "{leds} LEDs, {lamps} lamps");
+        let (strip, hue) = frame[16..].split_at(leds * 3);
+        let lit = |bytes: &[u8]| bytes.iter().any(|&byte| byte > 0);
+        (lit(strip), lit(hue))
+    };
+
+    running(&rig, solid(200), &[Hue]);
+    assert_eq!(colours(), (false, true));
+    running(&rig, solid(200), &[Usb, Hue]);
+    assert_eq!(colours(), (true, true));
 }
 
 #[test]
@@ -3519,6 +3675,79 @@ fn a_new_saved_area_moves_the_running_stream_to_it() {
     assert_eq!(rig.hue.live_area().as_deref(), Some("area-2"));
     assert_eq!(result.snapshot.active_targets, vec![Hue]);
     assert_eq!(rig.running().kind, LightingModeKind::Ambilight);
+}
+
+/// The saved area was deleted on the phone, and the page picks no other for the
+/// user: what is lit stays as it is, through the refresh that save brings.
+#[test]
+fn a_saved_area_that_is_gone_leaves_the_running_stream_where_it_is() {
+    let rig = Rig::new(RigSetup::default());
+    running(&rig, ambilight(1.0), &[Usb, Hue]);
+    rig.seed(json!({ "lastHueAreaId": null }));
+
+    let result = block_on(refresh_running_with(&rig.handle()))
+        .unwrap()
+        .expect("a mode runs");
+
+    assert_eq!(result.status.code, "OUTPUTS_APPLIED");
+    assert_eq!(rig.hue.start_areas(), vec!["area-1"]);
+    assert_eq!(rig.hue.live_area().as_deref(), Some("area-1"));
+    assert_eq!(result.snapshot.active_targets, vec![Usb, Hue]);
+}
+
+/// The stream's own list has its lights where they stood as it started, so
+/// without the room's the light went back to the colours of its old place.
+#[test]
+fn a_light_moved_while_lit_stays_moved_when_the_saved_area_is_gone() {
+    let light_at = |x: f64| json!({ "hueChannels": [{ "channelIndex": 0, "channelId": 0, "entertainmentAreaId": "area-1", "x": x, "y": 0, "z": 0 }], "zones": [] });
+    let rig = Rig::new(RigSetup::default());
+    rig.seed(json!({ "roomMap": light_at(-0.8) }));
+    running(&rig, ambilight(1.0), &[Usb, Hue]);
+    let placed = || {
+        block_on(refresh_running_with(&rig.handle())).unwrap();
+        let room = rig.running().room_geometry;
+        room.map(|room| room.hue_placements()[0].position_x)
+    };
+    rig.seed(json!({ "roomMap": light_at(0.8) }));
+    assert_eq!(placed(), Some(0.8));
+
+    rig.seed(json!({ "lastHueAreaId": null }));
+    assert_eq!(placed(), Some(0.8));
+}
+
+/// A test or a scene gives the lights back outside the transaction, so it asks the stream for its
+/// area itself.
+#[test]
+fn a_test_or_a_scene_ends_with_the_lights_where_the_room_has_them_when_the_saved_area_is_gone() {
+    let rig = Rig::new(RigSetup::default());
+    rig.seed(json!({ "roomMap": { "hueChannels": [{ "channelIndex": 0, "channelId": 0, "entertainmentAreaId": "area-1", "x": 0.8, "y": 0, "z": 0 }], "zones": [] } }));
+    running(&rig, ambilight(1.0), &[Hue]);
+    let handle = rig.handle();
+    handle
+        .state::<HueRuntimeStateStore>()
+        .runtime
+        .lock()
+        .unwrap()
+        .set_active_stream(Some(HueActiveStreamContext {
+            area_id: "area-1".to_string(),
+            ..dummy_active_stream_context()
+        }));
+    rig.seed(json!({ "lastHueAreaId": null }));
+    let placed = || {
+        let room = rig.running().room_geometry;
+        room.map(|room| room.hue_placements()[0].position_x)
+    };
+
+    start_test_on_hue(&rig);
+    assert_eq!(placed(), None, "setup: a test pattern has no room");
+    block_on(stop_led_test_pattern(rig.handle())).unwrap();
+    assert_eq!(placed(), Some(0.8), "after the test");
+
+    block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+    assert_eq!(placed(), Some(0.8), "in the scene");
+    stop_scene_lighting(&rig.handle()).unwrap();
+    assert!(rig.state().runtime.lock().unwrap().preview.scene.is_none());
+    assert_eq!(placed(), Some(0.8), "after the scene");
 }
 
 #[test]

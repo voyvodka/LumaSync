@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import type { HueChannelPlacement } from "@/shared/contracts/roomMap";
 import { IconButton } from "@/shared/ui/IconButton/IconButton";
-import { IconLed, IconTv } from "@/shared/ui/icons";
+import { IconHouseLight, IconLed, IconTv } from "@/shared/ui/icons";
 
 import type { ViewLight } from "../../model/viewLights";
 import { TYPE_DOT_COLOR } from "../../model/zoneColor";
@@ -14,7 +14,6 @@ import { IconMark, Identity, MainButton } from "../dock/CardParts";
 import parts from "../dock/CardParts.module.css";
 import { IconBack, IconIdentify } from "../dock/dockIcons";
 import { Disc } from "../dock/DockParts";
-import { DecorGlyph } from "../objects/DecorGlyph";
 import { type Blink, blinkMain, blinkStatus } from "./hueBlink";
 import styles from "./ViewLightCard.module.css";
 import { useViewLightFacts } from "./viewLightLabel";
@@ -73,7 +72,7 @@ export function ViewLightCard({ light, now, level, blink, onBack, onEdit, drive 
             mark:
               light.kind === "decor" ? (
                 <IconMark>
-                  <DecorGlyph />
+                  <IconHouseLight />
                 </IconMark>
               ) : light.kind === "hue" ? (
                 <Disc ghost={light.ghost} />

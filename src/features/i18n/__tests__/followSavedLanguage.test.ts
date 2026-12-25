@@ -1,4 +1,4 @@
-// The control popup is hidden and reused, never rebuilt: it must follow the
+// The preview's bar is hidden and reused, never rebuilt: it must follow the
 // language the user picks in Settings instead of keeping the one it was built in.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

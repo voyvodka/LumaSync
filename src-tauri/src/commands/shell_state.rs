@@ -213,12 +213,9 @@ impl PersistedShellState {
         Some(paths)
     }
 
-    /// The LED control popup's centre, in logical px.
-    pub fn popup_center(&self) -> Option<(f64, f64)> {
-        Some((
-            self.read("ledPreviewPopupCenterX")?,
-            self.read("ledPreviewPopupCenterY")?,
-        ))
+    /// Where the preview's bar was left, by display id; each place is read on its own.
+    pub fn preview_bar_places(&self) -> Option<StateMap> {
+        self.read("ledPreviewBar")
     }
 
     /// The mode last chosen. Its `targets` is not the saved selection —
@@ -366,11 +363,15 @@ impl PersistedShellState {
                 .map(|items| items.iter().collect())
                 .unwrap_or_default()
         };
-        Some(RoomPlacementView {
-            hue_channels: records("hueChannels")
+        let lights = |key: &str, name: &str| -> Vec<PlacementRecord> {
+            records(key)
                 .into_iter()
-                .filter_map(|record| read_value::<PlacementRecord>(record, "roomMap.hueChannels[]"))
-                .collect(),
+                .filter_map(|record| read_value::<PlacementRecord>(record, name))
+                .collect()
+        };
+        Some(RoomPlacementView {
+            hue_channels: lights("hueChannels", "roomMap.hueChannels[]"),
+            lights_aside: lights("hueLightsAside", "roomMap.hueLightsAside[]"),
             zones: records("zones")
                 .into_iter()
                 .filter_map(|record| read_value::<ZoneFrame>(record, "roomMap.zones[]"))
@@ -2042,25 +2043,16 @@ mod tests {
     }
 
     #[test]
-    fn shell_reads_cover_display_channel_and_popup_centre() {
+    fn shell_reads_cover_display_and_channel() {
         let state = persisted(
             r#"{ "shell-state": {
                 "selectedDisplayId": "display-2",
-                "updateChannel": "beta",
-                "ledPreviewPopupCenterX": 640.5,
-                "ledPreviewPopupCenterY": 400
+                "updateChannel": "beta"
             } }"#,
         )
         .unwrap();
         assert_eq!(state.selected_display_id().as_deref(), Some("display-2"));
         assert_eq!(state.update_channel().as_deref(), Some("beta"));
-        assert_eq!(state.popup_center(), Some((640.5, 400.0)));
-
-        let unplaced = persisted(
-            r#"{ "shell-state": { "ledPreviewPopupCenterX": null, "ledPreviewPopupCenterY": 400 } }"#,
-        )
-        .unwrap();
-        assert_eq!(unplaced.popup_center(), None);
         let wrong_type = persisted(r#"{ "shell-state": { "updateChannel": 3 } }"#).unwrap();
         assert_eq!(wrong_type.update_channel(), None);
     }

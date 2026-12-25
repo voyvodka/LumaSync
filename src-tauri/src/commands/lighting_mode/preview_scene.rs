@@ -8,15 +8,15 @@ use std::sync::Arc;
 use log::warn;
 use tauri::{AppHandle, Manager, Runtime};
 
-use super::config::LightingModeConfig;
+use super::config::{LightingModeConfig, LightingModeKind};
 use super::hydrate::{hydrate_mode_payload, stamp_stand_in};
 use super::latency::{LatencyResult, LatencySink};
 use super::led_test_pattern::{
     accept_retunes_after_restore, apply_and_broadcast, darken_after_restore, is_ambilight_start_ok,
-    restore_mode_after_test,
+    restore_mode_after_test, settle_after_restore, stop_led_test_pattern_blocking,
 };
 use super::live::retune_ambilight_live;
-use super::outputs::{ambilight_payload_for, dark_while_away, join_local_sink};
+use super::outputs::{ambilight_payload_for, dark_while_away, join_local_sink, latest_choice};
 use super::preview::build_twin_sink;
 use super::runtime::LightingRuntimeState;
 use super::snapshot::{OutputTarget, OutputTargets};
@@ -24,7 +24,8 @@ use super::strip_set::{strips_from, StripSet};
 use super::transition::{apply_mode_change, note_applied_mode, run_mode_transition, ApplyRequest};
 use crate::commands::ambilight_capture::supervised::StartedBy;
 use crate::commands::displays::aim_capture;
-use crate::commands::hue::state_store::HueRuntimeStateStore;
+use crate::commands::hue::hue_config::hue_start_request;
+use crate::commands::hue::state_store::{HueRuntimeStateStore, HueRuntimeTriggerSource};
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::preview::{PreviewSessionState, SceneKind};
 use crate::commands::runtime_telemetry::RuntimeTelemetryState;
@@ -36,13 +37,15 @@ pub enum SceneLighting {
     Running {
         brightness: f32,
         black_borders: bool,
+        /// Hue shows it too, its stream being up.
+        on_hue: bool,
     },
-    /// A test pattern owns the lights.
-    TestPatternActive,
     /// Nothing to light: no strip or WLED panel, and no Hue stream up.
     NoOutput,
     /// The user is away, and the lights stay off until the return.
     NobodyThere,
+    /// Something was pressed after it, before its turn came: it lit nothing.
+    Overtaken,
     /// Ambilight did not start; the interrupted mode is back. The apply's status.
     Failed(CommandStatus),
 }
@@ -55,7 +58,7 @@ pub enum SceneRestore {
     Off(CommandStatus),
 }
 
-/// Each latency sample, to the popup.
+/// Each latency sample, to the bar.
 fn latency_sink<R: Runtime>(app: &AppHandle<R>) -> LatencySink {
     let app = app.clone();
     Arc::new(move |result: &LatencyResult| {
@@ -65,7 +68,7 @@ fn latency_sink<R: Runtime>(app: &AppHandle<R>) -> LatencySink {
 
 /// The outputs a scene lights: those the user chose that can be driven now, or
 /// every one that can when nothing was chosen. Hue only with its stream already
-/// up: starting it belongs to the lighting transaction, as for a test pattern.
+/// up: the preview borrows one first (`borrow_hue_for_picture`), as a test pattern does.
 fn scene_targets(chosen: &OutputTargets, usb: bool, hue: bool) -> Vec<OutputTarget> {
     let wants = |target: OutputTarget| chosen.is_empty() || chosen.contains(&target);
     let mut targets = Vec::new();
@@ -78,15 +81,46 @@ fn scene_targets(chosen: &OutputTargets, usb: bool, hue: bool) -> Vec<OutputTarg
     targets
 }
 
+/// The user lights Hue and it is set up, so a scene opens its stream too.
+pub fn scene_wants_hue<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let chosen = app.state::<LightingRuntimeState>().outputs.intent().targets;
+    (chosen.is_empty() || chosen.contains(&OutputTarget::Hue))
+        && shell_state::persisted(app).is_some_and(|saved| {
+            hue_start_request(&saved, HueRuntimeTriggerSource::System).is_some()
+        })
+}
+
+pub fn hue_streams<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.state::<HueRuntimeStateStore>()
+        .output_live()
+        .current()
+        .is_some_and(|context| !context.channels.is_empty())
+}
+
+/// The press a scene starts for.
+#[derive(Clone, Copy, Debug)]
+pub struct ScenePress {
+    /// Its place among the presses that start or end a scene.
+    pub number: u64,
+    /// The newest choice of the lights when it was made.
+    pub choice: u64,
+}
+
+impl ScenePress {
+    fn is_newest<R: Runtime>(self, app: &AppHandle<R>) -> bool {
+        app.state::<PreviewSessionState>()
+            .is_last_press(self.number)
+            && latest_choice(app) == self.choice
+    }
+}
+
 /// Starts Ambilight for `kind`, or moves a running scene to it in place.
-pub fn start_scene_lighting<R: Runtime>(
+fn light_scene<R: Runtime>(
     app: &AppHandle<R>,
     kind: SceneKind,
+    press: u64,
 ) -> Result<SceneLighting, String> {
     let runtime_state = app.state::<LightingRuntimeState>();
-    if runtime_state.test_pattern_active() {
-        return Ok(SceneLighting::TestPatternActive);
-    }
     if dark_while_away(app) {
         return Ok(SceneLighting::NobodyThere);
     }
@@ -94,23 +128,29 @@ pub fn start_scene_lighting<R: Runtime>(
     let persisted = shell_state::persisted(app);
     let strips = strips_from(&app.state::<LocalOutputRegistry>(), persisted.as_ref())?;
     let hue_runtime_state = app.state::<HueRuntimeStateStore>();
-    let hue_up = hue_runtime_state
-        .output_live()
-        .current()
-        .is_some_and(|context| !context.channels.is_empty());
     let targets = scene_targets(
         &runtime_state.outputs.intent().targets,
         strips.primary().is_some(),
-        hue_up,
+        hue_streams(app),
     );
     if targets.is_empty() {
         return Ok(SceneLighting::NoOutput);
     }
 
+    // The scene was pressed last, so a running test ends. Its mode comes back first: that is
+    // the one the scene's own stop restores.
+    if runtime_state.test_pattern_active() {
+        stop_led_test_pattern_blocking(app)?;
+    }
+
     // The user's Ambilight as a choice of it would run — preset, display and
     // room map included — with the layout and output stamps filled after.
-    let mut config =
-        ambilight_payload_for(&targets, &runtime_state.tuning.stored(), persisted.as_ref());
+    let mut config = ambilight_payload_for(
+        &targets,
+        &runtime_state.tuning.stored(),
+        persisted.as_ref(),
+        hue_runtime_state.stream_area().as_deref(),
+    );
     stamp_stand_in(&mut config, &strips);
     hydrate_mode_payload(&mut config, &|| persisted.clone());
     let measuring = kind == SceneKind::Latency;
@@ -145,6 +185,7 @@ pub fn start_scene_lighting<R: Runtime>(
             }
         }
         owner.preview.scene = Some(kind);
+        owner.preview.scene_press = press;
         let result = apply_mode_change(
             &mut owner,
             ApplyRequest {
@@ -152,7 +193,8 @@ pub fn start_scene_lighting<R: Runtime>(
                 strips,
                 hue_output: Some(hue_runtime_state.output_live()),
                 waive_hue_gate: false,
-                restart_dead_worker: false,
+                // Pressed again, a scene starts anew where its worker or its capture died.
+                restart_dead_worker: true,
                 started_by: StartedBy::Press,
                 test_pattern: None,
                 preview_scene: true,
@@ -173,10 +215,15 @@ pub fn start_scene_lighting<R: Runtime>(
     note_applied_mode(app, &result.mode);
     match failed_prior {
         None => {
+            let on_hue = targets.contains(&OutputTarget::Hue);
+            if on_hue {
+                runtime_state.outputs.hold_hue_for_picture(press);
+            }
             let ambilight = result.mode.ambilight.as_ref();
             Ok(SceneLighting::Running {
                 brightness: ambilight.map_or(1.0, |ambilight| ambilight.brightness),
                 black_borders: ambilight.is_some_and(|ambilight| ambilight.black_border_detection),
+                on_hue,
             })
         }
         Some(prior) => {
@@ -186,7 +233,33 @@ pub fn start_scene_lighting<R: Runtime>(
     }
 }
 
-/// `start_scene_lighting` in the mode-change queue.
+/// `light_scene` in the mode-change queue. Whether it is still the newest press is asked in the turn:
+/// what was pressed while it waited may have had its own turn already, or stand right behind it.
+pub async fn start_scene_queued_for<R: Runtime>(
+    app: AppHandle<R>,
+    kind: SceneKind,
+    press: ScenePress,
+) -> Result<SceneLighting, String> {
+    run_mode_transition(app, move |app| {
+        if press.is_newest(app) {
+            light_scene(app, kind, press.number)
+        } else {
+            Ok(SceneLighting::Overtaken)
+        }
+    })
+    .await
+}
+
+/// A scene of no press, for the tests of the lights alone.
+#[cfg(test)]
+pub fn start_scene_lighting<R: Runtime>(
+    app: &AppHandle<R>,
+    kind: SceneKind,
+) -> Result<SceneLighting, String> {
+    light_scene(app, kind, 0)
+}
+
+#[cfg(test)]
 pub async fn start_scene_queued<R: Runtime>(
     app: AppHandle<R>,
     kind: SceneKind,
@@ -194,9 +267,51 @@ pub async fn start_scene_queued<R: Runtime>(
     run_mode_transition(app, move |app| start_scene_lighting(app, kind)).await
 }
 
-/// `stop_scene_lighting` in the mode-change queue.
-pub async fn stop_scene_queued<R: Runtime>(app: AppHandle<R>) -> Result<SceneRestore, String> {
-    run_mode_transition(app, |app| stop_scene_lighting(app)).await
+/// One more try for a scene, or a test, whose worker ended on a panic. The scene plays on; a test has
+/// its window, which hears that it ended, and the interrupted mode comes back. `false` with neither.
+pub(crate) async fn revive_borrowed_queued<R: Runtime>(app: AppHandle<R>) -> Result<bool, String> {
+    run_mode_transition(app, |app| {
+        let (scene, test) = {
+            let state = app.state::<LightingRuntimeState>();
+            let owner = state.lock_owner_recovered();
+            let preview = &owner.preview;
+            let scene = preview.scene.map(|kind| (kind, preview.scene_press));
+            (scene, preview.active_test_pattern.is_some())
+        };
+        if let Some((kind, press)) = scene {
+            if !matches!(
+                light_scene(app, kind, press)?,
+                SceneLighting::Running { .. }
+            ) {
+                stop_scene_lighting(app)?;
+                crate::commands::preview::scene_superseded(app, press);
+            }
+        } else if test {
+            stop_led_test_pattern_blocking(app)?;
+        }
+        Ok(scene.is_some() || test)
+    })
+    .await
+}
+
+/// `stop_scenes_up_to` in the mode-change queue.
+pub async fn stop_scenes_queued<R: Runtime>(
+    app: AppHandle<R>,
+    press: u64,
+) -> Result<SceneRestore, String> {
+    run_mode_transition(app, move |app| stop_scenes_up_to(app, press)).await
+}
+
+/// `stop_scene_lighting` for the presses up to `press`: a scene pressed since keeps the lights.
+pub fn stop_scenes_up_to<R: Runtime>(
+    app: &AppHandle<R>,
+    press: u64,
+) -> Result<SceneRestore, String> {
+    let lit = app.state::<LightingRuntimeState>().lit_scene();
+    if lit.is_some_and(|lit| lit > press) {
+        return Ok(SceneRestore::NotRunning);
+    }
+    stop_scene_lighting(app)
 }
 
 /// Ends the scene's Ambilight and brings back the mode it interrupted.
@@ -204,7 +319,7 @@ pub fn stop_scene_lighting<R: Runtime>(app: &AppHandle<R>) -> Result<SceneRestor
     let runtime_state = app.state::<LightingRuntimeState>();
     let prior = {
         let mut owner = runtime_state.lock_owner()?;
-        if owner.preview.scene.take().is_none() {
+        if owner.preview.end_scene().is_none() {
             return Ok(SceneRestore::NotRunning);
         }
         owner.preview.session_prior.take()
@@ -250,8 +365,17 @@ fn restore_interrupted<R: Runtime>(
     )
     .map_err(give_up)?;
     let scene_mode = runtime_state.lock_owner()?.active_mode.clone();
+    let interrupted = prior
+        .as_ref()
+        .map_or(LightingModeKind::Off, |prior| prior.kind);
     let stored = runtime_state.tuning.stored();
-    let restore = restore_mode_after_test(prior, &stored, &strips, &|| shell_state::persisted(app));
+    let restore = restore_mode_after_test(
+        prior,
+        &stored,
+        &strips,
+        &|| shell_state::persisted(app),
+        hue_runtime_state.stream_area().as_deref(),
+    );
     let apply = |mode: LightingModeConfig| apply_with(mode, &strips);
     let restored = apply(restore).map_err(give_up)?;
     // A gated restore (the strip unplugged mid-scene) returns before the
@@ -268,6 +392,7 @@ fn restore_interrupted<R: Runtime>(
         SceneRestore::Restored
     };
     accept_retunes_after_restore(app, stored.generation);
+    settle_after_restore(app, interrupted);
     darken_after_restore(app, &scene_mode);
     join_local_sink(app);
     Ok(outcome)

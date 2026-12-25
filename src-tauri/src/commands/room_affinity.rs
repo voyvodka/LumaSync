@@ -177,6 +177,8 @@ mod tests {
     fn channel(x: f32, y: f32, z: Option<f32>) -> HueAreaChannel {
         HueAreaChannel {
             channel_id: 0,
+            light_key: None,
+            bridge_position: None,
             light_ids: vec!["l".to_string()],
             screen_region: HueScreenRegion::Center,
             position_x: x,
@@ -344,6 +346,8 @@ mod tests {
             .hue_placements
             .push(HueChannelPlacementOverride {
                 channel_id: 0,
+                light_key: None,
+                standing: Default::default(),
                 position_x: f32::NAN,
                 position_y: 0.0,
                 position_z: None,

@@ -9,6 +9,7 @@ import type {
   HueRuntimeState,
 } from "@/shared/contracts/hue";
 import type { HueHealthSnapshot } from "@/shared/contracts/hueHealth";
+import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { idleHealth, runtimeStatus } from "../../__tests__/fakeHueHealth";
 
@@ -27,6 +28,20 @@ const getHueHealthMock = vi.fn<typeof hueHealthApiModule.getHueHealth>();
 
 vi.mock("../../hueHealthApi", () => ({
   getHueHealth: (...args: Parameters<typeof getHueHealthMock>) => getHueHealthMock(...args),
+}));
+
+const file = vi.hoisted(() => ({ state: {} as Record<string, unknown>, writes: 0, fails: false }));
+
+vi.mock("@/features/persistence/shellStore", () => ({
+  shellStore: {
+    update: async (fn: (current: Record<string, unknown>) => Record<string, unknown> | null) => {
+      const partial = fn(file.state);
+      if (partial === null) return file.state;
+      if (file.fails) throw new Error("disk full");
+      file.writes += 1;
+      return (file.state = { ...file.state, ...partial });
+    },
+  },
 }));
 
 function runtimeIn(state: HueRuntimeState): HueHealthSnapshot {
@@ -61,6 +76,7 @@ function response(
 describe("useHueAreaChannels", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    Object.assign(file, { state: {}, writes: 0, fails: false });
     getAreaChannelsMock.mockResolvedValue(response(HUE_AREA_CHANNELS_STATUS.OK, [CHANNEL]));
     getHueHealthMock.mockResolvedValue(runtimeIn("Idle"));
     vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -284,5 +300,69 @@ describe("useHueAreaChannels", () => {
         }),
       );
     });
+  });
+});
+
+// The page seeds as the room does, and through the same function: whichever is opened first is the one that
+// puts the bridge's lights into the rooms.
+describe("useHueAreaChannels — the rooms take what was read", () => {
+  /** Gapped, so an ordinal used for the bridge's id shows. */
+  const CHANNELS: HueAreaChannelInfo[] = [0, 2, 5].map((channelId, index) => ({ ...CHANNEL, index, channelId, lightKey: `ent-${channelId}:0` }));
+  const lights = () => (file.state.roomMap as RoomMapConfig).hueChannels;
+  const stored = CHANNELS.map((ch) => ({ channelIndex: ch.index, channelId: ch.channelId, lightKey: ch.lightKey, entertainmentAreaId: "area-1", x: 0, y: 0, z: 0, zOrigin: "bridge" as const }));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    Object.assign(file, { state: {}, writes: 0, fails: false });
+    getAreaChannelsMock.mockResolvedValue(response(HUE_AREA_CHANNELS_STATUS.OK, CHANNELS));
+    getHueHealthMock.mockResolvedValue(runtimeIn("Idle"));
+  });
+
+  it("stores a light the rooms have never seen, before the page is handed the list", async () => {
+    const seen: number[] = [];
+    const { result } = renderHook(() => {
+      const hook = useHueAreaChannels(BRIDGE, CREDENTIALS, "area-1");
+      if (hook.areaChannels.length > 0) seen.push(lights().length);
+      return hook;
+    });
+    await waitFor(() => expect(result.current.areaChannels).toHaveLength(3));
+    expect(lights()).toEqual([
+      expect.objectContaining({ channelIndex: 0, channelId: 0, lightKey: "ent-0:0", entertainmentAreaId: "area-1" }),
+      expect.objectContaining({ channelIndex: 1, channelId: 2 }),
+      expect.objectContaining({ channelIndex: 2, channelId: 5 }),
+    ]);
+    expect(seen[0]).toBe(3);
+  });
+
+  it("writes nothing when every light is stored already", async () => {
+    file.state = { roomMap: { ...DEFAULT_ROOM_MAP, hueChannels: stored } };
+    const { result } = renderHook(() => useHueAreaChannels(BRIDGE, CREDENTIALS, "area-1"));
+    await waitFor(() => expect(result.current.areaChannels).toHaveLength(3));
+    expect(file.writes).toBe(0);
+  });
+
+  it("gives a light stored before bridge ids existed its id and its key", async () => {
+    file.state = { roomMap: { ...DEFAULT_ROOM_MAP, hueChannels: stored.map(({ channelId: _id, lightKey: _key, ...rest }) => ({ ...rest, x: 0.4 })) } };
+    const { result } = renderHook(() => useHueAreaChannels(BRIDGE, CREDENTIALS, "area-1"));
+    await waitFor(() => expect(result.current.areaChannels).toHaveLength(3));
+    expect(file.writes).toBe(1);
+    expect(lights().map(({ channelId, lightKey, x }) => [channelId, lightKey, x])).toEqual([[0, "ent-0:0", 0.4], [2, "ent-2:0", 0.4], [5, "ent-5:0", 0.4]]);
+  });
+
+  it("takes no failed answer for an area without lights", async () => {
+    file.state = { roomMap: { ...DEFAULT_ROOM_MAP, hueChannels: stored } };
+    getAreaChannelsMock.mockResolvedValue(response(HUE_AREA_CHANNELS_STATUS.FAILED));
+    const { result } = renderHook(() => useHueAreaChannels(BRIDGE, CREDENTIALS, "area-1"));
+    await waitFor(() => expect(result.current.channelsStatus).toBe(HUE_AREA_CHANNELS_STATUS.FAILED));
+    expect(file.writes).toBe(0);
+  });
+
+  it("still shows the list when the file cannot be written", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    file.fails = true;
+    const { result } = renderHook(() => useHueAreaChannels(BRIDGE, CREDENTIALS, "area-1"));
+    await waitFor(() => expect(result.current.areaChannels).toHaveLength(3));
+    expect(consoleError).toHaveBeenCalledWith(expect.stringContaining("disk full"));
+    consoleError.mockRestore();
   });
 });

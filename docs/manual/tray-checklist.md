@@ -40,7 +40,7 @@ Settings → General → "Close button" is on "Keep running".
 - [ ] The line under it names the running mode and its outputs, or says that the lights are off.
 - [ ] Lights Off, Ambilight, Solid Colour and Effect start that mode with the window closed, and the running one is ticked.
 - [ ] A mode that cannot start says why in a system notification.
-- [ ] "Show LED Preview" opens the preview, also with the window closed, and brings its controls back when it is already open.
+- [ ] "Show LEDs on Screen" puts the LEDs and the bar on the screen, also with the window closed, and is checked for as long as they are there. Pressed again it takes them off, with a test picture playing too. With no display or no light set up it cannot be pressed.
       When it cannot open, the app says so.
 - [ ] "Close Overlays" closes an open LED preview or LED Setup overlay.
 - [ ] The menu follows the app's language when it is changed.
