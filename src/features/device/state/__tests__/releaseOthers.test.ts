@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { LocalOutputsSnapshot } from "@/shared/contracts/device";
 
-import { releaseOtherLocalOutputs, type ReleaseOthersDeps } from "../releaseOthers";
+import { withoutWledDevice } from "@/features/strips/model/stripWrites";
+import { DEFAULT_SHELL_STATE } from "@/shared/contracts/shell";
+import type { LedStrip } from "@/shared/contracts/strips";
+
+import { letWledGo, releaseOtherLocalOutputs, type LetWledGoDeps, type ReleaseOthersDeps } from "../releaseOthers";
 
 const strip = (portName: string, connected: boolean) =>
   ({
@@ -22,6 +26,49 @@ function deps(outputs: LocalOutputsSnapshot["outputs"] | null) {
     forgetWled: vi.fn<ReleaseOthersDeps["forgetWled"]>().mockResolvedValue("WLED_FORGET_OK"),
   };
 }
+
+describe("letWledGo", () => {
+  const strip = (id: string, enabled: boolean, ip?: string): LedStrip => ({
+    id,
+    enabled,
+    transport: ip ? { kind: "wled", sink: { ip, port: 4048, ledCount: 60, protocol: "ddp" } } : { kind: "serial", portName: "COM3" },
+    hardware: {},
+  });
+
+  /** A file, and a forget that takes the device's strips out of it as Rust does. */
+  function file(...ledStrips: LedStrip[]) {
+    let state = { ...DEFAULT_SHELL_STATE, ledStrips };
+    const deps: LetWledGoDeps = {
+      load: async () => state,
+      update: async (edit) => {
+        state = { ...state, ...edit(state) } as typeof state;
+        return state;
+      },
+      forget: async (ip) => {
+        state = { ...state, ...withoutWledDevice(state, ip) } as typeof state;
+        return "WLED_FORGET_OK";
+      },
+    };
+    return { deps, strips: () => state.ledStrips };
+  }
+
+  // Its name and layout went with it, on a press of Connect on another strip.
+  it("keeps the strip of a device that is only switched off, in its place", async () => {
+    const saved = [strip("panel", false, "10.0.0.5"), strip("desk", true)];
+    const { deps, strips } = file(...saved);
+    expect(await letWledGo("10.0.0.5", deps)).toBe("WLED_FORGET_OK");
+    expect(strips()).toEqual(saved);
+  });
+
+  it("writes nothing for a device no strip names any more, or one Rust kept", async () => {
+    const { deps } = file(strip("desk", true));
+    const update = vi.fn<LetWledGoDeps["update"]>(deps.update);
+    await letWledGo("10.0.0.5", { ...deps, update });
+    const kept = file(strip("panel", false, "10.0.0.5"));
+    expect(await letWledGo("10.0.0.5", { ...kept.deps, update, forget: async () => "WLED_FORGET_FAILED" })).toBe("WLED_FORGET_FAILED");
+    expect(update).not.toHaveBeenCalled();
+  });
+});
 
 describe("releaseOtherLocalOutputs", () => {
   it("lets go of every other connected output after a strip is connected", async () => {

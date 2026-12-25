@@ -284,6 +284,55 @@ describe("StripPage — the strip's state and its one action", () => {
   });
 });
 
+// Beside another strip that is on, its switch on Lights is held: this page is the way back.
+describe("StripPage — a strip that is off and not connected", () => {
+  const card = { variant: "error", code: SERIAL_CONNECT_STATUS.IO_ERROR, message: "held", details: "os error 5" } as const;
+
+  it("is connected by the user's own connect, and not blinked", async () => {
+    port(false);
+    const state = device({ lastSuccessfulPort: "COM3" });
+    await renderPage({ light: strip("off"), device: state });
+    expect(screen.getByTestId("strip-state")).toHaveTextContent("lights:state.off");
+    expect(screen.queryByTestId("strip-flash")).toBeNull();
+    const connect = screen.getByTestId("strip-connect");
+    expect(connect).toHaveTextContent("device:strip.action.connect");
+
+    await act(async () => void fireEvent.click(connect));
+    expect(screen.getByTestId("strip-state")).toHaveTextContent("lights:state.connecting");
+    expect(state.selectPort).toHaveBeenCalledExactlyOnceWith(PORT);
+    expect(state.connectSelectedPort).toHaveBeenCalledTimes(1);
+    expect(ensure).toHaveBeenCalledWith(PORT, "COM3");
+    // Which refuses a strip that is switched off.
+    expect(retryLight).not.toHaveBeenCalled();
+  });
+
+  it("says why its port would not open, from the launch's try or the user's", async () => {
+    port(false, "os error 5");
+    const view = await renderPage({ light: strip("off") });
+    expect(screen.getByTestId("strip-connect")).toHaveTextContent("device:strip.action.retry");
+    expect(screen.getByTestId("strip-connect-error")).toBeInTheDocument();
+    view.unmount();
+
+    world.snapshot = { ...world.snapshot, outputs: [] };
+    await renderPage({ light: strip("off"), device: device({ selectedPort: PORT, statusCard: card }) });
+    expect(screen.getByTestId("strip-connect")).toHaveTextContent("device:strip.action.retry");
+    expect(screen.getByTestId("strip-connect-error")).toBeInTheDocument();
+  });
+
+  it("asks for the cable where that is out", async () => {
+    port(false);
+    const [entry] = world.snapshot.outputs;
+    world.snapshot = {
+      ...world.snapshot,
+      outputs: [{ ...entry!, status: { code: "PORT_NOT_FOUND", message: "", details: null } } as LocalOutputsSnapshot["outputs"][number]],
+    };
+    await renderPage({ light: strip("off") });
+    expect(screen.getByTestId("strip-connect-error")).toBeInTheDocument();
+    expect(screen.queryByTestId("strip-connect")).toBeNull();
+    expect(screen.queryByTestId("strip-flash")).toBeNull();
+  });
+});
+
 describe("StripPage — flash and ask", () => {
   it("No turns the strip into Didn't light with what to check; Yes clears it", async () => {
     await renderPage();

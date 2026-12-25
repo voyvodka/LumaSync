@@ -33,7 +33,7 @@ export async function persistSerialPort(
 ): Promise<void> {
   let assumed = false;
   await updateShellState((current) => {
-    assumed = answered === undefined && awaitsSerialFirmware(current);
+    assumed = answered === undefined && awaitsSerialFirmware(current, portName);
     return withSerialTransport(current, portName, answered?.profile ?? FIRMWARE_PROFILE.ADALIGHT);
   });
   // A strip connected again keeps the line it was added with until it lights.

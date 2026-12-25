@@ -5,8 +5,13 @@ import {
   type LocalOutputsSnapshot,
 } from "@/shared/contracts/device";
 
+import type { ShellState } from "@/shared/contracts/shell";
+import { shellStore } from "@/features/persistence/shellStore";
+import { offStripsOnWled, withStripsBack } from "@/features/strips/model/stripWrites";
+
 import { disconnectSerialPort } from "../deviceConnectionApi";
 import { sameDriven } from "../model/localOutputs";
+import type { ShellStateUpdater } from "../outputChannelPersistence";
 import { forgetWledDevice } from "../wledApi";
 import { localOutputs } from "./localOutputsStore";
 
@@ -50,11 +55,33 @@ export async function releaseOtherLocalOutputs(kept: DrivenOutputRef, deps: Rele
   );
 }
 
+export interface LetWledGoDeps {
+  load: () => Promise<ShellState>;
+  update: ShellStateUpdater;
+  forget: (ip: string) => Promise<string>;
+}
+
+/**
+ * Rust lets a WLED device go by forgetting it, which takes its strip out of the file. One that was only
+ * switched off, for the strip that takes its place, is put back with its name and layout.
+ */
+export async function letWledGo(ip: string, { load, update, forget }: LetWledGoDeps): Promise<string> {
+  const kept = offStripsOnWled(await load(), ip);
+  const code = await forget(ip);
+  if (kept.length > 0 && code === WLED_STATUS.FORGET_OK) await update((state) => withStripsBack(state, kept));
+  return code;
+}
+
 /** The app's switch: reads the registry, then lets go of every other output through Rust. */
 export function releaseOthersInApp(kept: DrivenOutputRef): Promise<void> {
   return releaseOtherLocalOutputs(kept, {
     read: () => localOutputs.refresh(),
     disconnectSerial: async (portName) => (await disconnectSerialPort(portName)).status.code,
-    forgetWled: async (ip) => (await forgetWledDevice(ip)).status.code,
+    forgetWled: (ip) =>
+      letWledGo(ip, {
+        load: () => shellStore.load(),
+        update: (edit) => shellStore.update(edit),
+        forget: async (address) => (await forgetWledDevice(address)).status.code,
+      }),
   });
 }

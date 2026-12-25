@@ -5,7 +5,7 @@ import { stripRow } from "@/test/lights";
 
 import { STRIP_PAGE_VIEW, stripViewOf, type StripPageFacts } from "../stripState";
 
-const facts: StripPageFacts = { trying: false, unlit: false, firmwareMismatch: false };
+const facts: StripPageFacts = { trying: false, unlit: false, firmwareMismatch: false, out: null };
 const view = (row: LightRow, page: Partial<StripPageFacts> = {}) => stripViewOf(row, { ...facts, ...page });
 
 describe("stripViewOf", () => {
@@ -28,6 +28,16 @@ describe("stripViewOf", () => {
   it("offers a blink on one that is switched off, and a connect on one that was let go of", () => {
     expect(view(stripRow("off"))).toMatchObject({ word: "lights:state.off", action: "flash" });
     expect(view(stripRow("off", { on: true }))).toMatchObject({ word: "lights:state.notConnected", action: "connect" });
+  });
+
+  // Blink could only fail there, and nothing else was offered.
+  it("offers the way back, and no blink, on one that is off and cannot be reached", () => {
+    const off = stripRow("off");
+    expect(view(off, { out: "away" })).toMatchObject({ word: "lights:state.off", action: "connect" });
+    expect(view(off, { out: "refused", unlit: true })).toMatchObject({ word: "lights:state.off", action: "retry" });
+    // Rust opens it when the cable is back.
+    expect(view(off, { out: "unplugged" })).toMatchObject({ word: "lights:state.off", action: null });
+    expect(view(off, { out: "away", trying: true })).toBe(STRIP_PAGE_VIEW.connecting);
   });
 
   // Rust opens it when the cable is back.

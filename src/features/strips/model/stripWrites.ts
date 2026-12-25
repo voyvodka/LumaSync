@@ -83,12 +83,37 @@ export function withColorCorrection(
   return { colorCorrection, ledStrips: strips };
 }
 
+/** A file edited by hand can hold a device with no address. */
+function isOnWled({ transport }: LedStrip, ip: string): boolean {
+  return transport?.kind === "wled" && typeof transport.sink.ip === "string" && transport.sink.ip.trim() === ip.trim();
+}
+
+function isOn(strip: LedStrip, device: StripTransport): boolean {
+  if (device.kind === "wled") return isOnWled(strip, device.sink.ip);
+  return strip.transport?.kind === "serial" && strip.transport.portName === device.portName;
+}
+
 /**
- * The target strip is now driven through `transport`. One local sink is bound at a time, so any
+ * `strips[at]` turned on, on the device it is saved with. One strip is lit at a time, so the others are
+ * switched off for it, and stay as they are otherwise. One that is on already takes nobody's place.
+ */
+function withOwnStripOn(strips: readonly LedStrip[], at: number, transport: StripTransport): LedStrip[] {
+  const taken = strips[at]!.enabled;
+  return strips.map((strip, other) => {
+    if (other === at) return { ...strip, transport, enabled: true };
+    return taken || !strip.enabled ? strip : { ...strip, enabled: false };
+  });
+}
+
+/**
+ * A strip saved on this device already is the one that is driven. Else the target strip is now driven
+ * through `transport`. One local sink is bound at a time, so any
  * other strip holding the other kind is dropped — its boot path would connect it beside this one — as saving
  * one key used to delete the other.
  */
 function withTransport(state: ShellState, transport: StripTransport, portName?: string): StripsPatch {
+  const own = stripsOf(state).findIndex((strip) => isOn(strip, transport));
+  if (own !== -1) return { ledStrips: withOwnStripOn(stripsOf(state), own, transport) };
   const { strips, index } = editTarget(state, (strip) => ({ ...strip, transport }), { portName });
   return {
     ledStrips: strips.filter(
@@ -98,11 +123,12 @@ function withTransport(state: ShellState, transport: StripTransport, portName?: 
 }
 
 /**
- * Whether a serial controller connected now is this strip's first, so its firmware is still open. A
+ * Whether the serial controller on `portName` is its strip's first, so its firmware is still open. A
  * strip that has a port and no profile runs as LumaSync v1 and may be lit by it: it is never switched.
  */
-export function awaitsSerialFirmware(state: ShellState): boolean {
+export function awaitsSerialFirmware(state: ShellState, portName: string): boolean {
   const strips = stripsOf(state);
+  if (strips.some((strip) => isOn(strip, { kind: "serial", portName }))) return false;
   const target = strips[targetIndex(strips)];
   return target === undefined || (target.transport?.kind !== "serial" && target.hardware.firmwareProfile == null);
 }
@@ -111,7 +137,7 @@ export function awaitsSerialFirmware(state: ShellState): boolean {
 export function withSerialTransport(state: ShellState, portName: string, firmware?: FirmwareProfile): StripsPatch {
   const patch = withTransport(state, { kind: "serial", portName }, portName);
   // LumaSync v1 is what an absent profile means, and stays unsaved.
-  if (firmware === undefined || firmware === FIRMWARE_PROFILE.LUMASYNC_V1 || !awaitsSerialFirmware(state)) return patch;
+  if (firmware === undefined || firmware === FIRMWARE_PROFILE.LUMASYNC_V1 || !awaitsSerialFirmware(state, portName)) return patch;
   const strips = patch.ledStrips!;
   const index = targetIndex(strips);
   return { ledStrips: strips.map((strip, at) => (at === index ? patchHardware(strip, { firmwareProfile: firmware }) : strip)) };
@@ -125,6 +151,7 @@ export function withWledTransport(state: ShellState, sink: WledUdpSinkConfig): S
   const strips = stripsOf(state);
   const before = strips[targetIndex(strips)];
   const patch = withTransport(state, { kind: "wled", sink });
+  if (strips.some((strip) => isOn(strip, { kind: "wled", sink }))) return patch;
   if (before?.transport?.kind !== "serial" || before.hardware.firmwareProfile != null) return patch;
   return {
     ledStrips: patch.ledStrips!.map((strip) =>
@@ -141,8 +168,7 @@ export function withWledTransport(state: ShellState, sink: WledUdpSinkConfig): S
 export function withoutWledDevice(state: ShellState, ip: string): StripsPatch | null {
   const strips = stripsOf(state);
   const primary = strips.findIndex((strip) => strip.enabled);
-  const onDevice = (strip: LedStrip) =>
-    strip.transport?.kind === "wled" && typeof strip.transport.sink.ip === "string" && strip.transport.sink.ip.trim() === ip.trim();
+  const onDevice = (strip: LedStrip) => isOnWled(strip, ip);
   if (!strips.some(onDevice)) return null;
   const next: LedStrip[] = [];
   strips.forEach((strip, at) => {
@@ -152,4 +178,19 @@ export function withoutWledDevice(state: ShellState, ip: string): StripsPatch | 
     if (kept.layout !== undefined || Object.values(kept.hardware).some((value) => value != null)) next.push(kept);
   });
   return { ledStrips: next };
+}
+
+/** The strips on the WLED device at `ip` that are switched off, each with its place in the list. */
+export function offStripsOnWled(state: ShellState, ip: string): { strip: LedStrip; at: number }[] {
+  return stripsOf(state).flatMap((strip, at) =>
+    !strip.enabled && isOnWled(strip, ip) ? [{ strip, at }] : [],
+  );
+}
+
+/** The state with those strips in their places again, where they are gone. */
+export function withStripsBack(state: ShellState, kept: readonly { strip: LedStrip; at: number }[]): StripsPatch | null {
+  const strips = [...stripsOf(state)];
+  const gone = kept.filter(({ strip }) => strips.every(({ id }) => id !== strip.id));
+  for (const { strip, at } of gone) strips.splice(at, 0, strip);
+  return gone.length === 0 ? null : { ledStrips: strips };
 }

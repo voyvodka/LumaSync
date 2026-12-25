@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_COLOR_CORRECTION, type WledUdpSinkConfig } from "@/shared/contracts/device";
 import { DEFAULT_SHELL_STATE, type ShellState } from "@/shared/contracts/shell";
 import type { LedStrip } from "@/shared/contracts/strips";
-import { withColorCorrection, withoutWledDevice, withSerialTransport, withStripLayout, withWledTransport } from "../stripWrites";
+import { awaitsSerialFirmware, withColorCorrection, withoutWledDevice, withSerialTransport, withStripLayout, withWledTransport } from "../stripWrites";
 
 const SINK: WledUdpSinkConfig = { ip: "10.0.0.5", port: 4048, ledCount: 60, protocol: "ddp" };
 const LAYOUT = { totalLeds: 60 } as never;
@@ -103,6 +103,30 @@ describe("transports", () => {
       strip("a", { transport: { kind: "wled", sink: SINK }, layout: LAYOUT, hardware: { firmwareProfile: "lumasync-v1" } }),
       strip("c", { enabled: false }),
     ]);
+  });
+
+  // The strip that was on became a second one on the same device, and its own port was lost.
+  it("turns on the strip that is saved on the device already, and keeps the others as they were, off", () => {
+    const usb = strip("a", { transport: { kind: "serial", portName: "COM3" }, layout: LAYOUT });
+    const panel = strip("b", { enabled: false, name: "Panel", transport: { kind: "wled", sink: SINK } });
+    const onPanel = withWledTransport(state({ ledStrips: [usb, panel] }), { ...SINK, ledCount: 90 }).ledStrips!;
+    expect(onPanel).toEqual([
+      { ...usb, enabled: false },
+      { ...panel, enabled: true, transport: { kind: "wled", sink: { ...SINK, ledCount: 90 } } },
+    ]);
+    expect(awaitsSerialFirmware(state({ ledStrips: onPanel }), "COM3")).toBe(false);
+    expect(withSerialTransport(state({ ledStrips: onPanel }), "COM3", "adalight").ledStrips).toEqual([
+      usb,
+      { ...panel, transport: { kind: "wled", sink: { ...SINK, ledCount: 90 } } },
+    ]);
+  });
+
+  it("switches nothing off for a strip that is on already", () => {
+    const [desk, shelf] = [
+      strip("a", { transport: { kind: "serial", portName: "COM3" } }),
+      strip("b", { transport: { kind: "serial", portName: "COM4" } }),
+    ];
+    expect(withSerialTransport(state({ ledStrips: [desk, shelf] }), "COM4").ledStrips).toEqual([desk, shelf]);
   });
 
   it("names LumaSync v1 only for a strip that leaves a port with no profile", () => {

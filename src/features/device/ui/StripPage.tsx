@@ -4,10 +4,13 @@ import { useTranslation } from "react-i18next";
 import {
   DEFAULT_LED_COLOR_ORDER,
   DEFAULT_SERIAL_BAUD,
+  DEVICE_ERROR_CODES,
   FIRMWARE_PROFILE,
   LED_CHIP_TYPE,
+  SERIAL_CONNECT_STATUS,
   SERIAL_DISCONNECT_STATUS,
   SERIAL_HEALTH_CODES,
+  SERIAL_OUTPUT_STATUS,
   type LedColorOrder,
   type SerialBaud,
 } from "@/shared/contracts/device";
@@ -15,7 +18,7 @@ import { LIGHT_STATE, type LightRow } from "@/shared/contracts/lights";
 import { LIGHTING_MODE_KIND, normalizeColorOrder } from "@/shared/contracts/mode";
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import type { StripHardware } from "@/shared/contracts/strips";
-import { lightWhyOf } from "@/features/lights/model/lightState";
+import { isSwitchedOff, lightWhyOf } from "@/features/lights/model/lightState";
 import { retryOneLight } from "@/features/lights/state/lightCommands";
 import { useOptionalLightingState, type LightingControlState } from "@/features/mode/state/lightingControl";
 import { shellStore } from "@/features/persistence/shellStore";
@@ -31,7 +34,7 @@ import { shortPortName } from "../model/deviceRail";
 import { hardwareOf } from "../model/lightHardware";
 import { serialEntry } from "../model/localOutputs";
 import { STRIP_PAGE_VIEW, stripViewOf } from "../model/stripState";
-import { addToRoomMap, useRosterFailed } from "../state/connectAsUser";
+import { addToRoomMap, connectAsUser, useRosterFailed } from "../state/connectAsUser";
 import { markFirmwareAssumed, useFirmwareAssumed } from "../state/assumedFirmware";
 import { useLocalOutputs } from "../state/localOutputsStore";
 import { FLASH_PROBLEM_KEYS, useStripUnlit, type FlashOutcome } from "../state/stripFlash";
@@ -44,7 +47,7 @@ import { StripHealthRow, type HealthResult } from "./StripHealthRow";
 import { StripLayoutRow } from "./StripLayoutRow";
 import { StripName } from "./StripName";
 import { useStripForget } from "./useStripForget";
-import { LightWhyNote, UnlitHelp } from "./StripNotes";
+import { CodedNote, LightWhyNote, UnlitHelp, connectFailedOn } from "./StripNotes";
 import { StripSpeedRow } from "./StripSpeedRow";
 import { StripWhiteRow } from "./StripWhiteRow";
 import pageStyles from "@/shared/ui/SettingRow/SettingPage.module.css";
@@ -67,6 +70,9 @@ export interface StripPageProps {
   autoFlash?: boolean;
   onAutoFlashDone?: () => void;
 }
+
+/** What an entry says of a port that is closed and did not fail: it was let go of. */
+const NO_FAILURE: ReadonlySet<string> = new Set([SERIAL_CONNECT_STATUS.OK, SERIAL_OUTPUT_STATUS.DISCONNECTED]);
 
 /** A mode writes to the local output, and holds the strip's port open to do it. */
 const selectLocalOutputLit = (state: LightingControlState | null) =>
@@ -121,7 +127,17 @@ export function StripPage({
   const [retrying, setRetrying] = useState(false);
   const trying = useHeldFlag(retrying || light.state === LIGHT_STATE.OPENING);
   const connected = entry?.connected === true;
-  const view = stripViewOf(light, { trying, unlit, firmwareMismatch: connected && advertised !== undefined && advertised !== profile });
+  // Of a strip that is switched off the row says no more than that: its port, and the user's own connect,
+  // say why it is out.
+  const out = isSwitchedOff(light) && !connected;
+  const refused = entry !== null && !NO_FAILURE.has(entry.status.code) ? entry.status : null;
+  const failure = useHeldValue(out ? (connectFailedOn(device, port) ? device.statusCard : refused) : null, trying);
+  const view = stripViewOf(light, {
+    trying,
+    unlit,
+    firmwareMismatch: connected && advertised !== undefined && advertised !== profile,
+    out: !out ? null : entry?.status.code === DEVICE_ERROR_CODES.PORT_NOT_FOUND ? "unplugged" : failure === null ? "away" : "refused",
+  });
 
   const [flashProblem, setFlashProblem] = useState<Exclude<FlashOutcome, "lit"> | null>(null);
   const [disconnectFailed, setDisconnectFailed] = useState(false);
@@ -156,11 +172,12 @@ export function StripPage({
     };
   }, [port]);
 
-  // Answers before the try is over: the row says what comes of it.
+  // `retry_light` refuses a strip that is switched off: the user's own connect opens its port and turns it
+  // on, in the place of the one that was. For the others the row says what comes of the try.
   const retry = () => {
     setDisconnectFailed(false);
     setRetrying(true);
-    retryOneLight(light.id)
+    (out ? connectAsUser(device, port) : retryOneLight(light.id))
       .catch((error: unknown) => console.error("[LumaSync] trying the strip again failed:", error))
       .finally(() => setRetrying(false));
   };
@@ -283,6 +300,9 @@ export function StripPage({
             menu={{ label: t("device:strip.action.more", { name }), items: menuItems, testId: "strip-more" }}
           >
             <Reveal open={why !== null}>{why ? <LightWhyNote why={why} code={whyCode} details={osError} /> : null}</Reveal>
+            <Reveal open={failure !== null}>
+              {failure ? <CodedNote failure={failure} testId="strip-connect-error" /> : null}
+            </Reveal>
             <Reveal open={flashProblem !== null}>
               {flashProblem ? (
                 <RowNote tone="error" testId="strip-flash-problem">

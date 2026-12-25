@@ -74,6 +74,11 @@ export function isLetGo({ on, state }: Pick<Standing, "on" | "state">): boolean 
   return on && state === LIGHT_STATE.OFF;
 }
 
+/** Off by its switch, and nothing is sent to it. Its row says no more, not even whether it is there. */
+export function isSwitchedOff({ on, state }: Pick<Standing, "on" | "state">): boolean {
+  return !on && state === LIGHT_STATE.OFF;
+}
+
 export function lightViewOf(light: Standing): LightView {
   const { brand, state, reason } = light;
   if (isLetGo(light)) return LIGHT_VIEW.notConnected;

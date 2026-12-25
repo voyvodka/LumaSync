@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { WLED_STATUS, type WledCommandStatus, type WledDeviceInfo } from "@/shared/contracts/device";
 import { LIGHT_REASON, LIGHT_STATE, RETRY_LIGHT_STATUS, type LightRow } from "@/shared/contracts/lights";
 import { parseCommandError } from "@/shared/contracts/status";
-import { isLetGo, lightWhyOf } from "@/features/lights/model/lightState";
+import { isLetGo, isSwitchedOff, lightWhyOf } from "@/features/lights/model/lightState";
 import { retryOneLight } from "@/features/lights/state/lightCommands";
 import { useHeldFlag, useHeldValue } from "@/shared/lib/useHeldFlag";
 import { DeviceStateRow } from "@/shared/ui/DeviceStateRow/DeviceStateRow";
@@ -13,7 +13,9 @@ import { RowButton, RowNote, SettingRow } from "@/shared/ui/SettingRow/SettingRo
 
 import { STRIP_PAGE_VIEW, stripViewOf } from "../model/stripState";
 import { FLASH_PROBLEM_KEYS, useStripUnlit, type FlashOutcome } from "../state/stripFlash";
-import type { WledConnectDeps } from "../state/useWledConnect";
+import { wledOutput } from "../model/localOutputs";
+import { useLocalOutputs } from "../state/localOutputsStore";
+import { useWledConnect, type WledConnectDeps } from "../state/useWledConnect";
 import type { ActiveWledSink } from "../useWledSink";
 import { testWledBridge } from "../wledApi";
 import { WledAddressRow } from "./AddStripRows";
@@ -71,10 +73,19 @@ export function WledStripPage({
   const sink = wled.savedSink?.ip === ip ? wled.savedSink : null;
   const unlit = useStripUnlit(light.id);
   const bound = wled.activeWledIp === ip;
+  // Of a device that is switched off the row says no more than that: the registry, and the user's own
+  // connect, say why it is out.
+  const answers = useLocalOutputs(({ snapshot }) => wledOutput(snapshot)?.reachable !== false);
+  const restore = useLocalOutputs(({ snapshot }) => (snapshot?.wledRestore?.ip === ip ? snapshot.wledRestore : null));
+  const out = isSwitchedOff(light) && !(bound && answers);
+  const connector = useWledConnect(connectDeps);
+  const [connectFailure, setConnectFailure] = useState<WledCommandStatus | null>(null);
+  const restoring = out && restore !== null && restore.status === null;
   const [retrying, setRetrying] = useState(false);
-  const trying = useHeldFlag(retrying || light.state === LIGHT_STATE.OPENING);
+  const trying = useHeldFlag(retrying || restoring || connector.connecting === ip || light.state === LIGHT_STATE.OPENING);
+  const failure = useHeldValue(out ? (connectFailure ?? restore?.status ?? null) : null, trying);
   const [flashProblem, setFlashProblem] = useState<Exclude<FlashOutcome, "lit"> | null>(null);
-  const view = stripViewOf(light, { trying, unlit, firmwareMismatch: false });
+  const view = stripViewOf(light, { trying, unlit, firmwareMismatch: false, out: !out ? null : failure === null ? "away" : "refused" });
   const isUnlit = view === STRIP_PAGE_VIEW.unlit;
   const why = useHeldValue(lightWhyOf(light), trying);
   const whyCode = useHeldValue(light.detail, trying);
@@ -125,6 +136,13 @@ export function WledStripPage({
     }
   };
 
+  // `retry_light` refuses one that is switched off: the user's own connect binds it and turns it on, in the
+  // place of the strip that was.
+  const connect = async () => {
+    const status = await connector.connect(ip, wled.markConnected);
+    setConnectFailure(status.code === WLED_STATUS.CONNECT_OK ? null : status);
+  };
+
   const forget = useStripForget(light.id, name);
 
   const action =
@@ -138,7 +156,7 @@ export function WledStripPage({
         onAutoDone={onAutoFlashDone}
       />
     ) : view.action === "connect" || view.action === "retry" ? (
-      <RowButton primary onClick={() => void retry()} data-testid="strip-connect">
+      <RowButton primary onClick={() => void (out ? connect() : retry())} data-testid="strip-connect">
         {t(view.action === "retry" ? "device:strip.action.retry" : "device:strip.action.connect")}
       </RowButton>
     ) : null;
@@ -167,6 +185,9 @@ export function WledStripPage({
             menu={{ label: t("device:strip.action.more", { name }), items: menuItems, testId: "strip-more" }}
           >
             <Reveal open={why !== null}>{why ? <LightWhyNote why={why} code={whyCode} /> : null}</Reveal>
+            <Reveal open={failure !== null}>
+              {failure ? <WledCodedNote status={failure} testId="wled-connect-failed" /> : null}
+            </Reveal>
             <Reveal open={beside}>{beside ? <RowNote tone="status" testId="wled-beside">{t("device:strip.oneWled")}</RowNote> : null}</Reveal>
             <Reveal open={flashProblem !== null}>
               {flashProblem ? (
