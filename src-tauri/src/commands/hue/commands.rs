@@ -2128,13 +2128,23 @@ mod light_restore_flow {
         silence.ends();
     }
 
-    /// The quit's steps aim at a moment before its deadline: a request that times out takes some time to
-    /// unwind, and used to do it past the end.
-    #[test]
-    fn the_quit_path_aims_ahead_of_its_deadline() {
-        let deadline = Instant::now() + FAR_OFF;
-        let aim = ahead_of(deadline);
-        assert_eq!(deadline - aim, HUE_STOP_DEADLINE_RESERVE);
+    /// The quit's steps aim at a moment before its deadline, since a request that times out takes some time
+    /// to unwind: with no more than that left, none is begun.
+    #[tokio::test]
+    async fn the_quit_path_begins_nothing_in_the_reserve_before_its_deadline() {
+        let hue = three_light_area(|_| Reply::ok());
+        let app = app();
+        let runtime = runtime_of(&app);
+        start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
+
+        tokio::task::spawn_blocking(move || {
+            let deadline = Instant::now() + HUE_STOP_DEADLINE_RESERVE;
+            stop_hue_stream_before_exit(&app.state::<HueRuntimeStateStore>(), deadline)
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(hue.light_puts().len(), 0);
         assert!(HUE_STOP_DEADLINE_RESERVE >= Duration::from_millis(100));
     }
 
@@ -2179,7 +2189,7 @@ mod light_restore_flow {
                 json!({ "errors": [{ "description": "unauthorized user" }] }),
             )
         });
-        let app = app();
+        let app = watching_app();
         let runtime = runtime_of(&app);
         start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
 
