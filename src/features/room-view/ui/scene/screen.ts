@@ -57,8 +57,8 @@ export interface ScreenBuild {
   spill(wall: { width: number; top: number; hung?: boolean }): Mesh<BufferGeometry, MeshBasicMaterial | MeshBasicMaterial[]>;
   /** Shows the running mode in the lamps' colours, and the dark glass while none runs. `film` is how
    *  far the picture is a film's, which Ambilight takes the lights from, 0 to 1; `room` is the light
-   *  the glass has to reflect. */
-  paint(lampColour: number | null, level: number, palette?: readonly number[], film?: number, room?: Color): void;
+   *  the glass has to reflect. `stripLit` false: its strip cannot be lit, and stays dark behind it. */
+  paint(lampColour: number | null, level: number, palette?: readonly number[], film?: number, room?: Color, stripLit?: boolean): void;
   /** Footprints (centre and half sizes in the scene) that shade the floor. */
   footprints: Array<{ x: number; z: number; hw: number; hd: number; shade: number }>;
   /** The backlight's tape on the panel's back; null with no strip there, or before LED Setup has its layout. */
@@ -121,7 +121,7 @@ const SPILL_COLOUR = /* glsl */ `
   vec2 beside = abs(uv.x - 0.5) > 0.5 ? vec2(0.0, 1.0) : vec2(1.0, 0.0);
   lmLight = vec3(0.0);
   for (int i = 0; i < 9; i++) lmLight += lmPicture(clamp(rim + beside * (float(i) - 4.0) * 0.055, vec2(0.08), vec2(0.92)), 1.0) / 9.0;
-  lmLight *= lmStrip.w * (wall ? 0.95 / (1.0 + pow2(lmStrip.z / 0.26)) : 0.4 * lmShow.x);
+  lmLight *= wall ? lmStrip.w * 0.95 / (1.0 + pow2(lmStrip.z / 0.26)) : ${(0.4 / SCREEN_PICTURE).toFixed(4)} * lmShow.x * lmShow.x;
 }
 `;
 const SPILL = /* glsl */ `
@@ -337,13 +337,13 @@ export function buildScreen(
     show.w = glowPass.on ? 0.16 * show.x : 1;
   };
 
-  const paint: ScreenBuild["paint"] = (lampColour, level, palette, film = 0, room) => {
+  const paint: ScreenBuild["paint"] = (lampColour, level, palette, film = 0, room, stripLit = true) => {
     const on = lampColour === null ? 0 : Math.min(Math.max(level, 0), 1);
     const many = palette !== undefined && palette.length > 1;
     // Four stops spread over the palette, whatever its length.
     tones.forEach((tone, i) => tone.set((many ? paletteColour(palette, Math.round((i * (palette.length - 1)) / 3)) : undefined) ?? lampColour ?? 0));
     show.set(on * SCREEN_PICTURE, many ? 0 : film, many ? 1 : 0, 1);
-    strip.w = Math.min(Math.max(level, 0), 1);
+    strip.w = stripLit ? Math.min(Math.max(level, 0), 1) : 0;
     if (lampColour === null) for (const tone of tones) tone.set(STRIP_WHITE);
     if (room) roomLight.copy(room);
   };

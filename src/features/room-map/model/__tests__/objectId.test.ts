@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   decorLightObjectId,
+  doorObjectId,
   windowObjectId,
   furnitureObjectId,
   hueChannelObjectId,
@@ -32,6 +33,7 @@ describe("parseObjectId", () => {
     expect(parseObjectId(decorLightObjectId("living"))).toEqual({ kind: "decor", structureId: "living" });
     expect(parseObjectId("picture-p1")).toEqual({ kind: "picture", structureId: "p1" });
     expect(parseObjectId(windowObjectId("window-left"))).toEqual({ kind: "window", structureId: "window-left" });
+    expect(parseObjectId(doorObjectId("door"))).toEqual({ kind: "door", structureId: "door" });
     expect(parseObjectId(TV_ANCHOR_OBJECT_ID)).toEqual({ kind: "tv" });
   });
 

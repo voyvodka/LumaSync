@@ -18,6 +18,8 @@ export interface AboveHeld {
   /** Degrees more than it stands turned, about `pivot`. */
   turn: number;
   pivot: PlanPoint;
+  /** Metres further the screen goes, which turns with nothing: what keeps a monitor on its turned desk. */
+  aside?: PlanPoint;
 }
 
 /** Where the plan lies in the view, in its own pixels, as the frame just drawn shows it. */
@@ -26,6 +28,8 @@ export interface AboveFrame {
   /** The plan's own corner, where the TV wall meets the left one. */
   x: number;
   y: number;
+  /** The view's own, by which what stands at its foot is kept clear of. */
+  height?: number;
   held: AboveHeld | null;
   /** The map the room is drawn from: while a key is held it is built again a few times a second, not at each step. */
   drawn?: RoomMapConfig;
@@ -42,6 +46,8 @@ export interface Aimed {
   from?: PlanPoint;
   /** Only where no piece was pressed. */
   under?: boolean;
+  /** On the floor before it: a click there is on it, a drag only once it is picked. */
+  floor?: boolean;
 }
 
 /** Something other than a piece, held from above: each step of the pointer, and how it ends. */

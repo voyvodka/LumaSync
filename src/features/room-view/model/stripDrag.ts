@@ -1,6 +1,7 @@
 // A strip shaped by its squares in the 3D room: which square a press takes, and what the strip becomes as
 // one is dragged across the level it stands at, or up and down. On the plan's metres, heights over the floor.
 import { backlightOf } from "@/features/room-map/model/backlight";
+import { stripPointStopped } from "@/features/room-map/model/innerStop";
 import { insideRoom } from "@/features/room-map/model/roomFootprint";
 import type { SnapGuide } from "@/features/room-map/model/snapGeometry";
 import { addStripCorner } from "@/features/room-map/model/stripCorners";
@@ -147,13 +148,16 @@ export interface PointMove {
  * once put it over or under one of them, so the run between goes straight up. `reach` 0 leaves it free.
  */
 export function slidePoint(room: Room, from: UsbStripPlacement, point: number, to: RoomCorner & { z?: number }, reach: number): PointMove {
-  const { widthMeters, depthMeters } = room.dimensions;
-  const p = { x: clamp(to.x, 0, widthMeters), y: clamp(to.y, 0, depthMeters) };
+  const p = stripPointStopped(from, point, to, room);
   const neighbours = beside(drawnStripPath(room, from), point);
   const walls = reach > 0 ? wallLines(room, p, reach) : { x: [], y: [] };
   const catches = (axis: "x" | "y") => (reach > 0 ? nearest(p[axis], reach, [...walls[axis], ...neighbours.map((n) => ({ at: n[axis], with: n }))]) : null);
-  const [x, y] = [catches("x"), catches("y")];
-  const moved = put(room, from, point, { x: x?.at ?? p.x, y: y?.at ?? p.y, z: to.z });
+  let [x, y] = [catches("x"), catches("y")];
+  const caught = { x: x?.at ?? p.x, y: y?.at ?? p.y };
+  const at = stripPointStopped(from, point, caught, room);
+  // Level with one beside it, but past a wall: it stays where the wall has it.
+  if (Math.hypot(at.x - caught.x, at.y - caught.y) > 1e-3) [x, y] = [null, null];
+  const moved = put(room, from, point, { ...(x || y ? at : p), z: to.z });
   const guides = ([[x, "x", "y"], [y, "y", "x"]] as const).flatMap(([caught, axis, along]): SnapGuide[] => {
     if (!caught?.with) return [];
     const [a, b] = [caught.with[along], moved.at[along]];

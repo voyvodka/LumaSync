@@ -48,7 +48,11 @@ describe("a wall", () => {
     expect(ground.hover({ x: 5.05, y: 2 }, PPM)).toBeNull();
     expect(ground.hover({ x: 5.05, y: 2 }, PPM, null)).toBe("col-resize");
     expect(sketch.read()).toMatchObject({ kind: "walls", outline: null });
-    expect(ground.hover({ x: 2, y: -0.05 }, PPM, "window-w")).toBe("row-resize");
+    expect(ground.hover({ x: 2, y: -0.05 }, PPM, null)).toBe("row-resize");
+    // The glass is the window's: dragged, it is what goes.
+    expect(ground.hover({ x: 2, y: -0.05 }, PPM, "window-w")).toBeNull();
+    expect(ground.grab({ x: 2, y: -0.05 }, PPM, false, "window-w")).toBeNull();
+    ground.hover({ x: 2, y: -0.05 }, PPM, null);
     expect(ground.hover({ x: 2, y: -0.05 }, PPM, "furniture-sofa")).toBeNull();
     expect(sketch.read()).toBeNull();
     ground.hover({ x: 5.05, y: 2 }, PPM, null);

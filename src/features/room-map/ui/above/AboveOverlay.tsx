@@ -1,4 +1,4 @@
-import { type ComponentProps, type CSSProperties, memo, type ReactNode, useRef } from "react";
+import { type ComponentProps, type CSSProperties, memo, type ReactNode, useCallback, useContext, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { toneCss } from "@/features/room-view/model/furnitureModel";
@@ -8,13 +8,16 @@ import { FURNITURE_TONES, type RoomCorner, type RoomMapConfig } from "@/shared/c
 import { cx } from "@/shared/lib/cx";
 import { formatNumber } from "@/shared/lib/formatNumber";
 
-import { placeHeights, placeWallName } from "../../model/aboveLabels";
+import { CHIP_PX, heightBefore, placeHeights, placeWallName } from "../../model/aboveLabels";
 import { type AboveMarks, BEHIND_PX, fannedLights, ringRadius, type StripMark, type UnderMark } from "../../model/aboveMarks";
 import { TV_ANCHOR_OBJECT_ID } from "../../model/objectId";
+import { ROOM_MAP_FOOT_PX } from "../dock/dockGeometry";
+import { WordsFloorContext } from "../objects/selectionLayer";
 import { polePoints } from "../../model/stripWrap";
 import { type AboveFeed, useAboveFrame } from "../../state/useAboveFrame";
-import { AboveGrid, AboveHouse, Outlined, WallBar } from "./AboveHouse";
+import { AboveGrid, AboveHouse, DoorMark, Outlined, WallBar } from "./AboveHouse";
 import styles from "./AboveOverlay.module.css";
+import { type Passing, passPress, toRoom } from "./passPress";
 
 /** The words are set in one face and size: near enough to keep them off one another. */
 const CHAR_PX = 6.3;
@@ -49,7 +52,7 @@ export interface AboveMarksProps {
 
 const NO_SQUARES: AboveFrame["squares"] = [];
 
-export interface AboveOverlayProps extends AboveMarksProps {
+export interface AboveOverlayProps extends AboveMarksProps, Passing {
   feed: AboveFeed;
   /** A right-click on one of the marks that take the pointer. */
   onMenu: (clientX: number, clientY: number) => void;
@@ -64,15 +67,20 @@ function passWheel(layer: HTMLDivElement) {
     event.preventDefault();
     // One in the hand is measured at the zoom it was taken at.
     if (event.buttons) return;
-    const under = document.elementsFromPoint(event.clientX, event.clientY).find((element) => element instanceof HTMLCanvasElement);
-    under?.dispatchEvent(new WheelEvent("wheel", event));
+    toRoom(event, () => new WheelEvent("wheel", event));
   };
   layer.addEventListener("wheel", turned, { passive: false });
   return () => layer.removeEventListener("wheel", turned);
 }
 
 /** What the room from straight above does not show by itself, drawn over it as the view says where it lies. */
-export function AboveOverlay({ feed, onMenu, panning, ...rest }: AboveOverlayProps) {
+export function AboveOverlay({ feed, onMenu, panning, under, onPassed, ...rest }: AboveOverlayProps) {
+  const passing = useRef<Passing>({});
+  passing.current = { under, onPassed };
+  const pass = useCallback((layer: HTMLDivElement) => {
+    const stop = [passWheel(layer), passPress(layer, () => passing.current)];
+    return () => stop.forEach((each) => each());
+  }, []);
   const frame = useAboveFrame(feed);
   // Held, R turns the map at once and the room a few times a second: drawn by the map, the numbers ran ahead of their
   // lamps. So the marks are those of the map the room was last drawn from.
@@ -83,7 +91,7 @@ export function AboveOverlay({ feed, onMenu, panning, ...rest }: AboveOverlayPro
     event.preventDefault();
     onMenu(event.clientX, event.clientY);
   };
-  return frame && <AboveLayer frame={frame} layer={{ ref: passWheel, onContextMenu: menu, "data-panning": panning || undefined }} {...marks} />;
+  return frame && <AboveLayer frame={frame} layer={{ ref: pass, onContextMenu: menu, "data-panning": panning || undefined }} {...marks} />;
 }
 
 export function AboveLayer({ frame, layer, ...rest }: AboveMarksProps & { frame: AboveFrame; layer?: Pick<ComponentProps<"div">, "ref" | "onContextMenu"> & { "data-panning"?: boolean } }) {
@@ -91,7 +99,10 @@ export function AboveLayer({ frame, layer, ...rest }: AboveMarksProps & { frame:
   return (
     <div className={styles.overlay} data-testid="room-above" {...layer}>
       <div className={styles.plan} style={{ transform: `translate(${Math.round(frame.x)}px, ${Math.round(frame.y)}px)` }}>
-        <Marks scale={pxPerMetre} held={held} strip={strip} squares={squares.length > 0 ? squares : NO_SQUARES} {...rest} />
+        {/* By context: it changes as the view is moved, which draws none of the marks again. */}
+        <WordsFloorContext.Provider value={frame.height === undefined ? Number.POSITIVE_INFINITY : frame.height - ROOM_MAP_FOOT_PX - Math.round(frame.y)}>
+          <Marks scale={pxPerMetre} held={held} strip={strip} squares={squares.length > 0 ? squares : NO_SQUARES} {...rest} />
+        </WordsFloorContext.Provider>
       </div>
     </div>
   );
@@ -122,11 +133,25 @@ const Marks = memo(function Marks({
     const [x, y] = [held.pivot.x * scale, held.pivot.y * scale];
     return `translate(${held.dx * scale}px, ${held.dy * scale}px) translate(${x}px, ${y}px) rotate(${held.turn}deg) translate(${-x}px, ${-y}px)`;
   };
+  /** The screen's own strip goes with the screen, which turns with nothing: turned with the desk, the one lay across the other. */
+  const movedStrip = ({ id, behind }: Pick<StripMark, "id" | "behind">): string | undefined => {
+    if (!behind || !held?.ids.includes(TV_ANCHOR_OBJECT_ID)) return moved(id);
+    const { x, y } = held.aside ?? { x: 0, y: 0 };
+    return `translate(${(held.dx + x) * scale}px, ${(held.dy + y) * scale}px)`;
+  };
   const shaped = shaping && markStrip(shaping);
   const strips = marks.strips.map((strip) => (shaped?.id === strip.id ? shaped : strip));
+  /** A run turned with its desk has its height beside it as it lies now, the words level as ever. */
+  const turnedRun = (strip: StripMark): StripMark => {
+    if (!held || held.turn === 0 || strip.behind || !held.ids.includes(strip.id)) return strip;
+    const [c, s] = [Math.cos((held.turn * Math.PI) / 180), Math.sin((held.turn * Math.PI) / 180)];
+    const { x: px, y: py } = held.pivot;
+    return { ...strip, outward: null, points: strip.points.map(({ x, y }) => ({ x: px + (x - px) * c - (y - py) * s, y: py + (x - px) * s + (y - py) * c })) };
+  };
   const heights = strips
     .filter((strip) => !strip.behind || away.has(strip.id))
-    .map((strip) => {
+    .map((lying) => {
+      const strip = turnedRun(lying);
       const word = away.get(strip.id);
       // The screen's own has no height of its own to say.
       if (strip.behind) return { ...strip, text: word!, width: textWidth(word!) };
@@ -148,10 +173,18 @@ const Marks = memo(function Marks({
         {grid && <AboveGrid corners={corners} dimensions={config.dimensions} step={grid.step} stroke={grid.stroke} scale={scale} />}
         <AboveHouse config={config} scale={scale} />
         {marks.windows.map((mark) => (
-          <g key={mark.id} data-above={mark.id}>
+          <g key={mark.id} data-above={mark.id} style={{ transform: moved(mark.id) }}>
             <WallBar mark={mark} scale={scale} colour={null} picked={picked.has(mark.id)} />
           </g>
         ))}
+        {marks.doors.map(
+          ({ id, item, on }) =>
+            item.kind === "door" && (
+              <g key={id} data-above={id} style={{ transform: moved(id) }}>
+                <DoorMark door={item} on={on} scale={scale} picked={picked.has(id)} />
+              </g>
+            ),
+        )}
         {marks.under.map((mark) => (
           <g key={mark.id} data-above={mark.id} style={{ transform: moved(mark.id, mark.desk) }}>
             <Outlined d={boxPath(mark, scale)} dashed />
@@ -163,7 +196,7 @@ const Marks = memo(function Marks({
           </g>
         ))}
         {strips.map((mark) => (
-          <g key={mark.id} data-above={mark.id} style={{ transform: moved(mark.id, mark.behind ? TV_ANCHOR_OBJECT_ID : mark.id) }}>
+          <g key={mark.id} data-above={mark.id} style={{ transform: movedStrip(mark) }}>
             <Tape mark={mark} scale={scale} screen={marks.screen} stops={stops} picked={picked.has(mark.id)} />
           </g>
         ))}
@@ -203,12 +236,14 @@ const Marks = memo(function Marks({
           {wallName}
         </span>
       )}
-      {heights.map(({ id, text }) => {
+      {heights.map((strip) => {
+        const { id, behind, text } = strip;
         const at = places.get(id)!;
+        const by = !held || !held.ids.includes(id) ? undefined : `translate(${held.dx * scale}px, ${held.dy * scale}px)`;
         return (
-          <span key={id} className={styles.chip} aria-hidden="true" data-above-height={id} style={{ left: at.left, top: at.top, transform: moved(id) }}>
+          <Height key={id} id={id} left={at.left} top={at.top} before={heightBefore(strip, scale)} transform={behind ? movedStrip({ id, behind }) : by}>
             {text}
-          </span>
+          </Height>
         );
       })}
       {marks.lights.map((light) => {
@@ -234,6 +269,15 @@ const Marks = memo(function Marks({
     </>
   );
 });
+
+function Height({ id, left, top, before, transform, children }: { id: string; left: number; top: number; before: number; transform: string | undefined; children: string }) {
+  const past = top + CHIP_PX > useContext(WordsFloorContext);
+  return (
+    <span className={styles.chip} aria-hidden="true" data-above-height={id} style={{ left, top: past ? before : top, transform }}>
+      {children}
+    </span>
+  );
+}
 
 function boxPath({ x, y, width, depth, rotation }: UnderMark, scale: number): string {
   const [c, s] = [Math.cos((rotation * Math.PI) / 180), Math.sin((rotation * Math.PI) / 180)];
