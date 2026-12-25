@@ -523,6 +523,16 @@ pub(crate) async fn connect_port<R: tauri::Runtime>(
     port_name: &str,
     by: ConnectedBy,
 ) -> SerialConnectionStatus {
+    connect_port_with(app, port_name, by, None).await
+}
+
+/// `connect_port` as one of `launch`'s: the lighting hears of a strip once the others have answered too.
+pub(crate) async fn connect_port_with<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    port_name: &str,
+    by: ConnectedBy,
+    launch: Option<local_reconnect::OneOfTheLaunch>,
+) -> SerialConnectionStatus {
     use tauri::Manager;
     let port_access = app.state::<SerialPortAccess>();
     // Made for a saved strip, the connect ends with it.
@@ -536,6 +546,9 @@ pub(crate) async fn connect_port<R: tauri::Runtime>(
             attempt_connect(app, port_name, &port_access, made_for).await
         })
         .await;
+    if let Some(launch) = launch {
+        launch.answered(status.connected).await;
+    }
     if opened && status.connected {
         // A forget that came just before the port was recorded found nothing connected to let go of.
         if made_for.is_some_and(|by| !local_reconnect::is_wanted(app, port_name, by)) {

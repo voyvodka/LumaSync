@@ -2,6 +2,7 @@
 //! the running state to the newest intent, phase by phase.
 
 use super::*;
+use crate::commands::local_reconnect::launch_gathered;
 use crate::commands::preview::{choice_answered, choice_pressed};
 use crate::lights::switch::Switched;
 use crate::lights::{count_lights, LightCounts};
@@ -2154,6 +2155,9 @@ async fn apply_outputs_saving<R: Runtime>(
         if runs && !joins && carries_on.is_none() {
             wait_for_strips(app, ticket, connected).await;
         }
+    }
+    if request.origin == LightingOrigin::Boot {
+        launch_gathered(app).await;
     }
     let mut result = run_ticketed(app, ticket, kind).await;
     if !leaving.is_empty() {

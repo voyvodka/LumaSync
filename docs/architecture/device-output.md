@@ -308,7 +308,11 @@ on the same outputs and writes nothing, so a Solid colour is sent again the same
 **Strips come back by themselves** (`local_reconnect.rs`), and only from Rust: a window that also
 opened the port would be a second open, and there is no window while the app sits in the tray. The
 watcher's first successful listing is the launch. Every strip that is on (below) and whose port is on it gets
-one attempt with no retry, all at once; a port that is not listed is not tried. The first poll runs at
+one attempt with no retry, all at once; a port that is not listed is not tried. The first strip that is there
+waits for the others to answer, a second at most (`Gathered`), and so does a launch restore that comes in
+between: the mode then starts once on all of them, its own strip among them although it came last. Each used
+to join by itself, with capture and worker started anew. What hangs longer, or is plugged in later, joins as it
+always did. The first poll runs at
 setup, not 1.5 s later. A port that appears after that is a replug: one attempt 0.5 s after it is
 listed, while the driver settles, and one more 2 s later on a refusal that can pass (`TRANSIENT`),
 never on `CONNECT_REPLUG_REQUIRED`, since re-opening a wedged driver is what wedges it. After that it

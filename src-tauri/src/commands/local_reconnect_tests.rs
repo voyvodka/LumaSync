@@ -31,11 +31,12 @@ use crate::commands::lighting_mode::snapshot::{
 use crate::commands::lighting_mode::{
     calibration_for_tests, LightingModeConfig, LightingModeKind, Rig, RigSetup,
 };
-use crate::commands::local_outputs::disconnect_serial_with;
+use crate::commands::local_outputs::{disconnect_serial_with, UsbOutputPlan};
 use crate::commands::wled_discovery::disconnect_wled_with;
 
 const FIRST: &str = "COM3";
 const SECOND: &str = "COM4";
+const THIRD: &str = "COM5";
 
 /// A machine's ports: what is plugged in, and how each open goes.
 #[derive(Default)]
@@ -46,6 +47,8 @@ struct Ports {
     refusals: Mutex<VecDeque<serialport::Error>>,
     /// Opens wait while this is set.
     hold: AtomicBool,
+    /// The same for these ports alone.
+    held: Mutex<BTreeSet<String>>,
     listing_fails: AtomicBool,
 }
 
@@ -73,6 +76,14 @@ impl Ports {
 
     fn refuse(&self, kind: serialport::ErrorKind, description: &str) {
         locked(&self.refusals).push_back(serialport::Error::new(kind, description));
+    }
+
+    fn hold_port(&self, port: &str) {
+        locked(&self.held).insert(port.to_string());
+    }
+
+    fn let_port_open(&self, port: &str) {
+        locked(&self.held).remove(port);
     }
 
     fn opened(&self) -> Vec<String> {
@@ -119,7 +130,8 @@ impl SerialPortIo for Ports {
         locked(&self.opened).push(port_name.to_string());
         // Bounded, so a test that fails while it holds an open does not leave the run waiting.
         let deadline = Instant::now() + Duration::from_secs(10);
-        while self.hold.load(Ordering::SeqCst) && Instant::now() < deadline {
+        let held = || self.hold.load(Ordering::SeqCst) || locked(&self.held).contains(port_name);
+        while held() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(2));
         }
         match locked(&self.refusals).pop_front() {
@@ -144,6 +156,10 @@ fn off(mut strip: Value) -> Value {
 
 /// The app as setup leaves it, on `ports`, before the window asks for the launch restore.
 fn launching(ports: &Arc<Ports>, state: Value) -> Rig {
+    launching_with(ports, state, LocalReconnect::default())
+}
+
+fn launching_with(ports: &Arc<Ports>, state: Value, reconnect: LocalReconnect) -> Rig {
     let hue_paired = state
         .get("lastHueBridge")
         .is_none_or(|bridge| !bridge.is_null());
@@ -164,7 +180,7 @@ fn launching(ports: &Arc<Ports>, state: Value) -> Rig {
     rig.app.manage(SerialPortAccess::from_io(
         Arc::clone(ports) as Arc<dyn SerialPortIo>
     ));
-    rig.app.manage(LocalReconnect::default());
+    rig.app.manage(reconnect);
     rig
 }
 
@@ -313,6 +329,103 @@ fn launch_brings_no_strip_back_when_all_are_off() {
     tick(&rig, &mut SerialWatch::default());
     settle();
     assert!(ports.opened().is_empty() && connected(&rig).is_empty());
+}
+
+fn three_strips() -> (Arc<Ports>, Value) {
+    let ports = Ports::with(&[FIRST, SECOND, THIRD]);
+    let strips = [
+        strip("strip-1", FIRST),
+        strip("strip-2", SECOND),
+        strip("strip-3", THIRD),
+    ];
+    (ports, json!({ "ledStrips": strips }))
+}
+
+/// The ports the mode writes, its own strip's first.
+fn written(rig: &Rig) -> Vec<String> {
+    let run = rig.app.state::<LocalOutputRegistry>().facts().run;
+    let port = |output: UsbOutputPlan| match output {
+        UsbOutputPlan::Serial(port) => Some(port),
+        UsbOutputPlan::Wled(_) => None,
+    };
+    run.writes.into_iter().filter_map(port).collect()
+}
+
+/// Each that joined by itself had the capture and the worker started once more.
+#[test]
+fn a_launch_with_several_strips_starts_its_mode_once_on_all_of_them() {
+    let (ports, saved) = three_strips();
+    let rig = launching_with(&ports, saved, LocalReconnect::gathering_all());
+    ports.hold_port(FIRST);
+    ports.hold_port(THIRD);
+    boot(&rig);
+    tick(&rig, &mut SerialWatch::default());
+    wait_until("the second is there", || connected(&rig) == [SECOND]);
+    ports.let_port_open(THIRD);
+    wait_until("the third is there", || connected(&rig).len() == 2);
+    assert_eq!(shown(&rig).mode.kind, LightingModeKind::Off);
+
+    // The one the mode is for comes last, and carries it all the same.
+    ports.let_port_open(FIRST);
+    wait_until("the mode never ran on all of them", || {
+        written(&rig) == [FIRST, SECOND, THIRD]
+    });
+    wait_until("something goes on", || !rig.state().has_work_under_way());
+    assert_eq!(rig.capture.asked().len(), 1);
+}
+
+#[test]
+fn a_launch_restore_that_finds_one_of_several_strips_waits_for_the_others() {
+    let (ports, saved) = three_strips();
+    let rig = launching_with(&ports, saved, LocalReconnect::gathering_all());
+    ports.hold_port(FIRST);
+    tick(&rig, &mut SerialWatch::default());
+    wait_until("two are there", || connected(&rig).len() == 2);
+    let handle = rig.handle();
+    let restore = std::thread::spawn(move || {
+        let request = ApplyOutputsRequest {
+            mode: None,
+            targets: None,
+            lights: None,
+            origin: LightingOrigin::Boot,
+            scene: None,
+        };
+        block_on(apply_outputs_with(&handle, request)).expect("the request resolves")
+    });
+    wait_until("the restore never came", || {
+        shown(&rig).selected_targets == vec![Usb]
+    });
+    ports.let_port_open(FIRST);
+    restore.join().unwrap();
+    wait_until("something goes on", || !rig.state().has_work_under_way());
+    assert_eq!(written(&rig)[0], FIRST);
+    assert_eq!(written(&rig).len(), 3);
+    assert_eq!(rig.capture.asked().len(), 1);
+}
+
+#[test]
+fn a_strip_that_hangs_at_the_launch_holds_the_others_back_for_a_moment_alone() {
+    let (ports, saved) = three_strips();
+    let rig = launching(&ports, saved);
+    ports.hold_port(THIRD);
+    boot(&rig);
+    tick(&rig, &mut SerialWatch::default());
+    wait_until("the mode waits for the one that hangs", || {
+        written(&rig) == [FIRST, SECOND]
+    });
+    ports.let_port_open(THIRD);
+    wait_until("it never joined", || written(&rig).len() == 3);
+}
+
+/// One that is refused has answered too.
+#[test]
+fn a_strip_that_is_refused_at_the_launch_keeps_nobody_waiting() {
+    let (ports, saved) = three_strips();
+    let rig = launching_with(&ports, saved, LocalReconnect::gathering_all());
+    ports.refuse(serialport::ErrorKind::NoDevice, "busy");
+    boot(&rig);
+    tick(&rig, &mut SerialWatch::default());
+    wait_until("the mode never ran on the two", || written(&rig).len() == 2);
 }
 
 #[test]

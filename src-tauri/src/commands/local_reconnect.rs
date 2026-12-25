@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use tauri::{AppHandle, Manager, Runtime};
 
-use super::device_connection::{connect_port, SerialPortDescriptor};
+use super::device_connection::{connect_port_with, SerialPortDescriptor};
 use super::lighting_mode::outputs::{
     drop_local_output, no_output_left, strip_left_off, ConnectedBy, Gone,
 };
@@ -47,6 +47,102 @@ const REFUSED: &[&str] = &["PORT_UNSUPPORTED", "PORT_NOT_FOUND", "CONNECT_IO_ERR
 const WLED_RESTORE_EVERY: Duration = Duration::from_secs(5);
 const WLED_RESTORE_WINDOW: Duration = Duration::from_secs(30);
 
+/// How long the first strip that is there waits for the others of the launch. Each that comes later joins the
+/// mode by a restart of what runs, so the lights would stand still at every start.
+const LAUNCH_GATHERS_FOR: Duration = Duration::from_secs(1);
+
+/// The ports of the launch that have not answered.
+#[derive(Default)]
+struct Gathering {
+    left: usize,
+    /// Set by the first that connected.
+    until: Option<tokio::time::Instant>,
+}
+
+struct Gathered {
+    now: Mutex<Gathering>,
+    answered: tokio::sync::Notify,
+    no_longer_than: Duration,
+}
+
+impl Default for Gathered {
+    fn default() -> Self {
+        Self {
+            now: Mutex::default(),
+            answered: tokio::sync::Notify::new(),
+            no_longer_than: LAUNCH_GATHERS_FOR,
+        }
+    }
+}
+
+impl Gathered {
+    /// Until every port has answered, and no longer than the first that connected waits. At once where none
+    /// is connected yet.
+    async fn wait(&self) {
+        loop {
+            let answered = self.answered.notified();
+            tokio::pin!(answered);
+            // Registered before the count is read, so an answer between the two wakes it.
+            answered.as_mut().enable();
+            let until = match *locked(&self.now) {
+                Gathering { left: 0, .. } | Gathering { until: None, .. } => return,
+                Gathering {
+                    until: Some(until), ..
+                } => until,
+            };
+            tokio::select! {
+                () = answered => {}
+                () = tokio::time::sleep_until(until) => return,
+            }
+        }
+    }
+}
+
+/// A port of the launch, until it has answered or is given up on.
+pub(crate) struct OneOfTheLaunch {
+    of: Arc<Gathered>,
+    told: bool,
+}
+
+impl OneOfTheLaunch {
+    pub(super) async fn answered(mut self, connected: bool) {
+        self.tell(connected);
+        if connected {
+            self.of.wait().await;
+        }
+    }
+
+    fn tell(&mut self, connected: bool) {
+        if std::mem::replace(&mut self.told, true) {
+            return;
+        }
+        let mut now = locked(&self.of.now);
+        now.left = now.left.saturating_sub(1);
+        if connected {
+            now.until
+                .get_or_insert_with(|| tokio::time::Instant::now() + self.of.no_longer_than);
+        }
+        drop(now);
+        self.of.answered.notify_waiters();
+    }
+}
+
+impl Drop for OneOfTheLaunch {
+    fn drop(&mut self) {
+        self.tell(false);
+    }
+}
+
+/// For a launch restore: strips of which one is there and others are being opened are waited for together.
+pub(crate) async fn launch_gathered<R: Runtime>(app: &AppHandle<R>) {
+    let gathered = app
+        .try_state::<LocalReconnect>()
+        .map(|reconnect| Arc::clone(&reconnect.gathered));
+    if let Some(gathered) = gathered {
+        gathered.wait().await;
+    }
+}
+
 /// What the launch's attempts came to. The outputs are changed only once each has answered: one strip
 /// can be refused at once while another is still in its settle.
 #[derive(Default)]
@@ -62,6 +158,7 @@ pub struct LocalReconnect {
     launch: Mutex<Launch>,
     /// The newest return of each port, so an older one's wait gives way to it.
     returns: Mutex<HashMap<String, u64>>,
+    gathered: Arc<Gathered>,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -80,6 +177,26 @@ impl LocalReconnect {
         let mut launch = locked(&self.launch);
         launch.listed = true;
         launch.pending += attempts;
+    }
+
+    /// The first strip waits for the others however long they take.
+    #[cfg(test)]
+    fn gathering_all() -> Self {
+        Self {
+            gathered: Arc::new(Gathered {
+                no_longer_than: Duration::from_secs(600),
+                ..Gathered::default()
+            }),
+            ..Self::default()
+        }
+    }
+
+    fn one_more_port(&self) -> OneOfTheLaunch {
+        locked(&self.gathered.now).left += 1;
+        OneOfTheLaunch {
+            of: Arc::clone(&self.gathered),
+            told: false,
+        }
     }
 
     /// One attempt answered. True once, when it was the last of them and a saved port was refused.
@@ -162,7 +279,11 @@ fn closing<R: Runtime>(app: &AppHandle<R>) -> bool {
 
 /// The code the connect was refused with. `None` when it connected, or did not count: the app is
 /// closing, or by now the port is connected, no strip's, or that of one that is off.
-async fn attempt<R: Runtime>(app: &AppHandle<R>, port: &str) -> Option<String> {
+async fn attempt<R: Runtime>(
+    app: &AppHandle<R>,
+    port: &str,
+    launch: Option<OneOfTheLaunch>,
+) -> Option<String> {
     let connected = app
         .state::<LocalOutputRegistry>()
         .connected_serial_ports()
@@ -176,7 +297,7 @@ async fn attempt<R: Runtime>(app: &AppHandle<R>, port: &str) -> Option<String> {
         left_alone(app, port);
         return None;
     }
-    let status = connect_port(app, port, ConnectedBy::Itself).await;
+    let status = connect_port_with(app, port, ConnectedBy::Itself, launch).await;
     if status.connected {
         log::info!("[reconnect] {port} is back");
         return None;
@@ -216,10 +337,15 @@ pub(super) fn ports_listed<R: Runtime>(app: &AppHandle<R>, ports: &[SerialPortDe
         log::info!("[reconnect] launch: {off:?} left alone, switched off");
         strip_left_off(app);
     }
-    for port in there {
+    // Counted before any is tried, or the first would find itself the only one.
+    let there: Vec<(String, OneOfTheLaunch)> = there
+        .into_iter()
+        .map(|port| (port, reconnect.one_more_port()))
+        .collect();
+    for (port, launch) in there {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
-            let code = attempt(&app, &port).await;
+            let code = attempt(&app, &port, Some(launch)).await;
             let refused = code.is_some_and(|code| REFUSED.contains(&code.as_str()));
             launch_answered(&app, refused).await;
         });
@@ -313,7 +439,7 @@ async fn bring_back<R: Runtime>(app: &AppHandle<R>, port: &str) {
         if !reconnect.is_newest(port, turn) {
             return;
         }
-        match attempt(app, port).await {
+        match attempt(app, port, None).await {
             Some(code) if TRANSIENT.contains(&code.as_str()) => {}
             _ => return,
         }
