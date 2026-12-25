@@ -2,6 +2,7 @@
 //! for many seconds, and an Off, a lock or a sleep must not wait that long to darken the strip.
 //! docs/architecture/lighting-transaction.md ("An Off never waits on the bridge").
 
+use super::super::preview_scene::stop_scenes_up_to;
 use super::*;
 
 /// Waits for `call`, made by the turn that holds `ticket`. When a newer request leaves an Off to run
@@ -10,6 +11,17 @@ use super::*;
 pub(super) async fn wait_on_bridge<R: Runtime, T>(
     app: &AppHandle<R>,
     ticket: u64,
+    call: impl Future<Output = T>,
+) -> T {
+    wait_on_bridge_for(app, ticket, None, call).await
+}
+
+/// `wait_on_bridge`, for a `picture` too: once that is over, the mode it interrupted comes back the same
+/// way, and an Off can still come after.
+pub(super) async fn wait_on_bridge_for<R: Runtime, T>(
+    app: &AppHandle<R>,
+    ticket: u64,
+    mut picture: Option<&PictureOnItsWay>,
     call: impl Future<Output = T>,
 ) -> T {
     let outputs = &app.state::<LightingRuntimeState>().outputs;
@@ -22,10 +34,28 @@ pub(super) async fn wait_on_bridge<R: Runtime, T>(
         if outputs.off_waits_behind(ticket) {
             return tokio::join!(call, go_dark(app, ticket)).0;
         }
+        if let Some(over) = picture.filter(|picture| (picture.ended)()) {
+            picture = None;
+            let mut back = std::pin::pin!(give_the_lights_back(app, over.press));
+            tokio::select! {
+                answer = &mut call => {
+                    back.await;
+                    return answer;
+                }
+                () = &mut back => continue,
+            }
+        }
         tokio::select! {
             answer = &mut call => return answer,
             _ = arrival => {}
         }
+    }
+}
+
+async fn give_the_lights_back<R: Runtime>(app: &AppHandle<R>, press: u64) {
+    info!("[outputs] a picture ended while its Hue stream was opened; the lights go back now");
+    if let Err(error) = blocking(app, move |app| stop_scenes_up_to(app, press)).await {
+        warn!("[outputs] the lights did not come back early after the picture: {error}");
     }
 }
 

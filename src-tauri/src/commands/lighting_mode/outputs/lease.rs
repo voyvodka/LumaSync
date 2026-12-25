@@ -25,7 +25,8 @@ pub(super) async fn lease_hue<R: Runtime>(
         .is_some_and(|targets| targets.contains(&OutputTarget::Hue));
 
     let refused = if acquire {
-        lease_acquire(app, ticket, driver.as_ref(), &mut outcome, HueHolder::Test).await
+        let holder = HueHolder::Test;
+        lease_acquire(app, ticket, driver.as_ref(), &mut outcome, holder, None).await
     } else {
         lease_release(app, ticket, driver.as_ref(), &mut outcome, Returned::Test).await?;
         false
@@ -60,6 +61,7 @@ pub(super) async fn lease_acquire<R: Runtime>(
     driver: &dyn HueDriver,
     outcome: &mut ApplyOutputsOutcome,
     holder: HueHolder,
+    picture: Option<&PictureOnItsWay>,
 ) -> bool {
     let state = app.state::<LightingRuntimeState>();
     if !state.outputs.with_lease(|lease| lease.take_up(holder)) {
@@ -81,8 +83,19 @@ pub(super) async fn lease_acquire<R: Runtime>(
         warn!("[outputs] the bridge is known unreachable; the {holder} runs without Hue");
         return true;
     }
-    let start = driver.start(request, hue_unwanted(app, ticket));
-    let code = wait_on_bridge(app, ticket, start).await.status.code;
+    let unwanted = hue_unwanted(app, ticket);
+    let give_up: GiveUp = match picture {
+        Some(picture) => {
+            let ended = Arc::clone(&picture.ended);
+            Arc::new(move || unwanted() || ended())
+        }
+        None => unwanted,
+    };
+    let start = driver.start(request, give_up);
+    let code = wait_on_bridge_for(app, ticket, picture, start)
+        .await
+        .status
+        .code;
     outcome.hue_start_code = Some(code.clone());
     let opened = is_hue_start_ok(&code) && code != "HUE_START_NOOP_ALREADY_ACTIVE";
     if opened {
@@ -90,6 +103,12 @@ pub(super) async fn lease_acquire<R: Runtime>(
         state.outputs.with_lease(|lease| lease.opened = true);
     } else {
         owe_what_a_cut_short_start_left(&state, ticket, driver);
+        // Cut short with no choice behind it, what it left is the lease's own to give back.
+        let ended = picture.is_some_and(|picture| (picture.ended)());
+        if ended && !state.outputs.is_superseded(ticket) && driver.runtime_active() {
+            state.outputs.set_owner(HueOwner::Lease);
+            state.outputs.with_lease(|lease| lease.opened = true);
+        }
     }
     if !is_hue_start_ok(&code) {
         warn!("[outputs] Hue lease start refused ({code}); the {holder} runs without Hue");
@@ -167,17 +186,36 @@ pub(crate) fn latest_choice<R: Runtime>(app: &AppHandle<R>) -> u64 {
         .load(Ordering::SeqCst)
 }
 
-/// Bring Hue up for the picture of press `picture`, as a test does for itself. Asked again in
-/// the turn whether it is still wanted: whoever ended it has given back what was held by then.
+/// A picture whose Hue stream is being opened, and has the lights already where there is a strip.
+pub(super) struct PictureOnItsWay {
+    pub(super) press: u64,
+    /// It is over, and whatever its start still does is for nobody.
+    pub(super) ended: GiveUp,
+}
+
+/// Something ended a picture, whose start may hold the turn at the lights and wait on the bridge.
+pub(crate) fn wake_bridge_waits<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(state) = app.try_state::<LightingRuntimeState>() {
+        state.outputs.arrived.notify_waiters();
+    }
+}
+
+/// Bring Hue up for the picture of press `picture`, as a test does for itself, for as long as it is
+/// `wanted`. Asked again in the turn: whoever ended it has given back what was held by then. One that
+/// ends while the bridge is asked gives the lights back at once.
 pub(crate) async fn borrow_hue_for_picture<R: Runtime>(
     app: &AppHandle<R>,
     picture: u64,
     choice: u64,
-    wanted: impl Fn() -> bool,
+    wanted: impl Fn() -> bool + Send + Sync + 'static,
 ) -> PictureHue {
+    let on_its_way = PictureOnItsWay {
+        press: picture,
+        ended: Arc::new(move || !wanted()),
+    };
     let state = app.state::<LightingRuntimeState>();
     let _turn = state.transitions.lock().await;
-    let overtaken = || latest_choice(app) != choice || !wanted();
+    let overtaken = || latest_choice(app) != choice || (on_its_way.ended)();
     if overtaken() {
         return PictureHue::Overtaken;
     }
@@ -187,6 +225,7 @@ pub(crate) async fn borrow_hue_for_picture<R: Runtime>(
         hue_driver_for(app).as_ref(),
         &mut ApplyOutputsOutcome::default(),
         HueHolder::Picture(picture),
+        Some(&on_its_way),
     )
     .await;
     match (overtaken(), refused) {

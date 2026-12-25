@@ -736,22 +736,28 @@ the side of the edge the bar is near and the other rows open away from it, so th
 small form keeps the nearest corner. The window grows before the page does and shrinks after it, or a
 row would be cut for a frame. It is open while the main window is in front or a picture plays, and
 small once another program has been in front for 150 ms: focus passes between our own windows with
-nothing in front for a moment, and through the tray's menu. The bar takes no focus by itself. On
-Windows tao's `show()` activates a window, so the preview's are shown, hidden, raised and placed with
-`SetWindowPos` and `SWP_NOACTIVATE` (`show_page_over_others`), never one way with tao and the other
-without: tao keeps its own idea of whether a window is up.
+nothing in front for a moment, and through the tray's menu. The bar takes no focus by itself. On Windows tao's `show()` activates a window, so the preview's are
+shown, hidden, raised and placed with `SetWindowPos` and `SWP_NOACTIVATE` (`show_page_over_others`),
+never one way with tao and the other without: tao keeps its own idea of whether a window is up.
 
 **A picture is never on the screen without a way out that needs nothing else.** It covers the app too,
 so its window takes a press anywhere and stops itself. The listener is on the document, set before the
 page's own code is loaded (`sceneWayOut.ts` in `main.tsx`), so a page that failed to draw still goes.
 It acts on the release: let go over the program below, the release would be that one's. The bar's tiles
-and Escape, the card in the app and the tray are the others. `stop_preview_scene` takes the window down
-first and changes the lights after, since a change of the lights can wait on a slow bridge.
+and Escape, the card in the app and the tray are the others. Whatever ends it, the window goes first and
+the lights change after, since a change of the lights can wait on a slow bridge: a stop, LED Setup, and
+the lit screen going (`scene_ended`). The session lets go of the window in the same step that counts the
+press (`end_scene`), so a picture pressed while the lights still go back finds no window and builds its
+own, on the screen that is lit now.
 
 **The last press wins.** Every press that starts or ends a picture is counted (`scene_presses`), a
 start asks before each slow step whether it is still the last one, and the page likewise says only what
-became of its last press. A mode, a scene or a test pressed during a picture ends it
-([`lighting-transaction.md`](lighting-transaction.md)). While one plays the app marks no mode and no
+became of its last press. A test counts when it is asked for, not in its turn. What ends late, an earlier
+picture's stop or the mode that took its lights, leaves a picture pressed since alone. A mode, a scene or
+a test pressed during a picture ends it ([`lighting-transaction.md`](lighting-transaction.md)), the
+interrupted mode included: every window and the tray still read that one as the mode that runs, where a
+press on it is otherwise none, so both ask whether a picture plays (`playingPicture`,
+`rerun_tray_lighting`). While one plays the app marks no mode and no
 scene, and `PictureCard` stands in the stage's place, since the stage's sliders would move nothing.
 
 **The bar says which light gets nothing.** `commands/preview/lights.rs` reads the strip and Hue each as

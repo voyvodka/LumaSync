@@ -16,7 +16,7 @@ use super::led_test_pattern::{
     restore_mode_after_test, stop_led_test_pattern_blocking,
 };
 use super::live::retune_ambilight_live;
-use super::outputs::{ambilight_payload_for, dark_while_away, join_local_sink};
+use super::outputs::{ambilight_payload_for, dark_while_away, join_local_sink, latest_choice};
 use super::preview::build_twin_sink;
 use super::runtime::LightingRuntimeState;
 use super::snapshot::{OutputTarget, OutputTargets};
@@ -42,6 +42,8 @@ pub enum SceneLighting {
     NoOutput,
     /// The user is away, and the lights stay off until the return.
     NobodyThere,
+    /// Something was pressed after it, before its turn came: it lit nothing.
+    Overtaken,
     /// Ambilight did not start; the interrupted mode is back. The apply's status.
     Failed(CommandStatus),
 }
@@ -93,10 +95,28 @@ pub fn hue_streams<R: Runtime>(app: &AppHandle<R>) -> bool {
         .is_some_and(|context| !context.channels.is_empty())
 }
 
+/// The press a scene starts for.
+#[derive(Clone, Copy, Debug)]
+pub struct ScenePress {
+    /// Its place among the presses that start or end a scene.
+    pub number: u64,
+    /// The newest choice of the lights when it was made.
+    pub choice: u64,
+}
+
+impl ScenePress {
+    fn is_newest<R: Runtime>(self, app: &AppHandle<R>) -> bool {
+        app.state::<PreviewSessionState>()
+            .is_last_press(self.number)
+            && latest_choice(app) == self.choice
+    }
+}
+
 /// Starts Ambilight for `kind`, or moves a running scene to it in place.
-pub fn start_scene_lighting<R: Runtime>(
+fn light_scene<R: Runtime>(
     app: &AppHandle<R>,
     kind: SceneKind,
+    press: u64,
 ) -> Result<SceneLighting, String> {
     let runtime_state = app.state::<LightingRuntimeState>();
     if dark_while_away(app) {
@@ -159,6 +179,7 @@ pub fn start_scene_lighting<R: Runtime>(
             }
         }
         owner.preview.scene = Some(kind);
+        owner.preview.scene_press = press;
         let result = apply_mode_change(
             &mut owner,
             ApplyRequest {
@@ -200,7 +221,33 @@ pub fn start_scene_lighting<R: Runtime>(
     }
 }
 
-/// `start_scene_lighting` in the mode-change queue.
+/// `light_scene` in the mode-change queue. Whether it is still the newest press is asked in the turn:
+/// what was pressed while it waited may have had its own turn already, or stand right behind it.
+pub async fn start_scene_queued_for<R: Runtime>(
+    app: AppHandle<R>,
+    kind: SceneKind,
+    press: ScenePress,
+) -> Result<SceneLighting, String> {
+    run_mode_transition(app, move |app| {
+        if press.is_newest(app) {
+            light_scene(app, kind, press.number)
+        } else {
+            Ok(SceneLighting::Overtaken)
+        }
+    })
+    .await
+}
+
+/// A scene of no press, for the tests of the lights alone.
+#[cfg(test)]
+pub fn start_scene_lighting<R: Runtime>(
+    app: &AppHandle<R>,
+    kind: SceneKind,
+) -> Result<SceneLighting, String> {
+    light_scene(app, kind, 0)
+}
+
+#[cfg(test)]
 pub async fn start_scene_queued<R: Runtime>(
     app: AppHandle<R>,
     kind: SceneKind,
@@ -208,9 +255,24 @@ pub async fn start_scene_queued<R: Runtime>(
     run_mode_transition(app, move |app| start_scene_lighting(app, kind)).await
 }
 
-/// `stop_scene_lighting` in the mode-change queue.
-pub async fn stop_scene_queued<R: Runtime>(app: AppHandle<R>) -> Result<SceneRestore, String> {
-    run_mode_transition(app, |app| stop_scene_lighting(app)).await
+/// `stop_scenes_up_to` in the mode-change queue.
+pub async fn stop_scenes_queued<R: Runtime>(
+    app: AppHandle<R>,
+    press: u64,
+) -> Result<SceneRestore, String> {
+    run_mode_transition(app, move |app| stop_scenes_up_to(app, press)).await
+}
+
+/// `stop_scene_lighting` for the presses up to `press`: a scene pressed since keeps the lights.
+pub fn stop_scenes_up_to<R: Runtime>(
+    app: &AppHandle<R>,
+    press: u64,
+) -> Result<SceneRestore, String> {
+    let lit = app.state::<LightingRuntimeState>().lit_scene();
+    if lit.is_some_and(|lit| lit > press) {
+        return Ok(SceneRestore::NotRunning);
+    }
+    stop_scene_lighting(app)
 }
 
 /// Ends the scene's Ambilight and brings back the mode it interrupted.
@@ -218,7 +280,7 @@ pub fn stop_scene_lighting<R: Runtime>(app: &AppHandle<R>) -> Result<SceneRestor
     let runtime_state = app.state::<LightingRuntimeState>();
     let prior = {
         let mut owner = runtime_state.lock_owner()?;
-        if owner.preview.scene.take().is_none() {
+        if owner.preview.end_scene().is_none() {
             return Ok(SceneRestore::NotRunning);
         }
         owner.preview.session_prior.take()

@@ -970,8 +970,8 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
 
     // The user's choice ends the scene and is not undone, so its worker is a
     // plain one.
-    let superseded_scene = owner.preview.scene.take().is_some();
-    if superseded_scene {
+    let superseded_scene = owner.preview.end_scene();
+    if superseded_scene.is_some() {
         owner.preview.session_prior = None;
     }
     let result = apply_mode_change(
@@ -1002,8 +1002,8 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
     // listener cannot deadlock on it.
     drop(owner);
     note_applied_mode(app, &result.mode);
-    if superseded_scene {
-        crate::commands::preview::scene_superseded(app);
+    if let Some(scene) = superseded_scene {
+        crate::commands::preview::scene_superseded(app, scene);
     }
     info!(
         "[set_lighting_mode] completed in {}ms",
@@ -1032,7 +1032,7 @@ pub fn stop_lighting_blocking<R: Runtime>(
     runtime_state.tuning.close_blocking();
     let result = {
         let mut owner = runtime_state.lock_owner()?;
-        let superseded_scene = owner.preview.scene.take().is_some();
+        let superseded_scene = owner.preview.end_scene();
         owner.preview.session_prior = None;
         let result = apply_mode_change(&mut owner, ApplyRequest::off());
         // Stopping all lighting supersedes any active test; dropped under the
@@ -1043,8 +1043,8 @@ pub fn stop_lighting_blocking<R: Runtime>(
     let (result, superseded_scene) = result;
     note_applied_mode(app, &result.mode);
     snapshot::publish_running(app, &result.mode);
-    if superseded_scene {
-        crate::commands::preview::scene_superseded(app);
+    if let Some(scene) = superseded_scene {
+        crate::commands::preview::scene_superseded(app, scene);
     }
     Ok(result)
 }

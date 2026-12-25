@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime};
 
 use super::session::{
-    answer, emit_session, not_open, refusal, PreviewSession, PreviewSessionResult,
+    answer, emit_session, not_open, refusal, EndedScene, PreviewSession, PreviewSessionResult,
     PreviewSessionState, SceneSet, PREVIEW_DISPLAY_NOT_FOUND,
 };
 use super::windows::{
@@ -29,11 +29,11 @@ use crate::commands::ambilight_capture;
 use crate::commands::displays::read_displays;
 use crate::commands::lighting_mode::latency::LatencyResult;
 use crate::commands::lighting_mode::outputs::{
-    borrow_hue_for_picture, latest_choice, return_hue_from_pictures, PictureHue,
+    borrow_hue_for_picture, latest_choice, return_hue_from_pictures, wake_bridge_waits, PictureHue,
 };
 use crate::commands::lighting_mode::preview_scene::{
     hue_streams, scene_wants_hue, set_scene_black_borders, set_scene_brightness,
-    start_scene_queued, stop_scene_queued, SceneLighting, SceneRestore,
+    start_scene_queued_for, stop_scenes_queued, SceneLighting, ScenePress, SceneRestore,
 };
 use crate::commands::lighting_mode::LightingRuntimeState;
 use crate::commands::main_thread::on_main;
@@ -102,28 +102,37 @@ fn park_scene_window<R: Runtime>(app: &AppHandle<R>, state: &PreviewSessionState
     }
 }
 
-/// The scene window goes and the session says no scene plays, at once: a
-/// scene started right after finds no window to reuse and builds its own. The
-/// lights are the caller's — restored by a stop, or already the user's after a
-/// mode change. Blocks on the capture filter.
-fn take_down_scene_blocking<R: Runtime>(app: &AppHandle<R>) -> PreviewSession {
+/// What a scene that is over leaves on the screen goes. The session has let go of it already, so a scene
+/// started meanwhile builds its own window. Blocks on the capture filter.
+fn clear_screen_blocking<R: Runtime>(app: &AppHandle<R>, window: Option<String>) {
     let state = app.state::<PreviewSessionState>();
-    let (label, session) = state.clear_scene();
-    if let Some(label) = label {
+    if let Some(label) = window {
         park_scene_window(app, &state, label);
     }
-    ambilight_capture::set_capture_excepted_window(None);
+    if !state.has_scene_window() {
+        ambilight_capture::set_capture_excepted_window(None);
+    }
     emit_session(app);
     // Another program may be in front now that nothing holds the bar open.
     super::bar::follow_front_later(app);
-    session
 }
 
-async fn take_down_scene<R: Runtime>(app: &AppHandle<R>) -> PreviewSession {
-    let handle = app.clone();
-    tauri::async_runtime::spawn_blocking(move || take_down_scene_blocking(&handle))
-        .await
-        .unwrap_or(PreviewSession::Closed)
+async fn clear_screen<R: Runtime>(app: &AppHandle<R>, window: Option<String>) {
+    let app = app.clone();
+    let _ = tauri::async_runtime::spawn_blocking(move || clear_screen_blocking(&app, window)).await;
+}
+
+/// The scene of press `press` does not play after all: what it put on the screen goes, then what
+/// it took of the lights. A scene pressed since goes on in the same window.
+async fn abandon<R: Runtime>(app: &AppHandle<R>, press: u64) -> PreviewSession {
+    let state = app.state::<PreviewSessionState>();
+    if let Some(ended) = state.abandon_scene(press) {
+        clear_screen(app, ended.window).await;
+        let app = app.clone();
+        // Not waited for: it can stand behind a slow bridge, and the bar waits for the answer.
+        tauri::async_runtime::spawn(async move { give_lights_back(&app, press).await });
+    }
+    state.listeners_and_session().1
 }
 
 /// A start that did not take: why, in the bar's codes.
@@ -154,8 +163,7 @@ fn scene_start_failure(status: CommandStatus) -> (&'static str, &'static str, Op
 }
 
 /// Another press came while this start was on its way; what it asks for is up to it.
-fn overtaken<R: Runtime>(app: &AppHandle<R>) -> PreviewSessionResult {
-    let session = app.state::<PreviewSessionState>().listeners_and_session().1;
+fn overtaken(session: PreviewSession) -> PreviewSessionResult {
     answer(
         session,
         PREVIEW_SCENE_NOT_RUNNING,
@@ -163,20 +171,27 @@ fn overtaken<R: Runtime>(app: &AppHandle<R>) -> PreviewSessionResult {
     )
 }
 
+/// Why a scene has no window.
+enum NoWindow {
+    Overtaken,
+    NotOpen,
+    Refused(&'static str, &'static str, Option<String>),
+}
+
 /// The scene's window up over the lit screen, with the twin and the bar over it.
-/// `Err` is the answer of a start that ends here. One start at a time, or two would
-/// each build a window and one of them would belong to nobody.
+/// One start at a time, or two would each build a window and one of them would belong to nobody.
 async fn bring_scene_window<R: Runtime>(
     app: &AppHandle<R>,
+    kind: SceneKind,
     press: u64,
-) -> Result<Result<(), PreviewSessionResult>, String> {
+) -> Result<Result<(), NoWindow>, String> {
     let state = app.state::<PreviewSessionState>();
     let _building = state.scene_build.lock().await;
     if !state.is_last_press(press) {
-        return Ok(Err(overtaken(app)));
+        return Ok(Err(NoWindow::Overtaken));
     }
     let Some(target) = state.scene_target()? else {
-        return Ok(Err(not_open()));
+        return Ok(Err(NoWindow::NotOpen));
     };
     if let Some(label) = target.scene_label {
         // The next one in place: whatever came up over it since goes under it again.
@@ -186,12 +201,14 @@ async fn bring_scene_window<R: Runtime>(
         if let Err(error) = app.run_on_main_thread(move || raise_in_order(&handle, &order)) {
             log::warn!("[preview] the scene was not raised: {error}");
         }
+        if state.show_next_scene(kind) {
+            emit_session(app);
+        }
         return Ok(Ok(()));
     }
     let displays = read_displays(app).unwrap_or_default();
     let Some(display) = displays.into_iter().find(|d| d.id == target.display_id) else {
-        return Ok(Err(refusal(
-            target.session,
+        return Ok(Err(NoWindow::Refused(
             PREVIEW_DISPLAY_NOT_FOUND,
             "The display the preview is on is gone.",
             Some(target.display_id),
@@ -225,8 +242,7 @@ async fn bring_scene_window<R: Runtime>(
             if let Some(label) = reused {
                 park_scene_window(app, &state, label);
             }
-            return Ok(Err(refusal(
-                target.session,
+            return Ok(Err(NoWindow::Refused(
                 PREVIEW_SCENE_START_FAILED,
                 "The scene window could not be opened.",
                 Some(reason),
@@ -235,29 +251,29 @@ async fn bring_scene_window<R: Runtime>(
     };
     if !state.adopt_scene_window(&label)? {
         park_scene_window(app, &state, label);
-        return Ok(Err(not_open()));
+        return Ok(Err(NoWindow::NotOpen));
     }
-    // A stop that came meanwhile found no window to take down.
-    if !state.is_last_press(press) {
-        take_down_scene(app).await;
-        return Ok(Err(overtaken(app)));
-    }
+    // Before the next look at the presses: a scene pressed meanwhile plays in this window.
     except_from_exclusion(number).await;
+    if !state.is_last_press(press) {
+        return Ok(Err(NoWindow::Overtaken));
+    }
     Ok(Ok(()))
 }
 
-/// What a start of the lights came to, on the wire: the scene is playing, or its window is
-/// taken down again.
+/// What a start of the lights came to, on the wire: the scene is playing, or what it had is given
+/// back.
 async fn settle_start<R: Runtime>(
     app: &AppHandle<R>,
     kind: SceneKind,
+    press: u64,
     outcome: Result<SceneLighting, String>,
 ) -> Result<PreviewSessionResult, String> {
     let state = app.state::<PreviewSessionState>();
     let outcome = match outcome {
         Ok(outcome) => outcome,
         Err(error) => {
-            take_down_scene(app).await;
+            abandon(app, press).await;
             return Err(error);
         }
     };
@@ -266,7 +282,7 @@ async fn settle_start<R: Runtime>(
             brightness,
             black_borders,
         } => {
-            return match state.set_scene(kind, brightness, black_borders)? {
+            return match state.set_scene_of(press, kind, brightness, black_borders)? {
                 SceneSet::Playing(session) => {
                     emit_session(app);
                     Ok(answer(session, PREVIEW_SCENE_STARTED, "Scene started."))
@@ -275,7 +291,7 @@ async fn settle_start<R: Runtime>(
                 // then there is no scene to stop; a stop of the scene can have come
                 // before the lights were there to give back.
                 SceneSet::Superseded(session) => {
-                    stop_scene_queued(app.clone()).await?;
+                    stop_scenes_queued(app.clone(), press).await?;
                     emit_session(app);
                     Ok(answer(
                         session,
@@ -286,11 +302,12 @@ async fn settle_start<R: Runtime>(
                 // The session ended while Ambilight started, and found no
                 // scene yet to give the lights back from.
                 SceneSet::Closed => {
-                    stop_scene_queued(app.clone()).await?;
+                    stop_scenes_queued(app.clone(), press).await?;
                     Ok(not_open())
                 }
             };
         }
+        SceneLighting::Overtaken => return Ok(overtaken(abandon(app, press).await)),
         SceneLighting::NoOutput => (
             PREVIEW_SCENE_NO_OUTPUT,
             "No strip, WLED panel or Hue stream to light.",
@@ -303,7 +320,7 @@ async fn settle_start<R: Runtime>(
         ),
         SceneLighting::Failed(status) => scene_start_failure(status),
     };
-    let session = take_down_scene(app).await;
+    let session = abandon(app, press).await;
     let (code, message, details) = failed;
     Ok(refusal(session, code, message, details))
 }
@@ -315,23 +332,21 @@ fn return_hue_later<R: Runtime>(app: &AppHandle<R>, press: u64) {
     tauri::async_runtime::spawn(async move { return_hue_from_pictures(&app, press).await });
 }
 
-/// The scene ends by something else than its own stop, so a start on its way is overtaken.
-/// Counted at once, not behind the lights: a scene pressed after it is not over.
-fn end_scenes<R: Runtime>(app: &AppHandle<R>) -> u64 {
-    app.state::<PreviewSessionState>()
-        .press_scene()
-        .unwrap_or_else(|error| {
-            log::warn!("[preview] a scene on its way was not called off: {error}");
-            0
-        })
-}
-
 /// The lights back to the mode the scenes up to press `press` interrupted, then Hue.
 async fn give_lights_back<R: Runtime>(app: &AppHandle<R>, press: u64) {
-    if let Err(error) = stop_scene_queued(app.clone()).await {
+    if let Err(error) = stop_scenes_queued(app.clone(), press).await {
         log::warn!("[preview] the lights did not come back after the scene: {error}");
     }
     return_hue_from_pictures(app, press).await;
+}
+
+/// A light test was asked for (`start_led_test_pattern`). Counted now, not in its turn, or a scene that
+/// waits for the bridge would start its lights over it.
+pub(crate) fn test_pressed<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(state) = app.try_state::<PreviewSessionState>() {
+        state.press_test();
+        wake_bridge_waits(app);
+    }
 }
 
 /// Play `kind`: the scene window over the captured display, then Ambilight on
@@ -345,14 +360,19 @@ pub async fn start_preview_scene<R: Runtime>(
 ) -> Result<PreviewSessionResult, String> {
     let state = app.state::<PreviewSessionState>();
     let choice = latest_choice(&app);
-    let press = state.press_scene()?;
-    if state.scene_target()?.is_none() {
+    let Some(number) = state.press_start()? else {
         return Ok(not_open());
-    }
-    if let Err(answered) = bring_scene_window(&app, press).await? {
-        return Ok(answered);
-    }
+    };
+    let press = ScenePress { number, choice };
     let kind = payload.kind;
+    if let Err(none) = bring_scene_window(&app, kind, number).await? {
+        let session = abandon(&app, number).await;
+        return Ok(match none {
+            NoWindow::Overtaken => overtaken(session),
+            NoWindow::NotOpen => not_open(),
+            NoWindow::Refused(code, message, details) => refusal(session, code, message, details),
+        });
+    }
     let reader = app.clone();
     let (wants_hue, hue_was_up) = tauri::async_runtime::spawn_blocking(move || {
         (scene_wants_hue(&reader), hue_streams(&reader))
@@ -364,48 +384,59 @@ pub async fn start_preview_scene<R: Runtime>(
     let opening = (wants_hue && !hue_was_up).then(|| state.open_hue());
 
     // Past here a window is up: no way out may leave it over the display.
-    let outcome = start_scene_queued(app.clone(), kind).await;
+    let outcome = start_scene_queued_for(app.clone(), kind, press).await;
     if !wants_hue {
-        return settle_start(&app, kind, outcome).await;
+        return settle_start(&app, kind, number, outcome).await;
     }
     let started = match outcome {
         // Hue is all there is: nothing plays until its stream is up.
         Ok(SceneLighting::NoOutput) => None,
         outcome => {
-            let started = settle_start(&app, kind, outcome).await?;
+            let started = settle_start(&app, kind, number, outcome).await?;
             if started.status.code != PREVIEW_SCENE_STARTED {
                 return Ok(started);
             }
             Some(started)
         }
     };
-    let hue = borrow_hue_for_picture(&app, press, choice, || state.is_last_press(press)).await;
+    let presses = app.clone();
+    let hue = borrow_hue_for_picture(&app, number, choice, move || {
+        let state = presses.state::<PreviewSessionState>();
+        !state.scene_ended_since(number)
+    })
+    .await;
     drop(opening);
     // Held from here on, by the press that is the last one; an overtaking one has its own.
-    let plays_on = state.is_last_press(press) && state.has_scene_window();
-    let joined = match (hue, plays_on) {
-        (PictureHue::Up, true) if !hue_was_up || started.is_none() => {
-            let outcome = start_scene_queued(app.clone(), kind).await;
-            settle_start(&app, kind, outcome).await?
-        }
-        (PictureHue::Without, true) if started.is_none() => {
-            settle_start(&app, kind, Ok(SceneLighting::NoOutput)).await?
-        }
-        (_, true) => match started {
-            Some(started) => started,
-            None => {
-                take_down_scene(&app).await;
-                overtaken(&app)
+    let joined = match (hue, started) {
+        (PictureHue::Up, started) if !hue_was_up || started.is_none() => {
+            let outcome = start_scene_queued_for(app.clone(), kind, press).await;
+            match (outcome, started) {
+                (Ok(SceneLighting::Overtaken), Some(_)) => {
+                    still_playing_or_over(&app, number).await
+                }
+                (outcome, _) => settle_start(&app, kind, number, outcome).await?,
             }
-        },
-        (_, false) => overtaken(&app),
+        }
+        (PictureHue::Overtaken, Some(_)) => still_playing_or_over(&app, number).await,
+        (_, Some(started)) => started,
+        (PictureHue::Without, None) => {
+            settle_start(&app, kind, number, Ok(SceneLighting::NoOutput)).await?
+        }
+        (_, None) => settle_start(&app, kind, number, Ok(SceneLighting::Overtaken)).await?,
     };
-    // A choice came first, or the lights would not start: nobody else hands it back.
-    if state.is_last_press(press) && joined.status.code != PREVIEW_SCENE_STARTED {
-        return_hue_later(&app, press);
-    }
     super::feed::refresh_awaited(&app).await?;
     Ok(joined)
+}
+
+/// Overtaken with its lights on. What ended it, a test above all, had nothing to end but these. A
+/// choice behind it takes the lights and the window in its own turn, and is refused with both left.
+async fn still_playing_or_over<R: Runtime>(app: &AppHandle<R>, press: u64) -> PreviewSessionResult {
+    let state = app.state::<PreviewSessionState>();
+    overtaken(if state.scene_ended_since(press) {
+        abandon(app, press).await
+    } else {
+        state.listeners_and_session().1
+    })
 }
 
 /// Stop the scene: its window goes at once, and the mode it interrupted comes back
@@ -415,9 +446,12 @@ pub async fn start_preview_scene<R: Runtime>(
 pub async fn stop_preview_scene<R: Runtime>(
     app: AppHandle<R>,
 ) -> Result<PreviewSessionResult, String> {
-    let press = app.state::<PreviewSessionState>().press_scene()?;
-    let session = take_down_scene(&app).await;
-    let restore = stop_scene_queued(app.clone()).await;
+    let state = app.state::<PreviewSessionState>();
+    let EndedScene { press, window } = state.end_scene()?;
+    wake_bridge_waits(&app);
+    clear_screen(&app, window).await;
+    let session = state.listeners_and_session().1;
+    let restore = stop_scenes_queued(app.clone(), press).await;
     return_hue_later(&app, press);
     Ok(match restore? {
         SceneRestore::Restored => answer(session, PREVIEW_SCENE_STOPPED, "Scene stopped."),
@@ -527,32 +561,36 @@ pub fn send_latency<R: Runtime>(app: &AppHandle<R>, result: &LatencyResult) {
     }
 }
 
-/// A user's mode change ended the scene; the lights are already theirs. Run
-/// in that change's turn of the mode-change queue, so a scene start queued
-/// behind it finds the session without one.
-pub fn scene_superseded<R: Runtime>(app: &AppHandle<R>) {
-    return_hue_later(app, end_scenes(app));
-    take_down_scene_blocking(app);
+/// A mode, or a test, took the lights of the scene of press `lit`. Run in that change's turn of the
+/// mode-change queue, so a scene start queued behind it finds the session without one.
+pub fn scene_superseded<R: Runtime>(app: &AppHandle<R>, lit: u64) {
+    let state = app.state::<PreviewSessionState>();
+    match state.supersede_scene(lit) {
+        Some(ended) => {
+            return_hue_later(app, ended.press);
+            clear_screen_blocking(app, ended.window);
+        }
+        None => emit_session(app),
+    }
 }
 
 /// The session ended with a scene playing: the lights go back to the mode it
 /// interrupted, in the mode-change queue. Its window goes with the session's.
 pub(super) fn stop_scene_lights_later<R: Runtime>(app: &AppHandle<R>) {
-    let handle = app.clone();
-    let press = end_scenes(app);
-    tauri::async_runtime::spawn(async move {
-        give_lights_back(&handle, press).await;
-        except_from_exclusion(None).await;
-    });
+    match app.state::<PreviewSessionState>().end_scene() {
+        Ok(ended) => scene_ended(app, ended),
+        Err(error) => log::warn!("[preview] the scene did not end with the session: {error}"),
+    }
 }
 
-/// The scene window went away on its own.
-pub(super) fn scene_window_lost<R: Runtime>(app: &AppHandle<R>) {
-    let handle = app.clone();
-    let press = end_scenes(app);
+/// A scene ended by something other than its own stop: LED Setup, its screen, its window or the session
+/// going. The screen first, the lights after, as in `stop_preview_scene`.
+pub(super) fn scene_ended<R: Runtime>(app: &AppHandle<R>, ended: EndedScene) {
+    wake_bridge_waits(app);
+    let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        give_lights_back(&handle, press).await;
-        take_down_scene(&handle).await;
+        clear_screen(&app, ended.window).await;
+        give_lights_back(&app, ended.press).await;
     });
 }
 

@@ -94,6 +94,11 @@ waiting one could publish or start over what the Off had just ended.
   (`hue_unwanted`) they ask between their steps, true once a newer request runs without Hue. One that
   still wants Hue lets the start finish and adopts its stream. What a cut-short start leaves on the
   lights is in `hue.md`.
+- A picture of the preview that is over while its Hue stream is still being opened is the same case
+  (`wait_on_bridge_for`): the mode it interrupted comes back inside the turn that waits, the start gives
+  up at its next step, and what it held of the lights is the lease's to give back. The strip used to show
+  the screen until the bridge had answered. The next picture is no end: it needs the same stream, and
+  shows at once, since the lights follow the screen already.
 - What should run is written back only by the newest request that said so (`settle_mode`,
   `LightingIntent::mode_ticket`). A refused choice settles on what still runs, and after a slow stop it
   settled over an Off that had arrived meanwhile: the Off then found nothing to do.
@@ -696,30 +701,34 @@ LED Setup goes back to Test without a word. The question says that the test ende
 three colours are answered: saving them needs no lit strip.
 
 **A preview scene borrows the lights the same way, and the user's choice ends it.** A scene runs
-Ambilight on the user's saved settings (`lighting_mode/preview_scene.rs`), on the outputs they chose
-that can be driven now. A strip starts at once and does not wait for the bridge: with Hue chosen and
-its stream down the scene starts without it, borrows the stream (above), and moves to both outputs in
-place; with Hue alone it starts once the stream is up. A choice or another press that comes meanwhile
-cuts that short, and has the lights. Its marker and the mode it interrupted (`preview.scene`, `preview.session_prior`) are
-set and cleared under the runtime lock, like `test_prior`, and `apply_config_blocking` and
-`stop_lighting_blocking` take both in the critical section of a user's change — before the apply,
-which reads the marker — so a late scene stop cannot put the old mode back over the user's choice.
-While it plays nothing is published or saved: the settings refresh leaves it alone,
-`accepting_for_running` offers retunes nothing, and `persist_running_choice` returns. Its brightness
-has its own command, `set_preview_scene_brightness`, which writes the running worker's live settings
-and nothing else; through `retune_lighting` it would land in the stored tuning and become the user's
-next Ambilight brightness. Its black-bar switch is the same kind of thing,
-`set_preview_scene_black_borders`: it starts as the Ambilight setting the scene was built from,
-flips the worker's live crop only, carries to the next scene as the brightness does — but not out of
-the latency scene, which keeps it off so a flip reaches the output uncropped — and a black-bar
-change made on Lights while a scene plays waits, like any retune, until it stops. The stop restores
-with the settings as saved now, falls to Off if that restore is gated, and back at Off paints the
-strip black and switches a WLED panel off, as a user's Off does. A test and a scene end each other, where
-each used to refuse the other with a code of its own: whichever starts brings back the mode the running
-one interrupted and records that as its own to restore, in the same turn (`make_way_for_a_test`,
-`start_scene_lighting`), and one that is refused for another reason leaves what runs alone. Entering or leaving a scene
-rebuilds the worker rather than retuning it, so the history skip it was started with
-(`WorkerPacing::preview_scene`) matches what it captures.
+Ambilight on the user's saved settings (`lighting_mode/preview_scene.rs`), on the outputs they chose that
+can be driven now. A strip starts at once and does not wait for the bridge: with Hue chosen and its
+stream down the scene starts without it, borrows the stream (above), and moves to both outputs in place;
+with Hue alone it starts once the stream is up. A choice or another press that comes meanwhile has the
+lights: each of the two starts asks in its own turn whether its press and the choice it was made over are
+still the newest (`ScenePress`), since the queue is fair and what was pressed while the start waited may
+have had its turn before it or stand right behind it. A stop, and the end of a scene whose lights a mode
+took, go by the press too (`scene_press`), so neither takes the next one's lights. Its marker and the
+mode it interrupted (`preview.scene`, `preview.session_prior`) are set and cleared under the runtime
+lock, like `test_prior`, and `apply_config_blocking` and `stop_lighting_blocking` take both in the
+critical section of a user's change — before the apply, which reads the marker — so a late scene stop
+cannot put the old mode back over the user's choice. While it plays nothing is published or saved: the
+settings refresh leaves it alone, `accepting_for_running` offers retunes nothing, and
+`persist_running_choice` returns. Its brightness has its own command, `set_preview_scene_brightness`,
+which writes the running worker's live settings and nothing else; through `retune_lighting` it would land
+in the stored tuning and become the user's next Ambilight brightness. Its black-bar switch is the same
+kind of thing, `set_preview_scene_black_borders`: it starts as the Ambilight setting the scene was built
+from, flips the worker's live crop only, carries to the next scene as the brightness does — but not out
+of the latency scene, which keeps it off so a flip reaches the output uncropped — and a black-bar change
+made on Lights while a scene plays waits, like any retune, until it stops. The stop restores with the
+settings as saved now, falls to Off if that restore is gated, and back at Off paints the strip black and
+switches a WLED panel off, as a user's Off does. A test and a scene end each other, where each used to
+refuse the other with a code of its own: whichever starts brings back the mode the running one
+interrupted and records that as its own to restore, in the same turn (`make_way_for_a_test`,
+`light_scene`), and one that is refused for another reason leaves what runs alone, but for a scene still
+on its way, which a test calls off when it is asked for. Entering or leaving a scene rebuilds the worker
+rather than retuning it, so the history skip it was started with (`WorkerPacing::preview_scene`) matches
+what it captures.
 
 **Targets are a set, and an unknown one is an error.** The request carries target names; they parse
 into a `BTreeSet<OutputTarget>` (ordered `usb, hue`, deduped by construction), and a name this build

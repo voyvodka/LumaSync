@@ -37,6 +37,8 @@ pub(super) struct PreviewRuntime {
     /// `session_prior` under the runtime lock, like `test_prior`: a user's mode
     /// change clears both in the critical section that replaces the scene.
     pub(super) scene: Option<SceneKind>,
+    /// The press `scene` plays for.
+    pub(super) scene_press: u64,
     /// The mode the scene interrupted, for its stop to restore.
     pub(super) session_prior: Option<LightingModeConfig>,
     /// The running worker was started for a scene. Entering or leaving one
@@ -49,6 +51,17 @@ pub(super) struct PreviewRuntime {
 }
 
 impl PreviewRuntime {
+    fn lit_scene(&self) -> Option<u64> {
+        self.scene.map(|_| self.scene_press)
+    }
+
+    /// The lights go to a mode: the scene is over with what it interrupted. Its press, when one played.
+    pub(super) fn end_scene(&mut self) -> Option<u64> {
+        let lit = self.lit_scene();
+        self.scene = None;
+        lit
+    }
+
     /// The newest test run that is over.
     pub(super) fn ended_test_run(&self) -> u64 {
         if self.active_test_pattern.is_some() {
@@ -199,6 +212,11 @@ impl LightingRuntimeState {
     pub fn scene_active(&self) -> bool {
         let owner = self.lock_owner_recovered();
         owner.preview.scene.is_some()
+    }
+
+    /// The press of the scene that owns the lights.
+    pub(super) fn lit_scene(&self) -> Option<u64> {
+        self.lock_owner_recovered().preview.lit_scene()
     }
 
     /// Whether a synthetic test pattern drives the worker. Recovers from a

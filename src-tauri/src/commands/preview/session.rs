@@ -173,9 +173,12 @@ struct Inner {
     idle: Option<IdleWindows>,
     /// The last scene's window, hidden for the next scene to reuse.
     idle_scene: Option<String>,
-    /// Counts the presses that start or stop a scene: the last one wins, also over a
+    /// Counts the presses that start or end a scene: the last one wins, also over a
     /// start that is still waiting for its lights.
     scene_presses: u64,
+    /// The last of them that started one, and the last that ended one.
+    scene_start: u64,
+    scene_end: u64,
     /// As last read, for the next session to open with.
     lights: PreviewLights,
     /// How many scenes have the Hue stream being opened for them.
@@ -190,6 +193,30 @@ impl Inner {
             None => Vec::new(),
         }
     }
+
+    /// A press that ends every scene before it. One on its way hears of it at its next step; the
+    /// window goes with the press, or the next scene would find it here and play in it.
+    fn end_scene(&mut self) -> EndedScene {
+        self.scene_presses += 1;
+        self.scene_end = self.scene_presses;
+        EndedScene {
+            press: self.scene_presses,
+            window: self.let_scene_go(),
+        }
+    }
+
+    fn let_scene_go(&mut self) -> Option<String> {
+        let open = self.open.as_mut()?;
+        open.scene = None;
+        open.scene_label.take()
+    }
+}
+
+/// What a press that ended a scene leaves to do, away from the lock.
+pub(super) struct EndedScene {
+    pub press: u64,
+    /// The scene's window, to be taken off the screen.
+    pub window: Option<String>,
 }
 
 struct OpeningTwin {
@@ -227,7 +254,7 @@ enum SceneFollows {
     /// The same display, maybe of another shape.
     Stays(String),
     /// It was drawn for the display the light no longer comes from.
-    Ends,
+    Ends(EndedScene),
 }
 
 /// What `set_scene` found.
@@ -391,15 +418,18 @@ impl PreviewSessionState {
     }
 
     /// Answers the session after it, and the scene that ends with it.
-    fn hold(&self, held: bool) -> Result<(PreviewSession, bool), String> {
+    fn hold(&self, held: bool) -> Result<(PreviewSession, Option<EndedScene>), String> {
         let mut inner = self.lock()?;
         inner.held = held;
-        // A scene on its way is not to come up over LED Setup.
-        inner.scene_presses += u64::from(held);
-        Ok(match inner.open.as_ref() {
-            Some(open) => (open.wire(), held && open.scene_label.is_some()),
-            None => (PreviewSession::Closed, false),
-        })
+        // A scene on its way is not to come up over LED Setup either.
+        let ended = held
+            .then(|| inner.end_scene())
+            .filter(|ended| ended.window.is_some());
+        let session = inner
+            .open
+            .as_ref()
+            .map_or(PreviewSession::Closed, OpenSession::wire);
+        Ok((session, ended))
     }
 
     pub(super) fn popup_label(&self) -> Option<String> {
@@ -435,15 +465,17 @@ impl PreviewSessionState {
             open.display.clone_from(display);
             follow_bar(&mut open.bar, display, moved);
         }
+        let twin_label = open.twin_label.clone();
+        let scene = open.scene_label.clone().map(|label| {
+            if moved {
+                SceneFollows::Ends(inner.end_scene())
+            } else {
+                SceneFollows::Stays(label)
+            }
+        });
         Some(Followed {
-            twin_label: open.twin_label.clone(),
-            scene: open.scene_label.clone().map(|label| {
-                if moved {
-                    SceneFollows::Ends
-                } else {
-                    SceneFollows::Stays(label)
-                }
-            }),
+            twin_label,
+            scene,
             display,
         })
     }
@@ -458,19 +490,67 @@ impl PreviewSessionState {
         }))
     }
 
-    pub(super) fn press_scene(&self) -> Result<u64, String> {
+    /// A press that starts a scene, by its number. `None` with no session open.
+    pub(super) fn press_start(&self) -> Result<Option<u64>, String> {
         let mut inner = self.lock()?;
+        if inner.open.is_none() {
+            return Ok(None);
+        }
         inner.scene_presses += 1;
-        Ok(inner.scene_presses)
+        inner.scene_start = inner.scene_presses;
+        Ok(Some(inner.scene_presses))
     }
 
-    pub(super) fn is_last_press(&self, press: u64) -> bool {
+    pub(super) fn end_scene(&self) -> Result<EndedScene, String> {
+        Ok(self.lock()?.end_scene())
+    }
+
+    /// A light test was asked for: a scene on its way is over. One that plays ends once the test is
+    /// known to start (`supersede_scene`), and a refused one leaves it alone.
+    pub(super) fn press_test(&self) {
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.scene_presses += 1;
+            inner.scene_end = inner.scene_presses;
+        }
+    }
+
+    /// The lights of the scene of press `lit` went to something else, in that one's turn. `None` for
+    /// a scene pressed since: it has the window by now, and asks for itself whether it is still to
+    /// play.
+    pub(super) fn supersede_scene(&self, lit: u64) -> Option<EndedScene> {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if inner.scene_start <= lit {
+            return Some(inner.end_scene());
+        }
+        if let Some(open) = inner.open.as_mut() {
+            open.scene = None;
+        }
+        None
+    }
+
+    /// The scene of press `press` does not play after all. `None` when another was pressed since,
+    /// which has the window, the lights and Hue to see to.
+    pub(super) fn abandon_scene(&self, press: u64) -> Option<EndedScene> {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        (inner.scene_start <= press).then(|| EndedScene {
+            press,
+            window: inner.let_scene_go(),
+        })
+    }
+
+    pub(crate) fn is_last_press(&self, press: u64) -> bool {
         self.inner
             .lock()
             .is_ok_and(|inner| inner.scene_presses == press)
     }
 
-    pub(super) fn has_scene_window(&self) -> bool {
+    /// Something ended the scene of press `press`; another scene pressed since is no end.
+    pub(super) fn scene_ended_since(&self, press: u64) -> bool {
+        self.inner.lock().is_ok_and(|inner| inner.scene_end > press)
+    }
+
+    /// A scene is on the screen, its lights up or still on their way.
+    pub(crate) fn has_scene_window(&self) -> bool {
         self.inner.lock().is_ok_and(|inner| {
             inner
                 .open
@@ -489,6 +569,32 @@ impl PreviewSessionState {
         open.scene_label = Some(label.to_string());
         open.bar.set_open(true);
         Ok(true)
+    }
+
+    /// The next scene in the window of the one that plays, ahead of its own turn at the lights: they
+    /// follow the screen already.
+    pub(super) fn show_next_scene(&self, kind: SceneKind) -> bool {
+        self.inner.lock().is_ok_and(|mut inner| {
+            let playing = inner.open.as_mut().and_then(|open| open.scene.as_mut());
+            playing.map(|scene| scene.kind = kind).is_some()
+        })
+    }
+
+    /// `set_scene` for a start by press `press`: a scene pressed since shows already, and stays.
+    pub(super) fn set_scene_of(
+        &self,
+        press: u64,
+        kind: SceneKind,
+        brightness: f32,
+        black_borders: bool,
+    ) -> Result<SceneSet, String> {
+        let shown = {
+            let inner = self.lock()?;
+            let playing = inner.open.as_ref().and_then(|open| open.scene);
+            playing.filter(|_| inner.scene_start > press)
+        };
+        let kind = shown.map_or(kind, |scene| scene.kind);
+        self.set_scene(kind, brightness, black_borders)
     }
 
     /// The scene's lights are up; record it as playing — unless its window is
@@ -540,26 +646,11 @@ impl PreviewSessionState {
         Ok(inner.open.as_ref().map(OpenSession::wire))
     }
 
-    /// The scene is over: its window's label, for the caller to destroy, and
-    /// the session as it is now.
-    pub(super) fn clear_scene(&self) -> (Option<String>, PreviewSession) {
-        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        match inner.open.as_mut() {
-            Some(open) => {
-                open.scene = None;
-                (open.scene_label.take(), open.wire())
-            }
-            None => (None, PreviewSession::Closed),
-        }
-    }
-
-    pub(super) fn is_scene_window(&self, label: &str) -> bool {
-        self.inner.lock().ok().is_some_and(|inner| {
-            inner
-                .open
-                .as_ref()
-                .is_some_and(|open| open.scene_label.as_deref() == Some(label))
-        })
+    /// The scene's window went away by itself. `None` for any other window.
+    fn end_scene_in(&self, label: &str) -> Option<EndedScene> {
+        let mut inner = self.inner.lock().ok()?;
+        let open = inner.open.as_ref()?;
+        (open.scene_label.as_deref() == Some(label)).then(|| inner.end_scene())
     }
 
     // Every write of the gate happens under the session lock, so a show, a
@@ -688,6 +779,18 @@ impl PreviewSessionState {
             }
         }
         let _ = self.set_scene(kind, brightness, black_borders);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn scene_window_for_test(&self) -> Option<String> {
+        let inner = self.lock().ok()?;
+        inner.open.as_ref()?.scene_label.clone()
+    }
+
+    /// The next scene's window is not built until this is let go.
+    #[cfg(test)]
+    pub(crate) async fn hold_scene_build_for_test(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.scene_build.lock().await
     }
 
     /// What `subscribe_twin_frames` does, without the window it needs.
@@ -1083,7 +1186,7 @@ pub(crate) fn follow_displays<R: Runtime>(app: &AppHandle<R>, seen: &DisplaySnap
     let mut placed = vec![followed.twin_label];
     match followed.scene {
         Some(SceneFollows::Stays(label)) => placed.push(label),
-        Some(SceneFollows::Ends) => super::scene::scene_window_lost(app),
+        Some(SceneFollows::Ends(ended)) => super::scene::scene_ended(app, ended),
         None => {}
     }
     if let Some(display) = followed.display {
@@ -1212,9 +1315,9 @@ pub fn hold_preview<R: Runtime>(
     state: State<'_, PreviewSessionState>,
     payload: HoldPreviewPayload,
 ) -> Result<PreviewSessionResult, String> {
-    let (session, ends_scene) = state.hold(payload.held)?;
-    if ends_scene {
-        super::scene::scene_window_lost(&app);
+    let (session, ended) = state.hold(payload.held)?;
+    if let Some(ended) = ended {
+        super::scene::scene_ended(&app, ended);
     }
     exclusion::sync_visibility(&app);
     if matches!(session, PreviewSession::Closed) {
@@ -1306,8 +1409,8 @@ pub fn on_session_window_destroyed<R: Runtime>(app: &AppHandle<R>, label: &str) 
     };
     // The scene going away alone — its display unplugged — ends the scene, not
     // the session.
-    if state.is_scene_window(label) {
-        super::scene::scene_window_lost(app);
+    if let Some(ended) = state.end_scene_in(label) {
+        super::scene::scene_ended(app, ended);
         return;
     }
     let belongs = state
@@ -1463,7 +1566,7 @@ mod tests {
             Ok(SceneSet::Playing(PreviewSession::Scene { .. }))
         ));
 
-        let _ = state.clear_scene();
+        state.end_scene().unwrap();
         let superseded = state.set_scene(SceneKind::Sunset, 1.0, false);
 
         assert!(matches!(
@@ -1640,7 +1743,7 @@ mod tests {
         };
         assert!(matches!(scene(Some("tv")), Some(SceneFollows::Stays(_))));
         assert!(matches!(scene(None), Some(SceneFollows::Stays(_))));
-        assert!(matches!(scene(Some("desk")), Some(SceneFollows::Ends)));
+        assert!(matches!(scene(Some("desk")), Some(SceneFollows::Ends(_))));
     }
 
     /// Never while a scene plays: its way out would shrink with it.
@@ -1654,7 +1757,7 @@ mod tests {
         assert!(state.adopt_scene_window("led-preview-scene-3").unwrap());
         assert_eq!(state.with_bar(|bar| bar.open), Some(true));
         assert!(!state.set_bar_open(false));
-        let _ = state.clear_scene();
+        state.end_scene().unwrap();
         assert!(state.set_bar_open(false));
     }
 
@@ -1683,14 +1786,47 @@ mod tests {
     #[test]
     fn the_last_press_wins_over_a_start_on_its_way() {
         let state = PreviewSessionState::default();
-        let first = state.press_scene().unwrap();
+        assert_eq!(state.press_start(), Ok(None), "closed");
+        state.open_for_test("a", "led-twin-overlay-3", "led-control-popup-3");
+        let press = || state.press_start().unwrap().expect("open");
+        let first = press();
         assert!(state.is_last_press(first));
-        let second = state.press_scene().unwrap();
+        let second = press();
         assert!(!state.is_last_press(first));
+        assert!(!state.scene_ended_since(first), "another scene is no end");
         state.hold(false).unwrap();
         assert!(state.is_last_press(second));
         state.hold(true).unwrap();
         assert!(!state.is_last_press(second));
+        assert!(state.scene_ended_since(second));
+    }
+
+    /// Every one of these comes late, with the next scene in the window already.
+    #[test]
+    fn what_ends_late_leaves_the_scene_pressed_since() {
+        let state = PreviewSessionState::default();
+        state.open_for_test("a", "led-twin-overlay-3", "led-control-popup-3");
+        let press = || state.press_start().unwrap().expect("open");
+        let first = press();
+        assert!(state.adopt_scene_window("led-preview-scene-3").unwrap());
+        state.set_scene(SceneKind::Spiral, 1.0, false).unwrap();
+        let second = press();
+        assert!(state.show_next_scene(SceneKind::Sunset));
+        let late = state.set_scene_of(first, SceneKind::Spiral, 0.5, false);
+        assert!(matches!(
+            late,
+            Ok(SceneSet::Playing(PreviewSession::Scene {
+                scene: SceneKind::Sunset,
+                ..
+            }))
+        ));
+        assert!(state.abandon_scene(first).is_none());
+        assert!(state.supersede_scene(first).is_none());
+        assert!(state.has_scene_window() && state.is_last_press(second));
+
+        let ended = state.supersede_scene(second).expect("nothing came after");
+        assert_eq!(ended.window.as_deref(), Some("led-preview-scene-3"));
+        assert!(state.scene_ended_since(second) && !state.has_scene_window());
     }
 
     /// Closing hands focus to the app the user went to last, and only the
@@ -1737,11 +1873,11 @@ mod tests {
     fn led_setup_takes_a_playing_scene_with_it() {
         let state = PreviewSessionState::default();
         state.open_for_test("a", "led-twin-overlay-6", "led-control-popup-6");
-        assert!(!state.hold(true).unwrap().1, "nothing plays");
+        assert!(state.hold(true).unwrap().1.is_none(), "nothing plays");
         state.hold(false).unwrap();
         state.play_scene_for_test(SceneKind::Spiral, 1.0, false);
-        assert!(!state.hold(false).unwrap().1);
-        assert!(state.hold(true).unwrap().1);
+        assert!(state.hold(false).unwrap().1.is_none());
+        assert!(state.hold(true).unwrap().1.is_some());
     }
 
     #[test]

@@ -177,6 +177,7 @@ pub async fn start_led_test_pattern<R: Runtime>(
     app: AppHandle<R>,
     payload: StartLedTestPatternPayload,
 ) -> Result<LedTestPatternResult, String> {
+    crate::commands::preview::test_pressed(&app);
     run_mode_transition(app, move |app| {
         start_led_test_pattern_blocking(app, payload)
     })
@@ -329,11 +330,11 @@ fn start_led_test_pattern_blocking<R: Runtime>(
 /// The test was pressed last, so a playing scene ends. Its mode comes back first: that is
 /// the one the test's own stop restores.
 pub(super) fn make_way_for_a_test<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
-    if !app.state::<LightingRuntimeState>().scene_active() {
+    let Some(scene) = app.state::<LightingRuntimeState>().lit_scene() else {
         return Ok(());
-    }
+    };
     stop_scene_lighting(app)?;
-    crate::commands::preview::scene_superseded(app);
+    crate::commands::preview::scene_superseded(app, scene);
     Ok(())
 }
 

@@ -2,6 +2,7 @@
 //! the tray menu and a Hue release.
 
 use super::*;
+use crate::commands::preview::PreviewSessionState;
 
 /// Which way the user went: away (locked, asleep, display off) or back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -324,11 +325,15 @@ pub fn run_tray_lighting<R: Runtime>(app: &AppHandle<R>, item: TrayLighting) {
 }
 
 /// The running mode's own item: no choice, as its button in the main window is none, unless the
-/// mode's worker is dead and this is how it is started again.
+/// mode's worker is dead and this is how it is started again, or a picture of the preview is over the
+/// screen, which only interrupted the mode.
 pub fn rerun_tray_lighting<R: Runtime>(app: &AppHandle<R>, item: TrayLighting) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if blocking(&app, worker_dead).await.unwrap_or(false) {
+        let pictured = app
+            .try_state::<PreviewSessionState>()
+            .is_some_and(|preview| preview.has_scene_window());
+        if pictured || blocking(&app, worker_dead).await.unwrap_or(false) {
             run_tray_lighting(&app, item);
         }
     });

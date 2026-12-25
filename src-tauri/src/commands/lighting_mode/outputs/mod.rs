@@ -66,7 +66,7 @@ pub(crate) use gone_output::*;
 use lease::*;
 pub(crate) use lease::{
     borrow_hue_for_picture, hue_known_unreachable, latest_choice, return_hue_from_pictures,
-    PictureHue,
+    wake_bridge_waits, PictureHue,
 };
 pub(crate) use transaction::*;
 pub(crate) use wled_off::*;

@@ -147,6 +147,9 @@ mod preview_scene_tests;
 mod preview_tests;
 
 #[cfg(test)]
+mod picture_press_tests;
+
+#[cfg(test)]
 mod led_test_pattern_tests;
 
 #[cfg(test)]
