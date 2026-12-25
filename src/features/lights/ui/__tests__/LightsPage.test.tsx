@@ -323,6 +323,28 @@ describe("LightsPage", () => {
 
   // The reason and its "Open setup" live in the shell notice queue; the page
   // only disables what the lock covers.
+  // The queue gives this page no line for it: without the button nothing here said why the modes are dim.
+  it("offers the layout on the stage while a strip without one holds the modes back", () => {
+    const onOpenLight = vi.fn<NonNullable<LightsPageProps["onOpenLight"]>>();
+    render(
+      <LightsPage
+        mode={{ kind: "off" }}
+        outputTargets={["usb"]}
+        localOutputConnected={true}
+        localSink={{ transport: "serial", id: "COM-TEST" }}
+        hueConfigured={false}
+        hueStreaming={false}
+        modeLockReason={MODE_GUARD_REASONS.CALIBRATION_REQUIRED}
+        onModeChange={vi.fn()}
+        onOutputTargetsChange={vi.fn()}
+        onOpenLight={onOpenLight}
+      />,
+    );
+    expect(screen.queryByTestId("stage-turn-on")).toBeNull();
+    fireEvent.click(screen.getByTestId("stage-set-up-leds"));
+    expect(onOpenLight).toHaveBeenCalledWith(expect.objectContaining({ id: "strip-1", state: "noLeds" }));
+  });
+
   it("keeps controls disabled when lock reason is CALIBRATION_REQUIRED, and leaves the explanation to the notice queue", () => {
     const onModeChange = vi.fn();
 

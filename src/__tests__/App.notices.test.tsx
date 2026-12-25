@@ -1,10 +1,10 @@
 // Where the shell's notice slot sits: a row of its own above the layout, and
 // inert under the update prompt.
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { env, loadShellStateMock, publish, resetAppHarness } from "./support/appHarness";
+import { env, hueStream, loadShellStateMock, nextApplyRuns, PAIRED, publish, resetAppHarness } from "./support/appHarness";
 
 // Every App.*.test.tsx registers the same mocks; see ./support/appHarness.tsx.
 vi.mock("react-i18next", async () => (await import("./support/appHarness")).mockReactI18next);
@@ -27,7 +27,7 @@ vi.mock("../features/hue/hueHealthApi", async () => (await import("../features/h
 
 import App from "../App";
 import { __resetHueHealthStoreForTests } from "../features/hue/state/hueHealthStore";
-import { resetHealth } from "../features/hue/__tests__/fakeHueHealth";
+import { publishHealth, resetHealth, setHealth } from "../features/hue/__tests__/fakeHueHealth";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -35,6 +35,34 @@ beforeEach(() => {
   __resetHueHealthStoreForTests();
   resetHealth();
   resetAppHarness();
+});
+
+// Hue refused the key in the middle of a run: Settings and Room showed nothing at all.
+it("says a Hue whose running stream has failed on the pages without the lights", async () => {
+  env.isConnected = false;
+  loadShellStateMock.mockResolvedValue({ lastSection: "lights", uiMode: "full", hasCompletedOnboarding: true, ...PAIRED, lastOutputTargets: ["hue"] });
+  setHealth(hueStream("Running"));
+  nextApplyRuns({
+    mode: { kind: "ambilight", targets: ["hue"] },
+    active: true,
+    activeTargets: ["hue"],
+    selectedTargets: ["hue"],
+  });
+  render(<App />);
+  await waitFor(() => expect(screen.getByTestId("light-state-hue")).toHaveTextContent("lit"));
+  act(() => screen.getByTestId("section-tab-system").click());
+  await waitFor(() => expect(screen.getByTestId("active-section")).toHaveTextContent("system"));
+
+  act(() => void publishHealth({ ...hueStream("Failed"), bridge: { verdict: "credentialRejected" } }));
+  const notice = await screen.findByTestId("light-fault-notice", {}, { timeout: 3000 });
+  expect(notice).toHaveAttribute("data-light", "hue");
+
+  // On its own page and on Lights the light says it itself.
+  act(() => screen.getByRole("button", { name: /shell:notices\.actions\.devices/ }).click());
+  await waitFor(() => expect(screen.getByTestId("active-section")).toHaveTextContent("devices"));
+  expect(screen.getByTestId("device-category")).toHaveTextContent("hue");
+  act(() => screen.getByTestId("section-tab-lights").click());
+  await waitFor(() => expect(screen.queryByTestId("light-fault-notice")).toBeNull());
 });
 
 // No layout engine here, so only the structure is assertable, not the heights

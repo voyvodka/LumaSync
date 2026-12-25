@@ -71,7 +71,14 @@ export const SHELL_NOTICE_IDS = {
   SETTINGS_NOT_SAVED: "settings-not-saved",
 } as const;
 
-export type ShellNoticeId = (typeof SHELL_NOTICE_IDS)[keyof typeof SHELL_NOTICE_IDS];
+/** One light in trouble: each has a line and an occurrence of its own. */
+export type LightFaultNoticeId = `light-fault:${string}`;
+
+export function lightFaultNoticeId(lightId: string): LightFaultNoticeId {
+  return `light-fault:${lightId}`;
+}
+
+export type ShellNoticeId = (typeof SHELL_NOTICE_IDS)[keyof typeof SHELL_NOTICE_IDS] | LightFaultNoticeId;
 
 /**
  * A screen that shows a condition on its own surface. A notice that names one
@@ -83,7 +90,12 @@ export const NOTICE_VIEW = {
   DEVICES_HUE: "devices/hue",
 } as const;
 
-export type NoticeView = (typeof NOTICE_VIEW)[keyof typeof NOTICE_VIEW];
+export type NoticeView = (typeof NOTICE_VIEW)[keyof typeof NOTICE_VIEW] | `devices/strip:${string}`;
+
+/** Full mode, Devices → that strip's own page. */
+export function stripNoticeView(stripId: string): NoticeView {
+  return `devices/strip:${stripId}`;
+}
 
 export interface NoticeViewInput {
   uiMode: UIMode;
@@ -92,12 +104,15 @@ export interface NoticeViewInput {
   ledSetup: { stripId: string | null } | null;
   /** The category the mounted Devices page shows, or `null` when it is not mounted. */
   visibleDeviceCategory: DeviceCategory | null;
+  /** The saved strip whose page that is, or `null`. */
+  visibleStripId: string | null;
 }
 
 /** The screen on view, if it is one a notice can defer to. Compact has none. */
-export function currentNoticeView({ uiMode, activeSection, ledSetup, visibleDeviceCategory }: NoticeViewInput): NoticeView | null {
+export function currentNoticeView({ uiMode, activeSection, ledSetup, visibleDeviceCategory, visibleStripId }: NoticeViewInput): NoticeView | null {
   if (uiMode !== "full" || activeSection !== SECTION_IDS.DEVICES || ledSetup !== null) return null;
-  return visibleDeviceCategory === "hue" ? NOTICE_VIEW.DEVICES_HUE : null;
+  if (visibleDeviceCategory === "hue") return NOTICE_VIEW.DEVICES_HUE;
+  return visibleStripId === null ? null : stripNoticeView(visibleStripId);
 }
 
 export function isShownByView(notice: Pick<ShellNotice, "shownBy">, view: NoticeView | null): boolean {
@@ -157,7 +172,7 @@ export interface ShellNotice {
    * expanded compact slot — never the compact line, which has room for one.
    */
   secondaryAction?: NoticeAction;
-  /** Shows a ×. Events always have one; of the conditions, only onboarding and the failed settings save. */
+  /** Shows a ×. Events always have one; of the conditions, onboarding, the failed settings save and a light in trouble. */
   dismissible: boolean;
   /**
    * Names a dismiss that does more than hide this occurrence. In full mode it

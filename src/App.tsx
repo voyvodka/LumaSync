@@ -34,7 +34,8 @@ import {
   isHueStreamFailed,
   useHueStreamHealth,
 } from "./features/hue/state/useHueStreamHealth";
-import { LightsProvider } from "./features/lights/state/lights";
+import { lightStateView } from "./features/lights/model/lights";
+import { LightsProvider, openLight } from "./features/lights/state/lights";
 import { LightsBar, lightsBarHeightPx } from "./features/lights/ui/LightsBar";
 import { useShellLights } from "./features/lights/state/useShellLights";
 import type { LedStrip } from "./shared/contracts/strips";
@@ -144,7 +145,6 @@ function leaveThen(navigation: NavigationStore, move: () => Promise<void>): Prom
   return pending;
 }
 
-function Shell() {
 /** Focus goes to the page a link in compact opened, unless something took it: a screen reader then says where it is. */
 function focusOpenedPage(): void {
   const focused = document.activeElement;
@@ -152,6 +152,7 @@ function focusOpenedPage(): void {
   document.getElementById(SECTION_PANEL_ID)?.focus({ preventScroll: true });
 }
 
+function Shell() {
   const { t } = useTranslation();
   // Slices only: a download's progress re-renders the modal, not the shell.
   const updaterStatus = useUpdaterState(selectUpdaterStatus);
@@ -515,6 +516,7 @@ function focusOpenedPage(): void {
         console.error("[LumaSync] the notice could not choose the capture display:", err);
       }),
     openDevices: (category) => void handleSectionChange(SECTION_IDS.DEVICES, category),
+    openLight: (light) => void openLight(navigationActions, light),
     openLedSetup: () => void handleOpenLedSetup(null),
     openLights: () => void handleSectionChange(SECTION_IDS.LIGHTS),
     retryHueProbe: hueProbe.retry,
@@ -556,6 +558,9 @@ function focusOpenedPage(): void {
     leftOut: lightingMode.kind === LIGHTING_MODE_KIND.OFF ? null : mode.hueHeldOutReason,
     changing: mode.isChanging,
   });
+  // A strip reads as gone until its port is listed, and the event that says more comes a moment after.
+  const lightFaultsDue = useLateFlag(lights.some((light) => lightStateView(light).tone === "fault"), 800);
+  const lightsOff = lightingMode.kind === LIGHTING_MODE_KIND.OFF;
   const noticeCandidates = useMemo(
     () =>
       buildShellNotices(
@@ -588,6 +593,8 @@ function focusOpenedPage(): void {
           hueSelected: selectedOutputTargets.includes("hue"),
           hueColorNotice,
           lights,
+          lightFaultsDue,
+          lightsOff,
           onboardingStep: onboarding.step,
           onboardingPending: onboarding.pending,
           ambilightReady: !ambilightDisabled,
@@ -631,6 +638,8 @@ function focusOpenedPage(): void {
       selectedOutputTargets,
       hueColorNotice,
       lights,
+      lightFaultsDue,
+      lightsOff,
       onboarding.step,
       onboarding.pending,
       ambilightDisabled,

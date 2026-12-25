@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 
 import { HUE_LEFT_OUT_STATE, LIGHT_STATE, type LightState } from "@/features/lights/model/lightState";
-import { lightName, lightStateView, lightToFix, type Light } from "@/features/lights/model/lights";
+import { lightName, lightStateView, lightToFix, savedStripId, type Light } from "@/features/lights/model/lights";
 import type { LocalSink } from "@/features/device/localSink";
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import { USB_HELD_OUT_REASON, type BootHueRetryState } from "@/shared/contracts/lightingRuntime";
@@ -36,8 +36,11 @@ import {
   NOTICE_SEVERITY,
   NOTICE_TIER,
   NOTICE_VIEW,
+  lightFaultNoticeId,
   orderNotices,
   SHELL_NOTICE_IDS,
+  stripNoticeView,
+  type NoticeAction,
   type ShellNotice,
 } from "./noticeModel";
 
@@ -106,6 +109,10 @@ export interface ShellNoticeInput {
   hueSelected: boolean;
   hueColorNotice: HueSolidColorStatusCode | null;
   lights: readonly Light[];
+  /** One of them has been in trouble for a moment: a strip still opening, or an event on its way, is no news. */
+  lightFaultsDue: boolean;
+  /** No mode is on, which is when the stage has a button to say what is missing. */
+  lightsOff: boolean;
   /** The step the onboarding flow would show now, or `null`. */
   onboardingStep: OnboardingStep | null;
   /** A guide step exists but is held back until the guards settle. */
@@ -135,6 +142,8 @@ export interface ShellNoticeHandlers {
   restartLighting: () => void;
   useDisplay: (id: DisplayId) => void;
   openDevices: (category?: DeviceCategory) => void;
+  /** Where this very light is put right. */
+  openLight: (light: Light) => void;
   openLedSetup: () => void;
   openLights: () => void;
   retryHueProbe?: () => void;
@@ -292,6 +301,12 @@ export function buildShellNotices(
     onClick: handlers.openLedSetup,
     navigates: true,
   };
+
+  const lightAction = (light: Light): NoticeAction => ({
+    label: t(light.state === LIGHT_STATE.NO_LEDS ? "shell:notices.actions.ledSetup" : "shell:notices.actions.devices"),
+    onClick: () => handlers.openLight(light),
+    navigates: true,
+  });
 
   const captureSettingsAction = {
     label: t("shell:notices.actions.systemSettings"),
@@ -686,12 +701,48 @@ export function buildShellNotices(
     });
   }
 
+  // ── A light in trouble ───────────────────────────────────────────────
+  // A fault no choice or launch raised has no event: a key refused in the middle of a run stood on Lights
+  // alone. While an event about this light is up, that one says more.
+  const toldByEvent = (light: Light): boolean => {
+    if (light.kind === "hue") {
+      return input.hueLeftOut !== null || input.hueNotStarted !== null || input.hueBootRetry === "gaveUp";
+    }
+    if (light.state === LIGHT_STATE.NO_LEDS) {
+      return input.ledSetupOpen || input.ledSetupNext !== null || input.onboardingStep === ONBOARDING_STEPS.LED_SETUP;
+    }
+    if (light.state === LIGHT_STATE.UNREACHABLE && input.outputFailing !== null) return true;
+    return input.usbHeldOut !== null || input.usbLeftOut || startFailure?.bucket === CAPTURE_FAILURE_BUCKET.OUTPUT;
+  };
+  if (input.lightFaultsDue) {
+    for (const light of input.lights) {
+      const { tone, word } = lightStateView(light);
+      if (tone !== "fault" || toldByEvent(light)) continue;
+      const strip = savedStripId(light);
+      notices.push({
+        id: lightFaultNoticeId(light.id),
+        tier: NOTICE_TIER.WARNING,
+        severity: NOTICE_SEVERITY.WARNING,
+        kind: "condition",
+        message: t("lights:stage.trouble", { name: lightName(light, t), word: t(word) }),
+        action: lightAction(light),
+        // It can stand for good: a strip left at home.
+        dismissible: true,
+        source: light.state,
+        testId: "light-fault-notice",
+        saidOn: NOTICE_SAID_ON.LIGHTS,
+        shownBy: light.kind === "hue" ? NOTICE_VIEW.DEVICES_HUE : strip === null ? undefined : stripNoticeView(strip),
+        data: { "data-light": light.id },
+      });
+    }
+  }
+
   // ── Outputs and calibration ──────────────────────────────────────────
   if (outputNoneShown) {
     const offerRetry = input.hueProbeGaveUp && handlers.retryHueProbe !== undefined;
     // A light the user has is put right; only without one is adding the next step.
     const fix = lightToFix(input.lights);
-    const openDevices = devicesAction(fix?.page);
+    const openDevices = fix === null ? devicesAction() : lightAction(fix);
     notices.push({
       id: SHELL_NOTICE_IDS.OUTPUT_NONE,
       tier: NOTICE_TIER.ERROR_CONDITION,
@@ -715,21 +766,22 @@ export function buildShellNotices(
       dismissible: false,
       source: `${input.hueProbeGaveUp}:${fix?.id ?? ""}`,
       testId: "output-none-notice",
-      saidOn: !offerRetry ? NOTICE_SAID_ON.LIGHTS : undefined,
+      saidOn: input.lightsOff && !offerRetry ? NOTICE_SAID_ON.LIGHTS : undefined,
     });
   }
   if (calibrationShown) {
+    const unlaid = input.lights.find((light) => light.state === LIGHT_STATE.NO_LEDS);
     notices.push({
       id: SHELL_NOTICE_IDS.CALIBRATION_REQUIRED,
       tier: NOTICE_TIER.ERROR_CONDITION,
       severity: NOTICE_SEVERITY.ERROR,
       kind: "condition",
       message: t("shell:notices.messages.calibrationRequired"),
-      action: ledSetupAction,
+      action: unlaid === undefined ? ledSetupAction : lightAction(unlaid),
       dismissible: false,
       source: true,
       testId: "calibration-required-notice",
-      saidOn: says(LIGHT_STATE.NO_LEDS) ? NOTICE_SAID_ON.LIGHTS : undefined,
+      saidOn: input.lightsOff && unlaid !== undefined ? NOTICE_SAID_ON.LIGHTS : undefined,
     });
   }
 
