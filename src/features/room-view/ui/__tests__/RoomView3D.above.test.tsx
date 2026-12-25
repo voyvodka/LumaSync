@@ -177,6 +177,43 @@ describe("RoomView3D from straight above — the way there and back", () => {
     expect(last()).toBeNull();
   });
 
+  // Pressed on in mid-turn, the way back was read off a camera half way down, and ended nearer the top each time.
+  describe("asked for again before it is there", () => {
+    const camera = () => gl.orbits[0]!.object as unknown as Camera;
+    it.each([[2, 100], [4, 100], [6, 150]])("comes back to the corner after %s presses, one every %s ms", async (presses, gap) => {
+      const { set } = await open();
+      const seen = camera().position.clone();
+      for (let i = 0; i < presses; i++) await set({ above: i % 2 === 0 }, gap);
+      await wait(3000);
+      expect(camera().position.distanceTo(seen)).toBeLessThan(1e-3);
+    });
+
+    it("comes back to where a turn of the room under way was going", async () => {
+      const { set } = await open();
+      await set({ cameraCommand: { kind: "right", seq: 1 } }, 1000);
+      const [there, zoom] = [camera().position.clone(), gl.orbits[0]!.object.zoom];
+      await set({ cameraCommand: { kind: "reset", seq: 2 } }, 1000);
+      await set({ cameraCommand: { kind: "right", seq: 3 } }, 30);
+      await set({ above: true });
+      await set({ above: false }, 3000);
+      expect(camera().position.distanceTo(there)).toBeLessThan(1e-3);
+      expect(gl.orbits[0]!.object.zoom).toBeCloseTo(zoom);
+    });
+
+    it.each([["up", [[true, 100]]], ["down", [[true, 1500], [false, 400]]]] as const)("stands at the corner for the next face too, taken away on its way %s", async (_, turns) => {
+      const first = await open();
+      const seen = camera().position.clone();
+      for (const [above, ms] of turns) await first.set({ above }, ms);
+      first.unmount();
+      const view = await open();
+      await wait(100);
+      view.unmount();
+      await open();
+      await wait(3000);
+      expect(camera().position.distanceTo(seen)).toBeLessThan(1e-3);
+    });
+  });
+
   it("frees both once it is closed for good", async () => {
     const { set, unmount } = await open();
     await set({ above: true });

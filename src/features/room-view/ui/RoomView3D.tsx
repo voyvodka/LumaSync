@@ -612,6 +612,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     // One move at a time, from wherever the camera is now: a second press during a move carries on
     // from there instead of jumping to the end of the first.
     let stopMove = () => {};
+    /** Where the camera is on its way to, and there at once. */
+    let goal: (Pose & { reach: () => void }) | null = null;
     let steering = false;
     const moveCamera = (to: { zoom: number; target?: Vector3; position?: Vector3 }, ms = CAMERA_MOVE_MS, ease = easeOut, there = () => {}) => {
       stopMove();
@@ -641,10 +643,22 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         there();
         return;
       }
-      stopMove = play(ms, (t) => {
+      const stop = play(ms, (t) => {
         apply(ease(t));
-        if (t === 1) there();
+        if (t < 1) return;
+        goal = null;
+        there();
       });
+      stopMove = () => {
+        goal = null;
+        stop();
+      };
+      const reach = () => {
+        stopMove();
+        apply(1);
+        there();
+      };
+      goal = { zoom: to.zoom, target: (to.target ?? target0).clone(), position: (to.position ?? camera.position).clone(), reach };
     };
 
     // Only a real turn or zoom forgets the way back: `start` also comes with a plain click.
@@ -1825,9 +1839,9 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       dropGrab(false);
       dropPoint(false);
       endMorph();
-      const seen = home ?? { position: camera.position.clone(), target: orbit.target.clone(), zoom: camera.zoom };
+      const seen = home ?? goal ?? { position: camera.position.clone(), target: orbit.target.clone(), zoom: camera.zoom };
       home = null;
-      if (up) seenFrom = seen;
+      if (up) seenFrom = { position: seen.position, target: seen.target, zoom: seen.zoom };
       above = up;
       // Taken down again before it goes: the lamps and what hangs are in the picture as it turns.
       if (!up && calm) {
@@ -2151,7 +2165,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       park() {
         away = true;
         stopThrowEase();
-        stopMove();
+        // The next face finds it where it was going, not half way.
+        goal?.reach();
         endTurn();
         putDownPiece();
         press = null;
