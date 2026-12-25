@@ -3,6 +3,7 @@ import { DEFAULT_ROOM_MAP, isSameHueChannel, resolveLaidOut } from "@/shared/con
 import { FIRST_ROOM_ID } from "@/shared/contracts/roomLayouts";
 import { placedByHand, seatBacklight } from "../model/backlight";
 import { detachHueChannel } from "../model/hueChannelPosition";
+import type { NumberedLights } from "../model/hueLightNumbers";
 import { parseObjectId } from "../model/objectId";
 import { keepStripInside, roomBoxOf } from "../model/pieceGeometry";
 import { roomObjectAdapter } from "../model/roomObjectKinds";
@@ -36,6 +37,8 @@ export interface RoomMapState {
   config: RoomMapConfig;
   /** Bumped each time another room opens in place of this one. */
   roomSeq: number;
+  /** Bumped when the bridge has numbered its lights anew: an object id held from before names another. */
+  lightsSeq: number;
   /** The room left by the last `open` with edits its write did not carry, which still have to reach it. */
   left: { roomId: string; config: RoomMapConfig } | null;
   past: RoomMapConfig[];
@@ -72,7 +75,9 @@ export type RoomMapAction =
         continued?: boolean;
       };
     }
-  | { type: "adopt"; patch: RoomMapPatch }
+  /** The bridge's lights were read, and the file has them: `read` puts the room under their numbers too.
+   *  `resave`: an edit was still waiting to be written, and goes now. */
+  | { type: "readLights"; read: (config: RoomMapConfig) => NumberedLights<RoomMapConfig>; resave: boolean }
   | { type: "undo" }
   | { type: "redo" }
   | { type: "select"; objectId: string | null }
@@ -85,6 +90,7 @@ export function initialRoomMapState(): RoomMapState {
     roomId: FIRST_ROOM_ID,
     config: DEFAULT_ROOM_MAP,
     roomSeq: 0,
+    lightsSeq: 0,
     left: null,
     past: [],
     future: [],
@@ -158,9 +164,18 @@ function markEdited(config: RoomMapConfig): RoomMapConfig {
   return laidOut && !laidOut.edited ? withLaidOut(config, { ...laidOut, edited: true }) : config;
 }
 
-/** A step back or forward with the lights the bridge has named since: no edit adds or takes one, so the
- *  user cannot have meant to undo it, and it would be gone until the map is opened again. */
-function keepNamedLights(step: RoomMapConfig, now: RoomMapConfig): RoomMapConfig {
+/** A step back or forward with what the bridge has said since: no edit adds a light or names one, so the
+ *  user cannot have meant to undo it. A light would be gone until the map is opened again, and one without
+ *  its key takes another's place the next time the area changes. */
+function keepNamedLights(before: RoomMapConfig, now: RoomMapConfig): RoomMapConfig {
+  let unnamed = false;
+  const known = before.hueChannels.map((light) => {
+    const is = now.hueChannels.find((other) => isSameHueChannel(other, light));
+    if (!is || (is.lightKey === light.lightKey && is.channelId === light.channelId)) return light;
+    unnamed = true;
+    return { ...light, channelId: is.channelId, ...(is.lightKey ? { lightKey: is.lightKey } : {}) };
+  });
+  const step = unnamed ? { ...before, hueChannels: known } : before;
   const named = now.hueChannels.filter((light) => !step.hueChannels.some((known) => isSameHueChannel(known, light) || (!known.entertainmentAreaId && known.channelIndex === light.channelIndex)));
   return named.length === 0 ? step : { ...step, hueChannels: [...step.hueChannels, ...named.map((light) => detachHueChannel(light, now.zones))] };
 }
@@ -202,6 +217,7 @@ export function roomMapReducer(state: RoomMapState, action: RoomMapAction): Room
         roomId: action.roomId,
         config: action.config,
         roomSeq: state.roomSeq + 1,
+        lightsSeq: state.lightsSeq,
         left: state.config === action.written ? null : { roomId: state.roomId, config: state.config },
         past: [],
         future: [],
@@ -244,19 +260,15 @@ export function roomMapReducer(state: RoomMapState, action: RoomMapAction): Room
         saveDeferred: action.gesture !== undefined,
       };
     }
-    // A write the user did not make — reconciling against the bridge, say. It
-    // skips history on purpose: an undo entry the user cannot account for is
-    // worse than none, and Cmd+Z would silently undo the reconciliation.
-    case "adopt": {
-      const config = { ...state.config, ...resolvePatch(action.patch, state.config) };
-      return {
-        ...state,
-        config,
-        selection: reconcileSelection(config, state.selection),
-        gesture: null,
-        saveSeq: state.saveSeq + 1,
-        saveDeferred: false,
-      };
+    // What the user did not do skips history on purpose: an undo entry they cannot account for is worse than
+    // none. Once a number names another light, a step back would put a light's place under the other's, and
+    // the selection would be of the other.
+    case "readLights": {
+      const { room: config, moved } = action.read(state.config);
+      if (config === state.config && !action.resave) return state;
+      const next = { ...state, config, gesture: null, ...(action.resave && { saveSeq: state.saveSeq + 1, saveDeferred: false }) };
+      if (!moved) return { ...next, selection: reconcileSelection(config, state.selection) };
+      return { ...next, lightsSeq: state.lightsSeq + 1, past: [], future: [], selection: { objectId: null, hueZoneId: null } };
     }
     case "undo": {
       const last = state.past[state.past.length - 1];

@@ -1,20 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { shellStore } from "@/features/persistence/shellStore";
 import { getHueAreaChannels, type HueAreaChannelInfo } from "@/features/hue/hueOnboardingApi";
 import { HUE_AREA_CHANNELS_STATUS } from "@/shared/contracts/hue";
-import type { RoomMapConfig } from "@/shared/contracts/roomMap";
-import { hueChannelsForArea, mergeHueChannels } from "@/shared/contracts/roomMap";
 
-import { liveChannelIdSet, seedChannelPlacements } from "../model/hueChannelSeeding";
+import { liveChannelIdSet } from "../model/hueChannelSeeding";
+import type { HueAreaRead } from "../model/hueLightNumbers";
 import { parseCommandError } from "@/shared/contracts/status";
 
 export interface UseRoomMapHueChannelsArgs {
   /** The open room: another one opening is seeded too, in case the bridge answered in between. */
   roomId: string;
-  config: RoomMapConfig;
-  /** History-free, because reconciling with the bridge is not a user edit. */
-  adopt: (patch: Partial<RoomMapConfig>) => void;
+  /** Puts the lights read into the rooms; resolves once they are there (`useRoomMapState`). */
+  takeLights: (read: HueAreaRead) => Promise<boolean>;
   hueAreaId: string | null;
   hueBridgeConfigured: boolean;
   /** False while the persisted map is still loading — seeding into the default
@@ -24,7 +22,8 @@ export interface UseRoomMapHueChannelsArgs {
 
 export interface UseRoomMapHueChannelsReturn {
   /** The area's channels as the bridge reports them — light counts and all.
-   *  Empty until a clean read lands. */
+   *  Empty until a clean read lands and the rooms have taken it: the numbers in it are the lights' new ones,
+   *  and against a room under the old ones each would be read as another light. */
   areaChannels: HueAreaChannelInfo[];
   /** Last fetch's code, `null` before the first answer. */
   channelsStatus: string | null;
@@ -49,13 +48,13 @@ interface ChannelSnapshot {
  *  demand, never on a timer. */
 export function useRoomMapHueChannels({
   roomId,
-  config,
-  adopt,
+  takeLights,
   hueAreaId,
   hueBridgeConfigured,
   ready,
 }: UseRoomMapHueChannelsArgs): UseRoomMapHueChannelsReturn {
   const [snapshot, setSnapshot] = useState<ChannelSnapshot | null>(null);
+  const [taken, setTaken] = useState<ChannelSnapshot | null>(null);
   const [channelsStatus, setChannelsStatus] = useState<string | null>(null);
   const [isLoadingChannels, setIsLoadingChannels] = useState(false);
   const [refreshToken, setRefreshToken] = useState(0);
@@ -114,30 +113,20 @@ export function useRoomMapHueChannels({
   }, [hueBridgeConfigured, hueAreaId, refreshToken]);
 
   // A snapshot taken for another area is not an answer about this one.
-  const current = snapshot !== null && snapshot.areaId === hueAreaId ? snapshot : null;
-
-  // Seeding runs off refs so a placement edit cannot retrigger it — the effect
-  // writes placements, and depending on them would make it feed itself.
-  const configRef = useRef(config);
-  configRef.current = config;
-  const adoptRef = useRef(adopt);
-  adoptRef.current = adopt;
+  const read = snapshot !== null && snapshot.areaId === hueAreaId ? snapshot : null;
+  const current = taken !== null && taken.areaId === hueAreaId ? taken : null;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: roomId is a trigger, not a value read.
   useEffect(() => {
-    if (!ready || !hueAreaId || current === null || current.channels.length === 0) return;
-    const stored = configRef.current.hueChannels;
-    const { resolved, needsWrite } = seedChannelPlacements(
-      current.channels,
-      hueChannelsForArea(stored, hueAreaId),
-      configRef.current.zones,
-    );
-    if (!needsWrite) return;
-    // Stamped and merged, never assigned: the editor sees one area's channels,
-    // so writing the resolved list wholesale deletes every other area's.
-    const scoped = resolved.map((p) => ({ ...p, entertainmentAreaId: hueAreaId }));
-    adoptRef.current({ hueChannels: mergeHueChannels(stored, scoped) });
-  }, [current, hueAreaId, ready, roomId]);
+    if (!ready || read === null) return;
+    let left = false;
+    void takeLights(read).then((ok) => {
+      if (ok && !left) setTaken(read);
+    });
+    return () => {
+      left = true;
+    };
+  }, [read, ready, roomId, takeLights]);
 
   return {
     areaChannels: current?.channels ?? [],

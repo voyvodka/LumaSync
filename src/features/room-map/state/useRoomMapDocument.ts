@@ -37,8 +37,7 @@ export function useRoomMapDocument(): RoomMapDocument {
   const strips = useSavedStrips();
   const hue = useRoomMapHueChannels({
     roomId: state.roomId,
-    config: state.config,
-    adopt: state.adopt,
+    takeLights: state.takeLights,
     hueAreaId: area.hueAreaId,
     hueBridgeConfigured: area.hueBridgeConfigured,
     ready: !state.loading,

@@ -9,6 +9,7 @@ import type {
 } from "@/shared/contracts/hue";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
+import { type HueAreaRead, readLights } from "../../model/hueLightNumbers";
 import { useRoomMapHueChannels } from "../useRoomMapHueChannels";
 import type * as hueOnboardingApiModule from "@/features/hue/hueOnboardingApi";
 
@@ -46,16 +47,15 @@ function config(overrides: Partial<RoomMapConfig> = {}): RoomMapConfig {
   return { ...DEFAULT_ROOM_MAP, ...overrides };
 }
 
-function args(overrides: Record<string, unknown> = {}) {
-  return {
-    roomId: "room-1",
-    config: config(),
-    adopt: vi.fn(),
-    hueAreaId: "area-1",
-    hueBridgeConfigured: true,
-    ready: true,
-    ...overrides,
-  } as Parameters<typeof useRoomMapHueChannels>[0] & { adopt: ReturnType<typeof vi.fn> };
+/** `written` hears of a room the lights changed, as the map's state writes it. */
+function args({ config: room = config(), ...overrides }: Partial<Parameters<typeof useRoomMapHueChannels>[0]> & { config?: RoomMapConfig } = {}) {
+  const written = vi.fn<(room: RoomMapConfig) => void>();
+  const takeLights = vi.fn(async (read: HueAreaRead) => {
+    const { room: next } = readLights(room, read);
+    if (next !== room) written(next);
+    return true;
+  });
+  return { roomId: "room-1", takeLights, hueAreaId: "area-1", hueBridgeConfigured: true, ready: true, ...overrides, written };
 }
 
 describe("useRoomMapHueChannels", () => {
@@ -82,8 +82,8 @@ describe("useRoomMapHueChannels", () => {
     const a = args();
     renderHook(() => useRoomMapHueChannels(a));
 
-    await waitFor(() => expect(a.adopt).toHaveBeenCalled());
-    const written = a.adopt.mock.calls[0]![0].hueChannels;
+    await waitFor(() => expect(a.written).toHaveBeenCalled());
+    const written = a.written.mock.calls[0]![0].hueChannels;
     expect(written).toEqual([
       expect.objectContaining({ channelIndex: 0, channelId: 0, entertainmentAreaId: "area-1" }),
       expect.objectContaining({ channelIndex: 1, channelId: 2, entertainmentAreaId: "area-1" }),
@@ -96,8 +96,8 @@ describe("useRoomMapHueChannels", () => {
     const a = args({ config: config({ hueChannels: [other] }) });
     renderHook(() => useRoomMapHueChannels(a));
 
-    await waitFor(() => expect(a.adopt).toHaveBeenCalled());
-    const written = a.adopt.mock.calls[0]![0].hueChannels;
+    await waitFor(() => expect(a.written).toHaveBeenCalled());
+    const written = a.written.mock.calls[0]![0].hueChannels;
     expect(written).toContainEqual(other);
     expect(written).toHaveLength(4);
   });
@@ -114,8 +114,8 @@ describe("useRoomMapHueChannels", () => {
     const a = args({ config: config({ hueChannels: stored }) });
     renderHook(() => useRoomMapHueChannels(a));
 
-    await waitFor(() => expect(getAreaChannelsMock).toHaveBeenCalled());
-    expect(a.adopt).not.toHaveBeenCalled();
+    await waitFor(() => expect(a.takeLights).toHaveBeenCalled());
+    expect(a.written).not.toHaveBeenCalled();
   });
 
   it("does not seed into the default map while the persisted one is still loading", async () => {
@@ -123,11 +123,13 @@ describe("useRoomMapHueChannels", () => {
     renderHook(() => useRoomMapHueChannels(a));
 
     await waitFor(() => expect(getAreaChannelsMock).toHaveBeenCalled());
-    expect(a.adopt).not.toHaveBeenCalled();
+    await act(async () => {});
+    expect(a.takeLights).not.toHaveBeenCalled();
   });
 
   it("keeps the last known list when the bridge stops answering", async () => {
-    const { result } = renderHook(() => useRoomMapHueChannels(args()));
+    const a = args();
+    const { result } = renderHook(() => useRoomMapHueChannels(a));
     await waitFor(() => expect(result.current.liveChannelIds?.size).toBe(3));
 
     getAreaChannelsMock.mockResolvedValue(response(HUE_AREA_CHANNELS_STATUS.UNREACHABLE));
@@ -144,7 +146,8 @@ describe("useRoomMapHueChannels", () => {
   });
 
   it("exposes the bridge ids, so a placement outside them can be told apart", async () => {
-    const { result } = renderHook(() => useRoomMapHueChannels(args()));
+    const a = args();
+    const { result } = renderHook(() => useRoomMapHueChannels(a));
 
     await waitFor(() => expect(result.current.liveChannelIds?.size).toBe(3));
     expect([...result.current.liveChannelIds!].sort((a, b) => a - b)).toEqual([0, 2, 5]);
@@ -152,13 +155,15 @@ describe("useRoomMapHueChannels", () => {
 
   it("says nothing rather than nothing-is-live before the first answer", () => {
     getAreaChannelsMock.mockReturnValue(new Promise(() => {}));
-    const { result } = renderHook(() => useRoomMapHueChannels(args()));
+    const a = args();
+    const { result } = renderHook(() => useRoomMapHueChannels(a));
     expect(result.current.liveChannelIds).toBeNull();
   });
 
   it("says nothing after a failed read either — a fault is not an empty area", async () => {
     getAreaChannelsMock.mockResolvedValue(response(HUE_AREA_CHANNELS_STATUS.FAILED));
-    const { result } = renderHook(() => useRoomMapHueChannels(args()));
+    const a = args();
+    const { result } = renderHook(() => useRoomMapHueChannels(a));
 
     await waitFor(() =>
       expect(result.current.channelsStatus).toBe(HUE_AREA_CHANNELS_STATUS.FAILED),
@@ -167,7 +172,8 @@ describe("useRoomMapHueChannels", () => {
   });
 
   it("keeps the last clean read when a later one fails", async () => {
-    const { result } = renderHook(() => useRoomMapHueChannels(args()));
+    const a = args();
+    const { result } = renderHook(() => useRoomMapHueChannels(a));
     await waitFor(() => expect(result.current.liveChannelIds?.size).toBe(3));
 
     getAreaChannelsMock.mockResolvedValue(response(HUE_AREA_CHANNELS_STATUS.FAILED));
@@ -183,10 +189,28 @@ describe("useRoomMapHueChannels", () => {
 
   it("reports an empty area as a definite answer, so its stale markers are ghosts", async () => {
     getAreaChannelsMock.mockResolvedValue(response(HUE_AREA_CHANNELS_STATUS.EMPTY));
-    const { result } = renderHook(() => useRoomMapHueChannels(args()));
+    const a = args();
+    const { result } = renderHook(() => useRoomMapHueChannels(a));
 
     await waitFor(() => expect(result.current.liveChannelIds).not.toBeNull());
     expect(result.current.liveChannelIds?.size).toBe(0);
+  });
+
+  // Against a room still under the old numbers, the new list names every light wrong.
+  it("hands the list on only once the rooms have taken it, and not at all when they could not", async () => {
+    let done: (ok: boolean) => void = () => {};
+    const takeLights = vi.fn(() => new Promise<boolean>((resolve) => (done = resolve)));
+    const a = args({ takeLights });
+    const { result } = renderHook(() => useRoomMapHueChannels(a));
+    await waitFor(() => expect(takeLights).toHaveBeenCalledTimes(1));
+    await act(async () => done(false));
+    expect(result.current.liveChannelIds).toBeNull();
+
+    act(() => result.current.refreshChannels());
+    await waitFor(() => expect(takeLights).toHaveBeenCalledTimes(2));
+    expect(result.current.areaChannels).toEqual([]);
+    await act(async () => done(true));
+    expect(result.current.areaChannels).toHaveLength(3);
   });
 
   it("ignores a snapshot taken for another area", async () => {
@@ -212,13 +236,13 @@ describe("useRoomMapHueChannels", () => {
       { initialProps: a },
     );
     await waitFor(() => expect(result.current.liveChannelIds?.size).toBe(3));
-    a.adopt.mockClear();
     getAreaChannelsMock.mockClear();
 
-    rerender({ ...a, roomId: "b", config: { ...config(), hueChannels: [] } });
+    const b = args({ roomId: "b" });
+    rerender(b);
 
-    expect(a.adopt).toHaveBeenCalledTimes(1);
-    expect(a.adopt.mock.calls[0]![0].hueChannels).toHaveLength(3);
+    await waitFor(() => expect(b.written).toHaveBeenCalledTimes(1));
+    expect(b.written.mock.calls[0]![0].hueChannels).toHaveLength(3);
     expect(getAreaChannelsMock).not.toHaveBeenCalled();
   });
 
@@ -231,7 +255,8 @@ describe("useRoomMapHueChannels", () => {
   });
 
   it("re-reads on demand, which is what makes a ghost resolvable", async () => {
-    const { result } = renderHook(() => useRoomMapHueChannels(args()));
+    const a = args();
+    const { result } = renderHook(() => useRoomMapHueChannels(a));
     await waitFor(() => expect(getAreaChannelsMock).toHaveBeenCalledTimes(1));
 
     await act(async () => {
@@ -243,7 +268,8 @@ describe("useRoomMapHueChannels", () => {
 
   it("reports a rejected fetch as a failure rather than an empty area", async () => {
     getAreaChannelsMock.mockRejectedValue(new Error("ipc closed"));
-    const { result } = renderHook(() => useRoomMapHueChannels(args()));
+    const a = args();
+    const { result } = renderHook(() => useRoomMapHueChannels(a));
 
     await waitFor(() =>
       expect(result.current.channelsStatus).toBe(HUE_AREA_CHANNELS_STATUS.FAILED),

@@ -77,8 +77,9 @@ export function shiftedContents(
   if (structures && structures.length > 0) patch.structures = structures as typeof from.structures;
   if (from.zones.length > 0) {
     // Unchanged ones too: a drag that comes back merges this over the map its last step left.
-    const { zones, hueChannels } = cubeZones({ zones: from.zones, hueChannels: from.hueChannels, dimensions: to.dimensions }, from.dimensions);
-    Object.assign(patch, { zones, hueChannels });
+    const lights = { zones: from.zones, hueChannels: from.hueChannels, ...(from.hueLightsAside && { hueLightsAside: from.hueLightsAside }) };
+    const { dimensions: _to, ...cubed } = cubeZones({ ...lights, dimensions: to.dimensions }, from.dimensions);
+    Object.assign(patch, cubed);
   }
   return patch;
 }

@@ -181,7 +181,9 @@ one out of the list and the other in, so it is one `shellStore.update` returning
 entry carries no config while it is open, and `normalizeRoomLayouts` drops one it finds there: `roomMap` is
 the truth. `roomMap.laidOut` is optional and additive, with no schema step: absent reads as a room worked
 on, and Rust passes it through (`room-map.md`, "Several rooms are kept"). So is a list entry's `number`, which
-of its name a room is: absent or unreadable, the list says it.
+of its name a room is: absent or unreadable, the list says it. So are a placement's `lightKey` and a room's
+`hueLightsAside`: without a key a light is matched by its number until the next read of its area
+(`room-map.md`, "A place follows its light").
 
 **`shellStore.update` is the read-modify-write for a nested key.** A patch replaces a top-level
 key whole, so load-then-save of `roomMap` reverts any field another window or Rust wrote into it

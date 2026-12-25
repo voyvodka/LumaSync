@@ -8,6 +8,7 @@ import { FIRST_ROOM_ID } from "@/shared/contracts/roomLayouts";
 import { parseCommandError } from "@/shared/contracts/status";
 import type { LedStrip } from "@/shared/contracts/strips";
 import { stripsOf } from "@/features/strips/model/stripSelectors";
+import { type HueAreaRead, lightReader, readLightsInRooms } from "../model/hueLightNumbers";
 import { imageLabel } from "../model/imageLabel";
 import { normalizeRoomLayouts, type RoomLayoutsWrite, writeIntoRoom } from "../model/roomLayouts";
 import { mergeEditorSave } from "../model/roomMapMerge";
@@ -50,6 +51,8 @@ export interface UseRoomMapStateReturn {
   roomId: string;
   /** Bumped each time another room opens in this one's place. */
   roomSeq: number;
+  /** Bumped when the bridge has numbered its lights anew. */
+  lightsSeq: number;
   /** The rooms as stored, `null` while the file keeps only the one map. */
   layouts: StoredRoomLayouts | null;
   changeRoom: (change: RoomChange) => Promise<RoomChangeResult>;
@@ -62,8 +65,9 @@ export interface UseRoomMapStateReturn {
   activeHueZoneId: string | null;
   /** A user edit: one undo entry (or joins the open gesture) and one save. */
   apply: (patch: RoomMapPatch, options?: ApplyOptions) => void;
-  /** Like `apply` but outside undo history — for writes the user did not make. */
-  adopt: (patch: RoomMapPatch) => void;
+  /** Puts what the bridge says of an area's lights into every room, on file in one write and then on
+   *  screen, outside undo history. False when it did not reach the file; the screen is then left as it was. */
+  takeLights: (read: HueAreaRead) => Promise<boolean>;
   replace: (full: RoomMapConfig) => void;
   undo: () => void;
   redo: () => void;
@@ -305,7 +309,7 @@ export function useRoomMapState(): UseRoomMapStateReturn {
 
   const configRef = useRef(state.config);
   configRef.current = state.config;
-  const { roomId, roomSeq, left } = state;
+  const { roomId, roomSeq, lightsSeq, left } = state;
   const retrySave = useCallback(() => {
     if (owed.length > 0) {
       enqueue(async () => {
@@ -378,13 +382,65 @@ export function useRoomMapState(): UseRoomMapStateReturn {
 
   // `continued` joins however long the wait, so two drags across one field were one undo step.
   const pressedRef = useRef(false);
+  // A drag holds its light by number until it lets go, so no number changes on screen under one.
+  const heldRef = useRef(false);
+  const atLetGoRef = useRef<(() => void)[]>([]);
   useEffect(() => {
     const press = () => {
       pressedRef.current = true;
+      heldRef.current = true;
+    };
+    const letGo = () => {
+      heldRef.current = false;
+      const due = atLetGoRef.current;
+      atLetGoRef.current = [];
+      // After the drop itself, which hears the same event later.
+      if (due.length > 0) setTimeout(() => due.forEach((run) => run()));
     };
     window.addEventListener("pointerdown", press, true);
-    return () => window.removeEventListener("pointerdown", press, true);
+    window.addEventListener("pointerup", letGo, true);
+    window.addEventListener("pointercancel", letGo, true);
+    return () => {
+      window.removeEventListener("pointerdown", press, true);
+      window.removeEventListener("pointerup", letGo, true);
+      window.removeEventListener("pointercancel", letGo, true);
+    };
   }, []);
+
+  const takeLights = useCallback(
+    (read: HueAreaRead) =>
+      new Promise<boolean>((resolve) => {
+        const onceLetGo = (run: () => void) => {
+          if (heldRef.current) atLetGoRef.current.push(run);
+          else run();
+        };
+        const show = () => {
+          const reader = lightReader(read);
+          const open = openRoomRef.current;
+          const base = writtenRef.current.get(open);
+          if (base) writtenRef.current.set(open, reader(base).room);
+          const unsaved = unsavedRef.current;
+          if (unsaved?.base) unsavedRef.current = { ...unsaved, base: reader(unsaved.base).room };
+          dispatch({ type: "readLights", read: reader, resave: takePending() !== null });
+          resolve(true);
+        };
+        const take = async () => {
+          if (!readRef.current) return resolve(false);
+          try {
+            const write: { made: Pick<ShellState, "roomLayouts"> | null } = { made: null };
+            await shellStore.update((stored) => (write.made = readLightsInRooms(stored, read)));
+            if (write.made?.roomLayouts) setLayouts(normalizeRoomLayouts(write.made.roomLayouts));
+            // Again, for a drag begun while it was written: a save in between is put right by `numberedAs`.
+            onceLetGo(show);
+          } catch (err) {
+            failedToSave(err);
+            resolve(false);
+          }
+        };
+        onceLetGo(() => enqueue(take));
+      }),
+    [failedToSave, takePending],
+  );
 
   // From the press until the room is open or the write has failed, so a second one cannot start
   // from a room on its way out. A ref: two presses can come before a render.
@@ -495,13 +551,6 @@ export function useRoomMapState(): UseRoomMapStateReturn {
     [roomId, editLeftRoom, isShown],
   );
 
-  const adopt = useCallback(
-    (patch: RoomMapPatch) => {
-      if (!isShown(roomId)) editLeftRoom(roomId, { type: "adopt", patch });
-      else dispatch({ type: "adopt", patch });
-    },
-    [roomId, editLeftRoom, isShown],
-  );
   const replace = useCallback(
     (full: RoomMapConfig) => dispatch({ type: "apply", patch: full, replace: true }),
     [],
@@ -523,6 +572,7 @@ export function useRoomMapState(): UseRoomMapStateReturn {
   return {
     roomId,
     roomSeq,
+    lightsSeq,
     layouts,
     changeRoom,
     editLayouts,
@@ -531,7 +581,7 @@ export function useRoomMapState(): UseRoomMapStateReturn {
     selectedId: state.selection.objectId,
     activeHueZoneId: state.selection.hueZoneId,
     apply,
-    adopt,
+    takeLights,
     replace,
     undo,
     redo,

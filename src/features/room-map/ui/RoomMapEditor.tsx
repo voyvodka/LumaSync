@@ -222,6 +222,7 @@ export function RoomMapEditor({
     visibleHueChannels,
     scopedConfig: docScopedConfig,
     roomSeq,
+    lightsSeq,
     notice,
     rooms,
   } = doc;
@@ -235,6 +236,12 @@ export function RoomMapEditor({
   if (seenRoom !== roomSeq) {
     setSeenRoom(roomSeq);
     setTemplate(null);
+    setContextMenu(null);
+  }
+  // A menu opened on a light would act on the one that has its number now.
+  const [seenLights, setSeenLights] = useState(lightsSeq);
+  if (seenLights !== lightsSeq) {
+    setSeenLights(lightsSeq);
     setContextMenu(null);
   }
   // The last room laid out, so a pick hands on the very one on show: another with the same in it would

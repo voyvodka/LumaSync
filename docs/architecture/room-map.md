@@ -119,7 +119,7 @@ once and fits it.
 the surface and `RoomNotice` draws it in either face, where the key hints stand; while it is up the
 hints wait. A newer line takes its place, unless it offers a failed change to the list again. It goes at its press, at the user's next edit, undo or redo,
 at a pick, and at a change of face or stage — never on a timer, which a slow reader misses. It follows
-`editSeq`, not `saveSeq`: the bridge's lights land through `adopt` a moment after a room opens, and are
+`editSeq`, not `saveSeq`: the bridge's lights land through `takeLights` a moment after a room opens, and are
 nothing the user did. The surface's own live region reads it out, since a region that mounts with its
 text says nothing. Its first use is a new shape that leaves pieces past the walls: how many, and
 **Show** picks the first (`outsidePieces`, the test the cards say "Outside" by). A typed size says the same,
@@ -162,7 +162,7 @@ room's panel.
 - **`RoomMapConfig.laidOut` is how that is known:** the template's id, and `edited` once anything but the
   room's size and finish changed. The reducer sets it on every edit; the three callers that must not mark it
   pass `keepsLaidOut` (a typed size, an outer wall dragged, the floor and walls), so a new kind of edit counts
-  without being told to. What the bridge and other pages write goes through `adopt` or past the editor and
+  without being told to. What the bridge and other pages write goes through `takeLights` or past the editor and
   does not count. A comparison with the templates would have needed no field, but could not see a moved Hue
   light. Absent means worked on, so every room from before the field is kept.
 - **A room without a typed name has its template's,** in the current language (`model/roomNames.ts`), kept
@@ -214,7 +214,7 @@ room's panel.
   stores about that place. What only one of them knows is where rooms were lost:
   - *Lights only the opened room knows stay, with place and zone.* The room being left may have been reset by
     an older build, or the bridge not read yet, and mapping the current lights alone wiped the kept room's for
-    good. One goes only when its number is another light's now: the bridge has numbered them anew.
+    good. One whose number is another light's now is set aside by its key; without one it goes.
   - *A strip only the opened room has keeps its port* while a saved strip (`stripsOf`) is on it. Its absence
     next door means it was deleted there, not unplugged here.
   - *A strip only the room being left has* comes in as a first connect does: it takes the one strip drawn
@@ -387,9 +387,8 @@ field applies a number once it is finished, so nothing moves while its digits ar
 
 **The editor's config, undo history and selection are one reducer, and a gesture reaches it once.**
 `state/roomMapReducer.ts` holds all three; `useRoomMapState` drives it and owns saving. Its actions
-are `apply` (a user edit: one undo entry, one save), `adopt` (a write the user did not make — the
-bridge seed, a refused Hue zone mutation's pre-image — which saves but stays out of history, or
-Cmd+Z would restore what the backend refused), `undo`/`redo`, and the two selections. An `apply`
+are `apply` (a user edit: one undo entry, one save), `readLights` (what the bridge says of its lights, which
+`takeLights` has put on file by then and which stays out of history), `undo`/`redo`, and the two selections. An `apply`
 may carry a gesture key: consecutive applies under the same key within `GESTURE_COALESCE_MS`, or
 flagged as a key auto-repeat or a drag still held, fold into one undo step, and their save waits until the gesture goes
 quiet (leaving the room map flushes it; a face switch need not, as the map outlives the face). Arrow nudges, the Hue zone size slider and colour picker, the channel
@@ -406,8 +405,9 @@ and calls back once, on release. On release the object drops that position befor
 drawn from the map again: the map may clamp the drop, refuse it, or find nothing changed, and an
 unchanged map sends no new placement and no new style prop to correct the drawing. A rug as wide as the
 room, pulled wider, and a light dropped into a full zone stayed drawn where they were let go. Undo can remove the selected object, so the reducer drops a
-selection that no longer resolves. History is snapshots, so undoing past an `adopt` also takes the
-adopted change back; the adopts that exist are rare and re-run on the next bridge read.
+selection that no longer resolves. History is snapshots, so a step back or forward is handed the lights the
+bridge has named since and the keys they were given (`keepNamedLights`), and none is left once a light has
+another's number ("A place follows its light").
 
 **A pan moves one transform; the objects never render for it.** The canvas writes the object
 layer's `transform` straight to the DOM on every pointer move and commits the offset on release.
@@ -481,16 +481,51 @@ number printed on the strip. A strip's `ledCount` on the map follows LED Setup's
 `channelId`.** An "Add Hue channel" button once stamped a local `channelIndex` — by array length,
 which on a gapped map duplicated a live index — for a marker matching nothing on the bridge. It is
 gone: channels enter `hueChannels` only by seeding from the bridge's own list
-(`seedChannelPlacements` in `model/hueChannelSeeding.ts`, shared by the room map and the Devices
-panel so the two cannot disagree about which channel is which). `resolveChannelPlacement` there is
-the one place a placement meets its live channel, so it stamps `channelId`; the stream start and
-room-aware sampling (`to_channel_placements` → `apply_channel_placements`) and the write-back
-(`merge_service_locations`) all match on it and skip a record without one. Which light gets which
+(`readLights` in `model/hueLightNumbers.ts`, shared by the room map and the Devices panel so the two
+cannot disagree about which channel is which). That is the one place a placement meets its live channel,
+so it stamps `channelId` and `lightKey`; the stream start and room-aware sampling
+(`to_channel_placements` → `apply_channel_placements`) match on the key first and the write-back
+(`merge_service_locations`) on `channelId`, and both skip a record without one. Which light gets which
 colour still comes from the bridge's channel array (`flatten_light_slots` in
 `commands/hue/sender/http_fallback.rs`), so a bad placement can move a real channel's sampled region or its
 bridge position, never re-route a light.
 
-**The Devices channel map writes the same `hueChannels` the room map does, so it has to carry the whole record rather than flatten it.** It no longer edits positions — placement is authored here — but it still seeds, pushes and takes the bridge's arrangement. Its rebuild once emitted a bare `{channelIndex, x, y, z}` literal, dropping `label`, `locked`, `zoneId` and `zoneRelativePosition` on every save: a zone-bound channel came back detached, and with no area attribution a second entertainment area's placements overwrote the first's. `resolveChannelPlacement` returns the stored record with its world position resolved through the zone, and every position write (drag, nudge, the height inspector, "Take bridge's") goes through `model/hueChannelPosition.ts` so a bound channel's `zoneRelativePosition` moves with it — writing only the absolute pair would leave the runtime resolving the old position. Height has its own helper (`setHueChannelWorldZ`) because Rust resolves `center_z + scale_z * relative.z` too.
+**A place follows its light, not its number.** The bridge numbers its channels anew when a light leaves the
+area or joins it, and every record of a light stands under its number: the room's own, the kept rooms', the
+zones' lists, the last known bridge positions and the object ids. Matched by number, the first of three
+lights removed on the phone gave the second one the first one's place, name and lamp, and the third the
+second's, and nothing said so. So each record carries its light's key (`lightKey`: the entertainment service
+and segment of every member of the channel, sorted), and `model/hueLightNumbers.ts` renumbers on each clean
+read, by key:
+- **One write for all of it** (`readLightsInRooms`): the open room, every room in `roomLayouts` and their
+  zones, and `hueBridgeSyncedPositions`. Only the open room gets a light nobody has placed; a kept one meets it
+  when it opens. Whoever reads the area puts it there *before* it shows the list, since the new list against
+  a room under the old numbers names every light wrong: `useHueAreaChannels` on the Hue page, `takeLights` for
+  the map.
+- **A light that left is set aside** in the room's `hueLightsAside`, whole, and comes back from there to its
+  place and its zone. Its numbers in there name no light. It is resized and re-zoned with the room and
+  detached when its zone goes, as if it stood there, but makes no zone larger. An area that reads as empty
+  sets all of them aside; an answer that is not a clean read says nothing about who left.
+- **The number stays the identity between reads,** so the canvas and its object ids are as they were. What
+  holds a number across a read has to let go: the map drops its selection, its undo steps and an open context
+  menu (`lightsSeq`), and the read waits until the pointer is up, or the drop would land on the light that has
+  the number by then.
+- **The file's numbers win in a save.** An edit made while a read was under way still has the old ones, so
+  `mergeEditorSave` first puts both of the editor's rooms under the file's (`numberedAs`). A change of rooms
+  matches by key first too.
+- **Rust matches by key when it places the stream's channels** (`apply_channel_placements`), the lights set
+  aside included, so a light is right before any window has read the area.
+- **A record with no key is matched by its number, as it always was, until the first clean read fills it.** An
+  area edited on the phone before that read cannot be told from one that was not. The bridge may also name no
+  member, or the same one twice (`light_key`, `drop_shared_keys`); such a channel goes by its number, and
+  nobody is set aside on its word.
+- **An older build keeps the keys and the list and heeds neither.** It still shifts every place when a light
+  goes, but only the numbers: each record says whose it is, and the next read here puts them back. A light
+  it finds again it seeds from the bridge; here that one gives way to the place that waited, unless
+  somebody placed or named it there (`asTheBridgeHasIt`). `fixtures/huePlacesBeforeKeys.ts` holds that build's
+  own functions, and `hueLightNumbers.test.ts` runs the file through them.
+
+**The Devices channel map writes the same `hueChannels` the room map does, so it has to carry the whole record rather than flatten it.** It no longer edits positions — placement is authored here — but it still pushes and takes the bridge's arrangement. Its rebuild once emitted a bare `{channelIndex, x, y, z}` literal, dropping `label`, `locked`, `zoneId` and `zoneRelativePosition` on every save: a zone-bound channel came back detached, and with no area attribution a second entertainment area's placements overwrote the first's. `resolveChannelPlacement` returns the stored record with its world position resolved through the zone, and every position write (drag, nudge, the height inspector, "Take bridge's") goes through `model/hueChannelPosition.ts` so a bound channel's `zoneRelativePosition` moves with it — writing only the absolute pair would leave the runtime resolving the old position. Height has its own helper (`setHueChannelWorldZ`) because Rust resolves `center_z + scale_z * relative.z` too.
 
 **A position outside the room is no position.** Up to 1.5.5-rc.6 a room resize added metres to every unbound light's [-1, 1] position, so 5 × 4 m made 8 × 6 m left a light at `x 2.3`. The stream clamped it to a wall and the plan drew it off the map. Now `to_channel_placements` skips such a channel, which leaves the bridge's own position in the stream, and `resolveChannelPlacement` stores the bridge's `x`/`y` in its place, keeping the name, lock and height (`isOutsideRoom`, `outside_room`). The lights the same resize left inside the room are as wrong and look fine, so the `11 → 12` step moves them outside too: one light outside proves the resize for its area (`resizedLightsV12.ts`). Lights in a zone and lights an old region override placed keep their position. No editor writes past ±1. Until a clean read of the bridge lands, such a light has no position to show: with the bridge off, or not paired, the plan fans the area's unplaced lights out around the room's middle and the 3D room stands them there at one point (`resolveHueChannelWorld`), and nothing on screen says why. Dragging one places it for good.
 
@@ -969,7 +1004,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
 
 ## Gotchas
 
-- **Several writers store `roomMap`, and every one of them goes through `shellStore.update`.** The editor, the USB roster (a strip on a connect), LED Setup's count sync and the Devices channel map all write it. The editor used to save the whole config from its reducer — loaded once, saved again on unmount, never listening — so a strip the roster added or a count LED Setup synced while it was open was taken away by its next save; only `SettingsLayout` mounting one section at a time kept that from happening. Now the editor keeps a baseline (the map as it last loaded or saved it) and writes only what changed since, through `mergeEditorSave` (`model/roomMapMerge.ts`): top-level fields by reference, and `usbStrips` and `hueChannels` record by record — keyed by `stripId` and by area plus `channelIndex` — because the other writers write those two. What the editor added or changed wins, what it deleted goes, everything else stays as stored. A record the editor changed takes only the fields it changed, so a `portName` the roster stamped or an `ledCount` LED Setup synced on the same strip stays. The first baseline is the stored map before the legacy-background conversion, so that conversion reaches the file. Saves run one after another in one queue for the window, the first at once so the unmount flush is under way before the editor goes, and each reads the baseline when it runs rather than when it was asked for: a save queued behind one that failed then writes the whole map, where it once wrote only its own change and lost the failed one's. Two writers changing the same field of the same record is still last-writer-wins. `verify:shell-contracts` fails on a `shellStore.save` or `saveShellState` that names `roomMap` or `hueBridgeSyncedPositions`. `roomMapVersion` was retired at schema 10 — everyone bumped it, nobody read it.
+- **Several writers store `roomMap`, and every one of them goes through `shellStore.update`.** The editor, the USB roster (a strip on a connect), LED Setup's count sync and the Devices channel map all write it. The editor used to save the whole config from its reducer — loaded once, saved again on unmount, never listening — so a strip the roster added or a count LED Setup synced while it was open was taken away by its next save; only `SettingsLayout` mounting one section at a time kept that from happening. Now the editor keeps a baseline (the map as it last loaded or saved it) and writes only what changed since, through `mergeEditorSave` (`model/roomMapMerge.ts`): top-level fields by reference, and `usbStrips` and `hueChannels` record by record — keyed by `stripId` and by area plus `channelIndex`, both under the file's numbers — because the other writers write those two. What the editor added or changed wins, what it deleted goes, everything else stays as stored. A record the editor changed takes only the fields it changed, so a `portName` the roster stamped or an `ledCount` LED Setup synced on the same strip stays. The first baseline is the stored map before the legacy-background conversion, so that conversion reaches the file. Saves run one after another in one queue for the window, the first at once so the unmount flush is under way before the editor goes, and each reads the baseline when it runs rather than when it was asked for: a save queued behind one that failed then writes the whole map, where it once wrote only its own change and lost the failed one's. Two writers changing the same field of the same record is still last-writer-wins. `verify:shell-contracts` fails on a `shellStore.save` or `saveShellState` that names `roomMap` or `hueBridgeSyncedPositions`. `roomMapVersion` was retired at schema 10 — everyone bumped it, nobody read it.
 - **The TV anchor's `x`/`y` is the footprint's top-left corner, not its centre.** The contract says
   so, the canvas draws it so, and Rust's room-aware sampler adds half the width to find the screen
   centre. The one frontend reader that took it for the centre — the since-removed "LED counts from
