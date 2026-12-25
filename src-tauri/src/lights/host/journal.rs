@@ -56,10 +56,33 @@ struct File {
     started_at: Option<u64>,
 }
 
+#[derive(Default)]
+struct Kept {
+    file: File,
+    /// The file is there and could not be read so far: another program had it. It is not written over
+    /// before that.
+    unread: bool,
+}
+
+impl File {
+    /// What an earlier run left. Of a light or a device both know, that is what it was before us.
+    fn takes_up(&mut self, left: Self, started_at: Option<u64>) {
+        let same = match (left.started_at, started_at) {
+            (Some(then), Some(now)) => then.abs_diff(now) <= SAME_START,
+            _ => false,
+        };
+        self.owed.extend(left.owed);
+        if same {
+            self.held.extend(left.held);
+        }
+    }
+}
+
 pub(crate) struct Journal {
     /// `None`: kept for as long as the app runs.
     path: Option<PathBuf>,
-    file: Mutex<File>,
+    started_at: Option<u64>,
+    kept: Mutex<Kept>,
 }
 
 impl Journal {
@@ -69,46 +92,53 @@ impl Journal {
 
     /// `started_at`: when the computer started.
     fn started(path: PathBuf, started_at: Option<u64>) -> Self {
-        let mut file = read(&path);
-        let same = match (file.started_at, started_at) {
-            (Some(then), Some(now)) => then.abs_diff(now) <= SAME_START,
-            _ => false,
+        let file = File {
+            version: VERSION,
+            started_at,
+            ..File::default()
         };
-        if !same {
-            file.held.clear();
-        }
-        (file.version, file.started_at) = (VERSION, started_at);
-        Self {
+        let journal = Self {
             path: Some(path),
-            file: Mutex::new(file),
-        }
+            started_at,
+            kept: Mutex::new(Kept { file, unread: true }),
+        };
+        drop(journal.lock());
+        journal
     }
 
     #[cfg(test)]
     pub(super) fn in_memory() -> Self {
         Self {
             path: None,
-            file: Mutex::default(),
+            started_at: None,
+            kept: Mutex::default(),
         }
     }
 
-    fn lock(&self) -> MutexGuard<'_, File> {
-        self.file.lock().unwrap_or_else(PoisonError::into_inner)
+    fn lock(&self) -> MutexGuard<'_, Kept> {
+        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        if let (true, Some(path)) = (kept.unread, &self.path) {
+            if let Some(file) = read(path) {
+                kept.unread = false;
+                kept.file.takes_up(file, self.started_at);
+            }
+        }
+        kept
     }
 
     /// On disk when this returns. A light is lit all the same where the disk refuses: it is then lost
     /// only by a crash.
     fn change(&self, change: impl FnOnce(&mut File)) {
-        let mut file = self.lock();
-        let before = file.clone();
-        change(&mut file);
-        if *file == before {
+        let mut kept = self.lock();
+        let before = kept.file.clone();
+        change(&mut kept.file);
+        if kept.file == before || kept.unread {
             return;
         }
         let Some(path) = &self.path else {
             return;
         };
-        let written = serde_json::to_vec_pretty(&*file)
+        let written = serde_json::to_vec_pretty(&kept.file)
             .map_err(std::io::Error::other)
             .and_then(|bytes| replace_file(path, &bytes));
         if let Err(error) = written {
@@ -117,7 +147,7 @@ impl Journal {
     }
 
     pub(super) fn owed(&self, id: &str) -> Option<Owed> {
-        self.lock().owed.get(id).cloned()
+        self.lock().file.owed.get(id).cloned()
     }
 
     pub(super) fn owes(&self, id: &str, owed: &Owed) {
@@ -139,8 +169,8 @@ impl Journal {
 
     /// The parts of `device` an earlier run took. None of them is lit now.
     pub(super) fn held(&self, device: &str) -> Vec<Held> {
-        let file = self.lock();
-        let parts = file.held.get(device).into_iter().flatten();
+        let kept = self.lock();
+        let parts = kept.file.held.get(device).into_iter().flatten();
         parts
             .map(|held| Held {
                 part: held.part,
@@ -169,17 +199,18 @@ impl Journal {
 }
 
 /// Without a backup: that would be one write older, and could put an old picture on a light that was
-/// given back since. A file that cannot be read is set aside and counts as empty.
-fn read(path: &std::path::Path) -> File {
+/// given back since. A file that makes no sense is set aside and counts as empty. `None`: there is one
+/// that cannot be read now.
+fn read(path: &std::path::Path) -> Option<File> {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return File::default(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(File::default()),
         Err(error) => {
             log::warn!("[lights] {} was not read: {error}", path.display());
-            return File::default();
+            return None;
         }
     };
-    match serde_json::from_slice::<File>(&bytes) {
+    Some(match serde_json::from_slice::<File>(&bytes) {
         Ok(file) if file.version == VERSION => file,
         other => {
             let why = other.map_or_else(
@@ -190,7 +221,7 @@ fn read(path: &std::path::Path) -> File {
             let _ = std::fs::rename(path, path.with_extension("json.unread"));
             File::default()
         }
-    }
+    })
 }
 
 /// When the computer started, in seconds of the wall clock. `None` where it cannot be told.
@@ -315,6 +346,27 @@ mod tests {
             assert_eq!(std::fs::read(aside).unwrap(), bytes);
             journal.owes("lamp", &lamp());
             assert!(Journal::at(folder.file()).owed("lamp").is_some());
+        }
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_for_a_moment_is_not_written_over() {
+        let folder = Folder::new();
+        let aside = folder.0.join("aside");
+        Journal::at(folder.file()).owes("lamp", &lamp());
+        std::fs::rename(folder.file(), &aside).unwrap();
+        // Read as a file it fails, and not because nothing is there.
+        std::fs::create_dir(folder.file()).unwrap();
+        let journal = Journal::at(folder.file());
+        assert_eq!(journal.owed("lamp"), None);
+        journal.owes("bulb", &lamp());
+
+        std::fs::remove_dir(folder.file()).unwrap();
+        std::fs::rename(&aside, folder.file()).unwrap();
+        journal.owes("strip", &lamp());
+        let next = Journal::at(folder.file());
+        for light in ["lamp", "bulb", "strip"] {
+            assert_eq!(next.owed(light), Some(lamp()), "{light}");
         }
     }
 
