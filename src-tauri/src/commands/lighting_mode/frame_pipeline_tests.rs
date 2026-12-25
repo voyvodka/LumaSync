@@ -20,7 +20,7 @@ use super::sampling::{
 };
 use super::smoothing::{decay, smoothstep, Pace, TimeSmoother, SMOOTHING_REFERENCE_INTERVAL};
 use super::strip_set::StripSpec;
-use super::test_support::{PushSource, ServesOnce, SteppedTime};
+use super::test_support::{worker_test_guard, PushSource, ServesOnce, SteppedTime};
 use super::usb_output::UsbOutputPlan;
 use super::worker::{start_ambilight_worker, WorkerPacing};
 use super::*;
@@ -708,9 +708,7 @@ fn assert_worker_matches_reference(
     late: Duration,
 ) -> usize {
     let _watchdog = Watchdog::arm("worker_output_matches_reference", Duration::from_secs(90));
-    let _guard = WORKER_TEST_GUARD
-        .lock()
-        .unwrap_or_else(|err| err.into_inner());
+    let _guard = worker_test_guard();
     let calibration = strip_164();
     let frames = scene_frames(FRAME_W, FRAME_H, LOOP_FRAMES + 1);
     let (reference_warmup, reference) =
@@ -1134,9 +1132,7 @@ fn a_frame_is_analysed_once_however_often_the_worker_looks() {
         "a_frame_is_analysed_once_however_often_the_worker_looks",
         Duration::from_secs(60),
     );
-    let _guard = WORKER_TEST_GUARD
-        .lock()
-        .unwrap_or_else(|err| err.into_inner());
+    let _guard = worker_test_guard();
     let calls = Arc::new(AtomicUsize::new(0));
     let telemetry = SharedRuntimeTelemetry::default();
     let (color_sender, hue_updates) = HueColorSender::recording(2);
@@ -1239,9 +1235,7 @@ fn a_push_capture_that_dies_mid_run_keeps_being_reported() {
         "a_push_capture_that_dies_mid_run_keeps_being_reported",
         Duration::from_secs(60),
     );
-    let _guard = WORKER_TEST_GUARD
-        .lock()
-        .unwrap_or_else(|err| err.into_inner());
+    let _guard = worker_test_guard();
     let telemetry = SharedRuntimeTelemetry::default();
     let source = PushSource::holding(scene_frame(FRAME_W, FRAME_H, 0));
     let slot = Arc::clone(&source.slot);
@@ -1723,9 +1717,7 @@ fn a_strip_that_stops_taking_frames_is_reported_by_its_code() {
         "a_strip_that_stops_taking_frames_is_reported_by_its_code",
         Duration::from_secs(60),
     );
-    let _guard = WORKER_TEST_GUARD
-        .lock()
-        .unwrap_or_else(|err| err.into_inner());
+    let _guard = worker_test_guard();
     let telemetry = SharedRuntimeTelemetry::default();
     let time = SteppedTime::standing();
     let runtime = start_ambilight_worker(
@@ -2353,9 +2345,7 @@ fn a_steady_effect_step_allocates_nothing() {
 
 #[test]
 fn a_worker_that_panics_is_counted_out_and_its_stop_returns() {
-    let _guard = WORKER_TEST_GUARD
-        .lock()
-        .unwrap_or_else(|err| err.into_inner());
+    let _guard = worker_test_guard();
     let before = ACTIVE_AMBILIGHT_WORKERS.load(Ordering::SeqCst);
     let live = live_settings();
     let room = RoomGeometryLive::new(None);
@@ -2509,9 +2499,7 @@ fn a_strip_with_no_layout_shows_the_picture_not_its_own_spot() {
         "a_strip_with_no_layout_shows_the_picture_not_its_own_spot",
         Duration::from_secs(60),
     );
-    let _guard = WORKER_TEST_GUARD
-        .lock()
-        .unwrap_or_else(|err| err.into_inner());
+    let _guard = worker_test_guard();
     // A red patch where the lone LED sits — the top edge's middle — on a blue screen.
     let mut pixels = Vec::with_capacity((FRAME_W * FRAME_H) as usize);
     for y in 0..FRAME_H {

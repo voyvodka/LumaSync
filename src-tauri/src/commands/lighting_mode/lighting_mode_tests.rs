@@ -8,11 +8,13 @@ use std::time::Duration;
 use super::config::normalize_mode_config;
 use super::runtime::LightingRuntimeOwner;
 use super::strip_set::strips_from;
-use super::test_support::{let_the_worker_run, ServesOnce, StillFrame};
+use super::test_support::{
+    let_the_worker_run, worker_test_guard, PushSource, ServesOnce, StillFrame,
+};
 use super::transition::{apply_mode_change, ApplyRequest};
 use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload};
 use crate::commands::ambilight_capture::{
-    AmbilightCaptureError, AmbilightFrameSource, CapturedFrame,
+    AmbilightCaptureError, AmbilightFrameSource, CapturedFrame, LatestFrame,
 };
 use crate::commands::hue::commands::stop_hue_runtime;
 use crate::commands::hue::frame::{HueAreaChannel, HueColorSender, HueScreenRegion};
@@ -88,15 +90,6 @@ fn owner_that_fails_after_first_frame() -> LightingRuntimeOwner {
         }),
         ..Default::default()
     }
-}
-
-/// Serialise a worker-touching test against the process-global
-/// `ACTIVE_AMBILIGHT_WORKERS` counter, sharing the SAME lock as the sibling
-/// `transition_tests` module. Hold the returned guard for the whole test body.
-fn acquire_worker_test_guard() -> std::sync::MutexGuard<'static, ()> {
-    super::WORKER_TEST_GUARD
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
 }
 
 /// The guarded test releases its lock only after its spawned workers have exited.
@@ -534,7 +527,7 @@ fn absent_room_geometry_serializes_without_the_key() {
 
 #[test]
 fn a_room_geometry_change_retunes_the_running_worker_in_place() {
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     let mut owner = owner_with_fake_sender();
     let base = ambilight_with_payload(AmbilightPayload {
         brightness: 0.8,
@@ -703,7 +696,7 @@ fn running_http_fallback(
 fn a_mode_re_applied_without_hue_lets_the_hue_sender_exit() {
     use crate::commands::hue::test_bridge::{Reply, TestBridge};
 
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     let bridge = TestBridge::start(|_, _, _| Reply::ok());
     let light_puts = || bridge.puts_to("/clip/v2/resource/light/").len();
     let (store, sender_exited) = running_http_fallback(&bridge);
@@ -759,7 +752,7 @@ fn a_mode_re_applied_without_hue_lets_the_hue_sender_exit() {
 fn assert_a_hue_stop_under_a_live_worker_lets_the_sender_exit(targets: &[&str]) {
     use crate::commands::hue::test_bridge::{Reply, TestBridge};
 
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     let bridge = TestBridge::start(|_, _, _| Reply::ok());
     let light_puts = || bridge.puts_to("/clip/v2/resource/light/").len();
     let (store, sender_exited) = running_http_fallback(&bridge);
@@ -826,7 +819,7 @@ fn a_hue_stop_under_a_usb_and_hue_worker_lets_the_sender_exit() {
 /// whose targets leave Hue out must never sample or send Hue from it.
 #[test]
 fn a_worker_without_a_hue_target_never_uses_a_live_hue_stream() {
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     let (color_sender, frames) = HueColorSender::recording(1);
     let hue = live(HueActiveOutputContext {
         channels: vec![channel(0, 0.0, 1.0, None)],
@@ -909,7 +902,7 @@ fn a_reconnect_hands_the_running_worker_the_new_sender() {
     use crate::commands::hue::state_store::HueRuntimeState;
     use crate::commands::hue::test_bridge::{light_json, FakeHue, Reply};
 
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     let hue = FakeHue::start(
         &[("living-room", &["light-1"])],
         &[("light-1", light_json(true, 100.0, None, (0.6, 0.3)))],
@@ -986,6 +979,9 @@ fn a_reconnect_hands_the_running_worker_the_new_sender() {
     let runtime = store.runtime_arc();
     {
         let mut owner = acquire_hue_runtime(&runtime);
+        // How often it is tried is no part of this: a stalled machine can lose a request to its timeout.
+        owner.retry_policy.max_attempts = u8::MAX;
+        owner.retry_policy.cap_backoff_ms = 50;
         let _ = start_with_evidence(
             &mut owner,
             &strict_gate_ready(),
@@ -1013,8 +1009,19 @@ fn a_reconnect_hands_the_running_worker_the_new_sender() {
     }
 
     let mut owner = owner_with_fake_sender();
-    owner.frame_source_factory = Arc::new(|_req: super::runtime::AmbilightCaptureRequest| {
-        Ok(Box::new(CyclingFrameSource { tick: 0 }))
+    // The picture moves only while the test waits for its frames: a worker that works all the time takes a
+    // slow machine from the reconnect.
+    let picture = LatestFrame::new();
+    let shade = std::cell::Cell::new(0u8);
+    let next_picture = || {
+        shade.set(shade.get().wrapping_add(47));
+        let colour = [shade.get(), 255 - shade.get(), 90];
+        picture.publish(CapturedFrame::new(2, 2, vec![colour; 4]));
+    };
+    next_picture();
+    let slot = Arc::clone(&picture);
+    owner.frame_source_factory = Arc::new(move |_req: super::runtime::AmbilightCaptureRequest| {
+        Ok(Box::new(PushSource::over(Arc::clone(&slot))))
     });
     let started = apply_mode_change(
         &mut owner,
@@ -1026,6 +1033,7 @@ fn a_reconnect_hands_the_running_worker_the_new_sender() {
     assert_eq!(started.status.code, "AMBILIGHT_MODE_STARTED");
     let first = session(0);
     wait_until("the worker never reached the first sender", || {
+        next_picture();
         first.frames.load(AtomicOrdering::SeqCst) >= 3
     });
 
@@ -1038,6 +1046,7 @@ fn a_reconnect_hands_the_running_worker_the_new_sender() {
     });
     let second = session(1);
     wait_until("the worker never reached the reconnected sender", || {
+        next_picture();
         second.frames.load(AtomicOrdering::SeqCst) >= 3
     });
     wait_until("a handle kept the first sender alive", || {
@@ -1049,7 +1058,10 @@ fn a_reconnect_hands_the_running_worker_the_new_sender() {
             .load(AtomicOrdering::SeqCst)
     };
     let before = packets();
-    wait_until("the telemetry frame counter stopped", || packets() > before);
+    wait_until("the telemetry frame counter stopped", || {
+        next_picture();
+        packets() > before
+    });
     assert_eq!(
         acquire_hue_runtime(&runtime).state,
         HueRuntimeState::Running
@@ -1085,7 +1097,7 @@ fn a_live_move_in_a_room_without_a_tv_reaches_hue_sampling() {
 
 /// `room(-1.0)` puts the one light on the bottom row, `room(1.0)` on the top one.
 fn a_live_move_crosses_the_picture(room: impl Fn(f32) -> RoomSampling) {
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     let mut owner = split_frame_owner();
     let (color_sender, rx) = HueColorSender::with_mailbox(1);
     let hue = live(HueActiveOutputContext {
@@ -1331,7 +1343,7 @@ fn a_worker_failing_mid_stream_reaches_telemetry() {
     // The start already returned AMBILIGHT_MODE_STARTED, so a status code
     // can never carry this — and the only other flush lives on the success
     // branch, which a failing worker never takes.
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     let mut owner = owner_that_fails_after_first_frame();
     let telemetry = shared_telemetry();
 
@@ -1389,7 +1401,7 @@ fn guide() -> TestPatternKind {
 /// a continuous drag to 4 Hz.
 #[test]
 fn a_running_test_retunes_in_place_instead_of_rebuilding() {
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     let mut owner = owner_with_fake_sender();
 
     let started = apply_mode_change(
@@ -1453,7 +1465,7 @@ fn a_running_test_retunes_in_place_instead_of_rebuilding() {
 /// test-to-test change the cell cannot carry.
 #[test]
 fn a_display_aspect_change_still_rebuilds_the_source() {
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     let mut owner = owner_with_fake_sender();
 
     let payload = ambilight_with_payload(AmbilightPayload {
@@ -1487,7 +1499,7 @@ fn a_display_aspect_change_still_rebuilds_the_source() {
 /// however similar the rest of the config looks.
 #[test]
 fn starting_a_test_over_live_ambilight_rebuilds() {
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     let mut owner = owner_with_fake_sender();
 
     let payload = ambilight_with_payload(AmbilightPayload {
@@ -1522,7 +1534,7 @@ fn starting_a_test_over_live_ambilight_rebuilds() {
 /// retune and the strip kept being driven with the previous format.
 #[test]
 fn fast_path_guard_restarts_the_worker_on_a_chip_type_change() {
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     let mut owner = owner_with_fake_sender();
 
     let mut start = ambilight_with_payload(AmbilightPayload {
@@ -1567,7 +1579,7 @@ fn fast_path_guard_restarts_the_worker_on_a_chip_type_change() {
 
 #[test]
 fn fast_path_preserves_saturation_when_payload_omits_it() {
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     let mut owner = owner_with_fake_sender();
 
     // First call: bring up ambilight with explicit saturation = 1.5
@@ -1625,7 +1637,7 @@ fn fast_path_preserves_saturation_when_payload_omits_it() {
 
 #[test]
 fn fast_path_preserves_smoothing_alpha_when_payload_omits_it() {
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     let mut owner = owner_with_fake_sender();
 
     let bring_up = apply_mode_change(
@@ -1670,7 +1682,7 @@ fn fast_path_explicit_saturation_overrides_running_atomic() {
     // Sanity check: an explicit Some(value) STILL overrides the live atomic.
     // This guards against an over-eager None-preservation that would also
     // ignore explicit values.
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     let mut owner = owner_with_fake_sender();
 
     let _ = apply_mode_change(
@@ -1941,7 +1953,7 @@ fn hydrated_like_set_lighting_mode(
 /// pixel on a four-byte strip.
 #[test]
 fn unstamped_ambilight_click_keeps_a_running_sk6812_worker_on_rgbw() {
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     let mut owner = owner_with_fake_sender();
 
     let mut running = ambilight_with_payload(AmbilightPayload {
@@ -2237,7 +2249,7 @@ fn the_twin_frame_is_built_and_sent_only_while_a_twin_is_subscribed() {
 
     use crate::commands::preview::PreviewSessionState;
 
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     let app = tauri::test::mock_app();
     app.manage(PreviewSessionState::default());
     let twin_label = "led-twin-overlay-test";

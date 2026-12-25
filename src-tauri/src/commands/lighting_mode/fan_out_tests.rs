@@ -10,12 +10,10 @@ use super::config::SavedHardware;
 use super::runtime::LightingRuntimeOwner;
 use super::strip_records::{StripRecords, StripState};
 use super::strip_set::{resolve_strips, StripSet};
-use super::test_support::{let_the_worker_run, StillFrame};
+use super::test_support::{let_the_worker_run, worker_test_guard, StillFrame};
 use super::transition::{apply_mode_change, stop_previous, ApplyRequest};
 use super::usb_output::{ActiveStrip, SolidUsbOutput, UsbOutputPlan};
-use super::{
-    AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload, WORKER_TEST_GUARD,
-};
+use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload};
 use crate::commands::ambilight_capture::CapturedFrame;
 use crate::commands::led_calibration::{LedCalibrationConfig, LedSegmentCounts};
 use crate::commands::led_output::{
@@ -200,7 +198,7 @@ const fn frame_len(leds: usize) -> usize {
 
 #[test]
 fn one_capture_feeds_both_strips_each_at_its_own_length() {
-    let _guard = WORKER_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = worker_test_guard();
     let (mut owner, recorder, captures) = two_strips();
     assert_eq!(apply(&mut owner, ambilight(30)), "AMBILIGHT_MODE_STARTED");
     let_the_worker_run(5);
@@ -234,7 +232,7 @@ fn one_capture_feeds_both_strips_each_at_its_own_length() {
 /// The port has to know before the first frame opens it.
 #[test]
 fn each_port_is_told_its_own_strips_speed_before_its_first_frame() {
-    let _guard = WORKER_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = worker_test_guard();
     let (mut owner, recorder, _) = two_strips();
     let adalight = |id: &str, port: &str, leds, baud: u32| {
         let mut strip = saved_strip(id, port, leds, None);
@@ -301,7 +299,7 @@ fn each_port_is_told_its_own_strips_speed_before_its_first_frame() {
 
 #[test]
 fn an_effect_lights_the_mode_s_strip_alone() {
-    let _guard = WORKER_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = worker_test_guard();
     let (mut owner, recorder, _) = two_strips();
     let effect = LightingModeConfig {
         kind: LightingModeKind::Effect,
@@ -318,7 +316,7 @@ fn an_effect_lights_the_mode_s_strip_alone() {
 
 #[test]
 fn a_strip_beside_the_mode_s_that_cannot_take_a_frame_is_left_out_and_the_run_goes_on() {
-    let _guard = WORKER_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = worker_test_guard();
     let (mut owner, recorder, _) = two_strips();
     *recorder.failing.lock().unwrap() = Some("COM-B".into());
     assert_eq!(apply(&mut owner, ambilight(30)), "AMBILIGHT_MODE_STARTED");
@@ -339,7 +337,7 @@ fn a_strip_beside_the_mode_s_that_cannot_take_a_frame_is_left_out_and_the_run_go
 
 #[test]
 fn a_retune_keeps_the_run_and_a_changed_strip_beside_it_restarts_it() {
-    let _guard = WORKER_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = worker_test_guard();
     let (mut owner, _recorder, captures) = two_strips();
     assert_eq!(apply(&mut owner, ambilight(30)), "AMBILIGHT_MODE_STARTED");
     let mut brighter = ambilight(30);
@@ -367,7 +365,7 @@ fn a_retune_keeps_the_run_and_a_changed_strip_beside_it_restarts_it() {
 
 #[test]
 fn a_solid_after_two_strips_blanks_and_lets_go_of_the_one_beside_it() {
-    let _guard = WORKER_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = worker_test_guard();
     let (mut owner, recorder, _) = two_strips();
     assert_eq!(apply(&mut owner, ambilight(30)), "AMBILIGHT_MODE_STARTED");
     let_the_worker_run(2);
@@ -414,7 +412,7 @@ fn a_solid_after_two_strips_blanks_and_lets_go_of_the_one_beside_it() {
 
 #[test]
 fn an_off_after_two_strips_remembers_each_with_its_own_length() {
-    let _guard = WORKER_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = worker_test_guard();
     let (mut owner, _recorder, _) = two_strips();
     assert_eq!(apply(&mut owner, ambilight(30)), "AMBILIGHT_MODE_STARTED");
     assert_eq!(
@@ -460,7 +458,7 @@ fn a_strip_blanked_from_its_record_is_painted_as_the_mode_would_paint_it() {
 
 #[test]
 fn the_runtime_drives_and_holds_the_strip_beside_the_mode_s() {
-    let _guard = WORKER_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = worker_test_guard();
     let (mut owner, _recorder, _) = two_strips();
     assert_eq!(apply(&mut owner, ambilight(30)), "AMBILIGHT_MODE_STARTED");
     let drives = |port: &str| {
@@ -485,7 +483,7 @@ fn red_test_pattern() -> crate::commands::test_pattern::TestPatternConfig {
 
 #[test]
 fn an_off_after_a_run_that_drove_nothing_blanks_no_earlier_strip() {
-    let _guard = WORKER_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = worker_test_guard();
     let (mut owner, _recorder, _) = two_strips();
     assert_eq!(apply(&mut owner, ambilight(30)), "AMBILIGHT_MODE_STARTED");
     // A preview-only test with no device drives no strip.
@@ -513,7 +511,7 @@ fn an_off_after_a_run_that_drove_nothing_blanks_no_earlier_strip() {
 
 #[test]
 fn a_test_pattern_on_the_mode_s_strip_keeps_the_strip_beside_it_warm() {
-    let _guard = WORKER_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = worker_test_guard();
     let (mut owner, recorder, _) = two_strips();
     assert_eq!(apply(&mut owner, ambilight(30)), "AMBILIGHT_MODE_STARTED");
     let_the_worker_run(2);
@@ -538,7 +536,7 @@ fn a_test_pattern_on_the_mode_s_strip_keeps_the_strip_beside_it_warm() {
 
 #[test]
 fn a_preview_scene_drives_the_mode_s_strip_alone() {
-    let _guard = WORKER_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = worker_test_guard();
     let (mut owner, _recorder, _) = two_strips();
     let scene = ApplyRequest {
         preview_scene: true,
@@ -616,7 +614,7 @@ fn a_released_strip_is_blanked_at_its_own_length_while_running_and_after() {
 
 #[test]
 fn a_port_kept_warm_keeps_its_record_through_hand_overs() {
-    let _guard = WORKER_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = worker_test_guard();
     let (mut owner, _recorder, _) = two_strips();
     assert_eq!(apply(&mut owner, ambilight(30)), "AMBILIGHT_MODE_STARTED");
     let effect = LightingModeConfig {
@@ -643,7 +641,7 @@ fn a_port_kept_warm_keeps_its_record_through_hand_overs() {
 
 #[test]
 fn a_retune_keeps_a_run_whose_strip_beside_it_did_not_start() {
-    let _guard = WORKER_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = worker_test_guard();
     let (mut owner, recorder, captures) = two_strips();
     *recorder.failing.lock().unwrap() = Some("COM-B".into());
     assert_eq!(apply(&mut owner, ambilight(30)), "AMBILIGHT_MODE_STARTED");

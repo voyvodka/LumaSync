@@ -11,7 +11,7 @@ use super::pacing::resolve_quality_config;
 use super::runtime::LightingRuntimeOwner;
 use super::strip_records::{StripRecords, StripState};
 use super::strip_set::{resolve_strips, strips_from, StripSpec};
-use super::test_support::{let_the_worker_run, StillFrame};
+use super::test_support::{let_the_worker_run, worker_test_guard, StillFrame};
 use super::transition::{apply_mode_change, apply_mode_change_traced, stop_previous, ApplyRequest};
 use super::tuning::solid_output_for;
 use super::usb_output::{ActiveStrip, UsbOutputPlan};
@@ -147,17 +147,6 @@ fn wait_for_worker_count(target: usize) {
     wait_until(&format!("{target} workers run"), || {
         ACTIVE_AMBILIGHT_WORKERS.load(Ordering::SeqCst) == target
     });
-}
-
-/// Serialise a worker-touching test against the process-global
-/// `ACTIVE_AMBILIGHT_WORKERS` counter. Hold the returned guard for the
-/// whole test body so the next test only starts once this one has drained
-/// its workers back to zero. Recovers from poisoning so a panic in one
-/// guarded test does not cascade into spurious failures elsewhere.
-fn acquire_worker_test_guard() -> std::sync::MutexGuard<'static, ()> {
-    super::WORKER_TEST_GUARD
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
 }
 
 fn shared_runtime_telemetry() -> SharedRuntimeTelemetry {
@@ -455,7 +444,7 @@ fn solid_mode_falls_back_to_serial_when_no_wled_sink_is_registered() {
 
 #[test]
 fn ambilight_mode_wled_only_starts_and_sends_frames_with_no_serial_connection() {
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     AMBILIGHT_FRAME_ATTEMPTS.store(0, Ordering::SeqCst);
     AMBILIGHT_CAPTURE_ATTEMPTS.store(0, Ordering::SeqCst);
 
@@ -485,7 +474,7 @@ fn ambilight_mode_wled_only_starts_and_sends_frames_with_no_serial_connection() 
 /// gate. Only the plan keeps a recorded but unconnected port from the worker.
 #[test]
 fn a_preview_only_test_pattern_never_writes_to_an_unconnected_port() {
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     let (mut owner, recorder) = owner_with_recording_sender();
     let registry = LocalOutputRegistry::default();
     registry.set_serial_for_tests("/dev/cu.Bluetooth-Incoming-Port", false, 0);
@@ -519,7 +508,7 @@ fn a_preview_only_test_pattern_never_writes_to_an_unconnected_port() {
 
 #[test]
 fn set_ambilight_stops_previous_then_starts_new_runtime() {
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     let mut owner = owner_with_fake_sender();
     owner = LightingRuntimeOwner {
         active_mode: ambilight_mode(),
@@ -599,7 +588,7 @@ fn set_solid_applies_payload_and_marks_mode_active() {
 
 #[test]
 fn ambilight_mode_attempts_to_send_at_least_one_frame() {
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     AMBILIGHT_FRAME_ATTEMPTS.store(0, Ordering::SeqCst);
     AMBILIGHT_CAPTURE_ATTEMPTS.store(0, Ordering::SeqCst);
 
@@ -624,7 +613,7 @@ fn ambilight_mode_attempts_to_send_at_least_one_frame() {
 
 #[test]
 fn repeated_switches_keep_single_active_runtime() {
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     let mut owner = owner_with_fake_sender();
 
     let first = apply_mode_change(&mut owner, ApplyRequest::on_port(ambilight_mode(), "COM2"));
@@ -651,7 +640,7 @@ fn solid_to_ambilight_to_solid_keeps_runtime_exclusive() {
     // race fires a stale Ambilight push, then user pushes Solid again.
     // The runtime owner must end on Solid with zero active workers and
     // the LED bridge must NOT be holding a stale ambilight worker.
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     let mut owner = owner_with_fake_sender();
 
     // Solid #1
@@ -838,7 +827,7 @@ fn ambilight_mode_with_30_led_calibration_emits_per_led_usb_packet() {
     // synchronously inside `start_ambilight_worker` BEFORE the worker
     // thread spawns. That deterministic write avoids racing the worker
     // loop's first iteration.
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     AMBILIGHT_FRAME_ATTEMPTS.store(0, Ordering::SeqCst);
     AMBILIGHT_CAPTURE_ATTEMPTS.store(0, Ordering::SeqCst);
 
@@ -916,7 +905,7 @@ fn apply_on(
 
 #[test]
 fn a_color_order_change_retunes_the_running_worker_in_place() {
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     let (mut owner, recorder) = owner_with_red_frame();
     let mode = ambilight_mode_with_calibration(8);
 
@@ -970,7 +959,7 @@ fn a_color_order_change_retunes_the_running_worker_in_place() {
 /// `set_color_order` it would go out in the identity order.
 #[test]
 fn the_first_frame_already_carries_the_color_order() {
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     let (mut owner, recorder) = owner_with_red_frame();
     let mode = LightingModeConfig {
         color_order: Some(LedColorOrder::Bgr),
@@ -1054,7 +1043,7 @@ fn apply_driving(
 // new one, not keep writing to the old one.
 #[test]
 fn a_retune_after_the_driven_output_moved_restarts_the_worker_on_the_new_one() {
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     let (mut owner, recorder) = owner_with_red_frame();
     let mode = ambilight_mode_with_calibration(8);
     assert_eq!(
@@ -1079,7 +1068,7 @@ fn a_retune_after_the_driven_output_moved_restarts_the_worker_on_the_new_one() {
 
 #[test]
 fn a_retune_on_the_same_output_still_updates_in_place() {
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     let (mut owner, _recorder) = owner_with_red_frame();
     let mode = ambilight_mode_with_calibration(8);
     apply_driving(&mut owner, mode.clone(), "COM-A");
@@ -1122,7 +1111,7 @@ fn apply_effect(owner: &mut LightingRuntimeOwner, mode: LightingModeConfig) -> S
 /// running worker instead of rebuilding it.
 #[test]
 fn an_effect_drives_the_strip_and_retunes_in_place() {
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     let recorder = Arc::new(FakeLedSender::default());
     let mut owner = LightingRuntimeOwner {
         output_bridge: LedOutputBridge::from_sender(recorder.clone()),
@@ -1215,7 +1204,7 @@ fn a_setting_the_encoder_is_built_with_is_part_of_the_worker_identity() {
 /// effect cell behind for a later start to find.
 #[test]
 fn an_effect_that_cannot_start_reports_its_own_failure() {
-    let _guard = acquire_worker_test_guard();
+    let _guard = worker_test_guard();
     let mut owner = owner_with_unavailable_capture();
 
     let failed = apply_mode_change(

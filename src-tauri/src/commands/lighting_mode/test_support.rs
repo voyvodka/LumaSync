@@ -93,11 +93,28 @@ impl Drop for Watchdog {
 }
 
 /// Every test that can start an ambilight worker takes this, since workers
-/// share a process-wide counter other tests assert on.
+/// share a process-wide counter other tests assert on. The workers of one that failed under it are
+/// stopped here, or every test after it would count them and fail too.
 pub(crate) fn worker_test_guard() -> MutexGuard<'static, ()> {
-    super::WORKER_TEST_GUARD
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    let guard = super::WORKER_TEST_GUARD.lock();
+    let mut started = super::WORKERS_UNDER_THE_GUARD.lock().unwrap();
+    match guard {
+        Ok(guard) => {
+            started.clear();
+            guard
+        }
+        Err(poisoned) => {
+            super::WORKER_TEST_GUARD.clear_poison();
+            for cancel in started.drain(..).filter_map(|cancel| cancel.upgrade()) {
+                cancel.store(true, Ordering::Relaxed);
+            }
+            drop(started);
+            wait_until("the workers of the test that failed are over", || {
+                ACTIVE_AMBILIGHT_WORKERS.load(Ordering::SeqCst) == 0
+            });
+            poisoned.into_inner()
+        }
+    }
 }
 
 /// `run` over each of the cases on all cores, for work that is a processor's alone; the answers in the
@@ -384,6 +401,10 @@ impl PushSource {
     pub(super) fn holding(first: CapturedFrame) -> Self {
         let slot = LatestFrame::new();
         slot.publish(first);
+        Self::over(slot)
+    }
+
+    pub(super) fn over(slot: Arc<LatestFrame>) -> Self {
         Self {
             slot,
             reads: Arc::default(),

@@ -85,6 +85,11 @@ static AMBILIGHT_CAPTURE_ATTEMPTS: AtomicUsize = AtomicUsize::new(0);
 // impact.
 #[cfg(test)]
 static WORKER_TEST_GUARD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// What stops each worker started under the guard, for a test that fails and lets go of nothing.
+#[cfg(test)]
+static WORKERS_UNDER_THE_GUARD: std::sync::Mutex<
+    Vec<std::sync::Weak<std::sync::atomic::AtomicBool>>,
+> = std::sync::Mutex::new(Vec::new());
 
 #[cfg(test)]
 mod frame_pipeline_tests;
