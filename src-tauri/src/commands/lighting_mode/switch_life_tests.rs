@@ -21,7 +21,10 @@ use super::hue_driver::HueDriver;
 use super::led_test_pattern::{
     start_led_test_pattern, stop_led_test_pattern, StartLedTestPatternPayload,
 };
-use super::outputs::{apply_outputs_with, note_hue_reachable, ApplyOutputsRequest, LightingOrigin};
+use super::outputs::{
+    apply_outputs_with, drop_local_output, note_hue_reachable, ApplyOutputsRequest, Gone,
+    LightingOrigin,
+};
 use super::picture_press_tests::{start, wait_for_rest, wait_in_the_queue, with_preview};
 use super::snapshot::OutputTarget;
 use super::test_support::{calibration, listed_port, Rig, RigSetup, SilentBoard};
@@ -720,6 +723,38 @@ fn the_last_light_switched_off_beside_a_hue_that_was_left_out_is_an_off() {
     next.rest();
     assert_eq!(next.rig.running().kind, LightingModeKind::Off);
     assert!(!next.rig.hue.streaming());
+}
+
+/// Nothing ran, for want of a light that is still switched on: that ends no mode, and the next launch has it.
+#[test]
+fn a_light_put_away_while_another_only_failed_is_no_off() {
+    let refused_at_launch = |lights: On| {
+        let world = World::new(lights, LightingModeKind::Solid, false);
+        world
+            .rig
+            .hue
+            .script_starts(&["AUTH_INVALID_CREDENTIALS"; 4]);
+        world.boot();
+        block_on(drop_local_output(&world.rig.handle(), Gone::Refused)).unwrap();
+        world.rest();
+        assert_eq!(world.rig.running().kind, LightingModeKind::Off);
+        world
+    };
+    let kind = |world: &World| world.rig.saved("lightingMode").unwrap()["kind"].clone();
+
+    // The strip's port was refused, and another strip is switched off.
+    let world = refused_at_launch(on(true, false, false));
+    world.press(&[("b", false)]);
+    world.rest();
+    assert_eq!(kind(&world), json!("solid"));
+    drop(world);
+
+    // Neither started, and the strip is forgotten. Hue is still on.
+    let world = refused_at_launch(on(true, false, true));
+    world.rig.state().outputs.miss_for_tests(OutputTarget::Hue);
+    block_on(forget_light(world.rig.handle(), "a".to_string()));
+    world.rest();
+    assert_eq!(kind(&world), json!("solid"));
 }
 
 /// It spoke of a strip that is not connected, where the strip is only switched off.

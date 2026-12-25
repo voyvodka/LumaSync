@@ -974,8 +974,9 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             }
             let ended = self.end_mode(running, hue_ran_before).await?;
             self.save_lights_out(intent);
+            let has_a_light = !intent.is_every_light_off(self.persisted().as_ref());
             return Ok(match ended {
-                Ending::Applied if intent.persist_mode && intent.has_no_light() => Ending::NoLights,
+                Ending::Applied if intent.persist_mode && !has_a_light => Ending::NoLights,
                 ended => ended,
             });
         }
@@ -1414,7 +1415,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     /// itself what every window calls off. Only the kind is written, since what else is saved of the mode is
     /// the user's already. For a user who is away, or an app the lights are off for, the mode ends with its return.
     /// A mode chosen with no light on is refused, and with nothing running before it that ends nothing. A Hue
-    /// that is let go of with its area or its bridge was not switched off.
+    /// that is let go of with its area or its bridge was not switched off. Nor does a press end anything where
+    /// nothing ran and a light that failed is still on: the next launch tries that one again.
     fn save_lights_out(&self, intent: &LightingIntent) {
         let outputs = &self.state.outputs;
         let ends_later = outputs.ends_with_its_return();
@@ -1425,7 +1427,9 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             .kind
             .selection_to_keep()
             .is_some_and(|selected| !selected.is_empty());
-        if !intent.has_no_light() || self.kind.is_boot() || ends_later || refused || let_go {
+        let ended = intent.has_no_light()
+            && (self.outcome.mode_ended || intent.is_every_light_off(self.persisted().as_ref()));
+        if !ended || self.kind.is_boot() || ends_later || refused || let_go {
             return;
         }
         // Under an app's light it is the user's own that is switched off with it.

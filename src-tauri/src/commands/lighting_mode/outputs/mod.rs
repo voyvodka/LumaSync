@@ -338,9 +338,14 @@ impl LightingIntent {
         self.kind == LightingModeKind::Off && self.switch_off
     }
 
-    /// No light is on, as every window has it: a missing Hue that could light has its switch off there.
+    /// The session has no light. The user can still have one on that it went on without (`went_without`).
     fn has_no_light(&self) -> bool {
         self.targets.is_empty()
+    }
+
+    /// Every light is switched off.
+    fn is_every_light_off(&self, saved: Option<&PersistedShellState>) -> bool {
+        self.has_no_light() && self.went_without(saved).is_empty()
     }
 
     /// What the session went on without and the user has on. A missing `usb` can also stand for a strip that
@@ -1267,6 +1272,12 @@ impl OutputsState {
         if locked(&self.boot_sink_wait).take().is_some() {
             info!("[outputs] boot wait for a strip cancelled: {reason}");
         }
+    }
+
+    /// As a start that went on without `target` leaves it.
+    #[cfg(test)]
+    pub(crate) fn miss_for_tests(&self, target: OutputTarget) {
+        self.update_intent(|intent| intent.miss(target));
     }
 
     #[cfg(test)]

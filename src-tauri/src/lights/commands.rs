@@ -379,6 +379,9 @@ async fn forget_with<R: Runtime>(app: &AppHandle<R>, id: String) -> CommandStatu
         Ok(None) => return not_found(),
         Err(error) => return not_saved(error),
     };
+    let ran = app
+        .try_state::<LightingRuntimeState>()
+        .is_some_and(|lighting| lighting.snapshot.read().active);
     let kept = if shared {
         None
     } else {
@@ -395,7 +398,7 @@ async fn forget_with<R: Runtime>(app: &AppHandle<R>, id: String) -> CommandStatu
         }
         return not_saved(error);
     }
-    follow_saved_strips(app).await;
+    follow_saved_strips(app, ran).await;
     info!("[lights] {forgotten} forgotten");
     forget_status("LIGHT_FORGOTTEN", "The light was forgotten.", None)
 }

@@ -527,6 +527,8 @@ What it does to the mode, by what is there:
   every window, so the strip switched off beside it was the last light: the mode ends as an Off, saved, and Hue stays
   dark. Counted as a light, the end was not saved, and the next launch lit Hue by itself. The light of an app is told
   the same, "No light is switched on", or what keeps Hue where it is still at fault (`no_light_for`).
+  Where nothing ran, because the light that is on had failed, a press on another one ends nothing and saves nothing:
+  the next launch tries that light again (`is_every_light_off`).
 - *Off:* it is saved, connected or let go of, and nothing lights.
 - *A launch or a return is on its way, or waits for a light:* the choice's own turn carries it on
   (`Arrival::carries_on`), on what is on now, and sets the waits anew. With the waits left as they were, a launch that
