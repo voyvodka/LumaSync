@@ -96,7 +96,7 @@ lights = { path = "crates/lights", version = "0.1.0" }
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-capture = "2.0.0"
 # The capture library's own `windows`, for what it hands out as such: the frame's texture and device.
-windows = { version = "0.62.2", features = [
+windows = { version = "0.101.0", features = [
   "Graphics_Capture",
   "Win32_Foundation",
   "Win32_Graphics_Direct3D",
