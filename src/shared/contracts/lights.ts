@@ -1,0 +1,208 @@
+/**
+ * Lights by id. A light is one row of one list: a USB strip, a WLED device, the Hue entertainment area.
+ * The list says how each one is, whatever drives it and whatever key it is saved under, so a window
+ * needs no rule of its own for that.
+ *
+ * Rust alone makes the list, from the saved strips, the saved outputs and what is connected now
+ * (docs/architecture/contracts-and-state.md, "The list of lights").
+ *
+ * Rust handoff: `src-tauri/src/lights/`.
+ */
+
+import type { LedCalibrationConfig } from "./calibration";
+import type { LedChipType, LedColorOrder, LedWhiteTone, SerialBaud, SerialFirmwareInfo } from "./device";
+import type { HueOffBehavior } from "./hue";
+import type { CommandStatusOf } from "./status";
+
+export const LIGHTS_COMMANDS = {
+  /** The list with each light's state. Never waits for a light or a mode change, never rejects. */
+  GET_LIGHTS: "get_lights",
+  /** Everything the user sets on a light, except whether it is on: that is `apply_outputs`. */
+  UPDATE_LIGHT: "update_light",
+  /** Three beats of white on this light alone, over whatever runs. Answers once they are over. */
+  BLINK_LIGHT: "blink_light",
+  /** One try now, also for a light that waits for the user, or that the running mode asked and did not
+   *  get. Answers before it is over: the list says what comes of it. */
+  RETRY_LIGHT: "retry_light",
+  /** Off the light and out of the list. What the room map drew of it stays. */
+  FORGET_LIGHT: "forget_light",
+} as const;
+
+export const LIGHTS_EVENTS = {
+  /** The payload is a {@link LightsSnapshot}. Sent to the main window when it changes, at most four
+   *  times a second. */
+  CHANGED: "lights://changed",
+} as const;
+
+/** Opaque and stable. The Hue area is `"hue"`; tell it by its brand, not by this. */
+export type LightId = string;
+
+/** The brands a saved light can be of today. All but Hue have these names in the driver crate too. */
+export const LIGHT_BRAND = {
+  LUMASYNC: "lumasync",
+  ADALIGHT: "adalight",
+  WLED: "wled",
+  HUE: "hue",
+} as const;
+
+export type LightBrand = (typeof LIGHT_BRAND)[keyof typeof LIGHT_BRAND];
+
+export const LIGHT_STATE = {
+  /** Switched off, or let go of for this session, and nothing is sent to it. */
+  OFF: "off",
+  /** Switched on, nothing is known against it, and no mode lights it now. */
+  READY: "ready",
+  OPENING: "opening",
+  /** A mode lights it. Of Solid nothing tells whether its colour still arrives. */
+  LIT: "lit",
+  /** It answered and has stopped, or what a running mode sends does not arrive; `detail` has the code
+   *  of that. LumaSync goes on trying. */
+  SILENT: "silent",
+  UNPLUGGED: "unplugged",
+  /** Another app has it, until the user does something about it: Try again, a pairing, another area. */
+  TAKEN: "taken",
+  /** Nothing helps but the user; `reason` says what. */
+  BLOCKED: "blocked",
+} as const;
+
+export type LightState = (typeof LIGHT_STATE)[keyof typeof LIGHT_STATE];
+
+/** Why it is not lit. Free of brands: one sentence each, for every light. */
+export const LIGHT_REASON = {
+  /** Not one answer yet, or none any more from a bridge. */
+  NO_ANSWER: "noAnswer",
+  /** Another program has the port. */
+  PORT_IN_USE: "portInUse",
+  /** Not a USB adapter LumaSync opens. */
+  PORT_REFUSED: "portRefused",
+  PERMISSION_DENIED: "permissionDenied",
+  REPLUG: "replug",
+  /** It has a layout and no device: forgotten, or never saved by the build that wrote the file. */
+  NO_DEVICE: "noDevice",
+  /** Nobody has said how many LEDs it has. */
+  SET_ZONE_COUNT: "setZoneCount",
+  /** There is no key for it, or it is refused. */
+  NEEDS_PAIRING: "needsPairing",
+  /** The entertainment area is gone, empty or not chosen. */
+  NO_LIGHTS: "noLights",
+  /** An earlier session still holds the bridge. */
+  HELD: "held",
+  OTHER_APP: "otherApp",
+  /** Its device is of a kind this build does not know. */
+  NEWER_VERSION: "newerVersion",
+  /** LumaSync could not open it, a mode asked it and it did not start, or the mode that lit it broke; the
+   *  log has it. */
+  FAULT: "fault",
+} as const;
+
+export type LightReason = (typeof LIGHT_REASON)[keyof typeof LIGHT_REASON];
+
+/** What a strip's controller has to be told. A value this build cannot read is left out. */
+export interface LightHardware {
+  chipType?: LedChipType;
+  colorOrder?: LedColorOrder;
+  /** Kept whatever the brand is, and used with Adalight alone. */
+  serialBaud?: SerialBaud;
+  whiteTone?: LedWhiteTone;
+}
+
+export interface LightRow {
+  id: LightId;
+  /** `null`: it has no device, or one a newer build knows. `reason` says which. */
+  brand: LightBrand | null;
+  /** The user's name. `null`: named after its device. */
+  name: string | null;
+  /** What the USB adapter or the Hue Bridge calls itself, while that is known. */
+  deviceName: string | null;
+  /** The port or the IP address. */
+  address: string | null;
+  /** Its switch, as it is saved. */
+  on: boolean;
+  state: LightState;
+  reason: LightReason | null;
+  /** The port's, the device's or the run's own code, for the "Why" line and the log. The one that is
+   *  named is a `fault` of its own: the mode that lit it broke, and Try again starts it anew. */
+  detail: "LIGHTING_WORKER_STOPPED" | (string & {}) | null;
+  layout: LedCalibrationConfig | null;
+  hardware: LightHardware;
+  /** How many LEDs the device says it has, now or when it was last there. WLED alone says so. */
+  deviceZones: number | null;
+  /** What an Off does to it. Hue alone; `null` for a light that has nothing to go back to. */
+  afterOff: HueOffBehavior | null;
+  /** What a LumaSync firmware said of itself at the last connect. */
+  firmware: SerialFirmwareInfo | null;
+}
+
+export interface LightsSnapshot {
+  /** Strictly increasing. Events are sent outside the lock, so a reader drops an older one. */
+  revision: number;
+  /** In the order they were added, Hue last. A light never moves for its state. */
+  lights: LightRow[];
+}
+
+type Clearable<T> = { [K in keyof T]?: T[K] | null };
+
+/**
+ * What {@link LIGHTS_COMMANDS.UPDATE_LIGHT} changes. Absent leaves a field, `null` clears it.
+ * `hardware` is merged field by field, `layout` is replaced whole. A strip takes all but `afterOff`;
+ * the Hue area takes that alone.
+ */
+export interface LightChange {
+  /** Trimmed, and cut after 40 characters. */
+  name?: string | null;
+  layout?: LedCalibrationConfig | null;
+  /** Between the two framings of a USB strip, and nothing else. */
+  brand?: typeof LIGHT_BRAND.LUMASYNC | typeof LIGHT_BRAND.ADALIGHT;
+  hardware?: Clearable<LightHardware>;
+  afterOff?: HueOffBehavior | null;
+}
+
+// One union per command, each exactly what its Rust constructor puts on `status.code`.
+
+export const UPDATE_LIGHT_STATUS = {
+  UPDATED: "LIGHT_UPDATED",
+  NOT_FOUND: "LIGHT_NOT_FOUND",
+  /** `details` names the field, as in `hardware.colorOrder`. Nothing was changed. */
+  INVALID: "LIGHT_INVALID",
+  NOT_SAVED: "LIGHT_NOT_SAVED",
+} as const;
+
+export const BLINK_LIGHT_STATUS = {
+  BLINKED: "LIGHT_BLINKED",
+  /** It is not connected, does not answer, or never took the picture. What ran before goes on. */
+  NOT_REACHED: "LIGHT_NOT_REACHED",
+  /** A test or a preview scene has the lights. */
+  BUSY: "LIGHT_BUSY",
+  NOT_FOUND: "LIGHT_NOT_FOUND",
+  /** The Hue area: its lights blink one by one, `identify_hue_lights`. */
+  UNSUPPORTED: "LIGHT_UNSUPPORTED",
+} as const;
+
+export const RETRY_LIGHT_STATUS = {
+  RETRYING: "LIGHT_RETRYING",
+  /** Switched off, without a device, or let go of for another WLED device: there is nothing to try. */
+  SWITCHED_OFF: "LIGHT_SWITCHED_OFF",
+  NOT_FOUND: "LIGHT_NOT_FOUND",
+} as const;
+
+export const FORGET_LIGHT_STATUS = {
+  FORGOTTEN: "LIGHT_FORGOTTEN",
+  NOT_FOUND: "LIGHT_NOT_FOUND",
+  /** The Hue Bridge: its own page forgets it. */
+  UNSUPPORTED: "LIGHT_UNSUPPORTED",
+  /** Not written, or the lighting would not let go of it. It is still in the list. */
+  NOT_SAVED: "LIGHT_NOT_SAVED",
+} as const;
+
+type Code<T> = T[keyof T];
+export type UpdateLightStatusCode = Code<typeof UPDATE_LIGHT_STATUS>;
+export type BlinkLightStatusCode = Code<typeof BLINK_LIGHT_STATUS>;
+export type RetryLightStatusCode = Code<typeof RETRY_LIGHT_STATUS>;
+export type ForgetLightStatusCode = Code<typeof FORGET_LIGHT_STATUS>;
+
+/** None of the commands rejects. */
+export interface LightCommandResult<TCode extends string> {
+  status: CommandStatusOf<TCode>;
+  /** The list as it is by then, so the window need not wait for the event. */
+  snapshot: LightsSnapshot;
+}

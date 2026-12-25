@@ -29,6 +29,7 @@ const DOMAINS = [
   "commands",
   "preview",
   "lighting",
+  "lights",
   "telemetry",
   "statusCodes",
   "contractModules",

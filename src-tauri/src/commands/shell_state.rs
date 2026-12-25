@@ -584,6 +584,12 @@ impl ShellStateStore {
         })
     }
 
+    /// `read` over the state object, `None` when nothing is stored. Under the lock and without the copy
+    /// `persisted` makes; it must not touch the store.
+    pub fn with_state<T>(&self, read: impl FnOnce(Option<&StateMap>) -> T) -> T {
+        self.with_loaded(|loaded| read(state_of(&loaded.root)))
+    }
+
     pub fn persisted(&self) -> Option<PersistedShellState> {
         self.with_loaded(|loaded| state_of(&loaded.root).cloned().map(PersistedShellState))
     }
@@ -989,8 +995,8 @@ pub fn patch_from_rust<R: Runtime>(app: &AppHandle<R>, set: StateMap) -> Result<
 
 /// A read-modify-write Rust makes on its own behalf, announced the way
 /// [`patch_from_rust`] is. `edit` runs under the store lock and must not touch
-/// the store; returning `false` writes nothing. Like every Rust write, it does
-/// not re-apply the running mode.
+/// the store; returning `false` writes nothing. It does
+/// not re-apply the running mode: `update_as_user` does.
 pub fn update_from_rust<R: Runtime>(
     app: &AppHandle<R>,
     edit: impl FnOnce(&mut StateMap) -> bool,
@@ -1001,6 +1007,23 @@ pub fn update_from_rust<R: Runtime>(
     store.update(Some(RUST_WRITER_ID.to_string()), edit, |changed, _| {
         emit_changed(app, changed)
     })
+}
+
+/// `update_from_rust` for a change the user made by hand, which has to reach the running lights as a
+/// window's write does. Blocks on the disk.
+pub(crate) fn update_as_user<R: Runtime>(
+    app: &AppHandle<R>,
+    edit: impl FnOnce(&mut StateMap) -> bool,
+) -> Result<Option<u64>, String> {
+    let Some(store) = app.try_state::<ShellStateStore>() else {
+        return Err(format!("{SHELL_STATE_WRITE_FAILED}: no shell-state store"));
+    };
+    let retuned = super::lighting_mode::outputs::corrections_retuned(app);
+    store.update(
+        Some(RUST_WRITER_ID.to_string()),
+        edit,
+        |changed, transition| window_wrote(app, changed, transition, retuned),
+    )
 }
 
 /// Removes `keys` on Rust's own behalf, announced the way [`patch_from_rust`] is.
@@ -1023,6 +1046,14 @@ fn emit_changed<R: Runtime>(app: &AppHandle<R>, changed: &ShellStateChanged) {
             changed.revision
         );
     }
+    crate::lights::note_saved(
+        app,
+        changed
+            .set
+            .keys()
+            .chain(&changed.remove)
+            .map(String::as_str),
+    );
 }
 
 #[tauri::command]
@@ -1032,7 +1063,8 @@ pub async fn get_shell_state(
     Ok(store.snapshot())
 }
 
-/// A window's write: announced, and handed to the lighting runtime, which
+/// A window's write, or one Rust makes for the user (`update_as_user`): announced, and handed to the
+/// lighting runtime, which
 /// re-applies the running mode when a setting it reads changed. `retuned` is
 /// `corrections_retuned` from before the write.
 fn window_wrote<R: Runtime>(

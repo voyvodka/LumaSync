@@ -1,0 +1,402 @@
+//! What a window does to one light, by its id. Each answers with a code and the list as it is by then,
+//! and none rejects.
+
+use log::{info, warn};
+use serde_json::Value;
+use tauri::{AppHandle, Manager, Runtime};
+
+use super::change::{update_in, Refusal};
+use super::list::{note_changed, note_hue_answered, snapshot};
+use super::saved::{self, address, Device, Hue, Saved};
+use super::wire::{LightCommandResult, HUE_LIGHT_ID};
+use crate::commands::device_connection::connect_port;
+use crate::commands::hue::health::HueHealthMonitor;
+use crate::commands::lighting_mode::hue_driver::hue_output_for;
+use crate::commands::lighting_mode::outputs::{
+    apply_outputs_with, output_connected, restart_hue_with, ApplyOutputsRequest, ConnectedBy,
+    LightingOrigin,
+};
+use crate::commands::lighting_mode::{
+    blink_strip, BlinkRefusal, LightingModeConfig, LightingModeKind, LightingRuntimeState,
+};
+use crate::commands::local_outputs::{
+    self, disconnect_serial_with, LocalOutputRegistry, UsbOutputPlan,
+};
+use crate::commands::local_reconnect::{ask_wled, retry_wled};
+use crate::commands::runtime_telemetry::{send_trouble, RuntimeTelemetryState};
+use crate::commands::shell_state::{update_as_user, ShellStateStore};
+use crate::commands::status::CommandStatus;
+use crate::commands::wled_discovery::{let_go_of_wled, WledDeviceInfo};
+use crate::models::led_strips::{put_strip_back, remove_strip};
+
+fn answer<R: Runtime>(app: &AppHandle<R>, status: CommandStatus) -> LightCommandResult {
+    LightCommandResult {
+        status,
+        snapshot: snapshot(app),
+    }
+}
+
+// One constructor for each command: the contract check reads its codes there.
+
+fn update_status(code: &str, message: &str, details: Option<String>) -> CommandStatus {
+    CommandStatus::new(code, message, details)
+}
+
+fn blink_status(code: &str, message: &str, details: Option<String>) -> CommandStatus {
+    CommandStatus::new(code, message, details)
+}
+
+fn retry_status(code: &str, message: &str) -> CommandStatus {
+    CommandStatus::new(code, message, None)
+}
+
+fn forget_status(code: &str, message: &str, details: Option<String>) -> CommandStatus {
+    CommandStatus::new(code, message, details)
+}
+
+fn saved_lights<R: Runtime>(app: &AppHandle<R>) -> Saved {
+    app.state::<ShellStateStore>()
+        .with_state(|state| state.map(saved::read).unwrap_or_default())
+}
+
+/// Work that waits for the disk, off the async workers.
+async fn off_the_workers<R: Runtime, T: Send + 'static>(
+    app: &AppHandle<R>,
+    work: impl FnOnce(&AppHandle<R>) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || work(&app))
+        .await
+        .unwrap_or_else(|error| Err(format!("the write died: {error}")))
+}
+
+/// Everything the user sets on a light, but not whether it is on.
+#[tauri::command]
+pub async fn update_light<R: Runtime>(
+    app: AppHandle<R>,
+    id: String,
+    change: Value,
+) -> LightCommandResult {
+    let status = update_with(&app, id, change).await;
+    answer(&app, status)
+}
+
+async fn update_with<R: Runtime>(app: &AppHandle<R>, id: String, change: Value) -> CommandStatus {
+    let edited = off_the_workers(app, move |app| {
+        let mut edited = Ok(());
+        update_as_user(app, |state| {
+            edited = update_in(state, &id, &change);
+            edited.is_ok()
+        })?;
+        Ok(edited)
+    });
+    match edited.await {
+        Ok(Ok(())) => update_status("LIGHT_UPDATED", "The light was changed.", None),
+        Ok(Err(Refusal::NotFound)) => {
+            update_status("LIGHT_NOT_FOUND", "There is no such light.", None)
+        }
+        Ok(Err(Refusal::Invalid(field))) => update_status(
+            "LIGHT_INVALID",
+            "The change names a field or a value this light cannot have.",
+            Some(field),
+        ),
+        Err(error) => update_status("LIGHT_NOT_SAVED", "The change was not saved.", Some(error)),
+    }
+}
+
+/// Three beats of white on this light alone, over whatever runs. Answers once they are over.
+#[tauri::command]
+pub async fn blink_light<R: Runtime>(app: AppHandle<R>, id: String) -> LightCommandResult {
+    let status = blink_with(&app, &id).await;
+    answer(&app, status)
+}
+
+async fn blink_with<R: Runtime>(app: &AppHandle<R>, id: &str) -> CommandStatus {
+    let saved = saved_lights(app);
+    if id == HUE_LIGHT_ID && saved.hue.is_some() {
+        return blink_status(
+            "LIGHT_UNSUPPORTED",
+            "The lights of a Hue area blink one by one, on its own page.",
+            None,
+        );
+    }
+    if saved.strips.iter().all(|strip| strip.id != id) {
+        return blink_status("LIGHT_NOT_FOUND", "There is no such light.", None);
+    }
+    match blink_strip(app, id).await {
+        Ok(()) => blink_status("LIGHT_BLINKED", "The light blinked.", None),
+        Err(BlinkRefusal::Busy) => blink_status(
+            "LIGHT_BUSY",
+            "A test or a preview scene has the lights.",
+            None,
+        ),
+        Err(BlinkRefusal::NotReached(details)) => {
+            blink_status("LIGHT_NOT_REACHED", "The light took no picture.", details)
+        }
+    }
+}
+
+/// One try at a light now. Answers before it is over: the list says what it comes to.
+#[tauri::command]
+pub async fn retry_light<R: Runtime>(app: AppHandle<R>, id: String) -> LightCommandResult {
+    let status = retry_with(&app, &id, ask_wled);
+    answer(&app, status)
+}
+
+pub(super) fn retry_with<R, Ask>(app: &AppHandle<R>, id: &str, ask: Ask) -> CommandStatus
+where
+    R: Runtime,
+    Ask: Fn(&str) -> Result<WledDeviceInfo, CommandStatus> + Send + 'static,
+{
+    let saved = saved_lights(app);
+    let tried = if id == HUE_LIGHT_ID {
+        saved.hue.map(|hue| retry_hue(app, &hue))
+    } else {
+        let strip = saved.strips.into_iter().find(|strip| strip.id == id);
+        strip.map(|strip| strip.on && retry_strip(app, strip.device, ask))
+    };
+    match tried {
+        None => retry_status("LIGHT_NOT_FOUND", "There is no such light."),
+        Some(false) => retry_status(
+            "LIGHT_SWITCHED_OFF",
+            "The light is off, so there is nothing to try.",
+        ),
+        Some(true) => {
+            info!("[lights] {id}: one more try");
+            retry_status("LIGHT_RETRYING", "The light is being tried again.")
+        }
+    }
+}
+
+/// False when there is nothing to try.
+fn retry_strip<R, Ask>(app: &AppHandle<R>, device: Device, ask: Ask) -> bool
+where
+    R: Runtime,
+    Ask: Fn(&str) -> Result<WledDeviceInfo, CommandStatus> + Send + 'static,
+{
+    let registry = app.state::<LocalOutputRegistry>();
+    let facts = registry.facts();
+    let app_now = app.clone();
+    match device {
+        Device::None | Device::Unknown(_) => false,
+        Device::Serial(port) => {
+            if facts.serial.get(&port).is_some_and(|entry| entry.connected) {
+                ask_the_mode_again(app, &UsbOutputPlan::Serial(port));
+            } else {
+                tauri::async_runtime::spawn(async move {
+                    connect_port(&app_now, &port, ConnectedBy::Retry).await;
+                });
+            }
+            true
+        }
+        Device::Wled { ip, .. } => match facts.wled {
+            None => {
+                let first = saved_lights(app).strips.into_iter().find_map(|strip| {
+                    let Device::Wled { ip, .. } = strip.device else {
+                        return None;
+                    };
+                    Some(ip)
+                });
+                // The registry holds one device, the first that is saved.
+                if first.as_deref() != Some(ip.as_str()) {
+                    return false;
+                }
+                let asked = facts.wled_restore.is_some_and(|told| told.status.is_none());
+                if !asked {
+                    tauri::async_runtime::spawn(async move { retry_wled(&app_now, ask).await });
+                }
+                true
+            }
+            Some(config) if Some(config.ip) != address(&ip) => false,
+            Some(config) if facts.wled_reachable => {
+                ask_the_mode_again(app, &UsbOutputPlan::Wled(config));
+                true
+            }
+            Some(_) => {
+                tauri::async_runtime::spawn_blocking(move || ask_silent_wled(&app_now, &ip, ask));
+                true
+            }
+        },
+    }
+}
+
+/// The run that asked the strip and did not get it counts as not having asked, and the running mode is
+/// applied as when a strip joins.
+fn ask_the_mode_again<R: Runtime>(app: &AppHandle<R>, output: &UsbOutputPlan) {
+    let registry = app.state::<LocalOutputRegistry>();
+    if registry.facts().run.writes(output) && worker_stopped(app) {
+        return choose_the_mode_again(app);
+    }
+    if registry.forget_failure(output) {
+        note_changed(app);
+    }
+    output_connected(app, output, ConnectedBy::Retry);
+}
+
+fn worker_stopped<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<RuntimeTelemetryState>()
+        .is_some_and(|telemetry| send_trouble(&telemetry.shared_snapshot()).worker_stopped)
+}
+
+/// A worker that ended on a panic is started anew by nothing but a choice of the mode it ran.
+fn choose_the_mode_again<R: Runtime>(app: &AppHandle<R>) {
+    let kind = app
+        .state::<LightingRuntimeState>()
+        .snapshot
+        .read()
+        .mode
+        .kind;
+    if kind == LightingModeKind::Off {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        // Without a payload the mode keeps its own settings.
+        let request = ApplyOutputsRequest {
+            mode: Some(LightingModeConfig {
+                kind,
+                ..LightingModeConfig::default()
+            }),
+            targets: None,
+            origin: LightingOrigin::User,
+            scene: None,
+        };
+        if let Err(error) = apply_outputs_with(&app, request).await {
+            warn!("[lights] the mode did not start again: {error}");
+        }
+    });
+}
+
+/// The bound device again, ahead of the next look at it. The mode has gone on sending to it.
+fn ask_silent_wled<R, Ask>(app: &AppHandle<R>, ip: &str, ask: Ask)
+where
+    R: Runtime,
+    Ask: Fn(&str) -> Result<WledDeviceInfo, CommandStatus>,
+{
+    let registry = app.state::<LocalOutputRegistry>();
+    let Some((bound, generation)) = registry.wled_probe_target() else {
+        return;
+    };
+    if Some(bound) == address(ip) && ask(ip).is_ok() {
+        if let Some(snapshot) = registry.wled_reachability(bound, generation, true) {
+            local_outputs::announce(app, snapshot);
+        }
+    }
+}
+
+/// What was against it is over, the bridge is asked at once, and a mode that runs without Hue starts its
+/// stream again.
+fn retry_hue<R: Runtime>(app: &AppHandle<R>, hue: &Hue) -> bool {
+    if !hue.on {
+        return false;
+    }
+    note_hue_answered(app);
+    if let Some(monitor) = app.try_state::<HueHealthMonitor>() {
+        monitor.retry();
+    }
+    let lights = app.state::<LightingRuntimeState>().snapshot.read();
+    let live = hue_output_for(app).is_some_and(|output| output.current().is_some());
+    if live && worker_stopped(app) {
+        choose_the_mode_again(app);
+    } else if hue.has_key && hue.has_area && !live && lights.mode.kind != LightingModeKind::Off {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) = restart_hue_with(&app).await {
+                warn!("[lights] Hue did not start again: {error}");
+            }
+        });
+    }
+    true
+}
+
+/// Off the light and out of the list, with its name, layout and hardware. What the room map drew of it
+/// stays.
+#[tauri::command]
+pub async fn forget_light<R: Runtime>(app: AppHandle<R>, id: String) -> LightCommandResult {
+    let status = forget_with(&app, id).await;
+    answer(&app, status)
+}
+
+async fn forget_with<R: Runtime>(app: &AppHandle<R>, id: String) -> CommandStatus {
+    let not_found = || forget_status("LIGHT_NOT_FOUND", "There is no such light.", None);
+    let not_saved = |error| {
+        forget_status(
+            "LIGHT_NOT_SAVED",
+            "The light was not forgotten.",
+            Some(error),
+        )
+    };
+    if id == HUE_LIGHT_ID {
+        return match saved_lights(app).hue {
+            Some(_) => forget_status(
+                "LIGHT_UNSUPPORTED",
+                "The Hue Bridge is forgotten on its own page.",
+                None,
+            ),
+            None => not_found(),
+        };
+    }
+    let forgotten = id.clone();
+    // Out of the file first: a light that is let go of and still saved would come back at the launch.
+    let removed = off_the_workers(app, move |app| {
+        let mut removed = None;
+        update_as_user(app, |state| {
+            let device_of = |lights: Saved| {
+                let strip = lights.strips.into_iter().find(|strip| strip.id == id);
+                strip.map(|strip| strip.device)
+            };
+            let Some(device) = device_of(saved::read(state)) else {
+                return false;
+            };
+            let Some(strip) = remove_strip(state, &id) else {
+                return false;
+            };
+            let left = saved::read(state).strips;
+            let shared = left.iter().any(|other| other.device.is_same(&device));
+            removed = Some((strip, device, shared));
+            true
+        })?;
+        Ok(removed)
+    });
+    let (strip, device, shared) = match removed.await {
+        Ok(Some(removed)) => removed,
+        Ok(None) => return not_found(),
+        Err(error) => return not_saved(error),
+    };
+    let kept = if shared {
+        None
+    } else {
+        let_go_of(app, &device).await.err()
+    };
+    if let Some(error) = kept {
+        let back = off_the_workers(app, move |app| {
+            update_as_user(app, |state| put_strip_back(state, strip)).map(|_| ())
+        });
+        if let Err(error) = back.await {
+            warn!(
+                "[lights] {forgotten} is still lit and could not be put back in the list: {error}"
+            );
+        }
+        return not_saved(error);
+    }
+    info!("[lights] {forgotten} forgotten");
+    forget_status("LIGHT_FORGOTTEN", "The light was forgotten.", None)
+}
+
+/// `Err` when the lighting still writes to it.
+async fn let_go_of<R: Runtime>(app: &AppHandle<R>, device: &Device) -> Result<(), String> {
+    match device {
+        Device::None | Device::Unknown(_) => Ok(()),
+        Device::Serial(port) => {
+            let status = disconnect_serial_with(app, port).await.status;
+            if status.code == "SERIAL_DISCONNECT_FAILED" {
+                return Err(status.details.unwrap_or(status.code));
+            }
+            Ok(())
+        }
+        Device::Wled { ip, .. } => match address(ip) {
+            Some(addr) => let_go_of_wled(app, addr).await,
+            None => Ok(()),
+        },
+    }
+}

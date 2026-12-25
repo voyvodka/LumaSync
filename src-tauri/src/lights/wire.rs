@@ -1,0 +1,105 @@
+//! What crosses to the window: `src/shared/contracts/lights.ts`.
+
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::commands::device_connection::SerialFirmwareInfo;
+use crate::commands::hue::light_restore::HueLightsAfterStop;
+use crate::commands::led_output::{LedChipType, LedColorOrder, LedWhiteTone};
+use crate::commands::status::CommandStatus;
+
+/// The one light that is no strip. A saved strip with this id is not listed.
+pub const HUE_LIGHT_ID: &str = "hue";
+
+/// `LIGHT_BRAND`. All but Hue are brands of the driver crate, by the names they have there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LightBrand {
+    LumaSync,
+    Adalight,
+    Wled,
+    Hue,
+}
+
+/// `LIGHT_STATE`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LightState {
+    Off,
+    Ready,
+    Opening,
+    Lit,
+    Silent,
+    Unplugged,
+    Taken,
+    Blocked,
+}
+
+/// `LIGHT_REASON`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LightReason {
+    NoAnswer,
+    PortInUse,
+    PortRefused,
+    PermissionDenied,
+    Replug,
+    NoDevice,
+    SetZoneCount,
+    NeedsPairing,
+    NoLights,
+    Held,
+    OtherApp,
+    NewerVersion,
+    Fault,
+}
+
+/// A field that is unset, or saved in a shape this build cannot read, is left out.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LightHardware {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chip_type: Option<LedChipType>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color_order: Option<LedColorOrder>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub serial_baud: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub white_tone: Option<LedWhiteTone>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LightRow {
+    pub id: String,
+    pub brand: Option<LightBrand>,
+    pub name: Option<String>,
+    pub device_name: Option<String>,
+    pub address: Option<String>,
+    pub on: bool,
+    pub state: LightState,
+    pub reason: Option<LightReason>,
+    pub detail: Option<String>,
+    /// As it is saved, so what this build does not know in it comes back with an edit of the rest.
+    pub layout: Option<Value>,
+    pub hardware: LightHardware,
+    pub device_zones: Option<u32>,
+    pub after_off: Option<HueLightsAfterStop>,
+    pub firmware: Option<SerialFirmwareInfo>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LightsSnapshot {
+    pub revision: u64,
+    pub lights: Vec<LightRow>,
+}
+
+/// What every command of one light answers. None of them rejects.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LightCommandResult {
+    pub status: CommandStatus,
+    /// The list as it is by now.
+    pub snapshot: LightsSnapshot,
+}
