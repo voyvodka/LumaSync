@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-hue-area"
+description = "Enables the read_hue_area command without any pre-configured scope."
+commands.allow = ["read_hue_area"]
+
+[[permission]]
+identifier = "deny-read-hue-area"
+description = "Denies the read_hue_area command without any pre-configured scope."
+commands.deny = ["read_hue_area"]

@@ -340,7 +340,8 @@ surface, the tray's included. A state or a reason that Rust adds does not compil
   cable is like: nobody asked anything of it. Its own page says "Off" too and keeps what it knows as the
   note, with the button that puts it right: "Key refused" stood on the Hue page beside "Off" in the rail
   (`offWins` in `HUE_STATE_VIEW`). A state only that page knows, and the steps of setting Hue up, keep their
-  word: a bridge that was just paired and has no area yet is not among the outputs either.
+  word: a paired bridge with no area is "Paired" there, and "No area" or "No area chosen" on every other surface
+  (`lightsOf`, from what the shell found out: `hue.md`, "A bridge without an area").
 - A strip that is off by itself has Connect on its page, and no Blink, even where it is connected. Beside a
   strip that is on its switch on Lights is held, so this is the one way to turn it on. Its row says no more than
   `off` and `retry_light` refuses it, so the page takes the reason from the registry and from its own try, and
@@ -593,7 +594,9 @@ unlocks in.** `onboardingState.ts` is a three-step hint in the notice slot. It u
 output exists — and it ended on LED setup, whose guard (a saved layout) a Hue-only user can never
 meet. Now step 1 is connecting an output (USB strip, WLED or Hue); step 2, the LED layout, applies
 only when a local output is the one connected and is walked straight past otherwise, so a Hue-only
-user goes 1/3 → 3/3; step 3 is "Turn on Ambilight", whose guard is a non-Off mode actually running,
+user goes 1/3 → 3/3; a paired bridge without an area stays on step 1, and comes back to it when the last
+area is deleted, with a sentence of its own ("now create an area", "now choose an area"), which the Hue
+page, being that step, does not repeat; step 3 is "Turn on Ambilight", whose guard is a non-Off mode actually running,
 and whose action turns it on in place when the button is available. A saved non-Off mode at launch
 counts too, so a set-up upgrader is not asked. Only `hasCompletedOnboarding` is persisted, never the
 step, so reordering needed no migration: the step is re-derived from the guards on every launch.
@@ -812,7 +815,9 @@ brings or takes away grow and shrink (`Reveal`, `grid-template-rows` 0fr↔1fr) 
 the rows below. A busy label is short ("Checking…"), since a button keeps the width of its longer
 label. The area is picked from a
 `PickerList` that floats from the area row, and picking is the choice: the card's in-place list with
-Confirm and Cancel pushed the rows below it. Start is not on the page — lighting starts from Lights —
+Confirm and Cancel pushed the rows below it. A value edited in place (the area) keeps its row: the field
+takes the value's place, the buttons the button's, and the focus goes to what took the place of the one
+pressed. Start is not on the page — lighting starts from Lights —
 and a disabled Start that no state here could enable is gone with it. A found bridge the rail opens
 gets the same row with Pair; pairing it while another is paired sets the paired bridge and its key
 aside for the run, as a typed address already did, since the key belongs to the other bridge.

@@ -5,7 +5,7 @@ the order they move in. Implementation in `src-tauri/src/commands/lighting_mode/
 (`mod.rs` the state, readers and commands; `transaction.rs` the transaction itself; `away_tray.rs`
 away edges, settings saves and the tray; `lease.rs` the Hue lease of tests and pictures; `boot.rs` the launch
 restore's waits and a strip's later join; `bridge_wait.rs` an Off behind a slow bridge call;
-`wled_off.rs` a WLED switch-off; `gone_output.rs` the end of a test or scene whose output went), `snapshot.rs` (what runs), `tuning.rs` (retunes), `hue_driver.rs` (Hue start and
+`wled_off.rs` a WLED switch-off; `gone_output.rs` the end of a test or scene whose output went; `area_change.rs` Hue's pause while its area's lights change), `snapshot.rs` (what runs), `tuning.rs` (retunes), `hue_driver.rs` (Hue start and
 stop), `config_check.rs` (what a mode must pass before it starts) — and
 `commands/hue/hue_config.rs` (the Hue start request from saved state). Contract in
 `src/shared/contracts/lightingRuntime.ts`.
@@ -32,6 +32,7 @@ the same snapshot (`useLightingRuntime.ts`: seeded by `get_lighting_runtime`, ke
 | Devices card Stop retrying / Retry stop | `release_hue_output` |
 | Devices → Hue Start again / Reconnect | `restart_hue_output` (below, "Start again joins the running mode") |
 | Devices → Hue Forget | built in Rust (`forget_hue_bridge`): `release_hue_with`, then a `user` choice of the saved targets without `hue` (`hue.md`, "Forgetting a bridge") |
+| An area deleted while it is lit | built in Rust (`delete_hue_area`, and an undone creation): `release_hue_with` before the delete (`hue.md`, "Areas are changed from here") |
 | A WLED device let go of, or forgotten | built in Rust (`disconnect_wled_device`, `forget_light`): `drop_local_output` when that device was the last local output |
 | A drag within the running kind (both windows) | `retune_lighting`, through `retuneCoalescer.ts` |
 | A saved setting the mode reads | nothing — Rust re-applies on the save (below) |
@@ -172,6 +173,32 @@ stream, and the strip is not touched.
   the button that tries again is disabled.
 - A choice it overtook runs in its turn and is saved, as one an unplug overtook is.
 
+**Hue pauses while its area's lights change** (`outputs/area_change.rs`, `TxKind::AreaChange`). A save that adds
+or removes lights of the lit area (`hue.md`, "Areas are changed from here") hands its writes to
+`change_area_with_hue_let_go`, which takes one turn: Hue is let go of (`HueDriver::let_go`), the writes run, and
+Hue is brought back. Whatever happens in between, the lights end as if the change had been made with Hue off, or had
+never been tried.
+
+- *It takes no ticket and changes no intent.* It says nothing about what should run, so it supersedes no choice
+  and is superseded by none. What is pressed meanwhile waits behind it. An Off darkens the strip at once, as behind
+  any other call to the bridge, and a picture that ends gives the strip back.
+- *Letting go is no stop.* What the lamps were stays owed and a Solid colour stays held, so the mode is not applied
+  again and the strip never blinks. An Off behind the turn finds the lamps owed and switches them off, where a full stop
+  would have put them back on by then.
+- *Hue comes back only for somebody*: the mode that should run, a test, or a picture still on the screen, asked when
+  the change is done. With an Off or a release waiting, the stream stays down and that request ends the rest.
+- *With nothing waiting, the mode's own turn runs* as after Start again (`run_in_turn`). A start that is refused then
+  leaves what a refused Start again leaves: beside a strip the mode goes on without Hue and says why; on Hue alone it
+  keeps running without a stream. Under a test or a picture, or with a request waiting, only the stream is opened,
+  since the mode is theirs to say.
+- *An area somebody deleted meanwhile* leaves nothing to come back to. Hue leaves the mode, as when the area is
+  deleted here (`release_hue_with`).
+- *It holds two locks in one order*, the lighting's turn and then `hold_starts_off`. A start holds the turn while it
+  waits for the other, so the other way round would lock both for good.
+
+`hue/areas/lit_change_tests.rs` holds this as a table: everything Hue can be lit by, against everything the bridge
+can do about the write and everything that can be pressed at each step of it.
+
 **A refused choice says why.** Every refusal used to reach the main window as a status code it did
 not read, so a press that changed nothing changed nothing on screen either:
 
@@ -286,7 +313,7 @@ than letting go and leaving them as the last frame or the device's own state had
   What Hue does with it is in `hue.md` ("Off turns the lights off").
 
 Every other way output ends puts the lights back or leaves them: Hue taken out of a running mode,
-the Devices card's stop (`release_hue_output`), every output deselected, a strip unplugged, the
+the Devices card's stop (`release_hue_output`), a change of the area's lights, every output deselected, a strip unplugged, the
 test lease giving back what it opened, a boot restore that is refused, and the quit — none of them
 is pressing Off. One thing never stays: what a test or a picture of the preview showed. It was no mode of
 the user's, so whatever ends it, an output that is switched, a mode on another output or the quit, the
@@ -708,8 +735,8 @@ evidence through typed `shell_state.rs` accessors — paired is a legacy key on 
 backend, as the frontend decides it — and leaves an empty key for the start path to resolve from
 the keychain. The channel placements and the room geometry are projected there and nowhere else;
 `commands/hue/fixtures/channel_placements.json` holds their cases. The frontend had both projections
-too, for the starts it made itself. A room with no TV has no geometry and the mode carries its
-placements alone, never on the wire.
+too, for the starts it made itself. In a room with no TV the mode carries
+it round a screen taken to stand at the front wall, never on the wire.
 
 **Settings refresh.** A window's write to the shell state that names a key the running mode reads
 (`selectedDisplayId`, `lightingIntensityPreset`, `colorCorrection`, `firmwareProfile`,

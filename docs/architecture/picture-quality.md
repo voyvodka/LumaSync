@@ -187,8 +187,9 @@ nor a strip output (Hue alone) there is no strip at all (`strip_for_worker`): th
 sampled every frame for nothing and stood in an effect's bounds as a light that does not exist. The twin's
 Hue lamps follow the same rule: `TwinLayout.lamps` puts each where it samples the screen, from the room
 map's placements over the stream's channels as the worker's sample table reads them
-(`hue_lamp_screen_points`), and lines them up along the bottom only when no room map places them — the
-bridge's own x/y are depth and side, not a place on the screen.
+(`hue_lamp_screen_points`), round the TV or the screen a room without one is taken to have. They line up
+along the bottom only in a mode that shows no picture, such as a solid colour, and in a room the worker
+cannot read — the bridge's own x/y are depth and side, not a place on the screen.
 
 **Smoothing is time-based.** `lighting_mode/smoothing.rs`. A step closes `1 − exp(−dt/τ)` of the
 gap to the target, `dt` being the time since the previous step, so a preset gives the same answer
@@ -438,8 +439,8 @@ things, in this order, per frame:
    channel placed away from the TV wall. A bulb behind the viewer therefore shows mostly the room's
    colour with a hint of its side of the screen, instead of a hard sample of the bottom of the
    frame; that is the "defensible colour for a light with no screen region" the product bar asks
-   for. Without a TV anchor, affinity for Hue comes from the bridge's own `y`; with one, the room map
-   supplies a metre-based value through the same per-light `f32` (`room-map.md`).
+   for. For Hue it is measured in metres from the screen, the TV of the room map or the one a room
+   without a TV is taken to have, through the same per-light `f32` (`room-map.md`).
 
    The ambience colour is the frame's chroma-weighted mean held at the plain mean's luminance: in the same
    stride-8 pass each sample counts `1 + 2·(max − min)/255`, the weighted mean gives the hue, and it is

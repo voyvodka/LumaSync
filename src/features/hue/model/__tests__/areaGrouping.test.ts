@@ -12,7 +12,7 @@ import type { HueAreaReadiness } from "../onboardingTypes";
 const area = (
   fields: Pick<HueEntertainmentAreaSummary, "id" | "name"> &
     Partial<HueEntertainmentAreaSummary>,
-): HueEntertainmentAreaSummary => ({ channelCount: 0, activeStreamer: false, ...fields });
+): HueEntertainmentAreaSummary => ({ channelCount: 0, lightCount: 0, activeStreamer: false, ...fields });
 
 const readiness = (ready: boolean, reasons: string[] = []): HueAreaReadiness => ({
   ready,

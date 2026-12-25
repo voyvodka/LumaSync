@@ -14,6 +14,7 @@ fn held_area() -> HueEntertainmentArea {
         name: "TV".to_string(),
         room_name: None,
         channel_count: 3,
+        light_count: 3,
         active_streamer: true,
     }
 }
@@ -102,6 +103,28 @@ fn an_area_carries_its_id_name_and_channel_count() {
     assert_eq!(areas[0].name, "Room");
     assert_eq!(areas[0].channel_count, 2);
     assert!(!areas[0].active_streamer);
+}
+
+/// A light with several colours has a channel for each segment and one entry in
+/// `locations`: "3 lights" is not the channel count.
+#[test]
+fn an_area_counts_its_lights_apart_from_its_channels() {
+    let payload = r#"{"data":[
+        {"id":"a","metadata":{"name":"A strip and a lamp"},
+         "locations":{"service_locations":[
+            {"service":{"rid":"strip","rtype":"entertainment"},"positions":[{"x":-1,"y":1,"z":0},{"x":1,"y":1,"z":0}]},
+            {"service":{"rid":"lamp","rtype":"entertainment"},"positions":[{"x":0,"y":0,"z":0}]}]},
+         "channels":[{"channel_id":0},{"channel_id":1},{"channel_id":2},{"channel_id":3}]},
+        {"id":"b","metadata":{"name":"No list"},"channels":[{"channel_id":0}]}
+    ]}"#;
+
+    let areas = parse_area_list_payload(payload).expect("valid payload");
+
+    let counts: Vec<_> = areas
+        .iter()
+        .map(|a| (a.channel_count, a.light_count))
+        .collect();
+    assert_eq!(counts, [(4, 2), (1, 0)]);
 }
 
 #[test]

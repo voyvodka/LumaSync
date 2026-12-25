@@ -1,0 +1,155 @@
+@layer components {
+  /* The area's name as a field, then its buttons: the same line the box and Edit stand on. */
+  .editLine { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; }
+  .name {
+    flex: 0 1 240px;
+    min-width: 120px;
+    height: 32px;
+    margin-right: auto;
+    padding: 0 10px;
+    border: 1px solid var(--lm-line-2);
+    border-radius: 8px;
+    background: var(--lm-panel);
+    font-size: 12.5px;
+    color: var(--lm-ink);
+  }
+  .name:hover { border-color: var(--lm-ink-faint); }
+  .name:focus-visible { outline: none; border-color: var(--lm-amber); box-shadow: var(--lm-focus-ring); }
+
+  .box { max-width: 300px; }
+  .boxText { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .optionName { overflow: hidden; max-width: 260px; white-space: nowrap; text-overflow: ellipsis; }
+
+  /* What came of the last press, and what can be done about it. */
+  .wayOut {
+    min-height: 0;
+    margin-left: 8px;
+    border-radius: 3px;
+    color: var(--lm-amber);
+  }
+  .wayOut:hover:not(:disabled) { color: var(--lm-ink); }
+  .wayOut:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
+
+  /* The lights stand under "Lights", as the channels do under theirs. */
+  .lights { margin: 0; padding: 0 0 0 14px; list-style: none; }
+  .light {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    border-top: 1px solid var(--lm-line);
+  }
+  .pick {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    min-height: 32px;
+    cursor: pointer;
+  }
+  .pick input {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: var(--lm-ink-dim);
+  }
+  .pick input:focus-visible { outline: none; border-radius: 3px; box-shadow: var(--lm-focus-ring); }
+  .lightName {
+    overflow: hidden;
+    font-size: 12.5px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--lm-ink-dim);
+  }
+  .light[data-in] .lightName { color: var(--lm-ink); }
+  .aside { flex: none; font-size: 12px; color: var(--lm-ink-faint); }
+  .place { flex: none; width: 128px; }
+
+  .fold {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 40px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    color: var(--lm-ink-dim);
+  }
+  .fold:hover { color: var(--lm-ink); }
+  .fold:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
+  .fold svg { width: 12px; height: 12px; transition: transform var(--lm-dur-base) var(--lm-ease-out); }
+  .fold[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+  .foot { padding-top: 10px; }
+  .remove:hover:not(:disabled),
+  .remove:focus-visible { border-color: color-mix(in srgb, var(--lm-red) 55%, transparent); color: var(--lm-red); }
+
+  /* ── Where a light stands ── */
+  .where { display: grid; gap: 8px; padding: 4px; }
+  .question { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--lm-ink); overflow-wrap: anywhere; }
+  .blink { min-height: 18px; margin: -4px 0 0; font-size: 12px; line-height: 1.45; color: var(--lm-ink-dim); }
+  .blink button { margin-left: 0; }
+
+  .room { display: grid; gap: 6px; }
+  .screen {
+    justify-self: center;
+    width: 40%;
+    padding-bottom: 3px;
+    border-bottom: 3px solid var(--lm-ink-faint);
+    border-radius: 1px;
+    font-size: 11px;
+    text-align: center;
+    color: var(--lm-ink-dim);
+  }
+  .spots {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 2px;
+    padding: 4px;
+    border: 1px solid var(--lm-line-2);
+    border-radius: 10px;
+  }
+  .spot {
+    display: grid;
+    place-items: center;
+    height: 44px;
+    border-radius: 7px;
+    transition: background-color var(--lm-dur-quick) linear;
+  }
+  .spot::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border: 1px solid var(--lm-ink-faint);
+    border-radius: 50%;
+  }
+  /* Another light of the area stands there. */
+  .spot[data-taken]::before { border-color: var(--lm-ink-dim); background: var(--lm-ink-dim); }
+  .spot:hover { background: rgb(255 255 255 / 5%); }
+  .spot[aria-pressed="true"] { background: color-mix(in srgb, var(--lm-amber) 14%, transparent); }
+  .spot[aria-pressed="true"]::before {
+    width: 10px;
+    height: 10px;
+    border-color: var(--lm-amber);
+    background: var(--lm-amber);
+    animation: land var(--lm-dur-base) var(--lm-ease-land);
+  }
+  .spot:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
+  @keyframes land { from { transform: scale(0.4); } }
+
+  :global(:root[data-reduced-motion]) :is(.fold svg, .spot) { transition: none; }
+  :global(:root[data-reduced-motion]) .spot[aria-pressed="true"]::before { animation: none; }
+
+  @media (forced-colors: active) {
+    .name { border-color: ButtonText; }
+    .pick input { accent-color: auto; }
+    .screen { border-bottom-color: CanvasText; }
+    .spots { border-color: CanvasText; }
+    .spot::before { border-color: ButtonText; }
+    .spot[data-taken]::before { background: ButtonText; }
+    .spot[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+    .spot[aria-pressed="true"]::before { border-color: Highlight; background: Highlight; }
+    .spot:focus-visible { outline: 2px solid ButtonText; outline-offset: -4px; }
+  }
+}

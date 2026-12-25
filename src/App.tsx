@@ -94,6 +94,7 @@ import {
 import { setPreference, usePreference } from "./features/persistence/preferences";
 import { useStableHueStartConfig } from "./features/hue/state/useStableHueStartConfig";
 import { useHueReadyNotice } from "@/features/hue/state/useHueReadyNotice";
+import { useFollowMissingHueArea, useMissingHueArea } from "./features/hue/state/missingHueArea";
 import { useHueStartConfigSync } from "./features/hue/state/useHueStartConfigSync";
 import { saveShellState } from "./features/shell/windowLifecycle";
 import {
@@ -305,6 +306,8 @@ function Shell() {
   });
 
   useHueStartConfigSync(setHueStartConfig);
+  useFollowMissingHueArea();
+  const missingHueArea = useMissingHueArea();
   const trayOutputs: TrayOutput[] = [];
   if (activeOutputTargets.includes("usb") && localSink !== null) {
     trayOutputs.push(localSink.transport === "wled" ? "wled" : "usb");
@@ -589,6 +592,7 @@ function Shell() {
           lights,
           lightFaultsDue,
           lightsOff,
+          missingHueArea,
           onboardingStep: onboarding.step,
           onboardingPending: onboarding.pending,
           ambilightReady: !ambilightDisabled,
@@ -634,6 +638,7 @@ function Shell() {
       lights,
       lightFaultsDue,
       lightsOff,
+      missingHueArea,
       onboarding.step,
       onboarding.pending,
       ambilightDisabled,

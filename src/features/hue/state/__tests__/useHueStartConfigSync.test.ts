@@ -5,9 +5,14 @@ import { hueCredentialEvents } from "../../hueCredentialEvents";
 import { useHueStartConfigSync } from "../useHueStartConfigSync";
 
 const loadMock = vi.fn();
+const saved = vi.hoisted(() => ({ listeners: new Set<(partial: object) => void>() }));
 
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {
+    onSaved: (listener: (partial: object) => void) => {
+      saved.listeners.add(listener);
+      return () => saved.listeners.delete(listener);
+    },
     load: () => loadMock(),
   },
 }));
@@ -19,6 +24,8 @@ const PAIRED = {
   lastHueAreaId: "area-1",
 };
 
+type SetConfig = Parameters<typeof useHueStartConfigSync>[0];
+
 describe("useHueStartConfigSync", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -26,7 +33,7 @@ describe("useHueStartConfigSync", () => {
   });
 
   it("re-projects the stored pairing when one is announced", async () => {
-    const setConfig = vi.fn();
+    const setConfig = vi.fn<SetConfig>();
     renderHook(() => useHueStartConfigSync(setConfig));
 
     act(() => hueCredentialEvents.emit({ reason: "paired" }));
@@ -43,7 +50,7 @@ describe("useHueStartConfigSync", () => {
 
   it("projects null when the area selection is cleared", async () => {
     loadMock.mockResolvedValue({ ...PAIRED, lastHueAreaId: undefined });
-    const setConfig = vi.fn();
+    const setConfig = vi.fn<SetConfig>();
     renderHook(() => useHueStartConfigSync(setConfig));
 
     act(() => hueCredentialEvents.emit({ reason: "area-selected" }));
@@ -51,8 +58,21 @@ describe("useHueStartConfigSync", () => {
     await waitFor(() => expect(setConfig).toHaveBeenCalledWith(null));
   });
 
+  // A deleted area is taken out of the settings by Rust, which announces no pairing change.
+  it("follows a choice of area that Rust saved, and no other save", async () => {
+    const setConfig = vi.fn<SetConfig>();
+    renderHook(() => useHueStartConfigSync(setConfig));
+    act(() => saved.listeners.forEach((listener) => listener({ windowWidth: 900 })));
+    expect(loadMock).not.toHaveBeenCalled();
+
+    loadMock.mockResolvedValue({ ...PAIRED, lastHueAreaId: undefined });
+    act(() => saved.listeners.forEach((listener) => listener({ lastHueAreaId: undefined })));
+
+    await waitFor(() => expect(setConfig).toHaveBeenCalledWith(null));
+  });
+
   it("stops listening once unmounted", async () => {
-    const setConfig = vi.fn();
+    const setConfig = vi.fn<SetConfig>();
     const { unmount } = renderHook(() => useHueStartConfigSync(setConfig));
     unmount();
 
@@ -65,7 +85,7 @@ describe("useHueStartConfigSync", () => {
   it("survives a failed read rather than tearing down the subscription", async () => {
     loadMock.mockRejectedValueOnce(new Error("store unavailable"));
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const setConfig = vi.fn();
+    const setConfig = vi.fn<SetConfig>();
     renderHook(() => useHueStartConfigSync(setConfig));
 
     act(() => hueCredentialEvents.emit({ reason: "paired" }));

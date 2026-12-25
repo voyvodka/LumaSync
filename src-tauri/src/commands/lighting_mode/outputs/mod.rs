@@ -54,6 +54,7 @@ use crate::models::led_strips::{
     strips_to_bring_back, OTHER_STRIPS_CHANGED, PRIMARY_HARDWARE_CHANGED,
 };
 
+mod area_change;
 mod away_tray;
 mod boot;
 mod bridge_wait;
@@ -67,6 +68,7 @@ mod transaction;
 mod wled_off;
 
 // Every item keeps its `outputs::` path: the callers and the tests name them there.
+pub(crate) use area_change::change_area_with_hue_let_go;
 pub use away_tray::*;
 pub use boot::*;
 use bridge_wait::*;

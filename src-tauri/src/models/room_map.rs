@@ -54,30 +54,74 @@ pub struct RoomGeometry {
     pub hue_placements: Vec<HueChannelPlacementOverride>,
 }
 
+/// `DEFAULT_ROOM_DIMENSIONS` in `roomMap.ts`: the room of someone who has drawn none.
+pub const DEFAULT_ROOM_WIDTH_METERS: f64 = 5.0;
+pub const DEFAULT_ROOM_DEPTH_METERS: f64 = 4.0;
+pub const DEFAULT_ROOM_HEIGHT_METERS: f64 = 2.5;
+/// How wide the screen of a room without a TV is taken to be: a 55 inch one.
+pub const ASSUMED_SCREEN_WIDTH_METERS: f64 = 1.22;
+
 /// What the running worker places Hue channels by. Only a room with a TV goes on
-/// the wire, as its `RoomGeometry`; the placements alone stay in Rust.
+/// the wire, as its `RoomGeometry`; a screen we made up stays in Rust.
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 #[serde(untagged)]
 pub enum RoomSampling {
     WithScreen(RoomGeometry),
+    /// No TV is placed: `tv` is the screen the room is taken to have.
     #[serde(skip)]
-    PlacementsOnly(Vec<HueChannelPlacementOverride>),
+    AssumedScreen(RoomGeometry),
 }
 
 impl RoomSampling {
-    /// The room-aware gate: `None` in a room with no TV.
+    /// A room without a TV: the screen counts as standing at the middle of the
+    /// front wall, at the height a TV with no height of its own gets. A size that
+    /// is no room's reads as the default room.
+    pub fn without_tv(
+        dimensions: Option<RoomDimensions>,
+        hue_placements: Vec<HueChannelPlacementOverride>,
+    ) -> Self {
+        let is_a_room = |d: &RoomDimensions| {
+            [d.width_meters, d.depth_meters, d.height_meters]
+                .iter()
+                .all(|side| side.is_finite() && *side > 0.0)
+        };
+        let dimensions = dimensions.filter(is_a_room).unwrap_or(RoomDimensions {
+            width_meters: DEFAULT_ROOM_WIDTH_METERS,
+            depth_meters: DEFAULT_ROOM_DEPTH_METERS,
+            height_meters: DEFAULT_ROOM_HEIGHT_METERS,
+        });
+        let tv = TvAnchorPlacement {
+            x: (dimensions.width_meters - ASSUMED_SCREEN_WIDTH_METERS) / 2.0,
+            y: 0.0,
+            width: ASSUMED_SCREEN_WIDTH_METERS,
+            height: 0.0,
+            locked: None,
+            mount_height_meters: None,
+        };
+        Self::AssumedScreen(RoomGeometry {
+            dimensions,
+            tv,
+            hue_placements,
+        })
+    }
+
+    /// The TV the user placed: `None` where the screen is assumed.
     pub fn geometry(&self) -> Option<&RoomGeometry> {
         match self {
             Self::WithScreen(geometry) => Some(geometry),
-            Self::PlacementsOnly(_) => None,
+            Self::AssumedScreen(_) => None,
+        }
+    }
+
+    /// The room and screen Hue lights read the picture by, placed or assumed.
+    pub fn sampled_by(&self) -> &RoomGeometry {
+        match self {
+            Self::WithScreen(geometry) | Self::AssumedScreen(geometry) => geometry,
         }
     }
 
     pub fn hue_placements(&self) -> &[HueChannelPlacementOverride] {
-        match self {
-            Self::WithScreen(geometry) => &geometry.hue_placements,
-            Self::PlacementsOnly(placements) => placements,
-        }
+        &self.sampled_by().hue_placements
     }
 }
 

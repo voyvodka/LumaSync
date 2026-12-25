@@ -30,6 +30,7 @@ const DOMAINS = [
   "preview",
   "lighting",
   "lights",
+  "hueAreas",
   "telemetry",
   "statusCodes",
   "contractModules",

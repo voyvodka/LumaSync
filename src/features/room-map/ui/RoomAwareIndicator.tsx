@@ -21,9 +21,9 @@ interface RoomAwareIndicatorProps {
 }
 
 /**
- * A quiet "room-aware is on" chip. Room-aware turns on by itself when a TV
- * anchor exists — a template adds one — so without this a user cannot tell
- * why their Hue lights sample differently. The chip is a disclosure so the
+ * A quiet "room-aware is on" chip, in a room with a TV: it says why the Hue
+ * lights each take another part of the picture. Without a TV they still do,
+ * from a screen taken to stand in the middle of the front wall. The chip is a disclosure so the
  * explanation is reachable by keyboard, not only by a hover tooltip.
  *
  * While the paired bridge cannot stream it reads "paused" instead: claiming

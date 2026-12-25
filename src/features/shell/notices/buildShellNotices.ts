@@ -1,7 +1,8 @@
 import type { TFunction } from "i18next";
 
 import { LIGHT_VIEW, needsLeds } from "@/features/lights/model/lightState";
-import { lightName, lightToFix, savedStripId, type Light } from "@/features/lights/model/lights";
+import type { MissingHueArea } from "@/features/hue/state/missingHueArea";
+import { isWithoutArea, lightName, lightToFix, savedStripId, type Light } from "@/features/lights/model/lights";
 import type { LocalSink } from "@/features/device/localSink";
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import { USB_HELD_OUT_REASON, type BootHueRetryState } from "@/shared/contracts/lightingRuntime";
@@ -114,6 +115,8 @@ export interface ShellNoticeInput {
   lightFaultsDue: boolean;
   /** No mode is on, which is when the stage has a button to say what is missing. */
   lightsOff: boolean;
+  /** A Hue Bridge is paired and has no area to light. */
+  missingHueArea: MissingHueArea | null;
   /** The step the onboarding flow would show now, or `null`. */
   onboardingStep: OnboardingStep | null;
   /** A guide step exists but is held back until the guards settle. */
@@ -202,6 +205,11 @@ const ONBOARDING_MESSAGE: Record<Exclude<OnboardingStep, "complete">, Translatio
   [ONBOARDING_STEPS.DEVICES]: "shell:notices.messages.onboarding.devices",
   [ONBOARDING_STEPS.LED_SETUP]: "shell:notices.messages.onboarding.ledSetup",
   [ONBOARDING_STEPS.TURN_ON]: "shell:notices.messages.onboarding.turnOn",
+};
+
+const AREA_STEP_MESSAGE: Record<MissingHueArea, TranslationKey> = {
+  create: "shell:notices.messages.onboarding.createArea",
+  choose: "shell:notices.messages.onboarding.chooseArea",
 };
 
 /** The `usb` target's name for the user: a WLED device drives that channel too. */
@@ -346,13 +354,18 @@ export function buildShellNotices(
   // are dim, so they show where those buttons are: always in compact, and on
   // the Lights section in full.
   const onLights = compact || input.activeSection === SECTION_IDS.LIGHTS;
+  // Only with nothing else to light: beside a strip it is no more than a light not added yet.
+  const missingArea = input.availability === "none" ? input.missingHueArea : null;
+  // Past its first step the guide does not go back, but a last area deleted leaves nothing to turn on.
+  const guideStep =
+    missingArea !== null && input.onboardingStep === ONBOARDING_STEPS.TURN_ON ? ONBOARDING_STEPS.DEVICES : input.onboardingStep;
   // The guide's first step says what "no reachable output" says, as a welcome
   // rather than a red error on a fresh install — so it wins, and the error
   // waits while a step is still being decided. Only the copy for a bridge probe
   // that gave up adds something the step does not: a retry.
   const guideExplainsNoOutput =
     !input.hueProbeGaveUp &&
-    (input.onboardingPending || input.onboardingStep === ONBOARDING_STEPS.DEVICES);
+    (input.onboardingPending || guideStep === ONBOARDING_STEPS.DEVICES);
   const outputNoneShown = onLights && input.availability === "none" && !guideExplainsNoOutput;
   // With nothing to send frames to, calibrating is not the next step.
   const calibrationShown = onLights && input.calibrationRequired && input.availability !== "none";
@@ -713,6 +726,7 @@ export function buildShellNotices(
   const toldByEvent = (light: Light): boolean => {
     if (input.workerStopped && light.reason === LIGHT_REASON.FAULT) return true;
     if (light.kind === "hue") {
+      if (isWithoutArea(light) && guideStep === ONBOARDING_STEPS.DEVICES) return true;
       return input.hueLeftOut !== null || input.hueNotStarted !== null || input.hueBootRetry === "gaveUp";
     }
     if (needsLeds(light)) {
@@ -748,7 +762,7 @@ export function buildShellNotices(
     const offerRetry = input.hueProbeGaveUp && handlers.retryHueProbe !== undefined;
     // A light the user has is put right; only without one is adding the next step.
     const fix = lightToFix(input.lights);
-    const openDevices = fix === null ? devicesAction() : lightAction(fix);
+    const openDevices = fix === null ? devicesAction(missingArea === null ? undefined : "hue") : lightAction(fix);
     notices.push({
       id: SHELL_NOTICE_IDS.OUTPUT_NONE,
       tier: NOTICE_TIER.ERROR_CONDITION,
@@ -757,9 +771,9 @@ export function buildShellNotices(
       kind: "condition",
       message: input.hueProbeGaveUp
         ? t("shell:notices.messages.outputNoneStopped")
-        : fix !== null
+        : fix !== null && !isWithoutArea(fix)
           ? t("shell:notices.messages.outputNoneKnown", { name: lightName(fix, t), word: t(fix.word) })
-          : t("shell:notices.messages.outputNone"),
+          : t(missingArea === null ? "shell:notices.messages.outputNone" : "shell:notices.messages.outputNoArea"),
       // The stopped copy says the probe gave up, so checking again is the next step.
       action: offerRetry
         ? {
@@ -770,7 +784,7 @@ export function buildShellNotices(
         : openDevices,
       secondaryAction: offerRetry ? openDevices : undefined,
       dismissible: false,
-      source: `${input.hueProbeGaveUp}:${fix?.id ?? ""}`,
+      source: `${input.hueProbeGaveUp}:${fix?.id ?? missingArea ?? ""}`,
       testId: "output-none-notice",
       saidOn: input.lightsOff && !offerRetry ? NOTICE_SAID_ON.LIGHTS : undefined,
     });
@@ -803,7 +817,7 @@ export function buildShellNotices(
     });
   }
   // ── Onboarding ───────────────────────────────────────────────────────
-  const step = input.onboardingStep;
+  const step = guideStep;
   const onboardingHidden =
     step === null ||
     step === ONBOARDING_STEPS.COMPLETE ||
@@ -839,6 +853,7 @@ export function buildShellNotices(
   }
 
   if (!onboardingHidden) {
+    const lackingArea = step === ONBOARDING_STEPS.DEVICES ? missingArea : null;
     const action =
       step === ONBOARDING_STEPS.TURN_ON
         ? input.ambilightReady
@@ -854,14 +869,14 @@ export function buildShellNotices(
             ? undefined
             : { label: t("shell:notices.actions.lights"), onClick: handlers.openLights, navigates: true }
         : step === ONBOARDING_STEPS.DEVICES
-          ? devicesAction()
+          ? devicesAction(lackingArea === null ? undefined : "hue")
           : ledSetupAction;
     notices.push({
       id: SHELL_NOTICE_IDS.ONBOARDING,
       tier: NOTICE_TIER.INFO,
       severity: NOTICE_SEVERITY.INFO,
       kind: "condition",
-      message: t(ONBOARDING_MESSAGE[step]),
+      message: t(lackingArea === null ? ONBOARDING_MESSAGE[step] : AREA_STEP_MESSAGE[lackingArea]),
       step: `${stepIndex(step)}/${ONBOARDING_TOTAL_STEPS}`,
       action,
       dismissible: true,
@@ -869,8 +884,10 @@ export function buildShellNotices(
       // it is named for what it does rather than as a generic ×.
       dismissLabel: t("shell:notices.skipSetupGuide"),
       onDismiss: handlers.completeOnboarding,
-      source: step,
+      source: lackingArea === null ? step : `${step}:${lackingArea}`,
       testId: "onboarding-notice",
+      // The page is that step.
+      shownBy: lackingArea === null ? undefined : NOTICE_VIEW.DEVICES_HUE,
       saidOn: NOTICE_SAID_ON.COMPACT,
     });
   }

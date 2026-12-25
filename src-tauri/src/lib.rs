@@ -86,6 +86,11 @@ use commands::device_connection::{
     connect_serial_port, list_serial_ports, run_serial_health_check, SerialPortAccess,
 };
 use commands::displays::{choose_capture_display, get_displays, DisplayState};
+use commands::hue::areas::commands::{
+    allow_hue_area_change, create_hue_area, delete_hue_area, read_hue_area, save_hue_area,
+    undo_hue_area_change,
+};
+use commands::hue::areas::HueAreaChanges;
 use commands::hue::commands::{get_hue_area_channels, get_hue_stream_status, simulate_hue_fault};
 use commands::hue::forget::forget_hue_bridge;
 use commands::hue::health::{get_hue_health, retry_hue_health, watch_hue_health};
@@ -539,6 +544,7 @@ pub fn run() {
             commands::preview::exclusion::install(app.handle());
             commands::preview::watch_front_app(app.handle());
             app.manage(HueRuntimeStateStore::default());
+            app.manage(HueAreaChanges::default());
             app.manage(RuntimeTelemetryState::default());
             app.manage(PendingUpdate::default());
             app.manage(MainWindowVisibilityState::default());
@@ -752,6 +758,12 @@ pub fn run() {
             blink_light,
             retry_light,
             forget_light,
+            read_hue_area,
+            create_hue_area,
+            save_hue_area,
+            delete_hue_area,
+            undo_hue_area_change,
+            allow_hue_area_change,
         ])
         .build(context)
         .expect("error while building tauri application");
