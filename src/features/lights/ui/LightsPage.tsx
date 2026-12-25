@@ -13,6 +13,7 @@ import { useRuntimeHealth } from "@/features/telemetry/runtimeHealthSource";
 import type { LedCalibrationConfig } from "@/features/calibration/model/contracts";
 import { DEFAULT_SERIAL_BAUD } from "@/shared/contracts/device";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
+import type { ScenePlay } from "@/shared/contracts/lightingRuntime";
 import {
   DEFAULT_SOLID_COLOR,
   LIGHTING_MODE_KIND,
@@ -27,6 +28,7 @@ import { shallowEqual } from "@/shared/lib/store";
 import { ModeStage } from "@/features/mode/ui/ModeStage";
 import { CapturedScreenRow } from "./CapturedScreenRow";
 import type { Light } from "../model/lights";
+import { useStageChange } from "../state/useStageChange";
 import { OutputsRail } from "./OutputsRail";
 import { useTvAnchor } from "./useTvAnchor";
 import styles from "./LightsPage.module.css";
@@ -55,7 +57,7 @@ export interface LightsPageProps {
   calibration?: LedCalibrationConfig;
   modeLockReason: ModeGuardReason | null;
   isModeTransitioning?: boolean;
-  onModeChange: (nextMode: LightingModeConfig) => void;
+  onModeChange: (nextMode: LightingModeConfig, scene?: ScenePlay) => void;
   onOutputTargetsChange: (targets: HueRuntimeTarget[]) => void;
   /** The rail's "+": lights are added on Devices. */
   onAddOutput?: () => void;
@@ -86,6 +88,7 @@ export function LightsPage({
 }: LightsPageProps) {
   const { t, i18n } = useTranslation();
   const tvAnchor = useTvAnchor();
+  const changeStage = useStageChange(onModeChange);
   const lastLit = usePreference("lastLitKind");
   // Why the mode buttons are dim — calibration, no output, still checking — is said by the shell
   // notice queue, not here (docs/architecture/ui-and-shell.md).
@@ -182,7 +185,7 @@ export function LightsPage({
             disabled={calibrationLocked}
             linkNote={linkNote}
             screenRow={<CapturedScreenRow />}
-            onModeChange={onModeChange}
+            onModeChange={changeStage}
             lastLit={lastLit}
             // Kind only: Rust brings back that mode's saved settings, the ones the dimmed stage shows.
             onTurnOn={nonOffLocked || isModeTransitioning ? undefined : () => onModeChange({ kind: lastLit })}

@@ -79,6 +79,7 @@ import {
   MODE_GUARD_REASONS,
 } from "./features/mode/state/modeGuard";
 import { LightingControlProvider } from "./features/mode/state/lightingControl";
+import type { ScenePlay } from "@/shared/contracts/lightingRuntime";
 import {
   LIGHTING_MODE_KIND,
   type LightingModeConfig,
@@ -378,8 +379,8 @@ function Shell() {
   };
   // Fresh closures are fine: the provider hands the sections stable wrappers.
   const lightingControlActions = {
-    changeMode: (next: LightingModeConfig) => {
-      void handleLightingModeChange(next);
+    changeMode: (next: LightingModeConfig, scene?: ScenePlay) => {
+      void handleLightingModeChange(next, scene);
     },
     changeOutputTargets: handleOutputTargetsChange,
     stopHueOutput: mode.stopHueOutput,

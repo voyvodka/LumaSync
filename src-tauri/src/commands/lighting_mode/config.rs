@@ -521,6 +521,10 @@ pub struct LightingModeConfig {
     /// Skipped when absent so a mode that never ran an effect echoes exactly as before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effect: Option<EffectPayload>,
+    /// The level of the scene that runs, where it has one of its own: the mode runs at it and the
+    /// user's brightness is another. Stamped by `payload_for`; a request says it in `scene`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<f32>,
     #[serde(default)]
     pub targets: Option<Vec<String>>,
     /// The display the user chose, as `DisplayInfoPayload.id`; absent while none is. It says what the
@@ -585,6 +589,7 @@ impl Default for LightingModeConfig {
             solid: None,
             ambilight: None,
             effect: None,
+            level: None,
             targets: None,
             display_id: None,
             led_calibration: None,
@@ -669,6 +674,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
     let chip_type = config.chip_type;
     let color_order = config.color_order;
     let saved_hardware = config.saved_hardware;
+    let level = config.level;
     match config.kind {
         LightingModeKind::Off => LightingModeConfig {
             targets,
@@ -695,6 +701,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
                     output_delay_ms: incoming.output_delay_ms,
                 }),
                 effect: None,
+                level,
                 targets,
                 display_id,
                 led_calibration,
@@ -720,6 +727,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
                 ),
                 ambilight: None,
                 effect: None,
+                level,
                 targets,
                 display_id,
                 led_calibration,
@@ -738,6 +746,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
                 solid: None,
                 ambilight: None,
                 effect: Some(normalize_effect(effect)),
+                level,
                 targets,
                 // An effect captures nothing: no display to follow.
                 display_id: None,

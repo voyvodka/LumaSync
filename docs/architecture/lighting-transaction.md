@@ -428,8 +428,8 @@ drops it. The settings refresh that follows a save finds the running value equal
 **One brightness for every mode.** `StoredTuning.brightness` is the only authority; each payload's
 own field is what it was chosen with, and `stored()` stamps the shared value over it, as do
 `payload_for` (a default Solid or Effect included, since it runs), the commit's replay and
-`persist_mode`. What moves it: a choice whose mode carries a payload of its own kind (a scene, a
-stage commit), a retune once it Applies or is Deferred — one of a kind that is not running moves
+`persist_mode`. What moves it: a choice whose mode carries a payload of its own kind (a stage commit;
+never a scene, below), a retune once it Applies or is Deferred — one of a kind that is not running moves
 nothing — and the boot seed, `PersistedShellState::lighting_brightness`, which reads a file from a
 build that kept one per mode as the last lit mode's — `lastLitKind`, else the lit kind the file was
 running, since no released build wrote `lastLitKind`. So a mode press sends the kind alone: a payload
@@ -438,6 +438,33 @@ held fell back to white at full brightness. `persist_mode` writes the value into
 disk, those this session never touched too, so a build that keeps one per mode reads the same value
 whichever it starts. The snapshot carries it as `brightness`, because Off has no payload to read it
 from. A preview scene's brightness is its own and never touches it.
+
+**A scene plays at a level without storing it.** Every scene used to overwrite the one brightness:
+dimmed to 35 %, the night light gave 12 % and the next scene 80 %. So a scene's payload says that it is
+one, in `scene` on `apply_outputs` and on `retune_lighting` (a scene of the running kind is a retune),
+and the brightness in it is nobody's choice. `scene.level` is what it plays at, `null` for the user's
+brightness; which scenes have one is the frontend's to say (`sceneLevel` in `sceneLibrary.ts`).
+
+`StoredTuning.level` holds it beside `brightness`, and what runs is at `run_brightness()`, the level
+where there is one. The level belongs to the run, not to the user and not to the scene:
+
+- A brightness retuned while one holds moves the level and leaves `brightness` alone.
+- A choice of a mode ends it, a tray choice and the power button included, since they send the kind
+  alone. The running kind asked for again keeps it: that is how a dead capture is started again.
+- A target change, a pause while away, a settings refresh, a strip that joins, and a test pattern's or a
+  preview scene's restore all rebuild the payload from the store, so they come back at the level. A
+  preview scene itself borrows Ambilight as a choice of it would run, so at the user's brightness.
+- A choice the gates refuse has already ended it on arrival, while the scene it meant to replace runs
+  on: `keep_running_level` puts it back, from the snapshot, where a dim since the start shows.
+
+On disk every payload keeps the user's brightness and `lightingMode.sceneLevel` holds the level apart, so
+a crash mid-scene can lose the level and never the brightness. It is written with the mode, in one
+write, and removed with it; only the launch restore reads it back. A build without levels plays the
+scene at the user's brightness and carries the key along unread, so the record names the kind and the
+brightness it was written beside and counts only while both still hold. The first scene of a session
+reads the user's brightness from the file first (`recall_brightness`), or the scene's would be all there
+is to save. The snapshot says both: `brightness` is the user's, and `mode.level` with the running
+payload is what plays.
 
 **What runs is one snapshot, never the runtime lock.** `LightingRuntimeSnapshot` carries the
 running mode, the shared brightness, the driven targets, the session's selection, the phase, the held-out reason, the

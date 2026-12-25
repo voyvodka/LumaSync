@@ -13,6 +13,7 @@ import { ModeStrip } from "@/features/mode/ui/ModeStrip";
 import { usePreference } from "@/features/persistence/preferences";
 import { useNavigationActions } from "@/features/shell/navigationStore";
 import { Scenes } from "@/features/scenes/ui/Scenes";
+import type { ScenePlay } from "@/shared/contracts/lightingRuntime";
 import { SECTION_IDS } from "@/shared/contracts/shell";
 import {
   LIGHTING_MODE_KIND,
@@ -22,6 +23,7 @@ import {
 } from "@/shared/contracts/mode";
 import { shallowEqual } from "@/shared/lib/store";
 import { ModeStage } from "@/features/mode/ui/ModeStage";
+import { useStageChange } from "../state/useStageChange";
 
 const selectCompactHue = (status: HueShellStatus) => ({
   hueConfigured: status.configured,
@@ -74,10 +76,11 @@ export const QuickLights = memo(function QuickLights({ scenes = true }: { scenes
     [changeMode, outputTargets],
   );
   const change = useCallback(
-    (next: LightingModeConfig) =>
-      changeMode(next.kind === LIGHTING_MODE_KIND.SOLID ? { ...next, targets: outputTargets } : next),
+    (next: LightingModeConfig, scene?: ScenePlay) =>
+      changeMode(next.kind === LIGHTING_MODE_KIND.SOLID ? { ...next, targets: outputTargets } : next, scene),
     [changeMode, outputTargets],
   );
+  const changeStage = useStageChange(change);
 
   return (
     <>
@@ -94,7 +97,7 @@ export const QuickLights = memo(function QuickLights({ scenes = true }: { scenes
         dense
         mode={mode}
         disabled={nonOffLocked}
-        onModeChange={change}
+        onModeChange={changeStage}
         lastLit={lastLit}
         onTurnOn={nonOffLocked || isModeTransitioning ? undefined : () => change({ kind: lastLit })}
         onAddLight={availability === "none" ? addLight : undefined}

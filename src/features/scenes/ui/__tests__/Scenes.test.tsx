@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { __resetPreferencesForTests, __setPreferenceForTests, getPreference } from "@/features/persistence/preferences";
 import { normalizeEffectPayload, type LightingModeConfig } from "@/shared/contracts/mode";
+import type { ScenePlay } from "@/shared/contracts/lightingRuntime";
 import type { StoredScene } from "@/shared/contracts/scenes";
 import type { ShellState } from "@/shared/contracts/shell";
 
@@ -83,7 +84,7 @@ function seed(scenes: StoredScene[]) {
   __resetScenesForTests(scenes);
 }
 
-type Apply = (next: LightingModeConfig) => void;
+type Apply = (next: LightingModeConfig, scene?: ScenePlay) => void;
 
 function renderScenes(mode: LightingModeConfig, onApply = vi.fn<Apply>(), disabled = false) {
   render(<Scenes mode={mode} disabled={disabled} onApply={onApply} />);
@@ -122,7 +123,24 @@ describe("Scenes", () => {
     seed([mine("a", "Blue")]);
     const onApply = renderScenes(OFF);
     await act(async () => fireEvent.click(screen.getByRole("radio", { name: "Blue" })));
-    expect(onApply).toHaveBeenCalledWith({ kind: "solid", solid: { r: 0, g: 0, b: 255, brightness: 1 } });
+    expect(onApply).toHaveBeenCalledWith({ kind: "solid", solid: { r: 0, g: 0, b: 255, brightness: 1 } }, { level: 1 });
+  });
+
+  // Dimmed to 35 %, the night light gave 12 % and Movie then 80 %: a scene overwrote the brightness.
+  it("plays a ready-made scene at the user's brightness, and the night light at its own", async () => {
+    seed([suggestedScene("movie", "m"), suggestedScene("nightLight", "n")]);
+    const onApply = renderScenes(OFF);
+    for (const [name, level] of [["movie", null], ["nightLight", 0.12]] as const) {
+      await act(async () => fireEvent.click(screen.getByRole("radio", { name: `lights:scenes.suggested.${name}` })));
+      await waitFor(() => expect(onApply).toHaveBeenLastCalledWith(expect.anything(), { level }));
+    }
+  });
+
+  it("keeps a ready-made scene marked while it is dimmed", () => {
+    seed([suggestedScene("sunset", "s")]);
+    const { solid } = suggestedScene("sunset", "s");
+    renderScenes({ kind: "solid", solid: { ...solid!, brightness: 0.2 } });
+    expect(screen.getByRole("radio", { name: "lights:scenes.suggested.sunset" })).toHaveAttribute("aria-checked", "true");
   });
 
   it("saves an Ambilight scene's smoothing before it applies the scene", async () => {
@@ -146,7 +164,7 @@ describe("Scenes", () => {
     disk.saveFails = true;
     const onApply = renderScenes(OFF);
     fireEvent.click(screen.getByRole("radio", { name: "Movie" }));
-    await waitFor(() => expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ kind: "ambilight" })));
+    await waitFor(() => expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ kind: "ambilight" }), { level: 0.8 }));
     expect(getPreference("lightingIntensityPreset")).toBe("moderate");
   });
 
@@ -182,6 +200,20 @@ describe("making and editing a scene", () => {
   const blue = (brightness: number): LightingModeConfig => ({ kind: "solid", solid: { r: 0, g: 0, b: 255, brightness } });
   let setLight: (mode: LightingModeConfig) => void = () => {};
 
+  /** What each scene was played at, in order. */
+  let levels: Array<number | null | undefined> = [];
+  beforeEach(() => {
+    levels = [];
+  });
+
+  /** As Rust runs it: at the scene's level, or at the user's brightness, which is `RED`'s. */
+  const played = (next: LightingModeConfig, scene?: ScenePlay): LightingModeConfig => {
+    if (next.kind === "off") return next;
+    const level = scene?.level ?? undefined;
+    const brightness = level ?? RED.solid!.brightness;
+    return { ...next, [next.kind]: { ...next[next.kind], brightness }, ...(level === undefined ? {} : { level }) };
+  };
+
   /** The page around the row: what the row applies runs, and the page's own controls change the light. */
   function Page({ initial, onApply, busy = false }: { initial: LightingModeConfig; onApply: Apply; busy?: boolean }) {
     const [mode, setMode] = useState(initial);
@@ -191,9 +223,10 @@ describe("making and editing a scene", () => {
         mode={mode}
         disabled={false}
         busy={busy}
-        onApply={(next) => {
+        onApply={(next, scene) => {
           onApply(next);
-          setMode(next);
+          levels.push(scene?.level);
+          setMode(played(next, scene));
         }}
       />
     );
@@ -349,6 +382,33 @@ describe("making and editing a scene", () => {
     await waitFor(() => expect(reset).toBeDisabled());
     // Only the light moved: the scene is written on Save, not on Reset.
     expect(getScenes()[0]!.ambilight!.brightness).toBe(0.3);
+  });
+
+  it("goes on following the user's brightness when a ready-made scene is only renamed", async () => {
+    seed([suggestedScene("sunset", "s")]);
+    renderPage(RED);
+    await editFromLibrary("s");
+    fireEvent.change(screen.getByTestId("scene-edit-name"), { target: { value: "Dusk" } });
+    await act(async () => fireEvent.click(screen.getByTestId("scene-edit-save")));
+    expect(getScenes()).toEqual([{ ...suggestedScene("sunset", "s"), name: "Dusk" }]);
+    expect(levels).toEqual([null]);
+  });
+
+  it("gives a ready-made scene the level it was dimmed to in the edit, and Cancel leaves the user's alone", async () => {
+    seed([suggestedScene("sunset", "s")]);
+    renderPage(RED);
+    await editFromLibrary("s");
+    const dimmed = { ...suggestedScene("sunset", "s").solid!, brightness: 0.2 };
+    setLight({ kind: "solid", solid: dimmed, level: 0.2 });
+    // Its look is the library's, but not its brightness.
+    expect(screen.getByRole("button", { name: "lights:scenes.resetSuggested" })).toBeEnabled();
+    await act(async () => fireEvent.click(screen.getByTestId("scene-edit-save")));
+    expect(getScenes()[0]!.solid).toEqual(dimmed);
+
+    await editFromLibrary("s");
+    setLight({ kind: "solid", solid: { ...dimmed, brightness: 0.9 }, level: 0.9 });
+    await act(async () => fireEvent.click(screen.getByTestId("scene-edit-cancel")));
+    expect(levels[levels.length - 1]).toBe(0.2);
   });
 
   it("takes one of the user's scenes back to how it was saved; a new scene has nothing to go back to", async () => {

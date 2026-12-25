@@ -212,13 +212,17 @@ pub(super) struct Transaction<'a, R: Runtime> {
     /// The output the last apply had for the mode, and the ones an apply of this turn found dead.
     aimed_at: Option<UsbOutputPlan>,
     failed_outputs: Vec<UsbOutputPlan>,
+    /// The level what runs was at when the turn began, a dim since its start included.
+    level_before: Option<f32>,
 }
 
 impl<'a, R: Runtime> Transaction<'a, R> {
     fn new(app: &'a AppHandle<R>, ticket: u64, kind: TxKind) -> Self {
+        let state = app.state::<LightingRuntimeState>();
+        let level_before = state.snapshot.read().mode.level;
         Self {
             app,
-            state: app.state::<LightingRuntimeState>(),
+            state,
             driver: hue_driver_for(app),
             ticket,
             kind,
@@ -232,6 +236,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             waits_for_sink: false,
             aimed_at: None,
             failed_outputs: Vec::new(),
+            level_before,
         }
     }
 
@@ -674,6 +679,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             && usb_present
         {
             self.settle_kind(running.kind);
+            self.keep_running_level();
             return Ok(Ending::CalibrationRequired);
         }
 
@@ -1120,6 +1126,14 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         });
     }
 
+    /// A refused choice ended the level on arrival, and what it would have replaced still runs at it.
+    /// A newer choice has said its own by now.
+    fn keep_running_level(&self) {
+        if !self.superseded() {
+            self.state.tuning.keep_level(self.level_before);
+        }
+    }
+
     /// The mode did not run. What was running still runs — unless it drives a
     /// target the user has just deselected, which must not stay lit. A torn
     /// down mode (`running_after` Off) is a failed start, not a refusal.
@@ -1152,6 +1166,9 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         self.hue_down(&running_after, hue_ran_before).await;
         self.maybe_schedule_resume(intent, &running_after, had_config);
         self.settle_kind(running_after.kind);
+        if running_after.kind != LightingModeKind::Off {
+            self.keep_running_level();
+        }
         if running_after.kind == LightingModeKind::Off && running.kind != LightingModeKind::Off {
             self.outcome.mode_ended = true;
             self.held_out = Some(None);
@@ -1324,6 +1341,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     }
 
     fn finish(self, ending: Ending) -> ApplyOutputsResult {
+        let refused = matches!(ending, Ending::Refused(_) | Ending::CalibrationRequired);
         let status = match ending {
             Ending::Superseded => outputs_status(
                 "OUTPUTS_SUPERSEDED",
@@ -1383,7 +1401,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 status: status.clone(),
                 outcome: self.outcome.clone(),
             });
-            let shared_brightness = self.state.tuning.brightness();
+            let stored = self.state.tuning.stored();
             let ended_by_unplug = self.outcome.mode_ended
                 && !self.waits_for_sink
                 && matches!(
@@ -1395,10 +1413,17 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 );
             self.state.snapshot.publish(self.app, |snapshot| {
                 // A Hue stop after the last apply changed what is driven.
-                let mode = snapshot.mode.clone();
+                let mut mode = snapshot.mode.clone();
+                if refused && mode.kind != LightingModeKind::Off {
+                    // The refused apply published the running mode's own copy, from before any dim.
+                    mode.level = stored.level;
+                    if let Some(brightness) = stored.run_brightness() {
+                        mode.stamp_brightness(brightness);
+                    }
+                }
                 snapshot.set_running(&mode, hue_live, hue_unconfirmed);
-                // Off carries no payload: the shared value says what a lit mode would run at.
-                if let Some(brightness) = shared_brightness {
+                // Off carries no payload: the user's value says what a lit mode would run at.
+                if let Some(brightness) = stored.brightness {
                     snapshot.brightness = brightness;
                 }
                 snapshot.phase = LightingPhase::Idle;
@@ -1500,6 +1525,7 @@ pub(crate) async fn choose_targets_outright<R: Runtime>(
         mode: None,
         targets: Some(targets),
         origin: LightingOrigin::User,
+        scene: None,
     };
     apply_outputs_saving(app, request, SaveTargets::Outright).await
 }
@@ -1517,6 +1543,7 @@ async fn apply_outputs_saving<R: Runtime>(
         mode: request.mode,
         targets,
         origin: request.origin,
+        scene: request.scene,
     };
     if request.origin == LightingOrigin::LeaseHue {
         return lease_hue(app, request).await;
@@ -1554,13 +1581,31 @@ async fn apply_outputs_saving<R: Runtime>(
                     persisted.as_ref().and_then(PersistedShellState::ambilight)
                 });
             }
-            // A payload of the chosen kind chose the brightness too; the kind
-            // alone keeps the shared one.
+            // A payload of the chosen kind chose the brightness too, unless it is a scene's; the kind
+            // alone keeps the user's.
+            let brightness = mode.chosen_brightness();
+            let started_again = brightness.is_none()
+                && mode.kind == running_kind
+                && mode.kind != LightingModeKind::Off;
+            let level = match request.scene {
+                Some(scene) => Some(scene.level()),
+                // The running mode asked for once more, after its capture or worker died.
+                None if started_again => None,
+                None => Some(None),
+            };
+            if request.scene.is_some() {
+                state.tuning.recall_brightness(|| {
+                    persisted
+                        .as_ref()
+                        .map(PersistedShellState::lighting_brightness)
+                });
+            }
             state.tuning.store(
                 mode.solid.as_ref(),
                 ambilight.as_ref(),
                 effect.as_ref(),
-                mode.chosen_brightness(),
+                brightness.filter(|_| request.scene.is_none()),
+                level,
             );
             if request.origin.is_choice()
                 && mode.kind == LightingModeKind::Effect
@@ -1581,6 +1626,7 @@ async fn apply_outputs_saving<R: Runtime>(
                     mode.as_ref().and_then(|mode| mode.ambilight.as_ref()),
                     mode.as_ref().and_then(|mode| mode.effect.as_ref()),
                     Some(persisted.lighting_brightness()),
+                    Some(persisted.scene_level()),
                 );
             }
         }

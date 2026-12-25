@@ -206,6 +206,24 @@ export const SECTION_ORDER: SectionId[] = [
  *  the ceiling-capped cube holds, out of the zone where they stood. */
 export const SHELL_STATE_SCHEMA_VERSION = 12 as const;
 
+/**
+ * The level of the scene the saved mode was playing at, for the next launch. An older build carries
+ * the key along while it changes the mode around it, so it names the mode it belongs to: Rust drops it
+ * where `kind` or that kind's saved brightness is no longer the same. Rust handoff: `SavedSceneLevel`
+ * in `shell_state.rs`.
+ */
+export interface SavedSceneLevel {
+  level: number;
+  kind: LitModeKind;
+  brightness: number;
+}
+
+/** `ShellState.lightingMode`. Written by Rust alone. */
+export interface SavedLightingMode extends LightingModeConfig {
+  /** Present while a scene with a level of its own runs. Additive, no schema bump. */
+  sceneLevel?: SavedSceneLevel;
+}
+
 /** Shape of shell state persisted to `shell-state.json` */
 export interface ShellState {
   /**
@@ -251,11 +269,11 @@ export interface ShellState {
    */
   ledStrips?: LedStrip[];
   /**
-   * Last selected LED lighting mode state: the kind and both payloads. Its
+   * Last selected LED lighting mode state: the kind and its payloads, each at the user's brightness. Its
    * `targets` is never stored — `lastOutputTargets` is the saved selection.
    * Absent until user explicitly changes mode settings.
    */
-  lightingMode?: LightingModeConfig;
+  lightingMode?: SavedLightingMode;
   /**
    * The user's scenes, in the order shown. Frontend-only: Rust carries it without reading. Kept out
    * of `DEFAULT_SHELL_STATE` — absent reads as the seeded list, `[]` as every scene deleted.

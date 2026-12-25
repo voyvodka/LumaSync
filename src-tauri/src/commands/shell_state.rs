@@ -23,11 +23,13 @@ use super::led_output::{
     ColorCorrectionConfig, FirmwareProfile, LedChipType, LedColorOrder, LedWhiteTone,
     SERIAL_BAUD_RATES,
 };
-use super::lighting_mode::{AmbilightPayload, LightingModeConfig};
+use super::lighting_mode::{AmbilightPayload, LightingModeConfig, LightingModeKind};
 use crate::models::led_strips::{self, LedStrip, StripTransport};
 use crate::models::room_map::{RoomDimensions, TvAnchorPlacement};
 
 pub const SHELL_STATE_FILE: &str = "shell-state.json";
+/// `SavedLightingMode.sceneLevel` in `src/shared/contracts/shell.ts`.
+pub const SCENE_LEVEL_KEY: &str = "sceneLevel";
 /// `SHELL_STORE_KEY` in `src/shared/contracts/shell.ts`.
 pub const SHELL_STORE_KEY: &str = "shell-state";
 /// `SHELL_EVENTS.STATE_CHANGED` in `src/shared/contracts/shell.ts`. Defined in
@@ -69,6 +71,35 @@ pub struct SavedWledSink {
 /// key Rust depends on is spelled in exactly one place.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PersistedShellState(StateMap);
+
+/// `SavedSceneLevel` in `src/shared/contracts/shell.ts`. A build without scene levels carries the key
+/// along while it changes the mode around it, so it names the mode it was written for and counts for
+/// no other.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SavedSceneLevel {
+    level: f32,
+    kind: LightingModeKind,
+    brightness: f32,
+}
+
+impl SavedSceneLevel {
+    pub(crate) fn of(kind: LightingModeKind, level: f32, brightness: f32) -> Self {
+        Self {
+            level,
+            kind,
+            brightness,
+        }
+    }
+
+    /// The level, while `mode` is still the one it was saved with.
+    fn of_mode(&self, mode: &Value) -> Option<f32> {
+        let kind = mode.get("kind")?;
+        let brightness = mode.get(kind.as_str()?)?.get("brightness")?.as_f64()? as f32;
+        let same = serde_json::to_value(self.kind).ok()? == *kind && brightness == self.brightness;
+        (same && self.level.is_finite()).then(|| self.level.clamp(0.0, 1.0))
+    }
+}
 
 impl PersistedShellState {
     /// The object under `shell-state` in a file body, as the loader reads it.
@@ -226,6 +257,14 @@ impl PersistedShellState {
                 .or_else(|| brightness_of("ambilight")),
         };
         brightness.map_or(1.0, |brightness| brightness.clamp(0.0, 1.0) as f32)
+    }
+
+    /// The level the scene in `lightingMode` was playing at, which its payload does not say: that holds
+    /// the user's brightness.
+    pub fn scene_level(&self) -> Option<f32> {
+        let mode = self.0.get("lightingMode")?;
+        let saved: SavedSceneLevel = read_value(mode.get(SCENE_LEVEL_KEY)?, SCENE_LEVEL_KEY)?;
+        saved.of_mode(mode)
     }
 
     /// `lightingMode` as stored, for a write that changes some fields and

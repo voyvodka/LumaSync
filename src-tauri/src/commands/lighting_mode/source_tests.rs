@@ -814,6 +814,7 @@ fn off_does_not_wait_for_a_press_that_hangs() {
             }),
             targets: None,
             origin: LightingOrigin::User,
+            scene: None,
         };
         block_on(apply_outputs_with(handle, request)).expect("the press resolves");
     });
@@ -863,6 +864,7 @@ fn launch(rig: &Rig) -> ApplyOutputsResult {
         mode: None,
         targets: None,
         origin: LightingOrigin::Boot,
+        scene: None,
     };
     block_on(apply_outputs_with(&rig.handle(), request)).expect("the restore resolves")
 }

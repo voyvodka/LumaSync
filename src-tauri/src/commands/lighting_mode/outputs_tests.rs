@@ -98,6 +98,7 @@ fn request(
         mode,
         targets: targets.map(|targets| targets.iter().map(|t| t.as_str().to_string()).collect()),
         origin,
+        scene: None,
     }
 }
 

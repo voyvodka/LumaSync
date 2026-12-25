@@ -53,8 +53,10 @@ let usbMissing = false;
 let unasked = false;
 /** The newest choice's answer, which every later snapshot carries. */
 let lastOutcome: LightingOutcome | null = null;
-/** As Rust's `StoredTuning.brightness`: one for every mode; `null` until a choice or retune sets it. */
+/** As Rust's `StoredTuning.brightness`: the user's, for every mode; `null` until a choice or retune sets it. */
 let shared: number | null = null;
+/** As Rust's `StoredTuning.level`: the running scene's own, which the user's brightness never becomes. */
+let sceneLevel: number | null = null;
 
 /** The brightness `mode` chose: its own kind's payload, when it carries one. */
 function chosenBrightness(mode: LightingModeConfig | null | undefined): number | undefined {
@@ -69,7 +71,7 @@ function sharedBrightness(): number {
 }
 
 function atShared<T extends { brightness: number }>(payload: T | null | undefined): T | undefined {
-  return payload ? { ...payload, brightness: sharedBrightness() } : undefined;
+  return payload ? { ...payload, brightness: sceneLevel ?? sharedBrightness() } : undefined;
 }
 
 /** `PreviewRuntime::test_run`: the newest test's number, which a change to a running one keeps. */
@@ -97,7 +99,8 @@ function snapshot(): LightingRuntimeSnapshot {
   revision += 1;
   return {
     revision,
-    mode,
+    // Off has none to run at.
+    mode: { ...mode, level: mode.kind === "off" ? null : sceneLevel },
     brightness: sharedBrightness(),
     active: mode.kind !== "off",
     activeTargets: mode.kind === "off" ? [] : targets.filter((t) => t !== "hue" || hue.streaming),
@@ -325,7 +328,11 @@ export const lightingRuntimeHandlers = {
     const current = getWorld().lighting.mode;
     const kind = request.mode?.kind ?? current.kind;
     // A payload of the chosen kind chose the brightness too; the kind alone keeps the shared one.
-    shared = chosenBrightness(request.mode) ?? sharedBrightness();
+    // A scene chose neither: it plays at the user's, or at a level that is this run's alone.
+    shared = (request.scene ? undefined : chosenBrightness(request.mode)) ?? sharedBrightness();
+    const startedAgain = kind === current.kind && chosenBrightness(request.mode) === undefined;
+    if (request.scene) sceneLevel = request.scene.level;
+    else if (request.mode && !startedAgain) sceneLevel = null;
     const solid = atShared(request.mode?.solid ?? current.solid);
     const ambilight = atShared(withKeptDelay(request.mode?.ambilight, current.ambilight) ?? current.ambilight);
     const effect = atShared(request.mode?.effect ?? current.effect);
@@ -347,7 +354,14 @@ export const lightingRuntimeHandlers = {
       if (run.includes("hue") && !getWorld().hue.streaming) {
         outcome.hueStartCode = startHueStream().status.code;
       }
-      const payload = (targets: HueRuntimeTarget[]): LightingModeConfig => ({ kind, solid, ambilight, effect, targets });
+      const payload = (targets: HueRuntimeTarget[]): LightingModeConfig => ({
+        kind,
+        ...(sceneLevel === null ? {} : { level: sceneLevel }),
+        solid,
+        ambilight,
+        effect,
+        targets,
+      });
       let applied = applyLightingMode(payload(run));
       if (applied.status.code === "HUE_NOT_READY" && run.includes("usb") && run.length > 1) {
         if (outcome.hueStartCode === HUE_RUNTIME_STATUS.TRANSIENT_RETRY_SCHEDULED) stopHueIfStreaming();
@@ -385,12 +399,23 @@ export const lightingRuntimeHandlers = {
       }
       endTest();
       mutate((w) => {
-        w.lighting.mode = { ...w.lighting.mode, solid, ambilight, effect };
+        w.lighting.mode = { ...w.lighting.mode, solid, ambilight, effect, level: sceneLevel };
       });
     }
 
     if (choice && request.mode) {
-      writeShellStateKey("lightingMode", { kind, solid, ambilight, effect, targets: savedTargets() });
+      const yours = <T extends { brightness: number }>(payload: T | undefined) =>
+        payload && { ...payload, brightness: sharedBrightness() };
+      writeShellStateKey("lightingMode", {
+        kind,
+        solid: yours(solid),
+        ambilight: yours(ambilight),
+        effect: yours(effect),
+        targets: savedTargets(),
+        ...(sceneLevel === null || kind === "off"
+          ? {}
+          : { sceneLevel: { level: sceneLevel, kind, brightness: sharedBrightness() } }),
+      });
       // As Rust's persist_mode: a lit choice is also the one the power button brings back.
       if (kind !== "off") patchShellStateAsRust({ lastLitKind: kind });
     }
@@ -416,13 +441,19 @@ export const lightingRuntimeHandlers = {
     if (kind === null ? correction === null || mode.kind === "off" : mode.kind !== kind) {
       return { status: status("RETUNE_NOT_RUNNING", "Nothing of that kind is running") };
     }
-    shared = (args.tuning.solid ?? args.tuning.ambilight ?? args.tuning.effect)?.brightness ?? shared;
+    const nudged = (args.tuning.solid ?? args.tuning.ambilight ?? args.tuning.effect)?.brightness;
+    if (args.tuning.scene) {
+      shared = sharedBrightness();
+      sceneLevel = args.tuning.scene.level;
+    } else if (sceneLevel !== null) sceneLevel = nudged ?? sceneLevel;
+    else shared = nudged ?? shared;
     mutate((w) => {
       w.lighting.mode = {
         ...w.lighting.mode,
-        solid: args.tuning.solid ?? w.lighting.mode.solid,
-        ambilight: withKeptDelay(args.tuning.ambilight, w.lighting.mode.ambilight) ?? w.lighting.mode.ambilight,
-        effect: args.tuning.effect ?? w.lighting.mode.effect,
+        level: sceneLevel,
+        solid: atShared(args.tuning.solid) ?? w.lighting.mode.solid,
+        ambilight: atShared(withKeptDelay(args.tuning.ambilight, w.lighting.mode.ambilight)) ?? w.lighting.mode.ambilight,
+        effect: atShared(args.tuning.effect) ?? w.lighting.mode.effect,
         colorCorrection: correction ?? w.lighting.mode.colorCorrection,
       };
     });
@@ -544,4 +575,6 @@ export function __resetMockLightingRuntime(): void {
   lastOutcome = null;
   testRun = 0;
   runningTest = null;
+  shared = null;
+  sceneLevel = null;
 }

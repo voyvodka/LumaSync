@@ -130,6 +130,16 @@ export type UsbHeldOutReason = (typeof USB_HELD_OUT_REASON)[keyof typeof USB_HEL
 
 export type BootHueRetryState = (typeof BOOT_HUE_RETRY_STATE)[keyof typeof BOOT_HUE_RETRY_STATE];
 
+/**
+ * The payload beside it is a scene's: the brightness in it is nobody's choice, so the user's stays as
+ * it is. A level is this run's alone: a dim while it plays moves it and not the user's brightness, and
+ * the next mode or scene ends it. Rust handoff: `ScenePlay` in `tuning.rs`.
+ */
+export interface ScenePlay {
+  /** What the scene plays at, `[0, 1]`; `null` plays it at the user's brightness. */
+  level: number | null;
+}
+
 export interface ApplyOutputsRequest {
   /** Absent keeps the requested mode; `solid`, `ambilight` and `effect` absent keep the last ones. */
   mode?: LightingModeConfig | null;
@@ -137,6 +147,8 @@ export interface ApplyOutputsRequest {
    *  against that, so an output missing from the session is not taken for one turned off. */
   targets?: HueRuntimeTarget[] | null;
   origin: LightingOrigin;
+  /** `mode` is a scene. Absent, a payload of the mode's own kind chooses the user's brightness. */
+  scene?: ScenePlay | null;
 }
 
 /** What `lighting://runtime-changed` carries and `get_lighting_runtime` returns. */
@@ -145,7 +157,8 @@ export interface LightingRuntimeSnapshot {
   revision: number;
   /** The mode the backend runs — never the one asked for. */
   mode: LightingModeConfig;
-  /** The one brightness every mode runs at, Off included, where `mode` carries no payload to read it from. */
+  /** The user's one brightness, Off included, where `mode` carries no payload to read it from. What runs
+   *  is at it, except a scene with a level of its own (`mode.level`). */
   brightness: number;
   active: boolean;
   /** The outputs being driven, plus a Hue stream whose stop did not confirm. */
@@ -221,6 +234,8 @@ export interface LightingTuning {
   /** The one correction every light shares. Clamped, never refused, and not saved by a retune: save it
    * once the drag rests. Alone it reaches whatever mode runs; beside a payload, only that kind. */
   colorCorrection?: ColorCorrectionConfig | null;
+  /** The payload is a scene played over the same kind. */
+  scene?: ScenePlay | null;
 }
 
 export interface RetuneLightingResult {

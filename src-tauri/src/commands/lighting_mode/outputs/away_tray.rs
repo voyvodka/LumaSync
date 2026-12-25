@@ -307,6 +307,7 @@ pub(crate) fn tray_request(item: TrayLighting) -> ApplyOutputsRequest {
         }),
         targets: None,
         origin: LightingOrigin::Tray,
+        scene: None,
     }
 }
 

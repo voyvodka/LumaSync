@@ -63,6 +63,7 @@ fn user(mode: Option<LightingModeConfig>, targets: Option<&[OutputTarget]>) -> A
         mode,
         targets: targets.map(|targets| targets.iter().map(|t| t.as_str().to_string()).collect()),
         origin: LightingOrigin::User,
+        scene: None,
     }
 }
 

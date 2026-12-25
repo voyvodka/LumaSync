@@ -67,7 +67,7 @@ describe("LightsCompact scenes", () => {
       kind: "solid",
       solid: expect.objectContaining({ kelvin: 2700, brightness: 0.55 }),
       targets: ["hue"],
-    });
+    }, { level: null });
   });
 
   // A mode press is the kind alone: Rust keeps each mode's last settings. The scene above is a

@@ -129,8 +129,8 @@ pub enum BootHueRetryState {
 pub struct LightingRuntimeSnapshot {
     pub revision: u64,
     pub mode: LightingModeConfig,
-    /// The one brightness every mode runs at, Off included, where `mode`
-    /// carries no payload to read it from.
+    /// The user's one brightness, Off included, where `mode` carries no payload to read it from. What
+    /// runs is at it, except a scene with a level of its own (`mode.level`).
     pub brightness: f32,
     pub active: bool,
     pub active_targets: Vec<OutputTarget>,
@@ -192,7 +192,7 @@ impl LightingRuntimeSnapshot {
         }
         self.active_targets = normalize_targets(driven);
         self.active = mode.kind != LightingModeKind::Off;
-        if let Some(brightness) = mode.chosen_brightness() {
+        if let Some(brightness) = mode.chosen_brightness().filter(|_| mode.level.is_none()) {
             self.brightness = brightness;
         }
         self.mode = mode.clone();

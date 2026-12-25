@@ -345,6 +345,19 @@ sunrise's start. The saved one is read only while the session has no payload yet
 its absent delay means none, and a drag must not copy the saved state 20 times a second. `0` turns the
 delay off; the normaliser leaves an absent one absent.
 
+**A record that must match another field names what it was written beside.** Rust saves `lightingMode`
+over the fields it does not know, so an older build keeps a newer one's key while it changes the mode
+around it. `lightingMode.sceneLevel` (the level the running scene plays at) therefore carries the kind
+and the brightness it was saved with, and is ignored once either differs; without them, a level left by
+one version would dim a mode chosen in another. The payloads beside it hold the user's brightness, which
+is what an older build reads and plays.
+
+**Whether a scene has a level is read, not stored.** A ready-made scene that still equals the library's
+copy has none and plays at the user's brightness; any other plays at the brightness in its payload
+(`sceneLevel` in `sceneLibrary.ts`). So lists from before levels need no migration and an older build
+reads a newer list as it is. The price: a brightness changed in `SUGGESTED_SCENES` would read every
+stored copy as one the user changed.
+
 ## Gotchas
 
 - **A wire union is checked for *equality* with the emitted set, not containment.** `verify:shell-contracts` harvests the codes Rust puts on each status shape and fails in both directions — an emitted code missing from the union, and a union member no producer emits. Containment alone is what let a declared-but-unemitted member sit in a union indefinitely.

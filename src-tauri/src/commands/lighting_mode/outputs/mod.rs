@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use log::{info, warn};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Listener, Manager, Runtime, State};
 
 use super::config::{normalize_effect, WledLiveFrameAdvisory, DEFAULT_EFFECT, DEFAULT_SOLID};
@@ -29,7 +29,7 @@ use super::strip_set::strips_from;
 use super::transition::{
     apply_config_blocking, blank_usb_after_off, drives_strips_of, worker_start_failed,
 };
-use super::tuning::{accepting_for_running, StoredTuning};
+use super::tuning::{accepting_for_running, ScenePlay, StoredTuning};
 use super::{
     stop_lighting_blocking, AmbilightPayload, LightingModeCommandResult, LightingModeConfig,
     LightingModeKind, LightingRuntimeState,
@@ -42,7 +42,7 @@ use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::{HueRuntimeTriggerSource, StartHueStreamRequest};
 use crate::commands::hue_onboarding::ACTIVE_STREAMER_REASON;
 use crate::commands::local_outputs::{LocalOutputRegistry, UsbOutputPlan};
-use crate::commands::shell_state::{self, PersistedShellState};
+use crate::commands::shell_state::{self, PersistedShellState, SavedSceneLevel, SCENE_LEVEL_KEY};
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_discovery::{power_off_wled, WledPowerOffError};
 use crate::commands::wled_sink::WledSinkConfig;
@@ -153,6 +153,9 @@ pub struct ApplyOutputsRequest {
     #[serde(default)]
     pub targets: Option<Vec<String>>,
     pub origin: LightingOrigin,
+    /// `mode` is a scene: its brightness is the scene's, not one the user chose.
+    #[serde(default)]
+    pub scene: Option<ScenePlay>,
 }
 
 /// A request whose targets parsed.
@@ -160,6 +163,7 @@ struct Request {
     mode: Option<LightingModeConfig>,
     targets: Option<OutputTargets>,
     origin: LightingOrigin,
+    scene: Option<ScenePlay>,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -1112,7 +1116,10 @@ pub(crate) fn ambilight_payload_for(
     stored: &StoredTuning,
     persisted: Option<&PersistedShellState>,
 ) -> LightingModeConfig {
-    payload_for(LightingModeKind::Ambilight, targets, stored, persisted)
+    // A choice of Ambilight ends a scene's level, so its lights are borrowed at the user's brightness.
+    let mut stored = stored.clone();
+    stored.level = None;
+    payload_for(LightingModeKind::Ambilight, targets, &stored, persisted)
 }
 
 /// The mode a test pattern or a preview scene interrupted, as a choice of it
@@ -1196,11 +1203,11 @@ fn payload_for(
         }
         LightingModeKind::Off => {}
     }
-    let shared = stored
-        .brightness
+    let runs_at = stored
+        .run_brightness()
         .or_else(|| persisted.map(PersistedShellState::lighting_brightness));
-    if let Some(brightness) = shared {
-        // The default too: it runs, so it runs at the shared brightness.
+    if let Some(brightness) = runs_at {
+        // The default too: it runs, so it runs at that brightness.
         match kind {
             LightingModeKind::Solid => {
                 mode.solid.get_or_insert(DEFAULT_SOLID);
@@ -1211,6 +1218,9 @@ fn payload_for(
             _ => {}
         }
         mode.stamp_brightness(brightness);
+    }
+    if kind != LightingModeKind::Off {
+        mode.level = stored.level;
     }
     mode
 }
@@ -1251,7 +1261,7 @@ fn persist_mode<R: Runtime>(app: &AppHandle<R>, kind: &LightingModeKind, stored:
             .as_ref()
             .and_then(|e| serde_json::to_value(e).ok()),
     );
-    // Every payload on disk at the shared brightness, those this session never
+    // Every payload on disk at the user's brightness, never a scene's level, those this session never
     // touched too: a build that keeps one per mode then reads the same value
     // whichever mode it starts.
     if let Some(brightness) = stored.brightness {
@@ -1259,6 +1269,16 @@ fn persist_mode<R: Runtime>(app: &AppHandle<R>, kind: &LightingModeKind, stored:
             if let Some(Value::Object(payload)) = mode.get_mut(key) {
                 payload.insert("brightness".to_string(), Value::from(brightness));
             }
+        }
+    }
+    let level = stored.level.filter(|_| *kind != LightingModeKind::Off);
+    match level.zip(stored.brightness) {
+        Some((level, brightness)) => {
+            let saved = SavedSceneLevel::of(*kind, level, brightness);
+            mode.insert(SCENE_LEVEL_KEY.to_string(), json!(saved));
+        }
+        None => {
+            mode.remove(SCENE_LEVEL_KEY);
         }
     }
     // Stamped per dispatch and never part of the saved mode; `targets` is a
