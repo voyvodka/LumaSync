@@ -2,8 +2,8 @@
 
 use super::{OutputStep, WorkerLoop};
 use crate::commands::led_output::scale_brightness;
+use crate::commands::light_frames::twin_colour_linear;
 use crate::commands::lighting_mode::preview::{PreviewEmitContext, TwinFrameSink};
-use crate::commands::preview::feed::twin_colour_linear;
 
 /// The twin's feed and the buffers it reuses every twin frame rather than allocating per tick.
 pub(super) struct TwinOutput {

@@ -21,6 +21,7 @@ mod commands {
     pub mod led_calibration;
     pub mod led_output;
     pub mod led_sink;
+    pub mod light_frames;
     pub mod lighting_mode;
     pub mod local_outputs;
     pub mod local_reconnect;
