@@ -173,7 +173,7 @@ function Gaps({ config, objectId, box, from, scale, still, onMove, nameOf }: { c
       {gaps.map((gap) => {
         const label = gap.to === null ? t("roomMap:above.toWall") : t("roomMap:above.toPiece", { name: nameOf(gap.to) });
         return (
-          <span key={gap.side} className={styles.gap} data-gap={gap.side} style={{ ...chip(gap), width: GAP_CHIP.width, height: GAP_CHIP.height }}>
+          <span key={gap.side} className={styles.gap} data-gap={gap.side} data-still={still || undefined} data-reach={still ? undefined : "field"} style={{ ...chip(gap), width: GAP_CHIP.width, height: GAP_CHIP.height }}>
             {still ? (
               <span className={styles.gapStill}>{`${formatNumber(gap.metres, 2)} m`}</span>
             ) : (

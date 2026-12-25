@@ -37,11 +37,11 @@ vi.mock("@/features/persistence/shellStore", () => ({
   },
 }));
 
-const room = vi.hoisted(() => ({ props: null as RoomView3DProps | null, azimuth: Math.PI / 4, holdZone: vi.fn<RoomDropTarget["holdZone"]>(), holdPiece: vi.fn<RoomDropTarget["holdPiece"]>(), stay: vi.fn<RoomDropTarget["stay"]>(), holdPlan: vi.fn<RoomDropTarget["holdPlan"]>() }));
+const room = vi.hoisted(() => ({ props: null as RoomView3DProps | null, azimuth: Math.PI / 4, holdZone: vi.fn<RoomDropTarget["holdZone"]>(), holdPiece: vi.fn<RoomDropTarget["holdPiece"]>(), stay: vi.fn<RoomDropTarget["stay"]>(), holdPlan: vi.fn<RoomDropTarget["holdPlan"]>(), pieceAt: vi.fn<RoomDropTarget["pieceAt"]>(() => null) }));
 vi.mock("@/features/room-view/ui/RoomView3DHost", () => ({
   RoomView3DHost: (props: RoomView3DProps) => {
     room.props = props;
-    if (props.dropRef) props.dropRef.current = { azimuth: () => room.azimuth, holdZone: room.holdZone, holdPiece: room.holdPiece, stay: room.stay, holdPlan: room.holdPlan } as unknown as RoomDropTarget;
+    if (props.dropRef) props.dropRef.current = { azimuth: () => room.azimuth, holdZone: room.holdZone, holdPiece: room.holdPiece, stay: room.stay, holdPlan: room.holdPlan, pieceAt: room.pieceAt } as unknown as RoomDropTarget;
     return <div data-testid="room-view-3d" />;
   },
 }));
@@ -1019,6 +1019,26 @@ describe("RoomMapEditor from straight above", () => {
     expect(room.props!.config.footprint).toBeUndefined();
     await user.keyboard("{Control>}z{/Control}");
     expect(room.props!.config.footprint).toBeDefined();
+  });
+
+  // Every press beside a picked sofa was its handle's, and the lamp there could not be picked.
+  it("gives a press where a handle only reaches to what lies there, but for what the piece stands on", async () => {
+    const root = await from({ furniture: [SOFA, { id: "rug", type: "rug", x: 1, y: 1, width: 3, height: 3 }], hueChannels: [{ channelIndex: 0, x: 0, y: 0, z: 0 }] });
+    act(() => room.props!.onPick?.(SOFA_ID));
+    const canvas = screen.getByTestId("room-view-3d").appendChild(document.createElement("canvas"));
+    Object.defineProperty(document, "elementsFromPoint", { configurable: true, value: () => [canvas] });
+    const pressed = vi.fn<(event: Event) => void>();
+    canvas.addEventListener("pointerdown", pressed);
+    const handle = screen.getByTestId("frame-handle-e");
+    const press = () => fireEvent.pointerDown(handle, { button: 0, clientX: 12, clientY: 0, pointerId: 1 });
+    for (const [there, taken] of [[SOFA_ID, 0], ["furniture-rug", 0], ["hue-0", 1]] as const) {
+      room.pieceAt.mockReturnValue(there);
+      press();
+      expect(pressed).toHaveBeenCalledTimes(taken);
+    }
+    expect(document.activeElement).toBe(root);
+    room.pieceAt.mockReturnValue(null);
+    Reflect.deleteProperty(document, "elementsFromPoint");
   });
 
   it("opens the piece's own menu from its marks, not the window's, and none from the notch's", async () => {

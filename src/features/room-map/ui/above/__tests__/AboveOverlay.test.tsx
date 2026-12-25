@@ -1,6 +1,6 @@
 // What is drawn over the room from straight above, and what stands round the picked piece.
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { classifyFurniture } from "@/features/room-view/model/furnitureModel";
 import type { AboveFrame } from "@/features/room-view/ui/aboveView";
@@ -88,6 +88,104 @@ const drag = (el: Element, dx: number, dy: number, up = true) => {
 
 beforeEach(() => {
   for (const spy of [onHold, onFurnitureChange, onTvChange, onMove]) spy.mockReset();
+});
+
+describe("a press beside the picked piece", () => {
+  const SEEN = ["pointerdown", "pointermove", "pointerup", "pointerleave"] as const;
+  /** The sofa picked, with `there` lying under the pointer, and what the room under it all is told. */
+  function over(there: { id: string; takes: boolean } | null) {
+    const onPassed = vi.fn<() => void>();
+    draw({}, { selected: "furniture-sofa", under: () => there, onPassed });
+    const canvas = document.body.appendChild(document.createElement("canvas"));
+    Object.defineProperty(document, "elementsFromPoint", { configurable: true, value: () => [canvas, document.body] });
+    const told: string[] = [];
+    for (const type of SEEN) canvas.addEventListener(type, (event) => told.push(`${type} ${event.clientX},${event.clientY}${event.shiftKey ? " shift" : ""}`));
+    // A 10 px mark at 100, 100, in a target three times that.
+    const at = (testId: string) => {
+      const el = screen.getByTestId(testId);
+      const mark = el.closest<HTMLElement>("[data-reach]")!;
+      mark.getBoundingClientRect = () => new DOMRect(95, 95, 10, 10);
+      return el;
+    };
+    const press = (el: Element, x: number, y: number, more = {}) => fireEvent.pointerDown(el, { button: 0, clientX: x, clientY: y, pointerId: 1, ...more });
+    return { told, onPassed, at, press };
+  }
+  afterEach(() => {
+    Reflect.deleteProperty(document, "elementsFromPoint");
+    document.querySelector("body > canvas")?.remove();
+  });
+
+  it.each(["frame-handle-e", "frame-rotate", "gap-left"])("is the room's where %s only reaches and something lies there", (testId) => {
+    const { told, onPassed, at, press } = over({ id: "hue-0", takes: true });
+    const el = at(testId);
+    expect(press(el, 112, 100, { shiftKey: true })).toBe(false);
+    expect(told).toEqual(["pointerdown 112,100 shift"]);
+    expect(onPassed).toHaveBeenCalledTimes(1);
+    fireEvent.pointerMove(el, { clientX: 160, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(el, { clientX: 160, clientY: 100, pointerId: 1 });
+    expect(onHold).not.toHaveBeenCalled();
+    expect(onFurnitureChange).not.toHaveBeenCalled();
+    expect(onMove).not.toHaveBeenCalled();
+    expect(screen.getByTestId("gap-left")).not.toHaveFocus();
+  });
+
+  it("is the handle's on its own mark, whatever lies there, and where nothing it is meant for does", () => {
+    const { told, at } = over({ id: "hue-0", takes: true });
+    drag(at("frame-handle-e"), 50, 0);
+    expect(onFurnitureChange).toHaveBeenCalledTimes(1);
+    expect(told).toEqual([]);
+    cleanup();
+    const rug = over({ id: "furniture-rug", takes: false });
+    const el = rug.at("frame-handle-e");
+    rug.press(el, 112, 100);
+    fireEvent.pointerMove(el, { clientX: 162, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(el, { clientX: 162, clientY: 100, pointerId: 1 });
+    expect(onFurnitureChange).toHaveBeenCalledTimes(2);
+    expect(rug.told).toEqual([]);
+  });
+
+  it("goes on to the room as a click when a handle it was on never moved", () => {
+    const click = (x: number, more = {}) => {
+      const el = screen.getByTestId("frame-handle-e");
+      fireEvent.pointerDown(el, { button: 0, clientX: x, clientY: 100, pointerId: 1, ...more });
+      fireEvent.pointerUp(el, { clientX: x, clientY: 100, pointerId: 1, ...more });
+    };
+    const lamp = over({ id: "hue-0", takes: true });
+    lamp.at("frame-handle-e");
+    click(100, { shiftKey: true });
+    expect(lamp.told).toEqual(["pointerdown 100,100 shift", "pointerup 100,100 shift"]);
+    cleanup();
+    // Beside the mark on the bare floor it is a click there; on the mark it is nothing.
+    const floor = over(null);
+    floor.at("frame-handle-e");
+    click(100);
+    expect(floor.told).toEqual([]);
+    click(112);
+    expect(floor.told).toEqual(["pointerdown 112,100", "pointerup 112,100"]);
+    expect(onHold).not.toHaveBeenCalled();
+    // Pulled away and back it was a drag.
+    const el = screen.getByTestId("frame-handle-e");
+    floor.told.length = 0;
+    floor.press(el, 112, 100);
+    fireEvent.pointerMove(el, { clientX: 150, clientY: 100, pointerId: 1 });
+    fireEvent.pointerMove(el, { clientX: 112, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(el, { clientX: 112, clientY: 100, pointerId: 1 });
+    expect(floor.told).toEqual([]);
+  });
+
+  it("says what a press there is on before it is made", () => {
+    const { told, at } = over({ id: "hue-0", takes: true });
+    const el = at("frame-handle-e");
+    fireEvent.pointerMove(el, { clientX: 112, clientY: 100 });
+    expect(told).toEqual(["pointermove 112,100"]);
+    expect(el).toHaveAttribute("data-yields");
+    fireEvent.pointerMove(el, { clientX: 100, clientY: 100 });
+    expect(el).not.toHaveAttribute("data-yields");
+    expect(told).toEqual(["pointermove 112,100", "pointerleave 100,100"]);
+    fireEvent.pointerMove(el, { clientX: 112, clientY: 100 });
+    fireEvent.pointerOut(el, { clientX: 130, clientY: 100 });
+    expect(el).not.toHaveAttribute("data-yields");
+  });
 });
 
 describe("AboveOverlay", () => {

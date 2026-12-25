@@ -200,6 +200,7 @@ export function SelectionFrame({
                   aria-hidden="true"
                   className={styles.knob}
                   title={t("roomMap:frame.rotate")}
+                  data-reach="handle"
                   data-testid="frame-rotate"
                   onPointerDown={(event) => begin(event, "rotate")}
                   onPointerMove={move}
@@ -218,6 +219,7 @@ export function SelectionFrame({
                 key={handle}
                 className={cx(styles.handle, styles[handle])}
                 style={{ cursor: handleCursor(handle, rotation) }}
+                data-reach="handle"
                 data-testid={`frame-handle-${handle}`}
                 onPointerDown={(event) => begin(event, "resize", handle)}
                 onPointerMove={move}

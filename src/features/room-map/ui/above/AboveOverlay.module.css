@@ -10,6 +10,9 @@
     animation: overlay-in var(--lm-dur-base) var(--lm-ease-out);
   }
   .overlay[data-panning] * { pointer-events: none; }
+  /* Over a handle's reach where a press is on what lies there. */
+  .overlay [data-yields],
+  .overlay [data-yields] * { cursor: grab !important; }
   @keyframes overlay-in { from { opacity: 0; } }
   .plan {
     position: absolute;

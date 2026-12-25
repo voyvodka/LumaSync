@@ -721,6 +721,10 @@ nothing.
   the notch's marks lie beside the canvas, not in it, so `AboveOverlay` hands it the wheel, opens the piece's own menu, lets
   a drag through while Space is held, and counts as the room for a library card let go. None of them is a button:
   one keeps the focus after a press, and R and the arrows were dead until the room was clicked.
+  A handle and a distance are taken from further than they are drawn, so off the drawn mark a press is what lies there
+  (`passPress`): a lamp, a strip or a piece beside the picked one or on it, but not what that stands on, nor a rug, which lie
+  under all its handles (`pressIsFor`). A press on a handle that never moved goes on to the room as a click, with Shift too; on the
+  drawn mark only where something else lies under it, since the floor's would let go of the piece.
 - *The grid is the room's own switch.* A carried side lands on a line within the reach a guide has, the lines
   counted from the room's middle, as they are drawn.
 - *A zone is drawn over the furniture there*, without its two heights, which fell on one spot: its base is on the stick.

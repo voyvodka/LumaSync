@@ -1,4 +1,4 @@
-import { type ComponentProps, type CSSProperties, memo, type ReactNode, useRef } from "react";
+import { type ComponentProps, type CSSProperties, memo, type ReactNode, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { toneCss } from "@/features/room-view/model/furnitureModel";
@@ -15,6 +15,7 @@ import { polePoints } from "../../model/stripWrap";
 import { type AboveFeed, useAboveFrame } from "../../state/useAboveFrame";
 import { AboveGrid, AboveHouse, Outlined, WallBar } from "./AboveHouse";
 import styles from "./AboveOverlay.module.css";
+import { type Passing, passPress, toRoom } from "./passPress";
 
 /** The words are set in one face and size: near enough to keep them off one another. */
 const CHAR_PX = 6.3;
@@ -49,7 +50,7 @@ export interface AboveMarksProps {
 
 const NO_SQUARES: AboveFrame["squares"] = [];
 
-export interface AboveOverlayProps extends AboveMarksProps {
+export interface AboveOverlayProps extends AboveMarksProps, Passing {
   feed: AboveFeed;
   /** A right-click on one of the marks that take the pointer. */
   onMenu: (clientX: number, clientY: number) => void;
@@ -64,15 +65,20 @@ function passWheel(layer: HTMLDivElement) {
     event.preventDefault();
     // One in the hand is measured at the zoom it was taken at.
     if (event.buttons) return;
-    const under = document.elementsFromPoint(event.clientX, event.clientY).find((element) => element instanceof HTMLCanvasElement);
-    under?.dispatchEvent(new WheelEvent("wheel", event));
+    toRoom(event, () => new WheelEvent("wheel", event));
   };
   layer.addEventListener("wheel", turned, { passive: false });
   return () => layer.removeEventListener("wheel", turned);
 }
 
 /** What the room from straight above does not show by itself, drawn over it as the view says where it lies. */
-export function AboveOverlay({ feed, onMenu, panning, ...rest }: AboveOverlayProps) {
+export function AboveOverlay({ feed, onMenu, panning, under, onPassed, ...rest }: AboveOverlayProps) {
+  const passing = useRef<Passing>({});
+  passing.current = { under, onPassed };
+  const pass = useCallback((layer: HTMLDivElement) => {
+    const stop = [passWheel(layer), passPress(layer, () => passing.current)];
+    return () => stop.forEach((each) => each());
+  }, []);
   const frame = useAboveFrame(feed);
   // Held, R turns the map at once and the room a few times a second: drawn by the map, the numbers ran ahead of their
   // lamps. So the marks are those of the map the room was last drawn from.
@@ -83,7 +89,7 @@ export function AboveOverlay({ feed, onMenu, panning, ...rest }: AboveOverlayPro
     event.preventDefault();
     onMenu(event.clientX, event.clientY);
   };
-  return frame && <AboveLayer frame={frame} layer={{ ref: passWheel, onContextMenu: menu, "data-panning": panning || undefined }} {...marks} />;
+  return frame && <AboveLayer frame={frame} layer={{ ref: pass, onContextMenu: menu, "data-panning": panning || undefined }} {...marks} />;
 }
 
 export function AboveLayer({ frame, layer, ...rest }: AboveMarksProps & { frame: AboveFrame; layer?: Pick<ComponentProps<"div">, "ref" | "onContextMenu"> & { "data-panning"?: boolean } }) {

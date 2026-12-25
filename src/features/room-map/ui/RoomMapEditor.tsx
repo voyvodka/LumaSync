@@ -87,6 +87,7 @@ import { keepStripInside, roomBoxOf } from "../model/pieceGeometry";
 import { removeStripCorner } from "../model/stripCorners";
 import { refitRetapedStrip } from "../model/stripFit";
 import { deskEdited, furnitureEdited } from "../model/deskEdit";
+import { pressIsFor } from "../model/pressUnder";
 import { lastPoint, raisePointBy, stepPoint } from "../model/stripPath";
 import { woundAt } from "../model/stripWrap";
 import { gridStepMetres } from "../model/gridStep";
@@ -617,6 +618,13 @@ export function RoomMapEditor({
     [handleAddHueZone, widthMeters, depthMeters, heightMeters],
   );
   const roomDropRef = useRef<RoomDropTarget | null>(null);
+  const underHandle = useCallback(
+    (clientX: number, clientY: number) => {
+      const id = roomDropRef.current?.pieceAt(clientX, clientY);
+      return id && selectedId !== null && id !== selectedId ? { id, takes: pressIsFor(scopedConfig, selectedId, id) } : null;
+    },
+    [selectedId, scopedConfig],
+  );
   // In 3D an arrow means what it means on screen, which turns with the camera.
   const asSeen = useCallback((arrow: Arrow) => (roomDropRef.current ? arrowOnPlan(arrow, roomDropRef.current.azimuth()) : arrow), []);
   /** Moves the picked point as an arrow says, or up (1) and down (-1). */
@@ -1175,6 +1183,8 @@ export function RoomMapEditor({
             feed={aboveFeed}
             panning={spaceHeld}
             onMenu={(x, y) => selectedId !== null && handleRoomMenu(selectedId, x, y)}
+            under={underHandle}
+            onPassed={focusEditor}
             {...marksOver}
           >
             {(scale, held, shaping) => (

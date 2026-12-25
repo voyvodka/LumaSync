@@ -159,6 +159,8 @@ export interface RoomDropTarget extends CardTarget {
   /** The next room, of another size, is drawn from above with all of it where it stands on screen now: `by` is how
    *  far everything in it moved on the plan. */
   stay(by: PlanPoint): void;
+  /** What a press at a client point would be on, if anything. */
+  pieceAt(clientX: number, clientY: number): string | null;
   /** How far round the room the camera stands (radians from the plan's foot), for keys meant as seen. */
   azimuth(): number;
 }
@@ -1962,6 +1964,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         const hit = rayAt(clientX, clientY).intersectPlane(ground, new Vector3());
         return hit ? { x: hit.x, z: hit.z } : null;
       },
+      pieceAt: (clientX, clientY) => pickAt(rayAt(clientX, clientY)),
       preview: previewDrop,
       settle: settleDrop,
       holdZone(zoneId, zone) {

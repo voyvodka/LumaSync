@@ -592,6 +592,20 @@ describe("RoomView3D from straight above — the hand", () => {
     expect(lit()).toBe(1);
   });
 
+  it("says what a press at a point would be on, as the marks have it and then as it stands", async () => {
+    const dropRef = { current: null as RoomDropTarget | null };
+    const onAim = vi.fn<NonNullable<RoomView3DProps["onAim"]>>(() => null);
+    await open({ above: true, dropRef, onAim, config: { ...room, furniture: [SOFA] } });
+    const under = (x: number, y: number) => {
+      const { clientX, clientY } = at(x, y);
+      return dropRef.current!.pieceAt(clientX, clientY);
+    };
+    expect(under(SOFA.x + SOFA.width / 2, SOFA.y + SOFA.height / 2)).toBe("furniture-sofa");
+    expect(under(0.3, 0.3)).toBeNull();
+    onAim.mockReturnValue({ id: "hue-0" });
+    expect(under(0.3, 0.3)).toBe("hue-0");
+  });
+
   it("says which map it is drawn from while a run of turns waits to be built", async () => {
     const turned = (rotation: number) => ({ ...room, furniture: [{ ...SOFA, rotation }] });
     const view = await open({ above: true });
