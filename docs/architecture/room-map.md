@@ -1772,6 +1772,12 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
     know what is on it, and dark tells at a glance which screen the lights follow; it reflects the room by the
     same lines of shader (`DARK_GLASS`). All of them are one draw, so its place on the glass is in the texture
     coordinates, in metres. A test lays the two bodies over each other part by part.
+  - **It is on the desk as a speaker is**: carried, stepped, raised, turned and slid along with it, where the followed one keeps
+    facing the room, and it stops no wing. A size changes about its middle, which `furnitureEdited` keeps; the unturned box
+    kept its left edge, and a turned panel went along the desk as it grew.
+  - **A table with one on it reads as a desk, its keyboard before that monitor** (`keys`, on the side it faces). `screenX` stays
+    the followed screen's alone, since its desk is found by it. The followed screen is read as before: a TV
+    standing low over the same table is no monitor for that.
   - **No box is made into one on its card**: in a room without a screen it stood there as a monitor the lights did not go by.
     One made something else gives up its shape and its stand (`remodelFurniture`, `retypeFurniture`).
 - **An upright screen is 9:16, for the followed one too.** Effects take every screen as 16:9 (`SCREEN_ASPECT` in

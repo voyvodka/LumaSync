@@ -354,6 +354,14 @@ describe("furnitureParts — a desk of a picked shape on picked legs", () => {
     for (const part of handles) expect(boxOf([part]).min.z).toBeLessThan(-0.25);
   });
 
+  it("lays the keyboard before a second monitor where the followed one is not on the desk, as it does before that", () => {
+    const plain = { ...piece("d", "table", 0, 0, 1.6, 0.7), variant: "desk" as const };
+    for (const look of [undefined, { shape: "straight" as const, legs: "wood" as const }]) {
+      const spans = (model: FurnitureModel) => furnitureParts(plain, model, accents).map((part) => boxOf([part])).map(({ min, max }) => [min.toArray(), max.toArray()]);
+      expect(spans({ kind: "desk", screenX: null, keys: { x: 0.2, turned: false }, ...(look && { look }) })).toEqual(spans({ kind: "desk", screenX: 0.2, ...(look && { look }) }));
+    }
+  });
+
   it("has its drawers at the room's side of the wall its front is at", () => {
     const { depthMeters } = DEFAULT_ROOM_MAP.dimensions;
     const item = desk({ x: -0.45, y: 1.5, height: 0.7, deskLegs: "drawers", rotation: 90 });

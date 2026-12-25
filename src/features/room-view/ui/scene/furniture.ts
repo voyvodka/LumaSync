@@ -70,7 +70,7 @@ export function furnitureParts(item: FurniturePlacement, model: FurnitureModel, 
       : model.kind === "monitor"
       ? (accents?.monitor(KIT, monitorHold(model), screenBend("monitor", model.aspect, w)) ?? [block(w, model.tall, 0.02, 0, model.mount - model.tall / 2, 0, PALETTE.bezel, 0.004)])
       : model.kind === "desk" && model.look
-        ? shapedDesk(w, d, model.screenX, model.look, f, top ?? DESK_TOP, accents)
+        ? shapedDesk(w, d, model.screenX ?? model.keys?.x ?? null, model.look, f, top ?? DESK_TOP, accents)
         : build(w, d, model, f, rand, top, Math.cos(((item.rotation ?? 0) * Math.PI) / 180) < -1e-6);
   tagFinishes(parts, f);
   // A stored height scales the model upright; the shelving kinds and a desk of a picked look take it as a
@@ -150,7 +150,7 @@ function build(w: number, d: number, model: Exclude<FurnitureModel, { kind: "com
     case "bench":
       return bench(w, d, f);
     case "desk":
-      return desk(w, d, model.screenX, turned, f);
+      return desk(w, d, model.screenX ?? model.keys?.x ?? null, model.keys?.turned ?? turned, f);
     case "coffeeTable":
       return coffeeTable(w, d, f);
     case "sideTable":

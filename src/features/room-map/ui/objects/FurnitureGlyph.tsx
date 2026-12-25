@@ -192,7 +192,8 @@ function bench(pen: Pen, w: number, d: number, c: FurnitureColours) {
   for (let i = 0; i < pads; i++) pen.rect({ key: `pad-${i}`, fill: c.fabric }, (w * i) / pads + 0.01, 0.015, w / pads - 0.02, d - 0.03, 0.025);
 }
 
-function desk(pen: Pen, w: number, depth: number, { screenX, look }: Extract<FurnitureModel, { kind: "desk" }>, c: FurnitureColours) {
+function desk(pen: Pen, w: number, depth: number, { screenX: followed, keys, look }: Extract<FurnitureModel, { kind: "desk" }>, c: FurnitureColours) {
+  const screenX = followed ?? keys?.x ?? null;
   const plan = deskPlan(w, depth, look?.shape);
   const curved = plan.shape === "curved";
   if (curved || plan.wing !== 0) pen.shape({ key: "top", fill: c.wood }, deskOutline(w, depth, plan).map(([x, y]) => [x + w / 2, y + depth / 2] as const));

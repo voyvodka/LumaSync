@@ -55,7 +55,7 @@ export type FurnitureModel =
   | { kind: "bench" }
   /** `screenX`: where the screen stands along the desk, in its frame; null on a desk's return. Without a `look`
    *  it is the straight one on a steel frame every room had. */
-  | { kind: "desk"; screenX: number | null; look?: DeskLook }
+  | { kind: "desk"; screenX: number | null; keys?: DeskKeys; look?: DeskLook }
   | { kind: "coffeeTable" }
   | { kind: "sideTable"; round: boolean }
   | { kind: "diningTable" }
@@ -78,6 +78,14 @@ export type FurnitureModel =
   | { kind: "speaker"; base: number; on: string | null }
   | MonitorModel
   | { kind: "box" };
+
+/** Where a second monitor stands along a desk the followed screen is not on, for the keyboard before it, and whether
+ *  it faces the desk's back, which is then the side its sitter is on. `screenX` stays the followed screen's: its desk
+ *  is found by that. */
+export interface DeskKeys {
+  x: number;
+  turned: boolean;
+}
 
 /** A monitor the lights do not follow, on what is under it. Heights are over that: `tall` its panel's own and
  *  `mount` where the panel's middle is drawn. `part` is the desk behind and under it, or that corner desk's run or
@@ -228,9 +236,23 @@ function computersBeneath(desk: FurniturePlacement, items: readonly FurniturePla
   });
 }
 
+/** The first second monitor on this table, on a corner desk's run and not its wing. */
+function keysOn(table: FurniturePlacement, items: readonly FurniturePlacement[]): DeskKeys | null {
+  const run = coveredRects(table)[0]!;
+  for (const item of items) {
+    if (resolveFurnitureVariant(item) !== FURNITURE_VARIANTS.MONITOR) continue;
+    const at = toLocal(table, centreOf(item).x, centreOf(item).y);
+    if (Math.abs(at.x - run.x) > run.hw || Math.abs(at.y - run.y) > run.hd) continue;
+    return { x: at.x, turned: Math.cos((((table.rotation ?? 0) - (item.rotation ?? 0)) * Math.PI) / 180) > 1e-6 };
+  }
+  return null;
+}
+
 function deskModel(item: FurniturePlacement, screenX: number | null, screen: ScreenSpot | null, config: RoomMapConfig): FurnitureModel {
   const style = resolveDeskStyle(item);
-  if (!style) return { kind: "desk", screenX };
+  const own = screenX === null ? keysOn(item, config.furniture) : null;
+  const keys = own && { keys: own };
+  if (!style) return { kind: "desk", screenX, ...keys };
   const { shape, runD, wing } = deskPlan(item.width, item.height, style.shape);
   const look: DeskLook = { ...style, shape };
   const edge = deskHangs(item, shape, config);
@@ -238,11 +260,11 @@ function deskModel(item: FurniturePlacement, screenX: number | null, screen: Scr
     const wingOnly = wing !== 0 && deskHangs(item, DESK_SHAPES.CURVED, config) !== null;
     Object.assign(look, { legs: DESK_LEGS.FRAME, loose: wingOnly ? "wing" : true });
   } else if (!legsFit(style.legs, item.width, runD)) Object.assign(look, { legs: DESK_LEGS.FRAME, cramped: style.legs });
-  if (edge === "front" && (look.legs === DESK_LEGS.WALL || screenX === null)) look.flipped = true;
+  if (edge === "front" && (look.legs === DESK_LEGS.WALL || (screenX === null && !own))) look.flipped = true;
   if (look.legs !== DESK_LEGS.WALL) {
     // The screen faces the room however the desk is turned, so that is the side its sitter is on.
     const turned = Math.cos(((item.rotation ?? 0) * Math.PI) / 180) < -1e-6;
-    if (look.shape === DESK_SHAPES.STRAIGHT && screenX !== null && turned) look.flipped = true;
+    if (look.shape === DESK_SHAPES.STRAIGHT && (own ? own.turned : screenX !== null && turned)) look.flipped = true;
     const beneath = look.legs === DESK_LEGS.LIFT || look.legs === DESK_LEGS.DRAWERS ? computersBeneath(item, config.furniture) : [];
     if (beneath.length > 0) look.beneath = look.flipped ? beneath.map((b) => ({ ...b, x: -b.x, y: -b.y })) : beneath;
   }
@@ -250,7 +272,7 @@ function deskModel(item: FurniturePlacement, screenX: number | null, screen: Scr
     const [run, wing] = coveredRects(item);
     if (wing && toLocal(item, screen.x, screen.y).y > run!.y + run!.hd + 0.3) look.screenOnWing = true;
   }
-  return { kind: "desk", screenX, look };
+  return { kind: "desk", screenX, ...keys, look };
 }
 
 /** Reads every piece's model: the user's pick when there is one, else its size and neighbours. */
@@ -291,7 +313,7 @@ export function classifyFurniture(config: RoomMapConfig): Map<string, FurnitureM
   for (const { item } of tables) {
     if (models.has(item.id)) continue;
     const screenX = screenOver(item, screen, monitor);
-    if (screenX !== null) {
+    if (screenX !== null || keysOn(item, items)) {
       models.set(item.id, deskModel(item, screenX, screen, config));
       desks.push(item);
     }
