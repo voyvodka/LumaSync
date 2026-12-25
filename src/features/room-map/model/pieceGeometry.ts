@@ -204,7 +204,7 @@ const STEP_M = 0.1;
 
 /**
  * The top-left for a new `w` × `h` piece nearest the room's middle where it covers nothing in
- * `around` and lies inside the outline (`inside` says whether a point is in the room); `null` when
+ * `around` and `fits` says it may stand, by the box it covers; `null` when
  * the room has no such place. A new plant used to land on the coffee table, over its lights.
  */
 export function freeSpotFor(
@@ -212,7 +212,7 @@ export function freeSpotFor(
   h: number,
   room: RoomBox,
   around: readonly Footprint[],
-  inside: (x: number, y: number) => boolean = () => true,
+  fits: (box: { x0: number; x1: number; y0: number; y1: number }) => boolean = () => true,
 ): { x: number; y: number } | null {
   const boxes = around.map((p) => {
     const { hx, hy } = coveredHalf({ w: p.width, h: p.height, r: p.rotation ?? 0 });
@@ -234,7 +234,7 @@ export function freeSpotFor(
       (b) => Math.abs(cx - b.cx) >= w / 2 + b.hx + GAP_M || Math.abs(cy - b.cy) >= h / 2 + b.hy + GAP_M,
     );
     if (!clear) continue;
-    if (![c.x, c.x + w].every((px) => [c.y, c.y + h].every((py) => inside(px, py)))) continue;
+    if (!fits({ x0: c.x, x1: c.x + w, y0: c.y, y1: c.y + h })) continue;
     return { x: Math.round(c.x * 100) / 100, y: Math.round(c.y * 100) / 100 };
   }
   return null;

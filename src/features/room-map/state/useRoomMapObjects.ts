@@ -9,12 +9,11 @@ import type {
   TvAnchorPlacement,
   UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
-import { resolveFurnitureType, resolveRoomFootprint, SCREEN_KINDS } from "@/shared/contracts/roomMap";
+import { resolveFurnitureType, SCREEN_KINDS } from "@/shared/contracts/roomMap";
 import type { Arrow } from "../model/cameraArrows";
+import { floorSpot } from "../model/floorSpot";
 import { modelSize, type NewPiece } from "../model/furnitureKinds";
 import { SCREEN_FOOTPRINT } from "../model/libraryDrop";
-import { freeSpotFor } from "../model/pieceGeometry";
-import { outsideOutline } from "../model/roomFootprint";
 import { furnitureObjectId, parseObjectId, pictureObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../model/objectId";
 import type { PlacedScreen } from "../model/placeAtWall";
 import { roomObjectAdapter } from "../model/roomObjectKinds";
@@ -79,7 +78,7 @@ export function useRoomMapObjects({
   selectedId,
   select,
 }: UseRoomMapObjectsArgs): UseRoomMapObjectsReturn {
-  const { widthMeters, depthMeters } = config.dimensions;
+  const { widthMeters } = config.dimensions;
   const [addedId, setAddedId] = useState<string | null>(null);
   useEffect(() => {
     if (addedId !== null) setAddedId(null);
@@ -118,17 +117,8 @@ export function useRoomMapObjects({
         ...config.furniture.filter((f) => (resolveFurnitureType(f.type) === "rug") === rug).flatMap(coveredPieces),
         ...(config.tvAnchor && !rug ? [config.tvAnchor] : []),
       ];
-      const outline = resolveRoomFootprint(config);
       // A drop names its own place; overlap is the user's to judge, as a carry's is.
-      const spot = at ?? freeSpotFor(size.width, size.depth, { width: widthMeters, depth: depthMeters }, around, (px, py) => !outsideOutline(px, py, outline));
-      let x = spot?.x ?? widthMeters / 2 - size.width / 2;
-      let y = spot?.y ?? depthMeters / 2 - size.depth / 2;
-      // A full room: the middle, stepped 30 cm down-right past every piece already sitting there, so
-      // a second one added does not land exactly on the first and hide it.
-      for (let tries = 0; !spot && tries < 8 && config.furniture.some((f) => Math.abs(f.x - x) < 0.05 && Math.abs(f.y - y) < 0.05); tries++) {
-        x = Math.min(x + 0.3, Math.max(0, widthMeters - size.width));
-        y = Math.min(y + 0.3, Math.max(0, depthMeters - size.depth));
-      }
+      const { x, y } = at ?? floorSpot(config, size.width, size.depth, around);
       const newItem: FurniturePlacement = {
         id,
         type,
@@ -142,7 +132,7 @@ export function useRoomMapObjects({
       if (!at) setAddedId(furnitureObjectId(id));
       select(furnitureObjectId(id));
     },
-    [widthMeters, depthMeters, config, apply, select],
+    [config, apply, select],
   );
 
   const handleAddPieces = useCallback(

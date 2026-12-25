@@ -18,14 +18,13 @@ import {
 import { isWallStructure, resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 
 import { tvEdited } from "./backlight";
+import { floorSpot } from "./floorSpot";
 import { modelSize, type NewPiece } from "./furnitureKinds";
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
-import { boxInside } from "./insideWalls";
+import { boxInside, shiftInside } from "./insideWalls";
 import { SCREEN_FOOTPRINT } from "./libraryDrop";
 import { lightHeightMetres } from "./lightSeat";
 import { furnitureTile } from "./paletteTiles";
-import { freeSpotFor } from "./pieceGeometry";
-import { outsideOutline } from "./roomFootprint";
 import { boxAround, type Box } from "./roomGroups";
 import { anchorWallItem, type WallAnchor, wallFacing } from "./roomStructures";
 
@@ -177,14 +176,24 @@ const screenAt = (kind: ScreenKind, x: number, y: number): TvAnchorPlacement => 
   return { x: mm(x - width / 2), y: mm(y - depth / 2), width, height: depth, screenKind: kind };
 };
 
+/** Moved off a wall it would go through. */
+function inRoom(config: RoomMapConfig, screen: TvAnchorPlacement): TvAnchorPlacement {
+  const by = shiftInside(boxAround(screen), resolveRoomFootprint(config));
+  return by ? { ...screen, x: mm(screen.x + by.x), y: mm(screen.y + by.y) } : screen;
+}
+
 /** Where a pressed screen goes: a monitor on a desk, and on one of its own in a room with none; a TV on its unit,
  *  or null to be hung on the wall. */
 export function placeScreen(config: RoomMapConfig, kind: ScreenKind): PlacedScreen | null {
   if (kind === SCREEN_KINDS.TV) {
-    const unit = config.furniture.filter((f) => resolveFurnitureType(f.type) === "storage" && f.variant === "tvUnit").sort((a, b) => boxAround(a).y0 - boxAround(b).y0)[0];
-    if (!unit) return null;
-    const { x0, x1, y0, y1 } = boxAround(unit);
-    return { screen: screenAt(kind, (x0 + x1) / 2, y0 <= AT_TV_WALL ? Math.min(y0 + TV_FROM_WALL, (y0 + y1) / 2) : (y0 + y1) / 2) };
+    const units = config.furniture.filter((f) => resolveFurnitureType(f.type) === "storage" && f.variant === "tvUnit").map(boxAround);
+    for (const { x0, x1, y0, y1 } of units.sort((a, b) => a.y0 - b.y0)) {
+      const screen = inRoom(config, screenAt(kind, (x0 + x1) / 2, y0 <= AT_TV_WALL ? Math.min(y0 + TV_FROM_WALL, (y0 + y1) / 2) : (y0 + y1) / 2));
+      const [x, y] = [screen.x + screen.width / 2, screen.y + screen.height / 2];
+      // It faces the room from the TV wall however its unit is turned, so one along a side wall is too shallow for it.
+      if (x >= x0 && x <= x1 && y >= y0 && y <= y1) return { screen };
+    }
+    return null;
   }
   const there = deskFor(config);
   const desk = there ? undefined : (placeDesk(config, true) ?? deskOnFloor(config));
@@ -192,17 +201,14 @@ export function placeScreen(config: RoomMapConfig, kind: ScreenKind): PlacedScre
   const { x0, x1, y0, y1 } = boxAround(coveredPieces(there ?? { ...desk!, id: "" })[0]!);
   const square = ((there ?? desk!).rotation ?? 0) % 180 === 0;
   const y = square ? Math.min(y0 + MONITOR_SETBACK, (y0 + y1) / 2) : (y0 + y1) / 2;
-  return { screen: screenAt(kind, (x0 + x1) / 2, y), ...(desk && { desk }) };
+  return { screen: inRoom(config, screenAt(kind, (x0 + x1) / 2, y)), ...(desk && { desk }) };
 }
 
-/** In the free floor nearest the room's middle, and in the middle of a full room. */
+/** With the TV wall full, on the floor. */
 function deskOnFloor(config: RoomMapConfig): NewPiece {
   const { width, depth } = modelSize("table", "desk");
-  const { widthMeters, depthMeters } = config.dimensions;
-  const outline = resolveRoomFootprint(config);
   const others = config.furniture.filter((f) => resolveFurnitureType(f.type) !== "rug").flatMap(coveredPieces);
-  const spot = freeSpotFor(width, depth, { width: widthMeters, depth: depthMeters }, others, (x, y) => !outsideOutline(x, y, outline));
-  return { type: "table", variant: "desk", ...(spot ?? { x: (widthMeters - width) / 2, y: (depthMeters - depth) / 2 }), width, height: depth };
+  return { type: "table", variant: "desk", ...floorSpot(config, width, depth, others), width, height: depth };
 }
 
 /** The screen there is as the other kind, where it stands. Its size follows only while it is still the one its

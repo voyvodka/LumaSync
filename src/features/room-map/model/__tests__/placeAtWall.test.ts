@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { autoScreenKind, classifyFurniture } from "@/features/room-view/model/furnitureModel";
 import { screenHold } from "@/features/room-view/model/screenHold";
-import { DEFAULT_ROOM_MAP, type FurniturePlacement, type RoomMapConfig, type RoomStructure, type TvAnchorPlacement } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, type FurniturePlacement, resolveRoomFootprint, type RoomMapConfig, type RoomStructure, type TvAnchorPlacement } from "@/shared/contracts/roomMap";
 
 import type { NewPiece } from "../furnitureKinds";
 import { boxInside } from "../insideWalls";
@@ -168,6 +168,50 @@ describe("placeScreen", () => {
     const { placed, after } = show(room({ furniture: [unit] }), "tv");
     expect([placed.screen.x, placed.screen.y, placed.screen.width]).toEqual([0.8, 0.05, 1]);
     expect(screenHold(after)).toMatchObject({ kind: "tv", unit: null, support: 0.46 });
+  });
+});
+
+describe("placeScreen by the walls", () => {
+  const unit = (over: Partial<FurniturePlacement>): FurniturePlacement => ({ id: "u", type: "storage", variant: "tvUnit", x: 0, y: 0, width: 1.8, height: 0.42, ...over });
+  const inRoom = (config: RoomMapConfig, tv: TvAnchorPlacement) => boxInside({ x0: tv.x, x1: tv.x + tv.width, y0: tv.y, y1: tv.y + tv.height }, resolveRoomFootprint(config));
+
+  // A third of it stood through the wall. It faces the room from the TV wall, so it cannot turn as the unit does.
+  it.each([
+    ["left", { x: -0.69, y: 1.8, rotation: 90 }],
+    ["right", { x: 3.89, y: 1.8, rotation: 270 }],
+  ])("hangs a TV whose unit stands against the %s wall, too shallow there to hold it", (_, over) => {
+    expect(placeScreen(room({ furniture: [unit(over)] }), "tv")).toBeNull();
+  });
+
+  it("takes the next unit where the first cannot hold it", () => {
+    const config = room({ furniture: [unit({ x: -0.69, y: 0.7, rotation: 90 }), unit({ id: "back", x: 2, y: 3.5 })] });
+    expect(placeScreen(config, "tv")!.screen).toMatchObject({ x: 2.4, y: 3.66 });
+  });
+
+  it("moves a TV in from the wall over a unit narrower than itself", () => {
+    const config = room({ furniture: [unit({ width: 0.7 })] });
+    expect(placeScreen(config, "tv")!.screen).toMatchObject({ x: 0, y: 0.05 });
+    const footprint = buildFootprint({ kind: "L", corner: "topRight", width: 2, depth: 2 }, config.dimensions)!;
+    const ell = room({ footprint, furniture: [unit({ x: 2.3, width: 0.7 })] });
+    const { screen } = placeScreen(ell, "tv")!;
+    expect([screen.x, inRoom(ell, screen)]).toEqual([2, true]);
+  });
+
+  it("moves a monitor in from the wall over a narrow desk", () => {
+    const config = room({ furniture: [{ id: "d", type: "table", variant: "desk", x: -0.5, y: 1.5, width: 1.4, height: 0.4, rotation: 90 }] });
+    const { screen } = placeScreen(config, "monitor")!;
+    expect(screen.x).toBe(0);
+    expect(screenHold({ ...config, tvAnchor: screen })!.desk?.id).toBe("d");
+  });
+
+  // The middle of the box round the room is in the cut, and the desk stood through both inner walls.
+  it("keeps the desk it brings to a full L within the walls, over what stands there", () => {
+    const dimensions = { widthMeters: 3.2, depthMeters: 3, heightMeters: 2.5 };
+    const footprint = buildFootprint({ kind: "L", corner: "topLeft", width: 2, depth: 1.8 }, dimensions)!;
+    const config = room({ dimensions, footprint, furniture: [{ id: "bed", type: "bed", x: 0, y: 1.8, width: 2, height: 1.2 }, { id: "w", type: "storage", variant: "wardrobe", x: 2, y: 0, width: 1.2, height: 0.6 }] });
+    const { desk, screen } = placeScreen(config, "monitor")!;
+    expect(boxInside(boxAround(desk!), footprint)).toBe(true);
+    expect(inRoom(config, screen)).toBe(true);
   });
 });
 
