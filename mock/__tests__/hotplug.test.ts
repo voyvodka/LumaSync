@@ -174,7 +174,7 @@ describe("displays", () => {
 
   afterEach(() => vi.useRealTimers());
 
-  it("follow the chosen one, wait for it, stand the main one in and come back to it", async () => {
+  it("follow the chosen one, wait for it, say that it is missing and come back to it", async () => {
     const chosen = await dispatch<ChooseCaptureDisplayResult>(DISPLAY_COMMANDS.CHOOSE_CAPTURE_DISPLAY, { displayId: "display-2" });
     expect(chosen.status.code).toBe("CAPTURE_DISPLAY_SAVED");
     expect(chosen.snapshot.capture).toMatchObject({ state: "chosen", displayId: "display-2" });
@@ -186,7 +186,7 @@ describe("displays", () => {
     const seen = { name: "DELL U2723QE", width: 2560, height: 1440 };
     expect(last()?.capture).toEqual({ state: "waiting", displayId: null, ...seen });
     vi.advanceTimersByTime(10_000);
-    expect(last()?.capture).toEqual({ state: "missing", displayId: "display-1", ...seen });
+    expect(last()?.capture).toEqual({ state: "missing", displayId: null, ...seen });
     plugDisplay(second);
 
     expect(last()?.capture).toMatchObject({ state: "chosen", displayId: "display-2" });

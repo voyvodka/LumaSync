@@ -12,12 +12,14 @@ import type { MissingDisplay } from "./buildShellNotices";
 export function missingDisplayOf({ displays, capture }: DisplaySnapshot, t: TFunction): MissingDisplay | null {
   if (capture.state === CAPTURE_DISPLAY_STATE.MAIN || capture.state === CAPTURE_DISPLAY_STATE.CHOSEN) return null;
   const standIn = displays.find((display) => display.id === capture.displayId);
-  const only = displays.length === 1 ? displays[0] : null;
+  const mainDisplay = displays.find((display) => display.isPrimary) ?? displays[0];
+  const main = mainDisplay ? { id: mainDisplay.id, name: displayName(mainDisplay, displays, t) } : null;
   return {
     state: capture.state,
     name: capture.name?.trim() || null,
     standIn: standIn ? displayName(standIn, displays, t) : null,
-    only: only ? { id: only.id, name: displayName(only, displays, t) } : null,
+    only: displays.length === 1 ? main : null,
+    main,
   };
 }
 

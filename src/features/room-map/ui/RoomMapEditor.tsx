@@ -37,6 +37,7 @@ import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { decorLightNames, driveDecorWithHue, listDecorLights, setDecorLightHeight, updateDecorLight } from "../model/decorLight";
 import { deriveHueAreaState } from "../model/hueAreaState";
 import { planMetresToHue, setHueChannelWorldZ } from "../model/hueChannelPosition";
+import { movedLights } from "../model/movedLights";
 import {
   decorLightObjectId,
   furnitureObjectId,
@@ -48,6 +49,7 @@ import {
   windowObjectId,
 } from "../model/objectId";
 import { outsidePieces } from "../model/outsidePieces";
+import { newlyOverlapping } from "../model/overlappingPieces";
 import type { RoomAwareStatus } from "../model/roomAware";
 import { applyRoomTemplate } from "../model/roomTemplate";
 import { type Arrow, arrowOnPlan } from "../model/cameraArrows";
@@ -83,9 +85,10 @@ import {
 } from "../model/roomFootprint";
 import { backlightOf, liesBehind, tvEdited } from "../model/backlight";
 import { planBacklight } from "../model/planBacklight";
-import { keepEditedInside, keepStripInside, roomBoxOf, snapToStep } from "../model/pieceGeometry";
+import { keepStripInside, roomBoxOf, snapToStep } from "../model/pieceGeometry";
 import { removeStripCorner } from "../model/stripCorners";
 import { refitRetapedStrip } from "../model/stripFit";
+import { deskEdited, furnitureEdited } from "../model/deskEdit";
 import { lastPoint, stepPoint, stripStartHeight } from "../model/stripPath";
 import { wallOpenings } from "../model/roomStructures";
 import { gridStepMetres } from "../model/gridStep";
@@ -96,7 +99,7 @@ import { useCameraCommand } from "../state/useCameraCommand";
 import { useHueIdentify } from "../state/useHueIdentify";
 import { useGroupSelection } from "../state/useGroupSelection";
 import type { HueZoneRefusal } from "../model/hueZoneRules";
-import type { RoomMapPatch } from "../state/roomMapReducer";
+import { roomBeforeSizes, type RoomMapPatch } from "../state/roomMapReducer";
 import { useRoomMapHueZones } from "../state/useRoomMapHueZones";
 import type { ApplyOptions } from "../state/useRoomMapState";
 import { useRoomMapImageLayers } from "../state/useRoomMapImageLayers";
@@ -569,13 +572,14 @@ export function RoomMapEditor({
   // From the piece as the gesture found it: held to the walls on the way, a drag across a size came back elsewhere.
   const editFurniture = useCallback(
     (id: string, patch: Partial<FurniturePlacement>, options?: ApplyOptions) =>
-      apply(
-        (_cfg, base) => ({ furniture: base.furniture.map((f) => (f.id === id ? keepEditedInside(f, { ...f, ...patch }, roomBoxOf(base)) : f)) }),
-        options,
-      ),
+      apply((_cfg, base) => furnitureEdited(base, id, patch), options),
     [apply],
   );
-  const handleFurnitureChange = useCallback((updated: FurniturePlacement) => editFurniture(updated.id, updated), [editFurniture]);
+  // Its place alone: a gesture on the plan changes nothing else.
+  const handleFurnitureChange = useCallback(
+    ({ id, x, y, width, height, rotation }: FurniturePlacement) => editFurniture(id, { x, y, width, height, rotation }),
+    [editFurniture],
+  );
   const handleUsbStripSelect = useCallback(
     (id: string) => {
       setPickedPoint(null);
@@ -755,6 +759,7 @@ export function RoomMapEditor({
     [apply, zoom, setPanOffset],
   );
 
+  const sizeTyped = useRef(false);
   // On the saved room, as the dock that calls these shows it: a preview's furniture is no one's yet.
   const handleDimensionsChange = useCallback(
     (d: RoomDimensions, held?: boolean) => {
@@ -763,8 +768,9 @@ export function RoomMapEditor({
       const half = (pxPerMeter * zoom) / 2;
       setPanOffset({ x: panOffset.x + (savedWidth - d.widthMeters) * half, y: panOffset.y + (savedDepth - d.depthMeters) * half });
 
-      // From the room as the gesture found it: each step cut or moved what the last one had.
-      apply((_cfg, base) => ({ footprint: base.footprint, ...resizeRoom(base, d, pxPerMeter) }), { gesture: "room-size", continued: held, keepsLaidOut: true });
+      // A height moves nothing, so it has nothing to say.
+      sizeTyped.current = d.widthMeters !== savedWidth || d.depthMeters !== savedDepth;
+      apply((_cfg, base) => ({ footprint: base.footprint, ...resizeRoom(base, d, pxPerMeter) }), { gesture: "room-size", continued: held, keepsLaidOut: true, fromFirstSize: true });
     },
     [apply, docConfig, panOffset, zoom, setPanOffset],
   );
@@ -798,7 +804,7 @@ export function RoomMapEditor({
   );
   const minimumSize = useMemo(() => footprintMinimumSize(docConfig.footprint, docConfig.dimensions), [docConfig.footprint, docConfig.dimensions]);
   // A shape cut under pieces leaves them where they stand, past the new walls: said, or a sofa in the
-  // dark outside went unseen.
+  // dark outside went unseen. So is what a smaller size had no room for, and a light the bridge now has elsewhere.
   const shapeEdited = useRef(false);
   const applyShape = useCallback(
     (patch: RoomMapPatch, options?: ApplyOptions) => {
@@ -811,14 +817,20 @@ export function RoomMapEditor({
   // biome-ignore lint/correctness/useExhaustiveDependencies: the changed room is the trigger.
   useLayoutEffect(() => {
     const edited = shapeEdited.current && shownFootprint.current !== docConfig.footprint;
+    const before = sizeTyped.current ? roomBeforeSizes(docConfig) : undefined;
     shapeEdited.current = false;
+    sizeTyped.current = false;
     shownFootprint.current = docConfig.footprint;
-    const [first, ...others] = edited ? outsidePieces(docConfig) : [];
-    if (!first) return;
-    notice.show({
-      text: t("roomMap:notice.outside", { count: others.length + 1 }),
-      action: { label: t("roomMap:notice.show"), onPress: () => handleRoomPick(first) },
-    });
+    const outside = edited || before ? outsidePieces(docConfig) : [];
+    const [first, ...others] = before && outside.length === 0 ? newlyOverlapping(before, docConfig) : outside;
+    const lights = before ? movedLights(before, { hueChannels: visibleHueChannels, zones: docConfig.zones }) : 0;
+    const said = [
+      ...(first ? [t(outside.length > 0 ? "roomMap:notice.outside" : "roomMap:notice.overlap", { count: others.length + 1 })] : []),
+      ...(lights > 0 ? [t("roomMap:notice.lights", { count: lights })] : []),
+    ];
+    if (said.length === 0) return;
+    const toDevices = onNavigateToDevices && { label: t("roomMap:notice.openDevices"), onPress: onNavigateToDevices };
+    notice.show({ text: said.join(". "), action: first ? { label: t("roomMap:notice.show"), onPress: () => handleRoomPick(first) } : toDevices });
   }, [docConfig]);
   const handleShapeChange = useCallback(
     (shape: FootprintShape, held?: boolean) =>
@@ -926,6 +938,7 @@ export function RoomMapEditor({
       apply((_cfg, base) => tvEdited(base, patch), fieldGesture("tv", patch, held));
     },
     onUpdateFurniture: (id, patch, held) => editFurniture(id, patch, fieldGesture(`furniture:${id}`, patch, held)),
+    onUpdateDesk: (id, patch, beside) => apply((cfg) => deskEdited(cfg, id, patch, beside)),
     onUpdateUsbStrip: (stripId, patch, held) => {
       // A scrubbed LED count or density refits from the strip as the scrub found it: run out to the wall
       // and back, its start had moved.

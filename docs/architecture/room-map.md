@@ -110,7 +110,11 @@ at a pick, and at a change of face or stage — never on a timer, which a slow r
 `editSeq`, not `saveSeq`: the bridge's lights land through `adopt` a moment after a room opens, and are
 nothing the user did. The surface's own live region reads it out, since a region that mounts with its
 text says nothing. Its first use is a new shape that leaves pieces past the walls: how many, and
-**Show** picks the first (`outsidePieces`, the test the cards say "Outside" by).
+**Show** picks the first (`outsidePieces`, the test the cards say "Outside" by). A typed size says the same,
+or else how many pieces it put over each other (`newlyOverlapping`): over 5 cm, rugs aside, against the room
+the size was worked out from, so what lay over something before is not counted. After it, on the same line, how
+many Hue lights moved (`movedLights`, by the test Devices compares with the bridge), since the bridge still
+has their old places; with nothing else to say, its press opens Devices. A height moves nothing and says nothing.
 
 **Several rooms are kept, and the lights follow the one that is open.** The open room stays at
 `ShellState.roomMap`, which every Rust reader and every other writer keeps using, and the others wait
@@ -309,6 +313,53 @@ moves go through the adapter's `moveTo` under `move:<id>`, which also writes a z
 channel's live field. A field shows the map's metres whatever the kind stores: a Hue channel's cube
 position through `hueToPlanMetres`/`planMetresToHue`, an image's canvas pixels divided by
 `ROOM_MAP_PX_PER_METER`. The row of numbers under the plan that once held some of these is gone.
+
+**A typed width or depth keeps every piece on its wall and in its group.** Everything used to move by half the
+growth, which is right for the middle of a room and wrong at its walls: over the six ready rooms at seven sizes
+it took pieces off 57 of the 140 walls they stood against and put 17 pairs over each other. `resizeRoom` asks
+`sizedContents` instead, which lets go of none and leaves 7 pairs, all where 60 to 80 cm went from a full room.
+Height moves nothing, and a wall dragged on the plan keeps its own rule (`resizeRoomFromSide`): there the user
+sees which wall moves, and the room stays where it is.
+
+- *Pieces under 20 cm apart go together* (`settleBodies`), the screen included, as one box. On each axis the box
+  looks at the two walls of the outline it stands between, so an L, U or T needs no rule of its own. A wall it
+  touches, within 6 cm, it keeps at the distance it had; touching neither, it keeps its share of the free space
+  between them. Two pieces with more than that between them may part by a few centimetres.
+- *A group that would let go of a wall, or no longer fits, is taken again at 10 cm, then piece by piece.* What
+  went from wall to wall stays at the near one, left or TV, since nothing changes its own size: a kitchen row
+  stays a row, and a shelf, a desk and a wardrobe 15 cm apart part and keep both walls. What stands on a piece
+  or under it (its middle is over the larger one) never leaves it. Only a piece longer than the room is cut.
+- *Nothing goes through an inner corner* (`heldInside` in `insideWalls.ts`). An inner corner goes by half the
+  growth and a share between the outer walls by up to all of it, so in a room that is no rectangle a share alone
+  can end in the wall. What was inside and would not be goes the nearest way one of the walls went instead. A
+  bent strip is read leg by leg: one that lies along an inner wall keeps to it, and lets go of an outer wall it
+  cannot also keep, because its length stays.
+- *A rug, a strip, a lamp follow a piece and join no two* (`goingAlong`): a rug the one it lies under most, a
+  strip the one it lies along, a lamp the one it is over or, unless it hangs, within 20 cm of. One that stands
+  against a wall itself keeps that wall, but for a lamp over a piece, which stays over it. The rest go by their
+  own share, a strip as the box round its run. The screen's strip is seated by the reducer, as after any edit.
+- *Hue lights go along too,* the maintainer's choice, so a typed size can write new places for them and Devices
+  may then say they are not saved to the bridge. One within 15 cm of a wall keeps its distance to it, a piece
+  beside it or not. A light by neither keeps its place in the cube, which is stretched with the room and so is
+  its share already; only beside an inner wall is its share another. A zone goes with the lights in
+  it that follow a piece, or with the piece its middle is over, and takes its other lights along.
+- *What is built in goes by its own wall* (`sizedStructures`): a window, door, niche or picture by its share along
+  it, two that were clear of each other pushed clear again where the wall has room for both; a column by its
+  share; a beam's ends each to their own wall, so one from wall to wall still is.
+- *A lock is against a hand,* so a locked piece moves like the rest: left behind, a wardrobe would end outside.
+- *The reader of what a piece covers is one function* (`coveredBoxes` in `roomGroups.ts`), a list of boxes, so a
+  piece with an open corner gives one for each of its parts.
+
+**Sizes typed in a row are all worked out from the room before the first.** "2" corrected to "4,5" would
+otherwise start from a room squeezed to 2 m, where the shares are gone. The reducer remembers which room each
+sized room came from (`fromFirstSize`, `roomBeforeSizes`), keyed by the sized room itself, so there is no moment
+to decide when it ends: any other change, the bridge's lights included, makes a room without one, and an undo
+back to a sized room finds its own again. So a size typed back gives the same room, field by field, until
+another change is made or the room is loaded again. After that it is a size like any other: a rectangle that grew
+comes back as it was, but one that shrank, or a shaped room either way, may differ by some tens of centimetres (a
+chair in Studio by 35 cm after a metre more and back). A patch for
+a size names every list a size can change, moved or not, because it is merged over what the last one left. The
+field applies a number once it is finished, so nothing moves while its digits are typed.
 
 **The editor's config, undo history and selection are one reducer, and a gesture reaches it once.**
 `state/roomMapReducer.ts` holds all three; `useRoomMapState` drives it and owns saving. Its actions
@@ -829,14 +880,14 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   centre. The one frontend reader that took it for the centre — the since-removed "LED counts from
   the map" — put every derived edge half a TV up and to the left of the drawn one, and a test had
   pinned that. A new reader of the anchor converts from the corner.
-- **Resizing the room moves metre objects, never Hue channels; a zone is only made a cube again.**
-  TV, furniture, strips and image layers are in metres and shift by half the growth so they keep
-  their place around the centre. Channels and zones live in the bridge's `[-1, 1]` cube, which spans
-  the room, so they already follow the new size; adding the metre shift to them once pushed a
-  channel at `x = 0.5` in a 5 → 7 m resize out to `1.5`, off the cube. Stretched with the room, a
-  zone stops being a cube in metres, so the same patch runs `cubeZones` measured in the room before
-  the change: the edge stays, the centre stays in Hue units, and each bound light keeps its Hue
-  position. A template does the same.
+- **A light's cube position already follows the room's size.** TV, furniture, strips and image layers are in
+  metres. Channels and zones live in the bridge's `[-1, 1]` cube, which spans the room; adding a metre shift to
+  them once pushed a channel at `x = 0.5` in a 5 → 7 m resize out to `1.5`, off the cube. So a dragged wall
+  writes none of them, and a typed size only those that go with a piece or a wall, through
+  `planMetresToHue` in the new room. Stretched with the room, a zone stops being a cube in metres, so both run
+  `cubeZones` measured in the room before the change: the edge stays, and each bound light keeps the position
+  it was given. A template does the same. A floor plan image moves by half the growth of a typed size, from
+  the room's middle.
 - **A blank room is an empty template, not the empty map.** It goes through `applyRoomTemplate`
   with `DEFAULT_ROOM_MAP`, so the Hue channels and zones (the bridge sync's) and every port-linked
   strip (Devices') survive, the first one keeping its placement unless nobody had placed it. Writing `DEFAULT_ROOM_MAP` over the
@@ -1000,6 +1051,56 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   model, tone, height and screen choices are the 3D room's to draw. Their edits on the card carry a
   gesture key, because a chip or swatch group selects on every arrow key and each save re-applies
   the running mode.
+- **A desk's shape, legs and leg colour are three fields of the piece, not models** (`deskShape`, `deskLegs`,
+  `deskLegTone`): as variants, four shapes on five kinds of legs were twenty. `resolveDeskStyle` reads them, a
+  value it does not know as absent, and gives null for a desk that names none, whose model and drawing are the ones
+  every room had. A piece with any of the three is a desk by that alone, screen or not, and a pick stores
+  `variant: "desk"` besides, for a build that does not know the fields: there an L is a straight desk over its whole
+  box. The two colours only tables take, birch and grey, read as the default in such a build.
+- **A corner desk is its run and its wing, for whoever asks** (`room-view/model/deskPlan.ts`). `width` and `height`
+  stay the box round both, so its handles, fields and walls work as any piece's. `coveredRects` says which parts of
+  the box are desk: what stands on it or under it, where the monitor is held, the pick boxes, the contact shadow, a
+  snap, a wall's free stretch and a new piece's place all read it, so the open corner is the floor's and a chair
+  there is picked as itself. `deskOutline` is the top's edge, cut from the same plan: the plan draws it, the 3D top is
+  built on it and the 3D selection follows it. The frame on the plan stays the box, since its handles resize that.
+  `DESK_MIN` is the least each shape is drawn at; a handle and a typed size stop there, or a corner turned into a slab
+  under the pointer. The corner sofa still covers its whole box.
+- **A new shape goes on outward from who sits there** (`model/deskEdit.ts`). A wing starts 35 cm from the screen's
+  middle and clear of every chair at the desk, and stops at a wall, a column and the next piece, to its side and before
+  it; the back edge and the other end stay. The same desk the other way round is mirrored about its sitter and stops at
+  the same things. A new corner lies over nothing by more than 2 cm that the desk did not lie over before, a piece
+  pushed under its edge included; only its run may come out over a chair drawn up to it. The box round it, open corner
+  too, has to be inside the room as it stands: slid in there, a turned desk left its back edge. Where not even the least
+  corner fits so, the option is there but cannot be picked, and says so; a desk under 1.20 m with that end at a wall has
+  none either. The list and the pick read one `reshapeDesk`, so what an option says is what it does.
+- **A corner takes in the desk pushed against that end**, which the option says before it is picked, and comes as far
+  into the room as that one did; one that is locked, at another height, shaped or wider than a wing could be is not.
+  A run is at most 70 cm deep and a wing 60 cm wide, so a top can lose a strip to a new shape: a speaker or a computer
+  that stood there is slid to the nearest free place on what is left, and the screen to the back of the run with the strip
+  behind it, unless it is locked: then it stays where it was put, a screen on a stand from the floor. A Hue light is not
+  slid, since it is where the real one is: the option says that it is left in the air ("Köşe, sağ · üstündeki ışık boşta
+  kalır"), and a desk with one on such a strip is not taken in.
+- **Looking through a desk's shapes costs nothing.** While the card is up every shape is worked out from the desk as it was before the first,
+  so Straight gives back its exact size, the desk it took in and what was slid along, the screen too; later it keeps the run and the whole width.
+  The card names the shape that is drawn: a corner an older build made too small for its wing reads Straight, and picking the corner builds it again. Shape
+  and legs are an undo step for each press, never joined as a run of swatches is. A desk that stops being one drops
+  its wing with the three fields.
+- **A desk's legs give way to the computer under it** (`deskStand`), worked out as the room is read, so it holds
+  whichever came first and while the computer is moved. A chest takes the end without one, then the front of the
+  wing, else it is one drawer hung in the middle; a column moves to the nearest place that clears it.
+- **A desk on the wall hangs only where there is one** (`model/deskWall.ts`): behind its back edge, and along its wing
+  too for a corner, which the card offers it to only there. Away from a wall it is drawn on the steel frame and the card says so in
+  amber; for a corner with its back at a wall, that it is the wing that has none. The pick stays stored and shows again at a wall. When its wall is cut away it still hangs there, with its own
+  board for a back: a piece that came and went with the camera could not be picked. A straight desk has nothing on the
+  plan to tell its front by, so its drawers go to the sitter's side of a screen and away from a wall at its front.
+- **A desk too small for its legs stands on the steel frame too, and the card says so** (`LEGS_LEAST`): a chest and two
+  columns want 0.75 × 0.38 m, wooden legs 0.40 × 0.30.
+- **A desk raised takes the monitor on it along** (`furnitureEdited`): the mount height is stored from the floor and
+  stayed there until the top reached it. A height the ceiling has no place for is not cut to it but kept while the
+  monitor is drawn just over the top, so the desk lowered again has its monitor where it was. A locked monitor stays, as it does when its desk is carried, but is never drawn
+  under the top. Legs that do not lift put a raised desk back to the height it had before it had those that do, or its
+  model's own: a chest of drawers 1.30 m tall was left, with its Height gone from the bar. A desk with a picked look keeps its top 3 cm thick at any height; the plain
+  one is stretched with its height, as every piece is, so rooms that stored one are drawn as they were.
 - **The screen's picture and its light are one drawing** (`scene/screen.ts`). `lmPicture` draws in the
   shader, with no texture and no frame loop, what each mode puts on the glass: Off a black glass that
   carries the room's own light in soft bars, Solid four folds of the one hue, an effect its palette in
@@ -1059,10 +1160,11 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   stands 3.4 cm past the glass, so the light on the wall is measured from its outer edge, or the brightest
   of it fell behind the wood; the glass keeps its size.
 - **What few rooms have is modelled in a chunk of its own** (`scene/accents.ts`). `needsAccents` says
-  whether a room holds any, and only then is it fetched: a first room waits for it, so nothing pops in,
-  and on an edit the room before stays up until it is there. A room without them is built from the same
+  whether a room holds any — a screen's style, curtains, a picture, a computer or a speaker, a desk with a
+  look of its own — and only then is it fetched: a first room waits for it, so nothing pops in, and on an edit the room before stays up until it is there. A room without them is built from the same
   parts as before. If the chunk cannot be read the room is drawn as if it held none, with a line in the
-  log. It imports types alone and is handed its shapes (`accentKit.ts`): a static import back into the 3D
+  log; a corner desk then is its run on the steel frame, not a slab over its open corner. It imports types
+  alone and is handed its shapes (`accentKit.ts`): a static import back into the 3D
   room's chunk fails the size gate, which lets that chunk be fetched by `import()` only.
 - **Furniture is built from soft shapes, not boxes** (`scene/parts.ts`). `block` rounds its edges,
   `cushion` puffs, `strap` runs a band along a path, `turned` spins a profile, `leaf` droops. The
@@ -1190,8 +1292,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   one list keyed on `kind` (`STRUCTURE_KINDS`), drawn in the plan and the 3D view and read by
   nothing else; Rust carries it through a Hue forget untouched (`forget.rs` pins it).
   `resolveRoomStructures` reads it and never writes: an unknown kind or a malformed entry is skipped
-  for drawing and stays on disk, and a room resize shifts every stored entry's plan points, a
-  newer build's kind included (`moveStructures`) — so every kind keeps its points in `x`/`y` or
+  for drawing and stays on disk, and a room resize moves every stored entry's plan points, a
+  newer build's kind included (`moveStructures`, `sizedStructures`) — so every kind keeps its points in `x`/`y` or
   `x1`…`y2`, and no kind gives those names another meaning. A window, door or niche stores a point
   and a width, not a wall: the wall is read when it is drawn (`anchorWallItem`, the nearest wall it
   stands in front of, else the nearest by its ends, moved in so its width fits), so a reshaped room
@@ -1251,7 +1353,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   clear of the lights beside it: before a light that leaves no room next to the screen, and beside the
   unit where its top is full. The two are looked for together, as far out and as far from the wall as each
   other, and apart only where no two places match: alone, a light on one side slid that one out. The computer goes under the free end of the screen's desk, the
-  sitter's right first. In a room without a screen they go where any new piece goes. Speakers come as a
+  sitter's right first, and at a wing by its inner edge, where it can be reached. In a room without a screen
+  they go where any new piece goes. Speakers come as a
   pair, so their card is pressed and not dragged.
 - **A picture is a structure that is hung and carried** (`kind: "picture"`, id `picture-<id>`): three
   framed sheets as one, `bottomMeters` up its wall. As a window does, it stores a point and is read onto

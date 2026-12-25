@@ -21,8 +21,11 @@ export interface Pickable {
   rises?: boolean;
   /** A one-sided light, which a facing turns. */
   aims?: boolean;
-  /** A bent strip's straight runs, picked and marked one by one; the box above is round them all. */
+  /** A bent strip's straight runs, picked and marked one by one, or a corner desk's run and wing; the box
+   *  above is round them all. */
   legs?: readonly PickLeg[];
+  /** The edge of a piece that is not its box, in its own frame: marked along that. */
+  outline?: ReadonlyArray<readonly [number, number]>;
   /** A backlight's box round the screen: the screen is picked where the ray meets both, the strip on its rim. */
   around?: string;
   /** Selected, it is seen through what it stands behind instead of being marked. */

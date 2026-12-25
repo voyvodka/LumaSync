@@ -5,9 +5,9 @@
       "name": "a full record",
       "state": {
         "selectedDisplayId": "DISPLAY1:0:0",
-        "captureDisplay": { "key": "path#1", "model": "AUS2787", "unit": "0011223344556677", "twin": true, "name": "VG27VQ", "width": 1920, "height": 1080, "legacyId": "DISPLAY1:0:0" }
+        "captureDisplay": { "key": "path#1", "model": "AUS2787", "unit": "0011223344556677", "twin": true, "twinKeys": ["path#2"], "name": "VG27VQ", "width": 1920, "height": 1080, "legacyId": "DISPLAY1:0:0" }
       },
-      "reads": { "key": "path#1", "model": "AUS2787", "unit": "0011223344556677", "twin": true, "name": "VG27VQ", "width": 1920, "height": 1080, "legacyId": "DISPLAY1:0:0" }
+      "reads": { "key": "path#1", "model": "AUS2787", "unit": "0011223344556677", "twin": true, "twinKeys": ["path#2"], "name": "VG27VQ", "width": 1920, "height": 1080, "legacyId": "DISPLAY1:0:0" }
     },
     {
       "name": "seen by a listing without identities: no key",

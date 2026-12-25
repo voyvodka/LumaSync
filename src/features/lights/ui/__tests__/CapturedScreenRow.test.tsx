@@ -113,12 +113,15 @@ describe("CapturedScreenRow", () => {
     expect(screen.getByRole("option", { selected: true })).toHaveTextContent("calibration:setup.displayFollowMain");
   });
 
-  it("keeps naming a chosen screen that is not connected, not the one that stands in", async () => {
+  it("keeps naming a chosen screen that is not connected, and offers the others", async () => {
     await renderRow();
     const seen = answer();
-    const capture = { ...seen.capture, state: CAPTURE_DISPLAY_STATE.MISSING, name: "TV", width: 3840, height: 2160 };
+    const capture = { ...seen.capture, displayId: null, state: CAPTURE_DISPLAY_STATE.MISSING, name: "TV", width: 3840, height: 2160 };
     await act(async () => world.announce?.({ ...seen, revision: 2, capture }));
     expect(screen.getByTestId("captured-display")).toHaveTextContent("TVcalibration:setup.displayMissing");
+    fireEvent.click(screen.getByTestId("captured-display"));
+    expect(screen.getAllByRole("option")).toHaveLength(seen.displays.length + 1);
+    expect(screen.queryByRole("option", { selected: true })).toBeNull();
   });
 
   it("is not there with one screen", async () => {

@@ -63,6 +63,9 @@ export type RoomMapAction =
       /** The room's size or finish alone: one laid out from a template is still as it was. Anything
        *  else marks it as worked on without being told to. */
       keepsLaidOut?: boolean;
+      /** A typed size: the patch and the strips start from the room as it was before the first of the sizes
+       *  in a row, so a corrected number finds every piece where the wrong one took it from. */
+      fromFirstSize?: boolean;
       gesture?: RoomMapGesture & {
         /** An auto-repeat of the same key: joins the open gesture however long
          *  the OS waited before repeating. */
@@ -92,6 +95,12 @@ export function initialRoomMapState(): RoomMapState {
     saveDeferred: false,
   };
 }
+
+/** The room each typed size was worked out from. Kept by the room it made, so any other change makes a room
+ *  with none, and an undo back to a sized one finds its own again. */
+const firstSizes = new WeakMap<RoomMapConfig, RoomMapConfig>();
+
+export const roomBeforeSizes = (config: RoomMapConfig): RoomMapConfig | undefined => firstSizes.get(config);
 
 function resolvePatch(patch: RoomMapPatch, config: RoomMapConfig, gestureBase: RoomMapConfig = config): Partial<RoomMapConfig> {
   return typeof patch === "function" ? patch(config, gestureBase) : patch;
@@ -205,9 +214,11 @@ export function roomMapReducer(state: RoomMapState, action: RoomMapAction): Room
     case "apply": {
       const merges = action.gesture !== undefined && joinsOpenGesture(state.gesture, action.gesture);
       const base = merges ? state.past[state.past.length - 1] : undefined;
-      const partial = resolvePatch(action.patch, state.config, base);
+      const began = base ?? state.config;
+      const from = (action.fromFirstSize && firstSizes.get(began)) || began;
+      const partial = resolvePatch(action.patch, state.config, from);
       const merged = action.replace ? (partial as RoomMapConfig) : { ...state.config, ...partial };
-      const settled = settleStrips(merged, action.replace ? null : (base ?? state.config));
+      const settled = settleStrips(merged, action.replace ? null : from);
       // An arrow held against a wall rebuilt the array it left as it was: no undo step, no save.
       // It still ends the gesture it does not join, or the drag's next step would join the one before.
       if (changesNothing(state.config, settled)) {
@@ -220,6 +231,7 @@ export function roomMapReducer(state: RoomMapState, action: RoomMapAction): Room
       // A drag given up, back where it began: nothing is left to undo.
       const putBack = base !== undefined && changesNothing(base, settled);
       const config = putBack ? withLaidOut(settled, base.laidOut) : action.replace || action.keepsLaidOut ? settled : markEdited(settled);
+      if (action.fromFirstSize) firstSizes.set(config, from);
       return {
         ...state,
         config,

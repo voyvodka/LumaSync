@@ -3,6 +3,7 @@ import { type RoomCorner, type RoomDimensions, type RoomMapConfig, resolveRoomFo
 import { keepPlacedInside, keepStripInside, roomBoxOf } from "./pieceGeometry";
 import { type FootprintSide, resizeFootprint } from "./roomFootprint";
 import { moveStructures } from "./roomStructures";
+import { sizedContents } from "./sizedRoom";
 import { cubeZones } from "./zoneCube";
 
 /** The smallest and largest a room's side can be: a cupboard and a hall. */
@@ -88,20 +89,20 @@ export function reshaped(from: RoomMapConfig, footprint: RoomCorner[] | undefine
   return { footprint, ...(structures?.length ? { structures: structures as typeof from.structures } : {}) };
 }
 
-/** The patch for the room's size typed in the dock: everything keeps its place from the room's middle. */
+/** The patch for the room's size typed in the dock: every piece keeps its walls and its group (`sizedContents`),
+ *  and a floor plan its place from the room's middle. */
 export function resizeRoom(config: RoomMapConfig, d: RoomDimensions, pxPerMeter: number): Partial<RoomMapConfig> {
   const { widthMeters: savedWidth, depthMeters: savedDepth } = config.dimensions;
-
-  // Shift all objects so they keep their position relative to room center
-  const dxM = (d.widthMeters - savedWidth) / 2;
-  const dyM = (d.depthMeters - savedDepth) / 2;
+  const dx = ((d.widthMeters - savedWidth) / 2) * pxPerMeter;
+  const dy = ((d.depthMeters - savedDepth) / 2) * pxPerMeter;
 
   // A height-only change leaves the outline as it is stored.
-  const footprint =
-    config.footprint !== undefined && (d.widthMeters !== savedWidth || d.depthMeters !== savedDepth)
-      ? resizeFootprint(config.footprint, config.dimensions, d)
-      : config.footprint;
-  const patch: Partial<RoomMapConfig> = { dimensions: d, ...shiftedContents(config, dxM, dyM, { dimensions: d, footprint }, pxPerMeter) };
+  const footprint = config.footprint !== undefined && (dx !== 0 || dy !== 0) ? resizeFootprint(config.footprint, config.dimensions, d) : config.footprint;
+  const patch: Partial<RoomMapConfig> = {
+    dimensions: d,
+    ...sizedContents(config, { dimensions: d, footprint }),
+    imageLayers: dx === 0 && dy === 0 ? config.imageLayers : config.imageLayers.map((l) => ({ ...l, offsetX: l.offsetX + dx, offsetY: l.offsetY + dy })),
+  };
   if (footprint !== config.footprint) patch.footprint = footprint;
   return patch;
 }

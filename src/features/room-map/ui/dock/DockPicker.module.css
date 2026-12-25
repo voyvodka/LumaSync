@@ -22,6 +22,8 @@
   }
   .button:disabled { color: var(--lm-ink-dim); cursor: not-allowed; }
 
+  /* A list takes its own width in whole pixels: the longest name, a fraction wider, broke in two. */
+  .option { white-space: nowrap; }
   .mark { display: grid; flex-shrink: 0; place-items: center; }
   .value {
     flex: 1 1 auto;

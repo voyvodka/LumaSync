@@ -21,7 +21,7 @@ const AGAIN_AFTER: [Duration; 3] = [
     Duration::from_secs(5),
 ];
 
-/// The same for one that lacks the chosen display, whether or not another stands in: a monitor that
+/// The same for one that lacks the chosen display, whether or not it was given up: a monitor that
 /// joins can be listed before the system has read who it is, and no second report follows.
 const FOR_THE_CHOSEN_AFTER: [Duration; 6] = [
     Duration::from_secs(1),
@@ -32,6 +32,10 @@ const FOR_THE_CHOSEN_AFTER: [Duration; 6] = [
     Duration::from_secs(30),
 ];
 
+/// While a mode is dark for the chosen display: not every return is reported, and nothing else would
+/// ever light it again.
+const WHILE_DARK_EVERY: Duration = Duration::from_secs(60);
+
 /// Why the displays are looked at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Heard {
@@ -39,6 +43,15 @@ pub(super) enum Heard {
     Change,
     /// The user is back. The list is likely the one from before, and that is no news.
     Return,
+}
+
+/// One look at the displays, for whoever carries it out.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Look {
+    /// It follows a change the system reported.
+    pub reported: bool,
+    /// None follows it by itself where the list says nothing.
+    pub last: bool,
 }
 
 /// What a look came to.
@@ -49,15 +62,21 @@ pub(super) enum Seen {
     Partly,
     /// Whole, and the chosen display is not in it.
     WithoutTheChosen,
+    /// The same, and a mode that runs is dark for it, with somebody there.
+    Awaited,
 }
 
 impl Seen {
-    /// The waits before each further look, with nothing heard of.
-    fn again_after(self) -> &'static [Duration] {
+    /// The wait before the look after the one with number `looks`, with nothing heard of.
+    fn again_after(self, looks: usize) -> Option<Duration> {
         match self {
-            Self::Whole => &[],
-            Self::Partly => &AGAIN_AFTER,
-            Self::WithoutTheChosen => &FOR_THE_CHOSEN_AFTER,
+            Self::Whole => None,
+            Self::Partly => AGAIN_AFTER.get(looks).copied(),
+            Self::WithoutTheChosen => FOR_THE_CHOSEN_AFTER.get(looks).copied(),
+            Self::Awaited => FOR_THE_CHOSEN_AFTER
+                .get(looks)
+                .copied()
+                .or(Some(WHILE_DARK_EVERY)),
         }
     }
 }
@@ -69,10 +88,10 @@ pub(crate) fn start<R: Runtime>(app: &AppHandle<R>) {
         return;
     }
     let looking = app.clone();
-    tauri::async_runtime::spawn(listen(changes, move |reported| {
+    tauri::async_runtime::spawn(listen(changes, move |look| {
         let app = looking.clone();
         async move {
-            tauri::async_runtime::spawn_blocking(move || look_again(&app, reported))
+            tauri::async_runtime::spawn_blocking(move || look_again(&app, look))
                 .await
                 .unwrap_or(Seen::Partly)
         }
@@ -101,22 +120,23 @@ fn tell<R: Runtime>(app: &AppHandle<R>, heard: Heard) {
 }
 
 /// Looks once, after every change, and a few times more where a look came to less than it should.
-/// `look` is told whether it follows a change the system reported. Ends with the sender.
+/// Ends with the sender.
 pub(super) async fn listen<L, F>(mut changes: UnboundedReceiver<Heard>, mut look: L)
 where
-    L: FnMut(bool) -> F,
+    L: FnMut(Look) -> F,
     F: Future<Output = Seen>,
 {
     let mut looks = 0;
     let mut reported = false;
     loop {
-        let again = look(std::mem::take(&mut reported))
-            .await
-            .again_after()
-            .get(looks);
+        let now = Look {
+            reported: std::mem::take(&mut reported),
+            last: looks >= AGAIN_AFTER.len(),
+        };
+        let again = look(now).await.again_after(looks);
         looks += 1;
         let heard = match again {
-            Some(&wait) => match timeout(wait, changes.recv()).await {
+            Some(wait) => match timeout(wait, changes.recv()).await {
                 Ok(heard) => heard,
                 Err(_) => continue,
             },
@@ -241,8 +261,8 @@ mod tests {
     async fn only_the_look_after_a_report_is_told_of_one() {
         let (report, changes) = unbounded_channel();
         let mut told = Vec::new();
-        let listener = listen(changes, |reported| {
-            told.push(reported);
+        let listener = listen(changes, |look| {
+            told.push(look.reported);
             std::future::ready(Seen::Partly)
         });
         let user = async move {
@@ -259,8 +279,8 @@ mod tests {
     async fn a_return_is_no_report_unless_one_comes_with_it() {
         let (report, changes) = unbounded_channel();
         let mut told = Vec::new();
-        let listener = listen(changes, |reported| {
-            told.push(reported);
+        let listener = listen(changes, |look| {
+            told.push(look.reported);
             std::future::ready(Seen::Whole)
         });
         let user = async move {
@@ -289,6 +309,46 @@ mod tests {
             *looks.lock().unwrap(),
             [0, 1_000, 3_000, 7_000, 15_000, 30_000, 60_000]
         );
+    }
+
+    /// Dark for a display whose return nobody reports: the last look repeats once a minute, and ends with
+    /// the wait.
+    #[tokio::test(start_paused = true)]
+    async fn a_display_a_running_mode_waits_for_is_looked_for_once_a_minute() {
+        let (report, looks, listener) = listening(|look| {
+            if look < 10 {
+                Seen::Awaited
+            } else {
+                Seen::WithoutTheChosen
+            }
+        });
+        let user = async move {
+            sleep(Duration::from_secs(3600)).await;
+            drop(report);
+        };
+        tokio::join!(listener, user);
+        assert_eq!(
+            *looks.lock().unwrap(),
+            [0, 1_000, 3_000, 7_000, 15_000, 30_000, 60_000, 120_000, 180_000, 240_000]
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_look_that_nothing_follows_is_told_so() {
+        let (report, changes) = unbounded_channel();
+        let mut last = Vec::new();
+        let listener = listen(changes, |look| {
+            last.push(look.last);
+            std::future::ready(Seen::Partly)
+        });
+        let user = async move {
+            sleep(Duration::from_secs(60)).await;
+            report.send(Heard::Change).unwrap();
+            sleep(Duration::from_secs(60)).await;
+        };
+        tokio::join!(listener, user);
+        let once = [false, false, false, true];
+        assert_eq!(last, [once, once].concat());
     }
 
     #[tokio::test(start_paused = true)]

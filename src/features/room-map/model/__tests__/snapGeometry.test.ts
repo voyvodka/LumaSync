@@ -35,6 +35,16 @@ describe("getObjectRects", () => {
     expect(rects).toEqual([{ id: "__origin", x: 3, y: 2, w: 0, h: 0 }]);
   });
 
+  it("offers a corner desk's run and wing, so a piece goes flush into its open corner", () => {
+    const desk = { id: "d", type: "table" as const, variant: "desk" as const, x: 1, y: 0, width: 1.6, height: 1.4, deskShape: "cornerLeft" as const };
+    const rects = getObjectRects(configWith({ dimensions: { widthMeters: 6, depthMeters: 4, heightMeters: 2.5 }, furniture: [desk], tvAnchor: undefined }), "tv");
+    const [run, wing] = rects;
+    expect(run).toEqual({ id: "furniture-d", x: 1, y: 0, w: 1.6, h: expect.closeTo(0.7) });
+    expect(wing).toMatchObject({ id: "furniture-d~wing", x: 1, w: expect.closeTo(0.576), y: expect.closeTo(0.7), h: expect.closeTo(0.7) });
+    const cabinet = { id: "furniture-c", x: 1.6, y: 0.74, w: 0.5, h: 0.4 };
+    expect(computeSnap(cabinet, rects, 0.1)).toMatchObject({ snapX: expect.closeTo(1.576), snapY: expect.closeTo(0.7) });
+  });
+
   it("adds the other lights as points for a light, through their zone, and none for a piece", () => {
     const config = configWith({
       dimensions: { widthMeters: 4, depthMeters: 4, heightMeters: 2.5 },

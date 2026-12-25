@@ -82,7 +82,6 @@ export default {
         genericNoReason: "Screen capture stopped delivering frames",
       },
       captureDisplay: {
-        standsIn: "{{name}} isn't connected — the lights follow {{display}} for now",
         waits: "{{name}} isn't connected — the lights are waiting for it",
         unsure: "Some screens look the same — choose the one the lights follow",
         earlier: "The screen you chose before isn't connected — the lights follow {{display}}",
@@ -160,6 +159,8 @@ export default {
       tryAgain: "Try again",
       chooseScreen: "Choose screen",
       useScreen: "Use {{display}}",
+      useConnectedScreen: "Use the connected screen",
+      useMainScreen: "Use the main screen",
       checkAgain: "Check again",
       checking: "Checking…",
       turnOnAmbilight: "Turn on Ambilight",

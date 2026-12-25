@@ -29,6 +29,8 @@ Then check that the light is switched on under **Outputs** on the Lights page.
 - **Linux:** sign in to an X11 session. Wayland is not supported.
 - **Only one app or website is dark:** protected video, as many streaming services use, may reach LumaSync as a black
   picture.
+- **A notice says that your screen isn't connected:** the lights stay dark until it is back, then return by themselves. To
+  follow another screen instead, press **Use …** in the notice.
 - **Wrong screen:** choose it under **Captured screen**, in Ambilight's settings on the Lights page. The row is there when
   more than one screen is connected.
 

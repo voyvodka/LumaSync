@@ -53,6 +53,8 @@ export interface MissingDisplay {
   standIn: string | null;
   /** The one display that is connected, where there is no other to pick. */
   only: { id: DisplayId; name: string } | null;
+  /** The main display; `null` with none connected. */
+  main: { id: DisplayId; name: string } | null;
 }
 
 /** Everything the shell knows that a notice can be about. Pure data. */
@@ -254,9 +256,7 @@ function missingDisplayMessage(missing: MissingDisplay, t: TFunction): string | 
         ? t("shell:notices.messages.captureDisplay.waits", { name })
         : t("shell:notices.messages.captureDisplay.earlier", { display: missing.standIn });
     case CAPTURE_DISPLAY_STATE.MISSING:
-      return missing.standIn === null
-        ? t("shell:notices.messages.captureDisplay.waits", { name })
-        : t("shell:notices.messages.captureDisplay.standsIn", { name, display: missing.standIn });
+      return t("shell:notices.messages.captureDisplay.waits", { name });
   }
 }
 
@@ -365,7 +365,12 @@ export function buildShellNotices(
     });
   }
   if (input.missingDisplay && missingDisplay) {
-    const { state, only, standIn } = input.missingDisplay;
+    const { state, name, only, main, standIn } = input.missingDisplay;
+    // Where the lights are dark, one press lights them; a display that stands in is no answer to take.
+    const usable = only ?? (state === CAPTURE_DISPLAY_STATE.MISSING ? main : null);
+    // Two of a model: "X isn't connected" beside "Use X" would read as a contradiction.
+    const unnamed = only === null ? t("shell:notices.actions.useMainScreen") : t("shell:notices.actions.useConnectedScreen");
+    const choose = { label: t("shell:notices.actions.chooseScreen"), onClick: handlers.openLedSetup, navigates: true };
     notices.push({
       id: SHELL_NOTICE_IDS.CAPTURE_DISPLAY,
       tier: NOTICE_TIER.WARNING,
@@ -373,13 +378,14 @@ export function buildShellNotices(
       kind: "condition",
       message: missingDisplay,
       action:
-        only === null
-          ? { label: t("shell:notices.actions.chooseScreen"), onClick: handlers.openLedSetup, navigates: true }
+        usable === null
+          ? choose
           : {
-              label: t("shell:notices.actions.useScreen", { display: only.name }),
-              onClick: () => handlers.useDisplay(only.id),
+              label: usable.name === name ? unnamed : t("shell:notices.actions.useScreen", { display: usable.name }),
+              onClick: () => handlers.useDisplay(usable.id),
               testId: "capture-display-use",
             },
+      secondaryAction: usable !== null && only === null ? choose : undefined,
       // A choice nobody may remember; the others stay true until they are answered.
       dismissible: state === CAPTURE_DISPLAY_STATE.EARLIER_MISSING,
       source: `${state}:${standIn ?? ""}`,

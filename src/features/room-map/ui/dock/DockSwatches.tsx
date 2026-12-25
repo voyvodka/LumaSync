@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { Fragment, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { TranslationKey } from "@/features/i18n/catalogue";
@@ -14,24 +14,63 @@ import styles from "./DockSwatches.module.css";
 
 const DEFAULT_TONE = "default";
 
+/** One part's colour, for a piece that has more than one. */
+export interface TonePart {
+  name: string;
+  value: FurnitureTone | undefined;
+  tones: readonly FurnitureTone[];
+  onChange: (tone: FurnitureTone | undefined) => void;
+}
+
 /** A piece's tone as one disc that opens its swatches above it. The list stays open while you try
- *  them — each pick lands at once — and closes on Esc or a press elsewhere. */
+ *  them — each pick lands at once — and closes on Esc or a press elsewhere. With `other`, a second row in it
+ *  colours another part, and `name` says what the first one colours. */
 export function TonePicker({
   value,
   tones,
   onChange,
   disabled = false,
+  name: partName,
+  other,
 }: {
   value: FurnitureTone | undefined;
   tones: readonly FurnitureTone[];
   onChange: (tone: FurnitureTone | undefined) => void;
   disabled?: boolean;
+  name?: string;
+  other?: TonePart;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement | null>(null);
   const popoverId = useId();
-  const name = value ? t(`roomMap:furniture.tone.${value}`) : t("roomMap:inspector.toneDefault");
+  const label = t("roomMap:inspector.toneLabel");
+  const toneName = (tone: FurnitureTone | undefined) => (tone ? t(`roomMap:furniture.tone.${tone}`) : t("roomMap:inspector.toneDefault"));
+  const name = other ? `${partName} ${toneName(value)}, ${other.name} ${toneName(other.value)}` : toneName(value);
+  const row = (part: TonePart) => (
+    <Segmented
+      className={styles.row}
+      ariaLabel={part.name}
+      value={part.value ?? DEFAULT_TONE}
+      options={[
+        {
+          value: DEFAULT_TONE,
+          label: <span className={cx(styles.disc, styles.discDefault)} aria-hidden="true" />,
+          ariaLabel: t("roomMap:inspector.toneDefault"),
+          title: t("roomMap:inspector.toneDefault"),
+          className: styles.swatch,
+        },
+        ...part.tones.map((tone) => ({
+          value: tone,
+          label: <span className={styles.disc} style={{ background: toneCss(tone) }} aria-hidden="true" />,
+          ariaLabel: toneName(tone),
+          title: toneName(tone),
+          className: styles.swatch,
+        })),
+      ]}
+      onChange={(next) => part.onChange(next === DEFAULT_TONE ? undefined : (next as FurnitureTone))}
+    />
+  );
 
   return (
     <>
@@ -39,7 +78,7 @@ export function TonePicker({
         ref={anchorRef}
         type="button"
         className={cx(styles.button, open && styles.open)}
-        aria-label={`${t("roomMap:inspector.toneLabel")}: ${name}`}
+        aria-label={`${label}: ${name}`}
         aria-expanded={open}
         aria-controls={open ? popoverId : undefined}
         title={name}
@@ -51,29 +90,19 @@ export function TonePicker({
           <IconChevronUp />
         </span>
       </button>
-      <Popover open={open} onClose={() => setOpen(false)} anchorRef={anchorRef} side="above" width="fit" id={popoverId} label={t("roomMap:inspector.toneLabel")} role="dialog">
-        <Segmented
-          className={styles.row}
-          ariaLabel={t("roomMap:inspector.toneLabel")}
-          value={value ?? DEFAULT_TONE}
-          options={[
-            {
-              value: DEFAULT_TONE,
-              label: <span className={cx(styles.disc, styles.discDefault)} aria-hidden="true" />,
-              ariaLabel: t("roomMap:inspector.toneDefault"),
-              title: t("roomMap:inspector.toneDefault"),
-              className: styles.swatch,
-            },
-            ...tones.map((tone) => ({
-              value: tone,
-              label: <span className={styles.disc} style={{ background: toneCss(tone) }} aria-hidden="true" />,
-              ariaLabel: t(`roomMap:furniture.tone.${tone}`),
-              title: t(`roomMap:furniture.tone.${tone}`),
-              className: styles.swatch,
-            })),
-          ]}
-          onChange={(next) => onChange(next === DEFAULT_TONE ? undefined : (next as FurnitureTone))}
-        />
+      <Popover open={open} onClose={() => setOpen(false)} anchorRef={anchorRef} side="above" width="fit" id={popoverId} label={label} role="dialog">
+        {other ? (
+          <div className={styles.parts}>
+            {[{ name: partName ?? label, value, tones, onChange }, other].map((part) => (
+              <Fragment key={part.name}>
+                <span className={styles.part}>{part.name}</span>
+                {row(part)}
+              </Fragment>
+            ))}
+          </div>
+        ) : (
+          row({ name: label, value, tones, onChange })
+        )}
       </Popover>
     </>
   );

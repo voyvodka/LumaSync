@@ -33,12 +33,13 @@ pub enum CaptureTarget {
         key: String,
         native: NativeDisplay,
     },
-    /// The chosen display is missing and the main one stands in for it.
+    /// Which display was chosen cannot be told, and the main one stands in for it.
     StandIn {
         missing: String,
         native: NativeDisplay,
     },
-    /// Nothing is opened. Never reaches a platform.
+    /// The chosen display is missing, or there is none at all. Nothing is opened. Never reaches a
+    /// platform.
     Waiting,
 }
 

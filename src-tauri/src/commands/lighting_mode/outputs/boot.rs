@@ -2,6 +2,7 @@
 //! health monitor answers, and the wait for a strip to connect.
 
 use super::*;
+use crate::commands::displays::waits_for_the_chosen;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ReleaseWait {
@@ -446,24 +447,76 @@ fn ask_waiting_output_again<R: Runtime>(app: &AppHandle<R>, since: u64) {
     });
 }
 
+/// A launch that has shown no picture, and since when it has had to.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct LaunchWait {
+    /// The newest turn that carries it on.
+    pub(super) since: u64,
+    began: tokio::time::Instant,
+    /// The capture target's revision then.
+    aimed: u64,
+}
+
 /// A launch that runs without ever having shown a picture ends after a while, as one that failed at
-/// once does: held for good it would keep the Hue area, and its lamps dark, from login on.
+/// once does: held for good it would keep the Hue area, and its lamps dark, from login on. Every turn that
+/// carries it on begins its time anew, for the one task that waits.
 pub(super) fn end_a_launch_without_a_picture<R: Runtime>(app: &AppHandle<R>, since: u64) {
+    let state = app.state::<LightingRuntimeState>();
+    let begins = |since| LaunchWait {
+        since,
+        began: tokio::time::Instant::now(),
+        aimed: state.capture_target.revision(),
+    };
+    let waits = locked(&state.outputs.launch_wait).replace(begins(since));
+    if waits.is_some() {
+        state.outputs.launch_carried_on.notify_one();
+        return;
+    }
+    #[cfg(test)]
+    state.outputs.launch_waits.fetch_add(1, Ordering::SeqCst);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let state = app.state::<LightingRuntimeState>();
+        let outputs = &state.outputs;
         loop {
-            tokio::time::sleep(state.outputs.launch_picture_wait()).await;
-            if launch_is_answered(&app, since).await {
+            let Some(wait) = *locked(&outputs.launch_wait) else {
+                return;
+            };
+            let over = tokio::time::sleep_until(wait.began + outputs.launch_picture_wait());
+            tokio::select! {
+                () = over => {}
+                () = outputs.launch_carried_on.notified() => continue,
+            }
+            let answered = launch_is_answered(&app, wait.since, wait.aimed).await;
+            let mut waits = locked(&outputs.launch_wait);
+            if waits.is_none_or(|newest| newest.since != wait.since) {
+                continue;
+            }
+            // Under one lock with the end of the task, so the next launch starts one of its own.
+            if answered {
+                *waits = None;
+                #[cfg(test)]
+                outputs.launch_waits.fetch_sub(1, Ordering::SeqCst);
                 return;
             }
+            *waits = Some(LaunchWait {
+                began: tokio::time::Instant::now(),
+                aimed: state.capture_target.revision(),
+                ..wait
+            });
         }
     });
 }
 
-/// Ends the launch where it still shows nothing. `false` while an LED test or a preview has the
-/// lights, which needs no screen: what it gives back is asked about again.
-pub(crate) async fn launch_is_answered<R: Runtime>(app: &AppHandle<R>, since: u64) -> bool {
+/// Ends the launch where it still shows nothing. `false`, to be asked again, while an LED test or a
+/// preview has the lights, which needs no screen; while the chosen display alone is missing, which is
+/// waited for however long it takes; and where the capture was told another display than at `aimed`,
+/// the revision its time began with, since a display that joins has the whole of it.
+pub(crate) async fn launch_is_answered<R: Runtime>(
+    app: &AppHandle<R>,
+    since: u64,
+    aimed: u64,
+) -> bool {
     let state = app.state::<LightingRuntimeState>();
     if state.is_closing() || state.snapshot.read().mode.kind != LightingModeKind::Ambilight {
         return true;
@@ -471,6 +524,12 @@ pub(crate) async fn launch_is_answered<R: Runtime>(app: &AppHandle<R>, since: u6
     let Some(reason) = state.capture_watch.launch_without_a_picture() else {
         return true;
     };
+    if state.outputs.is_said_anew(since) {
+        return true;
+    }
+    if waits_for_the_chosen(app) || state.capture_target.revision() != aimed {
+        return false;
+    }
     if blocking(app, preview_owns_lights).await.unwrap_or(false) {
         return false;
     }

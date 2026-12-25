@@ -256,6 +256,8 @@ struct Session {
 /// From the moment the picture stopped until a new one is there.
 struct Outage {
     since: Instant,
+    /// What went wrong is told from here on: when its display was gone, from that one's return.
+    counts_from: Instant,
     /// `None` while nothing went wrong: another display is opened, or the first frame is awaited.
     reason: Option<AmbilightCaptureError>,
     next: Next,
@@ -417,6 +419,7 @@ impl Shared {
         let picture = last.or_else(|| self.frames.picture());
         care.outage = Some(Outage {
             since,
+            counts_from: since,
             reason,
             next: Next::Nothing,
             pressed: false,
@@ -582,8 +585,8 @@ impl Shared {
             outage.reason = Some(NOT_FOUND);
             outage.next = Next::Nothing;
             if outage.step == 0 {
-                // The capture stopped a moment before the display list said why; the display that
-                // stands in comes this long after the list did.
+                // The capture stopped a moment before the display list said why. The windows are told of
+                // a missing display this long after the list, and the lights go dark with it.
                 outage.since = now;
             }
         } else {
@@ -591,6 +594,7 @@ impl Shared {
             if waited {
                 // Nothing is wrong with the display that is there now.
                 outage.reason = None;
+                outage.counts_from = now;
             }
         }
     }
@@ -857,6 +861,15 @@ impl Shared {
         self.frames.failure()
     }
 
+    pub(super) fn waits_for_display(&self) -> bool {
+        let care = self.care();
+        !care.closed
+            && care
+                .outage
+                .as_ref()
+                .is_some_and(|outage| outage.waits_for_display)
+    }
+
     pub(super) fn stopped(&self) -> Option<StoppedCapture> {
         let care = self.care();
         let outage = care.outage.as_ref()?;
@@ -869,7 +882,7 @@ impl Shared {
             CaptureRecovery::NeedsUser
         } else if care.policy.keeps_stopping(now) {
             CaptureRecovery::KeepsStopping
-        } else if now.saturating_duration_since(outage.since) >= TELL_AFTER {
+        } else if now.saturating_duration_since(outage.counts_from) >= TELL_AFTER {
             CaptureRecovery::Retrying
         } else {
             return None;
@@ -883,6 +896,9 @@ impl Shared {
     fn state(&self) -> SourceState {
         let care = self.care();
         match &care.outage {
+            Some(outage) if outage.waits_for_display => SourceState::WaitsForDisplay {
+                dark: outage.picture.is_none(),
+            },
             Some(outage) if outage.needs_the_user() => SourceState::NeedsUser,
             Some(outage) if outage.reason.is_some() => SourceState::Retrying,
             Some(_) => SourceState::Live,
@@ -2014,6 +2030,35 @@ mod tests {
             level(&mut source) == Ok(200)
         });
         assert_eq!(bench.opens(), 2);
+    }
+
+    /// The TV was off for the night. Its first open fails, as one can right after a monitor woke: that is
+    /// no more to tell of than in any other outage of a second.
+    #[test]
+    fn a_failure_after_a_long_wait_is_told_as_late_as_any_other() {
+        let bench = Bench::new();
+        let mut source = bench.running();
+        bench.target.set(CaptureTarget::Waiting);
+        bench.watch.changed();
+        wait_until("the capture was kept", || bench.platform.running() == 0);
+        assert_eq!(source.state(), SourceState::WaitsForDisplay { dark: false });
+        bench.later(&source, secs(8.0 * 3600.0));
+        assert_eq!(level(&mut source), Ok(0));
+        assert_eq!(source.state(), SourceState::WaitsForDisplay { dark: true });
+
+        bench.platform.refuse(Some(LOST));
+        bench.target.set(tv(2));
+        bench.watch.changed();
+        bench.answered(&source, 2, "the display is back");
+        assert_eq!(bench.watch.stopped(), None, "told at once");
+        bench.time.advance(TELL_AFTER);
+        assert_eq!(
+            bench.watch.stopped(),
+            Some(StoppedCapture {
+                reason: LOST.into(),
+                recovery: CaptureRecovery::Retrying,
+            })
+        );
     }
 
     #[test]

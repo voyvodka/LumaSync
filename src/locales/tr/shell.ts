@@ -83,7 +83,6 @@ const shell: Catalogue<typeof enShell> = {
         genericNoReason: "Ekran yakalama kare göndermeyi bıraktı",
       },
       captureDisplay: {
-        standsIn: "{{name}} bağlı değil — ışıklar şimdilik şu ekranı izliyor: {{display}}",
         waits: "{{name}} bağlı değil — ışıklar onu bekliyor",
         unsure: "Bazı ekranlar birbirinin aynı görünüyor — ışıkların izleyeceği ekranı seç",
         earlier: "Daha önce seçtiğin ekran bağlı değil — ışıklar şu ekranı izliyor: {{display}}",
@@ -161,6 +160,8 @@ const shell: Catalogue<typeof enShell> = {
       tryAgain: "Tekrar dene",
       chooseScreen: "Ekran seç",
       useScreen: "{{display}} kullan",
+      useConnectedScreen: "Bağlı ekranı kullan",
+      useMainScreen: "Ana ekranı kullan",
       checkAgain: "Tekrar kontrol et",
       checking: "Kontrol ediliyor…",
       turnOnAmbilight: "Ambilight'ı aç",

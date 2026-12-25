@@ -11,8 +11,8 @@ import { noteDisplays, peekLedSetupSource, readLedSetupSource } from "./ledSetup
 
 export interface CapturedDisplays {
   displays: DisplayInfo[];
-  /** The one captured, as Rust answers it: the main one stands in for a saved one that is gone.
-   *  `null` while the light comes from none. */
+  /** The one captured, as Rust answers it. `null` while the light comes from none, as while the chosen
+   *  one is missing. */
   selected: DisplayInfo | null;
   /** Nothing is chosen: the light moves with the main one. */
   followsMain: boolean;

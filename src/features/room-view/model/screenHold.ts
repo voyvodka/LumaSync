@@ -14,11 +14,11 @@ import {
   screenHeightPerWidth,
 } from "@/shared/contracts/roomMap";
 
-import { classifyFurniture, drawnTvUnit, type FurnitureModel, monitorOnDesk, offTvWall, topUnderScreen, TV_UNIT_HEIGHT, WALL_REACH } from "./furnitureModel";
+import { classifyFurniture, deskPartUnder, drawnTvUnit, type FurnitureModel, monitorOnDesk, offTvWall, topUnderScreen, TV_UNIT_HEIGHT, WALL_REACH } from "./furnitureModel";
 import { tvMountHeight } from "./roomSpace";
 
 /** A monitor's panel stands this far in from its desk's back. */
-const MONITOR_SETBACK = 0.14;
+export const MONITOR_SETBACK = 0.14;
 /** Below this over what it stands on a TV keeps its feet; higher, by a wall, it hangs there. */
 const FEET_MAX = 0.12;
 /** How far a monitor's own stand reaches up, and a TV's when it was given a plate: a TV over its unit is
@@ -40,6 +40,8 @@ export interface ScreenHold {
   height: number;
   /** The desk a monitor stands on. */
   desk: FurniturePlacement | null;
+  /** The part of it the screen is on: a corner desk's run or wing, else the whole desk. */
+  part: FurniturePlacement | null;
   /** The unit drawn for a TV with nothing under it, on the plan. */
   unit: { x: number; y: number; width: number; depth: number } | null;
   /** The top under it, and how far over that its lower edge is. */
@@ -64,14 +66,15 @@ export function screenHold(config: RoomMapConfig, models: ReadonlyMap<string, Fu
   const x = tv.x + width / 2;
   let y = tv.y + tv.height / 2;
   let mount = tvMountHeight(tv, dims);
-  if (onDesk) {
-    const { desk, resting, lowest } = onDesk;
+  const part = onDesk && deskPartUnder(onDesk.desk, x, y);
+  if (onDesk && part) {
+    const { resting, lowest } = onDesk;
     // The room's 40% default sank a wide monitor into the desk and floated a small one on a pole:
     // with no height of its own it stands on the desk, and a set height never goes through the top.
     mount = tv.mountHeightMeters == null ? resting : Math.max(mount, lowest);
     // On the top, near its back, where a desk's monitor stands; a turned desk keeps the plan's spot.
-    if ((desk.rotation ?? 0) % 180 === 0 && desk.height > MONITOR_SETBACK * 2) {
-      y = Math.min(Math.max(y, desk.y + MONITOR_SETBACK), desk.y + desk.height - MONITOR_SETBACK);
+    if ((part.rotation ?? 0) % 180 === 0 && part.height > MONITOR_SETBACK * 2) {
+      y = Math.min(Math.max(y, part.y + MONITOR_SETBACK), part.y + part.height - MONITOR_SETBACK);
     }
   }
   const bottom = mount - height / 2;
@@ -95,7 +98,7 @@ export function screenHold(config: RoomMapConfig, models: ReadonlyMap<string, Fu
   else if (plate && gap <= STAND_MAX) by = "plate";
   else if (monitor) by = style === SCREEN_STYLES.DISC ? "disc" : "column";
   else by = gap > 0.3 ? "column" : "feet";
-  return { kind, style, by, x, y, mount, width, height, desk: onDesk?.desk ?? null, unit, support, gap, toWall };
+  return { kind, style, by, x, y, mount, width, height, desk: onDesk?.desk ?? null, part, unit, support, gap, toWall };
 }
 
 const ARM_SPAN = 0.5;
@@ -105,7 +108,7 @@ const ARM_IN = 0.03;
  *  screen, a quarter of its width to the right as seen from the front, else to the left or the middle where
  *  the desk ends sooner. `turn` is the edge's, in degrees; further than an arm reaches it goes through the
  *  top instead (`clamped` false). */
-export function armPost({ desk, x, y, width }: Pick<ScreenHold, "desk" | "x" | "y" | "width">): { dx: number; dy: number; turn: number; clamped: boolean } | null {
+export function armPost({ part: desk, x, y, width }: Pick<ScreenHold, "part" | "x" | "y" | "width">): { dx: number; dy: number; turn: number; clamped: boolean } | null {
   if (!desk) return null;
   const a = ((desk.rotation ?? 0) * Math.PI) / 180;
   const [cos, sin] = [Math.cos(a), Math.sin(a)];
