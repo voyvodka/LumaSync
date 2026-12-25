@@ -76,6 +76,7 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
+  /* Over the lines to what is round a picked piece. */
   .chip.over { z-index: 1; }
   /* On a ground of its own, since a floor plan under it is mostly white. */
   .wallName {

@@ -8,12 +8,12 @@ import type { HeldShape } from "@/features/room-view/ui/RoomView3D";
 import type { FurniturePlacement, RoomMapConfig, TvAnchorPlacement } from "@/shared/contracts/roomMap";
 import { formatNumber } from "@/shared/lib/formatNumber";
 
-import { placeName } from "../../model/aboveLabels";
+import { placeGap } from "../../model/aboveLabels";
 import { type AboveMarks, BEHIND_PX, type StripMark, type WallMark } from "../../model/aboveMarks";
 import { furnitureObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID } from "../../model/objectId";
 import { atGap, type PieceGap, pieceGaps } from "../../model/pieceGaps";
 import { fitsSized, pieceStopped } from "../../model/innerStop";
-import { coveredHalf, type PieceBox, roomBoxOf, slidInside } from "../../model/pieceGeometry";
+import { carried, type PieceBox, roomBoxOf, slidInside } from "../../model/pieceGeometry";
 import { LEAST_SIDE_M, leastSize, SIZE_STEP_M, sizedTo } from "../../model/pieceSizing";
 import { DecimalField } from "../DecimalField";
 import { SelectionFrame } from "../objects/SelectionFrame";
@@ -71,9 +71,6 @@ export function AbovePicked(props: AbovePickedProps) {
 }
 
 const inPixels = ({ x, y, w, h, r }: PieceBox, scale: number) => ({ left: x * scale, top: y * scale, width: w * scale, height: h * scale, rotation: r });
-
-/** `box` as the hand has it: carried, and turned about its middle. */
-const carried = (box: PieceBox, by: AboveHeld | null): PieceBox => (by ? { ...box, x: box.x + by.dx, y: box.y + by.dy, r: (((box.r + by.turn) % 360) + 360) % 360 } : box);
 
 function Furniture({ config, piece, name, by, models, scale, onHold, onFurnitureChange, onMove, nameOf, plain }: AbovePickedProps & { piece: FurniturePlacement; name: string; by: AboveHeld | null }) {
   const id = furnitureObjectId(piece.id);
@@ -134,42 +131,13 @@ const heldShape = (to: PieceBox, was: PieceBox, roomWidth: number, roomDepth: nu
   scaleZ: to.h / was.h,
 });
 
-const GAP_CHIP = { width: 52, height: 22 };
-/** Clear of the handles, which reach out of the piece, of the knob over it and of its name; `inside`, of its own edge. */
-const CLEAR_PX = { side: 28, end: 32, named: 58, inside: 10 };
-
 function Gaps({ config, objectId, box, from, scale, still, onMove, nameOf }: { config: RoomMapConfig; objectId: string; box: PieceBox; from: { x: number; y: number }; scale: number; still: boolean } & Pick<AbovePickedProps, "onMove" | "nameOf">) {
   const { t } = useTranslation();
   const gaps = pieceGaps(config, objectId, box);
-  const { hx, hy } = coveredHalf(box);
   const floor = useContext(WordsFloorContext);
   const free = (gap: PieceGap) => {
     const across = gaps.find(({ side }) => side === { left: "right", right: "left", top: "bottom", bottom: "top" }[gap.side]);
     return gap.metres + (across?.metres ?? 0);
-  };
-  const chip = (gap: PieceGap): { left: number; top: number } => {
-    const [mx, my] = [((gap.from.x + gap.until.x) / 2) * scale, ((gap.from.y + gap.until.y) / 2) * scale];
-    const [left, top] = [mx - GAP_CHIP.width / 2, my - GAP_CHIP.height / 2];
-    const [cx, cy] = [(box.x + box.w / 2) * scale, (box.y + box.h / 2) * scale];
-    const beside = { left: cx - hx * scale - CLEAR_PX.side - GAP_CHIP.width, right: cx + hx * scale + CLEAR_PX.side };
-    // Halfway to the wall the screen's height stick lay over it, which stands just past these.
-    const close = objectId === TV_ANCHOR_OBJECT_ID;
-    switch (gap.side) {
-      case "left":
-        return { left: close ? beside.left : Math.min(left, beside.left), top };
-      case "right":
-        return { left: close ? beside.right : Math.max(left, beside.right), top };
-      case "top": {
-        const knob = objectId === TV_ANCHOR_OBJECT_ID ? null : { half: (box.h / 2) * scale, turn: box.r };
-        const { over } = placeName({ cy, halfY: hy * scale, knob }, floor);
-        return { left, top: Math.min(top, cy - hy * scale - (over ? CLEAR_PX.named : CLEAR_PX.end) - GAP_CHIP.height) };
-      }
-      case "bottom": {
-        const under = Math.max(top, cy + hy * scale + CLEAR_PX.end);
-        // With no room for it there it stands in the piece, at the edge it is measured from.
-        return { left, top: under + GAP_CHIP.height <= floor ? under : Math.max(cy + hy * scale - CLEAR_PX.inside - GAP_CHIP.height, cy - GAP_CHIP.height / 2) };
-      }
-    }
   };
   return (
     <>
@@ -184,7 +152,7 @@ function Gaps({ config, objectId, box, from, scale, still, onMove, nameOf }: { c
       {gaps.map((gap) => {
         const label = gap.to === null ? t("roomMap:above.toWall") : t("roomMap:above.toPiece", { name: nameOf(gap.to) });
         return (
-          <span key={gap.side} className={styles.gap} data-gap={gap.side} data-still={still || undefined} data-reach={still ? undefined : "field"} style={{ ...chip(gap), width: GAP_CHIP.width, height: GAP_CHIP.height }}>
+          <span key={gap.side} className={styles.gap} data-gap={gap.side} data-still={still || undefined} data-reach={still ? undefined : "field"} style={placeGap(gap, box, scale, floor, objectId === TV_ANCHOR_OBJECT_ID)}>
             {still ? (
               <span className={styles.gapStill}>{`${formatNumber(gap.metres, 2)} m`}</span>
             ) : (

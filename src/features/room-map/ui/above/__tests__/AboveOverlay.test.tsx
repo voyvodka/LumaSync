@@ -271,6 +271,40 @@ describe("AboveOverlay", () => {
     for (const picked of ["tv", "usb-own"]) expect(placed(picked)[1], picked).toBeLessThan(163 - 20);
   });
 
+  // By the back wall the picked screen's name goes over it, and the word went behind the screen onto that name.
+  it("keeps the word of the screen's strip clear of the picked piece's name and distances, wherever the view's foot has those", () => {
+    const desk: FurniturePlacement = { id: "d", type: "table", variant: "desk", x: 2, y: 3.3, width: 1.4, height: 0.7, rotation: 180 };
+    const tv = { x: 2.4, y: 3.92, width: 0.6, height: 0.06, backlightStripId: "own" };
+    const own = { ...STRIP, stripId: "own", startX: 2.4, startY: 3.95, endX: 3, endY: 3.95, mountHeightMeters: undefined };
+    const px = (value: string) => Number.parseFloat(value);
+    type Rect = { what: string; left: number; right: number; top: number; bottom: number };
+    const word = (dx = 0, dy = 0): Rect => {
+      const { left, top } = document.querySelector<HTMLElement>('[data-above-height="usb-own"]')!.style;
+      return { what: "word", left: px(left) + dx, right: px(left) + dx + 96, top: px(top) + dy, bottom: px(top) + dy + 20 };
+    };
+    const others = (): Rect[] => [
+      ...[screen.getByText(/ m$/, { selector: '[class*="label"]' }).style].map(({ left, top }) => ({ what: "name", left: px(left) - 45, right: px(left) + 45, top: px(top), bottom: px(top) + 18 })),
+      ...[...document.querySelectorAll<HTMLElement>("span[data-gap]")].map(({ dataset, style }) => ({ what: dataset.gap!, left: px(style.left), right: px(style.left) + 52, top: px(style.top), bottom: px(style.top) + 22 })),
+    ];
+    const over = (a: Rect) => others().filter((b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom).map(({ what }) => what);
+    const away = new Map([["usb-own", "Not connected"]]);
+    for (const selected of ["tv", "furniture-d"]) {
+      const { unmount } = draw({ furniture: [desk], tvAnchor: tv, usbStrips: [own] }, { away, selected });
+      expect(others()).toHaveLength(selected === "tv" ? 5 : 4);
+      for (let height = 500; height <= 660; height += 4) {
+        show({ ...FRAME, height });
+        expect(over(word()), `${selected} in ${height}`).toEqual([]);
+      }
+      unmount();
+    }
+    // In the hand its name turns over on the way to the foot, with nothing stored yet.
+    draw({ furniture: [], tvAnchor: { ...tv, y: 2 }, usbStrips: [{ ...own, startY: 2.03, endY: 2.03 }] }, { away, selected: "tv" });
+    for (let dy = 0; dy <= 1.92; dy += 0.04) {
+      show({ ...FRAME, height: 560, held: { ids: ["tv"], dx: 0.3, dy, turn: 0, pivot: { x: 2.7, y: 2.03 } } });
+      expect(over(word(30, dy * 100)), `carried ${dy.toFixed(2)}`).toEqual([]);
+    }
+  });
+
   it("takes what a turned desk carries round with it, and the screen's own strip as the screen goes: not round", () => {
     const tv = { x: 1, y: 1.5, width: 1.2, height: 0.1, backlightStripId: "own" };
     const own = { ...STRIP, stripId: "own", startX: 1, startY: 1.55, endX: 2.2, endY: 1.55, mountHeightMeters: undefined };

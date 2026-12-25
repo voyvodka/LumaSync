@@ -1,4 +1,4 @@
-import { type ComponentProps, type CSSProperties, memo, type ReactNode, useCallback, useContext, useRef } from "react";
+import { type ComponentProps, type CSSProperties, memo, type ReactNode, useCallback, useContext, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { toneCss } from "@/features/room-view/model/furnitureModel";
@@ -8,9 +8,11 @@ import { FURNITURE_TONES, type RoomCorner, type RoomMapConfig } from "@/shared/c
 import { cx } from "@/shared/lib/cx";
 import { formatNumber } from "@/shared/lib/formatNumber";
 
-import { CHIP_PX, frameMarks, heightBefore, type LabelBox, placeHeights, placeScreenWord, placeWallName } from "../../model/aboveLabels";
+import { CHIP_PX, frameMarks, heightBefore, type LabelBox, nameLine, placeGap, placeHeights, placeScreenWord, placeWallName } from "../../model/aboveLabels";
 import { type AboveMarks, BEHIND_PX, fannedLights, ringRadius, type StripMark, type UnderMark } from "../../model/aboveMarks";
 import { furnitureObjectId, TV_ANCHOR_OBJECT_ID } from "../../model/objectId";
+import { pieceGaps } from "../../model/pieceGaps";
+import { carried, coveredHalf } from "../../model/pieceGeometry";
 import { ROOM_MAP_FOOT_PX } from "../dock/dockGeometry";
 import { WordsFloorContext } from "../objects/selectionLayer";
 import { polePoints } from "../../model/stripWrap";
@@ -96,12 +98,16 @@ export function AboveOverlay({ feed, onMenu, panning, under, onPassed, ...rest }
 
 export function AboveLayer({ frame, layer, ...rest }: AboveMarksProps & { frame: AboveFrame; layer?: Pick<ComponentProps<"div">, "ref" | "onContextMenu"> & { "data-panning"?: boolean } }) {
   const { pxPerMetre, held, strip, squares } = frame;
+  const floor = frame.height === undefined ? Number.POSITIVE_INFINITY : frame.height - ROOM_MAP_FOOT_PX - Math.round(frame.y);
+  const { left, top, width } = placeWord({ ...rest, held }, pxPerMetre, floor) ?? {};
+  // The same box while its numbers are: the floor goes with the view, and the marks are drawn again only where the word goes elsewhere.
+  const word = useMemo(() => (left === undefined || top === undefined || width === undefined ? null : { left, top, width, height: CHIP_PX }), [left, top, width]);
   return (
     <div className={styles.overlay} data-testid="room-above" {...layer}>
       <div className={styles.plan} style={{ transform: `translate(${Math.round(frame.x)}px, ${Math.round(frame.y)}px)` }}>
         {/* By context: it changes as the view is moved, which draws none of the marks again. */}
-        <WordsFloorContext.Provider value={frame.height === undefined ? Number.POSITIVE_INFINITY : frame.height - ROOM_MAP_FOOT_PX - Math.round(frame.y)}>
-          <Marks scale={pxPerMetre} held={held} strip={strip} squares={squares.length > 0 ? squares : NO_SQUARES} {...rest} />
+        <WordsFloorContext.Provider value={floor}>
+          <Marks scale={pxPerMetre} word={word} held={held} strip={strip} squares={squares.length > 0 ? squares : NO_SQUARES} {...rest} />
         </WordsFloorContext.Provider>
       </div>
     </div>
@@ -111,6 +117,7 @@ export function AboveLayer({ frame, layer, ...rest }: AboveMarksProps & { frame:
 /** Apart from where the plan lies, so moving the view about draws none of it again. */
 const Marks = memo(function Marks({
   scale,
+  word: placedWord,
   held,
   strip: shaping,
   squares,
@@ -125,7 +132,7 @@ const Marks = memo(function Marks({
   away,
   grid,
   children,
-}: AboveMarksProps & Pick<AboveFrame, "held" | "strip" | "squares"> & { scale: number }) {
+}: AboveMarksProps & Pick<AboveFrame, "held" | "strip" | "squares"> & { scale: number; word: LabelBox | null }) {
   const { t } = useTranslation();
   /** What is in the hand is drawn where the hand has it, and what goes with it there too. */
   const moved = (id: string, desk = id): string | undefined => {
@@ -160,7 +167,7 @@ const Marks = memo(function Marks({
     });
   // The screen's own has no height of its own to say, only that it is not there to be lit.
   const own = strips.find((strip) => strip.behind && away.has(strip.id));
-  const screenWord = own && placeWord(own, away.get(own.id)!, { marks, held, picked, config, scale });
+  const screenWord = own && placedWord;
   const places = placeHeights(heights, scale, screenWord ? [screenWord] : []);
   const fans = fannedLights(marks.lights, scale);
   const front = corners.flatMap((a, i) => (a.y === 0 && corners[(i + 1) % corners.length]!.y === 0 ? [[a.x, corners[(i + 1) % corners.length]!.x].sort((p, q) => p - q)] : []))[0];
@@ -248,9 +255,9 @@ const Marks = memo(function Marks({
         );
       })}
       {own && screenWord && (
-        <Height id={own.id} left={screenWord.left} top={screenWord.top} before={heightBefore(own, scale)} over transform={movedStrip(own)}>
+        <span className={cx(styles.chip, styles.over)} aria-hidden="true" data-above-height={own.id} style={{ left: screenWord.left, top: screenWord.top, transform: movedStrip(own) }}>
           {away.get(own.id)!}
-        </Height>
+        </span>
       )}
       {marks.lights.map((light) => {
         if (light.number === null) return null;
@@ -276,30 +283,39 @@ const Marks = memo(function Marks({
   );
 });
 
-/** The word of the screen's own strip, clear of the handles of the desk under the screen, and of the name before the
- *  screen where that or the strip is picked. As it is with nothing in the hand: it is moved with the strip after. */
-function placeWord(own: StripMark, word: string, { marks, held, picked, config, scale }: Pick<AboveMarksProps, "marks" | "picked" | "config"> & { held: AboveHeld | null; scale: number }): LabelBox {
+/** The word of the screen's own strip, clear of all that stands round the one picked piece as the hand has it: its name and
+ *  its distances, the handles of a desk under the screen. From where the strip is stored, and moved with it after. */
+function placeWord({ marks, held, picked, config, away }: Pick<AboveMarksProps, "marks" | "picked" | "config" | "away"> & { held: AboveHeld | null }, scale: number, floor: number): LabelBox | null {
+  const own = marks.strips.find((strip) => strip.behind && away.has(strip.id));
+  if (!own) return null;
   const [a, b] = [own.points[0]!, own.points[own.points.length - 1]!];
   const at = marks.screen ?? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, width: Math.abs(b.x - a.x) };
   // Its desk turned, the screen may stand aside of where it did.
-  const { x, y } = held?.aside ?? { x: 0, y: 0 };
-  const screen = { x: (at.x + x) * scale, y: (at.y + y) * scale, width: at.width * scale };
+  const by = held?.ids.includes(TV_ANCHOR_OBJECT_ID) ? { dx: held.dx + (held.aside?.x ?? 0), dy: held.dy + (held.aside?.y ?? 0), turn: 0 } : null;
+  const [dx, dy] = [(by?.dx ?? 0) * scale, (by?.dy ?? 0) * scale];
+  const screen = { x: at.x * scale + dx, y: at.y * scale + dy, width: at.width * scale };
+  const word = textWidth(away.get(own.id)!);
   const [alone] = picked.size === 1 ? picked : [];
   const piece = config.furniture.find((f) => furnitureObjectId(f.id) === alone);
+  const tv = alone === TV_ANCHOR_OBJECT_ID ? config.tvAnchor : undefined;
   const taken: LabelBox[] = [];
-  if (piece) {
-    const turn = (piece.rotation ?? 0) + (held?.ids.includes(alone!) ? held.turn : 0);
-    taken.push(...frameMarks({ x: (piece.x + piece.width / 2) * scale, y: (piece.y + piece.height / 2) * scale, width: piece.width * scale, height: piece.height * scale, turn }));
-  } else if (alone === TV_ANCHOR_OBJECT_ID || alone === own.id) taken.push({ left: screen.x - screen.width / 2, top: screen.y, width: screen.width, height: 2 * CHIP_PX });
-  const box = placeScreenWord(screen, textWidth(word), taken);
-  return { ...box, left: box.left - x * scale, top: box.top - y * scale };
+  if (piece ?? tv) {
+    const { x, y, width: w, height: h } = (piece ?? tv)!;
+    const box = carried({ x, y, w, h, r: piece?.rotation ?? 0 }, piece ? (held?.ids.includes(alone!) ? held : null) : by);
+    const middle = { x: (box.x + w / 2) * scale, y: (box.y + h / 2) * scale };
+    // The screen's frame is drawn where the room has it, which on a desk is not where it is stored.
+    const named = { cy: piece ? middle.y : screen.y, halfY: coveredHalf(box).hy * scale, knob: piece ? { half: (h / 2) * scale, turn: box.r } : null };
+    taken.push(nameLine(named, floor, middle.x, 2 * (w * scale + word)), ...pieceGaps(config, alone!, box).map((gap) => placeGap(gap, box, scale, floor, !piece)));
+    if (piece) taken.push(...frameMarks({ ...middle, width: w * scale, height: h * scale, turn: box.r }));
+  } else if (alone === own.id) taken.push({ left: screen.x - screen.width / 2, top: screen.y, width: screen.width, height: 2 * CHIP_PX });
+  const box = placeScreenWord(screen, word, taken, floor);
+  return { ...box, left: box.left - dx, top: box.top - dy };
 }
 
-/** `over`: over the lines to what is round a picked piece. */
-function Height({ id, left, top, before, transform, over, children }: { id: string; left: number; top: number; before: number; transform: string | undefined; over?: boolean; children: string }) {
+function Height({ id, left, top, before, transform, children }: { id: string; left: number; top: number; before: number; transform: string | undefined; children: string }) {
   const past = top + CHIP_PX > useContext(WordsFloorContext);
   return (
-    <span className={cx(styles.chip, over && styles.over)} aria-hidden="true" data-above-height={id} style={{ left, top: past ? before : top, transform }}>
+    <span className={styles.chip} aria-hidden="true" data-above-height={id} style={{ left, top: past ? before : top, transform }}>
       {children}
     </span>
   );

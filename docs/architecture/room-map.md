@@ -734,9 +734,10 @@ nothing.
   Words keep clear of the view's foot, where the key hint and the dock lie over the room (`ROOM_MAP_FOOT_PX`, given down as
   `WordsFloorContext`): with no room under the piece its name goes over it, past the knob, and the distance under it into it, and
   the height of a strip on the front wall stands in the room. The word of the strip behind the screen stands before the screen, or
-  behind it where the screen's own name or a handle of its desk would lie over it (`placeScreenWord`): a desk turned by a quarter
-  has its middle handles there. The room itself is fitted as before: smaller, it would lose a
-  seventh of its size to a line that is there while something is picked.
+  behind it where a handle of its desk or the picked piece's name or distances would lie over it (`placeScreenWord`): a desk turned
+  by a quarter has its middle handles there. By the back wall the name is behind the screen itself, so the word asks where name and
+  distances go (`placeName`, `placeGap`, the same the picked piece draws them by) and goes past them. The room itself is fitted
+  as before: smaller, it would lose a seventh of its size to a line that is there while something is picked.
 - *The few marks that take the pointer give the room the rest of what is the room's.* The handles, the knob, the distances and
   the notch's marks lie beside the canvas, not in it, so `AboveOverlay` hands it the wheel, opens the piece's own menu, lets
   a drag through while Space is held, and counts as the room for a library card let go. None of them is a button:
