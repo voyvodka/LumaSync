@@ -800,15 +800,21 @@ mod native {
         let hue = says_after(&rig, 11).0.expect("Hue was left out");
         assert!(hue.starts_with("Hue: "), "{hue}");
 
-        lock(&rig, true);
-        until("the lights went out", || {
-            rig.running().kind == LightingModeKind::Off
-        });
+        lock_and_go_dark(&rig);
         assert_eq!(says_after(&rig, 11), is_well("Lights off"));
     }
 
     fn lock(rig: &Rig, locked: bool) {
         crate::away::note(&rig.handle(), crate::away::Reason::Locked, locked);
+    }
+
+    /// With the lock's own turn over: what goes before that goes by itself.
+    fn lock_and_go_dark(rig: &Rig) {
+        lock(rig, true);
+        until("the lights went out", || {
+            rig.running().kind == LightingModeKind::Off
+        });
+        rig.wait_for_rest();
     }
 
     /// The lights are dark for want of the strip then, and not because anybody turned them off.
@@ -817,10 +823,7 @@ mod native {
         let rig = over_a_rig(json!({ "lastOutputTargets": ["usb"] }));
         chooses(&rig, LightingModeKind::Solid);
         assert_eq!(says_after(&rig, 11), is_well("Solid Colour, 100%"));
-        lock(&rig, true);
-        until("the lights went out", || {
-            rig.running().kind == LightingModeKind::Off
-        });
+        lock_and_go_dark(&rig);
         port_is(&rig, false);
         lock(&rig, false);
         let waits = || rig.state().outputs.waits_for_a_strip_since();
@@ -907,10 +910,7 @@ mod native {
             .set_output_retry_wait(Duration::from_millis(20));
         chooses(&rig, LightingModeKind::Solid);
         assert_eq!(says_after(&rig, 11), is_well("Solid Colour, 100%"));
-        lock(&rig, true);
-        until("the lights went out", || {
-            rig.running().kind == LightingModeKind::Off
-        });
+        lock_and_go_dark(&rig);
         rig.fail_usb_writes(usize::MAX);
         lock(&rig, false);
         let waits = || rig.state().outputs.waits_for_a_strip_since();
