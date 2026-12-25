@@ -1,11 +1,12 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
+import { useLightRows } from "@/features/lights/state/lightsStore";
 import { useRunningLightingMode } from "@/features/mode/state/lightingControl";
 import { usePreviewOn } from "@/features/preview/state/previewSessionStore";
 import { useRoomLights } from "@/features/room-view/state/useRoomLights";
 import type { LiveStrips } from "@/features/room-view/ui/RoomView3D";
 import { useWindowPresence } from "@/features/shell/windowVisibility";
-import type { LightId } from "@/shared/contracts/lights";
+import { LIGHT_STATE, type LightId, type LightRow } from "@/shared/contracts/lights";
 import { LIGHTING_MODE_KIND } from "@/shared/contracts/mode";
 import type { UsbStripPlacement } from "@/shared/contracts/roomMap";
 import { prefersReducedMotion } from "@/shared/lib/motion";
@@ -19,6 +20,9 @@ export interface LiveRoom {
    *  the run drives, those it leaves out. */
   unlit: ReadonlySet<string>;
 }
+
+const NONE: ReadonlySet<string> = new Set();
+const isAnyLit = (rows: readonly LightRow[] | null) => rows?.some(({ state }) => state === LIGHT_STATE.LIT) ?? false;
 
 /**
  * The strips of the room in the colours they have now, while a mode runs and the room is seen: a covered
@@ -39,11 +43,26 @@ export function useLiveRoom(strips: readonly UsbStripPlacement[], stripStatus: U
   const runs = running !== null && running.kind !== LIGHTING_MODE_KIND.OFF;
   const { driven, listen } = useRoomLights(runs && presence === "visible" && !previewOn && lights.size > 0 && !prefersReducedMotion());
 
-  const unlit = useMemo(() => {
-    const away = unlitStrips(strips, stripStatus);
-    if (driven === null) return away;
-    return new Set([...away, ...[...lights].flatMap(([objectId, id]) => (driven.has(id) ? [] : [objectId]))]);
-  }, [strips, stripStatus, driven, lights]);
+  // The run's own word where the room asks for its colours, and else how the lights are. The list and the mode
+  // come one after the other: a list with nothing lit says nothing of a mode that runs.
+  const isLit = useLightRows(isAnyLit);
+  const leftOut = useMemo(() => {
+    if (!runs || (driven === null && !isLit)) return null;
+    const ids = strips.filter((strip) => {
+      const { id, lit } = stripStatus(strip);
+      return id !== null && !(driven ? driven.has(id) : lit);
+    });
+    return new Set(ids.map((strip) => usbStripObjectId(strip.stripId)));
+  }, [runs, driven, isLit, strips, stripStatus]);
+  // Held while nothing says it, an Off above all: one left out would light up there to go out with the others.
+  const lastOut = useRef(NONE);
+  useEffect(() => {
+    if (leftOut) lastOut.current = leftOut;
+  }, [leftOut]);
+  const unlit = useMemo(
+    () => new Set([...unlitStrips(strips, stripStatus), ...(leftOut ?? lastOut.current)]),
+    [strips, stripStatus, leftOut],
+  );
 
   const live = useMemo<LiveStrips>(
     () => ({

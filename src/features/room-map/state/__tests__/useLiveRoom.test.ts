@@ -103,4 +103,41 @@ describe("useLiveRoom", () => {
     rerender();
     expect([...result.current.unlit]).toEqual(["usb-tv"]);
   });
+
+  // A solid colour lights one strip, and the other was drawn lit whenever the room had no live colours.
+  it("draws dark a strip the mode leaves out without asking for colours, by how the lights are", () => {
+    now.previewOn = true;
+    now.mode = { kind: "solid" };
+    act(() => void lightsStore.ingest(lightsNow(stripRow("lit", { id: "a" }), stripRow("ready", { id: "b", address: "COM4" }))));
+    const { result, asks } = open();
+    expect(asks()).toBe(false);
+    expect([...result.current.unlit]).toEqual(["usb-desk"]);
+  });
+
+  it("leaves every strip the mode's colour while it is not known which it lights", () => {
+    now.previewOn = true;
+    act(() => void lightsStore.ingest(lightsNow(stripRow("ready", { id: "a" }), stripRow("ready", { id: "b", address: "COM4" }))));
+    expect([...open().result.current.unlit]).toEqual([]);
+  });
+
+  // It came on with the Off, and went out with the others.
+  it.each([["asked for", false], ["not", true]])("keeps it dark as the lights go off, whichever is heard of first, with the colours %s", (_, previewOn) => {
+    const rows = (a: "lit" | "ready") => act(() => void lightsStore.ingest(lightsNow(stripRow(a, { id: "a" }), stripRow("ready", { id: "b", address: "COM4" }))));
+    now.previewOn = previewOn;
+    now.driven = new Set(["a"]);
+    for (const rowsFirst of [true, false]) {
+      rows("lit");
+      now.mode = { kind: "solid" };
+      const { result, rerender, unmount } = open();
+      expect([...result.current.unlit]).toEqual(["usb-desk"]);
+      if (rowsFirst) rows("ready");
+      expect([...result.current.unlit]).toEqual(["usb-desk"]);
+      now.mode = { kind: "off" };
+      rerender();
+      expect([...result.current.unlit]).toEqual(["usb-desk"]);
+      if (!rowsFirst) rows("ready");
+      expect([...result.current.unlit]).toEqual(["usb-desk"]);
+      unmount();
+    }
+  });
 });
