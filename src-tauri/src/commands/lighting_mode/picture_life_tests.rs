@@ -270,7 +270,7 @@ pub(crate) fn facts(rig: &Rig) -> Value {
     })
 }
 
-pub(super) fn last_packet(rig: &Rig) -> Option<Vec<u8>> {
+pub(crate) fn last_packet(rig: &Rig) -> Option<Vec<u8>> {
     rig.log.packets().pop().map(|(_, packet)| packet)
 }
 

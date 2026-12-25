@@ -1,7 +1,8 @@
 //! Lights that come to, or leave, the area while this app lights it: over everything Hue can be lit by,
 //! with everything the bridge can do about it, and with whatever is pressed meanwhile. Whatever happens,
 //! the lights, the stream, what is saved and what every window reads come out as if the change had never
-//! been tried, or as if the area had been deleted here where somebody deleted it.
+//! been tried, or as if the area had been deleted here where somebody deleted it. Where it is an app's
+//! light, so do the user's own once that app has closed.
 
 use std::time::{Duration, Instant};
 
@@ -12,15 +13,15 @@ use tauri::{AppHandle, Manager};
 
 use super::super::super::lighting_mode::hue_driver::HueDriver;
 use super::super::super::lighting_mode::outputs::{
-    apply_outputs_with, dim_from_tray, release_hue_with, restart_hue_with, ApplyOutputsRequest,
-    LightingOrigin,
+    apply_outputs_with, dim_from_tray, release_hue_with, restart_hue_with, AppLighting,
+    ApplyOutputsRequest, LightingOrigin,
 };
 use super::super::super::lighting_mode::{
-    away_changes, choose, facts, given_back, light_a_test, open_hue_for_a_test, play, start,
-    stop_lighting_blocking, strip_is_dark, unplug, wait_for_rest, wait_until, with_preview,
-    LightingModeConfig,
+    app_closes, app_starts, away_changes, choose, colour, facts, given_back, last_packet,
+    light_a_test, open_hue_for_a_test, play, start, stop_lighting_blocking, strip_is_dark, unplug,
+    wait_for_rest, wait_until, with_preview, with_the_rule, LightingModeConfig,
     LightingModeKind::{self, Ambilight, Effect, Off, Solid},
-    Rig, RigSetup,
+    Rig, RigSetup, YOURS,
 };
 use super::super::super::preview::scene::stop_preview_scene;
 use super::super::super::preview::SceneKind;
@@ -28,10 +29,11 @@ use super::super::light_restore::HueLightsAfterStop;
 use super::super::state_store::HueRuntimeTriggerSource;
 use super::super::test_bridge::areas::Meets;
 use super::change::Work;
-use super::commands::{answer, say_save};
+use super::commands::{answer, say_delete, say_save, say_undo};
 use super::tests::{salon, House};
 use super::wire::{HueAreaChange, HueAreaChangeResult, HueAreaPart};
-use crate::away::AwayWatch;
+use crate::app_light::saved::AppLight;
+use crate::app_light::watch::{AppLights, Lights};
 
 const STRIP: &[&str] = &["usb"];
 const BOTH: &[&str] = &["usb", "hue"];
@@ -49,6 +51,19 @@ enum Over {
     Test,
     /// Hue dropped, and is being brought back.
     Reconnects,
+    /// The light of an app: this scene, over the user's own mode on these, or over what they switched off.
+    App(&'static str, LightingModeKind, &'static [&'static str]),
+}
+
+impl Over {
+    fn is_an_apps(self) -> bool {
+        matches!(self, Over::App(..))
+    }
+
+    /// Over lights that were off an app's are handed back, not switched off.
+    fn hands_back(self) -> bool {
+        matches!(self, Over::App(_, Off, _))
+    }
 }
 
 const OVERS: &[Over] = &[
@@ -60,6 +75,11 @@ const OVERS: &[Over] = &[
     Over::PictureOverMode,
     Over::Test,
     Over::Reconnects,
+    Over::App("campfire", Solid, BOTH),
+    Over::App("film", Solid, BOTH),
+    Over::App("campfire", Solid, HUE),
+    Over::App("campfire", Off, BOTH),
+    Over::App("film", Off, HUE),
 ];
 
 /// What the bridge does with the change.
@@ -118,12 +138,17 @@ enum Press {
     LockedAndBack,
     PictureStopped,
     PicturePlayed,
+    /// The last window of the app whose light it is goes.
+    AppCloses,
+    /// A listed app has been in front for long enough.
+    AppStarts,
     Quit,
 }
 
 const PRESSES: &[Press] = &[
     Press::Mode(Off),
     Press::Mode(Effect),
+    Press::Mode(Solid),
     Press::OffAndOn,
     Press::Outputs(STRIP),
     Press::Outputs(HUE),
@@ -136,15 +161,31 @@ const PRESSES: &[Press] = &[
     Press::LockedAndBack,
     Press::PictureStopped,
     Press::PicturePlayed,
+    Press::AppCloses,
+    Press::AppStarts,
     Press::Quit,
 ];
 
 fn set_up(over: Over) -> House {
+    let house = without_the_app(over);
+    if let Over::App(scene, ..) = over {
+        app_starts(&house.rig, &AppLight::Scene(scene.to_string())).unwrap();
+    }
+    assert_eq!(
+        house.rig.hue.live_area().as_deref(),
+        Some("area-1"),
+        "setup"
+    );
+    house
+}
+
+/// What the user had, where `over` is the light of an app.
+fn without_the_app(over: Over) -> House {
     let rig = with_preview(Rig::new(RigSetup {
         state: json!({ "hueChangeableAreas": ["area-1"] }),
         ..RigSetup::default()
     }));
-    rig.app.manage(AwayWatch::default());
+    with_the_rule(&rig);
     match over {
         Over::Mode(kind, targets) => choose(&rig, kind, targets),
         Over::Picture => {
@@ -165,8 +206,15 @@ fn set_up(over: Over) -> House {
             choose(&rig, Ambilight, BOTH);
             rig.hue.stream_drops();
         }
+        Over::App(_, kind, targets) => {
+            let mut theirs = outputs(targets);
+            theirs.mode = Some(colour(40, YOURS));
+            block_on(apply_outputs_with(&rig.handle(), theirs)).unwrap();
+            if kind != Solid {
+                choose(&rig, kind, targets);
+            }
+        }
     }
-    assert_eq!(rig.hue.live_area().as_deref(), Some("area-1"), "setup");
     House::over(rig, vec![salon()])
 }
 
@@ -191,6 +239,26 @@ fn saving(house: &House) -> JoinHandle<HueAreaChangeResult> {
             .save("area-1", &revision, &change)
             .await;
         answer(&app, report, say_save)
+    })
+}
+
+fn undoing(house: &House, saved: &HueAreaChangeResult) -> JoinHandle<HueAreaChangeResult> {
+    let app = house.rig.handle();
+    let bridge = house.bridge();
+    let id = saved.undo.as_ref().expect("an undo on offer").id;
+    spawn(async move {
+        let report = Work { app: &app, bridge }.undo(id).await;
+        answer(&app, report, say_undo)
+    })
+}
+
+fn deleting(house: &House) -> JoinHandle<HueAreaChangeResult> {
+    let app = house.rig.handle();
+    let bridge = house.bridge();
+    let revision = house.revision();
+    spawn(async move {
+        let report = Work { app: &app, bridge }.delete("area-1", &revision).await;
+        answer(&app, report, say_delete)
     })
 }
 
@@ -243,7 +311,10 @@ fn press(rig: &Rig, pressed: Press) -> Vec<JoinHandle<()>> {
         let sent = spawn(async move {
             apply_outputs_with(&app, request).await.unwrap();
         });
-        waits_its_turn(rig, ahead);
+        // Nothing holds the turn while an area is deleted, and what is pressed has it at once.
+        wait_until("what was pressed never asked for its turn", || {
+            rig.state().waiting_for_the_turn() > ahead || sent.inner().is_finished()
+        });
         sent
     };
     let on_its_way = match pressed {
@@ -273,7 +344,10 @@ fn press(rig: &Rig, pressed: Press) -> Vec<JoinHandle<()>> {
         }
         Press::LockedAndBack => {
             away_changes(rig, true);
-            waits_its_turn(rig, before);
+            wait_until("the lock never asked for its turn", || {
+                let state = rig.state();
+                state.waiting_for_the_turn() > before || !state.has_work_under_way()
+            });
             away_changes(rig, false);
             Vec::new()
         }
@@ -285,6 +359,15 @@ fn press(rig: &Rig, pressed: Press) -> Vec<JoinHandle<()>> {
             vec![spawn(async move {
                 played.await.unwrap();
             })]
+        }
+        Press::AppCloses => {
+            let (lights, turn) = (AppLighting(app), rule(rig).turn_for_tests());
+            vec![spawn_blocking(move || lights.give_back(&turn))]
+        }
+        Press::AppStarts => {
+            let (lights, turn) = (AppLighting(app), rule(rig).turn_for_tests());
+            let light = AppLight::Scene("party".to_string());
+            vec![spawn_blocking(move || lights.start(&light, &turn).unwrap())]
         }
         Press::Quit => {
             rig.state().mark_closing();
@@ -304,6 +387,22 @@ fn press(rig: &Rig, pressed: Press) -> Vec<JoinHandle<()>> {
     on_its_way
 }
 
+fn rule(rig: &Rig) -> tauri::State<'_, AppLights> {
+    rig.app.state::<AppLights>()
+}
+
+/// Presses with nothing changed. The turn is as busy as a change has it: a press that a newer one overtakes
+/// has none.
+fn press_alone(rig: &Rig, pressed: Press) {
+    let lighting = rig.state();
+    let turn = lighting.hold_transition_for_tests();
+    let on_its_way = press(rig, pressed);
+    drop(turn);
+    for sent in on_its_way {
+        block_on(sent).unwrap();
+    }
+}
+
 /// One more than the `ahead` that did waits for the turn the change has.
 fn waits_its_turn(rig: &Rig, ahead: usize) {
     wait_until("what was pressed never asked for its turn", || {
@@ -311,14 +410,73 @@ fn waits_its_turn(rig: &Rig, ahead: usize) {
     });
 }
 
-/// `facts` once nothing moves any more, or as `wanted` has them.
+/// `facts`, and what a light that stands still has sent last. `lamps` is the
+/// newest colour the stream was given, which tells it once.
+fn all_there_is(rig: &Rig, lamps: &mut Option<String>) -> Value {
+    let mut all = facts(rig);
+    let sent = rig.hue.newest_target().map(|colour| format!("{colour:?}"));
+    *lamps = sent.or(lamps.take());
+    if all["running"]["kind"] == "solid" {
+        let lit = all["running"]["targets"].to_string();
+        if lit.contains("usb") {
+            all["the strip holds"] = json!(last_packet(rig));
+        }
+        if lit.contains("hue") {
+            all["the lamps hold"] = json!(lamps);
+        }
+    }
+    all
+}
+
+const HEARD: &str = "the rule heard";
+const DARK: &str = "the strip is dark";
+
+/// Those once nothing moves any more, with what the rule for apps heard, and for the light of an app those
+/// from after its end too.
+fn to_the_end(rig: &Rig, over: Over, wanted: Option<&[Value]>) -> Vec<Value> {
+    let is_an_apps = over.is_an_apps() || rig.state().outputs.holds_app_light();
+    let rests = |step: usize| {
+        let mut wanted = wanted.and_then(|wanted| wanted.get(step)).cloned();
+        if let Some(wanted) = wanted.as_mut().and_then(Value::as_object_mut) {
+            wanted.retain(|name, _| name != HEARD && name != DARK);
+        }
+        let mut all = settled(rig, wanted.as_ref());
+        all[HEARD] = json!(heard(rig));
+        if is_an_apps && all["running"]["kind"] == "off" {
+            all[DARK] = json!(rig.log.packets().is_empty() || strip_is_dark(rig));
+        }
+        all
+    };
+    let mut all = vec![rests(0)];
+    if is_an_apps {
+        if rig.state().scene_active() {
+            // The end of an app waits for a picture.
+            block_on(stop_preview_scene(rig.handle())).unwrap();
+        }
+        app_closes(rig);
+        // Whoever locked the computer is back, and finds what is theirs.
+        away_changes(rig, false);
+        all.push(rests(1));
+    }
+    all
+}
+
+/// Without the holds: the end of a test crosses with what ended it.
+fn heard(rig: &Rig) -> Vec<String> {
+    let mut all = rule(rig).heard_for_tests();
+    all.retain(|said| !said.starts_with("Hold(") && !said.starts_with("GoOn("));
+    all
+}
+
+/// Those once nothing moves any more, or as `wanted` has them.
 fn settled(rig: &Rig, wanted: Option<&Value>) -> Value {
     let deadline = Instant::now() + Duration::from_secs(4);
     let mut before = Value::Null;
+    let mut lamps = None;
     loop {
         wait_for_rest(rig);
         std::thread::sleep(Duration::from_millis(25));
-        let now = facts(rig);
+        let now = all_there_is(rig, &mut lamps);
         let rests = now == before && now["shown"]["phase"] == "idle";
         let done = wanted.map_or(rests, |wanted| rests && *wanted == now);
         if done || Instant::now() > deadline {
@@ -326,6 +484,15 @@ fn settled(rig: &Rig, wanted: Option<&Value>) -> Value {
         }
         before = now;
     }
+}
+
+fn differ_to_the_end(case: &str, are: &[Value], wanted: &[Value]) -> Vec<String> {
+    assert_eq!(are.len(), wanted.len(), "{case}");
+    let closed = format!("{case}, once the app has closed");
+    let steps = are.iter().zip(wanted).zip([case, &closed]);
+    steps
+        .flat_map(|((is, wanted), step)| differs(step, is, wanted))
+        .collect()
 }
 
 fn differs(case: &str, is: &Value, wanted: &Value) -> Vec<String> {
@@ -366,11 +533,15 @@ fn never_tried(over: Over) -> House {
 fn whatever_the_bridge_makes_of_it_hue_comes_back_to_what_it_lit() {
     let mut wrong = Vec::new();
     for &over in OVERS {
-        let without = settled(&never_tried(over).rig, None);
+        let without = to_the_end(&never_tried(over).rig, over, None);
         for &(bridge, code) in BRIDGES {
             // The silent ones take a real timeout each.
             let is_long = matches!(bridge, Bridge::Silent | Bridge::Deaf);
-            if is_long && !matches!(over, Over::Mode(Solid, _) | Over::Picture) {
+            let sees_the_long_ones = matches!(
+                over,
+                Over::Mode(Solid, _) | Over::Picture | Over::App("campfire", _, BOTH)
+            );
+            if is_long && !sees_the_long_ones {
                 continue;
             }
             let case = format!("over {over:?}, the bridge {bridge:?}");
@@ -396,8 +567,8 @@ fn whatever_the_bridge_makes_of_it_hue_comes_back_to_what_it_lit() {
                 Bridge::Takes | Bridge::InPart | Bridge::Silent | Bridge::Deaf
             );
             assert_eq!(is_there, landed, "{case}");
-            let with = settled(&house.rig, Some(&without));
-            wrong.extend(differs(&case, &with, &without));
+            let with = to_the_end(&house.rig, over, Some(&without));
+            wrong.extend(differ_to_the_end(&case, &with, &without));
         }
     }
     hold(wrong);
@@ -492,21 +663,55 @@ fn hue_that_does_not_come_back_leaves_what_a_failed_restart_leaves() {
         Over::Mode(Solid, BOTH),
         Over::Mode(Ambilight, BOTH),
         Over::Mode(Solid, HUE),
+        Over::App("campfire", Solid, BOTH),
+        Over::App("film", Off, BOTH),
     ] {
         for refusal in refusals {
             let restarted = set_up(over);
             restarted.rig.hue.rescript_starts(&[refusal]);
             block_on(restart_hue_with(&restarted.rig.handle())).unwrap();
-            let without = settled(&restarted.rig, None);
+            let without = to_the_end(&restarted.rig, over, None);
             drop(restarted);
 
             let house = set_up(over);
             house.rig.hue.rescript_starts(&[refusal]);
             let saved = block_on(saving(&house)).unwrap();
             assert_eq!(saved.status.code, "HUE_AREA_SAVED");
-            let with = settled(&house.rig, Some(&without));
+            let with = to_the_end(&house.rig, over, Some(&without));
             let case = format!("over {over:?}, the start {}", refusal.0);
-            wrong.extend(differs(&case, &with, &without));
+            wrong.extend(differ_to_the_end(&case, &with, &without));
+        }
+    }
+    hold(wrong);
+}
+
+/// A mode of the user's runs on without its stream, for Start again. An app's light nobody can start again:
+/// it is over, as with any last output that goes, and nothing comes back when the app closes.
+#[test]
+fn an_apps_light_on_hue_alone_ends_with_a_hue_that_does_not_come_back() {
+    let mut wrong = Vec::new();
+    for over in [
+        Over::App("campfire", Solid, HUE),
+        Over::App("film", Off, HUE),
+    ] {
+        let released = set_up(over);
+        let trigger = HueRuntimeTriggerSource::DeviceSurface;
+        block_on(release_hue_with(&released.rig.handle(), trigger)).unwrap();
+        let without = to_the_end(&released.rig, over, None);
+        assert_eq!(without[0]["shown"]["mode"]["kind"], "off", "setup");
+        assert_eq!(
+            without[0][HEARD].as_array().unwrap().last().unwrap(),
+            "LightEnded"
+        );
+        drop(released);
+        for refusal in ["HUE_BRIDGE_UNREACHABLE", "TRANSIENT_RETRY_SCHEDULED"] {
+            let house = set_up(over);
+            house.rig.hue.script_starts(&[refusal]);
+            let saved = block_on(saving(&house)).unwrap();
+            assert_eq!(saved.status.code, "HUE_AREA_SAVED");
+            let with = to_the_end(&house.rig, over, Some(&without));
+            let case = format!("over {over:?}, the start {refusal}");
+            wrong.extend(differ_to_the_end(&case, &with, &without));
         }
     }
     hold(wrong);
@@ -549,7 +754,7 @@ fn an_area_somebody_deletes_meanwhile_ends_as_one_deleted_here() {
     for &over in OVERS {
         let deleted = set_up(over);
         assert_eq!(deleted.delete().status.code, "HUE_AREA_DELETED");
-        let without = settled(&deleted.rig, None);
+        let without = to_the_end(&deleted.rig, over, None);
         drop(deleted);
         for at in [At::LetGo, At::Write] {
             let case = format!("over {over:?}, deleted at {at:?}");
@@ -568,8 +773,8 @@ fn an_area_somebody_deletes_meanwhile_ends_as_one_deleted_here() {
             let saved = block_on(saved).unwrap();
             assert_eq!(saved.status.code, "HUE_AREA_GONE", "{case}");
             assert!(saved.undo.is_none(), "{case}");
-            let with = settled(&house.rig, Some(&without));
-            wrong.extend(differs(&case, &with, &without));
+            let with = to_the_end(&house.rig, over, Some(&without));
+            wrong.extend(differ_to_the_end(&case, &with, &without));
         }
     }
     hold(wrong);
@@ -579,16 +784,27 @@ fn an_area_somebody_deletes_meanwhile_ends_as_one_deleted_here() {
 // Something is pressed
 // ---------------------------------------------------------------------------
 
-/// Presses `pressed` where the change is `at`, and lets it go on.
 fn save_and_press(house: &House, at: At, pressed: Press) -> HueAreaChangeResult {
+    change_and_press(house, at, pressed, saving)
+}
+
+/// Presses `pressed` where the change is `at`, and lets it go on.
+fn change_and_press(
+    house: &House,
+    at: At,
+    pressed: Press,
+    changing: impl Fn(&House) -> JoinHandle<HueAreaChangeResult>,
+) -> HueAreaChangeResult {
     let rig = &house.rig;
     let on_its_way;
     let saved;
     match at {
         At::LetGo => {
             let gate = rig.hue.hold_stops();
-            saved = saving(house);
-            wait_until("Hue lets go", || rig.hue.let_go_entered() == 1);
+            let ends = || rig.hue.let_go_entered() + rig.hue.stops_entered();
+            let before = ends();
+            saved = changing(house);
+            wait_until("Hue lets go", || ends() > before);
             on_its_way = press(rig, pressed);
             gate.add_permits(64);
         }
@@ -599,7 +815,7 @@ fn save_and_press(house: &House, at: At, pressed: Press) -> HueAreaChangeResult 
                 arrived.send(()).unwrap();
                 let _ = told.recv_timeout(Duration::from_secs(20));
             }))]);
-            saved = saving(house);
+            saved = changing(house);
             writes
                 .recv_timeout(Duration::from_secs(20))
                 .expect("the area is written");
@@ -609,7 +825,7 @@ fn save_and_press(house: &House, at: At, pressed: Press) -> HueAreaChangeResult 
         At::Start => {
             let gate = rig.hue.hold_starts();
             let starts = rig.hue.starts_entered();
-            saved = saving(house);
+            saved = changing(house);
             wait_until("Hue starts", || rig.hue.starts_entered() > starts);
             on_its_way = press(rig, pressed);
             gate.add_permits(64);
@@ -630,7 +846,7 @@ fn whatever_is_pressed_meanwhile_ends_as_without_the_change() {
         .filter(|over| !matches!(over, Over::Mode(Effect, _) | Over::Reconnects));
     for &over in overs {
         for &pressed in PRESSES {
-            let on_hue_alone = matches!(over, Over::Mode(_, HUE));
+            let on_hue_alone = matches!(over, Over::Mode(_, HUE) | Over::App(_, _, HUE));
             if pressed == Press::Unplugged && on_hue_alone {
                 continue;
             }
@@ -638,17 +854,17 @@ fn whatever_is_pressed_meanwhile_ends_as_without_the_change() {
             if pressed == Press::PictureStopped && !plays {
                 continue;
             }
-            // The turn is as busy there as it is here: a press that a newer one overtakes has none.
+            // A picture or a test has the lights first, and an app waits for it.
+            let may_start = matches!(over, Over::Mode(..) | Over::App(..));
+            if pressed == Press::AppCloses && !over.is_an_apps()
+                || pressed == Press::AppStarts && !may_start
+            {
+                continue;
+            }
             let without = {
                 let rig = never_tried(over).rig;
-                let lighting = rig.state();
-                let turn = lighting.hold_transition_for_tests();
-                let on_its_way = press(&rig, pressed);
-                drop(turn);
-                for sent in on_its_way {
-                    block_on(sent).unwrap();
-                }
-                settled(&rig, None)
+                press_alone(&rig, pressed);
+                to_the_end(&rig, over, None)
             };
             for at in [At::LetGo, At::Write, At::Start] {
                 let case = format!("over {over:?}, {pressed:?} pressed at {at:?}");
@@ -660,26 +876,202 @@ fn whatever_is_pressed_meanwhile_ends_as_without_the_change() {
                     "{case}: {:?}",
                     saved.status
                 );
-                let mut with = settled(&house.rig, Some(&without));
+                // The quit's own stop of Hue is not the lighting's, and is not waited for.
+                let wanted = (pressed != Press::Quit).then_some(&without[..]);
+                let mut with = to_the_end(&house.rig, over, wanted);
                 if pressed == Press::Quit {
-                    // The quit's own stop of Hue is not the lighting's, and no part of this.
-                    with["hue"] = without["hue"].clone();
+                    for (with, without) in with.iter_mut().zip(&without) {
+                        with["hue"] = without["hue"].clone();
+                    }
                 }
-                wrong.extend(differs(&case, &with, &without));
+                wrong.extend(differ_to_the_end(&case, &with, &without));
                 // Off turns the lamps off, the ones Hue had just let go of too.
                 let is_off = matches!(pressed, Press::Mode(Off) | Press::Locked);
                 let had_a_mode = !matches!(over, Over::Picture | Over::Test);
+                let is_handed_back = over.hands_back() && pressed != Press::Mode(Off);
+                let is_off = is_off && !is_handed_back;
                 let put_out = house.rig.hue.stop_lights()[stops..].to_vec();
                 if is_off && had_a_mode && put_out.last() != Some(&HueLightsAfterStop::TurnOff) {
                     wrong.push(format!("{case}: the lamps stay on ({put_out:?})"));
                 }
+                let goes_dark = matches!(pressed, Press::OffAndOn | Press::LockedAndBack);
                 if !is_off
-                    && !matches!(pressed, Press::OffAndOn | Press::LockedAndBack)
+                    && (!goes_dark || is_handed_back && pressed == Press::LockedAndBack)
                     && put_out.contains(&HueLightsAfterStop::TurnOff)
                 {
                     wrong.push(format!("{case}: the lamps were turned off"));
                 }
             }
+        }
+    }
+    hold(wrong);
+}
+
+/// What matters while an app has the lights.
+const PRESSES_OVER_AN_APP: &[Option<Press>] = &[
+    None,
+    Some(Press::Mode(Off)),
+    Some(Press::Mode(Effect)),
+    Some(Press::AppCloses),
+    Some(Press::Unplugged),
+    Some(Press::LockedAndBack),
+];
+
+fn apps_lights() -> impl Iterator<Item = Over> {
+    OVERS.iter().copied().filter(|over| over.is_an_apps())
+}
+
+/// The lights go out of the area again while the app's light is on it: one more pause.
+#[test]
+fn an_undo_under_an_apps_light_ends_as_without_it() {
+    let mut wrong = Vec::new();
+    for over in apps_lights() {
+        for &pressed in PRESSES_OVER_AN_APP {
+            if pressed == Some(Press::Unplugged) && matches!(over, Over::App(_, _, HUE)) {
+                continue;
+            }
+            let without = {
+                let rig = set_up(over).rig;
+                if let Some(pressed) = pressed {
+                    press_alone(&rig, pressed);
+                }
+                to_the_end(&rig, over, None)
+            };
+            for at in [At::LetGo, At::Write, At::Start] {
+                let case = format!("over {over:?}, {pressed:?} pressed at {at:?} of the undo");
+                let house = set_up(over);
+                let saved = block_on(saving(&house)).unwrap();
+                let undone = match pressed {
+                    Some(pressed) => {
+                        change_and_press(&house, at, pressed, |house| undoing(house, &saved))
+                    }
+                    None => block_on(undoing(&house, &saved)).unwrap(),
+                };
+                assert_eq!(
+                    undone.status.code, "HUE_AREA_UNDONE",
+                    "{case}: {:?}",
+                    undone.status
+                );
+                let now = house.hue.area("area-1");
+                assert_eq!(now["locations"], salon()["locations"], "{case}");
+                let with = to_the_end(&house.rig, over, Some(&without));
+                wrong.extend(differ_to_the_end(&case, &with, &without));
+                if pressed.is_none() {
+                    break;
+                }
+            }
+        }
+    }
+    hold(wrong);
+}
+
+/// Hue leaves the mode with its area, the app's and the user's under it. Beside a strip both go on there, and
+/// on Hue alone both are over.
+#[test]
+fn a_delete_under_an_apps_light_leaves_what_it_leaves_of_the_users_own() {
+    let mut wrong = Vec::new();
+    for over in apps_lights() {
+        for &pressed in PRESSES_OVER_AN_APP {
+            let on_hue_alone = matches!(over, Over::App(_, _, HUE));
+            if pressed == Some(Press::Unplugged) && on_hue_alone {
+                continue;
+            }
+            // The app has closed by the end, and what is left is the user's: as if a light of their own had
+            // lit the area, and gone out with the app where they had none on.
+            let without = {
+                let Over::App(_, kind, targets) = over else {
+                    unreachable!("an app's light")
+                };
+                let house = without_the_app(Over::App("", Solid, targets));
+                assert_eq!(house.delete().status.code, "HUE_AREA_DELETED");
+                let pressed = pressed.filter(|pressed| *pressed != Press::AppCloses);
+                // A mode by hand is chosen over what the user had. All else happens to what is lit.
+                let by_hand = matches!(pressed, Some(Press::Mode(_)));
+                let off = (kind == Off).then_some(Press::Mode(Off));
+                let steps = if by_hand {
+                    [off, pressed]
+                } else {
+                    [pressed, off]
+                };
+                for step in steps.into_iter().flatten() {
+                    press_alone(&house.rig, step);
+                    wait_for_rest(&house.rig);
+                }
+                settled(&house.rig, None)
+            };
+            for at in [At::LetGo, At::Write] {
+                let lights_again = pressed.is_some_and(|pressed| LIGHTS_AGAIN.contains(&pressed));
+                if at == At::LetGo && on_hue_alone && lights_again {
+                    // Kept: the next test.
+                    continue;
+                }
+                let case = format!("over {over:?}, {pressed:?} pressed at {at:?} of the delete");
+                let house = set_up(over);
+                let deleted = match pressed {
+                    Some(pressed) => change_and_press(&house, at, pressed, deleting),
+                    None => block_on(deleting(&house)).unwrap(),
+                };
+                assert_eq!(
+                    deleted.status.code, "HUE_AREA_DELETED",
+                    "{case}: {:?}",
+                    deleted.status
+                );
+                if pressed.is_none() {
+                    let shown = settled(&house.rig, None)["shown"].clone();
+                    assert_eq!(shown["forApp"], !on_hue_alone, "{case}: {shown}");
+                    assert_eq!(
+                        shown["mode"]["kind"] == "off",
+                        on_hue_alone,
+                        "{case}: {shown}"
+                    );
+                }
+                app_closes(&house.rig);
+                let mut with = settled(&house.rig, Some(&without));
+                if pressed == Some(Press::Unplugged) && over.hands_back() {
+                    // The app's light went with the strip, and the page says so. An Off by hand says nothing.
+                    let reason = &mut with["shown"]["usbHeldOutReason"];
+                    assert_eq!(reason.take(), "unpluggedLightsOff", "{case}");
+                }
+                wrong.extend(differs(&case, &with, &without));
+                assert!(!house.rig.hue.runtime_active(), "{case}");
+                // No frame reaches a strip that is unplugged.
+                let is_there = !on_hue_alone && pressed != Some(Press::Unplugged);
+                if with["running"]["kind"] == "off" && is_there {
+                    assert!(strip_is_dark(&house.rig), "{case}: the strip stays on");
+                }
+                if pressed.is_none() {
+                    break;
+                }
+            }
+        }
+    }
+    hold(wrong);
+}
+
+/// These start Hue on the area it is letting go of, where Hue is all there is.
+const LIGHTS_AGAIN: &[Press] = &[Press::Mode(Effect), Press::LockedAndBack];
+
+#[test]
+fn an_area_lit_again_as_hue_lets_go_of_it_is_kept_and_the_light_runs() {
+    let mut wrong = Vec::new();
+    for over in apps_lights().filter(|over| matches!(over, Over::App(_, _, HUE))) {
+        for &pressed in LIGHTS_AGAIN {
+            let without = {
+                let rig = set_up(over).rig;
+                press_alone(&rig, pressed);
+                to_the_end(&rig, over, None)
+            };
+            let case = format!("over {over:?}, {pressed:?}");
+            let house = set_up(over);
+            let kept = change_and_press(&house, At::LetGo, pressed, deleting);
+            assert_eq!(
+                kept.status.code, "HUE_AREA_STILL_LIT",
+                "{case}: {:?}",
+                kept.status
+            );
+            assert_eq!(house.hue.area("area-1")["locations"], salon()["locations"]);
+            let with = to_the_end(&house.rig, over, Some(&without));
+            wrong.extend(differ_to_the_end(&case, &with, &without));
         }
     }
     hold(wrong);
@@ -705,6 +1097,30 @@ fn a_dim_meanwhile_is_not_lost() {
             });
         }
     }
+}
+
+/// It is that run's alone, and gone with it.
+#[test]
+fn a_dim_of_an_apps_light_meanwhile_is_not_the_users() {
+    let mut wrong = Vec::new();
+    for over in apps_lights() {
+        let undimmed = to_the_end(&set_up(over).rig, over, None);
+        let without = {
+            let rig = set_up(over).rig;
+            press_alone(&rig, Press::Dimmed);
+            to_the_end(&rig, over, None)
+        };
+        assert_ne!(without[0]["shown"], undimmed[0]["shown"], "{over:?}: setup");
+        assert_eq!(without[1], undimmed[1], "{over:?}");
+        for at in [At::LetGo, At::Write, At::Start] {
+            let house = set_up(over);
+            save_and_press(&house, at, Press::Dimmed);
+            let with = to_the_end(&house.rig, over, Some(&without));
+            let case = format!("over {over:?}, at {at:?}");
+            wrong.extend(differ_to_the_end(&case, &with, &without));
+        }
+    }
+    hold(wrong);
 }
 
 /// The bridge has not answered yet, and a strip that plays on after Off reads as an Off that failed.

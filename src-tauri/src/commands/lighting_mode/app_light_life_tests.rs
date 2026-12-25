@@ -34,7 +34,7 @@ const BOTH: &[&str] = &["usb", "hue"];
 const HUE: &[&str] = &["hue"];
 
 /// The user's own brightness, which no light of an app is to become.
-pub(super) const YOURS: f32 = 0.35;
+pub(crate) const YOURS: f32 = 0.35;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Over {
@@ -165,7 +165,7 @@ const ENDS: &[End] = &[
     End::Quit,
 ];
 
-pub(super) fn solid(r: u8, brightness: f32) -> LightingModeConfig {
+pub(crate) fn solid(r: u8, brightness: f32) -> LightingModeConfig {
     LightingModeConfig {
         kind: LightingModeKind::Solid,
         solid: Some(SolidColorPayload {
@@ -221,7 +221,7 @@ fn light_of(plays: Plays) -> AppLight {
     }
 }
 
-pub(super) fn with_the_rule(rig: &Rig) {
+pub(crate) fn with_the_rule(rig: &Rig) {
     rig.app.manage(AwayWatch::default());
     let lights = std::sync::Arc::new(AppLighting(rig.handle()));
     rig.app.manage(AppLights::new(
@@ -237,12 +237,12 @@ pub(super) fn apps(rig: &Rig) -> tauri::State<'_, AppLights> {
 }
 
 /// The app was in front long enough.
-pub(super) fn starts(rig: &Rig, light: &AppLight) -> Result<(), NotStarted> {
+pub(crate) fn starts(rig: &Rig, light: &AppLight) -> Result<(), NotStarted> {
     AppLighting(rig.handle()).start(light, &apps(rig).turn_for_tests())
 }
 
 /// Its last window is gone.
-pub(super) fn closes(rig: &Rig) {
+pub(crate) fn closes(rig: &Rig) {
     AppLighting(rig.handle()).give_back(&apps(rig).turn_for_tests());
 }
 
