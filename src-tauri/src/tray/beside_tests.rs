@@ -268,7 +268,8 @@ fn it_closes_once_the_leds_it_stayed_open_for_are_off() {
 
 #[test]
 fn what_is_said_is_in_the_contracts_words() {
-    let contract = include_str!("../../../src/shared/contracts/shell.ts");
+    // A checkout on Windows may end its lines in CRLF.
+    let contract = include_str!("../../../src/shared/contracts/shell.ts").replace("\r\n", "\n");
     let part = |from: &str, to: &str| {
         let (_, rest) = contract.split_once(from).unwrap();
         rest.split_once(to).unwrap().0
