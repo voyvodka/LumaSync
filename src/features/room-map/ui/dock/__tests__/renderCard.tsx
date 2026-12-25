@@ -48,7 +48,7 @@ export const lightNow = (status: LightNow["status"], port: string | null): Light
   id: port === null ? null : "own",
   lit: false,
   word: status === "disconnected" ? "lights:state.notConnected" : null,
-  blinks: status === "connected",
+  off: false,
 });
 
 export const cardSource = (over: Partial<CardSource> = {}): CardSource => ({

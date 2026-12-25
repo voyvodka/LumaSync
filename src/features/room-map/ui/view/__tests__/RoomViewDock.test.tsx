@@ -63,6 +63,7 @@ function Harness({
   canIdentify = true,
   blink = stripBlink(),
   strip = "connected",
+  off = false,
   backlight = STRIPS[0]!,
   level = 0.8,
 }: {
@@ -74,6 +75,7 @@ function Harness({
   canIdentify?: boolean;
   blink?: StripBlink;
   strip?: UsbStripConnectionStatus;
+  off?: boolean;
   backlight?: UsbStripPlacement | null;
   level?: number | null;
 }) {
@@ -86,7 +88,7 @@ function Harness({
       selected={LIGHTS.find((l) => l.id === selectedId) ?? null}
       strips={STRIPS}
       backlight={backlight}
-      stripStatus={() => lightNow(strip, "COM3")}
+      stripStatus={() => ({ ...lightNow(strip, "COM3"), off })}
       hueNow={lightNow("connected", null)}
       identify={hueIdentify}
       blink={blink}
@@ -232,6 +234,10 @@ describe("RoomViewDock", () => {
     expect(offline.getAttribute("title")).toBe("roomMap:view.blinkOffline");
     fireEvent.click(offline);
     unmount();
+    const { unmount: gone } = render(<Harness initial="usb-s1" strip="disconnected" off blink={blink} />);
+    expect(liveButton("dock-blink").getAttribute("title")).toBe("roomMap:view.blinkOff");
+    fireEvent.click(liveButton("dock-blink"));
+    gone();
     render(<Harness initial="tv" backlight={null} blink={blink} />);
     expect(liveButton("dock-blink").getAttribute("title")).toBe("roomMap:view.blinkNoBacklight");
     fireEvent.click(liveButton("dock-blink"));
