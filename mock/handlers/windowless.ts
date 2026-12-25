@@ -22,6 +22,7 @@
  */
 
 import { DISPLAY_OVERLAY_COMMANDS, DISPLAY_OVERLAY_STATUS } from "../../src/shared/contracts/display";
+import type { HueRuntimeTarget } from "../../src/shared/contracts/hue";
 import {
   NOTIFICATION_RESULT_CODES,
   PLATFORM_COMMANDS,
@@ -40,10 +41,22 @@ import { SHELL_COMMANDS } from "../../src/shared/contracts/shell";
 import { primaryStripOf } from "../../src/features/strips/model/stripSelectors";
 import { displaySnapshot } from "../displays";
 import { attachTwinChannel, emitMockEvent, mockTwinLayout } from "../events";
-import { getWorld } from "../state";
+import { getWorld, mutate } from "../state";
 import type { TypedHandlers } from "./types";
 
 let session: PreviewSession = { state: "closed" };
+
+/** A test has the lights until a picture starts; the lighting says how it ends. */
+let makeWay = (): void => {};
+export function onSceneStart(ends: () => void): void {
+  makeWay = ends;
+}
+
+/** The lights hear of it too: a picture lights them over any mode. */
+function announce(): void {
+  void emitMockEvent(PREVIEW_EVENTS.SESSION, session);
+  mutate(() => {});
+}
 
 const USUAL_BAR: PreviewBar = { open: true, opensUp: false, side: "center", narrow: false };
 let bar = USUAL_BAR;
@@ -69,8 +82,8 @@ export function getMockPreviewBar(): PreviewBar {
 export function endScene(): void {
   if (session.state !== "scene") return;
   const { displayId, ledsHeldForCapture } = session;
-  session = { state: "live", displayId, bar, ledsHeldForCapture, lights: previewLights() };
-  void emitMockEvent(PREVIEW_EVENTS.SESSION, session);
+  session = { state: "live", displayId, bar, ledsHeldForCapture, lights: previewLights(), sceneStarting: false };
+  announce();
 }
 
 /** As `preview/lights.rs` tells them. */
@@ -89,6 +102,15 @@ function previewLights(): PreviewLights {
 }
 
 export const isScenePlaying = (): boolean => session.state === "scene";
+
+/** What a playing picture lights, whatever the mode under it does; `null` with none. */
+export function sceneTargets(): HueRuntimeTarget[] | null {
+  if (session.state !== "scene") return null;
+  const { activeStreamerElsewhere, credentialValid } = getWorld().hue;
+  const { strip, hue } = previewLights();
+  const onHue = hue === "lit" && credentialValid && !activeStreamerElsewhere;
+  return [...(strip === "lit" ? (["usb"] as const) : []), ...(onHue ? (["hue"] as const) : [])];
+}
 
 const sessionResult = (code: PreviewSessionStatusCode, message: string): PreviewSessionResult => ({
   session,
@@ -122,6 +144,7 @@ export const windowlessHandlers = {
       bar,
       ledsHeldForCapture: false,
       lights: previewLights(),
+      sceneStarting: false,
     };
     void emitMockEvent(PREVIEW_EVENTS.SESSION, session);
     return sessionResult(PREVIEW_STATUS.OPENED, "Preview opened (no window in a browser tab)");
@@ -129,7 +152,7 @@ export const windowlessHandlers = {
   [PREVIEW_COMMANDS.CLOSE_PREVIEW]: () => {
     if (session.state === "closed") return sessionResult(PREVIEW_STATUS.NOT_OPEN, "No preview is open.");
     session = { state: "closed" };
-    void emitMockEvent(PREVIEW_EVENTS.SESSION, session);
+    announce();
     return sessionResult(PREVIEW_STATUS.CLOSED, "Preview closed.");
   },
   /** Real, not plausible: the DevPanel's frame stream feeds this channel. */
@@ -159,6 +182,7 @@ export const windowlessHandlers = {
   [PREVIEW_COMMANDS.START_SCENE]: ({ payload }) => {
     if (session.state === "closed") return sessionResult(PREVIEW_STATUS.NOT_OPEN, "No preview is open.");
     const { displayId, ledsHeldForCapture } = session;
+    makeWay();
     session = {
       state: "scene",
       displayId,
@@ -174,7 +198,7 @@ export const windowlessHandlers = {
           ? session.sceneBlackBorders
           : false,
     };
-    void emitMockEvent(PREVIEW_EVENTS.SESSION, session);
+    announce();
     // No capture to measure in a tab: a plausible answer, so the row can be seen. Later than the
     // session event, which is what makes the popup listen for it.
     if (payload.kind === "latency") {

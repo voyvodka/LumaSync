@@ -41,7 +41,7 @@ import { stripsOf } from "../../src/features/strips/model/stripSelectors";
 import { withoutWledDevice } from "../../src/features/strips/model/stripWrites";
 import { status } from "./status";
 import type { TypedHandlers } from "./types";
-import { endScene } from "./windowless";
+import { endScene, onSceneStart } from "./windowless";
 
 let revision = 0;
 let requestId = 0;
@@ -95,6 +95,11 @@ function endTest(): boolean {
   }
   return ended;
 }
+
+// A picture was pressed last, so a running test ends, and its window hears of it.
+onSceneStart(() => {
+  if (endTest()) publish();
+});
 
 /** A test pattern has the lights, whether or not it named any. */
 export const isTesting = (): boolean => runningTest !== null;
