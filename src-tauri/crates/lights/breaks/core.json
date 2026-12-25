@@ -1,0 +1,149 @@
+[
+  {
+    "rule": "a cable knows its wire time",
+    "file": "src/kit.rs",
+    "find": "gap: wire_time(packet.len(), baud) + deaf,",
+    "put": "gap: ms(1),",
+    "test": "lumasync"
+  },
+  {
+    "rule": "the channel order reaches every byte colour",
+    "file": "src/light.rs",
+    "find": "profile.order.map(|channel| rgbw[channel].min(profile.top))",
+    "put": "[0, 1, 2].map(|channel: usize| rgbw[channel].min(profile.top))",
+    "test": "light"
+  },
+  {
+    "rule": "a stranger's length is not waited for",
+    "file": "src/framing.rs",
+    "find": "            .filter(|whole| *whole <= MOST)\n",
+    "put": "",
+    "test": "framing"
+  },
+  {
+    "rule": "a driver opens no socket",
+    "file": "src/drivers/wiz.rs",
+    "find": "pub struct Wiz;",
+    "put": "pub struct Wiz;\npub fn leak() -> bool {\n    std::net::UdpSocket::bind(\"127.0.0.1:0\").is_ok()\n}",
+    "clippy": true
+  },
+  {
+    "rule": "a driver reads no clock",
+    "file": "src/drivers/wiz.rs",
+    "find": "pub struct Wiz;",
+    "put": "pub struct Wiz;\npub fn late() -> bool {\n    std::time::Instant::now().elapsed().is_zero()\n}",
+    "clippy": true
+  },
+  {
+    "rule": "a driver does not panic",
+    "file": "src/drivers/wled.rs",
+    "find": ".and_then(|count| u16::try_from(count).ok())",
+    "put": ".map(|count| u16::try_from(count).unwrap())",
+    "clippy": true
+  },
+  {
+    "rule": "no light has more zones than memory is made for",
+    "file": "src/shape.rs",
+    "find": "(1..=MOST_ZONES).contains(&self.zones())",
+    "put": "self.zones() > 0",
+    "test": "link"
+  },
+  {
+    "rule": "a login never reaches a log",
+    "file": "src/driver.rs",
+    "find": "self.header.as_ref().map(|(name, _)| name)",
+    "put": "self.header.as_ref()",
+    "test": "link"
+  },
+  {
+    "rule": "white is taken out of the light, not out of its values",
+    "file": "src/light.rs",
+    "find": "rounded.settle(light, rounding, white, dimmed, |four| {\n                *four = four.map(|channel| channel.map(encoded));\n            });",
+    "put": "rounded.settle(light, rounding, white, |light| dimmed(light).map(|c| c.map(|v| profile.curve.encode(v))), |four| {\n                *four = four.map(|channel| channel.map(|v| v * 255.0));\n            });",
+    "test": "light"
+  },
+  {
+    "rule": "LEDs on a header that are dark draw as well",
+    "file": "src/light.rs",
+    "find": "(2500.0 - leds)",
+    "put": "2500.0",
+    "test": "asus"
+  },
+  {
+    "rule": "a count set by hand wins over the one of the model",
+    "file": "src/kit.rs",
+    "find": "                (zones, CountFrom::Device) => (zones, CountFrom::Table),\n                by_hand => by_hand,",
+    "put": "                _ => (zones, CountFrom::Table),",
+    "test": "skydimo"
+  },
+  {
+    "rule": "a dimmed picture is not rounded up past the limit",
+    "file": "src/light.rs",
+    "find": "(most - rounded_up).max(0.0)",
+    "put": "(most - 0.0 * rounded_up).max(0.0)",
+    "test": "gigabyte"
+  },
+  {
+    "rule": "the limit has room for what is held",
+    "file": "src/light.rs",
+    "find": "(0.5 + HOLD) / 255.0",
+    "put": "0.5 / 255.0",
+    "test": "light"
+  },
+  {
+    "rule": "a drawn picture has its white taken out as well",
+    "file": "src/light.rs",
+    "find": "white.map_or((light, 0.0), |tone| take_white(light, tone))",
+    "put": "white.map_or((light, 0.0), |_| (light, 0.0))",
+    "test": "light"
+  },
+  {
+    "rule": "eight neighbours share a step",
+    "file": "src/rounding.rs",
+    "find": "Rounding::Shared => SHARES,",
+    "put": "Rounding::Shared => [0.5; LANES],",
+    "test": "light"
+  },
+  {
+    "rule": "a byte is held against noise",
+    "file": "src/rounding.rs",
+    "find": "let close = at > last - HOLD && at < last + 1.0 + HOLD;",
+    "put": "let close = at > last && at < last + 1.0;",
+    "test": "light"
+  },
+  {
+    "rule": "a dark colour is one decision",
+    "file": "src/rounding.rs",
+    "find": "const ONE_DECISION: f32 = 2.0;",
+    "put": "const ONE_DECISION: f32 = 0.0;",
+    "test": "light"
+  },
+  {
+    "rule": "a white LED takes over its own colour",
+    "file": "src/rounding.rs",
+    "find": "(light[c] - w * tone[c]).max(0.0)",
+    "put": "(light[c] - w).max(0.0)",
+    "test": "light"
+  },
+  {
+    "rule": "a board has time to show a frame above the default speed",
+    "file": "src/kit.rs",
+    "find": "gap: wire_time(packet.len(), baud) + deaf,",
+    "put": "gap: wire_time(packet.len(), baud),",
+    "test": "adalight"
+  },
+  {
+    "rule": "at the default speed a frame follows the last one at once",
+    "file": "src/kit.rs",
+    "find": "if baud <= DEFAULT_BAUD {",
+    "put": "if baud < DEFAULT_BAUD {",
+    "test": "lumasync"
+  },
+  {
+    "rule": "a board is left alone until it has shown the frame it was slow to take",
+    "file": "src/kit.rs",
+    "find": "        out.rest(*deaf);\n",
+    "put": "",
+    "test": "adalight"
+  }
+]

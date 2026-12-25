@@ -1,0 +1,16 @@
+disallowed-types = [
+  { path = "std::net::UdpSocket", reason = "a driver asks its Link" },
+  { path = "std::net::TcpStream", reason = "a driver asks its Link" },
+  { path = "std::net::TcpListener", reason = "a driver asks its Link" },
+  { path = "std::net::IpAddr", reason = "a driver never learns an address" },
+  { path = "std::net::Ipv4Addr", reason = "a driver never learns an address" },
+  { path = "std::net::SocketAddr", reason = "a driver never learns an address" },
+  { path = "std::time::Instant", reason = "the caller says what time it is" },
+  { path = "std::time::SystemTime", reason = "the caller says what time it is" },
+  { path = "std::sync::Mutex", reason = "one thread owns a session" },
+  { path = "std::fs::File", reason = "the app keeps what has to survive" },
+]
+disallowed-methods = [
+  { path = "std::thread::sleep", reason = "use Link::pause" },
+  { path = "std::thread::spawn", reason = "the app owns the threads" },
+]

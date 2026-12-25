@@ -1,0 +1,177 @@
+[
+  {
+    "rule": "the scene from before is a power cut",
+    "file": "src/drivers/nanoleaf.rs",
+    "find": "Some(now) if is_same(&now, &session.before) => News::SessionLost,",
+    "put": "Some(now) if session.ids.is_empty() && is_same(&now, &session.before) => News::SessionLost,",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "a colour chosen in the app is not our stream",
+    "file": "src/drivers/nanoleaf.rs",
+    "find": "        _ => Some(false),",
+    "put": "        Some(name) if name.starts_with('*') => Some(true),\n        _ => Some(false),",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "a stream without a name is not called ours for certain",
+    "file": "src/drivers/nanoleaf.rs",
+    "find": "Some(\"\") | None if now[\"mode\"] == \"effect\" => None,",
+    "put": "Some(\"\") | None if now[\"mode\"] == \"effect\" => Some(true),",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "a string's doubt outlives half an answer",
+    "file": "src/drivers/nanoleaf.rs",
+    "find": "return News::Present;",
+    "put": "return News::Alive;",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "a string is judged by its state and its scene",
+    "file": "src/drivers/nanoleaf.rs",
+    "find": "            Some(_) => SCENE,",
+    "put": "            Some(_) => STATE,",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "an unreadable answer is not a person",
+    "file": "src/drivers/nanoleaf.rs",
+    "find": "            None => News::Alive,",
+    "put": "            None => News::TakenOver,",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "the scene from before comes from the disk while it streams",
+    "file": "src/drivers/nanoleaf.rs",
+    "find": ".filter(|_| streaming != Some(false))",
+    "put": ".filter(|_| streaming.is_none() && first)",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "the end leaves a choice alone",
+    "file": "src/drivers/nanoleaf.rs",
+    "find": "            if chosen {\n",
+    "put": "            if chosen && now.is_null() {\n",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "who was switched off stays off",
+    "file": "src/drivers/nanoleaf.rs",
+    "find": "off |= goal[\"on\"] == false || now[\"on\"] == false;",
+    "put": "off |= goal[\"on\"] == false;",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "the TV's own mode comes back",
+    "file": "src/drivers/nanoleaf.rs",
+    "find": "now[\"mirror\"] = match",
+    "put": "now[\"unread\"] = match",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "an effect that was never saved ends as a colour",
+    "file": "src/drivers/nanoleaf.rs",
+    "find": "    if before[\"mode\"] == \"effect\" && lost {",
+    "put": "    if before[\"mode\"] == \"none\" && lost {",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "of two counts the smaller one is used",
+    "file": "src/drivers/nanoleaf.rs",
+    "find": "known.min(told)",
+    "put": "known.max(told)",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "a count set by hand is not cut by an old one",
+    "file": "src/drivers/nanoleaf.rs",
+    "find": "setup.known_zones.filter(|_| setup.zones.is_none())",
+    "put": "setup.known_zones",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "a count nobody can have is refused",
+    "file": "src/drivers/nanoleaf.rs",
+    "find": "(1..=MOST_ZONES).contains(&usize::from(*told))",
+    "put": "usize::from(*told) > 0 && MOST_ZONES > 0",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "no datagram is cut into fragments",
+    "file": "src/drivers/nanoleaf.rs",
+    "find": "const PER_DATAGRAM: usize = 183;",
+    "put": "const PER_DATAGRAM: usize = 184;",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "a light the layout does not reach is dark",
+    "file": "src/drivers/nanoleaf.rs",
+    "find": "light.next().map_or([0; 3], |light| light.bytes())",
+    "put": "light.next().map_or([1; 3], |light| light.bytes())",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "a token cannot change the path",
+    "file": "src/drivers/nanoleaf.rs",
+    "find": "byte.is_ascii_alphanumeric()",
+    "put": "byte.is_ascii()",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "the controller has no light",
+    "file": "src/drivers/nanoleaf/layout.rs",
+    "find": "1 | 12 | 16 | 19 | 20 => return None,",
+    "put": "1 | 16 | 19 | 20 => return None,",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "the wall turns by minus the orientation",
+    "file": "src/drivers/nanoleaf/layout.rs",
+    "find": "x: (x * cos + y * sin) * metres,\n            y: (y * cos - x * sin) * metres,",
+    "put": "x: (x * cos - y * sin) * metres,\n            y: (y * cos + x * sin) * metres,",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "the strip behind a TV follows its ids",
+    "file": "src/drivers/nanoleaf/layout.rs",
+    "find": "ids.sort_unstable();",
+    "put": "ids.reverse();",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "a first answer without the state is not all of it",
+    "file": "src/drivers/nanoleaf.rs",
+    "find": "!all[\"state\"].is_null() && !all[\"effects\"][\"select\"].is_null()",
+    "put": "!all[\"panelLayout\"].is_null()",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "white comes back as white",
+    "file": "src/drivers/nanoleaf.rs",
+    "find": "json!({ \"ct\": value(\"ct\") })",
+    "put": "json!({ \"hue\": value(\"hue\") })",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "another white is a person",
+    "file": "src/drivers/nanoleaf.rs",
+    "find": "&[\"mode\", \"ct\"]",
+    "put": "&[\"mode\"]",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "a scene somebody chose gets the own brightness back",
+    "file": "src/drivers/nanoleaf.rs",
+    "find": "if own.is_u64() && now[\"on\"] == true",
+    "put": "if own.is_u64() && now[\"on\"] == false",
+    "test": "nanoleaf"
+  },
+  {
+    "rule": "a scene chosen just before the end gets the own brightness back",
+    "file": "src/drivers/nanoleaf.rs",
+    "find": "            if chosen {\n                give_brightness_back(link, before, &now)?;",
+    "put": "            if chosen {",
+    "test": "nanoleaf"
+  }
+]

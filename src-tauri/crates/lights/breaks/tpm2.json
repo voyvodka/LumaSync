@@ -1,0 +1,16 @@
+[
+  {
+    "rule": "no colour is read as a command by WLED",
+    "file": "src/drivers/tpm2.rs",
+    "find": "!(light.len() * 3 / 256).is_multiple_of(3)",
+    "put": "false",
+    "test": "tpm2"
+  },
+  {
+    "rule": "a count WLED reads right gets nothing more",
+    "file": "src/drivers/tpm2.rs",
+    "find": "!(light.len() * 3 / 256).is_multiple_of(3)",
+    "put": "true",
+    "test": "tpm2"
+  }
+]

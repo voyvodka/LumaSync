@@ -1,0 +1,65 @@
+[
+  {
+    "rule": "the push flag is on the last packet alone",
+    "file": "src/drivers/ddp.rs",
+    "find": "u8::from(to == self.zones)",
+    "put": "u8::from(to <= self.zones)",
+    "test": "ddp"
+  },
+  {
+    "rule": "the offset counts bytes",
+    "file": "src/drivers/ddp.rs",
+    "find": "(from * self.channels) as u32",
+    "put": "from as u32",
+    "test": "ddp"
+  },
+  {
+    "rule": "the count goes from 15 to 1",
+    "file": "src/drivers/ddp.rs",
+    "find": "self.number % 15 + 1",
+    "put": "self.number.wrapping_add(1)",
+    "test": "ddp"
+  },
+  {
+    "rule": "a strip with a white LED says so in the type",
+    "file": "src/drivers/ddp.rs",
+    "find": "{ RGBW } else { RGB }",
+    "put": "{ RGB } else { RGB }",
+    "test": "ddp"
+  },
+  {
+    "rule": "ESPHome survives a stall of its Wi-Fi",
+    "file": "src/drivers/ddp.rs",
+    "find": "const TIMEOUT: u8 = 5;",
+    "put": "const TIMEOUT: u8 = 2;",
+    "test": "ddp"
+  },
+  {
+    "rule": "ESPHome is told that it is over",
+    "file": "src/drivers/ddp.rs",
+    "find": "const OVER: [u8; 2] = [2, 0];",
+    "put": "const OVER: [u8; 2] = [2, 5];",
+    "test": "ddp"
+  },
+  {
+    "rule": "a long strip on ESPHome mixes its white",
+    "file": "src/drivers/ddp.rs",
+    "find": "usize::from(zones) <= DRGBW_MOST",
+    "put": "usize::from(zones) <= 1000",
+    "test": "ddp"
+  },
+  {
+    "rule": "ESPHome turns values into light by itself",
+    "file": "src/drivers/ddp.rs",
+    "find": "curve: Curve::Gamma28,",
+    "put": "curve: Curve::Linear,",
+    "test": "ddp"
+  },
+  {
+    "rule": "the end is black, whoever asks",
+    "file": "src/drivers/ddp.rs",
+    "find": "for _ in 0..3 {",
+    "put": "for _ in 0..0 {",
+    "test": "ddp"
+  }
+]
