@@ -56,6 +56,10 @@ export type StoredAppRule = {
   name: string;
 } & AppLight;
 
+/** `status.details` of {@link RefusedAppLight.why} where the user has every output switched off. Nothing is
+ *  missing then, and a choice by hand has no word for it. From `NoOutput` in `outputs/app_light.rs`. */
+export const APP_LIGHT_NO_OUTPUT_ON = "NO_OUTPUT_ON";
+
 /** What the list says beside its rows. A row is the id of an entry, or {@link FULL_SCREEN_ROW}. */
 export interface AppLightsSnapshot {
   /** Strictly increasing; a listener drops anything older than what it holds. */

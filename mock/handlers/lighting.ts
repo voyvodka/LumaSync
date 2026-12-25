@@ -31,7 +31,7 @@ import {
 import { OUTPUT_TARGETS, type AmbilightPayload, type LightingModeConfig, type LightingModeKind } from "../../src/shared/contracts/mode";
 import { LED_TEST_STATUS, PREVIEW_COMMANDS } from "../../src/shared/contracts/preview";
 import type { ShellState } from "../../src/shared/contracts/shell";
-import type { AppLight } from "../../src/shared/contracts/appLight";
+import { APP_LIGHT_NO_OUTPUT_ON, type AppLight } from "../../src/shared/contracts/appLight";
 import { readStoredScenes, sceneLevel as levelOf, sceneSmoothing, toModeConfig } from "../../src/features/scenes/model/sceneLibrary";
 import { appRows, appsWorld, sayOfApps } from "../apps";
 import { emitMockEvent } from "../events";
@@ -248,15 +248,17 @@ export function appOpens(row: string, light: AppLight): void {
   const config = "sceneId" in light ? scene && toModeConfig(scene) : { kind: light.kind };
   if (!config) return;
   const response = scene ? sceneSmoothing(scene) : getWorld().shellState.lightingIntensityPreset;
+  const refuse = (reason: string, outcome: ApplyOutputsOutcome) => {
+    const refusal = status("OUTPUTS_REFUSED", "Mock lighting transaction", reason);
+    sayOfApps({ refused: { row, why: { requestId: 0, origin: LIGHTING_ORIGIN.BOOT, kind: config.kind, status: refusal, outcome } } });
+  };
   if (config.kind === "off") stopLightingMode();
+  else if (selection?.length === 0) return refuse(APP_LIGHT_NO_OUTPUT_ON, emptyOutcome());
   else {
     const looks = { solid: config.solid ?? mode.solid, ambilight: config.ambilight ?? mode.ambilight, effect: config.effect ?? mode.effect };
     const applied = applyLightingMode({ kind: config.kind, ...looks, targets: selection ?? savedTargets() });
     if (applied.mode.kind !== config.kind) {
-      const outcome = { ...emptyOutcome(), applyStatus: applied.status };
-      const refusal = status("OUTPUTS_REFUSED", "Mock lighting transaction", applied.status.code);
-      sayOfApps({ refused: { row, why: { requestId: 0, origin: LIGHTING_ORIGIN.BOOT, kind: config.kind, status: refusal, outcome } } });
-      return;
+      return refuse(applied.status.code, { ...emptyOutcome(), applyStatus: applied.status });
     }
     sceneLevel = scene ? levelOf(scene) : null;
     const { solid, ambilight, effect } = looks;

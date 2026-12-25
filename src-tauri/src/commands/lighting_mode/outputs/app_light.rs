@@ -429,6 +429,8 @@ impl NoOutput {
         let mut outcome = ApplyOutputsOutcome::default();
         let status = match self {
             Self::NoLayout => calibration_required_status(),
+    /// The user has every one switched off.
+    NoneOn,
             Self::NoStrip => {
                 let code = "DEVICE_NOT_CONNECTED";
                 outcome.apply_status = Some(CommandStatus::new(
@@ -439,6 +441,8 @@ impl NoOutput {
                 refused_status(code.to_string())
             }
             Self::Hue(reason) => {
+            // `APP_LIGHT_NO_OUTPUT_ON` in `src/shared/contracts/appLight.ts`. A choice says nothing of it.
+            Self::NoneOn => refused_status("NO_OUTPUT_ON".to_string()),
                 outcome.hue_not_started = Some(reason);
                 refused_status("HUE_NOT_READY".to_string())
             }
@@ -521,6 +525,9 @@ fn no_output_for<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKind) -> Opti
         && (hue_driver_for(app).runtime_active() || paired && !hue_known_unreachable(app));
     if on_hue {
         return None;
+    if targets.is_empty() {
+        return Some(NoOutput::NoneOn);
+    }
     }
     let hue_alone = targets.contains(&OutputTarget::Hue) && !targets.contains(&OutputTarget::Usb);
     Some(match (hue_alone, paired) {

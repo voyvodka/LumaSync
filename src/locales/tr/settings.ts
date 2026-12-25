@@ -124,6 +124,7 @@ const settings: Catalogue<typeof enSettings> = {
     undo: "Geri al",
     saveFailed: "Değişiklik kaydedilemedi. Liste olduğu gibi duruyor",
     notStarted: "Işık başlatılamadı. Işıklar olduğu gibi kaldı",
+    noOutputOn: "Aydınlatma başlamadı — Çıkışlar'daki bütün ışıklar kapalı",
     others: "Diğer tam ekran uygulamalar",
     othersHint: "Listede olmayıp ekranı kaplayan her uygulama: tarayıcıda bir film, ama bir sunum da. Işığı, pencere kapanınca ya da tam ekrandan çıkınca biter.",
     othersNone: "Işık değişmesin",

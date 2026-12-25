@@ -322,6 +322,25 @@ fn with_no_output_nothing_is_touched_and_the_words_are_a_choices() {
     assert!(rig.state().snapshot.read().last_outcome.is_none());
 }
 
+/// The strip is there and is only switched off, so nothing is said of one that is missing.
+#[test]
+fn with_every_output_switched_off_the_answer_is_not_that_a_strip_is_missing() {
+    let rig = rig();
+    off(&rig, &["usb"]);
+    send(&rig, request(None, Some(&[]), LightingOrigin::User, None));
+
+    let why = why(starts(&rig, &scene("campfire")));
+
+    assert_eq!(why.status.code, "OUTPUTS_REFUSED");
+    assert!(why.outcome.apply_status.is_none());
+    let details = why.status.details.expect("what the list reads");
+    let contract = include_str!("../../../../src/shared/contracts/appLight.ts");
+    assert!(
+        contract.contains(&format!("NO_OUTPUT_ON = \"{details}\"")),
+        "{details}"
+    );
+}
+
 #[test]
 fn hue_alone_says_why_it_was_not_asked() {
     let rig = rig();
