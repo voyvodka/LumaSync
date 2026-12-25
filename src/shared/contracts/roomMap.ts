@@ -250,13 +250,31 @@ export interface UsbStripPlacement {
    *  read through `resolveStripRises`. Beside `corners` and not in them, since a build that knows
    *  corners alone writes each back as `{x, y}`. */
   rises?: number[] | null;
+  /** Wound round a pole whose middle is the start point. The end is written equal to it, so a build that
+   *  does not know this finds no run to stretch. Drawing-only, read through `resolveStripWrap`. */
+  wrap?: StripWrap | null;
+}
+
+export interface StripWrap {
+  diameterMeters: number;
+  turns: number;
+  /** How far it climbs, for a tape without a density: with one, its length says. */
+  riseMeters?: number;
+}
+
+/** The pole a strip is wound round, else none: one whose size or turns cannot be read is no pole. */
+export function resolveStripWrap(strip: Pick<UsbStripPlacement, "wrap">): StripWrap | null {
+  const { diameterMeters, turns, riseMeters } = (strip.wrap ?? {}) as Partial<Record<keyof StripWrap, unknown>>;
+  const usable = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
+  return usable(diameterMeters) && usable(turns) ? { diameterMeters, turns, ...(usable(riseMeters) && { riseMeters }) } : null;
 }
 
 export const MAX_STRIP_CORNERS = 8;
 
 /** The stored corners when every one is a finite point and there are no more than the cap; any bad
- *  entry reads the strip as straight rather than half-bent. */
+ *  entry reads the strip as straight rather than half-bent. None round a pole. */
 export function resolveStripCorners(strip: UsbStripPlacement): RoomCorner[] {
+  if (resolveStripWrap(strip)) return [];
   const stored: unknown = strip.corners;
   if (!Array.isArray(stored) || stored.length === 0 || stored.length > MAX_STRIP_CORNERS) return [];
   const corners: RoomCorner[] = [];
@@ -268,8 +286,10 @@ export function resolveStripCorners(strip: UsbStripPlacement): RoomCorner[] {
   return corners;
 }
 
-/** The strip's run as points: its start, each corner, its end. */
+/** The strip's run as points: its start, each corner, its end. Round a pole both are its middle, wherever
+ *  an older build pulled the end to. */
 export function stripPoints(strip: UsbStripPlacement): RoomCorner[] {
+  if (resolveStripWrap(strip)) return [{ x: strip.startX, y: strip.startY }, { x: strip.startX, y: strip.startY }];
   return [{ x: strip.startX, y: strip.startY }, ...resolveStripCorners(strip), { x: strip.endX, y: strip.endY }];
 }
 
@@ -282,7 +302,7 @@ export interface StripPoint extends RoomCorner {
  *  that knows corners alone leaves one too many when it takes a corner out. All of them 0 is none. */
 export function resolveStripRises(strip: UsbStripPlacement): number[] | null {
   const stored: unknown = strip.rises;
-  if (!Array.isArray(stored) || stored.length !== resolveStripCorners(strip).length + 1) return null;
+  if (resolveStripWrap(strip) || !Array.isArray(stored) || stored.length !== resolveStripCorners(strip).length + 1) return null;
   if (!stored.every((rise): rise is number => typeof rise === "number" && Number.isFinite(rise))) return null;
   return stored.some((rise) => Math.abs(rise) > 1e-6) ? stored : null;
 }
@@ -321,10 +341,12 @@ export function stripCentre(strip: UsbStripPlacement): RoomCorner {
 export function translateStrip<T extends UsbStripPlacement>(strip: T, dx: number, dy: number): T {
   const mm = (v: number) => Math.round(v * 1000) / 1000;
   const corners = resolveStripCorners(strip);
+  const [startX, startY] = [mm(strip.startX + dx), mm(strip.startY + dy)];
+  if (resolveStripWrap(strip)) return { ...strip, startX, startY, endX: startX, endY: startY };
   return {
     ...strip,
-    startX: mm(strip.startX + dx),
-    startY: mm(strip.startY + dy),
+    startX,
+    startY,
     endX: mm(strip.endX + dx),
     endY: mm(strip.endY + dy),
     ...(corners.length > 0 ? { corners: corners.map((c) => ({ x: mm(c.x + dx), y: mm(c.y + dy) })) } : {}),

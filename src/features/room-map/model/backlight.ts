@@ -4,6 +4,7 @@ import {
   resolveStripCorners,
   resolveStripMountHeight,
   resolveStripRises,
+  resolveStripWrap,
   stripCentre,
   stripRunLength,
   translateStrip,
@@ -34,6 +35,7 @@ export function nearScreen(strip: UsbStripPlacement, tv: TvAnchorPlacement): boo
 }
 
 export function liesBehind(strip: UsbStripPlacement, tv: TvAnchorPlacement): boolean {
+  if (resolveStripWrap(strip)) return false;
   const { y } = stripCentre(strip);
   if (y < tv.y - BEHIND_M || y > tv.y + tv.height + BEFORE_M) return false;
   const [from, to] = [Math.min(strip.startX, strip.endX), Math.max(strip.startX, strip.endX)];
@@ -122,7 +124,7 @@ function screenMoved(from: BacklightSource, to: BacklightSource): boolean {
 /** Whether the strip lies where it lay, to well under a pixel: a key's steps out and back add up to a hair off. */
 function samePlace(a: UsbStripPlacement, b: UsbStripPlacement): boolean {
   if ((["startX", "startY", "endX", "endY"] as const).some((key) => Math.abs(a[key] - b[key]) > 1e-6)) return false;
-  const shape = (strip: UsbStripPlacement) => JSON.stringify([resolveStripCorners(strip), resolveStripRises(strip)]);
+  const shape = (strip: UsbStripPlacement) => JSON.stringify([resolveStripCorners(strip), resolveStripRises(strip), resolveStripWrap(strip)]);
   return shape(a) === shape(b);
 }
 
@@ -162,7 +164,8 @@ export function placedByHand(config: BacklightSource, from: BacklightSource): Us
  * The strips with the screen's own put behind it, or null when it needs no move. A named one after
  * every edit; a guessed one when the screen moved from under it since `from`, the room the edit began
  * in, and with no `from` when a connect left it loose: it is drawn at the screen, and an edit of a strip
- * stored elsewhere sent it there. A guess is not written down as the screen's choice, or
+ * stored elsewhere sent it there. One named while it is round a pole comes off it, as wide as the screen:
+ * the pole would stay in the file and be drawn nowhere. A guess is not written down as the screen's choice, or
  * the user could no longer drag it away. No lock exemption: the 3D room would still light and pick a
  * locked strip left off the screen.
  */
@@ -182,8 +185,12 @@ export function seatBacklight(
   }
   if (!strip) return null;
   const own = strip;
-  const at = stripCentre(own);
   const screen = middleOf(tv);
+  if (resolveStripWrap(own)) {
+    const off = translateStrip({ ...own, corners: null, rises: null, wrap: null, startX: 0, startY: 0, endX: tv.width, endY: 0 }, tv.x, screen.y);
+    return config.usbStrips.map((s) => (s === own ? keepInside(off) : s));
+  }
+  const at = stripCentre(own);
   const seated = keepInside(translateStrip(own, screen.x - at.x, screen.y - at.y));
   const now = stripCentre(seated);
   if (Math.abs(now.x - at.x) < 1e-6 && Math.abs(now.y - at.y) < 1e-6) return null;

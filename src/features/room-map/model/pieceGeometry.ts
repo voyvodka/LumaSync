@@ -1,4 +1,4 @@
-import { stripPoints, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { resolveStripWrap, stripPoints, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import type { SnapResult } from "./snapGeometry";
 
@@ -175,13 +175,17 @@ export function keepPlacedInside<T extends { x: number; y: number; width: number
     : next;
 }
 
-/** A strip slid, whole, so its ends and corners are inside the room; one longer than the room
- *  starts at its near wall. */
+/** How far a strip reaches out of the points of its run: half its pole, and nothing for one on none. */
+export const stripExtent = (strip: UsbStripPlacement): number => (resolveStripWrap(strip)?.diameterMeters ?? 0) / 2;
+
+/** A strip slid, whole, so its ends and corners are inside the room, and all of its pole; one longer than
+ *  the room starts at its near wall. */
 export function keepStripInside<T extends UsbStripPlacement>(strip: T, room: RoomBox): T {
   const points = stripPoints(strip);
+  const out = stripExtent(strip);
   const shift = (values: number[], span: number) => {
-    const lo = Math.min(...values);
-    const hi = Math.max(...values);
+    const lo = Math.min(...values) - out;
+    const hi = Math.max(...values) + out;
     if (lo < 0 || hi - lo > span) return -lo;
     return hi > span ? span - hi : 0;
   };

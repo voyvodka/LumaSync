@@ -10,6 +10,7 @@ import { parseObjectId } from "./objectId";
 import { landCarriedPiece, roomBoxOf } from "./pieceGeometry";
 import { ROOM_OBJECT_KINDS, type RoomObjectContext } from "./roomObjectKinds";
 import { drawnStripPath, stripStartRange } from "./stripPath";
+import { stripCoil } from "./stripWrap";
 import { findWallItem, movePicture, pictureBottom } from "./wallItems";
 
 /**
@@ -55,8 +56,9 @@ export function landCarried(
       const dy = cy - centre.y;
       const moved = ROOM_OBJECT_KINDS.usb.moveTo(config, ref, strip.startX + dx, strip.startY + dy);
       if (!raised) return moved;
-      const { min, max } = stripStartRange(config, strip);
-      const mountHeightMeters = clamp(centimetres(drawnStripPath(config, strip)[0]!.z + raised.rise), min, max);
+      const coil = stripCoil(config, strip);
+      const { min, max } = coil?.startRange ?? stripStartRange(config, strip);
+      const mountHeightMeters = clamp(centimetres((coil?.start ?? drawnStripPath(config, strip)[0]!.z) + raised.rise), min, max);
       return { usbStrips: moved.usbStrips.map((s) => (s.stripId === strip.stripId ? { ...s, mountHeightMeters } : s)) };
     }
     case "hue": {

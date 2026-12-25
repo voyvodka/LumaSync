@@ -1,7 +1,7 @@
 import { stripPoints, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { heldInside, runInside } from "./insideWalls";
-import { keepStripInside, roomBoxOf } from "./pieceGeometry";
+import { keepStripInside, roomBoxOf, stripExtent } from "./pieceGeometry";
 import { goingAlong, type Shift, type SizedWalls, TOUCH_M, wallBeside } from "./roomGroups";
 
 const SAME_M = 1e-3;
@@ -30,7 +30,8 @@ function onInnerWalls(points: ReturnType<typeof stripPoints>, { from, to, before
 export function sizedStrip<T extends UsbStripPlacement>(strip: T, walls: SizedWalls, host: Shift | null = null): T {
   const points = stripPoints(strip);
   const [xs, ys] = [points.map((p) => p.x), points.map((p) => p.y)];
-  const box = { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+  const out = stripExtent(strip);
+  const box = { x0: Math.min(...xs) - out, x1: Math.max(...xs) + out, y0: Math.min(...ys) - out, y1: Math.max(...ys) + out };
   const [was, room] = [roomBoxOf(walls.before), roomBoxOf(walls.after)];
   // As far off the wall it is cut at as it was, so one bent round the room runs along that wall again.
   const end = (length: number, side: number, gap: number) => (length <= side ? Infinity : side - (gap > 0 && gap < TOUCH_M ? gap : 0));
