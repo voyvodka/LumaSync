@@ -764,6 +764,25 @@ fn a_picture_goes_on_without_a_hue_that_does_not_come_back() {
 }
 
 // ---------------------------------------------------------------------------
+// It is deleted
+// ---------------------------------------------------------------------------
+
+/// The mode ends for this session, and Hue stays switched on: no light was switched off.
+#[test]
+fn an_area_deleted_under_a_mode_on_hue_alone_is_not_saved_as_an_off() {
+    let house = set_up(Over::Mode(Solid, HUE));
+    let kind = || house.rig.saved("lightingMode").unwrap()["kind"].clone();
+    assert_eq!(house.delete().status.code, "HUE_AREA_DELETED");
+    assert_eq!(house.rig.running().kind, Off);
+    assert_eq!(kind(), json!("solid"));
+    assert_eq!(house.rig.saved("lastOutputTargets"), Some(json!(["hue"])));
+
+    // Switched off by its own switch it is one.
+    press_alone(&house.rig, Press::Lights(&[]));
+    assert_eq!(kind(), json!("off"));
+}
+
+// ---------------------------------------------------------------------------
 // Somebody else deletes it
 // ---------------------------------------------------------------------------
 
