@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { APP_NAME, APP_VERSION } from "@/shared/constants/app";
-import { IconCheck } from "@/shared/ui/icons";
+import { IconCheck, IconOpenExternal } from "@/shared/ui/icons";
 import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
 import { detectOsName, licenseUrl, releaseNotesUrl, REPO_URL, SITE_URL } from "../helpLinks";
 import styles from "./AboutCard.module.css";
@@ -95,7 +95,7 @@ export function AboutCard() {
         {links.map(({ href, label }) => (
           <a key={href} href={href} target="_blank" rel="noreferrer noopener">
             {label}
-            <span aria-hidden="true">↗</span>
+            <IconOpenExternal />
             <span className="sr-only"> ({t("common:opensInBrowser")})</span>
           </a>
         ))}

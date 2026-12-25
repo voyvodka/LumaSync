@@ -200,6 +200,15 @@ export function IconDownload() {
   );
 }
 
+/** Opens in the browser. Drawn, because the app's font has no ↗ and each system would lend its own. */
+export function IconOpenExternal() {
+  return (
+    <svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3.5 8.5l5-5M4.75 3.5H8.5v3.75" />
+    </svg>
+  );
+}
+
 export function IconPlus() {
   return (
     <svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
