@@ -33,6 +33,7 @@ describe("TYPE_DOT_COLOR", () => {
   it("covers every row type", () => {
     expect(Object.keys(TYPE_DOT_COLOR).sort()).toEqual([
       "decor",
+      "door",
       "furniture",
       "hue",
       "image",

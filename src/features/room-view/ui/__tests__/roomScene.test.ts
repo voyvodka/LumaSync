@@ -208,6 +208,70 @@ describe("buildRoomScene — structures", () => {
     disposeScene(room.scene);
   });
 
+  it("lifts a window with its curtains and nothing else of its wall, and puts it back", () => {
+    const window_ = { id: "w", kind: "window" as const, x: 1, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1, curtains: "open" as const };
+    const room = buildRoomScene({ ...DEFAULT_ROOM_MAP, structures: [window_, { ...window_, id: "o", x: 3.8 }] }, { ...OPTIONS, accents });
+    const drawnBy = (from: number, to: number) =>
+      meshes(room.scene)
+        .filter((mesh) => mesh.scale.y === 1 && mesh.parent === room.scene)
+        .reduce((n, { geometry }) => {
+          const position = geometry.getAttribute("position");
+          for (let i = 0; i < position.count; i++) if (position.getY(i) > 1 && position.getX(i) > from && position.getX(i) < to && position.getZ(i) < -1.8) n += 1;
+          return n;
+        }, 0);
+    const [one, other] = [drawnBy(-2.5, -0.4), drawnBy(0, 2.5)];
+    expect(one).toBeGreaterThan(0);
+    const lifted = room.lift("window-w")!;
+    lifted.moveTo(0, 1);
+    const size = new Box3().setFromObject(room.scene.children[room.scene.children.length - 1]!).getSize(new Vector3());
+    // The rod and its cloth, down to the floor.
+    expect(size.x).toBeGreaterThan(1.6);
+    expect(size.y).toBeGreaterThan(1.8);
+    expect([drawnBy(-2.5, -0.4), drawnBy(0, 2.5)]).toEqual([0, other]);
+    lifted.restore();
+    expect([drawnBy(-2.5, -0.4), drawnBy(0, 2.5)]).toEqual([one, other]);
+    disposeScene(room.scene);
+  });
+
+  it("closes a lifted door's gap in its wall and no other's, takes its leaf along shut, and opens the gap again", () => {
+    const door = { id: "d", kind: "door" as const, x: 1, y: 0, width: 0.9, heightMeters: 2, hinge: "left" as const, swing: "in" as const };
+    const room = buildRoomScene({ ...DEFAULT_ROOM_MAP, structures: [door, { ...door, id: "o", x: 3.5 }] }, OPTIONS);
+    room.cutWalls(new Vector3(0, 0, 1));
+    const tvWall = meshes(room.scene).find((mesh) => mesh.position.z < -2 && mesh.scale.y > 1)!;
+    const openAt = (x: number) => {
+      const position = tvWall.geometry.getAttribute("position");
+      const edges = Array.from({ length: position.count }, (_, i) => position.getX(i) + tvWall.position.x);
+      return edges.some((at) => Math.abs(at - (x - 2.5 - 0.45)) < 1e-6);
+    };
+    const drawn = meshes(room.scene).length;
+    expect([openAt(1), openAt(3.5)]).toEqual([true, true]);
+    const from = { origin: { x: -1.5, y: 1, z: 1 }, direction: { x: 0, y: 0, z: -1 } };
+    expect(pickObject(from, room.pickables)).toBe("door-d");
+    const lifted = room.lift("door-d")!;
+    expect([openAt(1), openAt(3.5)]).toEqual([false, true]);
+    lifted.moveTo(0, 0);
+    const held = room.scene.children[room.scene.children.length - 1]!;
+    const box = new Box3().setFromObject(held);
+    expect((box.min.x + box.max.x) / 2).toBeCloseTo(0);
+    expect(box.max.z - box.min.z).toBeLessThan(0.07);
+    expect(box.max.y).toBeCloseTo(2.05 - (2 - Math.min(2, room.standing - 0.05)), 1);
+    lifted.restore();
+    expect([openAt(1), openAt(3.5)]).toEqual([true, true]);
+    expect(meshes(room.scene)).toHaveLength(drawn);
+    disposeScene(room.scene);
+  });
+
+  it("keeps a door's gap and sill in a cut wall, and nothing there to press", () => {
+    const door = { id: "d", kind: "door" as const, x: 2.5, y: 0, width: 0.9, heightMeters: 2, hinge: "left" as const, swing: "in" as const };
+    const room = buildRoomScene({ ...DEFAULT_ROOM_MAP, structures: [door] }, OPTIONS);
+    const from = { origin: { x: 0, y: 1, z: 1 }, direction: { x: 0, y: 0, z: -1 } };
+    room.cutWalls(new Vector3(0, 0, -1));
+    expect(pickObject(from, room.pickables)).toBeNull();
+    room.cutWalls(new Vector3(0, 0, 1));
+    expect(pickObject(from, room.pickables)).toBe("door-d");
+    disposeScene(room.scene);
+  });
+
   it("eases a wall down and up as the camera turns, its window gone for the whole way", () => {
     const room = buildRoomScene(built, OPTIONS);
     const tvWall = meshes(room.scene).find((mesh) => mesh.position.z < -2 && mesh.scale.y > 1)!;
@@ -276,6 +340,19 @@ describe("buildRoomScene — draw budget", () => {
     });
     disposeScene(scene.scene);
     expect(fixtures).toBe(bulbs);
+  });
+
+  it("adds no draw for each window more, picked and lifted by itself", () => {
+    const window_ = { id: "w", kind: "window" as const, x: 1.5, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 };
+    const one = drawables({ ...furnished, structures: [window_] });
+    const four = [window_, { ...window_, id: "b", x: 3.5 }, { ...window_, id: "c", x: 0, y: 2 }, { ...window_, id: "d", x: 5, y: 2 }];
+    expect(drawables({ ...furnished, structures: four })).toBe(one);
+  });
+
+  it("adds no draw for each door more either", () => {
+    const door = { id: "d", kind: "door" as const, x: 1.5, y: 0, width: 0.9, heightMeters: 2, hinge: "left" as const, swing: "in" as const };
+    const one = drawables({ ...furnished, structures: [door] });
+    expect(drawables({ ...furnished, structures: [door, { ...door, id: "b", x: 3.5 }, { ...door, id: "c", x: 0, y: 2 }] })).toBe(one);
   });
 
   it("lights an unlit room from night to day by its ambient light, a room with no lamps at its evening by default", () => {
@@ -618,6 +695,54 @@ describe("buildRoomScene — mood", () => {
     expect(colour().getHex()).toBe(0xff0000);
     room.setMood(0xff0000, { level: 0, ambient: 0, strip: 0, daylight: 0.35 });
     expect(colour().r).toBeLessThan(0.1);
+    disposeScene(room.scene);
+  });
+
+  it("leaves a strip that cannot be lit dark whatever runs, one shaped in the hand too, and lights it once it can", () => {
+    const strip: UsbStripPlacement = { stripId: "wall", startX: 0.5, startY: 3.5, endX: 3.5, endY: 3.5, ledCount: 60 };
+    const room = buildRoomScene({ ...DEFAULT_ROOM_MAP, tvAnchor: undefined, usbStrips: [strip, { ...strip, stripId: "out", startY: 2, endY: 2 }] }, OPTIONS);
+    const reds = () => {
+      const found: number[] = [];
+      const seen = new Set<unknown>();
+      room.scene.traverseVisible((o) => {
+        if (!(o instanceof Mesh) || o instanceof InstancedMesh || o.geometry.type !== "BoxGeometry" || !(o.material instanceof MeshBasicMaterial) || o.material.toneMapped || seen.has(o.material)) return;
+        seen.add(o.material);
+        found.push(o.material.color.r);
+      });
+      return found.sort();
+    };
+    room.setMood(0xff0000, { level: 1, ambient: 1, strip: 1, daylight: 0.35 });
+    expect(reds()).toEqual([1, 1]);
+    room.setUnlit(new Set(["usb-out"]));
+    expect(reds()).toEqual([expect.closeTo(0.02, 1), 1]);
+    room.holdStrip("usb-out", { ...strip, stripId: "out", startY: 2.2, endY: 2.2 });
+    room.setMood(0xff0000, { level: 1, ambient: 1, strip: 1, daylight: 0.4 });
+    expect(reds()).toEqual([expect.closeTo(0.02, 1), 1]);
+    room.setUnlit(new Set());
+    expect(reds()).toEqual([1, 1]);
+    disposeScene(room.scene);
+  });
+
+  it("puts out what the screen's strip throws when that cannot be lit, and no other strip's", () => {
+    const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, tvAnchor: { x: 1, y: 0, width: 1.4, height: 0.05, backlightStripId: "own" }, usbStrips: [{ stripId: "own", startX: 1, startY: 0.02, endX: 2.4, endY: 0.02, ledCount: 60 }] };
+    const room = buildRoomScene(config, OPTIONS);
+    const thrown = () => {
+      let strip = Number.NaN;
+      room.scene.traverse((o) => {
+        if (!(o instanceof Mesh)) return;
+        const material = [o.material].flat()[0] as MeshBasicMaterial;
+        if (!material.customProgramCacheKey().startsWith("lm-screen")) return;
+        const shader = { uniforms: {} as Record<string, { value: { w: number } }>, vertexShader: "", fragmentShader: "" };
+        material.onBeforeCompile(shader as never, null as never);
+        strip = shader.uniforms.lmStrip!.value.w;
+      });
+      return strip;
+    };
+    room.setMood(0xff0000, { level: 1, ambient: 1, strip: 1, daylight: 0.35 });
+    room.setUnlit(new Set(["usb-other"]));
+    expect(thrown()).toBe(1);
+    room.setUnlit(new Set(["usb-own"]));
+    expect(thrown()).toBe(0);
     disposeScene(room.scene);
   });
 

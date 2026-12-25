@@ -4,7 +4,8 @@ import { DEFAULT_ROOM_DIMENSIONS } from "@/shared/contracts/roomMap";
 
 import { buildFootprint, moveFootprintWall } from "../roomFootprint";
 import { resizeRoomFromSide } from "../roomResize";
-import { anchorWallItem, doorSwing, moveStructures } from "../roomStructures";
+import { moveStructures } from "../movedStructures";
+import { anchorWallItem, doorSwing } from "../roomStructures";
 
 const room = { dimensions: DEFAULT_ROOM_DIMENSIONS };
 
