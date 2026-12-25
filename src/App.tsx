@@ -655,7 +655,7 @@ function Shell() {
   const windowVisible = useWindowVisible();
   // Closed to the tray, LED Setup is on no screen and draws nothing.
   useHoldPreview(ledSetupOpen && windowVisible);
-  useHoldAppLights(windowVisible);
+  useHoldAppLights(windowVisible && currentMode === "full" && activeSection === SECTION_IDS.LIGHTS);
   const noticeQueue = useShellNoticeQueue(noticeCandidates, {
     suppressed: updateModalShown || !windowVisible,
     view: noticeView,
