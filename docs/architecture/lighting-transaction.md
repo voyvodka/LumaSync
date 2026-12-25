@@ -235,7 +235,8 @@ started. A launch that carries on a choice made before the page answers for it, 
   (`TrayScene`): its level is the frontend's to say. Its smoothing is saved first, as `useScenePlayer` does,
   because the mode reads it from the settings. That write takes a moment, and whatever is chosen meanwhile, in
   the tray or in a window, is the newer choice: the scene is dropped (`TrayPress`). A launch restore is
-  nobody's choice and drops nothing.
+  nobody's choice and drops nothing, not even one that carries an older choice on: what is compared is the
+  ticket of the last choice somebody made (`LightingIntent::chosen_ticket`), which a launch leaves alone.
 - *A scene of the kind that runs is a retune*, in a window and in the tray (`goes_on_in`). An apply is a new
   choice: it takes back a launch's wait for Hue, which then stays dark for the session, and starts a sunrise
   over from dark. The tray still applies one over a dead worker, which has to be started again, and over a

@@ -299,7 +299,7 @@ pub(crate) fn note_tray_press<R: Runtime>(app: &AppHandle<R>) -> TrayPress {
     let outputs = &app.state::<LightingRuntimeState>().outputs;
     TrayPress {
         nth: outputs.tray_presses.fetch_add(1, Ordering::SeqCst) + 1,
-        since: outputs.intent().mode_ticket,
+        since: outputs.intent().chosen_ticket,
     }
 }
 

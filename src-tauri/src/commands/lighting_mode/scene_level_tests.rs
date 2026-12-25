@@ -861,3 +861,62 @@ fn a_launch_restore_does_not_overtake_a_scene_that_is_getting_ready() {
     assert!(played.is_some());
     assert_eq!(levels(&rig), (Some(NIGHT), Some(NIGHT), YOURS));
 }
+
+/// The page asks behind an older choice that still starts Hue, and carries that one on. It is no newer
+/// choice than the scene that is getting ready.
+#[test]
+fn a_launch_that_carries_a_choice_does_not_overtake_a_newer_scene_that_is_getting_ready() {
+    let _watchdog = Watchdog::arm(
+        "a_launch_that_carries_a_choice_does_not_overtake_a_newer_scene_that_is_getting_ready",
+        Duration::from_secs(20),
+    );
+    let rig = at_login(saved_ambilight(), &["usb", "hue"]);
+    let gate = rig.hue.hold_starts();
+    let handle = rig.handle();
+    let older = tray_request(LightingModeKind::Effect);
+    let older = spawn(async move { apply_outputs_with(&handle, older).await });
+    wait_until("the older choice never asked Hue", || {
+        rig.hue.starts_entered() == 1
+    });
+    let press = note_tray_press(&rig.handle());
+    let before = snapshot(&rig).revision;
+    let handle = rig.handle();
+    let launch = spawn(async move { apply_outputs_with(&handle, boot()).await });
+    wait_until("the launch never arrived", || {
+        snapshot(&rig).revision > before
+    });
+    let scene = TrayPlay {
+        mode: solid(NIGHT),
+        level: Some(NIGHT),
+        smoothing: None,
+    };
+    let handle = rig.handle();
+    let newer = spawn(async move { play_from_tray(&handle, press, scene).await });
+    gate.add_permits(8);
+    block_on(older).unwrap().unwrap();
+    block_on(launch).unwrap().unwrap();
+    let played = block_on(newer).unwrap().unwrap();
+
+    assert!(played.is_some(), "the scene was dropped");
+    assert_eq!(snapshot(&rig).mode.kind, LightingModeKind::Solid);
+    assert_eq!(levels(&rig), (Some(NIGHT), Some(NIGHT), YOURS));
+}
+
+/// The page that asks after it takes nothing back from a choice that was newer than the scene.
+#[test]
+fn a_launch_behind_a_newer_choice_leaves_it_newer_than_a_scene_that_is_getting_ready() {
+    let rig = at_login(saved_ambilight(), &["usb"]);
+    let press = note_tray_press(&rig.handle());
+    send(&rig, Some(kind_only(LightingModeKind::Effect)), None);
+    block_on(apply_outputs_with(&rig.handle(), boot())).unwrap();
+    let scene = TrayPlay {
+        mode: solid(NIGHT),
+        level: Some(NIGHT),
+        smoothing: None,
+    };
+
+    let played = block_on(play_from_tray(&rig.handle(), press, scene)).unwrap();
+
+    assert!(played.is_none());
+    assert_eq!(snapshot(&rig).mode.kind, LightingModeKind::Effect);
+}

@@ -267,8 +267,8 @@ pub(crate) struct LightingIntent {
     launching: bool,
     /// The ticket of the request that last said what should run.
     mode_ticket: u64,
-    /// That request was a launch restore, which says it for nobody.
-    said_by_launch: bool,
+    /// The same of the last one somebody made: a launch restore says it for nobody.
+    chosen_ticket: u64,
     /// What the user has on and left `targets` only because it went away or would not start. The next
     /// strip to connect puts `usb` back; Hue waits to be turned on again. Never an output the user
     /// turned off.
@@ -635,7 +635,7 @@ impl OutputsState {
         let mut intent = locked(&self.intent);
         change(&mut intent);
         intent.mode_ticket = self.issue_ticket();
-        intent.said_by_launch = false;
+        intent.chosen_ticket = intent.mode_ticket;
         intent.mode_ticket
     }
 
@@ -657,8 +657,7 @@ impl OutputsState {
 
     /// `is_said_anew`, by someone.
     fn is_chosen_anew(&self, since: u64) -> bool {
-        let intent = locked(&self.intent);
-        intent.mode_ticket > since && !intent.said_by_launch
+        locked(&self.intent).chosen_ticket > since
     }
 
     /// A launch behind the turn that holds `ticket` carries that turn's choice on, and answers for it.
@@ -782,7 +781,9 @@ impl OutputsState {
         let to_save = self.write_intent(&mut intent, request, running_kind, persisted, save);
         if request.mode.is_some() || is_launch {
             intent.mode_ticket = ticket;
-            intent.said_by_launch = is_launch && !carries_choice;
+        }
+        if request.mode.is_some() && !is_launch {
+            intent.chosen_ticket = ticket;
         }
         Arrival {
             ticket,
@@ -861,6 +862,7 @@ impl OutputsState {
                     },
                     targets: request.targets.clone().unwrap_or_else(saved),
                     launching: true,
+                    chosen_ticket: intent.chosen_ticket,
                     ..LightingIntent::default()
                 });
             }
