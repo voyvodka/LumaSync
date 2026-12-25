@@ -76,6 +76,7 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
+  .chip.over { z-index: 1; }
   /* On a ground of its own, since a floor plan under it is mostly white. */
   .wallName {
     position: absolute;

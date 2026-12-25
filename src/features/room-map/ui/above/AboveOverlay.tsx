@@ -8,9 +8,9 @@ import { FURNITURE_TONES, type RoomCorner, type RoomMapConfig } from "@/shared/c
 import { cx } from "@/shared/lib/cx";
 import { formatNumber } from "@/shared/lib/formatNumber";
 
-import { CHIP_PX, heightBefore, placeHeights, placeWallName } from "../../model/aboveLabels";
+import { CHIP_PX, frameMarks, heightBefore, type LabelBox, placeHeights, placeScreenWord, placeWallName } from "../../model/aboveLabels";
 import { type AboveMarks, BEHIND_PX, fannedLights, ringRadius, type StripMark, type UnderMark } from "../../model/aboveMarks";
-import { TV_ANCHOR_OBJECT_ID } from "../../model/objectId";
+import { furnitureObjectId, TV_ANCHOR_OBJECT_ID } from "../../model/objectId";
 import { ROOM_MAP_FOOT_PX } from "../dock/dockGeometry";
 import { WordsFloorContext } from "../objects/selectionLayer";
 import { polePoints } from "../../model/stripWrap";
@@ -149,18 +149,19 @@ const Marks = memo(function Marks({
     return { ...strip, outward: null, points: strip.points.map(({ x, y }) => ({ x: px + (x - px) * c - (y - py) * s, y: py + (x - px) * s + (y - py) * c })) };
   };
   const heights = strips
-    .filter((strip) => !strip.behind || away.has(strip.id))
+    .filter((strip) => !strip.behind)
     .map((lying) => {
       const strip = turnedRun(lying);
       const word = away.get(strip.id);
-      // The screen's own has no height of its own to say.
-      if (strip.behind) return { ...strip, text: word!, width: textWidth(word!) };
       const low = formatNumber(strip.low, strip.low < SAME_HEIGHT_M ? 0 : 2);
       const text = strip.high - strip.low < SAME_HEIGHT_M ? `↕ ${low} m` : `↕ ${low} – ${formatNumber(strip.high, 2)} m`;
       const said = word ? `${text} · ${word}` : text;
       return { ...strip, text: said, width: textWidth(said) };
     });
-  const places = placeHeights(heights, scale);
+  // The screen's own has no height of its own to say, only that it is not there to be lit.
+  const own = strips.find((strip) => strip.behind && away.has(strip.id));
+  const screenWord = own && placeWord(own, away.get(own.id)!, { marks, held, picked, config, scale });
+  const places = placeHeights(heights, scale, screenWord ? [screenWord] : []);
   const fans = fannedLights(marks.lights, scale);
   const front = corners.flatMap((a, i) => (a.y === 0 && corners[(i + 1) % corners.length]!.y === 0 ? [[a.x, corners[(i + 1) % corners.length]!.x].sort((p, q) => p - q)] : []))[0];
   const wallName = t("roomMap:frontWall");
@@ -232,20 +233,25 @@ const Marks = memo(function Marks({
         })}
       </svg>
       {front && (
-        <span className={styles.wallName} aria-hidden="true" data-testid="above-wall-name" style={{ left: placeWallName(front[0]! * scale, front[1]! * scale, textWidth(wallName) - 14, nameTop, [...places.values()]), top: nameTop }}>
+        <span className={styles.wallName} aria-hidden="true" data-testid="above-wall-name" style={{ left: placeWallName(front[0]! * scale, front[1]! * scale, textWidth(wallName) - 14, nameTop, [...places.values(), ...(screenWord ? [screenWord] : [])]), top: nameTop }}>
           {wallName}
         </span>
       )}
       {heights.map((strip) => {
-        const { id, behind, text } = strip;
+        const { id, text } = strip;
         const at = places.get(id)!;
         const by = !held || !held.ids.includes(id) ? undefined : `translate(${held.dx * scale}px, ${held.dy * scale}px)`;
         return (
-          <Height key={id} id={id} left={at.left} top={at.top} before={heightBefore(strip, scale)} transform={behind ? movedStrip({ id, behind }) : by}>
+          <Height key={id} id={id} left={at.left} top={at.top} before={heightBefore(strip, scale)} transform={by}>
             {text}
           </Height>
         );
       })}
+      {own && screenWord && (
+        <Height id={own.id} left={screenWord.left} top={screenWord.top} before={heightBefore(own, scale)} over transform={movedStrip(own)}>
+          {away.get(own.id)!}
+        </Height>
+      )}
       {marks.lights.map((light) => {
         if (light.number === null) return null;
         const fan = fans.get(light.id);
@@ -270,10 +276,30 @@ const Marks = memo(function Marks({
   );
 });
 
-function Height({ id, left, top, before, transform, children }: { id: string; left: number; top: number; before: number; transform: string | undefined; children: string }) {
+/** The word of the screen's own strip, clear of the handles of the desk under the screen, and of the name before the
+ *  screen where that or the strip is picked. As it is with nothing in the hand: it is moved with the strip after. */
+function placeWord(own: StripMark, word: string, { marks, held, picked, config, scale }: Pick<AboveMarksProps, "marks" | "picked" | "config"> & { held: AboveHeld | null; scale: number }): LabelBox {
+  const [a, b] = [own.points[0]!, own.points[own.points.length - 1]!];
+  const at = marks.screen ?? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, width: Math.abs(b.x - a.x) };
+  // Its desk turned, the screen may stand aside of where it did.
+  const { x, y } = held?.aside ?? { x: 0, y: 0 };
+  const screen = { x: (at.x + x) * scale, y: (at.y + y) * scale, width: at.width * scale };
+  const [alone] = picked.size === 1 ? picked : [];
+  const piece = config.furniture.find((f) => furnitureObjectId(f.id) === alone);
+  const taken: LabelBox[] = [];
+  if (piece) {
+    const turn = (piece.rotation ?? 0) + (held?.ids.includes(alone!) ? held.turn : 0);
+    taken.push(...frameMarks({ x: (piece.x + piece.width / 2) * scale, y: (piece.y + piece.height / 2) * scale, width: piece.width * scale, height: piece.height * scale, turn }));
+  } else if (alone === TV_ANCHOR_OBJECT_ID || alone === own.id) taken.push({ left: screen.x - screen.width / 2, top: screen.y, width: screen.width, height: 2 * CHIP_PX });
+  const box = placeScreenWord(screen, textWidth(word), taken);
+  return { ...box, left: box.left - x * scale, top: box.top - y * scale };
+}
+
+/** `over`: over the lines to what is round a picked piece. */
+function Height({ id, left, top, before, transform, over, children }: { id: string; left: number; top: number; before: number; transform: string | undefined; over?: boolean; children: string }) {
   const past = top + CHIP_PX > useContext(WordsFloorContext);
   return (
-    <span className={styles.chip} aria-hidden="true" data-above-height={id} style={{ left, top: past ? before : top, transform }}>
+    <span className={cx(styles.chip, over && styles.over)} aria-hidden="true" data-above-height={id} style={{ left, top: past ? before : top, transform }}>
       {children}
     </span>
   );

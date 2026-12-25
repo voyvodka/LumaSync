@@ -30,9 +30,9 @@ function longestLeg(points: readonly RoomCorner[]): [RoomCorner, RoomCorner] {
 }
 
 /** A place in pixels for each strip's height: past the wall it is on, else beside its run, and further along
- *  that where another stands already. */
-export function placeHeights(strips: readonly (StripMark & { width: number })[], scale: number): Map<string, LabelBox> {
-  const taken: LabelBox[] = [];
+ *  that where another stands already, or one of `before`. */
+export function placeHeights(strips: readonly (StripMark & { width: number })[], scale: number, before: readonly LabelBox[] = []): Map<string, LabelBox> {
+  const taken: LabelBox[] = [...before];
   const placed = new Map<string, LabelBox>();
   for (const strip of strips) {
     const [a, b] = longestLeg(strip.points);
@@ -53,6 +53,30 @@ export function placeHeights(strips: readonly (StripMark & { width: number })[],
     placed.set(strip.id, box);
   }
   return placed;
+}
+
+/** Between the screen's own strip, drawn behind it, and the word over that. */
+const OVER_STRIP_PX = 12;
+/** A frame's handles stand on its edge, its knob past the front. */
+const HANDLE_PX = 14;
+const KNOB_AT_PX = 18;
+const KNOB_BOX_PX = 22;
+
+/** The handles round a picked piece and its knob, in pixels, by its middle, its size and its turn in degrees. */
+export function frameMarks({ x, y, width, height, turn }: { x: number; y: number; width: number; height: number; turn: number }): LabelBox[] {
+  const [c, s] = [Math.cos((turn * Math.PI) / 180), Math.sin((turn * Math.PI) / 180)];
+  const box = (dx: number, dy: number, size: number): LabelBox => ({ left: x + dx * c - dy * s - size / 2, top: y + dx * s + dy * c - size / 2, width: size, height: size });
+  const [hw, hh] = [width / 2, height / 2];
+  const handles = [-1, 0, 1].flatMap((sx) => [-1, 0, 1].flatMap((sy) => (sx || sy ? [box(sx * hw, sy * hh, HANDLE_PX)] : [])));
+  return [...handles, box(0, -hh - KNOB_AT_PX, KNOB_BOX_PX)];
+}
+
+/** Where the word of the strip behind the screen goes: before the screen, else behind the strip, else beside the two,
+ *  where none of `taken` stands. */
+export function placeScreenWord({ x, y, width }: { x: number; y: number; width: number }, word: number, taken: readonly LabelBox[]): LabelBox {
+  const box = (left: number, top: number): LabelBox => ({ left: Math.round(left), top: Math.round(top), width: word, height: CHIP_PX });
+  const spots = [box(x - word / 2, y + OFF_PX), box(x - word / 2, y - OVER_STRIP_PX - CHIP_PX), box(x + width / 2 + OFF_PX, y - CHIP_PX / 2), box(x - width / 2 - OFF_PX - word, y - CHIP_PX / 2)];
+  return spots.find((at) => !taken.some((other) => meet(at, other))) ?? spots[0]!;
 }
 
 const NAME_PX = 18;

@@ -244,6 +244,33 @@ describe("AboveOverlay", () => {
     expect(mark("window-w").style.transform).toContain("translate(50px, 0px)");
   });
 
+  // A quarter turn of the desk brought its middle handle and its knob onto the word, and the screen's name lay over it.
+  it("keeps the word of the screen's strip clear of the handles of a turned desk, and of the screen's name", () => {
+    const desk: FurniturePlacement = { id: "d", type: "table", variant: "desk", x: 1.8, y: 1.5, width: 1.4, height: 0.7 };
+    const map = { furniture: [desk], tvAnchor: { x: 2.2, y: 1.6, width: 0.6, height: 0.06, backlightStripId: "own" }, usbStrips: [{ ...STRIP, stripId: "own", startX: 2.2, startY: 1.63, endX: 2.8, endY: 1.63, mountHeightMeters: undefined }] };
+    const word = () => {
+      const { left, top, transform } = document.querySelector<HTMLElement>('[data-above-height="usb-own"]')!.style;
+      expect(transform).toBe("");
+      return [Number.parseInt(left, 10), Number.parseInt(top, 10)];
+    };
+    const away = new Map([["usb-own", "Not connected"]]);
+    const placed = (selected: string | null, rotation = 0) => {
+      const { unmount } = draw({ ...map, furniture: [{ ...desk, rotation }] }, { away, selected });
+      const at = word();
+      unmount();
+      return at;
+    };
+    const before = placed(null);
+    expect(before[1]).toBeGreaterThan(163);
+    expect(placed("furniture-d")).toEqual(before);
+    // The middle handles are at 185 now, 35 px to each side of the word's middle.
+    for (const turn of [90, 270]) {
+      expect(placed(null, turn)).toEqual(before);
+      expect(placed("furniture-d", turn)[1]).toBeLessThan(163 - 20);
+    }
+    for (const picked of ["tv", "usb-own"]) expect(placed(picked)[1], picked).toBeLessThan(163 - 20);
+  });
+
   it("takes what a turned desk carries round with it, and the screen's own strip as the screen goes: not round", () => {
     const tv = { x: 1, y: 1.5, width: 1.2, height: 0.1, backlightStripId: "own" };
     const own = { ...STRIP, stripId: "own", startX: 1, startY: 1.55, endX: 2.2, endY: 1.55, mountHeightMeters: undefined };
