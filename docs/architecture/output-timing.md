@@ -100,6 +100,17 @@ and 7.2 (`the_pipelines_own_lights_come_to_rest`). The other tests of the rules 
 in its place (`WorkerTime::lights_have_arrived`), or their numbers would move with every change to the
 smoothing.
 
+**The 3D room has a beat of its own and no wake.** Somebody looks at the room: every 66 ms, or 200 for a
+computer that draws slowly, the worker gives it what the strips and lamps show (`take_room_turn`,
+`serve_room`). It never moves the lights for it. While the outputs run at their beat the room takes the colours
+of a step they had anyway, up to one beat late. A step of its own would move the smoothing at another moment,
+and the bytes a strip gets would change with somebody looking. Once the outputs are at rest there may be no
+step for half a second, so the room is owed one look at what they rest on (`room_due`), which reads the
+colours and steps nothing. Opening the room pokes no worker either. A recording of what the lights are sent is the same with the room looked at
+(`a_room_that_is_looked_at_changes_nothing_of_what_the_lights_are_sent`), and with nobody looking the worker
+reads one number a turn and wakes no more often. Who asks and what for is in
+[`room-map.md`](room-map.md), "The room shows the strips' own colours".
+
 **A still screen is sent twice a second.** Once every light has arrived, each strip gets those colours
 three times at its beat (`FINAL_SENDS`: WLED listens on UDP, and a lost last packet must not leave it
 beside them), Hue's sender and the preview once, and then everything goes out again every 500 ms in one

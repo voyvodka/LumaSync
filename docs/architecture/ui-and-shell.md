@@ -975,7 +975,7 @@ inside another branch's binary that way.
 
 | Window | App commands |
 |---|---|
-| `main` | 65 of the 73: the 64 its `*Api.ts` bridges reach, and `simulate_hue_fault` for the dev mock's panel, which passes it through to Rust from this window. Not the bar's five or the twin's one below, and not the two in the last row |
+| `main` | 76 of the 84: the 75 its `*Api.ts` bridges reach, and `simulate_hue_fault` for the dev mock's panel, which passes it through to Rust from this window. Not the bar's five or the twin's one below, and not the two in the last row |
 | `led-control-popup-*` (the bar) | `get_shell_state` (the language at boot); `get_preview_session` (`usePreviewSession`), `close_preview` (× and Escape); `fit_preview_bar` (how large it drew itself) and `expand_preview_bar` (a press on the small one); `start_preview_scene`, `stop_preview_scene`, `set_preview_scene_brightness` and `set_preview_scene_black_borders` (its tiles and the row a picture has); `open_log_dir` (`GlobalErrorBoundary`'s "Show logs"); `start_window_drag` (its press on macOS). No settings write: it saves nothing |
 | `led-twin-overlay-*` | `get_shell_state` (the language at boot); `subscribe_twin_frames` (its layout and frames, `useTwinFeed`) |
 | `led-preview-scene-*` | `get_shell_state` (the language at boot); `get_preview_session` (the scene the session names, `usePreviewSession`); `stop_preview_scene` (a press on it, `sceneWayOut.ts`) |
@@ -985,7 +985,8 @@ inside another branch's binary that way.
 Starting a picture and shaping it are the bar's alone. Stopping one is given to every window that shows
 one — the bar, the picture itself and the main window, whose card names it — and `open_preview`,
 `close_preview` and `hold_preview` to the main window's switch and to LED Setup. `subscribe_twin_frames`
-is the twin's; Rust also refuses it to any twin but the open session's. Two withholdings are
+is the twin's; Rust also refuses it to any twin but the open session's. `subscribe_room_lights` and
+`unsubscribe_room_lights` are the main window's, the one with a 3D room. Two withholdings are
 deliberate even though the walk reaches them. `replace_shell_state` belongs to the main window: it is
 the migration write-back, which the main window runs at boot before any other window exists, and a
 refused write-back in another window is logged, not fatal. `patch_shell_state` is the main window's

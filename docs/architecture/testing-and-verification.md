@@ -33,7 +33,7 @@ count couples the test to how much async work has drained by then.
 
 **A change that says it changes nothing for the lights has to leave every line of the recording as it
 is.** `lighting_mode/recording_tests/recorded/` holds one file per set of outputs, with a line for each
-packet, and `cargo test` plays the same scripts again and compares. A changed line is a fault, or it is
+packet, and `cargo test` plays the same scripts again and compares, once more with the 3D room looked at. A changed line is a fault, or it is
 the change: then it is recorded again, and the pull request says why each of its lines is right.
 
 ```bash
@@ -87,7 +87,7 @@ cd src-tauri && cargo test --release --lib -- --ignored --nocapture --test-threa
 
 - **`steps`** runs the production loop on a clock that jumps from wake to wake and times what lies
   between two waits: a frame's step for 164 and 300 LEDs over six drawn clips, the output step between
-  frames, Hue's, an effect's. It also times the shrink at five screen sizes, and on Linux the X11 grab.
+  frames, Hue's, an effect's, and a frame's with the 3D room looking on, apart for the steps that feed it. It also times the shrink at five screen sizes, and on Linux the X11 grab.
   The clips come from a seed (`clips.rs`), so no film and no desktop is kept in the repository.
 - **`sends`** runs it on the machine's clock, with the real serial writer over a port as slow as a wire,
   the real WLED output to a socket on this machine and the real Hue loop without its DTLS. The picture
@@ -248,7 +248,9 @@ Four things about it are not obvious and each cost a cycle:
 - **Events are a third of the surface and none of them is an `invoke`.** The twin overlay, the
   tray menu, the update bar and the cross-window mode sync are all pushed from Rust.
   `mock/events.ts` drives them, sizing each frame from the live calibration rather than a constant
-  so the twin cannot render a believable lie.
+  so the twin cannot render a believable lie. The strips' colours in the 3D room come the other way, on
+  the page's own channel (`mock/roomLights.ts`): a moving film for Ambilight, the effect along each strip,
+  Solid once, for every strip that is lit. The panel's "Room colours", or `?picture=still`, holds the film.
 - **`shouldMockEvents` from `@tauri-apps/api/mocks` cannot unsubscribe.** `_unlisten` sends
   `{ event, eventId }` (`event.js:42`) while the mock's remover reads `args.id` (`mocks.js:120`),
   so `indexOf(undefined)` never matches and no listener is ever removed. The callback itself *was*
