@@ -1,0 +1,427 @@
+//! The rule at work on a desktop and lights the test makes up. Only the last test runs the thread.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use super::*;
+use crate::app_light::key::AppKey;
+use crate::app_light::saved::AppRule;
+
+const GAME: &str = r"D:\Games\Game\game.exe";
+const PLAYER: &str = r"C:\Player\player.exe";
+
+#[derive(Default)]
+struct Room {
+    /// First the one in front.
+    windows: Vec<Seen>,
+    front: Option<WindowId>,
+    /// How often every window was listed.
+    listings: usize,
+}
+
+#[derive(Clone, Default)]
+struct FakeDesktop(Rc<RefCell<Room>>);
+
+impl Desktop for FakeDesktop {
+    fn listen(&mut self, _: Box<dyn Fn() + Send>) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn front(&mut self) -> Option<Seen> {
+        let room = self.0.borrow();
+        let front = room.front?;
+        room.windows
+            .iter()
+            .find(|seen| seen.window == front)
+            .cloned()
+    }
+
+    fn open_windows(&mut self) -> Vec<Seen> {
+        let mut room = self.0.borrow_mut();
+        room.listings += 1;
+        room.windows.clone()
+    }
+
+    fn still_open(&mut self, window: WindowId) -> Option<bool> {
+        let room = self.0.borrow();
+        let seen = room.windows.iter().find(|seen| seen.window == window)?;
+        Some(seen.full_screen)
+    }
+}
+
+impl FakeDesktop {
+    fn open(&self, path: &str, handle: u64) {
+        let window = WindowId { handle, process: 7 };
+        let mut room = self.0.borrow_mut();
+        room.windows.push(Seen {
+            window,
+            key: AppKey::file(path),
+            full_screen: false,
+        });
+        room.front = Some(window);
+    }
+
+    fn close(&self, handle: u64) {
+        let mut room = self.0.borrow_mut();
+        room.windows.retain(|seen| seen.window.handle != handle);
+        room.front = room.windows.last().map(|seen| seen.window);
+    }
+
+    fn change(&self, handle: u64, change: impl Fn(&mut Seen)) {
+        let mut room = self.0.borrow_mut();
+        room.windows
+            .iter_mut()
+            .filter(|seen| seen.window.handle == handle)
+            .for_each(change);
+    }
+}
+
+#[derive(Default)]
+struct FakeLights {
+    asked: Mutex<Vec<String>>,
+    refuses: Mutex<bool>,
+}
+
+impl Lights for FakeLights {
+    fn start(&self, light: &AppLight, turn: &Turn) -> Result<(), NotStarted> {
+        let AppLight::Scene(id) = light else {
+            panic!("only scenes in here");
+        };
+        if turn.is_overtaken() {
+            self.asked.lock().unwrap().push(format!("late {id}"));
+            return Err(NotStarted);
+        }
+        self.asked.lock().unwrap().push(id.clone());
+        if *self.refuses.lock().unwrap() {
+            Err(NotStarted)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn give_back(&self, turn: &Turn) {
+        let answer = if turn.is_overtaken() {
+            "late give back"
+        } else {
+            "give back"
+        };
+        self.asked.lock().unwrap().push(answer.to_string());
+    }
+}
+
+fn rules(entries: &[(&str, &str)]) -> AppRules {
+    AppRules {
+        listed: entries
+            .iter()
+            .map(|(id, path)| AppRule {
+                id: (*id).to_string(),
+                key: AppKey::file(path).unwrap(),
+                light: Some(AppLight::Scene((*id).to_string())),
+            })
+            .collect(),
+        full_screen: None,
+    }
+}
+
+struct Bench<'a> {
+    watch: Watch<'a>,
+    desktop: FakeDesktop,
+    lights: Arc<FakeLights>,
+    begin: Instant,
+    now: Duration,
+}
+
+impl<'a> Bench<'a> {
+    fn new(choices: &'a Arc<AtomicU64>, rules: AppRules) -> Self {
+        let desktop = FakeDesktop::default();
+        let lights = Arc::new(FakeLights::default());
+        let mut bench = Self {
+            watch: Watch::new(
+                Box::new(desktop.clone()),
+                Arc::clone(&lights) as Arc<dyn Lights>,
+                choices,
+                0,
+            ),
+            desktop,
+            lights,
+            begin: Instant::now(),
+            now: Duration::ZERO,
+        };
+        bench.say(Said::Event(Event::Ready));
+        bench.say(Said::Event(Event::Rules(rules)));
+        bench
+    }
+
+    fn say(&mut self, said: Said) {
+        self.watch.hear(self.begin + self.now, said);
+    }
+
+    /// Lets the time pass as the thread would, and says how often it woke.
+    fn wait(&mut self, millis: u64) -> usize {
+        let until = self.now + Duration::from_millis(millis);
+        let mut woke = 0;
+        while let Some(due) = self.watch.next() {
+            let due = due - self.begin;
+            if due > until {
+                break;
+            }
+            assert!(due > self.now || woke == 0, "it wakes without end");
+            self.now = due;
+            self.watch.wake(self.begin + self.now);
+            woke += 1;
+        }
+        self.now = until;
+        woke
+    }
+
+    fn asked(&self) -> Vec<String> {
+        std::mem::take(&mut *self.lights.asked.lock().unwrap())
+    }
+}
+
+#[test]
+fn from_the_app_in_front_to_the_light_and_back() {
+    let choices = Arc::default();
+    let mut bench = Bench::new(&choices, rules(&[("game", GAME)]));
+    bench.desktop.open(GAME, 1);
+    bench.say(Said::Front);
+    bench.wait(1_999);
+    assert!(bench.asked().is_empty());
+    bench.wait(1);
+    assert_eq!(bench.asked(), ["game"]);
+    bench.wait(60_000);
+    assert!(bench.asked().is_empty());
+    // Nobody tells that a window closed.
+    bench.desktop.close(1);
+    bench.wait(2_000);
+    assert_eq!(bench.asked(), ["give back"]);
+    assert_eq!(bench.wait(3_600_000), 0, "nothing is left to look at");
+}
+
+/// Between the event and the end of the two seconds nothing was heard, and yet it is not in front.
+#[test]
+fn the_front_is_looked_at_again_before_a_light_starts() {
+    let choices = Arc::default();
+    let mut bench = Bench::new(&choices, rules(&[("game", GAME)]));
+    bench.desktop.open(GAME, 1);
+    bench.say(Said::Front);
+    bench.wait(500);
+    bench.desktop.0.borrow_mut().front = None;
+    bench.wait(10_000);
+    assert!(bench.asked().is_empty());
+}
+
+#[test]
+fn an_app_that_names_itself_late_is_looked_at_a_second_time_and_no_more() {
+    let choices = Arc::default();
+    let mut bench = Bench::new(&choices, rules(&[("game", GAME)]));
+    bench.desktop.open(GAME, 1);
+    bench.desktop.change(1, |seen| seen.key = None);
+    bench.say(Said::Front);
+    assert_eq!(bench.wait(60_000), 1);
+    bench.say(Said::Front);
+    bench.wait(100);
+    bench
+        .desktop
+        .change(1, |seen| seen.key = AppKey::file(GAME));
+    bench.wait(5_000);
+    assert_eq!(bench.asked(), ["game"]);
+}
+
+#[test]
+fn an_app_is_open_as_long_as_any_window_of_it_is() {
+    let choices = Arc::default();
+    let mut bench = Bench::new(&choices, rules(&[("game", GAME)]));
+    bench.desktop.open(GAME, 1);
+    bench.say(Said::Front);
+    bench.wait(5_000);
+    assert_eq!(bench.asked(), ["game"]);
+    assert_eq!(
+        bench.desktop.0.borrow().listings,
+        0,
+        "one window is enough to know"
+    );
+    bench.desktop.open(GAME, 2);
+    bench.desktop.close(1);
+    // It is behind another app, so the front does not name it.
+    bench.desktop.0.borrow_mut().front = None;
+    bench.wait(10_000);
+    assert!(bench.asked().is_empty());
+    assert_eq!(bench.desktop.0.borrow().listings, 1);
+    bench.desktop.close(2);
+    bench.wait(10_000);
+    assert_eq!(bench.asked(), ["give back"]);
+}
+
+#[test]
+fn the_light_of_the_app_in_front_follows_the_one_that_closed() {
+    let choices = Arc::default();
+    let mut bench = Bench::new(&choices, rules(&[("game", GAME), ("player", PLAYER)]));
+    bench.desktop.open(PLAYER, 2);
+    bench.desktop.open(GAME, 1);
+    bench.say(Said::Front);
+    bench.wait(5_000);
+    // The player comes to the front as the game goes, and the news of it is lost.
+    bench.desktop.close(1);
+    bench.wait(5_000);
+    assert_eq!(bench.asked(), ["game", "player"]);
+}
+
+#[test]
+fn a_choice_by_hand_makes_what_is_open_quiet() {
+    let choices = Arc::new(AtomicU64::new(0));
+    let mut bench = Bench::new(&choices, rules(&[("game", GAME), ("player", PLAYER)]));
+    bench.desktop.open(PLAYER, 2);
+    bench.desktop.open(GAME, 1);
+    bench.say(Said::Front);
+    bench.wait(5_000);
+    choices.fetch_add(1, Ordering::SeqCst);
+    bench.say(Said::HandChoice);
+    bench.desktop.close(1);
+    bench.say(Said::Front);
+    bench.wait(10_000);
+    assert_eq!(bench.asked(), ["game"], "the player was open then");
+    bench.desktop.close(2);
+    bench.wait(3_000);
+    bench.desktop.open(PLAYER, 3);
+    bench.say(Said::Front);
+    bench.wait(3_000);
+    assert_eq!(bench.asked(), ["player"]);
+}
+
+/// The choice is counted before the rule hears of it, so an answer that crosses it is told apart.
+#[test]
+fn an_answer_that_crosses_a_choice_by_hand_is_late() {
+    let choices = Arc::new(AtomicU64::new(0));
+    let mut bench = Bench::new(&choices, rules(&[("game", GAME)]));
+    bench.desktop.open(GAME, 1);
+    bench.say(Said::Front);
+    bench.wait(1_000);
+    choices.fetch_add(1, Ordering::SeqCst);
+    bench.wait(1_000);
+    assert_eq!(bench.asked(), ["late game"]);
+    bench.say(Said::HandChoice);
+    bench.wait(10_000);
+    assert!(bench.asked().is_empty());
+}
+
+#[test]
+fn a_light_that_does_not_start_is_not_asked_for_again_and_again() {
+    let choices = Arc::default();
+    let mut bench = Bench::new(&choices, rules(&[("game", GAME)]));
+    *bench.lights.refuses.lock().unwrap() = true;
+    bench.desktop.open(GAME, 1);
+    bench.say(Said::Front);
+    bench.wait(60_000);
+    assert_eq!(bench.asked(), ["game"]);
+}
+
+/// Going into full screen changes no app in front, so only a look tells.
+#[test]
+fn full_screen_is_seen_without_a_change_of_app() {
+    let choices = Arc::default();
+    let full_screen = AppRules {
+        full_screen: Some(AppLight::Scene("full".to_string())),
+        ..AppRules::default()
+    };
+    let mut bench = Bench::new(&choices, full_screen);
+    bench.desktop.open(PLAYER, 1);
+    bench.say(Said::Front);
+    bench.wait(10_000);
+    assert!(bench.asked().is_empty());
+    bench.desktop.change(1, |seen| seen.full_screen = true);
+    bench.wait(4_000);
+    assert_eq!(bench.asked(), ["full"]);
+    bench.desktop.change(1, |seen| seen.full_screen = false);
+    bench.wait(3_000);
+    assert_eq!(bench.asked(), ["give back"]);
+}
+
+#[test]
+fn with_a_list_and_nothing_on_only_the_app_in_front_is_heard() {
+    let choices = Arc::default();
+    let mut bench = Bench::new(&choices, rules(&[("game", GAME)]));
+    bench.desktop.open(PLAYER, 1);
+    bench.say(Said::Front);
+    assert_eq!(bench.wait(3_600_000), 0);
+}
+
+#[test]
+fn nothing_is_looked_at_while_the_user_is_away() {
+    let choices = Arc::default();
+    let mut bench = Bench::new(&choices, rules(&[("game", GAME)]));
+    bench.desktop.open(GAME, 1);
+    bench.say(Said::Front);
+    bench.wait(5_000);
+    bench.say(Said::Event(Event::Away));
+    assert_eq!(bench.wait(3_600_000), 0);
+    bench.desktop.close(1);
+    bench.say(Said::Event(Event::Back));
+    bench.wait(2_000);
+    assert_eq!(bench.asked(), ["game", "give back"]);
+}
+
+// --- The thread ---
+
+/// Tells the test when it begins to listen, and when it is dropped.
+struct Telling(Sender<&'static str>);
+
+impl Desktop for Telling {
+    fn listen(&mut self, _: Box<dyn Fn() + Send>) -> Result<(), String> {
+        self.0.send("listens").unwrap();
+        Ok(())
+    }
+
+    fn front(&mut self) -> Option<Seen> {
+        None
+    }
+
+    fn open_windows(&mut self) -> Vec<Seen> {
+        Vec::new()
+    }
+
+    fn still_open(&mut self, _: WindowId) -> Option<bool> {
+        None
+    }
+}
+
+impl Drop for Telling {
+    fn drop(&mut self) {
+        let _ = self.0.send("gone");
+    }
+}
+
+#[test]
+fn an_empty_list_has_no_thread_and_listens_to_nothing() {
+    let (tell, told) = mpsc::channel();
+    let tell = Mutex::new(tell);
+    let apps = AppLights::new(
+        Arc::new(FakeLights::default()),
+        Box::new(move || Box::new(Telling(tell.lock().unwrap().clone()))),
+    );
+    let next = || told.recv_timeout(Duration::from_secs(30)).unwrap();
+
+    apps.ready();
+    apps.away();
+    apps.back();
+    apps.hand_choice();
+    apps.set_rules(AppRules::default());
+    assert!(!apps.is_running());
+    assert!(told.try_recv().is_err(), "nothing was made to listen");
+
+    for _ in 0..3 {
+        apps.set_rules(rules(&[("game", GAME)]));
+        assert!(apps.is_running());
+        assert_eq!(next(), "listens");
+        apps.set_rules(AppRules::default());
+        assert_eq!(next(), "gone");
+        assert!(!apps.is_running());
+    }
+
+    apps.set_rules(rules(&[("game", GAME)]));
+    assert_eq!(next(), "listens");
+    apps.quit();
+    assert_eq!(next(), "gone");
+    apps.set_rules(rules(&[("game", GAME)]));
+    assert!(!apps.is_running(), "nothing begins after the quit");
+}

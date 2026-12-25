@@ -5,3 +5,4 @@ pub mod desktop;
 pub mod key;
 pub mod rule;
 pub mod saved;
+pub mod watch;
