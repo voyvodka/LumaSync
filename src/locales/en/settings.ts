@@ -33,6 +33,7 @@ export default {
         "Copies the app version, your system and what is connected, for a bug report. No addresses, device ids or keys, and nothing is sent.",
       action: "Copy",
       copied: "Copied",
+      failed: "Couldn't copy",
     },
     issue: {
       label: "Report an issue",
@@ -61,6 +62,7 @@ export default {
     local: "Your screen is processed on this computer and never uploaded. LumaSync goes online only for updates and to find a Hue Bridge. It is not made or approved by Signify, the maker of Philips Hue.",
     copyVersion: "Copy version",
     copied: "Copied",
+    copyFailed: "Couldn't copy",
     site: "Website",
     source: "Source",
     notes: "Release notes",
@@ -102,6 +104,10 @@ export default {
   notifications: {
     label: "Notifications",
     hint: "System notifications, such as a choice from the icon's menu that failed while the window was hidden.",
+  },
+  stripOffNotice: {
+    label: "Say when a strip is off",
+    hint: "A short notice when a strip or WLED device connects while its output is off.",
   },
   apps: {
     hint: "The light you pick starts when the app comes to the front. When the app closes, the light from before comes back at its own brightness and look. Only the apps in this list are stored, on this computer, and nothing is sent anywhere.",

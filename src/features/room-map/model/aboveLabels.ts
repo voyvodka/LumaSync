@@ -2,6 +2,8 @@
 import type { RoomCorner } from "@/shared/contracts/roomMap";
 
 import type { StripMark } from "./aboveMarks";
+import type { PieceGap } from "./pieceGaps";
+import { coveredHalf, type PieceBox } from "./pieceGeometry";
 
 export interface LabelBox {
   left: number;
@@ -30,9 +32,9 @@ function longestLeg(points: readonly RoomCorner[]): [RoomCorner, RoomCorner] {
 }
 
 /** A place in pixels for each strip's height: past the wall it is on, else beside its run, and further along
- *  that where another stands already. */
-export function placeHeights(strips: readonly (StripMark & { width: number })[], scale: number): Map<string, LabelBox> {
-  const taken: LabelBox[] = [];
+ *  that where another stands already, or one of `before`. */
+export function placeHeights(strips: readonly (StripMark & { width: number })[], scale: number, before: readonly LabelBox[] = []): Map<string, LabelBox> {
+  const taken: LabelBox[] = [...before];
   const placed = new Map<string, LabelBox>();
   for (const strip of strips) {
     const [a, b] = longestLeg(strip.points);
@@ -55,6 +57,34 @@ export function placeHeights(strips: readonly (StripMark & { width: number })[],
   return placed;
 }
 
+/** Between the screen's own strip, drawn behind it, and the word over that. */
+const OVER_STRIP_PX = 12;
+/** A frame's handles stand on its edge, its knob past the front. */
+const HANDLE_PX = 14;
+const KNOB_AT_PX = 18;
+const KNOB_BOX_PX = 22;
+
+/** The handles round a picked piece and its knob, in pixels, by its middle, its size and its turn in degrees. */
+export function frameMarks({ x, y, width, height, turn }: { x: number; y: number; width: number; height: number; turn: number }): LabelBox[] {
+  const [c, s] = [Math.cos((turn * Math.PI) / 180), Math.sin((turn * Math.PI) / 180)];
+  const box = (dx: number, dy: number, size: number): LabelBox => ({ left: x + dx * c - dy * s - size / 2, top: y + dx * s + dy * c - size / 2, width: size, height: size });
+  const [hw, hh] = [width / 2, height / 2];
+  const handles = [-1, 0, 1].flatMap((sx) => [-1, 0, 1].flatMap((sy) => (sx || sy ? [box(sx * hw, sy * hh, HANDLE_PX)] : [])));
+  return [...handles, box(0, -hh - KNOB_AT_PX, KNOB_BOX_PX)];
+}
+
+/** Where the word of the strip behind the screen goes: before the screen, else behind the strip, else beside the two,
+ *  where none of `taken` stands and not past `floor`; with no such place, behind the strip past all that stands there. */
+export function placeScreenWord({ x, y, width }: { x: number; y: number; width: number }, word: number, taken: readonly LabelBox[], floor: number): LabelBox {
+  const box = (left: number, top: number): LabelBox => ({ left: Math.round(left), top: Math.round(top), width: word, height: CHIP_PX });
+  const spots = [box(x - word / 2, y + OFF_PX), box(x - word / 2, y - OVER_STRIP_PX - CHIP_PX), box(x + width / 2 + OFF_PX, y - CHIP_PX / 2), box(x - width / 2 - OFF_PX - word, y - CHIP_PX / 2)];
+  const free = spots.find((at) => at.top + CHIP_PX <= floor && !taken.some((other) => meet(at, other)));
+  if (free) return free;
+  const behind = spots[1]!;
+  for (let other = taken.find((each) => meet(behind, each)); other; other = taken.find((each) => meet(behind, each))) behind.top = Math.floor(other.top) - CHIP_PX - 2;
+  return behind;
+}
+
 const NAME_PX = 18;
 const NAME_OFF_PX = 8;
 /** The turn knob over a piece's front, with a gap past it. */
@@ -75,6 +105,40 @@ export function placeName({ cy, halfY, knob }: NamedPiece, floor: number): { top
   if (under + NAME_PX <= floor) return { top: under, over: false };
   const up = knob ? (knob.half + KNOB_PX) * Math.cos((knob.turn * Math.PI) / 180) + PAST_KNOB_PX : 0;
   return { top: cy - Math.max(halfY + NAME_OFF_PX, up) - NAME_PX, over: true };
+}
+
+/** Its name's line, as wide as `width`: how long the name is stands nowhere but in the name. */
+export const nameLine = (piece: NamedPiece, floor: number, middle: number, width: number): LabelBox => ({ left: middle - width / 2, top: placeName(piece, floor).top, width, height: NAME_PX });
+
+const GAP_CHIP = { width: 52, height: 22 };
+/** Clear of the handles, which reach out of the piece, of the knob over it and of its name; `inside`, of its own edge. */
+const CLEAR_PX = { side: 28, end: 32, named: 58, inside: 10 };
+
+/** Where a picked piece's distance to one side goes, in pixels. */
+export function placeGap(gap: PieceGap, box: PieceBox, scale: number, floor: number, isScreen: boolean): LabelBox {
+  const { hx, hy } = coveredHalf(box);
+  const [left, top] = [((gap.from.x + gap.until.x) / 2) * scale - GAP_CHIP.width / 2, ((gap.from.y + gap.until.y) / 2) * scale - GAP_CHIP.height / 2];
+  const [cx, cy] = [(box.x + box.w / 2) * scale, (box.y + box.h / 2) * scale];
+  const beside = { left: cx - hx * scale - CLEAR_PX.side - GAP_CHIP.width, right: cx + hx * scale + CLEAR_PX.side };
+  const at = (): { left: number; top: number } => {
+    switch (gap.side) {
+      // Halfway to the wall the screen's height stick lay over it, which stands just past these.
+      case "left":
+        return { left: isScreen ? beside.left : Math.min(left, beside.left), top };
+      case "right":
+        return { left: isScreen ? beside.right : Math.max(left, beside.right), top };
+      case "top": {
+        const { over } = placeName({ cy, halfY: hy * scale, knob: isScreen ? null : { half: (box.h / 2) * scale, turn: box.r } }, floor);
+        return { left, top: Math.min(top, cy - hy * scale - (over ? CLEAR_PX.named : CLEAR_PX.end) - GAP_CHIP.height) };
+      }
+      case "bottom": {
+        const under = Math.max(top, cy + hy * scale + CLEAR_PX.end);
+        // With no room for it there it stands in the piece, at the edge it is measured from.
+        return { left, top: under + GAP_CHIP.height <= floor ? under : Math.max(cy + hy * scale - CLEAR_PX.inside - GAP_CHIP.height, cy - GAP_CHIP.height / 2) };
+      }
+    }
+  };
+  return { ...at(), ...GAP_CHIP };
 }
 
 /** The top of a strip's height that would be past `floor`: before its run, not past the wall. */

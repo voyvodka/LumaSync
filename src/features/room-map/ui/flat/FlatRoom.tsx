@@ -100,8 +100,8 @@ const MODIFIERS: ReadonlySet<string> = new Set(["Alt", "Control", "Meta", "Shift
 
 const boxOf = (a: RoomCorner, b: RoomCorner) => ({ x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) });
 
-/** The room as a flat picture, where no 3D can be drawn and for high contrast colours: pieces, lights, windows
- *  and doors move, and nothing else ever does. It is no second plan: what it leaves out has the cards, the room's panel and the keys. */
+/** The room as a flat picture, where no 3D can be drawn and for high contrast colours: pieces, lights, windows,
+ *  doors and pictures move, and nothing else ever does. It is no second plan: what it leaves out has the cards, the room's panel and the keys. */
 export function FlatRoom(props: FlatRoomProps) {
   const { config, corners, models, hold, marks, zones, nameOf, lost, label, selectedId, group, shaped, gridStep, insets, panning, command, dropRef, children } = props;
   const { t } = useTranslation();

@@ -729,11 +729,15 @@ nothing.
   size be (`fitsSized`), the other side staying: past a wall the piece was pushed back in as it was let go. Turned beside a
   wall it is shown where it lands. The scene's own mark stays off it, since the two
   doubled every line. Its distances (`model/pieceGaps.ts`) are to the wall or the piece it faces on each side,
-  past rugs and what it lies over; typing one moves the piece across that way alone.
+  past rugs and what it lies over; typing one moves the piece across that way alone. The screen's to its two sides stand close by it,
+  between it and its height stick.
   Words keep clear of the view's foot, where the key hint and the dock lie over the room (`ROOM_MAP_FOOT_PX`, given down as
   `WordsFloorContext`): with no room under the piece its name goes over it, past the knob, and the distance under it into it, and
-  the height of a strip on the front wall stands in the room. The room itself is fitted as before: smaller, it would lose a
-  seventh of its size to a line that is there while something is picked.
+  the height of a strip on the front wall stands in the room. The word of the strip behind the screen stands before the screen, or
+  behind it where a handle of its desk or the picked piece's name or distances would lie over it (`placeScreenWord`): a desk turned
+  by a quarter has its middle handles there. By the back wall the name is behind the screen itself, so the word asks where name and
+  distances go (`placeName`, `placeGap`, the same the picked piece draws them by) and goes past them. The room itself is fitted
+  as before: smaller, it would lose a seventh of its size to a line that is there while something is picked.
 - *The few marks that take the pointer give the room the rest of what is the room's.* The handles, the knob, the distances and
   the notch's marks lie beside the canvas, not in it, so `AboveOverlay` hands it the wheel, opens the piece's own menu, lets
   a drag through while Space is held, and counts as the room for a library card let go. None of them is a button:
@@ -772,11 +776,11 @@ high contrast colours, for whom it is a third segment beside 3D and Top, since a
 colours cannot reach. The lines, the numbers and the selection are drawn in them, and each light is a Tab stop
 under its name, which no light in a 3D canvas can be.
 
-- *Pieces, lights, windows and doors move here, and nothing else ever does* (`movesFlat`). That is the rule that keeps it from growing into a second
+- *Pieces, lights, windows, doors and pictures move here, and nothing else ever does* (`movesFlat`). That is the rule that keeps it from growing into a second
   plan. It has no size handles or turn knob, no walls to pull, no notch, no strip points, no zone to draw or carry
   and no floor plan image; each has the cards, the room's panel or the keys, and the 3D room. What the panel, the camera button
   and a strip's card say of dragging is said for this picture where it is all there is. A strip's points are drawn only once the
-  keys are on one, as marks that take no press. A strip or a picture picked together
+  keys are on one, as marks that take no press. A strip picked together
   with pieces goes with them, as it does with the arrows. Something new for the room is added to the 3D room, and here only as far as
   it must be seen.
 - *It is made of what is there.* The pieces are the library's drawings, everything over them is the marks from above
@@ -1874,6 +1878,9 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
     doorway. One alone on a wall keeps the width it is stored with and is drawn as wide as the wall. A picture makes
     way where there is room, and takes none from a door: where the door has the last of the wall, it goes to another
     (`clearedWalls`), and stays over the door only where none has room.
+  - *A strip laid round one goes with it* (`goneWithOpening`), by the press or by hand: up one side, across and down the
+    other within 25 cm of its edges, on the face of its wall. It was left standing beside the door that made way. That it is laid round one
+    is read from where it lies before the wall moves, so nothing is stored; one that narrows takes its strip in by as much.
   - *The wall under the pointer is the one it goes to* (`wallSpot`, `gripOn`), whatever its middle is nearest, and the
     spot it was gripped at stays under the hand, as seen from the room. By its middle, a wide window taken by the
     end near a corner stayed on its old wall with the pointer on the next. In 3D the pointer is read at the

@@ -11,6 +11,10 @@ export interface PieceBox {
   r: number;
 }
 
+/** `box` as the hand has it: carried, and turned about its middle. */
+export const carried = (box: PieceBox, by: { dx: number; dy: number; turn: number } | null): PieceBox =>
+  by ? { ...box, x: box.x + by.dx, y: box.y + by.dy, r: (((box.r + by.turn) % 360) + 360) % 360 } : box;
+
 /** Half the width and depth of what the turned box covers on the plan. */
 export function coveredHalf(box: Pick<PieceBox, "w" | "h" | "r">): { hx: number; hy: number } {
   const t = (box.r * Math.PI) / 180;

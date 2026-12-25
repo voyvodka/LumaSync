@@ -14,6 +14,7 @@ export default {
     showLogs: "Open log folder",
     copyError: "Copy error",
     copied: "Copied",
+    copyFailed: "Couldn't copy",
     details: "Details",
   },
   titleBar: {

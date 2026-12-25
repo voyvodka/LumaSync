@@ -13,6 +13,20 @@
     animation: arrive var(--lm-dur-slow) var(--lm-ease-out);
   }
   .drag { position: fixed; inset: 0 0 auto; height: var(--lm-titlebar-h); }
+  /* After the words in the page and at the window's corner on screen: what happened is read first. */
+  .controls { position: fixed; top: 0; right: 0; display: flex; height: 36px; zoom: var(--lm-chrome-scale, 1); }
+  .control {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 100%;
+    color: var(--lm-ink-faint);
+    transition: background-color var(--lm-dur-quick), color var(--lm-dur-quick);
+  }
+  .control:hover { color: var(--lm-ink); background: rgb(255 255 255 / 6%); }
+  .closeControl:hover { background: var(--lm-red); color: var(--lm-on-red); }
+  .control:focus-visible { outline: none; box-shadow: var(--lm-focus-ring-inset); }
+  .controlIcon { width: 12px; height: 12px; }
   .panel {
     display: flex;
     flex-direction: column;
@@ -90,12 +104,13 @@
 
   @keyframes arrive { from { opacity: 0; transform: translateY(4px); } }
   :global(:root[data-reduced-motion]) .root { animation: none; }
-  :global(:root[data-reduced-motion]) :is(.restart, .link, .detailsToggle, .chevron) { transition: none; }
+  :global(:root[data-reduced-motion]) :is(.restart, .link, .detailsToggle, .chevron, .control) { transition: none; }
 
   @media (forced-colors: active) {
     .root { background: Canvas; color: CanvasText; }
     .restart { border-color: ButtonText; color: ButtonText; }
     .details { border-color: CanvasText; color: CanvasText; }
-    :is(.restart, .link, .detailsToggle):focus-visible { outline: 2px solid Highlight; outline-offset: 2px; box-shadow: none; }
+    .control { color: CanvasText; }
+    :is(.restart, .link, .detailsToggle, .control):focus-visible { outline: 2px solid Highlight; outline-offset: 2px; box-shadow: none; }
   }
 }

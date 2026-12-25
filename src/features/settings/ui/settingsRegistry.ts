@@ -66,6 +66,15 @@ export const SETTING_ROWS = {
     hintKey: "settings:notifications.hint",
     testId: "notifications-toggle",
   },
+  stripOffNotice: {
+    kind: "switch",
+    pref: "hideStripOffNotice",
+    on: false,
+    off: true,
+    labelKey: "settings:stripOffNotice.label",
+    hintKey: "settings:stripOffNotice.hint",
+    testId: "strip-off-notice-toggle",
+  },
   uiZoom: {
     kind: "choice",
     pref: "uiZoom",
@@ -115,7 +124,7 @@ interface SettingsPageDef {
 
 /** The rail in order: a new page fails to compile until it has a row here. */
 export const SETTINGS_PAGES = {
-  general: { labelKey: "settings:pages.general", rows: ["language", "launchAtLogin", "launchLights", "awayLights", "closeAction", "notifications"] },
+  general: { labelKey: "settings:pages.general", rows: ["language", "launchAtLogin", "launchLights", "awayLights", "closeAction", "notifications", "stripOffNotice"] },
   apps: { labelKey: "settings:pages.apps", hintKey: "settings:apps.hint", rows: ["apps"] },
   appearance: { labelKey: "settings:pages.appearance", rows: ["uiZoom", "reduceMotion", "nerdStats"] },
   updates: { labelKey: "settings:pages.updates", rows: ["updateCheck", "betaChannel"] },

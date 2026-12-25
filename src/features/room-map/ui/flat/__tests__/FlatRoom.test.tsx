@@ -135,6 +135,21 @@ describe("FlatRoom — a drag", () => {
     expect(picked.props.onMovePiece).toHaveBeenLastCalledWith("window-w", expect.closeTo(0.5), expect.closeTo(-2), 0, []);
   });
 
+  it("carries a picture along its wall, and round the corner onto the next", () => {
+    config = { ...config, furniture: [], structures: [{ id: "p", kind: "picture", x: 2, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.5 }] };
+    const { props } = open({ selectedId: "picture-p" });
+    hand.drag([2, 0.05], [3, 0.6], { up: false });
+    expect(frame!.held).toMatchObject({ ids: ["picture-p"], dx: expect.closeTo(1), dy: expect.closeTo(0), turn: 0 });
+    fireEvent.pointerUp(picture(), { ...hand.at(3, 0.6), altKey: true });
+    expect(props.onMovePiece).toHaveBeenLastCalledWith("picture-p", expect.closeTo(0.5), expect.closeTo(-2), 0, []);
+
+    hand.drag([2, 0.05], [0.2, 2], { up: false });
+    expect(frame!.held).toMatchObject({ dx: expect.closeTo(-2), dy: expect.closeTo(2) });
+    expect(Math.abs(frame!.held!.turn!) % 180).toBe(90);
+    fireEvent.pointerUp(picture(), { ...hand.at(0.2, 2), altKey: true });
+    expect(props.onMovePiece).toHaveBeenLastCalledWith("picture-p", expect.closeTo(-2.5), expect.closeTo(0), 0, []);
+  });
+
   it("puts it back on Escape and writes nothing", () => {
     const { props } = open();
     hand.drag([1.5, 2.5], [2.5, 3], { up: false });

@@ -458,7 +458,7 @@ export function RoomMapEditor({
     handleRename,
   } = useRoomMapObjects({ config: docConfig, hueAreaId, hueBridgeConfigured, apply, selectedId: docSelectedId, select, onNoWall: sayNoWall });
 
-  const { handleAddImage, imageError, imageErrorCode } = useRoomMapImageLayers({ apply, select: selectImage });
+  const { handleAddImage, imageError, imageErrorCode } = useRoomMapImageLayers({ apply, select: selectImage, roomSeq });
 
   const { widthMeters, depthMeters, heightMeters } = config.dimensions;
   const gridStepM = gridStepMetres(widthMeters);
