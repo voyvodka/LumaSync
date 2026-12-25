@@ -8,6 +8,7 @@
  */
 import { TWIN_FRAME } from "../src/shared/contracts/preview";
 import { LIGHT_BRAND, LIGHT_STATE } from "../src/shared/contracts/lights";
+import type { EffectId } from "../src/shared/contracts/effects";
 import { DEFAULT_EFFECT, LIGHTING_MODE_KIND } from "../src/shared/contracts/mode";
 import { ROOM_LIGHTS_EVENTS, type RoomLightsChannel, type RoomLightsLayout } from "../src/shared/contracts/roomLights";
 import { paletteOf, paletteStops } from "../src/features/mode/model/effectSwatch";
@@ -67,6 +68,13 @@ function runsAlong(stops: readonly Rgb[], at: number): Rgb {
   return [0, 1, 2].map((c) => Math.round(from[c]! + (to[c]! - from[c]!) * k)) as unknown as Rgb;
 }
 
+/** How lit an LED is `at` its place along the strip, for the effects whose one colour is all in that. */
+const LEVELS: Partial<Record<EffectId, (at: number, seconds: number) => number>> = {
+  breathe: (_, seconds) => 0.55 - 0.45 * Math.cos((seconds / 4) * 2 * Math.PI),
+  candle: (at, seconds) => 0.7 + 0.3 * Math.sin(at * 90 + seconds * 6) * Math.sin(at * 37 - seconds * 4),
+  scanner: (at, seconds) => Math.max(1 - Math.abs(at - 1 + Math.abs(((seconds / 4) % 1) * 2 - 1)) / 0.12, 0) ** 1.5,
+};
+
 /** What each strip shows `seconds` in. A light's brightness reads on a screen as its root. */
 export function roomColours(seconds: number): Rgb[] {
   const { mode } = getWorld().lighting;
@@ -80,7 +88,7 @@ export function roomColours(seconds: number): Rgb[] {
         mode.kind === LIGHTING_MODE_KIND.SOLID
           ? [mode.solid?.r ?? 255, mode.solid?.g ?? 180, mode.solid?.b ?? 110]
           : mode.kind === LIGHTING_MODE_KIND.EFFECT && stops.length > 0
-            ? runsAlong(stops, i / all.length - seconds * 0.1)
+            ? (runsAlong(stops, i / all.length - seconds * 0.1).map((v) => v * (LEVELS[effect.id]?.(i / all.length, seconds) ?? 1) ** (1 / 2.2)) as unknown as Rgb)
             : film(x / 1.6 + 0.5, y / 0.9 + 0.5, seconds);
       return colour.map((v) => Math.round(v * level)) as unknown as Rgb;
     }),

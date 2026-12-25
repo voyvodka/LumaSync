@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { frameRevision, readRoomLights } from "../../src/features/room-view/model/roomLightsFrame";
+import type { EffectId } from "../../src/shared/contracts/effects";
+import { DEFAULT_EFFECT } from "../../src/shared/contracts/mode";
 import { ROOM_LIGHTS_EVENTS, type RoomLightsLayout } from "../../src/shared/contracts/roomLights";
 import * as events from "../events";
 import { closeRoomLights, holdRoomPicture, isRoomWatched, openRoomLights, ROOM_FRAME_MS, SLOW_ROOM_FRAME_MS } from "../roomLights";
@@ -53,6 +55,23 @@ describe("the strips' own colours", () => {
     holdRoomPicture(true);
     vi.advanceTimersByTime(1000);
     expect(frames).toHaveLength(2);
+  });
+
+  it("breathes with the whole strip and scans it with a few LEDs, each in its one colour", () => {
+    const leds = (id: EffectId) => {
+      run({ kind: "effect", effect: { ...DEFAULT_EFFECT, id, palette: undefined, colors: undefined } });
+      const from = frames.length;
+      vi.advanceTimersByTime(4000);
+      return frames.slice(from).map((frame) => [...new Uint8Array(frame, 16)].filter((_, i) => i % 3 === 0).slice(0, 164));
+    };
+    open();
+    const breaths = leds("breathe");
+    for (const breath of breaths) expect(new Set(breath).size).toBe(1);
+    expect(Math.min(...breaths.flat())).toBeLessThan(Math.max(...breaths.flat()) / 2);
+    for (const scan of leds("scanner")) {
+      expect(Math.max(...scan)).toBeGreaterThan(200);
+      expect(scan.filter((level) => level === 0).length).toBeGreaterThan(82);
+    }
   });
 
   it("tells of a strip that goes out before a frame without it, and says and sends nothing for an Off", () => {
