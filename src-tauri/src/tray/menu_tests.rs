@@ -15,6 +15,7 @@ pub(in crate::tray) fn facts() -> TrayFacts {
         brightness: 0.35,
         smoothing: LightingSmoothingPreset::default(),
         app_smoothing: None,
+        for_app: false,
         solid: DEFAULT_SOLID,
         effect: DEFAULT_EFFECT,
         last_lit: LightingModeKind::Ambilight,

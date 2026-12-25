@@ -171,7 +171,8 @@ impl Desk {
     fn scene(&self, at: usize) -> Option<Action> {
         let id = self.pressed().scenes.get(at)?;
         let now = self.facts.scenes.iter().position(|scene| scene.id == *id)?;
-        if self.facts.active_scene() == Some(now) {
+        // One an app plays is picked, as its chip in the window is: it stays once the app has closed.
+        if self.facts.active_scene() == Some(now) && !self.facts.for_app {
             return Some(Action::Rerun(self.facts.running.kind));
         }
         let scene = &self.facts.scenes[now];
@@ -197,6 +198,7 @@ impl Desk {
             ..LightingModeConfig::default()
         };
         self.facts.phase = snapshot.phase;
+        self.facts.for_app = snapshot.for_app;
         let response = mode.ambilight.as_ref();
         self.facts.app_smoothing = response
             .filter(|_| snapshot.for_app)
@@ -366,6 +368,7 @@ fn first_facts(saved: Option<&PersistedShellState>) -> TrayFacts {
             .and_then(PersistedShellState::lighting_intensity_preset)
             .unwrap_or_default(),
         app_smoothing: None,
+        for_app: false,
         solid: solid.unwrap_or(DEFAULT_SOLID),
         effect: effect.unwrap_or(DEFAULT_EFFECT),
         last_lit: saved.map_or(

@@ -180,6 +180,8 @@ pub(super) struct TrayFacts {
     pub(super) smoothing: LightingSmoothingPreset,
     /// An app's Ambilight has its own, which is not saved.
     pub(super) app_smoothing: Option<LightingSmoothingPreset>,
+    /// What runs is an app's light.
+    pub(super) for_app: bool,
     /// What a press on Solid and on Effect brings.
     pub(super) solid: SolidColorPayload,
     pub(super) effect: EffectPayload,
