@@ -798,7 +798,10 @@ records `wled:off:<ip>` in the log instead.
 
 `picture_life_tests.rs` runs each case twice, with a picture of the preview and without: over every kind of
 mode, with every way the bridge can take it, ended in every way there is. What runs, what is shown and
-saved, whose the Hue stream is and what the strip holds have to come out the same.
+saved, whose the Hue stream is and what the strip holds have to come out the same. It looks once nothing can
+change any more, not after a time: whatever goes on after a press has its answer goes through `later`, and
+every turn at the lights through `take_turn`, and both count what is still to come in a test. Work on the
+lights that is started any other way is not waited for.
 
 The screen is scripted below the production capture path, not in place of it: `ScriptedCapture`
 (`ambilight_capture/scripted.rs`) is the platform the rig opens. It records the target and the interval

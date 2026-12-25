@@ -1285,7 +1285,7 @@ where
     F: FnOnce(&AppHandle<R>) -> Result<T, String> + Send + 'static,
 {
     let state = app.state::<LightingRuntimeState>();
-    let _turn = state.transitions.lock().await;
+    let _turn = state.take_turn().await;
     let worker_app = app.clone();
     tauri::async_runtime::spawn_blocking(move || body(&worker_app))
         .await

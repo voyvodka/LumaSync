@@ -33,7 +33,7 @@ pub(super) async fn lease_hue<R: Runtime>(
     request: Request,
 ) -> Result<ApplyOutputsResult, String> {
     let state = app.state::<LightingRuntimeState>();
-    let _turn = state.transitions.lock().await;
+    let _turn = state.take_turn().await;
     let id = state.outputs.lease_id();
     // The lease is no newest ticket of its own; a request after this one arrived behind it.
     let ticket = state.outputs.latest_ticket.load(Ordering::SeqCst);
@@ -248,7 +248,7 @@ pub(crate) async fn borrow_hue_for_picture<R: Runtime>(
         ended: Arc::new(move || !wanted()),
     };
     let state = app.state::<LightingRuntimeState>();
-    let _turn = state.transitions.lock().await;
+    let _turn = state.take_turn().await;
     let overtaken = || latest_choice(app) != choice || (on_its_way.ended)();
     if overtaken() {
         return PictureHue::Overtaken;
@@ -272,7 +272,7 @@ pub(crate) async fn borrow_hue_for_picture<R: Runtime>(
 /// Every picture up to press `picture` is over; one pressed after it keeps the stream.
 pub(crate) async fn return_hue_from_pictures<R: Runtime>(app: &AppHandle<R>, picture: u64) {
     let state = app.state::<LightingRuntimeState>();
-    let _turn = state.transitions.lock().await;
+    let _turn = state.take_turn().await;
     let returned = lease_release(
         app,
         latest_choice(app),
