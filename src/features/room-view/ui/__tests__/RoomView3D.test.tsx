@@ -8,6 +8,7 @@ import { Box3, type BoxGeometry, type BufferAttribute, type Camera, InstancedMes
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { planMetresToHue } from "@/features/room-map/model/hueChannelPosition";
+import { carryGroup } from "@/features/room-map/model/groupMove";
 import { landCarried } from "@/features/room-map/model/carryLanding";
 import { lightHeightMetres } from "@/features/room-map/model/lightSeat";
 import { furnitureObjectId, hueChannelObjectId } from "@/features/room-map/model/objectId";
@@ -1956,6 +1957,79 @@ describe("RoomView3D", () => {
       expect(builds.count).toBe(1);
       expect((builds.last as RoomMapConfig).furniture[0]!.x).toBeCloseTo(2.5);
       expect(bands()).toContainEqual([0.15, -0.05]);
+    });
+
+    describe("with a strip round a column of the room in it", () => {
+      const wound = { stripId: "w", startX: 3.6, startY: 1.2, endX: 3.6, endY: 1.2, ledCount: 180, ledsPerMeter: 60, wrap: { diameterMeters: 0.1, turns: 8 } };
+      const plant = { id: "f", type: "plant" as const, x: 1.4, y: 1.3, width: 0.45, height: 0.45 };
+      const map: RoomMapConfig = { ...config, furniture: [plant], hueChannels: [], usbStrips: [wound], structures: [{ id: "k", kind: "column", x: 3.6, y: 1.2, width: 0.4, depth: 0.4 }] };
+      const both: Props = { selectedId: "usb-w", group: new Map([["furniture-f", true], ["usb-w", true]]) };
+      const onPlant = [1.6, 1.5, 0.3] as const;
+      /** Each strip as its LEDs are drawn, by its middle and how wide it is, on the plan, and the poles there. */
+      const seen = () => {
+        const [strips, poles]: [number[][], number[]] = [[], []];
+        const box = new Box3();
+        const two = (v: number) => Math.round(v * 100) / 100;
+        builds.scene!.updateMatrixWorld(true);
+        builds.scene!.traverse((node) => {
+          // The LEDs are drawn from close by alone.
+          for (let up: Object3D | null = node; up; up = up.parent) if (!up.visible && !(up instanceof InstancedMesh)) return;
+          if (node instanceof InstancedMesh) {
+            const at = new Matrix4();
+            box.setFromPoints(Array.from({ length: node.count }, (_, i) => (node.getMatrixAt(i, at), new Vector3().setFromMatrixPosition(at.premultiply(node.matrixWorld)))));
+            strips.push([two((box.min.x + box.max.x) / 2 + 2.85), two(box.max.x - box.min.x)]);
+          } else if (node instanceof Mesh && node.geometry.type === "CylinderGeometry" && box.setFromObject(node).max.y > 1.2) poles.push(two((box.min.x + box.max.x) / 2 + 2.85));
+        });
+        return { strips, poles };
+      };
+
+      // It was carried as it was built: a coil 40 cm wide, with nothing in it.
+      it.each<[string, readonly [number, number, number]]>([
+        ["the plant", onPlant],
+        ["the strip itself", [3.6, 1.2, 0.98]],
+      ])("carried by %s it stands on its own pole as soon as it is off the column, and round it again when brought back", async (_, from) => {
+        const { onMoveGroup, at, press, show, rest } = await open(both, map);
+        const home = seen();
+        expect(home).toEqual({ strips: [[3.6, 0.4]], poles: [] });
+        const to = (dx: number) => at(from[0] + dx, from[1], from[2]);
+        press("pointerdown", at(...from));
+        press("pointermove", to(0.8));
+        expect(seen()).toEqual({ strips: [[4.4, expect.closeTo(0.11, 1)]], poles: [4.4] });
+        // Its mark is round the pole, and the plant's went with it.
+        expect(bands().map(([x]) => x).sort()).toEqual([-0.43, 1.55].map((x) => expect.closeTo(x, 1)));
+        press("pointermove", to(0.03));
+        expect(seen()).toEqual(home);
+        press("pointermove", to(0.8));
+        const carried = seen();
+        press("pointerup", to(0.8));
+        const by = onMoveGroup.mock.calls[0]!;
+        expect(by.slice(0, 2)).toEqual([expect.closeTo(0.8), expect.closeTo(0)]);
+        // What is built is what was carried.
+        const landed = { ...map, ...carryGroup(map, new Set(["furniture-f", "usb-w"]), null, by[0], by[1]) };
+        act(() => show(landed));
+        await rest();
+        expect(seen()).toEqual(carried);
+      });
+
+      it("goes back on the column with Esc, and nothing of the carry is left", async () => {
+        const { onMoveGroup, at, press } = await open(both, map);
+        const [home, marks, parts] = [seen(), bands(), builds.scene!.children.length];
+        press("pointerdown", at(...onPlant));
+        press("pointermove", at(onPlant[0] + 0.8, onPlant[1], onPlant[2]));
+        act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+        expect([seen(), bands(), builds.scene!.children.length]).toEqual([home, marks, parts]);
+        expect(onMoveGroup).not.toHaveBeenCalled();
+      });
+
+      it("is drawn round a column it is carried over from its own pole", async () => {
+        const free = { ...map, usbStrips: [{ ...wound, startX: 2.6, endX: 2.6 }] };
+        const { at, press } = await open(both, free);
+        press("pointerdown", at(...onPlant));
+        press("pointermove", at(onPlant[0] + 0.4, onPlant[1], onPlant[2]));
+        expect(seen()).toMatchObject({ strips: [[3, expect.closeTo(0.11, 1)]], poles: [3] });
+        press("pointermove", at(onPlant[0] + 0.95, onPlant[1], onPlant[2]));
+        expect(seen()).toEqual({ strips: [[3.6, 0.4]], poles: [] });
+      });
     });
   });
 

@@ -1136,6 +1136,21 @@ describe("buildRoomScene — a strip held in another shape", () => {
     disposeScene(room.scene);
   });
 
+  it("holds several at once and lets go of each by itself", () => {
+    const room = buildRoomScene({ ...DEFAULT_ROOM_MAP, tvAnchor: undefined, usbStrips: [strip, { ...strip, stripId: "t", startY: 3, endY: 3 }] }, OPTIONS);
+    const x = (id: string) => Math.round(room.pickables.find((p) => p.id === id)!.centre.x * 100) / 100;
+    const [s, t] = [x("usb-s"), x("usb-t")];
+    const all = drawn(room.scene);
+    room.holdStrip("usb-s", { ...strip, startX: strip.startX + 0.5, endX: strip.endX + 0.5 });
+    room.holdStrip("usb-t", { ...strip, stripId: "t", startY: 3, endY: 3, startX: strip.startX + 0.3, endX: strip.endX + 0.3 });
+    expect([x("usb-s") - s, x("usb-t") - t]).toEqual([expect.closeTo(0.5), expect.closeTo(0.3)]);
+    room.holdStrip("usb-s", null);
+    expect([x("usb-s") - s, x("usb-t") - t]).toEqual([expect.closeTo(0), expect.closeTo(0.3)]);
+    room.holdStrip("usb-t", null);
+    expect([x("usb-t"), drawn(room.scene)]).toEqual([t, all]);
+    disposeScene(room.scene);
+  });
+
   it("frees what each step drew, and the strip it was built with goes with the scene", () => {
     const room = build();
     const own: BufferGeometry[] = [];

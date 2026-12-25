@@ -1,6 +1,6 @@
 // The 3D room. Draws only on a change, and hands back everything — context included — on unmount. The rules it follows are
 // in docs/architecture/ui-and-shell.md, "Per-window bundles".
-import { groupStep } from "@/features/room-map/model/groupMove";
+import { carryGroup, groupStep } from "@/features/room-map/model/groupMove";
 import { hueToMetres, metresToHue, moveHueChannelToWorld, planMetresToHue } from "@/features/room-map/model/hueChannelPosition";
 import { lightHeightMetres, pieceUnder, seatMovedLight, SITTING_METRES } from "@/features/room-map/model/lightSeat";
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
@@ -79,7 +79,7 @@ import styles from "./RoomView3D.module.css";
 import { createSlidPieces } from "./slidPieces";
 import { type StandingSpot, standingSpot } from "./standingSpot";
 import { createStripShaping, type ShapedStrip } from "./stripShaping";
-import { carryWound, type WoundCarry } from "./woundCarry";
+import { carryWound, carryWoundGroup, type WoundCarry, type WoundGroup } from "./woundCarry";
 
 /** How the room is drawn. Lean is for a computer that cannot turn the full one: no glow, no fallen
  *  shadows, plain shading, no smoothed edges, fewer pixels on a dense screen, and a little more light
@@ -602,6 +602,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       lifted: LiftedPiece | null;
       /** Set for a strip on a pole. */
       wound: WoundCarry | null;
+      /** Those of its group, itself among them, which are not lifted with the rest. */
+      poles: WoundGroup | null;
       /** Lifted on the first move or turn, whether or not it could be. */
       tried: boolean;
       moved: boolean;
@@ -636,8 +638,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     const taken = () => [...(group ?? [])].flatMap(([id, moves]) => (moves && room?.pickables.find((p) => p.id === id)?.kind !== "picture" ? [id] : []));
     /** All of it that goes, with what rides on any of it. */
     const goers = () => new Set([...(group ?? [])].flatMap(([id, moves]) => (moves ? [id] : [])).concat(carry?.lifted?.riders ?? []));
-    const shiftGroup = (dx: number, dz: number) => {
-      for (const id of taken()) room?.shiftMark(dx, dz, id);
+    const shiftGroup = (dx: number, dz: number, poles: WoundGroup | null) => {
+      for (const id of taken()) if (!poles?.ids.has(id)) room?.shiftMark(dx, dz, id);
     };
     let zoneDrag: {
       id: string;
@@ -710,12 +712,18 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       standAt(c);
     };
     const follow = (c: NonNullable<typeof carry>) => {
-      if (c.from) shiftGroup(c.ghost.position.x - c.from.x, c.ghost.position.z - c.from.z);
       if (c.wound) {
         frameWound(c);
-        // Lifted with it is all of its group.
         if (!c.from) c.lifted = c.wound.follow(c.lifted, c.ghost.position.x, c.ghost.position.z, c.rise);
         c.ghost.visible = !c.wound.onColumn(c.ghost.position.x, c.ghost.position.z);
+      }
+      if (c.from) {
+        const [dx, dz] = [c.ghost.position.x - c.from.x, c.ghost.position.z - c.from.z];
+        shiftGroup(dx, dz, c.poles);
+        if (c.poles && builtConfig) c.poles.follow(carryGroup(builtConfig, goers(), null, dx, dz).usbStrips);
+        c.lifted?.moveTo(c.lifted.pivot.x + dx, c.lifted.pivot.z + dz);
+        renderer.shadowMap.needsUpdate = shadows;
+        return;
       }
       if (!c.lifted) return;
       c.lifted.moveTo(c.ghost.position.x, c.ghost.position.z);
@@ -845,6 +853,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
           plumb,
           lifted: null,
           wound: builtConfig && strip ? carryWound(room, builtConfig, id, strip) : null,
+          poles: null,
           tried: false,
           moved: false,
           turn: 0,
@@ -1110,7 +1119,10 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
       c.tried = true;
       if (!room) return;
       if (c.from) {
-        c.lifted = room.lift(c.id, true, taken());
+        c.poles = builtConfig && carryWoundGroup(room, builtConfig, taken());
+        const rest = taken().filter((id) => !c.poles?.ids.has(id));
+        const first = rest.includes(c.id) ? c.id : rest[0];
+        c.lifted = first === undefined ? null : room.lift(first, true, rest);
         return;
       }
       c.lifted = room.lift(c.id);
@@ -1143,15 +1155,16 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
           ? handlers.moveGroup(c.ghost.position.x - c.from.x, c.ghost.position.z - c.from.z, riders)
           : handlers.move(c.id, c.ghost.position.x + c.storedDx, c.ghost.position.z + c.storedDz, c.turn, riders, raised));
       const putBack = () => {
-        if (c.from) shiftGroup(0, 0);
-        if (!c.lifted && !c.wound?.drawnAnew()) return;
+        if (c.from) shiftGroup(0, 0, c.poles);
+        if (!c.lifted && !c.poles && !c.wound?.drawnAnew()) return;
         c.lifted?.restore();
         c.wound?.putBack();
+        c.poles?.putBack();
         room?.select(selected);
         shaping.sync();
         renderer.shadowMap.needsUpdate = shadows;
       };
-      if (landed && c.lifted) {
+      if (landed && (c.lifted || c.poles)) {
         // Still lifted where it was let go: the landed room must be built, not read as a slide of it.
         const built = builtConfig;
         builtConfig = null;

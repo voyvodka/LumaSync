@@ -643,16 +643,20 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   };
   setMood(null, { level: 1, ambient: 1, strip: 1, daylight: DUSK_AT });
 
-  // What a held strip was built as, out of sight but in the scene, which frees it.
+  // What each held strip was built as, out of sight but in the scene, which frees it.
   const aside = new Group();
   aside.visible = false;
   scene.add(aside);
-  let held: { id: string; group: Group; tapes: LedTape[]; was: Pickable | null; lit: MeshBasicMaterial } | null = null;
-  const letGo = () => {
-    if (!held) return;
-    const { id, group, was, lit } = held;
-    held = null;
-    heldRound = new Map();
+  const held = new Map<string, { strip: UsbStripPlacement; group: Group; tapes: LedTape[]; was: Pickable | null; lit: MeshBasicMaterial }>();
+  const measureHeld = () => {
+    heldRound = woundColumns([...held.values()].map(({ strip }) => strip), config);
+  };
+  const letGo = (id: string) => {
+    const own = held.get(id);
+    if (!own) return;
+    const { group, was, lit } = own;
+    held.delete(id);
+    measureHeld();
     group.removeFromParent();
     freeObjects(group, stripMaterials);
     if (!was) {
@@ -662,8 +666,8 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     const at = pickables.findIndex((p) => p.id === id);
     if (was) Object.assign(pickables[at]!, { legs: undefined, outline: undefined }, was);
     else if (at >= 0) pickables.splice(at, 1);
-    const own = drawnStrips.get(id);
-    if (own) scene.add(...own.drawn.objects);
+    const drawn = drawnStrips.get(id)?.drawn;
+    if (drawn) scene.add(...drawn.objects);
   };
 
   return {
@@ -727,13 +731,18 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       return true;
     },
     holdStrip(objectId, strip) {
-      if (held?.id !== objectId || strip === null) letGo();
-      if (strip === null) {
+      const remark = () => {
         mark.refresh();
+        groupMarks.get(objectId)?.refresh();
+      };
+      if (strip === null) {
+        letGo(objectId);
+        remark();
         return;
       }
       const own = drawnStrips.get(objectId);
-      if (!held) {
+      let at = held.get(objectId);
+      if (!at) {
         if (own) aside.add(...own.drawn.objects);
         // One too short to be drawn before has no colour of its own yet.
         const lit = own?.drawn.lit ?? stripPaint();
@@ -741,20 +750,22 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
           paintStrip(lit, stripMaterials.length);
           stripMaterials.push(lit);
         }
-        held = { id: objectId, group: new Group(), tapes: [], was: own ? { ...own.pickable } : null, lit };
-        scene.add(held.group);
+        at = { strip, group: new Group(), tapes: [], was: own ? { ...own.pickable } : null, lit };
+        held.set(objectId, at);
+        scene.add(at.group);
       }
-      freeObjects(held.group, stripMaterials);
-      const drawn = drawStrip(strip, config, models, held.lit, options.lambert);
-      held.tapes = drawn?.tapes ?? [];
-      heldRound = woundColumns([strip], config);
+      freeObjects(at.group, stripMaterials);
+      const drawn = drawStrip(strip, config, models, at.lit, options.lambert);
+      at.strip = strip;
+      at.tapes = drawn?.tapes ?? [];
+      measureHeld();
       if (!drawn) return;
-      held.group.add(...drawn.objects);
+      at.group.add(...drawn.objects);
       const box = { legs: undefined, outline: undefined, ...drawn.pick, hidden: false };
       const pickable = pickables.find((p) => p.id === objectId);
       if (pickable) Object.assign(pickable, box);
       else pickables.push({ id: objectId, kind: "light", ...box, line: true, rises: true });
-      mark.refresh();
+      remark();
     },
     setThrows(editing) {
       if (!throws) {
@@ -850,7 +861,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       for (const each of [mark, ...groupMarks.values()]) each.setPixelsPerMetre(ppm);
       zoneBoxes.setPixelsPerMetre(ppm);
       for (const tape of tapes) tape.setPixelsPerMetre(ppm);
-      for (const tape of held?.tapes ?? []) tape.setPixelsPerMetre(ppm);
+      for (const { tapes: own } of held.values()) for (const tape of own) tape.setPixelsPerMetre(ppm);
       screen?.rim?.setPixelsPerMetre(ppm);
     },
   };
