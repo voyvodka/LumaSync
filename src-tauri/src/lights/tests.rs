@@ -294,7 +294,8 @@ fn the_fixture_holds_every_state_and_every_reason() {
 /// The codes a connect can end with, read out of the source: a new one that nobody placed here fails.
 #[test]
 fn every_code_a_connect_can_answer_has_a_place() {
-    let source = include_str!("../commands/device_connection.rs");
+    // A checkout on Windows can have the other line ends.
+    let source = include_str!("../commands/device_connection.rs").replace("\r\n", "\n");
     let body = |from: &str| {
         let start = source.find(from).expect("the function is there");
         let end = source[start..].find("\n}\n").expect("it ends");
