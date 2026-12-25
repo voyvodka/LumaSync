@@ -2,7 +2,7 @@
 // one is a notice rather than the modal, and a download's progress reaches the
 // modal without re-rendering the shell.
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import {
@@ -97,18 +97,15 @@ it("draws download progress in the modal without re-rendering the shell", async 
 
   await screen.findByRole("dialog");
   await waitFor(() => expect(checkForUpdatesInBackgroundMock).toHaveBeenCalled());
-  // Let boot's own renders settle before counting.
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  const appBefore = env.appRenders;
-  const layoutBefore = env.layoutRenders;
-  const probeBefore = env.layoutProbeRenders;
-
-  for (const progress of [10, 20, 30, 40]) setUpdaterState(downloading(progress));
-
-  await waitFor(() => expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40"));
-  expect(env.appRenders).toBe(appBefore);
-  expect(env.layoutRenders).toBe(layoutBefore);
-  expect(env.layoutProbeRenders).toBe(probeBefore);
+  const renders = () => [env.appRenders, env.layoutRenders, env.layoutProbeRenders];
+  for (const progress of [10, 20, 30, 40]) {
+    // What boot still has to draw is drawn here: up to the second count nothing else can run.
+    await act(async () => {});
+    const before = renders();
+    setUpdaterState(downloading(progress));
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", String(progress));
+    expect(renders()).toEqual(before);
+  }
 });
 
 // ⌥1–3 used to change the mode behind the prompt: its focus trap holds Tab and Escape only.
