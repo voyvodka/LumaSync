@@ -3,7 +3,7 @@
 //! machine's.
 
 use std::hint::black_box;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -24,11 +24,13 @@ use crate::commands::lighting_mode::config::DEFAULT_EFFECT;
 use crate::commands::lighting_mode::effect_source::create_effect_frame_source;
 use crate::commands::lighting_mode::effects::{EffectClockSlot, EffectDraw};
 use crate::commands::lighting_mode::live::{AmbilightLiveSettings, RoomGeometryLive};
+use crate::commands::lighting_mode::preview::{build_preview_emit_context, TwinGate};
 use crate::commands::lighting_mode::strip_set::StripSpec;
 use crate::commands::lighting_mode::test_support::{worker_test_guard, PushSource, Watchdog};
 use crate::commands::lighting_mode::usb_output::UsbOutputPlan;
 use crate::commands::lighting_mode::worker::{start_ambilight_worker, WorkerPacing, WorkerTime};
 use crate::commands::lighting_mode::{AMBILIGHT_CAPTURE_ATTEMPTS, AMBILIGHT_FRAME_ATTEMPTS};
+use crate::commands::room_feed::{Cut, RoomFeed};
 use crate::commands::runtime_telemetry::SharedRuntimeTelemetry;
 
 /// Frames of a round that are not counted: caches, buffers and the scene stage settle.
@@ -72,17 +74,24 @@ pub(super) fn measure(report: &mut Report, rounds: usize) {
                 report.add("find black bars", Unit::Micros, found);
             }
             for leds in STRIPS {
-                let steps = run(leds, Some(frames));
+                let steps = run(leds, Some(frames), false);
                 let name = format!("frame step, {leds} LEDs + Hue, {}", clip.name());
                 report.add(&name, Unit::Micros, steps.frame);
                 let name = format!("output step between frames, {leds} LEDs");
                 report.add(&name, Unit::Micros, steps.output);
                 report.add("Hue step between frames", Unit::Micros, steps.hue);
+                if *clip == Clip::Film {
+                    let seen = run(leds, Some(frames), true);
+                    let name = format!("frame step beside the 3D room, {leds} LEDs + Hue");
+                    report.add(&name, Unit::Micros, seen.frame);
+                    let name = format!("frame step that feeds the 3D room, {leds} LEDs + Hue");
+                    report.add(&name, Unit::Micros, seen.room);
+                }
             }
         }
         for leds in STRIPS {
             let name = format!("effect step, {leds} LEDs + Hue");
-            report.add(&name, Unit::Micros, run(leds, None).frame);
+            report.add(&name, Unit::Micros, run(leds, None, false).frame);
         }
         grab(report);
     }
@@ -133,6 +142,8 @@ struct Steps {
     output: Vec<f64>,
     /// Gave Hue a target and the strip nothing.
     hue: Vec<f64>,
+    /// Brought a new frame, sent it, and gave the 3D room the colours.
+    room: Vec<f64>,
 }
 
 #[derive(Default)]
@@ -154,6 +165,8 @@ struct StepTime {
     /// step that analyses it. None for an effect, which draws its own.
     screen: Option<(SessionWriter, Vec<Arc<CapturedFrame>>)>,
     hue_targets: HueFrameRx,
+    /// The 3D room got a frame since the last step.
+    fed: Arc<AtomicBool>,
     script: Mutex<Script>,
 }
 
@@ -173,10 +186,12 @@ impl StepTime {
         let captured = captures != std::mem::replace(&mut script.captures, captures);
         let sent = sends != std::mem::replace(&mut script.sends, sends);
         let for_hue = self.hue_targets.try_recv().is_ok();
+        let for_room = self.fed.swap(false, Ordering::SeqCst);
         let Some(took) = took.map(micros).filter(|_| script.index > WARM) else {
             return;
         };
         match (captured, sent, for_hue) {
+            (true, true, _) if for_room => script.steps.room.push(took),
             (true, true, _) => script.steps.frame.push(took),
             (false, true, _) => script.steps.output.push(took),
             (false, false, true) => script.steps.hue.push(took),
@@ -270,7 +285,7 @@ pub(super) fn lamps() -> Vec<HueAreaChannel> {
         .to_vec()
 }
 
-fn run(leds: u16, clip: Option<&[Arc<CapturedFrame>]>) -> Steps {
+fn run(leds: u16, clip: Option<&[Arc<CapturedFrame>]>, room_seen: bool) -> Steps {
     let wire = StripWire::of(FirmwareProfile::Adalight, LedChipType::Ws2812bGrb);
     let slot = LatestFrame::new();
     let writer = slot.begin_session();
@@ -290,11 +305,30 @@ fn run(leds: u16, clip: Option<&[Arc<CapturedFrame>]>) -> Steps {
     let (finished, ended) = channel();
     // Shorter than any wait, or a frame would be kept for its turn.
     let gap = Duration::from_millis(1);
+    let fed = Arc::new(AtomicBool::new(false));
+    let plan = UsbOutputPlan::Serial("COM-BENCH".to_string());
+    let hue = HueOutputLive::holding(HueActiveOutputContext {
+        channels: lamps(),
+        color_sender,
+    });
+    let looks_on = room_seen.then(|| {
+        let tell = Arc::clone(&fed);
+        let cut = Cut {
+            strips: vec![(plan.clone(), leds.into())],
+            hue: Some(hue.generation()),
+        };
+        let room = RoomFeed::looked_at(cut, false, move |frame| {
+            black_box(frame);
+            tell.store(true, Ordering::SeqCst);
+        });
+        build_preview_emit_context(Some(Arc::<TwinGate>::default())).map(|ctx| ctx.with_room(room))
+    });
     let time = Arc::new(StepTime {
         started: Instant::now(),
         now_ns: AtomicU64::new(0),
         screen: clip.map(|clip| (writer, clip.to_vec())),
         hue_targets,
+        fed,
         script: Mutex::new(Script {
             captures: AMBILIGHT_CAPTURE_ATTEMPTS.load(Ordering::SeqCst),
             sends: AMBILIGHT_FRAME_ATTEMPTS.load(Ordering::SeqCst),
@@ -316,7 +350,7 @@ fn run(leds: u16, clip: Option<&[Arc<CapturedFrame>]>) -> Steps {
     let worker = start_ambilight_worker(
         LedOutputBridge::from_sender(Arc::new(Discards)),
         vec![StripSpec {
-            plan: Some(UsbOutputPlan::Serial("COM-BENCH".to_string())),
+            plan: Some(plan),
             layout: Some(layout(leds)),
             wire,
             correction: Default::default(),
@@ -325,12 +359,9 @@ fn run(leds: u16, clip: Option<&[Arc<CapturedFrame>]>) -> Steps {
         AmbilightLiveSettings::new(0.9, true, 0.35, 1.0),
         source,
         SharedRuntimeTelemetry::default(),
-        Some(HueOutputLive::holding(HueActiveOutputContext {
-            channels: lamps(),
-            color_sender,
-        })),
+        Some(hue),
         None,
-        None,
+        looks_on.flatten(),
         RoomGeometryLive::new(None),
         WorkerPacing {
             clock: Arc::new(move || clock.now()),
@@ -357,10 +388,13 @@ mod tests {
         let still = Arc::new(CapturedFrame::new(32, 18, vec![[90, 20, 200]; 32 * 18]));
         let moved = Arc::new(CapturedFrame::new(32, 18, vec![[20, 200, 90]; 32 * 18]));
 
-        let steps = run(60, Some(&[still, moved]));
+        let steps = run(60, Some(&[Arc::clone(&still), Arc::clone(&moved)]), false);
         assert_eq!(steps.frame.len(), FRAMES);
         assert!(steps.output.len() >= REPEATS && !steps.hue.is_empty());
 
-        assert!(run(60, None).frame.len() >= FRAMES);
+        assert!(steps.room.is_empty());
+        assert!(!run(60, Some(&[still, moved]), true).room.is_empty());
+
+        assert!(run(60, None, false).frame.len() >= FRAMES);
     }
 }
