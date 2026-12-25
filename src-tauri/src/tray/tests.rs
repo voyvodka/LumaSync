@@ -1,6 +1,8 @@
+use super::bar::Shade;
 use super::menu::tests::{facts, scene};
 use super::sign::Sign;
 use super::trouble::tests::light;
+use super::trouble::{Said, What};
 use super::*;
 use crate::lights::wire::{LightBrand, LightRow, LightState};
 
@@ -237,13 +239,46 @@ fn a_new_bar_is_told_again_what_the_icon_says() {
         desk.take_changes(),
         [
             Change::Tooltip("LumaSync · Lights off".into()),
-            Change::Sign(Sign {
-                lit: true,
-                dot: false
-            }),
+            Change::Sign(
+                Sign {
+                    lit: true,
+                    dot: false
+                },
+                None
+            ),
         ]
     );
     assert!(!desk.change(now, |_| {}), "once");
+}
+
+fn a_fault() -> Option<Said> {
+    Some(Said {
+        what: What::CaptureStopped,
+        fault: true,
+    })
+}
+
+/// Windows says each change of its colours several times, and that of the apps' own as well.
+#[test]
+fn a_bar_of_another_colour_has_the_dot_drawn_again_once_and_nothing_else() {
+    let mut desk = Desk::new(facts());
+    let on = |desk: &mut Desk, bar| {
+        desk.facts.bar = Some(bar);
+        desk.take_changes()
+    };
+    assert_eq!(on(&mut desk, Shade::Dark), []);
+    assert_eq!(on(&mut desk, Shade::Light), [], "there is no dot");
+
+    desk.facts.trouble = a_fault();
+    let dotted = Sign {
+        lit: false,
+        dot: true,
+    };
+    let sign = |bar| Change::Sign(dotted, Some(bar));
+    assert!(on(&mut desk, Shade::Light).contains(&sign(Shade::Light)));
+    assert_eq!(on(&mut desk, Shade::Light), []);
+    assert_eq!(on(&mut desk, Shade::Dark), [sign(Shade::Dark)]);
+    assert_eq!(on(&mut desk, Shade::Dark), []);
 }
 
 /// The mode ran on the strip alone, and somebody pulled the cable.
@@ -358,7 +393,7 @@ mod native {
 
     use super::super::menu::tests::scene;
     use super::super::*;
-    use super::{list, strip};
+    use super::{a_fault, list, strip, Shade};
     use crate::app_light::saved::AppLight;
     use crate::commands::lighting_mode::outputs::{
         apply_outputs_with, drop_local_output, lapse_strip_wait, tray_request, ApplyOutputsRequest,
@@ -613,6 +648,31 @@ mod native {
         assert_eq!(reads(&app)[4], "✓ Solid Colour (White)");
         untick(&handle);
         assert_eq!(reads(&app)[4], "Solid Colour (White)");
+    }
+
+    /// Said while a menu is open too, as it is when the user has the settings beside it.
+    #[test]
+    fn a_word_on_the_colours_has_the_dot_follow_the_bar_as_it_is_then() {
+        let app = with_tray(json!({}));
+        let tray = app.state::<Tray<MockRuntime>>();
+        let another = match bar::shade() {
+            Some(Shade::Light) => Shade::Dark,
+            _ => Shade::Light,
+        };
+        {
+            let mut desk = tray.desk();
+            desk.facts.trouble = a_fault();
+            desk.facts.bar = Some(another);
+            desk.take_changes();
+            assert_eq!(desk.drawn.bar, Some(another));
+        }
+
+        hear(app.handle(), Heard::Opens);
+        hear(app.handle(), Heard::BarColoured);
+        assert_eq!(tray.desk().drawn.bar, Some(another));
+        assert!(!tray.desk().bar_changed, "the icon has reached this bar");
+        hear(app.handle(), Heard::Closes);
+        assert_eq!(tray.desk().drawn.bar, bar::shade());
     }
 
     #[test]

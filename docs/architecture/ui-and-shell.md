@@ -52,7 +52,12 @@ plain data, `items.rs` holds the native items, `texts.rs` the words, `trouble.rs
   (`follow_lights`, told where the main window is), not by the mode: a mode can run on with its last light gone,
   and a test picture lights the strip over Off. Windows makes its bar anew after Explorer broke off, and later
   than an app that starts at login; whatever was said in between never reached it, so the icon and its text
-  are said again then, and when the main display takes another scale (`Heard::BarChanged`).
+  are said again then, and when the main display takes another scale (`Heard::BarChanged`). A word on Windows'
+  colours is another matter (`Heard::BarColoured`): it comes several times for each change, and for the apps'
+  colours too, so only a dot the taskbar's colour is now wrong for is drawn again
+  ([`build-and-release.md`](build-and-release.md), "The icons are drawn per size"). These draws run inside the
+  icon's window procedure. That is safe: `Shell_NotifyIconW` handles no message another thread sends while it
+  waits for Explorer (measured on Windows 11), so no draw starts within a draw.
 - *Under the light of an app* the brackets still name the user's own colour and effect, which a press brings, the
   percent and the ticked scene are the run's, and the tooltip's first line adds "for the open app", by `forApp` in
   the snapshot. The menu has no line for it ([`app-light.md`](app-light.md), "The page").

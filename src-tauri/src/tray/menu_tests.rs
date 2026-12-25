@@ -29,6 +29,7 @@ pub(in crate::tray) fn facts() -> TrayFacts {
         last_lit: LightingModeKind::Ambilight,
         preview: TrayPreview::default(),
         preview_available: true,
+        bar: None,
     }
 }
 
@@ -273,7 +274,7 @@ fn the_icon_goes_by_the_lights_and_not_by_the_mode() {
     facts.lit = false;
     assert_eq!(
         changes(&before, &facts.view(), false),
-        [Change::Sign(Sign::default())]
+        [Change::Sign(Sign::default(), None)]
     );
 }
 

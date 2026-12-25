@@ -8,6 +8,7 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Runtime};
 
+use super::bar::Shade;
 use super::menu::{Change, Line, MenuView, Slot, BRIGHTNESS_STEPS, LIT_MODES};
 use super::sign::{self, Sign};
 use super::TRAY_ICON_ID;
@@ -50,14 +51,14 @@ fn check<R: Runtime>(
 }
 
 /// Linux scales the largest one to its panel. The bar of Windows is on the main display.
-fn coloured<R: Runtime>(app: &AppHandle<R>, sign: Sign) -> Image<'static> {
+fn coloured<R: Runtime>(app: &AppHandle<R>, sign: Sign, bar: Option<Shade>) -> Image<'static> {
     let scale = if cfg!(target_os = "windows") {
         let main = app.primary_monitor().ok().flatten();
         main.map_or(1.0, |monitor| monitor.scale_factor())
     } else {
         f64::INFINITY
     };
-    sign::in_colour(sign, sign::side_at(scale))
+    sign::in_colour(sign, sign::side_at(scale), bar)
 }
 
 /// The icon as it is first shown.
@@ -65,11 +66,12 @@ pub(super) fn with_sign<R: Runtime>(
     tray: TrayIconBuilder<R>,
     app: &AppHandle<R>,
     sign: Sign,
+    bar: Option<Shade>,
 ) -> TrayIconBuilder<R> {
     if cfg!(target_os = "macos") {
         tray.icon_templated(sign::as_template(sign))
     } else {
-        tray.icon(coloured(app, sign))
+        tray.icon(coloured(app, sign, bar))
     }
 }
 
@@ -189,11 +191,11 @@ impl<R: Runtime> NativeItems<R> {
                 Some(icon) => icon.set_tooltip(Some(text)),
                 None => Ok(()),
             },
-            Change::Sign(sign) => match app.tray_by_id(TRAY_ICON_ID) {
+            Change::Sign(sign, bar) => match app.tray_by_id(TRAY_ICON_ID) {
                 Some(icon) if cfg!(target_os = "macos") => {
                     icon.set_icon_templated(Some(sign::as_template(*sign)))
                 }
-                Some(icon) => icon.set_icon(Some(coloured(app, *sign))),
+                Some(icon) => icon.set_icon(Some(coloured(app, *sign, *bar))),
                 None => Ok(()),
             },
             Change::Shown(line) => self.show_trouble(line),
