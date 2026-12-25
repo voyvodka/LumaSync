@@ -256,7 +256,9 @@ status bar is gone from every page.
   lights or more the heading counts the ones switched on, not the ones that shine: it is what the user set. With one
   light the page has no count. The last light can be switched off too: it used to be held on, and a strip could then
   not be let go of for another program. The stage then says "No light is switched on" and the modes wait (`"off"` in
-  `outputAvailability`), which is no fault and offers no link.
+  `outputAvailability`), which is no fault and offers no link. Switched on again a strip takes two seconds to open;
+  until then it is `"checking"`, or the only light would read "No lights connected yet · Add a light" beside its own
+  "Connecting…".
 - **What goes off with a press on another light is said in one line** (`switchedOffBeside`, `SWITCHED_OFF`): a USB strip
   and a WLED device do not run together, and a row that went off by itself read as a fault. The line starts with the
   light's name, since compact shows only its beginning. `useLightSwitches` reads the list during the press, so the
@@ -320,7 +322,9 @@ line included: the spaces between the blocks give way first.
   word. Live stats put the rate beside the first lit one.
 - **With nothing to light, the stage names the user's own light** (`lightToFix`) and opens its page, in
   both windows. "No lights connected yet · Add a light" is for a user without any: it was said to one
-  whose only strip had been pulled out, and it stayed after the notice that explained the dark had gone.
+  whose only strip had been pulled out, and it stayed after the notice that explained the dark had gone. A bridge
+  that is paired and has no area yet is a light in the list, and off, but its switch would light nothing
+  (`Light.unfinished`): the stage says "Hue: Not set up" and opens its page, and the first-run guide stays at its first step.
 - **What the bar or the stage says gets no notice line** (`saidOn` on the notice, below).
 - **An update is an arrow in the title bar**, as in the full window.
 - **An edit left open in the full window is one line in the scenes' place** that leads back to it; so is
@@ -762,7 +766,9 @@ leaves along, and an open strip is only ever read heading in from an end.
 the stand gap red, and a white light running in strip order over them (`TestPatternKind::Guide`,
 `test_pattern.rs`) — the start, the direction, the corners and the gap at once, which a bare chase
 showed only as the light went by. It runs on the unsaved layout and restarts with each edit, as the
-chase did. Devices' Blink and colour-order question stay on the same synthetic source.
+chase did. The top bar says where it goes by the strip that is laid out (`TestPatternMode`), not by whether
+anything is lit: a strip that is off stays dark while Hue plays the guide, and "On the strip" beside it was a fault to
+look for in the wiring. Devices' Blink and colour-order question stay on the same synthetic source.
 
 **The canvas is static.** The strip shows the guide; the canvas does not replay it, because
 re-rendering the SVG every frame replaced the element under the pointer between press and release,
@@ -900,7 +906,8 @@ scene, and `PictureCard` stands in the stage's place, since the stage's sliders 
 **The bar says which light gets nothing.** `commands/preview/lights.rs` reads the strip and Hue each as
 one word (lit, not connected, no layout, left out, …), told with the session when one changes; a light
 the user has switched off is no trouble. The twin goes by the same answer: a strip that is not lit is
-drawn dark, though the worker makes its colours all the same for a mode that lights only Hue. With no
+drawn dark, though the worker makes its colours all the same for a mode that lights only Hue. That holds for a
+strip that is switched off too, with every light off as well: `primary_strip` is then the first there is. With no
 strip there is no band, and each lamp carries its name, read from the bridge once a session. A Hue area
 that has not streamed yet has no lamps to draw: its channels come with the stream.
 

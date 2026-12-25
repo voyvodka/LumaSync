@@ -279,7 +279,7 @@ inputs as `shellPreferences.test.ts`, so both sides read a stored value alike.
 **The local output is stored as strips (schema 8).** A strip is one run of LEDs behind one
 controller, with its transport, hardware (firmware profile, chip, colour order), layout and colour
 correction (`contracts/strips.ts`), stored as `ledStrips`. Every reader goes through the primary
-strip (the first enabled one) or the saved transport of each kind (`stripSelectors.ts`); Rust
+strip (the first enabled one, else the first) or the saved transport of each kind (`stripSelectors.ts`); Rust
 through the `PersistedShellState` accessors.
 
 - **Reading.** Stored strips are read leniently on both sides — `readStoredStrips` and

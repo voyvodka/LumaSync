@@ -482,7 +482,10 @@ that switch two lights at once both get their way. The order is what makes that 
 
 What it does to the mode, by what is there:
 
-- *A mode runs:* it goes on with the lights that are on, and ends as Off does when none is.
+- *A mode runs:* it goes on with the lights that are on, and ends as Off does when none is. That end is saved
+  (`save_lights_out`), as Off is: with only the switches saved, a strip switched off and on again stayed dark under "The
+  lights are off", and the next start lit it by itself. Only the kind is written; a scene keeps its level for when
+  it is turned on again. A launch that finds no light on saves nothing.
 - *Off:* it is saved, connected or let go of, and nothing lights.
 - *A launch or a return is on its way, or waits for a light:* the choice's own turn carries it on
   (`Arrival::carries_on`), on what is on now, and sets the waits anew. With the waits left as they were, a launch that
@@ -600,8 +603,8 @@ where there is one. The level belongs to the run, not to the user and not to the
   `StoredTuning.rests_at` remembers the scene that was switched off by its mode and its level, and that
   mode asked for by its kind alone while the lights are off is that scene, from the power button, the mode's
   own button, the tray and after a restart. Another light that runs ends it, and so does another look of the
-  same mode; a press that was refused does not. A mode that ended with its strip was not switched off, so it
-  comes back at the user's brightness.
+  same mode; a press that was refused does not. The last light switched off is an Off here as well. A mode that
+  ended with a strip that was pulled out was not switched off, so it comes back at the user's brightness.
 - A target change, a pause while away, a settings refresh, a strip that joins, and a test pattern's or a
   preview scene's restore all rebuild the payload from the store, so they come back at the level. A
   preview scene itself borrows Ambilight as a choice of it would run, so at the user's brightness.
