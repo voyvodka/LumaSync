@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
@@ -17,7 +17,7 @@ function open(ids: readonly string[]) {
   const seen: string[][] = [];
   const hook = renderHook(
     (props: Props) => {
-      const group = useGroupSelection({ ...props, visibleHueChannels: map.hueChannels, hueAreaId: null, apply: vi.fn(), select: vi.fn(), handleDelete: vi.fn(), rootRef: { current: null }, pxPerMeter: 100 });
+      const group = useGroupSelection({ ...props, visibleHueChannels: map.hueChannels, hueAreaId: null, apply: () => {}, select: () => {}, handleDelete: () => {}, rootRef: { current: null }, pxPerMeter: 100 });
       seen.push([...group.groupSet]);
       return group;
     },
