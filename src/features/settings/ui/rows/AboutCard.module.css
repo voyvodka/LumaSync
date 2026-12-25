@@ -93,7 +93,8 @@
   @media (forced-colors: active) {
     .screen { border-color: CanvasText; box-shadow: none; }
     .version { border: 1px solid ButtonText; }
-    .links a { color: LinkText; }
+    .links a,
+    .links a svg { color: LinkText; }
     .ok { color: CanvasText; }
   }
 
