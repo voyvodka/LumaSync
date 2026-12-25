@@ -300,7 +300,7 @@ through the `PersistedShellState` accessors.
   a Hue-only install has none.
 - **A strip's `name` is the user's, and optional.** Absent, the UI names the strip after its device
   (the port's product name, "USB strip", "WLED <ip>"), so the name follows a controller swap until
-  the user picks one. `withStripName` finds the strip by id and writes nothing when none has it — a
+  the user picks one. `update_light` finds the strip by id and writes nothing when none has it — a
   rename never lands on the primary strip or creates one — trims, caps at 40 code points, and a
   blank rename deletes the field. Readers keep a stored name as written and drop only a blank or
   non-string one, on both sides (the parity fixture pins it). The name belongs to the run of LEDs,
@@ -413,9 +413,21 @@ made in between, could lose the other.
 - *Blink* is a test that names its strip (`device-output.md`, "Blink is a short test"). The lights of Hue
   blink one by one and its bridge is forgotten on its own page, so both are `LIGHT_UNSUPPORTED` for it.
 
-No window reads the list or calls these yet, and none is granted them: a grant comes with the page that
-first calls the command, and `verify:window-grants` fails until it does. `verify:shell-contracts` names the
-contract as ahead of its page, and fails once a page reads it, until that line is gone.
+**The main window has one copy of the list** (`features/lights/state/lightsStore.ts`), and every page reads
+that. It listens before its first read and drops a list whose revision is not newer than the one it has, so
+a late or repeated one changes nothing (`shared/lib/revisionedStore.ts`, which the local outputs use too).
+Every command's answer brings the list, and it goes the same way (`lightCommands.ts`): what one page changed
+stands on the others at once. The shell reads the list before it shows the window, so no first frame says
+that there are no lights. What a user is typing or laying out is the page's own until it is saved, whatever
+list arrives meanwhile.
+
+- **The window works nothing out.** Lights, Devices, the room map, LED Setup, first run and the notices take
+  `state` and `reason` from the row; the words are in `ui-and-shell.md`, "One word for how a light is".
+- **The registry is still read for what is no light's state:** which output the mode gate counts as connected
+  (`localSink`), whether a port is open right now for the health check, Find order and Disconnect, and the
+  system's own words for a port that would not open.
+- **A strip that is connected and not in the file yet has no row.** The shell adds it to the list itself
+  (`UNSAVED_STRIP_ID`), and its first layout, which saves it, still goes through `withStripLayout`.
 
 **The captured display is stored under two keys.** `selectedDisplayId` is the string every build
 reads; `captureDisplay` (`SavedDisplay`) is what the chosen display looked like when it was last seen,
