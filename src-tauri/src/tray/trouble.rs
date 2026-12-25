@@ -190,6 +190,8 @@ pub(super) struct Watch {
     /// Since when each light has something wrong with it.
     since: BTreeMap<String, Instant>,
     screen_since: Option<Instant>,
+    /// Since when the lights are out for the user's absence. Until something runs again or the user chooses.
+    put_out: Option<Instant>,
     /// Lights whose page was opened while nothing ran.
     seen: BTreeSet<String>,
     lit: bool,
@@ -212,6 +214,7 @@ impl Watch {
         let news = run.answer.filter(|answer| answer.id > self.answered);
         if let Some(answer) = news {
             self.answered = answer.id;
+            let put_out = self.put_out;
             self.begin_anew();
             self.standing = match (answer.chosen, answer.off, run.runs) {
                 (true, false, true) => Standing::Runs,
@@ -220,6 +223,10 @@ impl Watch {
             };
             if answer.chosen && !answer.off && !answer.whole {
                 self.refused = Some(now);
+            }
+            if !answer.chosen {
+                // The return could not start its strip.
+                self.dark = put_out;
             }
             self.stopped_by = answer.screen;
         } else if run.idle && run.for_an_app && !run.runs {
@@ -238,6 +245,7 @@ impl Watch {
                     let put_out = (run.away || app_closed) && !run.unplugged;
                     self.standing = if put_out {
                         self.begin_anew();
+                        self.put_out = run.away.then_some(now);
                         Standing::Rest
                     } else {
                         Standing::Ended(now)
@@ -246,6 +254,7 @@ impl Watch {
                 // Put out for the user's absence, and the strip did not come back after it.
                 (Standing::Rest, false) if run.unplugged && !self.unplugged => {
                     self.standing = Standing::Ended(now);
+                    self.dark = self.put_out;
                 }
                 (Standing::Rest | Standing::Ended(_), false) => {}
             }
@@ -270,6 +279,7 @@ impl Watch {
         self.refused = None;
         self.stopped_by = Screen::There;
         self.seen.clear();
+        self.put_out = None;
         self.dark = None;
         self.told = false;
     }
@@ -436,7 +446,8 @@ impl Watch {
 
     /// The room went dark by itself and nothing came back: once for each time. Not for a screen that is
     /// off, one of several lights, or a choice that failed, which has a message of its own. What went in the
-    /// user's absence is told after it, once the return has had its time to bring it back.
+    /// user's absence is told after it, once the return has had its time to bring it back, and what was put
+    /// out for it once the wait for its strip is over.
     pub(super) fn went_dark(&mut self, now: Instant, around: &Around) -> bool {
         let Some(since) = self.dark.filter(|_| !self.told && around.idle) else {
             return false;

@@ -845,7 +845,9 @@ mod native {
         let (said, tooltip, told) = says_after(&rig, 11);
         assert_eq!(said, Some(format!("{PULLED} · Go to Device")));
         assert_eq!(tooltip, format!("LumaSync · {PULLED}"));
-        assert_eq!(told, None, "the lock had put the lights out");
+        let told = told.expect("nobody waits for it any more");
+        assert!(told.starts_with(PULLED), "{told}");
+        assert_eq!(says_after(&rig, 60).2, None, "once");
         let tray = rig.app.state::<Tray<MockRuntime>>();
         assert!(tray.desk().facts.view().sign.dot);
     }
@@ -908,6 +910,37 @@ mod native {
         // The app closes later, and nothing comes back for it.
         app_closes(&rig);
         assert_eq!(says_after(&rig, 11).0, said);
+    }
+
+    /// It is listed again, and answers to nothing.
+    #[test]
+    fn a_strip_that_does_not_start_after_the_lock_is_told_once_nobody_waits_for_it() {
+        let rig = over_a_rig(json!({ "lastOutputTargets": ["usb"] }));
+        rig.state()
+            .outputs
+            .set_output_retry_wait(Duration::from_millis(20));
+        chooses(&rig, LightingModeKind::Solid);
+        assert_eq!(says_after(&rig, 11), is_well("Solid Colour, 100%"));
+        lock(&rig, true);
+        until("the lights went out", || {
+            rig.running().kind == LightingModeKind::Off
+        });
+        rig.fail_usb_writes(usize::MAX);
+        lock(&rig, false);
+        let waits = || rig.state().outputs.waits_for_a_strip_since();
+        until("the strip is waited for", || waits().is_some());
+        let first = waits();
+        until("it is asked once more", || {
+            waits().is_some_and(|now| Some(now) != first)
+        });
+        assert_eq!(says_after(&rig, 11).2, None, "it is still waited for");
+
+        lapse_strip_wait(&rig.handle(), waits().unwrap());
+        let (said, _, told) = says_after(&rig, 11);
+        let stopped = "Strip: stopped";
+        assert_eq!(said, Some(format!("{stopped} · Go to Device")));
+        assert!(told.is_some_and(|told| told.starts_with(stopped)));
+        assert_eq!(says_after(&rig, 60).2, None, "once");
     }
 
     /// Nothing runs on the return then, so the return itself has to reach the tray.

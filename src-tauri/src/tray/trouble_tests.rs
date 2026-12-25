@@ -128,6 +128,19 @@ impl Tray {
         self.heard(|run| (run.runs, run.for_an_app, run.held_for_an_app) = (true, true, true));
     }
 
+    /// The end of a wait nobody asked for just now.
+    fn fails_by_itself(&mut self) {
+        self.answers += 1;
+        let answer = Answer {
+            id: self.answers,
+            chosen: false,
+            off: false,
+            whole: false,
+            screen: Screen::There,
+        };
+        self.heard(|run| run.answer = Some(answer));
+    }
+
     fn turns_off(&mut self) {
         self.answers += 1;
         let answer = Answer {
@@ -678,24 +691,65 @@ fn what_goes_dark_in_a_users_absence_is_told_once_they_are_back() {
     }
 }
 
-/// The lights went out for the lock, and the wait for the strip after it was in vain.
+/// The lights went out for the lock, and the wait for the strip after it was in vain: it is not there, or it
+/// is and does not start.
 #[test]
-fn a_strip_that_does_not_come_back_after_a_return_is_said_once_the_wait_is_over() {
-    let mut tray = Tray::running(&[strip(LightState::Lit)]);
-    tray.heard(|run| (run.runs, run.away) = (false, true));
-    tray.lights_are(&[strip(LightState::Unplugged)]);
-    tray.after(60 * MINUTE);
-    tray.heard(|run| run.away = false);
-    assert_eq!(tray.after(MINUTE).line(), None, "it is still waited for");
+fn a_strip_that_does_not_come_back_after_a_return_is_told_once_the_wait_is_over() {
+    type End = fn(&mut Tray);
+    let gives_up: [(LightState, Word, End); 2] = [
+        (LightState::Unplugged, Word::NotConnected, |tray| {
+            tray.heard(|run| run.unplugged = true);
+        }),
+        (LightState::Blocked, Word::Stopped, |tray| {
+            tray.fails_by_itself();
+        }),
+    ];
+    for (state, word, end) in gives_up {
+        let locked = || {
+            let mut tray = Tray::running(&[strip(LightState::Lit)]);
+            tray.heard(|run| (run.runs, run.away) = (false, true));
+            tray.lights_are(&[strip(state)]);
+            tray.after(60 * MINUTE);
+            assert_eq!(tray.messages, 0, "{state:?}: the lock put them out");
+            tray
+        };
+        let mut tray = locked();
+        tray.heard(|run| run.away = false);
+        assert_eq!(tray.after(MINUTE).line(), None, "it is still waited for");
+        assert_eq!(tray.messages, 0);
 
-    tray.heard(|run| run.unplugged = true);
-    assert_eq!(tray.line(), says("strip", Word::NotConnected));
-    assert!(tray.dot() && !tray.lit());
-    // Every later publish repeats it, over an Off of the user's too.
-    tray.turns_off();
-    tray.heard(|_| {});
-    assert_eq!(tray.after(MINUTE).line(), None);
-    assert_eq!(tray.messages, 0);
+        end(&mut tray);
+        assert_eq!(tray.line(), says("strip", word));
+        assert!(tray.dot() && !tray.lit());
+        assert_eq!(tray.messages, 1, "{state:?}");
+        tray.heard(|_| {});
+        tray.after(60 * MINUTE);
+        assert_eq!(tray.messages, 1, "{state:?}: once");
+        // Every later publish repeats it, over an Off of the user's too.
+        tray.turns_off();
+        tray.heard(|_| {});
+        assert_eq!(tray.after(MINUTE).line(), None);
+        assert_eq!(tray.messages, 1);
+
+        // Gone again by the time the wait is over.
+        let mut tray = locked();
+        end(&mut tray);
+        tray.after(60 * MINUTE);
+        assert_eq!(tray.messages, 0, "{state:?}: nobody is there");
+        tray.heard(|run| run.away = false);
+        assert_eq!(tray.after(9 * SECOND).messages, 0);
+        assert_eq!(tray.after(SECOND).messages, 1);
+
+        // It came back while it was waited for, and the lights were turned off by hand later.
+        let mut tray = locked();
+        tray.heard(|run| (run.away, run.runs) = (false, true));
+        tray.lights_are(&[strip(LightState::Lit)]);
+        tray.turns_off();
+        tray.lights_are(&[strip(state)]);
+        end(&mut tray);
+        tray.after(MINUTE);
+        assert_eq!(tray.messages, 0, "{state:?}: they were off already");
+    }
 }
 
 /// An Off shows the mode as off before its answer is there.
