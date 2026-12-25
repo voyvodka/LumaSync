@@ -17,6 +17,7 @@ const shell: Catalogue<typeof enShell> = {
     showLogs: "Kayıt klasörünü aç",
     copyError: "Hatayı kopyala",
     copied: "Kopyalandı",
+    copyFailed: "Kopyalanamadı",
     details: "Ayrıntılar",
   },
   titleBar: {

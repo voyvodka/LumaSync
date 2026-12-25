@@ -33,6 +33,7 @@ export default {
         "Copies the app version, your system and what is connected, for a bug report. No addresses, device ids or keys, and nothing is sent.",
       action: "Copy",
       copied: "Copied",
+      failed: "Couldn't copy",
     },
     issue: {
       label: "Report an issue",
@@ -61,6 +62,7 @@ export default {
     local: "Your screen is processed on this computer and never uploaded. LumaSync goes online only for updates and to find a Hue Bridge. It is not made or approved by Signify, the maker of Philips Hue.",
     copyVersion: "Copy version",
     copied: "Copied",
+    copyFailed: "Couldn't copy",
     site: "Website",
     source: "Source",
     notes: "Release notes",

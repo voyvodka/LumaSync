@@ -41,7 +41,7 @@ describe("AboutCard", () => {
     expect(version).toHaveAccessibleName(`settings:about.copyVersion v${APP_VERSION}`);
   });
 
-  it("logs a copy the system refused and claims nothing", async () => {
+  it("logs a copy the system refused and says so", async () => {
     writeText.mockRejectedValue(new Error("denied"));
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     render(<AboutCard />);
@@ -51,7 +51,8 @@ describe("AboutCard", () => {
     });
 
     expect(error).toHaveBeenCalledWith("[LumaSync] copying the version failed:", expect.any(Error));
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(screen.getByRole("status")).toHaveTextContent("settings:about.copyFailed");
+    expect(screen.getByTestId("about-version")).toHaveAccessibleName("settings:about.copyFailed");
   });
 
   it("links the site, the source, this version's notes and the licence, in the browser", () => {

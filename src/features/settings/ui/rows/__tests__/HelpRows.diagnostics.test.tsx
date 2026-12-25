@@ -43,7 +43,7 @@ describe("DiagnosticsRow", () => {
     expect(screen.getByRole("status")).toHaveTextContent("");
   });
 
-  it("logs a copy the system refused and claims nothing", async () => {
+  it("logs a copy the system refused and says so", async () => {
     writeText.mockRejectedValue(new Error("denied"));
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     render(<DiagnosticsRow {...ENV} readDiagnostics={() => "text"} />);
@@ -53,7 +53,7 @@ describe("DiagnosticsRow", () => {
     });
 
     expect(error).toHaveBeenCalledWith("[LumaSync] copying the diagnostics failed:", expect.any(Error));
-    expect(screen.getByRole("status")).toHaveTextContent("");
+    expect(screen.getByRole("status")).toHaveTextContent("settings:help.diagnostics.failed");
   });
 
   it("has no row where there is no shell to read", () => {

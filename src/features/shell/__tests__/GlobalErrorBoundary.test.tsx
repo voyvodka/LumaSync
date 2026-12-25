@@ -178,6 +178,20 @@ describe("GlobalErrorBoundary — fallback surface", () => {
     expect(await screen.findByRole("button", { name: /^copied$/i })).toBeInTheDocument();
   });
 
+  it("says so when the error could not be copied", async () => {
+    Object.defineProperty(globalThis.navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: vi.fn<(text: string) => Promise<void>>(() => Promise.reject(new Error("denied"))) },
+    });
+    render(
+      <GlobalErrorBoundary>
+        <Boom />
+      </GlobalErrorBoundary>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /copy error/i }));
+    expect(await screen.findByRole("button", { name: "Couldn't copy" })).toBeInTheDocument();
+  });
+
   it("logs the uncaught error via console.error with [LumaSync] prefix", () => {
     render(
       <GlobalErrorBoundary>

@@ -50,11 +50,12 @@ interface State {
   error: Error | null;
   errorInfo: ErrorInfo | null;
   showDetails: boolean;
-  copied: boolean;
+  /** What became of the last copy, for a moment. */
+  copy: "idle" | "copied" | "failed";
 }
 
-/** How long "Copied" stays before the link reads "Copy error" again. */
-const COPIED_MS = 1800;
+/** How long the link says what became of the copy before it reads "Copy error" again. */
+const SAID_MS = 1800;
 
 const FALLBACK_COPY = {
   title: "Something went wrong",
@@ -64,6 +65,7 @@ const FALLBACK_COPY = {
   showLogs: "Open log folder",
   copyError: "Copy error",
   copied: "Copied",
+  copyFailed: "Couldn't copy",
   details: "Details",
   minimize: "Minimize",
   close: "Close",
@@ -83,7 +85,7 @@ export class GlobalErrorBoundary extends Component<Props, State> {
     error: null,
     errorInfo: null,
     showDetails: false,
-    copied: false,
+    copy: "idle",
   };
 
   private copiedTimer: ReturnType<typeof setTimeout> | null = null;
@@ -133,6 +135,12 @@ export class GlobalErrorBoundary extends Component<Props, State> {
     }
   };
 
+  private sayCopy(copy: "copied" | "failed") {
+    this.setState({ copy });
+    if (this.copiedTimer) clearTimeout(this.copiedTimer);
+    this.copiedTimer = setTimeout(() => this.setState({ copy: "idle" }), SAID_MS);
+  }
+
   private handleCopyError = async () => {
     const { error, errorInfo } = this.state;
     const payload = [
@@ -150,16 +158,16 @@ export class GlobalErrorBoundary extends Component<Props, State> {
     try {
       if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(payload);
-        this.setState({ copied: true });
-        if (this.copiedTimer) clearTimeout(this.copiedTimer);
-        this.copiedTimer = setTimeout(() => this.setState({ copied: false }), COPIED_MS);
+        this.sayCopy("copied");
       } else {
         // Non-fatal fallback: log the payload so the user can still
         // recover it from devtools or the Tauri log file.
         console.error("[LumaSync] Clipboard API unavailable — dumping error payload:\n", payload);
+        this.sayCopy("failed");
       }
     } catch (clipboardError) {
       console.error("[LumaSync] Failed to copy error payload:", clipboardError);
+      this.sayCopy("failed");
     }
   };
 
@@ -179,12 +187,13 @@ export class GlobalErrorBoundary extends Component<Props, State> {
       showLogs: t ? t("shell:errorBoundary.showLogs") : FALLBACK_COPY.showLogs,
       copyError: t ? t("shell:errorBoundary.copyError") : FALLBACK_COPY.copyError,
       copied: t ? t("shell:errorBoundary.copied") : FALLBACK_COPY.copied,
+      copyFailed: t ? t("shell:errorBoundary.copyFailed") : FALLBACK_COPY.copyFailed,
       details: t ? t("shell:errorBoundary.details") : FALLBACK_COPY.details,
       minimize: t ? t("shell:titleBar.minimize") : FALLBACK_COPY.minimize,
       close: t ? t("shell:titleBar.close") : FALLBACK_COPY.close,
     };
 
-    const { error, errorInfo, showDetails, copied } = this.state;
+    const { error, errorInfo, showDetails, copy: copyState } = this.state;
     const reportUrl = buildIssueReportUrl(APP_VERSION, detectOsName(), {
       message: `${error?.name ?? "Error"}: ${error?.message ?? "unknown"}`,
       stack: error?.stack,
@@ -227,7 +236,7 @@ export class GlobalErrorBoundary extends Component<Props, State> {
                 void this.handleCopyError();
               }}
             >
-              <StateSwap fit state={copied ? "copied" : "idle"} faces={{ idle: copy.copyError, copied: copy.copied }} />
+              <StateSwap fit state={copyState} faces={{ idle: copy.copyError, copied: copy.copied, failed: copy.copyFailed }} />
             </button>
           </div>
 
