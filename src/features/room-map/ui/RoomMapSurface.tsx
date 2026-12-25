@@ -69,8 +69,9 @@ export function __preloadFacesForTests(): void {
 }
 
 export interface RoomMapSurfaceProps {
-  /** Opens Devices, where a bridge is paired and an area picked. */
   onNavigateToDevices?: () => void;
+  /** Opens Devices on the Hue Bridge, where it is paired and an area made or chosen. */
+  onNavigateToHue?: () => void;
   /** Opens LED Setup on a saved strip. */
   onOpenLedSetup?: (stripId: string) => void;
   /** App-level Hue reachability; `undefined` renders no connection chips. */
@@ -91,6 +92,7 @@ export interface RoomMapSurfaceProps {
  */
 export function RoomMapSurface({
   onNavigateToDevices,
+  onNavigateToHue,
   onOpenLedSetup,
   hueReachable,
   outputTargets = [],
@@ -369,13 +371,14 @@ export function RoomMapSurface({
                   handleFace(ROOM_FACES.EDIT);
                   setEditTakesFocus(true);
                 }}
-                onNavigateToDevices={onNavigateToDevices}
+                onNavigateToHue={onNavigateToHue}
                 onFail={handleViewFail}
               />
             ) : (
               <RoomMapEditor
                 doc={doc}
                 onNavigateToDevices={onNavigateToDevices}
+                onNavigateToHue={onNavigateToHue}
                 onOpenLedSetup={onOpenLedSetup}
                 hueReachable={hueReachable}
                 roomAware={roomAware}

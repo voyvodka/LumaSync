@@ -6,6 +6,7 @@ import type { ShellState } from "@/shared/contracts/shell";
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
 
+import { hueAreaMoves } from "@/features/hue/hueAreaMoves";
 import type { HueAreaRead } from "../../model/hueLightNumbers";
 import { applyRoomTemplate } from "../../model/roomTemplate";
 import { isCubeZone } from "../../model/zoneCube";
@@ -73,6 +74,27 @@ beforeEach(() => {
   mockLoad.mockReset();
   mockSave.mockReset();
   mockSave.mockResolvedValue(undefined);
+});
+
+// The room held the area under the id it had been deleted under, and its next save wrote that back beside
+// the new one.
+describe("useRoomMapState — an area made again while the map is open", () => {
+  it("saves the next edit under the new id, once", async () => {
+    const lamp = { channelIndex: 0, channelId: 0, lightKey: "lamp:0", entertainmentAreaId: "old", x: 0, y: 0, z: 0 };
+    mockLoad.mockResolvedValue({ roomMap: { ...makePersistedConfig(), hueChannels: [lamp] } } as ShellState);
+    const { result } = renderHook(() => useRoomMapState());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    // Rust has moved the file, and the page says so.
+    stored = { ...stored, roomMap: { ...makePersistedConfig(), hueChannels: [{ ...lamp, entertainmentAreaId: "new" }] } };
+    await act(async () => hueAreaMoves.emit({ from: "old", to: "new" }));
+    expect(result.current.config.hueChannels[0]?.entertainmentAreaId).toBe("new");
+    expect(mockSave).not.toHaveBeenCalled();
+
+    await act(async () => result.current.apply((room) => ({ hueChannels: room.hueChannels.map((light) => ({ ...light, x: 0.5 })) })));
+    await waitFor(() => expect(roomMapSaves()).toHaveLength(1));
+    expect(stored.roomMap?.hueChannels).toEqual([{ ...lamp, entertainmentAreaId: "new", x: 0.5 }]);
+  });
 });
 
 describe("useRoomMapState — load", () => {
