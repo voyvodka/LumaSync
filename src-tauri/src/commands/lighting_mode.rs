@@ -100,6 +100,8 @@ mod launch_picture_tests;
 mod scene_level_tests;
 #[cfg(test)]
 mod tray_launch_tests;
+#[cfg(test)]
+mod tray_wait_tests;
 
 #[cfg(test)]
 mod away_tests;

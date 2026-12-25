@@ -213,7 +213,7 @@ pub(super) struct Transaction<'a, R: Runtime> {
     /// This turn set a wait for Hue or for a strip, answered since or not. What brings the mode back
     /// then saves nothing and answers nobody.
     wait_set: bool,
-    /// Who made the choice that this launch carries on.
+    /// Who made the choice that this launch, or the wait it was left to, carries on.
     carries: Option<LightingOrigin>,
     /// The choice was refused for a light that is only late, and is left to the launch.
     kept: bool,
@@ -236,7 +236,14 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         let intent = state.outputs.intent();
         let carries = intent
             .chosen_from
-            .filter(|_| kind == TxKind::Boot && intent.persist_mode);
+            // An Off still waiting for the return is no light of this turn's.
+            .filter(|_| intent.persist_mode || intent.kind != LightingModeKind::Off)
+            .filter(|_| {
+                matches!(
+                    kind,
+                    TxKind::Boot | TxKind::BootRetry | TxKind::BootSinkRetry { returning: None }
+                )
+            });
         Self {
             app,
             state,
@@ -624,6 +631,13 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             && !self.superseded()
         {
             // No output was left to run it on, nor one to wait for.
+            if intent.targets.contains(&OutputTarget::Usb) {
+                // The strip that answered the wait has gone again.
+                let gate = no_device_status();
+                let reason = gate.code.clone();
+                self.outcome.apply_status = Some(gate);
+                return Ok(Ending::Refused(reason));
+            }
             return Ok(Ending::StartFailed);
         }
         // Whatever carries it on: each turn is a new ticket, which ends the wait set by the one before.
@@ -1404,6 +1418,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         }
         let plan = BootRetryPlan::Resume {
             kind: intent.kind,
+            left_out: self.hue_refusal(had_config),
             since: self.ticket,
         };
         self.wait_for_hue(plan, had_config);
@@ -1465,6 +1480,22 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             && park_boot_hue(self.app, plan)
     }
 
+    /// The choice `LightingIntent::chosen_from` names is neither lit nor answered by this turn, and
+    /// something is still to do either.
+    fn leaves_the_choice_open(&self, lit: bool) -> bool {
+        match self.kind {
+            // The request whose ticket it runs on has a turn of its own.
+            _ if self.kind.shares_a_ticket() => true,
+            _ if lit => false,
+            // The return brings it back.
+            TxKind::Away { .. } => true,
+            TxKind::Boot if !self.wait_set => self.carries.is_none(),
+            // A window's choice, cut off by a reload, waits as the launch's own light does.
+            _ if self.wait_set => self.carries == Some(LightingOrigin::Tray),
+            _ => self.kept || self.state.outputs.waiting_mode().is_some(),
+        }
+    }
+
     fn finish(mut self, ending: Ending) -> ApplyOutputsResult {
         if let Some(not_started) = self.not_started.take() {
             let registry = self.app.state::<LocalOutputRegistry>();
@@ -1488,11 +1519,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 "The LED strip needs a calibration before this mode can use it.",
                 None,
             ),
-            Ending::Refused(reason) => outputs_status(
-                "OUTPUTS_REFUSED",
-                "The lighting change was refused; what was running still runs.",
-                Some(reason),
-            ),
+            Ending::Refused(reason) => refused_status(reason),
             Ending::NothingRunning => nothing_running_status(),
             Ending::StartFailed => start_failed_status(self.outcome.apply_status.as_ref()),
             Ending::Applied
@@ -1522,10 +1549,17 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             // So does the end of a launch nobody waits for any more.
             let left_to_the_launch = self.kept || self.state.outputs.is_carried_on(ticket);
             let kept = self.kept;
+            let lit = self.state.snapshot.read().mode.kind != LightingModeKind::Off;
             let answers = match self.kind {
                 TxKind::Choice(_) if left_to_the_launch => None,
                 TxKind::Choice(origin) => Some(origin),
                 TxKind::Boot if !self.wait_set => self.carries,
+                TxKind::BootRetry | TxKind::BootSinkRetry { returning: None } if !lit => {
+                    match self.state.outputs.take_left_choice(ticket) {
+                        LeftChoice::Unanswered(origin) => Some(origin),
+                        LeftChoice::Nobody | LeftChoice::StillWaits => None,
+                    }
+                }
                 TxKind::NoPicture { .. } if self.outcome.mode_ended => Some(LightingOrigin::Boot),
                 _ => None,
             };
@@ -1536,6 +1570,9 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 status: status.clone(),
                 outcome: self.outcome.clone(),
             });
+            if !self.leaves_the_choice_open(lit) {
+                self.settle(|intent| intent.chosen_from = None);
+            }
             let tuning = &self.state.tuning;
             let ended_by_unplug = self.outcome.mode_ended
                 && !self.waits_for_sink

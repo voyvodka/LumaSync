@@ -204,7 +204,8 @@ answer with its final snapshot; a superseded one publishes none, since the newer
 others two endings nobody waits for any more publish one, with origin `boot`: a launch that ran and
 never saw the screen (below, "A launch without a picture"), and a return whose strip is there and never
 started. A launch that carries on a choice made before the page answers for it, with that choice's origin
-(below, "A choice made before the page is there"). Every later publish carries it along unchanged.
+(below, "A choice made before the page is there"), and so does the last wait it was left to. Every later publish
+carries it along unchanged.
 
 - The main window reads its own choices from their replies and every other origin's from
   `lastOutcome`, through the same reader (`readAnswer` in `useLightingModeOrchestrator.ts`), so the
@@ -381,8 +382,30 @@ refused while it plays waits as it would in the dark, because what the turn read
 A choice left to a wait is saved by the turn that sets the wait, because what the wait brings back saves
 nothing. That turn goes by having set one (`Transaction::wait_set`), not by one still being there: a bridge or
 a strip that came during the start answers its wait as it is set. A carried choice that nothing waits for is
-answered with the origin of whoever made it (`Transaction::carries`), as its own turn would have; for one that
-waits, the wait's end speaks, as at any launch.
+answered with the origin of whoever made it (`Transaction::carries`), as its own turn would have.
+
+**A tray choice left to a wait is answered where the wait ends without light.** Most ends of the launch's waits
+say nothing, or raise a notice in a window that is still in the tray, and the lights stayed dark without a word.
+`LightingIntent::chosen_from` names the choice until it is lit or answered, through a reload and a lock, which
+set its waits anew. Whatever ends one takes it from there (`take_left_choice`), so it is told once:
+
+- the turn that a wait's answer ran and that lit nothing: a bridge that answers and never streams, a strip that
+  connects and does not start (`finish`);
+- a wait on Hue that ran out, found the area no use for another reason than being held, or found no pairing left
+  (`hue_brought_nothing`). It takes the lights' turn first: the launch's turn may still be about to set the wait
+  for the strip. The launch's own "Hue wasn't available" (`gaveUp`) stays away then;
+- the launch's wait for a strip after its 30 s (`lapse_strip_wait`), whatever kept the strip away, or a saved
+  port that is refused meanwhile with no Hue to stand in for it.
+
+With two waits the last one speaks, and none does once a light brought the choice up. The answer is the one a tray
+choice gets that fails at once: the same status, details and reason, so the same sentence, as a notice or as an
+OS notification while the window is hidden. A wait that somebody takes back, by choosing what should run or by
+turning the light off, is not told: whoever did that is looking at the lights. A launch nobody pressed anything
+for ends its waits as described below, and so does a window's choice that a reload cut off.
+
+The choice stays saved after such an end, unlike one that is refused at once. Nothing was wrong with it but a light
+that was not there, and it is the user's last word: "turn on" and the next launch bring it up once the light is
+back. Taking it back would also make the file depend on whether the app was quit before or after the wait ran out.
 
 **A restore writes the saved light only where the session has none.** While a mode runs, starts or waits
 (`light_of_the_session`), a restore keeps that kind, "Lights on launch" does not turn it off, and the saved
@@ -596,7 +619,8 @@ twenty calls, one at a time since 5 s is the HTTP timeout; the cadence and the r
 `hue.md` ("One probe at launch"). The pending flag drops the moment the plan runs, is cancelled or
 its window ends, and hidden traffic is zero again. A window that ends with the bridge still silent
 gives up the way the area wait does: `bootHueRetry: gaveUp` for a resume, the held-out reason
-kept for a rejoin.
+kept for a rejoin. A resume that carries a tray choice is answered instead ("A tray choice left to a wait",
+above).
 
 It fires at most once per launch. Anything that cancels the area wait cancels the
 park (a choice, a newer launch, the Devices card's stop). Forgetting the bridge cancels both waits
@@ -632,7 +656,7 @@ used to look before the wait was there, and the strip's connect a second later l
 wait also carries the ticket of its launch, and resumes nothing once somebody has said what should run
 since (`admit_resume`); the waits for the bridge follow the same two rules. A strip that connected
 while the restore was still running is caught when the wait is set up. When the Hue wait is also pending,
-the strip resume leaves Hue to it.
+the strip resume leaves Hue to it. A wait that runs out says nothing, unless a tray choice was left to it.
 
 **A strip that connects later** joins a mode that is running without it. (A second strip beside one
 the mode already writes is `StripJoin`, in `device-output.md`, "Which strips are driven".) Past the wait, a mode

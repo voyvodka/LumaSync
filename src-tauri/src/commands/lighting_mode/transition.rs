@@ -177,6 +177,15 @@ fn worker_started(kind: LightingModeKind) -> CommandStatus {
     }
 }
 
+/// The device gate's answer: the mode names a strip and none is connected.
+pub(super) fn no_device_status() -> CommandStatus {
+    command_status(
+        "DEVICE_NOT_CONNECTED",
+        "Cannot apply lighting mode while device is disconnected.",
+        Some("Connect a supported serial controller before changing mode.".to_string()),
+    )
+}
+
 pub(super) fn worker_start_failed(
     kind: LightingModeKind,
     details: Option<String>,
@@ -425,14 +434,7 @@ fn apply_mode_change_inner(
             normalized_next.kind,
             requested_targets,
         );
-        return make_result(
-            owner.active_mode.clone(),
-            command_status(
-                "DEVICE_NOT_CONNECTED",
-                "Cannot apply lighting mode while device is disconnected.",
-                Some("Connect a supported serial controller before changing mode.".to_string()),
-            ),
-        );
+        return make_result(owner.active_mode.clone(), no_device_status());
     }
 
     // Hue gate: when Hue target requested, Hue output context must be available.
