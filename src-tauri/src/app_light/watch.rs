@@ -102,6 +102,38 @@ struct Shared {
     announce: Announce,
     choices: Arc<AtomicU64>,
     state: Mutex<State>,
+    clock: Clock,
+}
+
+/// The time the rule's thread goes by.
+#[derive(Default)]
+struct Clock {
+    /// How far it is ahead, where a test has it skip every wait in which nothing is said.
+    #[cfg(test)]
+    ahead: Mutex<Option<Duration>>,
+}
+
+impl Clock {
+    fn now(&self) -> Instant {
+        #[cfg(test)]
+        if let Some(ahead) = *self.ahead.lock().unwrap() {
+            return Instant::now() + ahead;
+        }
+        Instant::now()
+    }
+
+    fn hear(&self, heard: &Receiver<Said>, due: Instant) -> Result<Said, RecvTimeoutError> {
+        let left = due.saturating_duration_since(self.now());
+        #[cfg(test)]
+        if self.ahead.lock().unwrap().is_some() {
+            let said = heard.recv_timeout(left.min(Duration::from_millis(1)));
+            if matches!(said, Err(RecvTimeoutError::Timeout)) {
+                *self.ahead.lock().unwrap().get_or_insert_default() += left;
+            }
+            return said;
+        }
+        heard.recv_timeout(left)
+    }
 }
 
 /// What holds with no thread there to know it.
@@ -134,8 +166,15 @@ impl AppLights {
                 announce,
                 choices: Arc::default(),
                 state: Mutex::default(),
+                clock: Clock::default(),
             }),
         }
+    }
+
+    /// From here on its thread waits for no time to pass.
+    #[cfg(test)]
+    pub(crate) fn hurry(&self) {
+        *self.shared.clock.ahead.lock().unwrap() = Some(Duration::ZERO);
     }
 
     /// The rules as they are saved now. An empty list ends what listens, and any list begins it again
@@ -368,12 +407,12 @@ impl Shared {
         watch.machine = Machine::taking_over(owed.is_some());
         'listening: loop {
             let said = match watch.next() {
-                Some(due) => heard.recv_timeout(due.saturating_duration_since(Instant::now())),
+                Some(due) => self.clock.hear(heard, due),
                 None => heard.recv().map_err(|_| RecvTimeoutError::Disconnected),
             };
             match said {
-                Ok(said) => watch.hear(Instant::now(), said),
-                Err(RecvTimeoutError::Timeout) => watch.wake(Instant::now()),
+                Ok(said) => watch.hear(self.clock.now(), said),
+                Err(RecvTimeoutError::Timeout) => watch.wake(self.clock.now()),
                 Err(RecvTimeoutError::Disconnected) => break,
             }
             self.show_on(watch.machine.holds().as_ref());
@@ -386,7 +425,7 @@ impl Shared {
                     break 'listening;
                 };
                 drop(state);
-                watch.hear(Instant::now(), said);
+                watch.hear(self.clock.now(), said);
                 self.show_on(watch.machine.holds().as_ref());
                 *owed = watch.owed();
             }
