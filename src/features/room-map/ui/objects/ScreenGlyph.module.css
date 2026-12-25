@@ -9,12 +9,15 @@
     color: var(--lm-zone-3);
   }
   .screen :is(path, rect) { vector-effect: non-scaling-stroke; }
-  .panel { stroke-width: 5px; stroke-linecap: round; }
-  .glass { stroke-width: 2px; stroke-linecap: round; }
-  .foot { stroke-width: 3px; stroke-linecap: round; stroke-linejoin: round; }
+  /* Under `.screen`: a second monitor is drawn inside a piece's glyph, whose hairline is for all it holds. */
+  .screen .panel { stroke-width: 5px; stroke-linecap: round; }
+  .screen .glass { stroke-width: 2px; stroke-linecap: round; }
+  .screen .foot { stroke-width: 3px; stroke-linecap: round; stroke-linejoin: round; }
 
   @media (forced-colors: active) {
     .screen { color: Highlight; }
-    .panel { stroke: CanvasText; }
+    .screen .panel { stroke: CanvasText; }
+    /* Which of two monitors the lights follow is told by colour alone from above. */
+    .screen .glass[data-dark] { stroke: Canvas; }
   }
 }

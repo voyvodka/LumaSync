@@ -104,6 +104,20 @@ export function screenStyle(k: AccentKit, hold: ScreenHold, rear: number, curve:
   };
 }
 
+/** A monitor the lights do not follow, as the followed one is built and with a dark glass. Its front is at −z, as
+ *  a speaker's is. */
+export function monitor(k: AccentKit, hold: ScreenHold, curve: number | null): Part[] {
+  const { parts, rear, depth } = k.screenBody(hold, curve);
+  const { geometry, width, height, midY } = k.screenGlass(hold, depth, curve);
+  const [at, uv] = [geometry.getAttribute("position"), geometry.getAttribute("uv")];
+  // What the glass's own shader reads: metres over it, and how far up it is.
+  const glass = k.shaded({ geometry, color: 0xffffff, finish: "glass" }, (_x, y) => (y - midY) / height + 0.5);
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, at.getX(i) + width / 2, at.getY(i) - midY);
+  const all = [...parts, ...(screenStyle(k, hold, rear, curve)?.parts ?? []), ...k.screenStand(hold, rear, curve), glass];
+  for (const part of all) part.geometry.rotateY(Math.PI);
+  return all;
+}
+
 /** Low enough that no wall shows under it from the corner the room opens at. */
 /** Cream cloth, lighter than the upholstery's: that one in folds was the default wall's own colour. */
 const LINEN = 0xfff6e6;

@@ -364,6 +364,25 @@ describe("buildRoomScene — draw budget", () => {
     expect(fixtures).toBe(bulbs);
   });
 
+  it("adds one draw for a second monitor's glass and none for each more", () => {
+    const monitor = (id: string, x: number) => ({ id, type: "other" as const, variant: "monitor" as const, x, y: 1.6, width: 0.6, height: 0.2, rotation: 180 });
+    const table = { id: "t", type: "table" as const, x: 0.5, y: 1.5, width: 2.4, height: 0.7 };
+    // Everything a monitor is made of but its glass, in the room already.
+    const before = { ...furnished, furniture: [...furnished.furniture, table, { ...monitor("s", 0.6), variant: "speaker" as const, width: 0.17 }] };
+    const drawn = (config: RoomMapConfig) => {
+      const { scene } = buildRoomScene(config, { ...OPTIONS, accents });
+      let count = 0;
+      scene.traverse((object) => {
+        if (object instanceof Mesh) count += 1;
+      });
+      disposeScene(scene);
+      return count;
+    };
+    const one = drawn({ ...before, furniture: [...before.furniture, monitor("a", 0.9)] });
+    expect(one).toBe(drawn(before) + 1);
+    expect(drawn({ ...before, furniture: [...before.furniture, monitor("a", 0.9), monitor("b", 1.6), monitor("c", 3)] })).toBe(one);
+  });
+
   it("adds no draw for each window more, picked and lifted by itself", () => {
     const window_ = { id: "w", kind: "window" as const, x: 1.5, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 };
     const one = drawables({ ...furnished, structures: [window_] });

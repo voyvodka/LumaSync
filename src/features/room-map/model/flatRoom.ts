@@ -1,7 +1,7 @@
 // The flat picture of the room, for a computer that draws no 3D: where it lies in its view, what a press on it is
 // on, and where what is carried would land.
 import { coveredPieces } from "@/features/room-view/model/deskPlan";
-import { baseOf, type FurnitureModel, modelTop } from "@/features/room-view/model/furnitureModel";
+import { baseOf, drawnTop, type FurnitureModel } from "@/features/room-view/model/furnitureModel";
 import type { FurniturePlacement, RoomCorner, RoomDimensions, RoomMapConfig } from "@/shared/contracts/roomMap";
 import { clamp } from "@/shared/lib/math";
 
@@ -48,7 +48,7 @@ export function zoomedAt(view: FlatView, factor: number, at: RoomCorner): FlatVi
 export function piecesByHeight(furniture: readonly FurniturePlacement[], models: ReadonlyMap<string, FurnitureModel>): FurniturePlacement[] {
   const top = (item: FurniturePlacement) => {
     const model = models.get(item.id);
-    return model ? baseOf(model) + (item.topMeters ?? modelTop(model)) : 0;
+    return model ? baseOf(model) + drawnTop(item, model) : 0;
   };
   return furniture
     .filter((item) => {

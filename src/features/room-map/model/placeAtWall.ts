@@ -1,12 +1,11 @@
 // Where the library puts what belongs against a wall, and the screen. In the library's own chunk: nothing else asks.
 import { curtainRun } from "@/features/room-view/model/curtains";
 import { coveredPieces } from "@/features/room-view/model/deskPlan";
-import { baseOf, classifyFurniture, modelTop, screenKindOf } from "@/features/room-view/model/furnitureModel";
+import { baseOf, classifyFurniture, drawnTop, modelTop, screenKindOf } from "@/features/room-view/model/furnitureModel";
 import { MONITOR_SETBACK, screenHold } from "@/features/room-view/model/screenHold";
 import {
   type FurnitureType,
   type FurnitureVariant,
-  resolveFurnitureTop,
   resolveFurnitureType,
   resolveRoomFootprint,
   type RoomMapConfig,
@@ -59,7 +58,7 @@ function takenIn(config: RoomMapConfig, screenToo: boolean): Taken[] {
   const models = classifyFurniture(config);
   for (const f of config.furniture.flatMap(coveredPieces)) {
     const model = models.get(f.id);
-    if (model && model.kind !== "rug") add(boxAround(f), baseOf(model), baseOf(model) + (resolveFurnitureTop(f) ?? modelTop(model)));
+    if (model && model.kind !== "rug") add(boxAround(f), baseOf(model), baseOf(model) + drawnTop(f, model));
   }
   const screen = screenToo ? screenHold(config, models) : null;
   if (screen) {

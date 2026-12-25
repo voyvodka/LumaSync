@@ -1754,6 +1754,29 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   is locked stays. One carried itself is held at the height it would be put down at. A desk's pick box
   takes in the room under it, so a ray that comes in below the top picks the computer and one through
   the top picks the desk. From above a computer under a desk is a broken outline through its top.
+- **A second monitor is a piece of furniture; the screen the lights follow is `tvAnchor`, always** (`type: "other"`,
+  `variant: "monitor"`). The app captures one screen, so a list of screens would have been one more kind of object with a
+  row of its own in the snap, the groups, the copies, what rides, the sizes and the view from above, for something no
+  light reads; as a piece it has all of those. Rust never sees it: `to_room_geometry` copies the anchor field by field,
+  and `channel_placements.json` holds a room with one to the geometry it has without. A build that does not know
+  the variant draws its box and keeps the fields.
+  - **Its fields are the piece's own.** `width` is the panel's, `height` its foot's depth and always 0.20 m, with the panel over
+    the middle; `rotation` 180 faces the room from the TV wall, as a speaker's does; `topMeters` is its upper edge over what
+    it stands on, absent for 10 cm under the panel. `screenAspect` and `screenStyle` are read as the anchor's two are.
+  - **A height moves the panel and stretches nothing**, unlike every other piece's, and the panel is held 2 cm over the top it
+    is on, or one made upright at a set height grew down through the desk. The height stays as stored (`drawnTop`).
+  - **Nothing stands on it** (`surfaceTop` 0). Moving a Hue light writes its height from what is under it, and the stream reads
+    that: a lamp carried across the desk would have been lifted onto the panel and changed colour.
+  - **Both are one drawing** (`scene/panel.ts`): the followed screen and the others get their panel, case, column and glass from
+    it, and `monitorHold` says what holds one as `screenHold` does for the other. The glass is dark in every mode, since the app does not
+    know what is on it, and dark tells at a glance which screen the lights follow; it reflects the room by the
+    same lines of shader (`DARK_GLASS`). All of them are one draw, so its place on the glass is in the texture
+    coordinates, in metres. A test lays the two bodies over each other part by part.
+  - **No box is made into one on its card**: in a room without a screen it stood there as a monitor the lights did not go by.
+    One made something else gives up its shape and its stand (`remodelFurniture`, `retypeFurniture`).
+- **An upright screen is 9:16, for the followed one too.** Effects take every screen as 16:9 (`SCREEN_ASPECT` in
+  `effects/emitters.rs`), so one that crosses the room reaches the upper and the lower LEDs behind an upright screen nearly
+  together. Accepted. A build that does not know the shape draws a small screen lying down and keeps the value.
 - **What belongs against a wall is put there** (`model/placeAtWall.ts`, in the library's chunk): a desk, a bookshelf,
   a cabinet, a bed and a counter, their backs to the first free stretch of the TV wall, the left, the right, then
   the back one. In the middle of the floor each had to be dragged and turned before it looked like anything. A

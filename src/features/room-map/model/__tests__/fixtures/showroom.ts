@@ -96,6 +96,7 @@ function showroom(): RoomMapConfig {
       s("other", null, 7.2, 7.2, 0.6, 0.6),
       s("other", "computer", 8.05, 7.3, 0.22, 0.45),
       s("other", "speaker", 8.45, 7.4, 0.17, 0.2),
+      s("other", "monitor", 8.7, 7.4, 0.598, 0.2),
     ],
   };
 }

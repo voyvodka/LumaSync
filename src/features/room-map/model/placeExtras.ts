@@ -1,9 +1,9 @@
 // Where the library puts a computer and speakers, which belong by a screen rather than in the middle of a
 // room, and a picture, which belongs on a wall. In the library's own chunk: nothing else asks.
 import { coveredPieces, deskPlan, deskStand } from "@/features/room-view/model/deskPlan";
-import { baseOf, classifyFurniture, modelTop, SPEAKER_HEIGHT } from "@/features/room-view/model/furnitureModel";
+import { baseOf, classifyFurniture, drawnTop, modelTop, SPEAKER_HEIGHT } from "@/features/room-view/model/furnitureModel";
 import { screenHold } from "@/features/room-view/model/screenHold";
-import { DESK_LEGS, type FurniturePlacement, type RoomCorner, resolveDeskStyle, resolveFurnitureTop, resolveFurnitureType, resolveRoomFootprint, type RoomMapConfig } from "@/shared/contracts/roomMap";
+import { DESK_LEGS, type FurniturePlacement, type RoomCorner, resolveDeskStyle, resolveFurnitureType, resolveRoomFootprint, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { type Extra, EXTRA_SIZE, extraAt, type NewPiece } from "./furnitureKinds";
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
@@ -64,7 +64,7 @@ function standing(config: RoomMapConfig, piece: NewPiece): { base: number; on: s
     const half = coveredHalf({ w: f.width, h: f.height, r: f.rotation ?? 0 });
     const beside = Math.abs(f.x + f.width / 2 - cx) >= half.hx + hx || Math.abs(f.y + f.height / 2 - cy) >= half.hy + hy;
     const floor = baseOf(other);
-    if (!beside && floor < top - 0.01 && floor + (resolveFurnitureTop(f) ?? modelTop(other)) > model.base + 0.01) return null;
+    if (!beside && floor < top - 0.01 && floor + drawnTop(f, other) > model.base + 0.01) return null;
   }
   return { base: model.base, on: model.on, under };
 }

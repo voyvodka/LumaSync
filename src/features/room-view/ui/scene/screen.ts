@@ -25,8 +25,10 @@ import type * as Accents from "./accents";
 import { BLOOM_LAYER, glowPass, OVERLAY } from "./bloom";
 import { furnitureParts } from "./furniture";
 import { PALETTE } from "./palette";
-import { bar, block, joined, type Part, rounded, strap } from "./parts";
+import { bend, plateWidth, screenBody, screenGlass, screenStand } from "./panel";
+import { block, joined, type Part, rounded, strap } from "./parts";
 import { createLiveColours, type LiveRow, softPicture } from "./liveColours";
+import { DARK_GLASS } from "./finishes";
 import { type RimTape, rimTape } from "./rimTape";
 
 /** How far a running mode's picture shows over the dark glass: a full one outshone the room's lights. */
@@ -112,11 +114,7 @@ vec3 lmPicture(vec2 p, float rim) {
 
 const GLASS = /* glsl */ `
 {
-  // Black glass takes the room's own light: a window's soft bars, sliding as the camera goes round.
-  float lean = lmAt.x * lmSize.x + (lmAt.y - 0.5) * lmSize.y * 0.55 - lmFacing.x * 1.1 / max(lmFacing.z, 0.35);
-  float pane = smoothstep(0.0, 0.07, abs(fract(lean * 0.9) - 0.5) - 0.12) * smoothstep(0.5, 0.4, abs(fract(lean * 0.9) - 0.5));
-  float edge = pow(1.0 - clamp(lmFacing.z, 0.0, 1.0), 3.0);
-  vec3 glass = vec3(0.002, 0.0025, 0.004) + lmRoom * (0.004 + 0.018 * lmAt.y + 0.042 * pane * lmAt.y + 0.07 * edge);
+  vec3 glass = lmGlass(vec2(lmAt.x * lmSize.x, (lmAt.y - 0.5) * lmSize.y), lmAt.y, lmFacing.xz, lmRoom);
   diffuseColor.rgb = (glass * (1.0 - 0.7 * lmShow.x) + lmPicture(lmAt, 0.0) * lmShow.x) * lmShow.w;
 }
 `;
@@ -166,7 +164,7 @@ function pictureMaterial(uniforms: Record<string, { value: unknown }>, spill: bo
       .replace("#include <common>", spill ? varyings + PICTURE : varyings)
       // The camera's way in the world: a room is drawn without perspective, so one for the whole glass.
       .replace("#include <begin_vertex>", `#include <begin_vertex>\nlmAt = uv;\nlmFacing = vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);\n${spill ? SPILL_COLOUR : ""}`);
-    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", varyings + PICTURE).replace("#include <color_fragment>", spill ? SPILL : GLASS);
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", varyings + PICTURE + (spill ? "" : DARK_GLASS)).replace("#include <color_fragment>", spill ? SPILL : GLASS);
   };
   material.customProgramCacheKey = () => `lm-screen-${spill}`;
   return material;
@@ -206,9 +204,6 @@ function ledMaterial(uniforms: Record<string, { value: unknown }>, through = fal
   return material;
 }
 
-/** How far a panel bent to `radius` comes forward at `x` from its middle; a flat one has none. */
-const bend = (x: number, radius: number | null) => (radius === null ? 0 : radius - Math.sqrt(radius * radius - x * x));
-
 /** `layoutOf` is LED Setup's layout of a strip on the map, where it has one. */
 export function buildScreen(
   config: RoomMapConfig,
@@ -223,7 +218,6 @@ export function buildScreen(
   const { kind, width, height, mount, unit, support, gap, toWall, by } = hold;
   const monitor = kind === SCREEN_KINDS.MONITOR;
   const centre = roomToScene(hold.x, hold.y, mount, config.dimensions);
-  const bottom = mount - height / 2;
   const footprints: ScreenBuild["footprints"] = [];
   const parts: Part[] = [];
   const put = (list: readonly Part[], z = centre.z) => {
@@ -243,66 +237,17 @@ export function buildScreen(
     footprints.push({ x: centre.x, z: unitZ, hw: unit.width / 2, hd: unit.depth / 2, shade: 0.4 });
   }
 
-  // A thin panel in a frame a few millimetres proud of its glass, its electronics in a case behind.
   const curve = screenBend(kind, resolveScreenAspect(tv.screenAspect), width);
-  const depth = monitor ? 0.016 : 0.012;
-  const chin = monitor ? 0.012 : 0.008;
-  const frame = monitor ? 0.007 : 0.005;
-  const back = -depth / 2;
-  if (curve !== null) {
-    const arc = Array.from({ length: 13 }, (_, i) => ((i / 6 - 1) * width) / 2).map((x) => [x, bend(x, curve)] as const);
-    const shell = strap(arc, depth, height, 0, PALETTE.bezel, 0.004);
-    shell.geometry.rotateX(Math.PI / 2);
-    shell.geometry.translate(0, mount, 0);
-    put([shell]);
-  } else {
-    put([block(width, height, depth, 0, bottom, 0, PALETTE.bezel, 0.004)]);
-    // Its edge in metal, which is what of a screen this thin catches the light.
-    for (const side of [-1, 1]) put([block(0.003, height - 0.004, depth * 0.7, side * (width / 2 - 0.0012), bottom + 0.002, -0.001, PALETTE.metalSoft, 0)]);
-    put([block(width - 0.004, 0.003, depth * 0.7, 0, bottom + height - 0.0018, -0.001, PALETTE.metalSoft, 0)]);
-  }
-  const case_ = monitor ? { w: Math.min(width * 0.5, 0.42), h: height * 0.5, d: 0.034, y: mount - height * 0.27 } : { w: width * 0.78, h: height * 0.46, d: 0.034, y: bottom + height * 0.07 };
-  const rear = back - case_.d;
-  const shell = monitor ? PALETTE.metalSoft : PALETTE.metal;
-  put([block(case_.w, case_.h, case_.d + 0.004, 0, case_.y, back - case_.d / 2 + 0.002, shell, 0.014)]);
-  // Vents, and the sockets in a recess to one side.
-  for (const k of [0, 1, 2]) put([block(case_.w * 0.5, 0.005, 0.003, 0, case_.y + case_.h * 0.84 - k * 0.014, rear - 0.0005, PALETTE.bezel, 0)]);
-  put([block(case_.w * 0.16, case_.h * 0.24, 0.003, case_.w * 0.36, case_.y + case_.h * 0.12, rear - 0.0005, PALETTE.bezel, 0)]);
-  // The standby light in the chin: red on a TV, white on a monitor.
-  put([block(0.012, 0.0025, 0.003, monitor ? width / 2 - 0.035 : 0, bottom + chin * 0.35, depth / 2 + bend(monitor ? width / 2 - 0.035 : 0, curve), monitor ? 0xd8dde6 : 0xb3362c, 0)]);
+  const body = screenBody(hold, curve);
+  const { rear, depth } = body;
+  put(body.parts);
 
   const styled = accents?.screenStyle(KIT, hold, rear, curve);
   if (styled) put(styled.parts);
   if (by === "plate" && support === 0) footprints.push({ x: centre.x, z: centre.z + 0.03, hw: Math.min(0.23, width * 0.21), hd: 0.12, shade: 0.3 });
-  if (by === "wall") {
-    // A plate on the wall and an arm from it to the case, however far off the screen was set.
-    const reach = toWall + rear;
-    put([block(0.3, 0.2, 0.014, 0, mount - 0.1, -toWall + 0.007, PALETTE.metal, 0.004), block(reach > 0.12 ? 0.07 : 0.2, 0.09, Math.max(reach, 0.01), 0, mount - 0.045, rear - reach / 2 + 0.004, PALETTE.metal, 0.004)]);
-  } else if (by === "column") {
-    // One stand in the middle: a column up the back to a hinge, on a plate or, under a wide one, a splayed foot.
-    const columnZ = rear - 0.022;
-    const metal = monitor ? PALETTE.steel : PALETTE.metal;
-    const satin = (part: Part): Part => ({ ...part, finish: "metal" });
-    const plate = Math.min(monitor ? 0.25 : 0.46, width * 0.42);
-    if (curve !== null) {
-      for (const side of [-1, 1]) {
-        const foot = bar([0, 0, columnZ], [side * width * 0.23, 0, columnZ + 0.14], 0.013, 0.009, PALETTE.metalSoft, 10);
-        foot.geometry.scale(1, 0.55, 1);
-        foot.geometry.translate(0, support + 0.0072, 0);
-        put([satin(foot)]);
-      }
-    } else put([satin(block(plate, 0.009, monitor ? 0.18 : 0.26, 0, support, columnZ + 0.06, PALETTE.metalSoft, 0.004))]);
-    const top = mount + (monitor ? 0.03 : 0);
-    put([
-      satin(block(monitor ? 0.052 : 0.08, top - support, 0.018, 0, support, columnZ, metal, 0.007)),
-      satin(block(0.09, 0.09, 0.03, 0, mount - 0.045, columnZ + 0.016, PALETTE.metal, 0.01)),
-    ]);
-    if (monitor) {
-      // The cable's way through the column.
-      put([block(0.026, 0.034, 0.0195, 0, support + 0.045, columnZ, PALETTE.bezel, 0.008)]);
-    }
-    if (support === 0) footprints.push({ x: centre.x, z: centre.z + columnZ + 0.06, hw: plate / 2, hd: 0.12, shade: 0.3 });
-  } else if (by === "feet") {
+  put(screenStand(hold, rear, curve));
+  if (by === "column" && support === 0) footprints.push({ x: centre.x, z: centre.z + rear + 0.038, hw: plateWidth(monitor, width) / 2, hd: 0.12, shade: 0.3 });
+  if (by === "feet") {
     // Two wide feet, each a bent blade from under the panel to in front of it and behind.
     const behind = Math.min(0.1, toWall - 0.012);
     for (const side of [-1, 1]) {
@@ -321,13 +266,8 @@ export function buildScreen(
     put([block(0.05, 0.004, 0.02, 0, support + 0.055, z, PALETTE.metalSoft, 0)]);
   }
 
-  // The glass, clear of the frame's face: a millimetre z-fought as speckle.
-  const [glassW, glassH] = [Math.max(width - 2 * frame, 0.01), Math.max(height - frame - chin, 0.01)];
-  const glass = new PlaneGeometry(glassW, glassH, curve === null ? 1 : 24, 1);
-  const at = glass.getAttribute("position");
-  for (let i = 0; i < at.count; i++) at.setZ(i, bend(at.getX(i), curve));
-  const midY = mount + (chin - frame) / 2;
-  glass.translate(centre.x, midY, centre.z + depth / 2 + 0.002);
+  const { geometry: glass, width: glassW, height: glassH, midY } = screenGlass(hold, depth, curve);
+  glass.translate(centre.x, 0, centre.z);
 
   const tones = [0, 1, 2, 3].map(() => new Color());
   const show = new Vector4(0, 0, 0, 1);
@@ -411,7 +351,7 @@ export function buildScreen(
   const rim: RimTape | null = shape
     ? rimTape(shape, { width, height, bend: curve === null ? null : (x) => bend(x, curve) }, ledMaterial({ ...uniforms, ...row, lmLed }), ledMaterial({ ...uniforms, ...row, lmLed }, true))
     : null;
-  for (const part of rim ? [rim.group, rim.through] : []) part.position.set(centre.x, mount, centre.z + back);
+  for (const part of rim ? [rim.group, rim.through] : []) part.position.set(centre.x, mount, centre.z - depth / 2);
 
   // A frame stands out past the glass: measured from the glass, its brightest hand fell behind the wood.
   const rail = styled?.rail ?? 0;

@@ -14,7 +14,7 @@ import {
   screenHeightPerWidth,
 } from "@/shared/contracts/roomMap";
 
-import { classifyFurniture, deskPartUnder, drawnTvUnit, type FurnitureModel, monitorOnDesk, offTvWall, topUnderScreen, TV_UNIT_HEIGHT, WALL_REACH } from "./furnitureModel";
+import { classifyFurniture, deskPartUnder, drawnTvUnit, type FurnitureModel, type MonitorModel, monitorOnDesk, offTvWall, topUnderScreen, TV_UNIT_HEIGHT, WALL_REACH } from "./furnitureModel";
 import { tvMountHeight } from "./roomSpace";
 
 /** A monitor's panel stands this far in from its desk's back. */
@@ -99,6 +99,14 @@ export function screenHold(config: RoomMapConfig, models: ReadonlyMap<string, Fu
   else if (monitor) by = style === SCREEN_STYLES.DISC ? "disc" : "column";
   else by = gap > 0.3 ? "column" : "feet";
   return { kind, style, by, x, y, mount, width, height, desk: onDesk?.desk ?? null, part, unit, support, gap, toWall };
+}
+
+/** The same for a monitor the lights do not follow, as it stands by itself: its middle at 0 and facing the plan's
+ *  foot, on a top at 0. An arm needs a desk to be clamped to, as the followed one's does. */
+export function monitorHold({ width, tall, style, mount, part, toWall }: MonitorModel): ScreenHold {
+  const gap = mount - tall / 2;
+  const by = style === SCREEN_STYLES.ARM && part ? "arm" : gap > STAND_MAX && toWall <= WALL_REACH ? "wall" : style === SCREEN_STYLES.DISC ? "disc" : "column";
+  return { kind: SCREEN_KINDS.MONITOR, style, by, x: 0, y: 0, mount, width, height: tall, desk: null, part, unit: null, support: 0, gap, toWall };
 }
 
 const ARM_SPAN = 0.5;

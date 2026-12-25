@@ -540,7 +540,7 @@ export const FURNITURE_CATALOGUE = {
   rug: { variants: [V.RECTANGLE, V.ROUND], tones: FABRIC_TONES },
   kitchen: { variants: [V.COUNTER, V.ISLAND, V.FRIDGE], tones: WOOD_TONES },
   // Kept as `other`: a build that knows neither draws its plain box, where a type it did not know broke the room.
-  other: { variants: [V.COMPUTER, V.SPEAKER], tones: WOOD_TONES },
+  other: { variants: [V.COMPUTER, V.SPEAKER, V.MONITOR], tones: WOOD_TONES },
 } satisfies Record<FurnitureType, FurnitureKindSpec>;
 
 /** A desk's top from above. Left and right are the sitter's: `cornerLeft` runs on toward the room on their left. */

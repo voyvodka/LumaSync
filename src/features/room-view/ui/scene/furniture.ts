@@ -17,10 +17,12 @@ import {
   type FurnitureModel,
   furnitureColours,
   modelTop,
+  screenBend,
   tvUnitBay,
   wardrobeDoors,
 } from "../../model/furnitureModel";
 import { coveredRects, deskPlan } from "../../model/deskPlan";
+import { monitorHold } from "../../model/screenHold";
 import { SHELF_BOARD, SHELF_WALL, shelfPlan } from "../../model/shelfPlan";
 import { KIT, shade } from "./accentKit";
 import type * as Accents from "./accents";
@@ -65,13 +67,15 @@ export function furnitureParts(item: FurniturePlacement, model: FurnitureModel, 
   const parts =
     model.kind === "computer" || model.kind === "speaker"
       ? (accents?.[model.kind](KIT, w, d, f.wood) ?? [block(w, modelTop(model), d, 0, 0, 0, f.wood, 0.01)])
+      : model.kind === "monitor"
+      ? (accents?.monitor(KIT, monitorHold(model), screenBend("monitor", model.aspect, w)) ?? [block(w, model.tall, 0.02, 0, model.mount - model.tall / 2, 0, PALETTE.bezel, 0.004)])
       : model.kind === "desk" && model.look
         ? shapedDesk(w, d, model.screenX, model.look, f, top ?? DESK_TOP, accents)
         : build(w, d, model, f, rand, top, Math.cos(((item.rotation ?? 0) * Math.PI) / 180) < -1e-6);
   tagFinishes(parts, f);
   // A stored height scales the model upright; the shelving kinds and a desk of a picked look take it as a
-  // dimension instead.
-  if (top !== undefined && !(model.kind === "desk" && model.look) && model.kind !== "bookshelf" && model.kind !== "wardrobe" && model.kind !== "rug") {
+  // dimension instead, and a monitor as where its panel hangs.
+  if (top !== undefined && !(model.kind === "desk" && model.look) && model.kind !== "monitor" && model.kind !== "bookshelf" && model.kind !== "wardrobe" && model.kind !== "rug") {
     const scale = top / modelTop(model);
     for (const part of parts) part.geometry.scale(1, scale, 1);
   }
@@ -92,6 +96,7 @@ export function groundShade(item: FurniturePlacement, model: FurnitureModel): Ar
       { x: (model.corner === "left" ? -1 : 1) * (hw - chaiseW / 2), z: -runD / 2, hw: chaiseW / 2, hd: hd - runD / 2, shade },
     ];
   }
+  if (kind === "monitor") return model.base > 0 ? [] : [{ x: 0, z: 0, hw: Math.min(0.125, item.width * 0.21), hd: 0.09, shade }];
   if (kind === "desk") return coveredRects(item).map(({ x, y, hw, hd }) => ({ x, z: y, hw, hd, shade }));
   if (kind === "plant") return [{ x: 0, z: 0, hw: r * 0.45, hd: r * 0.45, shade: 0.42, round: true }];
   if (kind === "stool" || kind === "beanbag" || ((kind === "rug" || kind === "sideTable") && model.round)) return [{ x: 0, z: 0, hw: r * 0.92, hd: r * 0.92, shade, round: true }];
@@ -130,7 +135,7 @@ function tagFinishes(parts: Part[], f: Finish) {
   }
 }
 
-function build(w: number, d: number, model: Exclude<FurnitureModel, { kind: "computer" | "speaker" }>, f: Finish, rand: () => number, top: number | undefined, turned: boolean): Part[] {
+function build(w: number, d: number, model: Exclude<FurnitureModel, { kind: "computer" | "speaker" | "monitor" }>, f: Finish, rand: () => number, top: number | undefined, turned: boolean): Part[] {
   switch (model.kind) {
     case "upholstered":
       return model.corner !== null && cornerFits(w, d)

@@ -11,11 +11,14 @@ import {
   resolveFurnitureVariant,
   resolveRoomFootprint,
   type RoomMapConfig,
+  SCREEN_ASPECTS,
+  screenHeightPerWidth,
 } from "@/shared/contracts/roomMap";
 
 import { boxInside } from "./insideWalls";
 import { coveredHalf } from "./pieceGeometry";
 import { boxAround, TOUCH_M, wallBeside } from "./roomGroups";
+import { widthForDiagonal } from "./screenSize";
 
 interface FootprintSize {
   width: number;
@@ -70,9 +73,16 @@ export const EXTRA_SIZE = {
   speaker: { width: 0.17, depth: 0.2 },
 } satisfies Record<Extra, FootprintSize>;
 
+/** The third that stands on a desk. No card of its own beside the other two: the library's Monitor card adds it once
+ *  the room has a screen. Its footprint is its panel's width over the depth of its foot. */
+export const MONITOR_SIZE: FootprintSize = { width: Math.round(widthForDiagonal(27, screenHeightPerWidth(SCREEN_ASPECTS.R16_9), "inch") * 1000) / 1000, depth: 0.2 };
+
+/** What stands on another piece and is in no one's way on the floor round it. */
+export const standsOnTop = (variant: FurnitureVariant | undefined): boolean => isExtra(variant) || variant === FURNITURE_VARIANTS.MONITOR;
+
 /** The size a model comes in; with none named, or one with no size of its own, its type's. */
 export const modelSize = (type: FurnitureType, variant?: FurnitureVariant): FootprintSize =>
-  (type === FURNITURE_TYPES.OTHER ? isExtra(variant) && EXTRA_SIZE[variant] : variant && MODEL_SIZE[type]?.[variant]) || FURNITURE_DEFAULT_SIZE[type];
+  (type === FURNITURE_TYPES.OTHER ? (isExtra(variant) ? EXTRA_SIZE[variant] : variant === FURNITURE_VARIANTS.MONITOR && MONITOR_SIZE) : variant && MODEL_SIZE[type]?.[variant]) || FURNITURE_DEFAULT_SIZE[type];
 
 export type NewPiece = Omit<FurniturePlacement, "id">;
 
@@ -116,8 +126,9 @@ export function remodelFurniture(item: FurniturePlacement, variant: FurnitureVar
     x: mm(item.x + (item.width - width) / 2),
     y: mm(item.y + (item.height - depth) / 2),
     topMeters: undefined,
+    ...notScreen(item),
     // A plain box has no front; these do, and unturned it faces the TV wall.
-    ...(isExtra(variant) && !isExtra(item.variant) && !item.rotation ? { rotation: 180 } : {}),
+    ...(standsOnTop(variant) && !standsOnTop(item.variant) && !item.rotation ? { rotation: 180 } : {}),
   };
 }
 
@@ -167,6 +178,12 @@ function notDesk(item: FurniturePlacement): Partial<FurniturePlacement> {
   return { ...withoutWing(item), ...Object.fromEntries(own.map((key) => [key, undefined])) };
 }
 
+/** What a monitor gives up when it stops being one: made one again at a monitor's width, an upright shape kept from
+ *  before drew a panel over a metre tall. */
+function notScreen(item: FurniturePlacement): Partial<FurniturePlacement> {
+  return { ...(item.screenAspect !== undefined && { screenAspect: undefined }), ...(item.screenStyle !== undefined && { screenStyle: undefined }) };
+}
+
 const mm = (v: number) => Math.round(v * 1000) / 1000;
 
 /** The patch that turns a piece into another type. A variant or tone the new type does not take is
@@ -181,6 +198,7 @@ export function retypeFurniture(item: FurniturePlacement, type: FurnitureType): 
     variant: keepsVariant ? item.variant : undefined,
     tone: keepsTone ? item.tone : undefined,
     topMeters: undefined,
+    ...notScreen(item),
     ...(type === FURNITURE_TYPES.TABLE ? {} : notDesk(item)),
   };
 }
