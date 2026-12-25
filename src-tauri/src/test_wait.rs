@@ -7,17 +7,24 @@ use std::time::Duration;
 
 const LOOKS: usize = 5_000;
 const BETWEEN_LOOKS: Duration = Duration::from_millis(3);
+/// The first ones come closer together: most of what is waited for is a turn of another thread away.
+const SOON: usize = 40;
+const BETWEEN_THE_FIRST: Duration = Duration::from_micros(300);
 
 /// For a bound that must not be what ends a wait. It only ends a test whose code has come to wait it out.
 pub(crate) const FAR_OFF: Duration = Duration::from_secs(60);
 
 #[track_caller]
 pub(crate) fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
-    for _ in 0..LOOKS {
+    for look in 0..LOOKS {
         if done() {
             return;
         }
-        std::thread::sleep(BETWEEN_LOOKS);
+        std::thread::sleep(if look < SOON {
+            BETWEEN_THE_FIRST
+        } else {
+            BETWEEN_LOOKS
+        });
     }
     panic!("never came true: {what}");
 }
