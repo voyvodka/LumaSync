@@ -40,6 +40,7 @@ const device: AddedCatalogue<typeof enDevice> = {
       ledCount: "LEDs",
     },
     hint: {
+      switch: "Ist er aus, gibt LumaSync ihn frei, und eine andere App kann ihn nutzen.",
       firmware: "Das Protokoll, das die Firmware des Controllers spricht. Die meisten fertigen Controller und Arduino-Sketche nutzen Adalight. LumaSync v1 ist für Firmware, die für LumaSync geschrieben wurde; sie meldet sich beim Verbinden.",
       chip: "SK6812 RGBW nur für Streifen mit eigener weißer LED wählen. Für WS2812B, WS2811 und andere dreifarbige Streifen gilt WS2812B.",
       speed: "Die Baudrate, mit der der Adalight-Sketch erstellt wurde, meist {{usual}}. Bei jeder anderen bleibt der Streifen dunkel. Unterstützt der Sketch eine höhere, sinkt die Verzögerung, vor allem bei langen Streifen.",
@@ -55,7 +56,6 @@ const device: AddedCatalogue<typeof enDevice> = {
       flash: "Blinken lassen",
       flashing: "Blinkt…",
       settings: "Anpassen",
-      disconnect: "Trennen",
       openInMap: "Im Raumplan öffnen",
       addToMap: "Zum Raumplan hinzufügen",
       edit: "Bearbeiten",
@@ -138,7 +138,6 @@ const device: AddedCatalogue<typeof enDevice> = {
     forgetConfirm: "{{name}} entfernen? Anordnung und Einstellungen gehen verloren, und LumaSync verbindet sich beim Start nicht mehr damit.",
     forgetFailed: "Der Streifen wurde nicht entfernt. Es wurde nichts geändert.",
     hardwareFailed: "Die Änderung wurde nicht gespeichert; die bisherige Einstellung bleibt.",
-    disconnectFailed: "Der Streifen wurde nicht getrennt: Der laufende Modus gab ihn nicht frei.",
   },
   healthCheck: {
     failTitle: "Funktionsprüfung fehlgeschlagen",

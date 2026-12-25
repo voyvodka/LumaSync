@@ -36,6 +36,7 @@ const settings: AddedCatalogue<typeof enSettings> = {
         "Kopiert App-Version, System und verbundene Geräte für einen Fehlerbericht. Ohne Adressen, Gerätekennungen oder Schlüssel; gesendet wird nichts.",
       action: "Kopieren",
       copied: "Kopiert",
+      failed: "Nicht kopiert",
     },
     issue: {
       label: "Problem melden",
@@ -64,6 +65,7 @@ const settings: AddedCatalogue<typeof enSettings> = {
     local: "Der Bildschirm wird auf diesem Computer verarbeitet und nie hochgeladen. LumaSync geht nur für Updates und zum Finden einer Hue Bridge ins Internet. LumaSync wurde von Signify, dem Hersteller von Philips Hue, weder entwickelt noch genehmigt.",
     copyVersion: "Version kopieren",
     copied: "Kopiert",
+    copyFailed: "Nicht kopiert",
     site: "Website",
     source: "Quellcode",
     notes: "Versionshinweise",
@@ -106,6 +108,10 @@ const settings: AddedCatalogue<typeof enSettings> = {
     label: "Benachrichtigungen",
     hint: "Benachrichtigungen des Systems, etwa wenn eine Auswahl im Menü des Symbols nicht klappte, während das Fenster ausgeblendet war.",
   },
+  stripOffNotice: {
+    label: "Melden, wenn ein Streifen aus ist",
+    hint: "Kurzer Hinweis, wenn sich ein Streifen oder WLED-Gerät verbindet, das ausgeschaltet ist.",
+  },
   apps: {
     hint: "Das gewählte Licht startet, wenn die App in den Vordergrund kommt. Wird die App geschlossen, kommt das vorherige Licht mit seiner Helligkeit und seinem Aussehen zurück. Gespeichert werden nur die Apps dieser Liste, auf diesem Computer; gesendet wird nichts.",
     empty: "Das Spiel oder den Player öffnen, dann hier hinzufügen.",
@@ -124,7 +130,6 @@ const settings: AddedCatalogue<typeof enSettings> = {
     undo: "Rückgängig",
     saveFailed: "Die Änderung ließ sich nicht speichern. Die Liste ist wie vorher",
     notStarted: "Das Licht ließ sich nicht starten. Die Lichter sind wie vorher",
-    noOutputOn: "Beleuchtung nicht gestartet – unter „Ausgänge“ sind alle Lichter aus",
     others: "Andere Vollbild-Apps",
     othersHint: "Jede App, die nicht in der Liste steht und den Bildschirm füllt: ein Film im Browser, aber auch eine Präsentation. Ihr Licht endet, wenn das Fenster geschlossen wird oder das Vollbild verlässt.",
     othersNone: "Keine Änderung",

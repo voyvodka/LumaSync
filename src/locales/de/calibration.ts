@@ -108,6 +108,8 @@ const calibration: AddedCatalogue<typeof enCalibration> = {
     retrySave: "Erneut versuchen",
     previewOnly: "Nur Vorschau",
     outputActive: "Auf dem Streifen",
+    stripOff: "Der Streifen ist aus",
+    stripAway: "Der Streifen ist nicht verbunden",
     noDisplays: "Kein Bildschirm erkannt.",
     errors: {
       overlayNoDisplay: "Für das Testbild ist kein Bildschirm verfügbar.",

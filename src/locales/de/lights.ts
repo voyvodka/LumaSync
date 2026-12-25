@@ -20,6 +20,7 @@ const lights: AddedCatalogue<typeof enLights> = {
   stage: {
     dormant: "Die Lichter sind aus",
     noLights: "Noch kein Licht verbunden",
+    noneOn: "Kein Licht ist eingeschaltet",
     addLight: "Licht hinzufügen",
     noArea: "Hue ist gekoppelt, hat aber keinen Bereich",
     createArea: "Bereich erstellen",
@@ -250,6 +251,7 @@ const lights: AddedCatalogue<typeof enLights> = {
     needsUpdate: "Braucht ein Update",
     stopped: "Gestoppt",
     streamStopped: "Abgebrochen",
+    notSetUp: "Nicht eingerichtet",
   },
   // Why it is that, on the light's own page.
   why: {
@@ -264,8 +266,8 @@ const lights: AddedCatalogue<typeof enLights> = {
     fault: "LumaSync konnte es nicht ansteuern. Erneut versuchen.",
   },
   dock: {
-    outputs: "Ausgänge",
-    addAria: "Ausgang hinzufügen",
+    title: "Lichter",
+    count: "{{on}} von {{total}} an",
     rows: {
       usbType: "USB",
       sub: "{{what}} · <b>{{word}}</b>",

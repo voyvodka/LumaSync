@@ -40,6 +40,7 @@ const device: AddedCatalogue<typeof enDevice> = {
       ledCount: "LED",
     },
     hint: {
+      switch: "Quand il est éteint, LumaSync le libère et une autre app peut l’utiliser.",
       firmware: "Le protocole que parle le firmware de votre contrôleur. La plupart des contrôleurs du commerce et des sketchs Arduino utilisent Adalight. LumaSync v1 est réservé au firmware écrit pour LumaSync, qui s’annonce à la connexion.",
       chip: "Ne choisissez SK6812 RGBW que pour un ruban avec une LED blanche séparée. Les WS2812B, WS2811 et autres rubans à trois couleurs utilisent WS2812B.",
       speed: "La vitesse en bauds de votre sketch Adalight, {{usual}} pour la plupart. À toute autre vitesse, le ruban reste éteint. Si le sketch en accepte une plus élevée, le retard diminue, surtout sur un long ruban.",
@@ -55,7 +56,6 @@ const device: AddedCatalogue<typeof enDevice> = {
       flash: "Faire clignoter",
       flashing: "Clignote…",
       settings: "Régler",
-      disconnect: "Déconnecter",
       openInMap: "Ouvrir dans le plan",
       addToMap: "Ajouter au plan",
       edit: "Modifier",
@@ -138,7 +138,6 @@ const device: AddedCatalogue<typeof enDevice> = {
     forgetConfirm: "Oublier {{name}} ? Sa disposition et ses réglages seront perdus, et LumaSync ne s’y connectera plus au démarrage.",
     forgetFailed: "Le ruban n’a pas été oublié. Rien n’a été modifié.",
     hardwareFailed: "Le changement n’a pas été enregistré ; le ruban garde son réglage précédent.",
-    disconnectFailed: "Le ruban n’a pas été déconnecté : le mode en cours ne l’a pas libéré.",
   },
   healthCheck: {
     failTitle: "Échec de la vérification",

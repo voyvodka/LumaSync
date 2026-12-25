@@ -108,6 +108,8 @@ const calibration: AddedCatalogue<typeof enCalibration> = {
     retrySave: "Réessayer",
     previewOnly: "Aperçu seul",
     outputActive: "Sur le ruban",
+    stripOff: "Le ruban est éteint",
+    stripAway: "Le ruban n’est pas connecté",
     noDisplays: "Aucun écran détecté.",
     errors: {
       overlayNoDisplay: "Aucun écran n’est disponible pour l’image de test.",

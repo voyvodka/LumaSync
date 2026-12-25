@@ -36,6 +36,7 @@ const settings: AddedCatalogue<typeof enSettings> = {
         "Copie la version de l’app, votre système et ce qui est connecté, pour signaler un problème. Ni adresses, ni identifiants d’appareil, ni clés ; rien n’est envoyé.",
       action: "Copier",
       copied: "Copié",
+      failed: "Copie impossible",
     },
     issue: {
       label: "Signaler un problème",
@@ -64,6 +65,7 @@ const settings: AddedCatalogue<typeof enSettings> = {
     local: "Votre écran est traité sur cet ordinateur et n’est jamais envoyé. LumaSync ne va sur Internet que pour les mises à jour et pour trouver un Hue Bridge. Il n’est ni créé ni approuvé par Signify, le fabricant de Philips Hue.",
     copyVersion: "Copier la version",
     copied: "Copié",
+    copyFailed: "Copie impossible",
     site: "Site web",
     source: "Code source",
     notes: "Notes de version",
@@ -106,6 +108,10 @@ const settings: AddedCatalogue<typeof enSettings> = {
     label: "Notifications",
     hint: "Notifications du système, par exemple quand un choix dans le menu de l’icône a échoué alors que la fenêtre était masquée.",
   },
+  stripOffNotice: {
+    label: "Signaler un ruban éteint",
+    hint: "Un court avis quand un ruban ou un appareil WLED se connecte alors qu’il est éteint.",
+  },
   apps: {
     hint: "La lumière choisie démarre quand l’app passe au premier plan. Quand l’app se ferme, la lumière d’avant revient avec sa luminosité et son aspect. Seules les apps de cette liste sont enregistrées, sur cet ordinateur, et rien n’est envoyé.",
     empty: "Ouvrez le jeu ou le lecteur, puis ajoutez-le ici.",
@@ -124,7 +130,6 @@ const settings: AddedCatalogue<typeof enSettings> = {
     undo: "Annuler",
     saveFailed: "Le changement n’a pas pu être enregistré. La liste est comme avant",
     notStarted: "La lumière n’a pas pu démarrer. Les lumières sont comme avant",
-    noOutputOn: "L’éclairage n’a pas démarré – toutes les lumières des Sorties sont éteintes",
     others: "Autres apps en plein écran",
     othersHint: "Toute app absente de la liste qui occupe tout l’écran : un film dans le navigateur, mais aussi une présentation. Sa lumière s’arrête quand la fenêtre se ferme ou quitte le plein écran.",
     othersNone: "Aucun changement",
