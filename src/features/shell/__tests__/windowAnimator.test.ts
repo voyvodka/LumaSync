@@ -521,6 +521,45 @@ describe("an errand in the full window", () => {
     expect(backend.state()).toMatchObject({ uiMode: "compact" });
   });
 
+  // Full has to be pushed inwards to fit; compact then stood 280 px from the corner it was put in.
+  describe("from a corner of the screen", () => {
+    const lastPlace = () => setPositionMock.mock.calls[setPositionMock.mock.calls.length - 1]?.[0] as { x: number; y: number };
+    const leave = async () => {
+      setupPersistedState(makePersistedState({ uiMode: "compact", lastFullSize: { width: 900, height: 620 } }));
+      innerSizeMock.mockResolvedValue({ width: 320, height: 480 });
+      outerPositionMock.mockResolvedValue({ x: 1590, y: 590 });
+      await resizeToMode("full", { animate: false, remember: false });
+      expect(lastPlace()).toMatchObject({ x: 1020, y: 460 });
+      innerSizeMock.mockResolvedValue({ width: 900, height: 620 });
+      outerPositionMock.mockResolvedValue(lastPlace());
+    };
+
+    it("compact goes back to its corner", async () => {
+      await leave();
+      await resizeToMode("compact", { animate: false, remember: false });
+      expect(lastPlace()).toMatchObject({ x: 1590, y: 590 });
+    });
+
+    it("also after a change of interface size on the way", async () => {
+      await leave();
+      await resizeToMode("full", { animate: false, zoom: 1.25, fromZoom: 1 });
+      innerSizeMock.mockResolvedValue(lastSize());
+      outerPositionMock.mockResolvedValue(lastPlace());
+      await resizeToMode("full", { animate: false, zoom: 1, fromZoom: 1.25 });
+      innerSizeMock.mockResolvedValue(lastSize());
+      outerPositionMock.mockResolvedValue(lastPlace());
+      await resizeToMode("compact", { animate: false, remember: false });
+      expect(lastPlace()).toMatchObject({ x: 1590, y: 590 });
+    });
+
+    it("follows the full window where the user moved that", async () => {
+      await leave();
+      outerPositionMock.mockResolvedValue({ x: 100, y: 100 });
+      await resizeToMode("compact", { animate: false, remember: false });
+      expect(lastPlace()).toMatchObject({ x: 390, y: 170 });
+    });
+  });
+
   it("is what the window button is not: that choice is saved", async () => {
     setupPersistedState(makePersistedState({ uiMode: "compact" }));
     await resizeToMode("full", { animate: false });
