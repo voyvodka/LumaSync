@@ -121,7 +121,6 @@ export default {
     undo: "Undo",
     saveFailed: "The change could not be saved. The list is as it was",
     notStarted: "The light could not start. The lights are as they were",
-    noOutputOn: "Lighting didn't start — every light under Outputs is off",
     others: "Other full-screen apps",
     othersHint: "Any app that is not in the list and fills the screen: a film in the browser, but a presentation too. Its light ends when the window closes or leaves full screen.",
     othersNone: "No change",

@@ -20,7 +20,7 @@ the same snapshot (`useLightingRuntime.ts`: seeded by `get_lighting_runtime`, ke
 | Surface | Sends |
 |---|---|
 | Main window mode buttons, shortcuts | `apply_outputs` `{ mode: { kind, payload if it has one }, origin: "user" }` |
-| Main window Outputs toggles, connecting a strip on Devices | `apply_outputs` `{ targets, origin: "user" }` |
+| A light's switch on every page, a strip the user connected, a finished Hue setup | `apply_outputs` `{ lights: { id: on }, origin: "user" }` (below, "A light is switched by its id") |
 | A strip unplugged | built in Rust (the port watcher → `drop_local_output`), never through a window (below, "`usb` that is only missing") |
 | A strip or WLED device connected | built in Rust (`output_connected`): puts back a missing `usb`, then the launch's wait or the joins below |
 | The saved port refused at launch | built in Rust (`local_reconnect.rs` → `drop_local_output`, `Gone::Refused`) |
@@ -30,11 +30,11 @@ the same snapshot (`useLightingRuntime.ts`: seeded by `get_lighting_runtime`, ke
 | Tray: a brightness step | `retune_lighting` from Rust (`dim_from_tray`), the running payload at that brightness; over a test picture `apply_outputs` `{ mode, origin: "tray" }` with it |
 | Test patterns (LED Setup) | `apply_outputs` `{ targets, origin: "leaseHue" }` around each run |
 | Test pictures (the preview's bar) | built in Rust (`start_preview_scene`): `borrow_hue_for_picture` and `return_hue_from_pictures` around the scene |
-| Devices card Stop retrying / Retry stop | `release_hue_output` |
-| Devices → Hue Start again / Reconnect | `restart_hue_output` (below, "Start again joins the running mode") |
+| Hue page: Stop, Stop retrying, Retry stop | `apply_outputs` `{ lights: { hue: false }, origin: "user" }`; while the lights are off, the Off once more |
+| Hue page: Start again, Reconnect | `retry_light` for `hue` (below, "Start again joins the running mode"), or the switch where Hue is off |
 | Devices → Hue Forget | built in Rust (`forget_hue_bridge`): `release_hue_with`, then a `user` choice of the saved targets without `hue` (`hue.md`, "Forgetting a bridge") |
-| An area deleted while it is lit | built in Rust (`delete_hue_area`, and an undone creation): `release_hue_with` before the delete (`hue.md`, "Areas are changed from here") |
-| A WLED device let go of, or forgotten | built in Rust (`disconnect_wled_device`, `forget_light`): `drop_local_output` when that device was the last local output |
+| An area deleted while it is lit | built in Rust (`delete_hue_area`, and an undone creation): `release_hue_of_its_area` before the delete (`hue.md`, "Areas are changed from here") |
+| A WLED device let go of, or forgotten | built in Rust (`disconnect_wled_device`, `forget_light`): `drop_local_output` when that device was the last local output. A forget that leaves no strip on takes `usb` out of the session too (`follow_saved_strips`) |
 | A drag within the running kind (both windows) | `retune_lighting`, through `retuneCoalescer.ts` |
 | A saved setting the mode reads | nothing — Rust re-applies on the save (below) |
 | The computer locks, sleeps or turns its display off, and back | built in Rust (`away.rs` → `away_with`), never through a window (below, "Away is Off with nobody there") |
@@ -153,19 +153,19 @@ A start that met a dead port used to end the mode with Hue in it, so a replugged
 
 **Start again joins the running mode.** The Hue page's Start again and Reconnect used to open a
 stream beside the mode: on a USB-only mode or under Off the bridge showed Streaming with black
-lamps, and the transaction did not know who held the stream. `restart_hue_output` (`restart_hue_with`,
+lamps, and the transaction did not know who held the stream. `retry_light` for Hue (`restart_hue_with`,
 `TxKind::HueRestart`) puts `hue` in the intent and takes a ticket under one lock, so an Off arriving
 beside it is either seen or overtakes it, then runs the usual phases with one difference: phase 1
 always opens a fresh stream (`HueDriver::restart`), where a start leaves a live or reconnecting one
 as it is. A mode already on Hue is not re-applied, since its worker follows the slot to the new
 stream, and the strip is not touched.
 
-- It is a press, so `hue` is saved among the outputs, as the Outputs toggle does. What is saved is
+- It is a press, so `hue` is saved among the outputs, as its switch does. What is saved is
   the *saved* set plus `hue`, never the session's selection: a strip that is only unplugged is
   missing from that one. A strip selected but not connected raises no "left out" notice; the press
   was about Hue.
 - While Off there is no mode to join: it answers `OUTPUTS_NOTHING_RUNNING`, takes no ticket and
-  touches nothing. The page disables the button and says so; the code covers a mode that ended just
+  touches no light; a Hue the session had lost is in it again for the next mode. The page disables the button and says so; the code covers a mode that ended just
   before the press, or before the restart's turn. That includes a launch resume that lapsed, whose
   way back is choosing a mode on Lights, which starts Hue too.
 - Refused beside a strip, the mode goes on without Hue and carries the reason, as for a choice. The
@@ -183,7 +183,8 @@ never been tried.
 
 - *It takes no ticket and changes no intent.* It says nothing about what should run, so it supersedes no choice
   and is superseded by none. What is pressed meanwhile waits behind it. An Off darkens the strip at once, as behind
-  any other call to the bridge, and a picture that ends gives the strip back.
+  any other call to the bridge, and a picture that ends gives the strip back. Where the press that ended it switched
+  the strip off, the mode cannot come back there and is left to that press's own turn (`mode_did_not_come_back`).
 - *Letting go is no stop.* What the lamps were stays owed and a Solid colour stays held, so the mode is not applied
   again and the strip never blinks. An Off behind the turn finds the lamps owed and switches them off, where a full stop
   would have put them back on by then.
@@ -199,7 +200,7 @@ never been tried.
   leaves of the user's own what it leaves of a light of theirs, so `hue` is out of the session's selection also where
   their lights were off.
 - *An area somebody deleted meanwhile* leaves nothing to come back to. Hue leaves the mode, as when the area is
-  deleted here (`release_hue_with`).
+  deleted here (`release_hue_of_its_area`).
 - *It holds two locks in one order*, the lighting's turn and then `hold_starts_off`. A start holds the turn while it
   waits for the other, so the other way round would lock both for good.
 
@@ -225,11 +226,11 @@ not read, so a press that changed nothing changed nothing on screen either:
   `usbLeftOut` instead, since "lighting didn't start" would be false. Only a strip that was ever
   added is missing (`strip_ever_added`): `usb` is a fresh install's default, and someone with Hue
   alone was told on every start that a strip they never had is not connected. It leaves the session
-  without a word then, and a first Hue setup selects Hue alone (`useHueTargetAutoAdd`).
+  without a word then, and a finished Hue setup switches Hue on beside it (`useFinishedHueOn`).
 
 **The outputs a request asks for are in the snapshot as it arrives** (`selectedTargets`), before its turn waits for
-a bridge. A window's switch sends that list with one light changed: read from before the request, one press
-saved another light as off. The launch does the same, and until it has spoken a light reads "Checking".
+a bridge, so no window shows the session as it was before the last press. The launch does the same, and until it has
+spoken a light reads "Checking".
 
 **Every choice's answer rides the snapshot** (`lastOutcome`: request id, origin, status, outcome).
 The tray has no window to read a reply; a tray Ambilight
@@ -322,7 +323,7 @@ than letting go and leaving them as the last frame or the device's own state had
   What Hue does with it is in `hue.md` ("Off turns the lights off").
 
 Every other way output ends puts the lights back or leaves them: Hue taken out of a running mode,
-the Devices card's stop (`release_hue_output`), a change of the area's lights, every output deselected, a strip unplugged, the
+the Hue page's stop, a change of the area's lights, every light switched off, a strip unplugged, the
 test lease giving back what it opened, a boot restore that is refused, and the quit — none of them
 is pressing Off. One thing never stays: what a test or a picture of the preview showed. It was no mode of
 the user's, so whatever ends it, an output that is switched, a mode on another output or the quit, the
@@ -403,7 +404,7 @@ launch's, so it waits for a bridge or a strip that is late. A page that reloads 
 A strip needs about two seconds to settle at a login, and the device gate answers at once. A choice that comes
 before the page and is refused for a light that is only *late* is therefore kept as it was asked for
 (`keep_for_the_launch`) and no answer is published: the restore carries it on. Late is a strip that the launch
-brings back (`strips_to_bring_back`: saved and switched on) and laid out and not listed yet, a saved port that was refused where Hue stands in for it, a bridge that does
+brings back (`strips_on`: saved and switched on, with `usb` among the outputs) and laid out and not listed yet, a saved port that was refused where Hue stands in for it, a bridge that does
 not answer, an area another app holds. Only the tray's is kept: a window that chooses has a page, reads the
 refusal in its reply, and the list of lights says why from the answer that is published. A refused key, a missing layout, an area without lights or a capture
 that fails will not pass: that choice is refused, the light of last time comes up, and the page is told. It
@@ -479,7 +480,7 @@ drops from the session's selection, never from what is saved.
 
 | Origin | Targets | Mode |
 |---|---|---|
-| `user`, `tray`, `popup` | what the request changes, on arrival (`lastOutputTargets`) | saved once it runs, with the saved targets |
+| `user`, `tray`, `popup` | what the request changes, on arrival (`lastOutputTargets`; with `lights`, the strips' own switches in the same write) | saved once it runs, with the saved targets |
 | `boot` | never | never |
 | an unplug, a leave, a refused port (Rust only) | never — the selection changes for the session | never |
 | `leaseHue` | never | never touched |
@@ -496,6 +497,63 @@ request changes nothing against the session and still says something: while the 
 area, Hue is out of the session and on to the user, so the selection sent as it stands is its switch
 turned off, saved as that.
 
+**A light is switched by its id** (`lights` in the request, `outputs/switch.rs`). `targets` knows two outputs,
+and a user with two strips has three lights. A choice names the lights it switches and no other, so two windows
+that switch two lights at once both get their way. The order is what makes that hold:
+
+1. *Written first.* The strips' switches and the outputs go into one write (`contracts-and-state.md`, "Switching a
+   light"). When it fails nothing else happens and the request is refused with the store's own error. A light nobody
+   has, `lights` beside `targets`, or `lights` from anything but a choice is `OUTPUTS_INVALID_REQUEST`, with
+   nothing written.
+2. *Recorded.* The request takes its ticket, and what it says of `usb` and `hue` is read back from the file under the
+   intent's lock (`follow_lights`), never from the request: whichever of two is recorded last has both.
+3. *Connected.* A strip that came on and is not there is opened, on a task of its own. The turn waits for it only
+   while the mode has nothing else to run on, five seconds at most (`SWITCH_ON_WAIT`), and not past a newer request:
+   an Off does not wait for a board that settles. Beside other lights it joins when it is there.
+4. *Let go of.* A strip that went off is in no plan from the write on. After the turn it is painted black and its port
+   closed; a WLED device is out of the registry at once, since that holds one, and switched off after. A choice that
+   was overtaken leaves this to a task that runs behind the newer one's turn (`let_go_later`). A strip that is on
+   again by then stays.
+
+What it does to the mode, by what is there:
+
+- *A mode runs:* it goes on with the lights that are on, and ends as Off does when none is. That end is saved
+  (`save_lights_out`), as Off is: with only the switches saved, a strip switched off and on again stayed dark under "The
+  lights are off", and the next start lit it by itself. Only the kind is written; a scene keeps its level for when
+  it is turned on again. A launch that finds no light on saves nothing, nor does a mode that is refused for it, nor a
+  Hue that is let go of with its area, which is still switched on. A strip that is forgotten is not: with no other
+  light on, the lights are saved as off once it is out of the list (`follow_saved_strips`).
+- *A Hue that is only missing is no light that is on.* Left out of a start and ready again, its switch stands off in
+  every window, so the strip switched off beside it was the last light: the mode ends as an Off, saved, and Hue stays
+  dark. Counted as a light, the end was not saved, and the next launch lit Hue by itself. The light of an app is told
+  the same, "No light is switched on", or what keeps Hue where it is still at fault (`no_light_for`).
+  Where nothing ran, because the light that is on had failed, a press on another one ends nothing and saves nothing:
+  the next launch tries that light again (`is_every_light_off`).
+- *Off:* it is saved, connected or let go of, and nothing lights.
+- *A launch or a return is on its way, or waits for a light:* the choice's own turn carries it on
+  (`Arrival::carries_on`), on what is on now, and sets the waits anew. With the waits left as they were, a launch that
+  waited for the bridge and lost its strip would have ended dark although Hue is on.
+- *A picture, a test, a user who is away:* as with every choice of outputs.
+- *The light of an app:* the switch is changed for good and the app's light goes on, on the lights that are on. With the
+  last one switched off it ends, by itself as with any last output, and what is saved as off is the user's own light: it
+  comes back with its own look and level once it is turned on again (`rest_under_app_light`).
+
+A Hue whose stop the bridge did not confirm stays listed as shown, and nobody owns its stream any more. The next
+`{ hue: false }` asks the bridge again all the same (`owed` in `transaction.rs`): the window has no other way to stop it.
+
+A mode that is chosen with no light on is `OUTPUTS_NO_LIGHTS`, in a request of either form. It used to answer
+`OUTPUTS_APPLIED` and leave everything dark. An app's light answers the same (`NoOutput::NoneOn`), with the lights as
+they were. Where the session went on without a light that is switched on, a mode that is chosen with no other one asks
+that light (`went_without`): it runs there, or is refused with what keeps it. An app's light, which nobody pressed for,
+does not.
+
+`targets` still works, for the Hue lease and until the outputs leave the request. It saves what it always saved, and what it switches off is
+let go of by the same steps: a strip used to keep its last frame and its port after its output was turned off.
+
+`switch_life_tests.rs` switches one strip, two strips and Hue over everything that can run or be on its way, and holds
+each end against the same lights on from the start: the mode, what is shown and saved, the stream, the frame on each
+strip, whose port is open. Then an Off, which leaves all of them dark.
+
 **`usb` that is only missing.** When the last local output goes — unplugged, let go of, or refused at
 launch — `usb` leaves the session's selection and `LightingIntent::missing` remembers that the user
 did not turn it off. The next output to connect puts it back (`usb_came_back`); an output the user
@@ -504,12 +562,17 @@ a mode or Hue meanwhile loses nothing. A Hue left out of a start is kept there t
 it back but a press: the snapshot says both (`missingTargets`), so no window calls them switched off. A mode that also ran on Hue goes on there. One that ran on the
 strip alone ends as Off does, keeps `usb` selected and stays Off after the replug: lights coming back
 on by themselves after the user saw them stop would be the surprise. An unplug while Off changes
-nothing and says nothing. The snapshot says why `usb` is out (`usbHeldOutReason`): `unplugged` when
-other lights carry on, `unpluggedLightsOff` when the mode ended, `portRefused`, and `deselected` when a
-strip or WLED device came back by itself with `usb` off. A choice clears the first three. `deselected`
-holds until `usb` is chosen or nothing is connected, since a mode picked for Hue says nothing about the
+nothing and says nothing. The selection is given back light by light, and only what is still missing
+(`keep_selected`): the end of a mode can take seconds behind a slow bridge or device, and written back whole it undid a
+switch pressed meanwhile, so that the next mode lit a Hue that was off. A bridge that is forgotten leaves nothing
+behind, and the outputs saved without it are read after its stream has stopped, for the same reason. The snapshot says
+why `usb` is out (`usbHeldOutReason`): `unplugged` when
+other lights carry on, `unpluggedLightsOff` when the mode ended, `portRefused`, and `deselected` when the
+port of a strip is there, at launch or on a replug, with `usb` off. The port stays closed: the listing is enough
+to tell. A WLED device that is off is not asked, so nothing is said of one. A choice clears the first three. `deselected`
+holds until `usb` is chosen or the port is gone, since a mode picked for Hue says nothing about the
 strip. A strip the user connected is never `deselected`: that press asks for USB, and the window sends
-it as a choice (`useUsbTargetAutoAdd`).
+it as a choice (`useConnectedStripOn`).
 
 The main window used to do all of this, from the registry's edges. It then raced its own launch
 restore, needed a baseline of what had been connected before it looked, and did nothing while no
@@ -596,10 +659,11 @@ where there is one. The level belongs to the run, not to the user and not to the
   `StoredTuning.rests_at` remembers the scene that was switched off by its mode and its level, and that
   mode asked for by its kind alone while the lights are off is that scene, from the power button, the mode's
   own button, the tray and after a restart. Another light that runs ends it, and so does another look of the
-  same mode; a press that was refused does not. One that went out because its strip was unplugged is
-  remembered the same way (`rest_what_went_with_its_strip`), also where a re-apply met the dead port before the
-  watcher called it lost, where the strip was gone at a return, and where an app's light was over it. A light the
-  user let go of, on Devices or among the outputs, is not.
+  same mode; a press that was refused does not. The last light switched off is an Off here as well. A scene that went
+  out because its strip was unplugged is remembered the same way (`rest_what_went_with_its_strip`), also where a
+  re-apply met the dead port before the watcher called it lost, and where the strip was gone at a return. Under an
+  app's light it is the user's own that is remembered, for both (`rest_under_app_light`). A light the user let go of
+  without its switch, a strip forgotten say or an area deleted, is not.
 - A target change, a pause while away, a settings refresh, a strip that joins, and a test pattern's or a
   preview scene's restore all rebuild the payload from the store, so they come back at the level. A
   preview scene itself borrows Ambilight as a choice of it would run, so at the user's brightness.
@@ -620,6 +684,11 @@ written beside and counts only while that is still what is saved. The first scen
 reads the user's brightness from the file first (`recall_brightness`), or the scene's would be all there
 is to save. The snapshot says both: `brightness` is the user's, and `mode.level` with the running
 payload is what plays.
+
+**The snapshot counts the lights** (`lightsOn`, `lightsLit`): the list of lights in two numbers, for a
+window without the list. They are counted from the same rows (`count_lights`), as a turn ends and when the list
+changes by itself, a strip that connected say, under one lock from the count to the publish: an older count would
+otherwise be able to land last. In the middle of a turn they are those of the last count.
 
 **What runs is one snapshot, never the runtime lock.** `LightingRuntimeSnapshot` carries the
 running mode, the shared brightness, the driven targets, the session's selection, the phase, the held-out reason, the
@@ -712,10 +781,10 @@ the strip resume leaves Hue to it. A wait that runs out says nothing, unless a t
 **A strip that connects later** joins a mode that is running without it. (A second strip beside one
 the mode already writes is `StripJoin`, in `device-output.md`, "Which strips are driven".) Past the wait, a mode
 running on Hue with `usb` still selected drove nothing on the strip that bound minutes later, while
-the Lights toggle showed it on. Now any bind outside the wait (`join_local_sink`) checks the same
+its switch showed it on. Now any bind outside the wait (`join_local_sink`) checks the same
 thing `sink_join_due` names — a mode runs, it is the one the intent asks for, the selection names
 `usb`, and `usb` is not driven — and runs one `SinkJoin` transaction that re-plans onto the
-selection. That is a worker restart, as the Outputs toggle's is: the targets change, so the old
+selection. That is a worker restart, as a light's switch is: the targets change, so the old
 worker stops and capture reopens while the Hue keep-alive carries the bridge. A Hue that is
 reconnecting stays in: the join skips the Hue start, which would answer "already active", and waives
 the Hue gate as the settings refresh does, since the gate would refuse the stream and the join would
@@ -731,10 +800,9 @@ on the strip itself. A test pattern or preview scene that ends restores the mode
 it, so its stop asks for the join too. Like the boot resume, the join saves nothing.
 
 The main window no longer awaits the restore: it can wait seconds on a Hue start, and the tray
-labels, onboarding and prompts waited with it. Only the Hue auto-add (below) and a strip or WLED
-device connected on Devices still wait (`lightingRestored`), because they write a
-selection from the one they read and the restore is what sets it. Such a connect is held until
-then rather than dropped, since nothing else would add it later.
+labels, onboarding and prompts waited with it. Only `useFinishedHueOn` still waits (`lightingRestored`), or a Hue that
+was set up before the launch would read as one finished now. A strip connected on Devices is switched on by its id,
+which writes that light alone, so it waits for nothing.
 
 **The Hue lease** brings the stream up for something that borrows the lights, and hands it back. A test
 asks through `origin: "leaseHue"` with targets naming Hue, and any other targets hand it back; a
@@ -829,7 +897,7 @@ told it is another one.
   the quit. "Lights off" for an app puts out what LumaSync lights, as a lock does.
 - *A choice by hand ends it before that choice is written* (`choose_over_app_light`, in `record_arrival`), so
   a mode pressed alone has the user's own look and brightness, and an Off remembers the user's scene. Modes and
-  scenes are choices; a dim and an output are not. A scene of the kind that runs is a retune in a window and
+  scenes are choices; a dim and a light's switch are not. A scene of the kind that runs is a retune in a window and
   would dress up the app's light, so over one it is played over the user's own instead
   (`choose_scene_over_app`), as a retune where that is of its kind, which leaves a wait for Hue alone. A choice
   that is refused has ended the app's light all the same, and what was there before comes back in its turn
@@ -995,6 +1063,10 @@ lights that is started any other way is not waited for.
 still waits included, with everything that can happen while it runs, and every way it ends. What only the app's
 light goes through, a dim say, is left out of the run without it. Where the two may differ is written there,
 each with its reason.
+
+`switch_life_tests.rs` does it with lights that are switched ("A light is switched by its id"), over ports that act as
+a system's do: a port the lighting holds cannot be opened a second time, an open restarts the board, and a strip keeps
+its last frame when its port is closed.
 
 The screen is scripted below the production capture path, not in place of it: `ScriptedCapture`
 (`ambilight_capture/scripted.rs`) is the platform the rig opens. It records the target and the interval

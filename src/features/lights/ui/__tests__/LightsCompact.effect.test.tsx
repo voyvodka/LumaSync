@@ -28,7 +28,6 @@ describe("LightsCompact — Effect", () => {
         navigation: { uiMode: "compact", activeSection: SECTION_IDS.LIGHTS },
         lighting: {
           lightingMode: { kind: "effect", effect: { id: "candle", speed: 0.4, brightness: 0.7 } },
-          outputTargets: ["hue"],
           localSink: null,
           bootstrapDone: true,
         },

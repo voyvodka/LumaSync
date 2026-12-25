@@ -1,13 +1,16 @@
 import { hueUnavailableReason } from "@/features/hue/model/hueAvailability";
 import type { HueProbeVerdict } from "@/features/hue/state/useHueBridgeReachability";
+import { isStripOnItsWay, noneIsOn, type Light } from "@/features/lights/model/lights";
 
 /** Whether a lighting mode has somewhere to send frames. `checking` is a paired
- * bridge whose first probe has not answered yet: it must neither enable the
- * modes nor be called "no output", since the "no output" copy asks the user to
- * pair a bridge that is already paired. */
-export type OutputAvailability = "ready" | "checking" | "none";
+ * bridge whose first probe has not answered yet, or a strip whose port is still
+ * opening: it must neither enable the modes nor be called "no output", since the
+ * "no output" copy asks the user for a light that is already there. `off` is the user's own word: there are
+ * lights, and each is switched off. */
+export type OutputAvailability = "ready" | "checking" | "none" | "off";
 
 export interface OutputAvailabilityInput {
+  lights: readonly Pick<Light, "kind" | "on" | "tone" | "unfinished">[];
   localOutputConnected: boolean;
   hueConfigured: boolean;
   hueReachable: boolean;
@@ -18,15 +21,19 @@ export interface OutputAvailabilityInput {
 }
 
 export function outputAvailability({
+  lights,
   localOutputConnected,
   hueConfigured,
   hueReachable,
   hueProbeVerdict,
   bootstrapDone,
 }: OutputAvailabilityInput): OutputAvailability {
+  if (noneIsOn(lights)) return "off";
   if (localOutputConnected) return "ready";
   if (!bootstrapDone) return "checking";
-  const reason = hueUnavailableReason(hueConfigured, hueReachable, hueProbeVerdict);
+  // A bridge that answers lights nothing while its light is off.
+  const hueIsOff = lights.some(({ kind, on }) => kind === "hue" && !on);
+  const reason = hueUnavailableReason(hueConfigured && !hueIsOff, hueReachable, hueProbeVerdict);
   if (reason === null) return "ready";
-  return reason === "checking" ? "checking" : "none";
+  return reason === "checking" || isStripOnItsWay(lights) ? "checking" : "none";
 }

@@ -13,8 +13,9 @@ import { useLightRows } from "./lightsStore";
 export interface ShellLightsInput {
   /** The strip or WLED device that is connected and driven. */
   localSink: LocalSink | null;
-  selectedTargets: readonly HueRuntimeTarget[];
   missingTargets: readonly HueRuntimeTarget[];
+  /** A bridge is paired and an entertainment area chosen. */
+  hueConfigured: boolean;
 }
 
 const everyRow = (rows: readonly LightRow[] | null) => rows;
@@ -22,7 +23,7 @@ const everyRow = (rows: readonly LightRow[] | null) => rows;
 /** A strip that is connected and not saved has no row: Rust lists what is saved. `layout` is that of a strip
  *  with no device, which its save moves onto it and which it is lit with until then; a new one has none, since
  *  its first one saves it. */
-function unsavedStrip(sink: LocalSink, chosen: boolean, layout: LightRow["layout"]): LightFacts {
+function unsavedStrip(sink: LocalSink, layout: LightRow["layout"]): LightFacts {
   const usb = sink.transport === "serial";
   return {
     id: UNSAVED_STRIP_ID,
@@ -30,7 +31,7 @@ function unsavedStrip(sink: LocalSink, chosen: boolean, layout: LightRow["layout
     name: null,
     deviceName: usb ? (sink.product ?? null) : null,
     address: sink.id,
-    on: chosen,
+    on: true,
     ...(layout === null
       ? { state: LIGHT_STATE.BLOCKED, reason: LIGHT_REASON.SET_ZONE_COUNT }
       : { state: LIGHT_STATE.READY, reason: null }),
@@ -40,16 +41,16 @@ function unsavedStrip(sink: LocalSink, chosen: boolean, layout: LightRow["layout
 
 /** The user's lights as the shell publishes them: Rust's rows, without a strip that has no device, which
  *  Devices alone lists, and the strip that has no row yet. */
-export function useShellLights({ localSink, selectedTargets, missingTargets }: ShellLightsInput): readonly Light[] {
+export function useShellLights({ localSink, missingTargets, hueConfigured }: ShellLightsInput): readonly Light[] {
   const rows = useLightRows(everyRow);
   const missingArea = useMissingHueArea();
   const known = (rows ?? []).filter(hasDevice);
   // While one is being saved, the strip it takes the place of still stands in the list: that one is told of.
   const unsaved =
     rows !== null && localSink !== null && !known.some(({ brand }) => brand !== LIGHT_BRAND.HUE)
-      ? [unsavedStrip(localSink, selectedTargets.includes("usb"), primaryStripRow(rows)?.layout ?? null)]
+      ? [unsavedStrip(localSink, primaryStripRow(rows)?.layout ?? null)]
       : [];
-  const next = lightsOf([...unsaved, ...known], missingTargets, missingArea);
+  const next = lightsOf([...unsaved, ...known], missingTargets, missingArea, hueConfigured);
   // The same list while nothing in it changed, so a memo on it holds.
   const held = useRef(next);
   if (!sameLights(held.current, next)) held.current = next;

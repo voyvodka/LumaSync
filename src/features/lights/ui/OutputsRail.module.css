@@ -1,5 +1,5 @@
 @layer components {
-  /* The outputs, on the right: rows set apart by a hairline, a switch each; nothing boxed. */
+  /* The lights, on the right: rows set apart by a hairline, a switch each; nothing boxed. */
   .rail {
     display: flex;
     flex-direction: column;
@@ -11,6 +11,7 @@
   }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .title { margin: 0; font-size: 13px; font-weight: 500; color: var(--lm-ink); }
+  .count { margin-left: 4px; font-weight: 400; color: var(--lm-ink-faint); }
   .list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
   .row {
     display: flex;

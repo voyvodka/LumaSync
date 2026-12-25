@@ -6,7 +6,7 @@ import { useOptionalLightingState } from "@/features/mode/state/lightingControl"
 import type { LocalSink } from "@/features/device/localSink";
 import { choiceFailureReason } from "@/features/shell/notices/choiceFailureMessage";
 import { useScenes } from "@/features/scenes/state/scenesStore";
-import { APP_LIGHT_NO_OUTPUT_ON, type AppLight, type RefusedAppLight } from "@/shared/contracts/appLight";
+import type { AppLight, RefusedAppLight } from "@/shared/contracts/appLight";
 import { IconButton } from "@/shared/ui/IconButton/IconButton";
 import { IconClose } from "@/shared/ui/icons";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
@@ -33,7 +33,6 @@ interface AppRowProps {
 
 /** In the words of a choice by hand, and in the row's own where a choice has none. */
 function refusalReason(why: RefusedAppLight["why"], t: TFunction, transport: LocalSink["transport"] | null): string {
-  if (why.status.details === APP_LIGHT_NO_OUTPUT_ON) return t("settings:apps.noOutputOn");
   return choiceFailureReason(why, t, transport) ?? t("settings:apps.notStarted");
 }
 

@@ -51,6 +51,7 @@ fn request(
     ApplyOutputsRequest {
         mode,
         targets: targets.map(|names| names.iter().map(|n| n.to_string()).collect()),
+        lights: None,
         origin,
         scene: None,
     }
@@ -1794,7 +1795,11 @@ fn fast_adalight(port: &str, baud: u32) -> serde_json::Value {
 #[test]
 fn a_strip_with_a_speed_plugged_in_beside_a_mode_on_hue_alone_restarts_nothing() {
     let (rig, opened) = running_on_pushed_capture_to(&["hue"]);
-    rig.seed(json!({ "ledStrips": fast_adalight("COM9", 500_000) }));
+    // Switched on, and out of this session.
+    rig.seed(json!({
+        "ledStrips": fast_adalight("COM9", 500_000),
+        "lastOutputTargets": ["usb", "hue"],
+    }));
     // The strip's profile and layout reach the mode whether or not it is there.
     block_on(refresh_running_with(&rig.handle())).expect("refreshes");
     let before = opened.lock().unwrap().len();

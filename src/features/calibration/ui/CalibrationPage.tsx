@@ -158,7 +158,7 @@ export function CalibrationPage({
         missing={missing}
         switching={isSwitching}
         onSelectDisplay={(d) => void session.handleSelectDisplay(d)}
-        testTarget={testPattern.isEnabled ? (testPattern.mode === "preview-only" ? "preview" : "strip") : null}
+        testTarget={testPattern.isEnabled ? testPattern.mode : null}
       />
 
       <Reveal open={notices.length > 0 || testStale} className={styles.notices}>

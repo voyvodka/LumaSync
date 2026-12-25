@@ -16,15 +16,16 @@ import {
   hueState,
   hueStream,
   installInvokeDispatch,
+  invokeMock,
   loadShellStateMock,
   nextApplyRuns,
   publish,
-  releaseHueOutputMock,
   resetAppHarness,
   retuneLightingMock,
   saveShellStateMock,
   syncLocalOutputs,
   telemetryPolls,
+  TEST_PORT,
 } from "./support/appHarness";
 
 // Every App.*.test.tsx registers the same mocks; see ./support/appHarness.tsx.
@@ -48,8 +49,10 @@ vi.mock("../features/hue/hueHealthApi", async () => (await import("../features/h
 
 import App from "../App";
 import { connectionEvents, wledConnectionEvents } from "../features/device/connectionEvents";
+import { hueCredentialEvents } from "../features/hue/hueCredentialEvents";
 import { __resetHueHealthStoreForTests } from "../features/hue/state/hueHealthStore";
 import { fakeHueHealthApi, resetHealth, setHealth } from "../features/hue/__tests__/fakeHueHealth";
+import { LIGHTS_COMMANDS } from "@/shared/contracts/lights";
 import { NO_RUNTIME_HEALTH_ISSUES } from "@/shared/contracts/telemetry";
 import { __resetRuntimeHealthForTests } from "../features/telemetry/runtimeHealthSource";
 
@@ -116,31 +119,33 @@ describe("App lighting", () => {
       );
     });
 
-    it("sends an output toggle as one saved choice", async () => {
+    it("switches a light by its id, and writes nothing itself", async () => {
       render(<App />);
       await bootDone();
 
       await act(async () => {
-        screen.getByText("set-both-targets").click();
+        screen.getByText("switch-hue-on").click();
       });
 
-      await waitFor(() =>
-        expect(choices()).toContainEqual({ targets: ["usb", "hue"], origin: "user" }),
-      );
+      await waitFor(() => expect(choices()).toContainEqual({ lights: { hue: true }, origin: "user" }));
       expect(saveShellStateMock).not.toHaveBeenCalledWith(
         expect.objectContaining({ lastOutputTargets: expect.anything() }),
       );
     });
 
-    it("sends the Devices card's Hue stop as a release", async () => {
+    // With nothing running it is a stop the bridge did not confirm: asked for again, and Hue stays the user's.
+    it("switches Hue off for the Hue page's stop, and repeats the Off while the lights are off", async () => {
+      nextApplyRuns({ mode: { kind: "ambilight" }, active: true, activeTargets: ["usb", "hue"], selectedTargets: ["usb", "hue"] });
       render(<App />);
-      await bootDone();
+      await waitFor(() => expect(screen.getByTestId("active-mode")).toHaveTextContent("ambilight"));
+      const stop = () => act(async () => screen.getByText("device-stop-hue").click());
 
-      await act(async () => {
-        screen.getByText("device-stop-hue").click();
-      });
+      await stop();
+      await waitFor(() => expect(choices()).toContainEqual({ lights: { hue: false }, origin: "user" }));
 
-      await waitFor(() => expect(releaseHueOutputMock).toHaveBeenCalledWith("device_surface"));
+      publish({ mode: { kind: "off" }, active: false, activeTargets: ["hue"] });
+      await stop();
+      await waitFor(() => expect(applyOutputsMock).toHaveBeenLastCalledWith({ mode: { kind: "off" }, origin: "user" }));
     });
 
     it("hands no settings re-dispatch to the layout: Rust re-applies a saved setting itself", async () => {
@@ -159,12 +164,7 @@ describe("App lighting", () => {
         expect(env.lastLayoutProps[handler], handler).toBeUndefined();
       }
       // Nor through the lighting store the sections read instead of props.
-      expect(actions.sort()).toEqual([
-        "changeMode",
-        "changeOutputTargets",
-        "restartHueOutput",
-        "stopHueOutput",
-      ]);
+      expect(actions.sort()).toEqual(["changeMode", "stopHue", "switchLight"]);
     });
   });
 
@@ -267,35 +267,57 @@ describe("App lighting", () => {
         expect(screen.getByTestId("shell-notice-slot").getAttribute("data-queue")).toContain("hue-left-out"),
       );
     });
+
+    // Rust takes the new key before it looks at the light again, so the row can still ask for a pairing.
+    it.each(["repair", "ready"] as const)("brings a Hue into the running mode that is paired again while its row says %s", async (way) => {
+      loadShellStateMock.mockResolvedValue({ lastSection: "general", ...PAIRED, lastOutputTargets: ["usb", "hue"] });
+      env.hueWay = way;
+      nextApplyRuns({
+        mode: { kind: "solid", targets: ["usb"] },
+        active: true,
+        activeTargets: ["usb"],
+        selectedTargets: ["usb"],
+        missingTargets: ["hue"],
+        hueHeldOutReason: "auth",
+      });
+      render(<App />);
+      await bootDone();
+      await waitFor(() => expect(screen.getByTestId("active-mode")).toHaveTextContent("solid"));
+
+      act(() => hueCredentialEvents.emit({ reason: "paired" }));
+
+      const tried = () => invokeMock.mock.calls.filter(([command]) => command === LIGHTS_COMMANDS.RETRY_LIGHT).map(([, args]) => args);
+      await waitFor(() => expect(tried()).toEqual([{ id: "hue" }]));
+      expect(choices(), "its switch is on already").toEqual([{ origin: "boot" }]);
+    });
   });
 
   describe("the strip coming and going", () => {
     it.each([
-      ["a strip", () => connectionEvents.emit({ portName: "COM3" })],
-      ["a WLED device", () => wledConnectionEvents.emit({ ip: "192.168.1.42" })],
-    ])("adds %s the user connected as a saved choice", async (_device, connect) => {
+      ["strip", null, () => connectionEvents.emit({ portName: TEST_PORT })],
+      ["WLED device", "192.168.1.42", () => wledConnectionEvents.emit({ ip: "192.168.1.42" })],
+    ])("switches the %s on that the user connected", async (_device, wled, connect) => {
+      env.activeWledIp = wled;
       loadShellStateMock.mockResolvedValue({ lastSection: "general", ...PAIRED, lastOutputTargets: ["hue"] });
       nextApplyRuns({ selectedTargets: ["hue"] });
 
       render(<App />);
-      await waitFor(() => expect(screen.getByTestId("output-targets")).toHaveTextContent("hue"));
+      await waitFor(() => expect(screen.getByTestId("lights-on")).toHaveTextContent(/^hue$/));
       await act(async () => connect());
 
-      await waitFor(() =>
-        expect(choices()).toContainEqual({ targets: ["usb", "hue"], origin: "user" }),
-      );
+      await waitFor(() => expect(choices()).toContainEqual({ lights: { "strip-1": true }, origin: "user" }));
     });
 
-    it("says a strip that came back is off, turns USB on from there, and stops saying so when told", async () => {
+    it("says a strip that came back is off, turns that one on from there, and stops saying so when told", async () => {
       loadShellStateMock.mockResolvedValue({ lastSection: "general", ...PAIRED, lastOutputTargets: ["hue"] });
       nextApplyRuns({ selectedTargets: ["hue"] });
       render(<App />);
-      await waitFor(() => expect(screen.getByTestId("output-targets")).toHaveTextContent("hue"));
+      await waitFor(() => expect(screen.getByTestId("lights-on")).toHaveTextContent(/^hue$/));
       const queue = () => screen.queryByTestId("shell-notice-slot")?.getAttribute("data-queue") ?? "";
 
       publish({ usbHeldOutReason: "deselected" });
       await userEvent.click(await screen.findByTestId("strip-off-turn-on"));
-      await waitFor(() => expect(choices()).toContainEqual({ targets: ["usb", "hue"], origin: "user" }));
+      await waitFor(() => expect(choices()).toContainEqual({ lights: { "strip-1": true }, origin: "user" }));
 
       publish({ usbHeldOutReason: null });
       await waitFor(() => expect(queue()).not.toContain("strip-off"));
@@ -323,7 +345,7 @@ describe("App lighting", () => {
       loadShellStateMock.mockResolvedValue({ lastSection: "general", uiMode: "full", ...PAIRED, lastOutputTargets: ["usb", "hue"] });
       nextApplyRuns({ selectedTargets: ["usb", "hue"] });
       render(<App />);
-      await waitFor(() => expect(screen.getByTestId("output-targets")).toHaveTextContent("usb,hue"));
+      await waitFor(() => expect(screen.getByTestId("lights-on")).toHaveTextContent("strip-1,hue"));
       const asked = choices().length;
 
       env.isConnected = false;
@@ -331,7 +353,7 @@ describe("App lighting", () => {
         await syncLocalOutputs();
         publish({ selectedTargets: ["hue"], usbHeldOutReason: "unplugged" });
       });
-      // Outputs says it on Lights; on a page without the lights the line does.
+      // The list says it on Lights; on a page without the lights the line does.
       expect(screen.queryByTestId("shell-notice-slot")).toBeNull();
       act(() => screen.getByTestId("section-tab-system").click());
       await waitFor(() =>

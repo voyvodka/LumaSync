@@ -213,6 +213,7 @@ fn ask(
             ..LightingModeConfig::default()
         }),
         targets: targets.map(|names| names.iter().map(|name| name.to_string()).collect()),
+        lights: None,
         origin,
         scene: None,
     };
@@ -306,17 +307,18 @@ fn the_lights_wait_for_the_only_strip_that_is_on() {
     assert_eq!(ports.opened(), [FIRST]);
 }
 
-/// With none on there is no strip the user chose over another.
+/// It used to bring back every one of them.
 #[test]
-fn launch_brings_every_strip_back_when_all_are_off() {
+fn launch_brings_no_strip_back_when_all_are_off() {
     let ports = Ports::with(&[FIRST, SECOND]);
     let rig = launching(
         &ports,
         json!({ "ledStrips": [off(strip("strip-1", FIRST)), off(strip("strip-2", SECOND)), off(wled_strip())] }),
     );
-    assert_eq!(saved_wled(&rig.handle()).unwrap().ip, WLED);
+    assert!(saved_wled(&rig.handle()).is_none());
     tick(&rig, &mut SerialWatch::default());
-    wait_until("both strips are back", || connected(&rig).len() == 2);
+    rig.wait_for_rest();
+    assert!(ports.opened().is_empty() && connected(&rig).is_empty());
 }
 
 #[test]
@@ -577,16 +579,16 @@ fn a_transient_failure_at_launch_is_not_retried_and_drops_nothing() {
     assert_eq!(shown(&rig).usb_held_out_reason, None);
 }
 
-/// It used to switch USB back on and save that.
+/// It used to switch USB back on and save that, and then to open the port for a strip that stays dark.
 #[test]
-fn a_launch_with_usb_off_connects_the_strip_and_leaves_it_dark() {
+fn a_launch_with_usb_off_leaves_the_strip_alone_and_tells_of_it() {
     let ports = Ports::with(&[FIRST]);
     let rig = launching(&ports, json!({ "lastOutputTargets": ["hue"] }));
     boot(&rig);
 
     tick(&rig, &mut SerialWatch::default());
-    wait_until("the strip is back", || connected(&rig) == [FIRST]);
     rig.wait_for_rest();
+    assert!(ports.opened().is_empty(), "another app may have the port");
 
     assert_eq!(shown(&rig).active_targets, vec![Hue]);
     assert_eq!(shown(&rig).selected_targets, vec![Hue]);
@@ -603,7 +605,6 @@ fn a_strip_that_came_first_is_told_of_by_the_launch_restore() {
     let ports = Ports::with(&[FIRST]);
     let rig = launching(&ports, json!({ "lastOutputTargets": ["hue"] }));
     tick(&rig, &mut SerialWatch::default());
-    wait_until("the strip is back", || connected(&rig) == [FIRST]);
     rig.wait_for_rest();
     assert_eq!(
         shown(&rig).usb_held_out_reason,
@@ -664,12 +665,14 @@ fn a_strip_the_user_connected_or_let_go_of_is_not_told_of() {
     assert!(user.connected);
     assert_eq!(shown(&rig).usb_held_out_reason, None);
     block_on(disconnect_serial_with(&rig.handle(), FIRST));
+    assert_eq!(shown(&rig).usb_held_out_reason, None);
 
     tick(&rig, &mut SerialWatch::default());
     wait_until("the launch tells of the strip", || {
         shown(&rig).usb_held_out_reason == Some(UsbHeldOutReason::Deselected)
     });
-    block_on(disconnect_serial_with(&rig.handle(), FIRST));
+    ask(&rig, None, Some(&["usb", "hue"]), LightingOrigin::User);
+    ask(&rig, None, Some(&["hue"]), LightingOrigin::User);
     assert_eq!(shown(&rig).usb_held_out_reason, None);
 }
 
@@ -1000,6 +1003,7 @@ fn lit_solid(ports: &Arc<Ports>, targets: &[&str]) -> (Rig, SerialWatch) {
     let request = ApplyOutputsRequest {
         mode: Some(solid()),
         targets: Some(targets.iter().map(|name| name.to_string()).collect()),
+        lights: None,
         origin: LightingOrigin::User,
         scene: None,
     };
@@ -1197,8 +1201,8 @@ fn a_mode_started_during_a_health_check_takes_the_strip_when_the_check_ends() {
 fn a_health_check_changes_nothing_for_a_strip_the_mode_was_not_asked_to_light() {
     let ports = Ports::with(&[FIRST]);
     let rig = launching(&ports, json!({ "lastOutputTargets": ["hue"] }));
-    tick(&rig, &mut SerialWatch::default());
-    wait_until("the strip is back", || connected(&rig) == [FIRST]);
+    let user = block_on(connect_serial_port(rig.handle(), FIRST.to_string(), None)).unwrap();
+    assert!(user.connected);
     // The connect ends in two turns that ask whether the strip joins; each publishes once.
     wait_until("the connect's own turns are over", || {
         shown(&rig).revision == 2
@@ -1478,21 +1482,18 @@ fn a_wled_device_switched_off_while_it_is_asked_is_not_bound() {
     assert_eq!(after["wledRestore"], Value::Null);
 }
 
+/// Nothing asks it, so nobody can say that it is there.
 #[test]
-fn a_wled_device_that_comes_back_with_usb_off_is_told_of() {
+fn a_wled_device_is_not_asked_for_with_usb_off() {
     let rig = launching(
         &Ports::with(&[]),
         json!({ "ledStrips": [wled_strip()], "lastOutputTargets": ["hue"] }),
     );
     boot(&rig);
 
-    wled_launch(&rig, &Device::answering_at(1));
-
+    assert!(saved_wled(&rig.handle()).is_none());
     assert_eq!(shown(&rig).selected_targets, vec![Hue]);
-    assert_eq!(
-        shown(&rig).usb_held_out_reason,
-        Some(UsbHeldOutReason::Deselected)
-    );
+    assert_eq!(shown(&rig).usb_held_out_reason, None);
 }
 
 #[test]

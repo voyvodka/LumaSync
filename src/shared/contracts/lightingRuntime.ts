@@ -8,18 +8,15 @@
  */
 
 import type { ColorCorrectionConfig, WledLiveFrameAdvisory } from "./device";
-import type { HueRuntimeTarget, HueRuntimeTriggerSource } from "./hue";
+import type { HueRuntimeTarget } from "./hue";
 import type { HueLeftOutReason, LightingModeStatusCode } from "./lighting";
+import type { LightId } from "./lights";
 import type { AmbilightPayload, EffectPayload, LightingModeConfig, LightingModeKind, SolidColorPayload } from "./mode";
 import type { CommandStatusOf } from "./status";
 
 export const LIGHTING_RUNTIME_COMMANDS = {
   APPLY_OUTPUTS: "apply_outputs",
   RETUNE_LIGHTING: "retune_lighting",
-  RELEASE_HUE_OUTPUT: "release_hue_output",
-  /** A fresh Hue stream, with Hue in the running mode and among the saved outputs. While Off it
-   *  answers `OUTPUTS_NOTHING_RUNNING` and touches nothing. */
-  RESTART_HUE_OUTPUT: "restart_hue_output",
   GET_LIGHTING_RUNTIME: "get_lighting_runtime",
 } as const;
 
@@ -72,7 +69,10 @@ export const LIGHTING_OUTPUTS_STATUS = {
   OUTPUTS_CALIBRATION_REQUIRED: "OUTPUTS_CALIBRATION_REQUIRED",
   /** The app is quitting; nothing new is started. */
   OUTPUTS_SHUTTING_DOWN: "OUTPUTS_SHUTTING_DOWN",
-  /** `targets` named an output that does not exist; nothing was recorded, saved or touched. */
+  /** A mode was chosen and no light is switched on, so there is nothing to run it on. */
+  OUTPUTS_NO_LIGHTS: "OUTPUTS_NO_LIGHTS",
+  /** `targets` named an output that does not exist or `lights` a light, or both came in one request;
+   *  nothing was recorded, saved or touched. */
   OUTPUTS_INVALID_REQUEST: "OUTPUTS_INVALID_REQUEST",
 } as const;
 
@@ -121,8 +121,8 @@ export const USB_HELD_OUT_REASON = {
   /** At launch the saved port was there and refused, and no other strip or WLED device connected.
    *  `selectedTargets` says whether Hue stands in for it. */
   PORT_REFUSED: "portRefused",
-  /** A strip or WLED device came back by itself, at launch or on a replug, and `usb` is not among the
-   *  outputs. It holds until `usb` is chosen or nothing is connected. */
+  /** The port of a strip that is switched off is there, at launch or on a replug, and `usb` is not among
+   *  the outputs. LumaSync does not open it. It holds until `usb` is chosen or the port is gone. */
   DESELECTED: "deselected",
 } as const;
 
@@ -152,6 +152,12 @@ export interface ApplyOutputsRequest {
    *  against that, so an output missing from the session is not taken for one turned off. The one
    *  exception: `selectedTargets` sent as it is while Hue's area is waited for turns Hue off. */
   targets?: HueRuntimeTarget[] | null;
+  /** The lights this choice switches, by `LightRow.id`; the ones it does not name keep their switch. Saved
+   *  before anything else happens, all of it or nothing, and never together with `targets`. A light that
+   *  goes off is dark and its port free; one that comes on is connected. Cables and a WLED device do not
+   *  run together yet, so the one that comes on switches the other kind off. Only a choice may send it:
+   *  `user`, `tray`, `popup`. */
+  lights?: Record<LightId, boolean> | null;
   origin: LightingOrigin;
   /** `mode` is a scene. Absent, a payload of the mode's own kind chooses the user's brightness. */
   scene?: ScenePlay | null;
@@ -177,6 +183,10 @@ export interface LightingRuntimeSnapshot {
   /** The outputs the user has on that this session went on without: a strip unplugged, a Hue left out of a
    *  start. `usb` comes back with the next strip to connect; Hue waits to be turned on. */
   missingTargets: HueRuntimeTarget[];
+  /** How many lights are switched on, and how many of those are lit: the list of lights
+   *  (`get_lights`) in two numbers, for a window without the list. */
+  lightsOn: number;
+  lightsLit: number;
   phase: LightingRuntimePhase;
   /** The transaction in flight, or the last one to finish. */
   requestId: number | null;
@@ -259,6 +269,3 @@ export interface LightingTuning {
 export interface RetuneLightingResult {
   status: CommandStatusOf<LightingRetuneStatusCode>;
 }
-
-/** `release_hue_output`'s argument; the stop is attributed to it. */
-export type ReleaseHueTrigger = HueRuntimeTriggerSource;

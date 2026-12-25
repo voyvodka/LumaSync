@@ -112,14 +112,21 @@ fn a_named_strip_never_borrows_another_strips_setup() {
     assert!(ports.shown(TEST_PORT).is_empty());
 }
 
+/// A test that names it alone runs on the screen, as with nothing connected.
 #[test]
-fn a_strip_that_is_switched_off_is_lit_beside_another_it_is_named_with() {
+fn a_strip_that_is_switched_off_is_not_lit_by_a_test_that_names_it() {
     let (rig, ports) = two_strips();
     let mut off = strip("shelf", SECOND);
     off["enabled"] = json!(false);
     rig.seed(json!({ "ledStrips": [strip("desk", TEST_PORT), off] }));
     test(&rig, json!({ "lights": ["desk", "shelf"] }));
-    assert!(green(&ports, TEST_PORT) && green(&ports, SECOND));
+    assert!(green(&ports, TEST_PORT));
+    stop(&rig);
+    assert_eq!(
+        test(&rig, json!({ "lights": ["shelf"] })),
+        "LED_TEST_PATTERN_PREVIEW_ONLY"
+    );
+    assert!(!ports.lit(TEST_PORT) && ports.taken(SECOND).is_empty());
 }
 
 #[test]

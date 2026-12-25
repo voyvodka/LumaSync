@@ -56,6 +56,10 @@ describe("choiceFailureMessage", () => {
     );
   });
 
+  it("says that no light is on, where a mode had none to run on", () => {
+    expect(choiceFailureMessage(outputsResult("OUTPUTS_NO_LIGHTS"), t, null)).toBe("shell:notices.messages.noLightOn");
+  });
+
   it("has nothing to say about a choice that ran, was overtaken or met a quit", () => {
     expect(choiceFailureMessage(outputsResult("OUTPUTS_APPLIED"), t, null)).toBeNull();
     expect(choiceFailureMessage(outputsResult("OUTPUTS_SUPERSEDED"), t, null)).toBeNull();

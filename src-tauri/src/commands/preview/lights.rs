@@ -11,7 +11,7 @@ use crate::commands::lighting_mode::outputs::{chosen_targets, hue_known_unreacha
 use crate::commands::lighting_mode::preview::TwinModeView;
 use crate::commands::lighting_mode::preview_scene::hue_streams;
 use crate::commands::lighting_mode::snapshot::OutputTarget;
-use crate::commands::lighting_mode::LightingRuntimeState;
+use crate::commands::lighting_mode::{strip_to_drive, LightingRuntimeState};
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::shell_state;
 
@@ -91,16 +91,19 @@ pub(super) fn read<R: Runtime>(
     let saved = shell_state::persisted(app);
     let chosen = app
         .try_state::<LightingRuntimeState>()
-        .map(|_| chosen_targets(app))
-        .unwrap_or_default();
-    let wanted = |target: OutputTarget| chosen.is_empty() || chosen.contains(&target);
+        .and_then(|_| chosen_targets(app));
+    let wanted = |target: OutputTarget| {
+        chosen
+            .as_ref()
+            .is_none_or(|chosen| chosen.contains(&target))
+    };
     let strip = StripFacts {
         known: saved
             .as_ref()
             .is_some_and(|saved| !saved.strips().is_empty()),
         connected: app
             .try_state::<LocalOutputRegistry>()
-            .is_some_and(|registry| !registry.connected_outputs().is_empty()),
+            .is_some_and(|_| strip_to_drive(app).is_some()),
         laid_out: view
             .layout
             .as_ref()

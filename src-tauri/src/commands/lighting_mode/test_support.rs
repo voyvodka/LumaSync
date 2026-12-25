@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
+use serialport::{SerialPortInfo, SerialPortType, UsbPortInfo};
 use tauri::test::MockRuntime;
 use tauri::{App, AppHandle, Listener, Manager};
 
@@ -23,6 +24,8 @@ use crate::commands::ambilight_capture::scripted::ScriptedCapture;
 use crate::commands::ambilight_capture::{
     AmbilightCaptureError, AmbilightFrameSource, CapturedFrame, LatestFrame, Seen,
 };
+use crate::commands::device_connection::{SerialPortAccess, SerialPortIo, SettledPort};
+use crate::commands::device_handshake::SerialRoundTrip;
 use crate::commands::hue::commands::GiveUp;
 use crate::commands::hue::frame::{
     HueAreaChannel, HueColorSender, HueColorUpdate, HueFrameRx, HueScreenRegion,
@@ -34,15 +37,57 @@ use crate::commands::hue::state_store::{
 };
 use crate::commands::led_output::{LedOutputBridge, LedOutputError, LedPacketSender};
 use crate::commands::local_outputs::LocalOutputRegistry;
+use crate::commands::local_reconnect::WledAskHandle;
 use crate::commands::preview::PreviewSessionState;
 use crate::commands::runtime_telemetry::RuntimeTelemetryState;
 use crate::commands::shell_state::{ShellStateStore, SHELL_STATE_CHANGED_EVENT};
+use crate::commands::status::CommandStatus;
+use crate::commands::wled_discovery::WledDeviceInfo;
 
 use super::snapshot::LIGHTING_RUNTIME_CHANGED_EVENT;
 use super::worker::{WorkerPacing, WorkerTime};
 use crate::test_wait::wait_until;
 
 pub(crate) const PORT: &str = "COM-TEST";
+
+/// A board that answers nothing it is asked.
+pub(crate) struct SilentBoard;
+
+impl SerialRoundTrip for SilentBoard {
+    fn write_all(&mut self, _bytes: &[u8]) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    fn read_with_timeout(&mut self, _buf: &mut [u8], _timeout: Duration) -> std::io::Result<usize> {
+        Ok(0)
+    }
+}
+
+pub(crate) fn listed_port(port_name: String) -> SerialPortInfo {
+    SerialPortInfo {
+        port_name,
+        port_type: SerialPortType::UsbPort(UsbPortInfo {
+            vid: 0x1A86,
+            pid: 0x7523,
+            serial_number: None,
+            manufacturer: None,
+            product: None,
+        }),
+    }
+}
+
+/// `PORT` is plugged in and opens whenever it is asked for.
+struct PluggedIn;
+
+impl SerialPortIo for PluggedIn {
+    fn available_ports(&self) -> serialport::Result<Vec<SerialPortInfo>> {
+        Ok(vec![listed_port(PORT.to_string())])
+    }
+
+    fn open_and_settle(&self, _port: &str) -> serialport::Result<SettledPort> {
+        Ok(Box::new(SilentBoard))
+    }
+}
 
 /// Aborts the test binary when the test holding it outlives `limit`. A worker
 /// join, a sender wait or a drop that never returns otherwise holds `cargo
@@ -841,6 +886,8 @@ pub(crate) struct Rig {
     pub(crate) hue: Arc<FakeHue>,
     /// The screen, behind the production capture path.
     pub(crate) capture: Arc<ScriptedCapture>,
+    /// The addresses at which a WLED device answers.
+    pub(crate) wled_there: Arc<Mutex<Vec<String>>>,
     usb_failures: Arc<AtomicUsize>,
     snapshots: Arc<Mutex<Vec<Value>>>,
     shell_writes: Arc<Mutex<Vec<Value>>>,
@@ -886,6 +933,20 @@ impl Rig {
             wled_log.record(format!("wled:off:{ip}"));
             Ok(())
         })));
+        let wled_there: Arc<Mutex<Vec<String>>> = Arc::default();
+        let there = Arc::clone(&wled_there);
+        app.manage(WledAskHandle(Arc::new(move |ip| {
+            if !there.lock().unwrap().iter().any(|answers| answers == ip) {
+                return Err(CommandStatus::new("WLED_BRIDGE_UNREACHABLE", "fake", None));
+            }
+            Ok(WledDeviceInfo {
+                ip: ip.to_string(),
+                mac: None,
+                led_count: 59,
+                name: None,
+                version: None,
+            })
+        })));
         app.manage(HueRuntimeStateStore::streaming_into(hue.output_live()));
         app.manage(LocalOutputRegistry::default());
         app.manage(PreviewSessionState::default());
@@ -898,6 +959,7 @@ impl Rig {
             log,
             hue,
             capture,
+            wled_there,
             usb_failures,
             snapshots: Arc::default(),
             shell_writes: Arc::default(),
@@ -993,6 +1055,17 @@ impl Rig {
 
     pub(crate) fn published(&self) -> Vec<Value> {
         self.snapshots.lock().unwrap().clone()
+    }
+
+    /// The strip is saved as the light `id`, on, and its port can be opened again once it was let go of: it
+    /// has a switch of its own.
+    pub(crate) fn save_strip_as(&self, id: &str) {
+        self.app
+            .manage(SerialPortAccess::from_io(Arc::new(PluggedIn)));
+        self.seed(json!({ "ledStrips": [{
+            "id": id, "enabled": true, "hardware": {}, "layout": calibration(),
+            "transport": { "kind": "serial", "portName": PORT },
+        }] }));
     }
 
     pub(crate) fn set_serial_connected(&self, connected: bool) {

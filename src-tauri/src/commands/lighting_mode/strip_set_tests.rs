@@ -162,7 +162,7 @@ fn a_second_saved_strip_on_a_taken_port_is_left_out_as_a_duplicate() {
 }
 
 #[test]
-fn enabled_does_not_decide_the_primary_or_the_plan() {
+fn a_strip_that_is_off_is_not_driven_even_when_it_is_the_only_one() {
     let set = resolve_strips(
         &[saved(
             "strip-1",
@@ -173,10 +173,53 @@ fn enabled_does_not_decide_the_primary_or_the_plan() {
         )],
         vec![serial("COM3")],
     );
+    assert!(set.driven.is_empty());
     assert_eq!(
-        ids(&set.driven),
-        vec![driven(serial("COM3"), Some("strip-1"))]
+        set.left_out,
+        vec![left_out("strip-1", LeftOutReason::Disabled)]
     );
+}
+
+/// Two rows of a file edited by hand: the one that is on has the port, wherever the other stands.
+#[test]
+fn a_strip_that_is_off_takes_no_port_from_one_that_is_on() {
+    for (first, second) in [(false, true), (true, false)] {
+        let set = resolve_strips(
+            &[
+                laid_out("a", "COM3", first, Some(60)),
+                laid_out("b", "COM3", second, Some(60)),
+            ],
+            vec![serial("COM3")],
+        );
+        let (on, off) = if first { ("a", "b") } else { ("b", "a") };
+        assert_eq!(ids(&set.driven), vec![driven(serial("COM3"), Some(on))]);
+        assert_eq!(set.left_out, vec![left_out(off, LeftOutReason::Disabled)]);
+    }
+}
+
+/// `usb` is not among the saved outputs: every saved strip is off, and a port nobody saved is no strip.
+#[test]
+fn strips_that_are_not_chosen_are_off_whatever_their_own_switch_says() {
+    let registry = LocalOutputRegistry::default();
+    connect(&registry, "COM3");
+    connect(&registry, "COM9");
+    let saved = |targets: serde_json::Value| {
+        let state = json!({ "shell-state": {
+            "ledStrips": [{ "id": "desk", "enabled": true, "transport": { "kind": "serial", "portName": "COM3" } }],
+            "lastOutputTargets": targets,
+        } });
+        PersistedShellState::from_file_json(&state.to_string()).unwrap()
+    };
+    let chosen = strips_from(&registry, Some(&saved(json!(["usb"])))).unwrap();
+    assert_eq!(chosen.primary(), Some(&serial("COM3")));
+    for targets in [json!(["hue"]), json!([])] {
+        let set = strips_from(&registry, Some(&saved(targets))).unwrap();
+        assert_eq!(ids(&set.driven), vec![driven(serial("COM9"), None)]);
+        assert_eq!(
+            set.left_out,
+            vec![left_out("desk", LeftOutReason::Disabled)]
+        );
+    }
 }
 
 #[test]
@@ -345,12 +388,13 @@ fn the_mode_falls_back_to_the_earliest_connected_rather_than_to_nothing() {
     );
     assert_eq!(unplugged_primary.payload_index(), Some(0));
 
+    // Not to one that is off.
     let all_disabled = resolve_strips(
         &[laid_out("strip-1", "COM3", false, Some(60))],
         vec![serial("COM3")],
     );
     assert_eq!(all_disabled.primary_saved, None);
-    assert_eq!(all_disabled.payload_index(), Some(0));
+    assert_eq!(all_disabled.payload_index(), None);
 
     let unsaved = resolve_strips(&[], vec![serial("COM3"), serial("COM4")]);
     assert_eq!(unsaved.payload_index(), Some(0));
@@ -409,14 +453,15 @@ fn beside_the_mode_s_strip_only_saved_enabled_laid_out_strips_of_its_kind_are_dr
     assert_eq!(
         fan.left_out,
         vec![
-            left_out("off", LeftOutReason::Disabled),
             left_out("bare", LeftOutReason::NoLayout),
             left_out("one", LeftOutReason::InvalidLayout),
             left_out("broken", LeftOutReason::InvalidLayout),
             left_out("panel", LeftOutReason::OtherTransport),
         ]
     );
-    assert_eq!(fan.unsaved, vec![7]);
+    assert_eq!(set.left_out, vec![left_out("off", LeftOutReason::Disabled)]);
+    // The place among those driven.
+    assert_eq!(fan.unsaved, vec![6]);
     assert!(set.summary().contains("others:[1]"));
 }
 
@@ -429,17 +474,15 @@ fn a_disabled_strip_is_left_out_before_its_layout_is_looked_at() {
         ],
         vec![serial("COM1"), serial("COM2")],
     );
-    assert_eq!(
-        set.fan_out().left_out,
-        vec![left_out("off", LeftOutReason::Disabled)]
-    );
+    assert_eq!(set.left_out, vec![left_out("off", LeftOutReason::Disabled)]);
+    assert!(set.fan_out().left_out.is_empty());
 }
 
 #[test]
 fn the_mode_s_strip_keeps_today_s_rules_whatever_its_own_setup() {
-    // The payload has no layout and is disabled; it is driven all the same, the others judged.
+    // The payload has no layout; it is driven all the same, the others judged.
     let set = resolve_strips(
-        &[laid_out("only", "COM1", false, None)],
+        &[laid_out("only", "COM1", true, None)],
         vec![serial("COM1")],
     );
     let fan = set.fan_out();

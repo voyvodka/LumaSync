@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CAPTURE_FAILURE_BUCKET } from "@/shared/contracts/capture";
 import { HUE_LEFT_OUT_REASON } from "@/shared/contracts/lighting";
 
+import { stripLight } from "@/test/lights";
+
 import { buildShellNotices, type ShellNoticeInput } from "../buildShellNotices";
 import { ShellNoticeAnnouncer, ShellNoticeSlot } from "../ShellNoticeSlot";
 import { useShellNoticeQueue } from "../useShellNoticeQueue";
@@ -19,6 +21,7 @@ vi.mock("react-i18next", () => ({
 
 // The worst compact case from the redesign: a condition, a Hue warning and
 // an unplug at once, which used to be three toasts on top of each other.
+const STRIP_OFF: Partial<ShellNoticeInput> = { stripOff: "strip-1", lights: [stripLight("off")] };
 const THREE: Partial<ShellNoticeInput> = {
   startFailure: { bucket: CAPTURE_FAILURE_BUCKET.PERMISSION, reason: "AMBILIGHT_CAPTURE_PERMISSION_DENIED" },
   hueLeftOut: HUE_LEFT_OUT_REASON.BUSY,
@@ -107,7 +110,7 @@ describe("ShellNoticeSlot", () => {
   // Its actions move under the sentence when it expands and mount again on the line when it collapses,
   // which played the entrance once more for a notice that had been there all along.
   it("comes in once: expanding and collapsing it later does not bring its action in again", async () => {
-    const twoActions: Partial<ShellNoticeInput> = { stripOff: true };
+    const twoActions = STRIP_OFF;
     const view = render(<Harness input={{ ...twoActions, startFailure: THREE.startFailure }} variant="compact" />);
     view.rerender(<Harness input={twoActions} variant="compact" />);
     const row = rows()[0]!;
@@ -174,7 +177,7 @@ describe("ShellNoticeSlot", () => {
   });
 
   it("keeps the second action of a lone sentence that fits within reach in compact", async () => {
-    render(<Harness input={{ stripOff: true }} variant="compact" />);
+    render(<Harness input={STRIP_OFF} variant="compact" />);
     expect(screen.queryByTestId("strip-off-hide")).toBeNull();
 
     await userEvent.click(screen.getByTestId("notice-toggle"));

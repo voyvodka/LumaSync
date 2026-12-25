@@ -1,4 +1,3 @@
-import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import {
   DEFAULT_TV_MOUNT_HEIGHT_FRACTION,
   type TvAnchorPlacement,
@@ -10,13 +9,13 @@ import {
 import type { HueProbeVerdict } from "@/features/hue/state/useHueBridgeReachability";
 
 /** Room-aware Hue sampling is configured whenever the room map has a TV and Hue
- * is an output — the same gate the worker applies. Geometry the worker later
+ * is switched on — the same gate the worker applies. Geometry the worker later
  * rejects still reads "on" here; that case is logged, not surfaced. */
 export function isRoomAwareActive(
   tvAnchor: TvAnchorPlacement | undefined | null,
-  outputTargets: readonly HueRuntimeTarget[],
+  hueIsOn: boolean,
 ): boolean {
-  return tvAnchor != null && outputTargets.includes("hue");
+  return tvAnchor != null && hueIsOn;
 }
 
 export interface HueUsability {
@@ -37,10 +36,10 @@ export type RoomAwareStatus =
  * sampling could be room-aware. */
 export function roomAwareStatus(
   tvAnchor: TvAnchorPlacement | undefined | null,
-  outputTargets: readonly HueRuntimeTarget[],
+  hueIsOn: boolean,
   hue: HueUsability,
 ): RoomAwareStatus | null {
-  if (!isRoomAwareActive(tvAnchor, outputTargets)) return null;
+  if (!isRoomAwareActive(tvAnchor, hueIsOn)) return null;
   const reason = hueUnavailableReason(hue.configured, hue.reachable, hue.verdict);
   if (reason === null) return { state: "active" };
   if (reason === "notConfigured") return null;

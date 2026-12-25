@@ -226,12 +226,10 @@ describe("what a row says", () => {
     expect(screen.getByTestId("app-refused-player")).toHaveTextContent("settings:apps.notStarted");
   });
 
-  it("is that every output is off, not that a light is missing", async () => {
+  it("is that no light is switched on, not that one is missing", async () => {
     await open({ appRules: [game] });
-    const why = refusal();
-    why.status.details = "NO_OUTPUT_ON";
-    says({ on: null, refused: { row: "game", why } });
-    expect(screen.getByTestId("app-refused-game")).toHaveTextContent("settings:apps.noOutputOn");
+    says({ on: null, refused: { row: "game", why: refusal({}, "OUTPUTS_NO_LIGHTS") } });
+    expect(screen.getByTestId("app-refused-game")).toHaveTextContent("shell:notices.messages.noLightOn");
   });
 
   it("is that its scene is gone or a newer build's, and asks for another light", async () => {

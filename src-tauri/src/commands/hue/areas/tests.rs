@@ -151,6 +151,7 @@ impl House {
         let request = ApplyOutputsRequest {
             mode: Some(mode),
             targets: Some(targets.iter().map(|target| target.to_string()).collect()),
+            lights: None,
             origin: LightingOrigin::User,
             scene: None,
         };

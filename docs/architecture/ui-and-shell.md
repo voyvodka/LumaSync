@@ -87,6 +87,8 @@ tooltip go with it.
   and a WLED device after ten minutes (`NOBODY_ASKS_AFTER`), since nobody has asked them meanwhile. A strip's
   port is watched all the time, so its line may stand. While a mode runs none of this applies: the light is
   asked for, and the line is true.
+- *A light that is switched off raises nothing*, neither a line nor a dot nor a message, and switching off the last one
+  is as good as an Off. One that is switched on in its place and is not there is said at once, since nothing runs then.
 - *A screen that is off is waited for, not a fault*: the line says so and leads to choosing another, the icon is
   hollow, and there is no dot. Neither is there one for "LED setup needed" and "No light connected", which only
   say why every mode is grey while nothing runs, or why the strip stays out of the mode that does: nothing broke,
@@ -301,7 +303,7 @@ others in a wide window, which moved that edge on a change of mode and left its 
 empty. The outputs list stays at the window's right edge at every width, however far that is from the
 column: bringing it beside the column in a very wide window was proposed and turned down (2026-12).
 
-**Outputs is the one place in the full window that says how the lights are (`OutputsRail`).** A light in
+**The list of lights is the one place in the full window that says how they are (`OutputsRail`).** A light in
 trouble used to be said three times, in the status bar, in a notice and in its row, with three words, and
 the row, the plainest of them, could not be pressed. Now a failing row opens that light's page, and the
 status bar is gone from every page.
@@ -314,6 +316,18 @@ status bar is gone from every page.
 - **A row for each light the user has, none for one nobody added.** Each row says what that light itself is
   connected as and how many LEDs its layout has (`Light.sink`, `Light.leds`): read from the page's one
   driven strip, every strip in a list named the same device.
+- **A row's switch is that light's own** (`lightSwitch`, `switchLight` by the light's id), and it is saved. With two
+  lights or more the heading counts the ones switched on, not the ones that shine: it is what the user set. With one
+  light the page has no count. The last light can be switched off too: it used to be held on, and a strip could then
+  not be let go of for another program. The stage then says "No light is switched on" and the modes wait (`"off"` in
+  `outputAvailability`), which is no fault and offers no link, nor the button that turns a mode on: it could not be
+  pressed, and the switches stand beside it. Switched on again a strip takes two seconds to open;
+  until then it is `"checking"`, or the only light would read "No lights connected yet · Add a light" beside its own
+  "Connecting…".
+- **What goes off with a press on another light is said in one line** (`switchedOffBeside`, `SWITCHED_OFF`): a USB strip
+  and a WLED device do not run together, and a row that went off by itself read as a fault. The line starts with the
+  light's name, since compact shows only its beginning. `useLightSwitches` reads the list during the press, so the
+  line does not wait for a strip that is still opening.
 - **The followed screen is at its foot**, since it is a fact about where the light goes and not a setting of
   one mode's stage. It is there with two screens or more, in Ambilight and while the lights are off, which
   is when a user sets it right before turning them on; Solid and an effect follow none.
@@ -411,7 +425,10 @@ line included: the spaces between the blocks give way first.
   word. Live stats put the rate beside the first lit one.
 - **With nothing to light, the stage names the user's own light** (`lightToFix`) and opens its page, in
   both windows. "No lights connected yet · Add a light" is for a user without any: it was said to one
-  whose only strip had been pulled out, and it stayed after the notice that explained the dark had gone.
+  whose only strip had been pulled out, and it stayed after the notice that explained the dark had gone. A bridge
+  that is paired and has no area yet is a light in the list, and off, but its switch would light nothing
+  (`Light.unfinished`): the stage says that it has no area and leads to where one is made or chosen, and the first-run
+  guide stays at its first step. One whose key is gone says "Hue: Not set up" and opens its page.
 - **What the bar or the stage says gets no notice line** (`saidOn` on the notice, below).
 - **An update is an arrow in the title bar**, as in the full window.
 - **An edit left open in the full window is one line in the scenes' place** that leads back to it; so is
@@ -424,11 +441,11 @@ at 4; at 6 they take three, the last holding four tiles, which keeps the sliders
 default window size. Filling by width left one tile alone on a row and cut the longest names.
 
 **One word for how a light is.** An unplugged strip read "Off" in one place and "No strip
-connected" in Outputs; a refused key read "Left out", "re-pair required" and "Key refused" on three
+connected" on Lights; a refused key read "Left out", "re-pair required" and "Key refused" on three
 screens. Rust now says how every light is (`contracts-and-state.md`, "The list of lights"), and
 `lightViewOf` in `lights/model/lightState.ts` is the one place that turns its state and reason into a word and
 a tone: `lit` gets light, `rest` could or was switched off, `wait` settles by itself, `fault` needs the user.
-The shell publishes the lights (`useShellLights`, `LightsProvider`) for Outputs, the lights bar and the
+The shell publishes the lights (`useShellLights`, `LightsProvider`) for the list on Lights, the lights bar and the
 notices; Devices and the room map read the rows and ask `lightViewOf` as well, and so must every later
 surface, the tray's included. A state or a reason that Rust adds does not compile until it has a word.
 
@@ -442,39 +459,33 @@ surface, the tray's included. A state or a reason that Rust adds does not compil
   note, with the button that puts it right: "Key refused" stood on the Hue page beside "Off" in the rail
   (`offWins` in `HUE_STATE_VIEW`). A state only that page knows, and the steps of setting Hue up, keep their
   word: a paired bridge with no area is "Paired" there, and "No area" or "No area chosen" on every other surface
-  (`lightsOf`, from what the shell found out: `hue.md`, "A bridge without an area").
-- A strip that is off by itself has Connect on its page, and no Blink, even where it is connected. Beside a
-  strip that is on its switch on Lights is held, so this is the one way to turn it on. Its row says no more than
-  `off` and `retry_light` refuses it, so the page takes the reason from the registry and from its own try, and
-  connects it as the user's own connect does ("One output at a time", `device-output.md`): it is turned on, and the
-  strip that was on goes off. What its try said is gone once it was connected, from this page or not. One that only
-  the outputs leave out (`enabled`, `contracts-and-state.md`) is blinked while it is there.
+  while Hue is on (`lightsOf`, from what the shell found out: `hue.md`, "A bridge without an area").
+- A strip that is off has its switch on its page and nothing else to press: LumaSync holds no port of it, so a blink or
+  a check could only fail. The same switch stands on Lights. It took the place of Disconnect, which lasted until the
+  next start while Lights went on saying that the strip was on. The switch stays through every state of the page
+  (`power` in `DeviceStateRow`), so focus never leaves it.
 - A strip with a layout and no device is on Devices alone, where it is given one. It is what forgetting a
   WLED device leaves, and a user who had gone on with Hue would have read "No controller" on every page
   after each launch.
-- One that was let go of while it is on (Disconnect, or a WLED device beside the one that is bound) reads "Not
-  connected", and its page has the way back: a switch that says on beside "Off" would be a riddle. For a WLED
-  device that is the user's own connect too, since `retry_light` refuses the second of two: the press only said
-  that one runs at a time.
+- One that was let go of while it is on (by adding another strip, or a WLED device beside the one that is bound) reads
+  "Not connected", and its page has the way back: a switch that says on beside "Off" would be a riddle. That button is
+  the switch pressed on once more, since `retry_light` refuses the second of two WLED devices.
 - A Hue that dropped is `silent` with no reason and reads "Connecting…", since the app is getting it back; a
   strip that is `silent` reads "Unreachable", since only the user can.
 - A light in trouble has no switch (`lightSwitch` answers `null`), so its row is one
   press to where that very light is put right (`openLight`): LED Setup on a strip with no layout, its page for the
-  rest. That one strip keeps its switch too while another light can light, since a chosen strip without a
-  layout locks every mode and letting go of it is the way on. Focus on a control that goes this way moves
+  rest. That one strip keeps its switch beside another light, since a strip without a layout that is on locks every
+  mode and letting go of it is the way on. Focus on a control that goes this way moves
   to what takes its place (`useKeptFocus`).
 - A light still on its way keeps the switch as the user left it. A Hue the app is getting back can take
   hours, and it read off and could not be left out; one whose area the launch waits for is out of the
-  session's outputs, so `on` counts it in. The last light a mode can go on with stays on: a Hue being got
-  back is one, a strip still to connect and an area still held are not.
+  session's outputs, so `on` counts it in.
 - A light that left the session's outputs through no choice of the user's (unplugged, left out) is never
   "Off". Its reason goes with the next choice, so the snapshot names such outputs apart (`missingTargets`):
   it reads Ready, with its switch off, since nothing but the user puts Hue back.
 - A light has the name the user gave it, else its kind's; two unnamed ones of a kind are numbered in the order
   they were added, here and in the Devices rail (`ordinalsOf`), so a word never stands beside a name that
   could be either.
-- Two lights on one output share its switch until a strip has one of its own. A strip switched off beside one
-  that is on has its switch held: a press would change nothing.
 - With several strips the telemetry's one code for failing sends names none, so the notice that says it gives
   way to the strip's own line, with its name.
 - A word has to fit beside a switch in half of 320 px, in every language; the longer Turkish and English
@@ -520,8 +531,7 @@ the fold. The compact window already picks from a list and is left as it is.
 
 **A closed set of kinds is a table, not a scattered `switch`.** Sections (`SECTION_REGISTRY` in
 `SettingsLayout.tsx`), Devices rail rows (`RAIL_ROWS` in `device/ui/deviceRailRows.ts`), lighting mode kinds
-(`MODE_KINDS` in `features/mode/model/modeKinds.ts`), output targets (`OUTPUT_TARGETS` in the mode
-contract, and the Lights dock's rows) and room-map object kinds (`ROOM_OBJECT_KINDS` in
+(`MODE_KINDS` in `features/mode/model/modeKinds.ts`) and room-map object kinds (`ROOM_OBJECT_KINDS` in
 `features/room-map/model/roomObjectKinds.ts`) are each one object declared `satisfies Record<Kind,
 …>`, so adding a kind is a compile error until every row exists — the room map alone used to branch
 on the object kind in about fifty places. A row may hold `null` for "this kind cannot"; the caller
@@ -864,7 +874,9 @@ leaves along, and an open strip is only ever read heading in from an end.
 the stand gap red, and a white light running in strip order over them (`TestPatternKind::Guide`,
 `test_pattern.rs`) — the start, the direction, the corners and the gap at once, which a bare chase
 showed only as the light went by. It runs on the unsaved layout and restarts with each edit, as the
-chase did. Devices' Blink and colour-order question stay on the same synthetic source.
+chase did. The top bar says where it goes by the strip that is laid out (`TestPatternMode`), not by whether
+anything is lit: a strip that is off stays dark while Hue plays the guide, and "On the strip" beside it was a fault to
+look for in the wiring. Devices' Blink and colour-order question stay on the same synthetic source.
 
 **The canvas is static.** The strip shows the guide; the canvas does not replay it, because
 re-rendering the SVG every frame replaced the element under the pointer between press and release,
@@ -929,7 +941,7 @@ waits while Hue runs on the paired bridge, since this page could not stop that s
 
 **Devices has no Displays page.** A display is the capture source, not something connected, and
 most machines have one. It is one choice for every light, `selectedDisplayId`, shown where it is
-used: LED Setup's top bar, where the layout is drawn on its shape, and the foot of Outputs on Lights
+used: LED Setup's top bar, where the layout is drawn on its shape, and the foot of the list on Lights
 (`FollowedScreen`), only when there is more than one display. LED Setup alone held it at first, and
 only a strip leads there, so someone with Hue alone could not choose the screen. The compact window
 leaves it to the full one, as it does Ambilight's other fine settings. A picker in Devices stays out:
@@ -1004,7 +1016,8 @@ scene, and `PictureCard` stands in the stage's place, since the stage's sliders 
 **The bar says which light gets nothing.** `commands/preview/lights.rs` reads the strip and Hue each as
 one word (lit, not connected, no layout, left out, …), told with the session when one changes; a light
 the user has switched off is no trouble. The twin goes by the same answer: a strip that is not lit is
-drawn dark, though the worker makes its colours all the same for a mode that lights only Hue. With no
+drawn dark, though the worker makes its colours all the same for a mode that lights only Hue. That holds for a
+strip that is switched off too, with every light off as well: `primary_strip` is then the first there is. With no
 strip there is no band, and each lamp carries its name, read from the bridge once a session. A Hue area
 that has not streamed yet has no lamps to draw: its channels come with the stream.
 
@@ -1107,16 +1120,16 @@ agree.
 - **Compact mode is not a narrow full mode.** It has its own layout, `LightsCompact` (`features/lights/ui/`); a component added only to the full layout simply does not exist for compact users.
 - **A popover in compact has to be portalled and placed from a measured height.** The compact layout scrolls (`overflow-y: auto` in `LightsCompact.module.css`), which clips anything anchored inside it, so the shared `Popover` renders through a portal into `document.body` at a fixed position computed from the anchor's rect. The position is set in a layout effect from the popover's measured height, before the first paint of each opening, and it stays unplaced until then so a `"fit"` popover sizes to that opening's content. An estimated height left it hanging off-screen at 320×480; one that fits on neither side takes the roomier one and scrolls inside.
 - **`RoomMapEditor` is among the largest single pieces of UI in the codebase**, at the head of a large `features/room-map/` tree, for a surface most users never open. Worth knowing before adding to it. The section itself is `RoomMapSurface`, which owns the map and shows the editor as its Edit face; it lives in its own feature module, the same way `CalibrationPage` does: `SettingsLayout` is a router, not an owner.
-- **The calibration lock needs a strip, not just a selected `usb`.** Every fresh install selects `usb`, so `canEnableLedMode` locked a Hue-only user out of every mode behind a layout for a strip they did not own, and finishing Hue setup never added `hue`. The lock now also needs a bound strip or WLED panel (`localSink`), the same condition Rust asks for a layout under, so its "finish the LED layout" copy only ever names a strip that is there. Completing Hue setup (the start config going from missing to present after launch) adds `hue` as a saved choice, mirroring the strip's auto-add below (`useHueTargetAutoAdd`). A pairing that lands while the start config is already present counts too: a bridge whose key was lost (a keychain entry gone, a debug build reading its own file) keeps its bridge and area, so re-pairing it never crossed that edge and Hue stayed out of the outputs. Pairing is the user asking for Hue, so it also adds back a Hue they had turned off, and starts it if a mode is running. Off and the output rows are never under the lock — only a transition disables them: with Hue-only Ambilight running, plugging a strip auto-added `usb`, raised the lock, and left the lights running with Off greyed out in full mode (compact never locked it).
-- **Pairing a USB strip adds it as an output target by itself.** Without that, the Lights output toggle stays off until a WebView reload even though the strip already reads as connected — pairing is the intent, so nothing further should be asked of the user. The auto-add is a saved choice like the Lights toggle (`apply_outputs`, `origin: "user"`): Rust saves `lastOutputTargets` and, if a mode is running, starts it on the strip. It used to write the selection directly and leave the start to the next user action, because the frontend's delta path raced its own launch restore; the transaction reconciles to the newest intent, so there is no race to avoid. Connecting a WLED device on Devices is the same intent and adds `usb` the same way (`wledConnectionEvents`). `useUsbTargetAutoAdd`, in `App`, answers both: the Devices panel once answered WLED's, and leaving the page before the launch restore lost the choice. Both hang on the user's connect, never on the registry's edge: one that comes back by itself leaves the outputs as they were. The strip's used to hang on the edge, so a launch or a replug turned USB back on, and saved it, for a user who had turned it off. A connect that lands before the launch restore has set the selection waits for it, so it adds to the stored choice instead of saving over it (`lighting-transaction.md`).
+- **The calibration lock needs a strip, not just a selected `usb`.** Every fresh install selects `usb`, so `canEnableLedMode` locked a Hue-only user out of every mode behind a layout for a strip they did not own, and finishing Hue setup never added `hue`. The lock now also needs a bound strip or WLED panel (`localSink`), the same condition Rust asks for a layout under, so its "finish the LED layout" copy only ever names a strip that is there. Completing Hue setup (the start config going from missing to present after launch) switches Hue on, mirroring the strip below (`useFinishedHueOn`). A pairing that lands while the start config is already present counts too: a bridge whose key was lost (a keychain entry gone, a debug build reading its own file) keeps its bridge and area, so re-pairing it never crossed that edge and Hue stayed out of the outputs. Pairing is the user asking for Hue, so it also switches on a Hue they had turned off, and starts it if a mode is running: one that is switched on and was left out gets one more try (`retry_light`), which joins it. That goes by the saved switch and by whether Hue streams, never by `Light.on`, which stays true while the row still asks for the pairing that was just made. An area that only comes back in the same session was no press: Hue is tried again and its switch stays as it was. Off and the output rows are never under the lock — only a transition disables them: with Hue-only Ambilight running, plugging a strip auto-added `usb`, raised the lock, and left the lights running with Off greyed out in full mode (compact never locked it).
+- **A strip the user connects is switched on by itself, by its own id.** Connecting is the intent, so nothing further should be asked of the user: `useConnectedStripOn`, in `App`, finds the row of that port or address and sends it as its switch would, for a USB strip and for a WLED device (`connectionEvents`, `wledConnectionEvents`). It hangs on the user's connect, never on the registry's edge: one that comes back by itself leaves the switches as they were. On the edge, a launch or a replug turned USB back on, and saved it, for a user who had turned it off.
 - **Bootstrap must not strip `usb` from the output targets when nothing is connected yet.** The launch restore races the strip, which waits out the ~2 s bootloader settle before it can report anything; roughly a quarter of starts used to drop the user's persisted USB target that way. The target is kept — `modeGuard` already renders the disabled state from `isConnected`, so nothing is hidden from the user — and Rust resumes the restore when the strip connects (`lighting-transaction.md`, "The launch's wait for a strip").
 - **A saved port refused at launch drops `usb` for the session, and nothing is saved.** Which refusals count, and when, is Rust's (`lighting-transaction.md`, "A saved port refused at launch leaves this session only"). The window raises the notice from `usbHeldOutReason: "portRefused"`, from the first snapshot too since Rust can have met the port before a window was there, and picks the text by whether `hue` is in the same snapshot's selection: "switched to Hue only" is said only when it is.
-- **Removing a target from a running mode re-applies the mode on what stays; it never calls `stop_lighting` for one target.** `stop_lighting` is not a USB stop — it turns the whole backend mode Off, so removing USB from `[usb, hue]` that way took the worker feeding Hue with it while the stream stayed open, holding the bridge's one streamer slot and keep-aliving its last frame. The transaction re-applies the mode on the targets that stay (`lighting-transaction.md`, phase 2), which stops the old worker and starts one that never plans the removed output, so an unplugged port is never opened. The Outputs toggle saves the new set; an unplug does not: a cable falling out is not the user giving up the strip.
+- **Switching a light off in a running mode re-applies the mode on what stays; it never calls `stop_lighting` for one light.** `stop_lighting` is not a USB stop — it turns the whole backend mode Off, so removing USB from `[usb, hue]` that way took the worker feeding Hue with it while the stream stayed open, holding the bridge's one streamer slot and keep-aliving its last frame. The transaction re-applies the mode on the targets that stay (`lighting-transaction.md`, phase 2), which stops the old worker and starts one that never plans the removed output, so an unplugged port is never opened. The switch is saved; an unplug saves nothing: a cable falling out is not the user giving up the strip.
 - **The window only says what an unplug did; it changes nothing.** Rust sees the port go, takes `usb` out of the session or ends the mode, and puts it back on the replug (`lighting-transaction.md`, "`usb` that is only missing"). The notice comes from `usbHeldOutReason`, one text for "the other lights carry on" and one for "lighting is off". The first snapshot is a baseline for these two: an unplug from before this window is not news.
-- **A strip that comes back while USB is off gets a small notice, not light.** USB turned off in Outputs stays off when a strip connects at launch or on a replug, and `STRIP_OFF` says so with "Turn on USB" (a saved choice, as the toggle's) and "Don't show again" (`hideStripOffNotice`). It names WLED when a WLED device is what is connected. It is told from the first snapshot too, and its 8 s run only while the window is on screen, since a launch often ends in the tray. An action that answers a notice for good is marked `dismisses`, or the pointer that pressed it would hold the notice up. In compact the second action waits behind the toggle, which such a notice always has, and the opened strip puts both actions under the sentence: beside it they left the sentence a column one word wide.
+- **A strip that comes back while it is off gets a small notice, not light.** It stays off when it is there at launch or on a replug, and `STRIP_OFF` names it and offers "Turn on" (its switch) and "Don't show again" (`hideStripOffNotice`). It is told from the first snapshot too, and its 8 s run only while the window is on screen, since a launch often ends in the tray. An action that answers a notice for good is marked `dismisses`, or the pointer that pressed it would hold the notice up. In compact the second action waits behind the toggle, which such a notice always has, and the opened strip puts both actions under the sentence: beside it they left the sentence a column one word wide.
 - **A Hue left out of the mode says so for longer than its notice.** A bridge held by another session answers the reachability probe, so while the #441 busy notice said Hue was not running, its word read OK. The runtime snapshot carries the reason (`hueHeldOutReason`) until Hue joins or the user chooses again, and the light's word says it (`contracts-and-state.md`, "The list of lights"); only the notice has a timer. It yields to a live Hue session, so a stop that timed out and left Hue listed active still reads Lit beside its stop-failed toast.
 - **Removing Hue from a running mode lets the worker go of Hue before the stream stops, and Off stops the worker before Hue whatever the targets.** A stop under a worker still holding its handle on the Hue sender waited out 3 s, reported `HUE_STOP_TIMEOUT_PARTIAL`, and ran the #425 light restore with the sender alive; on the HTTP fallback the next frame painted the restored lights again. The transaction's phase 3 ("Hue down, after the worker has let go") owns this now, and the reasoning is in `hue.md`. Since the worker follows the Hue runtime's live output slot it lets go at its next frame on its own, so the sender's exit no longer depends on this order; the order stays anyway.
-- **The Devices Hue page stops Hue through the transaction, never with a bare stream stop.** Stop retrying (reconnecting) and Retry stop (partial stop) used to call `stop_hue_stream` straight from the bridge card (now `HuePage`), under whatever mode was running — the #445 hole with a different button. They now call `release_hue_output` with the card's trigger source: with the mode Off it is a plain stop; otherwise Hue leaves the running mode first, and a mode that ran on Hue alone ends the way Off does, with the selection kept and nothing saved. It stops Hue even when `hue` is not in the active set or the selection — after a partial stop, or for a stream no running mode uses — and the orchestrator makes it single-flight, so a double press joins the release in flight. Start again and Reconnect go the same way (`restart_hue_output`, `restartHueOutput`): Hue joins the running mode, the button is disabled with its reason while lighting is Off, and a request that breaks is said under the row (`hue-restart-failed`), never only logged. The row keeps the state whose button was pressed until the answer is in, since the runtime passes through Idle on the way.
+- **The Devices Hue page stops Hue through the transaction, never with a bare stream stop.** Stop retrying (reconnecting) and Retry stop (partial stop) used to call `stop_hue_stream` straight from the bridge card (now `HuePage`), under whatever mode was running — the #445 hole with a different button. They are Hue's switch pressed off, saved like it: Hue leaves the running mode first, and a mode that ran on Hue alone ends the way Off does. It used to be for the session only, and the next start brought back a Hue the user had stopped. A stop the bridge did not confirm is asked for again by the same press; while the lights are off that press is the Off once more, so Hue stays switched on for the next mode. Start again and Reconnect try the light again (`retry_light`, or its switch where Hue is off): Hue joins the running mode with a fresh stream, the button is disabled with its reason while lighting is Off, and a request that breaks is said under the row (`hue-restart-failed`), never only logged. The row keeps the state whose button was pressed until the answer is in, since the runtime passes through Idle on the way.
 - **A toast's dismissal timer does not belong in the effect that raises it.** The USB-unplug toast was raised by an effect that also rewrote `selectedOutputTargets`, one of its own dependencies. The effect therefore tore itself down and cleared the timeout it had just scheduled, so the toast stayed on screen until something unrelated re-rendered it away. The timer now sits in its own effect keyed on the flag it clears — the shape any auto-dismissing surface should copy. `useExpiringNotice` in `src/shared/lib` is that shape.
 - **The twin overlay and the bar neutralise their background synchronously, before React mounts.** Both are created transparent, but `styles.css` paints `--lm-bg` on the body before anything renders, so `main.tsx` clears html/body/#root backgrounds ahead of bootstrap, i18n, and React — otherwise the twin flashes an opaque full-screen frame on open, and the bar a square behind its round corners. `LedTwinOverlay`'s own effect repeats the same clear as belt-and-suspenders. Both also reset `color-scheme` to `normal` on the root: the app declares `color-scheme: dark` so native controls render dark, and a dark scheme lets an engine give an unpainted root a dark canvas instead of leaving it clear.
 - **The chrome does not select; fields and copied text do.** `base.css` sets `user-select: none` on the body, so a drag across a row or a double-click on a label no longer highlights it. Inputs, textareas and editable text are set to `text` outright, never left to `auto` under a `none` ancestor, and so are `code` and `pre` (fault codes, an error's stack). Anything else a user copies opts in with `data-selectable`: a `SettingRow` value (addresses, ports), an error `RowNote`, a fault's details, the updater's error and release notes, the stats values. The opt-in has no specificity, so a component must never set `none` on a field itself; `stylesheetSanity.test.ts` checks both.

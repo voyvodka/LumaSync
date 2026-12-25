@@ -37,6 +37,7 @@ export default {
       ledCount: "LEDs",
     },
     hint: {
+      switch: "While it is off, LumaSync lets go of it, so another app can use it.",
       firmware: "The protocol your controller's firmware speaks. Adalight is what most ready-made controllers and Arduino sketches run. LumaSync v1 is for firmware written for LumaSync, which says so when it connects.",
       chip: "Pick SK6812 RGBW only for a strip with a separate white LED. WS2812B, WS2811 and other three-colour strips use WS2812B.",
       speed: "The baud rate your Adalight sketch was built with, {{usual}} in most of them. The strip stays dark at any other. If the sketch supports a faster one, the delay gets shorter, most of all on a long strip.",
@@ -52,7 +53,6 @@ export default {
       flash: "Blink",
       flashing: "Blinking…",
       settings: "Adjust",
-      disconnect: "Disconnect",
       openInMap: "Open in room map",
       addToMap: "Add to room map",
       edit: "Edit",
@@ -135,7 +135,6 @@ export default {
     forgetConfirm: "Forget {{name}}? Its layout and settings go with it, and LumaSync no longer connects to it at launch.",
     forgetFailed: "The strip was not forgotten. Nothing was changed.",
     hardwareFailed: "The change was not saved; the strip keeps its previous setting.",
-    disconnectFailed: "The strip was not disconnected: the running mode would not let go of it.",
   },
   healthCheck: {
     failTitle: "Health check failed",

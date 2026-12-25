@@ -58,6 +58,7 @@ fn outputs_request(targets: &[&str]) -> ApplyOutputsRequest {
     ApplyOutputsRequest {
         mode: None,
         targets: Some(targets.iter().map(|name| name.to_string()).collect()),
+        lights: None,
         origin: LightingOrigin::User,
         scene: None,
     }
@@ -112,6 +113,7 @@ fn mode_request(kind: LightingModeKind) -> ApplyOutputsRequest {
             ..LightingModeConfig::default()
         }),
         targets: None,
+        lights: None,
         origin: LightingOrigin::User,
         scene: None,
     }

@@ -59,7 +59,7 @@ describe("HuePage — one Validate control", () => {
   });
 
   it("a refused start the bridge has answered since offers the start on the row", async () => {
-    const onRestartHue = vi.fn<HuePageProps["onRestartHue"]>(async () => "OUTPUTS_APPLIED");
+    const onRestartHue = vi.fn<HuePageProps["onRestartHue"]>(async () => {});
     renderPage(hueState({ runtimeStatus: runtime("Idle", "CONFIG_NOT_READY_GATE_BLOCKED") }), { onRestartHue });
     expect(screen.getByTestId("hue-gate-cleared")).toHaveTextContent("hue:runtime.checklist.canStartNow");
     const start = screen.getByRole("button", { name: "hue:page.startAgain" });

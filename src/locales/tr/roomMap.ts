@@ -94,6 +94,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     identifyOther: "Başka bir ışık yanıp sönüyor. Birkaç saniye sonra tekrar dene",
     blinkFailed: "Yanıp sönmedi",
     blinkPartial: "Bazısı yanıp sönmedi",
+    blinkOff: "Yanıp söndürmek için şeridi aç",
     blinkOffline: "Yanıp söndürmek için şeridi Cihazlar'da bağla",
     blinkNoBacklight: "Bu ekranın yanıp sönecek arka ışık şeridi yok",
     edit: "Düzenle",

@@ -750,6 +750,7 @@ impl LocalOutputRegistry {
     /// What the "usb" channel drives: the earliest connected of the local outputs. A connect never
     /// moves it — a strip lighting a running mode keeps lighting it when another is connected — only
     /// a leave does.
+    #[cfg(test)]
     pub fn driven(&self) -> Option<UsbOutputPlan> {
         self.connected_outputs().into_iter().next()
     }
@@ -951,14 +952,15 @@ pub(crate) async fn let_go<R: tauri::Runtime>(
     use super::lighting_mode::outputs::{
         drop_local_output, no_output_left, power_off_left_wled, refresh_running_with, Gone,
     };
-    use super::lighting_mode::LightingRuntimeState;
+    use super::lighting_mode::{strip_to_drive, LightingRuntimeState};
     use tauri::Manager;
 
-    let registry = app.state::<LocalOutputRegistry>();
-    if registry.driven().is_none() {
+    if strip_to_drive(app).is_none() {
         no_output_left(app);
     }
     let lighting = app.state::<LightingRuntimeState>();
+    // An app's light over lights that were off is handed back: a device it lit returns to its own.
+    let hands_back = lighting.outputs.hands_back();
     let drives = |lighting: &LightingRuntimeState| match left {
         UsbOutputPlan::Serial(port) => lighting.drives_serial(port),
         UsbOutputPlan::Wled(config) => lighting.drives_wled(config.ip),
@@ -967,7 +969,7 @@ pub(crate) async fn let_go<R: tauri::Runtime>(
     let before = lighting.snapshot.read();
 
     if drove {
-        let moved = if registry.driven().is_some() {
+        let moved = if strip_to_drive(app).is_some() {
             refresh_running_with(app).await.map(|_| ())
         } else {
             drop_local_output(app, Gone::Released).await.map(|_| ())
@@ -987,7 +989,8 @@ pub(crate) async fn let_go<R: tauri::Runtime>(
             // Moving onto another strip already painted it black through its session. With nothing
             // left, no apply reached `release_others`, so the runtime still names this port: that
             // stale record is what tells the blank below to run.
-            let blank = drove && lighting.holds_port(port);
+            // The turn of the choice that switched the strip off has moved the mode already.
+            let blank = (drove && lighting.holds_port(port)) || lighting.left_lit(left);
             let port = port.clone();
             let handle = app.clone();
             let released = tauri::async_runtime::spawn_blocking(move || {
@@ -1012,7 +1015,7 @@ pub(crate) async fn let_go<R: tauri::Runtime>(
             }
         }
         UsbOutputPlan::Wled(config) => {
-            if drove {
+            if (drove || lighting.left_lit(left)) && !hands_back {
                 let config = *config;
                 let handle = app.clone();
                 let blanked = tauri::async_runtime::spawn_blocking(move || {

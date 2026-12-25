@@ -7,7 +7,6 @@ import {
   acquireHueForTest,
   applyOutputs,
   releaseHueAfterTest,
-  restartHueOutput,
   retuneLighting,
   type ModeApiError,
 } from "../modeApi";
@@ -140,16 +139,6 @@ describe("modeApi wrappers", () => {
     await expect(applyOutputs({ origin: "user" }, invokeMock)).rejects.toMatchObject({
       code: "PORT_NOT_FOUND",
     });
-    errorSpy.mockRestore();
-  });
-
-  it("restarts Hue with no arguments, and keeps a rejection's text", async () => {
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const invokeMock = mockCommands({ restart_hue_output: () => Promise.reject("not allowed by ACL") });
-
-    await expect(restartHueOutput(invokeMock)).rejects.toMatchObject({ message: "not allowed by ACL" });
-
-    expect(invokeMock).toHaveBeenCalledWith("restart_hue_output");
     errorSpy.mockRestore();
   });
 });

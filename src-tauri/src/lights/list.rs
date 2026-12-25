@@ -8,7 +8,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use super::saved::{self, address, Device, Hue, Saved, Strip};
 use super::standing::{of_hue, of_strip, Answered, HueFacts, Standing, StripFacts};
-use super::wire::{LightBrand, LightHardware, LightRow, LightsSnapshot, HUE_LIGHT_ID};
+use super::wire::{LightBrand, LightHardware, LightRow, LightState, LightsSnapshot, HUE_LIGHT_ID};
 use crate::commands::hue::health::{HueBridgeVerdict, HueHealthMonitor, HueHealthSnapshot};
 use crate::commands::hue::state_store::{
     acquire_hue_runtime, HueRuntimeState, HueRuntimeStateStore,
@@ -122,6 +122,64 @@ pub struct LightsState {
     held: Mutex<Held>,
     pace: Mutex<Pace>,
     lighting: Mutex<Lighting>,
+    /// Held from a count to its publish, so an older one is never published last.
+    counting: Mutex<()>,
+}
+
+/// `lights_on` and `lights_lit` of the lighting snapshot.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LightCounts {
+    on: u32,
+    lit: u32,
+}
+
+impl LightCounts {
+    /// A light without a device, or with one of a newer build, has no switch.
+    fn of(rows: &[LightRow]) -> Self {
+        let on = rows.iter().filter(|row| row.on && row.brand.is_some());
+        let lit = on.clone().filter(|row| row.state == LightState::Lit);
+        Self {
+            on: on.count() as u32,
+            lit: lit.count() as u32,
+        }
+    }
+
+    pub fn show_in(self, snapshot: &mut LightingRuntimeSnapshot) {
+        snapshot.lights_on = self.on;
+        snapshot.lights_lit = self.lit;
+    }
+
+    fn are_shown_in(self, snapshot: &LightingRuntimeSnapshot) -> bool {
+        snapshot.lights_on == self.on && snapshot.lights_lit == self.lit
+    }
+}
+
+/// Counts the lights now for `publish`, which shows them. A turn at the lights ends with it: the list
+/// itself is looked at a moment later, and a mode would run on no light until then.
+pub fn count_lights<R: Runtime, T>(
+    app: &AppHandle<R>,
+    publish: impl FnOnce(LightCounts) -> T,
+) -> T {
+    let Some(state) = app.try_state::<LightsState>() else {
+        return publish(LightCounts::default());
+    };
+    let _counting = locked(&state.counting);
+    publish(LightCounts::of(&rows(app)))
+}
+
+/// What a light came to by itself, a strip that connected or a stream that dropped, moves the numbers too.
+fn show_counts<R: Runtime>(app: &AppHandle<R>, counted: LightCounts) {
+    let Some(lighting) = app.try_state::<LightingRuntimeState>() else {
+        return;
+    };
+    if counted.are_shown_in(&lighting.snapshot.read()) {
+        return;
+    }
+    count_lights(app, |lights| {
+        lighting
+            .snapshot
+            .publish(app, |snapshot| lights.show_in(snapshot))
+    });
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -237,11 +295,16 @@ fn announce<R: Runtime>(app: &AppHandle<R>) {
     let snapshot = {
         let mut held = locked(&state.held);
         look(app, &mut held);
-        if held.announced == held.snapshot.revision {
-            return;
-        }
+        let counted = LightCounts::of(&held.snapshot.lights);
+        let news = held.announced != held.snapshot.revision;
         held.announced = held.snapshot.revision;
-        held.snapshot.clone()
+        let snapshot = news.then(|| held.snapshot.clone());
+        drop(held);
+        show_counts(app, counted);
+        snapshot
+    };
+    let Some(snapshot) = snapshot else {
+        return;
     };
     crate::tray::follow_lights(app, &snapshot);
     if let Err(error) = app.emit_to(
@@ -315,7 +378,8 @@ pub(super) fn rows_of(
         let facts = StripFacts {
             local,
             sends,
-            second_on_it: before.any(|other| other.device.is_same(&strip.device)),
+            second_on_it: before
+                .any(|other| (other.on || !strip.on) && other.device.is_same(&strip.device)),
         };
         strip_row(strip, &facts)
     });

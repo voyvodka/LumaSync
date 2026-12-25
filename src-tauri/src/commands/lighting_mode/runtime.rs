@@ -21,7 +21,7 @@ use super::live::{AmbilightLiveSettings, ColorCorrectionLive, RoomGeometryLive};
 use super::outputs;
 use super::preview::PreviewRuntime;
 use super::snapshot::LightingSnapshotCell;
-use super::strip_records::StripRecords;
+use super::strip_records::{StripRecords, StripState};
 use super::tuning::TuningCell;
 use super::usb_output::{SolidHold, UsbOutputPlan};
 use super::worker::LeftOut;
@@ -337,6 +337,14 @@ impl LightingRuntimeState {
             .strips
             .running()
             .any(|strip| matches!(&strip.plan, UsbOutputPlan::Wled(config) if config.ip == ip))
+    }
+
+    /// The run that ended lit `output`, and nothing has painted it black since.
+    pub fn left_lit(&self, output: &UsbOutputPlan) -> bool {
+        self.lock_owner_recovered()
+            .strips
+            .in_state(StripState::Ended)
+            .any(|strip| strip.plan.is_same_output(output))
     }
 
     /// The running mode's worker has nothing to show, so choosing the mode again is a restart.

@@ -39,6 +39,7 @@ fn choose(rig: &Rig, mode: LightingModeConfig, level: Option<f32>) {
     let request = ApplyOutputsRequest {
         mode: Some(mode),
         targets: Some(vec!["usb".into()]),
+        lights: None,
         origin: LightingOrigin::User,
         scene: level.map(|level| ScenePlay::at(Some(level))),
     };

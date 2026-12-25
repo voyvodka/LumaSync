@@ -49,6 +49,7 @@ fn choose(
     let request = ApplyOutputsRequest {
         mode: Some(mode),
         targets: targets.map(|targets| targets.iter().map(|t| t.as_str().to_string()).collect()),
+        lights: None,
         origin: LightingOrigin::User,
         scene: None,
     };
@@ -203,6 +204,7 @@ fn a_launch_restore_while_away_keeps_the_lights_off_until_the_return() {
     let request = ApplyOutputsRequest {
         mode: None,
         targets: None,
+        lights: None,
         origin: LightingOrigin::Boot,
         scene: None,
     };
@@ -223,6 +225,7 @@ fn a_choice_still_starting_when_the_user_leaves_is_saved() {
     let request = ApplyOutputsRequest {
         mode: Some(ambilight()),
         targets: Some(vec!["usb".to_string(), "hue".to_string()]),
+        lights: None,
         origin: LightingOrigin::User,
         scene: None,
     };
@@ -416,6 +419,7 @@ fn a_strip_nobody_ever_added_is_not_called_unplugged_after_a_return() {
     let launch = ApplyOutputsRequest {
         mode: None,
         targets: None,
+        lights: None,
         origin: LightingOrigin::Boot,
         scene: None,
     };

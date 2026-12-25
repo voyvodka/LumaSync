@@ -5,7 +5,6 @@ import { useCapturedDisplays } from "@/features/calibration/state/useCapturedDis
 import { usePreference } from "@/features/persistence/preferences";
 import { RoomAwareIndicator } from "@/features/room-map/ui/RoomAwareIndicator";
 import type { RoomAwareStatus } from "@/features/room-map/model/roomAware";
-import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import { LIGHT_STATE } from "@/shared/contracts/lights";
 import { LIGHTING_MODE_KIND, type LightingModeKind } from "@/shared/contracts/mode";
 import { lowerFirst } from "@/shared/lib/lowerFirst";
@@ -14,7 +13,7 @@ import { IconPlus } from "@/shared/ui/icons";
 import { TickWord } from "@/shared/ui/TickWord/TickWord";
 import { Toggle } from "@/shared/ui/Toggle/Toggle";
 import { needsLeds } from "../model/lightState";
-import { canLight, lightName, lightSwitch, targetsAfterToggle, type Light, type LightSwitch } from "../model/lights";
+import { canLight, lightName, lightSwitch, type Light } from "../model/lights";
 import { FollowedScreen, hasScreenChoice } from "./FollowedScreen";
 import { LiveStats } from "./LiveStats";
 import styles from "./OutputsRail.module.css";
@@ -22,11 +21,10 @@ import { useKeptFocus } from "./useKeptFocus";
 
 export interface OutputsRailProps {
   lights: readonly Light[];
-  outputTargets: HueRuntimeTarget[];
   mode: LightingModeKind;
   roomAware: RoomAwareStatus | null;
   isModeTransitioning: boolean;
-  onOutputTargetsChange: (targets: HueRuntimeTarget[]) => void;
+  onSwitchLight: (light: Light, on: boolean) => void;
   /** Where a light in trouble is put right. */
   onOpenLight?: (light: Light) => void;
   onAddOutput?: () => void;
@@ -34,18 +32,19 @@ export interface OutputsRailProps {
 
 interface OutputRowProps {
   light: Light;
-  control: LightSwitch | null;
+  /** Its switch; `null` where it has none. */
+  on: boolean | null;
   busy: boolean;
-  onToggle: () => void;
+  onSwitch: (on: boolean) => void;
   onOpen?: () => void;
   children: ReactNode;
 }
 
-function OutputRow({ light, control, busy, onToggle, onOpen, children }: OutputRowProps) {
+function OutputRow({ light, on, busy, onSwitch, onOpen, children }: OutputRowProps) {
   const { t } = useTranslation();
   const { tone } = light;
   const leadsOn = tone === "fault" && onOpen !== undefined;
-  const focus = useKeptFocus<HTMLLIElement>(`${leadsOn}:${control !== null}`);
+  const focus = useKeptFocus<HTMLLIElement>(`${leadsOn}:${on !== null}`);
   return (
     <li {...focus} className={styles.row} data-state={light.state} data-tone={tone} data-testid={`output-row-${light.id}`}>
       {leadsOn ? (
@@ -64,31 +63,30 @@ function OutputRow({ light, control, busy, onToggle, onOpen, children }: OutputR
       ) : (
         children
       )}
-      {control ? (
+      {on === null ? null : (
         <Toggle
-          disabled={busy || control.disabled}
-          checked={control.checked}
+          disabled={busy}
+          checked={on}
           label={lightName(light, t)}
-          onChange={onToggle}
+          onChange={onSwitch}
           data-testid={`output-toggle-${light.id}`}
         />
-      ) : null}
+      )}
     </li>
   );
 }
 
 /**
  * The full window's one place that says how the lights are: a row per light the user has, how it is in a
- * word, a switch to leave it out. One in trouble opens its page instead. Lights are added on Devices;
+ * word, and its own switch. One in trouble opens its page instead. Lights are added on Devices;
  * the followed screen is at its foot.
  */
 export function OutputsRail({
   lights,
-  outputTargets,
   mode,
   roomAware,
   isModeTransitioning,
-  onOutputTargetsChange,
+  onSwitchLight,
   onOpenLight,
   onAddOutput,
 }: OutputsRailProps) {
@@ -135,12 +133,21 @@ export function OutputsRail({
   };
 
   return (
-    <aside className={styles.rail} aria-label={t("lights:dock.outputs")} data-testid="outputs">
+    <aside className={styles.rail} aria-label={t("lights:dock.title")} data-testid="outputs">
       <div className={styles.head}>
-        <h2 className={styles.title}>{t("lights:dock.outputs")}</h2>
+        <h2 className={styles.title}>
+          {t("lights:dock.title")}
+          {/* Of one light its switch says it. */}
+          {lights.length > 1 ? (
+            <span className={styles.count}>
+              {" "}
+              {t("lights:dock.count", { on: lights.filter((light) => light.on).length, total: lights.length })}
+            </span>
+          ) : null}
+        </h2>
         {/* Only opens Devices: it used to write an empty Hue zone at the room's origin. */}
         <IconButton
-          label={t("lights:dock.addAria")}
+          label={t("lights:stage.addLight")}
           icon={<IconPlus />}
           onClick={onAddOutput}
           data-testid="lights-add-output"
@@ -151,9 +158,9 @@ export function OutputsRail({
           <OutputRow
             key={light.id}
             light={light}
-            control={lightSwitch(light, lights)}
+            on={lightSwitch(light, lights)}
             busy={isModeTransitioning}
-            onToggle={() => onOutputTargetsChange(targetsAfterToggle(light, lights, outputTargets))}
+            onSwitch={(on) => onSwitchLight(light, on)}
             onOpen={onOpenLight && (() => onOpenLight(light))}
           >
             {row(light)}

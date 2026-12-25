@@ -10,9 +10,7 @@ use tauri::async_runtime::block_on;
 use tauri::{Listener, Manager};
 
 use super::change::{update_in, Refusal};
-use super::commands::{
-    blink_light, forget_light, forget_with, retry_light, retry_with, update_light,
-};
+use super::commands::{blink_light, forget_light, retry_light, retry_with, update_light};
 use super::list::{note_hue_health, snapshot, LightsState};
 use super::run_tests::{choose, rig_with, says, strip, two_strips, SECOND};
 use super::tests::{answer, listed, wled_at};
@@ -292,7 +290,7 @@ fn an_answer_brings_the_list_as_it_is_by_then() {
 }
 
 #[test]
-fn a_change_that_cannot_be_written_is_said_and_forgets_nothing() {
+fn a_change_that_cannot_be_written_is_said_and_neither_forgets_nor_switches() {
     let dir = std::env::temp_dir().join(format!("lumasync-lights-{}", std::process::id()));
     let path = dir.join("shell-state.json");
     let app = tauri::test::mock_app();
@@ -316,13 +314,25 @@ fn a_change_that_cannot_be_written_is_said_and_forgets_nothing() {
     let handle = app.handle().clone();
     let name = json!({ "name": "Desk" });
     let updated = block_on(update_light(handle.clone(), "desk".to_string(), name));
-    let forgotten = block_on(forget_light(handle, "desk".to_string()));
+    let forgotten = block_on(forget_light(handle.clone(), "desk".to_string()));
+    let off = ApplyOutputsRequest {
+        mode: None,
+        targets: None,
+        lights: Some([("desk".to_string(), false)].into()),
+        origin: LightingOrigin::User,
+        scene: None,
+    };
+    let switched = block_on(apply_outputs_with(&handle, off)).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
 
     assert_eq!(updated.status.code, "LIGHT_NOT_SAVED");
     assert_eq!(forgotten.status.code, "LIGHT_NOT_SAVED");
-    let left = &forgotten.snapshot.lights;
+    assert_eq!(switched.status.code, "OUTPUTS_REFUSED");
+    let why = switched.status.details.unwrap();
+    assert!(why.starts_with("SHELL_STATE_WRITE_FAILED"), "{why}");
+    let left = snapshot(&handle).lights;
     assert_eq!((left.len(), left[0].name.as_deref()), (1, None));
+    assert!(left[0].on, "it says off, and the next start would light it");
 }
 
 // ---------------------------------------------------------------------------
@@ -367,13 +377,26 @@ fn a_blink_is_three_beats_on_the_named_strip_and_the_mode_comes_back() {
 fn a_strip_nobody_has_counted_blinks_and_is_dark_after_it() {
     let mut bare = strip("shelf", SECOND);
     bare["layout"] = Value::Null;
-    bare["enabled"] = json!(false);
     let (rig, ports) = rig_with(json!([strip("desk", TEST_PORT), bare]));
     assert_eq!(blink(&rig, "shelf"), "LIGHT_BLINKED");
     let frames = ports.taken(SECOND);
     assert_eq!(frames[0], vec![255; 60 * 3]);
     assert!(!ports.lit(SECOND) && ports.taken(TEST_PORT).is_empty());
     assert_eq!(rig.running().kind, LightingModeKind::Off);
+}
+
+/// Whether its own switch is off or that of all the strips.
+#[test]
+fn a_strip_that_is_off_does_not_blink() {
+    let mut off = strip("shelf", SECOND);
+    off["enabled"] = json!(false);
+    let (rig, ports) = rig_with(json!([strip("desk", TEST_PORT), off]));
+    choose(&rig, LightingModeKind::Solid);
+    assert_eq!(blink(&rig, "shelf"), "LIGHT_NOT_REACHED");
+    choose(&rig, LightingModeKind::Off);
+    rig.seed(json!({ "lastOutputTargets": ["hue"] }));
+    assert_eq!(blink(&rig, "desk"), "LIGHT_NOT_REACHED");
+    assert!(ports.taken(SECOND).is_empty());
 }
 
 #[test]
@@ -739,6 +762,14 @@ fn hue_left_out_of_the_mode_is_started_again() {
     let state = |rig: &Rig| json!(snapshot(&rig.handle()).lights[2].state);
     wait_until("the row says so", || state(&rig) == "lit");
 
+    // Reconnect on the Hue page: the user knows better than the stream does.
+    let started = rig.hue.starts_entered();
+    assert_eq!(retry(&rig, "hue"), "LIGHT_RETRYING");
+    wait_until("a stream that is up starts afresh", || {
+        rig.hue.starts_entered() == started + 1
+    });
+    wait_until("and lights again", || state(&rig) == "lit");
+
     choose(&rig, LightingModeKind::Off);
     let started = rig.hue.starts_entered();
     assert_eq!(retry(&rig, "hue"), "LIGHT_RETRYING");
@@ -780,6 +811,7 @@ fn choose_hue(rig: &Rig) {
             ..LightingModeConfig::default()
         }),
         targets: Some(vec!["hue".to_string()]),
+        lights: None,
         origin: LightingOrigin::User,
         scene: None,
     };
@@ -1064,55 +1096,28 @@ fn a_strip_forgotten_as_its_port_is_recorded_does_not_come_back() {
     assert!(ports.taken(SECOND).is_empty(), "a forgotten strip was lit");
 }
 
-/// A setting with no strip named has to find one.
+/// It used to switch the next one on, for a setting that names no strip.
 #[test]
-fn the_last_strip_that_was_on_leaves_the_next_one_on() {
+fn a_forgotten_strip_leaves_the_others_off_and_the_strips_out_of_the_outputs() {
     let mut off = strip("shelf", SECOND);
     off["enabled"] = json!(false);
-    let (rig, _ports) = rig_with(json!([strip("desk", TEST_PORT), off]));
-    assert_eq!(forget(&rig, "desk"), "LIGHT_FORGOTTEN");
-    assert_eq!(rig.saved("ledStrips").unwrap()[0]["enabled"], true);
-}
-
-/// The launch left it alone while it was off, so nobody has tried it: it read "opening" for good.
-#[test]
-fn a_strip_a_forget_switches_on_is_tried_as_at_a_launch() {
-    let mut off = strip("shelf", SECOND);
-    off["enabled"] = json!(false);
-    let (rig, _ports) = rig_with(json!([strip("desk", TEST_PORT), off]));
+    let (rig, ports) = rig_with(json!([strip("desk", TEST_PORT), off.clone()]));
     let machine = on_a_machine(&rig);
     let registry = rig.app.state::<LocalOutputRegistry>();
     registry.forget_serial_for_tests(SECOND);
-    assert_eq!(forget(&rig, "desk"), "LIGHT_FORGOTTEN");
-    wait_until("it is connected", || says(&rig) == ["shelf: ready"]);
-    assert_eq!(*machine.opened.lock().unwrap(), [SECOND]);
-}
+    choose(&rig, LightingModeKind::Ambilight);
 
-#[test]
-fn a_wled_device_a_forget_switches_on_is_tried_as_at_a_launch() {
-    let mut off = wled_strip("panel", "192.168.1.60");
-    off["enabled"] = json!(false);
-    let (rig, _ports) = rig_with(json!([strip("desk", TEST_PORT), off]));
-    on_a_machine(&rig);
-    let answers: Answers = Arc::new(Mutex::new(vec![true]));
-    let handle = rig.handle();
-    let forgotten = forget_with(&handle, "desk".to_string(), asks(&answers));
-    assert_eq!(block_on(forgotten).code, "LIGHT_FORGOTTEN");
-    wait_until("it is bound", || says(&rig) == ["panel: ready"]);
-}
-
-#[test]
-fn a_strip_a_forget_switches_on_after_the_user_let_go_of_it_waits_for_a_press() {
-    let mut off = strip("shelf", SECOND);
-    off["enabled"] = json!(false);
-    let (rig, _ports) = rig_with(json!([strip("desk", TEST_PORT), off]));
-    let machine = on_a_machine(&rig);
-    let registry = rig.app.state::<LocalOutputRegistry>();
-    registry.serial_disconnected(SECOND);
     assert_eq!(forget(&rig, "desk"), "LIGHT_FORGOTTEN");
     rig.wait_for_rest();
-    assert_eq!(says(&rig), ["shelf: off DISCONNECTED"]);
+    assert_eq!(rig.saved("ledStrips").unwrap(), json!([off]));
+    assert_eq!(rig.saved("lastOutputTargets").unwrap(), json!([]));
+    assert_eq!(says(&rig), ["shelf: off"]);
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+    assert!(!ports.lit(TEST_PORT) && !ports.lit(SECOND));
     assert!(machine.opened.lock().unwrap().is_empty());
+    // And a mode has nothing to run on, rather than a strip that is only not there.
+    assert_eq!(choose(&rig, LightingModeKind::Solid), "OUTPUTS_NO_LIGHTS");
+    assert!(rig.state().snapshot.read().selected_targets.is_empty());
 }
 
 #[test]

@@ -330,7 +330,8 @@ fn screen_after(reason: &str, given_up: bool) -> Screen {
 }
 
 fn answer_of(last: &LightingOutcome) -> Answer {
-    let whole = last.status.code == "OUTPUTS_APPLIED";
+    // A light that was switched on in the last one's place and is not there leaves nothing to run on.
+    let whole = last.status.code == "OUTPUTS_APPLIED" && !last.outcome.mode_ended;
     let details = last.outcome.apply_status.as_ref();
     let reason = details.and_then(|status| status.details.as_deref());
     Answer {

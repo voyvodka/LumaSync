@@ -63,8 +63,6 @@ const APP_COMMANDS: &[&str] = &[
     "replace_shell_state",
     "apply_outputs",
     "retune_lighting",
-    "release_hue_output",
-    "restart_hue_output",
     "get_lighting_runtime",
     "get_hue_health",
     "watch_hue_health",

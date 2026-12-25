@@ -24,10 +24,10 @@ use super::led_test_pattern::{
 use super::outputs::{
     apply_outputs_with, borrow_hue_for_picture, drop_local_output, latest_choice,
     listen_hue_health, note_hue_reachable, note_settings_saved, output_connected,
-    refresh_running_with, release_hue_with, restart_hue_with, return_hue_from_pictures,
-    wait_for_area_release, ApplyOutputsRequest, ApplyOutputsResult, CancelToken, ConnectedBy, Gone,
-    LightingOrigin, PictureHue, ReleaseWait, StripsCheckProbe, BOOT_HUE_RETRY_POLL,
-    BOOT_HUE_RETRY_WINDOW,
+    refresh_running_with, release_hue_of_its_area, release_hue_with, restart_hue_with,
+    return_hue_from_pictures, wait_for_area_release, ApplyOutputsRequest, ApplyOutputsResult,
+    CancelToken, ConnectedBy, Gone, LightingOrigin, PictureHue, ReleaseWait, StripsCheckProbe,
+    BOOT_HUE_RETRY_POLL, BOOT_HUE_RETRY_WINDOW,
 };
 use super::preview_scene::{start_scene_queued, stop_scene_lighting};
 use super::snapshot::{
@@ -102,6 +102,7 @@ fn request(
     ApplyOutputsRequest {
         mode,
         targets: targets.map(|targets| targets.iter().map(|t| t.as_str().to_string()).collect()),
+        lights: None,
         origin,
         scene: None,
     }
@@ -2189,21 +2190,29 @@ fn releasing_hue_from_usb_and_hue_re_applies_on_usb_first() {
     assert_eq!(rig.written_keys().len(), written_before);
 }
 
+/// An area that is deleted leaves Hue switched on, and a bridge that is forgotten leaves no Hue.
 #[test]
-fn releasing_the_only_target_ends_the_mode_and_keeps_the_selection() {
-    let rig = Rig::new(RigSetup::default());
-    running(&rig, ambilight(1.0), &[Hue]);
+fn releasing_the_only_target_ends_the_mode_and_keeps_a_hue_that_is_still_on() {
+    for (forgotten, selected) in [(false, vec![Hue]), (true, vec![])] {
+        let rig = Rig::new(RigSetup::default());
+        running(&rig, ambilight(1.0), &[Hue]);
 
-    let result = release(&rig, HueRuntimeTriggerSource::DeviceSurface);
+        let result = if forgotten {
+            release(&rig, HueRuntimeTriggerSource::DeviceSurface)
+        } else {
+            block_on(release_hue_of_its_area(&rig.handle())).expect("release resolves")
+        };
 
-    assert!(
-        order(&rig, "mode:off:", "hue:stop:device_surface"),
-        "{:?}",
-        events(&rig)
-    );
-    assert!(result.outcome.mode_ended);
-    assert_eq!(result.snapshot.mode.kind, LightingModeKind::Off);
-    assert_eq!(result.snapshot.selected_targets, vec![Hue]);
+        assert!(
+            order(&rig, "mode:off:", "hue:stop:device_surface"),
+            "{:?}",
+            events(&rig)
+        );
+        assert!(result.outcome.mode_ended);
+        assert_eq!(result.snapshot.mode.kind, LightingModeKind::Off);
+        assert_eq!(result.snapshot.selected_targets, selected);
+        assert!(result.snapshot.missing_targets.is_empty());
+    }
 }
 
 // ---------------------------------------------------------------------------

@@ -59,6 +59,7 @@ pub use transition::stop_lighting_blocking;
 
 pub(crate) use blink::{blink_strip, BlinkRefusal};
 pub(crate) use preview_scene::revive_borrowed_queued;
+pub(crate) use strip_set::strip_to_drive;
 
 #[cfg(test)]
 pub(crate) use led_test_pattern::LedTestPatternResult;
@@ -183,6 +184,9 @@ mod led_test_pattern_tests;
 
 #[cfg(test)]
 mod strip_set_tests;
+
+#[cfg(test)]
+mod switch_life_tests;
 
 #[cfg(test)]
 mod fan_out_tests;

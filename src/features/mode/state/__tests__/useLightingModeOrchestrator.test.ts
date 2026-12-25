@@ -15,8 +15,6 @@ import { NO_RUNTIME_HEALTH_ISSUES, type RuntimeHealth } from "@/shared/contracts
 
 const applyOutputsMock = vi.fn<typeof modeApiModule.applyOutputs>();
 const retuneLightingMock = vi.fn<typeof modeApiModule.retuneLighting>();
-const releaseHueOutputMock = vi.fn<typeof modeApiModule.releaseHueOutput>();
-const restartHueOutputMock = vi.fn<typeof modeApiModule.restartHueOutput>();
 const getLightingRuntimeMock = vi.fn<typeof modeApiModule.getLightingRuntime>();
 const getScreenCapturePermissionMock = vi.fn<typeof captureApiModule.getScreenCapturePermission>();
 let pushSnapshot: ((snapshot: LightingRuntimeSnapshot) => void) | null = null;
@@ -24,8 +22,6 @@ let pushSnapshot: ((snapshot: LightingRuntimeSnapshot) => void) | null = null;
 vi.mock("../../modeApi", () => ({
   applyOutputs: (...args: Parameters<typeof applyOutputsMock>) => applyOutputsMock(...args),
   retuneLighting: (...args: Parameters<typeof retuneLightingMock>) => retuneLightingMock(...args),
-  releaseHueOutput: (...args: Parameters<typeof releaseHueOutputMock>) => releaseHueOutputMock(...args),
-  restartHueOutput: () => restartHueOutputMock(),
   getLightingRuntime: () => getLightingRuntimeMock(),
 }));
 
@@ -87,6 +83,8 @@ function snapshot(overrides: Partial<LightingRuntimeSnapshot> = {}): LightingRun
     activeTargets: [],
     selectedTargets: ["usb"],
     missingTargets: [],
+    lightsOn: 0,
+    lightsLit: 0,
     phase: "idle",
     requestId: null,
     hueHeldOutReason: null,
@@ -154,7 +152,6 @@ describe("useLightingModeOrchestrator", () => {
     getLightingRuntimeMock.mockResolvedValue(snapshot());
     applyOutputsMock.mockImplementation(() => Promise.resolve(reply("OUTPUTS_APPLIED")));
     retuneLightingMock.mockResolvedValue({ status: { code: "RETUNE_APPLIED", message: "", details: null } });
-    releaseHueOutputMock.mockResolvedValue(reply("OUTPUTS_APPLIED"));
     getScreenCapturePermissionMock.mockResolvedValue({ code: "SCREEN_CAPTURE_PERMISSION_GRANTED" });
   });
 
@@ -366,66 +363,27 @@ describe("useLightingModeOrchestrator", () => {
       expect(view.result.current.isModeTransitioning).toBe(false);
     });
 
-    it("sends an output change as a saved choice", async () => {
+    it("switches lights by their ids, and hands the answer on", async () => {
       const { view } = mount();
       await settle(view);
 
-      await act(() => view.result.current.handleOutputTargetsChange(["hue", "usb"]));
-
-      expect(applyOutputsMock.mock.calls).toEqual([[{ targets: ["usb", "hue"], origin: "user" }]]);
-    });
-
-    it("joins a second Hue release to the one in flight", async () => {
-      let answer!: (value: ApplyOutputsResult) => void;
-      releaseHueOutputMock.mockReturnValue(new Promise((resolve) => (answer = resolve)));
-      const { view } = mount();
-      await settle(view);
-
-      const first = view.result.current.stopHueOutput("device_surface");
-      const second = view.result.current.stopHueOutput("device_surface");
+      let answer: unknown;
       await act(async () => {
-        answer(reply("OUTPUTS_APPLIED"));
-        await Promise.all([first, second]);
+        answer = await view.result.current.chooseLights({ desk: false, hue: true });
       });
 
-      expect(releaseHueOutputMock).toHaveBeenCalledTimes(1);
-      expect(releaseHueOutputMock).toHaveBeenCalledWith("device_surface");
+      expect(applyOutputsMock.mock.calls).toEqual([[{ lights: { desk: false, hue: true }, origin: "user" }]]);
+      expect(answer).toMatchObject({ status: { code: "OUTPUTS_APPLIED" } });
     });
 
-    it("joins a second Hue restart to the one in flight, and reads its answer", async () => {
-      let answer!: (value: ApplyOutputsResult) => void;
-      restartHueOutputMock.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    it("says that no light is on when a mode had none to run on, until one runs", async () => {
       const { view } = mount();
       await settle(view);
-
-      const first = view.result.current.restartHueOutput();
-      const second = view.result.current.restartHueOutput();
-      let codes: unknown;
-      await act(async () => {
-        answer(reply("OUTPUTS_REFUSED", snapshot({ mode: { kind: "ambilight" } }), { hueNotStarted: "auth" }));
-        codes = await Promise.all([first, second]);
-      });
-
-      expect(restartHueOutputMock).toHaveBeenCalledTimes(1);
-      expect(codes).toEqual(["OUTPUTS_REFUSED", "OUTPUTS_REFUSED"]);
-      expect(view.result.current.hueNotStartedNotice).toBe("auth");
-      expect(view.result.current.lightingMode.kind).toBe("ambilight");
-    });
-
-    it("tells the caller when a Hue restart is rejected, and lets the next one through", async () => {
-      vi.spyOn(console, "error").mockImplementation(() => {});
-      restartHueOutputMock.mockReset();
-      restartHueOutputMock.mockRejectedValueOnce(new Error("not allowed"));
-      restartHueOutputMock.mockResolvedValueOnce(reply("OUTPUTS_APPLIED"));
-      const { view } = mount();
-      await settle(view);
-
-      let codes: unknown[] = [];
-      await act(async () => {
-        codes = [await view.result.current.restartHueOutput(), await view.result.current.restartHueOutput()];
-      });
-
-      expect(codes).toEqual([null, "OUTPUTS_APPLIED"]);
+      applyOutputsMock.mockResolvedValueOnce(reply("OUTPUTS_NO_LIGHTS"));
+      await act(() => view.result.current.handleLightingModeChange({ kind: "solid" }));
+      expect(view.result.current.noLightOnNotice).toBe(true);
+      await act(() => view.result.current.handleLightingModeChange({ kind: "effect" }));
+      expect(view.result.current.noLightOnNotice).toBe(false);
     });
 
     it("sends the launch restore as a boot request with nothing else in it", async () => {

@@ -84,9 +84,9 @@ room, and compact leads there through the full window.
 - **A row says what Rust says of it** (`AppLightsSnapshot`, `get_app_lights` and `app-light://changed`): that
   its light is on, or why it did not start, by the reader of a refused choice (`choiceFailureReason`). Where
   that names nothing, the row has its own words, since a choice's "what was running still runs" and "the
-  lights are off" are both guesses here. That the user has every output switched off is the page's own word too
-  (`APP_LIGHT_NO_OUTPUT_ON`): nothing is missing then, and a choice says nothing of it. A scene that is gone or a newer build's says so itself. The reason
-  stays after the app closed, which is when the user reads it. No system message is raised for it.
+  lights are off" are both guesses here. With every light switched off nothing is missing, and the row says what a
+  choice does then (`OUTPUTS_NO_LIGHTS`, "No light is switched on"). A scene that is gone or a newer build's says so
+  itself. The reason stays after the app closed, which is when the user reads it. No system message is raised for it.
 - **What is stored and that nothing is sent is said on the page**, behind the ⓘ beside its name.
 
 **Lights, compact and the tray say what runs, and for whom.** `forApp` in the lighting snapshot is true while

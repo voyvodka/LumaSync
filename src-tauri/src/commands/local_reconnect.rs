@@ -1,18 +1,20 @@
 //! Brings the saved strips that are on back by themselves: once at launch, and when a port that went away
-//! is back. One that is off waits for the user's own connect (`strips_to_bring_back`). Every port comes
+//! is back. One that is off waits until it is switched on (`strips_on`). Every port comes
 //! from the watcher's listing and is opened by `connect_port`, the user's own way in, in that port's turn.
 //! A saved WLED device is asked for half a minute from the launch. Nothing here saves anything but the LED
 //! count that device reports. docs/architecture/device-output.md ("Strips come back by themselves").
 
 use std::collections::{BTreeSet, HashMap};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::device_connection::{connect_port, SerialPortDescriptor};
-use super::lighting_mode::outputs::{drop_local_output, ConnectedBy, Gone};
-use super::lighting_mode::{later, LightingModeKind, LightingRuntimeState};
+use super::lighting_mode::outputs::{
+    drop_local_output, no_output_left, strip_left_off, ConnectedBy, Gone,
+};
+use super::lighting_mode::{later, strip_to_drive, LightingModeKind, LightingRuntimeState};
 use super::local_outputs::{self, LocalOutputRegistry};
 use super::shell_state::{self, SavedWledSink};
 use super::status::CommandStatus;
@@ -20,7 +22,7 @@ use super::wled_discovery::{
     discover_wled_devices_blocking, sink_config, wled_connected, WledConnectRequest,
     WledDeviceInfo, WledDiscoveryRequest,
 };
-use crate::models::led_strips::{self, strips_to_bring_back, LedStrip, StripTransport};
+use crate::models::led_strips::{self, LedStrip, StripTransport};
 
 /// The driver is still settling when the port is first listed.
 const REPLUG_DELAY: Duration = Duration::from_millis(500);
@@ -115,13 +117,6 @@ impl LocalReconnect {
     }
 }
 
-/// As the state holds them now.
-fn saved_strips<R: Runtime>(app: &AppHandle<R>) -> Vec<LedStrip> {
-    shell_state::persisted(app)
-        .map(|state| state.strips())
-        .unwrap_or_default()
-}
-
 fn ports_of(strips: Vec<LedStrip>) -> BTreeSet<String> {
     strips
         .into_iter()
@@ -132,13 +127,16 @@ fn ports_of(strips: Vec<LedStrip>) -> BTreeSet<String> {
         .collect()
 }
 
+/// The ports of the strips that are on, as the state holds them now.
 fn ports_to_bring_back<R: Runtime>(app: &AppHandle<R>) -> BTreeSet<String> {
-    ports_of(strips_to_bring_back(saved_strips(app)))
+    let saved = shell_state::persisted(app);
+    ports_of(saved.map(|state| state.strips_on()).unwrap_or_default())
 }
 
 /// A saved strip is on `port`, switched on or not.
 pub(super) fn is_saved<R: Runtime>(app: &AppHandle<R>, port: &str) -> bool {
-    ports_of(saved_strips(app)).contains(port)
+    let saved = shell_state::persisted(app);
+    ports_of(saved.map(|state| state.strips()).unwrap_or_default()).contains(port)
 }
 
 /// A connect of `port` still has the strip it was made for. The user's own turns on one that is off;
@@ -155,6 +153,17 @@ fn left_alone<R: Runtime>(app: &AppHandle<R>, port: &str) {
     if let Some(snapshot) = app.state::<LocalOutputRegistry>().port_is_there(port) {
         local_outputs::announce(app, snapshot);
     }
+}
+
+/// Of the ports that are there, those of strips that are off.
+fn ports_of_strips_that_are_off<'p, R: Runtime>(
+    app: &AppHandle<R>,
+    there: impl Iterator<Item = &'p str>,
+) -> Vec<&'p str> {
+    let on = ports_to_bring_back(app);
+    there
+        .filter(|port| !on.contains(*port) && is_saved(app, port))
+        .collect()
 }
 
 fn closing<R: Runtime>(app: &AppHandle<R>) -> bool {
@@ -212,6 +221,12 @@ pub(super) fn ports_listed<R: Runtime>(app: &AppHandle<R>, ports: &[SerialPortDe
         log::info!("[reconnect] launch: wanted {saved:?}, there {there:?}");
     }
     reconnect.listed(there.len());
+    let openable = ports.iter().filter(|port| port.is_supported);
+    let off = ports_of_strips_that_are_off(app, openable.map(|port| port.name.as_str()));
+    if !off.is_empty() {
+        log::info!("[reconnect] launch: {off:?} left alone, switched off");
+        strip_left_off(app);
+    }
     for port in there {
         let of = app.clone();
         later(app, async move {
@@ -227,7 +242,7 @@ pub(super) fn ports_listed<R: Runtime>(app: &AppHandle<R>, ports: &[SerialPortDe
 /// else connected, `usb` is out for this session.
 async fn launch_answered<R: Runtime>(app: &AppHandle<R>, refused: bool) {
     let refused = app.state::<LocalReconnect>().answered(refused);
-    if !refused || app.state::<LocalOutputRegistry>().driven().is_some() {
+    if !refused || strip_to_drive(app).is_some() {
         return;
     }
     if let Err(error) = drop_local_output(app, Gone::Refused).await {
@@ -240,6 +255,9 @@ pub(super) fn ports_appeared<R: Runtime>(app: &AppHandle<R>, appeared: &[String]
     if app.try_state::<LocalReconnect>().is_none() {
         return;
     }
+    if !ports_of_strips_that_are_off(app, appeared.iter().map(String::as_str)).is_empty() {
+        strip_left_off(app);
+    }
     let saved = ports_to_bring_back(app);
     for port in appeared {
         if !saved.contains(port) {
@@ -249,6 +267,18 @@ pub(super) fn ports_appeared<R: Runtime>(app: &AppHandle<R>, appeared: &[String]
         let of = app.clone();
         let port = port.clone();
         later(app, async move { bring_back(&of, &port).await });
+    }
+}
+
+/// `listed` is what is left after a port went. With no strip there that is off, nobody need be told of one.
+pub(super) fn ports_went<R: Runtime>(app: &AppHandle<R>, listed: &[SerialPortDescriptor]) {
+    if app.try_state::<LocalReconnect>().is_none() {
+        return;
+    }
+    let left = listed.iter().filter(|port| port.is_supported);
+    let left = left.map(|port| port.name.as_str());
+    if ports_of_strips_that_are_off(app, left).is_empty() {
+        no_output_left(app);
     }
 }
 
@@ -319,6 +349,26 @@ pub fn restore_wled<R: Runtime>(app: &AppHandle<R>) {
 /// The one device to bring back: the registry holds one.
 pub(crate) fn saved_wled<R: Runtime>(app: &AppHandle<R>) -> Option<SavedWledSink> {
     shell_state::persisted(app)?.wled_sink_to_bring_back()
+}
+
+type AskWled = dyn Fn(&str) -> Result<WledDeviceInfo, CommandStatus> + Send + Sync;
+
+/// Managed only by tests: who answers for a WLED device in place of the network.
+pub(crate) struct WledAskHandle(pub(crate) Arc<AskWled>);
+
+/// `ask_wled`, for a caller that is given nobody to ask.
+pub(crate) fn wled_asker<R: Runtime>(
+    app: &AppHandle<R>,
+) -> impl Fn(&str) -> Result<WledDeviceInfo, CommandStatus> + Send + 'static {
+    let handle = app.try_state::<WledAskHandle>();
+    let answers = handle.map(|handle| Arc::clone(&handle.0));
+    if cfg!(test) && answers.is_none() {
+        panic!("a test would ask the network for a WLED device — manage a WledAskHandle");
+    }
+    move |ip| match &answers {
+        Some(answers) => answers(ip),
+        None => ask_wled(ip),
+    }
 }
 
 /// What the device says of itself. Asked first because UDP answers nothing: binding a device that is

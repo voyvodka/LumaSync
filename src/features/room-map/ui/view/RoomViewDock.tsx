@@ -140,7 +140,7 @@ export function RoomViewDock({
     if (light.kind === "hue") return hueBlink(identify, light, canIdentify, t);
     return {
       busy: blink.busyId === light.id,
-      blocked: !strip ? t("roomMap:view.blinkNoBacklight") : stripNow?.blinks ? null : t("roomMap:view.blinkOffline"),
+      blocked: !strip ? t("roomMap:view.blinkNoBacklight") : stripNow?.status === "connected" ? null : t(stripNow?.off ? "roomMap:view.blinkOff" : "roomMap:view.blinkOffline"),
       failure: stripFailure === null ? null : t(FLASH_PROBLEM_KEYS[stripFailure]),
       onPress: () => void blink.blink(light.id, stripNow?.id ?? null),
     };

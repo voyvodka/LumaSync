@@ -3,78 +3,67 @@ import { describe, expect, it } from "vitest";
 
 import { hueLight, hueRow, stripLight, stripRow } from "@/test/lights";
 
-import { lightName, lightSwitch, lightToFix, lightsOf, targetsAfterToggle } from "../lights";
+import { UNSAVED_STRIP_ID, lightName, lightSwitch, lightToFix, lightsOf, noneIsOn } from "../lights";
 
 const strip = stripLight("lit");
 const hue = hueLight("lit");
 const t = ((key: string) => key) as unknown as TFunction;
 
 describe("lightSwitch", () => {
-  it("follows the choice while more than one can light", () => {
-    expect(lightSwitch(strip, [strip, hue])).toEqual({ checked: true, disabled: false });
-    expect(lightSwitch(hueLight("off"), [strip, hueLight("off")])).toEqual({ checked: false, disabled: false });
+  it("is each light's own, whatever the others are", () => {
+    const desk = stripLight("off", { id: "strip-2" });
+    expect(lightSwitch(strip, [strip, desk, hue])).toBe(true);
+    // Beside a strip that is on it had nothing to press: the two shared one switch.
+    expect(lightSwitch(desk, [strip, desk, hue])).toBe(false);
   });
 
-  // The strip is chosen and unplugged: turning Hue off would leave nothing lit.
-  it("keeps the last light that can light on", () => {
+  // It was held on: the user could end the mode and not say that this light stays dark.
+  it("lets go of the last light that is on", () => {
+    expect(lightSwitch(strip, [strip])).toBe(true);
+    expect(lightSwitch(strip, [strip, hueLight("off")])).toBe(true);
+  });
+
+  // It can try for hours: the switch jumped to off by itself, and could not be used.
+  it("stays as the user left it while a light is on its way", () => {
+    for (const way of [hueLight("waiting"), hueLight("unreachable", { reason: null }), stripLight("connecting")]) {
+      expect(lightSwitch(way, [way, strip])).toBe(true);
+    }
+  });
+
+  it("is not there for a light whose way on is its page", () => {
     const gone = stripLight("notConnected");
-    expect(lightSwitch(hue, [gone, hue])).toEqual({ checked: true, disabled: true });
-    // Its page is the way on.
     expect(lightSwitch(gone, [gone, hue])).toBeNull();
   });
 
   // With Hue lit, a strip just plugged in and never laid out locked every mode; leaving it out is the way on.
-  it("lets go of a strip with no layout while another light can light", () => {
+  it("lets go of a strip with no layout beside another light", () => {
     const bare = stripLight("noLeds");
-    expect(lightSwitch(bare, [bare, hue])).toEqual({ checked: true, disabled: false });
+    expect(lightSwitch(bare, [bare, hue])).toBe(true);
     expect(lightSwitch(bare, [bare])).toBeNull();
   });
 
-  it("counts any number of lights, on any output", () => {
-    const desk = stripLight("lit", { id: "strip-2" });
-    // Two strips on one output go off together, so they are the last light together.
-    expect(lightSwitch(strip, [strip, desk])).toEqual({ checked: true, disabled: true });
-    expect(lightSwitch(strip, [strip, desk, hue])).toEqual({ checked: true, disabled: false });
-  });
-
-  // The output is on already: a press would have changed nothing.
-  it("has no press to offer for a strip that is off beside one on the same output", () => {
-    const desk = stripLight("off", { id: "strip-2" });
-    expect(lightSwitch(desk, [strip, desk, hue])).toEqual({ checked: false, disabled: true });
-    expect(lightSwitch(desk, [stripLight("off"), desk, hue])).toEqual({ checked: false, disabled: false });
-  });
-
-  // It can try for hours: the switch jumped to off by itself, and could not be used.
-  it("lets go of a Hue the app is getting back, and of the strip beside it", () => {
-    const back = hueLight("unreachable", { reason: null });
-    expect(lightSwitch(back, [strip, back])).toEqual({ checked: true, disabled: false });
-    expect(lightSwitch(strip, [strip, back])).toEqual({ checked: true, disabled: false });
-    expect(lightSwitch(back, [stripLight("off"), back])).toEqual({ checked: true, disabled: true });
-  });
-
-  it("lets go of a light still on its way, but not of the last one lit beside it", () => {
-    const waiting = hueLight("waiting");
-    expect(lightSwitch(waiting, [strip, waiting])).toEqual({ checked: true, disabled: false });
-    expect(lightSwitch(strip, [strip, waiting])).toEqual({ checked: true, disabled: true });
-    // A mode left on a strip that is still to connect ends.
-    const opening = stripLight("connecting");
-    expect(lightSwitch(opening, [opening, hue])).toEqual({ checked: true, disabled: false });
-    expect(lightSwitch(hue, [opening, hue])).toEqual({ checked: true, disabled: true });
+  it("is not there for a strip nobody saved, which has no id to switch it by", () => {
+    const unsaved = stripLight("ready", { id: UNSAVED_STRIP_ID });
+    expect(lightSwitch(unsaved, [unsaved, hue])).toBeNull();
   });
 });
 
-describe("targetsAfterToggle", () => {
-  it("adds and leaves out the light's own output only", () => {
-    expect(targetsAfterToggle(strip, [strip, hue], ["usb", "hue"])).toEqual(["hue"]);
-    const off = stripLight("off");
-    expect(targetsAfterToggle(off, [off, hue], ["hue"])).toEqual(["usb", "hue"]);
+describe("noneIsOn", () => {
+  it("is so with lights that are all switched off, and not without any", () => {
+    expect(noneIsOn([stripLight("off"), hueLight("off")])).toBe(true);
+    expect(noneIsOn([stripLight("off"), hue])).toBe(false);
+    // Unplugged and still on: that one is missing, not switched off.
+    expect(noneIsOn([stripLight("notConnected"), hueLight("off")])).toBe(false);
+    expect(noneIsOn([])).toBe(false);
   });
 
-  // Out of the session for as long as its area is waited for.
-  it("keeps a Hue about to join, and leaves it out when that is what is pressed", () => {
-    const waiting = hueLight("waiting");
-    expect(targetsAfterToggle(strip, [strip, waiting], ["usb"])).toEqual(["hue"]);
-    expect(targetsAfterToggle(waiting, [strip, waiting], ["usb"])).toEqual(["usb"]);
+  // A bridge that was just paired: the guide went on to "turn on Ambilight", which no switch makes work.
+  it("does not count a Hue whose setup is not finished", () => {
+    const [bridge] = lightsOf([hueRow("off")], [], null, false);
+    expect(noneIsOn([bridge!])).toBe(false);
+    expect(noneIsOn([bridge!, stripLight("off")])).toBe(true);
+    // Switched on, its own word says what is missing.
+    expect(lightsOf([hueRow("noLights")], [], null, false)[0]).toMatchObject({ unfinished: null, tone: "fault" });
   });
 });
 
@@ -94,10 +83,10 @@ describe("lightsOf", () => {
       stripRow("ready", { id: "shelf", brand: "wled", address: "10.0.0.5", deviceName: null }),
       hueRow("lit", { deviceName: "Hue Bridge" }),
     ];
-    expect(lightsOf(rows).map(({ kind, target, page, device }) => ({ kind, target, page, device }))).toEqual([
-      { kind: "usb", target: "usb", page: "strips", device: "CH340 USB Serial" },
-      { kind: "wled", target: "usb", page: "strips", device: "10.0.0.5" },
-      { kind: "hue", target: "hue", page: "hue", device: null },
+    expect(lightsOf(rows).map(({ kind, page, device }) => ({ kind, page, device }))).toEqual([
+      { kind: "usb", page: "strips", device: "CH340 USB Serial" },
+      { kind: "wled", page: "strips", device: "10.0.0.5" },
+      { kind: "hue", page: "hue", device: null },
     ]);
   });
 });
@@ -110,6 +99,14 @@ describe("lightToFix", () => {
     expect(lightToFix([gone, hueLight("off")])).toBe(gone);
     expect(lightToFix([stripLight("off")])).toBeNull();
     expect(lightToFix([])).toBeNull();
+  });
+
+  it("is a Hue whose setup is not finished, where no light is in trouble", () => {
+    const [desk, bridge] = lightsOf([stripRow("off"), hueRow("off")], [], null, false);
+    expect(lightToFix([desk!, bridge!])).toMatchObject({ id: "hue", page: "hue", word: "lights:state.notSetUp" });
+    expect(bridge).toMatchObject({ word: "lights:state.off", tone: "rest" });
+    const gone = stripLight("notConnected");
+    expect(lightToFix([gone, bridge!])).toBe(gone);
   });
 });
 

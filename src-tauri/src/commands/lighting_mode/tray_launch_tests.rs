@@ -168,6 +168,7 @@ fn a_scene_chosen_before_the_strip_was_there_comes_up_on_it() {
 fn a_windows_choice_before_its_launch_restore_is_refused_and_told_at_once() {
     let rig = before_the_strip(saved_ambilight(), &["usb"]);
     let chosen = super::outputs::ApplyOutputsRequest {
+        lights: None,
         origin: LightingOrigin::User,
         ..tray_request(LightingModeKind::Solid)
     };
@@ -246,7 +247,7 @@ fn a_scene_refused_for_good_before_the_page_was_there_is_told_to_it() {
     );
 }
 
-/// The launch opens only the strips that are on, so one that is off is not late.
+/// The launch opens only the strips that are on, so one that is off is not late: there is no light on.
 #[test]
 fn a_scene_no_strip_of_the_launch_is_there_for_is_told_at_once() {
     let rig = before_the_strip(saved_ambilight(), &["usb"]);
@@ -269,7 +270,7 @@ fn a_scene_no_strip_of_the_launch_is_there_for_is_told_at_once() {
 
     let told = snapshot(&rig).last_outcome.expect("it is answered");
     assert_eq!(told.request_id, refused.request_id);
-    assert_eq!(told.status.code, "OUTPUTS_REFUSED");
+    assert_eq!(told.status.code, "OUTPUTS_NO_LIGHTS");
     assert_eq!(saved_kind(&rig), json!("ambilight"));
 }
 

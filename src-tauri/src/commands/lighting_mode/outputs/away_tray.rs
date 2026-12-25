@@ -252,6 +252,7 @@ pub(crate) fn tray_request(kind: LightingModeKind) -> ApplyOutputsRequest {
             ..LightingModeConfig::default()
         }),
         targets: None,
+        lights: None,
         origin: LightingOrigin::Tray,
         scene: None,
     }
@@ -358,6 +359,7 @@ pub(crate) async fn play_from_tray<R: Runtime>(
     let request = ApplyOutputsRequest {
         mode: Some(mode),
         targets: None,
+        lights: None,
         origin: LightingOrigin::Tray,
         scene,
     };
@@ -466,6 +468,7 @@ pub(crate) async fn dim_from_tray<R: Runtime>(
                 ..LightingModeConfig::default()
             }),
             targets: None,
+            lights: None,
             origin: LightingOrigin::Tray,
             scene: stored.level.map(|_| ScenePlay {
                 level: Some(brightness),
@@ -497,16 +500,39 @@ pub fn set_tray_brightness<R: Runtime>(app: &AppHandle<R>, brightness: f32) {
     });
 }
 
-/// The body of `release_hue_output`.
+/// Takes Hue out of the running mode and stops its stream, for a bridge that is forgotten. With nothing else
+/// selected the mode ends, the way Off does; nothing is saved either way.
 pub(crate) async fn release_hue_with<R: Runtime>(
     app: &AppHandle<R>,
     trigger: HueRuntimeTriggerSource,
+) -> Result<ApplyOutputsResult, String> {
+    take_hue_out(app, trigger, |intent| intent.give_up(OutputTarget::Hue)).await
+}
+
+/// The same for an area that is deleted. Hue is still switched on, so it is only missing from here on: it is one
+/// press, or one more try, from joining an area that is made again.
+pub(crate) async fn release_hue_of_its_area<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<ApplyOutputsResult, String> {
+    let state = app.state::<LightingRuntimeState>();
+    let trigger = HueRuntimeTriggerSource::DeviceSurface;
+    take_hue_out(app, trigger, |intent| {
+        intent.miss(OutputTarget::Hue);
+        state.outputs.app_light_lost(OutputTarget::Hue);
+    })
+    .await
+}
+
+async fn take_hue_out<R: Runtime>(
+    app: &AppHandle<R>,
+    trigger: HueRuntimeTriggerSource,
+    leave: impl FnOnce(&mut LightingIntent),
 ) -> Result<ApplyOutputsResult, String> {
     let state = app.state::<LightingRuntimeState>();
     let mut previous = OutputTargets::new();
     let ticket = state.outputs.admit(|intent| {
         previous.clone_from(&intent.targets);
-        intent.give_up(OutputTarget::Hue);
+        leave(intent);
     });
     let picture = choice_pressed(app);
     cancel_boot_retry(app, "Hue was stopped");
@@ -515,13 +541,18 @@ pub(crate) async fn release_hue_with<R: Runtime>(
     released
 }
 
-/// The body of `restart_hue_output`.
+/// Opens a fresh Hue stream for the running mode. While Off there is none to join: a Hue that was missing is
+/// in the session again, and nothing else is touched.
 pub(crate) async fn restart_hue_with<R: Runtime>(
     app: &AppHandle<R>,
 ) -> Result<ApplyOutputsResult, String> {
     let state = app.state::<LightingRuntimeState>();
     let Some(ticket) = state.outputs.admit_hue_restart() else {
         info!("[outputs] Hue restart: lighting is off, nothing to join");
+        let intent = state.outputs.intent();
+        state
+            .snapshot
+            .publish(app, |snapshot| snapshot.select(&intent));
         return Ok(ApplyOutputsResult {
             status: nothing_running_status(),
             request_id: state.outputs.lease_id(),

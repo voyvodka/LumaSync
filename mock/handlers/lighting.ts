@@ -28,15 +28,17 @@ import {
   type LightingRuntimeSnapshot,
   type UsbHeldOutReason,
 } from "../../src/shared/contracts/lightingRuntime";
-import { OUTPUT_TARGETS, type AmbilightPayload, type LightingModeConfig, type LightingModeKind } from "../../src/shared/contracts/mode";
+import type { AmbilightPayload, LightingModeConfig, LightingModeKind } from "../../src/shared/contracts/mode";
 import { LED_TEST_STATUS, PREVIEW_COMMANDS } from "../../src/shared/contracts/preview";
 import type { ShellState } from "../../src/shared/contracts/shell";
-import { APP_LIGHT_NO_OUTPUT_ON, type AppLight } from "../../src/shared/contracts/appLight";
+import type { AppLight } from "../../src/shared/contracts/appLight";
 import { readStoredScenes, sceneLevel as levelOf, sceneSmoothing, toModeConfig } from "../../src/features/scenes/model/sceneLibrary";
 import { appRows, appsWorld, sayOfApps } from "../apps";
 import { emitMockEvent } from "../events";
-import { isReachable, lightRows } from "../lights";
+import { forgetWhatItSays, isReachable, lightCounts, lightRows } from "../lights";
 import { getWorld, mutate, subscribe } from "../state";
+import { connect, letGo } from "../stripLinks";
+import { switchLights, type LightChoice } from "../switchLights";
 import { applyLightingMode, stopLightingMode } from "./device";
 import { activeStreamerHeld, restartHueStream, startHueStream, stopHueStream } from "./hue";
 import { onResponseSaved, patchShellStateAsRust, removeShellStateKeys, writeShellStateKey } from "./shell";
@@ -44,6 +46,9 @@ import { stripsOf } from "../../src/features/strips/model/stripSelectors";
 import { status } from "./status";
 import type { TypedHandlers } from "./types";
 import { endScene, onSceneStart } from "./windowless";
+
+/** The order Rust lists the outputs in. */
+const OUTPUT_TARGETS: readonly HueRuntimeTarget[] = ["usb", "hue"];
 
 let revision = 0;
 let requestId = 0;
@@ -64,6 +69,18 @@ let sceneLevel: number | null = null;
 /** As Rust's `StoredTuning.rests_at`: the scene that was switched off or went out with its strip, which its mode
  *  turned on again is. */
 let restsAt: { kind: LightingModeConfig["kind"]; level: number } | null = null;
+
+/** Selects again what the session went on without and the user has on. */
+function bringMissing(): void {
+  const on = savedTargets(true);
+  selection = OUTPUT_TARGETS.filter((target) => selection?.includes(target) || (missing.includes(target) && on.includes(target)));
+  missing = missing.filter((target) => !selection?.includes(target));
+}
+
+function saveLightsOut(): void {
+  const saved = (getWorld().shellState as ShellState).lightingMode;
+  if (saved) patchShellStateAsRust({ lightingMode: { ...saved, kind: "off" } });
+}
 
 function miss(target: HueRuntimeTarget): void {
   if (!missing.includes(target)) missing = OUTPUT_TARGETS.filter((each) => each === target || missing.includes(each));
@@ -111,9 +128,10 @@ export const isTesting = (): boolean => runningTest !== null;
 
 const CHOICES: readonly LightingOrigin[] = [LIGHTING_ORIGIN.USER, LIGHTING_ORIGIN.TRAY, LIGHTING_ORIGIN.POPUP];
 
-function savedTargets(): HueRuntimeTarget[] {
+/** `exactly`: none saved is none, where the lights themselves are asked for. */
+function savedTargets(exactly = false): HueRuntimeTarget[] {
   const saved = getWorld().shellState?.lastOutputTargets;
-  return Array.isArray(saved) && saved.length > 0 ? [...saved] : ["usb"];
+  return Array.isArray(saved) && (exactly || saved.length > 0) ? [...saved] : ["usb"];
 }
 
 function snapshot(): LightingRuntimeSnapshot {
@@ -130,6 +148,7 @@ function snapshot(): LightingRuntimeSnapshot {
     activeTargets: mode.kind === "off" ? [] : targets.filter((t) => t !== "hue" || hue.streaming),
     selectedTargets: selection ?? savedTargets(),
     missingTargets: [...missing],
+    ...lightCounts(),
     phase: "idle",
     requestId: requestId || null,
     hueHeldOutReason: heldOut,
@@ -183,7 +202,8 @@ function stopHueIfStreaming(): void {
   if (getWorld().hue.streaming) stopHueStream();
 }
 
-function releaseHue(): ApplyOutputsResult {
+/** `release_hue_with` in `outputs/away_tray.rs`: Hue leaves the running mode, with its bridge or its area. */
+export function releaseHue(): ApplyOutputsResult {
   const outcome = emptyOutcome();
   mutate((w) => {
     w.hue.streaming = false;
@@ -207,38 +227,25 @@ function hueRefusal(): HueLeftOutReason {
   return HUE_LEFT_OUT_REASON.UNREACHABLE;
 }
 
-/** `restart_hue_with` in `outputs/away_tray.rs`: a fresh stream, with Hue in the running mode. */
-function restartHue(): ApplyOutputsResult {
-  const outcome = emptyOutcome();
+/** `restart_hue_with` in `outputs/away_tray.rs`: a fresh stream for a Hue that is switched on, in the mode that
+ * runs. */
+export function restartHue(): void {
   const running = getWorld().lighting.mode;
-  if (running.kind === "off") return reply("OUTPUTS_NOTHING_RUNNING", outcome);
-
+  if (running.kind === "off") return;
   const chosen = selection ?? savedTargets();
   selection = chosen.includes("hue") ? chosen : [...chosen, "hue"];
   missing = missing.filter((target) => target !== "hue");
-  const saved = savedTargets();
-  if (!saved.includes("hue")) writeShellStateKey("lastOutputTargets", [...saved, "hue"]);
   heldOut = null;
-
-  const started = restartHueStream();
-  outcome.hueStartCode = started.status.code;
-  if (started.active) {
-    applyLightingMode({ ...running, targets: selection });
-    return reply("OUTPUTS_APPLIED", outcome);
-  }
-  const reason = hueRefusal();
-  if (!selection.includes("usb")) {
+  if (!restartHueStream().active) {
     // On Hue alone the mode keeps running, for the next try to join.
-    outcome.hueNotStarted = reason;
-    return reply("OUTPUTS_REFUSED", outcome, "HUE_NOT_READY");
+    if (selection.includes("usb")) {
+      heldOut = hueRefusal();
+      selection = ["usb"];
+      miss("hue");
+    }
   }
-  heldOut = reason;
-  outcome.hueLeftOut = reason;
-  outcome.droppedTargets = ["hue"];
-  selection = ["usb"];
-  miss("hue");
   applyLightingMode({ ...running, targets: selection });
-  return reply("OUTPUTS_APPLIED_PARTIAL", outcome);
+  publish();
 }
 
 /** The app of `row` came to the front: its light over what runs, which is held (`outputs/app_light.rs`). */
@@ -249,17 +256,17 @@ export function appOpens(row: string, light: AppLight): void {
   const config = "sceneId" in light ? scene && toModeConfig(scene) : { kind: light.kind };
   if (!config) return;
   const response = scene ? sceneSmoothing(scene) : getWorld().shellState.lightingIntensityPreset;
-  const refuse = (reason: string, outcome: ApplyOutputsOutcome) => {
-    const refusal = status("OUTPUTS_REFUSED", "Mock lighting transaction", reason);
+  const refuse = (code: LightingOutputsStatusCode, reason: string | null, outcome: ApplyOutputsOutcome) => {
+    const refusal = status(code, "Mock lighting transaction", reason);
     sayOfApps({ refused: { row, why: { requestId: 0, origin: LIGHTING_ORIGIN.BOOT, kind: config.kind, status: refusal, outcome } } });
   };
   if (config.kind === "off") stopLightingMode();
-  else if (selection?.length === 0) return refuse(APP_LIGHT_NO_OUTPUT_ON, emptyOutcome());
+  else if ((selection ?? savedTargets(true)).length === 0) return refuse("OUTPUTS_NO_LIGHTS", null, emptyOutcome());
   else {
     const looks = { solid: config.solid ?? mode.solid, ambilight: config.ambilight ?? mode.ambilight, effect: config.effect ?? mode.effect };
     const applied = applyLightingMode({ kind: config.kind, ...looks, targets: selection ?? savedTargets() });
     if (applied.mode.kind !== config.kind) {
-      return refuse(applied.status.code, { ...emptyOutcome(), applyStatus: applied.status });
+      return refuse("OUTPUTS_REFUSED", applied.status.code, { ...emptyOutcome(), applyStatus: applied.status });
     }
     sceneLevel = scene ? levelOf(scene) : null;
     const { solid, ambilight, effect } = looks;
@@ -404,6 +411,32 @@ export function localOutputConnected(): void {
   publish();
 }
 
+/** `forget_strip` in `lights/switch.rs`: the last strip that was on is out of the list. */
+export function turnStripsOff(): void {
+  writeShellStateKey("lastOutputTargets", savedTargets(true).filter((target) => target !== "usb"));
+  selection = (selection ?? []).filter((target) => target !== "usb");
+  missing = missing.filter((target) => target !== "usb");
+  if (selection.length === 0 && getWorld().lighting.mode.kind === "off") saveLightsOut();
+  publish();
+}
+
+/** `switch_saved` in `outputs/switch.rs`: written, the strips that came on connected, the others let go. */
+function switchSaved(choice: LightChoice): void {
+  const before = stripsOf(getWorld().shellState as ShellState);
+  const next = switchLights(before, savedTargets(true), choice);
+  patchShellStateAsRust({ ledStrips: next.strips, lastOutputTargets: next.targets });
+  for (const strip of next.strips) {
+    if (strip.transport !== null && !strip.enabled) letGo(strip);
+    if (choice[strip.id] !== undefined) forgetWhatItSays(strip.id);
+  }
+  for (const strip of next.strips) if (strip.enabled && choice[strip.id]) connect(strip);
+  const strips = next.targets.includes("usb");
+  const hue = choice.hue ?? (selection ?? savedTargets()).includes("hue");
+  selection = [...(strips ? (["usb"] as const) : []), ...(hue ? (["hue"] as const) : [])];
+  missing = missing.filter((target) => (target === "hue" ? choice.hue === undefined : next.targets.includes("usb")));
+  if (strips) unasked = false;
+}
+
 /** `HUE_BRIDGE_STATE_KEYS` in `commands/hue/forget.rs`. */
 const HUE_BRIDGE_STATE_KEYS = [
   "lastHueBridge",
@@ -439,10 +472,19 @@ export const lightingRuntimeHandlers = {
       return reply("OUTPUTS_APPLIED", outcome);
     }
 
-    if (request.mode || request.targets) endScene();
     // A step of an edit under an app's light is that run's: `change_the_run` in `outputs/app_light.rs`.
     const adjustsApp = request.scene?.adjusts === true && appsWorld().before !== null;
     const choice = CHOICES.includes(request.origin) && !adjustsApp;
+    const lights = request.lights && Object.keys(request.lights).length > 0 ? request.lights : null;
+    if (lights) {
+      const stranger = Object.keys(lights).find((id) => !lightRows().some((row) => row.id === id));
+      if (stranger !== undefined || request.targets || !choice) {
+        const why = stranger === undefined ? "lights beside something that rules them out" : `unknown light "${stranger}"`;
+        return reply("OUTPUTS_INVALID_REQUEST", outcome, why);
+      }
+    }
+    if (request.mode || request.targets || lights) endScene();
+    if (lights) switchSaved(lights);
     if (choice && request.mode) chooseOverApp();
     if (request.targets) {
       const before = selection ?? savedTargets();
@@ -457,7 +499,8 @@ export const lightingRuntimeHandlers = {
         writeShellStateKey("lastOutputTargets", OUTPUT_TARGETS.filter((t) => saved.includes(t) || added.includes(t)));
       }
     }
-    if (choice && (request.mode || request.targets)) {
+    if (choice && request.mode && request.mode.kind !== "off" && (selection ?? savedTargets()).length === 0) bringMissing();
+    if (choice && (request.mode || request.targets || lights)) {
       heldOut = null;
       usbHeldOut = null;
     }
@@ -492,7 +535,20 @@ export const lightingRuntimeHandlers = {
         if (ended) stopLightingMode();
         stopHueIfStreaming();
         outcome.modeEnded = ended;
-        return reply("OUTPUTS_APPLIED", outcome, null, answers);
+        if (choice && (ended || !request.mode)) {
+          // `save_lights_out`: the last light off is an Off for the next launch too. An app's light goes out with
+          // it, and the user's own is what rests.
+          const users = takeBeforeApp();
+          if (users) {
+            mutate((w) => {
+              w.lighting.mode = { ...users, kind: "off" };
+            });
+          }
+          const rests = users?.kind ?? kind;
+          if (rests !== "off") restsAt = sceneLevel === null ? null : { kind: rests, level: sceneLevel };
+          saveLightsOut();
+        }
+        return reply(request.mode ? "OUTPUTS_NO_LIGHTS" : "OUTPUTS_APPLIED", outcome, null, answers);
       }
       if (run.includes("hue") && !getWorld().hue.streaming) {
         outcome.hueStartCode = startHueStream().status.code;
@@ -613,9 +669,6 @@ export const lightingRuntimeHandlers = {
     publish();
     return { status: status("RETUNE_APPLIED", "Retuned") };
   },
-
-  [LIGHTING_RUNTIME_COMMANDS.RELEASE_HUE_OUTPUT]: () => releaseHue(),
-  [LIGHTING_RUNTIME_COMMANDS.RESTART_HUE_OUTPUT]: () => restartHue(),
 
   // `previewOnly` derivation mirrors `start_led_test_pattern`'s target
   // resolution (`src-tauri/src/commands/lighting_mode/led_test_pattern.rs`):

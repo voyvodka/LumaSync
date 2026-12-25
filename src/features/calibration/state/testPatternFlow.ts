@@ -1,14 +1,16 @@
 import { LED_TEST_STATUS, type LedTestPatternResult, type LedTestStatusCode } from "@/shared/contracts/preview";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
-import { LIGHT_BRAND, type LightId } from "@/shared/contracts/lights";
+import { LIGHT_BRAND, LIGHT_REASON, LIGHT_STATE, type LightId } from "@/shared/contracts/lights";
+import { isThere } from "@/features/lights/model/lightState";
 import { lightsStore } from "@/features/lights/state/lightsStore";
 import { acquireHueForTest, releaseHueAfterTest } from "@/features/mode/modeApi";
-import { shellStore } from "@/features/persistence/shellStore";
 
 import { startLedTestPattern, stopLedTestPattern } from "../../preview/previewApi";
 import type { LedCalibrationConfig } from "../model/contracts";
 
-export type TestPatternMode = "sending" | "preview-only";
+/** Where a running test goes. By the strip that is laid out: with Hue on, the test can light Hue and leave that
+ *  strip dark, `strip-off` or `strip-away`. */
+export type TestPatternMode = "sending" | "preview-only" | "strip-off" | "strip-away";
 
 export interface TestPatternSnapshot {
   isEnabled: boolean;
@@ -25,6 +27,8 @@ export interface TestPatternSnapshot {
 
 interface CreateTestPatternFlowDeps {
   startPattern: () => Promise<LedTestPatternResult>;
+  /** The strip that is laid out, as the test finds it. */
+  strip?: () => "there" | "off" | "away";
   stopPattern: () => Promise<LedTestPatternResult>;
   /** The test ended without a stop of this flow's. */
   onEnded?: () => void;
@@ -60,12 +64,13 @@ export function createTestPatternFlow(deps: CreateTestPatternFlowDeps): TestPatt
 
   const start = async (): Promise<TestPatternSnapshot> => {
     const layout = config;
+    const strip = deps.strip?.() ?? "there";
     const result = await deps.startPattern();
     snapshot = {
-      // The backend owns this verdict. Reporting "sending" from a cached
+      // The backend owns the verdict that something gets light. Reporting "sending" from a cached
       // connection flag is exactly how the previous no-op stayed hidden.
       isEnabled: result.active,
-      mode: result.previewOnly ? "preview-only" : "sending",
+      mode: strip === "off" ? "strip-off" : result.previewOnly ? "preview-only" : strip === "away" ? "strip-away" : "sending",
       lastStatus: result.status.code,
       layout: result.active ? layout : null,
       runId: result.active ? (result.runId ?? null) : null,
@@ -124,24 +129,23 @@ export function isTestPatternFailure(status: LedTestStatusCode | null): boolean 
   );
 }
 
-/** What the test runs on: the strip being laid out, switched on or not, and Hue where it is on. */
-function namedLights(stripId: LightId): LightId[] {
-  const hue = lightsStore.store.get().snapshot?.lights.find(({ brand, on }) => brand === LIGHT_BRAND.HUE && on);
-  return hue ? [stripId, hue.id] : [stripId];
+const hueThatIsOn = () => lightsStore.store.get().snapshot?.lights.find(({ brand, on }) => brand === LIGHT_BRAND.HUE && on);
+
+/** `there` for one the list does not have: a strip that is connected and not saved. */
+function stripNow(stripId: LightId | undefined): "there" | "off" | "away" {
+  const row = lightsStore.store.get().snapshot?.lights.find(({ id }) => id === stripId);
+  if (row === undefined) return "there";
+  if (!row.on) return "off";
+  // One that is written to and does not take it, or did not start last time, is connected all the same.
+  const there = isThere(row) || row.state === LIGHT_STATE.SILENT || row.reason === LIGHT_REASON.FAULT;
+  return there ? "there" : "away";
 }
 
-/** With no strip saved yet: the outputs the user last lit. Hardcoding `["usb"]` here meant a Hue-only
- * setup could never get anything but a preview out of LED Setup's test. */
-async function resolveTestTargets(): Promise<HueRuntimeTarget[]> {
-  try {
-    const state = await shellStore.load();
-    if (state.lastOutputTargets && state.lastOutputTargets.length > 0) {
-      return [...state.lastOutputTargets];
-    }
-  } catch (error) {
-    console.error("[LumaSync] testPatternFlow could not read the output targets:", error);
-  }
-  return ["usb"];
+/** What the test runs on: the strip being laid out, and Hue where it is on. A strip that is switched off is
+ *  not lit for it, and the page says so. */
+function namedLights(stripId: LightId): LightId[] {
+  const hue = hueThatIsOn();
+  return hue ? [stripId, hue.id] : [stripId];
 }
 
 export function createDefaultTestPatternFlow(initialConfig?: LedCalibrationConfig, stripId?: LightId): TestPatternFlow {
@@ -149,6 +153,7 @@ export function createDefaultTestPatternFlow(initialConfig?: LedCalibrationConfi
   let handedBack: Promise<void> = Promise.resolve();
 
   const flow = createTestPatternFlow({
+    strip: () => stripNow(stripId),
     onConfigChange: (config) => {
       currentConfig = config;
     },
@@ -158,7 +163,8 @@ export function createDefaultTestPatternFlow(initialConfig?: LedCalibrationConfi
     // what is on screen, not the last save.
     startPattern: async () => {
       const lights = stripId === undefined ? null : namedLights(stripId);
-      const targets: HueRuntimeTarget[] = lights === null ? await resolveTestTargets() : lights.length > 1 ? ["usb", "hue"] : ["usb"];
+      // With no strip saved yet there is no id for the one that is connected: the outputs name it.
+      const targets: HueRuntimeTarget[] = hueThatIsOn() ? ["usb", "hue"] : ["usb"];
       // Behind it, the release would take away the stream this start opens.
       await handedBack;
       await acquireHueForTest(targets);

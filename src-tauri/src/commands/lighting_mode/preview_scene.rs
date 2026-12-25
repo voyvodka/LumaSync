@@ -70,11 +70,11 @@ fn latency_sink<R: Runtime>(app: &AppHandle<R>) -> LatencySink {
     })
 }
 
-/// The outputs a scene lights: those the user chose that can be driven now, or
-/// every one that can when nothing was chosen. Hue only with its stream already
+/// The outputs a scene lights: those of the lights that are on that can be driven now, or
+/// every one that can where nobody ever chose. Hue only with its stream already
 /// up: the preview borrows one first (`borrow_hue_for_picture`), as a test pattern does.
-fn scene_targets(chosen: &OutputTargets, usb: bool, hue: bool) -> Vec<OutputTarget> {
-    let wants = |target: OutputTarget| chosen.is_empty() || chosen.contains(&target);
+fn scene_targets(chosen: Option<&OutputTargets>, usb: bool, hue: bool) -> Vec<OutputTarget> {
+    let wants = |target: OutputTarget| chosen.is_none_or(|chosen| chosen.contains(&target));
     let mut targets = Vec::new();
     if usb && wants(OutputTarget::Usb) {
         targets.push(OutputTarget::Usb);
@@ -87,8 +87,7 @@ fn scene_targets(chosen: &OutputTargets, usb: bool, hue: bool) -> Vec<OutputTarg
 
 /// The user lights Hue and it is set up, so a scene opens its stream too.
 pub fn scene_wants_hue<R: Runtime>(app: &AppHandle<R>) -> bool {
-    let chosen = chosen_targets(app);
-    (chosen.is_empty() || chosen.contains(&OutputTarget::Hue))
+    chosen_targets(app).is_none_or(|chosen| chosen.contains(&OutputTarget::Hue))
         && shell_state::persisted(app).is_some_and(|saved| {
             hue_start_request(&saved, HueRuntimeTriggerSource::System).is_some()
         })
@@ -133,7 +132,7 @@ fn light_scene<R: Runtime>(
     let strips = strips_from(&app.state::<LocalOutputRegistry>(), persisted.as_ref())?;
     let hue_runtime_state = app.state::<HueRuntimeStateStore>();
     let targets = scene_targets(
-        &chosen_targets(app),
+        chosen_targets(app).as_ref(),
         strips.primary().is_some(),
         hue_streams(app),
     );
@@ -464,16 +463,17 @@ mod tests {
     fn a_scene_lights_the_chosen_outputs_it_can_reach() {
         let usb_only: OutputTargets = [OutputTarget::Usb].into_iter().collect();
         assert_eq!(
-            scene_targets(&usb_only, true, true),
+            scene_targets(Some(&usb_only), true, true),
             vec![OutputTarget::Usb]
         );
-        assert!(scene_targets(&usb_only, false, true).is_empty());
-        let none = OutputTargets::new();
+        assert!(scene_targets(Some(&usb_only), false, true).is_empty());
         assert_eq!(
-            scene_targets(&none, true, true),
+            scene_targets(None, true, true),
             vec![OutputTarget::Usb, OutputTarget::Hue]
         );
-        assert_eq!(scene_targets(&none, false, true), vec![OutputTarget::Hue]);
-        assert!(scene_targets(&none, false, false).is_empty());
+        assert_eq!(scene_targets(None, false, true), vec![OutputTarget::Hue]);
+        assert!(scene_targets(None, false, false).is_empty());
+        let all_off = OutputTargets::new();
+        assert!(scene_targets(Some(&all_off), true, true).is_empty());
     }
 }

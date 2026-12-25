@@ -108,6 +108,8 @@ const calibration: Catalogue<typeof enCalibration> = {
     retrySave: "Tekrar dene",
     previewOnly: "Yalnız önizleme",
     outputActive: "Şeritte",
+    stripOff: "Şerit kapalı",
+    stripAway: "Şerit bağlı değil",
     noDisplays: "Ekran bulunamadı.",
     errors: {
       overlayNoDisplay: "Test kaplaması için kullanılabilir ekran yok.",

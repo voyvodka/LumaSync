@@ -12,7 +12,7 @@ import { useShellLights, type ShellLightsInput } from "../useShellLights";
 vi.mock("../../lightsApi", () => ({ getLights: () => new Promise(() => {}) }));
 vi.mock("../../lightsEventsApi", () => ({ listenLightsChanged: () => new Promise(() => {}) }));
 
-const input: ShellLightsInput = { localSink: null, selectedTargets: ["usb"], missingTargets: [] };
+const input: ShellLightsInput = { localSink: null, missingTargets: [], hueConfigured: true };
 const lights = (patch: Partial<ShellLightsInput> = {}) => renderHook(() => useShellLights({ ...input, ...patch })).result;
 
 beforeEach(() =>
@@ -33,6 +33,16 @@ describe("useShellLights", () => {
     ]);
     act(() => void lightsStore.ingest(lightsNow(stripRow("ready"))));
     expect(list.current.map(({ word }) => word)).toEqual(["lights:state.ready"]);
+  });
+
+  it("tells a Hue that lacks something from one that is only switched off", () => {
+    act(() => void lightsStore.ingest(lightsNow(hueRow("off"))));
+    const off = (patch: Partial<ShellLightsInput> = {}) => lights(patch).current[0]!;
+    expect(off()).toMatchObject({ word: "lights:state.off", unfinished: null });
+    // A bridge whose key is gone, with its area.
+    expect(off({ hueConfigured: false })).toMatchObject({ word: "lights:state.off", unfinished: { word: "lights:state.notSetUp" } });
+    act(() => __setMissingHueAreaForTests("create"));
+    expect(off({ hueConfigured: false })).toMatchObject({ word: "lights:state.off", unfinished: { word: "lights:state.noArea" } });
   });
 
   // "No lights" is an area without any, not a bridge without an area.

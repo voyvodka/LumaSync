@@ -69,13 +69,14 @@ describe("App boot", () => {
       expect(choices()).toEqual([{ origin: "boot" }]);
     });
 
-    it("shows Off when Rust ran nothing, with the saved outputs still selected", async () => {
+    it("shows Off when Rust ran nothing, with the lights still switched on", async () => {
+      loadShellStateMock.mockResolvedValue({ lastSection: "general", ledCalibration: CALIBRATION, ...PAIRED });
       nextApplyRuns({ selectedTargets: ["usb", "hue"] });
 
       render(<App />);
 
       await bootDone();
-      await waitFor(() => expect(screen.getByTestId("output-targets")).toHaveTextContent("usb,hue"));
+      await waitFor(() => expect(screen.getByTestId("lights-on")).toHaveTextContent("strip-1,hue"));
       expect(screen.getByTestId("active-mode")).toHaveTextContent("off");
     });
 
@@ -202,6 +203,22 @@ describe("App boot", () => {
       });
       expect(screen.getByTestId("onboarding-notice")).toHaveTextContent("shell:notices.messages.onboarding.devices");
       expect(screen.getByTestId("onboarding-notice")).toHaveTextContent("1/3");
+    });
+
+    // It is in the list and off, so the guide took it for a light and went on to "turn on Ambilight".
+    it("stays at step 1 with a paired bridge that has no area yet", async () => {
+      env.isConnected = false;
+      installInvokeDispatch(false);
+      loadShellStateMock.mockResolvedValue({
+        lastSection: "general",
+        uiMode: "full",
+        lastHueBridge: { ip: "10.0.0.2", name: "Hue Bridge" },
+        hueAppKey: "key",
+      });
+
+      render(<App />);
+      await bootDone();
+      expect(await screen.findByTestId("onboarding-notice")).toHaveTextContent("1/3");
     });
 
     it("skips the guide for good from its own named action", async () => {

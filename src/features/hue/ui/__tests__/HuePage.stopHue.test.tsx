@@ -1,12 +1,12 @@
 // Stop retrying and Stop Hue used to call `stopHue` straight from the card,
 // so a running mode that named Hue kept its worker holding the stream's sender
-// through the stop. Both now go through `onStopHue`, which App wires to the mode
-// orchestrator; `stopHue` itself must never be reached from the card.
+// through the stop. Both now go through `onStopHue`, which App wires to Hue's
+// switch; `stopHue` itself must never be reached from the card.
 
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { HUE_RUNTIME_TRIGGER_SOURCE, type HueRuntimeState, type HueRuntimeWireStatusCode } from "@/shared/contracts/hue";
+import type { HueRuntimeState, HueRuntimeWireStatusCode } from "@/shared/contracts/hue";
 import type { HueRuntimeStatusView } from "@/features/hue/model/onboardingStatusCodes";
 import type { UseHueOnboardingResult } from "@/features/hue/useHueOnboarding";
 import { HuePage } from "../HuePage";
@@ -90,7 +90,7 @@ describe("HuePage — the card's Hue stops go through onStopHue", () => {
         persistError={false}
         zones={[]}
         onStopHue={onStopHue}
-        onRestartHue={async () => "OUTPUTS_APPLIED"}
+        onRestartHue={async () => {}}
         lightingOff={false}
         leftOutReason={null}
       />,
@@ -98,8 +98,7 @@ describe("HuePage — the card's Hue stops go through onStopHue", () => {
 
     fireEvent.click(screen.getByRole("button", { name: label }));
 
-    expect(onStopHue).toHaveBeenCalledTimes(1);
-    expect(onStopHue).toHaveBeenCalledWith(HUE_RUNTIME_TRIGGER_SOURCE.DEVICE_SURFACE);
+    expect(onStopHue).toHaveBeenCalledOnce();
     expect(stopHueMock).not.toHaveBeenCalled();
   });
 
@@ -114,7 +113,7 @@ describe("HuePage — the card's Hue stops go through onStopHue", () => {
         persistError={false}
         zones={[]}
         onStopHue={onStopHue}
-        onRestartHue={async () => "OUTPUTS_APPLIED"}
+        onRestartHue={async () => {}}
         lightingOff={false}
         leftOutReason={null}
       />,
@@ -124,6 +123,6 @@ describe("HuePage — the card's Hue stops go through onStopHue", () => {
     fireEvent.click(screen.getByRole("button", { name: "hue:page.more" }));
     fireEvent.click(screen.getByRole("button", { name: "hue:actions.stop" }));
 
-    expect(onStopHue).toHaveBeenCalledExactlyOnceWith(HUE_RUNTIME_TRIGGER_SOURCE.DEVICE_SURFACE);
+    expect(onStopHue).toHaveBeenCalledOnce();
   });
 });

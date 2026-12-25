@@ -27,11 +27,10 @@ import {
   type HueAreaUndoOf,
 } from "../../src/shared/contracts/hueAreas";
 import { resolveHueChannelWorld } from "../../src/features/room-map/model/hueChannelPosition";
-import { LIGHTING_RUNTIME_COMMANDS } from "../../src/shared/contracts/lightingRuntime";
 import type { ShellState } from "../../src/shared/contracts/shell";
 import { channelsOf, counted, lampsOf, lightsOf, movedTo, revisionOf, spotOf } from "../hueAreas";
 import { getWorld, mutate, type MockHueArea } from "../state";
-import { lightingRuntimeHandlers } from "./lighting";
+import { releaseHue } from "./lighting";
 import { patchShellStateAsRust, removeShellStateKeys } from "./shell";
 import { status } from "./status";
 import type { TypedHandlers } from "./types";
@@ -165,7 +164,7 @@ const allow = (id: string) => {
 /** Hue leaves the mode, and no area is chosen: what goes before the delete itself. */
 function letGoOf(area: MockHueArea): boolean {
   if (streamerOf(area) === HUE_AREA_STREAMER.OURS) {
-    lightingRuntimeHandlers[LIGHTING_RUNTIME_COMMANDS.RELEASE_HUE_OUTPUT]();
+    releaseHue();
   }
   const wasChosen = saved().lastHueAreaId === area.id;
   if (wasChosen) removeShellStateKeys(["lastHueAreaId"]);

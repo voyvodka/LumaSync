@@ -698,6 +698,7 @@ mod native {
         let launch = ApplyOutputsRequest {
             mode: None,
             targets: None,
+            lights: None,
             origin: LightingOrigin::Boot,
             scene: None,
         };
@@ -789,6 +790,67 @@ mod native {
         assert_eq!(says_after(&rig, 11).2, None, "the choice has its own");
         chooses(&rig, LightingModeKind::Off);
         assert_eq!(says_after(&rig, 11), is_well("Lights off"));
+    }
+
+    fn switches(rig: &Rig, lights: &[(&str, bool)]) {
+        let request = ApplyOutputsRequest {
+            lights: Some(
+                lights
+                    .iter()
+                    .map(|(id, on)| (id.to_string(), *on))
+                    .collect(),
+            ),
+            mode: None,
+            ..tray_request(LightingModeKind::Off)
+        };
+        block_on(apply_outputs_with(&rig.handle(), request)).expect("it resolves");
+    }
+
+    /// One light, then the last one, then a mode with none on: each is the user's own word.
+    #[test]
+    fn a_light_that_is_switched_off_raises_no_line_no_dot_and_no_message() {
+        let rig = over_a_rig(json!({
+            "lastOutputTargets": ["usb", "hue"],
+            "ledStrips": [strip_on("desk", TEST_PORT), strip_on("hall", "COM99")],
+        }));
+        let dot = || {
+            let tray = rig.app.state::<Tray<MockRuntime>>();
+            let desk = tray.desk();
+            desk.facts.view().sign.dot
+        };
+        chooses(&rig, LightingModeKind::Solid);
+        let (line, ..) = says_after(&rig, 11);
+        assert_eq!(line, Some(format!("{PULLED} · Go to Device")), "the hall's");
+
+        switches(&rig, &[("hall", false)]);
+        assert_eq!(says_after(&rig, 11), is_well("Solid Colour, 100%"));
+        switches(&rig, &[("hue", false)]);
+        assert_eq!(says_after(&rig, 11), is_well("Solid Colour, 100%"));
+        assert!(!dot());
+
+        switches(&rig, &[("desk", false)]);
+        assert_eq!(rig.running().kind, LightingModeKind::Off);
+        assert_eq!(says_after(&rig, 11), is_well("Lights off"));
+        chooses(&rig, LightingModeKind::Solid);
+        assert_eq!(says_after(&rig, 11), is_well("Lights off"));
+        assert!(!dot());
+    }
+
+    /// The last light that is lit gives way to one that is not plugged in: the dark is explained at once.
+    #[test]
+    fn a_light_switched_on_that_is_not_there_is_said() {
+        let rig = over_a_rig(json!({
+            "lastOutputTargets": ["usb"],
+            "ledStrips": [strip_on("desk", TEST_PORT), strip_on("hall", "COM99")],
+        }));
+        switches(&rig, &[("hall", false)]);
+        chooses(&rig, LightingModeKind::Solid);
+        switches(&rig, &[("desk", false), ("hall", true)]);
+        assert_eq!(rig.running().kind, LightingModeKind::Off);
+        let (line, tooltip, told) = says_after(&rig, 0);
+        assert_eq!(line, Some(format!("{PULLED} · Go to Device")));
+        assert_eq!(tooltip, format!("LumaSync · {PULLED}"));
+        assert_eq!(told, None, "the user is looking");
     }
 
     /// Whoever locks the computer means the dark, whatever else is wrong by then.

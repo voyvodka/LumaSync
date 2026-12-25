@@ -60,6 +60,8 @@ Do these with the window closed unless the line says otherwise.
 - [ ] The same with "Off when locked or asleep" off: the notification comes ten seconds after the unlock.
 - [ ] With Hue lit and a strip connected that has no LED setup: the line says "LED setup needed", without a dot.
 - [ ] With the lights off, unplug the strip: no line, no dot.
+- [ ] With a mode on the strip and Hue, switch Hue off in Lights: no line, no dot. Switch the strip off too: the icon is
+      hollow and its text says "Lights off", with no line, no dot and no notification.
 - [ ] With Hue alone and the bridge without power, choose Ambilight: the line is there as soon as the choice has failed.
       Ten minutes later it is gone.
 - [ ] With both gone the line says "2 problems · Go to Lights".
