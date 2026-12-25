@@ -16,12 +16,15 @@ use crate::commands::device_handshake::{
     encode_handshake_ping, SerialRoundTrip, FRAME_MAGIC, HANDSHAKE_OPCODE_PONG,
 };
 use crate::commands::shell_state::ShellStateStore;
+use crate::test_wait::FAR_OFF;
 
 const PORT: &str = "/dev/cu.usbserial-nano";
 
 /// The settled handle connect PINGs on. Records what was written to it.
 struct ScriptedDevice {
     reply: Vec<u8>,
+    /// The PING it says its first word after.
+    wakes_at: usize,
     written: Arc<Mutex<Vec<u8>>>,
 }
 
@@ -35,6 +38,10 @@ impl SerialRoundTrip for ScriptedDevice {
     }
 
     fn read_with_timeout(&mut self, buf: &mut [u8], _timeout: Duration) -> std::io::Result<usize> {
+        let asked = self.written.lock().expect("written lock poisoned").len();
+        if asked < self.wakes_at * encode_handshake_ping().len() {
+            return Ok(0);
+        }
         let n = buf.len().min(self.reply.len());
         buf[..n].copy_from_slice(&self.reply[..n]);
         self.reply.drain(..n);
@@ -44,14 +51,20 @@ impl SerialRoundTrip for ScriptedDevice {
 
 struct Nano {
     reply: Vec<u8>,
+    wakes_at: usize,
     written: Arc<Mutex<Vec<u8>>>,
     opens: Mutex<usize>,
 }
 
 impl Nano {
     fn replying(reply: Vec<u8>) -> Arc<Self> {
+        Self::waking_at(1, reply)
+    }
+
+    fn waking_at(ping: usize, reply: Vec<u8>) -> Arc<Self> {
         Arc::new(Self {
             reply,
+            wakes_at: ping,
             written: Arc::default(),
             opens: Mutex::new(0),
         })
@@ -76,12 +89,13 @@ impl SerialPortIo for Nano {
         *self.opens.lock().expect("opens lock poisoned") += 1;
         Ok(Box::new(ScriptedDevice {
             reply: self.reply.clone(),
+            wakes_at: self.wakes_at,
             written: Arc::clone(&self.written),
         }))
     }
 
     fn listening(&self) -> Listening {
-        if self.reply.is_empty() {
+        if self.reply.is_empty() || self.wakes_at > 1 {
             return Listening::TO_NOBODY;
         }
         Listening::TO_A_DEVICE
@@ -152,13 +166,13 @@ fn an_answering_firmware_is_reported_on_connect() {
     assert_eq!(*device.written.lock().unwrap(), encode_handshake_ping());
 }
 
-/// PINGs written on a connect of a board that answers nothing, with `saved` in the shell state.
-fn pings_to_a_silent_board(saved: Value) -> usize {
-    let device = Nano::replying(Vec::new());
+/// PINGs written on a connect of a board that answers the second one, with `saved` in the shell state.
+fn pings_to_a_board_that_wakes_up(saved: Value) -> usize {
+    let device = Nano::waking_at(2, pong(0x0104, 0x01));
     let app = mock_app_with_serial_ports(
         tauri::generate_handler![crate::commands::device_connection::connect_serial_port],
         SerialPortAccess::from_io(Arc::clone(&device) as Arc<dyn SerialPortIo>)
-            .asking_new_strips_for(Duration::from_millis(600)),
+            .asking_new_strips_for(FAR_OFF),
     );
     app.state::<ShellStateStore>()
         .update(
@@ -182,7 +196,7 @@ fn pings_to_a_silent_board(saved: Value) -> usize {
 
 #[test]
 fn only_a_port_with_no_strip_on_it_is_asked_again() {
-    assert!(pings_to_a_silent_board(json!({})) > 1);
+    assert_eq!(pings_to_a_board_that_wakes_up(json!({})), 2);
 
     let saved = json!({ "ledStrips": [{
         "id": "strip-1",
@@ -190,7 +204,7 @@ fn only_a_port_with_no_strip_on_it_is_asked_again() {
         "transport": { "kind": "serial", "portName": PORT },
         "hardware": {},
     }] });
-    assert_eq!(pings_to_a_silent_board(saved), 1);
+    assert_eq!(pings_to_a_board_that_wakes_up(saved), 1);
 }
 
 #[test]
