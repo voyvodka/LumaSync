@@ -52,6 +52,8 @@ pub(crate) struct Reply {
     /// Held before answering, to stand in for a slow or silent bridge.
     pub(crate) delay: Duration,
     pub(crate) headers: Vec<(&'static str, String)>,
+    /// The connection ends without an answer.
+    pub(crate) hangs_up: bool,
 }
 
 impl Reply {
@@ -66,6 +68,7 @@ impl Reply {
             body,
             delay: Duration::ZERO,
             headers: Vec::new(),
+            hangs_up: false,
         }
     }
 
@@ -76,6 +79,14 @@ impl Reply {
     pub(crate) fn after(mut self, delay: Duration) -> Self {
         self.delay = delay;
         self
+    }
+
+    /// To the caller as good as no answer, and there at once.
+    pub(crate) fn never(self) -> Self {
+        Self {
+            hangs_up: true,
+            ..self
+        }
     }
 
     pub(crate) fn with_header(mut self, name: &'static str, value: &str) -> Self {
@@ -162,7 +173,6 @@ impl TestBridge {
         F: Fn(&str, &str, &str) -> Reply + Send + Sync + 'static,
     {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
         let authority = listener.local_addr().unwrap().to_string();
         let seen = Arc::new(Mutex::new(Vec::new()));
         let connections = Arc::new(AtomicUsize::new(0));
@@ -174,9 +184,11 @@ impl TestBridge {
             Arc::clone(&connections),
         );
         let handle = std::thread::spawn(move || {
-            while !thread_stop.load(Ordering::SeqCst) {
-                let Ok((stream, _)) = listener.accept() else {
-                    std::thread::sleep(Duration::from_millis(2));
+            for stream in listener.incoming() {
+                if thread_stop.load(Ordering::SeqCst) {
+                    return;
+                }
+                let Ok(stream) = stream else {
                     continue;
                 };
                 let connected_at = Instant::now();
@@ -220,6 +232,8 @@ impl TestBridge {
 impl Drop for TestBridge {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
+        // It waits for a connection, and looks after each.
+        let _ = TcpStream::connect(&self.authority);
         if let Some(handle) = self.handle.take() {
             let _ = handle.join();
         }
@@ -252,7 +266,6 @@ fn serve(
     seen: &Mutex<Vec<Recorded>>,
     route: &Router,
 ) {
-    let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(FAR_OFF));
     let Ok(tls) = acceptor.accept(stream) else {
         return;
@@ -295,6 +308,9 @@ fn serve(
 
     let reply = route(&method, &path, &body);
     std::thread::sleep(reply.delay);
+    if reply.hangs_up {
+        return;
+    }
     let mut tls = reader.into_inner();
     let headers = reply
         .headers

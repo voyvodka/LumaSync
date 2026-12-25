@@ -4,11 +4,11 @@
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use serde_json::{json, Value};
 
 use super::{Recorded, Reply, TestBridge};
+use crate::test_wait::FAR_OFF;
 
 /// What a write meets.
 pub(crate) enum Meets {
@@ -20,8 +20,10 @@ pub(crate) enum Meets {
     EmptyYes,
     /// Answered 207 with an error, and done as far as this makes of the area.
     InPart(fn(&mut Value)),
-    /// No answer before the caller gives up. Done all the same, or not.
+    /// No answer. Done all the same, or not.
     Silence { done: bool },
+    /// The same, with the line held for as long as the caller waits by its own clock. Done.
+    Stalls,
     /// Done, and then somebody else has the bridge before it is read again.
     Then(SomebodyElse),
 }
@@ -48,9 +50,6 @@ pub(crate) struct AreaBridge {
     pub(crate) bridge: TestBridge,
     state: Arc<Mutex<State>>,
 }
-
-/// Longer than `HUE_HTTP_TIMEOUT_MS`.
-const SILENCE: Duration = Duration::from_millis(5_600);
 
 /// A lamp as the household has it.
 pub(crate) struct Lamp {
@@ -260,7 +259,7 @@ fn answer(state: &Mutex<State>, method: &str, path: &str, body: &str) -> Reply {
     let (rtype, id) = rest.split_once('/').unwrap_or((rest, ""));
     if method == "GET" {
         if state.is_deaf {
-            return refused(200, "too late").after(SILENCE);
+            return refused(200, "too late").never();
         }
         if state.is_troubled {
             return refused(200, "internal error");
@@ -303,7 +302,8 @@ fn answer(state: &Mutex<State>, method: &str, path: &str, body: &str) -> Reply {
         Meets::Yes => took,
         Meets::No(status, words) => refused(status, words),
         Meets::EmptyYes => took,
-        Meets::Silence { .. } => took.after(SILENCE),
+        Meets::Silence { .. } => took.never(),
+        Meets::Stalls => took.after(FAR_OFF),
         Meets::InPart(but) => {
             if let Some(area) = state.areas.iter_mut().find(|area| area["id"] == json!(id)) {
                 but(area);

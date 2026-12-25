@@ -557,6 +557,8 @@ pub struct HueRuntimeStateStore {
     area_writes: tokio::sync::Mutex<()>,
     /// The areas starts are at work on. A session has its area only once readiness has answered.
     opening: Mutex<Vec<String>>,
+    #[cfg(test)]
+    held_off: std::sync::atomic::AtomicUsize,
 }
 
 /// No start reads its area until this is dropped (`hold_starts_off`).
@@ -592,6 +594,8 @@ impl HueRuntimeStateStore {
             output_live,
             area_writes: tokio::sync::Mutex::default(),
             opening: Mutex::default(),
+            #[cfg(test)]
+            held_off: Default::default(),
         }
     }
 
@@ -602,7 +606,11 @@ impl HueRuntimeStateStore {
     /// The first step of a start, before it reads the area: waits for a write that is changing or
     /// deleting one, and lets none begin on this one until the guard goes.
     pub(crate) async fn open_area(&self, area_id: &str) -> OpeningArea<'_> {
+        #[cfg(test)]
+        self.held_off.fetch_add(1, Ordering::SeqCst);
         let _no_write = self.area_writes.lock().await;
+        #[cfg(test)]
+        self.held_off.fetch_sub(1, Ordering::SeqCst);
         self.opening().push(area_id.to_string());
         OpeningArea {
             store: self,
@@ -612,6 +620,12 @@ impl HueRuntimeStateStore {
 
     pub(crate) fn is_opening(&self, area_id: &str) -> bool {
         self.opening().iter().any(|id| id == area_id)
+    }
+
+    /// How many starts wait for a write to be over.
+    #[cfg(test)]
+    pub(crate) fn starts_held_off(&self) -> usize {
+        self.held_off.load(Ordering::SeqCst)
     }
 
     /// While this is held no start reads its area. Whoever holds it looks first whether one is
