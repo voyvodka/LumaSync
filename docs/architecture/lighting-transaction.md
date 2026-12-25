@@ -248,7 +248,8 @@ started. A launch that carries on a choice made before the page answers for it, 
   snapshot still names the interrupted mode, so its line and its scene would send nothing and a scene or a step
   of its kind would be a retune, which nothing takes: the picture has the lights, and the step was lost. The
   line of the interrupted mode brings it back, a scene of its kind plays, and a brightness step does what the
-  window's slider does over a picture: it ends it, and the mode comes back at that brightness. Asked of the
+  window's slider does over a picture: it ends it, and the mode comes back at that brightness. That is a dim
+  still, and no choice of a light. Asked of the
   session and of the lights, since a picture is on its way before it lights anything and off the screen before
   it has given the lights back.
 
@@ -526,6 +527,8 @@ brightness; which scenes have one is the frontend's to say (`sceneLevel` in `sce
 where there is one. The level belongs to the run, not to the user and not to the scene:
 
 - A brightness retuned while one holds moves the level and leaves `brightness` alone.
+- `adjusts` beside it says that no scene was picked: a step of an edit, its first look and Cancel included. It
+  runs and is saved as a scene's look is, and is no choice to the rule for apps (`app-light.md`).
 - A choice of a mode ends it, a tray choice included, since it sends the kind alone. The running kind
   asked for again keeps it: that is how a dead capture is started again. Not while another choice is on
   its way, whose level it would take over (`Arrival::runs_already`).
@@ -748,7 +751,8 @@ by the kind that runs (`shows_for_app`): a lock, a quit or a lost strip leaves t
 
 - *Nothing of it is saved.* Not when it starts, not when it is dimmed: `persist_running_choice` returns while
   one runs, and a drag from just before it is written first. Brightness, look and response changed under it go
-  with it. A window saves the response as a setting, so that key is taken out of its write and given to the
+  with it, also where it ends without a turn, with its strip: the snapshot is given the user's brightness back
+  then (`tell_whose_light`). A window saves the response as a setting, so that key is taken out of its write and given to the
   run (`keep_response_for_the_run`), and the windows are told the saved one again afterwards. The output delay
   and the colour correction are settings of the screen and the lights, no part of a look, and stay.
 - *Over lights that were off they are handed back, not switched off.* LumaSync's Off is not always what was
@@ -763,6 +767,11 @@ by the kind that runs (`shows_for_app`): a lock, a quit or a lost strip leaves t
   (`choose_scene_over_app`), as a retune where that is of its kind, which leaves a wait for Hue alone. A choice
   that is refused has ended the app's light all the same, and what was there before comes back in its turn
   (`end_left_showing`).
+- *A change of its look is no choice, also where no retune can carry it* (`change_the_run`): another mode in an
+  edit of a scene (`ScenePlay.adjusts`), and a dim while a picture has the lights, from the tray or the window
+  (`adjusts_what_runs`), which used to save the app's look as the user's own. It takes a ticket and a turn like
+  any request, ends the picture, tells the rule nothing and saves nothing; one that does not start leaves the
+  app's light as it was. The run then has another mode than the light in the list (`AppRun::kind`).
 - *It never takes a turn from anybody.* A start or an end waits until no other request is out
   (`may_begin`: a ticket newer than the last turn that is over), and asks again in its turn whether the user
   has chosen since (`Turn::is_overtaken`), with the intent locked, which every choice takes too. A request that

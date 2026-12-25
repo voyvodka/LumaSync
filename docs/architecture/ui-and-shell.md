@@ -413,7 +413,8 @@ changed after a scene was chosen — nothing said that the page's controls were 
 the way to change one was never found. A duplicate set of controls in a scene editor was the other
 option; it would have been a second copy of every stage to keep in step. A brightness set on this page
 while an edit is open is the scene's, so it goes as that run's level (`useStageChange`) and the user's stays
-(`lighting-transaction.md`, "A scene plays at a level without storing it"). The edit lives in
+(`lighting-transaction.md`, "A scene plays at a level without storing it"). Under the light of an app the edit
+changes that light and nothing of the user's (`app-light.md`). The edit lives in
 `scenesStore` rather than in the row, so leaving the page and coming back finds it still open.
 While it is open the Effect stage folds its gallery into one sideways row: at the full window's
 smallest size the four rows of tiles pushed the palettes and sliders — what an edit shapes — below

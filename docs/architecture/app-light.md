@@ -35,8 +35,16 @@ while the user is away, or during a test, a picture of the preview, LED Setup or
 what happened meanwhile is decided afterwards, after a return two seconds later (`SETTLES_IN`). The preview's
 switch alone holds nothing, since it changes no light and can stay on all day. LED Setup and the edit are
 held by the main window's page (`hold_preview`, `hold_app_lights`), which can go without a word: a page that
-loads anew and a window that is put away let go of both (`page_leaves`), or an edit left open in the tray
-would silence the rule for good.
+loads anew and a window that is put away let go of both (`page_leaves`). An edit is kept when its page is left,
+so it holds only while that page is in front of the user (`useHoldAppLights`): on another page, in compact or
+in the tray it would silence the rule for good, with nothing on the screen that says why.
+
+**An edit of a scene goes on in the app's light and picks none** (`ScenePlay.adjusts`). Opening it, every
+slider and mode set on its page, Reset and Cancel change the light that runs, for that run alone, and no app is
+quiet for them; a scene or a mode pressed with no edit open is a choice. Sent as choices, the first move of a
+slider ended the game's light and saved its look as the user's own. An edit begun over one light is closed
+where it finds another on its page again, an app's come or gone meanwhile (`strayed` in `Scenes.tsx`): Save
+writes what runs.
 
 **A light that did not start is not asked for again and again.** What ran before runs on, and the next try
 is when the app comes to the front anew, after a return, after a hold, or after a change of the list. A
@@ -73,7 +81,8 @@ room, and compact leads there through the full window.
 - **A row says what Rust says of it** (`AppLightsSnapshot`, `get_app_lights` and `app-light://changed`): that
   its light is on, or why it did not start, by the reader of a refused choice (`choiceFailureReason`). Where
   that names nothing, the row has its own words, since a choice's "what was running still runs" and "the
-  lights are off" are both guesses here. A scene that is gone or a newer build's says so itself. The reason
+  lights are off" are both guesses here. That the user has every output switched off is the page's own word too
+  (`APP_LIGHT_NO_OUTPUT_ON`): nothing is missing then, and a choice says nothing of it. A scene that is gone or a newer build's says so itself. The reason
   stays after the app closed, which is when the user reads it. No system message is raised for it.
 - **What is stored and that nothing is sent is said on the page**, behind the ⓘ beside its name.
 
@@ -83,7 +92,8 @@ an app's Ambilight is in its payload and not in the settings, so the response, t
 made from the light read it there (`useRunningResponse`, `app_smoothing` in the tray). One line under the
 stage says that the light and a change of its look are for the open app only, and the tray's status line says
 the same; the name of the app stands on the page alone. What a press on another mode brings is still the
-user's own, so the tray's brackets and Lights' tiles never keep an app's colour.
+user's own, so the tray's brackets and Lights' tiles never keep an app's colour. The scene an app plays is
+ticked, and pressed it is chosen, in the tray as in the window: it stays once the app has closed.
 
 ## How an app is known
 
