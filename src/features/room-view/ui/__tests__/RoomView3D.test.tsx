@@ -18,7 +18,7 @@ import { DEFAULT_ROOM_MAP, type HueZone, type RoomMapConfig, type UsbStripPlacem
 import type { LedStrip } from "@/shared/contracts/strips";
 
 import { VIEW_THROW_SHARE } from "../scene/beams";
-import RoomView3D, { __closeParkedRoomViewForTests, type CameraCommand, parkedViewReady, type RoomDropTarget } from "../RoomView3D";
+import RoomView3D, { __closeParkedRoomViewForTests, type CameraCommand, type MovePiece, parkedViewReady, type RoomDropTarget } from "../RoomView3D";
 
 const gl = vi.hoisted(() => ({
   throwOnCreate: false,
@@ -2606,6 +2606,43 @@ describe("RoomView3D", () => {
       canvas.dispatchEvent(new PointerEvent("pointermove", at(3, 2.5)));
       expect(ghost.position.y).toBeCloseTo(0.135);
       expect(held()).toBeCloseTo(0);
+    });
+
+    it("shows the picture a carried door goes over where it would hang, and puts it back past it and on Esc", async () => {
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+      const moved = vi.fn<MovePiece>(() => true);
+      const structures = [
+        { id: "d", kind: "door" as const, x: 1, y: 0, width: 0.8, heightMeters: 2, hinge: "left" as const, swing: "in" as const },
+        { id: "p", kind: "picture" as const, x: 3, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 },
+      ];
+      render(<RoomView3D config={{ ...config, hueChannels: [], furniture: [], structures }} label="Room" selectedId="door-d" onPick={() => {}} onMovePiece={moved} onFail={() => {}} />);
+      await act(async () => {
+        await vi.dynamicImportSettled();
+        await vi.advanceTimersByTimeAsync(400);
+      });
+      const canvas = gl.renderers[0]?.domElement as HTMLCanvasElement;
+      const camera = gl.orbits[0]!.object as unknown as Camera;
+      const at = (x: number, y: number) => {
+        camera.updateMatrixWorld();
+        const p = new Vector3(x - 2.75, 1, y - 1.75).project(camera);
+        return { clientX: ((p.x + 1) / 2) * 400, clientY: ((1 - p.y) / 2) * 400, button: 0, pointerId: 1, bubbles: true };
+      };
+      const go = (type: string, x: number) => act(() => void canvas.dispatchEvent(new PointerEvent(type, at(x, 0.03))));
+      // What is in the hand stands in groups of its own in the scene, each at its piece's middle.
+      const inHand = () => builds.scene!.children.filter((child) => child.children.length === 1 && child.children[0]!.children.length === 1).map((child) => Math.round((child.position.x + 2.75) * 100) / 100);
+      go("pointerdown", 1);
+      go("pointermove", 2.7);
+      expect(inHand()).toEqual([expect.closeTo(2.7, 1), expect.closeTo(3.58, 1)]);
+      go("pointermove", 4.6);
+      expect(inHand()).toEqual([expect.closeTo(4.6, 1), 3]);
+      act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true })));
+      expect(inHand()).toEqual([]);
+      expect(moved).not.toHaveBeenCalled();
+      go("pointerup", 4.6);
+      go("pointerdown", 1);
+      go("pointermove", 2.7);
+      go("pointerup", 2.7);
+      expect(moved.mock.calls[0]![6]!.get("p")).toEqual({ x: expect.closeTo(3.58, 1), y: 0 });
     });
 
     it("slides a carried picture along the walls and turns it onto the next one", async () => {
