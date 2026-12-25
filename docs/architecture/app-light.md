@@ -72,7 +72,8 @@ room, and compact leads there through the full window.
   the boot read, so the page opens on it. What this build cannot read stays in the file where it is, and an
   entry that has a light without a name is shown by what it is known by, since Rust runs it.
 - **The open apps are asked for at each press** (`list_open_apps`), as the user opens the game and comes back.
-  Nothing of that list is kept. Asked once as the page first opens, it also says whether the system can do
+  Nothing of that list is kept. On Windows a left click on the tray icon brings that page back, and not compact
+  (`ui-and-shell.md`, "Compact beside the tray icon"). Asked once as the page first opens, it also says whether the system can do
   this at all (`supported`); until then the button's place is empty.
 - **An app is added with Ambilight**, the one light everybody has, and the focus goes on to its light. The
   list offers modes as they were last set and scenes; Solid and Effect are offered through their scenes only,

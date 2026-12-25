@@ -19,6 +19,7 @@ import {
   type HueAreaUndo,
 } from "@/shared/contracts/hueAreas";
 import { parseCommandError } from "@/shared/contracts/status";
+import { useUnfinishedWork } from "@/shared/lib/unfinishedWork";
 import { useSessionState } from "@/shared/lib/useSessionState";
 import { useStableCallback } from "@/shared/lib/useStableCallback";
 
@@ -64,6 +65,8 @@ export interface OpenArea {
   /** `null` until the bridge has answered. */
   read: HueAreaReadResult | null;
   draft: AreaDraft | null;
+  /** The user changed the draft. */
+  isTouched: boolean;
   /** Lights that already follow a place picked here which the bridge did not take, as the room had them. */
   kept: PlaceBefore[];
 }
@@ -151,6 +154,9 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
   const bridge: HueAreaBridge | null =
     hue.selectedBridge && credentials ? { bridgeIp: hue.selectedBridge.ip, username: credentials.username } : null;
 
+  // The first area is opened by the page and offered again by the next one, until the user changes it.
+  useUnfinishedWork(busy !== null || (open !== null && (!open.isFirst || open.isTouched)));
+
   // Another bridge, or none: what is open is not about it.
   const [bridgeId, setBridgeId] = useState(selectedBridgeId);
   if (bridgeId !== selectedBridgeId) {
@@ -205,7 +211,7 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
     (areaId: string | null, isFirst: boolean) => {
       setMessage(null);
       setAsking(null);
-      setOpen({ areaId, isFirst, read: null, draft: null, kept: [] });
+      setOpen({ areaId, isFirst, read: null, draft: null, isTouched: false, kept: [] });
       void readArea(areaId, null);
     },
     [readArea],
@@ -235,7 +241,7 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
   }, []);
 
   const editDraft = useCallback((edit: (draft: AreaDraft) => AreaDraft) => {
-    setOpen((now) => (now?.draft ? { ...now, draft: edit(now.draft) } : now));
+    setOpen((now) => (now?.draft ? { ...now, draft: edit(now.draft), isTouched: true } : now));
     // What was said was about the draft as it was sent.
     setMessage(null);
   }, []);

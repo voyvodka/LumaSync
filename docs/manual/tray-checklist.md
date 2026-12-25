@@ -92,7 +92,8 @@ Do these with the window closed unless the line says otherwise.
       picture", no mode and no scene is ticked, and the on/off line says "Turn Lights Off". That line, a mode, a scene and a
       brightness step each end the picture at once and do what they say; a step brings the mode back at that brightness.
 - [ ] "Close Stuck Windows" closes an open LED preview or LED Setup overlay.
-- [ ] Windows and macOS: resting on the icon says the mode and the brightness.
+- [ ] Windows and macOS: resting on the icon says the mode and the brightness, and "for the open app" while the light of
+      an app runs.
 - [ ] The icon is filled while the lights are on and hollow while they are off, also over a test picture with the mode
       off. Both are easy to see on a dark and on a light taskbar or menu bar, and in the list behind ^.
 - [ ] Windows: after Settings → Display → Scale is changed the icon is sharp again. End "Windows Explorer" in the Task
@@ -117,7 +118,8 @@ Only a real taskbar can show these. Do them once with the icon in the taskbar an
 - [ ] A click elsewhere right after it opened closes it as well.
 - [ ] Left in the full window, moved, sized and maximized in turn: after a visit "Open LumaSync" opens that window at the
       same place and size, on the same page. Quit and start: the same.
-- [ ] With LED Setup open and a change in it, a dialog open, or while pairing a bridge: a left click brings that window.
+- [ ] With LED Setup open and a change in it, a dialog open, a Hue area being edited, Settings → Apps open, or while
+      pairing a bridge: a left click brings that window.
 - [ ] With the window open, also under another one or minimised, a left click brings it forward where it is.
 - [ ] Moved by its title bar it stays after a click elsewhere, and opens there the next time from the menu.
 - [ ] A light's line and the window button lead to the full window at its own place; "‹ Compact" leads back to compact at

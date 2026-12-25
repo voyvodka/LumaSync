@@ -357,8 +357,9 @@ Linux passes no click on, so both keep theirs, and nothing of this runs.
 - *Nothing of a visit is saved.* Rust keeps the window's placement, a maximized one included, and puts it back
   once it is hidden; the page goes back to its layout, its section and its errand. While the frame is lent
   (`lendFrame`), `persistWindowState` writes nothing. "Open LumaSync" then opens what the user had left.
-- *What would be lost keeps its window.* With LED Setup or a dialog open, a pairing or the colour order wizard
-  under way (`useUnfinishedWork`), or the cursor in a field, the click brings the window as it is. An open
+- *What would be lost keeps its window.* With LED Setup or a dialog open, a pairing, the colour order wizard or
+  an edit of a Hue area under way (`useUnfinishedWork`), or the cursor in a field, the click brings the window as
+  it is. So it does with Settings → Apps open, which the user leaves to open the app to be added. An open
   edit of a scene is no such thing: compact has a line that leads back to it. What does go is what a page holds
   only while it is up: how far it was scrolled, and the room map's undo.
 - *An open window only comes forward*, unmoved and in its own size.

@@ -7,6 +7,7 @@ import { LIGHTING_MODE_KIND } from "@/shared/contracts/mode";
 import { isEditableTarget } from "@/shared/lib/editableTarget";
 import { isModalOpen } from "@/shared/lib/modalOpen";
 import { pressedLetter } from "@/shared/lib/pressedLetter";
+import { useUnfinishedWork } from "@/shared/lib/unfinishedWork";
 import { useStableCallback } from "@/shared/lib/useStableCallback";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RevealList } from "@/shared/ui/Reveal/RevealList";
@@ -39,6 +40,8 @@ export function AppLights() {
   const supported = useAppSupport();
   const [removed, setRemoved] = useState<Removed | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
+  // The user leaves to open the app to be added, and comes back by the tray icon.
+  useUnfinishedWork(true);
 
   /** `undo` is what the line offers after it: only the last change can be taken back. */
   const edit = (change: (rules: AppRules) => AppRules, undo: Removed | null = null) => {

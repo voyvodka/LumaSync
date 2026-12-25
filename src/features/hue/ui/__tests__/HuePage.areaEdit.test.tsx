@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HUE_IDENTIFY_SIGNAL_MS } from "@/shared/contracts/hue";
 import type { HueAreaLight, HueAreaReadResult } from "@/shared/contracts/hueAreas";
+import { isWorkUnfinished } from "@/shared/lib/unfinishedWork";
 import { __resetSessionStateForTests } from "@/shared/lib/useSessionState";
 import type * as areasApi from "@/features/hue/hueAreasApi";
 import type { HueAreaRow, UseHueOnboardingResult } from "@/features/hue/useHueOnboarding";
@@ -29,11 +30,13 @@ const readMock = vi.fn<typeof areasApi.readHueArea>();
 const createMock = vi.fn<typeof areasApi.createHueArea>();
 const saveMock = vi.fn<typeof areasApi.saveHueArea>();
 const deleteMock = vi.fn<typeof areasApi.deleteHueArea>();
+const undoMock = vi.fn<typeof areasApi.undoHueAreaChange>();
 vi.mock("@/features/hue/hueAreasApi", () => ({
   readHueArea: (...args: Parameters<typeof readMock>) => readMock(...args),
   createHueArea: (...args: Parameters<typeof createMock>) => createMock(...args),
   saveHueArea: (...args: Parameters<typeof saveMock>) => saveMock(...args),
   deleteHueArea: (...args: Parameters<typeof deleteMock>) => deleteMock(...args),
+  undoHueAreaChange: (...args: Parameters<typeof undoMock>) => undoMock(...args),
 }));
 
 const light = (serviceId: string, patch: Partial<HueAreaLight> = {}): HueAreaLight => ({
@@ -283,6 +286,48 @@ describe("changing an area", () => {
     expect(screen.getByTestId("hue-area-undo")).toHaveTextContent("hue:areaEdit.done.delete(TV)");
     expect(within(screen.getByTestId("hue-area-undo")).getByRole("button", { name: "hue:areaEdit.undo" })).toBeEnabled();
     expect(shownByTestId("hue-area-says")).toBeNull();
+  });
+});
+
+// A left click on the tray icon lays out compact over a page that holds nothing.
+describe("what the page would lose", () => {
+  /** Without the cursor in the name, which counts by itself. */
+  const holdsDraft = () => {
+    (document.activeElement as HTMLElement).blur();
+    return isWorkUnfinished();
+  };
+
+  it("is an area being changed, until it is left", async () => {
+    await editing();
+    expect(holdsDraft()).toBe(true);
+    fireEvent.click(button("hue:page.cancel"));
+    expect(holdsDraft()).toBe(false);
+  });
+
+  it("is the first area once something in it was chosen, and not as the page offers it", async () => {
+    const view = await firstArea();
+    expect(holdsDraft()).toBe(false);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Lamp" }));
+    expect(holdsDraft()).toBe(true);
+    view.unmount();
+    expect(isWorkUnfinished()).toBe(false);
+  });
+
+  it("is the answer to a change that is still to come", async () => {
+    await editing();
+    const undo = { id: 1, of: "delete", areaId: "tv", areaName: "TV" } as const;
+    const answer = { area: null, areas: null, notSaved: [], undo: null, replacedAreaId: null };
+    deleteMock.mockResolvedValueOnce({ ...answer, undo, status: { code: "HUE_AREA_DELETED", message: "", details: null } });
+    fireEvent.click(button("hue:areaEdit.remove"));
+    await act(async () => fireEvent.click(screen.getByTestId("hue-area-delete-yes")));
+    expect(holdsDraft()).toBe(false);
+
+    let settle: (undone: Awaited<ReturnType<typeof undoMock>>) => void = () => {};
+    undoMock.mockReturnValue(new Promise((resolve) => (settle = resolve)));
+    fireEvent.click(within(screen.getByTestId("hue-area-undo")).getByRole("button", { name: "hue:areaEdit.undo" }));
+    expect(holdsDraft()).toBe(true);
+    await act(async () => settle({ ...answer, status: { code: "HUE_AREA_UNDONE", message: "", details: null } }));
+    expect(holdsDraft()).toBe(false);
   });
 });
 
