@@ -172,5 +172,20 @@
       "because": "MIT OR GPL-3.0-only: used under the MIT licence"
     }
   ],
-  "quoted": []
+  "quoted": [
+    {
+      "path": "src-tauri/crates/lights/src/drivers/msi/boards.rs",
+      "name": "Hyperion.NG, list of MSI boards",
+      "licence": "MIT",
+      "file": "hyperion-ng.txt",
+      "from": "https://github.com/hyperion-project/hyperion.ng"
+    },
+    {
+      "path": "src-tauri/crates/lights/tests/lamp_array/microsoft.rs",
+      "name": "ArduinoHidForWindows, sample report descriptor",
+      "licence": "MIT",
+      "file": "arduino-hid-for-windows.txt",
+      "from": "https://github.com/microsoft/ArduinoHidForWindows"
+    }
+  ]
 }

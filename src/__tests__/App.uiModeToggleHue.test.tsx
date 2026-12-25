@@ -102,9 +102,7 @@ vi.mock("../features/device/useWledSink", () => ({
 
 vi.mock("../features/shell/StatusBar", () => ({
   StatusBar: () => null,
-  statusBarHeightPx: () => 24,
-  STATUS_BAR_HEIGHT_FULL_PX: 24,
-  STATUS_BAR_HEIGHT_COMPACT_PX: 22,
+  STATUS_BAR_HEIGHT_PX: 24,
 }));
 
 const AREA_ID = "c8a76249-6d93-4408-aba4-ec8df20d0d28";

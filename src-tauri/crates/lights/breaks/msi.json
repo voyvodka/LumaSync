@@ -1,0 +1,86 @@
+[
+  {
+    "rule": "nothing goes to flash",
+    "file": "src/drivers/msi.rs",
+    "find": "settings[SETTINGS - 1] = 0;",
+    "put": "settings[SETTINGS - 1] |= 0;",
+    "test": "msi"
+  },
+  {
+    "rule": "a board with other settings is left alone",
+    "file": "src/drivers/msi.rs",
+    "find": "if !(SETTINGS..=SETTINGS + 1).contains(&settings.len())",
+    "put": "if settings.len() < SETTINGS",
+    "test": "msi"
+  },
+  {
+    "rule": "two reports keep their distance",
+    "file": "src/drivers/msi.rs",
+    "find": "apart: APART,",
+    "put": "apart: ms(0),",
+    "test": "msi"
+  },
+  {
+    "rule": "the second light of a board does not save the first one's settings as the user's",
+    "file": "src/drivers/msi.rs",
+    "find": "        let own = if ours {\n            saved(&link.held())",
+    "put": "        let own = if ours {\n            Some(now.clone())",
+    "test": "msi"
+  },
+  {
+    "rule": "the mode is said again",
+    "file": "src/drivers/msi.rs",
+    "find": "check: Some(secs(10)),",
+    "put": "check: None,",
+    "test": "msi"
+  },
+  {
+    "rule": "a read keeps its distance to the next write",
+    "file": "src/drivers/msi.rs",
+    "find": "link.feature(SETTINGS_ID, SETTINGS + 1)?;\n    link.pause(APART)?;",
+    "put": "link.feature(SETTINGS_ID, SETTINGS + 1)?;",
+    "test": "msi"
+  },
+  {
+    "rule": "a header that leaves is black first",
+    "file": "src/drivers/msi.rs",
+    "find": "        blacken(link, header)?;\n        let Some(own)",
+    "put": "        let Some(own)",
+    "test": "msi"
+  },
+  {
+    "rule": "a header that leaves does not switch the other off",
+    "file": "src/drivers/msi.rs",
+    "find": "let wanted = if held.is_empty() {",
+    "put": "let wanted = if held.len() < 9 {",
+    "test": "msi"
+  },
+  {
+    "rule": "a header nobody lights keeps its effect",
+    "file": "src/drivers/msi.rs",
+    "find": ".filter(|(_, held)| *held)",
+    "put": ".filter(|(_, held)| *held || own[0] == SETTINGS_ID)",
+    "test": "msi"
+  },
+  {
+    "rule": "a second header is offered only where there is one",
+    "file": "src/drivers/msi/boards.rs",
+    "find": "WITH_ONE.contains(&id) => Ok(1)",
+    "put": "WITH_ONE.contains(&id) => Ok(2)",
+    "test": "msi"
+  },
+  {
+    "rule": "what a crash left is known as ours however old",
+    "file": "src/drivers/msi.rs",
+    "find": "(true, true) => Some(true),",
+    "put": "(true, true) => None,",
+    "test": "msi"
+  },
+  {
+    "rule": "colours of another program are not taken for ours",
+    "file": "src/drivers/msi.rs",
+    "find": "now == direct(&known, held)",
+    "put": "now[BOARD_MODE] == direct(&known, held)[BOARD_MODE]",
+    "test": "msi"
+  }
+]

@@ -252,7 +252,7 @@ export function HuePage({
             <HueBridgeRow
               stateKey={state ?? "none"}
               address={selectedBridge.ip}
-          word={t(view.word)}
+          word={t(typeof view.word === "function" ? view.word(ctx) : view.word)}
           tone={view.tone}
           note={view.note?.(ctx) ?? null}
           primary={primary?.id === "changeArea" ? null : primary}

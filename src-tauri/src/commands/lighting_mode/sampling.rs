@@ -250,23 +250,23 @@ impl FrameSampler {
         self.edges.strip(sequence, shape, out);
     }
 
-    /// The light of the picture where a Hue channel sits, `read` before. Channels at different
-    /// positions always sample different areas, even when they are close together.
+    /// The light of the picture round a place on it, `read` before. Lights at different
+    /// places always sample different areas, even when they are close together.
     ///
     /// Coordinate system:
     ///   x: -1.0 (left edge) ... +1.0 (right edge)
     ///   y: -1.0 (bottom edge) ... +1.0 (top edge)
     ///
-    /// The window is 30 % of the content's size, centred on the position.
+    /// The window is `size` of the content's width and height, centred on the position.
     ///
     /// `content` is [`BlackBorderInsets::content_bounds`] for this frame. The
-    /// caller computes it once per frame and hands it to every channel, rather
-    /// than each channel re-deriving the same rectangle from the insets.
+    /// caller computes it once per frame and hands it to every light, rather
+    /// than each light re-deriving the same rectangle from the insets.
     pub(super) fn lamp(
         &mut self,
         frame: &CapturedFrame,
-        pos_x: f32,
-        pos_y: f32,
+        (pos_x, pos_y): (f32, f32),
+        size: f32,
         content: &ContentBounds,
     ) -> [f32; 3] {
         let (w, h) = (frame.width as usize, frame.height as usize);
@@ -274,16 +274,15 @@ impl FrameSampler {
             return [0.0; 3];
         }
 
-        const WINDOW_FRAC: f32 = 0.30;
         let step = ((w.max(h) + LAMP_READS / 2) / LAMP_READS).max(1);
 
-        // Map Hue position [-1, +1] to content area.
+        // Map the position [-1, +1] to the content area.
         // x: -1 → left edge, +1 → right edge
         // y: +1 → top edge (screen row 0), -1 → bottom edge
         let window = |range: &Range<usize>, at: f32| {
             let (start, end) = (range.start as f32, range.end as f32);
             let middle = start + at * range.len() as f32;
-            let half = (range.len() as f32 * WINDOW_FRAC / 2.0).max(1.0);
+            let half = (range.len() as f32 * size / 2.0).max(1.0);
             (middle - half).max(start) as usize..(middle + half).min(end) as usize
         };
         let rows = window(&content.0, (1.0 - pos_y.clamp(-1.0, 1.0)) / 2.0);
@@ -321,6 +320,8 @@ pub(crate) enum SampleWindow {
     Box(f32),
 }
 
+/// How much of the picture a Hue channel takes, each way.
+pub(super) const HUE_SAMPLE_WINDOW: f32 = 0.30;
 /// Sampling box for synthetic test frames. Must stay NARROWER than one LED's
 /// pitch or neighbouring LEDs blend into each other and no LED can reach the
 /// intensity the pattern asked for.
@@ -464,7 +465,7 @@ pub(super) fn hue_topology_and_affinity(
     channels: &[crate::commands::hue::frame::HueAreaChannel],
 ) -> (LightTopology, Vec<f32>) {
     (
-        LightTopology::Points(
+        LightTopology::at(
             channels
                 .iter()
                 .map(|ch| (ch.position_x, ch.position_y))

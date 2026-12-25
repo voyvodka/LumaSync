@@ -12,14 +12,13 @@ mod patterns;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::commands::hue::frame::HueAreaChannel;
-use crate::commands::led_calibration::{LedSequenceItem, StripShape};
 use crate::models::room_map::RoomSampling;
 
 use super::config::{unix_ms_now, EffectId, EffectPayload};
 use super::effect_source::EffectLiveSlot;
 use catalogue::palette_for;
-use emitters::{hue_emitters, screen_in_room, strip_emitters, Bounds, Emitter};
+pub(crate) use emitters::Places;
+use emitters::{emitters_at, screen_in_room, Bounds, Emitter};
 use palette::Palette;
 use patterns::{EffectClock, Frame};
 
@@ -106,15 +105,15 @@ fn day_hours_now() -> f32 {
 /// The lights of one worker, resolved once and again when the room or the Hue
 /// channels change.
 struct Lights {
-    strip: Vec<Emitter>,
-    hue: Vec<Emitter>,
+    /// By light, in the order `draw` is given them.
+    emitters: Vec<Vec<Emitter>>,
     bounds: Bounds,
 }
 
 /// The pipeline's effect stage: advances the clock and colours every light.
 /// A steady step allocates nothing: the payload is copied only when a retune
-/// changed it, the palette only then rebuilt, and both outputs are drawn into
-/// buffers that keep their capacity.
+/// changed it, the palette only then rebuilt, and every light is drawn into a
+/// buffer that keeps its capacity.
 pub(crate) struct EffectStage {
     draw: EffectDraw,
     lights: Option<Lights>,
@@ -124,14 +123,7 @@ pub(crate) struct EffectStage {
     effect: EffectPayload,
     palette: Palette,
     wall_anchor: Option<(Instant, u64)>,
-    strip_out: Vec<[f32; 3]>,
-    hue_out: Vec<[f32; 3]>,
-}
-
-/// What one step drew, sRGB codes from 0 to 255 in each output's own order.
-pub(crate) struct Drawn<'a> {
-    pub strip: &'a [[f32; 3]],
-    pub hue: &'a [[f32; 3]],
+    drawn: Vec<Vec<[f32; 3]>>,
 }
 
 impl EffectStage {
@@ -151,18 +143,17 @@ impl EffectStage {
             effect,
             palette,
             wall_anchor: None,
-            strip_out: Vec::new(),
-            hue_out: Vec::new(),
+            drawn: Vec::new(),
         }
     }
 
-    /// The least the Hue output shows on the wire before brightness, when it is a few whole lamps.
-    pub(crate) fn hue_wire_floor(&self) -> Option<f32> {
+    /// The least `light` shows on the wire before brightness, when it is a few whole lamps.
+    pub(crate) fn wire_floor(&self, light: usize) -> Option<f32> {
         let lights = self.lights.as_ref()?;
-        patterns::sparse_wire_floor(&lights.hue, self.effect.brightness)
+        patterns::sparse_wire_floor(&lights.emitters[light], self.effect.brightness)
     }
 
-    /// The room or the Hue channels changed: resolve the lights again.
+    /// The room or a light's places changed: resolve the lights again.
     pub(crate) fn invalidate(&mut self) {
         self.lights = None;
     }
@@ -223,26 +214,28 @@ impl EffectStage {
         unix + now.saturating_duration_since(at).as_millis() as u64
     }
 
-    /// One step at `now`: the strip's LEDs in strip order, and Hue's channels
-    /// in `hue_channels` order.
-    pub(crate) fn draw(
+    /// One step at `now`: every light's zones in the order of its places, sRGB codes
+    /// from 0 to 255. Where they are is asked once, until `invalidate`.
+    pub(crate) fn draw<'a>(
         &mut self,
         now: Instant,
-        sequence: &[LedSequenceItem],
-        shape: &StripShape,
-        hue_channels: Option<&[HueAreaChannel]>,
+        places: impl Iterator<Item = Places<'a>>,
         room: Option<&RoomSampling>,
-    ) -> Drawn<'_> {
+    ) -> &[Vec<[f32; 3]>] {
         self.follow_retune();
         let clock = self.advance_clock(now);
         if self.lights.is_none() {
             let screen = screen_in_room(room.and_then(RoomSampling::geometry));
-            let strip = strip_emitters(sequence, shape, &screen);
-            let hue = hue_channels
-                .map(|channels| hue_emitters(channels, room, &screen))
-                .unwrap_or_default();
-            let bounds = Bounds::over(strip.iter().chain(hue.iter()), screen);
-            self.lights = Some(Lights { strip, hue, bounds });
+            let mut before = 0;
+            let emitters: Vec<Vec<Emitter>> = places
+                .map(|places| {
+                    let emitters = emitters_at(places, before, room, &screen);
+                    before += emitters.len() as u32;
+                    emitters
+                })
+                .collect();
+            let bounds = Bounds::over(emitters.iter().flatten(), screen);
+            self.lights = Some(Lights { emitters, bounds });
         }
         let lights = self.lights.as_ref().expect("set above");
         let frame = Frame {
@@ -251,11 +244,10 @@ impl EffectStage {
             clock,
             bounds: &lights.bounds,
         };
-        frame.render_into(&lights.strip, &mut self.strip_out);
-        frame.render_into(&lights.hue, &mut self.hue_out);
-        Drawn {
-            strip: &self.strip_out,
-            hue: &self.hue_out,
+        self.drawn.resize_with(lights.emitters.len(), Vec::new);
+        for (light, drawn) in lights.emitters.iter().zip(&mut self.drawn) {
+            frame.render_into(light, drawn);
         }
+        &self.drawn
     }
 }

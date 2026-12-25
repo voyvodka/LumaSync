@@ -205,6 +205,9 @@ const REPAINTED_WITHIN: Duration = Duration::from_secs(2);
 /// Grabs that fail for this long without a break are a capture that stopped.
 const GRABS_FAIL_FOR: Duration = Duration::from_secs(1);
 
+/// How long after a new target the news of it can come. A later one is of something else.
+const NEWS_COMES_WITHIN: Duration = Duration::from_secs(1);
+
 /// While the first frame of an opened capture is awaited.
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 const FADE_STEPS: u32 = 20;
@@ -320,6 +323,10 @@ struct Care {
     policy: Policy,
     /// The revision of the target that was followed last.
     followed: Option<u64>,
+    /// The revision there was when a change was told last.
+    told: Option<u64>,
+    /// A target followed before the news of it, and when: the tries it began are the news' own.
+    ahead: Option<(u64, Instant)>,
     session: Option<Session>,
     /// An open is under way on a thread of its own. One source never opens twice at a time.
     opening: bool,
@@ -564,6 +571,7 @@ impl Shared {
             return;
         }
         care.followed = Some(revision);
+        care.ahead = (care.told != Some(revision)).then_some((revision, now));
         care.policy.closed();
         care.policy.renew(now);
         self.close_capture(care);
@@ -835,6 +843,16 @@ impl Shared {
         if care.closed {
             return;
         }
+        let revision = self.plan.target.revision();
+        care.told = Some(revision);
+        // The target is written a moment before this, and the loop can wake in between. Opened once more, a
+        // system that asks the user would ask twice.
+        let followed_already = care.ahead.take().is_some_and(|(ahead, at)| {
+            ahead == revision && now.saturating_duration_since(at) < NEWS_COMES_WITHIN
+        });
+        if followed_already {
+            return;
+        }
         let renewed = match care.outage.as_mut() {
             Some(outage) if !outage.waits_for_display => match outage.cause() {
                 Some(Cause::Passing | Cause::StartRefused | Cause::Refused) => {
@@ -852,7 +870,7 @@ impl Shared {
         if renewed {
             care.policy.renew(now);
         }
-        if renewed || care.followed != Some(self.plan.target.revision()) {
+        if renewed || care.followed != Some(revision) {
             self.tend(&mut care);
         }
     }
@@ -1023,6 +1041,8 @@ impl SupervisedSource {
                 closed: false,
                 policy: Policy::default(),
                 followed: Some(revision),
+                told: None,
+                ahead: None,
                 session: None,
                 opening: false,
                 first: FirstOpen::Over,
@@ -1717,13 +1737,24 @@ mod tests {
     #[test]
     fn where_an_open_can_ask_a_change_starts_the_tries_over_from_its_own_moment() {
         type Change = fn(&Bench, &mut SupervisedSource);
-        let changes: [(&str, Change); 5] = [
+        let changes: [(&str, Change); 6] = [
             ("the user is back", |bench, _| bench.watch.come_back()),
             ("a press", |_, source| assert!(source.retry_now())),
             ("another display", |bench, _| {
                 bench.target.set(tv(2));
                 bench.watch.changed();
             }),
+            // The target is written a moment before the capture is told, which can wake in between.
+            (
+                "another display, followed before the news of it",
+                |bench, source| {
+                    let opens = bench.opens();
+                    bench.target.set(tv(2));
+                    bench.answered(source, opens + 1, "followed");
+                    bench.watch.changed();
+                    bench.settled(source);
+                },
+            ),
             ("the only display is back", |bench, source| {
                 bench.target.set(CaptureTarget::Waiting);
                 bench.watch.changed();

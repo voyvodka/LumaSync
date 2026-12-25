@@ -26,6 +26,7 @@ function snapshot(revision: number): LightingRuntimeSnapshot {
     active: false,
     activeTargets: [],
     selectedTargets: [],
+    missingTargets: [],
     phase: "idle",
     requestId: null,
     hueHeldOutReason: null,

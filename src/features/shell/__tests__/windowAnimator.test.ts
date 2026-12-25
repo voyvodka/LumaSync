@@ -235,7 +235,7 @@ describe("Scenario 15 — the animator drops the floor to compact", () => {
     await resizeToMode("full");
 
     const floors = setMinSizeMock.mock.calls.map((c) => c[0] as { width: number; height: number });
-    expect(floors[0]).toMatchObject({ width: 300, height: 420 });
+    expect(floors[0]).toMatchObject({ width: 320, height: 460 });
     expect(floors[floors.length - 1]).toMatchObject({ width: 800, height: 560 });
   });
 });
@@ -452,7 +452,7 @@ describe("Interface size", () => {
     await resizeToMode("compact", { animate: false });
 
     expect(lastSize()).toMatchObject({ width: 400, height: 600 });
-    expect(lastMin()).toMatchObject({ width: 375, height: 525 });
+    expect(lastMin()).toMatchObject({ width: 400, height: 575 });
   });
 
   it("keeps a full window the user sized, and only grows one that falls under the zoomed floor", async () => {

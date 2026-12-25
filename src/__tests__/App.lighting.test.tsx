@@ -229,6 +229,7 @@ describe("App lighting", () => {
     it("shows Hue held out of a running mode on the chip", async () => {
       loadShellStateMock.mockResolvedValue({
         lastSection: "general",
+        uiMode: "full",
         ledCalibration: CALIBRATION,
         ...PAIRED,
         lastOutputTargets: ["usb", "hue"],
@@ -302,7 +303,7 @@ describe("App lighting", () => {
 
     // Rust drops and restores the strip itself: two sides acting on one cable is one too many.
     it("asks nothing of a strip that comes or goes by itself, and says what Rust did", async () => {
-      loadShellStateMock.mockResolvedValue({ lastSection: "general", ...PAIRED, lastOutputTargets: ["usb", "hue"] });
+      loadShellStateMock.mockResolvedValue({ lastSection: "general", uiMode: "full", ...PAIRED, lastOutputTargets: ["usb", "hue"] });
       nextApplyRuns({ selectedTargets: ["usb", "hue"] });
       render(<App />);
       await waitFor(() => expect(screen.getByTestId("output-targets")).toHaveTextContent("usb,hue"));
@@ -383,6 +384,7 @@ describe("App lighting", () => {
         active: true,
         activeTargets: ["usb"],
       });
+      loadShellStateMock.mockResolvedValue({ lastSection: "general", uiMode: "full" });
       render(<App />);
       await waitFor(() => expect(screen.getByTestId("active-mode")).toHaveTextContent("solid"));
       // Let boot's own renders settle before counting.

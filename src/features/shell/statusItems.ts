@@ -1,160 +1,80 @@
 import type { TFunction } from "i18next";
 
-import type { LocalSink } from "@/features/device/localSink";
-import type { DeviceCategory } from "@/features/device/model/deviceCategories";
-import type { BootHueRetryState } from "@/shared/contracts/lightingRuntime";
-import { HUE_LEFT_OUT_REASON, type HueLeftOutReason } from "@/shared/contracts/lighting";
-import type { StatusItem } from "./StatusBar";
-
-/**
- * Hue is out of what the backend runs: a boot retry is still waiting for the
- * bridge to free its area, or a start left Hue out of a running mode.
- */
-export type HueHeldOut = "waiting" | "leftOut";
-
-export interface HueHeldOutInput {
-  /** The orchestrator's latched reason, which outlives the left-out notice. */
-  leftOutReason: HueLeftOutReason | null;
-  bootHueRetry: BootHueRetryState | null;
-  lightingRunning: boolean;
-  hueSessionActive: boolean;
-}
-
-/** `null` whenever Hue is part of the running output, or nothing says otherwise. */
-export function resolveHueHeldOut({
-  leftOutReason,
-  bootHueRetry,
-  lightingRunning,
-  hueSessionActive,
-}: HueHeldOutInput): HueHeldOut | null {
-  if (hueSessionActive) return null;
-  // The resume wait runs with the mode Off, so it is not gated on a running mode.
-  if (bootHueRetry === "waiting") return "waiting";
-  if (!lightingRunning || leftOutReason === null) return null;
-  return leftOutReason === HUE_LEFT_OUT_REASON.BUSY ? "waiting" : "leftOut";
-}
+import type { TranslationKey } from "@/features/i18n/catalogue";
+import { LIGHT_STATE, type LIGHT_STATE_VIEW, type LightState, type LightTone } from "@/features/lights/model/lightState";
+import { lightName, lightStateView, type Light, type LightKind } from "@/features/lights/model/lights";
+import type { StatusItem, StatusKind } from "./StatusBar";
 
 export interface StatusItemsInput {
   /** CAP is "ok" only while ambilight runs — it is the only frame-consuming mode. */
   ambilightActive: boolean;
-  /** The bound local output, or null. Null is "nothing bound", not "no USB". */
-  localSink: LocalSink | null;
-  /**
-   * A strip or WLED panel was ever set up — bound now, remembered, or bound
-   * earlier this session. Without one an unbound local output is not an
-   * outage: a Hue-only user read "USB OFF ↻" for good. Defaults to true.
-   */
-  localEverConfigured?: boolean;
-  hueStreaming: boolean;
-  /** The app owns a Hue session but the backend is retrying the bridge. Wins over `hueStreaming`. */
-  hueReconnecting: boolean;
-  /** The backend reports the Hue stream Failed while Hue is a selected output. */
-  hueFailed: boolean;
-  /** From {@link resolveHueHeldOut}. Wins over the bridge's own health, which a busy bridge passes. */
-  hueHeldOut?: HueHeldOut | null;
-  hueReachable: boolean;
-  hueConfigured: boolean;
-  /** Deep-link offered by any chip that is not in a healthy state, to that chip's category. */
-  onOpenDevices: (category: DeviceCategory) => void;
+  lights: readonly Light[];
+  /** Offered by a chip about something to deal with. */
+  onOpenLight: (light: Light) => void;
 }
 
-/** Status items for the bottom StatusBar: capture (stats for nerds), the local output and Hue. Every
- *  chip pairs its colour with a word; one that is about something to deal with says what, in one
- *  sentence, and offers Devices. */
-export function buildStatusItems(input: StatusItemsInput, t: TFunction): StatusItem[] {
-  const {
-    ambilightActive,
-    localSink,
-    localEverConfigured = true,
-    hueStreaming,
-    hueReconnecting,
-    hueFailed,
-    hueHeldOut = null,
-    hueReachable,
-    hueConfigured,
-    onOpenDevices,
-  } = input;
-  const localConnected = localSink !== null;
-  // Bound, but its probe goes unanswered: the panel is off or off the network.
-  const localSilent = localSink?.transport === "wled" && localSink.reachable === false;
-  const hueWaiting = hueHeldOut === "waiting";
-  const hueLeftOut = hueHeldOut === "leftOut";
-  const devices = t("settings:nav.sections.devices");
+const TONE_KIND = {
+  lit: "ok",
+  rest: "idle",
+  wait: "active",
+  fault: "active",
+} as const satisfies Record<LightTone, StatusKind>;
 
-  // The chip names the transport that is bound, and USB when nothing is. It reconnects nothing
-  // itself: what it offers is the page where that is done.
-  const localHint = localEverConfigured ? t("shell:statusBar.hint.localOff") : t("shell:statusBar.hint.localNone");
+/** The states a chip says a sentence about: every fault, and a light nobody added yet. */
+type HintedState =
+  | { [S in LightState]: (typeof LIGHT_STATE_VIEW)[S]["tone"] extends "fault" ? S : never }[LightState]
+  | typeof LIGHT_STATE.NOT_SET_UP;
 
-  // Retrying and waiting already mean the app is on it: they offer nothing. A failed stream or a
-  // left-out Hue offer Devices even with the bridge reachable: the bridge page is where either is dealt with.
-  const hueHint = hueReconnecting || hueStreaming || hueWaiting
-    ? null
-    : hueLeftOut
-      ? t("shell:statusBar.hint.hueLeftOut")
-      : hueFailed
-        ? t("shell:statusBar.hint.hueFailed")
-        : hueReachable
-          ? null
-          : hueConfigured
-            ? t("shell:statusBar.hint.hueUnreachable")
-            : t("shell:statusBar.hint.hueNone");
+const HINT = {
+  notConnected: "shell:statusBar.hint.notConnected",
+  openFailed: "shell:statusBar.hint.openFailed",
+  noLeds: "shell:statusBar.hint.noLeds",
+  unreachable: { usb: "shell:statusBar.hint.notReached", wled: "shell:statusBar.hint.wledSilent", hue: "shell:statusBar.hint.hueUnreachable" },
+  repair: "shell:statusBar.hint.repair",
+  noArea: "shell:statusBar.hint.noArea",
+  noLights: "shell:statusBar.hint.noLights",
+  usedElsewhere: "shell:statusBar.hint.usedElsewhere",
+  streamStopped: "shell:statusBar.hint.streamStopped",
+  notSetUp: { usb: "shell:statusBar.hint.stripNone", wled: "shell:statusBar.hint.stripNone", hue: "shell:statusBar.hint.hueNone" },
+} as const satisfies Record<HintedState, TranslationKey | Record<LightKind, TranslationKey>>;
 
+function hintKey(light: Light): TranslationKey | null {
+  if (!Object.prototype.hasOwnProperty.call(HINT, light.state)) return null;
+  const hint: TranslationKey | Record<LightKind, TranslationKey> = HINT[light.state as HintedState];
+  return typeof hint === "string" ? hint : hint[light.kind];
+}
+
+/** Status items for the bottom StatusBar: capture (stats for nerds) and one per light. Every chip
+ *  pairs its colour with the light's own word; one that is about something to deal with says what, in
+ *  one sentence, and offers the page. */
+export function buildStatusItems({ ambilightActive, lights, onOpenLight }: StatusItemsInput, t: TFunction): StatusItem[] {
   return [
     {
+      key: "cap",
       id: "cap",
       label: t("shell:statusBar.capture"),
-      state: ambilightActive ? t("shell:statusBar.state.ok") : "—",
+      state: ambilightActive ? t("shell:statusBar.captureReady") : "—",
       kind: ambilightActive ? "ok" : "idle",
       nerdStat: true,
     },
-    {
-      id: localSink?.transport === "wled" ? "wled" : "usb",
-      label: localSink?.transport === "wled" ? "WLED" : "USB",
-      state: localSilent
-        ? t("shell:statusBar.state.noAnswer")
-        : localConnected
-          ? t("shell:statusBar.state.ok")
-          : localEverConfigured
-            ? t("shell:statusBar.state.off")
-            : "—",
-      kind: localSilent ? "error" : localConnected ? "ok" : localEverConfigured ? "off" : "idle",
-      attention:
-        localConnected && !localSilent
-          ? undefined
-          : {
-              hint: localSilent ? t("shell:statusBar.hint.wledSilent") : localHint,
-              action: devices,
-              onAction: () => onOpenDevices("strips"),
-            },
-    },
-    {
-      id: "hue",
-      label: "Hue",
-      state: hueReconnecting
-        ? t("shell:statusBar.state.retrying")
-        : hueStreaming
-          ? t("shell:statusBar.state.streaming")
-          : hueWaiting
-            ? t("shell:statusBar.state.waiting")
-            : hueLeftOut
-              ? t("shell:statusBar.state.leftOut")
-              : hueFailed
-                ? t("shell:statusBar.state.failed")
-                : hueReachable
-                  ? t("shell:statusBar.state.ok")
-                  : hueConfigured
-                    ? t("shell:statusBar.state.idle")
-                    : "—",
-      // Amber, not green, while retrying or waiting; left out is amber too: the lights run on the
-      // other outputs, and the notice beside it is a warning.
-      kind: hueReconnecting || hueStreaming || hueWaiting || hueLeftOut
-        ? "active"
-        : hueFailed
-          ? "error"
-          : hueReachable
-            ? "ok"
-            : "idle",
-      attention: hueHint === null ? undefined : { hint: hueHint, action: devices, onAction: () => onOpenDevices("hue") },
-    },
+    ...lights.map((light): StatusItem => {
+      const view = lightStateView(light);
+      const hint = hintKey(light);
+      return {
+        key: light.id,
+        id: light.kind,
+        label: lightName(light, t),
+        state: light.state === LIGHT_STATE.NOT_SET_UP ? "—" : t(view.word),
+        kind: light.state === LIGHT_STATE.OFF ? "off" : TONE_KIND[view.tone],
+        attention:
+          hint === null
+            ? undefined
+            : {
+                hint: t(hint),
+                action: t(light.state === LIGHT_STATE.NO_LEDS ? "shell:notices.actions.ledSetup" : "settings:nav.sections.devices"),
+                onAction: () => onOpenLight(light),
+              },
+      };
+    }),
   ];
 }

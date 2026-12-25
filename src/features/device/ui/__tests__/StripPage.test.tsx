@@ -176,7 +176,7 @@ describe("StripPage — the strip's state and its one action", () => {
     const dev = device();
     await renderPage({ device: dev });
 
-    expect(screen.getByTestId("strip-state")).toHaveTextContent("device:strip.state.disconnected");
+    expect(screen.getByTestId("strip-state")).toHaveTextContent("lights:state.notConnected");
     const connect = screen.getByTestId("strip-connect");
     expect(isPrimary(connect)).toBe(true);
     // One amber at rest: a strip with no layout waits behind the connect.
@@ -233,7 +233,7 @@ describe("StripPage — the strip's state and its one action", () => {
   it("a port another app holds reads as busy and offers Try again", async () => {
     registry("busy");
     await renderPage();
-    expect(screen.getByTestId("strip-state")).toHaveTextContent("device:strip.state.busy");
+    expect(screen.getByTestId("strip-state")).toHaveTextContent("lights:state.openFailed");
     expect(screen.getByTestId("strip-connect")).toHaveTextContent("device:strip.action.retry");
   });
 
@@ -271,10 +271,10 @@ describe("StripPage — the strip's state and its one action", () => {
     rerender(device({ selectedPort: PORT, isConnecting: true }));
     expect(screen.getByTestId("strip-connect-error")).toBeInTheDocument();
     rerender(failed);
-    expect(screen.getByTestId("strip-state")).toHaveTextContent("device:strip.state.connecting");
+    expect(screen.getByTestId("strip-state")).toHaveTextContent("lights:state.connecting");
     expect(screen.getByTestId("strip-connect-error")).toBeInTheDocument();
 
-    await waitFor(() => expect(screen.getByTestId("strip-state")).toHaveTextContent("device:strip.state.disconnected"));
+    await waitFor(() => expect(screen.getByTestId("strip-state")).toHaveTextContent("lights:state.notConnected"));
     expect(screen.getByTestId("strip-connect-error")).toBeInTheDocument();
   });
 
@@ -285,7 +285,7 @@ describe("StripPage — the strip's state and its one action", () => {
     expect(screen.getByTestId("strip-connect-error")).toHaveTextContent(
       "device:healthCheck.serialHealthCodes.CONNECT_IO_ERROR.label",
     );
-    expect(screen.getByTestId("strip-state")).toHaveTextContent("device:strip.state.busy");
+    expect(screen.getByTestId("strip-state")).toHaveTextContent("lights:state.openFailed");
     expect(screen.getByTestId("strip-connect")).toHaveTextContent("device:strip.action.retry");
   });
 

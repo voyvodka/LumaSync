@@ -11,7 +11,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /** Values the app computes itself. Nothing here comes from a command's text. */
-const SAFE_TRANS_VALUE_KEYS = new Set(["version", "count", "hz"]);
+const SAFE_TRANS_VALUE_KEYS = new Set(["version", "count", "what", "word"]);
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {

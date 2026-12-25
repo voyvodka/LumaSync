@@ -1,0 +1,93 @@
+[
+  {
+    "rule": "a node that remembers the last count shows the first picture",
+    "file": "src/drivers/sacn.rs",
+    "find": "[1, 86, 171]",
+    "put": "[1, 2, 3]",
+    "test": "artnet"
+  },
+  {
+    "rule": "the count skips 0, which means it is off",
+    "file": "src/drivers/artnet.rs",
+    "find": "self.number % 255 + 1",
+    "put": "self.number.wrapping_add(1)",
+    "test": "artnet"
+  },
+  {
+    "rule": "the length is even",
+    "file": "src/drivers/artnet.rs",
+    "find": "used.next_multiple_of(2)",
+    "put": "used",
+    "test": "artnet"
+  },
+  {
+    "rule": "a pixel with a white LED is never split",
+    "file": "src/drivers/artnet.rs",
+    "find": "UNIVERSE / self.channels",
+    "put": "510 / 3",
+    "test": "artnet"
+  },
+  {
+    "rule": "the end is black, whoever asks",
+    "file": "src/drivers/artnet.rs",
+    "find": "for _ in 0..3 {\n            link.pause",
+    "put": "for _ in 0..0 {\n            link.pause",
+    "test": "artnet"
+  },
+  {
+    "rule": "a node that answers has to have answered at the end",
+    "file": "src/drivers/artnet.rs",
+    "find": "if session.answers {",
+    "put": "if false {",
+    "test": "artnet"
+  },
+  {
+    "rule": "a node that answers no poll gets its light",
+    "file": "src/drivers/artnet.rs",
+    "find": "Err(Trouble::Silent) => (None, gap(DMX_RATE), None),",
+    "put": "Err(Trouble::Silent) => return Err(Trouble::Silent),",
+    "test": "artnet"
+  },
+  {
+    "rule": "a node that comes later is noticed",
+    "file": "src/drivers/artnet.rs",
+    "find": "out.push(POLL);",
+    "put": "let _ = (out, POLL);",
+    "test": "artnet"
+  },
+  {
+    "rule": "a node is not sent more than it takes",
+    "file": "src/drivers/artnet.rs",
+    "find": "rate.clamp(DMX_RATE, TOP_RATE)",
+    "put": "rate.max(DMX_RATE).max(TOP_RATE)",
+    "test": "artnet"
+  },
+  {
+    "rule": "a console is no light",
+    "file": "src/drivers/artnet.rs",
+    "find": ".filter(Reply::is_a_light)",
+    "put": ".filter(|_| true)",
+    "test": "artnet"
+  },
+  {
+    "rule": "a name is cleaned",
+    "file": "src/drivers/artnet.rs",
+    "find": "!char.is_control()",
+    "put": "!char.is_control() || true",
+    "test": "artnet"
+  },
+  {
+    "rule": "a universe that no answer lists is pointed out",
+    "file": "src/drivers/artnet.rs",
+    "find": "(!found).then_some(UserStep::SetUniverse)",
+    "put": "None.filter(|_: &UserStep| found)",
+    "test": "artnet"
+  },
+  {
+    "rule": "every answer of a node is read",
+    "file": "src/drivers/artnet.rs",
+    "find": "while !found {",
+    "put": "while !found && first == 0 {",
+    "test": "artnet"
+  }
+]

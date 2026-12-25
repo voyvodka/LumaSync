@@ -11,7 +11,7 @@ import { useState, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { SettingsLayout } from "./features/settings/SettingsLayout";
 import { TitleBar } from "./features/shell/TitleBar";
-import { StatusBar, statusBarHeightPx } from "./features/shell/StatusBar";
+import { STATUS_BAR_HEIGHT_PX, StatusBar } from "./features/shell/StatusBar";
 import { useTrayIntegration, type TrayOutput } from "./features/shell/useTrayIntegration";
 import { useTrayFailureNotification } from "./features/shell/useTrayFailureNotification";
 import { useShellBootstrap } from "./features/shell/useShellBootstrap";
@@ -35,7 +35,11 @@ import {
   isHueStreamFailed,
   useHueStreamHealth,
 } from "./features/hue/state/useHueStreamHealth";
-import { buildStatusItems, resolveHueHeldOut } from "./features/shell/statusItems";
+import { buildStatusItems } from "./features/shell/statusItems";
+import { LightsProvider, openLight } from "./features/lights/state/lights";
+import { LightsBar, lightsBarHeightPx } from "./features/lights/ui/LightsBar";
+import { useShellLights } from "./features/lights/state/useShellLights";
+import type { LedStrip } from "./shared/contracts/strips";
 import { buildShellNotices, type ShellNoticeHandlers } from "./features/shell/notices/buildShellNotices";
 import { currentNoticeView } from "./features/shell/notices/noticeModel";
 import { useShellNoticeQueue } from "./features/shell/notices/useShellNoticeQueue";
@@ -76,6 +80,7 @@ import {
   MODE_GUARD_REASONS,
 } from "./features/mode/state/modeGuard";
 import { LightingControlProvider } from "./features/mode/state/lightingControl";
+import type { ScenePlay } from "@/shared/contracts/lightingRuntime";
 import {
   LIGHTING_MODE_KIND,
   type LightingModeConfig,
@@ -84,6 +89,7 @@ import {
 } from "@/shared/contracts/mode";
 import { setPreference, usePreference } from "./features/persistence/preferences";
 import { useStableHueStartConfig } from "./features/hue/state/useStableHueStartConfig";
+import { useHueReadyNotice } from "@/features/hue/state/useHueReadyNotice";
 import { useHueStartConfigSync } from "./features/hue/state/useHueStartConfigSync";
 import type { LedCalibrationConfig } from "./features/calibration/model/contracts";
 import { saveShellState } from "./features/shell/windowLifecycle";
@@ -164,7 +170,9 @@ function Shell() {
     navigation.setUIMode(currentMode);
   }, [navigation, currentMode]);
   const [savedCalibration, setSavedCalibration] = useState<LedCalibrationConfig | undefined>(undefined);
+  const [strips, setStrips] = useState<readonly LedStrip[]>([]);
   const [hueStartConfig, setHueStartConfig] = useStableHueStartConfig();
+  const [huePaired, setHuePaired] = useState(false);
   const { isConnected, ports, lastSuccessfulPort } = useDeviceConnection();
   // The Lights screen needs to know whether *any* local output is bound, not
   // whether a serial port is. Without this a WLED-only setup reads as "no
@@ -208,6 +216,7 @@ function Shell() {
     lightingMode,
     selectedOutputTargets,
     activeOutputTargets,
+    missingOutputTargets,
     isModeTransitioning,
     handleLightingModeChange,
     handleOutputTargetsChange,
@@ -219,7 +228,7 @@ function Shell() {
   // a failed one retries sooner; see `updateCheckSchedule.ts`.
   useBackgroundUpdateChecks(checkForUpdatesInBackground);
 
-  const { runtimeState: hueRuntimeState } = useHueStreamHealth({
+  const { runtimeState: hueRuntimeState, code: hueStreamCode } = useHueStreamHealth({
     hueTargetSelected: selectedOutputTargets.includes("hue"),
   });
 
@@ -252,6 +261,8 @@ function Shell() {
     setHasCompletedOnboarding,
     setOnboardingBootFacts,
     setHueStartConfig,
+    setHuePaired,
+    setStrips,
     restoreLighting: mode.restoreAtBoot,
   });
 
@@ -269,7 +280,7 @@ function Shell() {
     onSelectTargets: handleOutputTargetsChange,
   });
 
-  useHueStartConfigSync(setHueStartConfig);
+  useHueStartConfigSync(setHueStartConfig, setHuePaired);
   const trayOutputs: TrayOutput[] = [];
   if (activeOutputTargets.includes("usb") && localSink !== null) {
     trayOutputs.push(localSink.transport === "wled" ? "wled" : "usb");
@@ -371,8 +382,8 @@ function Shell() {
   };
   // Fresh closures are fine: the provider hands the sections stable wrappers.
   const lightingControlActions = {
-    changeMode: (next: LightingModeConfig) => {
-      void handleLightingModeChange(next);
+    changeMode: (next: LightingModeConfig, scene?: ScenePlay) => {
+      void handleLightingModeChange(next, scene);
     },
     changeOutputTargets: handleOutputTargetsChange,
     stopHueOutput: mode.stopHueOutput,
@@ -426,9 +437,6 @@ function Shell() {
     });
     return "shown";
   };
-
-  const openDevicesSection = (category: DeviceCategory) =>
-    void handleSectionChange(SECTION_IDS.DEVICES, category);
 
   // The same inputs the layouts gate the mode buttons on, so the notice that
   // explains a dim button can never disagree with it.
@@ -494,6 +502,7 @@ function Shell() {
     turnOnAmbilight: () => lightingControlActions.changeMode(modeKind(LIGHTING_MODE_KIND.AMBILIGHT).config({})),
     retryUpdateCheck: () => void checkForUpdates(),
     turnOnStrip: () => void handleOutputTargetsChange(normalizeOutputTargets([...selectedOutputTargets, "usb"])),
+    turnOnHue: () => void handleOutputTargetsChange(normalizeOutputTargets([...selectedOutputTargets, "hue"])),
     hideStripOffNotice: () => void setPreference("hideStripOffNotice", true),
   });
   // Bound, not merely selected: every fresh install starts with `usb` selected.
@@ -501,6 +510,30 @@ function Shell() {
   const localTransport = localSink?.transport ?? null;
   const settingsWriteFailing = useShellStateWriteFailing();
   const stripOffHidden = usePreference("hideStripOffNotice");
+  const lights = useShellLights({
+    bootstrapDone,
+    selectionKnown: lightingRestored || selectedOutputTargets.length > 0,
+    strips,
+    localSink,
+    localKnown: localSinkSeen || Boolean(lastSuccessfulPort) || (savedWledSink ?? null) !== null,
+    ports,
+    laidOut: savedCalibration !== undefined,
+    outputFailing: outputHealth.outputFailureCode !== null,
+    selectedTargets: selectedOutputTargets,
+    activeTargets: activeOutputTargets,
+    missingTargets: missingOutputTargets,
+    usbHeldOut: mode.usbHeldOutReason,
+    hue: hueShellStatus,
+    huePaired,
+    hueStreamCode,
+    hueWaiting: !hueSessionActive && mode.bootHueRetryNotice === "waiting",
+    hueLeftOut: lightingMode.kind === LIGHTING_MODE_KIND.OFF ? null : mode.hueHeldOutReason,
+  });
+  const hueReadyNotice = useHueReadyNotice({
+    lights,
+    leftOut: lightingMode.kind === LIGHTING_MODE_KIND.OFF ? null : mode.hueHeldOutReason,
+    changing: mode.isChanging,
+  });
   const noticeCandidates = useMemo(
     () =>
       buildShellNotices(
@@ -524,6 +557,7 @@ function Shell() {
           stopFailedTargets: mode.stopFailedNotice,
           previewOpenFailure: previewOpenNotice,
           hueLeftOut: mode.hueLeftOutNotice,
+          hueReady: hueReadyNotice,
           hueNotStarted: mode.hueNotStartedNotice,
           usbLeftOut: mode.usbLeftOutNotice,
           hueBootRetry: mode.bootHueRetryNotice,
@@ -531,6 +565,7 @@ function Shell() {
           stripOff: mode.stripOffNotice && !stripOffHidden,
           hueSelected: selectedOutputTargets.includes("hue"),
           hueColorNotice,
+          lights,
           onboardingStep: onboarding.step,
           onboardingPending: onboarding.pending,
           ambilightReady: !ambilightDisabled,
@@ -564,6 +599,7 @@ function Shell() {
       mode.stopFailedNotice,
       previewOpenNotice,
       mode.hueLeftOutNotice,
+      hueReadyNotice,
       mode.hueNotStartedNotice,
       mode.usbLeftOutNotice,
       mode.bootHueRetryNotice,
@@ -572,6 +608,7 @@ function Shell() {
       stripOffHidden,
       selectedOutputTargets,
       hueColorNotice,
+      lights,
       onboarding.step,
       onboarding.pending,
       ambilightDisabled,
@@ -592,31 +629,14 @@ function Shell() {
   const noticeQueue = useShellNoticeQueue(noticeCandidates, {
     suppressed: updateModalShown || !windowVisible,
     view: noticeView,
+    compact: currentMode === "compact",
   });
 
   const statusItems = buildStatusItems(
-    {
-      ambilightActive: lightingMode.kind === LIGHTING_MODE_KIND.AMBILIGHT,
-      localSink,
-      // Before boot the remembered port and WLED sink are simply unread.
-      localEverConfigured:
-        !bootstrapDone || localSinkSeen || Boolean(lastSuccessfulPort) || (savedWledSink ?? null) !== null,
-      hueStreaming,
-      hueReconnecting,
-      hueFailed: hueStreamFailed,
-      hueHeldOut: resolveHueHeldOut({
-        leftOutReason: mode.hueHeldOutReason,
-        bootHueRetry: mode.bootHueRetryNotice,
-        lightingRunning: lightingMode.kind !== LIGHTING_MODE_KIND.OFF,
-        hueSessionActive,
-      }),
-      hueReachable,
-      hueConfigured: hueStartConfig !== null,
-      onOpenDevices: openDevicesSection,
-    },
+    { ambilightActive: lightingMode.kind === LIGHTING_MODE_KIND.AMBILIGHT, lights, onOpenLight: (light) => void openLight(navigationActions, light) },
     t,
   );
-  const statusBarHeight = statusBarHeightPx(currentMode);
+  const bottomBarHeight = currentMode === "compact" ? lightsBarHeightPx(lights) : STATUS_BAR_HEIGHT_PX;
   // Read as the mode changes, which renders this; `useUIMode` skips its waits by the same answer.
   const stillModeSwitch = prefersReducedMotion();
 
@@ -624,6 +644,7 @@ function Shell() {
     <NavigationProvider store={navigation} actions={navigationActions}>
       <LightingControlProvider state={lightingControlState} actions={lightingControlActions}>
         <HueShellStatusProvider status={hueShellStatus}>
+        <LightsProvider lights={lights}>
         <SetupGuideProvider actions={{ restart: restartSetupGuide }}>
         {/* Custom cross-platform title bar. Sits above everything. Handles
             native drag + double-click zoom, hosts the compact-mode toggle, and
@@ -635,17 +656,18 @@ function Shell() {
           activeSection={activeSection}
           onSectionChange={(id) => void handleSectionChange(id)}
           navLocked={modalOpen}
+          extra={currentMode === "compact" ? <UpdateStatusItem look="titleBar" /> : undefined}
         />
 
         {/* Persistent dark backdrop so the space between the fade-out and
             fade-in phases blends with the layout background instead of
             revealing the desktop. Offset by the title bar at the top and the
-            status bar at the bottom so neither overlaps the content slot. */}
+            bar at the bottom so neither overlaps the content slot. */}
         <div
           className="fixed right-0 left-0 overflow-hidden"
           style={{
             top: "var(--lm-titlebar-h)",
-            bottom: `${statusBarHeight}px`,
+            bottom: `${bottomBarHeight}px`,
             background: "var(--lm-bg)",
           }}
         >
@@ -698,17 +720,21 @@ function Shell() {
             </div>
           </div>
         </div>
-        <StatusBar
-          items={statusItems}
-          uiMode={currentMode}
-          lightingActive={lightingMode.kind !== LIGHTING_MODE_KIND.OFF}
-          trailing={<UpdateStatusItem compact={currentMode === "compact"} />}
-        />
+        {currentMode === "compact" ? (
+          <LightsBar />
+        ) : (
+          <StatusBar
+            items={statusItems}
+            lightingActive={lightingMode.kind !== LIGHTING_MODE_KIND.OFF}
+            trailing={<UpdateStatusItem look="statusBar" />}
+          />
+        )}
         <ShellNoticeAnnouncer queue={noticeQueue} />
         {/* After the notices, and above them: the modal owns the screen, and the
             queue waits under it, inert and outside its focus trap. */}
         <UpdateModalHost />
         </SetupGuideProvider>
+        </LightsProvider>
         </HueShellStatusProvider>
       </LightingControlProvider>
     </NavigationProvider>

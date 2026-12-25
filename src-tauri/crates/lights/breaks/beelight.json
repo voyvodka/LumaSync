@@ -1,0 +1,93 @@
+[
+  {
+    "rule": "it hears a beat",
+    "file": "src/drivers/beelight.rs",
+    "find": "wrap(&BEAT, out.packet());",
+    "put": "",
+    "test": "beelight"
+  },
+  {
+    "rule": "a brightness it lost comes back",
+    "file": "src/drivers/beelight.rs",
+    "find": "session.beats.is_multiple_of(FULL_EVERY)",
+    "put": "false",
+    "test": "beelight"
+  },
+  {
+    "rule": "it is taken back from its own effects",
+    "file": "src/drivers/beelight.rs",
+    "find": "session.beats.is_multiple_of(COMPUTER_EVERY)",
+    "put": "false",
+    "test": "beelight"
+  },
+  {
+    "rule": "no old picture is shown on the way in",
+    "file": "src/drivers/beelight.rs",
+    "find": "[&DIMMED[..], &ON, &DIMMED, &COMPUTER]",
+    "put": "[&ON[..], &COMPUTER]",
+    "test": "beelight"
+  },
+  {
+    "rule": "an Off switches it off",
+    "file": "src/drivers/beelight.rs",
+    "find": "&[&OFF, &FULL]",
+    "put": "&[&FULL]",
+    "test": "beelight"
+  },
+  {
+    "rule": "an old answer does not stand for the Off",
+    "file": "src/drivers/beelight.rs",
+    "find": "quiet(link, ms(50))?;",
+    "put": "",
+    "test": "beelight"
+  },
+  {
+    "rule": "the first LED is the one at the cable",
+    "file": "src/drivers/beelight.rs",
+    "find": "(0..count).rev()",
+    "put": "0..count",
+    "test": "beelight"
+  },
+  {
+    "rule": "a frame names as many LEDs as it has",
+    "file": "src/drivers/beelight.rs",
+    "find": "(1..=MOST_ZONES).contains(&count)",
+    "put": "(0..=65_535).contains(&count)",
+    "test": "beelight"
+  },
+  {
+    "rule": "a damaged message is noise",
+    "file": "src/drivers/beelight.rs",
+    "find": "sum(&body[1..]) != *check",
+    "put": "false",
+    "test": "beelight"
+  },
+  {
+    "rule": "its brightness is up again when it is put back",
+    "file": "src/drivers/beelight.rs",
+    "find": "End::PutBack => &[&FULL]",
+    "put": "End::PutBack => &[]",
+    "test": "beelight"
+  },
+  {
+    "rule": "its brightness is up again after an Off",
+    "file": "src/drivers/beelight.rs",
+    "find": "&[&OFF, &FULL]",
+    "put": "&[&OFF]",
+    "test": "beelight"
+  },
+  {
+    "rule": "a lost order is said again while the strip talks",
+    "file": "src/drivers/beelight.rs",
+    "find": "for _ in 0..8 {",
+    "put": "loop {",
+    "test": "beelight"
+  },
+  {
+    "rule": "a cable pulled on the way in leaves no strip dimmed",
+    "file": "src/drivers/beelight.rs",
+    "find": "const KEEPS_OURS: bool = true;",
+    "put": "const KEEPS_OURS: bool = false;",
+    "test": "beelight"
+  }
+]

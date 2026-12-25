@@ -1,42 +1,14 @@
-//! From light in floating point to what one output takes: the last colour steps and the one rounding.
+//! From light in floating point to what one output takes: the last colour steps, and the one rounding,
+//! which the driver crate does for every light.
 //! Why it rounds as it does: docs/architecture/picture-quality.md, "One rounding, at the end".
+
+pub(crate) use lights::rounding::Rounding;
+#[cfg(test)]
+use lights::rounding::SHARES;
+use lights::rounding::{Rounded, LANES, NEUTRAL};
 
 use super::correction::oklab::Oklab;
 use super::correction::{scale_brightness, EncoderPlan};
-
-/// How what no byte can say of a light is settled.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Rounding {
-    /// Eight neighbours on a wall share it: each rounds at its own place in the step, and the light
-    /// they mix has eight levels where a byte has one.
-    Shared,
-    /// To the nearest byte, held against noise: a light with nothing beside it to mix with.
-    Alone,
-    /// To the nearest byte and nothing else: a picture we drew, which arrives as it was drawn.
-    Drawn,
-}
-
-/// Where in a step each of eight neighbours rounds up. Bits reversed, so that however many of them
-/// are up they are spread evenly; and it stands still, because at 23 to 60 sends a second a light
-/// that took turns would blink.
-const SHARES: [f32; 8] = [
-    0.0625, 0.5625, 0.3125, 0.8125, 0.1875, 0.6875, 0.4375, 0.9375,
-];
-
-/// A byte is kept until its light is this far past its step, so noise does not flip it. It has to
-/// stay under the smallest share: at 0.15 the LED with the largest one held its last step for ever
-/// after the picture went black.
-const HOLD: f32 = 0.05;
-
-/// Below this many steps a colour is one decision: the brightest channel says whether the LED is lit,
-/// and those near it follow in proportion. Each on its own, (0.84, 1.05, 0.84) came out green.
-const ONE_DECISION: f32 = 2.0;
-
-/// Lights worked on at once: as many as share a fraction.
-const LANES: usize = SHARES.len();
-
-/// A byte no light is close to, so nothing is kept of it.
-const NOTHING_HELD: f32 = -9.0;
 
 /// One output's last stage: its correction, and the bytes it was sent last.
 pub(crate) struct OutputStage {
@@ -45,9 +17,7 @@ pub(crate) struct OutputStage {
     /// Its pixels have a white LED, which takes over what red, green and blue have in common.
     white_led: bool,
     /// Red, green, blue and white in that order; the wire's order is the encoder's.
-    bytes: Vec<[u8; 4]>,
-    /// The bytes of the last light, eight LEDs to an entry, while they may still hold.
-    held: Vec<[[f32; LANES]; 4]>,
+    rounded: Rounded,
 }
 
 impl OutputStage {
@@ -56,8 +26,7 @@ impl OutputStage {
             plan,
             rounding,
             white_led,
-            bytes: Vec::new(),
-            held: Vec::new(),
+            rounded: Rounded::default(),
         }
     }
 
@@ -80,153 +49,44 @@ impl OutputStage {
         saturation: f32,
         brightness: f32,
     ) -> &[[u8; 4]] {
+        let (plan, white) = (&self.plan, self.white());
         if self.rounding == Rounding::Drawn {
-            let white = self.white();
-            let lights = colours.iter().map(|&c| self.plan.light(c, saturation));
-            draw(&mut self.bytes, lights, white, brightness);
-            self.held.clear();
+            let lights = colours.iter().map(|&c| plan.light(c, saturation));
+            let lights = lights.map(|light| scale_brightness(light, brightness));
+            self.rounded.draw(lights, white);
         } else {
-            self.settle(colours, saturation, brightness);
+            let scale = brightness * 255.0;
+            let steps = |colours: &[Oklab]| {
+                let mut lanes = [[0.0; LANES]; 3];
+                for (i, Oklab(colour)) in colours.iter().enumerate() {
+                    for c in 0..3 {
+                        lanes[c][i] = colour[c];
+                    }
+                }
+                let light = plan.lanes(&lanes, saturation);
+                light.map(|channel| channel.map(|v| v * scale))
+            };
+            self.rounded
+                .settle(colours, self.rounding, white, steps, |_| {});
         }
-        &self.bytes
+        self.rounded.bytes()
     }
 
     /// The bytes of a picture given in codes, each to its nearest.
     pub(crate) fn render_drawn(&mut self, codes: &[[u8; 3]], brightness: f32) -> &[[u8; 4]] {
-        let white = self.white();
-        let lights = codes
-            .iter()
-            .map(|rgb| self.plan.correct_precise(rgb.map(f32::from)));
-        draw(&mut self.bytes, lights, white, brightness);
-        self.held.clear();
-        &self.bytes
+        let (plan, white) = (&self.plan, self.white());
+        let lights = codes.iter().map(|rgb| {
+            let light = plan.correct_precise(rgb.map(f32::from));
+            scale_brightness(light, brightness)
+        });
+        self.rounded.draw(lights, white);
+        self.rounded.bytes()
     }
 
-    fn white(&self) -> White {
-        match (self.white_led, self.plan.white_led()) {
-            (false, _) => White::None,
-            (true, None) => White::Neutral,
-            (true, Some(light)) => White::Toned(light),
-        }
-    }
-
-    fn settle(&mut self, colours: &[Oklab], saturation: f32, brightness: f32) {
-        if self.bytes.len() != colours.len() || self.held.is_empty() {
-            self.bytes.clear();
-            self.bytes.resize(colours.len(), [0; 4]);
-            self.held.clear();
-            self.held
-                .resize(colours.len().div_ceil(LANES), [[NOTHING_HELD; LANES]; 4]);
-        }
-        let share = match self.rounding {
-            Rounding::Shared => SHARES,
-            _ => [0.5; LANES],
-        };
-        let scale = brightness * 255.0;
-        let tone = self.plan.white_led().unwrap_or([1.0; 3]);
-        let strip = colours.chunks(LANES).zip(self.bytes.chunks_mut(LANES));
-        for ((colours, bytes), held) in strip.zip(&mut self.held) {
-            let mut lanes = [[0.0; LANES]; 3];
-            for (i, Oklab(colour)) in colours.iter().enumerate() {
-                for c in 0..3 {
-                    lanes[c][i] = colour[c];
-                }
-            }
-            let [r, g, b] = self
-                .plan
-                .lanes(&lanes, saturation)
-                .map(|channel| channel.map(|v| v * scale));
-            let mut steps = [r, g, b, [0.0; LANES]];
-            if self.white_led {
-                for i in 0..LANES {
-                    let (rest, w) = take_white([r[i], g[i], b[i]], tone);
-                    for (channel, rest) in steps.iter_mut().zip(rest) {
-                        channel[i] = rest;
-                    }
-                    steps[3][i] = w;
-                }
-            }
-            settle_lanes(&steps, &share, held);
-            for (i, bytes) in bytes.iter_mut().enumerate() {
-                *bytes = std::array::from_fn(|c| held[c][i] as i32 as u8);
-            }
-        }
-    }
-}
-
-/// `lights`, as corrected, each to its nearest byte.
-fn draw(
-    bytes: &mut Vec<[u8; 4]>,
-    lights: impl Iterator<Item = [f32; 3]>,
-    white: White,
-    brightness: f32,
-) {
-    let byte = |v: f32| (v * 255.0).round() as u8;
-    bytes.clear();
-    bytes.extend(lights.map(|light| {
-        let light = scale_brightness(light, brightness);
-        if let White::Toned(tone) = white {
-            let (rest, w) = take_white(light, tone);
-            let [r, g, b] = rest.map(byte);
-            return [r, g, b, byte(w)];
-        }
-        // On the bytes, so a drawn colour adds up to the bytes it has without a white LED.
-        let [r, g, b] = light.map(byte);
-        let w = if white == White::Neutral {
-            r.min(g).min(b)
-        } else {
-            0
-        };
-        [r - w, g - w, b - w, w]
-    }));
-}
-
-/// A pixel's white LED: none, one like red, green and blue together, or one of its own colour.
-#[derive(Clone, Copy, PartialEq)]
-enum White {
-    None,
-    Neutral,
-    Toned([f32; 3]),
-}
-
-/// As much of `light` as a white LED of this colour can take over, and what is left for the others.
-#[inline(always)]
-fn take_white(light: [f32; 3], tone: [f32; 3]) -> ([f32; 3], f32) {
-    let w = (light[0] / tone[0])
-        .min(light[1] / tone[1])
-        .min(light[2] / tone[2]);
-    let rest = std::array::from_fn(|c| (light[c] - w * tone[c]).max(0.0));
-    (rest, w)
-}
-
-/// `steps` to whole ones: rounded up from `share` of a step on, the last one kept while they are
-/// close to it.
-#[inline(always)]
-fn settle_lanes(steps: &[[f32; LANES]; 4], share: &[f32; LANES], held: &mut [[f32; LANES]; 4]) {
-    let mut brightest = [0.0f32; LANES];
-    for (steps, held) in steps.iter().zip(held.iter_mut()) {
-        for i in 0..LANES {
-            let (at, last) = (steps[i] + share[i], held[i]);
-            let close = at > last - HOLD && at < last + 1.0 + HOLD;
-            let whole = if close { last } else { (at as i32) as f32 };
-            held[i] = if steps[i] > 0.0 { whole } else { 0.0 };
-            brightest[i] = brightest[i].max(steps[i]);
-        }
-    }
-    for i in 0..LANES {
-        let brightest = brightest[i];
-        if brightest <= 0.0 || brightest >= ONE_DECISION {
-            continue;
-        }
-        let lead = (0..4)
-            .find(|&c| steps[c][i] == brightest)
-            .map_or(0.0, |c| held[c][i]);
-        for c in 0..4 {
-            // One under half goes on by itself: following too, it would pull a warm brown to red.
-            if steps[c][i] >= brightest / 2.0 {
-                held[c][i] = (lead * steps[c][i] / brightest + 0.5) as i32 as f32;
-            }
-        }
+    /// The light its white LED makes at full.
+    fn white(&self) -> Option<[f32; 3]> {
+        self.white_led
+            .then(|| self.plan.white_led().unwrap_or(NEUTRAL))
     }
 }
 

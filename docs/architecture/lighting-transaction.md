@@ -184,6 +184,10 @@ not read, so a press that changed nothing changed nothing on screen either:
   alone was told on every start that a strip they never had is not connected. It leaves the session
   without a word then, and a first Hue setup selects Hue alone (`useHueTargetAutoAdd`).
 
+**The outputs a request asks for are in the snapshot as it arrives** (`selectedTargets`), before its turn waits for
+a bridge. A window's switch sends that list with one light changed: read from before the request, one press
+saved another light as off. The launch does the same, and until it has spoken a light reads "Checking".
+
 **Every choice's answer rides the snapshot** (`lastOutcome`: request id, origin, status, outcome).
 The tray has no window to read a reply, and the main window never saw the popup's; a tray Ambilight
 without screen recording, or a tray Solid with no LED layout, used to end as a log line and nothing
@@ -359,13 +363,17 @@ once a strip was unplugged or refused, or Hue stood in for one. A window sends t
 so saving it whole wrote those differences down: turning on Hue while the strip was unplugged dropped
 `usb` for good, and connecting a refused strip saved the Hue that had only stood in for it. Rust takes
 the request's difference from the session's selection and applies that to what is saved
-(`SaveTargets::Changes`). Forgetting the Hue bridge is the one that writes its list outright.
+(`SaveTargets::Changes`). Forgetting the Hue bridge is the one that writes its list outright. One
+request changes nothing against the session and still says something: while the launch waits for a held
+area, Hue is out of the session and on to the user, so the selection sent as it stands is its switch
+turned off, saved as that.
 
 **`usb` that is only missing.** When the last local output goes — unplugged, let go of, or refused at
-launch — `usb` leaves the session's selection and `LightingIntent::usb_missing` remembers that the user
+launch — `usb` leaves the session's selection and `LightingIntent::missing` remembers that the user
 did not turn it off. The next output to connect puts it back (`usb_came_back`); an output the user
-turned off is never put back. Only a request that turns `usb` on or off clears the flag, so choosing a
-mode or Hue meanwhile loses nothing. A mode that also ran on Hue goes on there. One that ran on the
+turned off is never put back. Only a request that turns `usb` on or off takes it from there, so choosing
+a mode or Hue meanwhile loses nothing. A Hue left out of a start is kept there too, though nothing puts
+it back but a press: the snapshot says both (`missingTargets`), so no window calls them switched off. A mode that also ran on Hue goes on there. One that ran on the
 strip alone ends as Off does, keeps `usb` selected and stays Off after the replug: lights coming back
 on by themselves after the user saw them stop would be the surprise. An unplug while Off changes
 nothing and says nothing. The snapshot says why `usb` is out (`usbHeldOutReason`): `unplugged` when
@@ -429,8 +437,8 @@ drops it. The settings refresh that follows a save finds the running value equal
 **One brightness for every mode.** `StoredTuning.brightness` is the only authority; each payload's
 own field is what it was chosen with, and `stored()` stamps the shared value over it, as do
 `payload_for` (a default Solid or Effect included, since it runs), the commit's replay and
-`persist_mode`. What moves it: a choice whose mode carries a payload of its own kind (a scene, a
-stage commit), a retune once it Applies or is Deferred — one of a kind that is not running moves
+`persist_mode`. What moves it: a choice whose mode carries a payload of its own kind (a stage commit;
+never a scene, below), a retune once it Applies or is Deferred — one of a kind that is not running moves
 nothing — and the boot seed, `PersistedShellState::lighting_brightness`, which reads a file from a
 build that kept one per mode as the last lit mode's — `lastLitKind`, else the lit kind the file was
 running, since no released build wrote `lastLitKind`. So a mode press sends the kind alone: a payload
@@ -439,6 +447,37 @@ held fell back to white at full brightness. `persist_mode` writes the value into
 disk, those this session never touched too, so a build that keeps one per mode reads the same value
 whichever it starts. The snapshot carries it as `brightness`, because Off has no payload to read it
 from. A preview scene's brightness is its own and never touches it.
+
+**A scene plays at a level without storing it.** Every scene used to overwrite the one brightness:
+dimmed to 35 %, the night light gave 12 % and the next scene 80 %. So a scene's payload says that it is
+one, in `scene` on `apply_outputs` and on `retune_lighting` (a scene of the running kind is a retune),
+and the brightness in it is nobody's choice. `scene.level` is what it plays at, `null` for the user's
+brightness; which scenes have one is the frontend's to say (`sceneLevel` in `sceneLibrary.ts`).
+
+`StoredTuning.level` holds it beside `brightness`, and what runs is at `run_brightness()`, the level
+where there is one. The level belongs to the run, not to the user and not to the scene:
+
+- A brightness retuned while one holds moves the level and leaves `brightness` alone.
+- A choice of a mode ends it, a tray choice and the power button included, since they send the kind
+  alone. The running kind asked for again keeps it: that is how a dead capture is started again. Not
+  while another choice is on its way, whose level it would take over (`Arrival::runs_already`).
+- A target change, a pause while away, a settings refresh, a strip that joins, and a test pattern's or a
+  preview scene's restore all rebuild the payload from the store, so they come back at the level. A
+  preview scene itself borrows Ambilight as a choice of it would run, so at the user's brightness.
+- A choice the gates refuse has already ended it on arrival, while the scene it meant to replace runs
+  on: `keep_running_level` puts it back, from the snapshot, where a dim since the start shows.
+- A dim that comes while a turn is finishing, say the stop of a Hue switched off, is replayed by its
+  commit. The snapshot follows in that same step (`LightingRuntimeSnapshot::follow`), or the windows show
+  what the apply published and send that back with the next change.
+
+On disk every payload keeps the user's brightness and `lightingMode.sceneLevel` holds the level apart, so
+a crash mid-scene can lose the level and never the brightness. It is written with the mode, in one
+write, and removed with it; only the launch restore reads it back. A build without levels plays the
+scene at the user's brightness and carries the key along unread, so the record holds the look it was
+written beside and counts only while that is still what is saved. The first scene of a session
+reads the user's brightness from the file first (`recall_brightness`), or the scene's would be all there
+is to save. The snapshot says both: `brightness` is the user's, and `mode.level` with the running
+payload is what plays.
 
 **What runs is one snapshot, never the runtime lock.** `LightingRuntimeSnapshot` carries the
 running mode, the shared brightness, the driven targets, the session's selection, the phase, the held-out reason, the

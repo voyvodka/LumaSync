@@ -3,6 +3,8 @@
 
 use std::time::Duration;
 
+use lights::kit::{board_time, wire_time};
+pub use lights::kit::{on_the_wire as wire_duration, SHOWS_A_LED_IN};
 use serde::{Deserialize, Serialize};
 
 // ---------------------------------------------------------------------------
@@ -189,13 +191,6 @@ impl WirePixelLayout {
 // baud-budget helper
 // ---------------------------------------------------------------------------
 
-/// 8N1: ten bits on the wire for each byte.
-const BITS_PER_BYTE: u64 = 10;
-
-fn link_bytes_per_sec(baud: u32) -> u64 {
-    (u64::from(baud) / BITS_PER_BYTE).max(1)
-}
-
 /// Fixed framing overhead of a LumaSync v1 packet, in bytes: 2-byte magic,
 /// 1 brightness, 2-byte count LE, 1-byte XOR checksum. Adalight's 6-byte
 /// header carries no trailing checksum, so its total matches exactly.
@@ -209,26 +204,10 @@ pub fn frame_wire_bytes(total_leds: u16, bytes_per_pixel: usize) -> usize {
     (total_leds as usize) * bytes_per_pixel.max(1) + LED_FRAME_HEADER_BYTES
 }
 
-/// Time the link needs to shift `bytes`, unrounded.
-pub fn wire_duration(bytes: usize, baud: u32) -> Duration {
-    Duration::from_nanos((bytes as u64).saturating_mul(1_000_000_000) / link_bytes_per_sec(baud))
-}
-
-/// One WS2812B or SK6812 LED takes this long to be told its colour, and a controller hands them over
-/// one by one.
-pub const SHOWS_A_LED_IN: Duration = Duration::from_micros(30);
-/// How long the strip's line rests before the LEDs take the colours over.
-const LATCH: Duration = Duration::from_micros(300);
-
-/// How long a board shows a frame of `bytes`. One that drives the strip by software hears nothing
-/// meanwhile, and what arrives is lost. Counted above the default speed alone, whose frames always
-/// went back to back; there every frame is Adalight's, three bytes a pixel.
+/// `board_time` of a frame of `bytes`. It counts above the default speed alone, and there every frame
+/// is Adalight's, three bytes a pixel.
 pub(super) fn deaf_for(bytes: usize, baud: u32) -> Duration {
-    if baud <= DEFAULT_SERIAL_BAUD {
-        return Duration::ZERO;
-    }
-    let leds = bytes.saturating_sub(LED_FRAME_HEADER_BYTES) / 3;
-    SHOWS_A_LED_IN * u32::try_from(leds).unwrap_or(u32::MAX) + LATCH
+    board_time(bytes.saturating_sub(LED_FRAME_HEADER_BYTES) / 3, baud)
 }
 
 /// How long one frame keeps the link and the board behind it.
@@ -236,14 +215,10 @@ fn busy_for(bytes: usize, baud: u32) -> Duration {
     wire_duration(bytes, baud) + deaf_for(bytes, baud)
 }
 
-/// Paces a little under the nominal speed, so an adapter that clocks slightly slow never lets a
-/// backlog build in the OS buffer.
-const WRITER_PACING_MARGIN_PERCENT: u32 = 2;
-
 /// How long the serial writer waits, after starting a packet of `bytes`, before it starts the next
 /// one. The worker's send interval follows it.
 pub fn link_pacing(bytes: usize, baud: u32) -> Duration {
-    wire_duration(bytes, baud) * (100 + WRITER_PACING_MARGIN_PERCENT) / 100 + deaf_for(bytes, baud)
+    wire_time(bytes, baud) + deaf_for(bytes, baud)
 }
 
 /// Time in ms one frame keeps the link and its board busy, rounded up, for the capture rate.

@@ -1,0 +1,66 @@
+# math 6f6900d9
+# a solid colour
+wled 179 04d7b6eb 33631
+# a drag of the colour
+wled 179 230dbbda 30340
+# goes on
+wled 179 d41ef663 47946
+# and ends in the dark
+wled 179 319ae971 2332
+# the colour correction moves
+wled 179 ea8a4fea 1650
+# the screen locks
+wled 179 8301a25f 6
+wled:off:127.0.0.1
+# and is unlocked
+wled 179 ea8a4fea 1650
+# a test over the solid colour
+wled 179 1f4e06b2 30232
+# and the test ends
+wled 179 ea8a4fea 1650
+# the screen is followed
+wled 179 a58cad30 21613
+# a test over the followed screen
+wled 179 1f4e06b2 30232
+# and the test ends
+wled 179 a58cad30 21613
+# the screen locks while it is followed
+wled 179 8301a25f 6
+wled:off:127.0.0.1
+# and is unlocked again
+wled 179 a58cad30 21613
+# an effect
+wled 179 8301a25f 6
+# the screen again
+wled 179 a58cad30 21613
+# a solid colour after it
+wled 179 aa527126 22073
+# off
+wled 179 8301a25f 6
+hue:stop:mode_control
+wled:off:127.0.0.1
+# off once more
+hue:stop:mode_control
+# an effect from the dark
+wled 179 8301a25f 6
+# off from the effect
+wled 179 8301a25f 6
+hue:stop:mode_control
+wled:off:127.0.0.1
+# the screen from the dark
+wled 179 a58cad30 21613
+# off from the screen
+wled 179 8301a25f 6
+hue:stop:mode_control
+wled:off:127.0.0.1
+# a solid colour before the end
+wled 179 aa527126 22073
+# the output is let go of
+wled 179 8301a25f 6
+wled:off:127.0.0.1
+# another day begins
+wled 179 04d7b6eb 33631
+# the app quits
+# another day begins
+wled 179 9f825cad 27482
+# the app quits

@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::frame_pipeline::{
-    strip_topology_for, AmbilightFramePipeline, FramePipelineConfig, FrameSettings,
-    StripStageConfig,
+    strip_topology_for, AmbilightFramePipeline, FramePipelineConfig, FrameSettings, Reads,
+    StageConfig,
 };
 use super::live::RoomGeometryLive;
 use super::sampling::{BlackBorderCache, SampleWindow, SYNTHETIC_SAMPLE_WINDOW};
@@ -365,13 +365,15 @@ impl Rig {
             Rounding::Shared
         });
         let pipeline = AmbilightFramePipeline::new(FramePipelineConfig {
-            strips: vec![StripStageConfig {
-                led_sequence: build_led_sequence(&setup.layout),
-                strip_shape: StripShape::of(&setup.layout),
-                sample_window: if setup.painted {
-                    SampleWindow::Box(SYNTHETIC_SAMPLE_WINDOW)
-                } else {
-                    SampleWindow::Edge
+            stages: vec![StageConfig {
+                reads: Reads::Strip {
+                    sequence: build_led_sequence(&setup.layout),
+                    shape: StripShape::of(&setup.layout),
+                    window: if setup.painted {
+                        SampleWindow::Box(SYNTHETIC_SAMPLE_WINDOW)
+                    } else {
+                        SampleWindow::Edge
+                    },
                 },
                 topology: strip_topology_for(Some(&setup.layout)),
                 send_interval: setup.send_interval,

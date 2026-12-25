@@ -88,6 +88,9 @@ mod callers_tests;
 mod outputs_tests;
 
 #[cfg(test)]
+mod scene_level_tests;
+
+#[cfg(test)]
 mod away_tests;
 
 #[cfg(test)]
@@ -128,6 +131,9 @@ mod pacing_tests;
 
 #[cfg(test)]
 mod send_timing_tests;
+
+#[cfg(test)]
+mod recording_tests;
 
 #[cfg(test)]
 mod schedule_tests;

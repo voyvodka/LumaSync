@@ -47,9 +47,15 @@ describe("serialStripState", () => {
 
 describe("wledStripState", () => {
   it("reads a device bound, not bound, connecting, or one that did not light", () => {
-    expect(wledStripState({ connecting: false, bound: true, unlit: false })).toBe("connected");
-    expect(wledStripState({ connecting: false, bound: false, unlit: false })).toBe("disconnected");
-    expect(wledStripState({ connecting: true, bound: false, unlit: false })).toBe("connecting");
-    expect(wledStripState({ connecting: false, bound: true, unlit: true })).toBe("unlit");
+    expect(wledStripState({ connecting: false, bound: true, silent: false, unlit: false })).toBe("connected");
+    expect(wledStripState({ connecting: false, bound: false, silent: false, unlit: false })).toBe("disconnected");
+    expect(wledStripState({ connecting: true, bound: false, silent: false, unlit: false })).toBe("connecting");
+    expect(wledStripState({ connecting: false, bound: true, silent: false, unlit: true })).toBe("unlit");
+  });
+
+  // The page said Connected while Lights said that the device could not be reached.
+  it("reads a device that does not answer as unreachable, bound or not", () => {
+    expect(wledStripState({ connecting: false, bound: true, silent: true, unlit: false })).toBe("unreachable");
+    expect(wledStripState({ connecting: false, bound: false, silent: true, unlit: false })).toBe("unreachable");
   });
 });

@@ -50,12 +50,14 @@ function signature(tuning: LightingTuning): string {
  * equal to the last one sent is not sent at all, unless that send failed or
  * a snapshot since showed something else running. This is what keeps a slider
  * drag, or a re-render that rebuilds the same payload, from becoming a storm.
+ * A scene is a press, not a step of a drag: it says what the brightness after it
+ * means, so one that waits is sent before the value that came after it.
  */
 export function createRetuneCoalescer(
   send: (tuning: LightingTuning) => Promise<RetuneLightingResult>,
 ): RetuneCoalescer {
   let inFlight: string | null = null;
-  let pending: LightingTuning | null = null;
+  let pending: LightingTuning[] = [];
   let lastSent: string | null = null;
 
   const start = (tuning: LightingTuning, sig: string) => {
@@ -68,9 +70,8 @@ export function createRetuneCoalescer(
       })
       .finally(() => {
         inFlight = null;
-        const next = pending;
-        pending = null;
-        if (next !== null) start(next, signature(next));
+        const next = pending.shift();
+        if (next !== undefined) start(next, signature(next));
       });
   };
 
@@ -78,8 +79,9 @@ export function createRetuneCoalescer(
     push: (tuning) => {
       const sig = signature(tuning);
       if (inFlight !== null) {
+        const scenes = pending.filter((waiting) => waiting.scene);
         // Back to the value in flight: nothing more needs to go.
-        pending = sig === inFlight ? null : tuning;
+        pending = scenes.length === 0 && sig === inFlight ? [] : tuning.scene ? [tuning] : [...scenes, tuning];
         return;
       }
       if (sig === lastSent) return;
@@ -87,7 +89,7 @@ export function createRetuneCoalescer(
     },
     reset: () => {
       lastSent = null;
-      pending = null;
+      pending = [];
     },
     // Clears only, never adopts: a drag's own publishes lag its sends, so a stale
     // snapshot taken as what runs would drop the value it has not caught up to yet.

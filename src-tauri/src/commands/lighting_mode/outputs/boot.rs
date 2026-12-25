@@ -192,7 +192,7 @@ pub(super) async fn resume_boot_hue<R: Runtime>(app: &AppHandle<R>, plan: BootRe
             BootRetryPlan::Resume { kind, .. } if ended_off => intent.launch(kind),
             BootRetryPlan::Resume { .. } => {}
             BootRetryPlan::Rejoin { .. } => {
-                intent.targets.insert(OutputTarget::Hue);
+                intent.bring(OutputTarget::Hue);
             }
         });
     let Some(ticket) = admitted else {
@@ -574,12 +574,13 @@ pub(super) async fn refuse_local_output<R: Runtime>(
     app: &AppHandle<R>,
 ) -> Result<Option<ApplyOutputsResult>, String> {
     let state = app.state::<LightingRuntimeState>();
-    let Some(selected) = state.outputs.admit_refusal(hue_paired(app)) else {
+    let Some(intent) = state.outputs.admit_refusal(hue_paired(app)) else {
         return Ok(None);
     };
+    let selected = &intent.targets;
     info!("[outputs] the saved port was refused; this session goes on with {selected:?}");
     state.snapshot.publish(app, |snapshot| {
-        snapshot.selected_targets = selected.iter().copied().collect();
+        snapshot.select(&intent);
         snapshot.usb_held_out_reason = Some(UsbHeldOutReason::PortRefused);
     });
     let Some(wait) = take_boot_sink_wait(&state) else {
@@ -662,20 +663,25 @@ pub(crate) fn output_connected<R: Runtime>(
     if let UsbOutputPlan::Serial(port) = output {
         state.serial_port_back(port);
     }
-    let selected = state.outputs.usb_came_back();
+    let intent = state.outputs.usb_came_back();
     state
         .outputs
         .unasked_output
         .store(by == ConnectedBy::Itself, Ordering::SeqCst);
     let unasked = state.outputs.unasked_output();
     let shown = state.snapshot.read();
-    let selected = selected
-        .map(|targets| targets.into_iter().collect())
-        .unwrap_or_else(|| shown.selected_targets.clone());
-    if shown.selected_targets != selected || shown.usb_held_out_reason != unasked {
+    let mut now = shown.clone();
+    if let Some(intent) = &intent {
+        now.select(intent);
+    }
+    if shown.selected_targets != now.selected_targets
+        || shown.missing_targets != now.missing_targets
+        || shown.usb_held_out_reason != unasked
+    {
         // With the mode Off no transaction follows to say so.
         state.snapshot.publish(app, |snapshot| {
-            snapshot.selected_targets = selected;
+            snapshot.selected_targets = now.selected_targets;
+            snapshot.missing_targets = now.missing_targets;
             snapshot.usb_held_out_reason = unasked;
         });
     }
@@ -775,7 +781,7 @@ pub(super) fn ask_for_output_again<R: Runtime>(app: &AppHandle<R>) {
         if state.is_closing() || !usb_available(&app) {
             return;
         }
-        let kind = if state.outputs.intent().usb_missing {
+        let kind = if state.outputs.intent().missing.contains(&OutputTarget::Usb) {
             state.outputs.usb_came_back();
             info!("[outputs] the output that failed to start is still there; asking it once more");
             TxKind::SinkJoin { asked_again: true }

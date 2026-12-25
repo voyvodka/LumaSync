@@ -8,15 +8,15 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::frame_pipeline::{
-    strip_topology_for, AmbilightFramePipeline, FramePipelineConfig, FrameSettings,
-    StripStageConfig,
+    strip_topology_for, AmbilightFramePipeline, FramePipelineConfig, FrameSettings, Reads,
+    StageConfig,
 };
 use super::live::{AmbilightLiveSettings, RoomGeometryLive};
 use super::pacing::StripPace;
 use super::sampling::{
     border_detections_on_this_thread, hue_sample_table, sample_window_for, strip_for_worker,
-    BlackBorderCache, FrameSampler, HueSampleTable, SampleWindow, SYNTHETIC_SAMPLE_WINDOW,
-    WHOLE_FRAME_SAMPLE_WINDOW,
+    BlackBorderCache, FrameSampler, HueSampleTable, SampleWindow, HUE_SAMPLE_WINDOW,
+    SYNTHETIC_SAMPLE_WINDOW, WHOLE_FRAME_SAMPLE_WINDOW,
 };
 use super::smoothing::{decay, smoothstep, Pace, TimeSmoother, SMOOTHING_REFERENCE_INTERVAL};
 use super::strip_set::StripSpec;
@@ -46,6 +46,8 @@ use crate::commands::led_output::{
 };
 use crate::commands::runtime_telemetry::{read_runtime_telemetry, SharedRuntimeTelemetry};
 use crate::models::room_map::{RoomDimensions, RoomGeometry, RoomSampling, TvAnchorPlacement};
+
+mod stages;
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -402,7 +404,7 @@ fn lamps_within(
     let content = insets.content_bounds(frame.width as usize, frame.height as usize);
     let mut sampler = FrameSampler::default();
     sampler.read(frame, &content, false, true, |_| false);
-    let lamp = |&(x, y): &(f32, f32)| sampler.lamp(frame, x, y, &content);
+    let lamp = |&point: &(f32, f32)| sampler.lamp(frame, point, HUE_SAMPLE_WINDOW, &content);
     points.iter().map(lamp).collect()
 }
 
@@ -899,10 +901,12 @@ impl PipelineRun {
         );
         let led_sequence = build_led_sequence(led_calibration);
         let pipeline = AmbilightFramePipeline::new(FramePipelineConfig {
-            strips: vec![StripStageConfig {
-                led_sequence: led_sequence.clone(),
-                strip_shape: StripShape::of(led_calibration),
-                sample_window: SampleWindow::Edge,
+            stages: vec![StageConfig {
+                reads: Reads::Strip {
+                    sequence: led_sequence.clone(),
+                    shape: StripShape::of(led_calibration),
+                    window: SampleWindow::Edge,
+                },
                 topology: strip_topology_for(Some(led_calibration)),
                 send_interval: sends_every(led_calibration, wire),
             }],
@@ -1378,10 +1382,12 @@ fn first_outputs(
     hue_channels: Option<Vec<HueAreaChannel>>,
 ) -> (Vec<[u8; 3]>, Option<Vec<HueRgb>>) {
     let mut pipeline = AmbilightFramePipeline::new(FramePipelineConfig {
-        strips: vec![StripStageConfig {
-            led_sequence: build_led_sequence(led_calibration),
-            strip_shape: StripShape::of(led_calibration),
-            sample_window,
+        stages: vec![StageConfig {
+            reads: Reads::Strip {
+                sequence: build_led_sequence(led_calibration),
+                shape: StripShape::of(led_calibration),
+                window: sample_window,
+            },
             topology: strip_topology_for(Some(led_calibration)),
             send_interval: Duration::ZERO,
         }],
@@ -1565,10 +1571,12 @@ fn live_saturation_reaches_hue() {
     let hue_at = |saturation: f32| -> Vec<HueRgb> {
         let calibration = strip_164();
         let mut pipeline = AmbilightFramePipeline::new(FramePipelineConfig {
-            strips: vec![StripStageConfig {
-                led_sequence: build_led_sequence(&calibration),
-                strip_shape: StripShape::of(&calibration),
-                sample_window: SampleWindow::Edge,
+            stages: vec![StageConfig {
+                reads: Reads::Strip {
+                    sequence: build_led_sequence(&calibration),
+                    shape: StripShape::of(&calibration),
+                    window: SampleWindow::Edge,
+                },
                 topology: strip_topology_for(Some(&calibration)),
                 send_interval: Duration::ZERO,
             }],
@@ -2158,8 +2166,8 @@ fn report_scenario(
     print_timing(
         "  Hue sampling (room-aware sample points)",
         &time_calls(ITERATIONS, |i| {
-            for &(x, y) in &table.sample_points {
-                std::hint::black_box(sampler.lamp(frame_at(i), x, y, &content));
+            for &point in &table.sample_points {
+                std::hint::black_box(sampler.lamp(frame_at(i), point, HUE_SAMPLE_WINDOW, &content));
             }
         }),
     );
@@ -2218,6 +2226,7 @@ fn frame_budget_report() {
             );
         }
     }
+    stages::report_ten_lights();
 }
 
 /// What reaches the Hue wire on a two-bulb area, after the engine, the smoother and the correction:
@@ -2245,10 +2254,12 @@ fn a_few_bulbs_never_go_dark_on_the_wire() {
     let brightness = 0.61f32;
     for &(tag, id) in super::config::EffectId::TAGS {
         let mut pipeline = AmbilightFramePipeline::new(FramePipelineConfig {
-            strips: vec![StripStageConfig {
-                led_sequence: build_led_sequence(&led_calibration),
-                strip_shape: StripShape::of(&led_calibration),
-                sample_window: SampleWindow::Box(SYNTHETIC_SAMPLE_WINDOW),
+            stages: vec![StageConfig {
+                reads: Reads::Strip {
+                    sequence: build_led_sequence(&led_calibration),
+                    shape: StripShape::of(&led_calibration),
+                    window: SampleWindow::Box(SYNTHETIC_SAMPLE_WINDOW),
+                },
                 topology: strip_topology_for(Some(&led_calibration)),
                 send_interval: Duration::ZERO,
             }],
@@ -2318,10 +2329,12 @@ fn a_steady_effect_step_allocates_nothing() {
         .collect();
     for &(_, id) in super::config::EffectId::TAGS {
         let mut pipeline = AmbilightFramePipeline::new(FramePipelineConfig {
-            strips: vec![StripStageConfig {
-                led_sequence: build_led_sequence(&led_calibration),
-                strip_shape: StripShape::of(&led_calibration),
-                sample_window: SampleWindow::Box(SYNTHETIC_SAMPLE_WINDOW),
+            stages: vec![StageConfig {
+                reads: Reads::Strip {
+                    sequence: build_led_sequence(&led_calibration),
+                    shape: StripShape::of(&led_calibration),
+                    window: SampleWindow::Box(SYNTHETIC_SAMPLE_WINDOW),
+                },
                 topology: strip_topology_for(Some(&led_calibration)),
                 send_interval: Duration::ZERO,
             }],
@@ -2614,11 +2627,13 @@ fn a_session_with_no_strip_output_and_no_layout_has_no_strip() {
 // Strip stages: one frame, several strips
 // ---------------------------------------------------------------------------
 
-fn stage(led_calibration: &LedCalibrationConfig) -> StripStageConfig {
-    StripStageConfig {
-        led_sequence: build_led_sequence(led_calibration),
-        strip_shape: StripShape::of(led_calibration),
-        sample_window: SampleWindow::Edge,
+fn stage(led_calibration: &LedCalibrationConfig) -> StageConfig {
+    StageConfig {
+        reads: Reads::Strip {
+            sequence: build_led_sequence(led_calibration),
+            shape: StripShape::of(led_calibration),
+            window: SampleWindow::Edge,
+        },
         topology: strip_topology_for(Some(led_calibration)),
         send_interval: Duration::ZERO,
     }
@@ -2629,7 +2644,7 @@ fn staged_pipeline(
     hue_channels: Option<Vec<HueAreaChannel>>,
 ) -> AmbilightFramePipeline {
     AmbilightFramePipeline::new(FramePipelineConfig {
-        strips: strips.iter().map(|cal| stage(cal)).collect(),
+        stages: strips.iter().map(|cal| stage(cal)).collect(),
         scene_enabled: true,
         hue_channels,
         room_geometry: RoomGeometryLive::new(None),
@@ -2993,7 +3008,7 @@ fn channels_that_change_during_a_delay_get_their_own_light() {
 #[test]
 fn a_painted_picture_is_never_held_back() {
     let mut pipeline = AmbilightFramePipeline::new(FramePipelineConfig {
-        strips: vec![stage(&strip_164())],
+        stages: vec![stage(&strip_164())],
         scene_enabled: false,
         hue_channels: None,
         room_geometry: RoomGeometryLive::new(None),
@@ -3060,7 +3075,7 @@ impl Leading {
             correction,
         );
         let pipeline = AmbilightFramePipeline::new(FramePipelineConfig {
-            strips: vec![StripStageConfig {
+            stages: vec![StageConfig {
                 send_interval,
                 ..stage(&calibration(8, 0, 0, 0))
             }],
@@ -3212,7 +3227,7 @@ fn what_is_not_smoothed_has_nothing_ahead() {
     let interval = Duration::from_millis(45);
     let mut run = Leading::new(interval, 1.0, &Default::default());
     let mut painted = AmbilightFramePipeline::new(FramePipelineConfig {
-        strips: vec![StripStageConfig {
+        stages: vec![StageConfig {
             send_interval: interval,
             ..stage(&calibration(8, 0, 0, 0))
         }],

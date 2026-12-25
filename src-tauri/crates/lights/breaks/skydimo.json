@@ -1,0 +1,23 @@
+[
+  {
+    "rule": "it is refreshed before it goes dark",
+    "file": "src/drivers/skydimo.rs",
+    "find": "ms(250)",
+    "put": "ms(5000)",
+    "test": "skydimo"
+  },
+  {
+    "rule": "nothing but the kit is sent a picture",
+    "file": "src/drivers/skydimo.rs",
+    "find": "model.starts_with(\"SK\") && model.len() <= 8",
+    "put": "model.len() <= 80",
+    "test": "skydimo"
+  },
+  {
+    "rule": "its model brings its count",
+    "file": "src/drivers/skydimo.rs",
+    "find": "zones: known.map(|(_, zones)| *zones),",
+    "put": "zones: known.and(None),",
+    "test": "skydimo"
+  }
+]

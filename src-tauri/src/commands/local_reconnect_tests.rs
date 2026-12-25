@@ -189,6 +189,7 @@ fn ask(
         }),
         targets: targets.map(|names| names.iter().map(|name| name.to_string()).collect()),
         origin,
+        scene: None,
     };
     block_on(apply_outputs_with(&rig.handle(), request)).expect("the request resolves")
 }
@@ -863,6 +864,7 @@ fn lit_solid(ports: &Arc<Ports>, targets: &[&str]) -> (Rig, SerialWatch) {
         mode: Some(solid()),
         targets: Some(targets.iter().map(|name| name.to_string()).collect()),
         origin: LightingOrigin::User,
+        scene: None,
     };
     block_on(apply_outputs_with(&rig.handle(), request)).expect("the request resolves");
     assert_eq!(shown(&rig).mode.kind, LightingModeKind::Solid);

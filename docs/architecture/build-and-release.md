@@ -362,8 +362,8 @@ version. Dependabot does not see these; renew them when the workflow is touched.
 **Updates ship through GitHub Releases with minisign verification.** The updater checks on startup
 and then daily while the app runs, retrying a failed check after 1, 5 and 15 minutes. **An update an
 automatic check finds is offered, not put over the window:** a quiet "Update X.Y.Z" item in the status
-bar (`UpdateStatusItem`) opens `UpdateModal.tsx`; a check the user started opens it directly. An
-update put off with "Later" stays in the status bar and is re-checked, so a newer one replaces it.
+bar, or an arrow in the compact window's title bar (`UpdateStatusItem`), opens `UpdateModal.tsx`; a check the user started opens it directly. An
+update put off with "Later" stays there and is re-checked, so a newer one replaces it.
 A failed automatic check is only logged and raised as a low-priority shell notice with "Try again";
 the modal reports a failure only for a check the user started (see `ui-and-shell.md`). **A download
 cannot be put away:** `download_and_install` downloads and installs in one call, so a download
@@ -515,6 +515,9 @@ The `build` job runs the whole gate again, because a tag push runs no CI: `check
 and `cargo audit` on Linux, and `cargo fmt`, clippy and `cargo test` on all three systems. Clippy with
 the same flags covers `cargo check`, so that has no step of its own outside `check:all`. The Linux-only
 steps test `runner.os`, never a runner image name, so they survive the next image move.
+
+`src-tauri/crates/lights` is a workspace member. Clippy and fmt reach its code through the app, but not its
+tests: those need `-p lights`, which has a step of its own in `ci.yml`.
 
 **`CHANGELOG.md` is what a user reads in two minutes, not an audit log** — the commit history is the
 audit log. The same text is the GitHub release, the website's changelog page and the in-app update
