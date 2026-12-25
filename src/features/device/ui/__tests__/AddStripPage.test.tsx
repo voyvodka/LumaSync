@@ -158,6 +158,8 @@ describe("AddStripPage for one strip", () => {
     work.addAt.mockResolvedValue({ kind: "added", id: "desk" });
     await renderPage([foundUsb("COM9", { maybeLightId: "shelf" })], { into: "desk" });
     expect(screen.queryByTestId("found-question")).toBeNull();
+    // It is there already: it gets a device, and none is added.
+    expect(screen.getByTestId("found-port-add")).toHaveTextContent("device:strip.action.connect");
     fireEvent.click(screen.getByTestId("found-port-add"));
     expect(work.moveOnto).toHaveBeenCalledExactlyOnceWith("desk", "usb:COM9");
 

@@ -74,7 +74,7 @@ function questionOf({ brand }: LightRow): { question: TranslationKey; yes: Trans
 interface FoundLightRowProps {
   found: FoundLight;
   adding: LightAdding;
-  /** The row's name; the device's when omitted. */
+  /** The row's name, on a page that is headed by the device's. */
   label?: string;
   primary: boolean;
   /** The light it is given to; without one it becomes a light of its own. */
@@ -110,7 +110,7 @@ export function FoundLightRow({ found, adding, label, primary, into, maybe = nul
   return (
     <SettingRow
       label={label ?? name}
-      value={label === undefined ? facts : `${name} · ${facts}`}
+      value={facts}
       testId={usb ? "found-port" : "found-wled"}
       control={
         asked === null ? (
@@ -119,6 +119,7 @@ export function FoundLightRow({ found, adding, label, primary, into, maybe = nul
             primary={primary}
             disabled={blocked}
             label={into === undefined ? t("device:strip.add.addNamed", { name }) : undefined}
+            connects={into !== undefined}
             onClick={add}
             testId={usb ? "found-port-add" : "found-wled-add"}
           />
@@ -226,7 +227,7 @@ export function WledAddressRow({ adding, primary, into, moves = false, blocked =
             busy={busy}
             primary={primary && address.trim() !== ""}
             disabled={held || address.trim() === ""}
-            connects={moves}
+            connects={into !== undefined}
             onClick={() => void submit()}
             testId="wled-address-add"
           />
