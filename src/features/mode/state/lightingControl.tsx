@@ -48,7 +48,6 @@ export interface LightingControlActions {
   stopHueOutput: (triggerSource: HueRuntimeTriggerSource) => Promise<void>;
   /** The Devices Hue page's Start again and Reconnect; `null` when the request itself failed. */
   restartHueOutput: () => Promise<LightingOutputsStatusCode | null>;
-  saveCalibration: (config: LedCalibrationConfig) => void;
 }
 
 interface LightingControl {

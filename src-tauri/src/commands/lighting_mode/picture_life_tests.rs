@@ -3,7 +3,7 @@
 //! what every window reads have to come out the same.
 
 use serde_json::{json, Value};
-use tauri::async_runtime::{block_on, spawn};
+use tauri::async_runtime::{block_on, spawn, JoinHandle};
 use tauri::Manager;
 
 use super::gone_output_tests::{away_changes, light_a_test, unplug, wait_until};
@@ -13,7 +13,8 @@ use super::outputs::{
     TrayLighting,
 };
 use super::picture_press_tests::{
-    choose_outputs, given_back, in_the_queue, play, previewing, screen_goes, start, strip_is_dark,
+    choose_outputs, given_back, play, previewing, screen_goes, start, strip_is_dark, wait_for_rest,
+    wait_in_the_queue,
 };
 use super::test_support::Rig;
 use super::tuning::ScenePlay;
@@ -22,7 +23,9 @@ use crate::away::AwayWatch;
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::HueRuntimeTriggerSource;
 use crate::commands::preview::scene::stop_preview_scene;
-use crate::commands::preview::session::{end_session, hold_preview, HoldPreviewPayload};
+use crate::commands::preview::session::{
+    end_session, hold_preview, HoldPreviewPayload, PreviewSessionResult,
+};
 use crate::commands::preview::{PreviewSessionState, SceneKind};
 use crate::commands::shell_state::ShellStateStore;
 
@@ -87,6 +90,8 @@ enum End {
     Unplugged,
     Locked,
     LockedAndBack,
+    /// Back before the lock has had its turn: the lights never go out.
+    LockedForAMoment,
     Quit,
 }
 
@@ -106,6 +111,7 @@ const ENDS: &[End] = &[
     End::Unplugged,
     End::Locked,
     End::LockedAndBack,
+    End::LockedForAMoment,
     End::Quit,
 ];
 
@@ -171,8 +177,17 @@ fn end(rig: &Rig, end: End) {
         End::Locked => away_changes(rig, true),
         End::LockedAndBack => {
             away_changes(rig, true);
-            in_the_queue();
+            wait_for_rest(rig);
             away_changes(rig, false);
+        }
+        End::LockedForAMoment => {
+            let state = rig.state();
+            let turn = state.hold_transition_for_tests();
+            away_changes(rig, true);
+            wait_in_the_queue(rig, 1);
+            away_changes(rig, false);
+            wait_in_the_queue(rig, 2);
+            drop(turn);
         }
         End::Quit => {
             rig.state().mark_closing();
@@ -193,27 +208,25 @@ fn script(rig: &Rig, bridge: Bridge) {
     }
 }
 
-/// A start asked for meanwhile finds the session it would open.
-fn starts_to_reconnect(rig: &Rig) {
-    rig.hue.stream_drops();
-    rig.hue.script_starts(&["HUE_START_NOOP_ALREADY_ACTIVE"; 3]);
-}
-
-/// Plays a picture over what `over` left, up to where it ends.
-fn picture(rig: &Rig, over: Over, bridge: Bridge) {
+/// Plays a picture over what `over` left, up to where it ends. The press that still waits for the bridge.
+fn picture(
+    rig: &Rig,
+    over: Over,
+    bridge: Bridge,
+) -> Option<JoinHandle<Result<PreviewSessionResult, String>>> {
     if over == Over::Test {
         light_a_test(rig);
     }
     if bridge == Bridge::Slow {
         let gate = rig.hue.hold_starts();
         let entered = rig.hue.starts_entered();
-        spawn(start(rig, SceneKind::Spiral));
+        let pressed = spawn(start(rig, SceneKind::Spiral));
         wait_until("the bridge was not asked", || {
             rig.hue.starts_entered() > entered
         });
         gate.add_permits(64);
         // The gate is open from here on, for the picture and whatever follows.
-        return;
+        return Some(pressed);
     }
     script(rig, bridge);
     if over == Over::Picture {
@@ -228,6 +241,7 @@ fn picture(rig: &Rig, over: Over, bridge: Bridge) {
         "PREVIEW_SCENE_STARTED"
     };
     assert_eq!(played.status.code, expected, "{over:?} {bridge:?}");
+    None
 }
 
 /// All there is to tell a picture by once it is over.
@@ -261,19 +275,10 @@ fn last_packet(rig: &Rig) -> Option<Vec<u8>> {
     rig.log.packets().pop().map(|(_, packet)| packet)
 }
 
-fn settled(rig: &Rig, wanted: Option<&Value>) -> Value {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
-    let mut before = Value::Null;
-    loop {
-        std::thread::sleep(std::time::Duration::from_millis(25));
-        let now = facts(rig);
-        let rests = now == before && now["shown"]["phase"] == "idle";
-        let done = wanted.map_or(rests, |wanted| rests && *wanted == now);
-        if done || std::time::Instant::now() > deadline {
-            return now;
-        }
-        before = now;
-    }
+/// The facts once nothing can change them any more.
+fn settled(rig: &Rig) -> Value {
+    wait_for_rest(rig);
+    facts(rig)
 }
 
 fn comes_out_as_without_a_picture(over: Over, bridge: Bridge, last: End) -> Result<(), String> {
@@ -281,19 +286,22 @@ fn comes_out_as_without_a_picture(over: Over, bridge: Bridge, last: End) -> Resu
     let (without, strip_without) = {
         let rig = set_up(over);
         if bridge == Bridge::Reconnects {
-            starts_to_reconnect(&rig);
+            rig.hue.starts_to_reconnect();
         }
         end(&rig, last);
-        (settled(&rig, None), last_packet(&rig))
+        (settled(&rig), last_packet(&rig))
     };
     let rig = set_up(over);
     let stops = rig.hue.stop_lights().len();
-    picture(&rig, over, bridge);
+    let pressed = picture(&rig, over, bridge);
     if bridge == Bridge::Reconnects {
-        starts_to_reconnect(&rig);
+        rig.hue.starts_to_reconnect();
     }
     end(&rig, last);
-    let with = settled(&rig, Some(&without));
+    if let Some(pressed) = pressed {
+        block_on(pressed).unwrap().unwrap();
+    }
+    let with = settled(&rig);
 
     let mut wrong = Vec::new();
     for (name, wanted) in without.as_object().unwrap() {
@@ -331,9 +339,12 @@ fn comes_out_as_without_a_picture(over: Over, bridge: Bridge, last: End) -> Resu
 
 fn hold(cases: impl Iterator<Item = (Over, Bridge, End)>) {
     let wrong: Vec<String> = cases
-        // A picture on Hue alone goes on without the strip, as a mode does.
-        .filter(|(over, _, last)| {
-            *last != End::Unplugged || !matches!(over, Over::Off(HUE) | Over::Mode(_, HUE))
+        .filter(|(over, _, last)| match last {
+            // A picture on Hue alone goes on without the strip, as a mode does.
+            End::Unplugged => !matches!(over, Over::Off(HUE) | Over::Mode(_, HUE)),
+            // Nothing puts a picture over Off out, so it plays on.
+            End::LockedForAMoment => matches!(over, Over::Mode(..) | Over::Level),
+            _ => true,
         })
         .filter_map(|(over, bridge, last)| comes_out_as_without_a_picture(over, bridge, last).err())
         .collect();

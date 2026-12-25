@@ -525,18 +525,20 @@ pub(crate) async fn connect_port<R: tauri::Runtime>(
 ) -> SerialConnectionStatus {
     use tauri::Manager;
     let port_access = app.state::<SerialPortAccess>();
-    let must_be_saved = by != ConnectedBy::User || local_reconnect::is_saved(app, port_name);
+    // Made for a saved strip, the connect ends with it.
+    let made_for =
+        (by != ConnectedBy::User || local_reconnect::is_saved(app, port_name)).then_some(by);
     let mut opened = false;
     let status = port_access
         .gates
         .connect(port_name, async {
             opened = true;
-            attempt_connect(app, port_name, &port_access, must_be_saved).await
+            attempt_connect(app, port_name, &port_access, made_for).await
         })
         .await;
     if opened && status.connected {
         // A forget that came just before the port was recorded found nothing connected to let go of.
-        if must_be_saved && !local_reconnect::is_saved(app, port_name) {
+        if made_for.is_some_and(|by| !local_reconnect::is_wanted(app, port_name, by)) {
             local_outputs::disconnect_serial_with(app, port_name).await;
             return no_longer_saved(port_name);
         }
@@ -553,25 +555,27 @@ fn no_longer_saved(port_name: &str) -> SerialConnectionStatus {
     failed_connect_status(
         port_name,
         "DISCONNECTED",
-        "No saved strip is on the port any more.",
+        "The strip on the port is forgotten, moved or switched off by now.",
         None,
     )
 }
 
-/// `must_be_saved`: the connect is made for a saved strip, and ends with it.
+/// `made_for`: who asked for a saved strip, with which the connect ends; `None` for a new one.
 async fn attempt_connect<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     port_name: &str,
     port_access: &SerialPortAccess,
-    must_be_saved: bool,
+    made_for: Option<ConnectedBy>,
 ) -> Attempted {
     use tauri::Manager;
     let registry = app.state::<LocalOutputRegistry>();
     let io = port_access.io();
+    let is_over = || made_for.is_some_and(|by| !local_reconnect::is_wanted(app, port_name, by));
+    if is_over() {
+        return Attempted::Dropped(no_longer_saved(port_name));
+    }
     let asking = if local_reconnect::is_saved(app, port_name) {
         Asking::SavedStrip
-    } else if must_be_saved {
-        return Attempted::Dropped(no_longer_saved(port_name));
     } else {
         Asking::NewStrip(port_access.new_strip_window)
     };
@@ -592,8 +596,8 @@ async fn attempt_connect<R: tauri::Runtime>(
         admitted: false,
     });
 
-    // The open and its settle take two seconds, in which the strip can be forgotten or moved.
-    if must_be_saved && !local_reconnect::is_saved(app, port_name) {
+    // The open and its settle take two seconds, in which the strip can be forgotten, moved or switched off.
+    if is_over() {
         drop(connecting);
         crate::lights::note_changed(app);
         return Attempted::Dropped(no_longer_saved(port_name));
@@ -1503,6 +1507,7 @@ pub(crate) fn follow_lost_ports<R: tauri::Runtime>(
     lost: &[String],
     strip_lost: bool,
 ) {
+    use super::lighting_mode::later;
     use super::lighting_mode::outputs::{drop_local_output, refresh_running_with, Gone};
     use tauri::Manager;
     let Some(lighting) = app.try_state::<super::lighting_mode::LightingRuntimeState>() else {
@@ -1521,16 +1526,16 @@ pub(crate) fn follow_lost_ports<R: tauri::Runtime>(
         }
     }
     if moves {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            if let Err(error) = refresh_running_with(&app).await {
+        let of = app.clone();
+        later(app, async move {
+            if let Err(error) = refresh_running_with(&of).await {
                 log::warn!("[serial-watch] the mode did not move onto what remains: {error}");
             }
         });
     } else if strip_lost && !left {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            if let Err(error) = drop_local_output(&app, Gone::Unplugged).await {
+        let of = app.clone();
+        later(app, async move {
+            if let Err(error) = drop_local_output(&of, Gone::Unplugged).await {
                 log::warn!("[serial-watch] the lighting did not let go of the strip: {error}");
             }
         });

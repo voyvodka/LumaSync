@@ -6,6 +6,10 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { lightsStore } from "@/features/lights/state/lightsStore";
+import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
+import { lightsNow, stripRow } from "@/test/lights";
+
 import type { RoomMapConfig, UsbStripPlacement } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP, stripCentre } from "@/shared/contracts/roomMap";
 import { isBacklightStrip } from "../../model/backlight";
@@ -28,17 +32,14 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+vi.mock("@/features/lights/lightsApi", () => ({ getLights: () => new Promise(() => {}) }));
+vi.mock("@/features/lights/lightsEventsApi", () => ({ listenLightsChanged: async () => () => {} }));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn().mockResolvedValue(null),
 }));
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: vi.fn().mockResolvedValue(null),
-}));
-
-vi.mock("@/features/device/state/localOutputsStore", () => ({
-  // Not read yet: the strips' chips read "unknown".
-  useLocalOutputs: <S,>(select: (state: { snapshot: null }) => S) => select({ snapshot: null }),
 }));
 
 const store = vi.hoisted(() => ({
@@ -115,6 +116,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  lightsStore.ingest(lightsNow());
   store.save.mockReset();
   store.save.mockResolvedValue(undefined);
   realResizeObserver = globalThis.ResizeObserver;
@@ -1651,10 +1653,8 @@ describe("RoomMapEditor — a gesture let go that changes nothing", () => {
   it("keeps the tape of a strip put down still behind the screen, and lets go of one put down before it", async () => {
     const strip = { stripId: "s1", portName: "COM3", startX: 0.6, startY: 0.15, endX: 3.6, endY: 0.15, ledCount: 12 };
     const layout = { counts: { top: 4, right: 2, bottom: 4, left: 2 }, bottomMissing: 0, cornerOwnership: "horizontal", visualPreset: "subtle", startAnchor: "top-start", direction: "cw", totalLeds: 12 };
-    stored(
-      { tvAnchor: { x: 1.8, y: 0.1, width: 0.6, height: 0.1 }, usbStrips: [strip] },
-      { ledStrips: [{ id: "a", enabled: true, transport: { kind: "serial", portName: "COM3" }, hardware: {}, layout }] },
-    );
+    stored({ tvAnchor: { x: 1.8, y: 0.1, width: 0.6, height: 0.1 }, usbStrips: [strip] });
+    lightsStore.ingest(lightsNow(stripRow("lit", { layout: layout as LedCalibrationConfig })));
     await renderEditor();
     const tape = () => document.querySelector('[data-object-id="usb-s1"] path[stroke="transparent"]');
     drag(tape()!, 80, 0);

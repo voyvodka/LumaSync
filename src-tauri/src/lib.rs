@@ -142,7 +142,7 @@ use commands::window_visibility::{
     get_main_window_visibility, MainWindowVisibilityState, PageRest,
 };
 use commands::wled_discovery::{
-    browse_wled_devices, connect_wled_sink, discover_wled_devices, forget_wled_device,
+    browse_wled_devices, connect_wled_sink, disconnect_wled_device, discover_wled_devices,
     test_wled_bridge,
 };
 use events::SHELL_CLOSE_TO_TRAY_EVENT;
@@ -1078,7 +1078,7 @@ pub fn run() {
             forget_hue_bridge,
             get_hue_light_names,
             identify_hue_lights,
-            forget_wled_device,
+            disconnect_wled_device,
             get_local_outputs,
             disconnect_serial_port,
             get_lights,

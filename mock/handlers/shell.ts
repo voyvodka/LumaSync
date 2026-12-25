@@ -65,12 +65,17 @@ export function patchShellStateAsRust(set: Record<string, unknown>): void {
   commitAsRust({ ...shellStateBacking, ...set }, set, []);
 }
 
-function commitAsRust(next: Record<string, unknown>, set: Record<string, unknown>, remove: string[]): void {
+/** The world holds what is saved, whoever wrote it: the lights are read from there. */
+function commit(next: Record<string, unknown>): void {
   shellStateBacking = next;
   shellStateRevision += 1;
   mutate((w) => {
     w.shellState = next as Partial<ShellState>;
   });
+}
+
+function commitAsRust(next: Record<string, unknown>, set: Record<string, unknown>, remove: string[]): void {
+  commit(next);
   announceShellStateChange({ set, remove, revision: shellStateRevision, writerId: "rust" });
 }
 
@@ -156,8 +161,7 @@ export const shellHandlers = {
     ensureSeeded();
     const next: Record<string, unknown> = { ...shellStateBacking, ...patch.set };
     for (const key of patch.remove) delete next[key];
-    shellStateBacking = next;
-    shellStateRevision += 1;
+    commit(next);
     announceShellStateChange({
       set: patch.set,
       remove: [...patch.remove],
@@ -181,8 +185,7 @@ export const shellHandlers = {
       ),
     ) as Partial<ShellState>;
     const remove = Object.keys(previous).filter((key) => !(key in next));
-    shellStateBacking = next;
-    shellStateRevision += 1;
+    commit(next);
     announceShellStateChange({
       set,
       remove,

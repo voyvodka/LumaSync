@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import type { LightState } from "@/features/lights/model/lightState";
 import type { Light } from "@/features/lights/model/lights";
 import { ONBOARDING_STEPS } from "@/features/onboarding/state/onboardingState";
 import { CAPTURE_FAILURE_BUCKET } from "@/shared/contracts/capture";
@@ -9,6 +8,7 @@ import { CAPTURE_RECOVERY } from "@/shared/contracts/telemetry";
 import { HUE_SOLID_COLOR_STATUS } from "@/features/mode/model/hueSolidColorStatus";
 import { HUE_LEFT_OUT_REASON } from "@/shared/contracts/lighting";
 import { SECTION_IDS } from "@/shared/contracts/shell";
+import { hueLight, stripLight, type LightWay } from "@/test/lights";
 
 import { buildShellNotices, type MissingDisplay, type ShellNoticeInput } from "../buildShellNotices";
 import { NOTICE_SEVERITY, NOTICE_TIER, NOTICE_VIEW, SHELL_NOTICE_IDS, stripNoticeView } from "../noticeModel";
@@ -25,12 +25,8 @@ function byId(overrides: Partial<ShellNoticeInput>, id: string, handlers = makeH
 }
 
 /** A strip, then Hue: as the shell lists them. */
-const lights = (...states: LightState[]): Light[] =>
-  states.map((state, i) =>
-    i === 0
-      ? { id: "strip-1", kind: "usb", name: "Desk", state, on: true, target: "usb", page: "strips", sink: null, leds: 164 }
-      : { id: "hue", kind: "hue", name: null, state, on: false, target: "hue", page: "hue", sink: null, leds: null },
-  );
+const lights = (...ways: LightWay[]): Light[] =>
+  ways.map((way, i) => (i === 0 ? stripLight(way, { name: "Desk", on: true }) : hueLight(way, { on: false })));
 
 const PERMISSION = { bucket: CAPTURE_FAILURE_BUCKET.PERMISSION, reason: "AMBILIGHT_CAPTURE_PERMISSION_DENIED" };
 
@@ -86,7 +82,7 @@ describe("buildShellNotices", () => {
       ["a choice that ran without the strip", { usbLeftOut: true, lights: lights("notConnected", "lit") }],
       ["an unreachable bridge", { hueLeftOut: HUE_LEFT_OUT_REASON.UNREACHABLE, lights: lights("lit", "unreachable") }],
       ["a refused key", { hueLeftOut: HUE_LEFT_OUT_REASON.AUTH, lights: lights("lit", "repair") }],
-      ["no area", { hueLeftOut: HUE_LEFT_OUT_REASON.CONFIG, lights: lights("lit", "noArea") }],
+      ["no area", { hueLeftOut: HUE_LEFT_OUT_REASON.CONFIG, lights: lights("lit", "noLights") }],
       ["no lights in the area", { hueLeftOut: HUE_LEFT_OUT_REASON.NO_LIGHTS, lights: lights("lit", "noLights") }],
       ["no LED layout", { calibrationRequired: true, lights: lights("noLeds") }],
       ["nothing to light", { availability: "none" }],
@@ -100,7 +96,7 @@ describe("buildShellNotices", () => {
     });
 
     it.each<[string, Partial<ShellNoticeInput>]>([
-      ["Hue left out of a bridge that is looked for again", { hueLeftOut: HUE_LEFT_OUT_REASON.UNREACHABLE, lights: lights("lit", "checking") }],
+      ["Hue left out of a bridge that is looked for again", { hueLeftOut: HUE_LEFT_OUT_REASON.UNREACHABLE, lights: lights("lit", "connecting") }],
       ["a bridge that answers again", { hueReady: true, lights: lights("lit", "ready") }],
       ["why everything went dark", { usbHeldOut: "unpluggedLightsOff", lights: lights("notConnected") }],
       ["a strip that would not open", { usbHeldOut: "portRefused" }],
@@ -110,7 +106,7 @@ describe("buildShellNotices", () => {
       ["a search that can be tried again", { availability: "none", hueProbeGaveUp: true }],
       // The stage has its button only while the lights are off: lit, every control was dead with no word of why.
       ["no LED layout while a mode runs", { calibrationRequired: true, lightsOff: false, lights: lights("noLeds", "lit") }],
-      ["nothing to light while a mode is set", { availability: "none", lightsOff: false, lights: lights("notSetUp", "repair") }],
+      ["nothing to light while a mode is set", { availability: "none", lightsOff: false, lights: lights("off", "repair") }],
       ["a denied screen", { startFailure: PERMISSION }],
       ["Hue that did not start", { hueNotStarted: HUE_LEFT_OUT_REASON.UNREACHABLE }],
       ["settings that were not saved", { settingsWriteFailing: true }],
@@ -125,7 +121,7 @@ describe("buildShellNotices", () => {
     const faults = (overrides: Partial<ShellNoticeInput>) =>
       build({ uiMode: "full", activeSection: SECTION_IDS.SYSTEM, lightFaultsDue: true, ...overrides }).filter(({ testId }) => testId === FAULT);
 
-    it.each(["notConnected", "openFailed", "unreachable", "repair", "noArea", "noLights", "usedElsewhere", "streamStopped"] as const)(
+    it.each(["notConnected", "openFailed", "unreachable", "repair", "noLights", "usedElsewhere", "streamStopped"] as const)(
       "is said by name and word: %s",
       (state) => {
         const [notice, ...more] = faults({ lights: lights("lit", state) });
@@ -141,14 +137,14 @@ describe("buildShellNotices", () => {
       },
     );
 
-    it.each(["lit", "ready", "off", "checking", "connecting", "waiting", "notSetUp"] as const)("is none while the light reads %s", (state) => {
+    it.each(["lit", "ready", "off", "connecting", "waiting"] as const)("is none while the light reads %s", (state) => {
       expect(faults({ lights: lights("lit", state) })).toEqual([]);
     });
 
     it("has a line for each of many, which opens that very light and gives way to its own page", () => {
       const handlers = makeHandlers();
       const [desk] = lights("noLeds");
-      const shelf: Light = { ...desk!, id: "strip-2", name: "Shelf", state: "notConnected" };
+      const shelf: Light = stripLight("notConnected", { id: "strip-2", name: "Shelf" });
       const notices = build({ uiMode: "full", activeSection: SECTION_IDS.ROOM_MAP, lightFaultsDue: true, lights: [desk!, shelf] }, handlers);
       expect(new Set(notices.map(({ id }) => id)).size).toBe(2);
       expect(notices.map(({ shownBy }) => shownBy)).toEqual([stripNoticeView("strip-1"), stripNoticeView("strip-2")]);
@@ -168,7 +164,7 @@ describe("buildShellNotices", () => {
       ["an unplugged strip", { usbHeldOut: "unplugged", lights: lights("notConnected", "lit") }],
       ["a strip a choice ran without", { usbLeftOut: true, lights: lights("notConnected", "lit") }],
       ["failing sends", { outputFailing: "WLED_SEND_FAILED", lights: lights("unreachable") }],
-      ["a stopped worker", { workerStopped: true, outputFailing: "WLED_SEND_FAILED", lights: lights("unreachable") }],
+      ["a stopped worker", { workerStopped: true, outputFailing: "WLED_SEND_FAILED", lights: lights("stopped", "streamStopped") }],
       ["a start the output refused", { startFailure: { bucket: CAPTURE_FAILURE_BUCKET.OUTPUT, reason: "" }, lights: lights("notConnected") }],
       ["the next step after a connect", { ledSetupNext: "COM3", lights: lights("noLeds") }],
       ["the setup guide's LED step", { onboardingStep: ONBOARDING_STEPS.LED_SETUP, lights: lights("noLeds") }],
@@ -683,7 +679,7 @@ describe("buildShellNotices", () => {
     it("opens the layout of the strip that has none", () => {
       const handlers = makeHandlers();
       const [desk] = lights("lit");
-      const shelf: Light = { ...desk!, id: "strip-2", state: "noLeds" };
+      const shelf: Light = stripLight("noLeds", { id: "strip-2" });
       byId({ calibrationRequired: true, lights: [desk!, shelf] }, SHELL_NOTICE_IDS.CALIBRATION_REQUIRED, handlers).action?.onClick();
       expect(handlers.openLight).toHaveBeenCalledWith(shelf);
     });
@@ -927,6 +923,13 @@ describe("buildShellNotices", () => {
       expect(notice?.tier).toBe(NOTICE_TIER.ERROR_CONDITION);
       expect(notice?.dismissible).toBe(false);
       expect(notice?.action?.label).toBe("shell:notices.actions.devices");
+    });
+
+    // The code names no light: "the USB strip" beside two of them was a guess.
+    it("leaves it to the light's own line, with its name, once there are several strips", () => {
+      const shelf = stripLight("unreachable", { id: "shelf", name: "Shelf", reason: null });
+      const notices = build({ outputFailing: "LED_OUTPUT_WRITE_FAILED", lightFaultsDue: true, lights: [...lights("lit"), shelf] });
+      expect(notices.map(({ message }) => message)).toEqual(["lights:stage.trouble[name=Shelf,word=lights:state.unreachable]"]);
     });
 
     it("says a stopped worker, and leaves out the failing send it explains", () => {

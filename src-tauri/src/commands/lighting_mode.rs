@@ -50,6 +50,7 @@ pub use config::{
     LightingModeKind, SolidColorPayload,
 };
 pub use led_test_pattern::{start_led_test_pattern, stop_led_test_pattern};
+pub(crate) use runtime::later;
 pub use runtime::LightingRuntimeState;
 pub use transition::stop_lighting_blocking;
 

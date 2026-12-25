@@ -1,6 +1,7 @@
 //! Callers other than the user's own choice: away edges, settings saves,
 //! the tray menu and a Hue release.
 
+use super::super::runtime::later;
 use super::*;
 use crate::commands::preview::{choice_answered, choice_pressed, PreviewSessionState};
 
@@ -315,8 +316,9 @@ pub(crate) fn tray_request(item: TrayLighting) -> ApplyOutputsRequest {
 /// The answer is published as the snapshot's `lastOutcome`: the tray has no
 /// window to read a reply, so the main window raises it.
 pub fn run_tray_lighting<R: Runtime>(app: &AppHandle<R>, item: TrayLighting) {
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
+    let of = app.clone();
+    later(app, async move {
+        let app = of;
         match apply_outputs_with(&app, tray_request(item)).await {
             Ok(result) => info!("[outputs] tray {item:?}: {}", result.status.code),
             Err(error) => warn!("[outputs] tray {item:?} failed: {error}"),
@@ -328,8 +330,9 @@ pub fn run_tray_lighting<R: Runtime>(app: &AppHandle<R>, item: TrayLighting) {
 /// mode's worker is dead and this is how it is started again, or a picture of the preview is over the
 /// screen, which only interrupted the mode.
 pub fn rerun_tray_lighting<R: Runtime>(app: &AppHandle<R>, item: TrayLighting) {
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
+    let of = app.clone();
+    later(app, async move {
+        let app = of;
         let pictured = app
             .try_state::<PreviewSessionState>()
             .is_some_and(|preview| preview.has_scene());

@@ -1,9 +1,9 @@
 import { useEffect } from "react";
 
-import { LIGHT_STATE } from "@/features/lights/model/lightState";
 import type { Light } from "@/features/lights/model/lights";
 import { isWindowVisible, subscribeWindowVisible } from "@/features/shell/windowVisibility";
 import { HUE_LEFT_OUT_REASON, type HueLeftOutReason } from "@/shared/contracts/lighting";
+import { LIGHT_STATE } from "@/shared/contracts/lights";
 import { useExpiringNotice, type NoticeVisibility } from "@/shared/lib/useExpiringNotice";
 import { useLateFlag } from "@/shared/lib/useHeldFlag";
 

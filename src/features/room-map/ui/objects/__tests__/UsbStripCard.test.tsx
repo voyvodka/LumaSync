@@ -7,7 +7,7 @@ import type { LedStrip } from "@/shared/contracts/strips";
 
 import { stickStripToWall } from "../../../model/stripWall";
 import type { UsbStripConnectionStatus } from "../../../state/useUsbStripStatus";
-import { cardActions, field, openMore, renderCard, ROOM, type } from "../../dock/__tests__/renderCard";
+import { cardActions, field, lightNow, openMore, renderCard, ROOM, type } from "../../dock/__tests__/renderCard";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -21,7 +21,7 @@ const show = (
   { status = "unknown", port = null, config = {}, stripPoint = null }: { status?: UsbStripConnectionStatus; port?: string | null; config?: Partial<RoomMapConfig>; stripPoint?: number | null } = {},
 ) => {
   const one = { ...strip, ...over };
-  return renderCard({ kind: "usb", strip: one }, { config: { ...ROOM, usbStrips: [one], ...config }, stripPoint, stripStatus: () => ({ status, port }) });
+  return renderCard({ kind: "usb", strip: one }, { config: { ...ROOM, usbStrips: [one], ...config }, stripPoint, stripStatus: () => lightNow(status, port) });
 };
 const main = (name: string) => screen.queryByRole("button", { name });
 
@@ -31,7 +31,7 @@ describe("UsbStripCard — behind the screen", () => {
   const saved = (over: Partial<LedStrip> = {}): LedStrip[] => [{ id: "own", enabled: true, transport: { kind: "serial", portName: "COM3" }, hardware: {}, layout, ...over }];
   const behind = (over: Partial<UsbStripPlacement> = {}, screenOver: Partial<TvAnchorPlacement> = {}, savedStrips = saved()) => {
     const one = { ...strip, portName: "COM3", ...over };
-    return renderCard({ kind: "usb", strip: one }, { config: { ...ROOM, tvAnchor: { ...tv, ...screenOver }, usbStrips: [one] }, savedStrips, stripStatus: () => ({ status: "connected", port: "COM3" }) });
+    return renderCard({ kind: "usb", strip: one }, { config: { ...ROOM, tvAnchor: { ...tv, ...screenOver }, usbStrips: [one] }, savedStrips, stripStatus: () => lightNow("connected", "COM3") });
   };
 
   it("shows its shape and says what it is, with LED Setup as its one button", () => {

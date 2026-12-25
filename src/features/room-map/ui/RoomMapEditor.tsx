@@ -1244,6 +1244,7 @@ export function RoomMapEditor({
                 zoom={zoom}
                 panMode={spaceHeld}
                 connectionStatus={stripStatus(strip).status}
+                awayWord={stripStatus(strip).word}
                 room={roomBox}
                 openings={openings}
                 bendable={strip.stripId !== backlightId}

@@ -26,8 +26,8 @@ import {
 } from "@/shared/contracts/mode";
 import { shallowEqual } from "@/shared/lib/store";
 import { ModeStage } from "@/features/mode/ui/ModeStage";
-import { LIGHT_STATE } from "../model/lightState";
-import { lightName, lightStateView, lightToFix } from "../model/lights";
+import { needsLeds } from "../model/lightState";
+import { lightName, lightToFix } from "../model/lights";
 import { useLights, useOpenLight } from "../state/lights";
 
 const selectCompactHue = (status: HueShellStatus) => ({
@@ -74,7 +74,7 @@ export const QuickLights = memo(function QuickLights({ scenes = true }: { scenes
   // Nothing lights until a chosen strip has its layout, so that is the one step the stage offers.
   const lights = useLights();
   const openLight = useOpenLight();
-  const unlaid = calibrationLocked && availability !== "none" ? lights.find(({ state }) => state === LIGHT_STATE.NO_LEDS) : undefined;
+  const unlaid = calibrationLocked && availability !== "none" ? lights.find(needsLeds) : undefined;
   const mode = normalizeLightingModeConfig(lightingMode);
 
   // The kind alone: Rust keeps each mode's last settings, and a payload here would be taken as a
@@ -116,7 +116,7 @@ export const QuickLights = memo(function QuickLights({ scenes = true }: { scenes
           lastLit={lastLit}
           onTurnOn={nonOffLocked || isModeTransitioning ? undefined : () => change({ kind: lastLit })}
           onAddLight={availability === "none" ? addLight : undefined}
-          trouble={fix ? { name: lightName(fix, t), word: t(lightStateView(fix).word), onOpen: () => openLight(fix) } : undefined}
+          trouble={fix ? { name: lightName(fix, t), word: t(fix.word), onOpen: () => openLight(fix) } : undefined}
           onSetUpLeds={unlaid ? () => openLight(unlaid) : undefined}
         />
       )}

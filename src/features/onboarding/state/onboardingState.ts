@@ -18,7 +18,8 @@
  * The room map is deliberately not a step; see docs/architecture/ui-and-shell.md.
  */
 import type { ShellState } from "@/shared/contracts/shell";
-import { savedSerialPort, savedWledSink, type StripSource } from "@/features/strips/model/stripSelectors";
+import { stripRows } from "@/features/lights/model/stripRows";
+import type { LightRow } from "@/shared/contracts/lights";
 
 /** Discrete onboarding step identifiers. */
 export const ONBOARDING_STEPS = {
@@ -132,11 +133,12 @@ export const NO_ONBOARDING_BOOT_FACTS: OnboardingBootFacts = {
 };
 
 export function onboardingBootFacts(
-  state: StripSource & Pick<ShellState, "lightingMode">,
+  state: Pick<ShellState, "lightingMode">,
+  lights: readonly LightRow[],
   hueConfigured: boolean,
 ): OnboardingBootFacts {
   return {
-    outputRemembered: Boolean(savedSerialPort(state)) || savedWledSink(state) != null || hueConfigured,
+    outputRemembered: stripRows(lights).some(({ address }) => address !== null) || hueConfigured,
     hasRunLighting: state.lightingMode !== undefined && state.lightingMode.kind !== "off",
   };
 }

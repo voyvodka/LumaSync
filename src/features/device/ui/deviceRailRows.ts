@@ -1,6 +1,8 @@
 import type { TFunction } from "i18next";
 
 import type { TranslationKey } from "@/features/i18n/catalogue";
+import { isThere, lightViewOf } from "@/features/lights/model/lightState";
+import { LIGHT_BRAND, type LightRow } from "@/shared/contracts/lights";
 import type { RailItem } from "@/shared/ui/Rail/Rail";
 import { bridgeDisplayName } from "@/features/hue/model/bridgeIdentity";
 import { shortPortName, type DeviceRailEntry } from "../model/deviceRail";
@@ -16,8 +18,8 @@ interface RailRowSpec<K extends Kind> {
   ghost: (entry: EntryOf<K>) => boolean;
   /** Whether the row is the act of adding, marked by a plus. */
   plus: (entry: EntryOf<K>) => boolean;
-  /** Whether it is connected (or streaming), for the dot; `null` draws no dot. */
-  on: (entry: EntryOf<K>) => boolean | null;
+  /** The light it is, for the dot; `null` draws no dot. */
+  light: (entry: EntryOf<K>) => LightRow | null;
 }
 
 /** One row per kind: a new kind of device fails to compile until it says how its row reads. */
@@ -27,14 +29,14 @@ const RAIL_ROWS: { [K in Kind]: RailRowSpec<K> } = {
     group: "device:page.rail.strips",
     ghost: () => false,
     plus: () => false,
-    on: ({ connected }) => connected,
+    light: ({ light }) => light,
   },
   port: {
     label: ({ port }, t) => t("device:page.rail.addPort", { name: port.product ?? shortPortName(port.portName) }),
     group: "device:page.rail.found",
     ghost: () => true,
     plus: () => false,
-    on: () => null,
+    light: () => null,
   },
   bridge: {
     label: ({ bridge, sameNameAsAnother }, t) =>
@@ -42,34 +44,33 @@ const RAIL_ROWS: { [K in Kind]: RailRowSpec<K> } = {
     group: "device:page.rail.found",
     ghost: () => true,
     plus: () => false,
-    on: () => null,
+    light: () => null,
   },
   hue: {
     label: ({ bridgeName }, t) => (bridgeName === null ? t("device:page.rail.addBridge") : bridgeDisplayName(bridgeName)),
     group: "device:page.rail.hue",
     ghost: ({ bridgeName }) => bridgeName === null,
     plus: ({ bridgeName }) => bridgeName === null,
-    on: ({ bridgeName, streaming }) => (bridgeName === null ? null : streaming),
+    light: ({ bridgeName, light }) => (bridgeName === null ? null : light),
   },
   add: {
     label: (_entry, t) => t("device:page.rail.addStrip"),
     group: "device:page.rail.strips",
     ghost: () => true,
     plus: () => true,
-    on: () => null,
+    light: () => null,
   },
 };
 
 /** A strip's name: the user's, else its device's, numbered among strips of the same kind. */
-export function stripName({ strip, ordinal }: EntryOf<"strip">, t: TFunction): string {
-  if (strip.name !== undefined) return strip.name;
-  const transport = strip.transport;
+export function stripName({ light, ordinal }: EntryOf<"strip">, t: TFunction): string {
+  if (light.name !== null) return light.name;
   const name =
-    transport?.kind === "wled"
-      ? t("device:page.rail.wledStrip", { ip: transport.sink.ip })
-      : transport?.kind === "serial"
-        ? t("device:page.rail.usbStrip")
-        : t("device:page.rail.unboundStrip");
+    light.brand === LIGHT_BRAND.WLED
+      ? t("device:page.rail.wledStrip", { ip: light.address })
+      : light.brand === null
+        ? t("device:page.rail.unboundStrip")
+        : t("device:page.rail.usbStrip");
   return ordinal === null ? name : `${name} ${ordinal}`;
 }
 
@@ -81,14 +82,17 @@ export function railItem(entry: DeviceRailEntry, t: TFunction): RailItem<DeviceR
   const spec = rowSpec(entry) as RailRowSpec<typeof entry.kind>;
   // TypeScript cannot tie `entry` to the spec its own kind picked; `rowSpec` did.
   const narrow = entry as never;
-  const on = spec.on(narrow);
+  const light = spec.light(narrow);
+  const view = light && lightViewOf(light);
+  // Hue's is filled while it streams; a strip's while it is there to be lit.
+  const there = light !== null && light.brand !== LIGHT_BRAND.HUE && isThere(light);
   return {
     id: entry.id,
     label: spec.label(narrow, t),
     group: t(spec.group),
     ghost: spec.ghost(narrow),
     plus: spec.plus(narrow),
-    dot: on === null ? undefined : { tone: on ? "on" : "off", label: t(on ? "device:page.rail.on" : "device:page.rail.off") },
+    dot: view ? { tone: there || view.tone === "lit" ? "on" : "off", label: t(view.word) } : undefined,
     testId: `device-entry-${entry.kind}`,
   };
 }

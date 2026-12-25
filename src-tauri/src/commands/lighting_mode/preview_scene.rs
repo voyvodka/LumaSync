@@ -12,7 +12,7 @@ use super::config::{LightingModeConfig, LightingModeKind};
 use super::hydrate::{hydrate_mode_payload, stamp_stand_in};
 use super::latency::{LatencyResult, LatencySink};
 use super::led_test_pattern::{
-    accept_retunes_after_restore, apply_and_broadcast, darken_after_restore, is_ambilight_start_ok,
+    accept_retunes_after_restore, apply_and_broadcast, is_ambilight_start_ok,
     restore_mode_after_test, settle_after_restore, stop_led_test_pattern_blocking,
 };
 use super::live::retune_ambilight_live;
@@ -21,7 +21,9 @@ use super::preview::build_twin_sink;
 use super::runtime::LightingRuntimeState;
 use super::snapshot::{OutputTarget, OutputTargets};
 use super::strip_set::{strips_from, StripSet};
-use super::transition::{apply_mode_change, note_applied_mode, run_mode_transition, ApplyRequest};
+use super::transition::{
+    apply_mode_change, note_applied_mode, run_mode_transition, switch_off_left_strips, ApplyRequest,
+};
 use crate::commands::ambilight_capture::supervised::StartedBy;
 use crate::commands::displays::aim_capture;
 use crate::commands::hue::hue_config::hue_start_request;
@@ -168,12 +170,13 @@ fn light_scene<R: Runtime>(
     let preview_session = app.state::<PreviewSessionState>();
 
     runtime_state.tuning.close_blocking();
-    let (result, failed_prior) = {
+    let (result, failed_prior, replaced) = {
         let mut owner = runtime_state.lock_owner()?;
         // A second scene keeps the first one's prior, which is the user's mode,
         // and the brightness and black-bar switch the user gave the scene — the
         // switch not from the latency scene, which forces it off.
         let previous = owner.preview.scene;
+        let replaced = previous.map(|_| owner.active_mode.clone());
         if previous.is_none() {
             owner.preview.session_prior = Some(owner.active_mode.clone());
         } else if let Some(running) = owner.active_mode.ambilight.as_ref() {
@@ -205,16 +208,24 @@ fn light_scene<R: Runtime>(
             },
         );
         if is_ambilight_start_ok(&result.status.code) {
-            (result, None)
+            (result, None, replaced)
         } else {
             owner.preview.scene = None;
             let prior = owner.preview.session_prior.take();
-            (result, Some(prior))
+            (result, Some(prior), replaced)
         }
     };
     note_applied_mode(app, &result.mode);
+    // The outputs can have been switched since the scene that played, or this start have failed: a strip
+    // that scene lit, and nothing lights now, is not to stay on its last frame.
+    let darken_what_was_lit = || {
+        if let Some(replaced) = &replaced {
+            switch_off_left_strips(app, replaced);
+        }
+    };
     match failed_prior {
         None => {
+            darken_what_was_lit();
             let on_hue = targets.contains(&OutputTarget::Hue);
             if on_hue {
                 runtime_state.outputs.hold_hue_for_picture(press);
@@ -227,11 +238,18 @@ fn light_scene<R: Runtime>(
             })
         }
         Some(prior) => {
-            restore_interrupted(app, prior)?;
+            let restored = restore_interrupted(app, prior);
+            darken_what_was_lit();
+            restored?;
             Ok(SceneLighting::Failed(result.status))
         }
     }
 }
+
+/// Test hook called in the turn of a start that is still the newest press, before it reads the outputs:
+/// whether the scene plays already.
+#[cfg(test)]
+pub(super) struct SceneStartProbe(pub(super) Box<dyn Fn(bool) + Send + Sync>);
 
 /// `light_scene` in the mode-change queue. Whether it is still the newest press is asked in the turn:
 /// what was pressed while it waited may have had its own turn already, or stand right behind it.
@@ -242,6 +260,10 @@ pub async fn start_scene_queued_for<R: Runtime>(
 ) -> Result<SceneLighting, String> {
     run_mode_transition(app, move |app| {
         if press.is_newest(app) {
+            #[cfg(test)]
+            if let Some(probe) = app.try_state::<SceneStartProbe>() {
+                (probe.0)(app.state::<LightingRuntimeState>().scene_active());
+            }
             light_scene(app, kind, press.number)
         } else {
             Ok(SceneLighting::Overtaken)
@@ -393,7 +415,7 @@ fn restore_interrupted<R: Runtime>(
     };
     accept_retunes_after_restore(app, stored.generation);
     settle_after_restore(app, interrupted);
-    darken_after_restore(app, &scene_mode);
+    switch_off_left_strips(app, &scene_mode);
     join_local_sink(app);
     Ok(outcome)
 }

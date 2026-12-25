@@ -13,6 +13,8 @@ import {
 } from "../../src/shared/contracts/lights";
 import { LIGHTING_RUNTIME_COMMANDS, type LightingRuntimeSnapshot } from "../../src/shared/contracts/lightingRuntime";
 import { PREVIEW_COMMANDS, type LedTestPatternResult } from "../../src/shared/contracts/preview";
+import { SHELL_COMMANDS } from "../../src/shared/contracts/shell";
+import type { LedStrip } from "../../src/shared/contracts/strips";
 import { dispatch } from "../dispatch";
 import { lightsHandlers } from "../handlers/lights";
 import { lightRows, lightsSnapshot } from "../lights";
@@ -126,6 +128,15 @@ describe("the lights of a world", () => {
     expect(cleared.snapshot.lights[0]).toMatchObject({ name: "Desk" });
     expect((await update("shelf", { afterOff: "restore" })).status).toMatchObject({ code: "LIGHT_INVALID", details: "afterOff" });
     expect((await update("attic", {})).status.code).toBe("LIGHT_NOT_FOUND");
+  });
+
+  // A first layout, and a strip turned on by the user's own connect, are written by the window.
+  it("follows what a window saves", async () => {
+    const [strip, panel] = open("furnished");
+    const saved = getWorld().shellState.ledStrips as LedStrip[];
+    const ledStrips = saved.map((each) => ({ ...each, enabled: each.id === panel!.id }));
+    await dispatch(SHELL_COMMANDS.PATCH_SHELL_STATE, { patch: { set: { ledStrips }, remove: [], writerId: "main" } });
+    expect(lightRows().map(({ id, on }) => [id, on])).toEqual([[strip!.id, false], [panel!.id, true], ["hue", true]]);
   });
 
   it("tries a strip that did not start again, and forgets one", async () => {

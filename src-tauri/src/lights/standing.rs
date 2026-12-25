@@ -177,6 +177,23 @@ fn of_unbound_wled(ip: &str, facts: &LocalFacts) -> Standing {
     }
 }
 
+/// What is remembered against Hue and is over: the user did something about it, or the area streamed,
+/// and nothing was tried since.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Answered {
+    /// `left_out`, and a wait that gave up.
+    pub left_out: bool,
+    /// A stream that failed.
+    pub failure: bool,
+}
+
+impl Answered {
+    pub(super) const ALL: Self = Self {
+        left_out: true,
+        failure: true,
+    };
+}
+
 /// What is known of the Hue area now.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct HueFacts {
@@ -192,9 +209,7 @@ pub(super) struct HueFacts {
     pub left_out: Option<HueLeftOutReason>,
     /// The launch's wait for the area.
     pub waiting: Option<BootHueRetryState>,
-    /// The user has answered what is remembered against it, and nothing was tried since: `left_out`, a
-    /// wait that gave up and a stream that failed are over.
-    pub answered: bool,
+    pub answered: Answered,
     /// The worker that sent it its light ended on a panic.
     pub worker_stopped: bool,
 }
@@ -228,7 +243,7 @@ pub(super) fn of_hue(hue: &Hue, facts: &HueFacts) -> Standing {
             return Standing::because(LightState::Opening, LightReason::Held)
         }
         // It gives up the same way on a bridge that never answered.
-        Some(BootHueRetryState::GaveUp) if !unreachable && !facts.answered => {
+        Some(BootHueRetryState::GaveUp) if !unreachable && !facts.answered.left_out => {
             return Standing::blocked(LightReason::Held)
         }
         _ => {}
@@ -237,7 +252,7 @@ pub(super) fn of_hue(hue: &Hue, facts: &HueFacts) -> Standing {
     let answers = facts.verdict == Some(HueBridgeVerdict::Reachable);
     let left_out = facts
         .left_out
-        .filter(|_| !facts.answered)
+        .filter(|_| !facts.answered.left_out)
         .filter(|reason| !(*reason == HueLeftOutReason::Unreachable && answers));
     if let Some(reason) = left_out {
         return left_out_of_a_run(reason, hue);
@@ -251,7 +266,7 @@ pub(super) fn of_hue(hue: &Hue, facts: &HueFacts) -> Standing {
         }
         Some(HueBridgeVerdict::Reachable) | None => {}
     }
-    if facts.runtime == HueRuntimeState::Failed && !facts.answered {
+    if facts.runtime == HueRuntimeState::Failed && !facts.answered.failure {
         return stream_failed(&facts.code);
     }
     Standing::just(LightState::Ready)

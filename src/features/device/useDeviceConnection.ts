@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { LedChipType, SerialBaud } from "@/shared/contracts/device";
+import type { SerialBaud } from "@/shared/contracts/device";
 import { shellStore } from "../persistence/shellStore";
 import { listenSerialPortsChanged } from "./deviceEventsApi";
 import { persistSerialPort } from "./outputChannelPersistence";
@@ -15,7 +15,9 @@ import { localOutputs } from "./state/localOutputsStore";
 import { releaseOthersInApp } from "./state/releaseOthers";
 import { DEFAULT_STATE } from "./state/connectionStateHelpers";
 import type { DeviceConnectionController, DeviceConnectionControllerState } from "./state/connectionTypes";
-import { primaryStripOf, savedSerialPort } from "@/features/strips/model/stripSelectors";
+import { lightsStore } from "@/features/lights/state/lightsStore";
+import type { LightRow } from "@/shared/contracts/lights";
+import { portOf, primaryStripRow } from "@/features/lights/model/stripRows";
 
 export interface UseDeviceConnectionResult extends DeviceConnectionControllerState {
   isConnected: boolean;
@@ -24,8 +26,12 @@ export interface UseDeviceConnectionResult extends DeviceConnectionControllerSta
   runHealthCheck: (madeWith: string, baudRate?: SerialBaud) => Promise<void>;
 }
 
+async function savedLights(): Promise<readonly LightRow[]> {
+  return (lightsStore.store.get().snapshot ?? (await lightsStore.refresh()))?.lights ?? [];
+}
+
 export function useDeviceConnection(): UseDeviceConnectionResult {
-  // `null` until the store answers. The controller waits for it: built before, it was torn down and
+  // `null` until the lights are known. The controller waits for it: built before, it was torn down and
   // built again once the port arrived, and every mount scanned the ports and read the registry twice.
   const [initialStore, setInitialStore] = useState<{ lastSuccessfulPort: string | undefined } | null>(null);
   const initialLastSuccessfulPort = initialStore?.lastSuccessfulPort;
@@ -34,20 +40,8 @@ export function useDeviceConnection(): UseDeviceConnectionResult {
     let cancelled = false;
 
     const loadInitialStoreState = async () => {
-      try {
-        const stored = await shellStore.load();
-        if (!cancelled) {
-          setInitialStore({ lastSuccessfulPort: savedSerialPort(stored) });
-        }
-      } catch (err) {
-        // Persistence load failure shouldn't block the controller from
-        // initialising; we just lose which port to preselect for this
-        // session. Silent-catch ban: log the error explicitly.
-        console.error("[LumaSync] shellStore.load() in useDeviceConnection failed:", err);
-        if (!cancelled) {
-          setInitialStore({ lastSuccessfulPort: undefined });
-        }
-      }
+      const port = (await savedLights()).map(portOf).find((candidate) => candidate !== null);
+      if (!cancelled) setInitialStore({ lastSuccessfulPort: port ?? undefined });
     };
 
     void loadInitialStoreState();
@@ -72,22 +66,11 @@ export function useDeviceConnection(): UseDeviceConnectionResult {
     if (initialStore === null) return undefined;
     const controller = createDeviceConnectionController({
       listSerialPorts,
-      // Wrap connectSerialPort to inject the persisted chip type.
-      // shellStore.load() is cheap (cached after first read); reading it here keeps
-      // the controller interface stable so existing tests need no changes.
+      // With the chip of the strip on that port, else of the one this port becomes.
       connectSerialPort: async (portName: string) => {
-        let chipType: LedChipType | undefined;
-        try {
-          const stored = await shellStore.load();
-          chipType = primaryStripOf(stored)?.hardware.chipType;
-        } catch (err) {
-          console.error(
-            "[LumaSync] shellStore.load() during connectSerialPort failed:",
-            err,
-          );
-          chipType = undefined;
-        }
-        return connectSerialPort(portName, chipType);
+        const lights = await savedLights();
+        const strip = lights.find((light) => portOf(light) === portName) ?? primaryStripRow(lights);
+        return connectSerialPort(portName, strip?.hardware.chipType);
       },
       localOutputs,
       runSerialHealthCheck,

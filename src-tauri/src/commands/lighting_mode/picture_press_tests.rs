@@ -3,7 +3,7 @@
 //! never waits for them.
 
 use std::future::Future;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
 
 use tauri::async_runtime::{block_on, spawn, JoinHandle};
 use tauri::Manager;
@@ -14,11 +14,14 @@ use super::led_test_pattern::{
     start_led_test_pattern, LedTestPatternResult, StartLedTestPatternPayload,
 };
 use super::outputs::{
-    apply_outputs_with, release_hue_with, rerun_tray_lighting, restart_hue_with,
-    ApplyOutputsRequest, ApplyOutputsResult, LightingOrigin, TrayLighting,
+    apply_outputs_with, borrow_hue_for_picture, latest_choice, release_hue_with,
+    rerun_tray_lighting, restart_hue_with, return_hue_from_pictures, ApplyOutputsRequest,
+    ApplyOutputsResult, LightingOrigin, TrayLighting,
 };
+use super::preview_scene::SceneStartProbe;
+use super::snapshot::OutputTarget;
 use super::test_support::{Rig, RigSetup};
-use super::{LightingModeConfig, LightingModeKind};
+use super::{LightingModeConfig, LightingModeKind, LightingRuntimeState};
 use crate::commands::displays::{
     CaptureDisplayState, CaptureDisplayStatus, DisplayInfoPayload, DisplaySnapshot, TestDisplays,
 };
@@ -137,13 +140,23 @@ fn press_test(rig: &Rig) -> JoinHandle<Result<LedTestPatternResult, String>> {
             led_calibration: None,
         },
     ));
-    in_the_queue();
+    // Behind the picture, which has the turn while it asks the bridge.
+    wait_in_the_queue(rig, 1);
     pressed
 }
 
-/// Long enough for what was just spawned to wait for its turn at the lights.
-pub(super) fn in_the_queue() {
-    std::thread::sleep(Duration::from_millis(50));
+/// `count` presses wait for the turn at the lights that somebody else has.
+pub(super) fn wait_in_the_queue(rig: &Rig, count: usize) {
+    wait_until("not all of them wait for their turn", || {
+        rig.state().waiting_for_the_turn() == count
+    });
+}
+
+/// Whatever was asked for so far has had its turn, and what goes on in the background is over.
+pub(super) fn wait_for_rest(rig: &Rig) {
+    wait_until("something still goes on in the background", || {
+        !rig.state().has_work_under_way() && rig.state().waiting_for_the_turn() == 0
+    });
 }
 
 fn playing(rig: &Rig) -> Option<SceneKind> {
@@ -266,12 +279,12 @@ fn ends_at_once_and_leaves_the_next_one(end: impl Fn(&Rig)) {
 
     let next = spawn(start(&rig, SceneKind::Sunset));
     wait_until("the next one has no window", || picture_is_up(&rig));
-    in_the_queue();
+    wait_in_the_queue(&rig, 1);
     gate.add_permits(8);
 
     let next = block_on(next).unwrap().unwrap();
     assert_eq!(next.status.code, "PREVIEW_SCENE_STARTED", "{next:?}");
-    std::thread::sleep(Duration::from_millis(100));
+    wait_for_rest(&rig);
     assert!(picture_is_up(&rig) && lit_by_a_picture(&rig));
     assert_eq!(playing(&rig), Some(SceneKind::Sunset));
     // The stream it found up when it was pressed went with the one before.
@@ -476,7 +489,7 @@ fn a_mode_pressed_while_the_picture_comes_up_keeps_the_lights() {
         let session = preview(&rig);
         let building = block_on(session.hold_scene_build_for_test());
         let picture = spawn(start(&rig, SceneKind::Spiral));
-        in_the_queue();
+        wait_until("it was not pressed", || session.has_scene());
 
         let chosen = block_on(press_mode(&rig, pressed)).unwrap().unwrap();
         assert_eq!(chosen.status.code, "OUTPUTS_APPLIED");
@@ -498,9 +511,9 @@ fn a_picture_pressed_after_a_mode_that_still_waits_plays_over_it() {
     let state = rig.state();
     let turn = state.hold_transition_for_tests();
     let mode = press_mode(&rig, LightingModeKind::Effect);
-    in_the_queue();
+    wait_in_the_queue(&rig, 1);
     let picture = spawn(start(&rig, SceneKind::Sunset));
-    in_the_queue();
+    wait_in_the_queue(&rig, 2);
 
     drop(turn);
 
@@ -564,6 +577,40 @@ fn a_hue_start_cut_short_by_a_stop_is_still_handed_back() {
     });
 }
 
+/// A choice that comes as the start answers is seen or it is not. Seen by one question and not by the
+/// other, the start that goes on trying was left to nobody, and Hue came up later under an app that says
+/// Off.
+#[test]
+fn a_hue_start_that_goes_on_trying_is_stopped_whenever_a_choice_comes() {
+    let rig = previewing_with_hue_to_open();
+    rig.hue.script_starts(&["TRANSIENT_RETRY_SCHEDULED"]);
+    let app = rig.handle();
+    let (asked, hue) = (app.clone(), Arc::clone(&rig.hue));
+    let chosen = Arc::new(Mutex::new(None));
+    let switched = Arc::clone(&chosen);
+    // The first question after the start has answered: the strip alone is chosen while it is asked.
+    let wanted = move || {
+        if hue.runtime_active() && switched.lock().unwrap().is_none() {
+            let app = asked.clone();
+            let choice =
+                spawn(async move { apply_outputs_with(&app, outputs_request(&["usb"])).await });
+            switched.lock().unwrap().replace(choice);
+            let runtime = asked.state::<LightingRuntimeState>();
+            wait_until("the choice arrived", || {
+                runtime.outputs.intent().targets == [OutputTarget::Usb].into()
+            });
+        }
+        true
+    };
+
+    block_on(borrow_hue_for_picture(&app, 1, latest_choice(&app), wanted));
+
+    let choice = chosen.lock().unwrap().take().expect("it was asked");
+    block_on(choice).unwrap().unwrap();
+    block_on(return_hue_from_pictures(&app, 1));
+    assert!(!rig.hue.runtime_active(), "it goes on trying for nobody");
+}
+
 /// The lights follow the screen already, whatever is on it.
 #[test]
 fn the_next_picture_shows_before_the_bridge_has_answered() {
@@ -618,7 +665,7 @@ fn a_picture_pressed_after_a_stop_that_met_a_slow_bridge_plays() {
     block_on(stop).unwrap().unwrap();
     let second = block_on(second).unwrap().unwrap();
     assert_eq!(second.status.code, "PREVIEW_SCENE_STARTED", "{second:?}");
-    std::thread::sleep(Duration::from_millis(100));
+    wait_for_rest(&rig);
     assert_eq!(playing(&rig), Some(SceneKind::Sunset));
     assert!(picture_is_up(&rig) && lit_by_a_picture(&rig));
     assert!(rig.hue.streaming(), "the stop took the second one's stream");
@@ -635,18 +682,16 @@ fn a_picture_that_starts_ahead_of_the_last_ones_end_owes_its_stream() {
     let state = rig.state();
     let turn = state.hold_transition_for_tests();
     let stop = spawn(stop_preview_scene(rig.handle()));
-    wait_until("the first one is still up", || !picture_is_up(&rig));
-    in_the_queue();
+    wait_in_the_queue(&rig, 1);
     let second = spawn(start(&rig, SceneKind::Sunset));
-    wait_until("the second one has no window", || picture_is_up(&rig));
-    in_the_queue();
+    wait_in_the_queue(&rig, 2);
 
     drop(turn);
 
     block_on(stop).unwrap().unwrap();
     let second = block_on(second).unwrap().unwrap();
     assert_eq!(second.status.code, "PREVIEW_SCENE_STARTED", "{second:?}");
-    in_the_queue();
+    wait_for_rest(&rig);
     assert!(lit_by_a_picture(&rig) && lights_hue(&rig));
     block_on(stop_preview_scene(rig.handle())).unwrap();
     assert_all_given_back(&rig);
@@ -693,6 +738,56 @@ fn an_output_switched_under_a_picture_over_off_leaves_the_strip_dark() {
         assert_eq!(rig.running().kind, LightingModeKind::Off);
         assert!(strip_is_dark(&rig), "it holds the picture's last frame");
     }
+}
+
+/// The strip is turned off in the very turn that moves the picture to Hue as well, after that start has
+/// asked whether it is still wanted: the picture goes on to Hue alone, and what it lit before stayed lit.
+#[test]
+fn a_strip_the_picture_moves_away_from_goes_dark() {
+    let rig = previewing_with_hue_to_open();
+    let (app, state) = (rig.handle(), rig.app.handle().clone());
+    let switched = Arc::new(Mutex::new(None));
+    let chosen = Arc::clone(&switched);
+    rig.app.manage(SceneStartProbe(Box::new(move |plays| {
+        if !plays || chosen.lock().unwrap().is_some() {
+            return;
+        }
+        let app = app.clone();
+        let hue = outputs_request(&["hue"]);
+        let choice = spawn(async move { apply_outputs_with(&app, hue).await });
+        chosen.lock().unwrap().replace(choice);
+        let runtime = state.state::<LightingRuntimeState>();
+        wait_until("the choice arrived", || {
+            runtime.outputs.intent().targets == [OutputTarget::Hue].into()
+        });
+    })));
+
+    block_on(start(&rig, SceneKind::Spiral)).unwrap();
+
+    let choice = switched.lock().unwrap().take().expect("Hue joined");
+    block_on(choice).unwrap().unwrap();
+    assert_all_given_back(&rig);
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+    assert!(strip_is_dark(&rig), "it holds the picture's last frame");
+}
+
+/// Its next start had stopped what lit the strip before it failed.
+#[test]
+fn a_picture_that_cannot_go_on_leaves_the_strip_dark() {
+    let rig = previewing();
+    choose(&rig, LightingModeKind::Off, &["usb"]);
+    play(&rig, SceneKind::Spiral);
+    wait_until("the strip is lit", || {
+        !rig.log.packets().is_empty() && !strip_is_dark(&rig)
+    });
+    rig.fail_capture(Some("AMBILIGHT_CAPTURE_PERMISSION_DENIED"));
+
+    // It measures on a worker of its own, so the first one's goes.
+    let next = block_on(start(&rig, SceneKind::Latency)).unwrap();
+
+    assert_eq!(next.status.code, "PREVIEW_SCENE_CAPTURE_DENIED");
+    assert_all_given_back(&rig);
+    assert!(strip_is_dark(&rig), "it holds the picture's last frame");
 }
 
 #[test]

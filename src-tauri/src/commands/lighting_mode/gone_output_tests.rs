@@ -35,7 +35,7 @@ use crate::commands::local_outputs::{disconnect_serial_with, LocalOutputRegistry
 use crate::commands::preview::{PreviewSessionState, SceneKind};
 use crate::commands::runtime_telemetry::{read_runtime_telemetry, RuntimeTelemetryState};
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternKind, TestPatternSpeed};
-use crate::commands::wled_discovery::forget_wled_with;
+use crate::commands::wled_discovery::disconnect_wled_with;
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
 
 pub(super) fn choose(rig: &Rig, kind: LightingModeKind, targets: &[&str]) {
@@ -250,7 +250,7 @@ fn a_strip_a_test_lights_can_be_disconnected_beside_a_wled_device() {
 }
 
 #[test]
-fn a_wled_device_a_test_lights_can_be_forgotten() {
+fn a_wled_device_a_test_lights_can_be_let_go_of() {
     let rig = Rig::new(RigSetup {
         serial_connected: false,
         ..RigSetup::default()
@@ -258,9 +258,9 @@ fn a_wled_device_a_test_lights_can_be_forgotten() {
     rig.app.state::<LocalOutputRegistry>().wled_bound(wled());
     light_a_test(&rig);
 
-    let result = block_on(forget_wled_with(&rig.handle(), "127.0.0.1"));
+    let result = block_on(disconnect_wled_with(&rig.handle(), "127.0.0.1"));
 
-    assert_eq!(result.status.code, "WLED_FORGET_OK", "{result:?}");
+    assert_eq!(result.status.code, "WLED_DISCONNECT_OK", "{result:?}");
     assert!(!rig.worker_running());
     assert!(rig.log.events().contains(&"wled:off:127.0.0.1".to_string()));
 }
@@ -537,6 +537,22 @@ fn a_test_that_ends_over_off_leaves_the_strip_dark() {
 
     block_on(stop_led_test_pattern(rig.handle())).unwrap();
 
+    assert!(last_packet_is_black(&rig));
+}
+
+/// The mode that comes back is not on the strip, so nothing paints over the test there either.
+#[test]
+fn a_test_that_ends_over_a_mode_on_hue_alone_leaves_the_strip_dark() {
+    let rig = Rig::new(RigSetup::default());
+    choose(&rig, LightingModeKind::Solid, &["hue"]);
+    light_a_test(&rig);
+    wait_until("the strip is lit", || {
+        !rig.log.packets().is_empty() && !last_packet_is_black(&rig)
+    });
+
+    block_on(stop_led_test_pattern(rig.handle())).unwrap();
+
+    assert_eq!(rig.running().kind, LightingModeKind::Solid);
     assert!(last_packet_is_black(&rig));
 }
 

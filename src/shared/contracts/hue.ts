@@ -525,15 +525,8 @@ export const HUE_OFF_BEHAVIOR = {
   RESTORE: "restore",
 } as const;
 
+/** None saved ⇒ `turnOff`, which Rust reads for the Hue area's `afterOff`. */
 export type HueOffBehavior = (typeof HUE_OFF_BEHAVIOR)[keyof typeof HUE_OFF_BEHAVIOR];
-
-/** Absent ⇒ this. Rust applies the same default. */
-export const DEFAULT_HUE_OFF_BEHAVIOR: HueOffBehavior = HUE_OFF_BEHAVIOR.TURN_OFF;
-
-/** The saved choice, read as Rust reads it: anything unknown is the default. */
-export function resolveHueOffBehavior(saved: unknown): HueOffBehavior {
-  return saved === HUE_OFF_BEHAVIOR.RESTORE ? HUE_OFF_BEHAVIOR.RESTORE : DEFAULT_HUE_OFF_BEHAVIOR;
-}
 
 // ---------------------------------------------------------------------------
 // Hue intensity presets (v1.4 — deprecated aliases, unified in v1.4)

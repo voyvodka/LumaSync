@@ -716,7 +716,7 @@ fn a_connect_announces_the_registry_to_the_main_window() {
 }
 
 /// Every change announces the registry once, with the revision it produced: a connect, a WLED
-/// bind and forget, a disconnect, and the watcher's clear.
+/// bind and disconnect, a disconnect, and the watcher's clear.
 #[test]
 fn each_change_announces_the_registry_once_in_revision_order() {
     use tauri::Listener;
@@ -726,7 +726,7 @@ fn each_change_announces_the_registry_once_in_revision_order() {
         tauri::generate_handler![
             crate::commands::device_connection::connect_serial_port,
             crate::commands::wled_discovery::connect_wled_sink,
-            crate::commands::wled_discovery::forget_wled_device,
+            crate::commands::wled_discovery::disconnect_wled_device,
             crate::commands::local_outputs::disconnect_serial_port
         ],
         SerialPortAccess::from_io(Arc::clone(&ports) as Arc<dyn SerialPortIo>),
@@ -743,7 +743,7 @@ fn each_change_announces_the_registry_once_in_revision_order() {
         },
     );
     let wled = json!({ "request": {
-        // Private and never sent to: a connect only binds a local socket, and forget contacts nothing.
+        // Private and never sent to: a connect only binds a local socket, and nothing lights it.
         "device": { "ip": "192.168.254.254", "mac": null, "ledCount": 1, "name": null, "version": null },
         "port": 9,
         "protocol": "drgb"
@@ -752,17 +752,13 @@ fn each_change_announces_the_registry_once_in_revision_order() {
     connect(&webview, CALL_OUT);
     let bound = invoke(&webview, "connect_wled_sink", wled).expect("wled connect");
     assert_eq!(status_code(&bound), "WLED_CONNECT_OK", "got: {bound}");
-    let forgotten = invoke(
+    let let_go = invoke(
         &webview,
-        "forget_wled_device",
+        "disconnect_wled_device",
         json!({ "request": { "ip": "192.168.254.254" } }),
     )
-    .expect("forget");
-    assert_eq!(
-        status_code(&forgotten),
-        "WLED_FORGET_OK",
-        "got: {forgotten}"
-    );
+    .expect("wled disconnect");
+    assert_eq!(status_code(&let_go), "WLED_DISCONNECT_OK", "got: {let_go}");
     connect(&webview, CALL_OUT);
     let let_go = invoke(
         &webview,

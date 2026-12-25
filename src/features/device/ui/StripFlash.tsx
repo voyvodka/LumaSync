@@ -1,18 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { RowButton } from "@/shared/ui/SettingRow/SettingRow";
 import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
 
-import { flashStrip, markStripLit, type FlashDeps, type FlashOutcome } from "../state/stripFlash";
+import { flashStrip, markStripLit, type FlashOutcome } from "../state/stripFlash";
 import styles from "./StripPage.module.css";
 
 interface StripFlashProps {
   stripId: string;
-  /** The strip's layout; a strip with none flashes its first sixty LEDs. */
-  layout?: LedCalibrationConfig;
   /** "retry" after the user said it did not light: the same flash, asked again. */
   label: "flash" | "retry";
   primary?: boolean;
@@ -25,7 +22,6 @@ interface StripFlashProps {
   auto?: boolean;
   /** The automatic flash has run; the caller stops asking for it. */
   onAutoDone?: () => void;
-  deps?: FlashDeps;
 }
 
 /**
@@ -34,7 +30,6 @@ interface StripFlashProps {
  */
 export function StripFlash({
   stripId,
-  layout,
   label,
   primary = false,
   disabled = false,
@@ -42,7 +37,6 @@ export function StripFlash({
   onAnswer,
   auto = false,
   onAutoDone,
-  deps,
 }: StripFlashProps) {
   const { t } = useTranslation();
   const ref = useRef<HTMLButtonElement | null>(null);
@@ -58,13 +52,10 @@ export function StripFlash({
     setAsking(false);
     onProblem(null);
     setFlashing(true);
-    try {
-      const outcome = await flashStrip(layout, deps);
-      if (outcome === "lit") setAsking(true);
-      else onProblem(outcome);
-    } finally {
-      setFlashing(false);
-    }
+    const outcome = await flashStrip(stripId);
+    setFlashing(false);
+    if (outcome === "lit") setAsking(true);
+    else onProblem(outcome);
   };
 
   const flashRef = useRef(flash);

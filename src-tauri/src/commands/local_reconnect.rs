@@ -1,8 +1,8 @@
-//! Brings the saved strips back by themselves: once at launch, and when a port that went away is back.
-//! Every port comes from the watcher's listing and is opened by `connect_port`, the user's own way in,
-//! in that port's turn. A saved WLED device is asked for half a minute from the launch. Nothing here
-//! saves anything but the LED count that device reports. docs/architecture/device-output.md ("Strips
-//! come back by themselves").
+//! Brings the saved strips that are on back by themselves: once at launch, and when a port that went away
+//! is back. One that is off waits for the user's own connect (`strips_to_bring_back`). Every port comes
+//! from the watcher's listing and is opened by `connect_port`, the user's own way in, in that port's turn.
+//! A saved WLED device is asked for half a minute from the launch. Nothing here saves anything but the LED
+//! count that device reports. docs/architecture/device-output.md ("Strips come back by themselves").
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Mutex, MutexGuard};
@@ -20,7 +20,7 @@ use super::wled_discovery::{
     discover_wled_devices_blocking, sink_config, wled_connected, WledConnectRequest,
     WledDeviceInfo, WledDiscoveryRequest,
 };
-use crate::models::led_strips::{self, StripTransport};
+use crate::models::led_strips::{self, strips_to_bring_back, LedStrip, StripTransport};
 
 /// The driver is still settling when the port is first listed.
 const REPLUG_DELAY: Duration = Duration::from_millis(500);
@@ -104,11 +104,15 @@ impl LocalReconnect {
     }
 }
 
-/// The ports the saved strips are on, as the state holds them now.
-fn saved_ports<R: Runtime>(app: &AppHandle<R>) -> BTreeSet<String> {
+/// As the state holds them now.
+fn saved_strips<R: Runtime>(app: &AppHandle<R>) -> Vec<LedStrip> {
     shell_state::persisted(app)
         .map(|state| state.strips())
         .unwrap_or_default()
+}
+
+fn ports_of(strips: Vec<LedStrip>) -> BTreeSet<String> {
+    strips
         .into_iter()
         .filter_map(|strip| match strip.transport {
             Some(StripTransport::Serial { port_name }) => Some(port_name),
@@ -117,9 +121,29 @@ fn saved_ports<R: Runtime>(app: &AppHandle<R>) -> BTreeSet<String> {
         .collect()
 }
 
-/// A saved strip is on `port`, as the state holds them now.
+fn ports_to_bring_back<R: Runtime>(app: &AppHandle<R>) -> BTreeSet<String> {
+    ports_of(strips_to_bring_back(saved_strips(app)))
+}
+
+/// A saved strip is on `port`, switched on or not.
 pub(super) fn is_saved<R: Runtime>(app: &AppHandle<R>, port: &str) -> bool {
-    saved_ports(app).contains(port)
+    ports_of(saved_strips(app)).contains(port)
+}
+
+/// A connect of `port` still has the strip it was made for. The user's own turns on one that is off;
+/// any other ends with a strip that was switched off meanwhile.
+pub(super) fn is_wanted<R: Runtime>(app: &AppHandle<R>, port: &str, by: ConnectedBy) -> bool {
+    match by {
+        ConnectedBy::User => is_saved(app, port),
+        ConnectedBy::Retry | ConnectedBy::Itself => ports_to_bring_back(app).contains(port),
+    }
+}
+
+/// `port` is there and nothing opens it by itself.
+fn left_alone<R: Runtime>(app: &AppHandle<R>, port: &str) {
+    if let Some(snapshot) = app.state::<LocalOutputRegistry>().port_is_there(port) {
+        local_outputs::announce(app, snapshot);
+    }
 }
 
 fn closing<R: Runtime>(app: &AppHandle<R>) -> bool {
@@ -128,14 +152,19 @@ fn closing<R: Runtime>(app: &AppHandle<R>) -> bool {
 }
 
 /// The code the connect was refused with. `None` when it connected, or did not count: the app is
-/// closing, or by now the port is connected or no strip's.
+/// closing, or by now the port is connected, no strip's, or that of one that is off.
 async fn attempt<R: Runtime>(app: &AppHandle<R>, port: &str) -> Option<String> {
     let connected = app
         .state::<LocalOutputRegistry>()
         .connected_serial_ports()
         .iter()
         .any(|connected| connected == port);
-    if closing(app) || connected || !is_saved(app, port) {
+    if closing(app) || connected {
+        return None;
+    }
+    let wanted = || is_wanted(app, port, ConnectedBy::Itself);
+    if !wanted() {
+        left_alone(app, port);
         return None;
     }
     let status = connect_port(app, port, ConnectedBy::Itself).await;
@@ -143,8 +172,9 @@ async fn attempt<R: Runtime>(app: &AppHandle<R>, port: &str) -> Option<String> {
         log::info!("[reconnect] {port} is back");
         return None;
     }
-    if !is_saved(app, port) {
-        log::info!("[reconnect] {port} is no saved strip's any more; let go");
+    if !wanted() {
+        log::info!("[reconnect] {port} is not to be brought back any more; let go");
+        left_alone(app, port);
         return None;
     }
     log::warn!(
@@ -155,20 +185,20 @@ async fn attempt<R: Runtime>(app: &AppHandle<R>, port: &str) -> Option<String> {
     Some(status.status.code)
 }
 
-/// The first listing: every saved strip whose port is on it gets the launch's one attempt. A port that
-/// is not listed is no refusal; its strip may still be enumerating, and `usb` waits for it.
+/// The first listing: every strip to bring back whose port is on it gets the launch's one attempt. A port
+/// that is not listed is no refusal; its strip may still be enumerating, and `usb` waits for it.
 pub(super) fn ports_listed<R: Runtime>(app: &AppHandle<R>, ports: &[SerialPortDescriptor]) {
     let Some(reconnect) = app.try_state::<LocalReconnect>() else {
         return;
     };
-    let saved = saved_ports(app);
+    let saved = ports_to_bring_back(app);
     let there: Vec<String> = ports
         .iter()
         .filter(|port| saved.contains(&port.name))
         .map(|port| port.name.clone())
         .collect();
     if !saved.is_empty() {
-        log::info!("[reconnect] launch: saved {saved:?}, there {there:?}");
+        log::info!("[reconnect] launch: wanted {saved:?}, there {there:?}");
     }
     reconnect.listed(there.len());
     for port in there {
@@ -193,13 +223,17 @@ async fn launch_answered<R: Runtime>(app: &AppHandle<R>, refused: bool) {
     }
 }
 
-/// Ports that were not on the last listing. One a saved strip is on is brought back.
+/// Ports that were not on the last listing. One that a strip to bring back is on is opened.
 pub(super) fn ports_appeared<R: Runtime>(app: &AppHandle<R>, appeared: &[String]) {
     if app.try_state::<LocalReconnect>().is_none() {
         return;
     }
-    let saved = saved_ports(app);
-    for port in appeared.iter().filter(|port| saved.contains(*port)) {
+    let saved = ports_to_bring_back(app);
+    for port in appeared {
+        if !saved.contains(port) {
+            left_alone(app, port);
+            continue;
+        }
         let app = app.clone();
         let port = port.clone();
         tauri::async_runtime::spawn(async move { bring_back(&app, &port).await });
@@ -256,8 +290,8 @@ async fn bring_back<R: Runtime>(app: &AppHandle<R>, port: &str) {
     }
 }
 
-/// Binds the saved WLED device again, if there is one. Called before the watcher starts, so that a
-/// refused port waits for this device's first answer too.
+/// Binds the saved WLED device that is on again, if there is one. Called before the watcher starts, so
+/// that a refused port waits for this device's first answer too.
 pub fn restore_wled<R: Runtime>(app: &AppHandle<R>) {
     let Some(saved) = saved_wled(app) else {
         return;
@@ -267,8 +301,9 @@ pub fn restore_wled<R: Runtime>(app: &AppHandle<R>) {
     tauri::async_runtime::spawn(async move { bring_wled_back(&app, saved, ask_wled).await });
 }
 
-fn saved_wled<R: Runtime>(app: &AppHandle<R>) -> Option<SavedWledSink> {
-    shell_state::persisted(app)?.saved_wled_sink()
+/// The one device to bring back: the registry holds one.
+pub(crate) fn saved_wled<R: Runtime>(app: &AppHandle<R>) -> Option<SavedWledSink> {
+    shell_state::persisted(app)?.wled_sink_to_bring_back()
 }
 
 /// What the device says of itself. Asked first because UDP answers nothing: binding a device that is
@@ -356,8 +391,19 @@ where
     if closing(app) || !registry.wled_restore_wanted(&ip) {
         return Ok(());
     }
+    // Another device can be saved in its place by now, or a strip, or it was switched off for one.
+    let dropped = || {
+        let gone = saved_wled(app).is_none_or(|now| now.ip != ip);
+        if let Some(snapshot) = gone.then(|| registry.wled_restore_dropped(&ip)).flatten() {
+            local_outputs::announce(app, snapshot);
+        }
+        gone
+    };
+    if dropped() {
+        return Ok(());
+    }
     let asked = ip.clone();
-    let device = tokio::task::spawn_blocking(move || ask(&asked))
+    let answer = tokio::task::spawn_blocking(move || ask(&asked))
         .await
         .unwrap_or_else(|error| {
             Err(CommandStatus::new(
@@ -365,7 +411,12 @@ where
                 "WLED discovery worker terminated unexpectedly.",
                 Some(error.to_string()),
             ))
-        })?;
+        });
+    // Not said of a device that is off by now that it did not answer.
+    if dropped() {
+        return Ok(());
+    }
+    let device = answer?;
     let led_count = device.led_count;
     let config = sink_config(WledConnectRequest {
         device,
@@ -373,11 +424,7 @@ where
         protocol: saved.protocol.clone(),
     })
     .await?;
-    // Another device can be saved in its place by now, or a strip.
-    if closing(app) || saved_wled(app).is_none_or(|now| now.ip != ip) {
-        if let Some(snapshot) = registry.wled_restore_dropped(&ip) {
-            local_outputs::announce(app, snapshot);
-        }
+    if closing(app) || dropped() {
         return Ok(());
     }
     let Some(snapshot) = registry.wled_restored(&ip, config) else {
