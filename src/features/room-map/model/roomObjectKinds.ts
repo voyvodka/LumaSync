@@ -10,7 +10,7 @@ import { furnitureObjectId, pictureObjectId, usbStripObjectId, type RoomObjectKi
 import { keepStripInside, roomBoxOf, slidInside } from "./pieceGeometry";
 import type { InspectorTarget } from "./resolveInspectorTarget";
 import { editStructure } from "./storedStructures";
-import { polesMeet, seatedOnColumn, stepWound } from "./stripWrap";
+import { polesMeet, stepStrip, woundAt } from "./stripWrap";
 import { findWallItem, movePicture, updateWallItem } from "./wallItems";
 import { freeWallSpot } from "./wallSpace";
 
@@ -174,15 +174,13 @@ export const ROOM_OBJECT_KINDS = {
     moveTo: (config, ref, x, y) => ({
       usbStrips: config.usbStrips.map((s) => {
         if (s.stripId !== ref.stripId) return s;
-        return seatedOnColumn(config, keepStripInside(translateStrip(s, x - s.startX, y - s.startY), roomBoxOf(config)));
+        return resolveStripWrap(s) ? woundAt(config, s, { x, y }) : keepStripInside(translateStrip(s, x - s.startX, y - s.startY), roomBoxOf(config));
       }),
     }),
     nudge: (cfg, ref, direction) => {
       const { dx, dy } = worldStep(direction);
       return {
-        usbStrips: cfg.usbStrips.map((s) =>
-          s.stripId !== ref.stripId ? s : resolveStripWrap(s) ? stepWound(cfg, s, dx, dy) : keepStripInside(translateStrip(s, dx, dy), roomBoxOf(cfg)),
-        ),
+        usbStrips: cfg.usbStrips.map((s) => (s.stripId === ref.stripId ? stepStrip(cfg, s, dx, dy) : s)),
       };
     },
     rotateBy: null,

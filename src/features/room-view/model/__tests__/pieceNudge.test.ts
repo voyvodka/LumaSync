@@ -33,6 +33,8 @@ describe("pieceNudge", () => {
     expect(pieceNudge(room, at(1.1))).toMatchObject({ objectId: "usb-s", dx: expect.closeTo(0.1, 9) });
     expect(pieceNudge(room, at(2))).toBeNull();
     expect(pieceNudge(at(2), room)).toBeNull();
+    // As it is drawn: one stored in the wall by an older build stands clear of it.
+    expect(pieceNudge(at(0.01), at(0.15))).toMatchObject({ dx: expect.closeTo(0.1, 9) });
   });
 
   it("is nothing for a resize, a turn, a strip's one end, two pieces, or any other key", () => {

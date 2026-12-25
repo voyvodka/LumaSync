@@ -17,7 +17,7 @@ import { addStripCorner, continueStrip, isShapedStrip, longestLeg, removeStripCo
 import { fitStrip, stripFitOffer } from "../../model/stripFit";
 import { ceilingOf, stepPoint, straightened, stripPlacePatch, stripShapePatch, stripStartHeight, stripStartRange, stripTapeGap, withPointHeight } from "../../model/stripPath";
 import { stickStripToWall } from "../../model/stripWall";
-import { stripCoil, unwound, wound } from "../../model/stripWrap";
+import { keptLength, stripCoil, unwound, wound } from "../../model/stripWrap";
 import { TYPE_DOT_COLOR } from "../../model/zoneColor";
 import type { CardRender, Field, Main, Verb } from "../dock/card";
 import { deleteVerb, duplicateVerb, lockParts, positionFields } from "../dock/cardFields";
@@ -38,7 +38,16 @@ const AROUND = {
 } as const satisfies Record<AroundKind, TranslationKey>;
 
 /** What winding a strip on or off changes, for a patch. */
-const wrapPatch = ({ startX, startY, endX, endY, corners, rises, wrap }: UsbStripPlacement): Partial<UsbStripPlacement> => ({ startX, startY, endX, endY, corners, rises, wrap });
+const wrapPatch = ({ startX, startY, endX, endY, mountHeightMeters, corners, rises, wrap }: UsbStripPlacement): Partial<UsbStripPlacement> => ({
+  startX,
+  startY,
+  endX,
+  endY,
+  corners,
+  rises,
+  wrap,
+  ...(mountHeightMeters !== undefined && { mountHeightMeters }),
+});
 
 /** An LED strip: how high it runs, or the point of it that is picked, its LEDs, and what is left to
  *  do with it — round the door, round a pole, along the desk or in front of the shelf it lies at, or onto its wall; then its connection, its next corner once it is bent. Behind the screen it is LED Setup's: its shape and count are shown, and set there. */
@@ -112,7 +121,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
     value: density,
     placeholder: "–",
     disabled: locked,
-    onCommit: (ledsPerMeter, held) => update({ ledsPerMeter: ledsPerMeter ?? null }, held),
+    onCommit: (ledsPerMeter, held) => update(ledsPerMeter === undefined ? { ledsPerMeter: null, ...keptLength(strip) } : { ledsPerMeter }, held),
   };
   // Which strip lights the screen is the screen's to say, so a locked one keeps its own.
   const light = (backlightStripId: string | null) => actions.onUpdateTvAnchor({ backlightStripId });

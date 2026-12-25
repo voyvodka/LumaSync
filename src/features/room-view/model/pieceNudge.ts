@@ -57,17 +57,16 @@ export function pieceNudge(built: RoomMapConfig, next: RoomMapConfig): PieceNudg
     return was.id === now.id ? nudge(furnitureObjectId(now.id), shiftOf(was, now, [["x", "y"]])) : null;
   }
   const [was, now] = [built.usbStrips[i]!, next.usbStrips[i]!];
+  if (was.stripId !== now.stripId) return null;
+  const [from, to] = [poleOutline(built, was), poleOutline(built, now)];
   // Onto a column or off it a wound strip is another shape.
-  if ([was, now].some((strip) => poleOutline(built, strip)?.column != null)) return null;
-  return was.stripId === now.stripId
-    ? nudge(
-        usbStripObjectId(now.stripId),
-        shiftOf(was, now, [
-          ["startX", "startY"],
-          ["endX", "endY"],
-        ]),
-      )
-    : null;
+  if (from?.column != null || to?.column != null) return null;
+  const slid = shiftOf(was, now, [
+    ["startX", "startY"],
+    ["endX", "endY"],
+  ]);
+  // A pole goes from where it is drawn: one stored in a wall stands clear of it.
+  return nudge(usbStripObjectId(now.stripId), slid && from && to ? { dx: to.x - from.x, dy: to.y - from.y } : slid);
 }
 
 function tvNudge(built: RoomMapConfig, was: TvAnchorPlacement, now: TvAnchorPlacement): PieceNudge | null {

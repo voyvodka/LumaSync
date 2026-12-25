@@ -8,8 +8,9 @@ import { backlightOf, placedByHand } from "../backlight";
 import { landCarried } from "../carryLanding";
 import { moveGroup } from "../groupMove";
 import { liesAsConnected, liesAsHeld } from "../newStripPlace";
-import { usbStripObjectId } from "../objectId";
+import { furnitureObjectId, usbStripObjectId } from "../objectId";
 import { keepStripInside, roomBoxOf, stripExtent } from "../pieceGeometry";
+import { insideRoom } from "../roomFootprint";
 import { reconcileRoomSwitch } from "../roomLayouts";
 import { mergeEditorSave } from "../roomMapMerge";
 import { ROOM_OBJECT_KINDS } from "../roomObjectKinds";
@@ -20,7 +21,7 @@ import { addStripCorner } from "../stripCorners";
 import { refitRetapedStrip, stripFitOffer } from "../stripFit";
 import { stripTapeGap } from "../stripPath";
 import { stickStripToWall } from "../stripWall";
-import { outlinePoints, poleOutline, stripCoil, unwound, wayRound, wound } from "../stripWrap";
+import { climbedTo, outlinePoints, poleOutline, stripCoil, unwound, wayRound, wound, woundAt } from "../stripWrap";
 import * as before from "./fixtures/stripsBeforeWrap";
 
 /** 3 m of tape, five times round a pole of 10 cm. */
@@ -64,11 +65,20 @@ describe("the climb", () => {
     expect(high.startRange).toEqual({ min: 0.006, max: expect.closeTo(0.232, 3) });
   });
 
-  it("is a height of its own for a tape of unknown length", () => {
-    const loose = { ...pole, ledsPerMeter: null };
-    expect(stripCoil(room(), { ...loose, wrap: { diameterMeters: 0.1, turns: 5, riseMeters: 1.2 } })).toMatchObject({ turns: 5, climb: 1.2, over: 0 });
-    expect(stripCoil(room(), loose)).toMatchObject({ climb: 1.5 });
-    expect(stripCoil(room(), { ...loose, wrap: { diameterMeters: 0.1, turns: 5, riseMeters: 9 } })!.climb).toBeCloseTo(2.782, 3);
+  it("follows from the length kept with the pole where no density says one", () => {
+    const loose = (lengthMeters?: number) => stripCoil(room(), { ...pole, ledsPerMeter: null, wrap: { diameterMeters: 0.1, turns: 5, lengthMeters } })!;
+    expect(loose(3)).toEqual(stripCoil(room(), pole));
+    // Nothing says how long it is: as high as such a lamp goes.
+    expect(loose()).toMatchObject({ turns: 5, climb: expect.closeTo(1.5, 9), over: 0 });
+  });
+
+  it("is set by the length such a strip is given, its turns as drawn", () => {
+    const loose = { ...pole, ledsPerMeter: null, wrap: { diameterMeters: 0.1, turns: 5, lengthMeters: 3 } };
+    for (const to of [0.1, 1.2, 2.78]) {
+      const next = stripCoil(room(), { ...loose, wrap: { ...loose.wrap, ...climbedTo(stripCoil(room(), loose)!, to) } })!;
+      expect(next.climb).toBeCloseTo(to, 3);
+      expect(next.turns).toBe(5);
+    }
   });
 
   it("says what is over of a tape no number of turns takes up", () => {
@@ -135,12 +145,79 @@ describe("the room's columns", () => {
     expect(own(off)).toMatchObject({ endX: 3.3, endY: 2 });
   });
 
+  it("let go of one that a group takes along, in the group's first step", () => {
+    const plant = { id: "f", type: "plant" as const, x: 0.5, y: 0.5, width: 0.4, height: 0.4 };
+    const at = room({ structures: [square], furniture: [plant], usbStrips: [{ ...pole, startX: 3, endX: 3, startY: 2, endY: 2 }] });
+    const members = new Set([usbStripObjectId("p"), furnitureObjectId("f")]);
+    const off = { ...at, ...moveGroup(at, members, null, 0.1, 0) };
+    expect(off.furniture[0]!.x).toBe(0.6);
+    expect(middle(own(off))).toEqual([3.3, 2]);
+    expect(poleOutline(off, own(off))!.column).toBeNull();
+    // And takes one it is stepped into to its middle.
+    const on = { ...off, ...moveGroup(off, members, null, -0.2, 0) };
+    expect(middle(own(on))).toEqual([3, 2]);
+  });
+
   it("carry it along when the room is given another size", () => {
     const corner = column({ x: 4.8, y: 0.15 });
     const from = room({ structures: [corner], usbStrips: [{ ...pole, startX: 4.8, endX: 4.8, startY: 0.15, endY: 0.15 }] });
     const to = { ...from, ...sizedContents(from, { dimensions: { widthMeters: 6.3, depthMeters: 4.5, heightMeters: 2.8 } }) };
     expect(middle(own(to))).toEqual([6.1, 0.15]);
     expect(poleOutline(to, own(to))!.column).toBe("c");
+  });
+
+  // Wound on a column at two turns, it went up a thin pole nearly straight once it was dragged off.
+  it("have the app's own turns picked anew on them and off them, and the user's kept", () => {
+    const at = (x: number, turns: number) => room({ structures: [square], usbStrips: [{ ...pole, startX: x, endX: x, startY: 2, endY: 2, wrap: { diameterMeters: 0.1, turns } }] });
+    const drop = (cfg: RoomMapConfig, x: number) => ({ ...cfg, ...landCarried(cfg, usbStripObjectId("p"), x, 2, 0, ctx) });
+    const turns = (cfg: RoomMapConfig) => own(cfg).wrap!.turns;
+    expect(turns(drop(at(3, 2), 1))).toBe(8);
+    expect(turns(drop(at(1, 8), 3))).toBe(2);
+    // Six is no pick of the app's: drawn at two on the column, and six again off it.
+    const six = drop(at(1, 6), 3);
+    expect([turns(six), stripCoil(six, own(six))!.turns]).toEqual([6, 2]);
+    expect(turns(drop(six, 1))).toBe(6);
+  });
+
+  describe("that another strip is round already", () => {
+    const first: UsbStripPlacement = { ...pole, stripId: "a", startX: 3, startY: 2, endX: 3, endY: 2 };
+    const with2 = (over: Partial<UsbStripPlacement> = {}, a: Partial<UsbStripPlacement> = {}) => room({ structures: [square], usbStrips: [{ ...first, ...a }, { ...pole, startX: 1, endX: 1, ...over }] });
+    const drop = (cfg: RoomMapConfig, x = 3, y = 2) => ({ ...cfg, ...landCarried(cfg, usbStripObjectId("p"), x, y, 0, ctx) });
+    const coils = (cfg: RoomMapConfig) => cfg.usbStrips.map((s) => stripCoil(cfg, s)!);
+
+    it("start over that one, dropped, stepped or wound there", () => {
+      const right = { x: 1, y: 0, coarse: false } as const;
+      const near = with2({ startX: 2.7, endX: 2.7, startY: 2, endY: 2 });
+      const lying = room({ structures: [square], usbStrips: [first, { ...straight, startY: 2.4, endY: 2.4 }] });
+      const wind = { ...lying, usbStrips: [first, wound(lying, lying.usbStrips[1]!)] };
+      for (const cfg of [drop(with2()), { ...near, ...ROOM_OBJECT_KINDS.usb.nudge(near, ref, right) }, wind]) {
+        const [under, over] = coils(cfg);
+        expect(over!.pole.column).toBe("c");
+        expect(over!.start).toBeGreaterThan(under!.start + under!.climb);
+        expect(over!.start + over!.climb).toBeLessThan(2.8);
+      }
+    });
+
+    it("start between its turns where the ceiling has no room over it", () => {
+      // 4 m goes up 2.55 m in 2.2 turns: over it there is nothing left, nor for half a turn up.
+      const tall = { ledCount: 240, wrap: { diameterMeters: 0.1, turns: 2.2 } };
+      const [under, over] = coils(drop(with2(tall, tall)));
+      expect(under!.start + under!.climb).toBeGreaterThan(2.5);
+      const apart = under!.climb / under!.turns;
+      expect((over!.start - under!.start) % apart).toBeGreaterThan(0.05);
+      expect(apart - ((over!.start - under!.start) % apart)).toBeGreaterThan(0.05);
+    });
+
+    it("start where they did again once off it, unless the height was the user's own", () => {
+      const on = drop(with2());
+      expect(own(on).mountHeightMeters).toBeGreaterThan(0.9);
+      expect(own(drop(on, 1, 1)).mountHeightMeters).toBeNull();
+      expect(unwound(on, own(on)).mountHeightMeters).toBeNull();
+      expect(own(drop(drop(with2({ mountHeightMeters: 1.6 })), 1, 1)).mountHeightMeters).toBe(1.6);
+      // Pushed about over the column it is on, it stays as it is.
+      const low = { ...on, usbStrips: [on.usbStrips[0]!, { ...own(on), mountHeightMeters: 0.3 }] };
+      expect(own(drop(low, 3.05, 2.05)).mountHeightMeters).toBe(0.3);
+    });
   });
 
   it("are not needed for a pole to keep to its wall in a room of another size", () => {
@@ -168,11 +245,24 @@ describe("on the pole and off it", () => {
     expect(middle(wound(room({ structures: [column({ y: 1 })] }), beside))).toEqual([2, 2.4]);
   });
 
-  it("stores how high it goes only where the tape's length is not known, which then stays the strip's own", () => {
+  it("stores how long it is only where no density says", () => {
     expect(wound(room(), straight).wrap).toEqual({ diameterMeters: 0.1, turns: 8 });
     const loose = wound(room(), { ...straight, ledsPerMeter: undefined });
-    expect(loose.wrap).toEqual({ diameterMeters: 0.1, turns: 8, riseMeters: 1.64 });
+    expect(loose.wrap).toEqual({ diameterMeters: 0.1, turns: 8, lengthMeters: 3 });
     expect(stripRunLength(unwound(room(), loose))).toBeCloseTo(3, 2);
+  });
+
+  it("is as long off its pole as it was on the floor, whatever it was round in between", () => {
+    const at = room({ structures: [column({ width: 0.36, depth: 0.36 })] });
+    const run = { ...straight, ledsPerMeter: undefined, startX: 2.2, endX: 4.4, startY: 2.3, endY: 2.3 };
+    const on = wound(at, run);
+    expect(poleOutline(at, on)!.column).toBe("c");
+    const off = woundAt(at, on, { x: 1.2, y: 1 });
+    expect(poleOutline(at, off)!.column).toBeNull();
+    const coil = stripCoil(at, off)!;
+    expect(Math.hypot(coil.climb, coil.turns * wayRound(coil.pole))).toBeCloseTo(2.2, 6);
+    const thick = { ...off, wrap: { ...off.wrap!, diameterMeters: 0.4 } };
+    for (const strip of [on, off, thick, woundAt(at, thick, { x: 3, y: 2 })]) expect(stripRunLength(unwound(at, strip))).toBeCloseTo(2.2, 3);
   });
 
   it("comes off as a straight strip of its tape's length through the middle, inside the room", () => {
@@ -194,6 +284,37 @@ describe("on the pole and off it", () => {
     // 2.5 m that way: along the longer one instead.
     expect(off).toMatchObject({ startX: 1.25, endX: 1.25 });
     expect(stripRunLength(off)).toBeCloseTo(3.5, 6);
+  });
+});
+
+describe("in a room with a corner cut away", () => {
+  const cut = (over: Partial<RoomMapConfig> = {}) => room({ footprint: [{ x: 0, y: 0 }, { x: 2.4, y: 0 }, { x: 2.4, y: 1.8 }, { x: 5, y: 1.8 }, { x: 5, y: 4 }, { x: 0, y: 4 }], ...over });
+  /** Every point round what it is drawn round, in the room. */
+  const inside = (cfg: RoomMapConfig, strip: UsbStripPlacement) => outlinePoints(poleOutline(cfg, strip)!, -0.001).every((p) => insideRoom([p], cfg));
+
+  it("stands clear of an inner wall, however it came there", () => {
+    const along = { ...straight, startX: 2.39, endX: 2.39, startY: 0.1, endY: 1.7 };
+    expect(middle(wound(cut(), along))).toEqual([2.35, 0.9]);
+    const deep = { ...pole, startX: 3.2, startY: 0.9, endX: 3.2, endY: 0.9 };
+    // Stored there by an older build, or before the corner was cut.
+    expect(poleOutline(cut(), deep)).toMatchObject({ x: 2.35, y: 0.9 });
+    const right = { x: 1, y: 0, coarse: false } as const;
+    const at = cut({ usbStrips: [{ ...pole, startX: 2.35, endX: 2.35, startY: 0.9, endY: 0.9 }] });
+    const all = [wound(cut(), along), deep, own(landCarried(at, usbStripObjectId("p"), 3.4, 1.5, 0, ctx)), own(ROOM_OBJECT_KINDS.usb.moveTo(at, ref, 2.42, 1.79)), own(ROOM_OBJECT_KINDS.usb.nudge(at, ref, right))];
+    for (const strip of all) expect(inside(cut(), strip)).toBe(true);
+    const thick = { ...deep, startX: 2.35, wrap: { diameterMeters: 0.8, turns: 1 } };
+    expect(inside(cut(), thick)).toBe(true);
+    expect(middle(own(landCarried(cut(), usbStripObjectId("p"), 2.6, 2.6, 0, ctx)))).toEqual([2.6, 2.6]);
+  });
+
+  it("comes off its pole as long as its tape, from the cut and from a column in it", () => {
+    const deep = { ...pole, ledCount: 120, startX: 3.2, startY: 0.9, endX: 3.2, endY: 0.9 };
+    for (const cfg of [cut(), cut({ structures: [column({ x: 3.6, y: 0.8 })] })]) {
+      const strip = cfg.structures ? { ...deep, startX: 3.6, startY: 0.8 } : deep;
+      const off = unwound(cfg, strip);
+      expect(stripRunLength(off)).toBeCloseTo(2, 3);
+      expect(insideRoom([{ x: off.startX, y: off.startY }, { x: off.endX, y: off.endY }], cfg)).toBe(true);
+    }
   });
 });
 

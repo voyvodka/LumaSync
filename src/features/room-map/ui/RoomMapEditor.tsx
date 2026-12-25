@@ -92,7 +92,7 @@ import { removeStripCorner } from "../model/stripCorners";
 import { refitRetapedStrip } from "../model/stripFit";
 import { deskEdited, furnitureEdited } from "../model/deskEdit";
 import { lastPoint, raisePointBy, stepPoint, stripStartHeight } from "../model/stripPath";
-import { stripPoles } from "../model/stripWrap";
+import { stripPoles, woundAt } from "../model/stripWrap";
 import { wallOpenings } from "../model/roomStructures";
 import { gridStepMetres } from "../model/gridStep";
 import { removeGroup } from "../model/groupRemove";
@@ -565,7 +565,8 @@ export function RoomMapEditor({
       if (updated.stripId === tapeId && screenPlaced && liesBehind(updated, screenPlaced)) return;
       // As it was put down, which is in the room: slid inside here as well, one point dragged of a strip
       // longer than the room took the others along.
-      apply((cfg) => ({ usbStrips: cfg.usbStrips.map((s) => (s.stripId === updated.stripId ? updated : s)) }));
+      const put = (cfg: RoomMapConfig, s: UsbStripPlacement) => (resolveStripWrap(s) ? woundAt(cfg, s, { x: updated.startX, y: updated.startY }) : updated);
+      apply((cfg) => ({ usbStrips: cfg.usbStrips.map((s) => (s.stripId === updated.stripId ? put(cfg, s) : s)) }));
     },
     [apply, tapeId, screenPlaced],
   );

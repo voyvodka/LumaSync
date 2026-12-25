@@ -175,6 +175,12 @@ function poleOf({ pole, start, climb }: StripCoil, dims: RoomDimensions, lambert
   return [shaft, foot];
 }
 
+/** The box round the tape: how high its middle is, and half of it each way. */
+export const coilBox = ({ pole, start, climb }: StripCoil): { y: number; half: [number, number, number] } => ({
+  y: start + climb / 2,
+  half: [pole.width / 2 + TAPE_DEPTH, climb / 2 + TAPE_WIDTH / 2, pole.depth / 2 + TAPE_DEPTH],
+});
+
 export interface DrawnCoil {
   tape: LedTape;
   /** The strip's own pole; none round a column of the room. */
@@ -183,17 +189,18 @@ export interface DrawnCoil {
   pivot: { x: number; z: number };
 }
 
-export function drawCoil(coil: StripCoil, ledCount: number, density: number | undefined, dims: RoomDimensions, lit: Material, lambert: boolean): DrawnCoil {
-  const { pole, start, climb, taped, over } = coil;
-  const leds = density !== undefined && over > 0 ? Math.min(ledCount, Math.round(taped * density)) : ledCount;
-  const centre = roomToScene(pole.x, pole.y, start + climb / 2, dims);
+export function drawCoil(coil: StripCoil, ledCount: number, dims: RoomDimensions, lit: Material, lambert: boolean): DrawnCoil {
+  const { pole, taped, over } = coil;
+  const leds = over > 0 ? Math.round((ledCount * taped) / (taped + over)) : ledCount;
+  const { y, half } = coilBox(coil);
+  const centre = roomToScene(pole.x, pole.y, y, dims);
   const own: PoleOutline = { ...pole, x: 0, y: 0, rotation: 0 };
   return {
     tape: helixTape(coil, leds, dims, lit),
     pole: pole.column === null ? poleOf(coil, dims, lambert) : [],
     pick: {
       centre,
-      half: [pole.width / 2 + TAPE_DEPTH, climb / 2 + TAPE_WIDTH / 2, pole.depth / 2 + TAPE_DEPTH],
+      half,
       angle: (pole.rotation * Math.PI) / 180,
       // The other way round, as a desk's own: the mark is put outside by it.
       outline: outlinePoints(own, TAPE_DEPTH).map(({ x, y }) => [x, y] as const).reverse(),

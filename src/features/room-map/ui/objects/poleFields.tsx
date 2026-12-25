@@ -1,9 +1,8 @@
 import type { TFunction } from "i18next";
 
 import { resolveStripDensity, resolveStripMountHeight, resolveStripWrap, type StripWrap, type UsbStripPlacement } from "@/shared/contracts/roomMap";
-import { roundTo } from "@/shared/lib/math";
 
-import { POLE_SIZE_M, type StripCoil } from "../../model/stripWrap";
+import { climbedTo, climbRange, POLE_SIZE_M, type StripCoil } from "../../model/stripWrap";
 import type { Field } from "../dock/card";
 import styles from "../dock/CardParts.module.css";
 
@@ -77,11 +76,10 @@ export function poleFields(t: TFunction, strip: UsbStripPlacement, coil: StripCo
             span: 2,
             rank: 1,
             unit: "m",
-            min: 0.05,
-            max: roundTo(coil.startRange.max + coil.climb - coil.startRange.min, 2),
+            ...climbRange(coil),
             value: coil.climb,
             disabled: locked,
-            onCommit: (riseMeters, held) => riseMeters !== undefined && wind({ riseMeters }, held),
+            onCommit: (climb, held) => climb !== undefined && wind(climbedTo(coil, climb), held),
           } satisfies Field,
         ]
       : []),

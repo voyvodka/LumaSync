@@ -1,10 +1,11 @@
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
-import { replaceHueChannel, translateStrip } from "@/shared/contracts/roomMap";
+import { replaceHueChannel } from "@/shared/contracts/roomMap";
 
 import { nudgeHueChannel } from "./hueChannelPosition";
 import { scopeHueChannels } from "./hueChannelScope";
 import { furnitureObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "./objectId";
-import { keepPlacedInside, keepStripInside, roomBoxOf, slidInside } from "./pieceGeometry";
+import { keepPlacedInside, roomBoxOf, slidInside } from "./pieceGeometry";
+import { stepStrip } from "./stripWrap";
 
 const round = (v: number) => Math.round(v * 100) / 100;
 
@@ -30,14 +31,20 @@ export function moveGroup(
   const tvMoves = tv && members.has(TV_ANCHOR_OBJECT_ID) && !tv.locked;
   const tvAnchor = tvMoves ? keepPlacedInside({ ...tv, x: round(tv.x + dx), y: round(tv.y + dy) }, room) : tv;
 
+  // One after the other: two that come onto one column keep clear of each other there.
+  let { usbStrips } = cfg;
+  for (const strip of cfg.usbStrips) {
+    if (!members.has(usbStripObjectId(strip.stripId)) || strip.locked) continue;
+    const moved = stepStrip({ ...cfg, usbStrips }, strip, dx, dy);
+    usbStrips = usbStrips.map((s) => (s === strip ? moved : s));
+  }
+
   return {
     furniture: cfg.furniture.map((f) =>
       members.has(furnitureObjectId(f.id)) && !f.locked ? slidInside({ ...f, x: round(f.x + dx), y: round(f.y + dy) }, room) : f,
     ),
     ...(tvMoves ? { tvAnchor } : {}),
-    usbStrips: cfg.usbStrips.map((st) =>
-      members.has(usbStripObjectId(st.stripId)) && !st.locked ? keepStripInside(translateStrip(st, dx, dy), room) : st,
-    ),
+    usbStrips,
     hueChannels,
   };
 }

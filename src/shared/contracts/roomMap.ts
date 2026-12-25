@@ -258,15 +258,15 @@ export interface UsbStripPlacement {
 export interface StripWrap {
   diameterMeters: number;
   turns: number;
-  /** How far it climbs, for a tape without a density: with one, its length says. */
-  riseMeters?: number;
+  /** How long the tape is, where no density says. */
+  lengthMeters?: number;
 }
 
 /** The pole a strip is wound round, else none: one whose size or turns cannot be read is no pole. */
 export function resolveStripWrap(strip: Pick<UsbStripPlacement, "wrap">): StripWrap | null {
-  const { diameterMeters, turns, riseMeters } = (strip.wrap ?? {}) as Partial<Record<keyof StripWrap, unknown>>;
+  const { diameterMeters, turns, lengthMeters } = (strip.wrap ?? {}) as Partial<Record<keyof StripWrap, unknown>>;
   const usable = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
-  return usable(diameterMeters) && usable(turns) ? { diameterMeters, turns, ...(usable(riseMeters) && { riseMeters }) } : null;
+  return usable(diameterMeters) && usable(turns) ? { diameterMeters, turns, ...(usable(lengthMeters) && { lengthMeters }) } : null;
 }
 
 export const MAX_STRIP_CORNERS = 8;

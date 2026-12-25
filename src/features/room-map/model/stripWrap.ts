@@ -10,19 +10,23 @@ import {
   type RoomMapConfig,
   STRUCTURE_KINDS,
   stripCentre,
+  stripLengthFromDensity,
   type StripWrap,
+  translateStrip,
   type UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
 import { resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 import { clamp } from "@/shared/lib/math";
 
 import { coveredHalf, keepStripInside, roomBoxOf } from "./pieceGeometry";
-import { insideRoom } from "./roomFootprint";
+import { insideRoom, nearestInside } from "./roomFootprint";
 import { legsThrough } from "./stripCorners";
 import { ceilingOf, drawnStripPath, TAPE_WIDTH_M } from "./stripPath";
 import { nearestWall, WALL_INSET_M } from "./stripWall";
 
 type WrapRoom = Pick<RoomMapConfig, "dimensions" | "footprint" | "structures">;
+/** With the strips that may be round a column already. */
+type SharedRoom = WrapRoom & Pick<RoomMapConfig, "usbStrips">;
 
 /** A pole's size where none was given, and the ones its card takes. */
 const POLE_M = 0.1;
@@ -30,9 +34,8 @@ export const POLE_SIZE_M = { min: 0.02, max: 1 } as const;
 /** Between one turn and the next where the app picks the turns, and the closest two may lie. */
 const TURN_APART_M = 0.2;
 const TURNS_CLOSEST_M = 0.02;
-const MOST_TURNS = 200;
 const HALF_TURN = 0.5;
-/** How far a tape climbs when neither its length nor a height says. */
+/** How far a tape climbs on a pole of its own when nothing says how long it is. */
 const CLIMB_M = 1.5;
 /** Over the skirting, where one with no height of its own starts; a column has a skirting to clear. */
 const START_M = 0.08;
@@ -40,6 +43,10 @@ const START_M = 0.08;
 const NEAR_COLUMN_M = 0.4;
 /** Between a column and the strip taken off it. */
 const OFF_COLUMN_M = 0.1;
+/** Over one strip on a column, where the next one starts. */
+const OVER_STRIP_M = 0.05;
+/** Two tapes at least this far apart are seen as two. */
+const APART_M = 3 * TAPE_WIDTH_M;
 
 const mm = (v: number) => Math.round(v * 1000) / 1000;
 
@@ -81,16 +88,15 @@ function columnAt(room: WrapRoom, at: RoomCorner): PoleOutline | null {
   return columnsOf(room).find((column) => outOf(column, at) <= 1e-6) ?? null;
 }
 
-/** What a wound strip is drawn round: the column its middle stands in, else its own pole, held in the room
- *  where an older build put it against a wall by its middle alone. */
+/** What a wound strip is drawn round: the column its middle stands in, else its own pole, clear of the walls
+ *  where its middle alone is in the room, or was before the room had another shape. */
 export function poleOutline(room: WrapRoom, strip: UsbStripPlacement): PoleOutline | null {
   const wrap = resolveStripWrap(strip);
   if (!wrap) return null;
   const at = { x: strip.startX, y: strip.startY };
   const column = columnAt(room, at);
   if (column) return column;
-  const inside = keepStripInside(strip, roomBoxOf(room));
-  return { x: inside.startX, y: inside.startY, width: wrap.diameterMeters, depth: wrap.diameterMeters, rotation: 0, round: true, column: null };
+  return { ...nearestInside(at, wrap.diameterMeters / 2, room), width: wrap.diameterMeters, depth: wrap.diameterMeters, rotation: 0, round: true, column: null };
 }
 
 export interface OutlinePoint extends RoomCorner {
@@ -150,6 +156,8 @@ export interface StripCoil {
   pole: PoleOutline;
   /** As drawn: the stored turns where the tape and the room allow them, else ones that do. */
   turns: number;
+  /** The turns the app would give it there. */
+  pick: number;
   /** Metres from its start up to its end. */
   climb: number;
   /** Its start over the floor. */
@@ -181,8 +189,12 @@ const tenths = ({ min, max }: { min: number; max: number }) => {
   return from <= to && to > 0 ? { min: Math.max(from, Math.min(HALF_TURN, to)), max: to } : { min, max };
 };
 
-/** The strip as it winds: its climb follows from its tape and its turns, or is its own where the tape's length
- *  is not known. Null for one on no pole. */
+/** How long a wound strip's tape is, whatever it is round. */
+function tapeLength(strip: UsbStripPlacement, { diameterMeters, turns, lengthMeters }: StripWrap): number {
+  return stripLengthFromDensity(strip) ?? lengthMeters ?? Math.hypot(CLIMB_M, turns * Math.PI * diameterMeters);
+}
+
+/** The strip as it winds: its climb follows from its tape and its turns. Null for one on no pole. */
 export function stripCoil(room: WrapRoom, strip: UsbStripPlacement): StripCoil | null {
   const wrap = resolveStripWrap(strip);
   const pole = wrap && poleOutline(room, strip);
@@ -191,19 +203,12 @@ export function stripCoil(room: WrapRoom, strip: UsbStripPlacement): StripCoil |
   const low = pole.column === null ? mm(TAPE_WIDTH_M / 2) : START_M;
   const highest = Math.max(top - low, 0.1);
   const round = wayRound(pole);
-  const density = resolveStripDensity(strip);
+  const tape = tapeLength(strip, wrap);
   const wantedStart = Math.max(resolveStripMountHeight(strip) ?? START_M, low);
   const done = (turns: number, climb: number, taped: number, over: number, range: { min: number; max: number }): StripCoil => {
     const startRange = { min: low, max: Math.max(low, mm(top - climb)) };
-    return { pole, turns, climb, start: clamp(wantedStart, startRange.min, startRange.max), taped, over, turnsRange: tenths(range), startRange };
+    return { pole, turns, pick: steadyTurns(tape, round, range.min, range.max), climb, start: clamp(wantedStart, startRange.min, startRange.max), taped, over, turnsRange: tenths(range), startRange };
   };
-  if (density === undefined) {
-    const climb = Math.min(wrap.riseMeters ?? CLIMB_M, highest);
-    const range = { min: 0.1, max: Math.min(MOST_TURNS, climb / TURNS_CLOSEST_M) };
-    const turns = clamp(wrap.turns, range.min, Math.max(range.min, range.max));
-    return done(turns, climb, Math.hypot(climb, turns * round), 0, range);
-  }
-  const tape = strip.ledCount / density;
   const range = turnsFor(tape, round, highest);
   const most = highest / TURNS_CLOSEST_M;
   // So long that wound as close as it goes it reaches the ceiling: the rest of it is over.
@@ -217,11 +222,30 @@ export function stripCoil(room: WrapRoom, strip: UsbStripPlacement): StripCoil |
   return done(turns, Math.sqrt(Math.max(0, tape * tape - (turns * round) ** 2)), tape, 0, range);
 }
 
+/** The lowest and highest a coil may climb with the turns it has. */
+export function climbRange(coil: StripCoil): { min: number; max: number } {
+  const max = mm(coil.startRange.max + coil.climb - coil.startRange.min);
+  return { min: Math.min(max, Math.max(0.05, Math.ceil(coil.turns * TURNS_CLOSEST_M * 100 - 1e-6) / 100)), max };
+}
+
+/** What makes a tape of no known length climb `to` metres: its length, with the turns it is drawn at. */
+export function climbedTo(coil: StripCoil, to: number): Pick<StripWrap, "turns" | "lengthMeters"> {
+  const turns = Math.round(coil.turns * 100) / 100;
+  // Rounded up: a hair short, wound close it would no longer take its turns.
+  return { turns, lengthMeters: Math.ceil(Math.hypot(to, turns * wayRound(coil.pole)) * 1e5) / 1e5 };
+}
+
+/** What a wound strip keeps when its density goes: its tape is as long as it was. */
+export const keptLength = (strip: UsbStripPlacement): Pick<UsbStripPlacement, "wrap"> => {
+  const wrap = resolveStripWrap(strip);
+  return wrap ? { wrap: { ...wrap, lengthMeters: mm(tapeLength(strip, wrap)) } } : {};
+};
+
 /** How long the strip's tape is, or its run as it is drawn where nothing says. */
 function tapeOf(room: WrapRoom, strip: UsbStripPlacement): number {
-  const density = resolveStripDensity(strip);
-  if (density !== undefined) return strip.ledCount / density;
-  return stripCoil(room, strip)?.taped ?? legsThrough(drawnStripPath(room, strip)).reduce((sum, leg) => sum + leg.length, 0);
+  const wrap = resolveStripWrap(strip);
+  if (wrap) return tapeLength(strip, wrap);
+  return stripLengthFromDensity(strip) ?? legsThrough(drawnStripPath(room, strip)).reduce((sum, leg) => sum + leg.length, 0);
 }
 
 function columnNear(room: WrapRoom, strip: UsbStripPlacement): PoleOutline | null {
@@ -234,22 +258,22 @@ function columnNear(room: WrapRoom, strip: UsbStripPlacement): PoleOutline | nul
   return near[0] && near[0].by <= NEAR_COLUMN_M ? near[0].column : null;
 }
 
+/** Where a pole of the strip's own stands for `at`, or `at` where that is in a column. */
+const spotFor = (room: WrapRoom, at: RoomCorner, diameter: number) => (columnAt(room, at) ? at : nearestInside(at, diameter / 2, room));
+
 /** The strip wound round the column it lies at, else round a thin pole where its middle is. */
-export function wound<T extends UsbStripPlacement>(room: WrapRoom, strip: T): T {
-  const at = columnNear(room, strip) ?? stripCentre(strip);
-  const [x, y] = [mm(at.x), mm(at.y)];
-  const base: T = { ...strip, startX: x, startY: y, endX: x, endY: y, corners: null, rises: null, wrap: { diameterMeters: POLE_M, turns: 1 } };
-  const placed = keepStripInside(base, roomBoxOf(room));
-  const tape = Math.max(tapeOf(room, strip), 0.3);
+export function wound<T extends UsbStripPlacement>(room: SharedRoom, strip: T): T {
+  const at = columnNear(room, strip) ?? spotFor(room, stripCentre(strip), POLE_M);
+  const placed = middleAt<T>({ ...strip, corners: null, rises: null, wrap: { diameterMeters: POLE_M, turns: 1 } }, at);
+  const tape = Math.max(tapeOf(room, strip), 0.05);
   const round = wayRound(poleOutline(room, placed)!);
   // Up from where the strip was, as far as the ceiling lets it.
   const highest = ceilingOf(room) - START_M;
   const above = clamp(ceilingOf(room) - (resolveStripMountHeight(strip) ?? START_M), Math.min(0.5, highest), highest);
   const { min, max } = turnsFor(tape, round, above);
   const turns = Math.round(steadyTurns(tape, round, min, max) * 100) / 100;
-  const climb = Math.sqrt(Math.max(0, tape * tape - (turns * round) ** 2));
-  const wrap: StripWrap = { diameterMeters: POLE_M, turns, ...(resolveStripDensity(strip) === undefined && { riseMeters: Math.max(0.05, Math.round(climb * 100) / 100) }) };
-  return { ...placed, wrap };
+  const wrap: StripWrap = { diameterMeters: POLE_M, turns, ...(resolveStripDensity(strip) === undefined && { lengthMeters: mm(tape) }) };
+  return clearOfOthers(room, { ...placed, wrap });
 }
 
 /** How far a line across the room runs from wall to wall through `at`. */
@@ -269,7 +293,7 @@ function between(room: WrapRoom, at: RoomCorner, alongX: boolean): { from: numbe
 
 /** The strip off its pole: straight, as long as its tape, through where the pole stood or beside its column.
  *  Along the wall nearest it, unless only the other way has room for it; longer than the room, cut to that. */
-export function unwound<T extends UsbStripPlacement>(room: WrapRoom, strip: T): T {
+export function unwound<T extends UsbStripPlacement>(room: SharedRoom, strip: T): T {
   const pole = poleOutline(room, strip);
   if (!pole) return strip;
   const tape = Math.max(tapeOf(room, strip), 0.05);
@@ -277,21 +301,24 @@ export function unwound<T extends UsbStripPlacement>(room: WrapRoom, strip: T): 
   const ways = wall?.alongX === false ? [false, true] : [true, false];
   const { hx, hy } = coveredHalf({ w: pole.width, h: pole.depth, r: pole.rotation });
   const { widthMeters, depthMeters } = room.dimensions;
-  const runs = ways.flatMap((alongX) => {
+  const through = (at: RoomCorner, alongX: boolean) => {
+    const free = between(room, at, alongX);
+    return { at, alongX, free, length: Math.min(tape, free.to - free.from) };
+  };
+  const beside = ways.flatMap((alongX) => {
     const off = (alongX ? hy : hx) + OFF_COLUMN_M;
     // Off the side of a column that the room is on.
     const inward = (alongX ? depthMeters / 2 - pole.y : widthMeters / 2 - pole.x) < 0 ? -1 : 1;
     return (pole.column === null ? [0] : [inward * off, -inward * off]).flatMap((by) => {
       const at = alongX ? { x: pole.x, y: pole.y + by } : { x: pole.x + by, y: pole.y };
-      if (!insideRoom([at], room)) return [];
-      const free = between(room, at, alongX);
-      return [{ at, alongX, free, length: Math.min(tape, free.to - free.from) }];
+      return insideRoom([at], room) ? [through(at, alongX)] : [];
     });
   });
-  const best = runs.reduce<(typeof runs)[number] | null>((most, run) => (most && most.length >= run.length - 0.01 ? most : run), null);
-  const straight = { ...strip, corners: null, rises: null, wrap: null };
-  if (!best) return straight;
-  const { at, alongX, free, length } = best;
+  // A column that stands where the room was cut away has the room on no side of it: the nearest place that is.
+  const near = nearestInside(pole, WALL_INSET_M, room);
+  const runs = beside.length > 0 ? beside : ways.map((alongX) => through(near, alongX));
+  const { at, alongX, free, length } = runs.reduce((most, run) => (most.length >= run.length - 0.01 ? most : run));
+  const straight = { ...ownHeight(room, strip), corners: null, rises: null, wrap: null };
   const from = clamp((alongX ? at.x : at.y) - length / 2, free.from, free.to - length);
   const [a, b] = [mm(from), mm(from + length)];
   return alongX ? { ...straight, startX: a, endX: b, startY: mm(at.y), endY: mm(at.y) } : { ...straight, startX: mm(at.x), endX: mm(at.x), startY: a, endY: b };
@@ -302,28 +329,72 @@ const middleAt = <T extends UsbStripPlacement>(strip: T, { x, y }: RoomCorner): 
   return startX === strip.startX && startY === strip.startY && strip.endX === startX && strip.endY === startY ? strip : { ...strip, startX, startY, endX: startX, endY: startY };
 };
 
-/** A wound strip put down in a column stands in its middle, where it is drawn. Any other as it is. */
-export function seatedOnColumn<T extends UsbStripPlacement>(room: WrapRoom, strip: T): T {
-  const pole = poleOutline(room, strip);
-  return pole?.column != null ? middleAt(strip, pole) : strip;
+/**
+ * A strip that comes onto a column another one is wound round already: it starts over that one where the ceiling
+ * lets it, else as far between its turns as it goes, wound closer where there is no height for that either. Two alike were
+ * drawn in one place, and a click took the first of them whichever was meant.
+ */
+function clearOfOthers<T extends UsbStripPlacement>(room: SharedRoom, strip: T): T {
+  const own = stripCoil(room, strip);
+  const wrap = resolveStripWrap(strip);
+  if (!wrap || own?.pole.column == null) return strip;
+  const others = room.usbStrips.flatMap((other) => {
+    const coil = other.stripId === strip.stripId ? null : stripCoil(room, other);
+    return coil?.pole.column === own.pole.column ? [coil] : [];
+  });
+  const free = (start: number) => others.every((o) => start >= o.start + o.climb || o.start >= start + own.climb);
+  if (free(own.start)) return strip;
+  const cm = (v: number) => Math.ceil(v * 100 - 1e-6) / 100;
+  const over = others.map((o) => cm(o.start + o.climb + OVER_STRIP_M)).filter((start) => start <= own.startRange.max && free(start));
+  if (over.length > 0) return { ...strip, mountHeightMeters: Math.min(...over) };
+  /** How far a start is from the nearest line of another one there. */
+  const apart = (start: number) =>
+    Math.min(...others.map((o) => {
+      const pitch = o.climb / o.turns;
+      const past = (((start - o.start) % pitch) + pitch) % pitch;
+      return start > o.start + o.climb ? Number.POSITIVE_INFINITY : Math.min(past, pitch - past);
+    }));
+  for (const closer of [null, { ...wrap, turns: own.turnsRange.max }]) {
+    const to = closer ? stripCoil(room, { ...strip, wrap: closer })! : own;
+    const between = others.flatMap((o) => [1 / 2, 1 / 3, 2 / 3].map((share) => cm(o.start + (share * o.climb) / o.turns)));
+    const best = [...between.filter((start) => start <= to.startRange.max), Math.floor(to.startRange.max * 100) / 100].reduce((most, start) => (apart(start) > apart(most) + 1e-6 ? start : most));
+    if (apart(best) >= APART_M) return { ...strip, ...(closer && { wrap: closer }), mountHeightMeters: best };
+  }
+  return strip;
+}
+
+/** The strip without the height it was given on its column for another strip's sake: off it that says nothing. */
+function ownHeight<T extends UsbStripPlacement>(room: SharedRoom, strip: T): T {
+  if (resolveStripMountHeight(strip) === undefined) return strip;
+  const plain = { ...strip, mountHeightMeters: null };
+  return clearOfOthers(room, plain).mountHeightMeters === strip.mountHeightMeters ? plain : strip;
+}
+
+/** `moved` onto a column or off it: turns the app picked are picked anew for what it is round now, the user's are
+ *  kept. */
+function withOwnTurns<T extends UsbStripPlacement>(room: WrapRoom, strip: T, moved: T): T {
+  const [wrap, was, is] = [resolveStripWrap(strip), stripCoil(room, strip), stripCoil(room, moved)];
+  if (!wrap || !was || !is || Math.abs(wrap.turns - was.pick) > 0.01) return moved;
+  return { ...moved, wrap: { ...wrap, turns: Math.round(is.pick * 100) / 100 } };
 }
 
 /** A wound strip a step on: off a column it goes as many steps as take it clear of it, since the first few
  *  would show nothing; into one, to its middle. */
-export function stepWound<T extends UsbStripPlacement>(room: WrapRoom, strip: T, dx: number, dy: number): T {
-  const pole = poleOutline(room, strip);
-  const wrap = resolveStripWrap(strip);
-  if (!pole || !wrap) return strip;
-  const box = roomBoxOf(room);
-  const to = (n: number) => keepStripInside(middleAt(strip, { x: pole.x + dx * n, y: pole.y + dy * n }), box);
-  if (pole.column === null) return seatedOnColumn(room, to(1));
+function stepWound<T extends UsbStripPlacement>(room: SharedRoom, strip: T, pole: PoleOutline, dx: number, dy: number): T {
+  const diameter = resolveStripWrap(strip)!.diameterMeters;
+  const to = (n: number) => spotFor(room, { x: pole.x + dx * n, y: pole.y + dy * n }, diameter);
+  if (pole.column === null) return woundAt(room, strip, to(1));
   for (let n = 1; n <= 40; n++) {
-    const next = to(n);
-    const at = { x: next.startX, y: next.startY };
-    if (columnAt(room, at)?.column === pole.column || outOf(pole, at) < wrap.diameterMeters / 2) continue;
-    return seatedOnColumn(room, next);
+    const at = to(n);
+    if (columnAt(room, at)?.column !== pole.column && outOf(pole, at) >= diameter / 2) return woundAt(room, strip, at);
   }
   return strip;
+}
+
+/** Any strip a step on, inside the room. */
+export function stepStrip<T extends UsbStripPlacement>(room: SharedRoom, strip: T, dx: number, dy: number): T {
+  const pole = poleOutline(room, strip);
+  return pole ? stepWound(room, strip, pole, dx, dy) : keepStripInside(translateStrip(strip, dx, dy), roomBoxOf(room));
 }
 
 /** Whether two wound strips would be drawn in each other. */
@@ -334,13 +405,17 @@ export function polesMeet(room: WrapRoom, a: UsbStripPlacement, b: UsbStripPlace
   return Math.hypot(p.x - q.x, p.y - q.y) < (p.width + q.width) / 2;
 }
 
-/** A wound strip put down with its middle at `to`, `rise` metres over where it was drawn: inside the room, in
- *  the middle of a column it is over, and no higher than its top fits under the ceiling. */
-export function woundAt<T extends UsbStripPlacement>(room: WrapRoom, strip: T, to: RoomCorner, rise = 0): T {
-  const placed = seatedOnColumn(room, keepStripInside(middleAt(strip, to), roomBoxOf(room)));
-  const [was, is] = [stripCoil(room, strip), stripCoil(room, placed)];
-  if (rise === 0 || !was || !is) return placed;
-  return { ...placed, mountHeightMeters: clamp(Math.round((was.start + rise) * 100) / 100, is.startRange.min, is.startRange.max) };
+/** A wound strip put down with its middle at `to`, `rise` metres over where it would start there: clear of the
+ *  walls, in the middle of a column it is over and of a strip that is round that one, and no higher than its top
+ *  fits under the ceiling. */
+export function woundAt<T extends UsbStripPlacement>(room: SharedRoom, strip: T, to: RoomCorner, rise = 0): T {
+  const at = spotFor(room, to, resolveStripWrap(strip)?.diameterMeters ?? 0);
+  const [was, column] = [poleOutline(room, strip)?.column ?? null, columnAt(room, at)];
+  const moved = middleAt(strip, column ?? at);
+  const placed = (column?.column ?? null) === was ? moved : clearOfOthers(room, withOwnTurns(room, strip, middleAt(ownHeight(room, strip), column ?? at)));
+  const coil = rise === 0 ? null : stripCoil(room, placed);
+  if (!coil) return placed;
+  return { ...placed, mountHeightMeters: clamp(Math.round((coil.start + rise) * 100) / 100, coil.startRange.min, coil.startRange.max) };
 }
 
 /** What each wound strip is drawn round, by its id. */

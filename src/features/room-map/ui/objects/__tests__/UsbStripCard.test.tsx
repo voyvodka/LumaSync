@@ -425,9 +425,18 @@ describe("UsbStripCard — round a pole", () => {
   });
 
   it("asks how high it goes only where the tape's length is not known", () => {
-    const { actions } = show({ ...pole, ledsPerMeter: null, wrap: { diameterMeters: 0.1, turns: 5, riseMeters: 1.2 } });
+    const { actions } = show({ ...pole, ledsPerMeter: null, wrap: { diameterMeters: 0.1, turns: 5, lengthMeters: 1.974 } });
+    expect(field("roomMap:inspector.usbClimbLabel")).toHaveValue("1.20");
     type(field("roomMap:inspector.usbClimbLabel"), "1.8");
-    expect(actions.onUpdateUsbStrip).toHaveBeenLastCalledWith("s", { wrap: { diameterMeters: 0.1, turns: 5, riseMeters: 1.8 } }, false);
+    expect(actions.onUpdateUsbStrip).toHaveBeenLastCalledWith("s", { wrap: { diameterMeters: 0.1, turns: 5, lengthMeters: expect.closeTo(Math.hypot(1.8, 0.5 * Math.PI), 4) } }, false);
+  });
+
+  // Without it the strip had no length at all, and jumped to the height a loose one is drawn at.
+  it("keeps the tape's length with the pole when its density is cleared", () => {
+    const { actions } = show(pole);
+    openMore();
+    type(field("roomMap:inspector.usbDensityLabel"), "");
+    expect(actions.onUpdateUsbStrip).toHaveBeenLastCalledWith("s", { ledsPerMeter: null, wrap: { ...pole.wrap, lengthMeters: 3 } }, false);
   });
 
   it("says it is round a column in place of a size", () => {

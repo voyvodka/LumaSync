@@ -191,7 +191,7 @@ export function drawStrip(
   const dims = config.dimensions;
   const coil = stripCoil(config, strip);
   if (coil) {
-    const { tape, pole, pick, pivot } = drawCoil(coil, strip.ledCount, resolveStripDensity(strip), dims, lit, lambert);
+    const { tape, pole, pick, pivot } = drawCoil(coil, strip.ledCount, dims, lit, lambert);
     return { lit, objects: [tape.group, ...pole], tapes: [tape], pick, pivot, onWalls: [] };
   }
   const path = drawnStripPath(config, strip);
