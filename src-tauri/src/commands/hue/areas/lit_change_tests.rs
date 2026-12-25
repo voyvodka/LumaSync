@@ -782,6 +782,37 @@ fn an_area_deleted_under_a_mode_on_hue_alone_is_not_saved_as_an_off() {
     assert_eq!(kind(), json!("off"));
 }
 
+/// Its switch says on all the while, and a mode turned on after the area was made again ran on the strip alone.
+#[test]
+fn a_hue_whose_area_was_deleted_and_made_again_lights_with_the_next_mode() {
+    let house = set_up(Over::Mode(Solid, BOTH));
+    let session = || {
+        let shown = house.rig.state().snapshot.read();
+        json!([shown.selected_targets, shown.missing_targets])
+    };
+    let deleted = house.delete();
+    assert_eq!(deleted.status.code, "HUE_AREA_DELETED");
+    assert_eq!(
+        session(),
+        json!([["usb"], ["hue"]]),
+        "one press from joining"
+    );
+    assert_eq!(
+        house.rig.saved("lastOutputTargets"),
+        Some(json!(["usb", "hue"]))
+    );
+
+    press_alone(&house.rig, Press::Mode(Off));
+    assert_eq!(house.undo_last(&deleted).status.code, "HUE_AREA_UNDONE");
+    // The window tries the light again once it has an area.
+    let tried = block_on(restart_hue_with(&house.rig.handle())).unwrap();
+    assert_eq!(tried.status.code, "OUTPUTS_NOTHING_RUNNING");
+    assert_eq!(session(), json!([["usb", "hue"], []]));
+    press_alone(&house.rig, Press::Mode(Solid));
+    assert!(house.rig.hue.streaming());
+    assert_eq!(house.rig.running().targets.unwrap(), ["usb", "hue"]);
+}
+
 // ---------------------------------------------------------------------------
 // Somebody else deletes it
 // ---------------------------------------------------------------------------

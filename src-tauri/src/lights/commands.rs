@@ -314,7 +314,7 @@ fn retry_hue<R: Runtime>(app: &AppHandle<R>, hue: &Hue) -> bool {
     }
     if live && worker_stopped(app) {
         choose_the_mode_again(app);
-    } else if hue.has_key && hue.has_area && lights.mode.kind != LightingModeKind::Off {
+    } else if hue.has_key && hue.has_area {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             if let Err(error) = restart_hue_with(&app).await {

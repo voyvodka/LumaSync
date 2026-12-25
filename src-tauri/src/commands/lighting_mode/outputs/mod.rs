@@ -969,10 +969,16 @@ impl OutputsState {
     }
 
     /// Puts Hue in the intent and takes a ticket, unless there is no mode for
-    /// it to join.
+    /// it to join. While Off one that was missing is there again for the next.
     fn admit_hue_restart(&self) -> Option<u64> {
         let mut intent = locked(&self.intent);
-        if !intent.known || intent.kind == LightingModeKind::Off {
+        if !intent.known {
+            return None;
+        }
+        if intent.kind == LightingModeKind::Off {
+            if intent.missing.contains(&OutputTarget::Hue) {
+                intent.bring(OutputTarget::Hue);
+            }
             return None;
         }
         intent.bring(OutputTarget::Hue);

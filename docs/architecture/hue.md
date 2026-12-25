@@ -956,8 +956,10 @@ calls them, and the main window alone is granted them ("The page that edits an a
   (`hold_starts_off`) and looks inside that whether one is at work; a start that comes meanwhile waits, and reads
   the area as it then is. The release of a lit area is not under that hold: it waits for the lighting's turn,
   which the waiting start may have.
-- **A lit area is let go of before it is deleted.** `release_hue_with` takes Hue out of the running mode, as its
-  switch does, and leaves the switch as it is: a strip goes on and a mode on Hue alone ends, for this session. If the stream does not confirm its
+- **A lit area is let go of before it is deleted.** `release_hue_of_its_area` takes Hue out of the running mode, as its
+  switch does, and leaves the switch as it is: a strip goes on and a mode on Hue alone
+  ends, for this session. Hue is only missing from it then, as after a start that left it out, so an area that is made
+  again needs one press or one more try, which the window makes itself (`useFinishedHueOn`), also while the lights are off. If the stream does not confirm its
   end, or the bridge still reports a stream right after it, the area stays (`HUE_AREA_STILL_LIT`). A delete
   pressed again while the bridge still does reads as another app's: nothing of ours is left to tell them apart
   by. The choice of the area is dropped before the delete, so that no start finds it on its way out, and comes

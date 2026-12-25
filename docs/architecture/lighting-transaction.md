@@ -33,7 +33,7 @@ the same snapshot (`useLightingRuntime.ts`: seeded by `get_lighting_runtime`, ke
 | Hue page: Stop, Stop retrying, Retry stop | `apply_outputs` `{ lights: { hue: false }, origin: "user" }`; while the lights are off, the Off once more |
 | Hue page: Start again, Reconnect | `retry_light` for `hue` (below, "Start again joins the running mode"), or the switch where Hue is off |
 | Devices → Hue Forget | built in Rust (`forget_hue_bridge`): `release_hue_with`, then a `user` choice of the saved targets without `hue` (`hue.md`, "Forgetting a bridge") |
-| An area deleted while it is lit | built in Rust (`delete_hue_area`, and an undone creation): `release_hue_with` before the delete (`hue.md`, "Areas are changed from here") |
+| An area deleted while it is lit | built in Rust (`delete_hue_area`, and an undone creation): `release_hue_of_its_area` before the delete (`hue.md`, "Areas are changed from here") |
 | A WLED device let go of, or forgotten | built in Rust (`disconnect_wled_device`, `forget_light`): `drop_local_output` when that device was the last local output. A forget that leaves no strip on takes `usb` out of the session too (`follow_saved_strips`) |
 | A drag within the running kind (both windows) | `retune_lighting`, through `retuneCoalescer.ts` |
 | A saved setting the mode reads | nothing — Rust re-applies on the save (below) |
@@ -165,7 +165,7 @@ stream, and the strip is not touched.
   missing from that one. A strip selected but not connected raises no "left out" notice; the press
   was about Hue.
 - While Off there is no mode to join: it answers `OUTPUTS_NOTHING_RUNNING`, takes no ticket and
-  touches nothing. The page disables the button and says so; the code covers a mode that ended just
+  touches no light; a Hue the session had lost is in it again for the next mode. The page disables the button and says so; the code covers a mode that ended just
   before the press, or before the restart's turn. That includes a launch resume that lapsed, whose
   way back is choosing a mode on Lights, which starts Hue too.
 - Refused beside a strip, the mode goes on without Hue and carries the reason, as for a choice. The
@@ -200,7 +200,7 @@ never been tried.
   leaves of the user's own what it leaves of a light of theirs, so `hue` is out of the session's selection also where
   their lights were off.
 - *An area somebody deleted meanwhile* leaves nothing to come back to. Hue leaves the mode, as when the area is
-  deleted here (`release_hue_with`).
+  deleted here (`release_hue_of_its_area`).
 - *It holds two locks in one order*, the lighting's turn and then `hold_starts_off`. A start holds the turn while it
   waits for the other, so the other way round would lock both for good.
 
@@ -521,7 +521,7 @@ What it does to the mode, by what is there:
   (`save_lights_out`), as Off is: with only the switches saved, a strip switched off and on again stayed dark under "The
   lights are off", and the next start lit it by itself. Only the kind is written; a scene keeps its level for when
   it is turned on again. A launch that finds no light on saves nothing, nor does a mode that is refused for it, nor a
-  Hue that is let go of with its area or its bridge.
+  Hue that is let go of with its area, which is still switched on.
 - *Off:* it is saved, connected or let go of, and nothing lights.
 - *A launch or a return is on its way, or waits for a light:* the choice's own turn carries it on
   (`Arrival::carries_on`), on what is on now, and sets the waits anew. With the waits left as they were, a launch that
