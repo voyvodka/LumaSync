@@ -5,11 +5,11 @@ import { ROOM_LIGHTS_EVENTS, type RoomLightsLayout } from "../../src/shared/cont
 import * as events from "../events";
 import { closeRoomLights, holdRoomPicture, isRoomWatched, openRoomLights, ROOM_FRAME_MS, SLOW_ROOM_FRAME_MS } from "../roomLights";
 import { SCENARIOS } from "../scenarios";
-import { getWorld, mutate, setWorld } from "../state";
+import { type MockWorld, mutate, setWorld } from "../state";
 
 const frames: ArrayBuffer[] = [];
 const open = (slow = false) => openRoomLights({ onmessage: (frame) => frames.push(frame) }, slow);
-const run = (mode: ReturnType<typeof getWorld>["lighting"]["mode"]) =>
+const run = (mode: MockWorld["lighting"]["mode"]) =>
   mutate((world) => {
     world.lighting = { ...world.lighting, mode };
   });
