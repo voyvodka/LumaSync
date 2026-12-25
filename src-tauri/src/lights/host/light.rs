@@ -44,6 +44,8 @@ pub(super) struct Light<D: Driver> {
     wish: Option<Wish>,
     way: Option<Box<dyn Way>>,
     looked: Option<Look<D::Session>>,
+    /// What it said of itself when it was last opened.
+    facts: Option<Arc<Facts>>,
     lane: Option<Lane<D>>,
     session: Option<D::Session>,
     /// Frames go to this port instead of the card's.
@@ -122,6 +124,7 @@ impl<D: Driver> Light<D> {
             wish: None,
             way: None,
             looked: None,
+            facts: None,
             lane: None,
             session: None,
             port: None,
@@ -194,11 +197,15 @@ impl<D: Driver> Light<D> {
                 self.life.closed();
                 Ok(())
             }
+            // Its plug is out or it hangs, and there is nobody left to help. The next run knows of it.
+            Step::Wait(None) if closing.is_some() => return false,
             Step::Wait(until) => {
                 if slot.take_fault().is_some() {
                     // Opened again when it is wanted, and not before.
                     self.lets_go();
                 }
+                // A wish may have changed what it is without a step to take.
+                self.tells();
                 let until = [until, closing].into_iter().flatten().min();
                 self.time.wait(&slot, rings, until);
                 Ok(())
@@ -208,11 +215,12 @@ impl<D: Driver> Light<D> {
             log::debug!("[lights] {}: {trouble:?}", self.id);
             self.life.failed(trouble, self.time.now());
         }
+        self.settles();
+        self.tells();
+        // Last: a cable may take its time.
         if !self.life.is_linked() {
             self.lets_go();
         }
-        self.settles();
-        self.tells();
         true
     }
 
@@ -265,8 +273,10 @@ impl<D: Driver> Light<D> {
         self.hosted.tells(|report| {
             report.state = state;
             report.trouble = trouble;
-            if !is_open {
-                report.facts = None;
+            // The same ones again are no news to who draws.
+            let facts = self.facts.as_ref().filter(|_| is_open);
+            if report.facts.as_ref() != facts {
+                report.facts = facts.cloned();
             }
         });
     }
@@ -310,10 +320,20 @@ impl<D: Driver> Light<D> {
     fn looks(&mut self) -> Outcome<()> {
         self.ends_lane();
         (self.looked, self.session) = (None, None);
+        let was_open = self.way.is_some();
         self.connects()?;
         self.setup.before = self.owed.as_ref().and_then(Owed::before);
         let setup = self.setup.clone();
-        let look = self.script(|link| D::look(link, &setup)?.checked())?;
+        let look = |link: &mut dyn Link| D::look(link, &setup)?.checked();
+        let look = match self.script(look) {
+            // Nobody listens to a cable that was kept open, so it may have been out and in again.
+            Err(Trouble::Gone) if was_open && D::CARD.wire.is_cable() => {
+                self.lets_go();
+                self.connects()?;
+                self.script(look)
+            }
+            looked => looked,
+        }?;
         self.is_expected(look.met.as_ref())?;
         if !self.life.looked(look.streaming, look.dark) && self.owed.take().is_some() {
             self.journal.settled(&self.id);
@@ -326,11 +346,10 @@ impl<D: Driver> Light<D> {
             to_scale: look.to_scale,
             pace: look.pace,
         };
+        if self.facts.as_deref() != Some(&facts) {
+            self.facts = Some(Arc::new(facts));
+        }
         self.hosted.tells(|report| {
-            // The same ones again are no news to who draws.
-            if report.facts.as_deref() != Some(&facts) {
-                report.facts = Some(Arc::new(facts));
-            }
             report.met.clone_from(&look.met);
             report.hint = look.hint;
             report.counts.clone_from(&look.counts);

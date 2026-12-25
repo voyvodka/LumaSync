@@ -137,8 +137,6 @@ impl Slot {
             }
             state.pressed |= wish.pressed;
             state.wish = Some(wish);
-            // The last one belongs to what was shown before the dark.
-            state.fresh &= wish.want == Want::Lit;
             true
         })
     }
@@ -177,7 +175,7 @@ impl Slot {
     /// to put back. `forgotten`: there is no next run.
     pub(super) fn close(&self, until: Duration, forgotten: bool) {
         self.change(|state| {
-            state.closing = Some(until);
+            state.closing = Some(state.closing.map_or(until, |at| at.min(until)));
             if let Some(wish) = &mut state.wish {
                 if wish.want == Want::Lit || (forgotten && wish.want == Want::Paused) {
                     wish.want = Want::Left(lights::driver::End::PutBack);
@@ -189,10 +187,13 @@ impl Slot {
 
     // --- To the light's thread ---
 
-    /// The wish, and whether it was pressed since it was last read here.
+    /// The wish, and whether it was pressed since it was last read here. A dark that is read here drops
+    /// the picture, which belongs to what was shown before. One that was over before the thread looked
+    /// drops none: who gave it has nothing new to give, and nobody would tell them that it is gone.
     pub(super) fn wanted(&self) -> Option<Wish> {
         let mut state = self.lock();
         let pressed = std::mem::take(&mut state.pressed);
+        state.fresh &= state.wish.is_some_and(|wish| wish.want == Want::Lit);
         state.wish.map(|wish| Wish { pressed, ..wish })
     }
 
@@ -210,6 +211,9 @@ impl Slot {
 
     pub(super) fn take_picture(&self, picture: &mut Drawn) -> bool {
         let mut state = self.lock();
+        if !state.wish.is_some_and(|wish| wish.want == Want::Lit) {
+            return false;
+        }
         let fresh = std::mem::take(&mut state.fresh);
         if fresh {
             std::mem::swap(&mut state.picture, picture);
@@ -343,9 +347,21 @@ mod tests {
             slot.wish(wish(dark, 1, 1));
             assert!(!slot.put(1, &mut grey(0.3)), "{dark:?}");
             assert!(taken(&slot).is_none(), "one from before it, {dark:?}");
+            assert_eq!(slot.wanted().unwrap().want, dark);
             slot.wish(wish(Want::Lit, 1, 1));
             assert!(taken(&slot).is_none(), "nor when it is lit again");
         }
+    }
+
+    #[test]
+    fn a_dark_that_is_over_before_the_thread_looked_costs_no_picture() {
+        let slot = Slot::default();
+        slot.wish(wish(Want::Lit, 1, 1));
+        assert!(slot.put(1, &mut grey(0.2)));
+        slot.wish(wish(Want::Left(End::Dark), 2, 1));
+        slot.wish(wish(Want::Lit, 3, 1));
+        assert_eq!(slot.wanted().unwrap().want, Want::Lit);
+        assert_eq!(taken(&slot).unwrap().light, vec![[0.2; 3]; 2]);
     }
 
     #[test]

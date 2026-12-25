@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use lights::driver::{
     ask, ms, secs, Before, Card, Driver, Duration, End, Frame, Heard, Held, Link, Look, Met, News,
-    Out, Outcome, Pace, Request, Seek, Setup, To, Wire,
+    Out, Outcome, Pace, Request, Seek, Setup, To, Trouble, Wire,
 };
 use lights::life::Want;
 use lights::light::{Profile, Rgb8};
@@ -33,6 +33,11 @@ pub(super) struct Lamp {
     /// Each write to it takes this long.
     pub(super) hangs: Duration,
     pub(super) got: Vec<(Duration, Vec<u8>)>,
+    /// How often its plug was pulled. A way from before that leads nowhere.
+    pub(super) pulled: u32,
+    pub(super) is_out: bool,
+    /// Somebody listens to its cable.
+    pub(super) is_heard: bool,
 }
 
 impl Lamp {
@@ -46,6 +51,9 @@ impl Lamp {
             delay: ms(5),
             hangs: Duration::ZERO,
             got: vec![],
+            pulled: 0,
+            is_out: false,
+            is_heard: false,
         }
     }
 
@@ -174,6 +182,49 @@ impl Driver for Toy {
         let colour = before.and_then(|before| before.0.as_u64()).unwrap_or(0);
         let colour = if end == End::Dark { 0 } else { colour as u8 };
         ask(link, &[b'L', colour], |heard| (heard == b"l").then_some(()))
+    }
+}
+
+/// [`Lamp`] on a serial port, which stays open after an Off.
+pub(super) struct Kit;
+
+impl Driver for Kit {
+    const CARD: Card = Card {
+        brand: "kit",
+        seek: Seek::ByHand,
+        wire: Wire::Serial { baud: 9_600 },
+        ..Toy::CARD
+    };
+    type Light = Rgb8;
+    type Session = ();
+
+    fn look(link: &mut dyn Link, setup: &Setup) -> Outcome<Look<()>> {
+        Toy::look(link, setup)
+    }
+
+    fn enter(link: &mut dyn Link, now: Option<&Before>, session: &mut ()) -> Outcome<()> {
+        Toy::enter(link, now, session)
+    }
+
+    fn frame(session: &mut (), frame: &Frame<Rgb8>, out: &mut Out) {
+        Toy::frame(session, frame, out);
+    }
+
+    fn check(session: &mut (), out: &mut Out) {
+        Toy::check(session, out);
+    }
+
+    fn heard(session: &mut (), heard: &Heard) -> News {
+        Toy::heard(session, heard)
+    }
+
+    fn leave(
+        link: &mut dyn Link,
+        before: Option<&Before>,
+        session: Option<&mut ()>,
+        end: End,
+    ) -> Outcome<()> {
+        Toy::leave(link, before, session, end)
     }
 }
 
@@ -352,6 +403,21 @@ impl FakeNet {
         (devices[0].0, devices[1].0) = (other, one);
     }
 
+    /// The first device has another address now.
+    pub(super) fn moves(&self, to: Place) {
+        self.heads.lock().unwrap().devices[0].0 = to;
+    }
+
+    fn pulled(&self, place: &Place) -> Option<u32> {
+        match self.device(place) {
+            Some(Device::Lamp(lamp)) => {
+                let lamp = lamp.lock().unwrap();
+                (!lamp.is_out).then_some(lamp.pulled)
+            }
+            _ => Some(0),
+        }
+    }
+
     fn device(&self, place: &Place) -> Option<Device> {
         let heads = self.heads.lock().unwrap();
         let found = heads.devices.iter().find(|(at, _)| at == place);
@@ -409,6 +475,7 @@ struct FakeWay {
     turns: Arc<Turns>,
     parts: Arc<Parts>,
     slot: Arc<Slot>,
+    pulled: u32,
     _ear: FakeEar,
 }
 
@@ -421,7 +488,16 @@ impl Way for FakeWay {
         &self.parts
     }
 
+    fn listens(&mut self, on: bool) {
+        if let Some(Device::Lamp(lamp)) = self.net.device(&self.place) {
+            lamp.lock().unwrap().is_heard = on;
+        }
+    }
+
     fn send(&mut self, bytes: &[u8], _: Option<u16>) -> Outcome<()> {
+        if self.net.pulled(&self.place) != Some(self.pulled) {
+            return Err(Trouble::Gone);
+        }
         self.net.sends(&self.place, bytes);
         Ok(())
     }
@@ -450,6 +526,7 @@ impl Ways for FakeNet {
             Some(Device::Board(_, turns, parts)) => (turns, parts),
             _ => (Turns::new(card.apart, false), Parts::of(None, vec![])),
         };
+        let pulled = self.pulled(place).ok_or(Trouble::Gone)?;
         parts.joins(slot);
         Ok(Box::new(FakeWay {
             net: self.clone(),
@@ -457,6 +534,7 @@ impl Ways for FakeNet {
             turns,
             parts,
             slot: Arc::clone(slot),
+            pulled,
             _ear: self.ear(Some(place.clone()), slot),
         }))
     }
@@ -468,7 +546,7 @@ impl Ways for FakeNet {
         slot: &Arc<Slot>,
     ) -> Outcome<Box<dyn Send>> {
         let Seek::Ask { bytes, .. } = card.seek else {
-            return Err(lights::driver::Trouble::Unsupported);
+            return Err(Trouble::Unsupported);
         };
         let ear = self.ear(None, slot);
         let places: Vec<Place> = {

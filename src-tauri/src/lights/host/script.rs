@@ -54,7 +54,10 @@ impl Script<'_> {
         self.slot.forget_heard();
         self.end = self.time.now() + SCRIPT;
         self.way.listens(true);
-        script(&mut self)
+        let done = script(&mut self);
+        // The stream asks for it again where its light talks.
+        self.way.listens(false);
+        done
     }
 
     /// Before its time begins: another light's script may take all of its own.
@@ -64,18 +67,26 @@ impl Script<'_> {
             self.is_wanted()?;
             match self.way.turns().begins_script(self.slot) {
                 Ok(()) => return Ok(()),
-                Err(Not::Before(at)) => self.time.wait(self.slot, rings, Some(at)),
-                Err(Not::UntilRung) => self.time.wait(self.slot, rings, None),
+                Err(Not::Before(at)) => self.waits(rings, Some(at)),
+                Err(Not::UntilRung) => self.waits(rings, None),
             }
         }
     }
 
+    /// `TimedOut` once the light's thread is to be over, also in the middle of putting it back.
     fn is_wanted(&self) -> Outcome<()> {
-        if self.slot.wants() == Some(self.want) {
-            Ok(())
-        } else {
-            Err(Trouble::Cancelled)
+        if self.slot.wants() != Some(self.want) {
+            return Err(Trouble::Cancelled);
         }
+        match self.slot.closing() {
+            Some(end) if self.time.now() >= end => Err(Trouble::TimedOut),
+            _ => Ok(()),
+        }
+    }
+
+    fn waits(&self, rings: u64, until: Option<Duration>) {
+        let until = [until, self.slot.closing()].into_iter().flatten().min();
+        self.time.wait(self.slot, rings, until);
     }
 
     /// Each call comes through here. The time that is left for it.
@@ -103,7 +114,7 @@ impl Script<'_> {
                     Trouble::Silent
                 });
             }
-            self.time.wait(self.slot, rings, Some(until));
+            self.waits(rings, Some(until));
         }
     }
 
@@ -126,8 +137,8 @@ impl Link for Script<'_> {
             }
             match self.way.turns().begins_write(self.slot, now) {
                 Ok(()) => break,
-                Err(Not::Before(at)) => self.time.wait(self.slot, rings, Some(at.min(end))),
-                Err(Not::UntilRung) => self.time.wait(self.slot, rings, Some(end)),
+                Err(Not::Before(at)) => self.waits(rings, Some(at.min(end))),
+                Err(Not::UntilRung) => self.waits(rings, Some(end)),
             }
         }
         let sent = self.way.send(bytes, None);

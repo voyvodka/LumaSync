@@ -17,7 +17,7 @@ mod clock;
 mod fakes;
 mod killed;
 
-use fakes::{at, picture, Board, Home, Lamp, Toy};
+use fakes::{at, picture, Board, Home, Kit, Lamp, Toy};
 
 fn shows(lamp: &Mutex<Lamp>) -> Vec<u8> {
     lamp.lock().unwrap().shows.clone()
@@ -348,6 +348,168 @@ fn two_headers_opened_at_the_same_moment_do_not_undo_each_other() {
     assert!(home.journal.held("board").is_empty());
 }
 
+/// A lamp that is lit and shows 100, was 9 before, and whose thread is held up for five seconds in the
+/// write that puts it back. Its entry is out of the list by then.
+fn removed_and_held_up() -> (Home, Arc<Mutex<Lamp>>) {
+    let home = Home::new();
+    let lamp = home.net.lamp(at(7), Lamp::new("a", 9));
+    let light = home.add::<Toy>("lamp", at(7), Setup::default());
+    home.wishes(&["lamp"], Want::Lit);
+    light.slot.put(1, &mut picture(100, 2));
+    home.clock.run_for(secs(1));
+    lamp.lock().unwrap().hangs = secs(5);
+    home.host.remove("lamp");
+    home.clock.run_for(ms(1));
+    lamp.lock().unwrap().hangs = ms(0);
+    (home, lamp)
+}
+
+#[test]
+fn a_lit_light_that_leaves_the_list_is_put_back_and_its_thread_ends() {
+    let (home, lamp) = removed_and_held_up();
+    assert_eq!(home.clock.threads(), 1);
+    home.clock.run_for(secs(10));
+    assert_eq!(shows(&lamp), [9; 6]);
+    assert!(home.journal.owed("lamp").is_none());
+    assert_eq!(home.clock.threads(), 0);
+}
+
+#[test]
+fn a_light_that_is_added_again_waits_until_the_one_before_it_is_over() {
+    // The second time it is in the list as another one.
+    for id in ["lamp", "again"] {
+        let (home, lamp) = removed_and_held_up();
+        let light = home.add::<Toy>(id, at(7), Setup::default());
+        home.wishes(&[id], Want::Lit);
+        light.slot.put(1, &mut picture(200, 2));
+        home.clock.run_for(secs(20));
+        let kinds: Vec<u8> = {
+            let lamp = lamp.lock().unwrap();
+            lamp.got.iter().map(|(_, bytes)| bytes[0]).collect()
+        };
+        let left = kinds.iter().position(|kind| *kind == b'L').expect("an end");
+        let opened = |kinds: &[u8]| kinds.iter().filter(|kind| **kind == b'?').count();
+        assert_eq!(opened(&kinds[..left]), 1, "{id}: two threads at one lamp");
+        assert_eq!(opened(&kinds[left..]), 1, "{id}: its session was lost");
+        assert_eq!(shows(&lamp), [200; 6], "{id}");
+        let owed = home.journal.owed(id).expect("it is lit");
+        assert_eq!(owed.before, Some(serde_json::json!(9)), "{id}");
+        assert_eq!(home.journal.owed("lamp").is_some(), id == "lamp");
+    }
+}
+
+#[test]
+fn a_light_whose_address_was_put_right_does_not_wait_for_the_dead_one() {
+    let home = Home::new();
+    let lamp = home.net.lamp(at(7), Lamp::new("a", 9));
+    let light = home.add::<Toy>("lamp", at(7), Setup::default());
+    home.wishes(&["lamp"], Want::Lit);
+    light.slot.put(1, &mut picture(100, 2));
+    home.clock.run_for(secs(1));
+    home.net.moves(at(8));
+    let light = home.add::<Toy>("lamp", at(8), Setup::default());
+    home.wishes(&["lamp"], Want::Lit);
+    light.slot.put(1, &mut picture(200, 2));
+    home.clock.run_for(secs(5));
+    assert_eq!(shows(&lamp), [200; 6]);
+    // What the thread before owed came over with the journal.
+    home.wishes(&["lamp"], Want::Left(End::PutBack));
+    home.clock.run_for(secs(1));
+    assert_eq!(shows(&lamp), [9; 6]);
+}
+
+#[test]
+fn a_light_switched_off_and_on_before_its_thread_looked_still_gets_the_last_picture() {
+    let home = Home::new();
+    let lamp = home.net.lamp(at(7), Lamp::new("a", 9));
+    let light = home.add::<Toy>("lamp", at(7), Setup::default());
+    home.wishes(&["lamp"], Want::Lit);
+    light.slot.put(1, &mut picture(100, 2));
+    home.clock.run_for(secs(1));
+    light.slot.put(1, &mut picture(200, 2));
+    home.wishes(&["lamp"], Want::Left(End::Dark));
+    home.wishes(&["lamp"], Want::Lit);
+    home.clock.run_for(secs(1));
+    assert_eq!(shows(&lamp), [200; 6]);
+}
+
+/// A kit on a port, lit with 100.
+fn a_lit_kit() -> (Home, Arc<Mutex<Lamp>>, Arc<Hosted>) {
+    let home = Home::new();
+    let place = Place::Port("kit".to_string());
+    let lamp = home.net.lamp(place.clone(), Lamp::new("a", 9));
+    let light = home.add::<Kit>("kit", place, Setup::default());
+    home.wishes(&["kit"], Want::Lit);
+    home.clock.run_for(secs(1));
+    assert!(light.facts().is_some());
+    assert!(!lamp.lock().unwrap().is_heard, "it waits for a picture");
+    light.slot.put(1, &mut picture(100, 2));
+    home.clock.run_for(secs(1));
+    assert_eq!(shows(&lamp), [100; 6]);
+    (home, lamp, light)
+}
+
+#[test]
+fn a_cable_is_listened_to_while_its_light_is_lit_and_not_after() {
+    let (home, lamp, _) = a_lit_kit();
+    assert!(lamp.lock().unwrap().is_heard);
+    home.wishes(&["kit"], Want::Left(End::Dark));
+    home.clock.run_for(secs(1));
+    assert!(
+        !lamp.lock().unwrap().is_heard,
+        "for as long as the app runs"
+    );
+}
+
+#[test]
+fn a_kit_that_was_out_and_in_again_while_it_was_off_is_lit_by_the_next_on() {
+    let (home, lamp, light) = a_lit_kit();
+    home.wishes(&["kit"], Want::Left(End::Dark));
+    home.clock.run_for(secs(1));
+    lamp.lock().unwrap().pulled += 1;
+    home.wishes(&["kit"], Want::Lit);
+    light.slot.put(1, &mut picture(200, 2));
+    home.clock.run_for(secs(1));
+    assert_eq!(shows(&lamp), [200; 6]);
+}
+
+#[test]
+fn a_kit_switched_off_before_its_first_picture_says_again_what_it_is() {
+    let home = Home::new();
+    let place = Place::Port("kit".to_string());
+    let lamp = home.net.lamp(place.clone(), Lamp::new("a", 9));
+    let light = home.add::<Kit>("kit", place, Setup::default());
+    home.wishes(&["kit"], Want::Lit);
+    home.clock.run_for(secs(1));
+    home.wishes(&["kit"], Want::Left(End::Dark));
+    home.clock.run_for(secs(1));
+    assert!(light.facts().is_none());
+    home.wishes(&["kit"], Want::Lit);
+    home.clock.run_for(secs(1));
+    assert!(light.facts().is_some(), "nobody would draw for it");
+    light.slot.put(1, &mut picture(200, 2));
+    home.clock.run_for(secs(1));
+    assert_eq!(shows(&lamp), [200; 6]);
+}
+
+#[test]
+fn the_end_of_the_app_does_not_wait_for_a_kit_that_is_unplugged() {
+    for is_off in [false, true] {
+        let (home, lamp, light) = a_lit_kit();
+        lamp.lock().unwrap().is_out = true;
+        home.clock.run_for(secs(5));
+        assert_eq!(light.report().state, State::Unplugged);
+        if is_off {
+            home.wishes(&["kit"], Want::Left(End::Dark));
+            home.clock.run_for(secs(1));
+        }
+        light.slot.close(home.clock.now() + secs(3), false);
+        home.clock.run_for(ms(10));
+        assert_eq!(home.clock.threads(), 0, "off before: {is_off}");
+        assert!(home.journal.owed("kit").is_some(), "for the next run");
+    }
+}
+
 #[test]
 fn a_header_that_is_dark_after_an_off_stays_in_the_list_of_the_board() {
     let mut home = Home::new();
@@ -583,6 +745,6 @@ fn a_light_of_the_list_comes_by_its_brand_and_goes_by_its_id() {
     assert!(host.light("lamp").is_none());
     wait_until("its thread is over", || {
         let leaving = host.leaving.lock().unwrap();
-        leaving.iter().all(|thread| thread.is_finished())
+        leaving.iter().all(|(_, light)| light.thread.is_finished())
     });
 }

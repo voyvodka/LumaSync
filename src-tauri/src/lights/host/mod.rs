@@ -36,6 +36,9 @@ use crate::commands::ambilight_capture::{LatestFrame, WorkerWake};
 
 /// How long a light that left the list is tried to be put back.
 const FORGETTING: Duration = Duration::from_secs(30);
+/// The same for one that is in the list again under its id. The journal hands what is left of its end to
+/// the new thread, which stays dark for as long as this.
+const REPLACED: Duration = Duration::from_secs(3);
 
 /// A light as the list has it.
 #[derive(Clone, Debug)]
@@ -167,9 +170,27 @@ impl Hosted {
     }
 }
 
+/// Which light of which device a thread drives, whatever the list calls it.
+#[derive(Clone, PartialEq)]
+struct Target {
+    brand: String,
+    place: Place,
+    part: u16,
+}
+
 struct Running {
     hosted: Arc<Hosted>,
-    thread: Option<JoinHandle<()>>,
+    target: Target,
+    thread: JoinHandle<()>,
+}
+
+impl Running {
+    fn drives(&self, target: &Target) -> bool {
+        let moved_to = self.hosted.report().moved_to;
+        let place = moved_to.as_ref().unwrap_or(&self.target.place);
+        *place == target.place
+            && (&self.target.brand, self.target.part) == (&target.brand, target.part)
+    }
 }
 
 pub(crate) struct Host {
@@ -177,8 +198,9 @@ pub(crate) struct Host {
     ways: Arc<dyn Ways>,
     journal: Arc<Journal>,
     lights: Mutex<BTreeMap<String, Running>>,
-    /// Threads of lights that are out of the list and still being put back.
-    leaving: Mutex<Vec<JoinHandle<()>>>,
+    /// Lights that are out of the list and still being put back, by the id they had. Locked after
+    /// `lights`.
+    leaving: Mutex<Vec<(String, Running)>>,
 }
 
 impl Host {
@@ -201,9 +223,13 @@ impl Host {
         self.lights.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Starts the light's thread, which does nothing before the first wish. One of the same id gives way
-    /// first, and the new one waits until that has let go of its port. `None`: a brand this build does
-    /// not know, or no thread for it.
+    fn leaving(&self) -> MutexGuard<'_, Vec<(String, Running)>> {
+        self.leaving.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Starts the light's thread, which does nothing before the first wish. One of the same id, or one
+    /// that is still being put back on the same light, gives way first, and the new one waits until that
+    /// is over. `None`: a brand this build does not know, or no thread for it.
     pub(crate) fn add(&self, spec: LightSpec) -> Option<Arc<Hosted>> {
         struct Starts<'a>(&'a Host, LightSpec);
 
@@ -221,13 +247,28 @@ impl Host {
 
     fn start<D: Driver>(&self, spec: LightSpec) -> Option<Arc<Hosted>> {
         let mut lights = self.lock();
-        let before = lights.remove(&spec.id).and_then(|before| {
-            before
-                .hosted
-                .slot
-                .close(self.time.now() + FORGETTING, false);
-            before.thread
-        });
+        let target = Target {
+            brand: spec.brand.clone(),
+            place: spec.place.clone(),
+            part: spec.setup.part,
+        };
+        let is_before = |(id, light): &mut (String, Running)| {
+            !light.thread.is_finished() && (*id == spec.id || light.drives(&target))
+        };
+        let replaced = lights
+            .remove(&spec.id)
+            .map(|light| (spec.id.clone(), light));
+        let before: Vec<_> = (self.leaving().extract_if(.., is_before))
+            .chain(replaced)
+            .map(|(id, light)| {
+                // One of another id is given all of its time: nobody takes over what it owes.
+                if id == spec.id {
+                    let until = self.time.now() + REPLACED;
+                    light.hosted.slot.close(until, false);
+                }
+                light.thread
+            })
+            .collect();
         let (id, hosted) = (spec.id.clone(), Arc::<Hosted>::default());
         let shown = Arc::clone(&hosted);
         let (time, ways) = (Arc::clone(&self.time), Arc::clone(&self.ways));
@@ -237,15 +278,16 @@ impl Host {
         let thread = std::thread::Builder::new()
             .name("lumasync-light".into())
             .spawn(move || {
-                // Never two owners of one port, however long the one before takes.
-                waits_for(before.as_slice(), &*time, None);
+                // Never two threads for one light, however long the one before takes.
+                waits_for(&before, &*time, None);
                 Light::<D>::new(spec, shown, time, ways, journal).run();
             })
             .inspect_err(|error| log::error!("[lights] no thread for a light: {error}"))
             .ok()?;
         let running = Running {
             hosted: Arc::clone(&hosted),
-            thread: Some(thread),
+            target,
+            thread,
         };
         lights.insert(id, running);
         Some(hosted)
@@ -267,13 +309,15 @@ impl Host {
 
     /// Out of the list: it is put back, and its thread ends.
     pub(crate) fn remove(&self, id: &str) {
-        let Some(light) = self.lock().remove(id) else {
+        // Held until it is among those that leave, or one that is added meanwhile would not wait for it.
+        let mut lights = self.lock();
+        let Some(light) = lights.remove(id) else {
             return;
         };
         light.hosted.slot.close(self.time.now() + FORGETTING, true);
-        let mut leaving = self.leaving.lock().unwrap_or_else(PoisonError::into_inner);
-        leaving.retain(|thread| !thread.is_finished());
-        leaving.extend(light.thread);
+        let mut leaving = self.leaving();
+        leaving.retain(|(_, light)| !light.thread.is_finished());
+        leaving.push((id.to_string(), light));
     }
 
     /// Puts every light back, all at once, and waits for them no longer than `within`. What has not got
@@ -284,9 +328,10 @@ impl Host {
         for light in lights.values() {
             light.hosted.slot.close(until, false);
         }
-        let mut leaving = self.leaving.lock().unwrap_or_else(PoisonError::into_inner);
-        let threads = lights.into_values().filter_map(|light| light.thread);
-        let threads: Vec<_> = leaving.drain(..).chain(threads).collect();
+        let leaving = std::mem::take(&mut *self.leaving());
+        let leaving = leaving.into_iter().map(|(_, light)| light);
+        let threads = leaving.chain(lights.into_values());
+        let threads: Vec<_> = threads.map(|light| light.thread).collect();
         // A thread inside a write cannot be told that its time is over.
         waits_for(&threads, &*self.time, Some(until));
     }
