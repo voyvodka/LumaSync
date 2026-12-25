@@ -1,8 +1,8 @@
 import { type RoomCorner, type RoomDimensions, type RoomMapConfig, resolveRoomFootprint, translateStrip } from "@/shared/contracts/roomMap";
 
+import { moveStructures } from "./movedStructures";
 import { keepPlacedInside, keepStripInside, roomBoxOf } from "./pieceGeometry";
 import { type FootprintSide, resizeFootprint } from "./roomFootprint";
-import { moveStructures } from "./roomStructures";
 import { sizedContents } from "./sizedRoom";
 import { cubeZones } from "./zoneCube";
 

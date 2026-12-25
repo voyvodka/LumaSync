@@ -9,6 +9,7 @@ const IMAGE_PREFIX = "img-";
 const DECOR_PREFIX = "decor-";
 const WINDOW_PREFIX = "window-";
 const PICTURE_PREFIX = "picture-";
+const DOOR_PREFIX = "door-";
 
 export const furnitureObjectId = (furnitureId: string): string =>
   `${FURNITURE_PREFIX}${furnitureId}`;
@@ -20,6 +21,7 @@ export const decorLightObjectId = (structureId: string): string => `${DECOR_PREF
 
 export const windowObjectId = (structureId: string): string => `${WINDOW_PREFIX}${structureId}`;
 export const pictureObjectId = (structureId: string): string => `${PICTURE_PREFIX}${structureId}`;
+export const doorObjectId = (structureId: string): string => `${DOOR_PREFIX}${structureId}`;
 
 /** What identifies one object of each kind inside the room map config. */
 interface RoomObjectKeys {
@@ -32,6 +34,7 @@ interface RoomObjectKeys {
   decor: { structureId: string };
   window: { structureId: string };
   picture: { structureId: string };
+  door: { structureId: string };
 }
 
 export type RoomObjectKind = keyof RoomObjectKeys;
@@ -64,6 +67,9 @@ export function parseObjectId(objectId: string): RoomObjectRef | null {
   }
   if (objectId.startsWith(PICTURE_PREFIX)) {
     return { kind: "picture", structureId: objectId.slice(PICTURE_PREFIX.length) };
+  }
+  if (objectId.startsWith(DOOR_PREFIX)) {
+    return { kind: "door", structureId: objectId.slice(DOOR_PREFIX.length) };
   }
   return null;
 }

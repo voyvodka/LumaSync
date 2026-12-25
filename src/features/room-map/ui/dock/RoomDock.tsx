@@ -16,7 +16,7 @@ import { pieceUnder } from "../../model/lightSeat";
 import type { PlacedScreen } from "../../model/placeAtWall";
 import { type InspectorTarget, resolveInspectorTarget } from "../../model/resolveInspectorTarget";
 import { screenName } from "../../model/screenName";
-import { type NewPicture, wallItemNames } from "../../model/wallItems";
+import { type NewWallItem, wallItemNames } from "../../model/wallItems";
 import type { FollowSpot } from "../../state/useStandingSpot";
 import type { Card, HeightField } from "./card";
 import { CardBar } from "./CardBar";
@@ -51,7 +51,7 @@ export interface DockAdd {
   screen: ScreenKind | null;
   onAddFurniture: (type: FurnitureType, at?: undefined, variant?: FurnitureVariant) => void;
   onAddPieces: (pieces: readonly NewPiece[]) => void;
-  onAddPicture: (picture: NewPicture) => void;
+  onAddWallItem: (item: NewWallItem | null) => void;
   onAddTv: () => void;
   onAddScreen: (placed: PlacedScreen) => void;
   onSelectTv: () => void;
@@ -109,6 +109,7 @@ function describe(target: CardTarget, config: RoomMapConfig, t: TFunction): stri
       return say(t("roomMap:inspector.typeDecor"), decorLightNames(config, t).get(target.light.id) ?? target.light.id);
     // Named by what it is, unless the user named it.
     case "window":
+    case "door":
     case "picture":
       return wallItemNames(config, t).get(target.item.id) ?? target.item.id;
     case "hueZone":
@@ -452,7 +453,7 @@ export function RoomDock(props: RoomDockProps) {
             screen={add.screen}
             config={config}
             onAddPieces={(pieces, event) => fromDock(event, () => add.onAddPieces(pieces))}
-            onAddPicture={(picture, event) => fromDock(event, () => add.onAddPicture(picture))}
+            onAddWallItem={(item, event) => fromDock(event, () => add.onAddWallItem(item), item === null)}
             onAddFurniture={(type, event, variant) => fromDock(event, () => add.onAddFurniture(type, undefined, variant))}
             onAddTv={(event) => fromDock(event, add.onAddTv)}
             onAddScreen={(placed, event) => fromDock(event, () => add.onAddScreen(placed))}

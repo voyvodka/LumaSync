@@ -4,7 +4,6 @@ import {
   replaceHueChannel,
   resolveHueFacing,
   resolveRoomFootprint,
-  resolveStripCorners,
   resolveStripWrap,
   type RoomCorner,
   type RoomMapConfig,
@@ -20,6 +19,7 @@ import { hueChannelZRange, hueToPlanMetres, moveHueChannelToWorld, planMetresToH
 import { shiftAllInside } from "./insideWalls";
 import { stripExtent } from "./pieceGeometry";
 import { boxAround, type Box, legBoxes, pointBox } from "./roomGroups";
+import { withPoints } from "./stripPath";
 
 const mm = (v: number) => Math.round(v * 1000) / 1000;
 const mean = (points: readonly RoomCorner[]): RoomCorner => ({
@@ -28,13 +28,6 @@ const mean = (points: readonly RoomCorner[]): RoomCorner => ({
 });
 const middleOf = (piece: { x: number; y: number; width: number; height: number }): RoomCorner => ({ x: piece.x + piece.width / 2, y: piece.y + piece.height / 2 });
 const middleOfBox = ({ x0, x1, y0, y1 }: Box): RoomCorner => ({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 });
-
-/** The strip with every point of its run put where `to` says. */
-function withPoints<T extends UsbStripPlacement>(strip: T, to: (p: RoomCorner) => RoomCorner): T {
-  const [start, end] = [to({ x: strip.startX, y: strip.startY }), to({ x: strip.endX, y: strip.endY })];
-  const corners = resolveStripCorners(strip);
-  return { ...strip, startX: start.x, startY: start.y, endX: end.x, endY: end.y, ...(corners.length > 0 ? { corners: corners.map(to) } : {}) };
-}
 
 /**
  * `members` turned `degrees` about the middle of `picked`, as they are to each other: what rides along is no part of

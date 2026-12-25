@@ -12,7 +12,7 @@ import { useHeldTurn } from "./useHeldTurn";
 import type { RoomMapDocument } from "./useRoomMapDocument";
 import { TURN_DEG } from "./useRoomMapObjects";
 
-/** Whether a copy of it can be made: the one screen, a Hue light, a house lamp, a window and a floor plan have none. */
+/** Whether a copy of it can be made: the one screen, a Hue light, a house lamp and a floor plan have none. */
 export function canCopy(objectId: string): boolean {
   const ref = parseObjectId(objectId);
   return ref !== null && roomObjectAdapter(ref).duplicate !== null;

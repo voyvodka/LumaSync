@@ -18,7 +18,7 @@ function renderPalette(overrides: Partial<DockPaletteProps> = {}) {
   const props: DockPaletteProps = {
     config: DEFAULT_ROOM_MAP,
     screen: null,
-    onAddPicture: vi.fn<DockPaletteProps["onAddPicture"]>(),
+    onAddWallItem: vi.fn<DockPaletteProps["onAddWallItem"]>(),
     onAddPieces: vi.fn<DockPaletteProps["onAddPieces"]>(),
     onAddFurniture: vi.fn<(type: FurnitureType) => void>(),
     onAddTv: vi.fn<() => void>(),
@@ -136,7 +136,7 @@ describe("DockPalette", () => {
     const props = renderPalette();
     await shelf("furniture");
     fireEvent.click(tile("palette-picture"));
-    expect(vi.mocked(props.onAddPicture).mock.calls[0]![0]).toMatchObject({ kind: "picture", width: 0.8, heightMeters: 0.6 });
+    expect(vi.mocked(props.onAddWallItem).mock.calls[0]![0]).toMatchObject({ kind: "picture", width: 0.8, heightMeters: 0.6 });
   });
 
   it("adds a piece of the pressed type and closes the library", async () => {
