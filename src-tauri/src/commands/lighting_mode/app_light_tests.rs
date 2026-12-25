@@ -873,7 +873,7 @@ fn every_choice_of_a_light_is_told_and_nothing_else_is() {
     );
     assert_eq!(choices(&rig), 1);
     // A scene of the kind that runs is.
-    retune(&rig, solid(9, 0.6), Some(ScenePlay { level: None }));
+    retune(&rig, solid(9, 0.6), Some(ScenePlay::at(None)));
     assert_eq!(choices(&rig), 2);
     send(
         &rig,

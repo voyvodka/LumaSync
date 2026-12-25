@@ -7,7 +7,7 @@ vi.mock("@/features/app-light/appLightApi", () => ({ holdAppLights }));
 import { __resetScenesForTests, setSceneEdit } from "../scenesStore";
 import { useHoldAppLights } from "../useHoldAppLights";
 
-const edit = { sceneId: null, name: "", before: { mode: { kind: "off" as const }, smoothing: "moderate" as const } };
+const edit = { sceneId: null, name: "", before: { mode: { kind: "off" as const }, smoothing: "moderate" as const, forApp: false } };
 const told = () => holdAppLights.mock.calls.map(([held]) => held);
 
 afterEach(() => {

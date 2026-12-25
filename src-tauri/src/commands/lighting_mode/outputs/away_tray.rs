@@ -326,7 +326,7 @@ pub(crate) async fn play_from_tray<R: Runtime>(
         }
     }
     let mut mode = play.mode;
-    let scene = Some(ScenePlay { level: play.level });
+    let scene = Some(ScenePlay::at(play.level));
     if goes_on_in(app, mode.kind).await? {
         if let (Some(ambilight), Some(smoothing)) = (mode.ambilight.as_mut(), play.smoothing) {
             ambilight.lighting_smoothing_preset = Some(smoothing);
@@ -426,7 +426,8 @@ pub(crate) fn tray_looks<R: Runtime>(app: &AppHandle<R>) -> TrayLooks {
 
 /// The slider's own way: what runs, or is coming up, at `brightness`. A scene that plays at a level of
 /// its own is dimmed for this run, and the user's brightness stays. Nothing takes a retune while a
-/// picture has the lights, so there it is a choice, as the slider's is, and the mode comes back dimmed.
+/// picture has the lights, so there it is a request that ends the picture, as the slider's is, and the
+/// mode comes back dimmed.
 pub(crate) async fn dim_from_tray<R: Runtime>(
     app: &AppHandle<R>,
     brightness: f32,
@@ -453,9 +454,10 @@ pub(crate) async fn dim_from_tray<R: Runtime>(
             origin: LightingOrigin::Tray,
             scene: stored.level.map(|_| ScenePlay {
                 level: Some(brightness),
+                adjusts: true,
             }),
         };
-        let applied = apply_outputs_with(app, request).await?;
+        let applied = adjust_outputs_with(app, request).await?;
         return Ok(Some(applied.status));
     }
     let tuning = LightingTuning {

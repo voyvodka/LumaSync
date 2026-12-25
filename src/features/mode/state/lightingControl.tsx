@@ -91,6 +91,7 @@ export function useLightingControlState<S>(
 
 const NO_STORE: Store<LightingControlState | null> = { get: () => null, set: () => {}, subscribe: () => () => {} };
 const litForApp = (state: LightingControlState | null) => state !== null && state.forApp && state.lightingMode.kind !== "off";
+const heldForApp = (state: LightingControlState | null) => state?.forApp ?? false;
 const runningMode = (state: LightingControlState | null) => state?.lightingMode ?? null;
 
 /** For a leaf that also renders outside the provider, where the other hooks throw: the state is `null` there. */
@@ -111,6 +112,11 @@ export function useEndedTestRun(): number {
 /** Whether what is lit is the light of an app. */
 export function useRunsForApp(): boolean {
   return useOptionalLightingState(litForApp);
+}
+
+/** The same with the lights an app holds off among them. */
+export function useAppHasLights(): boolean {
+  return useOptionalLightingState(heldForApp);
 }
 
 export function useRunningLightingMode(): LightingModeConfig | null {

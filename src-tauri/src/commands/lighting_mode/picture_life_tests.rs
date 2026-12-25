@@ -132,7 +132,7 @@ fn set_up(over: Over) -> Rig {
         }
         Over::Mode(kind, targets) => apply(&rig, kind, Some(targets), None),
         Over::Level => {
-            let level = Some(ScenePlay { level: Some(0.35) });
+            let level = Some(ScenePlay::at(Some(0.35)));
             apply(&rig, LightingModeKind::Solid, Some(STRIP), level);
         }
         Over::Test | Over::Picture => apply(&rig, LightingModeKind::Off, Some(BOTH), None),

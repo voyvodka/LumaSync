@@ -1699,7 +1699,16 @@ pub(crate) async fn apply_outputs_with<R: Runtime>(
     app: &AppHandle<R>,
     request: ApplyOutputsRequest,
 ) -> Result<ApplyOutputsResult, String> {
-    apply_outputs_saving(app, request, SaveTargets::Changes).await
+    let adjusts = adjusts_what_runs(app, &request);
+    apply_outputs_saving(app, request, SaveTargets::Changes, adjusts).await
+}
+
+/// `apply_outputs_with` for a request that is known to change the look that runs and to pick no light.
+pub(super) async fn adjust_outputs_with<R: Runtime>(
+    app: &AppHandle<R>,
+    request: ApplyOutputsRequest,
+) -> Result<ApplyOutputsResult, String> {
+    apply_outputs_saving(app, request, SaveTargets::Changes, true).await
 }
 
 /// The user's outputs are `targets` from here on, whatever this session made of them: forgetting a
@@ -1714,14 +1723,24 @@ pub(crate) async fn choose_targets_outright<R: Runtime>(
         origin: LightingOrigin::User,
         scene: None,
     };
-    apply_outputs_saving(app, request, SaveTargets::Outright).await
+    apply_outputs_saving(app, request, SaveTargets::Outright, false).await
 }
 
 async fn apply_outputs_saving<R: Runtime>(
     app: &AppHandle<R>,
     request: ApplyOutputsRequest,
     save: SaveTargets,
+    adjusts: bool,
 ) -> Result<ApplyOutputsResult, String> {
+    let changes = request
+        .mode
+        .as_ref()
+        .filter(|_| adjusts && request.targets.is_none());
+    if let Some(mode) = changes {
+        if let Some(changed) = change_the_run(app, mode, request.scene).await? {
+            return Ok(changed);
+        }
+    }
     let targets = match request.targets.as_ref().map(parse_targets).transpose() {
         Ok(targets) => targets,
         Err(reason) => return Ok(invalid_request(app, reason)),
@@ -1743,8 +1762,10 @@ async fn apply_outputs_saving<R: Runtime>(
 
     // A mode chosen while away is what runs on return.
     let put_out = if request.mode.is_some() && request.origin.is_choice() {
-        // Before the ticket: an answer of the rule for apps made until now is late from here on.
-        crate::app_light::hand_choice(app);
+        if !adjusts {
+            // Before the ticket: an answer of the rule for apps made until now is late from here on.
+            crate::app_light::hand_choice(app);
+        }
         locked(&state.outputs.away).take()
     } else {
         None
@@ -1765,6 +1786,10 @@ async fn apply_outputs_saving<R: Runtime>(
     } = state
         .outputs
         .record_arrival(&request, running_kind, persisted.as_ref(), save);
+    if adjusts && taken.is_some() {
+        // An app's light started just now, and is over all the same.
+        crate::app_light::hand_choice(app);
+    }
     let app_response = taken.as_ref().map(|taken| taken.response_shown);
     let running = match taken {
         Some(taken) => {
@@ -1813,9 +1838,9 @@ async fn apply_outputs_saving<R: Runtime>(
                 rest_the_scene(&state.tuning, lit, &running);
             }
             let level = match request.scene {
-                Some(scene) => Some(scene.level()),
                 // The running mode asked for once more, after its capture or worker died.
-                None if started_again => None,
+                _ if started_again => None,
+                Some(scene) => Some(scene.level()),
                 // The lights turned on again.
                 None if brightness.is_none() && before == LightingModeKind::Off => {
                     Some(state.tuning.level_at_rest(mode.kind))

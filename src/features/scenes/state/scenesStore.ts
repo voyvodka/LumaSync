@@ -18,13 +18,14 @@ const SCENES_UNREADABLE = "SCENES_UNREADABLE";
 const store = createStore<StoredScene[]>(readStoredScenes(undefined));
 /**
  * A scene being made or edited with the page's own controls: `sceneId` is `null` for a new one.
- * `before` is the light as it was when the edit began, which cancelling puts back. Kept here rather
- * than in the row so leaving the page and coming back finds the edit still open. Not stored.
+ * `before` is the light as it was when the edit began, which cancelling puts back, and whether it was an
+ * app's. Kept here rather than in the row so leaving the page and coming back finds the edit still open. Not
+ * stored.
  */
 export interface SceneEdit {
   sceneId: string | null;
   name: string;
-  before: { mode: LightingModeConfig; smoothing: LightingSmoothingPreset };
+  before: { mode: LightingModeConfig; smoothing: LightingSmoothingPreset; forApp: boolean };
 }
 
 const editing = createStore<SceneEdit | null>(null);

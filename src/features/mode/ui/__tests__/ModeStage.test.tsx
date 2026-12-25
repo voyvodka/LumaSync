@@ -37,14 +37,14 @@ describe("ModeStage while a scene is edited", () => {
   it("folds the effect gallery to one row, so the settings being shaped sit near the top", () => {
     renderStage();
     expect(galleryBox()).not.toHaveAttribute("data-row");
-    act(() => setSceneEdit({ sceneId: null, name: "", before: { mode: WAVE, smoothing: "moderate" } }));
+    act(() => setSceneEdit({ sceneId: null, name: "", before: { mode: WAVE, smoothing: "moderate", forApp: false } }));
     expect(galleryBox()).toHaveAttribute("data-row");
     act(() => setSceneEdit(null));
     expect(galleryBox()).not.toHaveAttribute("data-row");
   });
 
   it("leaves the compact window's picker as it is", () => {
-    setSceneEdit({ sceneId: null, name: "", before: { mode: WAVE, smoothing: "moderate" } });
+    setSceneEdit({ sceneId: null, name: "", before: { mode: WAVE, smoothing: "moderate", forApp: false } });
     renderStage(true);
     expect(screen.getByTestId("effect-picker")).toBeInTheDocument();
     expect(screen.queryByTestId("effect-wave")).toBeNull();

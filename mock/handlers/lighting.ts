@@ -286,6 +286,16 @@ function takeBeforeApp(): LightingModeConfig | null {
   return before.mode;
 }
 
+/** A light chosen by hand ends the app's, and is chosen over the user's own look. */
+function chooseOverApp(): void {
+  const users = takeBeforeApp();
+  if (users === null) return;
+  mutate((w) => {
+    const { solid, ambilight, effect } = users;
+    w.lighting.mode = { ...w.lighting.mode, solid, ambilight, effect };
+  });
+}
+
 /** Its last window is gone, and what was there before comes back. */
 export function appCloses(): void {
   const before = takeBeforeApp();
@@ -425,15 +435,10 @@ export const lightingRuntimeHandlers = {
     }
 
     if (request.mode || request.targets) endScene();
-    const choice = CHOICES.includes(request.origin);
-    // A light chosen by hand ends the app's, and is chosen over the user's own look.
-    const users = choice && request.mode ? takeBeforeApp() : null;
-    if (users) {
-      mutate((w) => {
-        const { solid, ambilight, effect } = users;
-        w.lighting.mode = { ...w.lighting.mode, solid, ambilight, effect };
-      });
-    }
+    // A step of an edit under an app's light is that run's: `change_the_run` in `outputs/app_light.rs`.
+    const adjustsApp = request.scene?.adjusts === true && appsWorld().before !== null;
+    const choice = CHOICES.includes(request.origin) && !adjustsApp;
+    if (choice && request.mode) chooseOverApp();
     if (request.targets) {
       const before = selection ?? savedTargets();
       const next = [...request.targets];
@@ -575,6 +580,13 @@ export const lightingRuntimeHandlers = {
     const correction = args.tuning.colorCorrection ?? null;
     if (kind === null ? correction === null || mode.kind === "off" : mode.kind !== kind) {
       return { status: status("RETUNE_NOT_RUNNING", "Nothing of that kind is running") };
+    }
+    // A scene that is picked, not a step of an edit: `choose_scene_over_app`. Its response is the user's then.
+    const picks = args.tuning.scene && !args.tuning.scene.adjusts;
+    if (picks && appsWorld().before !== null) {
+      chooseOverApp();
+      const response = args.tuning.ambilight?.lightingSmoothingPreset;
+      if (response) patchShellStateAsRust({ lightingIntensityPreset: response });
     }
     const nudged = (args.tuning.solid ?? args.tuning.ambilight ?? args.tuning.effect)?.brightness;
     if (args.tuning.scene) {

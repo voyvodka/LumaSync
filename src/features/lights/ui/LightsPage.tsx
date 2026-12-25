@@ -82,7 +82,7 @@ export function LightsPage({
 }: LightsPageProps) {
   const { t, i18n } = useTranslation();
   const tvAnchor = useTvAnchor();
-  const changeStage = useStageChange(onModeChange);
+  const changeStage = useStageChange(onModeChange, mode.kind !== LIGHTING_MODE_KIND.OFF);
   const lastLit = usePreference("lastLitKind");
   const picture = usePlayingPicture();
   // Why the mode buttons are dim — calibration, no output, still checking — is said by the shell
@@ -151,7 +151,7 @@ export function LightsPage({
               [LIGHTING_MODE_KIND.EFFECT]: { key: effect.id, text: t(`lights:effect.names.${effect.id}`) },
             }}
             // The kind alone: Rust keeps each mode's last settings.
-            onSelect={(next) => onModeChange(MODE_KINDS[next].config({}))}
+            onSelect={(next) => changeStage(MODE_KINDS[next].config({}))}
           />
           <Scenes mode={normalized} showsMode={picture === null} disabled={nonOffLocked} busy={isModeTransitioning} onApply={onModeChange} />
           {picture !== null ? (

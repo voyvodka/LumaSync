@@ -174,7 +174,7 @@ describe("CompactScenes", () => {
 
   it("leads back to an edit left open, without touching it", async () => {
     const { navigationActions } = show([scene("1")]);
-    const edit = { sceneId: "1", name: "Half typed", before: { mode: RED, smoothing: "moderate" as const } };
+    const edit = { sceneId: "1", name: "Half typed", before: { mode: RED, smoothing: "moderate" as const, forApp: false } };
     act(() => setSceneEdit(edit));
     expect(screen.getByText("lights:scenes.editingQuoted(Scene 1)")).toBeInTheDocument();
     expect(screen.queryByRole("radio")).toBeNull();

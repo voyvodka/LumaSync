@@ -1415,7 +1415,7 @@ fn choosing_the_running_mode_again_restarts_a_worker_that_panicked() {
 #[test]
 fn a_light_whose_worker_panicked_says_so_and_a_try_brings_it_back() {
     for (targets, id) in [(["usb"], "strip-1"), (["hue"], "hue")] {
-        let scene = ScenePlay { level: Some(0.25) };
+        let scene = ScenePlay::at(Some(0.25));
         let rig = running_a_worker_that_panicked(&targets, Some(scene));
         let levels = || {
             let snapshot = rig.state().snapshot.read();

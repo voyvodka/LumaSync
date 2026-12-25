@@ -45,6 +45,27 @@ describe("an app's light in the mock", () => {
     expect(await runs()).toMatchObject({ forApp: false, mode: { kind: "off" } });
   });
 
+  it("goes on through an edit, which is that run's, and ends with a scene that is picked", async () => {
+    opens("game");
+    const before = await runs();
+    const saved = structuredClone(getWorld().shellState);
+    const ambilight = { ...before.mode.ambilight!, saturation: 1.8 };
+    await dispatch(LIGHTING_RUNTIME_COMMANDS.RETUNE_LIGHTING, { tuning: { ambilight, scene: { level: 0.4, adjusts: true } } });
+    expect(await runs()).toMatchObject({ forApp: true, mode: { level: 0.4, ambilight: { saturation: 1.8 } } });
+    const solid = { r: 1, g: 2, b: 3, brightness: 0.5 };
+    const step = { mode: { kind: "solid" as const, solid }, origin: "user" as const, scene: { level: 0.5, adjusts: true } };
+    await dispatch(LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS, { request: step });
+    expect(await runs()).toMatchObject({ forApp: true, mode: { kind: "solid", solid } });
+    expect(getWorld().shellState).toEqual(saved);
+    appCloses();
+    expect((await runs()).mode.ambilight?.saturation).not.toBe(1.8);
+
+    opens("game");
+    await dispatch(LIGHTING_RUNTIME_COMMANDS.RETUNE_LIGHTING, { tuning: { ambilight, scene: { level: null } } });
+    expect(appLightsSnapshot().on).toBeNull();
+    expect(await runs()).toMatchObject({ forApp: false, mode: { ambilight: { saturation: 1.8 } } });
+  });
+
   it("offers nothing where the desktop does not say which app is in front", async () => {
     expect(((await dispatch(APP_LIGHT_COMMANDS.LIST_OPEN_APPS)) as OpenAppList).apps.length).toBeGreaterThan(0);
     setWorld(SCENARIOS["apps-unsupported"].build());

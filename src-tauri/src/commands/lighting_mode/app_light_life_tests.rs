@@ -9,8 +9,8 @@ use tauri::Manager;
 use super::gone_output_tests::{away_changes, light_a_test};
 use super::led_test_pattern::stop_led_test_pattern;
 use super::outputs::{
-    apply_outputs_with, note_hue_reachable, output_connected, release_hue_with, run_tray_lighting,
-    AppLighting, ApplyOutputsRequest, ConnectedBy, LightingOrigin,
+    apply_outputs_with, dim_from_tray, note_hue_reachable, output_connected, release_hue_with,
+    run_tray_lighting, AppLighting, ApplyOutputsRequest, ConnectedBy, LightingOrigin,
 };
 use super::picture_life_tests::{last_packet, settled, starts_to_reconnect};
 use super::picture_press_tests::{in_the_queue, previewing, start, strip_is_dark};
@@ -70,6 +70,10 @@ enum Meanwhile {
     Nothing,
     /// Brightness, look and response are changed. For that run alone.
     Dimmed,
+    /// The same while a picture has the lights, which ends it.
+    DimmedOverPicture,
+    /// A scene is opened to be edited, set to another look and taken back or left.
+    Edited,
     Test,
     Picture,
     /// The app is given another light in the list.
@@ -128,6 +132,8 @@ const PLAYS: &[Plays] = &[
 
 const MEANWHILE: &[Meanwhile] = &[
     Meanwhile::Dimmed,
+    Meanwhile::DimmedOverPicture,
+    Meanwhile::Edited,
     Meanwhile::Test,
     Meanwhile::Picture,
     Meanwhile::AnotherLight,
@@ -273,7 +279,7 @@ pub(super) fn boot(rig: &Rig) {
 fn set_up(over: Over) -> Rig {
     let rig = previewing();
     with_the_rule(&rig);
-    let night = Some(ScenePlay { level: Some(0.12) });
+    let night = Some(ScenePlay::at(Some(0.12)));
     let lit_before = |kind, targets| {
         choose(&rig, solid(40, YOURS), Some(targets));
         choose(&rig, kind_only(kind), None);
@@ -379,10 +385,29 @@ fn meanwhile(rig: &Rig, event: Meanwhile, with: bool) {
     match event {
         Meanwhile::Nothing => {}
         Meanwhile::Dimmed if with => dim(rig),
+        Meanwhile::DimmedOverPicture if with && rig.state().outputs.holds_app_light() => {
+            block_on(start(rig, SceneKind::Spiral)).unwrap();
+            block_on(dim_from_tray(&app, 0.9)).unwrap();
+            assert!(!rig.state().scene_active());
+        }
+        Meanwhile::Edited if with && rig.state().outputs.holds_app_light() => {
+            let step = |level| ScenePlay {
+                level: Some(level),
+                adjusts: true,
+            };
+            retune(rig, ambilight(1.8), Some(step(0.4)));
+            let (another, origin) = (solid(9, 0.5), LightingOrigin::User);
+            send(rig, request(Some(another), None, origin, Some(step(0.5))));
+            retune(rig, solid(12, 0.7), Some(step(0.7)));
+        }
         Meanwhile::AnotherLight | Meanwhile::AnotherApp if with => {
             starts(rig, &light_of(Plays::Party)).unwrap();
         }
-        Meanwhile::Dimmed | Meanwhile::AnotherLight | Meanwhile::AnotherApp => {}
+        Meanwhile::Dimmed
+        | Meanwhile::DimmedOverPicture
+        | Meanwhile::Edited
+        | Meanwhile::AnotherLight
+        | Meanwhile::AnotherApp => {}
         Meanwhile::SceneEdited => {
             save(rig, json!({ "trayMenu": scenes(1.1) }));
             in_the_queue();
@@ -462,8 +487,8 @@ fn end(rig: &Rig, last: End, with: bool) {
         End::HandMode(kind) => choose(rig, kind_only(kind), None),
         End::HandScene(kind) => {
             let (mode, scene) = match kind {
-                LightingModeKind::Solid => (solid(9, 0.5), ScenePlay { level: Some(0.5) }),
-                _ => (ambilight(0.7), ScenePlay { level: None }),
+                LightingModeKind::Solid => (solid(9, 0.5), ScenePlay::at(Some(0.5))),
+                _ => (ambilight(0.7), ScenePlay::at(None)),
             };
             // A window plays a scene of the kind that runs as a retune.
             if rig.state().snapshot.read().mode.kind == kind {

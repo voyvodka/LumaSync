@@ -43,9 +43,21 @@ pub struct ScenePlay {
     /// What this run plays at. `None` plays at the user's brightness.
     #[serde(default)]
     pub level: Option<f32>,
+    /// It changes the look that runs and picks no light: a step of an edit, or a dim. What an app's light
+    /// is changed to so is that run's.
+    #[serde(default)]
+    pub adjusts: bool,
 }
 
 impl ScenePlay {
+    /// A scene that was picked.
+    pub(crate) fn at(level: Option<f32>) -> Self {
+        Self {
+            level,
+            adjusts: false,
+        }
+    }
+
     pub(crate) fn level(self) -> Option<f32> {
         self.level
             .filter(|level| level.is_finite())
@@ -868,7 +880,7 @@ pub async fn retune_lighting<R: Runtime>(
 ) -> Result<RetuneLightingResult, String> {
     let state = app.state::<LightingRuntimeState>();
     let mut tuning = tuning;
-    if tuning.scene.is_some() {
+    if tuning.scene.is_some_and(|scene| !scene.adjusts) {
         if state.outputs.holds_app_light() {
             return Ok(RetuneLightingResult {
                 status: if super::outputs::choose_scene_over_app(&app, tuning).await? {

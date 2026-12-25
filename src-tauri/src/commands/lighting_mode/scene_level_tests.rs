@@ -90,10 +90,13 @@ fn choose_outputs(rig: &Rig, targets: &[&str]) {
 }
 
 fn at(level: f32) -> Option<ScenePlay> {
-    Some(ScenePlay { level: Some(level) })
+    Some(ScenePlay::at(Some(level)))
 }
 
-const AT_YOURS: Option<ScenePlay> = Some(ScenePlay { level: None });
+const AT_YOURS: Option<ScenePlay> = Some(ScenePlay {
+    level: None,
+    adjusts: false,
+});
 
 fn retune(rig: &Rig, brightness: f32, scene: Option<ScenePlay>) -> String {
     let tuning = LightingTuning {
