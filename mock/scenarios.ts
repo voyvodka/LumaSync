@@ -18,6 +18,7 @@ import type { OpenApp, StoredAppRule } from "../src/shared/contracts/appLight";
 import type { StoredScene } from "../src/shared/contracts/scenes";
 import { NO_APPS } from "./apps";
 import { areaOf, HOUSEHOLD } from "./hueAreas";
+import { ROOM_MAP_PRESETS } from "./roomMaps";
 import type { MockDisplay, MockHueArea, MockLightStanding, MockWorld } from "./state";
 
 export const SCENARIO_IDS = [
@@ -43,6 +44,7 @@ export const SCENARIO_IDS = [
   "two-strips",
   "strip-did-not-start",
   "three-lights",
+  "room-strips",
   "twelve-lights",
   "apps",
   "apps-in-trouble",
@@ -497,6 +499,15 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       const w = withHue(strips([usbStrip("desk", "COM10", "Desk"), wledStrip("panel", "192.168.1.42")], { panel: LIT }));
       w.wled = { ...furnished().wled, connectedHost: "192.168.1.42" };
       return { ...w, scenario: "three-lights" };
+    },
+  },
+  "room-strips": {
+    id: "room-strips",
+    label: "Room: strips in their own colours",
+    summary: "Three strips in the room, two of them lit by a film and one switched off.",
+    build: () => {
+      const w = strips([usbStrip("tv", "COM10", "TV"), usbStrip("desk", "COM11", "Desk"), { ...usbStrip("shelf", "COM12", "Shelf"), enabled: false }], { desk: LIT });
+      return { ...w, shellState: { ...w.shellState, roomMap: ROOM_MAP_PRESETS.strips.build() }, scenario: "room-strips" };
     },
   },
   "twelve-lights": {

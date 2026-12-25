@@ -42,6 +42,7 @@ import {
 import { dispatch } from "../dispatch";
 import { announceDisplays } from "../displayEvents";
 import { plugDisplay, plugPort, rejectSerialPort, setSerialConnected, setWledBound, unplugDisplay } from "../hotplug";
+import { holdRoomPicture, isRoomPictureHeld } from "../roomLights";
 import { ROOM_MAP_PRESETS, ROOM_MAP_PRESET_IDS, type RoomMapPresetId } from "../roomMaps";
 import { CAPTURE_DISPLAY_STATE } from "../../src/shared/contracts/display";
 import { LIGHTING_ORIGIN, LIGHTING_RUNTIME_COMMANDS } from "../../src/shared/contracts/lightingRuntime";
@@ -1377,6 +1378,17 @@ export function DevPanel({ onReloadApp }: PanelProps) {
                 SETUP holds. `drop` skips every Nth emission while still advancing `seq` — the
                 twin should report gaps, not renumber around them.
               </div>
+            </Ctl>
+
+            <Ctl label="Room colours" keywords="live room strips film still picture feed" reach="live" query={q}>
+              <Pick
+                value={isRoomPictureHeld() ? "still" : "moves"}
+                options={["moves", "still"] as const}
+                onChange={(v) => {
+                  holdRoomPicture(v === "still");
+                  mutate(() => {});
+                }}
+              />
             </Ctl>
 
             <Ctl
