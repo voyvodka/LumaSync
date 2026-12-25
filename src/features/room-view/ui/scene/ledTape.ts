@@ -10,16 +10,16 @@ import { BLOOM_LAYER, glowPass } from "./bloom";
 export const TAPE_WIDTH = TAPE_WIDTH_M;
 export const TAPE_DEPTH = 0.004;
 /** An LED chip is a 5050 package: 5 mm square. */
-const CHIP = 0.005;
+export const CHIP = 0.005;
 /** Pitch on screen past which LEDs are drawn one by one; at 6 the overview broke a strip into dashes. */
 export const CHIP_DETAIL_PX = 12;
-const TAPE_COLOUR = 0x1c1c20;
+export const TAPE_COLOUR = 0x1c1c20;
 /** From afar the line keeps this width on screen: at its true centimetre it fell under a pixel and
  *  broke into dashes. */
-const LINE_MIN_PX = 2;
+export const LINE_MIN_PX = 2;
 /** How much wider the glow pass draws the line: at half size its two pixels were one, and its halo came
  *  out thin and beaded. */
-const GLOW_WIDTH = 2.4;
+export const GLOW_WIDTH = 2.4;
 
 export interface LedTape {
   group: Group;

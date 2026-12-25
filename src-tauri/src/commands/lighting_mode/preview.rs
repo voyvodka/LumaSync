@@ -214,6 +214,12 @@ impl LightingRuntimeState {
         owner.preview.scene.is_some()
     }
 
+    /// A scene's marker without its lights, for a test of what it refuses.
+    #[cfg(test)]
+    pub(crate) fn mark_scene_for_tests(&self, kind: SceneKind) {
+        self.lock_owner_recovered().preview.scene = Some(kind);
+    }
+
     /// The press of the scene that owns the lights.
     pub(super) fn lit_scene(&self) -> Option<u64> {
         self.lock_owner_recovered().preview.lit_scene()

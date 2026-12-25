@@ -7,8 +7,20 @@ import {
   FURNITURE_VARIANTS,
   type FurnitureVariant,
   resolveDeskStyle,
+  resolveFurnitureType,
   resolveFurnitureVariant,
+  resolveRoomFootprint,
+  type RoomMapConfig,
 } from "@/shared/contracts/roomMap";
+
+import { boxInside } from "./insideWalls";
+import { coveredHalf } from "./pieceGeometry";
+import { boxAround, TOUCH_M, wallBeside } from "./roomGroups";
+
+interface FootprintSize {
+  width: number;
+  depth: number;
+}
 
 /** What a new piece of each kind starts as, in metres: a real one's footprint, so a sofa added from
  *  the toolbar is a sofa and not a 0.6 m square. */
@@ -22,7 +34,32 @@ export const FURNITURE_DEFAULT_SIZE = {
   rug: { width: 2.0, depth: 1.4 },
   kitchen: { width: 2.4, depth: 0.62 },
   other: { width: 0.6, depth: 0.6 },
-} satisfies Record<FurnitureType, { width: number; depth: number }>;
+} satisfies Record<FurnitureType, FootprintSize>;
+
+/** A model's own size where it is not its type's: a fridge picked from a counter was 2.4 m wide. */
+const MODEL_SIZE: { readonly [T in FurnitureType]?: Partial<Record<FurnitureVariant, FootprintSize>> } = {
+  sofa: { cornerLeft: { width: 2.6, depth: 1.6 }, cornerRight: { width: 2.6, depth: 1.6 } },
+  table: { desk: { width: 1.4, depth: 0.7 }, dining: { width: 1.6, depth: 0.9 }, coffee: { width: 1.1, depth: 0.6 }, side: { width: 0.5, depth: 0.5 } },
+  chair: {
+    dining: { width: 0.5, depth: 0.5 },
+    office: { width: 0.6, depth: 0.6 },
+    armchair: { width: 0.85, depth: 0.85 },
+    bench: { width: 1.2, depth: 0.4 },
+    stool: { width: 0.4, depth: 0.4 },
+    beanbag: { width: 0.9, depth: 0.9 },
+  },
+  storage: {
+    sideboard: { width: 1.6, depth: 0.45 },
+    bookshelf: { width: 0.9, depth: 0.32 },
+    wardrobe: { width: 1.5, depth: 0.6 },
+    nightstand: { width: 0.45, depth: 0.4 },
+    tvUnit: { width: 1.8, depth: 0.42 },
+    dresser: { width: 1.1, depth: 0.5 },
+  },
+  plant: { leafy: { width: 0.6, depth: 0.6 }, palm: { width: 0.7, depth: 0.7 } },
+  rug: { round: { width: 1.6, depth: 1.6 } },
+  kitchen: { island: { width: 1.8, depth: 0.9 }, fridge: { width: 0.7, depth: 0.68 } },
+};
 
 /** The two of `other` that are something: each a card of its own in the library. */
 export const EXTRAS = [FURNITURE_VARIANTS.COMPUTER, FURNITURE_VARIANTS.SPEAKER] as const;
@@ -31,7 +68,11 @@ export type Extra = (typeof EXTRAS)[number];
 export const EXTRA_SIZE = {
   computer: { width: 0.22, depth: 0.45 },
   speaker: { width: 0.17, depth: 0.2 },
-} satisfies Record<Extra, { width: number; depth: number }>;
+} satisfies Record<Extra, FootprintSize>;
+
+/** The size a model comes in; with none named, or one with no size of its own, its type's. */
+export const modelSize = (type: FurnitureType, variant?: FurnitureVariant): FootprintSize =>
+  (type === FURNITURE_TYPES.OTHER ? isExtra(variant) && EXTRA_SIZE[variant] : variant && MODEL_SIZE[type]?.[variant]) || FURNITURE_DEFAULT_SIZE[type];
 
 export type NewPiece = Omit<FurniturePlacement, "id">;
 
@@ -48,12 +89,26 @@ export const extraAt = (variant: Extra, at: { x: number; y: number }): NewPiece 
 
 export const isExtra = (variant: FurnitureVariant | undefined): variant is Extra => (EXTRAS as readonly (string | undefined)[]).includes(variant);
 
-/** The patch that gives a piece another model. A box and a speaker share a type and nothing of a size, so
- *  between those the piece takes the new one's footprint about the same middle, and its own height. */
-export function remodelFurniture(item: FurniturePlacement, variant: FurnitureVariant | undefined): Partial<FurniturePlacement> {
-  if (item.type === "table" && (variant ?? FURNITURE_VARIANTS.DESK) !== FURNITURE_VARIANTS.DESK) return { variant, ...notDesk(item) };
-  if (item.type !== "other" || variant === resolveFurnitureVariant(item)) return { variant };
-  const { width, depth } = isExtra(variant) ? EXTRA_SIZE[variant] : FURNITURE_DEFAULT_SIZE.other;
+/** A size within this of its model's own is one nobody has set. */
+const OWN_SIZE_M = 0.01;
+
+/**
+ * The patch that gives a piece another model. It takes the new model's size while it still has the old one's own;
+ * a size the user set stays. A box and a speaker share a type and nothing of a size, so between those the piece
+ * takes the new one's footprint whatever it had, and its own height.
+ */
+export function remodelFurniture(item: FurniturePlacement, variant: FurnitureVariant | undefined, room: Walls): Partial<FurniturePlacement> {
+  const type = resolveFurnitureType(item.type);
+  const was = resolveFurnitureVariant(item);
+  const { width, depth } = modelSize(type, variant);
+  if (type !== FURNITURE_TYPES.OTHER) {
+    const stopsBeingDesk = type === FURNITURE_TYPES.TABLE && (variant ?? FURNITURE_VARIANTS.DESK) !== FURNITURE_VARIANTS.DESK;
+    const patch = { variant, ...(stopsBeingDesk ? notDesk(item) : {}) };
+    const own = modelSize(type, was);
+    const untouched = Math.abs(item.width - own.width) <= OWN_SIZE_M + 1e-9 && Math.abs(item.height - own.depth) <= OWN_SIZE_M + 1e-9;
+    return untouched && (own.width !== width || own.depth !== depth) ? { ...patch, ...sizedInPlace(item, width, depth, room) } : patch;
+  }
+  if (variant === was) return { variant };
   return {
     variant,
     width,
@@ -64,6 +119,30 @@ export function remodelFurniture(item: FurniturePlacement, variant: FurnitureVar
     // A plain box has no front; these do, and unturned it faces the TV wall.
     ...(isExtra(variant) && !isExtra(item.variant) && !item.rotation ? { rotation: 180 } : {}),
   };
+}
+
+type Walls = Pick<RoomMapConfig, "dimensions" | "footprint">;
+
+/**
+ * The piece at another size, where it stands: a side against a wall stays on it, and with none its middle stays.
+ * One that would go through a wall that way keeps the side toward it instead.
+ */
+function sizedInPlace(item: FurniturePlacement, width: number, depth: number, room: Walls): Pick<FurniturePlacement, "x" | "y" | "width" | "height"> {
+  const corners = resolveRoomFootprint(room);
+  const before = boxAround(item);
+  const square = (item.rotation ?? 0) % 90 === 0;
+  const { hx, hy } = coveredHalf({ w: width, h: depth, r: item.rotation ?? 0 });
+  const against = (side: "x0" | "x1" | "y0" | "y1") => {
+    const wall = square ? wallBeside(before, side, corners) : -1;
+    return wall >= 0 && Math.abs(before[side] - corners[wall]![side[0] as "x" | "y"]) < TOUCH_M;
+  };
+  const middles = (near: "x0" | "y0", far: "x1" | "y1", half: number) => {
+    const [toNear, middle, toFar] = [before[near] + half, (before[near] + before[far]) / 2, before[far] - half];
+    return against(near) ? [toNear, middle, toFar] : against(far) ? [toFar, middle, toNear] : [middle, toNear, toFar];
+  };
+  const places = middles("x0", "x1", hx).flatMap((x) => middles("y0", "y1", hy).map((y) => ({ x, y })));
+  const { x, y } = places.find((at) => boxInside({ x0: at.x - hx, x1: at.x + hx, y0: at.y - hy, y1: at.y + hy }, corners)) ?? places[0]!;
+  return { x: mm(x - width / 2), y: mm(y - depth / 2), width, height: depth };
 }
 
 /** A piece's box at another size, its back edge where it was and its middle moved `along` that edge. */

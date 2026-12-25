@@ -143,6 +143,36 @@ describe("buildRoomScene — structures", () => {
     disposeScene(room.scene);
   });
 
+  it("keeps a column with a strip round it, and stands it as high as the tape goes", () => {
+    const strip: UsbStripPlacement = { stripId: "s", startX: 4, startY: 3, endX: 4, endY: 3, ledCount: 180, ledsPerMeter: 60, wrap: { diameterMeters: 0.1, turns: 1.2 } };
+    const room = buildRoomScene({ ...built, tvAnchor: undefined, usbStrips: [strip] }, OPTIONS);
+    const column = meshes(room.scene).find((mesh) => mesh.scale.y !== 1 && Math.abs(mesh.position.x - 1.5) < 1e-6 && Math.abs(mesh.position.z - 1) < 1e-6)!;
+    const pick = room.pickables.find((p) => p.id === "usb-s")!;
+    const top = pick.centre.y + pick.half[1];
+    expect(top).toBeGreaterThan(room.standing);
+    expect(column.scale.y).toBeGreaterThan(top);
+    room.cutWalls(new Vector3(1, 0, 1).normalize());
+    expect(column.scale.y).toBeGreaterThan(top);
+    disposeScene(room.scene);
+  });
+
+  // Carried over a column that was cut away, the tape hung in the air round its stub.
+  it("stands a cut column up while a strip is held round it", () => {
+    const strip: UsbStripPlacement = { stripId: "s", startX: 2, startY: 3, endX: 2, endY: 3, ledCount: 180, ledsPerMeter: 60, wrap: { diameterMeters: 0.1, turns: 8 } };
+    const room = buildRoomScene({ ...built, tvAnchor: undefined, usbStrips: [strip] }, OPTIONS);
+    const column = meshes(room.scene).find((mesh) => mesh.scale.y !== 1 && Math.abs(mesh.position.x - 1.5) < 1e-6 && Math.abs(mesh.position.z - 1) < 1e-6)!;
+    const from = new Vector3(1, 0, 1).normalize();
+    room.cutWalls(from);
+    expect(column.scale.y).toBeLessThan(0.5);
+    room.holdStrip("usb-s", { ...strip, startX: 4, endX: 4 });
+    room.cutWalls(from);
+    expect(column.scale.y).toBeGreaterThanOrEqual(room.standing);
+    room.holdStrip("usb-s", null);
+    room.cutWalls(from);
+    expect(column.scale.y).toBeLessThan(0.5);
+    disposeScene(room.scene);
+  });
+
   it("offers a window to a click while its wall stands, and marks it on the wall", () => {
     const room = buildRoomScene({ ...DEFAULT_ROOM_MAP, structures: [{ id: "w", kind: "window", x: 0, y: 2, width: 1.2, sillMeters: 0.9, heightMeters: 1.2 }] }, OPTIONS);
     const from = (x: number) => ({ origin: { x, y: 1.5, z: 0 }, direction: { x: -1, y: 0, z: 0 } });
@@ -817,6 +847,48 @@ describe("buildRoomScene — lifting a carried piece", () => {
     expect(ridersOf({ tvAnchor: { ...config.tvAnchor!, locked: true }, furniture: [desk, { ...speaker, locked: true }, pc] })).toEqual(["furniture-pc"]);
   });
 
+  it("carries a group with whichever of it is taken, a lamp that has nothing to lift included", () => {
+    const desk = { id: "desk", type: "table" as const, variant: "desk" as const, x: 1, y: 0, width: 1.6, height: 0.7 };
+    const config: RoomMapConfig = { ...furnished, furniture: [...furnished.furniture, desk], tvAnchor: { x: 1.5, y: 0.2, width: 0.6, height: 0.05 } };
+    const room = buildRoomScene(config, OPTIONS);
+    // The screen's own meshes go back in at the end of the scene, so in no order.
+    const drawn = () => positions(room.scene).map((points) => points.join()).sort();
+    const before = drawn();
+    const [sofa, lamp] = [furnitureObjectId("sofa"), hueChannelObjectId(0)];
+    const group = [sofa, furnitureObjectId("desk"), lamp];
+    const lifted = room.lift(furnitureObjectId("desk"), true, group)!;
+    // What rides on the desk goes too, in the group or not.
+    expect(lifted.riders).toEqual([sofa, TV_ANCHOR_OBJECT_ID]);
+    lifted.restore();
+    const byLamp = room.lift(lamp, true, group)!;
+    expect(byLamp.riders).toEqual([sofa, furnitureObjectId("desk"), TV_ANCHOR_OBJECT_ID]);
+    byLamp.moveTo(byLamp.pivot.x + 1, byLamp.pivot.z);
+    expect(drawn()).not.toEqual(before);
+    byLamp.restore();
+    expect(drawn()).toEqual(before);
+    expect(room.lift(lamp, true, [lamp])).toBeNull();
+    disposeScene(room.scene);
+  });
+
+  it("marks the rest of a group besides the picked one, each where it is slid to", () => {
+    const room = buildRoomScene(furnished, OPTIONS);
+    const count = room.scene.children.length;
+    const [sofa, lamp] = [furnitureObjectId("sofa"), hueChannelObjectId(0)];
+    room.select(TV_ANCHOR_OBJECT_ID);
+    expect(room.selectGroup([sofa, lamp])).toBe(true);
+    expect(room.selectGroup([sofa, lamp])).toBe(false);
+    expect(room.scene.children).toHaveLength(count + 2);
+    const mark = room.scene.children[count]!;
+    room.shiftMark(0.5, -0.2, sofa);
+    expect([mark.position.x, mark.position.z]).toEqual([0.5, -0.2]);
+    expect(room.scene.children[count + 1]!.position.x).toBe(0);
+    room.selectGroup([lamp]);
+    expect(mark.parent).toBeNull();
+    room.selectGroup([]);
+    expect(room.scene.children).toHaveLength(count);
+    disposeScene(room.scene);
+  });
+
   it("stands a speaker on the desk, its shade and its mark with it", () => {
     const desk = { id: "desk", type: "table" as const, variant: "desk" as const, x: 1, y: 0, width: 1.6, height: 0.7 };
     const speaker = { id: "sp", type: "other" as const, variant: "speaker" as const, x: 1.05, y: 0.1, width: 0.17, height: 0.2 };
@@ -1040,6 +1112,42 @@ describe("buildRoomScene — a strip held in another shape", () => {
     expect(room.pickables.find((p) => p.id === "usb-s")).toMatchObject(own);
     expect(room.pickables.find((p) => p.id === "usb-s")!.legs).toBeUndefined();
     expect([shown(room.scene), drawn(room.scene)]).toEqual([seen, all]);
+    disposeScene(room.scene);
+  });
+
+  it("draws one wound on a pole and off it, its box and its edge with it", () => {
+    const wound = { ...strip, endX: 1, wrap: { diameterMeters: 0.1, turns: 2 } };
+    const room = build();
+    room.select("usb-s");
+    const all = drawn(room.scene);
+    room.holdStrip("usb-s", wound);
+    expect(room.pickables.find((p) => p.id === "usb-s")!.outline?.length).toBeGreaterThan(8);
+    // Its mark goes round the pole's foot, clear of it.
+    let mark: Box3 | null = null;
+    room.scene.updateMatrixWorld(true);
+    room.scene.traverseVisible((o) => void (o instanceof Mesh && o.geometry.name === "floorBand" && (mark = new Box3().setFromObject(o))));
+    expect(mark!.max.x - mark!.min.x).toBeGreaterThan(0.2);
+    room.holdStrip("usb-s", strip);
+    expect(room.pickables.find((p) => p.id === "usb-s")!.outline).toBeUndefined();
+    room.holdStrip("usb-s", wound);
+    room.holdStrip("usb-s", null);
+    expect(room.pickables.find((p) => p.id === "usb-s")!.outline).toBeUndefined();
+    expect(drawn(room.scene)).toBe(all);
+    disposeScene(room.scene);
+  });
+
+  it("holds several at once and lets go of each by itself", () => {
+    const room = buildRoomScene({ ...DEFAULT_ROOM_MAP, tvAnchor: undefined, usbStrips: [strip, { ...strip, stripId: "t", startY: 3, endY: 3 }] }, OPTIONS);
+    const x = (id: string) => Math.round(room.pickables.find((p) => p.id === id)!.centre.x * 100) / 100;
+    const [s, t] = [x("usb-s"), x("usb-t")];
+    const all = drawn(room.scene);
+    room.holdStrip("usb-s", { ...strip, startX: strip.startX + 0.5, endX: strip.endX + 0.5 });
+    room.holdStrip("usb-t", { ...strip, stripId: "t", startY: 3, endY: 3, startX: strip.startX + 0.3, endX: strip.endX + 0.3 });
+    expect([x("usb-s") - s, x("usb-t") - t]).toEqual([expect.closeTo(0.5), expect.closeTo(0.3)]);
+    room.holdStrip("usb-s", null);
+    expect([x("usb-s") - s, x("usb-t") - t]).toEqual([expect.closeTo(0), expect.closeTo(0.3)]);
+    room.holdStrip("usb-t", null);
+    expect([x("usb-t"), drawn(room.scene)]).toEqual([t, all]);
     disposeScene(room.scene);
   });
 

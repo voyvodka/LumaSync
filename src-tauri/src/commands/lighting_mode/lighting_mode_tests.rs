@@ -260,6 +260,8 @@ fn hue_context_with_channels(channel_count: usize) -> HueActiveOutputContext {
         channels: (0..channel_count)
             .map(|i| HueAreaChannel {
                 channel_id: i as u8,
+                light_key: None,
+                bridge_position: None,
                 light_ids: vec![format!("light-{i}")],
                 screen_region: HueScreenRegion::Center,
                 position_x: 0.0,
@@ -282,6 +284,8 @@ fn a_channel_height_does_not_reach_the_scene_stage() {
         vec![
             HueAreaChannel {
                 channel_id: 0,
+                light_key: None,
+                bridge_position: None,
                 light_ids: vec!["light-0".to_string()],
                 screen_region: HueScreenRegion::Left,
                 position_x: -0.7,
@@ -290,6 +294,8 @@ fn a_channel_height_does_not_reach_the_scene_stage() {
             },
             HueAreaChannel {
                 channel_id: 3,
+                light_key: None,
+                bridge_position: None,
                 light_ids: vec!["light-3".to_string()],
                 screen_region: HueScreenRegion::Bottom,
                 position_x: 0.1,
@@ -349,6 +355,8 @@ fn placement(
 ) -> crate::commands::hue::state_store::HueChannelPlacementOverride {
     crate::commands::hue::state_store::HueChannelPlacementOverride {
         channel_id,
+        light_key: None,
+        standing: Default::default(),
         position_x: x,
         position_y: y,
         position_z: z,
@@ -358,6 +366,8 @@ fn placement(
 fn channel(channel_id: u8, x: f32, y: f32, z: Option<f32>) -> HueAreaChannel {
     HueAreaChannel {
         channel_id,
+        light_key: None,
+        bridge_position: None,
         light_ids: vec![format!("light-{channel_id}")],
         screen_region: HueScreenRegion::Center,
         position_x: x,
@@ -2116,6 +2126,7 @@ fn restored_after_test(prior: LightingModeConfig, shell_state: String) -> Lighti
         &super::tuning::StoredTuning::default(),
         &super::strip_set::StripSet::default(),
         &load,
+        None,
     );
     super::hydrate::hydrate_mode_payload(&mut restore, &load);
     restore

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-blink-light"
+description = "Enables the blink_light command without any pre-configured scope."
+commands.allow = ["blink_light"]
+
+[[permission]]
+identifier = "deny-blink-light"
+description = "Denies the blink_light command without any pre-configured scope."
+commands.deny = ["blink_light"]

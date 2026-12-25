@@ -66,7 +66,7 @@ fn first_frame(source: &mut dyn AmbilightFrameSource) -> Result<Arc<CapturedFram
 /// `strips` are sampled and sent in order; one with no plan is sampled for the preview and sent
 /// nowhere. The first is the strip the mode is for: an output of it that cannot start fails the
 /// worker, as the one strip always did. Any other that cannot is left out with a warning, and
-/// `started` says which ran. `hue_output` is the Hue runtime's slot, handed over only when the
+/// `left_out` says which. `hue_output` is the Hue runtime's slot, handed over only when the
 /// mode's targets name Hue.
 #[allow(clippy::too_many_arguments)]
 pub(in super::super) fn start_ambilight_worker(
@@ -108,6 +108,7 @@ pub(in super::super) fn start_ambilight_worker(
         stages,
         warm_up,
         mut outputs,
+        mut left_out,
     } = open_strips(
         &strips,
         &output_bridge,
@@ -121,9 +122,13 @@ pub(in super::super) fn start_ambilight_worker(
     let mut schedule = OutputSchedule::new(!outputs.is_empty());
 
     let send_started = time.now();
-    let warmed = send_first_frame(&mut outputs, &warm_up, &live_settings, send_started)?;
-    // The strips whose outputs run, by their place in `strips`.
-    let started: Vec<usize> = outputs.iter().map(|output| output.stage).collect();
+    let warmed = send_first_frame(
+        &mut outputs,
+        &mut left_out,
+        &warm_up,
+        &live_settings,
+        send_started,
+    )?;
     // The link the slowest strip that runs leaves: what the telemetry reports for the run.
     let slowest = outputs
         .iter()
@@ -206,7 +211,7 @@ pub(in super::super) fn start_ambilight_worker(
         cancel,
         handle,
         frame_signal: kept_signal,
-        started,
+        left_out,
         telemetry: telemetry_snapshot_for_stop,
         frame_source: frame_source_arc,
     })

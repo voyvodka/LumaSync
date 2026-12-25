@@ -1413,6 +1413,30 @@ fn choosing_the_running_mode_again_restarts_a_worker_that_panicked() {
     assert!(!rig.state().worker_dead());
 }
 
+/// The list says it of every light the worker wrote, and Try again on any of them is that choice.
+#[test]
+fn a_light_whose_worker_panicked_says_so_and_a_try_brings_it_back() {
+    for (targets, id) in [(["usb"], "strip-1"), (["hue"], "hue")] {
+        let rig = running_a_worker_that_panicked(&targets);
+        rig.app.manage(crate::lights::LightsState::default());
+        rig.seed(json!({ "lastOutputTargets": targets, "lastSuccessfulPort": PORT }));
+        let says = || {
+            let list = json!(crate::lights::list::snapshot(&rig.handle()));
+            let rows = list["lights"].as_array().unwrap().iter();
+            let mut row = rows.filter(|row| row["id"] == id);
+            let row = row.next().unwrap();
+            format!("{} {} {}", row["state"], row["reason"], row["detail"])
+        };
+        let stopped = r#""blocked" "fault" "LIGHTING_WORKER_STOPPED""#;
+        wait_until("the row says it", || says() == stopped);
+
+        let answer = block_on(crate::lights::retry_light(rig.handle(), id.to_string()));
+        assert_eq!(answer.status.code, "LIGHT_RETRYING");
+        wait_until("it is lit again", || says() == r#""lit" null null"#);
+        assert!(!rig.state().worker_dead());
+    }
+}
+
 /// Start again and Reconnect on the Hue page: a new stream over a dead worker would stay dark.
 #[test]
 fn a_hue_restart_restarts_a_dead_capture_and_leaves_a_live_one() {

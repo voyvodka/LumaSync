@@ -78,6 +78,17 @@ import type {
   ReleaseHueTrigger,
   RetuneLightingResult,
 } from "./lightingRuntime";
+import type {
+  BlinkLightStatusCode,
+  ForgetLightStatusCode,
+  LIGHTS_COMMANDS,
+  LightChange,
+  LightCommandResult,
+  LightId,
+  LightsSnapshot,
+  RetryLightStatusCode,
+  UpdateLightStatusCode,
+} from "./lights";
 import type { NotificationPayload, NotificationResult, PLATFORM_COMMANDS } from "./platform";
 import type {
   FitPreviewBarPayload,
@@ -216,6 +227,13 @@ export interface CommandMap {
   restart_hue_output: NoArgs<ApplyOutputsResult>;
   get_lighting_runtime: NoArgs<LightingRuntimeSnapshot>;
 
+  // --- lights by id -------------------------------------------------------
+  get_lights: NoArgs<LightsSnapshot>;
+  update_light: Command<{ id: LightId; change: LightChange }, LightCommandResult<UpdateLightStatusCode>>;
+  blink_light: Command<{ id: LightId }, LightCommandResult<BlinkLightStatusCode>>;
+  retry_light: Command<{ id: LightId }, LightCommandResult<RetryLightStatusCode>>;
+  forget_light: Command<{ id: LightId }, LightCommandResult<ForgetLightStatusCode>>;
+
   // --- platform -----------------------------------------------------------
   show_notification: Command<{ payload: NotificationPayload }, NotificationResult>;
   request_notification_permission: NoArgs<NotificationResult>;
@@ -288,6 +306,7 @@ export type ContractCommandName =
   | ValuesOf<typeof HUE_DEBUG_COMMANDS>
   | ValuesOf<typeof HUE_HEALTH_COMMANDS>
   | ValuesOf<typeof LIGHTING_RUNTIME_COMMANDS>
+  | ValuesOf<typeof LIGHTS_COMMANDS>
   | ValuesOf<typeof PLATFORM_COMMANDS>
   | ValuesOf<typeof PREVIEW_COMMANDS>
   | ValuesOf<typeof ROOM_MAP_COMMANDS>

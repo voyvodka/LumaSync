@@ -102,6 +102,32 @@ describe("useRoomMapObjects — what a press just added", () => {
   });
 });
 
+describe("useRoomMapObjects — a new screen", () => {
+  const desk = { id: "d", type: "table" as const, variant: "desk" as const, x: 1.8, y: 0, width: 1.4, height: 0.7 };
+
+  it("is said to be a TV where it would be read as a monitor, and a monitor where as a TV", () => {
+    const over = renderObjects({ ...DEFAULT_ROOM_MAP, furniture: [desk] });
+    act(() => over.result.current.handleAddTv());
+    expect(over.written(0).tvAnchor!.screenKind).toBe("tv");
+    const bare = renderObjects(DEFAULT_ROOM_MAP);
+    act(() => bare.result.current.handleAddTv());
+    expect(bare.written(0).tvAnchor).not.toHaveProperty("screenKind");
+    act(() => bare.result.current.handleAddTv({ x: 1, y: 1 }, "monitor"));
+    expect(bare.written(1).tvAnchor).toMatchObject({ x: 1, y: 1, width: 0.598, screenKind: "monitor" });
+  });
+
+  it("comes with its desk in one step, the screen picked", () => {
+    const { result, apply, select, written } = renderObjects(DEFAULT_ROOM_MAP);
+    const screen = { x: 2.2, y: 0.1, width: 0.6, height: 0.05, screenKind: "monitor" as const };
+    const { id: _, ...piece } = desk;
+    act(() => result.current.handleAddScreen({ screen, desk: piece }));
+    expect(apply).toHaveBeenCalledOnce();
+    expect(written(0).tvAnchor).toEqual(screen);
+    expect(written(0).furniture).toEqual([{ ...piece, id: expect.any(String) }]);
+    expect(select).toHaveBeenLastCalledWith(TV_ANCHOR_OBJECT_ID);
+  });
+});
+
 describe("useRoomMapObjects — isLocked resolves Hue channels by identity", () => {
   it("reports the lock state of the channel with the matching channelIndex", () => {
     const { result } = renderObjects(gappedConfig());

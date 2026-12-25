@@ -6,13 +6,14 @@ import {
   type StoredRoomLayouts,
   type StoredRoomNumber,
 } from "@/shared/contracts/roomLayouts";
-import { DEFAULT_ROOM_MAP, resolveLaidOut, type HueChannelPlacement, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, lightsSetAside, resolveLaidOut, type HueChannelPlacement, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import type { ShellState } from "@/shared/contracts/shell";
 import type { LedStrip } from "@/shared/contracts/strips";
 import { placementLayout } from "@/features/strips/model/placementStrip";
 
 import { heldInPlace } from "./backlight";
 import { detachHueChannel } from "./hueChannelPosition";
+import { NO_LIGHTS_KEY, onlySharing } from "./hueLightKey";
 import { newStripPlace } from "./newStripPlace";
 import { isUntouched } from "./roomTemplate";
 import { cubeZones } from "./zoneCube";
@@ -60,11 +61,20 @@ export function normalizeRoomLayouts(stored: unknown): StoredRoomLayouts {
   return { activeId, rooms: kept };
 }
 
-/** The room's own record of a light: by the bridge's channel id where both know it, else by the ordinal,
- *  within one entertainment area. A light stored without an area may be any area's. */
-function matchHueChannel(channel: HueChannelPlacement, candidates: readonly HueChannelPlacement[]): HueChannelPlacement | undefined {
+/** The room's own record of a light: by its key, else by a lamp the two channels share, else by the bridge's
+ *  channel id where both know it, else by the ordinal, within one entertainment area and never one known to be
+ *  another light's (`others`: their keys) or none's. A light stored without an area may be any area's. */
+function matchHueChannel(channel: HueChannelPlacement, candidates: readonly HueChannelPlacement[], others: ReadonlySet<string>): HueChannelPlacement | undefined {
   const area = channel.entertainmentAreaId ?? "";
-  const pick = (pool: readonly HueChannelPlacement[]) =>
+  const pick = (all: readonly HueChannelPlacement[]) => {
+    const own = channel.lightKey
+      ? (all.find((other) => other.lightKey === channel.lightKey) ?? onlySharing(channel.lightKey, all.filter((other) => !others.has(other.lightKey ?? NO_LIGHTS_KEY))))
+      : undefined;
+    const isNone = (light: HueChannelPlacement) => light.lightKey === NO_LIGHTS_KEY;
+    const pool = all.filter((other) => isNone(other) === isNone(channel) && (!other.lightKey || !channel.lightKey));
+    return own ?? byNumber(pool);
+  };
+  const byNumber = (pool: readonly HueChannelPlacement[]) =>
     (channel.channelId != null ? pool.find((other) => other.channelId === channel.channelId) : undefined) ??
     pool.find((other) => other.channelIndex === channel.channelIndex && (other.channelId == null || channel.channelId == null));
   return (
@@ -82,6 +92,7 @@ function placedAs(channel: HueChannelPlacement, placed: HueChannelPlacement): Hu
     z: placed.z,
     ...(channel.entertainmentAreaId ? {} : { entertainmentAreaId: placed.entertainmentAreaId }),
     ...(channel.channelId != null ? {} : { channelId: placed.channelId }),
+    ...(channel.lightKey || !placed.lightKey ? {} : { lightKey: placed.lightKey }),
   };
   for (const key of ["zOrigin", "label", "locked", "zoneId", "zoneRelativePosition", "facing", "fixture"] as const) {
     if (placed[key] === undefined) delete next[key];
@@ -92,26 +103,27 @@ function placedAs(channel: HueChannelPlacement, placed: HueChannelPlacement): Hu
 
 /** The current lights, each where `target` had it, then the ones only `target` knows: a bridge not read
  *  yet, or a room an older build reset, names too few, and dropping them lost their places for good.
- *  One goes only when its number is another light's now, since the bridge has numbered them anew. */
-function reconcileLights(current: RoomMapConfig, target: RoomMapConfig): Pick<RoomMapConfig, "hueChannels" | "zones"> {
+ *  One whose number is another light's now is set aside by its key, or goes without one. */
+function reconcileLights(current: RoomMapConfig, target: RoomMapConfig): Pick<RoomMapConfig, "hueChannels" | "zones" | "hueLightsAside"> {
   const unmatched = new Set(target.hueChannels ?? []);
   const indexInCurrent = new Map<string, number>();
   const keyOf = (area: string | null | undefined, index: number) => `${area ?? ""}:${index}`;
+  const keys = new Set((current.hueChannels ?? []).flatMap((light) => light.lightKey ?? []));
   const lights = (current.hueChannels ?? []).map((channel) => {
-    const placed = matchHueChannel(channel, [...unmatched]);
+    const placed = matchHueChannel(channel, [...unmatched], keys);
     if (!placed) return detachHueChannel(channel, current.zones ?? []);
     unmatched.delete(placed);
     indexInCurrent.set(keyOf(placed.entertainmentAreaId, placed.channelIndex), channel.channelIndex);
     return placedAs(channel, placed);
   });
-  const unread = [...unmatched].filter(
-    (light) =>
-      !lights.some(
-        (now) =>
-          now.channelIndex === light.channelIndex &&
-          (!now.entertainmentAreaId || !light.entertainmentAreaId || now.entertainmentAreaId === light.entertainmentAreaId),
-      ),
-  );
+  const numberGone = (light: HueChannelPlacement) =>
+    lights.some(
+      (now) =>
+        now.channelIndex === light.channelIndex &&
+        (!now.entertainmentAreaId || !light.entertainmentAreaId || now.entertainmentAreaId === light.entertainmentAreaId),
+    );
+  const unread = [...unmatched].filter((light) => !numberGone(light));
+  const left = [...unmatched].filter((light) => light.lightKey && numberGone(light));
   for (const light of unread) indexInCurrent.set(keyOf(light.entertainmentAreaId, light.channelIndex), light.channelIndex);
   const zones = (target.zones ?? []).map((zone) => ({
     ...zone,
@@ -120,7 +132,7 @@ function reconcileLights(current: RoomMapConfig, target: RoomMapConfig): Pick<Ro
       return mapped === undefined ? [] : [mapped];
     }),
   }));
-  return { hueChannels: [...lights, ...unread], zones };
+  return { hueChannels: [...lights, ...unread], zones, ...(left.length > 0 ? { hueLightsAside: [...lightsSetAside(target), ...left] } : {}) };
 }
 
 /** What the device says about a strip, over the place a room gives it. A density of `null` is the room's

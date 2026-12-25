@@ -1,9 +1,9 @@
 import { type RefObject, useMemo, useRef } from "react";
 
 import type { RoomDropTarget } from "@/features/room-view/ui/RoomView3D";
-import type { RoomCorner, RoomMapConfig } from "@/shared/contracts/roomMap";
+import type { FurnitureVariant, RoomCorner, RoomMapConfig, ScreenKind } from "@/shared/contracts/roomMap";
 
-import { extraAt, type NewPiece } from "../model/furnitureKinds";
+import { extraAt, isExtra, type NewPiece } from "../model/furnitureKinds";
 import { type DropRect, dropRect, type LibraryCard, type LibraryDrop } from "../model/libraryDrop";
 import { furnitureTile } from "../model/paletteTiles";
 import { outsideOutline } from "../model/roomFootprint";
@@ -23,9 +23,9 @@ export interface LibraryDropArgs {
   panOffset: { x: number; y: number };
   roomDropRef: RefObject<RoomDropTarget | null>;
   ghostRef: RefObject<PlanDropGhostHandle | null>;
-  onAddFurniture: (type: Extract<LibraryCard, { kind: "furniture" }>["type"], at: { x: number; y: number }) => void;
+  onAddFurniture: (type: Extract<LibraryCard, { kind: "furniture" }>["type"], at: { x: number; y: number }, variant?: FurnitureVariant) => void;
   onAddPieces: (pieces: readonly NewPiece[], dropped: boolean) => void;
-  onAddTv: (at: { x: number; y: number }) => void;
+  onAddTv: (at: { x: number; y: number }, kind?: ScreenKind) => void;
   onLanded: () => void;
 }
 
@@ -78,7 +78,7 @@ export function useLibraryDrop(args: LibraryDropArgs): LibraryDrop {
         if (inRoom) {
           const tile = card.kind === "furniture" ? furnitureTile(card.type, card.variant) : null;
           roomDropRef.current?.preview({
-            piece: { ...(card.kind === "furniture" && card.variant ? extraAt(card.variant, rect) : { type: tile?.type ?? "other", x: rect.x, y: rect.y, width: rect.width, height: rect.depth }), id: "library-drop" },
+            piece: { ...(card.kind === "furniture" && isExtra(card.variant) ? extraAt(card.variant, rect) : { type: tile?.type ?? "other", ...(tile?.piece.variant && { variant: tile.piece.variant }), x: rect.x, y: rect.y, width: rect.width, height: rect.depth }), id: "library-drop" },
             model: tile?.model ?? null,
             valid,
           });
@@ -107,7 +107,9 @@ export function useLibraryDrop(args: LibraryDropArgs): LibraryDrop {
         latest.current.roomDropRef.current?.settle();
         const spot = { x: at.rect.x, y: at.rect.y };
         if (card.kind === "tv") latest.current.onAddTv(spot);
-        else if (card.variant) latest.current.onAddPieces([extraAt(card.variant, at.rect)], true);
+        else if (card.kind !== "furniture") latest.current.onAddTv(spot, card.kind);
+        else if (isExtra(card.variant)) latest.current.onAddPieces([extraAt(card.variant, at.rect)], true);
+        else if (card.variant) latest.current.onAddFurniture(card.type, spot, card.variant);
         else latest.current.onAddFurniture(card.type, spot);
         latest.current.onLanded();
         return true;

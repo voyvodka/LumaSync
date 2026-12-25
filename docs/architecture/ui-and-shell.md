@@ -879,12 +879,12 @@ inside another branch's binary that way.
 
 | Window | App commands |
 |---|---|
-| `main` | 59 of the 67: the 58 its `*Api.ts` bridges reach, and `simulate_hue_fault` for the dev mock's panel, which passes it through to Rust from this window. Not the bar's five or the twin's one below, and not the two in the last row |
+| `main` | 59 of the 72: the 58 its `*Api.ts` bridges reach, and `simulate_hue_fault` for the dev mock's panel, which passes it through to Rust from this window. Not the bar's five or the twin's one below, and not the seven in the last row |
 | `led-control-popup-*` (the bar) | `get_shell_state` (the language at boot); `get_preview_session` (`usePreviewSession`), `close_preview` (× and Escape); `fit_preview_bar` (how large it drew itself) and `expand_preview_bar` (a press on the small one); `start_preview_scene`, `stop_preview_scene`, `set_preview_scene_brightness` and `set_preview_scene_black_borders` (its tiles and the row a picture has); `open_log_dir` (`GlobalErrorBoundary`'s "Show logs"); `start_window_drag` (its press on macOS). No settings write: it saves nothing |
 | `led-twin-overlay-*` | `get_shell_state` (the language at boot); `subscribe_twin_frames` (its layout and frames, `useTwinFeed`) |
 | `led-preview-scene-*` | `get_shell_state` (the language at boot); `get_preview_session` (the scene the session names, `usePreviewSession`); `stop_preview_scene` (a press on it, `sceneWayOut.ts`) |
 | `calibration-overlay-*` | none |
-| no window | `request_notification_permission` — registered, but nothing in the frontend calls it. `get_hue_stream_status` — read by the health monitor in Rust; its test grants it. The bare mode and Hue commands the lighting transaction replaced ([`lighting-transaction.md`](lighting-transaction.md)) are no longer registered at all |
+| no window | `request_notification_permission` — registered, but nothing in the frontend calls it. `get_hue_stream_status` — read by the health monitor in Rust; its test grants it. `get_lights` and the four commands of one light — in Rust ahead of the pages, and granted to `main` in the change that first calls each (`contracts-and-state.md`, "The list of lights"). The bare mode and Hue commands the lighting transaction replaced ([`lighting-transaction.md`](lighting-transaction.md)) are no longer registered at all |
 
 Starting a picture and shaping it are the bar's alone. Stopping one is given to every window that shows
 one — the bar, the picture itself and the main window, whose card names it — and `open_preview`,

@@ -5,7 +5,6 @@
 use super::super::led_test_pattern::stop_led_test_pattern_blocking;
 use super::super::preview_scene::stop_scene_lighting;
 use super::super::transition::run_mode_transition;
-use super::super::usb_output::UsbOutputPlan;
 use super::*;
 
 /// Ends the test or scene that writes to an output the registry no longer holds, as its own stop
@@ -106,17 +105,10 @@ fn borrowed_on_gone_output<R: Runtime>(app: &AppHandle<R>) -> Result<bool, Strin
         .connected_outputs_checked()?;
     let state = app.state::<LightingRuntimeState>();
     let owner = state.lock_owner_recovered();
-    let gone = owner
-        .strips
-        .running()
-        .any(|strip| !connected.iter().any(|left| same_output(left, &strip.plan)));
+    let gone = owner.strips.running().any(|strip| {
+        !connected
+            .iter()
+            .any(|left| left.is_same_output(&strip.plan))
+    });
     Ok(gone)
-}
-
-/// The LED count and protocol of a WLED device can change under a run; its address is what it is.
-fn same_output(left: &UsbOutputPlan, written: &UsbOutputPlan) -> bool {
-    match (left, written) {
-        (UsbOutputPlan::Wled(left), UsbOutputPlan::Wled(written)) => left.ip == written.ip,
-        _ => left == written,
-    }
 }

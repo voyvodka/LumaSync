@@ -1,0 +1,351 @@
+//! What a run leaves in the list, over the real transaction: a strip that lights, one that was asked
+//! and did not start, one a test holds dark. And how the list is announced.
+
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+use tauri::async_runtime::block_on;
+use tauri::{Listener, Manager};
+
+use super::list::{note_changed, note_lighting, snapshot, LightsState};
+use super::tests::{answer, listed};
+use crate::commands::led_output::{LedOutputBridge, LedOutputError, LedPacketSender};
+use crate::commands::lighting_mode::outputs::{
+    apply_outputs_with, ApplyOutputsRequest, LightingOrigin,
+};
+use crate::commands::lighting_mode::snapshot::{
+    LightingPhase, LightingRuntimeSnapshot, SnapshotSink,
+};
+use crate::commands::lighting_mode::{
+    calibration_for_tests, LightingModeConfig, LightingModeKind, Rig, RigSetup, TEST_PORT,
+};
+use crate::commands::local_outputs::LocalOutputRegistry;
+
+pub(super) const SECOND: &str = "COM-B";
+
+/// Serial ports of which some refuse every write.
+#[derive(Default)]
+pub(super) struct Ports {
+    pub(super) dead: Mutex<BTreeSet<String>>,
+    wrote: Mutex<Vec<(String, Vec<u8>)>>,
+}
+
+impl Ports {
+    /// The colours in each LumaSync packet `port` took.
+    pub(super) fn taken(&self, port: &str) -> Vec<Vec<u8>> {
+        let wrote = self.wrote.lock().unwrap();
+        let to_it = wrote.iter().filter(|(to, _)| to == port);
+        to_it
+            .map(|(_, packet)| packet[5..packet.len() - 1].to_vec())
+            .collect()
+    }
+
+    pub(super) fn shown(&self, port: &str) -> Vec<u8> {
+        self.taken(port).pop().unwrap_or_default()
+    }
+
+    pub(super) fn lit(&self, port: &str) -> bool {
+        self.shown(port).iter().any(|byte| *byte != 0)
+    }
+}
+
+impl LedPacketSender for Ports {
+    fn send(&self, port: &str, packet: &[u8]) -> Result<(), LedOutputError> {
+        if self.dead.lock().unwrap().contains(port) {
+            return Err(LedOutputError {
+                code: "LED_OUTPUT_WRITE_FAILED",
+                details: Some("Broken pipe".to_string()),
+            });
+        }
+        let sent = (port.to_string(), packet.to_vec());
+        self.wrote.lock().unwrap().push(sent);
+        Ok(())
+    }
+
+    fn disconnect_session(&self, _port: &str) {}
+}
+
+pub(super) fn strip(id: &str, port: &str) -> Value {
+    json!({
+        "id": id,
+        "enabled": true,
+        "transport": { "kind": "serial", "portName": port },
+        "hardware": {},
+        "layout": calibration_for_tests(),
+    })
+}
+
+/// The rig with the list managed and two saved strips connected, `desk` the mode's own.
+pub(super) fn rig_with(strips: Value) -> (Rig, Arc<Ports>) {
+    let rig = Rig::new(RigSetup {
+        state: json!({ "ledStrips": strips, "lastOutputTargets": ["usb"] }),
+        ..RigSetup::default()
+    });
+    let ports = Arc::new(Ports::default());
+    rig.state()
+        .replace_output_bridge_for_tests(LedOutputBridge::from_sender(ports.clone()));
+    // Later than any test looks.
+    rig.state()
+        .outputs
+        .set_output_retry_wait(Duration::from_secs(600));
+    let registry = rig.app.state::<LocalOutputRegistry>();
+    registry.ports_listed(&[listed(TEST_PORT, true, None), listed(SECOND, true, None)]);
+    registry.set_serial_for_tests(SECOND, true, 0);
+    rig.app.manage(LightsState::default());
+    (rig, ports)
+}
+
+pub(super) fn two_strips() -> (Rig, Arc<Ports>) {
+    rig_with(json!([strip("desk", TEST_PORT), strip("shelf", SECOND)]))
+}
+
+pub(super) fn choose(rig: &Rig, kind: LightingModeKind) -> String {
+    let request = ApplyOutputsRequest {
+        mode: Some(LightingModeConfig {
+            kind,
+            ..LightingModeConfig::default()
+        }),
+        targets: None,
+        origin: LightingOrigin::User,
+        scene: None,
+    };
+    let result = block_on(apply_outputs_with(&rig.handle(), request)).expect("it resolves");
+    result.status.code
+}
+
+/// `id: state` or `id: state reason detail` of every light but Hue.
+pub(super) fn says(rig: &Rig) -> Vec<String> {
+    let rows = json!(snapshot(&rig.handle()));
+    let rows = rows["lights"].as_array().unwrap().iter();
+    rows.filter(|row| row["id"] != "hue")
+        .map(|row| {
+            let why = ["reason", "detail"].map(|key| row[key].as_str());
+            let why: Vec<&str> = why.into_iter().flatten().collect();
+            let said = format!(
+                "{}: {} {}",
+                row["id"].as_str().unwrap(),
+                row["state"].as_str().unwrap(),
+                why.join(" ")
+            );
+            said.trim_end().to_string()
+        })
+        .collect()
+}
+
+pub(super) fn wait_until(what: &str, done: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !done() {
+        assert!(Instant::now() < deadline, "timed out: {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// A test delivers the snapshots itself.
+struct Undelivered;
+
+impl SnapshotSink for Undelivered {
+    fn emit_snapshot(&self, _: &LightingRuntimeSnapshot) {}
+}
+
+const REFUSED: &str = "blocked fault LED_OUTPUT_WRITE_FAILED";
+
+#[test]
+fn a_strip_beside_the_modes_that_does_not_start_says_why_until_an_off() {
+    let (rig, ports) = two_strips();
+    assert_eq!(says(&rig), ["desk: ready", "shelf: ready"]);
+    ports.dead.lock().unwrap().insert(SECOND.to_string());
+
+    assert_eq!(choose(&rig, LightingModeKind::Ambilight), "OUTPUTS_APPLIED");
+    assert_eq!(
+        says(&rig),
+        ["desk: lit".into(), format!("shelf: {REFUSED}")]
+    );
+
+    choose(&rig, LightingModeKind::Off);
+    assert_eq!(says(&rig), ["desk: ready", "shelf: ready"]);
+}
+
+#[test]
+fn the_modes_strip_that_fails_says_so_while_another_carries_the_mode() {
+    let (rig, ports) = two_strips();
+    ports.dead.lock().unwrap().insert(TEST_PORT.to_string());
+
+    assert_eq!(choose(&rig, LightingModeKind::Ambilight), "OUTPUTS_APPLIED");
+    assert_eq!(
+        says(&rig),
+        [format!("desk: {REFUSED}"), "shelf: lit".into()]
+    );
+
+    // It connected again: nothing is known against it, whatever the mode makes of it next.
+    rig.app
+        .state::<LocalOutputRegistry>()
+        .serial_connected(answer(TEST_PORT, true, "CONNECT_OK"));
+    assert_eq!(says(&rig), ["desk: ready", "shelf: lit"]);
+}
+
+#[test]
+fn the_only_strip_that_fails_keeps_its_reason_under_the_off_it_left() {
+    let (rig, ports) = rig_with(json!([strip("desk", TEST_PORT)]));
+    ports.dead.lock().unwrap().insert(TEST_PORT.to_string());
+    // An unsaved port would carry the mode in its place.
+    rig.app
+        .state::<LocalOutputRegistry>()
+        .serial_disconnected(SECOND);
+
+    assert_eq!(
+        choose(&rig, LightingModeKind::Solid),
+        "OUTPUTS_START_FAILED"
+    );
+    assert_eq!(says(&rig), [format!("desk: {REFUSED}")]);
+
+    choose(&rig, LightingModeKind::Off);
+    assert_eq!(says(&rig), ["desk: ready"]);
+}
+
+#[test]
+fn a_solid_lights_the_modes_strip_alone() {
+    let (rig, _ports) = two_strips();
+    assert_eq!(choose(&rig, LightingModeKind::Solid), "OUTPUTS_APPLIED");
+    assert_eq!(says(&rig), ["desk: lit", "shelf: ready"]);
+}
+
+/// Its port stays listed and open: only the writes say so.
+#[test]
+fn a_strip_whose_frames_stop_arriving_is_not_called_lit() {
+    let (rig, ports) = two_strips();
+    choose(&rig, LightingModeKind::Ambilight);
+    assert_eq!(says(&rig), ["desk: lit", "shelf: lit"]);
+
+    ports.dead.lock().unwrap().insert(SECOND.to_string());
+    wait_until("the row never said so", || {
+        says(&rig) == ["desk: lit", "shelf: silent LED_OUTPUT_WRITE_FAILED"]
+    });
+
+    ports.dead.lock().unwrap().clear();
+    wait_until("it goes on once they arrive again", || {
+        says(&rig) == ["desk: lit", "shelf: lit"]
+    });
+}
+
+#[test]
+fn a_snapshot_delivered_late_hides_no_later_news() {
+    let (rig, _ports) = two_strips();
+    rig.seed(json!({ "lastOutputTargets": ["usb", "hue"] }));
+    let state = rig.state();
+    let publish = |phase| {
+        state
+            .snapshot
+            .publish(&Undelivered, |snapshot| snapshot.phase = phase)
+    };
+    let heard: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let sink = Arc::clone(&heard);
+    rig.app
+        .listen_any(crate::events::LIGHTS_CHANGED_EVENT, move |event| {
+            let list: Value = serde_json::from_str(event.payload()).unwrap();
+            sink.lock()
+                .unwrap()
+                .push(list["lights"][2]["state"].clone());
+        });
+
+    let start = publish(LightingPhase::StartingHue);
+    let end = publish(LightingPhase::Idle);
+    note_lighting(&rig.handle(), &end);
+    note_lighting(&rig.handle(), &start);
+    wait_until("the list was never announced", || {
+        heard.lock().unwrap().last() == Some(&json!("ready"))
+    });
+    // Past any look that is still on its way.
+    std::thread::sleep(Duration::from_millis(600));
+
+    let start_again = publish(LightingPhase::StartingHue);
+    note_lighting(&rig.handle(), &start_again);
+    wait_until("the second start was never announced", || {
+        heard.lock().unwrap().last() == Some(&json!("opening"))
+    });
+}
+
+#[test]
+fn the_list_answers_while_a_mode_change_holds_the_lights() {
+    let (rig, _ports) = two_strips();
+    choose(&rig, LightingModeKind::Ambilight);
+    let state = rig.state();
+    let _turn = state.hold_transition_for_tests();
+    let _runtime = state.hold_runtime_for_tests();
+    let handle = rig.handle();
+    let (send, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || send.send(snapshot(&handle).lights.len()));
+    assert_eq!(answer.recv_timeout(Duration::from_secs(5)), Ok(3));
+}
+
+#[test]
+fn the_revision_moves_with_the_list_and_a_burst_is_one_event() {
+    let (rig, _ports) = two_strips();
+    let heard: Arc<Mutex<Vec<(Instant, Value)>>> = Arc::default();
+    let sink = Arc::clone(&heard);
+    rig.app
+        .listen_any(crate::events::LIGHTS_CHANGED_EVENT, move |event| {
+            let payload = serde_json::from_str(event.payload()).unwrap();
+            sink.lock().unwrap().push((Instant::now(), payload));
+        });
+    let first = snapshot(&rig.handle());
+    assert_eq!(first.revision, 1);
+    assert_eq!(snapshot(&rig.handle()).revision, 1, "nothing changed");
+    // The answer above was news to whoever listens.
+    wait_until("the first list was never announced", || {
+        heard.lock().unwrap().len() == 1
+    });
+
+    let registry = rig.app.state::<LocalOutputRegistry>();
+    for _ in 0..20 {
+        registry.serial_failed(Some("COM-X"), answer("COM-X", false, "CONNECT_IO_ERROR"));
+        note_changed(&rig.handle());
+    }
+    registry.serial_lost(SECOND, u128::MAX);
+    note_changed(&rig.handle());
+    wait_until("the change was never announced", || {
+        heard.lock().unwrap().len() == 2
+    });
+    std::thread::sleep(Duration::from_millis(600));
+
+    let heard = heard.lock().unwrap();
+    assert_eq!(heard.len(), 2, "a burst is one event, and no news is none");
+    assert!(heard[1].0 - heard[0].0 >= Duration::from_millis(200));
+    assert_eq!(heard[1].1["revision"], 2);
+    assert_eq!(heard[1].1["lights"][1]["state"], "unplugged");
+}
+
+/// The watcher's rule: one listing that misses a port is no unplug.
+#[test]
+fn a_port_is_off_the_listing_after_two_looks_without_it() {
+    let registry = LocalOutputRegistry::default();
+    let both = [listed("COM1", true, None), listed("COM2", false, None)];
+    assert!(registry.ports_listed(&both));
+    assert!(!registry.ports_listed(&both), "the same again");
+    registry.connect_refused("COM1", "LIST_PORTS_FAILED");
+    registry.connect_refused("anything", "PORT_NOT_FOUND");
+    assert_eq!(registry.facts().unopened.len(), 1, "a name nobody listed");
+
+    assert!(!registry.ports_listed(&both[1..]), "missed once");
+    assert!(!registry.ports_listed(&both), "and back");
+    assert!(!registry.ports_listed(&both[1..]));
+    assert!(registry.ports_listed(&both[1..]), "gone");
+    let facts = registry.facts();
+    assert_eq!(facts.ports.unwrap().len(), 1);
+    assert!(facts.unopened.is_empty());
+}
+
+#[test]
+fn a_connect_is_under_way_until_its_answer_is_recorded() {
+    let registry = LocalOutputRegistry::default();
+    let held = registry.connect_started("COM1");
+    assert!(registry.facts().connecting.contains("COM1"));
+    registry.serial_connected(answer("COM1", true, "CONNECT_OK"));
+    assert!(registry.facts().connecting.is_empty());
+    drop(held);
+
+    // An attempt that records nothing.
+    drop(registry.connect_started("COM1"));
+    assert!(registry.facts().connecting.is_empty());
+}

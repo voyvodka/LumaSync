@@ -109,6 +109,8 @@ mod tests {
             position_x: 0.0,
             position_y: 0.0,
             position_z: None,
+            bridge_position: None,
+            light_key: None,
         }
     }
 

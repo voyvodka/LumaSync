@@ -43,7 +43,7 @@ use super::{
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::test_helpers::dummy_active_stream_context;
 use crate::commands::hue::state_store::{
-    HueActiveOutputContext, HueRuntimeStateStore, HueRuntimeTriggerSource,
+    HueActiveOutputContext, HueActiveStreamContext, HueRuntimeStateStore, HueRuntimeTriggerSource,
 };
 use crate::commands::led_output::{
     encode_packet_for_output, ColorCorrectionConfig, EncoderPlan, FirmwareProfile, LedChipType,
@@ -3675,6 +3675,79 @@ fn a_new_saved_area_moves_the_running_stream_to_it() {
     assert_eq!(rig.hue.live_area().as_deref(), Some("area-2"));
     assert_eq!(result.snapshot.active_targets, vec![Hue]);
     assert_eq!(rig.running().kind, LightingModeKind::Ambilight);
+}
+
+/// The saved area was deleted on the phone, and the page picks no other for the
+/// user: what is lit stays as it is, through the refresh that save brings.
+#[test]
+fn a_saved_area_that_is_gone_leaves_the_running_stream_where_it_is() {
+    let rig = Rig::new(RigSetup::default());
+    running(&rig, ambilight(1.0), &[Usb, Hue]);
+    rig.seed(json!({ "lastHueAreaId": null }));
+
+    let result = block_on(refresh_running_with(&rig.handle()))
+        .unwrap()
+        .expect("a mode runs");
+
+    assert_eq!(result.status.code, "OUTPUTS_APPLIED");
+    assert_eq!(rig.hue.start_areas(), vec!["area-1"]);
+    assert_eq!(rig.hue.live_area().as_deref(), Some("area-1"));
+    assert_eq!(result.snapshot.active_targets, vec![Usb, Hue]);
+}
+
+/// The stream's own list has its lights where they stood as it started, so
+/// without the room's the light went back to the colours of its old place.
+#[test]
+fn a_light_moved_while_lit_stays_moved_when_the_saved_area_is_gone() {
+    let light_at = |x: f64| json!({ "hueChannels": [{ "channelIndex": 0, "channelId": 0, "entertainmentAreaId": "area-1", "x": x, "y": 0, "z": 0 }], "zones": [] });
+    let rig = Rig::new(RigSetup::default());
+    rig.seed(json!({ "roomMap": light_at(-0.8) }));
+    running(&rig, ambilight(1.0), &[Usb, Hue]);
+    let placed = || {
+        block_on(refresh_running_with(&rig.handle())).unwrap();
+        let room = rig.running().room_geometry;
+        room.map(|room| room.hue_placements()[0].position_x)
+    };
+    rig.seed(json!({ "roomMap": light_at(0.8) }));
+    assert_eq!(placed(), Some(0.8));
+
+    rig.seed(json!({ "lastHueAreaId": null }));
+    assert_eq!(placed(), Some(0.8));
+}
+
+/// A test or a scene gives the lights back outside the transaction, so it asks the stream for its
+/// area itself.
+#[test]
+fn a_test_or_a_scene_ends_with_the_lights_where_the_room_has_them_when_the_saved_area_is_gone() {
+    let rig = Rig::new(RigSetup::default());
+    rig.seed(json!({ "roomMap": { "hueChannels": [{ "channelIndex": 0, "channelId": 0, "entertainmentAreaId": "area-1", "x": 0.8, "y": 0, "z": 0 }], "zones": [] } }));
+    running(&rig, ambilight(1.0), &[Hue]);
+    let handle = rig.handle();
+    handle
+        .state::<HueRuntimeStateStore>()
+        .runtime
+        .lock()
+        .unwrap()
+        .set_active_stream(Some(HueActiveStreamContext {
+            area_id: "area-1".to_string(),
+            ..dummy_active_stream_context()
+        }));
+    rig.seed(json!({ "lastHueAreaId": null }));
+    let placed = || {
+        let room = rig.running().room_geometry;
+        room.map(|room| room.hue_placements()[0].position_x)
+    };
+
+    start_test_on_hue(&rig);
+    assert_eq!(placed(), None, "setup: a test pattern has no room");
+    block_on(stop_led_test_pattern(rig.handle())).unwrap();
+    assert_eq!(placed(), Some(0.8), "after the test");
+
+    block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+    assert_eq!(placed(), Some(0.8), "in the scene");
+    stop_scene_lighting(&rig.handle()).unwrap();
+    assert!(rig.state().runtime.lock().unwrap().preview.scene.is_none());
+    assert_eq!(placed(), Some(0.8), "after the scene");
 }
 
 #[test]

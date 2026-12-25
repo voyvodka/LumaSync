@@ -491,6 +491,8 @@ impl FakeHue {
         self.live.publish(Some(HueActiveOutputContext {
             channels: vec![HueAreaChannel {
                 channel_id: 0,
+                light_key: None,
+                bridge_position: None,
                 light_ids: vec!["light-1".to_string()],
                 screen_region: HueScreenRegion::Center,
                 position_x: 0.0,

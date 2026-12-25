@@ -638,6 +638,9 @@ on the strip that had just gone and ended there, Hue with it.
   the display is the one already saved: choosing it again is how a capture that died starts over. The
   refresh moves the capture's target; the display is no part of what tells one worker from another
   (`worker_identity`), so the worker goes on, and its source opens the new display under it.
+- `update_light` and `forget_light` are Rust's writes too, and what they change is the user's, so they end
+  as a window's write does (`shell_state::update_as_user`): the same names, the same debounce, and nothing
+  applied for a name.
 - `ledCalibration` joined the list because a layout saved while a mode ran never reached it: the
   mode kept the old layout until something else re-applied. LED Setup saves it while a test owns
   the strip, which the refresh already leaves alone, and on steps that change nothing, so a save
@@ -680,6 +683,11 @@ output the registry no longer holds, and end it the way its own stop does
 moment it was back, so every reconnect met the app's own handle, and Disconnect and Forget were refused
 for as long as the test lit the strip. Its end can wait for a turn a slow bridge holds, so an unplugged
 port is not opened at all until it connects (`device-output.md`).
+
+A test that names its lights (`device-output.md`, "A test can name the lights it borrows") writes to other
+strips than the mode did, and to several of them. Whoever compares the running strips with the ones the
+mode would have (`drives_strips_of`) then finds a difference, so a refresh and a strip that joins ask
+first whether a test has the lights, and leave it alone.
 
 **A test's window learns from a counter that Rust ended it.** A lock, an unplug, Disconnect or a mode
 chosen in the tray ended the test, and LED Setup went on saying that it ran, with its overlay up and a

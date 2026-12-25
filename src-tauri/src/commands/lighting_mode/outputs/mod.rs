@@ -27,7 +27,7 @@ use super::snapshot::{
 };
 use super::strip_set::strips_from;
 use super::transition::{
-    apply_config_blocking, blank_usb_after_off, drives_strips_of, worker_start_failed,
+    apply_config_blocking, blank_usb_after_off, code_of, drives_strips_of, worker_start_failed,
 };
 use super::tuning::{accepting_for_running, LightingTuning, ScenePlay, StoredTuning};
 use super::{
@@ -41,7 +41,7 @@ use crate::commands::hue::hue_config::{hue_start_request, room_sampling_from_sta
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::{HueRuntimeTriggerSource, StartHueStreamRequest};
 use crate::commands::hue_onboarding::ACTIVE_STREAMER_REASON;
-use crate::commands::local_outputs::{LocalOutputRegistry, UsbOutputPlan};
+use crate::commands::local_outputs::{LocalOutputRegistry, NotStarted, UsbOutputPlan};
 use crate::commands::shell_state::{self, PersistedShellState, SavedSceneLevel, SCENE_LEVEL_KEY};
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_discovery::{power_off_wled, WledPowerOffError};
@@ -333,6 +333,8 @@ impl LightingIntent {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ConnectedBy {
     User,
+    /// The user's Try again on a strip that is saved.
+    Retry,
     /// The launch, or a port that was plugged back in.
     Itself,
 }
@@ -1222,11 +1224,18 @@ pub(crate) fn ambilight_payload_for(
     targets: &[OutputTarget],
     stored: &StoredTuning,
     persisted: Option<&PersistedShellState>,
+    stream_area: Option<&str>,
 ) -> LightingModeConfig {
     // A choice of Ambilight ends a scene's level, so its lights are borrowed at the user's brightness.
     let mut stored = stored.clone();
     stored.level = None;
-    payload_for(LightingModeKind::Ambilight, targets, &stored, persisted)
+    payload_for(
+        LightingModeKind::Ambilight,
+        targets,
+        &stored,
+        persisted,
+        stream_area,
+    )
 }
 
 /// The mode a test pattern or a preview scene interrupted, as a choice of it
@@ -1236,6 +1245,7 @@ pub(crate) fn restore_payload_for(
     prior: &LightingModeConfig,
     stored: &StoredTuning,
     persisted: Option<&PersistedShellState>,
+    stream_area: Option<&str>,
 ) -> LightingModeConfig {
     if prior.kind == LightingModeKind::Off {
         return LightingModeConfig::default();
@@ -1244,7 +1254,13 @@ pub(crate) fn restore_payload_for(
     stored.solid = stored.solid.or_else(|| prior.solid.clone());
     stored.ambilight = stored.ambilight.or_else(|| prior.ambilight.clone());
     stored.effect = stored.effect.or_else(|| prior.effect.clone());
-    let mut mode = payload_for(prior.kind, &running_targets(prior), &stored, persisted);
+    let mut mode = payload_for(
+        prior.kind,
+        &running_targets(prior),
+        &stored,
+        persisted,
+        stream_area,
+    );
     mode.targets = prior.targets.clone();
     mode
 }
@@ -1261,11 +1277,13 @@ fn chosen_display_id(persisted: &PersistedShellState) -> Option<String> {
 /// The mode to apply: the newest payloads, stamped the way the frontend's
 /// hydration stamped them — display, smoothing preset and room geometry. The
 /// calibration and output stamps are filled by `apply_config_blocking`.
+/// `stream_area`: see `room_sampling_from_state`.
 fn payload_for(
     kind: LightingModeKind,
     targets: &[OutputTarget],
     stored: &StoredTuning,
     persisted: Option<&PersistedShellState>,
+    stream_area: Option<&str>,
 ) -> LightingModeConfig {
     let saved_mode = persisted.and_then(PersistedShellState::lighting_mode);
     let mut mode = LightingModeConfig {
@@ -1276,6 +1294,7 @@ fn payload_for(
         color_correction: stored.unsaved_correction(),
         ..LightingModeConfig::default()
     };
+    let room = || persisted.and_then(|state| room_sampling_from_state(state, stream_area));
     match kind {
         LightingModeKind::Solid => {
             mode.solid = stored
@@ -1298,7 +1317,7 @@ fn payload_for(
                     .unwrap_or_default(),
             );
             mode.ambilight = Some(ambilight);
-            mode.room_geometry = persisted.and_then(room_sampling_from_state);
+            mode.room_geometry = room();
         }
         LightingModeKind::Effect => {
             mode.effect = stored
@@ -1306,7 +1325,7 @@ fn payload_for(
                 .clone()
                 .or_else(|| saved_mode.and_then(|saved| saved.effect));
             // Drawn in screen space: Hue samples it by room, as it does the screen.
-            mode.room_geometry = persisted.and_then(room_sampling_from_state);
+            mode.room_geometry = room();
         }
         LightingModeKind::Off => {}
     }

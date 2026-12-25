@@ -28,6 +28,13 @@ describe("ShortcutsHelp", () => {
     expect(room).toHaveTextContent("roomMap:shortcuts.raisePoint");
   });
 
+  // Picking several was the plan's alone.
+  it("names ⇧-click for a group in both, and the box on the floor on the plan alone", () => {
+    expect(open(false)).toHaveTextContent("roomMap:shortcuts.addToSelection");
+    cleanup();
+    expect(open(true)).toHaveTextContent("roomMap:shortcuts.addToSelection");
+  });
+
   it("draws every key as its own cap", () => {
     const redo = within(open(false)).getByText("roomMap:shortcuts.redo").parentElement!;
     expect(Array.from(redo.querySelectorAll("kbd"), (key) => key.textContent)).toEqual(["Ctrl", "Shift", "Z"]);

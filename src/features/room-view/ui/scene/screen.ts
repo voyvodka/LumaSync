@@ -61,8 +61,6 @@ export interface ScreenBuild {
   paint(lampColour: number | null, level: number, palette?: readonly number[], film?: number, room?: Color): void;
   /** Footprints (centre and half sizes in the scene) that shade the floor. */
   footprints: Array<{ x: number; z: number; hw: number; hd: number; shade: number }>;
-  /** The desk a monitor stands on, which carries it when it is carried. */
-  deskId: string | null;
   /** The backlight's tape on the panel's back; null with no strip there, or before LED Setup has its layout. */
   rim: RimTape | null;
 }
@@ -439,7 +437,7 @@ export function buildScreen(
     return mesh;
   };
 
-  return { layout: { centre, width, height, backlight }, parts, panel, spill, paint, footprints, deskId: hold.desk?.id ?? null, rim };
+  return { layout: { centre, width, height, backlight }, parts, panel, spill, paint, footprints, rim };
 }
 
 /** A strip with no mode running keeps this white on the wall. */

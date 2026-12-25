@@ -22,6 +22,10 @@ pub const DEVICE_SERIAL_PORTS_CHANGED_EVENT: &str = "device://serial-ports-chang
 /// connected, failed, went away or was let go.
 pub const DEVICE_LOCAL_OUTPUTS_CHANGED_EVENT: &str = "device://local-outputs-changed";
 
+/// `LIGHTS_EVENTS.CHANGED` in `src/shared/contracts/lights.ts`: a light came, went or is another way.
+/// Main window only.
+pub const LIGHTS_CHANGED_EVENT: &str = "lights://changed";
+
 /// `DISPLAY_EVENTS.CHANGED` in `src/shared/contracts/display.ts`: the display list or the display the
 /// lights follow changed. Main window only.
 pub const DISPLAYS_CHANGED_EVENT: &str = "displays://changed";

@@ -1,4 +1,5 @@
 import type { HueChannelPlacement, HueZone, RoomDimensions, RoomMapConfig } from "@/shared/contracts/roomMap";
+import { lightsSetAside } from "@/shared/contracts/roomMap";
 
 import { ZONE_SCALE_MIN, zoneEdgeBounds } from "./zoneRect";
 
@@ -67,14 +68,15 @@ export function bottomKeptCenterZ(zone: Pick<HueZone, "centerZ" | "scaleZ">, edg
   return clamp(zone.centerZ - Math.abs(zone.scaleZ) + s, s - 1, 1 - s);
 }
 
-type Room = Pick<RoomMapConfig, "zones" | "hueChannels" | "dimensions">;
+type Room = Pick<RoomMapConfig, "zones" | "hueChannels" | "hueLightsAside" | "dimensions">;
 
 /**
  * Every zone made a cube in metres, each bound light kept where it resolved: the cube grows to cover
  * them up to the ceiling, and a light it still cannot hold leaves the zone where it stood. Clipping it
  * instead would move the light on the bridge. Idempotent. A zone already a cube, one with a non-finite
  * field, or a room without real dimensions is left as it is. Lights bind to the first zone with their
- * id, as both resolvers find it. `measuredIn` is the room a zone's size is read in: the one before a
+ * id, as both resolvers find it. One set aside keeps its place the same way, but makes no zone larger: it is
+ * not there to be seen. `measuredIn` is the room a zone's size is read in: the one before a
  * resize or a template, so its edge survives the change.
  */
 export function cubeZones<T extends Room>(room: T, measuredIn: Dims = room.dimensions): T {
@@ -94,27 +96,27 @@ export function cubeZones<T extends Room>(room: T, measuredIn: Dims = room.dimen
   }
   if (cubed.size === 0) return room;
   const left = new Map<string, Set<number>>();
-  const hueChannels = channels.map((ch) => {
+  const kept = (ch: HueChannelPlacement, isAside = false): HueChannelPlacement => {
     const from = ch.zoneId ? firstWithId.get(ch.zoneId) : undefined;
     const to = from ? cubed.get(from) : undefined;
     if (!from || !to || !ch.zoneRelativePosition) return ch;
     const world = worldOf(ch, from);
     const rel = { x: (world.x - to.centerX) / to.scaleX, y: (world.y - to.centerY) / to.scaleY, z: (world.z - to.centerZ) / to.scaleZ };
     if ([rel.x, rel.y, rel.z].some((v) => Math.abs(v) > 1 + 1e-9)) {
-      const gone = left.get(from.id) ?? new Set<number>();
-      gone.add(ch.channelIndex);
-      left.set(from.id, gone);
+      if (!isAside) left.set(from.id, (left.get(from.id) ?? new Set<number>()).add(ch.channelIndex));
       const { zoneId: _zone, zoneRelativePosition: _rel, ...rest } = ch;
       return { ...rest, x: world.x, y: world.y, z: world.z };
     }
     return { ...ch, zoneRelativePosition: { x: unit(rel.x), y: unit(rel.y), z: unit(rel.z) } };
-  });
+  };
+  const hueChannels = channels.map((ch) => kept(ch));
+  const aside = lightsSetAside(room);
   const out = zones.map((z) => {
     const next = cubed.get(z) ?? z;
     const gone = left.get(z.id);
     return gone ? { ...next, channelIndices: next.channelIndices.filter((i) => !gone.has(i)) } : next;
   });
-  return { ...room, zones: out, hueChannels };
+  return { ...room, zones: out, hueChannels, ...(aside.length > 0 ? { hueLightsAside: aside.map((ch) => kept(ch, true)) } : {}) };
 }
 
 function finiteZone(z: HueZone): boolean {

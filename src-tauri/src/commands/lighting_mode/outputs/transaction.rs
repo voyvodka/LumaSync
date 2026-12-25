@@ -212,6 +212,9 @@ pub(super) struct Transaction<'a, R: Runtime> {
     /// The output the last apply had for the mode, and the ones an apply of this turn found dead.
     aimed_at: Option<UsbOutputPlan>,
     failed_outputs: Vec<UsbOutputPlan>,
+    /// Those, each with the code it failed with; `None` while the turn has asked no strip to carry a
+    /// mode and ended none.
+    not_started: Option<Vec<NotStarted>>,
     /// The level what runs was at when the turn began, a dim since its start included.
     level_before: Option<f32>,
 }
@@ -236,6 +239,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             waits_for_sink: false,
             aimed_at: None,
             failed_outputs: Vec::new(),
+            not_started: None,
             level_before,
         }
     }
@@ -281,13 +285,20 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     ) -> Result<LightingModeCommandResult, String> {
         let stored = self.state.tuning.stored();
         self.applied_generation = stored.generation;
-        let payload = payload_for(*kind, targets, &stored, self.persisted().as_ref());
+        let payload = payload_for(
+            *kind,
+            targets,
+            &stored,
+            self.persisted().as_ref(),
+            self.driver.stream_area_id().as_deref(),
+        );
         let hue_output = self.driver.output_live();
         info!(
             "[outputs] #{} apply {:?} on {:?}",
             self.ticket, payload.kind, payload.targets
         );
         let failed = self.failed_outputs.clone();
+        self.not_started.get_or_insert_default();
         let applied = blocking(self.app, move |app| {
             // Before the apply: a start that fails takes long enough for the watcher to act.
             let strips = strips_from(
@@ -335,6 +346,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
 
     async fn stop_lighting(&mut self) -> Result<LightingModeCommandResult, String> {
         info!("[outputs] #{} stop lighting", self.ticket);
+        self.not_started.get_or_insert_default();
         blocking(self.app, stop_lighting_blocking).await
     }
 
@@ -578,6 +590,9 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             } else {
                 hue_up && self.state.outputs.owner() == HueOwner::Transaction
             };
+        if user_off || running.kind != LightingModeKind::Off {
+            self.not_started.get_or_insert_default();
+        }
         self.state.tuning.close(None).await;
         // The worker holds a handle on the Hue sender, which exits only once
         // every handle is gone, so the worker stops first — whatever its
@@ -1096,6 +1111,11 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             let Some(failed) = self.aimed_at.take() else {
                 break;
             };
+            let reason = result.status.details.as_deref().unwrap_or_default();
+            self.not_started.get_or_insert_default().push(NotStarted {
+                output: failed.clone(),
+                code: code_of(reason).to_string(),
+            });
             self.failed_outputs.push(failed);
             let connected = self.app.state::<LocalOutputRegistry>().connected_outputs();
             if connected
@@ -1350,7 +1370,13 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         }
     }
 
-    fn finish(self, ending: Ending) -> ApplyOutputsResult {
+    fn finish(mut self, ending: Ending) -> ApplyOutputsResult {
+        if let Some(not_started) = self.not_started.take() {
+            let registry = self.app.state::<LocalOutputRegistry>();
+            if registry.turn_ended(not_started) {
+                crate::lights::note_changed(self.app);
+            }
+        }
         let status = match ending {
             Ending::Superseded => outputs_status(
                 "OUTPUTS_SUPERSEDED",

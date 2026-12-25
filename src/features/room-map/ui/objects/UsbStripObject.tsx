@@ -9,6 +9,7 @@ import { keepStripInside, type RoomBox } from "../../model/pieceGeometry";
 import { addStripCorner, removeStripCorner } from "../../model/stripCorners";
 import { pointsAt, withPointAt } from "../../model/stripPath";
 import type { WallOpening } from "../../model/roomStructures";
+import { type PoleOutline, polePoints } from "../../model/stripWrap";
 import { BacklightBand } from "./BacklightBand";
 import { useLanding } from "./useLanding";
 import { usePointerDrag } from "./usePointerDrag";
@@ -40,6 +41,8 @@ interface UsbStripObjectProps {
   /** The screen it is behind, once its layout is known: drawn there as its tape, and along its own run
    *  only while it is dragged off. */
   behind?: PlanBacklight | null;
+  /** What it is wound round, drawn in place of a run. */
+  pole?: PoleOutline;
   /** The running mode's colours along that tape. */
   stops?: readonly number[];
   /** Its start's height over the floor, by which points on one spot of the plan are told apart. */
@@ -67,6 +70,9 @@ const SPOT_SNAP_M = 0.06;
 /** Over the gaps `StructurePlan` cuts out of the walls. */
 const OVER_OPENINGS = 14;
 
+/** The tape stands clear of the pole it is drawn round. */
+const TAPE_OFF_M = 0.02;
+
 const NO_STOPS: readonly number[] = [];
 const NO_OPENINGS: readonly WallOpening[] = [];
 
@@ -85,6 +91,7 @@ export const UsbStripObject = memo(function UsbStripObject({
   openings = NO_OPENINGS,
   bendable = true,
   behind = null,
+  pole,
   stops = NO_STOPS,
   startHeight = 0,
   point = null,
@@ -165,7 +172,7 @@ export const UsbStripObject = memo(function UsbStripObject({
   });
 
   const handlePointerDown = (
-    e: React.PointerEvent<HTMLDivElement | SVGLineElement | SVGPathElement>,
+    e: React.PointerEvent<HTMLDivElement | SVGLineElement | SVGPathElement | SVGPolygonElement>,
     handle: HandleType,
     from: UsbStripPlacement = local,
   ) => {
@@ -266,6 +273,33 @@ export const UsbStripObject = memo(function UsbStripObject({
     />
   );
   if (band && !held) return <>{band}</>;
+
+  if (pole) {
+    const at = { ...pole, x: pole.x + local.startX - placement.startX, y: pole.y + local.startY - placement.startY };
+    return (
+      <svg
+        data-object-id={usbStripObjectId(placement.stripId)}
+        className="absolute inset-0 w-full h-full"
+        style={{ zIndex: selected ? LINE_LAYER.picked : LINE_LAYER.idle, pointerEvents: "none", overflow: "visible" }}
+      >
+        <polygon points={polePoints(at, pxPerMeter)} fill="var(--lm-ink-faint)" />
+        <polygon {...run} points={polePoints(at, pxPerMeter, TAPE_OFF_M)} data-strip-pole="" />
+        <polygon
+          points={polePoints(at, pxPerMeter, TAPE_OFF_M)}
+          fill="transparent"
+          stroke="transparent"
+          strokeWidth="14"
+          style={{ cursor: selected ? "grab" : "pointer", pointerEvents: "all" }}
+          onPointerDown={(e) => handlePointerDown(e, "line")}
+          {...drag.bind}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (e.detail === 0) onSelect(placement.stripId);
+          }}
+        />
+      </svg>
+    );
+  }
 
   return (
     <>

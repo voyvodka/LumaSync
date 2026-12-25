@@ -1,7 +1,12 @@
 import type { HueChannelPlacement, RoomMapConfig, UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { lightsSetAside } from "@/shared/contracts/roomMap";
+
+import { numberedAs } from "./hueLightNumbers";
 
 const hueChannelKey = (channel: HueChannelPlacement) =>
   `${channel.entertainmentAreaId ?? ""}:${channel.channelIndex}`;
+// A light set aside has no number of its own.
+const asideKey = (light: HueChannelPlacement) => `${light.entertainmentAreaId ?? ""}:${light.lightKey ?? `#${light.channelIndex}`}`;
 const usbStripKey = (strip: UsbStripPlacement) => strip.stripId;
 
 /** The fields of `from` → `to` that differ, removed ones as `undefined`. */
@@ -48,8 +53,10 @@ function mergeRecords<T extends object>(
  * its own last save (`base`) applied — the USB roster, LED Setup's count sync and the Devices
  * channel map write `usbStrips` and `hueChannels` too, so those two merge record by record rather
  * than as whole arrays. Fields compare by reference, which the reducer keeps for anything an edit
- * did not touch. A field the editor removed is written `undefined`, so it leaves the file. With no
- * `base` (nothing loaded, or the last save failed) `next` is written whole.
+ * did not touch. A read may have renumbered the lights on file since `next` was made, so both of the
+ * editor's rooms are first put under the file's numbers (`numberedAs`). A field the editor removed is
+ * written `undefined`, so it leaves the file. With no `base` (nothing loaded, or the last save failed)
+ * `next` is written whole.
  */
 export function mergeEditorSave(
   stored: RoomMapConfig,
@@ -57,6 +64,7 @@ export function mergeEditorSave(
   next: RoomMapConfig,
 ): RoomMapConfig {
   if (base === null) return next;
+  const [was, is] = [numberedAs(base, stored), numberedAs(next, stored)];
   const merged: Record<string, unknown> = { ...stored };
   const keys = new Set([...Object.keys(base), ...Object.keys(next)]) as Set<keyof RoomMapConfig>;
   for (const key of keys) {
@@ -66,12 +74,15 @@ export function mergeEditorSave(
     } else if (key === "hueChannels") {
       merged.hueChannels = mergeRecords(
         stored.hueChannels ?? [],
-        base.hueChannels ?? [],
-        next.hueChannels ?? [],
+        was.hueChannels ?? [],
+        is.hueChannels ?? [],
         hueChannelKey,
       );
+    } else if (key === "hueLightsAside") {
+      const aside = mergeRecords(lightsSetAside(stored), lightsSetAside(was), lightsSetAside(is), asideKey);
+      merged.hueLightsAside = aside.length > 0 ? aside : undefined;
     } else {
-      merged[key] = next[key];
+      merged[key] = is[key];
     }
   }
   return merged as unknown as RoomMapConfig;

@@ -327,6 +327,8 @@ export const hueHandlers = {
       channels: hue.channels.map((c, ordinal) => ({
         index: ordinal,
         channelId: c.index,
+        // The light's own, so removing one in the panel numbers the rest anew and they are still known.
+        lightKey: `entertainment-${c.index}:0`,
         lightIds: [`light-${c.index}`],
         positionX: c.stored?.x ?? 0,
         positionY: c.stored?.y ?? 0,

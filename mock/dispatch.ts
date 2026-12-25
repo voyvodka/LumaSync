@@ -37,6 +37,7 @@ const SLOW_COMMANDS: Record<string, number> = {
   run_serial_health_check: 800,
   test_wled_bridge: 1500,
   pair_hue_bridge: 400,
+  blink_light: 1500,
 };
 
 export function isPassthrough(command: string): boolean {

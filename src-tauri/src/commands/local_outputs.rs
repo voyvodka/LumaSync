@@ -5,13 +5,14 @@
 //! strips that may run beside it (`lighting_mode/strip_set.rs`). See
 //! docs/architecture/device-output.md.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard};
 
 use serde::Serialize;
 
 use super::device_connection::{
     command_status, failed_connect_status, now_unix_ms, SerialConnectionStatus, SerialFirmwareInfo,
+    SerialPortDescriptor, MISSES_BEFORE_LOST,
 };
 use super::status::CommandStatus;
 use super::wled_sink::WledSinkConfig;
@@ -90,6 +91,87 @@ pub enum UsbOutputPlan {
     Wled(WledSinkConfig),
 }
 
+impl UsbOutputPlan {
+    /// The LED count and protocol of a WLED device can change under a run; its address is what it is.
+    pub fn is_same_output(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Wled(one), Self::Wled(other)) => one.ip == other.ip,
+            _ => self == other,
+        }
+    }
+}
+
+/// A serial port on the watcher's listing.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ListedPort {
+    pub supported: bool,
+    /// What the adapter calls itself.
+    pub product: Option<String>,
+}
+
+/// A strip a run asked for that did not start.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NotStarted {
+    pub output: UsbOutputPlan,
+    /// The code its open or its first write failed with.
+    pub code: String,
+}
+
+/// What the newest run came to. Copied here when it is known: the runtime's own record is behind a lock
+/// that a mode change holds for seconds.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LastRun {
+    /// The outputs it writes, a test's or a scene's too.
+    pub writes: Vec<UsbOutputPlan>,
+    pub drives_hue: bool,
+    /// Asked for beside the mode's strip.
+    beside: Vec<NotStarted>,
+    /// Asked to be the mode's strip, before the turn went on with another one or ended the mode.
+    mode_strip: Vec<NotStarted>,
+}
+
+impl LastRun {
+    pub fn writes(&self, output: &UsbOutputPlan) -> bool {
+        self.writes.iter().any(|one| one.is_same_output(output))
+    }
+
+    /// The code `output` failed with, when it was asked for and did not start.
+    pub fn failure_of(&self, output: &UsbOutputPlan) -> Option<&str> {
+        self.beside
+            .iter()
+            .chain(&self.mode_strip)
+            .find(|one| one.output.is_same_output(output))
+            .map(|one| one.code.as_str())
+    }
+
+    fn forget(&mut self, output: &UsbOutputPlan) -> bool {
+        let before = self.beside.len() + self.mode_strip.len();
+        self.beside.retain(|one| !one.output.is_same_output(output));
+        self.mode_strip
+            .retain(|one| !one.output.is_same_output(output));
+        before != self.beside.len() + self.mode_strip.len()
+    }
+}
+
+/// Everything here that says how a strip is, read under one lock.
+#[derive(Clone, Default)]
+pub struct LocalFacts {
+    /// `None` until the watcher's first listing.
+    pub ports: Option<BTreeMap<String, ListedPort>>,
+    /// Ports a connect is opening now.
+    pub connecting: BTreeSet<String>,
+    pub serial: BTreeMap<String, SerialOutputStatus>,
+    /// Listed ports whose connect ended before it could open them, and its code. They get no entry
+    /// (`serial_failed`).
+    pub unopened: BTreeMap<String, String>,
+    pub wled: Option<WledSinkConfig>,
+    pub wled_reachable: bool,
+    pub wled_restore: Option<WledRestoreStatus>,
+    /// A WLED device was asked for or bound this session: the launch has had its look.
+    pub wled_asked: bool,
+    pub run: LastRun,
+}
+
 impl SerialOutputStatus {
     fn unplugged(&mut self) {
         let lost = failed_connect_status(
@@ -125,6 +207,25 @@ struct Inner {
     /// The launch's restore, until it is over. Under this lock with the binding itself, so a forget
     /// that lands while the device is being asked keeps it from being bound.
     wled_restore: Option<WledRestoreStatus>,
+    wled_asked: bool,
+    ports: Option<BTreeMap<String, ListedPort>>,
+    /// Listings in a row that a port of `ports` was missing from.
+    port_misses: BTreeMap<String, u8>,
+    connecting: BTreeSet<String>,
+    unopened: BTreeMap<String, String>,
+    run: LastRun,
+}
+
+/// A connect under way, until its answer is recorded or this is dropped.
+pub struct Connecting<'a> {
+    registry: &'a LocalOutputRegistry,
+    port: String,
+}
+
+impl Drop for Connecting<'_> {
+    fn drop(&mut self) {
+        self.registry.lock().connecting.remove(&self.port);
+    }
 }
 
 pub struct LocalOutputRegistry {
@@ -144,6 +245,12 @@ impl Default for LocalOutputRegistry {
                 wled_reachable: true,
                 wled_generation: 0,
                 wled_restore: None,
+                wled_asked: false,
+                ports: None,
+                port_misses: BTreeMap::new(),
+                connecting: BTreeSet::new(),
+                unopened: BTreeMap::new(),
+                run: LastRun::default(),
             }),
         }
     }
@@ -237,10 +344,12 @@ fn bind_wled(inner: &mut Inner, config: WledSinkConfig) -> LocalOutputsSnapshot 
     }
     inner.wled = Some(config);
     inner.wled_restore = None;
+    inner.wled_asked = true;
     // Answering until the probe says otherwise: both callers read `/json/info` just before
     // binding — the add row's discover and the launch's probe.
     inner.wled_reachable = true;
     inner.wled_generation += 1;
+    inner.run.forget(&UsbOutputPlan::Wled(config));
     inner.changed()
 }
 
@@ -270,6 +379,9 @@ impl LocalOutputRegistry {
                 let at = inner.stamp();
                 inner.serial_connected_at.insert(port.clone(), at);
             }
+            inner.connecting.remove(&port);
+            inner.unopened.remove(&port);
+            inner.run.forget(&UsbOutputPlan::Serial(port.clone()));
             inner.serial.insert(
                 port.clone(),
                 SerialOutputStatus {
@@ -294,9 +406,13 @@ impl LocalOutputRegistry {
         status: SerialConnectionStatus,
     ) -> LocalOutputsSnapshot {
         let mut inner = self.lock();
+        if let Some(port) = admitted_port {
+            inner.connecting.remove(port);
+        }
         let live = admitted_port
             .is_some_and(|port| inner.serial.get(port).is_some_and(|entry| entry.connected));
         if let Some(port) = admitted_port.filter(|_| !live) {
+            inner.unopened.remove(port);
             inner.serial.insert(
                 port.to_string(),
                 SerialOutputStatus {
@@ -311,6 +427,114 @@ impl LocalOutputRegistry {
         inner.changed()
     }
 
+    /// A connect of `port` starts.
+    pub fn connect_started(&self, port: &str) -> Connecting<'_> {
+        self.lock().connecting.insert(port.to_string());
+        Connecting {
+            registry: self,
+            port: port.to_string(),
+        }
+    }
+
+    /// A connect of `port` ended with `code` before it could open it. Kept for a listed port alone: any
+    /// other name came straight from IPC.
+    pub fn connect_refused(&self, port: &str, code: &str) {
+        let mut inner = self.lock();
+        inner.connecting.remove(port);
+        let listed = inner
+            .ports
+            .as_ref()
+            .is_some_and(|ports| ports.contains_key(port));
+        if listed {
+            inner.unopened.insert(port.to_string(), code.to_string());
+        }
+    }
+
+    /// The watcher's listing, unsupported ports included. A port is off it after as many listings
+    /// without it as make an unplug. True when that changed something.
+    pub fn ports_listed(&self, listed: &[SerialPortDescriptor]) -> bool {
+        let mut inner = self.lock();
+        let before = inner.ports.take();
+        let mut now: BTreeMap<String, ListedPort> = listed
+            .iter()
+            .map(|port| {
+                let product = port.usb.as_ref().and_then(|usb| usb.product.clone());
+                let supported = port.is_supported;
+                (port.name.clone(), ListedPort { supported, product })
+            })
+            .collect();
+        inner.port_misses.retain(|name, _| !now.contains_key(name));
+        for (name, port) in before.iter().flatten() {
+            if now.contains_key(name) {
+                continue;
+            }
+            let misses = inner.port_misses.entry(name.clone()).or_default();
+            *misses += 1;
+            if *misses < MISSES_BEFORE_LOST {
+                now.insert(name.clone(), port.clone());
+            }
+        }
+        inner.port_misses.retain(|name, _| now.contains_key(name));
+        inner.unopened.retain(|name, _| now.contains_key(name));
+        let changed = before.as_ref() != Some(&now);
+        inner.ports = Some(now);
+        changed
+    }
+
+    /// A mode was applied, or ended: what it writes now, and what it asked for beside its own strip and
+    /// did not get.
+    pub fn run_applied(
+        &self,
+        writes: Vec<UsbOutputPlan>,
+        drives_hue: bool,
+        beside: Vec<NotStarted>,
+    ) -> bool {
+        let mut inner = self.lock();
+        let mut run = LastRun {
+            writes,
+            drives_hue,
+            beside,
+            mode_strip: inner.run.mode_strip.clone(),
+        };
+        let writes = run.writes.clone();
+        run.mode_strip.retain(|one| {
+            !writes
+                .iter()
+                .any(|output| output.is_same_output(&one.output))
+        });
+        let changed = inner.run != run;
+        inner.run = run;
+        changed
+    }
+
+    /// A turn at the lights is over: the strips it asked to carry the mode that did not start.
+    pub fn turn_ended(&self, failed: Vec<NotStarted>) -> bool {
+        let mut inner = self.lock();
+        let changed = inner.run.mode_strip != failed;
+        inner.run.mode_strip = failed;
+        changed
+    }
+
+    /// `output` counts as not asked yet. True when a run had asked it and it did not start.
+    pub fn forget_failure(&self, output: &UsbOutputPlan) -> bool {
+        self.lock().run.forget(output)
+    }
+
+    pub fn facts(&self) -> LocalFacts {
+        let inner = self.lock();
+        LocalFacts {
+            ports: inner.ports.clone(),
+            connecting: inner.connecting.clone(),
+            serial: inner.serial.clone(),
+            unopened: inner.unopened.clone(),
+            wled: inner.wled,
+            wled_reachable: inner.wled_reachable,
+            wled_restore: inner.wled_restore.clone(),
+            wled_asked: inner.wled_asked,
+            run: inner.run.clone(),
+        }
+    }
+
     /// A WLED device bound to the "usb" channel. Connected strips stay connected; the same device bound
     /// again keeps its place in the connect order, a different one takes a new place.
     pub fn wled_bound(&self, config: WledSinkConfig) -> LocalOutputsSnapshot {
@@ -323,6 +547,7 @@ impl LocalOutputRegistry {
         if inner.wled.is_some() {
             return None;
         }
+        inner.wled_asked = true;
         inner.wled_restore = Some(WledRestoreStatus {
             ip: ip.to_string(),
             status: None,
@@ -383,6 +608,13 @@ impl LocalOutputRegistry {
         // Nothing talked to it: what the probe last said still stands.
         inner.wled_generation += 1;
         Some(inner.changed())
+    }
+
+    /// `output` is the bound WLED device, and it has stopped answering.
+    pub fn is_silent(&self, output: &UsbOutputPlan) -> bool {
+        let inner = self.lock();
+        let bound = inner.wled.map(UsbOutputPlan::Wled);
+        !inner.wled_reachable && bound.is_some_and(|bound| bound.is_same_output(output))
     }
 
     /// The bound WLED device to probe, with the binding it belongs to.
@@ -609,6 +841,7 @@ pub fn announce<R: tauri::Runtime>(app: &tauri::AppHandle<R>, snapshot: LocalOut
     ) {
         log::warn!("[local-outputs] could not announce the change: {error}");
     }
+    crate::lights::note_changed(app);
 }
 
 /// Every local output this session knows of. Never fails: a poisoned lock still holds the last

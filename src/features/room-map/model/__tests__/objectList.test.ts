@@ -114,6 +114,17 @@ describe("buildObjectList", () => {
     expect(rows[2].label).toBe("roomMap:hueChannel.unresolvedLabel");
   });
 
+  it("numbers furniture that shares a name, a name of its own included", () => {
+    const at = { x: 0, y: 0, width: 0.45, height: 0.4 };
+    const nightstand = { type: "storage" as const, variant: "nightstand" as const, ...at };
+    const rows = buildObjectList(
+      configWith({ furniture: [{ id: "a", ...nightstand }, { id: "b", type: "bed", ...at }, { id: "c", ...nightstand }, { id: "d", ...nightstand, label: "Mine" }, { id: "e", type: "sofa", ...at, label: "Mine" }] }),
+      t,
+    );
+    const name = "roomMap:furniture.variant.nightstand";
+    expect(rows.map((r) => r.label)).toEqual([name, "roomMap:furniture.type.bed", `${name} 2`, "Mine", "Mine 2"]);
+  });
+
   it("carries lock state and the Hue zone assignment through onto the row", () => {
     const rows = buildObjectList(
       configWith({

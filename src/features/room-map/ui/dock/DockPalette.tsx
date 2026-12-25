@@ -1,12 +1,13 @@
 import { lazy, type MouseEvent, Suspense, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { FurnitureType, RoomMapConfig, ScreenKind } from "@/shared/contracts/roomMap";
+import type { FurnitureType, FurnitureVariant, RoomMapConfig, ScreenKind } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
 import { IconPlus } from "@/shared/ui/icons";
 
 import type { NewPiece } from "../../model/furnitureKinds";
 import type { LibraryDrop } from "../../model/libraryDrop";
+import type { PlacedScreen } from "../../model/placeAtWall";
 import type { NewPicture } from "../../model/wallItems";
 import { usePaletteKeys } from "../../state/usePaletteKeys";
 import { IconTemplates } from "./dockIcons";
@@ -26,8 +27,9 @@ export interface DockPaletteProps {
   screen: ScreenKind | null;
   onAddPicture: (picture: NewPicture, event: MouseEvent<HTMLButtonElement>) => void;
   onAddPieces: (pieces: readonly NewPiece[], event: MouseEvent<HTMLButtonElement>) => void;
-  onAddFurniture: (type: FurnitureType, event: MouseEvent<HTMLButtonElement>) => void;
+  onAddFurniture: (type: FurnitureType, event: MouseEvent<HTMLButtonElement>, variant?: FurnitureVariant) => void;
   onAddTv: Press;
+  onAddScreen: (placed: PlacedScreen, event: MouseEvent<HTMLButtonElement>) => void;
   /** The TV card once there is a TV: it takes you to the one there is. */
   onSelectTv: Press;
   onAddStrip: Press;
@@ -41,7 +43,7 @@ export interface DockPaletteProps {
   room: RoomSize;
 }
 
-export function DockPalette({ config, screen, onAddPicture, onAddPieces, onAddFurniture, onAddTv, onSelectTv, onAddStrip, onAddZone, onTemplates, templatesOpen = false, templatesId, hue, drop, room }: DockPaletteProps) {
+export function DockPalette({ config, screen, onAddPicture, onAddPieces, onAddFurniture, onAddTv, onAddScreen, onSelectTv, onAddStrip, onAddZone, onTemplates, templatesOpen = false, templatesId, hue, drop, room }: DockPaletteProps) {
   const { t } = useTranslation();
   const addRef = useRef<HTMLButtonElement | null>(null);
   const noteRef = useRef<HTMLSpanElement | null>(null);
@@ -125,6 +127,7 @@ export function DockPalette({ config, screen, onAddPicture, onAddPieces, onAddFu
             drop={drop}
             onAddFurniture={closing(onAddFurniture)}
             onAddTv={closing(onAddTv)}
+            onAddScreen={closing(onAddScreen)}
             onSelectTv={closing(onSelectTv)}
             onAddStrip={closing(onAddStrip)}
             onAddZone={closing(onAddZone)}

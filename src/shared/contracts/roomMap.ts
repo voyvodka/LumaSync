@@ -67,7 +67,8 @@ export type HueChannelHeightOrigin =
 /** Persisted position of a Hue channel; when `zoneId` is set, `zoneRelativePosition`
  * is authoritative and absolute `x/y/z` are derived from the zone at runtime. */
 export interface HueChannelPlacement {
-  /** Channel index within the entertainment area (0-based) */
+  /** Channel index within the entertainment area (0-based), as of its last read: `hueLightNumbers.ts`
+   *  renumbers every room when the bridge has. */
   channelIndex: number;
   /** Parent entertainment area — `channelIndex` is unique only *within* one, so
    *  without this two areas' channel 0 are a single record. Nullable like
@@ -78,6 +79,10 @@ export interface HueChannelPlacement {
    * only on a contiguous area. Absent ⇒ unresolved, and the write-back refuses
    * rather than substituting the ordinal. Nullable: Rust echoes `None` as `null`. */
   channelId?: number | null;
+  /** The light itself, as `HueAreaChannelInfo.lightKey` names it: both numbers above are handed out anew
+   *  when a light leaves the area or joins it. Absent ⇒ not read since keys were kept, and matched by
+   *  `channelId` until a clean read fills it. Empty ⇒ that read found no light for it, and none ever takes it. */
+  lightKey?: string | null;
   /** Horizontal position: -1=left wall, +1=right wall */
   x: number;
   /** Vertical position (depth/front-back): -1=back wall, +1=front (TV wall) */
@@ -166,6 +171,12 @@ export function replaceHueChannel(
   return channels.map((channel) => (isSameHueChannel(channel, updated) ? updated : channel));
 }
 
+/** The lights set aside in a room; a list this build cannot read is none. */
+export function lightsSetAside(room: Pick<RoomMapConfig, "hueLightsAside">): readonly HueChannelPlacement[] {
+  const stored: unknown = room.hueLightsAside;
+  return Array.isArray(stored) ? (stored as HueChannelPlacement[]).filter((light) => typeof light === "object" && light !== null) : [];
+}
+
 /** The one light, across areas: an index names another in each. */
 export function isSameHueChannel(a: HueChannelPlacement, b: HueChannelPlacement): boolean {
   return a.channelIndex === b.channelIndex && areaKey(a) === areaKey(b);
@@ -250,13 +261,31 @@ export interface UsbStripPlacement {
    *  read through `resolveStripRises`. Beside `corners` and not in them, since a build that knows
    *  corners alone writes each back as `{x, y}`. */
   rises?: number[] | null;
+  /** Wound round a pole whose middle is the start point. The end is written equal to it, so a build that
+   *  does not know this finds no run to stretch. Drawing-only, read through `resolveStripWrap`. */
+  wrap?: StripWrap | null;
+}
+
+export interface StripWrap {
+  diameterMeters: number;
+  turns: number;
+  /** How long the tape is, where no density says. */
+  lengthMeters?: number;
+}
+
+/** The pole a strip is wound round, else none: one whose size or turns cannot be read is no pole. */
+export function resolveStripWrap(strip: Pick<UsbStripPlacement, "wrap">): StripWrap | null {
+  const { diameterMeters, turns, lengthMeters } = (strip.wrap ?? {}) as Partial<Record<keyof StripWrap, unknown>>;
+  const usable = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
+  return usable(diameterMeters) && usable(turns) ? { diameterMeters, turns, ...(usable(lengthMeters) && { lengthMeters }) } : null;
 }
 
 export const MAX_STRIP_CORNERS = 8;
 
 /** The stored corners when every one is a finite point and there are no more than the cap; any bad
- *  entry reads the strip as straight rather than half-bent. */
+ *  entry reads the strip as straight rather than half-bent. None round a pole. */
 export function resolveStripCorners(strip: UsbStripPlacement): RoomCorner[] {
+  if (resolveStripWrap(strip)) return [];
   const stored: unknown = strip.corners;
   if (!Array.isArray(stored) || stored.length === 0 || stored.length > MAX_STRIP_CORNERS) return [];
   const corners: RoomCorner[] = [];
@@ -268,8 +297,10 @@ export function resolveStripCorners(strip: UsbStripPlacement): RoomCorner[] {
   return corners;
 }
 
-/** The strip's run as points: its start, each corner, its end. */
+/** The strip's run as points: its start, each corner, its end. Round a pole both are its middle, wherever
+ *  an older build pulled the end to. */
 export function stripPoints(strip: UsbStripPlacement): RoomCorner[] {
+  if (resolveStripWrap(strip)) return [{ x: strip.startX, y: strip.startY }, { x: strip.startX, y: strip.startY }];
   return [{ x: strip.startX, y: strip.startY }, ...resolveStripCorners(strip), { x: strip.endX, y: strip.endY }];
 }
 
@@ -282,7 +313,7 @@ export interface StripPoint extends RoomCorner {
  *  that knows corners alone leaves one too many when it takes a corner out. All of them 0 is none. */
 export function resolveStripRises(strip: UsbStripPlacement): number[] | null {
   const stored: unknown = strip.rises;
-  if (!Array.isArray(stored) || stored.length !== resolveStripCorners(strip).length + 1) return null;
+  if (resolveStripWrap(strip) || !Array.isArray(stored) || stored.length !== resolveStripCorners(strip).length + 1) return null;
   if (!stored.every((rise): rise is number => typeof rise === "number" && Number.isFinite(rise))) return null;
   return stored.some((rise) => Math.abs(rise) > 1e-6) ? stored : null;
 }
@@ -321,10 +352,12 @@ export function stripCentre(strip: UsbStripPlacement): RoomCorner {
 export function translateStrip<T extends UsbStripPlacement>(strip: T, dx: number, dy: number): T {
   const mm = (v: number) => Math.round(v * 1000) / 1000;
   const corners = resolveStripCorners(strip);
+  const [startX, startY] = [mm(strip.startX + dx), mm(strip.startY + dy)];
+  if (resolveStripWrap(strip)) return { ...strip, startX, startY, endX: startX, endY: startY };
   return {
     ...strip,
-    startX: mm(strip.startX + dx),
-    startY: mm(strip.startY + dy),
+    startX,
+    startY,
     endX: mm(strip.endX + dx),
     endY: mm(strip.endY + dy),
     ...(corners.length > 0 ? { corners: corners.map((c) => ({ x: mm(c.x + dx), y: mm(c.y + dy) })) } : {}),
@@ -1046,6 +1079,10 @@ export interface RoomMapConfig {
    * stored here and will land later in their own arrays.
    */
   zones: HueZone[];
+  /** Lights that left their area, each as it stood here, so one added again goes back to its place. The
+   *  numbers in them are the ones they had and name no light now; `lightKey` does. Read through
+   *  `lightsSetAside`. */
+  hueLightsAside?: HueChannelPlacement[];
   /**
    * @deprecated Read-only fallback during the migration shim window. The
    * `1 → 2` migration converts these into `zones[]: HueZone[]`

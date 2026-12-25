@@ -57,6 +57,15 @@ pub(crate) struct SavedSetup {
     pub hardware: SavedHardware,
 }
 
+impl DrivenStrip {
+    /// It has a layout of its own that can drive LEDs.
+    pub fn laid_out(&self) -> bool {
+        self.saved
+            .as_ref()
+            .is_some_and(|setup| setup.usable_layout().is_some())
+    }
+}
+
 impl SavedSetup {
     fn of(strip: &LedStrip) -> Self {
         let decoded = decode_strip(strip);
@@ -78,11 +87,8 @@ impl SavedSetup {
             .with_saved(self.hardware.serial_baud, self.hardware.white_tone)
     }
 
-    /// A layout that can drive LEDs: more than one of them, and nothing `validate` refuses.
     fn usable_layout(&self) -> Option<&LedCalibrationConfig> {
-        self.layout
-            .as_ref()
-            .filter(|layout| layout.total_leds > 1 && layout.validate().is_ok())
+        self.layout.as_ref().filter(|layout| layout.drives_leds())
     }
 }
 
@@ -129,6 +135,8 @@ pub(crate) struct StripSet {
     /// The saved strip a setting with no strip named applies to (`primary_strip`), whether or not
     /// it is connected.
     pub primary_saved: Option<String>,
+    /// A test asked for these strips by id (`only`).
+    pub named: bool,
 }
 
 impl StripSet {
@@ -136,6 +144,29 @@ impl StripSet {
     pub fn without(mut self, failed: &[UsbOutputPlan]) -> Self {
         self.driven.retain(|strip| !failed.contains(&strip.output));
         self
+    }
+
+    /// The strips named by `ids` alone, in that order: the first that is connected is the one a test is
+    /// sized for, and the others run beside it, switched on or not.
+    pub fn only(mut self, ids: &[String]) -> Self {
+        let place = |strip: &DrivenStrip| {
+            let id = strip.strip_id.as_ref()?;
+            ids.iter().position(|named| named == id)
+        };
+        self.driven.retain(|strip| place(strip).is_some());
+        self.driven.sort_by_key(place);
+        Self {
+            primary_saved: None,
+            named: true,
+            ..self
+        }
+    }
+
+    /// Every strip is sent `order`, whatever it has saved.
+    pub fn pin_color_order(&mut self, order: LedColorOrder) {
+        for setup in self.driven.iter_mut().flat_map(|strip| &mut strip.saved) {
+            setup.color_order = order;
+        }
     }
 
     /// What the "usb" channel drives: the output of the strip the mode is for (`payload_index`).
@@ -170,14 +201,13 @@ impl StripSet {
     }
 
     /// The setup of the strip that takes the mode while the saved primary is away, when it has a
-    /// layout of its own to run with. `None` for the primary itself, whose setup every reader with
-    /// no strip named already gets.
+    /// layout of its own to run with, and of one that was named, whatever it has. `None` for the
+    /// primary itself, whose setup every reader with no strip named already gets.
     pub fn stand_in(&self) -> Option<&SavedSetup> {
         let strip = &self.driven[self.payload_index()?];
-        strip
-            .saved
-            .as_ref()
-            .filter(|setup| strip.strip_id != self.primary_saved && setup.usable_layout().is_some())
+        strip.saved.as_ref().filter(|setup| {
+            self.named || (strip.strip_id != self.primary_saved && setup.usable_layout().is_some())
+        })
     }
 
     /// Who is driven beside the payload strip. The payload keeps every rule it has today — its
@@ -201,7 +231,7 @@ impl StripSet {
                 fan.unsaved.push(index);
                 continue;
             };
-            let reason = if !setup.enabled {
+            let reason = if !setup.enabled && !self.named {
                 Some(LeftOutReason::Disabled)
             } else if setup.layout.is_none() {
                 Some(LeftOutReason::NoLayout)
@@ -333,5 +363,6 @@ pub(crate) fn resolve_strips(saved: &[LedStrip], connected: Vec<UsbOutputPlan>) 
             .iter()
             .find(|strip| strip.enabled)
             .map(|strip| strip.id.clone()),
+        named: false,
     }
 }

@@ -9,7 +9,8 @@ import { type Extra, EXTRA_SIZE, extraAt, type NewPiece } from "./furnitureKinds
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
 import { lightHeightMetres } from "./lightSeat";
 import { furnitureObjectId } from "./objectId";
-import { coveredHalf, freeSpotFor } from "./pieceGeometry";
+import { floorSpot } from "./floorSpot";
+import { coveredHalf } from "./pieceGeometry";
 import { outsideOutline } from "./roomFootprint";
 import type { NewPicture } from "./wallItems";
 import { freeWallSpot } from "./wallSpace";
@@ -85,11 +86,8 @@ const middled = (variant: Extra, x: number, y: number): NewPiece => {
 /** The free floor nearest the room's middle, as any other new piece. */
 function onFloor(config: RoomMapConfig, variant: Extra): NewPiece {
   const { width, depth } = EXTRA_SIZE[variant];
-  const { widthMeters, depthMeters } = config.dimensions;
-  const outline = resolveRoomFootprint(config);
   const around = [...config.furniture.filter((f) => resolveFurnitureType(f.type) !== "rug").flatMap(coveredPieces), ...(config.tvAnchor ? [config.tvAnchor] : [])];
-  const spot = freeSpotFor(width, depth, { width: widthMeters, depth: depthMeters }, around, (x, y) => !outsideOutline(x, y, outline));
-  return extraAt(variant, spot ?? { x: (widthMeters - width) / 2, y: (depthMeters - depth) / 2 });
+  return extraAt(variant, floorSpot(config, width, depth, around));
 }
 
 /** One on each side of the screen, alike where two places match, on the top the screen stands over; where that

@@ -5,6 +5,7 @@ import { BoxGeometry, Group, InstancedMesh, Matrix4, MeshBasicMaterial, type Obj
 import { insideRoom, outsideOutline } from "@/features/room-map/model/roomFootprint";
 import { isShapedStrip, type StripLeg, legsThrough } from "@/features/room-map/model/stripCorners";
 import { drawnStripPath, layTape } from "@/features/room-map/model/stripPath";
+import { stripCoil } from "@/features/room-map/model/stripWrap";
 import { NEAR_WALL_M, nearestWall, type WallLine } from "@/features/room-map/model/stripWall";
 import { resolveRoomFootprint, resolveStripDensity, resolveStripRises, type RoomMapConfig, stripCentre, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
@@ -12,6 +13,7 @@ import { classifyFurniture, type FurnitureModel, onAnyPiece } from "../../model/
 import type { Pickable, PickLeg } from "../../model/picking";
 import { roomToScene } from "../../model/roomSpace";
 import { SKIRTING_HEIGHT, SKIRTING_PROUD } from "./environment";
+import { drawCoil } from "./helixTape";
 import { type LedTape, ledTape, TAPE_DEPTH, TAPE_WIDTH } from "./ledTape";
 import { sillBoards, type WallFrame, wallFrames } from "./structures";
 
@@ -38,7 +40,7 @@ export interface DrawnStrip {
   objects: Object3D[];
   /** Everything drawn by the view's scale, the folded rows among them. */
   tapes: LedTape[];
-  pick: Pick<Pickable, "centre" | "half" | "angle" | "legs">;
+  pick: Pick<Pickable, "centre" | "half" | "angle" | "legs" | "outline">;
   pivot: { x: number; z: number };
   /** The runs that lie on a wall with no furniture carrying them, `leg` by its place among those picked: gone while that wall is cut
    *  away under their `top`. */
@@ -146,6 +148,16 @@ export function stripsTop(config: RoomMapConfig, behindScreen: UsbStripPlacement
   return top;
 }
 
+/** How high each column with a strip round it has to stand for all of it, by its id. */
+export function woundColumns(strips: readonly UsbStripPlacement[], config: RoomMapConfig): Map<string, number> {
+  const tops = new Map<string, number>();
+  for (const strip of strips) {
+    const coil = stripCoil(config, strip);
+    if (coil?.pole.column != null) tops.set(coil.pole.column, Math.max(tops.get(coil.pole.column) ?? 0, coil.start + coil.climb + WALL_OVER_STRIP));
+  }
+  return tops;
+}
+
 function dashes(length: number, lying: boolean): LedTape {
   const count = Math.max(1, Math.floor((length + DASH_GAP) / (DASH + DASH_GAP)));
   const dash = Math.min(DASH, length);
@@ -174,8 +186,14 @@ export function drawStrip(
   config: RoomMapConfig,
   models: ReadonlyMap<string, FurnitureModel> = classifyFurniture(config),
   lit = stripPaint(),
+  lambert = false,
 ): DrawnStrip | null {
   const dims = config.dimensions;
+  const coil = stripCoil(config, strip);
+  if (coil) {
+    const { tape, pole, pick, pivot } = drawCoil(coil, strip.ledCount, dims, lit, lambert);
+    return { lit, objects: [tape.group, ...pole], tapes: [tape], pick, pivot, onWalls: [] };
+  }
   const path = drawnStripPath(config, strip);
   const shaped = resolveStripRises(strip) !== null;
   // A leg under a millimetre is a corner dragged onto its neighbour: nothing to draw, and no LEDs

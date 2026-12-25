@@ -57,6 +57,8 @@ mod autostart;
 // Lights off while the user is away, and back when they return.
 mod away;
 mod build_identity;
+// The list of lights. The drivers are the crate of the same name, `::lights`.
+mod lights;
 mod startup_timing;
 
 // Single source for every Tauri event name — see its module doc.
@@ -82,6 +84,7 @@ mod network;
 #[cfg(test)]
 mod ipc_tests;
 
+use self::lights::{blink_light, forget_light, get_lights, retry_light, update_light, LightsState};
 use commands::device_connection::{
     connect_serial_port, list_serial_ports, run_serial_health_check, SerialPortAccess,
 };
@@ -381,6 +384,7 @@ fn register_runtime_health_emitter<R: Runtime>(app: &AppHandle<R>) {
         ) {
             log::warn!("[runtime-health] emit failed: {error}");
         }
+        crate::lights::note_changed(&app);
     }));
 }
 
@@ -790,6 +794,8 @@ pub fn run() {
             }
 
             app.manage(tray_state);
+            // Before whatever says that a light changed.
+            app.manage(LightsState::default());
             app.manage(LocalOutputRegistry::default());
             app.manage(SerialPortAccess::default());
             app.manage(OverlayState::default());
@@ -1075,6 +1081,11 @@ pub fn run() {
             forget_wled_device,
             get_local_outputs,
             disconnect_serial_port,
+            get_lights,
+            update_light,
+            blink_light,
+            retry_light,
+            forget_light,
         ])
         .build(context)
         .expect("error while building tauri application");

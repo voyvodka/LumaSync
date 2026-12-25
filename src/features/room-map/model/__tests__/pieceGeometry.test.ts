@@ -104,7 +104,7 @@ describe("freeSpotFor", () => {
 
   it("keeps clear of what stands there, and of the cut", () => {
     const table = { x: 2, y: 1.5, width: 1, height: 1 };
-    const spot = freeSpotFor(1, 1, room, [table], (x) => x <= 2.5)!;
+    const spot = freeSpotFor(1, 1, room, [table], ({ x1 }) => x1 <= 2.5)!;
     expect(spot.x + 1).toBeLessThanOrEqual(2.5);
     expect(spot.x + 1 <= table.x - 0.05 || spot.y + 1 <= table.y - 0.05 || spot.y >= table.y + 1.05).toBe(true);
   });

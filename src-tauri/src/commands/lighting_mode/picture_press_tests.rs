@@ -109,6 +109,7 @@ fn press_test(rig: &Rig) -> JoinHandle<Result<LedTestPatternResult, String>> {
             brightness: 0.5,
             speed: None,
             targets: Some(vec!["usb".to_string()]),
+            lights: None,
             led_calibration: None,
         },
     ));

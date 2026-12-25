@@ -705,6 +705,10 @@ describe("canvas objects are memoised", () => {
 describe("RoomMapEditor — several pieces at once", () => {
   const CHAIR = { id: "chair", type: "chair" as const, x: 3, y: 2, width: 0.6, height: 0.6, label: "Chair" };
   const piece = (id: string) => document.querySelector(`[data-furniture-id="${id}"]`) as HTMLElement;
+  const press = (id: string, shiftKey = false) => {
+    fireEvent.pointerDown(piece(id), { clientX: 100, clientY: 100, pointerId: 1, shiftKey });
+    fireEvent.pointerUp(piece(id), { clientX: 100, clientY: 100, pointerId: 1, shiftKey });
+  };
 
   it("moves every piece ⇧-clicked into the selection with one drag, as one save", async () => {
     stored({ furniture: [SOFA, CHAIR] });
@@ -792,9 +796,8 @@ describe("RoomMapEditor — several pieces at once", () => {
     expect(last.usbStrips[0]!.startX).toBeGreaterThan(STRIP.startX);
   });
 
-  // A drag moves pieces, the TV, Hue lights and strips. A house lamp in the group followed the pointer all
-  // the way and jumped back as it was let go.
-  it("leaves a house lamp in the selection where it is while the rest are dragged", async () => {
+  // It followed the pointer all the way once and jumped back as it was let go; then it stayed behind.
+  it("takes a house lamp in the selection along, on the way and as it lands", async () => {
     stored({ furniture: [SOFA, CHAIR], structures: [{ id: "lamp", kind: "light", x: 2, y: 1, fixture: "pendant" }] });
     await renderEditor();
     const lamp = document.querySelector<HTMLElement>('[data-object-id="decor-lamp"]')!;
@@ -808,8 +811,81 @@ describe("RoomMapEditor — several pieces at once", () => {
     fireEvent.pointerDown(piece("sofa"), { clientX: 100, clientY: 100, pointerId: 4 });
     fireEvent.pointerMove(piece("sofa"), { clientX: 180, clientY: 100, pointerId: 4, altKey: true });
     expect(piece("chair").style.translate).not.toBe("");
-    expect(lamp.style.translate).toBe("");
+    expect(lamp.style.translate).toBe(piece("chair").style.translate);
     fireEvent.pointerUp(piece("sofa"), { clientX: 180, clientY: 100, pointerId: 4, altKey: true });
+    await flush();
+    expect(lamp.style.translate).toBe("");
+    const last = roomMapSaves()[roomMapSaves().length - 1]!;
+    const moved = last.furniture[0]!.x - SOFA.x;
+    expect(moved).toBeGreaterThan(0);
+    expect((last.structures![0] as { x: number }).x).toBeCloseTo(2 + moved);
+  });
+
+  it("takes what stands on a desk along, on the way and as it lands", async () => {
+    const DESK = { id: "desk", type: "table" as const, variant: "desk" as const, x: 1.8, y: 0, width: 1.4, height: 0.7 };
+    stored({ furniture: [DESK, CHAIR], tvAnchor: { x: 2.2, y: 0.115, width: 0.598, height: 0.05, screenKind: "monitor" } });
+    await renderEditor();
+    press("desk");
+    press("chair", true);
+    await flush();
+    const screenThere = document.querySelector<HTMLElement>('[data-object-id="tv"]')!;
+    fireEvent.pointerDown(piece("chair"), { clientX: 100, clientY: 100, pointerId: 4 });
+    fireEvent.pointerMove(piece("chair"), { clientX: 180, clientY: 100, pointerId: 4, altKey: true });
+    expect(piece("desk").style.translate).not.toBe("");
+    expect(screenThere.style.translate).toBe(piece("desk").style.translate);
+    fireEvent.pointerUp(piece("chair"), { clientX: 180, clientY: 100, pointerId: 4, altKey: true });
+    await flush();
+    const last = roomMapSaves()[roomMapSaves().length - 1]!;
+    expect(last.furniture[0]!.x).toBeGreaterThan(DESK.x);
+    expect(last.tvAnchor!.x - 2.2).toBeCloseTo(last.furniture[0]!.x - DESK.x);
+  });
+
+  it("keeps a locked one still while the rest are dragged", async () => {
+    stored({ furniture: [SOFA, CHAIR, { ...CHAIR, id: "stool", x: 4, locked: true }] });
+    await renderEditor();
+    press("sofa");
+    press("chair", true);
+    press("stool", true);
+    await flush();
+    fireEvent.pointerDown(piece("sofa"), { clientX: 100, clientY: 100, pointerId: 4 });
+    fireEvent.pointerMove(piece("sofa"), { clientX: 180, clientY: 100, pointerId: 4, altKey: true });
+    expect([piece("chair").style.translate !== "", piece("stool").style.translate]).toEqual([true, ""]);
+    fireEvent.pointerUp(piece("sofa"), { clientX: 180, clientY: 100, pointerId: 4, altKey: true });
+  });
+
+  // The rest of the group went with it, and only the one taken away stayed selected.
+  it("takes one away with a second ⇧-click and keeps the rest", async () => {
+    stored({ furniture: [SOFA, CHAIR, { ...CHAIR, id: "stool", x: 4 }] });
+    await renderEditor();
+    press("sofa");
+    press("chair", true);
+    press("stool", true);
+    await flush();
+    expect(piece("sofa").className).toMatch(/grouped/);
+    press("stool", true);
+    await flush();
+    expect(screen.getByTestId("dock-card-name")).toHaveTextContent("roomMap:dock.groupSelected");
+    expect(piece("chair")).toHaveAttribute("data-selected");
+    expect(piece("sofa").className).toMatch(/grouped/);
+    expect(piece("stool").className).not.toMatch(/grouped/);
+  });
+
+  it("moves them all with the arrows as far as the first wall, a held key one step to undo", async () => {
+    stored({ furniture: [SOFA, CHAIR] });
+    const { root } = await renderEditor();
+    press("sofa");
+    press("chair", true);
+    await flush();
+    const at = () => roomMapSaves()[roomMapSaves().length - 1]!.furniture.map((f) => [f.x, f.y]);
+    fireEvent.keyDown(root, { key: "ArrowRight" });
+    for (let i = 0; i < 3; i++) fireEvent.keyDown(root, { key: "ArrowRight", repeat: true });
+    fireEvent.keyDown(root, { key: "ArrowRight", shiftKey: true, repeat: true });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, GESTURE_COALESCE_MS + 50)));
+    // The chair, 0.6 m wide, stops at the wall 5 m off, and the sofa as far behind it as before.
+    expect(at()).toEqual([[2.4, 2], [4.4, 2]]);
+    fireEvent.keyDown(root, { key: "z", code: "KeyZ", ctrlKey: true });
+    await flush();
+    expect(at()).toEqual([[1, 2], [3, 2]]);
   });
 
   it("opens no menu for the selection on a right-click on empty ground", async () => {
@@ -1858,5 +1934,27 @@ describe("RoomMapEditor — the line over the dock", () => {
     await flush();
     await act(async () => fireEvent.click(screen.getByRole("radio", { name: "roomMap:shape.kind.rect" })));
     expect(said()).toBe("");
+  });
+});
+
+describe("RoomMapEditor — a strip round a pole, on the plan", () => {
+  it("goes into the middle of the column it is let go on, over the strip that is round it", async () => {
+    const wound = (stripId: string, x: number) => ({ stripId, startX: x, startY: 2, endX: x, endY: 2, ledCount: 180, ledsPerMeter: 60, wrap: { diameterMeters: 0.1, turns: 8 } });
+    stored({ structures: [{ id: "c", kind: "column", x: 3, y: 2, width: 0.4, depth: 0.4 }], usbStrips: [wound("s1", 3), wound("s2", 1)] });
+    await renderEditor();
+    const pole = (id: string) => document.querySelector(`[data-object-id="usb-${id}"] polygon:last-of-type`)!;
+    const middle = (id: string) => {
+      const xs = pole(id).getAttribute("points")!.split(" ").map((p) => Number(p.split(",")[0]));
+      return (Math.min(...xs) + Math.max(...xs)) / 2;
+    };
+    const metre = (middle("s1") - middle("s2")) / 2;
+    const by = (metres: number) => ({ clientX: 200 + metres * metre, clientY: 200, pointerId: 1 });
+    fireEvent.pointerDown(pole("s2"), { button: 0, ...by(0) });
+    fireEvent.pointerMove(pole("s2"), by(1.9));
+    fireEvent.pointerUp(pole("s2"), by(1.9));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    expect(lastSave()!.usbStrips[1]).toMatchObject({ startX: 3, endX: 3, startY: 2, mountHeightMeters: expect.closeTo(1.1, 0) });
   });
 });
