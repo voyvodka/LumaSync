@@ -116,6 +116,11 @@ check can see a hardcoded string: an English literal in JSX has no key in either
 and `check:i18n` both pass. Catching it is review's job. Unit glyphs (`LED`, `m`, `°`, `W`) stay
 literal on purpose: they read the same in Turkish.
 
+**A decimal is shown through `formatNumber`** (`shared/lib/formatNumber.ts`), never `toFixed` or a bare
+`Intl.NumberFormat`: about twenty places wrote a point beside others that wrote Turkish's comma. It reads the
+interface's language, not the system's, and rounds as `roundTo` does, so a field shows the number it would
+save. `decimalReadouts.test.tsx` reads the room's cards in Turkish. SVG paths, shaders and React keys keep `toFixed`.
+
 Catalogues are TypeScript modules, one per namespace (`src/locales/<lang>/<ns>.ts`), not JSON. TR is
 typed `Catalogue<typeof en…>` and `CustomTypeOptions` types `t()`, so a missing, extra or misspelt
 key is a compile error; JSON gives none of that, and its one advantage, loading one language at a

@@ -1,5 +1,6 @@
 /**
- * What a connect the user asked for sets off elsewhere: the LED Setup nudge and the `usb` output.
+ * What a connect the user asked for sets off elsewhere: the LED Setup nudge (a strip) and the `usb`
+ * output (a strip or a WLED device).
  * What is connected is the registry's to say, never this bus's — see docs/architecture/device-output.md.
  */
 import { createEventBus, type EventBus } from "@/shared/lib/eventBus";
@@ -21,3 +22,13 @@ export function createConnectionEventBus(): ConnectionEventBus {
  * never lives past its React tree.
  */
 export const connectionEvents: ConnectionEventBus = createConnectionEventBus();
+
+/** The user's own connect to a WLED device, never the launch's bind. Apart from the strip's: LED Setup's
+ *  nudge names a port. */
+export type WledConnectionEventBus = EventBus<{ readonly ip: string }>;
+
+export function createWledConnectionEventBus(): WledConnectionEventBus {
+  return createEventBus("wledConnectionEvents");
+}
+
+export const wledConnectionEvents: WledConnectionEventBus = createWledConnectionEventBus();

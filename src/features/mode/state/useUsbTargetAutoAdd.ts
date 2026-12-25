@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import { connectionEvents } from "@/features/device/connectionEvents";
+import { connectionEvents, wledConnectionEvents } from "@/features/device/connectionEvents";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import { normalizeOutputTargets } from "@/shared/contracts/mode";
 
@@ -13,10 +13,10 @@ export interface UsbTargetAutoAddInput {
 }
 
 /**
- * Pressing Connect on a strip is the "I want USB output" intent, as connecting a WLED device is. Only
- * the user's own is announced: a strip that Rust brings back at launch or on a replug leaves the
+ * Pressing Connect on a strip or a WLED device is the "use it" intent; `usb` names either. Only
+ * the user's own is announced: one that Rust brings back at launch or on a replug leaves the
  * outputs as they were, and one the user turned off stays off. A connect made before the restore
- * answered is held until then.
+ * answered is held until then, wherever the user has gone since: Devices may be closed by now.
  */
 export function useUsbTargetAutoAdd({ ready, selectedOutputTargets, onSelectTargets }: UsbTargetAutoAddInput): void {
   const latest = useRef({ ready, selectedOutputTargets, onSelectTargets });
@@ -31,14 +31,14 @@ export function useUsbTargetAutoAdd({ ready, selectedOutputTargets, onSelectTarg
     });
   }).current;
 
-  useEffect(
-    () =>
-      connectionEvents.subscribe(() => {
-        if (latest.current.ready) add();
-        else heldRef.current = true;
-      }),
-    [add],
-  );
+  useEffect(() => {
+    const connected = () => {
+      if (latest.current.ready) add();
+      else heldRef.current = true;
+    };
+    const leave = [connectionEvents.subscribe(connected), wledConnectionEvents.subscribe(connected)];
+    return () => leave.forEach((off) => off());
+  }, [add]);
 
   useEffect(() => {
     if (!ready || !heldRef.current) return;

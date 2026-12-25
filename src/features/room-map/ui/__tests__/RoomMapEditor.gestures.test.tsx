@@ -174,6 +174,30 @@ describe("RoomMapEditor — a drag is one undo step and one save", () => {
   });
 });
 
+// Matched by the key's place on a US keyboard, Ctrl and the key marked Z did nothing on these three.
+describe.each([
+  ["German", "KeyY", "KeyD", { key: "y", code: "KeyZ" }],
+  ["French", "KeyW", "KeyD", { key: "w", code: "KeyZ" }],
+  ["Turkish F", "KeyN", "KeyT", { key: "j", code: "KeyZ" }],
+])("RoomMapEditor — the letter shortcuts on a %s keyboard", (_layout, z, d, inThePlaceOfZ) => {
+  it("undo, redo and duplicate by the letter the key prints", async () => {
+    stored({ furniture: [SOFA] });
+    const { root } = await renderEditor();
+    const sofa = canvasSofa();
+    fireEvent.pointerDown(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(sofa, { clientX: 100, clientY: 100, pointerId: 1 });
+    const press = async (init: KeyboardEventInit) => {
+      fireEvent.keyDown(root, { ctrlKey: true, ...init });
+      await flush();
+      return roomMapSaves()[roomMapSaves().length - 1]?.furniture.length;
+    };
+    expect(await press({ key: "d", code: d })).toBe(2);
+    expect(await press(inThePlaceOfZ)).toBe(2);
+    expect(await press({ key: "z", code: z })).toBe(1);
+    expect(await press({ key: "Z", code: z, shiftKey: true })).toBe(2);
+  });
+});
+
 describe("RoomMapEditor — a picture and the walls", () => {
   const L = [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 2 }, { x: 3, y: 2 }, { x: 3, y: 4 }, { x: 0, y: 4 }];
   const picture = { id: "p", kind: "picture" as const, x: 3, y: 3.4, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 };
@@ -1658,6 +1682,13 @@ describe("RoomMapEditor — turning by the keys", () => {
     await flush();
     return root;
   }
+
+  it("turns by the key in R's place on a keyboard that prints no Latin letter there", async () => {
+    const root = await picked({});
+    fireEvent.keyDown(root, { key: "к", code: "KeyR" });
+    await settled();
+    expect(angle()).toBe(15);
+  });
 
   it("turns by 15° with R and by 90° with ⇧R, each press its own undo step", async () => {
     const root = await picked({ rotation: 15 });

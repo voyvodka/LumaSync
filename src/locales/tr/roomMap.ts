@@ -554,7 +554,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     rotate: "15° döndür, {{shift}} ile 90°",
     deselect: "Bir adım geri: önce nesne, sonra bölgesi",
     nextPoint: "Şeridin sıradaki noktası",
-    nudge: "Seçimi 0.1m kaydır, {{shift}}: 1m",
+    nudge: "Seçimi 0,1m kaydır, {{shift}}: 1m",
     panKeyboard: "Haritayı kaydır (seçim yokken)",
     turnKeyboard: "Odayı döndür (seçim yokken)",
     pan: "Haritayı kaydır",

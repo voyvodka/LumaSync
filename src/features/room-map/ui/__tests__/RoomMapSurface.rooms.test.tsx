@@ -327,6 +327,17 @@ describe("while the line says how to go back", () => {
     expect(said()).toBe("");
   });
 
+  it("Ctrl+Z is the key that prints Z, as on a German keyboard", async () => {
+    await open({ roomMap: WORKED, roomLayouts: two }, false);
+    await fromList("gaming");
+    await keys(document.body, "y", { code: "KeyZ", ctrlKey: true });
+    await flush();
+    expect(names()).toHaveLength(3);
+    await keys(document.body, "z", { code: "KeyY", ctrlKey: true });
+    await flush();
+    expect(names()).toEqual(["a", "b"]);
+  });
+
   it("Ctrl+Z is a field's own, and waits while a list is over the room", async () => {
     await open({ roomMap: WORKED, roomLayouts: two }, false);
     await fromList("gaming");

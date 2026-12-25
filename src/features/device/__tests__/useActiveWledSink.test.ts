@@ -18,6 +18,7 @@ vi.mock("@/features/persistence/shellStore", () => ({
   },
 }));
 
+import { createWledConnectionEventBus } from "../connectionEvents";
 import { createLocalOutputs } from "../state/localOutputsStore";
 import { useActiveWledSink } from "../useWledSink";
 
@@ -105,13 +106,15 @@ describe("useActiveWledSink", () => {
   it("reports the user's connect as a choice, and the launch's bind not", async () => {
     loadMock.mockResolvedValue({} as Awaited<ReturnType<typeof shellStoreType.load>>);
     const { outputs } = registry({ revision: 0, outputs: [], driven: null, wledRestore: { ip: "192.168.1.42", status: null } });
-    const onUserConnected = vi.fn<() => void>();
+    const connectionEvents = createWledConnectionEventBus();
+    const connected = vi.fn<(event: { ip: string }) => void>();
+    connectionEvents.subscribe(connected);
     const { result } = renderHook(() =>
       useActiveWledSink({
         localOutputs: outputs,
         releaseOthers: async () => {},
         updateShellState: async () => ({}) as Awaited<ReturnType<typeof shellStoreType.update>>,
-        onUserConnected,
+        connectionEvents,
       }),
     );
 
@@ -120,12 +123,12 @@ describe("useActiveWledSink", () => {
     act(() => void outputs.ingest(wledBound));
     expect(result.current.activeWledIp).toBe("192.168.1.42");
     expect(result.current.restore).toBeNull();
-    expect(onUserConnected).not.toHaveBeenCalled();
+    expect(connected).not.toHaveBeenCalled();
 
     await act(async () => {
       await result.current.markConnected({ ip: "192.168.1.42", mac: null, ledCount: 60, name: null, version: null });
     });
-    expect(onUserConnected).toHaveBeenCalledTimes(1);
+    expect(connected).toHaveBeenCalledExactlyOnceWith({ ip: "192.168.1.42" });
   });
 
   // Rust drops the device on a forget and heals its LED count at launch; App shows what is saved.

@@ -10,6 +10,7 @@ import {
 } from "@/shared/contracts/device";
 import { shellStore } from "@/features/persistence/shellStore";
 import { withColorCorrection } from "@/features/strips/model/stripWrites";
+import { formatNumber } from "@/shared/lib/formatNumber";
 import { clamp } from "@/shared/lib/math";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { RangeRow } from "@/shared/ui/RangeRow/RangeRow";
@@ -106,8 +107,8 @@ export function ColorCorrectionRow() {
         ? t("device:strip.color.default")
         : t("device:strip.color.summary", {
             kelvin: config.kelvin,
-            gamma: [config.gammaR, config.gammaG, config.gammaB].map((g) => g.toFixed(1)).join(" / "),
-            saturation: config.saturation.toFixed(2),
+            gamma: [config.gammaR, config.gammaG, config.gammaB].map((g) => formatNumber(g, 1)).join(" / "),
+            saturation: formatNumber(config.saturation, 2),
           });
 
   return (
@@ -162,7 +163,7 @@ function CorrectionControls({
       max={GAMMA_RANGE.max}
       step={0.1}
       value={config[key]}
-      valueLabel={config[key].toFixed(1)}
+      valueLabel={formatNumber(config[key], 1)}
       onChange={(next) => onChange({ ...config, [key]: clamp(next, GAMMA_RANGE.min, GAMMA_RANGE.max) })}
       testId={`strip-color-${key}`}
     />
@@ -191,7 +192,7 @@ function CorrectionControls({
         max={SATURATION_RANGE.max}
         step={0.05}
         value={config.saturation}
-        valueLabel={`×${config.saturation.toFixed(2)}`}
+        valueLabel={`×${formatNumber(config.saturation, 2)}`}
         onChange={(next) =>
           onChange({ ...config, saturation: clamp(next, SATURATION_RANGE.min, SATURATION_RANGE.max) })
         }

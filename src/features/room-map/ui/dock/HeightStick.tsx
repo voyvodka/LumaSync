@@ -1,6 +1,7 @@
 import { type CSSProperties, type KeyboardEvent, type PointerEvent, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
+import { formatNumber } from "@/shared/lib/formatNumber";
 import { clamp, roundTo } from "@/shared/lib/math";
 
 import type { FollowSpot } from "../../state/useStandingSpot";
@@ -157,7 +158,7 @@ export function HeightStick({
         aria-valuemin={roundTo(field.min, 2)}
         aria-valuemax={roundTo(field.max, 2)}
         aria-valuenow={roundTo(field.value, 2)}
-        aria-valuetext={field.valueText ?? `${field.value.toFixed(2)} m`}
+        aria-valuetext={field.valueText ?? `${formatNumber(field.value, 2)} m`}
         onPointerDown={(event) => {
           if (event.button !== 0) return;
           event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -191,7 +192,7 @@ export function HeightStick({
         </button>
       )}
       <span className={styles.value} aria-hidden="true">
-        <span>{`${field.value.toFixed(2)} m`}</span>
+        <span>{`${formatNumber(field.value, 2)} m`}</span>
         {stop?.on && <span className={styles.standing}>{`· ${stop.label}`}</span>}
       </span>
     </div>

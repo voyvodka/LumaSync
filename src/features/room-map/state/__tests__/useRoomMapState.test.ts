@@ -15,6 +15,7 @@ const mockSave = vi.fn();
 // What the store holds: the last load, with every write the hook makes laid over it. `update` runs
 // the hook's updater against it and hands the partial to `mockSave`, as the real store writes it.
 let stored: ShellState = {} as ShellState;
+const savedListeners = vi.hoisted(() => new Set<(saved: Record<string, unknown>) => void>());
 
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {
@@ -24,6 +25,10 @@ vi.mock("@/features/persistence/shellStore", () => ({
       return state;
     },
     save: (partial: Partial<ShellState>) => mockSave(partial),
+    onSaved: (listener: (saved: Record<string, unknown>) => void) => {
+      savedListeners.add(listener);
+      return () => savedListeners.delete(listener);
+    },
     update: async (fn: (current: ShellState) => Partial<ShellState> | null) => {
       const partial = fn(stored);
       if (partial === null) return stored;
@@ -163,6 +168,113 @@ describe("useRoomMapState — a failed save", () => {
     expect(second.dimensions.widthMeters).toBe(8);
     expect(second.furniture).toEqual([]);
     consoleError.mockRestore();
+  });
+});
+
+describe("useRoomMapState — an edit whose save failed, and the map closed", () => {
+  const SOFA = makePersistedConfig().furniture;
+  const LAMP = { id: "f2", type: "other" as const, x: 4, y: 4, width: 0.3, height: 0.3 };
+  const other: RoomMapConfig = { ...DEFAULT_ROOM_MAP, dimensions: { widthMeters: 7, depthMeters: 4, heightMeters: 2.6 } };
+  const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+  const furnitureOf = (id: string) => {
+    const open = stored.roomLayouts?.activeId ?? id;
+    return (open === id ? stored.roomMap : stored.roomLayouts?.rooms.find((room) => room.id === id)?.config)?.furniture;
+  };
+  /** The file as the last write left it, read again by a map opened now. */
+  const openMap = async () => {
+    mockLoad.mockImplementation(async () => stored);
+    const view = renderHook(() => useRoomMapState());
+    await waitFor(() => expect(view.result.current.loading).toBe(false));
+    return view;
+  };
+  /** Another page's save, which goes through. */
+  const saveElsewhere = async () => {
+    for (const listener of [...savedListeners]) listener({ lastSection: "lights" });
+    await settle();
+  };
+
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    stored = {
+      roomMap: makePersistedConfig(),
+      roomLayouts: { activeId: "a", rooms: [{ id: "a", name: "Salon" }, { id: "b", name: "Study", config: other }] },
+    } as unknown as ShellState;
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  /** An edit from a callback of room `a` that outlived it, the disk full, and the map closed on that. */
+  async function closeOwingALeftRoom() {
+    const { result, unmount } = await openMap();
+    const { apply } = result.current;
+    act(() => {
+      void result.current.changeRoom((layouts, room) => ({
+        roomMap: other,
+        roomLayouts: { activeId: "b", rooms: layouts.rooms.map((one) => (one.id === "a" ? { ...one, config: room } : { id: one.id, name: one.name })) },
+      }));
+    });
+    await waitFor(() => expect(result.current.roomId).toBe("b"));
+    mockSave.mockRejectedValue(new Error("disk full"));
+    act(() => apply({ furniture: [...SOFA, LAMP] }));
+    await waitFor(() => expect(result.current.error).toBe("disk full"));
+    unmount();
+    await settle();
+    expect(furnitureOf("a")).toEqual(SOFA);
+  }
+
+  /** The same in the room that is open, `whenClosed` for a save still on its way as the map goes. */
+  async function closeOwingTheOpenRoom(whenClosed = false) {
+    const { result, unmount } = await openMap();
+    mockSave.mockRejectedValue(new Error("disk full"));
+    act(() => result.current.apply({ furniture: [...SOFA, LAMP] }));
+    if (!whenClosed) await waitFor(() => expect(result.current.error).toBe("disk full"));
+    unmount();
+    await settle();
+    expect(furnitureOf("a")).toEqual(SOFA);
+  }
+
+  const WAYS: [string, () => Promise<void>][] = [
+    ["a room already left", closeOwingALeftRoom],
+    ["the open room", closeOwingTheOpenRoom],
+    ["the open room, as the map closed", () => closeOwingTheOpenRoom(true)],
+  ];
+
+  it.each(WAYS)("goes into %s with the next save anywhere that lands", async (_room, close) => {
+    await close();
+    // The disk still full: kept for the one after.
+    await saveElsewhere();
+    expect(furnitureOf("a")).toEqual(SOFA);
+    mockSave.mockResolvedValue(undefined);
+    await saveElsewhere();
+    expect(furnitureOf("a")).toEqual([...SOFA, LAMP]);
+    expect(savedListeners.size).toBe(0);
+  });
+
+  it.each(WAYS)("goes into %s as the map opens again", async (_room, close) => {
+    await close();
+    mockSave.mockResolvedValue(undefined);
+    const { result } = await openMap();
+    expect(furnitureOf("a")).toEqual([...SOFA, LAMP]);
+    expect(result.current.error).toBeNull();
+  });
+
+  it("is on screen again, and said, when the map opens and still cannot save it", async () => {
+    await closeOwingTheOpenRoom();
+    const { result } = await openMap();
+    expect(result.current.config.furniture).toEqual([...SOFA, LAMP]);
+    expect(result.current.error).toBe("disk full");
+    mockSave.mockResolvedValue(undefined);
+    act(() => result.current.retrySave());
+    await waitFor(() => expect(result.current.error).toBeNull());
+    expect(furnitureOf("a")).toEqual([...SOFA, LAMP]);
+  });
+
+  it("leaves what another page stored in the room meanwhile", async () => {
+    const strip = { stripId: "s1", startX: 0, startY: 0, endX: 2, endY: 0, ledCount: 60 };
+    await closeOwingTheOpenRoom();
+    stored = { ...stored, roomMap: { ...stored.roomMap!, usbStrips: [strip] } };
+    mockSave.mockResolvedValue(undefined);
+    await saveElsewhere();
+    expect(stored.roomMap).toMatchObject({ furniture: [...SOFA, LAMP], usbStrips: [strip] });
   });
 });
 

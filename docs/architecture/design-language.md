@@ -292,7 +292,10 @@ were decorative. The mode digits match on `event.code`, because on a Turkish lay
 in `event.key`; the settings comma matches on `event.key`, because the key that prints a comma there is
 not the one `event.code` calls `Comma`. A field that takes text swallows the key, so a rename field is
 not a mode switch; a slider does not, since it keeps focus after a drag. The room-map editor's shortcut
-list is its own.
+list is its own. Its letters (`Z`, `D`, `R`) are read through `shared/lib/pressedLetter.ts`: the letter the
+key prints, since `event.code` names a place on a US keyboard, where German, French and Turkish F keep
+another letter. The place decides only on a layout that prints no Latin letter there. ⌘0 takes the key
+marked 0 with or without Shift, which French needs for a digit.
 
 **The error screen says what happened in a line and offers one thing to do.** Restart is its one
 amber; Report opens a prefilled issue in the browser with the version, the OS and the error cut

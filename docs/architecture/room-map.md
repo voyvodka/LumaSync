@@ -178,7 +178,12 @@ room's panel.
   read the old pair or the new one, never half of each. If it fails the old room is still open, its edits
   still in it, and the line over the dock says so and tries again. An edit still owed to a room already left
   goes in with the next change of rooms, before the room opens: opened without it, the next save from the
-  screen took the edit away again. **A change to the list that failed is never made later on its own:** a
+  screen took the edit away again. **Closing the map does not forget one either**, nor what the open room
+  could not save: it is written once more as the map goes, then kept outside the hook (`owed` in
+  `useRoomMapState.ts`) until the next save of anything lands or the map opens again, and it goes in as
+  what it changed, over what others wrote meanwhile. If the opening map still cannot save it, the room shows
+  it with the failed-save notice and its retry; until then the shell's "settings can't be saved" says it. Only
+  quitting the app loses it. **A change to the list that failed is never made later on its own:** a
   delete the user was told had failed must not go through with some other save. It is offered again, all of
   them in one line, which goes before any other (`useRoomNotice`): the line of a copy that got through right
   after a failed name took its place, and the name was nowhere else. The other line waits behind it. A later
@@ -320,8 +325,8 @@ in their sofas. A door's swing is worked out once, for the card and the plan (`d
 the room map's only number input: the cards' position, size, height and rotation, a strip's
 LED count, a zone's size and height and the room's size. In a card it is `boxed`, larger and in the
 interface face under its name, the room's width and depth in the dock among them; in the room panel it is a
-bare value beside a word or a mark. It applies on leaving or
-Enter, takes a comma as the decimal mark (Turkish writes one), and puts the old value back for a
+bare value beside a word or a mark. It applies on leaving or Enter, shows the interface language's
+decimal mark and takes either (`1,5` or `1.5`), and puts the old value back for a
 number out of range, as Esc does — the design language's rule, where the fields it replaced had
 clamped. Esc also leaves the field and gives the keys to the room, so the next one deselects; in a
 popover the popover itself takes the keys, and the next one closes it (`ui/leaveField.ts`, which the

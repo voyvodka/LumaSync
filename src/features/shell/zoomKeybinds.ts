@@ -18,7 +18,8 @@ const KEYS: Readonly<Record<string, ZoomAction>> = {
 export function zoomActionFor(event: KeyboardEvent, platform: KeybindPlatform): ZoomAction | null {
   const primary = platform === "macos" ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
   if (!primary || event.altKey) return null;
-  return KEYS[event.key] ?? null;
+  // French prints 0 only with Shift, and "à" without: the key marked 0 resets either way.
+  return KEYS[event.key] ?? (event.code === "Digit0" && !event.shiftKey ? "reset" : null);
 }
 
 export function zoomBadges(platform: KeybindPlatform): Readonly<Record<ZoomAction, string[]>> {

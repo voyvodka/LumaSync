@@ -212,6 +212,14 @@ describe("stylesheet sanity", () => {
     expect(offenders).toEqual([]);
   });
 
+  // Placed from the middle, a box is offered only the half to its right: "No lights connected yet"
+  // broke in two in the compact window, with room for all of it.
+  it("lets the words over a dimmed stage be as wide as they are", () => {
+    const { css } = cssFiles.find(({ file }) => file.endsWith("ModeStage.module.css"))!;
+    expect(ruleBody(css, ".dormant")).toMatch(/width: max-content;\s*max-width: 100%;/);
+    expect(ruleBody(css, ".dormantText")).toContain("text-align: center");
+  });
+
   it("has no selector that repeats a compound back to back", () => {
     const offenders: string[] = [];
     for (const { file, css } of cssFiles) {

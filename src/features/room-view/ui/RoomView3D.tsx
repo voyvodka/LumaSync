@@ -10,7 +10,7 @@ import { bottomKeptCenterZ } from "@/features/room-map/model/zoneCube";
 import { IS_MAC } from "@/features/room-map/ui/keyCaps";
 import { CLICK_SLOP_PX, computeSnap, getObjectRects, type ObjectRect, SNAP_ENGAGE_PX, SNAP_RELEASE_PX, type SnapGuide, type SnapHold, snapReach } from "@/features/room-map/model/snapGeometry";
 import { rectToZone, resizeZoneRect, type ZoneHandle, type ZoneRect, zoneRect } from "@/features/room-map/model/zoneRect";
-import { type MutableRefObject, useEffect, useMemo, useRef, useState } from "react";
+import { type MutableRefObject, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   BoxGeometry,
@@ -54,8 +54,10 @@ import { planMorph } from "../model/templateMorph";
 import { GRIP_CURSOR, gripAt, insideRect, moveZoneRect, type PlanPoint, sameRect, sceneToPlan, zoneAtFloor, zoneGrips } from "../model/zoneGesture";
 import { usePreference } from "@/features/persistence/preferences";
 import { isWindowVisible } from "@/features/shell/windowVisibility";
+import { formatNumber } from "@/shared/lib/formatNumber";
 import { clamp } from "@/shared/lib/math";
 import { prefersReducedMotion } from "@/shared/lib/motion";
+import { pressedLetter } from "@/shared/lib/pressedLetter";
 
 import { buildRoomScene, disposeScene, type RoomScene } from "./roomScene";
 import type * as Accents from "./scene/accents";
@@ -687,7 +689,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers): RoomView {
     window.addEventListener(
       "keydown",
       (event) => {
-        const turns = carry && (event.key === "r" || event.key === "R");
+        const turns = carry && pressedLetter(event) === "r";
         if (!turns && (event.key !== "Escape" || (!carry && !zoneDrag))) return;
         event.preventDefault();
         event.stopPropagation();
@@ -1744,14 +1746,13 @@ export default function RoomView3D(props: RoomView3DProps) {
   // What the open view reads when it asks, so a new callback or value opens nothing again.
   const latest = useRef(props);
   latest.current = props;
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const snapOn = usePreference("roomMapSnapToObjects");
   const snappingRef = useRef<Snapping>(NO_SNAPPING);
-  const metres = useMemo(() => new Intl.NumberFormat(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 }), [i18n.language]);
   snappingRef.current = {
     on: snapOn,
     symmetric: t("roomMap:alignGuide.symmetric"),
-    seat: (height) => t("roomMap:alignGuide.seat", { metres: metres.format(height) }),
+    seat: (height) => t("roomMap:alignGuide.seat", { metres: formatNumber(height, 2) }),
   };
 
   useEffect(() => {

@@ -28,6 +28,7 @@ import {
   ROOM_MAP_BACKGROUND_MAX_MB,
 } from "@/shared/contracts/roomMap";
 import { isEditableTarget, leaveFieldIn } from "@/shared/lib/editableTarget";
+import { pressedLetter } from "@/shared/lib/pressedLetter";
 import { usePresence } from "@/shared/lib/usePresence";
 import { Callout } from "@/shared/ui/Callout/Callout";
 import { IconButton } from "@/shared/ui/IconButton/IconButton";
@@ -677,15 +678,15 @@ export function RoomMapEditor({
       if (isEditableTarget(e.target)) return;
       // From a drawer card through its portal: an undo there would change a room hidden behind the preview.
       if (preview) return;
-      // Matched on the physical key: with ⇧ the key is "Z", and on a Turkish layout ⌥ changes it.
+      const letter = pressedLetter(e);
       // Undo: Cmd+Z (Mac) / Ctrl+Z (Win/Linux)
-      if ((e.metaKey || e.ctrlKey) && e.code === "KeyZ" && !e.shiftKey) {
+      if ((e.metaKey || e.ctrlKey) && letter === "z" && !e.shiftKey) {
         e.preventDefault();
         undo();
         return;
       }
       // Redo: Cmd+Shift+Z (Mac) / Ctrl+Shift+Z (Win/Linux)
-      if ((e.metaKey || e.ctrlKey) && e.code === "KeyZ" && e.shiftKey) {
+      if ((e.metaKey || e.ctrlKey) && letter === "z" && e.shiftKey) {
         e.preventDefault();
         redo();
         return;
@@ -698,7 +699,7 @@ export function RoomMapEditor({
         return;
       }
       // Duplicate: Cmd+D (Mac) / Ctrl+D (Win/Linux)
-      if ((e.metaKey || e.ctrlKey) && e.code === "KeyD") {
+      if ((e.metaKey || e.ctrlKey) && letter === "d") {
         e.preventDefault();
         if (selectedId) handleDuplicate(selectedId);
         return;
@@ -721,7 +722,7 @@ export function RoomMapEditor({
       } else if (stripPoint !== null && ARROW_DIRECTIONS[e.key]) {
         e.preventDefault();
         nudgePoint(ARROW_DIRECTIONS[e.key]!, e.shiftKey, e.repeat);
-      } else if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey) {
+      } else if (letter === "r" && !e.metaKey && !e.ctrlKey) {
         handleRotate(e.shiftKey ? QUARTER_TURN_DEG : TURN_DEG, e.repeat);
       } else if (selectedId) {
         handleArrowNudge(e, asSeen);

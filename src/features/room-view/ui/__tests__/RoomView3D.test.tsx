@@ -1612,6 +1612,15 @@ describe("RoomView3D", () => {
       expect((onMovePiece.mock.calls[0] as unknown[])[3]).toBe(105);
     });
 
+    it("turns it by the key in R's place on a keyboard that prints no Latin letter there", async () => {
+      const { onMovePiece, at, press } = await open();
+      press("pointerdown", at(2.5, 1.8, 0.2));
+      press("pointermove", at(3.5, 1.8, 0.2));
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "к", code: "KeyR" }));
+      press("pointerup", at(3.5, 1.8, 0.2));
+      expect((onMovePiece.mock.calls[0] as unknown[])[3]).toBe(15);
+    });
+
     /** What the merged meshes hold, a lifted piece's points folded away. */
     const drawnPoints = () => {
       const points: number[] = [];

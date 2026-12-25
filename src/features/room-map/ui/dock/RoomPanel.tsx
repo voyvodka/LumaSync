@@ -14,6 +14,7 @@ import {
   type WallColor,
 } from "@/shared/contracts/roomMap";
 import { ROOM_LAYOUTS_MAX } from "@/shared/contracts/roomLayouts";
+import { formatNumber } from "@/shared/lib/formatNumber";
 import { Segmented } from "@/shared/ui/Segmented/Segmented";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { Toggle } from "@/shared/ui/Toggle/Toggle";
@@ -146,7 +147,7 @@ export function RoomPanel({
                 value={settings.gridStrokeWidth}
                 disabled={!settings.showGrid}
                 onChange={settings.onGridStrokeWidthChange}
-                readout={`${settings.gridStrokeWidth.toFixed(1)} px`}
+                readout={`${formatNumber(settings.gridStrokeWidth, 1)} px`}
               />
             </div>
           </>

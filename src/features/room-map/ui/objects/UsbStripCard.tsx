@@ -5,6 +5,7 @@ import type { TranslationKey } from "@/features/i18n/catalogue";
 import { screenKindOf } from "@/features/room-view/model/furnitureModel";
 import { placementStrip } from "@/features/strips/model/placementStrip";
 import { MAX_STRIP_CORNERS, resolveStripCorners, resolveStripDensity, resolveStripMountHeight, resolveStripRises, type ScreenKind, stripPath, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { formatNumber } from "@/shared/lib/formatNumber";
 import { IconLed } from "@/shared/ui/icons";
 
 import { backlightOf, nearScreen } from "../../model/backlight";
@@ -153,7 +154,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
       mark: <StripThumb shape={shape} tv={tv} />,
       wideMark: true,
       name: density
-        ? t("roomMap:inspector.usbLedsLength", { count: leds, metres: (leds / density).toFixed(2) })
+        ? t("roomMap:inspector.usbLedsLength", { count: leds, metres: formatNumber(leds / density, 2) })
         : t("roomMap:inspector.usbLeds", { count: leds }),
       status: { text: [place, how].filter(Boolean).join(" · "), short: place, ...(status === "unknown" ? {} : { tone: online ? "live" : "idle" }), title: port ?? undefined },
       roomy: true,
@@ -173,9 +174,9 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
         ? { text: t("roomMap:inspector.usbConnectedFallback"), tone: "live" as const }
         : { text: status === "unlinked" ? t("roomMap:inspector.usbNoPort") : t("roomMap:inspector.usbConnectionDisconnected"), tone: "idle" as const };
   // The bar holds how much is missing or over; "More" says the whole of it.
-  const metres = gap && Math.abs(gap.missing).toFixed(2);
+  const metres = gap && formatNumber(Math.abs(gap.missing), 2);
   const fit = gap && t(gap.missing > 0 ? "roomMap:inspector.usbTapeShort" : "roomMap:inspector.usbTapeOver", { metres });
-  const note = gap && t(gap.missing > 0 ? "roomMap:inspector.usbTapeShortNote" : "roomMap:inspector.usbTapeOverNote", { run: gap.run.toFixed(2), metres });
+  const note = gap && t(gap.missing > 0 ? "roomMap:inspector.usbTapeShortNote" : "roomMap:inspector.usbTapeOverNote", { run: formatNumber(gap.run, 2), metres });
   const measured = density !== undefined && !backlight;
 
   return children({
@@ -186,7 +187,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
       </IconMark>
     ),
     name: measured
-      ? t("roomMap:inspector.usbLedsLength", { count: strip.ledCount, metres: (strip.ledCount / density).toFixed(2) })
+      ? t("roomMap:inspector.usbLedsLength", { count: strip.ledCount, metres: formatNumber(strip.ledCount / density, 2) })
       : t("roomMap:objectPanel.ledLabel", { count: String(strip.ledCount) }),
     ...(measured && { shortName: t("roomMap:inspector.usbLeds", { count: strip.ledCount }) }),
     status: fit
@@ -225,7 +226,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
     }),
     verbs: [duplicate, remove],
     moreVerbs: [
-      ...(fitTo === undefined ? [] : [{ key: "fit", label: t("roomMap:inspector.usbFitLength", { metres: fitTo.toFixed(2) }), onPress: () => update(keepStripInside(fitStrip(strip, config), room)) }]),
+      ...(fitTo === undefined ? [] : [{ key: "fit", label: t("roomMap:inspector.usbFitLength", { metres: formatNumber(fitTo, 2) }), onPress: () => update(keepStripInside(fitStrip(strip, config), room)) }]),
       ...(corner && corner !== main ? [{ key: "corner", ...corner }] : []),
       ...(locked || stripPoint === null || stripPoint === 0 || stripPoint > bends
         ? []

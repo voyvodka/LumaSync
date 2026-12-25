@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 
 import { FIXTURE_ORDER, type LampFamily, ONE_SIDED } from "@/features/room-view/model/lampFamily";
 import { type HueChannelPlacement, resolveHueFacing, resolveHueFixture } from "@/shared/contracts/roomMap";
+import { formatNumber } from "@/shared/lib/formatNumber";
 import { clamp } from "@/shared/lib/math";
 
 import { furnitureName } from "../../model/furnitureName";
@@ -184,7 +185,7 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
         key: "height",
         label: t("roomMap:inspector.heightLabel"),
         hint: limit
-          ? t("roomMap:inspector.hueHeightZoneLimit", { name: limit.name, min: metres(range.min).toFixed(2), max: metres(range.max).toFixed(2) })
+          ? t("roomMap:inspector.hueHeightZoneLimit", { name: limit.name, min: formatNumber(metres(range.min), 2), max: formatNumber(metres(range.max), 2) })
           : undefined,
         kind: "height",
         span: 4,
@@ -195,7 +196,7 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
         min: metres(range.min),
         max: metres(range.max),
         disabled: locked || range.max <= range.min,
-        valueText: t("roomMap:inspector.hueHeightValueText", { metres: height.toFixed(2), label: band }),
+        valueText: t("roomMap:inspector.hueHeightValueText", { metres: formatNumber(height, 2), label: band }),
         stop,
         onChange: (m, { held, typed }) => {
           const z = toZ(m);

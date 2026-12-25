@@ -2,6 +2,7 @@ import { type CSSProperties, type ReactNode, useId, useRef, useState } from "rea
 import { useTranslation } from "react-i18next";
 
 import { cx } from "@/shared/lib/cx";
+import { formatNumber } from "@/shared/lib/formatNumber";
 import { IconButton } from "@/shared/ui/IconButton/IconButton";
 import { InfoTip } from "@/shared/ui/InfoTip/InfoTip";
 import { PickerList } from "@/shared/ui/PickerList/PickerList";
@@ -53,7 +54,7 @@ function HeightControl({ field, compact, describedBy }: { field: HeightField; co
   return (
     <>
       {field.fallback ? (
-        <DecimalField {...typed} optional value={field.fallback.inUse ? undefined : field.value} placeholder={field.value.toFixed(2)} onCommit={type} />
+        <DecimalField {...typed} optional value={field.fallback.inUse ? undefined : field.value} placeholder={formatNumber(field.value, 2)} onCommit={type} />
       ) : (
         <DecimalField {...typed} value={field.value} onCommit={type} />
       )}
@@ -62,7 +63,7 @@ function HeightControl({ field, compact, describedBy }: { field: HeightField; co
         className={styles.range}
         style={{ "--fill": `${Math.min(100, Math.max(0, share))}%` } as CSSProperties}
         aria-label={t("roomMap:inspector.hueHeightAriaLabel")}
-        aria-valuetext={field.valueText ?? `${field.value.toFixed(2)} m`}
+        aria-valuetext={field.valueText ?? `${formatNumber(field.value, 2)} m`}
         aria-describedby={describedBy}
         min={field.min}
         max={field.max}

@@ -1,7 +1,8 @@
 /**
- * A first launch starts in the system's language when it is one LumaSync speaks, English otherwise,
- * and keeps it from then on. An install that saved other things but no language has been in English
- * all along, so it stays there; only the user moves it.
+ * A first launch starts in the system's language when it is one LumaSync speaks, and keeps it from
+ * then on. On any other system it starts in English and names no language, so one added later can
+ * still be offered to who never chose. An install that saved other things but no language has been
+ * in English all along, so it stays there; only the user moves it.
  */
 
 import { shellStore } from "../persistence/shellStore";
@@ -17,12 +18,12 @@ export async function resolveInitialLanguage(
     if (isSupportedLanguage(state.language)) return state.language;
     if (await shellStore.isFirstLaunch()) {
       const language = systemLanguage();
-      // Not waited for: the window opens in it either way. With the version, or the next read takes
-      // the new file for one from before versions were kept.
-      shellStore.save({ schemaVersion: SHELL_STATE_SCHEMA_VERSION, language }).catch((err: unknown) => {
-        console.error("[LumaSync] keeping the first launch's language failed:", err);
+      // Not waited for: the window opens in it either way. The version even without a language, or the
+      // next read takes the new file for one from before versions were kept.
+      shellStore.save({ schemaVersion: SHELL_STATE_SCHEMA_VERSION, ...(language && { language }) }).catch((err: unknown) => {
+        console.error("[LumaSync] the first launch's save failed:", err);
       });
-      return language;
+      return language ?? I18N_DEFAULT_LANGUAGE;
     }
   } catch (err) {
     // Non-fatal: store unavailable (e.g., dev mode without Tauri runtime)
@@ -32,9 +33,9 @@ export async function resolveInitialLanguage(
   return I18N_DEFAULT_LANGUAGE;
 }
 
-function systemLanguage(): I18nLanguage {
+function systemLanguage(): I18nLanguage | null {
   const base = navigator.language.split("-")[0]?.toLowerCase();
-  return isSupportedLanguage(base) ? base : I18N_DEFAULT_LANGUAGE;
+  return isSupportedLanguage(base) ? base : null;
 }
 
 function isSupportedLanguage(value: unknown): value is I18nLanguage {

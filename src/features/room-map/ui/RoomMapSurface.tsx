@@ -7,6 +7,7 @@ import { resolveLaidOut, type RoomMapConfig } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
 import { isEditableTarget } from "@/shared/lib/editableTarget";
 import { preloadableComponent, type UnloadedProps } from "@/shared/lib/preloadableComponent";
+import { pressedLetter } from "@/shared/lib/pressedLetter";
 import { Callout } from "@/shared/ui/Callout/Callout";
 import { Segmented } from "@/shared/ui/Segmented/Segmented";
 
@@ -242,7 +243,7 @@ export function RoomMapSurface({
   useEffect(() => {
     if (!undoLine) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.code !== "KeyZ" || event.shiftKey) return;
+      if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || pressedLetter(event) !== "z" || event.shiftKey) return;
       // A template can be on show in the room's place under an open drawer.
       if (isEditableTarget(event.target) || document.querySelector('[role="dialog"]:not([aria-hidden="true"])')) return;
       event.preventDefault();
