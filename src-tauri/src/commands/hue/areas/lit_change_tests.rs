@@ -17,7 +17,8 @@ use super::super::super::lighting_mode::outputs::{
 };
 use super::super::super::lighting_mode::{
     away_changes, choose, facts, given_back, light_a_test, open_hue_for_a_test, play, start,
-    stop_lighting_blocking, strip_is_dark, unplug, wait_until, with_preview, LightingModeConfig,
+    stop_lighting_blocking, strip_is_dark, unplug, wait_for_rest, wait_until, with_preview,
+    LightingModeConfig,
     LightingModeKind::{self, Ambilight, Effect, Off, Solid},
     Rig, RigSetup,
 };
@@ -236,11 +237,13 @@ fn outputs(targets: &[&str]) -> ApplyOutputsRequest {
 /// Presses, and is back once what was pressed waits for its turn.
 fn press(rig: &Rig, pressed: Press) -> Vec<JoinHandle<()>> {
     let app = rig.handle();
+    let before = rig.state().waiting_for_the_turn();
     let sends = |app: AppHandle<MockRuntime>, request: ApplyOutputsRequest| {
+        let ahead = rig.state().waiting_for_the_turn();
         let sent = spawn(async move {
             apply_outputs_with(&app, request).await.unwrap();
         });
-        waits_its_turn();
+        waits_its_turn(rig, ahead);
         sent
     };
     let on_its_way = match pressed {
@@ -270,7 +273,7 @@ fn press(rig: &Rig, pressed: Press) -> Vec<JoinHandle<()>> {
         }
         Press::LockedAndBack => {
             away_changes(rig, true);
-            waits_its_turn();
+            waits_its_turn(rig, before);
             away_changes(rig, false);
             Vec::new()
         }
@@ -290,12 +293,22 @@ fn press(rig: &Rig, pressed: Press) -> Vec<JoinHandle<()>> {
             })]
         }
     };
-    waits_its_turn();
+    // A dim goes past the turn, and a quit has said so already. Some have nothing to do over this light.
+    if !matches!(pressed, Press::Dimmed | Press::Quit) {
+        wait_until("what was pressed never asked for its turn", || {
+            let state = rig.state();
+            let is_over = on_its_way.iter().all(|sent| sent.inner().is_finished());
+            state.waiting_for_the_turn() > before || (is_over && !state.has_work_under_way())
+        });
+    }
     on_its_way
 }
 
-fn waits_its_turn() {
-    std::thread::sleep(Duration::from_millis(40));
+/// One more than the `ahead` that did waits for the turn the change has.
+fn waits_its_turn(rig: &Rig, ahead: usize) {
+    wait_until("what was pressed never asked for its turn", || {
+        rig.state().waiting_for_the_turn() > ahead
+    });
 }
 
 /// `facts` once nothing moves any more, or as `wanted` has them.
@@ -303,6 +316,7 @@ fn settled(rig: &Rig, wanted: Option<&Value>) -> Value {
     let deadline = Instant::now() + Duration::from_secs(4);
     let mut before = Value::Null;
     loop {
+        wait_for_rest(rig);
         std::thread::sleep(Duration::from_millis(25));
         let now = facts(rig);
         let rests = now == before && now["shown"]["phase"] == "idle";
@@ -731,7 +745,7 @@ fn an_off_from_before_the_change_had_its_turn_darkens_the_strip_too() {
     wait_until("the bridge was read", || {
         house.hue.bridge.requests().len() >= 5
     });
-    waits_its_turn();
+    waits_its_turn(&house.rig, 0);
     let off = press(&house.rig, Press::Mode(Off));
     drop(turn);
     wait_until("Hue lets go", || house.rig.hue.let_go_entered() == 1);
@@ -772,14 +786,13 @@ fn a_change_that_waited_behind_an_off_is_written_with_hue_off() {
     let house = set_up(Over::Mode(Solid, BOTH));
     let gate = house.rig.hue.hold_stops();
     let stops = house.rig.hue.stops_entered();
-    let off = press(&house.rig, Press::Mode(Off));
+    let app = house.rig.handle();
+    let off = spawn(async move { apply_outputs_with(&app, mode(Off)).await });
     wait_until("Hue stops", || house.rig.hue.stops_entered() > stops);
     let saved = saving(&house);
-    waits_its_turn();
+    waits_its_turn(&house.rig, 0);
     gate.add_permits(64);
-    for sent in off {
-        block_on(sent).unwrap();
-    }
+    block_on(off).unwrap().unwrap();
     assert_eq!(block_on(saved).unwrap().status.code, "HUE_AREA_SAVED");
     assert_eq!(house.rig.hue.let_go_entered(), 0);
     assert!(!house.rig.hue.runtime_active());

@@ -53,6 +53,7 @@ pub use config::{
 };
 pub(crate) use config::{DEFAULT_EFFECT, DEFAULT_SOLID};
 pub use led_test_pattern::{start_led_test_pattern, stop_led_test_pattern};
+pub(crate) use runtime::later;
 pub use runtime::LightingRuntimeState;
 pub use transition::stop_lighting_blocking;
 
@@ -188,7 +189,7 @@ pub(crate) use gone_output_tests::{
 pub(crate) use picture_life_tests::facts;
 #[cfg(test)]
 pub(crate) use picture_press_tests::{
-    given_back, play, previewing, start, strip_is_dark, with_preview,
+    given_back, play, previewing, start, strip_is_dark, wait_for_rest, with_preview,
 };
 #[cfg(test)]
 pub(crate) use test_support::{

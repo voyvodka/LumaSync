@@ -1,6 +1,7 @@
 //! The launch restore's waits: the boot Hue retry, the parked resume the
 //! health monitor answers, and the wait for a strip to connect.
 
+use super::super::runtime::later;
 use super::*;
 use crate::commands::displays::waits_for_the_chosen;
 
@@ -230,7 +231,7 @@ async fn hue_brought_nothing<R: Runtime>(
     }
     // The turn that set this wait may be about to set one for a strip, and a strip's own can be lighting
     // the choice, or telling it.
-    let turn = state.transitions.lock().await;
+    let turn = state.take_turn().await;
     let outcome = ApplyOutputsOutcome {
         hue_not_started: Some(reason),
         ..ApplyOutputsOutcome::default()
@@ -708,8 +709,9 @@ fn answer_boot_sink_wait<R: Runtime>(app: &AppHandle<R>) -> bool {
         return false;
     };
     let seen = state.outputs.latest_ticket.load(Ordering::SeqCst);
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
+    let of = app.clone();
+    later(app, async move {
+        let app = of;
         let state = app.state::<LightingRuntimeState>();
         // A request since the connect has had its say.
         if state.outputs.latest_ticket.load(Ordering::SeqCst) != seen {
@@ -791,8 +793,9 @@ pub(crate) fn output_connected<R: Runtime>(
     }
     let resumed = answer_boot_sink_wait(app);
     let output = output.clone();
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
+    let of = app.clone();
+    later(app, async move {
+        let app = of;
         let lost_colour = blocking(&app, move |app| {
             let state = app.state::<LightingRuntimeState>();
             let mut owner = state.lock_owner_recovered();
@@ -842,8 +845,9 @@ pub(crate) fn join_local_sink<R: Runtime>(app: &AppHandle<R>) {
     {
         return;
     }
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
+    let of = app.clone();
+    later(app, async move {
+        let app = of;
         let state = app.state::<LightingRuntimeState>();
         // The newest ticket, not a new one: a choice in flight is never
         // superseded by this, and one made after it supersedes it.

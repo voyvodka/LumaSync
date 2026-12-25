@@ -319,7 +319,9 @@ is pressing Off. One thing never stays: what a test or a picture of the preview 
 the user's, so whatever ends it, an output that is switched, a mode on another output or the quit, the
 strips it lit and nothing lights after it are painted black and a WLED device is switched off
 (`end_lighting_blocking`, `switch_off_left_strips`). An output switched over Off used to leave the strip on
-the picture's last frame while the app said Off. A launch whose saved mode is Off has nothing running and writes nothing; so does
+the picture's last frame while the app said Off, and so did a strip turned off in the turn that moved the
+picture to Hue as well, or a next picture that could not start: a picture that starts over another one
+darkens what only the first one lit. A launch whose saved mode is Off has nothing running and writes nothing; so does
 an Off with nothing running (Hue still gets its stop, which finds no session and no snapshot).
 
 **Away is Off with nobody there** (`away_with`, `TxKind::Away`, `src-tauri/src/away.rs`). When the
@@ -786,9 +788,9 @@ starting one publishes nothing: every window keeps showing the mode it interrupt
 stop publishes the restored one. The main window used to render the test as Ambilight running.
 The stop restores the interrupted mode as a choice of it would run now (`restore_payload_for`): its
 payload and the shared brightness from the store, not the copy the start recorded, which predates
-any retune and brought back the colour and brightness from before it. Back at Off it paints the strip
-black and switches a WLED panel off, as a scene's stop does (`darken_after_restore`): the strip used to
-keep the pattern's last frame under an app that said Off. A stop with no test running —
+any retune and brought back the colour and brightness from before it. A strip that mode does not light, at Off or on Hue
+alone, is painted black and a WLED panel switched off, as a scene's stop does (`switch_off_left_strips`):
+the strip used to keep the pattern's last frame. A stop with no test running —
 a user's choice superseded the test and dropped its prior, and LED Setup or a Blink in Devices still
 sends its stop — answers `LED_TEST_PATTERN_STOPPED` and touches nothing; it used to apply Off around
 the transaction while the saved mode said otherwise.
@@ -904,7 +906,10 @@ records `wled:off:<ip>` in the log instead.
 
 `picture_life_tests.rs` runs each case twice, with a picture of the preview and without: over every kind of
 mode, with every way the bridge can take it, ended in every way there is. What runs, what is shown and
-saved, whose the Hue stream is and what the strip holds have to come out the same.
+saved, whose the Hue stream is and what the strip holds have to come out the same. It looks once nothing can
+change any more, not after a time: whatever goes on after a press has its answer goes through `later`, and
+every turn at the lights through `take_turn`, and both count what is still to come in a test. Work on the
+lights that is started any other way is not waited for.
 
 The screen is scripted below the production capture path, not in place of it: `ScriptedCapture`
 (`ambilight_capture/scripted.rs`) is the platform the rig opens. It records the target and the interval

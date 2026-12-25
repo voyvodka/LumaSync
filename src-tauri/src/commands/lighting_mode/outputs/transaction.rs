@@ -1635,7 +1635,7 @@ pub(super) async fn run_ticketed<R: Runtime>(
     kind: TxKind,
 ) -> Result<ApplyOutputsResult, String> {
     let state = app.state::<LightingRuntimeState>();
-    let _turn = state.transitions.lock().await;
+    let _turn = state.take_turn().await;
     run_in_turn(app, ticket, kind).await
 }
 

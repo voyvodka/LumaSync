@@ -13,7 +13,7 @@ use tauri::{AppHandle, Manager, Runtime};
 
 use crate::commands::displays::{user_is_back, watch as display_watch};
 use crate::commands::lighting_mode::outputs::{end_borrowed_while_away, prepare_away, AwayEdge};
-use crate::commands::lighting_mode::LightingRuntimeState;
+use crate::commands::lighting_mode::{later, LightingRuntimeState};
 
 // Linux reports none of these yet.
 #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
@@ -111,9 +111,10 @@ pub fn note<R: Runtime>(app: &AppHandle<R>, reason: Reason, active: bool) {
     if turn.is_none() && edge == AwayEdge::Return {
         return;
     }
-    let app = app.clone();
+    let of = app.clone();
     let (done, wait) = mpsc::channel();
-    tauri::async_runtime::spawn(async move {
+    later(app, async move {
+        let app = of;
         let ran = match turn {
             Some(turn) => turn.run(&app).await.map(|_| ()),
             // No mode to put out, but a test or a scene can light the strip over Off.

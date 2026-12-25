@@ -17,7 +17,7 @@ pub(crate) async fn change_area_with_hue_let_go<R: Runtime, T>(
     change: impl Future<Output = T>,
 ) -> Result<T, String> {
     let state = app.state::<LightingRuntimeState>();
-    let turn = state.transitions.lock().await;
+    let turn = state.take_turn().await;
     if state.is_closing() {
         return Err("The app is shutting down.".to_string());
     }
