@@ -20,7 +20,7 @@ import type { LedStrip } from "../../src/shared/contracts/strips";
 import { stripsOf } from "../../src/features/strips/model/stripSelectors";
 import { forgetWhatItSays, isReachable, lightRows, lightsSnapshot } from "../lights";
 import { getWorld, mutate } from "../state";
-import { dropLocalOutput, isTesting, localOutputConnected, turnStripsOff } from "./lighting";
+import { dropLocalOutput, isTesting, localOutputConnected, restartHue, turnStripsOff } from "./lighting";
 import { connect, letGo } from "../stripLinks";
 import { patchShellStateAsRust, removeShellStateKeys } from "./shell";
 import { status } from "./status";
@@ -97,7 +97,8 @@ export const lightsHandlers = {
         });
       }
       const strip = strips().find((saved) => saved.id === id);
-      if (strip && connect(strip)) localOutputConnected();
+      if (strip === undefined) restartHue();
+      else if (connect(strip)) localOutputConnected();
     }
     return answer(RETRY_LIGHT_STATUS.RETRYING, "The light is being tried again.");
   },

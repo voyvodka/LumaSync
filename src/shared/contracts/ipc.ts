@@ -76,7 +76,6 @@ import type {
   LIGHTING_RUNTIME_COMMANDS,
   LightingRuntimeSnapshot,
   LightingTuning,
-  ReleaseHueTrigger,
   RetuneLightingResult,
 } from "./lightingRuntime";
 import type {
@@ -225,8 +224,6 @@ export interface CommandMap {
   // --- lighting transaction -----------------------------------------------
   apply_outputs: Command<{ request: ApplyOutputsRequest }, ApplyOutputsResult>;
   retune_lighting: Command<{ tuning: LightingTuning }, RetuneLightingResult>;
-  release_hue_output: Command<{ triggerSource: ReleaseHueTrigger }, ApplyOutputsResult>;
-  restart_hue_output: NoArgs<ApplyOutputsResult>;
   get_lighting_runtime: NoArgs<LightingRuntimeSnapshot>;
 
   // --- lights by id -------------------------------------------------------

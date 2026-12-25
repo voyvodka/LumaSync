@@ -102,9 +102,7 @@ use commands::hue_onboarding::{
     migrate_hue_credentials, pair_hue_bridge, validate_hue_credentials, verify_hue_bridge_ip,
 };
 use commands::launch::{get_launch_context, launched_to_tray, AUTOSTART_TRAY_ARG};
-use commands::lighting_mode::outputs::{
-    apply_outputs, get_lighting_runtime, release_hue_output, restart_hue_output,
-};
+use commands::lighting_mode::outputs::{apply_outputs, get_lighting_runtime};
 use commands::lighting_mode::tuning::retune_lighting;
 use commands::lighting_mode::{
     start_led_test_pattern, stop_led_test_pattern, LightingRuntimeState,
@@ -747,8 +745,6 @@ pub fn run() {
             replace_shell_state,
             apply_outputs,
             retune_lighting,
-            release_hue_output,
-            restart_hue_output,
             get_lighting_runtime,
             get_hue_health,
             watch_hue_health,

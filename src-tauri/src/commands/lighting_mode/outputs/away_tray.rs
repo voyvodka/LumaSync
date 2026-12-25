@@ -483,7 +483,8 @@ pub fn set_tray_brightness<R: Runtime>(app: &AppHandle<R>, brightness: f32) {
     });
 }
 
-/// The body of `release_hue_output`.
+/// Takes Hue out of the running mode and stops its stream, for a bridge that is forgotten. With nothing else
+/// selected the mode ends, the way Off does; nothing is saved either way.
 pub(crate) async fn release_hue_with<R: Runtime>(
     app: &AppHandle<R>,
     trigger: HueRuntimeTriggerSource,
@@ -501,7 +502,7 @@ pub(crate) async fn release_hue_with<R: Runtime>(
     released
 }
 
-/// The body of `restart_hue_output`.
+/// Opens a fresh Hue stream for the running mode. While Off there is none to join, and nothing is touched.
 pub(crate) async fn restart_hue_with<R: Runtime>(
     app: &AppHandle<R>,
 ) -> Result<ApplyOutputsResult, String> {

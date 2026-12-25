@@ -86,8 +86,6 @@
     "allow-check-hue-stream-readiness",
     "allow-apply-outputs",
     "allow-retune-lighting",
-    "allow-release-hue-output",
-    "allow-restart-hue-output",
     "allow-get-lighting-runtime",
     "allow-get-hue-health",
     "allow-watch-hue-health",

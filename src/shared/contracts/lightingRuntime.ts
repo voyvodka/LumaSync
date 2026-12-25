@@ -8,7 +8,7 @@
  */
 
 import type { ColorCorrectionConfig, WledLiveFrameAdvisory } from "./device";
-import type { HueRuntimeTarget, HueRuntimeTriggerSource } from "./hue";
+import type { HueRuntimeTarget } from "./hue";
 import type { HueLeftOutReason, LightingModeStatusCode } from "./lighting";
 import type { LightId } from "./lights";
 import type { AmbilightPayload, EffectPayload, LightingModeConfig, LightingModeKind, SolidColorPayload } from "./mode";
@@ -17,10 +17,6 @@ import type { CommandStatusOf } from "./status";
 export const LIGHTING_RUNTIME_COMMANDS = {
   APPLY_OUTPUTS: "apply_outputs",
   RETUNE_LIGHTING: "retune_lighting",
-  RELEASE_HUE_OUTPUT: "release_hue_output",
-  /** A fresh Hue stream, with Hue in the running mode and among the saved outputs. While Off it
-   *  answers `OUTPUTS_NOTHING_RUNNING` and touches nothing. */
-  RESTART_HUE_OUTPUT: "restart_hue_output",
   GET_LIGHTING_RUNTIME: "get_lighting_runtime",
 } as const;
 
@@ -266,6 +262,3 @@ export interface LightingTuning {
 export interface RetuneLightingResult {
   status: CommandStatusOf<LightingRetuneStatusCode>;
 }
-
-/** `release_hue_output`'s argument; the stop is attributed to it. */
-export type ReleaseHueTrigger = HueRuntimeTriggerSource;

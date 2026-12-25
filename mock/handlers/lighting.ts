@@ -28,7 +28,7 @@ import {
   type LightingRuntimeSnapshot,
   type UsbHeldOutReason,
 } from "../../src/shared/contracts/lightingRuntime";
-import { OUTPUT_TARGETS, type AmbilightPayload, type LightingModeConfig, type LightingModeKind } from "../../src/shared/contracts/mode";
+import type { AmbilightPayload, LightingModeConfig, LightingModeKind } from "../../src/shared/contracts/mode";
 import { LED_TEST_STATUS, PREVIEW_COMMANDS } from "../../src/shared/contracts/preview";
 import type { ShellState } from "../../src/shared/contracts/shell";
 import { emitMockEvent } from "../events";
@@ -43,6 +43,9 @@ import { stripsOf } from "../../src/features/strips/model/stripSelectors";
 import { status } from "./status";
 import type { TypedHandlers } from "./types";
 import { endScene, onSceneStart } from "./windowless";
+
+/** The order Rust lists the outputs in. */
+const OUTPUT_TARGETS: readonly HueRuntimeTarget[] = ["usb", "hue"];
 
 let revision = 0;
 let requestId = 0;
@@ -206,38 +209,25 @@ function hueRefusal(): HueLeftOutReason {
   return HUE_LEFT_OUT_REASON.UNREACHABLE;
 }
 
-/** `restart_hue_with` in `outputs/away_tray.rs`: a fresh stream, with Hue in the running mode. */
-function restartHue(): ApplyOutputsResult {
-  const outcome = emptyOutcome();
+/** `restart_hue_with` in `outputs/away_tray.rs`: a fresh stream for a Hue that is switched on, in the mode that
+ * runs. */
+export function restartHue(): void {
   const running = getWorld().lighting.mode;
-  if (running.kind === "off") return reply("OUTPUTS_NOTHING_RUNNING", outcome);
-
+  if (running.kind === "off") return;
   const chosen = selection ?? savedTargets();
   selection = chosen.includes("hue") ? chosen : [...chosen, "hue"];
   missing = missing.filter((target) => target !== "hue");
-  const saved = savedTargets();
-  if (!saved.includes("hue")) writeShellStateKey("lastOutputTargets", [...saved, "hue"]);
   heldOut = null;
-
-  const started = restartHueStream();
-  outcome.hueStartCode = started.status.code;
-  if (started.active) {
-    applyLightingMode({ ...running, targets: selection });
-    return reply("OUTPUTS_APPLIED", outcome);
-  }
-  const reason = hueRefusal();
-  if (!selection.includes("usb")) {
+  if (!restartHueStream().active) {
     // On Hue alone the mode keeps running, for the next try to join.
-    outcome.hueNotStarted = reason;
-    return reply("OUTPUTS_REFUSED", outcome, "HUE_NOT_READY");
+    if (selection.includes("usb")) {
+      heldOut = hueRefusal();
+      selection = ["usb"];
+      miss("hue");
+    }
   }
-  heldOut = reason;
-  outcome.hueLeftOut = reason;
-  outcome.droppedTargets = ["hue"];
-  selection = ["usb"];
-  miss("hue");
   applyLightingMode({ ...running, targets: selection });
-  return reply("OUTPUTS_APPLIED_PARTIAL", outcome);
+  publish();
 }
 
 /** `drop_local_output` in `outputs/transaction.rs`: the last local output is gone. */
@@ -529,9 +519,6 @@ export const lightingRuntimeHandlers = {
     publish();
     return { status: status("RETUNE_APPLIED", "Retuned") };
   },
-
-  [LIGHTING_RUNTIME_COMMANDS.RELEASE_HUE_OUTPUT]: () => releaseHue(),
-  [LIGHTING_RUNTIME_COMMANDS.RESTART_HUE_OUTPUT]: () => restartHue(),
 
   // `previewOnly` derivation mirrors `start_led_test_pattern`'s target
   // resolution (`src-tauri/src/commands/lighting_mode/led_test_pattern.rs`):

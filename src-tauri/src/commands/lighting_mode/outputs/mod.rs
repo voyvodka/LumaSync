@@ -1814,25 +1814,6 @@ pub async fn apply_outputs<R: Runtime>(
     apply_outputs_with(&app, request).await
 }
 
-/// Take Hue out of the running mode and stop its stream. With nothing else
-/// selected the mode ends, the way Off does; nothing is saved either way.
-#[tauri::command]
-pub async fn release_hue_output<R: Runtime>(
-    app: AppHandle<R>,
-    trigger_source: HueRuntimeTriggerSource,
-) -> Result<ApplyOutputsResult, String> {
-    release_hue_with(&app, trigger_source).await
-}
-
-/// Open a fresh Hue stream and take Hue into the running mode, saving it among
-/// the outputs. While Off there is no mode to join, and nothing is touched.
-#[tauri::command]
-pub async fn restart_hue_output<R: Runtime>(
-    app: AppHandle<R>,
-) -> Result<ApplyOutputsResult, String> {
-    restart_hue_with(&app).await
-}
-
 /// The last published snapshot. Sync and lock-free: it answers at once, even
 /// while a transition holds the runtime.
 #[tauri::command]
