@@ -369,7 +369,6 @@ fn press(rig: &Rig, pressed: Press) -> Vec<JoinHandle<()>> {
             vec![spawn_blocking(move || lights.start(&light, &turn).unwrap())]
         }
         Press::Quit => {
-            crate::app_light::quit(&app);
             rig.state().mark_closing();
             vec![spawn_blocking(move || {
                 stop_lighting_blocking(&app).unwrap();
@@ -455,13 +454,9 @@ fn to_the_end(rig: &Rig, over: Over) -> Vec<Value> {
     all
 }
 
-/// Without the holds: the end of a test crosses with what ended it. Nor what is said after the quit, which
-/// nobody hears any more.
+/// Without the holds: the end of a test crosses with what ended it.
 fn heard(rig: &Rig) -> Vec<String> {
     let mut all = rule(rig).heard_for_tests();
-    if let Some(quit) = all.iter().position(|said| said == "Quit") {
-        all.truncate(quit + 1);
-    }
     all.retain(|said| !said.starts_with("Hold(") && !said.starts_with("GoOn("));
     all
 }
@@ -1032,7 +1027,23 @@ fn an_area_lit_again_as_hue_lets_go_of_it_is_kept_and_the_light_runs() {
             };
             let case = format!("over {over:?}, {pressed:?}");
             let house = set_up(over);
-            let kept = change_and_press(&house, At::LetGo, pressed, deleting);
+            let hue = &house.rig.hue;
+            let (gate, starts, stops) =
+                (hue.hold_stops(), hue.starts_entered(), hue.stops_entered());
+            let kept = deleting(&house);
+            wait_until("Hue lets go", || hue.stops_entered() > stops);
+            // The delete reads the area once more, and that is over only once Hue is on it again.
+            let reads = house.hue.hold_reads();
+            let on_its_way = press(&house.rig, pressed);
+            gate.add_permits(64);
+            wait_until("Hue is not lit again", || {
+                hue.starts_entered() > starts && hue.streaming()
+            });
+            reads.open();
+            let kept = block_on(kept).unwrap();
+            for sent in on_its_way {
+                block_on(sent).unwrap();
+            }
             assert_eq!(
                 kept.status.code, "HUE_AREA_STILL_LIT",
                 "{case}: {:?}",

@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Value};
 
 use super::{Recorded, Reply, TestBridge};
-use crate::test_wait::FAR_OFF;
+use crate::test_wait::{Gate, FAR_OFF};
 
 /// What a write meets.
 pub(crate) enum Meets {
@@ -44,6 +44,8 @@ struct State {
     is_deaf: bool,
     /// Every list comes empty, with an error beside it.
     is_troubled: bool,
+    /// Held before answering any read.
+    reads_behind: Option<Gate>,
 }
 
 pub(crate) struct AreaBridge {
@@ -205,6 +207,13 @@ impl AreaBridge {
         self.state.lock().unwrap().deaf_after_write = true;
     }
 
+    /// No read is answered until the gate opens.
+    pub(crate) fn hold_reads(&self) -> Gate {
+        let gate = Gate::default();
+        self.state.lock().unwrap().reads_behind = Some(gate.clone());
+        gate
+    }
+
     /// It answers again.
     pub(crate) fn hears_again(&self) {
         let mut state = self.state.lock().unwrap();
@@ -254,6 +263,10 @@ fn refused(status: u16, words: &str) -> Reply {
 }
 
 fn answer(state: &Mutex<State>, method: &str, path: &str, body: &str) -> Reply {
+    let behind = state.lock().unwrap().reads_behind.clone();
+    if let Some(gate) = behind.filter(|_| method == "GET") {
+        gate.pass();
+    }
     let mut state = state.lock().unwrap();
     let rest = path.strip_prefix("/clip/v2/resource/").unwrap_or_default();
     let (rtype, id) = rest.split_once('/').unwrap_or((rest, ""));

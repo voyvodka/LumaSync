@@ -53,6 +53,9 @@ fn told_once(rig: &Rig) -> LightingOutcome {
         let snapshot = snapshot(rig);
         snapshot.last_outcome.is_some() && snapshot.phase == LightingPhase::Idle
     });
+    // Told after it is written, so the snapshot can be ahead of the windows.
+    wait_until("no window was told", || !answers(rig).is_empty());
+    rig.wait_for_rest();
     let answers = answers(rig);
     assert_eq!(answers.len(), 1, "{answers:?}");
     let snapshot = snapshot(rig);
