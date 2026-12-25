@@ -11,6 +11,7 @@ own conventions; this file is about what they leave open and where to look inste
 | Vitest | every PR, Linux runner only | logic, state machines, contract shapes — fast and hermetic |
 | `cargo test` | every PR, three OSes | Rust units, coded-status contracts |
 | `ipc_tests/` (inside `cargo test`) | every PR, three OSes | a command's real handler behind `MockRuntime`: argument names, grants, ordering |
+| The recording (`lighting_mode/recording_tests/`, inside `cargo test`) | every PR, three OSes | what every output is sent has not changed, byte for byte — see below |
 | `verify:shell-contracts` | every PR | every status code crossing IPC is *declared* — a drift guard, not a coverage score |
 | `verify:design-tokens` | every PR | every bare `var(--lm-*)` names a token that exists — see below |
 | `launch-smoke` / `overlay-smoke` | CI | the debug binary starts; on Windows, the overlay paints and passes clicks through |
@@ -27,6 +28,49 @@ first — so test it as a unit test on the validator.
 
 A test asserts an observable end state, not a call count read right after an async `act()`: the
 count couples the test to how much async work has drained by then.
+
+## The recording of what the lights are sent
+
+**A change that says it changes nothing for the lights has to leave every line of the recording as it
+is.** `lighting_mode/recording_tests/recorded/` holds one file per set of outputs, with a line for each
+packet, and `cargo test` plays the same scripts again and compares. A changed line is a fault, or it is
+the change: then it is recorded again, and the pull request says why each of its lines is right.
+
+```bash
+cd src-tauri
+cargo test --lib recording_tests                      # compare
+cargo test --lib write_the_recording -- --ignored     # record again, then read the git diff
+```
+
+- **`timed`** runs the worker's own loop over a screen that stands still, moves at 20, 30 and 60
+  pictures a second, cuts, goes dark and gets black bars, while brightness, correction, saturation,
+  colour order and delay change; then an effect and a drawn test. WLED in both protocols with 60 and 600
+  LEDs, both serial framings, two speeds, three and four bytes an LED, a warm white LED, Hue alone and
+  beside a strip, two strips on different edges, and every effect but the one that follows the time of
+  day. A line says when, in milliseconds, to whom, how many bytes, and two numbers for what is in them.
+- **`commands`** goes through the app's commands: a solid colour, a retune, Off, a lock, a test and its
+  end, changes of mode, a strip that is let go of, the quit. Its lines have an order and no time, with
+  the switch-off of a WLED device and the start and stop of the Hue stream among them.
+
+**Nothing in it waits for the machine.** `timed` has a clock that only the script moves. Time stands
+still while the loop works, and how late a wake is follows from when it was due, not from how many wakes
+came before: a clock read or a wait more moves no line. In `commands` a real worker runs, and how many of
+its packets fall between two commands is chance, as is how often a held colour goes out again. Those are
+told from what the commands send by the thread or the socket they come from and left out, and a test fails
+when one of them follows a command's last packet, a black frame above all.
+
+**On another system it is held to the light, not to the last bit.** `powf`, `cbrt` and their like come
+from the system and round their last bit in their own way, and one byte in some hundred thousand then falls
+on the other side of a step. So each file begins with a fingerprint of those functions. Where it is the
+same, every byte has to be. Where it is not, time, receiver, length and the number of packets still have
+to be equal, and the second number of a line, a sum that weighs each byte by its place, may be off by
+four bytes that moved one step. Red and green swapped, an LED too few or a light a shade darker is found
+either way. A change to the arithmetic is therefore proved on a computer that has the fingerprint, which
+the recording says in its first line.
+
+**What it does not see:** when the serial writer puts a packet on the wire and how often a held solid
+colour is repeated, because both wait on the machine's clock; the light that follows the time of day; and
+what a device does with what it is sent.
 
 ## The bench
 

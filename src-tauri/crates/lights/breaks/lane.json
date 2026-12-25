@@ -1,0 +1,226 @@
+[
+  {
+    "rule": "a session counts as lost only after a second question",
+    "file": "src/lane.rs",
+    "find": "=> return self.weigh(news, now),",
+    "put": "=> {}",
+    "test": "lane"
+  },
+  {
+    "rule": "the same answer twice is one answer",
+    "file": "src/lane.rs",
+    "find": "doubt.news == news && doubt.asked => news",
+    "put": "doubt.news == news => news",
+    "test": "lane"
+  },
+  {
+    "rule": "an answer to an opening question is no news",
+    "file": "src/lane.rs",
+    "find": "if now < settled_at {",
+    "put": "if now < self.began {",
+    "test": "lane"
+  },
+  {
+    "rule": "a rate keeps its slots when a wake is late",
+    "file": "src/lane.rs",
+    "find": "!self.pace.hard && now <= self.free_at + gap / 4",
+    "put": "false",
+    "test": "lane"
+  },
+  {
+    "rule": "the count is compared as a circle",
+    "file": "src/lane.rs",
+    "find": "seq.wrapping_sub(*sent) > 127",
+    "put": "*sent > seq",
+    "test": "lane"
+  },
+  {
+    "rule": "a repeat gives way to a picture that is due",
+    "file": "src/lane.rs",
+    "find": "Some(due) if plain <= due + DUE_GRACE &&",
+    "put": "Some(due) if false && plain <= due + DUE_GRACE &&",
+    "test": "lane"
+  },
+  {
+    "rule": "silence is time, not misses",
+    "file": "src/lane.rs",
+    "find": "const SILENT_AFTER: Duration = secs(12);",
+    "put": "const SILENT_AFTER: Duration = secs(1);",
+    "test": "lane"
+  },
+  {
+    "rule": "a write that hung is followed by a whole gap",
+    "file": "src/lane.rs",
+    "find": "self.free_at = now + self.pace.gap;",
+    "put": "self.free_at = now;",
+    "test": "lane"
+  },
+  {
+    "rule": "a jump survives the picture that carried it",
+    "file": "src/lane.rs",
+    "find": "self.cut |= picture.cut;",
+    "put": "self.cut = picture.cut;",
+    "test": "lane"
+  },
+  {
+    "rule": "a picture of another length is not sent",
+    "file": "src/lane.rs",
+    "find": "if linear.len() != self.row.values().len() {",
+    "put": "if linear.is_empty() {",
+    "test": "lane"
+  },
+  {
+    "rule": "a picture brighter than the supply is dimmed",
+    "file": "src/lane.rs",
+    "find": "if mean > supply {",
+    "put": "if mean > supply + 9.0 {",
+    "test": "asus"
+  },
+  {
+    "rule": "a write a little longer than the wire keeps its slot",
+    "file": "src/lane.rs",
+    "find": "if now > self.free_at + self.pace.gap {",
+    "put": "if now > self.free_at {",
+    "test": "lane"
+  },
+  {
+    "rule": "one lost answer is no silence",
+    "file": "src/lane.rs",
+    "find": "SILENT_AFTER.max(second.unwrap_or_default())",
+    "put": "SILENT_AFTER.max(second.unwrap_or_default().min(SILENT_AFTER))",
+    "test": "lane"
+  },
+  {
+    "rule": "a request that hangs has its time before the light is silent",
+    "file": "src/lane.rs",
+    "find": "if self.requests { REPLY } else { ANSWER }",
+    "put": "if self.requests { ms(0) } else { ANSWER }",
+    "test": "wled"
+  },
+  {
+    "rule": "a yes to a frame does not say whose the light is",
+    "file": "src/lane.rs",
+    "find": "News::Acked(seq) => {",
+    "put": "News::Acked(seq) => {\n                self.doubt = None;",
+    "test": "lane"
+  },
+  {
+    "rule": "no picture leaves while the device is busy",
+    "file": "src/lane.rs",
+    "find": "self.free_at = self.free_at.max(now + rest);",
+    "put": "self.free_at = self.free_at.max(now);",
+    "test": "lane"
+  },
+  {
+    "rule": "a wire for one message at a time gets no question beside a frame",
+    "file": "src/lane.rs",
+    "find": "if self.takes_one() && self.held_until(now).is_none() && self.question(now)",
+    "put": "if self.takes_one() && self.question(now)",
+    "test": "nanoleaf_usb"
+  },
+  {
+    "rule": "a wire for one message at a time gets no frame beside a question",
+    "file": "src/lane.rs",
+    "find": "            self.owed.push_back((self.seq, now));\n        }\n        let is_due",
+    "put": "        }\n        let is_due",
+    "test": "lane"
+  },
+  {
+    "rule": "a light that contradicts itself is asked once a second",
+    "file": "src/lane.rs",
+    "find": "now.max(at + DOUBT_AGAIN)",
+    "put": "now.max(at)",
+    "test": "lane"
+  },
+  {
+    "rule": "a new picture may go ahead of the beat",
+    "file": "src/lane.rs",
+    "find": "if self.fresh && self.ahead {",
+    "put": "if self.fresh && self.ahead && self.pace.hard {",
+    "test": "lane"
+  },
+  {
+    "rule": "a step of a glide never goes ahead of the beat",
+    "file": "src/lane.rs",
+    "find": "picture.ahead && self.fresh",
+    "put": "self.fresh",
+    "test": "lane"
+  },
+  {
+    "rule": "the beat starts again from an early picture",
+    "file": "src/lane.rs",
+    "find": ".clamp(came + gap / 2, came + gap)",
+    "put": ".max(came + gap / 2)",
+    "test": "lane"
+  },
+  {
+    "rule": "a late turn of the worker brings its next one closer",
+    "file": "src/lane.rs",
+    "find": ".clamp(came + gap / 2, came + gap)",
+    "put": ".clamp(came + gap, came + gap)",
+    "test": "lane"
+  },
+  {
+    "rule": "a picture that waited does not put the beat behind",
+    "file": "src/lane.rs",
+    "find": "let came = self.posted[0].unwrap_or(now);",
+    "put": "let came = now;",
+    "test": "lane"
+  },
+  {
+    "rule": "two frames never leave closer than half a gap",
+    "file": "src/lane.rs",
+    "find": "self.free_at = self.beat.max(now + gap / 2);",
+    "put": "self.free_at = self.beat;",
+    "test": "lane"
+  },
+  {
+    "rule": "a turn with nothing new carries the repeat",
+    "file": "src/lane.rs",
+    "find": "self.pace.closest.is_some() && !self.fresh && self.repeats > 0",
+    "put": "false",
+    "test": "lane"
+  },
+  {
+    "rule": "the repeats of the end wait for no picture",
+    "file": "src/lane.rs",
+    "find": "        self.posted = [None; 3];\n",
+    "put": "",
+    "test": "lane"
+  },
+  {
+    "rule": "an early picture never comes later than any other",
+    "file": "src/lane.rs",
+    "find": "self.free_at.min(now + closest)",
+    "put": "now + closest",
+    "test": "lane"
+  },
+  {
+    "rule": "a write that hung holds an early picture too",
+    "file": "src/lane.rs",
+    "find": "            self.early_at = self.free_at;\n",
+    "put": "",
+    "test": "lane"
+  },
+  {
+    "rule": "a silent light gets no early picture",
+    "file": "src/lane.rs",
+    "find": "self.pace.closest.filter(|_| gap == self.pace.gap)",
+    "put": "self.pace.closest",
+    "test": "lane"
+  },
+  {
+    "rule": "a repeat gives way to the worker's next picture",
+    "file": "src/lane.rs",
+    "find": "plain.max(last + 2 * gap + DUE_GRACE)",
+    "put": "plain.max(last)",
+    "test": "lane"
+  },
+  {
+    "rule": "a busy device is counted from the end of the write",
+    "file": "src/lane.rs",
+    "find": "        // What the device is busy with begins when it has all of it.\n        self.rest_from(now);\n",
+    "put": "",
+    "test": "adalight"
+  }
+]

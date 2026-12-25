@@ -1,0 +1,93 @@
+[
+  {
+    "rule": "green goes first",
+    "file": "src/drivers/nanoleaf_usb.rs",
+    "find": "unwrap_or([1, 0, 2])",
+    "put": "unwrap_or([0, 1, 2])",
+    "test": "nanoleaf_usb"
+  },
+  {
+    "rule": "a report is filled to its end",
+    "file": "src/bytes.rs",
+    "find": "const REPORT: usize = 64;",
+    "put": "const REPORT: usize = 63;",
+    "test": "nanoleaf_usb"
+  },
+  {
+    "rule": "the dock never draws too much",
+    "file": "src/drivers/nanoleaf_usb.rs",
+    "find": "const DOCK_SUPPLY: f32 = 0.154;",
+    "put": "const DOCK_SUPPLY: f32 = 0.2;",
+    "test": "nanoleaf_usb"
+  },
+  {
+    "rule": "the dock gets 40 frames a second at most",
+    "file": "src/drivers/nanoleaf_usb.rs",
+    "find": "(ms(25), Some(DOCK_SUPPLY))",
+    "put": "(ms(22), Some(DOCK_SUPPLY))",
+    "test": "nanoleaf_usb"
+  },
+  {
+    "rule": "a frame waits for the answer to the last one",
+    "file": "src/drivers/nanoleaf_usb.rs",
+    "find": "in_flight: Some((1, ANSWER_LOST)),",
+    "put": "in_flight: Some((9, ANSWER_LOST)),",
+    "test": "nanoleaf_usb"
+  },
+  {
+    "rule": "one lost answer does not stop the picture",
+    "file": "src/drivers/nanoleaf_usb.rs",
+    "find": "const ANSWER_LOST: Duration = ms(250);",
+    "put": "const ANSWER_LOST: Duration = ms(5000);",
+    "test": "nanoleaf_usb"
+  },
+  {
+    "rule": "a button's notice is not the answer",
+    "file": "src/drivers/nanoleaf_usb.rs",
+    "find": "let ours = told == ANSWER | kind && (*error != 0 || answer.len() == len);",
+    "put": "let ours = told == ANSWER | kind || told == 0x85 && len < 9;",
+    "test": "nanoleaf_usb"
+  },
+  {
+    "rule": "a refused frame is not lit",
+    "file": "src/drivers/nanoleaf_usb.rs",
+    "find": "(0x86, [0, 1]) if session.refused < 2 => News::Alive,",
+    "put": "(0x86, [0, 1]) => News::Alive,",
+    "test": "nanoleaf_usb"
+  },
+  {
+    "rule": "its own brightness comes back",
+    "file": "src/drivers/nanoleaf_usb.rs",
+    "find": "order(link, SET_LEVEL, &[level.min(255) as u8], 0)?;",
+    "put": "order(link, SET_LEVEL, &[level.max(255) as u8], 0)?;",
+    "test": "nanoleaf_usb"
+  },
+  {
+    "rule": "zones behind a shorter layout go dark",
+    "file": "src/drivers/nanoleaf_usb.rs",
+    "find": "message.resize(3 + 3 * *count, 0);",
+    "put": "message.resize(3 + 3 * *count, 1);",
+    "test": "nanoleaf_usb"
+  },
+  {
+    "rule": "one refused frame is forgiven",
+    "file": "src/drivers/nanoleaf_usb.rs",
+    "find": "if session.refused < 2 =>",
+    "put": "if session.refused < 1 =>",
+    "test": "nanoleaf_usb"
+  },
+  {
+    "rule": "the dock's limit holds under a longer layout",
+    "file": "src/drivers/nanoleaf_usb.rs",
+    "find": "most * f32::from(count) / f32::from(zones)",
+    "put": "most * f32::from(zones) / f32::from(zones)",
+    "test": "nanoleaf_usb"
+  },
+  {
+    "rule": "who was switched off after a crash stays off",
+    "file": "src/drivers/nanoleaf_usb.rs",
+    "find": "        if off {\n            order(link, SET_ON, &[0], 0)?;\n        }",
+    "put": "        order(link, SET_ON, &[u8::from(!off)], 0)?;",
+    "test": "nanoleaf_usb"
+  }
+]

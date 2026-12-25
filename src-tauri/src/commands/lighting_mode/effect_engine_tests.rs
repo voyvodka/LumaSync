@@ -13,12 +13,13 @@ use super::config::{
 use super::effects::{
     bytes_from_linear_test as bytes_from_linear, comet_colour_phase, daylight, hex_bytes,
     loops_per_sec, palette_for_test as palette_for, EffectClockSlot, EffectDraw, EffectStage,
-    PaletteTest as Palette, CATALOGUE, CATALOGUE_JSON,
+    PaletteTest as Palette, Places, CATALOGUE, CATALOGUE_JSON,
 };
 use crate::commands::hue::frame::{HueAreaChannel, HueScreenRegion};
 use crate::commands::hue::state_store::HueChannelPlacementOverride;
 use crate::commands::led_calibration::{
-    build_led_sequence, LedCalibrationConfig, LedSegmentCounts, LedSequenceItem, StripShape,
+    build_led_sequence, led_to_screen_pos, LedCalibrationConfig, LedSegmentCounts, LedSequenceItem,
+    StripShape,
 };
 use crate::models::room_map::RoomSampling;
 
@@ -57,14 +58,45 @@ fn strip(total: u16) -> (Vec<LedSequenceItem>, StripShape) {
     (build_led_sequence(&config), StripShape::of(&config))
 }
 
-fn stage(effect: EffectPayload) -> (EffectStage, Arc<Mutex<EffectPayload>>, EffectClockSlot) {
+/// The engine with one strip and Hue, as a worker that drives both gives it them.
+struct StripAndHue(EffectStage);
+
+struct Drawn<'a> {
+    strip: &'a [[f32; 3]],
+    hue: &'a [[f32; 3]],
+}
+
+impl StripAndHue {
+    fn draw(
+        &mut self,
+        now: Instant,
+        sequence: &[LedSequenceItem],
+        shape: &StripShape,
+        channels: Option<&[HueAreaChannel]>,
+        room: Option<&RoomSampling>,
+    ) -> Drawn<'_> {
+        let hue = Places::Hue(channels.unwrap_or_default());
+        let lights = [Places::Strip(sequence, shape), hue];
+        let drawn = self.0.draw(now, lights.into_iter(), room);
+        Drawn {
+            strip: &drawn[0],
+            hue: &drawn[1],
+        }
+    }
+
+    fn invalidate(&mut self) {
+        self.0.invalidate();
+    }
+}
+
+fn stage(effect: EffectPayload) -> (StripAndHue, Arc<Mutex<EffectPayload>>, EffectClockSlot) {
     let live = Arc::new(Mutex::new(effect));
     let clock = EffectClockSlot::default();
     let stage = EffectStage::new(EffectDraw {
         live: Arc::clone(&live),
         clock: Arc::clone(&clock),
     });
-    (stage, live, clock)
+    (StripAndHue(stage), live, clock)
 }
 
 fn effect(id: EffectId) -> EffectPayload {
@@ -77,7 +109,7 @@ fn effect(id: EffectId) -> EffectPayload {
 /// Runs `stage` from `start` for `seconds`, one 40 ms step at a time, and
 /// returns every step's Hue colours.
 fn run_hue(
-    stage: &mut EffectStage,
+    stage: &mut StripAndHue,
     channels: &[HueAreaChannel],
     start: Instant,
     seconds: f32,
@@ -451,7 +483,7 @@ fn a_rebuilt_worker_carries_the_effect_on() {
     let (mut first, live, clock) = stage(effect(EffectId::Cycle));
     let start = Instant::now();
     run_hue(&mut first, &channel, start, 5.0);
-    let mut second = EffectStage::new(EffectDraw { live, clock });
+    let mut second = StripAndHue(EffectStage::new(EffectDraw { live, clock }));
     let (seq, counts) = strip(0);
     let resumed = second.draw(start, &seq, &counts, Some(&channel), None).hue[0];
     let fresh = stage(effect(EffectId::Cycle))
@@ -695,6 +727,59 @@ fn the_lights_are_resolved_again_only_when_invalidated() {
         stage.draw(at, &seq, &counts, Some(&three), None).hue.len(),
         3
     );
+}
+
+/// What `effect` draws on `lights`, `seconds` after its start.
+fn drawn_on(effect: EffectPayload, lights: &[Places], seconds: u64) -> Vec<Vec<[f32; 3]>> {
+    let (mut stage, _, _) = stage(effect);
+    let start = Instant::now();
+    let steps = seconds * 25;
+    for step in 0..steps {
+        let at = start + Duration::from_millis(step * 40);
+        stage.0.draw(at, lights.iter().copied(), None);
+    }
+    let at = start + Duration::from_millis(steps * 40);
+    stage.0.draw(at, lights.iter().copied(), None).to_vec()
+}
+
+/// What an effect draws hangs on where a light is and not on what kind it is.
+#[test]
+fn zones_on_the_screen_are_drawn_like_leds_at_the_same_places() {
+    let (sequence, shape) = strip(60);
+    let places: Vec<(f32, f32)> = sequence
+        .iter()
+        .map(|led| led_to_screen_pos(led, &shape))
+        .map(|(x, y)| (x * 2.0 - 1.0, 1.0 - y * 2.0))
+        .collect();
+    for id in [EffectId::Wave, EffectId::Plasma, EffectId::Comet] {
+        let strip = drawn_on(effect(id), &[Places::Strip(&sequence, &shape)], 2);
+        let zones = drawn_on(effect(id), &[Places::Screen(&places)], 2);
+        assert_eq!(zones[0].len(), 60);
+        assert_eq!(zones, strip, "{id:?}");
+    }
+}
+
+#[test]
+fn two_lights_of_one_kind_never_flicker_in_step() {
+    let (sequence, shape) = strip(30);
+    let (strip, wall) = (Places::Strip(&sequence, &shape), [(-0.5, 0.0), (0.5, 0.0)]);
+    let wall = Places::Screen(&wall);
+    let drawn = drawn_on(effect(EffectId::Candle), &[strip, strip, wall, wall], 2);
+    assert_ne!(drawn[0], drawn[1]);
+    assert_ne!(drawn[2], drawn[3]);
+    let alone = drawn_on(effect(EffectId::Candle), &[strip], 2);
+    assert_eq!(drawn[0], alone[0], "the first one keeps its own flicker");
+}
+
+/// One zone is a whole lamp and is never all dark; several are a light with an effect's own dark.
+#[test]
+fn a_light_of_one_zone_is_a_lamp() {
+    let (one, three) = ([(0.0, 0.0)], [(-0.5, 0.0), (0.0, 0.0), (0.5, 0.0)]);
+    let (mut stage, _, _) = stage(effect(EffectId::Breathe));
+    let lights = [Places::Screen(&one), Places::Screen(&three)];
+    stage.0.draw(Instant::now(), lights.into_iter(), None);
+    assert!(stage.0.wire_floor(0).is_some());
+    assert_eq!(stage.0.wire_floor(1), None);
 }
 
 #[test]

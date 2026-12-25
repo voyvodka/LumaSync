@@ -1,0 +1,23 @@
+[
+  {
+    "rule": "the push flag is on the last packet alone",
+    "file": "src/drivers/wled.rs",
+    "find": "u8::from(index == last)",
+    "put": "u8::from(index <= last)",
+    "test": "wled"
+  },
+  {
+    "rule": "a busy controller is there",
+    "file": "src/drivers/wled.rs",
+    "find": "match device.or(setup.known_zones) {",
+    "put": "match device.filter(|_| status == 200) {",
+    "test": "wled"
+  },
+  {
+    "rule": "the strip has shown the last frame before the next one comes early",
+    "file": "src/drivers/wled.rs",
+    "find": "(SHOWS_A_LED_IN * u32::from(zones)).clamp(ms(8), GAP)",
+    "put": "ms(8).max(SHOWS_A_LED_IN).min(GAP * u32::from(zones))",
+    "test": "wled"
+  }
+]

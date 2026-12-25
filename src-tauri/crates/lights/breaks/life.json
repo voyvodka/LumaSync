@@ -1,0 +1,163 @@
+[
+  {
+    "rule": "nothing is changed before there is a picture",
+    "file": "src/life.rs",
+    "find": "(None, Phase::Looked) if has_picture =>",
+    "put": "(None, Phase::Looked) =>",
+    "test": "life"
+  },
+  {
+    "rule": "a light that loses each session climbs the ladder",
+    "file": "src/life.rs",
+    "find": "held >= HEALTHY",
+    "put": "held >= ms(0)",
+    "test": "life"
+  },
+  {
+    "rule": "a late Off is carried out only on a light that is still ours",
+    "file": "src/life.rs",
+    "find": "Some(Doubt::Late) => streaming == Some(true),",
+    "put": "Some(Doubt::Late) => true,",
+    "test": "life"
+  },
+  {
+    "rule": "only a press takes a light back",
+    "file": "src/life.rs",
+    "find": "(pressed && (waiting || stopped))",
+    "put": "(waiting || stopped)",
+    "test": "life"
+  },
+  {
+    "rule": "a serial port gets one more try, then waits for its plug",
+    "file": "src/life.rs",
+    "find": "_ if self.keep_open && self.rung > 0 =>",
+    "put": "_ if self.keep_open && self.rung > 9 =>",
+    "test": "life"
+  },
+  {
+    "rule": "an `enter` that failed half way is still undone",
+    "file": "src/life.rs",
+    "find": "(self.owed, self.saved) = (true, saved);",
+    "put": "(self.owed, self.saved) = (false, saved);",
+    "test": "life"
+  },
+  {
+    "rule": "a light back from a silence is opened again",
+    "file": "src/life.rs",
+    "find": "(Phase::Silent, _) => self.phase = Phase::Shut { again: now },",
+    "put": "(Phase::Silent, _) => self.phase = Phase::Lit,",
+    "test": "life"
+  },
+  {
+    "rule": "a hung device is not written to again",
+    "file": "src/life.rs",
+    "find": "if hung || (trouble == Trouble::Gone && self.cable) {",
+    "put": "if trouble == Trouble::Gone && self.cable {",
+    "test": "life"
+  },
+  {
+    "rule": "an opening that failed is not taken for an end",
+    "file": "src/life.rs",
+    "find": "let opened = !matches!(self.phase, Phase::Shut { .. } | Phase::Entering);",
+    "put": "let opened = true;",
+    "test": "life"
+  },
+  {
+    "rule": "a script whose time is over climbs the ladder",
+    "file": "src/life.rs",
+    "find": "Trouble::Cancelled => Phase::Shut { again: now },",
+    "put": "Trouble::Cancelled | Trouble::TimedOut => Phase::Shut { again: now },",
+    "test": "life"
+  },
+  {
+    "rule": "a light that cannot tell is ours for an hour after a crash",
+    "file": "src/life.rs",
+    "find": "streaming.unwrap_or(recent)",
+    "put": "streaming == Some(true)",
+    "test": "life"
+  },
+  {
+    "rule": "what a light showed before a crash long ago is not put back",
+    "file": "src/life.rs",
+    "find": "recent: !has_state || age < STILL_OURS,",
+    "put": "recent: !has_state || age > ms(0),",
+    "test": "life"
+  },
+  {
+    "rule": "the last word comes before a press is carried out",
+    "file": "src/life.rs",
+    "find": "            Phase::Taken | Phase::Unplugged | Phase::Blocked(_)\n        );",
+    "put": "            Phase::Parting { .. } | Phase::Taken | Phase::Unplugged | Phase::Blocked(_)\n        );",
+    "test": "life"
+  },
+  {
+    "rule": "a last word is not said for ever",
+    "file": "src/life.rs",
+    "find": "if !pressed && now < since + LEAVE_AGAIN",
+    "put": "if !pressed && now >= since",
+    "test": "life"
+  },
+  {
+    "rule": "what was saved outlives a pulled cable",
+    "file": "src/life.rs",
+    "find": "if self.owed && self.saved {",
+    "put": "if self.owed && self.saved && self.linked && self.rung > 9 {",
+    "test": "nanoleaf_usb"
+  },
+  {
+    "rule": "a light that went dark for a pause is still owed what was saved",
+    "file": "src/life.rs",
+    "find": "self.owed = self.darkened;",
+    "put": "self.owed = false;",
+    "test": "life"
+  },
+  {
+    "rule": "an Off throws away what was saved",
+    "file": "src/life.rs",
+    "find": "self.darkened = end == End::Dark && self.want != Want::Left(End::Dark);",
+    "put": "self.darkened = end == End::Dark;",
+    "test": "life"
+  },
+  {
+    "rule": "whoever lights it in a pause keeps it",
+    "file": "src/life.rs",
+    "find": "_ if self.darkened => dark.or(streaming).unwrap_or(true),",
+    "put": "_ if self.darkened => true,",
+    "test": "life"
+  },
+  {
+    "rule": "a light that is dark from a pause is lit before it is put back",
+    "file": "src/life.rs",
+    "find": "Phase::Looked if self.darkened => Step::Enter,",
+    "put": "Phase::Looked if self.darkened && self.rung > 99 => Step::Enter,",
+    "test": "lifx"
+  },
+  {
+    "rule": "a light without a state of its own is owed its end however old",
+    "file": "src/life.rs",
+    "find": "recent: !has_state || age < STILL_OURS,",
+    "put": "recent: age < STILL_OURS,",
+    "test": "life"
+  },
+  {
+    "rule": "a HID device is tried without an end",
+    "file": "src/life.rs",
+    "find": "_ if self.keep_open && self.rung > 0 =>",
+    "put": "_ if self.cable && self.rung > 0 =>",
+    "test": "life"
+  },
+  {
+    "rule": "a blocked light is tried again for the end it is owed",
+    "file": "src/life.rs",
+    "find": "let is_undone = owes_its_end",
+    "put": "let is_undone = pressed && owes_its_end",
+    "test": "life"
+  },
+  {
+    "rule": "a device that hangs is not opened for its end",
+    "file": "src/life.rs",
+    "find": "owes_its_end && !hung &&",
+    "put": "owes_its_end &&",
+    "test": "life"
+  }
+]
