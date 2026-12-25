@@ -95,10 +95,10 @@ describe("AmbilightStage", () => {
       expect(response()).toBe("smoothing-intense");
     });
 
-    it("lets go of a press once the app is closed, though the saved response is the one it was made over", () => {
+    it("lets go of a press once the app is closed, though the saved response is the one it was made over", async () => {
       __setPreferenceForTests("lightingIntensityPreset", "subtle");
       const { setLighting } = over(true);
-      fireEvent.click(screen.getByTestId("smoothing-intense"));
+      await act(async () => fireEvent.click(screen.getByTestId("smoothing-intense")));
       expect(response()).toBe("smoothing-intense");
       // The windows are told the saved one again as the light ends.
       act(() => __setPreferenceForTests("lightingIntensityPreset", "subtle"));
@@ -138,11 +138,11 @@ describe("AmbilightStage", () => {
   });
 
   // A scene brings its response with it, and can bring back the one a press was made over.
-  it("follows the setting, whoever moves it after a press", () => {
+  it("follows the setting, whoever moves it after a press", async () => {
     const { rerender } = render(<AmbilightStage ambilight={ambilight} onChange={() => {}} />);
     const chosen = () => screen.getAllByRole("radio").find((radio) => radio.getAttribute("aria-checked") === "true")?.dataset.testid;
     act(() => __setPreferenceForTests("lightingIntensityPreset", "subtle"));
-    fireEvent.click(screen.getByTestId("smoothing-intense"));
+    await act(async () => fireEvent.click(screen.getByTestId("smoothing-intense")));
     expect(chosen()).toBe("smoothing-intense");
     act(() => __setPreferenceForTests("lightingIntensityPreset", "subtle"));
     rerender(<AmbilightStage ambilight={ambilight} onChange={() => {}} />);
