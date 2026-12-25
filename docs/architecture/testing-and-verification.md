@@ -29,6 +29,45 @@ first — so test it as a unit test on the validator.
 A test asserts an observable end state, not a call count read right after an async `act()`: the
 count couples the test to how much async work has drained by then.
 
+## How a Rust test waits
+
+**For the thing itself, never for a time.** A test may stand still at any line for as long as the
+machine likes, and three machines with two or three slow cores run this suite on every pull request.
+`src-tauri/src/test_wait.rs` holds what is needed:
+
+- **`wait_until`, and `eventually` in async code,** look until something is true. What ends a wait that
+  never comes true is a number of looks, not a time: a machine that stands still looks no more often.
+- **A `Gate`** holds a fake up until the test opens it. "Off does not wait for the bridge" is then an
+  order: Off answers while the bridge still stands at the gate.
+- **`FAR_OFF`** is for a bound that must not be what ends a wait: a `recv_timeout`, a device's timeout
+  the test is not about. It ends only a test whose code has come to wait it out.
+- **Work that goes on after its caller has the answer** goes through `later`, which tests count.
+  `Rig::wait_for_rest` waits until none is left, `Rig::wait_in_the_queue` until so many stand in line for
+  the turn, `Rig::let_the_worker_run` until the capture was read so many times. "Nothing more happens" is
+  asserted after that.
+- **Where the code takes a clock, the test moves it:** `SteppedTime` for the capture worker, tokio's
+  paused one for the launch's waits, `ManualTime` for the capture's recovery, `RestorePace` and
+  `Listening` for windows that are values.
+
+**A lower bound counts from before the first event.** A busy machine notes an event late, and one noted
+late looks closer to the next than it was. The n-th request is therefore held to its slot from a moment
+before the first, not to the one ahead of it.
+
+**What a test must not do:** sleep and then assert; hold how long something took to an upper bound;
+count what arrives within a time; measure between two arrivals; leave a worker, a thread or a static as
+the next test should not find it. `Rig` fails the test that leaves a worker running. One that falls on a
+slow machine is not given a longer sleep, a wider limit, a second try or `#[ignore]`. If the time is the
+subject, the code gets it as a value.
+
+**A guard that waits is proved both ways:** it holds on one core shared with a program that takes it in
+bursts, and it fails once the line it guards is taken out. An assertion that nothing came passes for
+nothing where the test does not know that it could have come.
+
+Tests run one at a time, so one that only computes shares its cases out over the cores
+(`side_by_side`). The crate is not optimised for tests: `opt-level = 1` ran the picture tests in a
+quarter of the time and made every fresh build more than twice as long, which on CI took back most of
+what it saved.
+
 ## The recording of what the lights are sent
 
 **A change that says it changes nothing for the lights has to leave every line of the recording as it
