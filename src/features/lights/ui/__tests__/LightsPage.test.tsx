@@ -335,8 +335,8 @@ describe("LightsPage", () => {
         hueConfigured={false}
         hueStreaming={false}
         modeLockReason={MODE_GUARD_REASONS.CALIBRATION_REQUIRED}
-        onModeChange={vi.fn()}
-        onOutputTargetsChange={vi.fn()}
+        onModeChange={vi.fn<LightsPageProps["onModeChange"]>()}
+        onOutputTargetsChange={vi.fn<LightsPageProps["onOutputTargetsChange"]>()}
         onOpenLight={onOpenLight}
       />,
     );
