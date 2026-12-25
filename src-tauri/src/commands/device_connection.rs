@@ -20,7 +20,7 @@ use super::led_output::{
 use super::lighting_mode::outputs::ConnectedBy;
 use super::local_outputs::{self, LocalOutputRegistry, UsbOutputPlan};
 use super::local_reconnect;
-use super::port_gate::{Attempted, PortGates};
+use super::port_gate::{Attempted, PortGates, PortHold, HELD_BY_A_KIT};
 use super::status::CommandStatus;
 
 const DEFAULT_CONNECT_BAUD_RATE: u32 = DEFAULT_SERIAL_BAUD;
@@ -609,6 +609,12 @@ async fn attempt_connect<R: tauri::Runtime>(
     } else {
         Asking::NewStrip(port_access.new_strip_window)
     };
+    // Until the answer is recorded: a kit that looks after that finds the strip connected.
+    let Some(_hold) = PortHold::for_a_strip(port_name) else {
+        let status = failed_connect_status(port_name, "CONNECT_IO_ERROR", HELD_BY_A_KIT, None);
+        local_outputs::announce(app, registry.serial_failed(Some(port_name), status.clone()));
+        return Attempted::Answered(status);
+    };
     let connecting = registry.connect_started(port_name);
     crate::lights::note_changed(app);
     let port_name_for_blocking = port_name.to_string();
@@ -996,9 +1002,14 @@ fn run_serial_health_check_blocking(
     // Step 3: CONNECT_AND_VERIFY — open the port and wait out the bootloader
     // (inside `open_and_settle`), on the blocking pool, never the IPC thread.
     // -----------------------------------------------------------------------
-    let opened = match speed {
-        Some(baud) => io.open_and_settle_at(&port_name, baud),
-        None => io.open_and_settle(&port_name),
+    let hold = PortHold::for_a_strip(&port_name);
+    let opened = match (&hold, speed) {
+        (None, _) => Err(serialport::Error::new(
+            serialport::ErrorKind::NoDevice,
+            HELD_BY_A_KIT,
+        )),
+        (Some(_), Some(baud)) => io.open_and_settle_at(&port_name, baud),
+        (Some(_), None) => io.open_and_settle(&port_name),
     };
     let mut port_handle = match opened {
         Ok(handle) => {
@@ -1194,7 +1205,7 @@ fn is_supported_usb(vid: u16, pid: u16) -> bool {
 /// failing outright. See docs/architecture/device-output.md. No-op on
 /// Linux/Windows.
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
-fn is_macos_tty_path(name: &str) -> bool {
+pub(crate) fn is_macos_tty_path(name: &str) -> bool {
     #[cfg(target_os = "macos")]
     {
         name.starts_with("/dev/tty.")

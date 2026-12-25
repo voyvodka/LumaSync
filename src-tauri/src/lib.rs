@@ -28,7 +28,7 @@ mod commands {
     pub mod notifications;
     pub mod overlay_window;
     pub mod platform;
-    mod port_gate;
+    pub(crate) mod port_gate;
     pub mod preview;
     pub mod room_affinity;
     pub mod room_map;
