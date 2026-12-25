@@ -1,5 +1,5 @@
 // Everything in a room whose width or depth was typed: on its wall, and with the piece it belongs to.
-import { type HueChannelPlacement, type HueZone, type RoomMapConfig, STRUCTURE_KINDS, stripPoints, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { type HueChannelPlacement, type HueZone, lightsSetAside, type RoomMapConfig, STRUCTURE_KINDS, stripPoints, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import { resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 
 import { findBoundZone, hueToMetres, hueToPlanMetres, isOutsideRoom, planMetresToHue, resolveHueChannelWorld, resolveHueChannelWorldZ } from "./hueChannelPosition";
@@ -34,13 +34,14 @@ function columnShift(strip: UsbStripPlacement, from: RoomMapConfig, after: RoomM
   return pole && now?.kind === STRUCTURE_KINDS.COLUMN ? { x: now.x - pole.x, y: now.y - pole.y } : null;
 }
 
-type Lights = Pick<RoomMapConfig, "zones" | "hueChannels">;
+type Lights = Pick<RoomMapConfig, "zones" | "hueChannels" | "hueLightsAside">;
 
 /**
  * The Hue lights and zones. A light on or beside a piece goes with it, one against a wall keeps its distance,
  * and any other keeps its place in the bridge's cube, which is its share of the room already. A zone goes with
  * the lights in it that go with a piece, or with the piece its middle is over, and takes its other lights
- * along; one that goes with nothing stays in the cube. Then it is a cube in metres again.
+ * along; one that goes with nothing stays in the cube. Then it is a cube in metres again. A light set aside
+ * goes as if it stood there, or it would come back beside the piece it was on.
  */
 function sizedLights(room: RoomMapConfig, walls: SizedWalls, bodies: readonly Body[], shifts: ReadonlyMap<string, Shift>): Lights {
   const [was, is] = [walls.before.dimensions, walls.after.dimensions];
@@ -51,7 +52,9 @@ function sizedLights(room: RoomMapConfig, walls: SizedWalls, bodies: readonly Bo
     const to = planMetresToHue(keep(plan.x + by.x, is.widthMeters), keep(plan.y + by.y, is.depthMeters), is.widthMeters, is.depthMeters);
     return Math.abs(to.x - from.x) < 1e-6 && Math.abs(to.y - from.y) < 1e-6 ? from : to;
   };
-  const going = room.hueChannels.map((light) => {
+  const aside = lightsSetAside(room);
+  const lights = [...room.hueChannels, ...aside];
+  const going = lights.map((light) => {
     if (isOutsideRoom(light, room.zones)) return null;
     const at = resolveHueChannelWorld(light, room.zones);
     const plan = planOf(at);
@@ -64,7 +67,7 @@ function sizedLights(room: RoomMapConfig, walls: SizedWalls, bodies: readonly Bo
     return { zone, host, to: cubeOf(at, plan, by), at };
   });
   const zones = room.zones.map((zone) => {
-    const own = going.flatMap((g) => (g?.zone === zone && g.host ? [g.host] : []));
+    const own = going.slice(0, room.hueChannels.length).flatMap((g) => (g?.zone === zone && g.host ? [g.host] : []));
     const at = { x: zone.centerX, y: zone.centerY };
     const plan = planOf(at);
     const over = own.length === 0 ? pieceAround(bodies, plan, 0) : null;
@@ -73,7 +76,7 @@ function sizedLights(room: RoomMapConfig, walls: SizedWalls, bodies: readonly Bo
     const { x, y } = cubeOf(at, plan, by);
     return { zone, by, to: { ...zone, centerX: x, centerY: y } };
   });
-  const hueChannels = room.hueChannels.map((light, i): HueChannelPlacement => {
+  const sized = lights.map((light, i): HueChannelPlacement => {
     const g = going[i];
     if (!g) return light;
     const moved = zones.find(({ zone }) => zone === g.zone);
@@ -84,7 +87,11 @@ function sizedLights(room: RoomMapConfig, walls: SizedWalls, bodies: readonly Bo
     const { x, y, z } = light.zoneRelativePosition!;
     return { ...light, ...to, zoneRelativePosition: { x: rel(to.x, moved.to.centerX, moved.to.scaleX, x), y: rel(to.y, moved.to.centerY, moved.to.scaleY, y), z } };
   });
-  return { zones: zones.map(({ to }): HueZone => to), hueChannels };
+  return {
+    zones: zones.map(({ to }): HueZone => to),
+    hueChannels: sized.slice(0, room.hueChannels.length),
+    ...(aside.length > 0 ? { hueLightsAside: sized.slice(room.hueChannels.length) } : {}),
+  };
 }
 
 /** The room's contents at another width or depth, as a patch that names every list the size can change:
@@ -93,7 +100,7 @@ export function sizedContents(from: RoomMapConfig, to: Pick<RoomMapConfig, "dime
   const patch: Partial<RoomMapConfig> = { furniture: from.furniture, usbStrips: from.usbStrips };
   if (from.tvAnchor) patch.tvAnchor = from.tvAnchor;
   if (from.structures) patch.structures = from.structures;
-  let lights: Lights = { zones: from.zones, hueChannels: from.hueChannels };
+  let lights: Lights = { zones: from.zones, hueChannels: from.hueChannels, ...(from.hueLightsAside && { hueLightsAside: from.hueLightsAside }) };
   if (from.dimensions.widthMeters !== to.dimensions.widthMeters || from.dimensions.depthMeters !== to.dimensions.depthMeters) {
     const walls = sizedWalls(from, to);
     const bodies = bodiesOf(from);
@@ -120,6 +127,6 @@ export function sizedContents(from: RoomMapConfig, to: Pick<RoomMapConfig, "dime
     });
     lights = sizedLights(from, walls, bodies, shifts);
   }
-  const { zones, hueChannels } = cubeZones({ ...lights, dimensions: to.dimensions }, from.dimensions);
-  return { ...patch, zones, hueChannels };
+  const { dimensions: _to, ...settled } = cubeZones({ ...lights, dimensions: to.dimensions }, from.dimensions);
+  return { ...patch, ...settled };
 }

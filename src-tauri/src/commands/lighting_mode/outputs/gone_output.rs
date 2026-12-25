@@ -64,14 +64,21 @@ pub(crate) async fn end_borrowed_while_away<R: Runtime>(app: &AppHandle<R>) -> R
     // the test had started or not.
     let ticket = state.outputs.latest_ticket.load(Ordering::SeqCst);
     let mut outcome = ApplyOutputsOutcome::default();
-    lease_release(app, ticket, hue_driver_for(app).as_ref(), &mut outcome).await
+    lease_release(
+        app,
+        ticket,
+        hue_driver_for(app).as_ref(),
+        &mut outcome,
+        Returned::Everyone,
+    )
+    .await
 }
 
 /// Runs in the turn at the lights.
 fn end_borrowed<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
-    if app.state::<LightingRuntimeState>().scene_active() {
+    if let Some(scene) = app.state::<LightingRuntimeState>().lit_scene() {
         stop_scene_lighting(app)?;
-        crate::commands::preview::scene_superseded(app);
+        crate::commands::preview::scene_superseded(app, scene);
     } else {
         stop_led_test_pattern_blocking(app)?;
     }

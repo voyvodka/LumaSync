@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import type { LegacyStripSource } from "../legacyStrips";
 import {
-  primaryStrip,
   primaryStripOf,
   savedSerialPort,
   savedWledSink,
@@ -30,7 +29,7 @@ describe("selectors", () => {
       kind: "serial",
       portName: "COM3",
     });
-    expect(primaryStrip([])).toBeUndefined();
+    expect(primaryStripOf({ ledStrips: [] })).toBeUndefined();
   });
 
   it("finds each saved transport whether or not its strip is the primary one", () => {

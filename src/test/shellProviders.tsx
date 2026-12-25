@@ -32,6 +32,8 @@ import {
 import { SECTION_IDS } from "@/shared/contracts/shell";
 import { createStore, type Store } from "@/shared/lib/store";
 
+import { hueLight, stripLight } from "./lights";
+
 export const DEFAULT_LIGHTING_STATE: LightingControlState = {
   lightingMode: { kind: "off" },
   outputTargets: ["usb"],
@@ -57,8 +59,8 @@ export const DEFAULT_HUE_STATUS: HueShellStatus = {
 
 /** The strip and the Hue area of a set-up user, both lit. */
 export const DEFAULT_LIGHTS: readonly Light[] = [
-  { id: "strip-1", kind: "usb", name: null, state: "lit", on: true, target: "usb", page: "strips", sink: null, leds: 164 },
-  { id: "hue", kind: "hue", name: null, state: "lit", on: true, target: "hue", page: "hue", sink: null, leds: null },
+  { ...stripLight("lit"), leds: 164 },
+  hueLight("lit"),
 ];
 
 export interface ShellTestOptions {
@@ -106,7 +108,6 @@ export function renderWithShellStores(
     changeOutputTargets: vi.fn(),
     stopHueOutput: vi.fn(async () => {}),
     restartHueOutput: vi.fn<LightingControlActions["restartHueOutput"]>(async () => "OUTPUTS_APPLIED"),
-    saveCalibration: vi.fn(),
     ...options.lightingActions,
   };
   const navigationActions: NavigationActions = {

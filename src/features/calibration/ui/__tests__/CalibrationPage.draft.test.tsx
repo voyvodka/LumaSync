@@ -17,6 +17,8 @@ import {
 } from "@/shared/contracts/display";
 import { LED_TEST_STATUS, type LedTestStatusCode } from "@/shared/contracts/preview";
 import { displaySnapshot } from "@/test/displays";
+import { lightsStore } from "@/features/lights/state/lightsStore";
+import { lightsNow, stripRow } from "@/test/lights";
 import { invokeFromCommands } from "@/test/mockCommands";
 
 import { CalibrationPage } from "../CalibrationPage";
@@ -140,6 +142,41 @@ async function renderPage(props: Partial<Parameters<typeof CalibrationPage>[0]> 
 
 const increaseTop = () => screen.getAllByRole("button", { name: "calibration:page.aria.countIncrease" });
 const dialog = () => screen.queryByTestId("calibration-discard-dialog");
+
+describe("CalibrationPage — a saved strip", () => {
+  const desk = (layout: LedCalibrationConfig) => stripRow("lit", { id: "desk", layout });
+
+  // Rust sends the list again whenever any light changes, and the panel hands the page what it holds.
+  it("keeps an unsaved edit through new lists, and saves it on the strip by its id", async () => {
+    const user = userEvent.setup();
+    const asked: unknown[] = [];
+    const commands = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation((command, args) => {
+      if (command === "get_lights") return Promise.resolve(lightsNow(desk(SAVED)));
+      if (command !== "update_light") return commands(command, args);
+      asked.push(args);
+      return Promise.resolve({ status: { code: "LIGHT_NOT_SAVED", message: "", details: null }, snapshot: lightsNow(desk(SAVED)) });
+    });
+    const page = (saved: LedCalibrationConfig) => (
+      <CalibrationPage stripId="desk" initialConfig={saved} onNavigateBack={() => {}} onSaved={() => {}} />
+    );
+    const { rerender } = render(page(SAVED));
+    await screen.findByText("Display 1");
+    await user.click(increaseTop()[0]);
+    const save = () => screen.getByRole("button", { name: "calibration:overlay.save" });
+    expect(save()).toHaveAttribute("title", "calibration:setup.unsaved");
+
+    act(() => void lightsStore.ingest(lightsNow({ ...desk(SAVED), state: "silent" })));
+    rerender(page({ ...SAVED }));
+    expect(save()).toHaveAttribute("title", "calibration:setup.unsaved");
+
+    await user.click(save());
+    expect(asked).toEqual([{ id: "desk", change: { layout: expect.objectContaining({ totalLeds: 122 }) } }]);
+    // Not saved: the draft is still there to try again.
+    expect(save()).toHaveAttribute("title", "calibration:setup.unsaved");
+    expect(saveMock).not.toHaveBeenCalled();
+  });
+});
 
 // The first visit — the total asked for first, and an automatic fill that is
 // not unsaved work — is in CalibrationPage.totalStep.test.tsx.

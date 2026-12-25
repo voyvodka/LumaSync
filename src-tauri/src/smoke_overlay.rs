@@ -187,7 +187,7 @@ fn schedule_rect_report<R: Runtime>(
     }
 }
 
-/// The overlay opening is only half the report: the tray's "Close Overlays"
+/// The overlay opening is only half the report: the tray's "Close LEDs on Screen"
 /// item is the one surface left when an overlay swallows the desktop, and
 /// nothing outside a Windows desktop can prove it still works.
 /// Runs on the rect thread, which has done its job by the time this is called.

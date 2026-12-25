@@ -24,9 +24,7 @@ pub(crate) struct PaletteSpec {
 pub(crate) struct EffectSpec {
     #[allow(dead_code)]
     pub family: String,
-    #[allow(dead_code)]
     pub params: Vec<String>,
-    #[allow(dead_code)]
     pub color_source: String,
     pub default_palette: String,
     #[serde(default)]

@@ -1,16 +1,16 @@
 import { useTranslation } from "react-i18next";
 
-import type { LedStrip } from "@/shared/contracts/strips";
+import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
 import { RowButton, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
 
 /** Edges a layout lights, for the row's value. */
-function edgesOf(strip: LedStrip): number {
-  const counts = strip.layout?.counts;
-  return counts ? Object.values(counts).filter((count) => count > 0).length : 0;
+function edgesOf({ counts }: LedCalibrationConfig): number {
+  return Object.values(counts).filter((count) => count > 0).length;
 }
 
 interface StripLayoutRowProps {
-  strip: LedStrip;
+  /** `null` until its LEDs are set up. */
+  layout: LedCalibrationConfig | null;
   /** The page's amber when nothing before it asks for one. */
   primary: boolean;
   /** The captured display, named when there is more than one: the screen this layout is drawn on. */
@@ -19,16 +19,16 @@ interface StripLayoutRowProps {
 }
 
 /** How many LEDs the strip has and along how many edges; drawn in LED Setup. */
-export function StripLayoutRow({ strip, primary, display = null, onOpen }: StripLayoutRowProps) {
+export function StripLayoutRow({ layout, primary, display = null, onOpen }: StripLayoutRowProps) {
   const { t } = useTranslation();
-  const needsLayout = strip.layout === undefined;
+  const needsLayout = layout === null;
   return (
     <SettingRow
       label={t("device:strip.row.layout")}
       value={
-        needsLayout
+        layout === null
           ? t("device:strip.layoutNone")
-          : [display, t("device:strip.layoutValue", { count: strip.layout?.totalLeds ?? 0, edges: edgesOf(strip) })]
+          : [display, t("device:strip.layoutValue", { count: layout.totalLeds, edges: edgesOf(layout) })]
               .filter(Boolean)
               .join(" · ")
       }

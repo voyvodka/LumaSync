@@ -49,7 +49,7 @@ describe("two windows writing the same shell state", () => {
 
     await Promise.all([
       main.shellStore.save({ lastSection: "devices" }),
-      popup.shellStore.save({ ledPreviewPopupCenterX: 640, ledPreviewPopupCenterY: 400 }),
+      popup.shellStore.save({ showNerdStats: true }),
       main.shellStore.save({ uiMode: "full" }),
       popup.shellStore.save({ trayHintShown: true }),
     ]);
@@ -57,8 +57,7 @@ describe("two windows writing the same shell state", () => {
     expect(await main.shellStore.load()).toMatchObject({
       lastSection: "devices",
       uiMode: "full",
-      ledPreviewPopupCenterX: 640,
-      ledPreviewPopupCenterY: 400,
+      showNerdStats: true,
       trayHintShown: true,
     });
     expect(await popup.shellStore.load()).toEqual(await main.shellStore.load());

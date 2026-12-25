@@ -1,9 +1,9 @@
 import { useCallback, useMemo } from "react";
 
 import type { HueChannelPlacement, RoomMapConfig } from "@/shared/contracts/roomMap";
-import type { LedStrip } from "@/shared/contracts/strips";
+import type { SavedStrip } from "@/features/strips/model/placementStrip";
 
-import { scopeHueChannels } from "../model/hueChannelScope";
+import { lightsOnShow } from "../model/hueChannelScope";
 import { type RoomMapHueArea, useRoomMapHueArea } from "./useRoomMapHueArea";
 import { type UseRoomMapHueChannelsReturn, useRoomMapHueChannels } from "./useRoomMapHueChannels";
 import { type UseRoomMapStateReturn, useRoomMapState } from "./useRoomMapState";
@@ -26,10 +26,10 @@ export interface RoomMapDocument extends UseRoomMapStateReturn, RoomMapHueArea {
   /** `config` with only those channels — what the dock, its inspectors and the viewer read. */
   scopedConfig: RoomMapConfig;
   /** The saved strips: a placement draws the one on its port. */
-  savedStrips: readonly LedStrip[];
+  savedStrips: readonly SavedStrip[];
 }
 
-const NO_STRIPS: readonly LedStrip[] = [];
+const NO_STRIPS: readonly SavedStrip[] = [];
 
 export function useRoomMapDocument(): RoomMapDocument {
   const state = useRoomMapState();
@@ -37,8 +37,8 @@ export function useRoomMapDocument(): RoomMapDocument {
   const strips = useSavedStrips();
   const hue = useRoomMapHueChannels({
     roomId: state.roomId,
-    config: state.config,
-    adopt: state.adopt,
+    takeLights: state.takeLights,
+    takeAgain: state.takeAgain,
     hueAreaId: area.hueAreaId,
     hueBridgeConfigured: area.hueBridgeConfigured,
     ready: !state.loading,
@@ -58,8 +58,8 @@ export function useRoomMapDocument(): RoomMapDocument {
   // The editor's object ids carry an index and no area, so it shows one area at
   // a time; placing several independently is P3 work and needs a wider id.
   const visibleHueChannels = useMemo(
-    () => scopeHueChannels(state.config.hueChannels, area.hueAreaId),
-    [state.config.hueChannels, area.hueAreaId],
+    () => lightsOnShow(state.config.hueChannels, area.hueAreaId, area.hueBridgeConfigured),
+    [state.config.hueChannels, area.hueAreaId, area.hueBridgeConfigured],
   );
   // What the dock and its inspectors read: the same one area the canvas
   // draws, or an object list and inspector keyed on `hue-<index>` would show,

@@ -44,7 +44,7 @@ function isSupportedLanguage(value: unknown): value is I18nLanguage {
 
 /**
  * Keeps a secondary window on the language the user picks in Settings. The
- * control popup is hidden and reused, never rebuilt, so the language it read
+ * preview's bar is hidden and reused, never rebuilt, so the language it read
  * at creation stayed until the app restarted. Returns the unsubscribe.
  */
 export function followSavedLanguage(): () => void {

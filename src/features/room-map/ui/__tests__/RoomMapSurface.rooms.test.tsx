@@ -5,6 +5,9 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { lightsStore } from "@/features/lights/state/lightsStore";
+import { lightsNow } from "@/test/lights";
+
 import { ROOM_LAYOUTS_MAX, type StoredRoomLayouts } from "@/shared/contracts/roomLayouts";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
 import type { ShellState } from "@/shared/contracts/shell";
@@ -19,12 +22,10 @@ vi.mock("react-i18next", () => {
   const t = (key: string, values?: Record<string, unknown>) => (values ? `${key} ${Object.values(values).join("|")}` : key);
   return { useTranslation: () => ({ t }) };
 });
+vi.mock("@/features/lights/lightsApi", () => ({ getLights: () => new Promise(() => {}) }));
+vi.mock("@/features/lights/lightsEventsApi", () => ({ listenLightsChanged: async () => () => {} }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn<() => Promise<null>>().mockResolvedValue(null) }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn<() => Promise<null>>().mockResolvedValue(null) }));
-vi.mock("@/features/device/state/localOutputsStore", () => ({
-  useLocalOutputs: <S,>(select: (state: { snapshot: null }) => S) => select({ snapshot: null }),
-}));
-
 const file = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
   writes: 0,
@@ -97,6 +98,7 @@ beforeAll(async () => {
   await vi.dynamicImportSettled();
 });
 beforeEach(() => {
+  lightsStore.ingest(lightsNow());
   file.writes = 0;
   file.gate = null;
   file.fail = false;

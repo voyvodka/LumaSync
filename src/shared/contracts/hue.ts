@@ -289,6 +289,9 @@ export interface HueChannelPlacementOverride {
    * absent ⇒ the stream keeps the bridge's own height. Optional so snapshots
    * written before height was carried stay valid. */
   positionZ?: number;
+  /** Whose place it is, matched before `channelId`: the bridge numbers its channels anew when a light
+   * leaves the area or joins it. Absent ⇒ saved before keys were kept. */
+  lightKey?: string;
 }
 
 export interface HueAreaChannelInfo {
@@ -298,10 +301,17 @@ export interface HueAreaChannelInfo {
   index: number;
   /** The bridge's own identity. 0-based, so `#0` is a legitimate label. */
   channelId: number;
+  /** The light behind the channel: each member's entertainment service and segment, sorted. It stays
+   * when the numbers change. Absent when the bridge names no member, or names the same one twice. */
+  lightKey?: string;
   /** CLIP v2 resource ids. For counting and matching — never shown to a user. */
   lightIds: string[];
   positionX: number;
   positionY: number;
+  /** Where the bridge has it. Only with a place of ours over it, as a running stream lists its channels:
+   * absent, the position above is the bridge's. */
+  bridgePositionX?: number;
+  bridgePositionY?: number;
   /** Height, -1 floor … +1 ceiling. `null` when the bridge reported none —
    * distinct from a real `0`. */
   positionZ: number | null;
@@ -515,15 +525,8 @@ export const HUE_OFF_BEHAVIOR = {
   RESTORE: "restore",
 } as const;
 
+/** None saved ⇒ `turnOff`, which Rust reads for the Hue area's `afterOff`. */
 export type HueOffBehavior = (typeof HUE_OFF_BEHAVIOR)[keyof typeof HUE_OFF_BEHAVIOR];
-
-/** Absent ⇒ this. Rust applies the same default. */
-export const DEFAULT_HUE_OFF_BEHAVIOR: HueOffBehavior = HUE_OFF_BEHAVIOR.TURN_OFF;
-
-/** The saved choice, read as Rust reads it: anything unknown is the default. */
-export function resolveHueOffBehavior(saved: unknown): HueOffBehavior {
-  return saved === HUE_OFF_BEHAVIOR.RESTORE ? HUE_OFF_BEHAVIOR.RESTORE : DEFAULT_HUE_OFF_BEHAVIOR;
-}
 
 // ---------------------------------------------------------------------------
 // Hue intensity presets (v1.4 — deprecated aliases, unified in v1.4)

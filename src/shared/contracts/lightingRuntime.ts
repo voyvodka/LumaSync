@@ -10,7 +10,7 @@
 import type { ColorCorrectionConfig, WledLiveFrameAdvisory } from "./device";
 import type { HueRuntimeTarget, HueRuntimeTriggerSource } from "./hue";
 import type { HueLeftOutReason, LightingModeStatusCode } from "./lighting";
-import type { AmbilightPayload, EffectPayload, LightingModeConfig, SolidColorPayload } from "./mode";
+import type { AmbilightPayload, EffectPayload, LightingModeConfig, LightingModeKind, SolidColorPayload } from "./mode";
 import type { CommandStatusOf } from "./status";
 
 export const LIGHTING_RUNTIME_COMMANDS = {
@@ -214,10 +214,14 @@ export interface ApplyOutputsOutcome {
  * fails while it is hidden. Only `user`, `popup` and `tray` requests publish
  * one, beside the two `boot` ends that `lastOutcome` names; a superseded request publishes none, since the newer one answers.
  * `requestId` only grows, so a surface that handled one never raises it again.
+ * A tray choice made before the page was there is answered by the launch restore, under the restore's
+ * `requestId`: when the restore carried it on and nothing waits for it, or when it had been refused by then.
  */
 export interface LightingOutcome {
   requestId: number;
   origin: LightingOrigin;
+  /** The mode that was asked for, which `mode` in the snapshot is not when it did not start. */
+  kind: LightingModeKind;
   status: CommandStatusOf<LightingOutputsStatusCode>;
   outcome: ApplyOutputsOutcome;
 }

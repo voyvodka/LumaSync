@@ -5,8 +5,9 @@ import type * as captured from "@/features/calibration/state/useCapturedDisplays
 import { __resetPreferencesForTests, __setPreferenceForTests } from "@/features/persistence/preferences";
 import type * as telemetry from "@/features/telemetry/hooks/useRuntimeTelemetry";
 import type { DisplayInfo } from "@/shared/contracts/display";
+import type { LightRow } from "@/shared/contracts/lights";
+import { hueLight, stripLight, type LightWay } from "@/test/lights";
 
-import type { LightState } from "../../model/lightState";
 import type { Light } from "../../model/lights";
 import { OutputsRail, type OutputsRailProps } from "../OutputsRail";
 
@@ -31,29 +32,9 @@ vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: { load: () => Promise.resolve({}), save: () => Promise.resolve(), onSaved: () => () => {} },
 }));
 
-const strip = (id: string, state: LightState, more: Partial<Light> = {}): Light => ({
-  id,
-  kind: "usb",
-  name: null,
-  state,
-  on: true,
-  target: "usb",
-  page: "strips",
-  sink: { transport: "serial", id: "COM3", product: "CH340 USB Serial" },
-  leds: 164,
-  ...more,
-});
-const hue = (state: LightState): Light => ({
-  id: "hue",
-  kind: "hue",
-  name: null,
-  state,
-  on: true,
-  target: "hue",
-  page: "hue",
-  sink: null,
-  leds: null,
-});
+const strip = (id: string, way: LightWay, patch: Partial<LightRow> = {}): Light =>
+  ({ ...stripLight(way, { id, deviceName: "CH340 USB Serial", ...patch }), leds: 164 });
+const hue = (way: LightWay): Light => hueLight(way);
 const display = (id: string, label: string): DisplayInfo => ({
   id, label, isPrimary: id === "left", builtIn: false, width: 2560, height: 1440, x: 0, y: 0, scaleFactor: 1,
 });
@@ -84,22 +65,16 @@ beforeEach(() => {
 });
 
 describe("the outputs", () => {
-  it("list the lights the user has and none nobody added", () => {
-    rail({ lights: [strip("strip-1", "lit"), hue("notSetUp")] });
-    expect(screen.getAllByRole("listitem")).toHaveLength(1);
-    expect(screen.queryByText(/lights:state\.notSetUp/)).toBeNull();
-  });
-
   it("have no row, and no screen to follow, without a light", () => {
-    rail({ lights: [strip("strip", "notSetUp"), hue("notSetUp")] });
+    rail({ lights: [] });
     expect(screen.queryAllByRole("listitem")).toEqual([]);
     expect(screen.queryByTestId("followed-screen")).toBeNull();
   });
 
   // Every strip read the name and the LED count of the one that is connected.
   it("say what each of many lights is connected as, and open the one in trouble", () => {
-    const desk = strip("desk", "notConnected", { name: "Desk", sink: null, leds: 60 });
-    const shelf = strip("shelf", "ready", { kind: "wled", name: "Shelf", sink: { transport: "wled", id: "192.168.1.57" }, leds: 30 });
+    const desk = strip("desk", "notConnected", { name: "Desk", deviceName: null });
+    const shelf = { ...strip("shelf", "ready", { brand: "wled", name: "Shelf", address: "192.168.1.57" }), leds: 30 };
     const { onOpenLight } = rail({ lights: [strip("tv", "lit", { name: "TV" }), desk, shelf, hue("lit")] });
     expect(screen.getByTestId("output-row-tv")).toHaveTextContent("TV CH340 USB Serial");
     expect(screen.getByTestId("output-row-tv")).toHaveTextContent("lights:dock.rows.leds(164)");

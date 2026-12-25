@@ -4,6 +4,7 @@ import { usePresence } from "@/shared/lib/usePresence";
 import { useTranslation } from "react-i18next";
 
 import type { DisplayInfo } from "@/shared/contracts/display";
+import { IconInfo } from "@/shared/ui/icons";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { DisplayMenu } from "@/shared/ui/DisplayMenu/DisplayMenu";
 import type { MissingChoice } from "@/shared/ui/DisplayMenu/missingChoice";
@@ -108,7 +109,7 @@ const HELP = [
   { key: "calibration:setup.helpTest", glyph: <path d="M7 5.5v9l7-4.5z" /> },
 ] as const;
 
-/** A short explanation behind a quiet "?" — the page itself shows only values and actions. */
+/** A short explanation behind a quiet ⓘ — the page itself shows only values and actions. */
 function Help({ label, children }: { label: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement | null>(null);
@@ -125,11 +126,7 @@ function Help({ label, children }: { label: string; children: ReactNode }) {
         onClick={() => setOpen((v) => !v)}
         className={`${styles.button} ${styles.icon}`}
       >
-        <svg viewBox="0 0 24 24" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
-          <circle cx="12" cy="12" r="8.5" />
-          <path d="M9.8 9.6a2.3 2.3 0 0 1 4.4.9c0 1.5-2.2 1.9-2.2 3.3" />
-          <circle cx="12" cy="16.9" r=".4" fill="currentColor" />
-        </svg>
+        <IconInfo />
       </button>
       <Popover open={open} onClose={() => setOpen(false)} anchorRef={ref} side="below" width={250} id={id} label={label} role="dialog">
         {children}

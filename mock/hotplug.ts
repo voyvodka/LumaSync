@@ -30,7 +30,8 @@ import { emitMockEvent } from "./events";
 import { deviceHandlers } from "./handlers/device";
 import { dropLocalOutput, localOutputConnected, refuseLocalOutput } from "./handlers/lighting";
 import type { ShellState } from "../src/shared/contracts/shell";
-import { withSerialTransport, withoutWledDevice, withWledTransport } from "../src/features/strips/model/stripWrites";
+import { withSerialTransport, withWledTransport } from "../src/features/strips/model/stripWrites";
+import { stripsOf } from "../src/features/strips/model/stripSelectors";
 import { getWorld, mutate, type MockDisplay } from "./state";
 
 /**
@@ -124,9 +125,10 @@ export function setWledBound(host: string, bound: boolean): void {
       w.serial.connectedFirst = w.serial.connectedPort !== null ? "serial" : "wled";
     }
     w.wled.connectedHost = bound ? host : null;
+    const state = w.shellState as ShellState;
     const strips = bound
-      ? withWledTransport(w.shellState as ShellState, sink)
-      : withoutWledDevice(w.shellState as ShellState, sink.ip);
+      ? withWledTransport(state, sink)
+      : { ledStrips: stripsOf(state).filter(({ transport }) => transport?.kind !== "wled" || transport.sink.ip !== sink.ip) };
     w.shellState = { ...w.shellState, ...strips };
   });
 

@@ -6,8 +6,54 @@ framework default, and several things that look like oversights are the decision
 ## Decisions
 
 **Tray-first.** The window is a place you visit, not where the app lives. Closing it hides to the
-tray rather than quitting; day-to-day operation is switching mode and scene from the tray menu.
-A change that assumes the window is always open is working against this.
+tray rather than quitting; day-to-day operation is switching mode, scene and brightness from the tray
+menu. A change that assumes the window is always open is working against this.
+
+**The tray menu is Rust's** (`src-tauri/src/tray/`). It has to be right with the window hidden, before the
+page has loaded, after a reload and while the page is dead, so Rust writes its lines itself, from what it
+knows: the lighting snapshot, the retune store (`tray_looks`), and the two settings it follows as they are
+saved (`note_saved`: `lastLitKind`, `lightingIntensityPreset`). `menu.rs` turns those facts into lines and is
+plain data, `items.rs` holds the native items, `texts.rs` the words.
+
+- *The page hands over what only it knows*: the words (`update_tray_labels`, with `{{…}}` left in for Rust
+  to fill), the grey status line, the modes its own buttons have disabled, whether there is a light to show on
+  the screen, and the scenes, ready to play (`update_tray_scenes`). The languages stay the frontend's: Rust has no list of its own but
+  `trayTextsFallback.json`, for the first start of all, which a test holds to the English catalogue.
+- *The last words and scenes are kept* in `ShellState.trayMenu`, so a login start, which shows no window,
+  speaks the user's language and has their scenes at once. Written only when they change.
+- *A page that reloads takes its disabled modes with it* (`page_leaves`); until the next one speaks, the
+  transaction's gates answer. The scenes are pushed only once the stored list is read, or the seeded one
+  standing in for it would take the place of the kept one.
+- *One line turns the lights off or on, and does what stood there when the menu opened.* It says "off" as
+  soon as something runs or is starting, since Off is what ends a start that waits on the bridge; "on"
+  brings back `lastLitKind`, as Lights' power button does. The state can turn while the menu is open, so a
+  menu that is open is not redrawn, and a press is read against the menu as it opened (`Desk::pressed`), the
+  scenes in it too: they are pressed by their place and looked up by id. The system says when it opens and
+  closes: Windows sends `WM_ENTERMENULOOP` and `WM_EXITMENULOOP` to the icon's hidden window (`open.rs`),
+  macOS posts `NSMenuDidBeginTracking` and its end. Linux says nothing: the desktop draws the menu from what
+  it is sent and follows each change at once, so there a press does what was drawn last.
+- *Only a line that reads differently is touched* (`changes`), and nothing is polled: every publish and every
+  save comes by. A press ticks and unticks its own line natively whatever comes of it, so it puts every tick
+  back.
+- *`muda` belongs to the main thread.* A menu call from another thread blocks until the main thread runs it,
+  and a quit can hold that thread while a transaction still publishes. So a change is noted under a lock and
+  the draw is posted, never waited on; a draw takes the newest facts, so their order does not matter.
+- *A name cannot break its line* (`menu_line`): `&` would underline the next letter and is doubled, a tab
+  would start the shortcut column, and a line break or a change of writing direction runs into the
+  neighbours. A name is cut at 40 letters.
+- *The brackets say what a press brings*: Solid's colour by the name a scene of it would have, the effect by
+  its own. The name of a colour and which scene is the running one are worked out in both languages, and a
+  parity file holds each pair together (`colourName.parity.json`, `activeScene.parity.json`).
+- *The icon says the mode and the brightness on hover*, on Windows and macOS.
+- *"Show LEDs on Screen" is ticked by the preview session* (`follow_preview`, from `emit_session`), and a press
+  turns the preview off or on in Rust, by what its tick said. It is grey without a light, which the saved
+  settings answer until the page does, and never while it is on. The session hands its state over with its own
+  lock free, the desk's lock is held only while a fact is written, and a press lets go of it before it acts.
+- *A test picture is said as what it is, and no mode is ticked*, as in the windows: the lights show the picture
+  and not the mode under it. The status line and the tooltip read "Test picture", over Off too, where "lights
+  off" would be false, and the on/off line says "off", which ends it. While it is still on its way the mode
+  under it runs and is said, but "off" is offered already. The brightness line keeps the mode's value, which is
+  what a step changes.
 
 **Two window modes with their own sizes.** `UI_MODE_SIZES` and `UI_MODE_MIN_SIZES` in
 `src/shared/contracts/shell.ts`: full 900×620 (minimum 800×560), compact 320×480 (minimum
@@ -23,7 +69,7 @@ keeps `--lm-chrome-scale` (100 / size) on `:root`, the bar takes it as CSS `zoom
 runs through `useUIMode`'s three phases, like a compact/full switch: the content fades out, the
 main webview is zoomed from the frontend (`setZoom`) with the counter-scale set right after it and
 the frame refitted, then the content fades in. Rust zooms the main webview only at boot, before
-the page loads; after a `uiZoom` write it zooms the control popup alone. When Rust also zoomed the
+the page loads; after a `uiZoom` write it zooms the preview's bar alone. When Rust also zoomed the
 main window after the write, and the variable changed on the preference, the bar and the page
 reflowed in sight a few frames apart — the flicker this replaced.
 
@@ -31,29 +77,28 @@ reflowed in sight a few frames apart — the flicker this replaced.
 `src/fonts.css`. Every `@fontsource` bundle ships `swap`, and a `@font-face` descriptor can't be
 overridden after the fact — `swap` paints a metrically-unrelated fallback first and reflows when the
 woff2 lands, and this app opens a webview per calibration overlay, per twin overlay, and for the
-control popup, so the same reflow would repeat on every one of them. `block` is correct because the
+preview's bar, so the same reflow would repeat on every one of them. `block` is correct because the
 woff2 is bundled and served over the local asset protocol, well inside the block period, so text
 paints once already in the right face. `optional` was rejected — it permanently drops a window to
 the fallback face on a cold-launch miss, which is worse than the bounded wait `block` accepts.
 
 **Per-window bundles.** Every window loads the same `index.html`, so everything `main.tsx` imports
-statically is parsed by the main window, the control popup, and one twin overlay per display. The
+statically is parsed by the main window, the preview's bar, and one twin overlay per display. The
 entry holds only React, i18next, the console bridge, the error boundaries, and the label switch;
-each window's root (`App`, `ControlPopupApp`, `LedTwinOverlay`) is a dynamic `import()` started
+each window's root (`App`, `PreviewBarApp`, `LedTwinOverlay`) is a dynamic `import()` started
 before the language read, so the chunk and the shell-state IPC load in parallel rather than one
-after the other. Inside the main window, the three full-only sections that outweigh the rest of
-the shell — `CalibrationPage` (through `calibration/ui/CalibrationPanel`), `DevicesPage`,
-`RoomMapSurface` (the room map) — are split out through `preloadableComponent` (`src/shared/lib/`). Compact mode
-never renders them, so it never fetches them; full mode warms all three on idle after it paints, so
+after the other. Inside the main window, the full-only sections — `CalibrationPage` (through
+`calibration/ui/CalibrationPanel`), `DevicesPage`, `RoomMapSurface` (the room map) and
+`SettingsPage` — are split out through `preloadableComponent` (`src/shared/lib/`). Compact mode
+never renders them, so it never fetches them; full mode warms them all on idle after it paints, so
 a tab switch rarely meets the blank `SectionPlaceholder`. The map opens on the room, so its
 Edit face (`RoomMapEditor`, the plan, the dock and the cards) is a chunk of its own, read as the
 View | Edit switch is pointed at or focused, and never on idle; a press that comes first keeps the
 room up until it is in. The first-run templates are another, read by a map with nothing in it under the
 line the map itself was read under. LED Setup opens inside Devices, so it is
 warmed with Devices; its warm-up also reads the
-displays it opens on, so even a first visit draws the real monitor rather than filling in. `LightsPage` and `SettingsPage` stay in the `App`
-chunk: Lights is the page full mode opens on, and neither is big enough to be worth a first-paint
-wait. Locale catalogues load per language (`LOCALE_LOADERS` in `i18n.ts`); a switch fetches the
+displays it opens on, so even a first visit draws the real monitor rather than filling in. `LightsPage` stays in the `App`
+chunk: it is the page full mode opens on, and a first-paint wait would show. Locale catalogues load per language (`LOCALE_LOADERS` in `i18n.ts`); a switch fetches the
 other catalogue before `changeLanguage`, so no frame renders raw keys. A TR window does not fetch
 the EN fallback — key parity is a CI gate, so the fallback is never reached. The first launch
 starts in the system's language when it is Turkish or English and saves it (`languagePolicy.ts`). On any
@@ -219,6 +264,9 @@ and only the window icon chooses a window.
 - `switchUIMode("full", { errand: true })` is every way to the full window but that icon: a section, LED
   Setup, a scene link, ⌘,. `resizeToMode` then gets `remember: false` there and on the way back, so the
   saved `uiMode` stays the user's while the size and the place are saved as ever.
+- In words the way back, an update and the switch fill the bar at 800 px, in English to the last pixel. The
+  spacer between the tabs and them gives back part of the gaps beside it, which moves nothing while there is
+  room.
 - Focus goes to the page it opened (`focusOpenedPage`), since the link went with compact: Tab goes on into the
   page, and a screen reader says its name. What a page focuses itself, a new scene's name, stays.
 - Compact goes back to where it stood (`rememberedCompactPlace`). From a corner of the screen the full window has to be pushed
@@ -253,7 +301,7 @@ line included: the spaces between the blocks give way first.
   measured with that colour, a small dot, so picking a scene from the list moves no chip. Chips shorten a
   long name, the list has it whole. A longer language only packs fewer.
 - **The lights bar is the window's foot (`LightsBar`).** Each light by name, its word
-  (`LIGHT_STATE_VIEW`) and its switch; one in trouble is a single button to where it is put right, so
+  (`lightViewOf`) and its switch; one in trouble is a single button to where it is put right, so
   the word and the way out are one press. A single light has no switch, since the power button is that,
   unless it is found switched off: then its switch is the only way to light it from here. Without any
   light there is no bar. From three on they no longer fit beside each other: one line names the first in
@@ -275,16 +323,39 @@ default window size. Filling by width left one tile alone on a row and cut the l
 
 **One word for how a light is.** An unplugged strip read "Off" in one place and "No strip
 connected" in Outputs; a refused key read "Left out", "re-pair required" and "Key refused" on three
-screens. `lights/model/lightState.ts` now turns what the shell knows of a light into one `LightState`,
-and `LIGHT_STATE_VIEW` gives each state its word and its tone: `lit` gets light, `rest` could or was
-switched off, `wait` settles by itself, `fault` needs the user. The shell makes the list once
-(`useShellLights`) and publishes it (`LightsProvider`); Outputs and the lights bar take their words from
-it, and so must every later surface, the tray's included.
+screens. Rust now says how every light is (`contracts-and-state.md`, "The list of lights"), and
+`lightViewOf` in `lights/model/lightState.ts` is the one place that turns its state and reason into a word and
+a tone: `lit` gets light, `rest` could or was switched off, `wait` settles by itself, `fault` needs the user.
+The shell publishes the lights (`useShellLights`, `LightsProvider`) for Outputs, the lights bar and the
+notices; Devices and the room map read the rows and ask `lightViewOf` as well, and so must every later
+surface, the tray's included. A state or a reason that Rust adds does not compile until it has a word.
 
-- A light's own page may know more (pairing, a cable that waits) and has words for that, but where it
-  shows a state Lights knows it uses the same key (`HUE_STATE_VIEW`, `STRIP_STATE_VIEW`), so the two
-  cannot disagree. "Key refused" stays on the Hue page because "Re-pair" is the button beside it.
-- A fault beats Off. A light in trouble has no switch (`lightSwitch` answers `null`), so its row is one
+- A light's own page may know more (pairing, a cable to plug in again, a blink the user did not see) and has
+  words for that, but where it shows a state Lights knows it takes the word from there (`HUE_STATE_VIEW`,
+  `stripViewOf`), so the two cannot disagree. "Key refused" stays on the Hue page because "Re-pair" is the
+  button beside it. Under a strip that is not lit the page adds one sentence of why (`lightWhyOf`), with the
+  code behind ⓘ.
+- What is wrong is said of a light that is switched on. One that is off is "Off", whatever its bridge or its
+  cable is like: nobody asked anything of it. Its own page says "Off" too and keeps what it knows as the
+  note, with the button that puts it right: "Key refused" stood on the Hue page beside "Off" in the rail
+  (`offWins` in `HUE_STATE_VIEW`). A state only that page knows, and the steps of setting Hue up, keep their
+  word: a bridge that was just paired and has no area yet is not among the outputs either.
+- A strip that is off by itself has Connect on its page, and no Blink, even where it is connected. Beside a
+  strip that is on its switch on Lights is held, so this is the one way to turn it on. Its row says no more than
+  `off` and `retry_light` refuses it, so the page takes the reason from the registry and from its own try, and
+  connects it as the user's own connect does ("One output at a time", `device-output.md`): it is turned on, and the
+  strip that was on goes off. What its try said is gone once it was connected, from this page or not. One that only
+  the outputs leave out (`enabled`, `contracts-and-state.md`) is blinked while it is there.
+- A strip with a layout and no device is on Devices alone, where it is given one. It is what forgetting a
+  WLED device leaves, and a user who had gone on with Hue would have read "No controller" on every page
+  after each launch.
+- One that was let go of while it is on (Disconnect, or a WLED device beside the one that is bound) reads "Not
+  connected", and its page has the way back: a switch that says on beside "Off" would be a riddle. For a WLED
+  device that is the user's own connect too, since `retry_light` refuses the second of two: the press only said
+  that one runs at a time.
+- A Hue that dropped is `silent` with no reason and reads "Connecting…", since the app is getting it back; a
+  strip that is `silent` reads "Unreachable", since only the user can.
+- A light in trouble has no switch (`lightSwitch` answers `null`), so its row is one
   press to where that very light is put right (`openLight`): LED Setup on a strip with no layout, its page for the
   rest. That one strip keeps its switch too while another light can light, since a chosen strip without a
   layout locks every mode and letting go of it is the way on. Focus on a control that goes this way moves
@@ -295,14 +366,14 @@ it, and so must every later surface, the tray's included.
   back is one, a strip still to connect and an area still held are not.
 - A light that left the session's outputs through no choice of the user's (unplugged, left out) is never
   "Off". Its reason goes with the next choice, so the snapshot names such outputs apart (`missingTargets`):
-  it reads Ready, with its switch off, since nothing but the user puts Hue back. What a start was refused
-  for is dropped once a later probe says otherwise: a refused key wins over it, and a bridge that answers
-  again reads Ready.
-- A port that would not open is read from the registry, by the rule its page uses (`serialRefusal`). The
-  snapshot's own reason goes with the next choice, and then the port of another app read as unplugged.
-- `Light` is a list entry, not a pair of fields. The shell fills one strip and one Hue area because one
-  of each is driven today; nothing that reads the list counts them. Two lights on one output share its
-  switch until a strip has one of its own.
+  it reads Ready, with its switch off, since nothing but the user puts Hue back.
+- A light has the name the user gave it, else its kind's; two unnamed ones of a kind are numbered in the order
+  they were added, here and in the Devices rail (`ordinalsOf`), so a word never stands beside a name that
+  could be either.
+- Two lights on one output share its switch until a strip has one of its own. A strip switched off beside one
+  that is on has its switch held: a press would change nothing.
+- With several strips the telemetry's one code for failing sends names none, so the notice that says it gives
+  way to the strip's own line, with its name.
 - A word has to fit beside a switch in half of 320 px, in every language; the longer Turkish and English
   ones were shortened for it ("Connecting…", not "Reconnecting…").
 
@@ -314,9 +385,7 @@ and inert, under one veil with "Turn on Solid" (the mode it brings back) — and
 on the mode the switch brings back,
 which Rust saves as `lastLitKind` with every lit choice (an Off leaves it), so it survives a
 relaunch. Turning on sends the kind alone, and Rust applies that mode's saved settings: the ones
-the dimmed stage shows. The popup keeps Off among its buttons
-and slides its own mark over them — fading where it stands while a scene has the lights, and moving
-for nothing while the window is put away; ⌥1 is still Off. The first version
+the dimmed stage shows. ⌥1 is still Off. The first version
 floated a small pill over the stage, which sat half over whatever control happened to be there;
 the veil covers the whole card instead, darkest where its words are.
 
@@ -399,7 +468,7 @@ persisted mode's size from `shell-state.json` before its one `show()` — see th
 below. Letting the plugin restore size or visibility would show and size the window before the
 bootstrap has, and two restorers disagreeing is a visible jump on every cold start. It tracks `main`
 alone (`with_filter`): unfiltered it also saved and restored every other window by label, and since
-the preview's labels restart their counters each launch, the popup came back at the size an older
+the preview's labels restart their counters each launch, its control window came back at the size an older
 build gave it and the overlays at another session's display size and visibility.
 
 **Background polls are visibility-aware, and that is a repo-wide convention, not a per-hook
@@ -471,23 +540,23 @@ Hue-only sessions and any still screen red with "Low FPS". The colour now comes 
 link (`useRuntimeTelemetry`'s `health`): green while healthy, amber when the link limits the effect or
 frames start being overwritten, red with the words only when the queue is critical.
 
-**Every window's lighting choices go to one Rust transaction.** The main window, the LED control
-popup, the tray and the launch restore all send `apply_outputs`, and every window renders the same
+**Every lighting choice goes to one Rust transaction.** The main window, the tray and the launch
+restore all send `apply_outputs`, and the window renders the
 runtime snapshot (`useLightingRuntime`). The ordering rules, the Hue start and stop, the saving and
 the launch's wait for a held Hue area are Rust's ([`lighting-transaction.md`](lighting-transaction.md));
 what is left in the main window's orchestrator is the notice copy, its timers, and the
 screen-recording preflight. The frontend orchestrator it replaced kept those rules in a React hook,
-reachable only through a mock of the backend, and the popup never followed them.
+reachable only through a mock of the backend, and the preview's own mode buttons of the time never
+followed them.
 
 **A nudge within the running kind is a retune: coalesced, deduped, and never a transition.** A
 brightness or colour drag commits at 20 Hz. Each commit goes to `retune_lighting`, which waits for
 no transition, through `retuneCoalescer.ts`: one call in flight, the newest value next, and a value
 equal to the last one sent — compared with sorted keys, since a re-render rebuilds the same payload
-in another key order — is not sent at all. Each window keeps its own coalescer, so the popup's
-retune reaches the main window's only as a snapshot: once the snapshot a window holds shows
-something else running, or the last send failed, that value is sent again — otherwise picking a
-colour back after the other window changed it was dropped, and the stage showed it while the strip
-kept the other one. A snapshot only clears the remembered value, never replaces it: a drag's own
+in another key order — is not sent at all. What another surface changes, the tray say, reaches the window only as a
+snapshot: once that shows something else running, or the last send failed, the value is sent again —
+otherwise picking a colour back after it was changed elsewhere was dropped, and the stage showed it
+while the strip kept the other one. A snapshot only clears the remembered value, never replaces it: a drag's own
 publishes trail its sends, and a stale one taken as what runs would drop the newer value. The old path sent each commit, and every settings panel
 re-dispatched the whole mode on a change; on hardware that was 68 `set_lighting_mode` calls in one
 session, twenty of them in a second. A saved setting the running mode reads (display, preset,
@@ -584,6 +653,18 @@ tools switch it off with a line inside (`Hidden=true`, `X-GNOME-Autostart-enable
 is left alone. On macOS a Dock-icon click (`RunEvent::Reopen`) shows and focuses the main window, like the
 tray's Open LumaSync.
 
+**A Linux desktop without a tray gets a minimised window, not a hidden one.** A plain GNOME shows no tray
+icons: a closed window was gone, with the lights on and no way back that the user could see. The desktop is
+asked (`tray/host.rs`) at each close and at a login launch, never in between: whether a status notifier host
+is registered on the session bus, then, outside Wayland, whether the X server has a system tray, which the
+icon falls back to. With neither, or no answer within a second, closing minimises, and `--tray` comes up
+minimised (`LaunchContext.startMinimized`). The questions wait for another process, so they are asked off the
+main thread. A second start brings the window back there as everywhere.
+
+**The first close says where the icon is**, by system (`CloseToTray.to`), and is marked as said
+(`trayHintShown`) only once the system has shown it. It was marked before it was sent, so a notification that
+was refused was never tried again.
+
 **A hard exit bypasses Tauri's plugin `destroy()`, which leaks the single-instance socket.** Every
 shutdown path here ends in `std::process::exit`, including the watchdog's forced one, so the
 single-instance plugin's `/tmp/com_lumasync_app_si.sock` is never cleaned up by the plugin itself.
@@ -658,7 +739,7 @@ number sits beside it, quiet until the pointer is on the number or on that edge'
 edge (with its linked partner) lights, the rest steps back, and − + ⛓ × open around the number
 (type, or ↑/↓). × puts an edge out and a dashed + brings it back with its old count. The stand is
 drawn only when the strip has a gap for it, so the bottom number never sits on it, and adding one is
-a + that shows while the pointer is over the stage. A linked pair edits as one; its chain splits it. Only a changed total typed into the dock shares the LEDs out again, over the edges that are lit;
+"+ Stand gap" in words, shown while the pointer is over the stage: a drawing of a stand said nothing at 14 px. A linked pair edits as one; its chain splits it. Only a changed total typed into the dock shares the LEDs out again, over the edges that are lit;
 the same number confirmed again leaves counts set edge by edge alone. Links are not saved; they are derived from equal counts
 whenever the saved layout moves under the page. A save keeps the page open.
 
@@ -754,10 +835,9 @@ came from. LED Setup now opens over Devices on the strip it was asked for (`navi
 stays mounted under it, and any other way to a section leaves it, through its leave guard. Every
 other way in — the calibration lock, the "set up next" notice, onboarding's step, a mode press that
 needs a layout — opens it on the strip a layout with no strip named applies to. It saves to the
-strip by id (`withLayoutOf`); only the primary strip's save reaches the lighting store, since that
-is the layout Rust reads, and the mode gate follows the primary's layout on every strips save, so a
-strip forgotten moves it. Test lights the output connected now, so it is off, with a hover saying
-why, on any strip that is not that output — it would light the other strip with this layout. A
+strip by id (`update_light`), and the mode gate follows the layout of the strip the lighting takes first,
+so a strip forgotten moves it. Test names the strip it is for and carries the layout as it is drawn, unsaved
+edits and all: with several strips it lit whichever was connected, with this one's layout. A
 strip forgotten while its layout is open closes LED Setup rather than letting the draft fall onto
 another strip, and the compact switch leaves it too, so full mode does not bring it back. A stored `lastSection: "led-setup"` reads as
 Devices. A Hue-only user has no strip and so no LED Setup, where the tab used to open on nothing.
@@ -765,6 +845,59 @@ Devices. A Hue-only user has no strip and so no LED Setup, where the tab used to
 **The shell is quiet like the pages.** The tabs are sentence case with one amber mark under the open tab, as wide as its word but never narrower than 36 px so a short word does not get a stub, that slides to the next, a WAI-ARIA tablist with one tab stop where the arrows move focus and Enter opens, so an arrow never leaves a page, and its unsaved work, on the way past it. The uppercase mono stays only in the wordmark; Settings → Help lists the shortcuts and About the version. The compact ↔ full toggle is a grey icon that warms on hover, like any secondary control; as an amber box it outshone the open tab's mark, the one amber at rest. The title bar and the notices each have their module; `shell.css` and `notices.css` are gone.
 
 ## Capabilities
+
+**The LED preview is a switch, not a mode of the app.** "Show on screen" in the title bar (and the
+tray's checked item) puts two things on the lit screen: the twin, and a bar with seven choices — the
+user's own screen and six test pictures. The app's windows stay as they are, so modes and scenes are
+chosen where they always are. It used to be a window with modes of its own that took the app's place,
+which needed a second set of every control and left the user without the app. One Rust session
+(`commands/preview/session.rs`) owns it: the switch is off at every launch, opening it changes no
+light, and closing the app's window to the tray leaves it on. The main window hears the session
+(`preview://session`, `previewSessionStore.ts`), for the switch and for the card below. LED Setup draws
+LEDs of its own, so while it is open the session's windows are off the screen (`hold_preview`,
+`useHoldPreview`); they come back with it.
+
+**The bar draws itself, and Rust does the rest** (`commands/preview/bar.rs`, `PreviewBarApp`). The page
+says how large it drew the bar; Rust sizes the window and places it. The place is kept per display
+(`ledPreviewBar`) as the distance to the nearest edges, written only by a drag, and clamped inside the
+screen, below the band the strip reads where nothing can be kept out of the capture. The tiles stand on
+the side of the edge the bar is near and the other rows open away from it, so the tiles never move; the
+small form keeps the nearest corner. The window grows before the page does and shrinks after it, or a
+row would be cut for a frame. It is open while the main window is in front or a picture plays, and
+small once another program has been in front for 150 ms: focus passes between our own windows with
+nothing in front for a moment, and through the tray's menu. Its place and the interface size are read
+from the settings off the main thread and kept in the session (`BarSettings`): the store's lock is held
+while a write goes to the disk, and the main thread, which places the bar, would stand still for it.
+The bar takes no focus by itself. On Windows tao's `show()` activates a window, so the preview's are
+shown, hidden, raised and placed with `SetWindowPos` and `SWP_NOACTIVATE` (`show_page_over_others`),
+never one way with tao and the other without: tao keeps its own idea of whether a window is up.
+
+**A picture is never on the screen without a way out that needs nothing else.** It covers the app too,
+so its window takes a press anywhere and stops itself. The listener is on the document, set before the
+page's own code is loaded (`sceneWayOut.ts` in `main.tsx`), so a page that failed to draw still goes.
+It acts on the release: let go over the program below, the release would be that one's. The bar's tiles
+and Escape, the card in the app and the tray are the others. Whatever ends it, the window goes first and
+the lights change after, since a change of the lights can wait on a slow bridge: a stop, LED Setup,
+the lit screen going (`scene_ended`), and a mode or an output chosen anywhere (`choice_pressed`). The session lets go of the window in the same step that counts the
+press (`end_scene`), so a picture pressed while the lights still go back finds no window and builds its
+own, on the screen that is lit now.
+
+**The last press wins.** Every press that starts or ends a picture is counted (`scene_presses`), a
+start asks before each slow step whether it is still the last one, and the page likewise says only what
+became of its last press. A test counts when it is asked for, not in its turn. What ends late, an earlier
+picture's stop or the mode that took its lights, leaves a picture pressed since alone. A mode, a scene or
+a test pressed during a picture ends it ([`lighting-transaction.md`](lighting-transaction.md)), the
+interrupted mode included: every window and the tray still read that one as the mode that runs, where a
+press on it is otherwise none, so both ask whether a picture plays or is on its way (`sceneStarting` in the
+session, `pictureTakesLights`, `rerun_tray_lighting`). While one plays the app marks no mode and no
+scene, and `PictureCard` stands in the stage's place, since the stage's sliders would move nothing.
+
+**The bar says which light gets nothing.** `commands/preview/lights.rs` reads the strip and Hue each as
+one word (lit, not connected, no layout, left out, …), told with the session when one changes; a light
+the user has switched off is no trouble. The twin goes by the same answer: a strip that is not lit is
+drawn dark, though the worker makes its colours all the same for a mode that lights only Hue. With no
+strip there is no band, and each lamp carries its name, read from the bridge once a session. A Hue area
+that has not streamed yet has no lamps to draw: its channels come with the stream.
 
 **Each window is granted the plugin, core and app calls its own frontend makes, and nothing
 else.** `src-tauri/capabilities/`, one file per window. Every entry is an explicit identifier — no
@@ -775,20 +908,21 @@ the app data directory without a single call site for any of them.
 | Window | Granted |
 |---|---|
 | `main` | event listen/unlisten; the window getters and setters `windowLifecycle.ts`, `windowGeometry.ts`, `windowAnimator.ts` and `windowApi.ts` call, plus `start_dragging`; `log`; autostart enable/disable/is-enabled; `dialog:open`; `fs:read-file` scoped to `$APPDATA/room-map-backgrounds/*`; `opener:open-url` scoped to `https://lumasync.app/*` and the repository's front page, `issues/new*`, `discussions*`, `releases/tag/*`, `LICENSE` and `docs/guide/*`; `notification:is-permission-granted`; `process:restart` |
-| `led-control-popup-*` | event listen/unlisten; `scale_factor`/`outer_position`/`inner_size` for position persistence; `start_dragging`; `log` |
+| `led-control-popup-*` (the bar) | event listen/unlisten; `start_dragging`; `log`. No getter: Rust places, sizes and remembers it |
 | `led-twin-overlay-*` | event listen/unlisten; `log` — no window API at all |
 | `led-preview-scene-*` | event listen/unlisten; `log` — no window API at all |
 | `calibration-overlay-*` | nothing: a static page fed by an initialization script, no IPC |
 
 Some grants have no call site in `src/`, because the caller is a script Tauri or a plugin injects
 into every webview. `start_dragging` and `internal_toggle_maximize` are `data-tauri-drag-region`'s
-press and double-click — on macOS a press on the main window's title bar or the popup's header goes
+press and double-click. The bar has the first alone, and stops a double press in the page, since it is
+never maximized. On macOS a press on the main window's title bar or the bar goes
 to `start_window_drag` instead: tao's `drag_window` starts the drag from `NSApp.currentEvent`, read
 when the IPC lands, which by then can be the mouse-up or another window's event, and the window
 jumped sideways to anchor on that point. `start_window_drag` builds a mouse-down at
 `mouseLocationOutsideOfEventStream` and does nothing once the button is up; `handleDragRegionPress`
-(the title bar's and the header's) stops the single press before the script's document listener sees
-it, so only the double-click reaches Tauri; `internal_toggle_devtools` is the debug-build devtools
+(the title bar's and the bar's) stops the single press before the script's document listener sees
+it, so only the title bar's double-click reaches Tauri; `internal_toggle_devtools` is the debug-build devtools
 shortcut; `notification:is-permission-granted` is the plugin's `window.Notification` shim, which
 asks once at load; `opener:open-url` is the opener plugin's handler for `<a target="_blank">`, which
 is how the About link and the Settings → Help links open. "Report an issue" only pre-fills GitHub's
@@ -828,21 +962,22 @@ inside another branch's binary that way.
 
 | Window | App commands |
 |---|---|
-| `main` | 55 of the 71: the 54 its `*Api.ts` bridges reach, and `simulate_hue_fault` for the dev mock's panel, which passes it through to Rust from this window. Not the popup's eight or the twin's one below, and not the seven in the last row |
-| `led-control-popup-*` | `get_shell_state`, `patch_shell_state` (its position, the saved modes its stage shows while Off, and the stage's own saved choices); `apply_outputs`, `retune_lighting`, `get_lighting_runtime` (its mode strip, the compact window's `ModeStage`, and `useLightingRuntime`); `close_preview` (Close and Escape), `set_preview_popup_hidden` (Hide), `get_preview_session` and `set_preview_twin_hidden` (the twin switch, `usePreviewSession`); `start_preview_scene`, `stop_preview_scene`, `set_preview_scene_brightness` and `set_preview_scene_black_borders` (the scene tiles, the brightness row while a scene plays, and the black-bar switch while the letterbox plays); `open_log_dir` (`GlobalErrorBoundary`'s "Show logs"); `start_window_drag` (its header's press on macOS) |
+| `main` | 65 of the 73: the 64 its `*Api.ts` bridges reach, and `simulate_hue_fault` for the dev mock's panel, which passes it through to Rust from this window. Not the bar's five or the twin's one below, and not the two in the last row |
+| `led-control-popup-*` (the bar) | `get_shell_state` (the language at boot); `get_preview_session` (`usePreviewSession`), `close_preview` (× and Escape); `fit_preview_bar` (how large it drew itself) and `expand_preview_bar` (a press on the small one); `start_preview_scene`, `stop_preview_scene`, `set_preview_scene_brightness` and `set_preview_scene_black_borders` (its tiles and the row a picture has); `open_log_dir` (`GlobalErrorBoundary`'s "Show logs"); `start_window_drag` (its press on macOS). No settings write: it saves nothing |
 | `led-twin-overlay-*` | `get_shell_state` (the language at boot); `subscribe_twin_frames` (its layout and frames, `useTwinFeed`) |
-| `led-preview-scene-*` | `get_shell_state` (the language at boot); `get_preview_session` (the scene the session names, `usePreviewSession`) |
+| `led-preview-scene-*` | `get_shell_state` (the language at boot); `get_preview_session` (the scene the session names, `usePreviewSession`); `stop_preview_scene` (a press on it, `sceneWayOut.ts`) |
 | `calibration-overlay-*` | none |
-| no window | `request_notification_permission` — registered, but nothing in the frontend calls it. `get_hue_stream_status` — read by the health monitor in Rust; its test grants it. `get_lights` and the four commands of one light — in Rust ahead of the pages, and granted to `main` in the change that first calls each (`contracts-and-state.md`, "The list of lights"). The bare mode and Hue commands the lighting transaction replaced ([`lighting-transaction.md`](lighting-transaction.md)) are no longer registered at all |
+| no window | `request_notification_permission` — registered, but nothing in the frontend calls it. `get_hue_stream_status` — read by the health monitor in Rust; its test grants it. The bare mode and Hue commands the lighting transaction replaced ([`lighting-transaction.md`](lighting-transaction.md)) are no longer registered at all |
 
-The session commands are the popup's alone — `get_preview_session` also the scene window's, which
-draws the scene it names — and `subscribe_twin_frames`
-the twin's — Rust also refuses it to any twin but the open session's; the main window only opens
-the session (`open_preview`, from Lights and the tray). Two withholdings are deliberate even though the walk
-reaches them. `replace_shell_state` belongs to the main window: it is the migration write-back,
-which the main window runs at boot before any other window exists, and a refused write-back in
-another window is logged, not fatal. `patch_shell_state` is not granted to the twin, which only
-reads the shell state at boot, nor to the scene window. The overlays and the popup cannot reach pairing, credential migration,
+Starting a picture and shaping it are the bar's alone. Stopping one is given to every window that shows
+one — the bar, the picture itself and the main window, whose card names it — and `open_preview`,
+`close_preview` and `hold_preview` to the main window's switch and to LED Setup. `subscribe_twin_frames`
+is the twin's; Rust also refuses it to any twin but the open session's. Two withholdings are
+deliberate even though the walk reaches them. `replace_shell_state` belongs to the main window: it is
+the migration write-back, which the main window runs at boot before any other window exists, and a
+refused write-back in another window is logged, not fatal. `patch_shell_state` is the main window's
+too: the others only read the shell state at boot, and the bar's place is saved by Rust. The overlays
+and the bar cannot reach pairing, credential migration,
 the update check or install, or the migration write-back; `capability_policy.rs` names those
 explicitly.
 
@@ -870,18 +1005,18 @@ agree.
 - **Removing a target from a running mode re-applies the mode on what stays; it never calls `stop_lighting` for one target.** `stop_lighting` is not a USB stop — it turns the whole backend mode Off, so removing USB from `[usb, hue]` that way took the worker feeding Hue with it while the stream stayed open, holding the bridge's one streamer slot and keep-aliving its last frame. The transaction re-applies the mode on the targets that stay (`lighting-transaction.md`, phase 2), which stops the old worker and starts one that never plans the removed output, so an unplugged port is never opened. The Outputs toggle saves the new set; an unplug does not: a cable falling out is not the user giving up the strip.
 - **The window only says what an unplug did; it changes nothing.** Rust sees the port go, takes `usb` out of the session or ends the mode, and puts it back on the replug (`lighting-transaction.md`, "`usb` that is only missing"). The notice comes from `usbHeldOutReason`, one text for "the other lights carry on" and one for "lighting is off". The first snapshot is a baseline for these two: an unplug from before this window is not news.
 - **A strip that comes back while USB is off gets a small notice, not light.** USB turned off in Outputs stays off when a strip connects at launch or on a replug, and `STRIP_OFF` says so with "Turn on USB" (a saved choice, as the toggle's) and "Don't show again" (`hideStripOffNotice`). It names WLED when a WLED device is what is connected. It is told from the first snapshot too, and its 8 s run only while the window is on screen, since a launch often ends in the tray. An action that answers a notice for good is marked `dismisses`, or the pointer that pressed it would hold the notice up. In compact the second action waits behind the toggle, which such a notice always has, and the opened strip puts both actions under the sentence: beside it they left the sentence a column one word wide.
-- **A Hue left out of the mode says so for longer than its notice.** A bridge held by another session answers the reachability probe, so while the #441 busy notice said Hue was not running, its word read OK. The runtime snapshot carries the reason (`hueHeldOutReason`) until Hue joins or the user chooses again, and the light's word follows it (`HUE_LEFT_OUT_STATE`); only the notice has a timer. It yields to a live Hue session, so a stop that timed out and left Hue listed active still reads Lit beside its stop-failed toast.
+- **A Hue left out of the mode says so for longer than its notice.** A bridge held by another session answers the reachability probe, so while the #441 busy notice said Hue was not running, its word read OK. The runtime snapshot carries the reason (`hueHeldOutReason`) until Hue joins or the user chooses again, and the light's word says it (`contracts-and-state.md`, "The list of lights"); only the notice has a timer. It yields to a live Hue session, so a stop that timed out and left Hue listed active still reads Lit beside its stop-failed toast.
 - **Removing Hue from a running mode lets the worker go of Hue before the stream stops, and Off stops the worker before Hue whatever the targets.** A stop under a worker still holding its handle on the Hue sender waited out 3 s, reported `HUE_STOP_TIMEOUT_PARTIAL`, and ran the #425 light restore with the sender alive; on the HTTP fallback the next frame painted the restored lights again. The transaction's phase 3 ("Hue down, after the worker has let go") owns this now, and the reasoning is in `hue.md`. Since the worker follows the Hue runtime's live output slot it lets go at its next frame on its own, so the sender's exit no longer depends on this order; the order stays anyway.
 - **The Devices Hue page stops Hue through the transaction, never with a bare stream stop.** Stop retrying (reconnecting) and Retry stop (partial stop) used to call `stop_hue_stream` straight from the bridge card (now `HuePage`), under whatever mode was running — the #445 hole with a different button. They now call `release_hue_output` with the card's trigger source: with the mode Off it is a plain stop; otherwise Hue leaves the running mode first, and a mode that ran on Hue alone ends the way Off does, with the selection kept and nothing saved. It stops Hue even when `hue` is not in the active set or the selection — after a partial stop, or for a stream no running mode uses — and the orchestrator makes it single-flight, so a double press joins the release in flight. Start again and Reconnect go the same way (`restart_hue_output`, `restartHueOutput`): Hue joins the running mode, the button is disabled with its reason while lighting is Off, and a request that breaks is said under the row (`hue-restart-failed`), never only logged. The row keeps the state whose button was pressed until the answer is in, since the runtime passes through Idle on the way.
 - **A toast's dismissal timer does not belong in the effect that raises it.** The USB-unplug toast was raised by an effect that also rewrote `selectedOutputTargets`, one of its own dependencies. The effect therefore tore itself down and cleared the timeout it had just scheduled, so the toast stayed on screen until something unrelated re-rendered it away. The timer now sits in its own effect keyed on the flag it clears — the shape any auto-dismissing surface should copy. `useExpiringNotice` in `src/shared/lib` is that shape.
-- **The twin overlay neutralises its background synchronously, before React mounts.** It is created transparent and visible, but `styles.css` paints `--lm-bg` on the body before anything renders, so `main.tsx` clears html/body/#root backgrounds ahead of bootstrap, i18n, and React — otherwise the twin flashes an opaque full-screen frame on open. `LedTwinOverlay`'s own effect repeats the same clear as belt-and-suspenders. Both also reset `color-scheme` to `normal` on the root: the app declares `color-scheme: dark` so native controls render dark, and a dark scheme lets an engine give an unpainted root a dark canvas instead of leaving it clear.
+- **The twin overlay and the bar neutralise their background synchronously, before React mounts.** Both are created transparent, but `styles.css` paints `--lm-bg` on the body before anything renders, so `main.tsx` clears html/body/#root backgrounds ahead of bootstrap, i18n, and React — otherwise the twin flashes an opaque full-screen frame on open, and the bar a square behind its round corners. `LedTwinOverlay`'s own effect repeats the same clear as belt-and-suspenders. Both also reset `color-scheme` to `normal` on the root: the app declares `color-scheme: dark` so native controls render dark, and a dark scheme lets an engine give an unpainted root a dark canvas instead of leaving it clear.
 - **The chrome does not select; fields and copied text do.** `base.css` sets `user-select: none` on the body, so a drag across a row or a double-click on a label no longer highlights it. Inputs, textareas and editable text are set to `text` outright, never left to `auto` under a `none` ancestor, and so are `code` and `pre` (fault codes, an error's stack). Anything else a user copies opts in with `data-selectable`: a `SettingRow` value (addresses, ports), an error `RowNote`, a fault's details, the updater's error and release notes, the stats values. The opt-in has no specificity, so a component must never set `none` on a field itself; `stylesheetSanity.test.ts` checks both.
 - **One scroller per popover, and macOS hides a second one.** The shared `Popover` scrolls its content, so a child that scrolls itself and reaches over the popover's padding (a negative margin, so its bar runs along the border) overflowed the popover's own box by that reach. macOS overlay scrollbars take no room and the extra box never showed; Windows' classic bars do, and the room map's object list and the scene library drew a second vertical bar and a horizontal one. Such a child passes `childScrolls`, and the popover's box stands down. Check a nested scroller on Windows, not on a Mac.
 - **The app is dark-only, and says so to the engine rather than to the OS.** `:root` carries `color-scheme: dark`, which is what turns select popups, number spinners, checkboxes and scrollbars dark. A `prefers-color-scheme` branch — or a Tailwind `dark:` variant, which compiles to the same media query — follows the *OS* setting, so on a light-mode machine the body was a light gradient and those variants picked their light half. Neither exists any more, and `stylesheetSanity.test.ts` keeps it that way.
 - **A preview frame renders no React.** `useTwinFeed` hands each frame to `TwinPainter`, which draws it on the canvas, and sets the lamps' colours on their own elements; React learns only which lamps a layout has. As state, a frame rendered the overlay up to 60 times a second beside whatever plays on the screen. A throw while painting is thrown again inside a render, or no boundary would hear it and every frame would log it. How the dots are drawn was measured and left alone: 164 of them on a 4K screen take 0.6 ms (95th percentile 0.8), and neither one soft spot tinted per LED nor clearing the edges alone made that less. The test scenes draw 30 times a second, which is all the capture takes.
-- **The preview's windows are kept, not destroyed, between sessions.** A destroyed webview window is never freed: a bare Tauri 2.12.1 app that builds and destroys one window three times ends with three `TaoWindow`s alive in `NSApp.windows` (tao keeps its NSWindow), and the preview did that twice per open — an 1800×1169 twin and a popup — plus once per scene. `end_session` hides the session's twin and popup and keeps their labels (`Inner.idle`); the next `open_preview` moves the twin onto the display it now captures, reloads both pages so the twin subscribes and the popup reads the new session, and shows them. A scene's window is kept the same way between scenes (`idle_scene`). Anything else the sweep finds is still destroyed, and a kept window that is gone or will not come back is replaced by a new one. Measured in the real window: three open/close cycles and three scenes leave three preview windows, where they used to leave one more pair per cycle. The price is memory: on macOS the open pair added two WebContent processes, about 150 and 40 MB of physical footprint (measured 2026-10-14, session open), and keeping the pair keeps those processes alive after the first preview until quit.
-- **A preview scene is a window Ambilight captures on purpose, under the twin and the popup.** `start_preview_scene` builds it on the session's display with the twin's builder (click-through, unfocusable, `elevate_overlay_window`), then raises the twin and the popup back over it — same level, and shown last it would lie on top of them. Only the ones the user left shown: on macOS ordering a window front puts a hidden one back on screen, so the list goes through `shown_labels` like the accessory raise. On macOS the session's capture filter leaves the whole app out; the scene window is excepted (`set_capture_excepted_window`, `with_excluding_applications`' second argument) once it is on screen, since ScreenCaptureKit lists no window that is not, and the update blocks until it is applied. `main.tsx` paints the window black before React mounts, and `SceneApp` draws nothing until the session says `scene` — which Rust sets only after the filter and Ambilight are both up. Windows leaves the scene unprotected, which is all it needs; Linux hides the twin while capturing anyway. The renderers (`features/preview/scenes.ts`) are pure functions of size and time, so a moment always draws the same frame. Window order and the Windows z-order toggle are unverified on hardware.
-- **The twin overlay and the preview scene window get `TwinErrorBoundary`, not `GlobalErrorBoundary`.** Its fallback renders nothing. The twin is a click-through overlay covering a full display — an opaque fallback card there would blanket the screen with something the user cannot dismiss, so a render throw in the twin must degrade to invisible rather than to a visible error state. The main window and the (opaque) control popup keep the normal amber-card `GlobalErrorBoundaryWithI18n`.
+- **The preview's windows are kept, not destroyed, between sessions.** A destroyed webview window is never freed: a bare Tauri 2.12.1 app that builds and destroys one window three times ends with three `TaoWindow`s alive in `NSApp.windows` (tao keeps its NSWindow), and the preview did that twice per open — an 1800×1169 twin and its controls — plus once per scene. `end_session` hides the session's twin and bar and keeps their labels (`Inner.idle`); the next `open_preview` moves the twin onto the display it now captures, reloads both pages so the twin subscribes and the bar reads the new session, and shows them. A scene's window is kept the same way between scenes (`idle_scene`). Anything else the sweep finds is still destroyed, and a kept window that is gone or will not come back is replaced by a new one. Measured in the real window: three open/close cycles and three scenes leave three preview windows, where they used to leave one more pair per cycle. The price is memory: on macOS the open pair added two WebContent processes, about 150 and 40 MB of physical footprint (measured 2026-10-14, session open), and keeping the pair keeps those processes alive after the first preview until quit.
+- **A preview scene is a window Ambilight captures on purpose, under the twin and the bar.** `start_preview_scene` builds it on the session's display with the twin's builder (unfocusable, `elevate_overlay_window`), but it takes clicks (`Clicks::Taken`), and every start raises it and then the twin and the bar over it — same level, and shown last it would lie on top of them. Only the ones on the screen: on macOS ordering a window front puts a hidden one back, so the list goes through `shown_labels`. On macOS the session's capture filter leaves the whole app out; the scene window is excepted (`set_capture_excepted_window`, `with_excluding_applications`' second argument) once it is on screen, since ScreenCaptureKit lists no window that is not, and the update blocks until it is applied. `main.tsx` paints the window black before React mounts, and `SceneApp` draws nothing until the session says `scene` — which Rust sets only after the filter and Ambilight are both up. Windows leaves the scene unprotected, which is all it needs; Linux hides the twin while capturing anyway. The renderers (`features/preview/scenes.ts`) are pure functions of size and time, so a moment always draws the same frame. Window order and the Windows z-order toggle are unverified on hardware.
+- **The twin overlay and the preview scene window get `TwinErrorBoundary`, not `GlobalErrorBoundary`.** Its fallback renders nothing. The twin is a click-through overlay covering a full display — an opaque fallback card there would blanket the screen with something the user cannot dismiss, so a render throw in the twin must degrade to invisible rather than to a visible error state. The main window and the bar keep the normal amber-card `GlobalErrorBoundaryWithI18n`.
 - **Boot restores the persisted UI mode, and the "flash" that once forbade it was never possible.** `restoreWindowState` used to carry a note that writing a persisted full-mode size at boot "would produce a visible big→compact flash before React mounts". The main window is created with `"visible": false` and nothing in Rust shows it, so the only `show()` is `showAtLaunch`'s (`launchShow.ts`), which `initWindowLifecycle` reaches after the size and position are applied. There was nothing on screen to flash. Boot now restores position at the created (compact) size, then calls `resizeToMode(mode, { animate: false })` to grow around that centre, reusing the manual-toggle path rather than reimplementing the monitor clamp and full-size memory. Two ordering rules hold it together: `sink.setUIMode` runs *before* `initWindowLifecycle`, or the shell appears full-sized still rendering compact; and `animate: false` must bypass `animateWindowRect` rather than pass it a zero duration, which would make `t` NaN and spin the loop forever.
 - **Whatever fails at launch, the window is shown.** It is created hidden, so a launch that broke before the show looked like no launch at all, its error screen included. `showAtLaunch` is called from three places: `initWindowLifecycle`, whether or not placing the window worked; bootstrap's failure path, which also draws the layout the frame is really sized for and still asks for the lighting restore; and the main window's error boundary. It does its work once a launch, so a crash hours later in the tray brings nothing up, and it keeps a `--tray` launch in the tray. A corrected window position that cannot be saved is logged and the launch goes on. The move, resize and close-to-tray listeners are registered after a failure too, or that window's place would go unsaved all session; the full size is remembered only from a frame that was grown to full (`framedUiMode`), not whenever full is the saved mode. Shown and placed are separate marks in `sessionStorage`: a page reload leaves a placed window alone, and places one that was only shown.
 - **The launch reads the shell state once and writes none of it before the window shows.** Bootstrap's read is handed to `initWindowLifecycle({ state })`, which passes it on to `restoreWindowState(state)` and `resizeToMode(mode, { state, persist: false })`. Each used to read the state again, one after another, so the in-flight sharing in `windowShellState.ts` never covered them. And growing to the saved mode saved that same mode and the unchanged centre back, two synced writes on the way to the first frame. Everything the first frame draws from stored state is set before that await: the layout, onboarding and Hue facts, and the section on a reload. Set after it, the first frames drew defaults and then settled. `windowLifecycle.test.ts` and `useShellBootstrap.test.ts` pin both. The window stays hidden until then, and there is no loader. The launch takes about half a second in a debug build, so a loader would only flash one frame and then swap it for the page. Revisit that only if a release build's first launch passes a second.
@@ -889,12 +1024,12 @@ agree.
 - **The Windows child-HWND sweep may add `WS_EX_TRANSPARENT` and must never add `WS_EX_LAYERED`.** WebView2's children (`Chrome_WidgetWin_*`, `Chrome_RenderWidgetHostHWND`, `Intermediate D3D Window`, all owned by `msedgewebview2.exe`) do not inherit the parent's ex-style, which is why `propagate_transparent_to_children` exists at all. But a window handed `WS_EX_LAYERED` through `SetWindowLong` "will not become visible until `SetLayeredWindowAttributes` or `UpdateLayeredWindow` has been called for this window" (Win32, *Layered Windows*), and nobody calls either on a window we do not own — so ORing that bit onto the WebView2 subtree makes it paint nothing. The overlay opens blank. `schedule_clickthrough_resweeps` then repeats the marking on a decaying schedule, which turned a race into a certainty rather than causing it. The sweep now sets `WS_EX_TRANSPARENT` alone, checks `SetWindowLongPtrW` against `SetLastError(0)`/`GetLastError` (a cross-process/UIPI refusal must be visible, and the call returns 0 both for failure and for "previous value was 0"), and follows it with `SetWindowPos(SWP_FRAMECHANGED)`, because an ex-style written this way is cached until a frame change is forced. The bits stay idempotent, so a re-sweep that finds an already-marked child is free.
 - **Hit-testing is already covered by the top-level, so the child sweep is a belt, not the braces.** `set_ignore_cursor_events(true)` has tao set `WS_EX_TRANSPARENT | WS_EX_LAYERED` on the *outer* window and apply it with `SetWindowPos(SWP_FRAMECHANGED)`; a top-level that is both layered and transparent is skipped by hit-testing entirely, so the mouse never reaches its children in the first place. That top-level demonstrably stays visible with `WS_EX_LAYERED` on it — tao never calls `SetLayeredWindowAttributes` either, and layered+transparent Tauri overlays render on Windows in the field — while a layered *child* is the case the Chromium/CEF "blank child window" reports describe. The CI probe settled the observable half on 2026-08-18: with the bit on the children the whole display goes solid black, without it the overlay draws over the desktop, and hit-testing falls through in both cases — so the bit was the whole blank-overlay fault and never bought any click-through. Why a layered top-level renders and a layered child does not is still a reading (DWM composition carrying the former), not a measurement. `LUMASYNC_WIN_OVERLAY_SWEEP` exists to settle which half is actually load-bearing on real hardware: `off` (no child touched), `transparent` (default), `transparent+layered` (reproduces the ≤1.5.5 behaviour). It is read once per process through a `OnceLock` and governs the initial sweep and every re-sweep alike.
 - **A transparent overlay must not set `background_color`.** `WebviewWindowBuilder::background_color` writes both layers, and on Windows the *window* layer drops the alpha channel: tao stores the RGB and answers `WM_ERASEBKGND` with `CreateSolidBrush` + `FillRect`, so `Color(0, 0, 0, 0)` erases the client area to opaque black. The webview layer ignores the value anyway — wry forces `(0, 0, 0, 0)` whenever `transparent` is set — so the call could only ever hurt. `focusable(false)` is set instead, which is `WS_EX_NOACTIVATE` on Windows and `canBecomeKeyWindow: NO` on macOS; a click-through overlay has nothing to type into and must never take activation.
-- **On macOS only the twin overlay and the control popup show over another app's fullscreen Space, and that takes three things.** `elevate_overlay_window` (`macos_window.rs`, called from `preview/windows.rs`) gives them `CanJoinAllSpaces | FullScreenAuxiliary` and `NSStatusWindowLevel`, because the preview is used against a fullscreen game or video. AppKit lets a `FullScreenAuxiliary` window into *another* app's fullscreen Space only when the private `_allowedInOtherAppsFullScreenSpaceWithCollectionBehavior:` says yes, and NSWindow says yes only for a non-activating `NSPanel`: a preview opened on the desktop stayed there when the user moved to a fullscreen app, whatever the activation policy, and neither `orderOut` nor a fresh `orderFrontRegardless` moved it. tao's `TaoWindow` answers that query itself — yes for a window `elevate_overlay_window` marked (an associated object), NSWindow's own answer for every other. Turning the windows into panels with `object_setClass` did the same but cannot stay: AppKit registers a key-value observer on every window (`_windowLayerContext`) and removes it in `-[NSWindow dealloc]`, and removed under a class other than the one it was added under it throws `NSRangeException` and aborts the app, measured in a bare AppKit harness. The selector is private; on a macOS without it a warning is logged and the windows stay on the Space they were shown on. That alone was not enough, found in the real window: (1) a window takes its Space when it is first shown, so both are built hidden and shown once elevated; (2) a regular Dock app's windows are not put over another app's fullscreen Space, and activating it pulls the user to its main window's Space, so the app runs as an accessory (`ActivationPolicy::Accessory`, no Dock icon) while a session is open and the main window is hidden before anything is built. Turning an *active* app into an accessory deactivates it, though, and macOS hands focus to the next app in line — a fullscreen one pulled the user to its Space the moment the preview opened from inside the app. So a session opened from inside the app stays a Dock app until the user goes to another app (`NSWorkspaceDidActivateApplicationNotification`, `watch_front_app`): the switch is made then, while the app is not active, and the preview windows are ordered onto that Space; (3) on close the app the user went to last — the one in front at open, or one they moved to since, on this Space or another — gets focus back before the app turns regular again, and the main window reappears on its own Space without focus. Handing focus to the app in front at open instead pulled a user who had moved Spaces back to it. Opened from inside the app and never left, the main window takes focus as before. The calibration overlay (`overlay_window.rs`) is only `always_on_top`, which does not reach a fullscreen Space. A new overlay that has to show over fullscreen content needs the same treatment.
-- **A command that builds a window is async and hands the build to the main thread.** On Windows a webview built from a sync command never finished (Tauri documents the deadlock on `WebviewWindowBuilder::build`): the LED preview's twin stayed a black 800×600 window with no popup, nothing logged, and the app had to be killed. `open_preview` and `open_display_overlay` are async and run their whole open through `main_thread::on_main` (`run_on_main_thread`, awaited), the path `start_preview_scene` already took. Moving the open to a worker thread instead also fixed the hang but broke ordering: the twin could ask for frames before the session recorded it and stay blank, and a close could overtake the open and leave an overlay nobody recorded. Once it runs, each open is still one main-thread step that no close lands inside, the nested pump below being the one way in; a close sent before the open reached the main thread runs first, so the calibration page waits for an open in flight before it closes (`closeActiveDisplay`).
+- **On macOS only the preview's windows show over another app's fullscreen Space, and that takes three things.** `elevate_overlay_window` (`macos_window.rs`, called from `preview/windows.rs`) gives them `CanJoinAllSpaces | FullScreenAuxiliary` and `NSStatusWindowLevel`, because the preview is used against a fullscreen game or video. AppKit lets a `FullScreenAuxiliary` window into *another* app's fullscreen Space only when the private `_allowedInOtherAppsFullScreenSpaceWithCollectionBehavior:` says yes, and NSWindow says yes only for a non-activating `NSPanel`: a preview opened on the desktop stayed there when the user moved to a fullscreen app, whatever the activation policy, and neither `orderOut` nor a fresh `orderFrontRegardless` moved it. tao's `TaoWindow` answers that query itself — yes for a window `elevate_overlay_window` marked (an associated object), NSWindow's own answer for every other. Turning the windows into panels with `object_setClass` did the same but cannot stay: AppKit registers a key-value observer on every window (`_windowLayerContext`) and removes it in `-[NSWindow dealloc]`, and removed under a class other than the one it was added under it throws `NSRangeException` and aborts the app, measured in a bare AppKit harness. The selector is private; on a macOS without it a warning is logged and the windows stay on the Space they were shown on. That alone was not enough, found in the real window: (1) a window takes its Space when it is first shown, so both are built hidden and shown once elevated; (2) a regular Dock app's windows are not put over another app's fullscreen Space, and activating it pulls the user to its main window's Space, so the app runs as an accessory (`ActivationPolicy::Accessory`, no Dock icon) while a session is open. The main window used to be hidden for that time, so that no activation of ours led to its Space; it stays now, and a press on the bar over a full-screen film may do that again: not tried. Turning an *active* app into an accessory deactivates it, though, and macOS hands focus to the next app in line — a fullscreen one pulled the user to its Space the moment the preview opened from inside the app. So a session opened from inside the app stays a Dock app until the user goes to another app (`NSWorkspaceDidActivateApplicationNotification`, `watch_front_app`): the switch is made then, while the app is not active, and the preview windows are ordered onto that Space; (3) on close the app the user went to last — the one in front at open, or one they moved to since, on this Space or another — gets focus back before the app turns regular again, unless the user is in the main window by then. Handing focus to the app in front at open instead pulled a user who had moved Spaces back to it. The calibration overlay (`overlay_window.rs`) is only `always_on_top`, which does not reach a fullscreen Space. A new overlay that has to show over fullscreen content needs the same treatment.
+- **A command that builds a window is async and hands the build to the main thread.** On Windows a webview built from a sync command never finished (Tauri documents the deadlock on `WebviewWindowBuilder::build`): the LED preview's twin stayed a black 800×600 window with no controls, nothing logged, and the app had to be killed. `open_preview` and `open_display_overlay` are async and run their whole open through `main_thread::on_main` (`run_on_main_thread`, awaited), the path `start_preview_scene` already took. Moving the open to a worker thread instead also fixed the hang but broke ordering: the twin could ask for frames before the session recorded it and stay blank, and a close could overtake the open and leave an overlay nobody recorded. Once it runs, each open is still one main-thread step that no close lands inside, the nested pump below being the one way in; a close sent before the open reached the main thread runs first, so the calibration page waits for an open in flight before it closes (`closeActiveDisplay`).
 - **On Windows an overlay is placed in the display's physical pixels**, because a logical position is converted with the scale of the monitor the window is still on. The build and the reuse path share `place_on_display`.
-- **The `OverlayState` lock must not span `build()`.** `open_display_overlay` reads the previous label and computes the next one under the lock, releases it, does the window work, then re-locks to commit — hence the split between `run_overlay_open_transition` (sequencing, pure) and `apply_overlay_open_transition` (bookkeeping, pure). Holding the guard across `WebviewWindowBuilder::build()` deadlocks the main thread on Windows: wry/webview2-com runs a nested message pump inside `build()` (`wait_with_pump`), which dispatches queued tray-menu and IPC messages re-entrantly, and `std::sync::Mutex` is not reentrant. The tray's Close Overlays rescue cannot recover from that, because it needs the same main thread.
-- **Windows overlay behaviour is unverifiable anywhere but Windows.** Nothing in CI or on the other two platforms enters these code paths, and the Rust cross-check dies in `aws-lc-sys` on macOS, so the first compile of a change here is the `windows-latest` CI job. The bench recipe, in order: **T0** — an external HWND probe over the overlay's tree, dumping the ex-style in hex plus `GetLayeredWindowAttributes` for the top-level and every child, and `WindowFromPoint` over the overlay area. **T2** — three runs with `LUMASYNC_WIN_OVERLAY_SWEEP` set to `off`, `transparent`, `transparent+layered`, comparing whether the overlay paints and whether clicks reach the desktop underneath. **T3** — the calibration overlay (which leaves the shell on screen) against the LED preview (which hides it), since only the second can look like "the app disappeared". **T4** — while wedged, does the tray menu open at all? If it does not, the main thread is blocked and the fault is the lock, not input routing. T0 and T2 no longer need a human: the `windows-latest` CI job runs them and gates on the result, keeping the `overlay-smoke-windows` artefact — see [`build-and-release.md`](build-and-release.md#the-windows-overlay-probe).
-- **The tray's Close Overlays item is a backend-only rescue, and that is the point.** The overlays are `closable(false)`, `skip_taskbar(true)` and undecorated, so one that captures input rather than passing it through leaves no title bar, no taskbar button, and nothing clickable underneath. Every other tray item emits an event and lets the frontend act; `close_all_overlays` instead ends the preview session and closes the calibration overlay from Rust, then shows the main window unconditionally — not leaving it to `end_session`, which by design brings it back only when the session is what hid it. Depending on a round trip through the webview is exactly the assumption a wedge invalidates.
+- **The `OverlayState` lock must not span `build()`.** `open_display_overlay` reads the previous label and computes the next one under the lock, releases it, does the window work, then re-locks to commit — hence the split between `run_overlay_open_transition` (sequencing, pure) and `apply_overlay_open_transition` (bookkeeping, pure). Holding the guard across `WebviewWindowBuilder::build()` deadlocks the main thread on Windows: wry/webview2-com runs a nested message pump inside `build()` (`wait_with_pump`), which dispatches queued tray-menu and IPC messages re-entrantly, and `std::sync::Mutex` is not reentrant. The tray's Close LEDs on Screen rescue cannot recover from that, because it needs the same main thread.
+- **Windows overlay behaviour is unverifiable anywhere but Windows.** Nothing in CI or on the other two platforms enters these code paths, and the Rust cross-check dies in `aws-lc-sys` on macOS, so the first compile of a change here is the `windows-latest` CI job. The bench recipe, in order: **T0** — an external HWND probe over the overlay's tree, dumping the ex-style in hex plus `GetLayeredWindowAttributes` for the top-level and every child, and `WindowFromPoint` over the overlay area. **T2** — three runs with `LUMASYNC_WIN_OVERLAY_SWEEP` set to `off`, `transparent`, `transparent+layered`, comparing whether the overlay paints and whether clicks reach the desktop underneath. **T3** — the calibration overlay against the LED preview's twin; both leave the shell on screen. **T4** — while wedged, does the tray menu open at all? If it does not, the main thread is blocked and the fault is the lock, not input routing. T0 and T2 no longer need a human: the `windows-latest` CI job runs them and gates on the result, keeping the `overlay-smoke-windows` artefact — see [`build-and-release.md`](build-and-release.md#the-windows-overlay-probe).
+- **The tray's Close LEDs on Screen is a backend-only rescue, and that is the point.** The overlays are `closable(false)`, `skip_taskbar(true)` and undecorated, so one that captures input rather than passing it through leaves no title bar, no taskbar button, and nothing clickable underneath. `close_all_overlays` ends the preview session and closes the calibration overlay from Rust, then shows the main window. It is a line of its own beside the tick of "Show LEDs on Screen", which turns the preview off as well: the tick follows the session, and the rescue is for a window the session no longer knows. Depending on a round trip through the webview is exactly the assumption a wedge invalidates.
 - **Only a user-driven resize records the window size, and it records the *inner* rect.** `persistWindowState` saved nothing but the centre, and `lastFullSize` was written in exactly one place — `resizeToMode`, when *leaving* full. So dragging the window edge was never persisted: a reload restored the size from the last compact↔full toggle and the window snapped back. The debounced `onResized` path now captures it, but `resizeToMode` passes `captureSize: false`, because at boot it runs while the window is still at its created compact size and capturing there wrote 320×452 over the size it was in the middle of restoring — the existing "re-entering full does not overwrite the remembered full size" case catches exactly that, and did. The stored value is logical **inner** px to match what `resizeToMode` reads back; persisting the outer rect would restore a window one title bar taller each cycle. Compact is deliberately not recorded — it is a fixed tray popup, and `UI_MODE_SIZES.compact` stays its size.
 - **A minimized window records nothing, and a centre recorded from one is no saved place.** Windows reports a minimized window's frame as 160×28 at (-32000, -32000), and the debounced `onMoved` persist wrote it. A launch after a shutdown, crash or update that found the window minimized clamped that centre into the corner of the nearest screen and grew `lastFullSize` (144×19) to the full floor. `persistWindowState` now skips a minimized window as it skips a zoomed one, and older state heals itself: `restoreWindowState` reads a centre past -30000 on both axes as no saved centre, and `resizeToMode` ignores a remembered full size below the compact floor and uses the first-run size instead.
 - **Compact cannot be zoomed, and leaving a zoomed full window unzooms it first.** Zoomed, compact's fixed 320 px layout stretched across the screen, and its title bar had no room for three window controls — the close button was clipped. `applyModeLimits` sets the window maximizable only in full, which on Windows and macOS also stops the drag region's double-click (Tauri checks the same flag); tao ignores the flag on Linux and answers it with true, so the title bar stops a compact double-click before Tauri's script sees it. The Windows/Linux title bar draws no zoom button in compact. `resizeToMode` reads the rect it leaves full from, so a zoomed window gave it the screen's size; that became `lastFullSize` and came back as an ordinary window over the screen's edge. It unzooms before the read, only on leaving full, so an Interface size change in a zoomed window stays zoomed, and waits until the window reports the unzoom, since GTK's goes through the window manager. macOS is left zoomed: AppKit runs the unzoom as an animation that ends long after `unmaximize` returns, its zoom is only a frame the mode resize replaces, and the size remembered before the zoom stays.

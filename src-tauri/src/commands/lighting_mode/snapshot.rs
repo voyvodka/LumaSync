@@ -191,8 +191,8 @@ impl LightingRuntimeSnapshot {
         }
     }
 
-    /// Records `mode` as what runs. `hue_live` is whether the Hue output slot
-    /// holds a stream; `hue_unconfirmed` keeps a stream whose stop did not
+    /// Records `mode` as what runs. `hue_live` is whether Hue has a stream, one that is being
+    /// brought back included; `hue_unconfirmed` keeps a stream whose stop did not
     /// confirm listed, since the bridge may still count it as its streamer.
     pub(crate) fn set_running(
         &mut self,
@@ -237,7 +237,7 @@ impl<R: Runtime> SnapshotSink for AppHandle<R> {
                 snapshot.revision
             );
         }
-        crate::sync_tray_modes(self, snapshot);
+        crate::tray::follow(self, snapshot);
         crate::lights::note_lighting(self, snapshot);
     }
 }
@@ -352,7 +352,7 @@ impl LightingSnapshotCell {
     }
 }
 
-/// Publishes `mode` as the running mode, reading the Hue output slot, the
+/// Publishes `mode` as the running mode, reading the Hue runtime, the
 /// unconfirmed-stop flag and the test runs that ended itself. Every command that
 /// changes the running mode calls it after releasing the runtime lock.
 pub(crate) fn publish_running<R: Runtime>(
@@ -360,8 +360,7 @@ pub(crate) fn publish_running<R: Runtime>(
     mode: &LightingModeConfig,
 ) -> Option<LightingRuntimeSnapshot> {
     let state = app.try_state::<LightingRuntimeState>()?;
-    let hue_live =
-        super::hue_driver::hue_output_for(app).is_some_and(|live| live.current().is_some());
+    let hue_live = super::hue_driver::hue_is_carried(app);
     let hue_unconfirmed = state.outputs.hue_stop_unconfirmed();
     let ended_test_run = state.lock_owner_recovered().preview.ended_test_run();
     Some(state.snapshot.publish(app, |snapshot| {

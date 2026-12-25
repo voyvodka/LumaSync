@@ -1,0 +1,141 @@
+{
+  "comment": "The user's scenes as stored, as the tray is handed them (trayScenes.ts), and which of them the running light is, as TypeScript (activeScene) and Rust (scene_look.rs) both judge it.",
+  "cases": [
+    {
+      "name": "off matches nothing",
+      "scenes": [{"id":"film","suggestedId":"movie","kind":"ambilight","ambilight":{"brightness":0.8,"saturation":1.1,"blackBorderDetection":true,"lightingSmoothingPreset":"subtle"}},{"id":"night","suggestedId":"nightLight","kind":"solid","solid":{"r":255,"g":110,"b":20,"brightness":0.12}}],
+      "tray": [{"id":"film","name":"lights:scenes.suggested.movie","mode":{"kind":"ambilight","ambilight":{"brightness":0.8,"saturation":1.1,"blackBorderDetection":true,"lightingSmoothingPreset":"subtle"}},"level":null,"smoothing":"subtle"},{"id":"night","name":"lights:scenes.suggested.nightLight","mode":{"kind":"solid","solid":{"r":255,"g":110,"b":20,"brightness":0.12}},"level":0.12,"smoothing":null}],
+      "running": {"kind":"off"},
+      "smoothing": "subtle",
+      "active": null
+    },
+    {
+      "name": "a ready-made scene at any brightness",
+      "scenes": [{"id":"night","suggestedId":"nightLight","kind":"solid","solid":{"r":255,"g":110,"b":20,"brightness":0.12}},{"id":"film","suggestedId":"movie","kind":"ambilight","ambilight":{"brightness":0.8,"saturation":1.1,"blackBorderDetection":true,"lightingSmoothingPreset":"subtle"}}],
+      "tray": [{"id":"night","name":"lights:scenes.suggested.nightLight","mode":{"kind":"solid","solid":{"r":255,"g":110,"b":20,"brightness":0.12}},"level":0.12,"smoothing":null},{"id":"film","name":"lights:scenes.suggested.movie","mode":{"kind":"ambilight","ambilight":{"brightness":0.8,"saturation":1.1,"blackBorderDetection":true,"lightingSmoothingPreset":"subtle"}},"level":null,"smoothing":"subtle"}],
+      "running": {"kind":"ambilight","ambilight":{"brightness":0.35,"saturation":1.1,"blackBorderDetection":true,"lightingSmoothingPreset":"subtle"}},
+      "smoothing": "subtle",
+      "active": "film"
+    },
+    {
+      "name": "the smoothing is part of the look",
+      "scenes": [{"id":"film","suggestedId":"movie","kind":"ambilight","ambilight":{"brightness":0.8,"saturation":1.1,"blackBorderDetection":true,"lightingSmoothingPreset":"subtle"}}],
+      "tray": [{"id":"film","name":"lights:scenes.suggested.movie","mode":{"kind":"ambilight","ambilight":{"brightness":0.8,"saturation":1.1,"blackBorderDetection":true,"lightingSmoothingPreset":"subtle"}},"level":null,"smoothing":"subtle"}],
+      "running": {"kind":"ambilight","ambilight":{"brightness":0.35,"saturation":1.1,"blackBorderDetection":true}},
+      "smoothing": "moderate",
+      "active": null
+    },
+    {
+      "name": "so are the black bars",
+      "scenes": [{"id":"film","suggestedId":"movie","kind":"ambilight","ambilight":{"brightness":0.8,"saturation":1.1,"blackBorderDetection":true,"lightingSmoothingPreset":"subtle"}}],
+      "tray": [{"id":"film","name":"lights:scenes.suggested.movie","mode":{"kind":"ambilight","ambilight":{"brightness":0.8,"saturation":1.1,"blackBorderDetection":true,"lightingSmoothingPreset":"subtle"}},"level":null,"smoothing":"subtle"}],
+      "running": {"kind":"ambilight","ambilight":{"brightness":0.35,"saturation":1.1,"blackBorderDetection":false}},
+      "smoothing": "subtle",
+      "active": null
+    },
+    {
+      "name": "a level counts",
+      "scenes": [{"id":"night","suggestedId":"nightLight","kind":"solid","solid":{"r":255,"g":110,"b":20,"brightness":0.12}}],
+      "tray": [{"id":"night","name":"lights:scenes.suggested.nightLight","mode":{"kind":"solid","solid":{"r":255,"g":110,"b":20,"brightness":0.12}},"level":0.12,"smoothing":null}],
+      "running": {"kind":"solid","level":0.2,"solid":{"r":255,"g":110,"b":20,"brightness":0.2}},
+      "smoothing": "moderate",
+      "active": null
+    },
+    {
+      "name": "a level that took a round trip",
+      "scenes": [{"id":"night","suggestedId":"nightLight","kind":"solid","solid":{"r":255,"g":110,"b":20,"brightness":0.12}}],
+      "tray": [{"id":"night","name":"lights:scenes.suggested.nightLight","mode":{"kind":"solid","solid":{"r":255,"g":110,"b":20,"brightness":0.12}},"level":0.12,"smoothing":null}],
+      "running": {"kind":"solid","level":0.12000000476837158,"solid":{"r":255,"g":110,"b":20,"brightness":0.12000000476837158}},
+      "smoothing": "moderate",
+      "active": "night"
+    },
+    {
+      "name": "white is its temperature",
+      "scenes": [{"id":"reading","suggestedId":"reading","kind":"solid","solid":{"r":255,"g":206,"b":166,"brightness":0.9,"kelvin":4000}}],
+      "tray": [{"id":"reading","name":"lights:scenes.suggested.reading","mode":{"kind":"solid","solid":{"r":255,"g":206,"b":166,"brightness":0.9,"kelvin":4000}},"level":null,"smoothing":null}],
+      "running": {"kind":"solid","solid":{"r":1,"g":2,"b":3,"brightness":0.5,"kelvin":4000}},
+      "smoothing": "moderate",
+      "active": "reading"
+    },
+    {
+      "name": "a colour is not a white of the same r/g/b",
+      "scenes": [{"id":"reading","suggestedId":"reading","kind":"solid","solid":{"r":255,"g":206,"b":166,"brightness":0.9,"kelvin":4000}}],
+      "tray": [{"id":"reading","name":"lights:scenes.suggested.reading","mode":{"kind":"solid","solid":{"r":255,"g":206,"b":166,"brightness":0.9,"kelvin":4000}},"level":null,"smoothing":null}],
+      "running": {"kind":"solid","solid":{"r":255,"g":209,"b":163,"brightness":0.9}},
+      "smoothing": "moderate",
+      "active": null
+    },
+    {
+      "name": "started at its level",
+      "scenes": [{"id":"yours","suggestedId":"sunset","kind":"solid","solid":{"r":217,"g":82,"b":30,"brightness":0.85}},{"id":"own","suggestedId":"sunset","kind":"solid","solid":{"r":217,"g":82,"b":30,"brightness":0.5}}],
+      "tray": [{"id":"yours","name":"lights:scenes.suggested.sunset","mode":{"kind":"solid","solid":{"r":217,"g":82,"b":30,"brightness":0.85}},"level":null,"smoothing":null},{"id":"own","name":"lights:scenes.suggested.sunset","mode":{"kind":"solid","solid":{"r":217,"g":82,"b":30,"brightness":0.5}},"level":0.5,"smoothing":null}],
+      "running": {"kind":"solid","level":0.5,"solid":{"r":217,"g":82,"b":30,"brightness":0.5}},
+      "smoothing": "moderate",
+      "active": "own"
+    },
+    {
+      "name": "started at the user's brightness",
+      "scenes": [{"id":"own","suggestedId":"sunset","kind":"solid","solid":{"r":217,"g":82,"b":30,"brightness":0.5}},{"id":"yours","suggestedId":"sunset","kind":"solid","solid":{"r":217,"g":82,"b":30,"brightness":0.85}}],
+      "tray": [{"id":"own","name":"lights:scenes.suggested.sunset","mode":{"kind":"solid","solid":{"r":217,"g":82,"b":30,"brightness":0.5}},"level":0.5,"smoothing":null},{"id":"yours","name":"lights:scenes.suggested.sunset","mode":{"kind":"solid","solid":{"r":217,"g":82,"b":30,"brightness":0.85}},"level":null,"smoothing":null}],
+      "running": {"kind":"solid","solid":{"r":217,"g":82,"b":30,"brightness":0.5}},
+      "smoothing": "moderate",
+      "active": "yours"
+    },
+    {
+      "name": "a sunrise's start is no part of it",
+      "scenes": [{"id":"ocean","suggestedId":"ocean","kind":"effect","effect":{"speed":0.4,"brightness":0.8,"id":"ocean"}},{"id":"wake","suggestedId":"wakeUp","kind":"effect","effect":{"speed":0.5,"brightness":1,"id":"sunrise","durationMinutes":30}}],
+      "tray": [{"id":"ocean","name":"lights:scenes.suggested.ocean","mode":{"kind":"effect","effect":{"id":"ocean","speed":0.4,"brightness":0.8}},"level":null,"smoothing":null},{"id":"wake","name":"lights:scenes.suggested.wakeUp","mode":{"kind":"effect","effect":{"id":"sunrise","speed":0.5,"brightness":1,"durationMinutes":30}},"level":1,"smoothing":null}],
+      "running": {"kind":"effect","level":1,"effect":{"id":"sunrise","speed":0.1,"brightness":1,"durationMinutes":30,"startedAtMs":1700000000000}},
+      "smoothing": "moderate",
+      "active": "wake"
+    },
+    {
+      "name": "another length of sunrise is another scene",
+      "scenes": [{"id":"wake","suggestedId":"wakeUp","kind":"effect","effect":{"speed":0.5,"brightness":1,"id":"sunrise","durationMinutes":30}}],
+      "tray": [{"id":"wake","name":"lights:scenes.suggested.wakeUp","mode":{"kind":"effect","effect":{"id":"sunrise","speed":0.5,"brightness":1,"durationMinutes":30}},"level":1,"smoothing":null}],
+      "running": {"kind":"effect","level":1,"effect":{"id":"sunrise","speed":0.5,"brightness":1,"durationMinutes":20}},
+      "smoothing": "moderate",
+      "active": null
+    },
+    {
+      "name": "a default said out loud is still the default",
+      "scenes": [{"id":"fire","suggestedId":"fireplace","kind":"effect","effect":{"speed":0.5,"brightness":0.8,"id":"fireplace"}}],
+      "tray": [{"id":"fire","name":"lights:scenes.suggested.fireplace","mode":{"kind":"effect","effect":{"id":"fireplace","speed":0.5,"brightness":0.8}},"level":null,"smoothing":null}],
+      "running": {"kind":"effect","effect":{"id":"fireplace","speed":0.5,"brightness":0.35,"size":0.5,"intensity":0.5,"palette":"fire"}},
+      "smoothing": "moderate",
+      "active": "fire"
+    },
+    {
+      "name": "another palette is another scene",
+      "scenes": [{"id":"ocean","suggestedId":"ocean","kind":"effect","effect":{"speed":0.4,"brightness":0.8,"id":"ocean"}}],
+      "tray": [{"id":"ocean","name":"lights:scenes.suggested.ocean","mode":{"kind":"effect","effect":{"id":"ocean","speed":0.4,"brightness":0.8}},"level":null,"smoothing":null}],
+      "running": {"kind":"effect","effect":{"id":"ocean","speed":0.4,"brightness":0.35,"palette":"ice"}},
+      "smoothing": "moderate",
+      "active": null
+    },
+    {
+      "name": "custom colours are compared",
+      "scenes": [{"id":"breath","kind":"effect","name":"breath","effect":{"id":"breathe","speed":0.5,"brightness":1}}],
+      "tray": [{"id":"breath","name":"breath","mode":{"kind":"effect","effect":{"id":"breathe","speed":0.5,"brightness":1,"palette":"custom","colors":[{"r":255,"g":176,"b":32}]}},"level":1,"smoothing":null}],
+      "running": {"kind":"effect","level":1,"effect":{"id":"breathe","speed":0.5,"brightness":1,"palette":"custom","colors":[{"r":255,"g":176,"b":32}]}},
+      "smoothing": "moderate",
+      "active": "breath"
+    },
+    {
+      "name": "other custom colours",
+      "scenes": [{"id":"breath","kind":"effect","name":"breath","effect":{"id":"breathe","speed":0.5,"brightness":1}}],
+      "tray": [{"id":"breath","name":"breath","mode":{"kind":"effect","effect":{"id":"breathe","speed":0.5,"brightness":1,"palette":"custom","colors":[{"r":255,"g":176,"b":32}]}},"level":1,"smoothing":null}],
+      "running": {"kind":"effect","level":1,"effect":{"id":"breathe","speed":0.5,"brightness":1,"palette":"custom","colors":[{"r":0,"g":176,"b":32}]}},
+      "smoothing": "moderate",
+      "active": null
+    },
+    {
+      "name": "one this build cannot play is passed over",
+      "scenes": [{"id":"new","kind":"effect","name":"new","effect":{"id":"lightning","speed":0.5,"brightness":1}},{"id":"wave","kind":"effect","name":"wave","effect":{"id":"wave","speed":0.5,"brightness":1}}],
+      "tray": [{"id":"new","name":"new","mode":null,"level":null,"smoothing":null},{"id":"wave","name":"wave","mode":{"kind":"effect","effect":{"id":"wave","speed":0.5,"brightness":1}},"level":1,"smoothing":null}],
+      "running": {"kind":"effect","level":1,"effect":{"id":"wave","speed":0.5,"brightness":1}},
+      "smoothing": "moderate",
+      "active": "wave"
+    }
+  ]
+}

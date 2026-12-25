@@ -6,23 +6,26 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tauri::async_runtime::{block_on, spawn};
 
+use super::gone_output_tests::wait_until;
 use super::outputs::{
-    apply_outputs_with, away_with, drop_local_output, refresh_running_with, tray_request,
-    ApplyOutputsRequest, ApplyOutputsResult, AwayEdge, Gone, LightingOrigin, TrayLighting,
+    apply_outputs_with, away_with, dim_from_tray, drop_local_output, note_hue_reachable,
+    note_tray_press, play_from_tray, refresh_running_with, tray_request, ApplyOutputsRequest,
+    ApplyOutputsResult, AwayEdge, Gone, LightingOrigin, TrayPlay,
 };
 use super::preview_scene::{start_scene_lighting, stop_scene_lighting, SceneLighting};
-use super::snapshot::{LightingRuntimeSnapshot, OutputTarget};
+use super::snapshot::{HueLeftOutReason, LightingPhase, LightingRuntimeSnapshot, OutputTarget};
 use super::test_support::{Rig, RigSetup, Watchdog};
 use super::tuning::{retune_lighting, LightingTuning, ScenePlay};
 use super::{
     AmbilightPayload, EffectPayload, LightingModeConfig, LightingModeKind, SolidColorPayload,
 };
+use crate::commands::hue_intensity::LightingSmoothingPreset;
 use crate::commands::preview::SceneKind;
 
-const YOURS: f32 = 0.35;
-const NIGHT: f32 = 0.12;
+pub(super) const YOURS: f32 = 0.35;
+pub(super) const NIGHT: f32 = 0.12;
 
-fn colour(brightness: f32) -> SolidColorPayload {
+pub(super) fn colour(brightness: f32) -> SolidColorPayload {
     SolidColorPayload {
         r: 255,
         g: 110,
@@ -104,12 +107,12 @@ fn retune(rig: &Rig, brightness: f32, scene: Option<ScenePlay>) -> String {
         .code
 }
 
-fn snapshot(rig: &Rig) -> LightingRuntimeSnapshot {
+pub(super) fn snapshot(rig: &Rig) -> LightingRuntimeSnapshot {
     rig.state().snapshot.read()
 }
 
 /// (what runs, the run's own level, the user's brightness)
-fn levels(rig: &Rig) -> (Option<f32>, Option<f32>, f32) {
+pub(super) fn levels(rig: &Rig) -> (Option<f32>, Option<f32>, f32) {
     let snapshot = snapshot(rig);
     (
         snapshot.mode.chosen_brightness(),
@@ -177,7 +180,7 @@ fn a_mode_pressed_after_a_scene_with_a_level_runs_at_the_users_brightness() {
             origin: LightingOrigin::User,
             scene: None,
         },
-        tray_request(TrayLighting::Ambilight),
+        tray_request(LightingModeKind::Ambilight),
     ] {
         let rig = night();
         block_on(apply_outputs_with(&rig.handle(), request)).unwrap();
@@ -432,7 +435,7 @@ fn the_running_mode_asked_for_over_a_scene_still_on_its_way_is_at_the_users_brig
     }
     let handle = rig.handle();
     let back = spawn(async move {
-        let request = tray_request(TrayLighting::Ambilight);
+        let request = tray_request(LightingModeKind::Ambilight);
         apply_outputs_with(&handle, request).await
     });
     std::thread::sleep(Duration::from_millis(50));
@@ -462,4 +465,399 @@ fn an_effect_scene_plays_at_its_level() {
     send(&rig, Some(sunrise), at(1.0));
 
     assert_eq!(levels(&rig), (Some(1.0), Some(1.0), YOURS));
+}
+
+// ---------------------------------------------------------------------------
+// The tray's brightness: the slider's own way, without a window
+// ---------------------------------------------------------------------------
+
+pub(super) fn from_tray(rig: &Rig, brightness: f32) -> Option<String> {
+    block_on(dim_from_tray(&rig.handle(), brightness))
+        .expect("the step resolves")
+        .map(|status| status.code)
+}
+
+#[test]
+fn a_brightness_from_the_tray_is_the_users_and_keeps_the_look() {
+    let rig = dimmed();
+    send(&rig, Some(solid(0.55)), AT_YOURS);
+
+    assert_eq!(from_tray(&rig, 0.75).as_deref(), Some("RETUNE_APPLIED"));
+
+    assert_eq!(levels(&rig), (Some(0.75), None, 0.75));
+    let running = snapshot(&rig).mode.solid.unwrap();
+    assert_eq!((running.r, running.g, running.b), (255, 110, 20));
+    // Shown in the open windows, which follow the snapshot, and saved as their slider's is.
+    assert_eq!(rig.published().last().unwrap()["brightness"], json!(0.75));
+    wait_until("the brightness was not saved", || {
+        rig.saved("lightingMode")
+            .is_some_and(|saved| saved["ambilight"]["brightness"] == json!(0.75))
+    });
+}
+
+#[test]
+fn a_brightness_from_the_tray_dims_a_scene_with_a_level_for_this_run_alone() {
+    let rig = night();
+
+    assert_eq!(from_tray(&rig, 0.25).as_deref(), Some("RETUNE_APPLIED"));
+
+    assert_eq!(levels(&rig), (Some(0.25), Some(0.25), YOURS));
+    wait_until("the level was not saved", || {
+        rig.saved("lightingMode")
+            .is_some_and(|saved| saved["sceneLevel"]["level"] == json!(0.25))
+    });
+    let saved = rig.saved("lightingMode").unwrap();
+    assert_eq!(saved["solid"]["brightness"], json!(YOURS), "{saved}");
+}
+
+#[test]
+fn a_brightness_from_the_tray_does_nothing_while_the_lights_are_off() {
+    let rig = dimmed();
+    send(&rig, Some(kind_only(LightingModeKind::Off)), None);
+
+    assert_eq!(from_tray(&rig, 1.0), None);
+
+    assert_eq!(levels(&rig), (None, None, YOURS));
+}
+
+/// A press while the lights are still coming up: the start it waits for lands at it.
+#[test]
+fn a_brightness_from_the_tray_during_a_start_lands_with_it() {
+    let _watchdog = Watchdog::arm(
+        "a_brightness_from_the_tray_during_a_start_lands_with_it",
+        Duration::from_secs(20),
+    );
+    let rig = dimmed();
+    let gate = rig.hue.hold_starts();
+    let handle = rig.handle();
+    let start = ApplyOutputsRequest {
+        mode: Some(kind_only(LightingModeKind::Solid)),
+        ..outputs(&["usb", "hue"])
+    };
+    let start = spawn(async move { apply_outputs_with(&handle, start).await });
+    while rig.hue.starts_entered() == 0 {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let code = from_tray(&rig, 0.5);
+    gate.add_permits(4);
+    block_on(start).unwrap().unwrap();
+
+    assert_eq!(snapshot(&rig).mode.kind, LightingModeKind::Solid);
+    assert_eq!(levels(&rig), (Some(0.5), None, 0.5), "{code:?}");
+}
+
+// ---------------------------------------------------------------------------
+// A scene from the tray: the request a window would send, made in Rust
+// ---------------------------------------------------------------------------
+
+fn play(
+    rig: &Rig,
+    mode: LightingModeConfig,
+    level: Option<f32>,
+    smoothing: Option<LightingSmoothingPreset>,
+) -> Option<String> {
+    let press = note_tray_press(&rig.handle());
+    let play = TrayPlay {
+        mode,
+        level,
+        smoothing,
+    };
+    block_on(play_from_tray(&rig.handle(), press, play))
+        .expect("the scene resolves")
+        .map(|status| status.code)
+}
+
+#[test]
+fn a_scene_from_the_tray_plays_at_the_users_brightness_and_is_saved_as_the_windows_is() {
+    let windowed = {
+        let rig = dimmed();
+        send(&rig, Some(solid(0.55)), AT_YOURS);
+        rig.saved("lightingMode")
+    };
+    let rig = dimmed();
+
+    let played = play(&rig, solid(0.55), None, None);
+
+    assert_eq!(played.as_deref(), Some("OUTPUTS_APPLIED"));
+    assert_eq!(
+        snapshot(&rig).last_outcome.unwrap().origin,
+        LightingOrigin::Tray
+    );
+    assert_eq!(levels(&rig), (Some(YOURS), None, YOURS));
+    assert_eq!(rig.saved("lightingMode"), windowed);
+    assert_eq!(rig.saved("lastLitKind"), Some(json!("solid")));
+}
+
+#[test]
+fn a_scene_with_a_level_from_the_tray_leaves_the_users_brightness_alone() {
+    let rig = dimmed();
+
+    play(&rig, solid(NIGHT), Some(NIGHT), None);
+
+    assert_eq!(levels(&rig), (Some(NIGHT), Some(NIGHT), YOURS));
+    let saved = rig.saved("lightingMode").unwrap();
+    assert_eq!(saved["solid"]["brightness"], json!(YOURS), "{saved}");
+}
+
+/// The mode reads its smoothing from the settings, so the scene's has to be there first. Over the same
+/// kind the light changes its look and goes on: no capture is opened again.
+#[test]
+fn an_ambilight_scene_from_the_tray_runs_at_its_smoothing_without_a_new_capture() {
+    let rig = dimmed();
+    let opened = rig.capture.asked().len();
+    let mut film = film();
+    film.ambilight.as_mut().unwrap().saturation = Some(1.1);
+
+    play(&rig, film, None, Some(LightingSmoothingPreset::Subtle));
+
+    let running = snapshot(&rig).mode.ambilight.unwrap();
+    assert_eq!(running.saturation, Some(1.1));
+    assert_eq!(
+        running.lighting_smoothing_preset,
+        Some(LightingSmoothingPreset::Subtle)
+    );
+    assert_eq!(rig.saved("lightingIntensityPreset"), Some(json!("subtle")));
+    assert_eq!(rig.capture.asked().len(), opened);
+}
+
+/// The smoothing's write takes a moment. Whatever was chosen meanwhile is the newer choice.
+#[test]
+fn a_scene_from_the_tray_gives_way_to_what_was_chosen_while_it_was_getting_ready() {
+    for newer in ["window", "tray"] {
+        let rig = dimmed();
+        let press = note_tray_press(&rig.handle());
+        if newer == "window" {
+            send(&rig, Some(kind_only(LightingModeKind::Off)), None);
+        } else {
+            note_tray_press(&rig.handle());
+        }
+        let before = snapshot(&rig).mode.kind;
+        let scene = TrayPlay {
+            mode: solid(NIGHT),
+            level: Some(NIGHT),
+            smoothing: None,
+        };
+
+        let played = block_on(play_from_tray(&rig.handle(), press, scene)).unwrap();
+
+        assert!(played.is_none(), "{newer}");
+        assert_eq!(snapshot(&rig).mode.kind, before);
+    }
+}
+
+pub(super) fn boot() -> ApplyOutputsRequest {
+    ApplyOutputsRequest {
+        mode: None,
+        targets: None,
+        origin: LightingOrigin::Boot,
+        scene: None,
+    }
+}
+
+/// A login with the user's saved light on `targets`, before the page has asked for anything.
+pub(super) fn at_login(mut saved: Value, targets: &[&str]) -> Rig {
+    saved["lastOutputTargets"] = json!(targets);
+    Rig::new(RigSetup {
+        state: saved,
+        ..RigSetup::default()
+    })
+}
+
+pub(super) fn saved_ambilight() -> Value {
+    json!({ "lightingMode": { "kind": "ambilight", "ambilight": { "brightness": YOURS } } })
+}
+
+/// Autostart before Wi-Fi is up: Film runs on the strip and Hue is to join it. Another scene of the same
+/// kind changes the look, in a window and here, and says nothing about Hue.
+#[test]
+fn a_scene_of_the_running_kind_from_the_tray_leaves_hue_its_wait_for_the_bridge() {
+    let rig = at_login(saved_ambilight(), &["usb", "hue"]);
+    rig.hue.script_starts(&["TRANSIENT_RETRY_SCHEDULED"]);
+    block_on(apply_outputs_with(&rig.handle(), boot())).unwrap();
+    assert_eq!(snapshot(&rig).active_targets, vec![OutputTarget::Usb]);
+    let mut game = film();
+    game.ambilight.as_mut().unwrap().saturation = Some(1.3);
+
+    play(&rig, game, None, None);
+
+    assert_eq!(
+        snapshot(&rig).hue_held_out_reason,
+        Some(HueLeftOutReason::Unreachable)
+    );
+    note_hue_reachable(&rig.handle(), false);
+    note_hue_reachable(&rig.handle(), true);
+    wait_until("Hue never joined", || {
+        let snapshot = snapshot(&rig);
+        snapshot.active_targets == vec![OutputTarget::Usb, OutputTarget::Hue]
+            && snapshot.phase == LightingPhase::Idle
+    });
+    let running = snapshot(&rig).mode.ambilight.unwrap();
+    assert_eq!(running.saturation, Some(1.3));
+}
+
+/// Dimmed by hand after twenty minutes and pressed again, it goes on at its own level.
+#[test]
+fn a_sunrise_scene_from_the_tray_goes_on_from_the_one_that_runs() {
+    let wake_up = |started_at_ms| LightingModeConfig {
+        kind: LightingModeKind::Effect,
+        effect: Some(EffectPayload {
+            id: super::config::EffectId::Sunrise,
+            brightness: 1.0,
+            started_at_ms,
+            ..super::config::DEFAULT_EFFECT
+        }),
+        ..LightingModeConfig::default()
+    };
+    let rig = dimmed();
+    let twenty_minutes_ago = super::config::unix_ms_now() - 1_200_000;
+    send(&rig, Some(wake_up(None)), at(1.0));
+    let mut running = wake_up(Some(twenty_minutes_ago)).effect;
+    block_on(retune_lighting(
+        rig.handle(),
+        LightingTuning {
+            effect: running.take(),
+            scene: at(1.0),
+            ..LightingTuning::default()
+        },
+    ))
+    .unwrap();
+    from_tray(&rig, 0.5);
+    assert_eq!(levels(&rig), (Some(0.5), Some(0.5), YOURS));
+
+    play(&rig, wake_up(None), Some(1.0), None);
+
+    assert_eq!(levels(&rig), (Some(1.0), Some(1.0), YOURS));
+    let started = snapshot(&rig).mode.effect.unwrap().started_at_ms;
+    assert_eq!(started, Some(twenty_minutes_ago));
+}
+
+/// The preview runs Ambilight itself, and a scene is the user's choice, which ends it.
+#[test]
+fn a_scene_of_the_running_kind_from_the_tray_ends_a_preview() {
+    let rig = dimmed();
+    start_scene_lighting(&rig.handle(), SceneKind::Spiral).unwrap();
+    assert!(rig.state().scene_active());
+
+    play(&rig, film(), Some(NIGHT), None);
+
+    assert!(!rig.state().scene_active());
+    assert_eq!(levels(&rig), (Some(NIGHT), Some(NIGHT), YOURS));
+}
+
+// ---------------------------------------------------------------------------
+// The menu is there before the page, whose launch restore comes after the press
+// ---------------------------------------------------------------------------
+
+/// `chosen` is still starting Hue when the page asks for the light of last time.
+pub(super) fn overtaken_by_the_launch(rig: &Rig, chosen: ApplyOutputsRequest) {
+    let gate = rig.hue.hold_starts();
+    let handle = rig.handle();
+    let chosen = spawn(async move { apply_outputs_with(&handle, chosen).await });
+    wait_until("the choice never asked Hue", || {
+        rig.hue.starts_entered() > 0
+    });
+    let before = snapshot(rig).revision;
+    let handle = rig.handle();
+    let launch = spawn(async move { apply_outputs_with(&handle, boot()).await });
+    wait_until("the launch never arrived", || {
+        snapshot(rig).revision > before
+    });
+    gate.add_permits(4);
+    block_on(chosen).unwrap().unwrap();
+    block_on(launch).unwrap().unwrap();
+}
+
+pub(super) fn night_from_the_tray() -> ApplyOutputsRequest {
+    ApplyOutputsRequest {
+        mode: Some(solid(NIGHT)),
+        scene: at(NIGHT),
+        ..tray_request(LightingModeKind::Solid)
+    }
+}
+
+#[test]
+fn a_scene_chosen_before_the_page_was_there_outlives_its_launch_restore() {
+    let _watchdog = Watchdog::arm(
+        "a_scene_chosen_before_the_page_was_there_outlives_its_launch_restore",
+        Duration::from_secs(20),
+    );
+    for launch_lights in ["resume", "off"] {
+        let mut saved = saved_ambilight();
+        saved["launchLights"] = json!(launch_lights);
+        let rig = at_login(saved, &["usb", "hue"]);
+
+        overtaken_by_the_launch(&rig, night_from_the_tray());
+
+        assert_eq!(snapshot(&rig).mode.kind, LightingModeKind::Solid);
+        assert_eq!(levels(&rig), (Some(NIGHT), Some(NIGHT), YOURS));
+        assert_eq!(snapshot(&rig).mode.solid.unwrap().g, 110);
+        let saved = rig.saved("lightingMode").unwrap();
+        assert_eq!(saved["kind"], json!("solid"), "{saved}");
+        assert_eq!(saved["sceneLevel"]["level"], json!(NIGHT), "{saved}");
+        assert_eq!(saved["ambilight"]["brightness"], json!(YOURS), "{saved}");
+    }
+}
+
+/// The lights were off last time, so the restore would have put them out again.
+#[test]
+fn lights_turned_on_before_the_page_was_there_stay_on() {
+    let _watchdog = Watchdog::arm(
+        "lights_turned_on_before_the_page_was_there_stay_on",
+        Duration::from_secs(20),
+    );
+    let saved = json!({
+        "lightingMode": { "kind": "off", "solid": colour(YOURS) },
+        "lastLitKind": "solid",
+    });
+    let rig = at_login(saved, &["usb", "hue"]);
+
+    overtaken_by_the_launch(&rig, tray_request(LightingModeKind::Solid));
+
+    let running = snapshot(&rig).mode;
+    assert_eq!(running.kind, LightingModeKind::Solid);
+    assert_eq!(running.solid, Some(colour(YOURS)));
+    assert_eq!(rig.saved("lightingMode").unwrap()["kind"], json!("solid"));
+}
+
+/// The bridge is not on the network yet, which the launch waits for. What it brings back then is the
+/// user's scene, and it is saved though the wait's own turn saves nothing.
+#[test]
+fn a_scene_chosen_before_the_page_was_there_waits_for_the_bridge_with_the_launch() {
+    let _watchdog = Watchdog::arm(
+        "a_scene_chosen_before_the_page_was_there_waits_for_the_bridge_with_the_launch",
+        Duration::from_secs(20),
+    );
+    let rig = at_login(saved_ambilight(), &["hue"]);
+    rig.hue
+        .script_starts(&["TRANSIENT_RETRY_SCHEDULED", "TRANSIENT_RETRY_SCHEDULED"]);
+    overtaken_by_the_launch(&rig, night_from_the_tray());
+    assert_eq!(snapshot(&rig).mode.kind, LightingModeKind::Off);
+
+    note_hue_reachable(&rig.handle(), false);
+    note_hue_reachable(&rig.handle(), true);
+
+    wait_until("the scene never came up", || {
+        let snapshot = snapshot(&rig);
+        snapshot.mode.kind == LightingModeKind::Solid && snapshot.phase == LightingPhase::Idle
+    });
+    assert_eq!(levels(&rig), (Some(NIGHT), Some(NIGHT), YOURS));
+    assert_eq!(rig.saved("lightingMode").unwrap()["kind"], json!("solid"));
+}
+
+/// The page asks while the scene's smoothing is written. It chose nothing, so it is no newer choice.
+#[test]
+fn a_launch_restore_does_not_overtake_a_scene_that_is_getting_ready() {
+    let rig = at_login(saved_ambilight(), &["usb"]);
+    let press = note_tray_press(&rig.handle());
+    block_on(apply_outputs_with(&rig.handle(), boot())).unwrap();
+    let scene = TrayPlay {
+        mode: solid(NIGHT),
+        level: Some(NIGHT),
+        smoothing: None,
+    };
+
+    let played = block_on(play_from_tray(&rig.handle(), press, scene)).unwrap();
+
+    assert!(played.is_some());
+    assert_eq!(levels(&rig), (Some(NIGHT), Some(NIGHT), YOURS));
 }

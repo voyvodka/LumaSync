@@ -1,32 +1,46 @@
-import { renderHook } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, renderHook } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { LocalOutputsSnapshot } from "@/shared/contracts/device";
+import { lightsStore } from "@/features/lights/state/lightsStore";
+import type { LightRow } from "@/shared/contracts/lights";
+import { hueRow, lightsNow, stripRow } from "@/test/lights";
+
+vi.mock("@/features/lights/lightsApi", () => ({ getLights: () => new Promise(() => {}) }));
+vi.mock("@/features/lights/lightsEventsApi", () => ({ listenLightsChanged: () => new Promise(() => {}) }));
 
 import { useUsbStripStatus } from "../useUsbStripStatus";
 
-const registry = vi.hoisted(() => ({ snapshot: null as LocalOutputsSnapshot | null }));
-
-vi.mock("@/features/device/state/localOutputsStore", () => ({
-  useLocalOutputs: <S>(select: (state: { snapshot: LocalOutputsSnapshot | null }) => S) =>
-    select({ snapshot: registry.snapshot }),
-}));
-
 const strip = { stripId: "s", startX: 0, startY: 0, endX: 1, endY: 0, ledCount: 30 };
+const listed = (...lights: LightRow[]) => act(() => void lightsStore.ingest(lightsNow(...lights)));
 
 describe("useUsbStripStatus", () => {
+  beforeEach(() => act(() => lightsStore.store.set({ snapshot: null })));
+
   it("reads a strip that names no port as unlinked, even with a controller connected", () => {
-    registry.snapshot = { driven: { kind: "serial", portName: "COM3" }, outputs: [] } as unknown as LocalOutputsSnapshot;
+    listed(stripRow("ready"));
     const { result } = renderHook(() => useUsbStripStatus(undefined));
-    expect(result.current.stripStatus(strip)).toEqual({ status: "unlinked", port: null });
-    expect(result.current.stripStatus({ ...strip, portName: "COM3" })).toEqual({ status: "connected", port: "COM3" });
-    expect(result.current.stripStatus({ ...strip, portName: "COM4" })).toEqual({ status: "disconnected", port: "COM4" });
+    expect(result.current.stripStatus(strip)).toMatchObject({ status: "unlinked", port: null, id: null, word: null });
+    expect(result.current.stripStatus({ ...strip, portName: "COM3" })).toMatchObject({ status: "connected", port: "COM3", id: "strip-1" });
+    // Drawn for a strip that was forgotten since.
+    expect(result.current.stripStatus({ ...strip, portName: "COM4" })).toMatchObject({ status: "disconnected", port: "COM4", id: null, blinks: false });
   });
 
-  it("knows a portless strip is unlinked before the registry answers", () => {
-    registry.snapshot = null;
+  it("says nothing of a strip or the bridge before the lights are read, and knows a portless one all the same", () => {
     const { result } = renderHook(() => useUsbStripStatus(undefined));
     expect(result.current.stripStatus(strip).status).toBe("unlinked");
-    expect(result.current.stripStatus({ ...strip, portName: "COM3" }).status).toBe("unknown");
+    expect(result.current.stripStatus({ ...strip, portName: "COM3" })).toMatchObject({ status: "unknown", word: null });
+    expect(result.current.hueNow).toMatchObject({ status: "unknown", word: null });
+  });
+
+  // Each of two drawn strips said how the one that drove the output was.
+  it("says each strip in its own word, and the area in its", () => {
+    listed(stripRow("lit", { id: "a" }), stripRow("stopped", { id: "b", address: "COM4" }), stripRow("off", { id: "c", address: "COM5" }), hueRow("repair"));
+    const { result } = renderHook(() => useUsbStripStatus(true));
+    const on = (portName: string) => result.current.stripStatus({ ...strip, portName });
+    expect(on("COM3")).toMatchObject({ id: "a", status: "connected", lit: true, word: null, blinks: true });
+    expect(on("COM4")).toMatchObject({ id: "b", status: "disconnected", lit: false, word: "lights:state.stopped", blinks: false });
+    // Held all the same: the blink is how one tells which it is.
+    expect(on("COM5")).toMatchObject({ id: "c", word: "lights:state.off", blinks: true });
+    expect(result.current.hueNow).toMatchObject({ id: "hue", lit: false, word: "lights:state.repair" });
   });
 });

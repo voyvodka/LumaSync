@@ -32,6 +32,24 @@ describe("createConnectionLifecycle", () => {
     expect(store.getState().statusCard?.code).toBe("CONNECT_FAILED");
   });
 
+  // The strip left the list while its port opened. A red line on the page to add one was no news to act on.
+  it("says nothing of a strip that was forgotten while its port opened", async () => {
+    const connectSerialPort = vi.fn<() => Promise<SerialConnectionStatus>>().mockResolvedValue({
+      portName: null,
+      connected: false,
+      status: { code: "DISCONNECTED", message: "Let go of", details: null },
+      updatedAtUnixMs: 1,
+    });
+    const store = createConnectionStore({ ...DEFAULT_STATE, selectedPort: "COM3" });
+    const lifecycle = createConnectionLifecycle(store, baseDeps({ connectSerialPort }), null, async () => {});
+
+    expect(await lifecycle.connectSelectedPort()).toBe(false);
+
+    expect(store.getState().statusCard).toBeNull();
+    expect(store.getState().isConnecting).toBe(false);
+    expect(store.getState().status).not.toBe(DEVICE_STATUS.ERROR);
+  });
+
   it("ignores connectSelectedPort while a scan, connect, or health check is already running", async () => {
     const connectSerialPort = vi.fn<() => Promise<SerialConnectionStatus>>();
     const deps = baseDeps({ connectSerialPort });

@@ -77,6 +77,8 @@ pub struct LightRow {
     pub device_name: Option<String>,
     pub address: Option<String>,
     pub on: bool,
+    /// `on` without the saved outputs.
+    pub enabled: bool,
     pub state: LightState,
     pub reason: Option<LightReason>,
     pub detail: Option<String>,

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-disconnect-wled-device"
+description = "Enables the disconnect_wled_device command without any pre-configured scope."
+commands.allow = ["disconnect_wled_device"]
+
+[[permission]]
+identifier = "deny-disconnect-wled-device"
+description = "Denies the disconnect_wled_device command without any pre-configured scope."
+commands.deny = ["disconnect_wled_device"]

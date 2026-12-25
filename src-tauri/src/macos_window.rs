@@ -130,6 +130,24 @@ extern "C-unwind" fn should_zoom(
     Bool::NO
 }
 
+/// The window's NSWindow, never null.
+fn native_window<R: tauri::Runtime>(
+    window: &tauri::WebviewWindow<R>,
+    asked_by: &str,
+) -> Option<*mut std::ffi::c_void> {
+    // Tauri's test windows have none: the view they hand out is an address that crashes when asked.
+    if cfg!(test) {
+        return None;
+    }
+    match window.ns_window() {
+        Ok(raw) => (!raw.is_null()).then_some(raw),
+        Err(err) => {
+            log::warn!("[macos_window] ns_window unavailable for {asked_by}: {err}");
+            None
+        }
+    }
+}
+
 /// Elevate an overlay / popup window so it floats over a macOS fullscreen
 /// Space. The LED-twin overlay and the control popup must remain visible even
 /// when another app owns the active fullscreen Space (e.g. a fullscreen game /
@@ -138,17 +156,9 @@ extern "C-unwind" fn should_zoom(
 /// the same objc2 NSWindow pattern as `forbid_native_fullscreen`, and lets the
 /// window into another app's full-screen Space (`ALLOWED_IN_OTHER_APPS_FULL_SCREEN`).
 pub fn elevate_overlay_window<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
-    let raw = match window.ns_window() {
-        Ok(ptr) => ptr,
-        Err(err) => {
-            log::warn!("[macos_window] ns_window unavailable for elevate: {err}");
-            return;
-        }
-    };
-
-    if raw.is_null() {
+    let Some(raw) = native_window(window, "elevate") else {
         return;
-    }
+    };
 
     // SAFETY: Tauri returns a retained NSWindow pointer; we borrow it for the
     // duration of this call only and never store it.
@@ -250,7 +260,7 @@ extern "C-unwind" fn allowed_in_other_apps_full_screen(
 
 /// The window server's number for the window (`CGWindowID`).
 pub fn window_number<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) -> Option<u32> {
-    let raw = window.ns_window().ok().filter(|raw| !raw.is_null())?;
+    let raw = native_window(window, "window_number")?;
     // SAFETY: Tauri's retained NSWindow pointer, borrowed for this call only.
     let number = unsafe { (*(raw as *const NSWindow)).windowNumber() };
     u32::try_from(number).ok().filter(|&number| number > 0)
@@ -315,37 +325,18 @@ pub fn activate_app(pid: i32) {
     }
 }
 
-/// Shows the window on its own Space without making it key or activating the
-/// app, so the user is not moved to that Space.
-pub fn order_front_without_focus<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
-    let raw = match window.ns_window() {
-        Ok(ptr) if !ptr.is_null() => ptr,
-        Ok(_) => return,
-        Err(err) => {
-            log::warn!("[macos_window] ns_window unavailable for order_front: {err}");
-            return;
-        }
-    };
-    // SAFETY: as in `elevate_overlay_window` — a retained NSWindow, borrowed
-    // for this call only.
-    unsafe {
-        let ns_window: Retained<NSWindow> =
-            Retained::retain(raw as *mut AnyObject as *mut NSWindow)
-                .expect("NSWindow pointer must be non-null");
-        ns_window.orderFront(None);
-    }
+/// A mouse button is held, anywhere on the screen.
+pub fn a_button_is_down() -> bool {
+    // SAFETY: a class message with no receiver state.
+    let pressed: usize = unsafe { msg_send![objc2::class!(NSEvent), pressedMouseButtons] };
+    pressed != 0
 }
 
 /// Brings the window forward while the app is not active, which `orderFront`
 /// does not.
 pub fn order_front_regardless<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
-    let raw = match window.ns_window() {
-        Ok(ptr) if !ptr.is_null() => ptr,
-        Ok(_) => return,
-        Err(err) => {
-            log::warn!("[macos_window] ns_window unavailable for order_front_regardless: {err}");
-            return;
-        }
+    let Some(raw) = native_window(window, "order_front_regardless") else {
+        return;
     };
     // SAFETY: as in `elevate_overlay_window` — a retained NSWindow, borrowed
     // for this call only.

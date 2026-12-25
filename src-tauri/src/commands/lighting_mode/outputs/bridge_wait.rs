@@ -2,6 +2,7 @@
 //! for many seconds, and an Off, a lock or a sleep must not wait that long to darken the strip.
 //! docs/architecture/lighting-transaction.md ("An Off never waits on the bridge").
 
+use super::super::preview_scene::stop_scenes_up_to;
 use super::*;
 
 /// Waits for `call`, made by the turn that holds `ticket`. When a newer request leaves an Off to run
@@ -10,6 +11,17 @@ use super::*;
 pub(super) async fn wait_on_bridge<R: Runtime, T>(
     app: &AppHandle<R>,
     ticket: u64,
+    call: impl Future<Output = T>,
+) -> T {
+    wait_on_bridge_for(app, ticket, None, call).await
+}
+
+/// `wait_on_bridge`, for a `picture` too: once that is over, the mode it interrupted comes back the same
+/// way, and an Off can still come after.
+pub(super) async fn wait_on_bridge_for<R: Runtime, T>(
+    app: &AppHandle<R>,
+    ticket: u64,
+    mut picture: Option<&PictureOnItsWay>,
     call: impl Future<Output = T>,
 ) -> T {
     let outputs = &app.state::<LightingRuntimeState>().outputs;
@@ -22,6 +34,17 @@ pub(super) async fn wait_on_bridge<R: Runtime, T>(
         if outputs.off_waits_behind(ticket) {
             return tokio::join!(call, go_dark(app, ticket)).0;
         }
+        if let Some(over) = picture.filter(|picture| (picture.ended)()) {
+            picture = None;
+            let mut back = std::pin::pin!(give_the_lights_back(app, over.press));
+            tokio::select! {
+                answer = &mut call => {
+                    back.await;
+                    return answer;
+                }
+                () = &mut back => continue,
+            }
+        }
         tokio::select! {
             answer = &mut call => return answer,
             _ = arrival => {}
@@ -29,14 +52,21 @@ pub(super) async fn wait_on_bridge<R: Runtime, T>(
     }
 }
 
+async fn give_the_lights_back<R: Runtime>(app: &AppHandle<R>, press: u64) {
+    info!("[outputs] a picture ended while its Hue stream was opened; the lights go back now");
+    if let Err(error) = blocking(app, move |app| stop_scenes_up_to(app, press)).await {
+        warn!("[outputs] the lights did not come back early after the picture: {error}");
+    }
+}
+
 async fn go_dark<R: Runtime>(app: &AppHandle<R>, ticket: u64) {
     save_shown_off(app);
-    let running = match blocking(app, read_running).await {
-        Ok(running) if running.kind != LightingModeKind::Off => running,
+    match blocking(app, read_running).await {
+        Ok(running) if running.kind != LightingModeKind::Off => {}
         _ => return,
-    };
+    }
     info!("[outputs] #{ticket} waits on the bridge; the Off behind it darkens the strip now");
-    match end_run(app, &running, true).await {
+    match end_run(app, true).await {
         Ok(Some(wled)) => power_off_left_wled(app, wled.ip).await,
         Ok(None) => {}
         Err(error) => warn!("[outputs] the strip was not darkened early: {error}"),
@@ -53,22 +83,13 @@ fn save_shown_off<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// Stops the mode and, with `darken`, paints what it drove black. Answers the WLED device that is
-/// still to be switched off.
+/// `end_lighting_blocking`, off the async workers.
 pub(super) async fn end_run<R: Runtime>(
     app: &AppHandle<R>,
-    running: &LightingModeConfig,
     darken: bool,
 ) -> Result<Option<WledSinkConfig>, String> {
-    blocking(app, stop_lighting_blocking).await?;
-    if !darken {
-        return Ok(None);
-    }
-    let ended = running.clone();
-    let off = blocking(app, move |app| Ok(blank_usb_after_off(app, &ended)))
-        .await
-        .unwrap_or_default();
-    Ok(off.and_then(|off| off.wled))
+    let ended = blocking(app, move |app| end_lighting_blocking(app, darken)).await?;
+    Ok(ended.wled)
 }
 
 /// Asked by the bridge work of the turn that holds `ticket`, so it can stop short: a newer request

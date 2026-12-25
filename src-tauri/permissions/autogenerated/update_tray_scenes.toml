@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-update-tray-scenes"
+description = "Enables the update_tray_scenes command without any pre-configured scope."
+commands.allow = ["update_tray_scenes"]
+
+[[permission]]
+identifier = "deny-update-tray-scenes"
+description = "Denies the update_tray_scenes command without any pre-configured scope."
+commands.deny = ["update_tray_scenes"]

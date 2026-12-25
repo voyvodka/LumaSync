@@ -2,10 +2,11 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Light } from "@/features/lights/model/lights";
+import { hueLight, type LightWay } from "@/test/lights";
 
 import { useHueReadyNotice, type HueReadyInput } from "../useHueReadyNotice";
 
-const hue = (state: Light["state"]): Light => ({ id: "hue", kind: "hue", name: null, state, on: false, target: "hue", page: "hue", sink: null, leds: null });
+const hue = (way: LightWay): Light => hueLight(way);
 const LOST: HueReadyInput = { lights: [hue("unreachable")], leftOut: "unreachable", changing: false };
 const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
 

@@ -56,7 +56,8 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
   const { config, savedStrips, stripStatus, actions, stripPoint = null } = source;
   const id = usbStripObjectId(strip.stripId);
   const locked = !!strip.locked;
-  const { status, port } = stripStatus(strip);
+  const { status, port, word } = stripStatus(strip);
+  const away = word ? t(word) : t("roomMap:inspector.usbConnectionDisconnected");
   const online = status === "connected";
   // Behind the screen a strip is drawn as its backlight, at the screen and by no height of its own.
   const { tvAnchor: tv } = config;
@@ -175,7 +176,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
 
   if (shape && tv) {
     const leds = shape.leds.length;
-    const how = status === "unknown" ? null : online ? port && shortPortName(port) : t("roomMap:inspector.usbConnectionDisconnected");
+    const how = status === "unknown" ? null : online ? port && shortPortName(port) : away;
     const place = t(BEHIND[screenKindOf(config)]);
     return children({
       id,
@@ -200,7 +201,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
       ? null
       : online
         ? { text: t("roomMap:inspector.usbConnectedFallback"), tone: "live" as const }
-        : { text: status === "unlinked" ? t("roomMap:inspector.usbNoPort") : t("roomMap:inspector.usbConnectionDisconnected"), tone: "idle" as const };
+        : { text: status === "unlinked" ? t("roomMap:inspector.usbNoPort") : away, tone: "idle" as const };
   // The bar holds how much is missing or over; "More" says the whole of it.
   const metres = gap && formatNumber(Math.abs(gap.missing), 2);
   const fit = gap && t(gap.missing > 0 ? "roomMap:inspector.usbTapeShort" : "roomMap:inspector.usbTapeOver", { metres });

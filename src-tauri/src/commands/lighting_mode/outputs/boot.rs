@@ -261,11 +261,13 @@ pub(crate) fn note_hue_reachable<R: Runtime>(app: &AppHandle<R>, reachable: bool
 /// Parks a launch restore's Hue plan until the bridge answers. While it
 /// waits the health monitor probes the bridge even with no window shown, on
 /// a bounded schedule; the wait ends when the plan fires, is cancelled, or
-/// its window runs out. See docs/architecture/lighting-transaction.md.
-pub(super) fn park_boot_hue<R: Runtime>(app: &AppHandle<R>, plan: BootRetryPlan) {
+/// its window runs out. `false` when nothing waits and nothing resumes. See
+/// docs/architecture/lighting-transaction.md.
+pub(super) fn park_boot_hue<R: Runtime>(app: &AppHandle<R>, plan: BootRetryPlan) -> bool {
     let state = app.state::<LightingRuntimeState>();
     match state.outputs.park_boot_hue(plan) {
-        Parked::Spent => {}
+        Parked::Spent => return false,
+        Parked::Taken => {}
         Parked::FireNow(plan) => {
             info!("[outputs] the bridge already answers; resuming the launch restore now");
             fire_parked(app, plan);
@@ -276,7 +278,7 @@ pub(super) fn park_boot_hue<R: Runtime>(app: &AppHandle<R>, plan: BootRetryPlan)
             // the hidden probing again.
             if !state.outputs.boot_hue_parked() {
                 health::note_boot_resume_pending(app, false);
-                return;
+                return true;
             }
             let window = state.outputs.boot_hue_park_window();
             let app = app.clone();
@@ -286,6 +288,7 @@ pub(super) fn park_boot_hue<R: Runtime>(app: &AppHandle<R>, plan: BootRetryPlan)
             });
         }
     }
+    true
 }
 
 /// The bridge never answered within the park's window: stop probing and say
@@ -342,14 +345,15 @@ pub(super) enum Listed {
 
 /// Called by a launch restore, or a return, that left the local output out because no strip
 /// or WLED panel was bound yet. See docs/architecture/lighting-transaction.md
-/// ("The launch's wait for a strip").
+/// ("The launch's wait for a strip"). `false` when a newer request took the wait back; one that is
+/// answered as it is set was still set.
 pub(super) fn wait_for_local_sink<R: Runtime>(
     app: &AppHandle<R>,
     since: u64,
     kind: LightingModeKind,
     returning: Option<Instant>,
     listed: Listed,
-) {
+) -> bool {
     let state = app.state::<LightingRuntimeState>();
     let deadline = returning.unwrap_or_else(|| Instant::now() + BOOT_SINK_WAIT_WINDOW);
     locked(&state.outputs.boot_sink_wait).replace(BootSinkWait {
@@ -368,7 +372,7 @@ pub(super) fn wait_for_local_sink<R: Runtime>(
         state
             .outputs
             .cancel_boot_sink_wait("a newer request came first");
-        return;
+        return false;
     }
     info!("[outputs] no strip or WLED panel yet; waiting for one to connect");
     if returning.is_some() {
@@ -382,6 +386,7 @@ pub(super) fn wait_for_local_sink<R: Runtime>(
         Listed::Failed(_) => ask_waiting_output_again(app, since),
         Listed::Answers | Listed::FailedAgain(_) => {}
     }
+    true
 }
 
 /// The wait that `since` set after a return is over: a mode that ended for want of the strip says so
@@ -410,6 +415,7 @@ pub(crate) fn lapse_return_wait<R: Runtime>(app: &AppHandle<R>, since: u64) {
             snapshot.last_outcome = Some(LightingOutcome {
                 request_id: since,
                 origin: LightingOrigin::Boot,
+                kind: wait.kind,
                 status: start_failed_status(Some(&failure)),
                 outcome: ApplyOutputsOutcome {
                     apply_status: Some(failure),

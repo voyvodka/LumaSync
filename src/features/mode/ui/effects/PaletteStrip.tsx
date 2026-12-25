@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { EFFECT_RANGES, PALETTE_IDS, PALETTE_ORDER, type PaletteId } from "@/shared/contracts/effects";
 import type { EffectColor, EffectPayload } from "@/shared/contracts/mode";
 import { HsvColorPicker } from "@/shared/ui/HsvColorPicker/HsvColorPicker";
-import { IconClose } from "@/shared/ui/icons";
+import { IconCloseSmall } from "@/shared/ui/icons";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { Segmented } from "@/shared/ui/Segmented/Segmented";
 import { rgbToHex } from "@/shared/lib/color";
@@ -125,7 +125,7 @@ function CustomColors({ colors, onChange }: { colors: EffectColor[]; onChange: (
                   setSelected(Math.max(0, i - 1));
                 }}
               >
-                <IconClose />
+                <IconCloseSmall />
               </button>
             ) : null}
           </span>

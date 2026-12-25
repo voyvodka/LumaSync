@@ -1,13 +1,16 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { shellStore } from "@/features/persistence/shellStore";
-import { STRIP_NAME_MAX, withStripName } from "@/features/strips/model/stripWrites";
+import { changeLight } from "@/features/lights/state/lightCommands";
+import { UPDATE_LIGHT_STATUS } from "@/shared/contracts/lights";
 import { useNameDraft } from "@/shared/lib/useNameDraft";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowNote } from "@/shared/ui/SettingRow/SettingRow";
 
 import styles from "./StripPage.module.css";
+
+/** Longest name a strip keeps, in characters as the user sees them; Rust cuts it there. */
+const STRIP_NAME_MAX = 40;
 
 interface StripNameProps {
   stripId: string;
@@ -28,12 +31,14 @@ export function StripName({ stripId, name, renamed, headingId }: StripNameProps)
   const hintId = useId();
   const [failed, setFailed] = useState(false);
   const { editing, open, buttonRef, field } = useNameDraft(renamed ? name : "", (draft) => {
-    void shellStore
-      .update((state) => withStripName(state, stripId, draft))
-      .catch((error: unknown) => {
+    // A blank name clears it, back to the name of its device.
+    changeLight(stripId, { name: draft }).then(
+      (code) => setFailed(code !== UPDATE_LIGHT_STATUS.UPDATED),
+      (error: unknown) => {
         console.error("[LumaSync] renaming the strip failed:", error);
         setFailed(true);
-      });
+      },
+    );
   });
 
   return (

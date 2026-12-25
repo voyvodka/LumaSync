@@ -1,6 +1,9 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { lightsStore } from "@/features/lights/state/lightsStore";
+import { lightsNow } from "@/test/lights";
+
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
 
@@ -13,6 +16,8 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+vi.mock("@/features/lights/lightsApi", () => ({ getLights: () => new Promise(() => {}) }));
+vi.mock("@/features/lights/lightsEventsApi", () => ({ listenLightsChanged: async () => () => {} }));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn<() => Promise<null>>().mockResolvedValue(null),
 }));
@@ -109,6 +114,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  lightsStore.ingest(lightsNow());
   stored({ tvAnchor: TV });
   viewer.fail = null;
   viewer.props = null;

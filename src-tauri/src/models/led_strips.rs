@@ -249,12 +249,12 @@ pub struct RemovedStrip {
     at: usize,
     row: Value,
     /// The strip that was switched on in its place.
-    stood_in: Option<String>,
+    pub stood_in: Option<String>,
 }
 
 /// Takes strip `id` out, with its layout, hardware and name. `None` when no strip has that id. A
 /// setting with no strip named goes to the first enabled strip, so with none left enabled the first
-/// one is, as `withoutStrip` in `src/features/strips/model/stripWrites.ts` does it.
+/// one is.
 pub fn remove_strip(state: &mut Map<String, Value>, id: &str) -> Option<RemovedStrip> {
     let mut rows = rows_to_edit(state);
     let at = rows.iter().position(|row| is_strip(row, id))?;
@@ -310,54 +310,19 @@ fn transport_from_stored(value: &Value) -> Option<StripTransport> {
     }
 }
 
+/// The strips a launch and a replug bring back: those that are on. With none on, as only a file edited by
+/// hand or an older build leaves it, there is none the user chose over another, and every one is.
+pub fn strips_to_bring_back(strips: Vec<LedStrip>) -> Vec<LedStrip> {
+    let any_on = strips.iter().any(|strip| strip.enabled);
+    strips
+        .into_iter()
+        .filter(|strip| strip.enabled || !any_on)
+        .collect()
+}
+
 /// The strip a setting with no strip named applies to: the first one enabled.
 pub fn primary_strip(strips: Vec<LedStrip>) -> Option<LedStrip> {
     strips.into_iter().find(|strip| strip.enabled)
-}
-
-/// Drops a saved WLED device from the strips, editing the stored JSON so
-/// fields this build does not know survive. The primary strip keeps its
-/// layout and hardware with no transport, as removing `lastWledSink` left
-/// them; a strip left describing nothing goes, as the legacy derivation gives
-/// none. A file never migrated gets `ledStrips` written from the derivation
-/// first, the way the frontend's migration would. Returns whether it changed.
-pub fn forget_wled_in(state: &mut Map<String, Value>, ip: &str) -> bool {
-    let mut rows = rows_to_edit(state);
-    let primary = rows.iter().position(|row| {
-        row.get("id").is_some_and(Value::is_string)
-            && row.get("enabled").and_then(Value::as_bool).unwrap_or(true)
-    });
-    let is_this_device = |row: &Value| {
-        row.get("transport")
-            .and_then(transport_from_stored)
-            .is_some_and(|transport| match transport {
-                StripTransport::Wled { sink } => {
-                    sink.get("ip").and_then(Value::as_str).map(str::trim) == Some(ip.trim())
-                }
-                StripTransport::Serial { .. } => false,
-            })
-    };
-    let mut changed = false;
-    let mut index = 0;
-    rows.retain_mut(|row| {
-        let at = index;
-        index += 1;
-        if !is_this_device(row) {
-            return true;
-        }
-        changed = true;
-        if Some(at) != primary {
-            return false;
-        }
-        if let Some(object) = row.as_object_mut() {
-            object.insert("transport".into(), Value::Null);
-        }
-        describes_something(row)
-    });
-    if changed || present(state, "ledStrips").is_none() {
-        state.insert("ledStrips".into(), Value::Array(rows));
-    }
-    changed
 }
 
 /// Saves the LED count the WLED device at `ip` reports. True when that changed the state.
@@ -386,14 +351,6 @@ pub fn set_wled_led_count(state: &mut Map<String, Value>, ip: &str, led_count: u
         }
         None => state.get_mut("lastWledSink").is_some_and(update),
     }
-}
-
-fn describes_something(row: &Value) -> bool {
-    row.get("layout").is_some_and(|layout| !layout.is_null())
-        || row
-            .get("hardware")
-            .and_then(Value::as_object)
-            .is_some_and(|hardware| hardware.values().any(|value| !value.is_null()))
 }
 
 /// A strip as the frontend's migration writes it, so a list Rust stores first
@@ -601,59 +558,6 @@ mod tests {
         assert!(super::set_wled_led_count(map, "10.0.0.5", 48));
         assert_eq!(map["lastWledSink"]["ledCount"], json!(48));
         assert!(map.get("ledStrips").is_none());
-    }
-
-    #[test]
-    fn forgetting_a_wled_device_keeps_the_primary_strip_layout() {
-        let mut state = json!({
-            "ledStrips": [{
-                "id": "s1", "enabled": true, "future": 1,
-                "transport": { "kind": "wled", "sink": wled("10.0.0.5") },
-                "hardware": {}, "layout": { "totalLeds": 60 }
-            }]
-        });
-        let map = state.as_object_mut().unwrap();
-        assert!(super::forget_wled_in(map, " 10.0.0.5 "));
-        assert_eq!(
-            map["ledStrips"],
-            json!([{ "id": "s1", "enabled": true, "future": 1, "transport": null,
-                     "hardware": {}, "layout": { "totalLeds": 60 } }])
-        );
-    }
-
-    #[test]
-    fn forgetting_drops_a_waiting_strip_and_one_that_describes_nothing() {
-        let mut state = json!({
-            "ledStrips": [
-                { "id": "s1", "enabled": true, "transport": { "kind": "wled", "sink": wled("10.0.0.5") }, "hardware": {} },
-                { "id": "s2", "enabled": false, "transport": { "kind": "wled", "sink": wled("10.0.0.6") }, "hardware": {} }
-            ]
-        });
-        let map = state.as_object_mut().unwrap();
-        assert!(super::forget_wled_in(map, "10.0.0.6"));
-        assert_eq!(map["ledStrips"].as_array().unwrap().len(), 1);
-        assert!(super::forget_wled_in(map, "10.0.0.5"));
-        assert_eq!(map["ledStrips"], json!([]));
-        assert!(!super::forget_wled_in(map, "10.0.0.5"));
-    }
-
-    #[test]
-    fn forgetting_on_an_unmigrated_file_writes_the_strips_first() {
-        let mut state = json!({
-            "lastWledSink": wled("10.0.0.5"),
-            "ledCalibration": { "totalLeds": 60 }
-        });
-        let map = state.as_object_mut().unwrap();
-        assert!(super::forget_wled_in(map, "10.0.0.5"));
-        assert_eq!(
-            map["ledStrips"],
-            json!([{ "id": "strip-1", "enabled": true, "transport": null,
-                     "hardware": {}, "layout": { "totalLeds": 60 } }])
-        );
-        assert!(
-            map.contains_key("lastWledSink"),
-            "the legacy keys stay frozen"
-        );
     }
 
     #[test]

@@ -9,6 +9,9 @@ import type React from "react";
 import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { lightsStore } from "@/features/lights/state/lightsStore";
+import { lightsNow } from "@/test/lights";
+
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
 import { __openOnPlanForTests, __preloadFacesForTests, RoomMapSurface } from "../RoomMapSurface";
 
@@ -23,17 +26,14 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+vi.mock("@/features/lights/lightsApi", () => ({ getLights: () => new Promise(() => {}) }));
+vi.mock("@/features/lights/lightsEventsApi", () => ({ listenLightsChanged: async () => () => {} }));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn().mockResolvedValue(null),
 }));
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: vi.fn().mockResolvedValue(null),
-}));
-
-vi.mock("@/features/device/state/localOutputsStore", () => ({
-  // Not read yet: the strips' chips read "unknown".
-  useLocalOutputs: <S,>(select: (state: { snapshot: null }) => S) => select({ snapshot: null }),
 }));
 
 vi.mock("@/features/persistence/shellStore", () => ({
@@ -95,6 +95,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  lightsStore.ingest(lightsNow());
   for (const key of Object.keys(renders) as (keyof typeof renders)[]) renders[key] = 0;
   realResizeObserver = globalThis.ResizeObserver;
   globalThis.ResizeObserver = StubResizeObserver as unknown as typeof globalThis.ResizeObserver;

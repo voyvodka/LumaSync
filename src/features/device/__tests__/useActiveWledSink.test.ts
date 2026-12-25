@@ -65,25 +65,6 @@ describe("useActiveWledSink", () => {
     expect(result.current.activeWledIp).toBeNull();
   });
 
-  it("says when the bound device stops answering, while it stays bound", async () => {
-    loadMock.mockResolvedValue({} as Awaited<ReturnType<typeof shellStoreType.load>>);
-    const { outputs } = registry(wledBound);
-
-    const { result } = renderHook(() => useActiveWledSink({ localOutputs: outputs }));
-    await waitFor(() => expect(result.current.activeWledIp).toBe("192.168.1.42"));
-    expect(result.current.activeWledReachable).toBe(true);
-
-    act(() => {
-      outputs.ingest({
-        ...wledBound,
-        revision: 2,
-        outputs: [{ kind: "wled", ip: "192.168.1.42", ledCount: 60, connected: true, reachable: false }],
-      });
-    });
-    expect(result.current.activeWledIp).toBe("192.168.1.42");
-    expect(result.current.activeWledReachable).toBe(false);
-  });
-
   // One output at a time, as the user sees it, while Rust could drive several.
   it("lets the strips go once the user's WLED device is connected and saved", async () => {
     loadMock.mockResolvedValue({} as Awaited<ReturnType<typeof shellStoreType.load>>);
@@ -118,11 +99,8 @@ describe("useActiveWledSink", () => {
       }),
     );
 
-    await waitFor(() => expect(result.current.restore).toEqual({ ip: "192.168.1.42", status: null }));
-
     act(() => void outputs.ingest(wledBound));
     expect(result.current.activeWledIp).toBe("192.168.1.42");
-    expect(result.current.restore).toBeNull();
     expect(connected).not.toHaveBeenCalled();
 
     await act(async () => {
@@ -136,7 +114,7 @@ describe("useActiveWledSink", () => {
     loadMock.mockResolvedValue({} as Awaited<ReturnType<typeof shellStoreType.load>>);
     const { outputs } = registry(wledBound);
     const { result } = renderHook(() => useActiveWledSink({ localOutputs: outputs }));
-    await waitFor(() => expect(result.current.ready).toBe(true));
+    await waitFor(() => expect(result.current.activeWledIp).toBe("192.168.1.42"));
     expect(result.current.savedSink).toBeNull();
     const sink = { ip: "192.168.1.42", port: 4048, ledCount: 60, protocol: "ddp" };
 
@@ -170,7 +148,7 @@ describe("useActiveWledSink", () => {
     loadMock.mockResolvedValue({} as Awaited<ReturnType<typeof shellStoreType.load>>);
     const { outputs } = registry(wledBound);
     const { result } = renderHook(() => useActiveWledSink({ localOutputs: outputs }));
-    await waitFor(() => expect(result.current.ready).toBe(true));
+    await waitFor(() => expect(result.current.activeWledIp).toBe("192.168.1.42"));
     const sink = { ip: "192.168.1.42", port: 4048, ledCount: 48, protocol: "ddp" };
 
     act(() => {

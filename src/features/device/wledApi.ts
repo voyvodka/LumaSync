@@ -10,8 +10,8 @@ import {
   DEVICE_COMMANDS,
   type WledConnectResponse,
   type WledDeviceInfo,
+  type WledDisconnectResponse,
   type WledDiscoveryResponse,
-  type WledForgetResponse,
   type WledTestResponse,
   type WledUdpSinkConfig,
 } from "@/shared/contracts/device";
@@ -81,8 +81,8 @@ export async function testWledBridge(
   });
 }
 
-/** Stop sending to the device at `ip`, unbind it and drop it from the saved
- * state. Contacts nothing on the network. Never throws; check `status.code`. */
-export async function forgetWledDevice(ip: string): Promise<WledForgetResponse> {
-  return invokeCommand(DEVICE_COMMANDS.FORGET_WLED_DEVICE, { request: { ip } });
+/** Let go of the device at `ip`: a mode stops sending to it and it is unbound. Its strip stays saved. Never
+ * throws; check `status.code`. */
+export async function disconnectWledDevice(ip: string): Promise<WledDisconnectResponse> {
+  return invokeCommand(DEVICE_COMMANDS.DISCONNECT_WLED_DEVICE, { request: { ip } });
 }

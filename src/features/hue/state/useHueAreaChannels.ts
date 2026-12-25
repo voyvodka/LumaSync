@@ -14,6 +14,8 @@ import {
   type HuePairingCredentials,
 } from "../hueOnboardingApi";
 import { getHueHealth } from "../hueHealthApi";
+import { shellStore } from "@/features/persistence/shellStore";
+import { type HueAreaRead, readLightsInRooms } from "@/features/room-map/model/hueLightNumbers";
 import { parseCommandError } from "@/shared/contracts/status";
 import type { HueAreaChannelsRead } from "../model/onboardingTypes";
 
@@ -45,6 +47,15 @@ async function runtimeIsIdle(): Promise<boolean> {
       `[LumaSync] Hue runtime state unreadable, not trusting the channel list as the bridge's: ${parseCommandError(error).message}`,
     );
     return false;
+  }
+}
+
+/** The rooms before the list: what the page draws it against is under the numbers in it by then. */
+async function putInRooms(read: HueAreaRead): Promise<void> {
+  try {
+    await shellStore.update((stored) => readLightsInRooms(stored, read));
+  } catch (error) {
+    console.error(`[LumaSync] Hue lights not put into the rooms: ${parseCommandError(error).message}`);
   }
 }
 
@@ -81,6 +92,12 @@ export function useHueAreaChannels(
 
   useEffect(() => () => settle(null), [settle]);
 
+  // Handed on once the page is drawn from it: a pull works on the places the page shows.
+  const [answer, setAnswer] = useState<HueAreaChannelsRead | null>(null);
+  useEffect(() => {
+    if (answer) settle(answer);
+  }, [answer, settle]);
+
   // Held in a ref so an inline callback at the call site cannot widen the fetch
   // effect's dep array into a refetch-per-render loop.
   const onAuthInvalidRef = useRef(onAuthInvalid);
@@ -111,6 +128,13 @@ export function useHueAreaChannels(
         if (cancelled) {
           return;
         }
+        const answered =
+          status.code === HUE_AREA_CHANNELS_STATUS.OK ||
+          status.code === HUE_AREA_CHANNELS_STATUS.EMPTY;
+        if (answered) {
+          await putInRooms({ areaId, channels });
+          if (cancelled) return;
+        }
         // INVARIANT: an unreachable bridge must leave the list alone. The empty
         // array on that code means "no answer", not "no channels", and clearing
         // here is what makes a Wi-Fi blip look like a deleted area.
@@ -122,9 +146,6 @@ export function useHueAreaChannels(
           settle({ status: status.code, channels: [], fromBridge: false });
           return;
         }
-        const answered =
-          status.code === HUE_AREA_CHANNELS_STATUS.OK ||
-          status.code === HUE_AREA_CHANNELS_STATUS.EMPTY;
         const fromBridge = answered && idleBefore && idleAfter;
         setAreaChannels(channels);
         setChannelsFromBridge(fromBridge);
@@ -140,7 +161,7 @@ export function useHueAreaChannels(
         } else if (status.code === HUE_AREA_CHANNELS_STATUS.FAILED) {
           console.warn(`[LumaSync] Hue area channel fetch failed: ${status.details ?? status.message}`);
         }
-        settle({ status: status.code, channels, fromBridge });
+        setAnswer({ status: status.code, channels, fromBridge });
       } catch (error: unknown) {
         // The command itself never throws; this is the invoke layer rejecting —
         // an unregistered command or an IPC channel torn down mid-flight.

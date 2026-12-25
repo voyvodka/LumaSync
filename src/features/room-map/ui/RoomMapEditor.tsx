@@ -33,11 +33,12 @@ import { pressedLetter } from "@/shared/lib/pressedLetter";
 import { usePresence } from "@/shared/lib/usePresence";
 import { Callout } from "@/shared/ui/Callout/Callout";
 import { IconButton } from "@/shared/ui/IconButton/IconButton";
-import { IconClose } from "@/shared/ui/icons";
+import { IconCloseSmall } from "@/shared/ui/icons";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 
 import { decorLightNames, driveDecorWithHue, listDecorLights, setDecorLightHeight, updateDecorLight } from "../model/decorLight";
 import { deriveHueAreaState } from "../model/hueAreaState";
+import { zonesOnShow } from "../model/hueChannelScope";
 import { planMetresToHue, setHueChannelWorldZ } from "../model/hueChannelPosition";
 import { movedLights } from "../model/movedLights";
 import {
@@ -222,6 +223,7 @@ export function RoomMapEditor({
     visibleHueChannels,
     scopedConfig: docScopedConfig,
     roomSeq,
+    lightsSeq,
     notice,
     rooms,
   } = doc;
@@ -235,6 +237,12 @@ export function RoomMapEditor({
   if (seenRoom !== roomSeq) {
     setSeenRoom(roomSeq);
     setTemplate(null);
+    setContextMenu(null);
+  }
+  // A menu opened on a light would act on the one that has its number now.
+  const [seenLights, setSeenLights] = useState(lightsSeq);
+  if (seenLights !== lightsSeq) {
+    setSeenLights(lightsSeq);
     setContextMenu(null);
   }
   // The last room laid out, so a pick hands on the very one on show: another with the same in it would
@@ -330,8 +338,8 @@ export function RoomMapEditor({
   const overhead = useMemo(() => hueOverhead(visibleHueChannels, config, lampFamilies), [visibleHueChannels, config, lampFamilies]);
   // The zones a light of the shown area can join: another area's zone holds another area's lights.
   const areaZones = useMemo(
-    () => (hueAreaId ? hueZones.filter((zone) => zone.entertainmentAreaId === hueAreaId) : hueZones),
-    [hueZones, hueAreaId],
+    () => zonesOnShow(hueZones, hueAreaId, hueBridgeConfigured),
+    [hueZones, hueAreaId, hueBridgeConfigured],
   );
   const dropIntoZone = useCallback(
     (channel: HueChannelPlacement) => {
@@ -1236,6 +1244,7 @@ export function RoomMapEditor({
                 zoom={zoom}
                 panMode={spaceHeld}
                 connectionStatus={stripStatus(strip).status}
+                awayWord={stripStatus(strip).word}
                 room={roomBox}
                 openings={openings}
                 bendable={strip.stripId !== backlightId}
@@ -1427,7 +1436,7 @@ export function RoomMapEditor({
                     </Callout>
                     <IconButton
                       label={t("roomMap:hueZones.rejected.dismiss")}
-                      icon={<IconClose />}
+                      icon={<IconCloseSmall />}
                       onClick={() => {
                         focusEditor();
                         roomFailure.onDismiss();

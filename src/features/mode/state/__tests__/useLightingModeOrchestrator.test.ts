@@ -10,6 +10,7 @@ import type {
   LightingRuntimeSnapshot,
 } from "@/shared/contracts/lightingRuntime";
 import type { LightingModeConfig } from "@/shared/contracts/mode";
+import type { PreviewSession } from "@/shared/contracts/preview";
 import { NO_RUNTIME_HEALTH_ISSUES, type RuntimeHealth } from "@/shared/contracts/telemetry";
 
 const applyOutputsMock = vi.fn<typeof modeApiModule.applyOutputs>();
@@ -49,8 +50,20 @@ vi.mock("../../captureApi", () => ({
 }));
 
 import { BOOT_HUE_RETRY_GAVE_UP_NOTICE_MS, useLightingModeOrchestrator } from "../useLightingModeOrchestrator";
+import { adoptPreviewSession } from "@/features/preview/state/previewSessionStore";
 import type * as modeApiModule from "../../modeApi";
 import type * as captureApiModule from "../../captureApi";
+
+const PLAYING: PreviewSession = {
+  state: "scene",
+  displayId: "display-1",
+  bar: { open: true, opensUp: false, side: "center", narrow: false },
+  ledsHeldForCapture: false,
+  lights: { strip: "lit", hue: "notSetUp" },
+  scene: "spiral",
+  sceneBrightness: 1,
+  sceneBlackBorders: false,
+};
 
 let revision = 0;
 
@@ -534,6 +547,42 @@ describe("useLightingModeOrchestrator", () => {
     });
   });
 
+  describe("while a test picture has the lights", () => {
+    const FILM = { level: null };
+    const ambilight = { brightness: 0.6, smoothingAlpha: 0.2 };
+    afterEach(() => act(() => adoptPreviewSession({ state: "closed" })));
+
+    // The snapshot goes on showing the mode the picture interrupted, and a retune would only be stored.
+    const STARTING = { ...PLAYING, state: "live", sceneStarting: true } as PreviewSession;
+    it.each([
+      ["the interrupted mode", { kind: "ambilight" }, undefined, PLAYING],
+      ["a scene of its kind", { kind: "ambilight", ambilight }, FILM, PLAYING],
+      ["the mode a picture is about to interrupt", { kind: "ambilight" }, undefined, STARTING],
+    ] as const)("sends a press on %s as a choice, which ends the picture", async (_what, mode, scene, session) => {
+      getLightingRuntimeMock.mockResolvedValue(running({ kind: "ambilight", ambilight: { ...ambilight, brightness: 1 } }));
+      const { view } = mount();
+      await settle(view);
+      act(() => adoptPreviewSession(session));
+
+      await act(() => view.result.current.handleLightingModeChange(mode, scene));
+
+      expect(applyOutputsMock).toHaveBeenCalledExactlyOnceWith({ mode, origin: "user", ...(scene ? { scene } : {}) });
+      expect(retuneLightingMock).not.toHaveBeenCalled();
+    });
+
+    it("leaves a press on the running mode alone again once the picture is over", async () => {
+      getLightingRuntimeMock.mockResolvedValue(running({ kind: "ambilight", ambilight }));
+      const { view } = mount();
+      await settle(view);
+      act(() => adoptPreviewSession(PLAYING));
+      act(() => adoptPreviewSession({ state: "closed" }));
+
+      await act(() => view.result.current.handleLightingModeChange({ kind: "ambilight" }));
+
+      expect(applyOutputsMock).not.toHaveBeenCalled();
+    });
+  });
+
   describe("notices", () => {
     it("routes a calibration refusal to the editor", async () => {
       applyOutputsMock.mockResolvedValue(reply("OUTPUTS_CALIBRATION_REQUIRED"));
@@ -768,7 +817,7 @@ describe("useLightingModeOrchestrator", () => {
       outcome: Partial<ApplyOutputsOutcome> = {},
     ): LightingOutcome {
       const answer = reply(code, snapshot(), outcome);
-      return { requestId, origin, status: answer.status, outcome: answer.outcome };
+      return { requestId, origin, kind: "ambilight", status: answer.status, outcome: answer.outcome };
     }
 
     const permissionDenied: Partial<ApplyOutputsOutcome> = {
@@ -872,6 +921,33 @@ describe("useLightingModeOrchestrator", () => {
 
       publish(running({ kind: "ambilight" }, { lastOutcome: outcomeOf(7, "tray", "OUTPUTS_APPLIED") }));
       expect(view.result.current.startFailedNotice).toBeNull();
+    });
+
+    // Rust tells the page of a press it could not answer as the launch restore arrives; the light of
+    // last time comes up after it, and answers nothing.
+    it.each<[string, Partial<ApplyOutputsOutcome>, "startFailedNotice" | "hueNotStartedNotice"]>([
+      ["OUTPUTS_START_FAILED", permissionDenied, "startFailedNotice"],
+      ["OUTPUTS_REFUSED", { hueNotStarted: "auth" }, "hueNotStartedNotice"],
+    ])("keeps what it was told of a press before the launch restore (%s)", async (code, outcome, notice) => {
+      const { view } = mount();
+      await settle(view);
+      let answer: (result: ApplyOutputsResult) => void = () => {};
+      applyOutputsMock.mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+      const restored = view.result.current.restoreAtBoot({});
+      const told = outcomeOf(5, "tray", code, outcome);
+      publish(snapshot({ lastOutcome: told }));
+      expect(view.result.current[notice]).not.toBeNull();
+
+      await act(async () => {
+        answer(reply("OUTPUTS_APPLIED", running({ kind: "solid" }, { lastOutcome: told })));
+        await restored;
+      });
+
+      expect(view.result.current[notice]).not.toBeNull();
     });
 
     it("never moves this window to LED Setup for a tray choice that needs a layout", async () => {

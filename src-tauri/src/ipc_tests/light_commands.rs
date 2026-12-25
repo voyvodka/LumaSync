@@ -3,7 +3,7 @@
 use serde_json::{json, Value};
 use tauri::Manager;
 
-use super::{grant_main_for_tests, invoke, main_webview, mock_app, status_code};
+use super::{invoke, main_webview, mock_app, status_code};
 use crate::commands::shell_state::ShellStateStore;
 use crate::lights::LightsState;
 
@@ -16,14 +16,6 @@ fn a_change_tells_an_absent_field_from_a_cleared_one_and_every_answer_brings_the
         crate::lights::commands::retry_light,
         crate::lights::commands::forget_light
     ]);
-    let commands = [
-        "allow-get-lights",
-        "allow-update-light",
-        "allow-blink-light",
-        "allow-retry-light",
-        "allow-forget-light",
-    ];
-    grant_main_for_tests(&app, &commands);
     app.manage(LightsState::default());
     let strip = json!({
         "id": "desk",

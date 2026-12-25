@@ -1,4 +1,4 @@
-import { DEVICE_OPERATION, DEVICE_STATUS, SERIAL_CONNECT_STATUS } from "@/shared/contracts/device";
+import { DEVICE_OPERATION, DEVICE_STATUS, SERIAL_CONNECT_STATUS, SERIAL_OUTPUT_STATUS } from "@/shared/contracts/device";
 import type { ConnectionEventBus } from "../connectionEvents";
 import type { SerialConnectionStatus } from "../deviceConnectionApi";
 import { applySuccessfulConnection } from "./connectionOutcomes";
@@ -94,10 +94,12 @@ export function createConnectionLifecycle(
 
     // A failed attempt leaves a strip that was lighting connected; the registry says whether one is.
     store.finishOperation(token);
+    // Its strip was forgotten, or moved to another port, while this one opened: the user's own doing.
+    const letGo = connection.status.code === SERIAL_OUTPUT_STATUS.DISCONNECTED;
     store.setState((prev) => ({
       ...prev,
-      status: DEVICE_STATUS.ERROR,
-      statusCard: toConnectionCard(connection),
+      status: letGo ? nextStatusForReadyState(prev.ports) : DEVICE_STATUS.ERROR,
+      statusCard: letGo ? null : toConnectionCard(connection),
     }));
     return false;
   };

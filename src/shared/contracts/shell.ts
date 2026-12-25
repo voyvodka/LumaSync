@@ -1,5 +1,6 @@
 import type { AppLight, StoredAppRule } from "./appLight";
 import type { ColorCorrectionConfig } from "./device";
+import type { EffectId } from "./effects";
 import type { DisplayId, SavedDisplay } from "./display";
 import type { AmbilightPayload, EffectPayload, LightingModeConfig, LightingModeKind, LitModeKind, SolidColorPayload } from "./mode";
 import type {
@@ -11,9 +12,10 @@ import type {
   HueOffBehavior,
   HueRuntimeTarget,
 } from "./hue";
+import type { LightingSmoothingPreset } from "./lighting";
 import type { RoomMapConfig } from "./roomMap";
 import type { StoredRoomLayouts } from "./roomLayouts";
-import type { StoredScene } from "./scenes";
+import type { ColourName, StoredScene } from "./scenes";
 import type { LedStrip } from "./strips";
 
 /**
@@ -32,6 +34,7 @@ import type { LedStrip } from "./strips";
 /** Canonical Tauri command names for shell-level operations */
 export const SHELL_COMMANDS = {
   UPDATE_TRAY_LABELS: "update_tray_labels",
+  UPDATE_TRAY_SCENES: "update_tray_scenes",
   /** How this process was launched; read once before the window is first shown. */
   GET_LAUNCH_CONTEXT: "get_launch_context",
   /** The persisted state and its revision. See docs/architecture/contracts-and-state.md,
@@ -55,27 +58,78 @@ export const SHELL_COMMANDS = {
 
 export type ShellCommand = (typeof SHELL_COMMANDS)[keyof typeof SHELL_COMMANDS];
 
-/** `update_tray_labels` — the current locale's tray menu labels. Every field is
- * required: Rust's `TrayLabels` has no serde defaults, so a missing key fails
- * the whole call. */
-export interface TrayLabels {
+/**
+ * The words of the tray menu in one language. Rust writes the lines from them, so they are right with
+ * no page to ask: `{{…}}` stays in for it to fill. It keeps the last ones (`KeptTrayMenu`).
+ */
+export interface TrayTexts {
   openSettings: string;
-  /** The disabled status line under it — the running mode and its outputs. */
-  status: string;
-  /** The mode items, a check group: Rust checks the one that runs. */
-  lightsOff: string;
+  /** The status line while nothing runs, for a menu opened before the page has said another. */
+  statusOff: string;
+  /** The status line and the tooltip while a test picture has the lights, in the mode's place. */
+  statusPicture: string;
+  tooltipPicture: string;
+  /** The one on/off line, by what a press does. */
+  turnOff: string;
+  turnOn: string;
   ambilight: string;
   solidColor: string;
   effect: string;
+  /** A mode and what it brings back: `{{mode}}`, `{{name}}`. */
+  named: string;
+  scenes: string;
+  /** `{{percent}}`. */
+  brightness: string;
+  /** One step of it: `{{percent}}`. */
+  percent: string;
+  showLedPreview: string;
+  closeOverlays: string;
+  quit: string;
+  /** Over the icon, where the system shows one: `{{mode}}`, `{{percent}}`. */
+  tooltip: string;
+  tooltipOff: string;
+  /** A white by its temperature: `{{kelvin}}`. */
+  white: string;
+  colours: Record<ColourName, string>;
+  effects: Record<EffectId, string>;
+}
+
+/** `update_tray_labels` — what the main window has to say about the tray menu. Rust knows the rest. */
+export interface TrayLabels {
+  texts: TrayTexts;
+  /** The disabled status line — the running mode and its outputs. */
+  status: string;
   /**
    * The modes the main window's own mode buttons have disabled right now — no
    * layout for a bound strip, no output, a choice in flight. The tray greys
    * the same ones, and every lit mode while a transaction runs, but never Off.
    */
   lockedModes: LightingModeKind[];
-  showLedPreview: string;
-  closeOverlays: string;
-  quit: string;
+  /** Whether there is a light to show on the screen; without one that item is greyed, unless it is on. */
+  previewAvailable: boolean;
+}
+
+/**
+ * `update_tray_scenes` — one of the user's scenes as the tray lists it, ready to play. The name and the
+ * level are the frontend's to say, and Rust plays it as a window would: the smoothing saved first, then
+ * `mode` with `{ level }` beside it.
+ */
+export interface TrayScene {
+  id: string;
+  name: string;
+  /** `null` for one this build cannot play: it stands in the list, greyed. */
+  mode: LightingModeConfig | null;
+  /** `ScenePlay.level`. */
+  level: number | null;
+  /** The smoothing an Ambilight scene plays at. */
+  smoothing: LightingSmoothingPreset | null;
+}
+
+/** `ShellState.trayMenu`: the tray menu as the last page left it, for a start whose page is not there
+ *  yet. Written by Rust alone. */
+export interface KeptTrayMenu {
+  texts: TrayTexts;
+  scenes: TrayScene[];
 }
 
 /** Response from `get_launch_context`. A plain read that cannot fail, so no status. */
@@ -86,6 +140,9 @@ export interface LaunchContext {
    * login.
    */
   startHidden: boolean;
+  /** The same on a desktop without a tray, where a hidden window could not be brought back: it comes up
+   *  minimised instead. Never together with `startHidden`. */
+  startMinimized: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -96,38 +153,26 @@ export interface LaunchContext {
 export const TRAY_MENU_IDS = {
   OPEN_SETTINGS: "open-settings",
   STATUS_INDICATOR: "status-indicator",
+  /** Off, or the last mode back on: whichever it said when the menu opened. */
+  POWER: "tray-power",
   /** The mode check group. Each runs the lighting transaction with origin `tray`. */
-  MODE_OFF: "tray-mode-off",
   MODE_AMBILIGHT: "tray-mode-ambilight",
   MODE_SOLID: "tray-mode-solid",
   MODE_EFFECT: "tray-mode-effect",
-  /**
-   * Opens (or focuses) the LED preview surface: the interactive
-   * control popup plus, when enabled, the digital-twin overlay. Lets the
-   * user reach the preview/test experience without opening full settings.
-   */
+  SCENES: "tray-scenes",
+  /** Followed by its place in the list. */
+  SCENE: "tray-scene-",
+  BRIGHTNESS: "tray-brightness",
+  /** Followed by the percent: 10, 25, 50, 75 or 100. A native menu has no slider. */
+  BRIGHTNESS_STEP: "tray-brightness-",
+  /** A check item. Turns the preview session on and off from Rust, with no window's help. */
   SHOW_LED_PREVIEW: "tray-show-led-preview",
+  /** The rescue: Rust alone, whatever the page is doing. */
+  CLOSE_OVERLAYS: "tray-close-overlays",
   QUIT: "quit",
 } as const;
 
 export type TrayMenuId = (typeof TRAY_MENU_IDS)[keyof typeof TRAY_MENU_IDS];
-
-// ---------------------------------------------------------------------------
-// Tray events — pushed from Rust, distinct from the menu-item IDs above
-// ---------------------------------------------------------------------------
-
-/**
- * Companion to `TRAY_MENU_IDS.SHOW_LED_PREVIEW`: the tray's menu-click handler
- * (`lib.rs`) emits this once it has matched the item ID, so a frontend that
- * never sees Tauri menu events still reacts to the click.
- */
-export const TRAY_SHOW_LED_PREVIEW_EVENT = "tray:show-led-preview" as const;
-
-export const TRAY_EVENTS = {
-  SHOW_LED_PREVIEW: TRAY_SHOW_LED_PREVIEW_EVENT,
-} as const;
-
-export type TrayEventName = (typeof TRAY_EVENTS)[keyof typeof TRAY_EVENTS];
 
 // ---------------------------------------------------------------------------
 // Settings Sidebar Section IDs
@@ -183,8 +228,8 @@ export const SECTION_ORDER: SectionId[] = [
  * and drops the corner shape; restore now computes the corner from the
  * saved center plus the current outer size.
  *
- * The LED preview keeps one OPTIONAL pair, `ledPreviewPopupCenterX/Y`: the
- * popup reopens where the user left it.
+ * The LED preview keeps one OPTIONAL key, `ledPreviewBar`: the bar reopens
+ * where the user left it on each screen.
  */
 /** `3 → 4` re-folds Hue zones stranded in `roomMap.hueZones` — see docs/architecture/hue.md.
  *  `4 → 5` stamps each `hueChannels` record with its entertainment area.
@@ -198,8 +243,10 @@ export const SECTION_ORDER: SectionId[] = [
  *  `9 → 10` drops `roomMapVersion`, which every room-map writer bumped and none read.
  *  `10 → 11` makes every zone span floor to ceiling, its bound lights' heights kept.
  *  `11 → 12` makes every zone a cube in metres, its bound lights kept where they are or, past what
- *  the ceiling-capped cube holds, out of the zone where they stood. */
-export const SHELL_STATE_SCHEMA_VERSION = 12 as const;
+ *  the ceiling-capped cube holds, out of the zone where they stood.
+ *  `12 → 13` drops where the LED preview's popup stood, `ledPreviewPopupCenterX/Y`, which the bar
+ *  has nothing to take from, and `hueOnboardingStep`, which nothing read. */
+export const SHELL_STATE_SCHEMA_VERSION = 13 as const;
 
 /**
  * The level of the scene the saved mode was playing at, for the next launch. An older build carries
@@ -252,6 +299,8 @@ export interface ShellState {
   lastSection: SectionId;
   /** Whether the user has already seen the "minimized to tray" one-time hint */
   trayHintShown: boolean;
+  /** The tray menu's last words. Written and read by Rust alone. Additive, no schema bump. */
+  trayMenu?: KeptTrayMenu;
   /**
    * Language code ("en", "tr"): the user's, or the one the first launch took from the system.
    * Absent where nobody chose and the system's is none of ours, and in an older install that never
@@ -271,7 +320,8 @@ export interface ShellState {
    */
   lightingMode?: SavedLightingMode;
   /**
-   * The user's scenes, in the order shown. Rust reads the ids alone, for `appRules`. Kept out
+   * The user's scenes, in the order shown. Rust reads the ids alone, for `appRules`: what the tray
+   * plays is handed to it ready (`TrayScene`). Kept out
    * of `DEFAULT_SHELL_STATE` — absent reads as the seeded list, `[]` as every scene deleted.
    * Additive, no schema bump.
    */
@@ -462,7 +512,7 @@ export interface ShellState {
   motion?: MotionPreference;
   /**
    * Settings → Appearance "Interface size", in percent. The main window and the
-   * control popup scale their webview by it and grow their frames by the same
+   * preview's bar scale their webview by it and grow their frames by the same
    * factor, so every layout still sees its design viewport. Anything but a
    * listed step reads as 100. Additive, no schema bump.
    */
@@ -515,14 +565,21 @@ export interface ShellState {
   // LED preview (OPTIONAL; absence degrades to the default below).
   // -------------------------------------------------------------------------
   /**
-   * Persisted control-popup window center (logical pixels, screen
-   * coordinates), unlike the physical `windowCenterX`/`windowCenterY`, whose
-   * rationale it shares: the popup re-opens where the user left it. `null` ⇒
-   * no persisted center (fresh launch / never moved); the shell uses a default
-   * placement near the main window. Absent ⇒ treated as `null`.
+   * Where the user left the preview's bar, by display id. Written by Rust alone, when it is dragged;
+   * a screen with none has it in the middle under the top edge.
    */
-  ledPreviewPopupCenterX?: number | null;
-  ledPreviewPopupCenterY?: number | null;
+  ledPreviewBar?: Record<DisplayId, LedPreviewBarPlace>;
+}
+
+/** A place on one screen, in logical pixels from the edges it is nearest to: the bar's open and small
+ * forms share that corner. */
+export interface LedPreviewBarPlace {
+  side: "left" | "center" | "right";
+  /** From `side`; 0 for `center`. */
+  x: number;
+  edge: "top" | "bottom";
+  /** From `edge`. */
+  y: number;
 }
 
 /** Default shell state for first launch */
@@ -561,6 +618,25 @@ export const SHELL_STATE_CHANGED_EVENT = "shell://state-changed";
  * "minimized to tray" hint.
  */
 export const SHELL_CLOSE_TO_TRAY_EVENT = "shell:close-to-tray" as const;
+
+/** Where a closed window's app is found again, by the system it runs on. */
+export const CLOSED_TO = {
+  /** Windows: the taskbar's corner. */
+  TASKBAR: "taskbar",
+  /** macOS. */
+  MENU_BAR: "menuBar",
+  /** Linux: the panel, where only the icon's menu opens the window. */
+  PANEL: "panel",
+  /** Linux with no tray to put an icon in: the window was minimised, not hidden. */
+  MINIMIZED: "minimized",
+} as const;
+
+export type ClosedTo = (typeof CLOSED_TO)[keyof typeof CLOSED_TO];
+
+/** Payload of `SHELL_EVENTS.CLOSE_TO_TRAY`. */
+export interface CloseToTray {
+  to: ClosedTo;
+}
 
 /**
  * Emitted to the main window when the native window is shown, hidden,

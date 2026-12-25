@@ -24,6 +24,8 @@ use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, WebviewWindow};
 
+use super::lamp_names::LampNames;
+use super::lights::PreviewLight;
 use super::session::{PreviewSessionState, PREVIEW_NOT_OPEN};
 use crate::commands::hue::state_store::HueRuntimeStateStore;
 use crate::commands::led_calibration::LedCalibrationConfig;
@@ -63,18 +65,35 @@ pub struct TwinLamp {
     pub id: u8,
     pub x: f32,
     pub y: f32,
+    /// Its name in the Hue app, once read; only for a user with no strip.
+    pub name: Option<String>,
 }
 
 /// The unplaced lamps' row: centred, just above the bottom LEDs.
 const LAMP_ROW_Y: f32 = 0.9;
 const LAMP_ROW_STEP: f32 = 0.035;
+/// With room for a name under each, as far as the screen has it.
+const NAMED_LAMP_ROW_STEP: f32 = 0.06;
+
+/// Who the lamps are drawn for.
+#[derive(Clone, Copy)]
+enum Lamps<'a> {
+    BesideAStrip,
+    /// They are all there is, so each says its name.
+    Alone(&'a LampNames),
+}
 
 fn twin_lamps(
     channels: &[crate::commands::hue::frame::HueAreaChannel],
     geometry: Option<&crate::models::room_map::RoomGeometry>,
+    drawn: Lamps<'_>,
 ) -> Vec<TwinLamp> {
     let placed =
         crate::commands::lighting_mode::preview::hue_lamp_screen_points(channels, geometry);
+    let step = match drawn {
+        Lamps::BesideAStrip => LAMP_ROW_STEP,
+        Lamps::Alone(_) => NAMED_LAMP_ROW_STEP.min(0.9 / channels.len().max(1) as f32),
+    };
     let middle = (channels.len().saturating_sub(1)) as f32 / 2.0;
     channels
         .iter()
@@ -83,11 +102,15 @@ fn twin_lamps(
             let (x, y) = placed
                 .as_ref()
                 .and_then(|points| points.get(i).copied())
-                .unwrap_or((0.5 + (i as f32 - middle) * LAMP_ROW_STEP, LAMP_ROW_Y));
+                .unwrap_or((0.5 + (i as f32 - middle) * step, LAMP_ROW_Y));
             TwinLamp {
                 id: channel.channel_id,
                 x,
                 y,
+                name: match drawn {
+                    Lamps::BesideAStrip => None,
+                    Lamps::Alone(names) => names.of(channel),
+                },
             }
         })
         .collect()
@@ -159,6 +182,10 @@ pub struct TwinFeed {
     /// A refresh asked for by a frame and not yet run, so a stale layout asks
     /// once rather than every frame.
     relayout_pending: AtomicBool,
+    /// The strip gets nothing, so its LEDs are drawn dark: the worker makes their colours all the
+    /// same, for a mode that lights only Hue.
+    strip_dark: AtomicBool,
+    pub(super) names: LampNames,
 }
 
 impl TwinFeed {
@@ -183,6 +210,7 @@ impl TwinFeed {
         if let Ok(mut inner) = self.inner.lock() {
             *inner = FeedInner::default();
         }
+        self.names.ask_again();
     }
 
     pub(super) fn current_layout(&self) -> Option<TwinLayout> {
@@ -192,6 +220,7 @@ impl TwinFeed {
             .and_then(|inner| inner.layout.clone())
     }
 
+    #[cfg(test)]
     pub(super) fn has_subscriber(&self) -> bool {
         self.subscriber_label().is_some()
     }
@@ -280,6 +309,13 @@ pub fn send_frame<R: Runtime>(app: &AppHandle<R>, leds: &[[u8; 3]], lamps: &[[u8
         let app = app.clone();
         tauri::async_runtime::spawn_blocking(move || refresh(&app));
     }
+    let dark;
+    let leds = if session.feed.strip_dark.load(Ordering::SeqCst) {
+        dark = vec![[0; 3]; leds.len()];
+        &dark
+    } else {
+        leds
+    };
     if !session.feed.send(leds, lamps) {
         log::info!("[preview] the twin's channel closed; its feed stops");
         session.drop_twin_subscriber();
@@ -330,9 +366,6 @@ pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
         return;
     };
     session.feed.relayout_pending.store(false, Ordering::SeqCst);
-    if !session.twin_open().is_open() {
-        return;
-    }
     let Some(display_id) = session.display_id() else {
         return;
     };
@@ -340,6 +373,14 @@ pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
         return;
     };
     let view = runtime.twin_view();
+    let lights = super::lights::refresh(app, &view);
+    session
+        .feed
+        .strip_dark
+        .store(lights.strip != PreviewLight::Lit, Ordering::SeqCst);
+    if !session.twin_open().is_open() {
+        return;
+    }
     let still = view.still.as_ref().map(static_frame);
     let leds = view
         .layout
@@ -359,7 +400,14 @@ pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
         .and_then(|store| store.output_live().current())
         .map(|context| context.channels)
         .unwrap_or_default();
-    let lamps = twin_lamps(&channels, view.room_geometry.as_ref());
+    let drawn = match leds {
+        Some(_) => Lamps::BesideAStrip,
+        None => {
+            super::lamp_names::read_missing(app, &channels);
+            Lamps::Alone(&session.feed.names)
+        }
+    };
+    let lamps = twin_lamps(&channels, view.room_geometry.as_ref(), drawn);
     let lamp_count = lamps.len();
 
     if let Some((layout, changed)) = session.feed.set_layout(display_id, leds, lamps) {
@@ -418,6 +466,8 @@ mod tests {
     fn lamp_channel(channel_id: u8, x: f32, y: f32) -> crate::commands::hue::frame::HueAreaChannel {
         crate::commands::hue::frame::HueAreaChannel {
             channel_id,
+            light_key: None,
+            bridge_position: None,
             light_ids: vec![format!("light-{channel_id}")],
             screen_region: crate::commands::hue::frame::HueScreenRegion::Center,
             position_x: x,
@@ -432,6 +482,7 @@ mod tests {
         let lamps = twin_lamps(
             &[lamp_channel(4, -0.8, 0.9), lamp_channel(1, 0.8, 0.9)],
             None,
+            Lamps::BesideAStrip,
         );
         assert_eq!(lamps.iter().map(|l| l.id).collect::<Vec<_>>(), vec![4, 1]);
         assert!(lamps.iter().all(|l| l.y == LAMP_ROW_Y));
@@ -461,6 +512,7 @@ mod tests {
         let lamps = twin_lamps(
             &[lamp_channel(0, -0.9, 0.9), lamp_channel(1, 0.9, 0.9)],
             Some(&geometry),
+            Lamps::BesideAStrip,
         );
         assert!(lamps[0].x < 0.3, "{lamps:?}");
         assert!(lamps[1].x > 0.7, "{lamps:?}");

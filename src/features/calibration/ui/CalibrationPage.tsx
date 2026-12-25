@@ -29,12 +29,10 @@ const CARD_EXIT_MS = 400;
 const QUESTION_EXIT_MS = 250;
 
 interface CalibrationPageProps {
-  /** The strip being laid out; with none, the strip a layout with no strip named applies to. */
+  /** The strip being laid out; with none, no strip is saved yet and the first layout saves one. */
   stripId?: string;
   /** Opened from a strip's page: its name, leading back to it. */
   back?: { label: string; onBack: () => void };
-  /** Test lights the strip that is driven: off for a strip laid out while another one is. */
-  testable?: boolean;
   initialConfig?: LedCalibrationConfig;
   onNavigateBack: () => void;
   onSaved: (config: LedCalibrationConfig) => void;
@@ -59,7 +57,6 @@ const VALIDATION_MESSAGE_KEYS = {
 export function CalibrationPage({
   stripId,
   back,
-  testable = true,
   initialConfig,
   onNavigateBack,
   onSaved,
@@ -213,8 +210,7 @@ export function CalibrationPage({
           testing={testPattern.isEnabled}
           testBusy={isSwitching}
           testToggling={isTogglingTestPattern}
-          testDisabled={!testable || (displayTarget.displays.length === 0 && missing === null)}
-          testHint={testable ? undefined : t("calibration:setup.testOtherStrip")}
+          testDisabled={displayTarget.displays.length === 0 && missing === null}
           testUpdating={testLayoutStale && draftTestable}
           dirty={isDirty}
           canSave={canSave}

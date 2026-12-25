@@ -38,6 +38,7 @@ vi.mock("../features/tray/trayController", () => ({
 
 vi.mock("../features/tray/trayApi", () => ({
   updateTrayLabels: () => Promise.resolve(),
+  updateTrayScenes: () => Promise.resolve(),
 }));
 
 vi.mock("../features/updater/useAutoUpdater", () => ({

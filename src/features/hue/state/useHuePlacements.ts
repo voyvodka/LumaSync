@@ -17,21 +17,35 @@ export function useHuePlacements(selectedAreaId: string | null) {
   // Load placements from shellStore on mount and when selectedAreaId changes
   useEffect(() => {
     let cancelled = false;
+    const show = (roomMap: RoomMapConfig | undefined) => {
+      const stored = roomMap?.hueChannels ?? [];
+      setChannelPlacements(selectedAreaId ? hueChannelsForArea(stored, selectedAreaId) : stored);
+      setHueZones(roomMap?.zones ?? []);
+    };
+    // A read of the area numbers the lights in the file before the page is handed the new list.
+    let shown = false;
+    const stop = shellStore.onSaved((saved) => {
+      if (!("roomMap" in saved)) return;
+      shown = true;
+      show(saved.roomMap);
+      if (selectedAreaId && saved.hueBridgeSyncedPositions) setSyncedPositions(saved.hueBridgeSyncedPositions[selectedAreaId]);
+    });
     shellStore
       .load()
       .then((state) => {
         if (cancelled) return;
-        const stored = state.roomMap?.hueChannels ?? [];
-        setChannelPlacements(selectedAreaId ? hueChannelsForArea(stored, selectedAreaId) : stored);
+        if (!shown) show(state.roomMap);
         setSyncedPositions(
           selectedAreaId ? state.hueBridgeSyncedPositions?.[selectedAreaId] : undefined,
         );
-        setHueZones(state.roomMap?.zones ?? []);
       })
       .catch((error: unknown) => {
         console.error("[LumaSync] Devices: loading room-map placements failed:", error);
       });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      stop();
+    };
   }, [selectedAreaId]);
 
   const handlePositionChange = useCallback(async (updated: HueChannelPlacement[]) => {

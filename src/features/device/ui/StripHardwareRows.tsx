@@ -12,16 +12,17 @@ import {
   type LedChipType,
   type LedColorOrder,
 } from "@/shared/contracts/device";
+import { UPDATE_LIGHT_STATUS } from "@/shared/contracts/lights";
 import type { StripHardware } from "@/shared/contracts/strips";
 import { useEndedTestRun } from "@/features/mode/state/lightingControl";
-import { shellStore } from "@/features/persistence/shellStore";
+import { changeLight } from "@/features/lights/state/lightCommands";
+import { hardwareChange } from "../model/lightHardware";
 import {
   useColorOrderIdentify,
   type ColorOrderIdentifyDeps,
   type IdentifyFailure,
   type ProbeAnswer,
 } from "../state/useColorOrderIdentify";
-import { withHardwareOf } from "@/features/strips/model/stripWrites";
 import { ChoiceStrip } from "@/shared/ui/ChoiceStrip/ChoiceStrip";
 import { ConfirmPopover } from "@/shared/ui/ConfirmPopover/ConfirmPopover";
 import { Popover } from "@/shared/ui/Popover/Popover";
@@ -52,7 +53,6 @@ const FAILURE_KEYS = {
   other: "lights:led.colorOrder.identify.otherHint",
   notSending: "lights:led.colorOrder.identify.errors.notSending",
   noCalibration: "lights:led.colorOrder.identify.errors.noCalibration",
-  sceneActive: "lights:led.colorOrder.identify.errors.sceneActive",
   ended: "lights:led.colorOrder.identify.errors.ended",
   startFailed: "lights:led.colorOrder.identify.errors.startFailed",
   saveFailed: "lights:led.colorOrder.identify.errors.saveFailed",
@@ -72,10 +72,11 @@ const COLOR_KEYS = {
   b: "lights:led.colorOrder.identify.answer.blue",
 } as const;
 
-/** Saves hardware on strip `stripId`. */
+/** Saves hardware on strip `stripId`; rejects when it was not saved. */
 export async function saveHardware(stripId: string, patch: Partial<StripHardware>): Promise<void> {
   try {
-    await shellStore.update((state) => withHardwareOf(state, stripId, patch));
+    const code = await changeLight(stripId, hardwareChange(patch));
+    if (code !== UPDATE_LIGHT_STATUS.UPDATED) throw new Error(code);
   } catch (error) {
     console.error("[LumaSync] saving the strip's hardware failed:", error);
     throw error;
@@ -218,7 +219,7 @@ interface ColorOrderRowProps {
   order: LedColorOrder;
   /** Identify lights the strip, so it needs one connected. */
   canIdentify: boolean;
-  /** The order was saved; the strips re-read on save, so a page need not pass it. */
+  /** The order was saved; the row says it too, so a page need not pass it. */
   onChange?: (next: LedColorOrder) => void;
   identifyDeps?: Pick<ColorOrderIdentifyDeps, "start" | "stop">;
 }
@@ -236,6 +237,7 @@ export function ColorOrderRow({ stripId, order, canIdentify, onChange, identifyD
   const save = (next: LedColorOrder) => saveHardware(stripId, { colorOrder: next });
   const identify = useColorOrderIdentify({
     ...identifyDeps,
+    stripId,
     save,
     onApplied: onChange ?? ignore,
     current: order,

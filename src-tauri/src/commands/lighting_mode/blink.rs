@@ -15,6 +15,7 @@ use super::transition::run_mode_transition;
 use super::usb_output::UsbOutputPlan;
 use crate::commands::led_calibration::{LedCalibrationConfig, LedSegmentCounts, MAX_TOTAL_LEDS};
 use crate::commands::local_outputs::LocalOutputRegistry;
+use crate::commands::preview::PreviewSessionState;
 use crate::commands::shell_state;
 use crate::commands::test_pattern::TestPatternKind;
 
@@ -47,6 +48,10 @@ pub(crate) async fn blink_strip<R: Runtime>(
     app: &AppHandle<R>,
     id: &str,
 ) -> Result<(), BlinkRefusal> {
+    // Not in the turn alone: that can come after a wait for the bridge, for the picture itself.
+    if has_a_picture(app) {
+        return Err(BlinkRefusal::Busy);
+    }
     let strip = id.to_string();
     let run = run_mode_transition(app.clone(), move |app| Ok(start(app, &strip)))
         .await
@@ -70,16 +75,27 @@ pub(crate) async fn blink_strip<R: Runtime>(
         if is_ours(&state.lock_owner_recovered(), run, &shown) {
             stop_led_test_pattern_blocking(app)?;
         }
-        Ok(())
+        let taken_over = state.lock_owner_recovered().preview.has_the_lights();
+        Ok(taken_over)
     });
-    if let Err(error) = ended.await {
+    let taken_over = ended.await.unwrap_or_else(|error| {
         log::warn!("[blink] the lights were not given back: {error}");
-    }
+        false
+    });
     if driven(app, id).is_none() {
         return Err(BlinkRefusal::NotReached(None));
     }
+    if taken_over || has_a_picture(app) {
+        return Err(BlinkRefusal::Busy);
+    }
     info!("[blink] {id} blinked");
     Ok(())
+}
+
+/// A picture of the preview plays or is on its way.
+fn has_a_picture<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<PreviewSessionState>()
+        .is_some_and(|preview| preview.has_scene())
 }
 
 /// The connected output the strip is on.
@@ -94,7 +110,7 @@ fn driven<R: Runtime>(app: &AppHandle<R>, id: &str) -> Option<DrivenStrip> {
 /// Runs in the turn at the lights. The number of the test it started.
 fn start<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<u64, BlinkRefusal> {
     let state = app.state::<LightingRuntimeState>();
-    if state.scene_active() || state.test_pattern_active() {
+    if state.lock_owner_recovered().preview.has_the_lights() || has_a_picture(app) {
         return Err(BlinkRefusal::Busy);
     }
     let strip = driven(app, id).ok_or(BlinkRefusal::NotReached(None))?;

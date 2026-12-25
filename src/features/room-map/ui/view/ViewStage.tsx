@@ -7,6 +7,7 @@ import { hexCss } from "@/features/room-view/model/roomMood";
 
 import { backlightOf } from "../../model/backlight";
 import { deriveHueAreaState } from "../../model/hueAreaState";
+import { zonesOnShow } from "../../model/hueChannelScope";
 import { driveDecorWithHue } from "../../model/decorLight";
 import { hueChannelObjectId, parseObjectId } from "../../model/objectId";
 import type { RoomAwareStatus } from "../../model/roomAware";
@@ -50,7 +51,7 @@ export function ViewStage({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [cameraCommand, sendCamera] = useCameraCommand();
   const { scopedConfig, selectedId, select, selectHueZone, hue, hueAreaId, hueBridgeConfigured, hueBridgeIp } = doc;
-  const { stripStatus, hueBridgeStatus } = useUsbStripStatus(hueReachable);
+  const { stripStatus, hueNow } = useUsbStripStatus(hueReachable);
   const identify = useHueIdentify(hueBridgeIp);
   const blink = useStripBlink();
   const mood = useRoomMood();
@@ -63,8 +64,8 @@ export function ViewStage({
   }, [mood]);
 
   const zones = useMemo(
-    () => (hueAreaId ? scopedConfig.zones.filter((zone) => zone.entertainmentAreaId === hueAreaId) : scopedConfig.zones),
-    [scopedConfig.zones, hueAreaId],
+    () => zonesOnShow(scopedConfig.zones, hueAreaId, hueBridgeConfigured),
+    [scopedConfig.zones, hueAreaId, hueBridgeConfigured],
   );
   const lights = useMemo(
     () =>
@@ -82,6 +83,9 @@ export function ViewStage({
 
   const { hoveredId, onHover: handleHover, chipRef } = useHoverChip(rootRef);
   const hovered = hoveredId ? lights.find((light) => light.id === hoveredId) ?? null : null;
+  const backlight = backlightOf(scopedConfig)?.strip ?? null;
+  const hoveredStrip = hovered?.kind === "tv" ? backlight : hovered?.kind === "usb" ? scopedConfig.usbStrips.find((s) => s.stripId === hovered.stripId) : null;
+  const hoveredNow = hovered?.kind === "hue" ? hueNow : hoveredStrip ? stripStatus(hoveredStrip) : null;
   // A light is picked over no zone: one left active from Edit would dim every light outside it there.
   const selectLight = useCallback(
     (id: string) => {
@@ -133,7 +137,8 @@ export function ViewStage({
         <HoverChip
           chipRef={chipRef}
           name={hovered.name}
-          lit={mood.level > 0}
+          lit={mood.level > 0 && (hoveredNow === null || hoveredNow.lit)}
+          word={mood.level > 0 && hoveredNow?.word ? t(hoveredNow.word) : null}
           level={hovered.kind === "decor" ? undefined : mood.brightness}
         />
       )}
@@ -155,9 +160,9 @@ export function ViewStage({
         }
         selected={selected}
         strips={scopedConfig.usbStrips}
-        backlight={backlightOf(scopedConfig)?.strip ?? null}
+        backlight={backlight}
         stripStatus={stripStatus}
-        hueBridgeStatus={hueBridgeStatus}
+        hueNow={hueNow}
         identify={identify}
         blink={blink}
         level={mood.level > 0 ? mood.brightness : null}
