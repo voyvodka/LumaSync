@@ -18,7 +18,7 @@ use crate::commands::lighting_mode::hue_driver::hue_output_for;
 use crate::commands::lighting_mode::snapshot::{
     BootHueRetryState, HueLeftOutReason, LightingPhase, LightingRuntimeSnapshot,
 };
-use crate::commands::lighting_mode::LightingRuntimeState;
+use crate::commands::lighting_mode::{later, LightingRuntimeState};
 use crate::commands::local_outputs::{LocalFacts, LocalOutputRegistry};
 use crate::commands::runtime_telemetry::{send_trouble, RuntimeTelemetryState, SendTrouble};
 use crate::commands::shell_state::ShellStateStore;
@@ -145,10 +145,10 @@ pub fn note_changed<R: Runtime>(app: &AppHandle<R>) {
             .map(|last| ANNOUNCE_EVERY.saturating_sub(last.elapsed()))
             .unwrap_or_default()
     };
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
+    let of = app.clone();
+    later(app, async move {
         tokio::time::sleep(wait).await;
-        let announced = tauri::async_runtime::spawn_blocking(move || announce(&app)).await;
+        let announced = tauri::async_runtime::spawn_blocking(move || announce(&of)).await;
         if let Err(error) = announced {
             warn!("[lights] the list was not looked at: {error}");
         }

@@ -15,7 +15,7 @@ use tauri::test::MockRuntime;
 
 use super::*;
 use crate::commands::device_connection::{
-    connect_serial_port, run_serial_health_check, serial_watch_tick, SerialPortAccess,
+    connect_serial_port, run_serial_health_check, serial_watch_tick, Listening, SerialPortAccess,
     SerialPortIo, SerialWatch, SettledPort,
 };
 use crate::commands::device_handshake::SerialRoundTrip;
@@ -33,6 +33,7 @@ use crate::commands::lighting_mode::{
 };
 use crate::commands::local_outputs::disconnect_serial_with;
 use crate::commands::wled_discovery::disconnect_wled_with;
+use crate::test_wait::{wait_until, FAR_OFF};
 
 const FIRST: &str = "COM3";
 const SECOND: &str = "COM4";
@@ -127,6 +128,10 @@ impl SerialPortIo for Ports {
             None => Ok(Box::new(Silent)),
         }
     }
+
+    fn listening(&self) -> Listening {
+        Listening::TO_NOBODY
+    }
 }
 
 fn strip(id: &str, port: &str) -> Value {
@@ -142,8 +147,20 @@ fn off(mut strip: Value) -> Value {
     strip
 }
 
-/// The app as setup leaves it, on `ports`, before the window asks for the launch restore.
+/// The app as setup leaves it, on `ports`, before the window asks for the launch restore. A port that
+/// is back is given a moment and not its driver's half second.
 fn launching(ports: &Arc<Ports>, state: Value) -> Rig {
+    let rig = launching_at_pace(ports, state);
+    wait_before_each_try(&rig, [Duration::from_millis(20), Duration::from_millis(40)]);
+    rig
+}
+
+fn wait_before_each_try(rig: &Rig, waits: [Duration; 2]) {
+    *locked(&rig.app.state::<LocalReconnect>().waits) = Some(waits);
+}
+
+/// `launching` with the waits of the app, for a paused clock.
+fn launching_at_pace(ports: &Arc<Ports>, state: Value) -> Rig {
     let hue_paired = state
         .get("lastHueBridge")
         .is_none_or(|bridge| !bridge.is_null());
@@ -210,19 +227,6 @@ fn connected(rig: &Rig) -> Vec<String> {
         .connected_serial_ports()
 }
 
-fn wait_until(what: &str, done: impl Fn() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(6);
-    while !done() {
-        assert!(Instant::now() < deadline, "timed out: {what}");
-        std::thread::sleep(Duration::from_millis(3));
-    }
-}
-
-/// Long enough for anything that was wrongly started to have reached the port.
-fn settle() {
-    std::thread::sleep(Duration::from_millis(150));
-}
-
 fn paused<F: Future>(work: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread()
         .enable_time()
@@ -250,7 +254,7 @@ fn launch_brings_back_every_saved_strip_once() {
     tick(&rig, &mut watch);
 
     wait_until("both strips are back", || connected(&rig).len() == 2);
-    settle();
+    rig.wait_for_rest();
     let mut opened = ports.opened();
     opened.sort();
     assert_eq!(
@@ -274,7 +278,7 @@ fn launch_leaves_a_strip_that_is_off_alone() {
     );
     tick(&rig, &mut SerialWatch::default());
     wait_until("the strip is back", || connected(&rig) == [FIRST]);
-    settle();
+    rig.wait_for_rest();
     assert_eq!(ports.opened(), [FIRST]);
 }
 
@@ -288,7 +292,7 @@ fn the_lights_wait_for_the_only_strip_that_is_on() {
     let mut watch = SerialWatch::default();
     boot(&rig);
     tick(&rig, &mut watch);
-    settle();
+    rig.wait_for_rest();
     assert!(ports.opened().is_empty(), "a strip that is off was opened");
     assert_eq!(shown(&rig).selected_targets, vec![Usb]);
 
@@ -336,14 +340,14 @@ fn a_listing_that_failed_first_only_puts_the_launch_off() {
     let mut watch = SerialWatch::default();
     boot(&rig);
     tick(&rig, &mut watch);
-    settle();
+    rig.wait_for_rest();
     assert!(ports.opened().is_empty());
 
     ports.listing_fails.store(false, Ordering::SeqCst);
-    let listed = Instant::now();
+    // Taken for a replug it would wait first, and for longer than the test does.
+    wait_before_each_try(&rig, [FAR_OFF; 2]);
     tick(&rig, &mut watch);
     wait_until("the launch opened the port", || !ports.opened().is_empty());
-    assert!(listed.elapsed() < REPLUG_DELAY, "taken for a replug");
     wait_until("the mode never came back on the strip", || {
         shown(&rig).active_targets == vec![Usb]
     });
@@ -386,7 +390,7 @@ fn a_saved_port_that_is_not_listed_is_not_tried_and_keeps_its_place() {
     boot(&rig);
 
     tick(&rig, &mut watch);
-    settle();
+    rig.wait_for_rest();
     assert!(ports.opened().is_empty());
     assert_eq!(shown(&rig).selected_targets, vec![Usb]);
     assert_eq!(shown(&rig).usb_held_out_reason, None);
@@ -414,7 +418,7 @@ fn a_refused_saved_port_leaves_the_session_on_hue_and_saves_nothing() {
             wait_until("the refusal was decided", || {
                 locked(&rig.app.state::<LocalReconnect>().launch).decided
             });
-            settle();
+            rig.wait_for_rest();
             boot(&rig);
         }
 
@@ -493,7 +497,7 @@ fn a_refused_strip_whose_cable_is_pulled_reads_unplugged() {
     tick(&rig, &mut watch);
 
     assert_eq!(code(), json!("PORT_NOT_FOUND"));
-    settle();
+    rig.wait_for_rest();
     assert_eq!(
         shown(&rig).usb_held_out_reason,
         Some(UsbHeldOutReason::PortRefused)
@@ -513,7 +517,7 @@ fn a_refused_port_says_nothing_when_usb_is_off() {
     boot(&rig);
 
     tick(&rig, &mut SerialWatch::default());
-    settle();
+    rig.wait_for_rest();
 
     assert_eq!(shown(&rig).selected_targets, vec![Hue]);
     assert_eq!(shown(&rig).usb_held_out_reason, None);
@@ -532,8 +536,12 @@ fn a_refused_port_waits_for_the_other_strips_answer() {
     boot(&rig);
     tick(&rig, &mut SerialWatch::default());
     wait_until("the second strip is opening", || ports.opened() == [SECOND]);
-    settle();
-    assert_eq!(shown(&rig).selected_targets, vec![Usb], "decided too soon");
+    let reconnect = rig.app.state::<LocalReconnect>();
+    wait_until("the first one was refused", || {
+        locked(&reconnect.launch).refused
+    });
+    assert!(!locked(&reconnect.launch).decided, "decided too soon");
+    assert_eq!(shown(&rig).selected_targets, vec![Usb]);
 
     ports.hold.store(false, Ordering::SeqCst);
 
@@ -560,7 +568,7 @@ fn a_transient_failure_at_launch_is_not_retried_and_drops_nothing() {
         locked(&rig.app.state::<LocalReconnect>().launch).decided
     });
     tick(&rig, &mut watch);
-    settle();
+    rig.wait_for_rest();
 
     assert_eq!(ports.opened().len(), 1);
     assert_eq!(shown(&rig).selected_targets, vec![Usb]);
@@ -576,7 +584,7 @@ fn a_launch_with_usb_off_connects_the_strip_and_leaves_it_dark() {
 
     tick(&rig, &mut SerialWatch::default());
     wait_until("the strip is back", || connected(&rig) == [FIRST]);
-    settle();
+    rig.wait_for_rest();
 
     assert_eq!(shown(&rig).active_targets, vec![Hue]);
     assert_eq!(shown(&rig).selected_targets, vec![Hue]);
@@ -594,7 +602,7 @@ fn a_strip_that_came_first_is_told_of_by_the_launch_restore() {
     let rig = launching(&ports, json!({ "lastOutputTargets": ["hue"] }));
     tick(&rig, &mut SerialWatch::default());
     wait_until("the strip is back", || connected(&rig) == [FIRST]);
-    settle();
+    rig.wait_for_rest();
     assert_eq!(
         shown(&rig).usb_held_out_reason,
         None,
@@ -670,7 +678,7 @@ fn a_strip_the_user_connected_or_let_go_of_is_not_told_of() {
 #[test]
 fn a_port_that_appears_later_is_a_replug() {
     let ports = Ports::with(&[FIRST]);
-    let rig = launching(&ports, json!({}));
+    let rig = launching_at_pace(&ports, json!({}));
     let mut watch = SerialWatch::default();
     boot(&rig);
     tick(&rig, &mut watch);
@@ -692,7 +700,7 @@ fn a_port_that_appears_later_is_a_replug() {
     wait_until("the strip is back", || connected(&rig) == [FIRST]);
     assert!(back.elapsed() >= REPLUG_DELAY, "opened before the settle");
     assert_eq!(ports.opened().len(), 2);
-    settle();
+    rig.wait_for_rest();
     assert_eq!(shown(&rig).mode.kind, LightingModeKind::Off);
 }
 
@@ -717,7 +725,7 @@ fn a_strip_that_is_off_is_not_opened_when_it_is_plugged_in() {
     assert_eq!(code(), json!("PORT_NOT_FOUND"));
     ports.plug(SECOND);
     tick(&rig, &mut watch);
-    std::thread::sleep(REPLUG_DELAY + Duration::from_millis(150));
+    rig.wait_for_rest();
 
     assert_eq!(connected(&rig), [FIRST]);
     assert_eq!(ports.opened().len(), 2, "opened again");
@@ -737,7 +745,7 @@ fn switch_first_off(rig: &Rig) {
 #[test]
 fn a_strip_switched_off_before_its_port_is_opened_stays_closed() {
     let ports = Ports::with(&[FIRST]);
-    let rig = launching(&ports, json!({}));
+    let rig = launching_at_pace(&ports, json!({}));
     let handle = rig.handle();
     paused(async {
         let switched = async {
@@ -763,7 +771,7 @@ fn a_strip_switched_off_while_its_port_opens_stays_out() {
     wait_until("the attempt answered", || {
         locked(&rig.app.state::<LocalReconnect>().launch).decided
     });
-    settle();
+    rig.wait_for_rest();
     assert!(connected(&rig).is_empty());
 }
 
@@ -775,7 +783,7 @@ fn a_port_no_strip_names_is_left_alone() {
     tick(&rig, &mut watch);
     ports.plug("COM9");
     tick(&rig, &mut watch);
-    std::thread::sleep(REPLUG_DELAY + Duration::from_millis(150));
+    rig.wait_for_rest();
     assert!(ports.opened().is_empty());
 
     // A strip that moved to WLED during the wait names the port no more.
@@ -796,7 +804,7 @@ fn a_replug_retries_once() {
         for _ in 0..failures {
             ports.refuse(serialport::ErrorKind::Io(std::io::ErrorKind::Other), "io");
         }
-        let rig = launching(&ports, json!({}));
+        let rig = launching_at_pace(&ports, json!({}));
         let handle = rig.handle();
 
         let waited = paused(async {
@@ -820,7 +828,7 @@ fn a_replug_retries_once() {
 fn a_wedged_driver_is_never_retried() {
     let ports = Ports::with(&[FIRST]);
     ports.refuse(serialport::ErrorKind::Unknown, "Invalid argument");
-    let rig = launching(&ports, json!({}));
+    let rig = launching_at_pace(&ports, json!({}));
     let handle = rig.handle();
 
     paused(bring_back(&handle, FIRST));
@@ -837,7 +845,7 @@ fn a_wedged_driver_is_never_retried() {
 #[test]
 fn a_port_the_user_connected_meanwhile_is_not_opened_again() {
     let ports = Ports::with(&[FIRST]);
-    let rig = launching(&ports, json!({}));
+    let rig = launching_at_pace(&ports, json!({}));
     let handle = rig.handle();
 
     paused(async {
@@ -858,7 +866,7 @@ fn a_second_return_takes_over_from_the_first() {
     let ports = Ports::with(&[FIRST]);
     ports.refuse(serialport::ErrorKind::Io(std::io::ErrorKind::Other), "io");
     ports.refuse(serialport::ErrorKind::Io(std::io::ErrorKind::Other), "io");
-    let rig = launching(&ports, json!({}));
+    let rig = launching_at_pace(&ports, json!({}));
     let handle = rig.handle();
 
     paused(async {
@@ -875,7 +883,7 @@ fn a_second_return_takes_over_from_the_first() {
 #[test]
 fn a_quit_drops_a_pending_reconnect() {
     let ports = Ports::with(&[FIRST]);
-    let rig = launching(&ports, json!({}));
+    let rig = launching_at_pace(&ports, json!({}));
     let handle = rig.handle();
 
     paused(async {
@@ -938,7 +946,7 @@ fn a_strip_that_goes_while_its_port_opens_is_not_connected() {
         wait_until("the attempt answered", || {
             locked(&rig.app.state::<LocalReconnect>().launch).decided
         });
-        settle();
+        rig.wait_for_rest();
 
         assert_eq!(registry(&rig)["outputs"], json!([]), "refused={refused}");
         assert_eq!(shown(&rig).active_targets, vec![]);
@@ -1026,7 +1034,7 @@ fn a_strip_back_after_one_missed_poll_gets_its_solid_colour_again() {
     // And once more, for a port that refused the first. A port that stays is then left alone.
     wait_until("the second try", || sent() == before + 2);
     tick(&rig, &mut watch);
-    std::thread::sleep(REPLUG_DELAY + Duration::from_millis(150));
+    rig.wait_for_rest();
     assert_eq!(sent(), before + 2);
 }
 
@@ -1062,7 +1070,7 @@ fn a_strip_that_bounces_and_then_goes_is_told_of_as_unplugged() {
     wait_until("the colour was refused", || {
         rig.log.seq_of("usb:write-failed").is_some()
     });
-    settle();
+    rig.wait_for_rest();
     ports.unplug(FIRST);
     tick(&rig, &mut watch);
     tick(&rig, &mut watch);
@@ -1200,7 +1208,7 @@ fn a_health_check_changes_nothing_for_a_strip_the_mode_was_not_asked_to_light() 
             FIRST.to_string(),
             None,
         ));
-        settle();
+        rig.wait_for_rest();
         assert_eq!(shown(&rig).revision, before);
     };
 
@@ -1275,7 +1283,7 @@ fn both_strips_unplugged_at_once_end_the_mode_and_both_come_back() {
     ports.plug(SECOND);
     tick(&rig, &mut watch);
     wait_until("both are connected again", || connected(&rig).len() == 2);
-    settle();
+    rig.wait_for_rest();
     assert_eq!(shown(&rig).mode.kind, LightingModeKind::Off);
     ask(
         &rig,
@@ -1640,7 +1648,7 @@ fn a_refused_port_waits_for_the_wled_devices_first_answer() {
         handle.state::<LocalReconnect>().started();
         boot(&rig);
         tick(&rig, &mut SerialWatch::default());
-        settle();
+        rig.wait_for_rest();
         assert_eq!(shown(&rig).selected_targets, vec![Usb], "decided too soon");
 
         let device = Device::answering_at(answers_at);

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 use serialport::{SerialPortInfo, SerialPortType, UsbPortInfo};
@@ -14,11 +14,11 @@ use super::commands::{
     blink_light, forget_light, forget_with, retry_light, retry_with, update_light,
 };
 use super::list::{note_hue_health, snapshot, LightsState};
-use super::run_tests::{choose, rig_with, says, strip, two_strips, wait_until, SECOND};
+use super::run_tests::{choose, rig_with, says, strip, two_strips, SECOND};
 use super::tests::{answer, listed, wled_at};
 use super::wire::LightCommandResult;
 use crate::commands::device_connection::{
-    connect_serial_port, SerialPortAccess, SerialPortIo, SettledPort,
+    connect_serial_port, Listening, SerialPortAccess, SerialPortIo, SettledPort,
 };
 use crate::commands::device_handshake::SerialRoundTrip;
 use crate::commands::displays::{DisplayInfoPayload, TestDisplays};
@@ -45,6 +45,7 @@ use crate::commands::preview::{PreviewSessionState, SceneKind};
 use crate::commands::shell_state::{patch_shell_state, ShellStateStore};
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_discovery::WledDeviceInfo;
+use crate::test_wait::{wait_until, FAR_OFF};
 
 /// `code details` of an answer.
 fn said(result: &LightCommandResult) -> String {
@@ -560,6 +561,10 @@ impl SerialPortIo for Machine {
             None => Ok(Box::new(Silent)),
         }
     }
+
+    fn listening(&self) -> Listening {
+        Listening::TO_NOBODY
+    }
 }
 
 fn on_a_machine(rig: &Rig) -> Arc<Machine> {
@@ -640,7 +645,7 @@ fn there_is_nothing_to_try_on_a_light_that_is_off_or_has_no_device() {
     }
     let stranger = block_on(retry_light(rig.handle(), "attic".to_string()));
     assert_eq!(said(&stranger), "LIGHT_NOT_FOUND");
-    std::thread::sleep(Duration::from_millis(150));
+    rig.wait_for_rest();
     assert!(machine.opened.lock().unwrap().is_empty());
 }
 
@@ -737,7 +742,7 @@ fn hue_left_out_of_the_mode_is_started_again() {
     choose(&rig, LightingModeKind::Off);
     let started = rig.hue.starts_entered();
     assert_eq!(retry(&rig, "hue"), "LIGHT_RETRYING");
-    std::thread::sleep(Duration::from_millis(100));
+    rig.wait_for_rest();
     assert_eq!(rig.hue.starts_entered(), started, "no mode asked for it");
 }
 
@@ -953,7 +958,7 @@ fn a_press_during_a_start_of_hue_does_not_start_it_over() {
         snapshot.publish(&rig.handle(), |snapshot| snapshot.phase = phase);
     };
     let starts = || {
-        std::thread::sleep(Duration::from_millis(200));
+        rig.wait_for_rest();
         rig.hue.starts_entered()
     };
     let before = starts();
@@ -1025,7 +1030,7 @@ fn a_strip_forgotten_while_it_is_being_opened_does_not_come_back() {
         assert_eq!(forget(&rig, "shelf"), "LIGHT_FORGOTTEN");
         drop(settling);
         wait_until("the open ended", || registry.facts().connecting.is_empty());
-        std::thread::sleep(Duration::from_millis(200));
+        rig.wait_for_rest();
 
         assert_eq!(registry.connected_serial_ports(), [TEST_PORT]);
         assert!(ports.taken(SECOND).is_empty(), "a forgotten strip was lit");
@@ -1055,7 +1060,7 @@ fn a_strip_forgotten_as_its_port_is_recorded_does_not_come_back() {
     wait_until("it was not let go of", || {
         registry.connected_serial_ports() == [TEST_PORT]
     });
-    std::thread::sleep(Duration::from_millis(200));
+    rig.wait_for_rest();
     assert!(ports.taken(SECOND).is_empty(), "a forgotten strip was lit");
 }
 
@@ -1105,7 +1110,7 @@ fn a_strip_a_forget_switches_on_after_the_user_let_go_of_it_waits_for_a_press() 
     let registry = rig.app.state::<LocalOutputRegistry>();
     registry.serial_disconnected(SECOND);
     assert_eq!(forget(&rig, "desk"), "LIGHT_FORGOTTEN");
-    std::thread::sleep(Duration::from_millis(150));
+    rig.wait_for_rest();
     assert_eq!(says(&rig), ["shelf: off DISCONNECTED"]);
     assert!(machine.opened.lock().unwrap().is_empty());
 }
@@ -1182,12 +1187,15 @@ fn a_change_does_not_wait_for_the_lights() {
     let state = rig.state();
     let _turn = state.hold_transition_for_tests();
     let _runtime = state.hold_runtime_for_tests();
-    let started = Instant::now();
-    assert_eq!(
-        update(&rig, "desk", json!({ "name": "Desk" })),
-        "LIGHT_UPDATED"
-    );
-    assert!(started.elapsed() < Duration::from_secs(2));
+    // On a thread of its own: one that waited for the lights would hold this one for good.
+    let (send, answered) = std::sync::mpsc::channel();
+    let handle = rig.handle();
+    std::thread::spawn(move || {
+        let change = json!({ "name": "Desk" });
+        send.send(said(&block_on(update_light(handle, "desk".into(), change))))
+    });
+    let answer = answered.recv_timeout(FAR_OFF / 2);
+    assert_eq!(answer.as_deref(), Ok("LIGHT_UPDATED"));
 }
 
 /// What a strip says when its port went under a press.
