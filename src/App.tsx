@@ -154,11 +154,12 @@ function Shell() {
   const { checkForUpdates, checkForUpdatesInBackground } = useUpdaterActions();
   const {
     currentMode,
+    onErrand,
     isContentVisible,
     contentRef,
     switchUIMode,
     applyUiZoom,
-    setCurrentMode,
+    openIn,
   } = useUIMode();
   const [navigation] = useState(createNavigationStore);
   const activeSection = useStoreSelector(navigation, selectActiveSection);
@@ -255,7 +256,7 @@ function Shell() {
 
   const { bootstrapDone, lightingRestored } = useShellBootstrap({
     t,
-    setUIMode: setCurrentMode,
+    setUIMode: openIn,
     setActiveSection,
     setSavedCalibration,
     setHasCompletedOnboarding,
@@ -294,9 +295,10 @@ function Shell() {
     navigation.openSection(sectionId, deviceCategory);
     // CompactLayout ignores `activeSection`, so a deep-link from the banner, a
     // CTA or the tray would set it silently and leave the user staring at the
-    // LIGHTS panel. Switch to full first, or the click appears to do nothing.
+    // LIGHTS panel. Switch to full first, or the click appears to do nothing: an errand, since
+    // only the window button chooses the full window for good.
     if (sectionId !== SECTION_IDS.LIGHTS) {
-      await switchUIMode("full");
+      await switchUIMode("full", { errand: true });
     }
     try {
       await saveShellState({ lastSection: sectionId });
@@ -321,7 +323,7 @@ function Shell() {
     if (isModalOpen()) return Promise.resolve();
     return leaveThen(navigation, async () => {
       navigation.openLedSetup(stripId);
-      await switchUIMode("full");
+      await switchUIMode("full", { errand: true });
       try {
         await saveShellState({ lastSection: SECTION_IDS.DEVICES });
       } catch (err) {
@@ -335,15 +337,21 @@ function Shell() {
   }, [navigation]);
 
   // Compact never shows the full-only screens, so going there is a leave too.
-  const guardedSwitchUIMode = useCallback((nextMode: UIMode): Promise<void> => {
+  const guardedSwitchUIMode = useCallback((nextMode: UIMode, opts?: { errand?: boolean }): Promise<void> => {
     if (isModalOpen()) return Promise.resolve();
-    if (nextMode !== "compact") return switchUIMode(nextMode);
-    return leaveThen(navigation, () => {
+    if (nextMode !== "compact") return switchUIMode(nextMode, opts);
+    return leaveThen(navigation, async () => {
       // Compact has no LED Setup: leaving for it closes it, so full mode does not reopen it later.
       navigation.closeLedSetup();
-      return switchUIMode(nextMode);
+      await switchUIMode(nextMode);
+      if (!onErrand || navigation.get().uiMode !== "compact") return;
+      // The errand is over: the full window opens on Lights next time, not where it led.
+      navigation.setActiveSection(SECTION_IDS.LIGHTS);
+      await saveShellState({ lastSection: SECTION_IDS.LIGHTS }).catch((err: unknown) => {
+        console.error("[LumaSync] saveShellState(lastSection) failed:", err);
+      });
     });
-  }, [navigation, switchUIMode]);
+  }, [navigation, onErrand, switchUIMode]);
 
   // A connect the user made with no saved layout points at LED Setup; the user stays put.
   const ledSetupNextPort = useLedSetupPrompt({
@@ -649,6 +657,7 @@ function Shell() {
             decorations are disabled there. See TitleBar.tsx for details. */}
         <TitleBar
           uiMode={currentMode}
+          onErrand={onErrand}
           onSwitchUIMode={guardedSwitchUIMode}
           activeSection={activeSection}
           onSectionChange={(id) => void handleSectionChange(id)}

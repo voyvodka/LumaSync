@@ -106,7 +106,8 @@ export interface NavigationActions {
   openLedSetup: (stripId: string | null) => Promise<void>;
   /** Back from LED Setup to the strip's page, through its leave guard. */
   closeLedSetup: () => void;
-  switchUIMode: (uiMode: UIMode) => Promise<void>;
+  /** `errand`: a link that needs the full window for one thing; the title bar then leads back. */
+  switchUIMode: (uiMode: UIMode, opts?: { errand?: boolean }) => Promise<void>;
 }
 
 interface Navigation {

@@ -141,6 +141,79 @@ describe("App navigation", () => {
     await waitFor(() => expect(saveShellStateMock).toHaveBeenCalledWith({ lastSection: "devices" }));
   });
 
+  describe("an errand from compact", () => {
+    const COMPACT = { lastSection: "lights", uiMode: "compact", hasCompletedOnboarding: true, ledCalibration: CALIBRATION };
+    const mode = () => screen.getByTestId("ui-mode").textContent;
+    /** Pressed until it takes: a press while the last switch still fades in joins that one. */
+    const pressToggleTo = (target: "compact" | "full") =>
+      waitFor(() => {
+        if (mode() !== target) act(() => screen.getByTestId("ui-mode-toggle").click());
+        expect(mode()).toBe(target);
+      });
+
+    it("leads back by name, and the full window opens on Lights next time", async () => {
+      const user = userEvent.setup();
+      loadShellStateMock.mockResolvedValue(COMPACT);
+      render(<App />);
+      await bootDone();
+      expect(screen.getByTestId("ui-mode-toggle")).toHaveAccessibleName("settings:nav.switchToFull");
+
+      await user.click(screen.getByText("open-led-setup"));
+      await waitFor(() => expect(mode()).toBe("full"));
+      const back = screen.getByTestId("ui-mode-toggle");
+      expect(back).toHaveAccessibleName("settings:nav.backToCompact");
+      expect(back).toHaveTextContent("settings:nav.compact");
+
+      // Another page on the way is still the same errand.
+      await user.click(screen.getByTestId("section-tab-system"));
+      await waitFor(() => expect(screen.getByTestId("active-section")).toHaveTextContent("system"));
+      expect(screen.getByTestId("ui-mode-toggle")).toHaveTextContent("settings:nav.compact");
+
+      await pressToggleTo("compact");
+      await waitFor(() => expect(saveShellStateMock).toHaveBeenLastCalledWith({ lastSection: "lights" }));
+      expect(screen.getByTestId("ui-mode-toggle")).toHaveAccessibleName("settings:nav.switchToFull");
+
+      await pressToggleTo("full");
+      expect(screen.getByTestId("active-section")).toHaveTextContent("lights");
+      // Chosen with the window button, so the button is the plain one.
+      expect(screen.getByTestId("ui-mode-toggle")).toHaveAccessibleName("settings:nav.switchToCompact");
+    });
+
+    it("is none in the full window the user chose, whose page is kept for the next time", async () => {
+      const user = userEvent.setup();
+      loadShellStateMock.mockResolvedValue({ ...COMPACT, uiMode: "full" });
+      render(<App />);
+      await bootDone();
+      await user.click(screen.getByTestId("section-tab-system"));
+      await waitFor(() => expect(screen.getByTestId("active-section")).toHaveTextContent("system"));
+      expect(screen.getByTestId("ui-mode-toggle")).toHaveAccessibleName("settings:nav.switchToCompact");
+
+      await pressToggleTo("compact");
+      await pressToggleTo("full");
+      expect(screen.getByTestId("active-section")).toHaveTextContent("system");
+    });
+
+    it("stays where it is while an unsaved draft is asked about, and goes back on the answer", async () => {
+      const user = userEvent.setup();
+      loadShellStateMock.mockResolvedValue(COMPACT);
+      render(<App />);
+      await bootDone();
+      await user.click(screen.getByText("open-led-setup"));
+      await waitFor(() => expect(mode()).toBe("full"));
+      await user.click(screen.getByText("hold-leave"));
+
+      await user.click(screen.getByTestId("ui-mode-toggle"));
+      expect(mode()).toBe("full");
+      expect(screen.getByTestId("led-setup")).toHaveTextContent("strip-1");
+
+      await waitFor(() => {
+        if (mode() === "full") act(() => env.heldLeave?.());
+        expect(mode()).toBe("compact");
+      });
+      await waitFor(() => expect(screen.getByTestId("active-section")).toHaveTextContent("lights"));
+    });
+  });
+
   // LED Setup's draft used to vanish on a tab click or the compact toggle: the
   // page unmounted and only its own Cancel ever asked.
   it("asks the open screen's leave guard before a tab change or the compact switch", async () => {

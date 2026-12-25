@@ -67,6 +67,8 @@ export default {
   },
   nav: {
     switchToCompact: "Compact window",
+    compact: "Compact",
+    backToCompact: "Back to the Compact window",
     switchToFull: "Full window",
     sections: {
       lights: "Lights",

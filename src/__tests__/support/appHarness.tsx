@@ -532,6 +532,7 @@ export const hueStream = (state: "Running" | "Reconnecting" | "Failed" | "Idle")
 
 /** The shared beforeEach, after `vi.clearAllMocks()`. */
 export function resetAppHarness(): void {
+  sessionStorage.removeItem("lumasync:errand");
   vi.useRealTimers();
   env.isConnected = true;
   env.activeWledIp = null;

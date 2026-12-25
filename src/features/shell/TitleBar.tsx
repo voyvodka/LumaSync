@@ -5,6 +5,8 @@
  *   macOS:       [80px traffic-light spacer] [app name] ——— [compact toggle]
  *   Windows/Linux: [icon] [app name]          ——— [compact toggle] [— □ ✕]
  *
+ * On an errand the toggle is "‹ Compact" in words: it leads back, it chooses nothing.
+ *
  * The whole bar is a `data-tauri-drag-region`: Tauri's injected script drags
  * the window on a press and zooms/maximizes it on a double-click. Interactive
  * elements opt out via `data-tauri-drag-region="false"` so clicks pass through
@@ -29,11 +31,14 @@ import {
 } from "./windowApi";
 import { detectPlatform, handleDragRegionPress, type Platform } from "./windowDragApi";
 import { SECTION_ORDER, type SectionId } from "@/shared/contracts/shell";
+import { cx } from "@/shared/lib/cx";
 import { moveTabFocus } from "@/shared/lib/tablistKeys";
 import styles from "./TitleBar.module.css";
 
 interface TitleBarProps {
   uiMode: "full" | "compact";
+  /** A link in compact opened this full window. */
+  onErrand?: boolean;
   onSwitchUIMode: (mode: "full" | "compact") => void;
   /** Active navigation tab — only relevant in full mode. */
   activeSection?: SectionId;
@@ -54,7 +59,7 @@ export const TITLE_BAR_HEIGHT_PX = 36;
 /** The page the section tabs switch: the tabs name it as what they control. */
 export const SECTION_PANEL_ID = "lm-section-panel";
 
-export function TitleBar({ uiMode, onSwitchUIMode, activeSection, onSectionChange, navLocked = false, extra }: TitleBarProps) {
+export function TitleBar({ uiMode, onErrand = false, onSwitchUIMode, activeSection, onSectionChange, navLocked = false, extra }: TitleBarProps) {
   const { t } = useTranslation();
   const [platform] = useState<Platform>(detectPlatform);
   const [isMaximized, setIsMaximized] = useState(false);
@@ -77,8 +82,9 @@ export function TitleBar({ uiMode, onSwitchUIMode, activeSection, onSectionChang
   }, [platform]);
 
   const toggleVariant = uiMode === "compact" ? "to-full" : "to-compact";
+  const leadsBack = onErrand && uiMode === "full";
   const toggleTitle = t(
-    toggleVariant === "to-full" ? "settings:nav.switchToFull" : "settings:nav.switchToCompact",
+    toggleVariant === "to-full" ? "settings:nav.switchToFull" : leadsBack ? "settings:nav.backToCompact" : "settings:nav.switchToCompact",
   );
   const handleToggle = () => void onSwitchUIMode(uiMode === "compact" ? "full" : "compact");
 
@@ -154,12 +160,20 @@ export function TitleBar({ uiMode, onSwitchUIMode, activeSection, onSectionChang
           onClick={handleToggle}
           title={toggleTitle}
           aria-label={toggleTitle}
-          className={styles.toggle}
+          className={cx(styles.toggle, leadsBack && styles.back)}
           inert={navLocked}
           data-locked={navLocked || undefined}
           data-testid="ui-mode-toggle"
         >
-          {toggleVariant === "to-full" ? <ExpandIcon /> : <CollapseIcon />}
+          {leadsBack ? (
+            <>
+              <span aria-hidden>‹</span> {t("settings:nav.compact")}
+            </>
+          ) : toggleVariant === "to-full" ? (
+            <ExpandIcon />
+          ) : (
+            <CollapseIcon />
+          )}
         </button>
 
         {!isMac && (

@@ -194,7 +194,7 @@ describe("UI mode toggle with the Hue channel map mounted", () => {
 
     await user.click(screen.getByTestId("ui-mode-toggle"));
 
-    await waitFor(() => expect(resizeToModeMock).toHaveBeenCalledWith("compact"), { timeout: 3000 });
+    await waitFor(() => expect(resizeToModeMock).toHaveBeenCalledWith("compact", {}), { timeout: 3000 });
     expect(await screen.findByTestId("compact-layout", {}, { timeout: 3000 })).toBeTruthy();
   });
 });
@@ -225,6 +225,7 @@ describe("open settings from compact", () => {
       await new Promise((resolve) => setTimeout(resolve, 600));
     });
     expect(resizeToModeMock).toHaveBeenCalledTimes(1);
-    expect(resizeToModeMock).toHaveBeenCalledWith("full");
+    // A shortcut is a way to a page, not a choice of window.
+    expect(resizeToModeMock).toHaveBeenCalledWith("full", { remember: false });
   });
 });
