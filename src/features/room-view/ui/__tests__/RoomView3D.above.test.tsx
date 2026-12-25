@@ -1,7 +1,7 @@
 /** The room from straight above: locked, calm, a second view over the full one, everything carried at once. */
 import { act, cleanup, render } from "@testing-library/react";
 import { useState } from "react";
-import { type Camera, type Mesh, type Object3D, Vector3 } from "three";
+import { type BoxGeometry, type Camera, type Mesh, type MeshBasicMaterial, type Object3D, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { turnedBy } from "@/features/room-map/model/carryLanding";
@@ -641,6 +641,25 @@ describe("RoomView3D from straight above — the hand", () => {
     expect(under(0.3, 0.3)).toBeNull();
     onAim.mockReturnValue({ id: "hue-0" });
     expect(under(0.3, 0.3)).toBe("hue-0");
+  });
+
+  it("keeps a strip that cannot be lit dark in a room built anew, and lights it once it can be", async () => {
+    const strip = { stripId: "s", startX: 1, startY: 3, endX: 4, endY: 3, ledCount: 90, mountHeightMeters: 0.5 };
+    const config = { ...room, usbStrips: [strip] };
+    const { set } = await open({ config, unlit: new Set(["usb-s"]) });
+    const red = () => {
+      let found = Number.NaN;
+      builds.scene!.traverse((o) => {
+        const { geometry, material } = o as Mesh<BoxGeometry, MeshBasicMaterial>;
+        if (geometry?.type === "BoxGeometry" && geometry.parameters.width >= 1 && geometry.parameters.height <= 0.02 && material.toneMapped === false) found = material.color.r;
+      });
+      return found;
+    };
+    expect(red()).toBeLessThan(0.1);
+    await set({ config: { ...config, furniture: [{ ...SOFA, rotation: 30 }] } });
+    expect(red()).toBeLessThan(0.1);
+    await set({ unlit: new Set<string>() });
+    expect(red()).toBeGreaterThan(0.5);
   });
 
   it("says which map it is drawn from while a run of turns waits to be built", async () => {

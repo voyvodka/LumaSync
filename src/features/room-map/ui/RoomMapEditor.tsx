@@ -75,7 +75,7 @@ import { useLibraryDrop } from "../state/useLibraryDrop";
 import type { RoomMapDocument } from "../state/useRoomMapDocument";
 import { useRoomMapGridSettings } from "../state/useRoomMapGridSettings";
 import { useRoomMood } from "../state/useRoomMood";
-import { awayWordOf, useUsbStripStatus } from "../state/useUsbStripStatus";
+import { awayWordOf, unlitStrips, useUsbStripStatus } from "../state/useUsbStripStatus";
 import {
   buildFootprint,
   describeFootprint,
@@ -424,7 +424,8 @@ export function RoomMapEditor({
     },
     [scopedConfig.usbStrips, stripStatus],
   );
-  /** The strips that are not there to be lit, each with the word Lights has for it. */
+  const unlit = useMemo(() => unlitStrips(scopedConfig.usbStrips, stripStatus), [scopedConfig.usbStrips, stripStatus]);
+  /** The strips that cannot be lit, each with the word Lights has for it. */
   const awayStrips = useMemo(
     () =>
       new Map(
@@ -1122,6 +1123,7 @@ export function RoomMapEditor({
             topInset={insets.top}
             cameraCommand={cameraCommand}
             mood={mood}
+            unlit={unlit}
             onPick={handleRoomPick}
             onHover={hover.onHover}
             onMovePiece={landCarriedPiece}

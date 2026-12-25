@@ -203,6 +203,8 @@ interface RoomView extends RoomDropTarget {
   /** The camera's own controls, beside the drag and the wheel. */
   camera(command: CameraCommand): void;
   setMood(mood: RoomMood): void;
+  /** The strips that cannot be lit, by object id: drawn dark whatever runs. */
+  setUnlit(ids: ReadonlySet<string>): void;
   /** Turns straight up over the room, or back to where it looked from, and says when it is there. `calm`: it draws
    *  the calm room itself, where no second view does. */
   turn(above: boolean, calm: boolean, there?: () => void): void;
@@ -559,6 +561,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     let stopMood = () => {};
     let moodTarget: RoomMood | null = null;
     let paletteNow: readonly number[] | undefined;
+    let unlitNow: ReadonlySet<string> = NONE_UNLIT;
     const paintMood = () => (calm ? room?.setMood(null, CALM_MOOD) : room?.setMood(moodNow.colour.getHex(), moodNow, paletteNow));
     // How far the throws are at Edit's strength; eased across a face switch as the mood is.
     let editing = handlers.carries() ? 1 : 0;
@@ -1745,6 +1748,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       markGroup();
       room.markZones(zoneMarks);
       shaping.sync();
+      room.setUnlit(unlitNow);
       paintMood();
       if (first) {
         const kept = sessionCamera;
@@ -1999,6 +2003,12 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         const from = item.stored ?? item.centre;
         lend(rise !== null, room.holdLight(objectId, rise === null ? null : { x: from.x, y: from.y + rise, z: from.z }));
       },
+      setUnlit(ids) {
+        if (ids === unlitNow) return;
+        unlitNow = ids;
+        room?.setUnlit(ids);
+        request();
+      },
       setMood(mood) {
         const same = (m: RoomMood | null) =>
           m !== null &&
@@ -2208,6 +2218,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
 const NO_FAMILIES: ReadonlyMap<number, LampFamily> = new Map();
 const NO_STRIPS: readonly SavedStrip[] = [];
 const NO_PLANS: readonly FloorPlan[] = [];
+const NONE_UNLIT: ReadonlySet<string> = new Set();
 
 /** `raised`: ⇧ took the piece up or down by `rise` metres, its centre then `centreY` high. */
 export type MovePiece = (
@@ -2383,6 +2394,8 @@ export interface RoomView3DProps {
   topInset?: number;
   cameraCommand?: CameraCommand;
   mood?: RoomMood;
+  /** The strips that cannot be lit, by object id. */
+  unlit?: ReadonlySet<string>;
   /** A piece carried to a new place on the floor: its centre there, in the scene frame. False puts it
    *  back, and so does a `config` left as it was. */
   onMovePiece?: MovePiece;
@@ -2420,7 +2433,7 @@ export interface RoomView3DProps {
 }
 
 export default function RoomView3D(props: RoomView3DProps) {
-  const { config, lampFamilies = NO_FAMILIES, strips = NO_STRIPS, label, selectedId = null, group = null, zones = null, shaped = null, bottomInset = 0, topInset = 0, cameraCommand, mood, dropRef, morphKey, above = false, gridStep = 0, floorPlans = NO_PLANS, fadedForPlan = false } = props;
+  const { config, lampFamilies = NO_FAMILIES, strips = NO_STRIPS, label, selectedId = null, group = null, zones = null, shaped = null, bottomInset = 0, topInset = 0, cameraCommand, mood, dropRef, morphKey, above = false, gridStep = 0, floorPlans = NO_PLANS, fadedForPlan = false, unlit = NONE_UNLIT } = props;
   const shownMorph = useRef(morphKey);
   // Set in the same batch as the edit a landing makes, so the render that carries its room carries this.
   const [landings, setLandings] = useState(0);
@@ -2485,6 +2498,7 @@ export default function RoomView3D(props: RoomView3DProps) {
       view.zones(latest.current.zones ?? null);
       view.shape(latest.current.shaped ?? null);
       view.plans(latest.current.floorPlans ?? NO_PLANS, latest.current.fadedForPlan === true);
+      view.setUnlit(latest.current.unlit ?? NONE_UNLIT);
       if (latest.current.mood) view.setMood(latest.current.mood);
     };
     /** The same for one put in the place of the view on show. */
@@ -2669,6 +2683,10 @@ export default function RoomView3D(props: RoomView3DProps) {
     cameraSeq.current = cameraCommand.seq;
     viewRef.current?.camera(cameraCommand);
   }, [cameraCommand]);
+
+  useEffect(() => {
+    viewRef.current?.setUnlit(unlit);
+  }, [unlit]);
 
   useEffect(() => {
     if (mood) viewRef.current?.setMood(mood);

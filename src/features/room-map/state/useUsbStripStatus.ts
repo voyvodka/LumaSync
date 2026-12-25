@@ -2,10 +2,12 @@ import { useCallback } from "react";
 
 import { portOf } from "@/features/lights/model/stripRows";
 import type { TranslationKey } from "@/features/i18n/catalogue";
-import { isThere, lightViewOf } from "@/features/lights/model/lightState";
+import { isThere, lightViewOf, needsLeds } from "@/features/lights/model/lightState";
 import { sameRows, useLightRows } from "@/features/lights/state/lightsStore";
 import { LIGHT_BRAND, LIGHT_STATE, type LightId, type LightRow } from "@/shared/contracts/lights";
 import type { UsbStripPlacement } from "@/shared/contracts/roomMap";
+
+import { usbStripObjectId } from "../model/objectId";
 
 /**
  * Whether the strip is there to be lit. `unknown` ⇒ the lights have not been read yet, and nothing is
@@ -21,14 +23,26 @@ export interface LightNow {
   lit: boolean;
   /** The word Lights has for it, unless it is lit; `null` where no light says anything. */
   word: TranslationKey | null;
+  /** Nothing the running mode sends can light it: it is not there, or its LEDs are not set up. */
+  away: boolean;
   /** A blink may reach it: one that is switched off is held all the same. */
   blinks: boolean;
 }
 
-/** What is said of one that is not there to be lit; null where it is, or nothing is known yet. */
-export function awayWordOf({ status, word }: LightNow): TranslationKey | null {
+/** What is said of one that cannot be lit; null where it can, or nothing is known yet. */
+export function awayWordOf({ status, word, away }: LightNow): TranslationKey | null {
   if (status === "unlinked") return "roomMap:inspector.usbNoPort";
-  return status === "disconnected" ? (word ?? "roomMap:inspector.usbConnectionDisconnected") : null;
+  return away ? (word ?? "roomMap:inspector.usbConnectionDisconnected") : null;
+}
+
+/** The word every other screen has for it as it is now; null while nothing is known. */
+export function stripWordOf(now: LightNow): TranslationKey | null {
+  return awayWordOf(now) ?? (now.status === "connected" ? (now.word ?? "lights:state.lit") : null);
+}
+
+/** Those the room draws dark whatever runs, by object id. */
+export function unlitStrips(strips: readonly UsbStripPlacement[], stripStatus: UsbStripStatus["stripStatus"]): ReadonlySet<string> {
+  return new Set(strips.filter((strip) => stripStatus(strip).away).map(({ stripId }) => usbStripObjectId(stripId)));
 }
 
 export interface UsbStripStatus {
@@ -46,7 +60,7 @@ const standings = (rows: readonly LightRow[] | null): Standing[] | null =>
   rows && rows.map(({ id, brand, address, on, state, reason }) => ({ id, brand, address, on, state, reason }));
 
 function nowOf(row: Standing | undefined, port: string | null): LightNow {
-  if (row === undefined) return { status: "disconnected", port, id: null, lit: false, word: null, blinks: false };
+  if (row === undefined) return { status: "disconnected", port, id: null, lit: false, word: null, away: true, blinks: false };
   const lit = row.state === LIGHT_STATE.LIT;
   const there = isThere(row);
   return {
@@ -55,11 +69,12 @@ function nowOf(row: Standing | undefined, port: string | null): LightNow {
     id: row.id,
     lit,
     word: lit ? null : lightViewOf(row).word,
+    away: !there || needsLeds(row),
     blinks: there || (row.state === LIGHT_STATE.OFF && !row.on),
   };
 }
 
-const UNKNOWN = { id: null, lit: false, word: null, blinks: false };
+const UNKNOWN = { id: null, lit: false, word: null, away: false, blinks: false };
 
 /** How each strip and the bridge read right now, for either face of the room map. */
 export function useUsbStripStatus(hueReachable: boolean | undefined): UsbStripStatus {
@@ -69,7 +84,7 @@ export function useUsbStripStatus(hueReachable: boolean | undefined): UsbStripSt
   const stripStatus = useCallback(
     (strip: UsbStripPlacement): LightNow => {
       const { portName } = strip;
-      if (!portName) return { ...UNKNOWN, status: "unlinked", port: null };
+      if (!portName) return { ...UNKNOWN, status: "unlinked", port: null, away: true };
       if (lights === null) return { ...UNKNOWN, status: "unknown", port: portName };
       return nowOf(lights.find((row) => portOf(row) === portName), portName);
     },

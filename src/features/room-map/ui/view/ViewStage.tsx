@@ -18,7 +18,7 @@ import { useHueIdentify } from "../../state/useHueIdentify";
 import { useRoomMood } from "../../state/useRoomMood";
 import { useStripBlink } from "../../state/useStripBlink";
 import type { RoomMapDocument } from "../../state/useRoomMapDocument";
-import { useUsbStripStatus } from "../../state/useUsbStripStatus";
+import { unlitStrips, useUsbStripStatus } from "../../state/useUsbStripStatus";
 import { CornerControls } from "../CornerControls";
 import { ROOM_MAP_FIT_INSETS } from "../dock/dockGeometry";
 import { RoomNotice } from "../RoomNotice";
@@ -52,6 +52,7 @@ export function ViewStage({
   const [cameraCommand, sendCamera] = useCameraCommand();
   const { scopedConfig, selectedId, select, selectHueZone, hue, hueAreaId, hueBridgeConfigured, hueBridgeIp } = doc;
   const { stripStatus, hueNow } = useUsbStripStatus(hueReachable);
+  const unlit = useMemo(() => unlitStrips(scopedConfig.usbStrips, stripStatus), [scopedConfig.usbStrips, stripStatus]);
   const identify = useHueIdentify(hueBridgeIp);
   const blink = useStripBlink();
   const mood = useRoomMood();
@@ -128,6 +129,7 @@ export function ViewStage({
         topInset={ROOM_MAP_FIT_INSETS.top}
         cameraCommand={cameraCommand}
         mood={mood}
+        unlit={unlit}
         onPick={handlePick}
         onHover={handleHover}
         onFail={onFail}

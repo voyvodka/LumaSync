@@ -621,6 +621,54 @@ describe("buildRoomScene — mood", () => {
     disposeScene(room.scene);
   });
 
+  it("leaves a strip that cannot be lit dark whatever runs, one shaped in the hand too, and lights it once it can", () => {
+    const strip: UsbStripPlacement = { stripId: "wall", startX: 0.5, startY: 3.5, endX: 3.5, endY: 3.5, ledCount: 60 };
+    const room = buildRoomScene({ ...DEFAULT_ROOM_MAP, tvAnchor: undefined, usbStrips: [strip, { ...strip, stripId: "out", startY: 2, endY: 2 }] }, OPTIONS);
+    const reds = () => {
+      const found: number[] = [];
+      const seen = new Set<unknown>();
+      room.scene.traverseVisible((o) => {
+        if (!(o instanceof Mesh) || o instanceof InstancedMesh || o.geometry.type !== "BoxGeometry" || !(o.material instanceof MeshBasicMaterial) || o.material.toneMapped || seen.has(o.material)) return;
+        seen.add(o.material);
+        found.push(o.material.color.r);
+      });
+      return found.sort();
+    };
+    room.setMood(0xff0000, { level: 1, ambient: 1, strip: 1, daylight: 0.35 });
+    expect(reds()).toEqual([1, 1]);
+    room.setUnlit(new Set(["usb-out"]));
+    expect(reds()).toEqual([expect.closeTo(0.02, 1), 1]);
+    room.holdStrip("usb-out", { ...strip, stripId: "out", startY: 2.2, endY: 2.2 });
+    room.setMood(0xff0000, { level: 1, ambient: 1, strip: 1, daylight: 0.4 });
+    expect(reds()).toEqual([expect.closeTo(0.02, 1), 1]);
+    room.setUnlit(new Set());
+    expect(reds()).toEqual([1, 1]);
+    disposeScene(room.scene);
+  });
+
+  it("puts out what the screen's strip throws when that cannot be lit, and no other strip's", () => {
+    const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, tvAnchor: { x: 1, y: 0, width: 1.4, height: 0.05, backlightStripId: "own" }, usbStrips: [{ stripId: "own", startX: 1, startY: 0.02, endX: 2.4, endY: 0.02, ledCount: 60 }] };
+    const room = buildRoomScene(config, OPTIONS);
+    const thrown = () => {
+      let strip = Number.NaN;
+      room.scene.traverse((o) => {
+        if (!(o instanceof Mesh)) return;
+        const material = [o.material].flat()[0] as MeshBasicMaterial;
+        if (!material.customProgramCacheKey().startsWith("lm-screen")) return;
+        const shader = { uniforms: {} as Record<string, { value: { w: number } }>, vertexShader: "", fragmentShader: "" };
+        material.onBeforeCompile(shader as never, null as never);
+        strip = shader.uniforms.lmStrip!.value.w;
+      });
+      return strip;
+    };
+    room.setMood(0xff0000, { level: 1, ambient: 1, strip: 1, daylight: 0.35 });
+    room.setUnlit(new Set(["usb-other"]));
+    expect(thrown()).toBe(1);
+    room.setUnlit(new Set(["usb-own"]));
+    expect(thrown()).toBe(0);
+    disposeScene(room.scene);
+  });
+
   // A strip read as a 2 cm beam with a ring round half the room; the tape is a centimetre wide.
   it("draws a strip a centimetre wide: at the skirting on a wall, flat on the floor away from one, at its own height when set", () => {
     const at = (strip: Partial<UsbStripPlacement>) => {

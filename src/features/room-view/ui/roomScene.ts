@@ -209,6 +209,8 @@ export interface RoomScene {
   faceCamera(cameraQuaternion: Quaternion, camera?: Camera): void;
   /** `null` keeps each lamp's own colour; a palette gives lamp i stop i mod n. */
   setMood(lampColour: number | null, levels: MoodLevels, palette?: readonly number[]): void;
+  /** Strips that cannot be lit, by object id: dark whatever runs, the one behind the screen too. */
+  setUnlit(ids: ReadonlySet<string>): void;
   /** Null for a lamp: its light and glow are built into the scene. Without riders a desk leaves its
    *  monitor, as an inspector edit does; `group` rides whatever it is, on a lamp too. */
   lift(objectId: string, withRiders?: boolean, group?: readonly string[]): LiftedPiece | null;
@@ -610,7 +612,12 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   const outside = new Color();
   const hsl = { h: 0, s: 0, l: 0 };
   let paintStrip = (_material: MeshBasicMaterial, _i: number): void => {};
-  const setMood = (lampColour: number | null, { level, ambient, strip, daylight }: MoodLevels, palette?: readonly number[]) => {
+  let dark: ReadonlySet<string> = new Set();
+  const stripOf = new Map([...drawnStrips].map(([id, { drawn }]) => [drawn.lit, id]));
+  let mood: Parameters<RoomScene["setMood"]> | null = null;
+  const setMood: RoomScene["setMood"] = (lampColour, levels, palette) => {
+    mood = [lampColour, levels, palette];
+    const { level, ambient, strip, daylight } = levels;
     const middle = lampLit ? rigs.dusk : evening;
     if (daylight <= DUSK_AT) lerpRig(unlit, rigs.night, middle, daylight / DUSK_AT);
     else lerpRig(unlit, middle, rigs.day, pastDusk(daylight));
@@ -643,8 +650,8 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     else outside.lerpColors(SKY_OUTSIDE.dusk, SKY_OUTSIDE.day, pastDusk(daylight));
     (materials.get("pane") as MeshBasicMaterial | undefined)?.color.copy(outside);
     // By the strip's level: Ambilight keeps the lamps at a fifth, which left the picture all but gone.
-    screen?.paint(lampColour, strip, palette, filmShare({ level, strip }), glass.copy(unlit.sky).multiplyScalar(unlit.hemi));
-    paintStrip = (material, i) => material.color.set(paletteColour(palette, i + 1) ?? lampColour ?? STRIP_GLOW).lerp(UNLIT_STRIP, 1 - strip);
+    screen?.paint(lampColour, strip, palette, filmShare({ level, strip }), glass.copy(unlit.sky).multiplyScalar(unlit.hemi), !backlight || !dark.has(usbStripObjectId(backlight.stripId)));
+    paintStrip = (material, i) => material.color.set(paletteColour(palette, i + 1) ?? lampColour ?? STRIP_GLOW).lerp(UNLIT_STRIP, dark.has(stripOf.get(material) ?? "") ? 1 : 1 - strip);
     stripMaterials.forEach(paintStrip);
   };
   setMood(null, { level: 1, ambient: 1, strip: 1, daylight: DUSK_AT });
@@ -753,6 +760,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
         // One too short to be drawn before has no colour of its own yet.
         const lit = own?.drawn.lit ?? stripPaint();
         if (!own) {
+          stripOf.set(lit, objectId);
           paintStrip(lit, stripMaterials.length);
           stripMaterials.push(lit);
         }
@@ -805,6 +813,10 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       else groupMarks.get(objectId)?.shift(dx, dz);
     },
     setMood,
+    setUnlit(ids) {
+      dark = ids;
+      if (mood) setMood(...mood);
+    },
     target: new Vector3(0, H * 0.3, 0),
     radius: Math.hypot(W, D, H) / 2,
     settling: () => settling,

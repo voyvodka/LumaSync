@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 
 import { act, cleanup, render } from "@testing-library/react";
 import { useMemo, useState } from "react";
-import { Box3, type BoxGeometry, type BufferAttribute, type Camera, InstancedMesh, type Material, Matrix4, Mesh, type Object3D, Vector3 } from "three";
+import { Box3, type BoxGeometry, type BufferAttribute, type Camera, InstancedMesh, type Material, Matrix4, Mesh, type MeshBasicMaterial, type Object3D, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { planMetresToHue } from "@/features/room-map/model/hueChannelPosition";
@@ -734,6 +734,24 @@ describe("RoomView3D", () => {
       move(60);
       await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
       expect(gl.renderers).toHaveLength(2);
+    });
+
+    it("keeps a strip that cannot be lit dark in the lighter room too", async () => {
+      vi.spyOn(console, "info").mockImplementation(() => {});
+      sized();
+      const config = { ...DEFAULT_ROOM_MAP, usbStrips: [{ stripId: "s", startX: 1, startY: 3, endX: 4, endY: 3, ledCount: 90, mountHeightMeters: 0.5 }] };
+      render(<RoomView3D config={config} label="Room" onFail={() => {}} unlit={new Set(["usb-s"])} />);
+      await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+      drain();
+      frameMs = 100;
+      move(60);
+      expect(gl.renderers).toHaveLength(2);
+      const reds: number[] = [];
+      builds.scene!.traverse((o) => {
+        const { geometry, material } = o as Mesh<BoxGeometry, MeshBasicMaterial>;
+        if (geometry?.type === "BoxGeometry" && geometry.parameters.width >= 1 && geometry.parameters.height <= 0.02 && material.toneMapped === false) reds.push(material.color.r);
+      });
+      expect(reds).toEqual([expect.closeTo(0.02, 1)]);
     });
 
     // It lay below the first one, off the stage, and the old canvas had stopped answering: for a second a click picked

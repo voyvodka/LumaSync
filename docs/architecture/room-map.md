@@ -399,7 +399,7 @@ are `apply` (a user edit: one undo entry, one save), `readLights` (what the brid
 may carry a gesture key: consecutive applies under the same key within `GESTURE_COALESCE_MS`, or
 flagged as a key auto-repeat or a drag still held, fold into one undo step, and their save waits until the gesture goes
 quiet (leaving the room map flushes it; a face switch need not, as the map outlives the face). Arrow nudges, the Hue zone size slider and colour picker, the channel
-height slider, the image opacity slider and wheel, and the dock's number fields use it.
+height slider, the image opacity slider, and the dock's number fields use it.
 A size or a place dragged across is worked out from what the drag began on, never from the last step, which the
 walls or the ceiling had already cut or moved: a room taken in and let out again kept its cut sofa. That start
 is the map as the gesture found it, which `apply` hands to a function patch, or in a card the piece itself
@@ -831,8 +831,9 @@ bridge refuses, is said after the press, whole: beside the name in View, over th
 Identify sends an empty key, which the command resolves from the keychain, so the room never holds a
 credential; a strip, or the screen through its backlight strip, blinks as the saved light on its port, by its
 id. How each strip stands is that light's word (`useUsbStripStatus`), the one Lights has for it; of two saved
-on one port it is the first. A strip that is not there to be lit says that word in Edit too (`awayWordOf`): after its height from above
-and in the flat picture, picked or not, under the pointer in 3D, and on its card; the screen under the pointer says it for the strip it lights by. Until the live feed reaches the view, the
+on one port it is the first. A strip's card has that word for every state, and one that cannot be lit, for want of a port, an answer or its LEDs' setup, says it in Edit too (`awayWordOf`): after its height from above
+and in the flat picture, picked or not, under the pointer in 3D, and on its card; the screen under the pointer says it for the strip it lights by. The room of either face draws such a strip dark whatever runs,
+and the wall behind a screen without its strip's light (`unlitStrips`); while the lights are not read yet nothing is. Until the live feed reaches the view, the
 lamps' colours are placeholders.
 
 **A room that is not a rectangle is an outline over its dimensions, never a replacement for them.**
