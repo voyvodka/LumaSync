@@ -342,6 +342,53 @@ fn a_pairing_stops_within_fifty_milliseconds() {
     assert!(second.waits().is_ok());
 }
 
+/// The router gave the address to a new light of the same brand.
+#[test]
+fn a_new_device_at_the_address_of_one_in_the_list_is_asked_itself() {
+    let home = Home::new();
+    home.net.lamp(at(7), Lamp::new("b", 9));
+    let called = |identity: &str| LightSpec {
+        identity: Some(identity.to_string()),
+        ..home.spec::<Toy>(at(7))
+    };
+    let old = LightSpec {
+        id: "lamp".to_string(),
+        ..called("a")
+    };
+    home.host.start::<Toy>(old).unwrap();
+    home.wishes(&["lamp"], Want::Left(End::PutBack));
+    home.clock.run_for(secs(1));
+    let asks = |spec| {
+        let errand = home.host.probe_by(spec, with::<Toy, _>);
+        home.clock.run_for(secs(2));
+        errand.waits().unwrap().stranger
+    };
+    assert!(!asks(called("B")), "it is the one that was found");
+    assert!(asks(called("A")), "the one in the list is not there");
+}
+
+/// The one in the list has no key any more, and the thread would answer with that.
+#[test]
+fn a_key_nobody_has_yet_is_tried_by_itself() {
+    let home = Home::new();
+    home.net.lamp(at(7), Lamp::new("a", 9));
+    let light = paired(&home, Key::none());
+    home.clock.run_for(secs(5));
+    let blocked = State::Blocked(Trouble::NeedsPairing);
+    assert_eq!(light.report().state, blocked);
+    let asks = |key| {
+        let spec = LightSpec {
+            key,
+            ..home.spec::<Paired>(at(7))
+        };
+        let errand = home.host.probe_by(spec, with::<Paired, _>);
+        home.clock.run_for(secs(5));
+        errand.waits().map(|_| ())
+    };
+    assert_eq!(asks(Key::none()), Err(Trouble::NeedsPairing));
+    assert_eq!(asks(Key::held(Secret("t0k3n".to_string()))), Ok(()));
+}
+
 /// The page can be left before the light is asked for the first time.
 #[test]
 fn a_stop_that_comes_before_the_light_is_asked_counts_too() {

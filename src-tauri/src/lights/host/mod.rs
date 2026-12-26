@@ -450,10 +450,22 @@ impl Target {
 struct Running {
     hosted: Arc<Hosted>,
     target: Target,
+    identity: Option<String>,
     thread: JoinHandle<()>,
 }
 
 impl Running {
+    /// Whoever is called `identity` can be this light: another device can have its address by now. What it was
+    /// started as counts, since what answers its thread can be that other one.
+    fn may_be(&self, identity: Option<&str>) -> bool {
+        let own = self
+            .identity
+            .clone()
+            .or_else(|| self.hosted.report().met?.identity);
+        let pair = own.as_deref().zip(identity);
+        pair.is_none_or(|(own, identity)| own.eq_ignore_ascii_case(identity))
+    }
+
     fn drives(&self, target: &Target) -> bool {
         let moved_to = self.hosted.report().moved_to;
         let place = moved_to.as_ref().unwrap_or(&self.target.place);
@@ -563,7 +575,7 @@ impl Host {
             })
             .collect();
         let hosted = Arc::new(Hosted::telling(Arc::clone(&self.changed)));
-        let id = spec.id.clone();
+        let (id, identity) = (spec.id.clone(), spec.identity.clone());
         let shown = Arc::clone(&hosted);
         let (time, ways) = (Arc::clone(&self.time), Arc::clone(&self.ways));
         let journal = Arc::clone(&self.journal);
@@ -581,6 +593,7 @@ impl Host {
         let running = Running {
             hosted: Arc::clone(&hosted),
             target,
+            identity,
             thread,
         };
         lights.insert(id, running);

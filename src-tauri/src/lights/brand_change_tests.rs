@@ -15,7 +15,6 @@ fn offered(names: &[&str]) -> Vec<LightBrand> {
 fn a_light_takes_what_its_brand_and_its_shape_can_have() {
     let left = json!([{ "side": "left" }]);
     let both = json!([{ "side": "left" }, { "side": "right", "turned": true }]);
-    let area = json!({ "left": -1.0, "bottom": -1.0, "right": 0.0, "top": 1.0 });
     let layout = serde_json::to_value(calibration_for_tests()).unwrap();
     let bars = json!({ "id": "x", "brand": "govee", "known": { "zones": 12, "shape": "chain", "hasState": true }, "settings": { "later": 1 } });
     let bulb = json!({ "id": "x", "brand": "wiz", "known": { "zones": 1, "shape": "point" } });
@@ -41,11 +40,6 @@ fn a_light_takes_what_its_brand_and_its_shape_can_have() {
             Ok(with(&bulb, json!({ "sides": left }))),
         ),
         (&bars, json!({ "sides": [] }), Ok(bars.clone())),
-        (
-            &bars,
-            json!({ "screen": area }),
-            Ok(with(&bars, json!({ "screen": area }))),
-        ),
         (
             &bars,
             json!({ "afterOff": "restore" }),
@@ -82,12 +76,7 @@ fn a_light_takes_what_its_brand_and_its_shape_can_have() {
         (&bulb, json!({ "layout": layout }), Err("layout")),
         (
             &bars,
-            json!({ "screen": { "left": 1.0, "bottom": -1.0, "right": 0.0, "top": 1.0 } }),
-            Err("screen"),
-        ),
-        (
-            &bars,
-            json!({ "screen": area, "sides": left }),
+            json!({ "layout": layout, "sides": left }),
             Err("sides"),
         ),
         (&bulb, json!({ "afterOff": "restore" }), Err("afterOff")),
@@ -132,18 +121,18 @@ fn a_light_takes_what_its_brand_and_its_shape_can_have() {
 }
 
 #[test]
-fn of_three_places_the_one_that_is_said_stays() {
-    let area = json!({ "left": -1.0, "bottom": -1.0, "right": 0.0, "top": 1.0 });
-    let row = json!({ "id": "x", "brand": "govee", "layout": calibration_for_tests(), "sides": [{ "side": "top" }] });
+fn of_two_places_the_one_that_is_said_stays() {
+    let top = json!([{ "side": "top" }]);
+    let row = json!({ "id": "x", "brand": "govee", "layout": calibration_for_tests() });
     let mut state = json!({ "lights": { "took": [], "rows": [row] } });
     let state = state.as_object_mut().unwrap();
-    let change = json!({ "screen": area, "sides": null });
+    let change = json!({ "sides": top, "layout": null });
     assert_eq!(update_in(state, "x", &change, &offered(&["govee"])), Ok(()));
     let row = &state["lights"]["rows"][0];
-    assert_eq!(*row, json!({ "id": "x", "brand": "govee", "screen": area }));
+    assert_eq!(*row, json!({ "id": "x", "brand": "govee", "sides": top }));
     // Off again in a build that does not drive it, its name is all there is to set.
-    let refused = update_in(state, "x", &json!({ "screen": null }), &[]);
-    assert_eq!(refused, Err(Refusal::Invalid("screen".into())));
+    let refused = update_in(state, "x", &json!({ "sides": null }), &[]);
+    assert_eq!(refused, Err(Refusal::Invalid("sides".into())));
 }
 
 fn code(status: &crate::commands::status::CommandStatus) -> String {

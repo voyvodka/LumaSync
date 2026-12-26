@@ -42,7 +42,6 @@ pub(super) struct BrandRow {
     pub settings: Settings,
     pub layout: Option<LedCalibrationConfig>,
     pub sides: Vec<PlaceSide>,
-    pub screen: Option<[f32; 4]>,
     /// Off puts it back to what it was, where it has something to go back to.
     pub restores: bool,
     pub known: Known,
@@ -261,7 +260,6 @@ pub(super) fn read(state: &Map<String, Value>, is_taken: impl Fn(&str) -> bool) 
                     .ok()
                     .filter(|layout| layout.validate().is_ok()),
                 sides: sides(&row["sides"]),
-                screen: screen(&row["screen"]),
                 restores: row["afterOff"] == "restore",
                 known: known(&row["known"]),
             });
@@ -311,16 +309,6 @@ fn sides(value: &Value) -> Vec<PlaceSide> {
         }
     }
     sides
-}
-
-/// Left, bottom, right and top, from -1 to 1.
-pub(super) fn screen(value: &Value) -> Option<[f32; 4]> {
-    let at = |edge: &str| {
-        let at = value[edge].as_f64()? as f32;
-        (-1.0..=1.0).contains(&at).then_some(at)
-    };
-    let area = [at("left")?, at("bottom")?, at("right")?, at("top")?];
-    (area[0] < area[2] && area[1] < area[3]).then_some(area)
 }
 
 /// Switches the lights of `choice` that are in the list. The others of it are somebody else's.
@@ -470,11 +458,27 @@ pub(super) fn without_its_device(row: &mut Map<String, Value>) {
     });
 }
 
-/// Light `id` has the device that `new` names, and the rest of its row as it was. False where there is no such light.
+/// `said` over the settings of `row`, whose others stay.
+pub(super) fn says(row: &mut Map<String, Value>, said: &Map<String, Value>) {
+    if said.is_empty() {
+        return;
+    }
+    let settings = row.entry("settings").or_insert_with(|| json!({}));
+    if !settings.is_object() {
+        *settings = json!({});
+    }
+    if let Some(settings) = settings.as_object_mut() {
+        settings.extend(said.clone());
+    }
+}
+
+/// Light `id` has the device that `new` names, of which the user `said` this, and the rest of its row as it was.
+/// False where there is no such light.
 pub(super) fn moves_onto(
     state: &mut Map<String, Value>,
     id: &str,
     new: &Map<String, Value>,
+    said: &Map<String, Value>,
 ) -> bool {
     let Some(before) = stored(state, id) else {
         return false;
@@ -486,6 +490,7 @@ pub(super) fn moves_onto(
                 row.insert(field.into(), value.clone());
             }
         }
+        says(row, said);
     });
     if let Some(lights) = to_edit(state).filter(|_| moved) {
         leaves_its_key(lights, &before);

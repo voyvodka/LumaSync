@@ -110,11 +110,14 @@ with `Errand::waits`, which blocks.
   it only searches for the light: a login to a Twinkly string ends the session of the phone's app, and a line of
   status is not worth that. Its count comes with the first picture. `conform` counts the logins of each fake, so a
   driver that signs in and does not say so fails.
-- **A light that has a thread is asked through it** (`Slot::ask_look`). A kit keeps its port open after an Off, and
+- **A light that has a thread is asked through it** (`Slot::ask_look`), unless its thread is another device's by name,
+  which had the address before, or the question brings a key that no thread has. A kit keeps its port open after an Off, and
   another open would be refused, or reset the board. The thread reads the light only while nobody wants it lit and
   it is owed nothing; else it says what it knows, and brings the next try of a missing light forward. `Life` is not
   told what came of it: a refusal then would block the light for the next scene, which presses nothing.
 - A light that has just left the list is asked once its end is through.
+- **A pairing has a turn** (`begins_pairing`), taken as the command begins: a stop that comes before the light is asked
+  counts too.
 - **A pairing asks once a second for a minute** and stops at once: whoever stops it closes its slot, on which every
   wait is. There is one at a time.
 - **`Hosted::when_over` says when a light's thread is gone**, at once when it is already. Until then a removed light

@@ -163,7 +163,7 @@ export function isForgotten(id: string): void {
   });
 }
 
-const PLACES = ["layout", "sides", "screen"] as const;
+const PLACES = ["layout", "sides"] as const;
 const isEmpty = (value: unknown) => value === null || value === undefined || (Array.isArray(value) && value.length === 0);
 
 /** The row after the change, or the field that is not one of its own. */
@@ -174,7 +174,6 @@ export function changedBrandRow(row: LightRow, change: LightChange): { refused: 
     name: true,
     layout: !noChain || change.layout === null,
     sides: (change.sides?.length ?? 0) <= (noChain ? 1 : (row.deviceZones ?? Number.POSITIVE_INFINITY)),
-    screen: true,
     afterOff: row.afterOff !== null || change.afterOff === null,
     hardware: true,
     settings: true,
@@ -227,7 +226,6 @@ export function drivenRow(stored: Stored, bare: LightRow, runs: boolean): LightR
       model: known.model ?? null,
       shape: known.shape ?? null,
       sides: (stored.sides as NonNullable<LightRow["device"]>["sides"]) ?? null,
-      screen: (stored.screen as NonNullable<LightRow["device"]>["screen"]) ?? null,
       settings,
       counts: device?.counts ?? [],
       countFrom: zones === null ? null : settings.zones ? LIGHT_COUNT_FROM.USER : LIGHT_COUNT_FROM.DEVICE,

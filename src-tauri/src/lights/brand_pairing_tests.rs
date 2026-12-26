@@ -5,13 +5,13 @@ use super::adding::{adds, code, lamp, rows, searches};
 use super::*;
 use crate::commands::hue::credential_store::tests::InMemoryStore;
 use crate::commands::secret_store::{CredentialBackend, NoopStore};
-use crate::lights::adding::replace_light;
+use crate::lights::adding::{find_light_at, replace_light};
 use crate::lights::commands::forget_brand_row;
 use crate::lights::host::KEYS_LOCKED;
 use crate::lights::keys::KeysHandle;
 use crate::lights::pairing::{pair_light, stop_pairing};
 use crate::lights::search::is_noticed_as_over;
-use crate::lights::wire::{FoundLight, LightNeeds};
+use crate::lights::wire::{FoundLight, LightNeeds, LightSettings};
 
 const SHAPES: &str = "nanoleaf:192.168.1.61";
 const LINES: &str = "nanoleaf:192.168.1.62";
@@ -286,6 +286,38 @@ fn old_keys_of_an_earlier_run_go_at_the_start_and_none_a_light_still_has() {
         (kept(&keys, "gone"), kept(&keys, "own").is_some()),
         (None, true)
     );
+}
+
+/// It never answers, so what the user counted on it is all there is to go by.
+#[test]
+fn a_device_that_says_nothing_has_the_count_that_was_typed_for_it() {
+    let strip = json!({
+        "id": "strip", "brand": "ddp", "address": "192.168.1.60", "on": true,
+        "settings": { "zones": 60, "variant": "drgb" },
+    });
+    let (rig, fake) = rig(&["ddp"], json!([strip]));
+    *fake.says.lock().unwrap() = Ok(Looked::default());
+    let said = LightSettings {
+        zones: Some(144),
+        universe: Some(3),
+    };
+    let found = find_light_at(
+        rig.handle(),
+        "192.168.1.61".into(),
+        Some("ddp".into()),
+        Some(said),
+    );
+    let found = block_on(found).found_id.expect("it is taken as typed");
+    let answer = replace_light(rig.handle(), "strip".into(), found, None, None);
+    assert_eq!(code(&block_on(answer)), "LIGHT_REPLACED");
+    let now = row(&rig, 0);
+    assert_eq!(now["address"], json!("192.168.1.61"));
+    assert_eq!(now["settings"], json!({ "zones": 144, "variant": "drgb" }));
+    assert_eq!(
+        fake.asked.lock().unwrap().last().unwrap().setup.zones,
+        Some(144)
+    );
+    assert_eq!(fake.last("strip").0.setup.zones, Some(144));
 }
 
 /// Nobody is there to press it once the page is left.

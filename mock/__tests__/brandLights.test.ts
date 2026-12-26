@@ -4,6 +4,7 @@ import { LIGHTS_COMMANDS, type LightChange, type LightSettings, type LightsSnaps
 import { LIGHTING_ORIGIN, LIGHTING_RUNTIME_COMMANDS } from "../../src/shared/contracts/lightingRuntime";
 import { lightingRuntimeHandlers } from "../handlers/lighting";
 import { lightsHandlers } from "../handlers/lights";
+import { LAYOUT } from "../../src/test/lights";
 import { lightRows, lightsSnapshot } from "../lights";
 import { SCENARIOS, type ScenarioId } from "../scenarios";
 import { getWorld, setWorld } from "../state";
@@ -91,10 +92,10 @@ describe("the lights of other brands in the mock", () => {
   it("places a light once, and takes what its brand names alone", () => {
     open("brands-added");
     expect(update("bars", { sides: [{ side: "left" }, { side: "right", turned: true }] }).code).toBe("LIGHT_UPDATED");
-    expect(update("bars", { screen: { left: -1, bottom: -1, right: 0, top: 1 } }).code).toBe("LIGHT_UPDATED");
-    expect(row("bars").device).toMatchObject({ sides: null, screen: { right: 0 } });
+    expect(update("bars", { layout: LAYOUT }).code).toBe("LIGHT_UPDATED");
+    expect(row("bars")).toMatchObject({ layout: LAYOUT, device: { sides: null } });
     expect(update("bars", { sides: [] }).code).toBe("LIGHT_UPDATED");
-    expect(row("bars").device?.screen).not.toBeNull();
+    expect(row("bars").layout).toEqual(LAYOUT);
     expect(update("lamp", { sides: [{ side: "left" }, { side: "top" }] })).toMatchObject({ code: "LIGHT_INVALID", details: "sides" });
     expect(update("bars", { hardware: { colorOrder: "grb" } })).toMatchObject({ code: "LIGHT_INVALID", details: "hardware.colorOrder" });
     expect(update("bars", { settings: { zones: 10, blend: false } }).code).toBe("LIGHT_UPDATED");

@@ -19,7 +19,7 @@ use super::standing::{
 };
 use super::wire::{
     LightBrand, LightCountFrom, LightDevice, LightHardware, LightPlaceSide, LightReason, LightRow,
-    LightScreenArea, LightSide, LightState, LightsSnapshot, SavedLightSettings, HUE_LIGHT_ID,
+    LightSide, LightState, LightsSnapshot, SavedLightSettings, HUE_LIGHT_ID,
 };
 use crate::commands::hue::health::{HueBridgeVerdict, HueHealthMonitor, HueHealthSnapshot};
 use crate::commands::hue::light_restore::HueLightsAfterStop;
@@ -592,14 +592,6 @@ fn device(row: &BrandRow, report: Option<&Report>) -> LightDevice {
             .map(|facts| KnownShape::of(&facts.shape))
             .or(known.shape),
         sides: (!row.sides.is_empty()).then(|| sides.collect()),
-        screen: row
-            .screen
-            .map(|[left, bottom, right, top]| LightScreenArea {
-                left,
-                bottom,
-                right,
-                top,
-            }),
         settings: SavedLightSettings {
             zones: settings.zones,
             universe: settings.universe,

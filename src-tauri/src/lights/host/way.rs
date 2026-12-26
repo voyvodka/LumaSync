@@ -46,19 +46,29 @@ impl std::fmt::Debug for Secret {
 /// Where a light's login is asked for. The light's own thread asks, when it first connects: a keychain that
 /// waits for a password holds that light and no other.
 #[derive(Clone)]
-pub(crate) struct Key(Option<Reads>);
+pub(crate) struct Key {
+    reads: Option<Reads>,
+    /// It is in no keychain yet, so no light that is in the list has it.
+    is_new: bool,
+}
 
 type Reads = Arc<dyn Fn() -> Result<Option<Secret>, String> + Send + Sync>;
 
 impl Key {
     /// The light needs none, or has none yet.
     pub(crate) fn none() -> Self {
-        Self(None)
+        Self {
+            reads: None,
+            is_new: false,
+        }
     }
 
     /// One that is in no keychain yet.
     pub(crate) fn held(secret: Secret) -> Self {
-        Self::kept(move || Ok(Some(secret.clone())))
+        Self {
+            is_new: true,
+            ..Self::kept(move || Ok(Some(secret.clone())))
+        }
     }
 
     /// `Ok(None)`: there is none, and only a new pairing helps. `Err`: nobody can tell now, because the
@@ -66,11 +76,18 @@ impl Key {
     pub(crate) fn kept(
         reads: impl Fn() -> Result<Option<Secret>, String> + Send + Sync + 'static,
     ) -> Self {
-        Self(Some(Arc::new(reads)))
+        Self {
+            reads: Some(Arc::new(reads)),
+            is_new: false,
+        }
+    }
+
+    pub(super) fn is_new(&self) -> bool {
+        self.is_new
     }
 
     pub(in crate::lights) fn read(&self) -> Outcome<Option<Secret>> {
-        let Some(reads) = &self.0 else {
+        let Some(reads) = &self.reads else {
             return Ok(None);
         };
         reads().map_err(|error| {

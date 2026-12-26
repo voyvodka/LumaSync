@@ -151,16 +151,6 @@ pub struct LightPlaceSide {
     pub turned: bool,
 }
 
-/// `LightScreenArea`: from -1 to 1, the middle of the picture at 0.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LightScreenArea {
-    pub left: f32,
-    pub bottom: f32,
-    pub right: f32,
-    pub top: f32,
-}
-
 /// `LightSettings`, as the row has them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -191,7 +181,6 @@ pub struct LightDevice {
     pub model: Option<String>,
     pub shape: Option<KnownShape>,
     pub sides: Option<Vec<LightPlaceSide>>,
-    pub screen: Option<LightScreenArea>,
     pub settings: SavedLightSettings,
     /// How many zones it can be told to have, where it offers a choice.
     pub counts: Vec<u16>,

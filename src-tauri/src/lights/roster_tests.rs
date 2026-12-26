@@ -220,9 +220,8 @@ fn a_thread_gets_what_the_row_says() {
         },
         { "id": "round", "brand": "ddp", "address": "192.168.1.61", "layout": layout, "settings": { "zones": 9 } },
         { "id": "tape", "brand": "awa", "address": "COM7", "usb": { "vid": 0x303A, "pid": 0x80C2, "serial": "5A7B2210", "location": "1-4" } },
-        { "id": "part", "brand": "ddp", "address": "192.168.1.62", "screen": { "left": -1, "bottom": 0, "right": 0, "top": 1 } },
         { "id": "lamp", "brand": "govee", "address": "192.168.1.63", "sides": [{ "side": "top" }], "layout": layout, "known": { "shape": "point" } },
-        { "id": "all", "brand": "govee", "address": "192.168.1.64", "screen": { "left": 1, "bottom": 0, "right": 0, "top": 1 } },
+        { "id": "all", "brand": "govee", "address": "192.168.1.64" },
     ]);
     let (rig, fake) = rig(&["govee", "ddp", "awa"], rows);
 
@@ -272,7 +271,6 @@ fn a_thread_gets_what_the_row_says() {
         } => [left, bottom, right, top],
         other => panic!("{other:?}"),
     };
-    assert_eq!(area("part"), [-1.0, 0.0, 0.0, 1.0]);
     assert_eq!(area("lamp"), [-1.0, 0.5, 1.0, 1.0]);
     assert_eq!(fake.last("lamp").0.setup.zones, None);
     assert_eq!(area("all"), [-1.0, -1.0, 1.0, 1.0]);
@@ -315,7 +313,7 @@ fn only_a_row_this_build_can_drive_has_a_thread() {
 #[test]
 fn a_change_of_a_row_costs_what_it_needs_and_no_more() {
     type Change = fn(&mut Value);
-    let changes: [(&str, Change, bool, bool); 14] = [
+    let changes: [(&str, Change, bool, bool); 13] = [
         ("name", |row| row["name"] = json!("Shelf"), false, false),
         ("on", |row| row["on"] = json!(false), false, false),
         (
@@ -346,12 +344,6 @@ fn a_change_of_a_row_costs_what_it_needs_and_no_more() {
         (
             "a side",
             |row| row["sides"] = json!([{ "side": "left" }]),
-            false,
-            true,
-        ),
-        (
-            "a lamp",
-            |row| row["screen"] = json!({ "left": 0, "bottom": 0, "right": 1, "top": 1 }),
             false,
             true,
         ),

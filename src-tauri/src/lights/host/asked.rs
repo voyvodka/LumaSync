@@ -16,7 +16,7 @@ use super::script::{Script, NAME};
 use super::slot::Slot;
 use super::time::HostTime;
 use super::way::{Asked, Plug, Secret, Way, Ways};
-use super::{limits, Facts, Host, Hosted, LightSpec, Report, Target};
+use super::{limits, Facts, Host, Hosted, LightSpec, Report, Running, Target};
 
 /// How long somebody has to press the button on the light, and how often it is asked for meanwhile.
 const PAIRING: Duration = Duration::from_secs(60);
@@ -118,18 +118,21 @@ impl<T> Errand<T> {
 
 impl Host {
     /// How the light is, without a change to it. One that has a thread is asked through that: a kit keeps
-    /// its port, and a lit one is not touched.
+    /// its port, and a lit one is not touched. Not one whose thread is another device's, or that brings a key which
+    /// no thread has.
     pub(crate) fn probe(&self, spec: LightSpec) -> Errand<Looked> {
         self.probe_by(spec, by_brand)
     }
 
     pub(super) fn probe_by(&self, spec: LightSpec, runs: Runs<Probes>) -> Errand<Looked> {
         let target = Target::of(&spec);
+        let own = spec.identity.as_deref();
+        let is_it = |light: &&Running| {
+            !light.thread.is_finished() && light.drives(&target) && light.may_be(own)
+        };
         let through = {
             let lights = self.lock();
-            let light = lights
-                .values()
-                .find(|light| !light.thread.is_finished() && light.drives(&target));
+            let light = lights.values().find(is_it).filter(|_| !spec.key.is_new());
             light.map(|light| Arc::clone(&light.hosted))
         };
         if let Some(light) = through {

@@ -267,22 +267,16 @@ fn is_no_chain(known: &Known) -> bool {
     matches!(known.shape, Some(KnownShape::Point | KnownShape::Surface))
 }
 
-/// Of the three ways to say it the first that is there counts.
+/// Of the two ways to say it the first that is there counts.
 fn area(row: &BrandRow) -> Area {
     let is_no_chain = is_no_chain(&row.known);
     if let Some(layout) = row.layout.as_ref().filter(|_| !is_no_chain) {
         return Area::Strip(layout.clone());
     }
-    match (&row.sides[..], row.screen) {
-        ([first, ..], _) if is_no_chain => beside(first.side),
-        ([_, ..], _) => Area::Sides(row.sides.clone()),
-        ([], Some([left, bottom, right, top])) => Area::Screen {
-            left,
-            bottom,
-            right,
-            top,
-        },
-        ([], None) => EVERYWHERE,
+    match &row.sides[..] {
+        [first, ..] if is_no_chain => beside(first.side),
+        [_, ..] => Area::Sides(row.sides.clone()),
+        [] => EVERYWHERE,
     }
 }
 
