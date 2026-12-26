@@ -1,6 +1,8 @@
-//! Which part of the picture each Hue light takes its colour from, for the app's own drawings of it.
+//! Which part of the picture each Hue light and each lamp of another brand takes its colour from, for the app's own
+//! drawings of it.
 //! Contract: `src/shared/contracts/lightAreas.ts`.
 
+use lights::shape::Shape;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Runtime};
 
@@ -8,7 +10,9 @@ use super::ambilight_scene::AMBIENCE_LEAN_USUAL;
 use super::displays::light_display_off_main;
 use super::hue::frame::{channel_position_to_screen_region, HueAreaChannel};
 use super::hue::hue_config::room_sampling_for;
-use super::lighting_mode::light_area::{light_areas, AFFINITY_BY_HAND};
+use super::lighting_mode::light_area::{
+    light_areas, placed_areas, LightArea as PictureArea, AFFINITY_BY_HAND,
+};
 use super::shell_state;
 use super::status::CommandStatus;
 use crate::models::room_map::{known_fixture, HueFixture, HueLookAt, RoomSampling};
@@ -22,7 +26,10 @@ const USUAL_ASPECT: f32 = 16.0 / 9.0;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LightAreaAsk {
-    channel_id: u8,
+    pub channel_id: u8,
+    /// A lamp of another brand, which goes by its own place in the room.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub light_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     light_key: Option<String>,
     light_ids: Vec<String>,
@@ -89,19 +96,33 @@ fn share_of(affinity: f32) -> f32 {
 
 pub(crate) fn areas_in(channels: &[HueAreaChannel], room: &RoomSampling) -> Option<Vec<LightArea>> {
     let areas = light_areas(channels, room.sampled_by())?;
+    let channels = channels.iter().map(|channel| channel.channel_id);
+    let drawn = channels
+        .zip(&areas)
+        .map(|(channel, area)| drawn(channel, area));
+    Some(drawn.collect())
+}
+
+fn drawn(channel_id: u8, area: &PictureArea) -> LightArea {
     let look = |(x, y): (f32, f32), reach: f32, affinity: f32| LightLook {
         x: (x + 1.0) / 2.0,
         y: (1.0 - y) / 2.0,
         reach,
         share: share_of(affinity),
     };
-    let drawn = channels.iter().zip(areas).map(|(channel, area)| LightArea {
-        channel_id: channel.channel_id,
+    LightArea {
+        channel_id,
         now: look(area.point, area.reach, area.affinity),
         own: look(area.own, area.own_reach, area.own_affinity),
         look_at: area.look,
-    });
-    Some(drawn.collect())
+    }
+}
+
+/// Where the lamp of another brand looks that `ask` is of: the middle of it, for one with several zones.
+fn placed_area(ask: &LightAreaAsk, room: &RoomSampling) -> Option<LightArea> {
+    let place = room.place_of(ask.light_id.as_deref()?)?;
+    let areas = placed_areas(&place.stands, &Shape::Point, room.sampled_by())?;
+    areas.first().map(|area| drawn(ask.channel_id, area))
 }
 
 /// Off the main thread: the displays may take a turn of it.
@@ -111,9 +132,16 @@ pub async fn read_light_areas<R: Runtime>(
     area_id: String,
     lights: Vec<LightAreaAsk>,
 ) -> ReadLightAreasResult {
+    let (others, lights): (Vec<_>, Vec<_>) = lights
+        .into_iter()
+        .partition(|light| light.light_id.is_some());
     let channels: Vec<HueAreaChannel> = lights.into_iter().map(Into::into).collect();
     let room = shell_state::persisted(&app).and_then(|state| state.room_placement_view());
-    let areas = areas_in(&channels, &room_sampling_for(room.as_ref(), &area_id));
+    let room = room_sampling_for(room.as_ref(), &area_id);
+    let mut areas = areas_in(&channels, &room);
+    if let Some(areas) = &mut areas {
+        areas.extend(others.iter().filter_map(|light| placed_area(light, &room)));
+    }
     let aspect = match light_display_off_main(&app).await {
         Ok(Some(display)) if display.height > 0 => display.width as f32 / display.height as f32,
         _ => USUAL_ASPECT,

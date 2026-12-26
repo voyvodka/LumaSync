@@ -50,6 +50,7 @@ fn room_geometry(
             mount_height_meters: None,
         },
         hue_placements: placements,
+        light_places: Vec::new(),
     })
 }
 

@@ -198,6 +198,19 @@ impl AmbilightFramePipeline {
         }
     }
 
+    /// The zones of a stage are elsewhere in the picture. They glide on from what they show.
+    pub(super) fn place(&mut self, stage: usize, config: StageConfig) {
+        self.stages[stage].place(config);
+        if let Some(effect) = self.effect.as_mut() {
+            effect.invalidate();
+        }
+    }
+
+    /// The room as it is now.
+    pub(super) fn room(&self) -> &RoomGeometryLive {
+        &self.room_geometry
+    }
+
     /// The frame analysed last is another picture than the one before it.
     pub(super) fn is_cut(&self) -> bool {
         self.scene_enabled && self.effect.is_none() && self.scene.hurry() >= 1.0

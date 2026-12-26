@@ -168,6 +168,7 @@ fn room_geometry(placements: Vec<HueChannelPlacementOverride>) -> RoomSampling {
             mount_height_meters: None,
         },
         hue_placements: placements,
+        light_places: Vec::new(),
     })
 }
 

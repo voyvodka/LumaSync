@@ -38,13 +38,6 @@ use crate::commands::shell_state::{
 
 /// A light that counts its zones anew in every answer costs no more than this many writes.
 const LEARNS_EVERY: Duration = Duration::from_secs(5);
-/// The whole picture.
-const EVERYWHERE: Area = Area::Screen {
-    left: -1.0,
-    bottom: -1.0,
-    right: 1.0,
-    top: 1.0,
-};
 
 /// Who runs the threads. Behind a seam, or a test would have to have the lights.
 pub(super) trait Threads: Send + Sync {
@@ -273,7 +266,7 @@ fn is_no_chain(known: &Known) -> bool {
     matches!(known.shape, Some(KnownShape::Point | KnownShape::Surface))
 }
 
-/// Of the two ways to say it the first that is there counts.
+/// Of the two ways to say it the first that is there counts, unless the room has it elsewhere (`LightPlace`).
 fn area(row: &BrandRow) -> Area {
     let is_no_chain = is_no_chain(&row.known);
     if let Some(layout) = row.layout.as_ref().filter(|_| !is_no_chain) {
@@ -282,7 +275,7 @@ fn area(row: &BrandRow) -> Area {
     match &row.sides[..] {
         [first, ..] if is_no_chain => beside(first.side),
         [_, ..] => Area::Sides(row.sides.clone()),
-        [] => EVERYWHERE,
+        [] => Area::All,
     }
 }
 

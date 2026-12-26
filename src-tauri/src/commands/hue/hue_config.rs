@@ -10,6 +10,7 @@ use super::state_store::{
     HueChannelPlacementOverride, HueRuntimeTriggerSource, PlaceStanding, StartHueStreamRequest,
 };
 use crate::commands::shell_state::PersistedShellState;
+use crate::models::light_places::LightPlace;
 use crate::models::room_map::{
     HueFixture, HueLookAt, RoomDimensions, RoomGeometry, RoomSampling, TvAnchorPlacement,
     ZoneRelativePosition,
@@ -39,6 +40,8 @@ pub struct RoomPlacementView {
     pub zones: Vec<ZoneFrame>,
     pub tv_anchor: Option<TvAnchorPlacement>,
     pub dimensions: Option<RoomDimensions>,
+    /// Where it has the lights of other brands.
+    pub light_places: Vec<LightPlace>,
 }
 
 /// One `HueChannelPlacement`, reduced to what the projection reads.
@@ -282,6 +285,7 @@ pub fn to_room_geometry(
             mount_height_meters: anchor.mount_height_meters,
         },
         hue_placements,
+        light_places: view.light_places.clone(),
     })
 }
 
@@ -324,7 +328,7 @@ pub fn hue_start_request(
 
 /// What the worker places Hue channels by, from the persisted room map and area:
 /// the room geometry, in a room with no TV round a screen taken to stand at its
-/// front wall. `None` without a room map or an area. `stream_area` is
+/// front wall. `None` without a room map, or with neither an area nor a light of another brand in it. `stream_area` is
 /// the live stream's: with no area saved any more it runs on, and its lights
 /// stand where the room has them, not where they did as it started.
 pub fn room_sampling_from_state(
@@ -337,7 +341,16 @@ pub fn room_sampling_from_state(
     if let Some(geometry) = to_room_geometry(Some(&view), area) {
         return Some(RoomSampling::WithScreen(geometry));
     }
-    Some(room_sampling_for(Some(&view), area?))
+    // A light of another brand has its place without any Hue.
+    match area {
+        Some(area) => Some(room_sampling_for(Some(&view), area)),
+        None if view.light_places.is_empty() => None,
+        None => Some(RoomSampling::without_tv(
+            view.dimensions,
+            Vec::new(),
+            view.light_places,
+        )),
+    }
 }
 
 /// The same for one area, whichever is chosen; round a made-up screen without a room map as the worker does.
@@ -346,7 +359,9 @@ pub(crate) fn room_sampling_for(room: Option<&RoomPlacementView>, area_id: &str)
         return RoomSampling::WithScreen(geometry);
     }
     let placements = to_channel_placements(room, area_id).unwrap_or_default();
-    RoomSampling::without_tv(room.and_then(|room| room.dimensions.clone()), placements)
+    let places = room.map(|room| room.light_places.clone());
+    let dimensions = room.and_then(|room| room.dimensions.clone());
+    RoomSampling::without_tv(dimensions, placements, places.unwrap_or_default())
 }
 
 #[cfg(test)]

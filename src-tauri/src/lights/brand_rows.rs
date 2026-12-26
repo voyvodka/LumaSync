@@ -27,6 +27,8 @@ pub(super) enum SavedBrand {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct BrandRow {
+    /// The open room has a place for it. Not of the row itself.
+    pub in_room: bool,
     pub id: String,
     pub brand: SavedBrand,
     pub name: Option<String>,
@@ -250,6 +252,7 @@ pub(super) fn read(state: &Map<String, Value>, is_taken: impl Fn(&str) -> bool) 
         };
         if id != HUE_LIGHT_ID && !is_taken(id) && listed.iter().all(|other| other.id != id) {
             listed.push(BrandRow {
+                in_room: is_in_room(state, id),
                 id: id.to_string(),
                 brand: brand(&row["brand"]),
                 name: trimmed(&row["name"]).map(str::to_string),
@@ -272,6 +275,18 @@ pub(super) fn read(state: &Map<String, Value>, is_taken: impl Fn(&str) -> bool) 
         }
     }
     listed
+}
+
+/// As `light_places` looks for it.
+fn is_in_room(state: &Map<String, Value>, id: &str) -> bool {
+    let entries = |key: &str| {
+        let room = state.get("roomMap").and_then(|room| room.get(key));
+        room.and_then(Value::as_array).into_iter().flatten()
+    };
+    let lamps = entries("structures").filter(|entry| entry["kind"] == "lamp");
+    lamps
+        .chain(entries("usbStrips"))
+        .any(|entry| entry["lightId"] == id)
 }
 
 fn whole(value: &Value) -> Option<u16> {

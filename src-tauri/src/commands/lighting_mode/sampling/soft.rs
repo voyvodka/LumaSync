@@ -29,7 +29,7 @@ pub(in super::super) const SEGMENT: f32 = 0.25;
 /// The whole room.
 const OVERHEAD: f32 = 0.8;
 
-fn reach_of(fixture: HueFixture) -> f32 {
+pub(in super::super) fn reach_of(fixture: HueFixture) -> f32 {
     match fixture {
         HueFixture::PlayBar
         | HueFixture::Signe

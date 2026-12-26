@@ -7,6 +7,7 @@
  * Rust handoff: `src-tauri/src/commands/light_areas.rs`.
  */
 
+import type { LightId } from "./lights";
 import type { HueFixture, HueLookAt } from "./roomMap";
 import type { CommandStatusOf } from "./status";
 
@@ -18,6 +19,9 @@ export const LIGHT_AREA_COMMANDS = {
 /** One of the area's channels as last read, by the names of `HueAreaChannelInfo`. `fixture` is the bridge's word for the lamp, absent while unread. */
 export interface LightAreaAsk {
   channelId: number;
+  /** A lamp of another brand: it goes by its own place in the saved room, and `channelId` is a number the asker gave
+   *  it. */
+  lightId?: LightId;
   lightKey?: string;
   lightIds: string[];
   positionX: number;
@@ -29,6 +33,7 @@ export interface LightAreaAsk {
 }
 
 export interface ReadLightAreasArgs {
+  /** Empty with lamps of other brands alone. */
   areaId: string;
   lights: LightAreaAsk[];
 }

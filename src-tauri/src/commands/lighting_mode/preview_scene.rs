@@ -40,6 +40,7 @@ use crate::commands::on_screen::{EndedBy, OnScreenState, SceneKind};
 use crate::commands::runtime_telemetry::RuntimeTelemetryState;
 use crate::commands::shell_state;
 use crate::commands::status::CommandStatus;
+use crate::models::light_places::Stands;
 use crate::models::room_map::{HueLookAt, RoomSampling};
 
 pub enum SceneLighting {
@@ -160,8 +161,10 @@ fn light_scene<R: Runtime>(
     );
     stamp_stand_in(&mut config, &strips);
     hydrate_mode_payload(&mut config, &|| persisted.clone());
-    let looks = app.state::<OnScreenState>().looks();
-    config.room_geometry = with_looks(config.room_geometry, &looks, hue_runtime_state.inner());
+    let session = app.state::<OnScreenState>();
+    let (looks, others) = (session.looks(), session.others());
+    let room = config.room_geometry.take();
+    config.room_geometry = with_looks(room, &looks, &others, hue_runtime_state.inner());
     if measuring {
         // A flip must reach the output as it is: unsmoothed — a saved preset
         // would win over the alpha, so it goes too — and the frame uncropped. It is held back as long as the
@@ -457,19 +460,30 @@ fn restore_interrupted<R: Runtime>(
 fn with_looks(
     room: Option<RoomSampling>,
     looks: &BTreeMap<u8, Option<HueLookAt>>,
+    others: &[(u8, String)],
     hue: &HueRuntimeStateStore,
 ) -> Option<RoomSampling> {
     if looks.is_empty() {
         return room;
     }
-    let mut room = room.unwrap_or_else(|| RoomSampling::without_tv(None, Vec::new()));
+    let mut room = room.unwrap_or_else(|| RoomSampling::without_tv(None, Vec::new(), Vec::new()));
     let context = hue.output_live().current();
     let channels = context.iter().flat_map(|context| &context.channels);
     let told: Vec<HueAreaChannel> = channels
         .filter(|channel| looks.contains_key(&channel.channel_id))
         .cloned()
         .collect();
-    let placements = room.hue_placements_mut();
+    let geometry = room.sampled_by_mut();
+    for (channel, light) in others {
+        let mut places = geometry.light_places.iter_mut();
+        let place = places.find(|place| place.light_id == *light);
+        if let (Some(&own), Some(Stands::Lamp { look, .. })) =
+            (looks.get(channel), place.map(|place| &mut place.stands))
+        {
+            *look = own;
+        }
+    }
+    let placements = &mut geometry.hue_placements;
     let places = place_indices(&told, placements);
     for (channel, place) in told.iter().zip(places) {
         let look = looks[&channel.channel_id];
@@ -512,7 +526,7 @@ pub fn publish_dragged<R: Runtime>(app: &AppHandle<R>) {
         }
         return;
     }
-    let room = with_looks(saved, &session.looks(), hue.inner());
+    let room = with_looks(saved, &session.looks(), &session.others(), hue.inner());
     owner.active_mode.room_geometry.clone_from(&room);
     if let Some(cell) = &owner.room_geometry_live {
         cell.publish(room);

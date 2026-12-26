@@ -1,6 +1,6 @@
 //! The lamps' colours for the overlay, as they are sent to the lights. A frame is four bytes for each lamp: its
-//! entertainment channel, red, green and blue as a screen shows them. So a frame says by itself whose colours it
-//! has, whatever the bridge has numbered anew meanwhile.
+//! entertainment channel, or for one of another brand the number the session has for it, red, green and blue as a
+//! screen shows them. So a frame says by itself whose colours it has, whatever the bridge has numbered anew meanwhile.
 
 use std::sync::Mutex;
 
@@ -64,14 +64,26 @@ impl ColourFeed {
 
 /// Hands a frame from the worker to the overlay, at most one for each refresh of a screen and only while the gate
 /// is open, and says where in the frame the picture lies.
-pub fn send_frame<R: Runtime>(app: &AppHandle<R>, lamps: &[LampColour], content: Content) {
+pub fn send_frame<R: Runtime>(
+    app: &AppHandle<R>,
+    lamps: &[LampColour],
+    others: &[(&str, [u8; 3])],
+    content: Content,
+) {
     let Some(state) = app.try_state::<OnScreenState>() else {
         return;
     };
+    let mut lamps = lamps.to_vec();
+    if !others.is_empty() {
+        for (channel, light) in state.others() {
+            let own = others.iter().find(|(id, _)| *id == light);
+            lamps.extend(own.map(|&(_, colour)| (channel, colour)));
+        }
+    }
     if state.set_content(content) {
         emit_session(app);
     }
-    if !state.feed.send(lamps) {
+    if !state.feed.send(&lamps) {
         log::info!("[on-screen] the overlay's channel closed; its colours stop");
         state.drop_subscriber();
     }

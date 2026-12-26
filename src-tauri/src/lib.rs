@@ -78,6 +78,7 @@ mod smoke_overlay;
 
 mod models {
     pub mod led_strips;
+    pub mod light_places;
     pub mod room_map;
     pub mod strip_tape;
 }

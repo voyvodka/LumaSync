@@ -92,6 +92,18 @@ pub enum Shown {
     Delay,
 }
 
+impl Shown {
+    /// The lamp being set is one of another brand, which needs no Hue.
+    fn sets_another(&self) -> bool {
+        matches!(self, Self::Area { channel_id, lights, .. }
+            if lights.iter().any(|light| light.channel_id == *channel_id && light.light_id.is_some()))
+    }
+
+    fn sets_hue(&self) -> bool {
+        matches!(self, Self::Area { .. }) && !self.sets_another()
+    }
+}
+
 /// `OnScreenSession` in `src/shared/contracts/onScreen.ts`.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(
@@ -387,6 +399,18 @@ impl OnScreenState {
 
     pub(crate) fn looks(&self) -> BTreeMap<u8, Option<HueLookAt>> {
         self.lock().looks.clone()
+    }
+
+    /// The lamps of other brands in the open session: the number each goes by there, and the light it is.
+    pub(crate) fn others(&self) -> Vec<(u8, String)> {
+        let inner = self.lock();
+        let Some(Shown::Area { lights, .. }) = inner.open.as_ref().map(|open| &open.shown) else {
+            return Vec::new();
+        };
+        let named = lights
+            .iter()
+            .filter_map(|light| Some((light.channel_id, light.light_id.clone()?)));
+        named.collect()
     }
 
     pub(super) fn hold_back(&self, delay_ms: u16) {
@@ -888,7 +912,7 @@ pub async fn open_on_screen<R: Runtime>(
     if on_hue {
         state.hue_came_up();
     }
-    if started.status.code == ON_SCREEN_UPDATED && is_area && !on_hue {
+    if started.status.code == ON_SCREEN_UPDATED && is_area && !on_hue && !shown.sets_another() {
         end_session(&app, EndedBy::Failed);
         return Ok(refusal(
             state.session(),
@@ -1146,8 +1170,7 @@ pub(crate) fn end_if_on<R: Runtime>(app: &AppHandle<R>, by: EndedBy) {
 /// The bridge's stream is over for good, as its health says: a lamp that does not light cannot be set. Only one that
 /// was up in this session is over: until then it is still being opened, beside a strip that shows the scene already.
 pub(crate) fn hue_is_gone<R: Runtime>(app: &AppHandle<R>) {
-    let sets_a_lamp =
-        |open: &mut OpenSession| open.hue_came_up && matches!(open.shown, Shown::Area { .. });
+    let sets_a_lamp = |open: &mut OpenSession| open.hue_came_up && open.shown.sets_hue();
     let state = app.try_state::<OnScreenState>();
     if state.and_then(|state| state.with_open(sets_a_lamp)) == Some(true) {
         end_session(app, EndedBy::HueLost);

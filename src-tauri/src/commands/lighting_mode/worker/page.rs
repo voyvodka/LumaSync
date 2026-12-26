@@ -49,16 +49,36 @@ impl WorkerLoop {
     /// brightness only, and are then encoded for a screen.
     pub(super) fn feed_lamps(&mut self, step: &OutputStep) {
         let page = &mut self.page;
-        let Some(sink) = page.sink.as_ref() else {
+        if page.sink.is_none() {
             return;
-        };
+        }
         page.told.clear();
         page.told
             .extend(page.hue_colors.iter().map(|&(channel, linear)| {
                 let shown = screen_colour_of(scale_brightness(linear, step.brightness));
                 (channel, shown)
             }));
-        sink(&page.told, self.pipeline.content());
+        // One colour for each on the overlay, however many it shows.
+        let others: Vec<(&str, [u8; 3])> = self
+            .hosted_colours()
+            .filter(|(_, _, colours)| !colours.is_empty())
+            .map(|(id, _, colours)| {
+                let mut mean = [0.0f32; 3];
+                for &colour in colours {
+                    let light = self.pipeline.correct(colour);
+                    for (sum, own) in mean.iter_mut().zip(light) {
+                        *sum += own / colours.len() as f32;
+                    }
+                }
+                (
+                    id,
+                    screen_colour_of(scale_brightness(mean, step.brightness)),
+                )
+            })
+            .collect();
+        if let Some(sink) = &self.page.sink {
+            sink(&self.page.told, &others, self.pipeline.content());
+        }
     }
 
     /// When the 3D room is to be told where the lights came to rest; `None` while nobody looks at it.
@@ -81,6 +101,14 @@ impl WorkerLoop {
             return;
         }
         let brightness = self.live_settings.read_brightness();
+        let mut others: Vec<[u8; 3]> = Vec::new();
+        for (_, zones, colours) in self.hosted_colours() {
+            let end = others.len() + zones;
+            others.extend(colours.iter().take(zones).map(|&colour| {
+                screen_colour_of(scale_brightness(self.pipeline.correct(colour), brightness))
+            }));
+            others.resize(end, [0; 3]);
+        }
         let pipeline = &self.pipeline;
         let page = &mut self.page;
         page.leds.clear();
@@ -90,6 +118,7 @@ impl WorkerLoop {
                     screen_colour_of(scale_brightness(pipeline.correct(colour), brightness))
                 }));
         }
+        page.leds.extend(others);
         page.lamps.clear();
         let lamps = pipeline.hue_colors().unwrap_or_default();
         page.lamps.extend(

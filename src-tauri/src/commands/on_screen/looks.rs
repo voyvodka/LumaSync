@@ -69,6 +69,28 @@ fn write_looks(
     true
 }
 
+/// The same for the lamps of other brands, each in the first place the room has it at.
+fn write_places(state: &mut StateMap, lights: &[String], look: Option<HueLookAt>) -> bool {
+    let entries = state
+        .get_mut("roomMap")
+        .and_then(|room| room.get_mut("structures"))
+        .and_then(Value::as_array_mut);
+    let Some(entries) = entries else {
+        return lights.is_empty();
+    };
+    let of = |light: &String| {
+        let mut all = entries.iter();
+        all.position(|entry| entry["kind"] == "lamp" && entry["lightId"] == *light)
+    };
+    let Some(found) = lights.iter().map(of).collect::<Option<Vec<_>>>() else {
+        return false;
+    };
+    for at in found {
+        entries[at]["lookAt"] = json!(look);
+    }
+    true
+}
+
 fn told_in_stream<R: Runtime>(app: &AppHandle<R>, channel_ids: &[u8]) -> Vec<Told> {
     let context = app.state::<HueRuntimeStateStore>().output_live().current();
     channel_ids
@@ -110,9 +132,11 @@ pub async fn set_on_screen_look<R: Runtime>(
     if !keep {
         return CommandStatus::ok(ON_SCREEN_UPDATED, "The lamp looks there.");
     }
+    // Read now: the session may be over when it is written.
+    let others = state.others();
     let handle = app.clone();
     let done = tauri::async_runtime::spawn_blocking(move || {
-        let saved = save(&handle, &area_id, &channel_ids, look_at);
+        let saved = save(&handle, &area_id, &channel_ids, &others, look_at);
         if saved.is_err() {
             handle.state::<OnScreenState>().drop_looks(&channel_ids);
             lights_follow(&handle);
@@ -138,12 +162,25 @@ fn save<R: Runtime>(
     app: &AppHandle<R>,
     area_id: &str,
     channel_ids: &[u8],
+    others: &[(u8, String)],
     look: Option<HueLookAt>,
 ) -> Result<(), String> {
-    let told = told_in_stream(app, channel_ids);
+    let other = |channel: &u8| {
+        let mut all = others.iter();
+        all.find(|(number, _)| number == channel)
+            .map(|(_, light)| light.clone())
+    };
+    let lights: Vec<String> = channel_ids.iter().filter_map(other).collect();
+    let hue: Vec<u8> = channel_ids
+        .iter()
+        .copied()
+        .filter(|channel| other(channel).is_none())
+        .collect();
+    let told = told_in_stream(app, &hue);
     let mut is_known = false;
     update_from_rust(app, |state| {
-        is_known = write_looks(state, area_id, &told, look);
+        is_known = (told.is_empty() || write_looks(state, area_id, &told, look))
+            && write_places(state, &lights, look);
         is_known
     })?;
     if is_known {

@@ -10,6 +10,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+use super::light_places::LightPlace;
 use crate::commands::hue::state_store::HueChannelPlacementOverride;
 
 /// What a Hue light is, `HUE_FIXTURES` in `roomMap.ts`: by the user's word, else by the bridge's.
@@ -212,6 +213,9 @@ pub struct RoomGeometry {
     pub tv: TvAnchorPlacement,
     #[serde(default)]
     pub hue_placements: Vec<HueChannelPlacementOverride>,
+    /// Read from the file and never on the wire.
+    #[serde(skip)]
+    pub light_places: Vec<LightPlace>,
 }
 
 /// `DEFAULT_ROOM_DIMENSIONS` in `roomMap.ts`: the room of someone who has drawn none.
@@ -239,6 +243,7 @@ impl RoomSampling {
     pub fn without_tv(
         dimensions: Option<RoomDimensions>,
         hue_placements: Vec<HueChannelPlacementOverride>,
+        light_places: Vec<LightPlace>,
     ) -> Self {
         let is_a_room = |d: &RoomDimensions| {
             [d.width_meters, d.depth_meters, d.height_meters]
@@ -263,6 +268,7 @@ impl RoomSampling {
             dimensions,
             tv,
             hue_placements,
+            light_places,
         })
     }
 
@@ -281,12 +287,16 @@ impl RoomSampling {
         }
     }
 
-    pub fn hue_placements_mut(&mut self) -> &mut Vec<HueChannelPlacementOverride> {
+    pub fn sampled_by_mut(&mut self) -> &mut RoomGeometry {
         match self {
-            Self::WithScreen(geometry) | Self::AssumedScreen(geometry) => {
-                &mut geometry.hue_placements
-            }
+            Self::WithScreen(geometry) | Self::AssumedScreen(geometry) => geometry,
         }
+    }
+
+    /// Where the light of another brand is; `None` for one the room has not.
+    pub fn place_of(&self, light_id: &str) -> Option<&LightPlace> {
+        let places = &self.sampled_by().light_places;
+        places.iter().find(|place| place.light_id == light_id)
     }
 
     pub fn hue_placements(&self) -> &[HueChannelPlacementOverride] {

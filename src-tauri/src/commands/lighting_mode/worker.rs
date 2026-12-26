@@ -274,6 +274,7 @@ impl WorkerLoop {
                 .map(|output| (output.plan.clone(), output.leds))
                 .collect(),
             hue: hue_output.as_ref().map(HueOutputFollower::seen),
+            lights: Vec::new(),
         };
         Self {
             cancel,

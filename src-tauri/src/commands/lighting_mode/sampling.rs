@@ -399,7 +399,7 @@ pub(super) fn hue_sample_table(
     let room = match room {
         Some(room) => room,
         None => {
-            nothing_drawn = RoomSampling::without_tv(None, Vec::new());
+            nothing_drawn = RoomSampling::without_tv(None, Vec::new(), Vec::new());
             &nothing_drawn
         }
     };

@@ -317,6 +317,7 @@ fn run(leds: u16, clip: Option<&[Arc<CapturedFrame>]>, room_seen: bool) -> Steps
         let cut = Cut {
             strips: vec![(plan.clone(), leds.into())],
             hue: Some(hue.generation()),
+            lights: Vec::new(),
         };
         let room = RoomFeed::looked_at(cut, false, move |frame| {
             black_box(frame);

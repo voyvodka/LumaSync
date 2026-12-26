@@ -79,6 +79,8 @@ pub struct RoomLightsUnsubscribeResult {
 pub struct Cut {
     pub strips: Vec<(UsbOutputPlan, usize)>,
     pub hue: Option<u64>,
+    /// Those of other brands that are there, behind the strips, each with its zones.
+    pub lights: Vec<(String, usize)>,
 }
 
 type Relayout = Arc<dyn Fn() + Send + Sync>;
@@ -179,6 +181,10 @@ impl RoomFeed {
             .into_iter()
             .zip(&cut.strips)
             .map(|(id, (_, leds))| RoomLightsStrip { id, leds: *leds })
+            .chain(cut.lights.iter().map(|(id, leds)| RoomLightsStrip {
+                id: Some(id.clone()),
+                leds: *leds,
+            }))
             .collect();
         let feeds = drawn_by_a_worker && (!strips.is_empty() || cut.hue.is_some());
         let held = inner.layout.take().filter(|(was, layout)| {
@@ -277,6 +283,7 @@ pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
     let cut = Cut {
         strips: view.strips,
         hue,
+        lights: view.lights,
     };
     let lamp_count = lamps.len();
     let Some((layout, changed)) =

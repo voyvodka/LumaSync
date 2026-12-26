@@ -267,6 +267,8 @@ export function mergeHueChannels(
 // USB Strip Placement
 // ---------------------------------------------------------------------------
 
+/** The run of a strip and its heights are the drawing's alone, but for a light of another brand: what that takes of the
+ *  picture goes by them (`light_places.rs`), wherever a field below says "drawing-only". */
 export interface UsbStripPlacement {
   /** The placement's own key: unique on the map, the editor's object id and the save-merge key.
    *  Not a `LedStrip.id`, even when the two are equal: `lightId` says which strip it draws. */
@@ -1229,7 +1231,7 @@ export interface RoomMapConfig {
    *  build's choice survives an edit of the other. */
   surfaces?: RoomSurfaces;
   /** The room's own build — columns, beams, windows, doors, niches and the ceiling's own lights — for
-   *  the drawn room alone; Rust carries it untouched, so nothing in it is ever streamed.
+   *  the drawn room alone, and the lamps of other brands ({@link LampStructure}), which Rust reads.
    *  Read through `resolveRoomStructures`, which skips a kind or an entry this build cannot draw and
    *  never writes back; an edit goes by id on the stored array, so those survive it. A
    *  resize moves every entry's `x`/`y` and `x1`…`y2` by name, an unknown kind's too: a kind keeps
@@ -1452,6 +1454,27 @@ export interface LightStructure extends StructureBase {
 }
 
 export const DECOR_LIGHT_KELVIN = 2700;
+
+/** A light of another brand that is one lamp or panels, where the user put it: the room shows and moves it as a Hue lamp,
+ *  and the picture's part it takes goes by this place (`light_places.rs`). Read through `brandLamps.ts` alone, so it is no
+ *  `RoomStructure`; it lies among them because a resize moves every entry's `x` and `y`, and an older build keeps what it
+ *  does not know. The first one that names a light is that light's place. */
+export const STRUCTURE_LAMP = "lamp" as const;
+
+export interface LampStructure extends StructureBase {
+  kind: typeof STRUCTURE_LAMP;
+  /** Absent, or a light that is gone ⇒ a place that waits for one. */
+  lightId?: LightId;
+  /** Its middle on the plan, and over the floor, in metres. */
+  x: number;
+  y: number;
+  mountHeightMeters: number;
+  /** These as on {@link HueChannelPlacement}. */
+  facing?: number;
+  lying?: boolean;
+  fixture?: HueFixture;
+  lookAt?: HueLookAt | null;
+}
 
 export type RoomStructure = ColumnStructure | BeamStructure | WindowStructure | DoorStructure | NicheStructure | LightStructure | PictureStructure;
 export type WallStructure = WindowStructure | DoorStructure | NicheStructure | PictureStructure;
