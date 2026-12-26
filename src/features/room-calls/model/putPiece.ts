@@ -36,7 +36,7 @@ import { needed } from "./shape";
 import { pieceId, type Thing, type ThingOf } from "./things";
 import { refuse, type Size } from "./wire";
 
-const OF_A_PIECE: ReadonlySet<string> = new Set<keyof ThingFields>(["name", "at", "size", "turn", "colour", "shape", "legs", "legs_colour", "on", "under"]);
+export const OF_A_PIECE: ReadonlySet<string> = new Set<keyof ThingFields>(["name", "at", "size", "turn", "colour", "shape", "legs", "legs_colour", "on", "under"]);
 
 /** Refuses a field that is some other thing's. */
 export function only(change: object, fields: ReadonlySet<string>, where: string): void {

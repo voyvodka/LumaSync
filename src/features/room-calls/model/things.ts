@@ -1,5 +1,6 @@
 // The things of a room by the ids they are called by, which say nothing of ports, addresses or the bridge's own ids.
 import { lightsOnShow } from "@/features/room-map/model/hueChannelScope";
+import type { HueAreaRead } from "@/features/room-map/model/hueLightNumbers";
 import { shortHash } from "@/features/room-map/model/roomVersion";
 import type { LampFamily } from "@/features/room-view/model/lampFamily";
 import { placementStrip } from "@/features/strips/model/placementStrip";
@@ -33,6 +34,8 @@ export interface LampFact {
 export interface LightFacts {
   areaId: string | null;
   bridgeConfigured: boolean;
+  /** The area as the bridge last said it, by which the rooms are numbered; null before it ever did. */
+  read: HueAreaRead | null;
   lamps: readonly LampFact[];
   strips: readonly LedStrip[];
 }

@@ -82,6 +82,84 @@ describe("what comes in", () => {
   });
 });
 
+describe("a text that comes in", () => {
+  const HALF = "\ud83d";
+  const named = async (name: string) => okOf(await change("room-1", [{ do: "set", id: "p-3", name }])).room.pieces.find(({ id }) => id === "p-3")?.name;
+
+  it.each([
+    ["half a character", `Low table ${HALF}`, "Low table"],
+    ["what turns letters round, and what breaks a line", "\u202eMy\n\u200btable\u2028two", "My table two"],
+    ["an emoji joined of several, whole", "Us 👨‍👩‍👧 ❤️‍🔥", "Us 👨‍👩‍👧 ❤️‍🔥"],
+    ["a joiner that joins nothing", "Low ta\u200dble", "Low table"],
+  ])("is a name without what cannot stand in one: %s", async (_what, sent, kept) => {
+    expect(await named(sent)).toBe(kept);
+    expect(onFile().furniture.find(({ id }) => id === "3")?.label).toBe(kept);
+  });
+
+  it.each([["\u200b"], [" \n "], [HALF], ["\u3164"], ["\u2800\u2800"]])("is no name when nothing of it would be seen", async (name) => {
+    expect(await change("room-1", [{ do: "set", id: "p-3", name }])).toEqual({ no: { code: "not_understood", about: "changes.0.name" } });
+    expect(await ask("list", { do: "rename", room: "room-1", name })).toEqual({ no: { code: "not_understood", about: "name" } });
+  });
+
+  it("is refused as an id or a word with half a character in it, and never said back with one", async () => {
+    expect(await ask("room", { room: `room${HALF}` })).toEqual({ no: { code: "not_understood", about: "room" } });
+    expect(await ask("change", { room: "new", once: `a-word-of-its-own${HALF}`, trial: true, changes: [] })).toEqual({ no: { code: "not_understood", about: "once" } });
+    const odd = `${"a".repeat(39)}😀${HALF}`;
+    expect(await change("room-1", [{ do: "clear", [odd]: 1 }])).toEqual({ no: { code: "not_understood", about: `changes.0.${"a".repeat(39)}😀` } });
+  });
+});
+
+describe("a call that takes long", () => {
+  afterEach(() => vi.restoreAllMocks());
+  /** Every look at the clock is that much later. */
+  const slow = (ms: number) => {
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => (now += ms));
+  };
+  const many = Array.from({ length: 100 }, (_, i) => ({ do: "set", id: "p-3", at: [2 + i / 1000, 1.85] }));
+
+  it("lets the page in between its changes, and is done like any other", async () => {
+    let turns = 0;
+    vi.stubGlobal("scheduler", { postTask: async (run: () => void) => void (turns++, run()) });
+    slow(9);
+    okOf(await change("room-1", many));
+    vi.unstubAllGlobals();
+    expect(turns).toBeGreaterThanOrEqual(100);
+    expect(file.writes).toBe(1);
+  });
+
+  it("is given up whole once it has worked too long, and writes nothing", async () => {
+    slow(100);
+    expect(await change("room-1", many)).toEqual({ no: { code: "failed" } });
+    expect(file.writes).toBe(0);
+  });
+});
+
+it("writes nothing when the time ran out while the write was looked at", async () => {
+  let now = 1000;
+  vi.spyOn(Date, "now").mockImplementation(() => now);
+  const asText = JSON.stringify;
+  let rooms = 0;
+  // The room is put into words twice: once the work on it is done, and at the write's turn.
+  vi.spyOn(JSON, "stringify").mockImplementation(((value: unknown, ...rest: []) => {
+    if (typeof value === "object" && value !== null && "dimensions" in value && ++rooms === 2) now += 60_000;
+    return asText(value, ...rest);
+  }) as typeof JSON.stringify);
+  const said = await ask("change", { room: "room-1", seen: seenOf(), trial: false, changes: moved });
+  vi.restoreAllMocks();
+  expect(rooms).toBeGreaterThanOrEqual(2);
+  expect(said).toEqual({ no: { code: "busy" } });
+  expect(file.writes).toBe(0);
+});
+
+it("writes nothing for a room whose answer would not fit a message", async () => {
+  file.state.roomMap = { ...file.state.roomMap!, furniture: Array.from({ length: 900 }, (_, i) => ({ id: `f${i}`, type: "chair" as const, x: 1, y: 1, width: 0.5, height: 0.5, label: "🪑".repeat(40) })) };
+  for (const trial of [true, false]) {
+    expect(await change("room-1", [{ do: "set", id: "p-f1", at: [2, 2] }], { trial })).toEqual({ no: { code: "full", about: "room-1" } });
+  }
+  expect(file.writes).toBe(0);
+});
+
 describe("reading", () => {
   it("writes nothing, whatever is read", async () => {
     await readRooms();
@@ -94,6 +172,17 @@ describe("reading", () => {
   it("says nothing of ports, addresses or the bridge's ids", async () => {
     const all = JSON.stringify([await readRooms(), await readRoom(), await readRoom("room-2")]);
     for (const secret of ["COM3", "10.0.0", "service-1", "area-1", "bridge"]) expect(all).not.toContain(secret);
+  });
+
+  it("leaves out a stored name of which nothing would be seen, and cleans the others", async () => {
+    const [first, second, ...rest] = file.state.roomMap!.furniture;
+    file.state.roomMap = { ...file.state.roomMap!, furniture: [{ ...first!, label: "\u200b" }, { ...second!, label: "Low\u202e unit" }, ...rest] };
+    const { pieces } = await readRoom();
+    expect(pieces[0]).not.toHaveProperty("name");
+    expect(pieces[1]?.name).toBe("Low unit");
+    file.state.roomLayouts!.rooms[1]!.name = "\u200b";
+    expect((await readRooms()).rooms[1]).toEqual({ id: "room-2", name: "Room 2" });
+    expect((await readRoom("room-2")).name).toBe("Room 2");
   });
 
   it("has the room on screen as it is there, with an edit that is not saved yet", async () => {

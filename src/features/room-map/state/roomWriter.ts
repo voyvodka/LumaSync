@@ -124,6 +124,8 @@ interface OnScreen {
   writeOutside: (edit: OutsideWrite["edit"]) => Promise<OutsideWriteResult>;
   /** The room as it was before the first of those, as one step that undo takes back. `stored`: the file as it is. */
   putBack: (stored: ShellState, asked: Pick<PutBack, "unlessEdited" | "allow">) => Promise<PutBackResult>;
+  /** The lights as the bridge has them, into every room and what is shown here. */
+  takeLights: (read: HueAreaRead) => Promise<boolean>;
   /** Another room opens in this turn of the queue. */
   changeRoom: (change: CopiesChange) => Promise<RoomChangeResult>;
   /** What was done from outside stays: no copy of the room is written later. */
@@ -297,6 +299,16 @@ export function readRoomsNow(): Promise<RoomsRead | null> {
     const layouts = normalizeRoomLayouts(stored.roomLayouts);
     const open = (screen?.roomId() === layouts.activeId ? screen.room() : stored.roomMap) ?? DEFAULT_ROOM_MAP;
     return { rooms: { layouts, open, copies: normalizeRoomCopies(stored.roomCopies) }, stored };
+  });
+}
+
+/** The lights of an area as the bridge has them now, into every room under their new numbers, as the editor does when it
+ *  reads them. Nobody's edit: no copy is made and no step to undo. False when the file could not be written. */
+export function takeLightsFromOutside(read: HueAreaRead): Promise<boolean> {
+  if (screen) return screen.takeLights(read);
+  return inTurn(null, false, async () => {
+    await shellStore.update((stored) => readLightsInRooms(stored, read));
+    return true;
   });
 }
 
@@ -688,6 +700,7 @@ export function createRoomMap(): RoomMap {
     roomId: () => view.map.roomId,
     room: () => view.map.config,
     dispatch,
+    takeLights: (read) => takeLights(read),
     waitForHand: (run) => {
       if (!held && pending === null) return false;
       others.push(run);

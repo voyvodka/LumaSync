@@ -1,6 +1,6 @@
 // One room under the changes of one call: each is an edit as the editor makes it, on the room the one before left.
+import { classifyFurniture } from "@/features/room-view/model/furnitureModel";
 import { ridersOf } from "@/features/room-view/model/riders";
-import { classifyFurniture, type FurnitureModel } from "@/features/room-view/model/furnitureModel";
 import { takenAlong } from "@/features/room-map/model/carryLanding";
 import { shiftAllInside } from "@/features/room-map/model/insideWalls";
 import { furnitureObjectId, TV_ANCHOR_OBJECT_ID } from "@/features/room-map/model/objectId";
@@ -12,7 +12,7 @@ import { editedRoom, type RoomMapPatch } from "@/features/room-map/state/roomMap
 import { coveredPieces } from "@/features/room-view/model/deskPlan";
 import { type FurniturePlacement, resolveRoomFootprint, type RoomCorner, type RoomMapConfig, type RoomStructure, type TvAnchorPlacement } from "@/shared/contracts/roomMap";
 
-import { mm, screenStandsOn } from "./describe";
+import { type Models, mm, screenStandsOn } from "./describe";
 import { THINGS_MAX } from "./limits";
 import { isLocked, type LightFacts, type Thing, thingsIn } from "./things";
 import { refuse } from "./wire";
@@ -21,7 +21,7 @@ import { refuse } from "./wire";
 export const roomAfter = (room: RoomMapConfig, patch: RoomMapPatch): RoomMapConfig => editedRoom("", room, { type: "apply", patch });
 
 /** The `n`th id that `seed` gives. */
-export const idFrom = (seed: string, n: number): string => shortHash(`${seed}|${n}`);
+const idFrom = (seed: string, n: number): string => shortHash(`${seed}|${n}`);
 
 /** What the piece covers, a box for each part. */
 export const boxesOf = (piece: FurniturePlacement | TvAnchorPlacement): Box[] => ("type" in piece ? coveredPieces(wallHeld(piece)) : [piece]).map(boxAround);
@@ -31,6 +31,8 @@ export class Hands {
   readonly made: string[] = [];
   /** What a change named, which went nowhere by itself. */
   readonly asked = new Set<string>();
+  /** What a change took out. */
+  readonly out = new Set<string>();
   private readonly names = new Map<string, string>();
   private given = 0;
 
@@ -47,7 +49,7 @@ export class Hands {
     this.room = roomAfter(this.room, patch);
   }
 
-  models(): Map<string, FurnitureModel> {
+  models(): Models {
     return classifyFurniture(this.room);
   }
 

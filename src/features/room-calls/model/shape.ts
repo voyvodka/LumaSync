@@ -1,4 +1,6 @@
 // Reads what came in, field by field. Whatever is not as it should be is refused by its place, and never thrown past.
+import { cutText } from "@/shared/lib/wholeText";
+
 import { ID_MAX, NAME_MAX } from "./limits";
 import { type At, refuse, type Size } from "./wire";
 
@@ -19,17 +21,31 @@ export const degrees = within(-36_000, 36_000);
 export const whole: Read<number> = (value, at) => (Number.isSafeInteger(value) && (value as number) >= 0 ? (value as number) : bad(at));
 export const yesOrNo: Read<boolean> = (value, at) => (typeof value === "boolean" ? value : bad(at));
 
+/** Half a character: no message with one in it is read on the other side. */
+const HALF = /\p{Surrogate}/u;
+
 export const text =
   (most: number, least = 1): Read<string> =>
   (value, at) =>
-    typeof value === "string" && value.length >= least && value.length <= most ? value : bad(at);
+    typeof value === "string" && value.length >= least && value.length <= most && !HALF.test(value) ? value : bad(at);
 export const id = text(ID_MAX);
 export const word = text(40);
 
-/** Everything that is no letter on a line, and what turns the letters after it round. */
-const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]+/g;
-export const cleaned = (name: string): string => Array.from(name.replace(UNSEEN, " ").replace(/\s+/g, " ").trim()).slice(0, NAME_MAX).join("").trim();
-export const name: Read<string> = (value, at) => (typeof value === "string" && Array.from(value).length <= NAME_MAX ? cleaned(value) : bad(at));
+/** An emoji joined of several, which its joiners hold together; or what is no letter on a line and what turns those after
+ *  it round. */
+const JOINED_OR_UNSEEN = /(\p{Extended_Pictographic}[\ufe0f\p{Emoji_Modifier}]*(?:\u200d\p{Extended_Pictographic}[\ufe0f\p{Emoji_Modifier}]*)+)|\p{Format}/gu;
+/** What breaks a line, and the letters that show nothing. */
+const BLANKS = /[\s\p{Control}\p{Zl}\p{Zp}\u115f\u1160\u2800\u3164\uffa0]+/gu;
+
+/** A name as it can stand on a line; empty where nothing of it would be seen. */
+export const cleaned = (name: string): string => cutText(name.replace(JOINED_OR_UNSEEN, (_all, joined?: string) => joined ?? "").replace(BLANKS, " ").trim(), NAME_MAX).trim();
+
+/** Empty for none. One that only looks empty is refused. */
+export const name: Read<string> = (value, at) => {
+  if (typeof value !== "string" || Array.from(value).length > NAME_MAX) return bad(at);
+  const seen = cleaned(value);
+  return seen === "" && value !== "" ? bad(at) : seen;
+};
 
 export const oneOf =
   <T extends string>(...words: readonly T[]): Read<T> =>
@@ -55,7 +71,7 @@ export function fields<S extends Shape>(value: unknown, at: string, shape: S, st
   const out: Record<string, unknown> = {};
   for (const key of Object.keys(given)) {
     if (Object.prototype.hasOwnProperty.call(shape, key)) out[key] = shape[key]!(given[key], under(key));
-    else if (strict) bad(under(key.slice(0, 40)));
+    else if (strict) bad(under(cutText(key, 40)));
   }
   return out as Fields<S>;
 }

@@ -12,7 +12,6 @@ import {
   putRoomBack,
   readRoomsNow,
   removeFromOutside,
-  type RoomsRead,
   writeFromOutside,
 } from "@/features/room-map/state/roomWriter";
 import { stripsOf } from "@/features/strips/model/stripSelectors";
@@ -22,9 +21,8 @@ import { parseCommandError } from "@/shared/contracts/status";
 import { carryOut, type CarriedOut } from "./model/carryOut";
 import { catalogue } from "./model/catalogue";
 import { type Change, readChanges } from "./model/changes";
-import { describeRoom, wholeRoom } from "./model/describe";
-import { idFrom } from "./model/hands";
-import { CHANGES_MAX, MESSAGE_MAX_BYTES } from "./model/limits";
+import { describeRoom } from "./model/describe";
+import { MESSAGE_MAX_BYTES } from "./model/limits";
 import {
   blankRoom,
   copiedInto,
@@ -41,13 +39,14 @@ import {
   roomIdOf,
   roomIn,
   seen,
+  seenAs,
   withRoom,
 } from "./model/roomList";
+import { Pace } from "./model/pace";
 import { fields, id, name, needed, yesOrNo } from "./model/shape";
-import { type LightFacts, thingsIn } from "./model/things";
 import { type CalledLights, type CalledRoom, type CalledRooms, type ChangedRoom, type Refusal, refuse, Refused } from "./model/wire";
-import { readLightFacts } from "./state/lightFacts";
 import { lightsNow } from "./state/lightsNow";
+import { numbersTaken, roomsNow } from "./state/roomsNow";
 
 /** Who asks waits half a minute; what is saved later is saved for nobody. */
 const WAIT_MS = 28_000;
@@ -59,20 +58,23 @@ interface Turn {
 }
 type Call = (given: unknown, turn: Turn) => Promise<unknown>;
 
+const bytesOf = (text: string) => new TextEncoder().encode(text).length;
+/** What stands round the room in an answer. */
+const ENVELOPE_BYTES = 256;
+
 const words = () => i18next.t.bind(i18next) as TFunction;
-const roomsNow = async (): Promise<RoomsRead> => (await readRoomsNow()) ?? refuse("failed");
 
 /** What the writer asks for at its turn, kept with what it came to: it can ask more than once, and a refusal in there
  *  is the call's answer and no fault of the file. */
-function decided<T>(turn: Turn) {
-  const made: { value?: T; refused?: unknown } = {};
+function decided(turn: Turn) {
+  const made: { refused?: unknown } = {};
   return {
-    ask<R>(run: () => { value: T; write: R }): R | null {
-      delete made.value;
+    ask<R>(run: () => R): R | null {
       delete made.refused;
       try {
-        const { value, write } = run();
-        made.value = value;
+        const write = run();
+        // Asked after the work and not before it alone: later than this nobody hears of what is written.
+        if (Date.now() > turn.until) refuse("busy");
         turn.begun = true;
         return write;
       } catch (error) {
@@ -80,9 +82,9 @@ function decided<T>(turn: Turn) {
         return null;
       }
     },
-    get(): T {
+    /** Throws what it was refused with. */
+    settle(): void {
       if (made.refused !== undefined) throw made.refused;
-      return made.value ?? refuse("failed");
     },
   };
 }
@@ -95,88 +97,118 @@ function notDone(said: string, roomId: string): void {
 }
 
 async function readRoom(given: unknown): Promise<CalledRoom> {
-  const read = await roomsNow();
-  const { room = read.rooms.layouts.activeId } = fields(given, "", { room: id });
-  const config = roomIn(read.rooms, room);
-  return describeRoom({ id: room, name: nameOfRoom(read.rooms, room, words()) }, config, await readLightFacts(read));
+  const { room } = fields(given, "", { room: id });
+  const { rooms, facts } = await roomsNow();
+  const roomId = room ?? rooms.layouts.activeId;
+  const config = roomIn(rooms, roomId);
+  return describeRoom({ id: roomId, name: nameOfRoom(rooms, roomId, words()) }, config, facts);
 }
 
 async function readLights(given: unknown): Promise<CalledLights> {
   // To say how the lights are would be to say they were set.
   if (typeof given === "object" && given !== null && "set" in given) refuse("not_understood", { about: "set" });
-  const read = await roomsNow();
-  return lightsNow(read, await readLightFacts(read), words());
+  const now = await roomsNow();
+  return lightsNow(now, now.facts, words());
 }
 
 const NEW_ROOM = "new";
 const CHANGE = { room: id, seen, once, name, trial: yesOrNo, changes: readChanges };
 
-const answerOf = (roomId: string, title: string, { after, made, along }: Pick<CarriedOut, "after" | "made" | "along">, facts: LightFacts): ChangedRoom => ({
-  room: describeRoom({ id: roomId, name: title }, after, facts),
-  made,
-  along,
-});
+/** The room was another at the write's turn than the one the work was done on, though nobody edited it: numbers of the
+ *  bridge, or a port. */
+class Again extends Error {}
+const TRIES = 3;
+
+/** `attempt` until the room stays as it was found for as long as the work on it takes. */
+async function untilStill<T>(attempt: () => Promise<T>): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await attempt();
+    } catch (error) {
+      if (!(error instanceof Again)) throw error;
+      if (i === TRIES) return refuse("busy");
+    }
+  }
+}
+
+/** The answer, while it fits a message: known before anything is written, or a change would be made and never told. */
+function fitting(roomId: string, { said, made, along, gone }: Omit<CarriedOut, "patch" | "after">): ChangedRoom {
+  const answer: ChangedRoom = { room: said, made, along, ...(gone.length > 0 && { gone }) };
+  return bytesOf(JSON.stringify(answer)) > MESSAGE_MAX_BYTES - ENVELOPE_BYTES ? refuse("full", { about: roomId }) : answer;
+}
 
 async function change(given: unknown, turn: Turn): Promise<ChangedRoom> {
   const { room, trial, changes, ...asked } = fields(given, "", CHANGE);
   const [roomId, isTrial, all] = [needed(room, "room"), needed(trial, "trial"), needed(changes, "changes")];
-  if (roomId === NEW_ROOM) return newRoom(needed(asked.once, "once"), asked.name, all, isTrial, turn);
+  if (roomId === NEW_ROOM) {
+    const word = needed(asked.once, "once");
+    return untilStill(() => newRoom(word, asked.name, all, isTrial, turn));
+  }
   const said = needed(asked.seen, "seen");
-  const read = await roomsNow();
-  const facts = await readLightFacts(read);
-  const title = nameOfRoom(read.rooms, roomId, words());
-  const carried = (now: RoomMapConfig): CarriedOut => {
-    if (roomVersion(now) !== said) refuse("changed", { about: roomId });
-    return carryOut(now, all, facts, said);
-  };
-  if (isTrial) return answerOf(roomId, title, carried(roomIn(read.rooms, roomId)), facts);
+  return untilStill(async () => {
+    const now = await roomsNow(!isTrial);
+    const config = roomIn(now.rooms, roomId);
+    const isOther = roomVersion(config) !== said;
+    if (isTrial) seenAs(config, said, roomId);
+    // Another by what a person has in their hand is not another yet: the write waits until they let go, and then sees.
+    const work = isOther ? null : await carryOut({ id: roomId, name: nameOfRoom(now.rooms, roomId, words()) }, config, all, now.facts, said, new Pace(turn.until));
+    const answer = work && fitting(roomId, work);
+    if (isTrial && answer) return answer;
 
-  const done = decided<CarriedOut>(turn);
-  const result = await writeFromOutside({
-    roomId,
-    until: turn.until,
-    edit: (now) =>
+    if (work) await numbersTaken(now);
+    const base = JSON.stringify(config);
+    const done = decided(turn);
+    const edit = (found: RoomMapConfig) =>
       done.ask(() => {
-        const value = carried(now);
-        return { value, write: value.patch };
-      }),
+        seenAs(found, said, roomId);
+        if (!work || JSON.stringify(found) !== base) throw new Again();
+        return work.patch;
+      });
+    const result = await writeFromOutside({ roomId, until: turn.until, edit });
+    notDone(result, roomId);
+    done.settle();
+    return answer ?? refuse("failed");
   });
-  notDone(result, roomId);
-  return answerOf(roomId, title, done.get(), facts);
-}
-
-/** What a call made in a room that is there already, by the ids it gives. */
-function madeBefore(config: RoomMapConfig, seed: string, facts: LightFacts): string[] {
-  const own = new Map(thingsIn(wholeRoom(config), facts).flatMap((thing) => (thing.sort === "strip" || !("id" in thing.item) ? [] : [[thing.item.id, thing.id] as const])));
-  return Array.from({ length: 2 * CHANGES_MAX }, (_, i) => own.get(idFrom(seed, i))).filter((one) => one !== undefined);
 }
 
 async function newRoom(word: string, called: string | undefined, changes: readonly Change[], isTrial: boolean, turn: Turn): Promise<ChangedRoom> {
-  const read = await roomsNow();
-  const facts = await readLightFacts(read);
+  const now = await roomsNow(!isTrial);
+  const { rooms, facts } = now;
   const t = words();
   const roomId = roomIdOf(word);
-  const make = (rooms: RoomsNow) => {
-    if (isMade(rooms, roomId)) {
-      const after = roomIn(rooms, roomId);
-      return { value: answerOf(roomId, nameOfRoom(rooms, roomId, t), { after, made: madeBefore(after, word, facts), along: [] }, facts), write: null };
-    }
-    const carried = carryOut(blankRoom(rooms), changes, facts, word);
-    const write = withRoom(rooms, { id: roomId, name: called || undefined, config: carried.after });
-    const title = nameOfRoom({ layouts: write.roomLayouts, open: carried.after }, roomId, t);
-    // What an empty room had is nothing that a caller could have placed.
-    return { value: answerOf(roomId, title, { ...carried, along: [] }, facts), write };
-  };
-  if (isTrial) return make(read.rooms).value;
-  const done = decided<ChangedRoom>(turn);
-  notDone(await openFromOutside({ until: turn.until, change: (rooms) => done.ask(() => make(rooms)) }), roomId);
-  return done.get();
+  const blank = blankRoom(rooms);
+  const roomFor = (all: RoomsNow, config: RoomMapConfig) => withRoom(all, { id: roomId, name: called || undefined, config });
+  const work = (called: { id: string; name: string }) => carryOut(called, blank, changes, facts, word, new Pace(turn.until));
+  if (isMade(rooms, roomId)) {
+    const said = describeRoom({ id: roomId, name: nameOfRoom(rooms, roomId, t) }, roomIn(rooms, roomId), facts);
+    // Done once more for the ids alone, which come out the same; those of them that are still there are told.
+    const first = await work(said).catch((error: unknown) => (error instanceof Refused ? { made: [] } : Promise.reject(error)));
+    const there = new Set([...said.openings, ...said.pieces, ...said.screens, ...said.lamps].map((thing) => thing.id));
+    return fitting(roomId, { said, made: first.made.filter((one) => there.has(one)), along: [], gone: [] });
+  }
+  const name = nameOfRoom({ layouts: roomFor(rooms, blank).roomLayouts, open: blank }, roomId, t);
+  const { after, ...carried } = await work({ id: roomId, name });
+  // What an empty room had is nothing that a caller could have placed.
+  const answer = fitting(roomId, { ...carried, along: [] });
+  if (isTrial) return answer;
+
+  await numbersTaken(now);
+  const base = JSON.stringify(blank);
+  const done = decided(turn);
+  const make = (found: RoomsNow) =>
+    done.ask(() => {
+      if (isMade(found, roomId) || JSON.stringify(blankRoom(found)) !== base) throw new Again();
+      return roomFor(found, after);
+    });
+  notDone(await openFromOutside({ until: turn.until, change: make }), roomId);
+  done.settle();
+  return answer;
 }
 
 async function writeList(asked: ListChange, turn: Turn): Promise<void> {
   const { until } = turn;
   const { room } = asked;
-  const done = decided<true>(turn);
+  const done = decided(turn);
   const isSeen = (config: RoomMapConfig) => {
     const same = "seen" in asked && roomVersion(config) === asked.seen;
     turn.begun ||= same;
@@ -186,17 +218,17 @@ async function writeList(asked: ListChange, turn: Turn): Promise<void> {
     case "open": {
       const said = await openFromOutside({
         until,
-        change: (rooms, strips) => done.ask(() => ({ value: true, write: rooms.layouts.activeId === room ? null : opened(rooms, room, strips, newStripId) })),
+        change: (rooms, strips) => done.ask(() => (rooms.layouts.activeId === room ? null : opened(rooms, room, strips, newStripId))),
       });
       notDone(said, room);
-      done.get();
+      done.settle();
       return;
     }
     case "copy":
     case "rename": {
       const edit = (rooms: RoomsNow) => (asked.do === "rename" ? renamed(rooms, asked) : isMade(rooms, roomIdOf(asked.once)) ? null : copiedInto(rooms, asked));
-      notDone(await editListFromOutside({ until, edit: (rooms) => done.ask(() => ({ value: true, write: edit(rooms) })) }), room);
-      done.get();
+      notDone(await editListFromOutside({ until, edit: (rooms) => done.ask(() => edit(rooms)) }), room);
+      done.settle();
       return;
     }
     case "set_aside": {
@@ -216,9 +248,11 @@ async function writeList(asked: ListChange, turn: Turn): Promise<void> {
 
 async function list(given: unknown, turn: Turn): Promise<CalledRooms> {
   const asked = readListChange(given);
-  const read = await roomsNow();
-  let rooms = listAfter(read.rooms, asked, stripsOf(read.stored), words());
+  const now = await roomsNow(!asked.trial);
+  let rooms = listAfter(now.rooms, asked, stripsOf(now.stored), words());
   if (!asked.trial) {
+    // A room is told by what it was read as, and it was read with the lamps under their numbers of now.
+    if ("seen" in asked) await numbersTaken(now);
     await writeList(asked, turn);
     rooms = (await readRoomsNow())?.rooms ?? rooms;
   }
@@ -227,7 +261,7 @@ async function list(given: unknown, turn: Turn): Promise<CalledRooms> {
 
 const CALLS: Readonly<Record<string, Call>> = {
   catalogue: async () => catalogue(),
-  rooms: async () => describeRooms((await roomsNow()).rooms, words()),
+  rooms: async () => describeRooms(((await readRoomsNow()) ?? refuse("failed")).rooms, words()),
   room: readRoom,
   lights: readLights,
   change,
@@ -235,8 +269,6 @@ const CALLS: Readonly<Record<string, Call>> = {
 };
 /** The calls that are answered. */
 export const CALL_NAMES: readonly string[] = Object.keys(CALLS);
-
-const bytesOf = (text: string) => new TextEncoder().encode(text).length;
 
 function refusalFor(error: unknown): Refusal {
   if (error instanceof Refused) return error.refusal;

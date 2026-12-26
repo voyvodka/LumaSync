@@ -24,14 +24,18 @@ export function roomIn({ layouts, open }: RoomsNow, roomId: string): RoomMapConf
   return room ?? refuse("not_found", { about: roomId });
 }
 
-export const nameOfRoom = ({ layouts, open }: Pick<RoomsNow, "layouts" | "open">, roomId: string, t: TFunction): string => cleaned(roomNames(layouts, open, t).get(roomId) ?? "");
+/** A name of which nothing would be seen gives way to the room's number. */
+const shown = (name: string | undefined, at: number, t: TFunction): string => cleaned(name ?? "") || t("roomMap:rooms.defaultName", { N: String(at + 1) });
+
+export const nameOfRoom = ({ layouts, open }: Pick<RoomsNow, "layouts" | "open">, roomId: string, t: TFunction): string =>
+  shown(roomNames(layouts, open, t).get(roomId), layouts.rooms.findIndex((room) => room.id === roomId), t);
 
 export function describeRooms(rooms: RoomsNow, t: TFunction): CalledRooms {
   const names = roomNames(rooms.layouts, rooms.open, t);
   return {
     open: rooms.layouts.activeId,
-    rooms: rooms.layouts.rooms.filter((room) => room.id.length <= ID_MAX).map((room) => ({ id: room.id, name: cleaned(names.get(room.id) ?? "") })),
-    removed: rooms.copies.removed.filter((room) => room.id.length <= ID_MAX).map((room) => ({ id: room.id, name: cleaned(removedRoomName(room, t)) })),
+    rooms: rooms.layouts.rooms.map((room, at) => ({ id: room.id, name: shown(names.get(room.id), at, t) })).filter(({ id }) => id.length <= ID_MAX),
+    removed: rooms.copies.removed.map((room, at) => ({ id: room.id, name: shown(removedRoomName(room, t), at, t) })).filter(({ id }) => id.length <= ID_MAX),
   };
 }
 
@@ -93,7 +97,8 @@ export function opened(rooms: RoomsNow, roomId: string, strips: readonly SavedSt
   return switchRoom(rooms.layouts, rooms.open, roomId, strips, newStripId) ?? refuse("failed");
 }
 
-const seenAs = (config: RoomMapConfig, said: string, roomId: string): void => {
+/** Refuses a room that is another than the one that was read. */
+export const seenAs = (config: RoomMapConfig, said: string, roomId: string): void => {
   if (roomVersion(config) !== said) refuse("changed", { about: roomId });
 };
 

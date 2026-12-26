@@ -25,7 +25,9 @@ import {
 import type { ChangeOf } from "./changes";
 import { middleOf, mm, screenStandsOn, turnOfPiece } from "./describe";
 import type { Hands } from "./hands";
-import { known, placeOver } from "./putPiece";
+import { coloursOf, type PieceKind, sizesOf, standsOf } from "./kinds";
+import { known, only, OF_A_PIECE, placeOver, sized } from "./putPiece";
+import { needed } from "./shape";
 import { SCREEN_ID } from "./things";
 import { refuse } from "./wire";
 
@@ -34,6 +36,8 @@ const OFF_WALL = 0.3;
 /** As high as a TV's feet hold it over what it stands on. */
 const ON_FEET = 0.06;
 const HAIR = 0.0015;
+/** Between one height of a stand and the next that is the same to who asks by eye. */
+const STAND_SLACK = 0.06;
 const ASPECTS = Object.values(SCREEN_ASPECTS);
 
 function newScreen(h: Hands, kind: ScreenKind, isPlaced: boolean): void {
@@ -134,4 +138,26 @@ export function setScreen(h: Hands, change: ChangeOf<"screen">): void {
   if (over() > Math.max(wasOver, 0) + HAIR) mounted(mm(ceiling - height / 2));
   if (over() > Math.max(wasOver, 0) + HAIR || heightOf(h).mount - height / 2 < Math.min(before.mount - before.height / 2, 0) - HAIR) refuse("does_not_fit");
   if (host && screenStandsOn(h.room, h.models())?.id !== host.id) refuse("does_not_fit");
+}
+
+/** A monitor put into a room that has no screen is the one the lights follow, as the library's own is. */
+export function putFollowed(h: Hands, change: ChangeOf<"put">, kind: PieceKind): void {
+  const { where, as, at, turn, on, size, shape, legs } = change;
+  only(change, OF_A_PIECE, where);
+  // The followed screen goes by no name of its own.
+  if (change.name) refuse("not_understood", { about: `${where}.name` });
+  known(change.colour, coloursOf(kind));
+  if (change.under !== undefined && !standsOf(kind).includes("under")) refuse("does_not_fit");
+  if (on === undefined) needed(at, `${where}.at`);
+  const width = sized(size, sizesOf(kind))?.[0];
+  const aspect = known(shape as (typeof ASPECTS)[number] | undefined, ASPECTS) ?? SCREEN_ASPECTS.R16_9;
+  const inches = width === undefined ? undefined : screenDiagonal(width, screenHeightPerWidth(aspect), "inch");
+  setScreen(h, { do: "screen", where, kind: SCREEN_KINDS.MONITOR, as, at, turn, on, inches, aspect: shape, held_by: legs });
+  if (size) {
+    const { support, height, mount } = heightOf(h);
+    const bottom = support + size[2] - height;
+    // As tall as one on its own stand is left there, where a desk takes it along by itself.
+    if (Math.abs(bottom - (mount - height / 2)) > STAND_SLACK) setScreen(h, { do: "screen", where, bottom });
+  }
+  h.made.push(SCREEN_ID);
 }

@@ -69,6 +69,7 @@ const DONE: Row[] = [
   ["a screen put on another piece", STUDY, [{ do: "put", kind: "tv_unit", as: "unit", at: [1.5, 1.8], turn: 180 }, { do: "screen", kind: "tv", inches: 50, on: "unit" }], { screen: { kind: "tv", inches: 50, on: "$0", turn: 180 } }],
   ["another screen where there is none", STUDY, [{ do: "take_out", id: "screen" }, { do: "screen", as: "tv", kind: "tv", inches: 55, at: [2.5, 0.1] }, { do: "strip", light: STRIP, behind: "tv" }], { screen: { kind: "tv", inches: 55, at: [2.5, 0.1], turn: 0 } }],
 
+  ["a monitor put where no screen is becomes it", STUDY, [{ do: "take_out", id: "screen" }, { do: "put", kind: "monitor", as: "mine", on: "p-1", size: [0.797, 0.2, 0.436], shape: "21:9", legs: "arm" }, { do: "put", kind: "speaker", at: [0.95, 0.3], on: "p-1" }, { do: "strip", light: STRIP, behind: "mine" }], { screen: { kind: "monitor", aspect: "21:9", held_by: "arm", on: "p-1", inches: 34.1, turn: 0 }, $0: { kind: "monitor" }, $1: { kind: "speaker" } }],
   // The lights
   ["a Hue lamp", LIVING, [{ do: "lamp", light: LAMP, looks: "table_lamp", at: [1, 1], height: 0.8 }], { [LAMP]: { looks: "table_lamp", at: [1, 1], height: 0.8, turn: undefined } }],
   ["a Hue lamp that shines one way", LIVING, [{ do: "lamp", light: LAMP, looks: "play_bar", at: [1, 1], height: 0.8, turn: 90 }], { [LAMP]: { looks: "play_bar", turn: 90 } }],
@@ -116,6 +117,9 @@ const NOT: [what: string, room: string, changes: object[], no: Refusal][] = [
   ["a Hue lamp taken out", LIVING, [{ do: "take_out", id: LAMP }], { code: "does_not_fit", about: LAMP }],
   ["a strip on the network, which no room shows", LIVING, [{ do: "strip", light: WLED, points: [[1, 1, 0], [2, 1, 0]] }], { code: "does_not_fit", about: "changes.0" }],
   ["a strip through a wall", STUDY, [{ do: "strip", light: STRIP, points: [[5, 2.4, 0], [2.4, 4.2, 0]] }], { code: "does_not_fit", about: "changes.0" }],
+  ["a strip of no length", LIVING, [{ do: "strip", light: STRIP, points: [[1, 1, 0], [1.005, 1, 0]] }], { code: "does_not_fit", about: "changes.0" }],
+  ["a strip that turns on the spot", LIVING, [{ do: "strip", light: STRIP, points: [[1, 1, 0], [1, 1, 0.004], [2, 1, 0]] }], { code: "does_not_fit", about: "changes.0" }],
+  ["a name for the followed screen", STUDY, [{ do: "take_out", id: "screen" }, { do: "put", kind: "monitor", on: "p-1", name: "Mine" }], { code: "not_understood", about: "changes.1.name" }],
   ["a strip nowhere and one in two ways", LIVING, [{ do: "strip", light: STRIP }], { code: "not_understood", about: "changes.0" }],
   ["an outline that is no room", LIVING, [{ do: "size", corners: [[0, 0], [3, 1], [3, 3], [0, 3]], height: 2.5 }], { code: "does_not_fit", about: "changes.0" }],
   ["a ceiling too low to stand under", LIVING, [{ do: "size", corners: [[0, 0], [3, 0], [3, 3], [0, 3]], height: 1 }], { code: "does_not_fit", about: "changes.0" }],
@@ -178,5 +182,27 @@ describe("a room of another size", () => {
     expect(okOf(await change(LIVING, [{ do: "size", corners, height: 2.6 }])).room.corners).toEqual(corners);
     const plain = [[0, 0], [5, 0], [5, 3.9], [0, 3.9]];
     expect(okOf(await change(LIVING, [{ do: "size", corners: plain, height: 2.6 }])).room.corners).toEqual(plain);
+  });
+});
+
+describe("what is no thing of its own any more", () => {
+  it("is said of a monitor that the screen's place went to", async () => {
+    const { made } = okOf(await change(STUDY, [{ do: "put", kind: "monitor", on: "p-1" }]));
+    const { room, gone } = okOf(await change(STUDY, [{ do: "take_out", id: "screen" }]));
+    expect(room.screens).toHaveLength(1);
+    expect(gone).toEqual(made);
+  });
+
+  it("is said of a desk that became the wing of another, and of one the call itself put", async () => {
+    const side = { do: "put", kind: "desk", at: [2.5, 0.75], turn: 0, size: [0.6, 1.5, 0.755] };
+    const [first] = okOf(await change(STUDY, [side])).made;
+    const joined = okOf(await change(STUDY, [{ do: "set", id: "p-1", shape: "cornerRight" }]));
+    expect(joined.gone).toEqual([first]);
+    expect(joined.room.pieces.map(({ id }) => id)).not.toContain(first);
+  });
+
+  it("is not said where nothing went, or a change took it out", async () => {
+    expect(okOf(await change(LIVING, [{ do: "take_out", id: "p-3" }]))).not.toHaveProperty("gone");
+    expect(okOf(await change(LIVING, [{ do: "clear" }]))).not.toHaveProperty("gone");
   });
 });

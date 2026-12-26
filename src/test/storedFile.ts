@@ -1,6 +1,8 @@
 // The settings file in memory, in place of the store's own.
 import type { ShellState } from "@/shared/contracts/shell";
 
+import { asRustReads } from "./illFormedText";
+
 export const file = {
   state: {} as Partial<ShellState>,
   reads: 0,
@@ -27,7 +29,7 @@ export const shellStore = {
     if (partial === null) return file.state;
     if (file.full) throw new Error("disk full");
     file.writes += 1;
-    file.state = JSON.parse(JSON.stringify({ ...file.state, ...partial })) as Partial<ShellState>;
+    file.state = asRustReads({ ...file.state, ...partial });
     return file.state;
   },
   onSaved: () => () => {},

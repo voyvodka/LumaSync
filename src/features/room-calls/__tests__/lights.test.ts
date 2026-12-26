@@ -12,6 +12,7 @@ import { hueRow, lightsNow, stripRow } from "@/test/lights";
 import { file, put } from "@/test/storedFile";
 
 import type { CalledLights } from "../model/wire";
+import { createRoomMap } from "@/features/room-map/state/roomWriter";
 import { __forgetLamps } from "../state/lightFacts";
 import { ask, change, okOf, readRoom } from "./asking";
 import { AREA, LAMP_KEY, stored } from "./fixtures/rooms";
@@ -102,7 +103,7 @@ describe("the lamps of a room", () => {
     const { lights } = await readLights();
     const shelf = lights.find(({ name }) => name === "Shelf lamp")!.id;
     const place = { do: "lamp", light: shelf, looks: "play_bar", at: [1, 1], height: 0.5 };
-    const { room } = okOf(await change("room-1", [place]));
+    const { room } = okOf(await change("room-1", [place], { seen: (await readRoom()).seen }));
     expect(room.lamps.find(({ id }) => id === shelf)).toMatchObject({ light: shelf, name: "Shelf lamp", looks: "play_bar", at: [1, 1], height: 0.5 });
     // It is that already, so nothing is kept of it that a change of the lamp would have to undo.
     expect(file.state.roomMap?.hueChannels.find(({ lightKey }) => lightKey === "service-2#0")).not.toHaveProperty("fixture");
@@ -117,7 +118,7 @@ describe("the lamps of a room", () => {
   });
 
   it("are the ones the open room knows while the bridge is away, by the same ids, and hold nothing up", async () => {
-    const known = (await readRoom()).lamps.map(({ id }) => id);
+    const known = (await readRoom()).lamps.filter(({ name }) => name !== "Shelf lamp").map(({ id }) => id);
     __forgetLamps();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     app.channels.mockReturnValue(new Promise(() => {}));
@@ -135,5 +136,77 @@ describe("the lamps of a room", () => {
     app.lights.mockResolvedValue(lightsNow(stripRow()));
     expect((await readLights()).lights).toHaveLength(1);
     expect(app.channels).not.toHaveBeenCalled();
+  });
+});
+
+describe("lamps the bridge has given other numbers", () => {
+  const answers = (...channels: never[]) => app.channels.mockResolvedValue({ status: { code: "HUE_AREA_CHANNELS_OK", message: "", details: null }, areaId: AREA, channels } as never);
+  const lampsOf = (roomId: string) => (roomId === "room-1" ? file.state.roomMap! : file.state.roomLayouts!.rooms.find(({ id }) => id === roomId)!.config!).hueChannels;
+  const NEW_KEY = "service-9#0";
+  /** The lamp of the living room was 0; another one came and has that number now. */
+  const renumbered = () => {
+    __forgetLamps();
+    answers(channel(0, NEW_KEY, "light-2"), channel(1, LAMP_KEY, "light-1"));
+  };
+  const idOf = async (name: string) => (await readLights()).lights.find((light) => light.name === name)!.id;
+
+  it.each([false, true])("keep their places when another is put, with the editor open: %s", async (isOpen) => {
+    const close = isOpen ? createRoomMap().open(() => {}) : () => {};
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    renumbered();
+    const added = await idOf("Shelf lamp");
+    const old = (await readRoom()).lamps.find(({ name }) => name === "Corner lamp")!;
+    const place = { do: "lamp", light: added, looks: "go", at: [1, 3], height: 0.5 };
+    const before = structuredClone(file.state);
+    const trial = okOf(await change("room-1", [place], { trial: true, seen: (await readRoom()).seen }));
+    expect(file.state).toEqual(before);
+    const { room } = okOf(await change("room-1", [place], { seen: (await readRoom()).seen }));
+    expect(room).toEqual(trial.room);
+    expect(room.lamps.find(({ id }) => id === old.id)).toEqual(old);
+    expect(room.lamps.find(({ id }) => id === added)).toMatchObject({ at: [1, 3], height: 0.5, looks: "go" });
+    expect(lampsOf("room-1").map(({ lightKey, channelIndex }) => [lightKey, channelIndex]).sort()).toEqual([[LAMP_KEY, 1], [NEW_KEY, 0]].sort());
+    close();
+  });
+
+  it("keep them in a room that is not open too", async () => {
+    const lamp = await idOf("Corner lamp");
+    okOf(await change("room-2", [{ do: "lamp", light: lamp, looks: "go", at: [1, 3], height: 0.5 }], { seen: (await readRoom("room-2")).seen }));
+    renumbered();
+    const added = await idOf("Shelf lamp");
+    const { room } = okOf(await change("room-2", [{ do: "lamp", light: added, looks: "go", at: [2, 3], height: 0.5 }], { seen: (await readRoom("room-2")).seen }));
+    expect(room.lamps.map(({ id, at }) => [id, at]).sort()).toEqual([[lamp, [1, 3]], [added, [2, 3]]].sort());
+  });
+
+  it("are asked of the bridge anew before a change, and a refused one writes no numbers", async () => {
+    await readRoom();
+    renumbered();
+    const { seen } = await readRoom();
+    expect(await change("room-1", [{ do: "take_out", id: "p-2" }], { seen })).toEqual({ no: { code: "locked", about: "p-2" } });
+    expect(app.channels).toHaveBeenCalledTimes(3);
+    expect(file.writes).toBe(0);
+  });
+
+  it("cannot be told apart while the bridge is away: a place with another lamp's record is not taken", async () => {
+    const other = { channelIndex: 0, channelId: 0, entertainmentAreaId: AREA, lightKey: "service-7#0", x: 0, y: 0, z: 0 };
+    const study = file.state.roomLayouts!.rooms[1]!;
+    study.config = { ...study.config!, hueChannels: [other] };
+    __forgetLamps();
+    app.channels.mockRejectedValue(new Error("away"));
+    const lamp = (await readRoom()).lamps.find(({ light }) => light)!.id;
+    expect(await change("room-2", [{ do: "lamp", light: lamp, looks: "go", at: [1, 3], height: 0.5 }])).toEqual({ no: { code: "not_reached", about: lamp } });
+    expect(lampsOf("room-2")).toEqual([other]);
+  });
+
+  it("are left as they are while the bridge is away: another's place is not taken", async () => {
+    okOf(await change("room-2", [], { seen: (await readRoom("room-2")).seen }));
+    renumbered();
+    const added = await idOf("Shelf lamp");
+    const kept = lampsOf("room-1");
+    __forgetLamps();
+    app.channels.mockRejectedValue(new Error("away"));
+    // Only what the open room knows is left, which has never heard of the new one.
+    const { seen } = await readRoom();
+    expect(await change("room-1", [{ do: "lamp", light: added, looks: "go", at: [1, 3], height: 0.5 }], { seen })).toEqual({ no: { code: "not_found", about: added } });
+    expect(lampsOf("room-1")).toEqual(kept);
   });
 });

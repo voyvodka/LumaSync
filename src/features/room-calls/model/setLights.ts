@@ -19,6 +19,8 @@ import type { LampFact, Thing } from "./things";
 import { refuse } from "./wire";
 
 const HAIR = 0.0015;
+/** Shorter than this between two of its points a strip is nothing anybody could lay or see. */
+const LEAST_LEG_M = 0.01;
 
 /** The record a room has of a lamp, or a new one for a lamp that came to the area since the room was open. */
 function lampOf(h: Hands, light: string): { channel: HueChannelPlacement; fact: LampFact | undefined } {
@@ -30,8 +32,10 @@ function lampOf(h: Hands, light: string): { channel: HueChannelPlacement; fact: 
   const fact = h.facts.lamps.find((lamp) => lamp.light === light);
   if (!fact) return h.facts.strips.some((strip) => strip.id === light) || light === HUE_LIGHT_ID ? refuse("does_not_fit") : refuse("not_found", { about: light });
   const channel: HueChannelPlacement = { ...fact.channel, x: 0, y: 0, z: 0 };
-  // Under its number an older record is of another lamp, or of this one as nobody can tell.
-  h.apply({ hueChannels: [...h.room.hueChannels.filter((other) => !isSameHueChannel(other, channel)), channel] });
+  // The room is under the bridge's numbers by now. A record that still has this one is another lamp's, and only the
+  // bridge can say which: put in its place, that lamp would lose where it stands.
+  if (h.room.hueChannels.some((other) => isSameHueChannel(other, channel))) refuse("not_reached", { about: light });
+  h.apply({ hueChannels: [...h.room.hueChannels, channel] });
   h.asked.add(light);
   return { channel, fact };
 }
@@ -120,6 +124,7 @@ export function setStrip(h: Hands, change: ChangeOf<"strip">): void {
   if (run.some(([, , z]) => z > ceiling + HAIR)) refuse("does_not_fit", { most: ceiling });
   const path = run.map(([x, y]) => h.onFloor([x, y]));
   if (run.some(([, , z]) => z < -HAIR) || !runInside(path, resolveRoomFootprint(h.room))) refuse("does_not_fit");
+  if (run.some(([x, y, z], i) => i > 0 && Math.hypot(x - run[i - 1]![0], y - run[i - 1]![1], z - run[i - 1]![2]) < LEAST_LEG_M)) refuse("does_not_fit");
   const { stripId } = stripOf(h, light);
   letGoOf(h, stripId);
   const [first, last] = [path[0]!, path[path.length - 1]!];

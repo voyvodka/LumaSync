@@ -52,7 +52,7 @@ export const mm = (v: number): number => Math.round(v * 1000) / 1000 + 0;
 export const upTo360 = (degrees: number): number => (((Math.round(degrees * 100) / 100) % 360) + 360) % 360;
 const at = ({ x, y }: RoomCorner): At => [mm(x), mm(y)];
 
-type Models = ReadonlyMap<string, FurnitureModel>;
+export type Models = ReadonlyMap<string, FurnitureModel>;
 
 /** The room with every list there, whatever an older build left out. */
 export function wholeRoom(config: RoomMapConfig): RoomMapConfig {
@@ -73,6 +73,12 @@ const oval = (hw: number, hd: number): RoomCorner[] => Array.from({ length: ROUN
 export function onFloor(middle: RoomCorner, rotation: number, points: readonly RoomCorner[]): At[] {
   const a = (rotation * Math.PI) / 180;
   return points.map(({ x, y }) => at({ x: middle.x + x * Math.cos(a) - y * Math.sin(a), y: middle.y + x * Math.sin(a) + y * Math.cos(a) }));
+}
+
+/** Its name, where any of it can be seen. */
+function named(text: string | null | undefined): { name?: string } {
+  const name = cleaned(text ?? "");
+  return name === "" ? {} : { name };
 }
 
 const cover = (outline: At[], from: number, to: number): Cover => ({ outline, from: mm(Math.max(from, 0)), to: mm(Math.max(to, 0)) });
@@ -129,7 +135,7 @@ function describePiece({ id, item }: ThingOf<"piece">, config: RoomMapConfig, mo
   return {
     id,
     kind: kind.kind,
-    ...(name !== null && { name: cleaned(name) }),
+    ...named(name),
     at: at(middleOf(item)),
     size: [mm(item.width), mm(item.height), mm(model ? drawnTop(item, model) : 0)],
     turn: turnOfPiece(item, model, config),
@@ -148,7 +154,7 @@ function describePiece({ id, item }: ThingOf<"piece">, config: RoomMapConfig, mo
 export const beamTurn = ({ x1, y1, x2, y2 }: BeamStructure): number => upTo360((Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI);
 
 function describeBuild({ id, item }: ThingOf<"build">, ceiling: number): CalledPiece {
-  const own = { id, ...(item.label && { name: cleaned(item.label) }) };
+  const own = { id, ...named(item.label) };
   const locked = item.locked ? { locked: true as const } : {};
   if (item.kind === STRUCTURE_KINDS.COLUMN) return { ...own, ...describeColumn(item, ceiling), ...locked };
   const middle = { x: (item.x1 + item.x2) / 2, y: (item.y1 + item.y2) / 2 };
@@ -263,7 +269,7 @@ function describeLamp({ id, item, fact }: ThingOf<"lamp">, config: RoomMapConfig
   return {
     id,
     light: id,
-    ...(name && { name: cleaned(name) }),
+    ...named(name),
     looks: lampWord(looks),
     at: at(hueToPlanMetres(resolveHueChannelWorld(item, config.zones), widthMeters, depthMeters)),
     height: mm(lightHeightMetres(item, config)),
@@ -275,7 +281,7 @@ function describeLamp({ id, item, fact }: ThingOf<"lamp">, config: RoomMapConfig
 
 const describeHouseLight = ({ id, item }: ThingOf<"house">, ceiling: number): CalledLamp => ({
   id,
-  ...(item.label && { name: cleaned(item.label) }),
+  ...named(item.label),
   looks: lampWord(item.fixture),
   at: at(item),
   height: mm(decorLightHeight(item, ceiling)),

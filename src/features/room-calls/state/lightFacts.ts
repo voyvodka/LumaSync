@@ -3,6 +3,7 @@
 import { getHueAreaChannels, getHueLightNames } from "@/features/hue/hueOnboardingApi";
 import { cachedHueLights, hueLightCacheKey, storeHueLights } from "@/features/hue/state/hueLightCache";
 import { lightsOnShow } from "@/features/room-map/model/hueChannelScope";
+import type { HueAreaRead } from "@/features/room-map/model/hueLightNumbers";
 import type { RoomsRead } from "@/features/room-map/state/roomWriter";
 import { channelLampFamily } from "@/features/room-view/model/lampFamily";
 import { stripsOf } from "@/features/strips/model/stripSelectors";
@@ -19,10 +20,16 @@ const WAIT_MS = 3000;
 const KEPT_MS = 60_000;
 const AGAIN_MS = 15_000;
 
+interface Area {
+  read: HueAreaRead;
+  lamps: readonly LampFact[];
+}
 interface Known {
   of: string;
   at: number;
-  lamps: readonly LampFact[] | null;
+  /** The last clean answer. It outlives a bridge that goes away, or the same room would read as another. */
+  area: Area | null;
+  isAway: boolean;
 }
 let known: Known | null = null;
 
@@ -42,7 +49,7 @@ async function namesOf(ip: string, key: string, channels: readonly HueAreaChanne
   return lights;
 }
 
-async function lampsOfArea(ip: string, key: string, areaId: string): Promise<LampFact[] | null> {
+async function lampsOfArea(ip: string, key: string, areaId: string): Promise<Area | null> {
   const { status, channels } = await getHueAreaChannels(ip, key, areaId);
   if (status.code !== HUE_AREA_CHANNELS_STATUS.OK && status.code !== HUE_AREA_CHANNELS_STATUS.EMPTY) return null;
   const lights = await namesOf(ip, key, channels);
@@ -50,11 +57,12 @@ async function lampsOfArea(ip: string, key: string, areaId: string): Promise<Lam
   // The bridge gives a light a channel for each of its colours.
   const zones = new Map<string, number>();
   for (const id of channels.flatMap((channel) => channel.lightIds)) zones.set(id, (zones.get(id) ?? 0) + 1);
-  return channels.map(({ index, channelId, lightKey, lightIds }): LampFact => {
+  const lamps = channels.map(({ index, channelId, lightKey, lightIds }): LampFact => {
     const channel = { channelIndex: index, channelId, entertainmentAreaId: areaId, ...(lightKey !== undefined && { lightKey }) };
     const names = lights.filter((light) => lightIds.includes(light.id)).map((light) => light.name);
     return { light: lampId(channel), channel, name: names.join(", ") || null, family: names.length > 0 ? channelLampFamily(lightIds, archetypes, zones) : null };
   });
+  return { read: { areaId, channels }, lamps };
 }
 
 function bridgeOf(stored: ShellState): { ip: string; key: string } | null {
@@ -63,13 +71,15 @@ function bridgeOf(stored: ShellState): { ip: string; key: string } | null {
   return ip && (stored.credentialStorageBackend === "keychain" || stored.hueAppKey) ? { ip, key: stored.hueAppKey ?? "" } : null;
 }
 
-async function readLamps(stored: ShellState): Promise<readonly LampFact[] | null> {
+async function readArea(stored: ShellState, isForWrite: boolean): Promise<Known | null> {
   const [bridge, areaId] = [bridgeOf(stored), stored.lastHueAreaId];
   if (!bridge || !areaId) return null;
   const of = `${bridge.ip}|${areaId}`;
-  if (known?.of === of && Date.now() - known.at < (known.lamps ? KEPT_MS : AGAIN_MS)) return known.lamps;
+  const before = known?.of === of ? known : null;
+  const kept = before?.isAway ? AGAIN_MS : isForWrite ? 0 : KEPT_MS;
+  if (before && Date.now() - before.at < kept) return before;
   let waited: ReturnType<typeof setTimeout> | undefined;
-  const lamps = await Promise.race([
+  const area = await Promise.race([
     lampsOfArea(bridge.ip, bridge.key, areaId).catch((error: unknown) => {
       console.warn(`[LumaSync] Hue lamps not read for a call: ${parseCommandError(error).message}`);
       return null;
@@ -77,12 +87,13 @@ async function readLamps(stored: ShellState): Promise<readonly LampFact[] | null
     new Promise<null>((resolve) => (waited = setTimeout(() => resolve(null), WAIT_MS))),
   ]);
   clearTimeout(waited);
-  known = { of, at: Date.now(), lamps };
-  return lamps;
+  known = { of, at: Date.now(), area: area ?? before?.area ?? null, isAway: area === null };
+  return known;
 }
 
-/** What of the lights the rooms are read with. */
-export async function readLightFacts({ stored, rooms }: RoomsRead): Promise<LightFacts> {
+/** What of the lights the rooms are read with. `isForWrite`: the numbers in it go into the file, so they are asked for
+ *  anew; older ones would put the lamps back under numbers the bridge has given to others since. */
+export async function readLightFacts({ stored, rooms }: RoomsRead, isForWrite = false): Promise<LightFacts> {
   const areaId = stored.lastHueAreaId ?? null;
   const bridgeConfigured = bridgeOf(stored) !== null;
   const inOpenRoom = () =>
@@ -90,5 +101,7 @@ export async function readLightFacts({ stored, rooms }: RoomsRead): Promise<Ligh
       const channel = { channelIndex, channelId, lightKey, entertainmentAreaId: entertainmentAreaId ?? areaId };
       return { light: lampId(channel), channel, name: null, family: null };
     });
-  return { areaId, bridgeConfigured, lamps: (await readLamps(stored)) ?? inOpenRoom(), strips: stripsOf(stored) };
+  const answer = await readArea(stored, isForWrite);
+  const read = isForWrite && answer?.isAway ? null : (answer?.area?.read ?? null);
+  return { areaId, bridgeConfigured, read, lamps: answer?.area?.lamps ?? inOpenRoom(), strips: stripsOf(stored) };
 }

@@ -113,6 +113,9 @@ export interface ChangedRoom {
   made: string[];
   /** What went along by itself. */
   along: string[];
+  /** What is no thing of its own any more though no change took it out: a desk joined to another, a monitor that became
+   *  the screen. Only where there is any. */
+  gone?: string[];
 }
 
 export interface CalledLight {
@@ -140,6 +143,7 @@ export type RefusalCode =
   | "full"
   | "last_room"
   | "busy"
+  | "not_reached"
   | "unknown_call"
   | "not_understood"
   | "failed";

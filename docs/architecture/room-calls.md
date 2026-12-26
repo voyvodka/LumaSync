@@ -26,14 +26,27 @@ to call it loads it with `import()`, so that neither the start of the app nor th
   step to undo. The answer is read from that patch laid over the room once, as the writer does it.
 - **New ids come from what was asked** (`idFrom`): from `seen`, or from the caller's own word for a new room. The trial so
   gives the ids that the change will, and the same word again finds the room it made instead of making a second one.
+- **The work is done before the write's turn, not in it.** A full room and a hundred changes take long enough to be seen,
+  so the page gets its turn between two changes (`Pace`), and a call that works too long is given up whole. At its turn the
+  write only looks whether the room is still the very one the work was done on; if the bridge or a port changed it
+  meanwhile, the work is done again. The answer has to fit a message before anything is written.
+- **The lamps are under the bridge's numbers of now** (`roomsNow`). A record is found by its number, and one under an old
+  number is another lamp's: putting a lamp there took that one's place away. A reading call lays the numbers over what it
+  read and writes nothing; before a change they are asked for anew and go into every room first, as when the editor opens
+  (`takeLightsFromOutside`). That is nobody's edit.
 - **All or nothing.** A refusal is thrown and names the change it was in, or the thing.
 - **The editor's rules, and its corrections.** What does not fit is refused where the editor would refuse it. Where the
   editor puts it right, so does the call, and the answer has where it came to be: a piece past a wall stands at the wall,
   a picture under a new window hangs elsewhere, two windows keep their distance.
+- **What is gone** is said too: a desk that became the wing of another, or a monitor that the screen's place went to.
 - **What goes along** is what stands elsewhere in the answer than before and was named by no change.
 - **It waits for a person's hand** like every write from outside (`room-map.md`), for half a minute at most. Then it is
   `busy`, and the write finds itself late and does nothing.
 - **An unknown field is passed over, but not inside a change.** There it would be to say done for what was not.
+
+- **Texts** are cut and cleaned as they come in (`shape.ts`): half a character is refused in an id and taken out of a name,
+  and a name of which nothing would be seen is none. The other side could not read an answer with half a character in it.
+- **Whoever brings the calls counts them.** A trial writes nothing and works as much as the change does, so it counts too.
 
 ## Where a call and the editor differ
 

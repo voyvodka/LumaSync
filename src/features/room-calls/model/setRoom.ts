@@ -11,6 +11,7 @@ import { FLOOR_FINISHES, resolveRoomFootprint, resolveRoomSurfaces, type RoomCor
 import type { ChangeOf } from "./changes";
 import { mm } from "./describe";
 import { boxesOf, type Hands } from "./hands";
+import type { Pace } from "./pace";
 import { buildInside } from "./putBuild";
 import { known } from "./putPiece";
 import { isLocked } from "./things";
@@ -22,7 +23,7 @@ const LAMP_REACH = 0.05;
 
 const same = (a: RoomCorner, b: RoomCorner) => Math.abs(a.x - b.x) < HAIR && Math.abs(a.y - b.y) < HAIR;
 
-export function setSize(h: Hands, { corners, height }: ChangeOf<"size">): void {
+export async function setSize(h: Hands, { corners, height }: ChangeOf<"size">, pace: Pace): Promise<void> {
   const asked = corners.map(([x, y]) => ({ x: mm(x), y: mm(y) }));
   const [widthMeters, depthMeters] = [Math.max(...asked.map(({ x }) => x)), Math.max(...asked.map(({ y }) => y))];
   if (widthMeters > ROOM_SIDE_MAX_M || depthMeters > ROOM_SIDE_MAX_M) refuse("does_not_fit", { most: ROOM_SIDE_MAX_M });
@@ -38,15 +39,16 @@ export function setSize(h: Hands, { corners, height }: ChangeOf<"size">): void {
   if (was.widthMeters !== widthMeters || was.depthMeters !== depthMeters || was.heightMeters !== dimensions.heightMeters) h.apply(resizeRoom(h.room, dimensions, PLAN_PX_PER_METRE));
   const now = resolveRoomFootprint(h.room);
   if (now.length !== outline.length || !now.every((corner, i) => same(corner, outline[i]!))) h.apply(reshaped(h.room, outline.length === 4 ? undefined : outline));
-  broughtIn(h);
+  await broughtIn(h, pace);
 }
 
 /** Everything that the walls went past, back into the room with what stands on it. The editor leaves it outside and
  *  says so on its card. */
-function broughtIn(h: Hands): void {
+async function broughtIn(h: Hands, pace: Pace): Promise<void> {
   const corners = resolveRoomFootprint(h.room);
   const isIn = (piece: Parameters<typeof boxesOf>[0]) => boxesOf(piece).every((box) => boxInside(box, corners));
   for (const { id } of h.room.furniture) {
+    await pace.rest();
     const piece = h.room.furniture.find((f) => f.id === id)!;
     if (!isIn(piece)) h.move(h.inside(piece), 0);
   }
@@ -84,7 +86,10 @@ export function setFinish(h: Hands, change: ChangeOf<"finish">): void {
 export function clearRoom(h: Hands): void {
   const gone = new Set<string>();
   for (const thing of h.things()) {
-    if (!isLocked(thing) && (thing.sort === "opening" || thing.sort === "build" || thing.sort === "house")) gone.add(thing.item.id);
+    if (isLocked(thing)) continue;
+    if (thing.sort === "screen" || thing.sort === "lamp" || thing.sort === "strip") continue;
+    if (thing.sort !== "piece") gone.add(thing.item.id);
+    h.out.add(thing.id);
   }
   const { furniture, structures } = h.room;
   h.apply({ furniture: furniture.filter((f) => f.locked), ...(Array.isArray(structures) && { structures: structures.filter((s) => !gone.has(s?.id)) }) });
@@ -92,6 +97,7 @@ export function clearRoom(h: Hands): void {
 
 export function takeOut(h: Hands, { id }: ChangeOf<"take_out">): void {
   const thing = h.take(id);
+  h.out.add(thing.id);
   switch (thing.sort) {
     case "piece":
       return h.apply({ furniture: h.room.furniture.filter((f) => f.id !== thing.item.id) });

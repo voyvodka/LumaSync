@@ -12,11 +12,21 @@ import { catalogue } from "../model/catalogue";
 import { CHANGE_NAMES } from "../model/changes";
 import { roomAfter, boxesOf } from "../model/hands";
 import type { CalledRoom, ChangedRoom } from "../model/wire";
+import { __forgetLamps } from "../state/lightFacts";
 import { ask, okOf, onFile, readRoom, seenOf } from "./asking";
-import { AREA, livingRoom, piece, stored, studyRoom } from "./fixtures/rooms";
+import { AREA, LAMP_KEY, livingRoom, piece, stored, studyRoom } from "./fixtures/rooms";
 
+/** Which lamps the area has, in the bridge's order of now; null for a bridge that is away. */
+const bridge = vi.hoisted(() => {
+  const state = { keys: null as string[] | null };
+  const answer = async () => {
+    if (!state.keys) throw new Error("no bridge here");
+    return { status: { code: "HUE_AREA_CHANNELS_OK", message: "", details: null }, areaId: "", channels: state.keys.map((lightKey, index) => ({ index, channelId: index, lightKey, lightIds: [], positionX: index / 10, positionY: 0, positionZ: 0 })) };
+  };
+  return Object.assign(state, { answer });
+});
 vi.mock("@/features/persistence/shellStore", async () => ({ shellStore: (await import("@/test/storedFile")).shellStore }));
-vi.mock("@/features/hue/hueOnboardingApi", async (load) => ({ ...(await load<object>()), getHueAreaChannels: () => Promise.reject(new Error("no bridge here")) }));
+vi.mock("@/features/hue/hueOnboardingApi", async (load) => ({ ...(await load<object>()), getHueAreaChannels: bridge.answer }));
 
 const ROOMS = 60;
 const CALLS = 8;
@@ -147,11 +157,16 @@ describe("any call in any room", () => {
     const d = dice(seed);
     put({ ...stored(), lastHueAreaId: AREA, roomMap: randomRoom(d) });
     for (let i = 0; i < CALLS; i++) {
+      if (d.next() < 0.5) {
+        bridge.keys = d.next() < 0.3 ? null : [LAMP_KEY, "service-2#0", "service-3#0", "service-4#0"].filter(() => d.next() < 0.8).sort(() => d.next() - 0.5);
+        __forgetLamps();
+      }
       const room = await readRoom();
       const ids = [...room.openings, ...room.pieces, ...room.screens, ...room.lamps, ...room.strips].map(({ id }) => id);
       const changes = Array.from({ length: 1 + Math.floor(d.next() * 3) }, () => randomChange(d, ids, room));
       const said = JSON.stringify(changes);
-      const [was, writes, seen] = [onFile(), file.writes, seenOf()];
+      const { seen } = room;
+      const [was, writes] = [onFile(), file.writes];
       const trial = await ask<ChangedRoom>("change", { room: "room-1", seen, trial: true, changes });
       expect([file.writes, onFile()], said).toEqual([writes, was]);
       const done = await ask<ChangedRoom>("change", { room: "room-1", seen, trial: false, changes });
