@@ -107,7 +107,7 @@ export interface GivesWay {
  * cables run together, or one WLED device alone. Asked before the press takes effect. `into` is the light that gets it,
  * and one that is off turns nothing off.
  */
-export function givesWay(found: FoundLight, lights: readonly LightRow[], into?: LightId): GivesWay | null {
+export function givesWay(found: Pick<FoundLight, "brands">, lights: readonly LightRow[], into?: LightId): GivesWay | null {
   const wled = found.brands.includes(LIGHT_BRAND.WLED);
   if (!wled && !isUsbFound(found)) return null;
   if (into !== undefined && lights.some(({ id, on }) => id === into && !on)) return null;

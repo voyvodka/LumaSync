@@ -308,6 +308,27 @@ pub fn put_strip_back(state: &mut Map<String, Value>, removed: RemovedStrip) -> 
     true
 }
 
+/// The boards that were allowed for a strip, each with the port of its strip (`allowed_boards.rs`).
+pub fn allowed_boards(state: &Map<String, Value>) -> Vec<(String, Value)> {
+    let rows = present(state, "ledStrips").and_then(Value::as_array);
+    let of_row = |row: &Value| {
+        let transport = row.get("transport")?;
+        let port = transport.get("portName")?.as_str()?.to_owned();
+        Some((port, transport.get("allowedBoard")?.clone()))
+    };
+    rows.into_iter().flatten().filter_map(of_row).collect()
+}
+
+/// Kept beside the port, so it goes with that.
+pub fn allow_board(state: &mut Map<String, Value>, id: &str, board: Value) {
+    edit_strip(state, id, |stored| {
+        let transport = stored.get_mut("transport").and_then(Value::as_object_mut);
+        if let Some(transport) = transport {
+            transport.insert("allowedBoard".into(), board);
+        }
+    });
+}
+
 /// Writes the own switch of each strip named, and so a list of strips into a file that has none yet.
 pub fn set_enabled<'i>(
     state: &mut Map<String, Value>,

@@ -49,7 +49,11 @@ const setup: AddedCatalogue<typeof enSetup> = {
   },
   unknown: {
     title: "Appareil USB inconnu",
-    refused: "carte non prise en charge",
+    try: "Essayer",
+    tryNamed: "Essayer : {{name}}",
+    question: "Est-ce votre ruban ?",
+    why: "Si c’est un autre appareil, une imprimante par exemple, cela peut le perturber.",
+    yes: "C’est mon ruban",
   },
   same: {
     question: "Est-ce « {{name}} » ?",

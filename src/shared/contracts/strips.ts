@@ -10,6 +10,7 @@ import type {
   LedColorOrder,
   LedWhiteTone,
   SerialBaud,
+  UsbBoard,
   WledUdpSinkConfig,
 } from "./device";
 
@@ -22,7 +23,9 @@ export type StripId = string;
 export const FIRST_STRIP_ID: StripId = "strip-1";
 
 export type StripTransport =
-  | { kind: "serial"; portName: string }
+  /** `allowedBoard`: a board nobody knows, which the user said is this strip's. Rust writes it, and it goes with the
+   *  transport: a strip that is forgotten or given another device takes the yes back. */
+  | { kind: "serial"; portName: string; allowedBoard?: UsbBoard }
   | { kind: "wled"; sink: WledUdpSinkConfig };
 
 /** What the controller needs to be told. WLED keeps its chip and colour order on the device. */

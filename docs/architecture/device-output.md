@@ -11,15 +11,39 @@ decisions around it.
 
 ## Decisions
 
-**USB serial is gated by a 9-entry VID/PID allowlist.** `SUPPORTED_USB_DEVICE_ALLOWLIST` in
+**USB serial is gated by a 12-entry VID/PID allowlist.** `SUPPORTED_USB_DEVICE_ALLOWLIST` in
 `commands/device_connection.rs`, which is `BOARDS` of the driver crate (`crates/lights/src/drivers/lumasync.rs`): CH340, FTDI FT232R, CP2102, Arduino Uno R3+, Arduino Uno (early),
-PL2303, CH341, CP2105, FT232H. Every port is enumerated and returned with `isSupported` so the user
-can see what was found; connecting to anything outside the list is refused with `PORT_UNSUPPORTED`.
+PL2303, CH341, CP2105, FT232H, the ESP32-S3 and C3's own USB, CH9102, Raspberry Pi Pico. Every port is enumerated and
+returned with `isSupported` so the user can see what was found; connecting to anything outside the list is refused with
+`PORT_UNSUPPORTED`, unless the user said that it is their strip (below). An id joins the list when its maker says what
+it is: `303A:1001` stands in Espressif's esptool, `1A86:55D4` in WCH's own Linux driver, `2E8A:000A` in Raspberry Pi's
+list of USB ids. No strip was driven by the last three yet.
 
 The allowlist exists because a serial port is not self-describing — opening an arbitrary one and
 writing LED frames at 115200 means writing to whatever the user has plugged in. Showing every port
 but refusing to open the unknown ones is the compromise between discoverability and not driving a
 stranger's device.
+
+**A board nobody knows is asked about.** Many controllers have an id no list holds, and "not supported" ended there.
+"Not in the list?" names each such USB board with one button, and one question: is this your strip? The yes opens it and
+is saved in the strip's own row, as `allowedBoard` beside its port (`commands/allowed_boards.rs`), and nowhere else. So
+it goes with the strip's device: a strip that is forgotten or given another device takes it back.
+
+- *It is for that very board.* `add_light` and `replace_light` carry the board the question was about (`allowBoard`),
+  and what is on the port as it is opened is held against it: with another one there by now nothing is opened. By its
+  USB id and serial number it is known in every socket. A board without a number of its own cannot be told from another
+  of its make, a printer's twin say, so it is allowed at its strip's port alone. Windows gives such a board the start of
+  its place in the USB tree for a number, "6" for one, and some makers print "0001": short ones and those of one digit
+  count as none.
+- *It is for USB boards alone.* A Bluetooth port, a port of the computer's own and one of an unknown kind never ask for
+  a yes, whatever a settings file says: a Bluetooth port takes the open and every byte, and lights nothing.
+- *There is one rule.* `listed_ports` takes the saved yeses beside the allowlist, and the list, the connect, the health
+  check and the port watcher all read it. An older build ignores the field and refuses the board as it always did.
+
+**DTR is raised for a chip with USB of its own.** Its firmware reads nothing while DTR is low, and Windows opens a port
+with it low. Behind a USB-to-serial chip a high one resets the board, so those are opened as they always were. The known
+boards say which kind they are (`Usb::dtr`); a board nobody knows is taken for the first, which is how macOS and Linux
+open every port. `port_builder` is the one place, for the connect and the writer alike. Not checked on a real board yet.
 
 **A port name reaches `open()` only through the listing, and output only through a connection.**
 `admit_port` (`device_connection.rs`) is the single gate for every connect and for
@@ -35,7 +59,7 @@ every attempted open, and script what the device answers.
 **Read the constant. Never hardcode the list elsewhere.** A second copy is a second thing to keep
 in sync, and the failure is silent: a device works in one code path and is rejected in another.
 The one mirror that exists, `SUPPORTED_CONTROLLER_IDS` in `device.ts`, is held to it entry by
-entry and in order by `verify:shell-contracts`, and `allowlist_has_nine_entries` pins the count —
+entry and in order by `verify:shell-contracts`, and `allowlist_has_twelve_entries` pins the count —
 so adding a chip touches `BOARDS`, the mirror and that test, and a half-done edit fails CI instead of a user.
 
 **The serial link runs at 115,200 baud, 8N1, unless a faster one is picked — and on a long strip that, not

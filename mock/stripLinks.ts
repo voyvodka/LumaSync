@@ -2,6 +2,7 @@
 import { stripsOf } from "../src/features/strips/model/stripSelectors";
 import type { ShellState } from "../src/shared/contracts/shell";
 import type { LedStrip, StripTransport } from "../src/shared/contracts/strips";
+import { opens } from "./found";
 import { getWorld, mutate } from "./state";
 
 const isOn = (strip: LedStrip, device: StripTransport) =>
@@ -54,8 +55,8 @@ export function connect({ transport }: LedStrip): boolean {
   if (transport?.kind === "serial") {
     const beside = serial.beside ?? [];
     const port = transport.portName;
-    const opens = serial.ports.some((listed) => listed.name === port && listed.supported);
-    if (!opens || serial.connectedPort === port || beside.includes(port)) return false;
+    const isOpened = serial.ports.some((listed) => listed.name === port && opens(listed));
+    if (!isOpened || serial.connectedPort === port || beside.includes(port)) return false;
     mutate((w) => {
       if (serial.connectedPort === null) w.serial.connectedPort = port;
       else w.serial.beside = [...beside, port];

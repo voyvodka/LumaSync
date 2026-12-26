@@ -49,7 +49,11 @@ const setup: AddedCatalogue<typeof enSetup> = {
   },
   unknown: {
     title: "Unbekanntes USB-Gerät",
-    refused: "nicht unterstützt",
+    try: "Ausprobieren",
+    tryNamed: "Ausprobieren: {{name}}",
+    question: "Ist das der eigene LED-Streifen?",
+    why: "Ein anderes Gerät, etwa ein Drucker, kann dadurch gestört werden.",
+    yes: "Ja, der Streifen",
   },
   same: {
     question: "Ist das „{{name}}“?",

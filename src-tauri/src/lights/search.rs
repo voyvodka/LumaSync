@@ -16,6 +16,7 @@ use super::host::{Asked as To, Finder, Place, Searching, Sighting};
 use super::list::{locked, note_changed, LightsState};
 use super::saved::{address, Device, Saved, Strip};
 use super::wire::{FoundLight, LightBrand, LightSearchState, LightSettings};
+use crate::commands::allowed_boards::UsbBoard;
 use crate::commands::hue::transport::is_valid_bridge_addr;
 use crate::commands::local_outputs::{ListedPort, LocalFacts};
 use crate::commands::local_reconnect::wled_asker;
@@ -59,6 +60,11 @@ pub(super) struct Search {
 #[derive(Clone, Debug)]
 pub(super) enum Candidate {
     Port(String),
+    /// A USB board nobody knows, and the user's yes to it. What opens the port holds the one against the other.
+    Unknown {
+        port: String,
+        board: UsbBoard,
+    },
     Wled(WledDeviceInfo),
     /// Of a brand no light can be made of yet.
     Other {
@@ -733,12 +739,34 @@ pub(super) async fn ask_device<R: Runtime>(
     }
 }
 
+/// A USB port that is listed and not opened, with a yes to what is on it.
+fn unknown_board(
+    local: &LocalFacts,
+    found_id: &str,
+    allow_board: Option<UsbBoard>,
+) -> Option<(Candidate, Seen)> {
+    let board = allow_board?;
+    let mut ports = local.ports.iter().flatten();
+    let (port, _) = ports.find(|(port, listed)| {
+        id_of_port(port) == found_id && !listed.supported && listed.usb.is_some()
+    })?;
+    let unknown = Candidate::Unknown {
+        port: port.clone(),
+        board,
+    };
+    Some((unknown, seen_on(port)))
+}
+
 /// The device `found_id` names, unless it has gone.
 pub(super) fn candidate<R: Runtime>(
     app: &AppHandle<R>,
     local: &LocalFacts,
     found_id: &str,
+    allow_board: Option<UsbBoard>,
 ) -> Option<(Candidate, Seen)> {
+    if let Some(unknown) = unknown_board(local, found_id, allow_board) {
+        return Some(unknown);
+    }
     let state = app.try_state::<LightsState>()?;
     let offered = offers(app);
     let candidate = locked(&state.search).candidate(found_id, local, &offered);

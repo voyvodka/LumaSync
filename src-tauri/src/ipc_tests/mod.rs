@@ -95,7 +95,7 @@ pub fn grant_main_for_tests(app: &App<MockRuntime>, permissions: &[&str]) {
 
 /// Opens `port` as adding a light does, answered as JSON.
 pub fn open_port(app: &App<MockRuntime>, port: &str) -> Value {
-    let answer = tauri::async_runtime::block_on(open_for_a_new_light(app.handle(), port));
+    let answer = tauri::async_runtime::block_on(open_for_a_new_light(app.handle(), port, None));
     json!({
         "portName": answer.port_name,
         "connected": answer.connected,

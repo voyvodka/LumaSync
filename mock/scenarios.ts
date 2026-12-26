@@ -188,7 +188,8 @@ const UNKNOWN_BOARD: MockWorld["serial"]["ports"][number] = {
   pid: 0x4001,
   manufacturer: "Espressif",
   product: "ESP32-S3",
-  connectOutcome: "FAILED",
+  serialNumber: "7C:DF:A1:00:11:22",
+  connectOutcome: "OK",
   firmwareProfile: "adalight",
   chipType: "ws2812b-grb",
 };
@@ -873,7 +874,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
   "usb-unsupported-only": {
     id: "usb-unsupported-only",
     label: "Only unsupported serial ports",
-    summary: "Bluetooth, a debug console and a board nobody lists enumerate, no LED controller. None may be offered; the board alone is named.",
+    summary: "Bluetooth, a debug console and a board nobody lists enumerate, no LED controller. None is offered; the board alone is named, and tried after a question.",
     build: () => {
       const w = base();
       w.serial = { ports: UNSUPPORTED_PORTS, connectedPort: null, healthFailsAt: null };

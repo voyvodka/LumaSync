@@ -157,6 +157,14 @@ impl Usb {
             product: None,
         }
     }
+
+    /// A chip with USB of its own.
+    pub const fn native(vid: u16, pid: u16) -> Self {
+        Self {
+            dtr: true,
+            ..Self::id(vid, pid)
+        }
+    }
 }
 
 /// The USB device behind a connection, as the system lists it.

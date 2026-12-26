@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use super::wire::{deaf_for, link_pacing, wire_duration, DEFAULT_SERIAL_BAUD};
 #[cfg(test)]
 use crate::commands::device_connection::SerialConnectionStatus;
-use crate::commands::device_connection::BOOTLOADER_SETTLE_DELAY_MS;
+use crate::commands::device_connection::{port_builder, BOOTLOADER_SETTLE_DELAY_MS};
 use crate::commands::port_gate::{PortHold, HELD_BY_A_KIT};
 use crate::commands::thread_priority;
 
@@ -794,7 +794,7 @@ impl Default for SerialLedPacketSender {
     fn default() -> Self {
         Self::new(
             Arc::new(|port_name: &str, baud| {
-                serialport::new(port_name, baud)
+                port_builder(port_name, baud)
                     .timeout(Duration::from_millis(OUTPUT_TIMEOUT_MS))
                     .open()
                     .map(|port| port as Box<dyn Write + Send>)

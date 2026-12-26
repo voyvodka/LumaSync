@@ -655,7 +655,7 @@ fn a_connect_made_during_another_joins_it_and_a_health_check_waits_its_turn() {
         .push(usb_port(CALL_OUT, CH340));
     let app = connect_app(Arc::clone(&ports));
     let handle = app.handle().clone();
-    let connect = || open_for_a_new_light(&handle, CALL_OUT);
+    let connect = || open_for_a_new_light(&handle, CALL_OUT, None);
 
     tauri::async_runtime::block_on(async {
         let mut first = Box::pin(connect());

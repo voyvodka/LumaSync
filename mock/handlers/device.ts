@@ -24,6 +24,7 @@ import type { LightingModeCommandResult, LightingModeConfig } from "../../src/sh
 import { LINK_MAX_FPS_ABSENT } from "../../src/shared/contracts/telemetry";
 import type { HealthStepResult } from "../../src/shared/contracts/device";
 import { mockFirmware } from "../firmware";
+import { opens } from "../found";
 import { localOutputsSnapshot } from "../localOutputs";
 import { runtimeHealth } from "../runtimeHealth";
 import { getWorld, mutate } from "../state";
@@ -41,15 +42,15 @@ export const deviceHandlers = {
       ports: serial.ports.map((p) => ({
         name: p.name,
         kind: p.vid > 0 ? "usb" : "other",
-        isSupported: p.supported,
-        supportReason: p.supported ? "PORT_SUPPORTED" : "PORT_UNSUPPORTED",
+        isSupported: opens(p),
+        supportReason: opens(p) ? "PORT_SUPPORTED" : "PORT_UNSUPPORTED",
         usb: p.vid > 0
           ? {
               vid: p.vid,
               pid: p.pid,
               manufacturer: p.manufacturer,
               product: p.product,
-              serialNumber: null,
+              serialNumber: p.serialNumber ?? null,
             }
           : null,
       })),

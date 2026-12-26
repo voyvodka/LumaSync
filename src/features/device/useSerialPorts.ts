@@ -24,7 +24,7 @@ export interface SerialPorts {
   runHealthCheck: (port: string, madeWith: string, baudRate?: SerialBaud) => Promise<void>;
 }
 
-// `isSupported` is Rust's VID/PID allowlist: never filter on a raw id here.
+// `isSupported` is Rust's VID/PID allowlist and the boards the user allowed: never filter on a raw id here.
 function toDevicePort({ name, isSupported, usb }: SerialPortDescriptor): DevicePort {
   return {
     portName: name,
@@ -33,6 +33,7 @@ function toDevicePort({ name, isSupported, usb }: SerialPortDescriptor): DeviceP
     pid: usb?.pid,
     manufacturer: usb?.manufacturer ?? undefined,
     product: usb?.product ?? undefined,
+    serialNumber: usb?.serialNumber ?? undefined,
   };
 }
 

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Map, Value};
-use serialport::{ErrorKind, SerialPortInfo};
+use serialport::{ErrorKind, SerialPortInfo, SerialPortType, UsbPortInfo};
 use tauri::async_runtime::block_on;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::Manager;
@@ -20,8 +20,10 @@ use super::super::switch::LightChoice;
 use super::super::tests::listed;
 use super::super::wire::{LightDeviceResult, UsbLightBrand};
 use super::{add_in, add_light, find_light_at, move_in, replace_light, start_light_search};
+use crate::commands::allowed_boards::UsbBoard;
 use crate::commands::device_connection::{
-    connect_port, follow_lost_ports, Listening, SerialPortAccess, SerialPortIo, SettledPort,
+    connect_port, follow_lost_ports, list_serial_ports, run_serial_health_check, serial_watch_tick,
+    Listening, SerialPortAccess, SerialPortIo, SerialWatch, SettledPort,
 };
 use crate::commands::device_handshake::{SerialRoundTrip, FRAME_MAGIC, HANDSHAKE_OPCODE_PONG};
 use crate::commands::led_output::{
@@ -59,6 +61,8 @@ struct Plugs {
     refuses: BTreeMap<String, ErrorKind>,
     /// What a board answers a PING with.
     says: BTreeMap<String, Vec<u8>>,
+    /// What is there in place of a CH340.
+    is: BTreeMap<String, SerialPortType>,
 }
 
 #[derive(Default)]
@@ -111,8 +115,8 @@ impl Machine {
 
 impl SerialPortIo for Machine {
     fn available_ports(&self) -> serialport::Result<Vec<SerialPortInfo>> {
-        let there = self.plugs.lock().unwrap().there.clone();
-        let usb = serialport::UsbPortInfo {
+        let plugs = self.plugs.lock().unwrap();
+        let usb = UsbPortInfo {
             vid: 0x1A86,
             pid: 0x7523,
             serial_number: None,
@@ -120,11 +124,12 @@ impl SerialPortIo for Machine {
             product: None,
             location: None,
         };
-        let listed = |port_name| SerialPortInfo {
-            port_name,
-            port_type: serialport::SerialPortType::UsbPort(usb.clone()),
+        let ch340 = SerialPortType::UsbPort(usb);
+        let listed = |name: &String| SerialPortInfo {
+            port_name: name.clone(),
+            port_type: plugs.is.get(name).unwrap_or(&ch340).clone(),
         };
-        Ok(there.into_iter().map(listed).collect())
+        Ok(plugs.there.iter().map(listed).collect())
     }
 
     fn open_and_settle(&self, port: &str) -> serialport::Result<SettledPort> {
@@ -232,14 +237,20 @@ fn said(result: &LightDeviceResult) -> String {
 
 fn add(rig: &Rig, port: &str) -> String {
     let id = format!("usb:{port}");
-    let added = said(&block_on(add_light(rig.handle(), id, None)));
+    let added = said(&block_on(add_light(rig.handle(), id, None, None)));
     rig.wait_for_rest();
     added
 }
 
 fn replace(rig: &Rig, id: &str, found_id: &str) -> String {
     let (id, found_id) = (id.to_string(), found_id.to_string());
-    let replaced = said(&block_on(replace_light(rig.handle(), id, found_id, None)));
+    let replaced = said(&block_on(replace_light(
+        rig.handle(),
+        id,
+        found_id,
+        None,
+        None,
+    )));
     rig.wait_for_rest();
     replaced
 }
@@ -360,6 +371,175 @@ fn each_of_several_strips_has_its_switch_and_can_be_forgotten_and_unplugged() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// A board nobody knows
+// ---------------------------------------------------------------------------
+
+const ITS_SERIAL: &str = "7C:DF:A1:00:11:22";
+
+fn unknown(serial: &str) -> UsbBoard {
+    UsbBoard {
+        vid: 0xDEAD,
+        pid: 0xBEEF,
+        serial_number: Some(serial.to_string()),
+    }
+}
+
+/// `port` alone is plugged in, with `what` on it, and the system lists it.
+fn plug_in(rig: &Rig, machine: &Machine, port: &str, what: SerialPortType) {
+    {
+        let mut plugs = machine.plugs.lock().unwrap();
+        plugs.there = BTreeSet::from([port.to_string()]);
+        plugs.is = BTreeMap::from([(port.to_string(), what)]);
+    }
+    list(rig);
+}
+
+fn plug_in_unknown(rig: &Rig, machine: &Machine, port: &str, serial: &str) {
+    let UsbBoard {
+        vid,
+        pid,
+        serial_number,
+    } = unknown(serial);
+    let board = UsbPortInfo {
+        vid,
+        pid,
+        serial_number,
+        manufacturer: None,
+        product: None,
+        location: None,
+    };
+    plug_in(rig, machine, port, SerialPortType::UsbPort(board));
+}
+
+/// Twice, since one listing without a port is no unplug.
+fn list(rig: &Rig) {
+    for _ in 0..2 {
+        serial_watch_tick(&rig.handle(), &mut SerialWatch::default());
+    }
+    rig.wait_for_rest();
+}
+
+fn add_allowed(rig: &Rig, port: &str, board: UsbBoard) -> String {
+    let id = format!("usb:{port}");
+    let added = said(&block_on(add_light(rig.handle(), id, None, Some(board))));
+    rig.wait_for_rest();
+    added
+}
+
+/// Whether each way to a port takes `port` for one LumaSync opens.
+fn is_opened(rig: &Rig, port: &str) -> bool {
+    let ports = block_on(list_serial_ports(rig.handle())).unwrap().ports;
+    let listed = ports
+        .iter()
+        .any(|each| each.name == port && each.is_supported);
+    let check = block_on(run_serial_health_check(rig.handle(), port.into(), None));
+    let step = check
+        .steps
+        .iter()
+        .find(|step| step.step == "PORT_SUPPORTED");
+    assert_eq!(step.unwrap().pass, listed, "the check and the list differ");
+    listed
+}
+
+#[test]
+fn an_unknown_board_is_opened_after_a_yes_to_that_very_board_alone() {
+    let (rig, machine) = room(json!([]), &[]);
+    plug_in_unknown(&rig, &machine, A, ITS_SERIAL);
+    assert_eq!(add(&rig, A), "LIGHT_GONE");
+    // It was swapped for another one of its kind while the question stood.
+    let other = add_allowed(&rig, A, unknown("7C:DF:A1:00:11:23"));
+    assert_eq!(other, "LIGHT_NOT_OPENED portRefused PORT_UNSUPPORTED");
+    assert!(!is_opened(&rig, A));
+    assert_eq!(machine.opened(), Vec::<String>::new());
+    assert_eq!(rig.saved("ledStrips"), Some(json!([])), "nothing is kept");
+
+    assert_eq!(
+        add_allowed(&rig, A, unknown(ITS_SERIAL)),
+        "LIGHT_ADDED strip-1"
+    );
+    assert_eq!(machine.opened(), [A]);
+    let board = json!({ "vid": 0xDEAD, "pid": 0xBEEF, "serialNumber": ITS_SERIAL });
+    let on = |port: &str| json!({ "kind": "serial", "portName": port, "allowedBoard": board });
+    assert_eq!(row(&rig, "strip-1")["transport"], on(A));
+    list(&rig);
+    assert!(is_opened(&rig, A));
+
+    // In another socket it is the same board, and moving its strip there keeps the yes.
+    plug_in_unknown(&rig, &machine, B, ITS_SERIAL);
+    assert_eq!(
+        replace(&rig, "strip-1", "usb:COM4"),
+        "LIGHT_REPLACED strip-1"
+    );
+    assert_eq!(row(&rig, "strip-1")["transport"], on(B));
+    list(&rig);
+    assert!(is_opened(&rig, B));
+}
+
+#[test]
+fn a_yes_ends_with_the_strip_it_was_given_for() {
+    for forget in [true, false] {
+        let (rig, machine) = room(json!([]), &[]);
+        plug_in_unknown(&rig, &machine, A, ITS_SERIAL);
+        let added = add_allowed(&rig, A, unknown(ITS_SERIAL));
+        assert_eq!(added, "LIGHT_ADDED strip-1");
+        list(&rig);
+        if forget {
+            block_on(forget_light(rig.handle(), "strip-1".to_string()));
+            rig.wait_for_the_settings();
+        } else {
+            machine.plugs.lock().unwrap().there.insert(B.to_string());
+            list(&rig);
+            assert_eq!(
+                replace(&rig, "strip-1", "usb:COM4"),
+                "LIGHT_REPLACED strip-1"
+            );
+        }
+        list(&rig);
+        machine.plugs.lock().unwrap().opened.clear();
+        assert!(!is_opened(&rig, A), "forget={forget}");
+        assert_eq!(add(&rig, A), "LIGHT_GONE", "forget={forget}");
+        assert_eq!(machine.opened(), Vec::<String>::new(), "forget={forget}");
+    }
+}
+
+/// A strip whose board was changed for one nobody knows is not opened, and it was no use to say yes to that.
+#[test]
+fn a_strip_that_is_on_the_port_of_an_unknown_board_is_given_the_yes() {
+    let (rig, machine) = room(json!([strip("desk", A), strip("shelf", B)]), &[]);
+    plug_in_unknown(&rig, &machine, A, ITS_SERIAL);
+    let give = |id: &str| {
+        let (id, found) = (id.to_string(), format!("usb:{A}"));
+        let given = replace_light(rig.handle(), id, found, None, Some(unknown(ITS_SERIAL)));
+        let given = said(&block_on(given));
+        rig.wait_for_rest();
+        given
+    };
+    assert_eq!(give("shelf"), "LIGHT_ALREADY_ADDED desk");
+    assert_eq!(machine.opened(), Vec::<String>::new());
+    assert_eq!(give("desk"), "LIGHT_REPLACED desk");
+    list(&rig);
+    assert!(is_opened(&rig, A));
+}
+
+/// It takes an open and every byte, and lights nothing. A file from elsewhere can say yes to it as well.
+#[test]
+fn a_bluetooth_port_is_not_opened_with_any_yes() {
+    let mut said_yes = strip("strip-1", A);
+    said_yes["transport"]["allowedBoard"] = json!(unknown(ITS_SERIAL));
+    for kind in [
+        SerialPortType::BluetoothPort,
+        SerialPortType::PciPort,
+        SerialPortType::Unknown,
+    ] {
+        let (rig, machine) = room(json!([said_yes]), &[]);
+        plug_in(&rig, &machine, A, kind);
+        assert!(!is_opened(&rig, A));
+        assert_eq!(add_allowed(&rig, A, unknown(ITS_SERIAL)), "LIGHT_GONE");
+        assert_eq!(machine.opened(), Vec::<String>::new());
+    }
+}
+
 /// What a silent controller is taken for, what it says itself, and the user's word over both.
 #[test]
 fn a_new_strip_runs_what_its_controller_or_the_user_says() {
@@ -377,6 +557,7 @@ fn a_new_strip_runs_what_its_controller_or_the_user_says() {
         rig.handle(),
         format!("usb:{C}"),
         Some(UsbLightBrand::Adalight),
+        None,
     );
     assert_eq!(said(&block_on(named)), "LIGHT_ADDED strip-3");
     let runs = |id: &str| row(&rig, id)["hardware"]["firmwareProfile"].clone();
@@ -432,7 +613,9 @@ fn two_windows_that_add_one_strip_make_one_light() {
     let adds: Vec<_> = (0..2)
         .map(|_| {
             let handle = rig.handle();
-            std::thread::spawn(move || said(&block_on(add_light(handle, format!("usb:{A}"), None))))
+            std::thread::spawn(move || {
+                said(&block_on(add_light(handle, format!("usb:{A}"), None, None)))
+            })
         })
         .collect();
     wait_until("nobody opens it", || machine.opened() == [A]);
@@ -471,7 +654,7 @@ fn a_wled_device_and_the_strips_switch_each_other_off_and_lose_nothing() {
     choose(&rig, LightingModeKind::Solid);
     let before = rig.saved("ledStrips").unwrap();
     let shelf = find_shelf(&rig);
-    let added = block_on(add_light(rig.handle(), shelf, None));
+    let added = block_on(add_light(rig.handle(), shelf, None, None));
     assert_eq!(said(&added), "LIGHT_ADDED strip-1");
     rig.wait_for_rest();
 
@@ -500,7 +683,7 @@ fn a_device_that_went_since_it_was_found_is_not_saved() {
     shelf_answers(&rig);
     let shelf = find_shelf(&rig);
     rig.wled_there.lock().unwrap().clear();
-    let added = block_on(add_light(rig.handle(), shelf, None));
+    let added = block_on(add_light(rig.handle(), shelf, None, None));
     assert_eq!(
         said(&added),
         "LIGHT_NOT_OPENED noAnswer WLED_BRIDGE_UNREACHABLE"
@@ -714,7 +897,12 @@ fn a_light_that_could_not_be_saved_is_not_there() {
     plug(&rig, &machine, &[PORT]);
     let registry = app.state::<LocalOutputRegistry>();
     registry.ports_listed(&[listed(PORT, true, None)]);
-    let added = block_on(add_light(app.handle().clone(), format!("usb:{PORT}"), None));
+    let added = block_on(add_light(
+        app.handle().clone(),
+        format!("usb:{PORT}"),
+        None,
+        None,
+    ));
     assert_eq!(added.status.code, "LIGHT_NOT_SAVED");
     assert!(added.snapshot.lights.is_empty());
     assert_eq!(machine.opened(), [PORT]);

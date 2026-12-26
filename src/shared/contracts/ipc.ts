@@ -32,6 +32,7 @@ import type {
   LocalOutputsSnapshot,
   SerialBaud,
   SerialPortListResponse,
+  UsbBoard,
 } from "./device";
 import type {
   ChooseCaptureDisplayResult,
@@ -256,11 +257,12 @@ export interface CommandMap {
   start_light_search: NoArgs<LightsSnapshot>;
   stop_light_search: NoArgs<LightsSnapshot>;
   find_light_at: Command<{ address: string; brand?: LightBrand; settings?: LightSettings }, FindLightResult>;
-  /** `brand`: the user's word for a USB device. Without it, what the controller answers, else Adalight. */
-  add_light: Command<{ foundId: string; brand?: UsbLightBrand }, LightDeviceResult<AddLightStatusCode>>;
-  /** `brand` as in `add_light`; a controller that says nothing keeps the one the light has or had. */
+  /** `brand`: the user's word for a USB device. Without it, what the controller answers, else Adalight.
+   *  `allowBoard`: the unknown board at the port the user said yes to. With another one there by now nothing is opened. */
+  add_light: Command<{ foundId: string; brand?: UsbLightBrand; allowBoard?: UsbBoard }, LightDeviceResult<AddLightStatusCode>>;
+  /** `brand` and `allowBoard` as in `add_light`; a controller that says nothing keeps the one the light has or had. */
   replace_light: Command<
-    { id: LightId; foundId: string; brand?: UsbLightBrand },
+    { id: LightId; foundId: string; brand?: UsbLightBrand; allowBoard?: UsbBoard },
     LightDeviceResult<ReplaceLightStatusCode>
   >;
   update_light: Command<{ id: LightId; change: LightChange }, LightCommandResult<UpdateLightStatusCode>>;

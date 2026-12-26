@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { UsbBoard } from "../../src/shared/contracts/device";
 import {
   LIGHTS_COMMANDS,
   type AddLightStatusCode,
@@ -20,7 +21,8 @@ const found = () => lightsSnapshot().found.map(({ foundId }) => foundId);
 const start = (): LightsSnapshot => lightsHandlers[LIGHTS_COMMANDS.START_LIGHT_SEARCH]();
 const stop = (): LightsSnapshot => lightsHandlers[LIGHTS_COMMANDS.STOP_LIGHT_SEARCH]();
 const findAt = (address: string): FindLightResult => lightsHandlers[LIGHTS_COMMANDS.FIND_LIGHT_AT]({ brand: "wled", address });
-const add = (foundId: string): LightDeviceResult<AddLightStatusCode> => lightsHandlers[LIGHTS_COMMANDS.ADD_LIGHT]({ foundId });
+const add = (foundId: string, allowBoard?: UsbBoard): LightDeviceResult<AddLightStatusCode> =>
+  lightsHandlers[LIGHTS_COMMANDS.ADD_LIGHT]({ foundId, allowBoard });
 const replace = (id: string, foundId: string): LightDeviceResult<ReplaceLightStatusCode> =>
   lightsHandlers[LIGHTS_COMMANDS.REPLACE_LIGHT]({ id, foundId });
 
@@ -90,6 +92,21 @@ describe("adding a light in the mock", () => {
       ["strip-2", "wled", true],
     ]);
     expect(getWorld().serial.connectedPort).toBeNull();
+  });
+
+  it("opens a board nobody knows for the strip the user said it is, until that is forgotten", () => {
+    open("usb-unsupported-only");
+    const port = "/dev/cu.usbmodem1101";
+    const board = { vid: 0x303a, pid: 0x4001, serialNumber: "7C:DF:A1:00:11:22" };
+    const opened = () => lightsSnapshot().found.some(({ address }) => address === port);
+    const tried = (allowBoard?: UsbBoard) => add(`usb:${port}`, allowBoard);
+    expect(tried().status.code).toBe("LIGHT_GONE");
+    expect(tried({ ...board, serialNumber: "another" }).status.code).toBe("LIGHT_GONE");
+    expect(opened()).toBe(false);
+    expect(tried(board)).toMatchObject({ status: { code: "LIGHT_ADDED" }, lightId: "strip-1" });
+    expect(opened()).toBe(true);
+    lightsHandlers[LIGHTS_COMMANDS.FORGET_LIGHT]({ id: "strip-1" });
+    expect(opened()).toBe(false);
   });
 
   it("says what is at an address", () => {

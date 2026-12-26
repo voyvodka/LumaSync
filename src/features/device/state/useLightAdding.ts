@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import type { UsbBoard } from "@/shared/contracts/device";
 import type { FoundLight, LightId } from "@/shared/contracts/lights";
 import { useHeldFlag } from "@/shared/lib/useHeldFlag";
 
@@ -13,9 +14,10 @@ export interface LightAdding {
   busy: string | null;
   /** What stopped the last try of a row. */
   problems: Readonly<Partial<Record<string, AddProblem>>>;
-  add: (foundId: string) => Promise<AddOutcome | null>;
+  /** `allowBoard`: a board nobody knows, which the user said is their strip. */
+  add: (foundId: string, allowBoard?: UsbBoard) => Promise<AddOutcome | null>;
   /** Gives the light `id` what was found. */
-  move: (id: LightId, foundId: string) => Promise<AddOutcome | null>;
+  move: (id: LightId, foundId: string, allowBoard?: UsbBoard) => Promise<AddOutcome | null>;
   /** The device at a typed address, for a new light or for `light`, unless `asksFirst` keeps it in the list. */
   addAt: (address: string, light: LightId | null, asksFirst?: (found: FoundLight) => boolean) => Promise<AddOutcome | null>;
   forgetProblem: (row: string) => void;
@@ -64,8 +66,8 @@ export function useLightAdding(onDone: (id: LightId) => void): LightAdding {
   return {
     busy: held ? (working ?? shown) : null,
     problems,
-    add: useCallback((foundId) => run(foundId, () => addFound(foundId)), [run]),
-    move: useCallback((id, foundId) => run(foundId, () => moveOnto(id, foundId)), [run]),
+    add: useCallback((...device) => run(device[0], () => addFound(...device)), [run]),
+    move: useCallback((...given) => run(given[1], () => moveOnto(...given)), [run]),
     addAt: useCallback((address, light, asksFirst) => run(ADDRESS_ROW, () => addAt(address, light, asksFirst)), [run]),
     forgetProblem,
     stayHere: useCallback(() => {

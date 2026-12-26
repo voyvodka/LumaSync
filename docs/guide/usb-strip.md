@@ -4,7 +4,7 @@
 
 - A strip whose LEDs are set one by one: WS2812B or WS2811. A strip with one colour for its whole length cannot follow the
   screen.
-- A controller with a supported USB chip (below), running **Adalight** firmware. LumaSync starts at 115200 baud;
+- A controller with a USB chip LumaSync knows (below), or one you say yes to, running **Adalight** firmware. LumaSync starts at 115200 baud;
   if your sketch was built for another speed, choose it under **Speed** on the strip's page.
 - For an SK6812 RGBW strip, Adalight is not enough: it shows wrong colours. It needs firmware you write yourself from the
   [LumaSync serial protocol](../architecture/serial-protocol.md); LumaSync has none to download yet.
@@ -22,10 +22,14 @@ Connect the supply's ground to the controller's ground, and the controller's dat
 | FTDI FT232R, FT232H | `0403:6001`, `0403:6014` |
 | Prolific PL2303 | `067B:2303` |
 | Arduino Uno | `2341:0043`, `2341:0001` |
+| CH9102 | `1A86:55D4` |
+| ESP32-S3, ESP32-C3 by their own USB | `303A:1001` |
+| Raspberry Pi Pico | `2E8A:000A` |
 
-A board that connects by USB without one of these chips, as many ESP32-S3 and Raspberry Pi Pico boards do, is listed under
-**Not in the list?** and cannot be added. Put [WLED](wled.md) on an ESP32 board and connect it over the network instead, or
-[ask for the board](https://github.com/voyvodka/LumaSync/issues/new?template=hardware_request.md).
+A board with another USB id is listed under **Not in the list?** as "Unknown USB device". Press **Try** and say that it is
+your strip: LumaSync opens it from then on, until you forget the strip. Say so only of your strip's controller. Another
+device, a printer say, can be disturbed by it. If the board works, please
+[tell us its id](https://github.com/voyvodka/LumaSync/issues/new?template=hardware_request.md), so the next user is not asked.
 
 ## Add it
 

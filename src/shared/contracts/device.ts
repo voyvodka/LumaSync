@@ -26,13 +26,24 @@ export const SUPPORTED_CONTROLLER_IDS = [
   "1A86:5523", // CH341 (WinChipHead)
   "10C4:EA70", // CP2105 (Silicon Labs)
   "0403:6014", // FT232H (FTDI Hi-Speed)
+  "303A:1001", // ESP32-S3, C3 and later, over their own USB
+  "1A86:55D4", // CH9102 (WinChipHead)
+  "2E8A:000A", // Raspberry Pi Pico
 ] as const;
 
 export type SupportedControllerId = (typeof SUPPORTED_CONTROLLER_IDS)[number];
 
+/** The very board a USB port has. One off {@link SUPPORTED_CONTROLLER_IDS} is opened only after the user said that it
+ *  is their strip, which `add_light` and `replace_light` take as `allowBoard`. */
+export interface UsbBoard {
+  vid: number;
+  pid: number;
+  serialNumber: string | null;
+}
+
 export const DEVICE_ERROR_CODES = {
   PORT_NOT_FOUND: "PORT_NOT_FOUND",
-  /** Port is outside `SUPPORTED_USB_DEVICE_ALLOWLIST`. Was long declared here
+  /** Port is outside `SUPPORTED_USB_DEVICE_ALLOWLIST` and no board the user allowed. Was long declared here
    * transposed as `UNSUPPORTED_PORT`, a spelling no producer ever emitted. */
   PORT_UNSUPPORTED: "PORT_UNSUPPORTED",
   /** Frontend fallback minted by `mapModeApiError` — the one member with a TS producer. */

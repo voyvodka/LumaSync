@@ -10,6 +10,7 @@ use lights::drivers::lumasync::BOARDS;
 use serde::Serialize;
 use serialport::{available_ports, SerialPortInfo, SerialPortType};
 
+use super::allowed_boards::{AllowedBoards, UsbBoard};
 use super::device_handshake::{
     perform_handshake, probe_until_answered, FirmwareProbe, HandshakeError, HandshakePongResponse,
     SerialRoundTrip, TimedSerialPort, MAX_FW_MAJOR,
@@ -122,7 +123,7 @@ pub struct UsbPortMetadata {
 }
 
 /// One enumerated serial port plus whether it matches the supported USB
-/// adapter allowlist.
+/// adapter allowlist, or is a board the user allowed for a strip.
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SerialPortDescriptor {
@@ -243,7 +244,8 @@ pub async fn list_serial_ports<R: tauri::Runtime>(
 ) -> Result<SerialPortListResponse, String> {
     tauri::async_runtime::spawn_blocking(move || {
         use tauri::Manager;
-        list_serial_ports_blocking(&app.state::<SerialPortAccess>())
+        let allowed = AllowedBoards::saved(&app);
+        list_serial_ports_blocking(&app.state::<SerialPortAccess>(), &allowed)
     })
     .await
     .unwrap_or_else(|error| {
@@ -255,6 +257,7 @@ pub async fn list_serial_ports<R: tauri::Runtime>(
 
 fn list_serial_ports_blocking(
     port_access: &SerialPortAccess,
+    allowed: &AllowedBoards,
 ) -> Result<SerialPortListResponse, String> {
     let ports = port_access.available_ports().map_err(|error| {
         format!("LIST_PORTS_FAILED: Could not enumerate serial ports ({error})")
@@ -262,14 +265,14 @@ fn list_serial_ports_blocking(
 
     Ok(SerialPortListResponse {
         status: command_status("LIST_PORTS_OK", "Serial ports listed successfully.", None),
-        ports: listed_ports(ports),
+        ports: listed_ports(ports, allowed),
     })
 }
 
-/// The ports the UI is shown, each flagged against the allowlist. Connect and
+/// The ports the UI is shown, each flagged against the allowlist and `allowed`. Connect and
 /// the health check reach `open()` only through `admit_port`, which reads this
 /// same listing, so nothing is opened that the list would not offer.
-fn listed_ports(ports: Vec<SerialPortInfo>) -> Vec<SerialPortDescriptor> {
+fn listed_ports(ports: Vec<SerialPortInfo>, allowed: &AllowedBoards) -> Vec<SerialPortDescriptor> {
     ports
         .into_iter()
         // macOS exposes every USB serial device under both /dev/cu.* (call-out,
@@ -281,18 +284,22 @@ fn listed_ports(ports: Vec<SerialPortInfo>) -> Vec<SerialPortDescriptor> {
         // followed by handshake timeout). Filter tty.* siblings out of
         // enumeration on macOS only; Linux and Windows are not affected.
         .filter(|p| !is_macos_tty_path(&p.port_name))
-        .map(describe_port)
+        .map(|port| describe_port(port, allowed))
         .collect()
 }
 
-fn describe_port(port: SerialPortInfo) -> SerialPortDescriptor {
+/// A yes counts for a USB board alone: no other kind of port asks `allowed`.
+fn describe_port(port: SerialPortInfo, allowed: &AllowedBoards) -> SerialPortDescriptor {
     let name = port.port_name;
 
     match port.port_type {
         SerialPortType::UsbPort(usb_info) => {
-            let is_supported = is_supported_usb(usb_info.vid, usb_info.pid);
-            let support_reason = if is_supported {
+            let is_known = is_supported_usb(usb_info.vid, usb_info.pid);
+            let is_supported = is_known || allowed.allow(&name, &UsbBoard::of(&usb_info));
+            let support_reason = if is_known {
                 "Supported USB serial adapter".to_string()
+            } else if is_supported {
+                "USB device the user allowed for a strip".to_string()
             } else {
                 format!(
                     "Unsupported USB device (VID: {:04X}, PID: {:04X})",
@@ -384,6 +391,7 @@ const MACOS_TTY_REFUSED: &str = "macOS /dev/tty.* serial paths wait on a carrier
 fn admit_port(
     ports: Vec<SerialPortInfo>,
     port_name: &str,
+    allowed: &AllowedBoards,
 ) -> Result<SerialPortDescriptor, PortRefusal> {
     if is_macos_tty_path(port_name) {
         let enumerated = ports.iter().any(|port| port.port_name == port_name);
@@ -396,7 +404,7 @@ fn admit_port(
         });
     }
 
-    let descriptor = listed_ports(ports)
+    let descriptor = listed_ports(ports, allowed)
         .into_iter()
         .find(|port| port.name == port_name)
         .ok_or(PortRefusal::NotFound)?;
@@ -449,7 +457,7 @@ impl SerialPortIo for SystemSerialPortIo {
     fn open_and_settle_at(&self, port_name: &str, baud: u32) -> serialport::Result<SettledPort> {
         // A short per-read timeout: `TimedSerialPort` polls against its own
         // round-trip deadline, which a long one would overrun.
-        let port = serialport::new(port_name, baud)
+        let port = port_builder(port_name, baud)
             .timeout(Duration::from_millis(HANDSHAKE_PORT_READ_TIMEOUT_MS))
             .open()?;
         // Opening asserts DTR, which auto-resets Arduino-class boards; the
@@ -555,7 +563,7 @@ pub(crate) async fn connect_port_with<R: tauri::Runtime>(
         .gates
         .connect(port_name, async {
             opened = true;
-            attempt_connect(app, port_name, &port_access, MadeFor::SavedStrip).await
+            attempt_connect(app, port_name, &port_access, MadeFor::SavedStrip, None).await
         })
         .await;
     if let Some(launch) = launch {
@@ -578,10 +586,12 @@ pub(crate) async fn connect_port_with<R: tauri::Runtime>(
 }
 
 /// Opens `port_name` for a light that is still to be saved on it, and asks what is on it. The lighting does
-/// not hear of it yet: it would light a strip nobody knows anything of.
+/// not hear of it yet: it would light a strip nobody knows anything of. `allowed` is the board the user said
+/// is their strip; with another one on the port by now it is refused.
 pub(crate) async fn open_for_a_new_light<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     port_name: &str,
+    allowed: Option<UsbBoard>,
 ) -> SerialConnectionStatus {
     use tauri::Manager;
     let port_access = app.state::<SerialPortAccess>();
@@ -589,7 +599,7 @@ pub(crate) async fn open_for_a_new_light<R: tauri::Runtime>(
         .gates
         .connect(
             port_name,
-            attempt_connect(app, port_name, &port_access, MadeFor::NewLight),
+            attempt_connect(app, port_name, &port_access, MadeFor::NewLight, allowed),
         )
         .await
 }
@@ -615,6 +625,7 @@ async fn attempt_connect<R: tauri::Runtime>(
     port_name: &str,
     port_access: &SerialPortAccess,
     made_for: MadeFor,
+    board: Option<UsbBoard>,
 ) -> Attempted {
     use tauri::Manager;
     let registry = app.state::<LocalOutputRegistry>();
@@ -637,8 +648,13 @@ async fn attempt_connect<R: tauri::Runtime>(
     let connecting = registry.connect_started(port_name);
     crate::lights::note_changed(app);
     let port_name_for_blocking = port_name.to_string();
+    let saved = AllowedBoards::saved(app);
+    let allowed = match board {
+        Some(board) => saved.and(port_name, board),
+        None => saved,
+    };
     let outcome = tokio::task::spawn_blocking(move || {
-        connect_port_blocking(io.as_ref(), port_name_for_blocking, asking)
+        connect_port_blocking(io.as_ref(), port_name_for_blocking, asking, &allowed)
     })
     .await
     .unwrap_or_else(|join_error| ConnectOutcome::Failed {
@@ -687,6 +703,7 @@ fn connect_port_blocking(
     io: &dyn SerialPortIo,
     port_name: String,
     asking: Asking,
+    allowed: &AllowedBoards,
 ) -> ConnectOutcome {
     let known_ports = match io.available_ports() {
         Ok(ports) => ports,
@@ -705,7 +722,7 @@ fn connect_port_blocking(
 
     // Reject non-USB serial ports up-front — macOS phantom endpoints accept
     // open()/write() and go nowhere. See docs/architecture/device-output.md.
-    if let Err(refusal) = admit_port(known_ports, &port_name) {
+    if let Err(refusal) = admit_port(known_ports, &port_name, allowed) {
         let message = match &refusal {
             PortRefusal::NotFound => "Selected serial port is not available.",
             PortRefusal::MacosTtySibling { .. } => MACOS_TTY_REFUSED,
@@ -865,7 +882,8 @@ pub async fn run_serial_health_check<R: tauri::Runtime>(
         .check(&port, async {
             tokio::task::spawn_blocking(move || {
                 release_idle_writer(&handle, &port_name);
-                run_serial_health_check_blocking(io.as_ref(), port_name, speed)
+                let allowed = AllowedBoards::saved(&handle);
+                run_serial_health_check_blocking(io.as_ref(), port_name, speed, &allowed)
             })
             .await
         })
@@ -939,6 +957,7 @@ fn run_serial_health_check_blocking(
     io: &dyn SerialPortIo,
     port_name: String,
     speed: Option<u32>,
+    allowed: &AllowedBoards,
 ) -> HealthCheckResult {
     let mut steps = Vec::new();
 
@@ -961,7 +980,7 @@ fn run_serial_health_check_blocking(
 
     // Same gate as connect: a name the listing would not offer as supported
     // (including a macOS `/dev/tty.*` sibling) is never opened.
-    let admission = admit_port(ports, &port_name);
+    let admission = admit_port(ports, &port_name, allowed);
     if matches!(admission, Err(PortRefusal::NotFound)) {
         steps.push(HealthStepResult {
             step: "PORT_VISIBLE".to_string(),
@@ -1214,10 +1233,33 @@ fn handshake_verdict(
 // Private helpers
 // ---------------------------------------------------------------------------
 
-fn is_supported_usb(vid: u16, pid: u16) -> bool {
+pub(crate) fn is_supported_usb(vid: u16, pid: u16) -> bool {
     SUPPORTED_USB_DEVICE_ALLOWLIST
         .iter()
         .any(|allowed| allowed.vid == vid && allowed.pid == pid)
+}
+
+/// A chip with USB of its own reads nothing while DTR is low, and behind a USB-to-serial chip a high one
+/// resets the board. Windows opens with it low, every other system with it high. What nobody knows is taken
+/// for the first kind, as those systems take every port.
+fn raises_dtr(vid: u16, pid: u16) -> bool {
+    let known = BOARDS
+        .iter()
+        .find(|board| (board.vid, board.pid) == (vid, pid));
+    known.is_none_or(|board| board.dtr)
+}
+
+/// Every open of a strip's port starts here. The inventory is read for what is on it.
+pub(crate) fn port_builder(port_name: &str, baud: u32) -> serialport::SerialPortBuilder {
+    let ports = available_ports().unwrap_or_default();
+    let on_it = ports.into_iter().find(|port| port.port_name == port_name);
+    let builder = serialport::new(port_name, baud);
+    match on_it.map(|port| port.port_type) {
+        Some(SerialPortType::UsbPort(usb)) if raises_dtr(usb.vid, usb.pid) => {
+            builder.dtr_on_open(true)
+        }
+        _ => builder,
+    }
 }
 
 /// Returns `true` for paths that should be suppressed from enumeration on macOS
@@ -1509,7 +1551,8 @@ pub(crate) fn serial_watch_tick<R: tauri::Runtime>(
 ) {
     use tauri::{Emitter, Manager};
     let listed_at = now_unix_ms();
-    let listing = list_serial_ports_blocking(&app.state::<SerialPortAccess>());
+    let allowed = AllowedBoards::saved(app);
+    let listing = list_serial_ports_blocking(&app.state::<SerialPortAccess>(), &allowed);
     let changed = watch.listing_changed(listing.is_err());
     let listing = match listing {
         Ok(listing) => listing,
@@ -1627,6 +1670,7 @@ mod tests {
 
     use serialport::{SerialPortInfo, SerialPortType, UsbPortInfo};
 
+    use super::super::allowed_boards::AllowedBoards;
     use super::super::device_handshake::{SerialRoundTrip, FRAME_MAGIC, HANDSHAKE_OPCODE_PONG};
     use super::super::led_output::{FirmwareProfile, WirePixelLayout};
     use super::super::local_outputs::LocalOutputRegistry;
@@ -1638,17 +1682,20 @@ mod tests {
 
     #[test]
     fn the_socket_a_board_is_in_reaches_the_registry_and_no_window() {
-        let port = super::describe_port(SerialPortInfo {
-            port_name: "COM3".to_string(),
-            port_type: SerialPortType::UsbPort(UsbPortInfo {
-                vid: 0x1A86,
-                pid: 0x7523,
-                serial_number: None,
-                manufacturer: None,
-                product: None,
-                location: Some(serialport::Location::new("1".to_string(), vec![4, 2])),
-            }),
-        });
+        let port = super::describe_port(
+            SerialPortInfo {
+                port_name: "COM3".to_string(),
+                port_type: SerialPortType::UsbPort(UsbPortInfo {
+                    vid: 0x1A86,
+                    pid: 0x7523,
+                    serial_number: None,
+                    manufacturer: None,
+                    product: None,
+                    location: Some(serialport::Location::new("1".to_string(), vec![4, 2])),
+                }),
+            },
+            &AllowedBoards::default(),
+        );
         let registry = LocalOutputRegistry::default();
         registry.ports_listed(std::slice::from_ref(&port));
         let listed = registry.facts().ports.unwrap()["COM3"].usb.clone();
@@ -1939,11 +1986,11 @@ mod tests {
     }
 
     #[test]
-    fn allowlist_has_nine_entries() {
+    fn allowlist_has_twelve_entries() {
         assert_eq!(
             SUPPORTED_USB_DEVICE_ALLOWLIST.len(),
-            9,
-            "Allowlist must contain exactly 9 entries (5 original + 4 v1.5 G5)"
+            12,
+            "The allowlist, its mirror and the note name the same chips"
         );
     }
 
@@ -2098,7 +2145,12 @@ mod tests {
     }
 
     fn health_check_with_reply(reply: Vec<u8>) -> HealthCheckResult {
-        run_serial_health_check_blocking(&OnePort { reply }, PORT.to_string(), None)
+        run_serial_health_check_blocking(
+            &OnePort { reply },
+            PORT.to_string(),
+            None,
+            &AllowedBoards::default(),
+        )
     }
 
     fn handshake_step(result: &HealthCheckResult) -> &HealthStepResult {
@@ -2233,6 +2285,7 @@ mod tests {
                 &RefusedPort::new(vanishes),
                 PORT.to_string(),
                 super::Asking::SavedStrip,
+                &AllowedBoards::default(),
             );
             let super::ConnectOutcome::Failed { status, admitted } = outcome else {
                 panic!("the open was refused");
@@ -2246,6 +2299,7 @@ mod tests {
                 &RefusedPort::new(vanishes),
                 PORT.to_string(),
                 None,
+                &AllowedBoards::default(),
             );
             let step = check.steps.last().expect("a step");
             assert_eq!(
@@ -2258,7 +2312,12 @@ mod tests {
 
     #[test]
     fn a_port_lost_during_the_check_says_so_instead_of_blaming_the_firmware() {
-        let result = run_serial_health_check_blocking(&UnpluggedPort, PORT.to_string(), None);
+        let result = run_serial_health_check_blocking(
+            &UnpluggedPort,
+            PORT.to_string(),
+            None,
+            &AllowedBoards::default(),
+        );
         let step = handshake_step(&result);
 
         assert!(!step.pass);
@@ -2301,7 +2360,12 @@ mod tests {
             baud: 500_000,
             says: b"Ada\n",
         };
-        let result = run_serial_health_check_blocking(&board, PORT.to_string(), Some(500_000));
+        let result = run_serial_health_check_blocking(
+            &board,
+            PORT.to_string(),
+            Some(500_000),
+            &AllowedBoards::default(),
+        );
         assert!(result.pass);
         let steps: Vec<_> = result
             .steps
@@ -2362,8 +2426,12 @@ mod tests {
 
     #[test]
     fn a_port_lost_while_it_is_listened_to_fails_the_speed_step() {
-        let result =
-            run_serial_health_check_blocking(&UnpluggedPort, PORT.to_string(), Some(230_400));
+        let result = run_serial_health_check_blocking(
+            &UnpluggedPort,
+            PORT.to_string(),
+            Some(230_400),
+            &AllowedBoards::default(),
+        );
         assert!(!result.pass);
         let step = result.steps.last().expect("a step");
         assert_eq!(
@@ -2380,6 +2448,7 @@ mod tests {
             &UnpluggedPort,
             PORT.to_string(),
             super::Asking::NewStrip(super::NEW_STRIP_HANDSHAKE_WINDOW),
+            &AllowedBoards::default(),
         );
         let super::ConnectOutcome::Failed { status, admitted } = outcome else {
             panic!("nothing is known about the firmware, so no strip may be made of it");
@@ -2397,6 +2466,7 @@ mod tests {
             &UnpluggedPort,
             PORT.to_string(),
             super::Asking::SavedStrip,
+            &AllowedBoards::default(),
         );
         let super::ConnectOutcome::Connected { status } = outcome else {
             panic!("the port opened, so the connect stands");
@@ -2455,7 +2525,8 @@ mod tests {
     }
 
     fn firmware_after_connect(io: &dyn SerialPortIo, asking: super::Asking) -> Option<String> {
-        let outcome = super::connect_port_blocking(io, PORT.to_string(), asking);
+        let outcome =
+            super::connect_port_blocking(io, PORT.to_string(), asking, &AllowedBoards::default());
         let super::ConnectOutcome::Connected { status } = outcome else {
             panic!("the port opened, so the connect stands");
         };
