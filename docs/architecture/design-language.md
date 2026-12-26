@@ -234,9 +234,9 @@ CSS Module), never `@media (prefers-reduced-motion)`: Settings → Appearance "R
 on, and a media query only answers the OS. `applyReducedMotion` (`shared/lib/motion.ts`) keeps the attribute
 on the Settings choice or the OS request in every window, set from the boot read before the first render;
 `prefersReducedMotion()` reads it for motion driven from JavaScript, and `motion-reduce:` is redefined on it in
-`styles.css`. `stylesheetSanity.test.ts` fails on a media-query guard and on a transition or animation in a
-stylesheet with no guard; motion driven from JavaScript is not checked, and forced colours can only be
-verified by hand on Windows. A component that drops the old content on `animationend` asks
+`styles.css`. A guard is
+never a media query, and every transition or animation in a stylesheet has one. Nothing checks either; forced
+colours can only be verified by hand on Windows. A component that drops the old content on `animationend` asks
 `prefersReducedMotion()` first, since no animation then ends.
 
 **A modal dialog is `role="dialog"` + `aria-modal="true"` + `aria-labelledby`, with
@@ -245,7 +245,7 @@ returning focus on close — or it is a `ConfirmDialog`, which does all of that.
 the trap is worse than neither: assistive technology treats the background as inert while Tab still
 walks into it. A popover that does not block (the shared `Popover` as a `dialog`, the room-map shortcut list)
 says `aria-modal="false"`. A scrim starts at `var(--lm-titlebar-h)`, never `inset: 0`: covering the
-title bar takes the drag region and the window controls with it (`modalScrimLayering.test.ts`).
+title bar takes the drag region and the window controls with it.
 What the trap cannot reach asks `isModalOpen()` (`src/shared/lib/modalOpen.ts`), which `useDialogFocus`
 counts: the app-wide shortcuts, the zoom keys, and the title bar's tabs and mode toggle. It
 dims with `--lm-scrim`: the three modals had drifted to three depths.

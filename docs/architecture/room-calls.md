@@ -20,8 +20,8 @@ to call it loads it with `import()`, so that neither the start of the app nor th
 - **Ids say nothing of the machine.** A lamp's is a hash of the bridge's key for it, by its first zone whichever of them
   is asked for; a strip's light is the saved strip.
   Ports, addresses, the area and floor plans are left out, and so is a strip that is only drawn: it is of no light.
-- **One table has the words** (`kinds.ts`): sizes, tones and what stands on what are the library's own, and a test fails
-  when the library gains a model with no word.
+- **One table has the words** (`kinds.ts`): sizes, tones and what stands on what are the library's own, and
+  a model the library gains needs its word there.
 
 ## A change
 

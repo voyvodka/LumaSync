@@ -8,7 +8,7 @@ own conventions; this file is about what they leave open and where to look inste
 
 | Layer | Runs | Proves |
 |---|---|---|
-| Vitest | every PR, Linux runner only | logic, state machines, contract shapes — fast and hermetic |
+| Vitest | every PR, Linux runner only | stored state, contract shapes, which LED or lamp gets which colour, and one walk of each main page |
 | `cargo test` | every PR, three OSes | Rust units, coded-status contracts |
 | `ipc_tests/` (inside `cargo test`) | every PR, three OSes | a command's real handler behind `MockRuntime`: argument names, grants, ordering |
 | The recording (`lighting_mode/recording_tests/`, inside `cargo test`) | every PR, three OSes | what every output is sent has not changed, byte for byte — see below |
@@ -28,6 +28,27 @@ first — so test it as a unit test on the validator.
 
 A test asserts an observable end state, not a call count read right after an async `act()`: the
 count couples the test to how much async work has drained by then.
+
+## What earns a test
+
+**A test is written only where a mistake would**
+
+- lose settings: stored state, migrations, undo and saving of the room, pairing and forgetting;
+- send wrong light: the LED sequence, zones, placement, painting;
+- leave lights on;
+- open something from outside;
+- break the contract between TypeScript and Rust: its codes, and the fixtures both read.
+
+**Each main page has one walk** — Lights, Devices, Room, Settings, Setup, LED Setup. A change to a page needs no test
+of its own.
+
+**Nothing else has one:** no texts, styles, markup, single components, hooks, helpers, nor the mock. What a page looks
+like and how it moves is looked at in the dev mock.
+
+- A table is held by its first row, its last and one in the middle. Fixtures shared with Rust run whole.
+- No random runs.
+- A test outside this that falls is deleted, not repaired.
+- The full suites are CI's; on a computer run the tests the change can affect.
 
 ## How a Rust test waits
 
@@ -178,15 +199,6 @@ What the program and its page use as a whole, with windows and a tray, is `scrip
 The bench is a child of `lighting_mode`, mounted from `src/bench/`, because the types it drives are
 private to it. A second program would see none of them, and would make a plain `cargo run` ambiguous.
 
-## What the page does at rest
-
-`mock/__tests__/restBudget.test.tsx` mounts the whole app on the mock's furnished world and lets ten
-minutes pass on a fake clock. In either window it renders nothing, asks Rust for nothing and keeps one
-timer, the next check for an update; Rust saying what it said before changes none of that. In the tray
-the statistics' poll is gone too. The 3D room draws nothing over the same ten minutes
-(`RoomView3D.test.tsx`). Nothing of the page is doubled there, so a poll, a timer or a render added
-anywhere in it fails the test. If one is meant to run at rest, it belongs in the test by name.
-
 ## The act() warning ratchet
 
 React logs *"An update to X inside a test was not wrapped in act(...)"* when a component changes
@@ -198,9 +210,7 @@ ordinary `bun run test` step enforces it with no extra run.
 
 The baseline may only go down. A count below it is printed (and annotated on GitHub), not failed:
 a partial run always sees fewer, and the step sits inside a required check where a timing-dependent
-miss must not turn a PR red. Lower the file by hand when a full run reports fewer. When it was
-introduced the count was 122, all from three files of that time — `RoomMapEditor.test.tsx` (50),
-`LightsSection.test.tsx` (48) and `DevicesPage.test.tsx` (formerly `DeviceSection.test.tsx`, 24) — and stable across worker counts.
+miss must not turn a PR red. Lower the file by hand when a full run reports fewer.
 
 Two ways it goes blind: a `--reporter` flag replaces the configured list and drops the ratchet with
 it, and a test that stubs `console.error` swallows the warning before any reporter sees it.
@@ -215,13 +225,10 @@ can resolve a shape the backend never sends and the test still passes. On the co
 a command without a fixture rejects naming itself — or `invokeFromCommands({...})` as the
 implementation of a mocked `invoke`. For a mocked bridge function, `vi.fn<typeof api.fn>()`.
 
-Typing the boundary doubles (665 bare `vi.fn()` down to 383) found fixtures no backend could
-produce: a `HUE_CREDENTIAL_OK` that no producer has ever emitted, runtime results without the fields
-Rust always sends as `null`, an overlay reply of `{ ok: true }`, a serial status of
-`{ connected: true }`. `verify:untyped-mocks` (in `check:all`) counts the bare `vi.fn()` left under
+`verify:untyped-mocks` (in `check:all`) counts the bare `vi.fn()` left under
 `src/` and `mock/`, comments excluded, against `scripts/verify/untyped-mock-baseline.txt`.
 The count is static, so it is exact: above the baseline fails, and below it fails until the file is
-lowered. Callback props (`onChange: vi.fn()`) are only about a third of what remains.
+lowered.
 
 ## The quietest failure CSS has
 
