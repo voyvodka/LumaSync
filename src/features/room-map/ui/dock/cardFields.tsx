@@ -74,9 +74,10 @@ export function rotateVerb(t: TFunction, onPress: () => void, disabled = false):
   return { key: "rotate", label: t("roomMap:contextMenu.rotate"), title: `${t("roomMap:contextMenu.rotate")} (R)`, icon: <IconRotate />, disabled, onPress };
 }
 
-/** The same for a TV that hangs, which has no angle but its wall's. */
-export function nextWallVerb(t: TFunction, onPress: () => void, disabled = false): Verb {
-  return { ...rotateVerb(t, onPress, disabled), label: t("roomMap:contextMenu.nextWall"), title: `${t("roomMap:contextMenu.nextWall")} (R)` };
+/** The same for a TV that hangs, which has no angle but its wall's. `byKey`: R does it too. */
+export function nextWallVerb(t: TFunction, onPress: () => void, disabled: boolean, byKey: boolean): Verb {
+  const label = t("roomMap:contextMenu.nextWall");
+  return { ...rotateVerb(t, onPress, disabled), label, title: byKey ? `${label} (R)` : label };
 }
 
 export function duplicateVerb(t: TFunction, onPress: () => void): Verb {

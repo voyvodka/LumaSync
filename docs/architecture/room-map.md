@@ -1173,7 +1173,10 @@ whatever the desk did, so every Hue lamp behind the sitter read the picture's le
 are sorted left and right as someone before the screen sees them.
 
 - **Absent is today's room, to the bit.** `resolveScreenRotation` reads it and `withScreenRotation` alone writes it, which drops
-  180; `?? 0`, right for every piece, would have the screen face its wall. Rust takes its old lines for any number that is 180
+  180; `?? 0`, right for every piece, would have the screen face its wall. One 180 is stored: over a desk that is not square to
+  the room, by an edit that brought the screen there (`facingSaid`, asked by the reducer after every edit). Absent there is what
+  an older build left, and the desk's next turn sets it right; a monitor turned in by 15° lost those 15° whenever a turn of its
+  desk took it past 180. Opening or moving an older room writes nothing. Rust takes its old lines for any number that is 180
   (`TvAnchorPlacement::turned`), not `cos 0`, whose sums differ in the last bit. `screenAngle.json` holds rooms with the bits and the
   hashes the build before gave them, an L, a TV at the 0.40 m it hangs to and a named strip lying askew among them, and both
   languages are held to it.
@@ -1195,15 +1198,20 @@ are sorted left and right as someone before the screen sees them.
   monitor to who sits there, or a desk put straight again would have left it facing a side wall. A long screen is slid
   inside at each angle and never cut (`tvEdited`).
 - **A TV that hangs has its wall's angle and no other**: its back would go through the wall. Carried within 0.40 m of a wall it
-  hangs there and faces out of it, further out it stands as it faced, and R takes it to the next wall round (`facesCarriedTo`,
-  `onNextWall`). `wallFacing` says how a picture is turned, whose front is the other side of a piece's: a screen needs half a turn more.
+  hangs there and faces out of it, further out it stands as it faced, and "Hang on the next wall" takes it to the next one round that it hangs on
+  (`facesCarriedTo`, `onNextWall`): not one too short, one with a piece before it that it would stand on, or an inner wall that
+  faces as the TV wall does. R does the same with nothing under it; over a cabinet or a desk it stays, since that would be left
+  behind, and the menu and the card still move it. It is drawn hanging to about 1° off square, so its angle can be typed and
+  turned until it is square (`ownsItsAngle`), degree by degree onto the wall. One across a corner snaps to the nearer wall on a
+  drag, when its middle is within 0.40 m of that. `wallFacing` says how a picture is turned, whose front is the other side of a piece's: a screen needs half a turn more.
 - **What hangs it, and lights the wall, is the wall behind it at its angle** (`screenToWall`), and none where no wall runs so. With no
   angle it is the TV wall alone, by the old sum: by the new one a TV stored at the limit came down onto feet, and one before an L's inner
   wall was hung.
 - **The strip turns by as much as the screen does** (`turnTaken`), from how it lay as the edit began, and not to the screen's
   angle: a named one may lie askew, and would have been laid straight as the room opened. R without that left a guessed strip
   lying across the monitor, its light gone. A guessed one is along a screen with an angle to 30° and not 10°: a second monitor
-  is put turned in by 20°, and the strip on the wall behind it is its light once the lights follow it.
+  is put turned in by 20°, and the strip on the wall behind it is its light once the lights follow it. Where a turn would leave
+  a guessed one further off than that, or a strip named for a turned screen lies across it, it is laid along the screen.
 - **A Hue light's mirror** is across the screen's own line at quarter turns, and at other angles there is none: a light is held to the plan's axes.
 
 A lamp behind the screen is sorted as one before it is. A build without the field ignores it and draws the screen facing the room.
@@ -1881,7 +1889,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   the piece, or whose curtain reaches the floor; and of whatever stands as far out as the piece is deep, the screen
   and a lamp included. The piece stands in that stretch's corner, so the middle is left for the screen; a desk goes
   to the TV wall's middle, or under a monitor that hangs there with none. With no such stretch it goes to the free
-  floor as everything else does, and a card dragged lands where it is dropped, unturned.
+  floor as everything else does, and a card dragged lands where it is dropped, unturned but for a
+  screen (`screenDropped`): a monitor faces who sits at the desk it falls on, and a TV near a wall hangs on it as a carried one does.
 - **A new piece on the floor is inside the walls and off a column** (`floorSpot`, for every card and the desk a monitor
   brings). In a full room it goes over what stands there, the middle first: the middle of the box round an L can be
   in its cut, where a desk stood through both inner walls. Only a piece no part of the room is wide enough for stands
@@ -1891,7 +1900,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   one is: facing the room from the TV wall over a desk at a side wall, it began a new room with left and right wrong. A plain table at the TV wall counts as the desk, since it reads as one the
   moment a screen stands on it; one in the room is for dining. A TV goes on a TV unit, or hangs as it always did; it
   is moved off a wall it would go through. On a unit along another wall it faces as that does; one loose in the room says nothing
-  of its front, so there the TV faces the room. A
+  of its front, so there the TV faces the room. One put with its front to a wall, a desk as well, is taken for turned the
+  wrong way round (`rightWayRound`), or the screen looked at that wall. A
   new screen says its kind only where it would read as the other one (`handleAddTv`), so a TV put over a desk is a
   TV. Made the other kind, its size follows only while it is still the one its own kind comes in.
 - **The library places a computer and speakers by the screen** (`model/placeExtras.ts`, in the library's

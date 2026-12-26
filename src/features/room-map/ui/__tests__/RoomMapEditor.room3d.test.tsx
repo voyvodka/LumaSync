@@ -199,6 +199,22 @@ describe("RoomMapEditor in 3D — a desk turned by itself", () => {
     expect(room.props!.config.furniture[1]).toMatchObject({ x: 1.7, y: 0.1 });
   });
 
+  it("leaves a TV that hangs over its unit by R, and takes it to the next wall by the menu", async () => {
+    const unit = { id: "u", type: "storage" as const, variant: "tvUnit" as const, x: 1.5, y: 0.02, width: 1.5, height: 0.4, rotation: 180 };
+    const tv = { x: 1.6, y: 0, width: 1.2, height: 0.08, screenKind: "tv" as const, mountHeightMeters: 1.5 };
+    const root = await open({ furniture: [unit], tvAnchor: tv }, false);
+    act(() => room.props!.onPick?.("tv"));
+    await press(root, "r");
+    await press(root, "r", { shiftKey: true });
+    expect(room.props!.config.tvAnchor).toEqual(tv);
+    expect(undoable()).toBe(false);
+    act(() => room.props!.onMenu?.("tv", 200, 200));
+    const item = screen.getByRole("menuitem", { name: "roomMap:contextMenu.nextWall" });
+    expect(item).not.toHaveTextContent(/R$/);
+    await act(async () => item.click());
+    expect(resolveScreenRotation(room.props!.config.tvAnchor!)).toBe(270);
+  });
+
   // Every step went on from the last, so what a wall had pushed aside stayed there.
   it.each([
     ["a desk with its things", true],

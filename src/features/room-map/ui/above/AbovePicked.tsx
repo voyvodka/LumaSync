@@ -15,7 +15,7 @@ import { furnitureObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID } from "../../mod
 import { atGap, type PieceGap, pieceGaps } from "../../model/pieceGaps";
 import { fitsSized, pieceStopped } from "../../model/innerStop";
 import { carried, type PieceBox, roomBoxOf, slidInside, wallHeld } from "../../model/pieceGeometry";
-import { hangsAsTv } from "../../model/screenTurned";
+import { ownsItsAngle } from "../../model/screenTurned";
 import { LEAST_SIDE_M, leastSize, SIZE_STEP_M, sizedTo } from "../../model/pieceSizing";
 import { DecimalField } from "../DecimalField";
 import { SelectionFrame } from "../objects/SelectionFrame";
@@ -110,7 +110,7 @@ function Furniture({ config, piece, name, by, models, scale, onHold, onFurniture
 function Screen({ config, screen, name, by, hold, scale, onHold, onTvChange, onMove, nameOf, plain }: AbovePickedProps & { screen: TvAnchorPlacement; name: string; by: AboveHeld | null }) {
   const { widthMeters, depthMeters } = config.dimensions;
   // A knob stands at a piece's front, which faces the TV wall at 0; without one either end is as good.
-  const turns = !hangsAsTv(config);
+  const turns = ownsItsAngle(config);
   const stored: PieceBox = { x: screen.x, y: screen.y, w: screen.width, h: screen.height, r: turns ? resolveScreenRotation(screen) : screenTurn(screen) };
   const { box, held, sizing, turning } = usePieceHandles(stored, {
     pxPerMetre: scale,

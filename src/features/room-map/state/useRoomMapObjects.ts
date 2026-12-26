@@ -23,6 +23,7 @@ import { SCREEN_FOOTPRINT } from "../model/libraryDrop";
 import { openRun } from "../model/newStripPlace";
 import { furnitureObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../model/objectId";
 import type { PlacedMonitor, PlacedScreen } from "../model/placeAtWall";
+import { screenDropped, staysOnKey } from "../model/screenTurned";
 import { boxAround } from "../model/roomGroups";
 import { roomObjectAdapter, worldStep } from "../model/roomObjectKinds";
 import { type NewWallItem, roomToPlaceIn, type WallItem, wallItemAdded, wallItemObjectId, wallItemOf } from "../model/wallItems";
@@ -75,8 +76,8 @@ export interface UseRoomMapObjectsReturn {
   isLocked: (id: string) => boolean;
   deleteById: (id: string) => void;
   handleDelete: () => void;
-  /** `held`: the key repeats, so its turns are one undo step. */
-  handleRotate: (degrees?: number, held?: boolean) => void;
+  /** `held`: the key repeats, so its turns are one undo step. `byKey`: R, which leaves a TV hung over a piece. */
+  handleRotate: (degrees?: number, held?: boolean, byKey?: boolean) => void;
   handleDuplicate: (id: string) => void;
   /** `asSeen` turns the key into the plan's direction where the room is seen turned. */
   handleArrowNudge: (e: React.KeyboardEvent<HTMLDivElement>, asSeen?: (arrow: Arrow) => Arrow) => void;
@@ -103,7 +104,15 @@ export function useRoomMapObjects({
   const handleAddTv = useCallback(
     (at?: { x: number; y: number }, kind: ScreenKind = SCREEN_KINDS.TV) => {
       const { width, depth } = SCREEN_FOOTPRINT[kind];
-      const placed = { x: at?.x ?? widthMeters / 2 - width / 2, y: at?.y ?? 0.3, width, height: depth };
+      const dropped = at && screenDropped(config, kind, { x: at.x + width / 2, y: at.y + depth / 2 });
+      const turned = dropped?.rotation !== undefined;
+      const placed: TvAnchorPlacement = {
+        x: turned ? dropped.x : (at?.x ?? widthMeters / 2 - width / 2),
+        y: turned ? dropped.y : (at?.y ?? 0.3),
+        width,
+        height: depth,
+        ...(turned && { rotation: dropped.rotation }),
+      };
       const by = at ? null : shiftInside(boxAround(placed), resolveRoomFootprint(config));
       const newTv: TvAnchorPlacement = by ? { ...placed, x: placed.x + by.x, y: placed.y + by.y } : placed;
       // Said only where it would read as the other: over a desk a TV was drawn as a monitor.
@@ -231,12 +240,12 @@ export function useRoomMapObjects({
 
   const stepTurn = useHeldTurn();
   const handleRotate = useCallback(
-    (degrees: number = TURN_DEG, held = false) => {
+    (degrees: number = TURN_DEG, held = false, byKey = false) => {
       if (selectedId && isLocked(selectedId)) return;
       const ref = selectedId ? parseObjectId(selectedId) : null;
       if (!selectedId || !ref || !roomObjectAdapter(ref).rotateBy) return;
       const { press, patch } = stepTurn(config, degrees, held);
-      apply(patch((map, by) => turnedBy(map, selectedId, by)), { gesture: `turn:${selectedId}:${press}`, continued: held });
+      apply(patch((map, by) => (byKey && ref.kind === "tv" && staysOnKey(map) ? null : turnedBy(map, selectedId, by))), { gesture: `turn:${selectedId}:${press}`, continued: held });
     },
     [selectedId, config, apply, isLocked, stepTurn],
   );

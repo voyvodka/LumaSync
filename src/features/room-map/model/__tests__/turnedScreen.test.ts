@@ -5,7 +5,7 @@ import { classifyFurniture } from "@/features/room-view/model/furnitureModel";
 import { ridersOf } from "@/features/room-view/model/riders";
 import { middleOf } from "@/features/room-view/model/screenFrame";
 import { screenHold } from "@/features/room-view/model/screenHold";
-import { type RoomMapConfig, stripCentre, withReadableScreenAngle } from "@/shared/contracts/roomMap";
+import { type FurniturePlacement, type RoomMapConfig, stripCentre, withReadableScreenAngle } from "@/shared/contracts/roomMap";
 
 import { changesNothing, roomMapReducer } from "../../state/roomMapReducer";
 import { backlightOf } from "../backlight";
@@ -13,7 +13,10 @@ import { landCarried, landCarriedWith, screenEdited, turnedBy } from "../carryLa
 import { furnitureEdited } from "../deskEdit";
 import { moveGroup } from "../groupMove";
 import { turnGroup } from "../groupTurn";
+import { followMonitor } from "../followedScreen";
 import { ROOM_OBJECT_KINDS } from "../roomObjectKinds";
+import { ROOM_TEMPLATES } from "../roomTemplates";
+import { ownsItsAngle, staysOnKey } from "../screenTurned";
 import { sizedContents } from "../sizedRoom";
 import { after, ctx, desk, dims, faces, heading, middle, monitor, opened, room, strip, tv } from "./fixtures/turnedScreen";
 
@@ -66,9 +69,50 @@ describe("a desk turned with its monitor", () => {
     expect(after(old, turnGroup(old, group, group, null, -90)).tvAnchor).not.toHaveProperty("rotation");
   });
 
+  const offDesk = (config: RoomMapConfig) => (faces(config) - (deskAt(config).rotation ?? 0) + 540) % 360;
+
+  // Turned to where the monitor faced the room it lost its angle, and the next turn took that for an older build's.
+  it("keeps a monitor turned in as far off its desk all the way round, by itself and as a group", () => {
+    const in15 = after(room(), turnedBy(room(), "tv", 15));
+    const group = new Set(["furniture-d", "tv"]);
+    const ways = [(c: RoomMapConfig) => turnedDesk(c, 15), (c: RoomMapConfig) => turnedDesk(c, -15), (c: RoomMapConfig) => after(c, turnGroup(c, group, group, null, 15))];
+    for (const turn of ways) {
+      let config = in15;
+      for (let i = 0; i < 26; i++) {
+        config = turn(config);
+        expect(offDesk(config), `${i}`).toBe(15);
+      }
+    }
+    expect(faces(turnedDesk(turnedDesk(in15, -15), 15))).toBe(195);
+  });
+
+  it("goes on from where a monitor was set to face the room by this build, however it came there", () => {
+    const side = room({ furniture: [desk({ x: 2, y: 1.6, rotation: 90 })], tvAnchor: monitor({ x: 2.9, y: 1.9, rotation: 270 }) });
+    const byHand = after(side, screenEdited(side, { rotation: 180 }));
+    expect(faces(turnedDesk(byHand, 15))).toBe(195);
+    // Moved, it says so still.
+    expect(faces(turnedDesk(after(byHand, screenEdited(byHand, { mountHeightMeters: 1.1 })), 15))).toBe(195);
+    const locked = room({ tvAnchor: monitor({ locked: true }) });
+    const left = after(turnedDesk(locked, 90), { tvAnchor: { ...turnedDesk(locked, 90).tvAnchor!, locked: false } });
+    expect(faces(turnedDesk(left, 15))).toBe(195);
+    const second: FurniturePlacement = { id: "m", type: "other", variant: "monitor", x: 2.5, y: 2.2, width: 0.5, height: 0.2, rotation: 180 };
+    const two = { ...side, furniture: [...side.furniture, second] };
+    const followed = after(two, followMonitor(two, "m"));
+    expect(faces(followed)).toBe(180);
+    expect(faces(turnedDesk(followed, 15))).toBe(195);
+  });
+
+  it("says nothing of an angle in an older room that is only opened or moved", () => {
+    const old = room({ furniture: [desk({ x: 2, y: 1.6, rotation: 90 })], tvAnchor: monitor({ x: 2.9, y: 1.9 }) });
+    const moved = after(old, landCarriedWith(old, "furniture-d", 2.6, 1.9, 0, ["tv"], ctx));
+    for (const config of [opened(old).config, moved, after(old, screenEdited(old, { mountHeightMeters: 1.1 }))]) expect(config.tvAnchor).not.toHaveProperty("rotation");
+    expect(faces(turnedDesk(moved, 15))).toBe(285);
+  });
+
   it("leaves a locked screen where it is", () => {
     const from = room({ tvAnchor: monitor({ locked: true }) });
-    expect(turnedDesk(from, 90).tvAnchor).toEqual(from.tvAnchor);
+    const { rotation: _said, ...there } = turnedDesk(from, 90).tvAnchor!;
+    expect(there).toEqual(from.tvAnchor);
   });
 });
 
@@ -163,6 +207,71 @@ describe("a TV that hangs", () => {
     });
     expect(seen).toEqual([270, 0, 90, 180]);
     expect(middle(config)).toEqual({ x: expect.closeTo(2.5, 2), y: expect.closeTo(0.04, 2) });
+  });
+
+  const nextWall = (config: RoomMapConfig, degrees = 15) => after(config, turnedBy(config, "tv", degrees));
+  const goesRound = (from: RoomMapConfig, steps: number) => {
+    let config = from;
+    return Array.from({ length: steps }, () => {
+      config = nextWall(config);
+      expect(screenHold(config)!.by).toBe("wall");
+      return faces(config);
+    });
+  };
+
+  // Over a piece as high as its lower edge it stood on its feet, and turned from there by 15 degrees.
+  it("passes a wall where it would not hang", () => {
+    const studio = ROOM_TEMPLATES.find(({ id }) => id === "studio")!.config();
+    const from = opened({ ...room(), ...studio, footprint: undefined } as RoomMapConfig).config;
+    expect(screenHold(from)!.by).toBe("wall");
+    expect(new Set(goesRound(from, 6)).has(270)).toBe(false);
+    // An inner wall that faces as the TV's does is none a screen with no angle hangs on.
+    const footprint = [[0, 0], [2.6, 0], [2.6, 1.5], [5, 1.5], [5, 4], [0, 4]].map(([x, y]) => ({ x: x!, y: y! }));
+    const inL = opened(room({ furniture: [], footprint, tvAnchor: tv({ x: 0.7 }) })).config;
+    expect(goesRound(inL, 5)).toEqual([270, 270, 0, 90, 180]);
+  });
+
+  it("stays where there is no other wall for it", () => {
+    const wide = room({ dimensions: { ...dims, depthMeters: 2, widthMeters: 5 }, furniture: [desk({ x: 1, y: 1.4, width: 3, height: 0.6 })], tvAnchor: tv({ width: 2.4, x: 1.3, mountHeightMeters: 1.5 }) });
+    expect(screenHold(wide)!.by).toBe("wall");
+    expect(nextWall(wide).tvAnchor).toEqual(wide.tvAnchor);
+  });
+
+  it.each([179, 181, 179.5])("goes to the next wall from %s° as well, which the wall still holds", (rotation) => {
+    const near = opened(room({ furniture: [], tvAnchor: tv({ y: 0.2, rotation }) })).config;
+    expect(screenHold(near)!.by).toBe("wall");
+    expect(faces(nextWall(near))).toBe(270);
+  });
+
+  it("is turned onto its wall by its angle degree by degree, its own to type until it is square to that", () => {
+    let config = opened(room({ furniture: [], tvAnchor: tv({ y: 0.25, rotation: 177 }) })).config;
+    for (const rotation of [178, 179, 180]) {
+      expect(ownsItsAngle(config)).toBe(true);
+      config = after(config, screenEdited(config, { rotation }));
+      expect(faces(config)).toBe(rotation);
+    }
+    expect(ownsItsAngle(config)).toBe(false);
+  });
+
+  it("stays by R over a piece, and goes by the menu", () => {
+    const unit: FurniturePlacement = { id: "u", type: "storage", variant: "tvUnit", x: 1.75, y: 0.02, width: 1.5, height: 0.4, rotation: 180 };
+    const over = opened(room({ furniture: [unit], tvAnchor: tv() })).config;
+    expect(screenHold(over)!.by).toBe("wall");
+    expect(staysOnKey(over)).toBe(true);
+    expect(faces(nextWall(over))).toBe(270);
+    expect(staysOnKey(hung)).toBe(false);
+    expect(staysOnKey(room())).toBe(false);
+  });
+
+  // The flat picture turns nothing in the hand: the wall does.
+  it("takes what stands on its drawn unit round with it, whoever turned it", () => {
+    const speaker = (id: string, x: number): FurniturePlacement => ({ id, type: "other", variant: "speaker", x, y: 0.1, width: 0.17, height: 0.2, rotation: 180 });
+    const from = opened(room({ furniture: [speaker("a", 1.95), speaker("b", 2.88)], tvAnchor: tv() })).config;
+    const riders = ridersOf(from, new Set(["tv"]));
+    expect(riders).toHaveLength(2);
+    const [flat, inHand] = [0, 90].map((turn) => after(from, landCarriedWith(from, "tv", 4.95, 2, turn, riders, ctx)));
+    expect(flat).toEqual(inHand);
+    for (const id of ["a", "b"]) expect(classifyFurniture(flat!).get(id)).toMatchObject({ on: "tv" });
   });
 
   it("stands with an angle of its own where it is on its feet", () => {
