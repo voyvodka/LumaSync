@@ -1054,8 +1054,11 @@ impl Rig {
             .collect()
     }
 
+    /// By revision: two that are published at once can arrive the other way round, and a page keeps the higher.
     pub(crate) fn published(&self) -> Vec<Value> {
-        self.snapshots.lock().unwrap().clone()
+        let mut snapshots = self.snapshots.lock().unwrap().clone();
+        snapshots.sort_by_key(|snapshot| snapshot["revision"].as_u64());
+        snapshots
     }
 
     /// The strip is saved as the light `id`, on, and its port can be opened again once it was let go of: it

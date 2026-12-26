@@ -374,6 +374,20 @@ fn a_strip_the_list_still_names_after_the_wake_is_waited_for_too() {
     lit_on(&rig, &[Usb]);
 }
 
+fn failed_writes(rig: &Rig) -> usize {
+    let events = rig.log.events();
+    events.iter().filter(|e| *e == "usb:write-failed").count()
+}
+
+/// By the writes, not by the wait: the second try takes that as it begins, and may have done so already.
+fn wait_for_the_second_try(rig: &Rig) {
+    wait_until("it was not asked again", || failed_writes(rig) >= 2);
+    wait_until("the second try did not end", || {
+        rig.state().outputs.waits_for_a_strip()
+            && rig.state().snapshot.read().phase == LightingPhase::Idle
+    });
+}
+
 /// It never left the list, and only the first open came too early.
 #[test]
 fn a_strip_that_would_not_start_after_the_wake_is_asked_once_more() {
@@ -391,18 +405,10 @@ fn a_strip_that_would_not_start_after_the_wake_is_asked_once_more() {
     rig.fail_usb_writes(usize::MAX);
     rig.log.clear();
     away(&rig, AwayEdge::Return);
-    let failures = || {
-        let events = rig.log.events();
-        events.iter().filter(|e| *e == "usb:write-failed").count()
-    };
-    wait_until("it was not asked again", || failures() >= 2);
-    wait_until("the second try did not end", || {
-        rig.state().outputs.waits_for_a_strip()
-            && rig.state().snapshot.read().phase == LightingPhase::Idle
-    });
-    let asked = failures();
+    wait_for_the_second_try(&rig);
+    let asked = failed_writes(&rig);
     std::thread::sleep(std::time::Duration::from_millis(200));
-    assert_eq!(failures(), asked);
+    assert_eq!(failed_writes(&rig), asked);
 }
 
 /// The start went through on a port the system had not yet let go of.
@@ -486,14 +492,10 @@ fn a_strip_that_is_there_and_never_started_is_not_called_unplugged() {
     rig.state().outputs.set_output_retry_wait(wait);
     rig.fail_usb_writes(usize::MAX);
     away(&rig, AwayEdge::Return);
-    let since = || rig.state().outputs.waits_for_a_strip_since();
-    let first = since().expect("it is waited for");
-    wait_until("it was not asked again", || {
-        since().is_some_and(|since| since != first)
-            && rig.state().snapshot.read().phase == LightingPhase::Idle
-    });
+    wait_for_the_second_try(&rig);
 
-    let last = since().expect("it is waited for");
+    let last = rig.state().outputs.waits_for_a_strip_since();
+    let last = last.expect("it is waited for");
     lapse_strip_wait(&rig.handle(), last);
 
     assert_eq!(held_out(&rig), None);
