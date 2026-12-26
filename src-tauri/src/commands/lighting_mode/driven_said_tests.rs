@@ -482,7 +482,8 @@ fn a_blink_leaves_a_light_the_word_it_had() {
 /// Its word stays, and it would shine on into the locked room.
 #[test]
 fn a_room_that_is_to_be_dark_ends_a_blink_over_a_light_that_was_dark_already() {
-    let ends: [(&str, fn(&Driven)); 3] = [
+    type Ends = fn(&Driven);
+    let ends: [(&str, Ends); 3] = [
         ("a lock", |driven| driven.turn_is_over(false, true)),
         ("a pause", |driven| driven.ends(Said::Paused, BY)),
         ("an Off", |driven| driven.ends(Said::Off, BY)),
