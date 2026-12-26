@@ -199,6 +199,19 @@ export default {
       around: "Around",
     },
   },
+  testScenes: {
+    row: "Try the lights with a picture",
+    open: "Test scenes",
+    noLight: "Turn on a light first",
+    own: "Your screen",
+    names: {
+      edgeTour: "Edge tour",
+      spiral: "Spiral",
+      sunset: "Sunset",
+      colorFields: "Colour fields",
+      letterbox: "Letterboxed film",
+    },
+  },
   delay: {
     try: "Try",
     measuring: "Measuring…",

@@ -118,6 +118,7 @@ import type {
   SetOnScreenLookPayload,
   SetOnScreenLookStatusCode,
   SubscribeOnScreenColorsStatusCode,
+  TestScene,
 } from "./onScreen";
 import type {
   ROOM_LIGHTS_COMMANDS,
@@ -304,7 +305,7 @@ export interface CommandMap {
   touch_on_screen: NoArgs<null>;
   set_on_screen_look: Command<{ payload: SetOnScreenLookPayload }, CommandStatusOf<SetOnScreenLookStatusCode>>;
   set_on_screen_delay: Command<{ payload: SetOnScreenDelayPayload }, CommandStatusOf<SetOnScreenLookStatusCode>>;
-  set_on_screen_picture: Command<{ shown: boolean }, OnScreenResult>;
+  set_on_screen_picture: Command<{ scene: TestScene | null }, OnScreenResult>;
   subscribe_on_screen_colors: Command<{ onFrame: LampColoursChannel }, CommandStatusOf<SubscribeOnScreenColorsStatusCode>>;
 
   // --- the 3D room's own colours --------------------------------------------

@@ -161,3 +161,119 @@ impl Answer for SystemAnswer {
         self.white.as_ref().and_then(WhiteLevel::read)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+    use std::time::Instant;
+
+    use super::*;
+    use crate::test_wait::FAR_OFF;
+
+    #[derive(Clone, Copy)]
+    struct Display {
+        in_hdr: Option<bool>,
+        white: Option<f32>,
+    }
+
+    const SDR: Display = Display {
+        in_hdr: Some(false),
+        white: None,
+    };
+
+    const fn hdr(white: f32) -> Display {
+        Display {
+            in_hdr: Some(true),
+            white: Some(white),
+        }
+    }
+
+    /// A display the test switches, and how often it was asked about.
+    struct Desk {
+        display: Mutex<Display>,
+        changes: AtomicUsize,
+        asked: AtomicUsize,
+        whites_asked: AtomicUsize,
+    }
+
+    struct Said {
+        desk: Arc<Desk>,
+        at: usize,
+        in_hdr: Option<bool>,
+    }
+
+    impl Answer for Said {
+        fn is_current(&self) -> bool {
+            self.at == self.desk.changes.load(Ordering::SeqCst)
+        }
+
+        fn in_hdr(&self) -> Option<bool> {
+            self.in_hdr
+        }
+
+        fn white(&self) -> Option<f32> {
+            if self.in_hdr != Some(true) {
+                return None;
+            }
+            self.desk.whites_asked.fetch_add(1, Ordering::SeqCst);
+            self.desk.display.lock().unwrap().white
+        }
+    }
+
+    impl Desk {
+        fn with(display: Display) -> Arc<Self> {
+            Arc::new(Self {
+                display: Mutex::new(display),
+                changes: AtomicUsize::new(0),
+                asked: AtomicUsize::new(0),
+                whites_asked: AtomicUsize::new(0),
+            })
+        }
+
+        fn watch(self: &Arc<Self>) -> HdrWatch {
+            let desk = Arc::clone(self);
+            HdrWatch::by(Arc::new(move || {
+                desk.asked.fetch_add(1, Ordering::SeqCst);
+                Box::new(Said {
+                    at: desk.changes.load(Ordering::SeqCst),
+                    in_hdr: desk.display.lock().unwrap().in_hdr,
+                    desk: Arc::clone(&desk),
+                })
+            }))
+        }
+
+        fn switch(&self, display: Display) {
+            *self.display.lock().unwrap() = display;
+            self.changes.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// The looks until the system has been asked again, and what the last of them found.
+    fn after_a_change(watch: &mut HdrWatch) -> Option<Change> {
+        assert_eq!(watch.look(), None, "the answer is out of date");
+        let since = Instant::now();
+        loop {
+            let found = watch.look();
+            if watch.asking.is_none() {
+                return found;
+            }
+            assert!(since.elapsed() < FAR_OFF, "never answered");
+            thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn hdr_switched_on_or_off_asks_for_another_capture() {
+        for (was, is) in [(SDR, hdr(2.5)), (hdr(2.5), SDR)] {
+            let desk = Desk::with(was);
+            let mut watch = desk.watch();
+            assert_eq!(watch.look(), None);
+            desk.switch(is);
+            assert_eq!(after_a_change(&mut watch), Some(Change::Mode));
+            // Until it is replaced, and the one after it is content.
+            assert_eq!(watch.look(), Some(Change::Mode));
+            assert_eq!(desk.watch().look(), None);
+        }
+    }
+}

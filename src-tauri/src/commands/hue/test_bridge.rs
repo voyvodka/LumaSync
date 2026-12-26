@@ -22,6 +22,8 @@ use serde_json::{json, Value};
 use super::bridge_identity::tests::{self_signed, TestCert};
 use crate::test_wait::{Gate, FAR_OFF};
 
+pub(crate) mod areas;
+
 /// The bridge id every `TestBridge` presents.
 pub(crate) const TEST_BRIDGE_ID: &str = "001788fffe7e57b1";
 
@@ -72,6 +74,14 @@ impl Reply {
 
     pub(crate) fn ok() -> Self {
         Self::json(200, serde_json::json!({ "data": [], "errors": [] }))
+    }
+
+    /// To the caller as good as no answer, and there at once.
+    pub(crate) fn never(self) -> Self {
+        Self {
+            hangs_up: true,
+            ..self
+        }
     }
 
     pub(crate) fn with_header(mut self, name: &'static str, value: &str) -> Self {

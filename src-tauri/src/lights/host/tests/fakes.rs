@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use lights::driver::{
-    ask, ms, secs, Before, Card, Driver, Duration, End, Frame, Heard, Link, Look, Met, News, Out,
-    Outcome, Pace, Request, Seek, Setup, To, Trouble, Wire,
+    ask, ms, secs, txt, Before, Card, Driver, Duration, End, Frame, Heard, Link, Look, Met, News,
+    Out, Outcome, Pace, Request, Seek, Setup, To, Trouble, UserStep, Wire,
 };
 use lights::life::Want;
 use lights::light::{Profile, Rgb8};
@@ -222,6 +222,84 @@ impl Driver for Toy {
 }
 
 const NEW: &str = "/new";
+const STATE: &str = "/{token}/state";
+
+/// [`Lamp`] that wants a login before it says anything. Its name is in its mDNS record alone.
+pub(super) struct Paired;
+
+impl Driver for Paired {
+    const CARD: Card = Card {
+        brand: "paired",
+        seek: Seek::Mdns("_paired._tcp.local."),
+        ..Toy::CARD
+    };
+    type Light = Rgb8;
+    type Session = ();
+
+    fn met(answer: &[u8]) -> Option<Met> {
+        Some(Met {
+            identity: Some(txt(answer, "id")?.to_string()),
+            ..Met::default()
+        })
+    }
+
+    fn check((): &mut (), out: &mut Out) {
+        out.ask(Request::get(80, STATE));
+    }
+
+    fn heard((): &mut (), heard: &Heard) -> News {
+        match heard {
+            Heard::Reply(200, _) => News::Alive,
+            Heard::Reply(401, _) => News::Trouble(Trouble::NeedsPairing),
+            _ => News::Noise,
+        }
+    }
+
+    fn pair(link: &mut dyn Link) -> Outcome<String> {
+        match link.request(Request::get(80, NEW))? {
+            (200, login) => Ok(login.as_str().unwrap_or_default().to_string()),
+            _ => Err(Trouble::NeedsUser(match link.seek() {
+                Ok(sight) if txt(&sight, "button") == Some("no") => UserStep::AllowLocalControl,
+                _ => UserStep::PressButton,
+            })),
+        }
+    }
+
+    fn look(link: &mut dyn Link, setup: &Setup) -> Outcome<Look<()>> {
+        match link.request(Request::get(80, STATE))? {
+            (200, _) => {
+                let mut look = Toy::look(link, setup)?;
+                look.met = look.met.map(|met| Met {
+                    identity: None,
+                    ..met
+                });
+                Ok(look)
+            }
+            _ => Err(Trouble::NeedsPairing),
+        }
+    }
+
+    fn enter(link: &mut dyn Link, now: Option<&Before>, session: &mut ()) -> Outcome<()> {
+        Toy::enter(link, now, session)
+    }
+
+    fn frame(session: &mut (), frame: &Frame<Rgb8>, out: &mut Out) {
+        Toy::frame(session, frame, out);
+    }
+
+    fn leave(
+        link: &mut dyn Link,
+        before: Option<&Before>,
+        session: Option<&mut ()>,
+        end: End,
+    ) -> Outcome<()> {
+        // As a real one: it is not put back without its login.
+        match link.request(Request::get(80, STATE))? {
+            (200, _) => Toy::leave(link, before, session, end),
+            _ => Err(Trouble::NeedsPairing),
+        }
+    }
+}
 
 type Shared<T> = Arc<Mutex<T>>;
 
@@ -274,6 +352,11 @@ impl FakeNet {
         let devices = &mut self.heads.lock().unwrap().devices;
         devices.push((place, Arc::clone(&lamp)));
         lamp
+    }
+
+    /// The first device has another address now.
+    pub(super) fn moves(&self, to: Place) {
+        self.heads.lock().unwrap().devices[0].0 = to;
     }
 
     /// Every lamp says its name over mDNS a moment later.
@@ -543,6 +626,19 @@ impl Home {
             setup,
         };
         self.host.start::<D>(spec).expect("a thread")
+    }
+
+    /// A light in no list.
+    pub(super) fn spec<D: Driver>(&self, place: Place) -> LightSpec {
+        LightSpec {
+            id: "not one yet".to_string(),
+            brand: D::CARD.brand.to_string(),
+            place,
+            identity: None,
+            plug: None,
+            key: Key::none(),
+            setup: Setup::default(),
+        }
     }
 
     pub(super) fn wishes(&self, ids: &[&str], want: Want) {
