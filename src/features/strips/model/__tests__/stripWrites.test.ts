@@ -30,6 +30,15 @@ describe("the first strip a write creates", () => {
   });
 });
 
+describe("the tape a write brings", () => {
+  it("is stored beside the layout where it says something, over what the strip has", () => {
+    const written = (strips: LedStrip[], tape?: LedStrip["tape"]) => withStripLayout(state({ ledStrips: strips }), LAYOUT, tape).ledStrips![0]!;
+    expect(written([strip("a")])).toStrictEqual(strip("a", { layout: LAYOUT }));
+    expect(written([], { ledsPerMeter: 60 }).tape).toEqual({ ledsPerMeter: 60 });
+    expect(written([strip("a", { tape: { leds: 180, laps: 2 } })], { ledsPerMeter: 60 }).tape).toEqual({ ledsPerMeter: 60, laps: 2 });
+  });
+});
+
 describe("the strip a write lands on", () => {
   it("is the first enabled one, else the first", () => {
     const both = state({ ledStrips: [strip("a", { enabled: false }), strip("b")] });

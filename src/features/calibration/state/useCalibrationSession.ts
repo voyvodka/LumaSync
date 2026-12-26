@@ -4,6 +4,7 @@ import { shellStore } from "@/features/persistence/shellStore";
 import { changeLight } from "@/features/lights/state/lightCommands";
 import { lightsStore } from "@/features/lights/state/lightsStore";
 import { withStripLayout } from "@/features/strips/model/stripWrites";
+import { MAX_TAPE_LEDS, readTape } from "@/features/strips/model/stripTape";
 import { useEndedTestRun } from "@/features/mode/state/lightingControl";
 import { focusCurrentWindow } from "@/features/shell/windowApi";
 import type { LeaveGuard } from "@/features/shell/navigationStore";
@@ -36,6 +37,7 @@ import {
   type StartPoint,
 } from "../model/startPoint";
 import { sumSegmentCounts } from "../model/contracts";
+import { withSpareApart, withSpareBack, withStripLeds, type ScreenSize } from "../model/stripLength";
 import {
   CALIBRATION_NOTICE_KEYS,
   noticeDetail,
@@ -58,6 +60,8 @@ import {
   loadEditorConfig,
   rebaseOnSaved,
   saveEditorCalibration,
+  tapeLightKey,
+  updateEditorTape,
   discardEditorChanges,
   type CalibrationEditorState,
 } from "./calibrationEditorState";
@@ -83,7 +87,7 @@ import {
   type TestPatternSnapshot,
 } from "./testPatternFlow";
 import { createDisplayTargetState, type DisplayTargetSnapshot, type DisplayTargetState } from "./displayTargetState";
-import { editedStripFacts, noteDisplays, peekLedSetupSource, readLedSetupSource, type LedSetupSource } from "./ledSetupSource";
+import { editedStripFacts, noteDisplays, peekLedSetupSource, readLedSetupSource, roomScreen, type LedSetupSource } from "./ledSetupSource";
 import { missingChoice, type MissingChoice } from "@/shared/ui/DisplayMenu/missingChoice";
 import {
   CAPTURE_DISPLAY_STATE,
@@ -98,6 +102,7 @@ import {
 import { LED_CHIP_TYPE, type LedChipType } from "@/shared/contracts/device";
 import { UPDATE_LIGHT_STATUS } from "@/shared/contracts/lights";
 import { parseCommandError } from "@/shared/contracts/status";
+import type { StripTape } from "@/shared/contracts/strips";
 
 /** Quiet time after the last edit before a running test picks the layout up.
  * Each restart rebuilds the output worker, so a run of clicks is one restart. */
@@ -175,8 +180,10 @@ export interface CalibrationSessionOptions {
   /** The strip being laid out; with none, no strip is saved yet and the first layout saves one. */
   stripId?: string;
   initialConfig?: LedCalibrationConfig;
+  /** What is saved of the strip itself, beside its layout. */
+  initialTape?: StripTape | null;
   onNavigateBack: () => void;
-  onSaved: (config: LedCalibrationConfig) => void;
+  onSaved: (config: LedCalibrationConfig, tape: StripTape) => void;
   /** Registers the guard that asks before the page is navigated away from. */
   registerLeaveGuard?: (guard: LeaveGuard | null) => void;
 }
@@ -186,6 +193,7 @@ export interface CalibrationSessionOptions {
 export function useCalibrationSession({
   stripId,
   initialConfig,
+  initialTape,
   onNavigateBack,
   onSaved,
   registerLeaveGuard,
@@ -211,7 +219,7 @@ export function useCalibrationSession({
   /** False until the displays and saved values are known; the page draws nothing true before. */
   const [loaded, setLoaded] = useState(cached !== null);
   const [editorState, setEditorState] = useState<CalibrationEditorState>(() => {
-    const opened = createCalibrationEditorState(initialConfig ?? resetToManual());
+    const opened = createCalibrationEditorState(initialConfig ?? resetToManual(), readTape(initialTape));
     return cached
       ? withReportedTotal(
           opened,
@@ -231,13 +239,15 @@ export function useCalibrationSession({
   const [knownTotal, setKnownTotal] = useState<number | null>(() =>
     cachedFacts ? reportedStripTotal(cachedFacts.reportedLeds) : null,
   );
+  const [placedDensity, setPlacedDensity] = useState(cachedFacts?.placedDensity);
+  const [screen, setScreen] = useState<ScreenSize | null>(() => (cached ? roomScreen(cached) : null));
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<CalibrationNotice | null>(null);
   const [chipType, setChipType] = useState<LedChipType>(() =>
     cachedFacts?.chipType === LED_CHIP_TYPE.SK6812_RGBW ? LED_CHIP_TYPE.SK6812_RGBW : LED_CHIP_TYPE.WS2812B_GRB,
   );
 
-  const flowRef = useRef(createDefaultTestPatternFlow(initialConfig, stripId));
+  const flowRef = useRef(createDefaultTestPatternFlow(initialConfig, stripId, editorState.tape));
   const [testPattern, setTestPattern] = useState<TestPatternSnapshot>(flowRef.current.getSnapshot());
   const [validationErrors, setValidationErrors] = useState<CalibrationValidationError[] | null>(null);
   const [testPatternError, setTestPatternError] = useState<CalibrationNotice | null>(null);
@@ -260,6 +270,8 @@ export function useCalibrationSession({
         if (picksRef.current === 0) setCapture(source.capture);
         const reported = reportedStripTotal(facts.reportedLeds);
         setKnownTotal(reported);
+        setPlacedDensity(facts.placedDensity);
+        setScreen(roomScreen(source));
         const shape =
           (picksRef.current === 0 ? missingChoice(source.capture)?.shape : missingRef.current?.shape) ??
           selectedOf(selected);
@@ -291,8 +303,8 @@ export function useCalibrationSession({
 
   // Sync editor config to test pattern flow
   useEffect(() => {
-    flowRef.current.setConfig(editorState.current);
-  }, [editorState.current]);
+    flowRef.current.setConfig(editorState.current, editorState.tape);
+  }, [editorState.current, editorState.tape]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -453,13 +465,13 @@ export function useCalibrationSession({
   const testLayoutStale =
     testPattern.isEnabled
     && testPattern.layout !== null
-    && !isSameCalibrationLayout(testPattern.layout, editorState.current);
+    && (!isSameCalibrationLayout(testPattern.layout, editorState.current) || tapeLightKey(testPattern.tape) !== tapeLightKey(editorState.tape));
   const draftTestable = isTestableLayout(editorState.current);
   // Changes with every edit and every restart, so each one re-arms the
   // debounce — including an edit that lands while a restart is in flight.
   const retuneKey =
     testLayoutStale && draftTestable && testPattern.layout
-      ? `${calibrationLayoutKey(testPattern.layout)}→${calibrationLayoutKey(editorState.current)}`
+      ? [calibrationLayoutKey(testPattern.layout), tapeLightKey(testPattern.tape), calibrationLayoutKey(editorState.current), tapeLightKey(editorState.tape)].join("→")
       : null;
 
   useEffect(() => {
@@ -652,15 +664,17 @@ export function useCalibrationSession({
     return aspectOf(missingRef.current?.shape ?? selectedOf(displayTargetRef.current.getSnapshot()));
   }, []);
 
+  /** The strip has a tape on file: one that says nothing any more is cleared there. A strip without one is never sent any. */
+  const hasTapeRef = useRef(initialTape != null);
   /** Lets a save tell whether the page was edited while its write was in flight. */
   const editCountRef = useRef(0);
 
   /** Every layout or start edit goes through here: model step, then back into the saved shape. */
   const edit = useCallback(
-    (step: (draft: ReturnType<typeof draftOf>, start: StartPoint) => { draft?: ReturnType<typeof draftOf>; rule: StartRule }) => {
+    (step: (draft: ReturnType<typeof draftOf>, start: StartPoint) => { draft?: ReturnType<typeof draftOf>; rule: StartRule; tape?: StripTape }) => {
       const draft = draftOf(editorState.current, layoutUi);
       const result = step(draft, startOf(editorState.current));
-      const committed = commitLayout(editorState, layoutUi, result.draft ?? draft, result.rule);
+      const committed = commitLayout(editorState, layoutUi, result.draft ?? draft, result.rule, result.tape);
       editCountRef.current += 1;
       setEditorState(committed.state);
       setLayoutUi(committed.ui);
@@ -686,13 +700,30 @@ export function useCalibrationSession({
     edit((draft) => ({ draft: toggleLink(draft, pair), rule: { kind: "hold" } }));
   }, [edit]);
 
-  /** A typed total shared out over the lit edges (all four on a first visit). */
-  const handleDistribute = useCallback((total: number) => {
-    const t = Math.min(Math.floor(total), MAX_COUNT);
+  /** The strip's number of LEDs, shared out over the lit edges (all four on a first visit), or what is left over
+   *  where some of it is. With the density it was typed at, where one was picked. */
+  const handleStripLeds = useCallback((leds: number, ledsPerMeter?: number) => {
+    const t = Math.min(Math.floor(leds), MAX_TAPE_LEDS);
     if (!(t > 0)) return;
-    edit((draft) => ({ draft: distribute(draft, t, displayAspect()), rule: { kind: "hold" } }));
+    edit((draft) => {
+      const tape = ledsPerMeter === undefined ? editorState.tape : { ...editorState.tape, ledsPerMeter };
+      return { ...withStripLeds({ draft, tape }, t, displayAspect()), rule: { kind: "hold" } };
+    });
     setFirstRun(false);
-  }, [edit, displayAspect]);
+  }, [edit, editorState.tape, displayAspect]);
+
+  const handleDensity = useCallback((ledsPerMeter: number) => {
+    editCountRef.current += 1;
+    setEditorState((prev) => updateEditorTape(prev, { ...prev.tape, ledsPerMeter }));
+  }, []);
+
+  const handleSpareApart = useCallback((fits: number) => {
+    edit((draft) => ({ ...withSpareApart({ draft, tape: editorState.tape }, fits, displayAspect()), rule: { kind: "hold" } }));
+  }, [edit, editorState.tape, displayAspect]);
+
+  const handleSpareBack = useCallback(() => {
+    edit((draft) => ({ ...withSpareBack({ draft, tape: editorState.tape }, displayAspect()), rule: { kind: "hold" } }));
+  }, [edit, editorState.tape, displayAspect]);
 
   /** Skipping the total: one LED per edge, both pairs linked, for the numbers on the canvas to take from there. */
   const handleSkipTotal = useCallback(() => {
@@ -739,12 +770,15 @@ export function useCalibrationSession({
     const editsAtSave = editCountRef.current;
     try {
       if (stripId === undefined) {
-        await shellStore.update((current) => withStripLayout(current, savedState.current));
+        await shellStore.update((current) => withStripLayout(current, savedState.current, savedState.tape));
         // The strip it made is in the list from here on.
         await lightsStore.refresh();
       } else {
-        const code = await changeLight(stripId, { layout: savedState.current });
+        const { leds = null, ledsPerMeter = null } = savedState.tape;
+        const saysTape = hasTapeRef.current || leds !== null || ledsPerMeter !== null;
+        const code = await changeLight(stripId, { layout: savedState.current, ...(saysTape && { tape: { leds, ledsPerMeter } }) });
         if (code !== UPDATE_LIGHT_STATUS.UPDATED) throw new Error(code);
+        hasTapeRef.current = saysTape;
       }
     } catch (error) {
       // The draft stays as it was, so Retry saves exactly what failed.
@@ -757,10 +791,10 @@ export function useCalibrationSession({
       return;
     }
     // The page stays open after a save, and a running test keeps going on the saved layout.
-    onSaved(savedState.current);
+    onSaved(savedState.current, savedState.tape);
     setKeepUiFor(calibrationLayoutKey(savedState.baseline));
     // Only the baseline moves: an edit made during the write stays on screen, unsaved.
-    setEditorState((prev) => rebaseOnSaved(prev, savedState.current));
+    setEditorState((prev) => rebaseOnSaved(prev, savedState.current, savedState.tape));
     setSavedOnce(true);
     setLastSavedAt(Date.now());
     if (editCountRef.current === editsAtSave) dirtyRef.current = false;
@@ -769,7 +803,7 @@ export function useCalibrationSession({
 
   /** "İptal": back to the last saved layout, staying on the page. */
   const handleRevert = useCallback(() => {
-    setEditorState((prev) => loadEditorConfig(prev, prev.baseline));
+    setEditorState((prev) => loadEditorConfig(prev, prev.baseline, prev.baselineTape));
     setLayoutUi(layoutUiFrom(editorState.baseline));
     setValidationErrors(null);
     setSaveError(null);
@@ -805,6 +839,9 @@ export function useCalibrationSession({
     canSave: editorState.isDirty || !savedOnce,
     lastSavedAt,
     layoutUi,
+    tape: editorState.tape,
+    ledsPerMeter: editorState.tape.ledsPerMeter ?? placedDensity,
+    screen,
     knownTotal,
     chipType,
     isSaving,
@@ -826,7 +863,10 @@ export function useCalibrationSession({
     handleStandToggle,
     handleCountChange,
     handleChainToggle,
-    handleDistribute,
+    handleStripLeds,
+    handleDensity,
+    handleSpareApart,
+    handleSpareBack,
     handleSkipTotal,
     handlePickLed,
     handlePickCorner,

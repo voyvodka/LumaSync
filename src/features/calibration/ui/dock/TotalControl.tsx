@@ -1,51 +1,50 @@
 import { useTranslation } from "react-i18next";
 
+import { tapeMetres } from "@/features/strips/model/stripTape";
 import type { LedChipType } from "@/shared/contracts/device";
-import { formatNumber } from "@/shared/lib/formatNumber";
-import { sumSegmentCounts } from "../../model/contracts";
-import { maxTotal, minTotal, type DisplayAspect, type LayoutDraft } from "../../model/ledLayout";
 import { estimateStripPower } from "../../model/powerEstimate";
+import { metresText } from "../../model/tapeEntry";
 import { NumberField } from "./NumberField";
 
 interface TotalControlProps {
-  draft: LayoutDraft;
-  display: DisplayAspect;
+  /** On the whole strip, lit or left over. */
+  leds: number;
+  min: number;
+  max: number;
+  ledsPerMeter: number | undefined;
   /** What a bound WLED panel reports, offered while editing when it differs. */
   knownTotal: number | null;
   chipType: LedChipType;
-  /** A changed total, shared out over the lit edges. */
-  onDistribute: (total: number) => void;
-  /** A valid total being typed, for the canvas to preview; null when there is none. */
-  onPreview: (total: number | null) => void;
+  /** A changed number, for the edges or for what is left over. */
+  onLeds: (leds: number) => void;
+  /** A valid number being typed, for the canvas to preview; null when there is none. */
+  onPreview: (leds: number | null) => void;
 }
 
-/** The strip's total LEDs: typing a new one shares it out over the lit edges; the canvas previews it first. */
-export function TotalControl({ draft, display, knownTotal, chipType, onDistribute, onPreview }: TotalControlProps) {
+/** The strip's LEDs. A new number is shared out over the lit edges, or changes what is left over; the canvas shows it first. */
+export function TotalControl({ leds, min, max, ledsPerMeter, knownTotal, chipType, onLeds, onPreview }: TotalControlProps) {
   const { t } = useTranslation();
-  const total = sumSegmentCounts(draft.counts);
-  const floor = minTotal(draft);
-  const ceiling = maxTotal(draft, display);
-  const lengthPower = (n: number) =>
-    t("calibration:setup.lengthPower", {
-      meters: formatNumber(n / 60, 1),
-      watts: estimateStripPower(n, chipType).watts,
-    });
+  const lengthPower = (n: number) => {
+    const { watts } = estimateStripPower(n, chipType);
+    const metres = tapeMetres(n, ledsPerMeter);
+    return metres === undefined ? t("calibration:setup.power", { watts }) : t("calibration:setup.lengthPower", { meters: metresText(metres), watts });
+  };
 
   return (
     <NumberField
-      value={total}
-      min={floor}
-      max={ceiling}
+      value={leds}
+      min={min}
+      max={max}
       unit={t("calibration:setup.ledUnit")}
       labels={{
-        edit: t("calibration:setup.editTotal", { n: total }),
+        edit: t("calibration:setup.editTotal", { n: leds }),
         field: t("calibration:setup.totalField"),
         apply: t("calibration:setup.applyTotal"),
-        range: t("calibration:setup.range", { min: floor, max: ceiling }),
+        range: t("calibration:setup.range", { min, max }),
       }}
       describe={lengthPower}
       suggestion={knownTotal === null ? null : { value: knownTotal, label: t("calibration:setup.wledTotal", { n: knownTotal }) }}
-      onCommit={onDistribute}
+      onCommit={(n) => onLeds(n)}
       onPreview={onPreview}
     />
   );

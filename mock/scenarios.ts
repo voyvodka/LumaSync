@@ -11,6 +11,7 @@
  */
 
 import type { LedCalibrationConfig } from "../src/shared/contracts/calibration";
+import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "../src/shared/contracts/roomMap";
 import { SHELL_STATE_SCHEMA_VERSION } from "../src/shared/contracts/shell";
 import type { LedStrip } from "../src/shared/contracts/strips";
 import { readStoredScenes } from "../src/features/scenes/model/sceneLibrary";
@@ -48,6 +49,7 @@ export const SCENARIO_IDS = [
   "all-off",
   "usb-or-wled",
   "room-strips",
+  "long-strip",
   "twelve-lights",
   "three-strips",
   "second-strip-found",
@@ -137,6 +139,9 @@ export const FURNISHED_LAYOUT: LedCalibrationConfig = {
   direction: "cw",
   totalLeds: 164,
 };
+
+/** 180 LEDs shared out over a 16:9 screen. */
+const LONG_LAYOUT: LedCalibrationConfig = { ...FURNISHED_LAYOUT, counts: { top: 58, right: 32, bottom: 58, left: 32 }, startAnchor: "bottom-start", totalLeds: 180 };
 
 const PORTS: MockWorld["serial"]["ports"] = [
   {
@@ -558,6 +563,23 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     build: () => {
       const w = strips([usbStrip("tv", "COM10", "TV"), usbStrip("desk", "COM11", "Desk"), { ...usbStrip("shelf", "COM12", "Shelf"), enabled: false }], { desk: LIT });
       return { ...w, shellState: { ...w.shellState, roomMap: ROOM_MAP_PRESETS.strips.build() }, scenario: "room-strips" };
+    },
+  },
+  "long-strip": {
+    id: "long-strip",
+    label: "Strip: longer than its screen",
+    summary: "Three metres of strip, 60 LEDs a metre, behind a 27-inch monitor of the display's shape.",
+    build: () => {
+      const strip = { ...usbStrip("strip-1", "COM10"), layout: LONG_LAYOUT, tape: { ledsPerMeter: 60 } };
+      const w = strips([strip]);
+      const place = { stripId: "strip-1", portName: "COM10", startX: 1.4, startY: 0.12, endX: 2, endY: 0.12, ledCount: 180 };
+      const roomMap: RoomMapConfig = {
+        ...DEFAULT_ROOM_MAP,
+        dimensions: { widthMeters: 3.4, depthMeters: 3, heightMeters: 2.5 },
+        tvAnchor: { x: 1.4, y: 0.1, width: 0.5977, height: 0.05, screenKind: "monitor" },
+        usbStrips: [place],
+      };
+      return { ...w, displays: [DISPLAYS[1]!], shellState: { ...w.shellState, roomMap }, scenario: "long-strip" };
     },
   },
   "twelve-lights": {
