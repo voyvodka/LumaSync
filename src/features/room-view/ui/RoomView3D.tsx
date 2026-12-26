@@ -54,6 +54,7 @@ import type { LampFamily } from "../model/lampFamily";
 import { DUSK_AT, MOOD_LEVELS as LEVELS, type RoomMood } from "../model/roomMood";
 import { stepLivePaceDown } from "../state/livePace";
 import { needsAccents } from "../model/accentNeed";
+import { needsLooks } from "../model/lampLooks";
 import { CARRIED_KINDS, draggedFrom, pressStartsCarry } from "../model/carryIntent";
 import { lightPickHalf, type Pickable, type PickKind, pickObject, rayBoxDistance } from "../model/picking";
 import { classifyFurniture, type FurnitureModel } from "../model/furnitureModel";
@@ -73,6 +74,7 @@ import { pressedLetter } from "@/shared/lib/pressedLetter";
 import { createLiveFade } from "./liveFade";
 import { buildRoomScene, disposeScene, type LiveStripColours, type RoomScene, roomSteps } from "./roomScene";
 import type * as Accents from "./scene/accents";
+import type * as Looks from "./scene/lookRoom";
 import { type Bloom, createBloom, setRoomCurve } from "./scene/bloom";
 import { compileScene } from "./scene/compile";
 import { finishMaterial } from "./scene/finishes";
@@ -115,19 +117,24 @@ const STICKS: ReadonlySet<PickKind> = new Set<PickKind>(["light", "tv", "picture
 
 /** The models few rooms have, once a room has asked for them; null where they could not be fetched. */
 let accents: typeof Accents | null | undefined;
-let fetching: Promise<void> | null = null;
-const fetchAccents = () => {
-  fetching ??= import("./scene/accents").then(
-    (module) => {
-      accents = module;
+/** The lamps drawn apart, by the same rule. */
+let looks: typeof Looks | null | undefined;
+/** One reading of a chunk for all who ask for it. */
+const once = <M,>(read: () => Promise<M>, keep: (module: M | null) => void) => {
+  let fetching: Promise<void> | null = null;
+  return {
+    fetch: () =>
+      (fetching ??= read().then(keep, (error: unknown) => {
+        keep(null);
+        console.warn("[LumaSync] room 3D: some models could not be read, the room is drawn without them", error);
+      })),
+    forget: () => {
+      fetching = null;
     },
-    (error: unknown) => {
-      accents = null;
-      console.warn("[LumaSync] room 3D: some models could not be read, the room is drawn without them", error);
-    },
-  );
-  return fetching;
+  };
 };
+const accentChunk = once(() => import("./scene/accents"), (module) => (accents = module));
+const lookChunk = once(() => import("./scene/lookRoom"), (module) => (looks = module));
 
 /** How long a lost context may take to come back, as it does after a sleep, before the view gives up. */
 const LOST_WAIT_MS = 1500;
@@ -1723,7 +1730,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     let making: { config: RoomMapConfig; by: DrawnBy; steps: ReturnType<typeof roomSteps> } | null = null;
     /** The first room's wait for its programs. */
     let opening: Promise<void> | null = null;
-    const optionsOf = (by: DrawnBy) => ({ shadows: shadows && !calm, lambert, calm, ...by, accents: accents ?? undefined });
+    const optionsOf = (by: DrawnBy) => ({ shadows: shadows && !calm, lambert, calm, ...by, accents: accents ?? undefined, looks: looks ?? undefined });
     /** Builds on what is being made for as long as `more` lets it, and shows it once it is done. */
     const makeOn = (more: () => boolean) => {
       const mine = making;
@@ -1767,22 +1774,23 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     const layPlans = () => (above && calm ? floorPlans.show(plansNow.plans, plansNow.faded) : floorPlans.show([], false));
     // Out of the scene before it is disposed: a held card's buffers outlive the room it floats in.
     let detachDrop = () => {};
-    const settleLater = (ms = SETTLE_MS) => {
+    const unsettle = () => {
       if (settle !== null) clearTimeout(settle);
+      settle = null;
+    };
+    const settleLater = (ms = SETTLE_MS) => {
+      unsettle();
       settle = setTimeout(() => {
         settle = null;
         buildShown(true);
       }, ms);
     };
-    closeHooks.push(() => {
-      if (settle !== null) clearTimeout(settle);
-    });
+    closeHooks.push(unsettle);
     // Before a carry lifts from the scene: lifting a slid piece again would copy its emptied spans.
     const settleNow = () => {
       if (room) makeOn(() => true);
       if (settle === null) return;
-      clearTimeout(settle);
-      settle = null;
+      unsettle();
       buildShown();
     };
     // Off `show`'s own guard, so a failed deferred build is reported as an immediate one is.
@@ -1820,10 +1828,13 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         return;
       }
       if (morphing) morphNext = true;
-      if (accents === undefined && needsAccents(config)) {
-        // The room before stays up meanwhile, and a first one waits, so nothing pops into it.
-        void fetchAccents().then(() => {
-          if (!closed && shownConfig !== builtConfig) buildShown();
+      const missing = [...(accents === undefined && needsAccents(config) ? [accentChunk] : []), ...(looks === undefined && needsLooks(config, by.lampFamilies) ? [lookChunk] : [])];
+      if (missing.length > 0) {
+        // The room before stays up meanwhile, and a first one waits, so nothing pops into it. A build that waited
+        // would put the room up without them, and what comes then would find nothing to change.
+        unsettle();
+        void Promise.all(missing.map((chunk) => chunk.fetch())).then(() => {
+          if (!closed && (shownConfig !== builtConfig || !builtBy || !shownBy || !sameDrawn(shownBy, builtBy))) buildShown();
         });
         return;
       }
@@ -1877,8 +1888,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       put(config, by, buildRoomScene(config, optionsOf(by)));
     };
     const put = (config: RoomMapConfig, by: DrawnBy, next: RoomScene) => {
-      if (settle !== null) clearTimeout(settle);
-      settle = null;
+      unsettle();
       const waiting = slid.take();
       endMorph();
       const was = builtConfig;
@@ -2128,7 +2138,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       if (stopSettle) clearDrop();
       const { piece, model } = ghost;
       const dims = shownConfig.dimensions;
-      if (model && "base" in model && accents === undefined) void fetchAccents();
+      if (model && "base" in model && accents === undefined) void accentChunk.fetch();
       const key = `${model?.kind ?? "screen"}:${accents ? 1 : 0}:${piece.width}:${piece.height}`;
       if (dropGhost?.key !== key || dropGhost.group.parent !== room.scene) {
         clearDrop();
@@ -2560,8 +2570,9 @@ export function parkedViewReady(above = false): boolean {
 
 export function __closeParkedRoomViewForTests(): void {
   lean = false;
-  accents = undefined;
-  fetching = null;
+  accents = looks = undefined;
+  accentChunk.forget();
+  lookChunk.forget();
   sessionAbove = null;
   closeParked("full");
   closeParked("calm");

@@ -197,7 +197,7 @@ function isCanvasKey(e: React.KeyboardEvent<HTMLElement>): boolean {
 const seenHint = (hint: Hint | null, down: boolean): Hint | null => (down && hint === "rise" ? "move" : hint);
 
 /** A letter there looks an entry up. */
-const inList = (target: EventTarget) => target instanceof Element && target.closest('[role="menu"], [role="listbox"]') !== null;
+const inList = (target: EventTarget) => target instanceof Element && target.closest('[role="menu"], [role="listbox"], [role="dialog"]') !== null;
 
 export function RoomMapEditor({
   doc,

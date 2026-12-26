@@ -1,0 +1,128 @@
+// The looks (`looks.ts`) as they stand in a room, and the one module their chunk is entered by. Nothing is imported
+// from the 3D room's chunk but types: what is needed of it comes as `LookTools`.
+import type { Box3, Color, Matrix4, Quaternion, Vector3 } from "three";
+
+import type { LampLook } from "../../model/lampLooks";
+import type { ScenePoint } from "../../model/roomSpace";
+import type { AccentKit } from "./accentKit";
+import type { Lamp, lampHue, litMaterial } from "./glow";
+import { buildLookGlow, type LitZone, type LookGlow } from "./lookGlow";
+import { look } from "./looks";
+import type { LampFixture } from "./lamps";
+import type { mergeParts, Part } from "./parts";
+
+export interface LookTools {
+  kit: AccentKit;
+  Box3: typeof Box3;
+  Color: typeof Color;
+  Matrix4: typeof Matrix4;
+  Quaternion: typeof Quaternion;
+  Vector3: typeof Vector3;
+  BLOOM_LAYER: number;
+  FROST: number;
+  lampHue: typeof lampHue;
+  litMaterial: typeof litMaterial;
+  mergeParts: typeof mergeParts;
+}
+
+export interface LookPlacing {
+  /** Where its zones are, first to last. */
+  spots: readonly ScenePoint[];
+  /** Their channels' places in the room's list. */
+  stops: readonly number[];
+  surface: number;
+  ceiling: number;
+  /** How far the wall it faces is. */
+  wall: number;
+  facing: number;
+  colourOf(stop: number): number;
+  outside: boolean;
+}
+
+export interface StoodLook {
+  /** What its real light is cast by. */
+  lamp: Lamp;
+  parts: Part[];
+  pick: { centre: ScenePoint; half: [number, number, number]; angle: number };
+  /** As it is at another place. */
+  held(at: ScenePoint): LampFixture;
+}
+
+export interface LookRoom {
+  /** Null for a rope whose zones say how it runs: that is drawn there, as a strip is. */
+  stand(kind: LampLook, at: ScenePoint, placing: LookPlacing): StoodLook | null;
+  /** The patches they leave on the walls. */
+  spills: Lamp[];
+  /** How high the walls behind them have to stand. */
+  top(): number;
+  glow(): LookGlow | null;
+}
+
+/** How far a wall goes on over a look that lies on it. */
+const CLEAR = 0.1;
+/** How far what lies on a wall reaches from its middle, up and down: it goes through no floor. */
+const REACH_M = 0.4;
+/** Zones further apart than this say how a rope runs. */
+const LAID_M = 0.05;
+/** Further off than this it is on no wall, and hangs where it is. */
+const ON_WALL_M = 0.6;
+
+export function lookRoom(tools: LookTools): LookRoom {
+  const { kit, Box3, Matrix4, Quaternion, Vector3, FROST } = tools;
+  const zones: LitZone[] = [];
+  const spills: Lamp[] = [];
+  let top = 0;
+  return {
+    spills,
+    top: () => top,
+    glow: () => buildLookGlow(tools, zones),
+    stand(kind, point, { spots, stops: said, surface, ceiling, wall, facing, colourOf, outside }) {
+      const [first, last] = [spots[0]!, spots[spots.length - 1]!];
+      const [dx, dy, dz] = [last.x - first.x, last.y - first.y, last.z - first.z];
+      if (kind === "neonRope" && spots.some((spot) => Math.hypot(spot.x - first.x, spot.y - first.y, spot.z - first.z) > LAID_M)) return null;
+      // Drawn from left to right as one faces its wall, or up.
+      const isTurned = kind === "glowColumn" || kind === "wallWasher" ? dy < 0 : dx * Math.cos(facing) + dz * Math.sin(facing) < -1e-6;
+      const stops = isTurned ? [...said].reverse() : said;
+      const drawn = look(kit, kind, { y: Math.min(Math.max(point.y, REACH_M), Math.max(ceiling - REACH_M, REACH_M)), surface, ceiling, wall: wall > ON_WALL_M ? 0.02 : wall });
+      const place = new Matrix4().makeTranslation(point.x, 0, point.z).multiply(new Matrix4().makeRotationY(-facing));
+      const turn = new Matrix4().extractRotation(place);
+      const at = (p: readonly [number, number, number]) => new Vector3(...p).applyMatrix4(place);
+      const lit = drawn.zones.flat();
+      const box = new Box3();
+      for (const { geometry } of [...lit, ...drawn.body]) {
+        geometry.computeBoundingBox();
+        box.union(geometry.boundingBox!);
+        geometry.applyMatrix4(place);
+      }
+      if (drawn.onWall && wall <= ON_WALL_M) top = Math.max(top, box.max.y + CLEAR);
+      const n = drawn.zones.length;
+      // More channels than zones: each zone shines by all of its share, not by the first of them.
+      const by = (from: number, to: number) => {
+        const [a, b] = [Math.floor(from), Math.ceil(to)].map((zone) => Math.floor((zone * stops.length) / n)) as [number, number];
+        const own = stops.slice(a, Math.max(b, a + 1));
+        return { color: colourOf(own[0]!), stops: own };
+      };
+      const own = { at: point, radii: [0.04, 0.04, 0.04] as Lamp["radii"], shape: "own" as const, outside };
+      drawn.zones.forEach((parts, i) => zones.push({ parts, lamp: { ...own, ...by(i, i + 1) }, gain: drawn.gain }));
+      for (const { at: from, radii, from: a, to: b, share } of drawn.spill) {
+        spills.push({ ...own, at: at(from), radii: [...radii], rotation: new Quaternion().setFromRotationMatrix(turn), spill: share, ...by(a, b) });
+      }
+      const { beam } = drawn;
+      const size = box.getSize(new Vector3()).multiplyScalar(0.5);
+      const half: Lamp["radii"] = [size.x, Math.max(size.y, 0.02), Math.max(size.z, 0.02)];
+      const centre = at(box.getCenter(new Vector3()).toArray());
+      return {
+        parts: [...drawn.body, ...lit.map(({ geometry }): Part => ({ geometry: geometry.clone(), color: FROST, finish: "matte", castShadow: false }))],
+        pick: { centre, half, angle: facing },
+        held: ({ x, y, z }) => ({ body: [], glow: { at: { x: x + centre.x - point.x, y: y + centre.y - point.y, z: z + centre.z - point.z }, radii: half, shape: "bar" } }),
+        lamp: {
+          ...own,
+          at: at(drawn.at),
+          ...by(0, n),
+          strength: drawn.strength,
+          ...(beam && { beam: { aim: new Vector3(...beam.aim).normalize().transformDirection(turn), spread: beam.spread } }),
+        },
+      };
+    },
+  };
+}

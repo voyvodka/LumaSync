@@ -34,6 +34,7 @@ import { IconIdentify } from "../dock/dockIcons";
 import { IconHang, IconTogether } from "../dock/menuIcons";
 import { Disc } from "../dock/DockParts";
 import { FAMILY_KEY } from "../view/viewLightLabel";
+import { LampGrid } from "./LampGrid";
 import { blinkMain, blinkStatus } from "../view/hueBlink";
 
 const AUTO = "auto";
@@ -247,6 +248,7 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
           },
           ...FIXTURE_ORDER.map((value) => ({ value, label: t(FAMILY_KEY[value]) })),
         ],
+        panel: (pick) => <LampGrid picked={fixture ?? null} said={bridgeFixture} onPick={(look) => pick(look ?? AUTO)} />,
         onChange: (next) => {
           const picked = next === AUTO ? undefined : (next as LampFamily);
           const family = picked ?? bridgeFixture ?? "bulb";
