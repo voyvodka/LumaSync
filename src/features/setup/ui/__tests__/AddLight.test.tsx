@@ -91,6 +91,8 @@ describe("the list", () => {
     expect(screen.getAllByTestId("found-row").map(({ dataset }) => dataset.row)).toEqual(["usb:COM4", "wled:10.0.0.6", "bridge:bridge-9"]);
     expect(press("usb:COM4")).toHaveAccessibleName("setup:lightNamed(setup:row.usb)");
     expect(press("bridge:bridge-9")).toHaveAccessibleName("setup:connectNamed(Philips Hue)");
+    // Two boards have one name, so the button says which it is.
+    expect(press("usb:COM4")).toHaveAccessibleDescription("CH340 · COM4");
     work.addFound.mockResolvedValue({ kind: "added", id: "strip-2" });
     fireEvent.click(press("usb:COM4"));
     await waitFor(() => expect(onDone).toHaveBeenCalledExactlyOnceWith("strip-2"));
@@ -105,10 +107,15 @@ describe("the list", () => {
     await renderPage([foundUsb("COM4"), foundWled("10.0.0.6")], [], { onInHand });
     fireEvent.click(press("usb:COM4"));
     expect(press("usb:COM4")).toHaveAttribute("aria-busy", "true");
-    expect(press("wled:10.0.0.6")).toBeDisabled();
+    // Held without letting go of the focus that the press brought.
+    press("usb:COM4").focus();
+    expect(press("usb:COM4")).toHaveFocus();
+    expect(press("wled:10.0.0.6")).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(press("wled:10.0.0.6"));
+    expect(work.addFound).toHaveBeenCalledTimes(1);
     expect(onInHand).toHaveBeenLastCalledWith(true);
     await act(async () => answer({ kind: "added", id: "strip-2" }));
-    await waitFor(() => expect(press("wled:10.0.0.6")).toBeEnabled());
+    await waitFor(() => expect(press("wled:10.0.0.6")).not.toHaveAttribute("aria-disabled"));
     expect(onInHand).toHaveBeenLastCalledWith(false);
   });
 
@@ -218,10 +225,30 @@ describe("before a press takes something away", () => {
     fireEvent.click(screen.getByTestId("found-same"));
     expect(work.moveOnto).toHaveBeenCalledExactlyOnceWith("shelf", "usb:COM9");
     await act(async () => {});
-    await waitFor(() => expect(press("usb:COM9")).toBeEnabled());
+    await waitFor(() => expect(press("usb:COM9")).not.toHaveAttribute("aria-disabled"));
     fireEvent.click(press("usb:COM9"));
     fireEvent.click(await screen.findByTestId("found-new"));
     expect(work.addFound).toHaveBeenCalledExactlyOnceWith("usb:COM9");
+    await act(async () => {});
+  });
+
+  it("says what goes off after the answer that does it, and has a way out of both", async () => {
+    const shelf = stripRow("notConnected", { id: "shelf", name: "Shelf", brand: "wled", address: "10.0.0.8", on: false });
+    await renderPage([foundWled("10.0.0.6", { maybeLightId: "shelf" })], [tv, shelf]);
+    const ask = () => fireEvent.click(press("wled:10.0.0.6"));
+    ask();
+    expect(screen.getByTestId("found-question")).not.toHaveTextContent("setup:goesOff");
+    fireEvent.click(screen.getByTestId("found-no"));
+    ask();
+    fireEvent.click(await screen.findByTestId("found-new"));
+    expect(screen.getByTestId("found-question")).toHaveTextContent("setup:goesOff.one(TV)");
+    expect(screen.getByTestId("found-yes")).toHaveFocus();
+    fireEvent.click(screen.getByTestId("found-no"));
+    expect(work.addFound).not.toHaveBeenCalled();
+    // It asks from the start again, and the one that is off turns nothing off.
+    ask();
+    fireEvent.click(await screen.findByTestId("found-same"));
+    expect(work.moveOnto).toHaveBeenCalledExactlyOnceWith("shelf", "wled:10.0.0.6");
     await act(async () => {});
   });
 
@@ -236,7 +263,7 @@ describe("before a press takes something away", () => {
     expect(pair).toHaveBeenCalledExactlyOnceWith("bridge-9");
     view.unmount();
     await renderPage([], [], { hue: hueState({ ...paired, runtimeStatus: runtime("Running", "HUE_STREAM_RUNNING") }) });
-    expect(press("bridge:bridge-9")).toBeDisabled();
+    expect(press("bridge:bridge-9")).toHaveAttribute("aria-disabled", "true");
     expect(row("bridge:bridge-9")).toHaveTextContent("setup:replaceBridge.running");
   });
 });
@@ -308,6 +335,21 @@ describe("a light the list does not show", () => {
     expect(screen.getByTestId("bridge-button")).toBeInTheDocument();
   });
 
+  // An address typed for a lamp paired another bridge in the place of the one in use.
+  it("asks before a bridge at a typed address takes the place of the paired one", async () => {
+    work.addAt.mockResolvedValue(nobody);
+    submitManualIp.mockResolvedValue(SALON);
+    await renderPage([], [], { hue: hueState({ bridges: [{ id: "bridge-1", ip: "10.0.0.1", name: "Old" }, SALON], discover, pair, selectBridge, submitManualIp }) });
+    open();
+    await ask("10.0.0.2");
+    expect(pair).not.toHaveBeenCalled();
+    expect(selectBridge).toHaveBeenCalledExactlyOnceWith(null);
+    expect(screen.getByTestId("add-light")).toHaveAttribute("data-step", "list");
+    await waitFor(() => expect(press("bridge:bridge-9")).not.toHaveAttribute("aria-disabled"));
+    fireEvent.click(press("bridge:bridge-9"));
+    expect(screen.getByTestId("found-question")).toHaveTextContent("setup:replaceBridge.question");
+  });
+
   it("goes back to the list where the press on it has something to ask", async () => {
     await renderPage([], [stripRow("lit", { id: "tv" })]);
     open();
@@ -364,6 +406,37 @@ describe("the bridge's button", () => {
     expect(onBridgePaired).not.toHaveBeenCalled();
     await act(() => vi.advanceTimersByTimeAsync(200));
     expect(onBridgePaired).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes on, and not back, once the bridge has given its key", async () => {
+    const view = await renderPage([], [], { hue: without({ bridges: [SALON] }) });
+    fireEvent.click(press("bridge:bridge-9"));
+    view.rerender(<Page hue={without({ ...waiting, isPairing: false, credentials: { username: "u", clientKey: "k" }, credentialState: "valid", areasRead: true })} />);
+    fireEvent.click(screen.getByTestId("add-light-back"));
+    expect(selectBridge).not.toHaveBeenCalled();
+    expect(onBridgePaired).toHaveBeenCalledTimes(1);
+    await act(async () => {});
+  });
+
+  // What was asked for was "press the button", with nothing left to notice it.
+  it.each([
+    ["the key could not be kept", { credentials: { username: "u", clientKey: "k" }, credentialState: "needs_repair" as const, status: status("HUE_PAIRING_FAILED") }, "over"],
+    ["the run never began", { status: null }, "over"],
+    ["the key is being saved", { credentials: { username: "u", clientKey: "k" }, credentialState: "valid" as const, areasRead: false, status: status("HUE_PAIRING_OK") }, "waiting"],
+  ])("asks for the button only while something listens: %s", async (_when, hue, how) => {
+    const view = await renderPage([], [], { hue: without({ bridges: [SALON] }) });
+    fireEvent.click(press("bridge:bridge-9"));
+    view.rerender(<Page hue={without({ ...waiting, isPairing: false, ...hue })} />);
+    expect(screen.queryByTestId("bridge-again") !== null).toBe(how === "over");
+  });
+
+  it("goes back to the list once another bridge is shown", async () => {
+    const view = await renderPage([], [], { hue: without({ bridges: [SALON] }) });
+    fireEvent.click(press("bridge:bridge-9"));
+    view.rerender(<Page hue={without(waiting)} />);
+    view.rerender(<Page hue={without({ bridges: [SALON], selectedBridgeId: "bridge-1" })} />);
+    expect(screen.getByTestId("add-light")).toHaveAttribute("data-step", "list");
+    await act(async () => {});
   });
 
   it.each([

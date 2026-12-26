@@ -68,7 +68,7 @@ export function NotInList({ onAsk, isBlocked, unknown, children }: NotInListProp
           inputMode="decimal"
           data-testid="address-input"
         />
-        <RowButton primary={address.trim() !== ""} disabled={isOff} aria-busy={busy || undefined} onClick={() => void ask()} data-testid="address-ask">
+        <RowButton primary={address.trim() !== ""} aria-disabled={isOff || undefined} aria-busy={busy || undefined} onClick={() => void ask()} data-testid="address-ask">
           <StateSwap fit state={busy ? "busy" : "idle"} faces={{ idle: t("setup:address.ask"), busy: t("setup:searching") }} />
         </RowButton>
         <InfoTip label={t("common:hintFor", { label: t("setup:address.label") })}>{t("setup:address.hint")}</InfoTip>

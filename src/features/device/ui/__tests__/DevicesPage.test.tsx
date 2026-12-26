@@ -536,6 +536,31 @@ describe("DevicesPage — adding a controller that is plugged in", () => {
     expect(replaceLight).toHaveBeenCalledExactlyOnceWith("wall", "usb:COM4");
   });
 
+  // A saved bridge without its key, after Cancel: the page was a heading and nothing under it.
+  it("goes to the page that adds a light once no bridge is shown", async () => {
+    listed(SERIAL_STRIP, PAIRED);
+    useHueOnboardingMock.mockReturnValue(createHueHookState({ credentials: null }));
+    const user = userEvent.setup();
+    const view = await renderSettled();
+    await user.click(screen.getByTestId("device-entry-hue"));
+    expect(screen.getByTestId("hue-page")).toBeVisible();
+    useHueOnboardingMock.mockReturnValue(createHueHookState({ credentials: null, selectedBridgeId: null, selectedBridge: null }));
+    view.rerender(<DevicesPage {...switches} />);
+    expect(screen.getByTestId("device-entry-add")).toHaveAttribute("aria-current", "page");
+    await act(async () => {});
+  });
+
+  it("looks for nothing under LED Setup", async () => {
+    listed();
+    const view = await renderSettled();
+    const page = () => screen.getByTestId("add-light");
+    expect(page().hidden).toBe(false);
+    // No layout yet, so it is laid out over the page that adds one.
+    view.rerender(<DevicesPage {...switches} ledSetup={{ stripId: null }} renderLedSetup={() => <p>LED Setup</p>} />);
+    expect(page().hidden).toBe(true);
+    await act(async () => {});
+  });
+
   // Its page goes with the bridge, and what is left to do on the bridge's side has to be read.
   it("says what became of a forgotten bridge on the page that adds a light", async () => {
     const forgetBridge = async () => ({ code: "HUE_FORGET_PARTIAL" as const, message: "", details: null });

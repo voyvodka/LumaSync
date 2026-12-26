@@ -1,12 +1,12 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { sameBridgeId } from "@/features/hue/model/bridgeIdentity";
 import { huePairingErrorDescriptionKey } from "@/features/hue/model/hueBridgeCardState";
 import type { UseHueOnboardingResult } from "@/features/hue/useHueOnboarding";
-import { HUE_CREDENTIAL_STATUS, HUE_STATUS, type HueBridgeSummary } from "@/shared/contracts/hue";
+import { HUE_STATUS, type HueBridgeSummary } from "@/shared/contracts/hue";
 import { RowButton } from "@/shared/ui/SettingRow/SettingRow";
 
+import { isShown, pairingOf } from "../model/bridgePairing";
 import styles from "./AddLight.module.css";
 import { BridgeDrawing } from "./drawings";
 
@@ -15,37 +15,36 @@ interface BridgeButtonProps {
   bridge: HueBridgeSummary;
   /** It is paired, and its areas are read. */
   onPaired: () => void;
+  /** Another bridge is shown now, or none. */
+  onGone: () => void;
 }
 
 /** What Signify's terms ask for has to be there long enough to be read, also where the button was pressed at once. */
 const READ_FOR_MS = 2_000;
 
-/** Signify's id, and the key it gave: the areas are asked for before the page goes on, or the next one opens unread. */
-function isPaired(hue: UseHueOnboardingResult, bridge: HueBridgeSummary): boolean {
-  const holdsKey =
-    hue.credentials !== null &&
-    hue.credentialState === HUE_CREDENTIAL_STATUS.VALID &&
-    hue.selectedBridgeId !== null &&
-    sameBridgeId(hue.selectedBridgeId, bridge.id);
-  if (!holdsKey || hue.isPairing || hue.isLoadingAreas) return false;
-  return hue.areasRead || !(hue.status?.code.startsWith("HUE_PAIRING_") ?? false);
-}
-
 /** The bridge and the button on it. The app sees the press by itself, for a minute. */
-export function BridgeButton({ hue, bridge, onPaired }: BridgeButtonProps) {
+export function BridgeButton({ hue, bridge, onPaired, onGone }: BridgeButtonProps) {
   const { t } = useTranslation();
-  const paired = isPaired(hue, bridge);
+  const pairing = pairingOf(hue, bridge);
+  const paired = pairing === "paired";
   const openedAt = useRef(Date.now());
-  const latest = useRef(onPaired);
-  latest.current = onPaired;
+  const latest = useRef({ onPaired, onGone });
+  latest.current = { onPaired, onGone };
   useEffect(() => {
     if (!paired) return;
-    const timer = setTimeout(() => latest.current(), Math.max(0, READ_FOR_MS - (Date.now() - openedAt.current)));
+    const timer = setTimeout(() => latest.current.onPaired(), Math.max(0, READ_FOR_MS - (Date.now() - openedAt.current)));
     return () => clearTimeout(timer);
   }, [paired]);
 
+  const shown = isShown(hue, bridge);
+  const wasShown = useRef(false);
+  useEffect(() => {
+    if (shown) wasShown.current = true;
+    else if (wasShown.current) latest.current.onGone();
+  }, [shown]);
+
   const code = hue.status?.code;
-  const isOver = !hue.isPairing && !paired && hue.credentials === null && code !== undefined;
+  const isOver = pairing === "over";
   let says: ReactNode = t("setup:bridge.press");
   let why: string | null = null;
   if (isOver) {

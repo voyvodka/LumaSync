@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { FoundLight, LightId } from "@/shared/contracts/lights";
 import { useHeldFlag } from "@/shared/lib/useHeldFlag";
@@ -31,6 +31,13 @@ export function useLightAdding(onDone: (id: LightId) => void): LightAdding {
   const [problems, setProblems] = useState<LightAdding["problems"]>({});
   const running = useRef(false);
   const left = useRef(false);
+  // Gone from the page is gone to another one.
+  useEffect(
+    () => () => {
+      left.current = true;
+    },
+    [],
+  );
 
   const forgetProblem = useCallback(
     (row: string) => setProblems((current) => (current[row] === undefined ? current : { ...current, [row]: undefined })),

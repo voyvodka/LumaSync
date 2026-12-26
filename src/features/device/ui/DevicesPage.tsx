@@ -141,6 +141,10 @@ export function DevicesPage({
     setHandledRequest(categoryRequest.nonce);
     setStoredEntry(entryForCategory(entries, categoryRequest.category, categoryRequest.stripId));
   }
+  // Its page is about the bridge that is shown. Let go of, that is found and connected on the page that adds a light.
+  const [bridgeSeen, setBridgeSeen] = useState(false);
+  if (!bridgeSeen && hue.selectedBridgeId !== null) setBridgeSeen(true);
+  if (bridgeSeen && hue.selectedBridgeId === null && storedEntry === "hue") setStoredEntry("add");
   // A row that went away (a strip forgotten) falls back to the first strip.
   const activeEntry: DeviceRailEntry | null =
     entries === null
@@ -262,7 +266,7 @@ export function DevicesPage({
               return (
                 <AddLight
                   key={entry.id}
-                  isActive={isActive}
+                  isActive={isActive && editor === null}
                   title={name}
                   hue={hue}
                   adding={adding}
@@ -314,7 +318,8 @@ export function DevicesPage({
             return (
               <AddLight
                 key={entry.id}
-                isActive={isActive}
+                // Out of sight under LED Setup, it looks for nothing.
+                isActive={isActive && editor === null}
                 title={t("lights:stage.addLight")}
                 hue={hue}
                 adding={adding}

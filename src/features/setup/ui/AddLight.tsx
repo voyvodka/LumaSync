@@ -15,7 +15,9 @@ import { cx } from "@/shared/lib/cx";
 import { RowButton, RowNote } from "@/shared/ui/SettingRow/SettingRow";
 import pageStyles from "@/shared/ui/SettingRow/SettingPage.module.css";
 
+import { holdsKeyOf } from "../model/bridgePairing";
 import {
+  arrivalKeys,
   arrivalsAfter,
   foundRowsOf,
   givesWay,
@@ -97,8 +99,9 @@ export function AddLight({
   });
 
   const there = foundRowsOf(found, isAdding ? hue.bridges : [], pairedBridgeId);
-  const [arrivals, setArrivals] = useState<Arrivals>(() => arrivalsAfter(null, there.map(({ key }) => key)));
-  const now = arrivalsAfter(arrivals, there.map(({ key }) => key));
+  const seen = arrivalKeys(found, isAdding ? hue.bridges : []);
+  const [arrivals, setArrivals] = useState<Arrivals>(() => arrivalsAfter(null, seen));
+  const now = arrivalsAfter(arrivals, seen);
   if (now !== arrivals) setArrivals(now);
   const rows = inOrder(there, now);
 
@@ -143,27 +146,32 @@ export function AddLight({
         answers: [no, { label: t("setup:replaceBridge.yes"), testId: "found-yes", onAnswer: () => take(row) }],
       };
     }
-    const gone = givesWay(row.found, lights, into);
+    /** The lights that go off as `row` becomes a light, or is given to `light`. */
+    const goesOff = (light: LightId | undefined, onAnswer: () => void): Question | null => {
+      const gone = givesWay(row.found, lights, light);
+      if (gone === null) return null;
+      const [first] = gone.ids;
+      return {
+        text: gone.ids.length === 1 && first !== undefined ? t("setup:goesOff.one", { name: nameOf(first) }) : t("setup:goesOff.several"),
+        why: t(NOT_TOGETHER[gone.why]),
+        answers: [no, { label: t("setup:goesOff.yes"), testId: "found-yes", onAnswer }],
+      };
+    };
     const missing = isAdding ? lights.find(({ id }) => id === row.found.maybeLightId) : undefined;
     if (missing !== undefined) {
       const { brand, id } = missing;
+      const asNew = () => take(row);
+      const asThis = () => void adding.move(id, row.key);
+      const isNew = { label: t("setup:same.no"), testId: "found-new", onAnswer: asNew, next: goesOff(undefined, asNew) };
+      const isSame = { label: t("setup:same.yes"), testId: "found-same", onAnswer: asThis, next: goesOff(id, asThis) };
       const kind = brand === null ? "noController" : brand === LIGHT_BRAND.WLED ? "wled" : "usb";
       return {
         text: t("setup:same.question", { name: nameOf(id) }),
-        why: [t(LACKS[kind]), ...(gone === null ? [] : [t(NOT_TOGETHER[gone.why])])].join(" "),
-        answers: [
-          { label: t("setup:same.no"), testId: "found-new", onAnswer: () => take(row) },
-          { label: t("setup:same.yes"), testId: "found-same", onAnswer: () => void adding.move(id, row.key) },
-        ],
+        why: t(LACKS[kind]),
+        answers: [no, isNew, isSame],
       };
     }
-    if (gone === null) return null;
-    const [first] = gone.ids;
-    return {
-      text: gone.ids.length === 1 && first !== undefined ? t("setup:goesOff.one", { name: nameOf(first) }) : t("setup:goesOff.several"),
-      why: t(NOT_TOGETHER[gone.why]),
-      answers: [no, { label: t("setup:goesOff.yes"), testId: "found-yes", onAnswer: () => take(row) }],
-    };
+    return goesOff(into, () => take(row));
   };
 
   const next = rows.length === 1 && !isAdding ? rows[0]!.key : nextRow(rows, now, (key) => adding.problems[key] !== undefined);
@@ -205,29 +213,38 @@ export function AddLight({
       onBridgePaired();
       return null;
     }
-    if (isBridgeHeld) {
+    if (pairedBridgeId !== null) {
+      // The paired one comes back, and the other has a row now, which asks before it takes its place.
       hue.selectBridge(null);
-      return t("setup:replaceBridge.running");
+      setStep(LIST);
+      return null;
     }
     openBridge(bridge);
     return null;
   };
 
-  const goBack = () => {
-    // The key that was held before the run comes back with it.
-    if (step.at === "bridge") hue.selectBridge(null);
-    setStep(LIST);
-  };
   const paired = () => {
     setStep(LIST);
     if (isActive) onBridgePaired();
+  };
+  const goBack = () => {
+    if (step.at === "bridge") {
+      // Paired by now, so there is nothing to go back from.
+      if (holdsKeyOf(hue, step.bridge)) {
+        paired();
+        return;
+      }
+      // The key that was held before the run comes back with it.
+      hue.selectBridge(null);
+    }
+    setStep(LIST);
   };
 
   const isSearching = isActive && !search.waits && search.trouble === null;
   const failed = rows.map((row) => ({ row, problem: problemOf(row.key) })).find(({ problem }) => problem !== null);
   let body: ReactNode;
   if (step.at === "bridge") {
-    body = <BridgeButton hue={hue} bridge={step.bridge} onPaired={paired} />;
+    body = <BridgeButton hue={hue} bridge={step.bridge} onPaired={paired} onGone={() => setStep(LIST)} />;
   } else if (step.at === "notInList") {
     const came = rows.filter(({ key }) => !step.since.includes(key));
     body = (

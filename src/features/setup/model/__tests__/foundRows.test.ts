@@ -3,7 +3,7 @@ import type { TFunction } from "i18next";
 
 import { foundUsb, foundWled, hueRow, stripRow } from "@/test/lights";
 
-import { arrivalsAfter, foundRowsOf, givesWay, inOrder, isJustPlugged, nextRow, rowName, rowPlace, type FoundRow } from "../foundRows";
+import { arrivalKeys, arrivalsAfter, foundRowsOf, givesWay, inOrder, isJustPlugged, nextRow, rowName, rowPlace, type FoundRow } from "../foundRows";
 
 const t = ((key: string) => key) as unknown as TFunction;
 const SALON = { id: "001788FFFE", name: "Salon", ip: "10.0.0.2" };
@@ -56,6 +56,26 @@ describe("the rows", () => {
     ]);
     expect(rowPlace(rows[0]!, rows, { ...start, first: [] }, t)).toBe("setup:row.justPlugged · CH340");
   });
+
+  it("adds the port where two boards of a kind were just plugged in", () => {
+    const rows = foundRowsOf([foundUsb("COM4"), foundUsb("COM5"), foundUsb("COM6", { deviceName: "CP2102" })], [], null);
+    const all = arrivalsAfter(arrivalsAfter(null, []), keys(rows));
+    expect(rows.map((row) => rowPlace(row, rows, all, t))).toEqual([
+      "setup:row.justPlugged · CH340 · COM4",
+      "setup:row.justPlugged · CH340 · COM5",
+      "setup:row.justPlugged · CP2102",
+    ]);
+    // One of them was there before, and says its port already.
+    const later = arrivalsAfter(arrivalsAfter(null, ["usb:COM4"]), keys(rows));
+    expect(rowPlace(rows[1]!, rows, later, t)).toBe("setup:row.justPlugged · CH340");
+  });
+
+  it("does not take a light that was forgotten for one just plugged in", () => {
+    const start = arrivalsAfter(null, arrivalKeys([foundUsb("COM4", { lightId: "desk" }), foundUsb("COM5")], []));
+    const now = arrivalsAfter(start, arrivalKeys([foundUsb("COM4"), foundUsb("COM5")], []));
+    const [row] = foundRowsOf([foundUsb("COM4")], [], null);
+    expect(isJustPlugged(row!, now)).toBe(false);
+  });
 });
 
 describe("what goes off for it", () => {
@@ -72,6 +92,9 @@ describe("what goes off for it", () => {
 
   it("is never the light that gets the device, nor anything for a brand that runs beside them", () => {
     expect(givesWay(foundWled("10.0.0.7"), [panel], "panel")).toBeNull();
+    // One that is off stays off with its new device.
+    expect(givesWay(foundWled("10.0.0.7"), [cable, off], "shelf")).toBeNull();
+    expect(givesWay(foundWled("10.0.0.7"), [cable, { ...off, on: true }], "shelf")).toEqual({ ids: ["tv"], why: "usbOrWled" });
     expect(givesWay(foundWled("10.0.0.7", { brands: ["wiz"] }), [cable, panel])).toBeNull();
   });
 });

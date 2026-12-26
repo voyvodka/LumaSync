@@ -718,8 +718,8 @@ setup, turn on), with one page for strips and another for the bridge; the first 
   So one that was there before is never the amber row; one plugged in while the page looks on is, and else the first
   on the network. Rows keep their place, and one that turns up later stands last (`model/foundRows.ts`).
 - *A press that takes something away asks first*, beside the button: a WLED device and a USB strip do not run together,
-  one device may be the one that is missing, a second bridge replaces the paired one. After the answer no notice
-  repeats it.
+  one device may be the one that is missing, a second bridge replaces the paired one. Of two answers only
+  the one that turns a light off asks about that, next and by its name. After the answer no notice repeats it.
 - *What failed keeps its row*: the light's own word, the reason behind ⓘ, "Try again".
 - *Nobody pressed for this search*, so it stays in the home network: `discover_hue_bridges` with `localOnly` leaves
   Philips' server out. "Not in the list?" is a press, and asks it. On macOS the search waits for a press as well, since

@@ -26,6 +26,12 @@ export function useLitAfterLayout({ lightsOff, turnOn }: { lightsOff: boolean; t
   );
   const latest = useRef({ lightsOff, turnOn });
   latest.current = { lightsOff, turnOn };
+  // Off by hand after the press is the newer word.
+  const wasOff = useRef(lightsOff);
+  useEffect(() => {
+    if (lightsOff && !wasOff.current) setWanted(null);
+    wasOff.current = lightsOff;
+  }, [lightsOff]);
   // Only one that lacked it: a strip that was given another controller has its layout.
   const lacked = useRef<LightId | null>(null);
   useEffect(() => {

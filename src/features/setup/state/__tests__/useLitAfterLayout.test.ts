@@ -41,6 +41,16 @@ it("leaves a running mode, which the strip joins by itself", () => {
   expect(turnOn).not.toHaveBeenCalled();
 });
 
+// The wish outlived it, and saving a layout weeks later lit the room.
+it("gives way to an Off by hand after the press", () => {
+  const view = mount(false);
+  listed(bare);
+  added();
+  view.rerender(true);
+  listed(laidOut);
+  expect(turnOn).not.toHaveBeenCalled();
+});
+
 // A layout made for any other strip, or for this one weeks later, is no press.
 it("does nothing for a strip nobody added now, or one that had its layout", () => {
   mount();

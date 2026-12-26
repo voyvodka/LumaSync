@@ -24,6 +24,11 @@ export function foundRowsOf(found: readonly FoundLight[], bridges: readonly HueB
   ];
 }
 
+/** Every device there is, lights included: one that was a light until now was not plugged in just now. */
+export function arrivalKeys(found: readonly FoundLight[], bridges: readonly HueBridgeSummary[]): string[] {
+  return foundRowsOf(found.map((each) => ({ ...each, lightId: null })), bridges, null).map(({ key }) => key);
+}
+
 /** Which rows came while the page looked on: a row keeps its place, and one that comes later stands after it. */
 export interface Arrivals {
   order: readonly string[];
@@ -73,14 +78,17 @@ export function rowName(row: FoundRow, t: TFunction): string {
   return isUsbFound(row.found) ? t("setup:row.usb") : networkName(row.found);
 }
 
-/** The second line. An address stands there only where two rows would read the same. */
+/** The second line. A port or an address stands there only where two rows would read the same. */
 export function rowPlace(row: FoundRow, rows: readonly FoundRow[], arrivals: Arrivals, t: TFunction): string {
   if (row.kind === "light" && isUsbFound(row.found)) {
     const { deviceName, address } = row.found;
     const chip = deviceName === null ? null : (CHIP.exec(deviceName)?.[0] ?? deviceName);
     const port = shortPortName(address);
-    if (!isJustPlugged(row, arrivals)) return [chip, port].filter(Boolean).join(" · ");
-    return `${t("setup:row.justPlugged")} · ${chip ?? port}`;
+    const isPlugged = isJustPlugged(row, arrivals);
+    const isTwin = (other: FoundRow) =>
+      other.key !== row.key && other.kind === "light" && other.found.deviceName === deviceName && isJustPlugged(other, arrivals);
+    const says = isPlugged && chip !== null && !rows.some(isTwin) ? [chip] : [chip, port];
+    return [isPlugged ? t("setup:row.justPlugged") : null, ...says].filter(Boolean).join(" · ");
   }
   const name = rowName(row, t);
   const isAlone = rows.every((other) => other.key === row.key || rowName(other, t) !== name);
@@ -96,11 +104,13 @@ export interface GivesWay {
 
 /**
  * What `found` would switch off, by the rule Rust keeps (docs/architecture/device-output.md, "One kind at a time"):
- * cables run together, or one WLED device alone. Asked before the press takes effect. `into` is the light that gets it.
+ * cables run together, or one WLED device alone. Asked before the press takes effect. `into` is the light that gets it,
+ * and one that is off turns nothing off.
  */
 export function givesWay(found: FoundLight, lights: readonly LightRow[], into?: LightId): GivesWay | null {
   const wled = found.brands.includes(LIGHT_BRAND.WLED);
   if (!wled && !isUsbFound(found)) return null;
+  if (into !== undefined && lights.some(({ id, on }) => id === into && !on)) return null;
   const isCable = ({ brand }: LightRow) => brand === LIGHT_BRAND.LUMASYNC || brand === LIGHT_BRAND.ADALIGHT;
   const on = lights.filter((light) => light.on && light.id !== into);
   const cables = wled ? on.filter(isCable) : [];

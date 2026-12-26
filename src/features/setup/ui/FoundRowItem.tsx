@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { wledStatusKey } from "@/features/device/model/wledStatus";
@@ -41,7 +41,10 @@ export function FoundRowItem({ row, name, place, does, isNext, isBusy, isBlocked
   // What went wrong stays through the next try rather than going and coming back.
   const shown = useHeldValue(problem, isBusy);
   const why = shown === null ? null : t(wledStatusKey(shown.code) ?? shown.message);
+  const placeId = useId();
+  const isOff = isBusy || isBlocked;
   const press = () => {
+    if (isOff) return;
     if (question === null) onPress();
     else setAsking((was) => !was);
   };
@@ -62,14 +65,16 @@ export function FoundRowItem({ row, name, place, does, isNext, isBusy, isBlocked
             </InfoTip>
           )}
         </span>
-        <span className={styles.place} data-tone={shown === null ? undefined : "fault"}>
+        <span id={placeId} className={styles.place} data-tone={shown === null ? undefined : "fault"}>
           {shown === null ? place : t(shown.word)}
         </span>
       </span>
       <RowButton
         ref={buttonRef}
         primary={isNext}
-        disabled={isBusy || isBlocked}
+        // Not `disabled`, which would let go of the focus the press brought here.
+        aria-disabled={isOff || undefined}
+        aria-describedby={placeId}
         aria-busy={isBusy || undefined}
         aria-haspopup={question === null ? undefined : "dialog"}
         aria-expanded={question === null ? undefined : asking}
