@@ -15,6 +15,9 @@ import {
 
 import { asRustReads } from "./illFormedText";
 
+/** `KEYS_OF_RUST` in `commands/shell_state.rs`. */
+const KEYS_OF_RUST = ["lights", "lightsUnread"];
+
 type StateObject = Record<string, unknown>;
 type EventHandler = (event: { event: string; payload: unknown }) => void;
 
@@ -62,6 +65,8 @@ export function createFakeShellStateBackend(initial: StateObject | null = null):
 
   const patch = (request: ShellStatePatchRequest): ShellStateWriteResult => {
     takeFailure();
+    const refused = KEYS_OF_RUST.find((key) => key in request.set || (request.remove as string[]).includes(key));
+    if (refused !== undefined) throw new Error(`SHELL_STATE_KEY_REFUSED: no window writes ${refused}`);
     const next: StateObject = { ...(state ?? {}), ...request.set };
     for (const key of request.remove) delete next[key];
     state = next;
@@ -80,7 +85,11 @@ export function createFakeShellStateBackend(initial: StateObject | null = null):
     if (request.expectedRevision !== revision) return { applied: false, revision };
     takeFailure();
     const previous = state ?? {};
-    const next = request.state as unknown as StateObject;
+    const next: StateObject = { ...(request.state as unknown as StateObject) };
+    for (const key of KEYS_OF_RUST) {
+      if (key in previous) next[key] = previous[key];
+      else delete next[key];
+    }
     const set = Object.fromEntries(
       Object.entries(next).filter(([key, value]) => JSON.stringify(previous[key]) !== JSON.stringify(value)),
     );

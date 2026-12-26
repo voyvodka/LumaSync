@@ -1,5 +1,12 @@
 [
   {
+    "rule": "a driver that signs somebody out says so",
+    "file": "src/drivers/twinkly.rs",
+    "find": "const SIGNS_IN: bool = true;",
+    "put": "const SIGNS_IN: bool = false;",
+    "test": "twinkly"
+  },
+  {
     "rule": "a login is renewed before it runs out",
     "file": "src/drivers/twinkly.rs",
     "find": "if news == News::Alive && session.left == 0 {",

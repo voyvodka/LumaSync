@@ -116,6 +116,9 @@ pub struct UsbPortMetadata {
     pub manufacturer: Option<String>,
     pub product: Option<String>,
     pub serial_number: Option<String>,
+    /// The socket it is in, by its place in the USB tree. No window reads it.
+    #[serde(skip)]
+    pub location: Option<String>,
 }
 
 /// One enumerated serial port plus whether it matches the supported USB
@@ -308,6 +311,7 @@ fn describe_port(port: SerialPortInfo) -> SerialPortDescriptor {
                     manufacturer: usb_info.manufacturer,
                     product: usb_info.product,
                     serial_number: usb_info.serial_number,
+                    location: usb_info.location.map(|location| location.to_string()),
                 }),
             }
         }
@@ -1625,11 +1629,33 @@ mod tests {
 
     use super::super::device_handshake::{SerialRoundTrip, FRAME_MAGIC, HANDSHAKE_OPCODE_PONG};
     use super::super::led_output::{FirmwareProfile, WirePixelLayout};
+    use super::super::local_outputs::LocalOutputRegistry;
     use super::{
         is_macos_tty_path, is_supported_usb, run_serial_health_check_blocking, HealthCheckResult,
         HealthStepResult, SerialFirmwareInfo, SerialPortIo, SettledPort,
         SUPPORTED_USB_DEVICE_ALLOWLIST,
     };
+
+    #[test]
+    fn the_socket_a_board_is_in_reaches_the_registry_and_no_window() {
+        let port = super::describe_port(SerialPortInfo {
+            port_name: "COM3".to_string(),
+            port_type: SerialPortType::UsbPort(UsbPortInfo {
+                vid: 0x1A86,
+                pid: 0x7523,
+                serial_number: None,
+                manufacturer: None,
+                product: None,
+                location: Some(serialport::Location::new("1".to_string(), vec![4, 2])),
+            }),
+        });
+        let registry = LocalOutputRegistry::default();
+        registry.ports_listed(std::slice::from_ref(&port));
+        let listed = registry.facts().ports.unwrap()["COM3"].usb.clone();
+        assert_eq!(listed.unwrap().location.as_deref(), Some("1-4.2"));
+        let said = serde_json::to_value(&port).unwrap();
+        assert!(said["usb"].get("location").is_none(), "{said}");
+    }
 
     /// Many sketches never say a word, so silence is no failure. The codes are what tells the two apart.
     #[test]
@@ -2043,6 +2069,7 @@ mod tests {
                     serial_number: None,
                     manufacturer: None,
                     product: None,
+                    location: None,
                 }),
             }])
         }

@@ -23,6 +23,7 @@ import {
 import type { ShellState } from "../src/shared/contracts/shell";
 import type { LedStrip } from "../src/shared/contracts/strips";
 import { stripsOf } from "../src/features/strips/model/stripSelectors";
+import { brandRows } from "./brandRows";
 import { emitMockEvent } from "./events";
 import { mockFirmware } from "./firmware";
 import { foundLights, searchState } from "./found";
@@ -173,8 +174,10 @@ export function lightRows(): LightRow[] {
   const { shellState, lightsSay } = getWorld();
   const chosen = targets()?.includes("usb") ?? true;
   const hue = hueRow();
+  const strips = stripsOf(shellState as ShellState);
   const rows = [
-    ...stripsOf(shellState as ShellState).map((strip) => stripRow(strip, chosen)),
+    ...strips.map((strip) => stripRow(strip, chosen)),
+    ...brandRows(shellState, [...strips.map(({ id }) => id), HUE_LIGHT_ID]),
     ...(hue ? [hue] : []),
   ];
   return rows.map((row) => ({ ...row, ...lightsSay?.[row.id] }));
@@ -188,7 +191,7 @@ export function lightCounts(): { lightsOn: number; lightsLit: number } {
 
 /** The list now. A change nobody announced yet raises the revision here, as an answer of Rust's does. */
 export function lightsSnapshot(): LightsSnapshot {
-  const list = { lights: lightRows(), found: foundLights(), search: searchState() };
+  const list = { lights: lightRows(), found: foundLights(), search: searchState(), offered: Object.values(LIGHT_BRAND) };
   const key = JSON.stringify(list);
   if (key !== heldKey) {
     heldKey = key;

@@ -9,7 +9,7 @@ import {
   type LightDeviceResult,
   type LightId,
   type LightsSnapshot,
-  type NetworkLightBrand,
+  type LightBrand,
   type ReplaceLightStatusCode,
   type RetryLightStatusCode,
   type UpdateLightStatusCode,
@@ -29,7 +29,7 @@ export async function stopLightSearch(): Promise<LightsSnapshot> {
   return invokeCommand(LIGHTS_COMMANDS.STOP_LIGHT_SEARCH);
 }
 
-export async function findLightAt(brand: NetworkLightBrand, address: string): Promise<FindLightResult> {
+export async function findLightAt(brand: LightBrand, address: string): Promise<FindLightResult> {
   return invokeCommand(LIGHTS_COMMANDS.FIND_LIGHT_AT, { brand, address });
 }
 

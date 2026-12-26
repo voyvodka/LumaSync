@@ -25,7 +25,7 @@ use super::led_output::{
 };
 use super::lighting_mode::{AmbilightPayload, LightingModeConfig, LightingModeKind};
 use crate::app_light::saved::AppRules;
-use crate::models::led_strips::{self, LedStrip, StripTransport};
+use crate::models::led_strips::{self, LedStrip, SavedStrip, StripTransport};
 use crate::models::room_map::{RoomDimensions, TvAnchorPlacement};
 
 pub const SHELL_STATE_FILE: &str = "shell-state.json";
@@ -37,6 +37,12 @@ pub const LAST_LIT_KIND_KEY: &str = "lastLitKind";
 pub const SMOOTHING_KEY: &str = "lightingIntensityPreset";
 /// `ShellState.trayMenu`: the tray's own, which no window writes.
 const TRAY_MENU_KEY: &str = "trayMenu";
+/// The list of brand lights, which Rust alone writes (`lights/brand_rows.rs`).
+pub const LIGHTS_KEY: &str = "lights";
+/// What stood under it and was no such list.
+pub const LIGHTS_UNREAD_KEY: &str = "lightsUnread";
+/// No window writes these. One that replaces the whole object leaves them as they are.
+const KEYS_OF_RUST: [&str; 2] = [LIGHTS_KEY, LIGHTS_UNREAD_KEY];
 /// `SHELL_STORE_KEY` in `src/shared/contracts/shell.ts`.
 pub const SHELL_STORE_KEY: &str = "shell-state";
 /// `SHELL_EVENTS.STATE_CHANGED` in `src/shared/contracts/shell.ts`. Defined in
@@ -44,6 +50,7 @@ pub const SHELL_STORE_KEY: &str = "shell-state";
 pub use crate::events::SHELL_STATE_CHANGED_EVENT;
 
 const SHELL_STATE_WRITE_FAILED: &str = "SHELL_STATE_WRITE_FAILED";
+const SHELL_STATE_KEY_REFUSED: &str = "SHELL_STATE_KEY_REFUSED";
 
 /// `writerId` on a change Rust made itself. No window holds it, so no window
 /// drops the event as its own echo.
@@ -156,6 +163,11 @@ impl PersistedShellState {
         led_strips::strips_of(&self.0)
     }
 
+    /// The same, for a reader that tells a device a newer build added from no device at all.
+    pub fn strips_with_unknown_kinds(&self) -> Vec<SavedStrip> {
+        led_strips::strips_with_unknown_kinds(&self.0)
+    }
+
     /// The strips that are on.
     pub fn strips_on(&self) -> Vec<LedStrip> {
         led_strips::strips_on(&self.0)
@@ -168,7 +180,7 @@ impl PersistedShellState {
 
     /// The strip a setting with no strip named applies to.
     pub fn primary_strip(&self) -> Option<LedStrip> {
-        led_strips::primary_strip(self.strips())
+        led_strips::primary_strip(&self.0)
     }
 
     pub fn led_calibration(&self) -> Option<LedCalibrationConfig> {
@@ -793,10 +805,11 @@ impl ShellStateStore {
     }
 
     /// Replaces the whole object only if no write landed since `expected_revision`
-    /// was read — a concurrent patch is refused, never overwritten.
+    /// was read — a concurrent patch is refused, never overwritten. What is Rust's
+    /// alone stays as it is stored, whatever `next` has under it or leaves out.
     pub fn replace(
         &self,
-        next: StateMap,
+        mut next: StateMap,
         expected_revision: u64,
         writer_id: Option<String>,
         notify: impl FnOnce(&ShellStateChanged, StateTransition<'_>),
@@ -809,6 +822,12 @@ impl ShellStateStore {
                 });
             }
             let previous = state_of(&loaded.root).cloned().unwrap_or_default();
+            for key in KEYS_OF_RUST {
+                match previous.get(key) {
+                    Some(stored) => next.insert(key.to_string(), stored.clone()),
+                    None => next.remove(key),
+                };
+            }
             let (set, remove) = diff(&previous, &next);
 
             let mut root = loaded.root.clone();
@@ -1326,6 +1345,10 @@ pub(crate) fn patch_as_window<R: Runtime>(
     store: &ShellStateStore,
     mut patch: ShellStatePatchRequest,
 ) -> Result<u64, String> {
+    let named = |key: &&str| patch.set.contains_key(*key) || patch.remove.iter().any(|k| k == key);
+    if let Some(key) = KEYS_OF_RUST.iter().find(|key| named(key)) {
+        return Err(format!("{SHELL_STATE_KEY_REFUSED}: no window writes {key}"));
+    }
     super::lighting_mode::outputs::keep_response_for_the_run(app, &mut patch.set);
     let retuned = super::lighting_mode::outputs::corrections_retuned(app);
     store.patch(
@@ -1903,6 +1926,69 @@ mod tests {
         );
         assert_eq!(announced.remove, vec!["windowX".to_string()]);
         assert_eq!(announced.writer_id.as_deref(), Some("writer-a"));
+    }
+
+    fn brand_lights() -> Value {
+        json!({ "took": [], "rows": [{ "id": "7c1f", "brand": "govee", "later": 1 }], "later": 2 })
+    }
+
+    /// 1.5.4 reads the whole object and saves it back at schema 3 with `startupEnabled`; the window that
+    /// upgrades it later sends back what it read.
+    #[test]
+    fn the_brand_lights_of_a_later_build_go_through_an_older_one_and_back() {
+        let dir = TempDir::new();
+        let older = json!({
+            "schemaVersion": 3, "startupEnabled": false, "lastSuccessfulPort": "COM3",
+            "lights": brand_lights(), "lightsUnread": "x"
+        });
+        dir.write_raw(&dir.file(), &json!({ "shell-state": older }).to_string());
+
+        let store = dir.store();
+        patch(&store, json!({ "language": "en" }));
+        let read = store.snapshot();
+        let mut upgraded = read.state.unwrap();
+        upgraded.insert("schemaVersion".into(), json!(13));
+        upgraded.remove("startupEnabled");
+        let written = store.replace(upgraded, read.revision, None, |_, _| {});
+        assert!(written.unwrap().applied);
+
+        let state = &dir.disk(&dir.file())["shell-state"];
+        assert_eq!(state["lights"], brand_lights());
+        assert_eq!(state["lightsUnread"], "x");
+        assert_eq!(state["lastSuccessfulPort"], "COM3");
+        let kept = dir.disk(&pre_upgrade_path(&dir.file()));
+        assert_eq!(kept["shell-state"]["lights"], brand_lights());
+    }
+
+    #[test]
+    fn a_replace_leaves_the_brand_lights_as_they_are_stored() {
+        let dir = TempDir::new();
+        let store = dir.store();
+        patch(
+            &store,
+            json!({ "language": "en", "lights": brand_lights() }),
+        );
+        for sent in [
+            json!({ "language": "tr" }),
+            json!({ "lights": { "rows": [] } }),
+        ] {
+            let read_at = store.snapshot().revision;
+            let mut announced = None;
+            store
+                .replace(map(sent), read_at, None, |changed, _| {
+                    announced = Some(changed.clone())
+                })
+                .unwrap();
+            assert_eq!(state(&store)["lights"], brand_lights());
+            let announced = announced.unwrap();
+            assert!(!announced.set.contains_key("lights"));
+            assert!(!announced.remove.contains(&"lights".to_string()));
+        }
+
+        let fresh = ShellStateStore::in_memory();
+        let sent = json!({ "language": "tr", "lights": { "rows": [] }, "lightsUnread": 1 });
+        fresh.replace(map(sent), 0, None, |_, _| {}).unwrap();
+        assert_eq!(state(&fresh), json!({ "language": "tr" }));
     }
 
     // --- typed reads ------------------------------------------------------------

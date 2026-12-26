@@ -36,6 +36,7 @@ export const LIGHT_VIEW = {
   noLights: { word: "lights:state.noLights", tone: "fault" },
   usedElsewhere: { word: "lights:state.usedElsewhere", tone: "fault" },
   needsUpdate: { word: "lights:state.needsUpdate", tone: "fault" },
+  notSupported: { word: "lights:state.notSupported", tone: "fault" },
   stopped: { word: "lights:state.stopped", tone: "fault" },
   streamStopped: { word: "lights:state.streamStopped", tone: "fault" },
 } as const satisfies Record<string, LightView>;
@@ -68,6 +69,7 @@ const REASON_VIEW = {
   [LIGHT_REASON.HELD]: LIGHT_VIEW.usedElsewhere,
   [LIGHT_REASON.OTHER_APP]: LIGHT_VIEW.usedElsewhere,
   [LIGHT_REASON.NEWER_VERSION]: LIGHT_VIEW.needsUpdate,
+  [LIGHT_REASON.NOT_OFFERED]: LIGHT_VIEW.notSupported,
   [LIGHT_REASON.FAULT]: LIGHT_VIEW.stopped,
 } as const satisfies Record<LightReason, LightView>;
 
@@ -98,6 +100,11 @@ export function lightViewOf(light: Standing): LightView {
   return STATE_VIEW[state];
 }
 
+/** A later build saved it, and this one can only name and forget it. */
+export function isNotDriven({ reason }: Pick<Standing, "reason">): boolean {
+  return reason === LIGHT_REASON.NEWER_VERSION || reason === LIGHT_REASON.NOT_OFFERED;
+}
+
 /** Nobody has said how many LEDs it has: LED Setup is where it is put right. */
 export function needsLeds({ reason }: Pick<Standing, "reason">): boolean {
   return reason === LIGHT_REASON.SET_ZONE_COUNT;
@@ -116,6 +123,7 @@ const REASON_WHY = {
   [LIGHT_REASON.REPLUG]: "lights:why.replug",
   [LIGHT_REASON.NO_DEVICE]: "lights:why.noDevice",
   [LIGHT_REASON.NEWER_VERSION]: "lights:why.newerVersion",
+  [LIGHT_REASON.NOT_OFFERED]: "lights:why.notOffered",
   [LIGHT_REASON.FAULT]: "lights:why.fault",
   // The Layout row beside it says so, with the way there.
   [LIGHT_REASON.SET_ZONE_COUNT]: null,

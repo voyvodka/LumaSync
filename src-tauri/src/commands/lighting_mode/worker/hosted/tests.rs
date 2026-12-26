@@ -5,6 +5,7 @@ use lights::shape::Cell;
 
 use super::*;
 use crate::commands::ambilight_capture::CapturedFrame;
+use crate::commands::led_calibration::{led_to_screen_pos, LedSegmentCounts};
 use crate::commands::led_output::{ColorCorrectionConfig, LedOutputBridge};
 use crate::commands::lighting_mode::config::DEFAULT_EFFECT;
 use crate::commands::lighting_mode::effects::EffectDraw;
@@ -256,4 +257,211 @@ fn a_jump_reaches_a_light_whose_turn_comes_later() {
         picture = next_picture(&light);
     }
     worker.stop();
+}
+
+use LedSegment::{Bottom, Left, Right, Top};
+
+const fn along(side: LedSegment) -> PlaceSide {
+    PlaceSide {
+        side,
+        turned: false,
+    }
+}
+
+const fn turned(side: LedSegment) -> PlaceSide {
+    PlaceSide { side, turned: true }
+}
+
+/// The side each zone of a chain in `area` reads, and where on the screen it does.
+fn zones_of(area: &Area, zones: u16) -> Vec<(LedSegment, (f32, f32))> {
+    let there = facts(Shape::Chain { zones }, 16, None);
+    let stage = stage_of(area, Some(&there), false);
+    let Reads::Strip {
+        sequence, shape, ..
+    } = stage.reads
+    else {
+        panic!("{area:?} reads no side of the screen");
+    };
+    let place = |led| led_to_screen_pos(led, &shape);
+    sequence
+        .iter()
+        .map(|led| (led.segment, place(led)))
+        .collect()
+}
+
+/// How many zones in a row read each side.
+fn runs_of(sides: &[LedSegment], zones: u16) -> Vec<(LedSegment, usize)> {
+    let sides = sides.iter().map(|side| along(*side)).collect();
+    let mut runs: Vec<(LedSegment, usize)> = Vec::new();
+    for (side, _) in zones_of(&Area::Sides(sides), zones) {
+        match runs.last_mut() {
+            Some((last, count)) if *last == side => *count += 1,
+            _ => runs.push((side, 1)),
+        }
+    }
+    runs
+}
+
+/// The mains cable of the second bar comes in from above.
+#[test]
+fn two_bars_run_up_the_left_and_down_the_right_and_a_turned_one_the_other_way() {
+    let plain = zones_of(&Area::Sides(vec![along(Right), along(Left)]), 40);
+    let with_one_turned = zones_of(&Area::Sides(vec![turned(Right), along(Left)]), 40);
+
+    for zones in [&plain, &with_one_turned] {
+        let (left, right) = zones.split_at(20);
+        assert!(left.iter().all(|(side, (x, _))| *side == Left && *x == 0.0));
+        assert!(right
+            .iter()
+            .all(|(side, (x, _))| *side == Right && *x == 1.0));
+        assert!(left.windows(2).all(|two| two[1].1 .1 < two[0].1 .1), "up");
+    }
+    let falls = |zones: &[(LedSegment, (f32, f32))]| {
+        let right = &zones[20..];
+        right.windows(2).all(|two| two[1].1 .1 > two[0].1 .1)
+    };
+    let rises = |zones: &[(LedSegment, (f32, f32))]| {
+        let right = &zones[20..];
+        right.windows(2).all(|two| two[1].1 .1 < two[0].1 .1)
+    };
+    assert!(falls(&plain) && rises(&with_one_turned));
+}
+
+#[test]
+fn the_sides_are_taken_clockwise_from_the_widest_gap_and_share_the_zones_by_length() {
+    for (sides, zones, runs) in [
+        (vec![Left], 7, vec![(Left, 7)]),
+        (vec![Top, Left], 10, vec![(Left, 4), (Top, 6)]),
+        (vec![Left, Top], 3, vec![(Left, 1), (Top, 2)]),
+        (vec![Left, Bottom], 25, vec![(Bottom, 16), (Left, 9)]),
+        (vec![Bottom, Top], 7, vec![(Top, 4), (Bottom, 3)]),
+        (
+            vec![Right, Left, Bottom],
+            34,
+            vec![(Right, 9), (Bottom, 16), (Left, 9)],
+        ),
+        (
+            vec![Top, Right, Bottom, Left],
+            50,
+            vec![(Left, 9), (Top, 16), (Right, 9), (Bottom, 16)],
+        ),
+        // One each, whatever their length asks for.
+        (
+            vec![Left, Top, Right, Bottom],
+            5,
+            vec![(Left, 1), (Top, 2), (Right, 1), (Bottom, 1)],
+        ),
+        (vec![Left, Top, Right], 2, vec![(Left, 1), (Top, 1)]),
+        // Named twice it is one side all the same.
+        (vec![Left, Left], 6, vec![(Left, 6)]),
+    ] {
+        assert_eq!(runs_of(&sides, zones), runs, "{sides:?} over {zones}");
+    }
+}
+
+/// A picture of another length than the light has zones is never sent, and it would stay dark.
+#[test]
+fn every_count_is_cut_to_exactly_as_many_zones() {
+    let every = [Left, Top, Right, Bottom];
+    let layout: LedCalibrationConfig =
+        serde_json::from_value(crate::commands::lighting_mode::calibration_for_tests()).unwrap();
+    for picked in 1..16u8 {
+        let sides = (0..4).filter(|n| picked & (1 << n) != 0);
+        let area = Area::Sides(sides.map(|n| along(every[n])).collect());
+        for zones in (1..=80).chain([255, 1000, 4096]) {
+            assert_eq!(zones_of(&area, zones).len(), usize::from(zones));
+        }
+    }
+    let of = |[left, top, right, bottom]: [u16; 4]| LedCalibrationConfig {
+        total_leds: left + top + right + bottom,
+        counts: LedSegmentCounts {
+            top,
+            right,
+            bottom,
+            left,
+        },
+        ..layout.clone()
+    };
+    for layout in [layout.clone(), of([0; 4]), of([1, 100, 1, 1])] {
+        let area = Area::Strip(layout);
+        for zones in (1..=80).chain([255, 1000, 4096]) {
+            assert_eq!(zones_of(&area, zones).len(), usize::from(zones));
+        }
+    }
+}
+
+/// The user laid out 59 and the light says 118: the first LED and the way round are still theirs.
+#[test]
+fn a_layout_of_another_length_keeps_its_first_corner_and_its_way_round() {
+    let layout: LedCalibrationConfig =
+        serde_json::from_value(crate::commands::lighting_mode::calibration_for_tests()).unwrap();
+    for (anchor, direction) in [
+        ("left-end", "cw"),
+        ("top-end", "ccw"),
+        ("right-start", "cw"),
+    ] {
+        let area = Area::Strip(LedCalibrationConfig {
+            start_anchor: anchor.to_string(),
+            direction: direction.to_string(),
+            ..layout.clone()
+        });
+        let (own, twice) = (zones_of(&area, 59), zones_of(&area, 118));
+        assert_eq!(twice.len(), 118);
+        assert_eq!(twice[0], own[0], "{anchor}");
+        assert_eq!(twice[117].0, own[58].0, "{anchor} {direction}");
+        for side in [Left, Top, Right, Bottom] {
+            let on = |zones: &[(LedSegment, (f32, f32))]| {
+                zones.iter().filter(|(of, _)| *of == side).count()
+            };
+            assert_eq!(on(&twice), 2 * on(&own), "{side:?}");
+        }
+    }
+}
+
+#[test]
+fn a_run_all_round_is_closed_and_one_with_a_side_turned_is_not() {
+    let closed = |sides: Vec<PlaceSide>| {
+        let there = facts(Shape::Chain { zones: 50 }, 16, None);
+        let stage = stage_of(&Area::Sides(sides), Some(&there), false);
+        matches!(stage.topology, LightTopology::Chain { closed: true })
+    };
+    let round = [Left, Top, Right, Bottom].map(along);
+    assert!(closed(round.to_vec()));
+    assert!(!closed(round[..3].to_vec()));
+    assert!(!closed(vec![round[0], round[1], round[2], turned(Bottom)]));
+}
+
+/// The worker, its capture and the light's thread stay as they are.
+#[test]
+fn a_light_that_says_another_count_is_cut_anew_under_the_running_worker() {
+    let _guard = worker_test_guard();
+    let layout: LedCalibrationConfig =
+        serde_json::from_value(crate::commands::lighting_mode::calibration_for_tests()).unwrap();
+    for area in [
+        Area::Sides(vec![along(Left), turned(Right)]),
+        Area::Strip(layout),
+    ] {
+        let light = Hosted::wanted_lit();
+        light.comes(Some(facts(Shape::Chain { zones: 40 }, 16, None)));
+        let screen = PushSource::holding(frame([200, 0, 0]));
+        let worker = worker(&light, screen, |pacing| pacing.hosted[0].area = area);
+        assert_eq!(next_picture(&light).light.len(), 40);
+
+        light.comes(Some(facts(Shape::Chain { zones: 50 }, 16, None)));
+        let mut picture = next_picture(&light);
+        while picture.light.len() != 50 {
+            assert_eq!(picture.light.len(), 40);
+            picture = next_picture(&light);
+        }
+        assert!(picture.light.iter().all(|zone| zone[0] > 0.0));
+        worker.stop();
+    }
+}
+
+/// What the running worker was built with is compared with what an apply would build it with.
+#[test]
+fn two_places_are_the_same_when_they_say_the_same() {
+    let sides = |turned| Area::Sides(vec![PlaceSide { side: Left, turned }]);
+    assert_eq!(sides(false), sides(false));
+    assert_ne!(sides(false), sides(true));
 }

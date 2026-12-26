@@ -24,7 +24,7 @@ vi.mock("../features/settings/SettingsLayout", async () => (await import("./supp
 vi.mock("../features/hue/hueHealthApi", async () => (await import("../features/hue/__tests__/fakeHueHealth")).fakeHueHealthApi);
 
 import type { LightRow } from "@/shared/contracts/lights";
-import { hueRow, lightsNow, stripRow } from "@/test/lights";
+import { brandRow, hueRow, lightsNow, stripRow } from "@/test/lights";
 
 import App from "../App";
 import { __resetHueHealthStoreForTests } from "../features/hue/state/hueHealthStore";
@@ -58,6 +58,25 @@ it("tells nobody of a strip that has no device, on Lights or beside another page
   says(left, hueRow("repair"));
   await screen.findByTestId("light-fault-notice", {}, { timeout: 3000 });
   expect(screen.getAllByTestId("light-fault-notice").map((notice) => notice.dataset.light)).toEqual(["hue"]);
+});
+
+// A light this build does not drive is in trouble for good, so the moment every fault is given had long passed.
+it("gives a strip that goes its moment beside a light it does not drive", async () => {
+  env.isConnected = false;
+  loadShellStateMock.mockResolvedValue({ lastSection: "system", uiMode: "full", hasCompletedOnboarding: true, lastOutputTargets: ["usb"] });
+  render(<App />);
+  await waitFor(() => expect(screen.getByTestId("active-section")).toHaveTextContent("system"));
+  const says = (...lights: LightRow[]) => act(() => void env.lights?.ingest(lightsNow(...lights)));
+  const wait = vi.spyOn(globalThis, "setTimeout");
+  const waits = () => wait.mock.calls.filter(([, ms]) => ms === 800).length;
+  says(stripRow("lit"), brandRow());
+  expect(waits()).toBe(0);
+  says(stripRow("notConnected"), brandRow());
+  expect(screen.queryByTestId("light-fault-notice")).toBeNull();
+  expect(waits()).toBe(1);
+  const notice = await screen.findByTestId("light-fault-notice", {}, { timeout: 3000 });
+  expect(notice).toHaveAttribute("data-light", "strip-1");
+  wait.mockRestore();
 });
 
 // Hue refused the key in the middle of a run: Settings and Room showed nothing at all.

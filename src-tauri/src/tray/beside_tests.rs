@@ -6,6 +6,7 @@ use tauri::{App, Listener};
 
 use super::*;
 use crate::ipc_tests::{invoke, main_webview, mock_app};
+use crate::test_wait::wait_until;
 
 const ICON: Rect = Rect {
     left: 1700,
@@ -240,21 +241,36 @@ fn a_click_elsewhere_closes_it() {
 /// The second press of a double click takes the focus too; nothing more is heard of it.
 #[test]
 fn a_focus_lost_as_it_came_closes_it_once_no_second_click_can_come() {
+    let inner = open(7);
+    let Stage::Open { shown, .. } = &inner.stage else {
+        unreachable!("it is open");
+    };
+    let no_second_click = *shown + native::double_click_time();
+    let (app, told) = with(inner);
+    let just_before = no_second_click - Duration::from_millis(1);
+    let again = loses_focus(app.handle(), just_before).expect("it is looked at again");
+    assert_eq!(stage(&app), "open");
+    assert!(told.lock().unwrap().is_empty());
+    assert!(again >= no_second_click);
+    assert!(closes(app.handle(), again));
+    assert_eq!(stage(&app), "away");
+    let over = json!({ "turn": 7, "state": "over" });
+    assert_eq!(*told.lock().unwrap(), [over]);
+}
+
+/// Nothing is heard of the focus a second time, so it has to happen by itself.
+#[test]
+fn a_window_that_lost_the_focus_as_it_came_closes_by_itself() {
     let (app, _) = with(open(7));
     lost_focus(app.handle());
-    assert_eq!(stage(&app), "open");
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while stage(&app) == "open" {
-        assert!(Instant::now() < deadline, "it was not looked at again");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until("it was not looked at again", || stage(&app) == "away");
 }
 
 /// The focus went while the LEDs were on screen, and it cannot go a second time.
 #[test]
 fn it_closes_once_the_leds_it_stayed_open_for_are_off() {
     let (app, told) = open_a_while(true);
-    assert!(!closes_now(app.handle()));
+    assert!(!closes(app.handle(), Instant::now()));
     let preview = app.state::<PreviewSessionState>();
     crate::tray::follow_preview(app.handle(), preview.for_tray());
     assert_eq!(stage(&app), "open", "they are on");

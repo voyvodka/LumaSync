@@ -463,6 +463,9 @@ surface, the tray's included. A state or a reason that Rust adds does not compil
   (`offWins` in `HUE_STATE_VIEW`). A state only that page knows, and the steps of setting Hue up, keep their
   word: a paired bridge with no area is "Paired" there, and "No area" or "No area chosen" on every other surface
   while Hue is on (`lightsOf`, from what the shell found out: `hue.md`, "A bridge without an area").
+- A light this build does not drive (`isNotDriven`: a later build added it, or its brand is not offered here) is not on
+  and has no switch, and still says why: "Off" would promise that it can be switched on. Lights and Devices list it, its
+  page holds its name and Forget, and no notice and no line in the tray is about it.
 - A strip that is off has its switch on its page and nothing else to press: LumaSync holds no port of it, so a blink or
   a check could only fail. The same switch stands on Lights. It took the place of Disconnect, which lasted until the
   next start while Lights went on saying that the strip was on. The switch stays through every state of the page

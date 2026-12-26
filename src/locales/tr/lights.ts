@@ -229,6 +229,7 @@ const lights: Catalogue<typeof enLights> = {
     strip: "Şerit",
     wled: "WLED",
     hue: "Hue",
+    other: "Işık",
   },
   state: {
     lit: "Yanıyor",
@@ -247,6 +248,7 @@ const lights: Catalogue<typeof enLights> = {
     noAreaChosen: "Alan seçilmedi",
     usedElsewhere: "Başka uygulamada",
     needsUpdate: "Güncelleme gerekir",
+    notSupported: "Desteklenmiyor",
     stopped: "Durdu",
     streamStopped: "Yayın durdu",
     notSetUp: "Kurulmadı",
@@ -260,6 +262,7 @@ const lights: Catalogue<typeof enLights> = {
     replug: "USB kablosunu çıkar, birkaç saniye bekle ve yeniden tak.",
     noDevice: "Yenisini ekleyene kadar düzeni duruyor.",
     newerVersion: "Daha yeni bir LumaSync ile eklendi. Kullanmak için güncelle.",
+    notOffered: "Bu LumaSync sürümü bu ışığı çalıştıramıyor. Daha yeni bir sürüm çalıştırabilir.",
     fault: "LumaSync bu ışığı çalıştıramadı. Tekrar dene.",
   },
   dock: {

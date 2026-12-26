@@ -23,6 +23,7 @@
     {"brand": "lumasync", "on": true, "state": "blocked", "reason": "held", "word": "usedElsewhere"},
     {"brand": "lumasync", "on": true, "state": "blocked", "reason": "otherApp", "word": "usedElsewhere"},
     {"brand": "lumasync", "on": true, "state": "blocked", "reason": "newerVersion", "word": "needsUpdate"},
+    {"brand": "lumasync", "on": true, "state": "blocked", "reason": "notOffered", "word": null},
     {"brand": "lumasync", "on": true, "state": "blocked", "reason": "fault", "word": "stopped"},
     {"brand": "hue", "on": true, "state": "off", "reason": null, "word": null},
     {"brand": "hue", "on": true, "state": "ready", "reason": null, "word": null},
@@ -46,10 +47,12 @@
     {"brand": "hue", "on": true, "state": "blocked", "reason": "held", "word": "usedElsewhere"},
     {"brand": "hue", "on": true, "state": "blocked", "reason": "otherApp", "word": "usedElsewhere"},
     {"brand": "hue", "on": true, "state": "blocked", "reason": "newerVersion", "word": "needsUpdate"},
+    {"brand": "hue", "on": true, "state": "blocked", "reason": "notOffered", "word": null},
     {"brand": "hue", "on": true, "state": "blocked", "reason": "fault", "word": "streamStopped"},
     {"brand": "wled", "on": true, "state": "silent", "reason": null, "word": "notConnected"},
     {"brand": "wled", "on": true, "state": "blocked", "reason": "noAnswer", "word": "notConnected"},
     {"brand": "lumasync", "on": false, "state": "off", "reason": null, "word": null},
-    {"brand": "hue", "on": false, "state": "off", "reason": null, "word": null}
+    {"brand": "hue", "on": false, "state": "off", "reason": null, "word": null},
+    {"brand": "govee", "on": false, "state": "blocked", "reason": "notOffered", "word": null}
   ]
 }

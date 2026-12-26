@@ -851,7 +851,7 @@ pub(crate) fn accepting_for_running<R: Runtime>(
         },
         LightingModeKind::Solid => {
             let targets = owner.active_mode.targets.clone().unwrap_or_default();
-            let needs_usb = targets.is_empty() || targets.iter().any(|t| t == "usb");
+            let needs_usb = owner.active_mode.drives_usb();
             // The strip the running Solid wrote, which is the mode's strip of its set rather than
             // the earliest connected; the registry's answer only when it recorded none.
             let plan = owner.strips.mode_plan().cloned().or(driven);

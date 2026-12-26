@@ -12,6 +12,7 @@ use lights::life::Want;
 use lights::rounding::Rounding;
 use serde_json::Value;
 
+use super::asked::Looked;
 use super::way::Place;
 
 /// Messages kept for a thread that is busy; the oldest go first. A light that never stops talking must
@@ -23,6 +24,8 @@ const MOST_HEARD: usize = 64;
 pub(crate) struct Drawn {
     /// Corrected light, one for each zone.
     pub light: Vec<[f32; 3]>,
+    /// `light` is one colour for the whole light, however many zones it turns out to have.
+    pub fills: bool,
     pub level: f32,
     pub rounding: Rounding,
     /// It jumped: no fade.
@@ -31,10 +34,30 @@ pub(crate) struct Drawn {
     pub ahead: bool,
 }
 
+impl Drawn {
+    /// It is for a light of this many zones.
+    pub(super) fn fits(&self, zones: usize) -> bool {
+        if self.fills {
+            !self.light.is_empty()
+        } else {
+            self.light.len() == zones
+        }
+    }
+
+    /// One colour becomes a picture of `zones`.
+    pub(super) fn spreads(&mut self, zones: usize) {
+        if let (true, Some(&colour)) = (self.fills, self.light.first()) {
+            self.light.clear();
+            self.light.resize(zones, colour);
+        }
+    }
+}
+
 impl Default for Drawn {
     fn default() -> Self {
         Self {
             light: Vec::new(),
+            fills: false,
             level: 1.0,
             rounding: Rounding::Drawn,
             cut: false,
@@ -71,10 +94,15 @@ pub(super) type Answer = Outcome<(u16, Option<Value>)>;
 /// Bytes that came from an address: an answer to a search.
 pub(super) type Sight = (Option<Ipv4Addr>, Vec<u8>);
 
+/// Told how the light is, once.
+pub(super) type TellsLook = Box<dyn FnOnce(Outcome<Looked>) + Send>;
+
 #[derive(Default)]
 struct State {
     rings: u64,
     wish: Option<Wish>,
+    /// Goes up when something else is wanted than before.
+    wishes: u64,
     pressed: bool,
     found: Option<Found>,
     /// The light's thread ends, and stops trying to leave its light at this time of the host.
@@ -86,6 +114,10 @@ struct State {
     fault: Option<Trouble>,
     question: u64,
     answer: Option<Answer>,
+    /// Who wants to know how the light is.
+    looks: Vec<TellsLook>,
+    /// The thread is gone, and nobody answers here any more.
+    is_over: bool,
 }
 
 #[derive(Default)]
@@ -129,12 +161,16 @@ impl Slot {
 
     // --- From the app ---
 
-    /// `false`: a newer request has spoken already.
+    /// `false`: a newer request has spoken already, or the light is being let go of for good. A request
+    /// that is still under way when the app ends must not light what was just put back.
     pub(crate) fn wish(&self, wish: Wish) -> bool {
         self.change(|state| {
-            if state.wish.is_some_and(|was| was.turn > wish.turn) {
+            let is_late = state.wish.is_some_and(|was| was.turn > wish.turn);
+            if is_late || state.closing.is_some() {
                 return false;
             }
+            let is_other = state.wish.is_none_or(|was| was.want != wish.want);
+            state.wishes += u64::from(is_other || wish.pressed);
             state.pressed |= wish.pressed;
             state.wish = Some(wish);
             true
@@ -155,6 +191,8 @@ impl Slot {
             picture.ahead |= state.picture.ahead;
         }
         std::mem::swap(&mut state.picture, picture);
+        // Who gets this buffer back draws its own into it, and may not know of the other kind.
+        picture.fills = false;
         state.fresh = true;
         state.rings += 1;
         drop(state);
@@ -171,11 +209,27 @@ impl Slot {
         });
     }
 
+    /// How the light is, from its own thread, which has its port. [`Trouble::Cancelled`]: it was wanted
+    /// differently in between, or its thread ends.
+    pub(super) fn ask_look(&self, tells: TellsLook) {
+        let refused = self.change(|state| {
+            if state.is_over || state.closing.is_some() {
+                return Some(tells);
+            }
+            state.looks.push(tells);
+            None
+        });
+        if let Some(tells) = refused {
+            tells(Err(Trouble::Cancelled));
+        }
+    }
+
     /// A lit light goes back to what it was, one that is dark for a pause stays dark for the next run
     /// to put back. `forgotten`: there is no next run.
     pub(super) fn close(&self, until: Duration, forgotten: bool) {
         self.change(|state| {
             state.closing = Some(state.closing.map_or(until, |at| at.min(until)));
+            state.wishes += 1;
             if let Some(wish) = &mut state.wish {
                 if wish.want == Want::Lit || (forgotten && wish.want == Want::Paused) {
                     wish.want = Want::Left(lights::driver::End::PutBack);
@@ -197,12 +251,40 @@ impl Slot {
         state.wish.map(|wish| Wish { pressed, ..wish })
     }
 
+    /// Read before [`Slot::wanted`]: which wish that one answers, or an older one.
+    pub(super) fn wishes(&self) -> u64 {
+        self.lock().wishes
+    }
+
     pub(super) fn wants(&self) -> Option<Want> {
         self.lock().wish.map(|wish| wish.want)
     }
 
+    #[cfg(test)]
+    pub(super) fn wished(&self) -> Option<Wish> {
+        self.lock().wish
+    }
+
     pub(super) fn closing(&self) -> Option<Duration> {
         self.lock().closing
+    }
+
+    pub(super) fn is_asked(&self) -> bool {
+        !self.lock().looks.is_empty()
+    }
+
+    pub(super) fn take_looks(&self) -> Vec<TellsLook> {
+        std::mem::take(&mut self.lock().looks)
+    }
+
+    /// The last thing the thread does here.
+    pub(super) fn ends(&self) {
+        let left = self.change(|state| {
+            state.is_over = true;
+            std::mem::take(&mut state.looks)
+        });
+        left.into_iter()
+            .for_each(|tells| tells(Err(Trouble::Cancelled)));
     }
 
     pub(super) fn take_found(&self) -> Option<Found> {
@@ -265,6 +347,11 @@ impl Slot {
         let mut state = self.lock();
         state.heard.clear();
         state.sights.clear();
+    }
+
+    /// A search begins beside a stream: only what was seen before it is gone.
+    pub(super) fn forget_sights(&self) {
+        self.lock().sights.clear();
     }
 
     /// Another connection: what the last one left is not this one's.
@@ -371,6 +458,34 @@ mod tests {
         assert!(!slot.wish(wish(Want::Lit, 4, 2)));
         assert_eq!(slot.wants(), Some(Want::Left(End::Dark)));
         assert!(slot.wish(wish(Want::Lit, 5, 2)), "the same one may go on");
+    }
+
+    #[test]
+    fn a_light_that_is_let_go_of_takes_no_wish_any_more() {
+        let slot = Slot::default();
+        slot.wish(wish(Want::Paused, 1, 1));
+        slot.close(Duration::ZERO, false);
+        assert!(!slot.wish(wish(Want::Lit, 2, 1)));
+        assert_eq!(slot.wants(), Some(Want::Paused));
+        assert!(!slot.put(1, &mut grey(0.2)));
+
+        let never_wanted = Slot::default();
+        never_wanted.close(Duration::ZERO, false);
+        assert!(!never_wanted.wish(wish(Want::Lit, 1, 1)));
+        assert_eq!(never_wanted.wants(), None);
+    }
+
+    #[test]
+    fn a_buffer_comes_back_from_a_plain_colour_as_one_for_a_picture() {
+        let slot = Slot::default();
+        slot.wish(wish(Want::Lit, 1, 1));
+        let mut buffer = Drawn {
+            fills: true,
+            ..grey(0.2)
+        };
+        slot.put(1, &mut buffer);
+        slot.put(1, &mut buffer);
+        assert!(!buffer.fills, "the worker would have its picture spread");
     }
 
     #[test]

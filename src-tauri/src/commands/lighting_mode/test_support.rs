@@ -72,6 +72,7 @@ pub(crate) fn listed_port(port_name: String) -> SerialPortInfo {
             serial_number: None,
             manufacturer: None,
             product: None,
+            location: None,
         }),
     }
 }

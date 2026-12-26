@@ -21,6 +21,11 @@ worker ──► StripOutput (serial, WLED) ........ the sinks and the writer th
 | `script.rs` | `Link`, what a driver's script talks through |
 | `way.rs` | The way to a light behind one trait, and what several lights of one connection share |
 | `net.rs`, `cable.rs` | The ways there are: UDP, TCP, HTTP and lines of JSON; a serial port |
+| `sockets.rs` | The UDP sockets, whom a question goes to, and where anything may be sent at all |
+| `asked.rs` | A light that is only asked something: how it is, its parts, a login |
+| `finder.rs` | Looking for lights that are in no list, with no `Host` around it |
+| `names.rs` | Found by an mDNS record, or as a program that listens on this computer |
+| `limits.rs` | How much a device may say of itself |
 | `journal.rs` | `lights-before.json` |
 | `lighting_mode/worker/hosted.rs` | The worker's side |
 
@@ -39,6 +44,12 @@ nobody empties.
   without: its last picture belongs to what was shown before. A dark that was over before the thread looked
   is none, and the picture stays: on a still screen the worker gives it once and would not give it again.
 - A picture that replaces an unsent one keeps the jump that one carried.
+- **A plain colour is one colour and a mark** (`Drawn::fills`). Whoever gives it does not know how many zones
+  the light has, and before it is open nobody does. The light's thread spreads it, again after an opening that
+  brought another count. A buffer that comes back to the worker has lost the mark, or its next picture would be
+  spread too.
+- **A slot that is being closed takes no wish.** A turn of the app that is still under way when the app ends
+  holds these slots, and would light what has just been put back.
 - Nothing is done before the first wish, also when something is owed: at a launch the light is about to be lit,
   and put back first it would blink.
 
@@ -66,6 +77,62 @@ its beat. Serial and TCP writes block, and a light that takes five seconds takes
   silences in a row, and moves only when exactly one answer carries its identity. Two lamps that swapped
   addresses while the router restarted find their own pictures again.
 
+### What a light reports
+
+`Hosted::report` is read by whoever shows the light, `Hosted::lines` by the report a user writes. `Host::new`
+gets one callback, which says that a report is another one and not which. It runs on the light's thread with
+nothing locked, and not for a picture that goes out: it may read reports, and writes nothing.
+
+- **`at_rest` belongs to a wish.** The report is the thread's, and older than a wish the thread has not looked
+  at. Read by itself it would say "dark" of a lamp that is just being lit, so the slot counts what is wanted and
+  the report names the count it stands by. Resting means that nothing more is done: left, paused, or out of
+  reach for anything but its plug. A lamp that does not answer an Off is not at rest.
+- `owes` is on from before the first wish where an earlier run left something, and stays when the thread ends
+  before it got through.
+- A wish is told at once, before the first script, which may take eight seconds. A light that is wanted says
+  `Opening` in that time and not `Off`.
+- `stranger` is about the last try. It goes with a try that met nobody, so "another device is there" and "it does
+  not answer" stay apart.
+- **What a device says has an end** (`limits.rs`): forty characters for a name or a model, without control
+  characters, 64 counts to offer, and 64 characters for an identity. A longer identity is none: cut short, it
+  could be another light's. It is done where an answer is read, before anything is kept.
+- The last forty lines are a closed set of events, with numbers and no text of the device's.
+
+### Asked by itself
+
+`Host::probe`, `Host::parts` and `Host::pair` open a light, run one script and let go, each on a thread of its own
+with no `Life`, no journal and no picture. The light need not be in the list. What they give back is waited for
+with `Errand::waits`, which blocks.
+
+- **A probe changes nothing for anybody.** The crate's `probe` runs `look`, and for a driver that says `SIGNS_IN`
+  it only searches for the light: a login to a Twinkly string ends the session of the phone's app, and a line of
+  status is not worth that. Its count comes with the first picture. `conform` counts the logins of each fake, so a
+  driver that signs in and does not say so fails.
+- **A light that has a thread is asked through it** (`Slot::ask_look`). A kit keeps its port open after an Off, and
+  another open would be refused, or reset the board. The thread reads the light only while nobody wants it lit and
+  it is owed nothing; else it says what it knows, and brings the next try of a missing light forward. `Life` is not
+  told what came of it: a refusal then would block the light for the next scene, which presses nothing.
+- A light that has just left the list is asked once its end is through.
+- **A pairing asks once a second for a minute** and stops at once: whoever stops it closes its slot, on which every
+  wait is. There is one at a time.
+- **`Hosted::when_over` says when a light's thread is gone**, at once when it is already. Until then a removed light
+  may still be put back, for up to 30 s, and needs its key for that.
+
+### The login
+
+**A key is asked for by the light's own thread**, when it first connects, and kept while the thread lives. A
+keychain that waits for a password holds that light and no other, and one that is locked again later does not keep
+a lamp from being put back.
+
+| The keychain says | The light |
+|---|---|
+| a key | goes on |
+| there is none | `NeedsPairing`, blocked |
+| it cannot say, locked or absent | `Refused(KEYS_LOCKED)`: tried again up the ladder like any refusal, never blocked |
+
+The last two must not be mixed up. After an automatic start the app is there before the keychain is open, and a
+person would pair again for nothing.
+
 ### A connection that several lights share
 
 `Turns` says who writes, `Parts` which parts of the device the app holds. On a cable a script has the turn for
@@ -79,9 +146,14 @@ One UDP socket for everything, and one more for each port that a brand's lights 
 another program has costs the light its answers, not its picture. Each has a reader, which hands a datagram to
 the lights at the address it came from. Without one an acknowledgement could not let a waiting picture go.
 
+- **A socket is there while a light or a search uses it.** `Sockets` knows them weakly. Kept for good, one visit to
+  the page for adding a light would hold Govee's port 4002 until the app ends, and no other program could have
+  it. The reader has the port for a moment longer than whoever let go, so the next one who wants that port waits
+  for its end: bound too early it would fail, and the light would be taken for one whose port another program has.
 - **A datagram the system does not take is a lost one.** Windows reports a port nobody listens to as an error of
   a later call (10054); a network that is gone for a moment looks the same. The next question finds it out.
-- **Only private and link-local addresses are written to**, the program on this computer aside. No redirect is
+- **Only private and link-local addresses are written to**, the program on this computer aside. An answer to a
+  search from anywhere else is none (`Seeks::reaches`): followed there, the light would be blocked. No redirect is
   followed. The client is WLED's (`wled_http_client`). An answer over 64 kB comes without its body.
 - `{token}` is filled in here, the log has the path as the driver wrote it, and a failed request is logged
   without its error, which would name the address with the login in it. A login that could lead out of its place
@@ -90,6 +162,47 @@ the lights at the address it came from. Without one an acknowledgement could not
   failure. It is made on a thread of its own, so that all of them wait on their slots: ten lights of a program
   that does not answer are told after two seconds, not one after the other. After a message that cannot be cut
   it is closed: nothing behind it could be read.
+
+### The search
+
+**An address that is known is asked alone.** `Asked` says whom a question goes to, and there is no third way.
+
+| Who asks | Whom |
+|---|---|
+| `Link::seek`, at each start of a light whose driver needs its search reply | its address, twice; then, if it was silent, the group once (`lights::driver::SEEKS`) |
+| a light that was silent three times in a row, or whose address has another one | the group of its own brand, once a try |
+| a light that falls silent while it is lit | the same, at once and then every 30 s |
+| a light whose key is refused at its address | the same, before a person is asked to pair again |
+| `Finder::asks` | as its caller says |
+| `Finder::at` | one address, up to three times, and never a group |
+
+A question to a group wakes every light of a brand and is seen by everybody in the network, and most starts need
+none. Whether Govee, Yeelight and Twinkly answer when they are asked alone only a real one shows; one that does
+not costs 0.8 s and the one question to its group at each start.
+
+`Finder` needs no `Host`, only the `Sockets`, which are handed to both: two tables would bind a brand's port
+twice. It has a thread for each brand it asks for, each with a slot of its own, so an answer is read by the brand
+that was asked and by no other. What `asks` returns is the search: dropped, its sockets go at once. It knows
+nothing of which brands are offered.
+
+**A name is asked of everybody or of nobody.** mDNS has no question to one address, so for a brand that is found
+that way `Asked::Only` answers `Unsupported`, and `Link::seek` goes to the group: only a pairing uses it there, when
+somebody stands at the light. The browser is Hue's and WLED's, because a process has one daemon
+(`network/mdns.rs`). `MdnsRegistry::listen` ends it a quarter of a second after the last who listens; the two that
+are read by the round stay as they were, or a second round would not know what the first resolved. A record over
+1 kB is dropped, and a value cannot pass for two lines.
+
+**A Nanoleaf cannot be told from another one by asking it.** Its answers carry no name it is found by. So:
+
+- The name is taken from the record at its address when it is added (`Host::probe`). Without it the light is lost as
+  soon as the router gives it another address.
+- A refused key may mean that another one of its kind is there by now. The light is looked for by its name first,
+  also when the refusal comes in the middle of a stream. Only when it is nowhere else it needs pairing. Until then
+  its key has gone once to the device at the old address, in the home network.
+- Its record may still name the address it had, so that one does not count while it is looked for.
+
+A program on this computer (`Seek::Here`) is one try to connect to its port. That it listens is all that is known of
+it then.
 
 ### Who owns a port
 
@@ -108,6 +221,27 @@ a strip is connected first and its row is written after that, or not at all.
   `LED_OUTPUT_PORT_OPEN_FAILED`).
 - **A kit opens a port only through its own card's USB ids.** `1A86:7523` is on the boards of our strips too, and
   other ids are on things that are no light.
+- **And only the device it was** (`Plug`, `found_again`). The same chip is in label printers, and some kits ask
+  nothing before they send. It is looked at before the port is held and before every open, so after a replug too.
+
+| What is known of the kit | Its port is |
+|---|---|
+| a serial number | the only one with the same chip and number, under any name |
+| that number is on two ports | the one of them with the same name in the same socket |
+| no serial number, or one that says nothing | the same name, chip and socket, with no serial number either |
+| and the system says no socket, then or now | the same name and chip: whether it is the same socket cannot be told |
+
+  A number says nothing under six characters or when it is one character over and over: CP2102 boards say `0001`, and
+  Windows makes up a digit for a board without one. The socket is the place in the USB tree, which `serialport` tells
+  with `usbportinfo-location`. **A stranger with the same chip and no number, put into the same socket, cannot be told
+  from the kit.** A strip has that today.
+
+  **A socket that is missing says nothing, and is no match either.** On Windows `serialport` finds none for some
+  devices, such as a port of a device with several functions that is deep in the tree. The name decides then. That is
+  as good there: Windows keeps the name of a board without a number for the socket it is in. macOS and Linux
+  say the socket. Refusing such a kit would mean that it never came back after a start. The search for lights asks
+  the same function which port a saved light is at, over the whole listing, so of two boards with one number the
+  second can be added.
 
 A cable is listened to by polling what has arrived. A read that waits would hold up the writes: on Windows both
 ends of a port share one synchronous handle. So it is listened to only during a script and under a stream whose
@@ -170,14 +304,17 @@ A hosted light is a stage of the pipeline behind the strips, with a beat of its 
   there for it.
 - On Windows a brand that asks for a port's own product name (`Usb::product`) opens nothing. The listing has the
   driver's name for the port in its place.
-- mDNS is not asked by `Link::seek`. A driver that has its light found that way does without.
+- **A light that never answered in a session is not called silent**, because some are mute while they stream. Whose
+  address changes in its first seconds is found by the next Off and on.
 
 ## How it is tested
 
 `host/tests/clock.rs` is time for real threads: it stands still while any of them works and goes on to what is
 due next once all of them wait. So "a light that hangs for five seconds moves no send of another" compares two
 runs send by send. `host/tests/killed.rs` kills a second process while a lamp is lit and lets the next run put
-the lamp back. What a hosted light does to the strips and Hue beside it is held to the script of the recording
+the lamp back. `finder::Air` is a network of made-up
+answers for the tests of whoever looks for lights: it notes every question and whom it went to. `Hosted::says` and
+`Hosted::wished` stand in for a light's thread. What a hosted light does to the strips and Hue beside it is held to the script of the recording
 (`Page::is_kept_by`): as many packets, no closer, and at the same moment the same light. Line by line it cannot
 hold, because with more wakes the late ones fall elsewhere; **without** a hosted light every line is the
 recorded one. The waits on real threads are a report:

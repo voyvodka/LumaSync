@@ -283,13 +283,13 @@ fn said(what: What, fault: bool) -> Option<Said> {
 }
 
 fn with_lights() -> TrayFacts {
-    let mut named = light("wled", LightBrand::Wled, LightState::Silent);
+    let mut named = light("wled", LightBrand::WLED, LightState::Silent);
     named.name = Some("Raf".into());
     TrayFacts {
         lights: Some(vec![
-            light("a", LightBrand::Adalight, LightState::Unplugged),
+            light("a", LightBrand::ADALIGHT, LightState::Unplugged),
             named,
-            light("hue", LightBrand::Hue, LightState::Silent),
+            light("hue", LightBrand::HUE, LightState::Silent),
         ]),
         ..facts()
     }
@@ -405,6 +405,54 @@ fn a_light_goes_by_the_name_the_windows_give_it() {
     }
     facts.names.insert("a".into(), "uzun ad ".repeat(9));
     assert!(line(&facts).contains("…: not connected"));
+}
+
+/// Until the page has spoken. A light of another brand is no strip.
+#[test]
+fn a_light_nobody_named_goes_by_its_brand() {
+    for (brand, shown) in [
+        ("adalight", "Strip"),
+        ("wled", "WLED"),
+        ("hue", "Hue"),
+        ("govee", "Govee"),
+        ("beelight", "Lytmi"),
+    ] {
+        let brand = LightBrand::named(brand).unwrap();
+        let mut facts = facts();
+        facts.lights = Some(vec![light("a", brand, LightState::Silent)]);
+        let (id, word) = ("a".to_string(), Word::NotConnected);
+        facts.trouble = said(What::Light { id, word }, true);
+        let line = format!("{shown}: not connected · Go to Device");
+        assert_eq!(text(&facts, Slot::Trouble), line);
+    }
+}
+
+/// By what they are called, so two drivers of one maker count on (`ordinalsOf`).
+#[test]
+fn brand_lights_nobody_named_are_told_apart_by_a_number() {
+    let of = |id: &str, brand: &str| {
+        let brand = LightBrand::named(brand).unwrap();
+        light(id, brand, LightState::Silent)
+    };
+    let mut facts = facts();
+    facts.lights = Some(vec![
+        of("desk", "adalight"),
+        of("a", "robobloq"),
+        of("shelf", "lumasync"),
+        of("b", "robobloq_serial"),
+        of("bars", "govee"),
+    ]);
+    for (id, shown) in [
+        ("shelf", "Strip"),
+        ("a", "Robobloq 1"),
+        ("b", "Robobloq 2"),
+        ("bars", "Govee"),
+    ] {
+        let (id, word) = (id.to_string(), Word::NotConnected);
+        facts.trouble = said(What::Light { id, word }, true);
+        let line = format!("{shown}: not connected · Go to Device");
+        assert_eq!(text(&facts, Slot::Trouble), line);
+    }
 }
 
 /// "Lights off" is only said of lights the user turned off.

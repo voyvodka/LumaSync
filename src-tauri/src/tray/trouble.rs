@@ -64,6 +64,8 @@ pub(super) fn wrong_with(light: &LightRow) -> Option<Wrong> {
         LightState::Blocked => match light.reason {
             // A layout that waits for a strip: nothing to light, and nothing that is wrong.
             Some(LightReason::NoDevice) => return None,
+            // Nothing the user could do about it: the pages alone say so.
+            Some(LightReason::NotOffered) => return None,
             Some(LightReason::SetZoneCount) => return Some(Wrong::Leds),
             Some(LightReason::NoAnswer) => Word::NotConnected,
             Some(
@@ -76,7 +78,7 @@ pub(super) fn wrong_with(light: &LightRow) -> Option<Wrong> {
             Some(LightReason::NoLights) => Word::NoLights,
             Some(LightReason::Held | LightReason::OtherApp) => Word::UsedElsewhere,
             Some(LightReason::NewerVersion) => Word::NeedsUpdate,
-            Some(LightReason::Fault) if light.brand == Some(LightBrand::Hue) => Word::StreamStopped,
+            Some(LightReason::Fault) if light.brand == Some(LightBrand::HUE) => Word::StreamStopped,
             Some(LightReason::Fault) | None => Word::Stopped,
         },
     };
@@ -341,7 +343,7 @@ impl Watch {
         let Some(ended) = self.nothing_runs_since() else {
             return false;
         };
-        let unasked = matches!(light.brand, Some(LightBrand::Hue | LightBrand::Wled));
+        let unasked = matches!(light.brand, Some(LightBrand::HUE | LightBrand::WLED));
         // One that went later did so with the lights off, which is nobody's trouble.
         since <= ended + SETTLES_IN
             && !self.seen.contains(&light.id)
@@ -413,8 +415,12 @@ impl Watch {
         if !around.idle {
             return None;
         }
-        let with_a_device = |light: &&LightRow| light.reason != Some(LightReason::NoDevice);
-        if lights.iter().filter(with_a_device).count() == 0 {
+        // One this build does not drive takes no light either.
+        let could_be_lit = |light: &LightRow| {
+            use LightReason::{NewerVersion, NoDevice, NotOffered};
+            !matches!(light.reason, Some(NoDevice | NewerVersion | NotOffered))
+        };
+        if !lights.iter().any(could_be_lit) {
             // One that was connected takes over the layout that waits for it.
             let laid_out = lights.iter().any(|light| light.layout.is_some());
             return match around.has_a_light {

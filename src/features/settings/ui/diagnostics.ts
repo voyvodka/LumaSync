@@ -1,5 +1,6 @@
 import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
 import type { Light } from "@/features/lights/model/lights";
+import { isNotDriven } from "@/features/lights/model/lightState";
 import type { LightingModeKind } from "@/shared/contracts/mode";
 import type { LocalSink } from "@/features/device/localSink";
 import type { OsName } from "./helpLinks";
@@ -10,7 +11,7 @@ export interface DiagnosticsInput {
   os: OsName | null;
   channel: string;
   mode: LightingModeKind;
-  lights: readonly Pick<Light, "kind" | "on" | "state">[];
+  lights: readonly Pick<Light, "kind" | "brand" | "on" | "state" | "reason">[];
   localSink: LocalSink | null;
   calibration: LedCalibrationConfig | undefined;
   hue: { configured: boolean; reachable: boolean; streaming: boolean; reconnecting: boolean };
@@ -39,8 +40,12 @@ export function buildDiagnostics(input: DiagnosticsInput): string {
   const hueState = !hue.configured
     ? "not set up"
     : [hue.reachable ? "reachable" : "unreachable", hue.reconnecting ? "reconnecting" : hue.streaming ? "streaming" : "idle"].join(", ");
-  // By kind: a name is the user's own words.
-  const lights = input.lights.map(({ kind, on, state }) => `${kind} ${on ? state : "off"}`).join(", ");
+  // By kind or brand: a name is the user's own words.
+  const lights = input.lights
+    .map((light) =>
+      isNotDriven(light) ? `${light.brand ?? "unknown brand"} ${light.reason}` : `${light.kind === "brand" ? light.brand : light.kind} ${light.on ? light.state : "off"}`,
+    )
+    .join(", ");
   return [
     `${input.appName} ${input.appVersion}${input.os ? ` · ${input.os}` : ""}`,
     `Update channel: ${input.channel}`,

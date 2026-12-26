@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { foundUsb, foundWled, hueRow, stripRow } from "@/test/lights";
+import { brandRow, foundUsb, foundWled, hueRow, stripRow } from "@/test/lights";
 
 import { deviceRailEntries } from "../deviceRail";
 
@@ -39,11 +39,18 @@ describe("deviceRailEntries", () => {
   it("has a row per saved strip, numbered among its kind, and none for a port that is one of them", () => {
     const lights = [stripRow("lit", { id: "a" }), stripRow("ready", { id: "b", address: "COM4" }), stripRow("lit", { id: "c", brand: "wled", address: "10.0.0.9" }), hueRow()];
     // What is on the network comes and goes with the search of the add page, and stands there alone.
-    const found = [foundUsb("COM3", { lightId: "a" }), foundUsb("COM4", { lightId: "b" }), foundUsb("COM5"), foundWled("10.0.0.7")];
+    const found = [foundUsb("COM3", { lightId: "a" }), foundUsb("COM4", { lightId: "b" }), foundUsb("COM5"), foundWled("10.0.0.7"), foundWled("10.0.0.8", { brands: ["yeelight"] })];
     const entries = deviceRailEntries({ lights, found, hue: hue([], "b1") });
     expect(entries.map(({ id }) => id)).toEqual(["strip:a", "strip:b", "strip:c", "add", "hue", "port:usb:COM5"]);
     expect(entries.flatMap((entry) => (entry.kind === "strip" ? [entry.ordinal] : []))).toEqual([1, 2, null]);
     expect(entries.find((entry) => entry.kind === "hue")).toMatchObject({ light: { id: "hue" } });
+  });
+
+  it("has a row for each light of another brand, after the strips", () => {
+    const lights = [stripRow(), brandRow(), brandRow("notSupported", { id: "more" }), hueRow()];
+    const entries = deviceRailEntries({ lights, found: [], hue: hue([], "b1") });
+    expect(entries.map(({ id }) => id)).toEqual(["strip:strip-1", "strip:bars", "strip:more", "add", "hue"]);
+    expect(entries.flatMap((entry) => (entry.kind === "strip" ? [entry.ordinal] : []))).toEqual([null, 1, 2]);
   });
 
   // Two boards of one make gave two rows that read the same.
