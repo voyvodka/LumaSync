@@ -5,6 +5,7 @@ import {
   type DecorLightFixture,
   type LightStructure,
   replaceHueChannel,
+  resolveRoomFootprint,
   type RoomMapConfig,
   type RoomStructure,
   STRUCTURE_KINDS,
@@ -20,8 +21,10 @@ import {
   setHueChannelWorldZ,
 } from "./hueChannelPosition";
 import { hangHeight } from "./hueHang";
-import { freedLight, segmentsOf } from "./hueLamps";
+import { freedLight, segmentsOf, segmentSpots } from "./hueLamps";
+import { shiftAllInside } from "./insideWalls";
 import { numberedNames } from "./numberedNames";
+import { pointBox } from "./roomGroups";
 import { editStructure, type StructuresPatch } from "./storedStructures";
 
 const NAME_KEY = {
@@ -107,9 +110,14 @@ export function driveDecorWithHue(
   const { widthMeters, depthMeters, heightMeters } = config.dimensions;
   const at = planMetresToHue(light.x, light.y, widthMeters, depthMeters);
   const z = metresToHue(decorLightHeight(light, heightMeters), heightMeters);
-  const place = (from: HueChannelPlacement) =>
-    setHueChannelWorldZ({ ...moveHueChannelToWorld(from, config.zones, at.x, at.y), fixture: light.fixture }, config.zones, z);
-  const [held, free] = [place(channel), place(freedLight(channel, config))];
+  const place = (from: HueChannelPlacement, { x, y } = at) =>
+    setHueChannelWorldZ({ ...moveHueChannelToWorld(from, config.zones, x, y), fixture: light.fixture }, config.zones, z);
+  // Its middle where the house lamp hung, and the whole of a long one inside the room, whose inner walls it could cross.
+  const spots = segmentSpots(place(freedLight(channel, config)), config);
+  const by = shiftAllInside(spots.map(pointBox), resolveRoomFootprint(config));
+  const mean = (axis: "x" | "y") => spots.reduce((sum, spot) => sum + spot[axis], 0) / spots.length;
+  const spot = !by || (by.x === 0 && by.y === 0) ? at : planMetresToHue(mean("x") + by.x, mean("y") + by.y, widthMeters, depthMeters);
+  const [held, free] = [place(channel, spot), place(freedLight(channel, config), spot)];
   const [there, wanted] = [held, free].map((one) => segmentsOf(one, config).map((own) => ({ ...resolveHueChannelWorld(own, config.zones), z: resolveHueChannelWorldZ(own, config.zones) })));
   // A zone holds its lights inside it; a lamp outside it takes the light out rather than stopping it at the edge.
   const reaches = there!.every((spot, i) => (["x", "y", "z"] as const).every((axis) => Math.abs(spot[axis] - wanted![i]![axis]) <= CLOSE));

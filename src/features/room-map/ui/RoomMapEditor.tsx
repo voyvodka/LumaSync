@@ -10,7 +10,7 @@ import { hexCss, stripStops } from "@/features/room-view/model/roomMood";
 import type { LampFamily } from "@/features/room-view/model/lampFamily";
 import { screenHold } from "@/features/room-view/model/screenHold";
 import { hueOverhead } from "../model/hueHang";
-import { inLamps, lampAngle, storedRoom, turnAngle } from "../model/hueLamps";
+import { inLamps, storedRoom, turnAngle } from "../model/hueLamps";
 import type { AboveHeld } from "@/features/room-view/ui/aboveView";
 import { RoomView3DHost } from "@/features/room-view/ui/RoomView3DHost";
 import type { CardTarget, GroupMembers, RoomDropTarget } from "@/features/room-view/ui/RoomView3D";
@@ -43,7 +43,7 @@ import { useForcedColors } from "@/shared/lib/useForcedColors";
 
 import { driveDecorWithHue, setDecorLightHeight, updateDecorLight } from "../model/decorLight";
 import { deriveHueAreaState } from "../model/hueAreaState";
-import { findScopedHueChannel, roomOnShow, zonesOnShow } from "../model/hueChannelScope";
+import { roomOnShow, zonesOnShow } from "../model/hueChannelScope";
 import { planMetresToHue, setHueChannelWorldZ } from "../model/hueChannelPosition";
 import { onPlan, planPatch, type PlanRect } from "../model/floorPlan";
 import { movedLights } from "../model/movedLights";
@@ -86,7 +86,7 @@ import {
   footprintMinimumSize,
 } from "../model/roomFootprint";
 import { backlightOf } from "../model/backlight";
-import { screenEdited, turnedBy } from "../model/carryLanding";
+import { lampTurnedTo, screenEdited } from "../model/carryLanding";
 import { hangsAsTv, staysOnKey } from "../model/screenTurned";
 import { keepStripInside, roomBoxOf } from "../model/pieceGeometry";
 import { removeStripCorner } from "../model/stripCorners";
@@ -1008,11 +1008,8 @@ export function RoomMapEditor({
     // A held arrow in X or Y steps many times; the gesture keeps it one undo step and one save.
     onMoveObject: (id, x, y, held) => handleUpdatePosition(id, x, y, { gesture: `move:${id}`, continued: held }),
     onTurnHueLamp: (channelIndex, angle, held) =>
-      apply((cfg) => {
-        const lamp = findScopedHueChannel(cfg.hueChannels, hueAreaId, channelIndex);
-        const lies = lamp ? lampAngle(lamp, cfg) : null;
-        return (lies !== null && turnedBy(cfg, hueChannelObjectId(channelIndex), angle - lies, { hueAreaId })) || {};
-      }, fieldGesture(`hue:${channelIndex}`, { angle }, held)),
+      // From where the scrub began: stepped one from another, what a wall pushed it in by on the way stayed.
+      apply((_cfg, base) => lampTurnedTo(base, channelIndex, angle, { hueAreaId }) ?? {}, fieldGesture(`hue:${channelIndex}`, { angle }, held)),
     onUpdateHueChannel: (channelIndex, patch, worldZ, held) => {
       // The shown area's channel: the same index names another light in every other area.
       const target = visibleHueChannels.find((ch) => ch.channelIndex === channelIndex);

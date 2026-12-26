@@ -7,7 +7,7 @@ import { landCarried } from "../carryLanding";
 import { moveGroup } from "../groupMove";
 import { turnGroup } from "../groupTurn";
 import { hueToPlanMetres, resolveHueChannelWorld, resolveHueChannelWorldZ, setHueChannelWorldZ } from "../hueChannelPosition";
-import { channelStops, everySegment, inLamps, lampAngle, runOf, segmentSpots, segmentsOf, shownNumber, withSegments } from "../hueLamps";
+import { channelStops, everySegment, inLamps, lampAngle, lampZRange, runOf, segmentSpots, segmentsOf, shownNumber, withSegments } from "../hueLamps";
 import { assignChannel } from "../hueZoneRules";
 import { hueChannelObjectId } from "../objectId";
 import { type RoomObjectContext, ROOM_OBJECT_KINDS } from "../roomObjectKinds";
@@ -323,5 +323,24 @@ describe("channelStops", () => {
     expect(shown.map((light, i) => [lampOf(light), channelStops(shown)[i]])).toEqual([["tube", [2, 0, 4]], ["bulb", [1]], ["signe", [3, 5]]]);
     // One area's alone, as the room shows them.
     expect(channelStops(shown.slice(1))).toEqual([[0], [1, 2]]);
+  });
+});
+
+describe("lampZRange", () => {
+  const signe = (lo: number, hi: number, centerZ: number, scaleZ: number) => {
+    const cube = { ...stored.zones[0]!, centerZ, scaleZ };
+    const hueChannels = [lo, (lo + hi) / 2, hi].map((z, i): HueChannelPlacement => ({ channelIndex: i, lightKey: `signe:${i}`, x: 0, y: 0, z, zOrigin: "user", zoneId: cube.id, zoneRelativePosition: { x: 0, y: 0, z: (z - centerZ) / scaleZ } }));
+    const room = inLamps({ ...stored, zones: [cube], hueChannels });
+    return lampZRange(room.hueChannels[0]!, room.zones, room);
+  };
+
+  it("ends where the first of its zones meets its cube", () => {
+    expect(signe(-0.2, 0.2, 0, 0.5)).toMatchObject({ min: expect.closeTo(-0.3), max: expect.closeTo(0.3) });
+  });
+
+  // The only height it can have was not the one its card said.
+  it("is the one height of a lamp longer than its cube: its middle in the cube's, and in from the floor", () => {
+    expect(signe(-0.4, 0.8, 0.2, 0.4)).toMatchObject({ min: expect.closeTo(0.2), max: expect.closeTo(0.2) });
+    expect(signe(-1, 0.4, -0.7, 0.3)).toMatchObject({ min: expect.closeTo(-0.3), max: expect.closeTo(-0.3) });
   });
 });

@@ -4,7 +4,7 @@ import { coveredPieces } from "@/features/room-view/model/deskPlan";
 import { type FurniturePlacement, type HueChannelPlacement, resolveRoomFootprint, resolveStripWrap, type RoomCorner, type RoomMapConfig, stripPoints, translateStrip, type TvAnchorPlacement, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { hueChannelZRange, hueToPlanMetres, planMetresToHue, resolveHueChannelWorld } from "./hueChannelPosition";
-import { segmentSpots } from "./hueLamps";
+import { looseSpots } from "./hueLamps";
 import { boxInside, INTO_WALL_M, runInside, shiftAllInside, stepInside, wallsOf } from "./insideWalls";
 import { type PieceBox, wallHeld } from "./pieceGeometry";
 import { boxAround, legBoxes, moved, pointBox, shared, type Box, type Shift } from "./roomGroups";
@@ -99,6 +99,6 @@ export function lightStopped(channel: HueChannelPlacement, to: { x: number; y: n
   if (hueChannelZRange(channel, room.zones).zone) return to;
   const { widthMeters: w, depthMeters: d } = room.dimensions;
   const there = hueToPlanMetres(to, w, d);
-  const at = pointStopped(hueToPlanMetres(resolveHueChannelWorld(channel, room.zones), w, d), there, room, segmentSpots(channel, room));
+  const at = pointStopped(hueToPlanMetres(resolveHueChannelWorld(channel, room.zones), w, d), there, room, looseSpots(channel, room));
   return Math.hypot(at.x - there.x, at.y - there.y) < 1e-6 ? to : planMetresToHue(at.x, at.y, w, d);
 }

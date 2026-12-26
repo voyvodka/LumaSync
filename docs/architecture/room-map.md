@@ -49,11 +49,14 @@ lamp turned on its spot reads the same (`spelled` in `RoomView3D.tsx`).
 - **What moves a lamp moves every zone by one step**, the one its middle was given, in metres: carried, snapped,
   stepped, raised, put by a number, in a group. A wall, the floor, the ceiling or the edge of its cube stops them all
   where it stops the first; one longer than there stands with its middle in the middle. A turn takes them round
-  their middle and then in from a wall by one step. What was not changed is not rewritten, so a room that is only
+  their middle and then in from a wall by one step, and each step of a scrubbed angle starts from where the scrub
+  began, or what a wall pushed it in by on the way out stayed on the way back. An inner wall counts for the zones in no
+  cube, as it does for any light. What was not changed is not rewritten, so a room that is only
   opened stays as it is on disk.
 - **A lamp can be in a cube with some of its zones**, dragged there before the room knew of lamps. The cube's card
   counts it and shows half a ring, its own card names the cube, and a press takes the whole of it out where it is, or
-  wholly in (`cubesOf`, `isPartlyIn`). It is never put right unasked. A cube holds ten channels, and a lamp counts
+  wholly in (`cubesOf`, `isPartlyIn`). It is never put right unasked. Let go over a cube, a lamp goes in only if all
+  of it lies inside (`zoneDrop`): taken by its middle, it was shifted to fit and lay elsewhere than it was put. A cube holds ten channels, and a lamp counts
   by its own, since that is what the bridge counts.
 - A name, a lock, a look and a facing are written to all of them. Before that they are the first zone's that has
   one, and a lamp is locked while any of its zones is.

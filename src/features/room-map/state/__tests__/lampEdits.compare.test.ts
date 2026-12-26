@@ -4,7 +4,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { useCallback, useReducer } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { DEFAULT_ROOM_MAP, type FurniturePlacement, type HueChannelPlacement, type HueZone, type RoomMapConfig } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, type FurniturePlacement, type HueChannelPlacement, type HueZone, resolveRoomFootprint, type RoomCorner, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { driveDecorWithHue } from "../../model/decorLight";
 import { landCarried } from "../../model/carryLanding";
@@ -14,14 +14,16 @@ import { hueToPlanMetres, resolveHueChannelWorld, resolveHueChannelWorldZ, setHu
 import { inLamps } from "../../model/hueLamps";
 import { hueChannelObjectId } from "../../model/objectId";
 import { reconcileRoomSwitch } from "../../model/roomLayouts";
-import { buildFootprint } from "../../model/roomFootprint";
+import { buildFootprint, FOOTPRINT_CORNERS, outsideOutline } from "../../model/roomFootprint";
 import { ROOM_OBJECT_KINDS } from "../../model/roomObjectKinds";
 import { reshaped, resizeRoomFromSide } from "../../model/roomResize";
 import { applyRoomTemplate } from "../../model/roomTemplate";
 import { computeSnap, getObjectRects } from "../../model/snapGeometry";
 import { cubeZones, withCubeEdge } from "../../model/zoneCube";
+import { zoneDrop } from "../../model/zoneDrop";
 import { initialRoomMapState, roomMapReducer } from "../roomMapReducer";
 import { useLamps } from "../useLamps";
+import { useLandCarried } from "../useLandCarried";
 import type { UseRoomMapStateReturn } from "../useRoomMapState";
 import { useRoomMapHueZones } from "../useRoomMapHueZones";
 import { useRoomSizes } from "../useRoomSizes";
@@ -45,7 +47,8 @@ function dice(seed: number) {
 }
 type Dice = ReturnType<typeof dice>;
 
-type Held = "wholly" | "partly" | "not";
+/** How a lamp stands to the cubes: `over` is bound to one it reaches out of, `shared` to two, each with some of it. */
+type Held = "wholly" | "partly" | "not" | "over" | "shared";
 interface Lamp {
   key: string;
   held: Held;
@@ -56,65 +59,99 @@ interface Drawn {
   lamps: Lamp[];
 }
 
-/** A room of any size with lamps of one to five zones, upright, along any line or taken apart, some of them in a cube
- *  whole, some with part of them, and numbered in any order. */
+const AXES = ["x", "y", "z"] as const;
+const frameOf = (z: HueZone) => ({ centre: { x: z.centerX, y: z.centerY, z: z.centerZ }, scale: { x: z.scaleX, y: z.scaleY, z: z.scaleZ } });
+
+/** A room of any size, every other one an L, with lamps of one to six zones, upright, along any line or taken apart,
+ *  numbered in any order. */
 function drawRoom(seed: number): Drawn {
   const d = dice(seed);
   const dimensions = { widthMeters: d.between(3, 9), depthMeters: d.between(3, 9), heightMeters: d.between(2.2, 3.2) };
   const { widthMeters: w, depthMeters: dp, heightMeters: h } = dimensions;
+  const footprint = seed % 2 ? undefined : buildFootprint({ kind: "L", corner: d.pick(FOOTPRINT_CORNERS), width: d.between(0.8, 1.4), depth: d.between(0.8, 1.4) }, dimensions);
+  const corners = resolveRoomFootprint({ dimensions, footprint });
   const zone = (id: string): HueZone =>
     withCubeEdge(
       { id, name: id, entertainmentAreaId: AREA, centerX: 0, centerY: 0, centerZ: 0, scaleX: 0.1, scaleY: 0.1, scaleZ: 0.1, channelIndices: [] },
-      d.between(1, 2.4),
+      d.between(0.8, 2.2),
       dimensions,
       { x: d.between(-0.6, 0.6), y: d.between(-0.6, 0.6), z: d.between(-0.6, 0.6) },
     );
-  const zones = [zone("cube-a"), zone("cube-b")];
-  const inside = (z: HueZone, [x, y, up]: readonly number[]) => Math.abs(x! - z.centerX) <= z.scaleX && Math.abs(y! - z.centerY) <= z.scaleY && Math.abs(up! - z.centerZ) <= z.scaleZ;
+  const zones = [zone("cube-a"), zone("cube-b")] as const;
+  type Spot = { x: number; y: number; z: number };
+  const inside = (z: HueZone, at: Spot) => AXES.every((axis) => Math.abs(at[axis] - frameOf(z).centre[axis]) <= frameOf(z).scale[axis]);
+  const inRoom = (at: Spot) => {
+    const { x, y } = hueToPlanMetres(at, w, dp);
+    return AXES.every((axis) => Math.abs(at[axis]) <= 0.98) && !outsideOutline(x, y, corners);
+  };
   const lamps: Lamp[] = [];
-  const records: HueChannelPlacement[] = [];
-  const kinds: Held[] = ["wholly", "partly", "not", d.pick(["wholly", "partly", "not"]), "not"];
-  kinds.forEach((held, n) => {
-    const count = n === 4 ? 1 : 2 + Math.floor(d.next() * 4);
-    const cube = d.pick(zones);
-    const about = held === "not" ? [d.between(-0.7, 0.7), d.between(-0.7, 0.7), d.between(-0.6, 0.6)] : [cube.centerX, cube.centerY, cube.centerZ];
-    const way = d.between(0, Math.PI);
-    const apart = d.next() < 0.25;
-    const upright = d.next() < 0.25;
-    const long = d.between(0.3, held === "wholly" ? 0.9 : 1.8);
-    const spots = Array.from({ length: count }, (_, i) => {
-      const t = count === 1 ? 0 : i / (count - 1) - 0.5;
-      const spot = apart
-        ? [about[0]! + d.between(-0.3, 0.3), about[1]! + d.between(-0.3, 0.3), about[2]! + d.between(-0.2, 0.2)]
-        : upright
-          ? [about[0]!, about[1]!, about[2]! + (2 * t * long) / h]
-          : [about[0]! + (2 * t * long * Math.cos(way)) / w, about[1]! + (2 * t * long * Math.sin(way)) / dp, about[2]!];
-      return spot.map((v) => Math.min(Math.max(v, -0.98), 0.98));
-    });
-    const own = held === "wholly" ? spots.map((s) => [0, 1, 2].map((a) => { const [c, k] = [[cube.centerX, cube.centerY, cube.centerZ][a]!, [cube.scaleX, cube.scaleY, cube.scaleZ][a]!]; return Math.min(Math.max(s[a]!, c - k), c + k); })) : spots;
-    const key = `lamp-${n}`;
-    const some = Math.floor(d.next() * count);
-    const measured = d.next() < 0.85;
-    let bound = 0;
-    own.forEach((at, i) => {
-      const [x, y, z] = at as [number, number, number];
-      const binds = held === "wholly" || (held === "partly" && i !== some && inside(cube, at));
-      if (binds) bound++;
-      records.push({
-        channelIndex: 0, lightKey: `${key}:${i}`, entertainmentAreaId: AREA, ...(measured ? { zOrigin: d.next() < 0.8 ? ("bridge" as const) : ("user" as const) } : {}),
-        // What is stored of a place in a cube is stale once the cube was moved.
-        ...(binds ? { x: d.between(-1, 1), y: d.between(-1, 1), z: d.between(-1, 1), zoneId: cube.id, zoneRelativePosition: { x: (x - cube.centerX) / cube.scaleX, y: (y - cube.centerY) / cube.scaleY, z: (z - cube.centerZ) / cube.scaleZ } } : { x, y, z }),
+  const lampOf = (key: string, wanted: Held, most = 6): HueChannelPlacement[] => {
+    for (let tries = 0; ; tries++) {
+      const held = tries > 300 ? "not" : wanted;
+      const count = most === 1 ? 1 : 2 + Math.floor(d.next() * (most - 1));
+      const cube = d.pick(zones);
+      const about: Spot = held === "wholly" || held === "partly" || held === "over" ? frameOf(cube).centre : { x: d.between(-0.9, 0.9), y: d.between(-0.9, 0.9), z: d.between(-0.6, 0.6) };
+      const [way, apart, upright] = [d.between(0, Math.PI), d.next() < 0.25, d.next() < 0.25];
+      const long = tries > 300 ? 0.1 : held === "over" ? d.between(1, 2.6) : d.between(0.3, 1.8);
+      const spots = Array.from({ length: count }, (_, i): Spot => {
+        const t = count === 1 ? 0 : i / (count - 1) - 0.5;
+        if (held === "shared") {
+          const [a, b] = [frameOf(zones[0]).centre, frameOf(zones[1]).centre];
+          return { x: a.x + (b.x - a.x) * (t + 0.5), y: a.y + (b.y - a.y) * (t + 0.5), z: a.z + (b.z - a.z) * (t + 0.5) };
+        }
+        if (apart) return { x: about.x + d.between(-0.3, 0.3), y: about.y + d.between(-0.3, 0.3), z: about.z + d.between(-0.2, 0.2) };
+        if (upright) return { ...about, z: about.z + (2 * t * long) / h };
+        return { ...about, x: about.x + (2 * t * long * Math.cos(way)) / w, y: about.y + (2 * t * long * Math.sin(way)) / dp };
+      }).map((at): Spot => {
+        if (held !== "wholly") return at;
+        const { centre, scale } = frameOf(cube);
+        const kept = (axis: (typeof AXES)[number]) => Math.min(Math.max(at[axis], centre[axis] - scale[axis]), centre[axis] + scale[axis]);
+        return { x: kept("x"), y: kept("y"), z: kept("z") };
       });
-    });
-    lamps.push({ key, zones: count, held: bound === 0 ? "not" : bound === count ? "wholly" : "partly" });
-  });
+      if (!spots.every(inRoom)) continue;
+      const some = Math.floor(d.next() * count);
+      const binding = spots.map((at, i) => {
+        if (held === "wholly" || held === "over") return cube;
+        if (held === "partly") return i !== some && inside(cube, at) ? cube : undefined;
+        return held === "shared" ? zones.find((one) => inside(one, at)) : undefined;
+      });
+      const [bound, reaches] = [binding.filter(Boolean).length, binding.some((one, i) => one && !inside(one, spots[i]!))];
+      if (held === "over" && !reaches) continue;
+      if (held === "shared" && new Set(binding.filter(Boolean)).size < 2) continue;
+      lamps.push({ key, zones: count, held: reaches && held === "over" ? "over" : held === "shared" ? held : bound === 0 ? "not" : bound === count ? "wholly" : "partly" });
+      const measured = d.next() < 0.85;
+      return spots.map((at, i): HueChannelPlacement => {
+        const own = binding[i];
+        const said = { channelIndex: 0, lightKey: `${key}:${i}`, entertainmentAreaId: AREA, ...(measured ? { zOrigin: d.next() < 0.8 ? ("bridge" as const) : ("user" as const) } : {}) };
+        if (!own) return { ...said, ...at };
+        const { centre, scale } = frameOf(own);
+        // What is stored of a place in a cube is stale once the cube was moved.
+        return { ...said, x: d.between(-1, 1), y: d.between(-1, 1), z: d.between(-1, 1), zoneId: own.id, zoneRelativePosition: { x: (at.x - centre.x) / scale.x, y: (at.y - centre.y) / scale.y, z: (at.z - centre.z) / scale.z } };
+      });
+    }
+  };
+  const records = [
+    ...lampOf("lamp-0", "wholly"),
+    ...lampOf("lamp-1", "partly"),
+    ...lampOf("lamp-2", "not"),
+    ...lampOf("lamp-3", "over"),
+    ...lampOf("lamp-4", "shared"),
+    ...lampOf("lamp-5", d.pick(["wholly", "partly", "not"])),
+    ...lampOf("lamp-6", d.pick(["wholly", "not"]), 1),
+  ];
+  const drawn = [...lamps];
+  const aside = [...lampOf("aside-0", "wholly"), ...lampOf("aside-1", d.pick(["partly", "over"]))].map((one, i) => ({ ...one, channelIndex: i, channelId: i }));
   const order = records.map((_, i) => i);
   if (d.next() < 0.5) for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(d.next() * (i + 1)); [order[i], order[j]] = [order[j]!, order[i]!]; }
   const hueChannels = order.map((from, i) => ({ ...records[from]!, channelIndex: i, channelId: i }));
-  for (const z of zones) z.channelIndices = hueChannels.filter((one) => one.zoneId === z.id).map((one) => one.channelIndex);
+  const held = zones.map((z) => ({ ...z, channelIndices: hueChannels.filter((one) => one.zoneId === z.id).map((one) => one.channelIndex) }));
   const furniture = [0, 1].map((i): FurniturePlacement => ({ id: `f${i}`, type: d.pick(["table", "sofa", "bed"] as const), x: d.between(0, w - 1.4), y: d.between(0, dp - 1.4), width: d.between(0.5, 1.4), height: d.between(0.5, 1.4) }));
-  const structures = [{ id: "house", kind: "light" as const, fixture: "pendant" as const, x: d.between(0.3, w - 0.3), y: d.between(0.3, dp - 0.3) }];
-  return { room: { ...DEFAULT_ROOM_MAP, tvAnchor: { x: w / 2 - 0.6, y: 0.05, width: 1.2, height: 0.08 }, dimensions, hueChannels, zones, furniture, structures }, lamps };
+  let house = { x: w / 2, y: dp / 2 };
+  do house = { x: d.between(0.05, w - 0.05), y: d.between(0.05, dp - 0.05) };
+  while (outsideOutline(house.x, house.y, corners));
+  const structures = [{ id: "house", kind: "light" as const, fixture: "pendant" as const, ...house }];
+  const room = { ...DEFAULT_ROOM_MAP, tvAnchor: { x: w / 2 - 0.6, y: 0.05, width: 1.2, height: 0.08 }, dimensions, ...(footprint && { footprint }), hueChannels, hueLightsAside: aside, zones: held, furniture, structures };
+  return { room, lamps: drawn };
 }
 
 function useRoom(room: RoomMapConfig, asLamps: boolean) {
@@ -127,7 +164,18 @@ function useRoom(room: RoomMapConfig, asLamps: boolean) {
   const doc = asLamps ? lamps : { config: state.config, apply: applyStored, applyToRecords: applyStored };
   const zones = useRoomMapHueZones({ ...doc, activeHueZoneId: null, selectHueZone: () => {}, hueAreaId: AREA });
   const sizes = useRoomSizes(doc);
-  return { ...doc, zones, sizes, stored: state.config, undo: () => dispatch({ type: "undo" }) };
+  // As the editor does it, with every cube on show.
+  const { handleAssignChannelToZone } = zones;
+  const drop = useCallback(
+    (light: HueChannelPlacement) => {
+      const into = zoneDrop(light, doc.config.zones);
+      return into && handleAssignChannelToZone(light.channelIndex, into.zoneId, { channel: light, at: into.at });
+    },
+    [doc.config.zones, handleAssignChannelToZone],
+  );
+  const shown = { ...doc, hueAreaId: AREA, hueBridgeConfigured: true, scopedConfig: doc.config };
+  const [land, landOverCubes] = [useLandCarried(shown), useLandCarried(shown, drop)];
+  return { ...doc, zones, sizes, land, landOverCubes, stored: state.config, undo: () => dispatch({ type: "undo" }) };
 }
 type Doc = ReturnType<typeof useRoom>;
 
@@ -184,6 +232,9 @@ function expectSame(name: string, seed: number, lamps: RoomMapConfig, records: R
   expect([...a.keys()], `${name}, room ${seed}`).toEqual([...b.keys()]);
   for (const [key, at] of a) expect(far(at, b.get(key)!), `${name}, room ${seed}, ${key}`).toBeLessThan(1e-9);
   expect(lamps.hueChannels.map((light) => light.zoneId ?? null), `${name}, room ${seed}`).toEqual(records.hueChannels.map((light) => light.zoneId ?? null));
+  const [aside, was] = [lamps, records].map((room) => sentOf({ ...room, hueChannels: room.hueLightsAside ?? [] })) as [typeof a, typeof a];
+  expect([...aside.keys()], `${name}, room ${seed}`).toEqual([...was.keys()]);
+  for (const [key, at] of aside) expect(far(at, was.get(key)!), `${name}, room ${seed}, ${key}`).toBeLessThan(1e-9);
   expect(lamps.zones.map((zone) => [...zone.channelIndices].sort((p, q) => p - q)), `${name}, room ${seed}`).toEqual(records.zones.map((zone) => [...zone.channelIndices].sort((p, q) => p - q)));
 }
 
@@ -248,6 +299,7 @@ describe("an edit that moves no lamp", () => {
       expect(cubeZones(room)).toBe(room);
       expect(inLamps(room).hueChannels).toHaveLength(lamps.length);
       for (const { held, zones } of lamps) if (zones > 1) count(`${held} in a cube`);
+      if (room.footprint) count("rooms of an L");
     }
   });
 
@@ -319,8 +371,27 @@ const MOVES: Record<string, Move> = {
 };
 const EPS = 1e-6;
 
+/** How far a place lies out of the outline, in metres. */
+function outOf({ x, y }: RoomCorner, corners: readonly RoomCorner[]): number {
+  if (!outsideOutline(x, y, corners)) return 0;
+  return Math.min(...corners.map((a, i) => {
+    const b = corners[(i + 1) % corners.length]!;
+    const [dx, dy] = [b.x - a.x, b.y - a.y];
+    const t = Math.min(Math.max(((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy), 0), 1);
+    return Math.hypot(x - a.x - t * dx, y - a.y - t * dy);
+  }));
+}
+/** A step is cut to the millimetre, and a wall is where its line is. */
+const WALL = 2e-3;
+
 function expectHeld(name: string, seed: number, before: RoomMapConfig, after: RoomMapConfig, key: string) {
   const { widthMeters, depthMeters, heightMeters } = after.dimensions;
+  // A light in a cube has the cube's edges to stop at, and no inner wall.
+  const free = after.hueChannels.every((light) => lampOf(light) !== key || !light.zoneId);
+  if (free) {
+    const corners = resolveRoomFootprint(after);
+    for (const [segment, [x, y]] of metresOf(after)) if (lampOf({ lightKey: segment } as HueChannelPlacement) === key) expect(outOf({ x: x!, y: y! }, corners), `${name}, room ${seed}, ${segment}`).toBeLessThan(WALL);
+  }
   for (const [segment, [x, y, z]] of metresOf(after)) {
     const what = `${name}, room ${seed}, ${segment}`;
     expect(x! > -EPS && x! < widthMeters + EPS && y! > -EPS && y! < depthMeters + EPS && z! > -EPS && z! < heightMeters + EPS, what).toBe(true);
@@ -332,7 +403,7 @@ function expectHeld(name: string, seed: number, before: RoomMapConfig, after: Ro
 describe("an edit that moves a lamp", () => {
   it.each(Object.entries(MOVES))("takes each of its zones as far as the others: %s", (name, move) => {
     rooms.forEach(({ room, lamps }, i) => {
-      for (const { key } of lamps) {
+      for (const { key, held } of lamps) {
         const side = open(room, true);
         side.do((doc) => move(doc, lightsOf(doc, key)[0]!, dice(i + 77)));
         const after = side.current.stored;
@@ -345,7 +416,7 @@ describe("an edit that moves a lamp", () => {
           for (const light of after.hueChannels.filter((one) => lampOf(one) === key)) {
             expect(light.zoneId ?? null).toBe(room.hueChannels.find((one) => one.lightKey === light.lightKey)!.zoneId ?? null);
             const rel = light.zoneRelativePosition;
-            if (rel) expect(Math.max(Math.abs(rel.x), Math.abs(rel.y), Math.abs(rel.z)), `${name}, room ${i + 1}, ${light.lightKey}`).toBeLessThan(1 + EPS);
+            if (rel && held !== "over") expect(Math.max(Math.abs(rel.x), Math.abs(rel.y), Math.abs(rel.z)), `${name}, room ${i + 1}, ${light.lightKey}`).toBeLessThan(1 + EPS);
           }
         }
         count("lamps moved");
@@ -371,6 +442,55 @@ describe("an edit that moves a lamp", () => {
           expectSame("stepped freely", i + 1, lampSide.current.stored, recordSide.current.stored);
           count("free steps compared");
         } else count("steps stopped");
+        cleanup();
+      }
+    });
+  });
+
+  // Taken by its middle alone, a lamp was shifted to fit the cube it was let go over.
+  it("lies where it was let go, whether a cube takes it or not", () => {
+    rooms.forEach(({ room, lamps }, i) => {
+      for (const { key } of lamps) {
+        const d = dice(i + 400);
+        const { widthMeters: w, depthMeters: dp } = room.dimensions;
+        const cube = d.pick(room.zones);
+        const spot = hueToPlanMetres({ x: cube.centerX + cube.scaleX * d.between(-0.9, 0.9), y: cube.centerY + cube.scaleY * d.between(-0.9, 0.9) }, w, dp);
+        const [over, plain] = [open(room, true), open(room, true)];
+        const id = hueChannelObjectId(lightsOf(over.current, key)[0]!.channelIndex);
+        over.do((doc) => void doc.landOverCubes(id, spot.x - w / 2, spot.y - dp / 2, 0));
+        plain.do((doc) => void doc.land(id, spot.x - w / 2, spot.y - dp / 2, 0));
+        // Ten channels are in it: the lamp goes back to where it was.
+        if (over.current.zones.hueZoneRejection === "HUE_ZONE_LIMIT_REACHED") {
+          expect(over.current.stored).toBe(room);
+          count("landings a cube was full for");
+          cleanup();
+          continue;
+        }
+        const [a, b] = [sentOf(over.current.stored), sentOf(plain.current.stored)];
+        for (const [segment, at] of a) expect(far(at, b.get(segment)!), `let go, room ${i + 1}, ${segment}`).toBeLessThan(1e-9);
+        const joined = over.current.stored.hueChannels.some((light) => lampOf(light) === key && light.zoneId && !room.hueChannels.find((one) => one.lightKey === light.lightKey)!.zoneId);
+        count(joined ? "landings a cube took" : "landings a cube left");
+        cleanup();
+      }
+    });
+  });
+
+  it("stays put while it is locked, by one of its zones too, and goes as ever once it is not", () => {
+    const ways = ["carried", "carried and raised", "carried onto a line", "stepped in a group", "put in the place of a house lamp"] as const;
+    rooms.forEach(({ room, lamps }, i) => {
+      for (const { key } of lamps) {
+        const [one] = room.hueChannels.filter((light) => lampOf(light) === key).slice(-1);
+        const locked = { ...room, hueChannels: room.hueChannels.map((light) => (light === one ? { ...light, locked: true } : light)) };
+        const name = dice(i).pick(ways);
+        const [held, open_] = [open(locked, true), open(room, true)];
+        const go = (side: Side) => side.do((doc) => MOVES[name]!(doc, lightsOf(doc, key)[0]!, dice(i + 77)));
+        go(held);
+        expect(JSON.stringify(held.current.stored), `${name}, room ${i + 1}, ${key}`).toBe(JSON.stringify(locked));
+        held.do((doc) => doc.apply(ROOM_OBJECT_KINDS.hue.toggleLock(doc.config, ref(lightsOf(doc, key)[0]!), doc.config.hueChannels) ?? {}));
+        go(held);
+        go(open_);
+        expect([...sentOf(held.current.stored)], `${name}, room ${i + 1}, ${key}`).toEqual([...sentOf(open_.current.stored)]);
+        count("lamps locked, then moved");
         cleanup();
       }
     });
@@ -408,10 +528,13 @@ describe("an edit that moves a lamp", () => {
 
 it("has compared enough of each kind", () => {
   // By the dice above: fewer means that the rooms are drawn without what they are here for.
-  for (const held of ["wholly", "partly", "not"]) expect(tally.get(`${held} in a cube`)).toBeGreaterThan(150);
+  for (const held of ["wholly", "partly", "not", "over", "shared"]) expect(tally.get(`${held} in a cube`), held).toBeGreaterThan(100);
+  expect(tally.get("rooms of an L")).toBe(ROOMS / 2);
+  expect(tally.get("landings a cube took")).toBeGreaterThan(20);
+  expect(tally.get("landings a cube left")).toBeGreaterThan(20);
   expect(tally.get("free steps compared")).toBeGreaterThan(600);
   expect(tally.get("steps stopped")).toBeGreaterThan(50);
   expect(tally.get("still edits compared")).toBe(ROOMS * (Object.keys(STILL).length + 2));
-  expect(tally.get("lamps moved")).toBe(ROOMS * 5 * Object.keys(MOVES).length);
+  expect(tally.get("lamps moved")).toBe(rooms.reduce((sum, { lamps }) => sum + lamps.length, 0) * Object.keys(MOVES).length);
   expect(tally.has("turns with no room for them")).toBe(false);
 });

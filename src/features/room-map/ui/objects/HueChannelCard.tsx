@@ -5,6 +5,7 @@ import { type HueChannelPlacement, resolveHueFacing, resolveHueFixture } from "@
 import { formatNumber } from "@/shared/lib/formatNumber";
 import { clamp } from "@/shared/lib/math";
 
+import { shownAngle } from "../../model/carryLanding";
 import { furnitureName } from "../../model/furnitureName";
 import { hueChannelDotText, hueChannelIdLabel, hueChannelName } from "../../model/hueChannelLabel";
 import {
@@ -129,7 +130,7 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
 
   const lies = turnAngle(channel, drawnAs, config);
   const facing: Field = lies !== null
-    ? angleField(t, Math.round(lies) % 360, locked, (angle, held) => angle !== undefined && actions.onTurnHueLamp(channelIndex, angle, held))
+    ? angleField(t, shownAngle(lies), locked, (angle, held) => angle !== undefined && actions.onTurnHueLamp(channelIndex, angle, held))
     : ONE_SIDED.has(drawnAs)
     ? {
         key: "facing",

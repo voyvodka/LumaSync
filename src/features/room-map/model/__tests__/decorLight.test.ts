@@ -4,6 +4,8 @@ import { DEFAULT_ROOM_MAP, type HueChannelPlacement, type RoomMapConfig, type Ro
 
 import { decorLightHeight, decorLightNames, driveDecorWithHue, findDecorLight, moveDecorLight, setDecorLightHeight, updateDecorLight } from "../decorLight";
 import { PENDANT_DROP_M } from "../hueHang";
+import { inLamps, segmentSpots } from "../hueLamps";
+import { buildFootprint } from "../roomFootprint";
 import { resolveHueChannelWorld, resolveHueChannelWorldZ } from "../hueChannelPosition";
 
 const pendant = { id: "dining", kind: "light", x: 1, y: 3, fixture: "pendant" } as const;
@@ -69,6 +71,16 @@ describe("decor lights", () => {
       expect(moved.zoneId).toBeUndefined();
       expect(resolveHueChannelWorld(moved, room.zones).x).toBeCloseTo(-0.6);
       expect(resolveHueChannelWorldZ(moved, room.zones)).toBeCloseTo(((2.5 - PENDANT_DROP_M) / 2.5) * 2 - 1);
+    });
+
+    // Its end went through the wall of the room's cut corner.
+    it("brings a lamp of several zones inside the room's outline with all of them", () => {
+      const footprint = buildFootprint({ kind: "L", corner: "bottomRight", width: 2, depth: 2 }, { widthMeters: 5, depthMeters: 4, heightMeters: 2.5 });
+      const strip = [-0.8, -0.52, -0.28, 0].map((x, i): HueChannelPlacement => ({ channelIndex: i, lightKey: `strip:${i}`, x, y: 0.5, z: 0 }));
+      const room = inLamps({ ...config([{ ...pendant, x: 2.7 }], strip), footprint });
+      const spots = segmentSpots(driveDecorWithHue(room, "dining", room.hueChannels[0]!)!.hueChannels![0]!, room);
+      expect(spots.map(({ x }) => x)).toEqual([expect.closeTo(1), expect.closeTo(1.7), expect.closeTo(2.3), expect.closeTo(3)]);
+      expect(spots.every(({ y }) => Math.abs(y - 3) < 1e-6)).toBe(true);
     });
 
     it("does nothing with a locked light", () => {

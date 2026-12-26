@@ -7,7 +7,7 @@ import { listDecorLights, moveDecorLight } from "./decorLight";
 import { type GroupedStep, groupedBox, groupedStep } from "./groupedPole";
 import { hueChannelZRange, nudgeHueChannel } from "./hueChannelPosition";
 import { scopeHueChannels } from "./hueChannelScope";
-import { segmentSpots } from "./hueLamps";
+import { looseSpots } from "./hueLamps";
 import { stepInside } from "./insideWalls";
 import { decorLightObjectId, furnitureObjectId, hueChannelObjectId, pictureObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "./objectId";
 import { keepStripInside, roomBoxOf, wallHeld } from "./pieceGeometry";
@@ -74,8 +74,7 @@ export function groupStep(cfg: RoomMapConfig, members: Members, hueAreaId: strin
   }
   decor.forEach(point);
   for (const channel of lights) {
-    if (hueChannelZRange(channel, cfg.zones).zone) continue;
-    segmentSpots(channel, cfg).forEach(point);
+    looseSpots(channel, cfg).forEach(point);
   }
   for (const picture of pictures) {
     const on = anchorWallItem(picture, cfg);

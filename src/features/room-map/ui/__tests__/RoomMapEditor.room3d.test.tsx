@@ -1420,6 +1420,25 @@ describe("RoomMapEditor in 3D — a Hue lamp of several zones", () => {
     expect(menuTurns()).toBe(true);
   });
 
+  // Worked out from the step before, the wall it came in from on the way was not given back.
+  it("is where it was once its angle is scrubbed out and back beside a wall", async () => {
+    await openEdit({ furniture: [{ ...SOFA, x: 0.1, y: 3 }], hueChannels: lamp("tube", [[-0.3, 0.95, 0], [0, 0.95, 0], [0.3, 0.95, 0]]) });
+    act(() => room.props!.onPick?.(hueChannelObjectId(0)));
+    await act(async () => void fireEvent.click(screen.getByTestId("dock-more"), { detail: 1 }));
+    const box = screen.getByRole("spinbutton", { name: "roomMap:inspector.furnitureRotationLabel" }).closest("label")!;
+    const before = stored();
+    const at = async (clientX: number) => act(async () => void fireEvent.pointerMove(box, { clientX, pointerId: 1 }));
+    await act(async () => void fireEvent.pointerDown(box, { button: 0, clientX: 100, pointerId: 1 }));
+    for (const x of [150, 250, 400, 460]) await at(x);
+    const spun = () => room.props!.config.hueChannels[0]!;
+    expect(spun().y).toBeLessThan(0.9);
+    for (const x of [400, 250, 150, 100]) await at(x);
+    await act(async () => void fireEvent.pointerUp(box, { clientX: 100, pointerId: 1 }));
+    expect(spun().y).toBeCloseTo(0.95, 9);
+    expect(stored()).toEqual(before);
+    expect(screen.getByRole("button", { name: "roomMap:toolbar.undo" })).toHaveAttribute("aria-disabled", "true");
+  });
+
   it("puts each of its channels where the room's new size has a light of its own", async () => {
     const cube = { ...zone("a", [0, 1]), scaleX: 0.2, scaleY: 0.25, scaleZ: 0.4 };
     const inCube = { zoneId: "a" };

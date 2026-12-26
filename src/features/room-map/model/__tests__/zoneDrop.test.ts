@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import type { HueZone } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, type HueZone } from "@/shared/contracts/roomMap";
 
+import { inLamps } from "../hueLamps";
 import { dropZones, zoneDrop } from "../zoneDrop";
 
 const zone = (id: string, centerX: number, scale: number, area = "a"): HueZone => ({
@@ -47,5 +48,28 @@ describe("dropZones", () => {
     expect(dropZones(zones, null, true)).toEqual(zones);
     expect(dropZones(zones, "b", false).map((z) => z.id)).toEqual(["b"]);
     expect(dropZones(zones, null, false)).toEqual([]);
+  });
+});
+
+describe("zoneDrop — a lamp of several zones", () => {
+  const lamp = (places: ReadonlyArray<readonly [number, number, number]>) =>
+    inLamps({ ...DEFAULT_ROOM_MAP, hueChannels: places.map(([x, y, z], i) => ({ channelIndex: i, lightKey: `lamp:${i}`, entertainmentAreaId: "a", x, y, z })) }).hueChannels[0]!;
+  const cube = [zone("z", 0, 0.3)];
+
+  // Its middle was enough, and the join shifted it to fit: it went elsewhere than it was put.
+  it.each([
+    ["across", [[-0.4, 0, 0], [0.2, 0, 0]]],
+    ["along the room", [[0, -0.2, 0], [0, 0.4, 0]]],
+    ["up", [[0, 0, -0.6], [0, 0, 0.4]]],
+  ] as const)("leaves one that reaches out of the zone %s", (_, places) => {
+    expect(zoneDrop(lamp(places), cube)).toBeNull();
+  });
+
+  it("takes one that is in it with every zone", () => {
+    expect(zoneDrop(lamp([[-0.2, 0, -0.4], [0.2, 0, 0.4]]), cube)).toEqual({ zoneId: "z", at: { x: expect.closeTo(0), y: expect.closeTo(0), z: expect.closeTo(0) } });
+  });
+
+  it("takes the larger of two when the smaller does not hold it all", () => {
+    expect(zoneDrop(lamp([[-0.4, 0, 0], [0.4, 0, 0]]), [...cube, zone("big", 0, 0.9)])?.zoneId).toBe("big");
   });
 });

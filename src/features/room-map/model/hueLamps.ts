@@ -202,6 +202,18 @@ export function channelStops(lights: readonly HueChannelPlacement[]): number[][]
 /** Every channel of the room's lamps on its own, for what asks where a light really is. */
 export const everySegment = (config: RoomMapConfig): HueChannelPlacement[] => config.hueChannels.flatMap((light) => segmentsOf(light, config));
 
+/** Those of them that are in no cube: a light in one has its edges to stop at, and no inner wall. */
+export const looseSpots = (light: HueChannelPlacement, room: Room): RoomCorner[] => {
+  const list = segmentsOf(light, room);
+  return segmentSpots(light, room).filter((_, i) => !boundTo(list[i]!, room.zones));
+};
+
+/** Where each zone of a light stands in the bridge's cube of the room it was read in. */
+export function placesOf(light: HueChannelPlacement, zones: readonly HueZone[]): Point[] {
+  const dimensions = (light as Lamp)[SEGMENTS]?.dimensions;
+  return dimensions ? segmentsOf(light, { zones: [...zones], dimensions }).map((one) => worldOf(one, zones)) : [worldOf(light, zones)];
+}
+
 /** How far the lowest of a lamp's zones stands under its middle, in metres. */
 export function reachDown(light: HueChannelPlacement, room: Room): number {
   const list = segmentsOf(light, room);
@@ -221,8 +233,12 @@ export function lampZRange(light: HueChannelPlacement, zones: readonly HueZone[]
     const { min, max, zone } = hueChannelZRange(one, zones);
     return { min: min + middle - heights[i]!, max: max + middle - heights[i]!, zone };
   });
-  const min = Math.max(...own.map((one) => one.min));
-  return { min, max: Math.max(Math.min(...own.map((one) => one.max)), min), zone: own.find((one) => one.zone)?.zone ?? null };
+  const [least, most] = [Math.max(...own.map((one) => one.min)), Math.min(...own.map((one) => one.max))];
+  const zone = own.find((one) => one.zone)?.zone ?? null;
+  if (least <= most) return { min: least, max: most, zone };
+  // Longer than its cube is high it has one height there, as `segmentsOf` puts it: in the middle, and in the room.
+  const only = Math.min(Math.max((least + most) / 2, middle - Math.min(...heights) - 1), 1 + middle - Math.max(...heights));
+  return { min: only, max: only, zone };
 }
 
 /** The way a lamp lies on the plan by where its zones stand, in degrees clockwise with 0 along the screen's wall;

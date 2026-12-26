@@ -16,8 +16,8 @@ import { backlightOf } from "./backlight";
 import { moveDecorLight } from "./decorLight";
 import { groupedBox } from "./groupedPole";
 import { type GroupMoved, type Members, moversIn, polesMoved } from "./groupMove";
-import { hueChannelZRange, hueToPlanMetres, moveHueChannelToWorld, planMetresToHue, resolveHueChannelWorld } from "./hueChannelPosition";
-import { segmentSpots, turnedLamp } from "./hueLamps";
+import { hueToPlanMetres, moveHueChannelToWorld, planMetresToHue, resolveHueChannelWorld } from "./hueChannelPosition";
+import { looseSpots, turnedLamp } from "./hueLamps";
 import { shiftAllInside } from "./insideWalls";
 import { stripExtent, wallHeld } from "./pieceGeometry";
 import { boxAround, type Box, legBoxes, pointBox } from "./roomGroups";
@@ -79,7 +79,7 @@ export function turnGroup(cfg: RoomMapConfig, picked: Members, members: Members,
       const [at, out] = [round(poleAt(strip)), stripExtent(strip)];
       return { x0: at.x - out, x1: at.x + out, y0: at.y - out, y1: at.y + out };
     }),
-    ...lights.filter((channel) => !hueChannelZRange(channel, cfg.zones).zone).flatMap((channel) => segmentSpots(channel, cfg).map((spot) => pointBox(round(spot)))),
+    ...lights.flatMap((channel) => looseSpots(channel, cfg).map((spot) => pointBox(round(spot)))),
     ...decor.map((light) => pointBox(round(light))),
   ];
   const by = boxes.length === 0 ? { x: 0, y: 0 } : shiftAllInside(boxes, resolveRoomFootprint(cfg));
