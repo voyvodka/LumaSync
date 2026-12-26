@@ -450,6 +450,26 @@ describe("RoomView3D from straight above — what is not a piece", () => {
     await view.set({ config: room, morphKey: 2 });
     expect([last()!.x, last()!.y, last()!.pxPerMetre]).toEqual([was.x, was.y, was.pxPerMetre].map((n) => expect.closeTo(n, 1)));
   });
+
+  // Fitted for the cards of a template that never came, the room was some 9 % smaller after each of them.
+  it("is as large as it was after a template given up before it was on show, however often", async () => {
+    const dropRef = { current: null as RoomDropTarget | null };
+    const free = { bottomInset: 96, topInset: 48 };
+    const view = await open({ above: true, dropRef, ...free });
+    await view.set({ cameraCommand: { kind: "in", seq: 1 } });
+    const was = last()!;
+    for (const turn of [1, 2, 3]) {
+      // Its making takes a turn of the page for each step.
+      const clock = performance.now.bind(performance);
+      let late = 0;
+      const slow = vi.spyOn(performance, "now").mockImplementation(() => clock() + (late += 5));
+      await view.set({ config: { ...room, dimensions: { ...room.dimensions, widthMeters: 9 } }, previewing: true, morphKey: turn * 2, leftInset: 400 }, 0);
+      expect(dropRef.current!.giveUp()).toBe(true);
+      slow.mockRestore();
+      await view.set({ config: room, previewing: false, morphKey: turn * 2 + 1, leftInset: 0 });
+      expect([last()!.x, last()!.y, last()!.pxPerMetre]).toEqual([was.x, was.y, was.pxPerMetre].map((n) => expect.closeTo(n, 1)));
+    }
+  });
 });
 
 describe("RoomView3D from straight above — the hand", () => {
@@ -712,11 +732,11 @@ describe("RoomView3D from straight above — the hand", () => {
     expect(red()).toBeGreaterThan(0.5);
   });
 
-  it("says which map it is drawn from while a run of turns waits to be built", async () => {
-    const turned = (rotation: number) => ({ ...room, furniture: [{ ...SOFA, rotation }] });
+  it("says which map it is drawn from while a run of other pieces waits to be built", async () => {
+    const holding = (type: "bed" | "storage") => ({ ...room, furniture: [{ ...SOFA, type }] });
     const view = await open({ above: true });
     await wait();
-    const [one, two] = [turned(15), turned(30)];
+    const [one, two] = [holding("bed"), holding("storage")];
     await view.set({ config: one }, 50);
     expect(last()!.drawn).toBe(one);
     // Within the gap between two builds: a frame drawn meanwhile is still of the last.

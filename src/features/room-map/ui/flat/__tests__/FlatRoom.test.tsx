@@ -266,6 +266,23 @@ describe("FlatRoom — the view", () => {
     expect(seen()).toEqual(left);
   });
 
+  it("shows a template of its own size whole, and the room as it was seen only if that comes back", () => {
+    const { rerender, props } = open();
+    const show = (over: Partial<FlatRoomProps>) => rerender(<FlatRoom {...props} {...over} />);
+    const whole = frame!.pxPerMetre;
+    show({ command: { kind: "in", seq: 1 } });
+    const close = frame!.pxPerMetre;
+    expect(close).toBeGreaterThan(whole);
+    const template = { ...config, furniture: [] };
+    show({ command: { kind: "in", seq: 1 }, config: template, previewing: true });
+    expect(frame!.pxPerMetre).toBeCloseTo(whole);
+    show({ command: { kind: "in", seq: 1 } });
+    expect(frame!.pxPerMetre).toBeCloseTo(close);
+    show({ command: { kind: "in", seq: 1 }, config: template, previewing: true });
+    show({ command: { kind: "in", seq: 1 }, config: { ...template } });
+    expect(frame!.pxPerMetre).toBeCloseTo(whole);
+  });
+
   it("is found as it was left by the next time it opens", () => {
     const { unmount } = open();
     fireEvent.wheel(picture(), { deltaX: 40, deltaY: 7.5, deltaMode: 0 });

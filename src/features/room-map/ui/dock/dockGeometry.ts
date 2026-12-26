@@ -12,6 +12,19 @@ const DOCK_LINE_PX = 26;
 export const ROOM_MAP_FOOT_PX = DOCK_LINE_BOTTOM_PX + DOCK_LINE_PX + 4;
 /** What a fit keeps the room clear of: the switch and corner row above, the dock below. */
 export const ROOM_MAP_FIT_INSETS: FitInsets = { top: 48, bottom: DOCK_HEIGHT_PX + DOCK_BOTTOM_PX + 8 };
-/** The templates drawer over the dock: a previewed room is fitted above it, not under its cards. */
-const TEMPLATES_DRAWER_PX = 112;
-export const ROOM_MAP_PREVIEW_INSETS: FitInsets = { top: ROOM_MAP_FIT_INSETS.top, bottom: ROOM_MAP_FIT_INSETS.bottom + TEMPLATES_DRAWER_PX };
+/** Between a room on show and the templates' drawer over it. */
+const DRAWER_GAP_PX = 8;
+
+export type DrawerBox = Record<"top" | "left" | "right", number>;
+
+/** What a room tried from the drawer keeps clear of: it is fitted over the drawer or beside it, where it is larger.
+ *  Both boxes in the window. */
+export function insetsBeside(stage: Pick<DOMRectReadOnly, "left" | "right" | "bottom" | "width" | "height">, drawer: DrawerBox): FitInsets {
+  const ways: FitInsets[] = [
+    { ...ROOM_MAP_FIT_INSETS, bottom: Math.max(stage.bottom - drawer.top + DRAWER_GAP_PX, ROOM_MAP_FIT_INSETS.bottom) },
+    { ...ROOM_MAP_FIT_INSETS, left: drawer.right - stage.left + DRAWER_GAP_PX },
+    { ...ROOM_MAP_FIT_INSETS, right: stage.right - drawer.left + DRAWER_GAP_PX },
+  ];
+  const side = ({ top, bottom, left = 0, right = 0 }: FitInsets) => Math.min(stage.width - left - right, stage.height - top - bottom);
+  return ways.reduce((best, way) => (side(way) > side(best) ? way : best));
+}

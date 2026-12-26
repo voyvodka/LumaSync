@@ -11,7 +11,7 @@ const common: Catalogue<typeof enCommon> = {
     shift: "Shift",
   },
   mode: {
-    title: "LED modu",
+    title: "Işıkların modu",
     options: {
       off: "Kapalı",
       ambilight: "Ambilight",
