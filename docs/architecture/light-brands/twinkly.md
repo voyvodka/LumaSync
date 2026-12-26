@@ -77,5 +77,6 @@ reads no answer over 64 kB, so a string of far more than a thousand lights stays
 recorded login; and eight places of a recorded map.
 
 **Only a real string shows** which firmware takes which version, how long it waits for a frame before its
-movie, whether a part that got lost holds back the frame, and the highest rate. A string in a Twinkly
+movie, whether a part that got lost holds back the frame, and the highest rate. Also whether it
+answers the search when it is sent to its own address; if not, each start asks the group once. A string in a Twinkly
 group has not been looked at, and neither has a saturation the user has turned down.

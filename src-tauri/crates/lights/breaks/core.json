@@ -1,5 +1,19 @@
 [
   {
+    "rule": "a light that answers alone is not asked for through everybody",
+    "file": "src/driver.rs",
+    "find": "[Reach::Alone, Reach::Alone, Reach::Everybody]",
+    "put": "[Reach::Everybody, Reach::Alone, Reach::Alone]",
+    "test": "link"
+  },
+  {
+    "rule": "a light that hears only the group is found",
+    "file": "src/driver.rs",
+    "find": "[Reach::Alone, Reach::Alone, Reach::Everybody]",
+    "put": "[Reach::Alone, Reach::Alone, Reach::Alone]",
+    "test": "yeelight"
+  },
+  {
     "rule": "a cable knows its wire time",
     "file": "src/kit.rs",
     "find": "gap: wire_time(packet.len(), baud) + deaf,",

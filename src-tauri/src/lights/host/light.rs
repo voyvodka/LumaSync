@@ -16,8 +16,8 @@ use super::journal::{Journal, Owed};
 use super::script::Script;
 use super::slot::{Drawn, Found, Slot, Wish};
 use super::time::HostTime;
-use super::way::{Not, Place, Secret, Way, Ways};
-use super::{Facts, Hosted, LightSpec, Report};
+use super::way::{Asked, Not, Place, Secret, Way, Ways};
+use super::{limits, Event, Facts, Hosted, LightSpec, Report, Standing};
 use crate::commands::thread_priority;
 
 /// What the last black picture and its repeats may take.
@@ -40,8 +40,9 @@ pub(super) struct Light<D: Driver> {
     secret: Option<Secret>,
     setup: Setup,
     life: Life,
-    /// The wish that was followed last.
+    /// The wish that was followed last, and its number in the slot.
     wish: Option<Wish>,
+    followed: u64,
     way: Option<Box<dyn Way>>,
     looked: Option<Look<D::Session>>,
     /// What it said of itself when it was last opened.
@@ -64,6 +65,8 @@ pub(super) struct Light<D: Driver> {
     /// The number of the list of held parts the lane knows.
     held: Option<u64>,
     misses: u32,
+    /// Somebody else answered for it, the last time it was opened.
+    stranger: bool,
 }
 
 /// Tells that the thread is gone, also when it ended on a panic.
@@ -75,12 +78,14 @@ struct Ends {
 
 impl Drop for Ends {
     fn drop(&mut self) {
-        self.hosted.tells(|report| {
-            *report = Report {
-                crashed: std::thread::panicking(),
-                met: report.met.take(),
-                ..Report::default()
-            };
+        self.hosted.ends(|report| Report {
+            crashed: std::thread::panicking(),
+            // Nobody does anything more about it, and what it is owed is in the journal.
+            at_rest: true,
+            owes: report.owes,
+            has_state: report.has_state,
+            met: report.met.take(),
+            ..Report::default()
         });
         #[cfg(test)]
         self.time.counts(false);
@@ -122,6 +127,7 @@ impl<D: Driver> Light<D> {
             setup: spec.setup,
             life,
             wish: None,
+            followed: 0,
             way: None,
             looked: None,
             facts: None,
@@ -139,6 +145,7 @@ impl<D: Driver> Light<D> {
             question: None,
             held: None,
             misses: 0,
+            stranger: false,
         }
     }
 
@@ -149,6 +156,8 @@ impl<D: Driver> Light<D> {
             #[cfg(test)]
             time: Arc::clone(&self.time),
         };
+        // What an earlier run left is owed before anybody wants anything of it.
+        self.tells();
         while self.turn() {}
         self.lets_go();
     }
@@ -160,6 +169,7 @@ impl<D: Driver> Light<D> {
         let rings = slot.rings();
         let closing = slot.closing();
         let now = self.time.now();
+        self.followed = slot.wishes();
         let Some(wish) = slot.wanted() else {
             if closing.is_none() {
                 self.time.wait(&slot, rings, None);
@@ -185,8 +195,7 @@ impl<D: Driver> Light<D> {
             (self.has_picture, self.is_posted) = (true, false);
         }
         let fits = self.looked.as_ref().map(|look| look.shape.zones());
-        let has_picture =
-            self.has_picture && fits.is_none_or(|zones| zones == self.picture.light.len());
+        let has_picture = self.has_picture && fits.is_none_or(|zones| self.picture.fits(zones));
         let done = match self.life.next(now, has_picture) {
             Step::Open => self.opens(),
             Step::Enter => self.enters(),
@@ -226,14 +235,20 @@ impl<D: Driver> Light<D> {
 
     fn follows(&mut self, wish: Wish, now: Duration) {
         let is_other = self.wish.is_none_or(|was| was.want != wish.want);
-        if is_other || wish.pressed {
-            self.life.wants(wish.want, wish.pressed, now);
-            self.settles();
-        }
         if wish.want != Want::Lit {
             self.has_picture = false;
         }
         self.wish = Some(wish);
+        if wish.pressed {
+            self.hosted.notes(now, Event::Pressed);
+        }
+        if is_other || wish.pressed {
+            self.life.wants(wish.want, wish.pressed, now);
+            self.settles();
+            self.stranger = false;
+            // Its first script may take eight seconds.
+            self.tells();
+        }
     }
 
     /// What was saved is thrown away once nothing is owed.
@@ -246,7 +261,8 @@ impl<D: Driver> Light<D> {
     fn moves_to(&mut self, place: Place, now: Duration) {
         if place != self.place {
             log::info!("[lights] {} is somewhere else now", self.id);
-            self.place = place;
+            self.hosted.notes(now, Event::Moved);
+            (self.place, self.stranger) = (place, false);
             self.lets_go();
         }
         self.life.found(now);
@@ -266,19 +282,22 @@ impl<D: Driver> Light<D> {
     }
 
     fn tells(&self) {
+        let now = self.time.now();
         let state = self.life.state();
         let is_open = matches!(state, State::Opening | State::Lit | State::Silent);
         let is_open = is_open && self.life.is_linked();
-        let trouble = self.life.trouble();
-        self.hosted.tells(|report| {
-            report.state = state;
-            report.trouble = trouble;
-            // The same ones again are no news to who draws.
-            let facts = self.facts.as_ref().filter(|_| is_open);
-            if report.facts.as_ref() != facts {
-                report.facts = facts.cloned();
-            }
-        });
+        let is_left = self.wish.is_some_and(|wish| wish.want != Want::Lit);
+        // Between two tries of an end it would be `Wait(Some(_))`.
+        let is_done = matches!(self.life.next(now, false), Step::Wait(None) | Step::Close);
+        let standing = Standing {
+            state,
+            trouble: self.life.trouble(),
+            facts: self.facts.as_ref().filter(|_| is_open),
+            stranger: self.stranger && state == State::Opening,
+            at_rest: is_left && is_done,
+            owes: self.life.owes(),
+        };
+        self.hosted.stands(now, self.followed, &standing);
     }
 
     fn script<T>(&mut self, script: impl FnOnce(&mut dyn Link) -> Outcome<T>) -> Outcome<T> {
@@ -303,9 +322,12 @@ impl<D: Driver> Light<D> {
     // --- Opening ---
 
     fn opens(&mut self) -> Outcome<()> {
+        let was_stranger = std::mem::take(&mut self.stranger);
         let looked = self.looks();
         match looked {
-            Ok(()) => self.misses = 0,
+            // It was stopped before anybody could answer.
+            Err(Trouble::Cancelled) => self.stranger |= was_stranger,
+            Ok(()) => (self.misses, self.stranger) = (0, false),
             Err(Trouble::Silent | Trouble::TimedOut) => {
                 self.misses += 1;
                 if self.misses >= MISSES {
@@ -325,7 +347,7 @@ impl<D: Driver> Light<D> {
         self.setup.before = self.owed.as_ref().and_then(Owed::before);
         let setup = self.setup.clone();
         let look = |link: &mut dyn Link| D::look(link, &setup)?.checked();
-        let look = match self.script(look) {
+        let mut look = match self.script(look) {
             // Nobody listens to a cable that was kept open, so it may have been out and in again.
             Err(Trouble::Gone) if was_open && D::CARD.wire.is_cable() => {
                 self.lets_go();
@@ -334,6 +356,8 @@ impl<D: Driver> Light<D> {
             }
             looked => looked,
         }?;
+        look.met = look.met.map(limits::met);
+        look.counts.truncate(limits::COUNTS);
         self.is_expected(look.met.as_ref())?;
         if !self.life.looked(look.streaming, look.dark) && self.owed.take().is_some() {
             self.journal.settled(&self.id);
@@ -349,7 +373,13 @@ impl<D: Driver> Light<D> {
         if self.facts.as_deref() != Some(&facts) {
             self.facts = Some(Arc::new(facts));
         }
+        let zones = look.shape.zones();
+        let gap = look.pace.gap;
+        self.hosted
+            .notes(self.time.now(), Event::Opened { zones, gap });
+        let has_state = look.before.is_some();
         self.hosted.tells(|report| {
+            report.has_state = Some(has_state);
             report.met.clone_from(&look.met);
             report.hint = look.hint;
             report.counts.clone_from(&look.counts);
@@ -394,7 +424,7 @@ impl<D: Driver> Light<D> {
             Some(_) => {
                 log::warn!("[lights] another light answers for {}", self.id);
                 // It is not coming back here, so nobody waits for that.
-                self.misses = MISSES;
+                (self.misses, self.stranger) = (MISSES, true);
                 Err(Trouble::Silent)
             }
         }
@@ -408,16 +438,18 @@ impl<D: Driver> Light<D> {
         let (slot, until) = (&self.hosted.slot, self.time.now() + SEARCH);
         let wanted = self.wish.map(|wish| wish.want);
         slot.forget_heard();
-        let Ok(_searching) = self.ways.search(&D::CARD, None, slot) else {
+        let Ok(_searching) = self.ways.search(&D::CARD, &Asked::Everybody, slot) else {
             return;
         };
         let mut found = BTreeSet::new();
         while self.time.now() < until && slot.wants() == wanted {
             let rings = slot.rings();
             while let Some((from, sight)) = slot.take_sight() {
-                let met = D::met(&sight).and_then(|met| met.identity);
+                let place = from.map(Place::Net);
+                let place = place.filter(|place| self.ways.reaches(place));
+                let met = D::met(&sight).and_then(|met| limits::met(met).identity);
                 if met.is_some_and(|said| own.eq_ignore_ascii_case(&said)) {
-                    found.extend(from);
+                    found.extend(place.and_then(|place| place.ip()));
                 }
             }
             self.time.wait(slot, rings, Some(until));
@@ -482,7 +514,7 @@ impl<D: Driver> Light<D> {
         self.lane = Some(Lane::new(look, self.seq, self.time.now()));
         (self.is_posted, self.question, self.held) = (false, None, None);
         // Between scripts a cable is listened to only by a light that says something.
-        let pace = self.hosted.facts().map(|facts| facts.pace);
+        let pace = self.facts.as_ref().map(|facts| facts.pace);
         let talks = pace.is_some_and(|pace| pace.check.is_some() || pace.in_flight.is_some());
         if let Some(way) = &mut self.way {
             way.listens(talks);
@@ -516,6 +548,9 @@ impl<D: Driver> Light<D> {
         let lane = self.lane.as_mut().ok_or(Trouble::Gone)?;
         if !self.is_posted && self.has_picture {
             self.is_posted = true;
+            if let Some(facts) = &self.facts {
+                self.picture.spreads(facts.shape.zones());
+            }
             let picture = &self.picture;
             lane.post(
                 &Picture {

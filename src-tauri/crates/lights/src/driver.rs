@@ -470,6 +470,20 @@ impl std::fmt::Debug for Request {
     }
 }
 
+/// Whom one question of [`Link::seek`] goes to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// The light's own address.
+    Alone,
+    /// The groups of [`Seek::Ask`]: every light of the brand, and whoever else listens.
+    Everybody,
+}
+
+/// The questions of one [`Link::seek`], one after the other, each for [`SIGHT`]. A light that answers is
+/// not looked for through everybody.
+pub const SEEKS: [Reach; 3] = [Reach::Alone, Reach::Alone, Reach::Everybody];
+pub const SIGHT: Duration = ms(400);
+
 /// The only way a script reaches its light. Every call ends: by an answer, its own limit, the end of
 /// [`SCRIPT`] ([`Trouble::TimedOut`], and every later call says the same), or
 /// [`Trouble::Cancelled`]. What arrived before the script began is gone, a notice nobody asked for
@@ -482,7 +496,7 @@ pub trait Link {
     /// The status, and the body where it is JSON. [`Trouble::Garbled`] for one over [`LONGEST_ANSWER`].
     fn request(&mut self, request: Request) -> Outcome<(u16, Value)>;
     /// Asks [`Card::seek`] again and hands over this light's own answer, as [`Driver::met`] gets it:
-    /// for what a light says there and nowhere else.
+    /// for what a light says there and nowhere else. Whom it asks: [`SEEKS`].
     fn seek(&mut self) -> Outcome<Vec<u8>> {
         Err(Trouble::Unsupported)
     }

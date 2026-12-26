@@ -124,3 +124,36 @@ fn a_shape_no_light_can_have_is_refused() {
         assert!(!is_taken(cell(x, size)), "{x} {size}");
     }
 }
+
+/// Three questions, each to whom it says, and no more.
+#[test]
+fn a_light_is_asked_alone_twice_before_everybody_is() {
+    struct Seen;
+    impl Fake for Seen {
+        fn sight(&self) -> Vec<u8> {
+            vec![7]
+        }
+        fn hear(&mut self, _: Duration, _: &[u8]) -> Vec<Vec<u8>> {
+            vec![]
+        }
+        fn shows(&self) -> Vec<[u8; 3]> {
+            vec![]
+        }
+        fn tells_a_person(&self, _: u8) -> bool {
+            false
+        }
+    }
+    let mut world = World::new(Seen);
+    assert_eq!(world.script(|link| link.seek()), Ok(vec![7]));
+    assert_eq!(world.asked_everybody, 0);
+
+    world.hears_groups_only = true;
+    let from = world.now;
+    assert_eq!(world.script(|link| link.seek()), Ok(vec![7]));
+    assert_eq!(world.asked_everybody, 1);
+    assert!(world.now >= from + 2 * SIGHT);
+
+    world.dead = true;
+    assert_eq!(world.script(|link| link.seek()), Err(Trouble::Silent));
+    assert_eq!(world.asked_everybody, 2);
+}

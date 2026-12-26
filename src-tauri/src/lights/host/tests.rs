@@ -15,9 +15,11 @@ use crate::commands::lighting_mode::alloc_count;
 
 mod clock;
 mod fakes;
+mod finding;
 mod killed;
+mod told;
 
-use fakes::{at, picture, Board, Home, Kit, Lamp, Toy};
+use fakes::{at, picture, Board, Home, Kit, Lamp, Sought, Toy};
 
 fn shows(lamp: &Mutex<Lamp>) -> Vec<u8> {
     lamp.lock().unwrap().shows.clone()
@@ -174,8 +176,10 @@ fn report_waits_on_real_threads() {
     let lamp = UdpSocket::bind((Ipv4Addr::LOCALHOST, 4048)).expect("the port of DDP");
     let journal = Arc::new(Journal::in_memory());
     let cables = Cables::new(Arc::new(|_| false));
-    let net = Net::on_this_computer(cables, Arc::clone(&journal));
-    let host = Host::over(Arc::new(RealTime::new()), Arc::new(net), journal);
+    let sockets = Sockets::on_this_computer(None);
+    let net = Net::new(cables, Arc::clone(&journal), sockets);
+    let (time, changed) = (Arc::new(RealTime::new()), Arc::new(|| ()));
+    let host = Host::over(time, Arc::new(net), journal, changed);
     let setup = Setup {
         zones: Some(60),
         ..Setup::default()
@@ -294,9 +298,10 @@ fn an_off_ends_a_script_that_waits_for_a_dead_light() {
     let light = home.add::<Toy>("lamp", at(7), Setup::default());
     home.wishes(&["lamp"], Want::Lit);
     home.clock.run_for(ms(100));
+    let report = light.report();
     assert_eq!(
-        light.report().state,
-        State::Off,
+        (report.state, report.trouble),
+        (State::Opening, None),
         "still in its first script"
     );
     home.wishes(&["lamp"], Want::Left(End::Dark));
@@ -732,6 +737,8 @@ fn a_light_of_the_list_comes_by_its_brand_and_goes_by_its_id() {
     let host = Host::new(
         Cables::new(Arc::new(|_| false)),
         Arc::new(Journal::in_memory()),
+        &Sockets::default(),
+        Arc::new(|| ()),
     );
     assert!(host.add(spec("lamp", "a brand of a later build")).is_none());
     let first = host.add(spec("lamp", "wled")).expect("a thread");

@@ -4,15 +4,18 @@
 //! docs/architecture/light-host.md.
 
 mod cable;
+mod finder;
 mod journal;
 mod light;
+mod limits;
 mod net;
 mod script;
 mod slot;
+mod sockets;
 mod time;
 mod way;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
@@ -24,13 +27,17 @@ use lights::life;
 use lights::shape::{CountFrom, Shape};
 
 pub(crate) use cable::Cables;
+#[cfg(test)]
+pub(crate) use finder::Air;
+pub(crate) use finder::{Finder, Searching, Sighting};
 pub(crate) use journal::{Journal, JOURNAL_FILE};
 use light::Light;
-pub(crate) use net::Net;
+use net::Net;
 pub(crate) use slot::{Drawn, Slot, Wish};
+pub(crate) use sockets::Sockets;
 use time::{HostTime, RealTime};
 use way::Ways;
-pub(crate) use way::{Place, Secret};
+pub(crate) use way::{Asked, Place, Secret};
 
 use crate::commands::ambilight_capture::{LatestFrame, WorkerWake};
 
@@ -39,6 +46,8 @@ const FORGETTING: Duration = Duration::from_secs(30);
 /// The same for one that is in the list again under its id. The journal hands what is left of its end to
 /// the new thread, which stays dark for as long as this.
 const REPLACED: Duration = Duration::from_secs(3);
+/// Lines kept of a light, for a report the user writes.
+const LINES: usize = 40;
 
 /// A light as the list has it.
 #[derive(Clone, Debug)]
@@ -68,6 +77,15 @@ pub(crate) struct Report {
     pub state: life::State,
     /// Why the last opening failed, while it is tried again.
     pub trouble: Option<Trouble>,
+    /// Another device answered where it should be, the last time it was opened.
+    pub stranger: bool,
+    /// It is as dark as it was wanted last, and nothing more is done about it: it was left, or paused, or
+    /// only its plug could help. `false` for a wish its thread has not seen yet.
+    pub at_rest: bool,
+    /// It still shows something of ours, or is dark because of us: its end is to come.
+    pub owes: bool,
+    /// It has something to go back to. `None`: it has not said yet.
+    pub has_state: Option<bool>,
     pub facts: Option<Arc<Facts>>,
     pub met: Option<Met>,
     pub hint: Option<UserStep>,
@@ -84,6 +102,10 @@ impl Default for Report {
         Self {
             state: life::State::Off,
             trouble: None,
+            stranger: false,
+            at_rest: false,
+            owes: false,
+            has_state: None,
             facts: None,
             met: None,
             hint: None,
@@ -95,23 +117,99 @@ impl Default for Report {
     }
 }
 
+/// What a line of a light's own log can say. No name, address or number that tells one device from
+/// another can get in here: a user sends these lines to people they do not know.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Event {
+    State(life::State),
+    Trouble(Trouble),
+    Opened {
+        zones: usize,
+        gap: Duration,
+    },
+    /// It was found at another address.
+    Moved,
+    /// The user chose it.
+    Pressed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Line {
+    /// Seconds since the host began.
+    pub at: u64,
+    pub what: Event,
+}
+
+/// Told on the light's own thread whenever a report is another one: it may ask for reports, and has to be
+/// quick. It must not write what the light learned, or wait for a light.
+pub(crate) type Changed = Arc<dyn Fn() + Send + Sync>;
+
 /// One light, between its thread and everybody else.
 #[derive(Default)]
 pub(crate) struct Hosted {
     pub(crate) slot: Arc<Slot>,
-    report: Mutex<Report>,
+    told: Mutex<Told>,
     /// Moves when `Report::facts` does.
     generation: AtomicU64,
     wake: WorkerWake,
+    changed: Option<Changed>,
+}
+
+#[derive(Default)]
+struct Told {
+    report: Report,
+    /// The wish it is about: [`Slot::wishes`].
+    of: u64,
+    /// Nobody follows a wish any more.
+    is_over: bool,
+    lines: VecDeque<Line>,
+}
+
+/// The part of a report that moves while a light is looked after.
+struct Standing<'a> {
+    state: life::State,
+    trouble: Option<Trouble>,
+    facts: Option<&'a Arc<Facts>>,
+    stranger: bool,
+    at_rest: bool,
+    owes: bool,
+}
+
+impl Standing<'_> {
+    fn is_told(&self, report: &Report) -> bool {
+        let same_facts = match (self.facts, &report.facts) {
+            (Some(now), Some(told)) => Arc::ptr_eq(now, told) || now == told,
+            (now, told) => now.is_none() && told.is_none(),
+        };
+        same_facts
+            && (self.state, self.trouble) == (report.state, report.trouble)
+            && (self.stranger, self.at_rest, self.owes)
+                == (report.stranger, report.at_rest, report.owes)
+    }
 }
 
 impl Hosted {
-    fn lock(&self) -> MutexGuard<'_, Report> {
-        self.report.lock().unwrap_or_else(PoisonError::into_inner)
+    fn telling(changed: Changed) -> Self {
+        Self {
+            changed: Some(changed),
+            ..Self::default()
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Told> {
+        self.told.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub(crate) fn report(&self) -> Report {
-        self.lock().clone()
+        let told = self.lock();
+        let mut report = told.report.clone();
+        report.at_rest &= told.is_over || told.of == self.slot.wishes();
+        report
+    }
+
+    /// The last forty, the oldest first.
+    pub(crate) fn lines(&self) -> Vec<Line> {
+        self.lock().lines.iter().copied().collect()
     }
 
     pub(crate) fn generation(&self) -> u64 {
@@ -119,7 +217,7 @@ impl Hosted {
     }
 
     pub(crate) fn facts(&self) -> Option<Arc<Facts>> {
-        self.lock().facts.clone()
+        self.lock().report.facts.clone()
     }
 
     /// A light that comes or goes wakes the worker that waits on `slot`.
@@ -127,17 +225,80 @@ impl Hosted {
         self.wake.attach(slot);
     }
 
+    fn notes(&self, now: Duration, what: Event) {
+        let mut told = self.lock();
+        if told.lines.len() == LINES {
+            told.lines.pop_front();
+        }
+        let at = now.as_secs();
+        told.lines.push_back(Line { at, what });
+    }
+
     fn tells(&self, change: impl FnOnce(&mut Report)) {
-        let mut report = self.lock();
-        let before = report.facts.clone();
-        change(&mut report);
-        let is_news = report.facts != before;
-        if is_news {
+        let mut told = self.lock();
+        let before = told.report.clone();
+        change(&mut told.report);
+        self.announces(told, &before);
+    }
+
+    /// The last report.
+    fn ends(&self, last: impl FnOnce(&mut Report) -> Report) {
+        let mut told = self.lock();
+        let before = told.report.clone();
+        told.is_over = true;
+        told.report = last(&mut told.report);
+        self.announces(told, &before);
+    }
+
+    /// Whoever waits on the report hears of it, once nothing is locked.
+    fn announces(&self, told: MutexGuard<'_, Told>, before: &Report) {
+        let is_other = told.report != *before;
+        let comes_or_goes = told.report.facts != before.facts;
+        if comes_or_goes {
             self.generation.fetch_add(1, Ordering::Release);
         }
-        drop(report);
-        if is_news {
+        drop(told);
+        if comes_or_goes {
             self.wake.wake();
+        }
+        if let (true, Some(changed)) = (is_other, &self.changed) {
+            changed();
+        }
+    }
+
+    /// Called at every turn of a light, and nearly always the same. `of`: the wish it stands by.
+    fn stands(&self, now: Duration, of: u64, standing: &Standing) {
+        let mut told = self.lock();
+        let is_answered = standing.at_rest && told.of != of;
+        told.of = of;
+        if standing.is_told(&told.report) {
+            drop(told);
+            // It read as not at rest since the wish came.
+            if let (true, Some(changed)) = (is_answered, &self.changed) {
+                changed();
+            }
+            return;
+        }
+        let before = told.report.clone();
+        let report = &mut told.report;
+        (report.state, report.trouble) = (standing.state, standing.trouble);
+        (report.stranger, report.at_rest, report.owes) =
+            (standing.stranger, standing.at_rest, standing.owes);
+        // The same ones again are no news to who draws.
+        if report.facts.as_ref() != standing.facts {
+            report.facts = standing.facts.cloned();
+        }
+        self.announces(told, &before);
+        if standing.state != before.state {
+            self.notes(now, Event::State(standing.state));
+        }
+        if let Some(trouble) = standing
+            .trouble
+            .filter(|_| standing.trouble != before.trouble)
+            // That is only another wish.
+            .filter(|trouble| *trouble != Trouble::Cancelled)
+        {
+            self.notes(now, Event::Trouble(trouble));
         }
     }
 }
@@ -162,6 +323,17 @@ impl Hosted {
     /// It is there from now on, or gone.
     pub(crate) fn comes(&self, facts: Option<Facts>) {
         self.tells(|report| report.facts = facts.map(Arc::new));
+    }
+
+    /// Its thread says this of it, by the wish it has now.
+    pub(crate) fn says(&self, change: impl FnOnce(&mut Report)) {
+        self.lock().of = self.slot.wishes();
+        self.tells(change);
+    }
+
+    /// The wish it was given last.
+    pub(crate) fn wished(&self) -> Option<Wish> {
+        self.slot.wished()
     }
 
     pub(crate) fn given(&self) -> Option<Drawn> {
@@ -197,6 +369,7 @@ pub(crate) struct Host {
     time: Arc<dyn HostTime>,
     ways: Arc<dyn Ways>,
     journal: Arc<Journal>,
+    changed: Changed,
     lights: Mutex<BTreeMap<String, Running>>,
     /// Lights that are out of the list and still being put back, by the id they had. Locked after
     /// `lights`.
@@ -204,16 +377,28 @@ pub(crate) struct Host {
 }
 
 impl Host {
-    pub(crate) fn new(cables: Cables, journal: Arc<Journal>) -> Self {
-        let ways = Arc::new(Net::new(cables, Arc::clone(&journal)));
-        Self::over(Arc::new(RealTime::new()), ways, journal)
+    /// `sockets`: the ones whoever looks for new lights has too. `changed`: a report is another one.
+    pub(crate) fn new(
+        cables: Cables,
+        journal: Arc<Journal>,
+        sockets: &Sockets,
+        changed: Changed,
+    ) -> Self {
+        let ways = Net::new(cables, Arc::clone(&journal), sockets.clone());
+        Self::over(Arc::new(RealTime::new()), Arc::new(ways), journal, changed)
     }
 
-    fn over(time: Arc<dyn HostTime>, ways: Arc<dyn Ways>, journal: Arc<Journal>) -> Self {
+    fn over(
+        time: Arc<dyn HostTime>,
+        ways: Arc<dyn Ways>,
+        journal: Arc<Journal>,
+        changed: Changed,
+    ) -> Self {
         Self {
             time,
             ways,
             journal,
+            changed,
             lights: Mutex::default(),
             leaving: Mutex::default(),
         }
@@ -269,7 +454,8 @@ impl Host {
                 light.thread
             })
             .collect();
-        let (id, hosted) = (spec.id.clone(), Arc::<Hosted>::default());
+        let hosted = Arc::new(Hosted::telling(Arc::clone(&self.changed)));
+        let id = spec.id.clone();
         let shown = Arc::clone(&hosted);
         let (time, ways) = (Arc::clone(&self.time), Arc::clone(&self.ways));
         let journal = Arc::clone(&self.journal);

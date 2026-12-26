@@ -53,5 +53,6 @@ a screen. The Cube Matrix shows its UDP frames late.
 another address and id.
 
 **Only a real lamp shows** whether bulbs and strips really stream: so far others have shown it on a light
-bar and the Cubes, and bulbs and strips only advertise it. Also how dark colour 0 at one percent is, and
-whether a lamp takes its own flow back.
+bar and the Cubes, and bulbs and strips only advertise it. Also how dark colour 0 at one percent is,
+whether a lamp takes its own flow back, and whether it answers the search when it is sent to its own address: if
+not, each start asks the group once.

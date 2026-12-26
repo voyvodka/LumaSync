@@ -41,7 +41,27 @@ impl std::fmt::Debug for Secret {
     }
 }
 
-pub(super) trait Ways: Send + Sync {
+/// Whom a search asks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Asked {
+    /// Whoever is at this address, and nobody else ever.
+    Only(Place),
+    /// The groups of the brand's [`Seek::Ask`](lights::driver::Seek::Ask): it reaches every light of the
+    /// brand.
+    Everybody,
+}
+
+/// Looking for lights, whether a host drives any or not.
+pub(super) trait Seeks: Send + Sync {
+    /// Asks once. Every answer is a sight in `slot` for as long as what is returned lives, and the brand's
+    /// socket with it.
+    fn search(&self, card: &'static Card, to: &Asked, slot: &Arc<Slot>) -> Outcome<Box<dyn Send>>;
+
+    /// Something may be sent there. An answer from anywhere else is not one.
+    fn reaches(&self, place: &Place) -> bool;
+}
+
+pub(super) trait Ways: Seeks {
     /// The way to the light at `place`. What comes from it from now on is told to `slot`.
     fn open(
         &self,
@@ -50,15 +70,6 @@ pub(super) trait Ways: Send + Sync {
         setup: &Setup,
         slot: &Arc<Slot>,
     ) -> Outcome<Box<dyn Way>>;
-
-    /// Asks everybody for lights of this brand, and whoever is at `also` once more by itself. Every
-    /// answer is a sight in `slot` for as long as what is returned lives.
-    fn search(
-        &self,
-        card: &'static Card,
-        also: Option<&Place>,
-        slot: &Arc<Slot>,
-    ) -> Outcome<Box<dyn Send>>;
 }
 
 pub(super) trait Way: Send {
