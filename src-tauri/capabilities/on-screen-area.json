@@ -14,6 +14,7 @@
     "allow-open-on-screen",
     "allow-close-on-screen",
     "allow-touch-on-screen",
+    "allow-set-on-screen-delay",
     "allow-set-on-screen-look",
     "allow-set-on-screen-picture",
     "allow-subscribe-on-screen-colors",

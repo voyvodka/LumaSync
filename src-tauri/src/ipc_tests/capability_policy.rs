@@ -131,6 +131,7 @@ const APP_POLICY: &[(&str, [bool; 4])] = &[
     ("get_on_screen", BUNDLE_WINDOWS),
     // Only the overlay's own controls call these.
     ("touch_on_screen", AREA_ONLY),
+    ("set_on_screen_delay", AREA_ONLY),
     ("set_on_screen_look", AREA_ONLY),
     ("set_on_screen_picture", AREA_ONLY),
     ("subscribe_on_screen_colors", AREA_ONLY),

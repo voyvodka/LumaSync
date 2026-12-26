@@ -494,7 +494,8 @@ impl WorkerLoop {
         let asked = self.pacing.capture_interval;
         self.capture_beat.take(capture_started, asked, asked / 2);
         if let Some(meter) = self.latency_meter.as_mut() {
-            meter.observe_frame(frame_level(&frame), frame.captured_at);
+            let held_back = self.live_settings.read_output_delay();
+            meter.observe_frame(frame_level(&frame), frame.captured_at, held_back);
         }
         self.source_watch.saw(&frame);
         self.analyze(&frame, FrameSettings::read(&self.live_settings));
@@ -669,15 +670,16 @@ impl WorkerLoop {
     fn record_sent(&mut self, carried_by: Option<usize>) {
         self.telemetry_window.record_send();
         self.unsent_frame = false;
+        let now = self.time.now();
         let Some(meter) = self.latency_meter.as_mut() else {
             return;
         };
         if carried_by.is_some() {
-            if meter.observe_queued() {
+            if meter.observe_queued(now) {
                 self.flip_on = carried_by;
             }
         } else {
-            let result = meter.observe_sent(self.time.now());
+            let result = meter.observe_sent(now);
             report_latency(result, self.pacing.latency.as_ref());
         }
     }

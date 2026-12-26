@@ -109,6 +109,7 @@ import type {
   OnScreenResult,
   OnScreenSession,
   OpenOnScreenPayload,
+  SetOnScreenDelayPayload,
   SetOnScreenLookPayload,
   SetOnScreenLookStatusCode,
   SubscribeOnScreenColorsStatusCode,
@@ -291,6 +292,7 @@ export interface CommandMap {
   get_on_screen: NoArgs<OnScreenSession>;
   touch_on_screen: NoArgs<null>;
   set_on_screen_look: Command<{ payload: SetOnScreenLookPayload }, CommandStatusOf<SetOnScreenLookStatusCode>>;
+  set_on_screen_delay: Command<{ payload: SetOnScreenDelayPayload }, CommandStatusOf<SetOnScreenLookStatusCode>>;
   set_on_screen_picture: Command<{ shown: boolean }, OnScreenResult>;
   subscribe_on_screen_colors: Command<{ onFrame: LampColoursChannel }, CommandStatusOf<SubscribeOnScreenColorsStatusCode>>;
 

@@ -227,7 +227,7 @@ bytes, and a Wayland session, go through `xcap` as before.
 between black and white every 500 ms; the worker (`lighting_mode/latency.rs`) takes a frame on the far
 side of a flip as the start of a sample and the last byte of the first send after it as its end — for
 WLED when the datagrams are sent, with no strip the hand-off to the Hue sender, whose own 50 ms pace is
-not in the number — and reports the median of the last fifteen to the overlay on `on-screen://delay`. A
+not in the number — and reports the median of the last fifteen to the overlay on `on-screen://delay`, with the delay the user has set in it: a send before the flip is due does not end the sample. A
 serial packet is only queued when `send` returns: its writer starts it when the wire is free, and the
 wire then takes 43 ms for 164 LEDs. The writer therefore says when the last byte is out, expected while
 the packet waits and exact from its start (`WriterSlot::last_byte_at`), and the worker reads that just

@@ -200,6 +200,8 @@ export default {
     try: "Try",
     measuring: "Measuring…",
     unseen: "No flash has reached the lights yet",
+    toLights: "To the lights: {{ms}} ms",
+    saveFailed: "That couldn't be saved.",
   },
   signal: {
     linkBudget: {

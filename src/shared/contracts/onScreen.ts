@@ -27,6 +27,9 @@ export const ON_SCREEN_COMMANDS = {
   TOUCH: "touch_on_screen",
   /** Has a lamp look there at once, and with `keep` for good. */
   SET_LOOK: "set_on_screen_look",
+  /** Holds the lights back so long at once, and with `keep` for good: `outputDelayMs`, as its slider in the main
+   *  window sets it. */
+  SET_DELAY: "set_on_screen_delay",
   /** The app's own colour picture in place of what is on the screen, or that again. */
   SET_PICTURE: "set_on_screen_picture",
   /** The lamps' colours, as {@link lampColours} reads them. */
@@ -117,6 +120,13 @@ export interface SetOnScreenLookPayload {
   keep: boolean;
 }
 
+export interface SetOnScreenDelayPayload {
+  /** `OUTPUT_DELAY_RANGE_MS`. */
+  delayMs: number;
+  /** The user has let go: it is saved. */
+  keep: boolean;
+}
+
 /** Named by shape so the contracts stay free of the Tauri API. */
 export interface LampColoursChannel {
   onmessage: (frame: ArrayBuffer) => void;
@@ -133,7 +143,7 @@ export function lampColours(frame: ArrayBuffer): Map<number, Uint8Array> {
 
 /**
  * The delay as measured, after each flash: from the moment the system composed or showed the frame to the last byte
- * out, a USB strip's cable included. The strip's and the display's own delays are not in it.
+ * out, a USB strip's cable and the delay the user has set included. The strip's and the display's own delays are not in it.
  */
 export interface LatencyResult {
   /** The newest samples, oldest first, in milliseconds. */
@@ -172,7 +182,7 @@ export const ON_SCREEN_STATUS = {
   OPEN_FAILED: "ON_SCREEN_OPEN_FAILED",
   /** A window survived its destroy; `details` names it. */
   CLOSE_FAILED: "ON_SCREEN_CLOSE_FAILED",
-  /** Where the lamp looks was not written, and it looks where it did before. */
+  /** Where the lamp looks was not written, and it looks where it did before; or the delay was not. */
   SAVE_FAILED: "ON_SCREEN_SAVE_FAILED",
   /** The lights did not go back to the mode that was interrupted. */
   RESTORE_FAILED: "ON_SCREEN_RESTORE_FAILED",
@@ -182,6 +192,7 @@ type Code<T extends Record<string, string>> = T[keyof T];
 
 export type OnScreenStatusCode = Exclude<Code<typeof ON_SCREEN_STATUS>, typeof ON_SCREEN_STATUS.SUBSCRIBED | typeof ON_SCREEN_STATUS.SAVE_FAILED>;
 
+/** Of a look and of a delay. */
 export type SetOnScreenLookStatusCode = typeof ON_SCREEN_STATUS.UPDATED | typeof ON_SCREEN_STATUS.NOT_OPEN | typeof ON_SCREEN_STATUS.SAVE_FAILED;
 
 export type SubscribeOnScreenColorsStatusCode = typeof ON_SCREEN_STATUS.SUBSCRIBED | typeof ON_SCREEN_STATUS.NOT_OPEN;

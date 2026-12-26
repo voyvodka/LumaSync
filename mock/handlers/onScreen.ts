@@ -78,6 +78,10 @@ export function onScreenTargets(): HueRuntimeTarget[] | null {
 
 const answer = (code: OnScreenStatusCode, message: string): OnScreenResult => ({ session, status: { code, message, details: null } });
 
+function tellDelay(heldBackMs: number): void {
+  void emitMockEvent(ON_SCREEN_EVENTS.DELAY, { samplesMs: [21, 24, 23].map((ms) => ms + heldBackMs), medianMs: 23 + heldBackMs, dropped: 0 });
+}
+
 function open(payload: OpenOnScreenPayload): OnScreenResult {
   const isAnother = session.state === "open" && session.show !== payload.show;
   const was = session;
@@ -94,7 +98,7 @@ function open(payload: OpenOnScreenPayload): OnScreenResult {
   announce();
   // No picture is captured in a tab: a plausible answer, a little after the page listens for it.
   if (payload.show === "delay") {
-    setTimeout(() => void emitMockEvent(ON_SCREEN_EVENTS.DELAY, { samplesMs: [21, 24, 23], medianMs: 23, dropped: 0 }), 600);
+    setTimeout(() => tellDelay(getWorld().shellState.lightingMode?.ambilight?.outputDelayMs ?? 0), 600);
   }
   return was.state === "open" && !isAnother ? answer(ON_SCREEN_STATUS.UPDATED, "Another lamp is being set.") : answer(ON_SCREEN_STATUS.OPENED, "Set on the screen (no window in a browser tab).");
 }
@@ -138,6 +142,15 @@ export const onScreenHandlers = {
     if (!roomMap?.hueChannels.some(isOne)) return status(ON_SCREEN_STATUS.SAVE_FAILED, "The room has no record of the light.");
     patchShellStateAsRust({ roomMap: { ...roomMap, hueChannels: roomMap.hueChannels.map((one) => (isOne(one) ? { ...one, lookAt } : one)) } });
     return status(ON_SCREEN_STATUS.UPDATED, "The lamp looks there.");
+  },
+  [ON_SCREEN_COMMANDS.SET_DELAY]: ({ payload: { delayMs, keep } }) => {
+    if (session.state !== "open" || session.show !== "delay") return status(ON_SCREEN_STATUS.NOT_OPEN, "No delay is being tried on the screen.");
+    tellDelay(delayMs);
+    if (keep) {
+      const { lightingMode } = getWorld().shellState;
+      patchShellStateAsRust({ lightingMode: { kind: "off", ...lightingMode, ambilight: { brightness: 1, ...lightingMode?.ambilight, outputDelayMs: delayMs } } });
+    }
+    return status(ON_SCREEN_STATUS.UPDATED, "The lights are held back for so long.");
   },
   [ON_SCREEN_COMMANDS.SUBSCRIBE_COLORS]: ({ onFrame }) => {
     if (session.state !== "open") return status(ON_SCREEN_STATUS.NOT_OPEN, "Nothing is being set on the screen.");

@@ -124,6 +124,7 @@ use commands::local_outputs::{get_local_outputs, LocalOutputRegistry};
 use commands::local_reconnect::LocalReconnect;
 use commands::notifications::{request_notification_permission, show_notification};
 use commands::on_screen::colours::subscribe_on_screen_colors;
+use commands::on_screen::delay::set_on_screen_delay;
 use commands::on_screen::looks::set_on_screen_look;
 use commands::on_screen::scene::set_on_screen_picture;
 use commands::on_screen::session::{
@@ -758,6 +759,7 @@ pub fn run() {
             close_on_screen,
             get_on_screen,
             touch_on_screen,
+            set_on_screen_delay,
             set_on_screen_look,
             set_on_screen_picture,
             subscribe_on_screen_colors,

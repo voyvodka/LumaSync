@@ -27,6 +27,7 @@ fn app() -> App<MockRuntime> {
         crate::commands::on_screen::session::close_on_screen,
         crate::commands::on_screen::session::get_on_screen,
         crate::commands::on_screen::session::touch_on_screen,
+        crate::commands::on_screen::delay::set_on_screen_delay,
         crate::commands::on_screen::looks::set_on_screen_look,
         crate::commands::on_screen::scene::set_on_screen_picture,
         crate::commands::on_screen::colours::subscribe_on_screen_colors
@@ -212,6 +213,10 @@ fn the_overlays_controls_with_no_session_never_reject() {
 
     let look = json!({ "payload": { "channelIds": [3], "lookAt": { "dx": 0.1, "dy": 0.0 }, "keep": true } });
     let told = invoke(&webview, "set_on_screen_look", look).expect("a look must resolve");
+    assert_eq!(told["code"], "ON_SCREEN_NOT_OPEN");
+
+    let delay = json!({ "payload": { "delayMs": 120, "keep": true } });
+    let told = invoke(&webview, "set_on_screen_delay", delay).expect("a delay must resolve");
     assert_eq!(told["code"], "ON_SCREEN_NOT_OPEN");
 
     let picture = invoke(&webview, "set_on_screen_picture", json!({ "shown": true }));

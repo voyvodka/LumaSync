@@ -203,6 +203,8 @@ const lights: Catalogue<typeof enLights> = {
     try: "Dene",
     measuring: "Ölçülüyor…",
     unseen: "Henüz hiçbir geçiş ışıklara ulaşmadı",
+    toLights: "Işıklara: {{ms}} ms",
+    saveFailed: "Kaydedilemedi.",
   },
   signal: {
     linkBudget: {

@@ -7,13 +7,16 @@ import { useTranslation } from "react-i18next";
 
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import { usePreference } from "@/features/persistence/preferences";
-import { type AreaSession, ON_SCREEN_STATUS, type OnScreenLamp, type OpenSession } from "@/shared/contracts/onScreen";
+import { shellStore } from "@/features/persistence/shellStore";
+import { OUTPUT_DELAY_RANGE_MS } from "@/shared/contracts/mode";
+import { type AreaSession, ON_SCREEN_STATUS, type OnScreenLamp, type OpenSession, type SetOnScreenDelayPayload, type SetOnScreenLookPayload } from "@/shared/contracts/onScreen";
 import type { HueLookAt } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
+import { RangeRow } from "@/shared/ui/RangeRow/RangeRow";
 
 import { looksWith, middleOf, reachTo, stepAfterKey, stepOf } from "../model/lookStep";
-import { closeOnScreen, openOnScreen, setOnScreenLook, setOnScreenPicture, touchOnScreen } from "../onScreenApi";
-import { createLookSender } from "../state/lookSender";
+import { closeOnScreen, openOnScreen, setOnScreenDelay, setOnScreenLook, setOnScreenPicture, touchOnScreen } from "../onScreenApi";
+import { createDragSender } from "../state/dragSender";
 import { useDelay } from "../state/useDelay";
 import { useLightAreas } from "../state/useLightAreas";
 import { type ListenLampColours, useOnScreenColours } from "../state/useOnScreenColours";
@@ -60,6 +63,30 @@ function useTouches() {
   }, []);
 }
 
+/** What a key, a wheel or a slider has changed is let go once it has been still for a moment, or at once when something
+ *  else comes. */
+function useLetGo() {
+  const waiting = useRef<{ timer: ReturnType<typeof setTimeout>; save: () => void } | null>(null);
+  const forgetSave = useCallback(() => {
+    if (waiting.current) clearTimeout(waiting.current.timer);
+    waiting.current = null;
+  }, []);
+  const saveNow = useCallback(() => {
+    const now = waiting.current;
+    forgetSave();
+    now?.save();
+  }, [forgetSave]);
+  const saveSoon = useCallback(
+    (save: () => void) => {
+      forgetSave();
+      waiting.current = { timer: setTimeout(saveNow, LET_GO_MS), save };
+    },
+    [forgetSave, saveNow],
+  );
+  useEffect(() => saveNow, [saveNow]);
+  return { saveSoon, saveNow, forgetSave };
+}
+
 /** Rust answers a lamp and a picture that were sent back; what comes of the rest ends the session. */
 const SAID: Partial<Record<string, TranslationKey>> = {
   [ON_SCREEN_STATUS.SAVE_FAILED]: "hue:look.saveFailed",
@@ -88,44 +115,34 @@ function Area({ session }: { session: AreaSession }) {
 
   const forget = useCallback((key: string) => setSet((before) => new Map([...before].filter(([other]) => other !== key))), []);
   const [sender] = useState(() =>
-    createLookSender(async (look) => {
+    createDragSender<SetOnScreenLookPayload>(async (look) => {
       const { code } = await setOnScreenLook(look);
       if (code !== ON_SCREEN_STATUS.SAVE_FAILED) return;
       setTrouble("hue:look.saveFailed");
       forget(keyOf(look));
-    }),
+    }, keyOf),
   );
 
-  /** A step by key or wheel that is not saved yet. */
-  const unsaved = useRef<{ timer: ReturnType<typeof setTimeout>; save: () => void } | null>(null);
-  const saveNow = useCallback(() => {
-    const waiting = unsaved.current;
-    unsaved.current = null;
-    if (!waiting) return;
-    clearTimeout(waiting.timer);
-    waiting.save();
-  }, []);
-  useEffect(() => saveNow, [saveNow]);
+  const { saveSoon, saveNow, forgetSave } = useLetGo();
 
   const change = useCallback(
     (lookAt: HueLookAt | null, isLetGo: boolean) => {
       if (!lamp) return;
       const { channelIds } = lamp;
-      if (unsaved.current) clearTimeout(unsaved.current.timer);
-      unsaved.current = null;
+      forgetSave();
       setTrouble(null);
       setIsHeld(!isLetGo);
       setSet((before) => new Map(before).set(keyOf(lamp), lookAt));
       sender.push({ channelIds, lookAt, keep: isLetGo });
     },
-    [lamp, sender],
+    [lamp, sender, forgetSave],
   );
   const nudge = useCallback(
     (lookAt: HueLookAt) => {
       change(lookAt, false);
-      unsaved.current = { timer: setTimeout(saveNow, LET_GO_MS), save: () => change(lookAt, true) };
+      saveSoon(() => change(lookAt, true));
     },
-    [change, saveNow],
+    [change, saveSoon],
   );
 
   const done = useCallback(() => {
@@ -256,23 +273,60 @@ function Done({ onDone }: { onDone: () => void }) {
 function Delay({ session }: { session: OpenSession }) {
   const { t } = useTranslation();
   const result = useDelay();
-  const isMeasured = result !== null && result.samplesMs.length > 0;
-  const isUnseen = result !== null && !isMeasured && result.dropped > 0;
+  /** As set, `null` until it is read. */
+  const [held, setHeld] = useState<number | null>(null);
+  const [trouble, setTrouble] = useState<TranslationKey | null>(null);
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && void closeOnScreen();
+    void shellStore.load().then(({ lightingMode }) => setHeld((now) => now ?? lightingMode?.ambilight?.outputDelayMs ?? 0));
+  }, []);
+  const [sender] = useState(() =>
+    createDragSender<SetOnScreenDelayPayload>(async (delay) => {
+      const { code } = await setOnScreenDelay(delay);
+      if (code === ON_SCREEN_STATUS.SAVE_FAILED) setTrouble("lights:delay.saveFailed");
+    }),
+  );
+  const { saveSoon, saveNow } = useLetGo();
+  const change = (delayMs: number) => {
+    setTrouble(null);
+    setHeld(delayMs);
+    sender.push({ delayMs, keep: false });
+    saveSoon(() => sender.push({ delayMs, keep: true }));
+  };
+  const done = useCallback(() => {
+    saveNow();
+    void sender.settled().then(() => closeOnScreen());
+  }, [saveNow, sender]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && done();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [done]);
+
+  const isMeasured = result !== null && result.samplesMs.length > 0;
+  const isUnseen = result !== null && !isMeasured && result.dropped > 0;
   return (
     <div className={styles.window}>
-      <Bar at="bottom" label={t("lights:signal.profile.delay")} line={null}>
-        <span className={styles.name}>{t("lights:signal.profile.delay")}</span>
+      <Bar at="bottom" label={t("lights:signal.profile.delay")} line={trouble ? t(trouble) : null} isTrouble={trouble !== null}>
+        <RangeRow
+          // Drawn anew once it is read, or the thumb would glide there from none.
+          key={held === null ? "unread" : "read"}
+          className={styles.delay}
+          label={t("lights:signal.profile.delay")}
+          valueLabel={(v) => t("lights:signal.profile.delayValue", { ms: Math.round(v) })}
+          min={OUTPUT_DELAY_RANGE_MS.min}
+          max={OUTPUT_DELAY_RANGE_MS.max}
+          step={10}
+          value={held ?? 0}
+          disabled={held === null}
+          onChange={change}
+          testId="on-screen-delay-slider"
+        />
         <span className={styles.value} role="status" data-testid="on-screen-delay">
           {isMeasured
-            ? t("lights:signal.profile.delayValue", { ms: Math.round(result.medianMs) })
+            ? t("lights:delay.toLights", { ms: Math.round(result.medianMs) })
             : t(isUnseen ? "lights:delay.unseen" : session.starting ? "hue:look.starting" : "lights:delay.measuring")}
         </span>
-        <Done onDone={() => void closeOnScreen()} />
+        <Done onDone={done} />
       </Bar>
     </div>
   );

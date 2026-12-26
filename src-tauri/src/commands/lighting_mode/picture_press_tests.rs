@@ -28,6 +28,7 @@ use crate::commands::displays::{
 };
 use crate::commands::hue::state_store::HueRuntimeTriggerSource;
 use crate::commands::local_outputs::LocalOutputRegistry;
+use crate::commands::on_screen::delay::{set_on_screen_delay, SetOnScreenDelayPayload};
 use crate::commands::on_screen::looks::set_on_screen_look;
 use crate::commands::on_screen::scene::{start_scene, stop_scene};
 use crate::commands::on_screen::session::{OnScreenResult, OnScreenSession, Shown};
@@ -865,5 +866,52 @@ fn a_look_moves_the_light_as_it_is_dragged_and_stays_once_it_is_kept() {
         assert_eq!(rig.running().kind, LightingModeKind::Ambilight);
         assert_eq!(looks().map(|look| look.dy), kept);
         assert_eq!(saved()["dy"].as_f64().map(|dy| dy as f32), kept);
+    }
+}
+
+/// The slider of the main window, which is hidden behind the flash: the mode under it, the page and the file have
+/// what was let go.
+#[test]
+fn a_delay_holds_the_lights_back_as_it_is_dragged_and_stays_once_it_is_kept() {
+    let rig = previewing();
+    choose(&rig, LightingModeKind::Ambilight, &["usb"]);
+    let held = || {
+        let state = rig.state();
+        let owner = state.runtime.lock().unwrap();
+        let live = owner.ambilight_live.as_ref().expect("a worker runs");
+        live.read_output_delay().as_millis()
+    };
+    let shown = || {
+        rig.state()
+            .snapshot
+            .read()
+            .mode
+            .ambilight
+            .unwrap()
+            .output_delay_ms
+    };
+    let drag = |delay_ms, keep| {
+        let payload = SetOnScreenDelayPayload { delay_ms, keep };
+        block_on(set_on_screen_delay(rig.handle(), payload)).code
+    };
+    preview(&rig).close_for_test();
+    assert_eq!(drag(90, true), "ON_SCREEN_NOT_OPEN");
+
+    for (kept, dragged) in [(120, 40), (0, 200)] {
+        play(&rig, SceneKind::Delay);
+        assert_eq!(drag(kept, true), "ON_SCREEN_UPDATED");
+        assert_eq!(held(), u128::from(kept));
+        assert_eq!(drag(dragged, false), "ON_SCREEN_UPDATED");
+        assert_eq!(held(), u128::from(dragged), "the lights did not follow");
+
+        block_on(stop_scene(rig.handle())).unwrap();
+
+        assert_eq!(held(), u128::from(kept));
+        assert_eq!(shown(), Some(kept));
+        let saved = rig.saved("lightingMode").unwrap();
+        assert_eq!(saved["ambilight"]["outputDelayMs"], json!(kept));
+        play(&rig, SceneKind::Delay);
+        assert_eq!(held(), u128::from(kept), "it is tried with what is set");
+        block_on(stop_scene(rig.handle())).unwrap();
     }
 }

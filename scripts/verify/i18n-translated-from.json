@@ -601,6 +601,8 @@
   "lights:bar.saysMore": "05ec270d",
   "lights:bar.title": "18786940",
   "lights:delay.measuring": "a1f421df",
+  "lights:delay.saveFailed": "207900b3",
+  "lights:delay.toLights": "b4e44550",
   "lights:delay.try": "85d6c071",
   "lights:delay.unseen": "db246e45",
   "lights:dock.count": "a678485f",

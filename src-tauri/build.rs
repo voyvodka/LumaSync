@@ -39,6 +39,7 @@ const APP_COMMANDS: &[&str] = &[
     "close_on_screen",
     "get_on_screen",
     "touch_on_screen",
+    "set_on_screen_delay",
     "set_on_screen_look",
     "set_on_screen_picture",
     "subscribe_on_screen_colors",

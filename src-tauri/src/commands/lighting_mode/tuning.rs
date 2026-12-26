@@ -634,6 +634,15 @@ impl TuningCell {
         }
     }
 
+    /// The delay was set where no payload is sent, so the one stored has it too. With none stored the saved one counts.
+    pub(crate) fn keep_delay(&self, delay_ms: u16) {
+        let mut inner = self.lock();
+        if let Some(ambilight) = inner.stored.ambilight.as_mut() {
+            ambilight.output_delay_ms = Some(delay_ms);
+            inner.stored.generation += 1;
+        }
+    }
+
     /// A saved setting the running mode reads changed, so the next transaction
     /// re-applies even when its request names nothing new.
     pub(crate) fn mark_stale(&self) {

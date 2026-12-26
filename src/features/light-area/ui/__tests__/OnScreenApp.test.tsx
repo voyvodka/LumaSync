@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ReadLightAreasArgs, ReadLightAreasResult } from "@/shared/contracts/lightAreas";
-import type { AreaSession, OnScreenResult, OnScreenSession, OpenOnScreenPayload, SetOnScreenLookPayload } from "@/shared/contracts/onScreen";
+import type { AreaSession, OnScreenResult, OnScreenSession, OpenOnScreenPayload, SetOnScreenDelayPayload, SetOnScreenLookPayload } from "@/shared/contracts/onScreen";
 import { mockCommands } from "@/test/mockCommands";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string, values?: Record<string, unknown>) => (values ? `${key} ${Object.values(values).join()}` : key) }) }));
@@ -15,7 +15,7 @@ vi.mock("@tauri-apps/api/event", () => ({
     return Promise.resolve(() => heard.delete(event));
   },
 }));
-vi.mock("@/features/persistence/shellStore", () => ({ shellStore: { load: () => Promise.resolve({}), onSaved: () => () => {} } }));
+vi.mock("@/features/persistence/shellStore", () => ({ shellStore: { load: () => Promise.resolve({ lightingMode: { kind: "ambilight", ambilight: { brightness: 1, outputDelayMs: 80 } } }), onSaved: () => () => {} } }));
 
 const AREA: AreaSession = {
   state: "open",
@@ -57,6 +57,10 @@ const invoke = mockCommands({
   set_on_screen_look: ({ payload }: { payload: SetOnScreenLookPayload }) => {
     said.push(payload.keep ? "keep" : "live");
     return { code: set(payload) as "ON_SCREEN_UPDATED", message: "", details: null };
+  },
+  set_on_screen_delay: ({ payload: { delayMs, keep } }: { payload: SetOnScreenDelayPayload }) => {
+    said.push(`${keep ? "keep" : "live"} ${delayMs}`);
+    return { code: "ON_SCREEN_UPDATED" as const, message: "", details: null };
   },
   set_on_screen_picture: () => result("ON_SCREEN_UPDATED"),
   open_on_screen: ({ payload }: { payload: OpenOnScreenPayload }) => {
@@ -173,7 +177,7 @@ describe("a lamp set on the real screen", () => {
   });
 });
 
-it("shows the delay alone, once it is measured", async () => {
+it("has the delay's own slider and how long a flash takes, and saves what was set before it closes", async () => {
   session = { state: "open", show: "delay", displayId: "tv", starting: false, content: AREA.content };
   render(<OnScreenApp />);
   expect(await screen.findByTestId("on-screen-delay")).toHaveTextContent("lights:delay.measuring");
@@ -182,6 +186,12 @@ it("shows the delay alone, once it is measured", async () => {
   expect(screen.getByTestId("on-screen-delay")).toHaveTextContent("lights:delay.unseen");
   act(() => heard.get("on-screen://delay")!({ samplesMs: [82, 84], medianMs: 83.4, dropped: 2 }));
   expect(screen.getByTestId("on-screen-delay")).toHaveTextContent("83");
+  const slider = screen.getByTestId("on-screen-delay-slider");
+  expect(slider).toHaveValue("80");
+  fireEvent.change(slider, { target: { value: "120" } });
+  fireEvent.change(slider, { target: { value: "150" } });
+  await waitFor(() => expect(said).toContain("live 150"));
   await userEvent.setup().click(screen.getByTestId("on-screen-done"));
-  expect(said).toContain("close");
+  await waitFor(() => expect(said).toContain("close"));
+  expect(said.filter((one) => one !== "touch")).toEqual(["live 150", "keep 150", "close"]);
 });

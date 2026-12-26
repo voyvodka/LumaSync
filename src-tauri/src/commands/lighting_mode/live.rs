@@ -114,6 +114,11 @@ impl AmbilightLiveSettings {
         Duration::from_millis(self.output_delay_ms.load(Ordering::Relaxed).into())
     }
 
+    pub(super) fn hold_back(&self, delay_ms: u16) {
+        self.output_delay_ms.store(delay_ms, Ordering::Relaxed);
+        self.wake.poke();
+    }
+
     pub(super) fn read_brightness(&self) -> f32 {
         f32::from_bits(self.brightness.load(Ordering::Relaxed))
     }

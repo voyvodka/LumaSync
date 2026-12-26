@@ -1002,8 +1002,10 @@ follow their places in the room, and a row of dots along the edge said they hung
 discs with arrows, so that at the edge of the picture they do not read as a light either. A lamp of several parts has
 one middle and one width, and its parts keep their distances.
 
-"Try" beside Delay is the same session with another thing in it: the screen turns black and white, and the bar says
-how long that took to the lights.
+"Try" beside Delay is the same session with another thing in it: the screen turns black and white, and the bar has
+the slider itself, since the main window is hidden behind the flash on a single screen: the same setting
+(`set_on_screen_delay`), tried live and saved as it is let go. Beside it stands how long a flash takes to the lights, what is
+set included.
 
 **One Rust session owns it** (`commands/on_screen/session.rs`, `OnScreenSession`), told on `on-screen://session` to
 its windows and to the main one (`onScreenStore.ts`). While it is open Ambilight runs on the user's settings, borrowed
@@ -1019,7 +1021,7 @@ after its window came (`PAGE_SILENT`). A page that breaks ends it from its error
 the lights change after, since a change of the lights can wait on a slow bridge.
 
 **What is dragged is kept as it is let go, by Rust.** Each move goes to the worker's cell alone, over the room as it is
-saved (`set_on_screen_look`), at most one a frame and one on its way (`lookSender.ts`); the one with `keep` is written to
+saved (`set_on_screen_look`), at most one a frame and one on its way (`dragSender.ts`); the one with `keep` is written to
 the record of every part of the lamp. A record is needed for that, so the Hue page first saves the place of a light the room has
 never seen. An end takes the unsaved ones with it, and the room is read from the file again.
 
@@ -1100,7 +1102,7 @@ inside another branch's binary that way.
 | Window | App commands |
 |---|---|
 | `main` | every one its `*Api.ts` bridges reach, and `simulate_hue_fault` for the dev mock's panel, which passes it through to Rust from this window |
-| `on-screen-area-*` | `get_shell_state` (the language and the interface size); `get_on_screen`, `open_on_screen` (another lamp), `close_on_screen`, `touch_on_screen`, `set_on_screen_look`, `set_on_screen_picture`, `subscribe_on_screen_colors`, `read_light_areas`. No settings write: Rust saves where a light looks |
+| `on-screen-area-*` | `get_shell_state` (the language and the interface size); `get_on_screen`, `open_on_screen` (another lamp), `close_on_screen`, `touch_on_screen`, `set_on_screen_look`, `set_on_screen_delay`, `set_on_screen_picture`, `subscribe_on_screen_colors`, `read_light_areas`. No settings write: Rust saves where a light looks |
 | `on-screen-picture-*` | `get_shell_state` (the language at boot); `get_on_screen` (what to draw) |
 | `calibration-overlay-*` | none |
 | no window | `request_notification_permission` — registered, but nothing in the frontend calls it. The bare mode and Hue commands the lighting transaction replaced ([`lighting-transaction.md`](lighting-transaction.md)) are no longer registered at all |

@@ -12,7 +12,7 @@ use crate::commands::shell_state::{update_from_rust, StateMap};
 use crate::commands::status::CommandStatus;
 use crate::models::room_map::{known_look, HueLookAt};
 
-const ON_SCREEN_SAVE_FAILED: &str = "ON_SCREEN_SAVE_FAILED";
+pub(super) const ON_SCREEN_SAVE_FAILED: &str = "ON_SCREEN_SAVE_FAILED";
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]

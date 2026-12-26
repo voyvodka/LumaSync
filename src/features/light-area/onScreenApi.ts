@@ -9,6 +9,7 @@ import {
   type OnScreenSession,
   type OnScreenStatusCode,
   type OpenOnScreenPayload,
+  type SetOnScreenDelayPayload,
   type SetOnScreenLookPayload,
   type SetOnScreenLookStatusCode,
   type SubscribeOnScreenColorsStatusCode,
@@ -66,6 +67,17 @@ export async function setOnScreenLook(
     return await invoker(ON_SCREEN_COMMANDS.SET_LOOK, { payload });
   } catch (error) {
     return failure(ON_SCREEN_COMMANDS.SET_LOOK, ON_SCREEN_STATUS.SAVE_FAILED, error);
+  }
+}
+
+export async function setOnScreenDelay(
+  payload: SetOnScreenDelayPayload,
+  invoker: CommandInvoker = invokeCommand,
+): Promise<CommandStatusOf<SetOnScreenLookStatusCode>> {
+  try {
+    return await invoker(ON_SCREEN_COMMANDS.SET_DELAY, { payload });
+  } catch (error) {
+    return failure(ON_SCREEN_COMMANDS.SET_DELAY, ON_SCREEN_STATUS.SAVE_FAILED, error);
   }
 }
 

@@ -203,6 +203,8 @@ const lights: AddedCatalogue<typeof enLights> = {
     try: "Testen",
     measuring: "Wird gemessen …",
     unseen: "Noch kein Wechsel hat die Lichter erreicht",
+    toLights: "Bis zu den Lichtern: {{ms}} ms",
+    saveFailed: "Das ließ sich nicht speichern.",
   },
   signal: {
     linkBudget: {

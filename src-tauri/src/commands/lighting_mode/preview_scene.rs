@@ -10,7 +10,7 @@ use log::warn;
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::borrowed::build_lamp_sink;
-use super::config::{LightingModeConfig, LightingModeKind};
+use super::config::{LightingModeConfig, LightingModeKind, OUTPUT_DELAY_RANGE_MS};
 use super::hydrate::{hydrate_mode_payload, stamp_stand_in};
 use super::latency::{LatencyResult, LatencySink};
 use super::led_test_pattern::{
@@ -22,7 +22,7 @@ use super::outputs::{
     ambilight_payload_for, chosen_targets, dark_while_away, join_local_sink, latest_choice,
 };
 use super::runtime::LightingRuntimeState;
-use super::snapshot::{OutputTarget, OutputTargets};
+use super::snapshot::{OutputTarget, OutputTargets, SnapshotSink};
 use super::strip_set::{strips_from, StripSet};
 use super::transition::{
     apply_mode_change, note_applied_mode, run_mode_transition, switch_off_left_strips, ApplyRequest,
@@ -164,13 +164,13 @@ fn light_scene<R: Runtime>(
     config.room_geometry = with_looks(config.room_geometry, &looks, hue_runtime_state.inner());
     if measuring {
         // A flip must reach the output as it is: unsmoothed — a saved preset
-        // would win over the alpha, so it goes too — the frame uncropped, and not held back.
+        // would win over the alpha, so it goes too — and the frame uncropped. It is held back as long as the
+        // user has the lights held back, which is what is tried.
         let ambilight = config.ambilight.get_or_insert_with(Default::default);
         ambilight.smoothing_alpha = Some(1.0);
         ambilight.lighting_smoothing_preset = None;
         ambilight.hue_intensity_preset = None;
         ambilight.black_border_detection = false;
-        ambilight.output_delay_ms = None;
     }
     let telemetry_state = app.state::<RuntimeTelemetryState>();
     let preview_session = app.state::<OnScreenState>();
@@ -517,6 +517,40 @@ pub fn publish_looks<R: Runtime>(app: &AppHandle<R>) {
     if let Some(cell) = &owner.room_geometry_live {
         cell.publish(room);
     }
+}
+
+/// How long the lights are held back while the delay is tried: in the running scene at once, and with `keep` for good,
+/// as the slider in the main window does it. The mode under the scene comes back with it.
+pub fn hold_lights_back<R: Runtime>(
+    app: &AppHandle<R>,
+    delay_ms: u16,
+    keep: bool,
+) -> Result<(), String> {
+    let delay_ms = delay_ms.clamp(OUTPUT_DELAY_RANGE_MS.0, OUTPUT_DELAY_RANGE_MS.1);
+    let state = app.state::<LightingRuntimeState>();
+    {
+        let mut owner = state.lock_owner_recovered();
+        if owner.preview.scene == Some(SceneKind::Delay) {
+            if let Some(live) = &owner.ambilight_live {
+                live.hold_back(delay_ms);
+            }
+        }
+        let prior = owner.preview.session_prior.as_mut().filter(|_| keep);
+        if let Some(ambilight) = prior.and_then(|prior| prior.ambilight.as_mut()) {
+            ambilight.output_delay_ms = Some(delay_ms);
+        }
+    }
+    if !keep {
+        return Ok(());
+    }
+    state.tuning.keep_delay(delay_ms);
+    let sink: Arc<dyn SnapshotSink> = Arc::new(app.clone());
+    state.snapshot.publish_coalesced(sink, |snapshot| {
+        if let Some(ambilight) = snapshot.mode.ambilight.as_mut() {
+            ambilight.output_delay_ms = Some(delay_ms);
+        }
+    });
+    shell_state::keep_output_delay(app, delay_ms)
 }
 
 #[cfg(test)]

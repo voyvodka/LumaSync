@@ -203,6 +203,8 @@ const lights: AddedCatalogue<typeof enLights> = {
     try: "Essayer",
     measuring: "Mesure…",
     unseen: "Aucun changement n’a encore atteint les lumières",
+    toLights: "Jusqu’aux lumières : {{ms}} ms",
+    saveFailed: "Enregistrement impossible.",
   },
   signal: {
     linkBudget: {

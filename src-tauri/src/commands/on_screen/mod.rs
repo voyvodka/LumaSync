@@ -6,9 +6,11 @@
 //! - `exclusion` — keeping the overlay out of the live capture.
 //! - `scene` — what plays meanwhile, and the lights it borrows.
 //! - `looks` — where a light is told to look, live and saved.
+//! - `delay` — how long the lights are held back, live and saved.
 //! - `colours` — the lamps' colours, for the overlay.
 
 pub mod colours;
+pub mod delay;
 pub mod exclusion;
 pub mod looks;
 pub mod scene;
