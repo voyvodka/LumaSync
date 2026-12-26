@@ -103,6 +103,12 @@ mod frame_pipeline_tests;
 mod outputs_tests;
 
 #[cfg(test)]
+mod recording_tests;
+
+#[cfg(test)]
+mod source_tests;
+
+#[cfg(test)]
 mod away_tests;
 
 #[cfg(test)]

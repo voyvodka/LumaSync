@@ -77,7 +77,7 @@ const shell: AddedCatalogue<typeof enShell> = {
       stopFailed: "{{targets}} : l’arrêt a échoué, la lumière est encore allumée",
       stopFailedUsb: "{{targets}} : l’arrêt a échoué – passez le mode sur Éteint pour arrêter le ruban",
       onScreen: {
-        noLight: "Réglage à l’écran impossible – aucune lumière ne peut le montrer",
+        noLight: "Aucune lumière pour le montrer – connectez-en ou allumez-en une d’abord",
         noHue: "Réglage à l’écran impossible – Hue n’est pas allumé",
         noRoom: "Réglage à l’écran impossible – la pièce enregistrée est illisible",
         noDisplay: "Réglage à l’écran impossible – aucun écran n’est connecté",

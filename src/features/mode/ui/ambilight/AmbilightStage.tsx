@@ -26,8 +26,8 @@ interface AmbilightStageProps {
   disabled?: boolean;
   /** The serial link's frame ceiling, said when it holds the strip back. */
   linkNote?: string | null;
-  /** Where each lamp looks; for the page alone. */
-  lamps?: ReactNode;
+  /** What is opened over the screen; for the page alone. */
+  screenRows?: ReactNode;
   onChange: (next: AmbilightPayload) => void;
 }
 
@@ -40,7 +40,7 @@ export function AmbilightStage({
   dense = false,
   disabled = false,
   linkNote = null,
-  lamps,
+  screenRows,
   onChange,
 }: AmbilightStageProps) {
   const { t } = useTranslation();
@@ -127,7 +127,7 @@ export function AmbilightStage({
             testId="ambilight-delay"
           />
         )}
-        {lamps}
+        {screenRows}
       </StageGrid>
       {/* role="status", never "alert": the ceiling is derived once at worker start, a steady fact. */}
       <StageNote open={Boolean(linkNote)}>{linkNote ? <Callout tone="warning">{linkNote}</Callout> : null}</StageNote>

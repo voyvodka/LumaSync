@@ -6,9 +6,15 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use super::frame_pipeline::{
+    strip_topology_for, AmbilightFramePipeline, FramePipelineConfig, FrameSettings, Reads,
+    StageConfig,
+};
 use super::live::{AmbilightLiveSettings, RoomGeometryLive};
 use super::pacing::StripPace;
-use super::sampling::{hue_sample_table, BlackBorderCache, FrameSampler, HueSampleTable};
+use super::sampling::{
+    hue_sample_table, BlackBorderCache, FrameSampler, HueSampleTable, SampleWindow,
+};
 use super::smoothing::{decay, smoothstep, Pace, SMOOTHING_REFERENCE_INTERVAL};
 use super::strip_set::StripSpec;
 use super::test_support::{worker_test_guard, ServesOnce, SteppedTime};
@@ -828,15 +834,299 @@ pub(crate) mod alloc_count {
             unsafe { System.dealloc(ptr, layout) }
         }
     }
+
+    /// (allocations, bytes requested) made by `f` on this thread.
+    pub fn measure(f: impl FnOnce()) -> (usize, usize) {
+        restart();
+        f();
+        ACTIVE.with(|active| active.set(false));
+        (COUNT.with(Cell::get), BYTES.with(Cell::get))
+    }
+
+    /// Start counting on this thread from zero, for a thread the test does not
+    /// drive directly — the serial writer counts from inside its port.
+    pub fn restart() {
+        COUNT.with(|count| count.set(0));
+        BYTES.with(|total| total.set(0));
+        ACTIVE.with(|active| active.set(true));
+    }
+
+    /// Allocations on this thread since the last `restart`.
+    pub fn count_so_far() -> usize {
+        COUNT.with(Cell::get)
+    }
 }
 
 #[global_allocator]
 static COUNTING_ALLOCATOR: alloc_count::CountingAllocator = alloc_count::CountingAllocator;
 
-// ---------------------------------------------------------------------------
-// Timing report — local only. Run it in release for numbers worth quoting:
-//   cargo test --release --lib frame_budget_report -- --ignored --nocapture
-// ---------------------------------------------------------------------------
+fn strip_300() -> LedCalibrationConfig {
+    calibration(90, 60, 90, 60)
+}
+
+/// `start_ambilight_worker` without the thread, the capture or the telemetry:
+/// the same constructors, then per frame `sample` → `analyze` →
+/// `advance` → the serial sink, in the worker's order, one `FRAME_GAP` apart.
+struct PipelineRun {
+    pipeline: AmbilightFramePipeline,
+    led_sequence: Vec<LedSequenceItem>,
+    strip_shape: StripShape,
+    sink: SerialSink,
+    now: Instant,
+}
+
+impl PipelineRun {
+    fn new(
+        led_calibration: &LedCalibrationConfig,
+        live_settings: &AmbilightLiveSettings,
+        room_geometry: Arc<RoomGeometryLive>,
+        profile: FirmwareProfile,
+        chip_type: LedChipType,
+        bridge: LedOutputBridge,
+    ) -> Self {
+        Self::corrected(
+            led_calibration,
+            live_settings,
+            room_geometry,
+            StripWire::of(profile, chip_type),
+            bridge,
+            &color_correction(),
+        )
+    }
+
+    fn corrected(
+        led_calibration: &LedCalibrationConfig,
+        live_settings: &AmbilightLiveSettings,
+        room_geometry: Arc<RoomGeometryLive>,
+        wire: StripWire,
+        bridge: LedOutputBridge,
+        correction: &ColorCorrectionConfig,
+    ) -> Self {
+        let sink = SerialSink::on_wire(
+            bridge,
+            Some(PORT.to_string()),
+            live_settings.read_brightness(),
+            wire,
+            correction,
+        );
+        let led_sequence = build_led_sequence(led_calibration);
+        let pipeline = AmbilightFramePipeline::new(FramePipelineConfig {
+            stages: vec![StageConfig {
+                reads: Reads::Strip {
+                    sequence: led_sequence.clone(),
+                    shape: StripShape::of(led_calibration),
+                    window: SampleWindow::Edge,
+                },
+                topology: strip_topology_for(Some(led_calibration)),
+                send_interval: sends_every(led_calibration, wire),
+            }],
+            scene_enabled: true,
+            hue_channels: Some(hue_channels()),
+            room_geometry,
+            black_border_detection: live_settings.read_black_border_detection(),
+            color_correction: correction.clone(),
+            painted: false,
+            effect: None,
+        });
+        Self {
+            pipeline,
+            led_sequence,
+            strip_shape: StripShape::of(led_calibration),
+            sink,
+            now: Instant::now(),
+        }
+    }
+
+    fn send(&mut self, live_settings: &AmbilightLiveSettings) {
+        self.sink.set_brightness(live_settings.read_brightness());
+        self.sink.set_color_order(live_settings.read_color_order());
+        self.sink
+            .send_light(self.pipeline.strip(0), self.pipeline.saturation())
+            .expect("send");
+    }
+
+    /// The worker samples its warm-up frame before the pipeline exists, so
+    /// uncropped and without touching the border cache.
+    fn warmup(&mut self, frame: &CapturedFrame, live_settings: &AmbilightLiveSettings) {
+        let whole = BlackBorderInsets::default();
+        let sampled = sampled_within(frame, &self.led_sequence, &self.strip_shape, &whole);
+        self.pipeline
+            .seed_strips(std::slice::from_ref(&sampled), self.now);
+        self.send(live_settings);
+    }
+
+    fn frame(
+        &mut self,
+        raw_frame: &CapturedFrame,
+        live_settings: &AmbilightLiveSettings,
+    ) -> Option<&[HueRgb]> {
+        self.now += FRAME_GAP;
+        self.pipeline.sample(raw_frame);
+        let settings = FrameSettings {
+            black_border_detection: live_settings.read_black_border_detection(),
+            alpha_ceiling: live_settings.read_smoothing_alpha(),
+            saturation: live_settings.read_saturation(),
+            output_delay: Duration::ZERO,
+        };
+        self.pipeline.analyze(raw_frame, settings, self.now);
+        self.pipeline.advance(self.now);
+        self.send(live_settings);
+        self.pipeline.hue_colors()
+    }
+
+    /// An output step with no new frame, `dt` after the last one.
+    fn tick(&mut self, dt: Duration, live_settings: &AmbilightLiveSettings) {
+        self.now += dt;
+        self.pipeline.advance(self.now);
+        self.send(live_settings);
+    }
+}
+
+/// What one steady-state frame may allocate: nothing. The sampled strip, the
+/// smoothers, the Hue path, the scene stage, the border cache and the sink, with
+/// its bytes and its packet, reuse their buffers.
+const ALLOCS_PER_FRAME: usize = 0;
+
+/// An output step with no new frame encodes the strip into the packet it has.
+const ALLOCS_PER_TICK: usize = 0;
+
+/// The port behind the production serial writer. It runs on the writer
+/// thread, so it is where that thread's allocations are counted: each write
+/// reads what the writer allocated since the previous one, past warm-up.
+struct CountingPort {
+    writes: Arc<AtomicUsize>,
+    writer_allocs: Arc<AtomicUsize>,
+}
+
+/// Writes before the writer's two ping-pong buffers have both grown.
+const WRITER_WARM_WRITES: usize = 4;
+
+impl std::io::Write for CountingPort {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.writes.fetch_add(1, Ordering::SeqCst) >= WRITER_WARM_WRITES {
+            self.writer_allocs
+                .fetch_add(alloc_count::count_so_far(), Ordering::SeqCst);
+        }
+        std::hint::black_box(buf);
+        alloc_count::restart();
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn gamma_curve_builds() -> usize {
+    crate::commands::led_output::gamma_lut_builds_on_this_thread()
+}
+
+fn assert_steady_frames_within_budget(
+    led_calibration: &LedCalibrationConfig,
+    (width, height): (u32, u32),
+    profile: FirmwareProfile,
+    chip_type: LedChipType,
+    room: RoomSampling,
+) {
+    const WARM_FRAMES: usize = 8;
+    let frames = scene_frames(width, height, 40);
+    let live = live_settings();
+    let room = RoomGeometryLive::new(Some(room));
+
+    let writes = Arc::new(AtomicUsize::new(0));
+    let writer_allocs = Arc::new(AtomicUsize::new(0));
+    let (port_writes, port_allocs) = (Arc::clone(&writes), Arc::clone(&writer_allocs));
+    let bridge = LedOutputBridge::with_serial_writer_for_tests(move |_| {
+        Ok(Box::new(CountingPort {
+            writes: Arc::clone(&port_writes),
+            writer_allocs: Arc::clone(&port_allocs),
+        }))
+    });
+
+    let before_construction = gamma_curve_builds();
+    let mut run = PipelineRun::new(
+        led_calibration,
+        &live,
+        room,
+        profile,
+        chip_type,
+        bridge.clone(),
+    );
+    let after_construction = gamma_curve_builds();
+    assert!(
+        after_construction > before_construction,
+        "construction must register its own curves, or the zero below proves nothing"
+    );
+
+    // Past the first border detection, the first two (logged) scene frames and
+    // the growth of every scratch buffer.
+    // The writer is let catch up after every send: a frame that replaces one still waiting
+    // leaves the second buffer unused, and its first growth then lands in a measured frame.
+    run.warmup(&frames[0], &live);
+    bridge.wait_idle_for_tests(PORT);
+    for frame in &frames[1..WARM_FRAMES] {
+        run.frame(frame, &live);
+        bridge.wait_idle_for_tests(PORT);
+    }
+
+    let leds = led_calibration.total_leds;
+    let before_steady = gamma_curve_builds();
+    for (n, frame) in frames[WARM_FRAMES..].iter().enumerate() {
+        let (allocs, bytes) = alloc_count::measure(|| {
+            std::hint::black_box(run.frame(frame, &live));
+        });
+        assert_eq!(
+            allocs, ALLOCS_PER_FRAME,
+            "steady frame {n} ({leds} LEDs, {profile:?}/{chip_type:?}) asked for {bytes} bytes"
+        );
+        bridge.wait_idle_for_tests(PORT);
+        let (allocs, bytes) = alloc_count::measure(|| {
+            run.tick(Duration::from_millis(16), &live);
+        });
+        assert_eq!(
+            allocs, ALLOCS_PER_TICK,
+            "output step after frame {n} ({leds} LEDs, {profile:?}/{chip_type:?}) asked for {bytes} bytes"
+        );
+        bridge.wait_idle_for_tests(PORT);
+    }
+    assert_eq!(
+        gamma_curve_builds(),
+        before_steady,
+        "a steady frame tabulated a gamma curve; build it once per worker"
+    );
+
+    bridge.wait_idle_for_tests(PORT);
+    assert!(
+        writes.load(Ordering::SeqCst) > WRITER_WARM_WRITES,
+        "the writer never got past warm-up, so it was never measured"
+    );
+    assert_eq!(
+        writer_allocs.load(Ordering::SeqCst),
+        0,
+        "the serial writer allocated per frame ({leds} LEDs, {profile:?}/{chip_type:?}); \
+         it must reuse its two buffers"
+    );
+}
+
+#[test]
+fn steady_frame_allocations_and_lut_builds_stay_within_budget() {
+    let placements = vec![placement(0, -0.2, 0.5, Some(0.8))];
+    let with_tv = room_geometry(placements.clone());
+    assert_steady_frames_within_budget(
+        &strip_164(),
+        (FRAME_W, FRAME_H),
+        FirmwareProfile::LumaSyncV1,
+        LedChipType::Ws2812bGrb,
+        with_tv.clone(),
+    );
+    assert_steady_frames_within_budget(
+        &strip_300(),
+        (640, 400),
+        FirmwareProfile::LumaSyncV1,
+        LedChipType::Sk6812Rgbw,
+        with_tv,
+    );
+}
 
 #[test]
 fn a_worker_that_panics_is_counted_out_and_its_stop_returns() {

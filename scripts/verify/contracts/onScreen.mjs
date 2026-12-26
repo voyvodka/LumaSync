@@ -32,6 +32,15 @@ for (const name of ["ON_SCREEN_LABEL_PREFIX", "ON_SCREEN_PICTURE_LABEL_PREFIX"])
   );
 }
 
+console.log("\n[ Test scenes — Rust ↔ onScreen.ts ]");
+const rustScenes = [...(rustOnScreen.match(/pub enum TestScene\s*\{([\s\S]*?)\n\}/)?.[1] ?? "").matchAll(/^    ([A-Z][A-Za-z]*)\b/gm)].map((m) => m[1][0].toLowerCase() + m[1].slice(1));
+const tsScenes = [...(onScreenSource.match(/TEST_SCENES = \[([^\]]*)\]/)?.[1] ?? "").matchAll(/"([A-Za-z]+)"/g)].map((m) => m[1]);
+check(
+  rustScenes.length > 0 && rustScenes.join() === tsScenes.join(),
+  `TEST_SCENES matches Rust TestScene in order (${tsScenes.join(" ")})`,
+  `TEST SCENE DRIFT:\n     Rust: ${rustScenes.join(" ")}\n     TS  : ${tsScenes.join(" ")}`
+);
+
 console.log("\n[ LED test pattern kinds — Rust ↔ ledTest.ts parity ]");
 const rustTestPatternSource = readOrEmpty(
   resolve(ROOT, "src-tauri/src/commands/test_pattern.rs"),

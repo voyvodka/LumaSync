@@ -14,6 +14,7 @@ import {
   type OnScreenSession,
   type OnScreenStatusCode,
   type OpenOnScreenPayload,
+  type TestScene,
 } from "../../src/shared/contracts/onScreen";
 import type { HueChannelPlacement, HueLookAt } from "../../src/shared/contracts/roomMap";
 import { displaySnapshot } from "../displays";
@@ -31,6 +32,7 @@ const CLOSED: OnScreenSession = { state: "closed", endedBy: null };
 const FRAME_MS = 50;
 
 let session: OnScreenSession = CLOSED;
+let testScene: TestScene = "edgeTour";
 let feed: ReturnType<typeof setInterval> | null = null;
 
 /** A test has the lights until something is set on the screen; the lighting says how it ends. */
@@ -58,6 +60,10 @@ export function endOnScreen(endedBy: OnScreenEnd = "modeChosen"): void {
   announce();
 }
 
+/** The app's own picture that is on the screen; `null` for what the user has there. */
+export const sceneOnScreen = (): TestScene | null =>
+  session.state === "open" && (session.show === "scenes" || (session.show === "area" && session.picture)) ? session.testScene : null;
+
 export const isSetOnScreen = (): boolean => session.state === "open";
 
 /** What it lights, whatever the mode under it does; `null` while nothing is set. */
@@ -81,7 +87,8 @@ function open(payload: OpenOnScreenPayload): OnScreenResult {
   const isAnother = session.state === "open" && session.show !== payload.show;
   const was = session;
   makeWay();
-  session = { state: "open", displayId: displaySnapshot().capture.displayId ?? "display-1", starting: false, content: WHOLE, ...(payload.show === "area" ? { ...payload, picture: false } : payload) };
+  if (payload.show === "scenes") testScene = payload.scene ?? testScene;
+  session = { state: "open", displayId: displaySnapshot().capture.displayId ?? "display-1", starting: false, content: WHOLE, testScene, ...(payload.show === "area" ? { ...payload, picture: false } : { show: payload.show }) };
   const targets = onScreenTargets() ?? [];
   const isOthers = payload.show === "area" && payload.lights.some((light) => light.channelId === payload.channelId && light.lightId !== undefined);
   const refused = isOthers ? null : targets.length === 0 ? ON_SCREEN_STATUS.NO_OUTPUT : payload.show === "area" && !targets.includes("hue") ? ON_SCREEN_STATUS.NO_LIGHT : null;
@@ -123,9 +130,10 @@ export const onScreenHandlers = {
   },
   [ON_SCREEN_COMMANDS.GET]: () => session,
   [ON_SCREEN_COMMANDS.TOUCH]: () => null,
-  [ON_SCREEN_COMMANDS.SET_PICTURE]: ({ shown }) => {
+  [ON_SCREEN_COMMANDS.SET_PICTURE]: ({ scene }) => {
     if (session.state !== "open" || session.show !== "area") return answer(ON_SCREEN_STATUS.NOT_OPEN, "No area is being set.");
-    session = { ...session, picture: shown };
+    testScene = scene ?? testScene;
+    session = { ...session, testScene, picture: scene !== null };
     announce();
     return answer(ON_SCREEN_STATUS.UPDATED, "The picture is there, or gone.");
   },

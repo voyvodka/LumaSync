@@ -12,6 +12,7 @@ import {
   type SetOnScreenDelayPayload,
   type SetOnScreenLookPayload,
   type SetOnScreenLookStatusCode,
+  type TestScene,
   type SubscribeOnScreenColorsStatusCode,
 } from "@/shared/contracts/onScreen";
 import { type CommandStatusOf, parseCommandError } from "@/shared/contracts/status";
@@ -37,8 +38,8 @@ export const openOnScreen = (payload: OpenOnScreenPayload, invoker: CommandInvok
 export const closeOnScreen = (invoker: CommandInvoker = invokeCommand) =>
   told(ON_SCREEN_COMMANDS.CLOSE, ON_SCREEN_STATUS.CLOSE_FAILED, () => invoker(ON_SCREEN_COMMANDS.CLOSE));
 
-export const setOnScreenPicture = (shown: boolean, invoker: CommandInvoker = invokeCommand) =>
-  told(ON_SCREEN_COMMANDS.SET_PICTURE, ON_SCREEN_STATUS.OPEN_FAILED, () => invoker(ON_SCREEN_COMMANDS.SET_PICTURE, { shown }));
+export const setOnScreenPicture = (scene: TestScene | null, invoker: CommandInvoker = invokeCommand) =>
+  told(ON_SCREEN_COMMANDS.SET_PICTURE, ON_SCREEN_STATUS.OPEN_FAILED, () => invoker(ON_SCREEN_COMMANDS.SET_PICTURE, { scene }));
 
 /** `null` where the read failed: that says nothing about the session. */
 export async function getOnScreen(invoker: CommandInvoker = invokeCommand): Promise<OnScreenSession | null> {

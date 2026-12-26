@@ -1069,6 +1069,11 @@ impl LedOutputBridge {
         }
     }
 
+    #[cfg(test)]
+    pub fn wait_idle_for_tests(&self, port_name: &str) {
+        self.sender.wait_idle(port_name);
+    }
+
     /// Drop the cached port handle for `port_name`. `SerialSink::stop` still
     /// never calls this on a same-port transition — see the rationale
     /// comment there — but `release_others` (lighting_mode/strip_records.rs) calls it

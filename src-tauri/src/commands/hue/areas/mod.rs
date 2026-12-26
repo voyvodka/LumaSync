@@ -19,6 +19,8 @@ mod edit;
 mod kept;
 mod offer;
 mod place;
+#[cfg(test)]
+mod tests;
 mod wire;
 
 pub use change::HueAreaChanges;

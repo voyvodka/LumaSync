@@ -202,6 +202,19 @@ const lights: Catalogue<typeof enLights> = {
       around: "Çevre boyunca",
     },
   },
+  testScenes: {
+    row: "Işıkları bir görüntüyle dene",
+    open: "Test sahneleri",
+    noLight: "Önce bir ışığı aç",
+    own: "Kendi ekranın",
+    names: {
+      edgeTour: "Kenar turu",
+      spiral: "Sarmal",
+      sunset: "Gün batımı",
+      colorFields: "Renk alanları",
+      letterbox: "Siyah bantlı film",
+    },
+  },
   delay: {
     try: "Dene",
     measuring: "Ölçülüyor…",
