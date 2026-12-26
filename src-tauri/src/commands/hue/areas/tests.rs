@@ -1198,6 +1198,11 @@ fn an_undone_delete_makes_the_area_again_with_all_that_was_kept_for_it() {
             "roomLayouts": { "activeId": "room-1", "rooms": [
                 { "id": "room-1" }, { "id": "room-2", "config": room("area-3") }
             ] },
+            "roomCopies": {
+                "changed": [{ "roomId": "room-1", "at": 1, "left": "x", "config": room("area-4") }],
+                "removed": [{ "id": "room-3", "place": 2, "at": 2, "config": room("area-5"),
+                    "before": { "at": 1, "left": "y", "config": room("area-6") } }],
+            },
             "hueBridgeSyncedPositions": { "area-1": [{ "channelId": 0, "positionX": 0.1, "positionY": 0.2 }], "area-2": [] },
         }),
     );
@@ -1238,6 +1243,12 @@ fn an_undone_delete_makes_the_area_again_with_all_that_was_kept_for_it() {
     };
     moved(&saved("roomMap"), "area-2");
     moved(&saved("roomLayouts")["rooms"][1]["config"], "area-3");
+    let copies = saved("roomCopies");
+    moved(&copies["changed"][0]["config"], "area-4");
+    moved(&copies["removed"][0]["config"], "area-5");
+    moved(&copies["removed"][0]["before"]["config"], "area-6");
+    let whole = serde_json::to_string(&revisions.snapshot().state).unwrap();
+    assert!(!whole.contains("area-1\""), "nothing keeps the old id");
     let positions = saved("hueBridgeSyncedPositions");
     assert_eq!(positions[&new.id][0]["positionX"], 0.1);
     assert!(positions.get("area-1").is_none() && positions.get("area-2").is_some());
@@ -1392,6 +1403,7 @@ fn moving_an_area_takes_the_settings_as_they_are() {
     let odd = json!({
         "roomMap": { "hueChannels": null, "zones": [null, { "entertainmentAreaId": "old" }] },
         "roomLayouts": { "rooms": "?" },
+        "roomCopies": { "changed": 3, "removed": [null, { "before": 4 }, { "config": { "zones": [{ "entertainmentAreaId": "old" }] } }] },
         "hueBridgeSyncedPositions": [],
         "hueChangeableAreas": "?",
     });
@@ -1399,6 +1411,10 @@ fn moving_an_area_takes_the_settings_as_they_are() {
     assert_eq!(
         after["roomMap"]["zones"],
         json!([null, { "entertainmentAreaId": "new" }])
+    );
+    assert_eq!(
+        after["roomCopies"]["removed"][2]["config"]["zones"][0]["entertainmentAreaId"],
+        "new"
     );
     assert_eq!(after["hueChangeableAreas"], json!(["new"]));
 }

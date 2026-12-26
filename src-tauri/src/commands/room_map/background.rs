@@ -338,6 +338,76 @@ mod tests {
         assert_eq!(orphans, vec![orphan]);
     }
 
+    /// A picture only a copy names is what the room comes back with.
+    #[test]
+    fn a_copy_of_a_room_keeps_its_images() {
+        let scratch = Scratch::new();
+        let layers = |name: &str| {
+            let path = file_of(&scratch.0, name, 1);
+            serde_json::json!({ "imageLayers": [{ "id": "x", "path": path.to_string_lossy() }] })
+        };
+        let raw = serde_json::json!({ "shell-state": {
+            "roomMap": { "imageLayers": [] },
+            "roomCopies": {
+                "changed": [{ "roomId": "a", "config": layers("changed.png") }],
+                "removed": [
+                    { "id": "b", "config": layers("removed.png"), "before": { "config": layers("before.png") } },
+                    { "id": "c", "config": null },
+                ],
+            },
+        } })
+        .to_string();
+        let orphan = file_of(&scratch.0, "orphan.png", 1);
+
+        let orphans =
+            unreferenced_backgrounds(&scratch.0, parsed(&raw).as_ref(), later(), PRUNE_GRACE)
+                .unwrap();
+
+        assert_eq!(orphans, vec![orphan]);
+    }
+
+    /// The file as the room's writer leaves it (`roomCopies.test.ts` holds it to that).
+    #[test]
+    fn the_copies_as_they_are_written_name_their_images() {
+        let state: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../src/features/room-map/model/__tests__/fixtures/roomCopies.parity.json"
+        ))
+        .unwrap();
+        let raw = serde_json::json!({ "shell-state": state }).to_string();
+
+        let paths = parsed(&raw).unwrap().room_map_image_paths().unwrap();
+
+        let names: Vec<_> = paths
+            .iter()
+            .filter_map(|path| Path::new(path).file_name()?.to_str())
+            .collect();
+        assert_eq!(names, ["changed.png", "removed.png", "before.png"]);
+    }
+
+    #[test]
+    fn unreadable_room_copies_prune_nothing() {
+        let scratch = Scratch::new();
+        file_of(&scratch.0, "a.png", 1);
+        for copies in [
+            serde_json::json!("not a record"),
+            serde_json::json!({ "changed": [] }),
+            serde_json::json!({ "changed": {}, "removed": [] }),
+            serde_json::json!({ "changed": [], "removed": [{ "config": { "imageLayers": 3 } }] }),
+        ] {
+            let raw = serde_json::json!({ "shell-state": {
+                "roomMap": { "imageLayers": [] },
+                "roomCopies": copies,
+            } })
+            .to_string();
+            let state = parsed(&raw);
+            assert_eq!(
+                unreferenced_backgrounds(&scratch.0, state.as_ref(), later(), PRUNE_GRACE),
+                None,
+                "{raw}"
+            );
+        }
+    }
+
     #[test]
     fn unreadable_room_layouts_prune_nothing() {
         let scratch = Scratch::new();

@@ -1,20 +1,40 @@
 // Every write of a room in this window: one queue for as long as the page lives, the map on screen with its
 // undo history, and the change of rooms. The hooks only show it. See docs/architecture/room-map.md.
+import i18next, { type TFunction } from "i18next";
+
 import { hueAreaMoves } from "@/features/hue/hueAreaMoves";
 import { shellStore } from "@/features/persistence/shellStore";
 import type { SavedStrip } from "@/features/strips/model/placementStrip";
-import { stripsOf } from "@/features/strips/model/stripSelectors";
+import { type StripSource, stripsOf } from "@/features/strips/model/stripSelectors";
+import type { StoredRoomCopies, StoredRoomCopy } from "@/shared/contracts/roomCopies";
 import type { StoredRoomLayouts } from "@/shared/contracts/roomLayouts";
 import { FIRST_ROOM_ID } from "@/shared/contracts/roomLayouts";
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
 import type { ShellState } from "@/shared/contracts/shell";
 import { parseCommandError } from "@/shared/contracts/status";
+import {
+  copiesAfterList,
+  copiesWrite,
+  copyAfterOutside,
+  copyMovedAlong,
+  copyOfNow,
+  putBackKept,
+  putBackOpen,
+  type RemovalRefused,
+  type RoomsNow,
+  type RoomsWrite,
+  setRoomAside,
+  takeRoomIn,
+  withCopy,
+} from "../model/roomCopies";
 import { type HueAreaRead, lightReader, type NumberedLights, readLightsInRooms } from "../model/hueLightNumbers";
 import { imageLabel } from "../model/imageLabel";
 import { underArea } from "../model/movedArea";
 import { normalizeRoomLayouts, type RoomLayoutsWrite, writeIntoRoom } from "../model/roomLayouts";
 import { mergeEditorSave } from "../model/roomMapMerge";
+import { roomVersion } from "../model/roomVersion";
+import { normalizeRoomCopies, type StoredRooms } from "../model/storedRooms";
 import { cubeZones } from "../model/zoneCube";
 import {
   GESTURE_COALESCE_MS,
@@ -40,6 +60,8 @@ export interface ApplyOptions {
 /** Makes another room the open one: handed the layouts, this room and the saved strips as they are
  *  stored, the room's last edits in it. `null` when there is no such change to make. */
 export type RoomChange = (layouts: StoredRoomLayouts, room: RoomMapConfig, strips: readonly SavedStrip[]) => RoomLayoutsWrite | null;
+/** The same for one that has to do with the copies. */
+type CopiesChange = (...now: [...Parameters<RoomChange>, copies: StoredRoomCopies]) => (RoomLayoutsWrite & { roomCopies?: StoredRoomCopies }) | null;
 /** A change to the list, handed it and the open room as they are stored. */
 export type RoomListEdit = (layouts: StoredRoomLayouts, open: RoomMapConfig) => StoredRoomLayouts | null;
 /** `refused`: another change was under way, or this one no longer applies. */
@@ -97,9 +119,19 @@ interface OnScreen {
   waitForHand: (run: () => void) => boolean;
   /** A write from outside the editor into this map's room, and its save. */
   writeOutside: (edit: OutsideWrite["edit"]) => Promise<OutsideWriteResult>;
+  /** The room as it was before the first of those, as one step that undo takes back. `stored`: the file as it is. */
+  putBack: (stored: ShellState, unlessEdited: boolean) => Promise<PutBackResult>;
+  /** Another room opens in this turn of the queue. */
+  changeRoom: (change: CopiesChange) => Promise<RoomChangeResult>;
+  /** What was done from outside stays: no copy of the room is written later. */
+  keepAsIs: () => void;
   /** One into another room is in: `layouts` as it left them, when it changed them. */
   wroteElsewhere: (layouts: StoredRoomLayouts | undefined) => void;
 }
+
+export const newStripId = () => `usb-${crypto.randomUUID()}`;
+/** For the names two rooms share, which nothing but the words of the language can tell. */
+const wordsNow = () => i18next.t.bind(i18next) as TFunction;
 
 /** The first starts at once, so the flush of a map that closes is under way before the editor is gone. */
 function enqueue(run: () => Promise<void>): void {
@@ -114,13 +146,38 @@ function enqueue(run: () => Promise<void>): void {
 interface OwedEdit {
   roomId: string;
   edit: (room: RoomMapConfig) => RoomMapConfig;
+  copy?: CopyStep;
 }
-type StoredRooms = Pick<ShellState, "roomMap" | "roomLayouts">;
+/** What the edit does to the room's copy, in the same write: handed the one on file, answers the one after it.
+ *  Without it the copy stays. */
+type CopyStep = (found: StoredRoomCopy | undefined, was: RoomMapConfig, now: RoomMapConfig) => StoredRoomCopy | undefined;
+
+/** One edit in its room, and what it does to the room's copy. An edit of the user's for a room that was removed
+ *  from outside before it was written goes where the room is kept (`aside`). `null`: the room is gone. */
+function editInto(stored: StoredRooms, { roomId, edit, copy: step = (found) => found }: OwedEdit, aside = true): Partial<StoredRooms> | null {
+  const copies = normalizeRoomCopies(stored.roomCopies);
+  const made: { copy?: StoredRoomCopy } = {};
+  const editing = (found: StoredRoomCopy | undefined) => (was: RoomMapConfig) => {
+    const now = edit(was);
+    made.copy = copyOfNow(step(found, was, now), now);
+    return now;
+  };
+  const write = writeIntoRoom(stored, roomId, editing(copies.changed.find((one) => one.roomId === roomId)));
+  if (write) return { ...write, ...copiesWrite(copies, withCopy(copies, roomId, made.copy)) };
+  const gone = aside && copies.removed.find((room) => room.id === roomId);
+  if (!gone) return null;
+  const { before, ...room } = gone;
+  const config = editing(before)(gone.config);
+  const now = { ...room, config, ...(made.copy && { before: made.copy }) };
+  return copiesWrite(copies, { ...copies, removed: copies.removed.map((one) => (one === gone ? now : one)) });
+}
 
 /** The rooms with what is owed to them in place, in the order it was made. */
 function settleOwed<T extends StoredRooms>(stored: T, owed: readonly OwedEdit[]): T {
-  return owed.reduce((rooms, { roomId, edit }) => ({ ...rooms, ...writeIntoRoom(rooms, roomId, edit) }), stored);
+  return owed.reduce((rooms, one) => ({ ...rooms, ...editInto(rooms, one) }), stored);
 }
+
+const roomsOf = ({ roomMap, roomLayouts, roomCopies }: StoredRooms): StoredRooms => ({ roomMap, roomLayouts, roomCopies });
 
 // Not the open map's, as `writes` is not: with the map closed there is nothing on screen to save again from.
 let owed: OwedEdit[] = [];
@@ -130,7 +187,7 @@ let stopWaiting: (() => void) | null = null;
 async function settleAll(): Promise<void> {
   const due = owed;
   if (due.length === 0) return;
-  await shellStore.update((current) => settleOwed({ roomMap: current.roomMap, roomLayouts: current.roomLayouts }, due));
+  await shellStore.update((current) => settleOwed(roomsOf(current), due));
   owed = owed.filter((one) => !due.includes(one));
 }
 
@@ -153,22 +210,30 @@ function settleOnNextSave(): void {
   );
 }
 
+interface RoomEdit {
+  roomId: string;
+  edit: (room: RoomMapConfig, stored: StoredRooms & StripSource) => RoomMapConfig | null;
+  copy?: CopyStep;
+}
+
 /** One edit into the room it was made in, after any that room is still owed. `null` from `edit` drops it, and
  *  then nothing at all is written; nothing is either for a room that is gone. */
-async function storeEdit(roomId: string, edit: (room: RoomMapConfig) => RoomMapConfig | null) {
+async function storeEdit({ roomId, edit, copy }: RoomEdit, aside = false) {
   const due = owed.filter((one) => one.roomId === roomId);
-  const made: { write: Partial<RoomLayoutsWrite> | null; dropped: boolean } = { write: null, dropped: false };
+  const made = { write: null as Partial<StoredRooms> | null, dropped: false };
   await shellStore.update((current) => {
     made.dropped = false;
-    const write = writeIntoRoom(current, roomId, (room) => {
-      const next = edit(due.reduce((at, one) => one.edit(at), room));
+    const settled = settleOwed(roomsOf(current), due);
+    const asked = (room: RoomMapConfig) => {
+      const next = edit(room, { ...current, ...settled });
       made.dropped = next === null;
       return next ?? room;
-    });
-    made.write = made.dropped ? null : write;
+    };
+    const write = editInto(settled, { roomId, edit: asked, copy }, aside);
+    made.write = made.dropped || !write ? null : { ...(due.length > 0 && settled), ...write };
     return made.write;
   });
-  if (!made.dropped) owed = owed.filter((one) => !due.includes(one));
+  if (made.write) owed = owed.filter((one) => !due.includes(one));
   return made;
 }
 
@@ -194,42 +259,170 @@ export interface OutsideWrite {
  */
 export type OutsideWriteResult = "written" | "unsaved" | "failed" | "refused" | "late" | "gone";
 
-/** A write from outside the editor, into any room, whether the map is open or not. In the room on screen it
- *  waits until the user lets go of what they hold, and is an undo step of its own after theirs. */
-export function writeFromOutside({ roomId, edit, until }: OutsideWrite): Promise<OutsideWriteResult> {
-  const isLate = () => Date.now() > until;
-  const store = async (): Promise<OutsideWriteResult> => {
-    let said: OutsideWriteResult = "written";
-    const { write, dropped } = await storeEdit(roomId, (room) => {
-      // Here and not before the file's turn, which can be long in coming.
-      if (isLate()) {
-        said = "late";
-        return null;
-      }
-      const patch = edit(room);
-      said = patch === null ? "refused" : "written";
-      const next = patch === null ? room : editedRoom(roomId, room, { type: "apply", patch });
-      return next === room ? null : next;
-    });
-    if (write) screen?.wroteElsewhere(write.roomLayouts);
-    return write || dropped ? said : "gone";
-  };
+/** `run` in its turn of the queue, handed the map when `roomId` is on screen: then it waits until the user
+ *  lets go of what they hold there. Up to its first `await` nobody can take hold of anything again, so what it
+ *  does to the screen it does before, and what it needs from the file is read by `prepare`. */
+function inTurn<T, P = undefined>(roomId: string | null, failed: T, run: (open: OnScreen | null, prepared: P) => Promise<T>, prepare?: () => Promise<P>): Promise<T> {
   return new Promise((resolve) => {
     const ask = () =>
       enqueue(async () => {
-        const open = screen?.roomId() === roomId ? screen : null;
-        if (open?.waitForHand(ask)) return;
         try {
-          if (open && isLate()) resolve("late");
-          else resolve(await (open ? open.writeOutside(edit) : store()));
+          const prepared = (await prepare?.()) as P;
+          const open = roomId !== null && screen?.roomId() === roomId ? screen : null;
+          if (open?.waitForHand(ask)) return;
+          resolve(await run(open, prepared));
         } catch (err) {
-          console.error(`[LumaSync] Room write from outside failed: ${parseCommandError(err).message}`);
-          resolve("failed");
+          console.error(`[LumaSync] Room write from outside the editor failed: ${parseCommandError(err).message}`);
+          resolve(failed);
         }
       });
     ask();
   });
 }
+
+/** A write from outside the editor, into any room, whether the map is open or not. In the room on screen it
+ *  waits until the user lets go of what they hold, and is an undo step of its own after theirs. The first one
+ *  leaves a copy of the room as it was, in the same write. */
+export function writeFromOutside({ roomId, edit, until }: OutsideWrite): Promise<OutsideWriteResult> {
+  const isLate = () => Date.now() > until;
+  return inTurn<OutsideWriteResult>(roomId, "failed", async (open) => {
+    if (open) return isLate() ? "late" : open.writeOutside(edit);
+    let said: OutsideWriteResult = "written";
+    const { write, dropped } = await storeEdit({
+      roomId,
+      copy: (found, was, now) => copyAfterOutside(found, was, now, Date.now()),
+      edit: (room) => {
+        // Here and not before the file's turn, which can be long in coming.
+        if (isLate()) {
+          said = "late";
+          return null;
+        }
+        const patch = edit(room);
+        said = patch === null ? "refused" : "written";
+        const next = patch === null ? room : editedRoom(roomId, room, { type: "apply", patch });
+        return next === room ? null : next;
+      },
+    });
+    if (write) screen?.wroteElsewhere(write.roomLayouts);
+    return write || dropped ? said : "gone";
+  });
+}
+
+/**
+ * - `back`: on file. `unsaved`: back on screen, and saved with the editor's own retry.
+ * - `none`: nothing was changed from outside. `edited`: the user has edited the room since. `late`: `until` was past.
+ * - `failed`: nothing was written.
+ */
+export type PutBackResult = "back" | "unsaved" | "none" | "edited" | "late" | "failed";
+
+export interface PutBack {
+  roomId: string;
+  /** For whoever is not the user: only while the room is as the last change from outside left it. */
+  unlessEdited?: boolean;
+  until?: number;
+}
+
+/** The room as it was before the first change from outside, whatever was done since. */
+export function putRoomBack({ roomId, unlessEdited = false, until = Infinity }: PutBack): Promise<PutBackResult> {
+  const putBack = async (open: OnScreen | null, now: ShellState): Promise<PutBackResult> => {
+    if (open) return Date.now() > until ? "late" : open.putBack(now, unlessEdited);
+    let said: PutBackResult = "none";
+    const { write } = await storeEdit({
+      roomId,
+      copy: () => undefined,
+      edit: (room, stored) => {
+        const copy = normalizeRoomCopies(stored.roomCopies).changed.find((one) => one.roomId === roomId);
+        said = Date.now() > until ? "late" : !copy ? "none" : unlessEdited && roomVersion(room) !== copy.left ? "edited" : "back";
+        if (said !== "back" || !copy) return null;
+        const isOpen = normalizeRoomLayouts(stored.roomLayouts).activeId === roomId;
+        const patch = isOpen ? putBackOpen(room, copy.config, stripsOf(stored), newStripId) : putBackKept(room, copy.config);
+        return editedRoom(roomId, room, { type: "apply", patch, replace: true });
+      },
+    });
+    if (write) screen?.wroteElsewhere(write.roomLayouts);
+    return said;
+  };
+  return inTurn(roomId, "failed", putBack, () => shellStore.load());
+}
+
+/** One write for a change of the list that leaves the room on screen where it is. What `change` answers instead
+ *  of a write is the answer, and nothing is written. */
+async function storeRooms<R extends string>(change: (rooms: RoomsNow, saved: readonly SavedStrip[]) => Partial<RoomsWrite> | R): Promise<R | "written"> {
+  const due = owed;
+  const made: { said: R | "written"; layouts?: StoredRoomLayouts } = { said: "written" };
+  await shellStore.update((stored) => {
+    const current = settleOwed(roomsOf(stored), due);
+    const copies = normalizeRoomCopies(current.roomCopies);
+    const now = { layouts: normalizeRoomLayouts(current.roomLayouts), open: current.roomMap ?? DEFAULT_ROOM_MAP, copies };
+    const write = change(now, stripsOf({ ...stored, ...current }));
+    made.said = typeof write === "string" ? write : "written";
+    if (typeof write === "string") return null;
+    const { roomCopies = copies, ...rooms } = write;
+    made.layouts = rooms.roomLayouts;
+    const kept = rooms.roomLayouts ? copiesAfterList(roomCopies, now.layouts, rooms.roomLayouts, rooms.roomMap ?? now.open) : roomCopies;
+    return { ...(due.length > 0 && current), ...rooms, ...copiesWrite(copies, kept) };
+  });
+  if (made.said !== "written") return made.said;
+  owed = owed.filter((one) => !due.includes(one));
+  screen?.wroteElsewhere(made.layouts);
+  return "written";
+}
+
+export interface OutsideRemoval {
+  roomId: string;
+  /** The last word, handed the room as it is at the write's turn. */
+  allow?: (room: RoomMapConfig) => boolean;
+  until: number;
+}
+export type OutsideRemovalResult = "removed" | RemovalRefused | "refused" | "late" | "failed";
+
+/** A room out of the list and kept aside, from outside the editor. The open one leaves for its neighbour, on
+ *  screen too, and what is not saved of it yet goes along. */
+export function removeFromOutside({ roomId, allow, until }: OutsideRemoval): Promise<OutsideRemovalResult> {
+  const remove = (rooms: RoomsNow, saved: readonly SavedStrip[]): RoomsWrite | Exclude<OutsideRemovalResult, "removed" | "failed"> => {
+    if (Date.now() > until) return "late";
+    const room = roomId === rooms.layouts.activeId ? rooms.open : rooms.layouts.rooms.find((one) => one.id === roomId)?.config;
+    if (room && allow && !allow(room)) return "refused";
+    return setRoomAside(rooms, roomId, Date.now(), saved, newStripId, wordsNow());
+  };
+  return inTurn<OutsideRemovalResult>(roomId, "failed", async (open) => {
+    if (!open) {
+      const said = await storeRooms<Exclude<OutsideRemovalResult, "removed" | "failed">>(remove);
+      return said === "written" ? "removed" : said;
+    }
+    let said: OutsideRemovalResult = "failed";
+    const result = await open.changeRoom((layouts, room, saved, copies) => {
+      const write = remove({ layouts, open: room, copies }, saved);
+      said = typeof write === "string" ? write : "removed";
+      return typeof write === "string" ? null : write;
+    });
+    return result === "failed" ? "failed" : said;
+  });
+}
+
+/** A removed room back in the list, where it stood. It is not opened, so no light follows it. */
+export function bringRoomBack(id: string): Promise<"back" | "gone" | "full" | "failed"> {
+  return inTurn<"back" | "gone" | "full" | "failed">(null, "failed", async () => {
+    const said = await storeRooms<"gone" | "full">((rooms) => takeRoomIn(rooms, id, () => crypto.randomUUID(), wordsNow()));
+    return said === "written" ? "back" : said;
+  });
+}
+
+/** The user keeps what was done to the room from outside: there is no way back from it any more. */
+export const keepRoom = (roomId: string): Promise<boolean> => {
+  return inTurn(null, false, async () => {
+    await storeRooms(({ copies }) => ({ roomCopies: { ...copies, changed: copies.changed.filter((copy) => copy.roomId !== roomId) } }));
+    if (screen?.roomId() === roomId) screen.keepAsIs();
+    return true;
+  });
+};
+
+/** A removed room for good, by the user's word alone. */
+export const clearRemovedRoom = (id: string): Promise<boolean> =>
+  inTurn(null, false, async () => {
+    await storeRooms(({ copies }) => ({ roomCopies: { ...copies, removed: copies.removed.filter((room) => room.id !== id) } }));
+    return true;
+  });
 
 /** A stored room as the editor holds it. */
 function openedRoom(stored: RoomMapConfig): RoomMapConfig {
@@ -284,6 +477,10 @@ export function createRoomMap(): RoomMap {
   const written = new Map<string, RoomMapConfig>([[FIRST_ROOM_ID, DEFAULT_ROOM_MAP]]);
   /** The open room's edits that failed to save, by what they were made on. */
   let unsaved: { roomId: string; base: RoomMapConfig | null } | null = null;
+  /** The copy each state of a room has, those in the undo history too: a step back or forward, or a save made
+   *  later, finds the one of the very room it is about. None for a room that nothing from outside is in. */
+  const copyAt = new WeakMap<RoomMapConfig, StoredRoomCopy>();
+  const setCopy = (room: RoomMapConfig, copy: StoredRoomCopy | undefined) => void (copy ? copyAt.set(room, copy) : copyAt.delete(room));
   let hasRead = false;
   let lightsRefused = false;
 
@@ -305,15 +502,30 @@ export function createRoomMap(): RoomMap {
     set({ error: reason });
   };
 
+  /** The copy of `next` for the file, `base` being what the edit is worked out from. The one that is there keeps
+   *  what others wrote into it, and `left` is the file's own: others may have written into the room too. */
+  const copyOf = (next: RoomMapConfig, base: RoomMapConfig | null): CopyStep => (found, was, now) => {
+    const copy = copyAt.get(next);
+    if (!copy) return undefined;
+    const isLeft = copy.left === roomVersion(next);
+    if (found?.at !== copy.at) return { config: mergeEditorSave(was, base, copy.config), at: copy.at, left: isLeft ? roomVersion(now) : copy.left };
+    return isLeft ? copyMovedAlong(found, was, now) : found;
+  };
+  const editOf = (roomId: string, base: RoomMapConfig | null, next: RoomMapConfig): OwedEdit => ({
+    roomId,
+    edit: (room) => mergeEditorSave(room, base, next),
+    copy: copyOf(next, base),
+  });
+
   /** `later` is the edit as it is made once more after a failure, when others may have written the room in
    *  between. */
-  const writeEdit = async (roomId: string, edit: OwedEdit["edit"], later = edit): Promise<boolean> => {
+  const writeEdit = async (one: OwedEdit, later = one): Promise<boolean> => {
     try {
-      await storeEdit(roomId, edit);
+      await storeEdit(one, true);
       saved();
       return true;
     } catch (err) {
-      if (!isOnScreen(roomId)) owed.push({ roomId, edit: later });
+      if (!isOnScreen(one.roomId)) owed.push(later);
       if (screen === null) settleOnNextSave();
       failedToSave(err);
       return false;
@@ -326,7 +538,7 @@ export function createRoomMap(): RoomMap {
     if (!hasRead) return false;
     const base = written.get(roomId) ?? null;
     const owing = unsaved?.roomId === roomId ? unsaved : { roomId, base };
-    const ok = await writeEdit(roomId, (room) => mergeEditorSave(room, base, next), (room) => mergeEditorSave(room, owing.base, next));
+    const ok = await writeEdit(editOf(roomId, base, next), editOf(roomId, owing.base, next));
     if (ok) written.set(roomId, next);
     else written.delete(roomId);
     if (!ok && isOnScreen(roomId)) unsaved = owing;
@@ -361,11 +573,33 @@ export function createRoomMap(): RoomMap {
     if (waiting !== null) persist(waiting.roomId, waiting.config);
   };
 
+  /** Each step's room with the copy that goes with it. */
+  const carryCopies = (before: RoomMapState, action: RoomMapAction, map: RoomMapState) => {
+    if (action.type === "readLights") {
+      const readCopy = (room: RoomMapConfig, now: RoomMapConfig) => {
+        const copy = copyAt.get(room);
+        if (copy) setCopy(now, { ...copyMovedAlong(copy, room, now), config: action.read(copy.config).room });
+      };
+      for (const room of [...map.past, ...map.future]) {
+        const copy = copyAt.get(room);
+        if (copy) setCopy(room, { ...copyMovedAlong(copy, room, action.read(room).room), config: action.read(copy.config).room });
+      }
+      return readCopy(before.config, map.config);
+    }
+    // A gesture that ends where it began gives its step up: that is the room it began with again.
+    const isGivenUp = action.type === "apply" && map.past.length < before.past.length;
+    const from = action.type === "undo" || isGivenUp ? before.past[before.past.length - 1]! : action.type === "redo" ? before.future[before.future.length - 1]! : before.config;
+    const copy = copyAt.get(from);
+    // From a room that is as its copy, an edit by hand goes on without: nothing from outside is in it.
+    const isOwn = action.type === "apply" && !isGivenUp && map.past !== before.past;
+    setCopy(map.config, isOwn ? copyOfNow(copy, from) : copy);
+  };
   const dispatch = (action: RoomMapAction) => {
     if (show === null) return;
     const before = view.map;
     const map = roomMapReducer(before, action);
     if (map === before) return;
+    if (map.config !== before.config) carryCopies(before, action, map);
     set({ map });
     if (map.roomSeq !== before.roomSeq && map.left !== null) {
       // What waits by now was made in the room just left, and `left` has it all.
@@ -391,10 +625,32 @@ export function createRoomMap(): RoomMap {
       const patch = edit(before.config);
       if (patch === null) return "refused";
       const map = roomMapReducer(before, { type: "apply", patch });
+      if (map.config !== before.config) setCopy(map.config, copyAfterOutside(copyAt.get(before.config), before.config, map.config, Date.now()));
       set({ map });
       // One that an earlier save could not write is still to be saved, though nothing changes now.
       if (map.saveSeq === before.saveSeq && unsaved === null) return "written";
       return (await writeRoom(map.roomId, map.config)) ? "written" : "unsaved";
+    },
+    putBack: async (stored, unlessEdited) => {
+      const { roomId, config } = view.map;
+      const copy = copyAt.get(config);
+      if (!copy) return "none";
+      const onFile = stored.roomMap ?? DEFAULT_ROOM_MAP;
+      const kept = normalizeRoomCopies(stored.roomCopies).changed.find((one) => one.roomId === roomId && one.at === copy.at);
+      // Another page may have written into the room since, which the screen does not show.
+      const isEdited = copy.left !== roomVersion(config) || (kept !== undefined && unsaved === null && kept.left !== roomVersion(onFile));
+      if (unlessEdited && isEdited) return "edited";
+      const room = mergeEditorSave(onFile, written.get(roomId) ?? null, config);
+      const patch = openedRoom(putBackOpen(room, (kept ?? copy).config, stripsOf(stored), newStripId));
+      const map = roomMapReducer(view.map, { type: "apply", patch, replace: true });
+      setCopy(map.config, undefined);
+      set({ map });
+      return (await writeRoom(roomId, map.config)) ? "back" : "unsaved";
+    },
+    changeRoom: (change) => openRoom({ roomId: view.map.roomId, config: view.map.config }, false, change),
+    keepAsIs: () => {
+      const { past, config, future } = view.map;
+      for (const room of [...past, config, ...future]) setCopy(room, undefined);
     },
     wroteElsewhere: (layouts) => {
       if (layouts) set({ layouts: normalizeRoomLayouts(layouts) });
@@ -408,7 +664,7 @@ export function createRoomMap(): RoomMap {
   const editLeftRoom = (roomId: string, action: RoomMapAction) =>
     enqueue(async () => {
       if (screen?.roomId() === roomId) screen.dispatch(action);
-      else await writeEdit(roomId, (config) => editedRoom(roomId, config, action));
+      else await writeEdit({ roomId, edit: (config) => editedRoom(roomId, config, action) });
     });
 
   let reads = 0;
@@ -426,11 +682,18 @@ export function createRoomMap(): RoomMap {
         // This room's are the screen's from here on, unsaved as they are.
         const own = owed.filter((one) => one.roomId === activeId);
         owed = owed.filter((one) => one.roomId !== activeId);
-        const room = own.reduce((at, one) => one.edit(at), stored.roomMap ?? DEFAULT_ROOM_MAP);
+        let room = stored.roomMap ?? DEFAULT_ROOM_MAP;
+        let copy: StoredRoomCopy | undefined = normalizeRoomCopies(stored.roomCopies).changed.find((one) => one.roomId === activeId);
+        for (const one of own) {
+          const was = room;
+          room = one.edit(was);
+          if (one.copy) copy = one.copy(copy, was, room);
+        }
         const config = stored.roomMap || own.length > 0 ? openedRoom(room) : DEFAULT_ROOM_MAP;
         hasRead = true;
         screen = self;
         dispatch({ type: "hydrate", roomId: activeId, config });
+        setCopy(view.map.config, copy && copyMovedAlong(copy, room, view.map.config));
         // The stored map as it is, not the converted copy, so the conversion reaches the file.
         written.set(activeId, stored.roomMap ?? DEFAULT_ROOM_MAP);
         unsaved = own.length > 0 ? { roomId: activeId, base: stored.roomMap ?? DEFAULT_ROOM_MAP } : null;
@@ -498,7 +761,7 @@ export function createRoomMap(): RoomMap {
         const last = unsaved;
         if (last === null) return;
         unsaved = null;
-        await writeEdit(last.roomId, (room) => mergeEditorSave(room, last.base, view.map.config));
+        await writeEdit(editOf(last.roomId, last.base, view.map.config));
       });
       show = null;
       window.removeEventListener("pointerdown", press, true);
@@ -510,6 +773,56 @@ export function createRoomMap(): RoomMap {
 
   // The room's last edits, its move into the list and the room that opens are one write: another window
   // and Rust read either the old pair or the new one, and a failed write leaves the old room whole.
+  /** In its turn of the queue. `waiting`: the room being left had edits that nobody has saved. */
+  const openRoom = async (leaving: { roomId: string; config: RoomMapConfig }, waiting: boolean, change: CopiesChange): Promise<RoomChangeResult> => {
+    const base = written.get(leaving.roomId) ?? null;
+    const failed = unsaved?.roomId === leaving.roomId ? unsaved : null;
+    // The edits still waiting, or an earlier failed save's.
+    const isUnsaved = waiting || failed !== null || base === null;
+    const due = owed;
+    const own = editOf(leaving.roomId, base, leaving.config);
+    let result: RoomChangeResult = "refused";
+    try {
+      const write = { opened: null as RoomLayoutsWrite | null, copy: undefined as StoredRoomCopy | undefined };
+      await shellStore.update((stored) => {
+        // First, so a room that opens has the edits it is owed on screen too.
+        const current = settleOwed(stored, due);
+        const left = { ...current, ...editInto(current, own) };
+        const known = normalizeRoomLayouts(left.roomLayouts);
+        const copies = normalizeRoomCopies(left.roomCopies);
+        const opened = known.activeId === leaving.roomId ? change(known, left.roomMap ?? DEFAULT_ROOM_MAP, stripsOf(current), copies) : null;
+        write.opened = opened;
+        if (opened) {
+          const { roomMap, roomLayouts, roomCopies = copies } = opened;
+          const now = copiesAfterList(roomCopies, known, roomLayouts, roomMap);
+          write.copy = now.changed.find((one) => one.roomId === roomLayouts.activeId);
+          return { roomMap, roomLayouts, ...(left.roomCopies !== stored.roomCopies && { roomCopies: left.roomCopies }), ...copiesWrite(copies, now) };
+        }
+        return isUnsaved || due.length > 0 ? roomsOf(left) : null;
+      });
+      owed = owed.filter((one) => !due.includes(one));
+      written.set(leaving.roomId, leaving.config);
+      if (unsaved === failed) unsaved = null;
+      if (write.opened) {
+        const { roomMap, roomLayouts } = write.opened;
+        result = "opened";
+        written.set(roomLayouts.activeId, roomMap);
+        dispatch({ type: "open", roomId: roomLayouts.activeId, config: openedRoom(roomMap), written: leaving.config });
+        setCopy(view.map.config, write.copy && copyMovedAlong(write.copy, roomMap, view.map.config));
+        set({ layouts: roomLayouts });
+      }
+      saved();
+    } catch (err) {
+      result = "failed";
+      console.error(`[LumaSync] Room change failed: ${parseCommandError(err).message}`);
+      // The room's own edits went down with it.
+      if (isUnsaved) {
+        failedToSave(err);
+        unsaved ??= { roomId: leaving.roomId, base };
+      }
+    }
+    return result;
+  };
   const changeRoom = (change: RoomChange) => {
     // From the press on, so a second one cannot start from a room on its way out.
     if (show === null || view.loading || view.loadFailed || view.changing) return Promise.resolve<RoomChangeResult>("refused");
@@ -518,44 +831,7 @@ export function createRoomMap(): RoomMap {
     const waiting = takePending() !== null;
     return new Promise<RoomChangeResult>((resolve) =>
       enqueue(async () => {
-        const base = written.get(leaving.roomId) ?? null;
-        // The edits still waiting, or an earlier failed save's.
-        const isUnsaved = waiting || base === null;
-        const due = owed;
-        let result: RoomChangeResult = "refused";
-        try {
-          const write: { opened: RoomLayoutsWrite | null } = { opened: null };
-          await shellStore.update((stored) => {
-            // First, so a room that opens has the edits it is owed on screen too.
-            const current = settleOwed(stored, due);
-            const room = mergeEditorSave(current.roomMap ?? DEFAULT_ROOM_MAP, base, leaving.config);
-            const known = normalizeRoomLayouts(current.roomLayouts);
-            write.opened = known.activeId === leaving.roomId ? change(known, room, stripsOf(current)) : null;
-            if (write.opened) return write.opened;
-            if (!isUnsaved && due.length === 0) return null;
-            const own = writeIntoRoom(current, leaving.roomId, (kept) => mergeEditorSave(kept, base, leaving.config));
-            return due.length > 0 ? { roomMap: current.roomMap, roomLayouts: current.roomLayouts, ...own } : own;
-          });
-          owed = owed.filter((one) => !due.includes(one));
-          written.set(leaving.roomId, leaving.config);
-          unsaved = null;
-          if (write.opened) {
-            const { roomMap, roomLayouts } = write.opened;
-            result = "opened";
-            written.set(roomLayouts.activeId, roomMap);
-            dispatch({ type: "open", roomId: roomLayouts.activeId, config: openedRoom(roomMap), written: leaving.config });
-            set({ layouts: roomLayouts });
-          }
-          saved();
-        } catch (err) {
-          result = "failed";
-          console.error(`[LumaSync] Room change failed: ${parseCommandError(err).message}`);
-          // The room's own edits went down with it.
-          if (isUnsaved) {
-            failedToSave(err);
-            unsaved ??= { roomId: leaving.roomId, base };
-          }
-        }
+        const result = await openRoom(leaving, waiting, change);
         set({ changing: false });
         resolve(result);
       }),
@@ -569,8 +845,10 @@ export function createRoomMap(): RoomMap {
         try {
           const write: { edited: StoredRoomLayouts | null } = { edited: null };
           await shellStore.update((current) => {
-            write.edited = edit(normalizeRoomLayouts(current.roomLayouts), current.roomMap ?? DEFAULT_ROOM_MAP);
-            return write.edited && { roomLayouts: write.edited };
+            const [known, open] = [normalizeRoomLayouts(current.roomLayouts), current.roomMap ?? DEFAULT_ROOM_MAP];
+            write.edited = edit(known, open);
+            const copies = normalizeRoomCopies(current.roomCopies);
+            return write.edited && { roomLayouts: write.edited, ...copiesWrite(copies, copiesAfterList(copies, known, write.edited, open)) };
           });
           if (write.edited) set({ layouts: write.edited });
         } catch (err) {

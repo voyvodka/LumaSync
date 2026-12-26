@@ -235,6 +235,38 @@ room's panel.
   time after which it no longer waits: that is looked at in the turn itself, or a write told of as lost would
   still land. One that fails is not made later, unlike an edit by hand, because the caller is there to ask again; only
   on screen it stays, under the editor's own notice and retry, and the answer (`unsaved`) says so.
+- **What was done from outside can be taken back, for as long as the user has not decided** (`ShellState.roomCopies`,
+  `contracts/roomCopies.ts`; rules in `model/roomCopies.ts`). Undo is not enough: it is gone when the map closes, and
+  a room that was not on screen never had one.
+  - *A changed room is kept as it was before the first change from outside,* once, written in the same write as that
+    change; one that stood on screen unsaved takes its copy along with the save that lands. Later changes and edits by hand do
+    not replace it. It goes when the user puts it back (`putRoomBack`), keeps the room (`keepRoom`) or deletes it, and
+    when the room is as the copy again.
+  - *Each state in the undo history has the copy that goes with it* (`copyAt` in `roomWriter.ts`), and a save writes the
+    copy of the very room it saves. So a step back past the change has none, the redo that crosses it has it again, one
+    undone out of a failed save leaves none, and a put back undone from under a later edit gives the way back again. Told
+    from the kind of the step instead, each of those was wrong once.
+  - *Whoever is not the user puts a room back only if nobody edited it since* (`unlessEdited`). `roomVersion` tells: a
+    hash of what a person can change, so new numbers from the bridge, another port or LED count are no edit; two lamps
+    in each other's places are. The version a change from outside leaves is noted only when the one before it was still
+    there, or the user's edits in between would no longer count. A light or a strip that came to the room meanwhile counts as one: where it stands may be the user's word, and refusing
+    once too often loses nothing.
+  - *A room removed from outside is set aside whole, with its own copy* (`removeFromOutside`). Six are kept and the
+    seventh removal is refused: nothing pushes one out, and reading never cuts the list. Only the user brings one back
+    (`bringRoomBack`) or clears it (`clearRemovedRoom`). It comes back at its place in the list and not open, so no
+    light moves, and waits while there are twelve rooms.
+  - *An edit the user makes while their room is being removed goes to where the room is kept,* and so does a floor plan
+    still being copied in: it was theirs, and the room comes back.
+  - *A put back reads the file before it looks whether anything is held,* and does nothing between that look and the
+    change on screen. Read in between, a drag begun meanwhile was saved over it later.
+  - *Into the open room a copy goes as a room opens* (`reconcileRoomSwitch`): the lights and strips are the devices' by
+    now, their places the copy's. A strip the room still has by its id keeps the port it has now.
+  - *It is a key of its own.* As entries of `roomLayouts` the copies would be cut at twelve rooms, and their extra fields
+    dropped by a build that does not know them. The lights follow `roomMap` alone, and a save of the copies applies no
+    mode again.
+  - *Whatever walks the stored rooms walks the copies:* `mapStoredRooms` for the numbers of the lights, `kept_rooms` and
+    `for_each_kept_room` in `shell_state.rs` for the image prune and a moved area. A copy left out would come back with
+    lamps in each other's places or without its floor plan.
 - **History and selection stay behind.** Another room starts with nothing to undo, and its selection is
   cleared whole, because a copied room has pieces with the same ids. The one exception is a room just made:
   while its line is up Undo is "Go back", since Ctrl+Z right after a pick would otherwise do nothing. The surface
@@ -536,8 +568,8 @@ lights removed on the phone gave the second one the first one's place, name and 
 second's, and nothing said so. So each record carries its light's key (`lightKey`: the entertainment service
 and segment of every member of the channel, sorted), and `model/hueLightNumbers.ts` renumbers on each clean
 read, by key:
-- **One write for all of it** (`readLightsInRooms`): the open room, every room in `roomLayouts` and their
-  zones, and `hueBridgeSyncedPositions`. Only the open room gets a light nobody has placed; a kept one meets it
+- **One write for all of it** (`readLightsInRooms`): the open room, every room in `roomLayouts`, the copies in
+  `roomCopies` and their zones, and `hueBridgeSyncedPositions`. Only the open room gets a light nobody has placed; a kept one meets it
   when it opens. Whoever reads the area puts it there *before* it shows the list, since the new list against
   a room under the old numbers names every light wrong: `useHueAreaChannels` on the Hue page, `takeLights` for
   the map.
@@ -553,8 +585,8 @@ read, by key:
   edit's: that save clears the error, and without it every light counted as unread until the map was reopened.
   A later read that lands clears it as well, unless an edit is still not on file.
 - **An area made again after an undone delete has a new id, and its lights new numbers.** Rust moves every record
-  from the old id to the new one in one write (`move_area` in `commands/hue/areas/kept.rs`), in the open room and
-  the kept ones, zones and lights set aside included. The numbers follow with the next clean read, by key.
+  from the old id to the new one in one write (`move_area` in `commands/hue/areas/kept.rs`), in the open room,
+  the kept ones and the copies, zones and lights set aside included. The numbers follow with the next clean read, by key.
 - **The number stays the identity between reads,** so the canvas and its object ids are as they were. What
   holds a number across a read has to let go: the map drops its selection, its undo steps and an open context
   menu (`lightsSeq`), and the read waits until the pointer is up, or the drop would land on the light that has
@@ -956,12 +988,12 @@ again while copying, since a file can grow in between. `ROOM_MAP_BACKGROUND_MAX_
 contract is the number the UI quotes; a Rust test holds the two equal.
 
 A deleted layer leaves its copy behind, so the startup path deletes copies that no
-`imageLayers[].path` (or the legacy `backgroundImagePath`) names, in `roomMap` or in a room kept in
-`roomLayouts`. It reads them through
+`imageLayers[].path` (or the legacy `backgroundImagePath`) names, in `roomMap`, in a room kept in
+`roomLayouts` or in a copy in `roomCopies`. It reads them through
 `PersistedShellState::room_map_image_paths` in `shell_state.rs`, the file's only reader, never from
 the file itself. It runs once, at startup, and never on import or delete: the editor's undo is in memory and can bring a deleted
 layer back within a session, which would then point at a file already gone. Two more rules keep it
-from deleting something live. A store without an `imageLayers` array, or with a `roomLayouts` that cannot be read, prunes nothing — an unreadable
+from deleting something live. A store without an `imageLayers` array, or with a `roomLayouts` or `roomCopies` that cannot be read, prunes nothing — an unreadable
 or reshaped `shell-state.json` must not read as "no image is used". And a copy younger than an hour
 is spared, because a dev and a release build share the app data dir and the other may be in the
 middle of an import.
