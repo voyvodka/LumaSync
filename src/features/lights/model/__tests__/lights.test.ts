@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import { describe, expect, it } from "vitest";
 
+import type { LightRow } from "@/shared/contracts/lights";
 import { brandRow, hueLight, hueRow, stripLight, stripRow } from "@/test/lights";
 
 import { hasOwnLight, lightName, lightSwitch, lightToFix, lightsOf, noneIsOn, paintedCount, savedStripId, type Light } from "../lights";
@@ -88,9 +89,22 @@ describe("lights this build does not drive", () => {
     expect(lights.map((light) => lightName(light, t))).toEqual(["lights:light.strip", "Govee 1", "Govee 2", "Lytmi", "lights:light.other"]);
     expect(lights[1]).toMatchObject({ kind: "brand", page: "strips", device: "10.0.0.7", on: false, tone: "fault" });
     expect(savedStripId(lights[1]!)).toBe("bars");
+    // A name of its own is told by its maker, and its maker's name by what it calls itself.
+    const own = { brand: "nanoleaf", deviceName: "Shapes", address: "10.0.0.8" } as const;
+    expect(lightsOf([brandRow("lit", { ...own, name: "Wall" }), brandRow("lit", { ...own, id: "b" })]).map(({ device }) => device)).toEqual(["Nanoleaf", "Shapes"]);
     // Two drivers of one maker.
     const twins = lightsOf([brandRow("notSupported", { brand: "robobloq" }), brandRow("notSupported", { id: "b", brand: "robobloq_serial" })]);
     expect(twins.map((light) => lightName(light, t))).toEqual(["Robobloq 1", "Robobloq 2"]);
+  });
+
+  it("go by what Rust says each is called: one of several on a device by its own name, a controller by what it runs", () => {
+    const device = { partKind: null, model: null, shape: "chain", sides: null, settings: {}, counts: [], countFrom: null, hint: null, confirmed: true, colorOrder: null } as const;
+    const part = (id: string, name: string) => brandRow("lit", { id, brand: "openrgb", deviceName: name, device: { ...device, counts: [], called: name } });
+    const runs = { ...device, counts: [], called: "ESPHome", settings: { variant: "drgb" } } as const;
+    const box = (patch: Partial<LightRow>) => brandRow("lit", { brand: "ddp", device: { ...runs, counts: [] }, ...patch });
+    const lights = lightsOf([part("a", "Corsair Vengeance"), part("b", "Logitech G915"), part("c", "Corsair Vengeance"), box({ id: "d" }), box({ id: "e", name: "Shelf" })]);
+    expect(lights.map((light) => lightName(light, t))).toEqual(["Corsair Vengeance 1", "Logitech G915", "Corsair Vengeance 2", "ESPHome 1", "Shelf"]);
+    expect(lights.map((light) => light.device)).toEqual(["OpenRGB", "OpenRGB", "OpenRGB", null, "ESPHome"]);
   });
 });
 

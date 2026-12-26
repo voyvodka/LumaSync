@@ -30,12 +30,12 @@ describe("useTrayIntegration", () => {
     __resetScenesForTests();
   });
 
-  const naming = { id: "hue", name: null, kind: "hue", brand: "hue", ordinal: null } as const;
+  const naming = { id: "hue", name: null, kind: "hue", called: null, ordinal: null } as const;
 
   it("says what the windows call each light, and again only for another name", async () => {
     const strips = (second: string | null) => [
-      { id: "a", name: null, kind: "usb", brand: "adalight", ordinal: 1 } as const,
-      { id: "b", name: second, kind: "usb", brand: "adalight", ordinal: 2 } as const,
+      { id: "a", name: null, kind: "usb", called: null, ordinal: 1 } as const,
+      { id: "b", name: second, kind: "usb", called: null, ordinal: 2 } as const,
       naming,
     ];
     const view = renderHook((props: Parameters<typeof useTrayIntegration>[0]) => useTrayIntegration(props), {
@@ -51,8 +51,8 @@ describe("useTrayIntegration", () => {
     await waitFor(() => expect(updateTrayLabelsMock.mock.lastCall?.[0].lightNames.b).toBe("Masa & TV"));
   });
 
-  it("calls a light nobody named by its brand", async () => {
-    renderHook(() => useTrayIntegration({ lights: [{ id: "bars", name: null, kind: "brand", brand: "govee", ordinal: 2 }] }));
+  it("calls a light nobody named as the pages do", async () => {
+    renderHook(() => useTrayIntegration({ lights: [{ id: "bars", name: null, kind: "brand", called: "Govee", ordinal: 2 }] }));
     await waitFor(() => expect(updateTrayLabelsMock.mock.lastCall?.[0].lightNames).toEqual({ bars: "Govee 2" }));
   });
 

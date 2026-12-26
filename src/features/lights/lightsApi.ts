@@ -3,6 +3,7 @@ import {
   LIGHTS_COMMANDS,
   type AddLightStatusCode,
   type BlinkLightStatusCode,
+  type FirewallSettingsStatusCode,
   type FindLightResult,
   type ForgetLightStatusCode,
   type LightChange,
@@ -34,8 +35,9 @@ export async function stopLightSearch(): Promise<LightsSnapshot> {
   return invokeCommand(LIGHTS_COMMANDS.STOP_LIGHT_SEARCH);
 }
 
-export async function findLightAt(brand: LightBrand, address: string): Promise<FindLightResult> {
-  return invokeCommand(LIGHTS_COMMANDS.FIND_LIGHT_AT, { brand, address });
+/** With no `brand`, whoever is there. `settings`: what a brand that never answers has to be told. */
+export async function findLightAt(brand: LightBrand | undefined, address: string, settings?: LightSettings): Promise<FindLightResult> {
+  return invokeCommand(LIGHTS_COMMANDS.FIND_LIGHT_AT, { brand, address, settings });
 }
 
 export async function getLightBrands(): Promise<LightBrandOffer[]> {
@@ -78,6 +80,14 @@ export async function updateLight(id: LightId, change: LightChange): Promise<Lig
 
 export async function blinkLight(id: LightId): Promise<LightCommandResult<BlinkLightStatusCode>> {
   return invokeCommand(LIGHTS_COMMANDS.BLINK_LIGHT, { id });
+}
+
+export async function blinkFound(foundId: string): Promise<LightCommandResult<BlinkLightStatusCode>> {
+  return invokeCommand(LIGHTS_COMMANDS.BLINK_FOUND, { foundId });
+}
+
+export async function openFirewallSettings(): Promise<LightCommandResult<FirewallSettingsStatusCode>> {
+  return invokeCommand(LIGHTS_COMMANDS.OPEN_FIREWALL_SETTINGS);
 }
 
 export async function retryLight(id: LightId): Promise<LightCommandResult<RetryLightStatusCode>> {

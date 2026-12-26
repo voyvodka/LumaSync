@@ -1,0 +1,88 @@
+import type { TFunction } from "i18next";
+
+import type { TranslationKey } from "@/features/i18n/catalogue";
+import lightBrands from "@/shared/contracts/lightBrands.json";
+import { LIGHT_BRAND, type LightBrand, type LightBrandInfo, type LightBrandOffer } from "@/shared/contracts/lights";
+
+import { isUnnamedUsb, type FoundRow } from "./foundRows";
+
+/** What a tile stands for: a brand, or any strip on a USB cable, whose two framings nobody knows by name. */
+export type BrandTile = LightBrand | "usb";
+
+/** What the app has always taken, whatever else is offered. */
+const ALWAYS: readonly BrandTile[] = ["usb", LIGHT_BRAND.HUE, LIGHT_BRAND.WLED];
+const OWN: readonly LightBrand[] = [LIGHT_BRAND.LUMASYNC, LIGHT_BRAND.ADALIGHT, LIGHT_BRAND.HUE, LIGHT_BRAND.WLED];
+
+export const infoOf = (brand: LightBrand): LightBrandInfo => (lightBrands as Record<LightBrand, unknown>)[brand] as LightBrandInfo;
+
+export const isOtherBrand = (brand: LightBrand): boolean => !OWN.includes(brand);
+
+/** The brands this build adds and this computer reaches, beside what the app has always taken. */
+export function offeredBrands(offers: readonly LightBrandOffer[]): LightBrand[] {
+  return offers.filter(({ brand, offered, reachable }) => offered && reachable && isOtherBrand(brand)).map(({ brand }) => brand);
+}
+
+/** Protocols are called by the firmwares people run them with. */
+export function tileName(tile: BrandTile, t: TFunction): string {
+  if (tile === "usb") return t("setup:brands.usb");
+  const { label, variants } = infoOf(tile);
+  return variants ? Object.values(variants).join(", ") : label;
+}
+
+/** Every tile by its name. None while no other brand is offered: there would be nothing to choose. */
+export function tilesFor(offered: readonly LightBrand[], t: TFunction): BrandTile[] {
+  if (offered.length === 0) return [];
+  return [...ALWAYS, ...offered].sort((a, b) => tileName(a, t).localeCompare(tileName(b, t)));
+}
+
+export function isOfTile(row: FoundRow, tile: BrandTile): boolean {
+  if (row.kind === "bridge") return tile === LIGHT_BRAND.HUE;
+  return tile === "usb" ? isUnnamedUsb(row.found) : row.found.brands.includes(tile);
+}
+
+/** What the picture of a step shows. */
+export type StepPicture = "phone" | "setting" | "button" | "program" | "cable" | "plug" | "computer" | "chip" | "count";
+
+export interface BrandWish {
+  picture: StepPicture;
+  says: TranslationKey;
+  why: TranslationKey | null;
+  /** After a minute in which nothing came. */
+  late: TranslationKey;
+}
+
+const ON_NETWORK: BrandWish = { picture: "plug", says: "setup:wish.power", why: "setup:missing.sameNetwork", late: "setup:wish.powerLate" };
+const ON_CABLE: BrandWish = { picture: "cable", says: "setup:missing.usb.title", why: null, late: "setup:missing.usb.text" };
+const IN_COMPUTER: BrandWish = { picture: "computer", says: "setup:wish.computer", why: null, late: "setup:wish.computerLate" };
+
+/** Where a brand asks for more than its cable or its plug. */
+const WISHES: Partial<Record<BrandTile, BrandWish>> = {
+  govee: { picture: "phone", says: "setup:wish.lanControl", why: "setup:wish.inGovee", late: "setup:wish.settingLate" },
+  yeelight: { picture: "phone", says: "setup:wish.lanControl", why: "setup:wish.inYeelight", late: "setup:wish.settingLate" },
+  openrgb: { picture: "program", says: "setup:wish.openrgb", why: "setup:wish.openrgbTab", late: "setup:wish.openrgbLate" },
+  sp616e: { ...ON_CABLE, why: "setup:wish.sp616e" },
+  hue: { ...ON_NETWORK, says: "setup:missing.hue" },
+  wled: { ...ON_NETWORK, says: "setup:missing.wled" },
+};
+
+/** What a brand wants before it shows up, for the page that waits for it. */
+export function wishOf(tile: BrandTile): BrandWish {
+  const own = WISHES[tile];
+  if (own) return own;
+  if (tile === "usb") return ON_CABLE;
+  return { network: ON_NETWORK, usb: ON_CABLE, computer: IN_COMPUTER }[infoOf(tile).by];
+}
+
+/** What to switch on in the maker's app, for a light that was found and lets nobody in. */
+export function permitWishOf(brand: LightBrand): Pick<BrandWish, "picture" | "says" | "why"> {
+  const own = WISHES[brand];
+  if (own?.picture === "phone") return own;
+  return { picture: "setting", says: "setup:wish.permit", why: brand === "wiz" ? "setup:wish.inWiz" : "setup:wish.inApp" };
+}
+
+/** The one page of this computer that has to let a light in. */
+export const FIREWALL_WISH: Pick<BrandWish, "picture" | "says" | "why"> = { picture: "computer", says: "setup:wish.firewall", why: "setup:wish.inFirewall" };
+
+/** It never says that it is there, so the user says where it is. */
+export const isTyped = (tile: BrandTile): tile is LightBrand => tile !== "usb" && infoOf(tile).way === "address";
+export const takesAddress = (tile: BrandTile): boolean => tile !== "usb" && infoOf(tile).byAddress;

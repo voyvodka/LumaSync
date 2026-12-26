@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
+  DEFAULT_LED_COLOR_ORDER,
   FIRMWARE_PIXEL_LAYOUT,
   FIRMWARE_PROFILE,
   LED_CHIP_TYPE,
@@ -217,7 +218,8 @@ export function ChipRow({ chip, profile, advertisedLayout, onChange }: ChipRowPr
 
 interface ColorOrderRowProps {
   stripId: string;
-  order: LedColorOrder;
+  /** `null`: nobody knows it yet, and nothing is shown for it. */
+  order: LedColorOrder | null;
   /** Identify lights the strip, so it needs one connected. */
   canIdentify: boolean;
   /** The order was saved; the row says it too, so a page need not pass it. */
@@ -241,7 +243,7 @@ export function ColorOrderRow({ stripId, order, canIdentify, onChange, identifyD
     stripId,
     save,
     onApplied: onChange ?? ignore,
-    current: order,
+    current: order ?? DEFAULT_LED_COLOR_ORDER,
     endedTestRun: useEndedTestRun(),
   });
   const { state } = identify;
@@ -255,8 +257,8 @@ export function ColorOrderRow({ stripId, order, canIdentify, onChange, identifyD
       testId="strip-color-order"
       control={
         <>
-          {/* Identify lights the strip: with none connected it is not offered rather than greyed. */}
-          {!canIdentify && !flowOpen ? null : (
+          {/* Identify lights the strip: with none connected it is not offered rather than greyed. Its undo needs the order before. */}
+          {(!canIdentify || order === null) && !flowOpen ? null : (
             <RowButton
               ref={identifyRef}
               aria-expanded={flowOpen}
@@ -268,7 +270,8 @@ export function ColorOrderRow({ stripId, order, canIdentify, onChange, identifyD
           )}
           <ValueList
             label={t("device:strip.row.colorOrder")}
-            valueLabel={t("lights:led.colorOrder.currentAria", { order: code(order) })}
+            valueLabel={order === null ? t("device:strip.row.colorOrder") : t("lights:led.colorOrder.currentAria", { order: code(order) })}
+            placeholder="–"
             value={order}
             items={ORDERS}
             render={code}

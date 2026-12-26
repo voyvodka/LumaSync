@@ -10,6 +10,7 @@ use tauri::{AppHandle, Manager, Runtime};
 use super::adding::{asks, follows};
 use super::brand_rows;
 use super::change::{update_in, Refusal};
+use super::found_blink::{self, NoBlink};
 use super::host::{Found, Hosted};
 use super::list::{note_changed, note_hue_answered, snapshot};
 use super::roster::Roster;
@@ -158,6 +159,26 @@ async fn blink_with<R: Runtime>(app: &AppHandle<R>, id: &str) -> CommandStatus {
             blink_status("LIGHT_NOT_REACHED", "The light took no picture.", details)
         }
     }
+}
+
+/// The same on a light that was found and is not in the list yet, by its `found_id`. It is as it was once this answers.
+#[tauri::command]
+pub async fn blink_found<R: Runtime>(app: AppHandle<R>, found_id: String) -> LightCommandResult {
+    let blinked = found_blink::blink(&app, &found_id).await;
+    info!("[blink] {found_id}, which is no light yet: {blinked:?}");
+    let status = match blinked {
+        Ok(()) => blink_status("LIGHT_BLINKED", "The light blinked.", None),
+        Err(NoBlink::Gone) => blink_status("LIGHT_NOT_FOUND", "It is not there any more.", None),
+        Err(NoBlink::Unsupported) => blink_status(
+            "LIGHT_UNSUPPORTED",
+            "It is a light already, or none that can blink before it is one.",
+            None,
+        ),
+        Err(NoBlink::NotReached(details)) => {
+            blink_status("LIGHT_NOT_REACHED", "The light took no picture.", details)
+        }
+    };
+    answer(&app, status)
 }
 
 /// One try at a light now. Answers before it is over: the list says what it comes to.

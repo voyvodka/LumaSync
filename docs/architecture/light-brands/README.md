@@ -211,8 +211,9 @@ out of the bytes, which adds up exactly.
 - **ESPHome:** it is `ddp` with `Variant::Drgb`. The `wled` effect has to be on and the light at 100 %.
 - **Tasmota over DDP:** white LED stays off.
 - **Twinkly:** the vendor's app and Home Assistant are signed out, and neither can share a string with us.
-- **Each `UserStep`** in words of its own, and `Unheard`: "found, and its answers do not arrive", with the
-  firewall as the first thing to look at.
+- **Each `UserStep`** in words of its own, and `Unheard`: "found, and its answers do not arrive". A driver never says
+  `AllowInFirewall`: the host does, where Windows has said that it is so
+  ([`light-host.md`](../light-host.md), "Kept out by the firewall").
 
 ## Adding a brand
 

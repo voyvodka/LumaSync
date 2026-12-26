@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 
 import { isThere, lightViewOf } from "@/features/lights/model/lightState";
-import { brandName, kindOf } from "@/features/lights/model/lights";
+import { calledOf, kindOf } from "@/features/lights/model/lights";
 import { LIGHT_BRAND, type LightRow } from "@/shared/contracts/lights";
 import type { RailItem } from "@/shared/ui/Rail/Rail";
 import { bridgeDisplayName } from "@/features/hue/model/bridgeIdentity";
@@ -52,7 +52,7 @@ export function stripName({ light, ordinal }: EntryOf<"strip">, t: TFunction): s
 function ownName(light: LightRow, t: TFunction): string {
   switch (kindOf(light)) {
     case "brand":
-      return brandName(light.brand, t);
+      return calledOf(light) ?? t("lights:light.other");
     case "wled":
       return t("device:page.rail.wledStrip", { ip: light.address });
     default:

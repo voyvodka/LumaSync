@@ -7,7 +7,7 @@ import type { MissingHueArea } from "@/features/hue/state/missingHueArea";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import lightBrands from "@/shared/contracts/lightBrands.json";
 import type { Painted } from "@/shared/contracts/painting";
-import { LIGHT_BRAND, LIGHT_REASON, type LightBrand, type LightReason, type LightRow, type LightState } from "@/shared/contracts/lights";
+import { LIGHT_BRAND, LIGHT_REASON, type LightBrand, type LightBrandInfo, type LightReason, type LightRow, type LightState, type LightVariant } from "@/shared/contracts/lights";
 
 import { NOT_SET_UP, isNotDriven, lightViewOf, type LightTone, type LightView } from "./lightState";
 
@@ -24,6 +24,8 @@ export interface Light {
   brand: LightBrand | null;
   /** The user's own name for it; without one it is named after its kind. */
   name: string | null;
+  /** What one of another brand is called until then; `null` for the rest, and where nobody knows its brand. */
+  called: string | null;
   /** 1, 2… among several of its kind; `null` for the only one. */
   ordinal: number | null;
   state: LightState;
@@ -37,7 +39,7 @@ export interface Light {
   unfinished: LightView | null;
   /** Its page on Devices. */
   page: DeviceCategory;
-  /** What it is connected as, in the device's own words: an address, or the USB product the OS reported. */
+  /** What it is connected as: an address, the USB product the OS reported, or its maker. */
   device: string | null;
   /** How many LEDs are said to be on it, where it has a layout. */
   leds: number | null;
@@ -67,11 +69,11 @@ export function hasDevice({ reason }: Pick<LightRow, "reason">): boolean {
 
 /** Which one of its kind each light is, in the order of the list, for a name without the user's; those of
  *  other brands by what they are called, which two drivers of one maker share. One with no device counts apart, since Lights leaves it out and Devices does not. */
-export function ordinalsOf(rows: readonly Pick<LightRow, "brand" | "reason">[]): (number | null)[] {
+export function ordinalsOf(rows: readonly Pick<LightRow, "brand" | "reason" | "device">[]): (number | null)[] {
   const kinds = rows.map((row) => {
     if (!hasDevice(row)) return null;
     const kind = kindOf(row);
-    return kind !== "brand" || row.brand === null ? kind : lightBrands[row.brand].label;
+    return calledOf(row) ?? kind;
   });
   return kinds.map((kind, at) => {
     const several = kinds.filter((other) => other === kind).length > 1;
@@ -91,7 +93,7 @@ function viewOf(row: LightFacts, missingArea: MissingHueArea | null): LightView 
 }
 
 /** The parts of a row a `Light` is made of. */
-export type LightFacts = Pick<LightRow, "id" | "brand" | "name" | "deviceName" | "address" | "on" | "state" | "reason" | "layout" | "tape">;
+export type LightFacts = Pick<LightRow, "id" | "brand" | "name" | "deviceName" | "address" | "on" | "state" | "reason" | "layout" | "tape" | "device">;
 
 /**
  * The rows as the pages read them. `missing` are the outputs the session lost through no choice of the
@@ -127,6 +129,7 @@ function lightOf(
     kind,
     brand: row.brand,
     name: row.name,
+    called: calledOf(row),
     ordinal,
     state: row.state,
     reason: row.reason,
@@ -135,9 +138,19 @@ function lightOf(
     on: row.on && !(view.tone === "rest" && missing.includes(output)),
     unfinished: kind === "hue" && !row.on ? hueLacks : null,
     page: kind === "hue" ? "hue" : "strips",
-    device: kind === "usb" ? row.deviceName : kind === "hue" ? null : row.address,
+    device: deviceOf(row, kind),
     leds: row.layout ? saidLeds(row.layout.totalLeds, readTape(row.tape)) : null,
   };
+}
+
+/** What stands beside its name. A light of another brand that has a name of its own is told by its maker, one that is
+ *  called by its maker by what it calls itself. */
+function deviceOf(row: LightFacts, kind: LightKind): string | null {
+  if (kind === "hue") return null;
+  if (kind === "usb") return row.deviceName;
+  if (kind === "wled" || row.brand === null || isNotDriven(row)) return row.address;
+  const maker = makerName(row.brand, row.device?.settings.variant);
+  return row.name === null && calledOf(row) === maker ? row.deviceName : maker;
 }
 
 /** What Devices and LED Setup open this light by; `null` for Hue. */
@@ -151,14 +164,21 @@ const KIND_NAME = {
   hue: "lights:light.hue",
 } as const satisfies Record<Exclude<LightKind, "brand">, string>;
 
-/** What a light of another brand is called before the user names it. */
-export function brandName(brand: LightBrand | null, t: TFunction): string {
-  return brand === null ? t("lights:light.other") : lightBrands[brand].label;
+/** Whose it is: a brand, or what the user said it runs. */
+export function makerName(brand: LightBrand, variant?: LightVariant | null): string {
+  const { label, variants }: Pick<LightBrandInfo, "label" | "variants"> = lightBrands[brand];
+  return (variant && variants?.[variant]) || label;
 }
 
-export function lightName({ name, kind, brand, ordinal }: Pick<Light, "name" | "kind" | "brand" | "ordinal">, t: TFunction): string {
+/** What a light of another brand is called before the user names it, which Rust says for all of them. */
+export function calledOf(row: Pick<LightRow, "brand" | "reason" | "device">): string | null {
+  if (kindOf(row) !== "brand" || row.brand === null) return null;
+  return row.device?.called ?? makerName(row.brand);
+}
+
+export function lightName({ name, kind, called, ordinal }: Pick<Light, "name" | "kind" | "called" | "ordinal">, t: TFunction): string {
   if (name !== null) return name;
-  const own = kind === "brand" ? brandName(brand, t) : t(KIND_NAME[kind]);
+  const own = kind === "brand" ? (called ?? t("lights:light.other")) : t(KIND_NAME[kind]);
   return ordinal === null ? own : `${own} ${ordinal}`;
 }
 

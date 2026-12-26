@@ -720,10 +720,49 @@ setup, turn on), with one page for strips and another for the bridge; the first 
 - *Nobody pressed for this search*, so it stays in the home network: `discover_hue_bridges` with `localOnly` leaves
   Philips' server out. "Not in the list?" is a press, and asks it. On macOS the search waits for a press as well, since
   the system asks about the local network. What is not in the list is asked for by its address, WLED first and then Hue.
+- *A light of another brand is one more row*, called by its maker, with a mark for what it is. What stands on this
+  computer (a mainboard, OpenRGB) comes last and is never the amber row, since it is there with every start. The system
+  lists some USB devices only while somebody looks, so those of the first round do not count as plugged in just now.
+- *What a light needs first is a step of the same page* (`model/addStep.ts`, `state/useBrandSteps.ts`): a drawing, one
+  sentence, one thing to do (`StepPage`). Its button (`pair_light`, let go of with the step), a switch in its maker's app, a
+  number it cannot say, or its address where it never answers. What answers the step goes on by itself.
+- *"Not in the list?" opens the brands* once this build offers one beside USB, WLED and Hue, and is the address page while
+  it does not. A brand that is picked says what it wants, and the search goes on: a light of it that comes while the page
+  looks on is lit without a press, after 1.5 s in which no second one came. One that was there already waits for a press.
+- *A light that can never say that it is lit* (`confirmed: false`) blinks, and the user is asked once whether it lit up.
+  "No" takes it out of the list and brings back what was typed, its count alone where the light was found. The first
+  start's page goes as soon as there is a light and no step holds it, so the light is out before the step changes.
+- *A light that is given another device is not asked for its count*: `replace_light` takes that from the light's row, and
+  the light's page has it to change. Only brands that could take its place are offered.
+- *What comes by itself is lit only while its page is looked at*, and a button is waited for only there too.
+- *A device with several lights asks once which of them* (`LightParts`): all are meant, one press lights them one after
+  another, and what did not open stays there with why. A row says the part's own name, which it keeps as a light, and
+  under it what it is, with a drawing of that. Two of one name are numbered, and have a bulb each: a press blinks that
+  one, which is as it was after (`blink_found`).
+- *A light of another brand stays in the list once it is lit* (`LitRow`), with the way to its place in the room, so three
+  bulbs can be added one after another. A strip leaves for LED Setup, which it needs before anything else. At the first
+  start the page then waits for "Done".
 - *"Light it" on a strip without a layout opens LED Setup*, and the lights come on once that is saved
   (`useLitOnceReady`), unless a mode runs, which the strip joins by itself. The first card there says so.
 - *A Hue Bridge leads to its rooms* on the same page, and to what was guessed about the one that is lit
   ([`hue.md`](hue.md), "A room lights at once").
+
+**A light of another brand has one page, whatever it is** (`device/ui/BrandLightPage.tsx`): how it is, where it stands,
+and what an Off does to it where it has something to go back to. What only its brand has comes after that, by its entry in
+`lightBrands.json`, and only where the light cannot say it: a count, a universe, a colour order, an address that was typed.
+
+- *Its place is shown there and set in the room.* The row leads there, and holds the page's amber while there is none.
+- *One word and one thing to do.* A trouble has its button in place of "Blink": try again, take it back from another app,
+  connect it anew, or see what its maker's app has to allow. The last two are the steps of the page that adds a light.
+- *"Needs permission"* is said wherever something else has to let us in: the maker's app, or this computer with its firewall,
+  its keychain or a port's rights. The line under the word says which. Of the firewall the page says it only where Windows
+  does (`allowInFirewall`), and the step has "Open settings" for it, which opens Windows' own list of the apps it lets
+  through. Any other light whose answers do not arrive is just that: a hint that is wrong sends people into settings
+  that are right. The tray's menu, which has one line and no such
+  page, keeps to "not connected" and "could not open".
+- *A report is the user's to send.* The page shows the text that Rust made, and copies it or opens it in a new issue.
+- *A forgotten light is spoken of by its name for the half minute in which it is put back.* Nothing says how that ended, so
+  the line says what to do if it did not.
 
 **The room map is not on the first-run path.** It is the advanced surface for people who want
 per-edge placement tuned to their room, and the defaults work without it. First run must reach

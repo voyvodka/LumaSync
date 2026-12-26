@@ -158,6 +158,7 @@ pub(super) fn of_step(step: UserStep) -> LightReason {
         // No brand that is offered says it, and its sentence comes with the first that does.
         UserStep::MoveToWifi => LightReason::Unsupported,
         UserStep::SwitchOffDynamicLighting => LightReason::SwitchOffDynamicLighting,
+        UserStep::AllowInFirewall => LightReason::AllowInFirewall,
     }
 }
 

@@ -175,9 +175,9 @@ impl Journal {
         });
     }
 
-    /// Lights that are not in the list any more are owed nothing.
-    pub(crate) fn keeps_only(&self, ids: &[&str]) {
-        self.change(|file| file.owed.retain(|id, _| ids.contains(&id.as_str())));
+    /// Any other light is owed nothing.
+    pub(crate) fn keeps_only(&self, is_kept: impl Fn(&str) -> bool) {
+        self.change(|file| file.owed.retain(|id, _| is_kept(id)));
     }
 
     /// The parts of `device` an earlier run took. None of them is lit now.
@@ -375,7 +375,7 @@ mod tests {
         let journal = Journal::in_memory();
         journal.owes("lamp", &lamp());
         journal.owes("bulb", &lamp());
-        journal.keeps_only(&["bulb"]);
+        journal.keeps_only(|id| id == "bulb");
         assert_eq!(journal.owed("lamp"), None);
         assert!(journal.owed("bulb").is_some());
     }
@@ -408,7 +408,7 @@ mod tests {
             assert_eq!(journal.owed("lamp"), None);
             // Of this run it knows all the same.
             journal.owes("bulb", &lamp());
-            journal.keeps_only(&["bulb"]);
+            journal.keeps_only(|id| id == "bulb");
             assert_eq!(journal.owed("bulb"), Some(lamp()));
             assert_eq!(std::fs::read(folder.file()).unwrap(), later);
             assert!(!folder.file().with_extension("json.unread").exists());

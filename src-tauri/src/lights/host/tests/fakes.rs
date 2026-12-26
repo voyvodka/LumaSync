@@ -226,6 +226,41 @@ impl Driver for Toy {
     }
 }
 
+/// [`Lamp`] by a driver whose answers come to one port of ours, but for those to a search.
+pub(super) struct Apart;
+
+impl Driver for Apart {
+    const CARD: Card = Card {
+        brand: "apart",
+        wire: Wire::Udp {
+            port: 9,
+            answers_on: Some(4002),
+        },
+        ..Toy::CARD
+    };
+    type Light = Rgb8;
+    type Session = ();
+
+    fn met(answer: &[u8]) -> Option<Met> {
+        Toy::met(answer)
+    }
+
+    fn look(link: &mut dyn Link, setup: &Setup) -> Outcome<Look<()>> {
+        match Toy::look(link, setup) {
+            Err(Trouble::Silent) if link.seek().is_ok() => Err(Trouble::Unheard),
+            look => look,
+        }
+    }
+
+    fn enter(link: &mut dyn Link, now: Option<&Before>, session: &mut ()) -> Outcome<()> {
+        Toy::enter(link, now, session)
+    }
+
+    fn frame(session: &mut (), frame: &Frame<Rgb8>, out: &mut Out) {
+        Toy::frame(session, frame, out);
+    }
+}
+
 /// [`Lamp`] by a driver that has to search for it at each start.
 pub(super) struct Sought;
 
@@ -442,6 +477,7 @@ impl Driver for Board {
             part: part as u16,
             identity: None,
             name: Some("h".repeat(1000)),
+            kind: None,
         };
         Ok((0..register.len()).map(part).collect())
     }
@@ -540,6 +576,8 @@ pub(super) struct FakeNet {
     pub(super) asked: Shared<Vec<Asked>>,
     /// Every way that was opened.
     pub(super) opened: Shared<Vec<Place>>,
+    /// Nothing but the answers to a search arrives. `true`: the firewall is known to keep the rest.
+    pub(super) kept: Shared<Option<bool>>,
 }
 
 pub(super) fn at(last: u8) -> Place {
@@ -561,6 +599,7 @@ impl FakeNet {
             heads: Shared::default(),
             asked: Shared::default(),
             opened: Shared::default(),
+            kept: Shared::default(),
         }
     }
 
@@ -673,12 +712,13 @@ impl FakeNet {
             return;
         };
         let (heads, from) = (Arc::clone(&self.heads), to.clone());
+        let is_kept = self.kept.lock().unwrap().is_some();
         self.clock.at(now + delay, move || {
             let ears: Vec<_> = heads.lock().unwrap().ears.values().cloned().collect();
             for (place, slot) in ears {
                 match place {
                     None => slot.see((from.ip(), answer.clone())),
-                    Some(place) if place == from => slot.hear(answer.clone()),
+                    Some(place) if place == from && !is_kept => slot.hear(answer.clone()),
                     Some(_) => {}
                 }
             }
@@ -783,6 +823,10 @@ impl Ways for FakeNet {
             pulled,
             _ear: self.ear(Some(place.clone()), slot),
         }))
+    }
+
+    fn shuts_out(&self, port: u16) -> bool {
+        port == 4002 && *self.kept.lock().unwrap() == Some(true)
     }
 }
 

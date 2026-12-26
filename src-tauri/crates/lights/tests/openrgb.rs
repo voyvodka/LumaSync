@@ -16,6 +16,8 @@ const WAVE: u32 = 1;
 #[derive(Clone)]
 struct Controller {
     name: &'static str,
+    /// `device_type` of the protocol.
+    kind: u32,
     serial: &'static str,
     location: &'static str,
     /// How its first mode is called, what is known of it, and whether it takes a colour per LED.
@@ -29,6 +31,7 @@ struct Controller {
 fn controller(name: &'static str, serial: &'static str, count: usize) -> Controller {
     Controller {
         name,
+        kind: 5,
         serial,
         location: "HID: 3",
         direct: ("Direct", 1, 1),
@@ -98,7 +101,7 @@ fn mode(out: &mut Vec<u8>, controller: &Controller, index: u32) {
 }
 
 fn describe(controller: &Controller) -> Vec<u8> {
-    let mut out = 5_u32.to_le_bytes().to_vec();
+    let mut out = controller.kind.to_le_bytes().to_vec();
     for field in [
         controller.name,
         "Vendor",
@@ -254,7 +257,15 @@ fn it_conforms() {
 
 #[test]
 fn each_controller_is_a_light_with_a_name_of_its_own() {
-    let parts = OpenRgb::parts(&mut World::new(Server::new()), &Setup::default()).unwrap();
+    let mut server = Server::new();
+    // Its second is memory, and its third something nobody has a drawing for.
+    (server.list[1].kind, server.list[2].kind) = (1, 4);
+    let parts = OpenRgb::parts(&mut World::new(server), &Setup::default()).unwrap();
+    let kinds: Vec<_> = parts.iter().map(|part| part.kind).collect();
+    assert_eq!(
+        kinds,
+        [Some(PartKind::Keyboard), Some(PartKind::Memory), None]
+    );
     let names: Vec<_> = parts
         .iter()
         .map(|part| (part.part, part.identity.as_deref().unwrap()))

@@ -5,7 +5,10 @@ use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::lights::adding::{add_light, find_light_at, start_light_search};
 use crate::lights::commands::{forget_brand_row, forget_light};
 use crate::lights::search::WledBrowseHandle;
-use crate::lights::wire::{FoundLight, LightDeviceResult, LightSettings};
+use crate::lights::wire::{
+    FoundLight, LightDeviceResult, LightPartKind, LightSettings, LightVariant,
+};
+use ::lights::driver::PartKind;
 
 const LAMP: &str = "192.168.1.9";
 const LAMP_SAYS: &[u8] =
@@ -14,7 +17,7 @@ const LAMP_SAYS: &[u8] =
 fn zones(zones: u16) -> Option<LightSettings> {
     Some(LightSettings {
         zones: Some(zones),
-        universe: None,
+        ..LightSettings::default()
     })
 }
 
@@ -63,6 +66,7 @@ pub(super) fn lamp() -> Looked {
             shape: Shape::Point,
             to_scale: false,
             pace: Pace::CAREFUL,
+            order: [0, 1, 2],
         })),
         has_state: Some(true),
         ..Looked::default()
@@ -311,8 +315,8 @@ fn a_board_with_headers_is_found_by_the_search_and_each_header_is_a_light() {
 
     let header = |part, name: &str| Part {
         part,
-        identity: None,
         name: Some(name.into()),
+        ..Part::default()
     };
     *fake.parts.lock().unwrap() = vec![header(0, "Header 1"), header(1, "Header 2")];
     *fake.says.lock().unwrap() = Ok(lamp());
@@ -417,6 +421,7 @@ fn a_controller_that_appears_after_the_add_can_be_added_in_the_same_search() {
         part,
         identity: Some(name.to_lowercase()),
         name: Some(name.into()),
+        kind: (name == "Mouse").then_some(PartKind::Mouse),
     };
     *fake.parts.lock().unwrap() = vec![controller(0, "Keyboard")];
     *fake.says.lock().unwrap() = Ok(lamp());
@@ -435,6 +440,51 @@ fn a_controller_that_appears_after_the_add_can_be_added_in_the_same_search() {
         "LIGHT_ADDED"
     );
     assert_eq!(rows(&rig).len(), 2);
+    let kinds: Vec<_> = parts.iter().map(|one| one.part_kind).collect();
+    let mouse = Some(LightPartKind::Mouse);
+    assert_eq!(kinds, [mouse, None]);
+    let lights = snapshot(&rig.handle()).lights;
+    let devices = lights.into_iter().filter_map(|light| light.device);
+    let said: Vec<_> = devices.map(|on| (on.called, on.part_kind)).collect();
+    assert_eq!(said, [("Keyboard".into(), None), ("Mouse".into(), mouse)]);
+}
+
+/// Of one that is typed nobody else says what it runs, and the user knows it by that.
+#[test]
+fn a_controller_is_sent_and_called_what_the_user_said_it_runs() {
+    let (rig, fake) = rig(&["ddp"], json!([]));
+    let facts = Facts {
+        order: [1, 0, 2],
+        ..chain(60)
+    };
+    *fake.says.lock().unwrap() = Ok(Looked {
+        facts: Some(Arc::new(facts)),
+        ..Looked::default()
+    });
+    let typed = [
+        ("192.168.1.61", Some(LightVariant::Drgb)),
+        ("192.168.1.62", Some(LightVariant::Tasmota)),
+        ("192.168.1.63", None),
+    ];
+    for (address, variant) in typed {
+        let said = LightSettings {
+            variant,
+            ..zones(60).unwrap()
+        };
+        let found = find_light_at(rig.handle(), address.into(), Some("ddp".into()), Some(said));
+        let id = block_on(found).found_id.expect("it is taken as typed");
+        assert_eq!(code(&adds(&rig, &id, None, None)), "LIGHT_ADDED");
+        let sent = fake.asked.lock().unwrap().last().unwrap().setup.variant;
+        let older = (variant == Some(LightVariant::Drgb)).then_some(Variant::Drgb);
+        assert_eq!(sent, older, "{variant:?}");
+    }
+    let lights = snapshot(&rig.handle()).lights;
+    let called = lights
+        .into_iter()
+        .filter_map(|light| Some(light.device?.called));
+    let called: Vec<_> = called.collect();
+    assert_eq!(called, ["ESPHome", "Tasmota", "DDP"]);
+    assert_eq!(rows(&rig)[0]["known"]["colorOrder"], json!("grb"));
 }
 
 /// Its path is another one after each plug, and it is the same light.

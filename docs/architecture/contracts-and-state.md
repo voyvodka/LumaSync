@@ -432,8 +432,12 @@ Whether the app offers a brand stands in the crate alone and crosses as `offered
   beside the watcher, since one that hangs holds up the list. A list that does not come says nothing.
 
 **In the window such a light is no strip.** `kindOf` calls it `brand`, so it has no layout, no place in the room and is
-never the strip that a setting without a name applies to (`stripRows`). It is named after its brand until the user
-names it. It counts neither as a light that is switched off, which would leave "switch one on" with nothing to press,
+never the strip that a setting without a name applies to (`stripRows`). **Until the user names it, it is called what
+`called` says** (`lights/list.rs`), in the windows and in the tray alike: one of several on a device by its own name
+("Logitech G915"), any other by its maker, and a controller nobody made for this by the firmware the user said it runs
+(`variants` in `lightBrands.json`: "ESPHome", "Tasmota"). Two that are called the same are numbered (`ordinalsOf`,
+`numbered` in `tray/menu.rs`). What else is known of it stands beside its name: whose a part is, or what a light calls
+itself. It counts neither as a light that is switched off, which would leave "switch one on" with nothing to press,
 nor as one the app could light: with no other light the way on is to add one.
 
 **The list of lights.** `get_lights` (`src-tauri/src/lights/`, contract `lights.ts`) answers every light
@@ -600,7 +604,8 @@ comes with two `brands`: which of them it is shows when it is added.
   of a press gives it its word. With nothing running that is "as it was".
 - *A device with several lights* answers `LIGHT_HAS_PARTS`, and its headers stand in `found` in its place, each a
   light of its own. Which brands have some says `parts` in `lightBrands.json`, held against the drivers by a test, so no
-  other device is opened once more for the question. The name of a header stays the row's, whatever the board calls
+  other device is opened once more for the question. What a part is (`partKind`) stands with it where the device says
+  that too, and is kept with the row for its drawing; OpenRGB does. The name of a header stays the row's, whatever the board calls
   itself. One that turns out to have a single light is that light, under the `foundId` it had. A program on this
   computer is asked anew at each press instead: OpenRGB can have found another controller by then.
 - *One light of another brand is added at a time* (`LightsState::adding`). A second question to a kit would find its port
@@ -624,9 +629,18 @@ made in between, could lose the other.
   written like those stood on the page and not in the light. A name, or a layout that is the running one,
   applies nothing.
 - *A light of another brand takes what its entry names* (`lightBrands.json`), and its place. `layout` and
-  `sides` are two ways to say where it runs: one is said, and the same write clears the other. A lamp and panels
+  `sides` are two ways to say where it runs: one is said, and the same write clears the other. A layout says how many
+  LEDs there are as well, so it is written as the count too: whichever was said last is lit. A lamp and panels
   stand at one side and have no layout; nothing stands at more sides than it has zones. `afterOff` is only taken where
   the light has something to go back to.
+- *Blink* of what was found (`blink_found`, `lights/found_blink.rs`) is for a part that has a twin: nobody can tell two
+  memory sticks of one name by the list. A thread is started for it as for a light that is added, under
+  `blink:<found id>`, and ends as that of a light which leaves the list, so the light goes back to what it was before the
+  command answers. It has the turn of an add, since a second way to the same device would find it taken, and only what is
+  no light yet can have it. Nothing is written, and a header nobody has counted is lit for thirty LEDs. A crash in the
+  middle leaves the light white. What it was stays in the journal under the same id (`BLINKS`, which the start of the app
+  does not clear), so the next blink puts it back. The start does not: the journal knows neither where that light is nor
+  its key, and OpenRGB is asked for nothing before somebody looks for it.
 - *Try again* starts one attempt and answers at once. A port is opened as the user's own connect opens it;
   a WLED device is asked once, the first of those that are on; a strip that a run asked for and did not get counts as not asked, and the
   running mode takes it as one that joins; Hue is probed, and the mode that runs gets a fresh stream, also in

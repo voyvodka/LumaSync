@@ -325,6 +325,7 @@ impl Home {
 const NOTHING_SAID: LightSettings = LightSettings {
     zones: None,
     universe: None,
+    variant: None,
 };
 
 /// With what the crate offers by now, whatever that is: a light of any other brand is asked by nobody.
@@ -487,7 +488,11 @@ fn a_typed_address_is_all_that_is_asked_also_by_the_add_that_follows() {
 fn a_light_that_never_answers_is_named_with_what_it_cannot_say_and_gets_no_packet() {
     let home = home(&["wled", "ddp", "sacn", "yeelight"]);
     let ip = "192.168.1.60";
-    let with = |zones, universe| LightSettings { zones, universe };
+    let with = |zones, universe| LightSettings {
+        zones,
+        universe,
+        ..NOTHING_SAID
+    };
     for (brand, settings, says) in [
         ("ddp", with(None, None), "LIGHT_NEEDS_SETTING zones"),
         ("ddp", with(Some(0), None), "LIGHT_NEEDS_SETTING zones"),
@@ -516,7 +521,7 @@ fn an_address_that_is_no_devices_is_refused_before_anything_is_asked() {
     let home = home(&["wled", "yeelight", "ddp"]);
     let said = LightSettings {
         zones: Some(60),
-        universe: None,
+        ..NOTHING_SAID
     };
     for ip in ["192.168.1.255", "192.168.1.0", "255.255.255.255", "0.0.0.0"] {
         for brand in [None, Some("wled"), Some("yeelight"), Some("ddp")] {
@@ -534,7 +539,11 @@ fn an_address_that_is_no_devices_is_refused_before_anything_is_asked() {
 fn what_was_said_with_an_address_is_there_for_the_add() {
     let home = home(&["sacn", "yeelight"]);
     let ip = "192.168.1.9";
-    let said = |zones, universe| LightSettings { zones, universe };
+    let said = |zones, universe| LightSettings {
+        zones,
+        universe,
+        ..NOTHING_SAID
+    };
     let kept = |id: &str| {
         let found = candidate(home.app.handle(), &Default::default(), id, false);
         match found.expect("it is there").0 {

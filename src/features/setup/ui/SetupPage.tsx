@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { useLightAdding } from "@/features/device/state/useLightAdding";
 import { useHueOnboarding } from "@/features/hue/useHueOnboarding";
+import { isStripRow } from "@/features/lights/model/stripRows";
 import { lightsStore } from "@/features/lights/state/lightsStore";
 import { useNavigationActions } from "@/features/shell/navigationStore";
 import type { LightId } from "@/shared/contracts/lights";
@@ -26,7 +27,7 @@ export function SetupPage({ onInHand }: SetupPageProps) {
   const onDone = useCallback(
     (id: LightId) => {
       const light = lightsStore.store.get().snapshot?.lights.find((row) => row.id === id);
-      if (light?.layout === null) void openLedSetup(id);
+      if (light?.layout === null && isStripRow(light)) void openLedSetup(id);
     },
     [openLedSetup],
   );
@@ -41,7 +42,8 @@ export function SetupPage({ onInHand }: SetupPageProps) {
         adding={adding}
         onOpenHue={() => void goToSection(SECTION_IDS.DEVICES, "hue")}
         // Lights takes the place of the list, there being a light.
-        onHueDone={() => onInHand(false)}
+        onDone={() => onInHand(false)}
+        onShowPlace={() => void goToSection(SECTION_IDS.ROOM_MAP)}
         onOpenRoom={() => void goToSection(SECTION_IDS.ROOM_MAP)}
         onInHand={onInHand}
       />

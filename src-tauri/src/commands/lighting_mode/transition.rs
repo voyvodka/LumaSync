@@ -1004,6 +1004,7 @@ fn apply_mode_change_inner(
                 // A test pattern paints its frames too.
                 None => WorkerPacing {
                     synthetic: is_test,
+                    pattern: pattern_live.clone(),
                     preview_scene,
                     latency: latency_sink.clone(),
                     ..WorkerPacing::live(capture_interval)

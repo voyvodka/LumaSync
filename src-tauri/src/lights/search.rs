@@ -93,7 +93,7 @@ pub(super) struct Found {
 
 impl Found {
     /// What stands between it and an add, as far as that is known before it is opened.
-    fn needs(&self) -> Option<LightNeeds> {
+    pub(super) fn needs(&self) -> Option<LightNeeds> {
         if self.brand.needs_a_key() {
             return self.key.is_none().then_some(LightNeeds::Pairing);
         }
@@ -210,8 +210,7 @@ impl Search {
     fn joins(&mut self, key: (Ipv4Addr, LightBrand), mut other: Other) -> bool {
         let known = self.others.get(&key);
         if let Some(Other { said, .. }) = known {
-            other.said.zones = other.said.zones.or(said.zones);
-            other.said.universe = other.said.universe.or(said.universe);
+            other.said = other.said.or(*said);
         }
         let is_news = known != Some(&other);
         self.others.insert(key, other);
@@ -266,8 +265,10 @@ impl Search {
             brands: brands_on(listed, offered),
             device_name: listed.product.clone(),
             model: None,
+            variant: None,
             address: port.clone(),
             part: None,
+            part_kind: None,
             needs: match &brands_on(listed, offered)[..] {
                 [only] => (only.lacks(LightSettings::default()) == Some("zones"))
                     .then_some(LightNeeds::Zones),
@@ -283,8 +284,10 @@ impl Search {
             brands: vec![LightBrand::WLED],
             device_name: device.name.clone(),
             model: None,
+            variant: None,
             address: ip.to_string(),
             part: None,
+            part_kind: None,
             needs: None,
             device_zones: (device.led_count > 0).then_some(u32::from(device.led_count)),
             light_id: light_on(&seen_as_wled(device)),
@@ -304,7 +307,9 @@ impl Search {
                 brands: vec![found.brand],
                 device_name: name,
                 model: found.met.model,
+                variant: found.said.variant,
                 address: on_the_network.unwrap_or_default(),
+                part_kind: part.as_ref().and_then(|part| Some(part.kind?.into())),
                 part: part.map(|part| part.part),
                 needs,
                 device_zones: found.said.zones.map(u32::from),

@@ -17,10 +17,11 @@ import { LIGHT_BRAND, LIGHT_REASON, type LightId, type LightRow } from "@/shared
 import { retryOneLight } from "@/features/lights/state/lightCommands";
 import { LIGHTING_MODE_KIND } from "@/shared/contracts/mode";
 import type { DeviceCategory, DeviceCategoryRequest } from "../model/deviceCategories";
-import { portOf, primaryStripRow } from "@/features/lights/model/stripRows";
+import { isStripRow, portOf, primaryStripRow } from "@/features/lights/model/stripRows";
 import { categoryOfEntry, deviceRailEntries, entryForCategory, type DeviceRailEntry } from "../model/deviceRail";
 import { railItem, stripName } from "./deviceRailRows";
 import { ColorCorrectionRow } from "./ColorCorrectionRow";
+import { BrandLightPage, isBrandLight } from "./BrandLightPage";
 import { StripPage } from "./StripPage";
 import { UnknownStripPage } from "./UnknownStripPage";
 import { WledStripPage } from "./WledStripPage";
@@ -156,13 +157,15 @@ export function DevicesPage({
   const activeId = activeEntry?.id ?? null;
   // The strip that is being given another device, on the page that adds one.
   const [changing, setChanging] = useState<LightId | null>(null);
-  // What was just added is its page, with LED Setup over it where nobody has said how many LEDs it has.
+  // A strip that was just added is its page, with LED Setup over it where nobody has said how many LEDs it has.
   const openAdded = useCallback(
-    (id: LightId) => {
+    (id: LightId, wasThere = false) => {
       setChanging(null);
-      setStoredEntry(`strip:${id}`);
       const light = lightsStore.store.get().snapshot?.lights.find((row) => row.id === id);
-      if (light?.layout === null) onNavigateToLedSetup?.(id);
+      // One of another brand is lit in the list, where the next is added.
+      if (light !== undefined && !isStripRow(light) && !wasThere) return;
+      setStoredEntry(`strip:${id}`);
+      if (light?.layout === null && isStripRow(light)) onNavigateToLedSetup?.(id);
     },
     [setStoredEntry, onNavigateToLedSetup],
   );
@@ -273,9 +276,10 @@ export function DevicesPage({
                   into={light.id}
                   onCancel={changes ? () => setChanging(null) : undefined}
                   onOpenHue={openHue}
-                onHueDone={openHue}
+                onDone={openHue}
+                onShowPlace={onNavigateToRoomMap}
                 >
-                  {changes ? <RowNote tone="status">{t("device:strip.add.changing")}</RowNote> : null}
+                  {changes ? <RowNote tone="status">{t(isStripRow(light) ? "device:strip.add.changing" : "device:light.changing")}</RowNote> : null}
                 </AddLight>
               );
             }
@@ -313,6 +317,20 @@ export function DevicesPage({
                 />
               );
             }
+            if (isBrandLight(light)) {
+              return (
+                <BrandLightPage
+                  key={entry.id}
+                  isActive={isActive}
+                  light={light}
+                  name={name}
+                  adding={adding}
+                  onSwitch={(on) => onSwitchLight(light, on)}
+                  onShowPlace={onNavigateToRoomMap}
+                  onChangeDevice={() => setChanging(light.id)}
+                />
+              );
+            }
             return <UnknownStripPage key={entry.id} isActive={isActive} light={light} name={name} />;
           }
           if (entry.kind === "add") {
@@ -325,7 +343,8 @@ export function DevicesPage({
                 hue={hue}
                 adding={adding}
                 onOpenHue={openHue}
-                onHueDone={openHue}
+                onDone={openHue}
+                onShowPlace={onNavigateToRoomMap}
               >
                 {forgotten === null ? null : (
                   <HueNoteLine

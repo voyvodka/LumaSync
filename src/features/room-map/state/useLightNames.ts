@@ -10,9 +10,9 @@ import { type LightNames, lightNames } from "../model/lightNames";
 
 const drawable = (rows: readonly LightRow[] | null) => {
   const saved = new Map(savedStripsOf(rows ?? []).map(({ id, transport }) => [id, { id, transport }]));
-  return lightsOf(rows ?? []).flatMap(({ id, name, kind, brand, ordinal }) => {
+  return lightsOf(rows ?? []).flatMap(({ id, name, kind, called, ordinal }) => {
     const strip = saved.get(id);
-    return strip ? [{ ...strip, light: { name, kind, brand, ordinal } }] : [];
+    return strip ? [{ ...strip, light: { name, kind, called, ordinal } }] : [];
   });
 };
 

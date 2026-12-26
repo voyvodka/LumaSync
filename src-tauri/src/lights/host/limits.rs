@@ -37,6 +37,7 @@ pub(super) fn part(part: Part) -> Part {
         part: part.part,
         identity: identity(part.identity),
         name: text(part.name),
+        kind: part.kind,
     }
 }
 
@@ -60,6 +61,7 @@ mod tests {
             part: 3,
             identity: long.clone(),
             name: long,
+            kind: None,
         });
         assert_eq!(of_board.identity, None);
         assert_eq!(of_board.name.map(|name| name.chars().count()), Some(40));

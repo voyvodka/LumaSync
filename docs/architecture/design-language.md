@@ -45,6 +45,11 @@ Four rules for a drawing:
 4. A character the app's font lacks is drawn, not typed: each system lends its own (`IconOpenExternal`).
    A typed `›` after a word is text and is fine.
 
+**A brand is its name and our drawing.** Lights of other makers stand by their plain name in the app's own type, beside
+a drawing of what such a light is: a strip, a bulb, panels, a string (`setup/ui/brandDrawings.tsx`, `drawings.tsx`). No
+logo, no brand colour or typeface, no product picture and no badge that reads as an approval: those are their owners',
+and the name is enough to say what the app works with.
+
 **Compact is a separate layout, not a narrow full.** `SettingsLayout` renders `LightsCompact`
 (`features/lights/ui/`) in compact mode, so a control added only to a full-mode section does
 not exist for a compact user. Decide which mode it belongs to; do not assume it appears in both.

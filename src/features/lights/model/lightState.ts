@@ -37,6 +37,8 @@ export const LIGHT_VIEW = {
   repair: { word: "lights:state.repair", tone: "fault" },
   noLights: { word: "lights:state.noLights", tone: "fault" },
   usedElsewhere: { word: "lights:state.usedElsewhere", tone: "fault" },
+  /** Something else has to let us in: its maker's app, or this computer. */
+  needsPermission: { word: "lights:state.needsPermission", tone: "fault" },
   needsUpdate: { word: "lights:state.needsUpdate", tone: "fault" },
   notSupported: { word: "lights:state.notSupported", tone: "fault" },
   stopped: { word: "lights:state.stopped", tone: "fault" },
@@ -65,7 +67,7 @@ const REASON_VIEW = {
   [LIGHT_REASON.NO_ANSWER]: LIGHT_VIEW.unreachable,
   [LIGHT_REASON.PORT_IN_USE]: LIGHT_VIEW.openFailed,
   [LIGHT_REASON.PORT_REFUSED]: LIGHT_VIEW.openFailed,
-  [LIGHT_REASON.PERMISSION_DENIED]: LIGHT_VIEW.openFailed,
+  [LIGHT_REASON.PERMISSION_DENIED]: LIGHT_VIEW.needsPermission,
   [LIGHT_REASON.REPLUG]: LIGHT_VIEW.openFailed,
   [LIGHT_REASON.NO_DEVICE]: LIGHT_VIEW.noController,
   [LIGHT_REASON.SET_ZONE_COUNT]: LIGHT_VIEW.noLeds,
@@ -75,20 +77,22 @@ const REASON_VIEW = {
   [LIGHT_REASON.OTHER_APP]: LIGHT_VIEW.usedElsewhere,
   [LIGHT_REASON.NEWER_VERSION]: LIGHT_VIEW.needsUpdate,
   [LIGHT_REASON.NOT_OFFERED]: LIGHT_VIEW.notSupported,
-  [LIGHT_REASON.UNHEARD]: LIGHT_VIEW.unreachable,
+  [LIGHT_REASON.UNHEARD]: LIGHT_VIEW.needsPermission,
+  [LIGHT_REASON.ALLOW_IN_FIREWALL]: LIGHT_VIEW.needsPermission,
   [LIGHT_REASON.PRESS_BUTTON]: LIGHT_VIEW.repair,
-  [LIGHT_REASON.ALLOW_LOCAL_CONTROL]: LIGHT_VIEW.openFailed,
+  [LIGHT_REASON.ALLOW_LOCAL_CONTROL]: LIGHT_VIEW.needsPermission,
   [LIGHT_REASON.UPDATE_FIRMWARE]: LIGHT_VIEW.needsUpdate,
   [LIGHT_REASON.POWER_CYCLE]: LIGHT_VIEW.stopped,
   [LIGHT_REASON.SET_UNIVERSE]: LIGHT_VIEW.openFailed,
   [LIGHT_REASON.SWITCH_OFF_DYNAMIC_LIGHTING]: LIGHT_VIEW.usedElsewhere,
   [LIGHT_REASON.OTHER_DEVICE]: LIGHT_VIEW.unreachable,
   [LIGHT_REASON.UNSUPPORTED]: LIGHT_VIEW.notSupported,
-  [LIGHT_REASON.KEYCHAIN_LOCKED]: LIGHT_VIEW.openFailed,
+  [LIGHT_REASON.KEYCHAIN_LOCKED]: LIGHT_VIEW.needsPermission,
   [LIGHT_REASON.FAULT]: LIGHT_VIEW.stopped,
 } as const satisfies Record<LightReason, LightView>;
 
-type Standing = Pick<LightRow, "brand" | "on" | "state" | "reason">;
+/** `device` and `layout` say whether a light of another brand has a place; without them it is not asked. */
+type Standing = Pick<LightRow, "brand" | "on" | "state" | "reason"> & Partial<Pick<LightRow, "device" | "layout">>;
 
 /** On to the user, and let go of for this session: a switch that says on beside "Off" would be a riddle. */
 export function isLetGo({ on, state }: Pick<Standing, "on" | "state">): boolean {
@@ -110,8 +114,9 @@ export function lightViewOf(light: Standing): LightView {
   }
   // The launch waits for the bridge to let go of an earlier session.
   if (state === LIGHT_STATE.OPENING && reason === LIGHT_REASON.HELD) return LIGHT_VIEW.waiting;
-  if (needsLeds(light) && state === LIGHT_STATE.LIT) return LIGHT_VIEW.oneColour;
-  if (needsLeds(light) && state === LIGHT_STATE.READY) return ONE_COLOUR_READY;
+  const isUnfinished = needsLeds(light) || (reason === null && needsPlace(light));
+  if (isUnfinished && state === LIGHT_STATE.LIT) return LIGHT_VIEW.oneColour;
+  if (isUnfinished && state === LIGHT_STATE.READY) return ONE_COLOUR_READY;
   // A stream that dropped is being got back, which can take hours: it is on its way, not lost.
   if (hue && state === LIGHT_STATE.SILENT && reason === null) return LIGHT_VIEW.connecting;
   return STATE_VIEW[state];
@@ -123,8 +128,13 @@ export function isNotDriven({ reason }: Pick<Standing, "reason">): boolean {
 }
 
 /** Its row leads to where it is put right, or finished. */
-export function leadsOn(light: Pick<Standing, "brand" | "reason"> & Pick<LightView, "tone">): boolean {
-  return light.tone === "fault" || needsLeds(light);
+export function leadsOn(light: Pick<Standing, "brand" | "reason"> & LightView): boolean {
+  return light.tone === "fault" || needsLeds(light) || light.word === LIGHT_VIEW.oneColour.word;
+}
+
+/** A light of another brand that nobody has given a place: it takes one colour until the room has it. */
+export function needsPlace({ device, layout }: Pick<Standing, "device" | "layout">): boolean {
+  return device != null && layout == null && (device.sides?.length ?? 0) === 0;
 }
 
 const STRIP_BRANDS: readonly (LightBrand | null)[] = [LIGHT_BRAND.LUMASYNC, LIGHT_BRAND.ADALIGHT, LIGHT_BRAND.WLED];
@@ -150,6 +160,7 @@ const REASON_WHY = {
   [LIGHT_REASON.NEWER_VERSION]: "lights:why.newerVersion",
   [LIGHT_REASON.NOT_OFFERED]: "lights:why.notOffered",
   [LIGHT_REASON.UNHEARD]: "lights:why.unheard",
+  [LIGHT_REASON.ALLOW_IN_FIREWALL]: "lights:why.allowInFirewall",
   [LIGHT_REASON.PRESS_BUTTON]: "lights:why.pressButton",
   [LIGHT_REASON.ALLOW_LOCAL_CONTROL]: "lights:why.allowLocalControl",
   [LIGHT_REASON.UPDATE_FIRMWARE]: "lights:why.updateFirmware",

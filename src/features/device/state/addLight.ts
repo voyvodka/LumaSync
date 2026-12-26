@@ -16,9 +16,11 @@ import {
   type AddLightStatusCode,
   type FindLightStatusCode,
   type FoundLight,
+  type LightBrand,
   type LightDeviceResult,
   type LightId,
   type LightRow,
+  type LightSettings,
   type ReplaceLightStatusCode,
 } from "@/shared/contracts/lights";
 import { parseCommandError } from "@/shared/contracts/status";
@@ -33,9 +35,19 @@ export interface AddProblem {
   code: string;
 }
 
-/** What became of it: the light to open, a line, or `null` when the question under what was found is next. */
+/** What the user has to say or do first: a number of zones, a universe, which of several brands it is, its button, a
+ *  setting in its maker's app, or a word to Windows' firewall. */
+export type AddNeed = "zones" | "universe" | "brand" | "pairing" | "permission" | "firewall";
+
+/** What became of it: the light to open, a line, what it needs first, or `asked` when the question under what was
+ *  found is next. */
 export type AddOutcome =
-  | { kind: "added" | "opened"; id: LightId }
+  /** `unsure`: it never says that a picture came, so only the user can. */
+  | { kind: "added"; id: LightId; unsure?: true }
+  | { kind: "opened"; id: LightId }
+  | { kind: "needs"; what: AddNeed; foundId: string }
+  /** It has several lights, which stand in the list in its place now: `parts`, by their `foundId`. */
+  | { kind: "parts"; parts: readonly string[] }
   | { kind: "problem"; problem: AddProblem }
   | { kind: "asked" };
 
@@ -45,7 +57,6 @@ const COPY: Partial<Record<AddLightStatusCode | ReplaceLightStatusCode | FindLig
   [ADD_LIGHT_STATUS.LIMIT_REACHED]: "device:strip.add.tooMany",
   [ADD_LIGHT_STATUS.NOT_SAVED]: "device:strip.add.notSaved",
   [ADD_LIGHT_STATUS.NEEDS_SETTING]: "device:strip.add.needsSetting",
-  [ADD_LIGHT_STATUS.HAS_PARTS]: "device:strip.add.hasParts",
   [ADD_LIGHT_STATUS.SECRET_NOT_SAVED]: "device:strip.add.keyNotSaved",
   [FIND_LIGHT_STATUS.ADDRESS_INVALID]: "device:page.wled.status.invalidIp",
   [FIND_LIGHT_STATUS.NO_ANSWER]: "device:page.wled.status.discoveryTimeout",
@@ -58,8 +69,20 @@ function problemOf(code: AddLightStatusCode | ReplaceLightStatusCode | FindLight
   return { kind: "problem", problem: { word: NOT_ADDED, message: COPY[code] ?? "device:strip.add.failed", code } };
 }
 
-function refused(result: LightDeviceResult<AddLightStatusCode | ReplaceLightStatusCode>): AddOutcome {
+const NEEDS: readonly string[] = ["zones", "universe", "brand"] satisfies AddNeed[];
+
+function refused(result: LightDeviceResult<AddLightStatusCode | ReplaceLightStatusCode>, foundId: string, before: readonly FoundLight[]): AddOutcome {
   const { status, reason } = result;
+  if (status.code === ADD_LIGHT_STATUS.HAS_PARTS) {
+    const isNew = (each: FoundLight) => each.part !== null && before.every((other) => other.foundId !== each.foundId);
+    return { kind: "parts", parts: result.snapshot.found.filter(isNew).map((each) => each.foundId) };
+  }
+  if (status.code === ADD_LIGHT_STATUS.NEEDS_SETTING && NEEDS.includes(status.details ?? "")) {
+    return { kind: "needs", what: status.details as AddNeed, foundId };
+  }
+  if (status.code === ADD_LIGHT_STATUS.NOT_OPENED && reason === LIGHT_REASON.NEEDS_PAIRING) return { kind: "needs", what: "pairing", foundId };
+  if (status.code === ADD_LIGHT_STATUS.NOT_OPENED && reason === LIGHT_REASON.ALLOW_LOCAL_CONTROL) return { kind: "needs", what: "permission", foundId };
+  if (status.code === ADD_LIGHT_STATUS.NOT_OPENED && reason === LIGHT_REASON.ALLOW_IN_FIREWALL) return { kind: "needs", what: "firewall", foundId };
   if (status.code !== ADD_LIGHT_STATUS.NOT_OPENED) return problemOf(status.code);
   const standing = { brand: null, on: true, state: LIGHT_STATE.BLOCKED, reason };
   // With what to do about it: nobody meets this but on Linux.
@@ -76,6 +99,7 @@ function refused(result: LightDeviceResult<AddLightStatusCode | ReplaceLightStat
 }
 
 const rows = (): readonly LightRow[] => lightsStore.store.get().snapshot?.lights ?? [];
+const foundNow = (): readonly FoundLight[] => lightsStore.store.get().snapshot?.found ?? [];
 /** A controller that says nothing is taken for Adalight, which most ready-made ones run and which cannot answer. */
 const saidNothing = ({ firmware, brand }: LightRow) => firmware === null && brand === LIGHT_BRAND.ADALIGHT;
 
@@ -100,10 +124,11 @@ async function told(what: string, attempt: () => Promise<AddOutcome>): Promise<A
 export function addFound(...device: Parameters<typeof addFoundLight>): Promise<AddOutcome> {
   return told("adding the light", async () => {
     const before = rows();
+    const there = foundNow();
     const result = await addFoundLight(...device);
     const id = result.lightId;
     if (result.status.code === ADD_LIGHT_STATUS.ALREADY_ADDED && id !== null) return { kind: "opened", id };
-    if (result.status.code !== ADD_LIGHT_STATUS.ADDED || id === null) return refused(result);
+    if (result.status.code !== ADD_LIGHT_STATUS.ADDED || id === null) return refused(result, device[0], there);
     const light = result.snapshot.lights.find((row) => row.id === id);
     const port = light ? portOf(light) : null;
     if (light && port !== null) {
@@ -111,7 +136,7 @@ export function addFound(...device: Parameters<typeof addFoundLight>): Promise<A
       await placeAdded(port, stripRows(before).length === 0);
     }
     lightAdded.emit({ id });
-    return { kind: "added", id };
+    return light?.device?.confirmed === false ? { kind: "added", id, unsure: true } : { kind: "added", id };
   });
 }
 
@@ -122,8 +147,9 @@ export function moveOnto(...given: Parameters<typeof replaceLightDevice>): Promi
     const before = rows();
     const old = before.find((row) => row.id === id);
     const first = old?.brand === null && !(await hasFirmware(id));
+    const there = foundNow();
     const result = await replaceLightDevice(...given);
-    if (result.status.code !== REPLACE_LIGHT_STATUS.REPLACED) return refused(result);
+    if (result.status.code !== REPLACE_LIGHT_STATUS.REPLACED) return refused(result, given[1], there);
     const now = result.snapshot.lights.find((row) => row.id === id);
     const port = now ? portOf(now) : null;
     const from = old ? portOf(old) : null;
@@ -138,11 +164,18 @@ export function moveOnto(...given: Parameters<typeof replaceLightDevice>): Promi
   });
 }
 
-/** Asks the WLED device at `address`, and makes it a light, or the new device of `light`. One that `asksFirst` is
- *  about stays among what was found, whose press puts the question. */
-export function addAt(address: string, light: LightId | null, asksFirst: (found: FoundLight) => boolean = () => false): Promise<AddOutcome> {
+interface Typed {
+  /** `undefined`: whoever is there. */
+  brand?: LightBrand;
+  settings?: LightSettings;
+  /** One that this is about stays among what was found, whose press puts the question. */
+  asksFirst?: (found: FoundLight) => boolean;
+}
+
+/** Asks what is at `address`, and makes it a light, or the new device of `light`. */
+export function addAt(address: string, light: LightId | null, { brand, settings, asksFirst = () => false }: Typed = {}): Promise<AddOutcome> {
   return told("asking the address", async () => {
-    const { status, foundId, snapshot } = await askAddress(LIGHT_BRAND.WLED, address);
+    const { status, foundId, snapshot } = await askAddress(brand, address, settings);
     if (status.code !== FIND_LIGHT_STATUS.FOUND || foundId === null) return problemOf(status.code);
     const found = snapshot.found.find((each) => each.foundId === foundId);
     const own = found?.lightId ?? null;
@@ -153,6 +186,8 @@ export function addAt(address: string, light: LightId | null, asksFirst: (found:
       return { kind: "opened", id: own };
     }
     if (found !== undefined && asksFirst(found)) return { kind: "asked" };
+    // A light that is given another device has its count.
+    if (found?.needs && (light === null || found.needs !== "zones")) return { kind: "needs", what: found.needs, foundId };
     if (light !== null) return moveOnto(light, foundId);
     return found?.maybeLightId != null ? { kind: "asked" } : addFound(foundId);
   });

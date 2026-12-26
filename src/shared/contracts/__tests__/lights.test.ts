@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { LIGHT_BRAND, LIGHT_REASON, LIGHT_SEARCH_STATE, LIGHT_STATE, type FoundLight, type LightBrandInfo, type LightRow } from "../lights";
+import { LIGHT_BRAND, LIGHT_REASON, LIGHT_SEARCH_STATE, LIGHT_STATE, type FoundLight, type LightBrandInfo, type LightRow, type LightVariant } from "../lights";
 import lightBrands from "../lightBrands.json";
 import fixture from "./fixtures/lights.json";
 
@@ -32,8 +32,10 @@ const FOUND_KEYS: Record<keyof FoundLight, true> = {
   brands: true,
   deviceName: true,
   model: true,
+  variant: true,
   address: true,
   part: true,
+  partKind: true,
   needs: true,
   deviceZones: true,
   lightId: true,
@@ -45,17 +47,20 @@ const FORMS: Record<LightBrandInfo["form"], true> = { strip: true, bars: true, b
 const BY: Record<LightBrandInfo["by"], true> = { network: true, usb: true, computer: true };
 const WAYS: Record<LightBrandInfo["way"], true> = { found: true, setting: true, button: true, cable: true, address: true };
 const ASKS: Record<LightBrandInfo["asks"][number], true> = { zones: true, universe: true, variant: true, blend: true };
+const VARIANTS: Record<LightVariant, true> = { drgb: true, tasmota: true };
 const HARDWARE: Record<LightBrandInfo["hardware"][number], true> = { chipType: true, colorOrder: true, serialBaud: true, whiteTone: true };
 
 /** That the names are those of the driver crate is `lights/brands.rs`'s to say. */
 describe("lightBrands.json", () => {
   it.each(Object.entries(lightBrands))("says of %s what the contract has", (_brand, entry) => {
-    const { label, form, by, way, asks, hardware, byAddress, signsOut, parts, ...rest } = entry;
+    const { label, form, by, way, asks, hardware, byAddress, signsOut, parts, variants = {}, ...rest } = entry as LightBrandInfo;
     expect(rest).toEqual({});
     expect(label.trim()).not.toBe("");
     expect([form, by, way].map((value, at) => value in [FORMS, BY, WAYS][at]!)).toEqual([true, true, true]);
     expect((asks as string[]).filter((name) => !(name in ASKS))).toEqual([]);
     expect((hardware as string[]).filter((name) => !(name in HARDWARE))).toEqual([]);
+    // Whoever may say what theirs runs is shown it by name.
+    expect(Object.keys(variants)).toEqual((asks as string[]).includes("variant") ? Object.keys(VARIANTS) : []);
     expect([byAddress, signsOut, parts].map((flag) => typeof flag)).toEqual(["boolean", "boolean", "boolean"]);
   });
 });

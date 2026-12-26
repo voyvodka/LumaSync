@@ -30,6 +30,7 @@ use crate::commands::led_output::EncoderPlan;
 use crate::commands::room_feed::Cut;
 use crate::commands::runtime_quality::SendBeat;
 use crate::commands::runtime_telemetry::{RuntimeTelemetryWindow, SharedRuntimeTelemetry};
+use crate::commands::test_pattern::{TestPatternKind, TestPatternLiveSlot};
 use crate::commands::thread_priority;
 
 mod hosted;
@@ -119,6 +120,8 @@ pub(super) struct WorkerPacing {
     /// The latency scene plays: the worker measures each flip's way to the
     /// output and reports here.
     pub latency: Option<LatencySink>,
+    /// The test pattern that is drawn, as it is now.
+    pub pattern: Option<TestPatternLiveSlot>,
     /// Lights with a thread of their own that are given their colours beside the strips.
     pub hosted: Vec<HostedSpec>,
 }
@@ -133,8 +136,19 @@ impl WorkerPacing {
             effect: None,
             preview_scene: false,
             latency: None,
+            pattern: None,
             hosted: Vec::new(),
         }
+    }
+
+    /// Each place on the wire is lit alone, to be asked about.
+    fn probes_a_channel(&self) -> bool {
+        self.pattern.as_ref().is_some_and(|pattern| {
+            let pattern = pattern
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            matches!(pattern.kind, TestPatternKind::ChannelProbe { .. })
+        })
     }
 
     pub(super) fn drawn(capture_interval: Duration, effect: EffectDraw) -> Self {

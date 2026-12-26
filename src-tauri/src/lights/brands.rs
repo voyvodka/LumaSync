@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::host::Place;
 use super::saved::address;
-use super::wire::{LightBrandOffer, LightSettings};
+use super::wire::{LightBrandOffer, LightSettings, LightVariant};
 use crate::commands::local_outputs::ListedPort;
 
 const BRANDS_JSON: &str = include_str!("../../../src/shared/contracts/lightBrands.json");
@@ -33,6 +33,9 @@ pub enum Way {
 #[derive(Deserialize)]
 struct Entry {
     label: String,
+    /// The firmwares people know it by, by what the user says of theirs.
+    #[serde(default)]
+    variants: BTreeMap<String, String>,
     way: Way,
     asks: Vec<String>,
     hardware: Vec<String>,
@@ -59,6 +62,13 @@ impl LightBrand {
     /// As its maker writes it, in every language.
     pub fn label(self) -> &'static str {
         TABLE.get(self.0).map_or(self.0, |entry| &entry.label)
+    }
+
+    /// The same, or the firmware the user said it runs.
+    pub(super) fn maker(self, variant: Option<LightVariant>) -> &'static str {
+        let named = TABLE.get(self.0).zip(variant);
+        let named = named.and_then(|(entry, variant)| entry.variants.get(variant.name()));
+        named.map_or(self.label(), |name| name)
     }
 
     pub fn name(self) -> &'static str {

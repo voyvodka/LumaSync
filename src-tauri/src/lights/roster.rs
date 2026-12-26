@@ -15,18 +15,19 @@ use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::brand_rows::{self, BrandRow, Known, KnownShape, SavedBrand, Settings};
+use super::found_blink::BLINKS;
 use super::host::{
-    found_again, is_plugged, strips_of, Cables, Found, Host, Hosted, Journal, Key, LightSpec,
-    Looked, Place, Plug, Report, Secret, JOURNAL_FILE,
+    found_again, is_plugged, strips_of, Cables, Facts, Found, Host, Hosted, Journal, Key,
+    LightSpec, Looked, Place, Plug, Report, Secret, JOURNAL_FILE,
 };
 use super::keys;
 use super::list::{locked, note_changed, LightsState, SAVED_KEYS};
 use super::saved::{self, trimmed, Saved};
 use super::search::{offers, plugged};
-use super::wire::{LightBrand, LightHardware};
+use super::wire::{LightBrand, LightHardware, LightVariant};
 use crate::commands::device_connection::SerialPortDescriptor;
 use crate::commands::led_calibration::LedSegment;
-use crate::commands::led_output::{white_led_light, LedChipType};
+use crate::commands::led_output::{white_led_light, LedChipType, LedColorOrder};
 use crate::commands::lighting_mode::driven::{DrivenLight, LIGHT_ROWS_CHANGED};
 use crate::commands::lighting_mode::outputs::note_settings_saved;
 use crate::commands::lighting_mode::{later, Area, LightingRuntimeState};
@@ -110,7 +111,7 @@ struct Drive {
     key: Option<String>,
     hardware: LightHardware,
     settings: Settings,
-    /// The total of its layout.
+    /// The total of its layout, for a light whose count nobody has said.
     laid_out: Option<u16>,
 }
 
@@ -205,6 +206,11 @@ impl Roster {
 
     pub(super) fn stops_pairing(&self) {
         self.threads.stops_pairing();
+    }
+
+    /// Puts a light back that was started by [`Self::asks`] and is in no list.
+    pub(super) fn ends(&self, id: &str) {
+        self.threads.ends(id);
     }
 
     /// Asks the light that `row` would be, before there is one. Blocks.
@@ -316,10 +322,10 @@ fn spec(light: &Driven<'_>, me: [u8; 16], store: &Arc<dyn SecretStore>) -> Light
             part: drive.part,
             identity: drive.part_identity.clone(),
             model: row.known.model.clone(),
-            zones: drive.laid_out.or(drive.settings.zones),
+            zones: drive.settings.zones.or(drive.laid_out),
             known_zones: row.known.zones,
             blend: drive.settings.blend,
-            variant: drive.settings.drgb.then_some(Variant::Drgb),
+            variant: (drive.settings.variant == Some(LightVariant::Drgb)).then_some(Variant::Drgb),
             universe: drive.settings.universe,
             baud: hardware.serial_baud,
             white: has_white.then(white),
@@ -514,6 +520,16 @@ impl Roster {
     }
 }
 
+/// In which order it takes its colours by itself. With one that was set it says that one, which is not its own.
+pub(super) fn own_order(
+    brand: LightBrand,
+    set: &LightHardware,
+    facts: Option<&Facts>,
+) -> Option<LedColorOrder> {
+    let is_its_own = brand.takes_hardware("colorOrder") && set.color_order.is_none();
+    LedColorOrder::of_slots(facts.filter(|_| is_its_own)?.order)
+}
+
 /// What a light said that its row does not have yet, and the light that said it.
 struct Learned {
     of: Drive,
@@ -528,6 +544,11 @@ impl Learned {
         let report = kept.light.report();
         let shape = report.facts.as_ref().map(|facts| &facts.shape);
         let mut known = Known::of(report.met.as_ref(), shape, report.has_state);
+        known.color_order = own_order(
+            kept.drive.brand,
+            &kept.drive.hardware,
+            report.facts.as_deref(),
+        );
         if kept.drive.brand.has_parts() {
             // It says the name of the whole device, and its row has the one of its part.
             known.name = None;
@@ -706,9 +727,9 @@ pub(super) fn begin<R: Runtime>(app: &AppHandle<R>, threads: Box<dyn Threads>, j
     let is_whole = !store.is_recovered();
     store.with_state(|state| {
         let Some(state) = state else { return };
-        // Of a light that has left the list nothing is owed any more.
+        // Of a light that has left the list nothing is owed any more. One that only blinked was never in it.
         if let Some(ids) = ids_in(state).filter(|_| is_whole) {
-            journal.keeps_only(&ids);
+            journal.keeps_only(|id| ids.contains(&id) || id.starts_with(BLINKS));
         }
         // What a mode that comes back is applied with, so nothing has to be applied again.
         follow(app, state);
