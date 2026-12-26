@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
+import { useCallback, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -17,34 +17,29 @@ import {
 } from "@/features/hue/model/hueBridgeCardState";
 import { buildHueRuntimeStatusCard } from "@/features/hue/model/hueRuntimeStatusCard";
 import { HUE_ONBOARDING_TRANSPORT_CODES } from "@/features/hue/model/onboardingStatusCodes";
-import type { HueBridgeSummary } from "@/features/hue/hueOnboardingApi";
 import { useHueAreaEditor } from "@/features/hue/state/useHueAreaEditor";
 import type { UseHueOnboardingResult } from "@/features/hue/useHueOnboarding";
 import { HueChannels } from "@/features/hue/ui/HueChannels";
 import type { LightView } from "@/features/lights/model/lightState";
-import { cx } from "@/shared/lib/cx";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
-import { RevealList } from "@/shared/ui/Reveal/RevealList";
-import { RowButton, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
 
 import { HueAddressRow } from "./HueAddressRow";
 import { HueAreaLights } from "./HueAreaLights";
 import { HueAreaRow } from "./HueAreaRow";
 import { HueBridgeRow, HueNoteLine } from "./HueBridgeRow";
 import { HueOffBehaviorRow } from "./HueOffBehaviorRow";
-import { HUE_ACTIONS, HUE_STATE_VIEW, hueWordOf, resolveActions, type HueContext, type HueTone } from "./hueStateView";
+import { HUE_ACTIONS, HUE_STATE_VIEW, hueWordOf, resolveActions, type HueContext } from "./hueStateView";
 import { useHueAreaChoice } from "./useHueAreaChoice";
 import { useHueRestart } from "./useHueRestart";
 import pageStyles from "@/shared/ui/SettingRow/SettingPage.module.css";
-import styles from "./HuePage.module.css";
 
 export interface HuePageProps {
   isActive: boolean;
   /** Mounted once by the parent. Calling `useHueOnboarding()` here would open a second polling
    *  loop; the bridge throttles and drops the stream under two. */
   hue: UseHueOnboardingResult;
-  /** A bridge found on the network that the rail opened, rather than the paired one. */
-  foundBridge?: HueBridgeSummary | null;
+  /** The bridge was forgotten, and this page goes with it: what became of that is said elsewhere. */
+  onForgotten?: (result: HueForgetStatus) => void;
   channelPlacements: HueChannelPlacement[];
   onPositionChange: (updated: HueChannelPlacement[]) => Promise<void>;
   /** What was last written to the bridge for the selected area. */
@@ -78,7 +73,7 @@ export interface HuePageProps {
 export function HuePage({
   isActive,
   hue,
-  foundBridge = null,
+  onForgotten,
   channelPlacements,
   onPositionChange,
   syncedPositions,
@@ -140,29 +135,25 @@ export function HuePage({
     (isPausing || (credentialState === "valid" && !hue.bridgeUnreachable && (isChoosing || !editor.open.isFirst)));
 
   const [isForgetting, setIsForgetting] = useState(false);
-  const [forgetResult, setForgetResult] = useState<HueForgetStatus | null>(null);
+  const [forgetFailure, setForgetFailure] = useState<HueForgetStatus | null>(null);
   const { forgetBridge, selectBridge } = hue;
   // A bridge with no key has nothing saved to forget: letting go of the selection is the whole of
   // it, and asking first would overstate it.
   const forget = useCallback(async () => {
-    setForgetResult(null);
+    setForgetFailure(null);
     if (credentials === null) {
       selectBridge(null);
       return;
     }
     setIsForgetting(true);
     try {
-      setForgetResult(await forgetBridge());
+      const result = await forgetBridge();
+      if (result?.code === HUE_FORGET_STATUS.FAILED) setForgetFailure(result);
+      else if (result !== null) onForgotten?.(result);
     } finally {
       setIsForgetting(false);
     }
-  }, [credentials, selectBridge, forgetBridge]);
-  // The note is about the bridge that was forgotten; a bridge selected since (a new pairing, a
-  // scan with one result) is another story.
-  const selectedAfterForget = forgetResult?.code !== HUE_FORGET_STATUS.FAILED && selectedBridgeId !== null;
-  useEffect(() => {
-    if (selectedAfterForget) setForgetResult(null);
-  }, [selectedAfterForget]);
+  }, [credentials, selectBridge, forgetBridge, onForgotten]);
   const ctx: HueContext = {
     t,
     hue,
@@ -194,46 +185,10 @@ export function HuePage({
     isForgetting,
   };
 
-  // The rail opened a bridge that is not the one in use (a pairing of it shows its own state).
-  const showsFound = foundBridge !== null && foundBridge.id !== selectedBridgeId;
-  const title = showsFound
-    ? bridgeDisplayName(foundBridge.name)
-    : selectedBridge
-      ? bridgeDisplayName(selectedBridge.name)
-      : t("hue:page.title");
-
-  // A found bridge and the paired one are two pages: moving between them rises in like a rail
-  // switch. The first showing does not; the pane's own entrance covers it.
-  const bodyKey = showsFound ? `found:${foundBridge.id}` : "bridge";
-  const [lastBodyKey, setLastBodyKey] = useState(bodyKey);
-  const [bodyMoved, setBodyMoved] = useState(false);
-  if (bodyKey !== lastBodyKey) {
-    setLastBodyKey(bodyKey);
-    setBodyMoved(true);
-  }
+  const title = selectedBridge ? bridgeDisplayName(selectedBridge.name) : t("hue:page.title");
 
   let body: ReactNode;
-  if (showsFound) {
-    body = (
-      <div className={pageStyles.rows}>
-        <FoundBridgeRows
-        bridge={foundBridge}
-        replaces={credentials !== null && selectedBridge ? bridgeDisplayName(selectedBridge.name) : null}
-        // The stream is the paired bridge's, and this page has no way to stop it.
-        streaming={runtimeStatus !== null && runtimeStatus.state !== "Idle" && runtimeStatus.state !== "Failed"}
-        onPair={() => {
-          void hue.pair(foundBridge.id);
-        }}
-      />
-      </div>
-    );
-  } else if (!selectedBridgeId) {
-    body = (
-      <div className={pageStyles.rows}>
-        <NoBridgeRows hue={hue} forgetResult={forgetResult} />
-      </div>
-    );
-  } else if (selectedBridge && view) {
+  if (selectedBridge && view) {
     const primary = view.primary === null ? null : (resolveActions([view.primary], ctx)[0] ?? null);
     const change = view.area === "change" ? HUE_ACTIONS.changeArea(ctx) : null;
     const { word, tone } = hueWordOf(isPausing ? HUE_STATE_VIEW.reconnecting : view, ctx);
@@ -259,8 +214,13 @@ export function HuePage({
               <Reveal open={restartFailed && !isStreaming}>
                 {restartFailed && !isStreaming ? <RestartFailureNote /> : null}
               </Reveal>
-              <Reveal open={forgetResult !== null}>
-                {forgetResult ? <ForgetResultNote result={forgetResult} /> : null}
+              <Reveal open={forgetFailure !== null}>
+                {forgetFailure ? (
+                  <HueNoteLine
+                    error
+                    note={{ lines: [t("hue:page.forgetResult.failed")], code: forgetFailure.code, testId: "hue-forget-result" }}
+                  />
+                ) : null}
               </Reveal>
             </HueBridgeRow>
           </Reveal>
@@ -320,13 +280,10 @@ export function HuePage({
 
   return (
     <section className={pageStyles.page} hidden={!isActive} aria-labelledby={headingId} data-testid="hue-page">
-      <div key={bodyKey} className={cx(bodyMoved && styles.arrive)}>
-        <h1 id={headingId} className={pageStyles.title}>
-          {title}
-        </h1>
-        {body}
-      </div>
-
+      <h1 id={headingId} className={pageStyles.title}>
+        {title}
+      </h1>
+      {body}
     </section>
   );
 }
@@ -342,141 +299,5 @@ function RestartFailureNote() {
         testId: "hue-restart-failed",
       }}
     />
-  );
-}
-
-const FORGET_RESULT_KEY = {
-  [HUE_FORGET_STATUS.OK]: "hue:page.forgetResult.ok",
-  [HUE_FORGET_STATUS.PARTIAL]: "hue:page.forgetResult.partial",
-  [HUE_FORGET_STATUS.FAILED]: "hue:page.forgetResult.failed",
-} as const;
-
-/** What forgetting did, with the code behind ⓘ unless it all went as asked. */
-function ForgetResultNote({ result }: { result: HueForgetStatus }) {
-  const { t } = useTranslation();
-  return (
-    <HueNoteLine
-      error={result.code === HUE_FORGET_STATUS.FAILED}
-      note={{
-        lines: [t(FORGET_RESULT_KEY[result.code])],
-        code: result.code === HUE_FORGET_STATUS.OK ? null : result.code,
-        testId: "hue-forget-result",
-      }}
-    />
-  );
-}
-
-interface NoBridgeRowsProps {
-  hue: UseHueOnboardingResult;
-  /** What forgetting did; the bridge it was about is gone by now, so this page says it. */
-  forgetResult: HueForgetStatus | null;
-}
-
-/** No bridge in use: search the network, pair one it found, or type an address. */
-function NoBridgeRows({ hue, forgetResult }: NoBridgeRowsProps) {
-  const { t } = useTranslation();
-  const { bridges, isDiscovering, status, discover, pair } = hue;
-  const searchFailed = !isDiscovering && status?.code === "HUE_DISCOVERY_FAILED";
-  const noneFound = !isDiscovering && status !== null && bridges.length === 0 && !searchFailed;
-  const [tone, word]: [HueTone, string] = isDiscovering
-    ? ["busy", t("hue:state.searching")]
-    : searchFailed
-      ? ["error", t("hue:state.searchFailed")]
-      : noneFound
-        ? ["warn", t("hue:state.noneFound")]
-        : ["idle", t("hue:state.none")];
-  const sameName = (bridge: HueBridgeSummary) =>
-    bridges.some((other) => other.id !== bridge.id && bridgeDisplayName(other.name) === bridgeDisplayName(bridge.name));
-
-  return (
-    <>
-      <Reveal open>
-        <HueBridgeRow
-          stateKey={tone}
-          word={word}
-          tone={tone}
-          // Each bridge below has a Pair of its own, so what is said before pairing stands here, once.
-          note={bridges.length > 0 ? { lines: [t("hue:pair.safetyNote")], testId: "hue-pair-prompt" } : null}
-          // The word says it is searching; the button only waits.
-          primary={
-            bridges.length === 0
-              ? { id: "discover", label: t("hue:page.scanNetwork"), busy: isDiscovering, onClick: () => void discover() }
-              : null
-          }
-          secondary={
-            bridges.length === 0
-              ? []
-              : [{ id: "discover", label: t("hue:page.scanNetwork"), busy: isDiscovering, onClick: () => void discover() }]
-          }
-          more={[]}
-          moreLabel=""
-        >
-          <Reveal open={forgetResult !== null}>
-            {forgetResult ? <ForgetResultNote result={forgetResult} /> : null}
-          </Reveal>
-        </HueBridgeRow>
-      </Reveal>
-      <RevealList items={bridges} keyOf={(bridge) => bridge.id}>
-        {(bridge) => {
-          const name = sameName(bridge) ? bridge.ip : bridgeDisplayName(bridge.name);
-          return (
-            <SettingRow
-              label={name}
-              value={bridge.ip}
-              testId="hue-found-bridge"
-              control={
-                <RowButton
-                  primary={bridges.length === 1}
-                  aria-label={t("hue:page.pairNamed", { name })}
-                  onClick={() => {
-                    void pair(bridge.id);
-                  }}
-                >
-                  {t("hue:page.pair")}
-                </RowButton>
-              }
-            />
-          );
-        }}
-      </RevealList>
-      <Reveal open>
-        <HueAddressRow hue={hue} hint={t("hue:manualIp.description")} />
-      </Reveal>
-    </>
-  );
-}
-
-interface FoundBridgeRowsProps {
-  bridge: HueBridgeSummary;
-  /** The bridge in use, which pairing this one replaces. */
-  replaces: string | null;
-  /** Hue runs on the bridge in use: pairing waits until it is stopped. */
-  streaming: boolean;
-  onPair: () => void;
-}
-
-/** A bridge the network answered with, not paired: pairing it is the one thing to do. */
-function FoundBridgeRows({ bridge, replaces, streaming, onPair }: FoundBridgeRowsProps) {
-  const { t } = useTranslation();
-  const lines =
-    replaces === null
-      ? [t("hue:pair.promptHint"), t("hue:pair.safetyNote")]
-      : streaming
-        ? [t("hue:page.replaces", { name: replaces }), t("hue:page.stopFirst")]
-        : [t("hue:page.replaces", { name: replaces }), t("hue:pair.promptHint"), t("hue:pair.safetyNote")];
-  return (
-    <Reveal open>
-      <HueBridgeRow
-      stateKey="found"
-      address={bridge.ip}
-      word={t("hue:state.unpaired")}
-      tone="idle"
-      note={{ lines, testId: "hue-pair-prompt" }}
-      primary={{ id: "pairBridge", label: t("hue:page.pair"), onClick: onPair, disabled: replaces !== null && streaming }}
-      secondary={[]}
-      more={[]}
-      moreLabel=""
-    />
-    </Reveal>
   );
 }

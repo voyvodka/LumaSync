@@ -50,9 +50,9 @@ describe("useShellNoticeQueue", () => {
   });
 
   it("passes the builder's order through and counts what is behind the top", () => {
-    const { result } = setup([notice("capture-permission"), notice("usb-disconnected"), notice("onboarding")]);
+    const { result } = setup([notice("capture-permission"), notice("usb-disconnected"), notice("led-setup-next")]);
 
-    expect(ids(result.current.entries)).toEqual(["capture-permission", "usb-disconnected", "onboarding"]);
+    expect(ids(result.current.entries)).toEqual(["capture-permission", "usb-disconnected", "led-setup-next"]);
     expect(result.current.entries.slice(1)).toHaveLength(2);
   });
 
@@ -191,13 +191,6 @@ describe("useShellNoticeQueue", () => {
       rerender({ candidates: [], suppressed: false });
       rerender({ candidates: [notice("usb-disconnected")], suppressed: false });
       expect(ids(result.current.entries)).toEqual(["usb-disconnected"]);
-    });
-
-    it("runs the notice's own dismiss, which is how onboarding completes", () => {
-      const onDismiss = vi.fn();
-      const { result } = setup([notice("onboarding", { kind: "condition", onDismiss })]);
-      act(() => result.current.dismiss(result.current.entries[0]));
-      expect(onDismiss).toHaveBeenCalledOnce();
     });
   });
 

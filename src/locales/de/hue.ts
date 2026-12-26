@@ -8,7 +8,6 @@ const hue: AddedCatalogue<typeof enHue> = {
     stop: "Hue stoppen",
   },
   manualIp: {
-    description: "Hat die automatische Suche die Bridge nicht gefunden, hier ihre IP-Adresse eingeben.",
     inputLabel: "IP-Adresse der Bridge",
     placeholder: "z. B. 192.168.1.50",
     invalid: "Erst eine gültige IPv4-Adresse eingeben.",
@@ -294,7 +293,6 @@ const hue: AddedCatalogue<typeof enHue> = {
   },
   page: {
     title: "Hue Bridge",
-    scanNetwork: "Suchen",
     forgotBridge: "Entfernen",
     forceForget: "Entfernen erzwingen",
     forgetting: "Wird entfernt…",
@@ -319,12 +317,9 @@ const hue: AddedCatalogue<typeof enHue> = {
     enterIp: "Verbinden",
     cancel: "Abbrechen",
     pair: "Koppeln",
-    pairNamed: "{{name}} koppeln",
     retry: "Erneut versuchen",
     more: "Mehr zu {{name}}",
     codeTip: "Fehlercode",
-    replaces: "Beim Koppeln wird {{name}} ersetzt.",
-    stopFirst: "Zuerst Hue stoppen; es läuft gerade auf dieser Bridge.",
   },
   state: {
     statusUnknown: "Status unbekannt",
@@ -341,10 +336,6 @@ const hue: AddedCatalogue<typeof enHue> = {
     checking: "Prüft…",
     paired: "Gekoppelt",
     offlineNote: "Sie antwortet im Netzwerk nicht. Vielleicht hat sich ihre Adresse geändert.",
-    searching: "Sucht…",
-    searchFailed: "Suche fehlgeschlagen",
-    noneFound: "Keine gefunden",
-    none: "Noch keine Bridge",
   },
   // Short, so a button that swaps to one keeps close to its own width.
   busy: {
