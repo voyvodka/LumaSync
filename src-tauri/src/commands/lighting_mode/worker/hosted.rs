@@ -9,11 +9,13 @@ use std::time::{Duration, Instant};
 use lights::shape::Shape;
 use log::info;
 
+use sides::{cut, fitted};
+
 use super::strips::{is_painted, rounding_for};
 use super::{OutputStep, WorkerLoop, WorkerPacing};
 use crate::commands::ambilight_capture::LatestFrame;
 use crate::commands::ambilight_scene::LightTopology;
-use crate::commands::led_calibration::LedCalibrationConfig;
+use crate::commands::led_calibration::{LedCalibrationConfig, LedSegment};
 use crate::commands::lighting_mode::frame_pipeline::{strip_topology_for, Reads, StageConfig};
 use crate::commands::lighting_mode::sampling::{
     sample_window_for, strip_for_worker, HUE_SAMPLE_WINDOW,
@@ -21,12 +23,17 @@ use crate::commands::lighting_mode::sampling::{
 use crate::commands::runtime_quality::SendBeat;
 use crate::lights::host::{Drawn, Facts, Hosted};
 
+mod sides;
+
 /// Where a light is, for what it reads of the picture.
 #[cfg_attr(not(test), allow(dead_code))]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Area {
     /// Round the screen, LED by LED.
     Strip(LedCalibrationConfig),
+    /// A run along some sides of the screen. Never the LEDs it comes to: a light can say another count
+    /// each time it is opened, and `stage_of` cuts it anew.
+    Sides(Vec<PlaceSide>),
     /// Over a part of the screen, from -1 at its left and bottom edge to 1 at its right and top one.
     Screen {
         left: f32,
@@ -34,6 +41,15 @@ pub(crate) enum Area {
         right: f32,
         top: f32,
     },
+}
+
+/// A side of the screen a light lies along, clockwise as seen from the front.
+#[cfg_attr(not(test), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PlaceSide {
+    pub side: LedSegment,
+    /// It runs the other way.
+    pub turned: bool,
 }
 
 #[derive(Clone)]
@@ -185,18 +201,25 @@ fn stage_of(area: &Area, facts: Option<&Facts>, synthetic: bool) -> StageConfig 
         };
     };
     let send_interval = facts.pace.gap;
+    let zones = u16::try_from(facts.shape.zones()).unwrap_or(u16::MAX);
+    let along_the_edges = |sequence, shape, topology| StageConfig {
+        reads: Reads::Strip {
+            sequence,
+            shape,
+            window: sample_window_for(synthetic, true, true),
+        },
+        topology,
+        send_interval,
+    };
     match area {
         Area::Strip(layout) => {
-            let (sequence, shape, _) = strip_for_worker(Some(layout), true);
-            StageConfig {
-                reads: Reads::Strip {
-                    sequence,
-                    shape,
-                    window: sample_window_for(synthetic, true, true),
-                },
-                topology: strip_topology_for(Some(layout)),
-                send_interval,
-            }
+            let layout = fitted(layout, zones);
+            let (sequence, shape, _) = strip_for_worker(Some(&layout), true);
+            along_the_edges(sequence, shape, strip_topology_for(Some(&layout)))
+        }
+        Area::Sides(sides) => {
+            let (sequence, shape, topology) = cut(sides, zones);
+            along_the_edges(sequence, shape, topology)
         }
         Area::Screen {
             left,

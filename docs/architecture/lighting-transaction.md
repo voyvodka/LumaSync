@@ -1024,6 +1024,16 @@ does not know answers `OUTPUTS_INVALID_REQUEST` with nothing recorded, saved or 
 be dropped, and a selection that lost its only real output started a capture worker driving
 nothing. `apply_mode_change` refuses the same way for a mode that reaches it by another road.
 
+**A light along the sides of the screen** is placed by the sides it lies along, each perhaps turned round
+(`Area::Sides`, `worker/hosted/sides.rs`). The run goes clockwise as seen from the front and begins behind the widest
+gap, so one along the left and the top starts at the foot of the left. The zones are shared by the length of the
+sides on a 16 to 9 screen, one each at least.
+
+- *The area holds the sides and never the zones.* Only the light knows how many it has, and it can say another number
+  the next time it is opened. `stage_of` cuts them each time it is asked, under the running worker, without a turn.
+- *A layout from LED Setup of another length than the light has is laid out anew* by its counts as shares, with its
+  first corner and its way round. A picture of the wrong length is never sent, so the light would wait in the dark.
+
 **A config that cannot be trusted is refused before anything is torn down**
 (`LIGHTING_MODE_INVALID_CONFIG`, `config_check.rs`): a LED calibration whose edge counts do not add
 up to its total, holds more than `MAX_TOTAL_LEDS` (4096 — four `u16` edge counts reach 262 140,
