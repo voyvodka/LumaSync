@@ -152,8 +152,10 @@ sky over a dark foreground. Chosen by the maintainer from pictures of four ways:
   - *Only where the map says it.* The screen has to be placed, and the strip to be drawn as one run with a light of its
     own: which piece of one drawn as several has which LEDs nobody has said.
   - *A strip that is or may be the one behind the screen goes on by its layout* (`is_by_the_screen`): the one the screen
-    names, and any level one without a height of its own within a metre of it. The page guesses between those
-    (`backlightOf`), and a wrong guess here would take the edges from a strip that is on them.
+    names; one that only a connect has placed, a straight one without a height, a lock or any word on its density
+    (`null` is a word: a hand that moves a strip writes it); any level one without a height within a metre of the
+    screen; and one with a height or corners that lies behind the panel, 0.15 m over its edges at the most. The page
+    guesses between those (`backlightOf`), and a wrong guess here would take the edges from a strip that is on them.
   - It moves with the map: a strip dragged in the room reads anew in the running mode.
 
 - *A light can be told where to look* (`HueChannelPlacement.lookAt`, `light_area.rs`): a step from its own

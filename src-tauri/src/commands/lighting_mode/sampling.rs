@@ -243,16 +243,17 @@ impl FrameSampler {
         }
     }
 
-    /// The light of every LED of a strip, `read` before, into `out`.
+    /// The light of every LED of a strip's lap, `read` before, behind what `out` has.
     pub(super) fn strip(
         &mut self,
         sequence: &[LedSequenceItem],
         shape: &StripShape,
         out: &mut Vec<[f32; 3]>,
     ) {
+        let from = out.len();
         self.edges.strip(sequence, shape, out);
         if self.is_deep {
-            self.grid.deepen(sequence, shape, out);
+            self.grid.deepen(sequence, shape, &mut out[from..]);
         }
     }
 
@@ -503,6 +504,41 @@ pub(super) fn legacy_sample_table(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A lap's light is the edge beside it and what is further in there: none of another lap's.
+    #[test]
+    fn each_lap_of_a_strip_has_its_own_side_of_the_picture() {
+        let cases: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../src/features/strips/model/__tests__/stripLaps.parity.json"
+        ))
+        .unwrap();
+        let case = &cases[1];
+        let layout: LedCalibrationConfig = serde_json::from_value(case["layout"].clone()).unwrap();
+        let Laid::Round(laps) = Laid::of(&layout, StripTape::from_stored(&case["tape"])) else {
+            panic!("it goes round");
+        };
+        assert_eq!(laps.len(), 2);
+        let pixels =
+            (0..360).flat_map(|y| (0..640).map(move |x| [(x / 3) as u8, (y / 2) as u8, 90]));
+        let frame = CapturedFrame::new(640, 360, pixels.collect());
+        let mut sampler = FrameSampler::default();
+        sampler.read(&frame, &(0..360, 0..640), false, false, |_| true);
+        let insets = BlackBorderInsets::default();
+        let mut read = |laps: &[Lap]| {
+            let mut out = Vec::new();
+            read_strip(
+                &mut sampler,
+                &frame,
+                laps,
+                SampleWindow::Edge,
+                &insets,
+                &mut out,
+            );
+            out
+        };
+        let alone = [read(&laps[..1]), read(&laps[1..])].concat();
+        assert_eq!(read(&laps), alone);
+    }
 
     /// One scan step of a 640x360 frame.
     const STEP: (f32, f32) = (5.0 / 360.0, 8.0 / 640.0);
