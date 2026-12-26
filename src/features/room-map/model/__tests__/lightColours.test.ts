@@ -38,6 +38,14 @@ describe("a brightness for the lights that are picked", () => {
   });
 });
 
+it("goes along with the others again once a light only dimmed is back at full", () => {
+  const dimmed = dimLights({}, ["desk"], 30, BLUE);
+  expect(dimLights(dimmed, ["desk"], 100, BLUE)).toEqual({});
+  const white = { ...BLUE, kelvin: 2700 };
+  expect(dimLights(dimLights({}, ["desk"], 30, white), ["desk"], 100, white)).toEqual({});
+  expect(dimLights(dimmed, ["desk"], 100, RED)).toEqual({ desk: whole(BLUE) });
+});
+
 it("gives back the colour of all, and says nothing is painted once none is left", () => {
   expect(likeTheOthers({ desk: whole(RED) }, ["desk", "hall"])).toEqual({});
 });

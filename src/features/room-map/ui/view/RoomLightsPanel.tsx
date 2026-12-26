@@ -43,6 +43,8 @@ export interface RoomLightsPanelProps {
   onPickAll: (ids: readonly string[]) => void;
   /** What the pointer or the keys are on, for the room to ring. */
   onHint: (id: string | null) => void;
+  /** Opened by a key, which goes on from the row that is picked. */
+  takesFocus?: boolean;
   onClose: () => void;
 }
 
@@ -50,7 +52,7 @@ export interface RoomLightsPanelProps {
  * The room's lights in a list beside it, and under the list the colour of what is picked and what can be done with it. It is no
  * popover: a press in the room picks a light and leaves it open. In a small window the two take turns in one place.
  */
-export function RoomLightsPanel({ id, ref, listed, picked, isAll, colour, controlsOf, paints, onPick, onPickAll, onHint, onClose }: RoomLightsPanelProps) {
+export function RoomLightsPanel({ id, ref, listed, picked, isAll, colour, controlsOf, paints, onPick, onPickAll, onHint, takesFocus = false, onClose }: RoomLightsPanelProps) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const isNarrow = useMediaQuery(NARROW);
@@ -83,6 +85,23 @@ export function RoomLightsPanel({ id, ref, listed, picked, isAll, colour, contro
   useEffect(() => {
     if (onlyId !== null) rowOf(onlyId)?.scrollIntoView?.({ block: "nearest" });
   }, [onlyId, shown]);
+
+  // A row that goes says nothing of the pointer leaving it.
+  const hinted = useRef<string | null>(null);
+  const hint = (rowId: string | null) => {
+    hinted.current = rowId;
+    onHint(rowId);
+  };
+  const isHintGone = hinted.current !== null && !found.some(({ id: rowId }) => rowId === hinted.current);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the page in place, or a row gone from it, is the trigger
+  useEffect(() => {
+    if (hinted.current !== null) hint(null);
+  }, [shown, isHintGone]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: as it opens
+  useEffect(() => {
+    if (takesFocus) rowOf(onlyId ?? ALL)?.focus();
+  }, []);
 
   // The page that went took the focus with it.
   const wasShown = useRef(shown);
@@ -130,11 +149,11 @@ export function RoomLightsPanel({ id, ref, listed, picked, isAll, colour, contro
       {...tile}
       onFocus={() => {
         tile.onFocus();
-        onHint(one.id);
+        hint(one.id);
       }}
-      onBlur={() => onHint(null)}
-      onPointerEnter={() => onHint(one.id)}
-      onPointerLeave={() => onHint(null)}
+      onBlur={() => hint(null)}
+      onPointerEnter={() => hint(one.id)}
+      onPointerLeave={() => hint(null)}
       className={styles.row}
       data-row={one.id}
       data-away={one.word !== null || undefined}
@@ -322,6 +341,11 @@ function Picked({ only, count, total, controls, paints, back }: { only: ListedLi
         </p>
       )}
       <LightPaintControls paints={paints} />
+      {paints.without.length > 0 && (
+        <p className={styles.without} data-testid="list-without">
+          {t("roomMap:view.list.withoutColour", { name: paints.without.length === 1 ? paints.without[0]!.light.name : lights(paints.without.length) })}
+        </p>
+      )}
     </div>
   );
 }

@@ -27,6 +27,7 @@ import { ModeStage } from "@/features/mode/ui/ModeStage";
 import { isHueOn, isWithoutArea, lightName, lightToFix, paintedCount, type Light } from "../model/lights";
 import { useStageChange } from "../state/useStageChange";
 import { OutputsRail } from "./OutputsRail";
+import { useAreaLamps } from "./useAreaLamps";
 import { useTvAnchor } from "./useTvAnchor";
 import styles from "./LightsPage.module.css";
 
@@ -82,6 +83,7 @@ export function LightsPage({
 }: LightsPageProps) {
   const { t, i18n } = useTranslation();
   const tvAnchor = useTvAnchor();
+  const areaLamps = useAreaLamps();
   const changeStage = useStageChange(onModeChange, mode.kind !== LIGHTING_MODE_KIND.OFF);
   const lastLit = usePreference("lastLitKind");
   const picture = usePlayingPicture();
@@ -165,7 +167,7 @@ export function LightsPage({
               onAddLight={availability === "none" ? (missingArea === null ? onAddOutput : onOpenHue) : undefined}
               missingArea={missingArea}
               noneIsOn={availability === "off"}
-              ownColours={onOpenRoom && { countOf: (painted) => paintedCount(painted, lights), onOpen: onOpenRoom }}
+              ownColours={onOpenRoom && { countOf: (painted) => paintedCount(painted, lights, areaLamps), onOpen: onOpenRoom }}
               trouble={
                 fix && !isWithoutArea(fix) && onOpenLight ? { name: lightName(fix, t), word: t(fix.word), onOpen: () => onOpenLight(fix) } : undefined
               }

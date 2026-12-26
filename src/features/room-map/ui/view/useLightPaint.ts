@@ -40,6 +40,8 @@ export interface LightPaint {
     chosen: Reach | null;
     onChoose: (reach: Reach | null) => void;
   } | null;
+  /** Those of them that can have none, and are lit as the rest. */
+  without: readonly ListedLight[];
   /** The way back: to the colour of all for what is picked, to the colours before for all of them. */
   takeBack: { label: TranslationKey; onPress: () => void } | null;
 }
@@ -49,9 +51,11 @@ export interface LightPaint {
 export function useLightPaint(picked: readonly ListedLight[]): LightPaint {
   const running = useRunningLightingMode();
   const actions = useOptionalLightingActions();
+  const isOn = running?.kind === LIGHTING_MODE_KIND.SOLID && actions !== null;
   const solid = running?.solid ?? DEFAULT_SOLID_COLOR;
   const { draft, setColor, setKelvin, setBrightness, setPainted, putBack } = useSolidColorDraft({
     incoming: solid,
+    isRunning: isOn,
     onCommit: (next) => actions?.changeMode({ kind: LIGHTING_MODE_KIND.SOLID, solid: next }),
   });
   const { painted } = draft;
@@ -61,7 +65,6 @@ export function useLightPaint(picked: readonly ListedLight[]): LightPaint {
   const [chosen, setChosen] = useState<{ of: string; reach: Reach } | null>(null);
   // Of the light it was chosen on: another one is picked whole.
   const reach = parts && chosen && chosen.of === only?.id ? chosen.reach : undefined;
-  const isOn = running?.kind === LIGHTING_MODE_KIND.SOLID && actions !== null;
   const everybody: PaintLook = { r: draft.r, g: draft.g, b: draft.b, ...(draft.kelvin != null && { kelvin: draft.kelvin }) };
 
   const look = (): LightPaint["look"] => {
@@ -94,6 +97,7 @@ export function useLightPaint(picked: readonly ListedLight[]): LightPaint {
       isOn && parts && only && keys.length === 1
         ? { parts, own: painted?.[keys[0]!] ?? [], chosen: reach ?? null, onChoose: (next) => setChosen(next && { of: only.id, reach: next }) }
         : null,
+    without: isOn ? picked.filter(({ paintKey }) => paintKey === null) : [],
     takeBack: takeBack(),
   };
 }

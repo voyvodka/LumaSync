@@ -43,12 +43,9 @@ export function paintedParts(painted: Painted | null | undefined, key: string, p
   });
 }
 
-/** Before a lamp's own id, so that it is told from a light's. */
-export const HUE_PAINT_PREFIX = "hue:";
-
 /** What a Hue lamp is painted under: the lamp itself, not its channel or its area, so both may be made anew. A
  *  channel of two lamps is neither's (`segmentOf`), and has the colour of all. */
 export function huePaintKey(lightKey: string | null | undefined): string | null {
   const service = /^([^:+]+):\d+$/.exec(lightKey ?? "")?.[1];
-  return service === undefined ? null : `${HUE_PAINT_PREFIX}${service}`;
+  return service === undefined ? null : `hue:${service}`;
 }

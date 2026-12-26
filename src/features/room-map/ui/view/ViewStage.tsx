@@ -141,15 +141,22 @@ export function ViewStage({
   const [hintedId, setHintedId] = useState<string | null>(null);
   const listId = useId();
   const listButton = useRef<HTMLButtonElement | null>(null);
+  const openedByKeys = useRef(false);
   const showList = useCallback((open: boolean) => {
     listWasOpen = open;
     setListOpen(open);
     setHintedId(null);
   }, []);
+  const toggleList = (byKeys: boolean) => {
+    openedByKeys.current = byKeys;
+    showList(!listOpen);
+  };
   // A light is picked over no zone: one left active from Edit would dim every light outside it there.
   const pickOne = useCallback(
     (id: string, additive = false) => {
       if (listed.some((one) => one.id === id)) pick(id, additive);
+      // The house's own is picked alone: it has nothing in common with the others.
+      else if (additive) return;
       else select(id);
       selectHueZone(null);
     },
@@ -192,7 +199,9 @@ export function ViewStage({
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Escape" || event.target !== event.currentTarget || (picked.length === 0 && viewSelectedId === null)) return;
     event.preventDefault();
-    pickAll([]);
+    // A stretch of a light goes before the light.
+    if (listOpen && paints.along?.chosen) paints.along.onChoose(null);
+    else pickAll([]);
   };
 
   return (
@@ -243,6 +252,7 @@ export function ViewStage({
               selectHueZone(null);
             }}
             onHint={setHintedId}
+            takesFocus={openedByKeys.current}
             onClose={() => {
               showList(false);
               listButton.current?.focus();
@@ -269,7 +279,7 @@ export function ViewStage({
         count={count}
         level={mood.level > 0 ? mood.brightness : null}
         colour={colour}
-        list={{ open: listOpen, id: listId, buttonRef: listButton, onReach: () => void loadPanel(), onToggle: () => showList(!listOpen) }}
+        list={{ open: listOpen, id: listId, buttonRef: listButton, onReach: () => void loadPanel(), onToggle: toggleList }}
         channels={doc.visibleHueChannels}
         names={names}
         // Its colours are chosen beside the room, so it is there with the list.

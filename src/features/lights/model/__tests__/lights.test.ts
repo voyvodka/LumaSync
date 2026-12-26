@@ -145,10 +145,10 @@ describe("lightName", () => {
   });
 });
 
-it("counts the painted lights that are there, a Hue lamp by the bridge", () => {
+it("counts the painted lights that are there, the lamps of the area on show among them", () => {
   const one = [{ from: 0, to: 10_000, r: 1, g: 2, b: 3 }];
-  const painted = { "strip-1": one, gone: one, "hue:a": one, "hue:b": one };
-  expect(paintedCount(painted, [stripLight()])).toBe(1);
-  expect(paintedCount(painted, [stripLight(), hueLight()])).toBe(3);
-  expect(paintedCount(undefined, [stripLight()])).toBe(0);
+  const painted = { "strip-1": one, gone: one, "hue:a": one, "hue:left": one };
+  expect(paintedCount(painted, [stripLight()], new Set())).toBe(1);
+  expect(paintedCount(painted, [stripLight(), hueLight()], new Set(["hue:a", "hue:b"]))).toBe(2);
+  expect(paintedCount(undefined, [stripLight()], new Set(["hue:a"]))).toBe(0);
 });

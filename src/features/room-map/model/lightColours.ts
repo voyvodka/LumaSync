@@ -1,5 +1,5 @@
 // The colour of each light in the list under Solid: its own where it is painted, else that of all.
-import { PAINT_LENGTH, type Painted, type PaintLook } from "@/shared/contracts/painting";
+import { isSamePainted, PAINT_LENGTH, type Painted, type PaintLook } from "@/shared/contracts/painting";
 import { type Rgb, rgbToHex } from "@/shared/lib/color";
 import { paint } from "@/shared/lib/painting";
 
@@ -27,12 +27,13 @@ export function colourLights(painted: Painted | null | undefined, keys: readonly
 
 /** These lights, or that stretch of them, at `share` percent of everybody's brightness, in the colours they have. */
 export function dimLights(painted: Painted | null | undefined, keys: readonly string[], share: number, all: Pick<PaintLook, "r" | "g" | "b" | "kelvin">, { from, to }: Reach = WHOLE): Painted {
-  const at = ({ share: _was, ...look }: PaintLook): PaintLook => (share < 100 ? { ...look, share } : look);
+  const isOfAll = (look: PaintLook) => isSamePainted(paint({}, "one", look), paint({}, "one", all));
   return keys.reduce<Painted>((now, key) => {
     const own = (now[key] ?? []).filter((one) => one.from < to && one.to > from);
-    // Nothing of its own, and as bright as everybody.
-    if (own.length === 0 && share >= 100) return now;
-    return own.reduce<Painted>((laid, { from: a, to: b, ...look }) => paint(laid, key, at(look), Math.max(a, from), Math.min(b, to)), paint(now, key, at(all), from, to));
+    const reached = own.map(({ from: a, to: b, share: _was, ...look }) => ({ look, from: Math.max(a, from), to: Math.min(b, to) }));
+    // Back at everybody's brightness, what has everybody's colour goes along with that again.
+    if (share >= 100) return reached.reduce<Painted>((laid, one) => paint(laid, key, isOfAll(one.look) ? null : one.look, one.from, one.to), now);
+    return reached.reduce<Painted>((laid, one) => paint(laid, key, { ...one.look, share }, one.from, one.to), paint(now, key, { ...all, share }, from, to));
   }, painted ?? {});
 }
 
