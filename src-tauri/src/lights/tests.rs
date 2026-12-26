@@ -11,6 +11,7 @@ use serde_json::{json, Map, Value};
 
 use super::host::{Facts, Report, KEYS_LOCKED, NO_PERMISSION, TAKEN};
 use super::list::{rows_of, BrandReports};
+use super::roster::Said;
 use super::saved::{self, Saved};
 use super::standing::{left_out_of_a_run, port_trouble, Answered, HueFacts};
 use super::wire::{LightBrand, LightReason, LightRow, LightState};
@@ -349,7 +350,7 @@ fn brand_reports(given: &Value, saved: &Saved) -> BrandReports {
             to_scale: false,
             pace: Pace::CAREFUL,
         });
-        Some(Report {
+        let report = Report {
             state: state_of_a_light(said["state"].as_str().unwrap()),
             trouble: said["trouble"].as_str().map(trouble_of),
             stranger: said["stranger"] == true,
@@ -361,7 +362,9 @@ fn brand_reports(given: &Value, saved: &Saved) -> BrandReports {
                 ..Met::default()
             }),
             ..Report::default()
-        })
+        };
+        let is_out = said["isOut"] == true;
+        Some(Said { report, is_out })
     };
     let rows = saved.driven_rows(&offered);
     rows.map(|row| (row.id.clone(), report(&row.id))).collect()

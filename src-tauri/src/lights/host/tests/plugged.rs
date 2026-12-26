@@ -471,7 +471,7 @@ fn only_the_cards_own_collection_is_opened() {
         assert_eq!(why(open_as(&devices, &TALKS, path, None)), Trouble::Gone);
     }
     assert_eq!(system.opens(), 0);
-    let plugged = devices.plugged(&TALKS);
+    let plugged = devices.plugged(&TALKS).unwrap();
     let paths: Vec<_> = plugged.into_iter().map(|on| on.place).collect();
     assert_eq!(paths, [Place::Hid("strip".to_string())]);
 }
@@ -610,7 +610,7 @@ fn report_what_the_system_lists() {
         ..card(false, false)
     };
     let system = HidDevices::system();
-    let all = system.plugged(&ANY);
+    let all = system.plugged(&ANY).unwrap();
     for on in &all {
         let Place::Hid(path) = &on.place else {
             continue;
@@ -622,8 +622,12 @@ fn report_what_the_system_lists() {
         );
     }
     println!("{} devices, and of the brands", all.len());
-    let brands: Vec<_> = BRANDS.iter().map(|brand| brand.card.brand).collect();
-    for on in Finder::new(&Sockets::default()).plugged(&brands) {
+    let finder = Finder::new(&Sockets::default());
+    let brands = BRANDS.iter().map(|brand| brand.card.brand);
+    for on in brands
+        .filter_map(|brand| finder.plugged(brand).ok())
+        .flatten()
+    {
         println!("{on:#?}");
     }
 }

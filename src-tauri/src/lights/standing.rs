@@ -5,7 +5,8 @@ use ::lights::driver::{Trouble, UserStep};
 use ::lights::life::State;
 
 use super::brand_rows::{BrandRow, SavedBrand};
-use super::host::{Report, KEYS_LOCKED, NO_PERMISSION, TAKEN};
+use super::host::{KEYS_LOCKED, NO_PERMISSION, TAKEN};
+use super::roster::Said;
 use super::saved::{address, Device, Hue, Strip};
 use super::wire::{LightReason, LightState};
 use crate::commands::hue::health::HueBridgeVerdict;
@@ -52,9 +53,9 @@ impl Standing {
     }
 }
 
-/// Of a light in the list of brand lights. `is_driven`: this build has a thread for such a row. `report`: what
-/// that thread says, where there is one.
-pub(super) fn of_brand_row(row: &BrandRow, is_driven: bool, report: Option<&Report>) -> Standing {
+/// Of a light in the list of brand lights. `is_driven`: this build has a thread for such a row. `said`: what is
+/// known from that thread, where there is one.
+pub(super) fn of_brand_row(row: &BrandRow, is_driven: bool, said: Option<&Said>) -> Standing {
     let brand = match &row.brand {
         SavedBrand::Unknown(name) => {
             return Standing {
@@ -74,19 +75,24 @@ pub(super) fn of_brand_row(row: &BrandRow, is_driven: bool, report: Option<&Repo
     if !row.on {
         return Standing::just(LightState::Off);
     }
-    match report {
-        Some(report) => of_report(report, brand.is_on_a_cable()),
+    match said {
+        Some(said) => of_a_thread(said, brand.is_on_a_cable()),
         None => Standing::blocked(LightReason::Fault),
     }
 }
 
 /// Of a light that is switched on.
-pub(super) fn of_report(report: &Report, on_a_cable: bool) -> Standing {
+fn of_a_thread(Said { report, is_out }: &Said, on_a_cable: bool) -> Standing {
     if report.crashed {
         return Standing::blocked(LightReason::Fault);
     }
     match report.state {
-        // Nothing runs. What the last try came to is still worth a word.
+        // Nothing runs. A plug that is out is seen all the same, as a strip's is, and what the last try came to
+        // is still worth a word.
+        State::Off if *is_out => Standing::just(LightState::Unplugged),
+        State::Off if report.stranger => {
+            Standing::because(LightState::Ready, LightReason::OtherDevice)
+        }
         State::Off => match report.trouble {
             Some(trouble) => Standing {
                 state: LightState::Ready,

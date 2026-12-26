@@ -3,9 +3,10 @@ use std::sync::mpsc::{channel, Sender};
 use ::lights::driver::{End, Met, Pace, Seek};
 use ::lights::life::Want;
 use tauri::async_runtime::block_on;
+use tauri::Listener;
 
 use super::super::host::{Air, Facts, Sockets};
-use super::super::list::{count_lights, snapshot, LightCounts};
+use super::super::list::{announce, count_lights, snapshot, LightCounts};
 use super::super::run_tests::{choose, two_strips};
 use super::super::search::BrandsHandle;
 use super::super::wire::LightState;
@@ -16,6 +17,7 @@ use crate::commands::lighting_mode::outputs::{
 use crate::commands::lighting_mode::snapshot::LightingRuntimeSnapshot;
 use crate::commands::lighting_mode::{calibration_for_tests, LightingModeKind, PlaceSide, Rig};
 use crate::commands::shell_state::{persisted, update_as_user};
+use crate::events::LIGHTS_CHANGED_EVENT;
 use crate::test_wait::{wait_until, FAR_OFF};
 
 use LightingModeKind::{Off, Solid};
@@ -355,6 +357,28 @@ fn a_row_that_goes_takes_its_thread_along_and_a_strip_with_its_id_does_too() {
     assert_eq!(asked(), before + 1);
 }
 
+/// The bridge is a light too, and whatever is the 33rd by that has no thread any more.
+#[test]
+fn a_bridge_that_comes_ends_the_list_sooner_for_the_threads_as_well() {
+    let lamp = |n: usize| json!({ "id": format!("b{n}"), "brand": "govee", "address": format!("192.168.1.{n}"), "on": true });
+    let rows: Vec<Value> = (0..30).map(lamp).collect();
+    let (rig, fake) = rig(&["govee"], json!(rows));
+    assert!(fake.ended.lock().unwrap().is_empty() && told(&rig, "b29").is_none());
+    let bridge = |there: bool| {
+        update_from_rust(&rig.handle(), |state| {
+            state["hueAppKey"] = there.then_some("key").into();
+            state["lastHueAreaId"] = there.then_some("area").into();
+            true
+        })
+        .unwrap();
+    };
+    bridge(false);
+    assert!(told(&rig, "b29").is_some());
+    bridge(true);
+    assert!(told(&rig, "b29").is_none());
+    assert_eq!(*fake.ended.lock().unwrap(), ["b29"]);
+}
+
 /// Over the host itself. Nobody is at that address, and it is outside every home, so nothing is sent.
 #[test]
 fn thirty_changes_of_a_row_leave_one_thread_that_knows_what_it_is_to_do() {
@@ -509,6 +533,15 @@ fn what_a_light_says_of_itself_is_kept_and_takes_no_turn() {
     assert_eq!(row(&rig, 0), expected);
     assert_eq!((fake.starts_of("bars"), asked()), (1, before));
 
+    // A hand cleared it, or left it empty.
+    for blank in [Value::Null, json!(" ")] {
+        let mut state = json!({ "lights": { "rows": [bars()] } });
+        state["lights"]["rows"][0]["identity"] = blank;
+        let roster = rig.app.state::<Roster>();
+        let after = learned(&rig.handle(), &roster, state.as_object().unwrap());
+        assert_eq!(after["lights"]["rows"][0]["identity"], json!("aa:bb"));
+    }
+
     // Silent again it takes nothing back, and another one at its address is not written down for it.
     let again = |identity: Option<&str>| {
         locked(&rig.app.state::<Roster>().pace).last = None;
@@ -524,6 +557,37 @@ fn what_a_light_says_of_itself_is_kept_and_takes_no_turn() {
     again(None);
     again(Some("cc:dd"));
     assert_eq!(row(&rig, 0), expected);
+}
+
+/// Whoever looks at the page does not wait for the disk: what is told in the news itself is still written down.
+#[test]
+fn the_news_goes_out_before_anything_is_written_down() {
+    let (rig, fake) = rig(&["govee"], json!([bars()]));
+    let light = fake.last("bars").1;
+    let (here, is_told) = (std::thread::current().id(), Arc::<AtomicBool>::default());
+    let tells = Arc::clone(&is_told);
+    rig.app.listen_any(LIGHTS_CHANGED_EVENT, move |_| {
+        if std::thread::current().id() != here {
+            return;
+        }
+        light.says(|report| {
+            report.met = Some(Met {
+                identity: Some("aa:bb".into()),
+                ..Met::default()
+            });
+        });
+        tells.store(true, Ordering::SeqCst);
+    });
+    // The app's own look can be the one that tells a change.
+    let mut names = 0_u32..;
+    while !is_told.load(Ordering::SeqCst) {
+        change(&rig, |row| {
+            row["name"] = json!(format!("Bars {}", names.next().unwrap()))
+        });
+        announce(&rig.handle());
+    }
+    let roster = rig.app.state::<Roster>();
+    assert!(locked(&roster.pace).last.is_some());
 }
 
 /// A lamp that counts anew in every answer.
@@ -744,6 +808,63 @@ fn a_hid_device_without_a_number_is_told_too() {
         }
         assert_eq!(looks(), u64::from(comes), "{was_in:?} {is_in:?} {others}");
     }
+}
+
+/// The list cannot be had while a device hangs in it. That is no plug that was out and in.
+#[test]
+fn a_list_that_does_not_come_tells_nothing_and_holds_up_no_port() {
+    let id = hid_id("nanoleaf_usb");
+    let plug = Plug {
+        vid: id.vid.unwrap(),
+        pid: id.pid.unwrap(),
+        serial: Some("5A7B2210".into()),
+        location: None,
+    };
+    let edge = json!({ "id": "edge", "brand": "nanoleaf_usb", "address": "hid-1", "on": true, "usb": { "vid": plug.vid, "pid": plug.pid, "serial": "5A7B2210" } });
+    let tape = json!({ "id": "tape", "brand": "awa", "address": "COM7", "on": true });
+    let (rig, fake) = rig(&["nanoleaf_usb", "awa"], json!([edge, tape]));
+    let (light, tape) = (fake.last("edge").1, fake.last("tape").1);
+    let air = Arc::clone(&rig.app.state::<BrandsHandle>().air);
+    air.plugs("hid-1", plug, id.usage.unwrap_or_default(), None);
+    let looks = || {
+        ports_listed(&rig.handle(), &[]);
+        rig.wait_for_rest();
+    };
+    looks();
+    let before = light.rings();
+    air.fails(true);
+    looks();
+    air.fails(false);
+    looks();
+    assert_eq!(light.rings(), before);
+
+    // While it hangs the ports are looked at, and nobody asks a second time.
+    let held = air.holds();
+    ports_listed(&rig.handle(), &[]);
+    wait_until("nobody asked", || air.asks_for_plugs() == 1);
+    let before = tape.rings();
+    let mut port = super::super::listed_for_tests("COM7");
+    port.usb = None;
+    ports_listed(&rig.handle(), &[port]);
+    assert_eq!(tape.rings(), before + 1);
+    assert_eq!(air.asks_for_plugs(), 1);
+    drop(held);
+    rig.wait_for_rest();
+}
+
+#[test]
+fn a_kit_that_is_not_plugged_in_says_so_while_nothing_runs() {
+    let tape = json!({ "id": "tape", "brand": "awa", "address": "COM7", "on": true });
+    let (rig, _) = rig(&["awa"], json!([tape]));
+    let state = || {
+        let rows = snapshot(&rig.handle()).lights;
+        rows.iter().find(|row| row.id == "tape").unwrap().state
+    };
+    assert_eq!(state(), LightState::Ready);
+    ports_listed(&rig.handle(), &[]);
+    assert_eq!(state(), LightState::Unplugged);
+    ports_listed(&rig.handle(), &[super::super::listed_for_tests("COM7")]);
+    assert_eq!(state(), LightState::Ready);
 }
 
 // ---------------------------------------------------------------------------

@@ -363,7 +363,7 @@ Whether the app offers a brand stands in the crate alone and crosses as `offered
 `LightSpec` for the host ([`light-host.md`](light-host.md)) and a `DrivenLight` for the turns
 ([`lighting-transaction.md`](lighting-transaction.md), "What a light with a thread of its own is told").
 
-- *The threads follow the file.* `follow_rows` runs in every write that touches `lights` or `ledStrips`, under the
+- *The threads follow the file.* `follow_rows` runs in every write of a key the list is read from, under the
   store's lock, so in the order of the writes. **It waits for no light**, because a light's thread takes that lock too:
   it asks whether its port is a strip's. The locks go one way, the store's, the roster's, `Driven`'s, the host's.
 - *What a change costs.* A thread is started anew for what it was started with: brand, address, USB device, part, key,
@@ -383,7 +383,8 @@ Whether the app offers a brand stands in the crate alone and crosses as `offered
 - *A plug that is out and in.* Its thread does not look again by itself, since a board that hangs is listed all the
   while. The port watcher tells it (`ports_listed`) when its port comes, and once when it stands there unplugged with its
   port listed, which is a plug that was quicker than the watcher. HID devices are told alike, and which
-  of them is the light says the rule by which the host opens one (`hid.rs`). They are asked for only while a light of the list is one.
+  of them is the light says the rule by which the host opens one (`hid.rs`). They are asked for only while a light of the list is one,
+  beside the watcher, since one that hangs holds up the list. A list that does not come says nothing.
 
 **In the window such a light is no strip.** `kindOf` calls it `brand`, so it has no layout, no place in the room and is
 never the strip that a setting without a name applies to (`stripRows`). It is named after its brand until the user
@@ -439,7 +440,7 @@ The first line that fits counts:
 | Hue: key refused; no answer; the stream failed | `blocked`, `needsPairing`; `silent`, `noAnswer`; `taken`, `otherApp` or `blocked`, `fault` |
 | Hue: nothing known against it | `ready` |
 | a brand light: no thread for it, or one that ended on a panic | `blocked`, `fault` |
-| a brand light: nothing runs | `ready`, with the reason of the last try where that failed |
+| a brand light: nothing runs | `unplugged` where its cable is not listed; `ready`, with the reason of the last try where that failed |
 | a brand light is opened: another one answers there; silent; its answers do not get here | `silent`: `otherDevice`; `noAnswer`; `unheard` |
 | a brand light is opened: the keychain is locked; its port is taken; the system lets nobody at it; it said no, or something unreadable | `blocked`: `keychainLocked`; `portInUse`; `permissionDenied`; `fault` with `REFUSED(n)` or `GARBLED(what)` |
 | a brand light only the user can help | `blocked`, by `UserStep` and `Trouble`, one `match` each with no default |
