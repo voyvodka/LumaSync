@@ -401,12 +401,5 @@ A hosted light is a stage of the pipeline behind the strips, with a beat of its 
 ## How it is tested
 
 `host/tests/clock.rs` is time for real threads: it stands still while any of them works and goes on to what is
-due next once all of them wait. So "a light that hangs for five seconds moves no send of another" compares two
-runs send by send. `host/tests/killed.rs` kills a second process while a lamp is lit and lets the next run put
-the lamp back. `finder::Air` is a network of made-up
-answers for the tests of whoever looks for lights: it notes every question and whom it went to. `Hosted::says` and
-`Hosted::wished` stand in for a light's thread. What a hosted light does to the strips and Hue beside it is held to the script of the recording
-(`Page::is_kept_by`): as many packets, no closer, and at the same moment the same light. Line by line it cannot
-hold, because with more wakes the late ones fall elsewhere; **without** a hosted light every line is the
-recorded one. The waits on real threads are a report:
-`cargo test --lib report_waits_on_real_threads -- --ignored --nocapture`.
+due next once all of them wait. `finder::Air` is a network of made-up answers for the tests of whoever looks
+for lights: it notes every question and whom it went to.

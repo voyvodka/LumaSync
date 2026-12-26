@@ -45,15 +45,8 @@ pipeline. A strip's colours are corrected and rounded in its sink (`OutputStage`
 timing around it — capture, waking, the sends, telemetry, the feeds of the pages. That split is what lets the real
 code be measured with no display and no hardware, from `lighting_mode/frame_pipeline_tests.rs`.
 
-**Timing, locally.** An `#[ignore]`d report runs the pipeline plus the serial encoder over synthetic
-640×360 and 640×400 frames — what ScreenCaptureKit hands the worker after its GPU downscale — for
-164 LEDs and for 300, each with two room-aware Hue channels, and prints median / p95 / mean per
-stage:
-
-```bash
-cd src-tauri
-cargo test --release --lib frame_budget_report -- --ignored --nocapture
-```
+**Timing, locally.** `scripts/perf/bench.mjs` times each step of the worker
+([`testing-and-verification.md`](testing-and-verification.md), "The bench").
 
 Quote release numbers. On a Ryzen 5 5600 the frame step takes 59 µs in the median for 164 LEDs and 87 for
 300, under 0.6 % of a 60 Hz frame, and an output step between frames 4.0 and 7.5; with saturation at 1.5 in
@@ -85,49 +78,22 @@ It is a plain test, not `criterion`: the
 pipeline's types are crate-private, which a `benches/` target cannot reach without a public facade
 over the hot path, and criterion adds 16–19 crates to the lockfile for a report CI never runs.
 
-**When things are sent is tested on a clock the test owns.** The worker loop reads time and waits
-through one seam, `WorkerTime`, so `lighting_mode/send_timing_tests.rs` runs the real
-`start_ambilight_worker` for a minute of its own time in about a second: a script says when the
-screen brings frames and how late each wake is, and the test counts the sends of every output and how
-old a frame is when it leaves. Rules tested alone, on a clock whose every wake is on time, say nothing
-about a loop: a test of the send gate passed while the loop around it lost a third of its sends. A new
-wait or clock read in the loop goes through the seam, or the runs stop being repeatable. What each output
-is sent, and when, is kept as files beside them ([`testing-and-verification.md`](testing-and-verification.md),
-"The recording of what the lights are sent"). Three ignored
-reports print tables: `cut_lag_report`, how long a cut takes to show on a strip under each preset,
-`send_timing_report` over strip lengths and pictures, both on the test's clock, and
-`real_clock_send_report` on the machine's own, with a socket that counts what a WLED device would get
-and the real serial writer.
+**When things are sent runs on a clock a test can own.** The worker loop reads time and waits through
+one seam, `WorkerTime`. A new wait or clock read in the loop goes through it.
 
-**The CI guard counts instead of timing**, because wall-clock time on a shared runner is noise.
-`steady_frame_allocations_and_lut_builds_stay_within_budget` runs in the ordinary `cargo test`. The
-test binary installs a counting global allocator — it counts only on a thread that asks — and for
-every steady-state frame through the pipeline and `SerialSink::send_frame`, over the production
-serial writer with a counting port behind it, asserts:
+**A steady frame allocates nothing**, per new frame or per output step between frames, on the worker or the
+writer thread, and tabulates no gamma curve. The sampled strip, the smoothers, the output stage's bytes and the
+packet are buffers that are filled again; what light a code is comes from tables made once for the process. No
+test holds this any more, so a change on the path is checked with the bench.
 
-- **no heap allocation** per new frame, nor per output step between frames. The sampled strip, the
-  smoothers, the output stage's bytes and the packet are buffers that are filled again. A copy of
-  the frame, a rebuilt Hue sample table, a `collect()` on the Hue path or a cloned port name each
-  fails it. Handing the packet to the writer is a copy into a buffer it gives back, not an
-  allocation.
-- **none on the writer thread.** The port counts from inside `write`, on the writer thread, what
-  that thread allocated since its previous write.
-- **no gamma curve tabulated.** A steady frame may not build one again; a thread-local counter in
-  `led_output/correction.rs` tells. What light a code is comes from tables made once for the process.
-
-`CorrectedWledSink` has its own pin, `WLED_ALLOCS_PER_FRAME` (none: its buffers are reused), over a
-loopback socket nothing reads.
-
-A change that genuinely needs a per-frame allocation raises `ALLOCS_PER_FRAME` in the same
-PR and says why. The worker's check of the Hue output slot (`hue.md`, "The worker follows the live
+The worker's check of the Hue output slot (`hue.md`, "The worker follows the live
 stream") is one relaxed atomic load per frame; it locks and clones only on the frame after a Hue
-start, reconnect, restart or stop. Outside the guard: the Hue send's `to_vec()` (the sender thread takes an owned
-`Vec`), the lamps' colours for the overlay (`the_lamps_are_sent_to_the_overlay_only_once_it_asks`; the buffer is reused, but the channel takes an owned body, and a frame that repeats the last is not sent), the 3D room's feed (the same, and none for a frame that repeats the last: `an_unchanged_room_frame_allocates_nothing`), and
+start, reconnect, restart or stop. What does allocate: the Hue send's `to_vec()` (the sender thread takes an owned
+`Vec`), the lamps' colours for the overlay (the buffer is reused, but the channel takes an owned body, and a frame that repeats the last is not sent), the 3D room's feed (the same, and none for a frame that repeats the last), and
 capture itself.
 
-**Equivalence.** `worker_output_matches_reference_*` drives the real threaded worker, and
-`extracted_step_matches_reference_*` the pipeline directly, against a reference copy of the glue
-written out inline — frame for frame, all four wire layouts, with settings, colour-order and
+**Equivalence.** `worker_output_matches_reference_*` drives the real threaded worker against a reference copy
+of the glue written out inline — frame for frame, two wire layouts, with settings, colour-order and
 room-map changes landing on fixed frames, one reference interval apart. The threaded run gets a
 scripted smoothing clock (`WorkerPacing::clock`) that moves one interval per frame served, so its
 smoothing is reproducible whenever its output steps land; the repeats those steps send between
@@ -138,8 +104,7 @@ as the real one. Compared with a strip that was sent all of them, it failed on a
 scene stage or an encoder leaves it green; changing the glue — what runs in which order, which
 setting is read where — means updating the reference in the same PR, on purpose. The reference was
 last changed for the single rounding at the output, smoothing in Oklab with a speed per light, no strip
-smoothed faster than it is sent, and the light given ahead by one packet. `outputs_are_the_same_whatever_the_output_rate` holds the
-pipeline to one answer at 20, 25 and 60 output steps a second.
+smoothed faster than it is sent, and the light given ahead by one packet.
 
 ## Gotchas
 
@@ -149,5 +114,5 @@ pipeline to one answer at 20, 25 and 60 output steps a second.
 - **The colour correction is one cell for the whole runtime, not one per worker.** `LightingRuntimeOwner::correction` (`ColorCorrectionLive`, the same `LiveCell` as the room geometry) holds what the lights show. A drag of it used to restart the worker, and the capture with it, on every change, and once more for the strips beside the first, whose records compared it too; `ActiveStrip` no longer carries it. The worker looks at the generation once per output step (`WorkerLoop::follow_correction`), builds one `EncoderPlan` when it moved and hands that to every strip, Hue and the pages between the same two steps, so no light shows a correction before another and the tables are built once however many outputs there are. The generation the worker starts from is read on the command's thread, before a retune can reach it; read on the worker's own, a change that came first would be taken for the one the strips were opened with. The cell outlives the worker because a retune takes no runtime lock and so cannot write `active_mode`: a Solid colour sent again and the room's still frame read the cell, never that copy.
 - **A running test pattern retunes in place; only its geometry forces a rebuild.** `SyntheticFrameSource` re-reads its pattern and speed from a shared `TestPatternLive` cell every frame, the same way `pattern_phase` already survives a rebuild — so `apply_mode_change` treats a test-to-test change as a fast-path update and writes the cell instead of tearing the worker down. Everything else the source bakes in at construction — the frame size (from `display_aspect`) and the LED sequence — still restarts it, and so does live→test or test→live, because the frame source itself has to change. Before this, every commit of a colour drag was one full worker teardown, which is the only reason the frontend throttle existed; lowering that throttle without the cell would have multiplied rebuilds rather than smoothing anything.
 - **The worker join happens under the runtime lock on purpose, and moving it out would trade a stall for a crash.** `stop_previous` calls `LightingWorkerRuntime::stop` while the caller still holds `LightingRuntimeState::runtime`, so a ~100–300 ms join delays anything else wanting that lock. That reads like an oversight and is not one. `stop()` takes `self` **by value**, and the ordering is the point: signal `cancel`, join the worker thread so it drops its `Arc` clone, and only then let `self` drop — which releases the last `frame_source` reference **on the command thread** (a blocking-pool thread since the mode commands went async — see the next entry — and the shutdown's lighting thread on quit; never the worker). That is what keeps `SCStream::stop_capture` off the worker thread, and off it is the difference between a clean teardown and a macOS crash on rapid mode switches. Releasing the lock between stop and start would also let a new `SCStream` be created while the old one is still tearing down — the exact rapid stop/recreate cycle `AmbilightLiveSettings` exists to avoid. The contention is small in practice: besides the mode-change paths themselves (the lighting transaction, the test-pattern start and stop), the other holders are brief reads — the scene and test-pattern guards (`scene_active`, `test_pattern_active`), the strip-loss checks (`drives_serial`, `drives_wled`) and a committed transaction's `accepting_for_running` — and runtime telemetry polls a different lock entirely. The retired `get_lighting_mode_status` used to be a holder too; as a sync command it ran on the main thread and froze the window for as long as a join held the lock, so status reads (`get_lighting_runtime`) take the published runtime snapshot instead ([`lighting-transaction.md`](lighting-transaction.md)). **Do not "fix" this without first moving the frame-source drop somewhere provably safe.**
-- **The mode commands are async and take turns, in arrival order.** The bare `set_lighting_mode` and `stop_lighting` (since retired for the lighting transaction, which takes the same turn) and the test-pattern start/stop used to be sync commands, which Tauri runs on the main thread: a worker join, capture setup, the up-to-1 s first-frame wait and the ~2 s bootloader settle froze the whole UI for up to ~3 s. They now run their body on the blocking pool through `run_mode_transition`. The main thread had also been serialising them for free, and their callers relied on that — quick adjustments were fire-and-forget at 20 Hz, so several commits queued behind one slow transition (drags now go to `retune_lighting`, which waits for no transition; `lighting-transaction.md`). The runtime lock alone does not replace it: the payload hydration, the connection snapshot and the pages' feeds all sit outside it, and a std mutex wakes waiters in any order, so the last drag value could land first and the strip settle on a stale one. Hence a second lock, `LightingRuntimeState::transitions`, a `tokio::sync::Mutex` held across the whole blocking body: it is fair (granted in the order `lock()` was called) and may be held across the `.await` on `spawn_blocking`, which a std guard must never be. The shutdown path calls `stop_lighting_blocking` *outside* it — quit must not wait out a queue of mode changes — and the runtime lock still orders it against the one transition in flight. It sets `LightingRuntimeState::closing` first, and `apply_mode_change` refuses any start under the runtime lock once it is set (`LIGHTING_MODE_SHUTTING_DOWN`), so a transition that reaches the lock after the quit's stop cannot bring a worker back up behind it. Nothing in capture setup needs the main thread: `CGRequestScreenCaptureAccess`, `SCShareableContent` and the stream start already run off it in the CI capture probe (`smoke_bench.rs`), the `SCStream` stop is detached onto its own thread, and `read_displays` from the test-pattern start reaches Tauri's monitor API, which dispatches to the main thread and waits, as any window getter off it does. `ipc_tests/lighting_commands.rs` holds the turn from a test and proves a queued apply neither runs nor applies a mode until it is released, that five commits and a stop apply in the order sent, and that the shutdown stop does not queue.
+- **The mode commands are async and take turns, in arrival order.** The bare `set_lighting_mode` and `stop_lighting` (since retired for the lighting transaction, which takes the same turn) and the test-pattern start/stop used to be sync commands, which Tauri runs on the main thread: a worker join, capture setup, the up-to-1 s first-frame wait and the ~2 s bootloader settle froze the whole UI for up to ~3 s. They now run their body on the blocking pool through `run_mode_transition`. The main thread had also been serialising them for free, and their callers relied on that — quick adjustments were fire-and-forget at 20 Hz, so several commits queued behind one slow transition (drags now go to `retune_lighting`, which waits for no transition; `lighting-transaction.md`). The runtime lock alone does not replace it: the payload hydration, the connection snapshot and the pages' feeds all sit outside it, and a std mutex wakes waiters in any order, so the last drag value could land first and the strip settle on a stale one. Hence a second lock, `LightingRuntimeState::transitions`, a `tokio::sync::Mutex` held across the whole blocking body: it is fair (granted in the order `lock()` was called) and may be held across the `.await` on `spawn_blocking`, which a std guard must never be. The shutdown path calls `stop_lighting_blocking` *outside* it — quit must not wait out a queue of mode changes — and the runtime lock still orders it against the one transition in flight. It sets `LightingRuntimeState::closing` first, and `apply_mode_change` refuses any start under the runtime lock once it is set (`LIGHTING_MODE_SHUTTING_DOWN`), so a transition that reaches the lock after the quit's stop cannot bring a worker back up behind it. Nothing in capture setup needs the main thread: `CGRequestScreenCaptureAccess`, `SCShareableContent` and the stream start already run off it in the CI capture probe (`smoke_bench.rs`), the `SCStream` stop is detached onto its own thread, and `read_displays` from the test-pattern start reaches Tauri's monitor API, which dispatches to the main thread and waits, as any window getter off it does.
 - **The per-frame budget is shared with whatever else runs per frame.** Anything added to this path competes with capture, colour work, and the send itself. Measure against the existing runtime telemetry before shipping, not after.

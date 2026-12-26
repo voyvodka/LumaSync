@@ -360,8 +360,7 @@ What it reads, and when:
   shown. It used to have none until the window first appeared. The first pass spends it whether or
   not it probed: nothing configured, or a stream already live, and there is no hidden probe later
   either, not even after a pairing saved while hidden. After it the visible-only cadence holds as
-  before: while hidden, no bridge call at all. `the_task_sleeps_in_the_tray_and_wakes_when_a_window_shows`
-  pins "one at launch, then none" rather than the old "none".
+  before: while hidden, no bridge call at all.
 - **The hidden-traffic rule: one probe at launch; bounded probing only while a boot Hue resume is
   pending; otherwise zero.** Autostart at login often runs before Wi-Fi is up, so the launch probe
   finds the bridge silent and the launch restore parks its Hue resume until the bridge answers
@@ -375,8 +374,7 @@ What it reads, and when:
   bounded however long the machine stays offline. The failure budget does not stop it inside that
   window (four failures and 90 s would end it halfway); after it the budget applies as always. The
   flag drops the moment the resume runs, is cancelled or times out, and the monitor also ends it by
-  itself once the window has passed. `a_pending_boot_resume_probes_hidden_on_a_bounded_schedule`
-  pins the schedule. The window says what it needs with
+  itself once the window has passed. The window says what it needs with
   `watch_hue_health({ visible, areaReadiness })` whenever its visibility changes — the old convention,
   moved from each loop into the one store. `visible` is `isWindowVisible` (the document and Rust's
   read of the native window, `ui-and-shell.md`), since WebView2 can report a window hidden in the
@@ -551,7 +549,7 @@ Sync puts it back as it was, and so do we now (`commands/hue/light_restore.rs`).
   costs the whole window. A light is written again at most twice (`HUE_LIGHT_RESTORE_MAX_REAPPLY`),
   so a change made in the Hue app during the window is fought at most twice. The log shows the
   first pass (`restored n/n light(s)`) and then the watch (`watched …, re-applied n write(s) the
-  bridge undid`). `FakeHue::after_stop_bridge_sets` plays the measured bridge in the tests.
+  bridge undid`). `FakeHue::after_our_restore_bridge_sets` plays the measured bridge in the tests.
 - **Never under another stream.** Before writing, the restore reads the area (`status` /
   `active_streamer`, as readiness does). Our stream is over by then, so an active area is another
   app, and the restore waits up to the watch window for it to come free, then leaves the lights
@@ -725,8 +723,7 @@ Sync puts it back as it was, and so do we now (`commands/hue/light_restore.rs`).
   one sent. What the lamps come to rest on goes out three times, 50 ms apart (`FINAL_REPEATS`), because
   the stream is UDP and a lost last packet would leave them between two colours; after that only the 2 s
   keep-alive does, which is far inside the ~10 s the bridge waits. A change at rest is sent the moment
-  it arrives. `a_still_screen_costs_the_bridge_so_many_packets` holds ten still minutes to it, on a
-  clock of the test's own (`SenderTime`).
+  it arrives.
 - **Colour mode.** CLIP v2 reports `color.xy` in both modes, so the mode is read from
   `color_temperature.mirek_valid` (`mirek` is null outside the ct spectrum). An on light gets one PUT
   with `on`, `dimming.brightness` and either `color_temperature.mirek` or `color.xy`, never both. An
@@ -992,8 +989,7 @@ calls them, and the main window alone is granted them ("The page that edits an a
   and in every room kept beside it, the bridge's positions as last known, the leave to change it, and the choice
   if nothing was chosen since. Hue stays off until it is turned on.
 - **What nobody has watched a bridge do is in one file.** `areas/assumptions.rs` lists it, each documented and
-  none measured, and the scripted bridge (`test_bridge/areas.rs`) plays that same bridge. When one turns out
-  otherwise, those two change together.
+  none measured. When one turns out otherwise, that file changes.
 
 ### A room lights at once
 
@@ -1123,7 +1119,7 @@ it used to read the token from may already be gone (the dead-sender probe, a fai
 - **A gate-blocked start says why in `details`, as tokens.** `start_with_evidence` appends `"; readiness: <readiness code>[, HUE_STREAM_NOT_READY_ACTIVE_STREAMER]"` to `CONFIG_NOT_READY_GATE_BLOCKED`'s details, so the frontend can tell a busy area (the sentinel) from an unreachable bridge (`HUE_STREAM_READINESS_FAILED`) without a new code. A refused key never reaches that branch — it is `AUTH_INVALID_CREDENTIALS` with the `repair` hint.
 - **`entertainment_configuration` deactivation can race between three call sites:** the sender thread's own cleanup, the foreground stop (`stop_hue_stream_on`), and the reconnect monitor's pre-restart cleanup. Uncoordinated, all three PUT `{"action":"stop"}` to the same area, which the bridge logs as duplicate stale-state mutations and which historically produced the "phantom active streamer" symptom (bug audit A1.3). `DeactivateToken` is the coordination primitive — whichever caller wins `try_acquire()` performs the PUT, every later caller sees the in-flight bit and no-ops. It gates one PUT *in flight*, not one PUT per lifetime: a PUT that fails hands the token back, because what it dedupes is concurrency, and a token burned on a failure means no later caller ever retries and the bridge keeps `active_streamer` until it is restarted. A PUT that succeeds keeps it burned — releasing there would reopen the race. That rule lives in `settle_deactivate`, separately from the HTTP call, so it is testable without a bridge; the log has to live there too, because four of the six call sites discard the `Result`.
 - **The DTLS hello is held to 1.2, and must fit one packet.** The bridge speaks 1.2 alone and puts no pieces together: to a hello in several it answers nothing, the handshake runs out and the lights go by HTTP, slower and without an error of their own. OpenSSL 4 offers 1.3 as well, with a post-quantum key that makes it 1.5 kB in seven pieces; that came in with an update of the package and no test saw it. One reads the first packet now. After an update of OpenSSL, look at the log of a real bridge for `DTLS entertainment stream established`.
-- **The DTLS socket's read timeout is OpenSSL's only retransmit clock.** rust-openssl's BIO ignores the timer hint OpenSSL sets (`BIO_CTRL_DGRAM_SET_NEXT_TIMEOUT`), so a lost handshake flight is resent only when a socket read returns. With a 5 s read timeout every stream start that lost its first ClientHello sat 5 s at Off, on every launch that resumed Hue, and a launch read as the app opening with the lights off. `connect_dtls` reads with a 200 ms timeout and re-enters the handshake on `WouldBlock` until a 7 s deadline, so OpenSSL resends on its own 1 s, 2 s, 4 s schedule. The caller's 8 s abandon (`DTLS_CONNECT_TIMEOUT_SECS`) also covers the entertainment activation PUT that runs before the handshake, so the 7 s deadline is not guaranteed to come first: a silent bridge after a quick PUT fails with a code, but a slow PUT can leave the end to the abandon. Windows reports a timed-out read as `TimedOut` and Unix as `WouldBlock`; only `WouldBlock` is a retry to rust-openssl, so `UdpSocketWrapper` maps one to the other. Nothing reads the socket after the handshake, so the short timeout stays. `a_lost_client_hello_is_resent_on_openssls_schedule` drops the first datagram on loopback and expects the handshake inside 2.5 s.
+- **The DTLS socket's read timeout is OpenSSL's only retransmit clock.** rust-openssl's BIO ignores the timer hint OpenSSL sets (`BIO_CTRL_DGRAM_SET_NEXT_TIMEOUT`), so a lost handshake flight is resent only when a socket read returns. With a 5 s read timeout every stream start that lost its first ClientHello sat 5 s at Off, on every launch that resumed Hue, and a launch read as the app opening with the lights off. `connect_dtls` reads with a 200 ms timeout and re-enters the handshake on `WouldBlock` until a 7 s deadline, so OpenSSL resends on its own 1 s, 2 s, 4 s schedule. The caller's 8 s abandon (`DTLS_CONNECT_TIMEOUT_SECS`) also covers the entertainment activation PUT that runs before the handshake, so the 7 s deadline is not guaranteed to come first: a silent bridge after a quick PUT fails with a code, but a slow PUT can leave the end to the abandon. Windows reports a timed-out read as `TimedOut` and Unix as `WouldBlock`; only `WouldBlock` is a retry to rust-openssl, so `UdpSocketWrapper` maps one to the other. Nothing reads the socket after the handshake, so the short timeout stays.
 - **`DTLS entertainment stream established` is the line that proves streaming actually started.** Pairing succeeding says nothing about the stream.
 - **Bug H2 — gamut clipping used to discard luminance, not just chroma.** The fix converts RGB to CIE xy plus the input's own luminance (`big_y`), clips the xy point to the bulb's gamut triangle, then converts back using that *same* luminance rather than a hard-coded 1.0. Before the fix, the inverse transform renormalised so the largest channel saturated — preserving hue but discarding brightness, which the frame builder then tried to claw back through the brightness scalar, producing visibly dim saturated content and, on gamut-edge projections, momentary all-zero RGB that drove the ambilight-frame stutter.
 - **A bridge keeps its id when DHCP moves it, so the id — not the address — decides which entry is current.** `dedupeBridges` keeps the *first* entry per id (case-insensitive: cloud discovery reports it in lower case, `/api/config` in upper case), and every caller lists the fresh answer first. It used to keep the last, which kept the old address. When a rediscovery or a typed address places the selected bridge somewhere new, `lastHueBridge` is saved with the new address (which also re-arms the health monitor) and the saved key is checked there. A scan does the same for the paired bridge while another one is on show, without checking the key: otherwise Cancel brings the pairing back at the new address while the monitor keeps asking the old one. A typed address that turns out to be a *different* bridge starts unpaired; the pair stays with the bridge that issued it (#352).

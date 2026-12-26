@@ -206,10 +206,6 @@ never been tried.
 - *It holds two locks in one order*, the lighting's turn and then `hold_starts_off`. A start holds the turn while it
   waits for the other, so the other way round would lock both for good.
 
-`hue/areas/lit_change_tests.rs` holds this as a table: everything Hue can be lit by, against everything the bridge
-can do about the write and everything that can be pressed at each step of it. An app's light is looked at twice, while
-it is on and after the app has closed.
-
 **A refused choice says why.** Every refusal used to reach the main window as a status code it did
 not read, so a press that changed nothing changed nothing on screen either:
 
@@ -439,13 +435,12 @@ refusal in its reply, and the list of lights says why from the answer that is pu
 that fails will not pass: that choice is refused, the light of last time comes up, and the page is told. It
 takes the first snapshot it reads for old news, so the session's first restore gives the tray's refusal its own
 ticket. The restore's own reply takes no notice down, or it would take that one.
-`tray_launch_tests.rs` walks every state of the two lights through this.
 
 A picture works before the page is there too. It is nobody's choice: it lights the
 outputs that are saved (`chosen_targets`), since this session has read none yet, and stands in the way of
 nothing. The launch takes the lights from it, a kept or carried choice comes up over it, and one that is
 refused while it plays waits as it would in the dark, because what the turn reads is the mode under the picture
-(`read_users_mode`). `launch_picture_tests.rs` holds this.
+(`read_users_mode`).
 
 A choice left to a wait is saved by the turn that sets the wait, because what the wait brings back saves
 nothing. That turn goes by having set one (`Transaction::wait_set`), not by one still being there: a bridge or
@@ -578,10 +573,6 @@ does not.
 
 `targets` still works, for the Hue lease and until the outputs leave the request. It saves what it always saved, and what it switches off is
 let go of by the same steps: a strip used to keep its last frame and its port after its output was turned off.
-
-`switch_life_tests.rs` switches one strip, two strips and Hue over everything that can run or be on its way, and holds
-each end against the same lights on from the start: the mode, what is shown and saved, the stream, the frame on each
-strip, whose port is open. Then an Off, which leaves all of them dark.
 
 **`usb` that is only missing.** When the last local output goes — unplugged, let go of, or refused at
 launch — `usb` leaves the session's selection and `LightingIntent::missing` remembers that the user
@@ -1098,8 +1089,6 @@ would say that the mode is on and go on capturing for nobody. The same is asked 
 waiting: the last light may have been switched off for another one. Under a test or a scene the mode it interrupted is
 not judged; it is asked for again when they end.
 
-`driven_tests.rs` runs each of these with such a light and without one.
-
 **What a light with a thread of its own is told** (`driven.rs`) is settled from two things: what runs, and what was
 said when it stopped. A list of the places that end a mode would have to be right at every one of them, and the one
 that is forgotten lights a bedroom at night. A light that is on and that the run shows is told `Lit`, with the number
@@ -1174,9 +1163,6 @@ sleep behind a lock crosses no edge and puts out nothing, and waits for them all
 way must not light one again. One that a blink, a test or an app lit over an Off or a pause is given that word first: the host
 puts back what is lit, and that is from before the Off.
 
-`driven_said_tests.rs` holds the table, `driven_turn_tests.rs` the turns, and `driven_random_tests.rs` does whatever can
-be done in any order and asks after each step whether the rules still hold; `LUMASYNC_DRIVEN_SEEDS` runs more of it.
-
 **A light along the sides of the screen** is placed by the sides it lies along, each perhaps turned round
 (`Area::Sides`, `worker/hosted/sides.rs`). The run goes clockwise as seen from the front and begins behind the widest
 gap, so one along the left and the top starts at the foot of the left. The zones are shared by the length of the
@@ -1215,26 +1201,8 @@ reach of a test binary: resolving it panics under `cfg(test)`, and `KeychainStor
 call there. So does the production WLED switch-off: the rig manages a `WledPowerOffHandle` that
 records `wled:off:<ip>` in the log instead.
 
-`picture_life_tests.rs` runs each case twice, with a picture on the screen and without: over every kind of
-mode, with every way the bridge can take it, ended in every way there is. What runs, what is shown and
-saved, whose the Hue stream is and what the strip holds have to come out the same. It looks once nothing can
-change any more, not after a time: whatever goes on after a press has its answer goes through `later`, and
-every turn at the lights through `take_turn`, and both count what is still to come in a test. Work on the
-lights that is started any other way is not waited for.
-
-`app_light_life_tests.rs` does so with the light of an app: over everything it can start over, a launch that
-still waits included, with everything that can happen while it runs, and every way it ends. What only the app's
-light goes through, a dim say, is left out of the run without it. Where the two may differ is written there,
-each with its reason.
-
-`switch_life_tests.rs` does it with lights that are switched ("A light is switched by its id"), over ports that act as
-a system's do: a port the lighting holds cannot be opened a second time, an open restarts the board, and a strip keeps
-its last frame when its port is closed.
-
 The screen is scripted below the production capture path, not in place of it: `ScriptedCapture`
-(`ambilight_capture/scripted.rs`) is the platform the rig opens. It records the target and the interval
-of every open, refuses or holds one, unplugs a display by its handle, and hands the test the writer of a
-pushed capture. So an effect or a test pattern in the rig opens no capture, as in the app.
+(`ambilight_capture/scripted.rs`) is the platform the rig opens, and it can refuse.
 
 ## Gotchas
 

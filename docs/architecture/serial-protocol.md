@@ -112,8 +112,7 @@ the end"). The bytes are light, so a device must not apply gamma again.
 **RGBW** is split after every correction and before the rounding (`take_white`, `crates/lights/src/rounding.rs`).
 With a neutral white LED `W = min(R, G, B)`, then `R' = R − W`, `G' = G − W`, `B' = B − W`. A strip whose
 white was set to warm or cool (`hardware.whiteTone`) has a white that is a colour `(r, g, b)` of its own:
-`W = min(R/r, G/g, B/b)`, and W times that colour comes off the three. Pinned by
-`a_white_led_takes_over_the_shared_light` and `a_white_led_of_its_own_colour_takes_over_what_it_can_make`.
+`W = min(R/r, G/g, B/b)`, and W times that colour comes off the three.
 
 **RGBW exists only under LumaSync v1.** Adalight has no four-byte pixel, so Adalight with an SK6812
 chip type falls back to the three-byte Adalight frame rather than dropping output
@@ -146,9 +145,7 @@ Adalight has no brightness field, so the host dims the corrected light before it
 the same way `CorrectedWledSink` does: bytes scaled afterwards lost most of a dark scene. Brightness 1.0
 leaves every byte unchanged.
 Before that the brightness setting never reached an Adalight device. Pinned by
-`adalight_header_is_byte_exact` (`led_output/encode_tests.rs`), `adalight_has_no_brightness_byte`
-(`led_output/encode_tests.rs`) and `adalight_scales_brightness_into_the_corrected_pixels`
-(`led_output/sink_tests.rs`).
+`adalight_header_is_byte_exact` (`led_output/encode_tests.rs`).
 
 ### 1.5 Handshake
 

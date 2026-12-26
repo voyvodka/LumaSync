@@ -66,7 +66,7 @@ A light with a thread of its own has its beat here too, from the pace it reporte
 until the strip can have shown it (30 µs an LED, 9 ms for 300), and the beat goes on from there
 (`StripPace::note_new_picture`). The longest wait of a new frame falls from a whole beat to 10 ms at the
 95th percentile, for 67 to 75 packets a second instead of 62 while the picture moves. What that buys is
-the quickest colours: with no smoothing a cut shows 3 ms after its frame instead of 8 (`cut_lag_report`).
+the quickest colours: with no smoothing a cut shows 3 ms after its frame instead of 8.
 With the presets it is even, 54 ms against 53 to half a cut on Moderate, since each packet has the light
 ahead by the time to the next one, whenever it leaves. A strip whose LEDs take longer to show than the beat gets
 nothing ahead of it, and keeps the beat, because a controller may drive it over several outputs at once.
@@ -98,9 +98,7 @@ The pipeline answers two questions for the loop. `next_due` is when a frame held
 due, and ends the wait. `at_rest` says that nothing moves any more: every light is on its target to the
 last bit, nothing is held back, and the looks at a still picture have ended. A cut ends in rest within
 0.9 s on Moderate and 2.2 on Subtle; a fade to black, whose last part goes at the preset's slowest, in 3.4
-and 7.2 (`the_pipelines_own_lights_come_to_rest`). The other tests of the rules below let a script say so
-in its place (`WorkerTime::lights_have_arrived`), or their numbers would move with every change to the
-smoothing.
+and 7.2.
 
 **The 3D room has a beat of its own and no wake.** Somebody looks at the room: every 66 ms, or 200 for a
 computer that draws slowly, the worker gives it what the strips and lamps show (`take_room_turn`,
@@ -108,8 +106,7 @@ computer that draws slowly, the worker gives it what the strips and lamps show (
 of a step they had anyway, up to one beat late. A step of its own would move the smoothing at another moment,
 and the bytes a strip gets would change with somebody looking. Once the outputs are at rest there may be no
 step for half a second, so the room is owed one look at what they rest on (`room_due`), which reads the
-colours and steps nothing. Opening the room pokes no worker either. A recording of what the lights are sent is the same with the room looked at
-(`a_room_that_is_looked_at_changes_nothing_of_what_the_lights_are_sent`), and with nobody looking the worker
+colours and steps nothing. Opening the room pokes no worker either. With nobody looking the worker
 reads one number a turn and wakes no more often. Who asks and what for is in
 [`room-map.md`](room-map.md), "The room shows the strips' own colours".
 
@@ -119,8 +116,7 @@ beside them), Hue's sender and the pages once, and then everything goes out agai
 step (`REST_REFRESH`), so that five outputs wake the worker no more often than one. Not less: WLED leaves
 its live mode without packets, and the original Adalight sketch turns its strip off after 15 seconds.
 The worker used to wake 62 times a second for a WLED strip that showed the same picture, 100 with Hue
-beside it, and send at every beat; it is 2 and 2, over ten still minutes on the test clock
-(`a_still_screen_costs_no_more_than_its_budget`). A new frame, a frame analysed again and every poke put
+beside it, and send at every beat; it is 2 and 2, over ten still minutes on a test's clock. A new frame, a frame analysed again and every poke put
 all outputs back on their beat (`WorkerLoop::stir`; a `wake`, for a light with a thread of its own that comes
 or goes, does not), without asking what changed, so a setting that moves
 no light but what is sent, as the brightness does, shows within one beat. A change that forgot to poke is
@@ -139,7 +135,7 @@ cut took 164 and 244 ms at an 80 ms gap with the hold and 126 and 248 without, a
 124 and 249 at 50 ms. Those numbers are from before a strip was given its light ahead by one packet. Since
 then the packet that leaves with a frame carries a good part of it, and with no hold it is 88 and 174 ms
 at an 80 ms gap and 93 and 166 at 50. The time a frame waits for the wire is not what a user sees;
-`cut_lag_report` is the number to judge a change of timing by.
+judge a change of timing by how long a cut takes to show.
 
 **Capture rate follows the output plan.** `capture_interval_for` in `lighting_mode/pacing.rs`: 20 Hz with
 Hue alone — the bridge takes 20 frames a second, so more would be read back and thrown away — and
@@ -150,7 +146,7 @@ turn, so nothing is analysed for no one and the last frame before a still screen
 passed over. A frame may wait up to an interval for that, which on the test clock made a cut show 10
 to 17 ms later on Moderate than analysing every frame. With several strips one capture feeds them all, so it runs at the fastest strip's pace (a
 WLED strip counts as 30 Hz) and a slower serial strip skips frames at its own send gate rather than
-holding the others to its wire — `two_strips_keep_their_own_send_gates_for_ten_minutes` pins it. The link budget the telemetry reports is the slowest strip's,
+holding the others to its wire. The link budget the telemetry reports is the slowest strip's,
 and a strip beside the mode's that cannot start is left out rather than failing the run. The capture
 interval is chosen before the strips open, from every strip asked for, so a fast strip that then
 fails to start leaves the capture at its pace until the run is replanned — a few wasted frames, never
@@ -166,7 +162,7 @@ and all but one pixel in 9 or 36 was thrown away once it had been copied to memo
 copied inside the card into a texture that has its own halvings, the card averages it down
 (`GenerateMips`), and only the smallest halving with a longer edge of at least 480 pixels is copied out
 (`reduce_windows/card.rs`): 480 × 270 for 1080p and 4K, 640 × 360 for 1440p, 860 × 360 for 3440 × 1440.
-No screen costs more than 2 MB a frame (`at_most_two_megabytes_a_frame_leave_the_card`). Everything after
+No screen costs more than 2 MB a frame. Everything after
 it reads the size off the frame, so nothing may count in pixels of a 640-pixel picture. The texture is of
 an sRGB format, so the card averages light and not codes.
 
@@ -201,9 +197,7 @@ when they arrive: a late wake must not hold back a frame that Windows did pace.
 frame that nobody holds any more instead of asking for a new one a frame; four blocks are kept, as many as
 the slot and the worker ever hold between them. On Windows the copy out of the card goes through one
 texture for the life of the capture (`Readback`), and the rows are read by their pitch, straight from it:
-a card pads them, an NVIDIA one the 13,760 bytes of a 3440-pixel row to 13,824. The tests of all this run
-on Windows' software device, so they need neither a card nor a screen; `report_cost_of_a_frame` measures
-a real one. On an RTX 4060 Ti, in release and taken in turn, a frame made small on the card took 0.24 ms
+a card pads them, an NVIDIA one the 13,760 bytes of a 3440-pixel row to 13,824. On an RTX 4060 Ti, in release and taken in turn, a frame made small on the card took 0.24 ms
 at 1080p, 0.38 at 1440p and 0.38 at 4K, and one copied whole 3.0, 3.9 and 6.8.
 
 **A small pixel is the light of four, not one of its cell.** Where the processor makes the picture small (X11,
@@ -246,8 +240,7 @@ about light.
 
 **The threads that send run ahead of a busy processor.** With every core busy, as in a game that renders
 as fast as it can, Windows ended a wait of 16 ms late by 9 to 17 ms in the middle and by 40 ms one time
-in a hundred; a thread at "above normal" ended it 0.5 ms late (Ryzen 5 5600, both in turn,
-`report_waits_under_full_load`). The worker, the serial writer and Hue's sender ask for that when their
+in a hundred; a thread at "above normal" ended it 0.5 ms late (Ryzen 5 5600, both in turn). The worker, the serial writer and Hue's sender ask for that when their
 loops begin (`thread_priority::raise`), and on macOS for the user-interactive class. They mostly sleep,
 so what they take from the game is small. The capture's own thread is left at normal: it waits for the
 graphics card, and what it would cost a game at a raised priority has not been measured. Linux gives no

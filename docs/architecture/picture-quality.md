@@ -17,7 +17,7 @@ drives, whatever the light is: what it reads of the picture, its own scene-stage
 spread and lean are its own lights', not the room's) and its own smoother at its output's own pace. The
 frame-wide parts are shared — the border cache, the scene stage's view of the frame and its α, and an
 effect's clock — so one light more adds its sampling and smoothing and nothing else, and each runs
-exactly as it would alone (`each_light_runs_as_it_would_alone`). Kinds of light differ in one thing, what
+exactly as it would alone. Kinds of light differ in one thing, what
 they read (`Reads`):
 
 - `Strip`, the edge of the picture beside each LED, or a box round it. It is read in `sample`, while
@@ -41,7 +41,7 @@ at most every 0.5 s, and the strip, the scene stage and Hue all sample inside th
 keeps every LED's and every lamp's window out of the bars, so on a 2.39:1 film the top and bottom LEDs
 take the picture's edge instead of black. `AmbilightFramePipeline::sample` is where the cache is
 refreshed, because it is the first thing the pipeline sees of a frame; the consumers therefore read one
-answer per frame, however many strips sample it (`two_strips_share_one_border_detection_per_frame`). From
+answer per frame, however many strips sample it. From
 the per-LED sampler in 1.4.0 until this was fixed the strip sampled the whole frame while Hue was cropped.
 These edges are deliberate:
 
@@ -283,14 +283,13 @@ the next one, and on a 164-LED strip that is 45 ms; the packet that left with a 
 hundredth of it, because the smoothers had only just been aimed. So each strip gets the colour its
 lights *will* have when it is served next, `state + k · (target − state)` with `k` what its speed is worth
 in one send interval. It trails a cut by one packet less: 164 LEDs, frames every 50 ms, half and nine
-tenths of it after 93 and 166 ms on Moderate instead of 127 and 211 (`cut_lag_report`).
+tenths of it after 93 and 166 ms on Moderate instead of 127 and 211.
 
 - Only what goes out is ahead. The state and its targets are as they were, so the time constants, the
   scene stage and the promise that the output rate changes nothing are untouched. Taking up a new target
   before the step, one line, would have bought the same and broken that promise: a frame would have been
   credited with the time since the last *step*.
-- `k` is at most 1, so a cut is never overshot, nor a second one that turns the light back halfway
-  (`a_cut_is_never_overshot`). On its target a light has nothing ahead of it: a still picture has the
+- `k` is at most 1, so a cut is never overshot, nor a second one that turns the light back halfway. On its target a light has nothing ahead of it: a still picture has the
   bytes it had, and an effect and a painted frame, which are not smoothed, too.
 - An eighth of a picture's noise passes at once where the smoothing took all of it. On the wire that is
   0.04 L\* from packet to packet instead of 0.02, and 0.034 byte changes per LED and second instead of
@@ -399,8 +398,7 @@ straight from what it drew; `sample` takes nothing from the tick frame the effec
 - *One field.* Extents (`Bounds`) are taken over every light the effect is given, so one wave crosses the
   strips and the room's lamps once. The price: a light looks different as soon as another is lit beside
   it. A strip along the bottom alone shows the middle of a wave that rises, and with a strip up the
-  sides it becomes that wave's low end (`an_effect_is_one_field_over_every_light` has it worked out by
-  hand). A field of its own for each light would fit lights in different rooms. The engine draws every
+  sides it becomes that wave's low end. A field of its own for each light would fit lights in different rooms. The engine draws every
   strip it is given; the mode still gives it one (`planned_extras`).
 - *A few lamps are never all dark.* An effect drawn for many lights went fully dark for seconds on a
   two-bulb area: a scanner's head in the gap between the lamps, a chase whose gaps lined up for
@@ -431,7 +429,7 @@ straight from what it drew; `sample` takes nothing from the tick frame the effec
   a retune changes it in place. Stochastic patterns use seeded smooth noise per light.
 - *Smoothing.* Hue gets its own short smoothing under an effect (τ ≈ 200 ms) because the bridge does
   not blend between 50 ms updates; the strip gets none, the patterns being continuous.
-- *Cost.* `effect_budget_report` (ignored; run in release) measured 3–19 µs median per step for 164
+- *Cost.* Measured in release: 3–19 µs median per step for 164
   or 300 LEDs plus six Hue channels, inside the 40–74 µs of the Ambilight path.
 
 Nothing is captured, so no screen-recording permission is asked for and none of the capture notices
@@ -516,7 +514,7 @@ things, in this order, per frame:
    and Hue's smoothers read the same hurry, and a single light may be faster ("Smoothing is
    time-based").
 
-Cost, measured with the `#[ignore]`d `cost_on_a_full_frame` test on a 640×360 frame and 200 LEDs: about 28
+Cost, measured on a 640×360 frame and 200 LEDs: about 28
 µs per frame in release — three orders of magnitude under the frame budget. Each pair of neighbours is
 worked out once for both. A strip's LEDs are related to five on either side, so a strip's cost goes with its
 length. Up to 32 zones at points are each related to every other. In a
@@ -536,12 +534,10 @@ setting, and it is read once when the worker starts.
 
 ### Judging the picture
 
-`lighting_mode/picture_quality_tests.rs` plays made-up clips through the real pipeline and the real
-encoder on a clock of its own: grey fades and near-neutral tones in the dark, cuts, a flash in a
-corner, pans, a still picture under compression noise, hard edges, areas part white, a film with
-subtitles. It reads bytes back as light (L\*, Oklab) and copies nothing of the pipeline, unlike the
-`*_matches_reference_*` tests, which say that nothing changed and not whether it was good. Every limit
-is a ratchet, lowered by the change that earns it.
+Made-up clips were played through the real pipeline and the real encoder on a clock of their own: grey fades
+and near-neutral tones in the dark, cuts, a flash in a corner, pans, a still picture under compression noise,
+hard edges, areas part white, a film with subtitles. The bytes were read back as light (L\*, Oklab). The checks
+themselves were taken out on 2026-12-27; the numbers stay as what a change is weighed against.
 
 What the clips read before that work and since, 164 LEDs, Moderate, 30 frames a second:
 
