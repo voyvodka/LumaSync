@@ -733,8 +733,8 @@ fn the_app_ends_past_a_device_that_hangs() {
 fn a_light_whose_device_hangs_waits_for_its_plug() {
     let system = Arc::<System>::default();
     let (device, _) = plugs_board(&system);
-    let (host, _) = host(&system, ms(1));
-    let gate = device.hangs();
+    let (host, _) = host(&system, FAR_OFF);
+    device.fails(Some(ErrorKind::TimedOut));
     let light = host.start::<Board>(header("light", 0)).expect("a thread");
     light.slot.wish(wish(Want::Lit, 1));
     wait_until("it says what to do", || {
@@ -742,7 +742,5 @@ fn a_light_whose_device_hangs_waits_for_its_plug() {
     });
     light.slot.wish(wish(Want::Left(End::Dark), 2));
     wait_until("an Off is nothing it waits for", || light.report().at_rest);
-    gate.wait_for_one();
-    assert_eq!(gate.came(), 1);
-    gate.open();
+    assert_eq!(system.opens(), 2, "one to write to and one to listen to");
 }
