@@ -90,6 +90,9 @@ describe("lights this build does not drive", () => {
     expect(lights.map((light) => lightName(light, t))).toEqual(["lights:light.strip", "Govee 1", "Govee 2", "Lytmi", "lights:light.other"]);
     expect(lights[1]).toMatchObject({ kind: "brand", page: "strips", device: "10.0.0.7", on: false, tone: "fault" });
     expect(savedStripId(lights[1]!)).toBe("bars");
+    // Two drivers of one maker.
+    const twins = lightsOf([brandRow("notSupported", { brand: "robobloq" }), brandRow("notSupported", { id: "b", brand: "robobloq_serial" })]);
+    expect(twins.map((light) => lightName(light, t))).toEqual(["Robobloq 1", "Robobloq 2"]);
   });
 });
 

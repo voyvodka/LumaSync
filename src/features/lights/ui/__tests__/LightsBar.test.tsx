@@ -106,6 +106,14 @@ describe("LightsBar", () => {
     expect(row).toHaveTextContent("Goveelights:state.notSupported");
     expect(within(row).queryByRole("switch")).toBeNull();
 
+    // With nothing lit it says how the user's own lights stand, wherever they are in the list.
+    cleanup();
+    bar([...others, hue("off", false)]);
+    expect(screen.getByTestId("lights-bar-all")).toHaveTextContent("lights:state.off");
+    cleanup();
+    bar([...others, hue("connecting")]);
+    expect(screen.getByTestId("lights-bar-all")).toHaveTextContent("lights:state.connecting");
+
     cleanup();
     bar([...others, { ...others[0]!, id: "more" }]);
     expect(screen.getByTestId("lights-bar-all")).toHaveTextContent("lights:state.notSupported");

@@ -12,7 +12,8 @@ import { NOT_SET_UP, isNotDriven, lightViewOf, needsLeds, type LightTone, type L
 /** `brand`: any other, and one this build does not know. */
 export type LightKind = "usb" | "wled" | "hue" | "brand";
 
-/** One light the user has: a strip, a WLED device, a Hue area, a light of another brand. Every reader takes a list of any length. */
+/** One light the user has: a strip, a WLED device, a Hue area, a light of another brand. Every reader takes a list
+ *  of any length. */
 export interface Light {
   /** A strip's is its saved strip's; see `savedStripId`. */
   id: string;
@@ -62,13 +63,13 @@ export function hasDevice({ reason }: Pick<LightRow, "reason">): boolean {
   return reason !== LIGHT_REASON.NO_DEVICE;
 }
 
-/** Which one of its kind each light is, in the order of the list, for a name without the user's; other brands
- *  count by themselves. One with no device counts apart, since Lights leaves it out and Devices does not. */
+/** Which one of its kind each light is, in the order of the list, for a name without the user's; those of
+ *  other brands by what they are called, which two drivers of one maker share. One with no device counts apart, since Lights leaves it out and Devices does not. */
 export function ordinalsOf(rows: readonly Pick<LightRow, "brand" | "reason">[]): (number | null)[] {
   const kinds = rows.map((row) => {
     if (!hasDevice(row)) return null;
     const kind = kindOf(row);
-    return kind === "brand" ? (row.brand ?? kind) : kind;
+    return kind !== "brand" || row.brand === null ? kind : lightBrands[row.brand].label;
   });
   return kinds.map((kind, at) => {
     const several = kinds.filter((other) => other === kind).length > 1;
@@ -157,6 +158,11 @@ export function lightName({ name, kind, brand, ordinal }: Pick<Light, "name" | "
   if (name !== null) return name;
   const own = kind === "brand" ? brandName(brand, t) : t(KIND_NAME[kind]);
   return ordinal === null ? own : `${own} ${ordinal}`;
+}
+
+/** Something is wrong that the user can wait for or put right. One this build does not drive is so for good. */
+export function isInTrouble(light: Pick<Light, "tone" | "reason">): boolean {
+  return light.tone === "fault" && !isNotDriven(light);
 }
 
 /** It gets light now, or would if it were switched on. */

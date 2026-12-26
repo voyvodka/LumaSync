@@ -12,7 +12,7 @@ import { TickWord } from "@/shared/ui/TickWord/TickWord";
 import { Toggle } from "@/shared/ui/Toggle/Toggle";
 
 import { isNotDriven, needsLeds, type LightTone } from "../model/lightState";
-import { lightName, lightSwitch, type Light } from "../model/lights";
+import { hasOwnLight, isInTrouble, lightName, lightSwitch, type Light } from "../model/lights";
 import { useLights, useOpenLight } from "../state/lights";
 import styles from "./LightsBar.module.css";
 import { LiveStats } from "./LiveStats";
@@ -106,9 +106,10 @@ interface Summary {
 /**
  * What one line says of many: the first in trouble, else the first chosen one still on its way, else
  * how many are lit, else how they stand. One this build does not drive says so in its own row: it would hold
- * the line for good.
+ * the line for good. Only where there is no other does the line say it.
  */
-function summaryOf(lights: readonly Light[]): Summary {
+function summaryOf(all: readonly Light[]): Summary {
+  const lights = hasOwnLight(all) ? all.filter((light) => !isNotDriven(light)) : all;
   const about = (some: readonly Light[]): Summary => ({
     light: some[0]!,
     tone: some[0]!.tone,
@@ -117,7 +118,7 @@ function summaryOf(lights: readonly Light[]): Summary {
         ? t("lights:bar.saysMore", { word: t(some[0]!.word), more: some.length - 1 })
         : t("lights:bar.says", { word: t(some[0]!.word) }),
   });
-  const faults = lights.filter((light) => light.tone === "fault" && !isNotDriven(light));
+  const faults = lights.filter(isInTrouble);
   if (faults.length > 0) return about(faults);
   const waits = lights.filter((light) => light.tone === "wait");
   const awaited = waits.filter((light) => light.on);

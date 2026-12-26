@@ -1,8 +1,8 @@
 import type { TFunction } from "i18next";
 
-import { LIGHT_VIEW, isNotDriven, needsLeds } from "@/features/lights/model/lightState";
+import { LIGHT_VIEW, needsLeds } from "@/features/lights/model/lightState";
 import type { MissingHueArea } from "@/features/hue/state/missingHueArea";
-import { isWithoutArea, lightName, lightToFix, savedStripId, type Light } from "@/features/lights/model/lights";
+import { isInTrouble, isWithoutArea, lightName, lightToFix, savedStripId, type Light } from "@/features/lights/model/lights";
 import type { SwitchedOff } from "@/features/lights/model/switchedOff";
 import type { LocalSink } from "@/features/device/localSink";
 import type { TranslationKey } from "@/features/i18n/catalogue";
@@ -785,8 +785,7 @@ export function buildShellNotices(
   };
   if (input.lightFaultsDue) {
     for (const light of input.lights) {
-      // Nobody waits for one this build does not drive.
-      if (light.tone !== "fault" || isNotDriven(light) || toldByEvent(light)) continue;
+      if (!isInTrouble(light) || toldByEvent(light)) continue;
       const strip = savedStripId(light);
       notices.push({
         id: lightFaultNoticeId(light.id),

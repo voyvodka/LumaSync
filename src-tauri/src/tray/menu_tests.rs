@@ -427,6 +427,38 @@ fn a_light_nobody_named_goes_by_its_brand() {
     }
 }
 
+/// As the windows number them (`ordinalsOf`): by what they are called, so two drivers of one maker count on.
+#[test]
+fn lights_nobody_named_are_told_apart_by_a_number() {
+    let of = |id: &str, brand: &str| {
+        let brand = LightBrand::named(brand).unwrap();
+        light(id, brand, LightState::Silent)
+    };
+    let mut waits = of("waits", "adalight");
+    (waits.brand, waits.reason) = (None, Some(LightReason::NoDevice));
+    let mut facts = facts();
+    facts.lights = Some(vec![
+        waits,
+        of("desk", "adalight"),
+        of("a", "robobloq"),
+        of("shelf", "lumasync"),
+        of("b", "robobloq_serial"),
+        of("bars", "govee"),
+    ]);
+    for (id, shown) in [
+        ("desk", "Strip 1"),
+        ("shelf", "Strip 2"),
+        ("a", "Robobloq 1"),
+        ("b", "Robobloq 2"),
+        ("bars", "Govee"),
+    ] {
+        let (id, word) = (id.to_string(), Word::NotConnected);
+        facts.trouble = said(What::Light { id, word }, true);
+        let line = format!("{shown}: not connected · Go to Device");
+        assert_eq!(text(&facts, Slot::Trouble), line);
+    }
+}
+
 /// "Lights off" is only said of lights the user turned off.
 #[test]
 fn the_tooltip_says_what_is_wrong_and_the_dot_goes_with_a_fault_alone() {

@@ -42,7 +42,7 @@ import {
 import { LightsProvider, openLight } from "./features/lights/state/lights";
 import { LightsBar, lightsBarHeightPx } from "./features/lights/ui/LightsBar";
 import { isThere } from "./features/lights/model/lightState";
-import { hasOwnLight, isHueOn, isStripOnItsWay, noneIsOn, type Light } from "./features/lights/model/lights";
+import { hasOwnLight, isHueOn, isInTrouble, isStripOnItsWay, noneIsOn, type Light } from "./features/lights/model/lights";
 import { portOf, primaryStripRow, stripRows } from "./features/lights/model/stripRows";
 import { useLightSwitches } from "./features/lights/state/useLightSwitches";
 import { useShellLights } from "./features/lights/state/useShellLights";
@@ -556,7 +556,7 @@ function Shell() {
     changing: mode.isChanging,
   });
   // A strip reads as gone until its port is listed, and the event that says more comes a moment after.
-  const lightFaultsDue = useLateFlag(lights.some(({ tone }) => tone === "fault"), 800);
+  const lightFaultsDue = useLateFlag(lights.some(isInTrouble), 800);
   const noticeCandidates = useMemo(
     () =>
       buildShellNotices(
